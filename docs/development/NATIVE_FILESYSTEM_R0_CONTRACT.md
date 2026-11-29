@@ -2,6 +2,8 @@
 
 Status: R0 decision candidate, based on [native/SDK evidence](NATIVE_FILESYSTEM_R0_LAB.md) and [design](NATIVE_FILESYSTEM_DESIGN.md). This is not a product contract change or R0 independent signoff. The current 23 Tools, Schema 7 and existing fail-closed write semantics remain authoritative until owner approval and implementation acceptance.
 
+**Owner decision update (2026-11-28):** See [owner architecture decisions](NATIVE_FILESYSTEM_OWNER_DECISIONS.md), which supersede earlier pending-approval language for Schema 8 (fresh install), alternative-edit research only, accepted MCP 1.9 prerelease candidates, optional Files experiments and evidence-based budgets. Tool catalog remains undecided and the approved 23-tool scope is unchanged. Documentation/discussion only; formal implementation is not authorized.
+
 For the progressive explanation, worked API/workflow examples, architecture, sequence and data relationship diagrams, see the [Native Filesystem architecture walkthrough](NATIVE_FILESYSTEM_ARCHITECTURE.md). It is explanatory; the R0 contract candidate and measured evidence remain the scope and evidence references.
 
 ## 1. Minimum useful delivery
