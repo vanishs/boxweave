@@ -469,7 +469,7 @@ P2/P3 and P4 preparation may proceed independently after shared contracts are se
 | Staging/resume | Local process-exit and controlled native reconnect positive; integrated persistence/fault recovery unverified |
 | Existing-file edits | Preview candidate; strict CAS unsupported |
 | Append | Negative result retained; deferred |
-| Restricted nonroot Project | Probe upload blocked by platform safety check; no native result or alternate route |
+| Restricted nonroot Project | Historical probe upload reported refused; no native result or retained raw error. Required product evidence remains missing. |
 | Files Extension | Experimental and optional |
 | Full product | Installed restricted acceptance, CI, quotas, disk-full, cancellation, retirement, real Agent efficacy remain separate gates |
 
