@@ -33,7 +33,7 @@ The [MCP catalog](../design/MCP_TOOLS.md) describes the 23-tool current source i
 
 For each mutation keep its client idempotency key and original operation ID. Inspect operation_get until terminal; use the verified owned Box UUID, not just its name. Check readiness before Exec. Guest exit code must be read independently of the operation state.
 
-Use box_file_apply only for supported exclusive create. Use guest Git/Exec for ordinary code changes. For cleanup remove unwanted forwards, stop the Box, then delete the exact owned Box after reviewing dependent resources. Retained output is bounded and may expire.
+Use box_file_apply only for supported exclusive create. On the PR #202 candidate containing P1 certification, file list/read/exclusive create also work on stable stopped owned rootfs within the verified restricted Incus 7.7/dir ordinary-container scope, without starting the Box. Other stopped configurations are unsupported; Running support is unchanged. List limit is 1–50 (default 20), and read/create payloads are bounded to 64 KiB. Use guest Git/Exec for ordinary code changes. For cleanup remove unwanted forwards, stop the Box, then delete the exact owned Box after reviewing dependent resources. Retained output is bounded and may expire.
 
 ## Connect workloads
 
