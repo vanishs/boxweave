@@ -66,7 +66,7 @@ func (r Reader) ScanGuestDirectory(ctx context.Context, name, uuid, p string, en
 }
 
 func (r Reader) readGuestDirectory(ctx context.Context, name, uuid, p string) ([]os.FileInfo, bool, error) {
-	c, cleanup, budget, err := r.guestSFTP(ctx, name, uuid, MaxGuestFileListWireBytes)
+	c, cleanup, budget, verify, err := r.guestSFTP(ctx, name, uuid, MaxGuestFileListWireBytes)
 	if err != nil {
 		return nil, false, err
 	}
@@ -79,7 +79,7 @@ func (r Reader) readGuestDirectory(ctx context.Context, name, uuid, p string) ([
 	if readErr != nil && !exhausted {
 		return nil, false, readErr
 	}
-	if err = r.verifyGuestFileBox(ctx, name, uuid); err != nil {
+	if err = verify(); err != nil {
 		return nil, false, err
 	}
 	return infos, exhausted, readErr

@@ -187,10 +187,6 @@ func newBoundedSFTPClient(conn io.ReadWriteCloser, maxReceived int64) (*sftp.Cli
 // until a restricted installed 7.7 witness exists. No implicit start/Exec.
 const guestFileSessionTimeout = 30 * time.Second
 
-func guestFileStateAllowed(state string) bool {
-	return state == "Running"
-}
-
 // Close the raw connection rather than waiting for the SFTP protocol on
 // cancellation (including a stalled initial handshake).
 func watchGuestFileConnection(ctx context.Context, conn io.Closer) func() {
@@ -207,18 +203,22 @@ func watchGuestFileConnection(ctx context.Context, conn io.Closer) func() {
 	return closeConn
 }
 
-func (r Reader) guestSFTP(ctx context.Context, name, uuid string, listWireLimit int64) (*sftp.Client, func(), *sftpReadBudget, error) {
+func (r Reader) guestSFTP(ctx context.Context, name, uuid string, listWireLimit int64) (*sftp.Client, func(), *sftpReadBudget, func() error, error) {
 	ctx, cancel := context.WithTimeout(ctx, guestFileSessionTimeout)
-	fail := func(err error) (*sftp.Client, func(), *sftpReadBudget, error) {
+	fail := func(err error) (*sftp.Client, func(), *sftpReadBudget, func() error, error) {
 		cancel()
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	c, inst, _, err := r.confinedExactBox(ctx, name, uuid)
 	if err != nil {
 		return fail(err)
 	}
-	if !guestFileStateAllowed(observedBoxState(r.Project, name, uuid, inst).NativeState) {
-		return fail(ErrNativeUnsupported)
+	initial, err := observeGuestFileSessionState(ctx, c, inst)
+	if err != nil {
+		return fail(err)
+	}
+	verify := func() error {
+		return r.verifyGuestFileBox(ctx, name, uuid, initial)
 	}
 	conn, closeConn, err := openBoundedGuestFileConn(ctx, c, name, r.Socket, r.Project)
 	if err != nil {
@@ -239,20 +239,24 @@ func (r Reader) guestSFTP(ctx context.Context, name, uuid string, listWireLimit 
 	cleanup := func() { once.Do(func() { closeConn(); _ = client.Close(); cancel() }) }
 	// Revalidate after the native endpoint has been opened, before any file
 	// request. The supervised-guest limitation still applies.
-	if err := r.verifyGuestFileBox(ctx, name, uuid); err != nil {
+	if err := verify(); err != nil {
 		cleanup()
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
-	return client, cleanup, budget, nil
+	return client, cleanup, budget, verify, nil
 }
 
-func (r Reader) verifyGuestFileBox(ctx context.Context, name, uuid string) error {
-	box, _, err := r.GetExactBox(ctx, name, uuid)
+func (r Reader) verifyGuestFileBox(ctx context.Context, name, uuid string, initial guestFileSessionState) error {
+	c, inst, _, err := r.confinedExactBox(ctx, name, uuid)
 	if err != nil {
 		return err
 	}
-	if !guestFileStateAllowed(box.NativeState) {
-		return ErrNativeUnsupported
+	current, err := observeGuestFileSessionState(ctx, c, inst)
+	if err != nil {
+		return err
+	}
+	if !initial.matches(current) {
+		return ErrUnverified
 	}
 	return ctx.Err()
 }
@@ -308,7 +312,7 @@ func (r Reader) ReadGuestFile(ctx context.Context, name, uuid, p string, offset 
 		length < 1 || length > MaxGuestFileBytes {
 		return out, ErrNativeUnsupported
 	}
-	c, closeClient, _, err := r.guestSFTP(ctx, name, uuid, 0)
+	c, closeClient, _, verify, err := r.guestSFTP(ctx, name, uuid, 0)
 	if err != nil {
 		return out, err
 	}
@@ -353,7 +357,7 @@ func (r Reader) ReadGuestFile(ctx context.Context, name, uuid, p string, offset 
 	}
 	// Recheck the exact native Box incarnation at the response boundary;
 	// source name/project checks before SFTP cannot alone prevent reuse.
-	if err := r.verifyGuestFileBox(ctx, name, uuid); err != nil {
+	if err := verify(); err != nil {
 		return GuestFilePage{}, err
 	}
 	return out, nil
@@ -369,7 +373,7 @@ func (r Reader) CreateGuestFile(ctx context.Context, name, uuid, p string, data 
 	if !SafeGuestFilePath(p) || len(data) > MaxGuestFileBytes {
 		return ErrGuestFilePreDispatchDenied
 	}
-	c, closeClient, _, err := r.guestSFTP(ctx, name, uuid, 0)
+	c, closeClient, _, verify, err := r.guestSFTP(ctx, name, uuid, 0)
 	if err != nil {
 		// No mutating file Open was issued. A failed setup is not UNKNOWN.
 		return ErrGuestFilePreDispatchDenied
@@ -383,7 +387,7 @@ func (r Reader) CreateGuestFile(ctx context.Context, name, uuid, p string, data 
 		// an absent parent all occur before the single native O_EXCL Open.
 		return ErrGuestFilePreDispatchDenied
 	}
-	if err := r.verifyGuestFileBox(ctx, name, uuid); err != nil {
+	if err := verify(); err != nil {
 		return ErrGuestFilePreDispatchDenied
 	}
 	f, err := c.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
@@ -398,7 +402,7 @@ func (r Reader) CreateGuestFile(ctx context.Context, name, uuid, p string, data 
 	if writeErr != nil || closeErr != nil || n != len(data) {
 		return ErrUnverified
 	}
-	if err = r.verifyGuestFileBox(ctx, name, uuid); err != nil {
+	if err = verify(); err != nil {
 		return err
 	}
 	if err = verifyGuestComponents(c, p, "file", false); err != nil {
@@ -423,7 +427,7 @@ func (r Reader) CreateGuestFile(ctx context.Context, name, uuid, p string, data 
 	}
 	// Verify UUID again after actual Guest byte readback; no successful
 	// receipt is allowed if the instance was replaced during verification.
-	if err := r.verifyGuestFileBox(ctx, name, uuid); err != nil {
+	if err := verify(); err != nil {
 		return err
 	}
 	return nil

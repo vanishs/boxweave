@@ -70,7 +70,7 @@ func (r Reader) DigestGuestFile(ctx context.Context, name, uuid, p string, byteB
 	}
 	ctx, cancel := context.WithTimeout(ctx, guestFileSessionTimeout)
 	defer cancel()
-	c, cleanup, _, err := r.guestSFTP(ctx, name, uuid, 0)
+	c, cleanup, _, verify, err := r.guestSFTP(ctx, name, uuid, 0)
 	if err != nil {
 		return out, err
 	}
@@ -98,7 +98,7 @@ func (r Reader) DigestGuestFile(ctx context.Context, name, uuid, p string, byteB
 	if err != nil || !guestMetadataUnchanged(before, after) {
 		return GuestDigestObservation{}, ErrUnverified
 	}
-	if err = r.verifyGuestFileBox(ctx, name, uuid); err != nil {
+	if err = verify(); err != nil {
 		return GuestDigestObservation{}, err
 	}
 	out.Metadata = guestMetadata(before)
@@ -114,7 +114,7 @@ func (r Reader) StatGuestFile(ctx context.Context, name, uuid, p string) (GuestF
 	}
 	ctx, cancel := context.WithTimeout(ctx, guestFileSessionTimeout)
 	defer cancel()
-	c, cleanup, _, err := r.guestSFTP(ctx, name, uuid, 0)
+	c, cleanup, _, verify, err := r.guestSFTP(ctx, name, uuid, 0)
 	if err != nil {
 		return out, err
 	}
@@ -126,7 +126,7 @@ func (r Reader) StatGuestFile(ctx context.Context, name, uuid, p string) (GuestF
 	if info.Size() < 0 {
 		return out, ErrUnverified
 	}
-	if err = r.verifyGuestFileBox(ctx, name, uuid); err != nil {
+	if err = verify(); err != nil {
 		return out, err
 	}
 	return guestMetadata(info), nil
