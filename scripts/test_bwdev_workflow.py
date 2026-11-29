@@ -47,6 +47,8 @@ class WorkflowTests(unittest.TestCase):
                 audit.assert_called_once_with(Path(inbox), ROOT)
                 self.assertEqual(code, 0)
                 self.assertEqual(result["status"], "START_PLAN")
+                self.assertEqual(result["context"]["required"], ["AGENTS.md"])
+                self.assertIn("Only if explicitly", result["feedback"]["next"])
                 self.assertEqual(result["learning"]["findings"], [{"issue": "historical finding"}])
 
     def test_ci_prior_cancelled_not_current_failure(self):

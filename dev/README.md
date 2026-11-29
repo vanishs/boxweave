@@ -4,168 +4,28 @@ This is an optional CLI reference for the development harness, not an entry requ
 
 ## Universal entry
 
-There is no mandatory CLI startup. Use only relevant commands for the user's requested scope. If explicitly using the work-envelope protocol, its recorded fields are validated by the tool; ordinary work need not use that protocol.
+BDH is optional project-side engineering support, not an Agent runtime or a
+second task manager. Follow [AGENTS.md](../AGENTS.md) and applicable product
+contracts; use the [asset index](INDEX.md) only when useful. Ordinary work
+can inspect source, edit, run the applicable checks and report directly in
+Git/PR. No mandatory CLI startup, work envelope, learning review or Evolve
+step. Use original receipts for interrupted effects; never replay UNKNOWN.
 
 ### Separate current work from historical learning
 
-Ordinary `start` and `work plan` do not load the learning archive. Their
-learning status is NOT_REQUESTED, not a finding that the archive is empty.
-For a deliberately scoped learning review, supply `--inbox dev/learning`
-and a relevant query/path/domain, or use `learn next` directly. An audit
-finding or previously selected opportunity remains advisory: it is not a
-current product blocker, permission, task assignment or acceptance verdict.
-Explicit work resume, original receipt reconciliation, current authorization,
-platform restrictions, current tests and product release gates are unchanged.
-
-When asked to improve BDH, use the [improver skill](skills/harness-improver/SKILL.md).
-Select one currently evidenced improvement; avoid turning incident reports
-into permanent instructions or copying historical dispositions into active
-contracts. Preserve original evidence and link it rather than reclassifying
-it without current evidence. A successful subsequent attempt is evidence for
-that attempt, not proof of the earlier failure's cause or permission to
-repeat a denied action. A policy or acceptance change is a separate decision,
-not an automatic byproduct of learning.
-
-
-```sh
-python3 dev/bwdev --json work plan --kind operations --query 'fresh install'
-python3 dev/bwdev --json work check dev/examples/WORK_ENVELOPE.json
-```
-
-For a verbose material plan on a checkout that supports R2, optionally add
---brief to work plan (check its help on an older checkout). Small plans may
-already be shorter in full mode because the brief view adds route guidance.
-Do not invoke a plan solely to answer a tiny question. For a focused existing
-source check, go directly to `verify plan`; use a matching registered check
-instead of constructing an equivalent command when feasible. A material or
-ambiguous task may benefit from `work plan --brief`, but do not require it
-for every verification. Example for a source check:
-
-```sh
-python3 dev/bwdev --json work plan --brief --kind development --query 'CI scope test' --path scripts/test_ci_change_scope.py
-python3 dev/bwdev --json verify plan
-python3 dev/bwdev --json verify run scope /tmp/new-scope-evidence --retain-log
-python3 dev/bwdev --json verify inspect /tmp/new-scope-evidence
-```
-
-Use a fresh authorized evidence directory and select the applicable
-registered check; the example is not a universal gate or a native test.
-The first (work plan) command is optional for a focused check. A manual
-fallback is valid when the registered route is unavailable, mismatched,
-or disproportionately costly; state the concrete reason and retain actual
-source/exit/output evidence. Do not read prior test outcomes as prerequisites
-for current execution. Count actual helper use, not only discovery.
-The brief view keeps the same asset IDs/paths/status, mandatory context,
-gate, source, feedback guidance, candidate order, review statuses and audit
-findings. It omits descriptions and verbose opportunity evidence/decision
-detail; rerun with the same inputs without --brief before reviewing a
-candidate or making a decision. Reconcile current records, not stale
-output. No automatic dispatch, selection, authority or closure. A local
-helper is not an available remote connector; if the checkout or caller
-route is unavailable, use the existing authorized connector/manual entry.
-Tiny guidance still needs only relevant knowledge, not a work record.
-
-If the structured work protocol was explicitly selected, use work begin DIRECTORY SPEC to publish its material work envelope.
-At material progress, failure, correction, handoff or completion, create an
-updated JSON envelope (without revision), then work boundary DIRECTORY FILE
---expect N. Preserve identity, original evidence and permission scope; include
-a learning disposition and next safe action. work resume reads original
-references and review requirements; work export writes a fresh local copy.
-The target does not need a checkout. Follow [GitHub-only entry](examples/REMOTE_ENTRY.md)
-for remote tasks. UNKNOWN remains UNKNOWN; use linked reconciled work only
-after independent review. Version changes on the same target need new evidence.
-A material outcome record is a caller assertion, not independent PASS.
+`start` and `work plan` omit historical learning unless an inbox is explicitly
+supplied. NOT_REQUESTED is not proof that the archive is empty. Historical
+findings and candidates are evidence, not assignments or product gates.
+Review BDH improvements only within explicitly authorized scope. Prefer one
+small change grounded in observed friction and verify applicable regressions.
 
 ## Material feedback protocol (v0.6 candidate)
 
-For material tasks using the explicitly selected work-envelope protocol, use the current task checkout's envelope template with
-feedback_protocol 1. Preserve actual feedback facts at each boundary.
-Record only materially used assets in used_assets, not selected or merely
-discovered assets; every listed asset needs feedback. A missing asset can
-be recorded as an explicit gap, not falsely counted as helpful use.
-Each material asset_feedback item
-records asset (registry ID or canonical path), evidence, outcome, attempt_ref,
-observation, decision, candidate (ID or null), and reason. Decisions: linked,
-no-change, not-applicable (explain why related candidates do not apply),
-pending. Link known relevant candidates with learn observe and the expected
-revision; include their IDs in learning_links. Never invent an observation
-or force a new asset. Use the same sanitized evidence reference and fact in
-the work record and learning revision.
-
-For an already recorded exact observation, avoid typing its fact fields
-again at the boundary. Keep the work/attempt identity, used asset and
-original evidence reference in the boundary JSON, and provide the
-explicit learning disposition and all other feedback as usual. Instead of
-duplicating the linked item and candidate ID, use:
-
-    python3 dev/bwdev --json work boundary HISTORY DRAFT --expect N --inbox INBOX --link-observation BDH-L013 REVISION "explicit reason"
-
-Repeat --link-observation ID REVISION REASON for distinct candidates in
-the same boundary. The Python helper reads validated current histories,
-requires one observation for the exact work and attempt, resolves exactly
-one explicitly used asset, and copies the recorded evidence, outcome and
-observation into the linked feedback item. It adds the candidate reference;
-the Agent supplies the explicit link and reason, not a second copy of
-facts. Preserve all previously published feedback in DRAFT. The helper
-does not invent evidence, alter learning records, select an improvement,
-infer authority or verify the external source/operation. Missing evidence,
-uncertain outcome, ambiguity, aliases, duplicate/conflicting candidate,
-stale revision, changed target/source or a changed link at the normal
-second review stop before publication. Use the normal explicit feedback and pending handoff when
-a reference cannot be safely resolved. Ordinary work/learning revision
-checks remain separate local writes, not a distributed transaction.
-
-Run bwdev work feedback FILE to review exact local links; work boundary and
-resume also surface review. Pending feedback can be durably handed off
-without blocking independent product work; a final RECORDED/ANSWERED
-boundary cannot assert closure with unresolved feedback. New work begin
-requires protocol 1. Legacy histories remain readable and may be handed off,
-but completion requires explicit reconciliation to protocol 1; no automatic
-migration. Reconcile known assets, evidence, candidate observations, current
-learning links and inbox availability. Corrected candidate decisions may
-change current links only with a new correction_ref in the item and new
-review evidence in the envelope; earlier links and facts remain in prior
-revisions. An exact recorded observation must remain linked, even when
-the proposal is declared not-applicable; missing observations from current/represented attempts
-also require review. Conflicting recorded associations require explicit
-review/handoff, not an automatic unlink or rewritten observation.
-
-A historical implementation attachment substantiates reuse, not a new
-improvement. For an improved disposition, attach a changed asset on a
-clean source with learn attach --work-ref WORK --attempt-ref ATTEMPT
-(in addition to expected revision, implementation-ref and validation-evidence).
-Record an exact linked observation for that originating attempt. Add
-implementation_claim to the work envelope with candidate_revision
-(the attachment event revision, not necessarily latest observation
-revision), implementation_ref, validation_evidence and handoff_ref
-(null for the originating attempt). Include the two evidence references
-in evidence; target.source_sha must equal the attachment's observed clean
-commit. A later attempt of the same work requires an additional explicit
-handoff review reference in evidence. Unchanged asset/digest or old
-validation evidence is not a new bound improvement. Legacy unbound
-attachments remain readable and support reuse only. Use an authorized
-separate inbox/control record location while validating clean source;
-persist the reviewed records through Git/PR afterwards, distinguish
-tested code SHA from a later evidence-only commit, and run applicable
-exact-head checks for delivery. These are consistency checks of supplied
-references, not authentication of external evidence or automatic promotion.
-
-Use bwdev finish with --work-history DIRECTORY and --operations-reviewed
-for structured delivery review after reviewing original required outputs;
-repeat --pending-output ID for unresolved required output, including IDs
-not yet in the checkpoint. The checkpoint's optional per-original
-output_review (PENDING, CONSUMED, NOT_REQUIRED) supplies the same
-projection; omitted means unreviewed. Use structured feedback rather
-than legacy reason-only learning flags. The complete work history,
-objective, checkpoint attempt and exact repository/source must agree. This is an advisory
-record check, not proof of remote persistence, completeness of observations,
-native acceptance, or independent learning efficacy.
-
-For GitHub-only tasks, record the same fields in an authorized PR/issue or
-a portable pending record and reconcile in a control checkout when available.
-Tiny read-only questions need no record. If the current task ref implements
-a newer authorized harness, use that checkout's instructions and tools while
-retaining the canonical v1 safety and acceptance requirements.
+This is an opt-in legacy structured work protocol. Its existing validation
+and reconciliation requirements apply when using it; no ordinary work
+needs to adopt it. For its command examples, exact fields, revision checks,
+and compatibility rules, see the [preserved protocol reference](https://github.com/vanishs/boxweave/blob/048cba2042fdf65906c5d65e26e6421ba6cf47ea/dev/README.md#material-feedback-protocol-v06-candidate).
+Existing histories and tools are unchanged.
 
 ## Quick start (optional Python CLI)
 
@@ -225,148 +85,28 @@ Plan uses actual merge-base, committed, staged, unstaged and untracked paths. A 
 
 ## Learning toolbox (v0.4)
 
-Create a fresh explicit inbox directory with mkdir. Capture sanitized observations and references.
-
-```sh
-mkdir /tmp/my-learning-inbox
-python3 dev/bwdev --json learn capture /tmp/my-learning-inbox L001 --work-ref example/task --observation 'Record exact test scope' --evidence 'PR evidence link' --asset dev/skills/verification/SKILL.md --validation 'Review the scope regression' --change-class L2
-python3 dev/bwdev --json learn audit /tmp/my-learning-inbox
-```
-
-Use learn review with expected revision, explicit review/evidence references and applicable L4 independent-review or L5 owner references. A recorded VERIFIED or ACTIVE is a reviewer assertion, not authority, a registry update or independent proof. Audit detects exact duplicates and reviewed asset/source drift. Keep live histories outside the source worktree; persist sanitized copies in Git/PR and reconcile copies. Markdown inbox remains valid.
+Historical learning records are optional evidence. Use `bwdev learn --help`
+for explicit review of an existing inbox. Keep original evidence; a recorded
+review status does not establish independent utility or confer authority.
+[Preserved learning toolbox reference](https://github.com/vanishs/boxweave/blob/048cba2042fdf65906c5d65e26e6421ba6cf47ea/dev/README.md#learning-toolbox-v04).
 
 ## Demand-driven evolution (v0.5.1)
 
-Use [the improver skill](skills/harness-improver/SKILL.md) for material gaps.
-Reuse existing assets first.
-
-```sh
-python3 dev/bwdev --json learn next dev/learning --domain box-exec --signal admission
-python3 dev/bwdev --json work plan --kind harness --domain box-exec --inbox dev/learning
-```
-
-For owner-requested opportunity review, use learn next dev/learning --all
---brief (one command line) to navigate the current ranked candidates; read
-full records and learn opportunity before a decision. See [inbox](LEARNING_INBOX.md).
-In ordinary work, complete or hand off the requested result independently.
-Capture BDH feedback only when useful and in scope; no learning disposition
-is required outside the explicitly selected work-record protocol. Do not
-select or implement a BDH change without explicit owner scope authorization.
-An explicit learning review is read-only and retains audit findings; they
-are not current product gates.
-
-Capture can include --domain, --signal, --task-kind, --impact and --effort.
-Use learn observe with candidate ID, expected revision, work/attempt ref,
-new evidence, observation and outcome to link cross-task feedback.
-learn defer records a reason and reconsideration condition. Relevant deferred
-items reappear without auto-promotion or execution; reopen via review to
-CANDIDATE before attach. Explicit-inbox start and work plan show advisory reasons and recorded next actions.
-Exact evidence duplicates are refused; semantic duplication and independent
-recurrence need review. The v0.5.1 legacy --related-candidate finish
-flag is historical; use structured learning_links and exact observations
-in the protocol-1 envelope. Missing or invalid inbox is not no-learning.
+Only when explicitly authorized, review the relevant evidence and choose a
+bounded improvement. Prefer the host's existing task tools and Git/PR
+records. No learning or implementation episode is needed for ordinary
+development. Existing local histories remain readable.
 
 ### Residual opportunity review (v0.7 V1a candidate)
 
-For a new observation with explicit residual friction, optionally pass
-`learn observe ... --residual-file FILE` with a reviewed local JSON object:
-
-```json
-{
-  "signature": "manual-assembly",
-  "impact": "friction",
-  "environment": null,
-  "cost": null,
-  "uncertainty": "No measured cost yet"
-}
-```
-
-Use only observed cost; when known, cost contains value (nonnegative
-integer), unit (manual-actions, tool-calls, bytes, milliseconds or tokens)
-and provenance (explicit evidence reference). Null means unknown.
-Impact is blocker, risk, friction or unknown. Signature is a bounded
-failure/friction label; no executable content. Historical observations
-without residual metadata remain readable and are not backfilled.
-
-The advisory opportunity in learn next, work plan, start and related
-material feedback identifies review signals and exact evidence beyond
-a history-derived attachment/lifecycle-review boundary. It does not
-prove earlier issues were resolved, authorize work, establish independent
-recurrence, or mutate candidate state. Review can be due even when
-existing Skill use helped and the candidate is VERIFIED or ACTIVE.
-V1b records explicit review decisions; V2a/V2b bind a bounded selection
-to the existing local task history. Terminal resolution remains pending.
+[Preserved optional residual review protocol](https://github.com/vanishs/boxweave/blob/048cba2042fdf65906c5d65e26e6421ba6cf47ea/dev/README.md#residual-opportunity-review-v07-v1a-candidate).
+No new mandatory metadata or evaluation for ordinary work.
 
 ### Durable decisions and improvement episodes (v0.7 V1b/V2 candidate)
 
-Inspect an exact candidate using:
-
-    python3 dev/bwdev --json learn opportunity dev/learning BDH-L014
-
-Use the returned revision and basis for an explicit decision:
-
-    python3 dev/bwdev --json learn decide INBOX ID --expect N --basis HASH --decision preserve --reason REASON --review-ref EVIDENCE --when CONDITION
-
-The choices preserve, defer, reject and select are opportunity dispositions,
-not lifecycle promotion. An explicit distinct trigger reference is needed
-when no new review signal exists. Select also needs --proposal FILE with
-objective, assets (canonical bounded harness paths including candidate asset),
-authority_ref, risk, exact clean source_sha, baseline, expected_outcome,
-max_attempts (5..50), acceptance (implement, validate, review, deliver,
-benefit), and next_safe_action.
-
-Keep mutable learning and task histories in an explicitly authorized
-directory outside the source worktree while checking clean source. Persist
-sanitized reviewed records through Git/PR. Inspect/materialize the selected
-episode with:
-
-    python3 dev/bwdev --json learn episode INBOX ID --expect N --history-root DIR
-    python3 dev/bwdev --json learn episode INBOX ID --expect N --history-root DIR --materialize
-
-The existing task DAG has one ready implement step. Explicit transitions use
---event FILE --task-expect TASK_REVISION with step, to, attempt_ref,
-actor_ref, authority_ref, checkpoint_ref, evidence_ref, reason,
-reconcile_ref and outcome. WORKING and RECORDED use null outcome/reconcile;
-BLOCKED uses blocked or unknown and null reconcile; returning BLOCKED to
-PENDING requires resolved and distinct new reconcile_ref. No automatic
-dispatch; do not replay uncertain effects. Complete implement only with a
-new exact work-bound learning attachment. Later task records use the exact
-implemented clean source (use a distinct checkout for evidence publication).
-Separate reviewer/beneficiary references are necessary but not proof of
-independence. Final recorded outcomes remain review required until explicit terminal
-review with exact matching later learning evidence. Use the canonical
-history root (repository docs/development/BDH_V07_EPISODES or an external
-inbox sibling episodes directory). See V2c below.
-
-Independent review can explicitly reject an exact implemented source
-(event step review, to BLOCKED, outcome rejected). An already performed
-external review may be imported from READY with a distinct reviewer/attempt
-and original evidence; this is caller-recorded, not authenticated identity.
-Record a separate review/PENDING/rework event against that exact rejected
-source and attempt, with distinct reconciliation evidence. This resets the
-current DAG to implement, retaining all immutable prior events/attempts
-and the original budget. Corrected source must descend from the rejected
-implementation, stay inside selected assets, bind a new attachment and
-revalidate before independent review. Use --source-root for learn episode
-and learn attach with an external canonical inbox and clean scoped checkout
-when harness source differs from the scoped implementation. No new authority.
-A separate reviewer may resolve-episode --outcome abandon for a known
-pre-delivery blocker/rejection or exhausted budget with failure evidence;
-active, UNKNOWN or delivered effects cannot be abandoned. This reopens
-opportunity review without inventing benefit or promotion.
-
-Resolve only after every episode step is recorded and matching later
-ordinary-task learning evidence exists:
-
-    python3 dev/bwdev --json learn resolve-episode INBOX ID --expect N --task-expect T --outcome benefit-confirmed --review-ref REF --actor-ref ACTOR --reason REASON
-
-Use reopen for residual or non-helpful evidence. Resolution does not
-promote assets; read audit replays terminal history. A material work
-boundary persists evolve_handoff independently of feedback success.
-Separate local histories must be reconciled in Git; no distributed lock.
-
-See [V2 progress](../docs/development/BDH_V07_V2_PROGRESS.md) and
-[V2c progress](../docs/development/BDH_V07_V2C_PROGRESS.md).
+[Preserved optional episode protocol](https://github.com/vanishs/boxweave/blob/048cba2042fdf65906c5d65e26e6421ba6cf47ea/dev/README.md#durable-decisions-and-improvement-episodes-v07-v1bv2-candidate).
+Existing explicit selections, revision checks and evidence retain their
+meaning; they do not automatically dispatch or establish product acceptance.
 
 ### Offline transfer preparation (candidate)
 
@@ -475,8 +215,8 @@ and [original template at the pre-retirement commit](https://github.com/vanishs/
 
 ## Integrated workflow (v0.5)
 
-For a nontrivial task with a checkout, use the compositional commands rather
-than rediscovering the sequence. Existing individual commands remain usable.
+If an explicitly chosen local workflow is useful, these commands compose
+existing observations. Ordinary development can use Git/PR and direct checks.
 
 ```sh
 python3 dev/bwdev --json start --profile development --path internal/install
@@ -491,7 +231,7 @@ historical learning candidates appear only when explicitly requested. Initializa
 original local records; it does not replay native effects. Status and finish
 can include checkpoint, repeatable --evidence, --inbox and exact CI snapshot.
 Use --export with a fresh local filename for a JSON handoff and copy the
-pr_summary field into the active PR after sanitizing. Finish requires --work-history DIRECTORY with reconciled protocol-1
+pr_summary field into the active PR after sanitizing. When explicitly using this structured finish command, it requires --work-history DIRECTORY with reconciled protocol-1
 feedback and a recorded outcome, recorded tasks, local evidence, checkpoint
 and exact repo/PR/base/CI metadata; unresolved items remain REVIEW_REQUIRED.
 The v0.5 reason-only --learning-disposition flag cannot establish closure.

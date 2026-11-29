@@ -24,6 +24,7 @@ class HarnessTests(unittest.TestCase):
         result, code = context.run(argparse.Namespace(
             path=["internal/install"], query="", limit=8, all=False), ROOT)
         self.assertEqual(code, 0)
+        self.assertEqual(result["required"], ["AGENTS.md"])
         self.assertIn("internal/install/AGENTS.md", result["local_guides"])
         ids = [row["id"] for row in result["assets"]]
         self.assertIn("knowledge.maintenance", ids)

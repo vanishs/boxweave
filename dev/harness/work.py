@@ -13,10 +13,10 @@ PROFILES = {
     "guidance": ("knowledge.index", "Answer the question; do not claim operational effects"),
     "operations": ("knowledge.maintenance", "Verify target version, authority and observed poststate"),
     "diagnosis": ("knowledge.operations", "Read original evidence; never replay UNKNOWN"),
-    "development": ("knowledge.workflow", "Use start/task/verify/finish and all applicable CI gates"),
+    "development": ("knowledge.workflow", "Run applicable source checks and all applicable CI gates"),
     "research": ("knowledge.index", "Cite sources; distinguish findings, hypotheses and decisions"),
     "release": ("verification.acceptance", "Use existing release and owner gates"),
-    "harness": ("skill.continuous-learning", "Use targeted regression, Eval and independent review"),
+    "harness": ("verification.eval", "Use targeted regression, Eval and independent review"),
 }
 STATES = ("ACTIVE", "BLOCKED", "UNKNOWN", "HANDOFF", "ANSWERED", "RECORDED")
 DISPOSITIONS = ("none", "reuse", "candidate", "deferred", "improved", "pending")
@@ -237,10 +237,10 @@ def plan(root, task_kind, query, paths=(), domains=(), signals=(), inbox=None):
                           "match_reasons", "recorded_work_refs", "reconsider", "opportunity")} for row in selected_learning],
                          "findings": findings,
                          "note": "Historical learning is optional review evidence, never current task authority or a product gate."},
-            "required": ["dev/BOOTSTRAP.md", "AGENTS.md", "dev/INDEX.md"],
+            "required": selected["required"],
             "assets": items[:7], "outcome_gate": gate,
             "control_source": observe(root),
-            "feedback": {"protocol": feedback.PROTOCOL, "next": "For material work, begin an envelope; record feedback at boundaries and reconcile before closing."},
+            "feedback": {"protocol": feedback.PROTOCOL, "next": "Only if explicitly using the structured work protocol, begin an envelope and reconcile its feedback before structured closure."},
             "note": "Control checkout is not target identity. No effect, permission, or record created. Guidance may use manual GitHub-only entry."}
 
 

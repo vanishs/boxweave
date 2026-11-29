@@ -15,7 +15,7 @@ def start(args, root):
     data = {"status": "REVIEW_REQUIRED" if code else "START_PLAN",
             "environment": environment, "context": selected,
             "verification": verification.plan(root),
-            "feedback": {"protocol": feedback.PROTOCOL, "next": "Use work begin/boundary/feedback and supply --work-history at finish."},
+            "feedback": {"protocol": feedback.PROTOCOL, "next": "Only if explicitly using the structured work protocol, use work begin/boundary/feedback and supply --work-history at finish."},
             "note": "Read-only start unless explicit task initialization requested. No provisioning or native readiness claim."}
     inbox = Path(args.inbox) if args.inbox else None
     if inbox is not None and inbox.is_dir():

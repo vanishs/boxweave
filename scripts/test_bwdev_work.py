@@ -24,6 +24,15 @@ class WorkTests(unittest.TestCase):
         self.assertEqual(result["assets"][0]["id"], "knowledge.maintenance")
         self.assertNotIn("target", result)
 
+    def test_plan_entry_and_feedback_are_scoped(self):
+        result = work.plan(ROOT, "development", "CI failure")
+        self.assertEqual(result["required"], ["AGENTS.md"])
+        self.assertIn("all applicable CI gates", result["outcome_gate"])
+        self.assertIn("Only if explicitly", result["feedback"]["next"])
+        harness = work.plan(ROOT, "harness", "BDH optimization")
+        self.assertEqual(harness["assets"][0]["id"], "verification.eval")
+        self.assertEqual(harness["learning"]["status"], "NOT_REQUESTED")
+
     def test_history_opt_in_not_ordinary_plan_gate(self):
         with patch.object(work.learning, "audit", side_effect=AssertionError("history loaded")):
             result = work.plan(ROOT, "development", "CI failure")
