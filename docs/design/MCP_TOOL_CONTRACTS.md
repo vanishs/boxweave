@@ -99,3 +99,7 @@ Verify the whole Agent create/read/file/async recovery/fix/retest cycle, file ra
 ### Readiness source contract (2026-11-20)
 
 `box_wait_ready(box_id,idempotency_key,checks?,timeout_seconds?,work_ref?,agent_ref?)` admits a bounded OBSERVING original without holding the ordinary Box lock; checks running/exec/ipv4/ipv6, default running+exec, 1..600 seconds (default 300). Poll `operation_get.readiness`. Per-check status, deadline, observed guest exit and explicit ready only after proof. Fixed native timeout-bounded Exec, no recorded streams/user argv. UNKNOWN if probe receipt uncertain, TIMED_OUT on elapsed deadline without uncertain effect. No automatic replay. See current S4-C checkpoint.
+
+## MCP-native file Resources (P2)
+
+The static template `boxweave://boxes/{box_id}/{incarnation}/fs/{+path}` exposes bounded regular-file reads, not a private inventory. Modern protocol file list/read replies may include typed ResourceLinks while preserving JSON text and structured content. Follow canonical percent-encoded links; exact owned UUID, incarnation, active credential, and lifecycle/native state are revalidated for each read. A link is not authority or a snapshot. Whole-file reads are limited to 64 KiB raw / 512 KiB encoded result; text or base64 blob, no partial success. For larger files or Tools-only clients use existing `box_file_read` pages. Responses are private, no-store, zero TTL; no streaming, subscriptions, extra Tools or existing-file editing is introduced. See [P2 scope and evidence](../development/NATIVE_FILESYSTEM_P2.md).

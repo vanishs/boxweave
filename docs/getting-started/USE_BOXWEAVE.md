@@ -48,3 +48,7 @@ Recover original IDs via operation_list or box_activity_get (overview/issues/evi
 Use operation_recover inspect for an UNKNOWN original; use reconcile only for a supported authorized settlement with its own key. Retain evidence when blocked. On builds containing #177, the local [Doctor and Recover guide](../process/DOCTOR_RECOVER.md) describes additional evidence-bound diagnosis and reviewed recovery, not a general remote Host repair API.
 
 See [README](../../README.md) and [developer documentation](../INDEX.md).
+
+## Optional MCP Resource reads
+
+Clients supporting MCP Resources can follow typed links returned by `box_file_list` and `box_file_read` for exact owned regular files. The generic template does not enumerate private files. Links are reauthorized and resolve only to whole files up to 64 KiB; they are not immutable snapshots or public download URLs. For unsupported clients or larger files, keep using `box_file_read` with bounded offsets and lengths.

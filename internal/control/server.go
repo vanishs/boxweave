@@ -184,7 +184,20 @@ func (s *Service) Handler() http.Handler {
 	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			start := time.Now()
+			resourceRequest := method == "resources/list" || method == "resources/templates/list" || method == "resources/read"
+			if resourceRequest {
+				principal, err := s.principalFromExtra(req.GetExtra())
+				if err != nil || s.Store.RequireActiveTokenID(ctx, principal.TokenID) != nil {
+					return nil, errors.New("UNAUTHENTICATED")
+				}
+			}
 			result, err := next(ctx, method, req)
+			if resourceRequest {
+				principal, e := s.principalFromExtra(req.GetExtra())
+				if e != nil || s.Store.RequireActiveTokenID(ctx, principal.TokenID) != nil {
+					return nil, errors.New("UNAUTHENTICATED")
+				}
+			}
 			if method == "tools/call" {
 				s.redactToolError(ctx, req, result)
 			}
@@ -239,6 +252,7 @@ func (s *Service) Handler() http.Handler {
 	s.registerReadinessTool(server)
 	s.registerPeerTools(server)
 	s.registerFileTools(server)
+	s.registerFileResources(server)
 	s.registerOperationOutputCancel(server)
 	sdk := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server { return server },
 		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, PropagateRequestCancellation: false})

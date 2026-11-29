@@ -243,6 +243,10 @@ func (s *Service) readOwnedLedger(ctx context.Context, req *mcp.CallToolRequest,
 	if err != nil {
 		return state.OwnedBox{}, err
 	}
+	return s.readOwnedLedgerFor(ctx, principal, uuid)
+}
+
+func (s *Service) readOwnedLedgerFor(ctx context.Context, principal RequestPrincipal, uuid string) (state.OwnedBox, error) {
 	box, err := s.Store.OwnedBox(ctx, principal.Layer, uuid)
 	if errors.Is(err, state.ErrNotFound) {
 		// A missing/foreign UUID is deliberately indistinguishable. Do not

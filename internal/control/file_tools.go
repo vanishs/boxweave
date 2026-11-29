@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"path"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/vanishs/boxweave/internal/native"
@@ -107,7 +108,8 @@ func (s *Service) registerFileTools(server *mcp.Server) {
 			Entries: page.Entries, NextCursor: page.NextCursor,
 			ConsistentSnapshot: page.ConsistentSnapshot,
 		}
-		return privateReadReply(ctx, s, principal.TokenID, out)
+		links := directoryResourceLinks(box.UUID, box.Incarnation, in.Path, page.Entries)
+		return resourceLinksReply(ctx, s, req, principal, out, links)
 	})
 
 	addStrictTool(server, &mcp.Tool{
@@ -125,32 +127,9 @@ func (s *Service) registerFileTools(server *mcp.Server) {
 		if in.Length == 0 {
 			in.Length = 16384
 		}
-		box, err := s.readOwned(ctx, req, in.BoxID)
+		box, page, err := s.readFilePage(ctx, principal, in.BoxID, "", in.Path, in.Offset, in.Length)
 		if err != nil {
 			return nil, fileReadResult{}, err
-		}
-		stamp, err := s.Store.FileLifecycleStamp(ctx, box)
-		if err != nil {
-			return nil, fileReadResult{}, err
-		}
-		page, err := s.Native.ReadGuestFile(ctx, box.Name, box.UUID, in.Path, in.Offset, in.Length)
-		if err != nil {
-			return nil, fileReadResult{}, err
-		}
-		// Check the active ledger incarnation again before returning private data.
-		current, err := s.readOwnedLedger(ctx, req, in.BoxID)
-		if err != nil {
-			return nil, fileReadResult{}, err
-		}
-		if current != box {
-			return nil, fileReadResult{}, state.ErrState
-		}
-		endStamp, err := s.Store.FileLifecycleStamp(ctx, current)
-		if err != nil {
-			return nil, fileReadResult{}, err
-		}
-		if endStamp != stamp {
-			return nil, fileReadResult{}, state.ErrResourceLocked
 		}
 		tracking, err := newTrackingID()
 		if err != nil {
@@ -162,7 +141,11 @@ func (s *Service) registerFileTools(server *mcp.Server) {
 			Size:       page.Size, Offset: page.Offset, Ended: page.Ended,
 			WholeFile: page.WholeFile, PageSHA256: page.PageSHA256,
 		}
-		return privateReadReply(ctx, s, principal.TokenID, out)
+		var links []*mcp.ResourceLink
+		if link := fileResourceLink(fileResourceRef{box.UUID, box.Incarnation, in.Path}, path.Base(in.Path), page.Size); link != nil {
+			links = append(links, link)
+		}
+		return resourceLinksReply(ctx, s, req, principal, out, links)
 	})
 
 	addStrictTool(server, &mcp.Tool{
@@ -232,4 +215,50 @@ func (s *Service) registerFileTools(server *mcp.Server) {
 		}
 		return &mcp.CallToolResult{}, rec, nil
 	})
+}
+
+// readFilePage is the common authorized Tool/Resource read path. A resource
+// supplies its exact incarnation; legacy tools resolve the current owned UUID.
+func (s *Service) readFilePage(ctx context.Context, p RequestPrincipal, uuid, incarnation, filePath string, offset int64, length int) (state.OwnedBox, native.GuestFilePage, error) {
+	var empty state.OwnedBox
+	var zero native.GuestFilePage
+	if err := s.Store.RequireActiveTokenID(ctx, p.TokenID); err != nil {
+		return empty, zero, err
+	}
+	box, err := s.readOwnedLedgerFor(ctx, p, uuid)
+	if err != nil {
+		return empty, zero, err
+	}
+	if incarnation != "" && box.Incarnation != incarnation {
+		return empty, zero, state.ErrNotFound
+	}
+	if _, _, err = s.Native.GetExactBox(ctx, box.Name, box.UUID); err != nil {
+		return empty, zero, err
+	}
+	stamp, err := s.Store.FileLifecycleStamp(ctx, box)
+	if err != nil {
+		return empty, zero, err
+	}
+	page, err := s.Native.ReadGuestFile(ctx, box.Name, box.UUID, filePath, offset, length)
+	if err != nil {
+		return empty, zero, err
+	}
+	current, err := s.readOwnedLedgerFor(ctx, p, uuid)
+	if err != nil {
+		return empty, zero, err
+	}
+	if current != box {
+		return empty, zero, state.ErrState
+	}
+	endStamp, err := s.Store.FileLifecycleStamp(ctx, current)
+	if err != nil {
+		return empty, zero, err
+	}
+	if stamp != endStamp {
+		return empty, zero, state.ErrResourceLocked
+	}
+	if err = s.Store.RequireActiveTokenID(ctx, p.TokenID); err != nil {
+		return empty, zero, err
+	}
+	return box, page, nil
 }

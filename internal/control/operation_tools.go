@@ -21,10 +21,17 @@ type RequestPrincipal struct {
 // requestPrincipal deliberately has no historical UserID-only fallback.
 // OAuth refresh keeps ActorID stable while issuing a new TokenID.
 func (s *Service) requestPrincipal(req *mcp.CallToolRequest) (RequestPrincipal, error) {
-	if req == nil || req.Extra == nil || req.Extra.TokenInfo == nil {
+	if req == nil {
 		return RequestPrincipal{}, errors.New("UNAUTHENTICATED")
 	}
-	info := req.Extra.TokenInfo
+	return s.principalFromExtra(req.Extra)
+}
+
+func (s *Service) principalFromExtra(extra *mcp.RequestExtra) (RequestPrincipal, error) {
+	if extra == nil || extra.TokenInfo == nil {
+		return RequestPrincipal{}, errors.New("UNAUTHENTICATED")
+	}
+	info := extra.TokenInfo
 	raw, present := info.Extra["token_id"]
 	tokenID, ok := raw.(string)
 	if !present || !ok || !validPrincipalID(info.UserID) || !validPrincipalID(tokenID) {
