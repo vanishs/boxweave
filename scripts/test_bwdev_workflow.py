@@ -27,6 +27,28 @@ def run_row(sha=SHA, conclusion="success", status="completed", run_id=1):
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_start_history_opt_in_preserves_current_environment_gate(self):
+        args = argparse.Namespace(profile="development", path=[], query="CI failure",
+                                  inbox=None, spec=None, history=None)
+        with patch.object(workflow.profiles, "observe_profile", return_value=({"ready": False}, 1)), \
+             patch.object(workflow.learning, "audit", side_effect=AssertionError("history loaded")):
+            result, code = workflow.start(args, ROOT)
+            self.assertEqual(code, 1)
+            self.assertEqual(result["status"], "REVIEW_REQUIRED")
+            self.assertEqual(result["learning"]["status"], "NOT_REQUESTED")
+            self.assertEqual(result["learning"]["related"], [])
+        with tempfile.TemporaryDirectory() as inbox:
+            args.inbox = inbox
+            with patch.object(workflow.profiles, "observe_profile", return_value=({"ready": True}, 0)), \
+                 patch.object(workflow.learning, "audit", return_value=({
+                    "status": "REVIEW_REQUIRED", "records": [], "review_context": {},
+                    "findings": [{"issue": "historical finding"}]}, 1)) as audit:
+                result, code = workflow.start(args, ROOT)
+                audit.assert_called_once_with(Path(inbox), ROOT)
+                self.assertEqual(code, 0)
+                self.assertEqual(result["status"], "START_PLAN")
+                self.assertEqual(result["learning"]["findings"], [{"issue": "historical finding"}])
+
     def test_ci_prior_cancelled_not_current_failure(self):
         result, code = ci.evaluate(snapshot(run_row("b" * 40, "cancelled"),
                                             run_row(run_id=2)), REPO, SHA, ["quality"])

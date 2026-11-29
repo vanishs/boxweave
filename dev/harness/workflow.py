@@ -17,8 +17,8 @@ def start(args, root):
             "verification": verification.plan(root),
             "feedback": {"protocol": feedback.PROTOCOL, "next": "Use work begin/boundary/feedback and supply --work-history at finish."},
             "note": "Read-only start unless explicit task initialization requested. No provisioning or native readiness claim."}
-    inbox = Path(args.inbox) if args.inbox else root / "dev/learning"
-    if inbox.is_dir():
+    inbox = Path(args.inbox) if args.inbox else None
+    if inbox is not None and inbox.is_dir():
         learned, _ = learning.audit(inbox, root)
         relevant = {p for row in selected["assets"] for p in row["paths"]}
         candidates = [row for row in learned["records"] if row["state"] in evolution.OPEN]
@@ -26,11 +26,16 @@ def start(args, root):
             paths=sorted(relevant | set(args.path)), domains=getattr(args, "domain", []),
             signals=getattr(args, "signal", []), review_context=learned["review_context"])
         data["learning"] = {
+            "status": learned["status"],
+            "note": "Historical learning is optional review evidence, never current task authority or a product gate.",
             "pending_count": len(candidates),
             "related": [{key: row.get(key) for key in ("id", "asset", "state", "next_action",
                 "match_reasons", "recorded_work_refs", "reconsider", "opportunity")} for row in related],
             "findings": learned["findings"],
         }
+    elif inbox is None:
+        data["learning"] = {"status": "NOT_REQUESTED", "related": [],
+                            "note": "Historical learning not requested. Current requirements and original receipts still apply."}
     else:
         data["learning"] = {"status": "UNAVAILABLE", "related": [], "note": "Learning inbox unavailable; do not infer no reusable findings."}
     if args.spec or args.history:
@@ -194,7 +199,7 @@ def register_start(parser):
     parser.add_argument("--profile", default="development")
     parser.add_argument("--path", action="append", default=[])
     parser.add_argument("--query", default="")
-    parser.add_argument("--inbox", help="Optional explicit learning history; defaults to dev/learning")
+    parser.add_argument("--inbox", help="Explicit historical learning review; omitted by default")
     parser.add_argument("--domain", action="append", default=[])
     parser.add_argument("--signal", action="append", default=[])
     parser.add_argument("--spec")

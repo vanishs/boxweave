@@ -6,6 +6,27 @@ This is an optional CLI reference for the development harness, not an entry requ
 
 There is no mandatory CLI startup. Use only relevant commands for the user's requested scope. If explicitly using the work-envelope protocol, its recorded fields are validated by the tool; ordinary work need not use that protocol.
 
+### Separate current work from historical learning
+
+Ordinary `start` and `work plan` do not load the learning archive. Their
+learning status is NOT_REQUESTED, not a finding that the archive is empty.
+For a deliberately scoped learning review, supply `--inbox dev/learning`
+and a relevant query/path/domain, or use `learn next` directly. An audit
+finding or previously selected opportunity remains advisory: it is not a
+current product blocker, permission, task assignment or acceptance verdict.
+Explicit work resume, original receipt reconciliation, current authorization,
+platform restrictions, current tests and product release gates are unchanged.
+
+When asked to improve BDH, use the [improver skill](skills/harness-improver/SKILL.md).
+Select one currently evidenced improvement; avoid turning incident reports
+into permanent instructions or copying historical dispositions into active
+contracts. Preserve original evidence and link it rather than reclassifying
+it without current evidence. A successful subsequent attempt is evidence for
+that attempt, not proof of the earlier failure's cause or permission to
+repeat a denied action. A policy or acceptance change is a separate decision,
+not an automatic byproduct of learning.
+
+
 ```sh
 python3 dev/bwdev --json work plan --kind operations --query 'fresh install'
 python3 dev/bwdev --json work check dev/examples/WORK_ENVELOPE.json
@@ -44,7 +65,7 @@ helper is not an available remote connector; if the checkout or caller
 route is unavailable, use the existing authorized connector/manual entry.
 Tiny guidance still needs only relevant knowledge, not a work record.
 
-Use work begin DIRECTORY SPEC to publish a material work envelope.
+If the structured work protocol was explicitly selected, use work begin DIRECTORY SPEC to publish its material work envelope.
 At material progress, failure, correction, handoff or completion, create an
 updated JSON envelope (without revision), then work boundary DIRECTORY FILE
 --expect N. Preserve identity, original evidence and permission scope; include
@@ -57,7 +78,7 @@ A material outcome record is a caller assertion, not independent PASS.
 
 ## Material feedback protocol (v0.6 candidate)
 
-For material tasks use the current task checkout's envelope template with
+For material tasks using the explicitly selected work-envelope protocol, use the current task checkout's envelope template with
 feedback_protocol 1. Preserve actual feedback facts at each boundary.
 Record only materially used assets in used_assets, not selected or merely
 discovered assets; every listed asset needs feedback. A missing asset can
@@ -221,7 +242,7 @@ Reuse existing assets first.
 
 ```sh
 python3 dev/bwdev --json learn next dev/learning --domain box-exec --signal admission
-python3 dev/bwdev --json work plan --kind harness --domain box-exec
+python3 dev/bwdev --json work plan --kind harness --domain box-exec --inbox dev/learning
 ```
 
 For owner-requested opportunity review, use learn next dev/learning --all
@@ -237,7 +258,7 @@ Use learn observe with candidate ID, expected revision, work/attempt ref,
 new evidence, observation and outcome to link cross-task feedback.
 learn defer records a reason and reconsideration condition. Relevant deferred
 items reappear without auto-promotion or execution; reopen via review to
-CANDIDATE before attach. start and work plan show reasons and next actions.
+CANDIDATE before attach. Explicit-inbox start and work plan show advisory reasons and recorded next actions.
 Exact evidence duplicates are refused; semantic duplication and independent
 recurrence need review. The v0.5.1 legacy --related-candidate finish
 flag is historical; use structured learning_links and exact observations
@@ -463,7 +484,7 @@ python3 dev/bwdev --json resume /tmp/my-history --checkpoint /tmp/my-checkpoint.
 python3 dev/bwdev --json eval
 ```
 
-Start reports selected assets, relevant learning candidates, environment
+Start reports selected assets, historical learning candidates only when explicitly requested, environment
 profile and verification plan. Initialization is explicit. Resume reads
 original local records; it does not replay native effects. Status and finish
 can include checkpoint, repeatable --evidence, --inbox and exact CI snapshot.

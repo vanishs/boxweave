@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "dev"))
@@ -22,6 +23,23 @@ class WorkTests(unittest.TestCase):
         self.assertEqual(result["status"], "PLAN_ONLY")
         self.assertEqual(result["assets"][0]["id"], "knowledge.maintenance")
         self.assertNotIn("target", result)
+
+    def test_history_opt_in_not_ordinary_plan_gate(self):
+        with patch.object(work.learning, "audit", side_effect=AssertionError("history loaded")):
+            result = work.plan(ROOT, "development", "CI failure")
+            self.assertEqual(result["learning"]["status"], "NOT_REQUESTED")
+            self.assertEqual(result["learning"]["related"], [])
+            self.assertEqual(result["learning"]["findings"], [])
+            self.assertEqual(result["status"], "PLAN_ONLY")
+            self.assertEqual(work.brief_plan(result)["learning"], result["learning"])
+        with tempfile.TemporaryDirectory() as inbox:
+            with patch.object(work.learning, "audit", return_value=({
+                    "status": "REVIEW_REQUIRED", "records": [], "review_context": {},
+                    "findings": [{"issue": "historical finding"}]}, 1)) as audit:
+                result = work.plan(ROOT, "development", "CI failure", inbox=inbox)
+                audit.assert_called_once_with(Path(inbox), ROOT)
+                self.assertEqual(result["learning"]["findings"], [{"issue": "historical finding"}])
+                self.assertEqual(result["status"], "PLAN_ONLY")
 
     def test_tiny_guidance(self):
         result = work.plan(ROOT, "guidance", "what is box")
