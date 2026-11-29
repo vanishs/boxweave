@@ -1,6 +1,6 @@
 # Permanent v1 product boundary
 
-BoxWeave is a deliberately small agentless MCP control plane for owned Linux containers. The [23-tool catalog](../design/MCP_TOOLS.md) and local operator maintenance are the current surface; read [status](../STATUS.md).
+BoxWeave is a deliberately small agentless MCP control plane for owned Linux containers. The [24-tool candidate catalog](../design/MCP_TOOLS.md) and local operator maintenance are the current surface; read [status](../STATUS.md).
 
 - One Go controller per layer, official MCP/Incus SDKs, restricted nonroot runtime, SQLite ownership/operations. No foreign adoption, general Host shell/files or administrator passthrough.
 - One explicitly authorized management capability per independently revocable Actor. No admin/viewer roles, application permission scopes, generic RBAC or per-Box delegation. Local HTTP, operator-owned HTTPS/Tunnel.

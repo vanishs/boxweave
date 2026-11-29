@@ -15,10 +15,13 @@ import (
 )
 
 type fileListInput struct {
-	BoxID  string `json:"box_id"`
-	Path   string `json:"path"`
-	Cursor string `json:"cursor,omitempty"`
-	Limit  int    `json:"limit,omitempty"`
+	Mode   string   `json:"mode,omitempty"`
+	Depth  int      `json:"depth,omitempty"`
+	Paths  []string `json:"paths,omitempty"`
+	BoxID  string   `json:"box_id,omitempty"`
+	Path   string   `json:"path,omitempty"`
+	Cursor string   `json:"cursor,omitempty"`
+	Limit  int      `json:"limit,omitempty"`
 }
 
 type fileListResult struct {
@@ -50,58 +53,62 @@ type fileReadResult struct {
 }
 
 type fileApplyInput struct {
-	BoxID          string `json:"box_id"`
-	Path           string `json:"path"`
-	Mode           string `json:"mode"`
-	ContentBase64  string `json:"content_base64,omitempty"`
-	IdempotencyKey string `json:"idempotency_key"`
-	WorkRef        string `json:"work_ref,omitempty"`
-	AgentRef       string `json:"agent_ref,omitempty"`
+	Items          []fileApplyItem `json:"items,omitempty"`
+	BoxID          string          `json:"box_id"`
+	Path           string          `json:"path,omitempty"`
+	Mode           string          `json:"mode"`
+	ContentBase64  string          `json:"content_base64,omitempty"`
+	IdempotencyKey string          `json:"idempotency_key"`
+	WorkRef        string          `json:"work_ref,omitempty"`
+	AgentRef       string          `json:"agent_ref,omitempty"`
 }
 
 func (s *Service) registerFileTools(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{
 		Name:        "box_file_list",
-		Description: "List an owned Guest directory using bounded Incus SFTP metadata, lexical cursor and honest non-snapshot pagination. No host paths or symlink traversal.",
+		Description: "List an owned Guest directory (legacy pagination or mode=list); stat, tree and batch_stat return bounded metadata with explicit coverage. No host paths or symlink traversal.",
 		Annotations: readToolAnnotations(),
-	}, func(ctx context.Context, req *mcp.CallToolRequest, in fileListInput) (*mcp.CallToolResult, fileListResult, error) {
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in fileListInput) (*mcp.CallToolResult, workflowMap, error) {
 		principal, err := s.requestPrincipal(req)
 		if err != nil {
-			return nil, fileListResult{}, err
+			return nil, nil, err
+		}
+		if in.Mode != "" {
+			return s.fileBrowse(ctx, req, principal, in)
 		}
 		if !native.SafeGuestFilePath(in.Path) || in.BoxID == "" {
-			return nil, fileListResult{}, state.ErrInvalid
+			return nil, nil, state.ErrInvalid
 		}
 		box, err := s.readOwned(ctx, req, in.BoxID)
 		if err != nil {
-			return nil, fileListResult{}, err
+			return nil, nil, err
 		}
 		stamp, err := s.Store.FileLifecycleStamp(ctx, box)
 		if err != nil {
-			return nil, fileListResult{}, err
+			return nil, nil, err
 		}
 		page, err := s.Native.ListGuestFiles(ctx, box.Name, box.UUID, in.Path, in.Cursor, in.Limit)
 		if err != nil {
-			return nil, fileListResult{}, err
+			return nil, nil, err
 		}
 		// Check the active ledger incarnation again before returning private data.
 		current, err := s.readOwnedLedger(ctx, req, in.BoxID)
 		if err != nil {
-			return nil, fileListResult{}, err
+			return nil, nil, err
 		}
 		if current != box {
-			return nil, fileListResult{}, state.ErrState
+			return nil, nil, state.ErrState
 		}
 		endStamp, err := s.Store.FileLifecycleStamp(ctx, current)
 		if err != nil {
-			return nil, fileListResult{}, err
+			return nil, nil, err
 		}
 		if endStamp != stamp {
-			return nil, fileListResult{}, state.ErrResourceLocked
+			return nil, nil, state.ErrResourceLocked
 		}
 		tracking, err := newTrackingID()
 		if err != nil {
-			return nil, fileListResult{}, err
+			return nil, nil, err
 		}
 		out := fileListResult{
 			TrackingID: tracking, BoxID: box.UUID, Path: in.Path,
@@ -109,7 +116,11 @@ func (s *Service) registerFileTools(server *mcp.Server) {
 			ConsistentSnapshot: page.ConsistentSnapshot,
 		}
 		links := directoryResourceLinks(box.UUID, box.Incarnation, in.Path, page.Entries)
-		return resourceLinksReply(ctx, s, req, principal, out, links)
+		m, err := workflowLegacyMap(out)
+		if err != nil {
+			return nil, nil, err
+		}
+		return resourceLinksReply(ctx, s, req, principal, m, links)
 	})
 
 	addStrictTool(server, &mcp.Tool{
@@ -150,11 +161,14 @@ func (s *Service) registerFileTools(server *mcp.Server) {
 
 	addStrictTool(server, &mcp.Tool{
 		Name:        "box_file_apply",
-		Description: "Create one regular file in an owned guest with exclusive SFTP O_EXCL and verified readback. Only mode=create is supported; replace/delete return UNSUPPORTED because atomic conditional safety is unproven. No host file access or guest patch agent.",
+		Description: "Create one regular file in an owned guest with exclusive SFTP O_EXCL and verified readback. Modes create, mkdir and batch_create only; batches stop at first refusal or uncertain effect and keep ordered original evidence. Replace/delete return UNSUPPORTED because atomic conditional safety is unproven. No host file access or guest patch agent.",
 		Annotations: mutationAnnotations(true),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in fileApplyInput) (*mcp.CallToolResult, state.Receipt, error) {
 		if _, err := s.requestPrincipal(req); err != nil {
 			return nil, state.Receipt{}, err
+		}
+		if in.Mode == "mkdir" || in.Mode == "batch_create" {
+			return s.applyFileWorkflow(ctx, req, in)
 		}
 		if in.BoxID == "" || !native.SafeGuestFilePath(in.Path) ||
 			(in.Mode != "create" && in.Mode != "replace" && in.Mode != "delete") {

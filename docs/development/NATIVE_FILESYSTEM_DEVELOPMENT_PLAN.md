@@ -1,6 +1,6 @@
 # Native Filesystem — development roadmap
 
-Status: P0, P1 and P2 authorized for PR #202; base v1 at 82f0d4fdb0be1bd0e0681f39df70f6bcc13a4f3b. The owner approved all six architecture decisions and subsequently authorized the complete P0 block. See the [authoritative P0 contracts](NATIVE_FILESYSTEM_P0_CONTRACT.md) and [independent redo evidence](NATIVE_FILESYSTEM_P0_REDO.md) for its scope and evidence.
+Status: P0, P1, P2 and P3 authorized for PR #202; base v1 at 82f0d4fdb0be1bd0e0681f39df70f6bcc13a4f3b. The owner approved all six architecture decisions and subsequently authorized the complete P0 block. See the [authoritative P0 contracts](NATIVE_FILESYSTEM_P0_CONTRACT.md) and [independent redo evidence](NATIVE_FILESYSTEM_P0_REDO.md) for its scope and evidence.
 
 ## 1. Reading and authority
 
@@ -8,7 +8,7 @@ Status: P0, P1 and P2 authorized for PR #202; base v1 at 82f0d4fdb0be1bd0e0681f3
 - [Architecture walkthrough](NATIVE_FILESYSTEM_ARCHITECTURE.md): concepts, examples and relationship diagrams.
 - [P0 contract](NATIVE_FILESYSTEM_P0_CONTRACT.md): single implementation authority for shared contracts. [Design](NATIVE_FILESYSTEM_DESIGN.md) and [historical R0 candidate](NATIVE_FILESYSTEM_R0_CONTRACT.md) provide context, not competing specifications.
 - [Initial R0 lab](NATIVE_FILESYSTEM_R0_LAB.md): measured evidence, original receipts, exact source and retained failures.
-- This roadmap is the canonical execution order and progress checklist for the filesystem workstream; it supersedes older coarse P0–P6 scheduling descriptions, not product boundaries or evidence. Current product remains 23 Tools and Schema 7. Future authorized target is 25 Tools and Schema 8, fresh-only.
+- This roadmap is the canonical execution order and progress checklist for the filesystem workstream; it supersedes older coarse P0–P6 scheduling descriptions, not product boundaries or evidence. P3 partial candidate registers 24 Tools and retains Schema 7. Future authorized target is 25 Tools and Schema 8, fresh-only.
 
 ## 2. Execution model: P blocks, substages, R rounds
 
@@ -138,11 +138,11 @@ The broad exploratory R0 already produced reusable native/SDK evidence; it is no
 | P1.1 | PASS for reviewed source and existing supported behavior | Independent R5 review 7252436918; state/session follow-up in 44d98db passed all six CI workflows. |
 | P1.2 | PASS | 556a6d1 certified only exact 7.7/dir scope; focused and broad Race/vet/module/build checks passed. Three stable states, real lifecycle overlaps, cancellation recovery, scope refusal and fixture cleanup verified. All six required workflows passed on 6363cd0. |
 | P1.3 | PASS for reviewed internal primitives and existing supported behavior | Independent R5 review 7252436918; bounded metadata, scan coverage and digest primitives retained; 44d98db six CI workflows PASS. |
-| P2.1 | Implementation and functional acceptance PASS; exact-head CI pending | Canonical URI, actual SDK matching, static discovery and typed links; exact native/source evidence in [P2](NATIVE_FILESYSTEM_P2.md). |
-| P2.2 | Implementation and functional acceptance PASS; exact-head CI pending | Real current SDK and raw legacy HTTP clients, exact bytes, revocation, size refusal, lifecycle and stale identity; scoped Tools fallback. See [P2](NATIVE_FILESYSTEM_P2.md). |
-| P3.1 | R0 not started | Existing list and wire bounds; scan/search contract work pending. |
-| P3.2 | R0 ready | Metadata/text/EOF and exclusive-create baseline. |
-| P3.3 | R0 ready; separate mutation approval needed | CAS/rename/append counterexamples; alternative-edit research approved, implementation not approved. |
+| P2.1 | R5 PASS | Exact P2 head 8192813c: six CI workflows and native/source acceptance passed; see [P3 evidence](NATIVE_FILESYSTEM_P3.md). |
+| P2.2 | R5 PASS | Same exact-head six workflows passed; existing scoped client fallback retained. |
+| P3.1 | Implementation and source/native functional witness PASS; R5 pending | Strict browse/search, 24 Tools; final exact-head CI pending. |
+| P3.2 | PARTIAL / BLOCKED | mkdir/batch_create native witness and final source checks passed; read extension blocked, exact final native repeat blocked. |
+| P3.3 | R0/R1 research complete; deferred | [Decision memo](NATIVE_FILESYSTEM_P3.md); separate preview/mutation approval required. |
 | P4.1 | R0 ready | Native cross-copy, controlled reconnect and no-clobber candidate. |
 | P4.2 | R0 not started | Use independently rederived P0.3 contract; no runtime schema change in P0. |
 | P4.3 | R0 ready | MCP loopback budget and local range prototype; actual wire contract pending. |
@@ -159,4 +159,4 @@ States: R0 ready means research inputs exist, not R0 signed off. On authorized c
 
 Use the current status table and [P0 contract](NATIVE_FILESYSTEM_P0_CONTRACT.md) to select the next authorized work. Historical R0/P0/P1 checkpoints preserve evidence; their old handoff instructions and missing-evidence statements are not current task assignments. Ordinary development, verification and error handling follow AGENTS.md; no BDH learning review is required for this workstream.
 
-Current handoff: P1 implementation and scoped installed-native functional acceptance are complete. See [P1 final evidence](NATIVE_FILESYSTEM_P1.md#p12-installed-witness-and-source-certification-2026-11-29) and [PR acceptance receipts](https://github.com/vanishs/boxweave/pull/202#issuecomment-7258832491). Source certification commit 556a6d1 preserves exact restricted Incus 7.7/dir scope; focused Race, modules and vet passed. The original invalid list limit 100 was corrected to 50 without repeating the original create; subsequent limit 51 negative and valid list passed. Do not repeat passing nested cases solely because they ran nested. Final broad regression passed (original `8192d02f64be53409c35ebadf4b0084c`, exit 0); all six required workflows on exact candidate `6363cd01998c97653e082c6e48c541a99fa0b791` passed, including 29/29 N2 jobs. **P1 R5 PASS** for the supported scope. See [P1 evidence](NATIVE_FILESYSTEM_P1.md#p1-r5-final-acceptance). Subsequent BDH-only changes require their own applicable checks, not repeat of valid native P1 cases. P2 implementation and source/native functional acceptance complete; see [P2 evidence](NATIVE_FILESYSTEM_P2.md). R5 final exact-head CI remains to be observed. P3 and later require their existing authorization and acceptance requirements.
+Current handoff: P1 implementation and scoped installed-native functional acceptance are complete. See [P1 final evidence](NATIVE_FILESYSTEM_P1.md#p12-installed-witness-and-source-certification-2026-11-29) and [PR acceptance receipts](https://github.com/vanishs/boxweave/pull/202#issuecomment-7258832491). Source certification commit 556a6d1 preserves exact restricted Incus 7.7/dir scope; focused Race, modules and vet passed. The original invalid list limit 100 was corrected to 50 without repeating the original create; subsequent limit 51 negative and valid list passed. Do not repeat passing nested cases solely because they ran nested. Final broad regression passed (original `8192d02f64be53409c35ebadf4b0084c`, exit 0); all six required workflows on exact candidate `6363cd01998c97653e082c6e48c541a99fa0b791` passed, including 29/29 N2 jobs. **P1 R5 PASS** for the supported scope. See [P1 evidence](NATIVE_FILESYSTEM_P1.md#p1-r5-final-acceptance). Subsequent BDH-only changes require their own applicable checks, not repeat of valid native P1 cases. P2 R5 PASS on exact head 8192813c. P3 partial delivery; see [P3 evidence and blockers](NATIVE_FILESYSTEM_P3.md). Read modes and exact final native evidence remain open; no P4 authorization implied.

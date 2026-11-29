@@ -66,9 +66,8 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 		if mode == nil {
 			panic("file apply requires typed mode field")
 		}
-		// Only atomic exclusive create is implemented. Advertise only safe
-		// executable intents instead of accepting unsupported replacement.
-		mode.Enum = []any{"create"}
+		// Advertise only exclusive new targets, not unsupported replacement.
+		mode.Enum = []any{"create", "mkdir", "batch_create"}
 	}
 	if tool.Name == "operation_recover" {
 		schema.Properties["mode"].Enum = []any{"inspect", "reconcile"}
@@ -104,6 +103,7 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 		}
 		key.Description = "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent. Omit (or empty for compatibility) for read-only recovery inspect."
 	}
+	configureFileWorkflowSchema(tool.Name, schema)
 	tool.InputSchema = schema
 	if tool.Annotations != nil && !tool.Annotations.ReadOnlyHint {
 		tool.Description += mutationContinuityHint

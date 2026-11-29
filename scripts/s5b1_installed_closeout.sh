@@ -81,7 +81,7 @@ case "$S5B1_MODE" in
   test -n "$admin"
   BW_S2_LEGACY_MCP_URL=http://127.0.0.1:18650/mcp BW_S2_LEGACY_TOKEN="$admin" "$work/staging/legacy-sdk" > "$work/private/legacy-sdk.log" 2>&1
   unset admin
-  for marker in S2_P1_PREVIOUS_OFFICIAL_MCP_SDK_NATIVE_CREATE_UPDATE_EXEC_DELETE S4_B4_PREVIOUS_OFFICIAL_SDK_23_TOOLS_DISCOVERY S2_P1_PREVIOUS_OFFICIAL_MCP_SDK_LEGACY_PROTOCOL_16_TOOLS_NO_NATIVE_EFFECT; do
+  for marker in S2_P1_PREVIOUS_OFFICIAL_MCP_SDK_NATIVE_CREATE_UPDATE_EXEC_DELETE S4_B4_PREVIOUS_OFFICIAL_SDK_24_TOOLS_DISCOVERY S2_P1_PREVIOUS_OFFICIAL_MCP_SDK_LEGACY_PROTOCOL_16_TOOLS_NO_NATIVE_EFFECT; do
     grep -Fxq "$marker=PASS" "$work/private/legacy-sdk.log"
     echo "$marker=PASS"
   done
@@ -94,7 +94,7 @@ case "$S5B1_MODE" in
   if ! BW_S5B1_PROXY_POLICY="$proxy_policy" BW_S5B1_EXACT_TOOLS=true BW_S3_MCP_URL=http://127.0.0.1:18650/mcp BW_S3_ADMIN_TOKEN_FILE="$work/private/admin2.secret" BW_S3_PEER_TOKEN_FILE="$work/private/peer.secret" BW_S3_FILE_DISPOSABLE=approved-ephemeral-vm "$work/staging/current-sdk" > "$work/private/current-sdk.log" 2>&1 ; then
     # Emit only approved fixed test marker classes. Never print raw HTTP,
     # credentials, private responses or native error contents.
-    grep -E '^S5B1_STAGE=[a-z_]+$|^S5B1_EXACT_MCP_SCHEMA_PREFLIGHT=[a-z_]+$|^S3_INSTALLED_23_TOOL_OFFICIAL_SDK_CATALOG=PASS$' "$work/private/current-sdk.log" || :
+    grep -E '^S5B1_STAGE=[a-z_]+$|^S5B1_EXACT_MCP_SCHEMA_PREFLIGHT=[a-z_]+$|^S3_INSTALLED_24_TOOL_OFFICIAL_SDK_CATALOG=PASS$' "$work/private/current-sdk.log" || :
     python3 - "$work/private/current-sdk.log" <<'PY'
 import pathlib,re,sys
 s=pathlib.Path(sys.argv[1]).read_text()
@@ -127,17 +127,17 @@ print("S5B1_CURRENT_SDK_FAIL_OR_BLOCKED")
 PY
     exit 89
   fi
-  for marker in S3_INSTALLED_23_TOOL_OFFICIAL_SDK_CATALOG S3_INSTALLED_REAL_HTTP_MCP_FILE_NEGATIVE_AND_IDEMPOTENCY S3_INSTALLED_MCP_ORIGINAL_BOX_CLEANUP_VERIFIED; do
+  for marker in S3_INSTALLED_24_TOOL_OFFICIAL_SDK_CATALOG S3_INSTALLED_REAL_HTTP_MCP_FILE_NEGATIVE_AND_IDEMPOTENCY S3_INSTALLED_MCP_ORIGINAL_BOX_CLEANUP_VERIFIED; do
     grep -Fxq "$marker=PASS" "$work/private/current-sdk.log"
     echo "$marker=PASS"
   done
   test -z "$(sudo incus list --all-projects --format csv -c n)"
-  for marker in S5B1_EXACT_23_SCHEMA_CACHE_TYPED_TEXT_AND_REFUSALS; do
+  for marker in S5B1_EXACT_24_SCHEMA_CACHE_TYPED_TEXT_AND_REFUSALS; do
     grep -Fxq "$marker=PASS" "$work/private/current-sdk.log"
     echo "$marker=PASS"
   done
   grep '^S5B1_EXACT_READINESS_RECOVERY_ACTIVITY_FORWARD=PASS ' "$work/private/current-sdk.log"
-  test "$(grep -c '^S5B1_EXACT_MCP_SCHEMA_PREFLIGHT=' "$work/private/current-sdk.log")" = 23
+  test "$(grep -c '^S5B1_EXACT_MCP_SCHEMA_PREFLIGHT=' "$work/private/current-sdk.log")" = 24
   echo S5B1_EXACT_INSTALLED_OLD_NEW_SDK_SCOPED=PASS
   ;;
  metadata)

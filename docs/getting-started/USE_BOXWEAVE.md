@@ -20,20 +20,20 @@ After authorization, discover tools and call host_status and box_list. Anonymous
 
 ## Work with Boxes
 
-The [MCP catalog](../design/MCP_TOOLS.md) describes the 23-tool current source interface; the installed client's tools/list and schemas govern actual calls.
+The [MCP catalog](../design/MCP_TOOLS.md) describes the 24-tool current source interface; the installed client's tools/list and schemas govern actual calls.
 
 | Task | Tools |
 | --- | --- |
 | Create and inspect | box_create, box_list, box_get, box_wait_ready |
 | Manage lifecycle | box_update, box_start, box_stop, box_delete |
-| Build/test | box_exec, box_file_list, box_file_read, box_file_apply |
+| Build/test | box_exec, box_file_list, box_file_search, box_file_read, box_file_apply |
 | Connect workloads | box_peer_set, port_forward_list, port_forward_create, port_forward_delete |
 | Follow work | operation_get, operation_list, operation_output_get, operation_cancel, box_activity_get, operation_recover |
 | Check controller | host_status |
 
 For each mutation keep its client idempotency key and original operation ID. Inspect operation_get until terminal; use the verified owned Box UUID, not just its name. Check readiness before Exec. Guest exit code must be read independently of the operation state.
 
-Use box_file_apply only for supported exclusive create. On the PR #202 candidate containing P1 certification, file list/read/exclusive create also work on stable stopped owned rootfs within the verified restricted Incus 7.7/dir ordinary-container scope, without starting the Box. Other stopped configurations are unsupported; Running support is unchanged. List limit is 1–50 (default 20), and read/create payloads are bounded to 64 KiB. Use guest Git/Exec for ordinary code changes. For cleanup remove unwanted forwards, stop the Box, then delete the exact owned Box after reviewing dependent resources. Retained output is bounded and may expire.
+Use box_file_apply only for exclusive create, mkdir and bounded ordered batch_create (partial effects are recorded on the original; no rollback). Use box_file_search for bounded filename/text/regex searches and check completeness before inferring absence. On the PR #202 candidate containing P1 certification, file list/read/exclusive create also work on stable stopped owned rootfs within the verified restricted Incus 7.7/dir ordinary-container scope, without starting the Box. Other stopped configurations are unsupported; Running support is unchanged. List limit is 1–50 (default 20), and read/create payloads are bounded to 64 KiB. Use guest Git/Exec for ordinary code changes. For cleanup remove unwanted forwards, stop the Box, then delete the exact owned Box after reviewing dependent resources. Retained output is bounded and may expire.
 
 ## Connect workloads
 

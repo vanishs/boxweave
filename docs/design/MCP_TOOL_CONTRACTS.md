@@ -1,12 +1,12 @@
 # MCP tool contracts
 
-**Current PR #191 candidate (2026-11-27):** 23 registered Tools, fresh-only Scoped v2, SQLite schema 7. Historical schema 6 and Legacy runtime are not supported by this candidate; no in-place migration or adoption. Dated S4/S5 records are historical requirements and evidence, not current installed signoff. The installed build identity and tools/list remain authoritative; see [current status](../INDEX.md) and [Doctor/Recover](../process/DOCTOR_RECOVER.md).
+**Current PR #202 partial P3 candidate (2026-11-29):** 24 registered Tools, fresh-only Scoped v2, SQLite schema 7. Historical schema 6 and Legacy runtime are not supported by this candidate; no in-place migration or adoption. Dated S4/S5 records are historical requirements and evidence, not current installed signoff. The installed build identity and tools/list remain authoritative; see [current status](../INDEX.md) and [Doctor/Recover](../process/DOCTOR_RECOVER.md).
 
 Current contracts: live tools/list is authoritative for the installed build. Each logical mutation requires a caller-generated reusable idempotency key of 16..128 UTF-8 bytes. Recovery inspect does not require a key; reconciliation does. Activity and recovery are bounded original-operation interfaces, not a task engine or remote Host repair. See [catalog](MCP_TOOLS.md), [operations](OPERATIONS.md) and [Doctor/Recover](../process/DOCTOR_RECOVER.md).
 
 ## H4A typed refusals and recovery navigation (candidate)
 
-The 23-tool catalog and successful structured responses are preserved. An MCP tool error has `isError: true`, one redacted JSON text content item, and the same object in `_meta["io.boxweave.error"]`. Fields: `code`, `category`, `admission`, `message`, optional `original_state`, and `next_action`. Do not interpret an error as a successful mutation receipt. SDK schema failures are redacted.
+The 24-tool catalog extends the prior catalog by one read-only search Tool; legacy successful structured responses are preserved. An MCP tool error has `isError: true`, one redacted JSON text content item, and the same object in `_meta["io.boxweave.error"]`. Fields: `code`, `category`, `admission`, `message`, optional `original_state`, and `next_action`. Do not interpret an error as a successful mutation receipt. SDK schema failures are redacted.
 
 - `INVALID_IDEMPOTENCY_KEY` / `INVALID_INPUT`: correct the request.
 - `RESOURCE_BUSY` / `NORMAL_WAIT`: poll the authorized exact original; the refused request was not admitted. A missing response never permits a new key.
@@ -103,3 +103,7 @@ Verify the whole Agent create/read/file/async recovery/fix/retest cycle, file ra
 ## MCP-native file Resources (P2)
 
 The static template `boxweave://boxes/{box_id}/{incarnation}/fs/{+path}` exposes bounded regular-file reads, not a private inventory. Modern protocol file list/read replies may include typed ResourceLinks while preserving JSON text and structured content. Follow canonical percent-encoded links; exact owned UUID, incarnation, active credential, and lifecycle/native state are revalidated for each read. A link is not authority or a snapshot. Whole-file reads are limited to 64 KiB raw / 512 KiB encoded result; text or base64 blob, no partial success. For larger files or Tools-only clients use existing `box_file_read` pages. Responses are private, no-store, zero TTL; no streaming, subscriptions, extra Tools or existing-file editing is introduced. See [P2 scope and evidence](../development/NATIVE_FILESYSTEM_P2.md).
+
+## P3 browse/search and new targets
+
+Strict list/stat/tree/batch_stat and filename/literal text/RE2 search report bounded coverage; incomplete scans are not proof of absence. Legacy list and read remain compatible. New directory and ordered batch creates are exclusive; one original records attempts and outcomes, with a verified prefix on collision and UNKNOWN for ambiguous effects. Batch limit 16 items / 64 KiB aggregate, existing 4096-byte safe-intent cap; credential revalidation before subsequent items. No snapshot, atomic batch, overwrite or rollback guarantee. Read-mode expansion and optional edit preview are not enabled. See [P3 evidence and open gates](../development/NATIVE_FILESYSTEM_P3.md).
