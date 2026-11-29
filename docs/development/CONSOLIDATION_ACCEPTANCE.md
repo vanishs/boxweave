@@ -17,6 +17,10 @@ This is the initial crosswalk for the single pre-release consolidation PR. Compl
 | C11 | Every retired workflow/test/marker mapped to retained behavior plus equivalent new witness or explicit obsolete Legacy-only requirement. Preserve release S2/S2.5 native gates, exact signature/asset checks and required quality; test new triggers and negative calibration, not just green aggregate. | P0-P5 |
 | C12 | Fresh checkout and independent code review, BDH activation/resume, learning audit and applicable Eval, no stale active references; actual reuse/outcome only if observed. Exact final CI and coverage crosswalk, no unresolved release-critical regression. #170 receives new source/contract and evidence limits. | P4/P5 |
 
+## Environment and evidence applicability
+
+Apply the current [functional acceptance policy](../../AGENTS.md). Existing authorized nested labs can provide C03/C09 functional evidence without an extra clean-host requirement. C06 specifically tests the actual supported fresh-install contract, including legitimate refusals. Treat unrelated Project inventory and topology as observations for other tests, and investigate them on concrete failure; do not turn an installation refusal into PASS or invalidate independently passing behavior.
+
 ## Active P2-P5 acceptance routing
 
 As of the 2026-11-27 P1 development closeout, the C01-C12 contract above
