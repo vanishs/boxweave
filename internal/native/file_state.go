@@ -8,9 +8,9 @@ import (
 	"github.com/lxc/incus/v7/shared/api"
 )
 
-// Restricted native feasibility is established, but installed product
-// acceptance is not. No runtime setting or MCP argument can enable it.
-const stoppedGuestFileCertified = false
+// Installed restricted Incus 7.7/dir witness verified stable stopped access.
+// Per-session version, pool, identity and lifecycle checks remain mandatory.
+const stoppedGuestFileCertified = true
 
 func guestFileStateAllowed(state string) bool {
 	return guestFilePowerAllowed(state, stoppedGuestFileCertified)

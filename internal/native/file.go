@@ -183,8 +183,8 @@ func newBoundedSFTPClient(conn io.ReadWriteCloser, maxReceived int64) (*sftp.Cli
 }
 
 // Each session is bounded and bound to the same confined SDK handle used
-// to observe the exact native identity. Stopped access is deliberately gated
-// until a restricted installed 7.7 witness exists. No implicit start/Exec.
+// to observe the exact native identity. Stopped access is limited to the
+// verified restricted Incus 7.7/dir scope. No implicit start/Exec.
 const guestFileSessionTimeout = 30 * time.Second
 
 // Close the raw connection rather than waiting for the SFTP protocol on

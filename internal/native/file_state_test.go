@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/shared/api"
 )
 
@@ -24,8 +25,39 @@ func TestP1GuestFileSessionState(t *testing.T) {
 	if err != nil || initial.power != "Stopped" || initial.pool != "default" {
 		t.Fatalf("candidate state: %+v %v", initial, err)
 	}
-	if _, err := observeGuestFileSessionState(context.Background(), nil, newInstance()); !errors.Is(err, ErrNativeUnsupported) {
-		t.Fatalf("uncertified product gate not closed: %v", err)
+	if _, err := selectGuestFileSessionState(newInstance(), false); !errors.Is(err, ErrNativeUnsupported) {
+		t.Fatalf("uncertified selector must refuse stopped: %v", err)
+	}
+	for _, tc := range []struct {
+		version, driver, status, pool string
+		supported                     bool
+	}{
+		{"7.7", "dir", "Created", "default", true},
+		{"7.6", "dir", "Created", "default", false},
+		{"7.7.1", "dir", "Created", "default", false},
+		{"7.7", "btrfs", "Created", "default", false},
+		{"7.7", "dir", "Pending", "default", false},
+		{"7.7", "dir", "Created", "other", false},
+	} {
+		server := &api.Server{}
+		server.Environment.ServerVersion = tc.version
+		sdk := &p1StoppedScopeFixture{server: server, pool: &api.StoragePool{Name: tc.pool, Driver: tc.driver, Status: tc.status}}
+		got, err := observeGuestFileSessionState(context.Background(), sdk, newInstance())
+		if tc.supported {
+			if err != nil || !got.matches(initial) {
+				t.Fatalf("certified observation: %+v %v", got, err)
+			}
+		} else if !errors.Is(err, ErrNativeUnsupported) {
+			t.Fatalf("unverified scope admitted: %+v %v", tc, err)
+		}
+		if sdk.poolQueries != 1 {
+			t.Fatal("native pool observation omitted")
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := observeGuestFileSessionState(ctx, nil, newInstance()); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled preflight: %v", err)
 	}
 	for _, tc := range []struct {
 		name   string
@@ -96,4 +128,21 @@ func TestP1StoppedGuestFilePoolEvidence(t *testing.T) {
 	if stoppedGuestFilePoolSupported("7.7", "default", p) {
 		t.Fatal("unready storage accepted")
 	}
+}
+
+// Embed the official interface so unexpected native calls fail the test.
+type p1StoppedScopeFixture struct {
+	incus.InstanceServer
+	server      *api.Server
+	pool        *api.StoragePool
+	poolQueries int
+}
+
+func (s *p1StoppedScopeFixture) GetServer() (*api.Server, string, error) { return s.server, "", nil }
+func (s *p1StoppedScopeFixture) GetStoragePool(name string) (*api.StoragePool, string, error) {
+	s.poolQueries++
+	if name != "default" {
+		return nil, "", ErrUnverified
+	}
+	return s.pool, "", nil
 }

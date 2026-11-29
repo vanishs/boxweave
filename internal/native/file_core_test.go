@@ -63,7 +63,10 @@ func TestP1SessionStateAndCancellation(t *testing.T) {
 	if !guestFileStateAllowed("Running") {
 		t.Fatal("legacy Running denied")
 	}
-	for _, s := range []string{"Stopped", "Starting", "Stopping", "Frozen", "Error", ""} {
+	if !guestFileStateAllowed("Stopped") {
+		t.Fatal("certified stopped state denied")
+	}
+	for _, s := range []string{"Starting", "Stopping", "Frozen", "Error", ""} {
 		if guestFileStateAllowed(s) {
 			t.Fatal(s)
 		}
