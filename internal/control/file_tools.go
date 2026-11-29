@@ -79,6 +79,14 @@ func (s *Service) registerFileTools(server *mcp.Server) {
 		if err != nil {
 			return nil, fileListResult{}, err
 		}
+		// Check the active ledger incarnation again before returning private data.
+		current, err := s.readOwnedLedger(ctx, req, in.BoxID)
+		if err != nil {
+			return nil, fileListResult{}, err
+		}
+		if current != box {
+			return nil, fileListResult{}, state.ErrState
+		}
 		tracking, err := newTrackingID()
 		if err != nil {
 			return nil, fileListResult{}, err
@@ -113,6 +121,14 @@ func (s *Service) registerFileTools(server *mcp.Server) {
 		page, err := s.Native.ReadGuestFile(ctx, box.Name, box.UUID, in.Path, in.Offset, in.Length)
 		if err != nil {
 			return nil, fileReadResult{}, err
+		}
+		// Check the active ledger incarnation again before returning private data.
+		current, err := s.readOwnedLedger(ctx, req, in.BoxID)
+		if err != nil {
+			return nil, fileReadResult{}, err
+		}
+		if current != box {
+			return nil, fileReadResult{}, state.ErrState
 		}
 		tracking, err := newTrackingID()
 		if err != nil {

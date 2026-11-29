@@ -135,9 +135,9 @@ The broad exploratory R0 already produced reusable native/SDK evidence; it is no
 | P0.1 | Independent baseline/source R5 PASS; restricted 7.7 native gate BLOCKED | Exact modules regenerated from pre-P0 source, independent build/vet/race; prior exact-code full CI and 7.6 native evidence. 7.7 restricted witness remains mandatory. |
 | P0.2 | Independent contract R5 design gate PASS | Approved 25-tool target, exact mode/read-mutation/legacy contract and bounded operation_get transfer progress/Actor takeover. Runtime remains unimplemented. |
 | P0.3 | Independent schema R5 design gate PASS | Fresh-only Schema 8 DDL, state constraints, sequential-prefix transactional admission, dynamic policy bounds and original evidence. P4.2/P4.4 implement and validate product. |
-| P1.1 | R0 ready | Existing path and identity logic; lifecycle probe. |
-| P1.2 | R0 ready; required witness blocked | Native root/default Project tests positive; previous restricted nonroot probe upload refused by platform, no native result. Do not reroute that refused operation. |
-| P1.3 | R0 ready | Partial enumeration, streaming, EOF and metadata evidence. |
+| P1.1 | Source candidate; verification pending | Shared native session/path and exact identity checks; focused test evidence in P1 record. |
+| P1.2 | BLOCKED: restricted 7.7 witness | Running-only gate retained; transitional states refused, no offline capability enabled. Previous restricted nonroot probe upload refused; no native result or reroute. |
+| P1.3 | Source candidate; verification pending | Bounded metadata, scan coverage and digest primitives, legacy API retained. See P1 record. |
 | P2.1 | R0 ready | Core SDK templates/links/auth fixture; actual URI freeze pending. |
 | P2.2 | R0 ready | SDK legacy/current and binary/size witness; actual clients/product not yet proved. |
 | P3.1 | R0 not started | Existing list and wire bounds; scan/search contract work pending. |
@@ -157,6 +157,6 @@ States: R0 ready means research inputs exist, not R0 signed off. On authorized c
 
 ## 5. Efficient execution and next entry
 
-On explicit instruction to continue, recommended next entry is P1.1 R0 with independent later research only within authorized scope. Reuse P0 evidence and authoritative contract; do not rerun proven module work or reopen approved decisions. P1.2 restricted installed acceptance remains unresolved and must not be waived. During CI or native operations, continue independent contract/source/test work; recover original IDs, avoid rapid repeated polling or replay, and record actual guest exit/status. Use existing lab resources only within their approved scope; obtain specific authority for additional resources or shared host changes when required. Keep research probes outside production compilation, reuse consolidated tests and CI.
+On explicit instruction to continue, reconcile the P1 source candidate and its exact CI/native evidence before the next authorized block. Reuse P0 evidence and authoritative contract; do not rerun proven module work or reopen approved decisions. P1.2 restricted installed acceptance remains unresolved and must not be waived. During CI or native operations, continue independent contract/source/test work; recover original IDs, avoid rapid repeated polling or replay, and record actual guest exit/status. Use existing lab resources only within their approved scope; obtain specific authority for additional resources or shared host changes when required. Keep research probes outside production compilation, reuse consolidated tests and CI.
 
-Current handoff: P0 rederived design/source scope is ready for the next authorized P1.1 work; consult the redo evidence for actual acceptance and CI status. No P1 started. Restricted installed-runtime evidence, alternative existing-file mutation approval, external client capability evidence and integrated recovery remain assigned to their existing gates.
+Current handoff: P1 source candidate is recorded in [P1 evidence](NATIVE_FILESYSTEM_P1.md). P1.2 restricted native gate remains blocked, and new offline access is disabled. Restricted installed-runtime evidence, alternative existing-file mutation approval, external client capability evidence and integrated recovery remain assigned to their existing gates.

@@ -1,0 +1,24 @@
+# P1 — unified native filesystem core
+
+Scope: owner authorized P1 only, PR #202; exact starting revision 4063d3f1aa7ff841ab30c260afd10e78a591fdb0. Existing SDK guest 45457608-4b9d-4ee9-a81b-f3a388c3b1ef (user-1001), checkout /root/pr202-p1. No new Box, no host modification, no new MCP modes, no schema change, no merge/release.
+
+## R0 and R1: research and local contract
+
+Reuse P0 contract and exact 7.7 SDK/7.6 installed evidence. Inspected source native/file.go, control/file_tools.go, state/file_create.go, state/lifecycle.go and official SDK GetInstanceFileSFTPConn, GetInstanceFileSFTP and pkg/sftp ReadDirContext. The old connection obtained identity on a different handle; cancellation began after protocol construction. ReadDirContext eagerly buffers and may return an observed prefix on error. Existing exclusive-create durable claim/finalization remains authoritative. No new claim subsystem or unproved CAS. Existing wire limits, list pagination, offsets, output fields and Tool count preserved. Internal scan/digest accept remaining per-call budgets; later multi-file callers must debit aggregate budgets and share elapsed context. A supervised guest remains required; metadata comparison does not prove snapshot or resistance to adversarial parent rename.
+
+## R2–R4: source candidate
+
+- P1.1: same confined SDK handle for initial exact identity and endpoint; state and identity checked again before file requests, exclusive create dispatch and return. Context deadlines, raw connection cancellation through SFTP handshake, idempotent cleanup; reusable component Lstat verification. Active ledger incarnation and private token checked at list/read return. Existing create claim and UNKNOWN classification preserved.
+- P1.2: Running (including normalized Ready) only. Refuse Stopped and transitional states; no implicit start, Exec substitute or new offline capability. No retry/reroute of the refused restricted 7.7 probe. Existing lifecycle claim serializes mutations; read-only operations use repeated exact observation, not a native snapshot or a guarantee against undetected intervening lifecycle changes.
+- P1.3: internal bounded metadata/stat, directory observation with explicit partial coverage (wire, entry, malformed metadata), and streaming SHA256 of observed prefix/full bytes with a 128 KiB buffer and <=32 MiB byte limit. Legacy list still refuses incomplete wire/entry scans, and existing pagination fields remain. Digest verifies metadata before/after and exact identity; not a durability guarantee. New public interfaces reserved for later blocks.
+
+## Evidence and R5 status
+
+- Prior P0 final head 4063d3f1aa7ff841ab30c260afd10e78a591fdb0: six current CI workflows completed successfully; not evidence for this changed source.
+- Initial session edits: original operation b8b9c45d99c84c69f84778051b503c4b, native 3fafa2b2-d31c-458f-a1e5-78bfabd5c24a, guest exit 0: native/control short tests passed.
+- Shared digest, scan and stat incremental native tests exit 0: 22c3edac169e19a7371d40da0ace1e08, 050743918654cdf6248a416d9ff4eebd, 1b7b6be7e93587ed76a7a5b177f6987d.
+- Focused native race tests (TestP1 and TestS3), operation 4df4a916d710f52c47cfe7c402e47cde, native 267921be-6672-4dc1-bf8f-053068baf4c3, guest exit 0. Actual Incus-only tests require their existing approved runner and are not claimed from this fixture. New oracles exercise path/alias/missing ancestor, state refusal/cancellation, partial directory and invalid metadata, digest prefix/zero/EOF/limits.
+- Final source regression original f439a03d80bdd217eac1658bbd78048d, native 9f3f95c1-3aa8-4672-b98f-f29cacf5a3e9, tracking 7feedf27a116117d63b763a29ea015ff: git diff --check, go mod verify, go vet ./..., go test -race -count=1 -short ./... launched; last observed VERIFYING. Do not infer guest exit or PASS from receipt. Inspect original output on completion. Final source candidate exported directly from guest, no overwrite of other work.
+- One earlier oversized/invalid script admission rejected; read-only inspection verified its target absent before corrected distinct edits. A later concurrent inspection received RESOURCE_BUSY/not admitted, original regression retained.
+
+P1.1/P1.3 source candidate awaiting exact final regression and CI; P1.2 BLOCKED on required restricted installed 7.7 witness, previously refused before native admission. No offline enablement, no unconditional P1 R5 PASS. The existing public contract remains 23 Tools / Schema 7. No P2 work started. Next safe action: settle original regression, verify exact candidate CI, preserve restricted gate and seek legitimately authorized evidence without bypassing any refusal.
