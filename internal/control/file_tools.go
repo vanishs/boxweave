@@ -34,15 +34,16 @@ type fileListResult struct {
 }
 
 type fileReadInput struct {
-	Mode       string   `json:"mode,omitempty"`
-	BoxID      string   `json:"box_id"`
-	Path       string   `json:"path,omitempty"`
-	Paths      []string `json:"paths,omitempty"`
-	Offset     int64    `json:"offset,omitempty"`
-	Length     int      `json:"length,omitempty"`
-	StartLine  int64    `json:"start_line,omitempty"`
-	LineCount  int      `json:"line_count,omitempty"`
-	ByteBudget int64    `json:"byte_budget,omitempty"`
+	Mode       string               `json:"mode,omitempty"`
+	BoxID      string               `json:"box_id"`
+	Path       string               `json:"path,omitempty"`
+	Paths      []string             `json:"paths,omitempty"`
+	Offset     int64                `json:"offset,omitempty"`
+	Length     int                  `json:"length,omitempty"`
+	StartLine  int64                `json:"start_line,omitempty"`
+	LineCount  int                  `json:"line_count,omitempty"`
+	ByteBudget int64                `json:"byte_budget,omitempty"`
+	Hunks      []literalPreviewHunk `json:"hunks,omitempty"`
 }
 
 type fileReadResult struct {
@@ -130,7 +131,7 @@ func (s *Service) registerFileTools(server *mcp.Server) {
 
 	addStrictTool(server, &mcp.Tool{
 		Name:        "box_file_read",
-		Description: "Read an exact owned Guest regular file: legacy or bytes pages, UTF-8 text pages, lines/head/tail windows, batch_read and bounded digest. Explicit partial coverage; no invented whole-file hash.",
+		Description: "Read an exact owned Guest regular file: legacy or bytes pages, UTF-8 text pages, lines/head/tail windows, batch/batch_read, bounded digest and read-only literal diff preview. Explicit partial coverage; no invented whole-file hash or edit effect.",
 		Annotations: readToolAnnotations(),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in fileReadInput) (*mcp.CallToolResult, workflowMap, error) {
 		principal, err := s.requestPrincipal(req)

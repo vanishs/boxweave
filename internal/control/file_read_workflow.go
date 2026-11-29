@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"path"
 	"time"
 
@@ -19,7 +20,7 @@ func validReadWorkflow(in fileReadInput) bool {
 		in.ByteBudget < 0 || in.ByteBudget > native.MaxGuestScanBytes {
 		return false
 	}
-	if in.Mode == "batch_read" {
+	if in.Mode == "batch" || in.Mode == "batch_read" {
 		if len(in.Paths) < 1 || len(in.Paths) > 16 {
 			return false
 		}
@@ -36,6 +37,8 @@ func validReadWorkflow(in fileReadInput) bool {
 	switch in.Mode {
 	case "bytes", "text", "lines", "head", "tail", "digest":
 		return true
+	case "preview":
+		return validPreviewHunks(in.Hunks)
 	}
 	return false
 }
@@ -49,7 +52,7 @@ func addReadPageFields(out workflowMap, page native.GuestFilePage, text bool) er
 	out["covered_bytes"] = len(page.Data)
 	if text {
 		if !readWindowText(string(page.Data)) {
-			return state.ErrInvalid
+			return failure("FILE_TEXT_INVALID", "CALLER_INPUT", "NOT_ADMITTED", "Selected bytes are not a complete UTF-8 text page; use bytes mode or change the page boundary.", noNext("CORRECT_INPUT"))
 		}
 		out["text"] = string(page.Data)
 	} else {
@@ -120,7 +123,7 @@ func (s *Service) readFileWorkflow(ctx context.Context, req *mcp.CallToolRequest
 			out["incomplete_reason"] = reason
 		}
 		link(in.Path, meta.Size)
-	case "batch_read":
+	case "batch", "batch_read":
 		delete(out, "path")
 		length := in.Length
 		if length == 0 {
@@ -177,6 +180,24 @@ func (s *Service) readFileWorkflow(ctx context.Context, req *mcp.CallToolRequest
 			out["incomplete_reason"] = "byte_budget"
 		}
 		link(in.Path, obs.Metadata.Size)
+	case "preview":
+		page, e := s.Native.ReadGuestFile(ctx, q.box.Name, q.box.UUID, in.Path, 0, native.MaxGuestFileBytes)
+		if e != nil {
+			return nil, nil, e
+		}
+		preview, e := previewReadPage(page, in.Hunks)
+		if e != nil {
+			return nil, nil, e
+		}
+		out["base_bytes"] = preview.BaseBytes
+		out["proposed_bytes"] = preview.ProposedBytes
+		out["base_sha256"] = preview.BaseSHA256
+		out["proposed_sha256"] = preview.ProposedSHA256
+		out["diff"] = preview.Diff
+		out["covered_bytes"] = page.Size
+		out["complete"] = true
+		out["applied"] = false
+		link(in.Path, page.Size)
 	default:
 		return nil, nil, state.ErrInvalid
 	}
@@ -186,4 +207,24 @@ func (s *Service) readFileWorkflow(ctx context.Context, req *mcp.CallToolRequest
 		return nil, nil, err
 	}
 	return workflowReply(verifyCtx, s, req, p, out, links)
+}
+
+// previewReadPage requires one complete observation; no partially read file
+// can serve as the base of a proposed edit.
+func previewReadPage(page native.GuestFilePage, hunks []literalPreviewHunk) (literalPreview, error) {
+	var zero literalPreview
+	if !page.WholeFile || !page.Ended || page.Offset != 0 || page.Size != int64(len(page.Data)) || len(page.Data) > previewMaxBytes {
+		return zero, failure("PREVIEW_BASE_INCOMPLETE", "RESOURCE_PRECONDITION", "NOT_ADMITTED", "Preview requires one complete file of at most 64 KiB.", noNext("CORRECT_INPUT"))
+	}
+	preview, err := previewLiteralEdits(string(page.Data), hunks)
+	if errors.Is(err, errPreviewConflict) {
+		return zero, failure("PREVIEW_CONFLICT", "CALLER_INPUT", "NOT_ADMITTED", "Preview hunk is missing, ambiguous or overlaps another hunk in the observed base.", noNext("CORRECT_INPUT"))
+	}
+	if err != nil {
+		return zero, failure("PREVIEW_INVALID_TEXT_OR_DELTA", "CALLER_INPUT", "NOT_ADMITTED", "Preview requires bounded valid UTF-8 base and literal hunks.", noNext("CORRECT_INPUT"))
+	}
+	if preview.BaseSHA256 != page.PageSHA256 {
+		return zero, native.ErrUnverified
+	}
+	return preview, nil
 }

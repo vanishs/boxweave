@@ -75,3 +75,11 @@ func TestLiteralPreviewBounds(t *testing.T) {
 		t.Fatalf("empty result: %+v %v", got, err)
 	}
 }
+
+func TestPreviewHunkPreflight(t *testing.T) {
+	if validPreviewHunks(nil) || validPreviewHunks([]literalPreviewHunk{{"", "x"}}) ||
+		validPreviewHunks([]literalPreviewHunk{{"a", strings.Repeat("b", previewMaxBytes)}}) ||
+		!validPreviewHunks([]literalPreviewHunk{{"a", ""}}) {
+		t.Fatal("invalid hunk preflight")
+	}
+}

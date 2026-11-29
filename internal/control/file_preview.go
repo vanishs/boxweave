@@ -41,6 +41,25 @@ func validPreviewText(s string) bool {
 	return utf8.ValidString(s) && !strings.ContainsRune(s, 0)
 }
 
+// Validate the entire requested delta before observing any guest file.
+func validPreviewHunks(hunks []literalPreviewHunk) bool {
+	if len(hunks) < 1 || len(hunks) > previewMaxHunks {
+		return false
+	}
+	budget := previewMaxBytes
+	for _, h := range hunks {
+		if len(h.Before) == 0 || h.Before == h.After || len(h.Before) > budget || !validPreviewText(h.Before) {
+			return false
+		}
+		budget -= len(h.Before)
+		if len(h.After) > budget || !validPreviewText(h.After) {
+			return false
+		}
+		budget -= len(h.After)
+	}
+	return true
+}
+
 // previewLiteralEdits is pure: it operates only on the supplied complete
 // byte buffer and never opens or modifies a file. Resolve every literal hunk
 // against the original bytes, not against previous replacements. Offsets
@@ -48,20 +67,11 @@ func validPreviewText(s string) bool {
 // identity, snapshot, or conditional write guarantee is implied.
 func previewLiteralEdits(base string, hunks []literalPreviewHunk) (literalPreview, error) {
 	var zero literalPreview
-	if len(base) > previewMaxBytes || !validPreviewText(base) || len(hunks) < 1 || len(hunks) > previewMaxHunks {
+	if len(base) > previewMaxBytes || !validPreviewText(base) || !validPreviewHunks(hunks) {
 		return zero, errPreviewInvalid
 	}
-	budget := previewMaxBytes
 	resolved := make([]resolvedPreviewHunk, 0, len(hunks))
 	for _, h := range hunks {
-		if len(h.Before) == 0 || h.Before == h.After || len(h.Before) > budget {
-			return zero, errPreviewInvalid
-		}
-		budget -= len(h.Before)
-		if len(h.After) > budget || !validPreviewText(h.Before) || !validPreviewText(h.After) {
-			return zero, errPreviewInvalid
-		}
-		budget -= len(h.After)
 		first := strings.Index(base, h.Before)
 		if first < 0 || strings.Contains(base[first+1:], h.Before) {
 			return zero, errPreviewConflict

@@ -2,8 +2,10 @@ package control
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -47,6 +49,13 @@ func TestP3WorkflowSchemaClosedModes(t *testing.T) {
 		{"box_file_read", map[string]any{"mode": "head", "box_id": u, "path": "/tmp/x"}, true},
 		{"box_file_read", map[string]any{"mode": "tail", "box_id": u, "path": "/tmp/x"}, true},
 		{"box_file_read", map[string]any{"mode": "batch_read", "box_id": u, "paths": []string{"/tmp/a"}}, true},
+		{"box_file_read", map[string]any{"mode": "batch", "box_id": u, "paths": []string{"/tmp/a"}}, true},
+		{"box_file_read", map[string]any{"mode": "preview", "box_id": u, "path": "/tmp/x", "hunks": []any{map[string]any{"before": "old", "after": ""}}}, true},
+		{"box_file_read", map[string]any{"mode": "preview", "box_id": u, "path": "/tmp/x", "hunks": []any{map[string]any{"before": "old"}}}, false},
+		{"box_file_read", map[string]any{"mode": "preview", "box_id": u, "path": "/tmp/x", "hunks": []any{map[string]any{"before": "", "after": "new"}}}, false},
+		{"box_file_read", map[string]any{"mode": "preview", "box_id": u, "path": "/tmp/x", "hunks": []any{map[string]any{"before": "old", "after": "new", "path": "/tmp/y"}}}, false},
+		{"box_file_read", map[string]any{"mode": "preview", "box_id": u, "path": "/tmp/x", "hunks": []any{map[string]any{"before": "old", "after": "new"}}, "offset": 0}, false},
+		{"box_file_read", map[string]any{"mode": "preview", "box_id": u, "path": "/tmp/x", "hunks": []any{map[string]any{"before": "old", "after": "old"}}}, false},
 		{"box_file_read", map[string]any{"mode": "digest", "box_id": u, "path": "/tmp/x", "byte_budget": 10}, true},
 		{"box_file_read", map[string]any{"mode": "bytes", "box_id": u, "path": "/tmp/x", "length": 0}, false},
 		{"box_file_read", map[string]any{"mode": "text", "box_id": u, "path": "/tmp/x", "offset": -1}, false},
@@ -124,5 +133,40 @@ func TestP3SearchEncodedResponseBound(t *testing.T) {
 	}
 	if w.reason != "response_budget" || len(w.rows) >= 100 || w.wire > (512<<10)-8192 {
 		t.Fatalf("wire budget: %d %s", w.wire, w.reason)
+	}
+}
+
+func TestP3ReadPageAndPreviewCoverage(t *testing.T) {
+	data := []byte("old\r\n")
+	page := native.GuestFilePage{Data: data, Size: int64(len(data)), Ended: true, WholeFile: true, PageSHA256: fmt.Sprintf("%x", sha256.Sum256(data))}
+	out := workflowMap{}
+	if err := addReadPageFields(out, page, true); err != nil || out["text"] != "old\r\n" || out["covered_bytes"] != len(data) {
+		t.Fatalf("text page: %+v %v", out, err)
+	}
+	if _, ok := out["data_base64"]; ok {
+		t.Fatal("text page duplicated base64")
+	}
+	out = workflowMap{}
+	if err := addReadPageFields(out, page, false); err != nil || out["data_base64"] != base64.StdEncoding.EncodeToString(data) {
+		t.Fatalf("bytes page: %+v %v", out, err)
+	}
+	hunks := []literalPreviewHunk{{Before: "old", After: "new"}}
+	preview, err := previewReadPage(page, hunks)
+	if err != nil || preview.BaseSHA256 != page.PageSHA256 || preview.ProposedSHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte("new\r\n"))) || string(page.Data) != "old\r\n" {
+		t.Fatalf("preview: %+v %v", preview, err)
+	}
+	partial := page
+	partial.WholeFile = false
+	if _, err := previewReadPage(partial, hunks); err == nil {
+		t.Fatal("partial preview accepted")
+	}
+	bad := page
+	bad.PageSHA256 = strings.Repeat("0", 64)
+	if _, err := previewReadPage(bad, hunks); err == nil {
+		t.Fatal("unverified digest accepted")
+	}
+	bad.Data = []byte{0xff}
+	if err := addReadPageFields(workflowMap{}, bad, true); err == nil {
+		t.Fatal("invalid UTF-8 accepted")
 	}
 }

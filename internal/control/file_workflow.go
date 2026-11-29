@@ -84,11 +84,26 @@ func configureFileWorkflowSchema(name string, s *jsonschema.Schema) {
 			b := add(mode, "box_id path", "line_count")
 			positiveFileField(b, "line_count", 1, 100)
 		}
-		b = add("batch_read", "box_id paths", "length")
-		boundedFileItems(b, "paths")
-		positiveFileField(b, "length", 1, 64<<10)
+		for _, mode := range []string{"batch", "batch_read"} {
+			b := add(mode, "box_id paths", "length")
+			boundedFileItems(b, "paths")
+			positiveFileField(b, "length", 1, 64<<10)
+		}
 		b = add("digest", "box_id path", "byte_budget")
 		positiveFileField(b, "byte_budget", 1, 32<<20)
+		b = add("preview", "box_id path hunks", "")
+		boundedFileItems(b, "hunks")
+		hunks := *b.Properties["hunks"]
+		one, maxText := 1, 64<<10
+		hunks.Items = &jsonschema.Schema{
+			Type: "object", Required: []string{"before", "after"},
+			Properties: map[string]*jsonschema.Schema{
+				"before": {Type: "string", MinLength: &one, MaxLength: &maxText},
+				"after":  {Type: "string", MaxLength: &maxText},
+			},
+			AdditionalProperties: &jsonschema.Schema{Not: &jsonschema.Schema{}},
+		}
+		b.Properties["hunks"] = &hunks
 	case "box_file_apply":
 		add("create", "box_id path idempotency_key", "content_base64 work_ref agent_ref")
 		add("mkdir", "box_id path idempotency_key", "work_ref agent_ref")
