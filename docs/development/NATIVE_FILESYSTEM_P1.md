@@ -22,3 +22,7 @@ Reuse P0 contract and exact 7.7 SDK/7.6 installed evidence. Inspected source nat
 - One earlier oversized/invalid script admission rejected; read-only inspection verified its target absent before corrected distinct edits. A later concurrent inspection received RESOURCE_BUSY/not admitted, original regression retained.
 
 P1.1/P1.3 source candidate awaiting exact final regression and CI; P1.2 OPEN pending required restricted installed 7.7 evidence; the historical probe upload was reported refused before native admission. No offline enablement, no unconditional P1 R5 PASS. The existing public contract remains 23 Tools / Schema 7. No P2 work started. Next safe action: settle original regression, verify exact candidate CI, retain the restricted gate and evaluate standard installed-product acceptance under AGENTS.md; report any actual unresolved restriction.
+
+## Follow-up evidence and P1.2 R0
+
+See [P1.2 R0 reassessment](NATIVE_FILESYSTEM_P1_2_R0.md). Final guest regression follow-up recovered with exit 0 and exact source blobs matched; all six CI workflows for 597fd9a passed, including full Go race. The original 180s timeout remains recorded. P1.2 R0 research/replanning is complete; restricted installed 7.7 evidence remains missing, and new offline access is not enabled. The historical R5 status above is superseded only for source regression, not native acceptance.
