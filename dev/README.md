@@ -16,8 +16,10 @@ step. Use original receipts for interrupted effects; never replay UNKNOWN.
 `start` and `work plan` omit historical learning unless an inbox is explicitly
 supplied. NOT_REQUESTED is not proof that the archive is empty. Historical
 findings and candidates are evidence, not assignments or product gates.
-Review BDH improvements only within explicitly authorized scope. Prefer one
-small change grounded in observed friction and verify applicable regressions.
+Review BDH improvements only within explicitly authorized scope. Prefer small
+changes grounded in observed friction. Optional helpers, delivery formats and
+missing auxiliary records are not product prerequisites. Preserve useful
+results; diagnose actual failures within their scope.
 
 ## Material feedback protocol (v0.6 candidate)
 
@@ -226,16 +228,21 @@ python3 dev/bwdev --json resume /tmp/my-history --checkpoint /tmp/my-checkpoint.
 python3 dev/bwdev --json eval
 ```
 
-Start reports selected assets, environment profile and verification plan;
-historical learning candidates appear only when explicitly requested. Initialization is explicit. Resume reads
-original local records; it does not replay native effects. Status and finish
-can include checkpoint, repeatable --evidence, --inbox and exact CI snapshot.
-Use --export with a fresh local filename for a JSON handoff and copy the
-pr_summary field into the active PR after sanitizing. When explicitly using this structured finish command, it requires --work-history DIRECTORY with reconciled protocol-1
-feedback and a recorded outcome, recorded tasks, local evidence, checkpoint
-and exact repo/PR/base/CI metadata; unresolved items remain REVIEW_REQUIRED.
-The v0.5 reason-only --learning-disposition flag cannot establish closure.
-A handoff summary is never permission to merge.
+Start reports selected assets, environment observations and a verification
+plan. Environment review does not prevent an explicitly requested local task
+history from being created; it does not certify missing native capabilities.
+Historical learning appears only when requested. Resume/status can summarize
+existing task history with or without a checkpoint. They do not replay effects.
+Known unresolved originals still require independent reconciliation.
+
+Finish without structured feedback produces an advisory summary, identifies
+missing optional records under `not_supplied`, and reports `SUMMARY_ONLY`
+rather than claiming protocol closure. Actual conflicting evidence, known
+unresolved outputs and unfinished tasks remain visible. An explicitly selected
+legacy structured protocol (work history or legacy learning flags) retains
+its consistency and closure requirements. Use --export for an optional
+private local JSON handoff. None of these summaries establishes product
+acceptance or grants merge permission.
 
 See [v0.5 usage and contracts](../docs/development/BWDEV_DESIGN.md#v05-integrated-workflow).
 The [environment profiles](profiles.json) are optional observations for a selected workflow, not installers or universal functional-acceptance gates. Differing environment observations should guide diagnosis of an actual failure, not invalidate a passing test of the same supported behavior. Apply [AGENTS.md](../AGENTS.md) to authority and actual product preconditions. Use [Eval cases](evals/README.md) when changing the harness.
@@ -253,5 +260,9 @@ Select a profile only when using the CLI. Match the actual environment and task 
 Reuse the authorized workspace across slices. Follow the [fast development
 policy](../docs/development/AGENT_WORKFLOW.md#fast-development-strict-acceptance)
 and [committed batch candidate](skills/verification/SKILL.md#committed-local-batch-candidate).
-The helper checks a clean exact local range without network access; it does
-not decide which checks, CI or native acceptance are mandatory.
+The helper checks a clean exact local range without network access. Local
+checks and optional delivery have separate outcomes. Exit 3 reports a
+delivery limitation after passing local checks, with the exact-tree record
+retained; ordinary JSON is returned if only framing fails. Normal Git and
+direct tests remain valid alternatives. The helper does not decide which
+product checks or CI are mandatory.

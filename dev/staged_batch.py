@@ -175,8 +175,7 @@ def commands(root, payload, packages, registered, committed_head=None):
     return result
 
 
-def run(root, parent, tree, directory, packages, registered, timeout, committed_head=None,
-        frame_bounds=None):
+def run(root, parent, tree, directory, packages, registered, timeout, committed_head=None):
     if not 1 <= timeout <= 600:
         raise BatchError("Timeout per check must be 1..600 seconds")
     expected = (sha(parent), sha(tree))
@@ -189,12 +188,15 @@ def run(root, parent, tree, directory, packages, registered, timeout, committed_
 
     if not unchanged():
         raise BatchError("Parent or source tree changed")
-    payload = export(root, *expected)
-    checks = commands(root, payload, packages, registered, committed_head)
-    # Reject an incompatible delivery shape before expensive local checks.
-    # This is an optional export preflight, not an acceptance requirement.
-    if frame_bounds is not None:
-        framed_export(payload, *frame_bounds)
+    # Source scope is independent of whether the optional text exporter
+    # can represent every changed Git entry.
+    names = git(root, "diff", "--no-renames", "--name-only", "-z",
+                parent, tree).split(b"\0")
+    scope = dict(parent=parent, rows=[dict(path=os.fsdecode(name))
+                                     for name in names if name])
+    if not scope["rows"]:
+        raise BatchError("No staged changes")
+    checks = commands(root, scope, packages, registered, committed_head)
     directory = Path(directory).absolute()
     if directory.is_relative_to(root) or directory.parent.resolve(strict=True) != directory.parent:
         raise BatchError("Use fresh evidence directory outside checkout")
@@ -244,9 +246,16 @@ def run(root, parent, tree, directory, packages, registered, timeout, committed_
     with (directory / "record.json").open("xb") as f:
         os.chmod(f.name, 0o600)
         f.write(encoded(record) + b"\n")
-    if passed:
-        record["export"] = payload
-    return record, 0 if passed else 1
+    if not passed:
+        return record, 1
+    # The exact-tree verification record already exists. A delivery
+    # limitation cannot erase it or turn a passing check into a failure.
+    try:
+        record["export"] = export(root, *expected)
+    except (BatchError, OSError, subprocess.CalledProcessError, UnicodeError) as exc:
+        record["delivery"] = dict(status="UNAVAILABLE", reason=str(exc)[:240])
+        return record, 3
+    return record, 0
 
 
 def main():
@@ -264,16 +273,21 @@ def main():
     parser.add_argument("--frame-bytes", type=int, default=65536)
     args = parser.parse_args()
     try:
-        if args.framed_export and not (1 <= args.frame_rows <= 100 and
-                                       1024 <= args.frame_bytes <= MAX_EXPORT):
-            raise BatchError("Invalid delivery frame bounds")
         root = Path(git(Path.cwd(), "rev-parse", "--show-toplevel").decode().strip()).resolve()
         result, code = run(root, args.parent, args.tree, args.evidence,
-                           args.go_package, args.check, args.timeout, args.committed_head,
-                           (args.frame_rows, args.frame_bytes) if args.framed_export else None)
+                           args.go_package, args.check, args.timeout, args.committed_head)
         if code == 0 and args.framed_export:
             # The existing private record.json retains all verification facts.
-            sys.stdout.buffer.write(framed_export(result["export"], args.frame_rows, args.frame_bytes))
+            try:
+                framed = framed_export(result["export"], args.frame_rows, args.frame_bytes)
+            except BatchError as exc:
+                # Explicit nonzero delivery status; ordinary JSON remains
+                # available to the caller without repeating source checks.
+                result["delivery"] = dict(status="ORDINARY_EXPORT_FALLBACK",
+                                          reason=str(exc)[:240])
+                print(encoded(result).decode("ascii"))
+                return 3
+            sys.stdout.buffer.write(framed)
         else:
             print(encoded(result).decode("ascii"))
         return code

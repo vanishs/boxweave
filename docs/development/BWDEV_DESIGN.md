@@ -129,7 +129,7 @@ Use learn capture/list/audit/review with an explicit local inbox. Each candidate
 
 ## v0.5 integrated workflow
 
-Use start with a named profile, path/query and optional spec/history pair. It loads declarative context domains and reports matching learning candidates; no setup/install is dispatched. profile observes prerequisites only. task replan preserves objective, existing task IDs and acceptance criteria; only pending dependency edges or new tasks may change. resume/status/finish compose task source, checkpoint work identity, local evidence, learning audit and CI snapshot. Export a fresh JSON summary and persist sanitized copies through the active PR. In v0.5, finish required exact repo/PR/base, CI snapshot, checkpoint, task dispositions, evidence and candidate:ID or no-new-asset:REASON; the reason-only learning flags are superseded in v0.6. Even HANDOFF_SUMMARY is advisory.
+Current optional workflow: start reports environment observations and context, and initializes local task history when explicitly requested even if the profile reports missing prerequisites. This does not establish native readiness. Historical learning review is opt-in. Resume/status summarize existing local history; a checkpoint is optional and known original effects still require reconciliation. Ordinary finish reports missing auxiliary records separately and returns SUMMARY_ONLY when no known issue remains, not product acceptance or structured closure. The historical v0.5/v0.6 structured closure remains available when explicitly selected; preserve its identity, evidence and feedback checks. Export of a local summary is optional and never publishes or authorizes effects. Task replan retains its record-integrity checks.
 
 CI: supply --repo OWNER/REPO --sha EXACT_HEAD --pr NUMBER --base-sha EXACT_BASE --snapshot FILE, or explicit --live with an authorized gh installation. Snapshot schema 1: repository, head_sha and runs containing GitHub id, path, event, head_sha, status, conclusion and pull_requests with number/base.sha/head.sha. Only matching current PR runs qualify; cancelled, missing, ambiguous and pending are distinct from reported success. Check jobs/artifacts separately. Default full scope; quality-only requires actual policy review and never changes CI.
 
@@ -155,7 +155,7 @@ candidate links with exact observations. A corrected decision can replace
 a current link without erasing its earlier revision. Legacy work is readable
 and may be handed off, but cannot close without explicit protocol migration.
 Unavailable/malformed inboxes and unresolved reviews cannot close work.
-Source finish additionally binds work identity, objective, checkpoint attempt,
+Explicit structured source finish additionally binds work identity, objective, checkpoint attempt,
 repository and clean source SHA; existing task, checkpoint, evidence and CI
 gates still apply. These are local caller-record consistency checks, not proof
 of omitted facts, external persistence, independent recurrence or authority.
@@ -168,7 +168,7 @@ PENDING, CONSUMED, or NOT_REQUIRED. Omitted is unreviewed. Status/resume
 exposes pending IDs; finish unions them with explicit pending flags.
 This neither remotely validates an exit nor clears the independent
 original Operation review requirement.
-Missing review or pending output cannot pass; HANDOFF_READY is advisory.
+Known pending output and actual inconsistencies remain unresolved; HANDOFF_READY is advisory structured-protocol closure only. Ordinary SUMMARY_ONLY does not imply that omitted records or product checks passed.
 It cannot enforce invocation on an external Agent surface.
 
 For the v0.6 feedback candidate, learning read/mutation checks all local

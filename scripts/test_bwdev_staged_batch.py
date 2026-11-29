@@ -1,5 +1,7 @@
 """Staged batch and compact append export regression."""
+import contextlib
 import hashlib
+import io
 import json
 import subprocess
 import sys
@@ -94,17 +96,39 @@ class StagedBatchTests(unittest.TestCase):
         with self.assertRaisesRegex(batch.BatchError, "Single row"):
             batch.framed_export(batch.export(self.root, *batch.snapshot(self.root)), 1, 1024)
 
-    def test_impossible_frame_refused_before_checks(self):
+    def test_impossible_frame_preserves_verification_and_ordinary_export(self):
         self.write("large.txt", "x" * 2000)
         self.git("add", "large.txt")
         parent, tree = batch.snapshot(self.root)
         directory = self.home / "impossible-frame"
-        with patch.dict(batch.CHECKS, {"format": ("python", "-c", "open('ran-check','w').write('x')")}):
-            with self.assertRaisesRegex(batch.BatchError, "Single row"):
-                batch.run(self.root, parent, tree, directory, [], [], 10,
-                          frame_bounds=(1, 1024))
-        self.assertFalse(directory.exists())
-        self.assertFalse((self.root / "ran-check").exists())
+        argv = ["staged_batch", "--parent", parent, "--tree", tree,
+                "--evidence", str(directory), "--framed-export", "--frame-bytes", "1024"]
+        output = io.StringIO()
+        with patch.dict(batch.CHECKS, {"format": ("python", "-c", "print('checked')")}), \
+             patch.object(Path, "cwd", return_value=self.root), \
+             patch.object(sys, "argv", argv), contextlib.redirect_stdout(output):
+            self.assertEqual(batch.main(), 3)
+        result = json.loads(output.getvalue())
+        self.assertEqual(result["status"], "LOCAL_STAGED_PASS")
+        self.assertEqual(result["delivery"]["status"], "ORDINARY_EXPORT_FALLBACK")
+        self.assertEqual(result["export"]["tree"], tree)
+        self.assertEqual(json.loads((directory / "record.json").read_text())["status"],
+                         "LOCAL_STAGED_PASS")
+        self.assertIn("checked", (directory / "format.log").read_text())
+
+    def test_unsupported_text_export_does_not_block_verification(self):
+        (self.root / self.doc).unlink()
+        self.git("add", "-u", self.doc)
+        parent, tree = batch.snapshot(self.root)
+        directory = self.home / "delete"
+        with patch.dict(batch.CHECKS, {"format": ("python", "-c", "print('checked')")}):
+            result, code = batch.run(self.root, parent, tree, directory, [], [], 10)
+        self.assertEqual(code, 3)
+        self.assertEqual(result["status"], "LOCAL_STAGED_PASS")
+        self.assertEqual(result["delivery"]["status"], "UNAVAILABLE")
+        self.assertNotIn("export", result)
+        self.assertTrue(all(row["status"] == "PASS" for row in result["checks"]))
+        self.assertEqual(json.loads((directory / "record.json").read_text())["tree"], tree)
 
     def test_nonappend_full_and_deletion_refusal(self):
         self.write(self.doc, "replacement")
@@ -142,8 +166,7 @@ class StagedBatchTests(unittest.TestCase):
         p, t = batch.snapshot(self.root)
         directory = self.home / "proof"
         with patch.dict(batch.CHECKS, {"format": ("python", "-c", "print('fixture')")}):
-            result, code = batch.run(self.root, p, t, directory, [], [], 10,
-                                     frame_bounds=(1, 65536))
+            result, code = batch.run(self.root, p, t, directory, [], [], 10)
             self.assertEqual(code, 0)
             self.assertEqual(result["export"]["tree"], t)
             self.assertEqual(result["native_ci"], "NOT_ESTABLISHED")

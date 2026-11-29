@@ -1,4 +1,4 @@
-"""Declarative environment prerequisites; no provisioning or installation."""
+"""Observe selected environment requirements; no provisioning or acceptance."""
 import argparse
 
 from . import environment

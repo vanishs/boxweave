@@ -11,7 +11,7 @@ Reuse the existing suitable authorized workspace, including nested Boxes; local 
 ## Bounded guest source transfer
 Use supported guest file/exec mechanisms and preserve original receipts. Verify exact destination and content digest. Optional `python3 dev/transfer_plan.py --help` provides a local planner; it is not authorization.
 
-When preparing large ordinary authorized inputs, check the installed interface bounds rather than discovering them through failed calls. In the current RC15 source, `box_exec` accepts 1–64 arguments, each 1–4096 UTF-8 bytes; `operation_output_get` accepts a page limit up to 65536 bytes (`internal/control/box_tools.go`, `operation_output_cancel.go`). File list limit is 50, not 100. Prefer normal source checkout or the existing bounded file-transfer interface for source delivery; use supported output pagination and preserve exact original receipts. These numbers are version-specific caller-input constraints, not universal preflight gates. Correct proven input errors only; do not repurpose this guidance to circumvent safety refusals or uncertain effects.
+For unusually large inputs or a proven input error, consult the actual installed tool contract or matching source. Use normal supported source delivery and output pagination when useful. Do not carry version-specific numeric limits or historical failures forward as general workflow requirements.
 
 ## Direct MCP orchestration
 Use actual tool discovery and exact resource identities. Resolve an uncertain effect through the original Operation before further dependent work. Bound observations, avoid blind replay, and report unavailable capabilities.
