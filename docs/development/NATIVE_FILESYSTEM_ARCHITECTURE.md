@@ -2,6 +2,8 @@
 
 Status: explanatory companion to the [design and delivery plan](NATIVE_FILESYSTEM_DESIGN.md), [R0 implementation contract candidate](NATIVE_FILESYSTEM_R0_CONTRACT.md) and [measured lab evidence](NATIVE_FILESYSTEM_R0_LAB.md). The contract candidate governs proposed scope; the existing product contract governs implemented behavior. This walkthrough is not a wire-schema freeze, implementation, release acceptance, or permission to change the current catalog or database.
 
+**Owner decision update (2026-11-28):** See [owner architecture decisions](NATIVE_FILESYSTEM_OWNER_DECISIONS.md), which supersede earlier pending-approval language for Schema 8 (fresh install), alternative-edit research only, accepted MCP 1.9 prerelease candidates, optional Files experiments and evidence-based budgets. Tool catalog remains undecided and the approved 23-tool scope is unchanged. Documentation/discussion only; formal implementation is not authorized.
+
 The aim is a resource-native, agent-friendly, offline-capable filesystem, not a thin wrapper around every SFTP verb. Incus provides the native access; BoxWeave organizes it into bounded workflows that an agent can use without generating shell scripts for every file task. Examples below use symbolic Box IDs, incarnations, paths and idempotency keys and are illustrative, not valid current RC15 calls.
 
 ## 1. Architecture: three complementary capabilities
