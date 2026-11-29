@@ -248,10 +248,12 @@ python3 dev/bwdev --json work plan --kind harness --domain box-exec --inbox dev/
 For owner-requested opportunity review, use learn next dev/learning --all
 --brief (one command line) to navigate the current ranked candidates; read
 full records and learn opportunity before a decision. See [inbox](LEARNING_INBOX.md).
-In ordinary work, record and defer nonblocking BDH gaps; finish or hand off
-the requested work independently. Do not select or implement a BDH change
-without explicit owner scope authorization. The view is read-only and
-keeps nonzero audit exit/findings, even when no candidate matches.
+In ordinary work, complete or hand off the requested result independently.
+Capture BDH feedback only when useful and in scope; no learning disposition
+is required outside the explicitly selected work-record protocol. Do not
+select or implement a BDH change without explicit owner scope authorization.
+An explicit learning review is read-only and retains audit findings; they
+are not current product gates.
 
 Capture can include --domain, --signal, --task-kind, --impact and --effort.
 Use learn observe with candidate ID, expected revision, work/attempt ref,
@@ -484,8 +486,8 @@ python3 dev/bwdev --json resume /tmp/my-history --checkpoint /tmp/my-checkpoint.
 python3 dev/bwdev --json eval
 ```
 
-Start reports selected assets, historical learning candidates only when explicitly requested, environment
-profile and verification plan. Initialization is explicit. Resume reads
+Start reports selected assets, environment profile and verification plan;
+historical learning candidates appear only when explicitly requested. Initialization is explicit. Resume reads
 original local records; it does not replay native effects. Status and finish
 can include checkpoint, repeatable --evidence, --inbox and exact CI snapshot.
 Use --export with a fresh local filename for a JSON handoff and copy the

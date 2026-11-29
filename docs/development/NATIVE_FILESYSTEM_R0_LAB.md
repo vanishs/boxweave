@@ -1,5 +1,7 @@
 # Native Filesystem R0 lab — execution record (2026-11-28)
 
+> **Historical lab evidence:** This report preserves the original observations, including failed attempts. The later [restricted nonroot 7.7 experiment](native-filesystem-r0/restricted_probe_evidence.md) passed. Earlier statements of missing restricted feasibility evidence are superseded for that exact experiment; installed-product acceptance is distinct. The [current roadmap](NATIVE_FILESYSTEM_DEVELOPMENT_PLAN.md) owns live status. Original error details remain unavailable; no conclusion about the cause of the earlier refusal is inferred.
+
 Scope: independently owned new nested Incus and MCP SDK labs, plus a synthetic local staging fixture. No changes to outer RC15, existing development Boxes, parent daemon, host policies, or release. This is an in-progress feasibility checkpoint, not R0 acceptance.
 
 ## Exact identities

@@ -1,5 +1,7 @@
 # P1 — unified native filesystem core
 
+> **Evidence history:** Sections below retain their original source revisions, outcomes and handoff decisions. The [current roadmap](NATIVE_FILESYSTEM_DEVELOPMENT_PLAN.md#5-efficient-execution-and-next-entry) owns live status and next work. Restricted native feasibility passed at 801c70c; the stopped candidate source at 44d98db passed all six CI workflows (S1 46238535498, quality 46238535470, nested 46238535465, artifacts 46238535499, N2 46238535467, S2 46238535456). The earlier missing-probe and pending-CI statements are historical, not current blockers. Actual installed stopped-product acceptance remains open; the production certification constant remains false. No overall P1 PASS is claimed.
+
 Scope: owner authorized P1 only, PR #202; exact starting revision 4063d3f1aa7ff841ab30c260afd10e78a591fdb0. Existing SDK guest 45457608-4b9d-4ee9-a81b-f3a388c3b1ef (user-1001), checkout /root/pr202-p1. No new Box, no host modification, no new MCP modes, no schema change, no merge/release.
 
 ## R0 and R1: research and local contract

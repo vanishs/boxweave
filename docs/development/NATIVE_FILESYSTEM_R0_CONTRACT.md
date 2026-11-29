@@ -1,5 +1,7 @@
 # Native Filesystem R0 — historical feasibility contract candidate
 
+> **Evidence update:** The later [restricted native experiment](native-filesystem-r0/restricted_probe_evidence.md) passed. This historical proposal does not define present blockers or authorize execution; see the [current roadmap](NATIVE_FILESYSTEM_DEVELOPMENT_PLAN.md) and [P0 contract](NATIVE_FILESYSTEM_P0_CONTRACT.md).
+
 Status: HISTORICAL R0 proposal retained for provenance, not current implementation instructions. Use the independently rederived P0 contract for all implementation details; older SDK, preview, status, manifest and schema proposals below are superseded. Do not reopen resolved owner decisions or use outdated examples as authority.
 
 **Current authority:** the [independently rederived P0 contract](NATIVE_FILESYSTEM_P0_CONTRACT.md) is the single implementation-contract source for dependency selection, wire modes, transfer progress, Actor takeover and Schema 8. [Owner decisions](NATIVE_FILESYSTEM_OWNER_DECISIONS.md) govern scope; the [roadmap](NATIVE_FILESYSTEM_DEVELOPMENT_PLAN.md) governs sequencing; the [R0 lab](NATIVE_FILESYSTEM_R0_LAB.md) and [P0 redo evidence](NATIVE_FILESYSTEM_P0_REDO.md) govern observed results. P0 authorization does not authorize implementation of later blocks or release.

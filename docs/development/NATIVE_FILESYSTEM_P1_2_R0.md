@@ -1,8 +1,10 @@
 # P1.2 R0 — online/offline native file access and lifecycle reassessment
 
+> **Historical R0 snapshot:** The following source findings and evidence dispositions describe the starting revision, not current execution status. The later [restricted native experiment](native-filesystem-r0/restricted_probe_evidence.md) passed; the [P1 evidence](NATIVE_FILESYSTEM_P1.md) records subsequent implementation and regression. The [roadmap](NATIVE_FILESYSTEM_DEVELOPMENT_PLAN.md) owns current status. Section 4 remains the required product acceptance oracle; the earlier proposed execution order is not a current task or authority.
+
 Scope: PR #202, owner-directed P1.2 R0, starting HEAD e3530e8d982c451d20c3f27d36bd2dd9f2d492b2. Source candidate 597fd9ae8ffdb2f2359a61883d23c6642fd8dfa7. Research and plan only; no new file capability, native dispatch, fixture, daemon change, CI implementation, P2 work, merge or release.
 
-## 1. Current evidence and scope
+## 1. Evidence and scope at R0 entry
 
 | Evidence | Disposition |
 | --- | --- |

@@ -1,5 +1,7 @@
 # P0 independent redo — evidence and disposition
 
+> **Historical P0 redo evidence:** Statuses and execution instructions below describe the original P0 checkpoint. The later [restricted native experiment](native-filesystem-r0/restricted_probe_evidence.md) passed; the installed-product acceptance requirement remains open. See the [current roadmap](NATIVE_FILESYSTEM_DEVELOPMENT_PLAN.md) for live status. Do not treat the original missing-evidence disposition as a current execution restriction.
+
 Status: independent P0 source/dependency and design redo complete; **conditional development readiness, not unconditional native acceptance**. Target PR #202, original v1 base 82f0d4fdb0be1bd0e0681f39df70f6bcc13a4f3b; preceding agent checkpoint 3376624f0485a305d3fd7d39a47c976e6754cdc0. Owner requested a complete redo of P0 and six findings. Preserve original work/history. No force push, no P1 implementation, no merge/release, no deployed change. All actual runtime changes are the already independently reproduced dependency baseline; new work is design contracts and isolated contract research. Read [authoritative contract](NATIVE_FILESYSTEM_P0_CONTRACT.md) and [roadmap](NATIVE_FILESYSTEM_DEVELOPMENT_PLAN.md).
 
 ## Independent rounds

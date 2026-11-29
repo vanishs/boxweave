@@ -2,7 +2,7 @@
 
 ## Task entry
 
-Work on the user's requested outcome and authorized target only. Verify the branch, commit, installed version and original resource/Operation IDs when relevant. Source, tests, live observations and the exact revision determine implemented behavior. Current owner-approved decisions and active product contracts define requirements. Plans describe delivery; historical logs, failed attempts, examples and learning records are evidence, not additional authority or permanent rules.
+Work on the user's requested outcome and authorized target only. Verify the branch, commit, installed version and original resource/Operation IDs when relevant. Source, tests, live observations and the exact revision determine implemented behavior. Current owner-approved decisions and active product contracts define requirements. Plans describe delivery; use their latest reconciled status, not dated checkpoints. Historical logs, failed attempts, examples and learning records are evidence, not additional authority or permanent rules.
 
 Read only the relevant contract if needed. [Documentation index](docs/INDEX.md) and [optional toolbox](dev/INDEX.md) are lookup tables, not mandatory reading lists. Explicit user requests to skip project guidance take precedence over optional workflow. Do not restart entry, automatically reopen old work, or follow links recursively.
 

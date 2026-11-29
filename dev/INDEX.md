@@ -13,11 +13,11 @@ Machine-readable registry for optional `bwdev context` discovery. Select only re
 | Stable ID | Scope / trigger | Canonical asset | Status |
 | --- | --- | --- | --- |
 | rules.entry | Every task | [AGENTS](../AGENTS.md) | Existing |
-| rules.bootstrap | All BoxWeave tasks, checkout or remote | [bootstrap](BOOTSTRAP.md) | Initial |
+| rules.bootstrap | Optional task entry reference | [bootstrap](BOOTSTRAP.md) | Initial |
 | knowledge.remote-entry | No-checkout support, deployment entry | [remote entry](examples/REMOTE_ENTRY.md) | Initial |
 | template.work | Portable task boundary and no-checkout record | [envelope](examples/WORK_ENVELOPE.json) | Initial |
 | knowledge.index | Find architecture, security, MCP, decisions | [docs index](../docs/INDEX.md) | Existing |
-| knowledge.workflow | All development | [workflow](../docs/development/AGENT_WORKFLOW.md) | Existing |
+| knowledge.workflow | Optional focused development workflow | [workflow](../docs/development/AGENT_WORKFLOW.md) | Existing |
 | knowledge.operations | Original Operation, UNKNOWN | [Operations](../docs/design/OPERATIONS.md), [recovery](../docs/process/UNKNOWN_MANUAL_RECOVERY.md) | Existing |
 | knowledge.checkpoint | Resume, interruption | [contract](../docs/development/TASK_CHECKPOINT_CONTRACT.md) | Existing |
 | knowledge.network | Peer, Forward, native networking | [network](../docs/design/NETWORK.md) | Existing |

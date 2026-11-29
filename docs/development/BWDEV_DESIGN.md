@@ -1,8 +1,8 @@
 # bwdev: script-first development toolbox
 
-**Scope update (2026-11-25):** The [active BDH development plan](BDH_DEVELOPMENT_PLAN.md) governs #193. Earlier status/version sections describe their original increments; consult the current checkout and toolbox for actual commands.
+**Historical design record:** The [merged BDH development plan](BDH_DEVELOPMENT_PLAN.md) documents #193. The version sections below describe earlier increments, not current tasks or rules. Current behavior comes from the checked-out CLI and [toolbox](../../dev/README.md); [AGENTS.md](../../AGENTS.md) defines stable boundaries. In particular, since #202 commit 45e50d4, `start` and `work plan` do not load learning history by default; use explicit `--inbox` for scoped review. Historical work-envelope requirements apply only when that protocol is selected.
 
-Status: v0.6 candidate in stacked PR #192; source-tree CLI, no runtime or service change. Earlier version sections are historical where superseded by the protocol below.
+Original status: v0.6 candidate in stacked PR #192; source-tree CLI, no runtime or service change.
 Read [BDH design](DEVELOPMENT_HARNESS.md) for the approved full framework and
 [developer entry](../../dev/README.md) for the currently usable subset.
 
