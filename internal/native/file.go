@@ -220,11 +220,10 @@ func (r Reader) guestSFTP(ctx context.Context, name, uuid string, listWireLimit 
 	if !guestFileStateAllowed(observedBoxState(r.Project, name, uuid, inst).NativeState) {
 		return fail(ErrNativeUnsupported)
 	}
-	conn, err := c.GetInstanceFileSFTPConn(name)
+	conn, closeConn, err := openBoundedGuestFileConn(ctx, c, name, r.Socket, r.Project)
 	if err != nil {
 		return fail(err)
 	}
-	closeConn := watchGuestFileConnection(ctx, conn)
 	var client *sftp.Client
 	var budget *sftpReadBudget
 	if listWireLimit > 0 {

@@ -26,3 +26,40 @@ P1.1/P1.3 source candidate awaiting exact final regression and CI; P1.2 OPEN pen
 ## Follow-up evidence and P1.2 R0
 
 See [P1.2 R0 reassessment](NATIVE_FILESYSTEM_P1_2_R0.md). Final guest regression follow-up recovered with exit 0 and exact source blobs matched; all six CI workflows for 597fd9a passed, including full Go race. The original 180s timeout remains recorded. P1.2 R0 research/replanning is complete; restricted installed 7.7 evidence remains missing, and new offline access is not enabled. The historical R5 status above is superseded only for source regression, not native acceptance.
+
+## P1.2 R1–R5 continuation: source contract, lifecycle and connection hardening
+
+Owner authorized the remaining P1 work. Exact input 7125e713e3e7437ae422ab4add1b5c81a873db38; isolated guest worktree /root/pr202-p1-closeout in existing SDK Box 45457608-4b9d-4ee9-a81b-f3a388c3b1ef, original P1 workspace retained. No new Box, shared Host change, affected restricted experiment, CI lane, new Tool/mode, schema, P2 work, merge or release.
+
+### R1 — contract (complete for source scope)
+
+- Current supported access: normalized Running/Ready only, same authorized exact native Box and canonical Guest paths; unsupported states fail closed. Proposed stopped access is rootfs-only on stable never-started/stopped-again fixtures and only for proven backends, no runtime mount or implicit start/Exec. Actual restricted installed 7.7 evidence is mandatory before feature enablement. No approval or evidence for offline enablement was inferred from the documentation cleanup.
+- Reuse original mutation claims for create and lifecycle, preserve exclusive-create/no-effect/UNKNOWN dispositions. Reads use an optimistic read-only observation fence over the existing journal, not a long-held Box lock, invented mutation Operation or SQLite schema. Compare same Box incarnation and lifecycle event stamp before/after the SFTP session; unresolved start/stop/delete/update or intervening events invalidate the result. Keep token and exact native state checks. This detects known BoxWeave journal changes, not external Incus actions, filesystem snapshots or all native ABA races.
+- Keep the same configured scoped official SDK endpoint. Bound SFTP dial, upgrade, handshake and stream using the session context; close failed or cancelled connections, restore private SDK transport before further calls. Ordinary SDK identity preflight and OS lookups are not a proved universal end-to-end hard deadline.
+- Legacy wire shapes and bounds remain. Restricted native oracles and storage caveats in [P1.2 R0](NATIVE_FILESYSTEM_P1_2_R0.md) remain requirements, not proof.
+
+### R2–R4 — source candidate and regression
+
+Exact SDK v7.7.0 source review (original bf3a1c229c64033b6484446b04bbbfc7, c0aa4f47d516d84319e031a2e47eaed4, c7bfe31704468625817e3c691e9a8672 and 4ab04ee0081d3a1519b93da17f4d7333, exit 0) confirmed GetInstanceFileSFTPConn delegates to rawConn, which dials with Background, writes upgrade request and reads HTTP response before handing the connection to caller. The default Unix dialer ignores context. Some upgrade errors return without closing the socket.
+
+- `internal/native/file_connection.go`: check exact SDK-reported configured socket and Project; clone the private transport only during the existing SDK upgrade; use a context-aware dial to that same path and watch the raw connection from acquisition, including failed HTTP upgrade. Restore the original transport. No new endpoint, protocol, privilege or permission check relaxation.
+- `internal/state/file_lifecycle.go` and `internal/control/file_tools.go`: exact owned Box lifecycle journal stamp before list/read and after native session closure. Existing scoped actions use the same box:name resource key and exact UUID/incarnation. Unresolved states, including UNKNOWN, reject; subsequent terminal event changes stamp even if the Box power state returns to the same value. Unrelated Exec/other Box not rejected by this fence. No read-side durable effect or schema/index changes. Conservative refusal can occur even when an admitted lifecycle request was cancelled without effect. Not native serialization; external mutations are outside the journal.
+- `internal/native/file_connection_test.go`, `file_sdk_upgrade_test.go`: in-memory connection and temporary synthetic Unix listener only. Actual SDK HTTP upgrade success, cancellation before response, refused upgrade, context propagation, restoration, close and wrong socket/Project rejection. No real daemon/permission test.
+- `internal/state/file_lifecycle_test.go`: real temporary SQLite, ordinary admission/cancel/claim/UNKNOWN, event-stamp change, other Box/Exec isolation and stale incarnation. The existing Running-only state test remains unchanged; no stopped branch enabled.
+
+| Local evidence | Actual result |
+| --- | --- |
+| 06d0f6b6cbaccc7e7cb53651391672c1, 0c57ab3ce51836c34cc50e028655a0d7 | Intermediate native source tests exit 0 |
+| 5987fa5af9ff090e78f9d983f374fbfc | Native P1 race, exit 0 |
+| 13ba9f1c55c42c53a3f53c9071fc5dba | Existing MCP file Tool schema/description checks, exit 0 |
+| f3a876e0bd806c70ea903434bbf26171 | SQLite lifecycle and original file create race, exit 0 |
+| 00ce17e5caa878b66ca6826879aff9ee | Actual SDK on synthetic listener, race, exit 0 |
+| b2afc8cab696bdc26360d31dbc2582c6 | Final expanded focused native/state race and review, exit 0 |
+| 171963a264142f45b4bbda3527a87d0b, native 61e8bdf0-453d-4ce5-80c8-db375e9bfd5b | Final diff check, modules verified, go vet ./..., complete short race native (1.142s) and control (29.909s), exit 0; seven source blob hashes verified on export |
+| 3f4c7be9fb4da3755d2c12274a8edd56, tracking 389f432fcb8c82cb700e5e7fb8345b32 | Full state race submitted; recover original result, do not infer PASS from receipt |
+
+Prior exact head 7125e71 six workflows PASS (46233963850, 46233963864, 46233963866, 46233963877, 46233963870, 46233963899). Superseded e3530e8 S2 run 46233667566 failed its exact producer PR association check because PR HEAD advanced to 7125e71; latest same-source successor passed. No gate changed. New code requires its own CI, not prior green evidence.
+
+### R5 disposition
+
+P1.1/P1.3: earlier candidate passed all six CI, final focused/native/control source regression passed; exact changed candidate full regression and CI must settle. P1.2: R1 source contract and independent source hardening delivered, focused/synthetic tests passed. Actual stopped-state implementation/enablement and restricted installed 7.7 lifecycle/storage acceptance remain OPEN. Historical upload refusal raw details absent; current scope not independently clarified. No replay or alternate execution of refused work. Required native evidence is not waived, no overall P1 R5 PASS. Existing Running-only behavior and 23 Tools/Schema 7 retained. Next permitted work: settle exact original regression and current CI; obtain clarification of applicable restriction through supported channels and legitimate required product witness before affected native work/enablement. Do not claim native support from the synthetic test or the 7.6 CI baseline.

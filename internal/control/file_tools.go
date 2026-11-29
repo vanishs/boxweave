@@ -75,6 +75,10 @@ func (s *Service) registerFileTools(server *mcp.Server) {
 		if err != nil {
 			return nil, fileListResult{}, err
 		}
+		stamp, err := s.Store.FileLifecycleStamp(ctx, box)
+		if err != nil {
+			return nil, fileListResult{}, err
+		}
 		page, err := s.Native.ListGuestFiles(ctx, box.Name, box.UUID, in.Path, in.Cursor, in.Limit)
 		if err != nil {
 			return nil, fileListResult{}, err
@@ -86,6 +90,13 @@ func (s *Service) registerFileTools(server *mcp.Server) {
 		}
 		if current != box {
 			return nil, fileListResult{}, state.ErrState
+		}
+		endStamp, err := s.Store.FileLifecycleStamp(ctx, current)
+		if err != nil {
+			return nil, fileListResult{}, err
+		}
+		if endStamp != stamp {
+			return nil, fileListResult{}, state.ErrResourceLocked
 		}
 		tracking, err := newTrackingID()
 		if err != nil {
@@ -118,6 +129,10 @@ func (s *Service) registerFileTools(server *mcp.Server) {
 		if err != nil {
 			return nil, fileReadResult{}, err
 		}
+		stamp, err := s.Store.FileLifecycleStamp(ctx, box)
+		if err != nil {
+			return nil, fileReadResult{}, err
+		}
 		page, err := s.Native.ReadGuestFile(ctx, box.Name, box.UUID, in.Path, in.Offset, in.Length)
 		if err != nil {
 			return nil, fileReadResult{}, err
@@ -129,6 +144,13 @@ func (s *Service) registerFileTools(server *mcp.Server) {
 		}
 		if current != box {
 			return nil, fileReadResult{}, state.ErrState
+		}
+		endStamp, err := s.Store.FileLifecycleStamp(ctx, current)
+		if err != nil {
+			return nil, fileReadResult{}, err
+		}
+		if endStamp != stamp {
+			return nil, fileReadResult{}, state.ErrResourceLocked
 		}
 		tracking, err := newTrackingID()
 		if err != nil {
