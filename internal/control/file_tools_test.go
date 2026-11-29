@@ -39,14 +39,27 @@ func TestS3ThreeFileToolsAndPreNativeDeniedPaths(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			seen := map[string]bool{}
-			for _, tool := range list.Tools {
-				seen[tool.Name] = true
+			if len(list.Tools) != 23 {
+				t.Fatalf("expected 23 registered tools, got %d", len(list.Tools))
 			}
-			for _, name := range []string{"box_file_list", "box_file_read", "box_file_apply"} {
-				if !seen[name] {
-					t.Fatalf("%s missing from actual MCP tool catalog", name)
+			files := map[string]bool{
+				"box_file_list": true, "box_file_read": true, "box_file_apply": false,
+			}
+			for _, tool := range list.Tools {
+				wantReadOnly, ok := files[tool.Name]
+				if !ok {
+					if strings.HasPrefix(tool.Name, "box_file_") {
+						t.Fatalf("unexpected file tool %s", tool.Name)
+					}
+					continue
 				}
+				if tool.Annotations == nil || tool.Annotations.ReadOnlyHint != wantReadOnly {
+					t.Fatalf("%s: expected readOnlyHint=%t, got %+v", tool.Name, wantReadOnly, tool.Annotations)
+				}
+				delete(files, tool.Name)
+			}
+			if len(files) != 0 {
+				t.Fatalf("file tools missing from actual MCP catalog: %v", files)
 			}
 			for _, call := range []struct {
 				name string

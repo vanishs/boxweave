@@ -1,6 +1,6 @@
 # Native Filesystem — development roadmap
 
-Status: planned, not started. PR #202; base v1 at 82f0d4fdb0be1bd0e0681f39df70f6bcc13a4f3b. The owner approved all six architecture decisions and requested roadmap organization only. No formal implementation, merge, release, deployed host upgrade or database reset is authorized by this planning change.
+Status: P0 authorized for PR #202; base v1 at 82f0d4fdb0be1bd0e0681f39df70f6bcc13a4f3b. The owner approved all six architecture decisions and subsequently authorized the complete P0 block. See the [P0 contracts](NATIVE_FILESYSTEM_P0_CONTRACT.md) and [execution log](EXECUTION_LOG.md) for its scope and evidence.
 
 ## 1. Reading and authority
 
@@ -128,13 +128,13 @@ Goal: verify the supported installed product, not merely research probes; releas
 
 ## 4. Initial progress ledger
 
-The broad exploratory R0 already produced reusable native/SDK evidence; it is not a completed R0 for every substage. Each substage must inspect its own evidence and remaining questions before R1. No product code started. Owner-approved decisions are not implementation acceptance. Initial status:
+The broad exploratory R0 already produced reusable native/SDK evidence; it is not a completed R0 for every substage. Each substage must inspect its own evidence and remaining questions before R1. Owner-approved decisions are not implementation acceptance. Current status:
 
 | Substage | State | Known reusable evidence / next decision |
 | --- | --- | --- |
-| P0.1 | R0 ready | Exact-source prerelease build + 11 short-test packages, stable build/vet/focused race, exact native package and SDK. Review indirect changes and final pin. |
-| P0.2 | R0 ready | 25-tool target approved; exact schemas not frozen. |
-| P0.3 | R0 ready | Schema 8 fresh-only approved; minimal transfer DDL and lifecycle contract unresolved. |
+| P0.1 | Dependency baseline selected | Go 1.26.10, Incus SDK 7.7.0, SFTP 1.13.13, stable MCP SDK 1.8.0. Exact module graph and compatible-daemon verification plan recorded. |
+| P0.2 | Contract frozen | Five file Tools, legacy defaults, strict mode boundaries, bounded Resource URI and acceptance cases. Current discovery regression covers 23 Tools. |
+| P0.3 | Design frozen | Fresh-only Schema 8, transfer/range DDL and original Operation recovery. DDL smoke checked against SQLite; runtime implementation belongs to P4.2. |
 | P1.1 | R0 ready | Existing path and identity logic; lifecycle probe. |
 | P1.2 | R0 ready; required witness blocked | Native root/default Project tests positive; previous restricted nonroot probe upload refused by platform, no native result. Do not reroute that refused operation. |
 | P1.3 | R0 ready | Partial enumeration, streaming, EOF and metadata evidence. |
@@ -159,4 +159,4 @@ States: R0 ready means research inputs exist, not R0 signed off. On authorized c
 
 On explicit instruction to start, recommended first work is P0.1 R0 and P0.2 R0 in parallel, with P0.3 contract research as independent work. Reuse existing evidence, resolve specific open questions and avoid scope expansion. Then implement authorized coherent P0 slices; later blocks enter their own R0 rather than assuming earlier research decided their detailed behavior. During CI or native operations, continue independent contract/source/test work; recover original IDs, avoid rapid repeated polling or replay, and record actual guest exit/status. Use existing lab resources only within their approved scope; obtain specific authority for additional resources or shared host changes when required. Keep research probes outside production compilation, reuse consolidated tests and CI.
 
-Current handoff: roadmap prepared; no round started by this documentation-only request. Await explicit development instruction. Mandatory blockers and separate approvals remain, particularly restricted installed-runtime evidence, any alternative existing-file mutation, external client capability claims, integrated recovery and final merge/release.
+Current handoff: use the P0 contracts and exact verification evidence as input to P1. Restricted installed-runtime evidence, alternative existing-file mutation approval, external client capability evidence and integrated recovery remain assigned to their existing gates.

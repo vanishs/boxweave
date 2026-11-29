@@ -36,7 +36,7 @@ flowchart TD
   R --> FS
   E -.-> FS
   subgraph CORE["Shared bounded operations"]
-    B["Browse / Stat"] 
+    B["Browse / Stat"]
     S["Search"]
     RD["Read"]
     AP["Apply"]
