@@ -342,3 +342,46 @@ changed capability and independent utility evidence, no quota probing
 or safety refusal retry. No new product or harness architecture.
 P2 signed in its bounded scope; P3 R0 ready, await explicit stage
 instruction. Inherited H/C04/C01/final C11 and actual RC proof open.
+
+
+## P0 redo — scope-level continuation positive witness (PR #202, 2026-11-28)
+
+Owner explicitly requested the complete independent P0 redo, then a BDH
+improvement review. [Exact P0 report and original evidence](https://github.com/vanishs/boxweave/blob/4566fa59135cfa1173feb34a20577018f40d2acf/docs/development/NATIVE_FILESYSTEM_P0_REDO.md).
+Observed one continuous user task covering dependency reconstruction, contract
+redesign, execution and correction of two contract probes (16 then 18 cases),
+11-package short-race regression, and consolidated Git delivery. While native
+Exec results were pending, independent contract/source/document work advanced.
+Intermediate user-visible reports did not terminate the task. A concrete
+restricted 7.7 witness blocker and pending final-head CI remained explicit.
+No claim of unconditional P0/native acceptance or background Agent execution.
+
+This is a positive ordinary-task witness, not a matched comparison or proof of
+the cause. No reliable total token, platform call-budget, wall-time or
+counterfactual measurements; no claim that the CLI Finish Gate or continuation
+projection was used. Prior premature-end observations and existing optional
+Finish Gate remain relevant. Hypothesis: making the requested whole scope,
+rather than the last completed step, the explicit stopping condition reduces
+avoidable handoffs without requiring a new helper or mandatory ledger.
+
+Owner-invoked disposition: one bounded clarification of the existing
+[Bootstrap](BOOTSTRAP.md), commit 56fa632a7dce65b952487a3c52b6d33ae4f246aa.
+Reuse actual task/roadmap and existing receipts, continue independent authorized
+work during waits or isolated blockers, and review outstanding acceptance items
+before ending. Progress reports are not exits. No new script, task state
+machine, polling rule, mandatory checkpoint, permissions or runtime changes.
+Never bypass a refusal, replay UNKNOWN, enlarge user scope, or count pending
+work as PASS. Stop if no useful authorized progress is possible; report blockers
+and original IDs. The ordinary user may still ask for a narrow task or stop.
+
+Validation: inspect the changed short entry and preserved AGENTS/acceptance
+boundaries; exercise the wording against completed substep with ready work,
+pending CI with independent work, isolated refusal with independent work,
+all remaining work blocked, and completed requested scope. Real effectiveness
+remains unverified after the change. Reconsider using the next naturally
+authorized material P1–P6 tasks: observe premature returns with actionable
+work, extra user continuation prompts, repeated reads/queries and actual
+evidence consumption where observable. Compare like scope, distinguish platform
+limits and genuine blockers; no forced extra logging, test task or automatic
+promotion. Existing optional task continuation/Finish Gate can be reused when
+a structured history already exists; do not create one solely for this rule.
