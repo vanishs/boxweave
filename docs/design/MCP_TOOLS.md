@@ -21,7 +21,7 @@ Current v1 source registers 24 public Tools, including Activity and Recovery. Th
 | `box_wait_ready` | Observation (authenticated management Actor) | Asynchronous bounded wait for verified Running, fixed native Guest Exec and optional owned-NIC IPv4/IPv6; durable result through existing `operation_get`, not a guest-ready guess. |
 | `box_file_list` | Read | Bounded list, stat, tree and batch_stat of guest entries with explicit coverage. |
 | `box_file_search` | Read | Bounded filename, literal text and RE2 search with explicit completeness and typed links. |
-| `box_file_read` | Read | Bounded guest file bytes/pages with truthful metadata/observed hash. |
+| `box_file_read` | Read | Bounded bytes/text, lines/head/tail, digest and ordered batch; canonical URI or owned Box/path. Read-only literal preview, truthful partial coverage and no mutation. |
 | `box_file_apply` | Mutation | Exclusive new-file `create`, `mkdir`, ordered `batch_create`; **native SFTP `O_EXCL` exclusive create PASSED**, but **conditional `replace/delete` must return `UNSUPPORTED` until atomic point-of-use hash/inode safeguards are actually established**. Never silently substitute ordinary overwrite/delete; no patch engine or recursive delete. |
 | `operation_get` | Read | Original scoped async receipt/status with optional bounded wait_ms and structured **failing phase, sanitized native error, last observed Box/dependent resources, evidence gaps, safe recovery hint and controller build identity**. |
 | `operation_list` | Read | Paginated owned operations, including UNKNOWN. |

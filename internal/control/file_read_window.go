@@ -19,12 +19,13 @@ type readLineWindow struct {
 	count       int
 	tail        bool
 	bytes       int
+	maxBytes    int
 	rows        []readWindowLine
 	reason      string
 }
 
 func newReadLineWindow(start int64, count int, tail bool) *readLineWindow {
-	return &readLineWindow{start: start, count: count, tail: tail, rows: []readWindowLine{}}
+	return &readLineWindow{start: start, count: count, tail: tail, maxBytes: readWindowMaxBytes, rows: []readWindowLine{}}
 }
 
 // visit observes whole lines including their original terminators. For tail,
@@ -47,12 +48,19 @@ func (w *readLineWindow) visit(n int64, b []byte) bool {
 		return false
 	}
 	if w.tail {
-		for len(w.rows) > 0 && (len(w.rows) == w.count || w.bytes+len(b) > readWindowMaxBytes) {
+		// A line too large for the remaining aggregate return budget may
+		// precede a small suffix. Discard earlier rows; never emit a fragment.
+		if len(b) > w.maxBytes {
+			w.rows = []readWindowLine{}
+			w.bytes = 0
+			return true
+		}
+		for len(w.rows) > 0 && (len(w.rows) == w.count || w.bytes+len(b) > w.maxBytes) {
 			w.bytes -= len(w.rows[0].Text)
 			w.rows[0] = readWindowLine{}
 			w.rows = w.rows[1:]
 		}
-	} else if w.bytes+len(b) > readWindowMaxBytes {
+	} else if w.bytes+len(b) > w.maxBytes {
 		w.reason = "result_byte_budget"
 		return false
 	}

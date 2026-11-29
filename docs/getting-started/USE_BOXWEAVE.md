@@ -52,3 +52,7 @@ See [README](../../README.md) and [developer documentation](../INDEX.md).
 ## Optional MCP Resource reads
 
 Clients supporting MCP Resources can follow typed links returned by `box_file_list` and `box_file_read` for exact owned regular files. The generic template does not enumerate private files. Links are reauthorized and resolve only to whole files up to 64 KiB; they are not immutable snapshots or public download URLs. For unsupported clients or larger files, keep using `box_file_read` with bounded offsets and lengths.
+
+## P3 bounded read workflows
+
+Use explicit box_file_read mode bytes, text, lines, head, tail or digest with box_id/path or a canonical file Resource URI; a URI is never an authorization grant. Lines use first_line (1-based) and line_count; start_line remains an alias. Batch mode accepts ordered single-file items, each with its own exact reference and read mode; no nested batch. Same-Box paths and batch_read remain compatible. Check complete, covered_bytes and partial reasons; aggregate returned content is limited to 64 KiB and scan work to 32 MiB. A literal preview is read-only and reports applied:false; no existing-file mutation is enabled. See [P3 R5 evidence](../development/NATIVE_FILESYSTEM_P3.md).

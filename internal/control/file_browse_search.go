@@ -300,7 +300,7 @@ func (s *Service) searchFile(ctx context.Context, req *mcp.CallToolRequest, in f
 		}
 		badText := false
 		startRows, startLinks, startWire, startReturned := len(w.rows), len(w.links), w.wire, returned
-		_, covered, complete, reason, err := s.Native.VisitGuestLines(ctx, q.box.Name, q.box.UUID, full, budget, func(n int64, b []byte) bool {
+		_, covered, _, complete, reason, err := s.Native.VisitGuestLines(ctx, q.box.Name, q.box.UUID, full, budget, func(n int64, b []byte) bool {
 			if !utf8.Valid(b) {
 				badText = true
 				return false

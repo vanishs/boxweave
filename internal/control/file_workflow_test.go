@@ -27,6 +27,7 @@ func TestP3WorkflowSchemaClosedModes(t *testing.T) {
 	defer ses.Close()
 	u := "00000000-0000-4000-8000-000000000000"
 	k := "p3-schema-only-test-0001"
+	uri := "boxweave://boxes/" + u + "/" + u + "/fs/tmp/x"
 	type example struct {
 		name  string
 		args  map[string]any
@@ -45,6 +46,18 @@ func TestP3WorkflowSchemaClosedModes(t *testing.T) {
 		{"box_file_read", map[string]any{"box_id": u, "path": "/tmp/x", "length": 0}, true},
 		{"box_file_read", map[string]any{"mode": "bytes", "box_id": u, "path": "/tmp/x", "offset": 0}, true},
 		{"box_file_read", map[string]any{"mode": "text", "box_id": u, "path": "/tmp/x"}, true},
+		{"box_file_read", map[string]any{"mode": "text", "uri": uri}, true},
+		{"box_file_read", map[string]any{"mode": "lines", "uri": uri, "first_line": 2, "line_count": 1}, true},
+		{"box_file_read", map[string]any{"mode": "lines", "box_id": u, "path": "/tmp/x", "first_line": 2, "line_count": 1}, true},
+		{"box_file_read", map[string]any{"mode": "text", "uri": uri, "box_id": u, "path": "/tmp/x"}, false},
+		{"box_file_read", map[string]any{"mode": "text", "uri": uri + "?x=1"}, false},
+		{"box_file_read", map[string]any{"mode": "lines", "uri": uri, "first_line": 2, "start_line": 2, "line_count": 1}, false},
+		{"box_file_read", map[string]any{"mode": "lines", "uri": uri, "first_line": 2}, false},
+		{"box_file_read", map[string]any{"mode": "batch", "items": []any{map[string]any{"mode": "batch", "items": []any{}}}}, false},
+		{"box_file_read", map[string]any{"mode": "batch", "items": []any{map[string]any{"mode": "text", "uri": uri, "box_id": u, "path": "/tmp/x"}}}, false},
+		{"box_file_read", map[string]any{"mode": "batch", "items": []any{map[string]any{"mode": "head", "uri": uri, "offset": 0}}}, false},
+		{"box_file_read", map[string]any{"mode": "batch", "items": []any{map[string]any{"mode": "text", "uri": uri}}, "paths": []string{"/tmp/x"}}, false},
+
 		{"box_file_read", map[string]any{"mode": "lines", "box_id": u, "path": "/tmp/x", "start_line": 2, "line_count": 3}, true},
 		{"box_file_read", map[string]any{"mode": "head", "box_id": u, "path": "/tmp/x"}, true},
 		{"box_file_read", map[string]any{"mode": "tail", "box_id": u, "path": "/tmp/x"}, true},
@@ -103,6 +116,28 @@ func TestP3WorkflowSchemaClosedModes(t *testing.T) {
 			t.Fatalf("invalid shape not rejected %v: %s", tc.args, b)
 		}
 	}
+	// A valid mixed batch has per-item failures for absent owned identities,
+	// not a schema rejection, and never reveals a foreign Box.
+	mixed, err := ses.CallTool(ctx, &mcp.CallToolParams{Name: "box_file_read", Arguments: map[string]any{
+		"mode": "batch", "items": []any{map[string]any{"mode": "text", "uri": uri}, map[string]any{"mode": "lines", "box_id": u, "path": "/tmp/x", "first_line": 1, "line_count": 2}},
+	}})
+	if err != nil || mixed == nil || mixed.IsError {
+		t.Fatalf("valid mixed batch not accepted: %+v %v", mixed, err)
+	}
+	raw, err := json.Marshal(mixed.StructuredContent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out struct {
+		Complete bool
+		Items    []struct {
+			Index int
+			Error string
+		}
+	}
+	if err = json.Unmarshal(raw, &out); err != nil || out.Complete || len(out.Items) != 2 || out.Items[0].Index != 0 || out.Items[1].Index != 1 || out.Items[0].Error != "FILE_UNAVAILABLE" || out.Items[1].Error != "FILE_UNAVAILABLE" {
+		t.Fatalf("unexpected batch outcome: %s %v", raw, err)
+	}
 }
 
 func TestP3BatchAggregateAndIntent(t *testing.T) {
@@ -142,6 +177,9 @@ func TestP3ReadPageAndPreviewCoverage(t *testing.T) {
 	out := workflowMap{}
 	if err := addReadPageFields(out, page, true); err != nil || out["text"] != "old\r\n" || out["covered_bytes"] != len(data) {
 		t.Fatalf("text page: %+v %v", out, err)
+	}
+	if out["complete"] != true {
+		t.Fatal("whole text not marked complete")
 	}
 	if _, ok := out["data_base64"]; ok {
 		t.Fatal("text page duplicated base64")

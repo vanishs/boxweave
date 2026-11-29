@@ -34,6 +34,10 @@ type fileListResult struct {
 }
 
 type fileReadInput struct {
+	URI       string         `json:"uri,omitempty"`
+	FirstLine int64          `json:"first_line,omitempty"`
+	Items     []fileReadItem `json:"items,omitempty"`
+
 	Mode       string               `json:"mode,omitempty"`
 	BoxID      string               `json:"box_id"`
 	Path       string               `json:"path,omitempty"`
@@ -131,7 +135,7 @@ func (s *Service) registerFileTools(server *mcp.Server) {
 
 	addStrictTool(server, &mcp.Tool{
 		Name:        "box_file_read",
-		Description: "Read an exact owned Guest regular file: legacy or bytes pages, UTF-8 text pages, lines/head/tail windows, batch/batch_read, bounded digest and read-only literal diff preview. Explicit partial coverage; no invented whole-file hash or edit effect.",
+		Description: "Read an exact owned Guest regular file by box_id/path or canonical URI: legacy or bytes pages, UTF-8 text, lines/head/tail, ordered batch items (or same-Box paths alias), bounded digest and read-only literal diff preview. Explicit partial coverage; no invented whole-file hash or edit effect.",
 		Annotations: readToolAnnotations(),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in fileReadInput) (*mcp.CallToolResult, workflowMap, error) {
 		principal, err := s.requestPrincipal(req)

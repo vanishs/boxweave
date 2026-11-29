@@ -67,3 +67,24 @@ func TestReadLineWindowInvalidAndBounds(t *testing.T) {
 		t.Fatal("wrong incomplete result")
 	}
 }
+
+func TestReadLineWindowSharedBudget(t *testing.T) {
+	w := newReadLineWindow(1, 2, true)
+	w.maxBytes = 4
+	if !w.visit(1, []byte("long line\n")) || !w.visit(2, []byte("a\n")) || !w.visit(3, []byte("b")) {
+		t.Fatal("tail did not scan complete suffix")
+	}
+	rows, complete, reason := w.finish(true, "")
+	if !complete || reason != "" || len(rows) != 2 || rows[0].Text != "a\n" || rows[1].Text != "b" {
+		t.Fatalf("bounded tail: %+v %t %s", rows, complete, reason)
+	}
+	w = newReadLineWindow(1, 2, false)
+	w.maxBytes = 3
+	if !w.visit(1, []byte("a\n")) || w.visit(2, []byte("b\n")) {
+		t.Fatal("shared result budget ignored")
+	}
+	rows, complete, reason = w.finish(false, "result_budget")
+	if complete || reason != "result_byte_budget" || len(rows) != 1 {
+		t.Fatalf("incorrect partial window: %+v %t %s", rows, complete, reason)
+	}
+}

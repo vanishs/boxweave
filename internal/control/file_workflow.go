@@ -49,6 +49,38 @@ func boundedFileItems(s *jsonschema.Schema, key string) {
 	p.MaxItems = &b
 	s.Properties[key] = &p
 }
+
+// Both forms of the approved file reference are closed, exclusive branches.
+// Keep the delivered start_line/defaults as compatible aliases.
+func fileReadSingleSchemas(s *jsonschema.Schema) []*jsonschema.Schema {
+	var branches []*jsonschema.Schema
+	add := func(mode, req, opt string) *jsonschema.Schema {
+		b := fileModeSchema(s, mode, req, opt)
+		branches = append(branches, b)
+		return b
+	}
+	for _, ref := range []string{"box_id path", "uri"} {
+		for _, mode := range []string{"bytes", "text"} {
+			b := add(mode, ref, "offset length")
+			positiveFileField(b, "offset", 0, 1<<30)
+			positiveFileField(b, "length", 1, 64<<10)
+		}
+		b := add("lines", ref+" first_line line_count", "")
+		positiveFileField(b, "first_line", 1, 32<<20)
+		positiveFileField(b, "line_count", 1, 100)
+		b = add("lines", ref, "start_line line_count")
+		positiveFileField(b, "start_line", 1, 32<<20)
+		positiveFileField(b, "line_count", 1, 100)
+		for _, mode := range []string{"head", "tail"} {
+			b = add(mode, ref, "line_count")
+			positiveFileField(b, "line_count", 1, 100)
+		}
+		b = add("digest", ref, "byte_budget")
+		positiveFileField(b, "byte_budget", 1, 32<<20)
+	}
+	return branches
+}
+
 func configureFileWorkflowSchema(name string, s *jsonschema.Schema) {
 	if name != "box_file_list" && name != "box_file_search" && name != "box_file_apply" && name != "box_file_read" {
 		return
@@ -72,25 +104,17 @@ func configureFileWorkflowSchema(name string, s *jsonschema.Schema) {
 		boundedFileItems(b, "paths")
 	case "box_file_read":
 		add("", "box_id path", "offset length")
-		for _, mode := range []string{"bytes", "text"} {
-			b := add(mode, "box_id path", "offset length")
-			positiveFileField(b, "offset", 0, 1<<30)
-			positiveFileField(b, "length", 1, 64<<10)
-		}
-		b := add("lines", "box_id path", "start_line line_count")
-		positiveFileField(b, "start_line", 1, 32<<20)
-		positiveFileField(b, "line_count", 1, 100)
-		for _, mode := range []string{"head", "tail"} {
-			b := add(mode, "box_id path", "line_count")
-			positiveFileField(b, "line_count", 1, 100)
-		}
+		s.OneOf = append(s.OneOf, fileReadSingleSchemas(s)...)
 		for _, mode := range []string{"batch", "batch_read"} {
 			b := add(mode, "box_id paths", "length")
 			boundedFileItems(b, "paths")
 			positiveFileField(b, "length", 1, 64<<10)
 		}
-		b = add("digest", "box_id path", "byte_budget")
-		positiveFileField(b, "byte_budget", 1, 32<<20)
+		b := add("batch", "items", "")
+		boundedFileItems(b, "items")
+		items := *b.Properties["items"]
+		items.Items = &jsonschema.Schema{Type: "object", OneOf: fileReadSingleSchemas(s)}
+		b.Properties["items"] = &items
 		b = add("preview", "box_id path hunks", "")
 		boundedFileItems(b, "hunks")
 		hunks := *b.Properties["hunks"]
