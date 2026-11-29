@@ -80,7 +80,7 @@ def range_row(db, oid, offset, length, state, actor="A", key=None):
                ("begin", oid, offset, length, DIGEST, state))
 
 
-def progress(db):
+def progress(db, as_of=50):
     """Independent oracle for bounded prefix; corruption must fail closed."""
     tr = db.execute("SELECT * FROM file_transfers WHERE begin_operation_id='begin'").fetchone()
     rows = db.execute(
@@ -114,8 +114,21 @@ def progress(db):
             prefix += row["byte_length"]
         else:
             pending = row["operation_id"]
+    if tr["state"] in ("COMMITTED", "ABORTED"):
+        final = db.execute("SELECT * FROM operations WHERE id=?",
+                           (tr["final_operation_id"],)).fetchone()
+        expected_mode = "commit" if tr["state"] == "COMMITTED" else "abort"
+        if (final is None or final["state"] != "SUCCEEDED"
+                or (final["layer"], final["box_uuid"], final["incarnation"], final["action"])
+                != ("L", "box", "inc", "box_file_transfer")
+                or json.loads(final["safe_intent"])
+                != {"mode": expected_mode, "transfer_id": "begin"}
+                or pending is not None
+                or (expected_mode == "commit" and prefix != tr["total_bytes"])):
+            raise ValueError("unsettled or inconsistent final receipt")
     nxt = None
     if (tr["state"] == "OPEN" and pending is None
+            and tr["expires_at"] > as_of and not tr["stage_released"]
             and prefix < tr["total_bytes"] and len(rows) < tr["max_range_attempts"]):
         nxt = (prefix, min(tr["chunk_bytes"], tr["total_bytes"] - prefix))
     return prefix, pending, nxt
@@ -128,7 +141,7 @@ def admit_oracle(db, actor, layer, key, offset, length, active=True,
         return "DENIED"
     prior = db.execute(
         """SELECT r.*,o.id AS original_id FROM operations o
-           JOIN file_transfer_ranges r ON r.operation_id=o.id
+           LEFT JOIN file_transfer_ranges r ON r.operation_id=o.id
            WHERE o.layer=? AND o.actor_id=? AND o.key_digest=?""",
         (layer, actor, key),
     ).fetchone()
@@ -170,7 +183,14 @@ class ContractProbe(unittest.TestCase):
         # SQL accepts the locally consistent shape; actual native proof and
         # complete ranges are additional application invariants, not SQL proof.
         self.db.execute("UPDATE file_transfers SET state='COMMITTED',final_operation_id='final',final_kind='commit'")
-        self.assertIsNone(progress(self.db)[2])
+        with self.assertRaises(ValueError):
+            progress(self.db)
+        for i, (offset, length) in enumerate(((0, 4), (4, 4), (8, 2))):
+            range_row(self.db, "good" + str(i), offset, length, "VERIFIED")
+        self.assertEqual(progress(self.db), (10, None, None))
+        self.db.execute("UPDATE operations SET state='UNKNOWN' WHERE id='final'")
+        with self.assertRaises(ValueError):
+            progress(self.db)
 
     def test_unknown_never_releases(self):
         transfer(self.db)
@@ -283,6 +303,17 @@ class ContractProbe(unittest.TestCase):
         self.db.execute("UPDATE operations SET layer='L',state='UNKNOWN' WHERE id='r1'")
         with self.assertRaises(ValueError):
             progress(self.db)
+
+    def test_expired_projection_and_failed_shape(self):
+        transfer(self.db)
+        self.assertIsNone(progress(self.db, as_of=100)[2])
+        self.refused("UPDATE file_transfers SET state='FAILED'")
+
+    def test_non_range_original_key_cannot_be_borrowed(self):
+        transfer(self.db)
+        op(self.db, "other", actor="A", key="used", mode="copy")
+        self.assertEqual(admit_oracle(self.db, "A", "L", "used", 0, 4), "CONFLICT")
+        self.assertEqual(admit_oracle(self.db, "B", "L", "used", 0, 4), "FRESH")
 
     def test_previous_ddl_counterexamples(self):
         if OLD is None:
