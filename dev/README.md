@@ -238,9 +238,7 @@ The v0.5 reason-only --learning-disposition flag cannot establish closure.
 A handoff summary is never permission to merge.
 
 See [v0.5 usage and contracts](../docs/development/BWDEV_DESIGN.md#v05-integrated-workflow).
-The [environment profiles](profiles.json) are declarative prerequisite recipes,
-not installers. Native lab readiness still needs independent authority and
-capability checks. Use [Eval cases](evals/README.md) when changing the harness.
+The [environment profiles](profiles.json) are optional observations for a selected workflow, not installers or universal functional-acceptance gates. Differing environment observations should guide diagnosis of an actual failure, not invalidate a passing test of the same supported behavior. Apply [AGENTS.md](../AGENTS.md) to authority and actual product preconditions. Use [Eval cases](evals/README.md) when changing the harness.
 
 ## Start, continue, finish
 
