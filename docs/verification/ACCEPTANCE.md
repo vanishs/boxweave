@@ -2,6 +2,8 @@
 
 An admission, terminal operation, actual guest exit, native readback, packet proof, physical Host and publication are different evidence tiers. Test exact candidates; preserve uncertain and failed originals.
 
+Apply [AGENTS.md](../../AGENTS.md) and [functional acceptance policy](../process/QUALITY_GATES.md#owner-directive--box-first-development-and-functional-acceptance-updated-2026-11-20-pt). Successful nested or reused-environment tests count for their demonstrated native or installed-product behavior, without extra clean-host or empty-unrelated-Project requirements. Record environmental differences and investigate them as possible causes on failure or missing required observables. Specific fresh-install, physical, quota, security and release assertions still require their own evidence; an actual product refusal is not PASS and does not erase unrelated successes.
+
 | Scope | Required verification |
 | --- | --- |
 | Source/distribution | Format, quality/race/source checks, real amd64/arm64 CGO builds, immutable version/assets. |
