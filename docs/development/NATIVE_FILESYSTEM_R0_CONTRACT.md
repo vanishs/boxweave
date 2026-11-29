@@ -1,6 +1,8 @@
-# Native Filesystem R0 — proposed implementation contract
+# Native Filesystem R0 — historical feasibility contract candidate
 
-Status: R0 decision candidate, based on [native/SDK evidence](NATIVE_FILESYSTEM_R0_LAB.md) and [design](NATIVE_FILESYSTEM_DESIGN.md). This is not a product contract change or R0 independent signoff. The current 23 Tools, Schema 7 and existing fail-closed write semantics remain authoritative until owner approval and implementation acceptance.
+Status: HISTORICAL R0 proposal retained for provenance, not current implementation instructions. Use the independently rederived P0 contract for all implementation details; older SDK, preview, status, manifest and schema proposals below are superseded. Do not reopen resolved owner decisions or use outdated examples as authority.
+
+**Current authority:** the [independently rederived P0 contract](NATIVE_FILESYSTEM_P0_CONTRACT.md) is the single implementation-contract source for dependency selection, wire modes, transfer progress, Actor takeover and Schema 8. [Owner decisions](NATIVE_FILESYSTEM_OWNER_DECISIONS.md) govern scope; the [roadmap](NATIVE_FILESYSTEM_DEVELOPMENT_PLAN.md) governs sequencing; the [R0 lab](NATIVE_FILESYSTEM_R0_LAB.md) and [P0 redo evidence](NATIVE_FILESYSTEM_P0_REDO.md) govern observed results. P0 authorization does not authorize implementation of later blocks or release.
 
 **Development execution roadmap:** [NATIVE_FILESYSTEM_DEVELOPMENT_PLAN.md](NATIVE_FILESYSTEM_DEVELOPMENT_PLAN.md) defines seven P blocks, twenty substages, a dedicated R0 research round for every substage, R1–R5 gates, parallel dependencies and initial progress. It supersedes earlier coarse scheduling text; approved decisions and measured evidence remain authoritative. Formal implementation remains on hold pending explicit instruction.
 

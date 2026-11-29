@@ -1,10 +1,12 @@
 # Native Filesystem — architecture walkthrough and worked examples
 
-Status: explanatory companion to the [design and delivery plan](NATIVE_FILESYSTEM_DESIGN.md), [R0 implementation contract candidate](NATIVE_FILESYSTEM_R0_CONTRACT.md) and [measured lab evidence](NATIVE_FILESYSTEM_R0_LAB.md). The contract candidate governs proposed scope; the existing product contract governs implemented behavior. This walkthrough is not a wire-schema freeze, implementation, release acceptance, or permission to change the current catalog or database.
+Status: explanatory companion to the [design and delivery plan](NATIVE_FILESYSTEM_DESIGN.md), [R0 implementation contract candidate](NATIVE_FILESYSTEM_R0_CONTRACT.md) and [measured lab evidence](NATIVE_FILESYSTEM_R0_LAB.md). The P0 contract governs proposed implementation; the existing product contract governs implemented behavior. This walkthrough is not a wire-schema freeze, implementation, release acceptance, or permission to change the current catalog or database.
 
-**Development execution roadmap:** [NATIVE_FILESYSTEM_DEVELOPMENT_PLAN.md](NATIVE_FILESYSTEM_DEVELOPMENT_PLAN.md) defines seven P blocks, twenty substages, a dedicated R0 research round for every substage, R1–R5 gates, parallel dependencies and initial progress. It supersedes earlier coarse scheduling text; approved decisions and measured evidence remain authoritative. Formal implementation remains on hold pending explicit instruction.
+**Current authority:** the [independently rederived P0 contract](NATIVE_FILESYSTEM_P0_CONTRACT.md) is the single implementation-contract source for dependency selection, wire modes, transfer progress, Actor takeover and Schema 8. [Owner decisions](NATIVE_FILESYSTEM_OWNER_DECISIONS.md) govern scope; the [roadmap](NATIVE_FILESYSTEM_DEVELOPMENT_PLAN.md) governs sequencing; the [R0 lab](NATIVE_FILESYSTEM_R0_LAB.md) and [P0 redo evidence](NATIVE_FILESYSTEM_P0_REDO.md) govern observed results. P0 authorization does not authorize implementation of later blocks or release.
 
-**Owner decision update (2026-11-28):** See [owner architecture decisions](NATIVE_FILESYSTEM_OWNER_DECISIONS.md), which supersede earlier pending-approval language for Schema 8 (fresh install), alternative-edit research only, accepted MCP 1.9 prerelease candidates, optional Files experiments and evidence-based budgets. The owner subsequently approved the 25-tool workflow-oriented target (enhance three existing file Tools, add search and transfer, retain the other 20). The implemented catalog remains 23 until authorized implementation and acceptance. All six design-level decisions are now recorded; exact wire schemas remain to be reviewed. Documentation/discussion only; formal implementation is not authorized.
+**Development execution roadmap:** [NATIVE_FILESYSTEM_DEVELOPMENT_PLAN.md](NATIVE_FILESYSTEM_DEVELOPMENT_PLAN.md) defines seven P blocks, twenty substages, a dedicated R0 research round for every substage, R1–R5 gates, parallel dependencies and initial progress. It supersedes earlier coarse scheduling text; approved decisions and measured evidence remain authoritative. P0 was authorized and independently rederived; later P blocks require applicable instruction.
+
+**Owner decision update (2026-11-28):** See [owner architecture decisions](NATIVE_FILESYSTEM_OWNER_DECISIONS.md), which supersede earlier pending-approval language for Schema 8 (fresh install), alternative-edit research only, accepted MCP 1.9 prerelease candidates, optional Files experiments and evidence-based budgets. The owner subsequently approved the 25-tool workflow-oriented target (enhance three existing file Tools, add search and transfer, retain the other 20). The implemented catalog remains 23 until authorized implementation and acceptance. All six design-level decisions are recorded. Exact proposed modes are in the P0 contract; this walkthrough is illustrative.
 
 The aim is a resource-native, agent-friendly, offline-capable filesystem, not a thin wrapper around every SFTP verb. Incus provides the native access; BoxWeave organizes it into bounded workflows that an agent can use without generating shell scripts for every file task. Examples below use symbolic Box IDs, incarnations, paths and idempotency keys and are illustrative, not valid current RC15 calls.
 
@@ -55,7 +57,7 @@ flowchart TD
 
 Tools express what to do. Resources identify what to read. An eventual Files adapter may move bytes independently of the model. Filesystem Core implements common behavior once, including native path policy, scan limits, identity revalidation, transfer and verification. Incus owns filesystem access, including stopped rootfs handling. No second native transport, resident Guest service, global index, additional public listener, database engine or per-agent adapter is part of the baseline.
 
-Baseline candidate: Incus daemon and Go SDK 7.7, pkg/sftp 1.13.13, Go 1.26.10, MCP Go SDK 1.9 series development candidate. Both 1.8.0 and 1.9.0-pre.1 passed scoped core Resources tests; the stable version is a viable fallback. Exact-base combined build and short tests passed with the prerelease; stable build, vet and focused Native/Control race tests also passed. Deployment, full CI and restricted installed runtime acceptance are separate.
+P0 selected Go 1.26.10, Incus SDK 7.7.0, pkg/sftp 1.13.13 and MCP Go SDK 1.8.0. Existing candidate native CI used daemon 7.6; restricted 7.7 acceptance is open. Both 1.8.0 and 1.9.0-pre.1 passed scoped core Resource tests; accepted prerelease remains an option only if needed.
 
 ## 2. Direction A — MCP Resources
 
@@ -128,15 +130,15 @@ R0 verified synthetic official SDK HTTP client/server interactions with both SDK
 
 ## 3. Direction B — agent-friendly public Tools
 
-The proposal retains three existing file Tools and adds search and transfer, taking the total catalog from 23 to 25. This requires owner approval. Existing callers keep their current behavior, defaults and result fields where compatible.
+The proposal retains three existing file Tools and adds search and transfer, taking the total catalog from 23 to 25. The owner approved this target; actual registration remains phased. Existing callers keep their current behavior, defaults and result fields where compatible.
 
 | Tool | Initial candidate | Later or deferred |
 | --- | --- | --- |
 | box_file_list | List, stat, bounded tree, batch stat | Unlimited or snapshot tree |
 | box_file_search | Filename, literal text, bounded RE2 search | Persistent index |
-| box_file_read | Bytes, text, lines, head/tail, batch, observed digest, read-only preview | Unlimited read or snapshot claim |
+| box_file_read | Bytes, text, lines, head/tail, batch, observed digest | Read-only preview pending P3.3, unlimited read or snapshot claim |
 | box_file_apply | Exclusive create, mkdir, bounded ordered new-file batch | Existing-file edits, conditional replacement/deletion, append, move |
-| box_file_transfer | Same/across owned Box copy, staged upload lifecycle, download preparation | Negotiated experimental Files adapter, advanced sync |
+| box_file_transfer | Same/across owned Box copy, staged single-file upload lifecycle | Manifest, prepared download, optional Files adapter, advanced sync |
 
 ### 3.1 Discover before reading
 
@@ -153,7 +155,7 @@ The result gives a bounded tree and metadata/links. Stat is useful when the agen
 Illustrative search:
 
 ```json
-{"box_id":"BOX-A","path":"/workspace","mode":"text","pattern":"CreateGuestFile","limit":20}
+{"box_id":"BOX-A","path":"/workspace","mode":"text","query":"CreateGuestFile","limit":20}
 ```
 
 For example, the agent might receive a function definition in internal/native/file.go and its call site in internal/control/file_tools.go, each with observed line number, bounded context and Resource URI. Exact results depend on the revision and actual scan. No need for grep/ripgrep in the Guest: bounded SFTP reads and Go matching permit stopped-Box searches. The tradeoff is extra native round trips and potentially slower large-repository searches compared with local ripgrep. Report incomplete coverage when hitting scan, entry, depth, time or result budgets. No-match in a partial scan is not proof of absence.
@@ -164,17 +166,16 @@ Illustrative batch request:
 
 ```json
 {
-  "box_id":"BOX-A",
   "mode":"batch",
-  "files":[
-    {"path":"/workspace/main.go","start_line":1,"end_line":60},
-    {"path":"/workspace/server.go","start_line":120,"end_line":180},
-    {"path":"/workspace/README.md"}
+  "items":[
+    {"mode":"lines","box_id":"BOX-A","path":"/workspace/main.go","first_line":1,"line_count":60},
+    {"mode":"lines","box_id":"BOX-A","path":"/workspace/server.go","first_line":120,"line_count":61},
+    {"mode":"text","box_id":"BOX-A","path":"/workspace/README.md"}
   ]
 }
 ```
 
-Return concise UTF-8 text and accurate coverage under a shared aggregate output budget. Bytes remain available for binary and legacy callers. Lines and bytes have distinct offsets; preserve CRLF and UTF-8, reject or explicitly represent invalid text, handle long lines and partial EOF. Head/tail support logs. Digest computes SHA256 on the server for observed bytes, not a snapshot/revision guarantee. Preview returns a bounded diff and ambiguity/conflict information without changing the file. Preview is read-only; it does not reserve a durable editing lock.
+Return concise UTF-8 text and accurate coverage under a shared aggregate output budget. Bytes remain available for binary and legacy callers. Lines and bytes have distinct offsets; preserve CRLF and UTF-8, reject or explicitly represent invalid text, handle long lines and partial EOF. Head/tail support logs. Digest computes SHA256 on the server for observed bytes, not a snapshot/revision guarantee. A possible future preview returns bounded diffs without mutation or a durable editing lock; it is deferred to P3.3.
 
 ### 3.4 Apply only supported mutation semantics
 
@@ -231,10 +232,8 @@ Illustrative copy intent:
 ```json
 {
   "mode":"copy",
-  "source_box":"BOX-A",
-  "source_path":"/build/release.tar.gz",
-  "target_box":"BOX-B",
-  "target_path":"/artifacts/release.tar.gz",
+  "source":{"box_id":"BOX-A","path":"/build/release.tar.gz"},
+  "destination":{"box_id":"BOX-B","path":"/artifacts/release.tar.gz"},
   "idempotency_key":"release-transfer-001"
 }
 ```
@@ -271,11 +270,11 @@ Default SDK request limit is 4 MiB. Product Tool limits and real external connec
 - Controller scan work, concurrent native handles, stream buffer and elapsed time.
 - Reserved staging bytes, retention, aggregate quota and transfer size.
 
-See the [contract candidate](NATIVE_FILESYSTEM_R0_CONTRACT.md#4-initial-budget-envelope-for-r1-review) for conservative starting values: legacy 64 KiB inline/read cap; 32/64 KiB initial Tools-only chunks; 128–256 KiB internal stream buffers; candidate 64 MiB transfer test ceiling and 256 MiB aggregate controller reservation. These are proposed limits, not measured product or host quota guarantees.
+See the [P0 bounds contract](NATIVE_FILESYSTEM_P0_CONTRACT.md#21-bounds-and-truthful-results) for initial policy values. Schema constraints do not hardcode changing transfer/chunk limits. Actual client and physical quota evidence remain separate.
 
-### 5.4 Manifest and batches
+### 5.4 Manifest and batches (future candidate; not baseline transfer mode)
 
-For a multi-file project transfer, use a bounded manifest of normalized relative paths, sizes, digests and explicitly supported metadata. Example:
+If separately proved in P4 research, a multi-file project transfer could use a bounded manifest of normalized relative paths, sizes, digests and explicitly supported metadata. Example:
 
 ```json
 {
@@ -315,7 +314,7 @@ Database stores normalized intent, stage identity, expected size/digest, ranges,
 
 ### 6.2 Worked recovery example
 
-Ten chunks, six confirmed. The connection breaks during chunk seven. On continuation, authenticate, recover original transfer/receipt and verify exact stage provenance plus recorded bytes. Do not resend all ten or assume chunk seven never arrived.
+Ten sequential chunks, six confirmed. The connection breaks during chunk seven. A single operation_get on the original begin ID returns the bounded transfer_progress view, including confirmed prefix and pending original. Another authorized same-layer Actor may continue only at the next verified range using its own key; it cannot borrow the first Actor's idempotency identity. On continuation, authenticate, recover original transfer/receipt and verify exact stage provenance plus recorded bytes. Do not resend all ten or assume chunk seven never arrived.
 
 ```mermaid
 flowchart TD
@@ -371,7 +370,7 @@ erDiagram
   }
 ```
 
-Concept only, not SQL DDL or complete operation-to-transfer association model; begin/commit/abort and item-level manifest linkage must be resolved in implementation design. Existing Schema 7 has strict DDL and no transfer record. A minimal next schema (possibly 8) is proposed subject to owner approval, including installer/Doctor/recovery, private stage quota and expiry, retirement and uninstall. Do not automatically migrate or reset existing Schema 7, erase unresolved originals, or introduce an independent journal/database. Existing fresh-only compatibility policy remains until explicitly revised.
+Concept only; exact proposed Schema 8 DDL, indexes, final receipt constraints and sequential range guards are in the P0 contract. Schema 8 fresh-only was approved. Existing Schema 7 remains installed until P4.2; no implicit migration/reset, erasure or independent journal.
 
 ## 7. Direction F — existing-file edits and safe publication
 
@@ -474,4 +473,4 @@ P2/P3 and P4 preparation may proceed independently after shared contracts are se
 | Files Extension | Experimental and optional |
 | Full product | Installed restricted acceptance, CI, quotas, disk-full, cancellation, retirement, real Agent efficacy remain separate gates |
 
-Owner decisions before contract changes: approve the 25-tool catalog or retain 23; approve a minimal new persisted schema and compatibility policy or stage transfer persistence separately; decide whether to research a clearly labeled alternative existing-file editing contract. Initial limits, API names/modes, URI details and staging relationships are design proposals to be frozen with focused evidence. No production dependency change, feature enablement, merge, or release follows from this document alone.
+All six architecture decisions are approved. The P0 contract sets the proposed wire and schema rules; changing approved scope or implementing alternative existing-file mutations requires the applicable further decision. Actual native/client/recovery gates remain open; no merge or publication is authorized.

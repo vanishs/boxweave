@@ -1,12 +1,12 @@
 # Native Filesystem — development roadmap
 
-Status: P0 authorized for PR #202; base v1 at 82f0d4fdb0be1bd0e0681f39df70f6bcc13a4f3b. The owner approved all six architecture decisions and subsequently authorized the complete P0 block. See the [P0 contracts](NATIVE_FILESYSTEM_P0_CONTRACT.md) and [execution log](EXECUTION_LOG.md) for its scope and evidence.
+Status: P0 authorized for PR #202; base v1 at 82f0d4fdb0be1bd0e0681f39df70f6bcc13a4f3b. The owner approved all six architecture decisions and subsequently authorized the complete P0 block. See the [authoritative P0 contracts](NATIVE_FILESYSTEM_P0_CONTRACT.md) and [independent redo evidence](NATIVE_FILESYSTEM_P0_REDO.md) for its scope and evidence.
 
 ## 1. Reading and authority
 
 - [Owner decisions](NATIVE_FILESYSTEM_OWNER_DECISIONS.md): binding design-level choices D01–D06.
 - [Architecture walkthrough](NATIVE_FILESYSTEM_ARCHITECTURE.md): concepts, examples and relationship diagrams.
-- [Design](NATIVE_FILESYSTEM_DESIGN.md) and [R0 contract](NATIVE_FILESYSTEM_R0_CONTRACT.md): engineering contracts and candidate limits.
+- [P0 contract](NATIVE_FILESYSTEM_P0_CONTRACT.md): single implementation authority for shared contracts. [Design](NATIVE_FILESYSTEM_DESIGN.md) and [historical R0 candidate](NATIVE_FILESYSTEM_R0_CONTRACT.md) provide context, not competing specifications.
 - [Initial R0 lab](NATIVE_FILESYSTEM_R0_LAB.md): measured evidence, original receipts, exact source and retained failures.
 - This roadmap is the canonical execution order and progress checklist for the filesystem workstream; it supersedes older coarse P0–P6 scheduling descriptions, not product boundaries or evidence. Current product remains 23 Tools and Schema 7. Future authorized target is 25 Tools and Schema 8, fresh-only.
 
@@ -57,7 +57,7 @@ Goal: isolate dependency changes from new features and settle shared contracts. 
 | P0.2 Public contract and capability matrix | Compare current strict Tool schemas/annotations and owner-approved 25-tool target; examine compatibility, mode ambiguity, resources URI shape, error/coverage vocabulary, actual client constraints. | Freeze shared types/modes, legacy defaults, read vs mutate boundaries, capability and error contract; contract tests before registering new tools. | Five-file-tool contract, other 20 unchanged, deterministic schema and compatibility oracles. No premature advertisement of unimplemented modes. Depends on approved D01. |
 | P0.3 Schema 8 and recovery design | Inspect Schema 7 exact DDL, Operation claims, startup/retirement/GC, installer and state compatibility; reuse local recovery proof; decide minimal metadata and private stage lifecycle, failure windows and quota rules. | Design reviewed DDL/associations, compatibility matrix, stage ownership and cleanup, fixture/test plan; actual schema implementation reserved for P4.2. | Schema 8 fresh-only contract; no automatic migration/reset/deletion, original receipts retained; state/installer/recovery/retirement test obligations enumerated. Depends on approved D02. |
 
-P0 closes when baseline and shared contracts are verified sufficiently for implementation, not merely when documentation exists.
+P0 redo source/dependency and design gates are evaluated separately from the unresolved restricted 7.7 installed gate. This is conditional development readiness, not unconditional P0/native acceptance; preserve the mandatory witness for P1.2/P6.1. No later block starts without applicable instruction.
 
 ### P1 — Unified native filesystem core
 
@@ -132,9 +132,9 @@ The broad exploratory R0 already produced reusable native/SDK evidence; it is no
 
 | Substage | State | Known reusable evidence / next decision |
 | --- | --- | --- |
-| P0.1 | Dependency baseline selected | Go 1.26.10, Incus SDK 7.7.0, SFTP 1.13.13, stable MCP SDK 1.8.0. Exact module graph and compatible-daemon verification plan recorded. |
-| P0.2 | Contract frozen | Five file Tools, legacy defaults, strict mode boundaries, bounded Resource URI and acceptance cases. Current discovery regression covers 23 Tools. |
-| P0.3 | Design frozen | Fresh-only Schema 8, transfer/range DDL and original Operation recovery. DDL smoke checked against SQLite; runtime implementation belongs to P4.2. |
+| P0.1 | Independent baseline/source R5 PASS; restricted 7.7 native gate BLOCKED | Exact modules regenerated from pre-P0 source, independent build/vet/race; prior exact-code full CI and 7.6 native evidence. 7.7 restricted witness remains mandatory. |
+| P0.2 | Independent contract R5 design gate PASS | Approved 25-tool target, exact mode/read-mutation/legacy contract and bounded operation_get transfer progress/Actor takeover. Runtime remains unimplemented. |
+| P0.3 | Independent schema R5 design gate PASS | Fresh-only Schema 8 DDL, state constraints, sequential-prefix transactional admission, dynamic policy bounds and original evidence. P4.2/P4.4 implement and validate product. |
 | P1.1 | R0 ready | Existing path and identity logic; lifecycle probe. |
 | P1.2 | R0 ready; required witness blocked | Native root/default Project tests positive; previous restricted nonroot probe upload refused by platform, no native result. Do not reroute that refused operation. |
 | P1.3 | R0 ready | Partial enumeration, streaming, EOF and metadata evidence. |
@@ -144,7 +144,7 @@ The broad exploratory R0 already produced reusable native/SDK evidence; it is no
 | P3.2 | R0 ready | Metadata/text/EOF and exclusive-create baseline. |
 | P3.3 | R0 ready; separate mutation approval needed | CAS/rename/append counterexamples; alternative-edit research approved, implementation not approved. |
 | P4.1 | R0 ready | Native cross-copy, controlled reconnect and no-clobber candidate. |
-| P4.2 | R0 not started | Await P0.3 contract. |
+| P4.2 | R0 not started | Use independently rederived P0.3 contract; no runtime schema change in P0. |
 | P4.3 | R0 ready | MCP loopback budget and local range prototype; actual wire contract pending. |
 | P4.4 | R0 ready | Local process-exit recovery vs native reconnect; integrated restart unproved. |
 | P5.1 | R0 not started; optional | Prior draft review is historical; exact draft/client evidence to verify. |
@@ -157,6 +157,6 @@ States: R0 ready means research inputs exist, not R0 signed off. On authorized c
 
 ## 5. Efficient execution and next entry
 
-On explicit instruction to start, recommended first work is P0.1 R0 and P0.2 R0 in parallel, with P0.3 contract research as independent work. Reuse existing evidence, resolve specific open questions and avoid scope expansion. Then implement authorized coherent P0 slices; later blocks enter their own R0 rather than assuming earlier research decided their detailed behavior. During CI or native operations, continue independent contract/source/test work; recover original IDs, avoid rapid repeated polling or replay, and record actual guest exit/status. Use existing lab resources only within their approved scope; obtain specific authority for additional resources or shared host changes when required. Keep research probes outside production compilation, reuse consolidated tests and CI.
+On explicit instruction to continue, recommended next entry is P1.1 R0 with independent later research only within authorized scope. Reuse P0 evidence and authoritative contract; do not rerun proven module work or reopen approved decisions. P1.2 restricted installed acceptance remains unresolved and must not be waived. During CI or native operations, continue independent contract/source/test work; recover original IDs, avoid rapid repeated polling or replay, and record actual guest exit/status. Use existing lab resources only within their approved scope; obtain specific authority for additional resources or shared host changes when required. Keep research probes outside production compilation, reuse consolidated tests and CI.
 
-Current handoff: use the P0 contracts and exact verification evidence as input to P1. Restricted installed-runtime evidence, alternative existing-file mutation approval, external client capability evidence and integrated recovery remain assigned to their existing gates.
+Current handoff: P0 rederived design/source scope is ready for the next authorized P1.1 work; consult the redo evidence for actual acceptance and CI status. No P1 started. Restricted installed-runtime evidence, alternative existing-file mutation approval, external client capability evidence and integrated recovery remain assigned to their existing gates.
