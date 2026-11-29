@@ -184,7 +184,7 @@ def summary(args, root, finishing=False):
             "decision": decision,
             "ready": data["ready"], "working": working, "pending_output": pending,
             "operation_review": "CALLER_REPORTED" if reviewed else "NOT_REPORTED",
-            "note": "Continue safe ready work or resolve original evidence; otherwise record the concrete blocker and next action. No remote proof or authority granted.",
+            "note": "Continue independent authorized ready work. Resolve pending original evidence before dependent work; report remaining blockers and next safe actions. No remote proof or authority granted.",
         }
     result["status"] = "REVIEW_REQUIRED" if issues else "HANDOFF_SUMMARY"
     result["note"] = ("Advisory observations only; no product acceptance or merge permission. "

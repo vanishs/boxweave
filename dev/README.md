@@ -21,6 +21,14 @@ changes grounded in observed friction. Optional helpers, delivery formats and
 missing auxiliary records are not product prerequisites. Preserve useful
 results; diagnose actual failures within their scope.
 
+Caught local CLI failures keep their existing ERROR status and exit code 2,
+with an additional LOCAL_BDH scope and typed error_kind (validation,
+permission, missing/existing file, encoding or I/O). Diagnose the actual
+local problem; this is not a remote admission or platform refusal verdict.
+Use original tool errors and receipts for remote failures, and do not replay
+uncertain effects or bypass platform refusals. Continue independent authorized
+work; only dependent work needs the corresponding blocker resolved.
+
 ## Material feedback protocol (v0.6 candidate)
 
 This is an opt-in legacy structured work protocol. Its existing validation
@@ -249,7 +257,7 @@ The [environment profiles](profiles.json) are optional observations for a select
 
 ## Start, continue, finish
 
-For an explicitly selected harness workflow, use start/resume/status/finish as appropriate. These commands observe or record work; they do not authorize new effects, require new improvement tasks or decide release acceptance. Ordinary tasks can use direct source checks and a concise report instead. Stop once the requested scope is complete or a concrete blocker remains.
+For an explicitly selected harness workflow, use start/resume/status/finish as appropriate. These commands observe or record work; they do not authorize new effects, require new improvement tasks or decide release acceptance. Ordinary tasks can use direct source checks and a concise report instead. Use the scope and completion guidance in [AGENTS.md](../AGENTS.md).
 
 ## Workflow profiles
 

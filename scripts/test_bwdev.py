@@ -1,5 +1,8 @@
 """Offline developer CLI regression, discovered by the existing CI suite."""
 import argparse
+import io
+from contextlib import redirect_stdout
+from unittest.mock import patch
 import json
 import subprocess
 import sys
@@ -9,11 +12,50 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "dev"))
-from harness import checkpoint, context, environment
-from harness.common import HarnessError, repo_path
+from harness import checkpoint, cli, context, environment
+from harness.common import HarnessError, local_error_result, repo_path
 
 
 class HarnessTests(unittest.TestCase):
+    def test_local_error_scope_and_type(self):
+        cases = [
+            (HarnessError("Path leaves repository"), "LOCAL_VALIDATION"),
+            (PermissionError("permission denied"), "LOCAL_PERMISSION"),
+            (FileNotFoundError("missing input"), "LOCAL_NOT_FOUND"),
+            (FileExistsError("existing output"), "LOCAL_ALREADY_EXISTS"),
+            (UnicodeError("bad encoding"), "LOCAL_ENCODING"),
+            (OSError("I/O failure"), "LOCAL_IO"),
+            (HarnessError("platform safety refusal"), "LOCAL_VALIDATION"),
+        ]
+        for exc, expected in cases:
+            with self.subTest(kind=expected):
+                data = local_error_result(exc)
+                self.assertEqual(data["status"], "ERROR")
+                self.assertEqual(data["error"], str(exc))
+                self.assertEqual(data["error_kind"], expected)
+                self.assertEqual(data["error_scope"], "LOCAL_BDH")
+                self.assertIn("not established", data["note"])
+        with self.assertRaises(TypeError):
+            local_error_result(RuntimeError("unexpected failure"))
+
+    def test_cli_preserves_error_status_and_exit_code(self):
+        for as_json in (True, False):
+            with self.subTest(as_json=as_json):
+                out = io.StringIO()
+                args = (["--json"] if as_json else []) + ["context"]
+                with patch.object(context, "run", side_effect=FileNotFoundError("missing local index")):
+                    with redirect_stdout(out):
+                        code = cli.main(args)
+                self.assertEqual(code, 2)
+                if as_json:
+                    data = json.loads(out.getvalue())
+                    self.assertEqual(data["status"], "ERROR")
+                    self.assertEqual(data["error"], "missing local index")
+                    self.assertEqual(data["error_kind"], "LOCAL_NOT_FOUND")
+                    self.assertEqual(data["error_scope"], "LOCAL_BDH")
+                else:
+                    self.assertIn('error_kind: "LOCAL_NOT_FOUND"', out.getvalue())
+
     def test_context_index_and_skill_discovery(self):
         rows = context.assets(ROOT)
         ids = [row["id"] for row in rows]
