@@ -94,6 +94,18 @@ class StagedBatchTests(unittest.TestCase):
         with self.assertRaisesRegex(batch.BatchError, "Single row"):
             batch.framed_export(batch.export(self.root, *batch.snapshot(self.root)), 1, 1024)
 
+    def test_impossible_frame_refused_before_checks(self):
+        self.write("large.txt", "x" * 2000)
+        self.git("add", "large.txt")
+        parent, tree = batch.snapshot(self.root)
+        directory = self.home / "impossible-frame"
+        with patch.dict(batch.CHECKS, {"format": ("python", "-c", "open('ran-check','w').write('x')")}):
+            with self.assertRaisesRegex(batch.BatchError, "Single row"):
+                batch.run(self.root, parent, tree, directory, [], [], 10,
+                          frame_bounds=(1, 1024))
+        self.assertFalse(directory.exists())
+        self.assertFalse((self.root / "ran-check").exists())
+
     def test_nonappend_full_and_deletion_refusal(self):
         self.write(self.doc, "replacement")
         self.git("add", self.doc)
@@ -130,7 +142,8 @@ class StagedBatchTests(unittest.TestCase):
         p, t = batch.snapshot(self.root)
         directory = self.home / "proof"
         with patch.dict(batch.CHECKS, {"format": ("python", "-c", "print('fixture')")}):
-            result, code = batch.run(self.root, p, t, directory, [], [], 10)
+            result, code = batch.run(self.root, p, t, directory, [], [], 10,
+                                     frame_bounds=(1, 65536))
             self.assertEqual(code, 0)
             self.assertEqual(result["export"]["tree"], t)
             self.assertEqual(result["native_ci"], "NOT_ESTABLISHED")

@@ -175,7 +175,8 @@ def commands(root, payload, packages, registered, committed_head=None):
     return result
 
 
-def run(root, parent, tree, directory, packages, registered, timeout, committed_head=None):
+def run(root, parent, tree, directory, packages, registered, timeout, committed_head=None,
+        frame_bounds=None):
     if not 1 <= timeout <= 600:
         raise BatchError("Timeout per check must be 1..600 seconds")
     expected = (sha(parent), sha(tree))
@@ -190,6 +191,10 @@ def run(root, parent, tree, directory, packages, registered, timeout, committed_
         raise BatchError("Parent or source tree changed")
     payload = export(root, *expected)
     checks = commands(root, payload, packages, registered, committed_head)
+    # Reject an incompatible delivery shape before expensive local checks.
+    # This is an optional export preflight, not an acceptance requirement.
+    if frame_bounds is not None:
+        framed_export(payload, *frame_bounds)
     directory = Path(directory).absolute()
     if directory.is_relative_to(root) or directory.parent.resolve(strict=True) != directory.parent:
         raise BatchError("Use fresh evidence directory outside checkout")
@@ -264,7 +269,8 @@ def main():
             raise BatchError("Invalid delivery frame bounds")
         root = Path(git(Path.cwd(), "rev-parse", "--show-toplevel").decode().strip()).resolve()
         result, code = run(root, args.parent, args.tree, args.evidence,
-                           args.go_package, args.check, args.timeout, args.committed_head)
+                           args.go_package, args.check, args.timeout, args.committed_head,
+                           (args.frame_rows, args.frame_bytes) if args.framed_export else None)
         if code == 0 and args.framed_export:
             # The existing private record.json retains all verification facts.
             sys.stdout.buffer.write(framed_export(result["export"], args.frame_rows, args.frame_bytes))
