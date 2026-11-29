@@ -49,7 +49,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("--resume-plan", output.stdout)
         self.assertIn("--resume", output.stdout)
         self.assertEqual(len(m["assets"]), 2)
-        self.assertEqual(m["dependencies"]["go_toolchain"], "1.26.9")
+        self.assertEqual(m["dependencies"]["go_toolchain"], "1.26.10")
         self.assertTrue(m["dependencies"]["incus_go_sdk"].startswith("v7."))
 
     def test_current_release_wrapper_retires_legacy_dispatch(self):

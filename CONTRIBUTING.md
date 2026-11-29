@@ -25,4 +25,4 @@ Prefer an authorized reusable development Box when it is available and useful; o
 
 ## Supported baseline
 
-Go 1.26.9 / `CGO_ENABLED=1` and the pinned official MCP/Incus SDKs in `go.mod`. Use UTF-8, LF and final newline. `gofmt` is authoritative for all `*.go`. YAML uses two spaces, Markdown/JSON/Python/shell follow `.editorconfig`; keep line endings/whitespace clean. Do not rename product names, change public MCP count or widen restricted service credentials to make a check green.
+Go 1.26.10 / `CGO_ENABLED=1` and the pinned official MCP/Incus SDKs in `go.mod`. Use UTF-8, LF and final newline. `gofmt` is authoritative for all `*.go`. YAML uses two spaces, Markdown/JSON/Python/shell follow `.editorconfig`; keep line endings/whitespace clean. Do not rename product names, change public MCP count or widen restricted service credentials to make a check green.
