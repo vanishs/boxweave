@@ -34,10 +34,15 @@ type fileListResult struct {
 }
 
 type fileReadInput struct {
-	BoxID  string `json:"box_id"`
-	Path   string `json:"path"`
-	Offset int64  `json:"offset,omitempty"`
-	Length int    `json:"length,omitempty"`
+	Mode       string   `json:"mode,omitempty"`
+	BoxID      string   `json:"box_id"`
+	Path       string   `json:"path,omitempty"`
+	Paths      []string `json:"paths,omitempty"`
+	Offset     int64    `json:"offset,omitempty"`
+	Length     int      `json:"length,omitempty"`
+	StartLine  int64    `json:"start_line,omitempty"`
+	LineCount  int      `json:"line_count,omitempty"`
+	ByteBudget int64    `json:"byte_budget,omitempty"`
 }
 
 type fileReadResult struct {
@@ -125,26 +130,29 @@ func (s *Service) registerFileTools(server *mcp.Server) {
 
 	addStrictTool(server, &mcp.Tool{
 		Name:        "box_file_read",
-		Description: "Read at most 64KiB per page from an exact owned Guest regular file; base64 bytes and page SHA256, never an invented full-file hash for partial data.",
+		Description: "Read an exact owned Guest regular file: legacy or bytes pages, UTF-8 text pages, lines/head/tail windows, batch_read and bounded digest. Explicit partial coverage; no invented whole-file hash.",
 		Annotations: readToolAnnotations(),
-	}, func(ctx context.Context, req *mcp.CallToolRequest, in fileReadInput) (*mcp.CallToolResult, fileReadResult, error) {
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in fileReadInput) (*mcp.CallToolResult, workflowMap, error) {
 		principal, err := s.requestPrincipal(req)
 		if err != nil {
-			return nil, fileReadResult{}, err
+			return nil, nil, err
+		}
+		if in.Mode != "" {
+			return s.readFileWorkflow(ctx, req, principal, in)
 		}
 		if !native.SafeGuestFilePath(in.Path) || in.BoxID == "" {
-			return nil, fileReadResult{}, state.ErrInvalid
+			return nil, nil, state.ErrInvalid
 		}
 		if in.Length == 0 {
 			in.Length = 16384
 		}
 		box, page, err := s.readFilePage(ctx, principal, in.BoxID, "", in.Path, in.Offset, in.Length)
 		if err != nil {
-			return nil, fileReadResult{}, err
+			return nil, nil, err
 		}
 		tracking, err := newTrackingID()
 		if err != nil {
-			return nil, fileReadResult{}, err
+			return nil, nil, err
 		}
 		out := fileReadResult{
 			TrackingID: tracking, BoxID: box.UUID, Path: in.Path,
@@ -156,7 +164,11 @@ func (s *Service) registerFileTools(server *mcp.Server) {
 		if link := fileResourceLink(fileResourceRef{box.UUID, box.Incarnation, in.Path}, path.Base(in.Path), page.Size); link != nil {
 			links = append(links, link)
 		}
-		return resourceLinksReply(ctx, s, req, principal, out, links)
+		m, err := workflowLegacyMap(out)
+		if err != nil {
+			return nil, nil, err
+		}
+		return resourceLinksReply(ctx, s, req, principal, m, links)
 	})
 
 	addStrictTool(server, &mcp.Tool{

@@ -50,7 +50,7 @@ func boundedFileItems(s *jsonschema.Schema, key string) {
 	s.Properties[key] = &p
 }
 func configureFileWorkflowSchema(name string, s *jsonschema.Schema) {
-	if name != "box_file_list" && name != "box_file_search" && name != "box_file_apply" {
+	if name != "box_file_list" && name != "box_file_search" && name != "box_file_apply" && name != "box_file_read" {
 		return
 	}
 	s.Required = nil
@@ -70,6 +70,25 @@ func configureFileWorkflowSchema(name string, s *jsonschema.Schema) {
 		positiveFileField(b, "limit", 1, 100)
 		b = add("batch_stat", "box_id paths", "")
 		boundedFileItems(b, "paths")
+	case "box_file_read":
+		add("", "box_id path", "offset length")
+		for _, mode := range []string{"bytes", "text"} {
+			b := add(mode, "box_id path", "offset length")
+			positiveFileField(b, "offset", 0, 1<<30)
+			positiveFileField(b, "length", 1, 64<<10)
+		}
+		b := add("lines", "box_id path", "start_line line_count")
+		positiveFileField(b, "start_line", 1, 32<<20)
+		positiveFileField(b, "line_count", 1, 100)
+		for _, mode := range []string{"head", "tail"} {
+			b := add(mode, "box_id path", "line_count")
+			positiveFileField(b, "line_count", 1, 100)
+		}
+		b = add("batch_read", "box_id paths", "length")
+		boundedFileItems(b, "paths")
+		positiveFileField(b, "length", 1, 64<<10)
+		b = add("digest", "box_id path", "byte_budget")
+		positiveFileField(b, "byte_budget", 1, 32<<20)
 	case "box_file_apply":
 		add("create", "box_id path idempotency_key", "content_base64 work_ref agent_ref")
 		add("mkdir", "box_id path idempotency_key", "work_ref agent_ref")
