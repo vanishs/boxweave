@@ -2,6 +2,8 @@
 
 Status: explicit owner decisions recorded 2026-11-28 for PR #202. This record supersedes earlier *pending approval* language for all six approved design-level topics. It does not authorize formal implementation, product enablement, merge, publication, existing host upgrade, or database reset. Existing product contract remains authoritative until an approved implementation is verified. See [architecture walkthrough](NATIVE_FILESYSTEM_ARCHITECTURE.md), [design](NATIVE_FILESYSTEM_DESIGN.md), [R0 contract candidate](NATIVE_FILESYSTEM_R0_CONTRACT.md), and [lab evidence](NATIVE_FILESYSTEM_R0_LAB.md).
 
+**Development execution roadmap:** [NATIVE_FILESYSTEM_DEVELOPMENT_PLAN.md](NATIVE_FILESYSTEM_DEVELOPMENT_PLAN.md) defines seven P blocks, twenty substages, a dedicated R0 research round for every substage, R1–R5 gates, parallel dependencies and initial progress. It supersedes earlier coarse scheduling text; approved decisions and measured evidence remain authoritative. Formal implementation remains on hold pending explicit instruction.
+
 ## 1. Approved decisions
 
 | Topic | Owner decision | Consequence / limit |
