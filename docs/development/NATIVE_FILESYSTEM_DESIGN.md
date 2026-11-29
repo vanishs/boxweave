@@ -2,6 +2,8 @@
 
 Status: owner-directed design and R0 feasibility research. No feature acceptance, stable release, migration, or change to existing host configuration is implied. Target is the Resource-native design (C), absorbing useful Agent-facing operations from design B. This is a new product workstream, not BDH maintenance. Current implementation and policy remain authoritative until explicitly changed in this PR.
 
+**Owner decision update (2026-11-28):** See [owner architecture decisions](NATIVE_FILESYSTEM_OWNER_DECISIONS.md), which supersede earlier pending-approval language for Schema 8 (fresh install), alternative-edit research only, accepted MCP 1.9 prerelease candidates, optional Files experiments and evidence-based budgets. Tool catalog remains undecided and the approved 23-tool scope is unchanged. Documentation/discussion only; formal implementation is not authorized.
+
 For the progressive explanation, worked API/workflow examples, architecture, sequence and data relationship diagrams, see the [Native Filesystem architecture walkthrough](NATIVE_FILESYSTEM_ARCHITECTURE.md). It is explanatory; the R0 contract candidate and measured evidence remain the scope and evidence references.
 
 ## 1. Motivation and evidence
