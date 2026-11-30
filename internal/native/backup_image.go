@@ -37,9 +37,11 @@ type backupIndexShape struct {
 type backupScan struct{ architecture string }
 
 func backupCanonical(raw string) (string, error) {
+	// Incus archives use Linux POSIX paths. A backslash is a literal
+	// filename byte (notably systemd escaped unit names), not a separator.
 	n := strings.TrimPrefix(raw, "./")
 	n = strings.TrimSuffix(n, "/")
-	if n == "" || len(n) > 4096 || strings.ContainsAny(n, "\x00\\") || path.IsAbs(n) || path.Clean(n) != n || n == "." || n == ".." || strings.HasPrefix(n, "../") {
+	if n == "" || len(n) > 4096 || strings.ContainsRune(n, 0) || path.IsAbs(n) || path.Clean(n) != n || n == "." || n == ".." || strings.HasPrefix(n, "../") {
 		return "", ErrNativeUnsupported
 	}
 	return n, nil

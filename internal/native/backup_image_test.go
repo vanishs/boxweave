@@ -148,3 +148,52 @@ func TestPortableImageArtifactProjection(t *testing.T) {
 		t.Fatal("template metadata accepted")
 	}
 }
+
+func TestBackupCanonicalLinuxNames(t *testing.T) {
+	for _, name := range []string{
+		"backup/container/rootfs/etc/systemd/system/dev-disk-by\\x2duuid.device",
+		"backup/container/rootfs/etc/systemd/system/var-lib-snapd-snap-core\\x2dtest.mount",
+	} {
+		got, e := backupCanonical(name)
+		if e != nil || got != name {
+			t.Fatal(got, e)
+		}
+	}
+	for _, name := range []string{"/absolute", "../outside", "rootfs/a/../../outside", "rootfs//a", "rootfs/a/../b", "rootfs/\x00bad"} {
+		if _, e := backupCanonical(name); e == nil {
+			t.Fatalf("unsafe path accepted: %q", name)
+		}
+	}
+	entries := []backupTestEntry{
+		{"backup/index.yaml", "type: container\noptimized: false\nconfig:\n  container:\n    architecture: x86_64\n", "", tar.TypeReg},
+		{"backup/container/rootfs/", "", "", tar.TypeDir},
+		{"backup/container/rootfs/dev-disk-by\\x2duuid.device", "unit", "", tar.TypeReg},
+	}
+	data := backupTestTar(t, entries)
+	var out bytes.Buffer
+	if e := writeBackupRootImage(context.Background(), bytes.NewReader(data), &out, "x86_64", "0123456789abcdef0123456789abcdef"); e != nil {
+		t.Fatal(e)
+	}
+	z, e := gzip.NewReader(&out)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer z.Close()
+	tr := tar.NewReader(z)
+	found := false
+	for {
+		h, e := tr.Next()
+		if e == io.EOF {
+			break
+		}
+		if e != nil {
+			t.Fatal(e)
+		}
+		if h.Name == "rootfs/dev-disk-by\\x2duuid.device" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("literal Linux filename was not preserved")
+	}
+}

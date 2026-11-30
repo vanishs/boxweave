@@ -2166,6 +2166,7 @@ func verifyArchiveWorkflows() {
 	tr := tar.NewReader(io.LimitReader(gz, 16<<30))
 	rootUID, markerUID := -1, -1
 	hasMetadata := false
+	pathBackslashes := 0
 	for {
 		header, err := tr.Next()
 		if err == io.EOF {
@@ -2173,6 +2174,9 @@ func verifyArchiveWorkflows() {
 		}
 		check(err == nil, "P4 witness tar header")
 		member := strings.TrimSuffix(header.Name, "/")
+		if strings.ContainsRune(member, '\\') {
+			pathBackslashes++
+		}
 		// The controlled fixture contains no private user data; report only
 		// outer native volume sidecars, never rootfs names or file contents.
 		if member != "backup/container/rootfs" && !strings.HasPrefix(member, "backup/container/rootfs/") && strings.Count(member, "/") <= 2 {
@@ -2188,7 +2192,7 @@ func verifyArchiveWorkflows() {
 		}
 	}
 	gz.Close()
-	fmt.Printf("PR204_P4_ARCHIVE_SHAPE metadata=%t root_uid=%d marker_uid=%d\n", hasMetadata, rootUID, markerUID)
+	fmt.Printf("PR204_P4_ARCHIVE_SHAPE metadata=%t root_uid=%d marker_uid=%d backslash_paths=%d\n", hasMetadata, rootUID, markerUID, pathBackslashes)
 	check(rootUID >= 0 && markerUID >= 0, "P4 witness root or marker missing")
 
 	imported := mutate("box_import", "import-new", map[string]any{"artifact_id": artifact, "name": "pr204-p4-imported", "cpu": 1, "memory_mib": 512, "disk_gib": 10, "start": true, "internet": false, "boot.autostart": false}, false)
