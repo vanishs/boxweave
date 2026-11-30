@@ -712,7 +712,7 @@ func (r Reader) DeleteBox(ctx context.Context, name, uuid string) (string, error
 		return "", ErrNativeDependents
 	}
 	for _, d := range fresh.ExpandedDevices {
-		if d["type"] == "proxy" {
+		if d["type"] == "proxy" || (d["type"] == "disk" && d["dependent"] == "true") {
 			return "", ErrNativeDependents
 		}
 	}
