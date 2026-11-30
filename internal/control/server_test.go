@@ -164,18 +164,18 @@ func TestOfficialMCPHandshakeAndS2ReadTools(t *testing.T) {
 				hinted++
 			}
 		}
-		if hinted != 14 {
-			t.Fatalf("want 14 mutating tools with compact hints, got %d", hinted)
+		if hinted != 17 {
+			t.Fatalf("want 17 mutating tools with compact hints, got %d", hinted)
 		}
 		expected := []string{
-			"host_status", "box_create", "box_list", "box_get", "box_log_read", "box_update",
+			"host_status", "box_create", "box_list", "box_get", "box_log_read", "box_update", "image_list", "image_apply", "box_clone", "box_rebuild",
 			"box_start", "box_stop", "box_delete", "box_exec", "box_peer_set",
 			"operation_get", "operation_list", "box_activity_get", "operation_output_get", "operation_cancel", "operation_recover",
 			"box_file_list", "box_file_read", "box_file_apply", "box_file_search", "box_file_transfer",
 			"port_forward_list", "port_forward_create", "port_forward_delete", "box_wait_ready",
 		}
 		if len(gotNames) != len(expected) {
-			t.Fatalf("v1 requires exact 26-tool inventory: %+v", tools.Tools)
+			t.Fatalf("v1 requires exact 30-tool inventory: %+v", tools.Tools)
 		}
 		for _, name := range expected {
 			if !gotNames[name] {

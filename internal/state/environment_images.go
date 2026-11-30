@@ -15,12 +15,12 @@ import (
 // publication original's ID is the resource ID, including for clone images.
 // The Box's subsequent deletion does not change this resource's ownership.
 type OwnedImage struct {
-	ID              string `json:"image_id"`
-	Project         string `json:"project"`
-	SourceBoxID     string `json:"source_box_id"`
-	Fingerprint     string `json:"fingerprint"`
-	NativeID        string `json:"native_operation_id"`
-	OriginalState   string `json:"original_state"`
+	ID            string `json:"image_id"`
+	Project       string `json:"project"`
+	SourceBoxID   string `json:"source_box_id"`
+	Fingerprint   string `json:"fingerprint"`
+	NativeID      string `json:"native_operation_id"`
+	OriginalState string `json:"original_state"`
 }
 
 const imageEvidencePrefix = "ENV_IMAGE:"

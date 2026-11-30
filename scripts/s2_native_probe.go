@@ -396,7 +396,7 @@ func hostileTypedToolMatrix(ctx context.Context, admin *mcp.ClientSession) {
 	// argument object for every public tool, not silently ignore an
 	// unsupported native Project or root-pool selection.
 	list, err := admin.ListTools(ctx, nil)
-	check(err == nil && len(list.Tools) == 26, "strict schema discovery unavailable")
+	check(err == nil && len(list.Tools) == 30, "strict schema discovery unavailable")
 	for _, tool := range list.Tools {
 		schema, marshalErr := json.Marshal(tool.InputSchema)
 		check(marshalErr == nil && bytes.Contains(schema, []byte("\"additionalProperties\":false")),
@@ -461,7 +461,7 @@ func verifyToolCatalog(ctx context.Context, admin *mcp.ClientSession) {
 		panic(err)
 	}
 	expected := map[string]bool{
-		"host_status": true, "box_create": true, "box_list": true, "box_get": true, "box_log_read": true,
+		"host_status": true, "box_create": true, "box_list": true, "box_get": true, "box_log_read": true, "image_list": true, "image_apply": true, "box_clone": true, "box_rebuild": true,
 		"box_update": true, "box_start": true, "box_stop": true, "box_delete": true,
 		"box_exec": true, "operation_get": true, "operation_list": true,
 		"operation_output_get": true, "operation_cancel": true, "operation_recover": true,
@@ -469,7 +469,7 @@ func verifyToolCatalog(ctx context.Context, admin *mcp.ClientSession) {
 		"box_peer_set": true, "box_activity_get": true,
 		"port_forward_list": true, "port_forward_create": true, "port_forward_delete": true, "box_wait_ready": true,
 	}
-	check(len(inv.Tools) == len(expected), "exact 26 public MCP Tools including Activity and native forwards discovery")
+	check(len(inv.Tools) == len(expected), "exact 30 public MCP Tools including Activity and native forwards discovery")
 	seenTools := map[string]bool{}
 	for _, t := range inv.Tools {
 		check(expected[t.Name] && !seenTools[t.Name], "unexpected or duplicate Tool "+t.Name)
@@ -477,7 +477,7 @@ func verifyToolCatalog(ctx context.Context, admin *mcp.ClientSession) {
 		// A real SDK ListTools over HTTP must advertise safety/caching
 		// annotations, not just tool names in local registration code.
 		read := map[string]bool{
-			"host_status": true, "box_list": true, "box_get": true, "box_log_read": true,
+			"host_status": true, "box_list": true, "box_get": true, "box_log_read": true, "image_list": true,
 			"operation_get": true, "operation_list": true, "box_activity_get": true,
 			"operation_output_get": true, "box_file_list": true,
 			"box_file_read": true, "box_file_search": true, "port_forward_list": true,
