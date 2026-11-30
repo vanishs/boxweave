@@ -1,12 +1,12 @@
 # MCP tool contracts
 
-**Current PR #202 P3 candidate (2026-11-29):** 24 registered Tools, fresh-only Scoped v2, SQLite schema 7. Historical schema 6 and Legacy runtime are not supported by this candidate; no in-place migration or adoption. Dated S4/S5 records are historical requirements and evidence, not current installed signoff. The installed build identity and tools/list remain authoritative; see [current status](../INDEX.md) and [Doctor/Recover](../process/DOCTOR_RECOVER.md).
+**Current PR #202 P4 candidate (2026-11-29):** 25 registered Tools, fresh-only Scoped v2, SQLite schema 8. Historical schema 6/7 and Legacy runtime are not supported by this candidate; no in-place migration or adoption. Dated S4/S5 records are historical requirements and evidence, not current installed signoff. The installed build identity and tools/list remain authoritative; see [current status](../INDEX.md) and [Doctor/Recover](../process/DOCTOR_RECOVER.md).
 
 Current contracts: live tools/list is authoritative for the installed build. Each logical mutation requires a caller-generated reusable idempotency key of 16..128 UTF-8 bytes. Recovery inspect does not require a key; reconciliation does. Activity and recovery are bounded original-operation interfaces, not a task engine or remote Host repair. See [catalog](MCP_TOOLS.md), [operations](OPERATIONS.md) and [Doctor/Recover](../process/DOCTOR_RECOVER.md).
 
 ## H4A typed refusals and recovery navigation (candidate)
 
-The 24-tool catalog extends the prior catalog by one read-only search Tool; legacy successful structured responses are preserved. An MCP tool error has `isError: true`, one redacted JSON text content item, and the same object in `_meta["io.boxweave.error"]`. Fields: `code`, `category`, `admission`, `message`, optional `original_state`, and `next_action`. Do not interpret an error as a successful mutation receipt. SDK schema failures are redacted.
+The 25-tool catalog adds one mutation transfer Tool to the prior 24-tool catalog; legacy successful structured responses are preserved. An MCP tool error has `isError: true`, one redacted JSON text content item, and the same object in `_meta["io.boxweave.error"]`. Fields: `code`, `category`, `admission`, `message`, optional `original_state`, and `next_action`. Do not interpret an error as a successful mutation receipt. SDK schema failures are redacted.
 
 - `INVALID_IDEMPOTENCY_KEY` / `INVALID_INPUT`: correct the request.
 - `RESOURCE_BUSY` / `NORMAL_WAIT`: poll the authorized exact original; the refused request was not admitted. A missing response never permits a new key.
@@ -35,6 +35,10 @@ PR #202 P1 candidate: `box_file_list`, `box_file_read` and exclusive `box_file_a
 Report native post-state, observed SHA/hash coverage and errors; do not invent success for a partial write. File list/read are bounded/paginated and must not claim a verified full-file SHA from an inconsistent partial read. Complex code patching is done via an authorized guest Git or shell invocation under `box_exec`, **not** an independent in-controller patch engine.
 
 A staging-file rename by itself only guarantees whole-file visibility, **not** compare-and-swap against a concurrent guest writer. Do not weaken the existing conditional `replace/delete` contract based on an upstream example; return `UNSUPPORTED` when native point-of-use safety cannot be proven. An Incus file response identifying a symlink or directory is not ordinary regular-file bytes.
+
+## `box_file_transfer` (P4 candidate)
+
+Each call is a separate durable Operation with its own idempotency key. Copy takes source and destination objects (box_id, path), exclusive new regular file. Begin takes destination, size and lowercase full sha256; its operation ID is transfer_id. Chunk takes transfer_id, offset, content_base64 and chunk sha256. Commit/abort take transfer_id. Poll the original begin through operation_get.transfer_progress. Limits: 64 MiB/file, 64 KiB/chunk except final remainder, 256 MiB reserved, 16 unreleased stages, 4096 range attempts, one-hour expiry. Only contiguous verified prefix accepted. Exact same Layer/Box incarnation; another authorized Actor can continue with its own keys. Commit verifies whole digest. No overwrite, guest deletion, atomic visibility or native fsync guarantee. Ambiguous native result remains UNKNOWN; no silent replay. Startup reconciles only exact proven private-stage ranges. Downloads use box_file_read. Fresh Schema 8 only.
 
 ## `box_activity_get`
 

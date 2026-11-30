@@ -61,6 +61,8 @@ type operationGetInput struct {
 }
 
 type operationGetResult struct {
+	TransferProgress        *state.TransferProgress  `json:"transfer_progress,omitempty"`
+	TransferProgressError   string                   `json:"transfer_progress_error,omitempty"`
 	TrackingID              string                   `json:"tracking_id"`
 	Operation               state.Receipt            `json:"operation"`
 	Version                 string                   `json:"version"`
@@ -156,6 +158,14 @@ func (s *Service) registerOperationReadTools(server *mcp.Server) {
 		} else if result.State == "UNKNOWN" || result.Action == "operation_recover" {
 			diagnostic.NextAction = navigation.NextAction
 		}
+		var transfer *state.TransferProgress
+		var transferErr string
+		if result.Action == "box_file_transfer" {
+			transfer, err = s.Store.ReadTransferProgress(ctx, principal.Layer, result)
+			if err != nil {
+				transferErr = "SQLITE_TRANSFER_PROGRESS_UNVERIFIED"
+			}
+		}
 		// A token that was valid when the HTTP request arrived may have
 		// expired or been revoked during this bounded long poll. Refuse to
 		// release the private original receipt after that event. Never
@@ -163,7 +173,7 @@ func (s *Service) registerOperationReadTools(server *mcp.Server) {
 		if err := s.Store.RequireActiveTokenID(ctx, principal.TokenID); err != nil {
 			return nil, operationGetResult{}, err
 		}
-		return &mcp.CallToolResult{}, operationGetResult{TrackingID: tracking,
+		return &mcp.CallToolResult{}, operationGetResult{TrackingID: tracking, TransferProgress: transfer, TransferProgressError: transferErr,
 			Operation: result, Version: s.BuildVersion, Commit: s.BuildCommit, Readiness: readiness, Diagnostic: diagnostic, Recovery: navigation, RecoverySnapshotMatches: matches}, nil
 	})
 

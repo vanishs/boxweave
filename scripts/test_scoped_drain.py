@@ -39,7 +39,7 @@ class ScopedDrainPlanTests(unittest.TestCase):
             with self.assertRaisesRegex(u.UninstallError, "INSTANCE_INVENTORY_NOT_EXCLUSIVE"):
                 u.scoped_drain_global_inventory("user-1001", self.scope)
 
-    def test_capture_requires_exact_schema7_and_settled_originals(self):
+    def test_capture_requires_exact_schema8_and_settled_originals(self):
         # Read-only capture with synthetic observer inputs; no host calls.
         from contextlib import ExitStack
         from types import SimpleNamespace
@@ -73,8 +73,8 @@ class ScopedDrainPlanTests(unittest.TestCase):
         for active in (True, False):
             report["installation"]["identity"]["service_unit"] = "ACTIVE" if active else "INACTIVE"
             report["installation"]["identity"]["runtime"] = "VERIFIED" if active else "UNVERIFIED"
-            for version, unresolved, expected in ((7, 0, []), (6, 0, ["DRAIN_UNSETTLED_ORIGINALS"]),
-                    (8, 0, ["DRAIN_UNSETTLED_ORIGINALS"]), (7, 1, ["DRAIN_UNSETTLED_ORIGINALS"])):
+            for version, unresolved, expected in ((8, 0, []), (7, 0, ["DRAIN_UNSETTLED_ORIGINALS"]),
+                    (9, 0, ["DRAIN_UNSETTLED_ORIGINALS"]), (8, 1, ["DRAIN_UNSETTLED_ORIGINALS"])):
                 with self.subTest(active=active, version=version, unresolved=unresolved), ExitStack() as stack:
                     stack.enter_context(mock.patch.object(u.pwd, "getpwnam",
                         return_value=SimpleNamespace(pw_uid=1001)))

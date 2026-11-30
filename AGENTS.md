@@ -14,7 +14,7 @@ Read only the relevant contract if needed. [Documentation index](docs/INDEX.md) 
 - **Fail-closed files and networking.** Native exclusive guest-file create is safe; unproven conditional replace/delete must return `UNSUPPORTED`, never fake compare-and-swap. Native owned peer/ACL/forward only, default deny, with IPv4/IPv6 safeguards and verified poststate. No unapproved daemon-global Scriptlet/ACL, public bind or custom proxy. [File limits](docs/decisions/PRODUCT_BOUNDARY.md) · [network](docs/design/NETWORK.md).
 - **Small product.** Do not exceed the currently owner-approved Tool catalog or add speculative subsystems, a guest-resident Agent scheduler, generic ACL/RBAC, Caddy, a Web/REST console, snapshots/backups, host automation or a second Incus transport without owner approval. Nested Incus depth and isolation depend on verified host/kernel/AppArmor/BPF capabilities.
 - **Explicit real-host authority.** Tools and past pilot approval are not blanket permission. Obtain exact-target owner approval for physical/shared-host installation, public exposure, shared Incus upgrades, privileged changes or destructive actions; preserve foreign resources and existing `UNKNOWN`. Never force-push or co-install v1 with legacy `main` on its dedicated host.
-- Current schema 7 networking uses Scoped Peer v2, one dedicated ACL per Box. No shared-ACL execution, migration, upgrade or rollback fallback.
+- Current schema 8 networking uses Scoped Peer v2, one dedicated ACL per Box. No shared-ACL execution, migration, upgrade or rollback fallback.
 
 ## Work and verification
 

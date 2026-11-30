@@ -151,10 +151,10 @@ func TestIncompatibleSchemaPreservesOriginalAcrossEntryPoints(t *testing.T) {
 
 // A fresh ledger contains only the retained model, with no obsolete
 // address reclamation or DROP compaction methods on Store.
-func TestSchema7FreshLegacyEntryRefusal(t *testing.T) {
+func TestSchema8FreshLegacyEntryRefusal(t *testing.T) {
 	s := newStore(t)
 	var version, n int
-	if e := s.db.QueryRow("SELECT version FROM schema_version").Scan(&version); e != nil || version != 7 {
+	if e := s.db.QueryRow("SELECT version FROM schema_version").Scan(&version); e != nil || version != SchemaVersion {
 		t.Fatal(version, e)
 	}
 	if e := s.db.QueryRow("SELECT count(*) FROM sqlite_master WHERE name LIKE 'network_ipv4_%'").Scan(&n); e != nil || n != 0 {

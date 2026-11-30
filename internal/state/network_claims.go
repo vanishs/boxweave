@@ -40,7 +40,7 @@ func validInternalClaimKey(key string) bool {
 		return false
 	}
 	switch scope {
-	case "box", "acl", "listener", "address", "nic":
+	case "box", "acl", "listener", "address", "nic", "transfer":
 	default:
 		return false
 	}

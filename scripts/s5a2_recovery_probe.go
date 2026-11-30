@@ -209,7 +209,7 @@ func main() {
 	check(e == nil, "native witness connection")
 	l := lab{ctx: ctx, s: sess, db: db, native: c.UseProject(project), reader: native.Reader{Socket: "/var/lib/incus/unix.socket.user", Project: project}}
 	inv, e := sess.ListTools(ctx, nil)
-	check(e == nil && len(inv.Tools) == 24, "exact installed tool count")
+	check(e == nil && len(inv.Tools) == 25, "exact installed tool count")
 	found := false
 	for _, tool := range inv.Tools {
 		if tool.Name == "operation_recover" {

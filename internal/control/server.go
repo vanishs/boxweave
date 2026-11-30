@@ -252,6 +252,7 @@ func (s *Service) Handler() http.Handler {
 	s.registerReadinessTool(server)
 	s.registerPeerTools(server)
 	s.registerFileTools(server)
+	s.registerFileTransfer(server)
 	s.registerFileSearch(server)
 	s.registerFileResources(server)
 	s.registerOperationOutputCancel(server)

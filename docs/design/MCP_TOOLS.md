@@ -1,12 +1,12 @@
 # Public MCP tool catalog — v1
 
-Current v1 source registers 24 public Tools, including Activity and Recovery. This count is checked by the MCP discovery test in internal/control/server_test.go. The installed server's tools/list and build identity are authoritative. See [current source and release status](../INDEX.md). All admitted mutations require reusable idempotency keys and durable original receipts. No new remote Host repair Tool was added by #177 or #178.
+Current v1 source registers 25 public Tools, including Activity and Recovery. This count is checked by the MCP discovery test in internal/control/server_test.go. The installed server's tools/list and build identity are authoritative. See [current source and release status](../INDEX.md). All admitted mutations require reusable idempotency keys and durable original receipts. No new remote Host repair Tool was added by #177 or #178.
 
 **Continuity enhancement to existing Tools, not extra Tools:** [single design](AGENT_OPERATION_CONTINUITY.md) and [TC tests](../verification/CONTINUITY_ACCEPTANCE.md) extend S2 receipts and `operation_list/get/output_get` with authorized optional work/Agent correlation, structured evidence and safe next reads. Authenticated principal and untrusted label must never be confused.
 
 **Git / Task Checkpoint scope:** MCP `tools/list` can expose `box_exec` and the generic `operation_*` Tools. An Agent must choose and call guest `git` commands through `box_exec` (or use its own external terminal), then interpret their output itself. BoxWeave does **not** advertise a Git-specific Tool, auto-detect Git commands, persist parsed Git HEAD/branch/dirty state, or write a Task Checkpoint. [The external client-owned Checkpoint contract](../development/TASK_CHECKPOINT_CONTRACT.md) records derived Git state only when an Agent/workflow explicitly collects and saves it; merely connecting to MCP does not restore such a file.
 
-## Public catalog — 24 tools
+## Public catalog — 25 tools
 
 | Tool | Kind | Contract |
 |---|---|---|
@@ -23,6 +23,7 @@ Current v1 source registers 24 public Tools, including Activity and Recovery. Th
 | `box_file_search` | Read | Bounded filename, literal text and RE2 search with explicit completeness and typed links. |
 | `box_file_read` | Read | Bounded bytes/text, lines/head/tail, digest and ordered batch; canonical URI or owned Box/path. Read-only literal preview, truthful partial coverage and no mutation. |
 | `box_file_apply` | Mutation | Exclusive new-file `create`, `mkdir`, ordered `batch_create`; **native SFTP `O_EXCL` exclusive create PASSED**, but **conditional `replace/delete` must return `UNSUPPORTED` until atomic point-of-use hash/inode safeguards are actually established**. Never silently substitute ordinary overwrite/delete; no patch engine or recursive delete. |
+| `box_file_transfer` | Mutation | Exact owned copy or durable staged upload (begin/chunk/commit/abort); bounded streaming, exclusive new file. |
 | `operation_get` | Read | Original scoped async receipt/status with optional bounded wait_ms and structured **failing phase, sanitized native error, last observed Box/dependent resources, evidence gaps, safe recovery hint and controller build identity**. |
 | `operation_list` | Read | Paginated owned operations, including UNKNOWN. |
 | `box_activity_get` | Read | `overview/issues/evidence`: Layer-authenticated bounded SQLite original/evidence readback; issues distinguish blockers and history; native_network adds bounded read-only same-Project native comparison; signed cursors; no native effects or task checkpoint. |

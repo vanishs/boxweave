@@ -82,7 +82,7 @@ func fileReadSingleSchemas(s *jsonschema.Schema) []*jsonschema.Schema {
 }
 
 func configureFileWorkflowSchema(name string, s *jsonschema.Schema) {
-	if name != "box_file_list" && name != "box_file_search" && name != "box_file_apply" && name != "box_file_read" {
+	if name != "box_file_list" && name != "box_file_search" && name != "box_file_apply" && name != "box_file_read" && name != "box_file_transfer" {
 		return
 	}
 	s.Required = nil
@@ -137,6 +137,27 @@ func configureFileWorkflowSchema(name string, s *jsonschema.Schema) {
 		items := *b.Properties["items"]
 		items.Items = &jsonschema.Schema{Type: "object", OneOf: []*jsonschema.Schema{fileModeSchema(base, "create", "path", "content_base64"), fileModeSchema(base, "mkdir", "path", "")}}
 		b.Properties["items"] = &items
+	case "box_file_transfer":
+		for _, k := range []string{"source", "destination"} {
+			s.Properties[k] = &jsonschema.Schema{Type: "object", Required: []string{"box_id", "path"}, Properties: map[string]*jsonschema.Schema{"box_id": {Type: "string"}, "path": {Type: "string"}}, AdditionalProperties: &jsonschema.Schema{Not: &jsonschema.Schema{}}}
+		}
+		for _, k := range []string{"sha256", "transfer_id"} {
+			pattern := "^[0-9a-f]{64}$"
+			if k == "transfer_id" {
+				pattern = "^[0-9a-f]{32}$"
+			}
+			s.Properties[k].Pattern = pattern
+		}
+		add("copy", "source destination idempotency_key", "work_ref agent_ref")
+		b := add("begin", "destination size sha256 idempotency_key", "work_ref agent_ref")
+		positiveFileField(b, "size", 0, 64<<20)
+		b = add("chunk", "transfer_id offset content_base64 sha256 idempotency_key", "work_ref agent_ref")
+		positiveFileField(b, "offset", 0, 64<<20)
+		max := 87384
+		b.Properties["content_base64"].MaxLength = &max
+		for _, mode := range []string{"commit", "abort"} {
+			add(mode, "transfer_id idempotency_key", "work_ref agent_ref")
+		}
 	case "box_file_search":
 		for _, mode := range []string{"filename", "text", "regex"} {
 			b := add(mode, "box_id path query", "depth limit")

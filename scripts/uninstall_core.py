@@ -305,17 +305,17 @@ def inspect_sqlite(dbpath, guided=False, cold=False, *, scoped=False):
         conn.execute("PRAGMA query_only=ON")
         conn.execute("BEGIN")
         version = [x[0] for x in conn.execute("SELECT version FROM schema_version")]
-        if len(version) != 1 or version[0] not in (4, 5, 6, 7):
+        if len(version) != 1 or version[0] not in (4, 5, 6, 7, 8):
             raise UninstallError("unrecognized controller database schema")
         if scoped:
-            if version != [7]:
+            if version != [8]:
                 raise UninstallError("SCOPED_LEDGER_SCHEMA_UNVERIFIED")
-            # Schema 7 has no Legacy tables, even empty ones.
+            # Schema 8 has no Legacy tables, even empty ones.
             for table in ("network_ipv4_retirements", "network_ipv4_retirement_queue",
                           "network_ipv4_compactions"):
                 if conn.execute("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name=?)", (table,)).fetchone() != (0,):
                     raise UninstallError("SCOPED_LEGACY_RETIREMENT_PRESENT:" + table)
-        elif version == [7]:
+        elif version in ([7], [8]):
             raise UninstallError("SCOPED_LEDGER_REQUIRES_SCOPED_UNINSTALL")
         operation_hash = hashlib.sha256()
         operation_count = 0
@@ -332,7 +332,7 @@ def inspect_sqlite(dbpath, guided=False, cold=False, *, scoped=False):
                 # For full retirement, exact successful *later* Box Delete
                 # and an earlier local release audit must prove that no live
                 # Box is being abandoned. Network/foreign UNKNOWNs remain blocked.
-                if guided and version[0] in (5, 6, 7) and state == "UNKNOWN":
+                if guided and version[0] in (5, 6, 7, 8) and state == "UNKNOWN":
                     witness = conn.execute("""
                         SELECT o.id, b.uuid, d.id, r.seq, r.evidence_digest, o.action
                         FROM operations o
@@ -372,6 +372,14 @@ def inspect_sqlite(dbpath, guided=False, cold=False, *, scoped=False):
             count = conn.execute("SELECT count(*) FROM " + table + " WHERE " + condition).fetchone()[0]
             if count:
                 blockers.append(table + "_NOT_RELEASED:" + str(count))
+        if scoped:
+            count = conn.execute("SELECT count(*) FROM file_transfers WHERE stage_released=0").fetchone()[0]
+            if count:
+                blockers.append("FILE_STAGE_UNRELEASED:" + str(count))
+            for row in conn.execute("SELECT begin_operation_id,state,stage_released,final_operation_id FROM file_transfers ORDER BY begin_operation_id"):
+                operation_hash.update(canonical(list(row)) + b"\n")
+            for row in conn.execute("SELECT begin_operation_id,operation_id,byte_offset,byte_length,sha256,state FROM file_transfer_ranges ORDER BY begin_operation_id,operation_id"):
+                operation_hash.update(canonical(list(row)) + b"\n")
         if not scoped and version[0] == 6:
             # An uncertain root ACL update is not an ordinary terminal Delete.
             # Its project fence must survive; do not uninstall away recovery evidence.
@@ -3362,7 +3370,7 @@ def scoped_drain_capture(project, active, observer=None, observer_sha=None, allo
             allowed = ("peer_grants_NOT_RELEASED:", "forward_claims_NOT_RELEASED:",
                        "network_address_fences_NOT_RELEASED:")
             blockers.extend("DRAIN_" + b for b in sql["blockers"] if not b.startswith(allowed))
-            if sql["version"] != 7 or sql["unresolved_operations"]:
+            if sql["version"] != 8 or sql["unresolved_operations"]:
                 blockers.append("DRAIN_UNSETTLED_ORIGINALS")
             exec_archive = inspect_exec_archive(uid)
             # Exact static installed contract and original scope are still

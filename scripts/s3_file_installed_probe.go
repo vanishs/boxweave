@@ -569,7 +569,7 @@ func cleanupS3GuestGitPhase3(ctx context.Context, admin *mcp.ClientSession) {
 
 func s5b1ExactCatalog(ctx context.Context, admin *mcp.ClientSession, tools []*mcp.Tool) {
 	want := map[string]bool{}
-	for _, name := range strings.Fields("host_status box_create box_list box_get box_update box_start box_stop box_delete box_exec operation_get operation_list operation_output_get operation_cancel operation_recover box_file_list box_file_read box_file_apply box_file_search box_peer_set box_activity_get port_forward_list port_forward_create port_forward_delete box_wait_ready") {
+	for _, name := range strings.Fields("host_status box_create box_list box_get box_update box_start box_stop box_delete box_exec operation_get operation_list operation_output_get operation_cancel operation_recover box_file_list box_file_read box_file_apply box_file_search box_file_transfer box_peer_set box_activity_get port_forward_list port_forward_create port_forward_delete box_wait_ready") {
 		want[name] = true
 	}
 	need(len(tools) == len(want), "S5B1 exact catalog mismatch")
@@ -725,11 +725,11 @@ func main() {
 	for _, tool := range t.Tools {
 		names[tool.Name] = true
 	}
-	for _, n := range []string{"box_file_list", "box_file_read", "box_file_apply", "box_file_search", "box_activity_get", "box_peer_set", "operation_recover"} {
+	for _, n := range []string{"box_file_list", "box_file_read", "box_file_apply", "box_file_search", "box_file_transfer", "box_activity_get", "box_peer_set", "operation_recover"} {
 		need(names[n], "missing RC8 Tool "+n)
 	}
-	need(len(names) == 24, "S4-B4 candidate must expose 24 Tools including public Activity and Forward")
-	fmt.Println("S3_INSTALLED_24_TOOL_OFFICIAL_SDK_CATALOG=PASS")
+	need(len(names) == 25, "S4-B4 candidate must expose 25 Tools including public Activity and Forward")
+	fmt.Println("S3_INSTALLED_25_TOOL_OFFICIAL_SDK_CATALOG=PASS")
 	if os.Getenv("BW_S5B1_EXACT_TOOLS") == "true" {
 		s5b1ExactCatalog(ctx, admin, t.Tools)
 	}
