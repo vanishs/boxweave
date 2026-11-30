@@ -1846,7 +1846,46 @@ func verifyEnvironmentWorkflows() {
 	fmt.Println("PR204_P2_MCP_CLONE=PASS")
 
 	mutate("box_stop", "target-stop", map[string]any{"box_id": target})
+	preRebuild := child(call(ctx, s, "box_get", map[string]any{"box_id": target, "detail": true}), "instance_full")
+	// Capture key names only on a failed verification. Do not leak config
+	// values, and never turn a failed or UNKNOWN original into a PASS.
+	rebuildCompleted := false
+	defer func() {
+		if rebuildCompleted {
+			return
+		}
+		failure := recover()
+		if failure == nil {
+			return
+		}
+		res, err := s.CallTool(ctx, &mcp.CallToolParams{Name: "box_get", Arguments: map[string]any{"box_id": target, "detail": true}})
+		if err == nil && res != nil && !res.IsError {
+			after := child(decoded(res), "instance_full")
+			for _, section := range []string{"config", "expanded_config"} {
+				beforeMap, afterMap := child(preRebuild, section), child(after, section)
+				for k, before := range beforeMap {
+					if fmt.Sprint(before) != fmt.Sprint(afterMap[k]) {
+						fmt.Println("PR204_P2_REBUILD_CHANGED_KEY", section, k)
+					}
+				}
+				for k := range afterMap {
+					if _, exists := beforeMap[k]; !exists {
+						fmt.Println("PR204_P2_REBUILD_ADDED_KEY", section, k)
+					}
+				}
+			}
+			for _, section := range []string{"devices", "expanded_devices", "profiles", "architecture", "ephemeral", "stateful", "description", "type", "project", "name", "status"} {
+				a, _ := json.Marshal(preRebuild[section])
+				b, _ := json.Marshal(after[section])
+				if !bytes.Equal(a, b) {
+					fmt.Println("PR204_P2_REBUILD_CHANGED_SECTION", section)
+				}
+			}
+		}
+		panic(failure)
+	}()
 	rebuilt := mutate("box_rebuild", "rebuild-target", map[string]any{"box_id": target, "image": "local:boxweave-ubuntu-24.04"})
+	rebuildCompleted = true
 	check(field(rebuilt, "box_uuid") == target && field(rebuilt, "incarnation") == target, "P2 rebuild lost identity")
 	afterNIC := nic(target)
 	for _, k := range []string{"hwaddr", "ipv4.address", "ipv6.address", "security.acls"} {

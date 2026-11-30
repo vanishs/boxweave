@@ -269,7 +269,8 @@ func resolvePinnedImage(c incus.InstanceServer, project string, choice PinnedIma
 	return image, nil
 }
 
-// Only keys deliberately reset by Incus rebuildCommon are excluded. The
+// Only keys deliberately reset by Incus rebuildCommon or deferred by
+// CreateInstanceFromImage/DeferTemplateApply are excluded. The
 // exact UUID, create marker, all policy/device configuration and effective
 // profile data stay in the digest; unexpected drift cannot be called success.
 func rebuildStableConfig(config api.ConfigMap) api.ConfigMap {
@@ -279,7 +280,7 @@ func rebuildStableConfig(config api.ConfigMap) api.ConfigMap {
 			continue
 		}
 		switch key {
-		case "volatile.base_image", "volatile.uuid.generation", "volatile.idmap.next", "volatile.last_state.idmap":
+		case "volatile.base_image", "volatile.uuid.generation", "volatile.idmap.next", "volatile.last_state.idmap", "volatile.apply_template":
 			continue
 		}
 		out[key] = value

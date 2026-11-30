@@ -82,6 +82,7 @@ func TestEnvironmentRebuildPolicyDigest(t *testing.T) {
 	inst.Config["image.os"] = "Debian"
 	delete(inst.Config, "volatile.idmap.next")
 	inst.Config["volatile.uuid.generation"] = "uuid"
+	inst.Config["volatile.apply_template"] = "create"
 	if rebuildPolicyDigest(inst) != before {
 		t.Fatal("documented native image/reset keys changed policy digest")
 	}
