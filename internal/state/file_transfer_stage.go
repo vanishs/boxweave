@@ -48,7 +48,12 @@ func (s *Store) openTransferDirectory(create bool) (*os.Root, error) {
 	if s == nil || s.execArchiveDir == "" || s.auditReadOnly {
 		return nil, ErrState
 	}
-	p := s.transferDirectory()
+	return openPrivateStageDirectory(s.transferDirectory(), create)
+}
+
+// The directory path comes from a private controller-owned storage location,
+// never from a Tool. File and artifact stages share this confinement proof.
+func openPrivateStageDirectory(p string, create bool) (*os.Root, error) {
 	if create {
 		e := os.Mkdir(p, 0700)
 		if e != nil && !os.IsExist(e) {
@@ -104,6 +109,14 @@ func (s *Store) createTransferStage(id string) (transferStageIdentity, error) {
 		return zero, e
 	}
 	defer root.Close()
+	return createPrivateStage(root, id)
+}
+
+func createPrivateStage(root *os.Root, id string) (transferStageIdentity, error) {
+	var zero transferStageIdentity
+	if root == nil || !validTransferHex(id, 32) {
+		return zero, ErrInvalid
+	}
 	f, e := root.OpenFile(id, os.O_RDWR|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0600)
 	if e != nil {
 		return zero, e
