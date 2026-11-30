@@ -1,0 +1,328 @@
+package native
+
+import (
+	"archive/tar"
+	"bufio"
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"path"
+	"strings"
+	"time"
+
+	incus "github.com/lxc/incus/v7/client"
+	"github.com/lxc/incus/v7/shared/api"
+	"go.yaml.in/yaml/v4"
+)
+
+const backupRootPrefix = "backup/container/rootfs"
+const backupExpandedLimit int64 = 16 << 30
+const backupEntryLimit = 500000
+const backupMetadataLimit int64 = 1 << 20
+
+type backupArchitecture struct {
+	Architecture string `yaml:"architecture"`
+}
+type backupConfigShape struct {
+	Container *backupArchitecture `yaml:"container"`
+}
+type backupIndexShape struct {
+	Type      string             `yaml:"type"`
+	Optimized *bool              `yaml:"optimized"`
+	Snapshots []string           `yaml:"snapshots"`
+	Config    *backupConfigShape `yaml:"config"`
+}
+type backupScan struct{ architecture string }
+
+func backupCanonical(raw string) (string, error) {
+	n := strings.TrimPrefix(raw, "./")
+	n = strings.TrimSuffix(n, "/")
+	if n == "" || len(n) > 4096 || strings.ContainsAny(n, "\x00\\") || path.IsAbs(n) || path.Clean(n) != n || n == "." || n == ".." || strings.HasPrefix(n, "../") {
+		return "", ErrNativeUnsupported
+	}
+	return n, nil
+}
+func allowedBackupArchitecture(s string) bool {
+	switch s {
+	case "x86_64", "aarch64", "i686", "armv7l", "ppc64le", "s390x", "riscv64":
+		return true
+	}
+	return false
+}
+
+type backupContextReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (r backupContextReader) Read(b []byte) (int, error) {
+	if e := r.ctx.Err(); e != nil {
+		return 0, e
+	}
+	return r.r.Read(b)
+}
+
+// Never extract a backup into a controller filesystem. Inspect the complete
+// gzip/tar and project only the rootfs into an ordinary private Incus image.
+// None of the old instance config, profiles, device definitions or identity
+// is forwarded to the image importer.
+func scanBackupRoot(ctx context.Context, input io.ReadSeeker, output *tar.Writer, expected string) (backupScan, error) {
+	var result backupScan
+	if _, e := input.Seek(0, io.SeekStart); e != nil {
+		return result, e
+	}
+	buffered := bufio.NewReader(backupContextReader{ctx, input})
+	z, e := gzip.NewReader(buffered)
+	if e != nil {
+		return result, ErrNativeUnsupported
+	}
+	defer z.Close()
+	z.Multistream(false)
+	limited := &io.LimitedReader{R: z, N: backupExpandedLimit + 1}
+	tr := tar.NewReader(limited)
+	seen := map[string]byte{}
+	links := map[string]string{}
+	var indexSeen, configSeen, rootSeen bool
+	var indexArch, configArch string
+	for entries := 0; ; entries++ {
+		if e = ctx.Err(); e != nil {
+			return result, e
+		}
+		h, e := tr.Next()
+		if e == io.EOF {
+			break
+		}
+		if e != nil {
+			return result, ErrNativeUnsupported
+		}
+		if entries >= backupEntryLimit || h.Size < 0 || h.Size > backupExpandedLimit {
+			return result, ErrNativeUnsupported
+		}
+		n, e := backupCanonical(h.Name)
+		if e != nil {
+			return result, e
+		}
+		switch n {
+		case "backup/index.yaml", "backup/container/backup.yaml":
+			if h.Typeflag != tar.TypeReg || h.Size > backupMetadataLimit {
+				return result, ErrNativeUnsupported
+			}
+			raw, e := io.ReadAll(io.LimitReader(tr, backupMetadataLimit+1))
+			if e != nil || int64(len(raw)) != h.Size {
+				return result, ErrNativeUnsupported
+			}
+			if n == "backup/index.yaml" {
+				if indexSeen {
+					return result, ErrNativeUnsupported
+				}
+				indexSeen = true
+				var index backupIndexShape
+				if yaml.Unmarshal(raw, &index) != nil || index.Type != "container" || index.Optimized == nil || *index.Optimized || len(index.Snapshots) != 0 {
+					return result, ErrNativeUnsupported
+				}
+				if index.Config != nil && index.Config.Container != nil {
+					indexArch = index.Config.Container.Architecture
+				}
+			} else {
+				if configSeen {
+					return result, ErrNativeUnsupported
+				}
+				configSeen = true
+				var cfg backupConfigShape
+				if yaml.Unmarshal(raw, &cfg) != nil || cfg.Container == nil {
+					return result, ErrNativeUnsupported
+				}
+				configArch = cfg.Container.Architecture
+			}
+			continue
+		}
+		if n != backupRootPrefix && !strings.HasPrefix(n, backupRootPrefix+"/") {
+			// Non-root metadata is not forwarded. Reject dependent data/optimized
+			// streams rather than silently interpreting a different archive format.
+			if n == "backup" || n == "backup/container" {
+				if h.Typeflag != tar.TypeDir {
+					return result, ErrNativeUnsupported
+				}
+				continue
+			}
+			if strings.HasPrefix(n, "backup/container/templates") {
+				continue
+			}
+			return result, ErrNativeUnsupported
+		}
+		rootSeen = true
+		target := "rootfs" + strings.TrimPrefix(n, backupRootPrefix)
+		if _, ok := seen[target]; ok {
+			return result, ErrNativeUnsupported
+		}
+		seen[target] = h.Typeflag
+		if h.Uid < 0 || h.Gid < 0 || h.Uid > 2147483647 || h.Gid > 2147483647 {
+			return result, ErrNativeUnsupported
+		}
+		copyHeader := *h
+		copyHeader.Name = target
+		copyHeader.Format = tar.FormatPAX
+		copyHeader.PAXRecords = nil
+		// The original path/linkpath PAX values must not survive the projection.
+		// Go's Xattrs map retains native filesystem xattrs without path overrides.
+		switch h.Typeflag {
+		case tar.TypeDir, tar.TypeReg, tar.TypeSymlink, tar.TypeLink, tar.TypeFifo:
+		default:
+			return result, ErrNativeUnsupported
+		}
+		if h.Typeflag != tar.TypeReg && h.Size != 0 {
+			return result, ErrNativeUnsupported
+		}
+		if target == "rootfs" && h.Typeflag != tar.TypeDir {
+			return result, ErrNativeUnsupported
+		}
+		if h.Typeflag == tar.TypeLink {
+			link, e := backupCanonical(h.Linkname)
+			if e != nil || !strings.HasPrefix(link, backupRootPrefix+"/") {
+				return result, ErrNativeUnsupported
+			}
+			copyHeader.Linkname = "rootfs" + strings.TrimPrefix(link, backupRootPrefix)
+			links[target] = copyHeader.Linkname
+		} else if h.Typeflag == tar.TypeSymlink {
+			if h.Linkname == "" || strings.ContainsRune(h.Linkname, 0) {
+				return result, ErrNativeUnsupported
+			}
+		} else if h.Linkname != "" {
+			return result, ErrNativeUnsupported
+		}
+		if output != nil {
+			if e = output.WriteHeader(&copyHeader); e != nil {
+				return result, e
+			}
+			if h.Typeflag == tar.TypeReg {
+				if n, e := io.Copy(output, tr); e != nil || n != h.Size {
+					return result, ErrNativeUnsupported
+				}
+			}
+		}
+	}
+	// A symlink or non-directory may never be the ancestor of another entry.
+	for name := range seen {
+		for parent := path.Dir(name); parent != "."; parent = path.Dir(parent) {
+			if typ, ok := seen[parent]; ok && typ != tar.TypeDir {
+				return result, ErrNativeUnsupported
+			}
+		}
+	}
+	for _, target := range links {
+		if seen[target] != tar.TypeReg {
+			return result, ErrNativeUnsupported
+		}
+	}
+	// Consume the gzip trailer and reject extra data beyond the tar terminator.
+	var tail [32768]byte
+	for {
+		n, e := limited.Read(tail[:])
+		for _, b := range tail[:n] {
+			if b != 0 {
+				return result, ErrNativeUnsupported
+			}
+		}
+		if e == io.EOF {
+			break
+		}
+		if e != nil {
+			return result, ErrNativeUnsupported
+		}
+	}
+	if limited.N <= 0 {
+		return result, ErrNativeUnsupported
+	}
+	if _, e = buffered.Peek(1); !errors.Is(e, io.EOF) {
+		return result, ErrNativeUnsupported
+	}
+	if !indexSeen || !rootSeen {
+		return result, ErrNativeUnsupported
+	}
+	if indexArch == "" {
+		indexArch = configArch
+	}
+	if !allowedBackupArchitecture(indexArch) || (configArch != "" && indexArch != configArch) || (expected != "" && indexArch != expected) {
+		return result, ErrNativeUnsupported
+	}
+	result.architecture = indexArch
+	return result, nil
+}
+func writeBackupRootImage(ctx context.Context, input io.ReadSeeker, out io.Writer, arch, publicationID string) error {
+	if !allowedBackupArchitecture(arch) || !publicationIDPattern.MatchString(publicationID) {
+		return ErrNativeUnsupported
+	}
+	z := gzip.NewWriter(out)
+	tw := tar.NewWriter(z)
+	meta, e := json.Marshal(map[string]any{"architecture": arch, "creation_date": time.Now().Unix(), "properties": map[string]string{imagePublicationKey: publicationID, "description": "BoxWeave root-only backup import"}})
+	if e != nil {
+		return e
+	}
+	if e = tw.WriteHeader(&tar.Header{Name: "metadata.yaml", Mode: 0644, Size: int64(len(meta))}); e != nil {
+		return e
+	}
+	if _, e = tw.Write(meta); e != nil {
+		return e
+	}
+	if _, e = scanBackupRoot(ctx, input, tw, arch); e != nil {
+		return e
+	}
+	if e = tw.Close(); e != nil {
+		return e
+	}
+	return z.Close()
+}
+func (r Reader) PublishBackupRootImage(ctx context.Context, input io.ReadSeeker, publicationID string) (string, error) {
+	if input == nil || !publicationIDPattern.MatchString(publicationID) {
+		return "", ErrNativeUnsupported
+	}
+	scan, e := scanBackupRoot(ctx, input, nil, "")
+	if e != nil {
+		return "", e
+	}
+	c, e := r.confined(ctx)
+	if e != nil {
+		return "", e
+	}
+	if e = privateImageProject(c, r.Project); e != nil {
+		return "", e
+	}
+	images, e := c.GetImages()
+	if e != nil {
+		return "", e
+	}
+	for _, im := range images {
+		if im.Properties[imagePublicationKey] == publicationID {
+			return "", ErrNotOwned
+		}
+	}
+	pr, pw := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		e := writeBackupRootImage(ctx, input, pw, scan.architecture, publicationID)
+		_ = pw.CloseWithError(e)
+		done <- e
+	}()
+	op, e := c.CreateImage(api.ImagesPost{ImagePut: api.ImagePut{Properties: map[string]string{imagePublicationKey: publicationID}}}, &incus.ImageCreateArgs{MetaFile: pr, Type: "container"})
+	_ = pr.Close()
+	produceErr := <-done
+	if op != nil {
+		id, oe := environmentNativeID(op)
+		if e != nil {
+			return id, e
+		}
+		if produceErr != nil {
+			return id, produceErr
+		}
+		return id, oe
+	}
+	if e != nil {
+		return "", e
+	}
+	if produceErr != nil {
+		return "", produceErr
+	}
+	return "", ErrUnverified
+}

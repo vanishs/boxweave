@@ -15,13 +15,15 @@ import (
 // publication original's ID is the resource ID, including for clone images.
 // The Box's subsequent deletion does not change this resource's ownership.
 type OwnedImage struct {
-	ID            string `json:"image_id"`
-	Project       string `json:"project"`
-	SourceBoxID   string `json:"source_box_id"`
-	Fingerprint   string `json:"fingerprint"`
-	NativeID      string `json:"native_operation_id"`
-	OriginalState string `json:"original_state"`
-	Alias         string `json:"alias,omitempty"`
+	ID               string `json:"image_id"`
+	Project          string `json:"project"`
+	SourceBoxID      string `json:"source_box_id,omitempty"`
+	SourceArtifactID string `json:"source_artifact_id,omitempty"`
+	SourceSnapshotID string `json:"source_snapshot_id,omitempty"`
+	Fingerprint      string `json:"fingerprint"`
+	NativeID         string `json:"native_operation_id"`
+	OriginalState    string `json:"original_state"`
+	Alias            string `json:"alias,omitempty"`
 }
 
 const imageEvidencePrefix = "ENV_IMAGE:"
@@ -42,11 +44,13 @@ const ownedImageAlias = `COALESCE((SELECT json_extract(a.safe_intent,'$.alias') 
 
 const historicalImageSelect = `SELECT o.id,o.layer,
 	CASE WHEN o.action='image_publish' THEN o.box_uuid ELSE COALESCE(json_extract(o.safe_intent,'$.clone_source_id'),'') END,
-	o.state,o.action,o.native_operation_id,e.safe_detail,` + ownedImageAlias + `
+	COALESCE(json_extract(o.safe_intent,'$.import_artifact_id'),''),
+ COALESCE(json_extract(o.safe_intent,'$.snapshot_id'),json_extract(o.safe_intent,'$.clone_snapshot_id'),''),
+ o.state,o.action,o.native_operation_id,e.safe_detail,` + ownedImageAlias + `
 	FROM operations o JOIN operation_events e ON e.operation_id=o.id
 	WHERE substr(e.safe_detail,1,10)='ENV_IMAGE:'
 	AND ((o.action='image_publish' AND o.state='SUCCEEDED' AND e.state='SUCCEEDED')
-	OR (o.action='box_create' AND json_valid(o.safe_intent) AND json_extract(o.safe_intent,'$.clone_source_id')!='' AND e.state='DISPATCHING'))`
+	OR (o.action='box_create' AND json_valid(o.safe_intent) AND (COALESCE(json_extract(o.safe_intent,'$.clone_source_id'),'')!='' OR COALESCE(json_extract(o.safe_intent,'$.import_artifact_id'),'')!='') AND e.state='DISPATCHING'))`
 
 const ownedImageSelect = historicalImageSelect + `
 	AND NOT EXISTS(SELECT 1 FROM operations d WHERE d.layer=o.layer AND d.action='image_delete'
@@ -56,7 +60,7 @@ const ownedImageSelect = historicalImageSelect + `
 func scanOwnedImage(row interface{ Scan(...any) error }) (OwnedImage, error) {
 	var image OwnedImage
 	var action, originalNative, evidence string
-	err := row.Scan(&image.ID, &image.Project, &image.SourceBoxID, &image.OriginalState, &action, &originalNative, &evidence, &image.Alias)
+	err := row.Scan(&image.ID, &image.Project, &image.SourceBoxID, &image.SourceArtifactID, &image.SourceSnapshotID, &image.OriginalState, &action, &originalNative, &evidence, &image.Alias)
 	if errors.Is(err, sql.ErrNoRows) {
 		return OwnedImage{}, ErrNotFound
 	}
@@ -65,7 +69,7 @@ func scanOwnedImage(row interface{ Scan(...any) error }) (OwnedImage, error) {
 	}
 	nativeID, fingerprint, ok := strings.Cut(strings.TrimPrefix(evidence, imageEvidencePrefix), ":")
 	if !ok || !validEnvironmentNativeID(nativeID) || !validImageFingerprint(fingerprint) ||
-		!validHexID(image.ID) || !validActivityBoxID(image.SourceBoxID) ||
+		!validHexID(image.ID) || (image.SourceArtifactID == "" && !validActivityBoxID(image.SourceBoxID)) || (image.SourceArtifactID != "" && (!validHexID(image.SourceArtifactID) || image.SourceBoxID != "" || action != "box_create")) ||
 		(action == "image_publish" && originalNative != nativeID) {
 		return OwnedImage{}, ErrResourceLocked
 	}
@@ -182,10 +186,14 @@ func readEnvironmentBox(ctx context.Context, q credentialRowQuery, project, uuid
 // inside the same writer transaction as the other resource claims.
 func validateEnvironmentAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, claims []string) error {
 	var in struct {
-		ImageID         string `json:"image_id"`
-		CloneSourceID   string `json:"clone_source_id"`
-		CloneSourceName string `json:"clone_source_name"`
-		Alias           string `json:"alias"`
+		ImageID          string `json:"image_id"`
+		CloneSourceID    string `json:"clone_source_id"`
+		ImportArtifactID string `json:"import_artifact_id"`
+		SnapshotID       string `json:"snapshot_id"`
+		CloneSnapshotID  string `json:"clone_snapshot_id"`
+		Image            string `json:"image"`
+		CloneSourceName  string `json:"clone_source_name"`
+		Alias            string `json:"alias"`
 	}
 	if a.Action == "box_create" || a.Action == "box_rebuild" || a.Action == "image_publish" || a.Action == "image_delete" || a.Action == "image_alias" {
 		if err := json.Unmarshal(a.SafeIntent, &in); err != nil {
@@ -233,6 +241,34 @@ func validateEnvironmentAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission
 		}
 		if box.State != "OWNED" || box.Incarnation != a.Incarnation || a.ResourceKey != "box:"+box.Name {
 			return ErrNotFound
+		}
+	}
+	if in.SnapshotID != "" {
+		if a.Action != "image_publish" {
+			return ErrInvalid
+		}
+		if _, e := readArchiveChild(ctx, tx, a.Layer, a.BoxUUID, "snapshot", in.SnapshotID); e != nil {
+			return e
+		}
+	}
+	if in.CloneSnapshotID != "" {
+		if a.Action != "box_create" || in.CloneSourceID == "" || in.ImportArtifactID != "" {
+			return ErrInvalid
+		}
+		if _, e := readArchiveChild(ctx, tx, a.Layer, in.CloneSourceID, "snapshot", in.CloneSnapshotID); e != nil {
+			return e
+		}
+	}
+	if in.ImportArtifactID != "" {
+		if a.Action != "box_create" || in.Image != "" || in.ImageID != "" || in.CloneSourceID != "" || in.CloneSourceName != "" || !hasClaim(artifactClaim(in.ImportArtifactID)) {
+			return ErrInvalid
+		}
+		obj, e := readArtifact(ctx, tx, a.Layer, in.ImportArtifactID)
+		if e != nil {
+			return e
+		}
+		if obj.Kind != "instance_backup" || obj.State != "SEALED" {
+			return ErrState
 		}
 	}
 	if in.CloneSourceID != "" || in.CloneSourceName != "" {
@@ -294,7 +330,7 @@ func cloneStageTx(ctx context.Context, tx *sql.Tx, id string) (string, error) {
 		return "", err
 	}
 	var in ScopedCreateIntent
-	if json.Unmarshal([]byte(raw), &in) != nil || in.Schema != 2 || in.Project != layer || in.CloneSourceID == "" || in.CloneSourceName == "" {
+	if json.Unmarshal([]byte(raw), &in) != nil || in.Schema != 2 || in.Project != layer || ((in.CloneSourceID == "" || in.CloneSourceName == "") && in.ImportArtifactID == "") {
 		return "", ErrState
 	}
 	return layer, nil

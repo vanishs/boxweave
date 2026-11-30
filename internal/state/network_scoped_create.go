@@ -13,22 +13,24 @@ import (
 // V2 is explicitly distinct from the legacy directly-starting Create.
 // Options are controller-validated typed JSON, never Root native input.
 type ScopedCreateIntent struct {
-	Schema          int             `json:"schema"`
-	Project         string          `json:"project"`
-	Bridge          string          `json:"bridge"`
-	Name            string          `json:"name"`
-	Start           bool            `json:"start"`
-	Internet        bool            `json:"internet"`
-	BootAutostart   bool            `json:"boot_autostart"`
-	CPU             int             `json:"cpu"`
-	MemoryMiB       int64           `json:"memory_mib"`
-	DiskGiB         int64           `json:"disk_gib"`
-	Image           string          `json:"image,omitempty"`
-	ImageID         string          `json:"image_id,omitempty"`
-	CloneSourceID   string          `json:"clone_source_id,omitempty"`
-	CloneSourceName string          `json:"clone_source_name,omitempty"`
-	Nesting         bool            `json:"nesting"`
-	Options         json.RawMessage `json:"instance_options"`
+	Schema           int             `json:"schema"`
+	Project          string          `json:"project"`
+	Bridge           string          `json:"bridge"`
+	Name             string          `json:"name"`
+	Start            bool            `json:"start"`
+	Internet         bool            `json:"internet"`
+	BootAutostart    bool            `json:"boot_autostart"`
+	CPU              int             `json:"cpu"`
+	MemoryMiB        int64           `json:"memory_mib"`
+	DiskGiB          int64           `json:"disk_gib"`
+	Image            string          `json:"image,omitempty"`
+	ImageID          string          `json:"image_id,omitempty"`
+	CloneSourceID    string          `json:"clone_source_id,omitempty"`
+	CloneSourceName  string          `json:"clone_source_name,omitempty"`
+	CloneSnapshotID  string          `json:"clone_snapshot_id,omitempty"`
+	ImportArtifactID string          `json:"import_artifact_id,omitempty"`
+	Nesting          bool            `json:"nesting"`
+	Options          json.RawMessage `json:"instance_options"`
 }
 
 type ScopedCreateOriginalProof struct {
@@ -84,7 +86,7 @@ func readScopedCreateOriginalTxPhase(ctx context.Context, tx *sql.Tx, id, projec
 	extra := map[string]bool{}
 	fingerprint := ""
 	if intent.ImageID != "" {
-		if intent.Image != "" || intent.CloneSourceID != "" || intent.CloneSourceName != "" {
+		if intent.Image != "" || intent.CloneSourceID != "" || intent.CloneSourceName != "" || intent.ImportArtifactID != "" {
 			return zero, ErrResourceLocked
 		}
 		image, e := readOwnedImage(ctx, tx, project, intent.ImageID)
@@ -103,11 +105,27 @@ func readScopedCreateOriginalTxPhase(ctx context.Context, tx *sql.Tx, id, projec
 			return zero, ErrResourceLocked
 		}
 		image, e := readOwnedImage(ctx, tx, project, id)
-		if e != nil || image.SourceBoxID != box.UUID {
+		if e != nil || image.SourceBoxID != box.UUID || image.SourceSnapshotID != intent.CloneSnapshotID {
 			return zero, ErrResourceLocked
 		}
 		fingerprint = image.Fingerprint
 		extra["box:"+box.Name] = true
+		extra[imageClaim(id)] = true
+	}
+	if intent.ImportArtifactID != "" {
+		if intent.Image != "" || intent.ImageID != "" || intent.CloneSourceID != "" || intent.CloneSourceName != "" {
+			return zero, ErrResourceLocked
+		}
+		obj, e := readArtifact(ctx, tx, project, intent.ImportArtifactID)
+		if e != nil || obj.Kind != "instance_backup" || obj.State != "SEALED" {
+			return zero, ErrResourceLocked
+		}
+		image, e := readOwnedImage(ctx, tx, project, id)
+		if e != nil || image.SourceArtifactID != intent.ImportArtifactID {
+			return zero, ErrResourceLocked
+		}
+		fingerprint = image.Fingerprint
+		extra[artifactClaim(intent.ImportArtifactID)] = true
 		extra[imageClaim(id)] = true
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT resource_key,layer FROM operation_resource_claims WHERE operation_id=?`, id)

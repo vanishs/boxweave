@@ -73,6 +73,16 @@ func resolveOwnedImage(c incus.InstanceServer, project string, identity OwnedIma
 // exact Box. Higher layers must already hold its lifecycle claim and journal
 // the publication ID. No alias is created and no unknown effect is retried.
 func (r Reader) PublishExactBoxImage(ctx context.Context, name, uuid, publicationID string) (string, error) {
+	return r.publishExactArchiveImage(ctx, name, uuid, publicationID, nil)
+}
+func (r Reader) PublishExactSnapshotImage(ctx context.Context, name, uuid, publicationID string, snapshot ArchiveChild) (string, error) {
+	if snapshot.Kind != "snapshot" || snapshot.CreatedAt == "" {
+		return "", ErrNativeUnsupported
+	}
+	return r.publishExactArchiveImage(ctx, name, uuid, publicationID, &snapshot)
+}
+func (r Reader) publishExactArchiveImage(ctx context.Context, name, uuid, publicationID string, snapshot *ArchiveChild) (string, error) {
+
 	if !publicationIDPattern.MatchString(publicationID) {
 		return "", ErrNativeUnsupported
 	}
@@ -103,9 +113,17 @@ func (r Reader) PublishExactBoxImage(ctx context.Context, name, uuid, publicatio
 		(fresh.Project != "" && fresh.Project != r.Project) || freshETag != etag || fresh.Status != "Stopped" {
 		return "", ErrNotOwned
 	}
+	source := &api.ImagesPostSource{Type: "instance", Name: name}
+	if snapshot != nil {
+		if _, e := readArchiveChild(c, name, *snapshot); e != nil {
+			return "", e
+		}
+		source.Type = "snapshot"
+		source.Name = name + "/" + snapshot.name()
+	}
 	op, err := c.CreateImage(api.ImagesPost{
 		ImagePut: api.ImagePut{Properties: map[string]string{imagePublicationKey: publicationID}},
-		Source:   &api.ImagesPostSource{Type: "instance", Name: name},
+		Source:   source,
 	}, nil)
 	if err != nil {
 		return "", err

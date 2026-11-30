@@ -67,7 +67,7 @@ func TestActivityOfficialMCPThreeViewsAndSameLayerTakeover(t *testing.T) {
 			}
 		}
 	}
-	if !found || len(tools.Tools) != 36 {
+	if !found || len(tools.Tools) != 37 {
 		t.Fatalf("wrong SDK tool inventory: %d", len(tools.Tools))
 	}
 	for _, tc := range []struct {

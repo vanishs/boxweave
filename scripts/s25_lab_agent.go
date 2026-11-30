@@ -119,7 +119,7 @@ func tools(ctx context.Context, c *mcp.ClientSession) {
 	if err != nil {
 		panic(err)
 	}
-	expected := map[string]bool{"host_status": true, "box_create": true, "box_get": true, "box_log_read": true, "image_list": true, "volume_list": true, "image_apply": true, "box_clone": true, "box_rebuild": true, "volume_apply": true, "artifact_read": true, "artifact_apply": true, "box_snapshot_apply": true, "box_backup_apply": true,
+	expected := map[string]bool{"host_status": true, "box_create": true, "box_get": true, "box_log_read": true, "image_list": true, "volume_list": true, "image_apply": true, "box_clone": true, "box_rebuild": true, "volume_apply": true, "artifact_read": true, "artifact_apply": true, "box_snapshot_apply": true, "box_backup_apply": true, "box_import": true,
 		"box_list": true, "box_update": true, "box_start": true, "box_stop": true, "box_delete": true,
 		"box_exec": true, "operation_get": true, "operation_list": true,
 		"operation_output_get": true, "operation_cancel": true, "operation_recover": true,

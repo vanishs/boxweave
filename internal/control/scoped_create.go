@@ -30,6 +30,10 @@ func (s *Service) admitScopedCreate(ctx context.Context, req *mcp.CallToolReques
 		Name: in.Name, Start: start, Internet: internet, BootAutostart: *in.BootAutostart, CPU: in.CPU, MemoryMiB: in.MemoryMiB, DiskGiB: in.DiskGiB, Image: in.Image, ImageID: in.ImageID, Nesting: in.Nesting, Options: options}
 	var source state.OwnedBox
 	var claims []string
+	if in.importArtifactID != "" {
+		intent.ImportArtifactID = in.importArtifactID
+		claims = append(claims, "artifact:"+in.importArtifactID)
+	}
 	if in.ImageID != "" {
 		claims = append(claims, "image:"+in.ImageID)
 	}
@@ -39,6 +43,7 @@ func (s *Service) admitScopedCreate(ctx context.Context, req *mcp.CallToolReques
 			return nil, state.Receipt{}, err
 		}
 		intent.CloneSourceID, intent.CloneSourceName = source.UUID, source.Name
+		intent.CloneSnapshotID = in.cloneSnapshotID
 		claims = append(claims, "box:"+source.Name)
 	}
 	r, err := s.admitEnvironment(ctx, req, "box_create", in.IdempotencyKey, "", "box:"+in.Name, in.WorkRef, in.AgentRef, intent, claims)
@@ -57,8 +62,40 @@ func (s *Service) admitScopedCreate(ctx context.Context, req *mcp.CallToolReques
 			identity := nativeImageIdentity(image)
 			ownedImage = &identity
 		}
+		if intent.ImportArtifactID != "" {
+			f, e := s.Store.OpenArtifactForImport(ctx, principal.Layer, intent.ImportArtifactID, r.ID)
+			if e != nil {
+				return "", state.PreDispatchError{Class: "SEALED_ARTIFACT_UNVERIFIED"}
+			}
+			defer f.Close()
+			id, e := s.Native.PublishBackupRootImage(ctx, f, r.ID)
+			if e != nil {
+				return id, preflightNative(e)
+			}
+			if e = s.Store.RecordClonePublicationAck(ctx, r.ID, id); e != nil {
+				return id, state.VerificationUncertain{Class: "IMPORT_IMAGE_ACK_UNVERIFIED"}
+			}
+			identity, e := s.Native.ObservePublishedImage(ctx, id, r.ID)
+			if e != nil {
+				return "", state.VerificationUncertain{Class: "IMPORT_IMAGE_UNVERIFIED"}
+			}
+			if e = s.Store.RecordClonePublishedImage(ctx, r.ID, id, identity.Fingerprint); e != nil {
+				return "", state.VerificationUncertain{Class: "IMPORT_IMAGE_LEDGER_UNVERIFIED"}
+			}
+			ownedImage = &identity
+		}
 		if intent.CloneSourceID != "" {
-			id, e := s.Native.PublishExactBoxImage(ctx, source.Name, source.UUID, r.ID)
+			var id string
+			var e error
+			if intent.CloneSnapshotID != "" {
+				snap, err := s.Store.OwnedArchiveChild(ctx, principal.Layer, source.UUID, "snapshot", intent.CloneSnapshotID)
+				if err != nil {
+					return "", state.PreDispatchError{Class: "OWNED_SNAPSHOT_UNVERIFIED"}
+				}
+				id, e = s.Native.PublishExactSnapshotImage(ctx, source.Name, source.UUID, r.ID, native.ArchiveChild{ID: snap.ID, Kind: "snapshot", CreatedAt: snap.CreatedAt})
+			} else {
+				id, e = s.Native.PublishExactBoxImage(ctx, source.Name, source.UUID, r.ID)
+			}
 			if e != nil {
 				return id, preflightNative(e)
 			}

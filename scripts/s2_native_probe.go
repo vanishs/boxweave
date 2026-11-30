@@ -397,7 +397,7 @@ func hostileTypedToolMatrix(ctx context.Context, admin *mcp.ClientSession) {
 	// argument object for every public tool, not silently ignore an
 	// unsupported native Project or root-pool selection.
 	list, err := admin.ListTools(ctx, nil)
-	check(err == nil && len(list.Tools) == 36, "strict schema discovery unavailable")
+	check(err == nil && len(list.Tools) == 37, "strict schema discovery unavailable")
 	for _, tool := range list.Tools {
 		schema, marshalErr := json.Marshal(tool.InputSchema)
 		check(marshalErr == nil && bytes.Contains(schema, []byte("\"additionalProperties\":false")),
@@ -462,7 +462,7 @@ func verifyToolCatalog(ctx context.Context, admin *mcp.ClientSession) {
 		panic(err)
 	}
 	expected := map[string]bool{
-		"host_status": true, "box_create": true, "box_list": true, "box_get": true, "box_log_read": true, "image_list": true, "volume_list": true, "image_apply": true, "box_clone": true, "box_rebuild": true, "volume_apply": true, "artifact_read": true, "artifact_apply": true, "box_snapshot_apply": true, "box_backup_apply": true,
+		"host_status": true, "box_create": true, "box_list": true, "box_get": true, "box_log_read": true, "image_list": true, "volume_list": true, "image_apply": true, "box_clone": true, "box_rebuild": true, "volume_apply": true, "artifact_read": true, "artifact_apply": true, "box_snapshot_apply": true, "box_backup_apply": true, "box_import": true,
 		"box_update": true, "box_start": true, "box_stop": true, "box_delete": true,
 		"box_exec": true, "operation_get": true, "operation_list": true,
 		"operation_output_get": true, "operation_cancel": true, "operation_recover": true,
@@ -2069,6 +2069,20 @@ func verifyArchiveWorkflows() {
 	power("start", "start-change")
 	guest("change-root", "printf changed-root > /root/pr204-p4-marker; cat /root/pr204-p4-marker", "changed-root")
 	power("stop", "stop-before-restore")
+	pub := id(mutate("image_apply", "snapshot-publish", map[string]any{"action": "publish", "source_box_id": box, "snapshot_id": snap}, false))
+	pubRows := call(ctx, s, "image_list", map[string]any{"mode": "detail", "image_id": pub})["images"].([]any)
+	check(len(pubRows) == 1 && field(pubRows[0].(map[string]any), "source_snapshot_id") == snap, "P4 snapshot publication lineage")
+	mutate("image_apply", "snapshot-image-delete", map[string]any{"action": "delete", "image_id": pub}, false)
+	cloneReceipt := mutate("box_clone", "snapshot-clone", map[string]any{"source_box_id": box, "snapshot_id": snap, "name": "pr204-p4-snapshot-clone", "cpu": 1, "memory_mib": 512, "disk_gib": 10, "start": true, "internet": false, "boot.autostart": false}, false)
+	cloned := field(cloneReceipt, "box_uuid")
+	check(cloned != "" && cloned != box, "P4 snapshot clone identity")
+	clonedRoot, clonedExit := guestRead(ctx, s, cloned, "pr204-p4-snapshot-clone-root", "cat /root/pr204-p4-marker")
+	check(clonedExit == 0 && clonedRoot == "snapshot-root", "P4 clone used current root rather than snapshot")
+	mutate("box_stop", "snapshot-clone-stop", map[string]any{"box_id": cloned}, false)
+	mutate("box_delete", "snapshot-clone-delete", map[string]any{"box_id": cloned}, false)
+	mutate("image_apply", "snapshot-clone-image-delete", map[string]any{"action": "delete", "image_id": id(cloneReceipt)}, false)
+	fmt.Println("PR204_P4_MCP_SNAPSHOT_SOURCE=PASS")
+
 	mutate("box_update", "change-cpu", map[string]any{"box_id": box, "cpu": 2}, false)
 	mutate("box_snapshot_apply", "snapshot-restore", map[string]any{"box_id": box, "action": "restore", "snapshot_id": snap}, false)
 	got := child(call(ctx, s, "box_get", map[string]any{"box_id": box}), "box")
@@ -2077,6 +2091,34 @@ func verifyArchiveWorkflows() {
 	guest("read-restored-root", "cat /root/pr204-p4-marker", "snapshot-root")
 	power("stop", "stop-before-backup")
 	fmt.Println("PR204_P4_MCP_SNAPSHOT_RESTORE=PASS")
+	v := id(mutate("volume_apply", "volume-create", map[string]any{"action": "create", "name": "p4-independent", "size_gib": 1}, true))
+	mutate("volume_apply", "volume-attach", map[string]any{"action": "attach", "volume_id": v, "box_id": box, "path": "/mnt/p4-independent"}, false)
+	power("start", "volume-start")
+	guest("volume-write", "printf independent > /mnt/p4-independent/marker; cat /mnt/p4-independent/marker", "independent")
+	power("stop", "volume-stop")
+	for _, tool := range []string{"box_snapshot_apply", "box_backup_apply"} {
+		args := map[string]any{"action": "create", "box_id": box, "name": "p4-attached-denial", "idempotency_key": "pr204-p4-attached-denial-" + tool}
+		res, err := s.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
+		if err == nil && res != nil && !res.IsError {
+			op := id(decoded(res))
+			for {
+				state := child(call(ctx, s, "operation_get", map[string]any{"operation_id": op, "wait_ms": 1000}), "operation")
+				if field(state, "state") == "FAILED" {
+					check(field(state, "native_operation_id") == "", "P4 attached refusal dispatched")
+					break
+				}
+				check(field(state, "state") != "SUCCEEDED" && field(state, "state") != "UNKNOWN", "P4 attached archive not refused before dispatch")
+				check(ctx.Err() == nil, "P4 attached refusal timed out")
+			}
+		}
+	}
+	power("start", "volume-recheck")
+	guest("volume-read", "cat /mnt/p4-independent/marker", "independent")
+	power("stop", "volume-recheck-stop")
+	mutate("volume_apply", "volume-detach", map[string]any{"action": "detach", "volume_id": v, "box_id": box}, false)
+	mutate("volume_apply", "volume-delete", map[string]any{"action": "delete", "volume_id": v}, true)
+	fmt.Println("PR204_P4_MCP_VOLUME_EXCLUSION=PASS")
+
 	backup := id(mutate("box_backup_apply", "backup-create", map[string]any{"box_id": box, "action": "create", "name": "p4-portable"}, false))
 	artifact := id(mutate("box_backup_apply", "backup-export", map[string]any{"box_id": box, "action": "export", "backup_id": backup}, true))
 	mutate("box_backup_apply", "backup-delete", map[string]any{"box_id": box, "action": "delete", "backup_id": backup}, false)
@@ -2106,6 +2148,17 @@ func verifyArchiveWorkflows() {
 	}
 	check(offset == size && fmt.Sprintf("%x", h.Sum(nil)) == field(a, "sha256"), "P4 archive digest mismatch")
 	fmt.Println("PR204_P4_MCP_BACKUP_EXPORT=PASS bytes", size)
+	imported := mutate("box_import", "import-new", map[string]any{"artifact_id": artifact, "name": "pr204-p4-imported", "cpu": 1, "memory_mib": 512, "disk_gib": 10, "start": true, "internet": false, "boot.autostart": false}, false)
+	importedBox := field(imported, "box_uuid")
+	check(importedBox != "" && importedBox != box, "P4 import did not create fresh UUID")
+	body, exit := guestRead(ctx, s, importedBox, "pr204-p4-mcp-imported-root", "cat /root/pr204-p4-marker")
+	check(exit == 0 && body == "snapshot-root", "P4 imported root marker missing")
+	importedState := child(call(ctx, s, "box_get", map[string]any{"box_id": importedBox}), "box")
+	check(field(importedState, "cpu") == "1" && importedState["internet"] == false, "P4 imported source authority or resource limits")
+	mutate("box_stop", "import-stop", map[string]any{"box_id": importedBox}, false)
+	mutate("box_delete", "import-delete", map[string]any{"box_id": importedBox}, false)
+	mutate("image_apply", "import-image-delete", map[string]any{"action": "delete", "image_id": id(imported)}, false)
+	fmt.Println("PR204_P4_MCP_IMPORT=PASS")
 	mutate("artifact_apply", "artifact-delete", map[string]any{"action": "delete", "artifact_id": artifact}, true)
-	fmt.Println("PR204_P4_MCP_SNAPSHOT_BACKUP_EXPORT=PASS")
+	fmt.Println("PR204_P4_MCP_END_TO_END=PASS")
 }

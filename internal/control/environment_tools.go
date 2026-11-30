@@ -32,6 +32,7 @@ type imageListResult struct {
 }
 
 type imageApplyInput struct {
+	SnapshotID string `json:"snapshot_id,omitempty"`
 	mutationBase
 	Action      string  `json:"action"`
 	SourceBoxID string  `json:"source_box_id,omitempty"`
@@ -40,6 +41,7 @@ type imageApplyInput struct {
 }
 
 type cloneBoxInput struct {
+	SnapshotID string `json:"snapshot_id,omitempty"`
 	createBoxInput
 	SourceBoxID string `json:"source_box_id"`
 }
@@ -52,6 +54,7 @@ type rebuildBoxInput struct {
 }
 
 type environmentImageIntent struct {
+	SnapshotID  string `json:"snapshot_id,omitempty"`
 	SourceBoxID string `json:"source_box_id,omitempty"`
 	ImageID     string `json:"image_id,omitempty"`
 	BoxID       string `json:"box_id,omitempty"`
@@ -91,10 +94,11 @@ func (s *Service) admitEnvironment(ctx context.Context, req *mcp.CallToolRequest
 
 func (s *Service) registerEnvironmentTools(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{Name: "image_list", Description: "List scoped local catalog aliases or durable owned private images; mode=catalog/owned/detail; detail accepts image_id or controller-local alias. The image_id is the verified publication original ID. No foreign or raw native properties.", Annotations: readToolAnnotations()}, s.listEnvironmentImages)
-	addStrictTool(server, &mcp.Tool{Name: "image_apply", Description: "Publish an exact stopped Box root filesystem privately (source_box_id), delete an owned image (image_id), or set/clear a controller-local alias (action=alias, image_id, alias; empty alias clears). Publish returns an Operation whose ID becomes the image_id only after verification. Image contents may include guest credentials.", Annotations: mutationAnnotations(true)}, s.applyEnvironmentImage)
-	addStrictTool(server, &mcp.Tool{Name: "box_clone", Description: "Clone a stopped owned Box root filesystem into a fresh Box with independent identity, network and resource defaults. No attached volumes, snapshots or grants are inherited. The verified private intermediate image is retained under the original Operation ID. Guest filesystem identity and credentials are copied as data, not rewritten. Internet defaults to false.", Annotations: mutationAnnotations(true)},
+	addStrictTool(server, &mcp.Tool{Name: "image_apply", Description: "Publish an exact stopped Box root filesystem or owned snapshot privately (source_box_id, optional snapshot_id), delete an owned image (image_id), or set/clear a controller-local alias (action=alias, image_id, alias; empty alias clears). Publish returns an Operation whose ID becomes the image_id only after verification. Image contents may include guest credentials.", Annotations: mutationAnnotations(true)}, s.applyEnvironmentImage)
+	addStrictTool(server, &mcp.Tool{Name: "box_clone", Description: "Clone a stopped owned Box root filesystem or an owned snapshot (optional snapshot_id) into a fresh Box with independent identity, network and resource defaults. No attached volumes, snapshots or grants are inherited. The verified private intermediate image is retained under the original Operation ID. Guest filesystem identity and credentials are copied as data, not rewritten. Internet defaults to false.", Annotations: mutationAnnotations(true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in cloneBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
 			in.cloneSourceID = in.SourceBoxID
+			in.cloneSnapshotID = in.SnapshotID
 			return s.createEnvironmentBox(ctx, req, in.createBoxInput, true)
 		})
 	addStrictTool(server, &mcp.Tool{Name: "box_rebuild", Description: "Replace the root filesystem of an exact stopped Box from an owned image_id or a local catalog alias (image). Destructive: old root data is lost. Retains the Box UUID and independently verifies retained configuration and network binding. Does not delete snapshots or start the Box.", Annotations: mutationAnnotations(true)}, s.rebuildEnvironmentBox)
@@ -171,7 +175,7 @@ func (s *Service) applyEnvironmentImage(ctx context.Context, req *mcp.CallToolRe
 		if err != nil {
 			return nil, state.Receipt{}, err
 		}
-		r, err := s.admitEnvironment(ctx, req, "image_publish", in.IdempotencyKey, box.UUID, "box:"+box.Name, in.WorkRef, in.AgentRef, environmentImageIntent{SourceBoxID: box.UUID}, nil)
+		r, err := s.admitEnvironment(ctx, req, "image_publish", in.IdempotencyKey, box.UUID, "box:"+box.Name, in.WorkRef, in.AgentRef, environmentImageIntent{SourceBoxID: box.UUID, SnapshotID: in.SnapshotID}, nil)
 		if err != nil {
 			return nil, r, err
 		}
@@ -180,7 +184,17 @@ func (s *Service) applyEnvironmentImage(ctx context.Context, req *mcp.CallToolRe
 			if err := s.verifyLifecyclePin(ctx, r.ID, box); err != nil {
 				return "", state.PreDispatchError{Class: "LIFECYCLE_PIN_UNVERIFIED"}
 			}
-			id, err := s.Native.PublishExactBoxImage(ctx, box.Name, box.UUID, r.ID)
+			var id string
+			var err error
+			if in.SnapshotID != "" {
+				snap, e := s.Store.OwnedArchiveChild(ctx, principal.Layer, box.UUID, "snapshot", in.SnapshotID)
+				if e != nil {
+					return "", state.PreDispatchError{Class: "OWNED_SNAPSHOT_UNVERIFIED"}
+				}
+				id, err = s.Native.PublishExactSnapshotImage(ctx, box.Name, box.UUID, r.ID, native.ArchiveChild{ID: snap.ID, Kind: "snapshot", CreatedAt: snap.CreatedAt})
+			} else {
+				id, err = s.Native.PublishExactBoxImage(ctx, box.Name, box.UUID, r.ID)
+			}
 			nativeID = id
 			return id, preflightNative(err)
 		}
@@ -197,13 +211,13 @@ func (s *Service) applyEnvironmentImage(ctx context.Context, req *mcp.CallToolRe
 		r, err = s.submitNative(r, effect, verify)
 		return &mcp.CallToolResult{}, r, err
 	case "alias":
-		if in.SourceBoxID != "" || in.ImageID == "" || in.Alias == nil {
+		if in.SnapshotID != "" || in.SourceBoxID != "" || in.ImageID == "" || in.Alias == nil {
 			return nil, state.Receipt{}, state.ErrInvalid
 		}
 		r, err := s.admitEnvironment(ctx, req, "image_alias", in.IdempotencyKey, "", "image:"+in.ImageID, in.WorkRef, in.AgentRef, environmentImageIntent{ImageID: in.ImageID, Alias: *in.Alias}, nil)
 		return &mcp.CallToolResult{}, r, err
 	case "delete":
-		if in.SourceBoxID != "" || in.ImageID == "" || in.Alias != nil {
+		if in.SnapshotID != "" || in.SourceBoxID != "" || in.ImageID == "" || in.Alias != nil {
 			return nil, state.Receipt{}, state.ErrInvalid
 		}
 		r, err := s.admitEnvironment(ctx, req, "image_delete", in.IdempotencyKey, "", "image:"+in.ImageID, in.WorkRef, in.AgentRef, environmentImageIntent{ImageID: in.ImageID}, nil)

@@ -12,6 +12,11 @@ import (
 	"github.com/vanishs/boxweave/internal/state"
 )
 
+type importBoxInput struct {
+	createBoxInput
+	ArtifactID string `json:"artifact_id"`
+}
+
 type snapshotApplyInput struct {
 	mutationBase
 	Action     string `json:"action"`
@@ -35,6 +40,14 @@ type archiveChildView struct {
 }
 
 func (s *Service) registerArchiveChildTools(server *mcp.Server) {
+	addStrictTool(server, &mcp.Tool{Name: "box_import", Description: "Import a sealed portable gzip instance_backup artifact as a new independent Box, by projecting only its root filesystem into a private image and using the ordinary scoped create workflow. Old instance configuration, devices, snapshots, permissions and independent volume data are not imported. New Box resource and network defaults; Internet defaults false. Intermediate owned image remains under the original operation_id.", Annotations: mutationAnnotations(true)}, func(ctx context.Context, req *mcp.CallToolRequest, in importBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
+		if in.ArtifactID == "" {
+			return nil, state.Receipt{}, state.ErrInvalid
+		}
+		in.importArtifactID = in.ArtifactID
+		return s.createEnvironmentBox(ctx, req, in.createBoxInput, false)
+	})
+
 	addStrictTool(server, &mcp.Tool{Name: "box_snapshot_apply", Description: "Create, delete or disk-only restore an owned stateless root snapshot of a stopped Box. The successful create operation_id becomes snapshot_id; name is a display label. Restore keeps current configuration and UUID. No attached volumes; view=snapshots on box_get lists managed snapshots.", Annotations: mutationAnnotations(true)}, func(ctx context.Context, req *mcp.CallToolRequest, in snapshotApplyInput) (*mcp.CallToolResult, state.Receipt, error) {
 		return s.applyArchiveChild(ctx, req, "snapshot", in.Action, in.mutationBase, state.ArchiveChildIntent{BoxID: in.BoxID, ChildID: in.SnapshotID, Name: in.Name, ExpiresAt: in.ExpiresAt})
 	})

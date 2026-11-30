@@ -89,10 +89,20 @@ func scopedRetiredOriginals(ctx context.Context, tx *sql.Tx, project, bridge str
 			return zero, ErrResourceLocked
 		}
 		image, err := readHistoricalImage(ctx, tx, project, h.CreateID)
-		if err != nil || image.SourceBoxID != source.UUID {
+		if err != nil || image.SourceBoxID != source.UUID || image.SourceSnapshotID != intent.CloneSnapshotID {
 			return zero, ErrResourceLocked
 		}
 		keys = append(keys, "box:"+source.Name, imageClaim(h.CreateID))
+	}
+	if intent.ImportArtifactID != "" {
+		if intent.Image != "" || intent.ImageID != "" || intent.CloneSourceID != "" || intent.CloneSourceName != "" || !validHexID(intent.ImportArtifactID) {
+			return zero, ErrResourceLocked
+		}
+		image, err := readHistoricalImage(ctx, tx, project, h.CreateID)
+		if err != nil || image.SourceArtifactID != intent.ImportArtifactID {
+			return zero, ErrResourceLocked
+		}
+		keys = append(keys, artifactClaim(intent.ImportArtifactID), imageClaim(h.CreateID))
 	}
 	if e = scopedRetiredClaims(ctx, tx, h.CreateID, project, keys, "ORIGINAL_CREATE_UUID_ATOMIC", "RECOVERY_SCOPED_CREATE_ATOMIC_NO_REPLAY"); e != nil {
 		return zero, e
