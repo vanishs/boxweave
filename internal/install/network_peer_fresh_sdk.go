@@ -19,6 +19,15 @@ func nativePeerFreshSDKSnapshot(ctx context.Context, root incus.InstanceServer, 
 		return zero, errors.New("exact dedicated native project/bridge required")
 	}
 	root = root.UseProject("default")
+	server, _, err := root.GetServer()
+	if err != nil || server == nil || !native.CompatibleIncusVersion(server.Environment.ServerVersion) {
+		return zero, errors.New("unsupported or unverified Incus daemon version")
+	}
+	for _, extension := range []string{"projects", "projects_restrictions", "container_exec_recording", "network_acl"} {
+		if !slices.Contains(server.APIExtensions, extension) {
+			return zero, errors.New("required Incus API extension unavailable: " + extension)
+		}
+	}
 	// Fresh controller admission is distinct from new-daemon bridge resizing.
 	// Verify an exclusive target bridge and reject actual conflicting resources.
 	scope, err := inspectScopedIPv4(ctx, root, project, bridge, false)
@@ -57,6 +66,14 @@ func nativePeerFreshSDKSnapshot(ctx context.Context, root incus.InstanceServer, 
 		pf.Devices["eth0"]["network"] != bridge || nativePrepareProfileEligible(pf.Devices, NativePrepareTarget{Network: bridge}) != nil {
 		return zero, errors.New("fresh default profile evidence unavailable or modified")
 	}
+	poolName := pf.Devices["root"]["pool"]
+	if !safePrereqName.MatchString(poolName) || pf.Devices["root"]["type"] != "disk" || pf.Devices["root"]["path"] != "/" {
+		return zero, errors.New("owned default profile root storage pool not configured")
+	}
+	pool, poolTag, err := root.GetStoragePool(poolName)
+	if err != nil || !native.StoragePoolReady(pool) || pool.Name != poolName || pool.Driver == "" || poolTag == "" {
+		return zero, errors.New("selected native storage pool unavailable or unverified")
+	}
 	v6Digest, err := nativePeerFreshIPv6Snapshot(ctx, root, bridge, nw.Config["ipv6.address"])
 	if err != nil {
 		return zero, err
@@ -67,7 +84,9 @@ func nativePeerFreshSDKSnapshot(ctx context.Context, root incus.InstanceServer, 
 		return zero, err
 	}
 	return nativePeerFreshEvidence{Project: project, Bridge: bridge, Guard: guard, IPv4CIDR: nw.Config["ipv4.address"], IPv6CIDR: nw.Config["ipv6.address"],
-		NativeSHA256: nativePrepareStateDigest(nativePeerFreshMode, scope.Before, scope.ETag, scope.Blocked, pr, ptag, pf, ftag, names, v6Digest)}, nil
+		IncusVersion: server.Environment.ServerVersion, StoragePool: pool.Name, StorageDriver: pool.Driver,
+		NativeSHA256: nativePrepareStateDigest(nativePeerFreshMode, scope.Before, scope.ETag, scope.Blocked, pr, ptag, pf, ftag, names, v6Digest,
+			server.Environment.ServerVersion, pool.Writable(), pool.Name, pool.Driver, pool.Status, poolTag)}, nil
 }
 
 // No installed caller: full IPv6/global nft provenance, guarded setup

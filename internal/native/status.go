@@ -22,6 +22,7 @@ type Status struct {
 	Project               string            `json:"project"`
 	ProfileReady          bool              `json:"default_profile_ready"`
 	StorageReady          bool              `json:"selected_storage_pool_ready"`
+	StorageDriver         string            `json:"selected_storage_driver,omitempty"`
 	StorageSpaceChecked   bool              `json:"selected_storage_space_checked"`
 	StorageAvailableBytes uint64            `json:"selected_storage_available_bytes,omitempty"`
 	StorageSeparateMount  bool              `json:"selected_storage_separate_mount"`
@@ -192,6 +193,7 @@ func (r Reader) Read(ctx context.Context) Status {
 			"STORAGE_QUOTA_UNVERIFIED: no current host-root native qgroup enforcement witness; run the restricted read-only host quota attestation after an actual disposable Box reaches its quota.")
 	}
 	s.StorageReady = true
+	s.StorageDriver = pool.Driver
 	// Share the exact admission guard with doctor/host_status so a
 	// misconfigured NIC is rejected before any mutation, not only at
 	// the later Create/Start call. This is not packet-level acceptance.

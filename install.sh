@@ -333,7 +333,15 @@ def print_scoped_review(review):
               str(nominal) + "; live Box ledger limit=1024; retired identities remain held.", flush=True)
     except (KeyError, ValueError, TypeError):
         print("Reviewed IPv4 capacity: UNVERIFIED; inspect native review before approval.", flush=True)
+    if review.get("IncusVersion") and review.get("StoragePool") and review.get("StorageDriver"):
+        print("Reviewed existing Incus: " + str(review["IncusVersion"]) +
+              "; selected root pool=" + str(review["StoragePool"]) +
+              "; driver=" + str(review["StorageDriver"]) +
+              "; quota enforcement requires separate native evidence.", flush=True)
+    print("Only the empty dedicated Project/bridge is prepared; unrelated Projects are retained.", flush=True)
     print("No implicit resize or address reuse. Larger exclusive sizing is fresh-bootstrap only.", flush=True)
+    print("Boot availability: the fail-closed scoped Guard remains a required Incus boot dependency; "
+          "a Guard startup failure can block the shared daemon. Review this on populated hosts.", flush=True)
     print("scoped_fresh_review_sha256=" + review["ReviewSHA256"], flush=True)
 
 
@@ -584,7 +592,11 @@ def main():
         raise InstallError("fresh review requires the canonical restricted socket")
     if args.apply and args.project is None:
         raise InstallError("scoped --apply requires explicit --project")
-    uid = pwd.getpwnam(args.service_user).pw_uid
+    try:
+        uid = pwd.getpwnam(args.service_user).pw_uid
+    except KeyError as exc:
+        raise InstallError("INSTALL_MISSING_SERVICE_IDENTITY: prepare the dedicated restricted Incus user "
+                           "using the installation guide; no installation changes") from exc
     args.project = args.project or ("user-" + str(uid))
     if uid == 0 or args.service_user != "boxweave" or args.project != "user-" + str(uid):
         raise InstallError("fresh install requires exact dedicated restricted identity/Project")
@@ -611,7 +623,7 @@ def main():
     print("socket=" + str(sock))
     print("service_user=" + args.service_user)
     print("operation=fresh install")
-    print("changes=fresh-only exact scoped guard, quarantine ACL/profile, fixed systemd units, binary and SQLite; no legacy upgrade or tunnel")
+    print("changes=fresh controller only: exact scoped guard, quarantine ACL/profile, fixed systemd units, binary and SQLite; no Incus resize, legacy upgrade or tunnel")
     print("known_risk=Incus storage quotas and remote Guest image downloads require operator review; instance preparation is independent of service installation")
     print_lifecycle_preflight(scoped=True)
     print("forward_policy=current fresh installer defaults to all")

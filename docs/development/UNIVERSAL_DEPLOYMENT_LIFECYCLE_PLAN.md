@@ -1,6 +1,6 @@
 # Universal Deployment & Lifecycle Management
 
-Status: P0 research/design completed within bounded evidence; consolidated P1–P3 not started.
+Status: P0 research/design completed within bounded evidence; P1 implementation in progress; P2–P3 not started.
 Source baseline: v1 [0470792](https://github.com/vanishs/boxweave/commit/047079224e6642ef316c795d15bbc1f6ee5d8338), the merged #202 tree.
 This plan is not evidence of implementation, installation or release readiness. Existing runtime contracts remain descriptive until changed and verified by this workstream.
 
@@ -54,7 +54,7 @@ P0 research/design is complete within its recorded evidence scope; see [P0 resea
 | P3 — Integrated acceptance and handoff | R0 reconcile P1/P2 evidence; R1–R4 run only missing affected native/end-to-end/source/CI lanes, fix regressions and reconcile docs; reuse valid evidence rather than duplicating P1/P2 tests. | R5: independent exact-head review and explicit remaining risks, no release implied. |
 
 Old P1 + P2 + the install/retirement part of P5 -> new P1; old P3 + P4 + upgrade part of P5 -> new P2; old P6 -> new P3. There is no standalone schema project, UX project, migration-framework project or separate BDH phase. Keep existing CI unless a demonstrated coverage gap requires change.
- 
+
 ## 5. Acceptance matrix and failure semantics
 
 Minimum scenarios selected in P0; refine exact fixture prerequisites in the phase that implements the behavior:

@@ -34,7 +34,7 @@ Do not add this user to incus-admin or sudo, or use the privileged Incus socket.
 ## 2. Download verified installer
 
 The consolidated current source supports one fresh Scoped installation
-contract with Schema 7 and an independent ACL per Box. Shared-ACL
+contract with Schema 8 and an independent ACL per Box. Shared-ACL
 execution, Legacy installation, adoption, upgrade and rollback are
 unsupported. Use an
 exact matching verified published Release when available, or an independently
@@ -76,7 +76,29 @@ installation evidence must refuse.
 Missing root readers (ip, bridge, nft and conntrack) require local operator
 review; the wrapper does not install those packages.
 
-**Product behavior versus test-environment guidance:** the current Scoped fresh preparation code (`internal/install/native_fresh_ipv4.go`, `inspectFreshIPv4`) requires exactly `default` and the target Project, with no existing native guests. The error `fresh native project inventory not exclusive` is an actual installer refusal, not a general prohibition on using an existing multi-Project lab for unrelated functional acceptance. Preserve existing resources; do not delete Projects or weaken the check to obtain a successful install. For an actual fresh-install test, use a suitable authorized environment or record the concrete refusal. Broader multi-Project installation support requires separate product design, implementation and verification. Independently passing tests remain valid for what they exercised.
+**Existing Incus environments:** a fresh controller requires an empty exact dedicated
+BoxWeave Project, its exclusive managed bridge and unused eligible profile, not an
+empty host. Other Projects and unrelated native instances/ACLs may remain.
+Root-local preflight checks the all-Project inventory for actual scope, UUID,
+address, route, lease, bridge-consumer or reserved `bw-` ACL conflicts. Never
+delete unrelated resources to satisfy installation. The stricter all-empty
+inventory remains limited to optional IPv4 enlargement during new-daemon
+bootstrap; an existing bridge is never resized by controller installation.
+
+The plan identifies the selected existing root storage pool and driver and
+checks the actual Incus version and required API extensions. A Created pool
+does not prove quota enforcement. The initial certified host baseline remains
+Ubuntu LTS/systemd amd64/arm64; other configurations require evidence. Existing
+compatible Incus does not need a package upgrade for BoxWeave installation.
+The matching release guide governs older builds.
+
+**Shared-host boot availability:** the current scoped Guard is still a required
+Incus boot dependency. A failed Guard startup can prevent Incus startup, including
+unrelated workloads. Do not remove or weaken this dependency to recover
+availability; use local diagnostic/repair and retain evidence. Normal fresh
+controller installation and reviewed retirement must not restart Incus.
+See [P1 status](../development/UNIVERSAL_DEPLOYMENT_LIFECYCLE_PLAN.md) for actual
+acceptance evidence and limitations.
 
 Both install paths verify the installed Scoped manifest, candidate digest,
 identity, active service and restricted Doctor readiness. Interactive
