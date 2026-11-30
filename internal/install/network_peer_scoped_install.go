@@ -33,6 +33,10 @@ func NativeScopedFreshReview(ctx context.Context) (NativePeerFreshGuardReview, e
 	return nativePeerFreshGuardReview(ctx)
 }
 func NativeScopedGuardBoot(ctx context.Context) error {
+	// Recreate the ephemeral coordination inode on boot, never unlink it.
+	if err := ensureForwardGate(); err != nil {
+		return err
+	}
 	r, _, err := nativePeerFreshVerifiedPlan()
 	if err != nil {
 		return err

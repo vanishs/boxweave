@@ -35,6 +35,11 @@ func run() error {
 		usage()
 		return nil
 	}
+	releaseForward, e := install.AcquireForwardCommand(command)
+	if e != nil {
+		return e
+	}
+	defer releaseForward()
 	if e := install.CheckOfflineRetirementCommand(command); e != nil {
 		return e
 	}
@@ -106,6 +111,7 @@ func run() error {
 	serviceUser := f.String("service-user", "boxweave", "dedicated nonroot incus-only service account")
 	sourceBinary := f.String("source-binary", "", "source executable at approved exact digest")
 	digest := f.String("expect-sha256", "", "locally reviewed binary sha256")
+	forwardReview := f.String("upgrade-review-sha256", "", "exact reviewed forward upgrade identity")
 	scopedFresh := f.Bool("scoped-peer-fresh", true, "assert fresh-only scoped Peer v2")
 	scopedReview := f.String("scoped-fresh-review-sha256", "", "exact local scoped fresh review digest")
 	approve := f.Bool("approve-stage", false, "explicitly authorize staging service files; no automatic start")
@@ -432,13 +438,32 @@ func run() error {
 			Version: version, Commit: commit, ForwardBaseline: install.ForwardBaseline, StateSchema: state.SchemaVersion,
 		})
 	}
-	if command == "upgrade-plan" {
+	if command == "upgrade-plan" || command == "upgrade-apply" || command == "upgrade-resume" || command == "upgrade-status" || command == "upgrade-cancel-before-activation" {
 		p := install.Plan{User: *serviceUser, StateDir: "/var/lib/boxweave",
 			BinaryPath: "/usr/local/bin/boxweave", UnitPath: "/etc/systemd/system/boxweave.service",
 			SourceBinary: *sourceBinary, Project: *project, Socket: *socket, Version: version,
 			ExpectedDigest: *digest}
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
+		if command == "upgrade-status" {
+			r, err := install.ForwardUpgradeStatus(p)
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(os.Stdout).Encode(r)
+		}
+		if command != "upgrade-plan" {
+			release, err := acquireMaintenanceLock()
+			if err != nil {
+				return err
+			}
+			defer release()
+			r, err := install.ExecuteForwardUpgrade(ctx, p, command, *forwardReview, *approveLocal)
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(os.Stdout).Encode(r)
+		}
 		r, err := install.ReviewForwardUpgrade(ctx, p)
 		if err != nil {
 			return err
@@ -482,6 +507,14 @@ func run() error {
 	if err := install.CheckScopedRetirementFence(); err != nil {
 		return err
 	}
+	// Hold the serve inode lock before opening SQLite or running recovery.
+	if command == "serve" {
+		locked, err := acquireServeLock(*db)
+		if err != nil {
+			return err
+		}
+		defer locked.Close()
+	}
 	s, err := state.Open(*db)
 	if err != nil {
 		return err
@@ -493,21 +526,21 @@ func run() error {
 	// sharing SQLite could otherwise UNKNOWN the first server's live work.
 	// The kernel releases this private flock automatically on SIGKILL.
 	if command == "serve" {
-		locked, err := acquireServeLock(*db)
-		if err != nil {
-			return err
-		}
-		defer locked.Close()
 		if _, err := s.Recover(ctx); err != nil {
 			return err
 		}
 		// A crash between native DELETE and its verification is NEVER
 		// interpreted as safe to reissue. Audit and hold the exact Box.
-		if err := s.RecoverFileTransfers(ctx); err != nil {
-			return err
-		}
-		if _, err := s.RecoverExecGC(ctx); err != nil {
-			return err
+		// The forward coordinator has proven a settled cold ledger before
+		// permitting this exact target to start. Defer retention sweeps until
+		// postflight releases the durable admission fence.
+		if !install.ForwardStarting() {
+			if err := s.RecoverFileTransfers(ctx); err != nil {
+				return err
+			}
+			if _, err := s.RecoverExecGC(ctx); err != nil {
+				return err
+			}
 		}
 	}
 	// OAuth configuration is host-local only. A browser request may never

@@ -130,6 +130,9 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 	if err = CheckScopedRetirementFence(); err != nil {
 		return r, err
 	}
+	if err = CheckForwardFence(); err != nil {
+		return r, err
+	}
 	m, err := Status(p)
 	if err != nil {
 		return r, err
@@ -172,7 +175,12 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 	r = ForwardUpgradeReview{Schema: 1, Baseline: ForwardBaseline, HostSHA256: host,
 		Project: p.Project, Source: from, Target: target, UnitSHA256: m.UnitSHA256,
 		ManifestSHA: diagnosticHash(manifest), Transition: transition, Blockers: []string{}}
-	if !m.ServiceActive || observeInstalled(p, m) != nil {
+	if gate, gateErr := openForwardGate(false); gateErr != nil {
+		r.Blockers = append(r.Blockers, "UPGRADE_COORDINATION_GATE_UNVERIFIED")
+	} else {
+		_ = gate.Close()
+	}
+	if !m.ServiceActive || observeInstalled(p, m) != nil || forwardHelperIdentity(ctx, m.BinarySHA256) != nil {
 		r.Blockers = append(r.Blockers, "UPGRADE_INSTALLED_RUNTIME_UNVERIFIED")
 	}
 	for _, u := range []struct{ name, path string }{

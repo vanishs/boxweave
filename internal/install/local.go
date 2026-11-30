@@ -298,6 +298,11 @@ func Stage(p Plan, approve bool) (Manifest, error) {
 			return Manifest{}, fmt.Errorf("fresh install requires absent target: %s", path)
 		}
 	}
+	if build.ForwardBaseline == ForwardBaseline && build.StateSchema == ForwardStateSchema {
+		if err = ensureForwardGate(); err != nil {
+			return Manifest{}, err
+		}
+	}
 	if err = scopedFreshPrepare(p); err != nil {
 		return Manifest{}, err
 	}

@@ -37,6 +37,7 @@ SCOPED_FENCE = Path("/var/lib/boxweave-scoped-retirement-v1.json")
 PURGE_FENCE = Path("/var/lib/boxweave-purge-v1.json")
 SCOPED_LOCK = Path("/run/lock/boxweave-scoped-retirement.lock")
 MAINTENANCE_LOCK = Path("/run/lock/boxweave-v1-maintenance.lock")
+FORWARD_UPGRADE_FENCE = Path("/var/lib/boxweave-forward-upgrade-v1.json")
 VALID_NAME = re.compile(r"[a-z][a-z0-9-]{0,62}\Z")
 VALID_UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\Z")
 VALID_SHA = re.compile(r"[0-9a-f]{64}\Z")
@@ -1488,6 +1489,8 @@ def scoped_lock(path):
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise UninstallError("another local maintenance transaction is active") from exc
+        if path == MAINTENANCE_LOCK and os.path.lexists(FORWARD_UPGRADE_FENCE):
+            raise UninstallError("FORWARD_UPGRADE_IN_PROGRESS: review the original upgrade receipt")
         yield
     finally:
         os.close(fd)
@@ -4269,6 +4272,8 @@ def main(argv=None):
     parser.add_argument("--observer-sha256", help="exact SHA256 of alternate observer")
     parser.add_argument("--confirm-preview-sha256", help="maintenance recheck only; never an apply digest")
     args = parser.parse_args(argv)
+    if os.path.lexists(FORWARD_UPGRADE_FENCE):
+        raise UninstallError("FORWARD_UPGRADE_IN_PROGRESS: review the original upgrade receipt")
     if args.offline_resume_plan or args.offline_resume:
         if any((args.scope, args.scoped, args.guided_full_plan, args.retirement_archive, args.box_uuid,
                 args.native_prepare_sha256, args.confirm_host_sha256, args.confirm_review_sha256,

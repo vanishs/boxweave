@@ -19,6 +19,10 @@ import (
 // instance of the exact reviewed executable. Do not accept a transient PID or
 // a foreign process already bound to the loopback MCP port.
 func observeInstalled(p Plan, m Manifest) error {
+	return observeInstalledExpected(p, m, http.StatusUnauthorized)
+}
+
+func observeInstalledExpected(p Plan, m Manifest, expected int) error {
 	if err := serviceActive(); err != nil {
 		return fmt.Errorf("systemd unit inactive: %w", err)
 	}
@@ -63,8 +67,8 @@ func observeInstalled(p Plan, m Manifest) error {
 	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1024))
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusUnauthorized {
-		return fmt.Errorf("actual bound MCP unauthorized probe expected 401, got %d", resp.StatusCode)
+	if resp.StatusCode != expected {
+		return fmt.Errorf("actual bound MCP probe expected %d, got %d", expected, resp.StatusCode)
 	}
 	if err := observeScopedInstalled(m); err != nil {
 		return err
@@ -72,10 +76,14 @@ func observeInstalled(p Plan, m Manifest) error {
 	return observeInstalledRetirement(p, m)
 }
 func waitInstalledHealthy(p Plan, m Manifest) error {
+	return waitInstalledHealthyExpected(p, m, http.StatusUnauthorized)
+}
+
+func waitInstalledHealthyExpected(p Plan, m Manifest, expected int) error {
 	var last error
 	streak := 0
 	for i := 0; i < 20; i++ {
-		last = observeInstalled(p, m)
+		last = observeInstalledExpected(p, m, expected)
 		if last == nil {
 			streak++
 			if streak >= 3 {
