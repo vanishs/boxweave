@@ -33,9 +33,14 @@ func TestP1GuestFileSessionState(t *testing.T) {
 		supported                     bool
 	}{
 		{"7.7", "dir", "Created", "default", true},
-		{"7.6", "dir", "Created", "default", false},
-		{"7.7.1", "dir", "Created", "default", false},
-		{"7.7", "btrfs", "Created", "default", false},
+		{"7.5", "dir", "Created", "default", true},
+		{"7.6", "dir", "Created", "default", true},
+		{"7.7.1", "dir", "Created", "default", true},
+		{"7.7", "btrfs", "Created", "default", true},
+		{"7.8", "zfs", "Created", "default", true},
+		{"7.4", "dir", "Created", "default", false},
+		{"", "dir", "Created", "default", false},
+		{"7.7", "", "Created", "default", false},
 		{"7.7", "dir", "Pending", "default", false},
 		{"7.7", "dir", "Created", "other", false},
 	} {
@@ -44,8 +49,20 @@ func TestP1GuestFileSessionState(t *testing.T) {
 		sdk := &p1StoppedScopeFixture{server: server, pool: &api.StoragePool{Name: tc.pool, Driver: tc.driver, Status: tc.status}}
 		got, err := observeGuestFileSessionState(context.Background(), sdk, newInstance())
 		if tc.supported {
-			if err != nil || !got.matches(initial) {
-				t.Fatalf("certified observation: %+v %v", got, err)
+			expected := initial
+			expected.version, expected.driver = tc.version, tc.driver
+			if err != nil || !got.matches(expected) {
+				t.Fatalf("eligible observation: %+v %v", got, err)
+			}
+			changed := got
+			changed.driver = "changed"
+			if got.matches(changed) {
+				t.Fatal("storage driver changed during session")
+			}
+			changed = got
+			changed.version = "changed"
+			if got.matches(changed) {
+				t.Fatal("server version changed during session")
 			}
 		} else if !errors.Is(err, ErrNativeUnsupported) {
 			t.Fatalf("unverified scope admitted: %+v %v", tc, err)
@@ -112,7 +129,7 @@ func TestP1StoppedGuestFilePoolEvidence(t *testing.T) {
 	if !stoppedGuestFilePoolSupported("7.7", "default", p) {
 		t.Fatal("tested scope not recognized")
 	}
-	for _, version := range []string{"", "7.6", "7.7.1", "7.8"} {
+	for _, version := range []string{"", "7.4", "invalid"} {
 		if stoppedGuestFilePoolSupported(version, "default", p) {
 			t.Fatalf("unverified version %s", version)
 		}
@@ -120,9 +137,17 @@ func TestP1StoppedGuestFilePoolEvidence(t *testing.T) {
 	if stoppedGuestFilePoolSupported("7.7", "other", p) || stoppedGuestFilePoolSupported("7.7", "default", nil) {
 		t.Fatal("pool identity not checked")
 	}
-	p.Driver = "btrfs"
+	for _, version := range []string{"7.5", "7.6", "7.7.1", "7.8"} {
+		for _, driver := range []string{"dir", "btrfs", "zfs", "lvm", "ceph"} {
+			p.Driver = driver
+			if !stoppedGuestFilePoolSupported(version, "default", p) {
+				t.Fatalf("ready pool should reach native SFTP: %s/%s", version, driver)
+			}
+		}
+	}
+	p.Driver = ""
 	if stoppedGuestFilePoolSupported("7.7", "default", p) {
-		t.Fatal("unverified storage accepted")
+		t.Fatal("missing storage identity accepted")
 	}
 	p.Driver, p.Status = "dir", "Pending"
 	if stoppedGuestFilePoolSupported("7.7", "default", p) {
