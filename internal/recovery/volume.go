@@ -78,7 +78,7 @@ func (s Service) observeVolumeRecovery(ctx context.Context, t state.RecoveryTarg
 	proof.NativeID, proof.UUID = t.NativeID, t.UUID
 	proof.Volume, proof.VolumeCreatedAt, proof.LifecycleBinding = e, createdAt, t.LifecycleBinding
 	proof.Fingerprint = state.ScopedLifecycleOriginalSHA256(struct {
-		Evidence state.VolumeRecoveryEvidence
+		Evidence  state.VolumeRecoveryEvidence
 		CreatedAt string
 	}{e, createdAt})
 	return out, proof

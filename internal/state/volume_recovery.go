@@ -13,10 +13,10 @@ import (
 // Comparable evidence from the immutable original and currently held ledger
 // claims. Never accept this structure from wire input.
 type VolumeRecoveryEvidence struct {
-	Intent                                    VolumeIntent
-	Pool, CreatedAt, PriorBoxID, PriorName     string
-	PriorPath, TargetPool, CopySize, Policy    string
-	SyncAck                                   bool
+	Intent                                 VolumeIntent
+	Pool, CreatedAt, PriorBoxID, PriorName  string
+	PriorPath, TargetPool, CopySize, Policy string
+	SyncAck                                bool
 }
 
 const volumeCopySizePrefix = "VOL_COPY_SIZE:"

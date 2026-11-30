@@ -66,6 +66,7 @@ const volumeSyncAck = "VOL_NATIVE_SYNC_ACK"
 const ownedVolumeSelect = `SELECT o.id,o.layer,json_extract(o.safe_intent,'$.name'),e.safe_detail
  FROM operations o JOIN operation_events e ON e.operation_id=o.id
  WHERE o.action IN ('volume_create','volume_copy') AND o.state='SUCCEEDED'
+ AND ((o.action='volume_create' AND o.native_operation_id='' AND EXISTS(SELECT 1 FROM operation_events a WHERE a.operation_id=o.id AND a.state='VERIFYING' AND a.safe_detail='VOL_NATIVE_SYNC_ACK')) OR (o.action='volume_copy' AND length(o.native_operation_id)=36))
  AND json_valid(o.safe_intent) AND e.state='VERIFYING' AND substr(e.safe_detail,1,12)='VOL_CREATED:'
  AND NOT EXISTS(SELECT 1 FROM operations d WHERE d.layer=o.layer AND d.action='volume_delete'
  AND d.state='SUCCEEDED' AND d.resource_key='volume:'||o.id AND json_valid(d.safe_intent)
