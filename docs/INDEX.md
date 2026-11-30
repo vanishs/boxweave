@@ -11,7 +11,7 @@ Start with [README](../README.md), [installation](getting-started/MANUAL_INSTALL
 | Durable work | [Operations](design/OPERATIONS.md), [tracking](design/TRACKING_CONTEXT.md), [continuity](design/AGENT_OPERATION_CONTINUITY.md), [development loop](product/DEVELOPMENT_LOOP.md) |
 | Host maintenance | [Install/uninstall/reinstall](getting-started/MANUAL_INSTALL.md), [Doctor/Recover](process/DOCTOR_RECOVER.md), [UNKNOWN](process/UNKNOWN_MANUAL_RECOVERY.md), [dependencies](process/DEPENDENCY_LIFECYCLE.md) |
 | Development | [Agent rules](../AGENTS.md), [contributing](../CONTRIBUTING.md), [workflow](development/AGENT_WORKFLOW.md), [current acceptance plan](process/IMPLEMENTATION_PLAN.md) |
-| Active development workstream | [Universal deployment and forward-only lifecycle plan](development/UNIVERSAL_DEPLOYMENT_LIFECYCLE_PLAN.md) (proposed; not implemented) |
+| Active development workstream | [Universal deployment and forward-only lifecycle plan](development/UNIVERSAL_DEPLOYMENT_LIFECYCLE_PLAN.md) (P0 research complete; P1–P3 pending), [P0 evidence](development/UNIVERSAL_DEPLOYMENT_LIFECYCLE_P0.md) |
 | Release acceptance | [Acceptance ledger](development/CONSOLIDATION_ACCEPTANCE.md), [current status](STATUS.md) |
 | Optional development toolbox | [CLI reference](../dev/README.md), [asset index](../dev/INDEX.md) |
 | Verification | [Quality](process/QUALITY_GATES.md), [acceptance](verification/ACCEPTANCE.md), [continuity](verification/CONTINUITY_ACCEPTANCE.md), [risks](verification/OPEN_RISKS.md), [versioning](process/VERSIONING.md) |
