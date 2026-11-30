@@ -201,6 +201,7 @@ sudo env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted python3 scripts/pr
 # restricted service identity creates only stopped, quarantined lab fixtures
 # on this disposable runner. Record failure without replaying unknown effects.
 CGO_ENABLED=1 go build -trimpath -o "$work/pr204-p2-native-research" ./scripts/pr204_p2_native_research.go
+chmod 0755 "$work/pr204-p2-native-research"
 if sudo runuser -u boxweave -- env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted "$work/pr204-p2-native-research" "$project"; then
   echo PR204_P2_R02_PROBE_EXIT=0
 else

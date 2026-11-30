@@ -157,7 +157,7 @@ func main() {
 	// pre-existing fingerprint, even if a native implementation deduplicates.
 	publish, err := c.CreateImage(api.ImagesPost{
 		ImagePut: api.ImagePut{Public: false, Properties: map[string]string{"pr204.research": marker}},
-		Source: &api.ImagesPostSource{Type: "instance", Name: sourceName},
+		Source:   &api.ImagesPostSource{Type: "instance", Name: sourceName},
 	}, nil)
 	final := settle(ctx, c, publish, err, "publish")
 	fp, _ := final.Metadata["fingerprint"].(string)
