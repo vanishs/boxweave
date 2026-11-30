@@ -8,8 +8,9 @@ import (
 	"github.com/lxc/incus/v7/shared/api"
 )
 
-// Installed restricted Incus 7.7/dir witness verified stable stopped access.
-// Per-session version, pool, identity and lifecycle checks remain mandatory.
+// Stable stopped rootfs access uses the same supported Incus baseline as
+// the controller. Actual SFTP admission and per-session identity, pool and
+// lifecycle checks remain mandatory; a ready pool is not certification.
 const stoppedGuestFileCertified = true
 
 func guestFileStateAllowed(state string) bool {
@@ -21,9 +22,11 @@ func guestFilePowerAllowed(state string, allowStopped bool) bool {
 }
 
 type guestFileSessionState struct {
-	power string
-	start time.Time
-	pool  string
+	power   string
+	start   time.Time
+	pool    string
+	version string
+	driver  string
 }
 
 // Select the observed scope without opening a native file connection.
@@ -65,12 +68,15 @@ func selectGuestFileSessionState(inst *api.Instance, allowStopped bool) (guestFi
 }
 
 func (s guestFileSessionState) matches(other guestFileSessionState) bool {
-	return s.power == other.power && s.start.Equal(other.start) && s.pool == other.pool
+	return s.power == other.power && s.start.Equal(other.start) && s.pool == other.pool &&
+		s.version == other.version && s.driver == other.driver
 }
 
 func stoppedGuestFilePoolSupported(version, expectedPool string, pool *api.StoragePool) bool {
-	return version == "7.7" && expectedPool != "" && pool != nil &&
-		pool.Name == expectedPool && pool.Driver == "dir" && StoragePoolReady(pool)
+	// The actual confined SFTP endpoint must still admit the request.
+	// Do not confuse the original tested driver/version with API capability.
+	return CompatibleIncusVersion(version) && expectedPool != "" && pool != nil &&
+		pool.Name == expectedPool && pool.Driver != "" && StoragePoolReady(pool)
 }
 
 func observeGuestFileSessionState(ctx context.Context, c incus.InstanceServer, inst *api.Instance) (guestFileSessionState, error) {
@@ -93,6 +99,8 @@ func observeGuestFileSessionState(ctx context.Context, c incus.InstanceServer, i
 		if server == nil || !stoppedGuestFilePoolSupported(server.Environment.ServerVersion, state.pool, pool) {
 			return guestFileSessionState{}, ErrNativeUnsupported
 		}
+		state.version = server.Environment.ServerVersion
+		state.driver = pool.Driver
 	}
 	return state, ctx.Err()
 }
