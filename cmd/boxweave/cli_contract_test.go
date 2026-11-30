@@ -13,7 +13,7 @@ func TestP3R1CommandContract(t *testing.T) {
 	original := os.Args
 	t.Cleanup(func() { os.Args = original })
 	// Help must not dispatch any retained command or private worker.
-	if len(cliCommands) != 43 {
+	if len(cliCommands) != 44 {
 		t.Fatalf("active generic command inventory: %d", len(cliCommands))
 	}
 	for command := range cliCommands {
@@ -35,6 +35,7 @@ func TestP3R1CommandContract(t *testing.T) {
 	}{
 		{[]string{"not-a-boxweave-command", "--help"}, "unsupported command"},
 		{[]string{"upgrade", "--help"}, "legacy installation mutation unsupported"},
+		{[]string{"upgrade-plan", "-approve-local"}, "flag provided but not defined"},
 		{[]string{"rollback", "-db", db}, "legacy installation mutation unsupported"},
 		{[]string{"install-commit", "-approve-local"}, "legacy installation mutation unsupported"},
 		{[]string{"native-prepare-plan", "--help"}, "legacy installation mutation unsupported"},

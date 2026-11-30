@@ -1,6 +1,6 @@
 # Universal Deployment & Lifecycle Management
 
-Status: P0 research/design completed within bounded evidence; P1 core implementation and populated-host installation verified; integrated R5 remains open; P2–P3 not started.
+Status: P0 research/design completed within bounded evidence; P1 core implementation and populated-host installation verified; integrated R5 remains open; P2 implementation in progress; P3 not started.
 Source baseline: v1 [0470792](https://github.com/vanishs/boxweave/commit/047079224e6642ef316c795d15bbc1f6ee5d8338), the merged #202 tree.
 This plan is not evidence of implementation, installation or release readiness. Existing runtime contracts remain descriptive until changed and verified by this workstream.
 

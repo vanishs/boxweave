@@ -34,6 +34,7 @@ var cliCommands = map[string]cliCommand{
 	"install-stage":                        {"wrapper", installIdentityFlags + " source-binary expect-sha256 scoped-peer-fresh scoped-fresh-review-sha256 approve-stage"},
 	"install-activate":                     {"wrapper", installIdentityFlags + " approve-local"},
 	"install-status":                       {"wrapper", installIdentityFlags},
+	"upgrade-plan":                         {"wrapper", installIdentityFlags + " source-binary expect-sha256"},
 	"native-plan":                          {"dependency", "incus-package-version"},
 	"native-bootstrap":                     {"dependency", "incus-package-version native-plan-sha256 approve-native-bootstrap"},
 	"native-prereq-plan":                   {"dependency", "project"},

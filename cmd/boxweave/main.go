@@ -428,10 +428,28 @@ func run() error {
 			Approved: *approveLocal, Acknowledge: *recoveryAcknowledge})
 	}
 	if command == "build-info" {
-		return json.NewEncoder(os.Stdout).Encode(struct {
-			Version string `json:"version"`
-			Commit  string `json:"commit"`
-		}{Version: version, Commit: commit})
+		return json.NewEncoder(os.Stdout).Encode(install.BuildIdentity{
+			Version: version, Commit: commit, ForwardBaseline: install.ForwardBaseline, StateSchema: state.SchemaVersion,
+		})
+	}
+	if command == "upgrade-plan" {
+		p := install.Plan{User: *serviceUser, StateDir: "/var/lib/boxweave",
+			BinaryPath: "/usr/local/bin/boxweave", UnitPath: "/etc/systemd/system/boxweave.service",
+			SourceBinary: *sourceBinary, Project: *project, Socket: *socket, Version: version,
+			ExpectedDigest: *digest}
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		r, err := install.ReviewForwardUpgrade(ctx, p)
+		if err != nil {
+			return err
+		}
+		if err := json.NewEncoder(os.Stdout).Encode(r); err != nil {
+			return err
+		}
+		if !r.Ready {
+			return errors.New("forward upgrade preflight not ready")
+		}
+		return nil
 	}
 	if command == "install-stage" || command == "install-activate" || command == "install-status" {
 		p := install.Plan{User: *serviceUser, StateDir: "/var/lib/boxweave",

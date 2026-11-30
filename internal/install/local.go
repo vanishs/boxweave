@@ -34,6 +34,7 @@ type Plan struct {
 }
 type Manifest struct {
 	ScopedPeerMode            string `json:"scoped_peer_mode,omitempty"`
+	ForwardBaseline           string `json:"forward_baseline,omitempty"`
 	Schema                    int    `json:"schema"`
 	Version                   string `json:"version"`
 	BuildCommit               string `json:"build_commit,omitempty"`
@@ -320,6 +321,9 @@ func Stage(p Plan, approve bool) (Manifest, error) {
 	digestUnit := sha256.Sum256([]byte(unit(p)))
 	m := Manifest{Schema: manifestSchema, Version: build.Version, BuildCommit: build.Commit, BinarySHA256: h, UnitSHA256: hex.EncodeToString(digestUnit[:]), BinaryPath: p.BinaryPath, StateDir: p.StateDir, ServiceUser: p.User, Project: p.Project, Socket: p.Socket, RestartRequired: true}
 	m.ScopedPeerMode = nativePeerFreshMode
+	if build.ForwardBaseline == ForwardBaseline && build.StateSchema == ForwardStateSchema {
+		m.ForwardBaseline = ForwardBaseline
+	}
 	if err = scopedStageUnits(); err != nil {
 		return m, err
 	}
