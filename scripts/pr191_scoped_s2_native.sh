@@ -196,3 +196,13 @@ echo P1B_SCOPED_S2_NATIVE_FOREIGN_UNCHANGED=PASS
 sudo env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted python3 scripts/pr191_scoped_s2_native.py "$project" "$candidate_sha" after "$admin_id" "$admin2_id" "$queued" "$foreign" "$runtime"
 # Leave the one-use native negative intact for runner retirement. No
 # administrative deletion to manufacture an empty inventory verdict.
+
+# P2 research is independent of the completed S2 product oracle. The
+# restricted service identity creates only stopped, quarantined lab fixtures
+# on this disposable runner. Record failure without replaying unknown effects.
+CGO_ENABLED=1 go build -trimpath -o "$work/pr204-p2-native-research" ./scripts/pr204_p2_native_research.go
+if sudo runuser -u boxweave -- env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted "$work/pr204-p2-native-research" "$project"; then
+  echo PR204_P2_R02_PROBE_EXIT=0
+else
+  echo PR204_P2_R02_PROBE_EXIT=FAILED
+fi
