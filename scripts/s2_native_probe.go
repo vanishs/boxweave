@@ -1923,7 +1923,6 @@ func verifyEnvironmentWorkflows() {
 	fmt.Println("PR204_P2_MCP_END_TO_END=PASS")
 }
 
-
 // P3 product witness through the actual installed official MCP SDK.
 func verifyVolumeWorkflows() {
 	url, token := os.Getenv("BW_S2_MCP_URL"), os.Getenv("BW_S2_ADMIN_TOKEN")

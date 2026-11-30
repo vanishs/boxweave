@@ -176,6 +176,13 @@ if ! BW_PR204_P2_MCP_ONLY=1 BW_S2_MCP_URL=http://127.0.0.1:18650/mcp BW_S2_ADMIN
   exit 1
 fi
 test -z "$(sudo incus list --all-projects -c n -f csv)"
+
+# P3 research: independent custom filesystem volume under the restricted user.
+CGO_ENABLED=1 go build -trimpath -o "$work/pr204-p3-native-research" ./scripts/pr204_p3_native_research.go
+chmod 0755 "$work/pr204-p3-native-research"
+sudo runuser -u boxweave -- env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted "$work/pr204-p3-native-research" "$project"
+echo PR204_P3_R02_PROBE_EXIT=0
+
 # P3 product acceptance on the exact installed service.
 if ! BW_PR204_P3_MCP_ONLY=1 BW_S2_MCP_URL=http://127.0.0.1:18650/mcp BW_S2_ADMIN_TOKEN="$admin" "$probe"; then
   sudo env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted python3 scripts/pr191_scoped_s2_native.py "$project" "$candidate_sha" failure || :
@@ -218,13 +225,4 @@ if sudo runuser -u boxweave -- env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github
   echo PR204_P2_R02_PROBE_EXIT=0
 else
   echo PR204_P2_R02_PROBE_EXIT=FAILED
-fi
-
-# P3 research: independent custom filesystem volume under the restricted user.
-CGO_ENABLED=1 go build -trimpath -o "$work/pr204-p3-native-research" ./scripts/pr204_p3_native_research.go
-chmod 0755 "$work/pr204-p3-native-research"
-if sudo runuser -u boxweave -- env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted "$work/pr204-p3-native-research" "$project"; then
-  echo PR204_P3_R02_PROBE_EXIT=0
-else
-  echo PR204_P3_R02_PROBE_EXIT=FAILED
 fi

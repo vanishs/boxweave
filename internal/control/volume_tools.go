@@ -107,7 +107,7 @@ func (s *Service) applyVolume(ctx context.Context, req *mcp.CallToolRequest, in 
 	if err != nil {
 		return nil, state.Receipt{}, err
 	}
-	if !state.IsVolumeAction("volume_"+in.Action) {
+	if !state.IsVolumeAction("volume_" + in.Action) {
 		return nil, state.Receipt{}, state.ErrInvalid
 	}
 	if in.Action == "create" && in.SizeGiB == 0 {
@@ -174,6 +174,9 @@ func (s *Service) applyVolume(ctx context.Context, req *mcp.CallToolRequest, in 
 					return "", preflightNative(e)
 				}
 				copiedSize = obs.Size
+				if e := s.Store.RecordVolumeCopySize(ctx, r.ID, copiedSize); e != nil {
+					return "", state.PreDispatchError{Class: "VOLUME_PREPARATION_UNVERIFIED"}
+				}
 			}
 			target = native.VolumeIdentity{ID: r.ID, Pool: pool}
 			if e := s.Store.RecordVolumePreparation(ctx, r.ID, pool); e != nil {
@@ -204,6 +207,9 @@ func (s *Service) applyVolume(ctx context.Context, req *mcp.CallToolRequest, in 
 			policy, e = s.Native.PrepareVolumeAttachment(ctx, source, attachedBox, prior)
 			if e != nil {
 				return "", preflightNative(e)
+			}
+			if e = s.Store.RecordVolumePolicy(ctx, r.ID, policy); e != nil {
+				return "", state.PreDispatchError{Class: "VOLUME_PREPARATION_UNVERIFIED"}
 			}
 			id, e := s.Native.ChangeVolumeAttachment(ctx, source, attachedBox, prior, policy)
 			nativeID = id

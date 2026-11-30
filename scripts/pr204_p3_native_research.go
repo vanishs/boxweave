@@ -174,7 +174,13 @@ func main() {
 	}
 	v, _, err = c.GetStoragePoolVolume(pool, "custom", source)
 	must(err)
-	v.Config = api.ConfigMap{key: "copy", "size": v.Config["size"]}
+	config := api.ConfigMap{key: "copy"}
+	for _, k := range []string{"size", "volatile.idmap.last", "volatile.idmap.next", "security.shifted", "security.unmapped"} {
+		if value := v.Config[k]; value != "" {
+			config[k] = value
+		}
+	}
+	v.Config = config
 	remote, err := c.CopyStoragePoolVolume(pool, c, pool, *v, &incus.StoragePoolVolumeCopyArgs{Name: copyName, VolumeOnly: true})
 	must(err)
 	target, err := remote.GetTarget()

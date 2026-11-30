@@ -27,10 +27,10 @@ type VolumeAttachment struct {
 }
 
 type VolumeObservation struct {
-	Size          string                       `json:"configured_size,omitempty"`
-	Usage         *api.StorageVolumeStateUsage `json:"usage,omitempty"`
-	UsageStatus   string                       `json:"usage_status"`
-	Available     bool                         `json:"available"`
+	Size        string                       `json:"configured_size,omitempty"`
+	Usage       *api.StorageVolumeStateUsage `json:"usage,omitempty"`
+	UsageStatus string                       `json:"usage_status"`
+	Available   bool                         `json:"available"`
 }
 
 func volumeNativeName(id string) string { return "bw-vol-" + id }
@@ -227,8 +227,10 @@ func (r Reader) CopyVolume(ctx context.Context, source, target VolumeIdentity) (
 	// The SDK builds its target config from the passed StorageVolume;
 	// supply a fresh ownership marker, not the source marker or snapshots.
 	config := api.ConfigMap{managedVolumeKey: target.ID}
-	if v.Config["size"] != "" {
-		config["size"] = v.Config["size"]
+	for _, key := range []string{"size", "volatile.idmap.last", "volatile.idmap.next", "security.shifted", "security.unmapped"} {
+		if value := v.Config[key]; value != "" {
+			config[key] = value
+		}
 	}
 	v.Config, v.Description = config, "BoxWeave independent filesystem volume"
 	remote, err := c.CopyStoragePoolVolume(target.Pool, c, source.Pool, *v, &incus.StoragePoolVolumeCopyArgs{Name: volumeNativeName(target.ID), VolumeOnly: true})

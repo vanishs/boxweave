@@ -263,7 +263,7 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 		return finish(state.RecoveryNotNeeded, "ORIGINAL_ALREADY_REVIEWED_RELEASED")
 	}
 	if state.IsVolumeAction(t.Action) {
-		return finish(state.RecoveryBlocked, "VOLUME_ORIGINAL_REVIEW_REQUIRED")
+		return s.observeVolumeRecovery(ctx, t, v)
 	}
 	if state.IsEnvironmentRecoveryAction(t.Action) {
 		return s.observeEnvironmentRecovery(ctx, t, v)
