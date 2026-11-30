@@ -226,3 +226,12 @@ if sudo runuser -u boxweave -- env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github
 else
   echo PR204_P2_R02_PROBE_EXIT=FAILED
 fi
+
+# P4 native research is independent of the product acceptance oracle.
+CGO_ENABLED=1 go build -trimpath -o "$work/pr204-p4-native-research" ./scripts/pr204_p4_native_research.go
+chmod 0755 "$work/pr204-p4-native-research"
+if sudo runuser -u boxweave -- env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted "$work/pr204-p4-native-research" "$project"; then
+  echo PR204_P4_R02_PROBE_EXIT=0
+else
+  echo PR204_P4_R02_PROBE_EXIT=FAILED
+fi
