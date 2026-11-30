@@ -4272,17 +4272,16 @@ def main(argv=None):
     parser.add_argument("--observer-sha256", help="exact SHA256 of alternate observer")
     parser.add_argument("--confirm-preview-sha256", help="maintenance recheck only; never an apply digest")
     args = parser.parse_args(argv)
-    if not args.scoped and (args.plan or args.apply or args.full or args.resume_plan or args.resume):
-        raise UninstallError("LEGACY_RETIREMENT_UNSUPPORTED: scoped v2 retirement requires --scoped; "
-                             "for historical installations or interrupted retirement use the exact "
-                             "matching original artifact; preserve original evidence")
-    if os.path.lexists(FORWARD_UPGRADE_FENCE):
-        raise UninstallError("FORWARD_UPGRADE_IN_PROGRESS: review the original upgrade receipt")
+    def check_forward():
+        if os.path.lexists(FORWARD_UPGRADE_FENCE):
+            raise UninstallError("FORWARD_UPGRADE_IN_PROGRESS: review the original upgrade receipt")
+
     if args.offline_resume_plan or args.offline_resume:
         if any((args.scope, args.scoped, args.guided_full_plan, args.retirement_archive, args.box_uuid,
                 args.native_prepare_sha256, args.confirm_host_sha256, args.confirm_review_sha256,
                 args.confirm_preview_sha256, args.observer_binary, args.observer_sha256, args.retention)):
             parser.error("offline resume uses only the original Project and receipt")
+        check_forward()
         if os.path.lexists(OFFLINE_FENCE):
             raise UninstallError("historical offline receipt requires its exact original artifact; preserve evidence")
         if os.path.lexists(PURGE_FENCE):
@@ -4296,6 +4295,7 @@ def main(argv=None):
                 args.retention not in (None, "retain") or
                 args.observer_binary or args.observer_sha256):
             parser.error("offline retirement requires exact dedicated scope and retention; no apply/force options")
+        check_forward()
         if os.path.lexists(OFFLINE_FENCE):
             raise UninstallError("historical offline receipt requires its exact original artifact; preserve evidence")
         if os.path.lexists(PURGE_FENCE):
@@ -4314,9 +4314,15 @@ def main(argv=None):
                 parser.error("maintenance recheck requires exact host and preview SHA256")
         elif args.confirm_host_sha256 or args.confirm_preview_sha256:
             parser.error("preview does not accept confirmation digests")
+        check_forward()
         return maintenance_main(args)
     if any((args.retention, args.observer_binary, args.observer_sha256, args.confirm_preview_sha256)):
         parser.error("maintenance options cannot be used by existing apply/retirement/purge commands")
+    if not args.scoped and (args.plan or args.apply or args.full or args.resume_plan or args.resume):
+        raise UninstallError("LEGACY_RETIREMENT_UNSUPPORTED: scoped v2 retirement requires --scoped; "
+                             "for historical installations or interrupted retirement use the exact "
+                             "matching original artifact; preserve original evidence")
+    check_forward()
     if os.path.lexists(OFFLINE_FENCE):
         raise UninstallError("OFFLINE_RETIREMENT_IN_PROGRESS: review --offline-resume-plan; preserve exact original")
     if args.purge or args.purge_plan:
