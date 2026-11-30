@@ -728,8 +728,13 @@ func main() {
 	for _, n := range []string{"box_file_list", "box_file_read", "box_file_apply", "box_file_search", "box_file_transfer", "box_activity_get", "box_peer_set", "operation_recover"} {
 		need(names[n], "missing RC8 Tool "+n)
 	}
-	need(len(names) == 25, "S4-B4 candidate must expose 25 Tools including public Activity and Forward")
-	fmt.Println("S3_INSTALLED_25_TOOL_OFFICIAL_SDK_CATALOG=PASS")
+	if os.Getenv("BW_S5B1_EXACT_TOOLS") == "true" {
+		need(len(names) == 25, "historical S5B1 pinned candidate must expose 25 Tools")
+		fmt.Println("S3_INSTALLED_25_TOOL_OFFICIAL_SDK_CATALOG=PASS")
+	} else {
+		need(len(names) == 26 && names["box_log_read"], "current candidate must expose 26 Tools including native log reads")
+		fmt.Println("S3_INSTALLED_26_TOOL_OFFICIAL_SDK_CATALOG=PASS")
+	}
 	if os.Getenv("BW_S5B1_EXACT_TOOLS") == "true" {
 		s5b1ExactCatalog(ctx, admin, t.Tools)
 	}

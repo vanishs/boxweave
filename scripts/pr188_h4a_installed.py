@@ -33,7 +33,7 @@ def preflight(project, receipt, scoped):
         assert status["peer_mode"] == ("SCOPED_V2" if scoped else "LEGACY")
         assert status["readiness_class"] == "READY_OBSERVED" and status["native"]["project"] == project
         tools = c.all_tools()
-        assert len(tools) == 25 and "box_file_search" in tools and "box_file_transfer" in tools
+        assert len(tools) == 26 and "box_log_read" in tools and "box_file_search" in tools and "box_file_transfer" in tools
         for t in tools.values():
             key = t["inputSchema"].get("properties", {}).get("idempotency_key")
             if key:

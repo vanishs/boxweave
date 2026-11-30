@@ -11,7 +11,7 @@ import (
 func TestBoxMetricsStoppedAndRunning(t *testing.T) {
 	f := &api.InstanceFull{State: &api.InstanceState{
 		Status: "Stopped",
-		Disk: map[string]api.InstanceStateDisk{"root": {Usage: 42, Total: 100}},
+		Disk:   map[string]api.InstanceStateDisk{"root": {Usage: 42, Total: 100}},
 	}}
 	stopped := boxMetrics(f)
 	if stopped["coverage"] != "PARTIAL" || stopped["cpu"] != nil || stopped["memory"] != nil || stopped["processes"] != nil || stopped["disks"] == nil {

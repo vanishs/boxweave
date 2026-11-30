@@ -64,7 +64,7 @@ type listBoxesResult struct {
 
 type getBoxInput struct {
 	BoxID  string `json:"box_id"`
-	View string `json:"view,omitempty" jsonschema:"metrics returns a bounded scoped point sample without native configuration."`
+	View   string `json:"view,omitempty" jsonschema:"metrics returns a bounded scoped point sample without native configuration."`
 	Detail bool   `json:"detail,omitempty" jsonschema:"Set true to include runtime State, Snapshots, and Backups; otherwise return basic instance information."`
 }
 
@@ -72,7 +72,7 @@ type getBoxResult struct {
 	TrackingID   string            `json:"tracking_id"`
 	Box          native.BoxState   `json:"box"`
 	InstanceFull map[string]any    `json:"instance_full,omitempty"`
-	Metrics map[string]any `json:"metrics,omitempty"`
+	Metrics      map[string]any    `json:"metrics,omitempty"`
 	ObservedAt   *time.Time        `json:"observed_at,omitempty"`
 	Attention    attentionSnapshot `json:"attention"`
 }

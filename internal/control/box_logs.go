@@ -9,17 +9,17 @@ import (
 )
 
 type boxLogInput struct {
-	BoxID string `json:"box_id"`
-	Mode string `json:"mode" jsonschema:"list, instance, or console; offset is an entry index for list and a raw byte offset otherwise."`
+	BoxID   string `json:"box_id"`
+	Mode    string `json:"mode" jsonschema:"list, instance, or console; offset is an entry index for list and a raw byte offset otherwise."`
 	LogName string `json:"log_name,omitempty"`
-	Offset int64 `json:"offset,omitempty"`
-	Limit int `json:"limit,omitempty"`
+	Offset  int64  `json:"offset,omitempty"`
+	Limit   int    `json:"limit,omitempty"`
 }
 
 type boxLogResult struct {
-	TrackingID string `json:"tracking_id"`
-	BoxID string `json:"box_id"`
-	Log native.BoxLogPage `json:"log"`
+	TrackingID string            `json:"tracking_id"`
+	BoxID      string            `json:"box_id"`
+	Log        native.BoxLogPage `json:"log"`
 }
 
 func (s *Service) registerBoxLogTool(server *mcp.Server) {

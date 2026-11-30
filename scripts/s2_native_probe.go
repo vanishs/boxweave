@@ -396,7 +396,7 @@ func hostileTypedToolMatrix(ctx context.Context, admin *mcp.ClientSession) {
 	// argument object for every public tool, not silently ignore an
 	// unsupported native Project or root-pool selection.
 	list, err := admin.ListTools(ctx, nil)
-	check(err == nil && len(list.Tools) == 25, "strict schema discovery unavailable")
+	check(err == nil && len(list.Tools) == 26, "strict schema discovery unavailable")
 	for _, tool := range list.Tools {
 		schema, marshalErr := json.Marshal(tool.InputSchema)
 		check(marshalErr == nil && bytes.Contains(schema, []byte("\"additionalProperties\":false")),
@@ -461,7 +461,7 @@ func verifyToolCatalog(ctx context.Context, admin *mcp.ClientSession) {
 		panic(err)
 	}
 	expected := map[string]bool{
-		"host_status": true, "box_create": true, "box_list": true, "box_get": true,
+		"host_status": true, "box_create": true, "box_list": true, "box_get": true, "box_log_read": true,
 		"box_update": true, "box_start": true, "box_stop": true, "box_delete": true,
 		"box_exec": true, "operation_get": true, "operation_list": true,
 		"operation_output_get": true, "operation_cancel": true, "operation_recover": true,
@@ -469,7 +469,7 @@ func verifyToolCatalog(ctx context.Context, admin *mcp.ClientSession) {
 		"box_peer_set": true, "box_activity_get": true,
 		"port_forward_list": true, "port_forward_create": true, "port_forward_delete": true, "box_wait_ready": true,
 	}
-	check(len(inv.Tools) == len(expected), "exact 25 public MCP Tools including Activity and native forwards discovery")
+	check(len(inv.Tools) == len(expected), "exact 26 public MCP Tools including Activity and native forwards discovery")
 	seenTools := map[string]bool{}
 	for _, t := range inv.Tools {
 		check(expected[t.Name] && !seenTools[t.Name], "unexpected or duplicate Tool "+t.Name)
@@ -477,7 +477,7 @@ func verifyToolCatalog(ctx context.Context, admin *mcp.ClientSession) {
 		// A real SDK ListTools over HTTP must advertise safety/caching
 		// annotations, not just tool names in local registration code.
 		read := map[string]bool{
-			"host_status": true, "box_list": true, "box_get": true,
+			"host_status": true, "box_list": true, "box_get": true, "box_log_read": true,
 			"operation_get": true, "operation_list": true, "box_activity_get": true,
 			"operation_output_get": true, "box_file_list": true,
 			"box_file_read": true, "box_file_search": true, "port_forward_list": true,
@@ -494,6 +494,69 @@ func verifyToolCatalog(ctx context.Context, admin *mcp.ClientSession) {
 	}
 	fmt.Println("S2_NATIVE_MCP_DISCOVERY_24_OF_24=PASS")
 	fmt.Println("S2_NATIVE_MCP_TOOL_ANNOTATIONS_ACTUALLY_ADVERTISED=PASS")
+}
+
+// P1 checks the real installed MCP -> exact native read path, not the SDK
+// fixture alone. Empty console data is valid; do not claim a missing log.
+func verifyObservability(ctx context.Context, admin *mcp.ClientSession, uuid string, running bool) {
+	result := call(ctx, admin, "box_get", map[string]any{"box_id": uuid, "view": "metrics"})
+	metrics := child(result, "metrics")
+	check(field(child(result, "box"), "box_id") == uuid && field(result, "observed_at") != "" &&
+		field(metrics, "source") == "INCUS_INSTANCE_FULL" && field(metrics, "kind") == "POINT_SAMPLE" &&
+		result["instance_full"] == nil, "P1 metrics scope or observation mismatch")
+	if running {
+		check(field(metrics, "state") == "Running" && child(metrics, "cpu") != nil &&
+			child(metrics, "memory") != nil && metrics["processes"] != nil, "P1 running metrics missing")
+	} else {
+		check(metrics["cpu"] == nil && metrics["memory"] == nil && metrics["processes"] == nil,
+			"P1 stopped state invented runtime counters")
+	}
+	list := call(ctx, admin, "box_log_read", map[string]any{"box_id": uuid, "mode": "list", "limit": 128})
+	logs := child(list, "log")
+	check(field(list, "box_id") == uuid && field(logs, "mode") == "list" &&
+		field(logs, "observed_at") != "", "P1 log listing lacks exact identity")
+	names, _ := logs["names"].([]any)
+	if running {
+		check(len(names) > 0, "P1 running fixture did not expose any named native instance log")
+	}
+	readPage := func(mode, name string) {
+		args := map[string]any{"box_id": uuid, "mode": mode, "limit": 128}
+		if name != "" {
+			args["log_name"] = name
+		}
+		out := call(ctx, admin, "box_log_read", args)
+		page := child(out, "log")
+		data, err := base64.StdEncoding.DecodeString(field(page, "content_base64"))
+		check(err == nil && field(out, "box_id") == uuid && field(page, "mode") == mode &&
+			len(data) <= 128 && page["bytes"] == float64(len(data)) &&
+			page["next_offset"] == float64(len(data)) && field(page, "consistency") == "LIVE_MAY_ROTATE" &&
+			field(page, "observed_at") != "", "P1 log page scope or bounds mismatch")
+		if page["eof"] == false {
+			args["offset"] = len(data)
+			next := child(call(ctx, admin, "box_log_read", args), "log")
+			check(next["offset"] == float64(len(data)), "P1 next log offset mismatch")
+		}
+	}
+	if len(names) > 0 {
+		name, ok := names[0].(string)
+		check(ok && name != "", "P1 native log name invalid")
+		readPage("instance", name)
+	}
+	readPage("console", "")
+	for _, sample := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"box_log_read", map[string]any{"box_id": "00000000-0000-4000-8000-000000000204", "mode": "list"}},
+		{"box_log_read", map[string]any{"box_id": uuid, "mode": "instance", "log_name": "../lxc.log"}},
+		{"box_log_read", map[string]any{"box_id": uuid, "mode": "console", "limit": 65537}},
+		{"box_get", map[string]any{"box_id": uuid, "view": "metrics", "detail": true}},
+		{"box_get", map[string]any{"box_id": "00000000-0000-4000-8000-000000000204", "view": "metrics"}},
+	} {
+		res, err := admin.CallTool(ctx, &mcp.CallToolParams{Name: sample.tool, Arguments: sample.args})
+		check(err != nil || res != nil && res.IsError, "P1 invalid or unauthorized observation accepted")
+	}
+	fmt.Printf("PR204_P1_NATIVE_OBSERVABILITY=PASS running=%t uuid=%s names=%d\n", running, uuid, len(names))
 }
 
 func verifyExecOutputs(ctx context.Context, admin *mcp.ClientSession, url, token, uuid string) *mcp.ClientSession {
@@ -728,10 +791,12 @@ func installedExecOutputOnly() {
 	uuid := field(wait(ctx, admin, id(created)), "box_uuid")
 	check(uuid != "", "missing exact created UUID")
 	admin = verifyExecOutputs(ctx, admin, url, token, uuid)
+	verifyObservability(ctx, admin, uuid, true)
 	defer admin.Close()
 	stopped := call(ctx, admin, "box_stop", map[string]any{
 		"box_id": uuid, "idempotency_key": "pr191-sdk-output-stop-01"})
 	wait(ctx, admin, id(stopped))
+	verifyObservability(ctx, admin, uuid, false)
 	deleted := call(ctx, admin, "box_delete", map[string]any{
 		"box_id": uuid, "idempotency_key": "pr191-sdk-output-delete-01"})
 	wait(ctx, admin, id(deleted))
@@ -1538,6 +1603,7 @@ func main() {
 	fmt.Println("S2_NATIVE_SAME_KEY_DISTINCT_ACTOR_CANNOT_BORROW_ORIGINAL=PASS")
 
 	admin = verifyExecOutputs(ctx, admin, url, token, uuid)
+	verifyObservability(ctx, admin, uuid, true)
 	defer admin.Close()
 
 	stop := call(ctx, admin, "box_stop", map[string]any{"box_id": uuid,
@@ -1545,6 +1611,7 @@ func main() {
 	wait(ctx, admin, id(stop))
 	box = child(call(ctx, admin, "box_get", map[string]any{"box_id": uuid}), "box")
 	check(field(box, "native_state") == "Stopped", "native Box failed to stop")
+	verifyObservability(ctx, admin, uuid, false)
 	fmt.Println("S2_NATIVE_STOP=PASS")
 
 	// A prior completed stop must not permanently lock the same UUID.
