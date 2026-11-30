@@ -1,6 +1,6 @@
 # v1 environment, persistent volume and observability expansion
 
-Status: P0 complete; P1 implemented and accepted for the demonstrated scope at product source 897744ed91591cc822046f470e680cce4e522f8d. P2 R0.1 completed; R0.2 native experiment prepared, execution pending. P2–P5 remain development plans; no release or merge implied.
+Status: P0 complete; P1 implemented and accepted for the demonstrated scope at product source 897744ed91591cc822046f470e680cce4e522f8d. P2 R0.1 completed; R0.2 native experiment pending; native image/rebuild implementation foundation prepared. P2–P5 remain development plans; no release or merge implied.
 Baseline: v1 at 086d650d4c9f9d6c8d36b3dde5779ee276100944; Incus Go SDK v7.7.0; MCP Go SDK v1.8.0; 25 public tools; Schema 8.
 
 ## Intent
@@ -281,3 +281,9 @@ Static research findings from tagged v7.7.0 SDK/server:
 - Existing `admitScopedCreate` and `native.Reader.create` are the correct fresh network lifecycle seam; existing `AdmitScoped` has name/UUID claims, but its explicit lifecycle dependency guard currently lists only start/stop/update/delete. Rebuild needs the equivalent transaction guard, durable pinned image intent and recovery handling. Image ownership must be independent of Box lifetime; use a durable ledger, not native aliases or all cached images.
 
 R0.2 research script `scripts/pr204_p2_native_research.go` is wired into the existing N2 scoped-s2-native job after its ordinary native/foreign verification. It uses the restricted service user, exact project, ordinary pinned Go SDK, stopped quarantined disposable instances, a unique root-file marker, direct copy, private publish, image-based clean create, rebuild to baseline image, and exact cleanup. The test is native-only research, not public MCP acceptance. A failure records its real stage and retains uncertain fixtures for disposable runner retirement. No P2 product API or schema change is claimed by this commit. No additional workflow.
+
+### P2 native implementation foundation (candidate)
+
+The native layer now has typed private image publication/observation/deletion, owned image identity and fingerprint verification, internal owned-image input to the existing fresh scoped create path, and pinned local/owned-image rebuild dispatch with exact original receipt and a secret-free digest of retained configuration/devices. Focused tests cover receipt identity, private publication marker, pinned image references and retained policy digest. Native rebuild backend v7.7 explicitly refuses deletion of a root storage volume with snapshots; it also refreshes OCI-derived config, so those distinct semantics are not silently treated as ordinary image rebuild. Source and installed acceptance of these helpers remain pending.
+
+This is deliberately not a public Tool or owned-image ledger yet. Next integrate atomic image ownership and consumer claims with schema 9, durable clone orchestration and rebuild operation/recovery, then expose the selected MCP contract and run installed native acceptance. Do not allow a native property or fingerprint alone to become an MCP ownership credential. Artifact-based image import and snapshot-source extension are coordinated with P4. No P2 completion claim.

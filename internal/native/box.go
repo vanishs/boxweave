@@ -44,6 +44,7 @@ type InstanceAction struct {
 	MemoryMiB   int64
 	DiskGiB     int64
 	Image       string
+	OwnedImage  *OwnedImageIdentity // Internal, from the durable owned-image ledger only.
 	Nesting     bool
 	Internet    bool
 	Options     InstanceOptions
@@ -363,9 +364,21 @@ func (r Reader) create(ctx context.Context, a InstanceAction, reserve ReserveCre
 	}
 	// An empty image means: reuse an operator-managed local default if
 	// present; otherwise use the official Incus image catalog at Create time.
-	source, err := resolveInstanceImage(c, a.Image)
-	if err != nil {
-		return "", err
+	var source api.InstanceSource
+	if a.OwnedImage != nil {
+		if a.Image != "" {
+			return "", ErrNativeUnsupported
+		}
+		image, e := resolveOwnedImage(c, r.Project, *a.OwnedImage)
+		if e != nil {
+			return "", e
+		}
+		source = api.InstanceSource{Type: "image", Fingerprint: image.Fingerprint}
+	} else {
+		source, err = resolveInstanceImage(c, a.Image)
+		if err != nil {
+			return "", err
+		}
 	}
 	if _, _, err := c.GetInstance(a.Name); err == nil {
 		return "", ErrNotOwned
