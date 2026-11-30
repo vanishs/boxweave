@@ -45,7 +45,7 @@ func (s *Service) registerArtifactTools(server *mcp.Server) {
 }
 
 func (s *Service) applyArtifact(ctx context.Context, req *mcp.CallToolRequest, in artifactApplyInput) (*mcp.CallToolResult, state.Receipt, error) {
-	p, err := s.requestPrincipal(req)
+	_, err := s.requestPrincipal(req)
 	if err != nil {
 		return nil, state.Receipt{}, err
 	}

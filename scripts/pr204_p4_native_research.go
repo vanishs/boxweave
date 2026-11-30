@@ -83,7 +83,7 @@ func checkMarker(c incus.InstanceServer, name, marker string) {
 
 // Export is confined to one temporary file with a hard byte budget.
 type cappedFile struct {
-	*os.File
+	file *os.File
 	written int64
 }
 
@@ -92,9 +92,13 @@ func (f *cappedFile) Write(p []byte) (int, error) {
 	if int64(len(p)) > capBytes-f.written {
 		return 0, fmt.Errorf("research backup byte budget exceeded")
 	}
-	n, err := f.File.Write(p)
+	n, err := f.file.Write(p)
 	f.written += int64(n)
 	return n, err
+}
+
+func (f *cappedFile) Seek(offset int64, whence int) (int64, error) {
+	return f.file.Seek(offset, whence)
 }
 
 // Inspect only archive metadata and path presence; never extract archive entries.
@@ -209,7 +213,7 @@ func main() {
 	must(err)
 	defer f.Close()
 	defer os.Remove(f.Name())
-	writer := &cappedFile{File: f}
+	writer := &cappedFile{file: f}
 	reply, err := c.GetInstanceBackupFile(source, backup, &incus.BackupFileRequest{BackupFile: writer})
 	must(err)
 	require(reply != nil && reply.Size == writer.written && reply.Size > 0, "backup export size mismatch")
