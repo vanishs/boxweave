@@ -34,3 +34,7 @@ Fault tests are manual isolated-lab evidence, not unconditional privileged CI te
 - Initial fresh installed create c940a9925b9fde8a77c111c29bf7cda1 FAILED before native dispatch because public Ubuntu image was copied into default rather than user-1001. Correct target Project and verified local alias, then new verified creates 96f4c1000dce10b438fe58e622ce908a and f92bf4d7e0c56e60846d531df3cb9527. Both successful product fixtures retained: supplemental 8 MiB copy plus cleanup submission was blocked by tool safety check, no Operation receipt returned; do not retry through another route or claim cleanup. No additional large real-copy observation beyond 320 KiB; previous bounded streaming and protocol tests remain valid for their own scope.
 
 Disposition: three owner-requested actual functional acceptance items PASS within the stated evidence scope. Fresh install and installed MCP restart also PASS. No final exact correction-head CI result yet; overall formal P4 R5/merge/release not claimed. No public exposure, no existing Schema 7 migration or reset.
+
+### R5 CI closure
+
+Exact product evidence head f22b4b01ebf07cf6bcd38e2888b6f5eea7826ffc: all six workflows PASS (S1 46337134391, quality 46337134379, candidate 46337134525, nested 46337134380, N2 46337134396, S2 46337134381). Supported P4 R5 CI condition closed; no additional 8 MiB real-copy, cleanup or release claim. Subsequent P5 corrections receive changed-scope verification.

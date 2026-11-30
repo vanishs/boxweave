@@ -3,6 +3,7 @@ package native
 import (
 	"context"
 	"errors"
+	"fmt"
 	"github.com/pkg/sftp"
 	"io"
 	"os"
@@ -10,7 +11,7 @@ import (
 
 // Caller must hold both exact owned Box claims and a durable original.
 // Any failure after exclusive open may have left a destination file.
-func (r Reader) CopyGuestFile(ctx context.Context, sn, su, sp, tn, tu, tp string) (GuestTransferObservation, error) {
+func (r Reader) CopyGuestFile(ctx context.Context, sn, su, sp, tn, tu, tp string, authorize func() error) (GuestTransferObservation, error) {
 	var out GuestTransferObservation
 	if !SafeGuestFilePath(sp) || !SafeGuestFilePath(tp) || (su == tu && sn != tn) {
 		return out, ErrGuestFilePreDispatchDenied
@@ -54,12 +55,12 @@ func (r Reader) CopyGuestFile(ctx context.Context, sn, su, sp, tn, tu, tp string
 			return ErrUnverified
 		}
 		return vs()
-	}, vt)
+	}, vt, authorize)
 }
 
 // Optional expected digest is for an already verified stage stream.
 // Never overwrite, rename, or remove a partially written target.
-func publishGuestObserved(ctx context.Context, c *sftp.Client, p string, size int64, src io.Reader, expected string, vs, vt func() error) (GuestTransferObservation, error) {
+func publishGuestObserved(ctx context.Context, c *sftp.Client, p string, size int64, src io.Reader, expected string, vs, vt, authorize func() error) (GuestTransferObservation, error) {
 	var out GuestTransferObservation
 	if size < 0 || size > MaxGuestTransferBytes {
 		return out, ErrGuestFilePreDispatchDenied
@@ -71,6 +72,17 @@ func publishGuestObserved(ctx context.Context, c *sftp.Client, p string, size in
 		return out, ErrGuestFilePreDispatchDenied
 	}
 	if vs() != nil || vt() != nil || ctx.Err() != nil {
+		return out, ErrGuestFilePreDispatchDenied
+	}
+	// All setup above is read-only. Reauthenticate immediately before
+	// exclusive open; never reclassify a later effect as pre-dispatch.
+	if authorize == nil {
+		return out, ErrGuestFilePreDispatchDenied
+	}
+	if e := authorize(); e != nil {
+		return out, fmt.Errorf("%w: %w", ErrGuestFilePreDispatchDenied, e)
+	}
+	if ctx.Err() != nil {
 		return out, ErrGuestFilePreDispatchDenied
 	}
 	dst, e := c.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
@@ -104,7 +116,7 @@ func publishGuestObserved(ctx context.Context, c *sftp.Client, p string, size in
 
 // PublishGuestTransfer is internal: the caller holds a durable destination
 // claim and has independently verified the entire private source stage.
-func (r Reader) PublishGuestTransfer(ctx context.Context, name, uuid, p string, src io.Reader, size int64, expected string) error {
+func (r Reader) PublishGuestTransfer(ctx context.Context, name, uuid, p string, src io.Reader, size int64, expected string, authorize func() error) error {
 	if !SafeGuestFilePath(p) || src == nil || len(expected) != 64 || size < 0 || size > MaxGuestTransferBytes {
 		return ErrGuestFilePreDispatchDenied
 	}
@@ -115,6 +127,6 @@ func (r Reader) PublishGuestTransfer(ctx context.Context, name, uuid, p string, 
 		return ErrGuestFilePreDispatchDenied
 	}
 	defer cleanup()
-	_, e = publishGuestObserved(ctx, c, p, size, src, expected, ctx.Err, verify)
+	_, e = publishGuestObserved(ctx, c, p, size, src, expected, ctx.Err, verify, authorize)
 	return e
 }

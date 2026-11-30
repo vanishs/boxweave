@@ -27,6 +27,9 @@ type fileTransferInput struct {
 }
 
 func transferNativeError(e error) error {
+	if errors.Is(e, native.ErrGuestFilePreDispatchDenied) && errors.Is(e, state.ErrRevoked) {
+		return state.PreDispatchError{Class: "AUTH_REVOKED_BEFORE_DISPATCH"}
+	}
 	if errors.Is(e, native.ErrGuestFileExists) {
 		return state.PreDispatchError{Class: "SFTP_EXCLUSIVE_TARGET_EXISTS"}
 	}
@@ -51,14 +54,10 @@ func (s *Service) registerFileTransfer(server *mcp.Server) {
 				return nil, state.Receipt{}, state.ErrInvalid
 			}
 			data, e = base64.StdEncoding.Strict().DecodeString(in.ContentBase64)
-			h := sha256.Sum256(data)
-			if e != nil || len(data) == 0 || int64(len(data)) > state.TransferChunkBytes || hex.EncodeToString(h[:]) != r.SHA256 {
+			if e != nil || len(data) == 0 || int64(len(data)) > state.TransferChunkBytes {
 				return nil, state.Receipt{}, state.ErrInvalid
 			}
 			r.Size = int64(len(data))
-		}
-		if in.Mode == "copy" && !validWorkflowPath(in.Source.Path) || (in.Mode == "copy" || in.Mode == "begin") && !validWorkflowPath(in.Destination.Path) {
-			return nil, state.Receipt{}, state.ErrInvalid
 		}
 		work, agent, e := boundedWorkLabels(req, in.WorkRef, in.AgentRef)
 		if e != nil {
@@ -69,55 +68,86 @@ func (s *Service) registerFileTransfer(server *mcp.Server) {
 			return nil, state.Receipt{}, e
 		}
 		a := state.Admission{Layer: p.Layer, ActorID: p.ActorID, TokenID: p.TokenID, Key: in.IdempotencyKey, WorkRef: work, AgentRef: agent, RequestID: tracking}
-		old, duplicate, e := s.Store.ReplayFileTransfer(ctx, a, r)
-		if e != nil {
-			return nil, state.Receipt{}, e
+		rec, e := s.submitFileTransfer(ctx, p, a, r, data)
+		if rec.ID == "" {
+			return nil, rec, e
 		}
-		if duplicate {
-			return &mcp.CallToolResult{}, old, nil
-		}
-		var src, dst state.OwnedBox
-		if r.Mode == "copy" || r.Mode == "begin" {
-			dst, e = s.readOwned(ctx, req, r.Destination.BoxID)
-			if e != nil {
-				return nil, state.Receipt{}, e
-			}
-			if r.Mode == "copy" {
-				src, e = s.readOwned(ctx, req, r.Source.BoxID)
-				if e != nil {
-					return nil, state.Receipt{}, e
-				}
-			}
-		} else {
-			original, e := s.Store.TransferDestination(ctx, p.Layer, r.TransferID)
-			if e != nil {
-				return nil, state.Receipt{}, e
-			}
-			dst, e = s.readOwned(ctx, req, original.UUID)
-			if e != nil {
-				return nil, state.Receipt{}, e
-			}
-			if dst != original {
-				return nil, state.Receipt{}, state.ErrState
-			}
-		}
-		rec, e := s.Store.AdmitFileTransfer(ctx, a, r, src, dst)
-		if e != nil {
-			return nil, state.Receipt{}, e
-		}
-		if rec.Duplicate {
-			return &mcp.CallToolResult{}, rec, nil
-		}
-		copyEffect := func(ctx context.Context, src state.OwnedBox, sref state.TransferRef, dst state.OwnedBox, dref state.TransferRef) (int64, string, error) {
-			result, e := s.Native.CopyGuestFile(ctx, src.Name, src.UUID, sref.Path, dst.Name, dst.UUID, dref.Path)
-			return result.Bytes, result.SHA256, transferNativeError(e)
-		}
-		publishEffect := func(ctx context.Context, dst state.OwnedBox, dref state.TransferRef, reader io.Reader, size int64, hash string) error {
-			return transferNativeError(s.Native.PublishGuestTransfer(ctx, dst.Name, dst.UUID, dref.Path, reader, size, hash))
-		}
-		if e = s.worker().SubmitFileTransfer(rec.ID, data, copyEffect, publishEffect); e != nil {
-			return &mcp.CallToolResult{}, rec, errors.Join(e, state.ErrState)
-		}
-		return &mcp.CallToolResult{}, rec, nil
+		return &mcp.CallToolResult{}, rec, e
 	})
+}
+
+// submitFileTransfer is the application boundary for a trusted principal and
+// decoded bounded bytes. It does not depend on the MCP wire representation.
+func (s *Service) submitFileTransfer(ctx context.Context, p RequestPrincipal, a state.Admission, r state.TransferRequest, data []byte) (state.Receipt, error) {
+	if p.Layer != s.Native.Project || a.Layer != p.Layer || a.ActorID != p.ActorID || a.TokenID != p.TokenID {
+		return state.Receipt{}, state.ErrInvalid
+	}
+	if e := s.Store.RequireActiveTokenID(ctx, p.TokenID); e != nil {
+		return state.Receipt{}, e
+	}
+	if (r.Mode == "copy" && !validWorkflowPath(r.Source.Path)) ||
+		((r.Mode == "copy" || r.Mode == "begin") && !validWorkflowPath(r.Destination.Path)) {
+		return state.Receipt{}, state.ErrInvalid
+	}
+	if r.Mode == "chunk" {
+		if len(data) == 0 || int64(len(data)) > state.TransferChunkBytes || int64(len(data)) != r.Size {
+			return state.Receipt{}, state.ErrInvalid
+		}
+		h := sha256.Sum256(data)
+		if hex.EncodeToString(h[:]) != r.SHA256 {
+			return state.Receipt{}, state.ErrInvalid
+		}
+	} else if len(data) != 0 {
+		return state.Receipt{}, state.ErrInvalid
+	}
+	old, duplicate, e := s.Store.ReplayFileTransfer(ctx, a, r)
+	if e != nil {
+		return state.Receipt{}, e
+	}
+	if duplicate {
+		return old, nil
+	}
+	var src, dst state.OwnedBox
+	if r.Mode == "copy" || r.Mode == "begin" {
+		dst, e = s.readOwnedFor(ctx, p, r.Destination.BoxID)
+		if e != nil {
+			return state.Receipt{}, e
+		}
+		if r.Mode == "copy" {
+			src, e = s.readOwnedFor(ctx, p, r.Source.BoxID)
+			if e != nil {
+				return state.Receipt{}, e
+			}
+		}
+	} else {
+		original, e := s.Store.TransferDestination(ctx, p.Layer, r.TransferID)
+		if e != nil {
+			return state.Receipt{}, e
+		}
+		dst, e = s.readOwnedFor(ctx, p, original.UUID)
+		if e != nil {
+			return state.Receipt{}, e
+		}
+		if dst != original {
+			return state.Receipt{}, state.ErrState
+		}
+	}
+	rec, e := s.Store.AdmitFileTransfer(ctx, a, r, src, dst)
+	if e != nil {
+		return state.Receipt{}, e
+	}
+	if rec.Duplicate {
+		return rec, nil
+	}
+	copyEffect := func(ctx context.Context, src state.OwnedBox, sref state.TransferRef, dst state.OwnedBox, dref state.TransferRef) (int64, string, error) {
+		result, e := s.Native.CopyGuestFile(ctx, src.Name, src.UUID, sref.Path, dst.Name, dst.UUID, dref.Path, func() error { return s.Store.CheckFileTransferDispatch(ctx, rec.ID) })
+		return result.Bytes, result.SHA256, transferNativeError(e)
+	}
+	publishEffect := func(ctx context.Context, dst state.OwnedBox, dref state.TransferRef, reader io.Reader, size int64, hash string) error {
+		return transferNativeError(s.Native.PublishGuestTransfer(ctx, dst.Name, dst.UUID, dref.Path, reader, size, hash, func() error { return s.Store.CheckFileTransferDispatch(ctx, rec.ID) }))
+	}
+	if e = s.worker().SubmitFileTransfer(rec.ID, data, copyEffect, publishEffect); e != nil {
+		return rec, errors.Join(e, state.ErrState)
+	}
+	return rec, nil
 }

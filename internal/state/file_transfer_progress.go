@@ -13,7 +13,12 @@ type TransferRange struct {
 	Offset      int64  `json:"offset"`
 	Length      int64  `json:"length"`
 }
+type verifiedTransferRange struct {
+	Offset, Length int64
+	Hash           string
+}
 type transferPrefixResult struct {
+	Verified         []verifiedTransferRange
 	Prefix, Attempts int64
 	Pending          *TransferRange
 	PendingHash      string
@@ -21,6 +26,11 @@ type transferPrefixResult struct {
 }
 
 func transferPrefix(ctx context.Context, tx *sql.Tx, t transferRecord) (transferPrefixResult, error) {
+	return transferPrefixEvidence(ctx, tx, t, false)
+}
+
+// Capture hashes only for interrupted range recovery, not every status/admission.
+func transferPrefixEvidence(ctx context.Context, tx *sql.Tx, t transferRecord, capture bool) (transferPrefixResult, error) {
 	var p transferPrefixResult
 	rows, e := tx.QueryContext(ctx, `SELECT r.operation_id,r.byte_offset,r.byte_length,r.sha256,r.state,o.action,o.layer,o.box_uuid,o.incarnation,o.state,o.safe_intent FROM file_transfer_ranges r LEFT JOIN operations o ON o.id=r.operation_id WHERE r.begin_operation_id=? ORDER BY r.byte_offset,r.operation_id LIMIT ?`, t.ID, t.Attempts+1)
 	if e != nil {
@@ -43,6 +53,9 @@ func transferPrefix(ctx context.Context, tx *sql.Tx, t transferRecord) (transfer
 		case "VERIFIED":
 			if os != "SUCCEEDED" || r.Offset != p.Prefix || p.Pending != nil {
 				return transferPrefixResult{}, ErrState
+			}
+			if capture {
+				p.Verified = append(p.Verified, verifiedTransferRange{r.Offset, r.Length, hash})
 			}
 			p.Prefix += r.Length
 		case "PENDING":
@@ -70,6 +83,7 @@ type TransferFinal struct {
 type TransferProgress struct {
 	TransferID               string         `json:"transfer_id"`
 	State                    string         `json:"state"`
+	BlockedReason            string         `json:"blocked_reason,omitempty"`
 	TotalBytes               int64          `json:"total_bytes"`
 	VerifiedPrefixBytes      int64          `json:"verified_prefix_bytes"`
 	ChunkBytes               int64          `json:"chunk_bytes"`
@@ -125,7 +139,32 @@ func (s *Store) ReadTransferProgress(ctx context.Context, layer string, receipt 
 	if ownedErr != nil && !errors.Is(ownedErr, ErrNotFound) {
 		return nil, ownedErr
 	}
-	if ownedErr == nil && out.SnapshotMatchesOperation && t.State == "OPEN" && t.BeginState == "SUCCEEDED" && !t.Released && p.Pending == nil && now < t.Expires && p.Attempts < t.Attempts && p.Prefix < t.Total {
+	// A fixed vocabulary explains why no next range is offered. This is
+	// observation of durable state, not a permission or a native probe.
+	switch {
+	case !out.SnapshotMatchesOperation:
+		out.BlockedReason = "SNAPSHOT_MISMATCH"
+	case t.State == "UNKNOWN":
+		out.BlockedReason = "EFFECT_UNVERIFIED"
+	case t.Released:
+		out.BlockedReason = "STAGE_RELEASED"
+	case t.State == "FINALIZING":
+		out.BlockedReason = "FINAL_OPERATION_PENDING"
+	case t.State == "RESERVED":
+		out.BlockedReason = "STAGE_NOT_READY"
+	case t.State != "OPEN" || t.BeginState != "SUCCEEDED":
+		out.BlockedReason = "TRANSFER_NOT_OPEN"
+	case ownedErr != nil:
+		out.BlockedReason = "DESTINATION_NOT_OWNED"
+	case p.Pending != nil:
+		out.BlockedReason = "RANGE_PENDING"
+	case now >= t.Expires:
+		out.BlockedReason = "TRANSFER_EXPIRED"
+	case p.Prefix == t.Total:
+		out.BlockedReason = "AWAITING_COMMIT"
+	case p.Attempts >= t.Attempts:
+		out.BlockedReason = "RANGE_ATTEMPTS_EXHAUSTED"
+	default:
 		out.NextRange = &TransferRange{Offset: p.Prefix, Length: min(t.Chunk, t.Total-p.Prefix)}
 	}
 	return out, tx.Commit()

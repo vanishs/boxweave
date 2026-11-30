@@ -32,15 +32,19 @@ func TestTransferExclusiveProtocol(t *testing.T) {
 	verify := func() error { return nil }
 	p := filepath.Join(dir, "new")
 	payload := bytes.Repeat([]byte{7, 8, 9}, 128<<10)
-	got, e := publishGuestObserved(ctx, c, p, int64(len(payload)), bytes.NewReader(payload), "", verify, verify)
-	if e != nil || got.Bytes != int64(len(payload)) {
+	authorized := 0
+	got, e := publishGuestObserved(ctx, c, p, int64(len(payload)), bytes.NewReader(payload), "", verify, verify, func() error {
+		authorized++
+		return nil
+	})
+	if e != nil || got.Bytes != int64(len(payload)) || authorized != 1 {
 		t.Fatalf("publish %+v %v", got, e)
 	}
 	data, e := os.ReadFile(p)
 	if e != nil || !bytes.Equal(data, payload) {
 		t.Fatal("independent readback mismatch")
 	}
-	if _, e = publishGuestObserved(ctx, c, p, 1, bytes.NewReader([]byte{1}), "", verify, verify); !errors.Is(e, ErrGuestFileExists) {
+	if _, e = publishGuestObserved(ctx, c, p, 1, bytes.NewReader([]byte{1}), "", verify, verify, verify); !errors.Is(e, ErrGuestFileExists) {
 		t.Fatal(e)
 	}
 	data, e = os.ReadFile(p)
@@ -49,14 +53,30 @@ func TestTransferExclusiveProtocol(t *testing.T) {
 	}
 	missing := filepath.Join(dir, "missing")
 	deny := func() error { return ErrUnverified }
-	if _, e = publishGuestObserved(ctx, c, missing, 1, bytes.NewReader([]byte{1}), "", deny, verify); !errors.Is(e, ErrGuestFilePreDispatchDenied) {
+	if _, e = publishGuestObserved(ctx, c, missing, 1, bytes.NewReader([]byte{1}), "", deny, verify, verify); !errors.Is(e, ErrGuestFilePreDispatchDenied) {
 		t.Fatal(e)
 	}
 	if _, e = os.Lstat(missing); !errors.Is(e, os.ErrNotExist) {
 		t.Fatal("preflight effect")
 	}
+	denied := filepath.Join(dir, "auth-denied")
+	revoked := errors.New("fixture credential revoked")
+	if _, e = publishGuestObserved(ctx, c, denied, 1, bytes.NewReader([]byte{1}), "", verify, verify, func() error {
+		return revoked
+	}); !errors.Is(e, ErrGuestFilePreDispatchDenied) || !errors.Is(e, revoked) {
+		t.Fatal("lost pre-dispatch authorization refusal", e)
+	}
+	if _, e = os.Lstat(denied); !errors.Is(e, os.ErrNotExist) {
+		t.Fatal("denied authorization created target", e)
+	}
+	if _, e = publishGuestObserved(ctx, c, denied, 1, bytes.NewReader([]byte{1}), "", verify, verify, nil); !errors.Is(e, ErrGuestFilePreDispatchDenied) {
+		t.Fatal("missing fence accepted", e)
+	}
+	if _, e = os.Lstat(denied); !errors.Is(e, os.ErrNotExist) {
+		t.Fatal("missing fence created target", e)
+	}
 	partial := filepath.Join(dir, "partial")
-	if _, e = publishGuestObserved(ctx, c, partial, 2, bytes.NewReader([]byte{1}), "", verify, verify); !errors.Is(e, ErrUnverified) {
+	if _, e = publishGuestObserved(ctx, c, partial, 2, bytes.NewReader([]byte{1}), "", verify, verify, verify); !errors.Is(e, ErrUnverified) {
 		t.Fatal(e)
 	}
 	if _, e = os.Lstat(partial); e != nil {

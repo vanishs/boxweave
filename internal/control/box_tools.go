@@ -260,7 +260,15 @@ func (s *Service) readOwnedLedgerFor(ctx context.Context, principal RequestPrinc
 }
 
 func (s *Service) readOwned(ctx context.Context, req *mcp.CallToolRequest, uuid string) (state.OwnedBox, error) {
-	box, err := s.readOwnedLedger(ctx, req, uuid)
+	principal, err := s.requestPrincipal(req)
+	if err != nil {
+		return state.OwnedBox{}, err
+	}
+	return s.readOwnedFor(ctx, principal, uuid)
+}
+
+func (s *Service) readOwnedFor(ctx context.Context, principal RequestPrincipal, uuid string) (state.OwnedBox, error) {
+	box, err := s.readOwnedLedgerFor(ctx, principal, uuid)
 	if err != nil {
 		return box, err
 	}

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
+	"slices"
 	"time"
 )
 
@@ -47,7 +48,7 @@ func (s *Store) recoverTransferRange(ctx context.Context, id, layer string) erro
 		tx.Rollback()
 		return e
 	}
-	p, e := transferPrefix(ctx, tx, t)
+	p, e := transferPrefixEvidence(ctx, tx, t, true)
 	tx.Rollback()
 	if e != nil {
 		return e
@@ -74,6 +75,12 @@ func (s *Store) recoverTransferRange(ctx context.Context, id, layer string) erro
 	r := *p.Pending
 	if r.Length <= 0 || r.Length > TransferChunkBytes {
 		return ErrState
+	}
+	// Only interrupted originals need this bounded re-observation. A
+	// pending range may match even if earlier bytes were lost/corrupted.
+	// Never restore OPEN with an unverified previously confirmed prefix.
+	if !verifyRecoveredTransferPrefix(ctx, f, p) {
+		return nil
 	}
 	next, rangeState, reason := "FAILED", "FAILED_NO_EFFECT", "FILE_RANGE_RESTART_NO_EFFECT_VERIFIED"
 	if info.Size() == r.Offset+r.Length {
@@ -106,11 +113,11 @@ func (s *Store) recoverTransferRange(ctx context.Context, id, layer string) erro
 	if e != nil {
 		return e
 	}
-	cp, e := transferPrefix(ctx, tx, current)
+	cp, e := transferPrefixEvidence(ctx, tx, current, true)
 	if e != nil {
 		return e
 	}
-	if current.State != "UNKNOWN" || current.Identity != t.Identity || cp.Pending == nil || *cp.Pending != r || cp.PendingState != "UNKNOWN" || cp.PendingHash != p.PendingHash || cp.Prefix != p.Prefix {
+	if current.State != "UNKNOWN" || current.Identity != t.Identity || cp.Pending == nil || *cp.Pending != r || cp.PendingState != "UNKNOWN" || cp.PendingHash != p.PendingHash || cp.Prefix != p.Prefix || !slices.Equal(cp.Verified, p.Verified) {
 		return ErrState
 	}
 	if e = oneTransferRow(tx.ExecContext(ctx, "UPDATE file_transfer_ranges SET state=? WHERE operation_id=? AND state='PENDING'", rangeState, r.OperationID)); e != nil {
@@ -131,4 +138,26 @@ func (s *Store) recoverTransferRange(ctx context.Context, id, layer string) erro
 		return e
 	}
 	return tx.Commit()
+}
+
+// The private stage is bounded by the persisted transfer plan. Re-read one
+// range at a time, with one bounded buffer, under startup's exclusive lock.
+func verifyRecoveredTransferPrefix(ctx context.Context, f *os.File, p transferPrefixResult) bool {
+	if p.Prefix == 0 {
+		return len(p.Verified) == 0
+	}
+	buf := make([]byte, TransferChunkBytes)
+	var offset int64
+	for _, r := range p.Verified {
+		if ctx.Err() != nil || r.Offset != offset || r.Length <= 0 || r.Length > int64(len(buf)) || r.Length > p.Prefix-offset {
+			return false
+		}
+		data := buf[:r.Length]
+		n, e := f.ReadAt(data, r.Offset)
+		if e != nil || int64(n) != r.Length || hashTransferBytes(data) != r.Hash {
+			return false
+		}
+		offset += r.Length
+	}
+	return offset == p.Prefix && ctx.Err() == nil
 }

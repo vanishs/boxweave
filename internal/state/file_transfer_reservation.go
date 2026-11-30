@@ -30,7 +30,7 @@ func readTransfer(ctx context.Context, q credentialRowQuery, layer, id string) (
 	if e != nil {
 		return t, e
 	}
-	if json.Unmarshal(raw, &t.Original) != nil || t.Original.Request.Mode != "begin" || !t.Original.Request.valid() || t.Original.Destination.Project != layer || t.Original.Destination.UUID != box || t.Original.Destination.Incarnation != incarnation || t.Original.Destination.UUID != t.Original.Request.Destination.BoxID || t.Total != t.Original.Request.Size || t.Hash != t.Original.Request.SHA256 || t.Chunk <= 0 || t.Chunk > TransferChunkBytes || t.Attempts <= 0 || t.Attempts > TransferMaxAttempts {
+	if json.Unmarshal(raw, &t.Original) != nil || t.Original.Request.Mode != "begin" || !t.Original.Request.valid() || t.Original.Destination.Project != layer || t.Original.Destination.UUID != box || t.Original.Destination.Incarnation != incarnation || t.Original.Destination.UUID != t.Original.Request.Destination.BoxID || t.Total != t.Original.Request.Size || t.Hash != t.Original.Request.SHA256 || !validTransferPlan(t.Total, t.Chunk, t.Attempts) {
 		return transferRecord{}, ErrState
 	}
 	return t, nil
@@ -69,6 +69,9 @@ func stageTransferAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, id s
 		return verifyTransferOwnedTx(ctx, tx, i.Source)
 	}
 	if r.Mode == "begin" {
+		if !validTransferPlan(r.Size, TransferChunkBytes, TransferMaxAttempts) {
+			return ErrInvalid
+		}
 		var n, reserved int64
 		e := tx.QueryRowContext(ctx, "SELECT count(*),coalesce(sum(total_bytes),0) FROM file_transfers WHERE stage_released=0").Scan(&n, &reserved)
 		if e != nil {

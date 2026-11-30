@@ -69,3 +69,25 @@ No production implementation or speculative framework was added in this research
 ## Reproducibility and limitations
 
 Upstream/SDK inventory original `21da89e272aeb2f2550b83721fec6957` exit 0. First draft/SDK scan `a16ebcba5929a696cadf5c237241dd67` exited 2 because the SDK root had no extensions directory; corrected inspection `a92066ff89a54594756872ee6539f4ae` exited 0. Exact draft/route review `6e5db2a4fd7e4b361859b1df60f4fc90` exit 0. Go experiments and sources above are isolated evidence, not new installed-native acceptance or proof of model-token savings. No arbitrary host networking, real external connector configuration, database migration, or published extension. The next task must judge any proposed correction against its actual current code; research recommendations are not binding new product requirements.
+
+## Consolidated correction and acceptance
+
+All six owner-authorized follow-ups addressed together, without enabling Files or changing Schema 8, the 25-tool catalog, wire modes or SDK dependencies.
+
+| Group | Disposition |
+| --- | --- |
+| Transfer contract and core | Optional bounded blocked_reason; typed submitFileTransfer uses verified principal and bounded decoded bytes, independent of MCP parameters. Preserve original replay, schema, digest and ownership fences. |
+| Chunk plan | Validate total/chunk/attempt feasibility before reserve and on persisted plan read. Smaller pinned policy and exhaustion tested. Keep 64 KiB wire quantum pending actual external client evidence; 64 MiB requires 1024 ranges at 64 KiB or 4096 at 16 KiB. |
+| Authorization | Original Actor/token and exact owned identity rechecked after stage verification and at native exclusive open. Refusal before open settles no effect; revocation after dispatch does not undo it. Not an atomic SQLite/Incus transaction. |
+| Recovery | Startup interrupted pending-range recovery re-reads previous verified prefix against persisted hashes using one bounded buffer. Corruption retains UNKNOWN/reservation. No normal status/chunk disk scan; full commit still verifies digest. |
+| Documentation | P3 be15a84 and P4 f22b4b0 six-workflow PASS reconciled. Preview and native scope caveats retained. |
+
+Focused State 55dba62be5feb7ed91d6b4732f412d55 and 35d983ff8aee9b9975d106732993966b exit 0: bounds, blocked reason, stale identity, exhausted attempts, intact/corrupt/no-effect prefix, revoke/expiry before and after dispatch. SDK HTTP/SQLite original progress, replay and invalid bytes refusal 156c6a1d1302dffee44670b55a9c292c exit 0. Real SFTP protocol authorization refusal without target creation, exclusive publication and failure 832ce9769a40f2f218975750218f93b0 exit 0. Full Go race-short 11 packages, vet, build, tidy-diff, module verify, format/diff check 67daa693634d1ba2836d3eb8817b2ab3 exit 0 (State 174.366s, Control 41.582s, Native 1.570s). Timing and corruption cases are isolated fixture evidence, not an actual live revoke race.
+
+### Actual restricted Incus candidate acceptance
+
+Reused authorized lab 994ff9bd-ba1e-45ca-b78c-404b2c51082f, restricted user-1001 Project and exact stopped P4 fixtures. No new Box, public exposure or prior denied 8 MiB copy/cleanup retry. Source build tree 1bcbd0af90eddacff0ca103063c4239fff47741d, binary SHA256 092887f5fea9b2672e02d65f39b307c76448edc2562f12dcb1fd1731a2486a87; build original 4c2c30f9c259e7a900eeeefcbe82609e exit 0. Temporary runtime-only systemd override retained service confinement and ledger; original executable restored and temporary credential revoked. First attempt 3d5c3fd9f3f9998901c2d296dd1264d1 exit 1: local group name mismatch before token/service changes, corrected using service primary GID.
+
+Official MCP client/native SDK witness 65be9220d2026c00d7cc1ed6908df9a0 exit 0, [source](native-filesystem-p5/correction-native-witness.go.txt). Exact candidate identity, Schema 8, 25 Tools; begin 89b7fa1143969ea8907b9cf282a0b18e, chunks 542f27fd2a8ace2c8a10230306d3084f and 5495a034d0cc5c914c587ea146ceec89 (65536+8 bytes, same-key replay), AWAITING_COMMIT, commit 16d147cf5d41b437d81c625e4bd3748c, cross-Box copy 4a775820caa80a4d24e8ae792d2bc3f0 all SUCCEEDED. Independent native readbacks both 65544 bytes, SHA256 bd5bf27ff7e3bb41fb953f72d8326dc60307fde2f15f32c6d3ab2897d6551c59. Original service restored; witness files retained. Changed-scope native PASS, not a new fresh install, physical disk test or live revocation race.
+
+Disposition: six correction items source/functional acceptance PASS within scope. New exact publication-head CI remains separate. No actual external Files negotiation, adapter, merge or release. P6 remains user-directed.

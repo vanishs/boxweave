@@ -26,6 +26,53 @@ func (s *Store) transferOriginalForWorker(ctx context.Context, id string) (trans
 	return i, nil
 }
 
+// CheckFileTransferDispatch is a read-only fence immediately before the
+// first native mutation. Claim protects the original; this rechecks the
+// exact credential after potentially slow stage verification/native setup.
+// Once dispatched, later revocation cannot undo the effect.
+func (s *Store) CheckFileTransferDispatch(ctx context.Context, id string) error {
+	tx, e := s.db.BeginTx(ctx, nil)
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback()
+	var actor, token, layer, box, inc string
+	var raw []byte
+	e = tx.QueryRowContext(ctx, "SELECT actor_id,token_id,layer,box_uuid,incarnation,safe_intent FROM operations WHERE id=? AND action='box_file_transfer' AND state='DISPATCHING' AND native_operation_id=''", id).Scan(&actor, &token, &layer, &box, &inc, &raw)
+	if e != nil {
+		return e
+	}
+	var i transferOriginal
+	if json.Unmarshal(raw, &i) != nil || !i.Request.valid() ||
+		(i.Request.Mode != "copy" && i.Request.Mode != "commit") ||
+		i.Destination.Project != layer || i.Destination.UUID != box || i.Destination.Incarnation != inc {
+		return ErrState
+	}
+	active, e := activeCredentialForActor(ctx, tx, actor, token)
+	if e != nil {
+		return e
+	}
+	if !active {
+		return ErrRevoked
+	}
+	if e = verifyTransferOwnedTx(ctx, tx, i.Destination); e != nil {
+		return e
+	}
+	if i.Request.Mode == "copy" {
+		if e = verifyTransferOwnedTx(ctx, tx, i.Source); e != nil {
+			return e
+		}
+	}
+	return tx.Commit()
+}
+
+func transferDispatchDenied(e error) error {
+	if errors.Is(e, ErrRevoked) {
+		return PreDispatchError{Class: "AUTH_REVOKED_BEFORE_DISPATCH"}
+	}
+	return PreDispatchError{Class: "FILE_TRANSFER_DISPATCH_FENCE_DENIED"}
+}
+
 // The transient closure contains at most one bounded chunk. It cannot
 // reconstitute an old request after a restart; Recover settles originals.
 func (w Worker) SubmitFileTransfer(id string, data []byte, copyEffect TransferCopyEffect, publishEffect TransferPublishEffect) error {
@@ -90,6 +137,10 @@ func (w Worker) SubmitFileTransfer(id string, data []byte, copyEffect TransferCo
 		case "copy":
 			var size int64
 			var hash string
+			if e = s.CheckFileTransferDispatch(ctx, id); e != nil {
+				e = transferDispatchDenied(e)
+				break
+			}
 			size, hash, e = copyEffect(ctx, i.Source, r.Source, i.Destination, r.Destination)
 			if e == nil {
 				if size < 0 || size > TransferMaxBytes || !validTransferHex(hash, 64) {
@@ -118,7 +169,11 @@ func (w Worker) SubmitFileTransfer(id string, data []byte, copyEffect TransferCo
 			var f *os.File
 			f, e = s.verifyTransferStage(ctx, t.StageID, t.Identity, t.Total, t.Hash)
 			if e == nil {
-				e = publishEffect(ctx, i.Destination, t.Original.Request.Destination, f, t.Total, t.Hash)
+				if e = s.CheckFileTransferDispatch(ctx, id); e != nil {
+					e = transferDispatchDenied(e)
+				} else {
+					e = publishEffect(ctx, i.Destination, t.Original.Request.Destination, f, t.Total, t.Hash)
+				}
 				_ = f.Close()
 			}
 		case "abort":
