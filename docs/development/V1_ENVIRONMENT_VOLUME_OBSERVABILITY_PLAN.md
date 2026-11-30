@@ -1,6 +1,6 @@
 # v1 environment, persistent volume and observability expansion
 
-Status: P0 source/design review completed; P1 can start. Native compatibility probes are pending in the relevant delivery blocks; not an implemented or released contract.
+Status: P0 source/design review completed; P1 implementation candidate prepared, test and native acceptance pending. Native compatibility probes are pending in the relevant delivery blocks; not an implemented or released contract.
 Baseline: v1 at 086d650d4c9f9d6c8d36b3dde5779ee276100944; Incus Go SDK v7.7.0; MCP Go SDK v1.8.0; 25 public tools; Schema 8.
 
 ## Intent
@@ -232,3 +232,11 @@ No blanket guarantee of application consistency for a running source. Initially 
 P0 design review is complete; no owner decision is required to begin independent P1 work. The 37-tool count and Schema 9 are working choices rather than a fixed owner-approved public catalog. Preserve the approved 25-tool current runtime until implementation scope is reviewed. P1 can begin R0.1/R0.2 for scoped log reads and structured metrics, then implement and test them without schema or artifact work. P2 compares native copy versus image fallback using safe target configuration and records fidelity; P3 proves independent custom volume lifecycle; P4 builds shared artifact staging plus snapshot/backup/import, and tests restore/import native semantics. If an implementation result suggests a simpler tool count or sequencing, update this document rather than adding policy gates.
 
 Native compatibility tests outstanding: exact 7.7 restricted project/driver with actual candidate, publish/clone/rebuild, disk-only restore and config retention, portable backup/export/import, volume attach/detach/data persistence/quota, log and metric scope. These are feature-specific research and verification tasks, not a global P1 entry barrier; begin the relevant probes in each block's R0.2. P5 integrates the implemented workflows and reports remaining native/CI evidence. No arbitrary host changes or release are included in P0.
+
+## P1 implementation and R0 evidence (2026-11-30)
+
+R0.1: inspected v7.7.0 SDK GetInstanceLogfiles/GetInstanceLogfile/GetInstanceConsoleLog and native server handlers. Console GET reads the ringbuffer without clearing it; stopped console may be empty. Instance log paths are native names, not guest paths; Exec output is separate. InstanceFull supports exact identity in one response, so no project-wide Prometheus scrape is needed for the first metrics view.
+
+R0.2: connected runtime reported RC17, commit 60f18d7d4aaa05845c4f501bfca9a2574c4908f9, schema 8, Incus 7.7, btrfs, tracking 6334cd0adc77c71efcf5140701ddcb05. Disposable Box creation succeeded (operation 7abe91639bcf5c79c5064f18e8e0b8e2). Running native detail (tracking f004b81803d27375be517735effe7197) returned CPU, memory, disk, network and process counters. Stopped native detail (tracking 25765fdbe77f677a54a0ff714728153a) still returned root disk usage with zero runtime counters. An absent UUID returned BOX_NOT_FOUND_OR_NOT_OWNED. These are baseline observations, not candidate acceptance. Guest compiler setup timed out (operation ebbe4ed6c2a4771d499c1e3f7604467b, exit 124); no native log probes or candidate test PASS yet.
+
+Implementation choices: add one read-only tool box_log_read, optional box_get view=metrics, no schema change. Offset pagination rather than a tail mode initially; bounded native current-stream pages, not immutable snapshots. No raw Prometheus or host metric inventory. Candidate requires focused tests, discovery and installed native witness before P1 signoff.

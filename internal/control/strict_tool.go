@@ -54,6 +54,12 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 		}
 		profile.Enum = []any{"unset", "unchanged", "generated", "unconfined"}
 	}
+	if tool.Name == "box_log_read" {
+		schema.Properties["mode"].Enum = []any{"list", "instance", "console"}
+	}
+	if tool.Name == "box_get" {
+		schema.Properties["view"].Enum = []any{"metrics"}
+	}
 	if tool.Name == "box_activity_get" {
 		view := schema.Properties["view"]
 		if view == nil {
