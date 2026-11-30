@@ -296,13 +296,6 @@ func scopedRetirementNativeReadMode(ctx context.Context, project string, resume 
 	if err != nil || len(instances) != 0 {
 		return zero, errors.New("scoped native Project not proven empty")
 	}
-	if offlineDigest != "" {
-		all, e := c.GetInstancesAllProjects(api.InstanceTypeAny)
-		if e != nil || len(all) != 0 {
-			return zero, errors.New("offline final native instance scope changed")
-		}
-	}
-
 	ops, err := own.GetOperations()
 	if err != nil {
 		return zero, err
@@ -316,6 +309,10 @@ func scopedRetirementNativeReadMode(ctx context.Context, project string, resume 
 	if err != nil || nw == nil || !nw.Managed || nw.Type != "bridge" || nw.Status != "Created" ||
 		!reflect.DeepEqual(nw.Writable(), p.Bridge) || nativePeerBridgeConsumersOwned(nw.UsedBy, project, nil) != nil {
 		return zero, errors.New("scoped retirement bridge or consumer drift")
+	}
+	owned, _, err := nativeScopedInstances(c, project, nw)
+	if err != nil || len(owned) != 0 {
+		return zero, errors.New("scoped retirement native instance scope changed")
 	}
 	if err = nativePeerBridgeKernelNoLivePorts(ctx, r.Bridge); err != nil {
 		return zero, err
@@ -353,11 +350,12 @@ func scopedRetirementNativeReadMode(ctx context.Context, project string, resume 
 	if err != nil {
 		return zero, err
 	}
+	names, err = scopedReservedACLNames(names)
+	if err != nil {
+		return zero, err
+	}
 	for _, name := range names {
-		if offlineDigest != "" && name != peerscope.QuarantineACL {
-			return zero, errors.New("offline final foreign ACL appeared")
-		}
-		if strings.HasPrefix(name, "bw-") && (name != peerscope.QuarantineACL || absent) {
+		if name != peerscope.QuarantineACL || absent {
 			return zero, errors.New("unexpected or retained BoxWeave ACL")
 		}
 	}

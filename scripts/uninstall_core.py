@@ -3273,23 +3273,46 @@ def scoped_drain_steps(scope):
 
 
 def scoped_drain_global_inventory(project, scope):
-    # The current Root lifecycle contract requires exclusive host-wide
-    # instance inventory and exact default-Project ACL names. Refuse before
-    # admitting a business original, not after creating UNKNOWN.
+    # Root-local global observation detects collisions; only the reserved
+    # ACL namespace and exact target Project are BoxWeave inventory.
     raw, _ = command(["incus", "query", "local:/1.0/network-acls?project=default&recursion=1"], timeout=25)
     acls = json.loads(raw)
     expected = {"bw-peer-quarantine"}
     expected.update(b["acl"] for b in scope["boxes"])
-    if not isinstance(acls, list) or {a.get("name") for a in acls} != expected or len(acls) != len(expected):
+    if not isinstance(acls, list) or any(not isinstance(a, dict) or not isinstance(a.get("name"), str)
+                                          or not a["name"] for a in acls):
+        raise UninstallError("DRAIN_ROOT_ACL_INVENTORY_UNVERIFIED")
+    names = [a["name"] for a in acls]
+    reserved = {n for n in names if n.startswith("bw-")}
+    if len(names) != len(set(names)) or reserved != expected:
         raise UninstallError("DRAIN_ROOT_ACL_INVENTORY_NOT_EXCLUSIVE")
     raw, _ = command(["incus", "list", "local:", "--all-projects", "--format", "json"], timeout=25)
     actual = json.loads(raw)
     want = {(project, b["name"], b["uuid"]) for b in scope["boxes"]}
-    if not isinstance(actual, list) or len(actual) != len(want) or {
-            (b.get("project"), b.get("name"), (b.get("config") or {}).get("volatile.uuid"))
-            for b in actual} != want:
+    if not isinstance(actual, list):
+        raise UninstallError("DRAIN_ROOT_INSTANCE_INVENTORY_UNVERIFIED")
+    owned = []
+    ids = {b["uuid"] for b in scope["boxes"]}
+    bridge = "incusbr-" + project.removeprefix("user-")
+    seen = set()
+    for b in actual:
+        if (not isinstance(b, dict) or not b.get("project") or not b.get("name")
+                or not isinstance(b.get("config"), dict) or not isinstance(b.get("expanded_devices"), dict)):
+            raise UninstallError("DRAIN_ROOT_INSTANCE_INVENTORY_UNVERIFIED")
+        identity = (b["project"], b["name"])
+        if identity in seen:
+            raise UninstallError("DRAIN_ROOT_INSTANCE_INVENTORY_UNVERIFIED")
+        seen.add(identity)
+        uuid = b["config"].get("volatile.uuid")
+        if b["project"] == project:
+            owned.append((project, b["name"], uuid))
+        elif uuid in ids or any(not isinstance(dev, dict) or
+                                (dev.get("type") == "nic" and
+                                 bridge in (dev.get("network"), dev.get("parent")))
+                                for dev in b["expanded_devices"].values()):
+            raise UninstallError("DRAIN_FOREIGN_SCOPE_CONFLICT")
+    if len(owned) != len(want) or set(owned) != want:
         raise UninstallError("DRAIN_ROOT_INSTANCE_INVENTORY_NOT_EXCLUSIVE")
-
 
 def scoped_drain_capture(project, active, observer=None, observer_sha=None, allow_drain=False, offline_entry=False):
     """Bounded root read only, using the shared H1 observation and existing

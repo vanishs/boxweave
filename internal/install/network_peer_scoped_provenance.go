@@ -90,17 +90,21 @@ func nativeScopedPeerGlobal(ctx context.Context, c incus.InstanceServer, db *sta
 		expected = append(expected, b.ACL)
 		claims = append(claims, native.PeerACLBox{Name: b.Name, UUID: b.UUID, MAC: b.MAC, IPv4: b.IPv4, IPv6: b.IPv6})
 	}
-	all, e := c.GetInstancesAllProjects(api.InstanceTypeAny)
-	if e != nil || len(all) != len(proof.Inventory.Boxes) {
-		return "", errors.New("foreign native instance inventory")
+	owned, all, e := nativeScopedInstances(c, r.Project, nw)
+	if e != nil || len(owned) != len(proof.Inventory.Boxes) {
+		return "", errors.New("scoped native instance inventory differs")
 	}
-	for _, inst := range all {
+	for _, inst := range owned {
 		o, ok := s.Evidence.Observed[inst.Name]
 		if !ok || inst.Project != r.Project || o.Instance == nil || inst.Config["volatile.uuid"] != o.Instance.Config["volatile.uuid"] {
 			return "", errors.New("foreign native instance")
 		}
 	}
 	names, e := c.GetNetworkACLNames()
+	if e != nil {
+		return "", e
+	}
+	names, e = scopedReservedACLNames(names)
 	if e != nil {
 		return "", e
 	}

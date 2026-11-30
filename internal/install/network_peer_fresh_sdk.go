@@ -19,9 +19,9 @@ func nativePeerFreshSDKSnapshot(ctx context.Context, root incus.InstanceServer, 
 		return zero, errors.New("exact dedicated native project/bridge required")
 	}
 	root = root.UseProject("default")
-	// Existing fresh inventory rejects guests, foreign projects, customized
-	// bridge, foreign profile consumers, leases and forwards.
-	scope, err := inspectFreshIPv4(ctx, root, project, bridge)
+	// Fresh controller admission is distinct from new-daemon bridge resizing.
+	// Verify an exclusive target bridge and reject actual conflicting resources.
+	scope, err := inspectScopedIPv4(ctx, root, project, bridge, false)
 	if err != nil {
 		return zero, err
 	}
@@ -29,6 +29,10 @@ func nativePeerFreshSDKSnapshot(ctx context.Context, root incus.InstanceServer, 
 		return zero, errors.New("fresh bridge overlaps another native network or host route")
 	}
 	names, err := root.GetNetworkACLNames()
+	if err != nil {
+		return zero, err
+	}
+	names, err = scopedReservedACLNames(names)
 	if err != nil {
 		return zero, err
 	}

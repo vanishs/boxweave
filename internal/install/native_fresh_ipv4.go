@@ -132,18 +132,29 @@ func freshGatewayLeasesOnly(bridge string, v4, v6 netip.Addr, leases []api.Netwo
 	return seen[v4] && seen[v6]
 }
 
+// inspectFreshIPv4 is the bootstrap-only resize admission. Ordinary controller
+// installation observes its dedicated scope without resizing an existing bridge.
 func inspectFreshIPv4(ctx context.Context, c incus.InstanceServer, project, bridge string) (freshIPv4Scope, error) {
+	return inspectScopedIPv4(ctx, c, project, bridge, true)
+}
+
+func inspectScopedIPv4(ctx context.Context, c incus.InstanceServer, project, bridge string, resize bool) (freshIPv4Scope, error) {
 	var zero freshIPv4Scope
 	if err := ctx.Err(); err != nil {
 		return zero, err
 	}
 	projects, e := c.GetProjectNames()
-	if e != nil || len(projects) != 2 || !slices.Contains(projects, "default") || !slices.Contains(projects, project) {
+	if e != nil || !slices.Contains(projects, "default") || !slices.Contains(projects, project) {
+		return zero, errors.New("native target Project inventory unavailable")
+	}
+	if resize && len(projects) != 2 {
 		return zero, errors.New("fresh native project inventory not exclusive")
 	}
-	instances, e := c.GetInstancesAllProjects(api.InstanceTypeAny)
-	if e != nil || len(instances) != 0 {
-		return zero, errors.New("fresh IPv4 provisioning refuses any existing native guest")
+	if resize {
+		instances, e := c.GetInstancesAllProjects(api.InstanceTypeAny)
+		if e != nil || len(instances) != 0 {
+			return zero, errors.New("fresh IPv4 provisioning refuses any existing native guest")
+		}
 	}
 	pr, _, e := c.GetProject(project)
 	if e != nil || pr == nil || pr.Config["restricted"] != "true" || pr.Config["features.networks"] != "false" || pr.Config["restricted.networks.access"] != bridge {
@@ -156,6 +167,13 @@ func inspectFreshIPv4(ctx context.Context, c incus.InstanceServer, project, brid
 	nw, tag, e := c.GetNetwork(bridge)
 	if e != nil || nw == nil || tag == "" || !nw.Managed || nw.Type != "bridge" || nw.Status != "Created" || (nw.Project != "" && nw.Project != "default") || nw.Description != "Network for user restricted project "+project || len(nw.Locations) > 1 || len(nw.UsedBy) != 1 || nw.UsedBy[0] != "/1.0/profiles/default?project="+project {
 		return zero, errors.New("fresh native bridge not exclusive")
+	}
+	owned, _, e := nativeScopedInstances(c, project, nw)
+	if e != nil {
+		return zero, e
+	}
+	if len(owned) != 0 {
+		return zero, errors.New("fresh controller requires empty owned native Project")
 	}
 	// Incus 7.6 default automatic bridge config. Refuse customized DHCP,
 	// routes, external interfaces, ACLs or any other operator configuration.
