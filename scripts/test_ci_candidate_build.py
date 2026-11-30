@@ -25,7 +25,7 @@ class CandidateBuildTests(unittest.TestCase):
                     self.assertEqual(args[0], str(binary))
                     if args[1] == "build-info":
                         return json.dumps({"version": VERSION, "commit": "b"*40 if case == "identity" else SOURCE,
-                                           "forward_baseline": "old" if case == "baseline" else "scoped-v2-schema8-forward-v1",
+                                           "forward_baseline": "old" if case == "baseline" else "scoped-v2-schema8-forward-v2",
                                            "state_schema": 7 if case == "build-schema" else 8}).encode()
                     self.assertEqual(args[1:3], ["status", "-db"])
                     self.assertEqual(args[4:], ["-project", "no-project", "-incus-socket", "/unavailable-incus"])

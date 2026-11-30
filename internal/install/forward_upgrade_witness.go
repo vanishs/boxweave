@@ -7,11 +7,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
+	"regexp"
 	"strconv"
+	"strings"
 	"syscall"
+	"time"
 
+	"github.com/lxc/incus/v7/shared/api"
 	"github.com/vanishs/boxweave/internal/state"
 	"golang.org/x/sys/unix"
 )
@@ -37,44 +43,108 @@ func forwardLedger(ctx context.Context, p Plan, cold bool) (state.MaintenanceLed
 	return l, digest, err
 }
 
+// ForwardNativeWitness separates persistent scope from runtime continuity.
+// The original is never rebased. A different kernel boot epoch may explain
+// PID and known runtime-field changes, but never a changed structural digest.
+type ForwardNativeWitness struct {
+	BootSHA256       string `json:"boot_sha256"`
+	StructureSHA256  string `json:"structure_sha256"`
+	RuntimeSHA256    string `json:"runtime_sha256"`
+	BootPowerMatches bool   `json:"boot_power_matches"`
+}
+
+var forwardBootIDPattern = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+func forwardBootEpoch() (string, error) {
+	raw, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	id := strings.TrimSpace(string(raw))
+	if err != nil || !forwardBootIDPattern.MatchString(id) {
+		return "", errors.New("UPGRADE_BOOT_EPOCH_UNVERIFIED")
+	}
+	return diagnosticHash([]byte(id)), nil
+}
+
+func (w ForwardNativeWitness) valid() bool {
+	return validRetirementReviewSHA(w.BootSHA256) &&
+		validRetirementReviewSHA(w.StructureSHA256) && validRetirementReviewSHA(w.RuntimeSHA256)
+}
+
+func forwardNativeMatches(before, now ForwardNativeWitness) bool {
+	if !before.valid() || !now.valid() || before.StructureSHA256 != now.StructureSHA256 {
+		return false
+	}
+	if before.BootSHA256 == now.BootSHA256 {
+		return before == now
+	}
+	return now.BootPowerMatches
+}
+
+func forwardStructuralInstance(v api.Instance) api.Instance {
+	v.Config = maps.Clone(v.Config)
+	v.ExpandedConfig = maps.Clone(v.ExpandedConfig)
+	for _, k := range []string{"volatile.last_state.power", "volatile.eth0.host_name"} {
+		delete(v.Config, k)
+		delete(v.ExpandedConfig, k)
+	}
+	v.LastUsedAt = time.Time{}
+	v.Status, v.StatusCode = "", 0
+	return v
+}
+
+func forwardExpectedBootPower(v api.Instance) bool {
+	switch v.Config["boot.autostart"] {
+	case "true":
+		return v.Status == "Running"
+	case "false":
+		return v.Status == "Stopped"
+	default:
+		return false
+	}
+}
+
 // Independent native read: no guest exec, native write, restart or repair.
 // Existing full scoped lifecycle verifier proves exact owner and ACL policy;
 // maintenance observation double-reads native topology and Forward references.
-func forwardNative(ctx context.Context, p Plan, l state.MaintenanceLedger) (string, error) {
+func forwardNative(ctx context.Context, p Plan, l state.MaintenanceLedger) (ForwardNativeWitness, error) {
+	var zero ForwardNativeWitness
+	boot, err := forwardBootEpoch()
+	if err != nil {
+		return zero, err
+	}
 	incus := diagnosticSystemd(ctx, "incus.service", "LoadState", "ActiveState", "MainPID")
 	guard := diagnosticSystemd(ctx, scopedGuardUnitName, "LoadState", "ActiveState", "ActiveEnterTimestampMonotonic")
 	if diagnosticUnitState(incus) != "ACTIVE" || diagnosticUnitState(guard) != "ACTIVE" || incus["MainPID"] == "0" ||
 		incus["MainPID"] == "" || guard["ActiveEnterTimestampMonotonic"] == "" {
-		return "", errors.New("UPGRADE_NATIVE_OR_GUARD_INACTIVE")
+		return zero, errors.New("UPGRADE_NATIVE_OR_GUARD_INACTIVE")
 	}
 	r, _, err := nativePeerFreshVerifiedPlan()
 	if err != nil || r.Project != p.Project || nativePeerFreshQuarantineReceipt(r) != nil {
-		return "", errors.New("UPGRADE_NATIVE_ROOT_SCOPE_UNVERIFIED")
+		return zero, errors.New("UPGRADE_NATIVE_ROOT_SCOPE_UNVERIFIED")
 	}
 	if _, err = nativePeerFreshGuardCurrent(ctx, r.Project, r.Bridge); err != nil {
-		return "", err
+		return zero, err
 	}
 	pre, err := scopedRetirementPreimageRead(r)
 	if err != nil {
-		return "", err
+		return zero, err
 	}
 	c, err := prepareClient(ctx)
 	if err != nil {
-		return "", err
+		return zero, err
 	}
 	c = c.UseProject("default")
 	_, _, nw, err := nativePeerFreshQuarantineRead(ctx, c, r, "")
 	if err != nil {
-		return "", err
+		return zero, err
 	}
 	db, err := state.OpenNetworkAuditReadOnly(filepath.Join(p.StateDir, "ledger.sqlite"))
 	if err != nil {
-		return "", err
+		return zero, err
 	}
 	err = nativeScopedLifecycleInventory(ctx, c, db, r, nw, "", "", "")
 	ce := db.Close()
 	if err != nil || ce != nil {
-		return "", errors.Join(err, ce)
+		return zero, errors.Join(err, ce)
 	}
 	i := MaintenanceInstallation{Adapter: "EXACT_RUNNING_OBSERVER_BINARY", Mode: "SCOPED_V2", Preimage: me("OBSERVED", ""),
 		bridge: r.Bridge, acl: pre.Quarantine.Name, beforeProject: pre.BeforeProject, afterProject: pre.AfterProject,
@@ -82,23 +152,30 @@ func forwardNative(ctx context.Context, p Plan, l state.MaintenanceLedger) (stri
 	q := pre.Quarantine.NetworkACLPut
 	i.aclPut = &q
 	n := ObserveMaintenanceNative(ctx, p, i, &l)
-	if n.Evidence.State != "OBSERVED" || n.ActiveOperations != 0 || n.Unowned != 0 || len(n.OwnedUnverified) != 0 ||
+	if n.Evidence.State != "OBSERVED" || !validRetirementReviewSHA(n.forwardStructureSHA256) || n.ActiveOperations != 0 || n.Unowned != 0 || len(n.OwnedUnverified) != 0 ||
 		len(n.OwnedMatched) != len(l.Boxes) || n.ProjectConfig != "AFTER" || n.ProfileConfig != "AFTER" ||
 		n.BridgeConfig != "RECORDED_PREIMAGE_MATCH" || n.BridgeConsumers != "OWNED_REFERENCES_ONLY" ||
 		n.BaseACLConfig != "RECORDED_PREIMAGE_MATCH" || n.BoxACLReferences != "OBSERVED" || n.ForwardReferences != "OBSERVED" {
-		return "", errors.New("UPGRADE_NATIVE_WITNESS_UNVERIFIED")
+		return zero, errors.New("UPGRADE_NATIVE_WITNESS_UNVERIFIED")
 	}
 	// Identity continuity for already-running guests, not merely names.
 	pids := map[string]int64{}
 	for _, b := range l.Boxes {
 		s, _, e := c.UseProject(p.Project).GetInstanceState(b.Name)
-		if e != nil || s == nil {
-			return "", errors.New("UPGRADE_INSTANCE_STATE_UNVERIFIED")
+		if e != nil || s == nil || s.Status != n.OwnedPower[b.UUID] {
+			return zero, errors.New("UPGRADE_INSTANCE_STATE_UNVERIFIED")
 		}
 		pids[b.UUID] = s.Pid
 	}
-	return nativePrepareStateDigest("forward-native-v1", n.Evidence.SHA256, incus["MainPID"],
-		guard["ActiveEnterTimestampMonotonic"], pids), nil
+	after, err := forwardBootEpoch()
+	if err != nil || boot != after ||
+		!reflect.DeepEqual(incus, diagnosticSystemd(ctx, "incus.service", "LoadState", "ActiveState", "MainPID")) ||
+		!reflect.DeepEqual(guard, diagnosticSystemd(ctx, scopedGuardUnitName, "LoadState", "ActiveState", "ActiveEnterTimestampMonotonic")) {
+		return zero, errors.New("UPGRADE_NATIVE_EPOCH_CHANGED")
+	}
+	return ForwardNativeWitness{BootSHA256: boot, StructureSHA256: n.forwardStructureSHA256,
+		RuntimeSHA256: nativePrepareStateDigest("forward-native-v2", n.Evidence.SHA256, incus["MainPID"],
+			guard["ActiveEnterTimestampMonotonic"], pids), BootPowerMatches: n.forwardBootPowerMatches}, nil
 }
 
 // Preserve actual private external files, inode identity and root originals.

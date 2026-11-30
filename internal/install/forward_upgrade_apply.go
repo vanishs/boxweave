@@ -173,6 +173,9 @@ func forwardRelease(r ForwardUpgradeReceipt) error {
 // flock. It never invokes Incus lifecycle mutations or restores old bytes.
 func ExecuteForwardUpgrade(ctx context.Context, p Plan, command, reviewed string, approve bool) (ForwardUpgradeReceipt, error) {
 	var zero ForwardUpgradeReceipt
+	if err := CheckScopedGuardDegraded(); err != nil {
+		return zero, err
+	}
 	if !approve {
 		return zero, errors.New("UPGRADE_EXPLICIT_LOCAL_APPROVAL_REQUIRED")
 	}
@@ -199,7 +202,7 @@ func ExecuteForwardUpgrade(ctx context.Context, p Plan, command, reviewed string
 			return zero, e
 		}
 		raw, _, e := diagnosticReadFile(manifestPath(p), uint32(uid), true, 65536)
-		r = ForwardUpgradeReceipt{Schema: 1, Phase: "DRAINING", Review: review}
+		r = ForwardUpgradeReceipt{Schema: forwardReceiptSchema, Phase: "DRAINING", Review: review}
 		if e != nil || diagnosticHash(raw) != review.ManifestSHA || json.Unmarshal(raw, &r.SourceManifest) != nil {
 			return zero, errors.New("UPGRADE_SOURCE_MANIFEST_CHANGED")
 		}
@@ -248,6 +251,10 @@ func ExecuteForwardUpgrade(ctx context.Context, p Plan, command, reviewed string
 }
 
 func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) error {
+	// Across a reviewed resume, a reboot can explain runtime changes only.
+	// Within this invocation, retain the strict same-epoch witness through
+	// activation and postflight; never rebase the original receipt.
+	var attempt *ForwardNativeWitness
 	if r.Phase == "DRAINING" || r.Phase == "SEALED" || r.Phase == "ACTIVATING" {
 		f, err := openForwardGate(true)
 		if err != nil {
@@ -274,12 +281,15 @@ func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) erro
 				return e
 			}
 			n, e := forwardNative(ctx, p, l)
-			if e != nil || r.NativeBefore != "" && n != r.NativeBefore {
+			if e != nil || r.NativeBefore != nil && !forwardNativeMatches(*r.NativeBefore, n) {
 				return errors.New("UPGRADE_NATIVE_PREIMAGE_CHANGED_OR_UNVERIFIED")
 			}
-			r.NativeBefore = n
-			if e = writeForwardReceipt(*r); e != nil {
-				return e
+			attempt = &n
+			if r.NativeBefore == nil {
+				r.NativeBefore = &n
+				if e = writeForwardReceipt(*r); e != nil {
+					return e
+				}
 			}
 			// HTTP/retention requests drained, no nonterminal or UNKNOWN
 			// original. Stop only the owned controller and Root helper.
@@ -298,9 +308,11 @@ func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) erro
 			return err
 		}
 		native, err := forwardNative(ctx, p, l)
-		if err != nil || native != r.NativeBefore {
+		if err != nil || r.NativeBefore == nil || !forwardNativeMatches(*r.NativeBefore, native) ||
+			attempt != nil && *attempt != native {
 			return errors.New("UPGRADE_NATIVE_CONTINUITY_UNVERIFIED")
 		}
+		attempt = &native
 		files, err := forwardFiles(ctx, p)
 		if err != nil {
 			return err
@@ -358,6 +370,17 @@ func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) erro
 	if err != nil || e != nil || b != r.Review.Target.SHA256 || m != diagnosticHash(raw) {
 		return errors.New("UPGRADE_TARGET_NOT_COHERENT")
 	}
+	if attempt == nil {
+		l, ledger, e := forwardLedger(ctx, p, false)
+		if e != nil || ledger != r.LedgerSHA256 {
+			return errors.New("UPGRADE_PRESTART_LEDGER_CHANGED")
+		}
+		n, e := forwardNative(ctx, p, l)
+		if e != nil || r.NativeBefore == nil || !forwardNativeMatches(*r.NativeBefore, n) {
+			return errors.New("UPGRADE_PRESTART_NATIVE_CHANGED")
+		}
+		attempt = &n
+	}
 	if err = forwardSystemctl(ctx, "start", scopedLifecycleUnitName, serviceName); err != nil {
 		return err
 	}
@@ -376,10 +399,10 @@ func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) erro
 		return errors.New("UPGRADE_POSTFLIGHT_EXTERNAL_STATE_CHANGED")
 	}
 	n, err := forwardNative(ctx, p, l)
-	if err != nil || n != r.NativeBefore {
+	if err != nil || attempt == nil || *attempt != n || r.NativeBefore == nil || !forwardNativeMatches(*r.NativeBefore, n) {
 		return errors.New("UPGRADE_POSTFLIGHT_NATIVE_CHANGED")
 	}
-	r.Phase = "COMPLETE"
+	r.Phase, r.NativeAfter = "COMPLETE", &n
 	if err = writeForwardReceipt(*r); err != nil {
 		return err
 	}

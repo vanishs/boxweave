@@ -340,8 +340,9 @@ def print_scoped_review(review):
               "; quota enforcement requires separate native evidence.", flush=True)
     print("Only the empty dedicated Project/bridge is prepared; unrelated Projects are retained.", flush=True)
     print("No implicit resize or address reuse. Larger exclusive sizing is fresh-bootstrap only.", flush=True)
-    print("Boot availability: the fail-closed scoped Guard remains a required Incus boot dependency; "
-          "a Guard startup failure can block the shared daemon. Review this on populated hosts.", flush=True)
+    print("Boot availability: the scoped network Guard remains a required Incus boot dependency. "
+          "Verified cold-boot no-grant fallback can keep unrelated Incus startup available while BoxWeave is fenced; "
+          "unverified scope or kernel protection still blocks startup.", flush=True)
     print("scoped_fresh_review_sha256=" + review["ReviewSHA256"], flush=True)
 
 

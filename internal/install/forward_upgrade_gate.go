@@ -69,6 +69,15 @@ func ensureForwardGate() error {
 // A separate OFD byte lock covers HTTP requests and periodic retention work;
 // it can drain those requests while the service lifetime lock is still held.
 func AcquireForwardCommand(command string) (func(), error) {
+	// A verified no-grant degraded boot is permission for Incus startup,
+	// not BoxWeave mutation admission or an upgrade/recovery approval.
+	switch command {
+	case "build-info", "doctor", "doctor-native-worker", "native-scoped-guard-boot", "upgrade-status":
+	default:
+		if err := CheckScopedGuardDegraded(); err != nil {
+			return nil, err
+		}
+	}
 	noop := func() {}
 	switch command {
 	case "build-info", "doctor", "doctor-native-worker", "native-scoped-guard-boot",
@@ -80,8 +89,8 @@ func AcquireForwardCommand(command string) (func(), error) {
 		if CheckForwardFence() != nil {
 			return nil, errForwardBusy
 		}
-		exe, _ := os.Readlink("/proc/self/exe")
-		if exe == "/usr/local/bin/boxweave" && (command == "serve" || command == "native-scoped-lifecycle-serve") {
+		exe, e := os.Readlink("/proc/self/exe")
+		if e != nil || exe == "/usr/local/bin/boxweave" {
 			return nil, errors.New("UPGRADE_COORDINATION_GATE_MISSING")
 		}
 		return noop, nil // developer/old-baseline observations, not upgrade authority.
@@ -120,8 +129,15 @@ func forwardRequestLock(f *os.File, write bool) error {
 }
 
 func AcquireForwardRequest() (func(), error) {
+	if err := CheckScopedGuardDegraded(); err != nil {
+		return nil, err
+	}
 	f, err := openForwardGate(false)
 	if errors.Is(err, os.ErrNotExist) {
+		exe, e := os.Readlink("/proc/self/exe")
+		if e != nil || exe == "/usr/local/bin/boxweave" {
+			return nil, errors.New("UPGRADE_COORDINATION_GATE_MISSING")
+		}
 		return func() {}, CheckForwardFence()
 	}
 	if err != nil {

@@ -1,6 +1,6 @@
 # P3 — Integrated acceptance and handoff
 
-Status: R0 evidence reconciliation, bounded R1–R4 integrated review and documentation complete. R5 **OPEN**: the reviewed candidate passes its hosted gates and ordinary forward transition, but shared-host boot failure containment and host-power-interruption forward repair remain unproved. Not a release or unconditional P3 PASS.
+Status: R0 and prior exact-source evidence review complete; P3 remediation implementation and focused source regressions delivered. R5 OPEN pending new exact-head CI and native boot/forward-interruption proof. Not a release or unconditional P3 PASS.
 
 ## Exact source and original observations
 
@@ -32,3 +32,15 @@ N2 candidate SHA256: 057ebc42adcf602b2da47b674f8d473f039e4fb13d613ecabfb69f2a14a
 1. Prove shared-host boot/failure containment with an independent foreign workload and safe owned fail-closed behavior; if not possible, request an explicit scope decision rather than declaring universal compatibility.
 2. Define and test forward repair after actual reboot without asserting uninterrupted traffic across a reboot or accepting changed native ownership; exercise remaining durable cuts and original preservation in disposable native fixtures.
 3. Reconcile final exact-head CI and review against those results. No merge or publication implied.
+
+## P3 remediation — implementation and focused source receipts
+
+Candidate e774155 (pre-format) in the independent source worktree, based on 78882ec. No modifications to existing P1/P2 installed product or native resources. Two related changes:
+
+- Guard: only a verified original initial no-grant policy may substitute for unreadable later Peer history on a cold boot. Exact scope/quarantine receipts, no coordination inode/live services, required systemd dependency and absence of any owned/stale guard table are checked before a fixed exclusive install. An ephemeral root-owned degraded marker is published before the effect. Exact independent nft readback is required before allowing Incus startup. BoxWeave writers, root helper, requests and upgrades stay fenced. Never rewrite the history, grant a Peer, adopt a table, or retry a possibly dispatched write. Missing initial scope evidence or kernel verification still blocks Incus rather than weaken isolation. Separately, failure to initialize the unrelated controller coordination inode no longer blocks an already verified network Guard; installed writers refuse a missing/untrusted gate.
+- Forward recovery: separate complete same-epoch runtime witness and independently double-read structural witness. The structure retains identity, incarnation/UUID generation, full config including idmap, ACLs, network, profile, Forward references and storage device configuration. Only enumerated native runtime fields (last-used timestamp, status, host-side veth name and last power state) are normalized. Different verified boot epoch permits continuation only with identical structure and power matching explicit autostart policy. Ledger/external file/guard checks and exact target/original review remain mandatory; within each invocation runtime must stay identical. Original before witness remains unchanged; COMPLETE records verified after witness. Same-boot restart/drift refuses. No promise of application uptime across a reboot.
+- Clean break: receipt schema 2 and new `scoped-v2-schema8-forward-v2` artifact lineage; SQLite Schema 8 unchanged. Earlier unpublished forward-v1 candidates are not valid upgrade sources. Existing incomplete originals are preserved, not reinterpreted.
+
+Focused tests in owned P1 lab source-only worktree: e774155, original Exec `8381a7a2dddf9459723d0bfb90aed265`, guest exit 0, install/forward/guard tests and four Python candidate checks PASS. Earlier 7df590d targeted tests passed (`61694735e08ee70dc2e0b913756785d3`, exit 0). Full Go attempt `ee2b70c4f4ba063a72b40cceac1f6af2` timed out (exit 124); eight packages reported PASS, not a full suite PASS. Format corrections imported from exact guest gofmt output (`c686f85587d5b06826668e69fd786fa4`, exit 0). Additional postflight receipt validation and missing-gate refusal are subject to final exact-head CI.
+
+New disposable nested boot lab created via original `a7310d0f37ae92df96c4d3f67bcb8428`, UUID `a2dfa66b-56b1-45dc-bd7e-d60acb9b9948`, Ubuntu 24.04.5, systemd running. Native fault/boot and actual reboot forward recovery are not yet PASS. An inability to prove cold boot or safe degraded isolation remains a blocker; no real shared host or prior fixture has been restarted. Existing 78882ec documentation-only head also passed six workflows.

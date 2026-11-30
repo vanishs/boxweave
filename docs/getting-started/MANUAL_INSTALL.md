@@ -94,13 +94,18 @@ certified); other configurations require evidence. Existing
 compatible Incus does not need a package upgrade for BoxWeave installation.
 The matching release guide governs older builds.
 
-**Shared-host boot availability:** the current scoped Guard is still a required
-Incus boot dependency. A failed Guard startup can prevent Incus startup, including
-unrelated workloads. Do not remove or weaken this dependency to recover
-availability; use local diagnostic/repair and retain evidence. Normal fresh
-controller installation and reviewed retirement must not restart Incus.
-See [P1 status](../development/UNIVERSAL_DEPLOYMENT_LIFECYCLE_PLAN.md) for actual
-acceptance evidence and limitations.
+**Shared-host boot availability:** the scoped network Guard remains a required
+Incus boot dependency. When a cold boot cannot verify later Peer history but
+can independently verify the original scoped no-grant policy, the candidate
+may allow Incus startup only after that restrictive policy is installed and
+read back exactly. BoxWeave mutation admission remains fenced; previously
+granted peer traffic may be unavailable. Failure of the controller coordination
+inode alone does not prevent a verified network Guard from starting Incus.
+If original scope, exclusive table absence, or kernel verification is
+unavailable, Incus startup is still blocked to preserve isolation. Do not
+remove the Guard, degraded marker or original journals to force availability.
+The candidate's degraded boot path requires native acceptance; this is not
+a guarantee against all shared-host boot failures.
 
 Both install paths verify the installed Scoped manifest, candidate digest,
 identity, active service and restricted Doctor readiness. Interactive
@@ -255,8 +260,8 @@ and [live retirement follow-up](../development/PR188_LXC_LIVE_RETIREMENT.md).
 
 ### Forward-only controller upgrade (new baseline)
 
-The new clean-install lineage is `scoped-v2-schema8-forward-v1`. Older prereleases, even those with Schema 8, are not valid upgrade sources. No version downgrade, rollback or historical schema migration is provided. Use a reviewed root-owned regular candidate file and its independently verified SHA256. Do not use the fresh install wrapper to upgrade an existing controller.
+The new clean-install lineage is `scoped-v2-schema8-forward-v2`. Older prereleases, including the earlier unpublished forward-v1 lineage with Schema 8, are not valid upgrade sources. An existing incomplete original must be preserved, not converted or reset. No version downgrade, rollback or historical schema migration is provided. Use a reviewed root-owned regular candidate file and its independently verified SHA256. Do not use the fresh install wrapper to upgrade an existing controller.
 
 The local `boxweave upgrade-plan` command is read-only; pass the exact project, candidate path (`-source-binary`) and digest (`-expect-sha256`). Review all blockers and the printed review SHA. The matching `upgrade-apply` also requires `-upgrade-review-sha256` and `-approve-local`. The coordinator fences MCP and local writers, stops only the controller and its Root lifecycle helper, retains the active Guard and Incus, and activates the exact newer binary. Ordinary upgrades have control-plane downtime, not an intended guest restart. Review `upgrade-status -project ...` after interruption; `upgrade-resume` requires the same project, original review SHA and explicit local approval. It resumes the same forward target from the protected staged candidate. Never remove the original receipt or substitute a candidate to make progress. A blocked pre-activation original can be explicitly cancelled with `upgrade-cancel-before-activation` and the same reviewed identity only if no artifact activation has begun. No cancellation returns a replaced version to an older build.
 
-This implementation is under candidate verification; do not infer release readiness. Unsettled originals, unstable or oversized diagnostic captures, unverified effective service overrides or changed native state can block. The current Guard dependency and ordinary upgrade availability are separate contracts. A host reboot may change the native continuity witness and block automatic resume; no tested forward repair for that case is provided yet. Preserve the original receipt and seek exact local diagnosis, not a downgrade. See the [integrated candidate evidence](../development/UNIVERSAL_DEPLOYMENT_LIFECYCLE_P3.md).
+This implementation is under candidate verification; do not infer release readiness. Unsettled originals, unstable or oversized diagnostic captures, unverified effective service overrides or changed native state can block. The current Guard dependency and ordinary upgrade availability are separate contracts. The candidate now distinguishes verified boot epochs from durable native structure. A different boot epoch can permit exact-original continuation only after independent identity, guard, ACL, Forward, ledger, external-state and expected boot-power verification. Same-boot runtime drift remains a refusal. COMPLETE reports both original and final native witnesses, so a reboot is not described as uninterrupted runtime. Actual power-interruption verification remains pending. Preserve the original receipt and seek exact local diagnosis, not a downgrade. See the [integrated candidate evidence](../development/UNIVERSAL_DEPLOYMENT_LIFECYCLE_P3.md).

@@ -8,14 +8,19 @@ import (
 	"slices"
 )
 
+// Receipt v2 distinguishes boot epochs from durable native structure. The
+// pre-release v1 format is deliberately not converted or silently accepted.
+const forwardReceiptSchema = 2
+
 type ForwardUpgradeReceipt struct {
-	Schema         int                  `json:"schema"`
-	Phase          string               `json:"phase"`
-	Review         ForwardUpgradeReview `json:"review"`
-	SourceManifest Manifest             `json:"source_manifest"`
-	NativeBefore   string               `json:"native_before,omitempty"`
-	LedgerSHA256   string               `json:"ledger_sha256,omitempty"`
-	FilesSHA256    string               `json:"files_sha256,omitempty"`
+	Schema         int                   `json:"schema"`
+	Phase          string                `json:"phase"`
+	Review         ForwardUpgradeReview  `json:"review"`
+	SourceManifest Manifest              `json:"source_manifest"`
+	NativeBefore   *ForwardNativeWitness `json:"native_before,omitempty"`
+	NativeAfter    *ForwardNativeWitness `json:"native_after,omitempty"`
+	LedgerSHA256   string                `json:"ledger_sha256,omitempty"`
+	FilesSHA256    string                `json:"files_sha256,omitempty"`
 }
 
 func forwardTargetManifest(r ForwardUpgradeReceipt) Manifest {
@@ -34,7 +39,7 @@ func forwardManifestBytes(m Manifest) ([]byte, error) {
 
 func validateForwardReceipt(r ForwardUpgradeReceipt) error {
 	transition, err := forwardUpgradeTransition(r.Review.Source, r.Review.Target)
-	if err != nil || transition != "FORWARD" || r.Schema != 1 || r.Review.Schema != 1 ||
+	if err != nil || transition != "FORWARD" || r.Schema != forwardReceiptSchema || r.Review.Schema != 1 ||
 		r.Review.Baseline != ForwardBaseline || r.Review.Transition != transition ||
 		r.Review.ReviewSHA256 != forwardReviewDigest(r.Review) ||
 		!validRetirementReviewSHA(r.Review.HostSHA256) || !validRetirementReviewSHA(r.Review.ManifestSHA) ||
@@ -48,9 +53,19 @@ func validateForwardReceipt(r ForwardUpgradeReceipt) error {
 		!slices.Contains([]string{"DRAINING", "SEALED", "ACTIVATING", "STARTING", "COMPLETE"}, r.Phase) {
 		return errors.New("UPGRADE_RECEIPT_IDENTITY_UNVERIFIED")
 	}
-	if r.Phase != "DRAINING" && (!validRetirementReviewSHA(r.NativeBefore) ||
+	if r.NativeBefore != nil && !r.NativeBefore.valid() {
+		return errors.New("UPGRADE_RECEIPT_NATIVE_WITNESS_INVALID")
+	}
+	if r.Phase != "DRAINING" && (r.NativeBefore == nil ||
 		!validRetirementReviewSHA(r.LedgerSHA256) || !validRetirementReviewSHA(r.FilesSHA256)) {
 		return errors.New("UPGRADE_RECEIPT_SEALED_WITNESS_MISSING")
+	}
+	if r.Phase == "COMPLETE" {
+		if r.NativeAfter == nil || r.NativeBefore == nil || !forwardNativeMatches(*r.NativeBefore, *r.NativeAfter) {
+			return errors.New("UPGRADE_RECEIPT_POSTFLIGHT_WITNESS_MISSING_OR_CHANGED")
+		}
+	} else if r.NativeAfter != nil {
+		return errors.New("UPGRADE_RECEIPT_PREMATURE_POSTFLIGHT_WITNESS")
 	}
 	return nil
 }

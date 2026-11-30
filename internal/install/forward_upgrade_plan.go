@@ -15,7 +15,7 @@ import (
 // Keep it unchanged only while the state schema, unit, privileged-helper
 // protocol, root policy and persisted receipt formats remain compatible.
 // Older RCs (even Schema 8) are not enrolled retrospectively.
-const ForwardBaseline = "scoped-v2-schema8-forward-v1"
+const ForwardBaseline = "scoped-v2-schema8-forward-v2"
 const ForwardStateSchema = 8
 
 type ForwardUpgradeIdentity struct {

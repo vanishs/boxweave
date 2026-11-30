@@ -1,6 +1,6 @@
 # Universal Deployment & Lifecycle Management
 
-Status: P0 complete; P1/P2 core hosted acceptance and supplemental forward interruption PASS at 94028fc; P3 integrated evidence review complete, R5 OPEN (boot containment and reboot forward repair). See the P3 record.
+Status: P0 complete; P1/P2 core hosted acceptance at 94028fc; P3 remediation implemented, focused source tests pass, R5 open pending new exact-head native/CI proof. See P3.
 Source baseline: v1 [0470792](https://github.com/vanishs/boxweave/commit/047079224e6642ef316c795d15bbc1f6ee5d8338), the merged #202 tree.
 This plan is not evidence of implementation, installation or release readiness. Existing runtime contracts remain descriptive until changed and verified by this workstream.
 

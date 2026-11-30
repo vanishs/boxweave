@@ -128,6 +128,10 @@ func nativePeerFreshGuardRestore(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	return nativePeerFreshGuardRestorePlan(ctx, p)
+}
+
+func nativePeerFreshGuardRestorePlan(ctx context.Context, p NativePeerGuardPlan) error {
 	present, err := nativePeerFreshTableLive(ctx, p)
 	if err != nil {
 		return err
