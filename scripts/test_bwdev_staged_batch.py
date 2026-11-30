@@ -266,3 +266,62 @@ class StagedBatchTests(unittest.TestCase):
         self.assertEqual(result["checks"][-1]["status"], "SOURCE_CHANGED")
         self.assertNotIn("export", result)
         self.assertEqual((self.root / "drift").read_text(), "keep")
+
+    def test_manifest_exact_small_and_metadata_only(self):
+        for i in range(62):
+            self.write("probe-%02d.txt" % i, "x" * 4096)
+        executable = self.root / "probe-01.txt"
+        executable.chmod(0o755)
+        self.git("add", ".")
+        parent, tree = batch.snapshot(self.root)
+        result = batch.manifest(self.root, parent, tree)
+        self.assertEqual(result["status"], "MANIFEST_ONLY")
+        self.assertEqual(result["verification"], "NOT_PERFORMED")
+        self.assertEqual(result["native_ci"], "NOT_ESTABLISHED")
+        self.assertEqual(len(result["rows"]), 63)
+        for row in result["rows"]:
+            self.assertEqual(set(row), {"path", "mode", "type", "sha"})
+            entry = self.git("ls-tree", "-z", tree, "--", row["path"])
+            self.assertEqual(entry.split(b"\t")[0].decode(),
+                             row["mode"] + " blob " + row["sha"])
+        self.assertEqual(next(r["mode"] for r in result["rows"]
+                              if r["path"] == "probe-01.txt"), "100755")
+        full = batch.export(self.root, parent, tree, compact=False)
+        self.assertLess(len(batch.encoded(result)), len(batch.encoded(full)) // 10)
+
+    def test_manifest_refuses_unsupported_and_dirty(self):
+        parent, tree = batch.snapshot(self.root)
+        with self.assertRaises(batch.BatchError):
+            batch.manifest(self.root, parent, "0" * 40)
+        self.write("untracked", "preserve")
+        with self.assertRaises(batch.BatchError):
+            batch.manifest(self.root, parent, tree)
+        (self.root / "untracked").unlink()
+        (self.root / self.doc).unlink()
+        self.git("add", "-u")
+        with self.assertRaisesRegex(batch.BatchError, "Unsupported Git entry"):
+            batch.manifest(self.root, *batch.snapshot(self.root))
+
+    def test_manifest_committed_range_and_drift(self):
+        first, head, tree = self.committed_range()
+        result = batch.manifest(self.root, self.parent, tree, head)
+        self.assertEqual(result["local_commits"], [first, head])
+        self.assertEqual(result["local_head"], head)
+        with self.assertRaises(batch.BatchError):
+            batch.manifest(self.root, self.parent, tree, first)
+        with patch.object(batch, "committed_snapshot",
+                          side_effect=[[first, head], [first, head], [head]]):
+            with self.assertRaisesRegex(batch.BatchError, "changed during"):
+                batch.manifest(self.root, self.parent, tree, head)
+
+    def test_manifest_cli_does_not_run_checks_or_export(self):
+        parent, tree = batch.snapshot(self.root)
+        argv = ["staged_batch", "--parent", parent, "--tree", tree, "--manifest-only"]
+        output = io.StringIO()
+        with patch.object(Path, "cwd", return_value=self.root), \
+             patch.object(sys, "argv", argv), \
+             patch.object(batch, "run", side_effect=AssertionError("check called")), \
+             patch.object(batch, "export", side_effect=AssertionError("export called")), \
+             contextlib.redirect_stdout(output):
+            self.assertEqual(batch.main(), 0)
+        self.assertEqual(json.loads(output.getvalue())["status"], "MANIFEST_ONLY")

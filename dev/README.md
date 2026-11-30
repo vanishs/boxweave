@@ -269,7 +269,9 @@ Reuse the authorized workspace across slices. Follow the [fast development
 policy](../docs/development/AGENT_WORKFLOW.md#fast-development-strict-acceptance)
 and [committed batch candidate](skills/verification/SKILL.md#committed-local-batch-candidate).
 The helper checks a clean exact local range without network access. Local
-checks and optional delivery have separate outcomes. Exit 3 reports a
+checks and optional delivery have separate outcomes. For already verified
+source, the optional [manifest-only route](skills/verification/SKILL.md#manifest-only-delivery)
+observes changed Git object IDs without rerunning checks or exporting bytes. Exit 3 reports a
 delivery limitation after passing local checks, with the exact-tree record
 retained; ordinary JSON is returned if only framing fails. Normal Git and
 direct tests remain valid alternatives. The helper does not decide which

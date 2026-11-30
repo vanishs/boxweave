@@ -108,6 +108,45 @@ def export(root, parent, tree, compact=True):
     return payload
 
 
+def manifest(root, parent, tree, committed_head=None):
+    """Exact regular-file object inventory; no source bytes or checks."""
+    expected = (sha(parent), sha(tree))
+    commits = committed_snapshot(root, parent, committed_head, tree) if committed_head else None
+
+    def unchanged():
+        if committed_head:
+            return committed_snapshot(root, parent, committed_head, tree) == commits
+        return snapshot(root) == expected
+
+    if not unchanged():
+        raise BatchError("Parent or source tree changed")
+    base = sha(git(root, "rev-parse", parent + "^{tree}").decode().strip())
+    fields = git(root, "diff", "--raw", "-z", "--no-abbrev", "--no-renames",
+                 base, tree).split(b"\0")
+    if fields[-1] != b"" or (len(fields)-1) % 2:
+        raise BatchError("Malformed Git diff")
+    rows = []
+    for meta, raw in zip(fields[:-1:2], fields[1:-1:2]):
+        old_mode, mode, old_id, blob, status = meta.decode("ascii").split()
+        path = raw.decode("utf-8")
+        if (not path or any(ord(c) < 32 or ord(c) == 127 for c in path)
+                or status not in ("A", "M") or mode not in ("100644", "100755")
+                or old_mode not in (":000000", ":100644", ":100755")):
+            raise BatchError("Unsupported Git entry; use reviewed normal Git route")
+        rows.append(dict(path=path, mode=mode, type="blob", sha=sha(blob)))
+    if not rows or len({r["path"] for r in rows}) != len(rows):
+        raise BatchError("Empty or duplicate changed paths")
+    result = dict(status="MANIFEST_ONLY", parent=parent, base=base, tree=tree,
+                  rows=rows, verification="NOT_PERFORMED", native_ci="NOT_ESTABLISHED")
+    if committed_head:
+        result.update(local_head=committed_head, local_commits=commits)
+    if len(encoded(result)) > MAX_EXPORT:
+        raise BatchError("Manifest too large; use normal Git route")
+    if not unchanged():
+        raise BatchError("Source changed during manifest observation")
+    return result
+
+
 def framed_export(payload, max_rows=6, max_bytes=65536):
     """Index immutable text frames for caller-selected bounded delivery.
 
@@ -263,7 +302,9 @@ def main():
     parser.add_argument("--parent", required=True)
     parser.add_argument("--tree", required=True)
     parser.add_argument("--committed-head", help="Exact clean local HEAD; parent is observed remote base")
-    parser.add_argument("--evidence", required=True)
+    parser.add_argument("--evidence", help="Fresh evidence directory for checks")
+    parser.add_argument("--manifest-only", action="store_true",
+                        help="Observe exact changed regular-file object IDs without running checks or exporting content")
     parser.add_argument("--go-package", action="append", default=[])
     parser.add_argument("--check", action="append", choices=sorted(CHECKS), default=[])
     parser.add_argument("--timeout", type=int, default=240)
@@ -272,8 +313,16 @@ def main():
     parser.add_argument("--frame-rows", type=int, default=6)
     parser.add_argument("--frame-bytes", type=int, default=65536)
     args = parser.parse_args()
+    if args.manifest_only:
+        if args.evidence or args.go_package or args.check or args.framed_export:
+            parser.error("--manifest-only cannot be combined with verification or content export")
+    elif not args.evidence:
+        parser.error("--evidence is required for verification")
     try:
         root = Path(git(Path.cwd(), "rev-parse", "--show-toplevel").decode().strip()).resolve()
+        if args.manifest_only:
+            print(encoded(manifest(root, args.parent, args.tree, args.committed_head)).decode("ascii"))
+            return 0
         result, code = run(root, args.parent, args.tree, args.evidence,
                            args.go_package, args.check, args.timeout, args.committed_head)
         if code == 0 and args.framed_export:
