@@ -51,7 +51,6 @@ func IsArtifactAction(action string) bool {
 }
 
 func ArtifactResource(id string) string { return "artifact:" + id }
-func ArtifactNewResource(layer string) string { return "artifact-new:" + layer }
 
 func (i ArtifactIntent) valid(action string) bool {
 	switch action {
@@ -223,9 +222,13 @@ func validateArtifactAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, c
 	}
 	key := ArtifactResource(in.ArtifactID)
 	if a.Action == "artifact_begin" {
-		key = ArtifactNewResource(a.Layer)
+		key = ""
 	}
-	if a.ResourceKey != key || !slices.Equal(claims, []string{key}) {
+	var expected []string
+	if key != "" {
+		expected = []string{key}
+	}
+	if a.ResourceKey != key || !slices.Equal(claims, expected) {
 		return ErrInvalid
 	}
 	if a.Action == "artifact_begin" {
@@ -286,7 +289,7 @@ func (s *Store) finishArtifact(ctx context.Context, id, layer, action string, in
 	}
 	var detail string
 	if action == "artifact_begin" {
-		if resource != ArtifactNewResource(layer) || !validStageIdentityPart(identity.Device) || !validStageIdentityPart(identity.Inode) {
+		if resource != "" || !validStageIdentityPart(identity.Device) || !validStageIdentityPart(identity.Inode) {
 			return ErrState
 		}
 		detail = fmt.Sprintf("%s%s:%s", artifactIdentityPrefix, identity.Device, identity.Inode)

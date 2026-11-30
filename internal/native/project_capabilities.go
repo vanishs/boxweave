@@ -49,6 +49,7 @@ func ProjectPermissions(config map[string]string) map[string]string {
 		"restricted.containers.interception", "restricted.containers.lowlevel",
 		"restricted.containers.privilege", "restricted.devices.disk",
 		"restricted.devices.gpu", "restricted.devices.nic",
+		"restricted.snapshots", "restricted.backups",
 	} {
 		switch v := config[key]; v {
 		case "":

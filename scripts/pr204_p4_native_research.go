@@ -133,7 +133,9 @@ func inspectArchive(f *os.File) {
 
 func main() {
 	require(os.Getenv("GITHUB_ACTIONS") == "true" && os.Getenv("RUNNER_ENVIRONMENT") == "github-hosted", "disposable CI VM required")
-	require(len(os.Args) == 2 && os.Geteuid() != 0, "restricted service user required")
+	require(len(os.Args) == 3 && os.Geteuid() != 0, "restricted service user and experiment mode required")
+	mode := os.Args[2]
+	require(mode == "snapshot" || mode == "backup", "unknown experiment mode")
 	project := os.Args[1]
 	require(project == "user-"+strconv.Itoa(os.Geteuid()), "wrong service project")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
@@ -151,7 +153,7 @@ func main() {
 	must(err)
 	pool := profile.Devices["root"]["pool"]
 	require(pool != "", "selected pool missing")
-	const source = "pr204-p4-source"
+	source := "pr204-p4-" + mode + "-source"
 	const target = "pr204-p4-import"
 	const snapshot = "pr204-p4-snap"
 	const backup = "pr204-p4-backup"
@@ -165,29 +167,38 @@ func main() {
 	settle(ctx, c, op, err, "create-source")
 	uuid := instance(c, source, project, "").Config["volatile.uuid"]
 	putMarker(c, source, "snapshot-root")
-	op, err = c.CreateInstanceSnapshot(source, api.InstanceSnapshotsPost{Name: snapshot, Stateful: false})
-	settle(ctx, c, op, err, "snapshot-create")
-	snap, _, err := c.GetInstanceSnapshot(source, snapshot)
-	must(err)
-	require(snap != nil && (snap.Name == snapshot || snap.Name == source+"/"+snapshot) && !snap.Stateful, "snapshot identity mismatch")
-	fmt.Printf("PR204_P4_NATIVE_SNAPSHOT created=%s name=%s\n", snap.CreatedAt.UTC().Format(time.RFC3339Nano), snap.Name)
-	putMarker(c, source, "changed-root")
-	x, etag, err := c.GetInstance(source)
-	must(err)
-	put := x.Writable()
-	put.Config["user.p4-research"] = "after"
-	op, err = c.UpdateInstance(source, put, etag)
-	settle(ctx, c, op, err, "change-current-config")
-	x, etag, err = c.GetInstance(source)
-	must(err)
-	put = x.Writable()
-	put.Restore, put.DiskOnly = snapshot, true
-	op, err = c.UpdateInstance(source, put, etag)
-	settle(ctx, c, op, err, "snapshot-restore-disk-only")
-	x = instance(c, source, project, uuid)
-	require(x.Config["user.p4-research"] == "after", "disk-only restore changed current config")
-	checkMarker(c, source, "snapshot-root")
-	fmt.Println("PR204_P4_NATIVE_DISK_ONLY=PASS")
+	if mode == "snapshot" {
+		op, err = c.CreateInstanceSnapshot(source, api.InstanceSnapshotsPost{Name: snapshot, Stateful: false})
+		settle(ctx, c, op, err, "snapshot-create")
+		snap, _, err := c.GetInstanceSnapshot(source, snapshot)
+		must(err)
+		require(snap != nil && (snap.Name == snapshot || snap.Name == source+"/"+snapshot) && !snap.Stateful, "snapshot identity mismatch")
+		fmt.Printf("PR204_P4_NATIVE_SNAPSHOT created=%s name=%s\n", snap.CreatedAt.UTC().Format(time.RFC3339Nano), snap.Name)
+		putMarker(c, source, "changed-root")
+		x, etag, err := c.GetInstance(source)
+		must(err)
+		put := x.Writable()
+		put.Config["user.p4-research"] = "after"
+		op, err = c.UpdateInstance(source, put, etag)
+		settle(ctx, c, op, err, "change-current-config")
+		x, etag, err = c.GetInstance(source)
+		must(err)
+		put = x.Writable()
+		put.Restore, put.DiskOnly = snapshot, true
+		op, err = c.UpdateInstance(source, put, etag)
+		settle(ctx, c, op, err, "snapshot-restore-disk-only")
+		x = instance(c, source, project, uuid)
+		require(x.Config["user.p4-research"] == "after", "disk-only restore changed current config")
+		checkMarker(c, source, "snapshot-root")
+		fmt.Println("PR204_P4_NATIVE_DISK_ONLY=PASS")
+		op, err = c.DeleteInstanceSnapshot(source, snapshot)
+		settle(ctx, c, op, err, "snapshot-delete")
+		instance(c, source, project, uuid)
+		op, err = c.DeleteInstance(source)
+		settle(ctx, c, op, err, "snapshot-source-delete")
+		fmt.Println("PR204_P4_SNAPSHOT_R02=PASS")
+		return
+	}
 	// A native snapshot backup may retain snapshot metadata; explicitly exclude it.
 	op, err = c.CreateInstanceBackup(source, api.InstanceBackupsPost{Name: backup, InstanceOnly: true, RootOnly: true, OptimizedStorage: false, CompressionAlgorithm: "gzip"})
 	settle(ctx, c, op, err, "backup-create")
@@ -217,8 +228,6 @@ func main() {
 	instance(c, source, project, uuid)
 	op, err = c.DeleteInstanceBackup(source, backup)
 	settle(ctx, c, op, err, "backup-delete")
-	op, err = c.DeleteInstanceSnapshot(source, snapshot)
-	settle(ctx, c, op, err, "snapshot-delete")
 	op, err = c.DeleteInstance(source)
 	settle(ctx, c, op, err, "source-delete")
 	_, _, err = c.GetInstance(source)
@@ -238,5 +247,5 @@ func main() {
 	settle(ctx, c, op, err, "target-delete")
 	_, _, err = c.GetInstance(target)
 	require(api.StatusErrorCheck(err, http.StatusNotFound), "target still exists")
-	fmt.Println("PR204_P4_R02=PASS")
+	fmt.Println("PR204_P4_BACKUP_R02=PASS")
 }

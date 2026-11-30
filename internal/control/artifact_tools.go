@@ -57,7 +57,7 @@ func (s *Service) applyArtifact(ctx context.Context, req *mcp.CallToolRequest, i
 	resource := state.ArtifactResource(in.ArtifactID)
 	var data []byte
 	if in.Mode == "begin" {
-		resource = state.ArtifactNewResource(p.Layer)
+		resource = ""
 		if intent.ChunkBytes == 0 {
 			intent.ChunkBytes = state.ArtifactMaxChunkBytes
 		}

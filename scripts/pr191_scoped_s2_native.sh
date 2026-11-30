@@ -230,8 +230,15 @@ fi
 # P4 native research is independent of the product acceptance oracle.
 CGO_ENABLED=1 go build -trimpath -o "$work/pr204-p4-native-research" ./scripts/pr204_p4_native_research.go
 chmod 0755 "$work/pr204-p4-native-research"
-if sudo runuser -u boxweave -- env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted "$work/pr204-p4-native-research" "$project"; then
-  echo PR204_P4_R02_PROBE_EXIT=0
-else
-  echo PR204_P4_R02_PROBE_EXIT=FAILED
+p4_research_ok=1
+for phase in snapshot backup; do
+  if sudo runuser -u boxweave -- env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted "$work/pr204-p4-native-research" "$project" "$phase"; then
+    echo "PR204_P4_R02_PHASE_EXIT=$phase:0"
+  else
+    echo "PR204_P4_R02_PHASE_EXIT=$phase:FAILED"
+    p4_research_ok=0
+  fi
+done
+if test "$p4_research_ok" = 1; then
+  echo PR204_P4_R02=PASS
 fi

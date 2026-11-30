@@ -30,7 +30,7 @@ func TestP4ArtifactLifecycle(t *testing.T) {
 		must(err)
 		resource := ArtifactResource(in.ArtifactID)
 		if action == "artifact_begin" {
-			resource = ArtifactNewResource(layer)
+			resource = ""
 		}
 		return s.AdmitScoped(ctx, Admission{Layer: layer, ActorID: tok.ID, TokenID: tok.ID, Key: key, Action: action, RequestID: key, ResourceKey: resource, SafeIntent: raw})
 	}

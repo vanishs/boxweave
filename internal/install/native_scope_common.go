@@ -51,6 +51,10 @@ func nativePrepareProject(original api.ProjectPut) api.ProjectPut {
 	// This dedicated MCP service needs neither; tighten only its own Project.
 	p.Config["restricted.devices.disk"] = "managed"
 	p.Config["restricted.devices.gpu"] = "block"
+	// Native environment features are scoped to this dedicated Project.
+	// Keep remote backup targets, low-level access and all other restrictions.
+	p.Config["restricted.snapshots"] = "allow"
+	p.Config["restricted.backups"] = "allow"
 	return p
 }
 
