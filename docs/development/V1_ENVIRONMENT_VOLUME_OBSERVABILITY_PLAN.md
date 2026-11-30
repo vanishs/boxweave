@@ -12,6 +12,12 @@ The owner requests research and subsequent development of three feature groups:
 
 Prefer native Incus capabilities and coherent agent workflows rather than exposing every SDK method. Reuse the existing operation, activity, recovery, file-transfer and ownership infrastructure where it fits. Keep existing Box, Net and File capabilities intact. This proposal authorizes no unrelated host administration, network redesign, release or implementation in this documentation-only commit.
 
+## Owner authorization for development and acceptance (2026-11-30)
+
+For PR #204, the owner grants standing authorization for ordinary in-scope development and acceptance experiments on owned, designated development resources. This includes creating and using disposable Boxes (including nested Boxes), configuring and revoking Peer connectivity between those lab Boxes, installing and testing BoxWeave/Incus in nested lab environments, and creating further nested BoxWeave lab layers as needed for supported experiments. Routine build, test, dependency installation, configuration, restart and cleanup of resources created for these experiments are covered. Choose the necessary lab topology and proceed without repeated owner confirmation for those actions.
+
+This is task authorization, not a requirement to use nested environments or perform every possible experiment. Reuse a suitable lab when convenient. Preserve unrelated resources and existing uncertain effects; use supported interfaces within their actual permissions and isolation boundaries. Actions affecting physical/shared hosts, unrelated resources, or public exposure outside the designated lab remain subject to their applicable exact-target authority. If a tool or native operation refuses an action, record the actual reason and continue independent work; this authorization does not override platform enforcement or establish untested compatibility.
+
 ## Working guidance: lightweight, evidence-driven
 
 The owner explicitly requests minimal and flexible development guidance because previous development stalled behind opaque or accumulated constraints.
