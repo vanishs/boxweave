@@ -95,7 +95,7 @@ func TestP2ResourceHTTPDiscoveryAndRevocation(t *testing.T) {
 			t.Fatalf("private discovery leak: %+v %v", resources, e)
 		}
 		tools, e := ses.ListTools(ctx, nil)
-		if e != nil || len(tools.Tools) != 30 {
+		if e != nil || len(tools.Tools) != 32 {
 			t.Fatalf("tool count: %+v %v", tools, e)
 		}
 		u, _ := (fileResourceRef{resourceTestUUID, resourceTestInc, "/tmp/é ?"}).uri()

@@ -396,7 +396,7 @@ func hostileTypedToolMatrix(ctx context.Context, admin *mcp.ClientSession) {
 	// argument object for every public tool, not silently ignore an
 	// unsupported native Project or root-pool selection.
 	list, err := admin.ListTools(ctx, nil)
-	check(err == nil && len(list.Tools) == 30, "strict schema discovery unavailable")
+	check(err == nil && len(list.Tools) == 32, "strict schema discovery unavailable")
 	for _, tool := range list.Tools {
 		schema, marshalErr := json.Marshal(tool.InputSchema)
 		check(marshalErr == nil && bytes.Contains(schema, []byte("\"additionalProperties\":false")),
@@ -461,7 +461,7 @@ func verifyToolCatalog(ctx context.Context, admin *mcp.ClientSession) {
 		panic(err)
 	}
 	expected := map[string]bool{
-		"host_status": true, "box_create": true, "box_list": true, "box_get": true, "box_log_read": true, "image_list": true, "image_apply": true, "box_clone": true, "box_rebuild": true,
+		"host_status": true, "box_create": true, "box_list": true, "box_get": true, "box_log_read": true, "image_list": true, "volume_list": true, "image_apply": true, "box_clone": true, "box_rebuild": true, "volume_apply": true,
 		"box_update": true, "box_start": true, "box_stop": true, "box_delete": true,
 		"box_exec": true, "operation_get": true, "operation_list": true,
 		"operation_output_get": true, "operation_cancel": true, "operation_recover": true,
@@ -469,7 +469,7 @@ func verifyToolCatalog(ctx context.Context, admin *mcp.ClientSession) {
 		"box_peer_set": true, "box_activity_get": true,
 		"port_forward_list": true, "port_forward_create": true, "port_forward_delete": true, "box_wait_ready": true,
 	}
-	check(len(inv.Tools) == len(expected), "exact 30 public MCP Tools including Activity and native forwards discovery")
+	check(len(inv.Tools) == len(expected), "exact 32 public MCP Tools including Activity and native forwards discovery")
 	seenTools := map[string]bool{}
 	for _, t := range inv.Tools {
 		check(expected[t.Name] && !seenTools[t.Name], "unexpected or duplicate Tool "+t.Name)
@@ -477,7 +477,7 @@ func verifyToolCatalog(ctx context.Context, admin *mcp.ClientSession) {
 		// A real SDK ListTools over HTTP must advertise safety/caching
 		// annotations, not just tool names in local registration code.
 		read := map[string]bool{
-			"host_status": true, "box_list": true, "box_get": true, "box_log_read": true, "image_list": true,
+			"host_status": true, "box_list": true, "box_get": true, "box_log_read": true, "image_list": true, "volume_list": true,
 			"operation_get": true, "operation_list": true, "box_activity_get": true,
 			"operation_output_get": true, "box_file_list": true,
 			"box_file_read": true, "box_file_search": true, "port_forward_list": true,
@@ -806,6 +806,10 @@ func installedExecOutputOnly() {
 }
 
 func main() {
+	if os.Getenv("BW_PR204_P3_MCP_ONLY") == "1" {
+		verifyVolumeWorkflows()
+		return
+	}
 	if os.Getenv("BW_PR204_P2_MCP_ONLY") == "1" {
 		verifyEnvironmentWorkflows()
 		return
@@ -1917,4 +1921,110 @@ func verifyEnvironmentWorkflows() {
 	images, _ := owned["images"].([]any)
 	check(len(images) == 0, "P2 residual owned image")
 	fmt.Println("PR204_P2_MCP_END_TO_END=PASS")
+}
+
+
+// P3 product witness through the actual installed official MCP SDK.
+func verifyVolumeWorkflows() {
+	url, token := os.Getenv("BW_S2_MCP_URL"), os.Getenv("BW_S2_ADMIN_TOKEN")
+	check(os.Getenv("GITHUB_ACTIONS") == "true" && os.Getenv("RUNNER_ENVIRONMENT") == "github-hosted" &&
+		url == "http://127.0.0.1:18650/mcp" && token != "", "P3 installed fixture only")
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
+	defer cancel()
+	s := connect(ctx, url, token)
+	defer s.Close()
+	mutate := func(tool, key string, args map[string]any, sync bool) map[string]any {
+		args["idempotency_key"] = "pr204-p3-" + key
+		first := call(ctx, s, tool, args)
+		final := wait(ctx, s, id(first))
+		if sync {
+			check(field(final, "native_operation_id") == "", "fabricated synchronous native receipt")
+		} else {
+			check(len(field(final, "native_operation_id")) == 36, "missing original async receipt")
+		}
+		replay := call(ctx, s, tool, args)
+		check(id(replay) == id(first) && replay["duplicate"] == true, "P3 replay mismatch")
+		fmt.Println("PR204_P3_MCP_ORIGINAL", tool, key, id(first), field(final, "native_operation_id"))
+		return final
+	}
+	deny := func(tool string, args map[string]any) {
+		res, err := s.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
+		check(err != nil || res != nil && res.IsError, "P3 invalid dependency or ownership accepted")
+	}
+	detail := func(volumeID, mode string) map[string]any {
+		res := call(ctx, s, "volume_list", map[string]any{"mode": mode, "volume_id": volumeID})
+		volumes, ok := res["volumes"].([]any)
+		check(ok && len(volumes) == 1, "P3 volume detail missing")
+		v, ok := volumes[0].(map[string]any)
+		check(ok && field(v, "volume_id") == volumeID && v["available"] == true, "P3 volume identity unavailable")
+		return v
+	}
+	createBox := func(name string) string {
+		return field(mutate("box_create", name+"-create", map[string]any{"name": name, "cpu": 1, "memory_mib": 512, "disk_gib": 10, "start": true, "internet": false, "boot.autostart": false}, false), "box_uuid")
+	}
+	power := func(action, uuid, key string) {
+		mutate("box_"+action, key, map[string]any{"box_id": uuid}, false)
+	}
+	const path = "/mnt/pr204-volume"
+	const marker = "p3-independent-root-external-data"
+	attach := func(volume, box, key string) {
+		mutate("volume_apply", key, map[string]any{"action": "attach", "volume_id": volume, "box_id": box, "path": path}, false)
+		v := detail(volume, "attachments")
+		check(field(child(v, "attachment"), "box_id") == box && field(child(v, "attachment"), "path") == path, "P3 attachment readback mismatch")
+	}
+	detach := func(volume, box, key string) {
+		mutate("volume_apply", key, map[string]any{"action": "detach", "volume_id": volume, "box_id": box}, false)
+		check(detail(volume, "attachments")["attachment"] == nil, "P3 detach readback mismatch")
+	}
+	read := func(box, key string) {
+		body, exit := guestRead(ctx, s, box, "pr204-p3-"+key, "cat "+path+"/marker")
+		check(exit == 0 && body == marker, "P3 persistent file content mismatch")
+	}
+	deny("volume_list", map[string]any{"mode": "detail", "volume_id": "00000000000000000000000000000304"})
+	deny("volume_apply", map[string]any{"action": "delete", "volume_id": "00000000000000000000000000000304", "idempotency_key": "pr204-p3-absent-volume-delete"})
+	v := id(mutate("volume_apply", "create-data", map[string]any{"action": "create", "name": "p3-data", "size_gib": 1}, true))
+	check(field(detail(v, "detail"), "configured_size") != "", "P3 configured size missing")
+	deny("volume_apply", map[string]any{"action": "create", "name": "p3-data", "size_gib": 1, "idempotency_key": "pr204-p3-duplicate-volume-name"})
+	box := createBox("pr204-p3-data-a")
+	power("stop", box, "a-stop-initial")
+	attach(v, box, "a-attach-data")
+	deny("volume_apply", map[string]any{"action": "delete", "volume_id": v, "idempotency_key": "pr204-p3-attached-volume-delete"})
+	power("start", box, "a-start-with-data")
+	body, exit := guestRead(ctx, s, box, "pr204-p3-write-volume-marker", "printf '%s' "+marker+" > "+path+"/marker; cat "+path+"/marker")
+	check(exit == 0 && body == marker, "P3 persistent data write failed")
+	power("stop", box, "a-stop-before-detach")
+	detach(v, box, "a-detach-data")
+	fmt.Println("PR204_P3_MCP_CREATE_ATTACH_DETACH=PASS")
+	mutate("volume_apply", "grow-data", map[string]any{"action": "resize", "volume_id": v, "size_gib": 2}, true)
+	usage := detail(v, "usage")
+	check(field(usage, "usage_status") != "" && field(usage, "configured_size") != "", "P3 native usage status missing")
+	fmt.Println("PR204_P3_MCP_RESIZE=PASS", field(usage, "usage_status"))
+	copyID := id(mutate("volume_apply", "copy-data", map[string]any{"action": "copy", "volume_id": v, "name": "p3-copy"}, false))
+	check(copyID != v, "P3 copy reused identity")
+	check(field(detail(copyID, "detail"), "configured_size") == field(usage, "configured_size"), "P3 copy size mismatch")
+	attach(copyID, box, "a-attach-copy")
+	power("start", box, "a-start-copy")
+	read(box, "read-copy")
+	power("stop", box, "a-stop-copy")
+	detach(copyID, box, "a-detach-copy")
+	fmt.Println("PR204_P3_MCP_COPY=PASS")
+	attach(v, box, "a-attach-original")
+	// Delete while attached: independent storage must survive.
+	mutate("box_delete", "a-delete-with-volume", map[string]any{"box_id": box}, false)
+	check(detail(v, "attachments")["attachment"] == nil, "P3 deleted Box retained active attachment")
+	second := createBox("pr204-p3-data-b")
+	power("stop", second, "b-stop-initial")
+	attach(v, second, "b-attach-original")
+	power("start", second, "b-start-original")
+	read(second, "read-original-after-box-delete")
+	power("stop", second, "b-stop-original")
+	detach(v, second, "b-detach-original")
+	mutate("box_delete", "b-delete", map[string]any{"box_id": second}, false)
+	for _, item := range []struct{ id, label string }{{v, "source"}, {copyID, "copy"}} {
+		mutate("volume_apply", "delete-"+item.label, map[string]any{"action": "delete", "volume_id": item.id}, true)
+		deny("volume_list", map[string]any{"mode": "detail", "volume_id": item.id})
+	}
+	remaining, ok := call(ctx, s, "volume_list", map[string]any{"mode": "list"})["volumes"].([]any)
+	check(ok && len(remaining) == 0, "P3 residual owned volume")
+	fmt.Println("PR204_P3_MCP_END_TO_END=PASS")
 }

@@ -1,16 +1,18 @@
 # Public MCP tool catalog — v1
 
-Current v1 source registers 30 public Tools, including Activity and Recovery. This count is checked by the MCP discovery test in internal/control/server_test.go. The installed server's tools/list and build identity are authoritative. See [current source and release status](../INDEX.md). All admitted mutations require reusable idempotency keys and durable original receipts. No new remote Host repair Tool was added by #177 or #178.
+Current v1 source registers 32 public Tools, including Activity and Recovery. This count is checked by the MCP discovery test in internal/control/server_test.go. The installed server's tools/list and build identity are authoritative. See [current source and release status](../INDEX.md). All admitted mutations require reusable idempotency keys and durable original receipts. No new remote Host repair Tool was added by #177 or #178.
 
 **Continuity enhancement to existing Tools, not extra Tools:** [single design](AGENT_OPERATION_CONTINUITY.md) and [TC tests](../verification/CONTINUITY_ACCEPTANCE.md) extend S2 receipts and `operation_list/get/output_get` with authorized optional work/Agent correlation, structured evidence and safe next reads. Authenticated principal and untrusted label must never be confused.
 
 **Git / Task Checkpoint scope:** MCP `tools/list` can expose `box_exec` and the generic `operation_*` Tools. An Agent must choose and call guest `git` commands through `box_exec` (or use its own external terminal), then interpret their output itself. BoxWeave does **not** advertise a Git-specific Tool, auto-detect Git commands, persist parsed Git HEAD/branch/dirty state, or write a Task Checkpoint. [The external client-owned Checkpoint contract](../development/TASK_CHECKPOINT_CONTRACT.md) records derived Git state only when an Agent/workflow explicitly collects and saves it; merely connecting to MCP does not restore such a file.
 
-## Public catalog — 30 tools
+## Public catalog — 32 tools
 
 | Tool | Kind | Contract |
 |---|---|---|
 | `box_create` | Mutation | Create owned Ubuntu-LTS-default agentless Linux Box (or select an owned image_id), configurable CPU/RAM/disk, start=true by default, start=false opt-out, opt-in nesting, readiness check; the Scoped candidate defaults boot.autostart=true and preserves explicit false. |
+| `volume_list` | Read | List or inspect exact independent custom filesystem volumes, attachments and native usage. |
+| `volume_apply` | Mutation | Create, copy, grow, attach, detach or delete owned independent filesystem volumes. |
 | `image_list` | Read | Scoped local catalog or owned private images, bounded pages and observed availability. |
 | `image_apply` | Mutation | Publish an exact stopped Box privately, delete an owned image, or set/clear a controller-local alias. |
 | `box_clone` | Mutation | Copy stopped source root data via private image into an independently owned Box with fresh network identity. |

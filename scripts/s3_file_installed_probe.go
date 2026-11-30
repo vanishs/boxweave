@@ -732,8 +732,8 @@ func main() {
 		need(len(names) == 25, "historical S5B1 pinned candidate must expose 25 Tools")
 		fmt.Println("S3_INSTALLED_25_TOOL_OFFICIAL_SDK_CATALOG=PASS")
 	} else {
-		need(len(names) == 30 && names["box_log_read"] && names["image_list"] && names["image_apply"] && names["box_clone"] && names["box_rebuild"], "current candidate must expose 30 Tools including native log reads")
-		fmt.Println("S3_INSTALLED_30_TOOL_OFFICIAL_SDK_CATALOG=PASS")
+		need(len(names) == 32 && names["box_log_read"] && names["image_list"] && names["image_apply"] && names["box_clone"] && names["box_rebuild"] && names["volume_list"] && names["volume_apply"], "current candidate must expose 32 Tools including native log reads")
+		fmt.Println("S3_INSTALLED_32_TOOL_OFFICIAL_SDK_CATALOG=PASS")
 	}
 	if os.Getenv("BW_S5B1_EXACT_TOOLS") == "true" {
 		s5b1ExactCatalog(ctx, admin, t.Tools)
