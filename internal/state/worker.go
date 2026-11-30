@@ -46,6 +46,7 @@ var ErrVerifiedExecCommitted = errors.New("original native Exec terminal committ
 var ErrVerifiedCreateCommitted = errors.New("original native Create UUID/terminal committed atomically")
 var ErrVerifiedDeleteCommitted = errors.New("original native Delete tombstone/terminal committed atomically")
 var ErrVerifiedForwardCommitted = errors.New("original native Forward terminal committed atomically")
+var ErrVerifiedImageCommitted = errors.New("original native image publication committed atomically")
 
 type Worker struct {
 	Store  *Store
@@ -121,7 +122,7 @@ func (w Worker) Execute(operationID string, effect NativeEffect, verify VerifyEf
 		if errors.Is(err, ErrVerifiedExecCommitted) ||
 			errors.Is(err, ErrVerifiedCreateCommitted) ||
 			errors.Is(err, ErrVerifiedDeleteCommitted) ||
-			errors.Is(err, ErrVerifiedForwardCommitted) {
+			errors.Is(err, ErrVerifiedForwardCommitted) || errors.Is(err, ErrVerifiedImageCommitted) {
 			// A domain verifier claims to have atomically finalized a native
 			// effect. Confirm the same original receipt before returning;
 			// never call Verified again or manufacture a second terminal event.
@@ -131,6 +132,8 @@ func (w Worker) Execute(operationID string, effect NativeEffect, verify VerifyEf
 				wantAction, reason = "box_create", "ATOMIC_CREATE_TERMINAL_UNVERIFIED"
 			case errors.Is(err, ErrVerifiedDeleteCommitted):
 				wantAction, reason = "box_delete", "ATOMIC_DELETE_TERMINAL_UNVERIFIED"
+			case errors.Is(err, ErrVerifiedImageCommitted):
+				wantAction, reason = "image_publish", "ATOMIC_IMAGE_TERMINAL_UNVERIFIED"
 			case errors.Is(err, ErrVerifiedForwardCommitted):
 				wantAction, reason = "port_forward_create", "ATOMIC_FORWARD_TERMINAL_UNVERIFIED"
 			}

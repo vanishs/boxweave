@@ -664,12 +664,15 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 			return Receipt{}, e
 		}
 	}
+	if err = validateEnvironmentAdmissionTx(ctx, tx, a, claims); err != nil {
+		return Receipt{}, err
+	}
 	// An active peer grant, unknown network address fence or exposed proxy
 	// forbids lifecycle mutations that could recycle an authorized native IP.
 	// This is checked in the SAME transaction as per-Box/ACL admission locks.
 	// S4-B2 intentionally has NO implicit revoke/release on Box deletion.
 	if (a.Action == "box_delete" || a.Action == "box_stop" ||
-		a.Action == "box_start" || a.Action == "box_update") &&
+		a.Action == "box_start" || a.Action == "box_update" || a.Action == "box_rebuild") &&
 		a.BoxUUID != "" && a.Incarnation != "" {
 		var dependent int
 		err = tx.QueryRowContext(ctx,

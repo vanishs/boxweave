@@ -250,6 +250,7 @@ func (s *Service) Handler() http.Handler {
 	s.registerForwardTools(server)
 	s.registerBoxTools(server)
 	s.registerBoxLogTool(server)
+	s.registerEnvironmentTools(server)
 	s.registerReadinessTool(server)
 	s.registerPeerTools(server)
 	s.registerFileTools(server)

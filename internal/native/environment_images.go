@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 
 	incus "github.com/lxc/incus/v7/client"
@@ -398,4 +399,80 @@ func (r Reader) VerifyRebuiltBox(ctx context.Context, name, uuid, nativeID, poli
 		return ErrUnverified
 	}
 	return nil
+}
+
+// ImageCatalogEntry is a local, operator-provided alias, not an owned image
+// or authorization to mutate a cache entry.
+type ImageCatalogEntry struct {
+	Alias        string `json:"alias"`
+	Fingerprint  string `json:"fingerprint"`
+	Size         int64  `json:"size_bytes"`
+	Architecture string `json:"architecture"`
+}
+
+func (r Reader) ListLocalImageCatalog(ctx context.Context, after string, limit int) ([]ImageCatalogEntry, string, error) {
+	if limit < 0 || limit > 50 || (after != "" && !validImageAlias(after)) {
+		return nil, "", ErrNativeUnsupported
+	}
+	if limit == 0 {
+		limit = 20
+	}
+	c, err := r.confined(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	aliases, err := c.GetImageAliases()
+	if err != nil {
+		return nil, "", err
+	}
+	images, err := c.GetImages()
+	if err != nil {
+		return nil, "", err
+	}
+	byFingerprint := make(map[string]api.Image, len(images))
+	for _, image := range images {
+		if image.Type == "container" && imageFingerprintPattern.MatchString(image.Fingerprint) && image.Properties[imagePublicationKey] == "" {
+			byFingerprint[image.Fingerprint] = image
+		}
+	}
+	slices.SortFunc(aliases, func(a, b api.ImageAliasesEntry) int { return strings.Compare(a.Name, b.Name) })
+	out := make([]ImageCatalogEntry, 0, limit)
+	next := ""
+	for _, alias := range aliases {
+		image, ok := byFingerprint[alias.Target]
+		if !ok || !validImageAlias(alias.Name) || alias.Name <= after {
+			continue
+		}
+		if len(out) == limit {
+			next = out[len(out)-1].Alias
+			break
+		}
+		out = append(out, ImageCatalogEntry{Alias: alias.Name, Fingerprint: image.Fingerprint, Size: image.Size, Architecture: image.Architecture})
+	}
+	return out, next, nil
+}
+
+// VerifyOwnedImage checks the native counterpart of a ledger-owned resource.
+func (r Reader) VerifyOwnedImage(ctx context.Context, identity OwnedImageIdentity) error {
+	c, err := r.confined(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = resolveOwnedImage(c, r.Project, identity)
+	return err
+}
+
+// VerifyCreatedImage independently checks the target's original marker and
+// base fingerprint. The caller separately verifies the complete network
+// binding and target resource configuration.
+func (r Reader) VerifyCreatedImage(ctx context.Context, name, uuid, original string, image OwnedImageIdentity) error {
+	c, inst, _, err := r.confinedExactBox(ctx, name, uuid)
+	if err != nil {
+		return err
+	}
+	if inst.Config[createOperationKey] != original || inst.Config["volatile.base_image"] != image.Fingerprint {
+		return ErrUnverified
+	}
+	_, err = resolveOwnedImage(c, r.Project, image)
+	return err
 }

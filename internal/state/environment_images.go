@@ -1,0 +1,307 @@
+package state
+
+import (
+	"context"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+)
+
+// OwnedImage is an independent resource projected from immutable verified
+// publication evidence in the existing durable Operation journal. The
+// publication original's ID is the resource ID, including for clone images.
+// The Box's subsequent deletion does not change this resource's ownership.
+type OwnedImage struct {
+	ID              string `json:"image_id"`
+	Project         string `json:"project"`
+	SourceBoxID     string `json:"source_box_id"`
+	Fingerprint     string `json:"fingerprint"`
+	NativeID        string `json:"native_operation_id"`
+	OriginalState   string `json:"original_state"`
+}
+
+const imageEvidencePrefix = "ENV_IMAGE:"
+const cloneAckPrefix = "ENV_CLONE_ACK:"
+
+func validImageFingerprint(s string) bool {
+	_, err := hex.DecodeString(s)
+	return len(s) == 64 && err == nil && strings.ToLower(s) == s
+}
+
+func validEnvironmentNativeID(s string) bool {
+	return len(s) == 36 && validActivityBoxID(s)
+}
+
+func imageClaim(id string) string { return "image:" + id }
+
+const ownedImageSelect = `SELECT o.id,o.layer,
+	CASE WHEN o.action='image_publish' THEN o.box_uuid ELSE COALESCE(json_extract(o.safe_intent,'$.clone_source_id'),'') END,
+	o.state,o.action,o.native_operation_id,e.safe_detail
+	FROM operations o JOIN operation_events e ON e.operation_id=o.id
+	WHERE substr(e.safe_detail,1,10)='ENV_IMAGE:'
+	AND ((o.action='image_publish' AND o.state='SUCCEEDED' AND e.state='SUCCEEDED')
+	OR (o.action='box_create' AND json_valid(o.safe_intent) AND json_extract(o.safe_intent,'$.clone_source_id')!='' AND e.state='DISPATCHING'))
+	AND NOT EXISTS(SELECT 1 FROM operations d WHERE d.layer=o.layer AND d.action='image_delete'
+	 AND d.resource_key='image:'||o.id AND d.state='SUCCEEDED' AND d.native_operation_id!=''
+	 AND json_valid(d.safe_intent) AND json_extract(d.safe_intent,'$.image_id')=o.id)`
+
+func scanOwnedImage(row interface{ Scan(...any) error }) (OwnedImage, error) {
+	var image OwnedImage
+	var action, originalNative, evidence string
+	err := row.Scan(&image.ID, &image.Project, &image.SourceBoxID, &image.OriginalState, &action, &originalNative, &evidence)
+	if errors.Is(err, sql.ErrNoRows) {
+		return OwnedImage{}, ErrNotFound
+	}
+	if err != nil {
+		return OwnedImage{}, err
+	}
+	nativeID, fingerprint, ok := strings.Cut(strings.TrimPrefix(evidence, imageEvidencePrefix), ":")
+	if !ok || !validEnvironmentNativeID(nativeID) || !validImageFingerprint(fingerprint) ||
+		!validHexID(image.ID) || !validActivityBoxID(image.SourceBoxID) ||
+		(action == "image_publish" && originalNative != nativeID) {
+		return OwnedImage{}, ErrResourceLocked
+	}
+	image.NativeID, image.Fingerprint = nativeID, fingerprint
+	return image, nil
+}
+
+func readOwnedImage(ctx context.Context, q credentialRowQuery, project, id string) (OwnedImage, error) {
+	if project == "" || !validHexID(id) {
+		return OwnedImage{}, ErrInvalid
+	}
+	return scanOwnedImage(q.QueryRowContext(ctx, ownedImageSelect+" AND o.layer=? AND o.id=?", project, id))
+}
+
+func (s *Store) OwnedImage(ctx context.Context, project, id string) (OwnedImage, error) {
+	return readOwnedImage(ctx, s.db, project, id)
+}
+
+func (s *Store) ListOwnedImages(ctx context.Context, project, after string, limit int) ([]OwnedImage, string, error) {
+	if project == "" || (after != "" && !validHexID(after)) || limit < 0 || limit > 50 {
+		return nil, "", ErrInvalid
+	}
+	if limit == 0 {
+		limit = 20
+	}
+	rows, err := s.db.QueryContext(ctx, ownedImageSelect+" AND o.layer=? AND o.id>? ORDER BY o.id LIMIT ?", project, after, limit+1)
+	if err != nil {
+		return nil, "", err
+	}
+	defer rows.Close()
+	out := make([]OwnedImage, 0, limit)
+	next := ""
+	for rows.Next() {
+		image, err := scanOwnedImage(rows)
+		if err != nil {
+			return nil, "", err
+		}
+		if len(out) == limit {
+			next = out[len(out)-1].ID
+			break
+		}
+		out = append(out, image)
+	}
+	return out, next, rows.Err()
+}
+
+// EnvironmentBoxHistory is used only to reconstruct immutable replay intent.
+// Native effects still require a currently OWNED row in admission and exact
+// native UUID at dispatch. A tombstone is never an authority to mutate.
+func (s *Store) EnvironmentBoxHistory(ctx context.Context, project, uuid string) (OwnedBox, error) {
+	return readEnvironmentBox(ctx, s.db, project, uuid)
+}
+
+func readEnvironmentBox(ctx context.Context, q credentialRowQuery, project, uuid string) (OwnedBox, error) {
+	var box OwnedBox
+	if project == "" || !validActivityBoxID(uuid) {
+		return box, ErrInvalid
+	}
+	err := q.QueryRowContext(ctx, "SELECT uuid,project,name,incarnation,state FROM owned_boxes WHERE project=? AND uuid=?", project, uuid).Scan(&box.UUID, &box.Project, &box.Name, &box.Incarnation, &box.State)
+	if errors.Is(err, sql.ErrNoRows) {
+		return OwnedBox{}, ErrNotFound
+	}
+	return box, err
+}
+
+// validateEnvironmentAdmissionTx is called after exact original replay and
+// inside the same writer transaction as the other resource claims.
+func validateEnvironmentAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, claims []string) error {
+	var in struct {
+		ImageID         string `json:"image_id"`
+		CloneSourceID   string `json:"clone_source_id"`
+		CloneSourceName string `json:"clone_source_name"`
+	}
+	if a.Action == "box_create" || a.Action == "box_rebuild" || a.Action == "image_publish" || a.Action == "image_delete" {
+		if err := json.Unmarshal(a.SafeIntent, &in); err != nil {
+			return ErrInvalid
+		}
+	}
+	hasClaim := func(key string) bool {
+		for _, claim := range claims {
+			if claim == key {
+				return true
+			}
+		}
+		return false
+	}
+	if in.ImageID != "" || a.Action == "image_delete" {
+		if !hasClaim(imageClaim(in.ImageID)) {
+			return ErrInvalid
+		}
+		if _, err := readOwnedImage(ctx, tx, a.Layer, in.ImageID); err != nil {
+			return err
+		}
+	}
+	if a.Action == "image_publish" || a.Action == "box_rebuild" {
+		box, err := readEnvironmentBox(ctx, tx, a.Layer, a.BoxUUID)
+		if err != nil {
+			return err
+		}
+		if box.State != "OWNED" || box.Incarnation != a.Incarnation || a.ResourceKey != "box:"+box.Name {
+			return ErrNotFound
+		}
+	}
+	if in.CloneSourceID != "" || in.CloneSourceName != "" {
+		if a.Action != "box_create" || in.ImageID != "" || !hasClaim("box:"+in.CloneSourceName) || a.ResourceKey == "box:"+in.CloneSourceName {
+			return ErrInvalid
+		}
+		box, err := readEnvironmentBox(ctx, tx, a.Layer, in.CloneSourceID)
+		if err != nil {
+			return err
+		}
+		if box.State != "OWNED" || box.Name != in.CloneSourceName || box.Incarnation != box.UUID {
+			return ErrNotFound
+		}
+		if err = admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.box_uuid=? AND o.incarnation=? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND NOT EXISTS(SELECT 1 FROM recovery_audit r WHERE r.operation_id=o.id AND r.decision='RELEASED')`, a.Layer, box.UUID, box.Incarnation); err != nil {
+			return err
+		}
+	}
+	// A source is claimed by name and UUID. This also covers a caller whose
+	// domain admission has only a Box UUID, rather than a native name claim.
+	if a.BoxUUID != "" {
+		if err := admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.action='box_create' AND json_valid(o.safe_intent) AND json_extract(o.safe_intent,'$.clone_source_id')=? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND NOT EXISTS(SELECT 1 FROM recovery_audit r WHERE r.operation_id=o.id AND r.decision='RELEASED')`, a.Layer, a.BoxUUID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// FinalizePublishedImage commits independent resource ownership and original
+// terminal receipt together; a native operation response alone is not proof.
+func (s *Store) FinalizePublishedImage(ctx context.Context, id, nativeID, fingerprint string) error {
+	if !validHexID(id) || !validEnvironmentNativeID(nativeID) || !validImageFingerprint(fingerprint) {
+		return ErrInvalid
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := time.Now().UnixNano()
+	res, err := tx.ExecContext(ctx, "UPDATE operations SET state='SUCCEEDED',error_class='',updated_at=? WHERE id=? AND action='image_publish' AND state='VERIFYING' AND native_operation_id=? AND box_uuid!='' AND box_uuid=incarnation", now, id, nativeID)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return ErrState
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT INTO operation_events(operation_id,at,state,safe_detail) VALUES(?,?,'SUCCEEDED',?)", id, now, imageEvidencePrefix+nativeID+":"+fingerprint); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// cloneStageTx checks exact original phase/intent before recording a child
+// native effect. Its native ID is distinct from the eventual target Create.
+func cloneStageTx(ctx context.Context, tx *sql.Tx, id string) (string, error) {
+	var layer, raw string
+	err := tx.QueryRowContext(ctx, "SELECT layer,safe_intent FROM operations WHERE id=? AND action='box_create' AND state='DISPATCHING' AND native_operation_id='' AND box_uuid=''", id).Scan(&layer, &raw)
+	if err != nil {
+		return "", err
+	}
+	var in ScopedCreateIntent
+	if json.Unmarshal([]byte(raw), &in) != nil || in.Schema != 2 || in.Project != layer || in.CloneSourceID == "" || in.CloneSourceName == "" {
+		return "", ErrState
+	}
+	return layer, nil
+}
+
+func (s *Store) RecordClonePublicationAck(ctx context.Context, id, nativeID string) error {
+	if !validEnvironmentNativeID(nativeID) {
+		return ErrInvalid
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	layer, err := cloneStageTx(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	// The exclusive image claim is also a durable one-dispatch sentinel.
+	if _, err = tx.ExecContext(ctx, "INSERT INTO operation_resource_claims(operation_id,layer,resource_key) VALUES(?,?,?)", id, layer, imageClaim(id)); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT INTO operation_events(operation_id,at,state,safe_detail) VALUES(?,?,'DISPATCHING',?)", id, time.Now().UnixNano(), cloneAckPrefix+nativeID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) RecordClonePublishedImage(ctx context.Context, id, nativeID, fingerprint string) error {
+	if !validEnvironmentNativeID(nativeID) || !validImageFingerprint(fingerprint) {
+		return ErrInvalid
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = cloneStageTx(ctx, tx, id); err != nil {
+		return err
+	}
+	var ack, existing int
+	if err = tx.QueryRowContext(ctx, "SELECT COALESCE(SUM(safe_detail=?),0),COALESCE(SUM(substr(safe_detail,1,10)='ENV_IMAGE:'),0) FROM operation_events WHERE operation_id=? AND state='DISPATCHING'", cloneAckPrefix+nativeID, id).Scan(&ack, &existing); err != nil {
+		return err
+	}
+	if ack != 1 || existing != 0 {
+		return ErrState
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT INTO operation_events(operation_id,at,state,safe_detail) VALUES(?,?,'DISPATCHING',?)", id, time.Now().UnixNano(), imageEvidencePrefix+nativeID+":"+fingerprint); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// RecordRebuildPreparation persists the exact image and retained-policy
+// witness before the destructive dispatch. No alias is re-resolved on retry.
+func (s *Store) RecordRebuildPreparation(ctx context.Context, id, fingerprint, policy string) error {
+	if !validImageFingerprint(fingerprint) || !validImageFingerprint(policy) {
+		return ErrInvalid
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var token, actor string
+	if err = tx.QueryRowContext(ctx, "SELECT token_id,actor_id FROM operations WHERE id=? AND action='box_rebuild' AND state='DISPATCHING' AND native_operation_id=''", id).Scan(&token, &actor); err != nil {
+		return err
+	}
+	active, err := activeCredentialForActor(ctx, tx, actor, token)
+	if err != nil || !active {
+		return ErrRevoked
+	}
+	var existing int
+	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM operation_events WHERE operation_id=? AND substr(safe_detail,1,12)='ENV_REBUILD:'", id).Scan(&existing); err != nil || existing != 0 {
+		return ErrState
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT INTO operation_events(operation_id,at,state,safe_detail) VALUES(?,?,'DISPATCHING',?)", id, time.Now().UnixNano(), "ENV_REBUILD:"+fingerprint+":"+policy); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

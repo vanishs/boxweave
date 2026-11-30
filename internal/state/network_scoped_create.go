@@ -13,19 +13,22 @@ import (
 // V2 is explicitly distinct from the legacy directly-starting Create.
 // Options are controller-validated typed JSON, never Root native input.
 type ScopedCreateIntent struct {
-	Schema        int             `json:"schema"`
-	Project       string          `json:"project"`
-	Bridge        string          `json:"bridge"`
-	Name          string          `json:"name"`
-	Start         bool            `json:"start"`
-	Internet      bool            `json:"internet"`
-	BootAutostart bool            `json:"boot_autostart"`
-	CPU           int             `json:"cpu"`
-	MemoryMiB     int64           `json:"memory_mib"`
-	DiskGiB       int64           `json:"disk_gib"`
-	Image         string          `json:"image,omitempty"`
-	Nesting       bool            `json:"nesting"`
-	Options       json.RawMessage `json:"instance_options"`
+	Schema          int             `json:"schema"`
+	Project         string          `json:"project"`
+	Bridge          string          `json:"bridge"`
+	Name            string          `json:"name"`
+	Start           bool            `json:"start"`
+	Internet        bool            `json:"internet"`
+	BootAutostart   bool            `json:"boot_autostart"`
+	CPU             int             `json:"cpu"`
+	MemoryMiB       int64           `json:"memory_mib"`
+	DiskGiB         int64           `json:"disk_gib"`
+	Image           string          `json:"image,omitempty"`
+	ImageID         string          `json:"image_id,omitempty"`
+	CloneSourceID   string          `json:"clone_source_id,omitempty"`
+	CloneSourceName string          `json:"clone_source_name,omitempty"`
+	Nesting         bool            `json:"nesting"`
+	Options         json.RawMessage `json:"instance_options"`
 }
 
 type ScopedCreateOriginalProof struct {
@@ -81,6 +84,31 @@ func readScopedCreateOriginalTxPhase(ctx context.Context, tx *sql.Tx, id, projec
 		return zero, err
 	}
 	defer rows.Close()
+	extra := map[string]bool{}
+	if intent.ImageID != "" {
+		if intent.Image != "" || intent.CloneSourceID != "" || intent.CloneSourceName != "" {
+			return zero, ErrResourceLocked
+		}
+		if _, err = readOwnedImage(ctx, tx, project, intent.ImageID); err != nil {
+			return zero, err
+		}
+		extra[imageClaim(intent.ImageID)] = true
+	}
+	if intent.CloneSourceID != "" || intent.CloneSourceName != "" {
+		if intent.Image != "" || intent.ImageID != "" || intent.CloneSourceName == intent.Name {
+			return zero, ErrResourceLocked
+		}
+		box, e := readEnvironmentBox(ctx, tx, project, intent.CloneSourceID)
+		if e != nil || box.State != "OWNED" || box.Name != intent.CloneSourceName || box.Incarnation != box.UUID {
+			return zero, ErrResourceLocked
+		}
+		image, e := readOwnedImage(ctx, tx, project, id)
+		if e != nil || image.SourceBoxID != box.UUID {
+			return zero, ErrResourceLocked
+		}
+		extra["box:"+box.Name] = true
+		extra[imageClaim(id)] = true
+	}
 	pin := VerifiedCreateBinding{Bridge: bridge}
 	prefix := "create-pin:" + bridge + ":"
 	seen := map[string]bool{}
@@ -93,7 +121,7 @@ func readScopedCreateOriginalTxPhase(ctx context.Context, tx *sql.Tx, id, projec
 			return zero, ErrResourceLocked
 		}
 		seen[key] = true
-		if key == resource {
+		if key == resource || extra[key] {
 			continue
 		}
 		if !strings.HasPrefix(key, prefix) {
@@ -131,14 +159,19 @@ func readScopedCreateOriginalTxPhase(ctx context.Context, tx *sql.Tx, id, projec
 	if err = rows.Err(); err != nil {
 		return zero, err
 	}
-	if len(seen) != 5 || !seen[resource] || !pin.valid() || pin.ACL != peerscope.QuarantineACL {
+	if len(seen) != 5+len(extra) || !seen[resource] || !pin.valid() || pin.ACL != peerscope.QuarantineACL {
 		return zero, ErrResourceLocked
+	}
+	for key := range extra {
+		if !seen[key] {
+			return zero, ErrResourceLocked
+		}
 	}
 	if err = rows.Close(); err != nil {
 		return zero, err
 	}
 	var busy int
-	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM operations WHERE layer=? AND id<>? AND action IN ('box_create','box_delete','box_peer_set','box_update') AND state IN ('DISPATCHING','RUNNING','VERIFYING','UNKNOWN')`, project, id).Scan(&busy); err != nil || busy != 0 {
+	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM operations WHERE layer=? AND id<>? AND action IN ('box_create','box_delete','box_peer_set','box_update','box_rebuild') AND state IN ('DISPATCHING','RUNNING','VERIFYING','UNKNOWN')`, project, id).Scan(&busy); err != nil || busy != 0 {
 		return zero, ErrResourceLocked
 	}
 	if _, err = readScopedTerminalPeerPolicyTx(ctx, tx, project, bridge); err != nil {
@@ -219,7 +252,7 @@ func scopedCreateIntentSchema(ctx context.Context, tx *sql.Tx, id string) (int, 
 		return 0, err
 	}
 	var hdr struct {
-		Schema int `json:"schema"`
+		Schema          int             `json:"schema"`
 	}
 	if json.Unmarshal(raw, &hdr) != nil {
 		return 0, ErrInvalid
@@ -228,7 +261,7 @@ func scopedCreateIntentSchema(ctx context.Context, tx *sql.Tx, id string) (int, 
 }
 
 func scopedCreateAdmissionBarrier(ctx context.Context, tx *sql.Tx, a Admission) error {
-	if a.Action != "box_create" && a.Action != "box_delete" && a.Action != "box_update" && a.Action != "box_peer_set" {
+	if a.Action != "box_create" && a.Action != "box_delete" && a.Action != "box_update" && a.Action != "box_peer_set" && a.Action != "box_rebuild" {
 		return nil
 	}
 	if e := admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.action='box_create' AND json_valid(o.safe_intent) AND json_extract(o.safe_intent,'$.schema')=2 AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')`, a.Layer); e != nil {
@@ -238,7 +271,7 @@ func scopedCreateAdmissionBarrier(ctx context.Context, tx *sql.Tx, a Admission) 
 		return nil
 	}
 	var h struct {
-		Schema int `json:"schema"`
+		Schema          int             `json:"schema"`
 	}
 	if json.Unmarshal(a.SafeIntent, &h) != nil || h.Schema != 2 {
 		return nil
@@ -250,5 +283,5 @@ func scopedCreateAdmissionBarrier(ctx context.Context, tx *sql.Tx, a Admission) 
 	if capacity.RemainingNewIdentities == 0 {
 		return ErrScopedIdentityCapacity
 	}
-	return admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.action IN ('box_create','box_delete','box_update','box_peer_set') AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')`, a.Layer)
+	return admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.action IN ('box_create','box_delete','box_update','box_peer_set','box_rebuild') AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')`, a.Layer)
 }

@@ -1,0 +1,282 @@
+package control
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/vanishs/boxweave/internal/native"
+	"github.com/vanishs/boxweave/internal/state"
+)
+
+type imageListInput struct {
+	Mode    string `json:"mode"`
+	ImageID string `json:"image_id,omitempty"`
+	Cursor  string `json:"cursor,omitempty"`
+	Limit   int    `json:"limit,omitempty"`
+}
+
+type environmentImageView struct {
+	state.OwnedImage
+	Available bool `json:"available"`
+}
+
+type imageListResult struct {
+	TrackingID string                     `json:"tracking_id"`
+	Images     []environmentImageView     `json:"images,omitempty"`
+	Catalog    []native.ImageCatalogEntry `json:"catalog,omitempty"`
+	NextCursor string                     `json:"next_cursor,omitempty"`
+}
+
+type imageApplyInput struct {
+	mutationBase
+	Action      string `json:"action"`
+	SourceBoxID string `json:"source_box_id,omitempty"`
+	ImageID     string `json:"image_id,omitempty"`
+}
+
+type cloneBoxInput struct {
+	createBoxInput
+	SourceBoxID string `json:"source_box_id"`
+}
+
+type rebuildBoxInput struct {
+	mutationBase
+	BoxID   string `json:"box_id"`
+	Image   string `json:"image,omitempty"`
+	ImageID string `json:"image_id,omitempty"`
+}
+
+type environmentImageIntent struct {
+	SourceBoxID string `json:"source_box_id,omitempty"`
+	ImageID     string `json:"image_id,omitempty"`
+	BoxID       string `json:"box_id,omitempty"`
+	Image       string `json:"image,omitempty"`
+}
+
+func nativeImageIdentity(i state.OwnedImage) native.OwnedImageIdentity {
+	return native.OwnedImageIdentity{PublicationID: i.ID, Fingerprint: i.Fingerprint}
+}
+
+// The same canonical admission is used for exact replay before native
+// preflight and for the transactional resource reservation.
+func (s *Service) admitEnvironment(ctx context.Context, req *mcp.CallToolRequest, action, key, boxID, resource, work, agent string, intent any, claims []string) (state.Receipt, error) {
+	principal, err := s.requestPrincipal(req)
+	if err != nil {
+		return state.Receipt{}, err
+	}
+	work, agent, err = boundedWorkLabels(req, work, agent)
+	if err != nil {
+		return state.Receipt{}, err
+	}
+	b, err := safeJSON(intent)
+	if err != nil {
+		return state.Receipt{}, err
+	}
+	requestID, err := newTrackingID()
+	if err != nil {
+		return state.Receipt{}, err
+	}
+	return s.admitNetwork(ctx, state.Admission{
+		Layer: principal.Layer, ActorID: principal.ActorID, TokenID: principal.TokenID, Key: key, Action: action,
+		BoxUUID: boxID, Incarnation: boxID, ResourceKey: resource, ResourceKeys: claims,
+		WorkRef: work, AgentRef: agent, SafeIntent: b, RequestID: requestID,
+	})
+}
+
+func (s *Service) registerEnvironmentTools(server *mcp.Server) {
+	addStrictTool(server, &mcp.Tool{Name: "image_list", Description: "List scoped local catalog aliases or durable owned private images; mode=catalog/owned/detail. The image_id is the verified publication original ID. No foreign or raw native properties.", Annotations: readToolAnnotations()}, s.listEnvironmentImages)
+	addStrictTool(server, &mcp.Tool{Name: "image_apply", Description: "Publish an exact stopped Box root filesystem privately (source_box_id), or delete an owned image (image_id). Publish returns an Operation whose ID becomes the image_id only after verification. Image contents may include guest credentials.", Annotations: mutationAnnotations(true)}, s.applyEnvironmentImage)
+	addStrictTool(server, &mcp.Tool{Name: "box_clone", Description: "Clone a stopped owned Box root filesystem into a fresh Box with independent identity, network and resource defaults. No attached volumes, snapshots or grants are inherited. The verified private intermediate image is retained under the original Operation ID. Guest filesystem identity and credentials are copied as data, not rewritten. Internet defaults to false.", Annotations: mutationAnnotations(true)},
+		func(ctx context.Context, req *mcp.CallToolRequest, in cloneBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
+			in.cloneSourceID = in.SourceBoxID
+			return s.createEnvironmentBox(ctx, req, in.createBoxInput, true)
+		})
+	addStrictTool(server, &mcp.Tool{Name: "box_rebuild", Description: "Replace the root filesystem of an exact stopped Box from an owned image_id or a local catalog alias (image). Destructive: old root data is lost. Retains the Box UUID and independently verifies retained configuration and network binding. Does not delete snapshots or start the Box.", Annotations: mutationAnnotations(true)}, s.rebuildEnvironmentBox)
+}
+
+func (s *Service) listEnvironmentImages(ctx context.Context, req *mcp.CallToolRequest, in imageListInput) (*mcp.CallToolResult, imageListResult, error) {
+	var out imageListResult
+	principal, err := s.requestPrincipal(req)
+	if err != nil {
+		return nil, out, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	out.TrackingID, err = newTrackingID()
+	if err != nil {
+		return nil, out, err
+	}
+	switch in.Mode {
+	case "catalog":
+		if in.ImageID != "" {
+			return nil, out, state.ErrInvalid
+		}
+		out.Catalog, out.NextCursor, err = s.Native.ListLocalImageCatalog(ctx, in.Cursor, in.Limit)
+	case "owned", "detail":
+		var records []state.OwnedImage
+		if in.Mode == "detail" {
+			if in.ImageID == "" || in.Cursor != "" || in.Limit != 0 {
+				return nil, out, state.ErrInvalid
+			}
+			var image state.OwnedImage
+			image, err = s.Store.OwnedImage(ctx, principal.Layer, in.ImageID)
+			records = []state.OwnedImage{image}
+		} else {
+			if in.ImageID != "" {
+				return nil, out, state.ErrInvalid
+			}
+			records, out.NextCursor, err = s.Store.ListOwnedImages(ctx, principal.Layer, in.Cursor, in.Limit)
+		}
+		if err != nil {
+			return nil, out, err
+		}
+		out.Images = make([]environmentImageView, 0, len(records))
+		for _, image := range records {
+			e := s.Native.VerifyOwnedImage(ctx, nativeImageIdentity(image))
+			if e != nil && !errors.Is(e, native.ErrNotOwned) {
+				return nil, out, e
+			}
+			out.Images = append(out.Images, environmentImageView{OwnedImage: image, Available: e == nil && (image.OriginalState == "SUCCEEDED" || image.OriginalState == "FAILED")})
+		}
+	default:
+		return nil, out, state.ErrInvalid
+	}
+	if err != nil {
+		return nil, out, err
+	}
+	return privateReadReply(ctx, s, principal.TokenID, out)
+}
+
+func (s *Service) applyEnvironmentImage(ctx context.Context, req *mcp.CallToolRequest, in imageApplyInput) (*mcp.CallToolResult, state.Receipt, error) {
+	principal, err := s.requestPrincipal(req)
+	if err != nil {
+		return nil, state.Receipt{}, err
+	}
+	switch in.Action {
+	case "publish":
+		if in.SourceBoxID == "" || in.ImageID != "" {
+			return nil, state.Receipt{}, state.ErrInvalid
+		}
+		box, err := s.Store.EnvironmentBoxHistory(ctx, principal.Layer, in.SourceBoxID)
+		if err != nil {
+			return nil, state.Receipt{}, err
+		}
+		r, err := s.admitEnvironment(ctx, req, "image_publish", in.IdempotencyKey, box.UUID, "box:"+box.Name, in.WorkRef, in.AgentRef, environmentImageIntent{SourceBoxID: box.UUID}, nil)
+		if err != nil {
+			return nil, r, err
+		}
+		var nativeID string
+		effect := func(ctx context.Context) (string, error) {
+			if err := s.verifyLifecyclePin(ctx, r.ID, box); err != nil {
+				return "", state.PreDispatchError{Class: "LIFECYCLE_PIN_UNVERIFIED"}
+			}
+			id, err := s.Native.PublishExactBoxImage(ctx, box.Name, box.UUID, r.ID)
+			nativeID = id
+			return id, preflightNative(err)
+		}
+		verify := func(ctx context.Context) error {
+			identity, err := s.Native.ObservePublishedImage(ctx, nativeID, r.ID)
+			if err != nil {
+				return err
+			}
+			if err = s.Store.FinalizePublishedImage(ctx, r.ID, nativeID, identity.Fingerprint); err != nil {
+				return err
+			}
+			return state.ErrVerifiedImageCommitted
+		}
+		r, err = s.submitNative(r, effect, verify)
+		return &mcp.CallToolResult{}, r, err
+	case "delete":
+		if in.SourceBoxID != "" || in.ImageID == "" {
+			return nil, state.Receipt{}, state.ErrInvalid
+		}
+		r, err := s.admitEnvironment(ctx, req, "image_delete", in.IdempotencyKey, "", "image:"+in.ImageID, in.WorkRef, in.AgentRef, environmentImageIntent{ImageID: in.ImageID}, nil)
+		if err != nil {
+			return nil, r, err
+		}
+		var nativeID string
+		var identity native.OwnedImageIdentity
+		effect := func(ctx context.Context) (string, error) {
+			image, err := s.Store.OwnedImage(ctx, principal.Layer, in.ImageID)
+			if err != nil {
+				return "", state.PreDispatchError{Class: "OWNED_IMAGE_UNVERIFIED"}
+			}
+			identity = nativeImageIdentity(image)
+			id, err := s.Native.DeleteExactOwnedImage(ctx, identity)
+			nativeID = id
+			return id, preflightNative(err)
+		}
+		verify := func(ctx context.Context) error {
+			return s.Native.VerifyOwnedImageAbsent(ctx, nativeID, identity)
+		}
+		r, err = s.submitNative(r, effect, verify)
+		return &mcp.CallToolResult{}, r, err
+	default:
+		return nil, state.Receipt{}, state.ErrInvalid
+	}
+}
+
+func (s *Service) rebuildEnvironmentBox(ctx context.Context, req *mcp.CallToolRequest, in rebuildBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
+	principal, err := s.requestPrincipal(req)
+	if err != nil {
+		return nil, state.Receipt{}, err
+	}
+	if in.BoxID == "" || (in.Image == "") == (in.ImageID == "") ||
+		(in.Image != "" && (!native.ValidImageChoice(in.Image) || strings.HasPrefix(in.Image, "images:"))) {
+		return nil, state.Receipt{}, state.ErrInvalid
+	}
+	box, err := s.Store.EnvironmentBoxHistory(ctx, principal.Layer, in.BoxID)
+	if err != nil {
+		return nil, state.Receipt{}, err
+	}
+	var claims []string
+	if in.ImageID != "" {
+		claims = append(claims, "image:"+in.ImageID)
+	}
+	r, err := s.admitEnvironment(ctx, req, "box_rebuild", in.IdempotencyKey, box.UUID, "box:"+box.Name, in.WorkRef, in.AgentRef, environmentImageIntent{BoxID: box.UUID, ImageID: in.ImageID, Image: in.Image}, claims)
+	if err != nil {
+		return nil, r, err
+	}
+	var nativeID, policy string
+	var choice native.PinnedImageChoice
+	effect := func(ctx context.Context) (string, error) {
+		if err := s.verifyLifecyclePin(ctx, r.ID, box); err != nil {
+			return "", state.PreDispatchError{Class: "LIFECYCLE_PIN_UNVERIFIED"}
+		}
+		var err error
+		policy, err = s.Native.PrepareRebuild(ctx, box.Name, box.UUID)
+		if err != nil {
+			return "", preflightNative(err)
+		}
+		if in.ImageID != "" {
+			image, err := s.Store.OwnedImage(ctx, principal.Layer, in.ImageID)
+			if err != nil {
+				return "", state.PreDispatchError{Class: "OWNED_IMAGE_UNVERIFIED"}
+			}
+			identity := nativeImageIdentity(image)
+			choice = native.PinnedImageChoice{Fingerprint: identity.Fingerprint, Owned: &identity}
+		} else {
+			choice, err = s.Native.PinLocalImage(ctx, strings.TrimPrefix(in.Image, "local:"))
+			if err != nil {
+				return "", preflightNative(err)
+			}
+		}
+		if err = s.Store.RecordRebuildPreparation(ctx, r.ID, choice.Fingerprint, policy); err != nil {
+			return "", state.PreDispatchError{Class: "REBUILD_PREPARATION_UNVERIFIED"}
+		}
+		id, err := s.Native.RebuildExactBoxFromImage(ctx, box.Name, box.UUID, policy, choice)
+		nativeID = id
+		return id, preflightNative(err)
+	}
+	verify := func(ctx context.Context) error {
+		if err := s.Native.VerifyRebuiltBox(ctx, box.Name, box.UUID, nativeID, policy, choice); err != nil {
+			return err
+		}
+		return s.verifyLifecyclePin(ctx, r.ID, box)
+	}
+	r, err = s.submitNative(r, effect, verify)
+	return &mcp.CallToolResult{}, r, err
+}

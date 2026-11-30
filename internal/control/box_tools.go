@@ -40,6 +40,8 @@ type createBoxInput struct {
 	MemoryMiB      int64  `json:"memory_mib,omitempty"`
 	DiskGiB        int64  `json:"disk_gib,omitempty"`
 	Image          string `json:"image,omitempty"`
+	ImageID        string `json:"image_id,omitempty"`
+	cloneSourceID  string
 	Start          *bool  `json:"start,omitempty"`
 	Nesting        bool   `json:"security.nesting,omitempty" jsonschema:"Incus nesting; independent of LXC AppArmor generated-profile nesting. Does not automatically authorize safe recursive Incus."`
 	Internet       *bool  `json:"internet,omitempty"`
@@ -407,31 +409,7 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 		Description: "Admit creation of one owned container with typed Incus/LXC options; omitted booleans preserve defaults. Returns an asynchronous Operation, not guest readiness. Never disable host AppArmor; nested Incus requires independently verified Project/AppArmor/UID/GID constraints.",
 		Annotations: mutationAnnotations(true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in createBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
-			if !validBoxName.MatchString(in.Name) || !native.ValidImageChoice(in.Image) {
-				return nil, state.Receipt{}, state.ErrInvalid
-			}
-			if in.CPU == 0 {
-				in.CPU = 1
-			}
-			if in.MemoryMiB == 0 {
-				in.MemoryMiB = 1024
-			}
-			if in.DiskGiB == 0 {
-				in.DiskGiB = 10
-			}
-			if in.CPU < 1 || in.CPU > 64 || in.MemoryMiB < 128 || in.MemoryMiB > 262144 ||
-				in.DiskGiB < 2 || in.DiskGiB > 2048 {
-				return nil, state.Receipt{}, state.ErrInvalid
-			}
-			start := true
-			if in.Start != nil {
-				start = *in.Start
-			}
-			internet := true
-			if in.Internet != nil {
-				internet = *in.Internet
-			}
-			return s.admitScopedCreate(ctx, req, in, start, internet)
+			return s.createEnvironmentBox(ctx, req, in, false)
 		})
 
 	addStrictTool(server, &mcp.Tool{Name: "box_list",
@@ -810,4 +788,32 @@ func (s *Service) finalizeScopedDelete(ctx context.Context, originalID string, b
 		return state.VerificationUncertain{Class: "SCOPED_DELETE_TOMBSTONE_UNVERIFIED"}
 	}
 	return state.ErrVerifiedDeleteCommitted
+}
+
+func (s *Service) createEnvironmentBox(ctx context.Context, req *mcp.CallToolRequest, in createBoxInput, clone bool) (*mcp.CallToolResult, state.Receipt, error) {
+	if !validBoxName.MatchString(in.Name) || !native.ValidImageChoice(in.Image) ||
+		(in.Image != "" && in.ImageID != "") || (clone && (in.Image != "" || in.ImageID != "" || in.cloneSourceID == "")) {
+		return nil, state.Receipt{}, state.ErrInvalid
+	}
+	if in.CPU == 0 {
+		in.CPU = 1
+	}
+	if in.MemoryMiB == 0 {
+		in.MemoryMiB = 1024
+	}
+	if in.DiskGiB == 0 {
+		in.DiskGiB = 10
+	}
+	if in.CPU < 1 || in.CPU > 64 || in.MemoryMiB < 128 || in.MemoryMiB > 262144 ||
+		in.DiskGiB < 2 || in.DiskGiB > 2048 {
+		return nil, state.Receipt{}, state.ErrInvalid
+	}
+	start, internet := true, !clone
+	if in.Start != nil {
+		start = *in.Start
+	}
+	if in.Internet != nil {
+		internet = *in.Internet
+	}
+	return s.admitScopedCreate(ctx, req, in, start, internet)
 }

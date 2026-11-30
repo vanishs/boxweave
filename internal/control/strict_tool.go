@@ -47,12 +47,18 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 	// 'not: {}' matches no JSON value and is the draft-neutral false schema.
 	// The SDK validates it BEFORE decoding or entering any native handler.
 	schema.AdditionalProperties = &jsonschema.Schema{Not: &jsonschema.Schema{}}
-	if tool.Name == "box_create" || tool.Name == "box_update" {
+	if tool.Name == "box_create" || tool.Name == "box_update" || tool.Name == "box_clone" {
 		profile := schema.Properties["lxc.apparmor.profile"]
 		if profile == nil {
 			panic("BH019 AppArmor profile must use exact dotted MCP property")
 		}
 		profile.Enum = []any{"unset", "unchanged", "generated", "unconfined"}
+	}
+	if tool.Name == "image_list" {
+		schema.Properties["mode"].Enum = []any{"catalog", "owned", "detail"}
+	}
+	if tool.Name == "image_apply" {
+		schema.Properties["action"].Enum = []any{"publish", "delete"}
 	}
 	if tool.Name == "box_log_read" {
 		schema.Properties["mode"].Enum = []any{"list", "instance", "console"}
