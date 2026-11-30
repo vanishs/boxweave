@@ -102,13 +102,48 @@ func TestPrereqDigestBindsNativeIdentity(t *testing.T) {
 func TestConfinedProjectInvocationIgnoresOperatorIncusConfig(t *testing.T) {
 	args := confinedProjectListArgs("/home/boxweave")
 	want := []string{"-u", "boxweave", "--", "env", "-u", "INCUS_CONF", "-u", "INCUS_CONFIG_DIR", "-u", "XDG_CONFIG_HOME",
-		"HOME=/home/boxweave", "XDG_CONFIG_HOME=/home/boxweave/.config", "incus", "project", "list", "--format", "csv"}
+		"HOME=/home/boxweave", "XDG_CONFIG_HOME=/home/boxweave/.config", "incus", "project", "list", "--format", "json"}
 	if len(args) != len(want) {
 		t.Fatalf("unexpected restricted native invocation %v", args)
 	}
 	for i := range want {
 		if args[i] != want[i] {
 			t.Errorf("arg[%d]=%q want %q", i, args[i], want[i])
+		}
+	}
+}
+
+func TestExactConfinedProjectJSONUsesNativeIdentity(t *testing.T) {
+	for _, tc := range []struct {
+		raw  string
+		want bool
+	}{
+		{`[{"name":"user-1001"}]`, true},
+		{"[\n  {\"name\":\"user-1001\",\"description\":\"custom, description\"}\n]", true},
+		{`[{"name":"user-1001-extra"}]`, false},
+		{`[{"name":"user-1001"},{"name":"default"}]`, false},
+		{`[]`, false},
+		{`null`, false},
+		{`[{"name":"default","description":"user-1001"}]`, false},
+		{`user-1001 (current)`, false},
+	} {
+		if got := exactConfinedProjectJSON([]byte(tc.raw), "user-1001"); got != tc.want {
+			t.Fatalf("project inventory %q: got %v want %v", tc.raw, got, tc.want)
+		}
+	}
+	for _, tc := range []struct {
+		raw  string
+		want bool
+	}{
+		{`{"name":"user-1001","config":{"restricted":"true"}}`, true},
+		{`{"config":{"restricted":"true","features.images":"true"},"name":"user-1001"}`, true},
+		{`{"name":"user-1001","config":{"restricted":"false"},"description":"restricted: true"}`, false},
+		{`{"name":"default","config":{"restricted":"true"}}`, false},
+		{`{"name":"user-1001","config":{}}`, false},
+		{`{"name":"user-1001","config":{"restricted":true}}`, false},
+	} {
+		if got := exactRestrictedProjectJSON([]byte(tc.raw), "user-1001"); got != tc.want {
+			t.Fatalf("project config %q: got %v want %v", tc.raw, got, tc.want)
 		}
 	}
 }

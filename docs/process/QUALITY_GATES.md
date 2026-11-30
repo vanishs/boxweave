@@ -38,6 +38,10 @@ fully checked locally if `origin/v1` is absent or stale, by design.
 Source-changing PRs retain all original full-source checks. No release or
 S4/S5 native signoff is inferred.
 
+## Compatibility and acceptance
+
+Follow the compatibility guidance in [AGENTS.md](../../AGENTS.md). Native test matrices record what was exercised; their version, driver, distribution and topology are not runtime allowlists. Distinguish eligibility to attempt a documented operation from demonstrated installed behavior and release acceptance. Review compatibility predicates and negative tests for concrete reasons; prefer semantic observations to exact fixture strings. Preserve authorization, isolation, lifecycle and durable-effect invariants. A missing matrix lane is a coverage gap, not by itself an incompatibility.
+
 ## Deterministic local checks
 
 | Change | Check | Reject condition |

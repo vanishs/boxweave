@@ -92,10 +92,8 @@ func migrationInventory() ([]string, error) {
 	if !ownOK || !defOK {
 		return nil, errors.New("exact restricted service Project and default required")
 	}
-	out, err = exec.Command("runuser", confinedProjectListArgs(u.HomeDir)...).CombinedOutput()
-	trimmed := strings.TrimSpace(string(out))
-	if err != nil || strings.Count(trimmed, "\n") != 0 ||
-		!strings.HasPrefix(trimmed, own+" ") {
+	out, err = exec.Command("runuser", confinedProjectListArgs(u.HomeDir)...).Output()
+	if err != nil || !exactConfinedProjectJSON(out, own) {
 		return nil, errors.New("native service user must have only its own Project")
 	}
 	if exec.Command("systemctl", "is-active", "--quiet", "boxweave.service").Run() == nil {

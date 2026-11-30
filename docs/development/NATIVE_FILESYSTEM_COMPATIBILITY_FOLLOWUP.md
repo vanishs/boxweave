@@ -19,3 +19,25 @@ Use the shared CompatibleIncusVersion baseline (7.5+) and observed exact ready r
 - Historical purge 1 MiB receipt bound (#206) and noisy maintenance preview (#205) are separate deferred defects; do not combine destructive maintenance changes with this file candidate.
 
 Acceptance before merge: run focused/full regression and actual restricted installed tests on 7.7/Btrfs (never-started and stopped-again list/stat/read/search, exclusive write with collision and readback, copy/transfer, power/ownership rechecks) and retain 7.7/dir regression. Exercise available supported 7.6 and patch-version candidates without asserting untested backend support. Keep unrelated drivers as eligible for native attempt, not certified. If a native operation fails, preserve original evidence and diagnose the specific backend; no implicit Box start, privilege change or host storage migration. 
+
+## Cross-product compatibility audit (follow-up)
+
+The owner clarified that compatibility should not be restricted solely because the exact environment has not appeared in the test matrix. AGENTS.md and QUALITY_GATES.md now distinguish ordinary native eligibility from acceptance evidence. The current product boundary is aligned with the stopped-file candidate.
+
+Source review covered native status, storage, image selection, profile and project capabilities, instance options, forwarding, Exec and file workflows; installer existing-daemon discovery, package metadata, scoped native preparation, fresh IPv4, upgrade and maintenance observation. Findings:
+
+| Finding | Disposition |
+| --- | --- |
+| Stopped files use exact 7.7 and dir | Replaced in the initial candidate by the shared baseline and actual ready root pool / SFTP eligibility. |
+| Existing native service discovery matches a CSV line prefix and a YAML substring | Replaced with JSON exact identity and restricted flag; native migration consumer uses the same structured inventory predicate. Tests cover representation changes and foreign/extra/unrestricted Projects. No relaxation of confinement. |
+| Existing pool driver and quota | Ready pool is already driver-neutral; quota evidence is reported independently. Do not turn missing Btrfs/ext4/XFS quota certification into a general storage admission denial. |
+| New daemon initialization and automatic bridge enlargement | Empty/exclusive inventory is relevant to changes with shared impact; ordinary existing-daemon reuse does not require an empty host. Keep actual ownership and mutation preconditions, not lab topology. |
+| Explicit native daemon package migration | Exact package set, versions and maintenance scope protect a shared-daemon change; separate from ordinary controller use. Existing extra-Project prohibition on this maintenance path is not removed without a shared-impact design and acceptance. |
+| Profile raw.idmap, low-level config, privilege, Project membership, peer/forward confinement | These affect isolation or authority. Keep exact required semantics. Review representation-only assumptions separately using native parser evidence, not broader permissions. |
+| Nested LXC maintenance policy fingerprint / systemd effective-unit proof | Existing special adapter covers one known configuration. A semantic generalization needs effective-unit and lifecycle evidence; do not disregard inherited unit policy. |
+| Host filesystem statfs and quota witness helpers | Advisory observation scope differs from permission to use an existing pool. Review consumers before changing bounds. |
+| Image remote and local alias resolution | Current source boundary prevents arbitrary remote selection; any expansion belongs to the Image API design, not compatibility alone. |
+| Archive receipt 1 MiB and maintenance output | Concrete independent issues #206 and #205 remain deferred per owner, not resolved here. |
+| Other stopped instance shapes and operational budgets | Require targeted rootfs semantics / measured failure analysis. Do not equate a missing test with incompatibility or remove ownership/path/lifecycle guarantees. |
+
+This is a targeted source audit, not an exhaustive proof across every repository file. No new host mutation, unsupported-storage claim or release acceptance follows. Follow-up acceptance must exercise the candidate on actual Btrfs and dir, and verify the structured project discovery through the real restricted Incus client.
