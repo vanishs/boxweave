@@ -11,7 +11,7 @@ import (
 type NativePeerFreshGuardReview struct {
 	Mode, HostSHA256, Project, Bridge, NativeSHA256, GuardSHA256, ReviewSHA256 string
 	IPv4CIDR, IPv6CIDR                                                         string
-	IncusVersion, StoragePool, StorageDriver                                    string
+	IncusVersion, StoragePool, StorageDriver                                   string
 }
 
 func nativePeerFreshGuardReviewFrom(host string, e nativePeerFreshEvidence) NativePeerFreshGuardReview {
