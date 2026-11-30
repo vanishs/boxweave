@@ -767,10 +767,10 @@ func (s *Service) operateBoxDelete(ctx context.Context, req *mcp.CallToolRequest
 	}
 	verify := func(ctx context.Context) error {
 		if err := nativeDone(ctx, s.Native, nativeID); err != nil {
-			return err
+			return state.VerificationUncertain{Class: "SCOPED_DELETE_NATIVE_TERMINAL_UNVERIFIED"}
 		}
 		if err := s.Native.ConfirmDeleteAbsence(ctx, box.Name); err != nil {
-			return err
+			return state.VerificationUncertain{Class: "SCOPED_DELETE_NATIVE_ABSENCE_UNVERIFIED"}
 		}
 		return s.finalizeScopedDelete(ctx, r.ID, box, nativeID)
 	}

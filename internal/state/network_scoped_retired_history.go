@@ -68,6 +68,32 @@ func scopedRetiredOriginals(ctx context.Context, tx *sql.Tx, project, bridge str
 		return zero, ErrResourceLocked
 	}
 	keys := append([]string{"box:" + h.Name}, b.reservationKeys()...)
+	// The exact additional claims are derived from the canonical original,
+	// never from the mutable current image inventory. Images and source Boxes
+	// may be deleted independently of this retained network identity.
+	if intent.ImageID != "" {
+		if intent.Image != "" || intent.CloneSourceID != "" || intent.CloneSourceName != "" || intent.ImageID == h.CreateID {
+			return zero, ErrResourceLocked
+		}
+		if _, e = readHistoricalImage(ctx, tx, project, intent.ImageID); e != nil {
+			return zero, e
+		}
+		keys = append(keys, imageClaim(intent.ImageID))
+	}
+	if intent.CloneSourceID != "" || intent.CloneSourceName != "" {
+		if intent.Image != "" || intent.ImageID != "" || intent.CloneSourceID == h.UUID || intent.CloneSourceName == h.Name {
+			return zero, ErrResourceLocked
+		}
+		source, err := readEnvironmentBox(ctx, tx, project, intent.CloneSourceID)
+		if err != nil || source.Name != intent.CloneSourceName || source.Incarnation != source.UUID || (source.State != "OWNED" && source.State != "DELETED") {
+			return zero, ErrResourceLocked
+		}
+		image, err := readHistoricalImage(ctx, tx, project, h.CreateID)
+		if err != nil || image.SourceBoxID != source.UUID {
+			return zero, ErrResourceLocked
+		}
+		keys = append(keys, "box:"+source.Name, imageClaim(h.CreateID))
+	}
 	if e = scopedRetiredClaims(ctx, tx, h.CreateID, project, keys, "ORIGINAL_CREATE_UUID_ATOMIC", "RECOVERY_SCOPED_CREATE_ATOMIC_NO_REPLAY"); e != nil {
 		return zero, e
 	}

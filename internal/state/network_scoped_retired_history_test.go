@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -116,4 +117,107 @@ func TestPR178N3ScopedRetiredHistory(t *testing.T) {
 			}
 		})
 	}
+}
+
+
+// Regression for P2: retiring an image-created Box must not prevent the
+// next clone deletion, and retiring the images must not erase lineage.
+func TestP2RetiredEnvironmentCreateLineage(t *testing.T) {
+	ctx := context.Background()
+	s, source, token := n3ScopedOwnedFixture(t)
+	const bridge = "incusbr-1001"
+	project := source.Project
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	admit := func(action, name, resource, uuid string, raw []byte, claims []string) Receipt {
+		t.Helper()
+		r, err := s.AdmitScoped(ctx, Admission{Layer: project, ActorID: token, TokenID: token, Key: "p2-retired-" + name, RequestID: name, Action: action, ResourceKey: resource, ResourceKeys: claims, BoxUUID: uuid, Incarnation: uuid, SafeIntent: raw})
+		must(err)
+		must(s.Claim(ctx, r.ID))
+		return r
+	}
+	pub := admit("image_publish", "publish", "box:"+source.Name, source.UUID, []byte(`{"source_box_id":"`+source.UUID+`"}`), nil)
+	must(s.NativeAck(ctx, pub.ID, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"))
+	must(s.FinalizePublishedImage(ctx, pub.ID, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", strings.Repeat("a", 64)))
+	create := func(i int, clone bool) (OwnedBox, string) {
+		t.Helper()
+		name := fmt.Sprintf("p2-retired-target-%d", i)
+		uuid := fmt.Sprintf("22222222-2222-4222-8222-%012d", i)
+		in := ScopedCreateIntent{Schema: 2, Project: project, Bridge: bridge, Name: name, CPU: 1, MemoryMiB: 256, DiskGiB: 2, Options: json.RawMessage("{}")}
+		claims := []string{imageClaim(pub.ID)}
+		if clone {
+			in.CloneSourceID, in.CloneSourceName = source.UUID, source.Name
+			claims = []string{"box:" + source.Name}
+		} else {
+			in.ImageID = pub.ID
+		}
+		raw, err := json.Marshal(in)
+		must(err)
+		r := admit("box_create", name, "box:"+name, "", raw, claims)
+		if clone {
+			const child = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+			must(s.RecordClonePublicationAck(ctx, r.ID, child))
+			must(s.RecordClonePublishedImage(ctx, r.ID, child, strings.Repeat("b", 64)))
+		}
+		pin := VerifiedCreateBinding{bridge, peerscope.QuarantineACL, fmt.Sprintf("02:16:3e:22:33:%02x", i), fmt.Sprintf("10.43.18.%d", i+40), fmt.Sprintf("fd43:18::%d", i+40)}
+		ok, err := s.StageCreateBinding(ctx, r.ID, project, name, pin)
+		if err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		must(s.NativeAck(ctx, r.ID, uuid))
+		pin.ACL, err = peerscope.ACLName(project, bridge, uuid)
+		must(err)
+		must(s.FinalizeVerifiedScopedCreate(ctx, r.ID, project, name, uuid, pin))
+		box, err := s.OwnedBox(ctx, project, uuid)
+		must(err)
+		return box, r.ID
+	}
+	imageBox, imageCreate := create(1, false)
+	cloneBox, cloneCreate := create(2, true)
+	n3DeleteOwned(t, s, source, token)
+	n3DeleteOwned(t, s, imageBox, token)
+	// This next Delete failed on the previous five-claim-only reader.
+	n3DeleteOwned(t, s, cloneBox, token)
+	for i, imageID := range []string{pub.ID, cloneCreate} {
+		r := admit("image_delete", fmt.Sprintf("delete-image-%d", i), imageClaim(imageID), "", []byte(`{"image_id":"`+imageID+`"}`), nil)
+		must(s.NativeAck(ctx, r.ID, fmt.Sprintf("cccccccc-cccc-4ccc-8ccc-%012d", i+1)))
+		must(s.Verified(ctx, r.ID))
+	}
+	check := func() {
+		t.Helper()
+		ledger, err := s.ReadCompleteScopedNetworkAuditLedger(ctx, project, bridge)
+		if err != nil || len(ledger.Retired) != 3 || len(ledger.Boxes) != 2 {
+			t.Fatal(ledger, err)
+		}
+	}
+	check()
+	// Reject missing or surplus claims and missing child evidence. Each
+	// negative is isolated in a transaction and rolled back afterward.
+	for _, tc := range []struct {
+		query string
+		args  []any
+	}{
+		{"DELETE FROM operation_resource_claims WHERE operation_id=? AND resource_key=?", []any{imageCreate, imageClaim(pub.ID)}},
+		{"INSERT INTO operation_resource_claims(operation_id,layer,resource_key) VALUES(?,?,?)", []any{imageCreate, project, "image:" + cloneCreate}},
+		{"DELETE FROM operation_resource_claims WHERE operation_id=? AND resource_key=?", []any{cloneCreate, "box:" + source.Name}},
+		{"DELETE FROM operation_events WHERE operation_id=? AND safe_detail LIKE 'ENV_CLONE_ACK:%'", []any{cloneCreate}},
+	} {
+		tx, err := s.db.BeginTx(ctx, nil)
+		must(err)
+		_, err = tx.ExecContext(ctx, tc.query, tc.args...)
+		if err != nil {
+			tx.Rollback()
+			t.Fatal(err)
+		}
+		_, err = readCompleteScopedNetworkAuditLedgerModeTx(ctx, tx, project, bridge, true)
+		tx.Rollback()
+		if err == nil {
+			t.Fatal("invalid retained environment lineage accepted", tc.query)
+		}
+	}
+	check()
 }

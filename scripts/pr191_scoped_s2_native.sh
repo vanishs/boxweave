@@ -171,7 +171,10 @@ grep -Fxq S2_P1_REAL_SDK_LEGACY_TEXT_AND_STRUCTURED_RECEIPT_SAME_ID=PASS "$work/
 echo P1B_SCOPED_S2_REDACTION=PASS
 test -z "$(sudo incus list --all-projects -c n -f csv)"
 # P2 uses the exact installed binary and still-empty dedicated project.
-BW_PR204_P2_MCP_ONLY=1 BW_S2_MCP_URL=http://127.0.0.1:18650/mcp BW_S2_ADMIN_TOKEN="$admin" "$probe"
+if ! BW_PR204_P2_MCP_ONLY=1 BW_S2_MCP_URL=http://127.0.0.1:18650/mcp BW_S2_ADMIN_TOKEN="$admin" "$probe"; then
+  sudo env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted python3 scripts/pr191_scoped_s2_native.py "$project" "$candidate_sha" failure || :
+  exit 1
+fi
 test -z "$(sudo incus list --all-projects -c n -f csv)"
 # Retain the original independent same-name native negative. A newly
 # created, empty test Project has no shared NIC and no existing resources.

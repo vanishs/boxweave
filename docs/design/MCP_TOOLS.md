@@ -12,7 +12,7 @@ Current v1 source registers 30 public Tools, including Activity and Recovery. Th
 |---|---|---|
 | `box_create` | Mutation | Create owned Ubuntu-LTS-default agentless Linux Box (or select an owned image_id), configurable CPU/RAM/disk, start=true by default, start=false opt-out, opt-in nesting, readiness check; the Scoped candidate defaults boot.autostart=true and preserves explicit false. |
 | `image_list` | Read | Scoped local catalog or owned private images, bounded pages and observed availability. |
-| `image_apply` | Mutation | Publish an exact stopped Box privately, or delete an owned image. |
+| `image_apply` | Mutation | Publish an exact stopped Box privately, delete an owned image, or set/clear a controller-local alias. |
 | `box_clone` | Mutation | Copy stopped source root data via private image into an independently owned Box with fresh network identity. |
 | `box_rebuild` | Mutation | Replace stopped Box root data from pinned local alias or owned image ID, retaining verified identity and policy. |
 | `box_list` | Read | Paginated owned Box identities and current states. |

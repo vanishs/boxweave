@@ -40,13 +40,15 @@ func imageClaim(id string) string { return "image:" + id }
 
 const ownedImageAlias = `COALESCE((SELECT json_extract(a.safe_intent,'$.alias') FROM operations a WHERE a.layer=o.layer AND a.action='image_alias' AND a.state='SUCCEEDED' AND json_valid(a.safe_intent) AND json_extract(a.safe_intent,'$.image_id')=o.id ORDER BY a.rowid DESC LIMIT 1),'')`
 
-const ownedImageSelect = `SELECT o.id,o.layer,
+const historicalImageSelect = `SELECT o.id,o.layer,
 	CASE WHEN o.action='image_publish' THEN o.box_uuid ELSE COALESCE(json_extract(o.safe_intent,'$.clone_source_id'),'') END,
 	o.state,o.action,o.native_operation_id,e.safe_detail,` + ownedImageAlias + `
 	FROM operations o JOIN operation_events e ON e.operation_id=o.id
 	WHERE substr(e.safe_detail,1,10)='ENV_IMAGE:'
 	AND ((o.action='image_publish' AND o.state='SUCCEEDED' AND e.state='SUCCEEDED')
-	OR (o.action='box_create' AND json_valid(o.safe_intent) AND json_extract(o.safe_intent,'$.clone_source_id')!='' AND e.state='DISPATCHING'))
+	OR (o.action='box_create' AND json_valid(o.safe_intent) AND json_extract(o.safe_intent,'$.clone_source_id')!='' AND e.state='DISPATCHING'))`
+
+const ownedImageSelect = historicalImageSelect + `
 	AND NOT EXISTS(SELECT 1 FROM operations d WHERE d.layer=o.layer AND d.action='image_delete'
 	 AND d.resource_key='image:'||o.id AND d.state='SUCCEEDED' AND d.native_operation_id!=''
 	 AND json_valid(d.safe_intent) AND json_extract(d.safe_intent,'$.image_id')=o.id)`
@@ -76,6 +78,38 @@ func readOwnedImage(ctx context.Context, q credentialRowQuery, project, id strin
 		return OwnedImage{}, ErrInvalid
 	}
 	return scanOwnedImage(q.QueryRowContext(ctx, ownedImageSelect+" AND o.layer=? AND o.id=?", project, id))
+}
+
+// Historical verification must survive independent image deletion. This
+// helper is internal to lineage audit, not current image authorization.
+func readHistoricalImage(ctx context.Context, tx *sql.Tx, project, id string) (OwnedImage, error) {
+	if project == "" || !validHexID(id) {
+		return OwnedImage{}, ErrInvalid
+	}
+	image, err := scanOwnedImage(tx.QueryRowContext(ctx, historicalImageSelect+" AND o.layer=? AND o.id=?", project, id))
+	if err != nil {
+		return OwnedImage{}, err
+	}
+	if image.OriginalState != "SUCCEEDED" && image.OriginalState != "FAILED" {
+		return OwnedImage{}, ErrResourceLocked
+	}
+	var n int
+	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM operation_events WHERE operation_id=? AND substr(safe_detail,1,10)='ENV_IMAGE:'", id).Scan(&n); err != nil || n != 1 {
+		return OwnedImage{}, ErrResourceLocked
+	}
+	var action, nativeID string
+	if err = tx.QueryRowContext(ctx, "SELECT action,native_operation_id FROM operations WHERE id=? AND layer=?", id, project).Scan(&action, &nativeID); err != nil {
+		return OwnedImage{}, err
+	}
+	if action == "box_create" {
+		if image.NativeID == nativeID {
+			return OwnedImage{}, ErrResourceLocked
+		}
+		if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM operation_events WHERE operation_id=? AND state='DISPATCHING' AND safe_detail=?", id, cloneAckPrefix+image.NativeID).Scan(&n); err != nil || n != 1 {
+			return OwnedImage{}, ErrResourceLocked
+		}
+	}
+	return image, nil
 }
 
 func (s *Store) OwnedImage(ctx context.Context, project, id string) (OwnedImage, error) {
