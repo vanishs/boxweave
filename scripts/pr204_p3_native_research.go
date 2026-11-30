@@ -133,7 +133,7 @@ func main() {
 			put.Devices = api.DevicesMap{}
 		}
 		if on {
-			put.Devices["data"] = api.Device{"type": "disk", "pool": pool, "source": name, "path": "/mnt/pr204-data"}
+			put.Devices["data"] = map[string]string{"type": "disk", "pool": pool, "source": name, "path": "/mnt/pr204-data"}
 		} else {
 			delete(put.Devices, "data")
 		}
