@@ -42,6 +42,7 @@ func TestBackupRootImageProjection(t *testing.T) {
 	ctx := context.Background()
 	base := []backupTestEntry{
 		{"backup/index.yaml", "type: container\noptimized: false\nconfig:\n  container:\n    architecture: x86_64\n    config:\n      user.secret: never-forward-this-metadata\n", "", tar.TypeReg},
+		{"backup/container/metadata.yaml", "properties:\n  user.secret: never-forward-this-metadata\n", "", tar.TypeReg},
 		{"backup/container/rootfs/", "", "", tar.TypeDir},
 		{"backup/container/rootfs/root/", "", "", tar.TypeDir},
 		{"backup/container/rootfs/root/marker", "root-data", "", tar.TypeReg},
@@ -92,12 +93,13 @@ func TestBackupRootImageProjection(t *testing.T) {
 	for _, bad := range []backupTestEntry{
 		{"backup/container/rootfs/../../outside", "x", "", tar.TypeReg},
 		{"backup/snapshots/snap/rootfs/file", "x", "", tar.TypeReg},
+		{"backup/container/metadata.yaml/child", "x", "", tar.TypeReg},
 		{"backup/container/rootfs/root/escape", "", "../../outside", tar.TypeLink},
 		{"backup/container/rootfs/root/symlink/child", "x", "", tar.TypeReg},
 		{"backup/container/rootfs/root/marker", "duplicate", "", tar.TypeReg},
 	} {
 		altered := backupTestTar(t, append(append([]backupTestEntry{}, base...), bad))
-		if _, e := scanBackupRoot(ctx, bytes.NewReader(altered), nil, ""); e == nil {
+		if _, e := scanBackupRoot(ctx, bytes.NewReader(altered), nil, ""); e == nil || ArchiveDenialClass(e) == "" {
 			t.Fatalf("accepted malformed archive %s", bad.name)
 		}
 	}

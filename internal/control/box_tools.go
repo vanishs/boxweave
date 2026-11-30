@@ -233,6 +233,9 @@ func preflightNative(err error) error {
 	if err == nil {
 		return nil
 	}
+	if class := native.ArchiveDenialClass(err); class != "" {
+		return state.PreDispatchError{Class: class}
+	}
 	if class := native.CapabilityDenialClass(err); class != "" {
 		return state.PreDispatchError{Class: class}
 	}

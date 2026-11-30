@@ -71,13 +71,27 @@ func (r backupContextReader) Read(b []byte) (int, error) {
 func scanBackupRoot(ctx context.Context, input io.ReadSeeker, output *tar.Writer, expected string) (backupScan, error) {
 	return scanPortableRoot(ctx, input, output, expected, "instance_backup")
 }
+
+// The reason is a fixed category, not an archive path or guest metadata.
+type archiveFormatError string
+
+func (e archiveFormatError) Error() string { return string(e) }
+func (e archiveFormatError) Unwrap() error { return ErrNativeUnsupported }
+func ArchiveDenialClass(err error) string {
+	var reason archiveFormatError
+	if errors.As(err, &reason) {
+		return string(reason)
+	}
+	return ""
+}
+
 func scanPortableRoot(ctx context.Context, input io.ReadSeeker, output *tar.Writer, expected, kind string) (backupScan, error) {
 	var result backupScan
 	rootPrefix := backupRootPrefix
 	if kind == "image" {
 		rootPrefix = "rootfs"
 	} else if kind != "instance_backup" {
-		return result, ErrNativeUnsupported
+		return result, archiveFormatError("ARCHIVE_KIND")
 	}
 	if _, e := input.Seek(0, io.SeekStart); e != nil {
 		return result, e
@@ -85,7 +99,7 @@ func scanPortableRoot(ctx context.Context, input io.ReadSeeker, output *tar.Writ
 	buffered := bufio.NewReader(backupContextReader{ctx, input})
 	z, e := gzip.NewReader(buffered)
 	if e != nil {
-		return result, ErrNativeUnsupported
+		return result, archiveFormatError("ARCHIVE_GZIP")
 	}
 	defer z.Close()
 	z.Multistream(false)
@@ -104,26 +118,26 @@ func scanPortableRoot(ctx context.Context, input io.ReadSeeker, output *tar.Writ
 			break
 		}
 		if e != nil {
-			return result, ErrNativeUnsupported
+			return result, archiveFormatError("ARCHIVE_TAR_HEADER")
 		}
 		if entries >= backupEntryLimit || h.Size < 0 || h.Size > backupExpandedLimit {
-			return result, ErrNativeUnsupported
+			return result, archiveFormatError("ARCHIVE_TAR_HEADER")
 		}
 		n, e := backupCanonical(h.Name)
 		if e != nil {
-			return result, e
+			return result, archiveFormatError("ARCHIVE_PATH")
 		}
 		if kind == "image" && n == "metadata.yaml" {
 			if indexSeen || h.Typeflag != tar.TypeReg || h.Size > backupMetadataLimit {
-				return result, ErrNativeUnsupported
+				return result, archiveFormatError("ARCHIVE_IMAGE_METADATA")
 			}
 			raw, e := io.ReadAll(io.LimitReader(tr, backupMetadataLimit+1))
 			if e != nil || int64(len(raw)) != h.Size {
-				return result, ErrNativeUnsupported
+				return result, archiveFormatError("ARCHIVE_IMAGE_METADATA")
 			}
 			var m backupArchitecture
 			if yaml.Unmarshal(raw, &m) != nil {
-				return result, ErrNativeUnsupported
+				return result, archiveFormatError("ARCHIVE_IMAGE_METADATA")
 			}
 			indexArch = m.Architecture
 			indexSeen = true
@@ -132,36 +146,36 @@ func scanPortableRoot(ctx context.Context, input io.ReadSeeker, output *tar.Writ
 		switch n {
 		case "backup/index.yaml", "backup/container/backup.yaml":
 			if kind != "instance_backup" {
-				return result, ErrNativeUnsupported
+				return result, archiveFormatError("ARCHIVE_BACKUP_METADATA")
 			}
 
 			if h.Typeflag != tar.TypeReg || h.Size > backupMetadataLimit {
-				return result, ErrNativeUnsupported
+				return result, archiveFormatError("ARCHIVE_BACKUP_METADATA")
 			}
 			raw, e := io.ReadAll(io.LimitReader(tr, backupMetadataLimit+1))
 			if e != nil || int64(len(raw)) != h.Size {
-				return result, ErrNativeUnsupported
+				return result, archiveFormatError("ARCHIVE_BACKUP_METADATA")
 			}
 			if n == "backup/index.yaml" {
 				if indexSeen {
-					return result, ErrNativeUnsupported
+					return result, archiveFormatError("ARCHIVE_BACKUP_METADATA")
 				}
 				indexSeen = true
 				var index backupIndexShape
 				if yaml.Unmarshal(raw, &index) != nil || index.Type != "container" || index.Optimized == nil || *index.Optimized || len(index.Snapshots) != 0 {
-					return result, ErrNativeUnsupported
+					return result, archiveFormatError("ARCHIVE_BACKUP_METADATA")
 				}
 				if index.Config != nil && index.Config.Container != nil {
 					indexArch = index.Config.Container.Architecture
 				}
 			} else {
 				if configSeen {
-					return result, ErrNativeUnsupported
+					return result, archiveFormatError("ARCHIVE_BACKUP_METADATA")
 				}
 				configSeen = true
 				var cfg backupConfigShape
 				if yaml.Unmarshal(raw, &cfg) != nil || cfg.Container == nil {
-					return result, ErrNativeUnsupported
+					return result, archiveFormatError("ARCHIVE_BACKUP_METADATA")
 				}
 				configArch = cfg.Container.Architecture
 			}
@@ -172,23 +186,31 @@ func scanPortableRoot(ctx context.Context, input io.ReadSeeker, output *tar.Writ
 			// streams rather than silently interpreting a different archive format.
 			if kind == "instance_backup" && (n == "backup" || n == "backup/container") {
 				if h.Typeflag != tar.TypeDir {
-					return result, ErrNativeUnsupported
+					return result, archiveFormatError("ARCHIVE_LAYOUT")
+				}
+				continue
+			}
+			// Incus retains the source image's metadata beside rootfs.
+			// Discard it; the new image receives independently generated metadata.
+			if kind == "instance_backup" && n == "backup/container/metadata.yaml" {
+				if h.Typeflag != tar.TypeReg || h.Size > backupMetadataLimit {
+					return result, archiveFormatError("ARCHIVE_LAYOUT")
 				}
 				continue
 			}
 			if kind == "instance_backup" && (n == "backup/container/templates" || strings.HasPrefix(n, "backup/container/templates/")) {
 				continue
 			}
-			return result, ErrNativeUnsupported
+			return result, archiveFormatError("ARCHIVE_LAYOUT")
 		}
 		rootSeen = true
 		target := "rootfs" + strings.TrimPrefix(n, rootPrefix)
 		if _, ok := seen[target]; ok {
-			return result, ErrNativeUnsupported
+			return result, archiveFormatError("ARCHIVE_ROOT_ENTRY")
 		}
 		seen[target] = h.Typeflag
 		if h.Uid < 0 || h.Gid < 0 || h.Uid > 2147483647 || h.Gid > 2147483647 {
-			return result, ErrNativeUnsupported
+			return result, archiveFormatError("ARCHIVE_ROOT_ENTRY")
 		}
 		copyHeader := *h
 		copyHeader.Name = target
@@ -199,27 +221,27 @@ func scanPortableRoot(ctx context.Context, input io.ReadSeeker, output *tar.Writ
 		switch h.Typeflag {
 		case tar.TypeDir, tar.TypeReg, tar.TypeSymlink, tar.TypeLink, tar.TypeFifo:
 		default:
-			return result, ErrNativeUnsupported
+			return result, archiveFormatError("ARCHIVE_ENTRY_TYPE")
 		}
 		if h.Typeflag != tar.TypeReg && h.Size != 0 {
-			return result, ErrNativeUnsupported
+			return result, archiveFormatError("ARCHIVE_ENTRY_TYPE")
 		}
 		if target == "rootfs" && h.Typeflag != tar.TypeDir {
-			return result, ErrNativeUnsupported
+			return result, archiveFormatError("ARCHIVE_ENTRY_TYPE")
 		}
 		if h.Typeflag == tar.TypeLink {
 			link, e := backupCanonical(h.Linkname)
 			if e != nil || !strings.HasPrefix(link, rootPrefix+"/") {
-				return result, ErrNativeUnsupported
+				return result, archiveFormatError("ARCHIVE_LINK")
 			}
 			copyHeader.Linkname = "rootfs" + strings.TrimPrefix(link, rootPrefix)
 			links[target] = copyHeader.Linkname
 		} else if h.Typeflag == tar.TypeSymlink {
 			if h.Linkname == "" || strings.ContainsRune(h.Linkname, 0) {
-				return result, ErrNativeUnsupported
+				return result, archiveFormatError("ARCHIVE_LINK")
 			}
 		} else if h.Linkname != "" {
-			return result, ErrNativeUnsupported
+			return result, archiveFormatError("ARCHIVE_LINK")
 		}
 		if output != nil {
 			if e = output.WriteHeader(&copyHeader); e != nil {
@@ -227,7 +249,7 @@ func scanPortableRoot(ctx context.Context, input io.ReadSeeker, output *tar.Writ
 			}
 			if h.Typeflag == tar.TypeReg {
 				if n, e := io.Copy(output, tr); e != nil || n != h.Size {
-					return result, ErrNativeUnsupported
+					return result, archiveFormatError("ARCHIVE_CONTENT")
 				}
 			}
 		}
@@ -236,13 +258,13 @@ func scanPortableRoot(ctx context.Context, input io.ReadSeeker, output *tar.Writ
 	for name := range seen {
 		for parent := path.Dir(name); parent != "."; parent = path.Dir(parent) {
 			if typ, ok := seen[parent]; ok && typ != tar.TypeDir {
-				return result, ErrNativeUnsupported
+				return result, archiveFormatError("ARCHIVE_LINK_GRAPH")
 			}
 		}
 	}
 	for _, target := range links {
 		if seen[target] != tar.TypeReg {
-			return result, ErrNativeUnsupported
+			return result, archiveFormatError("ARCHIVE_LINK_GRAPH")
 		}
 	}
 	// Consume the gzip trailer and reject extra data beyond the tar terminator.
@@ -251,30 +273,30 @@ func scanPortableRoot(ctx context.Context, input io.ReadSeeker, output *tar.Writ
 		n, e := limited.Read(tail[:])
 		for _, b := range tail[:n] {
 			if b != 0 {
-				return result, ErrNativeUnsupported
+				return result, archiveFormatError("ARCHIVE_TRAILER")
 			}
 		}
 		if e == io.EOF {
 			break
 		}
 		if e != nil {
-			return result, ErrNativeUnsupported
+			return result, archiveFormatError("ARCHIVE_TRAILER")
 		}
 	}
 	if limited.N <= 0 {
-		return result, ErrNativeUnsupported
+		return result, archiveFormatError("ARCHIVE_TRAILER")
 	}
 	if _, e = buffered.Peek(1); !errors.Is(e, io.EOF) {
-		return result, ErrNativeUnsupported
+		return result, archiveFormatError("ARCHIVE_TRAILER")
 	}
 	if !indexSeen || !rootSeen {
-		return result, ErrNativeUnsupported
+		return result, archiveFormatError("ARCHIVE_ARCHITECTURE")
 	}
 	if indexArch == "" {
 		indexArch = configArch
 	}
 	if !allowedBackupArchitecture(indexArch) || (configArch != "" && indexArch != configArch) || (expected != "" && indexArch != expected) {
-		return result, ErrNativeUnsupported
+		return result, archiveFormatError("ARCHIVE_ARCHITECTURE")
 	}
 	result.architecture = indexArch
 	return result, nil

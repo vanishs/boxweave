@@ -5,12 +5,15 @@
 package main
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -2129,6 +2132,12 @@ func verifyArchiveWorkflows() {
 	check(field(a, "state") == "SEALED" && field(a, "source_box_id") == box && field(a, "source_backup_id") == backup, "P4 exported artifact lineage unavailable")
 	size := int64(a["size"].(float64))
 	check(size > 0, "P4 archive empty")
+	check(size <= 2<<30, "P4 archive exceeds probe budget")
+	witness, err := os.CreateTemp("", "p4-archive-witness-*.tar.gz")
+	check(err == nil, "P4 witness spool")
+	defer os.Remove(witness.Name())
+	defer witness.Close()
+
 	h := sha256.New()
 	var offset int64
 	for {
@@ -2139,6 +2148,8 @@ func verifyArchiveWorkflows() {
 		check(fmt.Sprintf("%x", ph) == field(page, "sha256"), "P4 page digest mismatch")
 		next := int64(page["next_offset"].(float64))
 		check(next == offset+int64(len(b)) && next <= size, "P4 page offset mismatch")
+		_, err = witness.Write(b)
+		check(err == nil, "P4 witness spool write")
 		h.Write(b)
 		offset = next
 		if page["eof"] == true {
@@ -2148,11 +2159,37 @@ func verifyArchiveWorkflows() {
 	}
 	check(offset == size && fmt.Sprintf("%x", h.Sum(nil)) == field(a, "sha256"), "P4 archive digest mismatch")
 	fmt.Println("PR204_P4_MCP_BACKUP_EXPORT=PASS bytes", size)
+	_, err = witness.Seek(0, io.SeekStart)
+	check(err == nil, "P4 witness rewind")
+	gz, err := gzip.NewReader(witness)
+	check(err == nil, "P4 witness gzip")
+	tr := tar.NewReader(io.LimitReader(gz, 16<<30))
+	rootUID, markerUID := -1, -1
+	hasMetadata := false
+	for {
+		header, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		check(err == nil, "P4 witness tar header")
+		switch strings.TrimSuffix(header.Name, "/") {
+		case "backup/container/metadata.yaml":
+			hasMetadata = true
+		case "backup/container/rootfs":
+			rootUID = header.Uid
+		case "backup/container/rootfs/root/pr204-p4-marker":
+			markerUID = header.Uid
+		}
+	}
+	gz.Close()
+	fmt.Printf("PR204_P4_ARCHIVE_SHAPE metadata=%t root_uid=%d marker_uid=%d\n", hasMetadata, rootUID, markerUID)
+	check(rootUID >= 0 && markerUID >= 0, "P4 witness root or marker missing")
+
 	imported := mutate("box_import", "import-new", map[string]any{"artifact_id": artifact, "name": "pr204-p4-imported", "cpu": 1, "memory_mib": 512, "disk_gib": 10, "start": true, "internet": false, "boot.autostart": false}, false)
 	importedBox := field(imported, "box_uuid")
 	check(importedBox != "" && importedBox != box, "P4 import did not create fresh UUID")
-	body, exit := guestRead(ctx, s, importedBox, "pr204-p4-mcp-imported-root", "cat /root/pr204-p4-marker")
-	check(exit == 0 && body == "snapshot-root", "P4 imported root marker missing")
+	body, exit := guestRead(ctx, s, importedBox, "pr204-p4-mcp-imported-root", "test $(stat -c %u /root/pr204-p4-marker) = 0 && cat /root/pr204-p4-marker")
+	check(exit == 0 && body == "snapshot-root", "P4 imported root marker or ownership missing")
 	importedState := child(call(ctx, s, "box_get", map[string]any{"box_id": importedBox}), "box")
 	check(field(importedState, "cpu") == "1" && importedState["internet"] == false, "P4 imported source authority or resource limits")
 	mutate("box_stop", "import-stop", map[string]any{"box_id": importedBox}, false)
@@ -2167,8 +2204,8 @@ func verifyArchiveWorkflows() {
 	imageRows = call(ctx, s, "image_list", map[string]any{"mode": "detail", "image_id": image})["images"].([]any)
 	check(len(imageRows) == 1 && imageRows[0].(map[string]any)["available"] == true, "P4 image did not survive artifact deletion")
 	imageBox := field(mutate("box_create", "artifact-image-create", map[string]any{"image_id": image, "name": "pr204-p4-image-created", "cpu": 1, "memory_mib": 512, "disk_gib": 10, "start": true, "internet": false, "boot.autostart": false}, false), "box_uuid")
-	root, rootExit := guestRead(ctx, s, imageBox, "pr204-p4-artifact-image-root", "cat /root/pr204-p4-marker")
-	check(rootExit == 0 && root == "snapshot-root", "P4 independent imported image data mismatch")
+	root, rootExit := guestRead(ctx, s, imageBox, "pr204-p4-artifact-image-root", "test $(stat -c %u /root/pr204-p4-marker) = 0 && cat /root/pr204-p4-marker")
+	check(rootExit == 0 && root == "snapshot-root", "P4 independent imported image data or ownership mismatch")
 	mutate("box_stop", "artifact-image-box-stop", map[string]any{"box_id": imageBox}, false)
 	mutate("box_delete", "artifact-image-box-delete", map[string]any{"box_id": imageBox}, false)
 	mutate("image_apply", "artifact-image-delete", map[string]any{"action": "delete", "image_id": image}, false)
