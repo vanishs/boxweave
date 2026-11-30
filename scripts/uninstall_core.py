@@ -4272,6 +4272,10 @@ def main(argv=None):
     parser.add_argument("--observer-sha256", help="exact SHA256 of alternate observer")
     parser.add_argument("--confirm-preview-sha256", help="maintenance recheck only; never an apply digest")
     args = parser.parse_args(argv)
+    if not args.scoped and (args.plan or args.apply or args.full or args.resume_plan or args.resume):
+        raise UninstallError("LEGACY_RETIREMENT_UNSUPPORTED: scoped v2 retirement requires --scoped; "
+                             "for historical installations or interrupted retirement use the exact "
+                             "matching original artifact; preserve original evidence")
     if os.path.lexists(FORWARD_UPGRADE_FENCE):
         raise UninstallError("FORWARD_UPGRADE_IN_PROGRESS: review the original upgrade receipt")
     if args.offline_resume_plan or args.offline_resume:
@@ -4313,10 +4317,6 @@ def main(argv=None):
         return maintenance_main(args)
     if any((args.retention, args.observer_binary, args.observer_sha256, args.confirm_preview_sha256)):
         parser.error("maintenance options cannot be used by existing apply/retirement/purge commands")
-    if not args.scoped and (args.plan or args.apply or args.full or args.resume_plan or args.resume):
-        raise UninstallError("LEGACY_RETIREMENT_UNSUPPORTED: scoped v2 retirement requires --scoped; "
-                             "for historical installations or interrupted retirement use the exact "
-                             "matching original artifact; preserve original evidence")
     if os.path.lexists(OFFLINE_FENCE):
         raise UninstallError("OFFLINE_RETIREMENT_IN_PROGRESS: review --offline-resume-plan; preserve exact original")
     if args.purge or args.purge_plan:

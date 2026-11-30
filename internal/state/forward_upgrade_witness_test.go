@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -9,7 +10,11 @@ import (
 
 func TestForwardWitnessLogicalStateAndCredentialContinuity(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "ledger.sqlite")
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "ledger.sqlite")
 	read := func() string {
 		t.Helper()
 		s, err := OpenDiagnosticSnapshot(ctx, path)
