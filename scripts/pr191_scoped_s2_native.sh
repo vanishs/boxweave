@@ -170,6 +170,9 @@ grep -Fxq S2_P1_REAL_SDK_HOSTILE_META_AND_SCHEMA_NO_NATIVE_EFFECT=PASS "$work/pr
 grep -Fxq S2_P1_REAL_SDK_LEGACY_TEXT_AND_STRUCTURED_RECEIPT_SAME_ID=PASS "$work/probe.log"
 echo P1B_SCOPED_S2_REDACTION=PASS
 test -z "$(sudo incus list --all-projects -c n -f csv)"
+# P2 uses the exact installed binary and still-empty dedicated project.
+BW_PR204_P2_MCP_ONLY=1 BW_S2_MCP_URL=http://127.0.0.1:18650/mcp BW_S2_ADMIN_TOKEN="$admin" "$probe"
+test -z "$(sudo incus list --all-projects -c n -f csv)"
 # Retain the original independent same-name native negative. A newly
 # created, empty test Project has no shared NIC and no existing resources.
 foreign_project=bw-s2-foreign-ci-project

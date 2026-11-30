@@ -806,6 +806,10 @@ func installedExecOutputOnly() {
 }
 
 func main() {
+	if os.Getenv("BW_PR204_P2_MCP_ONLY") == "1" {
+		verifyEnvironmentWorkflows()
+		return
+	}
 	if os.Getenv("BW_S2_INSTALLED_EXEC_OUTPUT_ONLY") == "1" {
 		installedExecOutputOnly()
 		return
@@ -1732,4 +1736,137 @@ func main() {
 	} else {
 		fmt.Println("S2_NATIVE_END_TO_END=PASS")
 	}
+}
+
+// P2 installed MCP product witness, separate from the native R0.2 research.
+func verifyEnvironmentWorkflows() {
+	url, token := os.Getenv("BW_S2_MCP_URL"), os.Getenv("BW_S2_ADMIN_TOKEN")
+	check(os.Getenv("GITHUB_ACTIONS") == "true" && os.Getenv("RUNNER_ENVIRONMENT") == "github-hosted" &&
+		url == "http://127.0.0.1:18650/mcp" && token != "", "P2 installed fixture only")
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
+	defer cancel()
+	s := connect(ctx, url, token)
+	defer s.Close()
+	check(field(call(ctx, s, "host_status", map[string]any{}), "peer_mode") == "SCOPED_V2", "P2 requires installed Scoped service")
+	mutate := func(name, key string, args map[string]any) map[string]any {
+		args["idempotency_key"] = "pr204-p2-" + key
+		first := call(ctx, s, name, args)
+		final := wait(ctx, s, id(first))
+		check(len(field(final, "native_operation_id")) == 36, "P2 original native receipt missing "+name)
+		replay := call(ctx, s, name, args)
+		check(id(replay) == id(first) && replay["duplicate"] == true, "P2 original key did not replay "+name)
+		fmt.Println("PR204_P2_MCP_ORIGINAL", name, id(first), field(final, "native_operation_id"), field(final, "box_uuid"))
+		return final
+	}
+	deny := func(name string, args map[string]any) {
+		res, e := s.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+		check(e != nil || res != nil && res.IsError, "P2 invalid or unowned resource accepted "+name)
+	}
+	detail := func(imageID string) map[string]any {
+		out := call(ctx, s, "image_list", map[string]any{"mode": "detail", "image_id": imageID})
+		images, ok := out["images"].([]any)
+		check(ok && len(images) == 1, "P2 owned image detail absent")
+		img, ok := images[0].(map[string]any)
+		check(ok && field(img, "image_id") == imageID && img["available"] == true && len(field(img, "fingerprint")) == 64, "P2 exact image proof unavailable")
+		return img
+	}
+	nic := func(uuid string) map[string]any {
+		full := child(call(ctx, s, "box_get", map[string]any{"box_id": uuid, "detail": true}), "instance_full")
+		check(field(child(full, "config"), "volatile.uuid") == uuid, "P2 exact native UUID readback missing")
+		out := child(child(full, "expanded_devices"), "eth0")
+		for _, k := range []string{"hwaddr", "ipv4.address", "ipv6.address", "security.acls"} {
+			check(field(out, k) != "", "P2 native NIC evidence missing "+k)
+		}
+		return out
+	}
+	independent := func(a, b map[string]any) {
+		for _, k := range []string{"hwaddr", "ipv4.address", "ipv6.address", "security.acls"} {
+			check(field(a, k) != field(b, k), "P2 target inherited source NIC "+k)
+		}
+	}
+	createArgs := func(name string) map[string]any {
+		return map[string]any{"name": name, "cpu": 1, "memory_mib": 512, "disk_gib": 10, "start": true, "internet": false, "boot.autostart": false}
+	}
+	catalog := call(ctx, s, "image_list", map[string]any{"mode": "catalog", "limit": 50})
+	entries, _ := catalog["catalog"].([]any)
+	base := ""
+	for _, raw := range entries {
+		entry, _ := raw.(map[string]any)
+		if field(entry, "alias") == "boxweave-ubuntu-24.04" {
+			base = field(entry, "fingerprint")
+		}
+	}
+	check(len(base) == 64, "P2 fixture base image alias missing")
+	deny("image_list", map[string]any{"mode": "detail", "image_id": "00000000000000000000000000000204"})
+	deny("image_apply", map[string]any{"action": "delete", "image_id": "00000000000000000000000000000204", "idempotency_key": "pr204-p2-foreign-image-delete"})
+	deny("box_clone", map[string]any{"source_box_id": "00000000-0000-4000-8000-000000000204", "name": "pr204-absent-clone", "idempotency_key": "pr204-p2-foreign-clone"})
+
+	source := field(mutate("box_create", "source-create", createArgs("pr204-mcp-source")), "box_uuid")
+	check(source != "", "P2 source missing UUID")
+	marker := "pr204-owned-root-marker"
+	body, exit := guestRead(ctx, s, source, "pr204-p2-source-marker-write", "printf '%s' "+marker+" > /root/pr204-marker; cat /root/pr204-marker")
+	check(exit == 0 && body == marker, "P2 source root fixture write failed")
+	mutate("box_stop", "source-stop", map[string]any{"box_id": source})
+	sourceNIC := nic(source)
+	pub := mutate("image_apply", "publish-source", map[string]any{"action": "publish", "source_box_id": source})
+	imageID := id(pub)
+	image := detail(imageID)
+	check(field(image, "source_box_id") == source && field(image, "fingerprint") != base, "P2 wrong publication lineage")
+	args := createArgs("pr204-mcp-image")
+	args["image_id"] = imageID
+	target := field(mutate("box_create", "owned-image-create", args), "box_uuid")
+	check(target != "" && target != source, "P2 image create reused source UUID")
+	targetNIC := nic(target)
+	independent(sourceNIC, targetNIC)
+	body, exit = guestRead(ctx, s, target, "pr204-p2-image-root-read", "cat /root/pr204-marker")
+	check(exit == 0 && body == marker, "P2 published root data not preserved")
+	fmt.Println("PR204_P2_MCP_PUBLISH_CREATE=PASS")
+
+	cloneArgs := createArgs("pr204-mcp-clone")
+	cloneArgs["source_box_id"] = source
+	cloneReceipt := mutate("box_clone", "clone-source", cloneArgs)
+	clone := field(cloneReceipt, "box_uuid")
+	check(clone != "" && clone != source && clone != target, "P2 clone UUID not fresh")
+	cloneImage := id(cloneReceipt)
+	check(field(detail(cloneImage), "source_box_id") == source, "P2 clone publication not independently registered")
+	cloneNIC := nic(clone)
+	independent(sourceNIC, cloneNIC)
+	independent(targetNIC, cloneNIC)
+	body, exit = guestRead(ctx, s, clone, "pr204-p2-clone-root-read", "cat /root/pr204-marker")
+	check(exit == 0 && body == marker, "P2 cloned root data not preserved")
+	fmt.Println("PR204_P2_MCP_CLONE=PASS")
+
+	mutate("box_stop", "target-stop", map[string]any{"box_id": target})
+	rebuilt := mutate("box_rebuild", "rebuild-target", map[string]any{"box_id": target, "image": "local:boxweave-ubuntu-24.04"})
+	check(field(rebuilt, "box_uuid") == target && field(rebuilt, "incarnation") == target, "P2 rebuild lost identity")
+	afterNIC := nic(target)
+	for _, k := range []string{"hwaddr", "ipv4.address", "ipv6.address", "security.acls"} {
+		check(field(afterNIC, k) == field(targetNIC, k), "P2 rebuild changed NIC "+k)
+	}
+	full := child(call(ctx, s, "box_get", map[string]any{"box_id": target, "detail": true}), "instance_full")
+	check(field(child(full, "config"), "volatile.base_image") == base, "P2 rebuilt fingerprint not pinned")
+	mutate("box_start", "rebuilt-start", map[string]any{"box_id": target})
+	body, exit = guestRead(ctx, s, target, "pr204-p2-rebuilt-root-read", "test ! -e /root/pr204-marker && printf absent")
+	check(exit == 0 && body == "absent", "P2 rebuild did not replace root filesystem")
+	fmt.Println("PR204_P2_MCP_REBUILD=PASS")
+
+	mutate("box_delete", "source-delete", map[string]any{"box_id": source})
+	replayed := call(ctx, s, "image_apply", map[string]any{"action": "publish", "source_box_id": source, "idempotency_key": "pr204-p2-publish-source"})
+	check(id(replayed) == imageID && replayed["duplicate"] == true, "P2 publication replay lost after source deletion")
+	detail(imageID)
+	for _, fixture := range []struct{ uuid, label string }{{target, "target"}, {clone, "clone"}} {
+		mutate("box_stop", fixture.label+"-cleanup-stop", map[string]any{"box_id": fixture.uuid})
+		mutate("box_delete", fixture.label+"-cleanup-delete", map[string]any{"box_id": fixture.uuid})
+	}
+	for _, fixture := range []struct{ id, label string }{{imageID, "published"}, {cloneImage, "clone"}} {
+		mutate("image_apply", fixture.label+"-image-delete", map[string]any{"action": "delete", "image_id": fixture.id})
+		deny("image_list", map[string]any{"mode": "detail", "image_id": fixture.id})
+	}
+	boxes := call(ctx, s, "box_list", map[string]any{})["boxes"]
+	remaining, ok := boxes.([]any)
+	check(ok && len(remaining) == 0, "P2 residual owned Box")
+	owned := call(ctx, s, "image_list", map[string]any{"mode": "owned"})
+	images, _ := owned["images"].([]any)
+	check(len(images) == 0, "P2 residual owned image")
+	fmt.Println("PR204_P2_MCP_END_TO_END=PASS")
 }

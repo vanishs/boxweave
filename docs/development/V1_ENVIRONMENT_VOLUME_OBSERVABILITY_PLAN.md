@@ -1,6 +1,6 @@
 # v1 environment, persistent volume and observability expansion
 
-Status: P0 complete; P1 implemented and accepted for the demonstrated scope at product source 897744ed91591cc822046f470e680cce4e522f8d. P2 R0.1 completed; R0.2 native experiment pending; native image/rebuild implementation foundation prepared. P2–P5 remain development plans; no release or merge implied.
+Status: P0 complete; P1 implemented and accepted for the demonstrated scope at product source 897744ed91591cc822046f470e680cce4e522f8d. P2 R0.1 completed; R0.2 native experiment passed; P2 product implementation and installed acceptance in progress. P2–P5 remain development plans; no release or merge implied.
 Baseline: v1 at 086d650d4c9f9d6c8d36b3dde5779ee276100944; Incus Go SDK v7.7.0; MCP Go SDK v1.8.0; 25 public tools; Schema 8.
 
 ## Intent
@@ -287,3 +287,9 @@ R0.2 research script `scripts/pr204_p2_native_research.go` is wired into the exi
 The native layer now has typed private image publication/observation/deletion, owned image identity and fingerprint verification, internal owned-image input to the existing fresh scoped create path, and pinned local/owned-image rebuild dispatch with exact original receipt and a secret-free digest of retained configuration/devices. Focused tests cover receipt identity, private publication marker, pinned image references and retained policy digest. Native rebuild backend v7.7 explicitly refuses deletion of a root storage volume with snapshots; it also refreshes OCI-derived config, so those distinct semantics are not silently treated as ordinary image rebuild. Source and installed acceptance of these helpers remain pending.
 
 This is deliberately not a public Tool or owned-image ledger yet. Next integrate atomic image ownership and consumer claims with schema 9, durable clone orchestration and rebuild operation/recovery, then expose the selected MCP contract and run installed native acceptance. Do not allow a native property or fingerprint alone to become an MCP ownership credential. Artifact-based image import and snapshot-source extension are coordinated with P4. No P2 completion claim.
+
+### P2 R0.2 evidence and product candidate
+
+Native research passed on source 267710141f9422a9fb381db0093f1d432b8b80db, N2 job 141962726285 (Incus 7.6, restricted user-1002 project with features.images=true, dir). Original native copy inherited the source-only key; publish/create preserved root marker without inheriting that key; rebuild preserved UUID/configuration and removed the marker. All native fixtures removed; PR204_P2_R02=PASS. Six workflows passed on that foundation source, not the later product code.
+
+Product candidate: 30 tools, existing SQLite schema 8 Operation-event projection of independent owned images, no immediate schema 9 table. The successful publication original ID is the image ID. Clone retains its private intermediate publication and separate native receipt under its original ID; creates a fresh Scoped identity. Root create verifies the selected fingerprint before network attachment. Rebuild records pinned fingerprint and retained-policy digest. Existing native catalog choices and owned image IDs remain distinct. Artifact import and snapshot-source variants depend on P4; alias mutation and catalog import are still pending. Installed MCP witness now exercises publication/create, clone, rebuild, independent NIC, guest root data, replay and cleanup in the existing N2 lane; requires PR204_P2_MCP_END_TO_END=PASS. No P2 signoff yet.
