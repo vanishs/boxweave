@@ -46,6 +46,7 @@ func (s *DiagnosticSnapshot) ForwardUpgradeDigest(ctx context.Context) (string, 
 	}
 	for _, query := range []string{
 		"SELECT count(*) FROM operations WHERE state NOT IN ('SUCCEEDED','FAILED','CANCELLED')",
+		"SELECT count(*) FROM operation_resource_claims c LEFT JOIN operations o ON o.id=c.operation_id WHERE o.id IS NULL OR c.layer!=o.layer",
 		"SELECT count(*) FROM file_transfers WHERE state IN ('RESERVED','FINALIZING','UNKNOWN')",
 		"SELECT count(*) FROM file_transfer_ranges WHERE state='PENDING'",
 		"SELECT count(*) FROM exec_output_gc WHERE state='DELETE_SENT'",

@@ -27,7 +27,9 @@ func forwardLedger(ctx context.Context, p Plan, cold bool) (state.MaintenanceLed
 		return zero, "", errors.New("UPGRADE_COLD_LEDGER_REQUIRED")
 	}
 	l, err := s.ReadScopedMaintenanceLedger(ctx, p.Project)
-	if err != nil || len(l.Originals) != 0 || l.Claims != 0 || l.ForeignRows != 0 ||
+	// Claims are durable history, not a count of live locks. The exact
+	// original states and claim lineage are verified by ForwardUpgradeDigest.
+	if err != nil || len(l.Originals) != 0 || l.ForeignRows != 0 ||
 		l.OrphanBindings != 0 || l.OrphanFences != 0 || len(l.LegacyPending) != 0 || len(l.LegacyCompactions) != 0 {
 		return zero, "", errors.New("UPGRADE_LEDGER_UNSETTLED_OR_SCOPE_UNVERIFIED")
 	}
