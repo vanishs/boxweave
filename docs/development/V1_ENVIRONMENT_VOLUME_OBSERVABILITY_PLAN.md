@@ -1,6 +1,6 @@
 # v1 environment, persistent volume and observability expansion
 
-Status: P0 source/design review completed; P1 implementation candidate prepared, test and native acceptance pending. Native compatibility probes are pending in the relevant delivery blocks; not an implemented or released contract.
+Status: P0 complete; P1 implemented and accepted for the demonstrated scope at product source 897744ed91591cc822046f470e680cce4e522f8d. P2 is next. P2–P5 remain development plans; no release or merge implied.
 Baseline: v1 at 086d650d4c9f9d6c8d36b3dde5779ee276100944; Incus Go SDK v7.7.0; MCP Go SDK v1.8.0; 25 public tools; Schema 8.
 
 ## Intent
@@ -119,7 +119,7 @@ Use these focus areas as examples, not exhaustive checklists. Each block can be 
 | Phase | Outcome |
 |---|---|
 | P0 | Source/design review complete in this document; native 7.7 observations deferred to the affected feature blocks because connected L0 is RC15/7.6/Schema 7. |
-| P1 | Logs and Metrics, including scoped reading and existing-tool integration. |
+| P1 | COMPLETE — Logs and Metrics, including scoped reading and existing-tool integration. See exact-source acceptance below. |
 | P2 | Image, Clone and Rebuild; share native creation and identity lifecycle. |
 | P3 | Volume lifecycle, attachment and data coverage contract. |
 | P4 | Snapshot, Backup, Import and artifact transfer; incorporate actual Volume interaction. |
@@ -241,4 +241,31 @@ R0.2: connected runtime reported RC17, commit 60f18d7d4aaa05845c4f501bfca9a2574c
 
 Implementation choices: add one read-only tool box_log_read, optional box_get view=metrics, no schema change. Offset pagination rather than a tail mode initially; bounded native current-stream pages, not immutable snapshots. No raw Prometheus or host metric inventory. Candidate requires focused tests, discovery and installed native witness before P1 signoff.
 
-First candidate bc09111a7f29bd4d6e6c2fe20a9019dd86338dcd compiled in source CI. Initial CI exposed repository format and existing exact-catalog/annotation assertions still assuming 25 tools. The follow-up updates current assertions to 26 without weakening exact discovery and adds real installed running/stopped metrics, named and console log reads, bounded continuation, and absent/invalid scope tests to the existing S2 native probe. No new CI workflow is introduced. Acceptance remains pending for the corrected head.
+First candidate bc09111a7f29bd4d6e6c2fe20a9019dd86338dcd compiled in source CI. Initial CI exposed repository format and existing exact-catalog/annotation assertions still assuming 25 tools. The follow-up updates current assertions to 26 without weakening exact discovery and adds real installed running/stopped metrics, named and console log reads, bounded continuation, and absent/invalid scope tests to the existing S2 native probe. No new CI workflow is introduced. Acceptance of the corrected product head is recorded below.
+
+## P1 final acceptance (2026-11-30)
+
+**PASS for the implemented P1 scope.** Reviewed exact product source `897744ed91591cc822046f470e680cce4e522f8d` and all six completed workflows, rather than inferring acceptance from a previous revision or from the aggregate status alone.
+
+| Workflow | Result | Run |
+|---|---|---|
+| Required quality gate | PASS | [46402466356](https://github.com/vanishs/boxweave/actions/runs/46402466356) |
+| S1 source, race and negative checks | PASS | [46402466383](https://github.com/vanishs/boxweave/actions/runs/46402466383) |
+| S2 native acceptance | PASS | [46402466339](https://github.com/vanishs/boxweave/actions/runs/46402466339) |
+| P1b independent nested startup/lifecycle | PASS | [46402466431](https://github.com/vanishs/boxweave/actions/runs/46402466431) |
+| N2 installed lifecycle (29 jobs) | PASS | [46402466539](https://github.com/vanishs/boxweave/actions/runs/46402466539) |
+| amd64/arm64 controlled candidate artifact build | PASS | [46402466314](https://github.com/vanishs/boxweave/actions/runs/46402466314) |
+
+Independent review of [N2 scoped-s2-native job 141792179317](https://github.com/vanishs/boxweave/actions/runs/46402466539/job/141792179317): the actual installed build was 1.0.0-dev.n2-a, exact source above, SHA256 `2abc4486fe1e776e00e3a3d473d4bf80a359c2ed183887ac2279cd8efe1f17fd`, Schema 8, restricted project user-1002, Incus 7.6, dir pool. The transcript SHA256 is `028d14262dc87125f861b55245f8b5d5e33ac0f16dc26b72c0ab75d74537777a`. The lane's machine-generated verdict is a log check only; this P1 review additionally checked the actual P1 probe source and its emitted markers:
+
+```text
+PR204_P1_NATIVE_OBSERVABILITY=PASS running=true uuid=bcbda4b4-efe9-489d-a59d-28a250185717 names=1
+PR204_P1_NATIVE_OBSERVABILITY=PASS running=false uuid=bcbda4b4-efe9-489d-a59d-28a250185717 names=1
+S2_NATIVE_DELETED_BOX_NOT_LISTED=PASS
+P1B_SCOPED_S2_NATIVE_PROBE=PASS
+P1B_SCOPED_S2_NATIVE_FOREIGN_UNCHANGED=PASS
+````
+
+The real HTTP MCP probe exercised named instance log listing and reading, console reading, bounded byte response/offset metadata, running and stopped metrics, absence of native configuration in the metrics view, and refusal of absent Box UUIDs, invalid log paths, oversized reads and conflicting detail/view. Unit tests cover pagination and identity drift. Native continuation is conditional on more bytes being available; the aggregate markers do not establish nonempty console content, a separate missing named-log negative, or execution of the continuation branch. The earlier 7.7/btrfs baseline metrics observation is separate; the new candidate's native observability witness is 7.6/dir, not a claim of 7.7/btrfs candidate acceptance. These limitations are recorded as evidence scope, not new runtime restrictions or P1 blockers. No additional CI workflow or mandatory re-test is needed for these already demonstrated behaviors.
+
+P1 final contract: 26 public tools, Schema 8 unchanged, one new read-only log tool and an optional metrics view. The documentation closeout changes no product code, so the exact product-source evidence remains applicable. The full PR remains open for P2–P5. Proceed to P2 R0.1/R0.2 when requested; no new owner decision or release is required.
