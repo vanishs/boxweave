@@ -18,6 +18,8 @@ type nativeExistingInventory struct {
 	OnlyDefaultProject bool
 	HasReadyPool       bool
 	ServiceUserExists  bool
+	SelectedPool       string
+	StorageDriver      string
 }
 
 func nativeExistingRead() (nativeExistingInventory, error) {
@@ -52,34 +54,74 @@ func nativeExistingRead() (nativeExistingInventory, error) {
 	var pools []struct {
 		Name   string `json:"name"`
 		Status string `json:"status"`
+		Driver string `json:"driver"`
 	}
 	if err = json.Unmarshal(out, &pools); err != nil {
 		return v, err
 	}
-	for _, pool := range pools {
-		if pool.Name == "default" && strings.EqualFold(pool.Status, "Created") {
-			v.HasReadyPool = true
-		}
-	}
-	_, err = user.Lookup("boxweave")
+	u, err := user.Lookup("boxweave")
 	v.ServiceUserExists = err == nil
 	if err != nil {
 		if _, ok := err.(user.UnknownUserError); !ok {
 			return v, err
 		}
 	}
+	// Only a genuinely uninitialized daemon may reach automatic init.
+	if len(pools) == 0 {
+		return v, nil
+	}
+	project := "default"
+	if v.ServiceUserExists {
+		project = "user-" + u.Uid
+	}
+	v.SelectedPool, err = nativeConfiguredProfile(project)
+	if err != nil {
+		return v, err
+	}
+	for _, pool := range pools {
+		if pool.Name == v.SelectedPool && strings.EqualFold(pool.Status, "Created") && pool.Driver != "" {
+			v.HasReadyPool = true
+			v.StorageDriver = pool.Driver
+		}
+	}
+	if !v.HasReadyPool {
+		return v, errors.New("selected native root storage pool is not Created; inspect existing profile and pool")
+	}
 	return v, nil
 }
 
-func nativeConfiguredProfile() error {
-	out, err := exec.Command("incus", "profile", "show", "default").CombinedOutput()
+func nativeConfiguredProfile(project string) (string, error) {
+	if !safePrereqName.MatchString(project) {
+		return "", errors.New("unverified native profile Project")
+	}
+	out, err := exec.Command("incus", "query", "local:/1.0/profiles/default?project="+project).CombinedOutput()
 	if err != nil {
-		return err
+		return "", err
 	}
-	if !strings.Contains(string(out), "pool: default") || !strings.Contains(string(out), "path: /") {
-		return errors.New("native default root disk/profile not configured")
+	var profile struct {
+		Devices map[string]map[string]string `json:"devices"`
 	}
-	return nil
+	if err = json.Unmarshal(out, &profile); err != nil {
+		return "", err
+	}
+	return nativeConfiguredRootPool(profile.Devices)
+}
+
+func nativeConfiguredRootPool(devices map[string]map[string]string) (string, error) {
+	pool := ""
+	for _, device := range devices {
+		if device["type"] != "disk" || device["path"] != "/" {
+			continue
+		}
+		if pool != "" || device["source"] != "" || !safePrereqName.MatchString(device["pool"]) {
+			return "", errors.New("ambiguous or unsafe native default root disk")
+		}
+		pool = device["pool"]
+	}
+	if pool == "" {
+		return "", errors.New("native default profile root storage pool not configured")
+	}
+	return pool, nil
 }
 
 // Verify an exact, project-confined non-root identity before treating an
@@ -140,8 +182,8 @@ func nativeProvisionDigest(version, mode string, v nativeExistingInventory) (str
 	if err != nil {
 		return "", err
 	}
-	h := sha256.Sum256([]byte(fmt.Sprintf("s1-native-reuse-provision-v1|%s|%s|%s|%t|%t|%t|%t",
-		host, version, mode, v.ZeroGuests, v.OnlyDefaultProject, v.HasReadyPool, v.ServiceUserExists)))
+	h := sha256.Sum256([]byte(fmt.Sprintf("s1-native-reuse-provision-v2|%s|%s|%s|%t|%t|%t|%t|%s|%s",
+		host, version, mode, v.ZeroGuests, v.OnlyDefaultProject, v.HasReadyPool, v.ServiceUserExists, v.SelectedPool, v.StorageDriver)))
 	return hex.EncodeToString(h[:]), nil
 }
 
@@ -179,9 +221,6 @@ func nativeInstalledReview(version string, v nativeExistingInventory) (NativeBoo
 		p.Mode = "compatible-uninitialized-review"
 		p.AptChanges = []string{"LOCAL-ONLY: incus admin init --auto --storage-backend=dir", "LOCAL-ONLY: create dedicated incus-only runtime user"}
 	} else {
-		if err := nativeConfiguredProfile(); err != nil {
-			return p, err
-		}
 		if v.ServiceUserExists {
 			if err := nativeServiceActorReady(); err != nil {
 				return p, err

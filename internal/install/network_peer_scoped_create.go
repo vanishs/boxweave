@@ -171,7 +171,7 @@ func nativeScopedLifecycleInventory(ctx context.Context, c incus.InstanceServer,
 	if ledger.OrphanBindings != 0 || ledger.OrphanFences != 0 {
 		return errors.New("orphan scoped native ledger")
 	}
-	all, err := c.GetInstancesAllProjects(api.InstanceTypeAny)
+	owned, all, err := nativeScopedInstances(c, r.Project, nw)
 	wantCount := len(ledger.Boxes)
 	if absentUUID != "" {
 		wantCount--
@@ -179,8 +179,22 @@ func nativeScopedLifecycleInventory(ctx context.Context, c incus.InstanceServer,
 	if pending != "" {
 		wantCount++
 	}
-	if err != nil || len(all) != wantCount {
+	if err != nil || len(owned) != wantCount {
 		return errors.New("scoped native inventory differs from ledger")
+	}
+	ownerNames := map[string]string{}
+	for _, b := range ledger.Boxes {
+		if b.UUID != absentUUID {
+			ownerNames[b.Name] = b.UUID
+		}
+	}
+	if pending != "" {
+		// The pending instance is checked against its exact original and UUID
+		// by the caller; its bridge reference alone grants no authority.
+		ownerNames[pending] = "pending"
+	}
+	if err = nativePeerBridgeConsumersOwned(nw.UsedBy, r.Project, ownerNames); err != nil {
+		return err
 	}
 	expected := map[string]bool{peerscope.QuarantineACL: true}
 	if pendingACL != "" {
@@ -219,8 +233,9 @@ func nativeScopedLifecycleInventory(ctx context.Context, c incus.InstanceServer,
 	if err != nil {
 		return err
 	}
-	if len(names) != len(expected) {
-		return errors.New("unexpected root ACL inventory")
+	names, err = scopedReservedACLNames(names)
+	if err != nil || len(names) != len(expected) {
+		return errors.New("unexpected reserved root ACL inventory")
 	}
 	for _, n := range names {
 		if !expected[n] {
@@ -232,8 +247,8 @@ func nativeScopedLifecycleInventory(ctx context.Context, c incus.InstanceServer,
 		return errors.New("missing root ACL")
 	}
 	for _, i := range all {
-		if i.Project != r.Project || absentUUID != "" && i.Config["volatile.uuid"] == absentUUID {
-			return errors.New("foreign native project consumer")
+		if absentUUID != "" && i.Config["volatile.uuid"] == absentUUID {
+			return errors.New("retired native UUID remains visible")
 		}
 	}
 	return nil

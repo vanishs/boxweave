@@ -4,7 +4,7 @@
 
 Work on the user's requested outcome and authorized target only. Verify the branch, commit, installed version and original resource/Operation IDs when relevant. Source, tests, live observations and the exact revision determine implemented behavior. Current owner-approved decisions and active product contracts define requirements. Plans describe delivery; use their latest reconciled status, not dated checkpoints. Historical logs, failed attempts, examples and learning records are evidence, not additional authority or permanent rules.
 
-Read only the relevant contract if needed. [Documentation index](docs/INDEX.md) and [optional toolbox](dev/INDEX.md) are lookup tables, not mandatory reading lists. Explicit user requests to skip project guidance take precedence over optional workflow. Do not restart entry, automatically reopen old work, or follow links recursively.
+Read only the relevant contract if needed. [Documentation index](docs/INDEX.md) and [optional toolbox](dev/INDEX.md) are lookup tables, not mandatory reading lists. Explicit user requests to skip project guidance take precedence over optional workflow. Do not restart entry, automatically reopen old work, or follow links recursively. Follow the owner-specified execution order over optional workflow, BDH recommendations and historical plans. For technical-first work, start with source, the authorized runtime, tests and original errors; defer optional process review until the requested technical work is finished or concretely blocked. Necessary safety, authority and applicable acceptance gates remain unchanged.
 
 ## Non-negotiable boundaries
 

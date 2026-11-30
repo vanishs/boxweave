@@ -155,12 +155,16 @@ func nativePeerFreshQuarantineSetup(ctx context.Context) error {
 		return err
 	}
 	for i := 0; i < 2; i++ {
-		if _, _, _, err = nativePeerFreshQuarantineRead(ctx, c, r, ""); err != nil {
+		_, _, currentBridge, err := nativePeerFreshQuarantineRead(ctx, c, r, "")
+		if err != nil {
 			return err
 		}
-		all, err := c.GetInstancesAllProjects(api.InstanceTypeAny)
-		if err != nil || len(all) != 0 {
-			return errors.New("quarantine setup observed unexpected native consumer")
+		owned, _, err := nativeScopedInstances(c, r.Project, currentBridge)
+		if err != nil || len(owned) != 0 || nativePeerBridgeConsumersOwned(currentBridge.UsedBy, r.Project, nil) != nil {
+			return errors.New("quarantine setup observed unexpected scoped native consumer")
+		}
+		if err = nativePeerBridgeKernelNoLivePorts(ctx, r.Bridge); err != nil {
+			return err
 		}
 		if err = NativePeerGuardKernelReadback(ctx, plan); err != nil {
 			return err

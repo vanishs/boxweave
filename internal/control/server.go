@@ -259,6 +259,12 @@ func (s *Service) Handler() http.Handler {
 	sdk := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server { return server },
 		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, PropagateRequestCancellation: false})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		release, err := install.AcquireForwardRequest()
+		if err != nil {
+			http.Error(w, "FORWARD_UPGRADE_IN_PROGRESS", http.StatusServiceUnavailable)
+			return
+		}
+		defer release()
 		if install.CheckOfflineRetirementFence() != nil {
 			http.Error(w, "OFFLINE_RETIREMENT_IN_PROGRESS", http.StatusServiceUnavailable)
 			return

@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 from mcp_testkit import (LoopbackMCP, FaultInjectingMCP, MCPProtocolError,
                          MCPTransportError, MCPToolError, MCPUnsafeMutation,
-                         ProbeReport, token_from_env, token_from_file)
+                         ProbeReport, token_from_env, token_from_file, token_receipt_id)
 
 
 class MockMCPHandler(BaseHTTPRequestHandler):
@@ -92,7 +92,16 @@ class MockMCPHandler(BaseHTTPRequestHandler):
                                 "source": "SQLITE_SNAPSHOT", "attention_complete": False}
                 result = {"content": [], "structuredContent": {"activity": activity}}
             else:
-                result = {"isError": True, "content": [{"type": "text", "text": "sensitive-data"}]}
+                if self.mode in ("busy", "busy-mismatch"):
+                    diagnostic = {"code": "RESOURCE_BUSY", "category": "NORMAL_WAIT",
+                                  "admission": "NOT_ADMITTED", "original_state": "VERIFYING",
+                                  "message": "sensitive-data", "next_action": {
+                                      "kind": "READ_OPERATION", "tool": "operation_get",
+                                      "operation_id": "a"*32, "wait_ms": 1000}}
+                    result = {"isError": True, "content": [{"type": "text", "text": json.dumps(diagnostic)}],
+                              "_meta": {"io.boxweave.error": diagnostic if self.mode == "busy" else {}}}
+                else:
+                    result = {"isError": True, "content": [{"type": "text", "text": "sensitive-data"}]}
         else:
             result = None
         if self.mode == "wrong-id" and method != "notifications/initialized":
@@ -217,6 +226,37 @@ class LoopbackSuite(unittest.TestCase):
             with self.assertRaises(MCPToolError) as cm:
                 c.call("error_tool")
             self.assertNotIn("sensitive-data", str(cm.exception))
+
+    def test_busy_refusal_preserves_only_recovery_coordinates(self):
+        with self.client() as c:
+            for mode in ("busy", "busy-mismatch"):
+                MockMCPHandler.mode = mode
+                with self.assertRaises(MCPToolError) as cm:
+                    c.call("error_tool")
+                d = cm.exception.diagnostic
+                if mode == "busy":
+                    self.assertEqual(d["admission"], "NOT_ADMITTED")
+                    self.assertEqual(d["next_action"]["operation_id"], "a"*32)
+                    self.assertEqual(d["next_action"]["wait_ms"], 1000)
+                else:
+                    self.assertEqual(d, {})
+                self.assertNotIn("sensitive-data", json.dumps(d))
+                self.assertNotIn("sensitive-data", str(cm.exception))
+        self.assertEqual(sum(x["name"] == "error_tool" for x in MockMCPHandler.calls), 2)
+
+    def test_token_receipt_id_excludes_expiry_and_secret(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "receipt"
+            p.write_text("id=" + "a"*32 + " expires=2026-11-30T05:20:00Z\ntoken=secret\n")
+            p.chmod(0o600)
+            self.assertEqual(token_receipt_id(p), "a"*32)
+            p.chmod(0o644)
+            with self.assertRaises(ValueError):
+                token_receipt_id(p)
+            p.chmod(0o600)
+            p.write_text("id=bad expires=now\ntoken=secret\n")
+            with self.assertRaises(ValueError):
+                token_receipt_id(p)
 
     def test_legacy_text_fallback_is_not_arbitrary_text(self):
         with self.client() as c:

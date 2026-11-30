@@ -32,16 +32,52 @@ func NativeScopedFreshReview(ctx context.Context) (NativePeerFreshGuardReview, e
 	}
 	return nativePeerFreshGuardReview(ctx)
 }
-func NativeScopedGuardBoot(ctx context.Context) error {
-	r, _, err := nativePeerFreshVerifiedPlan()
-	if err != nil {
+
+// The network Guard is the Incus boot prerequisite. Failure to initialize
+// an unrelated controller coordination inode must not prevent Incus boot
+// once the complete scoped network policy is independently restored.
+// The controller's own admission checks still refuse a missing/invalid gate.
+func scopedGuardBootSteps(restore, gate func() error, reportGateFailure func(error)) error {
+	if err := restore(); err != nil {
 		return err
 	}
-	if err = nativePeerFreshQuarantineReceipt(r); err != nil {
-		return err
+	if err := gate(); err != nil {
+		reportGateFailure(err)
 	}
-	return nativePeerFreshGuardRestore(ctx)
+	return nil
 }
+
+func NativeScopedGuardBoot(ctx context.Context) error {
+	return scopedGuardBootSteps(func() error {
+		if err := CheckScopedGuardDegraded(); err != nil {
+			return err // Never retry a possibly dispatched degraded boot.
+		}
+		r, initial, err := nativePeerFreshVerifiedPlan()
+		if err != nil {
+			return err
+		}
+		if err = nativePeerFreshQuarantineReceipt(r); err != nil {
+			return err
+		}
+		current, _, err := scopedPeerBootCurrent(nativePeerFreshJournalDir, 0, r, initial, "")
+		if err != nil {
+			// No native write has been attempted. The independently verified
+			// no-grant initial policy is strictly more restrictive than any
+			// valid current policy for this exact scope.
+			fmt.Fprintln(os.Stderr, "SCOPED_GUARD_POLICY_UNAVAILABLE:", err)
+			return scopedGuardDegradedBoot(ctx, initial)
+		}
+		return nativePeerFreshGuardRestorePlan(ctx, current)
+	}, func() error {
+		if err := CheckScopedGuardDegraded(); err != nil {
+			return err
+		}
+		return ensureForwardGate()
+	}, func(err error) {
+		fmt.Fprintln(os.Stderr, "UPGRADE_COORDINATION_GATE_UNAVAILABLE:", err)
+	})
+}
+
 func scopedFreshEffectiveAbsent() error {
 	if os.Geteuid() != 0 {
 		return errors.New("scoped fresh install requires local root")

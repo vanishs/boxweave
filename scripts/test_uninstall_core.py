@@ -1223,5 +1223,35 @@ class FakeHost(unittest.TestCase):
             self.assertTrue(archive.exists())
             self.assertFalse(u.PURGE_FENCE.exists())
 
+class ScopedDrainInventory(unittest.TestCase):
+    def test_foreign_resources_are_not_owned_but_real_conflicts_refuse(self):
+        project = "user-1002"
+        uuid = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        scope = {"boxes": [{"name": "same", "uuid": uuid, "acl": "bw-owned"}]}
+        acls = [{"name": name} for name in ("bw-peer-quarantine", "bw-owned", "operator-acl")]
+        owned = {"project": project, "name": "same", "config": {"volatile.uuid": uuid},
+                 "expanded_devices": {"eth0": {"type": "nic", "network": "incusbr-1002"}}}
+        foreign = {"project": "default", "name": "same",
+                   "config": {"volatile.uuid": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"},
+                   "expanded_devices": {"eth0": {"type": "nic", "network": "incusbr0"}}}
+
+        def review(acl_list, instance_list):
+            with mock.patch.object(u, "command",
+                                   side_effect=[(json.dumps(acl_list), 0), (json.dumps(instance_list), 0)]):
+                u.scoped_drain_global_inventory(project, scope)
+
+        review(acls, [foreign, owned])
+        for bad_acls, bad_instances in (
+            (acls + [{"name": "bw-unclaimed"}], [foreign, owned]),
+            (acls + [{"name": "operator-acl"}], [foreign, owned]),
+            (acls, [foreign]),
+            (acls, [foreign, owned, owned]),
+            (acls, [owned, dict(foreign, config={"volatile.uuid": uuid})]),
+            (acls, [owned, dict(foreign, expanded_devices={"eth0": {"type": "nic", "parent": "incusbr-1002"}})]),
+        ):
+            with self.subTest(acls=bad_acls, instances=bad_instances), self.assertRaises(u.UninstallError):
+                review(bad_acls, bad_instances)
+
+
 if __name__ == "__main__":
     unittest.main()

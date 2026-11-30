@@ -183,15 +183,31 @@ def exceptional(project, receipt, digest, work, box):
     # Exact disposable sentinel, not an operator resource.
     run("incus", "network", "acl", "create", "p2-r3-foreign", "--project", "default")
     foreign = run("incus", "query", "/1.0/network-acls/p2-r3-foreign?project=default")
-    denied, bad = plan(project)
-    assert denied.returncode == 2 and bad and not bad["ready"], (denied.stderr, bad)
-    assert any("SCOPED_OFFLINE_ARCHIVE_PROOF_UNVERIFIED" in x or "DRAIN_ROOT_ACL_INVENTORY_NOT_EXCLUSIVE" in x
-               for x in bad["blockers"]), bad["blockers"]
+    accepted, scoped = plan(project)
+    assert accepted.returncode == 0 and scoped and scoped["ready"], (accepted.stderr, scoped)
+    assert scoped["offline_archive"]["originals"] == reviewed["offline_archive"]["originals"]
+    assert scoped["offline_archive"]["targets"] == reviewed["offline_archive"]["targets"]
     assert run("incus", "query", "/1.0/network-acls/p2-r3-foreign?project=default") == foreign
     unchanged(before)
-    assert instance(project, "d4-a")["config"]["volatile.uuid"] == box
-    run("incus", "network", "acl", "delete", "p2-r3-foreign", "--project", "default")
-    print("P2_R3_SCOPED_OFFLINE_FOREIGN_REFUSED_NO_EFFECT=PASS", flush=True)
+    assert cold_original(db, original) == witness and pid("incus.service") == incus_pid
+    print("P1_SCOPED_OFFLINE_UNRELATED_ACL_PLAN_NO_EFFECT=PASS", flush=True)
+    conflict = "bw-pr203-offline-conflict"
+    run("incus", "network", "acl", "create", conflict, "--project", "default")
+    conflict_before = run("incus", "query", "/1.0/network-acls/" + conflict + "?project=default")
+    try:
+        denied, bad = plan(project)
+        assert denied.returncode == 2 and bad and not bad["ready"], (denied.stderr, bad)
+        assert any("SCOPED_OFFLINE_ARCHIVE_PROOF_UNVERIFIED" in x or "DRAIN_ROOT_ACL_INVENTORY_NOT_EXCLUSIVE" in x
+                   for x in bad["blockers"]), bad["blockers"]
+        assert run("incus", "query", "/1.0/network-acls/" + conflict + "?project=default") == conflict_before
+        assert run("incus", "query", "/1.0/network-acls/p2-r3-foreign?project=default") == foreign
+        unchanged(before)
+        assert cold_original(db, original) == witness and pid("incus.service") == incus_pid
+        assert instance(project, "d4-a")["config"]["volatile.uuid"] == box
+        print("P2_R3_SCOPED_OFFLINE_FOREIGN_REFUSED_NO_EFFECT=PASS", flush=True)
+    finally:
+        assert run("incus", "query", "/1.0/network-acls/" + conflict + "?project=default") == conflict_before
+        run("incus", "network", "acl", "delete", conflict, "--project", "default")
     run("incus", "project", "create", "p2-r3-foreign")
     foreign_project = run("incus", "project", "show", "p2-r3-foreign")
     approval = "REMOVE SCOPED OFFLINE " + project
@@ -214,10 +230,13 @@ def exceptional(project, receipt, digest, work, box):
     assert p.returncode == 0 and cleanup["phase"] == "CLEANUP_STARTED"
     assert cleanup["review_sha256"] == record["review_sha256"] and cleanup["archive"] == str(archive)
     assert run("incus", "project", "show", "p2-r3-foreign") == foreign_project
+    assert run("incus", "query", "/1.0/network-acls/p2-r3-foreign?project=default") == foreign
     tty_run(["sh", "uninstall.sh", "--offline-resume", "--project", project],
             [(("Type " + prompt).encode(), prompt)])
     done, final_archive = verify_complete(project, incus_pid)
     assert archive == final_archive
+    assert run("incus", "project", "show", "p2-r3-foreign") == foreign_project
+    assert run("incus", "query", "/1.0/network-acls/p2-r3-foreign?project=default") == foreign
     assert done["result"]["business_operations_replayed"] is False
     assert done["result"]["operation_outcome_changed"] is False
     archived_db = archive / "state-ledger.sqlite"
@@ -232,9 +251,12 @@ def exceptional(project, receipt, digest, work, box):
     subprocess.run([sys.executable, "scripts/pr188_h2c_purge.py", project], check=True, timeout=360)
     print("P2_R3_SCOPED_OFFLINE_PURGE=PASS", flush=True)
     assert run("incus", "project", "show", "p2-r3-foreign") == foreign_project
+    assert run("incus", "query", "/1.0/network-acls/p2-r3-foreign?project=default") == foreign
+    print("P1_SCOPED_OFFLINE_UNRELATED_ACL_RETAINED_THROUGH_PURGE=PASS", flush=True)
     print("P2_R3_SCOPED_OFFLINE_FOREIGN_UNCHANGED=PASS", flush=True)
     print("P2_R3_SCOPED_OFFLINE_POSTNATIVE_RESUMED=PASS", flush=True)
-    # Only the exact empty sentinel created by this disposable job.
+    # Only the exact empty and unattached sentinels created by this job.
+    run("incus", "network", "acl", "delete", "p2-r3-foreign", "--project", "default")
     run("incus", "project", "delete", "p2-r3-foreign")
     second_install(project, receipt, str(work / "candidate-a"), digest, (box,), incus_pid)
 

@@ -34,9 +34,10 @@ Do not add this user to incus-admin or sudo, or use the privileged Incus socket.
 ## 2. Download verified installer
 
 The consolidated current source supports one fresh Scoped installation
-contract with Schema 7 and an independent ACL per Box. Shared-ACL
-execution, Legacy installation, adoption, upgrade and rollback are
-unsupported. Use an
+contract with Schema 8 and an independent ACL per Box. Shared-ACL
+execution, Legacy installation, adoption, historical-schema upgrades and
+version rollback are unsupported. Forward-only upgrade is limited to the new
+explicit baseline described below. Use an
 exact matching verified published Release when available, or an independently
 verified local candidate in an authorized test environment. Historical
 releases require their own matching wrapper and documentation.
@@ -76,7 +77,35 @@ installation evidence must refuse.
 Missing root readers (ip, bridge, nft and conntrack) require local operator
 review; the wrapper does not install those packages.
 
-**Product behavior versus test-environment guidance:** the current Scoped fresh preparation code (`internal/install/native_fresh_ipv4.go`, `inspectFreshIPv4`) requires exactly `default` and the target Project, with no existing native guests. The error `fresh native project inventory not exclusive` is an actual installer refusal, not a general prohibition on using an existing multi-Project lab for unrelated functional acceptance. Preserve existing resources; do not delete Projects or weaken the check to obtain a successful install. For an actual fresh-install test, use a suitable authorized environment or record the concrete refusal. Broader multi-Project installation support requires separate product design, implementation and verification. Independently passing tests remain valid for what they exercised.
+**Existing Incus environments:** a fresh controller requires an empty exact dedicated
+BoxWeave Project, its exclusive managed bridge and unused eligible profile, not an
+empty host. Other Projects and unrelated native instances/ACLs may remain.
+Root-local preflight checks the all-Project inventory for actual scope, UUID,
+address, route, lease, bridge-consumer or reserved `bw-` ACL conflicts. Never
+delete unrelated resources to satisfy installation. The stricter all-empty
+inventory remains limited to optional IPv4 enlargement during new-daemon
+bootstrap; an existing bridge is never resized by controller installation.
+
+The plan identifies the selected existing root storage pool and driver and
+checks the actual Incus version and required API extensions. A Created pool
+does not prove quota enforcement. The initial certified host baseline remains
+Ubuntu LTS/systemd amd64 (arm64 candidate build verified, native arm64 not
+certified); other configurations require evidence. Existing
+compatible Incus does not need a package upgrade for BoxWeave installation.
+The matching release guide governs older builds.
+
+**Shared-host boot availability:** the scoped network Guard remains a required
+Incus boot dependency. When a cold boot cannot verify later Peer history but
+can independently verify the original scoped no-grant policy, the candidate
+may allow Incus startup only after that restrictive policy is installed and
+read back exactly. BoxWeave mutation admission remains fenced; previously
+granted peer traffic may be unavailable. Failure of the controller coordination
+inode alone does not prevent a verified network Guard from starting Incus.
+If original scope, exclusive table absence, or kernel verification is
+unavailable, Incus startup is still blocked to preserve isolation. Do not
+remove the Guard, degraded marker or original journals to force availability.
+The candidate's degraded boot path requires native acceptance; this is not
+a guarantee against all shared-host boot failures.
 
 Both install paths verify the installed Scoped manifest, candidate digest,
 identity, active service and restricted Doctor readiness. Interactive
@@ -176,7 +205,7 @@ sudo sh uninstall.sh --purge
 
 The erasure plan lists only recognized, reviewed completed retirement archives, closed native preparation journals and the completed audit. It refuses active or unverified native/controller artifacts, nonempty owned Project inventory, unknown archive entries, symlinks and incomplete retirements. If interrupted, repeat the read-only purge plan and approve the same original purge; installation is blocked while the durable purge receipt survives. Do not treat a purge as a way to release outstanding operations or to bypass an installation safety check. It is ordinary file removal, not a guarantee of forensic erasure of disks, snapshots or independent backups.
 
-For RC13, obtain the matching verified RC13 uninstaller for the original legacy retirement. Do not use the RC14 purge wrapper for that initial retirement. Clean up owned Boxes, Peer and Forward via MCP and let native retirement operations settle. A separately staged legacy Peer Root unit or its journals, if present, needs exact local original review; the current generic purge intentionally refuses these residuals rather than deleting an unverified root capability. Retain evidence if the original retirement refuses. Do not substitute the new reader on an old installed binary. Run the new purge only after verified full retirement. No automatic migration, arbitrary native cleanup, removal of Incus itself, dedicated OS account, images or external tunnel is performed. The next Scoped install requires its own fresh native preview and explicit approval; the existing bridge address range is preserved and foreign native projects or customized topology may block admission. The original RC13 Host may still use a /24 bridge rather than the /21 provisioned by a new Incus bootstrap.
+For RC13, obtain the matching verified RC13 uninstaller for the original legacy retirement. Do not use the RC14 purge wrapper for that initial retirement. Clean up owned Boxes, Peer and Forward via MCP and let native retirement operations settle. A separately staged legacy Peer Root unit or its journals, if present, needs exact local original review; the current generic purge intentionally refuses these residuals rather than deleting an unverified root capability. Retain evidence if the original retirement refuses. Do not substitute the new reader on an old installed binary. Run the new purge only after verified full retirement. No automatic migration, arbitrary native cleanup, removal of Incus itself, dedicated OS account, images or external tunnel is performed. The next Scoped install requires its own fresh native preview and explicit approval; the existing bridge address range is preserved and actual foreign-resource scope conflicts or customized topology may block admission. The original RC13 Host may still use a /24 bridge rather than the /21 provisioned by a new Incus bootstrap.
 
 ### Current #191 candidate: maintenance preview and exceptional offline retirement
 
@@ -228,3 +257,11 @@ path to the actual regular binary and its exact digest (not a symlink).
 Use the normal reviewed Scoped full plan and terminal approval; purge
 remains separate. See [nested roundtrip evidence](../development/PR188_NESTED_ROUNDTRIP.md)
 and [live retirement follow-up](../development/PR188_LXC_LIVE_RETIREMENT.md).
+
+### Forward-only controller upgrade (new baseline)
+
+The new clean-install lineage is `scoped-v2-schema8-forward-v2`. Older prereleases, including the earlier unpublished forward-v1 lineage with Schema 8, are not valid upgrade sources. An existing incomplete original must be preserved, not converted or reset. No version downgrade, rollback or historical schema migration is provided. Use a reviewed root-owned regular candidate file and its independently verified SHA256. Do not use the fresh install wrapper to upgrade an existing controller.
+
+The local `boxweave upgrade-plan` command is read-only; pass the exact project, candidate path (`-source-binary`) and digest (`-expect-sha256`). Review all blockers and the printed review SHA. The matching `upgrade-apply` also requires `-upgrade-review-sha256` and `-approve-local`. The coordinator fences MCP and local writers, stops only the controller and its Root lifecycle helper, retains the active Guard and Incus, and activates the exact newer binary. Ordinary upgrades have control-plane downtime, not an intended guest restart. Review `upgrade-status -project ...` after interruption; `upgrade-resume` requires the same project, original review SHA and explicit local approval. It resumes the same forward target from the protected staged candidate. Never remove the original receipt or substitute a candidate to make progress. A blocked pre-activation original can be explicitly cancelled with `upgrade-cancel-before-activation` and the same reviewed identity only if no artifact activation has begun. No cancellation returns a replaced version to an older build.
+
+This implementation is under candidate verification; do not infer release readiness. Unsettled originals, unstable or oversized diagnostic captures, unverified effective service overrides or changed native state can block. The current Guard dependency and ordinary upgrade availability are separate contracts. The candidate now distinguishes verified boot epochs from durable native structure. A different boot epoch can permit exact-original continuation only after independent identity, guard, ACL, Forward, ledger, external-state and expected boot-power verification. Same-boot runtime drift remains a refusal. COMPLETE reports both original and final native witnesses, so a reboot is not described as uninterrupted runtime. Actual power-interruption verification remains pending. Preserve the original receipt and seek exact local diagnosis, not a downgrade. See the [integrated candidate evidence](../development/UNIVERSAL_DEPLOYMENT_LIFECYCLE_P3.md).

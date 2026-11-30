@@ -469,6 +469,11 @@ if test "${PR178_SCOPED_N2:-0}" = 1; then
   echo PR178_N2_CLEAN_INSTALLED_LIFECYCLE_PASS
   if test "${PR182_SCOPED_RETIREMENT:-0}" = 1; then
     sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" N2_EXACT_HEAD="$N2_EXACT_HEAD" python3 scripts/pr182_scoped_retirement.py "$project" "$work/actor.receipt" "$work/candidate-a" "$first"
+    # Reuse the already-running second-install workloads on the PR candidate.
+    # Controlled release producers retain their original installed artifact.
+    if test -z "$release_version"; then
+      sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" N2_EXACT_HEAD="$N2_EXACT_HEAD" python3 scripts/pr203_forward_upgrade.py "$project" "$work/candidate-a" "$first" "$work/candidate-b" "$next"
+    fi
     exit 0
   fi
   CGO_ENABLED=1 go build -trimpath -o "$work/s2-bound-create-probe" ./scripts/s2_p1_bound_create_receipt_fault_probe.go

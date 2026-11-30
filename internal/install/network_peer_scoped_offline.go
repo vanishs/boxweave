@@ -103,20 +103,34 @@ func scopedOfflinePrefix(states []int) (int, error) {
 
 func scopedOfflineNativeTargets(ctx context.Context, c incus.InstanceServer, r nativePeerFreshJournalRecord, nw *api.Network, l state.ScopedOfflineArchiveLedger, approved []ScopedOfflineTarget) ([]ScopedOfflineTarget, int, error) {
 	fail := func(e error) ([]ScopedOfflineTarget, int, error) { return nil, 0, e }
-	all, e := c.GetInstancesAllProjects(api.InstanceTypeAny)
-	if e != nil || len(all) > len(l.Current) {
+	owned, all, e := nativeScopedInstances(c, r.Project, nw)
+	if e != nil || len(owned) > len(l.Current) {
 		return fail(errors.New("scoped offline native instance inventory differs"))
 	}
-	instances := map[string]api.Instance{}
 	for _, i := range all {
+		if i.Project == r.Project {
+			continue
+		}
+		for _, b := range l.Current {
+			if i.Config["volatile.uuid"] == b.UUID {
+				return fail(errors.New("scoped offline original UUID visible outside owned Project"))
+			}
+		}
+	}
+	instances := map[string]api.Instance{}
+	for _, i := range owned {
 		if i.Project != r.Project || i.Status != "Stopped" || i.Type != "container" || instances[i.Name].Name != "" {
 			return fail(errors.New("scoped offline foreign or unstopped instance"))
 		}
 		instances[i.Name] = i
 	}
 	names, e := c.GetNetworkACLNames()
+	if e != nil {
+		return fail(e)
+	}
+	names, e = scopedReservedACLNames(names)
 	if e != nil || len(names) > len(l.Current)+1 {
-		return fail(errors.New("scoped offline ACL inventory differs"))
+		return fail(errors.New("scoped offline reserved ACL inventory differs"))
 	}
 	want := []string{peerscope.QuarantineACL}
 	out := make([]ScopedOfflineTarget, 0, len(l.Current))

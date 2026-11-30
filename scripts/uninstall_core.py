@@ -37,6 +37,7 @@ SCOPED_FENCE = Path("/var/lib/boxweave-scoped-retirement-v1.json")
 PURGE_FENCE = Path("/var/lib/boxweave-purge-v1.json")
 SCOPED_LOCK = Path("/run/lock/boxweave-scoped-retirement.lock")
 MAINTENANCE_LOCK = Path("/run/lock/boxweave-v1-maintenance.lock")
+FORWARD_UPGRADE_FENCE = Path("/var/lib/boxweave-forward-upgrade-v1.json")
 VALID_NAME = re.compile(r"[a-z][a-z0-9-]{0,62}\Z")
 VALID_UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\Z")
 VALID_SHA = re.compile(r"[0-9a-f]{64}\Z")
@@ -1488,6 +1489,8 @@ def scoped_lock(path):
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise UninstallError("another local maintenance transaction is active") from exc
+        if path == MAINTENANCE_LOCK and os.path.lexists(FORWARD_UPGRADE_FENCE):
+            raise UninstallError("FORWARD_UPGRADE_IN_PROGRESS: review the original upgrade receipt")
         yield
     finally:
         os.close(fd)
@@ -3273,23 +3276,46 @@ def scoped_drain_steps(scope):
 
 
 def scoped_drain_global_inventory(project, scope):
-    # The current Root lifecycle contract requires exclusive host-wide
-    # instance inventory and exact default-Project ACL names. Refuse before
-    # admitting a business original, not after creating UNKNOWN.
+    # Root-local global observation detects collisions; only the reserved
+    # ACL namespace and exact target Project are BoxWeave inventory.
     raw, _ = command(["incus", "query", "local:/1.0/network-acls?project=default&recursion=1"], timeout=25)
     acls = json.loads(raw)
     expected = {"bw-peer-quarantine"}
     expected.update(b["acl"] for b in scope["boxes"])
-    if not isinstance(acls, list) or {a.get("name") for a in acls} != expected or len(acls) != len(expected):
+    if not isinstance(acls, list) or any(not isinstance(a, dict) or not isinstance(a.get("name"), str)
+                                          or not a["name"] for a in acls):
+        raise UninstallError("DRAIN_ROOT_ACL_INVENTORY_UNVERIFIED")
+    names = [a["name"] for a in acls]
+    reserved = {n for n in names if n.startswith("bw-")}
+    if len(names) != len(set(names)) or reserved != expected:
         raise UninstallError("DRAIN_ROOT_ACL_INVENTORY_NOT_EXCLUSIVE")
     raw, _ = command(["incus", "list", "local:", "--all-projects", "--format", "json"], timeout=25)
     actual = json.loads(raw)
     want = {(project, b["name"], b["uuid"]) for b in scope["boxes"]}
-    if not isinstance(actual, list) or len(actual) != len(want) or {
-            (b.get("project"), b.get("name"), (b.get("config") or {}).get("volatile.uuid"))
-            for b in actual} != want:
+    if not isinstance(actual, list):
+        raise UninstallError("DRAIN_ROOT_INSTANCE_INVENTORY_UNVERIFIED")
+    owned = []
+    ids = {b["uuid"] for b in scope["boxes"]}
+    bridge = "incusbr-" + project.removeprefix("user-")
+    seen = set()
+    for b in actual:
+        if (not isinstance(b, dict) or not b.get("project") or not b.get("name")
+                or not isinstance(b.get("config"), dict) or not isinstance(b.get("expanded_devices"), dict)):
+            raise UninstallError("DRAIN_ROOT_INSTANCE_INVENTORY_UNVERIFIED")
+        identity = (b["project"], b["name"])
+        if identity in seen:
+            raise UninstallError("DRAIN_ROOT_INSTANCE_INVENTORY_UNVERIFIED")
+        seen.add(identity)
+        uuid = b["config"].get("volatile.uuid")
+        if b["project"] == project:
+            owned.append((project, b["name"], uuid))
+        elif uuid in ids or any(not isinstance(dev, dict) or
+                                (dev.get("type") == "nic" and
+                                 bridge in (dev.get("network"), dev.get("parent")))
+                                for dev in b["expanded_devices"].values()):
+            raise UninstallError("DRAIN_FOREIGN_SCOPE_CONFLICT")
+    if len(owned) != len(want) or set(owned) != want:
         raise UninstallError("DRAIN_ROOT_INSTANCE_INVENTORY_NOT_EXCLUSIVE")
-
 
 def scoped_drain_capture(project, active, observer=None, observer_sha=None, allow_drain=False, offline_entry=False):
     """Bounded root read only, using the shared H1 observation and existing
@@ -4246,11 +4272,16 @@ def main(argv=None):
     parser.add_argument("--observer-sha256", help="exact SHA256 of alternate observer")
     parser.add_argument("--confirm-preview-sha256", help="maintenance recheck only; never an apply digest")
     args = parser.parse_args(argv)
+    def check_forward():
+        if os.path.lexists(FORWARD_UPGRADE_FENCE):
+            raise UninstallError("FORWARD_UPGRADE_IN_PROGRESS: review the original upgrade receipt")
+
     if args.offline_resume_plan or args.offline_resume:
         if any((args.scope, args.scoped, args.guided_full_plan, args.retirement_archive, args.box_uuid,
                 args.native_prepare_sha256, args.confirm_host_sha256, args.confirm_review_sha256,
                 args.confirm_preview_sha256, args.observer_binary, args.observer_sha256, args.retention)):
             parser.error("offline resume uses only the original Project and receipt")
+        check_forward()
         if os.path.lexists(OFFLINE_FENCE):
             raise UninstallError("historical offline receipt requires its exact original artifact; preserve evidence")
         if os.path.lexists(PURGE_FENCE):
@@ -4264,6 +4295,7 @@ def main(argv=None):
                 args.retention not in (None, "retain") or
                 args.observer_binary or args.observer_sha256):
             parser.error("offline retirement requires exact dedicated scope and retention; no apply/force options")
+        check_forward()
         if os.path.lexists(OFFLINE_FENCE):
             raise UninstallError("historical offline receipt requires its exact original artifact; preserve evidence")
         if os.path.lexists(PURGE_FENCE):
@@ -4282,6 +4314,7 @@ def main(argv=None):
                 parser.error("maintenance recheck requires exact host and preview SHA256")
         elif args.confirm_host_sha256 or args.confirm_preview_sha256:
             parser.error("preview does not accept confirmation digests")
+        check_forward()
         return maintenance_main(args)
     if any((args.retention, args.observer_binary, args.observer_sha256, args.confirm_preview_sha256)):
         parser.error("maintenance options cannot be used by existing apply/retirement/purge commands")
@@ -4289,6 +4322,7 @@ def main(argv=None):
         raise UninstallError("LEGACY_RETIREMENT_UNSUPPORTED: scoped v2 retirement requires --scoped; "
                              "for historical installations or interrupted retirement use the exact "
                              "matching original artifact; preserve original evidence")
+    check_forward()
     if os.path.lexists(OFFLINE_FENCE):
         raise UninstallError("OFFLINE_RETIREMENT_IN_PROGRESS: review --offline-resume-plan; preserve exact original")
     if args.purge or args.purge_plan:

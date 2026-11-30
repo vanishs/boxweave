@@ -3,7 +3,7 @@
 Use [AGENTS.md](../../AGENTS.md) for stable boundaries. This workflow is optional and proportional to the requested task.
 
 ## Start-of-task checklist
-Confirm target/authority, current source and observable acceptance. Inspect relevant code and current contract; consult historical evidence only for a relevant question or original effect. BDH learning review is optional and separate from ordinary delivery. Do not restart a historical phase or open unrelated tasks.
+Confirm target/authority, current source and observable acceptance. Inspect relevant code and current contract; consult historical evidence only for a relevant question or original effect. BDH learning review is optional and separate from ordinary delivery. An owner-requested technical-first sequence does not require reading this workflow, starting BDH or reconciling historical plans before an authorized test. Review process constraints afterward only if requested. A historical refusal is evidence of that attempt, not permission to retry the denied action or a blanket prohibition on independently authorized work. Do not restart a historical phase or open unrelated tasks.
 
 ## Engineering standards
 Use existing mechanisms, preserve ownership and original receipts, make focused changes, and test failure cases without weakening safety. For uncertain effects, reconcile the original before any retry.

@@ -344,21 +344,23 @@ type MaintenanceNative struct {
 	NativeCount         int               `json:"native_count"`
 	OwnershipComparison string            `json:"ownership_comparison"`
 
-	Evidence          MaintenanceEvidence `json:"evidence"`
-	OwnedMatched      []string            `json:"owned_matched"`
-	OwnedUnverified   []string            `json:"owned_unverified"`
-	Unowned           int                 `json:"unowned_or_mismatched"`
-	ActiveOperations  int                 `json:"active_operations"`
-	OtherProjects     int                 `json:"other_projects"`
-	ProjectConfig     string              `json:"project_config"`
-	ProfileConfig     string              `json:"profile_config"`
-	BridgeConfig      string              `json:"bridge_config"`
-	BridgeConsumers   string              `json:"bridge_consumers"`
-	BaseACLConfig     string              `json:"base_acl_config"`
-	BaseACLConsumers  string              `json:"base_acl_consumers"`
-	BoxACLReferences  string              `json:"box_acl_references"`
-	ForwardReferences string              `json:"forward_references"`
-	EpochNS           int64               `json:"epoch_ns,omitempty"`
+	Evidence                MaintenanceEvidence `json:"evidence"`
+	OwnedMatched            []string            `json:"owned_matched"`
+	OwnedUnverified         []string            `json:"owned_unverified"`
+	Unowned                 int                 `json:"unowned_or_mismatched"`
+	ActiveOperations        int                 `json:"active_operations"`
+	OtherProjects           int                 `json:"other_projects"`
+	ProjectConfig           string              `json:"project_config"`
+	ProfileConfig           string              `json:"profile_config"`
+	BridgeConfig            string              `json:"bridge_config"`
+	BridgeConsumers         string              `json:"bridge_consumers"`
+	BaseACLConfig           string              `json:"base_acl_config"`
+	BaseACLConsumers        string              `json:"base_acl_consumers"`
+	BoxACLReferences        string              `json:"box_acl_references"`
+	ForwardReferences       string              `json:"forward_references"`
+	EpochNS                 int64               `json:"epoch_ns,omitempty"`
+	forwardStructureSHA256  string
+	forwardBootPowerMatches bool
 }
 
 func maintenanceConfig(actual, before, after any) string {
@@ -594,7 +596,7 @@ func ObserveMaintenanceNative(ctx context.Context, p Plan, i MaintenanceInstalla
 		}
 		slices.Sort(projects)
 		slices.Sort(opWitness)
-		raw, _ := json.Marshal(struct {
+		rawWitness := struct {
 			Instances []api.Instance
 			Projects  []string
 			Project   *api.Project
@@ -603,7 +605,30 @@ func ObserveMaintenanceNative(ctx context.Context, p Plan, i MaintenanceInstalla
 			ACLs      map[string]api.NetworkACL
 			PT, FT    string
 			Ops       []string
-		}{inst, projects, pr, pf, nw, acls, pt, ft, opWitness})
+		}{inst, projects, pr, pf, nw, acls, pt, ft, opWitness}
+		raw, e := json.Marshal(rawWitness)
+		if e != nil {
+			return o, "", e
+		}
+		if compare && i.Mode == "SCOPED_V2" {
+			// Preserve the existing complete observation. The separate reboot
+			// witness omits only enumerated runtime fields, never ownership,
+			// UUID generation, NIC, ACL, Forward, storage or policy config.
+			stable := rawWitness
+			stable.Instances = make([]api.Instance, len(inst))
+			o.forwardBootPowerMatches = true
+			for j, v := range inst {
+				stable.Instances[j] = forwardStructuralInstance(v)
+				if !forwardExpectedBootPower(v) {
+					o.forwardBootPowerMatches = false
+				}
+			}
+			encoded, e := json.Marshal(stable)
+			if e != nil {
+				return o, "", e
+			}
+			o.forwardStructureSHA256 = diagnosticHash(encoded)
+		}
 		return o, diagnosticHash(raw), nil
 	}
 	a, ad, e := read()

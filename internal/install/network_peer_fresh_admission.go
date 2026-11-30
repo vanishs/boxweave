@@ -17,6 +17,9 @@ type nativePeerFreshEvidence struct {
 	Project, Bridge    string
 	IPv4CIDR, IPv6CIDR string
 	NativeSHA256       string
+	IncusVersion       string
+	StoragePool        string
+	StorageDriver      string
 	Guard              NativePeerGuardPlan
 }
 

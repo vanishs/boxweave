@@ -31,9 +31,9 @@ def interrupted(project):
     # The real operator approval and all production checks still execute.
     def interrupt(plan):
         assert u.scoped_audit(project)["phase"] == "NATIVE_RESTORED"
-        # The live Root executor requires exact ACL exclusivity. A foreign
-        # ACL is a valid preservation witness after owned native effects.
-        run("incus", "network", "acl", "create", "pr182-foreign", "--project", "default")
+        # The unrelated ACL must survive the original native effects, not
+        # merely be created after those effects have already completed.
+        run("incus", "query", "/1.0/network-acls/pr182-foreign?project=default")
         raise RuntimeError("PR182_TEST_INTERRUPTION")
     u.scoped_detach_guard = interrupt
     try:
@@ -134,22 +134,43 @@ def main(project, receipt, candidate=None, digest=None):
     run("incus", "network", "acl", "create", "pr182-foreign", "--project", "default")
     foreign_project = run("incus", "query", "/1.0/projects/pr182-foreign")
     foreign_acl = run("incus", "query", "/1.0/network-acls/pr182-foreign?project=default")
-    blocked, bad = check_plan(project)
-    assert blocked.returncode != 0 and not bad["ready"], bad
-    assert "DRAIN_ROOT_ACL_INVENTORY_NOT_EXCLUSIVE" in bad["capture"]["blockers"], bad
-    assert run("incus", "query", "/1.0/network-acls/pr182-foreign?project=default") == foreign_acl
-    assert pid("boxweave.service") == before and not u.SCOPED_DRAIN.exists() and not u.AUDIT.exists()
-    print("PR188_H2A_FOREIGN_ACL_PRE_DISPATCH_REFUSED=PASS", flush=True)
-    # Remove only this exact disposable fixture; never delete foreign ACLs
-    # from the uninstaller. Recreate it after native drain in interrupted().
-    run("incus", "network", "acl", "delete", "pr182-foreign", "--project", "default")
     incus_pid = pid("incus.service")
+    p, unrelated = check_plan(project)
+    assert p.returncode == 0 and unrelated["ready"] and unrelated["mode"] == u.DRAIN_MODE, (p.stderr, unrelated)
+    assert unrelated["steps"] == plan["steps"]
+    assert unrelated["capture"]["scope"] == plan["capture"]["scope"]
+    assert run("incus", "query", "/1.0/network-acls/pr182-foreign?project=default") == foreign_acl
+    assert run("incus", "query", "/1.0/projects/pr182-foreign") == foreign_project
+    assert pid("boxweave.service") == before and pid("incus.service") == incus_pid
+    assert not u.SCOPED_DRAIN.exists() and not u.AUDIT.exists()
+    print("P1_SCOPED_UNRELATED_ACL_PLAN_NO_EFFECT=PASS", flush=True)
+    # An unclaimed reserved name remains a genuine ownership conflict.
+    # Keep the unrelated ACL present throughout drain, restore and purge.
+    conflict = "bw-pr203-retirement-conflict"
+    run("incus", "network", "acl", "create", conflict, "--project", "default")
+    conflict_before = run("incus", "query", "/1.0/network-acls/" + conflict + "?project=default")
+    try:
+        blocked, bad = check_plan(project)
+        assert blocked.returncode != 0 and not bad["ready"], bad
+        assert "DRAIN_ROOT_ACL_INVENTORY_NOT_EXCLUSIVE" in bad["capture"]["blockers"], bad
+        assert run("incus", "query", "/1.0/network-acls/" + conflict + "?project=default") == conflict_before
+        assert run("incus", "query", "/1.0/network-acls/pr182-foreign?project=default") == foreign_acl
+        assert pid("boxweave.service") == before and pid("incus.service") == incus_pid
+        assert not u.SCOPED_DRAIN.exists() and not u.AUDIT.exists()
+        print("PR188_H2A_FOREIGN_ACL_PRE_DISPATCH_REFUSED=PASS", flush=True)
+    finally:
+        # Only the exact unattached conflict sentinel created above.
+        assert run("incus", "query", "/1.0/network-acls/" + conflict + "?project=default") == conflict_before
+        run("incus", "network", "acl", "delete", conflict, "--project", "default")
     p, plan = check_plan(project)
     assert p.returncode == 0 and plan["ready"] and len(plan["capture"]["scope"]["retired"]) >= 3, (p.stderr, plan)
+    assert plan["steps"] == unrelated["steps"] and plan["capture"]["scope"] == unrelated["capture"]["scope"]
     print("PR182_SCOPED_RETIRED_HISTORY=PASS", flush=True)
     tty_run([sys.executable, __file__, "--interrupt", project],
             [(("Type REMOVE SCOPED " + project).encode(), "REMOVE SCOPED " + project)])
-    foreign = [foreign_project, run("incus", "query", "/1.0/network-acls/pr182-foreign?project=default")]
+    foreign = [foreign_project, foreign_acl]
+    assert foreign == [run("incus", "query", "/1.0/projects/pr182-foreign"),
+                       run("incus", "query", "/1.0/network-acls/pr182-foreign?project=default")]
     record = u.scoped_audit(project)
     assert record["phase"] == "NATIVE_RESTORED" and u.SCOPED_FENCE.exists()
     archive = Path(record["archive"])
@@ -188,6 +209,7 @@ def main(project, receipt, candidate=None, digest=None):
     assert foreign == [run("incus", "query", "/1.0/projects/pr182-foreign"),
                        run("incus", "query", "/1.0/network-acls/pr182-foreign?project=default")]
     print("RC14_SCOPED_PURGE=PASS", flush=True)
+    print("P1_SCOPED_UNRELATED_ACL_RETAINED_THROUGH_PURGE=PASS", flush=True)
     if candidate is not None:
         assert digest and os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted"
         # The unchanged witnesses above are exact resources created by

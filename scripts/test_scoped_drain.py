@@ -20,22 +20,40 @@ class ScopedDrainPlanTests(unittest.TestCase):
                                     "state": "CONFIRMED", "id": "b" * 32}],
                       "power": {self.a: "Running", self.b: "Stopped"}}
 
-    def test_root_inventory_refuses_foreign_before_dispatch(self):
+    def test_root_inventory_scopes_foreign_and_refuses_conflicts_before_dispatch(self):
         import json
         for b in self.scope["boxes"]:
             b["acl"] = "bw-peer-" + b["name"]
         acls = [{"name": "bw-peer-quarantine"}] + [{"name": b["acl"]} for b in self.scope["boxes"]]
-        instances = [{"project": "user-1001", "name": b["name"], "config": {"volatile.uuid": b["uuid"]}}
+        instances = [{"project": "user-1001", "name": b["name"],
+                      "config": {"volatile.uuid": b["uuid"]}, "expanded_devices": {}}
                      for b in self.scope["boxes"]]
+
         def response(a, i):
             return [(json.dumps(a), 0), (json.dumps(i), 0)]
+
+        foreign = {"project": "other", "name": "foreign", "config": {"volatile.uuid": "f" * 36},
+                   "expanded_devices": {"eth0": {"type": "nic", "network": "other-bridge"}}}
         with mock.patch.object(u, "command", side_effect=response(acls, instances)):
             u.scoped_drain_global_inventory("user-1001", self.scope)
-        with mock.patch.object(u, "command", side_effect=response(acls + [{"name": "foreign"}], instances)) as call:
+        with mock.patch.object(u, "command", side_effect=response(
+                acls + [{"name": "foreign"}], instances + [foreign])):
+            u.scoped_drain_global_inventory("user-1001", self.scope)
+        with mock.patch.object(u, "command", side_effect=response(
+                acls + [{"name": "bw-unowned"}], instances)) as call:
             with self.assertRaisesRegex(u.UninstallError, "ACL_INVENTORY_NOT_EXCLUSIVE"):
                 u.scoped_drain_global_inventory("user-1001", self.scope)
             self.assertEqual(call.call_count, 1)
+        for conflict in (
+                dict(foreign, config={"volatile.uuid": self.scope["boxes"][0]["uuid"]}),
+                dict(foreign, expanded_devices={"eth0": {"type": "nic", "parent": "incusbr-1001"}})):
+            with mock.patch.object(u, "command", side_effect=response(acls, instances + [conflict])):
+                with self.assertRaisesRegex(u.UninstallError, "DRAIN_FOREIGN_SCOPE_CONFLICT"):
+                    u.scoped_drain_global_inventory("user-1001", self.scope)
         with mock.patch.object(u, "command", side_effect=response(acls, instances + [{"project": "foreign"}])):
+            with self.assertRaisesRegex(u.UninstallError, "INSTANCE_INVENTORY_UNVERIFIED"):
+                u.scoped_drain_global_inventory("user-1001", self.scope)
+        with mock.patch.object(u, "command", side_effect=response(acls, instances[:-1])):
             with self.assertRaisesRegex(u.UninstallError, "INSTANCE_INVENTORY_NOT_EXCLUSIVE"):
                 u.scoped_drain_global_inventory("user-1001", self.scope)
 
