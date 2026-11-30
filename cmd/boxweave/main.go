@@ -500,6 +500,9 @@ func run() error {
 		return runDoctor(doctorArgs{DB: *db, Socket: *socket, Project: *project, ServiceUser: *serviceUser}, *summary)
 	}
 	if command == "serve" {
+		if err := install.CheckForwardStartingServe(*db, *project, *socket, *listener); err != nil {
+			return err
+		}
 		if err := install.CheckScopedServeMode(); err != nil {
 			return err
 		}

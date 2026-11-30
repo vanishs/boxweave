@@ -25,6 +25,25 @@ func (s *DiagnosticSnapshot) ForwardUpgradeDigest(ctx context.Context) (string, 
 		return "", err
 	}
 	defer tx.Rollback()
+	checks, err := tx.QueryContext(ctx, "PRAGMA quick_check")
+	if err != nil {
+		return "", err
+	}
+	var check string
+	ok := checks.Next() && checks.Scan(&check) == nil && check == "ok" && !checks.Next() && checks.Err() == nil
+	checks.Close()
+	if !ok {
+		return "", ErrDiagnosticInvalid
+	}
+	checks, err = tx.QueryContext(ctx, "PRAGMA foreign_key_check")
+	if err != nil {
+		return "", err
+	}
+	ok = !checks.Next() && checks.Err() == nil
+	checks.Close()
+	if !ok {
+		return "", ErrDiagnosticInvalid
+	}
 	for _, query := range []string{
 		"SELECT count(*) FROM operations WHERE state NOT IN ('SUCCEEDED','FAILED','CANCELLED')",
 		"SELECT count(*) FROM file_transfers WHERE state IN ('RESERVED','FINALIZING','UNKNOWN')",

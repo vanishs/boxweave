@@ -83,7 +83,7 @@ func forwardCandidate(p Plan) (ForwardUpgradeIdentity, error) {
 	if err != nil || diagnosticHash(raw) != p.ExpectedDigest {
 		return zero, errors.New("UPGRADE_CANDIDATE_DIGEST_OR_IDENTITY_UNVERIFIED")
 	}
-	dir, err := os.MkdirTemp("", "boxweave-forward-review-")
+	dir, err := os.MkdirTemp("/tmp", "boxweave-forward-review-")
 	if err != nil {
 		return zero, err
 	}

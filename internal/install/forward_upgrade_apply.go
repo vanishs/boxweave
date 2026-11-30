@@ -239,6 +239,9 @@ func ExecuteForwardUpgrade(ctx context.Context, p Plan, command, reviewed string
 		return r, errors.New("UPGRADE_UNKNOWN_COMMAND")
 	}
 	if err = continueForward(ctx, p, &r); err != nil {
+		if CheckForwardFence() == nil {
+			return r, fmt.Errorf("UPGRADE_FINALIZATION_AFTER_FENCE_RELEASE: %w; inspect installed status", err)
+		}
 		return r, fmt.Errorf("UPGRADE_PHASE_%s: %w (review upgrade-status; original retained)", r.Phase, err)
 	}
 	return r, nil

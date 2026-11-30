@@ -100,8 +100,9 @@ func AcquireForwardCommand(command string) (func(), error) {
 			f.Close()
 			return nil, errForwardBusy
 		}
+		exe, _ := os.Readlink("/proc/self/exe")
 		h, e := sha("/proc/self/exe")
-		if e != nil || h != r.Review.Target.SHA256 {
+		if exe != "/usr/local/bin/boxweave" || e != nil || h != r.Review.Target.SHA256 {
 			f.Close()
 			return nil, errForwardBusy
 		}
@@ -136,4 +137,19 @@ func AcquireForwardRequest() (func(), error) {
 func ForwardStarting() bool {
 	r, err := readForwardReceipt()
 	return err == nil && (r.Phase == "STARTING" || r.Phase == "COMPLETE")
+}
+
+// Even an exact target executable may only start the fixed installed service
+// while the original activation is fenced; no alternate DB or listener.
+func CheckForwardStartingServe(db, project, socket, listener string) error {
+	if CheckForwardFence() == nil {
+		return nil
+	}
+	r, err := readForwardReceipt()
+	if err != nil || !ForwardStarting() || db != "/var/lib/boxweave/ledger.sqlite" ||
+		project != r.Review.Project || socket != "/var/lib/incus/unix.socket.user" ||
+		listener != "127.0.0.1:18650" {
+		return errForwardBusy
+	}
+	return nil
 }

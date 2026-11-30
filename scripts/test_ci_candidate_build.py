@@ -15,7 +15,7 @@ VERSION = "1.0.0-rc.15"
 
 class CandidateBuildTests(unittest.TestCase):
     def test_private_sqlite_oracle(self):
-        for case in ("ok", "identity", "ready", "schema", "missing", "retired", "operation", "status"):
+        for case in ("ok", "identity", "baseline", "build-schema", "ready", "schema", "missing", "retired", "operation", "status"):
             with self.subTest(case=case), TemporaryDirectory() as temp:
                 root = Path(temp)
                 binary = root / "fixture"
@@ -24,7 +24,9 @@ class CandidateBuildTests(unittest.TestCase):
                 def output(args):
                     self.assertEqual(args[0], str(binary))
                     if args[1] == "build-info":
-                        return json.dumps({"version": VERSION, "commit": "b"*40 if case == "identity" else SOURCE}).encode()
+                        return json.dumps({"version": VERSION, "commit": "b"*40 if case == "identity" else SOURCE,
+                                           "forward_baseline": "old" if case == "baseline" else "scoped-v2-schema8-forward-v1",
+                                           "state_schema": 7 if case == "build-schema" else 8}).encode()
                     self.assertEqual(args[1:3], ["status", "-db"])
                     self.assertEqual(args[4:], ["-project", "no-project", "-incus-socket", "/unavailable-incus"])
                     path = Path(args[3])

@@ -21,7 +21,9 @@ def require(condition, message):
 
 def smoke(binary, version, source, temp_root):
     actual = json.loads(subprocess.check_output([str(binary), "build-info"]))
-    require(actual == {"version": version, "commit": source}, "candidate build-info mismatch")
+    require(actual == {"version": version, "commit": source,
+                       "forward_baseline": "scoped-v2-schema8-forward-v1", "state_schema": 8},
+            "candidate build-info mismatch")
     # The runner's temp root need not satisfy SQLite's private-parent policy.
     with TemporaryDirectory(prefix="v1-cgo-sqlite.", dir=temp_root) as directory:
         parent = Path(directory)

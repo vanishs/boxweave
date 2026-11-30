@@ -250,3 +250,11 @@ path to the actual regular binary and its exact digest (not a symlink).
 Use the normal reviewed Scoped full plan and terminal approval; purge
 remains separate. See [nested roundtrip evidence](../development/PR188_NESTED_ROUNDTRIP.md)
 and [live retirement follow-up](../development/PR188_LXC_LIVE_RETIREMENT.md).
+
+### Forward-only controller upgrade (new baseline)
+
+The new clean-install lineage is `scoped-v2-schema8-forward-v1`. Older prereleases, even those with Schema 8, are not valid upgrade sources. No version downgrade, rollback or historical schema migration is provided. Use a reviewed root-owned regular candidate file and its independently verified SHA256. Do not use the fresh install wrapper to upgrade an existing controller.
+
+The local `boxweave upgrade-plan` command is read-only; pass the exact project, candidate path (`-source-binary`) and digest (`-expect-sha256`). Review all blockers and the printed review SHA. The matching `upgrade-apply` also requires `-upgrade-review-sha256` and `-approve-local`. The coordinator fences MCP and local writers, stops only the controller and its Root lifecycle helper, retains the active Guard and Incus, and activates the exact newer binary. Ordinary upgrades have control-plane downtime, not an intended guest restart. Review `upgrade-status -project ...` after interruption; `upgrade-resume` requires the same project, original review SHA and explicit local approval. It resumes the same forward target from the protected staged candidate. Never remove the original receipt or substitute a candidate to make progress. A blocked pre-activation original can be explicitly cancelled with `upgrade-cancel-before-activation` and the same reviewed identity only if no artifact activation has begun. No cancellation returns a replaced version to an older build.
+
+This implementation is under candidate verification; do not infer release readiness. Unsettled originals, unstable or oversized diagnostic captures, unverified effective service overrides or changed native state can block. The current Guard dependency and ordinary upgrade availability are separate contracts.

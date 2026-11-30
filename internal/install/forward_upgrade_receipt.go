@@ -9,13 +9,13 @@ import (
 )
 
 type ForwardUpgradeReceipt struct {
-	Schema         int                    `json:"schema"`
-	Phase          string                 `json:"phase"`
-	Review         ForwardUpgradeReview   `json:"review"`
-	SourceManifest Manifest               `json:"source_manifest"`
-	NativeBefore   string                 `json:"native_before,omitempty"`
-	LedgerSHA256   string                 `json:"ledger_sha256,omitempty"`
-	FilesSHA256    string                 `json:"files_sha256,omitempty"`
+	Schema         int                  `json:"schema"`
+	Phase          string               `json:"phase"`
+	Review         ForwardUpgradeReview `json:"review"`
+	SourceManifest Manifest             `json:"source_manifest"`
+	NativeBefore   string               `json:"native_before,omitempty"`
+	LedgerSHA256   string               `json:"ledger_sha256,omitempty"`
+	FilesSHA256    string               `json:"files_sha256,omitempty"`
 }
 
 func forwardTargetManifest(r ForwardUpgradeReceipt) Manifest {
@@ -43,6 +43,8 @@ func validateForwardReceipt(r ForwardUpgradeReceipt) error {
 		r.SourceManifest.Project != r.Review.Project || r.SourceManifest.Version != r.Review.Source.Build.Version ||
 		r.SourceManifest.BuildCommit != r.Review.Source.Build.Commit || r.SourceManifest.BinarySHA256 != r.Review.Source.SHA256 ||
 		r.SourceManifest.UnitSHA256 != r.Review.UnitSHA256 || r.SourceManifest.RestartRequired ||
+		r.SourceManifest.ServiceUser != "boxweave" || r.SourceManifest.StateDir != "/var/lib/boxweave" ||
+		r.SourceManifest.BinaryPath != "/usr/local/bin/boxweave" || r.SourceManifest.Socket != "/var/lib/incus/unix.socket.user" ||
 		!slices.Contains([]string{"DRAINING", "SEALED", "ACTIVATING", "STARTING", "COMPLETE"}, r.Phase) {
 		return errors.New("UPGRADE_RECEIPT_IDENTITY_UNVERIFIED")
 	}
