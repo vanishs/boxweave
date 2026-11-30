@@ -113,6 +113,10 @@ func (s *Store) readScopedRetirementLedger(ctx context.Context, project, bridge 
 			return zero, ErrResourceLocked
 		}
 	}
+	var artifacts int
+	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM operations o WHERE "+liveArtifactPredicate+" AND o.layer=?", project).Scan(&artifacts); err != nil || artifacts != 0 {
+		return zero, ErrResourceLocked
+	}
 	var volumes int
 	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM ("+ownedVolumeSelect+" AND o.layer=?)", project).Scan(&volumes); err != nil || volumes != 0 {
 		return zero, ErrResourceLocked
