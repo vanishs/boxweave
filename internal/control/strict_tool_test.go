@@ -30,7 +30,7 @@ func TestS2AllPublicToolSchemasRejectUnknownArguments(t *testing.T) {
 	}
 	defer s.Close()
 	tools, err := s.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 34 {
+	if err != nil || len(tools.Tools) != 36 {
 		t.Fatalf("all 32 typed MCP tools must be discoverable: %v", err)
 	}
 	for _, tool := range tools.Tools {

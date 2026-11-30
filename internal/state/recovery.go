@@ -127,7 +127,7 @@ func (s *Store) ReleaseRecoveryClaim(ctx context.Context, r RecoverySnapshot, re
 	// not inspect its fsynced root journal or native packet reality.
 	// Only the dedicated root completed-journal reconciliation may
 	// resolve the original. Never unlock it by a general challenge.
-	if IsArtifactAction(r.Action) || IsVolumeAction(r.Action) || IsEnvironmentRecoveryAction(r.Action) || r.Action == "box_peer_set" || r.Action == "port_forward_create" || r.Action == "port_forward_delete" {
+	if IsArchiveChildAction(r.Action) || IsArtifactAction(r.Action) || IsVolumeAction(r.Action) || IsEnvironmentRecoveryAction(r.Action) || r.Action == "box_peer_set" || r.Action == "port_forward_create" || r.Action == "port_forward_delete" {
 		return ErrResourceLocked
 	}
 	if !safeReviewer.MatchString(reviewer) || !acknowledge || confirmUUID != r.BoxUUID ||
@@ -144,7 +144,7 @@ func (s *Store) ReleaseRecoveryClaim(ctx context.Context, r RecoverySnapshot, re
 	if err = tx.QueryRowContext(ctx, "SELECT state,updated_at,action FROM operations WHERE id=?", r.OperationID).Scan(&state, &updated, &action); err != nil {
 		return err
 	}
-	if IsArtifactAction(action) || IsVolumeAction(action) || IsEnvironmentRecoveryAction(action) || action == "box_peer_set" || action == "port_forward_create" || action == "port_forward_delete" || action != r.Action {
+	if IsArchiveChildAction(action) || IsArtifactAction(action) || IsVolumeAction(action) || IsEnvironmentRecoveryAction(action) || action == "box_peer_set" || action == "port_forward_create" || action == "port_forward_delete" || action != r.Action {
 		return ErrResourceLocked
 	}
 	if action == "box_delete" {

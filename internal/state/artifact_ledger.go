@@ -23,14 +23,16 @@ type ArtifactIntent struct {
 	SHA256     string `json:"sha256,omitempty"`
 }
 type Artifact struct {
-	ID            string `json:"artifact_id"`
-	Kind          string `json:"kind"`
-	Size          int64  `json:"size"`
-	SHA256        string `json:"sha256"`
-	VerifiedBytes int64  `json:"verified_bytes"`
-	State         string `json:"state"`
-	identity      transferStageIdentity
-	ranges        int
+	ID             string `json:"artifact_id"`
+	Kind           string `json:"kind"`
+	SourceBoxID    string `json:"source_box_id,omitempty"`
+	SourceBackupID string `json:"source_backup_id,omitempty"`
+	Size           int64  `json:"size"`
+	SHA256         string `json:"sha256"`
+	VerifiedBytes  int64  `json:"verified_bytes"`
+	State          string `json:"state"`
+	identity       transferStageIdentity
+	ranges         int
 }
 
 const artifactStageEvidence = "ARTIFACT_STAGE:"
@@ -70,28 +72,41 @@ func readArtifact(ctx context.Context, q artifactQuery, project, id string) (Art
 		return a, ErrInvalid
 	}
 	var raw []byte
-	var evidence string
+	var evidence, originalAction string
 	var count int
-	e := q.QueryRowContext(ctx, `SELECT o.safe_intent,e.safe_detail,
+	e := q.QueryRowContext(ctx, `SELECT o.safe_intent,e.safe_detail,o.action,
  (SELECT count(*) FROM operation_events x WHERE x.operation_id=o.id AND x.state='SUCCEEDED')
  FROM operations o JOIN operation_events e ON e.operation_id=o.id
- WHERE o.layer=? AND o.id=? AND o.action='artifact_begin' AND o.state='SUCCEEDED'
- AND o.native_operation_id='' AND e.state='SUCCEEDED' AND substr(e.safe_detail,1,15)='ARTIFACT_STAGE:'`, project, id).Scan(&raw, &evidence, &count)
+ WHERE o.layer=? AND o.id=? AND o.action IN ('artifact_begin','backup_export') AND o.state='SUCCEEDED'
+ AND o.native_operation_id='' AND e.state='SUCCEEDED' AND ((o.action='artifact_begin' AND substr(e.safe_detail,1,15)='ARTIFACT_STAGE:') OR (o.action='backup_export' AND substr(e.safe_detail,1,16)='ARTIFACT_EXPORT:'))`, project, id).Scan(&raw, &evidence, &originalAction, &count)
 	if errors.Is(e, sql.ErrNoRows) {
 		return a, ErrNotFound
 	}
 	if e != nil {
 		return a, e
 	}
-	var in ArtifactIntent
-	if count != 1 || json.Unmarshal(raw, &in) != nil || !in.valid("artifact_begin") {
+	if count != 1 {
 		return a, ErrState
 	}
-	dev, ino, ok := strings.Cut(strings.TrimPrefix(evidence, artifactStageEvidence), ":")
-	if !ok || dev == "" || ino == "" {
-		return a, ErrState
+	if originalAction == "backup_export" {
+		var in ArchiveChildIntent
+		var ex artifactExportRecord
+		if json.Unmarshal(raw, &in) != nil || !in.Valid("backup_export") || json.Unmarshal([]byte(strings.TrimPrefix(evidence, artifactExportEvidence)), &ex) != nil || ex.Size <= 0 || ex.Size > ArtifactMaxBytes || !validTransferHex(ex.SHA256, 64) || ex.Device == "" || ex.Inode == "" {
+			return a, ErrState
+		}
+		a = Artifact{ID: id, Kind: "instance_backup", Size: ex.Size, SHA256: ex.SHA256, VerifiedBytes: ex.Size, State: "SEALED", identity: transferStageIdentity{ex.Device, ex.Inode}, SourceBoxID: in.BoxID, SourceBackupID: in.ChildID}
+	} else {
+		var in ArtifactIntent
+		if count != 1 || json.Unmarshal(raw, &in) != nil || !in.valid("artifact_begin") {
+			return a, ErrState
+		}
+		dev, ino, ok := strings.Cut(strings.TrimPrefix(evidence, artifactStageEvidence), ":")
+		if !ok || dev == "" || ino == "" {
+			return a, ErrState
+		}
+		a = Artifact{ID: id, Kind: in.Kind, Size: in.Size, SHA256: in.SHA256, State: "OPEN", identity: transferStageIdentity{dev, ino}}
 	}
-	a = Artifact{ID: id, Kind: in.Kind, Size: in.Size, SHA256: in.SHA256, State: "OPEN", identity: transferStageIdentity{dev, ino}}
+
 	rows, e := q.QueryContext(ctx, `SELECT o.action,o.safe_intent,o.state,COALESCE(e.safe_detail,'')
  FROM operations o LEFT JOIN operation_events e ON e.operation_id=o.id AND e.state='SUCCEEDED'
  WHERE o.layer=? AND o.resource_key=? AND o.action IN ('artifact_chunk','artifact_commit','artifact_abort','artifact_delete')
@@ -154,22 +169,7 @@ func validateArtifactAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission) e
 		if a.ResourceKey != "" {
 			return ErrInvalid
 		}
-		var count int
-		var size int64
-		e := tx.QueryRowContext(ctx, `SELECT count(*),COALESCE(sum(CAST(json_extract(b.safe_intent,'$.size') AS INTEGER)),0)
-  FROM operations b WHERE b.layer=? AND b.action='artifact_begin'
-  AND b.state NOT IN ('FAILED','CANCELLED') AND NOT EXISTS(
-  SELECT 1 FROM operations d JOIN operation_events e ON e.operation_id=d.id
-  WHERE d.layer=b.layer AND d.resource_key='artifact:'||b.id
-  AND d.action IN ('artifact_abort','artifact_delete') AND d.state='SUCCEEDED'
-  AND e.state='SUCCEEDED' AND e.safe_detail='ARTIFACT_REMOVED')`, a.Layer).Scan(&count, &size)
-		if e != nil {
-			return e
-		}
-		if count >= ArtifactMaxObjects || size < 0 || in.Size > ArtifactMaxReservedBytes-size {
-			return ErrResourceLocked
-		}
-		return nil
+		return reserveArtifactBytes(ctx, tx, a.Layer, in.Size)
 	}
 	if a.ResourceKey != artifactClaim(in.ArtifactID) {
 		return ErrInvalid
@@ -225,7 +225,7 @@ func (s *Store) ListArtifacts(ctx context.Context, project, after string, limit 
 	if limit == 0 {
 		limit = 20
 	}
-	rows, e := s.db.QueryContext(ctx, `SELECT o.id FROM operations o WHERE o.layer=? AND o.action='artifact_begin'
+	rows, e := s.db.QueryContext(ctx, `SELECT o.id FROM operations o WHERE o.layer=? AND o.action IN ('artifact_begin','backup_export')
  AND o.state='SUCCEEDED' AND o.id>? AND NOT EXISTS(SELECT 1 FROM operations d WHERE d.layer=o.layer AND d.resource_key='artifact:'||o.id
  AND d.action IN ('artifact_abort','artifact_delete') AND d.state='SUCCEEDED') ORDER BY o.id LIMIT ?`, project, after, limit+1)
 	if e != nil {

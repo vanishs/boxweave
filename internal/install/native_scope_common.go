@@ -47,6 +47,9 @@ func nativePrepareProject(original api.ProjectPut) api.ProjectPut {
 	// Only root-reviewed preparation on an empty owned Project grants
 	// native proxy devices. No service install-stage or MCP side effect.
 	p.Config["restricted.devices.proxy"] = "allow"
+	// Reviewed capability of the dedicated empty owned Project, not a service-side permission change.
+	p.Config["restricted.snapshots"] = "allow"
+	p.Config["restricted.backups"] = "allow"
 	// Incus multi-user bootstrapping can permit home-path mounts and GPUs.
 	// This dedicated MCP service needs neither; tighten only its own Project.
 	p.Config["restricted.devices.disk"] = "managed"

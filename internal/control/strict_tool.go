@@ -54,6 +54,12 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 		}
 		profile.Enum = []any{"unset", "unchanged", "generated", "unconfined"}
 	}
+	if tool.Name == "box_snapshot_apply" {
+		schema.Properties["action"].Enum = []any{"create", "delete", "restore"}
+	}
+	if tool.Name == "box_backup_apply" {
+		schema.Properties["action"].Enum = []any{"create", "export", "delete"}
+	}
 	if tool.Name == "artifact_read" {
 		schema.Properties["mode"].Enum = []any{"list", "detail", "read"}
 	}
@@ -76,7 +82,7 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 		schema.Properties["mode"].Enum = []any{"list", "instance", "console"}
 	}
 	if tool.Name == "box_get" {
-		schema.Properties["view"].Enum = []any{"metrics"}
+		schema.Properties["view"].Enum = []any{"metrics", "snapshots", "backups"}
 	}
 	if tool.Name == "box_activity_get" {
 		view := schema.Properties["view"]

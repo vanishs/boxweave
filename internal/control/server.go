@@ -253,6 +253,7 @@ func (s *Service) Handler() http.Handler {
 	s.registerEnvironmentTools(server)
 	s.registerVolumeTools(server)
 	s.registerArtifactTools(server)
+	s.registerArchiveChildTools(server)
 	s.registerReadinessTool(server)
 	s.registerPeerTools(server)
 	s.registerFileTools(server)
