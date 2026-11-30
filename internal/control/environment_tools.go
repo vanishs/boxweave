@@ -14,6 +14,7 @@ import (
 type imageListInput struct {
 	Mode    string `json:"mode"`
 	ImageID string `json:"image_id,omitempty"`
+	Alias   string `json:"alias,omitempty"`
 	Cursor  string `json:"cursor,omitempty"`
 	Limit   int    `json:"limit,omitempty"`
 }
@@ -32,9 +33,10 @@ type imageListResult struct {
 
 type imageApplyInput struct {
 	mutationBase
-	Action      string `json:"action"`
-	SourceBoxID string `json:"source_box_id,omitempty"`
-	ImageID     string `json:"image_id,omitempty"`
+	Action      string  `json:"action"`
+	SourceBoxID string  `json:"source_box_id,omitempty"`
+	ImageID     string  `json:"image_id,omitempty"`
+	Alias       *string `json:"alias,omitempty"`
 }
 
 type cloneBoxInput struct {
@@ -54,6 +56,7 @@ type environmentImageIntent struct {
 	ImageID     string `json:"image_id,omitempty"`
 	BoxID       string `json:"box_id,omitempty"`
 	Image       string `json:"image,omitempty"`
+	Alias       string `json:"alias,omitempty"`
 }
 
 func nativeImageIdentity(i state.OwnedImage) native.OwnedImageIdentity {
@@ -87,8 +90,8 @@ func (s *Service) admitEnvironment(ctx context.Context, req *mcp.CallToolRequest
 }
 
 func (s *Service) registerEnvironmentTools(server *mcp.Server) {
-	addStrictTool(server, &mcp.Tool{Name: "image_list", Description: "List scoped local catalog aliases or durable owned private images; mode=catalog/owned/detail. The image_id is the verified publication original ID. No foreign or raw native properties.", Annotations: readToolAnnotations()}, s.listEnvironmentImages)
-	addStrictTool(server, &mcp.Tool{Name: "image_apply", Description: "Publish an exact stopped Box root filesystem privately (source_box_id), or delete an owned image (image_id). Publish returns an Operation whose ID becomes the image_id only after verification. Image contents may include guest credentials.", Annotations: mutationAnnotations(true)}, s.applyEnvironmentImage)
+	addStrictTool(server, &mcp.Tool{Name: "image_list", Description: "List scoped local catalog aliases or durable owned private images; mode=catalog/owned/detail; detail accepts image_id or controller-local alias. The image_id is the verified publication original ID. No foreign or raw native properties.", Annotations: readToolAnnotations()}, s.listEnvironmentImages)
+	addStrictTool(server, &mcp.Tool{Name: "image_apply", Description: "Publish an exact stopped Box root filesystem privately (source_box_id), delete an owned image (image_id), or set/clear a controller-local alias (action=alias, image_id, alias; empty alias clears). Publish returns an Operation whose ID becomes the image_id only after verification. Image contents may include guest credentials.", Annotations: mutationAnnotations(true)}, s.applyEnvironmentImage)
 	addStrictTool(server, &mcp.Tool{Name: "box_clone", Description: "Clone a stopped owned Box root filesystem into a fresh Box with independent identity, network and resource defaults. No attached volumes, snapshots or grants are inherited. The verified private intermediate image is retained under the original Operation ID. Guest filesystem identity and credentials are copied as data, not rewritten. Internet defaults to false.", Annotations: mutationAnnotations(true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in cloneBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
 			in.cloneSourceID = in.SourceBoxID
@@ -111,21 +114,25 @@ func (s *Service) listEnvironmentImages(ctx context.Context, req *mcp.CallToolRe
 	}
 	switch in.Mode {
 	case "catalog":
-		if in.ImageID != "" {
+		if in.ImageID != "" || in.Alias != "" {
 			return nil, out, state.ErrInvalid
 		}
 		out.Catalog, out.NextCursor, err = s.Native.ListLocalImageCatalog(ctx, in.Cursor, in.Limit)
 	case "owned", "detail":
 		var records []state.OwnedImage
 		if in.Mode == "detail" {
-			if in.ImageID == "" || in.Cursor != "" || in.Limit != 0 {
+			if (in.ImageID == "") == (in.Alias == "") || in.Cursor != "" || in.Limit != 0 {
 				return nil, out, state.ErrInvalid
 			}
 			var image state.OwnedImage
-			image, err = s.Store.OwnedImage(ctx, principal.Layer, in.ImageID)
+			if in.Alias != "" {
+				image, err = s.Store.OwnedImageByAlias(ctx, principal.Layer, in.Alias)
+			} else {
+				image, err = s.Store.OwnedImage(ctx, principal.Layer, in.ImageID)
+			}
 			records = []state.OwnedImage{image}
 		} else {
-			if in.ImageID != "" {
+			if in.ImageID != "" || in.Alias != "" {
 				return nil, out, state.ErrInvalid
 			}
 			records, out.NextCursor, err = s.Store.ListOwnedImages(ctx, principal.Layer, in.Cursor, in.Limit)
@@ -157,7 +164,7 @@ func (s *Service) applyEnvironmentImage(ctx context.Context, req *mcp.CallToolRe
 	}
 	switch in.Action {
 	case "publish":
-		if in.SourceBoxID == "" || in.ImageID != "" {
+		if in.SourceBoxID == "" || in.ImageID != "" || in.Alias != nil {
 			return nil, state.Receipt{}, state.ErrInvalid
 		}
 		box, err := s.Store.EnvironmentBoxHistory(ctx, principal.Layer, in.SourceBoxID)
@@ -189,8 +196,14 @@ func (s *Service) applyEnvironmentImage(ctx context.Context, req *mcp.CallToolRe
 		}
 		r, err = s.submitNative(r, effect, verify)
 		return &mcp.CallToolResult{}, r, err
+	case "alias":
+		if in.SourceBoxID != "" || in.ImageID == "" || in.Alias == nil {
+			return nil, state.Receipt{}, state.ErrInvalid
+		}
+		r, err := s.admitEnvironment(ctx, req, "image_alias", in.IdempotencyKey, "", "image:"+in.ImageID, in.WorkRef, in.AgentRef, environmentImageIntent{ImageID: in.ImageID, Alias: *in.Alias}, nil)
+		return &mcp.CallToolResult{}, r, err
 	case "delete":
-		if in.SourceBoxID != "" || in.ImageID == "" {
+		if in.SourceBoxID != "" || in.ImageID == "" || in.Alias != nil {
 			return nil, state.Receipt{}, state.ErrInvalid
 		}
 		r, err := s.admitEnvironment(ctx, req, "image_delete", in.IdempotencyKey, "", "image:"+in.ImageID, in.WorkRef, in.AgentRef, environmentImageIntent{ImageID: in.ImageID}, nil)

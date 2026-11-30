@@ -792,10 +792,22 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 	if err = stageForwardAdmission(ctx, tx, a, id); err != nil {
 		return Receipt{}, err
 	}
+	initialState := "ADMITTED"
+	if a.Action == "image_alias" {
+		// Controller-local metadata only: ownership, alias uniqueness, replay
+		// and terminal state share this writer transaction. No native receipt.
+		initialState = "SUCCEEDED"
+		if _, err = tx.ExecContext(ctx, "UPDATE operations SET state='SUCCEEDED' WHERE id=?", id); err != nil {
+			return Receipt{}, err
+		}
+		if _, err = tx.ExecContext(ctx, "INSERT INTO operation_events(operation_id,at,state,safe_detail) VALUES(?,?,'SUCCEEDED','ENV_ALIAS_METADATA_COMMITTED')", id, now); err != nil {
+			return Receipt{}, err
+		}
+	}
 	if err = tx.Commit(); err != nil {
 		return Receipt{}, err
 	}
-	return Receipt{ID: id, TrackingID: tracking, State: "ADMITTED", WorkRef: a.WorkRef, AgentRef: a.AgentRef, Action: a.Action, BoxUUID: a.BoxUUID, Incarnation: a.Incarnation, CreatedAt: now, UpdatedAt: now, NextAction: nextAction("ADMITTED", a.Action, id)}, nil
+	return Receipt{ID: id, TrackingID: tracking, State: initialState, WorkRef: a.WorkRef, AgentRef: a.AgentRef, Action: a.Action, BoxUUID: a.BoxUUID, Incarnation: a.Incarnation, CreatedAt: now, UpdatedAt: now, NextAction: nextAction(initialState, a.Action, id)}, nil
 }
 func (s *Store) Get(ctx context.Context, id string) (Receipt, error) {
 	var r Receipt

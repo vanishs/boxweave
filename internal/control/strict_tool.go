@@ -58,7 +58,7 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 		schema.Properties["mode"].Enum = []any{"catalog", "owned", "detail"}
 	}
 	if tool.Name == "image_apply" {
-		schema.Properties["action"].Enum = []any{"publish", "delete"}
+		schema.Properties["action"].Enum = []any{"publish", "delete", "alias"}
 	}
 	if tool.Name == "box_log_read" {
 		schema.Properties["mode"].Enum = []any{"list", "instance", "console"}

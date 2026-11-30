@@ -21,6 +21,7 @@ type OwnedImage struct {
 	Fingerprint   string `json:"fingerprint"`
 	NativeID      string `json:"native_operation_id"`
 	OriginalState string `json:"original_state"`
+	Alias         string `json:"alias,omitempty"`
 }
 
 const imageEvidencePrefix = "ENV_IMAGE:"
@@ -37,9 +38,11 @@ func validEnvironmentNativeID(s string) bool {
 
 func imageClaim(id string) string { return "image:" + id }
 
+const ownedImageAlias = `COALESCE((SELECT json_extract(a.safe_intent,'$.alias') FROM operations a WHERE a.layer=o.layer AND a.action='image_alias' AND a.state='SUCCEEDED' AND json_valid(a.safe_intent) AND json_extract(a.safe_intent,'$.image_id')=o.id ORDER BY a.rowid DESC LIMIT 1),'')`
+
 const ownedImageSelect = `SELECT o.id,o.layer,
 	CASE WHEN o.action='image_publish' THEN o.box_uuid ELSE COALESCE(json_extract(o.safe_intent,'$.clone_source_id'),'') END,
-	o.state,o.action,o.native_operation_id,e.safe_detail
+	o.state,o.action,o.native_operation_id,e.safe_detail,` + ownedImageAlias + `
 	FROM operations o JOIN operation_events e ON e.operation_id=o.id
 	WHERE substr(e.safe_detail,1,10)='ENV_IMAGE:'
 	AND ((o.action='image_publish' AND o.state='SUCCEEDED' AND e.state='SUCCEEDED')
@@ -51,7 +54,7 @@ const ownedImageSelect = `SELECT o.id,o.layer,
 func scanOwnedImage(row interface{ Scan(...any) error }) (OwnedImage, error) {
 	var image OwnedImage
 	var action, originalNative, evidence string
-	err := row.Scan(&image.ID, &image.Project, &image.SourceBoxID, &image.OriginalState, &action, &originalNative, &evidence)
+	err := row.Scan(&image.ID, &image.Project, &image.SourceBoxID, &image.OriginalState, &action, &originalNative, &evidence, &image.Alias)
 	if errors.Is(err, sql.ErrNoRows) {
 		return OwnedImage{}, ErrNotFound
 	}
@@ -77,6 +80,21 @@ func readOwnedImage(ctx context.Context, q credentialRowQuery, project, id strin
 
 func (s *Store) OwnedImage(ctx context.Context, project, id string) (OwnedImage, error) {
 	return readOwnedImage(ctx, s.db, project, id)
+}
+
+func validOwnedImageAlias(alias string) bool {
+	return alias != "" && len(alias) <= 96 && validInternalClaimKey("image:"+alias) && !strings.ContainsAny(alias, ":/")
+}
+
+func readOwnedImageByAlias(ctx context.Context, q credentialRowQuery, project, alias string) (OwnedImage, error) {
+	if project == "" || !validOwnedImageAlias(alias) {
+		return OwnedImage{}, ErrInvalid
+	}
+	return scanOwnedImage(q.QueryRowContext(ctx, ownedImageSelect+" AND o.layer=? AND "+ownedImageAlias+"=?", project, alias))
+}
+
+func (s *Store) OwnedImageByAlias(ctx context.Context, project, alias string) (OwnedImage, error) {
+	return readOwnedImageByAlias(ctx, s.db, project, alias)
 }
 
 func (s *Store) ListOwnedImages(ctx context.Context, project, after string, limit int) ([]OwnedImage, string, error) {
@@ -133,8 +151,9 @@ func validateEnvironmentAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission
 		ImageID         string `json:"image_id"`
 		CloneSourceID   string `json:"clone_source_id"`
 		CloneSourceName string `json:"clone_source_name"`
+		Alias           string `json:"alias"`
 	}
-	if a.Action == "box_create" || a.Action == "box_rebuild" || a.Action == "image_publish" || a.Action == "image_delete" {
+	if a.Action == "box_create" || a.Action == "box_rebuild" || a.Action == "image_publish" || a.Action == "image_delete" || a.Action == "image_alias" {
 		if err := json.Unmarshal(a.SafeIntent, &in); err != nil {
 			return ErrInvalid
 		}
@@ -147,7 +166,7 @@ func validateEnvironmentAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission
 		}
 		return false
 	}
-	if in.ImageID != "" || a.Action == "image_delete" {
+	if in.ImageID != "" || a.Action == "image_delete" || a.Action == "image_alias" {
 		if !hasClaim(imageClaim(in.ImageID)) {
 			return ErrInvalid
 		}
@@ -157,6 +176,20 @@ func validateEnvironmentAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission
 		}
 		if image.OriginalState != "SUCCEEDED" && image.OriginalState != "FAILED" {
 			return ErrResourceLocked
+		}
+		if a.Action == "image_alias" {
+			if a.ResourceKey != imageClaim(image.ID) || a.BoxUUID != "" || a.Incarnation != "" || (in.Alias != "" && !validOwnedImageAlias(in.Alias)) {
+				return ErrInvalid
+			}
+			if in.Alias != "" {
+				other, e := readOwnedImageByAlias(ctx, tx, a.Layer, in.Alias)
+				if e == nil && other.ID != image.ID {
+					return ErrConflict
+				}
+				if e != nil && !errors.Is(e, ErrNotFound) {
+					return e
+				}
+			}
 		}
 	}
 	if a.Action == "image_publish" || a.Action == "box_rebuild" {

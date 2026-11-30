@@ -1812,6 +1812,15 @@ func verifyEnvironmentWorkflows() {
 	imageID := id(pub)
 	image := detail(imageID)
 	check(field(image, "source_box_id") == source && field(image, "fingerprint") != base, "P2 wrong publication lineage")
+	aliasArgs := map[string]any{"action": "alias", "image_id": imageID, "alias": "pr204-owned", "idempotency_key": "pr204-p2-alias-source"}
+	alias := call(ctx, s, "image_apply", aliasArgs)
+	check(field(alias, "state") == "SUCCEEDED" && field(alias, "native_operation_id") == "", "P2 alias must be local metadata")
+	aliasReplay := call(ctx, s, "image_apply", aliasArgs)
+	check(id(aliasReplay) == id(alias) && aliasReplay["duplicate"] == true, "P2 alias replay")
+	aliased := call(ctx, s, "image_list", map[string]any{"mode": "detail", "alias": "pr204-owned"})
+	aliasImages, _ := aliased["images"].([]any)
+	check(len(aliasImages) == 1 && field(aliasImages[0].(map[string]any), "image_id") == imageID, "P2 alias lookup")
+	fmt.Println("PR204_P2_MCP_ALIAS=PASS")
 	args := createArgs("pr204-mcp-image")
 	args["image_id"] = imageID
 	target := field(mutate("box_create", "owned-image-create", args), "box_uuid")
