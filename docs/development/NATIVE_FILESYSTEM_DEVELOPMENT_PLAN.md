@@ -147,8 +147,8 @@ The broad exploratory R0 already produced reusable native/SDK evidence; it is no
 | P4.2 | R0 not started | Use independently rederived P0.3 contract; no runtime schema change in P0. |
 | P4.3 | R0 ready | MCP loopback budget and local range prototype; actual wire contract pending. |
 | P4.4 | R0 ready | Local process-exit recovery vs native reconnect; integrated restart unproved. |
-| P5.1 | R0 not started; optional | Prior draft review is historical; exact draft/client evidence to verify. |
-| P5.2 | R0 not started; conditional | Await P5.1 evidence and supported P4. |
+| P5.1 | R0 research complete; adapter deferred (recommended) | Pinned draft and v1.8.0/v1.9.0-pre.1 loopback comparison: typed upload targets not preserved; actual host support unverified. [P5 research](NATIVE_FILESYSTEM_P5.md). |
+| P5.2 | R0 research complete; adapter deferred (recommended) | Existing P4 Reader-to-stage witness passed; consolidated baseline correction and conditional adapter design in [P5 research](NATIVE_FILESYSTEM_P5.md). |
 | P6.1 | Not started | Integrated installed-product acceptance of the final candidate remains required; reuse applicable earlier evidence within its verified scope. |
 | P6.2 | Not started | Historical BDH evidence not matched comparison. |
 | P6.3 | Not started | Await combined evidence. |
