@@ -23,7 +23,8 @@ const backupEntryLimit = 500000
 const backupMetadataLimit int64 = 1 << 20
 
 type backupArchitecture struct {
-	Architecture string `yaml:"architecture"`
+	Architecture string            `yaml:"architecture"`
+	Config       backupIDMapConfig `yaml:"config"`
 }
 type backupConfigShape struct {
 	Container *backupArchitecture `yaml:"container"`
@@ -34,7 +35,10 @@ type backupIndexShape struct {
 	Snapshots []string           `yaml:"snapshots"`
 	Config    *backupConfigShape `yaml:"config"`
 }
-type backupScan struct{ architecture string }
+type backupScan struct {
+	architecture string
+	ownership    *backupOwnership
+}
 
 func backupCanonical(raw string) (string, error) {
 	// Incus archives use Linux POSIX paths. A backslash is a literal
@@ -88,6 +92,17 @@ func ArchiveDenialClass(err error) string {
 }
 
 func scanPortableRoot(ctx context.Context, input io.ReadSeeker, output *tar.Writer, expected, kind string) (backupScan, error) {
+	if output == nil {
+		return scanPortableRootPass(ctx, input, nil, expected, kind, nil)
+	}
+	scan, err := scanPortableRootPass(ctx, input, nil, expected, kind, nil)
+	if err != nil {
+		return scan, err
+	}
+	return scanPortableRootPass(ctx, input, output, expected, kind, &scan)
+}
+
+func scanPortableRootPass(ctx context.Context, input io.ReadSeeker, output *tar.Writer, expected, kind string, prior *backupScan) (backupScan, error) {
 	var result backupScan
 	rootPrefix := backupRootPrefix
 	if kind == "image" {
@@ -110,7 +125,9 @@ func scanPortableRoot(ctx context.Context, input io.ReadSeeker, output *tar.Writ
 	seen := map[string]byte{}
 	links := map[string]string{}
 	var indexSeen, configSeen, rootSeen bool
-	var indexArch, configArch string
+	var indexArch, configArch, indexMap, configMap string
+	var rootUID, rootGID int
+	uids, gids := map[int]struct{}{}, map[int]struct{}{}
 	for entries := 0; ; entries++ {
 		if e = ctx.Err(); e != nil {
 			return result, e
@@ -169,6 +186,7 @@ func scanPortableRoot(ctx context.Context, input io.ReadSeeker, output *tar.Writ
 				}
 				if index.Config != nil && index.Config.Container != nil {
 					indexArch = index.Config.Container.Architecture
+					indexMap = index.Config.Container.Config.LastState
 				}
 			} else {
 				if configSeen {
@@ -180,6 +198,7 @@ func scanPortableRoot(ctx context.Context, input io.ReadSeeker, output *tar.Writ
 					return result, archiveFormatError("ARCHIVE_BACKUP_METADATA")
 				}
 				configArch = cfg.Container.Architecture
+				configMap = cfg.Container.Config.LastState
 			}
 			continue
 		}
@@ -212,7 +231,22 @@ func scanPortableRoot(ctx context.Context, input io.ReadSeeker, output *tar.Writ
 		if h.Uid < 0 || h.Gid < 0 || h.Uid > 2147483647 || h.Gid > 2147483647 {
 			return result, archiveFormatError("ARCHIVE_ROOT_ENTRY")
 		}
+		if target == "rootfs" {
+			rootUID, rootGID = h.Uid, h.Gid
+		}
+		if kind == "instance_backup" {
+			uids[h.Uid], gids[h.Gid] = struct{}{}, struct{}{}
+		}
 		copyHeader := *h
+		if prior != nil && prior.ownership != nil {
+			uid, okUID := mapBackupOwner(prior.ownership.uid, h.Uid)
+			gid, okGID := mapBackupOwner(prior.ownership.gid, h.Gid)
+			if !okUID || !okGID {
+				return result, archiveFormatError("ARCHIVE_IDMAP")
+			}
+			copyHeader.Uid, copyHeader.Gid = uid, gid
+			copyHeader.Uname, copyHeader.Gname = "", ""
+		}
 		copyHeader.Name = target
 		copyHeader.Format = tar.FormatPAX
 		copyHeader.PAXRecords = nil
@@ -299,12 +333,31 @@ func scanPortableRoot(ctx context.Context, input io.ReadSeeker, output *tar.Writ
 		return result, archiveFormatError("ARCHIVE_ARCHITECTURE")
 	}
 	result.architecture = indexArch
+	if kind == "instance_backup" && (rootUID != 0 || rootGID != 0) {
+		mapping, err := matchingBackupOwnership(indexMap, configMap, rootUID, rootGID, uids, gids)
+		if err != nil {
+			return result, err
+		}
+		result.ownership = mapping
+	}
+	if prior != nil && (result.architecture != prior.architecture || !equalBackupOwnership(result.ownership, prior.ownership)) {
+		return result, archiveFormatError("ARCHIVE_IDMAP")
+	}
 	return result, nil
 }
 func writeBackupRootImage(ctx context.Context, input io.ReadSeeker, out io.Writer, arch, publicationID string) error {
 	return writePortableRootImage(ctx, input, out, arch, publicationID, "instance_backup")
 }
 func writePortableRootImage(ctx context.Context, input io.ReadSeeker, out io.Writer, arch, publicationID, kind string) error {
+	scan, err := scanPortableRoot(ctx, input, nil, arch, kind)
+	if err != nil {
+		return err
+	}
+	return writePortableRootImageFromScan(ctx, input, out, scan, publicationID, kind)
+}
+
+func writePortableRootImageFromScan(ctx context.Context, input io.ReadSeeker, out io.Writer, scan backupScan, publicationID, kind string) error {
+	arch := scan.architecture
 	if !allowedBackupArchitecture(arch) || !publicationIDPattern.MatchString(publicationID) {
 		return ErrNativeUnsupported
 	}
@@ -320,7 +373,7 @@ func writePortableRootImage(ctx context.Context, input io.ReadSeeker, out io.Wri
 	if _, e = tw.Write(meta); e != nil {
 		return e
 	}
-	if _, e = scanPortableRoot(ctx, input, tw, arch, kind); e != nil {
+	if _, e = scanPortableRootPass(ctx, input, tw, arch, kind, &scan); e != nil {
 		return e
 	}
 	if e = tw.Close(); e != nil {
@@ -358,7 +411,7 @@ func (r Reader) PublishPortableRootImage(ctx context.Context, input io.ReadSeeke
 	pr, pw := io.Pipe()
 	done := make(chan error, 1)
 	go func() {
-		e := writePortableRootImage(ctx, input, pw, scan.architecture, publicationID, kind)
+		e := writePortableRootImageFromScan(ctx, input, pw, scan, publicationID, kind)
 		_ = pw.CloseWithError(e)
 		done <- e
 	}()
