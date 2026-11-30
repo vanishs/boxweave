@@ -190,15 +190,13 @@ func scanPortableRoot(ctx context.Context, input io.ReadSeeker, output *tar.Writ
 				}
 				continue
 			}
-			// Incus retains the source image's metadata beside rootfs.
-			// Discard it; the new image receives independently generated metadata.
-			if kind == "instance_backup" && n == "backup/container/metadata.yaml" {
-				if h.Typeflag != tar.TypeReg || h.Size > backupMetadataLimit {
-					return result, archiveFormatError("ARCHIVE_LAYOUT")
-				}
-				continue
-			}
-			if kind == "instance_backup" && (n == "backup/container/templates" || strings.HasPrefix(n, "backup/container/templates/")) {
+			// The native container volume also includes non-rootfs sidecars
+			// (image metadata, templates, runtime state and other Incus-managed
+			// files). The root-only contract does not project these at all.
+			// Dependent volumes/snapshots have separate top-level backup
+			// prefixes and are still rejected. Canonical paths, total archive
+			// budget and the rootfs link graph are checked independently.
+			if kind == "instance_backup" && strings.HasPrefix(n, "backup/container/") {
 				continue
 			}
 			return result, archiveFormatError("ARCHIVE_LAYOUT")
@@ -289,7 +287,7 @@ func scanPortableRoot(ctx context.Context, input io.ReadSeeker, output *tar.Writ
 	if _, e = buffered.Peek(1); !errors.Is(e, io.EOF) {
 		return result, archiveFormatError("ARCHIVE_TRAILER")
 	}
-	if !indexSeen || !rootSeen {
+	if !indexSeen || !rootSeen || seen["rootfs"] != tar.TypeDir {
 		return result, archiveFormatError("ARCHIVE_ARCHITECTURE")
 	}
 	if indexArch == "" {

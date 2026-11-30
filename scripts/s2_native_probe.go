@@ -2172,7 +2172,13 @@ func verifyArchiveWorkflows() {
 			break
 		}
 		check(err == nil, "P4 witness tar header")
-		switch strings.TrimSuffix(header.Name, "/") {
+		member := strings.TrimSuffix(header.Name, "/")
+		// The controlled fixture contains no private user data; report only
+		// outer native volume sidecars, never rootfs names or file contents.
+		if member != "backup/container/rootfs" && !strings.HasPrefix(member, "backup/container/rootfs/") && strings.Count(member, "/") <= 2 {
+			fmt.Printf("PR204_P4_ARCHIVE_OUTER member=%q type=%d\n", member, header.Typeflag)
+		}
+		switch member {
 		case "backup/container/metadata.yaml":
 			hasMetadata = true
 		case "backup/container/rootfs":

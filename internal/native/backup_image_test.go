@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"context"
 	"io"
+	"strings"
 	"testing"
 )
 
@@ -43,6 +44,9 @@ func TestBackupRootImageProjection(t *testing.T) {
 	base := []backupTestEntry{
 		{"backup/index.yaml", "type: container\noptimized: false\nconfig:\n  container:\n    architecture: x86_64\n    config:\n      user.secret: never-forward-this-metadata\n", "", tar.TypeReg},
 		{"backup/container/metadata.yaml", "properties:\n  user.secret: never-forward-this-metadata\n", "", tar.TypeReg},
+		{"backup/container/devices/", "", "", tar.TypeDir},
+		{"backup/container/state/", "", "", tar.TypeDir},
+		{"backup/container/state/ignored", "never-forward-this-metadata", "", tar.TypeReg},
 		{"backup/container/rootfs/", "", "", tar.TypeDir},
 		{"backup/container/rootfs/root/", "", "", tar.TypeDir},
 		{"backup/container/rootfs/root/marker", "root-data", "", tar.TypeReg},
@@ -77,7 +81,7 @@ func TestBackupRootImageProjection(t *testing.T) {
 			t.Fatal(e)
 		}
 		seen[h.Name] = true
-		if bytes.Contains(raw, []byte("never-forward-this-metadata")) || h.Name == "backup/index.yaml" {
+		if bytes.Contains(raw, []byte("never-forward-this-metadata")) || (h.Name != "metadata.yaml" && !strings.HasPrefix(h.Name, "rootfs")) {
 			t.Fatal("source policy metadata forwarded")
 		}
 		if h.Name == "rootfs/root/marker" && string(raw) != "root-data" {
@@ -93,7 +97,7 @@ func TestBackupRootImageProjection(t *testing.T) {
 	for _, bad := range []backupTestEntry{
 		{"backup/container/rootfs/../../outside", "x", "", tar.TypeReg},
 		{"backup/snapshots/snap/rootfs/file", "x", "", tar.TypeReg},
-		{"backup/container/metadata.yaml/child", "x", "", tar.TypeReg},
+		{"backup/independent-volume/volume/marker", "x", "", tar.TypeReg},
 		{"backup/container/rootfs/root/escape", "", "../../outside", tar.TypeLink},
 		{"backup/container/rootfs/root/symlink/child", "x", "", tar.TypeReg},
 		{"backup/container/rootfs/root/marker", "duplicate", "", tar.TypeReg},
