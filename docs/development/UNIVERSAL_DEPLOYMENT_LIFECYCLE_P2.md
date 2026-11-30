@@ -1,6 +1,6 @@
 # P2 — Forward-only upgrade
 
-Status: core P2 installed upgrade passed at 7c058a3; supplemental postactivation interruption verification open. R5 not yet closed.
+Status: core and supplemental postactivation process-interruption acceptance PASS at 94028fc; R5 OPEN for actual host reboot forward repair and remaining interruption boundaries.
 
 P1 exact head 42f42a2 has 6/6 workflows and 29/29 N2 jobs successful. Additional storage-driver work is excluded by the owner. The bounded populated-host retirement and shared-host boot-fault caveats remain recorded; P2 does not claim to close those unrelated lanes.
 
@@ -33,3 +33,7 @@ All six workflows and all 29 N2 jobs passed at source `7c058a313a0381cd8b1bc06ec
 Independent clean nested Box `68604126-514b-4ef1-8bd0-f13afe44f4d6` (pr203-p2-upgrade-lab; owner authorized disposable scope): fresh Ubuntu 24.04.5 / Go 1.26.10 / Incus 7.6, exact same source. Native bootstrap and controller installation (guest exit 0; outer originals `345db503ec50322b55d42ead339728a8`, `a53c50ce09c5e7b1ec7d990c703fc95b`), actual Create and Exec succeeded. Supplemental upgrade preflight refused before any upgrade effect: each installed systemd unit had the same effective LXC-generated `/run/systemd/system/service.d/zzz-lxc-service.conf`, SHA256 `fcbd512cb8212c6f5720f28398f01e85ff96246aebb73e09cf449d2f3aa2c5b0`, outer Exec `9020d02943329d1a9422a12ec092052d` exit 1; observation `4b956caa81b7baee9c0b2dc10013555a` exit 0. The drop-in includes existing environment-wide security settings; no override removal, relaxed validation, or fake hosted-runner identity was attempted. Treat this as demonstrated refusal of an unsupported effective unit environment, not a successful nested upgrade. Existing P1 lab untouched.
 
 Supplemental hosted test now interrupts the *same* original again in STARTING after exact binary and manifest activation, verifies staged bytes/receipt, verifies cancellation refuses, and continues forward while the existing continuous traffic observer remains active. This adds one marker to the existing N2 gate, no new workflow or production hook. The new test has not yet executed; report observed results only. Actual host power interruption across every durable phase and automatic forward repair of a changed uptime witness remain unverified. No downgrade or older-version restore.
+
+## P3 evidence reconciliation
+
+Exact-source 94028fc N2 29/29 and all six workflows passed. The retirement job recorded all six P2 forward markers, including both interruption cuts and 14 successful continuous TCP/UDP samples. See [P3](UNIVERSAL_DEPLOYMENT_LIFECYCLE_P3.md) for exact log identity and residual gaps. Historical pending statements above refer to their original checkpoints.

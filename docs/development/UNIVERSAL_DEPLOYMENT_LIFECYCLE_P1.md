@@ -1,6 +1,6 @@
 # Universal deployment — P1 implementation and acceptance
 
-Status: CORE IMPLEMENTATION DELIVERED; R5 OPEN. Not a release or full P1 PASS.
+Status: CORE IMPLEMENTATION AND HOSTED GATES PASS; R5 OPEN for remaining shared-host boot/foreign-workload scope. Not a release or full P1 PASS.
 PR [#203](https://github.com/vanishs/boxweave/pull/203). P2 not started.
 
 ## R0–R4 implementation
@@ -60,3 +60,7 @@ Focused helper checks: MCP loopback regression 18/18 PASS (3c4532c873bdaeb69b0fe
 ## R5 retirement acceptance contract correction
 
 The independently recovered populated-host ICMP original supports the bounded Peer matrix above. At 81e9264, full quality, S1, S2 crosswalk, nested lifecycle and artifact jobs passed; N2 was 27/29 because two older native tests treated any unrelated default-Project ACL as a mandatory refusal. The revised ordinary and exceptional offline test lanes distinguish a real unclaimed reserved `bw-` ACL from an unrelated ACL. They require the original negative no-effect checks, exact approved owned effect set, preserved foreign Project/ACL snapshots across native retirement, interruption/resume and completed-data purge, and explicit new preservation markers in the existing N2 gate. No product permission, native effect, Guard policy or acceptance oracle is removed. These new assertions are not a PASS until the current native jobs finish. Historical refusal markers now denote the reserved ownership collision, not all operator ACLs. Preserve the live populated lab and prior operation receipts; this is a correction to the existing disposable CI fixture, not a replay of a blocked live operation.
+
+## P3 evidence reconciliation
+
+At 94028fc all six workflows and 29 N2 jobs passed, including corrected ordinary and offline retirement/foreign ACL preservation, real kernel quota and independent S2 Project isolation. See [P3](UNIVERSAL_DEPLOYMENT_LIFECYCLE_P3.md) for exact job receipts and fixture limits. Shared-host boot failure containment is not verified. Historical statements above describe their original checkpoints.

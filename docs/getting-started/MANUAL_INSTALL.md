@@ -35,8 +35,9 @@ Do not add this user to incus-admin or sudo, or use the privileged Incus socket.
 
 The consolidated current source supports one fresh Scoped installation
 contract with Schema 8 and an independent ACL per Box. Shared-ACL
-execution, Legacy installation, adoption, upgrade and rollback are
-unsupported. Use an
+execution, Legacy installation, adoption, historical-schema upgrades and
+version rollback are unsupported. Forward-only upgrade is limited to the new
+explicit baseline described below. Use an
 exact matching verified published Release when available, or an independently
 verified local candidate in an authorized test environment. Historical
 releases require their own matching wrapper and documentation.
@@ -88,7 +89,8 @@ bootstrap; an existing bridge is never resized by controller installation.
 The plan identifies the selected existing root storage pool and driver and
 checks the actual Incus version and required API extensions. A Created pool
 does not prove quota enforcement. The initial certified host baseline remains
-Ubuntu LTS/systemd amd64/arm64; other configurations require evidence. Existing
+Ubuntu LTS/systemd amd64 (arm64 candidate build verified, native arm64 not
+certified); other configurations require evidence. Existing
 compatible Incus does not need a package upgrade for BoxWeave installation.
 The matching release guide governs older builds.
 
@@ -198,7 +200,7 @@ sudo sh uninstall.sh --purge
 
 The erasure plan lists only recognized, reviewed completed retirement archives, closed native preparation journals and the completed audit. It refuses active or unverified native/controller artifacts, nonempty owned Project inventory, unknown archive entries, symlinks and incomplete retirements. If interrupted, repeat the read-only purge plan and approve the same original purge; installation is blocked while the durable purge receipt survives. Do not treat a purge as a way to release outstanding operations or to bypass an installation safety check. It is ordinary file removal, not a guarantee of forensic erasure of disks, snapshots or independent backups.
 
-For RC13, obtain the matching verified RC13 uninstaller for the original legacy retirement. Do not use the RC14 purge wrapper for that initial retirement. Clean up owned Boxes, Peer and Forward via MCP and let native retirement operations settle. A separately staged legacy Peer Root unit or its journals, if present, needs exact local original review; the current generic purge intentionally refuses these residuals rather than deleting an unverified root capability. Retain evidence if the original retirement refuses. Do not substitute the new reader on an old installed binary. Run the new purge only after verified full retirement. No automatic migration, arbitrary native cleanup, removal of Incus itself, dedicated OS account, images or external tunnel is performed. The next Scoped install requires its own fresh native preview and explicit approval; the existing bridge address range is preserved and foreign native projects or customized topology may block admission. The original RC13 Host may still use a /24 bridge rather than the /21 provisioned by a new Incus bootstrap.
+For RC13, obtain the matching verified RC13 uninstaller for the original legacy retirement. Do not use the RC14 purge wrapper for that initial retirement. Clean up owned Boxes, Peer and Forward via MCP and let native retirement operations settle. A separately staged legacy Peer Root unit or its journals, if present, needs exact local original review; the current generic purge intentionally refuses these residuals rather than deleting an unverified root capability. Retain evidence if the original retirement refuses. Do not substitute the new reader on an old installed binary. Run the new purge only after verified full retirement. No automatic migration, arbitrary native cleanup, removal of Incus itself, dedicated OS account, images or external tunnel is performed. The next Scoped install requires its own fresh native preview and explicit approval; the existing bridge address range is preserved and actual foreign-resource scope conflicts or customized topology may block admission. The original RC13 Host may still use a /24 bridge rather than the /21 provisioned by a new Incus bootstrap.
 
 ### Current #191 candidate: maintenance preview and exceptional offline retirement
 
@@ -257,4 +259,4 @@ The new clean-install lineage is `scoped-v2-schema8-forward-v1`. Older prereleas
 
 The local `boxweave upgrade-plan` command is read-only; pass the exact project, candidate path (`-source-binary`) and digest (`-expect-sha256`). Review all blockers and the printed review SHA. The matching `upgrade-apply` also requires `-upgrade-review-sha256` and `-approve-local`. The coordinator fences MCP and local writers, stops only the controller and its Root lifecycle helper, retains the active Guard and Incus, and activates the exact newer binary. Ordinary upgrades have control-plane downtime, not an intended guest restart. Review `upgrade-status -project ...` after interruption; `upgrade-resume` requires the same project, original review SHA and explicit local approval. It resumes the same forward target from the protected staged candidate. Never remove the original receipt or substitute a candidate to make progress. A blocked pre-activation original can be explicitly cancelled with `upgrade-cancel-before-activation` and the same reviewed identity only if no artifact activation has begun. No cancellation returns a replaced version to an older build.
 
-This implementation is under candidate verification; do not infer release readiness. Unsettled originals, unstable or oversized diagnostic captures, unverified effective service overrides or changed native state can block. The current Guard dependency and ordinary upgrade availability are separate contracts.
+This implementation is under candidate verification; do not infer release readiness. Unsettled originals, unstable or oversized diagnostic captures, unverified effective service overrides or changed native state can block. The current Guard dependency and ordinary upgrade availability are separate contracts. A host reboot may change the native continuity witness and block automatic resume; no tested forward repair for that case is provided yet. Preserve the original receipt and seek exact local diagnosis, not a downgrade. See the [integrated candidate evidence](../development/UNIVERSAL_DEPLOYMENT_LIFECYCLE_P3.md).

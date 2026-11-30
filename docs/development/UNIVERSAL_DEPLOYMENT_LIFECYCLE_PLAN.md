@@ -1,6 +1,6 @@
 # Universal Deployment & Lifecycle Management
 
-Status: P0 research/design completed within bounded evidence; P1 core implementation and populated-host installation verified; integrated R5 remains open; P2 implementation in progress; P3 not started.
+Status: P0 complete; P1/P2 core hosted acceptance and supplemental forward interruption PASS at 94028fc; P3 integrated evidence review complete, R5 OPEN (boot containment and reboot forward repair). See the P3 record.
 Source baseline: v1 [0470792](https://github.com/vanishs/boxweave/commit/047079224e6642ef316c795d15bbc1f6ee5d8338), the merged #202 tree.
 This plan is not evidence of implementation, installation or release readiness. Existing runtime contracts remain descriptive until changed and verified by this workstream.
 
@@ -68,4 +68,4 @@ Track code/test revision, native environment, exact candidate build, test lane, 
 
 ## 6. Current work
 
-P0 is closed as research/design; see the [P0 record](UNIVERSAL_DEPLOYMENT_LIFECYCLE_P0.md) for exact probes, findings, selected architecture, limitations and implementation obligations. No live installation/upgrade/reboot/retirement, candidate product mutation, merge or publication was performed by P0. The native lanes for running foreign workloads, guard boot failures, storage drivers and actual forward activation belong to P1/P2, where they can test the implementation rather than repeat baseline-only experiments. P1 implementation and bounded real-native evidence are recorded in the [P1 report](UNIVERSAL_DEPLOYMENT_LIFECYCLE_P1.md). Complete the remaining R5 acceptance before signing off P1. Historical compatibility and version rollback are excluded by owner decision, not open research questions.
+P0 is closed as research/design; see the [P0 record](UNIVERSAL_DEPLOYMENT_LIFECYCLE_P0.md) for exact probes, findings, selected architecture, limitations and implementation obligations. No live installation/upgrade/reboot/retirement, candidate product mutation, merge or publication was performed by P0. The native lanes for running foreign workloads, guard boot failures, storage drivers and actual forward activation belong to P1/P2, where they can test the implementation rather than repeat baseline-only experiments. P1 implementation and bounded real-native evidence are recorded in the [P1 report](UNIVERSAL_DEPLOYMENT_LIFECYCLE_P1.md). See the [P3 integrated evidence and remaining risks](UNIVERSAL_DEPLOYMENT_LIFECYCLE_P3.md) for exact-source results and outstanding R5 lanes. Historical compatibility and version rollback are excluded by owner decision, not open research questions.
