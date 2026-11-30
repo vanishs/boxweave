@@ -35,6 +35,9 @@ SCOPED_SOCKET = Path("/run/boxweave-scoped-lifecycle.sock")
 SCOPED_DRAIN = Path("/var/lib/boxweave-scoped-drain-v1.json")
 SCOPED_FENCE = Path("/var/lib/boxweave-scoped-retirement-v1.json")
 PURGE_FENCE = Path("/var/lib/boxweave-purge-v1.json")
+# A purge receipt contains one fingerprint for every reviewed archive entry.
+# Keep its byte budget separate from the much smaller ordinary manifests.
+PURGE_RECEIPT_CAP = 64 * 1024 * 1024
 SCOPED_LOCK = Path("/run/lock/boxweave-scoped-retirement.lock")
 MAINTENANCE_LOCK = Path("/run/lock/boxweave-v1-maintenance.lock")
 FORWARD_UPGRADE_FENCE = Path("/var/lib/boxweave-forward-upgrade-v1.json")
@@ -1461,8 +1464,10 @@ def scoped_sync_dir(path):
 
 def scoped_write_json(path, value):
     payload = canonical(value) + b"\n"
-    if len(payload) > 1024 * 1024:
-        raise UninstallError("scoped retirement receipt exceeds supported bound")
+    cap = PURGE_RECEIPT_CAP if path == PURGE_FENCE else 1024 * 1024
+    if len(payload) > cap:
+        raise UninstallError("purge receipt exceeds supported bound" if path == PURGE_FENCE else
+                             "scoped retirement receipt exceeds supported bound")
     fd, temp = tempfile.mkstemp(prefix=".scoped-retirement-", dir=path.parent)
     try:
         with os.fdopen(fd, "wb") as out:
@@ -2218,6 +2223,37 @@ def scoped_continue(record):
         return scoped_cleanup(record)
 
 
+def review_summary(review):
+    # Presentation only. Full review, digest and approval checks are unchanged.
+    keys = ("ready", "mode", "status", "phase", "project", "scope",
+            "review_sha256", "host_machine_id_sha256", "retention", "irreversible",
+            "actions", "retained", "blockers", "blocker", "archive",
+            "remaining", "remaining_files", "remaining_directories", "erasure_kind")
+    summary = {key: review[key] for key in keys if key in review}
+    capture = review.get("capture") or {}
+    scope = capture.get("scope") or {}
+    boxes = scope.get("boxes", (review.get("sqlite") or {}).get("boxes"))
+    if isinstance(boxes, list):
+        summary["owned_box_count"] = len(boxes)
+        summary["owned_box_sample"] = [
+            {key: box[key] for key in ("name", "uuid", "box_id") if key in box}
+            if isinstance(box, dict) else box for box in boxes[:12]]
+    for key in ("steps", "completed", "files", "directories"):
+        if isinstance(review.get(key), list):
+            summary[key + "_count"] = len(review[key])
+    if "reviewed_bytes" in review:
+        summary["reviewed_bytes"] = review["reviewed_bytes"]
+    summary["details"] = "Use the same read-only plan command with --details for the full review."
+    return summary
+
+
+def emit_review(args, review):
+    # Preserve machine-readable full JSON for redirected output by default.
+    compact = getattr(args, "summary", False) or (
+        not getattr(args, "details", False) and sys.stdout.isatty())
+    print(json.dumps(review_summary(review) if compact else review, indent=2, sort_keys=True), flush=True)
+
+
 def scoped_main(args, offline=False):
     if os.geteuid() != 0 or sys.platform != "linux":
         raise UninstallError("scoped retirement requires local Linux root")
@@ -2239,7 +2275,7 @@ def scoped_main(args, offline=False):
             if args.retirement_archive or os.path.lexists(SCOPED_FENCE):
                 raise UninstallError("unrecognized drain handoff evidence")
             snapshot = scoped_drain_resume_preview(project, offline=offline)
-            print(json.dumps(snapshot, indent=2, sort_keys=True), flush=True)
+            emit_review(args, snapshot)
             if args.resume_plan:
                 return 0 if snapshot["ready"] else 2
             result = scoped_drain_approve(project, snapshot, resume=True, offline=offline)
@@ -2257,7 +2293,7 @@ def scoped_main(args, offline=False):
                 b == "DRAIN_UNSETTLED_ORIGINALS" or b.startswith("ORIGINAL_UNKNOWN:")
                 for b in snapshot["blockers"])
             if not exceptional:
-                print(json.dumps(snapshot, indent=2, sort_keys=True), flush=True)
+                emit_review(args, snapshot)
                 if args.plan:
                     return 0 if snapshot["ready"] else 2
                 result = scoped_drain_approve(project, snapshot, offline=offline)
@@ -2265,7 +2301,7 @@ def scoped_main(args, offline=False):
                 return 0
     if args.resume_plan or args.resume:
         snapshot = scoped_resume_plan(project, args.retirement_archive, offline=offline)
-        print(json.dumps(snapshot, indent=2, sort_keys=True), flush=True)
+        emit_review(args, snapshot)
         if args.resume_plan:
             return 0
         prompt = ("RESUME SCOPED OFFLINE " if snapshot.get("offline_entry") is True else "RESUME SCOPED ") + project
@@ -2273,7 +2309,7 @@ def scoped_main(args, offline=False):
         if not (args.plan or args.full) or args.retirement_archive:
             raise UninstallError("use --scoped --plan or --scoped --full")
         snapshot = scoped_plan(project, offline=offline, **({"exceptional": True} if exceptional else {}))
-        print(json.dumps(snapshot, indent=2, sort_keys=True), flush=True)
+        emit_review(args, snapshot)
         if args.plan:
             return 0 if snapshot["ready"] else 2
         if not snapshot["ready"]:
@@ -2671,8 +2707,8 @@ def purge_remaining(plan):
 
 def purge_review(project):
     if os.path.lexists(PURGE_FENCE):
-        scoped_private_file(PURGE_FENCE, 1024 * 1024)
-        receipt = read_json(PURGE_FENCE)
+        scoped_private_file(PURGE_FENCE, PURGE_RECEIPT_CAP)
+        receipt = read_json(PURGE_FENCE, PURGE_RECEIPT_CAP)
         plan = receipt["plan"]
         if (receipt.get("schema") not in (1, 2) or receipt.get("review_sha256") != sha(canonical(plan)) or
                 plan.get("host_sha256") != machine_sha() or plan.get("project") != project):
@@ -2685,8 +2721,8 @@ def purge_review(project):
         return receipt
     plan = purge_inventory(project)
     receipt = {"schema": 2, "plan": plan, "review_sha256": sha(canonical(plan))}
-    if len(canonical(receipt)) + 1 > 1024 * 1024:
-        raise UninstallError("purge receipt exceeds supported bound")
+    if len(canonical(receipt)) + 1 > PURGE_RECEIPT_CAP:
+        raise UninstallError("purge receipt exceeds supported bound: %d bytes maximum; preserve originals" % PURGE_RECEIPT_CAP)
     return receipt
 
 
@@ -2722,7 +2758,7 @@ def purge_execute(receipt):
             scoped_sync_dir(parent)
             continue
         purge_mount_boundary()
-        if read_json(PURGE_FENCE) != receipt:
+        if read_json(PURGE_FENCE, PURGE_RECEIPT_CAP) != receipt:
             raise UninstallError("original purge receipt changed")
         parent_proof = plan["directories"].get(str(path.parent))
         if parent_proof and purge_dir_info(path.parent) != parent_proof:
@@ -2741,9 +2777,9 @@ def purge_execute(receipt):
     purge_remaining(plan)
     if any(os.path.lexists(x) for x in purge_order(plan)):
         raise UninstallError("reviewed purge path remains")
-    if read_json(PURGE_FENCE) != receipt:
+    if read_json(PURGE_FENCE, PURGE_RECEIPT_CAP) != receipt:
         raise UninstallError("original purge receipt changed")
-    exact_unlink(PURGE_FENCE, scoped_private_file(PURGE_FENCE, 1024 * 1024))
+    exact_unlink(PURGE_FENCE, scoped_private_file(PURGE_FENCE, PURGE_RECEIPT_CAP))
     scoped_sync_dir(PURGE_FENCE.parent)
 
 
@@ -2758,13 +2794,14 @@ def purge_main(args):
         raise UninstallError("purge is a separate completed-retirement action")
     receipt = purge_review(project)
     plan = receipt["plan"]
-    print(json.dumps({"ready": True, "project": project, "review_sha256": receipt["review_sha256"],
+    emit_review(args, {"ready": True, "project": project, "review_sha256": receipt["review_sha256"],
                       "files": sorted(plan["files"]), "directories": sorted(plan["directories"]),
+                      "reviewed_bytes": sum(proof["size"] for proof in plan["files"].values()),
                       "retained": ["Incus, dedicated OS identity, original native Project/bridge, image cache, external tunnel"],
                       "irreversible": True, "retention": "erase",
                       "remaining_files": sum(os.path.lexists(x) for x in plan["files"]),
                       "remaining_directories": sum(os.path.lexists(x) for x in plan["directories"]),
-                      "erasure_kind": "EXACT_FILE_UNLINK_NOT_STORAGE_SANITIZATION"}, indent=2, sort_keys=True), flush=True)
+                      "erasure_kind": "EXACT_FILE_UNLINK_NOT_STORAGE_SANITIZATION"})
     if args.purge_plan:
         return 0
     prompt = "PURGE " + project
@@ -4257,6 +4294,9 @@ def main(argv=None):
     action.add_argument("--purge", action="store_true", help="permanently erase reviewed completed retirement data; resume same original if interrupted")
     action.add_argument("--resume-plan", action="store_true", help="with --scoped: read-only review of original retirement")
     action.add_argument("--resume", action="store_true", help="with --scoped: terminal-approved continuation of the exact original")
+    display = parser.add_mutually_exclusive_group()
+    display.add_argument("--summary", action="store_true", help="compact operator review, including blockers and effect counts")
+    display.add_argument("--details", action="store_true", help="full exact review JSON (default when output is redirected)")
     parser.add_argument("--scoped", action="store_true", help="explicit full-only Scoped Peer v2 retirement with exact owned Box cleanup")
     parser.add_argument("--retirement-archive", help="exact root-private original retirement archive for resume")
     parser.add_argument("--guided-full-plan", action="store_true",

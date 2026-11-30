@@ -41,3 +41,9 @@ Source review covered native status, storage, image selection, profile and proje
 | Other stopped instance shapes and operational budgets | Require targeted rootfs semantics / measured failure analysis. Do not equate a missing test with incompatibility or remove ownership/path/lifecycle guarantees. |
 
 This is a targeted source audit, not an exhaustive proof across every repository file. No new host mutation, unsupported-storage claim or release acceptance follows. Follow-up acceptance must exercise the candidate on actual Btrfs and dir, and verify the structured project discovery through the real restricted Incus client.
+
+## Maintenance follow-up included by owner request
+
+Issues #205 and #206 are now in this PR. The original completed RC15 retirement and failed purge on the owner Host (5,989 files, 151 directories, 113M) showed a receipt-byte-limit mismatch. The candidate uses a dedicated 64 MiB purge receipt budget consistently at construction, durable write, resume read and final unlink. Other protected-manifest caps, exact archive/host/Project identity, inventory limits and original prefix checks remain unchanged. Regression covers a realistic >1 MiB receipt roundtrip/resume and existing exact cleanup tests; actual large-archive native acceptance and purge throughput still need measurement. This is a finite capacity improvement, not a claim of unlimited archive support.
+
+Scoped and purge operator previews now provide compact terminal summaries (including blockers, review digest, effects/retained scope and counts); full JSON remains available with --details and remains the default for redirected machine output. --summary explicitly selects compact output. Approval and underlying receipts are unchanged. No existing Host archive has been deleted, and an active RC16 install is not eligible for completed-retirement purge.
