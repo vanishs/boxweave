@@ -18,7 +18,7 @@ Use the shared CompatibleIncusVersion baseline (7.5+) and observed exact ready r
 - Storage quota verification: do not infer enforcement from a successful file read; not a compatibility whitelist for these operations.
 - Historical purge 1 MiB receipt bound (#206) and noisy maintenance preview (#205) are separate deferred defects; do not combine destructive maintenance changes with this file candidate.
 
-Acceptance before merge: run focused/full regression and actual restricted installed tests on 7.7/Btrfs (never-started and stopped-again list/stat/read/search, exclusive write with collision and readback, copy/transfer, power/ownership rechecks) and retain 7.7/dir regression. Exercise available supported 7.6 and patch-version candidates without asserting untested backend support. Keep unrelated drivers as eligible for native attempt, not certified. If a native operation fails, preserve original evidence and diagnose the specific backend; no implicit Box start, privilege change or host storage migration. 
+Acceptance before merge: run focused/full regression and actual restricted installed tests on 7.7/Btrfs (never-started and stopped-again list/stat/read/search, exclusive write with collision and readback, copy/transfer, power/ownership rechecks) and retain 7.7/dir regression. Exercise available supported 7.6 and patch-version candidates without asserting untested backend support. Keep unrelated drivers as eligible for native attempt, not certified. If a native operation fails, preserve original evidence and diagnose the specific backend; no implicit Box start, privilege change or host storage migration.
 
 ## Cross-product compatibility audit (follow-up)
 
