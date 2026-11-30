@@ -180,7 +180,47 @@ def main(project, source, first, candidate, target_sha):
                 assert hashlib.sha256(Path(BIN).read_bytes()).hexdigest() == first
                 assert exact_native(project, ids) == native
                 print("P2_FORWARD_PREACTIVATION_INTERRUPTION=PASS", flush=True)
-            result = cli("upgrade-resume", project, "-upgrade-review-sha256", review, "-approve-local")
+            resume = ["-upgrade-review-sha256", review, "-approve-local"]
+            # Cut the same original again, this time after the exact target
+            # binary and manifest have been activated, before final admission.
+            p = subprocess.Popen([BIN, "upgrade-resume", "-project", project, *resume],
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            try:
+                deadline = time.monotonic() + 100
+                while time.monotonic() < deadline:
+                    if p.poll() is not None:
+                        raise AssertionError(("forward resume exited before STARTING cut", p.communicate()))
+                    try:
+                        checkpoint = json.loads(FENCE.read_text())
+                    except FileNotFoundError:
+                        time.sleep(0.005)
+                        continue
+                    if checkpoint["phase"] == "STARTING":
+                        p.kill()
+                        p.communicate(timeout=15)
+                        break
+                    time.sleep(0.005)
+                else:
+                    raise AssertionError("forward postactivation cut not observed")
+                assert p.returncode != 0
+            finally:
+                if p.poll() is None:
+                    p.terminate()
+                    p.communicate(timeout=15)
+            observed = cli("upgrade-status", project)
+            assert observed == checkpoint and observed["phase"] == "STARTING"
+            assert observed["review"]["review_sha256"] == review
+            assert hashlib.sha256(Path(BIN).read_bytes()).hexdigest() == target_sha
+            assert hashlib.sha256(STAGED.read_bytes()).hexdigest() == target_sha
+            manifest = json.loads(Path("/var/lib/boxweave/install-manifest.json").read_text())
+            assert manifest["binary_sha256"] == target_sha
+            assert manifest["version"] == reviewed["target"]["build"]["version"]
+            assert "UPGRADE_ACTIVATION_STARTED" in cli("upgrade-cancel-before-activation", project,
+                                                       *resume, success=False)
+            assert cli("upgrade-status", project) == observed
+            assert exact_native(project, ids) == native and pid("incus.service") == incus_pid
+            print("P2_FORWARD_POSTACTIVATION_INTERRUPTION=PASS", flush=True)
+            result = cli("upgrade-resume", project, *resume)
             assert result["phase"] == "COMPLETE" and result["review"]["review_sha256"] == review
             assert not FENCE.exists() and not STAGED.exists()
             assert hashlib.sha256(Path(BIN).read_bytes()).hexdigest() == target_sha
