@@ -27,8 +27,8 @@ func (s Service) observeEnvironmentRecovery(ctx context.Context, t state.Recover
 	}
 	e := t.Environment
 	switch t.Action {
-	case "image_publish":
-		if e.ImageID != t.ID || t.OwnedState != "OWNED" {
+	case "image_publish", "image_import":
+		if e.ImageID != t.ID || (t.Action == "image_publish" && t.OwnedState != "OWNED") || (t.Action == "image_import" && (t.UUID != "" || t.Incarnation != "")) {
 			return block()
 		}
 		image, err := n.ObservePublishedImage(ctx, t.NativeID, t.ID)

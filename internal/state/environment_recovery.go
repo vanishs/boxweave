@@ -14,7 +14,7 @@ type EnvironmentRecoveryEvidence struct {
 
 func IsEnvironmentRecoveryAction(action string) bool {
 	switch action {
-	case "image_publish", "image_delete", "box_rebuild":
+	case "image_publish", "image_import", "image_delete", "box_rebuild":
 		return true
 	}
 	return false
@@ -30,7 +30,7 @@ func readEnvironmentRecoveryEvidence(ctx context.Context, q credentialRowQuery, 
 		return out, nil
 	}
 	switch t.Action {
-	case "image_publish":
+	case "image_publish", "image_import":
 		out.ImageID = t.ID
 	case "image_delete", "box_rebuild":
 		if in.ImageID != "" {
@@ -77,6 +77,21 @@ func finishEnvironmentRecoveryTx(ctx context.Context, tx *sql.Tx, t RecoveryTarg
 		if err := admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o JOIN operation_resource_claims c ON c.operation_id=o.id WHERE o.layer=? AND o.id<>? AND c.resource_key=? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')`, t.Layer, t.ID, t.Resource); err != nil {
 			return err
 		}
+	} else if t.Action == "image_import" {
+		var in struct {
+			ArtifactID string `json:"import_artifact_id"`
+		}
+		if json.Unmarshal([]byte(t.SafeIntent), &in) != nil || !validHexID(in.ArtifactID) || t.Resource != artifactClaim(in.ArtifactID) || t.UUID != "" || t.Incarnation != "" || t.Environment.ImageID != t.ID || p.Environment.ImageID != t.ID || p.Environment.Policy != "" || p.Environment.CatalogAlias != "" {
+			return ErrResourceLocked
+		}
+		obj, e := readArtifact(ctx, tx, t.Layer, in.ArtifactID)
+		if e != nil || obj.State != "SEALED" {
+			return ErrResourceLocked
+		}
+		if e = admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o JOIN operation_resource_claims c ON c.operation_id=o.id WHERE o.layer=? AND o.id<>? AND c.resource_key=? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')`, t.Layer, t.ID, t.Resource); e != nil {
+			return e
+		}
+		detail = imageEvidencePrefix + t.NativeID + ":" + p.Environment.Fingerprint
 	} else {
 		if t.OwnedState != "OWNED" || t.UUID == "" || t.UUID != t.Incarnation {
 			return ErrResourceLocked

@@ -69,7 +69,16 @@ func (r backupContextReader) Read(b []byte) (int, error) {
 // None of the old instance config, profiles, device definitions or identity
 // is forwarded to the image importer.
 func scanBackupRoot(ctx context.Context, input io.ReadSeeker, output *tar.Writer, expected string) (backupScan, error) {
+	return scanPortableRoot(ctx, input, output, expected, "instance_backup")
+}
+func scanPortableRoot(ctx context.Context, input io.ReadSeeker, output *tar.Writer, expected, kind string) (backupScan, error) {
 	var result backupScan
+	rootPrefix := backupRootPrefix
+	if kind == "image" {
+		rootPrefix = "rootfs"
+	} else if kind != "instance_backup" {
+		return result, ErrNativeUnsupported
+	}
 	if _, e := input.Seek(0, io.SeekStart); e != nil {
 		return result, e
 	}
@@ -104,8 +113,28 @@ func scanBackupRoot(ctx context.Context, input io.ReadSeeker, output *tar.Writer
 		if e != nil {
 			return result, e
 		}
+		if kind == "image" && n == "metadata.yaml" {
+			if indexSeen || h.Typeflag != tar.TypeReg || h.Size > backupMetadataLimit {
+				return result, ErrNativeUnsupported
+			}
+			raw, e := io.ReadAll(io.LimitReader(tr, backupMetadataLimit+1))
+			if e != nil || int64(len(raw)) != h.Size {
+				return result, ErrNativeUnsupported
+			}
+			var m backupArchitecture
+			if yaml.Unmarshal(raw, &m) != nil {
+				return result, ErrNativeUnsupported
+			}
+			indexArch = m.Architecture
+			indexSeen = true
+			continue
+		}
 		switch n {
 		case "backup/index.yaml", "backup/container/backup.yaml":
+			if kind != "instance_backup" {
+				return result, ErrNativeUnsupported
+			}
+
 			if h.Typeflag != tar.TypeReg || h.Size > backupMetadataLimit {
 				return result, ErrNativeUnsupported
 			}
@@ -138,22 +167,22 @@ func scanBackupRoot(ctx context.Context, input io.ReadSeeker, output *tar.Writer
 			}
 			continue
 		}
-		if n != backupRootPrefix && !strings.HasPrefix(n, backupRootPrefix+"/") {
+		if n != rootPrefix && !strings.HasPrefix(n, rootPrefix+"/") {
 			// Non-root metadata is not forwarded. Reject dependent data/optimized
 			// streams rather than silently interpreting a different archive format.
-			if n == "backup" || n == "backup/container" {
+			if kind == "instance_backup" && (n == "backup" || n == "backup/container") {
 				if h.Typeflag != tar.TypeDir {
 					return result, ErrNativeUnsupported
 				}
 				continue
 			}
-			if strings.HasPrefix(n, "backup/container/templates") {
+			if kind == "instance_backup" && (n == "backup/container/templates" || strings.HasPrefix(n, "backup/container/templates/")) {
 				continue
 			}
 			return result, ErrNativeUnsupported
 		}
 		rootSeen = true
-		target := "rootfs" + strings.TrimPrefix(n, backupRootPrefix)
+		target := "rootfs" + strings.TrimPrefix(n, rootPrefix)
 		if _, ok := seen[target]; ok {
 			return result, ErrNativeUnsupported
 		}
@@ -180,10 +209,10 @@ func scanBackupRoot(ctx context.Context, input io.ReadSeeker, output *tar.Writer
 		}
 		if h.Typeflag == tar.TypeLink {
 			link, e := backupCanonical(h.Linkname)
-			if e != nil || !strings.HasPrefix(link, backupRootPrefix+"/") {
+			if e != nil || !strings.HasPrefix(link, rootPrefix+"/") {
 				return result, ErrNativeUnsupported
 			}
-			copyHeader.Linkname = "rootfs" + strings.TrimPrefix(link, backupRootPrefix)
+			copyHeader.Linkname = "rootfs" + strings.TrimPrefix(link, rootPrefix)
 			links[target] = copyHeader.Linkname
 		} else if h.Typeflag == tar.TypeSymlink {
 			if h.Linkname == "" || strings.ContainsRune(h.Linkname, 0) {
@@ -251,12 +280,15 @@ func scanBackupRoot(ctx context.Context, input io.ReadSeeker, output *tar.Writer
 	return result, nil
 }
 func writeBackupRootImage(ctx context.Context, input io.ReadSeeker, out io.Writer, arch, publicationID string) error {
+	return writePortableRootImage(ctx, input, out, arch, publicationID, "instance_backup")
+}
+func writePortableRootImage(ctx context.Context, input io.ReadSeeker, out io.Writer, arch, publicationID, kind string) error {
 	if !allowedBackupArchitecture(arch) || !publicationIDPattern.MatchString(publicationID) {
 		return ErrNativeUnsupported
 	}
 	z := gzip.NewWriter(out)
 	tw := tar.NewWriter(z)
-	meta, e := json.Marshal(map[string]any{"architecture": arch, "creation_date": time.Now().Unix(), "properties": map[string]string{imagePublicationKey: publicationID, "description": "BoxWeave root-only backup import"}})
+	meta, e := json.Marshal(map[string]any{"architecture": arch, "creation_date": time.Now().Unix(), "properties": map[string]string{imagePublicationKey: publicationID, "description": "BoxWeave root-only artifact import"}})
 	if e != nil {
 		return e
 	}
@@ -266,7 +298,7 @@ func writeBackupRootImage(ctx context.Context, input io.ReadSeeker, out io.Write
 	if _, e = tw.Write(meta); e != nil {
 		return e
 	}
-	if _, e = scanBackupRoot(ctx, input, tw, arch); e != nil {
+	if _, e = scanPortableRoot(ctx, input, tw, arch, kind); e != nil {
 		return e
 	}
 	if e = tw.Close(); e != nil {
@@ -275,10 +307,13 @@ func writeBackupRootImage(ctx context.Context, input io.ReadSeeker, out io.Write
 	return z.Close()
 }
 func (r Reader) PublishBackupRootImage(ctx context.Context, input io.ReadSeeker, publicationID string) (string, error) {
+	return r.PublishPortableRootImage(ctx, input, publicationID, "instance_backup")
+}
+func (r Reader) PublishPortableRootImage(ctx context.Context, input io.ReadSeeker, publicationID, kind string) (string, error) {
 	if input == nil || !publicationIDPattern.MatchString(publicationID) {
 		return "", ErrNativeUnsupported
 	}
-	scan, e := scanBackupRoot(ctx, input, nil, "")
+	scan, e := scanPortableRoot(ctx, input, nil, "", kind)
 	if e != nil {
 		return "", e
 	}
@@ -301,7 +336,7 @@ func (r Reader) PublishBackupRootImage(ctx context.Context, input io.ReadSeeker,
 	pr, pw := io.Pipe()
 	done := make(chan error, 1)
 	go func() {
-		e := writeBackupRootImage(ctx, input, pw, scan.architecture, publicationID)
+		e := writePortableRootImage(ctx, input, pw, scan.architecture, publicationID, kind)
 		_ = pw.CloseWithError(e)
 		done <- e
 	}()

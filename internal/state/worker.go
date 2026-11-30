@@ -152,10 +152,14 @@ func (w Worker) Execute(operationID string, effect NativeEffect, verify VerifyEf
 				wantAction, reason = "box_delete", "ATOMIC_DELETE_TERMINAL_UNVERIFIED"
 			case errors.Is(err, ErrVerifiedImageCommitted):
 				wantAction, reason = "image_publish", "ATOMIC_IMAGE_TERMINAL_UNVERIFIED"
+
 			case errors.Is(err, ErrVerifiedForwardCommitted):
 				wantAction, reason = "port_forward_create", "ATOMIC_FORWARD_TERMINAL_UNVERIFIED"
 			}
 			rec, readErr := w.Store.Get(context.Background(), operationID)
+			if errors.Is(err, ErrVerifiedImageCommitted) && readErr == nil && rec.Action == "image_import" {
+				wantAction = "image_import"
+			}
 			if errors.Is(err, ErrVerifiedForwardCommitted) && readErr == nil {
 				wantAction = rec.Action
 				if wantAction != "port_forward_create" && wantAction != "port_forward_delete" {
@@ -164,7 +168,7 @@ func (w Worker) Execute(operationID string, effect NativeEffect, verify VerifyEf
 			}
 			if readErr == nil && rec.Action == wantAction &&
 				rec.State == "SUCCEEDED" && rec.NativeOperationID == nativeID &&
-				(wantAction == "box_exec" || (rec.BoxUUID != "" && rec.Incarnation != "")) {
+				(wantAction == "box_exec" || (wantAction == "image_import" && rec.BoxUUID == "" && rec.Incarnation == "") || (rec.BoxUUID != "" && rec.Incarnation != "")) {
 				return
 			}
 			_ = w.Store.Unknown(context.Background(), operationID, "VERIFYING", reason)

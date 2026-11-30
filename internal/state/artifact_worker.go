@@ -217,7 +217,7 @@ func (s *Store) OpenArtifactForImport(ctx context.Context, project, id, original
 	defer s.artifactMu.Unlock()
 	var count int
 	e := s.db.QueryRowContext(ctx, `SELECT count(*) FROM operations o JOIN operation_resource_claims c ON c.operation_id=o.id
- WHERE o.id=? AND o.layer=? AND o.action='box_create' AND o.state='DISPATCHING' AND o.native_operation_id=''
+ WHERE o.id=? AND o.layer=? AND o.action IN ('box_create','image_import') AND o.state='DISPATCHING' AND o.native_operation_id=''
  AND c.layer=o.layer AND c.resource_key=? AND json_extract(o.safe_intent,'$.import_artifact_id')=?`, original, project, artifactClaim(id), id).Scan(&count)
 	if e != nil || count != 1 {
 		return nil, ErrResourceLocked
@@ -226,7 +226,7 @@ func (s *Store) OpenArtifactForImport(ctx context.Context, project, id, original
 	if e != nil {
 		return nil, e
 	}
-	if a.State != "SEALED" || a.Kind != "instance_backup" {
+	if a.State != "SEALED" || (a.Kind != "instance_backup" && a.Kind != "image") {
 		return nil, ErrState
 	}
 	root, e := s.openArtifactDirectory(false)

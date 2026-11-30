@@ -110,7 +110,42 @@ func TestP4ImportRetiredLineage(t *testing.T) {
 	if e = s.Verified(ctx, dr.ID); e != nil {
 		t.Fatal(e)
 	}
+	imageAdm := base("standalone-image")
+	imageAdm.Action = "image_import"
+	imageAdm.ResourceKey = artifactClaim(a.ID)
+	imageAdm.ResourceKeys = []string{artifactClaim(a.ID)}
+	imageAdm.SafeIntent = []byte(`{"import_artifact_id":"` + a.ID + `"}`)
+	ir, e := s.AdmitScoped(ctx, imageAdm)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = s.Claim(ctx, ir.ID); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.AdmitArtifact(ctx, base("image-delete-blocked"), "artifact_delete", ArtifactIntent{ArtifactID: a.ID}); e == nil {
+		t.Fatal("image consumer did not hold artifact")
+	}
+	fd, e := s.OpenArtifactForImport(ctx, project, a.ID, ir.ID)
+	if e != nil {
+		t.Fatal(e)
+	}
+	fd.Close()
+	const imNative = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+	if e = s.NativeAck(ctx, ir.ID, imNative); e != nil {
+		t.Fatal(e)
+	}
+	if e = s.FinalizePublishedImage(ctx, ir.ID, imNative, strings.Repeat("c", 64)); e != nil {
+		t.Fatal(e)
+	}
+	ii, e := s.OwnedImage(ctx, project, ir.ID)
+	if e != nil || ii.SourceArtifactID != a.ID || ii.SourceBoxID != "" {
+		t.Fatal(ii, e)
+	}
 	runArtifact("artifact-delete", "artifact_delete", ArtifactIntent{ArtifactID: a.ID}, nil)
+	if ii, e = s.OwnedImage(ctx, project, ir.ID); e != nil || ii.SourceArtifactID != a.ID {
+		t.Fatal(ii, e)
+	}
+
 	ledger, e := s.ReadCompleteScopedNetworkAuditLedger(ctx, project, bridge)
 	if e != nil || len(ledger.Retired) != 1 || len(ledger.Boxes) != 3 {
 		t.Fatal(ledger, e)

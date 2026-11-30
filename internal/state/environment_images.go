@@ -49,7 +49,7 @@ const historicalImageSelect = `SELECT o.id,o.layer,
  o.state,o.action,o.native_operation_id,e.safe_detail,` + ownedImageAlias + `
 	FROM operations o JOIN operation_events e ON e.operation_id=o.id
 	WHERE substr(e.safe_detail,1,10)='ENV_IMAGE:'
-	AND ((o.action='image_publish' AND o.state='SUCCEEDED' AND e.state='SUCCEEDED')
+	AND ((o.action IN ('image_publish','image_import') AND o.state='SUCCEEDED' AND e.state='SUCCEEDED')
 	OR (o.action='box_create' AND json_valid(o.safe_intent) AND (COALESCE(json_extract(o.safe_intent,'$.clone_source_id'),'')!='' OR COALESCE(json_extract(o.safe_intent,'$.import_artifact_id'),'')!='') AND e.state='DISPATCHING'))`
 
 const ownedImageSelect = historicalImageSelect + `
@@ -69,8 +69,8 @@ func scanOwnedImage(row interface{ Scan(...any) error }) (OwnedImage, error) {
 	}
 	nativeID, fingerprint, ok := strings.Cut(strings.TrimPrefix(evidence, imageEvidencePrefix), ":")
 	if !ok || !validEnvironmentNativeID(nativeID) || !validImageFingerprint(fingerprint) ||
-		!validHexID(image.ID) || (image.SourceArtifactID == "" && !validActivityBoxID(image.SourceBoxID)) || (image.SourceArtifactID != "" && (!validHexID(image.SourceArtifactID) || image.SourceBoxID != "" || action != "box_create")) ||
-		(action == "image_publish" && originalNative != nativeID) {
+		!validHexID(image.ID) || (image.SourceArtifactID == "" && !validActivityBoxID(image.SourceBoxID)) || (image.SourceArtifactID != "" && (!validHexID(image.SourceArtifactID) || image.SourceBoxID != "" || image.SourceSnapshotID != "" || (action != "box_create" && action != "image_import"))) ||
+		((action == "image_publish" || action == "image_import") && originalNative != nativeID) || (image.SourceSnapshotID != "" && !validHexID(image.SourceSnapshotID)) {
 		return OwnedImage{}, ErrResourceLocked
 	}
 	image.NativeID, image.Fingerprint = nativeID, fingerprint
@@ -195,7 +195,7 @@ func validateEnvironmentAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission
 		CloneSourceName  string `json:"clone_source_name"`
 		Alias            string `json:"alias"`
 	}
-	if a.Action == "box_create" || a.Action == "box_rebuild" || a.Action == "image_publish" || a.Action == "image_delete" || a.Action == "image_alias" {
+	if a.Action == "box_create" || a.Action == "box_rebuild" || a.Action == "image_publish" || a.Action == "image_import" || a.Action == "image_delete" || a.Action == "image_alias" {
 		if err := json.Unmarshal(a.SafeIntent, &in); err != nil {
 			return ErrInvalid
 		}
@@ -259,15 +259,18 @@ func validateEnvironmentAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission
 			return e
 		}
 	}
+	if a.Action == "image_import" && (in.ImportArtifactID == "" || a.BoxUUID != "" || a.Incarnation != "" || a.ResourceKey != artifactClaim(in.ImportArtifactID)) {
+		return ErrInvalid
+	}
 	if in.ImportArtifactID != "" {
-		if a.Action != "box_create" || in.Image != "" || in.ImageID != "" || in.CloneSourceID != "" || in.CloneSourceName != "" || !hasClaim(artifactClaim(in.ImportArtifactID)) {
+		if (a.Action != "box_create" && a.Action != "image_import") || in.Image != "" || in.ImageID != "" || in.CloneSourceID != "" || in.CloneSourceName != "" || !hasClaim(artifactClaim(in.ImportArtifactID)) {
 			return ErrInvalid
 		}
 		obj, e := readArtifact(ctx, tx, a.Layer, in.ImportArtifactID)
 		if e != nil {
 			return e
 		}
-		if obj.Kind != "instance_backup" || obj.State != "SEALED" {
+		if (obj.Kind != "instance_backup" && (a.Action != "image_import" || obj.Kind != "image")) || obj.State != "SEALED" {
 			return ErrState
 		}
 	}
@@ -308,7 +311,7 @@ func (s *Store) FinalizePublishedImage(ctx context.Context, id, nativeID, finger
 	}
 	defer tx.Rollback()
 	now := time.Now().UnixNano()
-	res, err := tx.ExecContext(ctx, "UPDATE operations SET state='SUCCEEDED',error_class='',updated_at=? WHERE id=? AND action='image_publish' AND state='VERIFYING' AND native_operation_id=? AND box_uuid!='' AND box_uuid=incarnation", now, id, nativeID)
+	res, err := tx.ExecContext(ctx, "UPDATE operations SET state='SUCCEEDED',error_class='',updated_at=? WHERE id=? AND state='VERIFYING' AND native_operation_id=? AND ((action='image_publish' AND box_uuid!='' AND box_uuid=incarnation) OR (action='image_import' AND box_uuid='' AND incarnation=''))", now, id, nativeID)
 	if err != nil {
 		return err
 	}

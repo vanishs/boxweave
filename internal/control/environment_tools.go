@@ -32,6 +32,7 @@ type imageListResult struct {
 }
 
 type imageApplyInput struct {
+	ArtifactID string `json:"artifact_id,omitempty"`
 	SnapshotID string `json:"snapshot_id,omitempty"`
 	mutationBase
 	Action      string  `json:"action"`
@@ -54,12 +55,13 @@ type rebuildBoxInput struct {
 }
 
 type environmentImageIntent struct {
-	SnapshotID  string `json:"snapshot_id,omitempty"`
-	SourceBoxID string `json:"source_box_id,omitempty"`
-	ImageID     string `json:"image_id,omitempty"`
-	BoxID       string `json:"box_id,omitempty"`
-	Image       string `json:"image,omitempty"`
-	Alias       string `json:"alias,omitempty"`
+	ImportArtifactID string `json:"import_artifact_id,omitempty"`
+	SnapshotID       string `json:"snapshot_id,omitempty"`
+	SourceBoxID      string `json:"source_box_id,omitempty"`
+	ImageID          string `json:"image_id,omitempty"`
+	BoxID            string `json:"box_id,omitempty"`
+	Image            string `json:"image,omitempty"`
+	Alias            string `json:"alias,omitempty"`
 }
 
 func nativeImageIdentity(i state.OwnedImage) native.OwnedImageIdentity {
@@ -94,7 +96,7 @@ func (s *Service) admitEnvironment(ctx context.Context, req *mcp.CallToolRequest
 
 func (s *Service) registerEnvironmentTools(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{Name: "image_list", Description: "List scoped local catalog aliases or durable owned private images; mode=catalog/owned/detail; detail accepts image_id or controller-local alias. The image_id is the verified publication original ID. No foreign or raw native properties.", Annotations: readToolAnnotations()}, s.listEnvironmentImages)
-	addStrictTool(server, &mcp.Tool{Name: "image_apply", Description: "Publish an exact stopped Box root filesystem or owned snapshot privately (source_box_id, optional snapshot_id), delete an owned image (image_id), or set/clear a controller-local alias (action=alias, image_id, alias; empty alias clears). Publish returns an Operation whose ID becomes the image_id only after verification. Image contents may include guest credentials.", Annotations: mutationAnnotations(true)}, s.applyEnvironmentImage)
+	addStrictTool(server, &mcp.Tool{Name: "image_apply", Description: "Publish an exact stopped Box root filesystem or owned snapshot privately (source_box_id, optional snapshot_id), import a sealed portable image or root-only instance backup artifact (action=import, artifact_id), delete an owned image (image_id), or set/clear a controller-local alias (action=alias, image_id, alias; empty alias clears). Publish returns an Operation whose ID becomes the image_id only after verification. Image contents may include guest credentials.", Annotations: mutationAnnotations(true)}, s.applyEnvironmentImage)
 	addStrictTool(server, &mcp.Tool{Name: "box_clone", Description: "Clone a stopped owned Box root filesystem or an owned snapshot (optional snapshot_id) into a fresh Box with independent identity, network and resource defaults. No attached volumes, snapshots or grants are inherited. The verified private intermediate image is retained under the original Operation ID. Guest filesystem identity and credentials are copied as data, not rewritten. Internet defaults to false.", Annotations: mutationAnnotations(true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in cloneBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
 			in.cloneSourceID = in.SourceBoxID
@@ -166,7 +168,44 @@ func (s *Service) applyEnvironmentImage(ctx context.Context, req *mcp.CallToolRe
 	if err != nil {
 		return nil, state.Receipt{}, err
 	}
+	if in.Action != "import" && in.ArtifactID != "" {
+		return nil, state.Receipt{}, state.ErrInvalid
+	}
 	switch in.Action {
+	case "import":
+		if in.ArtifactID == "" || in.SourceBoxID != "" || in.SnapshotID != "" || in.ImageID != "" || in.Alias != nil {
+			return nil, state.Receipt{}, state.ErrInvalid
+		}
+		r, err := s.admitEnvironment(ctx, req, "image_import", in.IdempotencyKey, "", "artifact:"+in.ArtifactID, in.WorkRef, in.AgentRef, environmentImageIntent{ImportArtifactID: in.ArtifactID}, []string{"artifact:" + in.ArtifactID})
+		if err != nil {
+			return nil, r, err
+		}
+		var nativeID string
+		effect := func(ctx context.Context) (string, error) {
+			obj, e := s.Store.Artifact(ctx, principal.Layer, in.ArtifactID)
+			if e != nil {
+				return "", state.PreDispatchError{Class: "OWNED_ARTIFACT_UNVERIFIED"}
+			}
+			f, e := s.Store.OpenArtifactForImport(ctx, principal.Layer, in.ArtifactID, r.ID)
+			if e != nil {
+				return "", state.PreDispatchError{Class: "OWNED_ARTIFACT_UNVERIFIED"}
+			}
+			defer f.Close()
+			nativeID, e = s.Native.PublishPortableRootImage(ctx, f, r.ID, obj.Kind)
+			return nativeID, preflightNative(e)
+		}
+		verify := func(ctx context.Context) error {
+			identity, e := s.Native.ObservePublishedImage(ctx, nativeID, r.ID)
+			if e != nil {
+				return e
+			}
+			if e = s.Store.FinalizePublishedImage(ctx, r.ID, nativeID, identity.Fingerprint); e != nil {
+				return e
+			}
+			return state.ErrVerifiedImageCommitted
+		}
+		r, err = s.submitNative(r, effect, verify)
+		return &mcp.CallToolResult{}, r, err
 	case "publish":
 		if in.SourceBoxID == "" || in.ImageID != "" || in.Alias != nil {
 			return nil, state.Receipt{}, state.ErrInvalid

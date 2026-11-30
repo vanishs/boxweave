@@ -106,3 +106,39 @@ func TestBackupRootImageProjection(t *testing.T) {
 		t.Fatal("truncated gzip accepted")
 	}
 }
+
+func TestPortableImageArtifactProjection(t *testing.T) {
+	ctx := context.Background()
+	entries := []backupTestEntry{
+		{"metadata.yaml", "architecture: x86_64\nproperties:\n  old-owner: never-forward-this-metadata\n", "", tar.TypeReg},
+		{"rootfs/", "", "", tar.TypeDir},
+		{"rootfs/root/", "", "", tar.TypeDir},
+		{"rootfs/root/marker", "image-root", "", tar.TypeReg},
+	}
+	input := backupTestTar(t, entries)
+	scan, e := scanPortableRoot(ctx, bytes.NewReader(input), nil, "", "image")
+	if e != nil || scan.architecture != "x86_64" {
+		t.Fatal(scan, e)
+	}
+	var out bytes.Buffer
+	if e = writePortableRootImage(ctx, bytes.NewReader(input), &out, scan.architecture, "0123456789abcdef0123456789abcdef", "image"); e != nil {
+		t.Fatal(e)
+	}
+	z, e := gzip.NewReader(&out)
+	if e != nil {
+		t.Fatal(e)
+	}
+	tr := tar.NewReader(z)
+	h, e := tr.Next()
+	if e != nil || h.Name != "metadata.yaml" {
+		t.Fatal(h, e)
+	}
+	b, e := io.ReadAll(tr)
+	if e != nil || bytes.Contains(b, []byte("never-forward-this-metadata")) {
+		t.Fatal("original image metadata leaked", e)
+	}
+	bad := backupTestTar(t, append(entries, backupTestEntry{"templates/evil.tpl", "x", "", tar.TypeReg}))
+	if _, e = scanPortableRoot(ctx, bytes.NewReader(bad), nil, "", "image"); e == nil {
+		t.Fatal("template metadata accepted")
+	}
+}
