@@ -130,7 +130,26 @@ func confinedProjectListArgs(home string) []string {
 	return []string{"-u", "boxweave", "--", "env",
 		"-u", "INCUS_CONF", "-u", "INCUS_CONFIG_DIR", "-u", "XDG_CONFIG_HOME",
 		"HOME=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, ".config"),
-		"incus", "project", "list", "--format", "csv"}
+		"incus", "project", "list", "--format", "json"}
+}
+
+// exactConfinedProjectJSON checks native identities rather than CLI display
+// columns, current-project markers, CSV quoting or line counts.
+func exactConfinedProjectJSON(raw []byte, own string) bool {
+	var projects []struct {
+		Name string `json:"name"`
+	}
+	return own != "" && json.Unmarshal(raw, &projects) == nil &&
+		len(projects) == 1 && projects[0].Name == own
+}
+
+func exactRestrictedProjectJSON(raw []byte, own string) bool {
+	var project struct {
+		Name   string            `json:"name"`
+		Config map[string]string `json:"config"`
+	}
+	return own != "" && json.Unmarshal(raw, &project) == nil &&
+		project.Name == own && project.Config["restricted"] == "true"
 }
 
 // nativeServiceActorReady verifies the service account's exact confined
@@ -164,14 +183,12 @@ func nativeServiceActorReady() error {
 	if u.HomeDir != "/home/boxweave" {
 		return errors.New("unexpected boxweave home directory")
 	}
-	out, err = exec.Command("runuser", confinedProjectListArgs(u.HomeDir)...).CombinedOutput()
-	if err != nil || strings.TrimSpace(string(out)) == "" ||
-		strings.Contains(strings.TrimSpace(string(out)), "\n") ||
-		!strings.HasPrefix(strings.TrimSpace(string(out)), own+" ") {
+	out, err = exec.Command("runuser", confinedProjectListArgs(u.HomeDir)...).Output()
+	if err != nil || !exactConfinedProjectJSON(out, own) {
 		return errors.New("boxweave native project not exclusively confined")
 	}
-	out, err = exec.Command("incus", "project", "show", own).CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "restricted: \"true\"") {
+	out, err = exec.Command("incus", "query", "local:/1.0/projects/"+own).Output()
+	if err != nil || !exactRestrictedProjectJSON(out, own) {
 		return errors.New("service-user native project is not restricted")
 	}
 	return nil

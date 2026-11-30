@@ -1052,6 +1052,51 @@ class FakeHost(unittest.TestCase):
         u.audited_complete(plan["review_sha256"], result)
         return Path(result["retirement_archive"])
 
+    def test_large_purge_receipt_roundtrip_and_resume(self):
+        # Realistic 6,000-entry fingerprint inventory reproduces the former
+        # 1 MiB cap; existing tests exercise actual deletion and prefix checks.
+        files = {str(u.AUDIT): {"sha256": "a" * 64, "size": 12}}
+        for i in range(6000):
+            name = str(u.RETIRED / "retired-12345678" / ("exec-output-%08d-stdout" % i))
+            files[name] = {"sha256": "b" * 64, "device": 123, "inode": i + 1,
+                           "mode": 384, "size": 12}
+        plan = {"schema": 1, "project": "user-1001", "host_sha256": u.machine_sha(),
+                "files": files, "directories": {}, "native_postflight_sha256": "e" * 64}
+        with mock.patch.object(u, "purge_inventory", return_value=plan), \
+                mock.patch.object(u, "purge_remaining") as remaining, \
+                mock.patch.object(u, "purge_prefix") as prefix, \
+                mock.patch.object(u, "scoped_private_file", side_effect=lambda path, cap=None: u.file_fingerprint(path)):
+            receipt = u.purge_review("user-1001")
+            self.assertGreater(len(u.canonical(receipt)), 1024 * 1024)
+            u.scoped_write_json(u.PURGE_FENCE, receipt)
+            self.assertEqual(u.purge_review("user-1001"), receipt)
+            remaining.assert_called_once_with(plan)
+            prefix.assert_called_once_with(plan)
+            with self.assertRaises(u.UninstallError):
+                u.scoped_write_json(u.SCOPED_FENCE, receipt)
+            with mock.patch.object(u, "PURGE_RECEIPT_CAP", 1024):
+                with self.assertRaises(u.UninstallError):
+                    u.scoped_write_json(u.PURGE_FENCE, receipt)
+            self.assertEqual(u.read_json(u.PURGE_FENCE, u.PURGE_RECEIPT_CAP), receipt)
+
+    def test_review_summary_preserves_blockers_and_full_redirected_details(self):
+        review = {"ready": False, "project": "user-1001", "review_sha256": "a" * 64,
+                  "blockers": ["original unavailable"], "files": ["file-%d" % i for i in range(6000)],
+                  "directories": ["archive"], "retained": ["Incus"], "irreversible": True}
+        args = types.SimpleNamespace(summary=True, details=False)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            u.emit_review(args, review)
+        summary = json.loads(out.getvalue())
+        self.assertEqual(summary["blockers"], review["blockers"])
+        self.assertEqual(summary["files_count"], 6000)
+        self.assertNotIn("files", summary)
+        self.assertTrue(summary["irreversible"])
+        for args in (types.SimpleNamespace(summary=False, details=False),
+                     types.SimpleNamespace(summary=False, details=True)):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                u.emit_review(args, review)
+            self.assertEqual(json.loads(out.getvalue()), review)
+
     def test_purge_completed_archive_and_interrupted_prefix(self):
         archive = self.purge_fixture()
         with mock.patch.object(u, "purge_absent"), mock.patch.object(u, "purge_native_empty", return_value="e"*64), \
