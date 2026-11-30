@@ -460,7 +460,7 @@ func (s *Store) LifecyclePinnedNIC(ctx context.Context, id string, box OwnedBox)
 	}
 	defer tx.Rollback()
 	var n int
-	if e = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM operations WHERE id=? AND layer=? AND box_uuid=? AND incarnation=? AND action IN ('box_start','box_stop','box_update','box_rebuild','image_publish') AND state IN ('DISPATCHING','VERIFYING')", id, box.Project, box.UUID, box.Incarnation).Scan(&n); e != nil || n != 1 {
+	if e = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM operations WHERE id=? AND layer=? AND box_uuid=? AND incarnation=? AND action IN ('box_start','box_stop','box_update','box_rebuild','image_publish','volume_attach','volume_detach') AND state IN ('DISPATCHING','VERIFYING')", id, box.Project, box.UUID, box.Incarnation).Scan(&n); e != nil || n != 1 {
 		return nil, ErrResourceLocked
 	}
 	pinned, e := verifyDeletePinned(ctx, tx, box.Project, box.UUID, box.Incarnation)

@@ -113,6 +113,10 @@ func (s *Store) readScopedRetirementLedger(ctx context.Context, project, bridge 
 			return zero, ErrResourceLocked
 		}
 	}
+	var volumes int
+	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM ("+ownedVolumeSelect+" AND o.layer=?)", project).Scan(&volumes); err != nil || volumes != 0 {
+		return zero, ErrResourceLocked
+	}
 	if err = checkScopedRetiredForwardHistory(ctx, tx, project); err != nil {
 		return zero, err
 	}

@@ -35,6 +35,9 @@ func (e PreDispatchError) Error() string { return e.Class }
 // before acknowledging it, and never invent a native operation receipt.
 var ErrNoNativeChange = errors.New("native readback proves no change necessary")
 
+// ErrVolumeSyncAck represents a successful synchronous Incus response, not a no-op.
+var ErrVolumeSyncAck = errors.New("native volume synchronous acknowledgement")
+
 // ErrVerifiedExecCommitted is an internal verifier control result returned
 // ONLY after FinalizeVerifiedExec has committed the original verified native
 // Exec exit/output and SUCCEEDED event in one SQLite transaction. Worker
@@ -65,6 +68,21 @@ func (w Worker) Execute(operationID string, effect NativeEffect, verify VerifyEf
 		return
 	}
 	nativeID, err := effect(ctx)
+	if nativeID == "" && errors.Is(err, ErrVolumeSyncAck) {
+		if e := w.Store.RecordVolumeSyncAck(context.Background(), operationID); e != nil {
+			_ = w.Store.Unknown(context.Background(), operationID, "DISPATCHING", "VOLUME_SYNC_ACK_UNVERIFIED")
+			_ = w.Store.Unknown(context.Background(), operationID, "VERIFYING", "VOLUME_SYNC_ACK_UNVERIFIED")
+			return
+		}
+		if verify(ctx) != nil {
+			_ = w.Store.Unknown(context.Background(), operationID, "VERIFYING", "VOLUME_SYNC_POSTCONDITION_UNVERIFIED")
+			return
+		}
+		if w.Store.Verified(context.Background(), operationID) != nil {
+			_ = w.Store.Unknown(context.Background(), operationID, "VERIFYING", "VOLUME_SYNC_FINAL_RECEIPT_UNVERIFIED")
+		}
+		return
+	}
 	if err != nil {
 		// A native Operation ID contradicts even a typed pre-dispatch claim:
 		// the request may have reached Incus. Preserve the original receipt,
