@@ -16,8 +16,6 @@ For unusually large inputs or a proven input error, consult the actual installed
 ## Direct MCP orchestration
 Use actual tool discovery and exact resource identities. Resolve an uncertain effect through the original Operation before further dependent work. Bound observations, avoid blind replay, and report unavailable capabilities.
 
-For a restart witness, process active and endpoint ready are separate
-observations. Reconnect after the expected readiness observation, with a
-bounded wait, and inspect the original receipt before further mutation.
-Separate the required functional witness from optional destructive cleanup;
-a denied cleanup is not evidence that the completed witness failed.
+If a restarted process is active but its endpoint is unavailable, check
+endpoint readiness before reconnecting. Assess cleanup against the actual
+task's requirements rather than automatically adding it to every witness.

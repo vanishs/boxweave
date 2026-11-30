@@ -21,22 +21,15 @@ Optional helper: `python3 dev/staged_batch.py --help`. Local verification and op
 
 ### Manifest-only delivery
 
-If exact-tree checks already exist or the Agent is using ordinary Git, do
-not repeat them merely to enumerate changed objects. Use
-`python3 dev/staged_batch.py --parent EXACT_PARENT --tree EXACT_TREE --manifest-only`
-(or add `--committed-head EXACT_HEAD` for a clean linear committed range).
-This returns only changed regular-file paths, modes and blob IDs, with
-`verification=NOT_PERFORMED`. Compare the remote base and resulting tree
-using normal authorized Git delivery; the manifest is neither source bytes
-nor a verification or publication receipt. Unsupported entries use the
-ordinary reviewed Git route. Do not use any delivery mode to retry a
-platform-denied action. Existing evidence must match the exact tree.
+Ordinary Git is sufficient. If useful, `python3 dev/staged_batch.py --parent
+PARENT --tree TREE --manifest-only` compares immutable Git objects without
+checking or changing the working tree. Deletions have null SHA; renames
+appear as delete/add. An optional `--committed-head` checks the selected
+commit's tree, not its ancestry. No source bytes, verification, or
+publication authority; normal Git handles cases outside the helper.
 
-For clean-runner checks that depend on installation absence, inspect the
-actual test prerequisites. An installed test lab may correctly refuse a
-clean-install case; preserve that result and rerun the affected checks in a
-suitable clean environment rather than weakening the assertion. Existing
-functional proof remains valid within its observed scope.
+When a test fails, investigate its actual prerequisites (for example,
+an installer test requiring no existing installation).
 
 ## Go failure navigation (candidate)
 Optional helper: `python3 dev/go_failure_index.py --help`. Inspect the first relevant failure and rerun the smallest appropriate regression after a fix.
