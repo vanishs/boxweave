@@ -48,7 +48,7 @@ func TestH4AAuthenticatedSDKNavigation(t *testing.T) {
 	}
 	c, v := connect(admin), connect(viewer)
 	tools, e := c.ListTools(ctx, nil)
-	if e != nil || len(tools.Tools) != 32 {
+	if e != nil || len(tools.Tools) != 34 {
 		t.Fatal(e, tools)
 	}
 	for _, tool := range tools.Tools {

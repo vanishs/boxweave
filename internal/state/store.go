@@ -91,6 +91,7 @@ type Store struct {
 	db                *sql.DB
 	execArchiveDir    string
 	transferCleanupMu sync.Mutex
+	artifactMu        sync.Mutex
 	// auditReadOnly is set only by the validated existing-owner,
 	// SQLite mode=ro / query_only root-side audit constructor.
 	auditReadOnly  bool
@@ -668,6 +669,9 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 		return Receipt{}, err
 	}
 	if err = validateVolumeAdmissionTx(ctx, tx, a, claims); err != nil {
+		return Receipt{}, err
+	}
+	if err = validateArtifactAdmissionTx(ctx, tx, a); err != nil {
 		return Receipt{}, err
 	}
 	// An active peer grant, unknown network address fence or exposed proxy

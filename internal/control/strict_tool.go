@@ -54,6 +54,12 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 		}
 		profile.Enum = []any{"unset", "unchanged", "generated", "unconfined"}
 	}
+	if tool.Name == "artifact_read" {
+		schema.Properties["mode"].Enum = []any{"list", "detail", "read"}
+	}
+	if tool.Name == "artifact_apply" {
+		schema.Properties["action"].Enum = []any{"begin", "chunk", "commit", "abort", "delete"}
+	}
 	if tool.Name == "volume_list" {
 		schema.Properties["mode"].Enum = []any{"list", "detail", "attachments", "usage"}
 	}
