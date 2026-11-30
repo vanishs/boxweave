@@ -146,6 +146,7 @@ func TestOfficialMCPHandshakeAndS2ReadTools(t *testing.T) {
 		gotNames := make(map[string]bool, len(tools.Tools))
 		mutations := map[string]bool{
 			"box_create": true, "box_start": true, "box_stop": true,
+			"image_apply": true, "box_clone": true, "box_rebuild": true,
 			"box_update": true, "box_delete": true, "box_exec": true,
 			"box_file_apply": true, "box_file_transfer": true, "box_peer_set": true, "operation_cancel": true, "operation_recover": true,
 			"port_forward_create": true, "port_forward_delete": true, "box_wait_ready": true,

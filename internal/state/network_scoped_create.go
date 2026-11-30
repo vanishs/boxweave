@@ -35,6 +35,8 @@ type ScopedCreateOriginalProof struct {
 	OriginalID, NativeID string
 	Intent               ScopedCreateIntent
 	Quarantine           VerifiedCreateBinding
+
+	ImageFingerprint string `json:",omitempty"`
 }
 
 // Read the native Create receipt and exact pre-reserved static tuple in one
@@ -79,19 +81,17 @@ func readScopedCreateOriginalTxPhase(ctx context.Context, tx *sql.Tx, id, projec
 	if err != nil || !active {
 		return zero, ErrRevoked
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT resource_key,layer FROM operation_resource_claims WHERE operation_id=?`, id)
-	if err != nil {
-		return zero, err
-	}
-	defer rows.Close()
 	extra := map[string]bool{}
+	fingerprint := ""
 	if intent.ImageID != "" {
 		if intent.Image != "" || intent.CloneSourceID != "" || intent.CloneSourceName != "" {
 			return zero, ErrResourceLocked
 		}
-		if _, err = readOwnedImage(ctx, tx, project, intent.ImageID); err != nil {
-			return zero, err
+		image, e := readOwnedImage(ctx, tx, project, intent.ImageID)
+		if e != nil {
+			return zero, e
 		}
+		fingerprint = image.Fingerprint
 		extra[imageClaim(intent.ImageID)] = true
 	}
 	if intent.CloneSourceID != "" || intent.CloneSourceName != "" {
@@ -106,9 +106,15 @@ func readScopedCreateOriginalTxPhase(ctx context.Context, tx *sql.Tx, id, projec
 		if e != nil || image.SourceBoxID != box.UUID {
 			return zero, ErrResourceLocked
 		}
+		fingerprint = image.Fingerprint
 		extra["box:"+box.Name] = true
 		extra[imageClaim(id)] = true
 	}
+	rows, err := tx.QueryContext(ctx, `SELECT resource_key,layer FROM operation_resource_claims WHERE operation_id=?`, id)
+	if err != nil {
+		return zero, err
+	}
+	defer rows.Close()
 	pin := VerifiedCreateBinding{Bridge: bridge}
 	prefix := "create-pin:" + bridge + ":"
 	seen := map[string]bool{}
@@ -177,7 +183,7 @@ func readScopedCreateOriginalTxPhase(ctx context.Context, tx *sql.Tx, id, projec
 	if _, err = readScopedTerminalPeerPolicyTx(ctx, tx, project, bridge); err != nil {
 		return zero, ErrResourceLocked
 	}
-	return ScopedCreateOriginalProof{OriginalID: id, NativeID: nativeID, Intent: intent, Quarantine: pin}, nil
+	return ScopedCreateOriginalProof{OriginalID: id, NativeID: nativeID, Intent: intent, Quarantine: pin, ImageFingerprint: fingerprint}, nil
 }
 
 // ReadRootScopedCreateOriginal exposes only an exact original on a protected
@@ -252,7 +258,7 @@ func scopedCreateIntentSchema(ctx context.Context, tx *sql.Tx, id string) (int, 
 		return 0, err
 	}
 	var hdr struct {
-		Schema          int             `json:"schema"`
+		Schema int `json:"schema"`
 	}
 	if json.Unmarshal(raw, &hdr) != nil {
 		return 0, ErrInvalid
@@ -271,7 +277,7 @@ func scopedCreateAdmissionBarrier(ctx context.Context, tx *sql.Tx, a Admission) 
 		return nil
 	}
 	var h struct {
-		Schema          int             `json:"schema"`
+		Schema int `json:"schema"`
 	}
 	if json.Unmarshal(a.SafeIntent, &h) != nil || h.Schema != 2 {
 		return nil

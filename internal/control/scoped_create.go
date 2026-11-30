@@ -63,7 +63,9 @@ func (s *Service) admitScopedCreate(ctx context.Context, req *mcp.CallToolReques
 				return id, preflightNative(e)
 			}
 			if e = s.Store.RecordClonePublicationAck(ctx, r.ID, id); e != nil {
-				return "", state.VerificationUncertain{Class: "CLONE_PUBLICATION_ACK_UNVERIFIED"}
+				// Preserve the acknowledged child ID if its event transaction
+				// failed; no target Create was sent.
+				return id, state.VerificationUncertain{Class: "CLONE_PUBLICATION_ACK_UNVERIFIED"}
 			}
 			identity, e := s.Native.ObservePublishedImage(ctx, id, r.ID)
 			if e != nil {

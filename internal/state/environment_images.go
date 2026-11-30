@@ -151,8 +151,12 @@ func validateEnvironmentAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission
 		if !hasClaim(imageClaim(in.ImageID)) {
 			return ErrInvalid
 		}
-		if _, err := readOwnedImage(ctx, tx, a.Layer, in.ImageID); err != nil {
+		image, err := readOwnedImage(ctx, tx, a.Layer, in.ImageID)
+		if err != nil {
 			return err
+		}
+		if image.OriginalState != "SUCCEEDED" && image.OriginalState != "FAILED" {
+			return ErrResourceLocked
 		}
 	}
 	if a.Action == "image_publish" || a.Action == "box_rebuild" {
