@@ -1,6 +1,6 @@
 # v1 environment, persistent volume and observability expansion
 
-Status: design proposal / development PR entry, not an implemented or released contract.
+Status: P0 source/design review completed; P1 can start. Native compatibility probes are pending in the relevant delivery blocks; not an implemented or released contract.
 Baseline: v1 at 086d650d4c9f9d6c8d36b3dde5779ee276100944; Incus Go SDK v7.7.0; MCP Go SDK v1.8.0; 25 public tools; Schema 8.
 
 ## Intent
@@ -22,7 +22,7 @@ If a path is blocked, record the exact operation, error/refusal, evidence, affec
 
 ## Candidate tool catalog
 
-A starting point is 35 public tools (25 existing + 10 new). The number is a proposal to review in P0, not a quota. Prefer separate tools for distinct high-impact workflows and coherent typed mode variants for related actions. Avoid a generic Incus API passthrough.
+P0 working catalog is 37 public tools (25 existing + 12 new), subject to implementation evidence and owner review, not a quota. The two additional tools give independent exported/imported artifacts a discoverable lifecycle after source Box deletion. Prefer separate tools for distinct high-impact workflows and coherent typed mode variants for related actions. Avoid a generic Incus API passthrough.
 
 | New tool | Candidate modes / intent | Native SDK seam |
 |---|---|---|
@@ -36,6 +36,8 @@ A starting point is 35 public tools (25 existing + 10 new). The number is a prop
 | volume_list | list, detail, attachments, usage | GetStoragePoolVolumes, GetStoragePoolVolume, GetStoragePoolVolumeState |
 | volume_apply | create, resize, attach, detach, delete, copy | CreateStoragePoolVolume, UpdateStoragePoolVolume, DeleteStoragePoolVolume, CopyStoragePoolVolume, UpdateInstance |
 | box_log_read | list, instance, console | GetInstanceLogfiles, GetInstanceLogfile, GetInstanceConsoleLog |
+| artifact_read | list, detail, read chunk | managed artifact store, reuse transfer/read core |
+| artifact_apply | begin, chunk, commit, abort, delete | managed artifact store, reuse transfer/admission core |
 
 Candidate extensions to existing tools:
 
@@ -44,11 +46,11 @@ Candidate extensions to existing tools:
 | box_create | select owned image ID / immutable fingerprint alongside existing catalog choice |
 | box_get | bounded typed snapshot/backup lists, metrics, attached volumes; preserve existing detail semantics |
 | box_list | optional bounded metrics summary if efficient |
-| box_file_read / box_file_transfer | explicit managed artifact references for archive transfer, if this fits current transfer semantics; evaluate a dedicated artifact read/transfer interface if it is clearer |
+| box_file_read / box_file_transfer | keep existing public guest-file semantics; extract/reuse bounded transfer primitives for artifact_read/apply rather than treating an archive as a guest file |
 | host_status | scoped resource/capacity and capability summaries |
 | operation_get/list/output_get/cancel/recover, box_activity_get | reuse applicable receipts, evidence, progress and recovery, not a second operation system |
 
-P0 should compare this catalog against a smaller alternative: a typed source variant of box_create for image/clone/import, or separate read tools for large snapshot/backup collections if box_get becomes unwieldy. Select based on schema clarity, agent discoverability, destructive annotations, pagination, and native semantics, not a predetermined count. Use explicit discriminants, bounded fields, stable resource IDs and actionable errors. Keep shared idempotency/work correlation conventions. Check the current Go MCP SDK support for conditional schemas and mode-level semantics; if mixed modes would give misleading tool-level annotations, split or conservatively annotate them.
+P0 compared the 35-tool draft, a smaller unified box_create source design and an explicit 37-tool artifact lifecycle. The working choice is 37: distinct Clone/Import/Rebuild preserve discoverability and source-specific evidence; artifact_read/apply prevent detached archives from becoming unlistable or undeletable and keep guest file contracts clear. Use box_get views for snapshot/backup queries initially; split only if actual response or client behavior warrants it. Select changes based on schema clarity, agent discoverability, destructive annotations, pagination, and native semantics, not a predetermined count. Use explicit discriminants, bounded fields, stable resource IDs and actionable errors. Keep shared idempotency/work correlation conventions. Check the current Go MCP SDK support for conditional schemas and mode-level semantics; if mixed modes would give misleading tool-level annotations, split or conservatively annotate them.
 
 ## Environment workflows
 
@@ -81,7 +83,7 @@ GetInstanceFull already provides some state; evaluate GetInstanceState and GetMe
 
 ## Shared implementation questions
 
-- Resource model: propose independent IDs and lifecycle for image, volume, backup artifact and snapshot references; exact native identity, provenance, dependencies and deletion semantics. Schema 9 is a candidate only. Owner's existing fresh-install policy means no legacy schema migration or BoxWeave version rollback work is requested. Confirm current release/installation contract before editing.
+- Resource model: propose independent IDs and lifecycle for image, volume, backup artifact and snapshot references; exact native identity, provenance, dependencies and deletion semantics. Schema 9 is the P0 working design for the new resource ledger, not yet implemented or owner-approved as a fixed compatibility contract. Owner's existing fresh-install policy means no legacy schema migration or BoxWeave version rollback work is requested. Confirm current release/installation contract before editing.
 - Native capability: use actual installed Incus version, extensions, restricted user Project features, supported SDK behavior and storage driver evidence. SDK presence alone does not prove runtime authorization/support. Prioritize the currently supported dir setup, but accept demonstrated other environments within their actual scope; do not introduce a driver gate merely because a historical experiment failed.
 - Durable effects: reuse existing idempotent admission, tracking/operation IDs, reconciliation, progress and exact poststate checks; native sync responses, remote operation target IDs and direct streams need honest evidence. Unknown original effects are not safe to blindly replay.
 - Resource/operation relationships: handle source/target concurrency and deletion dependencies across Box, snapshot, image, volume and artifact without a parallel control plane.
@@ -93,7 +95,7 @@ Each block can be completed in a coherent run; combine overlapping tasks and adj
 
 | Phase | Outcome |
 |---|---|
-| P0 | Confirm SDK semantics and practical native capabilities; settle tool catalog, resource/schema model and key cross-feature decisions. Small focused native probes where useful. |
+| P0 | Source/design review complete in this document; native 7.7 observations deferred to the affected feature blocks because connected L0 is RC15/7.6/Schema 7. |
 | P1 | Logs and Metrics, including scoped reading and existing-tool integration. |
 | P2 | Image, Clone and Rebuild; share native creation and identity lifecycle. |
 | P3 | Volume lifecycle, attachment and data coverage contract. |
@@ -113,4 +115,97 @@ Use relevant focused unit/contract tests and native experiments, then integrated
 - [Current MCP catalog](../design/MCP_TOOLS.md), [contracts](../design/MCP_TOOL_CONTRACTS.md), [operations](../design/OPERATIONS.md), [network](../design/NETWORK.md).
 - Source seams: internal/native/box.go, box_detail.go, image_source.go; internal/control/box_tools.go, file_transfer_tools.go; existing Scoped create/delete and file transfer state machinery.
 
-The preliminary research inspected tagged SDK definitions and selected product source files. It is not an exhaustive call-site audit or a native acceptance result. Tool names/count, Schema 9, artifact model, driver choices, and phase order are proposals for evidence-driven refinement. Existing canonical product contracts remain unchanged until the approved implementation updates them.
+P0 inspected tagged SDK and server implementations and selected product source files. It is not an exhaustive call-site audit or native acceptance result. Existing canonical product contracts remain unchanged until implementation updates them.
+
+## P0 findings and implementation handoff (2026-11-30)
+
+### Evidence and disposition
+
+Source review: complete for the requested feature families and their key integration seams. Working catalog, resource model, cross-feature data semantics and delivery order selected below. No product code or canonical contracts changed. Connected runtime read-only host_status succeeded (tracking b64facba2f7b8c3426750988f20c97e7): RC15, commit c0ad27a11fd1644e7e9755900c2c9b5421f84c9f, Schema 7, Incus 7.6, project user-1001, managed disks, native ready, seven owned Boxes, storage quota unverified. This is not the v1/7.7 baseline and no new native mutation was attempted. No matching installed candidate or confirmed dedicated 7.7 experiment was established in this turn. Do not turn this observation into a general environment restriction: P1 can proceed; each feature block should use the actual native environment and record its results. No native PASS or CI PASS is claimed.
+
+| Question | Tagged source finding | Practical consequence / first verification |
+|---|---|---|
+| User project image/volume scope | cmd/incus-user/server.go creates features.images=true and features.storage.volumes=true; existing projects may differ | Read actual effective project config and ownership; no global image/volume management needed by default |
+| Managed disks | internal/server/project/permissions.go managed restriction accepts pool-backed non-root disks, checks accessible pool; dependent disks may not borrow another project's volumes | Ordinary custom filesystem volume is plausible without new host-admin API. Test create/attach under actual restricted user. |
+| Clone configuration | client CopyInstance starts with source Writable(); server createFromCopy merges missing source config and device entries even if request maps are non-nil | Merely passing a fresh target config is insufficient to exclude inherited keys/devices. Prefer a verified clean image-based fallback if native copy cannot be safely constrained, with explicit fidelity differences. Compare both using a stopped isolated target; do not start a target with inherited exposure. |
+| Clone dependent volume | createFromCopy validates dependent volume devices and separate target names | Independent volumes use non-dependent disks; no implicit copy/share. Inspect source devices and target actual configuration. |
+| Snapshot restore | instance_put.go rejects DiskOnly+Stateful and calls Restore(source,stateful,diskOnly); LXC driver Restore skips configuration restore when diskOnly | Test actual root data restore and retained UUID, current devices/network/ACL, external volume data, running/stopped behavior. |
+| Rebuild | instance_rebuild.go checks stopped state twice and obtains exclusive lock; root replacement is native | Use stopped target, check actual snapshot conflicts in native path, retain current policy; never silently delete snapshots. |
+| Backup import | CreateInstanceFromBackup supports name/pool/config/device overrides behind extensions; server createFromBackup parses archive and checks project permissions before applying overrides; checks dependent volumes/snapshot permissions | Overrides alone are not a proof of safe import. Inspect manifest, native identity and resulting config; incompatible input should receive a concrete reason, not trigger global policy changes. Test portable own export/import first. |
+| Backup streaming | direct_backup uses a streaming HTTP response and BackupFileRequest writer; normal backup creation has native Operation | Prefer durable native backup then export for first path; evaluate direct stream if it demonstrably simplifies workflow and has honest recovery semantics. |
+| Volume API | CreateStoragePoolVolume/UpdateStoragePoolVolume/DeleteStoragePoolVolume return errors rather than Operation; volume copy returns RemoteOperation; native volume creation authorizes effective storage project | Use existing durable admission and observed poststate for sync effects; never synthesize native operation UUID. For remote operations preserve target operation identity where available. |
+| dir storage | driver_dir_volumes.go implements native create, generic VFS copy, backup unpack and quota setup | Driver source supports candidate routes; actual quota enforcement and free capacity must be measured, not assumed. No need to require ZFS/Btrfs. |
+| Metrics | api_metrics.go selects project but also constructs global/internal and pool metrics; cache duration 8 seconds; permission filter exists | Start with GetInstanceFull/State for scoped sample. Parse allowlisted per-instance metrics only if access and attribution verified; no raw scrape passthrough or claim of instantaneous rates. |
+| MCP schema | internal/control/strict_tool.go infers typed JSON schema and rejects extra properties; Go SDK AddTool uses tool-level annotations | Typed mode field plus validation of allowed/required fields by mode. Advertise mixed mutation tools conservatively; no nested arbitrary config map. |
+
+References:
+- [Incus user project defaults](https://github.com/lxc/incus/blob/v7.7.0/cmd/incus-user/server.go#L218-L236)
+- [Project restrictions](https://github.com/lxc/incus/blob/v7.7.0/internal/server/project/permissions.go#L1018-L1066)
+- [Native copy merging](https://github.com/lxc/incus/blob/v7.7.0/cmd/incusd/instances_post.go#L674-L843)
+- [Native backup import checks](https://github.com/lxc/incus/blob/v7.7.0/cmd/incusd/instances_post.go#L992-L1090)
+- [Native restore](https://github.com/lxc/incus/blob/v7.7.0/cmd/incusd/instance_put.go#L206-L282), [LXC restore implementation](https://github.com/lxc/incus/blob/v7.7.0/internal/server/instance/drivers/driver_lxc.go#L4441-L4600)
+- [Rebuild](https://github.com/lxc/incus/blob/v7.7.0/cmd/incusd/instance_rebuild.go#L145-L198)
+- [Volume authorization](https://github.com/lxc/incus/blob/v7.7.0/cmd/incusd/storage_volumes.go#L877-L897), [dir volume implementation](https://github.com/lxc/incus/blob/v7.7.0/internal/server/storage/drivers/driver_dir_volumes.go)
+- [Metrics handler](https://github.com/lxc/incus/blob/v7.7.0/cmd/incusd/api_metrics.go#L95-L240), [filter](https://github.com/lxc/incus/blob/v7.7.0/cmd/incusd/api_metrics.go#L361-L410)
+- [MCP SDK server](https://github.com/modelcontextprotocol/go-sdk/blob/v1.8.0/mcp/server.go), [strict wrapper](../../internal/control/strict_tool.go), [state store](../../internal/state/store.go)
+
+### P0 working interface contract
+
+The following are working names and minimal fields, not final JSON schema. All admitted mutations reuse idempotency_key, optional work_ref/agent_ref, Tracking ID and durable operation receipt. Read tools retain bounded limits/cursors; resource selectors use exact IDs. Distinct required/allowed fields per mode; no raw native config. Preserve old calls unchanged.
+
+| Tool / mode | Minimum intent fields | Result / behavior |
+|---|---|---|
+| image_list catalog/owned/detail | mode; cursor/limit or image_id | catalog choices vs owned objects; fingerprint, aliases, provenance, availability |
+| image_apply publish | source_box_id, optional snapshot_id, optional alias | owned image ID, pinned fingerprint and operation |
+| image_apply import | artifact_id or approved catalog source, optional alias | owned image ID; do not claim an existing cache object by name alone |
+| image_apply alias/delete | image_id, action-specific alias | alias binding or owned image removal; observe actual poststate |
+| box_clone | source_box_id, optional snapshot_id, name, optional resource overrides/start | new Box UUID and operation; root data, no implicit volumes/network grants |
+| box_snapshot_apply create/delete/restore | box_id, name for create or snapshot_id for existing, optional expiry for create | stable snapshot ref or restore receipt, data coverage |
+| box_rebuild | box_id, image choice | same Box identity on verified native behavior, replaced root data, readiness reobserved |
+| box_backup_apply create | box_id, optional name/expiry | owned native backup ID, actual data coverage |
+| box_backup_apply export/delete | backup_id, export format if supported | export returns independent sealed artifact ID; delete affects native backup only |
+| box_import | artifact_id, name, optional resource overrides/start | new Box UUID, no implicit source identity/authority |
+| volume_list list/detail | cursor/limit or volume_id | filesystem volume identity, observed size/quota/usage and attachments |
+| volume_apply create/copy | name, size if applicable, source_volume_id for copy | new independent volume ID |
+| volume_apply resize/delete | volume_id, size for resize | verified change; no silent data loss |
+| volume_apply attach/detach | volume_id, box_id, mount_path or attachment_id | explicit attachment identity, observed device and state |
+| box_log_read list/instance/console | box_id, mode, log_name if applicable, offset/limit/tail | authorized bounded native log text/bytes, coverage, observed_at, rotation/unavailable indication |
+| artifact_read list/detail/read | cursor/limit or artifact_id, offset/length for data | list independent artifacts, metadata or bounded byte chunk, checksum/EOF |
+| artifact_apply begin/chunk/commit/abort/delete | declared kind, size/checksum for begin; upload ID/offset/data for chunk; upload ID or artifact_id as applicable | durable staging, sealed artifact or verified deletion; same transfer core |
+| box_get views | existing box_id, detail flag preserved; optional typed views/cursors | metrics, snapshots, backups, volumes with independent bounds |
+| box_create extension | existing input or explicit image_id | existing catalog default preserved; immutable owned image selection |
+
+Artifact upload and export create separately managed content with declared kind (image or instance_backup), byte count, digest, provenance and status. Image format may need unified or paired metadata/rootfs artifacts; select after testing actual SDK inputs. Do not use an external URL or local path as an artifact ID. On explicit artifact delete, verify references/active consumers; source Box deletion must not orphan a sealed artifact's ownership. No artifact system needs to be exposed during P1.
+
+### Resource model / Schema 9 working design
+
+Reuse existing owned_boxes, operations, operation_events, operation_resource_claims and transfer infrastructure. Proposed logical records (exact SQL and names may change after implementation review):
+- owned_images: image_id, layer/effective_project, fingerprint, creation original, observed provenance, lifecycle; alias bindings separately when necessary. Deduplication of native fingerprints is not permission to adopt an unrelated image.
+- owned_volumes: volume_id, layer/effective_project, pool, native name/type/location, creation original, native identity witness, lifecycle; stable unique generated native name if SDK has no UUID. Store quota request separately from observed enforcement. Never rely solely on reusable name.
+- volume_attachments: attachment_id, volume_id, Box UUID/incarnation, controlled device name, guest path, read-only flag if supported, original operation, observed lifecycle.
+- owned_snapshots / owned_backups: stable ID, parent Box UUID/incarnation, native name, creation original and native identity witness, actual coverage/expiry/lifecycle. Native records are not interchangeable with exported artifacts.
+- artifacts: independent ID, kind, byte length, digest, managed object key (not public filesystem path), origin resource/operation if known, state, expiry if configured; transfer staging records reference the artifact intent and reuse existing transfer settlement.
+- resource generation: record root-data replacement boundary for restore/rebuild if required to distinguish old file/exec/readiness observations from current data; do not change network Box incarnation for a verified same-identity restore. Old operation evidence remains historical evidence.
+
+Use existing resource claims for source, target, attachment, parent and artifact where concurrent changes conflict. Reserve identities before dispatch, keep original receipts, settle against observed native outcome; synchronous operations may have no native ID. Unknown effects stay visible and recover through applicable existing recovery semantics. Do not implement an all-purpose resource manager before concrete seams warrant it. No old schema migration or BoxWeave software rollback development is planned; verify final product installation policy in integration.
+
+### Cross-feature coverage defaults
+
+| Workflow | Root filesystem | Independent Volume data | Network and identity |
+|---|---|---|---|
+| Publish image | included | excluded | image data only, no Box grants |
+| Clone | copied from selected source | excluded unless future explicit copy workflow | fresh Box identity and scoped binding |
+| Snapshot create/restore | captured/restored | excluded for independent non-dependent mounts; verify | current Box identity/policy retained on disk-only restore |
+| Rebuild | replaced | retained, not reset | same Box identity if verified |
+| Native backup/export | root, with snapshot coverage reported according to flags | excluded by initial independent-volume contract | archive may contain old config; no authority transferred |
+| Import | restored from admitted archive | no implicit dependent/independent volume adoption | fresh identity and policy |
+| Volume detach / Box delete | unchanged or Box removed | preserved independently | only matching attachment removed |
+| Volume delete | unchanged | explicit volume deletion | reject active attachment conflicts |
+
+No blanket guarantee of application consistency for a running source. Initially report actual native consistency semantics and use stopped sources where required or where live behavior is not yet demonstrated; extend when proven. Nested guest software may contain its own controller DB/credentials and machine identity: clone/import is not automatic safe replication of a running nested control plane. Treat that as a documented data/identity issue, not a new requirement that all unrelated nested testing stop.
+
+### Delivery handoff
+
+P0 design review is complete; no owner decision is required to begin independent P1 work. The 37-tool count and Schema 9 are working choices rather than a fixed owner-approved public catalog. Preserve the approved 25-tool current runtime until implementation scope is reviewed. P1 can implement and test scoped log reads and structured metrics without schema or artifact work. P2 compares native copy versus image fallback using safe target configuration and records fidelity; P3 proves independent custom volume lifecycle; P4 builds shared artifact staging plus snapshot/backup/import, and tests restore/import native semantics. If an implementation result suggests a simpler tool count or sequencing, update this document rather than adding policy gates.
+
+Native compatibility tests outstanding: exact 7.7 restricted project/driver with actual candidate, publish/clone/rebuild, disk-only restore and config retention, portable backup/export/import, volume attach/detach/data persistence/quota, log and metric scope. These are feature verification tasks, not a P1 entry barrier. P5 integrates the implemented workflows and reports remaining native/CI evidence. No arbitrary host changes or release are included in P0.
