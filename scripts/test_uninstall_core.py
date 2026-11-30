@@ -127,7 +127,7 @@ class FakeHost(unittest.TestCase):
 
     def test_scoped_sqlite_refuses_old_schema_and_mixed_history(self):
         self.db.parent.chmod(0o700)
-        for version in (5, 6):
+        for version in (5, 6, 7):
             with sqlite3.connect(str(self.db)) as db:
                 db.execute("UPDATE schema_version SET version=?", (version,))
             for cold in (False, True):
@@ -136,13 +136,15 @@ class FakeHost(unittest.TestCase):
                     u.inspect_sqlite(self.db, guided=True, cold=cold, scoped=True)
                 self.assertEqual(self.db.read_bytes(), before)
         with sqlite3.connect(str(self.db)) as db:
-            db.execute("UPDATE schema_version SET version=7")
+            db.execute("UPDATE schema_version SET version=8")
+            db.execute("CREATE TABLE file_transfers(begin_operation_id TEXT,state TEXT,stage_released INTEGER,final_operation_id TEXT)")
+            db.execute("CREATE TABLE file_transfer_ranges(begin_operation_id TEXT,operation_id TEXT,byte_offset INTEGER,byte_length INTEGER,sha256 TEXT,state TEXT)")
         tables = ("network_ipv4_retirements", "network_ipv4_retirement_queue",
                   "network_ipv4_compactions")
         for cold in (False, True):
             before = self.db.read_bytes()
             result = u.inspect_sqlite(self.db, guided=True, cold=cold, scoped=True)
-            self.assertEqual(result["version"], 7)
+            self.assertEqual(result["version"], 8)
             self.assertEqual(result["blockers"], [])
             with self.assertRaisesRegex(u.UninstallError, "SCOPED_LEDGER_REQUIRES_SCOPED_UNINSTALL"):
                 u.inspect_sqlite(self.db, guided=True, cold=cold)

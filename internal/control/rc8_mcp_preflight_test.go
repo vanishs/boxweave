@@ -64,7 +64,7 @@ func TestRC8AgentVisibleSchemasAndSafePreflight(t *testing.T) {
 		tool, field string
 		want        []string
 	}{
-		{"box_file_apply", "mode", []string{"create"}},
+		{"box_file_apply", "mode", []string{"create", "mkdir", "batch_create"}},
 		{"operation_output_get", "stream", []string{"stdout", "stderr"}},
 	} {
 		p := property(tc.tool, tc.field)

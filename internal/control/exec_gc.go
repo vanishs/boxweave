@@ -62,6 +62,9 @@ func (s *Service) execGCLoop(ctx context.Context) {
 		defer cancel()
 		n, err := s.SweepExecRetention(workCtx, time.Now())
 		archived, archiveErr := s.SweepExecArchive(workCtx, time.Now())
+		if e := s.Store.CollectFileTransfers(workCtx, time.Now()); e != nil && ctx.Err() == nil {
+			slog.ErrorContext(ctx, "file_transfer_cleanup_requires_review")
+		}
 		if archiveErr != nil && ctx.Err() == nil {
 			slog.ErrorContext(ctx, "exec_archive_retention_sweep_failed", "error", archiveErr)
 		} else if archived > 0 {

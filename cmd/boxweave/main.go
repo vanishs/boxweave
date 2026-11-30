@@ -485,6 +485,9 @@ func run() error {
 		}
 		// A crash between native DELETE and its verification is NEVER
 		// interpreted as safe to reissue. Audit and hold the exact Box.
+		if err := s.RecoverFileTransfers(ctx); err != nil {
+			return err
+		}
 		if _, err := s.RecoverExecGC(ctx); err != nil {
 			return err
 		}

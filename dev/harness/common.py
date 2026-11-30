@@ -11,6 +11,31 @@ class HarnessError(Exception):
     """Actionable validation error."""
 
 
+def local_error_result(exc):
+    """Describe a caught local helper failure, not a remote admission verdict."""
+    if isinstance(exc, HarnessError):
+        kind = "LOCAL_VALIDATION"
+    elif isinstance(exc, PermissionError):
+        kind = "LOCAL_PERMISSION"
+    elif isinstance(exc, FileNotFoundError):
+        kind = "LOCAL_NOT_FOUND"
+    elif isinstance(exc, FileExistsError):
+        kind = "LOCAL_ALREADY_EXISTS"
+    elif isinstance(exc, UnicodeError):
+        kind = "LOCAL_ENCODING"
+    elif isinstance(exc, OSError):
+        kind = "LOCAL_IO"
+    else:
+        raise TypeError("Unsupported local helper exception")
+    return {
+        "status": "ERROR",
+        "error": str(exc),
+        "error_kind": kind,
+        "error_scope": "LOCAL_BDH",
+        "note": "Local helper failure only; remote admission, platform decisions and effect state are not established.",
+    }
+
+
 def git(root, *args):
     try:
         result = subprocess.run(

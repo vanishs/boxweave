@@ -76,6 +76,8 @@ installation evidence must refuse.
 Missing root readers (ip, bridge, nft and conntrack) require local operator
 review; the wrapper does not install those packages.
 
+**Product behavior versus test-environment guidance:** the current Scoped fresh preparation code (`internal/install/native_fresh_ipv4.go`, `inspectFreshIPv4`) requires exactly `default` and the target Project, with no existing native guests. The error `fresh native project inventory not exclusive` is an actual installer refusal, not a general prohibition on using an existing multi-Project lab for unrelated functional acceptance. Preserve existing resources; do not delete Projects or weaken the check to obtain a successful install. For an actual fresh-install test, use a suitable authorized environment or record the concrete refusal. Broader multi-Project installation support requires separate product design, implementation and verification. Independently passing tests remain valid for what they exercised.
+
 Both install paths verify the installed Scoped manifest, candidate digest,
 identity, active service and restricted Doctor readiness. Interactive
 installation additionally offers optional OAuth continuation and preserves

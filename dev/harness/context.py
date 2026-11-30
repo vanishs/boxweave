@@ -109,7 +109,7 @@ def run(args, root):
             ranked.append((score, item))
     ranked.sort(key=lambda row: (-row[0], row[1]["id"]))
     return {
-        "status": "OBSERVED", "required": ["AGENTS.md", "dev/README.md", "dev/INDEX.md"],
+        "status": "OBSERVED", "required": ["AGENTS.md"],
         "local_guides": sorted(local),
         "assets": items if args.all else [item for _, item in ranked[:args.limit]],
         "note": "Recommendations only; confirm canonical contracts and applicability.",

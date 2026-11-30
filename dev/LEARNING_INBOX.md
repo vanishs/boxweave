@@ -1,38 +1,30 @@
 # Learning inbox
 
-> **Reference only:** Historical candidate and observation registry. It is not an active task queue. Reconsideration and improvement require an explicitly requested scope.
+> **Historical evidence only.** This is not an active task queue, policy or
+> acceptance gate. The entries below retain their original historical context;
+> any dated instruction, status or proposed next action must be evaluated
+> against current facts and authority before reuse.
 
-## Deferred opportunity review (current #193 plan)
+The canonical candidate histories remain under [learning](learning/).
+Do not load the archive for every development task. Review only on explicit
+request or when deliberately investigating a relevant issue within the task.
+Use a scoped query in `learn next`, or explicit `--inbox dev/learning` on
+`start` / `work plan`. Reserve `learn next --all` for an explicitly requested
+archive-wide review.
 
-See the [active BDH plan](../docs/development/BDH_DEVELOPMENT_PLAN.md#find-deferred-opportunities-again)
-for the owner-authorized improvement policy. This is the existing navigation
-entry for later review of observations, linked evidence and deferred work;
-canonical candidate histories remain under [learning](learning/), with
-original work and PR evidence linked from those records. Review current
-revisions rather than relying on historical entries below. For example,
-[L014 revision 39](learning/BDH-L014/00000039.json) retains the latest
-recorded transfer residual; further transfer-specific development is
-currently deferred, with REOPEN preserved.
+Keep original evidence, observed facts, uncertainty and scope separate from
+proposals and current requirements. Follow the
+[learning skill](skills/continuous-learning/SKILL.md) and
+[improvement cycle](skills/harness-improver/SKILL.md).
+Do not reclassify historical errors without evidence, create permanent
+instructions from incident records, or let a review candidate stop unrelated
+product work. Actual platform restrictions, current authorization, unresolved
+original effects and active product acceptance requirements remain applicable.
+Earlier plans, candidate statuses and links are references, not authorization.
+No automatic selection, promotion, new work or mandatory learning disposition
+for ordinary development.
 
-During normal work, capture material facts and defer nonblocking BDH
-improvements. On request, review the current evidence and propose reuse,
-creation, optimization, adjustment, repair or continued deferral. An
-opportunity or review is not authority to select or implement a new BDH
-change. Use the existing commands and durable histories. On request, use:
-
-    python3 dev/bwdev --json learn next dev/learning --all --brief
-
-For a relevant ordinary task, use the existing filters rather than --all.
-The brief view retains audit findings (including nonzero exit), candidate
-identity, original evidence, latest matching observation, recorded cost
-when present and review/reconsideration information. Read the full view
-and learn opportunity before deciding; historical reconsideration is not
-a current decision. Without a checkout, read the linked current records
-through authorized GitHub tools. No separate queue or background scheduler.
-
-Manual bootstrap queue and conventions. An active PR/issue may hold the canonical candidate instead of editing this file; add a link here only when useful for discovery after the task. Do not duplicate the full observation. At each material failure, correction, handoff or completion, check for reusable value. Record one disposition even if no asset is needed.
-
-Candidate fields: stable ID, work ref and source/evidence link, bounded observation, cause (or hypothesis), affected versions/environment, proposed asset or existing asset to update, validation plan, risk/change class, status and next step. Dispositions: candidate, verified, active, deferred, stale, deprecated, rejected, no-new-asset. A verified historical fact is not a verified new procedure. Larger unrelated improvements are separate tasks; no need to block product delivery for them. Use [learning skill](skills/continuous-learning/SKILL.md).
+## Historical observations and candidate references
 
 ### Platform safety refusal observation (deferred; #191)
 
@@ -342,3 +334,46 @@ changed capability and independent utility evidence, no quota probing
 or safety refusal retry. No new product or harness architecture.
 P2 signed in its bounded scope; P3 R0 ready, await explicit stage
 instruction. Inherited H/C04/C01/final C11 and actual RC proof open.
+
+
+## P0 redo — scope-level continuation positive witness (PR #202, 2026-11-28)
+
+Owner explicitly requested the complete independent P0 redo, then a BDH
+improvement review. [Exact P0 report and original evidence](https://github.com/vanishs/boxweave/blob/4566fa59135cfa1173feb34a20577018f40d2acf/docs/development/NATIVE_FILESYSTEM_P0_REDO.md).
+Observed one continuous user task covering dependency reconstruction, contract
+redesign, execution and correction of two contract probes (16 then 18 cases),
+11-package short-race regression, and consolidated Git delivery. While native
+Exec results were pending, independent contract/source/document work advanced.
+Intermediate user-visible reports did not terminate the task. A concrete
+restricted 7.7 witness blocker and pending final-head CI remained explicit.
+No claim of unconditional P0/native acceptance or background Agent execution.
+
+This is a positive ordinary-task witness, not a matched comparison or proof of
+the cause. No reliable total token, platform call-budget, wall-time or
+counterfactual measurements; no claim that the CLI Finish Gate or continuation
+projection was used. Prior premature-end observations and existing optional
+Finish Gate remain relevant. Hypothesis: making the requested whole scope,
+rather than the last completed step, the explicit stopping condition reduces
+avoidable handoffs without requiring a new helper or mandatory ledger.
+
+Owner-invoked disposition: one bounded clarification of the existing
+[Bootstrap](BOOTSTRAP.md), commit 56fa632a7dce65b952487a3c52b6d33ae4f246aa.
+Reuse actual task/roadmap and existing receipts, continue independent authorized
+work during waits or isolated blockers, and review outstanding acceptance items
+before ending. Progress reports are not exits. No new script, task state
+machine, polling rule, mandatory checkpoint, permissions or runtime changes.
+Never bypass a refusal, replay UNKNOWN, enlarge user scope, or count pending
+work as PASS. Stop if no useful authorized progress is possible; report blockers
+and original IDs. The ordinary user may still ask for a narrow task or stop.
+
+Validation: inspect the changed short entry and preserved AGENTS/acceptance
+boundaries; exercise the wording against completed substep with ready work,
+pending CI with independent work, isolated refusal with independent work,
+all remaining work blocked, and completed requested scope. Real effectiveness
+remains unverified after the change. Reconsider using the next naturally
+authorized material P1–P6 tasks: observe premature returns with actionable
+work, extra user continuation prompts, repeated reads/queries and actual
+evidence consumption where observable. Compare like scope, distinguish platform
+limits and genuine blockers; no forced extra logging, test task or automatic
+promotion. Existing optional task continuation/Finish Gate can be reused when
+a structured history already exists; do not create one solely for this rule.

@@ -2,15 +2,15 @@
 import argparse
 
 from . import checkpoint, ci, context, environment, evaluation, learning, profiles, tasks, verification, workflow, work
-from .common import HarnessError, ROOT, emit
+from .common import HarnessError, ROOT, emit, local_error_result
 
 COMMANDS = {
     "work": (work, "Portable task entry and boundary records"),
     "start": (workflow.Start, "Plan or initialize development"),
     "resume": (workflow.Resume, "Review original handoff"),
     "status": (workflow.Status, "Summarize local work and evidence"),
-    "finish": (workflow.Finish, "Review delivery conditions"),
-    "profile": (profiles, "Observe named environment prerequisites"),
+    "finish": (workflow.Finish, "Summarize work or review explicit protocol closure"),
+    "profile": (profiles, "Observe a named environment profile"),
     "ci": (ci, "Review exact-head GitHub run metadata"),
     "eval": (evaluation, "Run deterministic harness behavior cases"),
     "doctor": (environment, "Observe development prerequisites"),
@@ -33,6 +33,6 @@ def main(argv=None):
     try:
         data, code = COMMANDS[args.command][0].run(args, ROOT)
     except (HarnessError, OSError, UnicodeError) as exc:
-        data, code = {"status": "ERROR", "error": str(exc)}, 2
+        data, code = local_error_result(exc), 2
     emit(data, args.json)
     return code

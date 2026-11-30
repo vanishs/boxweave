@@ -108,6 +108,46 @@ def export(root, parent, tree, compact=True):
     return payload
 
 
+def manifest(root, parent, tree, committed_head=None):
+    """Compare immutable Git objects, independent of worktree and index."""
+    parent, tree = sha(parent), sha(tree)
+    base = sha(git(root, "rev-parse", "--verify", parent + "^{tree}").decode().strip())
+    if git(root, "cat-file", "-t", tree).strip() != b"tree":
+        raise BatchError("Expected a tree object")
+    if committed_head:
+        committed_head = sha(committed_head)
+        if git(root, "cat-file", "-t", committed_head).strip() != b"commit":
+            raise BatchError("Expected a commit object")
+        if git(root, "rev-parse", "--verify", committed_head + "^{tree}").decode().strip() != tree:
+            raise BatchError("Selected commit and tree do not match")
+    fields = git(root, "diff", "--raw", "-z", "--no-abbrev", "--no-renames",
+                 "--no-ext-diff", "--no-relative", "--ignore-submodules=none",
+                 base, tree).split(b"\0")
+    if fields[-1] != b"" or (len(fields)-1) % 2:
+        raise BatchError("Malformed Git diff")
+    kinds = {"100644": "blob", "100755": "blob", "120000": "blob", "160000": "commit"}
+    rows = []
+    for meta, raw in zip(fields[:-1:2], fields[1:-1:2]):
+        old_mode, mode, old_id, blob, status = meta.decode("ascii").split()
+        path = raw.decode("utf-8")
+        if status == "D":
+            mode, blob = old_mode[1:], None
+        elif status in ("A", "M", "T"):
+            blob = sha(blob)
+        else:
+            raise BatchError("Unsupported diff record; use ordinary Git")
+        if mode not in kinds:
+            raise BatchError("Unsupported Git entry; use ordinary Git")
+        rows.append(dict(path=path, mode=mode, type=kinds[mode], sha=blob))
+    result = dict(status="MANIFEST_ONLY", parent=parent, base=base, tree=tree,
+                  rows=rows, verification="NOT_PERFORMED", native_ci="NOT_ESTABLISHED")
+    if committed_head:
+        result["local_head"] = committed_head
+    if len(encoded(result)) > MAX_EXPORT:
+        raise BatchError("Manifest output exceeds helper bound; use ordinary Git")
+    return result
+
+
 def framed_export(payload, max_rows=6, max_bytes=65536):
     """Index immutable text frames for caller-selected bounded delivery.
 
@@ -188,8 +228,15 @@ def run(root, parent, tree, directory, packages, registered, timeout, committed_
 
     if not unchanged():
         raise BatchError("Parent or source tree changed")
-    payload = export(root, *expected)
-    checks = commands(root, payload, packages, registered, committed_head)
+    # Source scope is independent of whether the optional text exporter
+    # can represent every changed Git entry.
+    names = git(root, "diff", "--no-renames", "--name-only", "-z",
+                parent, tree).split(b"\0")
+    scope = dict(parent=parent, rows=[dict(path=os.fsdecode(name))
+                                     for name in names if name])
+    if not scope["rows"]:
+        raise BatchError("No staged changes")
+    checks = commands(root, scope, packages, registered, committed_head)
     directory = Path(directory).absolute()
     if directory.is_relative_to(root) or directory.parent.resolve(strict=True) != directory.parent:
         raise BatchError("Use fresh evidence directory outside checkout")
@@ -239,17 +286,26 @@ def run(root, parent, tree, directory, packages, registered, timeout, committed_
     with (directory / "record.json").open("xb") as f:
         os.chmod(f.name, 0o600)
         f.write(encoded(record) + b"\n")
-    if passed:
-        record["export"] = payload
-    return record, 0 if passed else 1
+    if not passed:
+        return record, 1
+    # The exact-tree verification record already exists. A delivery
+    # limitation cannot erase it or turn a passing check into a failure.
+    try:
+        record["export"] = export(root, *expected)
+    except (BatchError, OSError, subprocess.CalledProcessError, UnicodeError) as exc:
+        record["delivery"] = dict(status="UNAVAILABLE", reason=str(exc)[:240])
+        return record, 3
+    return record, 0
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--parent", required=True)
     parser.add_argument("--tree", required=True)
-    parser.add_argument("--committed-head", help="Exact clean local HEAD; parent is observed remote base")
-    parser.add_argument("--evidence", required=True)
+    parser.add_argument("--committed-head", help="Exact commit; verification requires clean linear HEAD, manifest only checks its tree")
+    parser.add_argument("--evidence", help="Fresh evidence directory for checks")
+    parser.add_argument("--manifest-only", action="store_true",
+                        help="Compare exact Git objects without running checks or exporting content")
     parser.add_argument("--go-package", action="append", default=[])
     parser.add_argument("--check", action="append", choices=sorted(CHECKS), default=[])
     parser.add_argument("--timeout", type=int, default=240)
@@ -258,16 +314,31 @@ def main():
     parser.add_argument("--frame-rows", type=int, default=6)
     parser.add_argument("--frame-bytes", type=int, default=65536)
     args = parser.parse_args()
+    if args.manifest_only:
+        if args.evidence or args.go_package or args.check or args.framed_export:
+            parser.error("--manifest-only cannot be combined with verification or content export")
+    elif not args.evidence:
+        parser.error("--evidence is required for verification")
     try:
-        if args.framed_export and not (1 <= args.frame_rows <= 100 and
-                                       1024 <= args.frame_bytes <= MAX_EXPORT):
-            raise BatchError("Invalid delivery frame bounds")
+        if args.manifest_only:
+            print(encoded(manifest(Path.cwd(), args.parent, args.tree,
+                                   args.committed_head)).decode("ascii"))
+            return 0
         root = Path(git(Path.cwd(), "rev-parse", "--show-toplevel").decode().strip()).resolve()
         result, code = run(root, args.parent, args.tree, args.evidence,
                            args.go_package, args.check, args.timeout, args.committed_head)
         if code == 0 and args.framed_export:
             # The existing private record.json retains all verification facts.
-            sys.stdout.buffer.write(framed_export(result["export"], args.frame_rows, args.frame_bytes))
+            try:
+                framed = framed_export(result["export"], args.frame_rows, args.frame_bytes)
+            except BatchError as exc:
+                # Explicit nonzero delivery status; ordinary JSON remains
+                # available to the caller without repeating source checks.
+                result["delivery"] = dict(status="ORDINARY_EXPORT_FALLBACK",
+                                          reason=str(exc)[:240])
+                print(encoded(result).decode("ascii"))
+                return 3
+            sys.stdout.buffer.write(framed)
         else:
             print(encoded(result).decode("ascii"))
         return code

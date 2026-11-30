@@ -13,20 +13,21 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
 )
 
-const SchemaVersion = 7
+const SchemaVersion = 8
 
-// Pre-release schema v6: fresh pilots only; older SQLite schemas are refused.
+// Pre-release schema v8: fresh pilots only; older SQLite schemas are refused.
 // The OAuth slice must be independently staged with a clean pilot database.
 // Both tables and indexes are exact-fingerprinted; old S1 test DBs are refused,
 // never silently migrated, adopted or deleted. Once deployed, schema changes
 // will require reviewed migration and rollback.
-var schemaDDL = []string{
+var schemaDDL = append([]string{
 	"CREATE TABLE schema_version (version INTEGER NOT NULL)",
 	"CREATE TABLE credentials (id TEXT PRIMARY KEY, token_digest TEXT NOT NULL UNIQUE, expires_at INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)",
 	"CREATE TABLE owned_boxes (uuid TEXT PRIMARY KEY, project TEXT NOT NULL, name TEXT NOT NULL, incarnation TEXT NOT NULL, state TEXT NOT NULL, created_at INTEGER NOT NULL, deleted_by_operation_id TEXT NOT NULL DEFAULT '', deleted_at INTEGER NOT NULL DEFAULT 0, UNIQUE(project,name,incarnation))",
@@ -50,9 +51,9 @@ var schemaDDL = []string{
 	"CREATE TABLE network_address_fences (bridge TEXT NOT NULL, family TEXT NOT NULL CHECK(family IN ('ipv4','ipv6')), address TEXT NOT NULL, project TEXT NOT NULL, box_uuid TEXT NOT NULL, incarnation TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('RESERVED','QUARANTINED','RELEASED')), operation_id TEXT NOT NULL DEFAULT '', observed_at INTEGER NOT NULL, PRIMARY KEY(bridge,family,address))",
 	"CREATE TABLE peer_grants (project TEXT NOT NULL, source_uuid TEXT NOT NULL, source_incarnation TEXT NOT NULL, target_uuid TEXT NOT NULL, target_incarnation TEXT NOT NULL, desired INTEGER NOT NULL CHECK(desired IN (0,1)), status TEXT NOT NULL CHECK(status IN ('PENDING','CONFIRMED','UNKNOWN','REVOKED')), source_ipv4 TEXT NOT NULL DEFAULT '', target_ipv4 TEXT NOT NULL DEFAULT '', source_ipv6 TEXT NOT NULL DEFAULT '', target_ipv6 TEXT NOT NULL DEFAULT '', acl_generation TEXT NOT NULL DEFAULT '', operation_id TEXT NOT NULL DEFAULT '', last_verified_operation_id TEXT REFERENCES operations(id), PRIMARY KEY(project,source_uuid,source_incarnation,target_uuid,target_incarnation))",
 	"CREATE TABLE forward_claims (forward_id TEXT PRIMARY KEY, project TEXT NOT NULL, box_uuid TEXT NOT NULL, incarnation TEXT NOT NULL, native_device TEXT NOT NULL, protocol TEXT NOT NULL CHECK(protocol IN ('tcp','udp')), host_bind TEXT NOT NULL, host_port INTEGER NOT NULL CHECK(host_port BETWEEN 1 AND 65535), guest_port INTEGER NOT NULL CHECK(guest_port BETWEEN 1 AND 65535), guest_ip TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('PENDING','CONFIRMED','UNKNOWN','REVOKED')), operation_id TEXT NOT NULL DEFAULT '')",
-}
+}, transferSchemaDDL...)
 
-var schemaIndexes = []string{
+var schemaIndexes = append([]string{
 	"CREATE INDEX operations_layer_time ON operations(layer,created_at,id)",
 	"CREATE INDEX operations_actor_time ON operations(layer,actor_id,created_at,id)",
 	"CREATE INDEX operations_work_time ON operations(layer,work_ref,created_at,id)",
@@ -75,7 +76,7 @@ var schemaIndexes = []string{
 	"CREATE INDEX network_address_fences_owner_state ON network_address_fences(project,box_uuid,state)",
 	"CREATE INDEX peer_grants_target_state ON peer_grants(project,target_uuid,status)",
 	"CREATE UNIQUE INDEX forward_claims_active_listener ON forward_claims(host_bind,protocol,host_port) WHERE state!='REVOKED'",
-}
+}, transferSchemaIndexes...)
 
 var (
 	ErrConflict       = errors.New("idempotency key conflicts with original intent")
@@ -87,8 +88,9 @@ var (
 )
 
 type Store struct {
-	db             *sql.DB
-	execArchiveDir string
+	db                *sql.DB
+	execArchiveDir    string
+	transferCleanupMu sync.Mutex
 	// auditReadOnly is set only by the validated existing-owner,
 	// SQLite mode=ro / query_only root-side audit constructor.
 	auditReadOnly  bool
@@ -128,6 +130,7 @@ type Admission struct {
 	// ResourceKeys are additional typed locks acquired atomically with admission.
 	// Peer operations require both Boxes and the exact shared ACL.
 	ResourceKeys        []string
+	Transfer            *transferOriginal
 	ForwardCreate       *ForwardCreateAdmission
 	ForwardDeleteID     string
 	CleanupDependencies bool // Typed internal Box Delete admission only.
@@ -780,6 +783,9 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 			return Receipt{}, err
 		}
 	}
+	if err = stageTransferAdmissionTx(ctx, tx, a, id); err != nil {
+		return Receipt{}, err
+	}
 	if err = stageForwardAdmission(ctx, tx, a, id); err != nil {
 		return Receipt{}, err
 	}
@@ -816,6 +822,11 @@ func (s *Store) transition(ctx context.Context, id, expected, next, nativeID, er
 	}
 	if n != 1 {
 		return ErrState
+	}
+	if next == "FAILED" || next == "UNKNOWN" {
+		if err := settleTransferTransitionTx(ctx, tx, id, next); err != nil {
+			return err
+		}
 	}
 	if next == "FAILED" {
 		if err := settleForwardNoEffectTx(ctx, tx, id); err != nil {
@@ -861,6 +872,9 @@ func (s *Store) Claim(ctx context.Context, id string) error {
 		return err
 	}
 	if !active {
+		if err := settleTransferTransitionTx(ctx, tx, id, "FAILED"); err != nil {
+			return err
+		}
 		if err := settleForwardNoEffectTx(ctx, tx, id); err != nil {
 			return err
 		}
@@ -956,6 +970,9 @@ func (s *Store) Recover(ctx context.Context) (int64, error) {
 		if _, err = tx.ExecContext(ctx,
 			"UPDATE operations SET state=?,error_class=?,updated_at=? WHERE id=? AND state=?",
 			next, reason, now, item.id, item.state); err != nil {
+			return 0, err
+		}
+		if err := settleTransferTransitionTx(ctx, tx, item.id, next); err != nil {
 			return 0, err
 		}
 		if next == "FAILED" {

@@ -13,11 +13,11 @@ Machine-readable registry for optional `bwdev context` discovery. Select only re
 | Stable ID | Scope / trigger | Canonical asset | Status |
 | --- | --- | --- | --- |
 | rules.entry | Every task | [AGENTS](../AGENTS.md) | Existing |
-| rules.bootstrap | All BoxWeave tasks, checkout or remote | [bootstrap](BOOTSTRAP.md) | Initial |
+| rules.bootstrap | Optional task entry reference | [bootstrap](BOOTSTRAP.md) | Initial |
 | knowledge.remote-entry | No-checkout support, deployment entry | [remote entry](examples/REMOTE_ENTRY.md) | Initial |
 | template.work | Portable task boundary and no-checkout record | [envelope](examples/WORK_ENVELOPE.json) | Initial |
 | knowledge.index | Find architecture, security, MCP, decisions | [docs index](../docs/INDEX.md) | Existing |
-| knowledge.workflow | All development | [workflow](../docs/development/AGENT_WORKFLOW.md) | Existing |
+| knowledge.workflow | Optional focused development workflow | [workflow](../docs/development/AGENT_WORKFLOW.md) | Existing |
 | knowledge.operations | Original Operation, UNKNOWN | [Operations](../docs/design/OPERATIONS.md), [recovery](../docs/process/UNKNOWN_MANUAL_RECOVERY.md) | Existing |
 | knowledge.checkpoint | Resume, interruption | [contract](../docs/development/TASK_CHECKPOINT_CONTRACT.md) | Existing |
 | knowledge.network | Peer, Forward, native networking | [network](../docs/design/NETWORK.md) | Existing |
@@ -26,14 +26,14 @@ Machine-readable registry for optional `bwdev context` discovery. Select only re
 | skill.task-resume | Continue, handoff, dirty work, lost response | [task-resume](skills/task-resume/SKILL.md) | Initial |
 | skill.box-development | Provision/reuse, dependency or environment problem | [box-development](skills/box-development/SKILL.md) | Initial |
 | skill.verification | Testing, CI failure, native evidence | [verification](skills/verification/SKILL.md) | Initial |
-| skill.harness-improver | Evolve Loop, deferred candidate, feedback and bounded improvement | [improver](skills/harness-improver/SKILL.md) | Deprecated |
+| skill.harness-improver | Historical Evolve Loop, deferred candidate and feedback reference | [improver](skills/harness-improver/SKILL.md) | Deprecated |
 | skill.continuous-learning | Failure, correction, stage end, reusable improvement | [continuous-learning](skills/continuous-learning/SKILL.md) | Deprecated |
 | module.install | Edit installer internals | [local guide](../internal/install/AGENTS.md) | Initial |
 | tool.go-failure-index | Run selected Go regressions with compact failure navigation, or index existing logs | [helper](go_failure_index.py), [verification](skills/verification/SKILL.md#go-failure-navigation-candidate) | Candidate; actual #191 reuse, review pending |
 | tool.staged-batch | Staged source verification, bounded export and exact-tree delivery | [helper](staged_batch.py), [verification](skills/verification/SKILL.md#staged-source-batch-candidate) | Candidate; measured reuse pending |
 | tool.transfer-plan | Bounded guest file transfer, MCP chunk upload/copy, payload assembly, SHA256, receipt journal, interruption recovery | [offline planner](transfer_plan.py), [Box skill](skills/box-development/SKILL.md) | Candidate; independent utility pending |
 | tool.bwdev | Universal work entry, start/resume/status/finish, context, task, verify, learn, CI | [CLI](bwdev), [contract](../docs/development/BWDEV_DESIGN.md) | Initial |
-| knowledge.profiles | Task-specific environment prerequisites | [profiles](profiles.json), [box skill](skills/box-development/SKILL.md) | Initial |
+| knowledge.profiles | Optional environment observations | [profiles](profiles.json), [box skill](skills/box-development/SKILL.md) | Initial |
 | tool.context-domains | Deterministic path associations | [domains](context_domains.json) | Initial |
 | verification.eval | Harness behavior and comparative evaluation plan | [eval guide](evals/README.md), [cases](evals/cases.json) | Initial |
 | tool.make | Format, Go/source checks | [Makefile](../Makefile) | Existing |

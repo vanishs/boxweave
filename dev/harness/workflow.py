@@ -12,13 +12,14 @@ def start(args, root):
     environment, code = profiles.observe_profile(root, args.profile)
     selected, _ = context.run(argparse.Namespace(path=args.path, query=args.query,
                                                 limit=8, all=False), root)
-    data = {"status": "REVIEW_REQUIRED" if code else "START_PLAN",
+    data = {"status": "START_PLAN",
+            "environment_review": "REVIEW_RELEVANT_REQUIREMENTS" if code else "OBSERVED",
             "environment": environment, "context": selected,
             "verification": verification.plan(root),
-            "feedback": {"protocol": feedback.PROTOCOL, "next": "Use work begin/boundary/feedback and supply --work-history at finish."},
+            "feedback": {"protocol": feedback.PROTOCOL, "next": "Only if explicitly using the structured work protocol, use work begin/boundary/feedback and supply --work-history at finish."},
             "note": "Read-only start unless explicit task initialization requested. No provisioning or native readiness claim."}
-    inbox = Path(args.inbox) if args.inbox else root / "dev/learning"
-    if inbox.is_dir():
+    inbox = Path(args.inbox) if args.inbox else None
+    if inbox is not None and inbox.is_dir():
         learned, _ = learning.audit(inbox, root)
         relevant = {p for row in selected["assets"] for p in row["paths"]}
         candidates = [row for row in learned["records"] if row["state"] in evolution.OPEN]
@@ -26,22 +27,25 @@ def start(args, root):
             paths=sorted(relevant | set(args.path)), domains=getattr(args, "domain", []),
             signals=getattr(args, "signal", []), review_context=learned["review_context"])
         data["learning"] = {
+            "status": learned["status"],
+            "note": "Historical learning is optional review evidence, never current task authority or a product gate.",
             "pending_count": len(candidates),
             "related": [{key: row.get(key) for key in ("id", "asset", "state", "next_action",
                 "match_reasons", "recorded_work_refs", "reconsider", "opportunity")} for row in related],
             "findings": learned["findings"],
         }
+    elif inbox is None:
+        data["learning"] = {"status": "NOT_REQUESTED", "related": [],
+                            "note": "Historical learning not requested. Current requirements and original receipts still apply."}
     else:
         data["learning"] = {"status": "UNAVAILABLE", "related": [], "note": "Learning inbox unavailable; do not infer no reusable findings."}
     if args.spec or args.history:
         if not args.spec or not args.history:
             raise HarnessError("Supply both --spec and --history for task initialization")
-        if code:
-            data["task"] = "NOT_INITIALIZED: environment review required"
-        else:
-            data["task"], _ = tasks.run(argparse.Namespace(action="init", directory=args.history,
-                                                        spec=args.spec), root)
-    return data, code
+        data["task"], task_code = tasks.run(argparse.Namespace(action="init", directory=args.history,
+                                                               spec=args.spec), root)
+        return data, task_code
+    return data, 0
 
 
 def finish_gate(ready, working, pending_output, operations_reviewed, issues):
@@ -58,12 +62,20 @@ def summary(args, root, finishing=False):
                                           expect_work_ref=getattr(args, "expect_work_ref", None)), root)
     source = observe(root)
     issues = []
+    omissions = []
+    work_history = getattr(args, "work_history", None)
+    structured = bool(work_history or args.learning_disposition or
+                      getattr(args, "related_candidate", []))
+    # Missing optional artifacts limit the summary, not the actual work.
+    # Explicit structured protocol closure retains its own evidence rules.
+    missing = issues if finishing and structured else omissions
     if not source["commit"] or source["worktree"] != "clean":
         issues.append("Current source is not an observed clean HEAD")
     if data["source"] != source:
         issues.append("Task revision source differs; reconcile before continuing")
     result = {"work_ref": data["work_ref"], "source": source, "task_revision": data["revision"],
               "tasks": data["tasks"], "ready": data["ready"], "issues": issues,
+              "not_supplied": omissions,
               "continuation": data["continuation"]}
     if args.checkpoint:
         cp = checkpoint.read_checkpoint(args.checkpoint)
@@ -75,8 +87,8 @@ def summary(args, root, finishing=False):
             argparse.Namespace(action="check", file=args.checkpoint), root)
         if code:
             issues.append("Checkpoint needs independent review")
-    elif finishing:
-        issues.append("No checkpoint supplied")
+    else:
+        missing.append("No checkpoint supplied")
     result["local_evidence"] = []
     for path in args.evidence:
         item, code = verification.inspect(root, path)
@@ -84,15 +96,14 @@ def summary(args, root, finishing=False):
         if code or item["result"] != "PASS":
             issues.append("Local evidence needs review: " + path)
     if finishing and not args.evidence:
-        issues.append("No local evidence supplied")
+        missing.append("No local evidence supplied")
     if args.inbox:
         audit, code = learning.audit(Path(args.inbox), root)
-        result["learning"] = {"records": [{"id": row["id"], "state": row["state"], "work_ref": row["work_ref"],
+        result["learning"] = {"status": audit.get("status", "UNKNOWN"), "records": [{"id": row["id"], "state": row["state"], "work_ref": row["work_ref"],
                                           "observed_work_refs": sorted({row["work_ref"], *(item["work_ref"] for item in row.get("observations", []))})}
                                          for row in audit["records"]], "findings": audit["findings"]}
-        if code:
+        if code and structured:
             issues.append("Learning audit needs review")
-    work_history = getattr(args, "work_history", None)
     disposition_text = args.learning_disposition or ""
     if work_history:
         envelope = work.read_history(work_history)
@@ -120,7 +131,7 @@ def summary(args, root, finishing=False):
         if args.learning_disposition or getattr(args, "related_candidate", []):
             issues.append("Use the structured work history instead of legacy learning flags")
     elif finishing:
-        issues.append("No structured work feedback history supplied")
+        missing.append("No structured work feedback history supplied")
     if finishing:
         if any(row["state"] != "RECORDED" for row in data["tasks"]):
             issues.append("Task history contains unfinished work")
@@ -134,7 +145,7 @@ def summary(args, root, finishing=False):
             key = disposition.split(":", 1)[1].strip()
             if not args.inbox or not any(row["id"] == key and data["work_ref"] in row["observed_work_refs"] for row in result.get("learning", {}).get("records", [])):
                 issues.append("Learning candidate is not present in supplied inbox")
-        else:
+        elif structured:
             issues.append("Missing learning disposition (candidate:ID or no-new-asset:REASON)")
         related = getattr(args, "related_candidate", [])
         if len(set(related)) != len(related) or any(not any(row["id"] == key and
@@ -144,9 +155,9 @@ def summary(args, root, finishing=False):
         result["related_candidates"] = related
         result["learning_disposition"] = disposition_text or None
         if not args.ci_snapshot:
-            issues.append("No exact-head CI snapshot supplied")
+            missing.append("No exact-head CI snapshot supplied")
         if not args.repo or not args.pr or not args.base_sha:
-            issues.append("Missing explicit repository, PR and base SHA for delivery review")
+            missing.append("Missing explicit repository, PR and base SHA for delivery review")
     if args.ci_snapshot:
         if not args.repo or not source["commit"]:
             raise HarnessError("CI snapshot requires repository and observed SHA")
@@ -161,24 +172,31 @@ def summary(args, root, finishing=False):
         reviewed = getattr(args, "operations_reviewed", False)
         working = [row["id"] for row in data["tasks"] if row["state"] == "WORKING"]
         if not reviewed:
-            issues.append("Original Operation/output review not reported")
+            review_notes = issues if (structured or pending or
+                                      (args.checkpoint and cp["original_operations"])) else omissions
+            review_notes.append("Original Operation/output review not reported")
         if pending:
             issues.append("Unconsumed required Operation output: " + ", ".join(pending))
+        decision = finish_gate(data["ready"], working, pending, reviewed or not structured, issues)
+        if not structured and decision == "HANDOFF_READY":
+            decision = "SUMMARY_ONLY"
         result["finish_gate"] = {
-            "decision": finish_gate(data["ready"], working, pending, reviewed, issues),
+            "decision": decision,
             "ready": data["ready"], "working": working, "pending_output": pending,
             "operation_review": "CALLER_REPORTED" if reviewed else "NOT_REPORTED",
-            "note": "Continue safe ready work or resolve original evidence; otherwise record the concrete blocker and next action. No remote proof or authority granted.",
+            "note": "Continue independent authorized ready work. Resolve pending original evidence before dependent work; report remaining blockers and next safe actions. No remote proof or authority granted.",
         }
     result["status"] = "REVIEW_REQUIRED" if issues else "HANDOFF_SUMMARY"
-    result["note"] = ("Advisory observations only. Caller must independently verify authority, "
-                      "native state, CI jobs/base and learning disposition. Never grants merge permission.")
+    result["note"] = ("Advisory observations only; no product acceptance or merge permission. "
+                      "Verify applicable authority, native state and CI independently. "
+                      "Learning disposition applies to explicit structured protocol closure only.")
     lines = ["## BDH handoff", "Work ref: " + data["work_ref"],
              "Source: " + str(source["commit"]), "Task revision: " + str(data["revision"]),
              "Ready: " + (", ".join(data["ready"]) or "none"),
              "Review issues: " + ("; ".join(issues) or "none reported by local observations"),
              "Learning: " + (disposition_text or "not supplied"),
              "Structured feedback: " + result.get("feedback", {}).get("status", "NOT_SUPPLIED"),
+             "Not supplied: " + ("; ".join(omissions) or "none"),
              "Independent review and existing gates remain required."]
     result["pr_summary"] = "\n".join(lines)
     if args.export:
@@ -194,7 +212,7 @@ def register_start(parser):
     parser.add_argument("--profile", default="development")
     parser.add_argument("--path", action="append", default=[])
     parser.add_argument("--query", default="")
-    parser.add_argument("--inbox", help="Optional explicit learning history; defaults to dev/learning")
+    parser.add_argument("--inbox", help="Explicit historical learning review; omitted by default")
     parser.add_argument("--domain", action="append", default=[])
     parser.add_argument("--signal", action="append", default=[])
     parser.add_argument("--spec")
@@ -232,8 +250,6 @@ class Resume:
 
     @staticmethod
     def run(args, root):
-        if not args.checkpoint:
-            raise HarnessError("Resume requires an explicit checkpoint")
         return summary(args, root)
 
 

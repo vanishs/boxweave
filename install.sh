@@ -384,7 +384,7 @@ def doctor_postflight(command):
                 # identity, wrong schema or foreign ledger is not retried.
                 retry = (i.get("candidate") == "SCOPED_V2" and i.get("mode") in ("SCOPED_V2", "UNVERIFIED")
                          and i.get("manifest") == i.get("installed_identity") == "VERIFIED"
-                         and report.get("schema_version") == 7 and d["database"].get("state") == "OBSERVED"
+                         and report.get("schema_version") == 8 and d["database"].get("state") == "OBSERVED"
                          and isinstance(d.get("ledger"), dict) and d["ledger"].get("foreign_rows", 0) == 0
                          and i.get("service_unit") == "ACTIVE"
                          and d["mcp"].get("reason") in ("LOCAL_MCP_UNAVAILABLE", "CONTROLLER_RUNTIME_UNVERIFIED"))

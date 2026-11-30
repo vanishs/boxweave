@@ -11,7 +11,9 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/pkg/sftp"
 )
@@ -95,9 +97,13 @@ func guestFileType(info os.FileInfo) string {
 // absent only when the subsequent request uses O_CREAT|O_EXCL. This is scoped
 // to trusted supervised guests; SFTP v3 does not offer openat2/RESOLVE_BENEATH
 // and cannot promise adversarial concurrent parent-directory rename safety.
-func verifyGuestComponents(c *sftp.Client, p string, finalType string, allowMissing bool) error {
+type guestLstatClient interface {
+	Lstat(string) (os.FileInfo, error)
+}
+
+func inspectGuestComponents(c guestLstatClient, p string, finalType string, allowMissing bool) (os.FileInfo, error) {
 	if !SafeGuestFilePath(p) {
-		return ErrNativeUnsupported
+		return nil, ErrNativeUnsupported
 	}
 	parts := strings.Split(strings.TrimPrefix(p, "/"), "/")
 	segment := ""
@@ -107,26 +113,35 @@ func verifyGuestComponents(c *sftp.Client, p string, finalType string, allowMiss
 		last := i == len(parts)-1
 		if err != nil {
 			if last && allowMissing && errors.Is(err, os.ErrNotExist) {
-				return nil
+				return nil, nil
 			}
-			return err
+			return nil, err
+		}
+		if info == nil {
+			return nil, ErrUnverified
 		}
 		if !last {
 			if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 				// Keep the native safety class for callers while telling an
 				// Agent which guest-path precondition failed. No host path leaks.
-				return fmt.Errorf("UNSAFE_GUEST_PATH_COMPONENT: symlink or non-directory ancestor refused: %w", ErrNativeUnsupported)
+				return nil, fmt.Errorf("UNSAFE_GUEST_PATH_COMPONENT: symlink or non-directory ancestor refused: %w", ErrNativeUnsupported)
 			}
 			continue
 		}
 		if allowMissing {
-			return ErrGuestFileExists
+			return nil, ErrGuestFileExists
 		}
-		if guestFileType(info) != finalType {
-			return fmt.Errorf("UNSAFE_GUEST_FILE_TYPE: symlink or non-regular guest object refused: %w", ErrNativeUnsupported)
+		if finalType != "metadata" && guestFileType(info) != finalType {
+			return nil, fmt.Errorf("UNSAFE_GUEST_FILE_TYPE: symlink or non-regular guest object refused: %w", ErrNativeUnsupported)
 		}
+		return info, nil
 	}
-	return nil
+	return nil, ErrNativeUnsupported
+}
+
+func verifyGuestComponents(c guestLstatClient, p, finalType string, allowMissing bool) error {
+	_, err := inspectGuestComponents(c, p, finalType, allowMissing)
+	return err
 }
 
 // sftpReadBudget limits transport bytes fed to the eager v1 SFTP decoder,
@@ -167,53 +182,91 @@ func newBoundedSFTPClient(conn io.ReadWriteCloser, maxReceived int64) (*sftp.Cli
 	return client, reader, nil
 }
 
-func (r Reader) guestSFTP(ctx context.Context, name, uuid string, listWireLimit int64) (*sftp.Client, func(), *sftpReadBudget, error) {
-	box, _, err := r.GetExactBox(ctx, name, uuid)
-	if err != nil {
-		return nil, nil, nil, err
+// Each session is bounded and bound to the same confined SDK handle used
+// to observe the exact native identity. Stopped access is limited to the
+// verified restricted Incus 7.7/dir scope. No implicit start/Exec.
+const guestFileSessionTimeout = 30 * time.Second
+
+// Close the raw connection rather than waiting for the SFTP protocol on
+// cancellation (including a stalled initial handshake).
+func watchGuestFileConnection(ctx context.Context, conn io.Closer) func() {
+	var once sync.Once
+	done := make(chan struct{})
+	closeConn := func() { once.Do(func() { close(done); _ = conn.Close() }) }
+	go func() {
+		select {
+		case <-ctx.Done():
+			closeConn()
+		case <-done:
+		}
+	}()
+	return closeConn
+}
+
+func (r Reader) guestSFTP(ctx context.Context, name, uuid string, listWireLimit int64) (*sftp.Client, func(), *sftpReadBudget, func() error, error) {
+	ctx, cancel := context.WithTimeout(ctx, guestFileSessionTimeout)
+	fail := func(err error) (*sftp.Client, func(), *sftpReadBudget, func() error, error) {
+		cancel()
+		return nil, nil, nil, nil, err
 	}
-	if box.NativeState != "Running" {
-		return nil, nil, nil, ErrNativeUnsupported
-	}
-	c, err := r.confined(ctx)
+	c, inst, _, err := r.confinedExactBox(ctx, name, uuid)
 	if err != nil {
-		return nil, nil, nil, err
+		return fail(err)
+	}
+	initial, err := observeGuestFileSessionState(ctx, c, inst)
+	if err != nil {
+		return fail(err)
+	}
+	verify := func() error {
+		return r.verifyGuestFileBox(ctx, name, uuid, initial)
+	}
+	conn, closeConn, err := openBoundedGuestFileConn(ctx, c, name, r.Socket, r.Project)
+	if err != nil {
+		return fail(err)
 	}
 	var client *sftp.Client
 	var budget *sftpReadBudget
 	if listWireLimit > 0 {
-		conn, err := c.GetInstanceFileSFTPConn(name)
-		if err != nil {
-			return nil, nil, nil, err
-		}
 		client, budget, err = newBoundedSFTPClient(conn, listWireLimit)
-		if err != nil {
-			return nil, nil, nil, err
-		}
 	} else {
-		client, err = c.GetInstanceFileSFTP(name)
-		if err != nil {
-			return nil, nil, nil, err
-		}
+		client, err = sftp.NewClientPipe(conn, conn, sftp.MaxPacketUnchecked(128*1024))
 	}
-	done := make(chan struct{})
-	go func() {
-		select {
-		case <-ctx.Done():
-			_ = client.Close()
-		case <-done:
-		}
-	}()
-	return client, func() {
-		close(done)
-		_ = client.Close()
-	}, budget, nil
+	if err != nil {
+		closeConn()
+		return fail(err)
+	}
+	var once sync.Once
+	cleanup := func() { once.Do(func() { closeConn(); _ = client.Close(); cancel() }) }
+	// Revalidate after the native endpoint has been opened, before any file
+	// request. The supervised-guest limitation still applies.
+	if err := verify(); err != nil {
+		cleanup()
+		return nil, nil, nil, nil, err
+	}
+	return client, cleanup, budget, verify, nil
+}
+
+func (r Reader) verifyGuestFileBox(ctx context.Context, name, uuid string, initial guestFileSessionState) error {
+	c, inst, _, err := r.confinedExactBox(ctx, name, uuid)
+	if err != nil {
+		return err
+	}
+	current, err := observeGuestFileSessionState(ctx, c, inst)
+	if err != nil {
+		return err
+	}
+	if !initial.matches(current) {
+		return ErrUnverified
+	}
+	return ctx.Err()
 }
 
 // ListGuestFiles is a bounded response with a bounded incoming SFTP stream.
 // The v1 client still buffers results up to the wire budget; the reply is
 // *not* a directory snapshot and lexical cursors may miss concurrent changes.
 func (r Reader) ListGuestFiles(ctx context.Context, name, uuid, p, after string, limit int) (GuestFileListing, error) {
+	ctx, cancel := context.WithTimeout(ctx, guestFileSessionTimeout)
+	defer cancel()
 	var out GuestFileListing
 	if !SafeGuestFilePath(p) || limit < 0 || limit > 50 || len(after) > 255 ||
 		strings.IndexAny(after, string([]byte{47, 92, 0, 10, 13})) >= 0 || after == "." || after == ".." {
@@ -222,16 +275,8 @@ func (r Reader) ListGuestFiles(ctx context.Context, name, uuid, p, after string,
 	if limit == 0 {
 		limit = 20
 	}
-	c, closeClient, budget, err := r.guestSFTP(ctx, name, uuid, MaxGuestFileListWireBytes)
-	if err != nil {
-		return out, err
-	}
-	defer closeClient()
-	if err := verifyGuestComponents(c, p, "directory", false); err != nil {
-		return out, err
-	}
-	infos, err := c.ReadDirContext(ctx, p)
-	if budget.exhausted.Load() {
+	infos, exhausted, err := r.readGuestDirectory(ctx, name, uuid, p)
+	if exhausted {
 		return out, ErrNativeUnsupported
 	}
 	if err != nil {
@@ -254,52 +299,52 @@ func (r Reader) ListGuestFiles(ctx context.Context, name, uuid, p, after string,
 			Name: info.Name(), Type: guestFileType(info), Size: info.Size(),
 		})
 	}
-	// A native name can be deleted/reused during a long SFTP enumeration.
-	// Do not disclose a result if it no longer belongs to the admitted UUID.
-	if _, _, err := r.GetExactBox(ctx, name, uuid); err != nil {
-		return GuestFileListing{}, err
-	}
 	return out, nil
 }
 
 // ReadGuestFile gives a page SHA, never a fabricated full-file hash. Only
 // an unchanged stat before/after an entire bounded read permits WholeFile.
 func (r Reader) ReadGuestFile(ctx context.Context, name, uuid, p string, offset int64, length int) (GuestFilePage, error) {
+	ctx, cancel := context.WithTimeout(ctx, guestFileSessionTimeout)
+	defer cancel()
 	var out GuestFilePage
 	if !SafeGuestFilePath(p) || offset < 0 || offset > 1<<30 ||
 		length < 1 || length > MaxGuestFileBytes {
 		return out, ErrNativeUnsupported
 	}
-	c, closeClient, _, err := r.guestSFTP(ctx, name, uuid, 0)
+	c, closeClient, _, verify, err := r.guestSFTP(ctx, name, uuid, 0)
 	if err != nil {
 		return out, err
 	}
 	defer closeClient()
-	if err := verifyGuestComponents(c, p, "file", false); err != nil {
+	before, err := inspectGuestComponents(c, p, "file", false)
+	if err != nil {
 		return out, err
 	}
-	before, err := c.Lstat(p)
-	if err != nil || !before.Mode().IsRegular() {
+	if !before.Mode().IsRegular() || before.Size() < 0 {
 		return out, ErrNativeUnsupported
 	}
 	f, err := c.Open(p)
 	if err != nil {
 		return out, err
 	}
-	defer f.Close()
 	buf := make([]byte, length)
 	n, readErr := f.ReadAt(buf, offset)
+	closeErr := f.Close()
+	if closeErr != nil {
+		return out, closeErr
+	}
 	if readErr != nil && !errors.Is(readErr, io.EOF) {
 		return out, readErr
 	}
 	after, err := c.Lstat(p)
-	if err != nil || !after.Mode().IsRegular() || after.Size() != before.Size() ||
-		!after.ModTime().Equal(before.ModTime()) {
+	if err != nil || !guestMetadataUnchanged(before, after) {
 		return out, ErrUnverified
 	}
 	// A sparse/early EOF is not proof that a concurrent actor didn't change
 	// bytes and restore metadata; this only observes a bounded read.
-	if offset+int64(n) < before.Size() && readErr == io.EOF {
+	if (offset+int64(n) < before.Size() && readErr == io.EOF) ||
+		(n > 0 && (offset > before.Size() || int64(n) > before.Size()-offset)) {
 		return out, ErrUnverified
 	}
 	data := buf[:n]
@@ -312,7 +357,7 @@ func (r Reader) ReadGuestFile(ctx context.Context, name, uuid, p string, offset 
 	}
 	// Recheck the exact native Box incarnation at the response boundary;
 	// source name/project checks before SFTP cannot alone prevent reuse.
-	if _, _, err := r.GetExactBox(ctx, name, uuid); err != nil {
+	if err := verify(); err != nil {
 		return GuestFilePage{}, err
 	}
 	return out, nil
@@ -323,10 +368,12 @@ func (r Reader) ReadGuestFile(ctx context.Context, name, uuid, p string, offset 
 // uncertainty is NEVER classified as "no native effect" and must leave the
 // BoxWeave original UNKNOWN. SFTP does not return a native Operation ID.
 func (r Reader) CreateGuestFile(ctx context.Context, name, uuid, p string, data []byte) error {
+	ctx, cancel := context.WithTimeout(ctx, guestFileSessionTimeout)
+	defer cancel()
 	if !SafeGuestFilePath(p) || len(data) > MaxGuestFileBytes {
 		return ErrGuestFilePreDispatchDenied
 	}
-	c, closeClient, _, err := r.guestSFTP(ctx, name, uuid, 0)
+	c, closeClient, _, verify, err := r.guestSFTP(ctx, name, uuid, 0)
 	if err != nil {
 		// No mutating file Open was issued. A failed setup is not UNKNOWN.
 		return ErrGuestFilePreDispatchDenied
@@ -338,6 +385,9 @@ func (r Reader) CreateGuestFile(ctx context.Context, name, uuid, p string, data 
 		}
 		// Component Lstat failures, a symlink ancestor, a special file and
 		// an absent parent all occur before the single native O_EXCL Open.
+		return ErrGuestFilePreDispatchDenied
+	}
+	if err := verify(); err != nil {
 		return ErrGuestFilePreDispatchDenied
 	}
 	f, err := c.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
@@ -352,7 +402,7 @@ func (r Reader) CreateGuestFile(ctx context.Context, name, uuid, p string, data 
 	if writeErr != nil || closeErr != nil || n != len(data) {
 		return ErrUnverified
 	}
-	if _, _, err = r.GetExactBox(ctx, name, uuid); err != nil {
+	if err = verify(); err != nil {
 		return err
 	}
 	if err = verifyGuestComponents(c, p, "file", false); err != nil {
@@ -362,8 +412,11 @@ func (r Reader) CreateGuestFile(ctx context.Context, name, uuid, p string, data 
 	if err != nil {
 		return err
 	}
-	defer read.Close()
 	observed, err := io.ReadAll(io.LimitReader(read, MaxGuestFileBytes+1))
+	closeErr = read.Close()
+	if closeErr != nil {
+		return ErrUnverified
+	}
 	if err != nil || len(observed) != len(data) {
 		return ErrUnverified
 	}
@@ -374,7 +427,7 @@ func (r Reader) CreateGuestFile(ctx context.Context, name, uuid, p string, data 
 	}
 	// Verify UUID again after actual Guest byte readback; no successful
 	// receipt is allowed if the instance was replaced during verification.
-	if _, _, err := r.GetExactBox(ctx, name, uuid); err != nil {
+	if err := verify(); err != nil {
 		return err
 	}
 	return nil

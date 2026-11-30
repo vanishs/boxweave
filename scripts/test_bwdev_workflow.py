@@ -27,6 +27,47 @@ def run_row(sha=SHA, conclusion="success", status="completed", run_id=1):
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_start_history_opt_in_keeps_environment_advisory(self):
+        args = argparse.Namespace(profile="development", path=[], query="CI failure",
+                                  inbox=None, spec=None, history=None)
+        with patch.object(workflow.profiles, "observe_profile", return_value=({"ready": False}, 1)), \
+             patch.object(workflow.learning, "audit", side_effect=AssertionError("history loaded")):
+            result, code = workflow.start(args, ROOT)
+            self.assertEqual(code, 0)
+            self.assertEqual(result["status"], "START_PLAN")
+            self.assertEqual(result["environment_review"], "REVIEW_RELEVANT_REQUIREMENTS")
+            self.assertEqual(result["learning"]["status"], "NOT_REQUESTED")
+            self.assertEqual(result["learning"]["related"], [])
+        with tempfile.TemporaryDirectory() as inbox:
+            args.inbox = inbox
+            with patch.object(workflow.profiles, "observe_profile", return_value=({"ready": True}, 0)), \
+                 patch.object(workflow.learning, "audit", return_value=({
+                    "status": "REVIEW_REQUIRED", "records": [], "review_context": {},
+                    "findings": [{"issue": "historical finding"}]}, 1)) as audit:
+                result, code = workflow.start(args, ROOT)
+                audit.assert_called_once_with(Path(inbox), ROOT)
+                self.assertEqual(code, 0)
+                self.assertEqual(result["status"], "START_PLAN")
+                self.assertEqual(result["context"]["required"], ["AGENTS.md"])
+                self.assertIn("Only if explicitly", result["feedback"]["next"])
+                self.assertEqual(result["learning"]["findings"], [{"issue": "historical finding"}])
+
+    def test_start_records_task_even_when_profile_needs_review(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            spec = root / "spec.json"
+            spec.write_text(json.dumps({"work_ref": "fixture/start", "objective": "test",
+                                       "tasks": [{"id": "a", "acceptance": "result", "depends_on": []}]}))
+            args = argparse.Namespace(profile="native-lab", path=[], query="", inbox=None,
+                                      spec=spec, history=root / "history")
+            with patch.object(workflow.profiles, "observe_profile",
+                              return_value=({"status": "REVIEW_REQUIRED", "native_capability": "UNKNOWN"}, 1)):
+                result, code = workflow.start(args, ROOT)
+            self.assertEqual(code, 0)
+            self.assertEqual(result["environment"]["native_capability"], "UNKNOWN")
+            self.assertEqual(result["task"]["work_ref"], "fixture/start")
+            self.assertTrue(args.history.exists())
+
     def test_ci_prior_cancelled_not_current_failure(self):
         result, code = ci.evaluate(snapshot(run_row("b" * 40, "cancelled"),
                                             run_row(run_id=2)), REPO, SHA, ["quality"])
@@ -197,6 +238,41 @@ class WorkflowTests(unittest.TestCase):
                 with self.assertRaises(HarnessError):
                     workflow.summary(args, root, finishing=True)
 
+    def test_plain_handoff_without_optional_artifacts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            root = home / "repo"
+            root.mkdir()
+            subprocess.check_call(["git", "init", "-q", str(root)])
+            subprocess.check_call(["git", "-C", str(root), "-c", "user.name=Fixture",
+                                   "-c", "user.email=fixture@example.invalid", "commit",
+                                   "--allow-empty", "-qm", "fixture"])
+            history = home / "history"
+            spec = home / "spec.json"
+            spec.write_text(json.dumps({"work_ref": "fixture/summary", "objective": "test",
+                                        "tasks": [{"id": "a", "acceptance": "result", "depends_on": []}]}))
+            tasks.run(argparse.Namespace(action="init", directory=history, spec=spec), root)
+            for expected, state in ((1, "WORKING"), (2, "RECORDED")):
+                tasks.run(argparse.Namespace(action="transition", directory=history,
+                          task_id="a", expect=expected, to=state, note="fixture", checkpoint=None), root)
+            args = argparse.Namespace(history=history, checkpoint=None, evidence=[], inbox=None,
+                                      repo=None, ci_snapshot=None, pr=None, base_sha=None,
+                                      learning_disposition=None, export=None)
+            resumed, code = workflow.Resume.run(args, root)
+            self.assertEqual(code, 0)
+            self.assertIn("No checkpoint supplied", resumed["not_supplied"])
+            result, code = workflow.summary(args, root, finishing=True)
+            self.assertEqual(code, 0, result)
+            self.assertEqual(result["finish_gate"]["decision"], "SUMMARY_ONLY")
+            self.assertEqual(result["issues"], [])
+            self.assertIn("No exact-head CI snapshot supplied", result["not_supplied"])
+            self.assertIn("No structured work feedback history supplied", result["not_supplied"])
+            args.pending_output = ["known-original"]
+            blocked, code = workflow.summary(args, root, finishing=True)
+            self.assertEqual(code, 1)
+            self.assertEqual(blocked["finish_gate"]["decision"], "CONTINUE_OR_RESOLVE")
+            self.assertEqual(blocked["finish_gate"]["pending_output"], ["known-original"])
+
     def test_finish_links_observation_from_another_task(self):
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
@@ -231,7 +307,8 @@ class WorkflowTests(unittest.TestCase):
                                       export=str(root / "export.json"))
             result, code = workflow.summary(args, ROOT, finishing=True)
             self.assertEqual(code, 1)
-            self.assertIn("No local evidence supplied", result["issues"])
+            self.assertIn("No local evidence supplied", result["not_supplied"])
+            self.assertNotIn("No local evidence supplied", result["issues"])
             self.assertEqual(result["finish_gate"]["decision"], "CONTINUE_OR_RESOLVE")
             self.assertEqual(result["finish_gate"]["ready"], ["a"])
             self.assertEqual(json.loads(Path(args.export).read_text())["work_ref"], "example")

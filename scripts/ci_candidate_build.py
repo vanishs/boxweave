@@ -10,7 +10,7 @@ from contextlib import closing
 from tempfile import TemporaryDirectory
 
 REQUIRED = {"owned_boxes", "operations", "operation_resource_claims",
-            "network_bindings", "network_address_fences"}
+            "network_bindings", "network_address_fences", "file_transfers", "file_transfer_ranges"}
 RETIRED = ("network_ipv4_retirement", "network_ipv4_compaction")
 
 
@@ -32,7 +32,7 @@ def smoke(binary, version, source, temp_root):
             "-incus-socket", "/unavailable-incus"]))
         require(status["ready"] is False, "unexpected native host readiness in isolated CI")
         with closing(sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)) as db:
-            require(db.execute("SELECT version FROM schema_version").fetchall() == [(7,)],
+            require(db.execute("SELECT version FROM schema_version").fetchall() == [(8,)],
                     "candidate schema mismatch")
             tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             require(REQUIRED.issubset(tables), "candidate tables missing")

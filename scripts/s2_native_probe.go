@@ -396,7 +396,7 @@ func hostileTypedToolMatrix(ctx context.Context, admin *mcp.ClientSession) {
 	// argument object for every public tool, not silently ignore an
 	// unsupported native Project or root-pool selection.
 	list, err := admin.ListTools(ctx, nil)
-	check(err == nil && len(list.Tools) == 23, "strict schema discovery unavailable")
+	check(err == nil && len(list.Tools) == 25, "strict schema discovery unavailable")
 	for _, tool := range list.Tools {
 		schema, marshalErr := json.Marshal(tool.InputSchema)
 		check(marshalErr == nil && bytes.Contains(schema, []byte("\"additionalProperties\":false")),
@@ -426,7 +426,7 @@ func hostileTypedToolMatrix(ctx context.Context, admin *mcp.ClientSession) {
 	items, ok := boxList["boxes"].([]any)
 	check(ok && len(items) == 0,
 		"unsupported root_pool attempted a native Create despite schema refusal")
-	fmt.Println("S2_NATIVE_MCP_ALL_23_CLOSED_INPUT_SCHEMAS=PASS")
+	fmt.Println("S2_NATIVE_MCP_ALL_24_CLOSED_INPUT_SCHEMAS=PASS")
 	fmt.Println("S2_P1_REAL_OFFICIAL_SDK_13_TYPED_TOOL_NEGATIVES_NO_NATIVE_EFFECT=PASS")
 }
 
@@ -465,11 +465,11 @@ func verifyToolCatalog(ctx context.Context, admin *mcp.ClientSession) {
 		"box_update": true, "box_start": true, "box_stop": true, "box_delete": true,
 		"box_exec": true, "operation_get": true, "operation_list": true,
 		"operation_output_get": true, "operation_cancel": true, "operation_recover": true,
-		"box_file_list": true, "box_file_read": true, "box_file_apply": true,
+		"box_file_list": true, "box_file_read": true, "box_file_apply": true, "box_file_search": true, "box_file_transfer": true,
 		"box_peer_set": true, "box_activity_get": true,
 		"port_forward_list": true, "port_forward_create": true, "port_forward_delete": true, "box_wait_ready": true,
 	}
-	check(len(inv.Tools) == len(expected), "exact 23 public MCP Tools including Activity and native forwards discovery")
+	check(len(inv.Tools) == len(expected), "exact 25 public MCP Tools including Activity and native forwards discovery")
 	seenTools := map[string]bool{}
 	for _, t := range inv.Tools {
 		check(expected[t.Name] && !seenTools[t.Name], "unexpected or duplicate Tool "+t.Name)
@@ -480,7 +480,7 @@ func verifyToolCatalog(ctx context.Context, admin *mcp.ClientSession) {
 			"host_status": true, "box_list": true, "box_get": true,
 			"operation_get": true, "operation_list": true, "box_activity_get": true,
 			"operation_output_get": true, "box_file_list": true,
-			"box_file_read": true, "port_forward_list": true,
+			"box_file_read": true, "box_file_search": true, "port_forward_list": true,
 		}[t.Name]
 		check(t.Annotations != nil && t.Annotations.ReadOnlyHint == read &&
 			t.Annotations.IdempotentHint == read &&
@@ -492,7 +492,7 @@ func verifyToolCatalog(ctx context.Context, admin *mcp.ClientSession) {
 				"read-only MCP Tool advertised destructive action: "+t.Name)
 		}
 	}
-	fmt.Println("S2_NATIVE_MCP_DISCOVERY_23_OF_23=PASS")
+	fmt.Println("S2_NATIVE_MCP_DISCOVERY_24_OF_24=PASS")
 	fmt.Println("S2_NATIVE_MCP_TOOL_ANNOTATIONS_ACTUALLY_ADVERTISED=PASS")
 }
 

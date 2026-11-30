@@ -1,5 +1,7 @@
 """Staged batch and compact append export regression."""
+import contextlib
 import hashlib
+import io
 import json
 import subprocess
 import sys
@@ -93,6 +95,40 @@ class StagedBatchTests(unittest.TestCase):
         self.git("add", "large.txt")
         with self.assertRaisesRegex(batch.BatchError, "Single row"):
             batch.framed_export(batch.export(self.root, *batch.snapshot(self.root)), 1, 1024)
+
+    def test_impossible_frame_preserves_verification_and_ordinary_export(self):
+        self.write("large.txt", "x" * 2000)
+        self.git("add", "large.txt")
+        parent, tree = batch.snapshot(self.root)
+        directory = self.home / "impossible-frame"
+        argv = ["staged_batch", "--parent", parent, "--tree", tree,
+                "--evidence", str(directory), "--framed-export", "--frame-bytes", "1024"]
+        output = io.StringIO()
+        with patch.dict(batch.CHECKS, {"format": ("python", "-c", "print('checked')")}), \
+             patch.object(Path, "cwd", return_value=self.root), \
+             patch.object(sys, "argv", argv), contextlib.redirect_stdout(output):
+            self.assertEqual(batch.main(), 3)
+        result = json.loads(output.getvalue())
+        self.assertEqual(result["status"], "LOCAL_STAGED_PASS")
+        self.assertEqual(result["delivery"]["status"], "ORDINARY_EXPORT_FALLBACK")
+        self.assertEqual(result["export"]["tree"], tree)
+        self.assertEqual(json.loads((directory / "record.json").read_text())["status"],
+                         "LOCAL_STAGED_PASS")
+        self.assertIn("checked", (directory / "format.log").read_text())
+
+    def test_unsupported_text_export_does_not_block_verification(self):
+        (self.root / self.doc).unlink()
+        self.git("add", "-u", self.doc)
+        parent, tree = batch.snapshot(self.root)
+        directory = self.home / "delete"
+        with patch.dict(batch.CHECKS, {"format": ("python", "-c", "print('checked')")}):
+            result, code = batch.run(self.root, parent, tree, directory, [], [], 10)
+        self.assertEqual(code, 3)
+        self.assertEqual(result["status"], "LOCAL_STAGED_PASS")
+        self.assertEqual(result["delivery"]["status"], "UNAVAILABLE")
+        self.assertNotIn("export", result)
+        self.assertTrue(all(row["status"] == "PASS" for row in result["checks"]))
+        self.assertEqual(json.loads((directory / "record.json").read_text())["tree"], tree)
 
     def test_nonappend_full_and_deletion_refusal(self):
         self.write(self.doc, "replacement")
@@ -230,3 +266,90 @@ class StagedBatchTests(unittest.TestCase):
         self.assertEqual(result["checks"][-1]["status"], "SOURCE_CHANGED")
         self.assertNotIn("export", result)
         self.assertEqual((self.root / "drift").read_text(), "keep")
+
+    def test_manifest_exact_metadata_only(self):
+        for i in range(3):
+            self.write("probe-%02d.txt" % i, "x" * 4096)
+        executable = self.root / "probe-01.txt"
+        executable.chmod(0o755)
+        self.git("add", ".")
+        parent, tree = batch.snapshot(self.root)
+        result = batch.manifest(self.root, parent, tree)
+        self.assertEqual(result["status"], "MANIFEST_ONLY")
+        self.assertEqual(result["verification"], "NOT_PERFORMED")
+        self.assertEqual(result["native_ci"], "NOT_ESTABLISHED")
+        self.assertEqual(len(result["rows"]), 4)
+        for row in result["rows"]:
+            self.assertEqual(set(row), {"path", "mode", "type", "sha"})
+            entry = self.git("ls-tree", "-z", tree, "--", row["path"])
+            self.assertEqual(entry.split(b"\t")[0].decode(),
+                             row["mode"] + " blob " + row["sha"])
+        self.assertEqual(next(r["mode"] for r in result["rows"]
+                              if r["path"] == "probe-01.txt"), "100755")
+
+    def test_manifest_ignores_worktree_and_index_drift(self):
+        parent, tree = batch.snapshot(self.root)
+        expected = batch.manifest(self.root, parent, tree)
+        self.write("untracked", "preserve")
+        self.write(self.doc, "unrelated unstaged change")
+        self.write("other-staged", "preserve staged work")
+        self.git("add", "other-staged")
+        before = self.git("status", "--porcelain=v1", "-z")
+        index = (self.root / ".git/index").read_bytes()
+        with patch.object(batch, "snapshot", side_effect=AssertionError("worktree check")):
+            self.assertEqual(batch.manifest(self.root, parent, tree), expected)
+        self.assertEqual((self.root / ".git/index").read_bytes(), index)
+        self.assertEqual(self.git("status", "--porcelain=v1", "-z"), before)
+        self.assertEqual((self.root / "untracked").read_text(), "preserve")
+
+    def test_manifest_deleted_renamed_and_special_entries(self):
+        self.git("mv", self.doc, "renamed.md")
+        (self.root / "link").symlink_to("renamed.md")
+        self.git("add", "link")
+        self.git("update-index", "--add", "--cacheinfo",
+                 "160000," + self.parent + ",submodule")
+        tree = self.git("write-tree").decode().strip()
+        rows = {r["path"]: r for r in batch.manifest(self.root, self.parent, tree)["rows"]}
+        self.assertEqual(rows[self.doc], dict(path=self.doc, mode="100644", type="blob", sha=None))
+        for path, mode, kind in (("renamed.md", "100644", "blob"),
+                                 ("link", "120000", "blob"),
+                                 ("submodule", "160000", "commit")):
+            entry = self.git("ls-tree", "-z", tree, "--", path).split(b"\t")[0].decode()
+            self.assertEqual(entry, mode + " " + kind + " " + rows[path]["sha"])
+            self.assertEqual(rows[path]["mode"], mode)
+            self.assertEqual(rows[path]["type"], kind)
+        self.assertEqual(set(rows), {self.doc, "renamed.md", "link", "submodule"})
+
+    def test_manifest_merged_and_divergent_history(self):
+        first = self.commit("first")
+        self.git("checkout", "-q", "--detach", self.parent)
+        self.write("divergent.txt", "other history")
+        self.git("add", "divergent.txt")
+        divergent = self.commit("divergent")
+        self.git("checkout", "-q", "--detach", first)
+        tree = self.git("rev-parse", first + "^{tree}").decode().strip()
+        self.assertEqual(batch.manifest(self.root, divergent, tree, first)["local_head"], first)
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                 "merge", "--no-ff", "-qm", "merge", divergent)
+        merged, merged_tree = batch.snapshot(self.root)
+        self.git("checkout", "-q", "--detach", first)
+        result = batch.manifest(self.root, self.parent, merged_tree, merged)
+        self.assertEqual(result["local_head"], merged)
+        self.assertEqual({r["path"] for r in result["rows"]}, {self.doc, "divergent.txt"})
+        with self.assertRaises(batch.BatchError):
+            batch.manifest(self.root, self.parent, merged_tree, first)
+        with self.assertRaises(batch.BatchError):
+            batch.manifest(self.root, self.parent, first)
+        self.assertEqual(batch.manifest(self.root, first, tree, first)["rows"], [])
+
+    def test_manifest_cli_does_not_run_checks_or_export(self):
+        parent, tree = batch.snapshot(self.root)
+        argv = ["staged_batch", "--parent", parent, "--tree", tree, "--manifest-only"]
+        output = io.StringIO()
+        with patch.object(Path, "cwd", return_value=self.root), \
+             patch.object(sys, "argv", argv), \
+             patch.object(batch, "run", side_effect=AssertionError("check called")), \
+             patch.object(batch, "export", side_effect=AssertionError("export called")), \
+             contextlib.redirect_stdout(output):
+            self.assertEqual(batch.main(), 0)
+        self.assertEqual(json.loads(output.getvalue())["status"], "MANIFEST_ONLY")

@@ -33,7 +33,7 @@ class CandidateBuildTests(unittest.TestCase):
                         raise subprocess.CalledProcessError(1, args)
                     with sqlite3.connect(path) as db:
                         db.execute("CREATE TABLE schema_version (version INTEGER)")
-                        db.execute("INSERT INTO schema_version VALUES (?)", (6 if case == "schema" else 7,))
+                        db.execute("INSERT INTO schema_version VALUES (?)", (7 if case == "schema" else 8,))
                         for table in gate.REQUIRED - ({"owned_boxes"} if case == "missing" else set()):
                             db.execute(f"CREATE TABLE {table} (id INTEGER)")
                         if case == "retired":

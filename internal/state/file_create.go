@@ -2,7 +2,9 @@ package state
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -11,6 +13,10 @@ import (
 // never invent one or route the effect through NativeAck. The original intent
 // already stores only a digest/size, not raw source bytes.
 func (s *Store) FinalizeVerifiedGuestFileCreate(ctx context.Context, operationID string, box OwnedBox) error {
+	return s.finalizeVerifiedGuestFile(ctx, operationID, box, "VERIFIED_SFTP_EXCLUSIVE_CREATE_NO_NATIVE_OPERATION")
+}
+
+func (s *Store) finalizeVerifiedGuestFile(ctx context.Context, operationID string, box OwnedBox, detail string) error {
 	if operationID == "" || box.UUID == "" || box.Project == "" ||
 		box.Name == "" || box.Incarnation == "" || box.State != "OWNED" {
 		return ErrInvalid
@@ -20,6 +26,34 @@ func (s *Store) FinalizeVerifiedGuestFileCreate(ctx context.Context, operationID
 		return err
 	}
 	defer tx.Rollback()
+	if detail == "VERIFIED_SFTP_BATCH_CREATE_NO_NATIVE_OPERATION" {
+		var raw []byte
+		if err = tx.QueryRowContext(ctx, "SELECT safe_intent FROM operations WHERE id=? AND state='DISPATCHING'", operationID).Scan(&raw); err != nil {
+			return err
+		}
+		var intent struct {
+			Mode  string            `json:"mode"`
+			Items []json.RawMessage `json:"items"`
+		}
+		if json.Unmarshal(raw, &intent) != nil || intent.Mode != "batch_create" || len(intent.Items) < 1 || len(intent.Items) > 16 {
+			return ErrState
+		}
+		var count int
+		if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM operation_events WHERE operation_id=? AND safe_detail LIKE 'SFTP_BATCH_ITEM:%'", operationID).Scan(&count); err != nil {
+			return err
+		}
+		if count != 2*len(intent.Items) {
+			return ErrState
+		}
+		for i := range intent.Items {
+			if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM operation_events WHERE operation_id=? AND safe_detail=?", operationID, fmt.Sprintf("SFTP_BATCH_ITEM:%02d:VERIFIED", i)).Scan(&count); err != nil {
+				return err
+			}
+			if count != 1 {
+				return ErrState
+			}
+		}
+	}
 	now := time.Now().UnixNano()
 	res, err := tx.ExecContext(ctx, `UPDATE operations SET state='SUCCEEDED',error_class='',updated_at=?
 		WHERE id=? AND action='box_file_apply' AND state='DISPATCHING'
@@ -41,7 +75,7 @@ func (s *Store) FinalizeVerifiedGuestFileCreate(ctx context.Context, operationID
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO operation_events
 		(operation_id,at,state,safe_detail) VALUES (?,?,?,?)`,
-		operationID, now, "SUCCEEDED", "VERIFIED_SFTP_EXCLUSIVE_CREATE_NO_NATIVE_OPERATION"); err != nil {
+		operationID, now, "SUCCEEDED", detail); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -52,6 +86,12 @@ func (s *Store) FinalizeVerifiedGuestFileCreate(ctx context.Context, operationID
 // native operation receipt. The closure must independently verify the exact
 // created bytes, and any uncertain error becomes UNKNOWN without redispatch.
 func (w Worker) SubmitGuestFileCreate(id string, box OwnedBox, effect func(context.Context) error) error {
+	return w.submitGuestFileCreate(id, box, effect, "VERIFIED_SFTP_EXCLUSIVE_CREATE_NO_NATIVE_OPERATION")
+}
+func (w Worker) SubmitGuestDirectoryCreate(id string, box OwnedBox, effect func(context.Context) error) error {
+	return w.submitGuestFileCreate(id, box, effect, "VERIFIED_SFTP_EXCLUSIVE_MKDIR_NO_NATIVE_OPERATION")
+}
+func (w Worker) submitGuestFileCreate(id string, box OwnedBox, effect func(context.Context) error, detail string) error {
 	if w.Store == nil || effect == nil {
 		return ErrInvalid
 	}
@@ -86,7 +126,7 @@ func (w Worker) SubmitGuestFileCreate(id string, box OwnedBox, effect func(conte
 			_ = w.Store.Unknown(context.Background(), id, "DISPATCHING", reason)
 			return
 		}
-		if err := w.Store.FinalizeVerifiedGuestFileCreate(context.Background(), id, box); err != nil {
+		if err := w.Store.finalizeVerifiedGuestFile(context.Background(), id, box, detail); err != nil {
 			_ = w.Store.Unknown(context.Background(), id, "DISPATCHING", "SFTP_FILE_FINAL_RECEIPT_UNVERIFIED")
 		}
 	}()
