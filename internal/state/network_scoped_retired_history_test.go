@@ -119,7 +119,6 @@ func TestPR178N3ScopedRetiredHistory(t *testing.T) {
 	}
 }
 
-
 // Regression for P2: retiring an image-created Box must not prevent the
 // next clone deletion, and retiring the images must not erase lineage.
 func TestP2RetiredEnvironmentCreateLineage(t *testing.T) {
