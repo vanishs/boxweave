@@ -112,5 +112,5 @@ def run(args, root):
         "status": "OBSERVED", "required": ["AGENTS.md"],
         "local_guides": sorted(local),
         "assets": items if args.all else [item for _, item in ranked[:args.limit]],
-        "note": "Recommendations only; confirm canonical contracts and applicability.",
+        "note": "Recommendations only; required identifies stable repository boundaries, not a mandatory read/startup sequence. Follow the owner-specified order and applicable safety and acceptance requirements.",
     }, 0

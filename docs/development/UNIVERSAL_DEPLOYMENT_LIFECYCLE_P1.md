@@ -34,7 +34,25 @@ Private fixture workspace /root/pr203-p1 contains native-install.log, foreign-be
 
 ## Remaining R5 acceptance
 
-- Populated-host peer grant/revoke, packet isolation, deletion, reviewed ordinary/offline retirement and purge ownership postflight are NOT certified. The attempted combined native MCP lifecycle tool invocation was blocked by platform safety checks; no bypass or alternative dispatch attempted. Preserve the two running test Boxes, existing foreign workloads and original installation evidence.
+- Populated-host directional Peer grant/revoke and the bounded ICMP isolation lane now PASS (see follow-up below). Established TCP/UDP flows, full cross-Project isolation, deletion, reviewed ordinary/offline retirement and purge ownership postflight remain open. The earlier combined native MCP lifecycle invocation was blocked by platform safety checks; retain that historical refusal. The later owner-directed witness exercised independently authorized Peer operations, not the denied combined invocation. Preserve the two running test Boxes, existing foreign workloads and original installation evidence.
 - Fresh-daemon native, guard reboot/failure behavior, alternate storage backends and arm64 native (as distinct from artifact build) remain to be verified or explicitly bounded. Do not weaken Guard ordering for test success.
 - Full quality/CI for corrected head remains open. Offline regression Operation ba81698eb999eedd7c0f88517e177298 admitted at b80f638; inspect its original receipt and command exit rather than reissuing it.
 - No P2 work, merge, or release. R5 should reconcile these lanes with valid current source/native evidence before sign-off.
+
+## Owner-directed populated Peer follow-up (2026-11-30 UTC)
+
+The owner requested technical verification before optional process review. Reused the same authorized nested Incus 7.7 fixture with three Projects and the installed binary identified above. Compared installed source 2fbf405 with PR head 81e92643: no product source difference; later changes are test/docs only. This is not exact-head installed evidence. Authenticated MCP listed exactly the two owned Boxes. Grant original 30639c8a10f12af959b65c952b4528ec and revoke original e6443550a8d0dc36fe5324e18c5f49e4 both SUCCEEDED. No direct ACL or ledger mutation.
+
+| ICMP direction | Before | Granted A to B | Revoked |
+| --- | --- | --- | --- |
+| A to B IPv4 | blocked | reachable | blocked |
+| A to B IPv6 | blocked | reachable | blocked |
+| B to A IPv4 | blocked | blocked | blocked |
+| B to A IPv6 | blocked | blocked | blocked |
+| default Project foreign fixture to B IPv4 | blocked | blocked | blocked |
+
+15 packet observations matched the expected matrix. Outer Exec original 94f400ff16426b73d03d6bfd4b8c65a9, guest exit 0; log-read original cc13ac063bc251250770ebf30ed4bd52, guest exit 1 due only to the subsequent credential cleanup command. All three running fixtures remained Running. Private original probe and log: /root/pr203-peer-acceptance/probe.py and probe.log, SHA256 f8c68a69a4374306b388140700d9714a341be56f12df7f6ca380bafc6c3e5415 and 16ad2caf031b52083e7ccfb478c93ab0073e596252eddfee66288eb50cc7b1a7 respectively. Original outer concurrent read refusal RESOURCE_BUSY / NORMAL_WAIT / NOT_ADMITTED pointed to the running Exec; polling that original then reading output succeeded. Initial token-revoke returned "boxweave: operation not found" because the ID extraction included the expiry field; exact ID cleanup succeeded in 45c26950796e8f22e9524d0a65b2e20c (exit 0). No credential in committed evidence.
+
+Process follow-up: explicitly preserve owner-selected technical-first order in entry/workflow/BDH guidance and clarify the context helper's required field. The loopback test helper now preserves only validated RESOURCE_BUSY recovery coordinates while retaining error redaction and no automatic retry; exact private token-receipt ID parsing avoids the observed cleanup mistake. These changes do not modify product admission, authority, or release gates. No assertion of established-flow or comprehensive cross-Project acceptance.
+
+Focused helper checks: MCP loopback regression 18/18 PASS (3c4532c873bdaeb69b0fefa46a02ff86), BDH regression 157/157 PASS (b885e6fc1446d71490b7e2e7b1045229), actual private receipt ID parsing PASS (0ec50cb34fa0fbae50490f05d0ea388e). All observed guest exit codes zero. Full source/CI gates remain separate.

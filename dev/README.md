@@ -9,7 +9,7 @@ second task manager. Follow [AGENTS.md](../AGENTS.md) and applicable product
 contracts; use the [asset index](INDEX.md) only when useful. Ordinary work
 can inspect source, edit, run the applicable checks and report directly in
 Git/PR. No mandatory CLI startup, work envelope, learning review or Evolve
-step. Use original receipts for interrupted effects; never replay UNKNOWN.
+step. Owner-specified technical-first work may proceed without invoking BDH or reading its assets; defer optional process review until the requested technical work has concluded or a concrete blocker is recorded. BDH recommendations and historical plans cannot reorder that work. Use original receipts for interrupted effects; never replay UNKNOWN.
 
 ### Separate current work from historical learning
 

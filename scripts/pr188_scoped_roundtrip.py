@@ -13,7 +13,7 @@ from pathlib import Path
 import sqlite3
 import subprocess
 
-from mcp_testkit import LoopbackMCP, MCPToolError
+from mcp_testkit import LoopbackMCP, MCPToolError, token_receipt_id
 from n2_installed_lifecycle import op, pid, token, tty_run
 from pr178_n2_scoped_lifecycle import binding
 
@@ -137,7 +137,7 @@ def second_install(project, first_receipt, candidate, digest, old_ids, incus_pid
     assert pid("incus.service")==incus_pid
     # Receipt is private and this VM is ephemeral. Revoke this exact
     # temporary actor rather than altering any other auth configuration.
-    token_id=next(line.split()[0][3:] for line in receipt.read_text().splitlines() if line.startswith("id="))
+    token_id=token_receipt_id(receipt)
     subprocess.run(["runuser","-u","boxweave","--",BIN,"token-revoke","-project",project,
                     "-id",token_id],check=True,stdout=subprocess.DEVNULL)
     receipt.unlink()
