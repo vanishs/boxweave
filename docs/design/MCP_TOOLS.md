@@ -1,12 +1,12 @@
 # Public MCP tool catalog — v1
 
-Current v1 source registers 32 public Tools, including Activity and Recovery. This count is checked by the MCP discovery test in internal/control/server_test.go. The installed server's tools/list and build identity are authoritative. See [current source and release status](../INDEX.md). All admitted mutations require reusable idempotency keys and durable original receipts. No new remote Host repair Tool was added by #177 or #178.
+Current v1 source registers 37 public Tools, including Activity and Recovery. This count is checked by the MCP discovery test in internal/control/server_test.go. The installed server's tools/list and build identity are authoritative. See [current source and release status](../INDEX.md). All admitted mutations require reusable idempotency keys and durable original receipts. No new remote Host repair Tool was added by #177 or #178.
 
 **Continuity enhancement to existing Tools, not extra Tools:** [single design](AGENT_OPERATION_CONTINUITY.md) and [TC tests](../verification/CONTINUITY_ACCEPTANCE.md) extend S2 receipts and `operation_list/get/output_get` with authorized optional work/Agent correlation, structured evidence and safe next reads. Authenticated principal and untrusted label must never be confused.
 
 **Git / Task Checkpoint scope:** MCP `tools/list` can expose `box_exec` and the generic `operation_*` Tools. An Agent must choose and call guest `git` commands through `box_exec` (or use its own external terminal), then interpret their output itself. BoxWeave does **not** advertise a Git-specific Tool, auto-detect Git commands, persist parsed Git HEAD/branch/dirty state, or write a Task Checkpoint. [The external client-owned Checkpoint contract](../development/TASK_CHECKPOINT_CONTRACT.md) records derived Git state only when an Agent/workflow explicitly collects and saves it; merely connecting to MCP does not restore such a file.
 
-## Public catalog — 32 tools
+## Public catalog — 37 tools
 
 | Tool | Kind | Contract |
 |---|---|---|
@@ -14,11 +14,16 @@ Current v1 source registers 32 public Tools, including Activity and Recovery. Th
 | `volume_list` | Read | List or inspect exact independent custom filesystem volumes, attachments and native usage. |
 | `volume_apply` | Mutation | Create, copy, grow, attach, detach or delete owned independent filesystem volumes. |
 | `image_list` | Read | Scoped local catalog or owned private images, bounded pages and observed availability. |
-| `image_apply` | Mutation | Publish an exact stopped Box privately, delete an owned image, or set/clear a controller-local alias. |
-| `box_clone` | Mutation | Copy stopped source root data via private image into an independently owned Box with fresh network identity. |
+| `image_apply` | Mutation | Publish an exact stopped Box or owned snapshot privately, import a sealed portable archive, delete an owned image, or set/clear a controller-local alias. |
+| `box_clone` | Mutation | Copy stopped source or owned snapshot root data via private image into an independently owned Box with fresh network identity. |
+| `box_snapshot_apply` | Mutation | Create/delete owned root snapshots; disk-only restore retains current Box UUID and policy. |
+| `box_backup_apply` | Mutation | Create/delete portable root-only backups or export one as an independently sealed artifact. |
+| `box_import` | Mutation | Import a sealed instance backup as a new independent Box using root-only projection and fresh native identity/policy. |
+| `artifact_read` | Read | List/inspect independent artifacts or read bounded sealed bytes inline as base64 with digest. |
+| `artifact_apply` | Mutation | Begin/chunk/commit/abort/delete independent archive staging with ordered verified ranges and full digest. |
 | `box_rebuild` | Mutation | Replace stopped Box root data from pinned local alias or owned image ID, retaining verified identity and policy. |
 | `box_list` | Read | Paginated owned Box identities and current states. |
-| `box_get` | Read | One exact owned Box's state/readiness/resources and effective directional private-peer grants; optional `detail=true` for a live authenticated management Actor returns native `InstanceFull` (State/Snapshots/Backups, potentially sensitive config) and `observed_at`; requires single-request native extension. Optional `view=metrics` returns a scoped point sample without native configuration. |
+| `box_get` | Read | One exact owned Box's state/readiness/resources and effective directional private-peer grants; optional `detail=true` for a live authenticated management Actor returns native `InstanceFull` (State/Snapshots/Backups, potentially sensitive config) and `observed_at`; requires single-request native extension. Optional `view=metrics` returns a scoped point sample without native configuration; `view=snapshots` or `view=backups` lists owned archive children with pagination and observed availability. |
 | `box_log_read` | Read | List bounded native instance log names; read bounded base64 bytes of an exact named instance log or console log. Current-stream offsets, explicit EOF/coverage, no deletion or Exec output. |
 | `box_update` | Mutation | Allowlisted CPU, RAM, safe disk growth, opt-in nesting and per-Box internet toggle only. Never raw Incus configs or disk shrink. |
 | `box_start` | Mutation | Start exact owned Box, verify actual running/readiness. |
