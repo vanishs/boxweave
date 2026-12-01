@@ -57,6 +57,11 @@ func (s *Service) admitScopedCreate(ctx context.Context, req *mcp.CallToolReques
 	var reserved state.VerifiedCreateBinding
 	var ownedImage *native.OwnedImageIdentity
 	effect := func(ctx context.Context) (string, error) {
+		if intent.CloneSourceID != "" || intent.ImportArtifactID != "" {
+			if e := s.Native.CheckCreateTuningProject(ctx, in.InstanceOptions); e != nil {
+				return "", preflightNative(e)
+			}
+		}
 		if intent.ImageID != "" {
 			image, e := s.Store.OwnedImage(ctx, principal.Layer, intent.ImageID)
 			if e != nil {

@@ -1,10 +1,12 @@
 package native
 
 import (
+	"context"
 	"os"
 	"strconv"
 	"strings"
 
+	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/shared/api"
 )
 
@@ -16,8 +18,8 @@ type InstanceOptions struct {
 	CPUPriority         *int    `json:"limits.cpu.priority,omitempty" jsonschema:"CPU relative scheduling priority, 0 through 10."`
 	Processes           *int64  `json:"limits.processes,omitempty" jsonschema:"Positive configured process limit."`
 	MemoryEnforce       *string `json:"limits.memory.enforce,omitempty" jsonschema:"Memory enforcement mode: soft or hard."`
-	MemorySwap          *bool   `json:"limits.memory.swap,omitempty" jsonschema:"Enable or disable swap; explicit false differs from omission."`
-	BootDelay           *int64  `json:"boot.autostart.delay,omitempty" jsonschema:"Nonnegative daemon autostart delay, seconds."`
+	MemorySwap          *bool   `json:"limits.memory.swap,omitempty" jsonschema:"Enable or disable swap; explicit false differs from omission. Requires existing native Project lowlevel permission."`
+	BootDelay           *int64  `json:"boot.autostart.delay,omitempty" jsonschema:"Nonnegative daemon autostart delay, seconds. Incus 7.7+ requires existing native Project lowlevel permission."`
 	BootPriority        *int64  `json:"boot.autostart.priority,omitempty" jsonschema:"Nonnegative daemon autostart priority."`
 
 	AppArmorProfile      *string `json:"lxc.apparmor.profile,omitempty" jsonschema:"LXC AppArmor mode. unset omits an override; unchanged requires lowlevel=allow and an enforcing parent; generated needs lowlevel=allow. Never use unconfined to repair recursion; after installing inner incusd, configure INCUS_SECURITY_APPARMOR on that daemon only and verify ancestor enforce."`
@@ -77,6 +79,54 @@ func (o InstanceOptions) ValidateTuning() error {
 		return ErrNativeUnsupported
 	}
 	return nil
+}
+
+// Incus 7.5/7.6 restrict memory swap; 7.7 added autostart delay to
+// the same low-level policy. Do not change the native Project permission.
+func (o InstanceOptions) checkTuningProject(c incus.InstanceServer, project map[string]string) error {
+	if project["restricted"] != "true" || project["restricted.containers.lowlevel"] == "allow" {
+		return nil
+	}
+	if o.MemorySwap != nil {
+		return ErrProjectLowlevelDenied
+	}
+	if o.BootDelay == nil {
+		return nil
+	}
+	server, _, err := c.GetServer()
+	if err != nil {
+		return err
+	}
+	if server == nil || !CompatibleIncusVersion(server.Environment.ServerVersion) {
+		return ErrNativeUnsupported
+	}
+	parts := strings.Split(server.Environment.ServerVersion, ".")
+	major, _ := strconv.Atoi(parts[0])
+	minor, _ := strconv.Atoi(parts[1])
+	if major > 7 || major == 7 && minor >= 7 {
+		return ErrProjectLowlevelDenied
+	}
+	return nil
+}
+
+// CheckCreateTuningProject performs a read-only preflight before clone/import
+// publication. The create path repeats it against its own native view.
+func (r Reader) CheckCreateTuningProject(ctx context.Context, options InstanceOptions) error {
+	if options.MemorySwap == nil && options.BootDelay == nil {
+		return nil
+	}
+	c, err := r.confined(ctx)
+	if err != nil {
+		return err
+	}
+	p, _, err := c.GetProject(r.Project)
+	if err != nil {
+		return err
+	}
+	if p == nil || p.Name != r.Project {
+		return ErrNativeUnsupported
+	}
+	return options.checkTuningProject(c, p.Config)
 }
 
 func (o InstanceOptions) Apply(config api.ConfigMap, project map[string]string) error {
