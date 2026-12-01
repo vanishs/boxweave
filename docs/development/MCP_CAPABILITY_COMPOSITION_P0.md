@@ -1,14 +1,14 @@
 # P0 — Overall MCP capability survey
 
-PR #208 · baseline [v1 2d2def5](https://github.com/vanishs/boxweave/tree/2d2def562a14b5710a69a9f3338b2aeb696dd485) · research only, not product acceptance.
+PR #208 · baseline [v1 2d2def5](https://github.com/vanishs/boxweave/tree/2d2def562a14b5710a69a9f3338b2aeb696dd485) · **P0 overall survey complete** — research evidence, not product acceptance.
 
 ## Baseline and evidence
 
 - Source go.mod: Go 1.26.10, Incus Go SDK v7.7.0, MCP Go SDK v1.8.0, pkg/sftp v1.13.13. Schema 8, Scoped v2.
 - internal/control/server.go registers typed strict tools and file resources, using official stateless Streamable HTTP, JSONResponse=true, PropagateRequestCancellation=false. Request principal, active-token checks and private/no-store responses matter to both composition and delayed reads. server_test.go asserts exactly 37 tools in actual SDK discovery. The connected L1 connector exposes the same 37 tool names; this is connector discovery, not a fresh raw tools/list transcript for the baseline binary.
 - Actual installed L1 host_status: version 1.0.0-dev.pr204-p4, commit e6da45b861c4ce2d17abcfcac594b57f9d620828, native Incus 7.6, dir pool, schema 8, Scoped v2, ready=true, storage quota unverified, default image not locally ready. Reported required extensions: projects, projects_restrictions, container_exec_recording. Tracking 9c3c06732718c3d036b4663c970a25e2. This is an older candidate, not the pinned v1 source or future #208.
-- Source inspected through GitHub at the pinned revision, including control registration and input/output structs, native implementations, worker, operation query, transfer stage, contracts. Tagged upstream Incus source directly read at v7.7.0: shared/api/{instance,instance_state,instance_exec,image,instance_snapshot,instance_backup,storage_pool_volume,operation}.go and client/interfaces.go. Some subsidiary paths, upstream extension enforcement and complete SDK client argument types remain for targeted follow-up. Local checkout unavailable (DNS resolution in local execution container); no candidate build, local Go tests or CI executed. No native mutations in the initial read-only survey; a later read-only guest Exec probe created a normal durable Operation, documented below.
-- Evidence labels: S = verified source at baseline; U = pinned upstream type/interface; L = read-only older live L1 observation; H = hypothesis requiring targeted research. Estimates are comparative, not schedules. Native operations listed are principal and material subsidiary calls, not an exhaustive per-branch trace; peer/delete/recovery subsidiary graph in particular needs deeper tracing. No claim of full native extension coverage.
+- Source inspected through GitHub at the pinned revision, including control registration and input/output structs, native implementations, worker, operation query, transfer stage, contracts. Tagged upstream Incus source directly read at v7.7.0: shared/api/{instance,instance_state,instance_exec,image,instance_snapshot,instance_backup,storage_pool_volume,operation}.go and client/interfaces.go. Additional subsidiary paths, SDK client argument types and extension checks were investigated in follow-up. Initial local checkout was unavailable (DNS resolution in local execution container); the dedicated L0 research Box subsequently obtained the exact checkout and ran focused Go tests. No native mutations in the initial read-only survey; a later read-only guest Exec probe created a normal durable Operation, documented below.
+- Evidence labels: S = verified source at baseline; U = pinned upstream type/interface; L = read-only older live L1 observation; H = hypothesis requiring targeted research. G = exact baseline Go test or SDK discovery; F = counted SDK-interface fixture; W = official SDK synthetic Unix/HTTP witness. Estimates are comparative, not schedules. Native operations listed are principal and material subsidiary calls, with a separate source navigation index; not an exhaustive type-resolved dynamic trace. Branch-specific behavior and live extension support remain P1–P8 research questions.
 
 ## Tool-to-SDK opportunity matrix (37/37)
 
@@ -100,7 +100,7 @@ P1–P8 remain research, not implementation gates. Start with source-grounded sm
 
 ## P0 status and remaining evidence
 
-Overall survey has mapped all 37 names and major Go paths and identified concrete opportunities; **partial P0, not full completion**. Remaining P0 evidence is fresh raw tools/list input/output schemas and resource template discovery against a baseline-matched native candidate, exact subsidiary SDK paths for peer/delete/recovery/capacity and SFTP modes, complete request/response and extension inventory (including client argument types), and representative measured native call counts on that exact candidate. The live L1 sample is not a substitute. Continue with these independently or fold overlapping detailed experiments into P1–P8 only if the owner accepts the remaining P0 gap. No CI was manually dispatched or awaited. This is a documentation-only research commit; no product change, test pass, or acceptance is claimed.
+**Complete at overall-survey scope.** All 37 tools mapped, actual baseline SDK discovery retained, representative SDK method counts verified with the real Go implementation and counting fixtures, actual SDK SFTP/HTTP routing exercised against synthetic endpoints, and older native runtime observations distinguished from the exact baseline. The detailed request/response field-by-field feasibility and live native extension/branch measurements belong to the relevant P1–P8 investigations, especially P1/P2/P3/P7. No installed exact-baseline native daemon or full end-to-end wire request count is claimed. This research does not need a product acceptance deployment or routine CI to close P0. No CI manually dispatched or awaited; no product code changed.
 
 ## Supplemental source and runtime checks
 
@@ -129,4 +129,58 @@ L0 connector label still says rc16 but host_status returned **1.0.0-rc.17**, bui
 
 A read-only guest environment check in existing #204 research lab was submitted through box_exec to see whether the baseline Go discovery test could run there without altering its workspace. It returned original Operation ba8bef1d021940253ba3015b70b43acd, native ID 4d85d3fd-f12f-4fc1-b298-340408486b15, SUCCEEDED but guest exit 127: go and git not on PATH. Both streams were successfully retrieved separately (stdout tracking bf9962803e91bf954a91693ac38c78ac, stderr 865535ea0511b61c78351e5c6104d0b3); next_action on receipt/diagnostic/recovery specified operation_output_get and operation_id but no mandatory stream. This is a native runtime witness of the navigation issue on rc17, consistent with current baseline D/operation_query.go. No dependency installation, modification to existing lab project files, or lifecycle change was performed. The Exec itself created the normal durable operation record. Do not conflate guest exit 127 with MCP failure.
 
-Existing running L0 Boxes belong to #204; avoid disturbing their work. A separate baseline-matched lab or isolated test checkout can provide fresh discovery and measured call counts. P0 did not establish those; no CI started or awaited. No new standing workflow constraint is implied.
+Existing running #204 Boxes were left unchanged. A separate baseline-matched source checkout and focused Go test lab provided fresh SDK discovery and representative method counts below. No CI started or awaited. No new standing workflow constraint is implied.
+
+
+## P0 completion evidence — dedicated Go research lab
+
+The owner subsequently confirmed installation, disposable Box creation and ordinary in-scope transfer authorization without repeated approval. Created L0 owned Box `pr208-p0-go-survey` (`08e95578-f550-4f7a-be7e-4d0041eb720b`, 4 CPU, 4096 MiB, 20 GiB, internet enabled, boot.autostart=false); Create Operation `ea047bc9546a2402efca4ef51ae04d1b` SUCCEEDED. Installed Git, Go and build dependencies in that Box, fetched exact baseline and ran go mod download; operation `532933348839cf837e379af0d4f9ad63`, guest exit 0. Checkout HEAD `2d2def562a14b5710a69a9f3338b2aeb696dd485`, effective toolchain go1.26.10 linux/amd64. Checkout `/root/pr208/source`; research files stay in the lab, separate from the product branch.
+
+### Actual baseline MCP discovery (G)
+
+[Complete SDK-decoded and JSON-reserialized discovery](MCP_CAPABILITY_COMPOSITION_P0_DISCOVERY.json), commit 4a1110f9792d30f07e90150445087da7415feb82. This is not a byte-for-byte HTTP transcript. The temporary Go test `internal/control/pr208_p0_probe_test.go` uses the existing control fixture (real SQLite and actual BoxWeave HTTP handler, deliberately absent native socket), official MCP client and bearerTransport. It connects via StreamableClientTransport, calls ListTools/ListResourceTemplates/ListResources, and serializes those results plus InitializeResult. No product registration or schema is mocked. Fixture build label s1-test is expected; actual checkout is pinned above.
+
+- 37 tools; all input and output schemas retained, including nested schemas, descriptions, annotations, modes, bounds, required fields and resource URI template.
+- Negotiated protocol reported by the fixture: 2026-07-28. One private template `boxweave://boxes/{box_id}/{incarnation}/fs/{+path}`, no enumerated resources, cache scope private and TTL 0.
+- Pretty discovery JSON in the lab: 285,893 bytes, SHA256 `185c7a5debcd08b9961afeff50667e7d03eb14ebb3f4deda870c5aeb0163f6f4`. Compact SDK-decoded serialization: 126,334 bytes for combined object, 123,861 bytes for tools result. These are serialization sizes, not transport wire bytes. Retained JSON has equivalent parsed content and independently formatted whitespace.
+- File list/read/search output schemas are generic objects (no declared top-level properties); this does not imply the tools return empty results. Many mutation results share the same 20-property receipt schema. Input-schema size is particularly large for box_file_read (10,063 bytes), an ergonomics signal for P5/P6; box_activity_get output schema 8,401 bytes, operation_get 5,957, host_status 6,083. Required stream on operation_output_get is confirmed. Schema-level required lists do not replace mode-specific handler validation.
+- Original test Operation `4898cc7e789efc1c1aae52d66e6dfaa4` (native `beea658c-6707-46b6-9719-72e5435519ed`) SUCCEEDED, actual guest exit 0, complete stdout retrieved. Schema summary Operation `8d1f160f48f3cea5710d225e298b3f68`, exit 0. Full JSON extraction Operation `79daf005a4399fac6fc7e73740f247dc`, exit 0, complete paginated output parsed before commit.
+
+### Focused Go tests (G/F/W)
+
+16 top-level tests passed across two runs (subtests additional). First run: TestPR208P0Discovery, TestOfficialMCPHandshakeAndS2ReadTools, TestP2ResourceHTTPDiscoveryAndRevocation, TestMCPUXExecBoundsAndRedaction, TestMCPUXResourceIDs, TestMCPUXOutputLossless; TestS4CExactFullInstanceObservation, TestS4CFullReadFailsClosedWithoutExtensionAndOnNativeError. Control package 0.960s, native package 0.007s after compilation. Authorization/revocation and rejected argument cases are expected errors within passing tests.
+
+Second run: TestPR208P0NativeCounts, TestExactBoxLogPages, TestExactBoxLogRejectsInvalidOrReplaced, TestP1SDKGuestFileUpgrade, TestP1BoundedGuestFileUpgrade, TestS2RecordedOutputDoHTTPUsesExactSDKURLAndRestrictedProject, TestN3NativeProjectInventoryScopeAndIncompleteCases, TestN3NativeProject1024ObjectsAnd1025FailureNoPartial. Native package 0.019s. Operation `d68766475c8c39736f335cd7073772b8` (native `672339bf-a045-4187-8338-9f475abc3489`), guest exit 0, complete stdout retrieved. Temporary count test invokes existing production readExactBoxLog and readExactBoxFull using existing logFixture/fullReaderFixture; no production change.
+
+| Counted production helper | Observed SDK-interface calls | Evidence boundary |
+|---|---|---|
+| readExactBoxFull, supported exact identity | 1 GetInstanceFull | F; excludes outer Reader.Strict and connection setup |
+| readExactBoxLog list | 2 GetInstance + 1 GetInstanceLogfiles | F; before/after identity check |
+| readExactBoxLog instance | 2 GetInstance + 1 GetInstanceLogfile | F; before/after identity check |
+| readExactBoxLog console | 2 GetInstance + 1 GetInstanceConsoleLog | F; before/after identity check |
+| openBoundedGuestFileConn | official SDK GET /1.0/instances/fixture/sftp?project=fixture-project, Upgrade=sftp | W; synthetic Unix socket; scope mismatches rejected, connection cancellation/refusal tested |
+| boundedGuestFileUpgrade | 1 dial on dispatch, 0 on pre-cancellation | F/W; transport restored and connection cleaned |
+| recorded output | exact SDK URL and restricted project asserted | G/W; no actual guest output stream performance claim |
+
+These counts complement the source-derived basic box_get double GetExactBox and earlier live payload comparisons. Do not sum helper counts as total native HTTP traffic. Reader.confined performs Strict then connects again; Strict/Read includes OS group checks, GetProjectNames, GetProject, GetServer, GetProfile, GetStoragePool, image resolution; SDK connection startup can also fetch server info. P7 should instrument complete representative read paths and distinguish required fresh identity checks from avoidable repeated setup before changing them. No native throughput or speed-up claim.
+
+### Subsidiary source coverage and SDK arguments (S/U)
+
+[Source navigation index](MCP_CAPABILITY_COMPOSITION_P0_SOURCE_INDEX.md), commit d8023b1b7371a9edd1a146d2c7d0ec5a0c8d9841, generated from the actual baseline source checkout and pinned Incus client/interfaces.go; Operation `0a65dd2d4452b29de4f3fc0486b4f1d4`, guest exit 0. The index is selector-name matching with file/function/line anchors, not a type-resolved graph; it may include same-name non-SDK calls and conditional branches. Use it together with the reviewed 37-tool matrix. Capacity's privileged scoped IPv4 observation path includes GetProjectNames, GetInstancesAllProjects, GetProject, UseProject/GetProfile, GetNetwork, GetNetworkLeases, GetNetworkForwardAddresses and GetNetworksAllProjects. Network scan has repeated GetInstanceNames/GetInstances and network/lease/state observations for consistency. Recovery environment/volume/lifecycle branches dispatch action-specific existing native observers, not a generic retry; detailed branch tests are P3/P7.
+
+| Pinned Incus client argument or response | Actual fields / opportunity |
+|---|---|
+| ImageCreateArgs | MetaFile/MetaName, RootfsFile/RootfsName, ProgressHandler, Type; streaming and upload progress P4/P6 |
+| ImageFileRequest / Response | MetaFile, RootfsFile writers, ProgressHandler, Canceler, DeltaSourceRetriever, MaxUnpackedSize; response MetaName/MetaSize/RootfsName/RootfsSize/Fingerprint; P4 export and P6 bounded transfer |
+| BackupFileRequest / Response | BackupFile writer, ProgressHandler, Canceler; Size response; P4/P6 |
+| StoragePoolVolumeCopyArgs | Name, Mode, VolumeOnly, Refresh, RefreshExcludeOlder; extensions storage_api_volume_snapshots, custom_volume_refresh, custom_volume_refresh_exclude_older_snapshots; assess semantics before exposure P1/P4 |
+| InstanceConsoleLogArgs | Empty struct in v7.7.0; no hidden console input field to expose. Tail/format is BoxWeave composition P2/P5 |
+| InstanceExecArgs | Stdin/Stdout/Stderr, Control websocket callback, DataDone, DataErr; not the current recorded-output model. P1/P3 only if evidence justifies changing that model |
+| InstanceFileArgs / Response | Content, UID/GID, Mode, Type, WriteMode; response UID/GID/Mode/Type/Entries. Current BoxWeave file tools use SFTP instead, so not a direct typed mapping. P6 |
+| SFTP modes | GetConnectionInfo/GetHTTPClient/GetInstanceFileSFTPConn plus Lstat/ReadDirContext/Open/OpenFile/Mkdir; digest and lines compare metadata before/after; stopped session verifies GetServer and GetStoragePool; P5/P6 |
+
+Additional pinned extension checks: CreateInstance migration-only option container_only_migration; UpdateInstance disk-only snapshot restore instance_snapshot_disk_only_restore; ExecInstance recording container_exec_recording and UID/GID/CWD container_exec_user_group_cwd; snapshot expiry snapshot_expiry_creation; console console; backup get/create/delete/file container_backup. A tagged SDK check is not proof that a particular installed native server supports the feature.
+
+### Research handoff
+
+P0 has sufficient breadth and reproducible evidence to start P1. The original broad research plan remains flexible. Do not repeat P0 discovery for its own sake; use the retained schemas as the baseline. P1/P2 compare remaining fields and native support, P3/P7 deepen operation recovery and native call counts, P4/P6 test conversions, and P5 measures aggregation. Full exact-baseline installed native experiments are deliberately reserved for questions that depend on native behavior; current exact-baseline evidence is source-level Go/SDK, older L0/L1 live evidence is separately labeled. No additional product constraints or CI gates. The dedicated Box remains available for subsequent research.
