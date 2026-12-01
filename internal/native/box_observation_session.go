@@ -4,6 +4,7 @@ import (
 	"context"
 	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/shared/api"
+	"io"
 )
 
 // BoxObservationSession shares the confined connection within one read request.
@@ -225,4 +226,22 @@ func (s *BoxObservationSession) VolumeSnapshotSamples(v VolumeIdentity, expected
 		}
 	}
 	return out, nil
+}
+
+// RecordedOutput shares only the request-local scoped transport. The caller
+// checks the exact owned Box before each stream and before returning native bytes.
+func (s *BoxObservationSession) RecordedOutput(ctx context.Context, path string, offset, length int64) ([]byte, bool, error) {
+	return readRecordedOutput(path, offset, length, func(p string) (io.ReadCloser, error) { return openScopedRecordedOutput(ctx, s.client, s.project, p) })
+}
+func (s *BoxObservationSession) RecordedOutputTail(ctx context.Context, path string, length int64) ([]byte, int64, bool, error) {
+	return readRecordedOutputTail(path, length, func(p string) (io.ReadCloser, error) { return openScopedRecordedOutput(ctx, s.client, s.project, p) })
+}
+
+// VerifiedForwards preserves two exact parent observations, sharing them
+// across all claims on this incarnation. Never used for dispatch.
+func (s *BoxObservationSession) VerifiedForwards(name, uuid string, specs []ForwardSpec) ([]bool, error) {
+	if _, e := s.exact(name, uuid); e != nil {
+		return nil, e
+	}
+	return s.ForwardPresence(name, uuid, specs)
 }

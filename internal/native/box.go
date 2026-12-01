@@ -940,6 +940,9 @@ func verifiedRecordedOutputURL(base, path, project string) (string, error) {
 // authenticated DoHTTP transport; URLs come only from verified native
 // operation metadata already journaled by BoxWeave, not from the client.
 func (r Reader) ReadRecordedOutput(ctx context.Context, path string, offset, length int64) ([]byte, bool, error) {
+	return readRecordedOutput(path, offset, length, func(p string) (io.ReadCloser, error) { return r.openRecordedOutput(ctx, p) })
+}
+func readRecordedOutput(path string, offset, length int64, open func(string) (io.ReadCloser, error)) ([]byte, bool, error) {
 	if offset < 0 || offset > MaxRecordedOutputBytes ||
 		length < 1 || length > 65536 || execPath(path) == "" {
 		return nil, false, ErrNativeUnsupported
@@ -950,7 +953,7 @@ func (r Reader) ReadRecordedOutput(ctx context.Context, path string, offset, len
 	if length > MaxRecordedOutputBytes-offset {
 		length = MaxRecordedOutputBytes - offset
 	}
-	body, err := r.openRecordedOutput(ctx, path)
+	body, err := open(path)
 	if err != nil {
 		return nil, false, err
 	}
@@ -1055,11 +1058,14 @@ func (r Reader) openRecordedOutput(ctx context.Context, path string) (io.ReadClo
 	if err != nil {
 		return nil, err
 	}
+	return openScopedRecordedOutput(ctx, c, r.Project, path)
+}
+func openScopedRecordedOutput(ctx context.Context, c incus.InstanceServer, project, path string) (io.ReadCloser, error) {
 	info, err := c.GetConnectionInfo()
 	if err != nil || info == nil {
 		return nil, ErrUnverified
 	}
-	readURL, err := verifiedRecordedOutputURL(info.URL, path, r.Project)
+	readURL, err := verifiedRecordedOutputURL(info.URL, path, project)
 	if err != nil {
 		return nil, err
 	}
@@ -1089,10 +1095,13 @@ func (r Reader) openRecordedOutput(ctx context.Context, path string) (io.ReadClo
 // ReadRecordedOutputTail reads once, retaining at most length bytes. An extra
 // byte distinguishes a full stream from a capped prefix.
 func (r Reader) ReadRecordedOutputTail(ctx context.Context, path string, length int64) ([]byte, int64, bool, error) {
+	return readRecordedOutputTail(path, length, func(p string) (io.ReadCloser, error) { return r.openRecordedOutput(ctx, p) })
+}
+func readRecordedOutputTail(path string, length int64, open func(string) (io.ReadCloser, error)) ([]byte, int64, bool, error) {
 	if length < 1 || length > 65536 || execPath(path) == "" {
 		return nil, 0, false, ErrNativeUnsupported
 	}
-	body, err := r.openRecordedOutput(ctx, path)
+	body, err := open(path)
 	if err != nil {
 		return nil, 0, false, err
 	}

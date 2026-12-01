@@ -68,13 +68,17 @@ func (s *Service) registerOperationOutputCancel(server *mcp.Server) {
 		if err != nil {
 			return nil, operationOutputResult{}, err
 		}
+		var observation outputReadObservation
 		if in.Stream != "both" {
 			if in.StdoutOffset != nil || in.StderrOffset != nil || in.Tail && in.Offset != 0 {
 				return nil, operationOutputResult{}, state.ErrInvalid
 			}
-			_, page, err := s.readOperationOutput(ctx, principal, in)
+			_, page, err := s.readOperationOutput(ctx, principal, in, &observation)
 			if err != nil {
 				return nil, operationOutputResult{}, err
+			}
+			if e := observation.recheck(ctx, s, principal); e != nil {
+				return nil, operationOutputResult{}, e
 			}
 			return privateReadReply(ctx, s, principal.TokenID, operationOutputResult{operationOutputPage: page})
 		}
@@ -92,7 +96,7 @@ func (s *Service) registerOperationOutputCancel(server *mcp.Server) {
 			if off != nil {
 				sub.Offset = *off
 			}
-			_, page, err := s.readOperationOutput(ctx, principal, sub)
+			_, page, err := s.readOperationOutput(ctx, principal, sub, &observation)
 			if err != nil {
 				return nil, operationOutputResult{}, err
 			}
@@ -105,6 +109,9 @@ func (s *Service) registerOperationOutputCancel(server *mcp.Server) {
 				result.Availability = "per_stream"
 			}
 			result.Streams = append(result.Streams, page)
+		}
+		if e := observation.recheck(ctx, s, principal); e != nil {
+			return nil, operationOutputResult{}, e
 		}
 		return privateReadReply(ctx, s, principal.TokenID, result)
 
@@ -158,7 +165,35 @@ func (s *Service) registerOperationOutputCancel(server *mcp.Server) {
 	})
 }
 
-func (s *Service) readOperationOutput(ctx context.Context, principal RequestPrincipal, in operationOutputInput) (*mcp.CallToolResult, operationOutputPage, error) {
+// Request-local transport only; original ledger, stream retention and identity
+// are still read independently. Native bytes require a final identity check.
+type outputReadObservation struct {
+	session   *native.BoxObservationSession
+	nativeBox *state.OwnedBox
+}
+
+func (o *outputReadObservation) exact(ctx context.Context, s *Service, box state.OwnedBox) error {
+	if o.session == nil {
+		session, e := s.Native.NewBoxObservationSession(ctx)
+		if e != nil {
+			return e
+		}
+		o.session = session
+	}
+	_, e := o.session.Basic(box.Name, box.UUID)
+	return e
+}
+func (o *outputReadObservation) recheck(ctx context.Context, s *Service, p RequestPrincipal) error {
+	if o.nativeBox == nil {
+		return nil
+	}
+	box := *o.nativeBox
+	if _, e := o.session.Basic(box.Name, box.UUID); e != nil {
+		return e
+	}
+	return s.recheckBox(ctx, p, box)
+}
+func (s *Service) readOperationOutput(ctx context.Context, principal RequestPrincipal, in operationOutputInput, observation *outputReadObservation) (*mcp.CallToolResult, operationOutputPage, error) {
 	if in.Format != "" && in.Format != "base64" && in.Format != "text" {
 		return nil, operationOutputPage{}, inputFieldFailure("format", "Use base64 or text.")
 	}
@@ -232,7 +267,7 @@ func (s *Service) readOperationOutput(ctx context.Context, principal RequestPrin
 	box, ownedErr := s.Store.OwnedBox(ctx, principal.Layer, original.BoxUUID)
 	missingReason := "BOX_REMOVED_OUTPUT_NOT_ARCHIVED"
 	if ownedErr == nil {
-		if _, _, nativeErr := s.Native.GetExactBox(ctx, box.Name, box.UUID); nativeErr == nil {
+		if nativeErr := observation.exact(ctx, s, box); nativeErr == nil {
 			missingReason = "NATIVE_RECORDED_OUTPUT_MISSING"
 			if path == "" {
 				missingReason = "NO_NATIVE_RECORDED_STREAM_PATH"
@@ -247,7 +282,7 @@ func (s *Service) readOperationOutput(ctx context.Context, principal RequestPrin
 				var readErr error
 				if in.Tail {
 					var prefix bool
-					data, result.Offset, prefix, readErr = s.Native.ReadRecordedOutputTail(ctx, path, in.Limit)
+					data, result.Offset, prefix, readErr = observation.session.RecordedOutputTail(ctx, path, in.Limit)
 					ended = true
 					if prefix || out.Truncated {
 						result.TailScope = "bounded_prefix"
@@ -256,9 +291,10 @@ func (s *Service) readOperationOutput(ctx context.Context, principal RequestPrin
 						result.TailScope = "whole_stream"
 					}
 				} else {
-					data, ended, readErr = s.Native.ReadRecordedOutput(ctx, path, in.Offset, in.Limit)
+					data, ended, readErr = observation.session.RecordedOutput(ctx, path, in.Offset, in.Limit)
 				}
 				if readErr == nil {
+					observation.nativeBox = &box
 					result.Source = "native"
 					result.ContentBase64, result.Text, result.Format, result.FormatFallback = outputEncoding(data, in.Format)
 					result.NextOffset = result.Offset + int64(len(data))

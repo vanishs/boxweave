@@ -69,15 +69,51 @@ func (s *Service) registerForwardTools(server *mcp.Server) {
 		if err != nil {
 			return nil, forwardListResult{}, err
 		}
-		views := make([]forwardView, 0, len(claims))
-		for _, claim := range claims {
-			v := forwardView{ForwardClaim: claim}
-			box, e := s.Store.OwnedBox(ctx, principal.Layer, claim.BoxID)
-			if e == nil && box.Incarnation == claim.Incarnation {
-				v.NativeVerified = claim.State == "CONFIRMED" && s.Native.ObserveOwnedForward(ctx, box.Name, box.UUID, specForClaim(claim), true) == nil
-			}
-			views = append(views, v)
+		views := make([]forwardView, len(claims))
+		type group struct {
+			box     state.OwnedBox
+			indices []int
+			specs   []native.ForwardSpec
 		}
+		groups := map[string]*group{}
+		order := []string{}
+		for i, claim := range claims {
+			views[i] = forwardView{ForwardClaim: claim}
+			if claim.State != "CONFIRMED" {
+				continue
+			}
+			box, e := s.Store.OwnedBox(ctx, principal.Layer, claim.BoxID)
+			if e != nil || box.Incarnation != claim.Incarnation {
+				continue
+			}
+			g := groups[box.UUID]
+			if g == nil {
+				g = &group{box: box}
+				groups[box.UUID] = g
+				order = append(order, box.UUID)
+			}
+			if g.box.Incarnation != box.Incarnation || g.box.Name != box.Name {
+				continue
+			}
+			g.indices = append(g.indices, i)
+			g.specs = append(g.specs, specForClaim(claim))
+		}
+		if len(order) > 0 {
+			session, e := s.Native.NewBoxObservationSession(ctx)
+			if e == nil {
+				for _, id := range order {
+					g := groups[id]
+					present, e := session.VerifiedForwards(g.box.Name, g.box.UUID, g.specs)
+					if e != nil || s.recheckBox(ctx, principal, g.box) != nil {
+						continue
+					}
+					for j, i := range g.indices {
+						views[i].NativeVerified = present[j]
+					}
+				}
+			}
+		}
+
 		tracking, err := newTrackingID()
 		if err != nil {
 			return nil, forwardListResult{}, errors.New("TRACKING_UNAVAILABLE")
