@@ -929,44 +929,19 @@ func (r Reader) ReadRecordedOutput(ctx context.Context, path string, offset, len
 	if length > MaxRecordedOutputBytes-offset {
 		length = MaxRecordedOutputBytes - offset
 	}
-	c, err := r.confined(ctx)
+	body, err := r.openRecordedOutput(ctx, path)
 	if err != nil {
 		return nil, false, err
 	}
-	info, err := c.GetConnectionInfo()
-	if err != nil || info == nil {
-		return nil, false, ErrUnverified
-	}
-	readURL, err := verifiedRecordedOutputURL(info.URL, path, r.Project)
-	if err != nil {
-		return nil, false, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, readURL, nil)
-	if err != nil {
-		return nil, false, err
-	}
-	resp, err := c.DoHTTP(req)
-	if err != nil {
-		return nil, false, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound {
-		// HTTP 404 is only interpreted after exact owned UUID and original
-		// native path/project checks by the caller. A missing file is not
-		// proof that a retention policy expired it.
-		return nil, false, ErrRecordedOutputUnavailable
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, false, fmt.Errorf("native recorded output HTTP %d", resp.StatusCode)
-	}
-	if _, err := io.CopyN(io.Discard, resp.Body, offset); err != nil {
+	defer body.Close()
+	if _, err := io.CopyN(io.Discard, body, offset); err != nil {
 		if errors.Is(err, io.EOF) {
 			return []byte{}, true, nil
 		}
 		return nil, false, err
 	}
 	buf := make([]byte, length+1)
-	n, err := io.ReadFull(resp.Body, buf)
+	n, err := io.ReadFull(body, buf)
 	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
 		return nil, false, err
 	}
@@ -1052,4 +1027,92 @@ func (r Reader) ConfirmDeleteAbsence(ctx context.Context, name string) error {
 		}
 	}
 	return nil
+}
+
+func (r Reader) openRecordedOutput(ctx context.Context, path string) (io.ReadCloser, error) {
+	c, err := r.confined(ctx)
+	if err != nil {
+		return nil, err
+	}
+	info, err := c.GetConnectionInfo()
+	if err != nil || info == nil {
+		return nil, ErrUnverified
+	}
+	readURL, err := verifiedRecordedOutputURL(info.URL, path, r.Project)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, readURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.DoHTTP(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		resp.Body.Close()
+		// HTTP 404 is only interpreted after exact owned UUID and original
+		// native path/project checks by the caller. A missing file is not
+		// proof that a retention policy expired it.
+		return nil, ErrRecordedOutputUnavailable
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		return nil, fmt.Errorf("native recorded output HTTP %d", resp.StatusCode)
+	}
+
+	return resp.Body, nil
+}
+
+// ReadRecordedOutputTail reads once, retaining at most length bytes. An extra
+// byte distinguishes a full stream from a capped prefix.
+func (r Reader) ReadRecordedOutputTail(ctx context.Context, path string, length int64) ([]byte, int64, bool, error) {
+	if length < 1 || length > 65536 || execPath(path) == "" {
+		return nil, 0, false, ErrNativeUnsupported
+	}
+	body, err := r.openRecordedOutput(ctx, path)
+	if err != nil {
+		return nil, 0, false, err
+	}
+	defer body.Close()
+	return boundedOutputTail(body, MaxRecordedOutputBytes, length)
+}
+func boundedOutputTail(body io.Reader, capBytes, length int64) ([]byte, int64, bool, error) {
+	data := make([]byte, 0, int(length))
+	chunk := make([]byte, 65536)
+	var total int64
+	limited := io.LimitReader(body, capBytes)
+	for {
+		n, e := limited.Read(chunk)
+		if n > 0 {
+			total += int64(n)
+			if int64(n) >= length {
+				data = append(data[:0], chunk[int64(n)-length:n]...)
+			} else {
+				excess := len(data) + n - int(length)
+				if excess > 0 {
+					copy(data, data[excess:])
+					data = data[:len(data)-excess]
+				}
+				data = append(data, chunk[:n]...)
+			}
+		}
+		if e == io.EOF {
+			break
+		}
+		if e != nil {
+			return nil, 0, false, e
+		}
+	}
+	prefix := false
+	if total == capBytes {
+		var extra [1]byte
+		n, e := io.ReadFull(body, extra[:])
+		if e != nil && e != io.EOF && e != io.ErrUnexpectedEOF {
+			return nil, 0, false, e
+		}
+		prefix = n > 0
+	}
+	return data, total - int64(len(data)), prefix, nil
 }

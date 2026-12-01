@@ -41,9 +41,21 @@ func configureUXSchema(name string, s *jsonschema.Schema) {
 		s.Properties["timeout_ms"].Description = "0 uses default; otherwise 1000..900000 ms."
 	case "operation_get":
 		bounds("wait_ms", 0, 20000)
+		one, max := 1, operationGetMaxBatch
+		s.Properties["operation_ids"].MinItems = &one
+		s.Properties["operation_ids"].MaxItems = &max
+		s.Properties["operation_ids"].Type = "array"
+		s.Properties["operation_ids"].Types = nil
+		sectionsMax := 5
+		s.Properties["sections"].MaxItems = &sectionsMax
+		s.Properties["sections"].Items.Enum = []any{"receipt", "diagnostic", "recovery", "readiness", "transfer"}
+		s.OneOf = []*jsonschema.Schema{{Required: []string{"operation_id"}}, {Required: []string{"operation_ids"}}}
 	case "operation_output_get":
 		bounds("offset", 0, float64(native.MaxRecordedOutputBytes))
 		bounds("limit", 0, 65536)
+		bounds("stdout_offset", 0, float64(native.MaxRecordedOutputBytes))
+		bounds("stderr_offset", 0, float64(native.MaxRecordedOutputBytes))
+		s.Properties["stream"].Enum = []any{"stdout", "stderr", "both"}
 	case "box_log_read":
 		bounds("offset", 0, float64(native.MaxLogOffset))
 		bounds("limit", 0, float64(native.MaxLogRead))
@@ -113,6 +125,14 @@ func outputEncoding(data []byte, requested string) (encoded string, plain *strin
 // These are historical identifiers from a successful creation receipt, not
 // current availability assertions. Never derive IDs from a pending or UNKNOWN.
 func withResourceIDs(r state.Receipt) state.Receipt {
+	for i := range r.Resources {
+		ref := &r.Resources[i]
+		if ref.Type == "file" {
+			if uri, ok := (fileResourceRef{ref.BoxID, ref.Incarnation, ref.Path}).uri(); ok {
+				ref.ID = uri
+			}
+		}
+	}
 	if r.State != "SUCCEEDED" || !validPrincipalID(r.ID) {
 		return r
 	}
