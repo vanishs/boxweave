@@ -1,6 +1,6 @@
 # MCP capability expansion and composition — research-first development plan
 
-Status: **P0–P7 research complete; P8 pending.** [P0 survey and evidence](MCP_CAPABILITY_COMPOSITION_P0.md) · [P1 SDK input research and experiments](MCP_CAPABILITY_COMPOSITION_P1.md) · [P2 SDK output research and experiments](MCP_CAPABILITY_COMPOSITION_P2.md) · [P3 operation composition research](MCP_CAPABILITY_COMPOSITION_P3.md) · [P4 conversion and lifecycle research](MCP_CAPABILITY_COMPOSITION_P4.md) · [P5 observation aggregation research](MCP_CAPABILITY_COMPOSITION_P5.md) · [P6 transfer and file research](MCP_CAPABILITY_COMPOSITION_P6.md) · [P7 native call efficiency research](MCP_CAPABILITY_COMPOSITION_P7.md). No product implementation or native acceptance claimed.
+Status: **P0–P8 research complete; C1–C7 product development planned.** [P0 survey and evidence](MCP_CAPABILITY_COMPOSITION_P0.md) · [P1 SDK input research and experiments](MCP_CAPABILITY_COMPOSITION_P1.md) · [P2 SDK output research and experiments](MCP_CAPABILITY_COMPOSITION_P2.md) · [P3 operation composition research](MCP_CAPABILITY_COMPOSITION_P3.md) · [P4 conversion and lifecycle research](MCP_CAPABILITY_COMPOSITION_P4.md) · [P5 observation aggregation research](MCP_CAPABILITY_COMPOSITION_P5.md) · [P6 transfer and file research](MCP_CAPABILITY_COMPOSITION_P6.md) · [P7 native call efficiency research](MCP_CAPABILITY_COMPOSITION_P7.md) · [P8 integrated synthesis and C1–C7 plan](MCP_CAPABILITY_COMPOSITION_P8.md). No product implementation or native acceptance claimed.
 Baseline: v1 at 2d2def562a14b5710a69a9f3338b2aeb696dd485 (37 public MCP Tools; Incus SDK v7.7.0; MCP Go SDK v1.8.0). Refresh baseline and live discovery during P0.
 Owner direction: retain the 37-tool catalog; broaden the capabilities of existing Tools, particularly by exposing more useful input and output fields from the Incus SDK calls that are already used. Combine this with the full earlier composition, resource conversion, shared implementation and efficiency proposals. Research and experiment first; determine the actual implementation plan only after the research.
 
@@ -58,9 +58,21 @@ Trace UpdateInstance paths for Box configuration, volume attachment, forwards an
 
 Combine P0–P7 results into an actionable evidence-backed opportunity inventory. Test representative combined workflows: provisioning and readiness with volume data, snapshot/image/backup reuse, portable artifact movement, cross-tool resource references, monitoring and troubleshooting, reconnect and partial/failure handling. Use actual applicable BoxWeave Go paths and native SDK/MCP behavior for representative integrated experiments; distinguish standalone native feasibility from BoxWeave evidence and mark untested candidates as such. Rank candidates by benefit, implementation effort, native feasibility, reliability, compatibility and maintenance cost. Classify as simple existing-input/output exposure, composition, additional native capability, internal optimization, deferred or rejected. Reconcile overlaps and propose the smallest coherent set of product changes.
 
-## C1–CX — Replan development after research
+## C1–C7 — Evidence-backed product development
 
-There is deliberately no fixed C1–CX implementation schedule yet. Once the P research provides sufficient confidence, replace this placeholder with a new evidence-based development plan: concrete grouped changes, affected Tools and fields, code paths, dependencies, expected benefits and focused verification. Give the existing SDK input/output expansion the first opportunity for high-return low-effort delivery, but group work according to actual dependencies and findings. Include the other composition, resource conversion, transfer, observation, operation, native reuse and performance proposals where research supports them. Do not carry forward an idea solely because it was listed here. Keep the MCP catalog at 37; implement through existing Tools, suitable optional inputs/outputs, modes, references and shared code. The final C phase verifies the actual developed scope, real MCP interoperability and representative native outcomes. Research phases are not product acceptance.
+The research is complete. [P8 synthesis and implementation plan](MCP_CAPABILITY_COMPOSITION_P8.md) is the current detailed plan, with affected Tools, code paths, dependencies, priorities, verification and remaining technical questions.
+
+| Phase | Grouped work |
+|---|---|
+| C1 | SDK input/output expansion and small common mutation helpers |
+| C2 | Operation continuity, typed resource references and cross-Tool navigation |
+| C3 | Selectable observations, batch queries and native call efficiency |
+| C4 | File capabilities, Artifact and shared streaming/transfer primitives |
+| C5 | Image import/export, catalog promotion and archive conversion |
+| C6 | Lifecycle composition, initialization, Volume attachments and snapshots |
+| C7 | Integrated candidate verification, real MCP/native acceptance and relevant CI |
+
+Keep 37 Tools. Follow the owner authorization and flexible technical-first approach above. Combine or reorder related implementation work when useful; record actual unsupported features and proceed with independent work. The phase topics are not additional process gates. P8 records research evidence, not product acceptance.
 
 ## Initial source anchors (refresh in P0)
 
