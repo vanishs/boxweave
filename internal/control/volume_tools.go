@@ -11,6 +11,7 @@ import (
 )
 
 type volumeListInput struct {
+	BoxID    string `json:"box_id,omitempty" jsonschema:"List only volumes attached to this exact owned Box (mode=list)."`
 	Mode     string `json:"mode"`
 	VolumeID string `json:"volume_id,omitempty"`
 	Cursor   string `json:"cursor,omitempty"`
@@ -51,7 +52,7 @@ func nativeVolumeAttachment(v *state.VolumeAttachment) *native.VolumeAttachment 
 }
 
 func (s *Service) registerVolumeTools(server *mcp.Server) {
-	addStrictTool(server, &mcp.Tool{Name: "volume_list", Description: "List independently owned custom filesystem volumes (mode=list), or inspect one volume_id (detail, attachments, usage). Uses exact native identity and attachment observation, not host paths. Configured size is not proof of enforced quota.", Annotations: readToolAnnotations()}, s.listVolumes)
+	addStrictTool(server, &mcp.Tool{Name: "volume_list", Description: "List independently owned custom filesystem volumes (mode=list, optional box_id attachment filter), or inspect one volume_id (detail, attachments, usage). Uses exact native identity and attachment observation, not host paths. Configured size is not proof of enforced quota.", Annotations: readToolAnnotations()}, s.listVolumes)
 	addStrictTool(server, &mcp.Tool{Name: "volume_apply", Description: "Manage independent filesystem volumes: create(name,size_gib, default 1), copy(volume_id,name), resize(volume_id,size_gib, grow only), attach(volume_id,box_id,path), detach(volume_id,box_id), delete(volume_id). One writable attachment at a time; copy/resize/delete require detached volume. Poll operation_get; verified create/copy receipts include volume_id. Synchronous Incus responses have no native_operation_id. Box deletion retains independent volume data. No snapshots or host-path mount.", Annotations: mutationAnnotations(true)}, s.applyVolume)
 }
 
@@ -64,14 +65,20 @@ func (s *Service) listVolumes(ctx context.Context, req *mcp.CallToolRequest, in 
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	var rows []state.OwnedVolume
+	var filterBox state.OwnedBox
 	switch in.Mode {
 	case "list":
 		if in.VolumeID != "" {
 			return nil, out, state.ErrInvalid
 		}
-		rows, out.NextCursor, err = s.Store.ListOwnedVolumes(ctx, principal.Layer, in.Cursor, in.Limit)
+		if in.BoxID != "" {
+			if filterBox, err = s.readOwnedFor(ctx, principal, in.BoxID); err != nil {
+				return nil, out, err
+			}
+		}
+		rows, out.NextCursor, err = s.Store.ListOwnedVolumesAttached(ctx, principal.Layer, in.Cursor, in.Limit, in.BoxID)
 	case "detail", "attachments", "usage":
-		if in.VolumeID == "" || in.Cursor != "" || in.Limit != 0 {
+		if in.VolumeID == "" || in.Cursor != "" || in.Limit != 0 || in.BoxID != "" {
 			return nil, out, state.ErrInvalid
 		}
 		var v state.OwnedVolume
@@ -99,6 +106,14 @@ func (s *Service) listVolumes(ctx context.Context, req *mcp.CallToolRequest, in 
 			v.Attachment = nil
 		}
 		out.Volumes = append(out.Volumes, volumeView{OwnedVolume: v, VolumeObservation: obs})
+	}
+	if in.BoxID != "" {
+		if _, _, err = s.Native.GetExactBox(ctx, filterBox.Name, filterBox.UUID); err != nil {
+			return nil, out, err
+		}
+		if err = s.recheckBox(ctx, principal, filterBox); err != nil {
+			return nil, out, err
+		}
 	}
 	return privateReadReply(ctx, s, principal.TokenID, out)
 }

@@ -56,33 +56,44 @@ type boxIdentityInput struct {
 }
 
 type listBoxesInput struct {
-	Limit int    `json:"limit,omitempty"`
-	After string `json:"cursor,omitempty"`
+	Name    string   `json:"name,omitempty" jsonschema:"Exact owned Box name; filtered before pagination."`
+	Status  string   `json:"status,omitempty" jsonschema:"Observed native status Running, Stopped, Frozen or Error; scan continuation can occur on an empty page."`
+	BoxIDs  []string `json:"box_ids,omitempty" jsonschema:"Up to 16 distinct exact Box UUIDs; cannot combine with name, status, limit or cursor."`
+	Metrics bool     `json:"metrics,omitempty" jsonschema:"Include per-item metrics and coverage; unavailable metrics do not imply missing Box."`
+	Limit   int      `json:"limit,omitempty"`
+	After   string   `json:"cursor,omitempty"`
 }
 
 type listBoxesResult struct {
+	Items      []boxListItem     `json:"items,omitempty"`
+	Scanned    int               `json:"scanned,omitempty"`
+	Coverage   string            `json:"coverage,omitempty"`
 	TrackingID string            `json:"tracking_id"`
 	Boxes      []native.BoxState `json:"boxes"`
 	NextCursor string            `json:"next_cursor,omitempty"`
 }
 
 type getBoxInput struct {
-	Cursor string `json:"cursor,omitempty"`
-	Limit  int    `json:"limit,omitempty"`
-	BoxID  string `json:"box_id"`
-	View   string `json:"view,omitempty" jsonschema:"metrics: scoped point sample; snapshots/backups: paginated managed root archive children. Omit for basic state."`
-	Detail bool   `json:"detail,omitempty" jsonschema:"Set true to include runtime State, Snapshots, and Backups; otherwise return basic instance information."`
+	Include        []string          `json:"include,omitempty" jsonschema:"Distinct sections metrics, snapshots, backups, volumes, peers, forwards, operations, readiness. Incompatible with view, detail and legacy cursor/limit."`
+	SectionCursors map[string]string `json:"section_cursors,omitempty" jsonschema:"Per included paginated section cursor returned by the prior request."`
+	SectionLimit   int               `json:"section_limit,omitempty" jsonschema:"Per-section page limit 1..20; default 10."`
+	Cursor         string            `json:"cursor,omitempty"`
+	Limit          int               `json:"limit,omitempty"`
+	BoxID          string            `json:"box_id"`
+	View           string            `json:"view,omitempty" jsonschema:"metrics: scoped point sample; snapshots/backups: paginated managed root archive children. Omit for basic state."`
+	Detail         bool              `json:"detail,omitempty" jsonschema:"Set true to include runtime State, Snapshots, and Backups; otherwise return basic instance information."`
 }
 
 type getBoxResult struct {
-	ArchiveChildren []archiveChildView `json:"archive_children,omitempty"`
-	NextCursor      string             `json:"next_cursor,omitempty"`
-	TrackingID      string             `json:"tracking_id"`
-	Box             native.BoxState    `json:"box"`
-	InstanceFull    map[string]any     `json:"instance_full,omitempty"`
-	Metrics         map[string]any     `json:"metrics,omitempty"`
-	ObservedAt      *time.Time         `json:"observed_at,omitempty"`
-	Attention       attentionSnapshot  `json:"attention"`
+	Sections        map[string]boxSection `json:"sections,omitempty"`
+	ArchiveChildren []archiveChildView    `json:"archive_children,omitempty"`
+	NextCursor      string                `json:"next_cursor,omitempty"`
+	TrackingID      string                `json:"tracking_id"`
+	Box             native.BoxState       `json:"box"`
+	InstanceFull    map[string]any        `json:"instance_full,omitempty"`
+	Metrics         map[string]any        `json:"metrics,omitempty"`
+	ObservedAt      *time.Time            `json:"observed_at,omitempty"`
+	Attention       attentionSnapshot     `json:"attention"`
 }
 
 type operateBoxInput struct {
@@ -441,39 +452,23 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 		})
 
 	addStrictTool(server, &mcp.Tool{Name: "box_list",
-		Description: "List only UUID-registered owned Boxes with independently observed exact native identity.",
+		Description: "List owned Boxes with exact native identity. Optional name, status, box_ids (up to 16), metrics; filtered pages may be empty with continuation.",
 		Annotations: readToolAnnotations()},
-		func(ctx context.Context, req *mcp.CallToolRequest, in listBoxesInput) (*mcp.CallToolResult, listBoxesResult, error) {
-			principal, err := s.requestPrincipal(req)
-			if err != nil {
-				return nil, listBoxesResult{}, err
-			}
-			records, next, err := s.Store.ListOwnedBoxes(ctx, principal.Layer, in.After, in.Limit)
-			if err != nil {
-				return nil, listBoxesResult{}, err
-			}
-			out := listBoxesResult{Boxes: make([]native.BoxState, 0, len(records)), NextCursor: next}
-			out.TrackingID, err = newTrackingID()
-			if err != nil {
-				return nil, listBoxesResult{}, err
-			}
-			for _, rec := range records {
-				status, _, e := s.Native.GetExactBox(ctx, rec.Name, rec.UUID)
-				if e != nil {
-					return nil, listBoxesResult{}, e
-				}
-				out.Boxes = append(out.Boxes, status)
-			}
-			return privateReadReply(ctx, s, principal.TokenID, out)
-		})
+		s.listObservedBoxes)
 
 	addStrictTool(server, &mcp.Tool{Name: "box_get",
-		Description: "Get exact locally owned Box UUID and independently observed native state; native Running is not guest readiness. attention lists bounded SQLite-visible blockers/dependencies, independent of live native state. Optional view=metrics returns bounded counters; view=snapshots or backups lists managed root archive children (cursor/limit); views and detail=true are mutually exclusive. Optional detail=true returns native InstanceFull including potentially sensitive configuration, State, Snapshots and Backups. A missing or foreign UUID returns BOX_NOT_FOUND_OR_NOT_OWNED without revealing another Project.",
+		Description: "Get exact locally owned Box UUID and independently observed native state; native Running is not guest readiness. attention lists bounded SQLite-visible blockers/dependencies, independent of live native state. Optional include selects metrics, snapshots, backups, volumes, peers, forwards, operations, readiness; section_limit and section_cursors paginate independently. Optional view=metrics returns bounded counters; view=snapshots or backups lists managed root archive children (cursor/limit); views and detail=true are mutually exclusive. Optional detail=true returns native InstanceFull including potentially sensitive configuration, State, Snapshots and Backups. A missing or foreign UUID returns BOX_NOT_FOUND_OR_NOT_OWNED without revealing another Project.",
 		Annotations: readToolAnnotations()},
 		func(ctx context.Context, req *mcp.CallToolRequest, in getBoxInput) (*mcp.CallToolResult, getBoxResult, error) {
 			principal, err := s.requestPrincipal(req)
 			if err != nil {
 				return nil, getBoxResult{}, err
+			}
+			if len(in.Include) > 0 {
+				return s.readBoxSections(ctx, req, principal, in)
+			}
+			if in.SectionLimit != 0 || len(in.SectionCursors) != 0 {
+				return nil, getBoxResult{}, state.ErrInvalid
 			}
 			if in.View == "snapshots" || in.View == "backups" {
 				return s.readArchiveChildren(ctx, req, principal, in)
@@ -484,7 +479,7 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 			if in.Detail || in.View == "metrics" {
 				return s.readDetailedBox(ctx, req, principal, in.BoxID, in.View == "metrics")
 			}
-			box, err := s.readOwned(ctx, req, in.BoxID)
+			box, err := s.readOwnedLedger(ctx, req, in.BoxID)
 			if err != nil {
 				return nil, getBoxResult{}, err
 			}
@@ -497,6 +492,13 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 				return nil, getBoxResult{}, err
 			}
 			attention := s.readAttention(ctx, principal, box.UUID)
+			current, err := s.readOwnedLedger(ctx, req, in.BoxID)
+			if err != nil {
+				return nil, getBoxResult{}, err
+			}
+			if current != box {
+				return nil, getBoxResult{}, native.ErrNotOwned
+			}
 			return privateReadReply(ctx, s, principal.TokenID, getBoxResult{TrackingID: tracking, Box: status, Attention: attention})
 		})
 

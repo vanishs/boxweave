@@ -50,14 +50,17 @@ func (s *Store) OwnedByName(ctx context.Context, project, name string) (OwnedBox
 // ListOwnedBoxes returns a finite, stable keyset page of this Project's own
 // registered UUIDs; each must still be reverified against native Incus.
 func (s *Store) ListOwnedBoxes(ctx context.Context, project, after string, limit int) ([]OwnedBox, string, error) {
-	if project == "" || len(project) > 128 || len(after) > 128 || limit < 0 || limit > 50 {
+	return s.ListOwnedBoxesNamed(ctx, project, after, limit, "")
+}
+func (s *Store) ListOwnedBoxesNamed(ctx context.Context, project, after string, limit int, name string) ([]OwnedBox, string, error) {
+	if project == "" || len(project) > 128 || len(after) > 128 || len(name) > 63 || limit < 0 || limit > 50 {
 		return nil, "", ErrInvalid
 	}
 	if limit == 0 {
 		limit = 20
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT uuid,project,name,incarnation,state FROM owned_boxes
-		WHERE project=? AND state='OWNED' AND uuid>? ORDER BY uuid LIMIT ?`, project, after, limit+1)
+		WHERE project=? AND state='OWNED' AND uuid>? AND (?='' OR name=?) ORDER BY uuid LIMIT ?`, project, after, name, name, limit+1)
 	if err != nil {
 		return nil, "", err
 	}

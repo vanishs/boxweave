@@ -172,7 +172,7 @@ func (s *Service) readArchiveChildren(ctx context.Context, req *mcp.CallToolRequ
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	box, e := s.readOwnedFor(ctx, p, in.BoxID)
+	box, e := s.readOwnedLedgerFor(ctx, p, in.BoxID)
 	if e != nil {
 		return nil, out, e
 	}
@@ -181,7 +181,11 @@ func (s *Service) readArchiveChildren(ctx context.Context, req *mcp.CallToolRequ
 	if e != nil {
 		return nil, out, e
 	}
-	out.Box, _, e = s.Native.GetExactBox(ctx, box.Name, box.UUID)
+	session, e := s.Native.NewBoxObservationSession(ctx)
+	if e != nil {
+		return nil, out, e
+	}
+	out.Box, e = session.Basic(box.Name, box.UUID)
 	if e != nil {
 		return nil, out, e
 	}
@@ -192,7 +196,7 @@ func (s *Service) readArchiveChildren(ctx context.Context, req *mcp.CallToolRequ
 	out.ArchiveChildren = make([]archiveChildView, 0, len(rows))
 	out.NextCursor = next
 	for _, a := range rows {
-		obs, err := s.Native.ObserveArchiveChildMetadata(ctx, box.Name, box.UUID, native.ArchiveChild{ID: a.ID, Kind: kind, CreatedAt: a.CreatedAt})
+		obs, err := session.ArchiveChild(box.Name, box.UUID, native.ArchiveChild{ID: a.ID, Kind: kind, CreatedAt: a.CreatedAt})
 		if err != nil && !errors.Is(err, native.ErrNotOwned) {
 			return nil, out, err
 		}
@@ -203,5 +207,13 @@ func (s *Service) readArchiveChildren(ctx context.Context, req *mcp.CallToolRequ
 		out.ArchiveChildren = append(out.ArchiveChildren, view)
 	}
 	out.Attention = s.readAttention(ctx, p, box.UUID)
+	if len(rows) > 0 {
+		if _, e = session.Basic(box.Name, box.UUID); e != nil {
+			return nil, out, e
+		}
+	}
+	if e = s.recheckBox(ctx, p, box); e != nil {
+		return nil, out, e
+	}
 	return privateReadReply(ctx, s, p.TokenID, out)
 }

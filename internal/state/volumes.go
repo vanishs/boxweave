@@ -156,7 +156,10 @@ func (s *Store) OwnedVolume(ctx context.Context, project, id string) (OwnedVolum
 }
 
 func (s *Store) ListOwnedVolumes(ctx context.Context, project, after string, limit int) ([]OwnedVolume, string, error) {
-	if project == "" || (after != "" && !validHexID(after)) || limit < 0 || limit > 50 {
+	return s.ListOwnedVolumesAttached(ctx, project, after, limit, "")
+}
+func (s *Store) ListOwnedVolumesAttached(ctx context.Context, project, after string, limit int, boxID string) ([]OwnedVolume, string, error) {
+	if project == "" || (after != "" && !validHexID(after)) || limit < 0 || limit > 50 || (boxID != "" && !validActivityBoxID(boxID)) {
 		return nil, "", ErrInvalid
 	}
 	if limit == 0 {
@@ -167,7 +170,15 @@ func (s *Store) ListOwnedVolumes(ctx context.Context, project, after string, lim
 		return nil, "", err
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, ownedVolumeSelect+" AND o.layer=? AND o.id>? ORDER BY o.id LIMIT ?", project, after, limit+1)
+	query := ownedVolumeSelect + " AND o.layer=? AND o.id>?"
+	args := []any{project, after}
+	if boxID != "" {
+		query += ` AND EXISTS (SELECT 1 FROM operations a WHERE a.rowid=(SELECT a2.rowid FROM operations a2 WHERE a2.layer=o.layer AND a2.action IN ('volume_attach','volume_detach') AND a2.state='SUCCEEDED' AND json_valid(a2.safe_intent) AND json_extract(a2.safe_intent,'$.volume_id')=o.id ORDER BY a2.rowid DESC LIMIT 1) AND a.action='volume_attach' AND a.box_uuid=? )`
+		args = append(args, boxID)
+	}
+	query += " ORDER BY o.id LIMIT ?"
+	args = append(args, limit+1)
+	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, "", err
 	}

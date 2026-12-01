@@ -84,6 +84,16 @@ func TestP3VolumeLedgerLifecycleAndRecovery(t *testing.T) {
 	if v.Attachment == nil || v.Attachment.BoxID != rUUID || v.Attachment.Path != "/mnt/data" {
 		t.Fatal(v)
 	}
+	filtered, next, err := s.ListOwnedVolumesAttached(ctx, layer, "", 1, rUUID)
+	must(err)
+	if len(filtered) != 1 || filtered[0].ID != r.ID || next != "" {
+		t.Fatal(filtered, next)
+	}
+	filtered, next, err = s.ListOwnedVolumesAttached(ctx, "foreign", "", 1, rUUID)
+	must(err)
+	if len(filtered) != 0 || next != "" {
+		t.Fatal("foreign attachment exposed", filtered, next)
+	}
 	if _, err := admit("volume_delete", "p3-delete-attached", volumeClaim(r.ID), VolumeIntent{VolumeID: r.ID}); !errors.Is(err, ErrDependencyReview) {
 		t.Fatal("attached volume deletion accepted", err)
 	}
@@ -93,6 +103,12 @@ func TestP3VolumeLedgerLifecycleAndRecovery(t *testing.T) {
 	must(s.RecordVolumePolicy(ctx, detach.ID, strings.Repeat("b", 64)))
 	must(s.NativeAck(ctx, detach.ID, rNative))
 	must(s.Verified(ctx, detach.ID))
+	filtered, next, err = s.ListOwnedVolumesAttached(ctx, layer, "", 1, rUUID)
+	must(err)
+	if len(filtered) != 0 || next != "" {
+		t.Fatal("detached volume exposed", filtered, next)
+	}
+
 	copy, err := admit("volume_copy", "p3-copy-original", volumeNameClaim("copy"), VolumeIntent{Name: "copy", VolumeID: r.ID}, volumeClaim(r.ID))
 	must(err)
 	must(s.Claim(ctx, copy.ID))
