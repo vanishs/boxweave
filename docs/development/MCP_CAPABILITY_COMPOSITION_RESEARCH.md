@@ -1,6 +1,6 @@
 # MCP capability expansion and composition — research-first development plan
 
-Status: **P0 overall research complete; P1–P8 pending.** [P0 survey and evidence](MCP_CAPABILITY_COMPOSITION_P0.md). No product implementation or native acceptance claimed.
+Status: **P0–P1 research complete; P2–P8 pending.** [P0 survey and evidence](MCP_CAPABILITY_COMPOSITION_P0.md) · [P1 SDK input research and experiments](MCP_CAPABILITY_COMPOSITION_P1.md). No product implementation or native acceptance claimed.
 Baseline: v1 at 2d2def562a14b5710a69a9f3338b2aeb696dd485 (37 public MCP Tools; Incus SDK v7.7.0; MCP Go SDK v1.8.0). Refresh baseline and live discovery during P0.
 Owner direction: retain the 37-tool catalog; broaden the capabilities of existing Tools, particularly by exposing more useful input and output fields from the Incus SDK calls that are already used. Combine this with the full earlier composition, resource conversion, shared implementation and efficiency proposals. Research and experiment first; determine the actual implementation plan only after the research.
 
