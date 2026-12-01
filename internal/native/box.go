@@ -349,21 +349,16 @@ func (r Reader) create(ctx context.Context, a InstanceAction, reserve ReserveCre
 	if !safeName.MatchString(a.Name) || !validSize(a.CPU, a.MemoryMiB, a.DiskGiB) || !ValidImageChoice(a.Image) {
 		return "", ErrNativeUnsupported
 	}
-	if err := r.Strict(ctx); err != nil {
-		return "", err
-	}
-	c, err := r.confined(ctx)
-	if err != nil {
+	status, c := r.readConfined(ctx)
+	if err := strictStatus(status); err != nil {
 		return "", err
 	}
 	if a.Start && !c.HasExtension("instance_create_start") {
 		return "", ErrNativeUnsupported
 	}
-	project, _, err := c.GetProject(r.Project)
-	if err != nil {
-		return "", err
-	}
-	if a.Nesting && project.Config["restricted.containers.nesting"] != "allow" {
+	projectConfig := status.projectConfig
+	var err error
+	if a.Nesting && projectConfig["restricted.containers.nesting"] != "allow" {
 		return "", ErrProjectNestingDenied
 	}
 	if err := a.Options.CheckInheritedAppArmor(); err != nil {
@@ -405,10 +400,10 @@ func (r Reader) create(ctx context.Context, a InstanceAction, reserve ReserveCre
 	if a.Nesting {
 		config["security.nesting"] = "true"
 	}
-	if err := a.Options.checkTuningProject(c, project.Config); err != nil {
+	if err := a.Options.checkTuningVersion(status.Version, projectConfig); err != nil {
 		return "", err
 	}
-	if err := a.Options.Apply(config, project.Config); err != nil {
+	if err := a.Options.Apply(config, projectConfig); err != nil {
 		return "", err
 	}
 	root := map[string]string{}
@@ -441,7 +436,7 @@ func (r Reader) create(ctx context.Context, a InstanceAction, reserve ReserveCre
 		return "", ErrUnsafeNetwork
 	}
 	if reserve != nil {
-		b, e := selectCreatePeerBinding(ctx, c, r.Project, project, devices, a.OperationID, reserve, read)
+		b, e := selectCreatePeerBinding(ctx, c, r.Project, status.projectObject, devices, a.OperationID, reserve, read)
 		if e != nil {
 			return "", e
 		}
@@ -619,9 +614,19 @@ func verifiedNativeTask(op *api.Operation, id, project, description, resource, p
 }
 
 func (r Reader) UpdateBox(ctx context.Context, name, uuid string, changes InstanceChanges) (string, error) {
-	c, _, etag, err := r.confinedExactBox(ctx, name, uuid)
+	if !safeName.MatchString(name) || uuid == "" {
+		return "", ErrNotOwned
+	}
+	status, c := r.readConfined(ctx)
+	if err := strictStatus(status); err != nil {
+		return "", err
+	}
+	first, etag, err := c.GetInstance(name)
 	if err != nil {
 		return "", err
+	}
+	if first == nil || first.Name != name || first.Config["volatile.uuid"] != uuid || first.Project != "" && first.Project != r.Project {
+		return "", ErrNotOwned
 	}
 	// The second GetInstance protects the original ETag and incarnation
 	// immediately before modifying the same SDK-scoped native resource.
@@ -629,7 +634,7 @@ func (r Reader) UpdateBox(ctx context.Context, name, uuid string, changes Instan
 	if err != nil {
 		return "", err
 	}
-	if etag2 != etag || inst.Config["volatile.uuid"] != uuid {
+	if inst == nil || inst.Name != name || etag2 != etag || inst.Config["volatile.uuid"] != uuid || inst.Project != "" && inst.Project != r.Project {
 		return "", ErrNotOwned
 	}
 	w := inst.InstancePut
@@ -655,11 +660,7 @@ func (r Reader) UpdateBox(ctx context.Context, name, uuid string, changes Instan
 	}
 	if changes.Nesting != nil {
 		if *changes.Nesting {
-			p, _, err := c.GetProject(r.Project)
-			if err != nil {
-				return "", err
-			}
-			if p.Config["restricted.containers.nesting"] != "allow" {
+			if status.projectConfig["restricted.containers.nesting"] != "allow" {
 				return "", ErrProjectNestingDenied
 			}
 		}
@@ -669,17 +670,13 @@ func (r Reader) UpdateBox(ctx context.Context, name, uuid string, changes Instan
 		if changes.Options.RequiresStop() && inst.Status != "Stopped" {
 			return "", ErrNativeUnsupported
 		}
-		project, _, e := c.GetProject(r.Project)
-		if e != nil {
+		if e := changes.Options.CheckInheritedAppArmor(); e != nil {
 			return "", e
 		}
-		if e = changes.Options.CheckInheritedAppArmor(); e != nil {
+		if e := changes.Options.checkTuningVersion(status.Version, status.projectConfig); e != nil {
 			return "", e
 		}
-		if e = changes.Options.checkTuningProject(c, project.Config); e != nil {
-			return "", e
-		}
-		if e = changes.Options.Apply(config, project.Config); e != nil {
+		if e := changes.Options.Apply(config, status.projectConfig); e != nil {
 			return "", e
 		}
 	}

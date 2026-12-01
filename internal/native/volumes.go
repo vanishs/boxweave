@@ -165,11 +165,15 @@ func (r Reader) ObserveVolume(ctx context.Context, identity VolumeIdentity, expe
 	if err != nil {
 		return out, err
 	}
-	v, _, err := exactVolume(c, r.Project, identity)
+	return observeVolume(c, r.Project, identity, expected, usage)
+}
+func observeVolume(c incus.InstanceServer, project string, identity VolumeIdentity, expected *VolumeAttachment, usage bool) (VolumeObservation, error) {
+	out := VolumeObservation{AttachmentState: "unverified"}
+	v, _, err := exactVolume(c, project, identity)
 	if err != nil {
 		return out, err
 	}
-	if err = volumeAttachmentMatches(c, r.Project, v, identity, expected); err != nil {
+	if err = volumeAttachmentMatches(c, project, v, identity, expected); err != nil {
 		return out, err
 	}
 	out.Available, out.Size, out.UsageStatus = true, v.Config["size"], "not_requested"

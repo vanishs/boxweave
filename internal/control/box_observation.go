@@ -234,7 +234,7 @@ func (s *Service) readBoxSections(ctx context.Context, req *mcp.CallToolRequest,
 				sec.ObservedAt = full.ObservedAt
 			}
 		} else {
-			sec, err = s.readRelatedBoxSection(ctx, p, b, out.Box, session, k, in.SectionCursors[k], limit)
+			sec, err = s.readRelatedBoxSection(ctx, p, b, out.Box, session, full, k, in.SectionCursors[k], limit)
 		}
 		if err != nil {
 			if errors.Is(err, state.ErrInvalid) || ctx.Err() != nil {
@@ -261,7 +261,7 @@ func (s *Service) readBoxSections(ctx context.Context, req *mcp.CallToolRequest,
 	return privateReadReply(ctx, s, p.TokenID, out)
 }
 
-func (s *Service) readRelatedBoxSection(ctx context.Context, p RequestPrincipal, b state.OwnedBox, point native.BoxState, session *native.BoxObservationSession, k, cursor string, limit int) (boxSection, error) {
+func (s *Service) readRelatedBoxSection(ctx context.Context, p RequestPrincipal, b state.OwnedBox, point native.BoxState, session *native.BoxObservationSession, full native.BoxFullObservation, k, cursor string, limit int) (boxSection, error) {
 	sec := boxSection{Source: "SQLITE_AND_INCUS", Coverage: "OBSERVED"}
 	var e error
 	switch k {
@@ -272,17 +272,31 @@ func (s *Service) readRelatedBoxSection(ctx context.Context, p RequestPrincipal,
 		if e != nil {
 			break
 		}
-		views := make([]archiveChildView, 0, len(rows))
+		children := make([]native.ArchiveChild, 0, len(rows))
 		for _, a := range rows {
-			obs, err := session.ArchiveChild(b.Name, b.UUID, native.ArchiveChild{ID: a.ID, Kind: kind, CreatedAt: a.CreatedAt})
-			v := archiveChildView{OwnedArchiveChild: a, Available: err == nil, Coverage: "root_filesystem_only"}
-			if err == nil {
-				v.setObservation(obs)
+			children = append(children, native.ArchiveChild{ID: a.ID, Kind: kind, CreatedAt: a.CreatedAt})
+		}
+		samples, samePoint, err := session.ArchiveSamples(b.Name, b.UUID, children, full)
+		if err != nil {
+			e = err
+			break
+		}
+		views := make([]archiveChildView, 0, len(rows))
+		for i, a := range rows {
+			sample := samples[i]
+			v := archiveChildView{OwnedArchiveChild: a, Available: sample.Err == nil, Coverage: "root_filesystem_only"}
+			if sample.Err == nil {
+				v.setObservation(sample.Observation)
 			} else {
 				sec.Coverage = "PARTIAL"
 			}
 			views = append(views, v)
 		}
+		if samePoint {
+			sec.Source = "SQLITE_AND_INCUS_INSTANCE_FULL"
+			sec.ObservedAt = full.ObservedAt
+		}
+
 		sec.Data = views
 	case "operations", "readiness":
 		sec.Source = "SQLITE_SNAPSHOT"
@@ -321,7 +335,11 @@ func (s *Service) readRelatedBoxSection(ctx context.Context, p RequestPrincipal,
 		for _, f := range rows {
 			specs = append(specs, specForClaim(f))
 		}
-		present, err := session.ForwardPresence(b.Name, b.UUID, specs)
+		present, err := session.ForwardPresenceFromFull(b.Name, b.UUID, specs, full)
+		if len(specs) > 0 && full.InstanceFull != nil {
+			sec.Source = "SQLITE_AND_INCUS_INSTANCE_FULL"
+			sec.ObservedAt = full.ObservedAt
+		}
 		if err != nil {
 			sec.Coverage = "PARTIAL"
 		}
@@ -347,7 +365,7 @@ func (s *Service) readRelatedBoxSection(ctx context.Context, p RequestPrincipal,
 				sec.Coverage = "PARTIAL"
 				continue
 			}
-			obs, err := s.Native.ObserveVolume(ctx, volumeIdentity(v), nativeVolumeAttachment(v.Attachment), false)
+			obs, err := session.AttachedVolume(volumeIdentity(v), nativeVolumeAttachment(v.Attachment))
 			if err != nil {
 				sec.Coverage = "PARTIAL"
 			}

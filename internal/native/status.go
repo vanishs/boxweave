@@ -16,6 +16,9 @@ import (
 )
 
 type Status struct {
+	projectConfig api.ConfigMap
+	projectObject *api.Project
+
 	Ready                 bool              `json:"ready"`
 	ServiceReady          bool              `json:"service_ready"`
 	Version               string            `json:"incus_version,omitempty"`
@@ -129,10 +132,12 @@ func (r Reader) readConfined(ctx context.Context) (Status, incus.InstanceServer)
 		s.ErrorClass = "PROJECT_CONFIG_UNAVAILABLE"
 		return s, nil
 	}
-	if project.Config["restricted"] != "true" {
+	if project == nil || project.Name != r.Project || project.Config["restricted"] != "true" {
 		s.ErrorClass = "PROJECT_NOT_RESTRICTED"
 		return s, nil
 	}
+	s.projectConfig = project.Config
+	s.projectObject = project
 	s.ProjectPermissions = ProjectPermissions(project.Config)
 	if requireProjectProxy(project.Config) != nil {
 		s.Warnings = append(s.Warnings, "PROJECT_PROXY_DENIED: native Project proxy permission is not enabled; Forward creation requires separate host review.")

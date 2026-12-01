@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 
-	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/shared/api"
 )
 
@@ -85,7 +84,7 @@ func (o InstanceOptions) ValidateTuning() error {
 
 // Incus 7.5/7.6 restrict memory swap; 7.7 added autostart delay to
 // the same low-level policy. Do not change the native Project permission.
-func (o InstanceOptions) checkTuningProject(c incus.InstanceServer, project map[string]string) error {
+func (o InstanceOptions) checkTuningVersion(version string, project map[string]string) error {
 	if project["restricted"] != "true" || project["restricted.containers.lowlevel"] == "allow" {
 		return nil
 	}
@@ -95,14 +94,10 @@ func (o InstanceOptions) checkTuningProject(c incus.InstanceServer, project map[
 	if o.BootDelay == nil {
 		return nil
 	}
-	server, _, err := c.GetServer()
-	if err != nil {
-		return err
-	}
-	if server == nil || !CompatibleIncusVersion(server.Environment.ServerVersion) {
+	if !CompatibleIncusVersion(version) {
 		return ErrNativeUnsupported
 	}
-	parts := strings.Split(server.Environment.ServerVersion, ".")
+	parts := strings.Split(version, ".")
 	major, _ := strconv.Atoi(parts[0])
 	minor, _ := strconv.Atoi(parts[1])
 	if major > 7 || major == 7 && minor >= 7 {
@@ -117,18 +112,11 @@ func (r Reader) CheckCreateTuningProject(ctx context.Context, options InstanceOp
 	if options.MemorySwap == nil && options.BootDelay == nil {
 		return nil
 	}
-	c, err := r.confined(ctx)
-	if err != nil {
+	status, _ := r.readConfined(ctx)
+	if err := strictStatus(status); err != nil {
 		return err
 	}
-	p, _, err := c.GetProject(r.Project)
-	if err != nil {
-		return err
-	}
-	if p == nil || p.Name != r.Project {
-		return ErrNativeUnsupported
-	}
-	return options.checkTuningProject(c, p.Config)
+	return options.checkTuningVersion(status.Version, status.projectConfig)
 }
 
 func (o InstanceOptions) Apply(config api.ConfigMap, project map[string]string) error {
