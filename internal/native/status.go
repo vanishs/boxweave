@@ -33,6 +33,7 @@ type Status struct {
 	ProjectPermissions    map[string]string `json:"project_permissions,omitempty"`
 	ExternalForwardPolicy string            `json:"external_forward_policy"`
 	APIExtensions         map[string]bool   `json:"required_extensions"`
+	OptionalAPIExtensions map[string]bool   `json:"optional_extensions,omitempty"`
 	ErrorClass            string            `json:"error_class,omitempty"`
 }
 
@@ -138,6 +139,10 @@ func (r Reader) Read(ctx context.Context) Status {
 		return s
 	}
 	s.Version = server.Environment.ServerVersion
+	s.OptionalAPIExtensions = map[string]bool{}
+	for _, ext := range []string{"instance_get_full", "instances_state_os_info", "snapshot_disk_usage", "storage_volume_state", "storage_volume_state_total", "storage_volume_full", "image_compression_algorithm", "container_backup", "snapshot_expiry_creation"} {
+		s.OptionalAPIExtensions[ext] = slices.Contains(server.APIExtensions, ext)
+	}
 	if !CompatibleIncusVersion(s.Version) {
 		s.ErrorClass = "INCUS_VERSION_UNSUPPORTED"
 		return s

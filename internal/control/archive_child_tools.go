@@ -34,6 +34,7 @@ type backupApplyInput struct {
 	ExpiresAt string `json:"expires_at,omitempty"`
 }
 type archiveChildView struct {
+	*native.ArchiveChildObservation
 	state.OwnedArchiveChild
 	Available bool   `json:"available"`
 	Coverage  string `json:"data_coverage"`
@@ -175,11 +176,15 @@ func (s *Service) readArchiveChildren(ctx context.Context, req *mcp.CallToolRequ
 	out.ArchiveChildren = make([]archiveChildView, 0, len(rows))
 	out.NextCursor = next
 	for _, a := range rows {
-		_, err := s.Native.ObserveArchiveChild(ctx, box.Name, box.UUID, native.ArchiveChild{ID: a.ID, Kind: kind, CreatedAt: a.CreatedAt})
+		obs, err := s.Native.ObserveArchiveChildMetadata(ctx, box.Name, box.UUID, native.ArchiveChild{ID: a.ID, Kind: kind, CreatedAt: a.CreatedAt})
 		if err != nil && !errors.Is(err, native.ErrNotOwned) {
 			return nil, out, err
 		}
-		out.ArchiveChildren = append(out.ArchiveChildren, archiveChildView{OwnedArchiveChild: a, Available: err == nil, Coverage: "root_filesystem_only"})
+		view := archiveChildView{OwnedArchiveChild: a, Available: err == nil, Coverage: "root_filesystem_only"}
+		if err == nil {
+			view.ArchiveChildObservation = &obs
+		}
+		out.ArchiveChildren = append(out.ArchiveChildren, view)
 	}
 	out.Attention = s.readAttention(ctx, p, box.UUID)
 	return privateReadReply(ctx, s, p.TokenID, out)

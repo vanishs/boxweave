@@ -185,6 +185,16 @@ func readEnvironmentBox(ctx context.Context, q credentialRowQuery, project, uuid
 // validateEnvironmentAdmissionTx is called after exact original replay and
 // inside the same writer transaction as the other resource claims.
 func validateEnvironmentAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, claims []string) error {
+	if a.Action == "image_publish" {
+		var o struct {
+			Description          *string    `json:"description"`
+			ExpiresAt            *time.Time `json:"expires_at"`
+			CompressionAlgorithm string     `json:"compression_algorithm"`
+		}
+		if json.Unmarshal(a.SafeIntent, &o) != nil || o.Description != nil && len(*o.Description) > 512 || o.ExpiresAt != nil && (!o.ExpiresAt.After(time.Unix(0, 0)) || o.ExpiresAt.Nanosecond() != 0) || o.CompressionAlgorithm != "" && o.CompressionAlgorithm != "gzip" {
+			return ErrInvalid
+		}
+	}
 	var in struct {
 		ImageID          string `json:"image_id"`
 		CloneSourceID    string `json:"clone_source_id"`

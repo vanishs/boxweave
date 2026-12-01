@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/shared/api"
@@ -69,21 +70,48 @@ func resolveOwnedImage(c incus.InstanceServer, project string, identity OwnedIma
 	return image, nil
 }
 
+// ImagePublicationOptions applies only to native JSON publication, not image upload.
+type ImagePublicationOptions struct {
+	Description          *string    `json:"description,omitempty"`
+	ExpiresAt            *time.Time `json:"expires_at,omitempty"`
+	CompressionAlgorithm string     `json:"compression_algorithm,omitempty"`
+}
+
+func (o ImagePublicationOptions) Valid() bool {
+	return (o.Description == nil || len(*o.Description) <= 512) &&
+		(o.ExpiresAt == nil || o.ExpiresAt.After(time.Unix(0, 0)) && o.ExpiresAt.Nanosecond() == 0) &&
+		(o.CompressionAlgorithm == "" || o.CompressionAlgorithm == "gzip")
+}
+func (o ImagePublicationOptions) matches(i *api.Image) bool {
+	if !o.Valid() || i == nil {
+		return false
+	}
+	desc, ok := i.Properties["description"]
+	return (o.Description == nil || ok && desc == *o.Description || *o.Description == "" && desc == "") &&
+		(o.ExpiresAt == nil || i.ExpiresAt.Equal(*o.ExpiresAt))
+}
+
 // PublishExactBoxImage dispatches a private image publication from a stopped
 // exact Box. Higher layers must already hold its lifecycle claim and journal
 // the publication ID. No alias is created and no unknown effect is retried.
 func (r Reader) PublishExactBoxImage(ctx context.Context, name, uuid, publicationID string) (string, error) {
-	return r.publishExactArchiveImage(ctx, name, uuid, publicationID, nil)
+	return r.PublishExactBoxImageWithOptions(ctx, name, uuid, publicationID, ImagePublicationOptions{})
+}
+func (r Reader) PublishExactBoxImageWithOptions(ctx context.Context, name, uuid, publicationID string, options ImagePublicationOptions) (string, error) {
+	return r.publishExactArchiveImage(ctx, name, uuid, publicationID, nil, options)
 }
 func (r Reader) PublishExactSnapshotImage(ctx context.Context, name, uuid, publicationID string, snapshot ArchiveChild) (string, error) {
+	return r.PublishExactSnapshotImageWithOptions(ctx, name, uuid, publicationID, snapshot, ImagePublicationOptions{})
+}
+func (r Reader) PublishExactSnapshotImageWithOptions(ctx context.Context, name, uuid, publicationID string, snapshot ArchiveChild, options ImagePublicationOptions) (string, error) {
 	if snapshot.Kind != "snapshot" || snapshot.CreatedAt == "" {
 		return "", ErrNativeUnsupported
 	}
-	return r.publishExactArchiveImage(ctx, name, uuid, publicationID, &snapshot)
+	return r.publishExactArchiveImage(ctx, name, uuid, publicationID, &snapshot, options)
 }
-func (r Reader) publishExactArchiveImage(ctx context.Context, name, uuid, publicationID string, snapshot *ArchiveChild) (string, error) {
+func (r Reader) publishExactArchiveImage(ctx context.Context, name, uuid, publicationID string, snapshot *ArchiveChild, options ImagePublicationOptions) (string, error) {
 
-	if !publicationIDPattern.MatchString(publicationID) {
+	if !options.Valid() || !publicationIDPattern.MatchString(publicationID) {
 		return "", ErrNativeUnsupported
 	}
 	c, inst, etag, err := r.confinedExactBox(ctx, name, uuid)
@@ -121,9 +149,18 @@ func (r Reader) publishExactArchiveImage(ctx context.Context, name, uuid, public
 		source.Type = "snapshot"
 		source.Name = name + "/" + snapshot.name()
 	}
+	put := api.ImagePut{Properties: map[string]string{imagePublicationKey: publicationID}}
+	if options.Description != nil {
+		put.Properties["description"] = *options.Description
+	}
+	if options.ExpiresAt != nil {
+		put.ExpiresAt = *options.ExpiresAt
+	}
+	if options.CompressionAlgorithm != "" && !c.HasExtension("image_compression_algorithm") {
+		return "", ErrNativeUnsupported
+	}
 	op, err := c.CreateImage(api.ImagesPost{
-		ImagePut: api.ImagePut{Properties: map[string]string{imagePublicationKey: publicationID}},
-		Source:   source,
+		ImagePut: put, CompressionAlgorithm: options.CompressionAlgorithm, Source: source,
 	}, nil)
 	if err != nil {
 		return "", err
@@ -159,6 +196,9 @@ func publishedImageIdentity(final *api.Operation, nativeID, publicationID string
 // caller-supplied fingerprint. Persist the returned identity atomically with
 // successful original settlement before making it selectable.
 func (r Reader) ObservePublishedImage(ctx context.Context, nativeID, publicationID string) (OwnedImageIdentity, error) {
+	return r.ObservePublishedImageWithOptions(ctx, nativeID, publicationID, ImagePublicationOptions{})
+}
+func (r Reader) ObservePublishedImageWithOptions(ctx context.Context, nativeID, publicationID string, options ImagePublicationOptions) (OwnedImageIdentity, error) {
 	final, err := r.ObserveUntilFinal(ctx, nativeID)
 	if err != nil {
 		return OwnedImageIdentity{}, err
@@ -171,8 +211,12 @@ func (r Reader) ObservePublishedImage(ctx context.Context, nativeID, publication
 	if err != nil {
 		return OwnedImageIdentity{}, err
 	}
-	if _, err = resolveOwnedImage(c, r.Project, identity); err != nil {
+	image, err := resolveOwnedImage(c, r.Project, identity)
+	if err != nil {
 		return OwnedImageIdentity{}, err
+	}
+	if !options.matches(image) {
+		return OwnedImageIdentity{}, ErrUnverified
 	}
 	return identity, nil
 }
@@ -422,7 +466,55 @@ func (r Reader) VerifyRebuiltBox(ctx context.Context, name, uuid, nativeID, poli
 
 // ImageCatalogEntry is a local, operator-provided alias, not an owned image
 // or authorization to mutate a cache entry.
+// ImageMetadata is the allowlisted projection of the exact native image.
+type ImageMetadata struct {
+	Description *string    `json:"description,omitempty"`
+	Type        string     `json:"type,omitempty"`
+	CreatedAt   *time.Time `json:"created_at,omitempty"`
+	UploadedAt  *time.Time `json:"uploaded_at,omitempty"`
+	LastUsedAt  *time.Time `json:"last_used_at,omitempty"`
+	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
+}
+
+func optionalNativeTime(t time.Time) *time.Time {
+	if t.IsZero() || !t.After(time.Unix(0, 0)) {
+		return nil
+	}
+	v := t.UTC()
+	return &v
+}
+func imageMetadata(i *api.Image) ImageMetadata {
+	out := ImageMetadata{Type: i.Type, CreatedAt: optionalNativeTime(i.CreatedAt), UploadedAt: optionalNativeTime(i.UploadedAt), LastUsedAt: optionalNativeTime(i.LastUsedAt), ExpiresAt: optionalNativeTime(i.ExpiresAt)}
+	if d, ok := i.Properties["description"]; ok {
+		out.Description = &d
+	}
+	return out
+}
+
+type ImageObservation struct {
+	ImageMetadata
+	SizeBytes    *int64 `json:"size_bytes,omitempty"`
+	Architecture string `json:"architecture,omitempty"`
+}
+
+func (r Reader) ObserveOwnedImage(ctx context.Context, identity OwnedImageIdentity) (ImageObservation, error) {
+	c, err := r.confined(ctx)
+	if err != nil {
+		return ImageObservation{}, err
+	}
+	i, err := resolveOwnedImage(c, r.Project, identity)
+	if err != nil {
+		return ImageObservation{}, err
+	}
+	out := ImageObservation{ImageMetadata: imageMetadata(i), Architecture: i.Architecture}
+	if i.Size > 0 {
+		out.SizeBytes = &i.Size
+	}
+	return out, nil
+}
+
 type ImageCatalogEntry struct {
+	ImageMetadata
 	Alias        string `json:"alias"`
 	Fingerprint  string `json:"fingerprint"`
 	Size         int64  `json:"size_bytes"`
@@ -466,7 +558,7 @@ func (r Reader) ListLocalImageCatalog(ctx context.Context, after string, limit i
 			next = out[len(out)-1].Alias
 			break
 		}
-		out = append(out, ImageCatalogEntry{Alias: alias.Name, Fingerprint: image.Fingerprint, Size: image.Size, Architecture: image.Architecture})
+		out = append(out, ImageCatalogEntry{ImageMetadata: imageMetadata(&image), Alias: alias.Name, Fingerprint: image.Fingerprint, Size: image.Size, Architecture: image.Architecture})
 	}
 	return out, next, nil
 }

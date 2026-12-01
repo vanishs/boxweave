@@ -36,6 +36,7 @@ const createOperationKey = "user.boxweave.create_operation"
 // InstanceAction never accepts raw Incus config, profiles or host paths.
 // The credential and actual restricted project are fixed by Reader, not caller.
 type InstanceAction struct {
+	Description *string
 	OperationID string
 	Name        string
 	UUID        string
@@ -51,21 +52,22 @@ type InstanceAction struct {
 }
 
 type InstanceChanges struct {
-	CPU       *int
-	MemoryMiB *int64
-	DiskGiB   *int64
-	Nesting   *bool
-	Internet  *bool
-	Options   InstanceOptions
+	Description *string `json:",omitempty"`
+	CPU         *int
+	MemoryMiB   *int64
+	DiskGiB     *int64
+	Nesting     *bool
+	Internet    *bool
+	Options     InstanceOptions
 }
 
 // InstanceChangesMatch is the shared typed Update postcondition. Recovery
 // may use it only with the original durable intent and exact native receipt.
 func InstanceChangesMatch(c InstanceChanges, actual BoxState) bool {
-	if c.CPU == nil && c.MemoryMiB == nil && c.DiskGiB == nil && c.Nesting == nil && c.Internet == nil && c.Options.IsZero() {
+	if c.Description == nil && c.CPU == nil && c.MemoryMiB == nil && c.DiskGiB == nil && c.Nesting == nil && c.Internet == nil && c.Options.IsZero() {
 		return false
 	}
-	return !(c.CPU != nil && actual.CPU != fmt.Sprint(*c.CPU) ||
+	return !(c.Description != nil && actual.Description != *c.Description || c.CPU != nil && actual.CPU != fmt.Sprint(*c.CPU) ||
 		c.MemoryMiB != nil && actual.Memory != fmt.Sprintf("%dMiB", *c.MemoryMiB) ||
 		c.DiskGiB != nil && actual.RootDiskSize != fmt.Sprintf("%dGiB", *c.DiskGiB) ||
 		c.Nesting != nil && actual.Nesting != *c.Nesting ||
@@ -73,17 +75,22 @@ func InstanceChangesMatch(c InstanceChanges, actual BoxState) bool {
 }
 
 type BoxState struct {
-	Name          string            `json:"name"`
-	UUID          string            `json:"box_id"`
-	Project       string            `json:"project"`
-	NativeState   string            `json:"native_state"`
-	GuestReady    *bool             `json:"guest_ready"`
-	CPU           string            `json:"cpu"`
-	Memory        string            `json:"memory"`
-	RootDiskSize  string            `json:"root_disk_size"`
-	Nesting       bool              `json:"nesting"`
-	Internet      bool              `json:"internet"`
-	NativeOptions map[string]string `json:"native_options,omitempty"`
+	Description      string            `json:"description"`
+	Architecture     string            `json:"architecture,omitempty"`
+	NativeStatusCode int               `json:"native_status_code,omitempty"`
+	CreatedAt        *time.Time        `json:"created_at,omitempty"`
+	LastUsedAt       *time.Time        `json:"last_used_at,omitempty"`
+	Name             string            `json:"name"`
+	UUID             string            `json:"box_id"`
+	Project          string            `json:"project"`
+	NativeState      string            `json:"native_state"`
+	GuestReady       *bool             `json:"guest_ready"`
+	CPU              string            `json:"cpu"`
+	Memory           string            `json:"memory"`
+	RootDiskSize     string            `json:"root_disk_size"`
+	Nesting          bool              `json:"nesting"`
+	Internet         bool              `json:"internet"`
+	NativeOptions    map[string]string `json:"native_options,omitempty"`
 }
 
 type ExecSpec struct {
@@ -281,7 +288,9 @@ func (r Reader) GetExactBox(ctx context.Context, name, uuid string) (BoxState, s
 }
 
 func observedBoxState(project, name, uuid string, inst *api.Instance) BoxState {
-	out := BoxState{Project: project, Name: name, UUID: uuid}
+	out := BoxState{Project: project, Name: name, UUID: uuid, Description: inst.Description, Architecture: inst.Architecture, NativeStatusCode: int(inst.StatusCode)}
+	out.CreatedAt = optionalNativeTime(inst.CreatedAt)
+	out.LastUsedAt = optionalNativeTime(inst.LastUsedAt)
 	// Incus's instance_ready_state extension is a *guest-originated*
 	// readiness signal (PATCH via /dev/incus), not a Controller guess from
 	// Running. The volatile.last_state.ready flag is maintained and cleared
@@ -439,11 +448,15 @@ func (r Reader) create(ctx context.Context, a InstanceAction, reserve ReserveCre
 		devices["eth0"]["ipv4.address"] = b.IPv4
 		devices["eth0"]["ipv6.address"] = b.IPv6
 	}
+	description := ""
+	if a.Description != nil {
+		description = *a.Description
+	}
 	// No magic host mount, arbitrary device or profile edit.
 	op, err := c.CreateInstance(api.InstancesPost{
 		Name: a.Name, Type: api.InstanceTypeContainer, Start: a.Start,
 		Source: source,
-		InstancePut: api.InstancePut{Profiles: []string{"default"}, Config: config,
+		InstancePut: api.InstancePut{Description: description, Profiles: []string{"default"}, Config: config,
 			Devices: devices},
 	})
 	if err != nil {
@@ -536,7 +549,11 @@ func (r Reader) ObserveUntilFinal(ctx context.Context, id string) (*api.Operatio
 }
 
 func (r Reader) SetPower(ctx context.Context, name, uuid, action string) (string, error) {
-	if action != "start" && action != "stop" {
+	return r.SetPowerWithTimeout(ctx, name, uuid, action, 30)
+}
+
+func (r Reader) SetPowerWithTimeout(ctx context.Context, name, uuid, action string, timeout int) (string, error) {
+	if timeout < 1 || timeout > 600 || action != "start" && action != "stop" {
 		return "", ErrNativeUnsupported
 	}
 	c, inst, _, err := r.confinedExactBox(ctx, name, uuid)
@@ -563,7 +580,7 @@ func (r Reader) SetPower(ctx context.Context, name, uuid, action string) (string
 	if action == "start" && !nicPrivate(fresh.ExpandedDevices) {
 		return "", ErrUnsafeNetwork
 	}
-	op, err := c.UpdateInstanceState(name, api.InstanceStatePut{Action: action, Timeout: 30}, "")
+	op, err := c.UpdateInstanceState(name, api.InstanceStatePut{Action: action, Timeout: timeout}, "")
 	if err != nil {
 		return "", err
 	}
@@ -589,6 +606,9 @@ func (r Reader) UpdateBox(ctx context.Context, name, uuid string, changes Instan
 		return "", ErrNotOwned
 	}
 	w := inst.InstancePut
+	if changes.Description != nil {
+		w.Description = *changes.Description
+	}
 	config := api.ConfigMap{}
 	for k, v := range w.Config {
 		config[k] = v
@@ -991,12 +1011,8 @@ func (r Reader) observeCreated(ctx context.Context, name, operationID string) (B
 	if !nicPrivate(inst.ExpandedDevices) {
 		return out, ErrUnsafeNetwork
 	}
-	out = BoxState{Project: r.Project, Name: name, UUID: uuid,
-		NativeState: inst.Status, CPU: inst.ExpandedConfig["limits.cpu"],
-		Memory:        inst.ExpandedConfig["limits.memory"],
-		Nesting:       inst.ExpandedConfig["security.nesting"] == "true",
-		NativeOptions: observedNativeOptions(inst.ExpandedConfig)}
-	observeBoxEffectiveDevices(&out, inst.ExpandedDevices)
+	out = observedBoxState(r.Project, name, uuid, inst)
+	out.NativeState = inst.Status
 	return out, nil
 }
 

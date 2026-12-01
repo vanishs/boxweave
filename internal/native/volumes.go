@@ -27,6 +27,8 @@ type VolumeAttachment struct {
 }
 
 type VolumeObservation struct {
+	Description *string                      `json:"description,omitempty"`
+	ContentType string                       `json:"content_type,omitempty"`
 	Size        string                       `json:"configured_size,omitempty"`
 	Usage       *api.StorageVolumeStateUsage `json:"usage,omitempty"`
 	UsageStatus string                       `json:"usage_status"`
@@ -163,6 +165,7 @@ func (r Reader) ObserveVolume(ctx context.Context, identity VolumeIdentity, expe
 		return out, err
 	}
 	out.Available, out.Size, out.UsageStatus = true, v.Config["size"], "not_requested"
+	out.Description, out.ContentType = &v.Description, v.ContentType
 	if usage {
 		out.UsageStatus = "unavailable"
 		if c.HasExtension("storage_volume_state") {
@@ -187,6 +190,16 @@ func volumeMustBeAbsent(c incus.InstanceServer, identity VolumeIdentity) error {
 }
 
 func (r Reader) CreateVolume(ctx context.Context, identity VolumeIdentity, size int64) error {
+	return r.CreateVolumeWithDescription(ctx, identity, size, nil)
+}
+func (r Reader) CreateVolumeWithDescription(ctx context.Context, identity VolumeIdentity, size int64, description *string) error {
+	desc := ""
+	if description != nil {
+		if len(*description) > 512 {
+			return ErrNativeUnsupported
+		}
+		desc = *description
+	}
 	if !validVolumeIdentity(identity) || identity.CreatedAt != "" || size < 1 || size > 2048 {
 		return ErrNativeUnsupported
 	}
@@ -202,11 +215,21 @@ func (r Reader) CreateVolume(ctx context.Context, identity VolumeIdentity, size 
 	}
 	return c.CreateStoragePoolVolume(identity.Pool, api.StorageVolumesPost{
 		Name: volumeNativeName(identity.ID), Type: "custom", ContentType: "filesystem",
-		StorageVolumePut: api.StorageVolumePut{Config: api.ConfigMap{managedVolumeKey: identity.ID, "size": fmt.Sprintf("%dGiB", size)}},
+		StorageVolumePut: api.StorageVolumePut{Description: desc, Config: api.ConfigMap{managedVolumeKey: identity.ID, "size": fmt.Sprintf("%dGiB", size)}},
 	})
 }
 
 func (r Reader) CopyVolume(ctx context.Context, source, target VolumeIdentity) (string, error) {
+	return r.CopyVolumeWithDescription(ctx, source, target, nil)
+}
+func (r Reader) CopyVolumeWithDescription(ctx context.Context, source, target VolumeIdentity, description *string) (string, error) {
+	desc := "BoxWeave independent filesystem volume"
+	if description != nil {
+		if len(*description) > 512 {
+			return "", ErrNativeUnsupported
+		}
+		desc = *description
+	}
 	if !validVolumeIdentity(target) || target.CreatedAt != "" || source.Pool != target.Pool || source.ID == target.ID {
 		return "", ErrNativeUnsupported
 	}
@@ -232,7 +255,7 @@ func (r Reader) CopyVolume(ctx context.Context, source, target VolumeIdentity) (
 			config[key] = value
 		}
 	}
-	v.Config, v.Description = config, "BoxWeave independent filesystem volume"
+	v.Config, v.Description = config, desc
 	remote, err := c.CopyStoragePoolVolume(target.Pool, c, source.Pool, *v, &incus.StoragePoolVolumeCopyArgs{Name: volumeNativeName(target.ID), VolumeOnly: true})
 	if err != nil {
 		return "", err
@@ -251,6 +274,9 @@ func (r Reader) CopyVolume(ctx context.Context, source, target VolumeIdentity) (
 }
 
 func (r Reader) VerifyNewVolume(ctx context.Context, target VolumeIdentity, nativeID string, size int64) (string, error) {
+	return r.VerifyNewVolumeWithDescription(ctx, target, nativeID, size, nil)
+}
+func (r Reader) VerifyNewVolumeWithDescription(ctx context.Context, target VolumeIdentity, nativeID string, size int64, description *string) (string, error) {
 	if nativeID != "" {
 		final, err := r.ObserveUntilFinal(ctx, nativeID)
 		if err != nil {
@@ -268,7 +294,7 @@ func (r Reader) VerifyNewVolume(ctx context.Context, target VolumeIdentity, nati
 	if err != nil {
 		return "", err
 	}
-	if len(v.UsedBy) != 0 || (size != 0 && !volumeSizeMatches(v.Config["size"], size)) {
+	if description != nil && v.Description != *description || len(v.UsedBy) != 0 || (size != 0 && !volumeSizeMatches(v.Config["size"], size)) {
 		return "", ErrUnverified
 	}
 	return v.CreatedAt.UTC().Format(time.RFC3339Nano), nil

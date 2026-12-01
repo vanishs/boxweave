@@ -14,11 +14,12 @@ import (
 // VolumeIntent is the canonical typed intent; the native name is derived
 // from the immutable original ID, never from a caller-selected host path.
 type VolumeIntent struct {
-	Name     string `json:"name,omitempty"`
-	VolumeID string `json:"volume_id,omitempty"`
-	BoxID    string `json:"box_id,omitempty"`
-	Path     string `json:"path,omitempty"`
-	SizeGiB  int64  `json:"size_gib,omitempty"`
+	Description *string `json:"description,omitempty"`
+	Name        string  `json:"name,omitempty"`
+	VolumeID    string  `json:"volume_id,omitempty"`
+	BoxID       string  `json:"box_id,omitempty"`
+	Path        string  `json:"path,omitempty"`
+	SizeGiB     int64   `json:"size_gib,omitempty"`
 }
 
 type VolumeAttachment struct {
@@ -211,6 +212,9 @@ func validateVolumeAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, cla
 	}
 	want := []string{}
 	isNew := a.Action == "volume_create" || a.Action == "volume_copy"
+	if in.Description != nil && (!isNew || len(*in.Description) > 512) {
+		return ErrInvalid
+	}
 	if isNew {
 		if !ValidVolumeName(in.Name) || a.ResourceKey != volumeNameClaim(in.Name) || in.BoxID != "" || in.Path != "" {
 			return ErrInvalid

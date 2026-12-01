@@ -29,6 +29,7 @@ type volumeListResult struct {
 }
 
 type volumeApplyInput struct {
+	Description *string `json:"description,omitempty" jsonschema:"Optional description (create or copy only), up to 512 UTF-8 bytes."`
 	mutationBase
 	Action   string `json:"action"`
 	Name     string `json:"name,omitempty"`
@@ -107,7 +108,7 @@ func (s *Service) applyVolume(ctx context.Context, req *mcp.CallToolRequest, in 
 	if err != nil {
 		return nil, state.Receipt{}, err
 	}
-	if !state.IsVolumeAction("volume_" + in.Action) {
+	if !state.IsVolumeAction("volume_"+in.Action) || in.Description != nil && (len(*in.Description) > 512 || in.Action != "create" && in.Action != "copy") {
 		return nil, state.Receipt{}, state.ErrInvalid
 	}
 	if in.Action == "create" && in.SizeGiB == 0 {
@@ -116,7 +117,7 @@ func (s *Service) applyVolume(ctx context.Context, req *mcp.CallToolRequest, in 
 	if in.Action == "attach" && !native.SafeVolumeMountPath(in.Path) {
 		return nil, state.Receipt{}, state.ErrInvalid
 	}
-	intent := state.VolumeIntent{Name: in.Name, VolumeID: in.VolumeID, BoxID: in.BoxID, Path: in.Path, SizeGiB: in.SizeGiB}
+	intent := state.VolumeIntent{Description: in.Description, Name: in.Name, VolumeID: in.VolumeID, BoxID: in.BoxID, Path: in.Path, SizeGiB: in.SizeGiB}
 	resource := "volume:" + in.VolumeID
 	var claims []string
 	var box state.OwnedBox
@@ -183,9 +184,9 @@ func (s *Service) applyVolume(ctx context.Context, req *mcp.CallToolRequest, in 
 				return "", state.PreDispatchError{Class: "VOLUME_PREPARATION_UNVERIFIED"}
 			}
 			if in.Action == "create" {
-				return syncResult(s.Native.CreateVolume(ctx, target, in.SizeGiB))
+				return syncResult(s.Native.CreateVolumeWithDescription(ctx, target, in.SizeGiB, in.Description))
 			}
-			id, e := s.Native.CopyVolume(ctx, source, target)
+			id, e := s.Native.CopyVolumeWithDescription(ctx, source, target, in.Description)
 			nativeID = id
 			return id, preflightNative(e)
 		case "resize":
@@ -220,7 +221,7 @@ func (s *Service) applyVolume(ctx context.Context, req *mcp.CallToolRequest, in 
 	verify := func(ctx context.Context) error {
 		switch in.Action {
 		case "create", "copy":
-			created, e := s.Native.VerifyNewVolume(ctx, target, nativeID, in.SizeGiB)
+			created, e := s.Native.VerifyNewVolumeWithDescription(ctx, target, nativeID, in.SizeGiB, in.Description)
 			if e != nil {
 				return e
 			}

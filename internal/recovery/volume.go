@@ -40,9 +40,9 @@ func (s Service) observeVolumeRecovery(ctx context.Context, t state.RecoveryTarg
 		if err != nil || createdAt == "" {
 			return block()
 		}
-		if t.Action == "volume_copy" {
+		if t.Action == "volume_copy" || e.Intent.Description != nil {
 			obs, err := n.ObserveVolume(ctx, target, nil, false)
-			if err != nil || e.CopySize == "" || obs.Size != e.CopySize {
+			if err != nil || t.Action == "volume_copy" && (e.CopySize == "" || obs.Size != e.CopySize) || e.Intent.Description != nil && (obs.Description == nil || *obs.Description != *e.Intent.Description) {
 				return block()
 			}
 		}

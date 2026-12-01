@@ -21,13 +21,16 @@ func (s *Service) admitScopedCreate(ctx context.Context, req *mcp.CallToolReques
 	if err != nil {
 		return nil, state.Receipt{}, err
 	}
+	if in.InstanceOptions.ValidateTuning() != nil || in.Description != nil && len(*in.Description) > 512 {
+		return nil, state.Receipt{}, state.ErrInvalid
+	}
 	options, err := json.Marshal(in.InstanceOptions)
 	if err != nil {
 		return nil, state.Receipt{}, err
 	}
 	in.InstanceOptions = in.InstanceOptions.ForCreate()
 	intent := state.ScopedCreateIntent{Schema: 2, Project: s.Native.Project, Bridge: "incusbr-" + strings.TrimPrefix(s.Native.Project, "user-"),
-		Name: in.Name, Start: start, Internet: internet, BootAutostart: *in.BootAutostart, CPU: in.CPU, MemoryMiB: in.MemoryMiB, DiskGiB: in.DiskGiB, Image: in.Image, ImageID: in.ImageID, Nesting: in.Nesting, Options: options}
+		Name: in.Name, Start: start, Internet: internet, BootAutostart: *in.BootAutostart, CPU: in.CPU, MemoryMiB: in.MemoryMiB, DiskGiB: in.DiskGiB, Image: in.Image, ImageID: in.ImageID, Nesting: in.Nesting, Options: options, Description: in.Description}
 	var source state.OwnedBox
 	var claims []string
 	if in.importArtifactID != "" {
@@ -113,7 +116,7 @@ func (s *Service) admitScopedCreate(ctx context.Context, req *mcp.CallToolReques
 			}
 			ownedImage = &identity
 		}
-		id, e := s.Native.CreateScopedQuarantined(ctx, native.InstanceAction{OperationID: r.ID, Name: in.Name, CPU: in.CPU, MemoryMiB: in.MemoryMiB, DiskGiB: in.DiskGiB, Image: in.Image, OwnedImage: ownedImage, Start: start, Internet: internet, Nesting: in.Nesting, Options: in.InstanceOptions},
+		id, e := s.Native.CreateScopedQuarantined(ctx, native.InstanceAction{Description: in.Description, OperationID: r.ID, Name: in.Name, CPU: in.CPU, MemoryMiB: in.MemoryMiB, DiskGiB: in.DiskGiB, Image: in.Image, OwnedImage: ownedImage, Start: start, Internet: internet, Nesting: in.Nesting, Options: in.InstanceOptions},
 			func(b native.VerifiedStaticPeerBinding) (bool, error) {
 				ok, e := s.Store.StageCreateBinding(ctx, r.ID, intent.Project, intent.Name, state.VerifiedCreateBinding(b))
 				if ok && e == nil {

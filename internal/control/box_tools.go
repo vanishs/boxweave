@@ -32,6 +32,7 @@ type mutationBase struct {
 }
 
 type createBoxInput struct {
+	Description *string `json:"description,omitempty" jsonschema:"Optional Box description; up to 512 UTF-8 bytes. Empty clears the description."`
 	native.InstanceOptions
 	IdempotencyKey   string `json:"idempotency_key"`
 	Name             string `json:"name"`
@@ -91,7 +92,13 @@ type operateBoxInput struct {
 	AgentRef       string `json:"agent_ref,omitempty"`
 }
 
+type stopBoxInput struct {
+	operateBoxInput
+	TimeoutSeconds *int `json:"timeout_seconds,omitempty" jsonschema:"Positive graceful stop timeout in seconds, 1 through 600; omitted defaults to 30."`
+}
+
 type updateBoxInput struct {
+	Description *string `json:"description,omitempty" jsonschema:"Optional Box description; up to 512 UTF-8 bytes. Empty clears the description."`
 	native.InstanceOptions
 	BoxID          string `json:"box_id"`
 	IdempotencyKey string `json:"idempotency_key"`
@@ -160,6 +167,19 @@ func safeJSON(v any) ([]byte, error) {
 	return b, nil
 }
 
+// The Box metadata/typed options use the durable Store's actual encoded
+// intent budget. Other existing domains retain their previous budget.
+func safeIntentJSON(action string, v any) ([]byte, error) {
+	if action != "box_create" && action != "box_update" {
+		return safeJSON(v)
+	}
+	b, err := json.Marshal(v)
+	if err != nil || len(b) > 65536 {
+		return nil, state.ErrInvalid
+	}
+	return b, nil
+}
+
 // replayNative checks an already accepted original before live Box inspection.
 // This preserves exact idempotent receipts across verified deletion, native
 // timeout, UNKNOWN and process restart without redispatch or name adoption.
@@ -176,7 +196,7 @@ func (s *Service) replayNative(ctx context.Context, req *mcp.CallToolRequest,
 	if err != nil {
 		return state.Receipt{}, false, err
 	}
-	safe, err := safeJSON(intent)
+	safe, err := safeIntentJSON(action, intent)
 	if err != nil {
 		return state.Receipt{}, false, err
 	}
@@ -205,7 +225,7 @@ func (s *Service) admitNative(ctx context.Context, req *mcp.CallToolRequest,
 	if err != nil {
 		return state.Receipt{}, err
 	}
-	b, err := safeJSON(intent)
+	b, err := safeIntentJSON(action, intent)
 	if err != nil {
 		return state.Receipt{}, err
 	}
@@ -310,7 +330,7 @@ func nativeDone(ctx context.Context, r native.Reader, nativeID string) error {
 // marker and effective ACL. A native operation that left a same-name but
 // differently sized/resourced guest is NOT considered a complete Create.
 func exactCreateNativeShape(g native.BoxState, in createBoxInput) bool {
-	return g.CPU == strconv.Itoa(in.CPU) &&
+	return (in.Description == nil || g.Description == *in.Description) && g.CPU == strconv.Itoa(in.CPU) &&
 		g.Memory == fmt.Sprintf("%dMiB", in.MemoryMiB) &&
 		g.RootDiskSize == fmt.Sprintf("%dGiB", in.DiskGiB) &&
 		g.Nesting == in.Nesting &&
@@ -480,17 +500,14 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 			return privateReadReply(ctx, s, principal.TokenID, getBoxResult{TrackingID: tracking, Box: status, Attention: attention})
 		})
 
-	for _, action := range []string{"box_start", "box_stop"} {
-		action := action
-		desc := "Start one exact owned Box with verified private network preconditions."
-		if action == "box_stop" {
-			desc = "Stop one exact owned running Box without host execution."
-		}
-		addStrictTool(server, &mcp.Tool{Name: action, Description: desc, Annotations: mutationAnnotations(false)},
-			func(ctx context.Context, req *mcp.CallToolRequest, in operateBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
-				return s.operateBoxPower(ctx, req, in, action)
-			})
-	}
+	addStrictTool(server, &mcp.Tool{Name: "box_start", Description: "Start one exact owned Box with verified private network preconditions.", Annotations: mutationAnnotations(false)},
+		func(ctx context.Context, req *mcp.CallToolRequest, in operateBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
+			return s.operateBoxPower(ctx, req, in, "box_start")
+		})
+	addStrictTool(server, &mcp.Tool{Name: "box_stop", Description: "Gracefully stop one exact owned running Box; timeout_seconds defaults to 30.", Annotations: mutationAnnotations(false)},
+		func(ctx context.Context, req *mcp.CallToolRequest, in stopBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
+			return s.operateBoxPowerTimeout(ctx, req, in.operateBoxInput, "box_stop", in.TimeoutSeconds)
+		})
 
 	addStrictTool(server, &mcp.Tool{Name: "box_update",
 		Description: "Patch exact owned Box by presence-aware typed dotted Incus options; explicit false differs from omission. CPU 1..64, memory_mib 128..262144 and disk_gib 2..2048; invalid bounds are rejected before admission unless an original key is replayed. Mapping, AppArmor, and interception changes require safe stopped-instance capability; never permit privileged or raw config fallbacks.",
@@ -499,11 +516,11 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 			if _, err := s.requestPrincipal(req); err != nil {
 				return nil, state.Receipt{}, err
 			}
-			if in.Internet == nil && in.CPU == nil && in.MemoryMiB == nil &&
+			if in.Description == nil && in.Internet == nil && in.CPU == nil && in.MemoryMiB == nil &&
 				in.DiskGiB == nil && in.Nesting == nil && in.InstanceOptions.IsZero() {
 				return nil, state.Receipt{}, native.ErrNativeUnsupported
 			}
-			changes := native.InstanceChanges{CPU: in.CPU, MemoryMiB: in.MemoryMiB, DiskGiB: in.DiskGiB,
+			changes := native.InstanceChanges{Description: in.Description, CPU: in.CPU, MemoryMiB: in.MemoryMiB, DiskGiB: in.DiskGiB,
 				Nesting: in.Nesting, Internet: in.Internet, Options: in.InstanceOptions}
 			intent := struct {
 				BoxID   string                 `json:"box_id"`
@@ -520,7 +537,7 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 			// Reject impossible native dimensions before admitting a durable
 			// operation. Replay precedes this check so historical originals
 			// (including failed ones) retain their exact idempotency receipt.
-			if in.CPU != nil && (*in.CPU < 1 || *in.CPU > 64) ||
+			if in.InstanceOptions.ValidateTuning() != nil || in.Description != nil && len(*in.Description) > 512 || in.CPU != nil && (*in.CPU < 1 || *in.CPU > 64) ||
 				in.MemoryMiB != nil && (*in.MemoryMiB < 128 || *in.MemoryMiB > 262144) ||
 				in.DiskGiB != nil && (*in.DiskGiB < 2 || *in.DiskGiB > 2048) {
 				return nil, state.Receipt{}, state.ErrInvalid
@@ -671,12 +688,16 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 var _ = http.StatusNotFound
 
 func (s *Service) operateBoxPower(ctx context.Context, req *mcp.CallToolRequest, in operateBoxInput, action string) (*mcp.CallToolResult, state.Receipt, error) {
+	return s.operateBoxPowerTimeout(ctx, req, in, action, nil)
+}
+func (s *Service) operateBoxPowerTimeout(ctx context.Context, req *mcp.CallToolRequest, in operateBoxInput, action string, timeout *int) (*mcp.CallToolResult, state.Receipt, error) {
 	if _, err := s.requestPrincipal(req); err != nil {
 		return nil, state.Receipt{}, err
 	}
 	intent := struct {
-		BoxID string `json:"box_id"`
-	}{in.BoxID}
+		BoxID          string `json:"box_id"`
+		TimeoutSeconds *int   `json:"timeout_seconds,omitempty"`
+	}{in.BoxID, timeout}
 	original, already, err := s.replayNative(ctx, req, action, in.IdempotencyKey,
 		in.BoxID, in.WorkRef, in.AgentRef, intent)
 	if err != nil {
@@ -685,14 +706,19 @@ func (s *Service) operateBoxPower(ctx context.Context, req *mcp.CallToolRequest,
 	if already {
 		return &mcp.CallToolResult{}, original, nil
 	}
+	seconds := 30
+	if timeout != nil {
+		if action != "box_stop" || *timeout < 1 || *timeout > 600 {
+			return nil, state.Receipt{}, state.ErrInvalid
+		}
+		seconds = *timeout
+	}
 	box, err := s.readOwned(ctx, req, in.BoxID)
 	if err != nil {
 		return nil, state.Receipt{}, err
 	}
 	r, err := s.admitNative(ctx, req, action, in.IdempotencyKey, box.UUID, box.Incarnation,
-		"box:"+box.Name, in.WorkRef, in.AgentRef, struct {
-			BoxID string `json:"box_id"`
-		}{in.BoxID})
+		"box:"+box.Name, in.WorkRef, in.AgentRef, intent)
 	if err != nil {
 		return nil, state.Receipt{}, err
 	}
@@ -714,7 +740,7 @@ func (s *Service) operateBoxPower(ctx context.Context, req *mcp.CallToolRequest,
 		if boxStatus.NativeState == want {
 			return "", state.ErrNoNativeChange
 		}
-		id, e := s.Native.SetPower(ctx, box.Name, box.UUID, power)
+		id, e := s.Native.SetPowerWithTimeout(ctx, box.Name, box.UUID, power, seconds)
 		nativeID = id
 		return id, preflightNative(e)
 	}

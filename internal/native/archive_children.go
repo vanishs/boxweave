@@ -65,44 +65,73 @@ func archiveRootOnly(inst *api.Instance) bool {
 	}
 	return roots == 1
 }
+
+type ArchiveChildObservation struct {
+	CreatedAt        string     `json:"-"`
+	ExpiresAt        *time.Time `json:"observed_expires_at,omitempty"`
+	Description      *string    `json:"description,omitempty"`
+	Stateful         *bool      `json:"stateful,omitempty"`
+	InstanceOnly     *bool      `json:"instance_only,omitempty"`
+	OptimizedStorage *bool      `json:"optimized_storage,omitempty"`
+	SizeBytes        *int64     `json:"size_bytes,omitempty"`
+	SizeStatus       string     `json:"size_status,omitempty"`
+}
+
 func readArchiveChild(c incus.InstanceServer, box string, a ArchiveChild) (string, error) {
+	obs, err := readArchiveChildObservation(c, box, a)
+	return obs.CreatedAt, err
+}
+func readArchiveChildObservation(c incus.InstanceServer, box string, a ArchiveChild) (ArchiveChildObservation, error) {
+	var out ArchiveChildObservation
 	if !a.valid() {
-		return "", ErrNotOwned
+		return ArchiveChildObservation{}, ErrNotOwned
 	}
 	var created time.Time
 	if a.Kind == "snapshot" {
 		v, _, e := c.GetInstanceSnapshot(box, a.name())
 		if api.StatusErrorCheck(e, http.StatusNotFound) {
-			return "", ErrNotOwned
+			return ArchiveChildObservation{}, ErrNotOwned
 		}
 		if e != nil {
-			return "", e
+			return ArchiveChildObservation{}, e
 		}
 		if v == nil || !archiveNameMatches(v.Name, box, a.name()) || v.Stateful {
-			return "", ErrNotOwned
+			return ArchiveChildObservation{}, ErrNotOwned
 		}
 		created = v.CreatedAt
+		out.ExpiresAt = optionalNativeTime(v.ExpiresAt)
+		out.Description = &v.Description
+		out.Stateful = &v.Stateful
+		out.SizeStatus = "unavailable"
+		if c.HasExtension("snapshot_disk_usage") && v.Size >= 0 {
+			out.SizeBytes = &v.Size
+			out.SizeStatus = "native_reported"
+		}
 	} else {
 		v, _, e := c.GetInstanceBackup(box, a.name())
 		if api.StatusErrorCheck(e, http.StatusNotFound) {
-			return "", ErrNotOwned
+			return ArchiveChildObservation{}, ErrNotOwned
 		}
 		if e != nil {
-			return "", e
+			return ArchiveChildObservation{}, e
 		}
 		if v == nil || !archiveNameMatches(v.Name, box, a.name()) || !v.InstanceOnly || v.OptimizedStorage {
-			return "", ErrNotOwned
+			return ArchiveChildObservation{}, ErrNotOwned
 		}
 		created = v.CreatedAt
+		out.ExpiresAt = optionalNativeTime(v.ExpiresAt)
+		out.InstanceOnly = &v.InstanceOnly
+		out.OptimizedStorage = &v.OptimizedStorage
 	}
 	if created.IsZero() {
-		return "", ErrUnverified
+		return ArchiveChildObservation{}, ErrUnverified
 	}
 	actual := created.UTC().Format(time.RFC3339Nano)
 	if a.CreatedAt != "" && actual != a.CreatedAt {
-		return "", ErrNotOwned
+		return ArchiveChildObservation{}, ErrNotOwned
 	}
-	return actual, nil
+	out.CreatedAt = actual
+	return out, nil
 }
 func archiveChildAbsent(c incus.InstanceServer, box string, a ArchiveChild) error {
 	var e error
@@ -125,6 +154,13 @@ func (r Reader) ObserveArchiveChild(ctx context.Context, box, uuid string, a Arc
 		return "", e
 	}
 	return readArchiveChild(c, box, a)
+}
+func (r Reader) ObserveArchiveChildMetadata(ctx context.Context, box, uuid string, a ArchiveChild) (ArchiveChildObservation, error) {
+	c, _, _, e := r.confinedExactBox(ctx, box, uuid)
+	if e != nil {
+		return ArchiveChildObservation{}, e
+	}
+	return readArchiveChildObservation(c, box, a)
 }
 func (r Reader) ApplyArchiveChild(ctx context.Context, box, uuid, action string, a ArchiveChild, expires *time.Time, policy string) (string, error) {
 	if !a.valid() {

@@ -2,6 +2,7 @@ package recovery
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/vanishs/boxweave/internal/native"
@@ -31,7 +32,26 @@ func (s Service) observeEnvironmentRecovery(ctx context.Context, t state.Recover
 		if e.ImageID != t.ID || (t.Action == "image_publish" && t.OwnedState != "OWNED") || (t.Action == "image_import" && (t.UUID != "" || t.Incarnation != "")) {
 			return block()
 		}
-		image, err := n.ObservePublishedImage(ctx, t.NativeID, t.ID)
+		var image native.OwnedImageIdentity
+		var err error
+		var options native.ImagePublicationOptions
+		if t.Action == "image_publish" && json.Unmarshal([]byte(t.SafeIntent), &options) != nil {
+			return block()
+		}
+		if !options.Valid() {
+			return block()
+		}
+		if options.Description != nil || options.ExpiresAt != nil || options.CompressionAlgorithm != "" {
+			observer, ok := s.Native.(interface {
+				ObservePublishedImageWithOptions(context.Context, string, string, native.ImagePublicationOptions) (native.OwnedImageIdentity, error)
+			})
+			if !ok {
+				return block()
+			}
+			image, err = observer.ObservePublishedImageWithOptions(ctx, t.NativeID, t.ID, options)
+		} else {
+			image, err = n.ObservePublishedImage(ctx, t.NativeID, t.ID)
+		}
 		if err != nil || image.PublicationID != t.ID {
 			return block()
 		}

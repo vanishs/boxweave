@@ -20,6 +20,7 @@ type imageListInput struct {
 }
 
 type environmentImageView struct {
+	*native.ImageObservation
 	state.OwnedImage
 	Available bool `json:"available"`
 }
@@ -32,8 +33,11 @@ type imageListResult struct {
 }
 
 type imageApplyInput struct {
-	ArtifactID string `json:"artifact_id,omitempty"`
-	SnapshotID string `json:"snapshot_id,omitempty"`
+	Description          *string `json:"description,omitempty" jsonschema:"Publish only: description, up to 512 UTF-8 bytes."`
+	ExpiresAt            string  `json:"expires_at,omitempty" jsonschema:"Publish only: RFC3339 expiry, whole seconds."`
+	CompressionAlgorithm string  `json:"compression_algorithm,omitempty" jsonschema:"Publish only: gzip, or omit for native default."`
+	ArtifactID           string  `json:"artifact_id,omitempty"`
+	SnapshotID           string  `json:"snapshot_id,omitempty"`
 	mutationBase
 	Action      string  `json:"action"`
 	SourceBoxID string  `json:"source_box_id,omitempty"`
@@ -55,6 +59,7 @@ type rebuildBoxInput struct {
 }
 
 type environmentImageIntent struct {
+	native.ImagePublicationOptions
 	ImportArtifactID string `json:"import_artifact_id,omitempty"`
 	SnapshotID       string `json:"snapshot_id,omitempty"`
 	SourceBoxID      string `json:"source_box_id,omitempty"`
@@ -79,7 +84,7 @@ func (s *Service) admitEnvironment(ctx context.Context, req *mcp.CallToolRequest
 	if err != nil {
 		return state.Receipt{}, err
 	}
-	b, err := safeJSON(intent)
+	b, err := safeIntentJSON(action, intent)
 	if err != nil {
 		return state.Receipt{}, err
 	}
@@ -148,11 +153,16 @@ func (s *Service) listEnvironmentImages(ctx context.Context, req *mcp.CallToolRe
 		}
 		out.Images = make([]environmentImageView, 0, len(records))
 		for _, image := range records {
-			e := s.Native.VerifyOwnedImage(ctx, nativeImageIdentity(image))
+			obs, e := s.Native.ObserveOwnedImage(ctx, nativeImageIdentity(image))
 			if e != nil && !errors.Is(e, native.ErrNotOwned) {
 				return nil, out, e
 			}
-			out.Images = append(out.Images, environmentImageView{OwnedImage: image, Available: e == nil && (image.OriginalState == "SUCCEEDED" || image.OriginalState == "FAILED")})
+			available := e == nil && (image.OriginalState == "SUCCEEDED" || image.OriginalState == "FAILED")
+			view := environmentImageView{OwnedImage: image, Available: available}
+			if available {
+				view.ImageObservation = &obs
+			}
+			out.Images = append(out.Images, view)
 		}
 	default:
 		return nil, out, state.ErrInvalid
@@ -169,6 +179,18 @@ func (s *Service) applyEnvironmentImage(ctx context.Context, req *mcp.CallToolRe
 		return nil, state.Receipt{}, err
 	}
 	if in.Action != "import" && in.ArtifactID != "" {
+		return nil, state.Receipt{}, state.ErrInvalid
+	}
+	options := native.ImagePublicationOptions{Description: in.Description, CompressionAlgorithm: in.CompressionAlgorithm}
+	if in.ExpiresAt != "" {
+		expiry, e := time.Parse(time.RFC3339, in.ExpiresAt)
+		if e != nil {
+			return nil, state.Receipt{}, state.ErrInvalid
+		}
+		expiry = expiry.UTC()
+		options.ExpiresAt = &expiry
+	}
+	if !options.Valid() || in.Action != "publish" && (options.Description != nil || options.ExpiresAt != nil || options.CompressionAlgorithm != "") {
 		return nil, state.Receipt{}, state.ErrInvalid
 	}
 	switch in.Action {
@@ -214,7 +236,7 @@ func (s *Service) applyEnvironmentImage(ctx context.Context, req *mcp.CallToolRe
 		if err != nil {
 			return nil, state.Receipt{}, err
 		}
-		r, err := s.admitEnvironment(ctx, req, "image_publish", in.IdempotencyKey, box.UUID, "box:"+box.Name, in.WorkRef, in.AgentRef, environmentImageIntent{SourceBoxID: box.UUID, SnapshotID: in.SnapshotID}, nil)
+		r, err := s.admitEnvironment(ctx, req, "image_publish", in.IdempotencyKey, box.UUID, "box:"+box.Name, in.WorkRef, in.AgentRef, environmentImageIntent{SourceBoxID: box.UUID, SnapshotID: in.SnapshotID, ImagePublicationOptions: options}, nil)
 		if err != nil {
 			return nil, r, err
 		}
@@ -230,15 +252,15 @@ func (s *Service) applyEnvironmentImage(ctx context.Context, req *mcp.CallToolRe
 				if e != nil {
 					return "", state.PreDispatchError{Class: "OWNED_SNAPSHOT_UNVERIFIED"}
 				}
-				id, err = s.Native.PublishExactSnapshotImage(ctx, box.Name, box.UUID, r.ID, native.ArchiveChild{ID: snap.ID, Kind: "snapshot", CreatedAt: snap.CreatedAt})
+				id, err = s.Native.PublishExactSnapshotImageWithOptions(ctx, box.Name, box.UUID, r.ID, native.ArchiveChild{ID: snap.ID, Kind: "snapshot", CreatedAt: snap.CreatedAt}, options)
 			} else {
-				id, err = s.Native.PublishExactBoxImage(ctx, box.Name, box.UUID, r.ID)
+				id, err = s.Native.PublishExactBoxImageWithOptions(ctx, box.Name, box.UUID, r.ID, options)
 			}
 			nativeID = id
 			return id, preflightNative(err)
 		}
 		verify := func(ctx context.Context) error {
-			identity, err := s.Native.ObservePublishedImage(ctx, nativeID, r.ID)
+			identity, err := s.Native.ObservePublishedImageWithOptions(ctx, nativeID, r.ID, options)
 			if err != nil {
 				return err
 			}
