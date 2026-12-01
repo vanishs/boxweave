@@ -87,7 +87,8 @@ sudo incus admin init --auto --storage-backend=dir
 sudo useradd --create-home --gid incus --shell /usr/sbin/nologin boxweave
 fi
 echo "S25_LAB_INCUS_APT=$pkg"
-echo S25_LAB_NATIVE_INCUS_7_6_INITIALIZED=PASS
+echo "S25_LAB_NATIVE_INCUS_INITIALIZED=PASS"
+incus version
 uid="$(id -u boxweave)"
 project="user-$uid"
 sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config incus project list --format csv >/dev/null
@@ -104,7 +105,7 @@ if [ "${P1B_S25_SCOPED:-0}" = 1 ]; then
  printf '%s\n' "$image_fingerprint" | grep -Ex '[0-9a-f]{64}' >/dev/null
  test ! -e "$work/staging/s25-ubuntu.meta"
  test ! -e "$work/staging/s25-ubuntu.meta.root"
- # Incus 7.6 split-image export to explicit nonexistent file writes
+ # Incus split-image export to explicit nonexistent file writes
  # metadata and <file>.root. Refuse a different format rather than guessing.
  sudo incus image export "$image_fingerprint" "$work/staging/s25-ubuntu.meta" --project "$project" --quiet
  sudo test -s "$work/staging/s25-ubuntu.meta"

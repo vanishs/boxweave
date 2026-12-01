@@ -10,18 +10,18 @@ index 2c6ddcb..8a198fd 100644
 --- a/internal/native/file_transfer_stream.go
 +++ b/internal/native/file_transfer_stream.go
 @@ -18,8 +18,11 @@ type GuestTransferObservation struct {
- 
+
  // Explicit loop prevents remote ReaderFrom/WriterTo from bypassing bounds.
  func transferObserved(ctx context.Context, dst io.Writer, src io.Reader, size int64) (GuestTransferObservation, error) {
-+	return transferObservedLimit(ctx, dst, src, size, MaxGuestTransferBytes)
++   return transferObservedLimit(ctx, dst, src, size, MaxGuestTransferBytes)
 +}
 +func transferObservedLimit(ctx context.Context, dst io.Writer, src io.Reader, size, limit int64) (GuestTransferObservation, error) {
- 	var out GuestTransferObservation
--	if size < 0 || size > MaxGuestTransferBytes {
-+	if size < 0 || limit < 0 || size > limit {
- 		return out, ErrNativeUnsupported
- 	}
- 	h := sha256.New()
+    var out GuestTransferObservation
+-   if size < 0 || size > MaxGuestTransferBytes {
++   if size < 0 || limit < 0 || size > limit {
+        return out, ErrNativeUnsupported
+    }
+    h := sha256.New()
 
 ```
 

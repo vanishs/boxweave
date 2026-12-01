@@ -12,41 +12,41 @@ index 79b80aa..45a8e51 100644
 +++ b/internal/control/operation_tools.go
 @@ -74,15 +74,18 @@ type operationGetResult struct {
  }
- 
+
  type operationListInput struct {
--	WorkRef  string `json:"work_ref,omitempty"`
--	AgentRef string `json:"agent_ref,omitempty"`
--	ActorID  string `json:"actor_id,omitempty"`
--	Action   string `json:"action,omitempty"`
--	State    string `json:"state,omitempty"`
--	SinceNS  int64  `json:"since_ns,omitempty"`
--	UntilNS  int64  `json:"until_ns,omitempty"`
--	Limit    int    `json:"limit,omitempty"`
--	Cursor   string `json:"cursor,omitempty"`
-+	BoxID        string `json:"box_id,omitempty"`
-+	ResourceType string `json:"resource_type,omitempty"`
-+	ResourceID   string `json:"resource_id,omitempty"`
-+	WorkRef      string `json:"work_ref,omitempty"`
-+	AgentRef     string `json:"agent_ref,omitempty"`
-+	ActorID      string `json:"actor_id,omitempty"`
-+	Action       string `json:"action,omitempty"`
-+	State        string `json:"state,omitempty"`
-+	SinceNS      int64  `json:"since_ns,omitempty"`
-+	UntilNS      int64  `json:"until_ns,omitempty"`
-+	Limit        int    `json:"limit,omitempty"`
-+	Cursor       string `json:"cursor,omitempty"`
+-   WorkRef  string `json:"work_ref,omitempty"`
+-   AgentRef string `json:"agent_ref,omitempty"`
+-   ActorID  string `json:"actor_id,omitempty"`
+-   Action   string `json:"action,omitempty"`
+-   State    string `json:"state,omitempty"`
+-   SinceNS  int64  `json:"since_ns,omitempty"`
+-   UntilNS  int64  `json:"until_ns,omitempty"`
+-   Limit    int    `json:"limit,omitempty"`
+-   Cursor   string `json:"cursor,omitempty"`
++   BoxID        string `json:"box_id,omitempty"`
++   ResourceType string `json:"resource_type,omitempty"`
++   ResourceID   string `json:"resource_id,omitempty"`
++   WorkRef      string `json:"work_ref,omitempty"`
++   AgentRef     string `json:"agent_ref,omitempty"`
++   ActorID      string `json:"actor_id,omitempty"`
++   Action       string `json:"action,omitempty"`
++   State        string `json:"state,omitempty"`
++   SinceNS      int64  `json:"since_ns,omitempty"`
++   UntilNS      int64  `json:"until_ns,omitempty"`
++   Limit        int    `json:"limit,omitempty"`
++   Cursor       string `json:"cursor,omitempty"`
  }
- 
+
  type operationListResult struct {
 @@ -192,7 +195,7 @@ func (s *Service) registerOperationReadTools(server *mcp.Server) {
- 		}
- 		page, err := s.Store.ListOperations(ctx, state.OperationQuery{
- 			Layer: principal.Layer, Requester: principal.ActorID, ActorID: in.ActorID,
--			WorkRef: in.WorkRef, AgentRef: in.AgentRef,
-+			WorkRef: in.WorkRef, AgentRef: in.AgentRef, BoxID: in.BoxID, ResourceType: in.ResourceType, ResourceID: in.ResourceID,
- 			Action: in.Action, State: in.State, SinceNS: in.SinceNS,
- 			UntilNS: in.UntilNS, Limit: in.Limit, Cursor: in.Cursor,
- 		})
+        }
+        page, err := s.Store.ListOperations(ctx, state.OperationQuery{
+            Layer: principal.Layer, Requester: principal.ActorID, ActorID: in.ActorID,
+-           WorkRef: in.WorkRef, AgentRef: in.AgentRef,
++           WorkRef: in.WorkRef, AgentRef: in.AgentRef, BoxID: in.BoxID, ResourceType: in.ResourceType, ResourceID: in.ResourceID,
+            Action: in.Action, State: in.State, SinceNS: in.SinceNS,
+            UntilNS: in.UntilNS, Limit: in.Limit, Cursor: in.Cursor,
+        })
 diff --git a/internal/state/operation_query.go b/internal/state/operation_query.go
 index 05829c3..74f2675 100644
 --- a/internal/state/operation_query.go
@@ -55,63 +55,63 @@ index 05829c3..74f2675 100644
  // OperationQuery is always authorized BEFORE optional label filters are
  // applied. A caller-provided Agent/work label can never expand visibility.
  type OperationQuery struct {
--	Layer     string
--	Requester string
--	ActorID   string
--	WorkRef   string
--	AgentRef  string
--	Action    string
--	State     string
--	SinceNS   int64
--	UntilNS   int64
--	Limit     int
--	Cursor    string
-+	BoxID        string
-+	ResourceType string
-+	ResourceID   string
-+	Layer        string
-+	Requester    string
-+	ActorID      string
-+	WorkRef      string
-+	AgentRef     string
-+	Action       string
-+	State        string
-+	SinceNS      int64
-+	UntilNS      int64
-+	Limit        int
-+	Cursor       string
+-   Layer     string
+-   Requester string
+-   ActorID   string
+-   WorkRef   string
+-   AgentRef  string
+-   Action    string
+-   State     string
+-   SinceNS   int64
+-   UntilNS   int64
+-   Limit     int
+-   Cursor    string
++   BoxID        string
++   ResourceType string
++   ResourceID   string
++   Layer        string
++   Requester    string
++   ActorID      string
++   WorkRef      string
++   AgentRef     string
++   Action       string
++   State        string
++   SinceNS      int64
++   UntilNS      int64
++   Limit        int
++   Cursor       string
  }
- 
+
  type OperationPage struct {
 @@ -118,6 +121,12 @@ func (q OperationQuery) normalize() (OperationQuery, error) {
- 	if q.ActorID != "" && !validHexID(q.ActorID) {
- 		return q, ErrInvalid
- 	}
-+	if q.BoxID != "" && !validActivityBoxID(q.BoxID) {
-+		return q, ErrInvalid
-+	}
-+	if (q.ResourceType == "") != (q.ResourceID == "") || q.ResourceType != "" && (q.ResourceType != "volume" || !validHexID(q.ResourceID)) {
-+		return q, ErrInvalid
-+	}
- 	if q.Limit == 0 {
- 		q.Limit = 20
- 	}
+    if q.ActorID != "" && !validHexID(q.ActorID) {
+        return q, ErrInvalid
+    }
++   if q.BoxID != "" && !validActivityBoxID(q.BoxID) {
++       return q, ErrInvalid
++   }
++   if (q.ResourceType == "") != (q.ResourceID == "") || q.ResourceType != "" && (q.ResourceType != "volume" || !validHexID(q.ResourceID)) {
++       return q, ErrInvalid
++   }
+    if q.Limit == 0 {
+        q.Limit = 20
+    }
 @@ -165,6 +174,15 @@ func (s *Store) ListOperations(ctx context.Context, query OperationQuery) (Opera
- 	var args []any
- 	parts := []string{"layer=?"}
- 	args = append(args, q.Layer)
-+	if q.BoxID != "" {
-+		parts = append(parts, "(box_uuid=? OR EXISTS(SELECT 1 FROM operation_resource_claims c WHERE c.operation_id=operations.id AND c.layer=operations.layer AND c.resource_key=?))")
-+		args = append(args, q.BoxID, "box:"+q.BoxID)
-+	}
-+	if q.ResourceType == "volume" {
-+		parts = append(parts, "((id=? AND action IN ('volume_create','volume_copy') AND state='SUCCEEDED') OR resource_key=? OR EXISTS(SELECT 1 FROM operation_resource_claims c WHERE c.operation_id=operations.id AND c.layer=operations.layer AND c.resource_key=?))")
-+		args = append(args, q.ResourceID, "volume:"+q.ResourceID, "volume:"+q.ResourceID)
-+	}
+    var args []any
+    parts := []string{"layer=?"}
+    args = append(args, q.Layer)
++   if q.BoxID != "" {
++       parts = append(parts, "(box_uuid=? OR EXISTS(SELECT 1 FROM operation_resource_claims c WHERE c.operation_id=operations.id AND c.layer=operations.layer AND c.resource_key=?))")
++       args = append(args, q.BoxID, "box:"+q.BoxID)
++   }
++   if q.ResourceType == "volume" {
++       parts = append(parts, "((id=? AND action IN ('volume_create','volume_copy') AND state='SUCCEEDED') OR resource_key=? OR EXISTS(SELECT 1 FROM operation_resource_claims c WHERE c.operation_id=operations.id AND c.layer=operations.layer AND c.resource_key=?))")
++       args = append(args, q.ResourceID, "volume:"+q.ResourceID, "volume:"+q.ResourceID)
++   }
 +
- 	if q.ActorID != "" {
- 		parts = append(parts, "actor_id=?")
- 		args = append(args, q.ActorID)
+    if q.ActorID != "" {
+        parts = append(parts, "actor_id=?")
+        args = append(args, q.ActorID)
 
 ```
 
@@ -153,59 +153,59 @@ index 79b80aa..22af09c 100644
 +++ b/internal/control/operation_tools.go
 @@ -56,11 +56,18 @@ func validPrincipalID(id string) bool {
  }
- 
+
  type operationGetInput struct {
--	OperationID string `json:"operation_id"`
--	WaitMS      int    `json:"wait_ms,omitempty"`
-+	OperationID  string   `json:"operation_id,omitempty"`
-+	OperationIDs []string `json:"operation_ids,omitempty"`
-+	WaitMS       int      `json:"wait_ms,omitempty"`
+-   OperationID string `json:"operation_id"`
+-   WaitMS      int    `json:"wait_ms,omitempty"`
++   OperationID  string   `json:"operation_id,omitempty"`
++   OperationIDs []string `json:"operation_ids,omitempty"`
++   WaitMS       int      `json:"wait_ms,omitempty"`
  }
- 
+
 +type p3BatchItem struct {
-+	ID      string         `json:"operation_id"`
-+	Receipt *state.Receipt `json:"receipt,omitempty"`
-+	Status  string         `json:"status"`
++   ID      string         `json:"operation_id"`
++   Receipt *state.Receipt `json:"receipt,omitempty"`
++   Status  string         `json:"status"`
 +}
  type operationGetResult struct {
-+	Batch                   []p3BatchItem            `json:"batch,omitempty"`
- 	TransferProgress        *state.TransferProgress  `json:"transfer_progress,omitempty"`
- 	TransferProgressError   string                   `json:"transfer_progress_error,omitempty"`
- 	TrackingID              string                   `json:"tracking_id"`
++   Batch                   []p3BatchItem            `json:"batch,omitempty"`
+    TransferProgress        *state.TransferProgress  `json:"transfer_progress,omitempty"`
+    TransferProgressError   string                   `json:"transfer_progress_error,omitempty"`
+    TrackingID              string                   `json:"tracking_id"`
 @@ -115,6 +122,33 @@ func (s *Service) registerOperationReadTools(server *mcp.Server) {
- 		if err != nil {
- 			return nil, operationGetResult{}, errors.New("TRACKING_UNAVAILABLE")
- 		}
-+		if len(in.OperationIDs) > 0 {
-+			if in.OperationID != "" || in.WaitMS != 0 || len(in.OperationIDs) > 8 {
-+				return nil, operationGetResult{}, state.ErrInvalid
-+			}
-+			seen := map[string]bool{}
-+			items := make([]p3BatchItem, 0, len(in.OperationIDs))
-+			for _, id := range in.OperationIDs {
-+				if !validPrincipalID(id) || seen[id] {
-+					return nil, operationGetResult{}, state.ErrInvalid
-+				}
-+				seen[id] = true
-+				got, e := s.Store.GetScopedOperation(ctx, principal.Layer, principal.ActorID, id)
-+				if errors.Is(e, state.ErrNotFound) {
-+					items = append(items, p3BatchItem{ID: id, Status: "not_found_or_not_owned"})
-+					continue
-+				}
-+				if e != nil {
-+					return nil, operationGetResult{}, e
-+				}
-+				got = withResourceIDs(got)
-+				items = append(items, p3BatchItem{ID: id, Receipt: &got, Status: "observed"})
-+			}
-+			if e := s.Store.RequireActiveTokenID(ctx, principal.TokenID); e != nil {
-+				return nil, operationGetResult{}, e
-+			}
-+			return &mcp.CallToolResult{}, operationGetResult{TrackingID: tracking, Version: s.BuildVersion, Commit: s.BuildCommit, Batch: items}, nil
-+		}
- 		var result state.Receipt
- 		deadline := time.Now().Add(time.Duration(in.WaitMS) * time.Millisecond)
- 		for {
+        if err != nil {
+            return nil, operationGetResult{}, errors.New("TRACKING_UNAVAILABLE")
+        }
++       if len(in.OperationIDs) > 0 {
++           if in.OperationID != "" || in.WaitMS != 0 || len(in.OperationIDs) > 8 {
++               return nil, operationGetResult{}, state.ErrInvalid
++           }
++           seen := map[string]bool{}
++           items := make([]p3BatchItem, 0, len(in.OperationIDs))
++           for _, id := range in.OperationIDs {
++               if !validPrincipalID(id) || seen[id] {
++                   return nil, operationGetResult{}, state.ErrInvalid
++               }
++               seen[id] = true
++               got, e := s.Store.GetScopedOperation(ctx, principal.Layer, principal.ActorID, id)
++               if errors.Is(e, state.ErrNotFound) {
++                   items = append(items, p3BatchItem{ID: id, Status: "not_found_or_not_owned"})
++                   continue
++               }
++               if e != nil {
++                   return nil, operationGetResult{}, e
++               }
++               got = withResourceIDs(got)
++               items = append(items, p3BatchItem{ID: id, Receipt: &got, Status: "observed"})
++           }
++           if e := s.Store.RequireActiveTokenID(ctx, principal.TokenID); e != nil {
++               return nil, operationGetResult{}, e
++           }
++           return &mcp.CallToolResult{}, operationGetResult{TrackingID: tracking, Version: s.BuildVersion, Commit: s.BuildCommit, Batch: items}, nil
++       }
+        var result state.Receipt
+        deadline := time.Now().Add(time.Duration(in.WaitMS) * time.Millisecond)
+        for {
 
 ```
 

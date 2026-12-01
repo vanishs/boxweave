@@ -11,81 +11,81 @@ index dd93db3..b0763e8 100644
 +++ b/internal/control/box_tools.go
 @@ -55,33 +55,38 @@ type boxIdentityInput struct {
  }
- 
+
  type listBoxesInput struct {
--	Limit int    `json:"limit,omitempty"`
--	After string `json:"cursor,omitempty"`
-+	BoxIDs []string `json:"box_ids,omitempty"`
-+	View   string   `json:"view,omitempty"`
-+	Limit  int      `json:"limit,omitempty"`
-+	After  string   `json:"cursor,omitempty"`
+-   Limit int    `json:"limit,omitempty"`
+-   After string `json:"cursor,omitempty"`
++   BoxIDs []string `json:"box_ids,omitempty"`
++   View   string   `json:"view,omitempty"`
++   Limit  int      `json:"limit,omitempty"`
++   After  string   `json:"cursor,omitempty"`
  }
- 
+
  type listBoxesResult struct {
-+	Items      []p5Item          `json:"items,omitempty"`
- 	TrackingID string            `json:"tracking_id"`
- 	Boxes      []native.BoxState `json:"boxes"`
- 	NextCursor string            `json:"next_cursor,omitempty"`
++   Items      []p5Item          `json:"items,omitempty"`
+    TrackingID string            `json:"tracking_id"`
+    Boxes      []native.BoxState `json:"boxes"`
+    NextCursor string            `json:"next_cursor,omitempty"`
  }
- 
+
  type getBoxInput struct {
--	Cursor string `json:"cursor,omitempty"`
--	Limit  int    `json:"limit,omitempty"`
--	BoxID  string `json:"box_id"`
--	View   string `json:"view,omitempty" jsonschema:"metrics: scoped point sample; snapshots/backups: paginated managed root archive children. Omit for basic state."`
--	Detail bool   `json:"detail,omitempty" jsonschema:"Set true to include runtime State, Snapshots, and Backups; otherwise return basic instance information."`
-+	Include []string `json:"include,omitempty"`
-+	Cursor  string   `json:"cursor,omitempty"`
-+	Limit   int      `json:"limit,omitempty"`
-+	BoxID   string   `json:"box_id"`
-+	View    string   `json:"view,omitempty" jsonschema:"metrics: scoped point sample; snapshots/backups: paginated managed root archive children. Omit for basic state."`
-+	Detail  bool     `json:"detail,omitempty" jsonschema:"Set true to include runtime State, Snapshots, and Backups; otherwise return basic instance information."`
+-   Cursor string `json:"cursor,omitempty"`
+-   Limit  int    `json:"limit,omitempty"`
+-   BoxID  string `json:"box_id"`
+-   View   string `json:"view,omitempty" jsonschema:"metrics: scoped point sample; snapshots/backups: paginated managed root archive children. Omit for basic state."`
+-   Detail bool   `json:"detail,omitempty" jsonschema:"Set true to include runtime State, Snapshots, and Backups; otherwise return basic instance information."`
++   Include []string `json:"include,omitempty"`
++   Cursor  string   `json:"cursor,omitempty"`
++   Limit   int      `json:"limit,omitempty"`
++   BoxID   string   `json:"box_id"`
++   View    string   `json:"view,omitempty" jsonschema:"metrics: scoped point sample; snapshots/backups: paginated managed root archive children. Omit for basic state."`
++   Detail  bool     `json:"detail,omitempty" jsonschema:"Set true to include runtime State, Snapshots, and Backups; otherwise return basic instance information."`
  }
- 
+
  type getBoxResult struct {
--	ArchiveChildren []archiveChildView `json:"archive_children,omitempty"`
--	NextCursor      string             `json:"next_cursor,omitempty"`
--	TrackingID      string             `json:"tracking_id"`
--	Box             native.BoxState    `json:"box"`
--	InstanceFull    map[string]any     `json:"instance_full,omitempty"`
--	Metrics         map[string]any     `json:"metrics,omitempty"`
--	ObservedAt      *time.Time         `json:"observed_at,omitempty"`
--	Attention       attentionSnapshot  `json:"attention"`
-+	Sections        map[string]p5Section `json:"sections,omitempty"`
-+	ArchiveChildren []archiveChildView   `json:"archive_children,omitempty"`
-+	NextCursor      string               `json:"next_cursor,omitempty"`
-+	TrackingID      string               `json:"tracking_id"`
-+	Box             native.BoxState      `json:"box"`
-+	InstanceFull    map[string]any       `json:"instance_full,omitempty"`
-+	Metrics         map[string]any       `json:"metrics,omitempty"`
-+	ObservedAt      *time.Time           `json:"observed_at,omitempty"`
-+	Attention       attentionSnapshot    `json:"attention"`
+-   ArchiveChildren []archiveChildView `json:"archive_children,omitempty"`
+-   NextCursor      string             `json:"next_cursor,omitempty"`
+-   TrackingID      string             `json:"tracking_id"`
+-   Box             native.BoxState    `json:"box"`
+-   InstanceFull    map[string]any     `json:"instance_full,omitempty"`
+-   Metrics         map[string]any     `json:"metrics,omitempty"`
+-   ObservedAt      *time.Time         `json:"observed_at,omitempty"`
+-   Attention       attentionSnapshot  `json:"attention"`
++   Sections        map[string]p5Section `json:"sections,omitempty"`
++   ArchiveChildren []archiveChildView   `json:"archive_children,omitempty"`
++   NextCursor      string               `json:"next_cursor,omitempty"`
++   TrackingID      string               `json:"tracking_id"`
++   Box             native.BoxState      `json:"box"`
++   InstanceFull    map[string]any       `json:"instance_full,omitempty"`
++   Metrics         map[string]any       `json:"metrics,omitempty"`
++   ObservedAt      *time.Time           `json:"observed_at,omitempty"`
++   Attention       attentionSnapshot    `json:"attention"`
  }
- 
+
  type operateBoxInput struct {
 @@ -428,6 +433,12 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
- 			if err != nil {
- 				return nil, listBoxesResult{}, err
- 			}
-+			if len(in.BoxIDs) > 0 {
-+				return s.p5Batch(ctx, principal, in)
-+			}
-+			if in.View != "" {
-+				return nil, listBoxesResult{}, state.ErrInvalid
-+			}
- 			records, next, err := s.Store.ListOwnedBoxes(ctx, principal.Layer, in.After, in.Limit)
- 			if err != nil {
- 				return nil, listBoxesResult{}, err
+            if err != nil {
+                return nil, listBoxesResult{}, err
+            }
++           if len(in.BoxIDs) > 0 {
++               return s.p5Batch(ctx, principal, in)
++           }
++           if in.View != "" {
++               return nil, listBoxesResult{}, state.ErrInvalid
++           }
+            records, next, err := s.Store.ListOwnedBoxes(ctx, principal.Layer, in.After, in.Limit)
+            if err != nil {
+                return nil, listBoxesResult{}, err
 @@ -455,6 +466,9 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
- 			if err != nil {
- 				return nil, getBoxResult{}, err
- 			}
-+			if len(in.Include) > 0 {
-+				return s.p5Aggregate(ctx, principal, in)
-+			}
- 			if in.View == "snapshots" || in.View == "backups" {
- 				return s.readArchiveChildren(ctx, req, principal, in)
- 			}
+            if err != nil {
+                return nil, getBoxResult{}, err
+            }
++           if len(in.Include) > 0 {
++               return s.p5Aggregate(ctx, principal, in)
++           }
+            if in.View == "snapshots" || in.View == "backups" {
+                return s.readArchiveChildren(ctx, req, principal, in)
+            }
 
 ```
 

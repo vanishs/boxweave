@@ -76,14 +76,14 @@ index dd93db3..8571234 100644
 --- a/internal/control/box_tools.go
 +++ b/internal/control/box_tools.go
 @@ -464,7 +464,7 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
- 			if in.Detail || in.View == "metrics" {
- 				return s.readDetailedBox(ctx, req, principal, in.BoxID, in.View == "metrics")
- 			}
--			box, err := s.readOwned(ctx, req, in.BoxID)
-+			box, err := s.readOwnedLedgerFor(ctx, principal, in.BoxID)
- 			if err != nil {
- 				return nil, getBoxResult{}, err
- 			}
+            if in.Detail || in.View == "metrics" {
+                return s.readDetailedBox(ctx, req, principal, in.BoxID, in.View == "metrics")
+            }
+-           box, err := s.readOwned(ctx, req, in.BoxID)
++           box, err := s.readOwnedLedgerFor(ctx, principal, in.BoxID)
+            if err != nil {
+                return nil, getBoxResult{}, err
+            }
 
 ```
 
@@ -95,24 +95,24 @@ index dd93db3..4648887 100644
 --- a/internal/control/box_tools.go
 +++ b/internal/control/box_tools.go
 @@ -437,12 +437,13 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
- 			if err != nil {
- 				return nil, listBoxesResult{}, err
- 			}
-+			refs := make([]native.P7BoxRef, 0, len(records))
- 			for _, rec := range records {
--				status, _, e := s.Native.GetExactBox(ctx, rec.Name, rec.UUID)
--				if e != nil {
--					return nil, listBoxesResult{}, e
--				}
--				out.Boxes = append(out.Boxes, status)
-+				refs = append(refs, native.P7BoxRef{Name: rec.Name, UUID: rec.UUID})
-+			}
-+			out.Boxes, err = s.Native.P7List(ctx, refs)
-+			if err != nil {
-+				return nil, listBoxesResult{}, err
- 			}
- 			return privateReadReply(ctx, s, principal.TokenID, out)
- 		})
+            if err != nil {
+                return nil, listBoxesResult{}, err
+            }
++           refs := make([]native.P7BoxRef, 0, len(records))
+            for _, rec := range records {
+-               status, _, e := s.Native.GetExactBox(ctx, rec.Name, rec.UUID)
+-               if e != nil {
+-                   return nil, listBoxesResult{}, e
+-               }
+-               out.Boxes = append(out.Boxes, status)
++               refs = append(refs, native.P7BoxRef{Name: rec.Name, UUID: rec.UUID})
++           }
++           out.Boxes, err = s.Native.P7List(ctx, refs)
++           if err != nil {
++               return nil, listBoxesResult{}, err
+            }
+            return privateReadReply(ctx, s, principal.TokenID, out)
+        })
 
 ```
 
@@ -126,28 +126,28 @@ import "context"
 type P7BoxRef struct{ Name, UUID string }
 
 func (r Reader) P7List(ctx context.Context, refs []P7BoxRef) ([]BoxState, error) {
-	out := make([]BoxState, 0, len(refs))
-	if len(refs) == 0 {
-		return out, nil
-	}
-	c, e := r.confined(ctx)
-	if e != nil {
-		return nil, e
-	}
-	for _, ref := range refs {
-		if !safeName.MatchString(ref.Name) || ref.UUID == "" {
-			return nil, ErrNotOwned
-		}
-		i, _, e := c.GetInstance(ref.Name)
-		if e != nil {
-			return nil, e
-		}
-		if i == nil || i.Name != ref.Name || i.Config["volatile.uuid"] != ref.UUID || (i.Project != "" && i.Project != r.Project) {
-			return nil, ErrNotOwned
-		}
-		out = append(out, observedBoxState(r.Project, ref.Name, ref.UUID, i))
-	}
-	return out, nil
+    out := make([]BoxState, 0, len(refs))
+    if len(refs) == 0 {
+        return out, nil
+    }
+    c, e := r.confined(ctx)
+    if e != nil {
+        return nil, e
+    }
+    for _, ref := range refs {
+        if !safeName.MatchString(ref.Name) || ref.UUID == "" {
+            return nil, ErrNotOwned
+        }
+        i, _, e := c.GetInstance(ref.Name)
+        if e != nil {
+            return nil, e
+        }
+        if i == nil || i.Name != ref.Name || i.Config["volatile.uuid"] != ref.UUID || (i.Project != "" && i.Project != r.Project) {
+            return nil, ErrNotOwned
+        }
+        out = append(out, observedBoxState(r.Project, ref.Name, ref.UUID, i))
+    }
+    return out, nil
 }
 
 ```

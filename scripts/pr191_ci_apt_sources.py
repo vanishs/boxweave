@@ -49,15 +49,30 @@ def verify_incus_key(path):
     raise ValueError("unexpected Incus signing key")
 
 
+INCUS_STABLE_URI = "https://pkgs.zabbly.com/incus/stable"
+# Keep this floor aligned with native.CompatibleIncusVersion. Native bootstrap
+# still checks the signed exact package set and runtime API prerequisites.
+INCUS_PACKAGE_VERSION = re.compile(
+    r"(?:[0-9]+:)?([0-9]+)\.([0-9]+)(?:\.[0-9]+)*-[0-9A-Za-z.+-]+"
+)
+
+
 def incus_package():
-    # Same first matching Incus 7.6 repository version as the old awk filter.
-    # Require the producer command itself to succeed, not just its filter.
+    # APT lists versions newest first. Select a compatible stable-repository
+    # package rather than pinning a minor release that may age out of APT.
+    # Keep the returned full Debian version for exact installation.
     text = subprocess.check_output(["apt-cache", "madison", "incus"], text=True)
     for line in text.splitlines():
-        fields = line.split()
-        if len(fields) > 2 and "pkgs.zabbly.com" in line and re.search(r":7[.]6[-.]", fields[2]):
-            return fields[2]
-    raise ValueError("Incus 7.6 package not found in selected repository")
+        fields = [field.strip() for field in line.split("|")]
+        if len(fields) != 3 or fields[0] != "incus":
+            continue
+        origin = fields[2].split()
+        if not origin or origin[0].rstrip("/") != INCUS_STABLE_URI:
+            continue
+        match = INCUS_PACKAGE_VERSION.fullmatch(fields[1])
+        if match and tuple(map(int, match.groups())) >= (7, 5):
+            return fields[1]
+    raise ValueError("No compatible Incus package (7.5+) in the selected stable repository")
 
 
 def main():

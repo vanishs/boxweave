@@ -470,4 +470,3 @@ Mechanical selector-name matches in actual Go files, for navigation, not a type-
 ## internal/state/store.go
 
 - `openStore`: Lstat:203, Lstat:210, OpenFile:220
-
