@@ -17,17 +17,20 @@ const MaxLogRead = 64 << 10
 const MaxLogNames = 128
 
 type BoxLogPage struct {
-	Mode          string    `json:"mode"`
-	LogName       string    `json:"log_name,omitempty"`
-	Names         []string  `json:"names,omitempty"`
-	ContentBase64 string    `json:"content_base64,omitempty"`
-	Bytes         int       `json:"bytes"`
-	Offset        int64     `json:"offset"`
-	NextOffset    int64     `json:"next_offset"`
-	EOF           bool      `json:"eof"`
-	Coverage      string    `json:"coverage"`
-	Consistency   string    `json:"consistency"`
-	ObservedAt    time.Time `json:"observed_at"`
+	Format         string    `json:"format,omitempty"`
+	Text           *string   `json:"text,omitempty"`
+	FormatFallback string    `json:"format_fallback,omitempty"`
+	Mode           string    `json:"mode"`
+	LogName        string    `json:"log_name,omitempty"`
+	Names          []string  `json:"names,omitempty"`
+	ContentBase64  string    `json:"content_base64,omitempty"`
+	Bytes          int       `json:"bytes"`
+	Offset         int64     `json:"offset"`
+	NextOffset     int64     `json:"next_offset"`
+	EOF            bool      `json:"eof"`
+	Coverage       string    `json:"coverage"`
+	Consistency    string    `json:"consistency"`
+	ObservedAt     time.Time `json:"observed_at"`
 }
 
 type instanceLogReader interface {

@@ -13,7 +13,7 @@ import (
 
 // serverContinuityInstructions appears in the official MCP initialize result.
 // Keep the first paragraph independently useful if a client truncates hints.
-const serverContinuityInstructions = "BoxWeave manages only registered Boxes in its configured Incus Project. " +
+const serverContinuityInstructions = "BoxWeave manages only owned Boxes, images, volumes and archives in its configured Incus Project. " +
 	"Mutations are durable asynchronous Operations; a receipt is not completion. " +
 	"Use a distinct idempotency_key (16..128 UTF-8 bytes) per logical mutation, and reuse the same key for exact retries. " +
 	"After interruption, use operation_list and operation_get to check originals before any new effect. " +
@@ -131,8 +131,12 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 		if tool.Name == "operation_recover" {
 			key.MinLength = nil
 		}
-		key.Description = "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent. Omit (or empty for compatibility) for read-only recovery inspect."
+		key.Description = "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent."
+		if tool.Name == "operation_recover" {
+			key.Description += " Omit (or empty for compatibility) for read-only inspect."
+		}
 	}
+	configureUXSchema(tool.Name, schema)
 	configureFileWorkflowSchema(tool.Name, schema)
 	tool.InputSchema = schema
 	if tool.Annotations != nil && !tool.Annotations.ReadOnlyHint {
@@ -161,6 +165,9 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 				return nil, out, admittedToolFailure(receipt.ID)
 			}
 			return nil, out, newToolFailure(tool.Name, e)
+		}
+		if receipt, ok := any(out).(state.Receipt); ok {
+			out = any(withResourceIDs(receipt)).(Out)
 		}
 		return res, out, nil
 	})

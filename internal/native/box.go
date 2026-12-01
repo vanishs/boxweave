@@ -753,26 +753,8 @@ func (r Reader) Exec(ctx context.Context, name, uuid string, spec ExecSpec) (str
 	if inst.Status != "Running" && inst.Status != "Ready" {
 		return "", ErrNativeUnsupported
 	}
-	if len(spec.Argv) == 0 || len(spec.Argv) > 64 {
+	if field, _ := ExecInputIssue(spec); field != "" {
 		return "", ErrNativeUnsupported
-	}
-	for _, a := range spec.Argv {
-		if a == "" || len(a) > 4096 || strings.ContainsRune(a, 0) {
-			return "", ErrNativeUnsupported
-		}
-	}
-	if spec.Cwd != "" && (!strings.HasPrefix(spec.Cwd, "/") ||
-		len(spec.Cwd) > 256 || strings.Contains(spec.Cwd, "..")) {
-		return "", ErrNativeUnsupported
-	}
-	if len(spec.Environment) > 32 {
-		return "", ErrNativeUnsupported
-	}
-	for k, v := range spec.Environment {
-		if len(k) > 64 || len(v) > 4096 || strings.ContainsAny(k, "=\x00\n\r") ||
-			strings.ContainsRune(v, 0) {
-			return "", ErrNativeUnsupported
-		}
 	}
 	argv, err := boundedGuestCommand(spec)
 	if err != nil {

@@ -50,7 +50,7 @@ type artifactReadResult struct {
 
 func (s *Service) registerArtifactTools(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{Name: "artifact_read", Description: "List, inspect, or read bounded bytes of a managed archive (mode=list/detail/read). Only sealed archives expose data. Read returns inline base64 and digest, not a file attachment. Independent of Box lifetime; declared kind is not proof of archive format.", Annotations: readToolAnnotations()}, s.readArtifact)
-	addStrictTool(server, &mcp.Tool{Name: "artifact_apply", Description: "Manage independent archive staging (action=begin/chunk/commit/abort/delete). Begin declares kind, size and SHA-256; its successful original ID becomes artifact_id. Chunk requires exact next offset, size, SHA-256 and content_base64. Commit verifies the full digest. Abort removes open staging; delete removes sealed bytes. Seal is not native archive-format validation or import.", Annotations: mutationAnnotations(true)}, s.applyArtifact)
+	addStrictTool(server, &mcp.Tool{Name: "artifact_apply", Description: "Manage independent archive staging (action=begin/chunk/commit/abort/delete). Begin declares kind, size and SHA-256; poll operation_get for artifact_id after verification (open stage, not sealed). Chunk requires exact next offset, size, SHA-256 and content_base64. Commit verifies the full digest. Abort removes open staging; delete removes sealed bytes. Seal is not native archive-format validation or import.", Annotations: mutationAnnotations(true)}, s.applyArtifact)
 }
 func (s *Service) readArtifact(ctx context.Context, req *mcp.CallToolRequest, in artifactReadInput) (*mcp.CallToolResult, artifactReadResult, error) {
 	out := artifactReadResult{MaxArtifactBytes: state.ArtifactMaxBytes, MaxUploadChunkBytes: state.ArtifactChunkBytes, MaxReadChunkBytes: artifactReadMaxBytes, MaxRanges: state.ArtifactMaxRanges}
@@ -111,16 +111,19 @@ func (s *Service) applyArtifact(ctx context.Context, req *mcp.CallToolRequest, i
 	}
 	var data []byte
 	if in.Action == "chunk" {
-		if in.Size <= 0 || in.Size > state.ArtifactChunkBytes || len(in.ContentBase64) != base64.StdEncoding.EncodedLen(int(in.Size)) {
-			return nil, zero, state.ErrInvalid
+		if in.Size <= 0 || in.Size > state.ArtifactChunkBytes {
+			return nil, zero, inputFieldFailure("size", "Chunk size must be 1..1048576 bytes.")
+		}
+		if len(in.ContentBase64) != base64.StdEncoding.EncodedLen(int(in.Size)) {
+			return nil, zero, inputFieldFailure("content_base64", "Encoded length must match the declared chunk size.")
 		}
 		data, e = base64.StdEncoding.Strict().DecodeString(in.ContentBase64)
 		if e != nil || int64(len(data)) != in.Size || base64.StdEncoding.EncodeToString(data) != in.ContentBase64 {
-			return nil, zero, state.ErrInvalid
+			return nil, zero, inputFieldFailure("content_base64", "Use canonical base64 encoding of the declared bytes.")
 		}
 		h := sha256.Sum256(data)
 		if hex.EncodeToString(h[:]) != in.SHA256 {
-			return nil, zero, state.ErrInvalid
+			return nil, zero, inputFieldFailure("sha256", "Chunk SHA-256 does not match the supplied bytes.")
 		}
 	} else if in.ContentBase64 != "" {
 		return nil, zero, state.ErrInvalid

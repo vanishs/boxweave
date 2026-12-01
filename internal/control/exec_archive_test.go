@@ -76,10 +76,13 @@ func TestExecArchiveSurvivesDeletedBoxAndExpiresOverRealMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	read := func() operationOutputResult {
+	read := func(format ...string) operationOutputResult {
 		t.Helper()
-		reply, err := client.CallTool(ctx, &mcp.CallToolParams{Name: "operation_output_get",
-			Arguments: map[string]any{"operation_id": rec.ID, "stream": "stdout"}})
+		args := map[string]any{"operation_id": rec.ID, "stream": "stdout"}
+		if len(format) > 0 {
+			args["format"] = format[0]
+		}
+		reply, err := client.CallTool(ctx, &mcp.CallToolParams{Name: "operation_output_get", Arguments: args})
 		if err != nil || reply == nil || reply.IsError {
 			t.Fatalf("archive MCP read: %+v %v", reply, err)
 		}
@@ -99,6 +102,10 @@ func TestExecArchiveSurvivesDeletedBoxAndExpiresOverRealMCP(t *testing.T) {
 		got.ExitCode == nil || *got.ExitCode != 0 ||
 		got.CommandSuccess == nil || !*got.CommandSuccess || !got.Ended {
 		t.Fatalf("deleted Box archive bytes/exit missing: %+v bytes=%q %v", got, data, err)
+	}
+	plain := read("text")
+	if plain.Format != "text" || plain.Text == nil || *plain.Text != string(content) || plain.ContentBase64 != "" || plain.NextOffset != got.NextOffset || plain.ExitCode == nil || *plain.ExitCode != 0 {
+		t.Fatalf("archived text contract: %+v", plain)
 	}
 	database, err := sql.Open("sqlite3", "file:"+dbPath+"?_busy_timeout=5000")
 	if err != nil {

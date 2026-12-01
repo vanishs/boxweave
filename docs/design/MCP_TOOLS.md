@@ -66,3 +66,11 @@ Native-facing baseline tools map to tagged upstream APIs in [the original 20/20 
 - Repeat the minimal full Agent loop inside a supported nested Box; never build a parent-controller-management API.
 
 See [permanent product boundary](../decisions/PRODUCT_BOUNDARY.md), [detailed tool contracts](MCP_TOOL_CONTRACTS.md), [operation model](OPERATIONS.md), [networking](NETWORK.md) and [Agent loop](../product/DEVELOPMENT_LOOP.md).
+\n
+## MCP usability refinements (PR #204)
+
+Exec accepts 1..64 nonempty arguments, at most 64 KiB UTF-8 bytes per argument and 256 KiB total argv bytes; existing environment limits remain (32 entries, 64-byte keys, 4096-byte values). Timeout is 0 or 1000..900000 ms. The advertised schema includes expressible bounds, while the shared admission/native validator enforces actual byte limits and supplies safe field-specific input errors. Larger programs use existing exclusive guest upload tools.
+
+operation_output_get and box_log_read accept optional format=text or base64. Omission preserves the original base64 wire contract. Text is emitted only for an exact valid UTF-8 byte page (including empty text); invalid or split UTF-8 returns base64 with format_fallback=PAGE_NOT_VALID_UTF8. Offsets, EOF/ended, availability and retention remain byte-based. Format does not apply to log-name listing.
+
+Successful original creation receipts expose explicit box_id, image_id, volume_id, snapshot_id, backup_id or artifact_id as applicable. They identify the historical created resource, not proof of current existence or readiness. Non-successful originals and non-creation actions do not synthesize IDs. The durable operation_id, action, existing box_uuid, ledger and authorization are unchanged. For clone/import, the new Box ID is explicit and the documented intermediate image retains the original Operation ID. No extra Tool or SQLite schema change.

@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/lxc/incus/v7/shared/api"
@@ -70,7 +69,7 @@ type getBoxInput struct {
 	Cursor string `json:"cursor,omitempty"`
 	Limit  int    `json:"limit,omitempty"`
 	BoxID  string `json:"box_id"`
-	View   string `json:"view,omitempty" jsonschema:"metrics returns a bounded scoped point sample without native configuration."`
+	View   string `json:"view,omitempty" jsonschema:"metrics: scoped point sample; snapshots/backups: paginated managed root archive children. Omit for basic state."`
 	Detail bool   `json:"detail,omitempty" jsonschema:"Set true to include runtime State, Snapshots, and Backups; otherwise return basic instance information."`
 }
 
@@ -449,7 +448,7 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 		})
 
 	addStrictTool(server, &mcp.Tool{Name: "box_get",
-		Description: "Get exact locally owned Box UUID and independently observed native state; native Running is not guest readiness. attention lists bounded SQLite-visible blockers/dependencies, independent of live native state. Optional view=metrics returns bounded structured counters without native configuration. Optional detail=true returns native InstanceFull including potentially sensitive configuration, State, Snapshots and Backups. A missing or foreign UUID returns BOX_NOT_FOUND_OR_NOT_OWNED without revealing another Project.",
+		Description: "Get exact locally owned Box UUID and independently observed native state; native Running is not guest readiness. attention lists bounded SQLite-visible blockers/dependencies, independent of live native state. Optional view=metrics returns bounded counters; view=snapshots or backups lists managed root archive children (cursor/limit); views and detail=true are mutually exclusive. Optional detail=true returns native InstanceFull including potentially sensitive configuration, State, Snapshots and Backups. A missing or foreign UUID returns BOX_NOT_FOUND_OR_NOT_OWNED without revealing another Project.",
 		Annotations: readToolAnnotations()},
 		func(ctx context.Context, req *mcp.CallToolRequest, in getBoxInput) (*mcp.CallToolResult, getBoxResult, error) {
 			principal, err := s.requestPrincipal(req)
@@ -570,21 +569,14 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 		s.operateBoxDelete)
 
 	addStrictTool(server, &mcp.Tool{Name: "box_exec",
-		Description: "Execute a nonempty argv array asynchronously INSIDE an exact owned guest with typed guest UID/GID; read original stdout/stderr and observed exit_code via operation_output_get. Operation SUCCEEDED is not proof of guest exit 0.",
+		Description: "Execute argv asynchronously INSIDE an exact owned guest, default UID/GID 0. 1..64 args, 64 KiB per arg, 256 KiB total argv; timeout_ms=0 or 1000..900000. For larger scripts upload a file. Poll operation_get for exit evidence; operation_output_get(format=text) reads stdout/stderr. Operation SUCCEEDED is not proof of guest exit 0.",
 		Annotations: mutationAnnotations(true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in execBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
 			if _, err := s.requestPrincipal(req); err != nil {
 				return nil, state.Receipt{}, err
 			}
-			if len(in.Argv) == 0 || len(in.Argv) > 64 ||
-				(in.TimeoutMS != 0 && (in.TimeoutMS < 1000 || in.TimeoutMS > 900000)) ||
-				len(in.Environment) > 32 {
-				return nil, state.Receipt{}, state.ErrInvalid
-			}
-			for _, arg := range in.Argv {
-				if arg == "" || len(arg) > 4096 || strings.ContainsRune(arg, 0) {
-					return nil, state.Receipt{}, state.ErrInvalid
-				}
+			if f, reason := native.ExecInputIssue(execSpec(in)); f != "" {
+				return nil, state.Receipt{}, inputFieldFailure(f, reason)
 			}
 			canonical, _ := json.Marshal(struct {
 				Argv []string          `json:"argv"`
@@ -611,8 +603,7 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 			if err != nil {
 				return nil, state.Receipt{}, err
 			}
-			spec := native.ExecSpec{Argv: in.Argv, Cwd: in.Cwd, UID: in.GuestUID,
-				GID: in.GuestGID, Environment: in.Environment, TimeoutMS: in.TimeoutMS}
+			spec := execSpec(in)
 			r, err := s.admitNative(ctx, req, "box_exec", in.IdempotencyKey, box.UUID, box.Incarnation,
 				"box:"+box.Name, in.WorkRef, in.AgentRef, intent)
 			if err != nil {

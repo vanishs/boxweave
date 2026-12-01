@@ -18,6 +18,7 @@ type ToolFailure struct {
 	Category      string           `json:"category"`
 	Admission     string           `json:"admission"`
 	Message       string           `json:"message"`
+	Field         string           `json:"field,omitempty"`
 	OriginalState string           `json:"original_state,omitempty"`
 	Next          state.NextAction `json:"next_action"`
 }
@@ -25,6 +26,11 @@ type ToolFailure struct {
 func (e ToolFailure) Error() string { b, _ := json.Marshal(e); return string(b) }
 func failure(code, category, admission, message string, next state.NextAction) ToolFailure {
 	return ToolFailure{Code: code, Category: category, Admission: admission, Message: message, Next: next}
+}
+func inputFieldFailure(field, reason string) ToolFailure {
+	f := failure("INVALID_INPUT", "CALLER_INPUT", "NOT_ADMITTED", reason, noNext("CORRECT_INPUT"))
+	f.Field = field
+	return f
 }
 func noNext(kind string) state.NextAction { return state.NextAction{Kind: kind} }
 func issuesNext() state.NextAction {
@@ -127,6 +133,16 @@ func (s *Service) redactToolError(ctx context.Context, req mcp.Request, result m
 		// Never infer no effect from an unfamiliar error or result.
 		if e != nil && strings.HasPrefix(e.Error(), "validating \"arguments\":") {
 			f = failure("INVALID_INPUT", "CALLER_INPUT", "NOT_ADMITTED", "Arguments do not match the advertised schema; check required fields and types.", noNext("CORRECT_INPUT"))
+		}
+		// Give a safe field-level diagnostic for Exec bounds even if the
+		// SDK refused the request before the handler. Never echo arguments.
+		if f.Admission == "NOT_ADMITTED" && q.Params != nil && q.Params.Name == "box_exec" {
+			var in execBoxInput
+			if json.Unmarshal(q.Params.Arguments, &in) == nil {
+				if field, reason := native.ExecInputIssue(execSpec(in)); field != "" {
+					f = inputFieldFailure(field, reason)
+				}
+			}
 		}
 		// Detect key length without ever reflecting the supplied key.
 		var args struct {

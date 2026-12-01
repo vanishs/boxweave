@@ -140,6 +140,14 @@ type Admission struct {
 }
 
 type Receipt struct {
+	// Public derived resource IDs are populated at the MCP response boundary;
+	// these are not separate persisted ledger fields.
+	BoxID             string     `json:"box_id,omitempty"`
+	ImageID           string     `json:"image_id,omitempty"`
+	VolumeID          string     `json:"volume_id,omitempty"`
+	SnapshotID        string     `json:"snapshot_id,omitempty"`
+	BackupID          string     `json:"backup_id,omitempty"`
+	ArtifactID        string     `json:"artifact_id,omitempty"`
 	ID                string     `json:"operation_id"`
 	TrackingID        string     `json:"tracking_id"`
 	State             string     `json:"state"`

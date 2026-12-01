@@ -1,12 +1,12 @@
 # MCP tool contracts
 
-**Current PR #204 P3 candidate:** 32 registered Tools, fresh-only Scoped v2, SQLite schema 8. Historical schema 6/7 and Legacy runtime are not supported by this candidate; no in-place migration or adoption. Dated S4/S5 records are historical requirements and evidence, not current installed signoff. The installed build identity and tools/list remain authoritative; see [current status](../INDEX.md) and [Doctor/Recover](../process/DOCTOR_RECOVER.md).
+**Current PR #204 integrated candidate:** 37 registered Tools, fresh-only Scoped v2, SQLite schema 8. Historical schema 6/7 and Legacy runtime are not supported by this candidate; no in-place migration or adoption. Dated S4/S5 records are historical requirements and evidence, not current installed signoff. The installed build identity and tools/list remain authoritative; see [current status](../INDEX.md) and [Doctor/Recover](../process/DOCTOR_RECOVER.md).
 
 Current contracts: live tools/list is authoritative for the installed build. Each logical mutation requires a caller-generated reusable idempotency key of 16..128 UTF-8 bytes. Recovery inspect does not require a key; reconciliation does. Activity and recovery are bounded original-operation interfaces, not a task engine or remote Host repair. See [catalog](MCP_TOOLS.md), [operations](OPERATIONS.md) and [Doctor/Recover](../process/DOCTOR_RECOVER.md).
 
 ## H4A typed refusals and recovery navigation (candidate)
 
-The 32-tool catalog adds P1 log reads, four P2 environment Tools and two P3 volume Tools to the prior 25-tool catalog; legacy successful structured responses are preserved. An MCP tool error has `isError: true`, one redacted JSON text content item, and the same object in `_meta["io.boxweave.error"]`. Fields: `code`, `category`, `admission`, `message`, optional `original_state`, and `next_action`. Do not interpret an error as a successful mutation receipt. SDK schema failures are redacted.
+The 37-tool catalog adds P1 log reads, four P2 environment Tools, two P3 volume Tools and five P4 archive Tools to the prior 25-tool catalog; legacy successful structured responses are preserved. An MCP tool error has `isError: true`, one redacted JSON text content item, and the same object in `_meta["io.boxweave.error"]`. Fields: `code`, `category`, `admission`, `message`, optional `original_state` and safe `field` for field-specific input errors, and `next_action`. Do not interpret an error as a successful mutation receipt. SDK schema failures are redacted.
 
 - `INVALID_IDEMPOTENCY_KEY` / `INVALID_INPUT`: correct the request.
 - `RESOURCE_BUSY` / `NORMAL_WAIT`: poll the authorized exact original; the refused request was not admitted. A missing response never permits a new key.
@@ -42,7 +42,7 @@ Each call is a separate durable Operation with its own idempotency key. Copy tak
 
 ## `box_activity_get`
 
-Current public Tool count is **18**, consisting of 17 existing Tools plus this separately approved read-only query; planned full count after S4 additions and S4-C readiness is **22**. No other Tool's input/output contract is changed.
+Activity is one of the current 37 public Tools; the historical S4 count is superseded.
 
 Typed input: `box_activity_get(view?: "overview"|"issues"|"evidence", box_id?, operation_id?, work_ref?, agent_ref?, limit?:1..50, cursor?)`. Omitted `view` defaults to `overview`; `operation_id` is mandatory for `evidence` and forbidden on other views. `box_id` filters an exact UUID, including a historical/deleted UUID, without granting access to any foreign Project. Optional correlation labels only narrow the authenticated Layer. `cursor` paginates `overview` and `issues`, and is HMAC-bound to token, Layer, view and filters. A changed filter or forged cursor fails closed; no arbitrary SQL or caller-provided Project.
 
@@ -140,3 +140,11 @@ volume_list(mode=list/detail/attachments/usage, volume_id or cursor/limit) proje
 - `image_apply(action=import, artifact_id)` accepts sealed portable instance_backup or unified gzip image (metadata.yaml/rootfs, no templates); owned image survives artifact deletion. `image_apply(action=publish, source_box_id, snapshot_id)` and `box_clone(source_box_id, snapshot_id, ...)` optionally select an exact owned snapshot. No catalog adoption, arbitrary host path or inherited peer grants. Preserve UNKNOWN originals; no blind replay.
 
 Exact P4 product source ebc9cad16462bc22d01ab49314d13885cabcd78a passed N2 installed native and independent nested authenticated MCP import witnesses, including root and non-root file ownership. See [integrated development evidence](../development/V1_ENVIRONMENT_VOLUME_OBSERVABILITY_PLAN.md). Installed discovery has 37 Tools; Schema 8 remains unchanged.
+\n
+## MCP usability refinements (PR #204)
+
+Exec accepts 1..64 nonempty arguments, at most 64 KiB UTF-8 bytes per argument and 256 KiB total argv bytes; existing environment limits remain (32 entries, 64-byte keys, 4096-byte values). Timeout is 0 or 1000..900000 ms. The advertised schema includes expressible bounds, while the shared admission/native validator enforces actual byte limits and supplies safe field-specific input errors. Larger programs use existing exclusive guest upload tools.
+
+operation_output_get and box_log_read accept optional format=text or base64. Omission preserves the original base64 wire contract. Text is emitted only for an exact valid UTF-8 byte page (including empty text); invalid or split UTF-8 returns base64 with format_fallback=PAGE_NOT_VALID_UTF8. Offsets, EOF/ended, availability and retention remain byte-based. Format does not apply to log-name listing.
+
+Successful original creation receipts expose explicit box_id, image_id, volume_id, snapshot_id, backup_id or artifact_id as applicable. They identify the historical created resource, not proof of current existence or readiness. Non-successful originals and non-creation actions do not synthesize IDs. The durable operation_id, action, existing box_uuid, ledger and authorization are unchanged. For clone/import, the new Box ID is explicit and the documented intermediate image retains the original Operation ID. No extra Tool or SQLite schema change.
