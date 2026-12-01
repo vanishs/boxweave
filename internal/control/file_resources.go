@@ -80,6 +80,16 @@ func textResourceBytes(b []byte) bool {
 	return true
 }
 
+// Direct reads already return the requested bounded data. A resource link
+// advertises a separate whole-file retrieval, so attach it only on request.
+// Directory/search discovery and independently authorized resources/read are unchanged.
+func fileReadResourceLinks(include bool, links []*mcp.ResourceLink) []*mcp.ResourceLink {
+	if !include {
+		return nil
+	}
+	return links
+}
+
 func resourceLinksReply[Out any](ctx context.Context, s *Service, req *mcp.CallToolRequest, principal RequestPrincipal, out Out, links []*mcp.ResourceLink) (*mcp.CallToolResult, Out, error) {
 	res, value, err := privateReadReply(ctx, s, principal.TokenID, out)
 	if err != nil || req.ProtocolVersion() < "2025-06-18" || len(links) == 0 {

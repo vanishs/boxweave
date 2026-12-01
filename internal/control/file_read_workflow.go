@@ -124,7 +124,7 @@ func (s *Service) readFileWorkflow(ctx context.Context, req *mcp.CallToolRequest
 		return nil, nil, state.ErrInvalid
 	}
 	if in.Mode == "batch" && len(in.Items) > 0 {
-		return s.readFileItems(ctx, req, p, in.Items)
+		return s.readFileItems(ctx, req, p, in.Items, in.IncludeResourceLinks)
 	}
 	ref := fileResourceRef{boxID: in.BoxID, path: in.Path}
 	if in.Mode != "batch" && in.Mode != "batch_read" && in.Mode != "preview" {
@@ -223,7 +223,7 @@ func (s *Service) readFileWorkflow(ctx context.Context, req *mcp.CallToolRequest
 	if err = q.verify(verifyCtx); err != nil {
 		return nil, nil, err
 	}
-	return workflowReply(verifyCtx, s, req, p, out, links)
+	return workflowReply(verifyCtx, s, req, p, out, fileReadResourceLinks(in.IncludeResourceLinks, links))
 }
 
 // previewReadPage requires one complete observation; no partially read file

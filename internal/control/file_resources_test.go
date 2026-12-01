@@ -132,3 +132,16 @@ func TestP2DirectoryLinksNeverNormalizeEntryNames(t *testing.T) {
 		t.Fatal("link did not preserve entry")
 	}
 }
+
+func TestDirectFileReadResourceLinkPreference(t *testing.T) {
+	link := fileResourceLink(fileResourceRef{resourceTestUUID, resourceTestInc, "/tmp/a.txt"}, "a.txt", 12)
+	if link == nil {
+		t.Fatal("missing valid resource link")
+	}
+	if got := fileReadResourceLinks(false, []*mcp.ResourceLink{link}); len(got) != 0 {
+		t.Fatalf("inline read unexpectedly advertised a separate resource: %v", got)
+	}
+	if got := fileReadResourceLinks(true, []*mcp.ResourceLink{link}); len(got) != 1 || got[0] != link {
+		t.Fatalf("explicit resource link lost: %v", got)
+	}
+}
