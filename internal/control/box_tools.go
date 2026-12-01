@@ -41,6 +41,7 @@ type createBoxInput struct {
 	DiskGiB          int64  `json:"disk_gib,omitempty"`
 	Image            string `json:"image,omitempty"`
 	ImageID          string `json:"image_id,omitempty"`
+	ArtifactID       string `json:"artifact_id,omitempty"`
 	cloneSourceID    string
 	cloneSnapshotID  string
 	importArtifactID string
@@ -822,6 +823,12 @@ func (s *Service) finalizeScopedDelete(ctx context.Context, originalID string, b
 }
 
 func (s *Service) createEnvironmentBox(ctx context.Context, req *mcp.CallToolRequest, in createBoxInput, clone bool) (*mcp.CallToolResult, state.Receipt, error) {
+	if in.ArtifactID != "" {
+		if in.importArtifactID != "" && in.importArtifactID != in.ArtifactID {
+			return nil, state.Receipt{}, state.ErrInvalid
+		}
+		in.importArtifactID = in.ArtifactID
+	}
 	if !validBoxName.MatchString(in.Name) || !native.ValidImageChoice(in.Image) ||
 		(in.Image != "" && in.ImageID != "") || (clone && (in.Image != "" || in.ImageID != "" || in.cloneSourceID == "")) || (in.importArtifactID != "" && (clone || in.Image != "" || in.ImageID != "" || in.cloneSourceID != "")) {
 		return nil, state.Receipt{}, state.ErrInvalid

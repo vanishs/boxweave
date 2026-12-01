@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -154,6 +155,31 @@ func TestOfficialMCPHandshakeAndS2ReadTools(t *testing.T) {
 		hinted := 0
 		for _, tool := range tools.Tools {
 			gotNames[tool.Name] = true
+			if tool.Name == "image_apply" {
+				raw, err := json.Marshal(tool.InputSchema)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var schema struct {
+					Properties map[string]struct {
+						Enum []string `json:"enum"`
+					} `json:"properties"`
+				}
+				if err = json.Unmarshal(raw, &schema); err != nil {
+					t.Fatal(err)
+				}
+				for _, mode := range []string{"promote", "export"} {
+					found := false
+					for _, v := range schema.Properties["action"].Enum {
+						if v == mode {
+							found = true
+						}
+					}
+					if !found {
+						t.Fatalf("missing image action %s", mode)
+					}
+				}
+			}
 			if strings.TrimSpace(tool.Description) == "" {
 				t.Fatalf("empty public MCP description: %q", tool.Name)
 			}

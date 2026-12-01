@@ -206,3 +206,36 @@ remainder. Progress exposes pending range, final original, verified prefix
 and remaining attempts. Exact private-stage range recovery is readback
 based; ambiguous ranges remain UNKNOWN. See
 [installed C4 evidence](../development/MCP_CAPABILITY_COMPOSITION_C4.md).
+
+## C5 Image conversion (PR #208)
+
+- image_apply action=promote takes catalog_alias and the exact full
+  source_fingerprint from image_list(mode=catalog). It creates an
+  independent private Image, not an alias or adoption of the original.
+  The publication marker is a fresh Operation ID. Expired or changed
+  catalog sources are refused; duplicate original keys do not republish.
+- image_apply action=export takes image_id. The original produces a
+  sealed kind=image Artifact with source_image_id, source_fingerprint,
+  format and independent sha256. Source deletion does not delete it.
+  The controller bounds aggregate native download and Artifact size to
+  2 GiB, checks the native digest, and seals only synced verified bytes.
+- Unified gzip exports retain exact native bytes. Native split SquashFS
+  exports use incus_split_squashfs_v1: 40-byte header (8 bytes BWISPL1
+  plus LF, two big-endian uint64 lengths, 16-byte NUL-padded canonical
+  architecture), then metadata archive bytes and SquashFS root bytes.
+  Source fingerprint hashes the two original native parts; Artifact SHA
+  also covers the header. Only verified controller-produced split
+  exports are eligible for split import; arbitrary uploaded split
+  envelopes are not supported. Native rootfs data is passed to Incus,
+  never extracted into the controller's filesystem.
+- image_apply import and box_import accept sealed image or root-only
+  instance_backup Artifacts. box_create also accepts artifact_id,
+  mutually exclusive with image/image_id. The existing scoped-create
+  workflow verifies the private intermediate Image and its source
+  claim. The intermediate Image remains under the create original ID.
+  Normal unified archive templates are checked for safe ordinary
+  entries but ignored; fresh metadata is generated, not copied or
+  executed. Template-driven guest behavior is not reproduced.
+  Independent attached Volume contents are not included.
+
+The existing 37 Tools and Schema 8 remain unchanged.

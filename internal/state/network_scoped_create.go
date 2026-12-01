@@ -118,7 +118,7 @@ func readScopedCreateOriginalTxPhase(ctx context.Context, tx *sql.Tx, id, projec
 			return zero, ErrResourceLocked
 		}
 		obj, e := readArtifact(ctx, tx, project, intent.ImportArtifactID)
-		if e != nil || obj.Kind != "instance_backup" || obj.State != "SEALED" {
+		if e != nil || (obj.Kind != "instance_backup" && obj.Kind != "image") || obj.State != "SEALED" {
 			return zero, ErrResourceLocked
 		}
 		image, e := readOwnedImage(ctx, tx, project, id)

@@ -28,8 +28,8 @@ func (s Service) observeEnvironmentRecovery(ctx context.Context, t state.Recover
 	}
 	e := t.Environment
 	switch t.Action {
-	case "image_publish", "image_import":
-		if e.ImageID != t.ID || (t.Action == "image_publish" && t.OwnedState != "OWNED") || (t.Action == "image_import" && (t.UUID != "" || t.Incarnation != "")) {
+	case "image_publish", "image_import", "image_promote":
+		if e.ImageID != t.ID || (t.Action == "image_publish" && t.OwnedState != "OWNED") || ((t.Action == "image_import" || t.Action == "image_promote") && (t.UUID != "" || t.Incarnation != "")) {
 			return block()
 		}
 		var image native.OwnedImageIdentity
@@ -52,7 +52,7 @@ func (s Service) observeEnvironmentRecovery(ctx context.Context, t state.Recover
 		} else {
 			image, err = n.ObservePublishedImage(ctx, t.NativeID, t.ID)
 		}
-		if err != nil || image.PublicationID != t.ID {
+		if err != nil || image.PublicationID != t.ID || (t.Action == "image_promote" && (!native.ValidCatalogPromotion(e.CatalogAlias, e.SourceFingerprint) || image.Fingerprint == e.SourceFingerprint)) {
 			return block()
 		}
 		e.Fingerprint = image.Fingerprint

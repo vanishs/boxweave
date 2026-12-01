@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"hash"
 	"io"
 	"os"
@@ -16,7 +17,17 @@ import (
 // the native stream; only a fully synced and read-back digest seals it.
 const artifactExportEvidence = "ARTIFACT_EXPORT:"
 
+type ImageExportProvenance struct {
+	Format            string `json:"format,omitempty"`
+	SourceFingerprint string `json:"source_fingerprint,omitempty"`
+}
+
+func (p ImageExportProvenance) valid(digest string) bool {
+	return validImageFingerprint(p.SourceFingerprint) && ((p.Format == "incus_unified_gzip" && p.SourceFingerprint == digest) || p.Format == "incus_split_squashfs_v1")
+}
+
 type artifactExportRecord struct {
+	ImageExportProvenance
 	Size   int64  `json:"size"`
 	SHA256 string `json:"sha256"`
 	Device string `json:"device"`
@@ -30,7 +41,7 @@ func reserveArtifactBytes(ctx context.Context, tx *sql.Tx, project string, reque
  WHEN b.state='SUCCEEDED' THEN COALESCE((SELECT CAST(json_extract(substr(e.safe_detail,17),'$.size') AS INTEGER) FROM operation_events e
  WHERE e.operation_id=b.id AND e.state='SUCCEEDED' AND substr(e.safe_detail,1,16)='ARTIFACT_EXPORT:'),?)
  ELSE CASE WHEN b.action='artifact_from_file' THEN 67108864 ELSE ? END END),0)
- FROM operations b WHERE b.layer=? AND b.action IN ('artifact_begin','backup_export','artifact_from_file')
+ FROM operations b WHERE b.layer=? AND b.action IN ('artifact_begin','backup_export','artifact_from_file','image_export')
  AND b.state NOT IN ('FAILED','CANCELLED') AND NOT EXISTS(
  SELECT 1 FROM operations d JOIN operation_events e ON e.operation_id=d.id
  WHERE d.layer=b.layer AND d.resource_key='artifact:'||b.id AND d.action IN ('artifact_abort','artifact_delete')
@@ -84,6 +95,14 @@ func (w *boundedArchiveWriter) Seek(offset int64, whence int) (int64, error) {
 
 type BackupExportEffect func(context.Context, io.WriteSeeker) (int64, error)
 
+// Image export seals only after validation of the actual portable archive.
+func (w Worker) SubmitImageExport(id string, effect BackupExportEffect, validate func(context.Context, io.ReadSeeker) (ImageExportProvenance, error)) error {
+	if validate == nil {
+		return ErrInvalid
+	}
+	return w.submitArtifactExportValidated(id, "image_export", ArtifactMaxBytes, effect, validate)
+}
+
 func (w Worker) SubmitBackupExport(id string, effect BackupExportEffect) error {
 	return w.submitArtifactExport(id, "backup_export", ArtifactMaxBytes, effect)
 }
@@ -92,6 +111,9 @@ func (w Worker) SubmitFileArtifact(id string, effect BackupExportEffect) error {
 	return w.submitArtifactExport(id, "artifact_from_file", TransferMaxBytes, effect)
 }
 func (w Worker) submitArtifactExport(id, action string, limit int64, effect BackupExportEffect) error {
+	return w.submitArtifactExportValidated(id, action, limit, effect, nil)
+}
+func (w Worker) submitArtifactExportValidated(id, action string, limit int64, effect BackupExportEffect, validate func(context.Context, io.ReadSeeker) (ImageExportProvenance, error)) error {
 	if w.Store == nil || effect == nil {
 		return ErrInvalid
 	}
@@ -102,10 +124,10 @@ func (w Worker) submitArtifactExport(id, action string, limit int64, effect Back
 	if r.Action != action || r.State != "ADMITTED" {
 		return ErrState
 	}
-	go w.executeArtifactExport(id, action, limit, effect)
+	go w.executeArtifactExport(id, action, limit, effect, validate)
 	return nil
 }
-func (w Worker) executeArtifactExport(id, action string, limit int64, effect BackupExportEffect) {
+func (w Worker) executeArtifactExport(id, action string, limit int64, effect BackupExportEffect, validate func(context.Context, io.ReadSeeker) (ImageExportProvenance, error)) {
 	s := w.Store
 	budget := w.Budget
 	if budget <= 0 {
@@ -118,7 +140,7 @@ func (w Worker) executeArtifactExport(id, action string, limit int64, effect Bac
 	}
 	s.artifactMu.Lock()
 	defer s.artifactMu.Unlock()
-	e := func() error {
+	e := func() (result error) {
 		root, e := s.openArtifactDirectory(true)
 		if e != nil {
 			return e
@@ -127,6 +149,36 @@ func (w Worker) executeArtifactExport(id, action string, limit int64, effect Bac
 		identity, e := createPrivateStage(root, id)
 		if e != nil {
 			return e
+		}
+		// A read-only image export has no native mutation. If validation
+		// fails before settlement, remove only our exact private stage.
+		// A failed or uncertain database commit is not a cleanup warrant.
+		settling := false
+		if action == "image_export" {
+			defer func() {
+				if result == nil || settling {
+					return
+				}
+				cleanup, err := openTransferStage(root, id, identity, os.O_RDONLY)
+				if err != nil {
+					return
+				}
+				if err = cleanup.Close(); err != nil {
+					return
+				}
+				if err = root.Remove(id); err != nil {
+					return
+				}
+				if _, err = root.Lstat(id); !errors.Is(err, os.ErrNotExist) {
+					return
+				}
+				if err = syncTransferDirectory(root); err != nil {
+					return
+				}
+				if err = s.transition(context.Background(), id, "DISPATCHING", "FAILED", "", "IMAGE_EXPORT_STAGE_DISCARDED"); err == nil {
+					result = nil
+				}
+			}()
 		}
 		f, e := openTransferStage(root, id, identity, os.O_RDWR)
 		if e != nil {
@@ -138,7 +190,7 @@ func (w Worker) executeArtifactExport(id, action string, limit int64, effect Bac
 		if e != nil {
 			return e
 		}
-		if reported < 0 || (reported == 0 && action == "backup_export") || reported != writer.n || reported > limit {
+		if reported < 0 || (reported == 0 && action != "artifact_from_file") || reported != writer.n || reported > limit {
 			return ErrState
 		}
 		if e = f.Sync(); e != nil {
@@ -163,13 +215,27 @@ func (w Worker) executeArtifactExport(id, action string, limit int64, effect Bac
 		if e = verified.Close(); e != nil {
 			return e
 		}
+		var provenance ImageExportProvenance
+		if validate != nil {
+			if _, e = f.Seek(0, io.SeekStart); e != nil {
+				return e
+			}
+			provenance, e = validate(ctx, f)
+			if e != nil {
+				return e
+			}
+			if !provenance.valid(digest) {
+				return ErrState
+			}
+		}
 		if e = f.Close(); e != nil {
 			return e
 		}
-		raw, e := json.Marshal(artifactExportRecord{Size: reported, SHA256: digest, Device: identity.Device, Inode: identity.Inode})
+		raw, e := json.Marshal(artifactExportRecord{ImageExportProvenance: provenance, Size: reported, SHA256: digest, Device: identity.Device, Inode: identity.Inode})
 		if e != nil {
 			return e
 		}
+		settling = true
 		return s.finishArtifact(ctx, id, action, artifactExportEvidence+string(raw))
 	}()
 	if e != nil {

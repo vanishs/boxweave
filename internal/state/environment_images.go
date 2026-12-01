@@ -15,15 +15,17 @@ import (
 // publication original's ID is the resource ID, including for clone images.
 // The Box's subsequent deletion does not change this resource's ownership.
 type OwnedImage struct {
-	ID               string `json:"image_id"`
-	Project          string `json:"project"`
-	SourceBoxID      string `json:"source_box_id,omitempty"`
-	SourceArtifactID string `json:"source_artifact_id,omitempty"`
-	SourceSnapshotID string `json:"source_snapshot_id,omitempty"`
-	Fingerprint      string `json:"fingerprint"`
-	NativeID         string `json:"native_operation_id"`
-	OriginalState    string `json:"original_state"`
-	Alias            string `json:"alias,omitempty"`
+	ID                 string `json:"image_id"`
+	Project            string `json:"project"`
+	SourceBoxID        string `json:"source_box_id,omitempty"`
+	SourceArtifactID   string `json:"source_artifact_id,omitempty"`
+	SourceCatalogAlias string `json:"source_catalog_alias,omitempty"`
+	SourceFingerprint  string `json:"source_fingerprint,omitempty"`
+	SourceSnapshotID   string `json:"source_snapshot_id,omitempty"`
+	Fingerprint        string `json:"fingerprint"`
+	NativeID           string `json:"native_operation_id"`
+	OriginalState      string `json:"original_state"`
+	Alias              string `json:"alias,omitempty"`
 }
 
 const imageEvidencePrefix = "ENV_IMAGE:"
@@ -38,6 +40,22 @@ func validEnvironmentNativeID(s string) bool {
 	return len(s) == 36 && validActivityBoxID(s)
 }
 
+func validPromotionSource(alias, fingerprint string) bool {
+	if !validImageFingerprint(fingerprint) || len(alias) > 128 || alias == "" || !validInternalClaimKey("image:"+alias) || strings.Contains(alias, ":") {
+		return false
+	}
+	if !((alias[0] >= 'a' && alias[0] <= 'z') || (alias[0] >= 'A' && alias[0] <= 'Z') || (alias[0] >= '0' && alias[0] <= '9')) {
+		return false
+	}
+	for _, component := range strings.Split(alias, "/") {
+		if component == "" || component == "." || component == ".." {
+			return false
+		}
+	}
+	return true
+}
+func catalogImageClaim(fp string) string { return "image:catalog:" + fp }
+
 func imageClaim(id string) string { return "image:" + id }
 
 const ownedImageAlias = `COALESCE((SELECT json_extract(a.safe_intent,'$.alias') FROM operations a WHERE a.layer=o.layer AND a.action='image_alias' AND a.state='SUCCEEDED' AND json_valid(a.safe_intent) AND json_extract(a.safe_intent,'$.image_id')=o.id ORDER BY a.rowid DESC LIMIT 1),'')`
@@ -46,10 +64,11 @@ const historicalImageSelect = `SELECT o.id,o.layer,
 	CASE WHEN o.action='image_publish' THEN o.box_uuid ELSE COALESCE(json_extract(o.safe_intent,'$.clone_source_id'),'') END,
 	COALESCE(json_extract(o.safe_intent,'$.import_artifact_id'),''),
  COALESCE(json_extract(o.safe_intent,'$.snapshot_id'),json_extract(o.safe_intent,'$.clone_snapshot_id'),''),
+ COALESCE(json_extract(o.safe_intent,'$.catalog_alias'),''), COALESCE(json_extract(o.safe_intent,'$.source_fingerprint'),''),
  o.state,o.action,o.native_operation_id,e.safe_detail,` + ownedImageAlias + `
 	FROM operations o JOIN operation_events e ON e.operation_id=o.id
 	WHERE substr(e.safe_detail,1,10)='ENV_IMAGE:'
-	AND ((o.action IN ('image_publish','image_import') AND o.state='SUCCEEDED' AND e.state='SUCCEEDED')
+	AND ((o.action IN ('image_publish','image_import','image_promote') AND o.state='SUCCEEDED' AND e.state='SUCCEEDED')
 	OR (o.action='box_create' AND json_valid(o.safe_intent) AND (COALESCE(json_extract(o.safe_intent,'$.clone_source_id'),'')!='' OR COALESCE(json_extract(o.safe_intent,'$.import_artifact_id'),'')!='') AND e.state='DISPATCHING'))`
 
 const ownedImageSelect = historicalImageSelect + `
@@ -60,7 +79,7 @@ const ownedImageSelect = historicalImageSelect + `
 func scanOwnedImage(row interface{ Scan(...any) error }) (OwnedImage, error) {
 	var image OwnedImage
 	var action, originalNative, evidence string
-	err := row.Scan(&image.ID, &image.Project, &image.SourceBoxID, &image.SourceArtifactID, &image.SourceSnapshotID, &image.OriginalState, &action, &originalNative, &evidence, &image.Alias)
+	err := row.Scan(&image.ID, &image.Project, &image.SourceBoxID, &image.SourceArtifactID, &image.SourceSnapshotID, &image.SourceCatalogAlias, &image.SourceFingerprint, &image.OriginalState, &action, &originalNative, &evidence, &image.Alias)
 	if errors.Is(err, sql.ErrNoRows) {
 		return OwnedImage{}, ErrNotFound
 	}
@@ -69,8 +88,15 @@ func scanOwnedImage(row interface{ Scan(...any) error }) (OwnedImage, error) {
 	}
 	nativeID, fingerprint, ok := strings.Cut(strings.TrimPrefix(evidence, imageEvidencePrefix), ":")
 	if !ok || !validEnvironmentNativeID(nativeID) || !validImageFingerprint(fingerprint) ||
-		!validHexID(image.ID) || (image.SourceArtifactID == "" && !validActivityBoxID(image.SourceBoxID)) || (image.SourceArtifactID != "" && (!validHexID(image.SourceArtifactID) || image.SourceBoxID != "" || image.SourceSnapshotID != "" || (action != "box_create" && action != "image_import"))) ||
-		((action == "image_publish" || action == "image_import") && originalNative != nativeID) || (image.SourceSnapshotID != "" && !validHexID(image.SourceSnapshotID)) {
+		!validHexID(image.ID) || (action != "image_promote" && image.SourceArtifactID == "" && !validActivityBoxID(image.SourceBoxID)) || (image.SourceArtifactID != "" && (!validHexID(image.SourceArtifactID) || image.SourceBoxID != "" || image.SourceSnapshotID != "" || (action != "box_create" && action != "image_import"))) ||
+		((action == "image_publish" || action == "image_import" || action == "image_promote") && originalNative != nativeID) || (image.SourceSnapshotID != "" && !validHexID(image.SourceSnapshotID)) {
+		return OwnedImage{}, ErrResourceLocked
+	}
+	if action == "image_promote" {
+		if !validPromotionSource(image.SourceCatalogAlias, image.SourceFingerprint) || image.SourceFingerprint == fingerprint || image.SourceBoxID != "" || image.SourceArtifactID != "" || image.SourceSnapshotID != "" {
+			return OwnedImage{}, ErrResourceLocked
+		}
+	} else if image.SourceCatalogAlias != "" || image.SourceFingerprint != "" {
 		return OwnedImage{}, ErrResourceLocked
 	}
 	image.NativeID, image.Fingerprint = nativeID, fingerprint
@@ -196,16 +222,18 @@ func validateEnvironmentAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission
 		}
 	}
 	var in struct {
-		ImageID          string `json:"image_id"`
-		CloneSourceID    string `json:"clone_source_id"`
-		ImportArtifactID string `json:"import_artifact_id"`
-		SnapshotID       string `json:"snapshot_id"`
-		CloneSnapshotID  string `json:"clone_snapshot_id"`
-		Image            string `json:"image"`
-		CloneSourceName  string `json:"clone_source_name"`
-		Alias            string `json:"alias"`
+		CatalogAlias      string `json:"catalog_alias"`
+		SourceFingerprint string `json:"source_fingerprint"`
+		ImageID           string `json:"image_id"`
+		CloneSourceID     string `json:"clone_source_id"`
+		ImportArtifactID  string `json:"import_artifact_id"`
+		SnapshotID        string `json:"snapshot_id"`
+		CloneSnapshotID   string `json:"clone_snapshot_id"`
+		Image             string `json:"image"`
+		CloneSourceName   string `json:"clone_source_name"`
+		Alias             string `json:"alias"`
 	}
-	if a.Action == "box_create" || a.Action == "box_rebuild" || a.Action == "image_publish" || a.Action == "image_import" || a.Action == "image_delete" || a.Action == "image_alias" {
+	if a.Action == "box_create" || a.Action == "box_rebuild" || a.Action == "image_publish" || a.Action == "image_import" || a.Action == "image_delete" || a.Action == "image_alias" || a.Action == "image_export" || a.Action == "image_promote" {
 		if err := json.Unmarshal(a.SafeIntent, &in); err != nil {
 			return ErrInvalid
 		}
@@ -218,7 +246,13 @@ func validateEnvironmentAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission
 		}
 		return false
 	}
-	if in.ImageID != "" || a.Action == "image_delete" || a.Action == "image_alias" {
+	if a.Action == "image_promote" {
+		if !validPromotionSource(in.CatalogAlias, in.SourceFingerprint) || a.ResourceKey != catalogImageClaim(in.SourceFingerprint) || !hasClaim(a.ResourceKey) || a.BoxUUID != "" || a.Incarnation != "" || in.ImageID != "" || in.Image != "" || in.Alias != "" || in.ImportArtifactID != "" || in.CloneSourceID != "" || in.CloneSourceName != "" || in.SnapshotID != "" || in.CloneSnapshotID != "" {
+			return ErrInvalid
+		}
+		return nil
+	}
+	if in.ImageID != "" || a.Action == "image_delete" || a.Action == "image_alias" || a.Action == "image_export" {
 		if !hasClaim(imageClaim(in.ImageID)) {
 			return ErrInvalid
 		}
@@ -243,6 +277,12 @@ func validateEnvironmentAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission
 				}
 			}
 		}
+	}
+	if a.Action == "image_export" {
+		if !validHexID(in.ImageID) || a.ResourceKey != imageClaim(in.ImageID) || a.BoxUUID != "" || a.Incarnation != "" {
+			return ErrInvalid
+		}
+		return reserveArtifactBytes(ctx, tx, a.Layer, ArtifactMaxBytes)
 	}
 	if a.Action == "image_publish" || a.Action == "box_rebuild" {
 		box, err := readEnvironmentBox(ctx, tx, a.Layer, a.BoxUUID)
@@ -280,7 +320,7 @@ func validateEnvironmentAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission
 		if e != nil {
 			return e
 		}
-		if (obj.Kind != "instance_backup" && (a.Action != "image_import" || obj.Kind != "image")) || obj.State != "SEALED" {
+		if (obj.Kind != "instance_backup" && obj.Kind != "image") || obj.State != "SEALED" {
 			return ErrState
 		}
 	}
@@ -321,7 +361,7 @@ func (s *Store) FinalizePublishedImage(ctx context.Context, id, nativeID, finger
 	}
 	defer tx.Rollback()
 	now := time.Now().UnixNano()
-	res, err := tx.ExecContext(ctx, "UPDATE operations SET state='SUCCEEDED',error_class='',updated_at=? WHERE id=? AND state='VERIFYING' AND native_operation_id=? AND ((action='image_publish' AND box_uuid!='' AND box_uuid=incarnation) OR (action='image_import' AND box_uuid='' AND incarnation=''))", now, id, nativeID)
+	res, err := tx.ExecContext(ctx, "UPDATE operations SET state='SUCCEEDED',error_class='',updated_at=? WHERE id=? AND state='VERIFYING' AND native_operation_id=? AND ((action='image_publish' AND box_uuid!='' AND box_uuid=incarnation) OR (action IN ('image_import','image_promote') AND box_uuid='' AND incarnation='' AND (action!='image_promote' OR json_extract(safe_intent,'$.source_fingerprint')<>?)))", now, id, nativeID, fingerprint)
 	if err != nil {
 		return err
 	}

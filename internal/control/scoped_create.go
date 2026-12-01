@@ -71,12 +71,16 @@ func (s *Service) admitScopedCreate(ctx context.Context, req *mcp.CallToolReques
 			ownedImage = &identity
 		}
 		if intent.ImportArtifactID != "" {
+			obj, e := s.Store.Artifact(ctx, principal.Layer, intent.ImportArtifactID)
+			if e != nil {
+				return "", state.PreDispatchError{Class: "SEALED_ARTIFACT_UNVERIFIED"}
+			}
 			f, e := s.Store.OpenArtifactForImport(ctx, principal.Layer, intent.ImportArtifactID, r.ID)
 			if e != nil {
 				return "", state.PreDispatchError{Class: "SEALED_ARTIFACT_UNVERIFIED"}
 			}
 			defer f.Close()
-			id, e := s.Native.PublishBackupRootImage(ctx, f, r.ID)
+			id, e := s.publishArtifactImage(ctx, f, r.ID, obj)
 			if e != nil {
 				return id, preflightNative(e)
 			}

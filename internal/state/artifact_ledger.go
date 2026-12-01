@@ -39,6 +39,9 @@ type Artifact struct {
 	ID                string `json:"artifact_id"`
 	Kind              string `json:"kind"`
 	SourceBoxID       string `json:"source_box_id,omitempty"`
+	SourceImageID     string `json:"source_image_id,omitempty"`
+	SourceFingerprint string `json:"source_fingerprint,omitempty"`
+	Format            string `json:"format,omitempty"`
 	SourceBackupID    string `json:"source_backup_id,omitempty"`
 	SourcePath        string `json:"source_path,omitempty"`
 	Size              int64  `json:"size"`
@@ -56,7 +59,7 @@ const artifactRemoveEvidence = "ARTIFACT_REMOVED"
 
 func IsArtifactAction(action string) bool {
 	switch action {
-	case "artifact_from_file", "artifact_begin", "artifact_chunk", "artifact_commit", "artifact_abort", "artifact_delete":
+	case "image_export", "artifact_from_file", "artifact_begin", "artifact_chunk", "artifact_commit", "artifact_abort", "artifact_delete":
 		return true
 	}
 	return false
@@ -114,8 +117,8 @@ func readArtifact(ctx context.Context, q artifactQuery, project, id string) (Art
 	e := q.QueryRowContext(ctx, `SELECT o.safe_intent,e.safe_detail,o.action,
  (SELECT count(*) FROM operation_events x WHERE x.operation_id=o.id AND x.state='SUCCEEDED')
  FROM operations o JOIN operation_events e ON e.operation_id=o.id
- WHERE o.layer=? AND o.id=? AND o.action IN ('artifact_begin','backup_export','artifact_from_file') AND o.state='SUCCEEDED'
- AND o.native_operation_id='' AND e.state='SUCCEEDED' AND ((o.action='artifact_begin' AND substr(e.safe_detail,1,15)='ARTIFACT_STAGE:') OR (o.action IN ('backup_export','artifact_from_file') AND substr(e.safe_detail,1,16)='ARTIFACT_EXPORT:'))`, project, id).Scan(&raw, &evidence, &originalAction, &count)
+ WHERE o.layer=? AND o.id=? AND o.action IN ('artifact_begin','backup_export','artifact_from_file','image_export') AND o.state='SUCCEEDED'
+ AND o.native_operation_id='' AND e.state='SUCCEEDED' AND ((o.action='artifact_begin' AND substr(e.safe_detail,1,15)='ARTIFACT_STAGE:') OR (o.action IN ('backup_export','artifact_from_file','image_export') AND substr(e.safe_detail,1,16)='ARTIFACT_EXPORT:'))`, project, id).Scan(&raw, &evidence, &originalAction, &count)
 	if errors.Is(e, sql.ErrNoRows) {
 		return a, ErrNotFound
 	}
@@ -132,6 +135,18 @@ func readArtifact(ctx context.Context, q artifactQuery, project, id string) (Art
 			return a, ErrState
 		}
 		a = Artifact{ID: id, Kind: "instance_backup", Size: ex.Size, SHA256: ex.SHA256, VerifiedBytes: ex.Size, State: "SEALED", identity: transferStageIdentity{ex.Device, ex.Inode}, SourceBoxID: in.BoxID, SourceBackupID: in.ChildID}
+	} else if originalAction == "image_export" {
+		var in struct {
+			ImageID string `json:"image_id"`
+		}
+		var ex artifactExportRecord
+		if json.Unmarshal(raw, &in) != nil || !validHexID(in.ImageID) || json.Unmarshal([]byte(strings.TrimPrefix(evidence, artifactExportEvidence)), &ex) != nil || ex.Size <= 0 || ex.Size > ArtifactMaxBytes || !validTransferHex(ex.SHA256, 64) || ex.Device == "" || ex.Inode == "" {
+			return a, ErrState
+		}
+		if !ex.ImageExportProvenance.valid(ex.SHA256) {
+			return a, ErrState
+		}
+		a = Artifact{ID: id, Kind: "image", Format: ex.Format, SourceImageID: in.ImageID, SourceFingerprint: ex.SourceFingerprint, Size: ex.Size, SHA256: ex.SHA256, VerifiedBytes: ex.Size, State: "SEALED", identity: transferStageIdentity{ex.Device, ex.Inode}}
 	} else if originalAction == "artifact_from_file" {
 		var in ArtifactIntent
 		var ex artifactExportRecord
@@ -239,7 +254,7 @@ func readArtifact(ctx context.Context, q artifactQuery, project, id string) (Art
 	return a, nil
 }
 func validateArtifactAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission) error {
-	if !IsArtifactAction(a.Action) {
+	if !IsArtifactAction(a.Action) || a.Action == "image_export" {
 		return nil
 	}
 	var in ArtifactIntent
@@ -318,7 +333,7 @@ func (s *Store) ListArtifacts(ctx context.Context, project, after string, limit 
 	if limit == 0 {
 		limit = 20
 	}
-	rows, e := s.db.QueryContext(ctx, `SELECT o.id FROM operations o WHERE o.layer=? AND o.action IN ('artifact_begin','backup_export','artifact_from_file')
+	rows, e := s.db.QueryContext(ctx, `SELECT o.id FROM operations o WHERE o.layer=? AND o.action IN ('artifact_begin','backup_export','artifact_from_file','image_export')
  AND o.state='SUCCEEDED' AND o.id>? AND NOT EXISTS(SELECT 1 FROM operations d WHERE d.layer=o.layer AND d.resource_key='artifact:'||o.id
  AND d.action IN ('artifact_abort','artifact_delete') AND d.state='SUCCEEDED') ORDER BY o.id LIMIT ?`, project, after, limit+1)
 	if e != nil {

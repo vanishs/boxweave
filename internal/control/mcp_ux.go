@@ -67,10 +67,12 @@ func configureUXSchema(name string, s *jsonschema.Schema) {
 		s.Properties["image_id"].Description = "For detail only; choose image_id or alias, not both."
 		s.Properties["alias"].Description = "Controller-local alias; detail only."
 	case "image_apply":
+		s.Properties["catalog_alias"].Description = "promote: exact local catalog alias."
+		s.Properties["source_fingerprint"].Description = "promote: complete fingerprint from image_list catalog."
 		s.Properties["source_box_id"].Description = "publish: required stopped source Box UUID."
 		s.Properties["snapshot_id"].Description = "publish: optional owned snapshot of source Box."
 		s.Properties["artifact_id"].Description = "import: required sealed archive ID."
-		s.Properties["image_id"].Description = "delete or alias: required owned image ID."
+		s.Properties["image_id"].Description = "export, delete or alias: required owned image ID."
 		s.Properties["alias"].Description = "alias: required; empty string clears."
 	case "volume_apply":
 		s.Properties["volume_id"].Description = "copy/resize/attach/detach/delete: required source volume ID."
@@ -157,7 +159,7 @@ func withResourceIDs(r state.Receipt) state.Receipt {
 		if r.BoxUUID != "" {
 			r.BoxID = r.BoxUUID
 		}
-	case "image_publish", "image_import":
+	case "image_publish", "image_import", "image_promote":
 		r.ImageID = r.ID
 	case "volume_create", "volume_copy":
 		r.VolumeID = r.ID
@@ -165,7 +167,7 @@ func withResourceIDs(r state.Receipt) state.Receipt {
 		r.SnapshotID = r.ID
 	case "backup_create":
 		r.BackupID = r.ID
-	case "backup_export", "artifact_begin", "artifact_from_file":
+	case "backup_export", "artifact_begin", "artifact_from_file", "image_export":
 		r.ArtifactID = r.ID
 	}
 	return r

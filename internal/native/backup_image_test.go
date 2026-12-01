@@ -116,7 +116,7 @@ func TestBackupRootImageProjection(t *testing.T) {
 func TestPortableImageArtifactProjection(t *testing.T) {
 	ctx := context.Background()
 	entries := []backupTestEntry{
-		{"metadata.yaml", "architecture: x86_64\nproperties:\n  old-owner: never-forward-this-metadata\n", "", tar.TypeReg},
+		{"metadata.yaml", "architecture: amd64\nproperties:\n  old-owner: never-forward-this-metadata\n", "", tar.TypeReg},
 		{"rootfs/", "", "", tar.TypeDir},
 		{"rootfs/root/", "", "", tar.TypeDir},
 		{"rootfs/root/marker", "image-root", "", tar.TypeReg},
@@ -144,8 +144,40 @@ func TestPortableImageArtifactProjection(t *testing.T) {
 		t.Fatal("original image metadata leaked", e)
 	}
 	bad := backupTestTar(t, append(entries, backupTestEntry{"templates/evil.tpl", "x", "", tar.TypeReg}))
-	if _, e = scanPortableRoot(ctx, bytes.NewReader(bad), nil, "", "image"); e == nil {
-		t.Fatal("template metadata accepted")
+	var projected bytes.Buffer
+	if e = writePortableRootImage(ctx, bytes.NewReader(bad), &projected, "", "0123456789abcdef0123456789abcdef", "image"); e != nil {
+		t.Fatal(e)
+	}
+	zr, e := gzip.NewReader(&projected)
+	if e != nil {
+		t.Fatal(e)
+	}
+	tr2 := tar.NewReader(zr)
+	for {
+		h, e := tr2.Next()
+		if e == io.EOF {
+			break
+		}
+		if e != nil {
+			t.Fatal(e)
+		}
+		if h.Name == "templates/evil.tpl" {
+			t.Fatal("template forwarded")
+		}
+	}
+	unsafe := backupTestTar(t, append(entries, backupTestEntry{"templates/link", "", "/etc/passwd", tar.TypeSymlink}))
+	if _, e = scanPortableRoot(ctx, bytes.NewReader(unsafe), nil, "", "image"); e == nil {
+		t.Fatal("template symlink accepted")
+	}
+	for _, extra := range [][]backupTestEntry{
+		{{"templates/../escape", "x", "", tar.TypeReg}},
+		{{"templates/link", "", "rootfs/root/marker", tar.TypeLink}},
+		{{"templates/a", "x", "", tar.TypeReg}, {"templates/a/child", "x", "", tar.TypeReg}},
+		{{"templates/a", "x", "", tar.TypeReg}, {"templates/a", "y", "", tar.TypeReg}},
+	} {
+		if _, err := scanPortableRoot(ctx, bytes.NewReader(backupTestTar(t, append(append([]backupTestEntry{}, entries...), extra...))), nil, "", "image"); err == nil {
+			t.Fatalf("unsafe template layout accepted: %v", extra)
+		}
 	}
 }
 

@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"time"
 
@@ -33,6 +34,8 @@ type imageListResult struct {
 }
 
 type imageApplyInput struct {
+	CatalogAlias         string  `json:"catalog_alias,omitempty"`
+	SourceFingerprint    string  `json:"source_fingerprint,omitempty"`
 	Description          *string `json:"description,omitempty" jsonschema:"Publish only: description, up to 512 UTF-8 bytes."`
 	ExpiresAt            string  `json:"expires_at,omitempty" jsonschema:"Publish only: RFC3339 expiry, whole seconds."`
 	CompressionAlgorithm string  `json:"compression_algorithm,omitempty" jsonschema:"Publish only: gzip, or omit for native default."`
@@ -59,6 +62,8 @@ type rebuildBoxInput struct {
 }
 
 type environmentImageIntent struct {
+	CatalogAlias      string `json:"catalog_alias,omitempty"`
+	SourceFingerprint string `json:"source_fingerprint,omitempty"`
 	native.ImagePublicationOptions
 	ImportArtifactID string `json:"import_artifact_id,omitempty"`
 	SnapshotID       string `json:"snapshot_id,omitempty"`
@@ -101,7 +106,7 @@ func (s *Service) admitEnvironment(ctx context.Context, req *mcp.CallToolRequest
 
 func (s *Service) registerEnvironmentTools(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{Name: "image_list", Description: "List scoped local catalog aliases or durable owned private images; mode=catalog/owned/detail; detail accepts image_id or controller-local alias. The image_id is the verified publication original ID. No foreign or raw native properties.", Annotations: readToolAnnotations()}, s.listEnvironmentImages)
-	addStrictTool(server, &mcp.Tool{Name: "image_apply", Description: "Publish an exact stopped Box root filesystem or owned snapshot privately (source_box_id, optional snapshot_id), import a sealed portable image or root-only instance backup artifact (action=import, artifact_id), delete an owned image (image_id), or set/clear a controller-local alias (action=alias, image_id, alias; empty alias clears). Poll operation_get; verified publish/import receipts include image_id. Image contents may include guest credentials.", Annotations: mutationAnnotations(true)}, s.applyEnvironmentImage)
+	addStrictTool(server, &mcp.Tool{Name: "image_apply", Description: "Publish an exact stopped Box root filesystem or owned snapshot privately (source_box_id, optional snapshot_id), import a sealed portable image or root-only instance backup artifact (action=import, artifact_id), promote a pinned local catalog image (action=promote, catalog_alias, source_fingerprint), export an owned native unified gzip or split SquashFS image to a sealed artifact (action=export, image_id), delete an owned image (image_id), or set/clear a controller-local alias (action=alias, image_id, alias; empty alias clears). Poll operation_get; verified publish/import/promote receipts include image_id. Image contents may include guest credentials.", Annotations: mutationAnnotations(true)}, s.applyEnvironmentImage)
 	addStrictTool(server, &mcp.Tool{Name: "box_clone", Description: "Clone a stopped owned Box root filesystem or an owned snapshot (optional snapshot_id) into a fresh Box with independent identity, network and resource defaults. No attached volumes, snapshots or grants are inherited. The verified private intermediate image is retained under the original Operation ID. Guest filesystem identity and credentials are copied as data, not rewritten. Internet defaults to false.", Annotations: mutationAnnotations(true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in cloneBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
 			in.cloneSourceID = in.SourceBoxID
@@ -178,7 +183,7 @@ func (s *Service) applyEnvironmentImage(ctx context.Context, req *mcp.CallToolRe
 	if err != nil {
 		return nil, state.Receipt{}, err
 	}
-	if in.Action != "import" && in.ArtifactID != "" {
+	if (in.Action != "promote" && (in.CatalogAlias != "" || in.SourceFingerprint != "")) || (in.Action != "import" && in.ArtifactID != "") {
 		return nil, state.Receipt{}, state.ErrInvalid
 	}
 	options := native.ImagePublicationOptions{Description: in.Description, CompressionAlgorithm: in.CompressionAlgorithm}
@@ -213,7 +218,7 @@ func (s *Service) applyEnvironmentImage(ctx context.Context, req *mcp.CallToolRe
 				return "", state.PreDispatchError{Class: "OWNED_ARTIFACT_UNVERIFIED"}
 			}
 			defer f.Close()
-			nativeID, e = s.Native.PublishPortableRootImage(ctx, f, r.ID, obj.Kind)
+			nativeID, e = s.publishArtifactImage(ctx, f, r.ID, obj)
 			return nativeID, preflightNative(e)
 		}
 		verify := func(ctx context.Context) error {
@@ -227,6 +232,63 @@ func (s *Service) applyEnvironmentImage(ctx context.Context, req *mcp.CallToolRe
 			return state.ErrVerifiedImageCommitted
 		}
 		r, err = s.submitNative(r, effect, verify)
+		return &mcp.CallToolResult{}, r, err
+	case "promote":
+		if !native.ValidCatalogPromotion(in.CatalogAlias, in.SourceFingerprint) || in.SnapshotID != "" || in.SourceBoxID != "" || in.ImageID != "" || in.Alias != nil {
+			return nil, state.Receipt{}, state.ErrInvalid
+		}
+		r, err := s.admitEnvironment(ctx, req, "image_promote", in.IdempotencyKey, "", "image:catalog:"+in.SourceFingerprint, in.WorkRef, in.AgentRef, environmentImageIntent{CatalogAlias: in.CatalogAlias, SourceFingerprint: in.SourceFingerprint}, nil)
+		if err != nil {
+			return nil, r, err
+		}
+		var nativeID string
+		effect := func(ctx context.Context) (string, error) {
+			var e error
+			nativeID, e = s.Native.PromoteLocalImage(ctx, in.CatalogAlias, in.SourceFingerprint, r.ID)
+			if nativeID != "" {
+				return nativeID, e
+			}
+			return "", preflightNative(e)
+		}
+		verify := func(ctx context.Context) error {
+			identity, e := s.Native.ObservePublishedImage(ctx, nativeID, r.ID)
+			if e != nil {
+				return e
+			}
+			if identity.Fingerprint == in.SourceFingerprint {
+				return state.ErrState
+			}
+			if e = s.Store.FinalizePublishedImage(ctx, r.ID, nativeID, identity.Fingerprint); e != nil {
+				return e
+			}
+			return state.ErrVerifiedImageCommitted
+		}
+		r, err = s.submitNative(r, effect, verify)
+		return &mcp.CallToolResult{}, r, err
+	case "export":
+		if in.SnapshotID != "" || in.SourceBoxID != "" || in.ImageID == "" || in.Alias != nil {
+			return nil, state.Receipt{}, state.ErrInvalid
+		}
+		r, err := s.admitEnvironment(ctx, req, "image_export", in.IdempotencyKey, "", "image:"+in.ImageID, in.WorkRef, in.AgentRef, environmentImageIntent{ImageID: in.ImageID}, nil)
+		if err != nil {
+			return nil, r, err
+		}
+		if !r.Duplicate {
+			var provenance state.ImageExportProvenance
+			err = s.worker().SubmitImageExport(r.ID, func(ctx context.Context, writer io.WriteSeeker) (int64, error) {
+				image, e := s.Store.OwnedImage(ctx, principal.Layer, in.ImageID)
+				if e != nil {
+					return 0, e
+				}
+				n, format, e := s.Native.ExportExactOwnedImage(ctx, nativeImageIdentity(image), writer)
+				if e == nil {
+					provenance = state.ImageExportProvenance{Format: format, SourceFingerprint: image.Fingerprint}
+				}
+				return n, e
+			}, func(ctx context.Context, f io.ReadSeeker) (state.ImageExportProvenance, error) {
+				return provenance, native.VerifyImageExport(ctx, f, provenance.Format, provenance.SourceFingerprint)
+			})
+		}
 		return &mcp.CallToolResult{}, r, err
 	case "publish":
 		if in.SourceBoxID == "" || in.ImageID != "" || in.Alias != nil {
@@ -367,4 +429,16 @@ func (s *Service) rebuildEnvironmentBox(ctx context.Context, req *mcp.CallToolRe
 	}
 	r, err = s.submitNative(r, effect, verify)
 	return &mcp.CallToolResult{}, r, err
+}
+
+// Split re-publication is restricted to verified controller-produced native
+// image exports. Uploaded artifacts still use the existing checked projector.
+func (s *Service) publishArtifactImage(ctx context.Context, f io.ReadSeeker, id string, obj state.Artifact) (string, error) {
+	if obj.Format == native.ImageFormatSplit {
+		if obj.Kind != "image" || obj.SourceImageID == "" || obj.SourceFingerprint == "" {
+			return "", native.ErrNativeUnsupported
+		}
+		return s.Native.PublishVerifiedSplitImage(ctx, f, id, obj.SourceFingerprint)
+	}
+	return s.Native.PublishPortableRootImage(ctx, f, id, obj.Kind)
 }
