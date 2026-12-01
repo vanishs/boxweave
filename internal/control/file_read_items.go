@@ -113,7 +113,7 @@ func (q fileWorkflowScope) observeFileRead(ctx context.Context, in fileReadItem,
 	return nil, state.ErrInvalid
 }
 
-func (s *Service) readFileItems(parent context.Context, req *mcp.CallToolRequest, p RequestPrincipal, items []fileReadItem) (*mcp.CallToolResult, workflowMap, error) {
+func (s *Service) readFileItems(parent context.Context, req *mcp.CallToolRequest, p RequestPrincipal, items []fileReadItem, includeLinks bool) (*mcp.CallToolResult, workflowMap, error) {
 	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 	defer cancel()
 	tracking, e := newTrackingID()
@@ -175,5 +175,5 @@ func (s *Service) readFileItems(parent context.Context, req *mcp.CallToolRequest
 	return workflowReply(verifyCtx, s, req, p, workflowMap{
 		"tracking_id": tracking, "mode": "batch", "items": rows, "complete": complete,
 		"consistent_snapshot": false, "covered_bytes": covered, "returned_bytes": native.MaxGuestFileBytes - budget.raw, "scan_budget_used": native.MaxGuestScanBytes - budget.scan,
-	}, links)
+	}, fileReadResourceLinks(includeLinks, links))
 }

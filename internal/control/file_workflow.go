@@ -128,6 +128,10 @@ func configureFileWorkflowSchema(name string, s *jsonschema.Schema) {
 			AdditionalProperties: &jsonschema.Schema{Not: &jsonschema.Schema{}},
 		}
 		b.Properties["hunks"] = &hunks
+		// Reply preference belongs to the whole read, not each nested item.
+		for _, branch := range s.OneOf {
+			branch.Properties["include_resource_links"] = &jsonschema.Schema{Type: "boolean", Description: "Include typed MCP resource links in addition to the inline result."}
+		}
 	case "box_file_apply":
 		add("create", "box_id path idempotency_key", "content_base64 work_ref agent_ref")
 		add("mkdir", "box_id path idempotency_key", "work_ref agent_ref")

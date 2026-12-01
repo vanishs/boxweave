@@ -34,9 +34,10 @@ type fileListResult struct {
 }
 
 type fileReadInput struct {
-	URI       string         `json:"uri,omitempty"`
-	FirstLine int64          `json:"first_line,omitempty"`
-	Items     []fileReadItem `json:"items,omitempty"`
+	IncludeResourceLinks bool           `json:"include_resource_links,omitempty" jsonschema:"Include typed MCP resource links in addition to the inline result."`
+	URI                  string         `json:"uri,omitempty"`
+	FirstLine            int64          `json:"first_line,omitempty"`
+	Items                []fileReadItem `json:"items,omitempty"`
 
 	Mode       string               `json:"mode,omitempty"`
 	BoxID      string               `json:"box_id"`
@@ -135,7 +136,7 @@ func (s *Service) registerFileTools(server *mcp.Server) {
 
 	addStrictTool(server, &mcp.Tool{
 		Name:        "box_file_read",
-		Description: "Read an exact owned Guest regular file by box_id/path or canonical URI: legacy or bytes pages, UTF-8 text, lines/head/tail, ordered batch items (or same-Box paths alias), bounded digest and read-only literal diff preview. Explicit partial coverage; no invented whole-file hash or edit effect.",
+		Description: "Read an exact owned Guest regular file by box_id/path or canonical URI: legacy or bytes pages, UTF-8 text, lines/head/tail, ordered batch items (or same-Box paths alias), bounded digest and read-only literal diff preview. Inline result by default; include_resource_links=true also returns typed resource links. Explicit partial coverage; no invented whole-file hash or edit effect.",
 		Annotations: readToolAnnotations(),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in fileReadInput) (*mcp.CallToolResult, workflowMap, error) {
 		principal, err := s.requestPrincipal(req)
@@ -173,7 +174,7 @@ func (s *Service) registerFileTools(server *mcp.Server) {
 		if err != nil {
 			return nil, nil, err
 		}
-		return resourceLinksReply(ctx, s, req, principal, m, links)
+		return resourceLinksReply(ctx, s, req, principal, m, fileReadResourceLinks(in.IncludeResourceLinks, links))
 	})
 
 	addStrictTool(server, &mcp.Tool{
