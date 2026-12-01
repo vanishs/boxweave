@@ -159,19 +159,21 @@ func (s *Service) applyArchiveChild(ctx context.Context, req *mcp.CallToolReques
 		return id, preflightNative(e)
 	}
 	verify := func(ctx context.Context) error {
-		created, e := s.Native.VerifyArchiveChild(ctx, box.Name, box.UUID, action, nativeID, a, policy)
+		var verifyExpiry *time.Time
+		if action == "update" {
+			if expiry == nil {
+				return native.ErrUnverified
+			}
+			verifyExpiry = expiry
+		}
+		created, e := s.Native.VerifyArchiveChildWithExpiry(ctx, box.Name, box.UUID, action, nativeID, a, policy, verifyExpiry)
 		if e != nil {
 			return e
 		}
 		if e = s.verifyLifecyclePin(ctx, r.ID, box); e != nil {
 			return e
 		}
-		if action == "update" {
-			obs, err := s.Native.ObserveArchiveChildMetadata(ctx, box.Name, box.UUID, a)
-			if err != nil || obs.ExpiresAt == nil || expiry == nil || !obs.ExpiresAt.Equal(*expiry) {
-				return native.ErrUnverified
-			}
-		}
+
 		if action == "create" {
 			return s.Store.RecordArchiveChildIdentity(ctx, r.ID, nativeID, created)
 		}
@@ -210,8 +212,16 @@ func (s *Service) readArchiveChildren(ctx context.Context, req *mcp.CallToolRequ
 	}
 	out.ArchiveChildren = make([]archiveChildView, 0, len(rows))
 	out.NextCursor = next
+	children := make([]native.ArchiveChild, 0, len(rows))
 	for _, a := range rows {
-		obs, err := session.ArchiveChild(box.Name, box.UUID, native.ArchiveChild{ID: a.ID, Kind: kind, CreatedAt: a.CreatedAt})
+		children = append(children, native.ArchiveChild{ID: a.ID, Kind: kind, CreatedAt: a.CreatedAt})
+	}
+	samples, _, e := session.ArchiveSamples(box.Name, box.UUID, children, native.BoxFullObservation{})
+	if e != nil {
+		return nil, out, e
+	}
+	for i, a := range rows {
+		obs, err := samples[i].Observation, samples[i].Err
 		if err != nil && !errors.Is(err, native.ErrNotOwned) {
 			return nil, out, err
 		}

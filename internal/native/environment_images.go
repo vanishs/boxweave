@@ -57,6 +57,12 @@ func resolveOwnedImage(c incus.InstanceServer, project string, identity OwnedIma
 	if err := privateImageProject(c, project); err != nil {
 		return nil, err
 	}
+	return readOwnedImage(c, identity)
+}
+func readOwnedImage(c incus.InstanceServer, identity OwnedImageIdentity) (*api.Image, error) {
+	if !identity.valid() {
+		return nil, ErrNotOwned
+	}
 	image, _, err := c.GetImage(identity.Fingerprint)
 	if api.StatusErrorCheck(err, http.StatusNotFound) {
 		return nil, ErrNotOwned
@@ -509,11 +515,14 @@ func (r Reader) ObserveOwnedImage(ctx context.Context, identity OwnedImageIdenti
 	if err != nil {
 		return ImageObservation{}, err
 	}
+	return observedImage(i), nil
+}
+func observedImage(i *api.Image) ImageObservation {
 	out := ImageObservation{ImageMetadata: imageMetadata(i), Architecture: i.Architecture}
 	if i.Size > 0 {
 		out.SizeBytes = &i.Size
 	}
-	return out, nil
+	return out
 }
 
 type ImageCatalogEntry struct {

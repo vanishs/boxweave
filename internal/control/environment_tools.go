@@ -157,8 +157,15 @@ func (s *Service) listEnvironmentImages(ctx context.Context, req *mcp.CallToolRe
 			return nil, out, err
 		}
 		out.Images = make([]environmentImageView, 0, len(records))
+		if len(records) == 0 {
+			break
+		}
+		session, e := s.Native.NewBoxObservationSession(ctx)
+		if e != nil {
+			return nil, out, e
+		}
 		for _, image := range records {
-			obs, e := s.Native.ObserveOwnedImage(ctx, nativeImageIdentity(image))
+			obs, e := session.Image(nativeImageIdentity(image))
 			if e != nil && !errors.Is(e, native.ErrNotOwned) {
 				return nil, out, e
 			}

@@ -11,14 +11,15 @@ import (
 type BoxObservationSession struct {
 	client  incus.InstanceServer
 	project string
+	config  api.ConfigMap
 }
 
 func (r Reader) NewBoxObservationSession(ctx context.Context) (*BoxObservationSession, error) {
-	c, e := r.confined(ctx)
-	if e != nil {
+	status, c := r.readConfined(ctx)
+	if e := strictStatus(status); e != nil {
 		return nil, e
 	}
-	return &BoxObservationSession{client: c, project: r.Project}, nil
+	return &BoxObservationSession{client: c, project: r.Project, config: status.projectConfig}, nil
 }
 func (s *BoxObservationSession) exact(name, uuid string) (*api.Instance, error) {
 	if !safeName.MatchString(name) || uuid == "" {
@@ -166,5 +167,62 @@ func (s *BoxObservationSession) ForwardPresenceFromFull(name, uuid string, specs
 // AttachedVolume observes the exact volume using this same scoped client.
 // The independent UsedBy/device checks are retained.
 func (s *BoxObservationSession) AttachedVolume(identity VolumeIdentity, expected *VolumeAttachment) (VolumeObservation, error) {
-	return observeVolume(s.client, s.project, identity, expected, false)
+	return s.Volume(identity, expected, false)
+}
+
+// Image and Volume use only this read request's verified namespace.
+func (s *BoxObservationSession) Image(identity OwnedImageIdentity) (ImageObservation, error) {
+	if s.config["features.images"] != "true" {
+		return ImageObservation{}, ErrNativeUnsupported
+	}
+	i, e := readOwnedImage(s.client, identity)
+	if e != nil {
+		return ImageObservation{}, e
+	}
+	return observedImage(i), nil
+}
+func (s *BoxObservationSession) Volume(identity VolumeIdentity, expected *VolumeAttachment, usage bool) (VolumeObservation, error) {
+	out := VolumeObservation{AttachmentState: "unverified"}
+	if s.config["features.storage.volumes"] != "true" {
+		return out, ErrNativeUnsupported
+	}
+	v, _, e := readExactVolume(s.client, s.project, identity)
+	if e != nil {
+		return out, e
+	}
+	return observedVolume(s.client, s.project, v, identity, expected, usage)
+}
+
+// VolumeSnapshotSamples brackets independent snapshot identity reads with
+// exact parent and attachment checks. No cached result crosses this request.
+type VolumeSnapshotSample struct {
+	Observation VolumeSnapshotObservation
+	Err         error
+}
+
+func (s *BoxObservationSession) VolumeSnapshotSamples(v VolumeIdentity, expected *VolumeAttachment, snaps []VolumeSnapshotIdentity) ([]VolumeSnapshotSample, error) {
+	if v.CreatedAt == "" {
+		return nil, ErrNotOwned
+	}
+	if _, e := s.Volume(v, expected, false); e != nil {
+		return nil, e
+	}
+	out := make([]VolumeSnapshotSample, len(snaps))
+	for i, snap := range snaps {
+		if snap.CreatedAt == "" {
+			out[i].Err = ErrNotOwned
+			continue
+		}
+		item, _, e := readExactVolumeSnapshot(s.client, v, snap)
+		out[i].Err = e
+		if e == nil {
+			out[i].Observation = observedVolumeSnapshot(item)
+		}
+	}
+	if len(snaps) > 0 {
+		if _, e := s.Volume(v, expected, false); e != nil {
+			return nil, e
+		}
+	}
+	return out, nil
 }

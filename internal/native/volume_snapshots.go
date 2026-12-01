@@ -66,11 +66,14 @@ func (r Reader) ObserveVolumeSnapshotMetadata(ctx context.Context, volume Volume
 	if err != nil {
 		return VolumeSnapshotObservation{}, err
 	}
+	return observedVolumeSnapshot(v), nil
+}
+func observedVolumeSnapshot(v *api.StorageVolumeSnapshot) VolumeSnapshotObservation {
 	out := VolumeSnapshotObservation{Description: &v.Description, ConfiguredSize: v.Config["size"]}
 	if v.ExpiresAt != nil {
 		out.ObservedExpiresAt = optionalNativeTime(*v.ExpiresAt)
 	}
-	return out, nil
+	return out
 }
 
 func (r Reader) ObserveVolumeSnapshot(ctx context.Context, volume VolumeIdentity, snap VolumeSnapshotIdentity) (string, error) {
@@ -197,6 +200,9 @@ func volumeSnapshotRestoreSafe(volume, pool map[string]string) bool {
 }
 
 func (r Reader) VerifyVolumeSnapshot(ctx context.Context, volume VolumeIdentity, snap VolumeSnapshotIdentity, action, nativeID string) (string, error) {
+	return r.VerifyVolumeSnapshotWithExpiry(ctx, volume, snap, action, nativeID, nil)
+}
+func (r Reader) VerifyVolumeSnapshotWithExpiry(ctx context.Context, volume VolumeIdentity, snap VolumeSnapshotIdentity, action, nativeID string, expiry *time.Time) (string, error) {
 	if !validVolumeIdentity(volume) || !publicationIDPattern.MatchString(snap.ID) || action != "create" && action != "delete" && action != "restore" || action != "create" && snap.CreatedAt == "" {
 		return "", ErrUnverified
 	}
@@ -240,5 +246,12 @@ func (r Reader) VerifyVolumeSnapshot(ctx context.Context, volume VolumeIdentity,
 		}
 		return "", ErrUnverified
 	}
-	return exactVolumeSnapshot(c, volume, snap)
+	item, _, err := readExactVolumeSnapshot(c, volume, snap)
+	if err != nil {
+		return "", err
+	}
+	if expiry != nil && (item.ExpiresAt == nil || !item.ExpiresAt.Equal(*expiry)) {
+		return "", ErrUnverified
+	}
+	return item.CreatedAt.UTC().Format(time.RFC3339Nano), nil
 }

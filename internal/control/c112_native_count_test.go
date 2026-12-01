@@ -273,7 +273,7 @@ func TestC112NativeCounts(t *testing.T) {
 	if !ok || len(rows) != 1 || rows[0].(map[string]any)["available"] != true {
 		t.Fatal(string(b))
 	}
-	total("aggregate one attached volume", 21, 13)
+	total("aggregate one attached volume", 21, 12)
 	// No InstanceFull extension: child observations still use direct SDK paths.
 	mu.Lock()
 	withoutFull = true

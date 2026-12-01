@@ -96,6 +96,12 @@ func exactVolume(c incus.InstanceServer, project string, identity VolumeIdentity
 	if err := volumeNamespace(c, project); err != nil {
 		return nil, "", err
 	}
+	return readExactVolume(c, project, identity)
+}
+func readExactVolume(c incus.InstanceServer, project string, identity VolumeIdentity) (*api.StorageVolume, string, error) {
+	if !validVolumeIdentity(identity) {
+		return nil, "", ErrNotOwned
+	}
 	v, etag, err := c.GetStoragePoolVolume(identity.Pool, "custom", volumeNativeName(identity.ID))
 	if api.StatusErrorCheck(err, http.StatusNotFound) {
 		return nil, "", ErrNotOwned
@@ -173,7 +179,11 @@ func observeVolume(c incus.InstanceServer, project string, identity VolumeIdenti
 	if err != nil {
 		return out, err
 	}
-	if err = volumeAttachmentMatches(c, project, v, identity, expected); err != nil {
+	return observedVolume(c, project, v, identity, expected, usage)
+}
+func observedVolume(c incus.InstanceServer, project string, v *api.StorageVolume, identity VolumeIdentity, expected *VolumeAttachment, usage bool) (VolumeObservation, error) {
+	out := VolumeObservation{AttachmentState: "unverified"}
+	if err := volumeAttachmentMatches(c, project, v, identity, expected); err != nil {
 		return out, err
 	}
 	out.Available, out.Size, out.UsageStatus = true, v.Config["size"], "not_requested"
@@ -296,22 +306,40 @@ func (r Reader) CopyVolumeWithDescription(ctx context.Context, source, target Vo
 // FinalizeCopiedVolumeDescription runs only within the live original copy's
 // verification phase, after terminal native success. Recovery remains read-only.
 func (r Reader) FinalizeCopiedVolumeDescription(ctx context.Context, target VolumeIdentity, nativeID string, description *string) (string, error) {
+	return r.finalizeCopiedVolume(ctx, target, nativeID, description, nil)
+}
+func (r Reader) FinalizeCopiedVolume(ctx context.Context, target VolumeIdentity, nativeID string, description *string, copiedSize string) (string, error) {
+	return r.finalizeCopiedVolume(ctx, target, nativeID, description, &copiedSize)
+}
+func (r Reader) finalizeCopiedVolume(ctx context.Context, target VolumeIdentity, nativeID string, description *string, copiedSize *string) (string, error) {
 	if nativeID == "" || target.CreatedAt != "" || description != nil && len(*description) > 512 {
 		return "", ErrUnverified
 	}
-	created, err := r.VerifyNewVolume(ctx, target, nativeID, 0)
-	if err != nil || description == nil {
-		return created, err
+	final, err := r.ObserveUntilFinal(ctx, nativeID)
+	if err != nil {
+		return "", err
 	}
-	target.CreatedAt = created
+	if final == nil || final.ID != nativeID || final.StatusCode != api.Success {
+		return "", ErrUnverified
+	}
 	c, err := r.confined(ctx)
 	if err != nil {
 		return "", err
 	}
-	if err = finalizeCopiedVolumeDescription(c, r.Project, target, *description); err != nil {
+	v, etag, err := exactVolume(c, r.Project, target)
+	if err != nil {
 		return "", err
 	}
-	return created, nil
+	if v.CreatedAt.IsZero() || len(v.UsedBy) != 0 || copiedSize != nil && v.Config["size"] != *copiedSize {
+		return "", ErrUnverified
+	}
+	target.CreatedAt = v.CreatedAt.UTC().Format(time.RFC3339Nano)
+	if description != nil {
+		if err = correctCopiedVolumeDescription(c, r.Project, target, v, etag, *description); err != nil {
+			return "", err
+		}
+	}
+	return target.CreatedAt, nil
 }
 
 func finalizeCopiedVolumeDescription(c incus.InstanceServer, project string, target VolumeIdentity, description string) error {
@@ -322,6 +350,9 @@ func finalizeCopiedVolumeDescription(c incus.InstanceServer, project string, tar
 	if err = volumeAttachmentMatches(c, project, v, target, nil); err != nil {
 		return err
 	}
+	return correctCopiedVolumeDescription(c, project, target, v, etag, description)
+}
+func correctCopiedVolumeDescription(c incus.InstanceServer, project string, target VolumeIdentity, v *api.StorageVolume, etag, description string) error {
 	if v.Description == description {
 		return nil
 	}
@@ -336,7 +367,7 @@ func finalizeCopiedVolumeDescription(c incus.InstanceServer, project string, tar
 	}
 	put := v.Writable()
 	put.Description = description
-	if err = c.UpdateStoragePoolVolume(target.Pool, "custom", v.Name, put, etag); err != nil {
+	if err := c.UpdateStoragePoolVolume(target.Pool, "custom", v.Name, put, etag); err != nil {
 		return err
 	}
 	target.CreatedAt = created

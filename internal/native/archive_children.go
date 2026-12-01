@@ -276,6 +276,9 @@ func (r Reader) PrepareSnapshotRestore(ctx context.Context, box, uuid string) (s
 	return rebuildPolicyDigest(inst), nil
 }
 func (r Reader) VerifyArchiveChild(ctx context.Context, box, uuid, action, nativeID string, a ArchiveChild, policy string) (string, error) {
+	return r.VerifyArchiveChildWithExpiry(ctx, box, uuid, action, nativeID, a, policy, nil)
+}
+func (r Reader) VerifyArchiveChildWithExpiry(ctx context.Context, box, uuid, action, nativeID string, a ArchiveChild, policy string, expiry *time.Time) (string, error) {
 	final, e := r.ObserveUntilFinal(ctx, nativeID)
 	if e != nil {
 		return "", e
@@ -295,7 +298,14 @@ func (r Reader) VerifyArchiveChild(ctx context.Context, box, uuid, action, nativ
 			return "", ErrUnverified
 		}
 	}
-	return readArchiveChild(c, box, a)
+	obs, e := readArchiveChildObservation(c, box, a)
+	if e != nil {
+		return "", e
+	}
+	if expiry != nil && (obs.ExpiresAt == nil || !obs.ExpiresAt.Equal(*expiry)) {
+		return "", ErrUnverified
+	}
+	return obs.CreatedAt, nil
 }
 
 func (r Reader) ExportArchiveBackup(ctx context.Context, box, uuid string, a ArchiveChild, writer io.WriteSeeker) (int64, error) {

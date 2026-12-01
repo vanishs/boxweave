@@ -77,13 +77,21 @@ func (s *Service) listVolumes(ctx context.Context, req *mcp.CallToolRequest, in 
 	defer cancel()
 	var rows []state.OwnedVolume
 	var filterBox state.OwnedBox
+	var session *native.BoxObservationSession
 	switch in.Mode {
 	case "list":
 		if in.VolumeID != "" {
 			return nil, out, state.ErrInvalid
 		}
 		if in.BoxID != "" {
-			if filterBox, err = s.readOwnedFor(ctx, principal, in.BoxID); err != nil {
+			if filterBox, err = s.readOwnedLedgerFor(ctx, principal, in.BoxID); err != nil {
+				return nil, out, err
+			}
+			session, err = s.Native.NewBoxObservationSession(ctx)
+			if err != nil {
+				return nil, out, err
+			}
+			if _, err = session.Basic(filterBox.Name, filterBox.UUID); err != nil {
 				return nil, out, err
 			}
 		}
@@ -96,9 +104,7 @@ func (s *Service) listVolumes(ctx context.Context, req *mcp.CallToolRequest, in 
 		if e != nil {
 			return nil, out, e
 		}
-		if _, e = s.Native.ObserveVolume(ctx, volumeIdentity(volume), nativeVolumeAttachment(volume.Attachment), false); e != nil {
-			return nil, out, e
-		}
+
 		snaps, next, e := s.Store.ListOwnedVolumeSnapshots(ctx, principal.Layer, in.VolumeID, in.Cursor, in.Limit)
 		if e != nil {
 			return nil, out, e
@@ -108,14 +114,27 @@ func (s *Service) listVolumes(ctx context.Context, req *mcp.CallToolRequest, in 
 		if e != nil {
 			return nil, out, e
 		}
-		result := make([]volumeSnapshotView, 0, len(snaps))
+		session, e := s.Native.NewBoxObservationSession(ctx)
+		if e != nil {
+			return nil, out, e
+		}
+		identities := make([]native.VolumeSnapshotIdentity, 0, len(snaps))
 		for _, snap := range snaps {
-			obs, e := s.Native.ObserveVolumeSnapshotMetadata(ctx, volumeIdentity(volume), native.VolumeSnapshotIdentity{ID: snap.ID, CreatedAt: snap.CreatedAt})
+			identities = append(identities, native.VolumeSnapshotIdentity{ID: snap.ID, CreatedAt: snap.CreatedAt})
+		}
+		samples, e := session.VolumeSnapshotSamples(volumeIdentity(volume), nativeVolumeAttachment(volume.Attachment), identities)
+		if e != nil {
+			return nil, out, e
+		}
+		result := make([]volumeSnapshotView, 0, len(snaps))
+		for i, snap := range snaps {
+			obs, e := samples[i].Observation, samples[i].Err
 			if e != nil && !errors.Is(e, native.ErrNotOwned) {
 				return nil, out, e
 			}
 			result = append(result, volumeSnapshotView{OwnedVolumeSnapshot: snap, VolumeSnapshotObservation: obs, Available: e == nil})
 		}
+
 		out.Snapshots = &result
 		return privateReadReply(ctx, s, principal.TokenID, out)
 	case "detail", "attachments", "usage":
@@ -136,8 +155,17 @@ func (s *Service) listVolumes(ctx context.Context, req *mcp.CallToolRequest, in 
 		return nil, out, err
 	}
 	out.Volumes = make([]volumeView, 0, len(rows))
+	if len(rows) == 0 && in.BoxID == "" {
+		return privateReadReply(ctx, s, principal.TokenID, out)
+	}
+	if session == nil {
+		session, err = s.Native.NewBoxObservationSession(ctx)
+		if err != nil {
+			return nil, out, err
+		}
+	}
 	for _, v := range rows {
-		obs, err := s.Native.ObserveVolume(ctx, volumeIdentity(v), nativeVolumeAttachment(v.Attachment), in.Mode == "usage")
+		obs, err := session.Volume(volumeIdentity(v), nativeVolumeAttachment(v.Attachment), in.Mode == "usage")
 		if err != nil {
 			if !errors.Is(err, native.ErrNotOwned) && !errors.Is(err, native.ErrNativeDependents) {
 				return nil, out, err
@@ -149,7 +177,7 @@ func (s *Service) listVolumes(ctx context.Context, req *mcp.CallToolRequest, in 
 		out.Volumes = append(out.Volumes, volumeView{OwnedVolume: v, VolumeObservation: obs})
 	}
 	if in.BoxID != "" {
-		if _, _, err = s.Native.GetExactBox(ctx, filterBox.Name, filterBox.UUID); err != nil {
+		if _, err = session.Basic(filterBox.Name, filterBox.UUID); err != nil {
 			return nil, out, err
 		}
 		if err = s.recheckBox(ctx, principal, filterBox); err != nil {
@@ -324,29 +352,19 @@ func (s *Service) applyVolume(ctx context.Context, req *mcp.CallToolRequest, in 
 			var created string
 			var e error
 			if in.Action == "copy" {
-				created, e = s.Native.FinalizeCopiedVolumeDescription(ctx, target, nativeID, in.Description)
+				created, e = s.Native.FinalizeCopiedVolume(ctx, target, nativeID, in.Description, copiedSize)
 			} else {
 				created, e = s.Native.VerifyNewVolumeWithDescription(ctx, target, nativeID, in.SizeGiB, in.Description)
 			}
 			if e != nil {
 				return e
 			}
-			if in.Action == "copy" {
-				obs, e := s.Native.ObserveVolume(ctx, target, nil, false)
-				if e != nil || obs.Size != copiedSize {
-					return native.ErrUnverified
-				}
-			}
+
 			return s.Store.RecordVolumeIdentity(ctx, r.ID, nativeID, state.VolumeIdentityEvidence{Pool: target.Pool, CreatedAt: created})
 		case "snapshot_create", "snapshot_restore", "snapshot_delete":
-			created, e := s.Native.VerifyVolumeSnapshot(ctx, source, snapshot, strings.TrimPrefix(in.Action, "snapshot_"), nativeID)
+			created, e := s.Native.VerifyVolumeSnapshotWithExpiry(ctx, source, snapshot, strings.TrimPrefix(in.Action, "snapshot_"), nativeID, expiry)
 			if e == nil && in.Action == "snapshot_create" {
-				if expiry != nil {
-					obs, err := s.Native.ObserveVolumeSnapshotMetadata(ctx, source, native.VolumeSnapshotIdentity{ID: snapshot.ID, CreatedAt: created})
-					if err != nil || obs.ObservedExpiresAt == nil || !obs.ObservedExpiresAt.Equal(*expiry) {
-						return native.ErrUnverified
-					}
-				}
+
 				return s.Store.RecordVolumeSnapshotIdentity(ctx, r.ID, nativeID, created)
 			}
 			return e
