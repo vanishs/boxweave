@@ -168,6 +168,11 @@ func TestC3NativeObservationCounts(t *testing.T) {
 	}
 	want := 1
 	report("basic", want)
+	mu.Lock()
+	if counts["GET /1.0"] != 2 {
+		t.Fatal("duplicate SDK connection initialization", counts)
+	}
+	mu.Unlock()
 	t.Logf("basic structured bytes=%d elapsed=%s", len(rawResult), time.Since(start))
 	reset()
 	r = call("box_list", map[string]any{})
@@ -216,7 +221,7 @@ func TestC3NativeObservationCounts(t *testing.T) {
 	}
 	other := counts["GET /1.0/instances/p7-fixture2"]
 	mu.Unlock()
-	expected := 11
+	expected := 10
 	if n != expected || other != 1 {
 		t.Fatal(n, other, expected)
 	}

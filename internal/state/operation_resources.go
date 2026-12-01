@@ -81,29 +81,56 @@ func validOperationResource(kind, id string) bool {
 	}
 	return false
 }
-func operationResourcePredicate(kind, id, layer string) (string, []any) {
-	var parts []string
-	var args []any
-	if kind == "box" {
-		parts = append(parts, "SELECT id FROM operations WHERE layer=? AND box_uuid=?")
-		args = append(args, layer, id)
+
+// The caller always restricts the outer row to its authorized Layer. Match
+// historical associations on that row, grouping by action so unrelated rows
+// do not repeatedly parse JSON or scan the Layer once per relation branch.
+// CASE short-circuits direct Box matches and preserves malformed-JSON safety.
+func operationResourcePredicate(kind, id string) (string, []any) {
+	actions := []string{}
+	clauses := map[string][]string{}
+	values := map[string][]any{}
+	add := func(action, predicate string, args ...any) {
+		if _, ok := clauses[action]; !ok {
+			actions = append(actions, action)
+		}
+		clauses[action] = append(clauses[action], predicate)
+		values[action] = append(values[action], args...)
 	}
+	const validIntent = "CASE WHEN json_valid(safe_intent) THEN safe_intent ELSE '{}' END"
 	for _, rel := range operationRelations {
 		if rel.kind != kind {
 			continue
 		}
 		if rel.created {
-			parts = append(parts, "SELECT id FROM operations WHERE layer=? AND action=? AND state='SUCCEEDED' AND id=?")
+			add(rel.action, "(state='SUCCEEDED' AND id=?)", id)
 		} else {
-			parts = append(parts, "SELECT id FROM operations WHERE layer=? AND action=? AND json_extract(CASE WHEN json_valid(safe_intent) THEN safe_intent ELSE '{}' END, '$."+rel.path+"')=?")
+			add(rel.action, "json_extract("+validIntent+", '$."+rel.path+"')=?", id)
 		}
-		args = append(args, layer, rel.action, id)
 	}
 	if kind == "transfer" {
-		parts = append(parts, "SELECT id FROM operations WHERE layer=? AND action='box_file_transfer' AND state='SUCCEEDED' AND id=? AND json_extract(CASE WHEN json_valid(safe_intent) THEN safe_intent ELSE '{}' END,'$.request.mode')='begin'")
-		args = append(args, layer, id)
+		add("box_file_transfer", "(state='SUCCEEDED' AND id=? AND json_extract("+validIntent+", '$.request.mode')='begin')", id)
 	}
-	return "id IN (" + strings.Join(parts, " UNION ") + ")", args
+	var args []any
+	var sql strings.Builder
+	if kind == "box" {
+		sql.WriteString("(CASE WHEN box_uuid=? THEN 1 ELSE ")
+		args = append(args, id)
+	} else {
+		sql.WriteString("(")
+	}
+	sql.WriteString("CASE action")
+	for _, action := range actions {
+		sql.WriteString(" WHEN ? THEN (" + strings.Join(clauses[action], " OR ") + ")")
+		args = append(args, action)
+		args = append(args, values[action]...)
+	}
+	sql.WriteString(" ELSE 0 END")
+	if kind == "box" {
+		sql.WriteString(" END")
+	}
+	sql.WriteString(")")
+	return sql.String(), args
 }
 func decorateOperationResources(r *Receipt, raw []byte) {
 	if r.CreatedAt != 0 {

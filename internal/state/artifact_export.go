@@ -138,8 +138,7 @@ func (w Worker) executeArtifactExport(id, action string, limit int64, effect Bac
 	if s.Claim(ctx, id) != nil {
 		return
 	}
-	s.artifactMu.Lock()
-	defer s.artifactMu.Unlock()
+	defer s.lockArtifact(id)()
 	e := func() (result error) {
 		root, e := s.openArtifactDirectory(true)
 		if e != nil {
@@ -196,31 +195,21 @@ func (w Worker) executeArtifactExport(id, action string, limit int64, effect Bac
 		if e = f.Sync(); e != nil {
 			return e
 		}
-		if _, e = f.Seek(0, io.SeekStart); e != nil {
+		// The streaming writer already hashes every accepted byte. Reopen
+		// the exact stage and independently verify its size and complete digest
+		// once, rather than hashing the same staged bytes twice.
+		digest := hex.EncodeToString(writer.h.Sum(nil))
+		if e = f.Close(); e != nil {
 			return e
-		}
-		h := sha256.New()
-		n, e := io.CopyBuffer(h, io.LimitReader(f, reported+1), make([]byte, 128<<10))
-		if e != nil || n != reported {
-			return ErrState
-		}
-		digest := hex.EncodeToString(h.Sum(nil))
-		if digest != hex.EncodeToString(writer.h.Sum(nil)) {
-			return ErrState
 		}
 		verified, e := verifyPrivateStage(ctx, root, id, identity, reported, digest, limit)
 		if e != nil {
 			return e
 		}
-		if e = verified.Close(); e != nil {
-			return e
-		}
+		defer verified.Close()
 		var provenance ImageExportProvenance
 		if validate != nil {
-			if _, e = f.Seek(0, io.SeekStart); e != nil {
-				return e
-			}
-			provenance, e = validate(ctx, f)
+			provenance, e = validate(ctx, verified)
 			if e != nil {
 				return e
 			}
@@ -228,7 +217,7 @@ func (w Worker) executeArtifactExport(id, action string, limit int64, effect Bac
 				return ErrState
 			}
 		}
-		if e = f.Close(); e != nil {
+		if e = verified.Close(); e != nil {
 			return e
 		}
 		raw, e := json.Marshal(artifactExportRecord{ImageExportProvenance: provenance, Size: reported, SHA256: digest, Device: identity.Device, Inode: identity.Inode})

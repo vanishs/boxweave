@@ -7,8 +7,43 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 	"time"
 )
+
+type artifactLockEntry struct {
+	sync.Mutex
+	users int // protected by Store.artifactLocksMu
+}
+
+// Serialize effects and reads on the same exact artifact. Entries exist
+// only for active holders/waiters. Startup recovery remains exclusive;
+// durable claims, reservations and exact inode checks are authoritative.
+func (s *Store) lockArtifact(id string) func() {
+	s.artifactMu.RLock()
+	s.artifactLocksMu.Lock()
+	if s.artifactLocks == nil {
+		s.artifactLocks = make(map[string]*artifactLockEntry)
+	}
+	entry := s.artifactLocks[id]
+	if entry == nil {
+		entry = &artifactLockEntry{}
+		s.artifactLocks[id] = entry
+	}
+	entry.users++
+	s.artifactLocksMu.Unlock()
+	entry.Lock()
+	return func() {
+		entry.Unlock()
+		s.artifactLocksMu.Lock()
+		entry.users--
+		if entry.users == 0 {
+			delete(s.artifactLocks, id)
+		}
+		s.artifactLocksMu.Unlock()
+		s.artifactMu.RUnlock()
+	}
+}
 
 func (s *Store) artifactDirectory() string {
 	return strings.TrimSuffix(s.execArchiveDir, ".exec-archive") + ".artifact-stage"
@@ -16,6 +51,10 @@ func (s *Store) artifactDirectory() string {
 func (s *Store) openArtifactDirectory(create bool) (*os.Root, error) {
 	if s == nil || s.execArchiveDir == "" || s.auditReadOnly {
 		return nil, ErrState
+	}
+	if create {
+		s.artifactDirMu.Lock()
+		defer s.artifactDirMu.Unlock()
 	}
 	return openPrivateStageDirectory(s.artifactDirectory(), create)
 }
@@ -57,8 +96,11 @@ func (w Worker) executeArtifact(id, project, action string, in ArtifactIntent, d
 	if s.Claim(ctx, id) != nil {
 		return
 	}
-	s.artifactMu.Lock()
-	defer s.artifactMu.Unlock()
+	artifactID := in.ArtifactID
+	if action == "artifact_begin" {
+		artifactID = id
+	}
+	defer s.lockArtifact(artifactID)()
 	e := func() error {
 		root, e := s.openArtifactDirectory(action == "artifact_begin")
 		if e != nil {
@@ -166,8 +208,7 @@ func (s *Store) ReadArtifactRange(ctx context.Context, project, id string, offse
 	if limit == 0 {
 		limit = ArtifactChunkBytes
 	}
-	s.artifactMu.Lock()
-	defer s.artifactMu.Unlock()
+	defer s.lockArtifact(id)()
 	a, e := s.Artifact(ctx, project, id)
 	if e != nil {
 		return out, e
@@ -213,8 +254,7 @@ func (s *Store) OpenArtifactForImport(ctx context.Context, project, id, original
 	if !validHexID(id) || !validHexID(original) {
 		return nil, ErrInvalid
 	}
-	s.artifactMu.Lock()
-	defer s.artifactMu.Unlock()
+	defer s.lockArtifact(id)()
 	var count int
 	e := s.db.QueryRowContext(ctx, `SELECT count(*) FROM operations o JOIN operation_resource_claims c ON c.operation_id=o.id
  WHERE o.id=? AND o.layer=? AND o.action IN ('box_create','image_import') AND o.state='DISPATCHING' AND o.native_operation_id=''
@@ -244,8 +284,7 @@ func (s *Store) openArtifactForFileTransfer(ctx context.Context, project, id, or
 	if !validHexID(id) || !validHexID(original) {
 		return nil, zero, ErrInvalid
 	}
-	s.artifactMu.Lock()
-	defer s.artifactMu.Unlock()
+	defer s.lockArtifact(id)()
 	var count int
 	e := s.db.QueryRowContext(ctx, `SELECT count(*) FROM operations o JOIN operation_resource_claims c ON c.operation_id=o.id
  WHERE o.id=? AND o.layer=? AND o.action='box_file_transfer' AND o.state='DISPATCHING' AND o.native_operation_id=''

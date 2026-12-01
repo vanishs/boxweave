@@ -66,65 +66,72 @@ func CompatibleIncusVersion(version string) bool {
 }
 
 func (r Reader) Read(ctx context.Context) Status {
+	s, _ := r.readConfined(ctx)
+	return s
+}
+
+// Return the same request-local client whose native scope and capabilities
+// were just verified. No sharing across requests or mutation phases.
+func (r Reader) readConfined(ctx context.Context) (Status, incus.InstanceServer) {
 	s := Status{Project: r.Project, APIExtensions: map[string]bool{}, ExternalForwardPolicy: r.ExternalForwardPolicyMode()}
 	if os.Geteuid() == 0 {
 		s.ErrorClass = "REFUSE_ROOT_RUNTIME"
-		return s
+		return s, nil
 	}
 	current, err := user.Current()
 	if err != nil {
 		s.ErrorClass = "OS_IDENTITY_UNAVAILABLE"
-		return s
+		return s, nil
 	}
 	ids, err := current.GroupIds()
 	if err != nil {
 		s.ErrorClass = "OS_GROUPS_UNAVAILABLE"
-		return s
+		return s, nil
 	}
 	incusGroup, err := user.LookupGroup("incus")
 	if err != nil {
 		s.ErrorClass = "INCUS_GROUP_MISSING"
-		return s
+		return s, nil
 	}
 	if !slices.Contains(ids, incusGroup.Gid) {
 		s.ErrorClass = "INCUS_USER_GROUP_REQUIRED"
-		return s
+		return s, nil
 	}
 	for _, forbidden := range []string{"incus-admin", "sudo", "docker", "lxd"} {
 		g, e := user.LookupGroup(forbidden)
 		if e == nil && slices.Contains(ids, g.Gid) {
 			s.ErrorClass = "UNSAFE_OS_PRIVILEGE"
-			return s
+			return s, nil
 		}
 	}
 	if r.Project == "" || r.Socket == "" {
 		s.ErrorClass = "MISSING_NATIVE_CONFIG"
-		return s
+		return s, nil
 	}
 	c, err := incus.ConnectIncusUnixWithContext(ctx, r.Socket, nil)
 	if err != nil {
 		s.ErrorClass = "INCUS_CONNECT_FAILED"
-		return s
+		return s, nil
 	}
 	names, err := c.GetProjectNames()
 	if err != nil {
 		s.ErrorClass = "INCUS_PROJECT_QUERY_FAILED"
-		return s
+		return s, nil
 	}
 	if !slices.Contains(names, r.Project) || len(names) != 1 {
 		s.ErrorClass = "PROJECT_NOT_EXCLUSIVELY_CONFINED"
-		return s
+		return s, nil
 	}
 	// UseProject is necessary, but native OS credentials must ALSO enforce confinement.
 	scoped := c.UseProject(r.Project)
 	project, _, err := scoped.GetProject(r.Project)
 	if err != nil {
 		s.ErrorClass = "PROJECT_CONFIG_UNAVAILABLE"
-		return s
+		return s, nil
 	}
 	if project.Config["restricted"] != "true" {
 		s.ErrorClass = "PROJECT_NOT_RESTRICTED"
-		return s
+		return s, nil
 	}
 	s.ProjectPermissions = ProjectPermissions(project.Config)
 	if requireProjectProxy(project.Config) != nil {
@@ -136,7 +143,7 @@ func (r Reader) Read(ctx context.Context) Status {
 	server, _, err := scoped.GetServer()
 	if err != nil {
 		s.ErrorClass = "INCUS_SERVER_QUERY_FAILED"
-		return s
+		return s, nil
 	}
 	s.Version = server.Environment.ServerVersion
 	s.OptionalAPIExtensions = map[string]bool{}
@@ -145,13 +152,13 @@ func (r Reader) Read(ctx context.Context) Status {
 	}
 	if !CompatibleIncusVersion(s.Version) {
 		s.ErrorClass = "INCUS_VERSION_UNSUPPORTED"
-		return s
+		return s, nil
 	}
 	for _, ext := range requiredExtensions {
 		s.APIExtensions[ext] = slices.Contains(server.APIExtensions, ext)
 		if !s.APIExtensions[ext] {
 			s.ErrorClass = "REQUIRED_EXTENSION_MISSING"
-			return s
+			return s, nil
 		}
 	}
 	// Service is installable even when no Box has been prepared. All
@@ -160,11 +167,11 @@ func (r Reader) Read(ctx context.Context) Status {
 	profile, _, err := scoped.GetProfile("default")
 	if err != nil {
 		s.ErrorClass = "PROFILE_UNAVAILABLE"
-		return s
+		return s, nil
 	}
 	if !SafePerUserProfileConfig(profile.Config, current.Uid, incusGroup.Gid) {
 		s.ErrorClass = "UNSAFE_DEFAULT_PROFILE_CONFIG"
-		return s
+		return s, nil
 	}
 	var selectedPool string
 	for _, d := range profile.Devices {
@@ -178,12 +185,12 @@ func (r Reader) Read(ctx context.Context) Status {
 	}
 	if !s.ProfileReady {
 		s.ErrorClass = "ROOT_DISK_NOT_CONFIGURED"
-		return s
+		return s, nil
 	}
 	pool, _, err := scoped.GetStoragePool(selectedPool)
 	if err != nil || !StoragePoolReady(pool) {
 		s.ErrorClass = "SELECTED_STORAGE_POOL_UNAVAILABLE"
-		return s
+		return s, nil
 	}
 	// Never infer enforced quotas from driver, mount options, a configured
 	// root disk size, or filesystem-wide free space. Only a recent independent
@@ -205,7 +212,7 @@ func (r Reader) Read(ctx context.Context) Status {
 	s.NICConfigured = nicProfilePrivate(profile.Devices)
 	if !s.NICConfigured {
 		s.ErrorClass = "DEFAULT_NIC_NOT_CONFIGURED"
-		return s
+		return s, nil
 	}
 	// Image availability is a *create-time* concern, never a daemon or
 	// service-installation precondition. Incus can pull the recommended
@@ -213,7 +220,7 @@ func (r Reader) Read(ctx context.Context) Status {
 	source, sourceErr := resolveInstanceImage(scoped, "")
 	if sourceErr != nil {
 		s.ErrorClass = "DEFAULT_IMAGE_SOURCE_UNAVAILABLE"
-		return s
+		return s, nil
 	}
 	s.ImageReady = source.Server == ""
 	if !s.ImageReady {
@@ -221,11 +228,14 @@ func (r Reader) Read(ctx context.Context) Status {
 			"DEFAULT_IMAGE_ON_DEMAND: Incus will obtain the recommended Ubuntu image on first Box Create unless a local default alias is configured.")
 	}
 	s.Ready = true
-	return s
+	return s, scoped
 }
 
 func (r Reader) Strict(ctx context.Context) error {
-	v := r.Read(ctx)
+	return strictStatus(r.Read(ctx))
+}
+
+func strictStatus(v Status) error {
 	if !v.Ready {
 		if v.ErrorClass == "DEFAULT_NIC_NOT_CONFIGURED" {
 			return fmt.Errorf("native preflight: %s: %w", v.ErrorClass, ErrUnsafeNetwork)

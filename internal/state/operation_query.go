@@ -144,7 +144,7 @@ func cursorMAC(secret []byte, c operationCursor) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// ListOperations never scans unbounded history and never accepts a cursor
+// ListOperations returns bounded pages of authorized history and never accepts a cursor
 // across actors, layers or filters. A forged cursor cannot widen the
 // parametrized SQL authorization even if its MAC implementation is altered.
 func (s *Store) ListOperations(ctx context.Context, query OperationQuery) (OperationPage, error) {
@@ -176,7 +176,7 @@ func (s *Store) ListOperations(ctx context.Context, query OperationQuery) (Opera
 		if f.id == "" {
 			continue
 		}
-		pred, values := operationResourcePredicate(f.kind, f.id, q.Layer)
+		pred, values := operationResourcePredicate(f.kind, f.id)
 		parts = append(parts, pred)
 		args = append(args, values...)
 	}

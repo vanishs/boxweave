@@ -91,7 +91,10 @@ type Store struct {
 	db                *sql.DB
 	execArchiveDir    string
 	transferCleanupMu sync.Mutex
-	artifactMu        sync.Mutex
+	artifactMu        sync.RWMutex // exclusive startup recovery barrier
+	artifactLocksMu   sync.Mutex
+	artifactLocks     map[string]*artifactLockEntry // only in-flight IDs
+	artifactDirMu     sync.Mutex                    // serialize directory creation and parent fsync
 	// auditReadOnly is set only by the validated existing-owner,
 	// SQLite mode=ro / query_only root-side audit constructor.
 	auditReadOnly  bool

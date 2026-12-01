@@ -109,21 +109,16 @@ type ExecEvidence struct {
 }
 
 func (r Reader) confined(ctx context.Context) (incus.InstanceServer, error) {
-	if err := r.Strict(ctx); err != nil {
+	status, scoped := r.readConfined(ctx)
+	if err := strictStatus(status); err != nil {
 		return nil, err
 	}
-	base, err := incus.ConnectIncusUnixWithContext(ctx, r.Socket, nil)
-	if err != nil {
-		return nil, err
-	}
-	// UseProject is not an authorization boundary by itself; Strict first
-	// proves that the actual OS user has only the intended restricted Project.
-	return base.UseProject(r.Project), nil
+	return scoped, nil
 }
 
 // confinedExactBox is a per-operation Incus SDK handle coupled to an exact
 // native identity observation. Never cache across operations or treat
-// UseProject as a privilege boundary: confined() redoes Reader.Strict first.
+// UseProject as a privilege boundary: confined() performs the same fresh Strict preflight.
 // Callers that mutate must still re-read/check immediately before dispatch.
 func (r Reader) confinedExactBox(ctx context.Context, name, uuid string) (incus.InstanceServer, *api.Instance, string, error) {
 	if !safeName.MatchString(name) || uuid == "" {
