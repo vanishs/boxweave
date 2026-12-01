@@ -9,7 +9,7 @@ import (
 
 // Copy is bounded separately from inline reads. A digest certifies observed
 // bytes, not a snapshot, atomic visibility or power-loss durability.
-const MaxGuestTransferBytes int64 = 64 << 20
+const MaxGuestTransferBytes int64 = 128 << 20
 
 type GuestTransferObservation struct {
 	Bytes  int64

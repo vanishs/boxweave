@@ -35,7 +35,7 @@ func validTransferRef(r TransferRef) bool {
 func (r TransferRequest) plan() (int64, int64) {
 	chunk, attempts := r.ChunkBytes, r.MaxRangeAttempts
 	if chunk == 0 {
-		chunk = TransferChunkBytes
+		chunk = TransferDefaultChunkBytes
 	}
 	if attempts == 0 {
 		attempts = TransferMaxAttempts

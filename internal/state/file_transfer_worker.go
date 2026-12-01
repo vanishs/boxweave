@@ -110,7 +110,11 @@ func (w Worker) SubmitFileTransfer(id string, data []byte, copyEffect TransferCo
 			if errors.As(e, &denied) && denied.Class != "" {
 				_ = s.FailPreDispatch(context.Background(), id, denied.Class)
 			} else {
-				_ = s.Unknown(context.Background(), id, "DISPATCHING", "FILE_TRANSFER_EFFECT_UNVERIFIED")
+				class := "FILE_TRANSFER_EFFECT_UNVERIFIED"
+				if errors.Is(e, context.DeadlineExceeded) || errors.Is(e, context.Canceled) || ctx.Err() != nil {
+					class = "FILE_TRANSFER_INTERRUPTED_EFFECT_UNVERIFIED"
+				}
+				_ = s.Unknown(context.Background(), id, "DISPATCHING", class)
 			}
 		}
 		t := transferRecord{}

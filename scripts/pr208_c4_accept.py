@@ -51,9 +51,12 @@ def read(b,p,**kw):
  return call('box_file_read',dict(box_id=b,path=p,mode='bytes',**kw))
 def detail(a):return call('artifact_read',{'mode':'detail','artifact_id':a})['artifacts'][0]
 try:
- h=call('host_status',{}); assert h['ready'] and 'pr208-c4' in h['version'],h
+ h=call('host_status',{}); assert h['ready'] and 'pr208' in h['version'],h
  tools=rpc('tools/list',{})['tools'];assert len(tools)==37
  print('C4_DISCOVERY',h['version'],h['commit'],len(tools),flush=True)
+ transfer=next(t for t in tools if t['name']=='box_file_transfer')['inputSchema']
+ begin_schema=next(x for x in transfer['oneOf'] if x['properties']['mode'].get('enum')==['begin'])
+ cap=int(begin_schema['properties']['size']['maximum']);assert cap in (64<<20,128<<20)
  src=effect('box_create',dict(name='c4-source-'+uuid.uuid4().hex[:6],cpu=1,memory_mib=512,disk_gib=5,internet=False,start=True))['box_uuid']
  dst=effect('box_create',dict(name='c4-target-'+uuid.uuid4().hex[:6],cpu=1,memory_mib=512,disk_gib=5,internet=False,start=True))['box_uuid']
  print('C4_BOXES',src,dst,flush=True)
@@ -110,20 +113,20 @@ try:
  effect('artifact_apply',dict(action='commit',artifact_id=aid))
  reject('box_file_transfer',dict(mode='from_artifact',artifact_id=aid,destination=dict(box_id=dst,path=p+'/wrong-kind'),idempotency_key=key()))
  print('C4_NEGOTIATED_TRANSFER_PASS',flush=True)
- effect('box_exec',dict(box_id=src,argv=['sh','-c','dd if=/dev/zero of=/tmp/c4fixture/large bs=1048576 count=64 status=none; sha256sum /tmp/c4fixture/large']))
+ effect('box_exec',dict(box_id=src,argv=['sh','-c','dd if=/dev/zero of=/tmp/c4fixture/large bs=1048576 count='+str(cap>>20)+' status=none; sha256sum /tmp/c4fixture/large']))
  big=effect('artifact_apply',dict(action='from_file',source_box_id=src,source_path=p+'/large'))['artifact_id'];artifacts.append(big)
- d=detail(big);assert d['size']==64*1024*1024 and d['sha256']==sha(bytes(64*1024*1024)),d
+ d=detail(big);assert d['size']==cap and d['sha256']==sha(bytes(cap)),d
  effect('box_file_transfer',dict(mode='from_artifact',artifact_id=big,destination=dict(box_id=dst,path=p+'/large')))
  ex=effect('box_exec',dict(box_id=dst,argv=['sha256sum',p+'/large']))
  out=call('operation_output_get',dict(operation_id=ex['operation_id'],stream='stdout',format='text'))
  assert out['text'].split()[0]==d['sha256'],out
- ex=effect('box_exec',dict(box_id=src,argv=['truncate','-s',str(64*1024*1024+1),p+'/large']))
+ ex=effect('box_exec',dict(box_id=src,argv=['truncate','-s',str(cap+1),p+'/large']))
  reject('artifact_apply',dict(action='from_file',source_box_id=src,source_path=p+'/large',idempotency_key=key()))
- print('C4_64M_CAP_PASS',flush=True)
+ print('C4_CAP_PASS',cap,flush=True)
  effect('box_stop',dict(box_id=src))
  effect('box_delete',dict(box_id=src))
  assert detail(big)['sha256']==d['sha256']
- sample=call('artifact_read',dict(mode='read',artifact_id=big,offset=64*1024*1024-16,length=16))
+ sample=call('artifact_read',dict(mode='read',artifact_id=big,offset=cap-16,length=16))
  assert base64.b64decode(sample['range']['content_base64'])==bytes(16)
  effect('box_stop',dict(box_id=dst))
  effect('box_delete',dict(box_id=dst))

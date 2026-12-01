@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"strings"
 	"time"
@@ -162,10 +163,10 @@ func configureFileWorkflowSchema(name string, s *jsonschema.Schema) {
 		b := add("begin", "destination size sha256 idempotency_key", "work_ref agent_ref chunk_bytes max_range_attempts")
 		positiveFileField(b, "chunk_bytes", 1, float64(state.TransferChunkBytes))
 		positiveFileField(b, "max_range_attempts", 1, state.TransferMaxAttempts)
-		positiveFileField(b, "size", 0, 64<<20)
+		positiveFileField(b, "size", 0, float64(state.TransferMaxBytes))
 		b = add("chunk", "transfer_id offset content_base64 sha256 idempotency_key", "work_ref agent_ref")
-		positiveFileField(b, "offset", 0, 64<<20)
-		max := 87384
+		positiveFileField(b, "offset", 0, float64(state.TransferMaxBytes))
+		max := base64.StdEncoding.EncodedLen(int(state.TransferChunkBytes))
 		b.Properties["content_base64"].MaxLength = &max
 		for _, mode := range []string{"commit", "abort"} {
 			add(mode, "transfer_id idempotency_key", "work_ref agent_ref")

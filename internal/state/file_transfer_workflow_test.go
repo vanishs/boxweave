@@ -56,12 +56,12 @@ func TestTransferDurablePrefixTakeoverAndCommit(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	data := bytes.Repeat([]byte("p"), int(5*TransferChunkBytes))
+	data := bytes.Repeat([]byte("p"), int(5*TransferDefaultChunkBytes))
 	begin := beginTransferTest(t, s, b, tok, "begin", int64(len(data)), hashTransferBytes(data))
 	w := Worker{Store: s}
 	for i := int64(0); i < 5; i++ {
-		chunk := data[i*TransferChunkBytes : (i+1)*TransferChunkBytes]
-		req := TransferRequest{Mode: "chunk", TransferID: begin.ID, Offset: i * TransferChunkBytes, Size: int64(len(chunk)), SHA256: hashTransferBytes(chunk)}
+		chunk := data[i*TransferDefaultChunkBytes : (i+1)*TransferDefaultChunkBytes]
+		req := TransferRequest{Mode: "chunk", TransferID: begin.ID, Offset: i * TransferDefaultChunkBytes, Size: int64(len(chunk)), SHA256: hashTransferBytes(chunk)}
 		actor := tok
 		if i >= 3 {
 			actor = other
@@ -78,7 +78,7 @@ func TestTransferDurablePrefixTakeoverAndCommit(t *testing.T) {
 		}
 		if i == 2 {
 			p, e := s.ReadTransferProgress(ctx, b.Project, begin)
-			if e != nil || p.VerifiedPrefixBytes != 3*TransferChunkBytes || p.NextRange == nil || p.NextRange.Offset != 3*TransferChunkBytes || !p.SnapshotMatchesOperation {
+			if e != nil || p.VerifiedPrefixBytes != 3*TransferDefaultChunkBytes || p.NextRange == nil || p.NextRange.Offset != 3*TransferDefaultChunkBytes || !p.SnapshotMatchesOperation {
 				t.Fatal("60 percent", p, e)
 			}
 			if _, e = s.AdmitFileTransfer(ctx, transferTestAdmission(b, other, "overlap"), req, OwnedBox{}, b); e == nil {
@@ -195,7 +195,7 @@ func TestTransferQuotaCancellationExpiryAndRevoke(t *testing.T) {
 	s, tok, b := s3OwnedFileFixture(t)
 	hash := hashTransferBytes([]byte("not yet uploaded"))
 	var ids []Receipt
-	for i := 0; i < 4; i++ {
+	for i := 0; i < int(TransferMaxReservedBytes/TransferMaxBytes); i++ {
 		ids = append(ids, beginTransferTest(t, s, b, tok, fmt.Sprintf("quota-%d", i), TransferMaxBytes, hash))
 	}
 	r := TransferRequest{Mode: "begin", Destination: TransferRef{b.UUID, "/tmp/p4-quota"}, Size: 1, SHA256: hash}

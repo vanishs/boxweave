@@ -7,7 +7,12 @@ import (
 	"github.com/pkg/sftp"
 	"io"
 	"os"
+	"time"
 )
+
+const guestTransferSessionTimeout = 2 * time.Minute
+
+var ErrGuestTransferTooLarge = errors.New("regular guest source exceeds transfer byte cap")
 
 // Caller must hold both exact owned Box claims and a durable original.
 // Any failure after exclusive open may have left a destination file.
@@ -16,16 +21,19 @@ func (r Reader) CopyGuestFile(ctx context.Context, sn, su, sp, tn, tu, tp string
 	if !SafeGuestFilePath(sp) || !SafeGuestFilePath(tp) || (su == tu && sn != tn) {
 		return out, ErrGuestFilePreDispatchDenied
 	}
-	ctx, cancel := context.WithTimeout(ctx, guestFileSessionTimeout)
+	ctx, cancel := context.WithTimeout(ctx, guestTransferSessionTimeout)
 	defer cancel()
-	src, cleanup, _, vs, e := r.guestSFTP(ctx, sn, su, 0)
+	src, cleanup, _, vs, e := r.guestSFTPWithTimeout(ctx, sn, su, 0, guestTransferSessionTimeout)
 	if e != nil {
 		return out, ErrGuestFilePreDispatchDenied
 	}
 	defer cleanup()
 	before, e := inspectGuestComponents(src, sp, "file", false)
-	if e != nil || before.Size() < 0 || before.Size() > MaxGuestTransferBytes {
+	if e != nil || before.Size() < 0 {
 		return out, ErrGuestFilePreDispatchDenied
+	}
+	if before.Size() > MaxGuestTransferBytes {
+		return out, ErrGuestTransferTooLarge
 	}
 	f, e := src.Open(sp)
 	if e != nil {
@@ -39,7 +47,7 @@ func (r Reader) CopyGuestFile(ctx context.Context, sn, su, sp, tn, tu, tp string
 	target, vt := src, vs
 	if su != tu {
 		var closeTarget func()
-		target, closeTarget, _, vt, e = r.guestSFTP(ctx, tn, tu, 0)
+		target, closeTarget, _, vt, e = r.guestSFTPWithTimeout(ctx, tn, tu, 0, guestTransferSessionTimeout)
 		if e != nil {
 			return out, ErrGuestFilePreDispatchDenied
 		}
@@ -95,21 +103,21 @@ func publishGuestObserved(ctx context.Context, c *sftp.Client, p string, size in
 	observed, e := transferObserved(ctx, dst, src, size)
 	ce := dst.Close()
 	if e != nil || ce != nil || (expected != "" && expected != observed.SHA256) || vs() != nil || vt() != nil {
-		return out, ErrUnverified
+		return out, errors.Join(ErrUnverified, ctx.Err())
 	}
 	before, e := inspectGuestComponents(c, p, "file", false)
 	if e != nil || before.Size() != size {
-		return out, ErrUnverified
+		return out, errors.Join(ErrUnverified, ctx.Err())
 	}
 	readback, e := c.Open(p)
 	if e != nil {
-		return out, ErrUnverified
+		return out, errors.Join(ErrUnverified, ctx.Err())
 	}
 	actual, e := transferObserved(ctx, io.Discard, readback, size)
 	ce = readback.Close()
 	after, se := inspectGuestComponents(c, p, "file", false)
 	if e != nil || ce != nil || se != nil || actual != observed || !guestMetadataUnchanged(before, after) || vs() != nil || vt() != nil {
-		return out, ErrUnverified
+		return out, errors.Join(ErrUnverified, ctx.Err())
 	}
 	return observed, nil
 }
@@ -120,9 +128,9 @@ func (r Reader) PublishGuestTransfer(ctx context.Context, name, uuid, p string, 
 	if !SafeGuestFilePath(p) || src == nil || len(expected) != 64 || size < 0 || size > MaxGuestTransferBytes {
 		return ErrGuestFilePreDispatchDenied
 	}
-	ctx, cancel := context.WithTimeout(ctx, guestFileSessionTimeout)
+	ctx, cancel := context.WithTimeout(ctx, guestTransferSessionTimeout)
 	defer cancel()
-	c, cleanup, _, verify, e := r.guestSFTP(ctx, name, uuid, 0)
+	c, cleanup, _, verify, e := r.guestSFTPWithTimeout(ctx, name, uuid, 0, guestTransferSessionTimeout)
 	if e != nil {
 		return ErrGuestFilePreDispatchDenied
 	}
@@ -138,9 +146,9 @@ func (r Reader) ExportGuestFile(ctx context.Context, name, uuid, p string, dst i
 	if !SafeGuestFilePath(p) || dst == nil {
 		return zero, ErrGuestFilePreDispatchDenied
 	}
-	ctx, cancel := context.WithTimeout(ctx, guestFileSessionTimeout)
+	ctx, cancel := context.WithTimeout(ctx, guestTransferSessionTimeout)
 	defer cancel()
-	c, cleanup, _, verify, e := r.guestSFTP(ctx, name, uuid, 0)
+	c, cleanup, _, verify, e := r.guestSFTPWithTimeout(ctx, name, uuid, 0, guestTransferSessionTimeout)
 	if e != nil {
 		return zero, e
 	}

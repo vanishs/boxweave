@@ -204,7 +204,11 @@ func watchGuestFileConnection(ctx context.Context, conn io.Closer) func() {
 }
 
 func (r Reader) guestSFTP(ctx context.Context, name, uuid string, listWireLimit int64) (*sftp.Client, func(), *sftpReadBudget, func() error, error) {
-	ctx, cancel := context.WithTimeout(ctx, guestFileSessionTimeout)
+	return r.guestSFTPWithTimeout(ctx, name, uuid, listWireLimit, guestFileSessionTimeout)
+}
+
+func (r Reader) guestSFTPWithTimeout(ctx context.Context, name, uuid string, listWireLimit int64, timeout time.Duration) (*sftp.Client, func(), *sftpReadBudget, func() error, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	fail := func(err error) (*sftp.Client, func(), *sftpReadBudget, func() error, error) {
 		cancel()
 		return nil, nil, nil, nil, err

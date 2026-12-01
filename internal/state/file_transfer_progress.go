@@ -91,6 +91,7 @@ type TransferProgress struct {
 	PendingRange             *TransferRange `json:"pending_range,omitempty"`
 	Final                    *TransferFinal `json:"final,omitempty"`
 	StageReleased            bool           `json:"stage_released"`
+	RemainingRanges          int64          `json:"remaining_ranges"`
 	AttemptsRemaining        int64          `json:"range_attempts_remaining"`
 	ExpiresAt                int64          `json:"expires_at_ns"`
 	AsOf                     int64          `json:"as_of_ns"`
@@ -117,6 +118,9 @@ func (s *Store) ReadTransferProgress(ctx context.Context, layer string, receipt 
 	}
 	now := time.Now().UnixNano()
 	out := &TransferProgress{TransferID: t.ID, State: t.State, TotalBytes: t.Total, VerifiedPrefixBytes: p.Prefix, ChunkBytes: t.Chunk, PendingRange: p.Pending, StageReleased: t.Released, AttemptsRemaining: t.Attempts - p.Attempts, ExpiresAt: t.Expires, AsOf: now, Source: "SQLITE_DURABLE", SnapshotMatchesOperation: t.BeginState == receipt.State && t.Updated == receipt.UpdatedAt}
+	if remaining := t.Total - p.Prefix; remaining > 0 {
+		out.RemainingRanges = 1 + (remaining-1)/t.Chunk
+	}
 	if t.FinalID != "" {
 		var raw []byte
 		var action, finalLayer, box, inc, finalState string

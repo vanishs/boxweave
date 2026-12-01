@@ -30,6 +30,9 @@ type fileTransferInput struct {
 }
 
 func transferNativeError(e error) error {
+	if errors.Is(e, native.ErrGuestTransferTooLarge) {
+		return state.PreDispatchError{Class: "SFTP_TRANSFER_SIZE_LIMIT"}
+	}
 	if errors.Is(e, native.ErrGuestFilePreDispatchDenied) && errors.Is(e, state.ErrRevoked) {
 		return state.PreDispatchError{Class: "AUTH_REVOKED_BEFORE_DISPATCH"}
 	}
@@ -42,7 +45,7 @@ func transferNativeError(e error) error {
 	return e
 }
 func (s *Service) registerFileTransfer(server *mcp.Server) {
-	addStrictTool(server, &mcp.Tool{Name: "box_file_transfer", Description: "Bounded exclusive native file copy, direct publication from a sealed file artifact (from_artifact: artifact_id and destination), or persistent single-file upload (begin, chunk, commit, abort). Never overwrites, no atomic visibility or native fsync guarantee. Transfer ID is original begin Operation ID; query operation_get for verified prefix. Begin may negotiate chunk_bytes and max_range_attempts; omission uses the existing 65536/4096 defaults. Use box_file_read for download.", Annotations: mutationAnnotations(true)}, func(ctx context.Context, req *mcp.CallToolRequest, in fileTransferInput) (*mcp.CallToolResult, state.Receipt, error) {
+	addStrictTool(server, &mcp.Tool{Name: "box_file_transfer", Description: "Bounded exclusive native file copy, direct publication from a sealed file artifact (from_artifact: artifact_id and destination), or persistent single-file upload (begin, chunk, commit, abort). Never overwrites, no atomic visibility or native fsync guarantee. Transfer ID is original begin Operation ID; query operation_get for verified prefix. Begin may negotiate chunk_bytes and max_range_attempts; Maximum file size 134217728 bytes, explicit chunks up to 1048576 bytes; omission retains 65536/4096 defaults. Use larger negotiated chunks for fewer original operations. Use box_file_read for download.", Annotations: mutationAnnotations(true)}, func(ctx context.Context, req *mcp.CallToolRequest, in fileTransferInput) (*mcp.CallToolResult, state.Receipt, error) {
 		p, e := s.requestPrincipal(req)
 		if e != nil {
 			return nil, state.Receipt{}, e
@@ -54,11 +57,11 @@ func (s *Service) registerFileTransfer(server *mcp.Server) {
 		var data []byte
 		if in.Mode == "chunk" {
 			if len(in.ContentBase64) > base64.StdEncoding.EncodedLen(int(state.TransferChunkBytes)) {
-				return nil, state.Receipt{}, state.ErrInvalid
+				return nil, state.Receipt{}, inputFieldFailure("content_base64", "Encoded chunk exceeds the 1048576-byte decoded maximum.")
 			}
 			data, e = base64.StdEncoding.Strict().DecodeString(in.ContentBase64)
 			if e != nil || len(data) == 0 || int64(len(data)) > state.TransferChunkBytes {
-				return nil, state.Receipt{}, state.ErrInvalid
+				return nil, state.Receipt{}, inputFieldFailure("content_base64", "Supply base64 encoding of 1..1048576 bytes.")
 			}
 			r.Size = int64(len(data))
 		}
@@ -98,7 +101,7 @@ func (s *Service) submitFileTransfer(ctx context.Context, p RequestPrincipal, a 
 		}
 		h := sha256.Sum256(data)
 		if hex.EncodeToString(h[:]) != r.SHA256 {
-			return state.Receipt{}, state.ErrInvalid
+			return state.Receipt{}, inputFieldFailure("sha256", "Chunk SHA-256 does not match supplied bytes.")
 		}
 	} else if len(data) != 0 {
 		return state.Receipt{}, state.ErrInvalid

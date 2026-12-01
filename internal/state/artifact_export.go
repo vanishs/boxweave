@@ -40,12 +40,12 @@ func reserveArtifactBytes(ctx context.Context, tx *sql.Tx, project string, reque
 	e := tx.QueryRowContext(ctx, `SELECT count(*),COALESCE(sum(CASE WHEN b.action='artifact_begin' THEN CAST(json_extract(b.safe_intent,'$.size') AS INTEGER)
  WHEN b.state='SUCCEEDED' THEN COALESCE((SELECT CAST(json_extract(substr(e.safe_detail,17),'$.size') AS INTEGER) FROM operation_events e
  WHERE e.operation_id=b.id AND e.state='SUCCEEDED' AND substr(e.safe_detail,1,16)='ARTIFACT_EXPORT:'),?)
- ELSE CASE WHEN b.action='artifact_from_file' THEN 67108864 ELSE ? END END),0)
+ ELSE CASE WHEN b.action='artifact_from_file' THEN ? ELSE ? END END),0)
  FROM operations b WHERE b.layer=? AND b.action IN ('artifact_begin','backup_export','artifact_from_file','image_export')
  AND b.state NOT IN ('FAILED','CANCELLED') AND NOT EXISTS(
  SELECT 1 FROM operations d JOIN operation_events e ON e.operation_id=d.id
  WHERE d.layer=b.layer AND d.resource_key='artifact:'||b.id AND d.action IN ('artifact_abort','artifact_delete')
- AND d.state='SUCCEEDED' AND e.state='SUCCEEDED' AND e.safe_detail='ARTIFACT_REMOVED')`, ArtifactMaxBytes, ArtifactMaxBytes, project).Scan(&count, &size)
+ AND d.state='SUCCEEDED' AND e.state='SUCCEEDED' AND e.safe_detail='ARTIFACT_REMOVED')`, ArtifactMaxBytes, TransferMaxBytes, ArtifactMaxBytes, project).Scan(&count, &size)
 	if e != nil {
 		return e
 	}

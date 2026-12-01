@@ -130,8 +130,11 @@ func (s *Service) applyArtifact(ctx context.Context, req *mcp.CallToolRequest, i
 		if e != nil {
 			return nil, zero, e
 		}
-		if meta.Type != "file" || meta.Size < 0 || meta.Size > native.MaxGuestTransferBytes {
-			return nil, zero, state.ErrInvalid
+		if meta.Type != "file" || meta.Size < 0 {
+			return nil, zero, inputFieldFailure("source_path", "Source must be a regular file.")
+		}
+		if meta.Size > native.MaxGuestTransferBytes {
+			return nil, zero, failure("FILE_TRANSFER_SIZE_LIMIT", "CAPACITY", "NOT_ADMITTED", "Source exceeds the 128 MiB guest-file transfer limit.", noNext("CORRECT_INPUT"))
 		}
 		r, e = s.admitNative(ctx, req, action, in.IdempotencyKey, box.UUID, box.Incarnation, "box:"+box.Name, in.WorkRef, in.AgentRef, in.ArtifactIntent)
 		if e != nil {
