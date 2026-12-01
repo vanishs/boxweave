@@ -300,3 +300,45 @@ the original snapshot remains the immutable create request, not the latest
 observed expiry. Uncertain archive updates retain their original claims and
 the existing archive recovery boundary. Operation resource relations include
 the updated Volume or snapshot and its parent.
+
+## C11 same-call fields and request-local observations (PR #208)
+
+Mutation admission and exact original replay expose decimal-string
+created_at_ns/updated_at_ns and authorized historical resource relationships
+when available from existing durable intent. Created resources require
+verified original completion; historical references are not ownership
+or availability evidence. Original numeric timestamps remain for compatibility.
+
+Typed instance options add boot.stop.priority (0..1000) and
+boot.host_shutdown_timeout (1..600 seconds) to create/update/clone/import.
+Omission preserves defaults/current values; explicit zero priority is valid.
+The host shutdown timeout is distinct from box_stop timeout. Incus 7.7+
+requires existing Project lowlevel permission for host shutdown timeout
+and autostart delay; the controller never expands that permission.
+box_clone does not accept artifact_id; box_create/box_import are the archive routes.
+
+Existing native observations also expose Box type/ephemeral/stateful,
+Image public/auto_update/cached, Snapshot architecture/last_used_at/ephemeral,
+and Volume type/configured_size_bytes/attachment_state where verified.
+Configured size is not used capacity. False values remain explicit; absent
+native timestamps/metadata are not manufactured.
+
+Request-local native sessions share already verified Project/Server data
+for scoped observations. Image and Volume lists retain per-resource identity
+and volume attachment verification. Volume snapshot batches verify the parent
+before and after child observations. Matching InstanceFull archive/forward
+data may be projected at the same point; absent full data retains direct
+observation paths. Copy completion shares the exact terminal target
+observation and only performs a corrective description PUT when needed,
+using ETag and an independent post-write read. Snapshot expiry is verified
+from the existing completion poststate. No observation is reused across
+mutation dispatch phases or separate requests.
+
+operation_output_get shares scoped transport for native stdout/stderr reads,
+keeping per-stream retention, raw byte offsets, limit, encoding, tail scope,
+availability and archive fallback. Native bytes require an exact final Box
+identity and authorized ledger check before response. port_forward_list
+groups confirmed claims by owned Box incarnation and retains two exact
+instance observations and exact local/expanded device comparison.
+Native_verified remains configuration evidence, not packet proof.
+Final token recheck remains independent. No Tool count or Schema 8 change.
