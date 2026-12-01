@@ -88,3 +88,7 @@ Keep 37 Tools. Follow the owner authorization and flexible technical-first appro
 - internal/control/forward_tools.go, peer_tools.go, readiness.go, box_logs.go; internal/native/forward.go, readiness.go and box_logs.go.
 
 Initial observations are hypotheses to verify: Create/Clone/Import already converge on admitScopedCreate; Box detail returns native InstanceFull; Start/Stop currently use UpdateInstanceState with a fixed 30-second timeout; resource updates, volume attachment and forwarding share UpdateInstance; file and artifact staging use comparable primitives; operation_list lacks a direct box_id filter; Exec next_action lacks its required stream argument; normal box_get repeats an exact native read. No implementation or test-pass claims are made by this document.
+
+## Follow-up efficiency increment (C8)
+
+After the C7 acceptance, the owner authorized the focused P3/P6/P7/P9 performance follow-up. See [C8 implementation, measured results and installed acceptance](MCP_CAPABILITY_COMPOSITION_C8.md). Implemented scope passes; final-head CI and merge remain separate. No new Tool or Schema change.
