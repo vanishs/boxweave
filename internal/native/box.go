@@ -75,6 +75,9 @@ func InstanceChangesMatch(c InstanceChanges, actual BoxState) bool {
 }
 
 type BoxState struct {
+	Type             string            `json:"type,omitempty"`
+	Ephemeral        *bool             `json:"ephemeral,omitempty"`
+	Stateful         *bool             `json:"stateful,omitempty"`
 	Description      string            `json:"description"`
 	Architecture     string            `json:"architecture,omitempty"`
 	NativeStatusCode int               `json:"native_status_code,omitempty"`
@@ -283,7 +286,7 @@ func (r Reader) GetExactBox(ctx context.Context, name, uuid string) (BoxState, s
 }
 
 func observedBoxState(project, name, uuid string, inst *api.Instance) BoxState {
-	out := BoxState{Project: project, Name: name, UUID: uuid, Description: inst.Description, Architecture: inst.Architecture, NativeStatusCode: int(inst.StatusCode)}
+	out := BoxState{Project: project, Name: name, UUID: uuid, Description: inst.Description, Architecture: inst.Architecture, NativeStatusCode: int(inst.StatusCode), Type: string(inst.Type), Ephemeral: &inst.Ephemeral, Stateful: &inst.Stateful}
 	out.CreatedAt = optionalNativeTime(inst.CreatedAt)
 	out.LastUsedAt = optionalNativeTime(inst.LastUsedAt)
 	// Incus's instance_ready_state extension is a *guest-originated*

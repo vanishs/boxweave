@@ -28,12 +28,15 @@ type VolumeAttachment struct {
 }
 
 type VolumeObservation struct {
-	Description *string                      `json:"description,omitempty"`
-	ContentType string                       `json:"content_type,omitempty"`
-	Size        string                       `json:"configured_size,omitempty"`
-	Usage       *api.StorageVolumeStateUsage `json:"usage,omitempty"`
-	UsageStatus string                       `json:"usage_status"`
-	Available   bool                         `json:"available"`
+	Type                string                       `json:"type,omitempty"`
+	ConfiguredSizeBytes *int64                       `json:"configured_size_bytes,omitempty"`
+	AttachmentState     string                       `json:"attachment_state,omitempty"`
+	Description         *string                      `json:"description,omitempty"`
+	ContentType         string                       `json:"content_type,omitempty"`
+	Size                string                       `json:"configured_size,omitempty"`
+	Usage               *api.StorageVolumeStateUsage `json:"usage,omitempty"`
+	UsageStatus         string                       `json:"usage_status"`
+	Available           bool                         `json:"available"`
 }
 
 func volumeNativeName(id string) string { return "bw-vol-" + id }
@@ -157,7 +160,7 @@ func volumeSizeMatches(value string, gib int64) bool {
 }
 
 func (r Reader) ObserveVolume(ctx context.Context, identity VolumeIdentity, expected *VolumeAttachment, usage bool) (VolumeObservation, error) {
-	var out VolumeObservation
+	out := VolumeObservation{AttachmentState: "unverified"}
 	c, err := r.confined(ctx)
 	if err != nil {
 		return out, err
@@ -171,6 +174,14 @@ func (r Reader) ObserveVolume(ctx context.Context, identity VolumeIdentity, expe
 	}
 	out.Available, out.Size, out.UsageStatus = true, v.Config["size"], "not_requested"
 	out.Description, out.ContentType = &v.Description, v.ContentType
+	out.Type = v.Type
+	if n, e := units.ParseByteSizeString(out.Size); e == nil && n > 0 {
+		out.ConfiguredSizeBytes = &n
+	}
+	out.AttachmentState = "detached"
+	if expected != nil {
+		out.AttachmentState = "attached"
+	}
 	if usage {
 		out.UsageStatus = "unavailable"
 		if c.HasExtension("storage_volume_state") {

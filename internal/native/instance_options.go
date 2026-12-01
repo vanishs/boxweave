@@ -20,6 +20,8 @@ type InstanceOptions struct {
 	MemoryEnforce       *string `json:"limits.memory.enforce,omitempty" jsonschema:"Memory enforcement mode: soft or hard."`
 	MemorySwap          *bool   `json:"limits.memory.swap,omitempty" jsonschema:"Enable or disable swap; explicit false differs from omission. Requires existing native Project lowlevel permission."`
 	BootDelay           *int64  `json:"boot.autostart.delay,omitempty" jsonschema:"Nonnegative daemon autostart delay, seconds. Incus 7.7+ requires existing native Project lowlevel permission."`
+	StopPriority        *int64  `json:"boot.stop.priority,omitempty" jsonschema:"Nonnegative daemon shutdown ordering priority, 0..1000. Omission preserves native default/current value."`
+	HostShutdownTimeout *int64  `json:"boot.host_shutdown_timeout,omitempty" jsonschema:"Graceful daemon shutdown timeout, 1..600 seconds. Not the box_stop timeout. Omission preserves native default/current value."`
 	BootPriority        *int64  `json:"boot.autostart.priority,omitempty" jsonschema:"Nonnegative daemon autostart priority."`
 
 	AppArmorProfile      *string `json:"lxc.apparmor.profile,omitempty" jsonschema:"LXC AppArmor mode. unset omits an override; unchanged requires lowlevel=allow and an enforcing parent; generated needs lowlevel=allow. Never use unconfined to repair recursion; after installing inner incusd, configure INCUS_SECURITY_APPARMOR on that daemon only and verify ancestor enforce."`
@@ -50,7 +52,7 @@ func (o InstanceOptions) ForCreate() InstanceOptions {
 
 // IsZero determines whether box_update contains a requested new field.
 func (o InstanceOptions) IsZero() bool {
-	return o.CPUAllowancePercent == nil && o.CPUPriority == nil && o.Processes == nil && o.MemoryEnforce == nil && o.MemorySwap == nil && o.BootDelay == nil && o.BootPriority == nil && o.AppArmorProfile == nil && o.Privileged == nil &&
+	return o.CPUAllowancePercent == nil && o.CPUPriority == nil && o.Processes == nil && o.MemoryEnforce == nil && o.MemorySwap == nil && o.BootDelay == nil && o.BootPriority == nil && o.StopPriority == nil && o.HostShutdownTimeout == nil && o.AppArmorProfile == nil && o.Privileged == nil &&
 		o.IDMapIsolated == nil && o.IDMapSize == nil && o.IDMapBase == nil &&
 		o.ProtectionDelete == nil && o.BootAutostart == nil && o.GuestAPI == nil &&
 		o.AppArmorAllowNesting == nil && o.InterceptMknod == nil &&
@@ -75,7 +77,7 @@ func (o InstanceOptions) ValidateTuning() error {
 		o.CPUPriority != nil && (*o.CPUPriority < 0 || *o.CPUPriority > 10) ||
 		o.Processes != nil && *o.Processes < 1 ||
 		o.MemoryEnforce != nil && *o.MemoryEnforce != "hard" && *o.MemoryEnforce != "soft" ||
-		o.BootDelay != nil && *o.BootDelay < 0 || o.BootPriority != nil && *o.BootPriority < 0 {
+		o.BootDelay != nil && *o.BootDelay < 0 || o.BootPriority != nil && *o.BootPriority < 0 || o.StopPriority != nil && (*o.StopPriority < 0 || *o.StopPriority > 1000) || o.HostShutdownTimeout != nil && (*o.HostShutdownTimeout < 1 || *o.HostShutdownTimeout > 600) {
 		return ErrNativeUnsupported
 	}
 	return nil
@@ -155,6 +157,12 @@ func (o InstanceOptions) Apply(config api.ConfigMap, project map[string]string) 
 		config["boot.autostart.priority"] = strconv.FormatInt(*o.BootPriority, 10)
 	}
 
+	if o.StopPriority != nil {
+		config["boot.stop.priority"] = strconv.FormatInt(*o.StopPriority, 10)
+	}
+	if o.HostShutdownTimeout != nil {
+		config["boot.host_shutdown_timeout"] = strconv.FormatInt(*o.HostShutdownTimeout, 10)
+	}
 	if o.Privileged != nil && *o.Privileged {
 		return ErrPrivilegedBoxDenied // admin OAuth is not host high-trust authorization
 	}
@@ -230,7 +238,7 @@ func (o InstanceOptions) Apply(config api.ConfigMap, project map[string]string) 
 }
 
 var instanceOptionNativeKeys = [...]string{
-	"limits.cpu.allowance", "limits.cpu.priority", "limits.processes", "limits.memory.enforce", "limits.memory.swap", "boot.autostart.delay", "boot.autostart.priority",
+	"limits.cpu.allowance", "limits.cpu.priority", "limits.processes", "limits.memory.enforce", "limits.memory.swap", "boot.autostart.delay", "boot.autostart.priority", "boot.stop.priority", "boot.host_shutdown_timeout",
 	"security.privileged", "security.idmap.isolated", "security.idmap.size",
 	"security.idmap.base", "security.protection.delete", "boot.autostart",
 	"security.guestapi", "security.syscalls.intercept.mknod",

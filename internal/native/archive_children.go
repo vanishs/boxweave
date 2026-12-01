@@ -67,6 +67,9 @@ func archiveRootOnly(inst *api.Instance) bool {
 }
 
 type ArchiveChildObservation struct {
+	Architecture     string     `json:"architecture,omitempty"`
+	LastUsedAt       *time.Time `json:"last_used_at,omitempty"`
+	Ephemeral        *bool      `json:"ephemeral,omitempty"`
 	CreatedAt        string     `json:"-"`
 	ExpiresAt        *time.Time `json:"observed_expires_at,omitempty"`
 	Description      *string    `json:"description,omitempty"`
@@ -102,6 +105,9 @@ func readArchiveChildObservation(c incus.InstanceServer, box string, a ArchiveCh
 		out.ExpiresAt = optionalNativeTime(v.ExpiresAt)
 		out.Description = &v.Description
 		out.Stateful = &v.Stateful
+		out.Architecture = v.Architecture
+		out.LastUsedAt = optionalNativeTime(v.LastUsedAt)
+		out.Ephemeral = &v.Ephemeral
 		out.SizeStatus = "unavailable"
 		if c.HasExtension("snapshot_disk_usage") && v.Size >= 0 {
 			out.SizeBytes = &v.Size

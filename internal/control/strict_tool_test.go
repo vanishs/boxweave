@@ -63,6 +63,14 @@ func TestS2AllPublicToolSchemasRejectUnknownArguments(t *testing.T) {
 			}
 		}
 		switch tool.Name {
+		case "box_clone":
+			raw, e := json.Marshal(tool.InputSchema)
+			if e != nil {
+				t.Fatal(e)
+			}
+			if strings.Contains(string(raw), `"artifact_id"`) {
+				t.Fatal("clone advertises unsupported artifact input")
+			}
 		case "operation_list":
 			if !strings.Contains(tool.Description, "Empty results") {
 				t.Fatal("operation_list must not imply missing original means no native effect")

@@ -601,7 +601,8 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 	}
 	var found Receipt
 	var priorHash, priorToken string
-	err = tx.QueryRowContext(ctx, "SELECT id,tracking_id,state,intent_digest,token_id,native_operation_id,work_ref,agent_ref,action,box_uuid,incarnation,error_class,created_at,updated_at FROM operations WHERE layer=? AND actor_id=? AND key_digest=?", a.Layer, a.ActorID, keyHash).Scan(&found.ID, &found.TrackingID, &found.State, &priorHash, &priorToken, &found.NativeOperationID, &found.WorkRef, &found.AgentRef, &found.Action, &found.BoxUUID, &found.Incarnation, &found.ErrorClass, &found.CreatedAt, &found.UpdatedAt)
+	var priorIntent []byte
+	err = tx.QueryRowContext(ctx, "SELECT id,tracking_id,state,intent_digest,token_id,native_operation_id,work_ref,agent_ref,action,box_uuid,incarnation,error_class,created_at,updated_at,safe_intent FROM operations WHERE layer=? AND actor_id=? AND key_digest=?", a.Layer, a.ActorID, keyHash).Scan(&found.ID, &found.TrackingID, &found.State, &priorHash, &priorToken, &found.NativeOperationID, &found.WorkRef, &found.AgentRef, &found.Action, &found.BoxUUID, &found.Incarnation, &found.ErrorClass, &found.CreatedAt, &found.UpdatedAt, &priorIntent)
 	if err == nil {
 		// Omitted optional labels do not erase the original attribution.
 		// Explicitly contradicting a prior label always conflicts.
@@ -612,6 +613,7 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 		}
 		found.Duplicate = true
 		found.NextAction = nextAction(found.State, found.Action, found.ID)
+		decorateOperationResources(&found, priorIntent)
 		return found, tx.Commit()
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
@@ -831,7 +833,9 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 	if err = tx.Commit(); err != nil {
 		return Receipt{}, err
 	}
-	return Receipt{ID: id, TrackingID: tracking, State: initialState, WorkRef: a.WorkRef, AgentRef: a.AgentRef, Action: a.Action, BoxUUID: a.BoxUUID, Incarnation: a.Incarnation, CreatedAt: now, UpdatedAt: now, NextAction: nextAction(initialState, a.Action, id)}, nil
+	r := Receipt{ID: id, TrackingID: tracking, State: initialState, WorkRef: a.WorkRef, AgentRef: a.AgentRef, Action: a.Action, BoxUUID: a.BoxUUID, Incarnation: a.Incarnation, CreatedAt: now, UpdatedAt: now, NextAction: nextAction(initialState, a.Action, id)}
+	decorateOperationResources(&r, a.SafeIntent)
+	return r, nil
 }
 func (s *Store) Get(ctx context.Context, id string) (Receipt, error) {
 	var r Receipt

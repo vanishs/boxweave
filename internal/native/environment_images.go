@@ -468,6 +468,9 @@ func (r Reader) VerifyRebuiltBox(ctx context.Context, name, uuid, nativeID, poli
 // or authorization to mutate a cache entry.
 // ImageMetadata is the allowlisted projection of the exact native image.
 type ImageMetadata struct {
+	Public      *bool      `json:"public,omitempty"`
+	AutoUpdate  *bool      `json:"auto_update,omitempty"`
+	Cached      *bool      `json:"cached,omitempty"`
 	Description *string    `json:"description,omitempty"`
 	Type        string     `json:"type,omitempty"`
 	CreatedAt   *time.Time `json:"created_at,omitempty"`
@@ -484,7 +487,7 @@ func optionalNativeTime(t time.Time) *time.Time {
 	return &v
 }
 func imageMetadata(i *api.Image) ImageMetadata {
-	out := ImageMetadata{Type: i.Type, CreatedAt: optionalNativeTime(i.CreatedAt), UploadedAt: optionalNativeTime(i.UploadedAt), LastUsedAt: optionalNativeTime(i.LastUsedAt), ExpiresAt: optionalNativeTime(i.ExpiresAt)}
+	out := ImageMetadata{Type: i.Type, Public: &i.Public, AutoUpdate: &i.AutoUpdate, Cached: &i.Cached, CreatedAt: optionalNativeTime(i.CreatedAt), UploadedAt: optionalNativeTime(i.UploadedAt), LastUsedAt: optionalNativeTime(i.LastUsedAt), ExpiresAt: optionalNativeTime(i.ExpiresAt)}
 	if d, ok := i.Properties["description"]; ok {
 		out.Description = &d
 	}

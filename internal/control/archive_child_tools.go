@@ -34,6 +34,9 @@ type backupApplyInput struct {
 	ExpiresAt string `json:"expires_at,omitempty"`
 }
 type archiveChildView struct {
+	Architecture string     `json:"architecture,omitempty"`
+	LastUsedAt   *time.Time `json:"last_used_at,omitempty"`
+	Ephemeral    *bool      `json:"ephemeral,omitempty"`
 	state.OwnedArchiveChild
 	ObservedExpiresAt *time.Time `json:"observed_expires_at,omitempty"`
 	Description       *string    `json:"description,omitempty"`
@@ -50,6 +53,9 @@ func (v *archiveChildView) setObservation(o native.ArchiveChildObservation) {
 	v.ObservedExpiresAt = o.ExpiresAt
 	v.Description = o.Description
 	v.Stateful = o.Stateful
+	v.Architecture = o.Architecture
+	v.LastUsedAt = o.LastUsedAt
+	v.Ephemeral = o.Ephemeral
 	v.InstanceOnly = o.InstanceOnly
 	v.OptimizedStorage = o.OptimizedStorage
 	v.SizeBytes = o.SizeBytes
