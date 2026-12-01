@@ -13,7 +13,10 @@ func TestC6StrictWireAdmission(t *testing.T) {
 	defer cancel()
 	server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
 	addStrictTool(server, &mcp.Tool{Name: "volume_apply"}, func(_ context.Context, _ *mcp.CallToolRequest, in volumeApplyInput) (*mcp.CallToolResult, map[string]any, error) {
-		return nil, map[string]any{"action": in.Action, "snapshot_id": in.SnapshotID, "readonly": in.ReadOnly}, nil
+		return nil, map[string]any{"action": in.Action, "snapshot_id": in.SnapshotID, "readonly": in.ReadOnly, "expires_at": in.ExpiresAt, "description": in.Description}, nil
+	})
+	addStrictTool(server, &mcp.Tool{Name: "box_snapshot_apply"}, func(_ context.Context, _ *mcp.CallToolRequest, in snapshotApplyInput) (*mcp.CallToolResult, map[string]any, error) {
+		return nil, map[string]any{"expires_at": in.ExpiresAt}, nil
 	})
 	addStrictTool(server, &mcp.Tool{Name: "volume_list"}, func(_ context.Context, _ *mcp.CallToolRequest, in volumeListInput) (*mcp.CallToolResult, map[string]any, error) {
 		return nil, map[string]any{"mode": in.Mode}, nil
@@ -49,6 +52,9 @@ func TestC6StrictWireAdmission(t *testing.T) {
 		{"volume_apply", map[string]any{"action": "snapshot_create", "volume_id": id, "idempotency_key": key}, "action", "snapshot_create"},
 		{"volume_apply", map[string]any{"action": "snapshot_restore", "volume_id": id, "snapshot_id": id, "idempotency_key": key}, "snapshot_id", id},
 		{"volume_apply", map[string]any{"action": "snapshot_delete", "volume_id": id, "snapshot_id": id, "idempotency_key": key}, "action", "snapshot_delete"},
+		{"volume_apply", map[string]any{"action": "update", "volume_id": id, "description": "", "idempotency_key": key}, "action", "update"},
+		{"volume_apply", map[string]any{"action": "snapshot_update", "volume_id": id, "snapshot_id": id, "expires_at": "2027-12-01T00:00:00Z", "idempotency_key": key}, "expires_at", "2027-12-01T00:00:00Z"},
+		{"box_snapshot_apply", map[string]any{"action": "update", "box_id": id, "snapshot_id": id, "expires_at": "2027-12-01T00:00:00Z", "idempotency_key": key}, "expires_at", "2027-12-01T00:00:00Z"},
 		{"volume_apply", map[string]any{"action": "attach", "volume_id": id, "box_id": id, "path": "/mnt/data", "readonly": true, "idempotency_key": key}, "readonly", true},
 		{"volume_list", map[string]any{"mode": "snapshots", "volume_id": id}, "mode", "snapshots"},
 		{"box_start", map[string]any{"box_id": id, "idempotency_key": key, "mode": "restart"}, "mode", "restart"},

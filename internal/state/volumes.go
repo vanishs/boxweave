@@ -15,6 +15,7 @@ import (
 // from the immutable original ID, never from a caller-selected host path.
 type VolumeIntent struct {
 	Description *string `json:"description,omitempty"`
+	ExpiresAt   string  `json:"expires_at,omitempty"`
 	Name        string  `json:"name,omitempty"`
 	VolumeID    string  `json:"volume_id,omitempty"`
 	BoxID       string  `json:"box_id,omitempty"`
@@ -53,14 +54,14 @@ func volumeNameClaim(name string) string { return "volume-name:" + name }
 
 func IsVolumeAction(action string) bool {
 	switch action {
-	case "volume_create", "volume_copy", "volume_resize", "volume_attach", "volume_detach", "volume_delete", volumeSnapshotCreate, "volume_snapshot_delete", "volume_snapshot_restore":
+	case "volume_create", "volume_copy", "volume_resize", "volume_update", "volume_snapshot_update", "volume_attach", "volume_detach", "volume_delete", volumeSnapshotCreate, "volume_snapshot_delete", "volume_snapshot_restore":
 		return true
 	}
 	return false
 }
 
 func synchronousVolumeAction(action string) bool {
-	return action == "volume_create" || action == "volume_resize" || action == "volume_delete" || action == "volume_snapshot_restore"
+	return action == "volume_create" || action == "volume_resize" || action == "volume_update" || action == "volume_snapshot_update" || action == "volume_delete" || action == "volume_snapshot_restore"
 }
 
 const volumeCreatedPrefix = "VOL_CREATED:"
@@ -224,7 +225,7 @@ func validateVolumeAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, cla
 	if json.Unmarshal(a.SafeIntent, &in) != nil || in.ReadOnly && a.Action != "volume_attach" {
 		return ErrInvalid
 	}
-	if a.Action == "volume_snapshot_delete" || a.Action == "volume_snapshot_restore" {
+	if a.Action == "volume_snapshot_delete" || a.Action == "volume_snapshot_restore" || a.Action == "volume_snapshot_update" {
 		if !validHexID(in.SnapshotID) {
 			return ErrInvalid
 		}
@@ -233,8 +234,17 @@ func validateVolumeAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, cla
 	}
 	want := []string{}
 	isNew := a.Action == "volume_create" || a.Action == "volume_copy"
-	if in.Description != nil && (!isNew || len(*in.Description) > 512) {
+	if in.Description != nil && ((!isNew && a.Action != "volume_update" && a.Action != "volume_snapshot_update") || len(*in.Description) > 512) {
 		return ErrInvalid
+	}
+	if a.Action == "volume_update" && in.Description == nil || a.Action == "volume_snapshot_update" && in.Description == nil && in.ExpiresAt == "" {
+		return ErrInvalid
+	}
+	if in.ExpiresAt != "" {
+		t, err := time.Parse(time.RFC3339, in.ExpiresAt)
+		if err != nil || t.IsZero() || t.UTC().Format(time.RFC3339) != in.ExpiresAt || (a.Action != volumeSnapshotCreate && a.Action != "volume_snapshot_update") {
+			return ErrInvalid
+		}
 	}
 	if isNew {
 		if !ValidVolumeName(in.Name) || a.ResourceKey != volumeNameClaim(in.Name) || in.BoxID != "" || in.Path != "" {

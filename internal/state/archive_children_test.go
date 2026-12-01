@@ -59,6 +59,31 @@ func TestArchiveChildAndExportLifecycle(t *testing.T) {
 	if _, e = s.OwnedArchiveChild(ctx, project, box, "backup", snap.ID); !errors.Is(e, ErrNotFound) {
 		t.Fatal("cross-kind ownership", e)
 	}
+	update := ArchiveChildIntent{BoxID: box, ChildID: snap.ID, ExpiresAt: "2027-12-01T00:00:00Z"}
+	u, e := admit("snapshot_update", "snapshot-update", update)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = s.Claim(ctx, u.ID); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.LifecyclePinnedNIC(ctx, u.ID, OwnedBox{UUID: box, Incarnation: box, Project: project, Name: "archive-lab"}); e != nil {
+		t.Fatal(e)
+	}
+	if e = s.NativeAck(ctx, u.ID, nid); e != nil {
+		t.Fatal(e)
+	}
+	if e = s.Verified(ctx, u.ID); e != nil {
+		t.Fatal(e)
+	}
+	replay, e := admit("snapshot_update", "snapshot-update", update)
+	if e != nil || !replay.Duplicate || replay.ID != u.ID {
+		t.Fatal(replay, e)
+	}
+	original, e := s.OwnedArchiveChild(ctx, project, box, "snapshot", snap.ID)
+	if e != nil || original.ExpiresAt != "" || original.CreatedAt != stamp {
+		t.Fatal(original, e)
+	}
 	backup := create("backup")
 	list, _, e := s.ListArchiveChildren(ctx, project, box, "backup", "", 0)
 	if e != nil || len(list) != 1 || list[0].ID != backup.ID {

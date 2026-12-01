@@ -17,6 +17,8 @@ type VolumeRecoveryEvidence struct {
 	Pool, CreatedAt, PriorBoxID, PriorName  string
 	PriorPath, TargetPool, CopySize, Policy string
 	SnapshotCreatedAt                       string
+	DescriptionValue                        string
+	DescriptionPresent                      bool
 	SyncAck, PriorReadOnly                  bool
 }
 
@@ -57,7 +59,7 @@ func (s *Store) RecordVolumePolicy(ctx context.Context, id, policy string) error
 	if err != nil {
 		return err
 	}
-	if r.Action != "volume_attach" && r.Action != "volume_detach" {
+	if r.Action != "volume_attach" && r.Action != "volume_detach" && r.Action != "volume_update" && r.Action != "volume_snapshot_update" {
 		return ErrState
 	}
 	return s.recordVolumePreparationEvent(ctx, id, r.Action, volumePolicyPrefix+policy, volumePolicyPrefix)
@@ -80,6 +82,11 @@ func readVolumeRecoveryEvidence(ctx context.Context, q credentialRowQuery, t Rec
 	var out VolumeRecoveryEvidence
 	if json.Unmarshal([]byte(t.SafeIntent), &out.Intent) != nil {
 		return VolumeRecoveryEvidence{}, nil
+	}
+	if out.Intent.Description != nil {
+		out.DescriptionPresent = true
+		out.DescriptionValue = *out.Intent.Description
+		out.Intent.Description = nil
 	}
 	if t.Action != "volume_create" {
 		v, err := readOwnedVolume(ctx, q, t.Layer, out.Intent.VolumeID)
@@ -164,6 +171,9 @@ func finishVolumeRecoveryTx(ctx context.Context, tx *sql.Tx, t RecoveryTarget, p
 		}
 		expected = append(expected, "box:"+t.Name)
 	} else if t.UUID != "" || t.Incarnation != "" || e.PriorBoxID != "" {
+		return ErrResourceLocked
+	}
+	if (t.Action == "volume_update" || t.Action == "volume_snapshot_update") && !validImageFingerprint(e.Policy) {
 		return ErrResourceLocked
 	}
 	if t.Action == "volume_copy" && (e.CopySize == "" || e.Pool != e.TargetPool) {

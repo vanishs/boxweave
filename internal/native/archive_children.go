@@ -191,6 +191,20 @@ func (r Reader) ApplyArchiveChild(ctx context.Context, box, uuid, action string,
 			}
 			op, e = c.CreateInstanceBackup(box, in)
 		}
+	case "update":
+		if a.Kind != "snapshot" || a.CreatedAt == "" || expires == nil || !expires.After(time.Now()) || expires.Nanosecond() != 0 || !c.HasExtension("snapshot_expiry") {
+			return "", ErrNativeUnsupported
+		}
+		snap, tag, err := c.GetInstanceSnapshot(box, a.name())
+		if err != nil {
+			return "", err
+		}
+		if snap == nil || !archiveNameMatches(snap.Name, box, a.name()) || snap.Stateful || snap.CreatedAt.UTC().Format(time.RFC3339Nano) != a.CreatedAt || tag == "" {
+			return "", ErrNotOwned
+		}
+		put := snap.Writable()
+		put.ExpiresAt = *expires
+		op, e = c.UpdateInstanceSnapshot(box, a.name(), put, tag)
 	case "delete", "restore":
 		if a.CreatedAt == "" {
 			return "", ErrNativeUnsupported

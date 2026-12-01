@@ -65,7 +65,7 @@ func (s *Service) registerArchiveChildTools(server *mcp.Server) {
 		return s.createEnvironmentBox(ctx, req, in.createBoxInput, false)
 	})
 
-	addStrictTool(server, &mcp.Tool{Name: "box_snapshot_apply", Description: "Create, delete or disk-only restore an owned stateless root snapshot of a stopped Box. Poll operation_get; verified create receipts include snapshot_id; name is a display label. Restore keeps current configuration and UUID. No attached volumes; view=snapshots on box_get lists managed snapshots.", Annotations: mutationAnnotations(true)}, func(ctx context.Context, req *mcp.CallToolRequest, in snapshotApplyInput) (*mcp.CallToolResult, state.Receipt, error) {
+	addStrictTool(server, &mcp.Tool{Name: "box_snapshot_apply", Description: "Create, delete or disk-only restore an owned stateless root snapshot of a stopped Box; update(snapshot_id,expires_at) changes only future expiry. Poll operation_get; verified create receipts include snapshot_id; name is a display label. Restore keeps current configuration and UUID. No attached volumes; view=snapshots on box_get lists managed snapshots.", Annotations: mutationAnnotations(true)}, func(ctx context.Context, req *mcp.CallToolRequest, in snapshotApplyInput) (*mcp.CallToolResult, state.Receipt, error) {
 		return s.applyArchiveChild(ctx, req, "snapshot", in.Action, in.mutationBase, state.ArchiveChildIntent{BoxID: in.BoxID, ChildID: in.SnapshotID, Name: in.Name, ExpiresAt: in.ExpiresAt})
 	})
 	addStrictTool(server, &mcp.Tool{Name: "box_backup_apply", Description: "Create, export or delete an owned portable gzip root-only instance backup of a stopped Box. No snapshots or independent volume data. Poll operation_get; verified create receipts include backup_id and export receipts include independent sealed artifact_id; name is a display label. View=backups on box_get lists managed backups.", Annotations: mutationAnnotations(true)}, func(ctx context.Context, req *mcp.CallToolRequest, in backupApplyInput) (*mcp.CallToolResult, state.Receipt, error) {
@@ -78,7 +78,7 @@ func (s *Service) applyArchiveChild(ctx context.Context, req *mcp.CallToolReques
 	if e != nil {
 		return nil, zero, e
 	}
-	if action != "create" && action != "delete" && (kind != "snapshot" || action != "restore") && (kind != "backup" || action != "export") {
+	if action != "create" && action != "delete" && (kind != "snapshot" || action != "restore" && action != "update") && (kind != "backup" || action != "export") {
 		return nil, zero, state.ErrInvalid
 	}
 	var expiry *time.Time
@@ -138,6 +138,9 @@ func (s *Service) applyArchiveChild(ctx context.Context, req *mcp.CallToolReques
 		} else if expiry != nil && !expiry.After(time.Now()) {
 			return "", state.PreDispatchError{Class: "ARCHIVE_EXPIRY_IN_PAST"}
 		}
+		if action == "update" && (expiry == nil || !expiry.After(time.Now()) || expiry.Nanosecond() != 0) {
+			return "", state.PreDispatchError{Class: "ARCHIVE_EXPIRY_INVALID"}
+		}
 		if action == "restore" {
 			var e error
 			policy, e = s.Native.PrepareSnapshotRestore(ctx, box.Name, box.UUID)
@@ -156,6 +159,12 @@ func (s *Service) applyArchiveChild(ctx context.Context, req *mcp.CallToolReques
 		}
 		if e = s.verifyLifecyclePin(ctx, r.ID, box); e != nil {
 			return e
+		}
+		if action == "update" {
+			obs, err := s.Native.ObserveArchiveChildMetadata(ctx, box.Name, box.UUID, a)
+			if err != nil || obs.ExpiresAt == nil || expiry == nil || !obs.ExpiresAt.Equal(*expiry) {
+				return native.ErrUnverified
+			}
 		}
 		if action == "create" {
 			return s.Store.RecordArchiveChildIdentity(ctx, r.ID, nativeID, created)

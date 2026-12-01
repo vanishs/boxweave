@@ -3,6 +3,7 @@ package recovery
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/vanishs/boxweave/internal/native"
 	"github.com/vanishs/boxweave/internal/state"
@@ -24,7 +25,7 @@ func (s Service) observeVolumeRecovery(ctx context.Context, t state.RecoveryTarg
 		return block()
 	}
 	e := t.Volume
-	sync := t.Action == "volume_create" || t.Action == "volume_resize" || t.Action == "volume_delete" || t.Action == "volume_snapshot_restore"
+	sync := t.Action == "volume_create" || t.Action == "volume_resize" || t.Action == "volume_update" || t.Action == "volume_snapshot_update" || t.Action == "volume_delete" || t.Action == "volume_snapshot_restore"
 	if sync && (!e.SyncAck || t.NativeID != "") || !sync && t.NativeID == "" {
 		return block()
 	}
@@ -41,9 +42,9 @@ func (s Service) observeVolumeRecovery(ctx context.Context, t state.RecoveryTarg
 		if err != nil || createdAt == "" {
 			return block()
 		}
-		if t.Action == "volume_copy" || e.Intent.Description != nil {
+		if t.Action == "volume_copy" || e.DescriptionPresent {
 			obs, err := n.ObserveVolume(ctx, target, nil, false)
-			if err != nil || t.Action == "volume_copy" && (e.CopySize == "" || obs.Size != e.CopySize) || e.Intent.Description != nil && (obs.Description == nil || *obs.Description != *e.Intent.Description) {
+			if err != nil || t.Action == "volume_copy" && (e.CopySize == "" || obs.Size != e.CopySize) || e.DescriptionPresent && (obs.Description == nil || *obs.Description != e.DescriptionValue) {
 				return block()
 			}
 		}
@@ -64,7 +65,37 @@ func (s Service) observeVolumeRecovery(ctx context.Context, t state.RecoveryTarg
 			return block()
 		}
 		if action == "create" {
+			if e.Intent.ExpiresAt != "" {
+				observer, ok := s.Native.(interface {
+					ObserveVolumeSnapshotMetadata(context.Context, native.VolumeIdentity, native.VolumeSnapshotIdentity) (native.VolumeSnapshotObservation, error)
+				})
+				if !ok {
+					return block()
+				}
+				expected, err := time.Parse(time.RFC3339, e.Intent.ExpiresAt)
+				if err != nil {
+					return block()
+				}
+				obs, err := observer.ObserveVolumeSnapshotMetadata(ctx, source, native.VolumeSnapshotIdentity{ID: t.ID, CreatedAt: at})
+				if err != nil || obs.ObservedExpiresAt == nil || !obs.ObservedExpiresAt.Equal(expected) {
+					return block()
+				}
+			}
 			createdAt = at
+		}
+	case "volume_update", "volume_snapshot_update":
+		verifier, ok := s.Native.(interface {
+			VerifyVolumeMetadata(context.Context, native.VolumeIdentity, *native.VolumeSnapshotIdentity, string) error
+		})
+		if !ok || e.Policy == "" {
+			return block()
+		}
+		var snap *native.VolumeSnapshotIdentity
+		if t.Action == "volume_snapshot_update" {
+			snap = &native.VolumeSnapshotIdentity{ID: e.Intent.SnapshotID, CreatedAt: e.SnapshotCreatedAt}
+		}
+		if verifier.VerifyVolumeMetadata(ctx, source, snap, e.Policy) != nil {
+			return block()
 		}
 	case "volume_resize":
 		if n.VerifyVolumeSize(ctx, source, e.Intent.SizeGiB) != nil {

@@ -270,3 +270,33 @@ based; ambiguous ranges remain UNKNOWN. See
 The existing 37 Tools and Schema 8 remain unchanged.
 
 See [C7 integrated acceptance](../development/MCP_CAPABILITY_COMPOSITION_C7.md) for exact-revision source, installed MCP and CI evidence, including remaining conditional native coverage.
+
+## C10 — Managed volume and snapshot metadata
+
+The existing catalog remains 37 Tools. `volume_apply(action=update)` changes
+the description of an exact detached owned Volume; description is required,
+and an explicit empty string clears it. The configuration and identity are
+preserved. `volume_apply(action=snapshot_create)` accepts an optional future
+`expires_at`. `volume_apply(action=snapshot_update)` takes the exact
+`volume_id` and `snapshot_id` with at least one of description or expires_at.
+Omission preserves that field; an explicit empty description clears it.
+Expiry accepts an RFC3339 timestamp at whole-second precision, normalized
+to UTC; the requested expiry must be in the future when dispatched.
+There is no implicit expiry removal. Applicable Incus snapshot extensions
+and existing restricted Project capability checks remain required.
+
+Volume snapshot listings expose optional observed description, expiry and
+configured size, not guessed values or physical usage. Metadata updates
+use a synchronous native ACK and independently compare an expected-state
+digest recorded before ETag-conditioned dispatch. Recovery requires both
+that original ACK and exact identity/poststate, with no replay. Existing
+Volume snapshot restore/copy/attachment semantics are unchanged.
+
+`box_snapshot_apply(action=update)` accepts the exact owned Box and snapshot
+ID and a future whole-second RFC3339 expires_at. This changes expiry only
+via Incus snapshot_expiry and verifies native terminal success, exact
+snapshot creation identity and observed expiry. requested_expires_at on
+the original snapshot remains the immutable create request, not the latest
+observed expiry. Uncertain archive updates retain their original claims and
+the existing archive recovery boundary. Operation resource relations include
+the updated Volume or snapshot and its parent.

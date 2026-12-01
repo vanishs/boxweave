@@ -55,7 +55,7 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 		profile.Enum = []any{"unset", "unchanged", "generated", "unconfined"}
 	}
 	if tool.Name == "box_snapshot_apply" {
-		schema.Properties["action"].Enum = []any{"create", "delete", "restore"}
+		schema.Properties["action"].Enum = []any{"create", "delete", "restore", "update"}
 	}
 	if tool.Name == "box_backup_apply" {
 		schema.Properties["action"].Enum = []any{"create", "export", "delete"}
@@ -73,7 +73,7 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 		schema.Properties["mode"].Enum = []any{"list", "detail", "attachments", "usage", "snapshots"}
 	}
 	if tool.Name == "volume_apply" {
-		schema.Properties["action"].Enum = []any{"create", "copy", "resize", "attach", "detach", "delete", "snapshot_create", "snapshot_restore", "snapshot_delete"}
+		schema.Properties["action"].Enum = []any{"create", "copy", "resize", "update", "attach", "detach", "delete", "snapshot_create", "snapshot_restore", "snapshot_delete", "snapshot_update"}
 	}
 	if tool.Name == "image_list" {
 		schema.Properties["mode"].Enum = []any{"catalog", "owned", "detail"}

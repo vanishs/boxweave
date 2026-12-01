@@ -17,27 +17,60 @@ type VolumeSnapshotIdentity struct {
 
 func (s VolumeSnapshotIdentity) name() string { return "bw-volsnap-" + s.ID }
 
-func exactVolumeSnapshot(c incus.InstanceServer, volume VolumeIdentity, snapshot VolumeSnapshotIdentity) (string, error) {
+func readExactVolumeSnapshot(c incus.InstanceServer, volume VolumeIdentity, snapshot VolumeSnapshotIdentity) (*api.StorageVolumeSnapshot, string, error) {
 	if !publicationIDPattern.MatchString(snapshot.ID) {
-		return "", ErrNotOwned
+		return nil, "", ErrNotOwned
 	}
 	name := volumeNativeName(volume.ID)
-	item, _, err := c.GetStoragePoolVolumeSnapshot(volume.Pool, "custom", name, snapshot.name())
+	item, etag, err := c.GetStoragePoolVolumeSnapshot(volume.Pool, "custom", name, snapshot.name())
 	if api.StatusErrorCheck(err, http.StatusNotFound) {
-		return "", ErrNotOwned
+		return nil, "", ErrNotOwned
 	}
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
 	if item == nil || !archiveNameMatches(item.Name, name, snapshot.name()) || item.Config[managedVolumeKey] != volume.ID ||
 		item.ContentType != "filesystem" || item.CreatedAt.IsZero() {
-		return "", ErrNotOwned
+		return nil, "", ErrNotOwned
 	}
 	created := item.CreatedAt.UTC().Format(time.RFC3339Nano)
 	if snapshot.CreatedAt != "" && created != snapshot.CreatedAt {
-		return "", ErrNotOwned
+		return nil, "", ErrNotOwned
 	}
-	return created, nil
+	return item, etag, nil
+}
+
+func exactVolumeSnapshot(c incus.InstanceServer, volume VolumeIdentity, snapshot VolumeSnapshotIdentity) (string, error) {
+	item, _, err := readExactVolumeSnapshot(c, volume, snapshot)
+	if err != nil {
+		return "", err
+	}
+	return item.CreatedAt.UTC().Format(time.RFC3339Nano), nil
+}
+
+type VolumeSnapshotObservation struct {
+	Description       *string    `json:"description,omitempty"`
+	ObservedExpiresAt *time.Time `json:"observed_expires_at,omitempty"`
+	ConfiguredSize    string     `json:"configured_size,omitempty"`
+}
+
+func (r Reader) ObserveVolumeSnapshotMetadata(ctx context.Context, volume VolumeIdentity, snap VolumeSnapshotIdentity) (VolumeSnapshotObservation, error) {
+	c, err := r.confined(ctx)
+	if err != nil {
+		return VolumeSnapshotObservation{}, err
+	}
+	if _, _, err = exactVolume(c, r.Project, volume); err != nil {
+		return VolumeSnapshotObservation{}, err
+	}
+	v, _, err := readExactVolumeSnapshot(c, volume, snap)
+	if err != nil {
+		return VolumeSnapshotObservation{}, err
+	}
+	out := VolumeSnapshotObservation{Description: &v.Description, ConfiguredSize: v.Config["size"]}
+	if v.ExpiresAt != nil {
+		out.ObservedExpiresAt = optionalNativeTime(*v.ExpiresAt)
+	}
+	return out, nil
 }
 
 func (r Reader) ObserveVolumeSnapshot(ctx context.Context, volume VolumeIdentity, snap VolumeSnapshotIdentity) (string, error) {
@@ -52,6 +85,14 @@ func (r Reader) ObserveVolumeSnapshot(ctx context.Context, volume VolumeIdentity
 }
 
 func (r Reader) ChangeVolumeSnapshot(ctx context.Context, volume VolumeIdentity, snap VolumeSnapshotIdentity, action string) (string, error) {
+	return r.ChangeVolumeSnapshotWithExpiry(ctx, volume, snap, action, nil)
+}
+
+func (r Reader) ChangeVolumeSnapshotWithExpiry(ctx context.Context, volume VolumeIdentity, snap VolumeSnapshotIdentity, action string, expiry *time.Time) (string, error) {
+	if expiry != nil && (action != "create" || !expiry.After(time.Now()) || expiry.Nanosecond() != 0) {
+		return "", ErrNativeUnsupported
+	}
+
 	if !publicationIDPattern.MatchString(snap.ID) || action != "create" && action != "restore" && action != "delete" || action != "create" && snap.CreatedAt == "" {
 		return "", ErrNativeUnsupported
 	}
@@ -59,7 +100,7 @@ func (r Reader) ChangeVolumeSnapshot(ctx context.Context, volume VolumeIdentity,
 	if err != nil {
 		return "", err
 	}
-	if !c.HasExtension("storage_api_volume_snapshots") {
+	if !c.HasExtension("storage_api_volume_snapshots") || expiry != nil && !c.HasExtension("custom_volume_snapshot_expiry") {
 		return "", ErrNativeUnsupported
 	}
 	if err = archiveCapability(c, r.Project, "snapshot"); err != nil {
@@ -79,7 +120,7 @@ func (r Reader) ChangeVolumeSnapshot(ctx context.Context, volume VolumeIdentity,
 			}
 			return "", ErrNativeDependents
 		}
-		op, err := c.CreateStoragePoolVolumeSnapshot(volume.Pool, "custom", v.Name, api.StorageVolumeSnapshotsPost{Name: snap.name()})
+		op, err := c.CreateStoragePoolVolumeSnapshot(volume.Pool, "custom", v.Name, api.StorageVolumeSnapshotsPost{Name: snap.name(), ExpiresAt: expiry})
 		if err != nil {
 			return "", err
 		}
