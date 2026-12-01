@@ -212,11 +212,11 @@ func TestTransferPinnedRangeAndBlockedAttempts(t *testing.T) {
 	ctx := context.Background()
 	s, tok, b := s3OwnedFileFixture(t)
 	data := []byte("seven!!")
-	begin := beginTransferTest(t, s, b, tok, "p5-small-begin", int64(len(data)), hashTransferBytes(data))
-	// Synthetic persisted policy: no new wire mode or runtime policy change.
-	if _, e := s.db.ExecContext(ctx, "UPDATE file_transfers SET chunk_bytes=4,max_range_attempts=2 WHERE begin_operation_id=?", begin.ID); e != nil {
+	begin := admitTransferTest(t, s, b, tok, "p5-small-begin", TransferRequest{Mode: "begin", Destination: TransferRef{b.UUID, "/tmp/p5-small"}, Size: int64(len(data)), SHA256: hashTransferBytes(data), ChunkBytes: 4, MaxRangeAttempts: 2})
+	if e := (Worker{Store: s}).SubmitFileTransfer(begin.ID, nil, nil, nil); e != nil {
 		t.Fatal(e)
 	}
+	begin = waitTransferTest(t, s, begin.ID, "SUCCEEDED")
 	p, e := s.ReadTransferProgress(ctx, b.Project, begin)
 	if e != nil || p.NextRange == nil || p.NextRange.Length != 4 || p.ChunkBytes != 4 {
 		t.Fatal(p, e)

@@ -236,3 +236,35 @@ func (s *Store) OpenArtifactForImport(ctx context.Context, project, id, original
 	defer root.Close()
 	return verifyPrivateStage(ctx, root, id, a.identity, a.Size, a.SHA256, ArtifactMaxBytes)
 }
+
+// Pin a sealed opaque file under the original's artifact and Box claims.
+// Neither an archive type nor a guessed stage path authorizes publication.
+func (s *Store) openArtifactForFileTransfer(ctx context.Context, project, id, original string) (*os.File, Artifact, error) {
+	var zero Artifact
+	if !validHexID(id) || !validHexID(original) {
+		return nil, zero, ErrInvalid
+	}
+	s.artifactMu.Lock()
+	defer s.artifactMu.Unlock()
+	var count int
+	e := s.db.QueryRowContext(ctx, `SELECT count(*) FROM operations o JOIN operation_resource_claims c ON c.operation_id=o.id
+ WHERE o.id=? AND o.layer=? AND o.action='box_file_transfer' AND o.state='DISPATCHING' AND o.native_operation_id=''
+ AND c.layer=o.layer AND c.resource_key=? AND json_extract(o.safe_intent,'$.request.mode')='from_artifact' AND json_extract(o.safe_intent,'$.request.artifact_id')=?`, original, project, artifactClaim(id), id).Scan(&count)
+	if e != nil || count != 1 {
+		return nil, zero, ErrResourceLocked
+	}
+	a, e := s.Artifact(ctx, project, id)
+	if e != nil {
+		return nil, zero, e
+	}
+	if a.State != "SEALED" || a.Kind != "file" || a.Size > TransferMaxBytes {
+		return nil, zero, ErrState
+	}
+	root, e := s.openArtifactDirectory(false)
+	if e != nil {
+		return nil, zero, e
+	}
+	defer root.Close()
+	f, e := verifyPrivateStage(ctx, root, id, a.identity, a.Size, a.SHA256, TransferMaxBytes)
+	return f, a, e
+}

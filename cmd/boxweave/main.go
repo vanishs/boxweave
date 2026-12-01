@@ -541,6 +541,9 @@ func run() error {
 			if err := s.RecoverFileTransfers(ctx); err != nil {
 				return err
 			}
+			if err := s.RecoverArtifactRanges(ctx); err != nil {
+				return err
+			}
 			if _, err := s.RecoverExecGC(ctx); err != nil {
 				return err
 			}

@@ -33,6 +33,10 @@ func readTransfer(ctx context.Context, q credentialRowQuery, layer, id string) (
 	if json.Unmarshal(raw, &t.Original) != nil || t.Original.Request.Mode != "begin" || !t.Original.Request.valid() || t.Original.Destination.Project != layer || t.Original.Destination.UUID != box || t.Original.Destination.Incarnation != incarnation || t.Original.Destination.UUID != t.Original.Request.Destination.BoxID || t.Total != t.Original.Request.Size || t.Hash != t.Original.Request.SHA256 || !validTransferPlan(t.Total, t.Chunk, t.Attempts) {
 		return transferRecord{}, ErrState
 	}
+	chunk, attempts := t.Original.Request.plan()
+	if t.Chunk != chunk || t.Attempts != attempts {
+		return transferRecord{}, ErrState
+	}
 	return t, nil
 }
 
@@ -68,8 +72,19 @@ func stageTransferAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, id s
 	if r.Mode == "copy" {
 		return verifyTransferOwnedTx(ctx, tx, i.Source)
 	}
+	if r.Mode == "from_artifact" {
+		obj, e := readArtifact(ctx, tx, a.Layer, r.ArtifactID)
+		if e != nil {
+			return e
+		}
+		if obj.State != "SEALED" || obj.Kind != "file" || obj.Size > TransferMaxBytes {
+			return ErrState
+		}
+		return nil
+	}
 	if r.Mode == "begin" {
-		if !validTransferPlan(r.Size, TransferChunkBytes, TransferMaxAttempts) {
+		chunk, attempts := r.plan()
+		if !validTransferPlan(r.Size, chunk, attempts) {
 			return ErrInvalid
 		}
 		var n, reserved int64
@@ -84,7 +99,7 @@ func stageTransferAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, id s
 		if e != nil {
 			return e
 		}
-		_, e = tx.ExecContext(ctx, `INSERT INTO file_transfers(begin_operation_id,stage_id,total_bytes,sha256,chunk_bytes,max_range_attempts,expires_at,state) VALUES(?,?,?,?,?,?,?,'RESERVED')`, id, stage, r.Size, r.SHA256, TransferChunkBytes, TransferMaxAttempts, time.Now().Add(time.Hour).UnixNano())
+		_, e = tx.ExecContext(ctx, `INSERT INTO file_transfers(begin_operation_id,stage_id,total_bytes,sha256,chunk_bytes,max_range_attempts,expires_at,state) VALUES(?,?,?,?,?,?,?,'RESERVED')`, id, stage, r.Size, r.SHA256, chunk, attempts, time.Now().Add(time.Hour).UnixNano())
 		return e
 	}
 	t, e := readTransfer(ctx, tx, a.Layer, r.TransferID)

@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"encoding/json"
+	"path"
 	"regexp"
 	"sort"
 	"strings"
@@ -15,18 +16,24 @@ import (
 )
 
 type fileSearchInput struct {
-	Mode  string `json:"mode"`
-	BoxID string `json:"box_id"`
-	Path  string `json:"path"`
-	Query string `json:"query"`
-	Depth int    `json:"depth,omitempty"`
-	Limit int    `json:"limit,omitempty"`
+	Mode    string   `json:"mode"`
+	BoxID   string   `json:"box_id"`
+	Path    string   `json:"path"`
+	Query   string   `json:"query"`
+	Depth   int      `json:"depth,omitempty"`
+	Limit   int      `json:"limit,omitempty"`
+	Include []string `json:"include,omitempty"`
+	Exclude []string `json:"exclude,omitempty"`
+	Type    string   `json:"type,omitempty"`
+	MinSize *int64   `json:"min_size,omitempty"`
+	MaxSize *int64   `json:"max_size,omitempty"`
 }
 type fileWalk struct {
 	q                     fileWorkflowScope
 	ctx                   context.Context
 	root                  string
 	depth, limit, covered int
+	skipped               int
 	bytes                 int64
 	wire                  int
 	reason                string
@@ -86,6 +93,9 @@ func (w *fileWalk) appendRow(row workflowMap, link *mcp.ResourceLink) bool {
 	}
 	// Conservative encoded-wire accounting includes duplicated JSON text
 	// and typed links. Stop with honest incomplete coverage before overflow.
+	if link != nil {
+		row["uri"] = link.URI
+	}
 	raw, e := json.Marshal(row)
 	if e != nil {
 		w.stop("response_encoding")
@@ -118,6 +128,7 @@ func (w *fileWalk) finish(out workflowMap, key string) {
 	out[key] = w.rows
 	out["complete"] = w.reason == ""
 	out["covered_entries"] = w.covered
+	out["skipped_entries"] = w.skipped
 	out["covered_bytes"] = w.bytes
 	if w.reason != "" {
 		out["incomplete_reason"] = w.reason
@@ -239,15 +250,54 @@ func (s *Service) fileBrowse(ctx context.Context, req *mcp.CallToolRequest, p Re
 	return workflowReply(verifyCtx, s, req, p, out, links)
 }
 
+// Globs match slash-separated paths relative to the requested root.
+func (in fileSearchInput) validFilters() bool {
+	if len(in.Include) > 16 || len(in.Exclude) > 16 || (in.Type != "" && in.Type != "file" && in.Type != "directory" && in.Type != "symlink" && in.Type != "special") {
+		return false
+	}
+	if in.MinSize != nil && *in.MinSize < 0 || in.MaxSize != nil && *in.MaxSize < 0 || in.MinSize != nil && in.MaxSize != nil && *in.MinSize > *in.MaxSize {
+		return false
+	}
+	for _, patterns := range [][]string{in.Include, in.Exclude} {
+		for _, pat := range patterns {
+			if len(pat) == 0 || len(pat) > 512 {
+				return false
+			}
+			if _, e := path.Match(pat, ""); e != nil {
+				return false
+			}
+		}
+	}
+	return true
+}
+func (in fileSearchInput) matchesFilters(rel string, m native.GuestFileMetadata) bool {
+	if in.Type != "" && in.Type != m.Type || in.MinSize != nil && m.Size < *in.MinSize || in.MaxSize != nil && m.Size > *in.MaxSize {
+		return false
+	}
+	for _, pat := range in.Exclude {
+		if ok, _ := path.Match(pat, rel); ok {
+			return false
+		}
+	}
+	if len(in.Include) == 0 {
+		return true
+	}
+	for _, pat := range in.Include {
+		if ok, _ := path.Match(pat, rel); ok {
+			return true
+		}
+	}
+	return false
+}
 func (s *Service) registerFileSearch(server *mcp.Server) {
-	addStrictTool(server, &mcp.Tool{Name: "box_file_search", Description: "Search owned Guest files by literal filename, literal UTF-8 text line or Go RE2 regex. Bounded depth, entries, bytes and result coverage; incomplete is not zero-match proof. No symlink traversal.", Annotations: readToolAnnotations()}, s.searchFile)
+	addStrictTool(server, &mcp.Tool{Name: "box_file_search", Description: "Search owned Guest files by literal filename, literal UTF-8 text line or Go RE2 regex. Optional include/exclude relative path globs, type and byte-size bounds filter before content reads. Bounded depth, entries, bytes and result coverage; incomplete is not zero-match proof. No symlink traversal.", Annotations: readToolAnnotations()}, s.searchFile)
 }
 func (s *Service) searchFile(ctx context.Context, req *mcp.CallToolRequest, in fileSearchInput) (*mcp.CallToolResult, workflowMap, error) {
 	p, e := s.requestPrincipal(req)
 	if e != nil {
 		return nil, nil, e
 	}
-	if !validWorkflowPath(in.Path) || in.Query == "" || len(in.Query) > 512 || !utf8.ValidString(in.Query) {
+	if !in.validFilters() || !validWorkflowPath(in.Path) || in.Query == "" || len(in.Query) > 512 || !utf8.ValidString(in.Query) {
 		return nil, nil, state.ErrInvalid
 	}
 	var match func(string) bool
@@ -284,6 +334,10 @@ func (s *Service) searchFile(ctx context.Context, req *mcp.CallToolRequest, in f
 	w := fileWalk{q: q, ctx: ctx, root: in.Path, depth: d, limit: l, rows: []workflowMap{}}
 	returned := 0
 	w.walk(in.Path, 1, func(full, rel string, m native.GuestFileMetadata) bool {
+		if !in.matchesFilters(rel, m) || (in.Mode != "filename" && m.Type != "file") {
+			w.skipped++
+			return true
+		}
 		if in.Mode == "filename" {
 			if match(m.Name) {
 				return w.appendRow(workflowMap{"path": rel, "metadata": metadataMap(m)}, q.link(full, m))

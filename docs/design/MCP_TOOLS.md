@@ -20,7 +20,7 @@ Current v1 source registers 37 public Tools, including Activity and Recovery. Th
 | `box_backup_apply` | Mutation | Create/delete portable root-only backups or export one as an independently sealed artifact. |
 | `box_import` | Mutation | Import a sealed instance backup as a new independent Box using root-only projection and fresh native identity/policy. |
 | `artifact_read` | Read | List/inspect independent artifacts or read bounded sealed bytes inline as base64 with digest. |
-| `artifact_apply` | Mutation | Begin/chunk/commit/abort/delete independent archive staging with ordered verified ranges and full digest. |
+| `artifact_apply` | Mutation | Begin/chunk/commit/abort/delete archive staging or from_file sealed opaque file export; ordered verified ranges and full digest. |
 | `box_rebuild` | Mutation | Replace stopped Box root data from pinned local alias or owned image ID, retaining verified identity and policy. |
 | `box_list` | Read | Paginated owned Box identities and current states. |
 | `box_get` | Read | One exact owned Box's state/readiness/resources and effective directional private-peer grants; optional `detail=true` for a live authenticated management Actor returns native `InstanceFull` (State/Snapshots/Backups, potentially sensitive config) and `observed_at`; requires single-request native extension. Optional `view=metrics` returns a scoped point sample without native configuration; `view=snapshots` or `view=backups` lists owned archive children with pagination and observed availability. |
@@ -32,10 +32,10 @@ Current v1 source registers 37 public Tools, including Activity and Recovery. Th
 | `box_exec` | Mutation | Durable async guest Exec, guest root by default, typed argv/cwd/bounded env, timeout and output; no host shell. |
 | `box_wait_ready` | Observation (authenticated management Actor) | Asynchronous bounded wait for verified Running, fixed native Guest Exec and optional owned-NIC IPv4/IPv6; durable result through existing `operation_get`, not a guest-ready guess. |
 | `box_file_list` | Read | Bounded list, stat, tree and batch_stat of guest entries with explicit coverage. |
-| `box_file_search` | Read | Bounded filename, literal text and RE2 search with explicit completeness and typed links. |
+| `box_file_search` | Read | Bounded filename, literal text and RE2 search with metadata filters, coverage and canonical file links. |
 | `box_file_read` | Read | Bounded bytes/text, lines/head/tail, digest and ordered batch; canonical URI or owned Box/path. Read-only literal preview, truthful partial coverage and no mutation. |
 | `box_file_apply` | Mutation | Exclusive new-file `create`, `mkdir`, ordered `batch_create`; **native SFTP `O_EXCL` exclusive create PASSED**, but **conditional `replace/delete` must return `UNSUPPORTED` until atomic point-of-use hash/inode safeguards are actually established**. Never silently substitute ordinary overwrite/delete; no patch engine or recursive delete. |
-| `box_file_transfer` | Mutation | Exact owned copy or durable staged upload (begin/chunk/commit/abort); bounded streaming, exclusive new file. |
+| `box_file_transfer` | Mutation | Exact owned copy, from_artifact or durable staged upload (begin/chunk/commit/abort); bounded streaming, exclusive new file. |
 | `operation_get` | Read | Original scoped async receipt/status with optional bounded wait_ms and structured **failing phase, sanitized native error, last observed Box/dependent resources, evidence gaps, safe recovery hint and controller build identity**. |
 | `operation_list` | Read | Paginated owned operations, including UNKNOWN. |
 | `box_activity_get` | Read | `overview/issues/evidence`: Layer-authenticated bounded SQLite original/evidence readback; issues distinguish blockers and history; native_network adds bounded read-only same-Project native comparison; signed cursors; no native effects or task checkpoint. |

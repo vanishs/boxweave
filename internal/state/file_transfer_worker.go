@@ -44,7 +44,7 @@ func (s *Store) CheckFileTransferDispatch(ctx context.Context, id string) error 
 	}
 	var i transferOriginal
 	if json.Unmarshal(raw, &i) != nil || !i.Request.valid() ||
-		(i.Request.Mode != "copy" && i.Request.Mode != "commit") ||
+		(i.Request.Mode != "copy" && i.Request.Mode != "commit" && i.Request.Mode != "from_artifact") ||
 		i.Destination.Project != layer || i.Destination.UUID != box || i.Destination.Incarnation != inc {
 		return ErrState
 	}
@@ -91,7 +91,7 @@ func (w Worker) SubmitFileTransfer(id string, data []byte, copyEffect TransferCo
 	if r.Mode != "chunk" && len(data) != 0 {
 		return ErrInvalid
 	}
-	if r.Mode == "copy" && copyEffect == nil || r.Mode == "commit" && publishEffect == nil {
+	if r.Mode == "copy" && copyEffect == nil || (r.Mode == "commit" || r.Mode == "from_artifact") && publishEffect == nil {
 		return ErrInvalid
 	}
 	data = append([]byte(nil), data...)
@@ -116,7 +116,7 @@ func (w Worker) SubmitFileTransfer(id string, data []byte, copyEffect TransferCo
 		t := transferRecord{}
 		identity := transferStageIdentity{}
 		detail := "VERIFIED_FILE_TRANSFER_" + r.Mode
-		if r.Mode != "copy" {
+		if r.Mode != "copy" && r.Mode != "from_artifact" {
 			target := r.TransferID
 			if r.Mode == "begin" {
 				target = id
@@ -149,6 +149,23 @@ func (w Worker) SubmitFileTransfer(id string, data []byte, copyEffect TransferCo
 					detail = fmt.Sprintf("VERIFIED_SFTP_COPY:%d:%s", size, hash)
 				}
 			}
+		case "from_artifact":
+			var f *os.File
+			var obj Artifact
+			f, obj, e = s.openArtifactForFileTransfer(ctx, i.Destination.Project, r.ArtifactID, id)
+			if e != nil {
+				e = transferDispatchDenied(e)
+				break
+			}
+			if e = s.CheckFileTransferDispatch(ctx, id); e != nil {
+				e = transferDispatchDenied(e)
+			} else {
+				e = publishEffect(ctx, i.Destination, r.Destination, f, obj.Size, obj.SHA256)
+				if e == nil {
+					detail = fmt.Sprintf("VERIFIED_SFTP_ARTIFACT:%d:%s", obj.Size, obj.SHA256)
+				}
+			}
+			_ = f.Close()
 		case "begin":
 			if t.State != "RESERVED" || t.BeginState != "DISPATCHING" {
 				e = ErrState

@@ -49,6 +49,19 @@ func (q fileWorkflowScope) observeFileRead(ctx context.Context, in fileReadItem,
 		if e = addReadPageFields(out, page, in.Mode == "text"); e != nil {
 			return nil, e
 		}
+		if in.Format != "" {
+			encoded, plain, format, reason := outputEncoding(page.Data, in.Format)
+			out["format"] = format
+			if plain != nil {
+				delete(out, "data_base64")
+				out["text"] = *plain
+			} else {
+				out["data_base64"] = encoded
+			}
+			if reason != "" {
+				out["fallback_reason"] = reason
+			}
+		}
 		b.raw -= len(page.Data)
 		return q.readLink(p, page.Size), nil
 	case "lines", "head", "tail":

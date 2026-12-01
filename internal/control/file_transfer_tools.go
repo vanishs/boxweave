@@ -13,17 +13,20 @@ import (
 )
 
 type fileTransferInput struct {
-	Mode           string            `json:"mode"`
-	Source         state.TransferRef `json:"source,omitempty"`
-	Destination    state.TransferRef `json:"destination,omitempty"`
-	Size           int64             `json:"size,omitempty"`
-	Offset         int64             `json:"offset,omitempty"`
-	SHA256         string            `json:"sha256,omitempty"`
-	TransferID     string            `json:"transfer_id,omitempty"`
-	ContentBase64  string            `json:"content_base64,omitempty"`
-	IdempotencyKey string            `json:"idempotency_key"`
-	WorkRef        string            `json:"work_ref,omitempty"`
-	AgentRef       string            `json:"agent_ref,omitempty"`
+	ArtifactID       string            `json:"artifact_id,omitempty"`
+	Mode             string            `json:"mode"`
+	Source           state.TransferRef `json:"source,omitempty"`
+	Destination      state.TransferRef `json:"destination,omitempty"`
+	Size             int64             `json:"size,omitempty"`
+	Offset           int64             `json:"offset,omitempty"`
+	SHA256           string            `json:"sha256,omitempty"`
+	ChunkBytes       int64             `json:"chunk_bytes,omitempty"`
+	MaxRangeAttempts int64             `json:"max_range_attempts,omitempty"`
+	TransferID       string            `json:"transfer_id,omitempty"`
+	ContentBase64    string            `json:"content_base64,omitempty"`
+	IdempotencyKey   string            `json:"idempotency_key"`
+	WorkRef          string            `json:"work_ref,omitempty"`
+	AgentRef         string            `json:"agent_ref,omitempty"`
 }
 
 func transferNativeError(e error) error {
@@ -39,7 +42,7 @@ func transferNativeError(e error) error {
 	return e
 }
 func (s *Service) registerFileTransfer(server *mcp.Server) {
-	addStrictTool(server, &mcp.Tool{Name: "box_file_transfer", Description: "Bounded exclusive native file copy or persistent single-file upload (begin, chunk, commit, abort). Never overwrites, no atomic visibility or native fsync guarantee. Transfer ID is original begin Operation ID; query operation_get for verified prefix. Use box_file_read for download.", Annotations: mutationAnnotations(true)}, func(ctx context.Context, req *mcp.CallToolRequest, in fileTransferInput) (*mcp.CallToolResult, state.Receipt, error) {
+	addStrictTool(server, &mcp.Tool{Name: "box_file_transfer", Description: "Bounded exclusive native file copy, direct publication from a sealed file artifact (from_artifact: artifact_id and destination), or persistent single-file upload (begin, chunk, commit, abort). Never overwrites, no atomic visibility or native fsync guarantee. Transfer ID is original begin Operation ID; query operation_get for verified prefix. Begin may negotiate chunk_bytes and max_range_attempts; omission uses the existing 65536/4096 defaults. Use box_file_read for download.", Annotations: mutationAnnotations(true)}, func(ctx context.Context, req *mcp.CallToolRequest, in fileTransferInput) (*mcp.CallToolResult, state.Receipt, error) {
 		p, e := s.requestPrincipal(req)
 		if e != nil {
 			return nil, state.Receipt{}, e
@@ -47,7 +50,7 @@ func (s *Service) registerFileTransfer(server *mcp.Server) {
 		if e = s.Store.RequireActiveTokenID(ctx, p.TokenID); e != nil {
 			return nil, state.Receipt{}, e
 		}
-		r := state.TransferRequest{Mode: in.Mode, Source: in.Source, Destination: in.Destination, TransferID: in.TransferID, Size: in.Size, Offset: in.Offset, SHA256: in.SHA256}
+		r := state.TransferRequest{Mode: in.Mode, ArtifactID: in.ArtifactID, Source: in.Source, Destination: in.Destination, TransferID: in.TransferID, Size: in.Size, Offset: in.Offset, SHA256: in.SHA256, ChunkBytes: in.ChunkBytes, MaxRangeAttempts: in.MaxRangeAttempts}
 		var data []byte
 		if in.Mode == "chunk" {
 			if len(in.ContentBase64) > base64.StdEncoding.EncodedLen(int(state.TransferChunkBytes)) {
@@ -86,7 +89,7 @@ func (s *Service) submitFileTransfer(ctx context.Context, p RequestPrincipal, a 
 		return state.Receipt{}, e
 	}
 	if (r.Mode == "copy" && !validWorkflowPath(r.Source.Path)) ||
-		((r.Mode == "copy" || r.Mode == "begin") && !validWorkflowPath(r.Destination.Path)) {
+		((r.Mode == "copy" || r.Mode == "begin" || r.Mode == "from_artifact") && !validWorkflowPath(r.Destination.Path)) {
 		return state.Receipt{}, state.ErrInvalid
 	}
 	if r.Mode == "chunk" {
@@ -108,7 +111,7 @@ func (s *Service) submitFileTransfer(ctx context.Context, p RequestPrincipal, a 
 		return old, nil
 	}
 	var src, dst state.OwnedBox
-	if r.Mode == "copy" || r.Mode == "begin" {
+	if r.Mode == "copy" || r.Mode == "begin" || r.Mode == "from_artifact" {
 		dst, e = s.readOwnedFor(ctx, p, r.Destination.BoxID)
 		if e != nil {
 			return state.Receipt{}, e

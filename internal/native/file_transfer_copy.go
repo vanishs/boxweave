@@ -130,3 +130,51 @@ func (r Reader) PublishGuestTransfer(ctx context.Context, name, uuid, p string, 
 	_, e = publishGuestObserved(ctx, c, p, size, src, expected, ctx.Err, verify, authorize)
 	return e
 }
+
+// ExportGuestFile streams an exact regular file into a caller-owned bounded
+// private sink. The result describes observed bytes, not a guest snapshot.
+func (r Reader) ExportGuestFile(ctx context.Context, name, uuid, p string, dst io.Writer) (GuestTransferObservation, error) {
+	var zero GuestTransferObservation
+	if !SafeGuestFilePath(p) || dst == nil {
+		return zero, ErrGuestFilePreDispatchDenied
+	}
+	ctx, cancel := context.WithTimeout(ctx, guestFileSessionTimeout)
+	defer cancel()
+	c, cleanup, _, verify, e := r.guestSFTP(ctx, name, uuid, 0)
+	if e != nil {
+		return zero, e
+	}
+	defer cleanup()
+	before, e := inspectGuestComponents(c, p, "file", false)
+	if e != nil || before.Size() < 0 || before.Size() > MaxGuestTransferBytes {
+		return zero, ErrGuestFilePreDispatchDenied
+	}
+	f, e := c.Open(p)
+	if e != nil {
+		return zero, e
+	}
+	defer f.Close()
+	info, e := f.Stat()
+	if e != nil || !guestMetadataUnchanged(before, info) {
+		return zero, ErrUnverified
+	}
+	if e = verify(); e != nil {
+		return zero, e
+	}
+	out, e := transferObserved(ctx, dst, f, before.Size())
+	if e != nil {
+		return zero, e
+	}
+	info, e = f.Stat()
+	if e != nil || !guestMetadataUnchanged(before, info) {
+		return zero, ErrUnverified
+	}
+	after, e := inspectGuestComponents(c, p, "file", false)
+	if e != nil || !guestMetadataUnchanged(before, after) {
+		return zero, ErrUnverified
+	}
+	if e = verify(); e != nil {
+		return zero, e
+	}
+	return out, nil
+}

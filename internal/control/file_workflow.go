@@ -62,6 +62,9 @@ func fileReadSingleSchemas(s *jsonschema.Schema) []*jsonschema.Schema {
 	for _, ref := range []string{"box_id path", "uri"} {
 		for _, mode := range []string{"bytes", "text"} {
 			b := add(mode, ref, "offset length")
+			if mode == "bytes" {
+				b.Properties["format"] = &jsonschema.Schema{Type: "string", Enum: []any{"text", "base64"}, Description: "Exact UTF-8 if valid; otherwise base64 with fallback_reason."}
+			}
 			positiveFileField(b, "offset", 0, 1<<30)
 			positiveFileField(b, "length", 1, 64<<10)
 		}
@@ -133,13 +136,15 @@ func configureFileWorkflowSchema(name string, s *jsonschema.Schema) {
 			branch.Properties["include_resource_links"] = &jsonschema.Schema{Type: "boolean", Description: "Include typed MCP resource links in addition to the inline result."}
 		}
 	case "box_file_apply":
-		add("create", "box_id path idempotency_key", "content_base64 work_ref agent_ref")
+		positiveFileField(s, "permissions", 0, 511)
+		add("create", "box_id path idempotency_key", "content_base64 permissions work_ref agent_ref")
+		add("create", "box_id path idempotency_key content_text", "permissions work_ref agent_ref")
 		add("mkdir", "box_id path idempotency_key", "work_ref agent_ref")
 		b := add("batch_create", "box_id items idempotency_key", "work_ref agent_ref")
 		boundedFileItems(b, "items")
-		base := &jsonschema.Schema{Properties: map[string]*jsonschema.Schema{"path": s.Properties["path"], "content_base64": s.Properties["content_base64"]}}
+		base := &jsonschema.Schema{Properties: map[string]*jsonschema.Schema{"path": s.Properties["path"], "content_base64": s.Properties["content_base64"], "content_text": s.Properties["content_text"], "permissions": s.Properties["permissions"]}}
 		items := *b.Properties["items"]
-		items.Items = &jsonschema.Schema{Type: "object", OneOf: []*jsonschema.Schema{fileModeSchema(base, "create", "path", "content_base64"), fileModeSchema(base, "mkdir", "path", "")}}
+		items.Items = &jsonschema.Schema{Type: "object", OneOf: []*jsonschema.Schema{fileModeSchema(base, "create", "path", "content_base64 permissions"), fileModeSchema(base, "create", "path content_text", "permissions"), fileModeSchema(base, "mkdir", "path", "")}}
 		b.Properties["items"] = &items
 	case "box_file_transfer":
 		for _, k := range []string{"source", "destination"} {
@@ -153,7 +158,10 @@ func configureFileWorkflowSchema(name string, s *jsonschema.Schema) {
 			s.Properties[k].Pattern = pattern
 		}
 		add("copy", "source destination idempotency_key", "work_ref agent_ref")
-		b := add("begin", "destination size sha256 idempotency_key", "work_ref agent_ref")
+		add("from_artifact", "artifact_id destination idempotency_key", "work_ref agent_ref")
+		b := add("begin", "destination size sha256 idempotency_key", "work_ref agent_ref chunk_bytes max_range_attempts")
+		positiveFileField(b, "chunk_bytes", 1, float64(state.TransferChunkBytes))
+		positiveFileField(b, "max_range_attempts", 1, state.TransferMaxAttempts)
 		positiveFileField(b, "size", 0, 64<<20)
 		b = add("chunk", "transfer_id offset content_base64 sha256 idempotency_key", "work_ref agent_ref")
 		positiveFileField(b, "offset", 0, 64<<20)
@@ -164,7 +172,16 @@ func configureFileWorkflowSchema(name string, s *jsonschema.Schema) {
 		}
 	case "box_file_search":
 		for _, mode := range []string{"filename", "text", "regex"} {
-			b := add(mode, "box_id path query", "depth limit")
+			b := add(mode, "box_id path query", "depth limit include exclude type min_size max_size")
+			for _, key := range []string{"include", "exclude"} {
+				p := b.Properties[key]
+				n, max := 16, 512
+				p.MaxItems = &n
+				p.Items.MaxLength = &max
+			}
+			b.Properties["type"].Enum = []any{"file", "directory", "symlink", "special"}
+			positiveFileField(b, "min_size", 0, 1<<53)
+			positiveFileField(b, "max_size", 0, 1<<53)
 			positiveFileField(b, "depth", 1, 16)
 			positiveFileField(b, "limit", 1, 100)
 		}

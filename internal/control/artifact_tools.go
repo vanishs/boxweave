@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"github.com/vanishs/boxweave/internal/native"
+	"io"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -50,7 +52,7 @@ type artifactReadResult struct {
 
 func (s *Service) registerArtifactTools(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{Name: "artifact_read", Description: "List, inspect, or read bounded bytes of a managed archive (mode=list/detail/read). Only sealed archives expose data. Read returns inline base64 and digest, not a file attachment. Independent of Box lifetime; declared kind is not proof of archive format.", Annotations: readToolAnnotations()}, s.readArtifact)
-	addStrictTool(server, &mcp.Tool{Name: "artifact_apply", Description: "Manage independent archive staging (action=begin/chunk/commit/abort/delete). Begin declares kind, size and SHA-256; poll operation_get for artifact_id after verification (open stage, not sealed). Chunk requires exact next offset, size, SHA-256 and content_base64. Commit verifies the full digest. Abort removes open staging; delete removes sealed bytes. Seal is not native archive-format validation or import.", Annotations: mutationAnnotations(true)}, s.applyArtifact)
+	addStrictTool(server, &mcp.Tool{Name: "artifact_apply", Description: "Manage independent archive staging (action=begin/chunk/commit/abort/delete) or export an owned guest regular file directly (action=from_file, source_box_id and source_path). Begin declares kind, size and SHA-256; poll operation_get for artifact_id after verification (open stage, not sealed). Chunk requires exact next offset, size, SHA-256 and content_base64. Commit verifies the full digest. Abort removes open staging; delete removes sealed bytes. Seal is not native archive-format validation or import.", Annotations: mutationAnnotations(true)}, s.applyArtifact)
 }
 func (s *Service) readArtifact(ctx context.Context, req *mcp.CallToolRequest, in artifactReadInput) (*mcp.CallToolResult, artifactReadResult, error) {
 	out := artifactReadResult{MaxArtifactBytes: state.ArtifactMaxBytes, MaxUploadChunkBytes: state.ArtifactChunkBytes, MaxReadChunkBytes: artifactReadMaxBytes, MaxRanges: state.ArtifactMaxRanges}
@@ -108,6 +110,49 @@ func (s *Service) applyArtifact(ctx context.Context, req *mcp.CallToolRequest, i
 	action := "artifact_" + in.Action
 	if !state.IsArtifactAction(action) {
 		return nil, zero, state.ErrInvalid
+	}
+	if in.Action == "from_file" {
+		if !validWorkflowPath(in.SourcePath) || in.SourceBoxID == "" || in.ArtifactID != "" || in.Kind != "" || in.Size != 0 || in.Offset != 0 || in.SHA256 != "" || in.ContentBase64 != "" {
+			return nil, zero, state.ErrInvalid
+		}
+		r, dup, e := s.replayNative(ctx, req, action, in.IdempotencyKey, in.SourceBoxID, in.WorkRef, in.AgentRef, in.ArtifactIntent)
+		if e != nil {
+			return nil, r, e
+		}
+		if dup {
+			return &mcp.CallToolResult{}, r, nil
+		}
+		box, e := s.readOwnedFor(ctx, p, in.SourceBoxID)
+		if e != nil {
+			return nil, zero, e
+		}
+		meta, e := s.Native.StatGuestFile(ctx, box.Name, box.UUID, in.SourcePath)
+		if e != nil {
+			return nil, zero, e
+		}
+		if meta.Type != "file" || meta.Size < 0 || meta.Size > native.MaxGuestTransferBytes {
+			return nil, zero, state.ErrInvalid
+		}
+		r, e = s.admitNative(ctx, req, action, in.IdempotencyKey, box.UUID, box.Incarnation, "box:"+box.Name, in.WorkRef, in.AgentRef, in.ArtifactIntent)
+		if e != nil {
+			return nil, r, e
+		}
+		if !r.Duplicate {
+			e = s.worker().SubmitFileArtifact(r.ID, func(ctx context.Context, w io.WriteSeeker) (int64, error) {
+				if e := s.Store.RequireActiveTokenID(ctx, p.TokenID); e != nil {
+					return 0, e
+				}
+				observed, e := s.Native.ExportGuestFile(ctx, box.Name, box.UUID, in.SourcePath, w)
+				if e != nil {
+					return 0, e
+				}
+				if e = s.Store.RequireActiveTokenID(ctx, p.TokenID); e != nil {
+					return 0, e
+				}
+				return observed.Bytes, nil
+			})
+		}
+		return &mcp.CallToolResult{}, r, e
 	}
 	var data []byte
 	if in.Action == "chunk" {

@@ -38,7 +38,7 @@ A staging-file rename by itself only guarantees whole-file visibility, **not** c
 
 ## `box_file_transfer` (P4 candidate)
 
-Each call is a separate durable Operation with its own idempotency key. Copy takes source and destination objects (box_id, path), exclusive new regular file. Begin takes destination, size and lowercase full sha256; its operation ID is transfer_id. Chunk takes transfer_id, offset, content_base64 and chunk sha256. Commit/abort take transfer_id. Poll the original begin through operation_get.transfer_progress. Limits: 64 MiB/file, 64 KiB/chunk except final remainder, 256 MiB reserved, 16 unreleased stages, 4096 range attempts, one-hour expiry. Only contiguous verified prefix accepted. Exact same Layer/Box incarnation; another authorized Actor can continue with its own keys. Commit verifies whole digest. No overwrite, guest deletion, atomic visibility or native fsync guarantee. Ambiguous native result remains UNKNOWN; no silent replay. Startup reconciles interrupted ranges only after re-observing the verified prefix and exact pending bytes in the private stage. Copy and commit recheck the original Actor credential immediately before native exclusive open; revocation after dispatch cannot undo an effect. Progress reports optional bounded blocked_reason when no next range is available (including pending, unknown, expired, stale identity, exhausted attempts and awaiting commit). The verified prefix is durable ledger evidence, not a live file snapshot. The current wire chunk quantum remains 64 KiB; persisted plans must fit the attempt budget. Downloads use box_file_read. Fresh Schema 8 only.
+Each call is a separate durable Operation with its own idempotency key. Copy takes source and destination objects (box_id, path), exclusive new regular file. Begin takes destination, size and lowercase full sha256; its operation ID is transfer_id. Chunk takes transfer_id, offset, content_base64 and chunk sha256. Commit/abort take transfer_id. Poll the original begin through operation_get.transfer_progress. Limits: 64 MiB/file, 64 KiB/chunk except final remainder, 256 MiB reserved, 16 unreleased stages, 4096 range attempts, one-hour expiry. Only contiguous verified prefix accepted. Exact same Layer/Box incarnation; another authorized Actor can continue with its own keys. Commit verifies whole digest. No overwrite, guest deletion, atomic visibility or native fsync guarantee. Ambiguous native result remains UNKNOWN; no silent replay. Startup reconciles interrupted ranges only after re-observing the verified prefix and exact pending bytes in the private stage. Copy and commit recheck the original Actor credential immediately before native exclusive open; revocation after dispatch cannot undo an effect. Progress reports optional bounded blocked_reason when no next range is available (including pending, unknown, expired, stale identity, exhausted attempts and awaiting commit). The verified prefix is durable ledger evidence, not a live file snapshot. The default wire chunk quantum remains 64 KiB; C4 begin may negotiate a smaller quantum and attempt budget. Persisted plans must fit the attempt budget. Downloads use box_file_read. Fresh Schema 8 only.
 
 ## `box_activity_get`
 
@@ -178,3 +178,31 @@ The 37-tool catalog and default response shapes remain unchanged.
 
 Authorization, exact resource identity and final token recheck remain required.
 No change to mutation admission, fresh dispatch/verification or schema 8.
+
+## C4 file and Artifact composition (PR #208)
+
+Exclusive regular-file create (including batch items) accepts either
+content_text or content_base64, not both. Omission or empty content creates
+an empty file. Optional permissions is an integer 0..511, verified after
+handle chmod; no special permission bits. Same decoded bytes and permissions
+produce the same durable intent.
+
+Search accepts up to 16 include/exclude relative-path globs each, type
+(file/directory/symlink/special), and min_size/max_size byte bounds. It
+filters before reading content; skipped_entries and partial coverage are
+explicit. File hits include canonical uri. Byte read mode accepts format
+text/base64; invalid or split UTF-8 preserves exact bytes with fallback_reason.
+
+artifact_apply action=from_file takes source_box_id and source_path and seals
+a file-kind artifact (0..64 MiB). box_file_transfer mode=from_artifact takes
+artifact_id and destination (box_id,path); only sealed file kind is eligible.
+No base64 relay, overwrite or archive-kind promotion. Original receipts link
+the resource IDs. Artifacts survive source deletion.
+
+File and archive begin accept optional chunk_bytes and max_range_attempts,
+bounded by the existing maxima. Archive range length may be shorter than
+its negotiated maximum; file ranges use the pinned quantum except final
+remainder. Progress exposes pending range, final original, verified prefix
+and remaining attempts. Exact private-stage range recovery is readback
+based; ambiguous ranges remain UNKNOWN. See
+[installed C4 evidence](../development/MCP_CAPABILITY_COMPOSITION_C4.md).

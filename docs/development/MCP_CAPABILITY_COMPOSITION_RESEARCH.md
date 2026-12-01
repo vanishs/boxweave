@@ -71,7 +71,7 @@ The research is complete. [P8 synthesis and implementation plan](MCP_CAPABILITY_
 | C1 | SDK input/output expansion and small common mutation helpers |
 | C2 | Operation continuity, typed resource references and cross-Tool navigation |
 | C3 | Selectable observations, batch queries and native call efficiency |
-| C4 | File capabilities, Artifact and shared streaming/transfer primitives |
+| C4 | File capabilities, Artifact and shared streaming/transfer primitives; [installed acceptance](MCP_CAPABILITY_COMPOSITION_C4.md) |
 | C5 | Image import/export, catalog promotion and archive conversion |
 | C6 | Lifecycle composition, initialization, Volume attachments and snapshots |
 | C7 | Integrated candidate verification, real MCP/native acceptance and relevant CI |

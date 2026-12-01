@@ -91,6 +91,17 @@ func TestP3WorkflowSchemaClosedModes(t *testing.T) {
 		{"box_file_apply", map[string]any{"mode": "batch_create", "box_id": u, "idempotency_key": k, "items": []any{map[string]any{"mode": "mkdir", "path": "/tmp/x"}, map[string]any{"mode": "create", "path": "/tmp/x/y", "content_base64": "YQ=="}}}, true},
 		{"box_file_apply", map[string]any{"mode": "batch_create", "box_id": u, "idempotency_key": k, "items": []any{map[string]any{"mode": "mkdir", "path": "/tmp/x", "content_base64": ""}}}, false},
 		{"box_file_apply", map[string]any{"mode": "batch_create", "box_id": u, "idempotency_key": k, "items": []any{map[string]any{"mode": "create", "path": "/tmp/x", "host_path": "/tmp/y"}}}, false},
+		{"box_file_apply", map[string]any{"mode": "create", "box_id": u, "path": "/tmp/x", "idempotency_key": k, "content_text": "", "permissions": 0}, true},
+		{"box_file_apply", map[string]any{"mode": "create", "box_id": u, "path": "/tmp/x", "idempotency_key": k, "content_text": "", "content_base64": ""}, false},
+		{"box_file_apply", map[string]any{"mode": "create", "box_id": u, "path": "/tmp/x", "idempotency_key": k, "permissions": 512}, false},
+		{"box_file_apply", map[string]any{"mode": "batch_create", "box_id": u, "idempotency_key": k, "items": []any{map[string]any{"mode": "create", "path": "/tmp/x", "content_text": "hi", "permissions": 384}}}, true},
+		{"box_file_read", map[string]any{"mode": "bytes", "box_id": u, "path": "/tmp/x", "format": "text"}, true},
+		{"box_file_read", map[string]any{"mode": "text", "box_id": u, "path": "/tmp/x", "format": "base64"}, false},
+		{"box_file_search", map[string]any{"mode": "text", "box_id": u, "path": "/tmp", "query": "hi", "include": []string{"*.txt"}, "exclude": []string{"skip.txt"}, "min_size": 0, "max_size": 10, "type": "file"}, true},
+		{"box_file_search", map[string]any{"mode": "text", "box_id": u, "path": "/tmp", "query": "hi", "include": []string{"["}}, false},
+		{"box_file_search", map[string]any{"mode": "filename", "box_id": u, "path": "/tmp", "query": "hi", "min_size": 2, "max_size": 1}, false},
+		{"artifact_apply", map[string]any{"action": "from_file", "source_box_id": u, "source_path": "/tmp/x", "idempotency_key": k}, true},
+		{"artifact_apply", map[string]any{"action": "from_file", "source_box_id": u, "source_path": "/tmp/x", "idempotency_key": k, "size": 0}, false},
 	}
 	for _, tc := range cases {
 		r, e := ses.CallTool(ctx, &mcp.CallToolParams{Name: tc.name, Arguments: tc.args})

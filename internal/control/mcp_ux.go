@@ -89,11 +89,27 @@ func configureUXSchema(name string, s *jsonschema.Schema) {
 	case "artifact_apply":
 		bounds("offset", 0, float64(state.ArtifactMaxBytes))
 		bounds("size", 0, float64(state.ArtifactMaxBytes))
+		bounds("chunk_bytes", 1, float64(state.ArtifactChunkBytes))
+		bounds("max_range_attempts", 1, state.ArtifactMaxRanges)
 		s.Properties["size"].Description = "Begin: 1..2 GiB (bytes); chunk: 1..1048576 bytes; other actions omit."
 		s.Properties["sha256"].Description = "Lowercase 64-hex SHA-256; begin and chunk require it."
 		s.Properties["artifact_id"].Description = "Required for chunk/commit/abort/delete; omit for begin."
-		s.Properties["kind"].Description = "Begin only: instance_backup or image."
+		s.Properties["kind"].Description = "Begin only: instance_backup or image; from_file produces an opaque file artifact."
 		s.Properties["content_base64"].Description = "Chunk only: canonical base64 of declared bytes."
+		s.Required = nil
+		for _, v := range []struct{ action, required, optional string }{
+			{"begin", "kind size sha256 idempotency_key", "chunk_bytes max_range_attempts work_ref agent_ref"},
+			{"chunk", "artifact_id offset size sha256 content_base64 idempotency_key", "work_ref agent_ref"},
+			{"commit", "artifact_id idempotency_key", "work_ref agent_ref"},
+			{"abort", "artifact_id idempotency_key", "work_ref agent_ref"},
+			{"delete", "artifact_id idempotency_key", "work_ref agent_ref"},
+			{"from_file", "source_box_id source_path idempotency_key", "work_ref agent_ref"},
+		} {
+			b := fileModeSchema(s, "", v.required, v.optional)
+			b.Properties["action"] = &jsonschema.Schema{Type: "string", Enum: []any{v.action}}
+			b.Required = append(b.Required, "action")
+			s.OneOf = append(s.OneOf, b)
+		}
 		s.Properties["offset"].Description = "Chunk only: exact next verified byte offset."
 	case "box_get":
 		s.Properties["view"].Description = "Omit for basic state; metrics, snapshots, backups. Do not combine a view with detail=true."
@@ -149,7 +165,7 @@ func withResourceIDs(r state.Receipt) state.Receipt {
 		r.SnapshotID = r.ID
 	case "backup_create":
 		r.BackupID = r.ID
-	case "backup_export", "artifact_begin":
+	case "backup_export", "artifact_begin", "artifact_from_file":
 		r.ArtifactID = r.ID
 	}
 	return r

@@ -34,6 +34,7 @@ type fileListResult struct {
 }
 
 type fileReadInput struct {
+	Format               string         `json:"format,omitempty"`
 	IncludeResourceLinks bool           `json:"include_resource_links,omitempty" jsonschema:"Include typed MCP resource links in addition to the inline result."`
 	URI                  string         `json:"uri,omitempty"`
 	FirstLine            int64          `json:"first_line,omitempty"`
@@ -64,11 +65,13 @@ type fileReadResult struct {
 }
 
 type fileApplyInput struct {
+	Permissions    *uint32         `json:"permissions,omitempty"`
 	Items          []fileApplyItem `json:"items,omitempty"`
 	BoxID          string          `json:"box_id"`
 	Path           string          `json:"path,omitempty"`
 	Mode           string          `json:"mode"`
 	ContentBase64  string          `json:"content_base64,omitempty"`
+	ContentText    *string         `json:"content_text,omitempty"`
 	IdempotencyKey string          `json:"idempotency_key"`
 	WorkRef        string          `json:"work_ref,omitempty"`
 	AgentRef       string          `json:"agent_ref,omitempty"`
@@ -179,7 +182,7 @@ func (s *Service) registerFileTools(server *mcp.Server) {
 
 	addStrictTool(server, &mcp.Tool{
 		Name:        "box_file_apply",
-		Description: "Create one regular file in an owned guest with exclusive SFTP O_EXCL and verified readback. Modes create, mkdir and batch_create only; batches stop at first refusal or uncertain effect and keep ordered original evidence. Replace/delete return UNSUPPORTED because atomic conditional safety is unproven. No host file access or guest patch agent.",
+		Description: "Create one regular file in an owned guest with exclusive SFTP O_EXCL and verified readback. Create accepts content_text or content_base64 (omitting both creates an empty file); modes create, mkdir and batch_create only; batches stop at first refusal or uncertain effect and keep ordered original evidence. Replace/delete return UNSUPPORTED because atomic conditional safety is unproven. No host file access or guest patch agent.",
 		Annotations: mutationAnnotations(true),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in fileApplyInput) (*mcp.CallToolResult, state.Receipt, error) {
 		if _, err := s.requestPrincipal(req); err != nil {
@@ -195,21 +198,22 @@ func (s *Service) registerFileTools(server *mcp.Server) {
 		if in.Mode != "create" {
 			return nil, state.Receipt{}, fmt.Errorf("UNSUPPORTED: native SFTP cannot atomically condition replace/delete against a concurrent Guest writer: %w", native.ErrNativeUnsupported)
 		}
-		if len(in.ContentBase64) > base64.StdEncoding.EncodedLen(native.MaxGuestFileBytes) {
+		if in.Permissions != nil && *in.Permissions > 0777 {
 			return nil, state.Receipt{}, state.ErrInvalid
 		}
-		payload, err := base64.StdEncoding.Strict().DecodeString(in.ContentBase64)
-		if err != nil || len(payload) > native.MaxGuestFileBytes {
+		payload, err := decodeFileContent(in.ContentBase64, in.ContentText, native.MaxGuestFileBytes)
+		if err != nil {
 			return nil, state.Receipt{}, state.ErrInvalid
 		}
 		sum := sha256.Sum256(payload)
 		intent := struct {
-			BoxID  string `json:"box_id"`
-			Path   string `json:"path"`
-			Mode   string `json:"mode"`
-			Bytes  int    `json:"bytes"`
-			SHA256 string `json:"sha256"`
-		}{in.BoxID, in.Path, "create", len(payload), hex.EncodeToString(sum[:])}
+			BoxID       string  `json:"box_id"`
+			Path        string  `json:"path"`
+			Mode        string  `json:"mode"`
+			Bytes       int     `json:"bytes"`
+			SHA256      string  `json:"sha256"`
+			Permissions *uint32 `json:"permissions,omitempty"`
+		}{in.BoxID, in.Path, "create", len(payload), hex.EncodeToString(sum[:]), in.Permissions}
 		// Check the durable original BEFORE native Box preflight: a vanished
 		// Box never changes the authority or meaning of an original receipt.
 		original, duplicate, err := s.replayNative(ctx, req, "box_file_apply",
@@ -233,7 +237,7 @@ func (s *Service) registerFileTools(server *mcp.Server) {
 		// SFTP is synchronous and has no Incus Operation ID. Claim and
 		// finalization are durable; any lost reply/write is kept UNKNOWN.
 		effect := func(eCtx context.Context) error {
-			err := s.Native.CreateGuestFile(eCtx, box.Name, box.UUID, in.Path, payload)
+			err := s.Native.CreateGuestFileWithMode(eCtx, box.Name, box.UUID, in.Path, payload, in.Permissions)
 			if errors.Is(err, native.ErrGuestFileExists) {
 				return state.PreDispatchError{Class: "SFTP_EXCLUSIVE_FILE_ALREADY_EXISTS"}
 			}
