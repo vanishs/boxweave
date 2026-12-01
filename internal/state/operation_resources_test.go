@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -63,4 +64,48 @@ func TestC2ResourceHistory(t *testing.T) {
 			t.Fatal("pending create presented as created")
 		}
 	}
+}
+
+func TestC2TransferFileReferencesUsePersistedIdentity(t *testing.T) {
+	source := "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	target := "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	sourceInc := "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+	targetInc := "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+	original := transferOriginal{
+		Request:     TransferRequest{Mode: "copy", Source: TransferRef{BoxID: source, Path: "/root/source file"}, Destination: TransferRef{BoxID: target, Path: "/root/target file"}},
+		Source:      OwnedBox{UUID: source, Incarnation: sourceInc, Project: "L0", State: "OWNED"},
+		Destination: OwnedBox{UUID: target, Incarnation: targetInc, Project: "L0", State: "OWNED"},
+	}
+	check := func(original transferOriginal, want map[string]OperationResource) {
+		t.Helper()
+		raw, err := json.Marshal(original)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := Receipt{ID: strings.Repeat("a", 32), Action: "box_file_transfer", BoxUUID: target, State: "SUCCEEDED"}
+		decorateOperationResources(&r, raw)
+		got := map[string]OperationResource{}
+		for _, ref := range r.Resources {
+			if ref.Type == "file" {
+				got[ref.Role] = ref
+			}
+		}
+		if len(got) != len(want) {
+			t.Fatalf("file refs %+v, want %+v", got, want)
+		}
+		for role, ref := range want {
+			if got[role] != ref {
+				t.Fatalf("%s: %+v != %+v", role, got[role], ref)
+			}
+		}
+	}
+	sourceRef := OperationResource{Type: "file", ID: source + ":/root/source file", Role: "source", BoxID: source, Incarnation: sourceInc, Path: "/root/source file"}
+	targetRef := OperationResource{Type: "file", ID: target + ":/root/target file", Role: "target", BoxID: target, Incarnation: targetInc, Path: "/root/target file"}
+	check(original, map[string]OperationResource{"source": sourceRef, "target": targetRef})
+	original.Request.Source.BoxID = target
+	check(original, map[string]OperationResource{"target": targetRef})
+	original.Request.Mode = "begin"
+	original.Request.Source = TransferRef{}
+	original.Source = OwnedBox{}
+	check(original, map[string]OperationResource{"target": targetRef})
 }

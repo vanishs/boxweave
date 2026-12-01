@@ -10,7 +10,7 @@ stage="$1"; binary_sha="$2"; agent_sha="$3"; package_proxy="$4"; simwan_sha="$5"
 test "$(id -u)" = 0
 test ! -e /var/lib/incus
 test ! -e /var/lib/boxweave
- test "$#" = 10
+ test "$#" = 11
  test "$(hostname)" = bw-s25-mcp-l1
  awk '$5 ~ /^\/(var\/lib|run)\/incus(\/|$)/ {bad=1} END {exit bad}' /proc/self/mountinfo
  curl -fsSL --max-time 60 "$stage/pr191_s25_scoped_setup.sh" -o /root/pr191_s25_scoped_setup.sh
@@ -96,9 +96,10 @@ s25_update_indices() {
 }
 s25_update_indices
 apt-get install -y --no-install-recommends ca-certificates curl gpg git openssl iproute2 python3 nftables conntrack dnsmasq-base >/dev/null
+curl -fsSL --noproxy "*" --max-time 60 "$stage/pr191_ci_apt_sources.py" -o /root/pr191_ci_apt_sources.py
+printf '%s  %s\n' "${11}" /root/pr191_ci_apt_sources.py | sha256sum -c -
 curl -fsSL --retry 2 --max-time 40 https://pkgs.zabbly.com/key.asc -o /tmp/s25-zabbly.asc
-fingerprint="$(gpg --show-keys --with-colons /tmp/s25-zabbly.asc | awk -F: '$1=="fpr"{print $10;exit}')"
-test "$fingerprint" = 4EFC590696CB15B87C73A3AD82CC8797C838DCFD
+python3 /root/pr191_ci_apt_sources.py verify-incus-key /tmp/s25-zabbly.asc
 install -d -m 0755 /etc/apt/keyrings
 install -m 0644 /tmp/s25-zabbly.asc /etc/apt/keyrings/s25-zabbly.asc
 cat > /etc/apt/sources.list.d/s25-zabbly.sources <<'S25_SIGNED_APT'
@@ -111,7 +112,8 @@ Architectures: amd64
 Signed-By: /etc/apt/keyrings/s25-zabbly.asc
 S25_SIGNED_APT
 s25_update_indices
-pkg="$(apt-cache madison incus | awk '/pkgs.zabbly.com/ && $3 ~ /:7[.]6[-.]/ {print $3;exit}')"
+pkg="$(python3 /root/pr191_ci_apt_sources.py incus-package)"
+echo "S25_INNER_INCUS_APT=$pkg"
 test -n "$pkg"
  sh /root/pr191_s25_scoped_setup.sh bootstrap /usr/local/bin/boxweave-s25-candidate "$binary_sha" "$pkg" /root
 test -z "$(incus list --all-projects --format csv -c n)"

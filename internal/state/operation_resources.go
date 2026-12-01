@@ -149,9 +149,9 @@ func decorateOperationResources(r *Receipt, raw []byte) {
 	if r.Action == "box_file_transfer" {
 		for _, side := range []struct{ path, role, box string }{{"request.source.path", "source", "source_box"}, {"request.destination.path", "target", "destination_box"}} {
 			path := value(side.path)
-			uuid := value(side.box + ".uuid")
+			uuid := value(side.box + ".box_id")
 			incarnation := value(side.box + ".incarnation")
-			if validActivityBoxID(uuid) && validActivityBoxID(incarnation) && len(path) > 1 && len(path) <= 512 && strings.HasPrefix(path, "/") {
+			if uuid == value(strings.TrimSuffix(side.path, ".path")+".box_id") && validActivityBoxID(uuid) && validActivityBoxID(incarnation) && len(path) > 1 && len(path) <= 512 && strings.HasPrefix(path, "/") {
 				r.Resources = append(r.Resources, OperationResource{Type: "file", ID: uuid + ":" + path, Role: side.role, BoxID: uuid, Incarnation: incarnation, Path: path})
 			}
 		}

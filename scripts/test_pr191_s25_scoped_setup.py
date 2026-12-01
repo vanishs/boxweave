@@ -55,6 +55,19 @@ class ScopedMountOracle(unittest.TestCase):
 
 
 class ScopedImageWitness(unittest.TestCase):
+    def test_inner_uses_verified_shared_apt_selector(self):
+        root = Path(__file__).resolve().parent
+        outer = (root / "s25_bridgehead_lab.sh").read_text()
+        inner = (root / "s25_inner_setup.sh").read_text()
+        agent = (root / "s25_lab_agent.go").read_text()
+        self.assertIn('cp scripts/pr191_ci_apt_sources.py "$work/staging/pr191_ci_apt_sources.py"', outer)
+        self.assertIn('BW_S25_APT_HELPER_SHA="$apt_helper_sha"', outer)
+        self.assertIn('environmental("BW_S25_APT_HELPER_SHA")', agent)
+        verify = inner.index('"/root/pr191_ci_apt_sources.py"') if '"/root/pr191_ci_apt_sources.py"' in inner else inner.index('/root/pr191_ci_apt_sources.py | sha256sum -c -')
+        self.assertLess(verify, inner.index("python3 /root/pr191_ci_apt_sources.py verify-incus-key"))
+        self.assertIn("python3 /root/pr191_ci_apt_sources.py incus-package", inner)
+        self.assertNotIn("apt-cache madison incus", inner)
+
     def test_exact_source_image_transfer_not_proxy_expansion(self):
         root=Path(__file__).resolve().parent
         outer=(root/"s25_bridgehead_lab.sh").read_text()
@@ -62,7 +75,7 @@ class ScopedImageWitness(unittest.TestCase):
         foreign=(root/"s25_r12_foreign_l1.py").read_text()
         self.assertIn('image export "$image_fingerprint"',outer)
         self.assertIn('cat "$work/staging/s25-ubuntu.meta" "$work/staging/s25-ubuntu.meta.root" | sha256sum',outer)
-        self.assertIn('test "$#" = 10',inner)
+        self.assertIn('test "$#" = 11',inner)
         self.assertIn("cat /root/s25-image/meta /root/s25-image/rootfs | sha256sum",inner)
         self.assertLess(inner.index("sha256sum -c -",inner.index("mkdir -m 0700 /root/s25-image")),inner.index("incus image import /root/s25-image/meta"))
         self.assertIn('test "$actual" = "$image_fingerprint"',inner)
