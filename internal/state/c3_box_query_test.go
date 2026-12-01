@@ -2,6 +2,8 @@ package state
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"testing"
 )
 
@@ -44,5 +46,36 @@ func TestC3BoxNameAndPeerScopedPages(t *testing.T) {
 	peers, cursor, e = s.ListBoxPeerDirections(ctx, "foreign", ids[0], "", 1)
 	if e != nil || len(peers) != 0 || cursor != "" {
 		t.Fatal(peers, cursor, e)
+	}
+}
+
+func TestBoxListPage100(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	const project = "user-1001"
+	for i := 1; i <= 101; i++ {
+		id := fmt.Sprintf("10000000-0000-4000-8000-%012d", i)
+		if e := s.RegisterOwnedBox(ctx, id, project, fmt.Sprintf("page-%d", i), id); e != nil {
+			t.Fatal(e)
+		}
+	}
+	foreign := "20000000-0000-4000-8000-000000000001"
+	if e := s.RegisterOwnedBox(ctx, foreign, "foreign", "foreign", foreign); e != nil {
+		t.Fatal(e)
+	}
+	first, next, e := s.ListOwnedBoxes(ctx, project, "", 100)
+	if e != nil || len(first) != 100 || next != first[99].UUID {
+		t.Fatal(len(first), next, e)
+	}
+	last, cursor, e := s.ListOwnedBoxes(ctx, project, next, 100)
+	if e != nil || len(last) != 1 || cursor != "" || last[0].UUID != "10000000-0000-4000-8000-000000000101" {
+		t.Fatal(last, cursor, e)
+	}
+	defaults, cursor, e := s.ListOwnedBoxes(ctx, project, "", 0)
+	if e != nil || len(defaults) != 20 || cursor == "" {
+		t.Fatal(len(defaults), cursor, e)
+	}
+	if _, _, e = s.ListOwnedBoxes(ctx, project, "", 101); !errors.Is(e, ErrInvalid) {
+		t.Fatal(e)
 	}
 }

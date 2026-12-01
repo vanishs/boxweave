@@ -222,6 +222,15 @@ func TestC3NativeObservationCounts(t *testing.T) {
 	}
 	rawResult, _ = json.Marshal(r.StructuredContent)
 	t.Logf("list two structured bytes=%d", len(rawResult))
+	reset()
+	r = call("box_list", map[string]any{"limit": 100})
+	if r.IsError {
+		t.Fatal("limit 100 rejected", r)
+	}
+	report("list limit 100", 1)
+	if !call("box_list", map[string]any{"limit": 101}).IsError {
+		t.Fatal("limit 101 accepted")
+	}
 
 	reset()
 	r = call("box_get", map[string]any{"box_id": uid, "include": []string{"metrics", "snapshots", "backups", "volumes", "peers", "forwards", "operations", "readiness"}, "section_limit": 1})

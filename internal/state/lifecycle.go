@@ -47,13 +47,16 @@ func (s *Store) OwnedByName(ctx context.Context, project, name string) (OwnedBox
 	return box, err
 }
 
+// MaxBoxListPage is the maximum number of owned Box records in one page.
+const MaxBoxListPage = 100
+
 // ListOwnedBoxes returns a finite, stable keyset page of this Project's own
 // registered UUIDs; each must still be reverified against native Incus.
 func (s *Store) ListOwnedBoxes(ctx context.Context, project, after string, limit int) ([]OwnedBox, string, error) {
 	return s.ListOwnedBoxesNamed(ctx, project, after, limit, "")
 }
 func (s *Store) ListOwnedBoxesNamed(ctx context.Context, project, after string, limit int, name string) ([]OwnedBox, string, error) {
-	if project == "" || len(project) > 128 || len(after) > 128 || len(name) > 63 || limit < 0 || limit > 50 {
+	if project == "" || len(project) > 128 || len(after) > 128 || len(name) > 63 || limit < 0 || limit > MaxBoxListPage {
 		return nil, "", ErrInvalid
 	}
 	if limit == 0 {

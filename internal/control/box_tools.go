@@ -61,7 +61,7 @@ type listBoxesInput struct {
 	Status  string   `json:"status,omitempty" jsonschema:"Observed native status Running, Stopped, Frozen or Error; scan continuation can occur on an empty page."`
 	BoxIDs  []string `json:"box_ids,omitempty" jsonschema:"Up to 16 distinct exact Box UUIDs; cannot combine with name, status, limit or cursor."`
 	Metrics bool     `json:"metrics,omitempty" jsonschema:"Include per-item metrics and coverage; unavailable metrics do not imply missing Box."`
-	Limit   int      `json:"limit,omitempty"`
+	Limit   int      `json:"limit,omitempty" jsonschema:"Page size 1..100; omission defaults to 20."`
 	After   string   `json:"cursor,omitempty"`
 }
 

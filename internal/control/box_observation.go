@@ -51,7 +51,7 @@ func (s *Service) listObservedBoxes(ctx context.Context, req *mcp.CallToolReques
 	if p.Layer != s.Native.Project {
 		return nil, out, native.ErrNotOwned
 	}
-	if in.Name != "" && !validBoxName.MatchString(in.Name) || !slices.Contains([]string{"", "Running", "Stopped", "Frozen", "Error"}, in.Status) || in.Limit < 0 || in.Limit > 50 || len(in.BoxIDs) > 16 {
+	if in.Name != "" && !validBoxName.MatchString(in.Name) || !slices.Contains([]string{"", "Running", "Stopped", "Frozen", "Error"}, in.Status) || in.Limit < 0 || in.Limit > state.MaxBoxListPage || len(in.BoxIDs) > 16 {
 		return nil, out, state.ErrInvalid
 	}
 	explicit := len(in.BoxIDs) > 0
