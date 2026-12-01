@@ -92,3 +92,7 @@ Initial observations are hypotheses to verify: Create/Clone/Import already conve
 ## Follow-up efficiency increment (C8)
 
 After the C7 acceptance, the owner authorized the focused P3/P6/P7/P9 performance follow-up. See [C8 implementation, measured results and installed acceptance](MCP_CAPABILITY_COMPOSITION_C8.md). Implemented scope passes; final-head CI and merge remain separate. No new Tool or Schema change.
+
+## Follow-up transfer increment (C9)
+
+See [C9 implementation, measured larger file transfers and recovery](MCP_CAPABILITY_COMPOSITION_C9.md). Implemented scope passes on the exact installed candidate; final-head CI and merge remain separate. No new Tool or Schema change.
