@@ -221,7 +221,13 @@ func (s *Service) applyVolume(ctx context.Context, req *mcp.CallToolRequest, in 
 	verify := func(ctx context.Context) error {
 		switch in.Action {
 		case "create", "copy":
-			created, e := s.Native.VerifyNewVolumeWithDescription(ctx, target, nativeID, in.SizeGiB, in.Description)
+			var created string
+			var e error
+			if in.Action == "copy" {
+				created, e = s.Native.FinalizeCopiedVolumeDescription(ctx, target, nativeID, in.Description)
+			} else {
+				created, e = s.Native.VerifyNewVolumeWithDescription(ctx, target, nativeID, in.SizeGiB, in.Description)
+			}
 			if e != nil {
 				return e
 			}

@@ -34,10 +34,26 @@ type backupApplyInput struct {
 	ExpiresAt string `json:"expires_at,omitempty"`
 }
 type archiveChildView struct {
-	*native.ArchiveChildObservation
 	state.OwnedArchiveChild
-	Available bool   `json:"available"`
-	Coverage  string `json:"data_coverage"`
+	ObservedExpiresAt *time.Time `json:"observed_expires_at,omitempty"`
+	Description       *string    `json:"description,omitempty"`
+	Stateful          *bool      `json:"stateful,omitempty"`
+	InstanceOnly      *bool      `json:"instance_only,omitempty"`
+	OptimizedStorage  *bool      `json:"optimized_storage,omitempty"`
+	SizeBytes         *int64     `json:"size_bytes,omitempty"`
+	SizeStatus        string     `json:"size_status,omitempty"`
+	Available         bool       `json:"available"`
+	Coverage          string     `json:"data_coverage"`
+}
+
+func (v *archiveChildView) setObservation(o native.ArchiveChildObservation) {
+	v.ObservedExpiresAt = o.ExpiresAt
+	v.Description = o.Description
+	v.Stateful = o.Stateful
+	v.InstanceOnly = o.InstanceOnly
+	v.OptimizedStorage = o.OptimizedStorage
+	v.SizeBytes = o.SizeBytes
+	v.SizeStatus = o.SizeStatus
 }
 
 func (s *Service) registerArchiveChildTools(server *mcp.Server) {
@@ -182,7 +198,7 @@ func (s *Service) readArchiveChildren(ctx context.Context, req *mcp.CallToolRequ
 		}
 		view := archiveChildView{OwnedArchiveChild: a, Available: err == nil, Coverage: "root_filesystem_only"}
 		if err == nil {
-			view.ArchiveChildObservation = &obs
+			view.setObservation(obs)
 		}
 		out.ArchiveChildren = append(out.ArchiveChildren, view)
 	}

@@ -273,6 +273,63 @@ func (r Reader) CopyVolumeWithDescription(ctx context.Context, source, target Vo
 	return op.ID, nil
 }
 
+// FinalizeCopiedVolumeDescription runs only within the live original copy's
+// verification phase, after terminal native success. Recovery remains read-only.
+func (r Reader) FinalizeCopiedVolumeDescription(ctx context.Context, target VolumeIdentity, nativeID string, description *string) (string, error) {
+	if nativeID == "" || target.CreatedAt != "" || description != nil && len(*description) > 512 {
+		return "", ErrUnverified
+	}
+	created, err := r.VerifyNewVolume(ctx, target, nativeID, 0)
+	if err != nil || description == nil {
+		return created, err
+	}
+	target.CreatedAt = created
+	c, err := r.confined(ctx)
+	if err != nil {
+		return "", err
+	}
+	if err = finalizeCopiedVolumeDescription(c, r.Project, target, *description); err != nil {
+		return "", err
+	}
+	return created, nil
+}
+
+func finalizeCopiedVolumeDescription(c incus.InstanceServer, project string, target VolumeIdentity, description string) error {
+	v, etag, err := exactVolume(c, project, target)
+	if err != nil {
+		return err
+	}
+	if err = volumeAttachmentMatches(c, project, v, target, nil); err != nil {
+		return err
+	}
+	if v.Description == description {
+		return nil
+	}
+	if etag == "" {
+		return ErrUnverified
+	}
+	// Incus local copy may inherit the source description when the requested
+	// description is empty. Correct only the exact new independent volume.
+	created := v.CreatedAt.UTC().Format(time.RFC3339Nano)
+	if v.CreatedAt.IsZero() {
+		return ErrUnverified
+	}
+	put := v.Writable()
+	put.Description = description
+	if err = c.UpdateStoragePoolVolume(target.Pool, "custom", v.Name, put, etag); err != nil {
+		return err
+	}
+	target.CreatedAt = created
+	after, _, err := exactVolume(c, project, target)
+	if err != nil {
+		return err
+	}
+	if after.Description != description || len(after.UsedBy) != 0 || !maps.Equal(after.Config, v.Config) {
+		return ErrUnverified
+	}
+	return nil
+}
+
 func (r Reader) VerifyNewVolume(ctx context.Context, target VolumeIdentity, nativeID string, size int64) (string, error) {
 	return r.VerifyNewVolumeWithDescription(ctx, target, nativeID, size, nil)
 }
