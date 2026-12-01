@@ -51,3 +51,26 @@ func TestC6VolumeAttachmentNativeDevice(t *testing.T) {
 		}
 	}
 }
+
+func TestC6SnapshotRestoreNoImplicitDeletion(t *testing.T) {
+	for _, key := range []string{"zfs.remove_snapshots", "linstor.remove_snapshots", "truenas.remove_snapshots"} {
+		for _, value := range []string{"true", "yes", "1", "on", "TRUE", "invalid", " false ", " "} {
+			if volumeSnapshotRestoreSafe(map[string]string{key: value}, nil) ||
+				volumeSnapshotRestoreSafe(nil, map[string]string{"volume." + key: value}) {
+				t.Fatalf("unsafe restore permitted: %s=%s", key, value)
+			}
+			if !volumeSnapshotRestoreSafe(map[string]string{key: "false"}, map[string]string{"volume." + key: value}) {
+				t.Fatalf("explicit false did not override pool default: %s=%s", key, value)
+			}
+		}
+		for _, value := range []string{"", "false", "0", "no", "off", "FALSE"} {
+			if !volumeSnapshotRestoreSafe(map[string]string{key: value}, nil) ||
+				!volumeSnapshotRestoreSafe(nil, map[string]string{"volume." + key: value}) {
+				t.Fatalf("disabled setting refused: %s=%s", key, value)
+			}
+		}
+	}
+	if !volumeSnapshotRestoreSafe(nil, nil) {
+		t.Fatal("default refused")
+	}
+}

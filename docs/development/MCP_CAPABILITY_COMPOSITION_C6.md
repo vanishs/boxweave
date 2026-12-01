@@ -89,3 +89,33 @@ was not merged or substituted: the accepted source already implements
 the same lifecycle, durable snapshot identity/recovery, readonly and
 restart contracts, with strict wire tests and a newer-sibling restore
 guard. No source or existing acceptance contract is replaced here.
+
+## Recovered restore-policy guard — 2026-12-01
+
+The PR #208 worktree audit against `92051b1` found an omitted portion
+of the earlier parallel C6 restore implementation in the owned
+`pr208-p0-go-survey` Box (`/root/pr208/c6`). Recover only that portion
+on top of the accepted implementation: before a custom Volume snapshot
+restore, read the exact storage pool and check the effective
+`zfs.remove_snapshots`, `linstor.remove_snapshots` and
+`truenas.remove_snapshots` settings. Match Incus v7.7.0
+`Volume.ExpandedConfig` (explicit Volume config takes precedence over
+the pool's `volume.*` default) and `util.IsFalseOrEmpty` semantics;
+reject enabled or unknown values. Do not modify any pool or Volume
+configuration. Retain the existing qcow2, ETag, ownership, detached
+Volume, exact snapshot identity and newer/same-time sibling checks,
+and the restore-only native request with nil config.
+
+The new `TestC6SnapshotRestoreNoImplicitDeletion` covers each of the
+three keys, direct and inherited values, explicit false overrides,
+and invalid or whitespace values. Focused C6 tests, all 11 Go packages
+(`go test ./...`), and `go vet ./...` passed in the isolated audit
+worktree (original `a061093ca14c4d4e8bc884ba4c1487db`, guest exit 0).
+`git diff --check` passed. A separate opt-in C3 synthetic lab test did
+not reach native requests: its nonroot guest account lacks the Incus
+user group (`e45fdf9033af7c23c4bf0fa5e2d0a1de`,
+`INCUS_USER_GROUP_REQUIRED`). No permission changes or test bypasses
+were made. This is source and unit-test evidence, not installed
+ZFS/LINSTOR/TrueNAS acceptance; the previously recorded dir-driver
+witness remains scoped to its original revision. Backend-specific
+native regression coverage and fresh CI remain outstanding.

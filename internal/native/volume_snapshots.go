@@ -3,11 +3,11 @@ package native
 import (
 	"context"
 	"net/http"
-	"strings"
 	"time"
 
 	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/shared/api"
+	"github.com/lxc/incus/v7/shared/util"
 )
 
 type VolumeSnapshotIdentity struct {
@@ -97,7 +97,14 @@ func (r Reader) ChangeVolumeSnapshot(ctx context.Context, volume VolumeIdentity,
 	}
 	// The native restore implementation can prune siblings on these
 	// configurations. Do not opt in to that behavior.
-	if strings.EqualFold(v.Config["zfs.remove_snapshots"], "true") || v.Config["block.type"] == "qcow2" {
+	pool, _, err := c.GetStoragePool(volume.Pool)
+	if err != nil {
+		return "", err
+	}
+	if pool == nil || pool.Name != volume.Pool {
+		return "", ErrUnverified
+	}
+	if !volumeSnapshotRestoreSafe(v.Config, pool.Config) || v.Config["block.type"] == "qcow2" {
 		return "", ErrNativeUnsupported
 	}
 	if etag == "" {
@@ -130,6 +137,22 @@ func (r Reader) ChangeVolumeSnapshot(ctx context.Context, volume VolumeIdentity,
 	// Restore is a synchronous native API. Do not send config; the update
 	// endpoint uses nil config for a restore-only request.
 	return "", c.UpdateStoragePoolVolume(volume.Pool, "custom", v.Name, api.StorageVolumePut{Restore: snap.name()}, etag)
+}
+
+// Incus drivers may implicitly delete newer snapshots when restore is allowed
+// to prune them. Match the volume-over-pool config inheritance used by Incus;
+// refuse enabled or unrecognized values without changing either configuration.
+func volumeSnapshotRestoreSafe(volume, pool map[string]string) bool {
+	for _, key := range []string{"zfs.remove_snapshots", "linstor.remove_snapshots", "truenas.remove_snapshots"} {
+		value, present := volume[key]
+		if !present {
+			value = pool["volume."+key]
+		}
+		if !util.IsFalseOrEmpty(value) {
+			return false
+		}
+	}
+	return true
 }
 
 func (r Reader) VerifyVolumeSnapshot(ctx context.Context, volume VolumeIdentity, snap VolumeSnapshotIdentity, action, nativeID string) (string, error) {
