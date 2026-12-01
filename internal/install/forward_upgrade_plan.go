@@ -24,20 +24,21 @@ type ForwardUpgradeIdentity struct {
 }
 
 type ForwardUpgradeReview struct {
-	Schema       int                    `json:"schema"`
-	Baseline     string                 `json:"baseline"`
-	HostSHA256   string                 `json:"host_sha256"`
-	Project      string                 `json:"project"`
-	Source       ForwardUpgradeIdentity `json:"source"`
-	Target       ForwardUpgradeIdentity `json:"target"`
-	UnitSHA256   string                 `json:"unit_sha256"`
-	ManifestSHA  string                 `json:"manifest_sha256"`
-	Transition   string                 `json:"transition"`
-	ReviewSHA256 string                 `json:"review_sha256"`
-	Ready        bool                   `json:"ready"`
-	Blockers     []string               `json:"blockers"`
-	OwnedBoxes   int                    `json:"owned_boxes"`
-	Pending      int                    `json:"pending_originals"`
+	Schema            int                    `json:"schema"`
+	Baseline          string                 `json:"baseline"`
+	HostSHA256        string                 `json:"host_sha256"`
+	Project           string                 `json:"project"`
+	Source            ForwardUpgradeIdentity `json:"source"`
+	Target            ForwardUpgradeIdentity `json:"target"`
+	UnitSHA256        string                 `json:"unit_sha256"`
+	UnitOverlaySHA256 string                 `json:"unit_overlay_sha256,omitempty"`
+	ManifestSHA       string                 `json:"manifest_sha256"`
+	Transition        string                 `json:"transition"`
+	ReviewSHA256      string                 `json:"review_sha256"`
+	Ready             bool                   `json:"ready"`
+	Blockers          []string               `json:"blockers"`
+	OwnedBoxes        int                    `json:"owned_boxes"`
+	Pending           int                    `json:"pending_originals"`
 }
 
 func forwardUpgradeTransition(from, to ForwardUpgradeIdentity) (string, error) {
@@ -106,6 +107,9 @@ func forwardCandidate(p Plan) (ForwardUpgradeIdentity, error) {
 func forwardReviewDigest(r ForwardUpgradeReview) string {
 	// Bind exact installed identity and target, not a changing count or a
 	// transient observation. The execution phase must re-observe quiescence.
+	if r.UnitOverlaySHA256 != "" {
+		return nativePrepareStateDigest("boxweave-forward-review-overlay-v1", r.Schema, r.Baseline, r.HostSHA256, r.Project, r.Source, r.Target, r.UnitSHA256, r.ManifestSHA, r.Transition, r.UnitOverlaySHA256)
+	}
 	return nativePrepareStateDigest("boxweave-forward-review-v1", r.Schema, r.Baseline,
 		r.HostSHA256, r.Project, r.Source, r.Target, r.UnitSHA256, r.ManifestSHA, r.Transition)
 }
@@ -183,14 +187,9 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 	if !m.ServiceActive || observeInstalled(p, m) != nil || forwardHelperIdentity(ctx, m.BinarySHA256) != nil {
 		r.Blockers = append(r.Blockers, "UPGRADE_INSTALLED_RUNTIME_UNVERIFIED")
 	}
-	for _, u := range []struct{ name, path string }{
-		{serviceName, p.UnitPath}, {scopedGuardUnitName, scopedGuardUnitPath}, {scopedLifecycleUnitName, scopedLifecycleUnitPath},
-	} {
-		o := maintenanceUnit(ctx, u.name, u.path)
-		if o.EffectiveFile.State != "OBSERVED" || o.DropIns != "ABSENT" {
-			r.Blockers = append(r.Blockers, "UPGRADE_EFFECTIVE_UNIT_REQUIRES_REVIEW:"+u.name)
-		}
-	}
+	var unitBlockers []string
+	r.UnitOverlaySHA256, unitBlockers = forwardEffectiveUnits(ctx, p)
+	r.Blockers = append(r.Blockers, unitBlockers...)
 	snapshot, err := state.OpenDiagnosticSnapshot(ctx, filepath.Join(p.StateDir, "ledger.sqlite"))
 	if err != nil {
 		r.Blockers = append(r.Blockers, "UPGRADE_LEDGER_CAPTURE_UNVERIFIED")

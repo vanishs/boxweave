@@ -43,7 +43,8 @@ func validateForwardReceipt(r ForwardUpgradeReceipt) error {
 		r.Review.Baseline != ForwardBaseline || r.Review.Transition != transition ||
 		r.Review.ReviewSHA256 != forwardReviewDigest(r.Review) ||
 		!validRetirementReviewSHA(r.Review.HostSHA256) || !validRetirementReviewSHA(r.Review.ManifestSHA) ||
-		!validRetirementReviewSHA(r.Review.UnitSHA256) || r.SourceManifest.ForwardBaseline != ForwardBaseline ||
+		!validRetirementReviewSHA(r.Review.UnitSHA256) ||
+		(r.Review.UnitOverlaySHA256 != "" && !validRetirementReviewSHA(r.Review.UnitOverlaySHA256)) || r.SourceManifest.ForwardBaseline != ForwardBaseline ||
 		r.SourceManifest.Schema != manifestSchema || r.SourceManifest.ScopedPeerMode != nativePeerFreshMode ||
 		r.SourceManifest.Project != r.Review.Project || r.SourceManifest.Version != r.Review.Source.Build.Version ||
 		r.SourceManifest.BuildCommit != r.Review.Source.Build.Commit || r.SourceManifest.BinarySHA256 != r.Review.Source.SHA256 ||

@@ -108,13 +108,11 @@ func forwardArtifacts(p Plan, r ForwardUpgradeReceipt) (string, string, error) {
 	if err = verifyScopedInstalled(r.SourceManifest); err != nil {
 		return "", "", err
 	}
-	for _, x := range []struct{ name, path string }{{serviceName, p.UnitPath}, {scopedGuardUnitName, scopedGuardUnitPath}, {scopedLifecycleUnitName, scopedLifecycleUnitPath}} {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		o := maintenanceUnit(ctx, x.name, x.path)
-		cancel()
-		if o.EffectiveFile.State != "OBSERVED" || o.DropIns != "ABSENT" {
-			return "", "", errors.New("UPGRADE_EFFECTIVE_UNIT_CHANGED")
-		}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	overlay, blockers := forwardEffectiveUnits(ctx, p)
+	cancel()
+	if len(blockers) != 0 || overlay != r.Review.UnitOverlaySHA256 {
+		return "", "", errors.New("UPGRADE_EFFECTIVE_UNIT_CHANGED")
 	}
 	return b, m, nil
 }
