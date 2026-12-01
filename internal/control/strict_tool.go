@@ -66,11 +66,14 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 	if tool.Name == "artifact_apply" {
 		schema.Properties["action"].Enum = []any{"begin", "chunk", "commit", "abort", "delete", "from_file"}
 	}
+	if tool.Name == "box_start" {
+		schema.Properties["mode"].Enum = []any{"start", "restart"}
+	}
 	if tool.Name == "volume_list" {
-		schema.Properties["mode"].Enum = []any{"list", "detail", "attachments", "usage"}
+		schema.Properties["mode"].Enum = []any{"list", "detail", "attachments", "usage", "snapshots"}
 	}
 	if tool.Name == "volume_apply" {
-		schema.Properties["action"].Enum = []any{"create", "copy", "resize", "attach", "detach", "delete"}
+		schema.Properties["action"].Enum = []any{"create", "copy", "resize", "attach", "detach", "delete", "snapshot_create", "snapshot_restore", "snapshot_delete"}
 	}
 	if tool.Name == "image_list" {
 		schema.Properties["mode"].Enum = []any{"catalog", "owned", "detail"}
