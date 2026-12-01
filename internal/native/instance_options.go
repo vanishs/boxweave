@@ -20,7 +20,7 @@ type InstanceOptions struct {
 	MemorySwap          *bool   `json:"limits.memory.swap,omitempty" jsonschema:"Enable or disable swap; explicit false differs from omission. Requires existing native Project lowlevel permission."`
 	BootDelay           *int64  `json:"boot.autostart.delay,omitempty" jsonschema:"Nonnegative daemon autostart delay, seconds. Incus 7.7+ requires existing native Project lowlevel permission."`
 	StopPriority        *int64  `json:"boot.stop.priority,omitempty" jsonschema:"Nonnegative daemon shutdown ordering priority, 0..1000. Omission preserves native default/current value."`
-	HostShutdownTimeout *int64  `json:"boot.host_shutdown_timeout,omitempty" jsonschema:"Graceful daemon shutdown timeout, 1..600 seconds. Not the box_stop timeout. Omission preserves native default/current value."`
+	HostShutdownTimeout *int64  `json:"boot.host_shutdown_timeout,omitempty" jsonschema:"Graceful daemon shutdown timeout, 1..600 seconds. Not the box_stop timeout. Incus 7.7+ requires existing native Project lowlevel permission. Omission preserves native default/current value."`
 	BootPriority        *int64  `json:"boot.autostart.priority,omitempty" jsonschema:"Nonnegative daemon autostart priority."`
 
 	AppArmorProfile      *string `json:"lxc.apparmor.profile,omitempty" jsonschema:"LXC AppArmor mode. unset omits an override; unchanged requires lowlevel=allow and an enforcing parent; generated needs lowlevel=allow. Never use unconfined to repair recursion; after installing inner incusd, configure INCUS_SECURITY_APPARMOR on that daemon only and verify ancestor enforce."`
@@ -82,7 +82,7 @@ func (o InstanceOptions) ValidateTuning() error {
 	return nil
 }
 
-// Incus 7.5/7.6 restrict memory swap; 7.7 added autostart delay to
+// Incus 7.5/7.6 restrict memory swap; 7.7 restricts autostart delay and host shutdown timeout under
 // the same low-level policy. Do not change the native Project permission.
 func (o InstanceOptions) checkTuningVersion(version string, project map[string]string) error {
 	if project["restricted"] != "true" || project["restricted.containers.lowlevel"] == "allow" {
@@ -91,7 +91,7 @@ func (o InstanceOptions) checkTuningVersion(version string, project map[string]s
 	if o.MemorySwap != nil {
 		return ErrProjectLowlevelDenied
 	}
-	if o.BootDelay == nil {
+	if o.BootDelay == nil && o.HostShutdownTimeout == nil {
 		return nil
 	}
 	if !CompatibleIncusVersion(version) {
@@ -109,7 +109,7 @@ func (o InstanceOptions) checkTuningVersion(version string, project map[string]s
 // CheckCreateTuningProject performs a read-only preflight before clone/import
 // publication. The create path repeats it against its own native view.
 func (r Reader) CheckCreateTuningProject(ctx context.Context, options InstanceOptions) error {
-	if options.MemorySwap == nil && options.BootDelay == nil {
+	if options.MemorySwap == nil && options.BootDelay == nil && options.HostShutdownTimeout == nil {
 		return nil
 	}
 	status, _ := r.readConfined(ctx)
