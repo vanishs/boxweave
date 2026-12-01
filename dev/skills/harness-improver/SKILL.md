@@ -21,6 +21,11 @@ to ordinary development or delivery. Use a small, current, bounded review:
    universal rule. Keep incident details in evidence. If changing a stable
    requirement or acceptance gate is needed, identify that as a separate
    decision requiring applicable authority; do not promote it from history.
+   Before proposing a new standing workflow restriction, require concrete
+   evidence of a recurring problem, narrow scope, expected benefit and a
+   separate owner decision. Review its effect on normal owned nested L1/L2
+   build, install and authenticated remote MCP acceptance. Do not treat
+   nesting or remote MCP alone as a reason for a new process gate.
 4. Verify both intended utility and absence of adverse effects on an
    unrelated ordinary task. Check that current authorization, original
    evidence handling and acceptance gates remain intact. Use actual

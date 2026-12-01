@@ -48,7 +48,11 @@ func (s *Store) openTransferDirectory(create bool) (*os.Root, error) {
 	if s == nil || s.execArchiveDir == "" || s.auditReadOnly {
 		return nil, ErrState
 	}
-	p := s.transferDirectory()
+	return openPrivateStageDirectory(s.transferDirectory(), create)
+}
+
+// Shared confined directory primitive; path is controller-derived, not client input.
+func openPrivateStageDirectory(p string, create bool) (*os.Root, error) {
 	if create {
 		e := os.Mkdir(p, 0700)
 		if e != nil && !os.IsExist(e) {
@@ -95,15 +99,22 @@ func (s *Store) openTransferDirectory(create bool) (*os.Root, error) {
 func (s *Store) createTransferStage(id string) (transferStageIdentity, error) {
 	s.transferCleanupMu.Lock()
 	defer s.transferCleanupMu.Unlock()
+	if !validTransferHex(id, 32) {
+		return transferStageIdentity{}, ErrInvalid
+	}
+	root, e := s.openTransferDirectory(true)
+	if e != nil {
+		return transferStageIdentity{}, e
+	}
+	defer root.Close()
+	return createPrivateStage(root, id)
+}
+
+func createPrivateStage(root *os.Root, id string) (transferStageIdentity, error) {
 	var zero transferStageIdentity
 	if !validTransferHex(id, 32) {
 		return zero, ErrInvalid
 	}
-	root, e := s.openTransferDirectory(true)
-	if e != nil {
-		return zero, e
-	}
-	defer root.Close()
 	f, e := root.OpenFile(id, os.O_RDWR|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0600)
 	if e != nil {
 		return zero, e
@@ -137,6 +148,16 @@ func openTransferStage(root *os.Root, id string, expected transferStageIdentity,
 	if !validTransferHex(id, 32) || expected.Device == "" || expected.Inode == "" {
 		return nil, ErrInvalid
 	}
+	// os.Root may resolve an in-root symlink before the final open.
+	// Explicitly require the directory entry itself to be the exact file.
+	before, e := root.Lstat(id)
+	if e != nil {
+		return nil, e
+	}
+	beforeID, e := transferIdentity(before)
+	if e != nil || beforeID != expected {
+		return nil, ErrState
+	}
 	f, e := root.OpenFile(id, flags|syscall.O_NOFOLLOW, 0)
 	if e != nil {
 		return nil, e
@@ -147,7 +168,8 @@ func openTransferStage(root *os.Root, id string, expected transferStageIdentity,
 		return nil, e
 	}
 	identity, e := transferIdentity(info)
-	if e != nil || identity != expected {
+	after, statErr := root.Lstat(id)
+	if e != nil || identity != expected || statErr != nil || !os.SameFile(before, info) || !os.SameFile(after, info) || !after.Mode().IsRegular() {
 		f.Close()
 		return nil, ErrState
 	}

@@ -35,6 +35,9 @@ func (e PreDispatchError) Error() string { return e.Class }
 // before acknowledging it, and never invent a native operation receipt.
 var ErrNoNativeChange = errors.New("native readback proves no change necessary")
 
+// ErrVolumeSyncAck represents a successful synchronous Incus response, not a no-op.
+var ErrVolumeSyncAck = errors.New("native volume synchronous acknowledgement")
+
 // ErrVerifiedExecCommitted is an internal verifier control result returned
 // ONLY after FinalizeVerifiedExec has committed the original verified native
 // Exec exit/output and SUCCEEDED event in one SQLite transaction. Worker
@@ -46,6 +49,7 @@ var ErrVerifiedExecCommitted = errors.New("original native Exec terminal committ
 var ErrVerifiedCreateCommitted = errors.New("original native Create UUID/terminal committed atomically")
 var ErrVerifiedDeleteCommitted = errors.New("original native Delete tombstone/terminal committed atomically")
 var ErrVerifiedForwardCommitted = errors.New("original native Forward terminal committed atomically")
+var ErrVerifiedImageCommitted = errors.New("original native image publication committed atomically")
 
 type Worker struct {
 	Store  *Store
@@ -64,6 +68,21 @@ func (w Worker) Execute(operationID string, effect NativeEffect, verify VerifyEf
 		return
 	}
 	nativeID, err := effect(ctx)
+	if nativeID == "" && errors.Is(err, ErrVolumeSyncAck) {
+		if e := w.Store.RecordVolumeSyncAck(context.Background(), operationID); e != nil {
+			_ = w.Store.Unknown(context.Background(), operationID, "DISPATCHING", "VOLUME_SYNC_ACK_UNVERIFIED")
+			_ = w.Store.Unknown(context.Background(), operationID, "VERIFYING", "VOLUME_SYNC_ACK_UNVERIFIED")
+			return
+		}
+		if verify(ctx) != nil {
+			_ = w.Store.Unknown(context.Background(), operationID, "VERIFYING", "VOLUME_SYNC_POSTCONDITION_UNVERIFIED")
+			return
+		}
+		if w.Store.Verified(context.Background(), operationID) != nil {
+			_ = w.Store.Unknown(context.Background(), operationID, "VERIFYING", "VOLUME_SYNC_FINAL_RECEIPT_UNVERIFIED")
+		}
+		return
+	}
 	if err != nil {
 		// A native Operation ID contradicts even a typed pre-dispatch claim:
 		// the request may have reached Incus. Preserve the original receipt,
@@ -91,7 +110,7 @@ func (w Worker) Execute(operationID string, effect NativeEffect, verify VerifyEf
 		// A native SDK error/timeout cannot prove the request was not dispatched.
 		reason := "NATIVE_OUTCOME_AMBIGUOUS"
 		var partial VerificationUncertain
-		if errors.As(err, &partial) && strings.HasPrefix(partial.Class, "DELETE_DEPENDENCY_") && len(partial.Class) <= 100 && !strings.ContainsAny(partial.Class, "\x00\n\r") {
+		if errors.As(err, &partial) && (strings.HasPrefix(partial.Class, "DELETE_DEPENDENCY_") || strings.HasPrefix(partial.Class, "CLONE_PUBLICATION_")) && len(partial.Class) <= 100 && !strings.ContainsAny(partial.Class, "\x00\n\r") {
 			reason = partial.Class
 		}
 		_ = w.Store.Unknown(context.Background(), operationID, "DISPATCHING", reason)
@@ -121,7 +140,7 @@ func (w Worker) Execute(operationID string, effect NativeEffect, verify VerifyEf
 		if errors.Is(err, ErrVerifiedExecCommitted) ||
 			errors.Is(err, ErrVerifiedCreateCommitted) ||
 			errors.Is(err, ErrVerifiedDeleteCommitted) ||
-			errors.Is(err, ErrVerifiedForwardCommitted) {
+			errors.Is(err, ErrVerifiedForwardCommitted) || errors.Is(err, ErrVerifiedImageCommitted) {
 			// A domain verifier claims to have atomically finalized a native
 			// effect. Confirm the same original receipt before returning;
 			// never call Verified again or manufacture a second terminal event.
@@ -131,10 +150,16 @@ func (w Worker) Execute(operationID string, effect NativeEffect, verify VerifyEf
 				wantAction, reason = "box_create", "ATOMIC_CREATE_TERMINAL_UNVERIFIED"
 			case errors.Is(err, ErrVerifiedDeleteCommitted):
 				wantAction, reason = "box_delete", "ATOMIC_DELETE_TERMINAL_UNVERIFIED"
+			case errors.Is(err, ErrVerifiedImageCommitted):
+				wantAction, reason = "image_publish", "ATOMIC_IMAGE_TERMINAL_UNVERIFIED"
+
 			case errors.Is(err, ErrVerifiedForwardCommitted):
 				wantAction, reason = "port_forward_create", "ATOMIC_FORWARD_TERMINAL_UNVERIFIED"
 			}
 			rec, readErr := w.Store.Get(context.Background(), operationID)
+			if errors.Is(err, ErrVerifiedImageCommitted) && readErr == nil && rec.Action == "image_import" {
+				wantAction = "image_import"
+			}
 			if errors.Is(err, ErrVerifiedForwardCommitted) && readErr == nil {
 				wantAction = rec.Action
 				if wantAction != "port_forward_create" && wantAction != "port_forward_delete" {
@@ -143,7 +168,7 @@ func (w Worker) Execute(operationID string, effect NativeEffect, verify VerifyEf
 			}
 			if readErr == nil && rec.Action == wantAction &&
 				rec.State == "SUCCEEDED" && rec.NativeOperationID == nativeID &&
-				(wantAction == "box_exec" || (rec.BoxUUID != "" && rec.Incarnation != "")) {
+				(wantAction == "box_exec" || (wantAction == "image_import" && rec.BoxUUID == "" && rec.Incarnation == "") || (rec.BoxUUID != "" && rec.Incarnation != "")) {
 				return
 			}
 			_ = w.Store.Unknown(context.Background(), operationID, "VERIFYING", reason)
@@ -164,7 +189,8 @@ func (w Worker) Execute(operationID string, effect NativeEffect, verify VerifyEf
 		}
 		if errors.As(err, &uncertain) {
 			switch uncertain.Class {
-			case "EXEC_NATIVE_RECEIPT_MISSING", "EXEC_NATIVE_OBSERVATION_DEADLINE", "EXEC_NATIVE_READ_UNVERIFIED", "EXEC_NATIVE_IDENTITY_UNVERIFIED", "EXEC_TERMINAL_EVIDENCE_UNVERIFIED", "EXEC_SQLITE_FINALIZATION_UNVERIFIED":
+			case "SCOPED_DELETE_NATIVE_TERMINAL_UNVERIFIED", "SCOPED_DELETE_NATIVE_ABSENCE_UNVERIFIED", "SCOPED_DELETE_ROOT_ACL_UNVERIFIED", "SCOPED_DELETE_TOMBSTONE_UNVERIFIED",
+				"EXEC_NATIVE_RECEIPT_MISSING", "EXEC_NATIVE_OBSERVATION_DEADLINE", "EXEC_NATIVE_READ_UNVERIFIED", "EXEC_NATIVE_IDENTITY_UNVERIFIED", "EXEC_TERMINAL_EVIDENCE_UNVERIFIED", "EXEC_SQLITE_FINALIZATION_UNVERIFIED":
 				reason = uncertain.Class
 			}
 		}

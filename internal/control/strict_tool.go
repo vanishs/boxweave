@@ -13,7 +13,7 @@ import (
 
 // serverContinuityInstructions appears in the official MCP initialize result.
 // Keep the first paragraph independently useful if a client truncates hints.
-const serverContinuityInstructions = "BoxWeave manages only registered Boxes in its configured Incus Project. " +
+const serverContinuityInstructions = "BoxWeave manages only owned Boxes, images, volumes and archives in its configured Incus Project. " +
 	"Mutations are durable asynchronous Operations; a receipt is not completion. " +
 	"Use a distinct idempotency_key (16..128 UTF-8 bytes) per logical mutation, and reuse the same key for exact retries. " +
 	"After interruption, use operation_list and operation_get to check originals before any new effect. " +
@@ -47,12 +47,42 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 	// 'not: {}' matches no JSON value and is the draft-neutral false schema.
 	// The SDK validates it BEFORE decoding or entering any native handler.
 	schema.AdditionalProperties = &jsonschema.Schema{Not: &jsonschema.Schema{}}
-	if tool.Name == "box_create" || tool.Name == "box_update" {
+	if tool.Name == "box_create" || tool.Name == "box_update" || tool.Name == "box_clone" || tool.Name == "box_import" {
 		profile := schema.Properties["lxc.apparmor.profile"]
 		if profile == nil {
 			panic("BH019 AppArmor profile must use exact dotted MCP property")
 		}
 		profile.Enum = []any{"unset", "unchanged", "generated", "unconfined"}
+	}
+	if tool.Name == "box_snapshot_apply" {
+		schema.Properties["action"].Enum = []any{"create", "delete", "restore"}
+	}
+	if tool.Name == "box_backup_apply" {
+		schema.Properties["action"].Enum = []any{"create", "export", "delete"}
+	}
+	if tool.Name == "artifact_read" {
+		schema.Properties["mode"].Enum = []any{"list", "detail", "read"}
+	}
+	if tool.Name == "artifact_apply" {
+		schema.Properties["action"].Enum = []any{"begin", "chunk", "commit", "abort", "delete"}
+	}
+	if tool.Name == "volume_list" {
+		schema.Properties["mode"].Enum = []any{"list", "detail", "attachments", "usage"}
+	}
+	if tool.Name == "volume_apply" {
+		schema.Properties["action"].Enum = []any{"create", "copy", "resize", "attach", "detach", "delete"}
+	}
+	if tool.Name == "image_list" {
+		schema.Properties["mode"].Enum = []any{"catalog", "owned", "detail"}
+	}
+	if tool.Name == "image_apply" {
+		schema.Properties["action"].Enum = []any{"publish", "import", "delete", "alias"}
+	}
+	if tool.Name == "box_log_read" {
+		schema.Properties["mode"].Enum = []any{"list", "instance", "console"}
+	}
+	if tool.Name == "box_get" {
+		schema.Properties["view"].Enum = []any{"metrics", "snapshots", "backups"}
 	}
 	if tool.Name == "box_activity_get" {
 		view := schema.Properties["view"]
@@ -101,8 +131,12 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 		if tool.Name == "operation_recover" {
 			key.MinLength = nil
 		}
-		key.Description = "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent. Omit (or empty for compatibility) for read-only recovery inspect."
+		key.Description = "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent."
+		if tool.Name == "operation_recover" {
+			key.Description += " Omit (or empty for compatibility) for read-only inspect."
+		}
 	}
+	configureUXSchema(tool.Name, schema)
 	configureFileWorkflowSchema(tool.Name, schema)
 	tool.InputSchema = schema
 	if tool.Annotations != nil && !tool.Annotations.ReadOnlyHint {
@@ -131,6 +165,9 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 				return nil, out, admittedToolFailure(receipt.ID)
 			}
 			return nil, out, newToolFailure(tool.Name, e)
+		}
+		if receipt, ok := any(out).(state.Receipt); ok {
+			out = any(withResourceIDs(receipt)).(Out)
 		}
 		return res, out, nil
 	})

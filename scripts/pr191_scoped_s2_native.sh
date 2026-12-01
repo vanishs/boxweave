@@ -170,6 +170,31 @@ grep -Fxq S2_P1_REAL_SDK_HOSTILE_META_AND_SCHEMA_NO_NATIVE_EFFECT=PASS "$work/pr
 grep -Fxq S2_P1_REAL_SDK_LEGACY_TEXT_AND_STRUCTURED_RECEIPT_SAME_ID=PASS "$work/probe.log"
 echo P1B_SCOPED_S2_REDACTION=PASS
 test -z "$(sudo incus list --all-projects -c n -f csv)"
+# P2 uses the exact installed binary and still-empty dedicated project.
+if ! BW_PR204_P2_MCP_ONLY=1 BW_S2_MCP_URL=http://127.0.0.1:18650/mcp BW_S2_ADMIN_TOKEN="$admin" "$probe"; then
+  sudo env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted python3 scripts/pr191_scoped_s2_native.py "$project" "$candidate_sha" failure || :
+  exit 1
+fi
+test -z "$(sudo incus list --all-projects -c n -f csv)"
+
+# P3 research: independent custom filesystem volume under the restricted user.
+CGO_ENABLED=1 go build -trimpath -o "$work/pr204-p3-native-research" ./scripts/pr204_p3_native_research.go
+chmod 0755 "$work/pr204-p3-native-research"
+sudo runuser -u boxweave -- env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted "$work/pr204-p3-native-research" "$project"
+echo PR204_P3_R02_PROBE_EXIT=0
+
+# P3 product acceptance on the exact installed service.
+if ! BW_PR204_P3_MCP_ONLY=1 BW_S2_MCP_URL=http://127.0.0.1:18650/mcp BW_S2_ADMIN_TOKEN="$admin" "$probe"; then
+  sudo env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted python3 scripts/pr191_scoped_s2_native.py "$project" "$candidate_sha" failure || :
+  exit 1
+fi
+test -z "$(sudo incus list --all-projects -c n -f csv)"
+# P4 product snapshot/backup/export candidate witness.
+if ! BW_PR204_P4_MCP_ONLY=1 BW_S2_MCP_URL=http://127.0.0.1:18650/mcp BW_S2_ADMIN_TOKEN="$admin" "$probe"; then
+  sudo env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted python3 scripts/pr191_scoped_s2_native.py "$project" "$candidate_sha" failure || :
+  exit 1
+fi
+test -z "$(sudo incus list --all-projects -c n -f csv)"
 # Retain the original independent same-name native negative. A newly
 # created, empty test Project has no shared NIC and no existing resources.
 foreign_project=bw-s2-foreign-ci-project
@@ -196,3 +221,23 @@ echo P1B_SCOPED_S2_NATIVE_FOREIGN_UNCHANGED=PASS
 sudo env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted python3 scripts/pr191_scoped_s2_native.py "$project" "$candidate_sha" after "$admin_id" "$admin2_id" "$queued" "$foreign" "$runtime"
 # Leave the one-use native negative intact for runner retirement. No
 # administrative deletion to manufacture an empty inventory verdict.
+
+# P2 research is independent of the completed S2 product oracle. The
+# restricted service identity creates only stopped, quarantined lab fixtures
+# on this disposable runner. Record failure without replaying unknown effects.
+CGO_ENABLED=1 go build -trimpath -o "$work/pr204-p2-native-research" ./scripts/pr204_p2_native_research.go
+chmod 0755 "$work/pr204-p2-native-research"
+if sudo runuser -u boxweave -- env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted "$work/pr204-p2-native-research" "$project"; then
+  echo PR204_P2_R02_PROBE_EXIT=0
+else
+  echo PR204_P2_R02_PROBE_EXIT=FAILED
+fi
+
+# P4 native research is independent of the product acceptance oracle.
+CGO_ENABLED=1 go build -trimpath -o "$work/pr204-p4-native-research" ./scripts/pr204_p4_native_research.go
+chmod 0755 "$work/pr204-p4-native-research"
+if sudo runuser -u boxweave -- env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted "$work/pr204-p4-native-research" "$project"; then
+  echo PR204_P4_R02_PROBE_EXIT=0
+else
+  echo PR204_P4_R02_PROBE_EXIT=FAILED
+fi

@@ -101,7 +101,7 @@ func readToolAnnotations() *mcp.ToolAnnotations {
 func (s *Service) registerOperationReadTools(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{
 		Name:        "operation_get",
-		Description: "Read an authorized original Operation by operation_id: durable state, native ID, next_action and typed durable diagnostic plus bounded recovery_navigation (follow original_link/recent_recoveries or next_action; inspect before reconciling); recorded output metadata is not live output availability. Optional wait_ms (0..20000) only polls; it never cancels or retries. UNKNOWN may have dispatched native work: verify read-only post-state or request host review before further effects.",
+		Description: "Read an authorized original Operation by operation_id: durable state, native ID, next_action and typed durable diagnostic plus bounded recovery_navigation (follow original_link/recent_recoveries or next_action; inspect before reconciling); recorded output metadata is not live output availability. Successful creation receipts include explicit resource IDs (historical, not live availability). Optional wait_ms (0..20000) only polls; it never cancels or retries. UNKNOWN may have dispatched native work: verify read-only post-state or request host review before further effects.",
 		Annotations: readToolAnnotations(),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in operationGetInput) (*mcp.CallToolResult, operationGetResult, error) {
 		principal, err := s.requestPrincipal(req)
@@ -174,7 +174,7 @@ func (s *Service) registerOperationReadTools(server *mcp.Server) {
 			return nil, operationGetResult{}, err
 		}
 		return &mcp.CallToolResult{}, operationGetResult{TrackingID: tracking, TransferProgress: transfer, TransferProgressError: transferErr,
-			Operation: result, Version: s.BuildVersion, Commit: s.BuildCommit, Readiness: readiness, Diagnostic: diagnostic, Recovery: navigation, RecoverySnapshotMatches: matches}, nil
+			Operation: withResourceIDs(result), Version: s.BuildVersion, Commit: s.BuildCommit, Readiness: readiness, Diagnostic: diagnostic, Recovery: navigation, RecoverySnapshotMatches: matches}, nil
 	})
 
 	addStrictTool(server, &mcp.Tool{
@@ -198,6 +198,9 @@ func (s *Service) registerOperationReadTools(server *mcp.Server) {
 		})
 		if err != nil {
 			return nil, operationListResult{}, err
+		}
+		for i := range page.Operations {
+			page.Operations[i] = withResourceIDs(page.Operations[i])
 		}
 		return privateReadReply(ctx, s, principal.TokenID, operationListResult{TrackingID: tracking, Page: page})
 	})

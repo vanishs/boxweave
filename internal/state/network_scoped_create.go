@@ -13,25 +13,32 @@ import (
 // V2 is explicitly distinct from the legacy directly-starting Create.
 // Options are controller-validated typed JSON, never Root native input.
 type ScopedCreateIntent struct {
-	Schema        int             `json:"schema"`
-	Project       string          `json:"project"`
-	Bridge        string          `json:"bridge"`
-	Name          string          `json:"name"`
-	Start         bool            `json:"start"`
-	Internet      bool            `json:"internet"`
-	BootAutostart bool            `json:"boot_autostart"`
-	CPU           int             `json:"cpu"`
-	MemoryMiB     int64           `json:"memory_mib"`
-	DiskGiB       int64           `json:"disk_gib"`
-	Image         string          `json:"image,omitempty"`
-	Nesting       bool            `json:"nesting"`
-	Options       json.RawMessage `json:"instance_options"`
+	Schema           int             `json:"schema"`
+	Project          string          `json:"project"`
+	Bridge           string          `json:"bridge"`
+	Name             string          `json:"name"`
+	Start            bool            `json:"start"`
+	Internet         bool            `json:"internet"`
+	BootAutostart    bool            `json:"boot_autostart"`
+	CPU              int             `json:"cpu"`
+	MemoryMiB        int64           `json:"memory_mib"`
+	DiskGiB          int64           `json:"disk_gib"`
+	Image            string          `json:"image,omitempty"`
+	ImageID          string          `json:"image_id,omitempty"`
+	CloneSourceID    string          `json:"clone_source_id,omitempty"`
+	CloneSourceName  string          `json:"clone_source_name,omitempty"`
+	CloneSnapshotID  string          `json:"clone_snapshot_id,omitempty"`
+	ImportArtifactID string          `json:"import_artifact_id,omitempty"`
+	Nesting          bool            `json:"nesting"`
+	Options          json.RawMessage `json:"instance_options"`
 }
 
 type ScopedCreateOriginalProof struct {
 	OriginalID, NativeID string
 	Intent               ScopedCreateIntent
 	Quarantine           VerifiedCreateBinding
+
+	ImageFingerprint string `json:",omitempty"`
 }
 
 // Read the native Create receipt and exact pre-reserved static tuple in one
@@ -76,6 +83,51 @@ func readScopedCreateOriginalTxPhase(ctx context.Context, tx *sql.Tx, id, projec
 	if err != nil || !active {
 		return zero, ErrRevoked
 	}
+	extra := map[string]bool{}
+	fingerprint := ""
+	if intent.ImageID != "" {
+		if intent.Image != "" || intent.CloneSourceID != "" || intent.CloneSourceName != "" || intent.ImportArtifactID != "" {
+			return zero, ErrResourceLocked
+		}
+		image, e := readOwnedImage(ctx, tx, project, intent.ImageID)
+		if e != nil {
+			return zero, e
+		}
+		fingerprint = image.Fingerprint
+		extra[imageClaim(intent.ImageID)] = true
+	}
+	if intent.CloneSourceID != "" || intent.CloneSourceName != "" {
+		if intent.Image != "" || intent.ImageID != "" || intent.CloneSourceName == intent.Name {
+			return zero, ErrResourceLocked
+		}
+		box, e := readEnvironmentBox(ctx, tx, project, intent.CloneSourceID)
+		if e != nil || box.State != "OWNED" || box.Name != intent.CloneSourceName || box.Incarnation != box.UUID {
+			return zero, ErrResourceLocked
+		}
+		image, e := readOwnedImage(ctx, tx, project, id)
+		if e != nil || image.SourceBoxID != box.UUID || image.SourceSnapshotID != intent.CloneSnapshotID {
+			return zero, ErrResourceLocked
+		}
+		fingerprint = image.Fingerprint
+		extra["box:"+box.Name] = true
+		extra[imageClaim(id)] = true
+	}
+	if intent.ImportArtifactID != "" {
+		if intent.Image != "" || intent.ImageID != "" || intent.CloneSourceID != "" || intent.CloneSourceName != "" {
+			return zero, ErrResourceLocked
+		}
+		obj, e := readArtifact(ctx, tx, project, intent.ImportArtifactID)
+		if e != nil || obj.Kind != "instance_backup" || obj.State != "SEALED" {
+			return zero, ErrResourceLocked
+		}
+		image, e := readOwnedImage(ctx, tx, project, id)
+		if e != nil || image.SourceArtifactID != intent.ImportArtifactID {
+			return zero, ErrResourceLocked
+		}
+		fingerprint = image.Fingerprint
+		extra[artifactClaim(intent.ImportArtifactID)] = true
+		extra[imageClaim(id)] = true
+	}
 	rows, err := tx.QueryContext(ctx, `SELECT resource_key,layer FROM operation_resource_claims WHERE operation_id=?`, id)
 	if err != nil {
 		return zero, err
@@ -93,7 +145,7 @@ func readScopedCreateOriginalTxPhase(ctx context.Context, tx *sql.Tx, id, projec
 			return zero, ErrResourceLocked
 		}
 		seen[key] = true
-		if key == resource {
+		if key == resource || extra[key] {
 			continue
 		}
 		if !strings.HasPrefix(key, prefix) {
@@ -131,20 +183,25 @@ func readScopedCreateOriginalTxPhase(ctx context.Context, tx *sql.Tx, id, projec
 	if err = rows.Err(); err != nil {
 		return zero, err
 	}
-	if len(seen) != 5 || !seen[resource] || !pin.valid() || pin.ACL != peerscope.QuarantineACL {
+	if len(seen) != 5+len(extra) || !seen[resource] || !pin.valid() || pin.ACL != peerscope.QuarantineACL {
 		return zero, ErrResourceLocked
+	}
+	for key := range extra {
+		if !seen[key] {
+			return zero, ErrResourceLocked
+		}
 	}
 	if err = rows.Close(); err != nil {
 		return zero, err
 	}
 	var busy int
-	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM operations WHERE layer=? AND id<>? AND action IN ('box_create','box_delete','box_peer_set','box_update') AND state IN ('DISPATCHING','RUNNING','VERIFYING','UNKNOWN')`, project, id).Scan(&busy); err != nil || busy != 0 {
+	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM operations WHERE layer=? AND id<>? AND action IN ('box_create','box_delete','box_peer_set','box_update','box_rebuild') AND state IN ('DISPATCHING','RUNNING','VERIFYING','UNKNOWN')`, project, id).Scan(&busy); err != nil || busy != 0 {
 		return zero, ErrResourceLocked
 	}
 	if _, err = readScopedTerminalPeerPolicyTx(ctx, tx, project, bridge); err != nil {
 		return zero, ErrResourceLocked
 	}
-	return ScopedCreateOriginalProof{OriginalID: id, NativeID: nativeID, Intent: intent, Quarantine: pin}, nil
+	return ScopedCreateOriginalProof{OriginalID: id, NativeID: nativeID, Intent: intent, Quarantine: pin, ImageFingerprint: fingerprint}, nil
 }
 
 // ReadRootScopedCreateOriginal exposes only an exact original on a protected
@@ -228,7 +285,7 @@ func scopedCreateIntentSchema(ctx context.Context, tx *sql.Tx, id string) (int, 
 }
 
 func scopedCreateAdmissionBarrier(ctx context.Context, tx *sql.Tx, a Admission) error {
-	if a.Action != "box_create" && a.Action != "box_delete" && a.Action != "box_update" && a.Action != "box_peer_set" {
+	if a.Action != "box_create" && a.Action != "box_delete" && a.Action != "box_update" && a.Action != "box_peer_set" && a.Action != "box_rebuild" && a.Action != "volume_attach" && a.Action != "volume_detach" {
 		return nil
 	}
 	if e := admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.action='box_create' AND json_valid(o.safe_intent) AND json_extract(o.safe_intent,'$.schema')=2 AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')`, a.Layer); e != nil {
@@ -250,5 +307,5 @@ func scopedCreateAdmissionBarrier(ctx context.Context, tx *sql.Tx, a Admission) 
 	if capacity.RemainingNewIdentities == 0 {
 		return ErrScopedIdentityCapacity
 	}
-	return admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.action IN ('box_create','box_delete','box_update','box_peer_set') AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')`, a.Layer)
+	return admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.action IN ('box_create','box_delete','box_update','box_peer_set','box_rebuild','volume_attach','volume_detach') AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')`, a.Layer)
 }

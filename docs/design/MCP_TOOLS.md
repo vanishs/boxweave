@@ -1,18 +1,30 @@
 # Public MCP tool catalog — v1
 
-Current v1 source registers 25 public Tools, including Activity and Recovery. This count is checked by the MCP discovery test in internal/control/server_test.go. The installed server's tools/list and build identity are authoritative. See [current source and release status](../INDEX.md). All admitted mutations require reusable idempotency keys and durable original receipts. No new remote Host repair Tool was added by #177 or #178.
+Current v1 source registers 37 public Tools, including Activity and Recovery. This count is checked by the MCP discovery test in internal/control/server_test.go. The installed server's tools/list and build identity are authoritative. See [current source and release status](../INDEX.md). All admitted mutations require reusable idempotency keys and durable original receipts. No new remote Host repair Tool was added by #177 or #178.
 
 **Continuity enhancement to existing Tools, not extra Tools:** [single design](AGENT_OPERATION_CONTINUITY.md) and [TC tests](../verification/CONTINUITY_ACCEPTANCE.md) extend S2 receipts and `operation_list/get/output_get` with authorized optional work/Agent correlation, structured evidence and safe next reads. Authenticated principal and untrusted label must never be confused.
 
 **Git / Task Checkpoint scope:** MCP `tools/list` can expose `box_exec` and the generic `operation_*` Tools. An Agent must choose and call guest `git` commands through `box_exec` (or use its own external terminal), then interpret their output itself. BoxWeave does **not** advertise a Git-specific Tool, auto-detect Git commands, persist parsed Git HEAD/branch/dirty state, or write a Task Checkpoint. [The external client-owned Checkpoint contract](../development/TASK_CHECKPOINT_CONTRACT.md) records derived Git state only when an Agent/workflow explicitly collects and saves it; merely connecting to MCP does not restore such a file.
 
-## Public catalog — 25 tools
+## Public catalog — 37 tools
 
 | Tool | Kind | Contract |
 |---|---|---|
-| `box_create` | Mutation | Create owned Ubuntu-LTS-default agentless Linux Box, configurable CPU/RAM/disk, start=true by default, start=false opt-out, opt-in nesting, readiness check; the Scoped candidate defaults boot.autostart=true and preserves explicit false. |
+| `box_create` | Mutation | Create owned Ubuntu-LTS-default agentless Linux Box (or select an owned image_id), configurable CPU/RAM/disk, start=true by default, start=false opt-out, opt-in nesting, readiness check; the Scoped candidate defaults boot.autostart=true and preserves explicit false. |
+| `volume_list` | Read | List or inspect exact independent custom filesystem volumes, attachments and native usage. |
+| `volume_apply` | Mutation | Create, copy, grow, attach, detach or delete owned independent filesystem volumes. |
+| `image_list` | Read | Scoped local catalog or owned private images, bounded pages and observed availability. |
+| `image_apply` | Mutation | Publish an exact stopped Box or owned snapshot privately, import a sealed portable archive, delete an owned image, or set/clear a controller-local alias. |
+| `box_clone` | Mutation | Copy stopped source or owned snapshot root data via private image into an independently owned Box with fresh network identity. |
+| `box_snapshot_apply` | Mutation | Create/delete owned root snapshots; disk-only restore retains current Box UUID and policy. |
+| `box_backup_apply` | Mutation | Create/delete portable root-only backups or export one as an independently sealed artifact. |
+| `box_import` | Mutation | Import a sealed instance backup as a new independent Box using root-only projection and fresh native identity/policy. |
+| `artifact_read` | Read | List/inspect independent artifacts or read bounded sealed bytes inline as base64 with digest. |
+| `artifact_apply` | Mutation | Begin/chunk/commit/abort/delete independent archive staging with ordered verified ranges and full digest. |
+| `box_rebuild` | Mutation | Replace stopped Box root data from pinned local alias or owned image ID, retaining verified identity and policy. |
 | `box_list` | Read | Paginated owned Box identities and current states. |
-| `box_get` | Read | One exact owned Box's state/readiness/resources and effective directional private-peer grants; optional `detail=true` for a live authenticated management Actor returns native `InstanceFull` (State/Snapshots/Backups, potentially sensitive config) and `observed_at`; requires single-request native extension. |
+| `box_get` | Read | One exact owned Box's state/readiness/resources and effective directional private-peer grants; optional `detail=true` for a live authenticated management Actor returns native `InstanceFull` (State/Snapshots/Backups, potentially sensitive config) and `observed_at`; requires single-request native extension. Optional `view=metrics` returns a scoped point sample without native configuration; `view=snapshots` or `view=backups` lists owned archive children with pagination and observed availability. |
+| `box_log_read` | Read | List bounded native instance log names; read bounded base64 bytes of an exact named instance log or console log. Current-stream offsets, explicit EOF/coverage, no deletion or Exec output. |
 | `box_update` | Mutation | Allowlisted CPU, RAM, safe disk growth, opt-in nesting and per-Box internet toggle only. Never raw Incus configs or disk shrink. |
 | `box_start` | Mutation | Start exact owned Box, verify actual running/readiness. |
 | `box_stop` | Mutation | Stop exact owned Box, verify native state. |
@@ -54,3 +66,11 @@ Native-facing baseline tools map to tagged upstream APIs in [the original 20/20 
 - Repeat the minimal full Agent loop inside a supported nested Box; never build a parent-controller-management API.
 
 See [permanent product boundary](../decisions/PRODUCT_BOUNDARY.md), [detailed tool contracts](MCP_TOOL_CONTRACTS.md), [operation model](OPERATIONS.md), [networking](NETWORK.md) and [Agent loop](../product/DEVELOPMENT_LOOP.md).
+\n
+## MCP usability refinements (PR #204)
+
+Exec accepts 1..64 nonempty arguments, at most 64 KiB UTF-8 bytes per argument and 256 KiB total argv bytes; existing environment limits remain (32 entries, 64-byte keys, 4096-byte values). Timeout is 0 or 1000..900000 ms. The advertised schema includes expressible bounds, while the shared admission/native validator enforces actual byte limits and supplies safe field-specific input errors. Larger programs use existing exclusive guest upload tools.
+
+operation_output_get and box_log_read accept optional format=text or base64. Omission preserves the original base64 wire contract. Text is emitted only for an exact valid UTF-8 byte page (including empty text); invalid or split UTF-8 returns base64 with format_fallback=PAGE_NOT_VALID_UTF8. Offsets, EOF/ended, availability and retention remain byte-based. Format does not apply to log-name listing.
+
+Successful original creation receipts expose explicit box_id, image_id, volume_id, snapshot_id, backup_id or artifact_id as applicable. They identify the historical created resource, not proof of current existence or readiness. Non-successful originals and non-creation actions do not synthesize IDs. The durable operation_id, action, existing box_uuid, ledger and authorization are unchanged. For clone/import, the new Box ID is explicit and the documented intermediate image retains the original Operation ID. No extra Tool or SQLite schema change.

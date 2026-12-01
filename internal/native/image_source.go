@@ -55,7 +55,7 @@ func localImageSource(c incus.InstanceServer, name string) (api.InstanceSource, 
 		return api.InstanceSource{}, false, ErrNativeUnsupported
 	}
 	image, _, err := c.GetImage(alias.Target)
-	if err != nil || image == nil || image.Type != "container" {
+	if err != nil || image == nil || image.Type != "container" || image.Properties[imagePublicationKey] != "" {
 		return api.InstanceSource{}, false, ErrNativeUnsupported
 	}
 	return api.InstanceSource{Type: "image", Fingerprint: image.Fingerprint}, true, nil

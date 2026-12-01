@@ -7,6 +7,8 @@ import (
 
 var (
 	ErrNetworkAddressCapacityExhausted = fmt.Errorf("NETWORK_ADDRESS_CAPACITY_EXHAUSTED: no verified unreserved dual-stack address tuple remains: %w", ErrNativeUnsupported)
+	ErrProjectSnapshotDenied           = fmt.Errorf("PROJECT_SNAPSHOT_DENIED: restricted.snapshots=allow requires host approval: %w", ErrNativeUnsupported)
+	ErrProjectBackupDenied             = fmt.Errorf("PROJECT_BACKUP_DENIED: restricted.backups=allow requires host approval: %w", ErrNativeUnsupported)
 	ErrProjectProxyDenied              = fmt.Errorf("PROJECT_PROXY_DENIED: restricted.devices.proxy=allow requires host approval: %w", ErrNativeUnsupported)
 	ErrProjectNestingDenied            = fmt.Errorf("PROJECT_NESTING_DENIED: restricted.containers.nesting=allow required: %w", ErrNativeUnsupported)
 	ErrProjectInterceptionDenied       = fmt.Errorf("PROJECT_INTERCEPTION_DENIED: restricted.containers.interception=allow requires host approval: %w", ErrNativeUnsupported)
@@ -25,6 +27,8 @@ func CapabilityDenialClass(err error) string {
 	}{
 		{ErrNetworkAddressCapacityExhausted, "NETWORK_ADDRESS_CAPACITY_EXHAUSTED"},
 		{ErrProjectProxyDenied, "PROJECT_PROXY_DENIED"},
+		{ErrProjectSnapshotDenied, "PROJECT_SNAPSHOT_DENIED"},
+		{ErrProjectBackupDenied, "PROJECT_BACKUP_DENIED"},
 		{ErrProjectNestingDenied, "PROJECT_NESTING_DENIED"},
 		{ErrProjectInterceptionDenied, "PROJECT_INTERCEPTION_DENIED"},
 		{ErrProjectLowlevelDenied, "PROJECT_LOWLEVEL_DENIED"},
@@ -45,7 +49,7 @@ func CapabilityDenialClass(err error) string {
 func ProjectPermissions(config map[string]string) map[string]string {
 	out := map[string]string{}
 	for _, key := range []string{
-		"restricted.devices.proxy", "restricted.containers.nesting",
+		"restricted.devices.proxy", "restricted.containers.nesting", "restricted.snapshots", "restricted.backups",
 		"restricted.containers.interception", "restricted.containers.lowlevel",
 		"restricted.containers.privilege", "restricted.devices.disk",
 		"restricted.devices.gpu", "restricted.devices.nic",

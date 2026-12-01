@@ -39,8 +39,8 @@ func TestS3ThreeFileToolsAndPreNativeDeniedPaths(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(list.Tools) != 25 {
-				t.Fatalf("expected 25 registered tools, got %d", len(list.Tools))
+			if len(list.Tools) != 37 {
+				t.Fatalf("expected 32 registered tools, got %d", len(list.Tools))
 			}
 			files := map[string]bool{
 				"box_file_list": true, "box_file_read": true, "box_file_apply": false, "box_file_search": true, "box_file_transfer": false,

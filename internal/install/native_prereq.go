@@ -256,6 +256,12 @@ func NativePrerequisites(ctx context.Context, project string) (NativePrereqRepor
 	if err == nil && p != nil {
 		observe("project", p, projectTag)
 		r.ProjectPermissions = native.ProjectPermissions(p.Config)
+		if p.Config["restricted.snapshots"] != "allow" {
+			r.Warnings = append(r.Warnings, "PROJECT_SNAPSHOT_DENIED: snapshot unavailable until the host operator approves the owned Project capability.")
+		}
+		if p.Config["restricted.backups"] != "allow" {
+			r.Warnings = append(r.Warnings, "PROJECT_BACKUP_DENIED: backup unavailable until the host operator approves the owned Project capability.")
+		}
 		if p.Config["restricted.devices.proxy"] != "allow" {
 			r.Warnings = append(r.Warnings, "PROJECT_PROXY_DENIED: native Forward unavailable until the host operator explicitly approves the owned Project proxy permission.")
 		}

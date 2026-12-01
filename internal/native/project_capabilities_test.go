@@ -10,7 +10,7 @@ import (
 func TestProjectCapabilityReportAndRefusals(t *testing.T) {
 	c := api.ConfigMap{"restricted": "true", "restricted.devices.proxy": "block", "restricted.devices.disk": "managed", "user.secret": "not-reported"}
 	p := ProjectPermissions(c)
-	if len(p) != 8 || p["restricted.devices.proxy"] != "block" || p["restricted.devices.disk"] != "managed" || p["restricted.containers.interception"] != "unset" || p["user.secret"] != "" {
+	if len(p) != 10 || p["restricted.snapshots"] != "unset" || p["restricted.backups"] != "unset" || p["restricted.devices.proxy"] != "block" || p["restricted.devices.disk"] != "managed" || p["restricted.containers.interception"] != "unset" || p["user.secret"] != "" {
 		t.Fatalf("unexpected closed permission report: %v", p)
 	}
 	for _, val := range []string{"", "block", "other"} {

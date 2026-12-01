@@ -44,6 +44,7 @@ type InstanceAction struct {
 	MemoryMiB   int64
 	DiskGiB     int64
 	Image       string
+	OwnedImage  *OwnedImageIdentity // Internal, from the durable owned-image ledger only.
 	Nesting     bool
 	Internet    bool
 	Options     InstanceOptions
@@ -363,9 +364,21 @@ func (r Reader) create(ctx context.Context, a InstanceAction, reserve ReserveCre
 	}
 	// An empty image means: reuse an operator-managed local default if
 	// present; otherwise use the official Incus image catalog at Create time.
-	source, err := resolveInstanceImage(c, a.Image)
-	if err != nil {
-		return "", err
+	var source api.InstanceSource
+	if a.OwnedImage != nil {
+		if a.Image != "" {
+			return "", ErrNativeUnsupported
+		}
+		image, e := resolveOwnedImage(c, r.Project, *a.OwnedImage)
+		if e != nil {
+			return "", e
+		}
+		source = api.InstanceSource{Type: "image", Fingerprint: image.Fingerprint}
+	} else {
+		source, err = resolveInstanceImage(c, a.Image)
+		if err != nil {
+			return "", err
+		}
 	}
 	if _, _, err := c.GetInstance(a.Name); err == nil {
 		return "", ErrNotOwned
@@ -699,7 +712,7 @@ func (r Reader) DeleteBox(ctx context.Context, name, uuid string) (string, error
 		return "", ErrNativeDependents
 	}
 	for _, d := range fresh.ExpandedDevices {
-		if d["type"] == "proxy" {
+		if d["type"] == "proxy" || (d["type"] == "disk" && d["dependent"] == "true") {
 			return "", ErrNativeDependents
 		}
 	}
@@ -740,26 +753,8 @@ func (r Reader) Exec(ctx context.Context, name, uuid string, spec ExecSpec) (str
 	if inst.Status != "Running" && inst.Status != "Ready" {
 		return "", ErrNativeUnsupported
 	}
-	if len(spec.Argv) == 0 || len(spec.Argv) > 64 {
+	if field, _ := ExecInputIssue(spec); field != "" {
 		return "", ErrNativeUnsupported
-	}
-	for _, a := range spec.Argv {
-		if a == "" || len(a) > 4096 || strings.ContainsRune(a, 0) {
-			return "", ErrNativeUnsupported
-		}
-	}
-	if spec.Cwd != "" && (!strings.HasPrefix(spec.Cwd, "/") ||
-		len(spec.Cwd) > 256 || strings.Contains(spec.Cwd, "..")) {
-		return "", ErrNativeUnsupported
-	}
-	if len(spec.Environment) > 32 {
-		return "", ErrNativeUnsupported
-	}
-	for k, v := range spec.Environment {
-		if len(k) > 64 || len(v) > 4096 || strings.ContainsAny(k, "=\x00\n\r") ||
-			strings.ContainsRune(v, 0) {
-			return "", ErrNativeUnsupported
-		}
 	}
 	argv, err := boundedGuestCommand(spec)
 	if err != nil {

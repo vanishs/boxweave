@@ -86,7 +86,7 @@ type Result struct {
 // legacy RELEASED audit row. Preserve the row as history but report the
 // retained protection and require explicit review; never infer settlement.
 func protectedNetworkRecovery(t state.RecoveryTarget) bool {
-	return t.ScopedLifecycle || t.DependentDelete || (t.Action == "box_create" && (t.CreatePinStaged || t.CreatePinRequired)) || t.Action == "box_peer_set" || t.Action == "port_forward_create" || t.Action == "port_forward_delete"
+	return state.IsVolumeAction(t.Action) || state.IsEnvironmentRecoveryAction(t.Action) || t.ScopedLifecycle || t.DependentDelete || (t.Action == "box_create" && (t.CreatePinStaged || t.CreatePinRequired)) || t.Action == "box_peer_set" || t.Action == "port_forward_create" || t.Action == "port_forward_delete"
 }
 func base(t state.RecoveryTarget, stream string) View {
 	v := View{OriginalID: t.ID, OriginalAction: t.Action, OriginalState: t.State, BoxID: t.UUID, Incarnation: t.Incarnation, OriginalNativeID: t.NativeID, ClaimProtection: "NOT_UNKNOWN", NativeObservation: "NOT_CHECKED", EvidenceSource: "SQLITE_DURABLE", GCStream: stream}
@@ -261,6 +261,12 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 			return finish(state.RecoveryBlocked, "NETWORK_LEGACY_RELEASE_REVIEW_REQUIRED")
 		}
 		return finish(state.RecoveryNotNeeded, "ORIGINAL_ALREADY_REVIEWED_RELEASED")
+	}
+	if state.IsVolumeAction(t.Action) {
+		return s.observeVolumeRecovery(ctx, t, v)
+	}
+	if state.IsEnvironmentRecoveryAction(t.Action) {
+		return s.observeEnvironmentRecovery(ctx, t, v)
 	}
 	if t.ScopedLifecycle {
 		return s.observeScopedLifecycle(ctx, t, v)

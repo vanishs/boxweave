@@ -23,6 +23,8 @@ type RecoveryTarget struct {
 	ScopedPeer, ScopedLifecycle                                            bool
 	LifecycleBinding                                                       VerifiedCreateBinding
 	LifecyclePinStatus                                                     string
+	Environment                                                            EnvironmentRecoveryEvidence
+	Volume                                                                 VolumeRecoveryEvidence
 }
 
 func readRecoveryTarget(ctx context.Context, q credentialRowQuery, layer, id string) (RecoveryTarget, error) {
@@ -81,10 +83,30 @@ func readRecoveryTarget(ctx context.Context, q credentialRowQuery, layer, id str
 			return t, e
 		}
 	}
-	if t.State == "UNKNOWN" && t.OwnedState == "OWNED" && (t.Action == "box_start" || t.Action == "box_stop" || t.Action == "box_update") {
+	if t.State == "UNKNOWN" && t.OwnedState == "OWNED" && (t.Action == "box_start" || t.Action == "box_stop" || t.Action == "box_update" || t.Action == "box_rebuild") {
 		t.LifecycleBinding, t.LifecyclePinStatus, e = readLifecycleRecoveryPin(ctx, q, t)
 		if e != nil {
 			return t, e
+		}
+	}
+	if t.State == "UNKNOWN" && IsEnvironmentRecoveryAction(t.Action) {
+		t.Environment, e = readEnvironmentRecoveryEvidence(ctx, q, t)
+		if e != nil {
+			return t, e
+		}
+	}
+	if t.State == "UNKNOWN" && IsVolumeAction(t.Action) {
+		t.Volume, e = readVolumeRecoveryEvidence(ctx, q, t)
+		if e != nil {
+			return t, e
+		}
+		if t.Action == "volume_attach" || t.Action == "volume_detach" {
+			boxTarget := t
+			boxTarget.Resource = "box:" + t.Name
+			t.LifecycleBinding, t.LifecyclePinStatus, e = readLifecycleRecoveryPin(ctx, q, boxTarget)
+			if e != nil {
+				return t, e
+			}
 		}
 	}
 	return t, nil
@@ -119,6 +141,9 @@ type RecoveryProof struct {
 	ScopedLifecycle                           ScopedLifecycleRecoveryProof
 	CreateBinding                             VerifiedCreateBinding
 	LifecycleBinding                          VerifiedCreateBinding
+	Environment                               EnvironmentRecoveryEvidence
+	Volume                                    VolumeRecoveryEvidence
+	VolumeCreatedAt                           string
 }
 
 const (
@@ -318,6 +343,16 @@ func (s *Store) CommitScopedRecovery(ctx context.Context, r RecoveryRequest, t R
 		}
 		e = finalizeScopedPeerOriginalTx(ctx, tx, p.ScopedPeer)
 		if e != nil {
+			return RecoveryRecord{}, e
+		}
+		outcome, success = "SETTLED", true
+	} else if p.Kind == RecoverySettle && IsVolumeAction(t.Action) {
+		if e = finishVolumeRecoveryTx(ctx, tx, t, p, r.Stream, now); e != nil {
+			return RecoveryRecord{}, e
+		}
+		outcome, success = "SETTLED", true
+	} else if p.Kind == RecoverySettle && IsEnvironmentRecoveryAction(t.Action) {
+		if e = finishEnvironmentRecoveryTx(ctx, tx, t, p, r.Stream, now); e != nil {
 			return RecoveryRecord{}, e
 		}
 		outcome, success = "SETTLED", true

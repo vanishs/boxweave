@@ -23,6 +23,10 @@ Physical host: BoxWeave L0
           owns Box C ...
 ```
 
+## Normal development deployment
+
+BoxWeave-on-BoxWeave is a core development and acceptance route. An authorized nested lab can run candidate L1/L2 installations and independently authenticated MCP endpoints. If the owner requests remote-client acceptance, a supported authenticated temporary tunnel to the specific test endpoint (for example a Quick Tunnel) is a normal lab deployment option, not a new product orchestration feature or an extra BDH phase. Keep each layer's credentials and managed resources separate, verify actual reachability and authorization, and do not change the physical parent or grant access to its native socket. Actual platform approvals, native capability limits and network protections still apply. Earlier failed or limited tests below describe their original evidence, not a new blanket prohibition on nested development.
+
 ## Local-only responsibilities
 
 1. **Each layer manages only its own directly owned Boxes.** L0 manages Box A; L1 manages Box B; L2 manages Box C. No layer discovers, inventories, coordinates, upgrades, migrates, backs up, or manages the **inner BoxWeave controller** or any of its child Boxes as a special hierarchy.

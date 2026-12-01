@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/lxc/incus/v7/shared/api"
@@ -34,17 +33,21 @@ type mutationBase struct {
 
 type createBoxInput struct {
 	native.InstanceOptions
-	IdempotencyKey string `json:"idempotency_key"`
-	Name           string `json:"name"`
-	CPU            int    `json:"cpu,omitempty"`
-	MemoryMiB      int64  `json:"memory_mib,omitempty"`
-	DiskGiB        int64  `json:"disk_gib,omitempty"`
-	Image          string `json:"image,omitempty"`
-	Start          *bool  `json:"start,omitempty"`
-	Nesting        bool   `json:"security.nesting,omitempty" jsonschema:"Incus nesting; independent of LXC AppArmor generated-profile nesting. Does not automatically authorize safe recursive Incus."`
-	Internet       *bool  `json:"internet,omitempty"`
-	WorkRef        string `json:"work_ref,omitempty"`
-	AgentRef       string `json:"agent_ref,omitempty"`
+	IdempotencyKey   string `json:"idempotency_key"`
+	Name             string `json:"name"`
+	CPU              int    `json:"cpu,omitempty"`
+	MemoryMiB        int64  `json:"memory_mib,omitempty"`
+	DiskGiB          int64  `json:"disk_gib,omitempty"`
+	Image            string `json:"image,omitempty"`
+	ImageID          string `json:"image_id,omitempty"`
+	cloneSourceID    string
+	cloneSnapshotID  string
+	importArtifactID string
+	Start            *bool  `json:"start,omitempty"`
+	Nesting          bool   `json:"security.nesting,omitempty" jsonschema:"Incus nesting; independent of LXC AppArmor generated-profile nesting. Does not automatically authorize safe recursive Incus."`
+	Internet         *bool  `json:"internet,omitempty"`
+	WorkRef          string `json:"work_ref,omitempty"`
+	AgentRef         string `json:"agent_ref,omitempty"`
 }
 
 type boxIdentityInput struct {
@@ -63,16 +66,22 @@ type listBoxesResult struct {
 }
 
 type getBoxInput struct {
+	Cursor string `json:"cursor,omitempty"`
+	Limit  int    `json:"limit,omitempty"`
 	BoxID  string `json:"box_id"`
+	View   string `json:"view,omitempty" jsonschema:"metrics: scoped point sample; snapshots/backups: paginated managed root archive children. Omit for basic state."`
 	Detail bool   `json:"detail,omitempty" jsonschema:"Set true to include runtime State, Snapshots, and Backups; otherwise return basic instance information."`
 }
 
 type getBoxResult struct {
-	TrackingID   string            `json:"tracking_id"`
-	Box          native.BoxState   `json:"box"`
-	InstanceFull map[string]any    `json:"instance_full,omitempty"`
-	ObservedAt   *time.Time        `json:"observed_at,omitempty"`
-	Attention    attentionSnapshot `json:"attention"`
+	ArchiveChildren []archiveChildView `json:"archive_children,omitempty"`
+	NextCursor      string             `json:"next_cursor,omitempty"`
+	TrackingID      string             `json:"tracking_id"`
+	Box             native.BoxState    `json:"box"`
+	InstanceFull    map[string]any     `json:"instance_full,omitempty"`
+	Metrics         map[string]any     `json:"metrics,omitempty"`
+	ObservedAt      *time.Time         `json:"observed_at,omitempty"`
+	Attention       attentionSnapshot  `json:"attention"`
 }
 
 type operateBoxInput struct {
@@ -222,6 +231,9 @@ func (s *Service) worker() state.Worker {
 func preflightNative(err error) error {
 	if err == nil {
 		return nil
+	}
+	if class := native.ArchiveDenialClass(err); class != "" {
+		return state.PreDispatchError{Class: class}
 	}
 	if class := native.CapabilityDenialClass(err); class != "" {
 		return state.PreDispatchError{Class: class}
@@ -405,31 +417,7 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 		Description: "Admit creation of one owned container with typed Incus/LXC options; omitted booleans preserve defaults. Returns an asynchronous Operation, not guest readiness. Never disable host AppArmor; nested Incus requires independently verified Project/AppArmor/UID/GID constraints.",
 		Annotations: mutationAnnotations(true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in createBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
-			if !validBoxName.MatchString(in.Name) || !native.ValidImageChoice(in.Image) {
-				return nil, state.Receipt{}, state.ErrInvalid
-			}
-			if in.CPU == 0 {
-				in.CPU = 1
-			}
-			if in.MemoryMiB == 0 {
-				in.MemoryMiB = 1024
-			}
-			if in.DiskGiB == 0 {
-				in.DiskGiB = 10
-			}
-			if in.CPU < 1 || in.CPU > 64 || in.MemoryMiB < 128 || in.MemoryMiB > 262144 ||
-				in.DiskGiB < 2 || in.DiskGiB > 2048 {
-				return nil, state.Receipt{}, state.ErrInvalid
-			}
-			start := true
-			if in.Start != nil {
-				start = *in.Start
-			}
-			internet := true
-			if in.Internet != nil {
-				internet = *in.Internet
-			}
-			return s.admitScopedCreate(ctx, req, in, start, internet)
+			return s.createEnvironmentBox(ctx, req, in, false)
 		})
 
 	addStrictTool(server, &mcp.Tool{Name: "box_list",
@@ -460,15 +448,21 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 		})
 
 	addStrictTool(server, &mcp.Tool{Name: "box_get",
-		Description: "Get exact locally owned Box UUID and independently observed native state; native Running is not guest readiness. attention lists bounded SQLite-visible blockers/dependencies, independent of live native state. Optional detail=true returns native InstanceFull including potentially sensitive configuration, State, Snapshots and Backups. A missing or foreign UUID returns BOX_NOT_FOUND_OR_NOT_OWNED without revealing another Project.",
+		Description: "Get exact locally owned Box UUID and independently observed native state; native Running is not guest readiness. attention lists bounded SQLite-visible blockers/dependencies, independent of live native state. Optional view=metrics returns bounded counters; view=snapshots or backups lists managed root archive children (cursor/limit); views and detail=true are mutually exclusive. Optional detail=true returns native InstanceFull including potentially sensitive configuration, State, Snapshots and Backups. A missing or foreign UUID returns BOX_NOT_FOUND_OR_NOT_OWNED without revealing another Project.",
 		Annotations: readToolAnnotations()},
 		func(ctx context.Context, req *mcp.CallToolRequest, in getBoxInput) (*mcp.CallToolResult, getBoxResult, error) {
 			principal, err := s.requestPrincipal(req)
 			if err != nil {
 				return nil, getBoxResult{}, err
 			}
-			if in.Detail {
-				return s.readDetailedBox(ctx, req, principal, in.BoxID)
+			if in.View == "snapshots" || in.View == "backups" {
+				return s.readArchiveChildren(ctx, req, principal, in)
+			}
+			if in.Cursor != "" || in.Limit != 0 || (in.View != "" && (in.View != "metrics" || in.Detail)) {
+				return nil, getBoxResult{}, state.ErrInvalid
+			}
+			if in.Detail || in.View == "metrics" {
+				return s.readDetailedBox(ctx, req, principal, in.BoxID, in.View == "metrics")
 			}
 			box, err := s.readOwned(ctx, req, in.BoxID)
 			if err != nil {
@@ -575,21 +569,14 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 		s.operateBoxDelete)
 
 	addStrictTool(server, &mcp.Tool{Name: "box_exec",
-		Description: "Execute a nonempty argv array asynchronously INSIDE an exact owned guest with typed guest UID/GID; read original stdout/stderr and observed exit_code via operation_output_get. Operation SUCCEEDED is not proof of guest exit 0.",
+		Description: "Execute argv asynchronously INSIDE an exact owned guest, default UID/GID 0. 1..64 args, 64 KiB per arg, 256 KiB total argv; timeout_ms=0 or 1000..900000. For larger scripts upload a file. Poll operation_get for exit evidence; operation_output_get(format=text) reads stdout/stderr. Operation SUCCEEDED is not proof of guest exit 0.",
 		Annotations: mutationAnnotations(true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in execBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
 			if _, err := s.requestPrincipal(req); err != nil {
 				return nil, state.Receipt{}, err
 			}
-			if len(in.Argv) == 0 || len(in.Argv) > 64 ||
-				(in.TimeoutMS != 0 && (in.TimeoutMS < 1000 || in.TimeoutMS > 900000)) ||
-				len(in.Environment) > 32 {
-				return nil, state.Receipt{}, state.ErrInvalid
-			}
-			for _, arg := range in.Argv {
-				if arg == "" || len(arg) > 4096 || strings.ContainsRune(arg, 0) {
-					return nil, state.Receipt{}, state.ErrInvalid
-				}
+			if f, reason := native.ExecInputIssue(execSpec(in)); f != "" {
+				return nil, state.Receipt{}, inputFieldFailure(f, reason)
 			}
 			canonical, _ := json.Marshal(struct {
 				Argv []string          `json:"argv"`
@@ -616,8 +603,7 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 			if err != nil {
 				return nil, state.Receipt{}, err
 			}
-			spec := native.ExecSpec{Argv: in.Argv, Cwd: in.Cwd, UID: in.GuestUID,
-				GID: in.GuestGID, Environment: in.Environment, TimeoutMS: in.TimeoutMS}
+			spec := execSpec(in)
 			r, err := s.admitNative(ctx, req, "box_exec", in.IdempotencyKey, box.UUID, box.Incarnation,
 				"box:"+box.Name, in.WorkRef, in.AgentRef, intent)
 			if err != nil {
@@ -784,10 +770,10 @@ func (s *Service) operateBoxDelete(ctx context.Context, req *mcp.CallToolRequest
 	}
 	verify := func(ctx context.Context) error {
 		if err := nativeDone(ctx, s.Native, nativeID); err != nil {
-			return err
+			return state.VerificationUncertain{Class: "SCOPED_DELETE_NATIVE_TERMINAL_UNVERIFIED"}
 		}
 		if err := s.Native.ConfirmDeleteAbsence(ctx, box.Name); err != nil {
-			return err
+			return state.VerificationUncertain{Class: "SCOPED_DELETE_NATIVE_ABSENCE_UNVERIFIED"}
 		}
 		return s.finalizeScopedDelete(ctx, r.ID, box, nativeID)
 	}
@@ -805,4 +791,32 @@ func (s *Service) finalizeScopedDelete(ctx context.Context, originalID string, b
 		return state.VerificationUncertain{Class: "SCOPED_DELETE_TOMBSTONE_UNVERIFIED"}
 	}
 	return state.ErrVerifiedDeleteCommitted
+}
+
+func (s *Service) createEnvironmentBox(ctx context.Context, req *mcp.CallToolRequest, in createBoxInput, clone bool) (*mcp.CallToolResult, state.Receipt, error) {
+	if !validBoxName.MatchString(in.Name) || !native.ValidImageChoice(in.Image) ||
+		(in.Image != "" && in.ImageID != "") || (clone && (in.Image != "" || in.ImageID != "" || in.cloneSourceID == "")) || (in.importArtifactID != "" && (clone || in.Image != "" || in.ImageID != "" || in.cloneSourceID != "")) {
+		return nil, state.Receipt{}, state.ErrInvalid
+	}
+	if in.CPU == 0 {
+		in.CPU = 1
+	}
+	if in.MemoryMiB == 0 {
+		in.MemoryMiB = 1024
+	}
+	if in.DiskGiB == 0 {
+		in.DiskGiB = 10
+	}
+	if in.CPU < 1 || in.CPU > 64 || in.MemoryMiB < 128 || in.MemoryMiB > 262144 ||
+		in.DiskGiB < 2 || in.DiskGiB > 2048 {
+		return nil, state.Receipt{}, state.ErrInvalid
+	}
+	start, internet := true, !clone && in.importArtifactID == ""
+	if in.Start != nil {
+		start = *in.Start
+	}
+	if in.Internet != nil {
+		internet = *in.Internet
+	}
+	return s.admitScopedCreate(ctx, req, in, start, internet)
 }

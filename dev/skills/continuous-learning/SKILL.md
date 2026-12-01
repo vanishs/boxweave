@@ -21,3 +21,7 @@ Record a bounded proposed benefit and test only if reusable value is
 supported. Use the existing history and links instead of duplicating the
 incident in active rules or product contracts. Review applicability on
 demand; no automatic execution, promotion or self-assigned follow-up.
+Do not convert a historical incident into a standing rule against normal
+owned nested development or authorized remote MCP testing. A new workflow
+restriction is a separate evidence-based owner decision under AGENTS.md;
+actual product and platform protections remain applicable.

@@ -5,11 +5,15 @@
 package main
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -396,7 +400,7 @@ func hostileTypedToolMatrix(ctx context.Context, admin *mcp.ClientSession) {
 	// argument object for every public tool, not silently ignore an
 	// unsupported native Project or root-pool selection.
 	list, err := admin.ListTools(ctx, nil)
-	check(err == nil && len(list.Tools) == 25, "strict schema discovery unavailable")
+	check(err == nil && len(list.Tools) == 37, "strict schema discovery unavailable")
 	for _, tool := range list.Tools {
 		schema, marshalErr := json.Marshal(tool.InputSchema)
 		check(marshalErr == nil && bytes.Contains(schema, []byte("\"additionalProperties\":false")),
@@ -461,7 +465,7 @@ func verifyToolCatalog(ctx context.Context, admin *mcp.ClientSession) {
 		panic(err)
 	}
 	expected := map[string]bool{
-		"host_status": true, "box_create": true, "box_list": true, "box_get": true,
+		"host_status": true, "box_create": true, "box_list": true, "box_get": true, "box_log_read": true, "image_list": true, "volume_list": true, "image_apply": true, "box_clone": true, "box_rebuild": true, "volume_apply": true, "artifact_read": true, "artifact_apply": true, "box_snapshot_apply": true, "box_backup_apply": true, "box_import": true,
 		"box_update": true, "box_start": true, "box_stop": true, "box_delete": true,
 		"box_exec": true, "operation_get": true, "operation_list": true,
 		"operation_output_get": true, "operation_cancel": true, "operation_recover": true,
@@ -469,7 +473,7 @@ func verifyToolCatalog(ctx context.Context, admin *mcp.ClientSession) {
 		"box_peer_set": true, "box_activity_get": true,
 		"port_forward_list": true, "port_forward_create": true, "port_forward_delete": true, "box_wait_ready": true,
 	}
-	check(len(inv.Tools) == len(expected), "exact 25 public MCP Tools including Activity and native forwards discovery")
+	check(len(inv.Tools) == len(expected), "exact 32 public MCP Tools including Activity and native forwards discovery")
 	seenTools := map[string]bool{}
 	for _, t := range inv.Tools {
 		check(expected[t.Name] && !seenTools[t.Name], "unexpected or duplicate Tool "+t.Name)
@@ -477,7 +481,7 @@ func verifyToolCatalog(ctx context.Context, admin *mcp.ClientSession) {
 		// A real SDK ListTools over HTTP must advertise safety/caching
 		// annotations, not just tool names in local registration code.
 		read := map[string]bool{
-			"host_status": true, "box_list": true, "box_get": true,
+			"host_status": true, "box_list": true, "box_get": true, "box_log_read": true, "image_list": true, "volume_list": true, "artifact_read": true,
 			"operation_get": true, "operation_list": true, "box_activity_get": true,
 			"operation_output_get": true, "box_file_list": true,
 			"box_file_read": true, "box_file_search": true, "port_forward_list": true,
@@ -494,6 +498,69 @@ func verifyToolCatalog(ctx context.Context, admin *mcp.ClientSession) {
 	}
 	fmt.Println("S2_NATIVE_MCP_DISCOVERY_24_OF_24=PASS")
 	fmt.Println("S2_NATIVE_MCP_TOOL_ANNOTATIONS_ACTUALLY_ADVERTISED=PASS")
+}
+
+// P1 checks the real installed MCP -> exact native read path, not the SDK
+// fixture alone. Empty console data is valid; do not claim a missing log.
+func verifyObservability(ctx context.Context, admin *mcp.ClientSession, uuid string, running bool) {
+	result := call(ctx, admin, "box_get", map[string]any{"box_id": uuid, "view": "metrics"})
+	metrics := child(result, "metrics")
+	check(field(child(result, "box"), "box_id") == uuid && field(result, "observed_at") != "" &&
+		field(metrics, "source") == "INCUS_INSTANCE_FULL" && field(metrics, "kind") == "POINT_SAMPLE" &&
+		result["instance_full"] == nil, "P1 metrics scope or observation mismatch")
+	if running {
+		check(field(metrics, "state") == "Running" && child(metrics, "cpu") != nil &&
+			child(metrics, "memory") != nil && metrics["processes"] != nil, "P1 running metrics missing")
+	} else {
+		check(metrics["cpu"] == nil && metrics["memory"] == nil && metrics["processes"] == nil,
+			"P1 stopped state invented runtime counters")
+	}
+	list := call(ctx, admin, "box_log_read", map[string]any{"box_id": uuid, "mode": "list", "limit": 128})
+	logs := child(list, "log")
+	check(field(list, "box_id") == uuid && field(logs, "mode") == "list" &&
+		field(logs, "observed_at") != "", "P1 log listing lacks exact identity")
+	names, _ := logs["names"].([]any)
+	if running {
+		check(len(names) > 0, "P1 running fixture did not expose any named native instance log")
+	}
+	readPage := func(mode, name string) {
+		args := map[string]any{"box_id": uuid, "mode": mode, "limit": 128}
+		if name != "" {
+			args["log_name"] = name
+		}
+		out := call(ctx, admin, "box_log_read", args)
+		page := child(out, "log")
+		data, err := base64.StdEncoding.DecodeString(field(page, "content_base64"))
+		check(err == nil && field(out, "box_id") == uuid && field(page, "mode") == mode &&
+			len(data) <= 128 && page["bytes"] == float64(len(data)) &&
+			page["next_offset"] == float64(len(data)) && field(page, "consistency") == "LIVE_MAY_ROTATE" &&
+			field(page, "observed_at") != "", "P1 log page scope or bounds mismatch")
+		if page["eof"] == false {
+			args["offset"] = len(data)
+			next := child(call(ctx, admin, "box_log_read", args), "log")
+			check(next["offset"] == float64(len(data)), "P1 next log offset mismatch")
+		}
+	}
+	if len(names) > 0 {
+		name, ok := names[0].(string)
+		check(ok && name != "", "P1 native log name invalid")
+		readPage("instance", name)
+	}
+	readPage("console", "")
+	for _, sample := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"box_log_read", map[string]any{"box_id": "00000000-0000-4000-8000-000000000204", "mode": "list"}},
+		{"box_log_read", map[string]any{"box_id": uuid, "mode": "instance", "log_name": "../lxc.log"}},
+		{"box_log_read", map[string]any{"box_id": uuid, "mode": "console", "limit": 65537}},
+		{"box_get", map[string]any{"box_id": uuid, "view": "metrics", "detail": true}},
+		{"box_get", map[string]any{"box_id": "00000000-0000-4000-8000-000000000204", "view": "metrics"}},
+	} {
+		res, err := admin.CallTool(ctx, &mcp.CallToolParams{Name: sample.tool, Arguments: sample.args})
+		check(err != nil || res != nil && res.IsError, "P1 invalid or unauthorized observation accepted")
+	}
+	fmt.Printf("PR204_P1_NATIVE_OBSERVABILITY=PASS running=%t uuid=%s names=%d\n", running, uuid, len(names))
 }
 
 func verifyExecOutputs(ctx context.Context, admin *mcp.ClientSession, url, token, uuid string) *mcp.ClientSession {
@@ -728,10 +795,12 @@ func installedExecOutputOnly() {
 	uuid := field(wait(ctx, admin, id(created)), "box_uuid")
 	check(uuid != "", "missing exact created UUID")
 	admin = verifyExecOutputs(ctx, admin, url, token, uuid)
+	verifyObservability(ctx, admin, uuid, true)
 	defer admin.Close()
 	stopped := call(ctx, admin, "box_stop", map[string]any{
 		"box_id": uuid, "idempotency_key": "pr191-sdk-output-stop-01"})
 	wait(ctx, admin, id(stopped))
+	verifyObservability(ctx, admin, uuid, false)
 	deleted := call(ctx, admin, "box_delete", map[string]any{
 		"box_id": uuid, "idempotency_key": "pr191-sdk-output-delete-01"})
 	wait(ctx, admin, id(deleted))
@@ -741,6 +810,18 @@ func installedExecOutputOnly() {
 }
 
 func main() {
+	if os.Getenv("BW_PR204_P4_MCP_ONLY") == "1" {
+		verifyArchiveWorkflows()
+		return
+	}
+	if os.Getenv("BW_PR204_P3_MCP_ONLY") == "1" {
+		verifyVolumeWorkflows()
+		return
+	}
+	if os.Getenv("BW_PR204_P2_MCP_ONLY") == "1" {
+		verifyEnvironmentWorkflows()
+		return
+	}
 	if os.Getenv("BW_S2_INSTALLED_EXEC_OUTPUT_ONLY") == "1" {
 		installedExecOutputOnly()
 		return
@@ -1538,6 +1619,7 @@ func main() {
 	fmt.Println("S2_NATIVE_SAME_KEY_DISTINCT_ACTOR_CANNOT_BORROW_ORIGINAL=PASS")
 
 	admin = verifyExecOutputs(ctx, admin, url, token, uuid)
+	verifyObservability(ctx, admin, uuid, true)
 	defer admin.Close()
 
 	stop := call(ctx, admin, "box_stop", map[string]any{"box_id": uuid,
@@ -1545,6 +1627,7 @@ func main() {
 	wait(ctx, admin, id(stop))
 	box = child(call(ctx, admin, "box_get", map[string]any{"box_id": uuid}), "box")
 	check(field(box, "native_state") == "Stopped", "native Box failed to stop")
+	verifyObservability(ctx, admin, uuid, false)
 	fmt.Println("S2_NATIVE_STOP=PASS")
 
 	// A prior completed stop must not permanently lock the same UUID.
@@ -1665,4 +1748,477 @@ func main() {
 	} else {
 		fmt.Println("S2_NATIVE_END_TO_END=PASS")
 	}
+}
+
+// P2 installed MCP product witness, separate from the native R0.2 research.
+func verifyEnvironmentWorkflows() {
+	url, token := os.Getenv("BW_S2_MCP_URL"), os.Getenv("BW_S2_ADMIN_TOKEN")
+	check(os.Getenv("GITHUB_ACTIONS") == "true" && os.Getenv("RUNNER_ENVIRONMENT") == "github-hosted" &&
+		url == "http://127.0.0.1:18650/mcp" && token != "", "P2 installed fixture only")
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
+	defer cancel()
+	s := connect(ctx, url, token)
+	defer s.Close()
+	check(field(call(ctx, s, "host_status", map[string]any{}), "peer_mode") == "SCOPED_V2", "P2 requires installed Scoped service")
+	mutate := func(name, key string, args map[string]any) map[string]any {
+		args["idempotency_key"] = "pr204-p2-" + key
+		first := call(ctx, s, name, args)
+		final := wait(ctx, s, id(first))
+		check(len(field(final, "native_operation_id")) == 36, "P2 original native receipt missing "+name)
+		replay := call(ctx, s, name, args)
+		check(id(replay) == id(first) && replay["duplicate"] == true, "P2 original key did not replay "+name)
+		fmt.Println("PR204_P2_MCP_ORIGINAL", name, id(first), field(final, "native_operation_id"), field(final, "box_uuid"))
+		return final
+	}
+	deny := func(name string, args map[string]any) {
+		res, e := s.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+		check(e != nil || res != nil && res.IsError, "P2 invalid or unowned resource accepted "+name)
+	}
+	detail := func(imageID string) map[string]any {
+		out := call(ctx, s, "image_list", map[string]any{"mode": "detail", "image_id": imageID})
+		images, ok := out["images"].([]any)
+		check(ok && len(images) == 1, "P2 owned image detail absent")
+		img, ok := images[0].(map[string]any)
+		check(ok && field(img, "image_id") == imageID && img["available"] == true && len(field(img, "fingerprint")) == 64, "P2 exact image proof unavailable")
+		return img
+	}
+	nic := func(uuid string) map[string]any {
+		full := child(call(ctx, s, "box_get", map[string]any{"box_id": uuid, "detail": true}), "instance_full")
+		check(field(child(full, "config"), "volatile.uuid") == uuid, "P2 exact native UUID readback missing")
+		out := child(child(full, "expanded_devices"), "eth0")
+		for _, k := range []string{"hwaddr", "ipv4.address", "ipv6.address", "security.acls"} {
+			check(field(out, k) != "", "P2 native NIC evidence missing "+k)
+		}
+		return out
+	}
+	independent := func(a, b map[string]any) {
+		for _, k := range []string{"hwaddr", "ipv4.address", "ipv6.address", "security.acls"} {
+			check(field(a, k) != field(b, k), "P2 target inherited source NIC "+k)
+		}
+	}
+	createArgs := func(name string) map[string]any {
+		return map[string]any{"name": name, "cpu": 1, "memory_mib": 512, "disk_gib": 10, "start": true, "internet": false, "boot.autostart": false}
+	}
+	catalog := call(ctx, s, "image_list", map[string]any{"mode": "catalog", "limit": 50})
+	entries, _ := catalog["catalog"].([]any)
+	base := ""
+	for _, raw := range entries {
+		entry, _ := raw.(map[string]any)
+		if field(entry, "alias") == "boxweave-ubuntu-24.04" {
+			base = field(entry, "fingerprint")
+		}
+	}
+	check(len(base) == 64, "P2 fixture base image alias missing")
+	deny("image_list", map[string]any{"mode": "detail", "image_id": "00000000000000000000000000000204"})
+	deny("image_apply", map[string]any{"action": "delete", "image_id": "00000000000000000000000000000204", "idempotency_key": "pr204-p2-foreign-image-delete"})
+	deny("box_clone", map[string]any{"source_box_id": "00000000-0000-4000-8000-000000000204", "name": "pr204-absent-clone", "idempotency_key": "pr204-p2-foreign-clone"})
+
+	source := field(mutate("box_create", "source-create", createArgs("pr204-mcp-source")), "box_uuid")
+	check(source != "", "P2 source missing UUID")
+	marker := "pr204-owned-root-marker"
+	body, exit := guestRead(ctx, s, source, "pr204-p2-source-marker-write", "printf '%s' "+marker+" > /root/pr204-marker; cat /root/pr204-marker")
+	check(exit == 0 && body == marker, "P2 source root fixture write failed")
+	mutate("box_stop", "source-stop", map[string]any{"box_id": source})
+	sourceNIC := nic(source)
+	pub := mutate("image_apply", "publish-source", map[string]any{"action": "publish", "source_box_id": source})
+	imageID := id(pub)
+	image := detail(imageID)
+	check(field(image, "source_box_id") == source && field(image, "fingerprint") != base, "P2 wrong publication lineage")
+	aliasArgs := map[string]any{"action": "alias", "image_id": imageID, "alias": "pr204-owned", "idempotency_key": "pr204-p2-alias-source"}
+	alias := call(ctx, s, "image_apply", aliasArgs)
+	check(field(alias, "state") == "SUCCEEDED" && field(alias, "native_operation_id") == "", "P2 alias must be local metadata")
+	aliasReplay := call(ctx, s, "image_apply", aliasArgs)
+	check(id(aliasReplay) == id(alias) && aliasReplay["duplicate"] == true, "P2 alias replay")
+	aliased := call(ctx, s, "image_list", map[string]any{"mode": "detail", "alias": "pr204-owned"})
+	aliasImages, _ := aliased["images"].([]any)
+	check(len(aliasImages) == 1 && field(aliasImages[0].(map[string]any), "image_id") == imageID, "P2 alias lookup")
+	fmt.Println("PR204_P2_MCP_ALIAS=PASS")
+	args := createArgs("pr204-mcp-image")
+	args["image_id"] = imageID
+	target := field(mutate("box_create", "owned-image-create", args), "box_uuid")
+	check(target != "" && target != source, "P2 image create reused source UUID")
+	targetNIC := nic(target)
+	independent(sourceNIC, targetNIC)
+	body, exit = guestRead(ctx, s, target, "pr204-p2-image-root-read", "cat /root/pr204-marker")
+	check(exit == 0 && body == marker, "P2 published root data not preserved")
+	fmt.Println("PR204_P2_MCP_PUBLISH_CREATE=PASS")
+
+	cloneArgs := createArgs("pr204-mcp-clone")
+	cloneArgs["source_box_id"] = source
+	cloneReceipt := mutate("box_clone", "clone-source", cloneArgs)
+	clone := field(cloneReceipt, "box_uuid")
+	check(clone != "" && clone != source && clone != target, "P2 clone UUID not fresh")
+	cloneImage := id(cloneReceipt)
+	check(field(detail(cloneImage), "source_box_id") == source, "P2 clone publication not independently registered")
+	cloneNIC := nic(clone)
+	independent(sourceNIC, cloneNIC)
+	independent(targetNIC, cloneNIC)
+	body, exit = guestRead(ctx, s, clone, "pr204-p2-clone-root-read", "cat /root/pr204-marker")
+	check(exit == 0 && body == marker, "P2 cloned root data not preserved")
+	fmt.Println("PR204_P2_MCP_CLONE=PASS")
+
+	mutate("box_stop", "target-stop", map[string]any{"box_id": target})
+	preRebuild := child(call(ctx, s, "box_get", map[string]any{"box_id": target, "detail": true}), "instance_full")
+	// Capture key names only on a failed verification. Do not leak config
+	// values, and never turn a failed or UNKNOWN original into a PASS.
+	rebuildCompleted := false
+	defer func() {
+		if rebuildCompleted {
+			return
+		}
+		failure := recover()
+		if failure == nil {
+			return
+		}
+		res, err := s.CallTool(ctx, &mcp.CallToolParams{Name: "box_get", Arguments: map[string]any{"box_id": target, "detail": true}})
+		if err == nil && res != nil && !res.IsError {
+			after := child(decoded(res), "instance_full")
+			for _, section := range []string{"config", "expanded_config"} {
+				beforeMap, afterMap := child(preRebuild, section), child(after, section)
+				for k, before := range beforeMap {
+					if fmt.Sprint(before) != fmt.Sprint(afterMap[k]) {
+						fmt.Println("PR204_P2_REBUILD_CHANGED_KEY", section, k)
+					}
+				}
+				for k := range afterMap {
+					if _, exists := beforeMap[k]; !exists {
+						fmt.Println("PR204_P2_REBUILD_ADDED_KEY", section, k)
+					}
+				}
+			}
+			for _, section := range []string{"devices", "expanded_devices", "profiles", "architecture", "ephemeral", "stateful", "description", "type", "project", "name", "status"} {
+				a, _ := json.Marshal(preRebuild[section])
+				b, _ := json.Marshal(after[section])
+				if !bytes.Equal(a, b) {
+					fmt.Println("PR204_P2_REBUILD_CHANGED_SECTION", section)
+				}
+			}
+		}
+		panic(failure)
+	}()
+	rebuilt := mutate("box_rebuild", "rebuild-target", map[string]any{"box_id": target, "image": "local:boxweave-ubuntu-24.04"})
+	rebuildCompleted = true
+	check(field(rebuilt, "box_uuid") == target && field(rebuilt, "incarnation") == target, "P2 rebuild lost identity")
+	afterNIC := nic(target)
+	for _, k := range []string{"hwaddr", "ipv4.address", "ipv6.address", "security.acls"} {
+		check(field(afterNIC, k) == field(targetNIC, k), "P2 rebuild changed NIC "+k)
+	}
+	full := child(call(ctx, s, "box_get", map[string]any{"box_id": target, "detail": true}), "instance_full")
+	check(field(child(full, "config"), "volatile.base_image") == base, "P2 rebuilt fingerprint not pinned")
+	mutate("box_start", "rebuilt-start", map[string]any{"box_id": target})
+	body, exit = guestRead(ctx, s, target, "pr204-p2-rebuilt-root-read", "test ! -e /root/pr204-marker && printf absent")
+	check(exit == 0 && body == "absent", "P2 rebuild did not replace root filesystem")
+	fmt.Println("PR204_P2_MCP_REBUILD=PASS")
+
+	mutate("box_delete", "source-delete", map[string]any{"box_id": source})
+	replayed := call(ctx, s, "image_apply", map[string]any{"action": "publish", "source_box_id": source, "idempotency_key": "pr204-p2-publish-source"})
+	check(id(replayed) == imageID && replayed["duplicate"] == true, "P2 publication replay lost after source deletion")
+	detail(imageID)
+	for _, fixture := range []struct{ uuid, label string }{{target, "target"}, {clone, "clone"}} {
+		mutate("box_stop", fixture.label+"-cleanup-stop", map[string]any{"box_id": fixture.uuid})
+		mutate("box_delete", fixture.label+"-cleanup-delete", map[string]any{"box_id": fixture.uuid})
+	}
+	for _, fixture := range []struct{ id, label string }{{imageID, "published"}, {cloneImage, "clone"}} {
+		mutate("image_apply", fixture.label+"-image-delete", map[string]any{"action": "delete", "image_id": fixture.id})
+		deny("image_list", map[string]any{"mode": "detail", "image_id": fixture.id})
+	}
+	boxes := call(ctx, s, "box_list", map[string]any{})["boxes"]
+	remaining, ok := boxes.([]any)
+	check(ok && len(remaining) == 0, "P2 residual owned Box")
+	owned := call(ctx, s, "image_list", map[string]any{"mode": "owned"})
+	images, _ := owned["images"].([]any)
+	check(len(images) == 0, "P2 residual owned image")
+	fmt.Println("PR204_P2_MCP_END_TO_END=PASS")
+}
+
+// P3 product witness through the actual installed official MCP SDK.
+func verifyVolumeWorkflows() {
+	url, token := os.Getenv("BW_S2_MCP_URL"), os.Getenv("BW_S2_ADMIN_TOKEN")
+	check(os.Getenv("GITHUB_ACTIONS") == "true" && os.Getenv("RUNNER_ENVIRONMENT") == "github-hosted" &&
+		url == "http://127.0.0.1:18650/mcp" && token != "", "P3 installed fixture only")
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
+	defer cancel()
+	s := connect(ctx, url, token)
+	defer s.Close()
+	mutate := func(tool, key string, args map[string]any, sync bool) map[string]any {
+		args["idempotency_key"] = "pr204-p3-" + key
+		first := call(ctx, s, tool, args)
+		final := wait(ctx, s, id(first))
+		if sync {
+			check(field(final, "native_operation_id") == "", "fabricated synchronous native receipt")
+		} else {
+			check(len(field(final, "native_operation_id")) == 36, "missing original async receipt")
+		}
+		replay := call(ctx, s, tool, args)
+		check(id(replay) == id(first) && replay["duplicate"] == true, "P3 replay mismatch")
+		fmt.Println("PR204_P3_MCP_ORIGINAL", tool, key, id(first), field(final, "native_operation_id"))
+		return final
+	}
+	deny := func(tool string, args map[string]any) {
+		res, err := s.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
+		check(err != nil || res != nil && res.IsError, "P3 invalid dependency or ownership accepted")
+	}
+	detail := func(volumeID, mode string) map[string]any {
+		res := call(ctx, s, "volume_list", map[string]any{"mode": mode, "volume_id": volumeID})
+		volumes, ok := res["volumes"].([]any)
+		check(ok && len(volumes) == 1, "P3 volume detail missing")
+		v, ok := volumes[0].(map[string]any)
+		check(ok && field(v, "volume_id") == volumeID && v["available"] == true, "P3 volume identity unavailable")
+		return v
+	}
+	createBox := func(name string) string {
+		return field(mutate("box_create", name+"-create", map[string]any{"name": name, "cpu": 1, "memory_mib": 512, "disk_gib": 10, "start": true, "internet": false, "boot.autostart": false}, false), "box_uuid")
+	}
+	power := func(action, uuid, key string) {
+		mutate("box_"+action, key, map[string]any{"box_id": uuid}, false)
+	}
+	const path = "/mnt/pr204-volume"
+	const marker = "p3-independent-root-external-data"
+	attach := func(volume, box, key string) {
+		mutate("volume_apply", key, map[string]any{"action": "attach", "volume_id": volume, "box_id": box, "path": path}, false)
+		v := detail(volume, "attachments")
+		check(field(child(v, "attachment"), "box_id") == box && field(child(v, "attachment"), "path") == path, "P3 attachment readback mismatch")
+	}
+	detach := func(volume, box, key string) {
+		mutate("volume_apply", key, map[string]any{"action": "detach", "volume_id": volume, "box_id": box}, false)
+		check(detail(volume, "attachments")["attachment"] == nil, "P3 detach readback mismatch")
+	}
+	read := func(box, key string) {
+		body, exit := guestRead(ctx, s, box, "pr204-p3-"+key, "cat "+path+"/marker")
+		check(exit == 0 && body == marker, "P3 persistent file content mismatch")
+	}
+	deny("volume_list", map[string]any{"mode": "detail", "volume_id": "00000000000000000000000000000304"})
+	deny("volume_apply", map[string]any{"action": "delete", "volume_id": "00000000000000000000000000000304", "idempotency_key": "pr204-p3-absent-volume-delete"})
+	v := id(mutate("volume_apply", "create-data", map[string]any{"action": "create", "name": "p3-data", "size_gib": 1}, true))
+	check(field(detail(v, "detail"), "configured_size") != "", "P3 configured size missing")
+	deny("volume_apply", map[string]any{"action": "create", "name": "p3-data", "size_gib": 1, "idempotency_key": "pr204-p3-duplicate-volume-name"})
+	box := createBox("pr204-p3-data-a")
+	power("stop", box, "a-stop-initial")
+	attach(v, box, "a-attach-data")
+	deny("volume_apply", map[string]any{"action": "delete", "volume_id": v, "idempotency_key": "pr204-p3-attached-volume-delete"})
+	power("start", box, "a-start-with-data")
+	body, exit := guestRead(ctx, s, box, "pr204-p3-write-volume-marker", "printf '%s' "+marker+" > "+path+"/marker; cat "+path+"/marker")
+	check(exit == 0 && body == marker, "P3 persistent data write failed")
+	power("stop", box, "a-stop-before-detach")
+	detach(v, box, "a-detach-data")
+	fmt.Println("PR204_P3_MCP_CREATE_ATTACH_DETACH=PASS")
+	mutate("volume_apply", "grow-data", map[string]any{"action": "resize", "volume_id": v, "size_gib": 2}, true)
+	usage := detail(v, "usage")
+	check(field(usage, "usage_status") != "" && field(usage, "configured_size") != "", "P3 native usage status missing")
+	fmt.Println("PR204_P3_MCP_RESIZE=PASS", field(usage, "usage_status"))
+	copyID := id(mutate("volume_apply", "copy-data", map[string]any{"action": "copy", "volume_id": v, "name": "p3-copy"}, false))
+	check(copyID != v, "P3 copy reused identity")
+	check(field(detail(copyID, "detail"), "configured_size") == field(usage, "configured_size"), "P3 copy size mismatch")
+	attach(copyID, box, "a-attach-copy")
+	power("start", box, "a-start-copy")
+	read(box, "read-copy")
+	power("stop", box, "a-stop-copy")
+	detach(copyID, box, "a-detach-copy")
+	fmt.Println("PR204_P3_MCP_COPY=PASS")
+	attach(v, box, "a-attach-original")
+	// Delete while attached: independent storage must survive.
+	mutate("box_delete", "a-delete-with-volume", map[string]any{"box_id": box}, false)
+	check(detail(v, "attachments")["attachment"] == nil, "P3 deleted Box retained active attachment")
+	second := createBox("pr204-p3-data-b")
+	power("stop", second, "b-stop-initial")
+	attach(v, second, "b-attach-original")
+	power("start", second, "b-start-original")
+	read(second, "read-original-after-box-delete")
+	power("stop", second, "b-stop-original")
+	detach(v, second, "b-detach-original")
+	mutate("box_delete", "b-delete", map[string]any{"box_id": second}, false)
+	for _, item := range []struct{ id, label string }{{v, "source"}, {copyID, "copy"}} {
+		mutate("volume_apply", "delete-"+item.label, map[string]any{"action": "delete", "volume_id": item.id}, true)
+		deny("volume_list", map[string]any{"mode": "detail", "volume_id": item.id})
+	}
+	remaining, ok := call(ctx, s, "volume_list", map[string]any{"mode": "list"})["volumes"].([]any)
+	check(ok && len(remaining) == 0, "P3 residual owned volume")
+	fmt.Println("PR204_P3_MCP_END_TO_END=PASS")
+}
+
+func verifyArchiveWorkflows() {
+	url, token := os.Getenv("BW_S2_MCP_URL"), os.Getenv("BW_S2_ADMIN_TOKEN")
+	check(os.Getenv("GITHUB_ACTIONS") == "true" && os.Getenv("RUNNER_ENVIRONMENT") == "github-hosted" && url == "http://127.0.0.1:18650/mcp" && token != "", "P4 installed fixture only")
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
+	defer cancel()
+	s := connect(ctx, url, token)
+	defer s.Close()
+	mutate := func(tool, key string, args map[string]any, sync bool) map[string]any {
+		args["idempotency_key"] = "pr204-p4-mcp-" + key
+		first := call(ctx, s, tool, args)
+		final := wait(ctx, s, id(first))
+		if sync {
+			check(field(final, "native_operation_id") == "", "P4 sync fabricated native receipt")
+		} else {
+			check(len(field(final, "native_operation_id")) == 36, "P4 missing native original")
+		}
+		replay := call(ctx, s, tool, args)
+		check(id(replay) == id(first) && replay["duplicate"] == true, "P4 replay mismatch")
+		fmt.Println("PR204_P4_MCP_ORIGINAL", tool, key, id(first), field(final, "native_operation_id"))
+		return final
+	}
+	box := field(mutate("box_create", "create", map[string]any{"name": "pr204-p4-mcp-a", "cpu": 1, "memory_mib": 512, "disk_gib": 10, "start": true, "internet": false, "boot.autostart": false}, false), "box_uuid")
+	power := func(action, key string) { mutate("box_"+action, key, map[string]any{"box_id": box}, false) }
+	guest := func(key, cmd, expected string) {
+		body, exit := guestRead(ctx, s, box, "pr204-p4-mcp-"+key, cmd)
+		check(exit == 0 && body == expected, "P4 root marker mismatch")
+	}
+	guest("first-write", "printf snapshot-root > /root/pr204-p4-marker; cat /root/pr204-p4-marker", "snapshot-root")
+	power("stop", "stop-before-snapshot")
+	snap := id(mutate("box_snapshot_apply", "snapshot-create", map[string]any{"box_id": box, "action": "create", "name": "p4-root"}, false))
+	view := call(ctx, s, "box_get", map[string]any{"box_id": box, "view": "snapshots"})
+	rows, ok := view["archive_children"].([]any)
+	check(ok && len(rows) == 1 && field(rows[0].(map[string]any), "id") == snap && rows[0].(map[string]any)["available"] == true, "P4 snapshot view mismatch")
+	power("start", "start-change")
+	guest("change-root", "printf changed-root > /root/pr204-p4-marker; cat /root/pr204-p4-marker", "changed-root")
+	power("stop", "stop-before-restore")
+	pub := id(mutate("image_apply", "snapshot-publish", map[string]any{"action": "publish", "source_box_id": box, "snapshot_id": snap}, false))
+	pubRows := call(ctx, s, "image_list", map[string]any{"mode": "detail", "image_id": pub})["images"].([]any)
+	check(len(pubRows) == 1 && field(pubRows[0].(map[string]any), "source_snapshot_id") == snap, "P4 snapshot publication lineage")
+	mutate("image_apply", "snapshot-image-delete", map[string]any{"action": "delete", "image_id": pub}, false)
+	cloneReceipt := mutate("box_clone", "snapshot-clone", map[string]any{"source_box_id": box, "snapshot_id": snap, "name": "pr204-p4-snapshot-clone", "cpu": 1, "memory_mib": 512, "disk_gib": 10, "start": true, "internet": false, "boot.autostart": false}, false)
+	cloned := field(cloneReceipt, "box_uuid")
+	check(cloned != "" && cloned != box, "P4 snapshot clone identity")
+	clonedRoot, clonedExit := guestRead(ctx, s, cloned, "pr204-p4-snapshot-clone-root", "cat /root/pr204-p4-marker")
+	check(clonedExit == 0 && clonedRoot == "snapshot-root", "P4 clone used current root rather than snapshot")
+	mutate("box_stop", "snapshot-clone-stop", map[string]any{"box_id": cloned}, false)
+	mutate("box_delete", "snapshot-clone-delete", map[string]any{"box_id": cloned}, false)
+	mutate("image_apply", "snapshot-clone-image-delete", map[string]any{"action": "delete", "image_id": id(cloneReceipt)}, false)
+	fmt.Println("PR204_P4_MCP_SNAPSHOT_SOURCE=PASS")
+
+	mutate("box_update", "change-cpu", map[string]any{"box_id": box, "cpu": 2}, false)
+	mutate("box_snapshot_apply", "snapshot-restore", map[string]any{"box_id": box, "action": "restore", "snapshot_id": snap}, false)
+	got := child(call(ctx, s, "box_get", map[string]any{"box_id": box}), "box")
+	check(field(got, "box_id") == box && field(got, "cpu") == "2", "P4 restore current policy or identity changed")
+	power("start", "start-after-restore")
+	guest("read-restored-root", "cat /root/pr204-p4-marker", "snapshot-root")
+	power("stop", "stop-before-backup")
+	fmt.Println("PR204_P4_MCP_SNAPSHOT_RESTORE=PASS")
+	v := id(mutate("volume_apply", "volume-create", map[string]any{"action": "create", "name": "p4-independent", "size_gib": 1}, true))
+	mutate("volume_apply", "volume-attach", map[string]any{"action": "attach", "volume_id": v, "box_id": box, "path": "/mnt/p4-independent"}, false)
+	power("start", "volume-start")
+	guest("volume-write", "printf independent > /mnt/p4-independent/marker; cat /mnt/p4-independent/marker", "independent")
+	power("stop", "volume-stop")
+	for _, tool := range []string{"box_snapshot_apply", "box_backup_apply"} {
+		args := map[string]any{"action": "create", "box_id": box, "name": "p4-attached-denial", "idempotency_key": "pr204-p4-attached-denial-" + tool}
+		res, err := s.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
+		if err == nil && res != nil && !res.IsError {
+			op := id(decoded(res))
+			for {
+				state := child(call(ctx, s, "operation_get", map[string]any{"operation_id": op, "wait_ms": 1000}), "operation")
+				if field(state, "state") == "FAILED" {
+					check(field(state, "native_operation_id") == "", "P4 attached refusal dispatched")
+					break
+				}
+				check(field(state, "state") != "SUCCEEDED" && field(state, "state") != "UNKNOWN", "P4 attached archive not refused before dispatch")
+				check(ctx.Err() == nil, "P4 attached refusal timed out")
+			}
+		}
+	}
+	power("start", "volume-recheck")
+	guest("volume-read", "cat /mnt/p4-independent/marker", "independent")
+	power("stop", "volume-recheck-stop")
+	mutate("volume_apply", "volume-detach", map[string]any{"action": "detach", "volume_id": v, "box_id": box}, false)
+	mutate("volume_apply", "volume-delete", map[string]any{"action": "delete", "volume_id": v}, true)
+	fmt.Println("PR204_P4_MCP_VOLUME_EXCLUSION=PASS")
+
+	backup := id(mutate("box_backup_apply", "backup-create", map[string]any{"box_id": box, "action": "create", "name": "p4-portable"}, false))
+	artifact := id(mutate("box_backup_apply", "backup-export", map[string]any{"box_id": box, "action": "export", "backup_id": backup}, true))
+	mutate("box_backup_apply", "backup-delete", map[string]any{"box_id": box, "action": "delete", "backup_id": backup}, false)
+	mutate("box_snapshot_apply", "snapshot-delete", map[string]any{"box_id": box, "action": "delete", "snapshot_id": snap}, false)
+	mutate("box_delete", "source-delete", map[string]any{"box_id": box}, false)
+	detail := call(ctx, s, "artifact_read", map[string]any{"mode": "detail", "artifact_id": artifact})
+	a := detail["artifacts"].([]any)[0].(map[string]any)
+	check(field(a, "state") == "SEALED" && field(a, "source_box_id") == box && field(a, "source_backup_id") == backup, "P4 exported artifact lineage unavailable")
+	size := int64(a["size"].(float64))
+	check(size > 0, "P4 archive empty")
+	check(size <= 2<<30, "P4 archive exceeds probe budget")
+	witness, err := os.CreateTemp("", "p4-archive-witness-*.tar.gz")
+	check(err == nil, "P4 witness spool")
+	defer os.Remove(witness.Name())
+	defer witness.Close()
+
+	h := sha256.New()
+	var offset int64
+	for {
+		page := child(call(ctx, s, "artifact_read", map[string]any{"mode": "read", "artifact_id": artifact, "offset": offset}), "range")
+		b, e := base64.StdEncoding.DecodeString(field(page, "content_base64"))
+		check(e == nil, "P4 base64 mismatch")
+		ph := sha256.Sum256(b)
+		check(fmt.Sprintf("%x", ph) == field(page, "sha256"), "P4 page digest mismatch")
+		next := int64(page["next_offset"].(float64))
+		check(next == offset+int64(len(b)) && next <= size, "P4 page offset mismatch")
+		_, err = witness.Write(b)
+		check(err == nil, "P4 witness spool write")
+		h.Write(b)
+		offset = next
+		if page["eof"] == true {
+			break
+		}
+		check(len(b) > 0, "P4 empty nonterminal page")
+	}
+	check(offset == size && fmt.Sprintf("%x", h.Sum(nil)) == field(a, "sha256"), "P4 archive digest mismatch")
+	fmt.Println("PR204_P4_MCP_BACKUP_EXPORT=PASS bytes", size)
+	_, err = witness.Seek(0, io.SeekStart)
+	check(err == nil, "P4 witness rewind")
+	gz, err := gzip.NewReader(witness)
+	check(err == nil, "P4 witness gzip")
+	tr := tar.NewReader(io.LimitReader(gz, 16<<30))
+	rootUID, markerUID := -1, -1
+	hasMetadata := false
+	pathBackslashes := 0
+	for {
+		header, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		check(err == nil, "P4 witness tar header")
+		member := strings.TrimSuffix(header.Name, "/")
+		if strings.ContainsRune(member, '\\') {
+			pathBackslashes++
+		}
+		// The controlled fixture contains no private user data; report only
+		// outer native volume sidecars, never rootfs names or file contents.
+		if member != "backup/container/rootfs" && !strings.HasPrefix(member, "backup/container/rootfs/") && strings.Count(member, "/") <= 2 {
+			fmt.Printf("PR204_P4_ARCHIVE_OUTER member=%q type=%d\n", member, header.Typeflag)
+		}
+		switch member {
+		case "backup/container/metadata.yaml":
+			hasMetadata = true
+		case "backup/container/rootfs":
+			rootUID = header.Uid
+		case "backup/container/rootfs/root/pr204-p4-marker":
+			markerUID = header.Uid
+		}
+	}
+	gz.Close()
+	fmt.Printf("PR204_P4_ARCHIVE_SHAPE metadata=%t root_uid=%d marker_uid=%d backslash_paths=%d\n", hasMetadata, rootUID, markerUID, pathBackslashes)
+	check(rootUID >= 0 && markerUID >= 0, "P4 witness root or marker missing")
+
+	imported := mutate("box_import", "import-new", map[string]any{"artifact_id": artifact, "name": "pr204-p4-imported", "cpu": 1, "memory_mib": 512, "disk_gib": 10, "start": true, "internet": false, "boot.autostart": false}, false)
+	importedBox := field(imported, "box_uuid")
+	check(importedBox != "" && importedBox != box, "P4 import did not create fresh UUID")
+	body, exit := guestRead(ctx, s, importedBox, "pr204-p4-mcp-imported-root", "test $(stat -c %u /root/pr204-p4-marker) = 0 && cat /root/pr204-p4-marker")
+	check(exit == 0 && body == "snapshot-root", "P4 imported root marker or ownership missing")
+	importedState := child(call(ctx, s, "box_get", map[string]any{"box_id": importedBox}), "box")
+	check(field(importedState, "cpu") == "1" && importedState["internet"] == false, "P4 imported source authority or resource limits")
+	mutate("box_stop", "import-stop", map[string]any{"box_id": importedBox}, false)
+	mutate("box_delete", "import-delete", map[string]any{"box_id": importedBox}, false)
+	mutate("image_apply", "import-image-delete", map[string]any{"action": "delete", "image_id": id(imported)}, false)
+	fmt.Println("PR204_P4_MCP_IMPORT=PASS")
+	image := id(mutate("image_apply", "artifact-image-import", map[string]any{"action": "import", "artifact_id": artifact}, false))
+	imageRows := call(ctx, s, "image_list", map[string]any{"mode": "detail", "image_id": image})["images"].([]any)
+	check(len(imageRows) == 1 && field(imageRows[0].(map[string]any), "source_artifact_id") == artifact && imageRows[0].(map[string]any)["available"] == true, "P4 independent image import lineage")
+
+	mutate("artifact_apply", "artifact-delete", map[string]any{"action": "delete", "artifact_id": artifact}, true)
+	imageRows = call(ctx, s, "image_list", map[string]any{"mode": "detail", "image_id": image})["images"].([]any)
+	check(len(imageRows) == 1 && imageRows[0].(map[string]any)["available"] == true, "P4 image did not survive artifact deletion")
+	imageBox := field(mutate("box_create", "artifact-image-create", map[string]any{"image_id": image, "name": "pr204-p4-image-created", "cpu": 1, "memory_mib": 512, "disk_gib": 10, "start": true, "internet": false, "boot.autostart": false}, false), "box_uuid")
+	root, rootExit := guestRead(ctx, s, imageBox, "pr204-p4-artifact-image-root", "test $(stat -c %u /root/pr204-p4-marker) = 0 && cat /root/pr204-p4-marker")
+	check(rootExit == 0 && root == "snapshot-root", "P4 independent imported image data or ownership mismatch")
+	mutate("box_stop", "artifact-image-box-stop", map[string]any{"box_id": imageBox}, false)
+	mutate("box_delete", "artifact-image-box-delete", map[string]any{"box_id": imageBox}, false)
+	mutate("image_apply", "artifact-image-delete", map[string]any{"action": "delete", "image_id": image}, false)
+	fmt.Println("PR204_P4_MCP_IMAGE_IMPORT=PASS")
+	fmt.Println("PR204_P4_MCP_END_TO_END=PASS")
 }

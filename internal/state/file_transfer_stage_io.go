@@ -27,7 +27,7 @@ func hashTransferBytes(b []byte) string { h := sha256.Sum256(b); return hex.Enco
 // A failed write/sync/readback cannot prove no effect. The caller keeps the
 // original range pending/UNKNOWN. Verified length is an exact prefix.
 func (s *Store) writeTransferRange(ctx context.Context, id string, identity transferStageIdentity, offset int64, data []byte, hash string) error {
-	if offset < 0 || offset > TransferMaxBytes || len(data) == 0 || int64(len(data)) > TransferChunkBytes || int64(len(data)) > TransferMaxBytes-offset || hashTransferBytes(data) != hash {
+	if !validPrivateStageRange(offset, data, hash, TransferMaxBytes, TransferChunkBytes) {
 		return ErrInvalid
 	}
 	if e := ctx.Err(); e != nil {
@@ -38,6 +38,18 @@ func (s *Store) writeTransferRange(ctx context.Context, id string, identity tran
 		return e
 	}
 	defer root.Close()
+	return writePrivateStageRange(ctx, root, id, identity, offset, data, hash, TransferMaxBytes, TransferChunkBytes)
+}
+
+// A shared range primitive does not own the reservation or journal. Callers
+// must serialize mutations and settle each original against exact readback.
+func writePrivateStageRange(ctx context.Context, root *os.Root, id string, identity transferStageIdentity, offset int64, data []byte, hash string, maxBytes, maxChunk int64) error {
+	if !validPrivateStageRange(offset, data, hash, maxBytes, maxChunk) {
+		return ErrInvalid
+	}
+	if e := ctx.Err(); e != nil {
+		return e
+	}
 	f, e := openTransferStage(root, id, identity, os.O_RDWR)
 	if e != nil {
 		return e
@@ -78,6 +90,24 @@ func (s *Store) verifyTransferStage(ctx context.Context, id string, identity tra
 		return nil, e
 	}
 	defer root.Close()
+	return verifyPrivateStage(ctx, root, id, identity, size, hash, TransferMaxBytes)
+}
+
+func validPrivateStageRange(offset int64, data []byte, hash string, maxBytes, maxChunk int64) bool {
+	return maxBytes >= 0 && maxChunk > 0 && offset >= 0 && offset <= maxBytes &&
+		len(data) > 0 && int64(len(data)) <= maxChunk && int64(len(data)) <= maxBytes-offset &&
+		hashTransferBytes(data) == hash
+}
+
+// The returned descriptor is pinned to the verified inode and rewound.
+// Its caller is responsible for retaining the resource claim while consuming it.
+func verifyPrivateStage(ctx context.Context, root *os.Root, id string, identity transferStageIdentity, size int64, hash string, maxBytes int64) (*os.File, error) {
+	if size < 0 || size > maxBytes || !validTransferHex(hash, 64) {
+		return nil, ErrInvalid
+	}
+	if e := ctx.Err(); e != nil {
+		return nil, e
+	}
 	f, e := openTransferStage(root, id, identity, os.O_RDONLY)
 	if e != nil {
 		return nil, e

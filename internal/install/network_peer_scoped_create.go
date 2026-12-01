@@ -64,6 +64,7 @@ func nativeScopedCreateBindingCheck(inst *api.Instance, p state.ScopedCreateOrig
 func nativeScopedCreateShapeCheck(inst *api.Instance, p state.ScopedCreateOriginalProof, acl string, boot, egress, running bool) error {
 	if inst == nil || inst.Project != p.Intent.Project || inst.Name != p.Intent.Name || inst.Config["user.boxweave.create_operation"] != p.OriginalID ||
 		inst.Config["volatile.uuid"] == "" || inst.Config["volatile.uuid.generation"] != inst.Config["volatile.uuid"] ||
+		(p.ImageFingerprint != "" && inst.Config["volatile.base_image"] != p.ImageFingerprint) ||
 		(!running && inst.Status != "Stopped" || running && inst.Status != "Running" && inst.Status != "Ready") || inst.Config["boot.autostart"] != strconv.FormatBool(boot) ||
 		inst.Config["limits.cpu"] != strconv.Itoa(p.Intent.CPU) || inst.Config["limits.memory"] != strconv.FormatInt(p.Intent.MemoryMiB, 10)+"MiB" ||
 		inst.ExpandedConfig["security.privileged"] == "true" || len(inst.ExpandedDevices) != 2 {

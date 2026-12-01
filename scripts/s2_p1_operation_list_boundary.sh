@@ -46,12 +46,17 @@ anchor="return privateReadReply(ctx, s, principal.TokenID, operationListResult{T
 matches=[i for i,line in enumerate(lines) if line.strip()==anchor]
 assert len(matches)==1, "unique final operation_list response boundary missing"
 at=matches[0]
-assert [line.strip() for line in lines[at-3:at]]==[
-    "if err != nil {", "return nil, operationListResult{}, err", "}"
-], "operation_list post-query error guard changed"
 queries=[i for i,line in enumerate(lines[:at])
          if line.strip()=="page, err := s.Store.ListOperations(ctx, state.OperationQuery{"]
-assert len(queries)==1 and at-queries[0]<=12, "final boundary is not immediately after ListOperations"
+assert len(queries)==1, "unique ListOperations query missing"
+ends=[i for i in range(queries[0]+1,at)
+      if lines[i].strip()=="})"]
+assert len(ends)==1, "unique ListOperations query end missing"
+tail=[line.strip() for line in lines[ends[0]+1:at] if line.strip()]
+guard=["if err != nil {", "return nil, operationListResult{}, err", "}"]
+projection=["for i := range page.Operations {",
+            "page.Operations[i] = withResourceIDs(page.Operations[i])", "}"]
+assert tail in (guard, guard+projection), "operation_list post-query guard or response projection changed"
 print(at+1)
 PY_LIST_BOUNDARY
 )"

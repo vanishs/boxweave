@@ -2,7 +2,6 @@ package control
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"time"
 
@@ -12,6 +11,7 @@ import (
 )
 
 type operationOutputInput struct {
+	Format      string `json:"format,omitempty"`
 	OperationID string `json:"operation_id"`
 	Stream      string `json:"stream"`
 	Offset      int64  `json:"offset,omitempty"`
@@ -19,18 +19,21 @@ type operationOutputInput struct {
 }
 
 type operationOutputResult struct {
-	TrackingID        string `json:"tracking_id"`
-	OperationID       string `json:"operation_id"`
-	Stream            string `json:"stream"`
-	ContentBase64     string `json:"content_base64"`
-	Offset            int64  `json:"offset"`
-	NextOffset        int64  `json:"next_offset"`
-	Ended             bool   `json:"ended"`
-	Truncated         bool   `json:"truncated"`
-	Availability      string `json:"availability"`
-	UnavailableReason string `json:"unavailable_reason,omitempty"`
-	ExitCode          *int   `json:"exit_code,omitempty"`
-	CommandSuccess    *bool  `json:"command_success,omitempty"`
+	Format            string  `json:"format,omitempty"`
+	Text              *string `json:"text,omitempty"`
+	FormatFallback    string  `json:"format_fallback,omitempty"`
+	TrackingID        string  `json:"tracking_id"`
+	OperationID       string  `json:"operation_id"`
+	Stream            string  `json:"stream"`
+	ContentBase64     string  `json:"content_base64"`
+	Offset            int64   `json:"offset"`
+	NextOffset        int64   `json:"next_offset"`
+	Ended             bool    `json:"ended"`
+	Truncated         bool    `json:"truncated"`
+	Availability      string  `json:"availability"`
+	UnavailableReason string  `json:"unavailable_reason,omitempty"`
+	ExitCode          *int    `json:"exit_code,omitempty"`
+	CommandSuccess    *bool   `json:"command_success,omitempty"`
 }
 
 type cancelOperationInput struct {
@@ -49,12 +52,15 @@ type cancelOperationResult struct {
 func (s *Service) registerOperationOutputCancel(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{
 		Name:        "operation_output_get",
-		Description: "Read the original native box_exec stream up to 16MiB while the exact Box exists; recover a separately bounded 7-day private archive after Box Delete. Expiration, missing output and truncation are explicit; command_success uses the separately recorded exit_code. Advance next_offset for pagination. Each stream is capped at 1MiB in the private archive.",
+		Description: "Read the original native box_exec stream up to 16MiB while the exact Box exists; recover a separately bounded 7-day private archive after Box Delete. Expiration, missing output and truncation are explicit; command_success uses the separately recorded exit_code. Use format=text for UTF-8 output (invalid byte pages fall back to base64); advance next_offset in raw bytes for pagination. Each stream is capped at 1MiB in the private archive.",
 		Annotations: readToolAnnotations(),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in operationOutputInput) (*mcp.CallToolResult, operationOutputResult, error) {
 		principal, err := s.requestPrincipal(req)
 		if err != nil {
 			return nil, operationOutputResult{}, err
+		}
+		if in.Format != "" && in.Format != "base64" && in.Format != "text" {
+			return nil, operationOutputResult{}, inputFieldFailure("format", "Use base64 or text.")
 		}
 		if (in.Stream != "stdout" && in.Stream != "stderr") ||
 			in.Offset < 0 || in.Offset > native.MaxRecordedOutputBytes ||
@@ -138,7 +144,7 @@ func (s *Service) registerOperationOutputCancel(server *mcp.Server) {
 					}
 					data, ended, readErr := s.Native.ReadRecordedOutput(ctx, path, in.Offset, in.Limit)
 					if readErr == nil {
-						result.ContentBase64 = base64.StdEncoding.EncodeToString(data)
+						result.ContentBase64, result.Text, result.Format, result.FormatFallback = outputEncoding(data, in.Format)
 						result.NextOffset = in.Offset + int64(len(data))
 						result.Ended = ended
 						if result.NextOffset >= native.MaxRecordedOutputBytes && !ended {
@@ -163,7 +169,7 @@ func (s *Service) registerOperationOutputCancel(server *mcp.Server) {
 			return nil, operationOutputResult{}, archiveErr
 		}
 		if found {
-			result.ContentBase64 = base64.StdEncoding.EncodeToString(archive)
+			result.ContentBase64, result.Text, result.Format, result.FormatFallback = outputEncoding(archive, in.Format)
 			result.NextOffset = in.Offset + int64(len(archive))
 			result.Ended = ended
 			result.Truncated = result.Truncated || truncated

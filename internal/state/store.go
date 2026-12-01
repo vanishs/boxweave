@@ -91,6 +91,7 @@ type Store struct {
 	db                *sql.DB
 	execArchiveDir    string
 	transferCleanupMu sync.Mutex
+	artifactMu        sync.Mutex
 	// auditReadOnly is set only by the validated existing-owner,
 	// SQLite mode=ro / query_only root-side audit constructor.
 	auditReadOnly  bool
@@ -139,6 +140,14 @@ type Admission struct {
 }
 
 type Receipt struct {
+	// Public derived resource IDs are populated at the MCP response boundary;
+	// these are not separate persisted ledger fields.
+	BoxID             string     `json:"box_id,omitempty"`
+	ImageID           string     `json:"image_id,omitempty"`
+	VolumeID          string     `json:"volume_id,omitempty"`
+	SnapshotID        string     `json:"snapshot_id,omitempty"`
+	BackupID          string     `json:"backup_id,omitempty"`
+	ArtifactID        string     `json:"artifact_id,omitempty"`
 	ID                string     `json:"operation_id"`
 	TrackingID        string     `json:"tracking_id"`
 	State             string     `json:"state"`
@@ -664,12 +673,24 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 			return Receipt{}, e
 		}
 	}
+	if err = validateEnvironmentAdmissionTx(ctx, tx, a, claims); err != nil {
+		return Receipt{}, err
+	}
+	if err = validateVolumeAdmissionTx(ctx, tx, a, claims); err != nil {
+		return Receipt{}, err
+	}
+	if err = validateArtifactAdmissionTx(ctx, tx, a); err != nil {
+		return Receipt{}, err
+	}
+	if err = validateArchiveChildAdmissionTx(ctx, tx, a); err != nil {
+		return Receipt{}, err
+	}
 	// An active peer grant, unknown network address fence or exposed proxy
 	// forbids lifecycle mutations that could recycle an authorized native IP.
 	// This is checked in the SAME transaction as per-Box/ACL admission locks.
 	// S4-B2 intentionally has NO implicit revoke/release on Box deletion.
 	if (a.Action == "box_delete" || a.Action == "box_stop" ||
-		a.Action == "box_start" || a.Action == "box_update") &&
+		a.Action == "box_start" || a.Action == "box_update" || a.Action == "box_rebuild" || a.Action == "snapshot_restore") &&
 		a.BoxUUID != "" && a.Incarnation != "" {
 		var dependent int
 		err = tx.QueryRowContext(ctx,
@@ -789,10 +810,22 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 	if err = stageForwardAdmission(ctx, tx, a, id); err != nil {
 		return Receipt{}, err
 	}
+	initialState := "ADMITTED"
+	if a.Action == "image_alias" {
+		// Controller-local metadata only: ownership, alias uniqueness, replay
+		// and terminal state share this writer transaction. No native receipt.
+		initialState = "SUCCEEDED"
+		if _, err = tx.ExecContext(ctx, "UPDATE operations SET state='SUCCEEDED' WHERE id=?", id); err != nil {
+			return Receipt{}, err
+		}
+		if _, err = tx.ExecContext(ctx, "INSERT INTO operation_events(operation_id,at,state,safe_detail) VALUES(?,?,'SUCCEEDED','ENV_ALIAS_METADATA_COMMITTED')", id, now); err != nil {
+			return Receipt{}, err
+		}
+	}
 	if err = tx.Commit(); err != nil {
 		return Receipt{}, err
 	}
-	return Receipt{ID: id, TrackingID: tracking, State: "ADMITTED", WorkRef: a.WorkRef, AgentRef: a.AgentRef, Action: a.Action, BoxUUID: a.BoxUUID, Incarnation: a.Incarnation, CreatedAt: now, UpdatedAt: now, NextAction: nextAction("ADMITTED", a.Action, id)}, nil
+	return Receipt{ID: id, TrackingID: tracking, State: initialState, WorkRef: a.WorkRef, AgentRef: a.AgentRef, Action: a.Action, BoxUUID: a.BoxUUID, Incarnation: a.Incarnation, CreatedAt: now, UpdatedAt: now, NextAction: nextAction(initialState, a.Action, id)}, nil
 }
 func (s *Store) Get(ctx context.Context, id string) (Receipt, error) {
 	var r Receipt
