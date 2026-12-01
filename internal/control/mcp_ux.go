@@ -75,7 +75,7 @@ func configureUXSchema(name string, s *jsonschema.Schema) {
 		s.Properties["image_id"].Description = "export, delete or alias: required owned image ID."
 		s.Properties["alias"].Description = "alias: required; empty string clears."
 	case "volume_apply":
-		s.Properties["volume_id"].Description = "copy/resize/attach/detach/delete: required source volume ID."
+		s.Properties["volume_id"].Description = "Required for every action except create; exact owned parent Volume ID."
 		s.Properties["name"].Description = "create/copy: name of new volume."
 		s.Properties["size_gib"].Description = "create: default 1; resize: required larger size in GiB."
 		s.Properties["box_id"].Description = "attach/detach: exact target Box UUID."
@@ -84,7 +84,8 @@ func configureUXSchema(name string, s *jsonschema.Schema) {
 		s.Properties["name"].Description = "Optional create-only display label."
 		s.Properties["expires_at"].Description = "Optional create-only RFC3339 expiry."
 		if name == "box_snapshot_apply" {
-			s.Properties["snapshot_id"].Description = "Required for restore/delete; omit for create."
+			s.Properties["snapshot_id"].Description = "Required for restore/delete/update; omit for create."
+			s.Properties["expires_at"].Description = "Create: optional RFC3339 expiry. Update: required future RFC3339 expiry at whole-second precision."
 		} else {
 			s.Properties["backup_id"].Description = "Required for export/delete; omit for create."
 		}

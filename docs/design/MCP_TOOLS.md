@@ -11,12 +11,12 @@ Current v1 source registers 37 public Tools, including Activity and Recovery. Th
 | Tool | Kind | Contract |
 |---|---|---|
 | `box_create` | Mutation | Create owned Ubuntu-LTS-default agentless Linux Box, or select an owned image_id or sealed portable archive artifact_id. Typed resource tuning and description; start=true and boot.autostart=true by default, explicit false preserved. Readiness is a separate observation. |
-| `volume_list` | Read | List or inspect exact independent custom filesystem volumes, attachments, native usage and managed volume snapshots; optional Box attachment filter. |
-| `volume_apply` | Mutation | Create, copy, grow, attach (optionally read-only), detach or delete owned volumes; create, restore or delete managed snapshots on detached volumes. |
+| `volume_list` | Read | List or inspect exact independent custom filesystem volumes, attachments, native usage and observed managed volume snapshot metadata; optional Box attachment filter. |
+| `volume_apply` | Mutation | Create, copy, grow, update description, attach (optionally read-only), detach or delete owned volumes; create, update metadata, restore or delete managed snapshots on detached volumes. |
 | `image_list` | Read | Scoped local catalog or owned private images, bounded pages and observed availability. |
 | `image_apply` | Mutation | Publish an exact stopped Box or owned snapshot privately, promote a pinned local catalog image, export to a sealed Artifact, import an eligible sealed portable archive, delete an owned image, or set/clear a controller-local alias. |
 | `box_clone` | Mutation | Copy stopped source or owned snapshot root data via private image into an independently owned Box with fresh network identity. |
-| `box_snapshot_apply` | Mutation | Create/delete owned root snapshots; disk-only restore retains current Box UUID and policy. |
+| `box_snapshot_apply` | Mutation | Create/delete owned root snapshots or update their expiry; disk-only restore retains current Box UUID and policy. |
 | `box_backup_apply` | Mutation | Create/delete portable root-only backups or export one as an independently sealed artifact. |
 | `box_import` | Mutation | Import an eligible sealed instance backup, unified gzip image or verified controller-produced split image as a new independent Box with fresh native identity/policy. |
 | `artifact_read` | Read | List/inspect independent artifacts or read bounded sealed bytes inline as base64 with digest. |
