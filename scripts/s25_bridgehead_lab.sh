@@ -88,7 +88,6 @@ sudo useradd --create-home --gid incus --shell /usr/sbin/nologin boxweave
 fi
 echo "S25_LAB_INCUS_APT=$pkg"
 echo "S25_LAB_NATIVE_INCUS_INITIALIZED=PASS"
-incus version
 uid="$(id -u boxweave)"
 project="user-$uid"
 sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config incus project list --format csv >/dev/null
