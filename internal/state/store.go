@@ -693,7 +693,7 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 	// This is checked in the SAME transaction as per-Box/ACL admission locks.
 	// S4-B2 intentionally has NO implicit revoke/release on Box deletion.
 	if (a.Action == "box_delete" || a.Action == "box_stop" ||
-		a.Action == "box_start" || a.Action == "box_update" || a.Action == "box_rebuild" || a.Action == "snapshot_restore") &&
+		a.Action == "box_start" || a.Action == "box_restart" || a.Action == "box_update" || a.Action == "box_rebuild" || a.Action == "snapshot_restore") &&
 		a.BoxUUID != "" && a.Incarnation != "" {
 		var dependent int
 		err = tx.QueryRowContext(ctx,

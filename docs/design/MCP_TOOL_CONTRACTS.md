@@ -128,7 +128,36 @@ Owned aliases are controller-local metadata: image_apply(action=alias, image_id,
 
 ### Independent filesystem volumes (P3)
 
-volume_list(mode=list/detail/attachments/usage, volume_id or cursor/limit) projects independently owned resources from durable originals and verifies exact native volume identity and attachment. volume_apply(action=create/copy/resize/attach/detach/delete) uses the canonical original ID as new volume ID, a unique label name, native selected pool, and controller-derived device/name. Create defaults to 1 GiB; resize grows only. Copy preserves detached filesystem contents and configured size with a fresh identity, excludes snapshots. Attach uses a guest mount path, no host source; single writable attachment at a time, native supported hotplug or stopped attach. Detach preserves data. Copy/resize/delete require detached; deletion refuses snapshots. Box deletion retains independently attached volume. Sync create/resize/delete acknowledge the native synchronous response and verify poststate, without inventing native IDs. Async copy and attachment retain actual native IDs. Report native usage availability separately from configured size; configured quota is not proof of enforcement. UNKNOWN retains the original claim. Installed native lifecycle acceptance passed at product source 1231bf6d6ec8ff3e1800f99e131980f007571772 (N2 job 142071020743); source-level original recovery tests passed, dedicated installed fault injection remains unproven.
+volume_list(mode=list/detail/attachments/usage, volume_id or cursor/limit) projects independently owned resources from durable originals and verifies exact native volume identity and attachment. volume_apply(action=create/copy/resize/attach/detach/delete) uses the canonical original ID as new volume ID, a unique label name, native selected pool, and controller-derived device/name. Create defaults to 1 GiB; resize grows only. Copy preserves detached filesystem contents and configured size with a fresh identity, excludes snapshots. Attach uses a guest mount path, no host source; one attachment at a time, native supported hotplug or stopped attach. Optional `readonly=true` is verified against the native disk device and recorded in the original and attachment view; omitted or false keeps the writable default. Detach preserves data. Copy/resize/delete require detached; deletion refuses snapshots. Box deletion retains independently attached volume. Sync create/resize/delete acknowledge the native synchronous response and verify poststate, without inventing native IDs. Async copy and attachment retain actual native IDs. Report native usage availability separately from configured size; configured quota is not proof of enforcement. UNKNOWN retains the original claim. Installed native lifecycle acceptance passed at product source 1231bf6d6ec8ff3e1800f99e131980f007571772 (N2 job 142071020743); source-level original recovery tests passed, dedicated installed fault injection remains unproven.
+
+### Explicit lifecycle and Volume composition (C6)
+
+Use the existing create, clone or import entry point with `start=false` and
+`boot.autostart=false`, then wait for its original to succeed before attaching
+owned volumes. Poll each original via `operation_get`, start the Box only
+after its required attachments settle, and use `box_wait_ready` for fresh
+readiness. If needed, set the final autostart choice separately with
+`box_update` after attachments. Each effect has an independent idempotency
+key and receipt; a later failure leaves the earlier successful resource
+available. There is no implicit rollback or single-request initialization.
+
+`box_start(mode=restart)` is a separate durable `box_restart` action for an
+already running owned Box. Success requires the exact successful native
+restart task as well as the verified Running state and lifecycle pins.
+Original recovery does not reissue the restart. Readiness does not carry
+over from the previous boot.
+
+`volume_apply` supports `snapshot_create` (exact detached `volume_id`),
+`snapshot_restore` and `snapshot_delete` (exact detached `volume_id` and
+managed `snapshot_id`). Restore replaces detached volume data. It refuses a
+non-latest target or a configuration that could prune siblings. Incus
+returns a synchronous restore acknowledgement and no async operation ID.
+Create and delete keep native async receipts and verify detached parent and
+snapshot poststate. `volume_list(mode=snapshots, volume_id=..., cursor=..., limit=...)`
+lists managed snapshots only. Use `operation_list(resource_type=volume_snapshot,
+resource_id=...)` to navigate related originals. Volume copy still excludes
+snapshot history. Missing or replaced native snapshot identity is not
+adopted. There is no implicit snapshot deletion on volume delete.
 
 ### Root snapshots, backups, import and independent artifacts (P4)
 

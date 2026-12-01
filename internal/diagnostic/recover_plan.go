@@ -256,7 +256,7 @@ func (p *RecoverPlan) SetWitness(w recovery.PlanWitness) {
 	switch w.Kind {
 	case state.RecoverySettle:
 		switch p.OriginalAction {
-		case "box_start", "box_stop", "box_update", "box_exec", "box_peer_set", "port_forward_create", "port_forward_delete":
+		case "box_start", "box_restart", "box_stop", "box_update", "box_exec", "box_peer_set", "port_forward_create", "port_forward_delete":
 			p.Leaf = "MCP_SETTLE_ORIGINAL_NO_REPLAY"
 		default:
 			p.Block("UNSUPPORTED_RECOVERY_LEAF")

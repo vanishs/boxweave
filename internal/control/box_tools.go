@@ -104,6 +104,11 @@ type operateBoxInput struct {
 	AgentRef       string `json:"agent_ref,omitempty"`
 }
 
+type startBoxInput struct {
+	operateBoxInput
+	Mode *string `json:"mode,omitempty" jsonschema:"Omit or use start to start a stopped Box; restart explicitly restarts a running Box."`
+}
+
 type stopBoxInput struct {
 	operateBoxInput
 	TimeoutSeconds *int `json:"timeout_seconds,omitempty" jsonschema:"Positive graceful stop timeout in seconds, 1 through 600; omitted defaults to 30."`
@@ -503,9 +508,19 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 			return privateReadReply(ctx, s, principal.TokenID, getBoxResult{TrackingID: tracking, Box: status, Attention: attention})
 		})
 
-	addStrictTool(server, &mcp.Tool{Name: "box_start", Description: "Start one exact owned Box with verified private network preconditions.", Annotations: mutationAnnotations(false)},
-		func(ctx context.Context, req *mcp.CallToolRequest, in operateBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
-			return s.operateBoxPower(ctx, req, in, "box_start")
+	addStrictTool(server, &mcp.Tool{Name: "box_start", Description: "Start one exact owned Box with verified private network preconditions; mode=restart explicitly restarts a running Box.", Annotations: mutationAnnotations(false)},
+		func(ctx context.Context, req *mcp.CallToolRequest, in startBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
+			action := "box_start"
+			if in.Mode != nil {
+				switch *in.Mode {
+				case "start":
+				case "restart":
+					action = "box_restart"
+				default:
+					return nil, state.Receipt{}, state.ErrInvalid
+				}
+			}
+			return s.operateBoxPower(ctx, req, in.operateBoxInput, action)
 		})
 	addStrictTool(server, &mcp.Tool{Name: "box_stop", Description: "Gracefully stop one exact owned running Box; timeout_seconds defaults to 30.", Annotations: mutationAnnotations(false)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in stopBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
@@ -730,6 +745,8 @@ func (s *Service) operateBoxPowerTimeout(ctx context.Context, req *mcp.CallToolR
 	if action == "box_stop" {
 		power = "stop"
 		want = "Stopped"
+	} else if action == "box_restart" {
+		power = "restart"
 	}
 	var nativeID string
 	effect := func(ctx context.Context) (string, error) {
@@ -740,7 +757,7 @@ func (s *Service) operateBoxPowerTimeout(ctx context.Context, req *mcp.CallToolR
 		if e != nil {
 			return "", preflightNative(e)
 		}
-		if boxStatus.NativeState == want {
+		if power != "restart" && boxStatus.NativeState == want {
 			return "", state.ErrNoNativeChange
 		}
 		id, e := s.Native.SetPowerWithTimeout(ctx, box.Name, box.UUID, power, seconds)
@@ -748,7 +765,12 @@ func (s *Service) operateBoxPowerTimeout(ctx context.Context, req *mcp.CallToolR
 		return id, preflightNative(e)
 	}
 	verify := func(ctx context.Context) error {
-		if nativeID != "" {
+		if power == "restart" {
+			op, err := s.Native.ObserveUntilFinal(ctx, nativeID)
+			if err != nil || !native.VerifiedRestartOperation(op, nativeID, box.Project, box.Name) {
+				return native.ErrUnverified
+			}
+		} else if nativeID != "" {
 			if err := nativeDone(ctx, s.Native, nativeID); err != nil {
 				return err
 			}

@@ -2,6 +2,7 @@ package recovery
 
 import (
 	"context"
+	"strings"
 
 	"github.com/vanishs/boxweave/internal/native"
 	"github.com/vanishs/boxweave/internal/state"
@@ -23,7 +24,7 @@ func (s Service) observeVolumeRecovery(ctx context.Context, t state.RecoveryTarg
 		return block()
 	}
 	e := t.Volume
-	sync := t.Action == "volume_create" || t.Action == "volume_resize" || t.Action == "volume_delete"
+	sync := t.Action == "volume_create" || t.Action == "volume_resize" || t.Action == "volume_delete" || t.Action == "volume_snapshot_restore"
 	if sync && (!e.SyncAck || t.NativeID != "") || !sync && t.NativeID == "" {
 		return block()
 	}
@@ -46,6 +47,25 @@ func (s Service) observeVolumeRecovery(ctx context.Context, t state.RecoveryTarg
 				return block()
 			}
 		}
+	case "volume_snapshot_create", "volume_snapshot_restore", "volume_snapshot_delete":
+		verifier, ok := s.Native.(interface {
+			VerifyVolumeSnapshot(context.Context, native.VolumeIdentity, native.VolumeSnapshotIdentity, string, string) (string, error)
+		})
+		if !ok {
+			return block()
+		}
+		action := strings.TrimPrefix(t.Action, "volume_snapshot_")
+		snapshot := native.VolumeSnapshotIdentity{ID: e.Intent.SnapshotID, CreatedAt: e.SnapshotCreatedAt}
+		if action == "create" {
+			snapshot.ID = t.ID
+		}
+		at, err := verifier.VerifyVolumeSnapshot(ctx, source, snapshot, action, t.NativeID)
+		if err != nil {
+			return block()
+		}
+		if action == "create" {
+			createdAt = at
+		}
 	case "volume_resize":
 		if n.VerifyVolumeSize(ctx, source, e.Intent.SizeGiB) != nil {
 			return block()
@@ -55,9 +75,9 @@ func (s Service) observeVolumeRecovery(ctx context.Context, t state.RecoveryTarg
 			return block()
 		}
 	case "volume_attach", "volume_detach":
-		box := native.VolumeAttachment{BoxID: t.UUID, Name: t.Name, Path: e.Intent.Path}
+		box := native.VolumeAttachment{BoxID: t.UUID, Name: t.Name, Path: e.Intent.Path, ReadOnly: e.Intent.ReadOnly}
 		if t.Action == "volume_detach" {
-			box.Path = e.PriorPath
+			box.Path, box.ReadOnly = e.PriorPath, e.PriorReadOnly
 		}
 		if e.Policy == "" || n.VerifyVolumeAttachment(ctx, source, box, t.Action == "volume_attach", e.Policy, t.NativeID) != nil {
 			return block()

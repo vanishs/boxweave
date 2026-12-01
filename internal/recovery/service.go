@@ -359,7 +359,7 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 			return finish(state.RecoveryApproval, "FILE_CONTENT_MATCHES_CAUSALITY_UNPROVED")
 		}
 		return finish(state.RecoveryApproval, "FILE_ORIGINAL_EFFECT_UNPROVED")
-	case "box_exec", "box_start", "box_stop", "box_update":
+	case "box_exec", "box_start", "box_restart", "box_stop", "box_update":
 	default:
 		return finish(state.RecoveryBlocked, "DOMAIN_RECOVERY_UNSUPPORTED")
 	}
@@ -432,7 +432,10 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 		return finish(state.RecoveryBlocked, "PRIVATE_NIC_UNVERIFIED")
 	}
 	switch t.Action {
-	case "box_start":
+	case "box_start", "box_restart":
+		if t.Action == "box_restart" && !native.VerifiedRestartOperation(op, t.NativeID, t.Layer, t.Name) {
+			return finish(state.RecoveryApproval, "POWER_POSTSTATE_UNVERIFIED")
+		}
 		if box.NativeState != "Running" {
 			return finish(state.RecoveryApproval, "POWER_POSTSTATE_UNVERIFIED")
 		}

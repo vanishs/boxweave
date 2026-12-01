@@ -20,12 +20,15 @@ type VolumeIntent struct {
 	BoxID       string  `json:"box_id,omitempty"`
 	Path        string  `json:"path,omitempty"`
 	SizeGiB     int64   `json:"size_gib,omitempty"`
+	ReadOnly    bool    `json:"readonly,omitempty"`
+	SnapshotID  string  `json:"snapshot_id,omitempty"`
 }
 
 type VolumeAttachment struct {
-	BoxID string `json:"box_id"`
-	Name  string `json:"-"`
-	Path  string `json:"path"`
+	BoxID    string `json:"box_id"`
+	Name     string `json:"-"`
+	Path     string `json:"path"`
+	ReadOnly bool   `json:"readonly"`
 }
 
 type OwnedVolume struct {
@@ -50,14 +53,14 @@ func volumeNameClaim(name string) string { return "volume-name:" + name }
 
 func IsVolumeAction(action string) bool {
 	switch action {
-	case "volume_create", "volume_copy", "volume_resize", "volume_attach", "volume_detach", "volume_delete":
+	case "volume_create", "volume_copy", "volume_resize", "volume_attach", "volume_detach", "volume_delete", volumeSnapshotCreate, "volume_snapshot_delete", "volume_snapshot_restore":
 		return true
 	}
 	return false
 }
 
 func synchronousVolumeAction(action string) bool {
-	return action == "volume_create" || action == "volume_resize" || action == "volume_delete"
+	return action == "volume_create" || action == "volume_resize" || action == "volume_delete" || action == "volume_snapshot_restore"
 }
 
 const volumeCreatedPrefix = "VOL_CREATED:"
@@ -127,7 +130,7 @@ func readVolumeAttachment(ctx context.Context, q credentialRowQuery, project, id
 	if box.State != "OWNED" || in.Path == "" {
 		return nil, ErrResourceLocked
 	}
-	return &VolumeAttachment{BoxID: uuid, Name: box.Name, Path: in.Path}, nil
+	return &VolumeAttachment{BoxID: uuid, Name: box.Name, Path: in.Path, ReadOnly: in.ReadOnly}, nil
 }
 
 func readOwnedVolume(ctx context.Context, q credentialRowQuery, project, id string) (OwnedVolume, error) {
@@ -218,7 +221,14 @@ func validateVolumeAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, cla
 		return nil
 	}
 	var in VolumeIntent
-	if json.Unmarshal(a.SafeIntent, &in) != nil {
+	if json.Unmarshal(a.SafeIntent, &in) != nil || in.ReadOnly && a.Action != "volume_attach" {
+		return ErrInvalid
+	}
+	if a.Action == "volume_snapshot_delete" || a.Action == "volume_snapshot_restore" {
+		if !validHexID(in.SnapshotID) {
+			return ErrInvalid
+		}
+	} else if in.SnapshotID != "" {
 		return ErrInvalid
 	}
 	want := []string{}
@@ -249,6 +259,11 @@ func validateVolumeAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, cla
 		v, err := readOwnedVolume(ctx, tx, a.Layer, in.VolumeID)
 		if err != nil {
 			return err
+		}
+		if in.SnapshotID != "" {
+			if _, err := readVolumeSnapshot(ctx, tx, a.Layer, v.ID, in.SnapshotID); err != nil {
+				return err
+			}
 		}
 		want = append(want, volumeClaim(v.ID))
 		if !isNew && a.ResourceKey != volumeClaim(v.ID) {

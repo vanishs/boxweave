@@ -24,6 +24,7 @@ type VolumeIdentity struct {
 
 type VolumeAttachment struct {
 	BoxID, Name, Path string
+	ReadOnly          bool
 }
 
 type VolumeObservation struct {
@@ -108,8 +109,12 @@ func exactVolume(c incus.InstanceServer, project string, identity VolumeIdentity
 	return v, etag, nil
 }
 
-func volumeDisk(identity VolumeIdentity, path string) map[string]string {
-	return map[string]string{"type": "disk", "pool": identity.Pool, "source": volumeNativeName(identity.ID), "path": path}
+func volumeDisk(identity VolumeIdentity, attachment VolumeAttachment) map[string]string {
+	disk := map[string]string{"type": "disk", "pool": identity.Pool, "source": volumeNativeName(identity.ID), "path": attachment.Path}
+	if attachment.ReadOnly {
+		disk["readonly"] = "true"
+	}
+	return disk
 }
 
 func SafeVolumeMountPath(p string) bool {
@@ -138,7 +143,7 @@ func volumeAttachmentMatches(c incus.InstanceServer, project string, v *api.Stor
 		return err
 	}
 	device := volumeNativeName(identity.ID)
-	want := volumeDisk(identity, expected.Path)
+	want := volumeDisk(identity, *expected)
 	if inst == nil || inst.Config["volatile.uuid"] != expected.BoxID || (inst.Project != "" && inst.Project != project) ||
 		!maps.Equal(inst.Devices[device], want) || !maps.Equal(inst.ExpandedDevices[device], want) {
 		return ErrNotOwned
@@ -492,7 +497,7 @@ func (r Reader) ChangeVolumeAttachment(ctx context.Context, identity VolumeIdent
 	}
 	device := volumeNativeName(identity.ID)
 	if volumeAttachmentDigest(inst, device) != policy || (prior == nil && inst.ExpandedDevices[device] != nil) ||
-		(prior != nil && !maps.Equal(inst.Devices[device], volumeDisk(identity, prior.Path))) {
+		(prior != nil && !maps.Equal(inst.Devices[device], volumeDisk(identity, *prior))) {
 		return "", ErrNotOwned
 	}
 	put := inst.Writable()
@@ -501,7 +506,7 @@ func (r Reader) ChangeVolumeAttachment(ctx context.Context, identity VolumeIdent
 		put.Devices = api.DevicesMap{}
 	}
 	if prior == nil {
-		put.Devices[device] = volumeDisk(identity, box.Path)
+		put.Devices[device] = volumeDisk(identity, box)
 	} else {
 		delete(put.Devices, device)
 	}

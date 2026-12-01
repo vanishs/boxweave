@@ -556,7 +556,7 @@ func (r Reader) SetPower(ctx context.Context, name, uuid, action string) (string
 }
 
 func (r Reader) SetPowerWithTimeout(ctx context.Context, name, uuid, action string, timeout int) (string, error) {
-	if timeout < 1 || timeout > 600 || action != "start" && action != "stop" {
+	if timeout < 1 || timeout > 600 || action != "start" && action != "stop" && action != "restart" {
 		return "", ErrNativeUnsupported
 	}
 	c, inst, _, err := r.confinedExactBox(ctx, name, uuid)
@@ -564,7 +564,7 @@ func (r Reader) SetPowerWithTimeout(ctx context.Context, name, uuid, action stri
 		return "", err
 	}
 	isRunning := inst.Status == "Running" || inst.Status == "Ready"
-	if (action == "start" && isRunning) || (action == "stop" && !isRunning) {
+	if (action == "start" && isRunning) || (action != "start" && !isRunning) {
 		return "", ErrNativeUnsupported
 	}
 	// Preserve a second exact-identity/native-state check close to dispatch,
@@ -577,10 +577,10 @@ func (r Reader) SetPowerWithTimeout(ctx context.Context, name, uuid, action stri
 		return "", ErrNotOwned
 	}
 	runningNow := fresh.Status == "Running" || fresh.Status == "Ready"
-	if (action == "start" && runningNow) || (action == "stop" && !runningNow) {
+	if (action == "start" && runningNow) || (action != "start" && !runningNow) {
 		return "", ErrNativeUnsupported
 	}
-	if action == "start" && !nicPrivate(fresh.ExpandedDevices) {
+	if action != "stop" && !nicPrivate(fresh.ExpandedDevices) {
 		return "", ErrUnsafeNetwork
 	}
 	op, err := c.UpdateInstanceState(name, api.InstanceStatePut{Action: action, Timeout: timeout}, "")
@@ -592,6 +592,32 @@ func (r Reader) SetPowerWithTimeout(ctx context.Context, name, uuid, action stri
 		return "", ErrUnverified
 	}
 	return id, nil
+}
+
+// VerifiedRestartOperation requires the original native restart task and its
+// exact instance resource; a Running poststate alone cannot prove a restart.
+func VerifiedRestartOperation(op *api.Operation, id, project, name string) bool {
+	if !safeName.MatchString(name) {
+		return false
+	}
+	return verifiedNativeTask(op, id, project, "Restarting instance", "instances", "/1.0/instances/"+name)
+}
+
+func verifiedNativeTask(op *api.Operation, id, project, description, resource, path string) bool {
+	if id == "" || project == "" || op == nil || op.ID != id ||
+		op.StatusCode != api.Success || op.Class != api.OperationClassTask || op.Description != description {
+		return false
+	}
+	refs := op.Resources[resource]
+	if len(refs) != 1 {
+		return false
+	}
+	u, err := url.Parse(refs[0])
+	if err != nil || u.IsAbs() || u.Host != "" || u.Fragment != "" || u.Path != path {
+		return false
+	}
+	q, err := url.ParseQuery(u.RawQuery)
+	return err == nil && (len(q) == 0 || len(q) == 1 && len(q["project"]) == 1 && q.Get("project") == project)
 }
 
 func (r Reader) UpdateBox(ctx context.Context, name, uuid string, changes InstanceChanges) (string, error) {

@@ -73,7 +73,7 @@ func TestP3VolumeLedgerLifecycleAndRecovery(t *testing.T) {
 	if _, err := admit("volume_create", "p3-duplicate-name", volumeNameClaim(in.Name), in); !errors.Is(err, ErrConflict) {
 		t.Fatal("duplicate name accepted", err)
 	}
-	attach, err := admit("volume_attach", "p3-attach-original", volumeClaim(r.ID), VolumeIntent{VolumeID: r.ID, BoxID: rUUID, Path: "/mnt/data"}, "box:owned")
+	attach, err := admit("volume_attach", "p3-attach-original", volumeClaim(r.ID), VolumeIntent{VolumeID: r.ID, BoxID: rUUID, Path: "/mnt/data", ReadOnly: true}, "box:owned")
 	must(err)
 	must(s.Claim(ctx, attach.ID))
 	must(s.RecordVolumePolicy(ctx, attach.ID, strings.Repeat("b", 64)))
@@ -81,7 +81,7 @@ func TestP3VolumeLedgerLifecycleAndRecovery(t *testing.T) {
 	must(s.Verified(ctx, attach.ID))
 	v, err = s.OwnedVolume(ctx, layer, r.ID)
 	must(err)
-	if v.Attachment == nil || v.Attachment.BoxID != rUUID || v.Attachment.Path != "/mnt/data" {
+	if v.Attachment == nil || v.Attachment.BoxID != rUUID || v.Attachment.Path != "/mnt/data" || !v.Attachment.ReadOnly {
 		t.Fatal(v)
 	}
 	filtered, next, err := s.ListOwnedVolumesAttached(ctx, layer, "", 1, rUUID)
@@ -102,7 +102,16 @@ func TestP3VolumeLedgerLifecycleAndRecovery(t *testing.T) {
 	must(s.Claim(ctx, detach.ID))
 	must(s.RecordVolumePolicy(ctx, detach.ID, strings.Repeat("b", 64)))
 	must(s.NativeAck(ctx, detach.ID, rNative))
-	must(s.Verified(ctx, detach.ID))
+	must(s.Unknown(ctx, detach.ID, "VERIFYING", "TEST_LOST_ACK"))
+	detachTarget, err := s.ReadRecoveryTarget(ctx, layer, detach.ID)
+	must(err)
+	if !detachTarget.Volume.PriorReadOnly || detachTarget.Volume.PriorPath != "/mnt/data" {
+		t.Fatal(detachTarget.Volume)
+	}
+	detachRequest := RecoveryRequest{Layer: layer, ActorID: tok.ID, TokenID: tok.ID, OriginalID: detach.ID, Key: "c6-detach-recovery"}
+	detachProof := RecoveryProof{Kind: RecoverySettle, Reason: "VOLUME_TERMINAL_NO_REPLAY", Fingerprint: strings.Repeat("c", 64), NativeID: rNative, UUID: rUUID, Volume: detachTarget.Volume, LifecycleBinding: detachTarget.LifecycleBinding}
+	_, err = s.CommitScopedRecovery(ctx, detachRequest, detachTarget, detachProof)
+	must(err)
 	filtered, next, err = s.ListOwnedVolumesAttached(ctx, layer, "", 1, rUUID)
 	must(err)
 	if len(filtered) != 0 || next != "" {
@@ -117,6 +126,45 @@ func TestP3VolumeLedgerLifecycleAndRecovery(t *testing.T) {
 	must(s.NativeAck(ctx, copy.ID, rNative))
 	must(s.RecordVolumeIdentity(ctx, copy.ID, rNative, VolumeIdentityEvidence{Pool: "pool", CreatedAt: created}))
 	must(s.Verified(ctx, copy.ID))
+	snapshot, err := admit(volumeSnapshotCreate, "c6-create-snapshot", volumeClaim(r.ID), VolumeIntent{VolumeID: r.ID})
+	must(err)
+	must(s.Claim(ctx, snapshot.ID))
+	must(s.NativeAck(ctx, snapshot.ID, rNative))
+	must(s.RecordVolumeSnapshotIdentity(ctx, snapshot.ID, rNative, created))
+	if _, err = s.OwnedVolumeSnapshot(ctx, layer, r.ID, snapshot.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatal("unsettled snapshot visible", err)
+	}
+	must(s.Unknown(ctx, snapshot.ID, "VERIFYING", "TEST_LOST_ACK"))
+	snapshotTarget, err := s.ReadRecoveryTarget(ctx, layer, snapshot.ID)
+	must(err)
+	snapshotRequest := RecoveryRequest{Layer: layer, ActorID: tok.ID, TokenID: tok.ID, OriginalID: snapshot.ID, Key: "c6-snapshot-recovery"}
+	snapshotProof := RecoveryProof{Kind: RecoverySettle, Reason: "VOLUME_TERMINAL_NO_REPLAY", Fingerprint: strings.Repeat("d", 64), NativeID: rNative, Volume: snapshotTarget.Volume, VolumeCreatedAt: created}
+	_, err = s.CommitScopedRecovery(ctx, snapshotRequest, snapshotTarget, snapshotProof)
+	must(err)
+	snaps, cursor, err := s.ListOwnedVolumeSnapshots(ctx, layer, r.ID, "", 1)
+	must(err)
+	if len(snaps) != 1 || snaps[0].ID != snapshot.ID || snaps[0].CreatedAt != created || cursor != "" {
+		t.Fatal(snaps, cursor)
+	}
+	if _, err = s.OwnedVolumeSnapshot(ctx, "foreign", r.ID, snapshot.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatal("foreign snapshot visible", err)
+	}
+	if _, err = admit("volume_snapshot_restore", "c6-wrong-parent-restore", volumeClaim(copy.ID), VolumeIntent{VolumeID: copy.ID, SnapshotID: snapshot.ID}); !errors.Is(err, ErrNotFound) {
+		t.Fatal("wrong parent restore admitted", err)
+	}
+	restore, err := admit("volume_snapshot_restore", "c6-restore-original", volumeClaim(r.ID), VolumeIntent{VolumeID: r.ID, SnapshotID: snapshot.ID})
+	must(err)
+	must(s.Claim(ctx, restore.ID))
+	must(s.RecordVolumeSyncAck(ctx, restore.ID))
+	must(s.Verified(ctx, restore.ID))
+	deleteSnapshot, err := admit("volume_snapshot_delete", "c6-delete-snapshot", volumeClaim(r.ID), VolumeIntent{VolumeID: r.ID, SnapshotID: snapshot.ID})
+	must(err)
+	must(s.Claim(ctx, deleteSnapshot.ID))
+	must(s.NativeAck(ctx, deleteSnapshot.ID, rNative))
+	must(s.Verified(ctx, deleteSnapshot.ID))
+	if _, err = s.OwnedVolumeSnapshot(ctx, layer, r.ID, snapshot.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatal("deleted snapshot visible", err)
+	}
 	list, next, err := s.ListOwnedVolumes(ctx, layer, "", 1)
 	must(err)
 	if len(list) != 1 || next == "" {

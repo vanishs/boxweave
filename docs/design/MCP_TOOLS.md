@@ -12,7 +12,7 @@ Current v1 source registers 37 public Tools, including Activity and Recovery. Th
 |---|---|---|
 | `box_create` | Mutation | Create owned Ubuntu-LTS-default agentless Linux Box (or select an owned image_id), configurable CPU/RAM/disk, start=true by default, start=false opt-out, opt-in nesting, readiness check; the Scoped candidate defaults boot.autostart=true and preserves explicit false. |
 | `volume_list` | Read | List or inspect exact independent custom filesystem volumes, attachments and native usage. |
-| `volume_apply` | Mutation | Create, copy, grow, attach, detach or delete owned independent filesystem volumes. |
+| `volume_apply` | Mutation | Create, copy, grow, attach (optionally read-only), detach or delete owned volumes; create, restore or delete managed snapshots on detached volumes. |
 | `image_list` | Read | Scoped local catalog or owned private images, bounded pages and observed availability. |
 | `image_apply` | Mutation | Publish an exact stopped Box or owned snapshot privately, import a sealed portable archive, delete an owned image, or set/clear a controller-local alias. |
 | `box_clone` | Mutation | Copy stopped source or owned snapshot root data via private image into an independently owned Box with fresh network identity. |
@@ -26,7 +26,7 @@ Current v1 source registers 37 public Tools, including Activity and Recovery. Th
 | `box_get` | Read | One exact owned Box's state/readiness/resources and effective directional private-peer grants; optional `detail=true` for a live authenticated management Actor returns native `InstanceFull` (State/Snapshots/Backups, potentially sensitive config) and `observed_at`; requires single-request native extension. Optional `view=metrics` returns a scoped point sample without native configuration; `view=snapshots` or `view=backups` lists owned archive children with pagination and observed availability. |
 | `box_log_read` | Read | List bounded native instance log names; read bounded base64 bytes of an exact named instance log or console log. Current-stream offsets, explicit EOF/coverage, no deletion or Exec output. |
 | `box_update` | Mutation | Allowlisted CPU, RAM, safe disk growth, opt-in nesting and per-Box internet toggle only. Never raw Incus configs or disk shrink. |
-| `box_start` | Mutation | Start exact owned Box, verify actual running/readiness. |
+| `box_start` | Mutation | Start exact owned Box, or restart a running Box with `mode=restart`; call `box_wait_ready` separately. |
 | `box_stop` | Mutation | Stop exact owned Box, verify native state. |
 | `box_delete` | Mutation | Delete exact stopped owned Box with normal confirmation **covering owned dependent port forwards/peer grants**; journal per-step cleanup, preserve PARTIAL/UNKNOWN and verify no orphan exposure; no inner-controller discovery. |
 | `box_exec` | Mutation | Durable async guest Exec, guest root by default, typed argv/cwd/bounded env, timeout and output; no host shell. |
