@@ -15,7 +15,7 @@ import (
 )
 
 type stageNativePrefix struct {
-	Step, Digest           string
+	Step, Digest, Resume   string
 	Origin                 nativePeerFreshJournalRecord
 	Plan                   NativePeerGuardPlan
 	Pre                    scopedRetirementPreimage
@@ -160,9 +160,7 @@ func stageNativePrefixReview(ctx context.Context, local Plan) (stageNativePrefix
 	if !hasIntent && present {
 		return refuse("STAGE_NATIVE_EFFECT_WITHOUT_INTENT")
 	}
-	if guardReceipt && !present {
-		return refuse("STAGE_VERIFIED_GUARD_MISSING")
-	}
+
 	// Before any quarantine mutation, the entire original native digest
 	// must still match. In particular absence is a successful inventory,
 	// not a failed lookup or an assumption about an UNKNOWN request.
@@ -177,7 +175,7 @@ func stageNativePrefixReview(ctx context.Context, local Plan) (stageNativePrefix
 		switch {
 		case !hasIntent:
 			s.Step = "native_guard_intent"
-		case !present:
+		case !present && !guardReceipt:
 			s.Step = "native_guard"
 		case !guardReceipt:
 			s.Step = "guard_receipt"
@@ -243,7 +241,10 @@ func stageNativePrefixReview(ctx context.Context, local Plan) (stageNativePrefix
 		}
 		if s.Step == "quarantine_receipt" {
 			// Use the existing full postimage observer and receipt settlement.
-			s.Digest, err = stageRecoveryNative(ctx, project, true)
+			s.Digest, err = stageRecoveryNativeWithGuard(ctx, project, true, !present)
+			if !present {
+				s.Step, s.Resume = "native_guard_restore", s.Step
+			}
 			return s, err
 		}
 		scope, e := inspectScopedIPv4(ctx, c, project, r.Bridge, false)
@@ -283,12 +284,16 @@ func stageNativePrefixReview(ctx context.Context, local Plan) (stageNativePrefix
 	if ctx.Err() != nil {
 		return s, ctx.Err()
 	}
-	s.Digest = nativePrepareStateDigest("stage-native-prefix-v1", s.Step, r, files, runtime, present, snapshot, scopeWitness, v6Witness, pr, pt, pf, ft, nw, nt, acl, at, s.Pre)
+	if guardReceipt && !present {
+		s.Step, s.Resume = "native_guard_restore", s.Step
+	}
+	s.Digest = nativePrepareStateDigest("stage-native-prefix-v2", s.Step, s.Resume, r, files, runtime, present, snapshot, scopeWitness, v6Witness, pr, pt, pf, ft, nw, nt, acl, at, s.Pre)
 	return s, nil
 }
 
 func stageApplyNativePrefix(ctx context.Context, p Plan, r StageRecoveryReview) (StageRecoveryReview, error) {
-	s, e := stageNativePrefixReview(ctx, p)
+	pending := stageRecoveryAbsent(filepath.Join(nativePeerFreshJournalDir, "quarantine-verified.json"))
+	s, e := stageNativeReview(ctx, p, pending)
 	if e != nil || s.Digest != r.NativeSHA256 || s.Step != r.MissingArtifacts[0] || ctx.Err() != nil {
 		return r, errors.New("STAGE_NATIVE_PREFIX_REVIEW_CHANGED")
 	}
@@ -304,7 +309,7 @@ func stageApplyNativePrefix(ctx context.Context, p Plan, r StageRecoveryReview) 
 	switch s.Step {
 	case "native_guard_intent":
 		e = publish("DISPATCH_UNKNOWN")
-	case "native_guard":
+	case "native_guard", "native_guard_restore":
 		e = nativePeerFreshGuardInstall(ctx, s.Plan)
 	case "guard_receipt":
 		e = publish("INITIAL_GUARD_VERIFIED")
@@ -329,7 +334,15 @@ func stageApplyNativePrefix(ctx context.Context, p Plan, r StageRecoveryReview) 
 		return r, e
 	}
 	after := ReviewStageRecovery(ctx, p)
-	if after.State != "REVIEW_READY" || after.IntentSHA256 != r.IntentSHA256 || after.ManifestSHA256 != r.ManifestSHA256 || after.BinarySHA256 != r.BinarySHA256 || after.FilesSHA256 != r.FilesSHA256 || !stageNativePrefixAdvanced(s.Step, after.MissingArtifacts) || after.ReviewSHA256 == r.ReviewSHA256 {
+	advanced := stageNativePrefixAdvanced(s.Step, after.MissingArtifacts)
+	if s.Step == "native_guard_restore" {
+		if s.Resume != "" {
+			advanced = len(after.MissingArtifacts) > 0 && after.MissingArtifacts[0] == s.Resume && reflect.DeepEqual(after.MissingArtifacts[1:], r.MissingArtifacts[1:])
+		} else {
+			advanced = reflect.DeepEqual(after.MissingArtifacts, r.MissingArtifacts[1:]) || (len(after.MissingArtifacts) == 0 && len(r.MissingArtifacts) == 1)
+		}
+	}
+	if (after.State != "REVIEW_READY" && !(s.Step == "native_guard_restore" && s.Resume == "" && after.State == "STAGED")) || after.IntentSHA256 != r.IntentSHA256 || after.ManifestSHA256 != r.ManifestSHA256 || after.BinarySHA256 != r.BinarySHA256 || after.FilesSHA256 != r.FilesSHA256 || !advanced || after.ReviewSHA256 == r.ReviewSHA256 {
 		return after, errors.New("STAGE_NATIVE_PREFIX_POSTCONDITION_UNVERIFIED")
 	}
 	return after, nil
@@ -360,4 +373,32 @@ func stageNativePrefixAdvanced(before string, missing []string) bool {
 		return missing[0] == "quarantine_receipt"
 	}
 	return false
+}
+
+func stageGuardWitness(ctx context.Context, plan NativePeerGuardPlan, absent bool) error {
+	if absent {
+		return nativePeerFreshGuardAbsent(ctx, plan)
+	}
+	return NativePeerGuardKernelReadback(ctx, plan)
+}
+
+func stageNativeReview(ctx context.Context, p Plan, pending bool) (stageNativePrefix, error) {
+	if pending {
+		return stageNativePrefixReview(ctx, p)
+	}
+	var s stageNativePrefix
+	r, plan, err := nativePeerFreshVerifiedPlan()
+	if err != nil || r.Project != p.Project {
+		return s, errors.New("STAGE_NATIVE_ORIGINAL_UNVERIFIED")
+	}
+	s.Origin, s.Plan = r, plan
+	present, err := nativePeerFreshTableLive(ctx, plan)
+	if err != nil {
+		return s, err
+	}
+	s.Digest, err = stageRecoveryNativeWithGuard(ctx, p.Project, false, !present)
+	if !present {
+		s.Step = "native_guard_restore"
+	}
+	return s, err
 }

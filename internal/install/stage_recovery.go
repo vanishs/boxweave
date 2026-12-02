@@ -87,6 +87,13 @@ func stageRecoveryManifestValid(m Manifest, p Plan) bool {
 }
 
 func stageRecoveryNative(ctx context.Context, project string, pendingQuarantine bool) (string, error) {
+	return stageRecoveryNativeWithGuard(ctx, project, pendingQuarantine, false)
+}
+
+// A historical verified receipt does not prove the volatile kernel table
+// survived reboot. Allow an absent table only for a distinct restore review;
+// require all the same original native postimage and empty-scope witnesses.
+func stageRecoveryNativeWithGuard(ctx context.Context, project string, pendingQuarantine, guardAbsent bool) (string, error) {
 	r, initial, err := nativePeerFreshVerifiedPlan()
 	if err != nil || r.Project != project {
 		return "", errors.New("STAGE_NATIVE_ORIGINAL_UNVERIFIED")
@@ -130,7 +137,8 @@ func stageRecoveryNative(ctx context.Context, project string, pendingQuarantine 
 		}
 		files = append(files, w)
 	}
-	if o := diagnosticSystemd(ctx, "incus.service", "LoadState", "ActiveState", "MainPID"); o["LoadState"] != "loaded" || o["ActiveState"] != "active" || o["MainPID"] == "" || o["MainPID"] == "0" {
+	o := diagnosticSystemd(ctx, "incus.service", "LoadState", "ActiveState", "MainPID")
+	if o["LoadState"] != "loaded" || o["ActiveState"] != "active" || o["MainPID"] == "" || o["MainPID"] == "0" {
 		return "", errors.New("STAGE_INCUS_RUNTIME_UNVERIFIED")
 	}
 	c, err := prepareClient(ctx)
@@ -160,7 +168,7 @@ func stageRecoveryNative(ctx context.Context, project string, pendingQuarantine 
 	}
 	owned, _, err := nativeScopedInstances(c, project, nw)
 	if err != nil || len(owned) != 0 || nativePeerBridgeKernelNoLivePorts(ctx, r.Bridge) != nil ||
-		NativePeerGuardKernelReadback(ctx, initial) != nil {
+		stageGuardWitness(ctx, initial, guardAbsent) != nil {
 		return "", errors.New("STAGE_NATIVE_GUARD_OR_SCOPE_DRIFT")
 	}
 	// Recheck the original root file identities after the native observations.
@@ -175,7 +183,10 @@ func stageRecoveryNative(ctx context.Context, project string, pendingQuarantine 
 			return "", err
 		}
 	}
-	return nativePrepareStateDigest("stage-recovery-native-v1", r, pre, files, initial.DigestSHA256), ctx.Err()
+	if stageGuardWitness(ctx, initial, guardAbsent) != nil {
+		return "", errors.New("STAGE_NATIVE_GUARD_OR_SCOPE_DRIFT")
+	}
+	return nativePrepareStateDigest("stage-recovery-native-v2", r, pre, files, initial.DigestSHA256, guardAbsent, o), ctx.Err()
 }
 
 // Read-only. Root-owned evidence and exact scope are necessary even for a
@@ -337,13 +348,8 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 		len(missingPaths) != len(stageScopedArtifacts())+1) {
 		return refuse("STAGE_NATIVE_RECEIPT_LOCAL_PREFIX_CONFLICT")
 	}
-	var nativeStep, digest string
-	if pendingQuarantine {
-		prefix, e := stageNativePrefixReview(ctx, p)
-		nativeStep, digest, err = prefix.Step, prefix.Digest, e
-	} else {
-		digest, err = stageRecoveryNative(ctx, p.Project, false)
-	}
+	prefix, err := stageNativeReview(ctx, p, pendingQuarantine)
+	nativeStep, digest := prefix.Step, prefix.Digest
 	if err != nil {
 		return refuse(err.Error())
 	}
@@ -388,14 +394,14 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 		directory = []uint64{uint64(own.Dev), own.Ino, uint64(own.Uid), uint64(own.Gid), uint64(st.Mode().Perm())}
 	}
 	out.FilesSHA256 = nativePrepareStateDigest("stage-recovery-files-v2", files, directory)
-	if pendingQuarantine {
+	if nativeStep != "" {
 		out.MissingArtifacts = append([]string{nativeStep}, out.MissingArtifacts...)
 	}
 	if missingBinary && p.SourceBinary == "" {
 		out.Next = "PROVIDE_ORIGINAL_INSTALL_CANDIDATE"
 		return refuse("STAGE_ORIGINAL_CANDIDATE_REQUIRED")
 	}
-	if !missing {
+	if !missing && nativeStep == "" {
 		out.State = "STAGED"
 		out.Next = "INSTALL_ACTIVATE"
 		return out
@@ -408,7 +414,7 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 	if early {
 		out.Next = "RESTORE_EXACT_MISSING_STAGE_PREFIX"
 	}
-	if pendingQuarantine {
+	if nativeStep != "" {
 		out.Next = "RESUME_" + strings.ToUpper(nativeStep)
 		if nativeStep == "quarantine_receipt" {
 			out.Next = "SETTLE_VERIFIED_NATIVE_QUARANTINE_RECEIPT"
