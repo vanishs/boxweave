@@ -32,31 +32,32 @@ type Issue struct {
 	BoxID          string `json:"box_id,omitempty"`
 }
 type Report struct {
-	Version             int                            `json:"version"`
-	AsOfNS              int64                          `json:"as_of_ns"`
-	Scope               string                         `json:"scope"`
-	GoVersion           string                         `json:"-"`
-	Coverage            string                         `json:"coverage"`
-	CrossSourceAtomic   bool                           `json:"cross_source_atomic"`
-	Database            Source                         `json:"database"`
-	Native              Source                         `json:"native"`
-	MCP                 Source                         `json:"mcp"`
-	Installation        install.DiagnosticInstallation `json:"installation"`
-	ScopedLedger        *state.DiagnosticScopedSummary `json:"scoped_ledger,omitempty"`
-	Ledger              *state.DiagnosticLedger        `json:"ledger,omitempty"`
-	ActivityCoverage    Source                         `json:"activity_coverage"`
-	NativeInventory     Source                         `json:"native_inventory"`
-	NativeInventoryInfo *state.NativeNetworkAuditInfo  `json:"native_inventory_info,omitempty"`
-	ForwardDevices      Source                         `json:"forward_devices"`
-	ForwardVerified     int                            `json:"forward_verified"`
-	ForwardPolicy       Source                         `json:"forward_policy"`
-	AddressCapacity     Source                         `json:"address_capacity"`
-	ProjectPolicy       *install.ProjectPolicyReview   `json:"project_policy,omitempty"`
-	RootPolicy          install.DiagnosticRootPolicy   `json:"root_policy"`
-	OAuth               Source                         `json:"oauth"`
-	StorageQuota        Source                         `json:"storage_quota"`
-	Tunnel              Source                         `json:"tunnel"`
-	PacketReachability  Source                         `json:"packet_reachability"`
+	Version              int                                 `json:"version"`
+	AsOfNS               int64                               `json:"as_of_ns"`
+	Scope                string                              `json:"scope"`
+	GoVersion            string                              `json:"-"`
+	Coverage             string                              `json:"coverage"`
+	CrossSourceAtomic    bool                                `json:"cross_source_atomic"`
+	Database             Source                              `json:"database"`
+	Native               Source                              `json:"native"`
+	MCP                  Source                              `json:"mcp"`
+	Installation         install.DiagnosticInstallation      `json:"installation"`
+	ScopedLedger         *state.DiagnosticScopedSummary      `json:"scoped_ledger,omitempty"`
+	Ledger               *state.DiagnosticLedger             `json:"ledger,omitempty"`
+	ActivityCoverage     Source                              `json:"activity_coverage"`
+	NativeInventory      Source                              `json:"native_inventory"`
+	NativeInventoryInfo  *state.NativeNetworkAuditInfo       `json:"native_inventory_info,omitempty"`
+	ForwardDevices       Source                              `json:"forward_devices"`
+	ForwardVerified      int                                 `json:"forward_verified"`
+	ForwardPolicy        Source                              `json:"forward_policy"`
+	AddressCapacity      Source                              `json:"address_capacity"`
+	ControllerProtection *install.ControllerProtectionReview `json:"controller_protection,omitempty"`
+	ProjectPolicy        *install.ProjectPolicyReview        `json:"project_policy,omitempty"`
+	RootPolicy           install.DiagnosticRootPolicy        `json:"root_policy"`
+	OAuth                Source                              `json:"oauth"`
+	StorageQuota         Source                              `json:"storage_quota"`
+	Tunnel               Source                              `json:"tunnel"`
+	PacketReachability   Source                              `json:"packet_reachability"`
 
 	Operator *OperatorSummary `json:"operator_summary,omitempty"`
 	Issues   []Issue          `json:"issues"`

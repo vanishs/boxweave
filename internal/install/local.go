@@ -195,6 +195,9 @@ func Status(p Plan) (Manifest, error) {
 			return m, errors.New("installed executable version/commit mismatch")
 		}
 	}
+	if _, err = controllerProtectionArtifact(); err != nil {
+		return m, err
+	}
 	if err = verifyInstalledRetirementUnit(m); err != nil {
 		return m, err
 	}

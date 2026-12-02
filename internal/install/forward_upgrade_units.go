@@ -141,13 +141,34 @@ func forwardUnitCredentialsEmpty(ctx context.Context, name string) bool {
 // Bind every reviewed overlay byte and ordered path to the original plan.
 // Apply and resume independently re-observe the same state.
 func forwardEffectiveUnit(ctx context.Context, name, path string) (string, error) {
+	return forwardEffectiveUnitReview(ctx, name, path, false)
+}
+
+// A prospective review is read-only and adds only the required protection.
+// The actual effective configuration must still be checked after writing.
+func forwardEffectiveUnitReview(ctx context.Context, name, path string, restoreController bool) (string, error) {
 	props := []string{"LoadState", "FragmentPath", "DropInPaths", "NeedDaemonReload", "NoNewPrivileges", "PrivateNetwork", "ProtectControlGroups", "ProtectKernelTunables", "ProtectProc", "ProcSubset"}
 	p := diagnosticSystemd(ctx, name, props...)
 	paths, ok := p["DropInPaths"]
 	if !ok || p["LoadState"] != "loaded" || p["FragmentPath"] != path || p["NeedDaemonReload"] != "no" {
 		return "", errors.New("UNIT_OBSERVATION_UNVERIFIED")
 	}
+	if name == serviceName {
+		present, err := controllerProtectionArtifact()
+		if err != nil {
+			return "", err
+		}
+		if present != diagnosticContains(paths, controllerProtectionPath) {
+			return "", errors.New("CONTROLLER_PROTECTION_LOAD_UNVERIFIED")
+		}
+		if restoreController && (present || p["NoNewPrivileges"] != "no" || paths == "") {
+			return "", errors.New("CONTROLLER_PROTECTION_REVIEW_NOT_APPLICABLE")
+		}
+	}
 	if paths == "" {
+		if name == serviceName && p["NoNewPrivileges"] != "yes" {
+			return "", errors.New("UNIT_EFFECT_CHANGED:NoNewPrivileges")
+		}
 		return "", nil
 	}
 	fragment, _, err := diagnosticReadFile(path, 0, false, 65536)
@@ -171,9 +192,23 @@ func forwardEffectiveUnit(ctx context.Context, name, path string) (string, error
 		overlays = append(overlays, raw)
 		identities = append(identities, file, diagnosticHash(raw))
 	}
-	reset, err := forwardOverlayEffect(fragment, overlays, p)
+	effective := p
+	if restoreController {
+		if name != serviceName {
+			return "", errors.New("CONTROLLER_PROTECTION_REVIEW_NOT_APPLICABLE")
+		}
+		overlays, effective, err = prospectiveControllerProtection(files, overlays, p)
+		if err != nil {
+			return "", err
+		}
+		identities = append(identities, controllerProtectionPath, diagnosticHash([]byte(controllerProtectionBody)))
+	}
+	reset, err := forwardOverlayEffect(fragment, overlays, effective)
 	if err != nil {
 		return "", err
+	}
+	if name == serviceName && effective["NoNewPrivileges"] != "yes" {
+		return "", errors.New("UNIT_EFFECT_CHANGED:NoNewPrivileges")
 	}
 	if reset && !forwardUnitCredentialsEmpty(ctx, name) {
 		return "", errors.New("UNIT_CREDENTIALS_UNVERIFIED")

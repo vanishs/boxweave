@@ -2,6 +2,7 @@
 """Operator-reviewed BoxWeave host removal. Fixed paths, no silent native ownership."""
 import argparse
 from contextlib import contextmanager
+import errno
 import fcntl
 import hashlib
 import json
@@ -18,6 +19,8 @@ import tempfile
 
 STATE = Path("/var/lib/boxweave")
 UNIT = Path("/etc/systemd/system/boxweave.service")
+CONTROLLER_PROTECTION = Path("/etc/systemd/system/boxweave.service.d/zzzz-boxweave-protection.conf")
+CONTROLLER_PROTECTION_BODY = b"# Managed by BoxWeave: preserve controller service protection.\n[Service]\nNoNewPrivileges=yes\n"
 BINARY = Path("/usr/local/bin/boxweave")
 NATIVE = Path("/var/lib/boxweave-native-prereq-v1.json")
 SCRIPTLET = Path("/var/lib/boxweave-native-scriptlet-v1.json")
@@ -60,7 +63,7 @@ class UninstallError(Exception):
 def refuse_scoped_retirement():
     """Legacy retirement, including resume, cannot consume a scoped installation."""
     for path in (SCOPED_JOURNAL, SCOPED_GUARD_UNIT, SCOPED_LIFECYCLE_UNIT,
-                 SCOPED_INCUS_DROPIN, SCOPED_SOCKET, SCOPED_FENCE, SCOPED_DRAIN):
+                 SCOPED_INCUS_DROPIN, SCOPED_SOCKET, SCOPED_FENCE, SCOPED_DRAIN, CONTROLLER_PROTECTION):
         try:
             path.lstat()
         except FileNotFoundError:
@@ -597,15 +600,36 @@ def lxc_retirement_policy():
     # semantic content/path/mode, not a transient tmpfs inode.
     return {"path": str(path), "sha256": sha(data), "mode": 0o644, "kind": "EXACT_LXC255_SCOPED_RETIREMENT"}
 
+def controller_protection_fingerprint():
+    path = CONTROLLER_PROTECTION
+    if not os.path.lexists(path):
+        return None
+    # Fixed installer-owned file only; do not adopt any other local policy.
+    st = checked_file(path, "file", 4096)
+    parent = checked_file(path.parent, "dir")
+    if st is None or parent is None or os.path.realpath(path) != str(path) or parent.st_mode & 0o022:
+        raise UninstallError("CONTROLLER_PROTECTION_ARTIFACT_UNVERIFIED")
+    require_root_owned(path.parent)
+    require_root_owned(path)
+    proof = file_fingerprint(path)
+    if (st.st_nlink != 1 or proof is None or proof["mode"] != 0o644 or
+            proof["sha256"] != sha(CONTROLLER_PROTECTION_BODY)):
+        raise UninstallError("CONTROLLER_PROTECTION_ARTIFACT_UNVERIFIED")
+    return proof
+
+
 def scoped_effective_review(path, allow_lxc=False):
     props = scoped_properties(path.name, "FragmentPath", "DropInPaths")
     if props["FragmentPath"] != str(path):
         raise UninstallError("SCOPED_EFFECTIVE_FRAGMENT_UNVERIFIED:" + path.name)
-    if not props["DropInPaths"]:
-        return None
-    if not allow_lxc or props["DropInPaths"] != str(LXC_SERVICE_DROPIN):
+    managed = controller_protection_fingerprint() if path == UNIT else None
+    inherited = str(LXC_SERVICE_DROPIN) in props["DropInPaths"].split()
+    paths = ([str(LXC_SERVICE_DROPIN)] if inherited else []) + ([str(CONTROLLER_PROTECTION)] if managed else [])
+    if props["DropInPaths"] != " ".join(paths) or inherited and not allow_lxc:
         raise UninstallError("SCOPED_EFFECTIVE_DROPIN_UNREVIEWED:" + path.name)
-    proof = lxc_retirement_policy()
+    if not paths:
+        return None
+    proof = lxc_retirement_policy() if inherited else None
     # Exact root-owned fragment is independently matched to manifest /
     # installed Go Status. The fixed policy changes no commands, users,
     # dependencies or stop hooks. Verify manager state is current and
@@ -623,7 +647,7 @@ def scoped_effective_review(path, allow_lxc=False):
     starts = [line.removeprefix("ExecStart=") for line in fragment if line.startswith("ExecStart=")]
     allowed = {SCOPED_GUARD_UNIT.name: {"incus.service", SCOPED_LIFECYCLE_UNIT.name},
                UNIT.name: set(), SCOPED_LIFECYCLE_UNIT.name: set()}[path.name]
-    if (q["FragmentPath"] != str(path) or q["DropInPaths"] != str(LXC_SERVICE_DROPIN) or
+    if (q["FragmentPath"] != str(path) or q["DropInPaths"] != props["DropInPaths"] or
             q["LoadState"] != "loaded" or q["NeedDaemonReload"] != "no" or
             len(starts) != 1 or q["ExecStart"].count("argv[]=") != 1 or
             "{ path=/usr/local/bin/boxweave ; argv[]=" + starts[0] + " ; ignore_errors=no ;" not in q["ExecStart"] or
@@ -635,10 +659,12 @@ def scoped_effective_review(path, allow_lxc=False):
     if path == UNIT and (q["CapabilityBoundingSet"] or q["AmbientCapabilities"] or
             q["ProtectSystem"] != "strict" or q["ProtectHome"] != "yes" or q["PrivateTmp"] != "yes"):
         raise UninstallError("SCOPED_LXC_CONTROLLER_IDENTITY_UNVERIFIED")
-    # NNP=no is deliberately disclosed; the only permitted operation here
-    # is to retire an already installed controller under its exact approved scope. Do not
-    # treat this as a successful runtime security attestation.
-    if q["NoNewPrivileges"] != "no" or lxc_retirement_policy() != proof:
+    # Legacy LXC retirement still accepts only its original reviewed policy;
+    # the new exact controller file restores (never weakens) the protection.
+    # Archive/cleanup bind its fingerprint independently of the inherited file.
+    if (q["NoNewPrivileges"] != ("yes" if managed else "no") or
+            inherited and lxc_retirement_policy() != proof or
+            path == UNIT and controller_protection_fingerprint() != managed):
         raise UninstallError("SCOPED_LXC_EFFECTIVE_POLICY_DRIFT")
     return proof
 
@@ -657,9 +683,13 @@ def scoped_effective_reviews(allow_lxc=False, allow_removed=False):
 
 def scoped_verify_effective_reviews(plan, allow_removed=False):
     expected = plan.get("scoped_effective_reviews", {})
+    protection = plan.get("scoped_units", {}).get(str(CONTROLLER_PROTECTION))
+    actual_protection = controller_protection_fingerprint()
+    if actual_protection != protection and not (allow_removed and actual_protection is None and not os.path.lexists(UNIT)):
+        raise UninstallError("CONTROLLER_PROTECTION_RETIREMENT_IDENTITY_DRIFT")
     # Match the complete approved unit body, not just the effective command.
     # Keep clean-host historical cleanup/resume semantics unchanged.
-    if not expected and allow_removed:
+    if not expected and allow_removed and not protection:
         return
     if expected and any(proof != lxc_retirement_policy() for proof in expected.values()):
         raise UninstallError("SCOPED_EFFECTIVE_RETIREMENT_POLICY_DRIFT")
@@ -1539,6 +1569,10 @@ def scoped_properties(unit, *props):
 
 def scoped_units(allow_empty_lxc=False):
     result = {}
+    protection = controller_protection_fingerprint()
+    if protection is not None:
+        scoped_effective_review(UNIT, allow_empty_lxc)
+        result[str(CONTROLLER_PROTECTION)] = protection
     for path in (SCOPED_GUARD_UNIT, SCOPED_LIFECYCLE_UNIT, SCOPED_INCUS_DROPIN):
         proof = file_fingerprint(path)
         if proof is None or proof["mode"] != 0o644 or path.lstat().st_nlink != 1:
@@ -2043,6 +2077,30 @@ def scoped_postcheck(plan, archive):
     scoped_incus_active()
 
 
+def remove_controller_protection(plan):
+    proof = plan.get("scoped_units", {}).get(str(CONTROLLER_PROTECTION))
+    current = controller_protection_fingerprint()
+    if current is not None:
+        if current != proof:
+            raise UninstallError("CONTROLLER_PROTECTION_RETIREMENT_IDENTITY_DRIFT")
+        exact_unlink(CONTROLLER_PROTECTION, proof)
+        scoped_sync_dir(CONTROLLER_PROTECTION.parent)
+    if proof is not None and os.path.lexists(CONTROLLER_PROTECTION.parent):
+        # The product file is removed; unrelated local entries stay in place.
+        parent = CONTROLLER_PROTECTION.parent
+        st = checked_file(parent, "dir")
+        require_root_owned(parent)
+        if st is None or os.path.realpath(parent) != str(parent) or st.st_mode & 0o022:
+            raise UninstallError("CONTROLLER_PROTECTION_DIRECTORY_UNVERIFIED")
+        try:
+            parent.rmdir()
+        except OSError as exc:
+            if exc.errno not in (errno.ENOTEMPTY, errno.EEXIST):
+                raise
+        else:
+            scoped_sync_dir(parent.parent)
+
+
 def scoped_cleanup(record):
     plan = record["scoped_plan"]
     archive, cleanup = scoped_archive_proof(record)
@@ -2061,6 +2119,7 @@ def scoped_cleanup(record):
         if os.path.lexists(path):
             exact_unlink(path, plan["unit"] if path == UNIT else plan["scoped_units"][str(path)])
             scoped_sync_dir(path.parent)
+    remove_controller_protection(plan)
     command(["systemctl", "daemon-reload"], timeout=90)
     # A previously interrupted cleanup may have removed an exact file. No
     # new path or changed source may be adopted into the original retirement.
@@ -2103,7 +2162,7 @@ def scoped_cleanup(record):
     if scoped_incus_active() != before:
         raise UninstallError("Incus runtime changed during scoped file cleanup")
     scoped_postcheck(plan, archive)
-    for path in (STATE, BINARY, UNIT, SCOPED_JOURNAL, SCOPED_GUARD_UNIT, SCOPED_LIFECYCLE_UNIT, SCOPED_INCUS_DROPIN, SCOPED_SOCKET):
+    for path in (STATE, BINARY, UNIT, SCOPED_JOURNAL, SCOPED_GUARD_UNIT, SCOPED_LIFECYCLE_UNIT, SCOPED_INCUS_DROPIN, SCOPED_SOCKET, CONTROLLER_PROTECTION):
         if os.path.lexists(path):
             raise UninstallError("scoped retirement postflight path remains")
     result = {"outcome": "COMPLETE", "mode": SCOPED_MODE, "scope": "full",
@@ -2127,7 +2186,7 @@ def scoped_finish_fence(record):
             raise UninstallError("completed scoped original fence mismatch")
         archive, _ = scoped_archive_proof(record)
         scoped_postcheck(record["scoped_plan"], archive)
-        for path in (STATE, BINARY, UNIT, SCOPED_JOURNAL, SCOPED_GUARD_UNIT, SCOPED_LIFECYCLE_UNIT, SCOPED_INCUS_DROPIN, SCOPED_SOCKET):
+        for path in (STATE, BINARY, UNIT, SCOPED_JOURNAL, SCOPED_GUARD_UNIT, SCOPED_LIFECYCLE_UNIT, SCOPED_INCUS_DROPIN, SCOPED_SOCKET, CONTROLLER_PROTECTION):
             if os.path.lexists(path):
                 raise UninstallError("completed scoped original has remaining path")
         if os.path.lexists(SCOPED_DRAIN):
@@ -2349,7 +2408,7 @@ def purge_absent(allow_completed_offline_fence=False):
         raise UninstallError("OFFLINE_RETIREMENT_IN_PROGRESS: preserve exact original")
     for path in (STATE, UNIT, BINARY, NATIVE, SCRIPTLET, ROOT_UNIT, BACKUP,
                  RETIREMENT_UNIT, RETIREMENT_SOCKET, SCOPED_FENCE, SCOPED_JOURNAL,
-                 SCOPED_GUARD_UNIT, SCOPED_LIFECYCLE_UNIT, SCOPED_INCUS_DROPIN, SCOPED_SOCKET,
+                 SCOPED_GUARD_UNIT, SCOPED_LIFECYCLE_UNIT, SCOPED_INCUS_DROPIN, SCOPED_SOCKET, CONTROLLER_PROTECTION,
                  Path("/run/boxweave-native-peer-root.sock"),
                  Path("/var/lib/boxweave-native-peer-guard-v1"),
                  Path("/var/lib/boxweave-native-peer-conntrack-v1"),
@@ -2973,7 +3032,7 @@ def maintenance_local_inventory(project, uid):
              "purge_fence": PURGE_FENCE, "drain_fence": SCOPED_DRAIN, "offline_fence": OFFLINE_FENCE, "controller_binary": BINARY, "controller_unit": UNIT,
              "legacy_root_unit": ROOT_UNIT, "legacy_retirement_unit": RETIREMENT_UNIT,
              "scoped_guard_unit": SCOPED_GUARD_UNIT, "scoped_lifecycle_unit": SCOPED_LIFECYCLE_UNIT,
-             "scoped_incus_dropin": SCOPED_INCUS_DROPIN,
+             "scoped_incus_dropin": SCOPED_INCUS_DROPIN, "controller_protection": CONTROLLER_PROTECTION,
              "legacy_root_operations": Path("/var/lib/boxweave-native-peer-conntrack-v1")}
     mounted = sorted(k for k, p in roots.items() if maintenance_under_mount(p, points))
     out["mounted_artifacts"] = mounted
@@ -3108,7 +3167,7 @@ def maintenance_preview(project, retention, host, report, local, planner_sha256=
                 and report.get("coverage") == "BOUNDED_SOURCES_OBSERVED"
                 and (report.get("database") or {}).get("state") == "OBSERVED"):
             issue("LXC_SCOPED_RETIREMENT_REVIEW_REQUIRED", "REVIEW", unit["name"], "Use exact scoped uninstall plan; verify inherited policy and approved original scope; no runtime hardening approval")
-        elif unit.get("drop_ins") != "ABSENT":
+        elif unit.get("drop_ins") not in ("ABSENT", "MANAGED_CONTROLLER_PROTECTION_REVIEW_REQUIRED"):
             issue("EFFECTIVE_DROPIN_UNREVIEWED", "HARD", unit["name"], "Review effective systemd configuration; do not remove inherited policy")
         if unit.get("effective_file", {}).get("state") not in ("OBSERVED", "ABSENT"):
             issue("EFFECTIVE_UNIT_UNVERIFIED", "HARD", unit["name"], "Verify exact installed fragment")

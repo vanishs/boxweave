@@ -316,6 +316,19 @@ func collectDoctor(ctx context.Context, a doctorArgs) (control.HostStatus, diagn
 		policy := install.ReviewProjectPolicy(pc, doctorInstallPlan(a))
 		cancel()
 		report.ProjectPolicy = &policy
+		pc, cancel = context.WithTimeout(ctx, 5*time.Second)
+		protection := install.ReviewControllerProtection(pc, doctorInstallPlan(a))
+		cancel()
+		report.ControllerProtection = &protection
+		if protection.State == "DRIFT" {
+			route := "LOCAL_CONFIGURATION_REVIEW"
+			if protection.Repairable {
+				route = "LOCAL_CONTROLLER_PROTECTION_REVIEW"
+			}
+			report.AddRoutedIssue("service", "CONTROLLER_PROTECTION_DRIFT", "controller", "CONFIRMED", route)
+		} else if protection.State == "UNVERIFIED" {
+			report.AddRoutedIssue("service", protection.Reason, "controller", "UNVERIFIED", "INSPECT_EVIDENCE")
+		}
 		if policy.State == "DRIFT" {
 			route := "HOST_REVIEW_REQUIRED"
 			if policy.Repairable {

@@ -127,6 +127,17 @@ and [network capacity](../design/NETWORK.md). These are candidate features
 until a matching release is published.
 
 
+## Controller service protection
+
+Root-local Doctor also reports controller_protection, separating effective
+systemd configuration from the running process. A repairable
+CONTROLLER_PROTECTION_DRIFT routes to the reviewed local installer
+protection plan/apply, not an MCP mutation. For an existing installation,
+a reviewed new candidate can restore the exact required service protection
+before the old installed CLI's normal upgrade plan. See
+[Controller service protection](../getting-started/MANUAL_INSTALL.md#controller-service-protection-in-containers).
+A configured match with a stopped controller is not runtime acceptance.
+
 ## Current Project repair and explicit UNKNOWN Create abandonment
 
 Use root-local `doctor --summary` to inspect current required Project settings. A repairable capability difference is reviewed with `sudo boxweave recover --project-repair --plan -project PROJECT`; use `--guided` instead of `--plan` for terminal approval. Noninteractive apply requires `--apply --approve-local --confirm-review-sha256 DIGEST`. The repair changes only the reported capability keys in the dedicated Project; scope/network topology differences are not automatically repaired.

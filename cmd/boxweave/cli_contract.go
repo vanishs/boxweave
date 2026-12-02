@@ -34,6 +34,8 @@ var cliCommands = map[string]cliCommand{
 	"install-stage":                        {"wrapper", installIdentityFlags + " source-binary expect-sha256 scoped-peer-fresh scoped-fresh-review-sha256 approve-stage"},
 	"install-activate":                     {"wrapper", installIdentityFlags + " approve-local"},
 	"install-status":                       {"wrapper", installIdentityFlags},
+	"install-protection-plan":              {"wrapper", installIdentityFlags},
+	"install-protection-apply":             {"wrapper", installIdentityFlags + " protection-review-sha256 approve-local"},
 	"upgrade-plan":                         {"wrapper", installIdentityFlags + " source-binary expect-sha256"},
 	"upgrade-apply":                        {"wrapper", installIdentityFlags + " source-binary expect-sha256 upgrade-review-sha256 approve-local"},
 	"upgrade-resume":                       {"wrapper", installIdentityFlags + " upgrade-review-sha256 approve-local"},

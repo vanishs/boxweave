@@ -56,6 +56,13 @@ func observeInstalledExpected(p Plan, m Manifest, expected int) error {
 	if h != m.BinarySHA256 {
 		return errors.New("running MainPID executable digest mismatch")
 	}
+	if err := processNoNewPrivileges(pid); err != nil {
+		return err
+	}
+	again, err := exec.Command("systemctl", "show", "--property=MainPID", "--value", serviceName).Output()
+	if err != nil || strings.TrimSpace(string(again)) != strconv.Itoa(pid) {
+		return errors.New("controller process changed during protection observation")
+	}
 	client := &http.Client{Timeout: time.Second, Transport: &http.Transport{Proxy: nil}}
 	req, err := http.NewRequest(http.MethodPost, "http://127.0.0.1:18650/mcp", strings.NewReader("{}"))
 	if err != nil {
