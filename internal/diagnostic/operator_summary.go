@@ -46,6 +46,16 @@ func Summarize(r Report, uid int) *OperatorSummary {
 	if o.Status != "HEALTHY_OBSERVED" {
 		o.Next = append(o.Next, "Inspect current issue IDs; use boxweave recover --plan --issue ID or local root --guided for supported originals. Preserve UNKNOWN.")
 	}
+	if p := r.ControllerProtection; uid == 0 && p != nil {
+		switch {
+		case p.Repairable && p.State == "DRIFT":
+			o.Next = append(o.Next, "Review controller protection: sudo boxweave install-protection-plan -project PROJECT; restore only through the reviewed local installer procedure.")
+		case p.State == "DRIFT" && p.Reason == "CONTROLLER_RESTART_REQUIRED":
+			o.Next = append(o.Next, "Controller configuration matches but the running process does not. Review a local maintenance window and verify process protection after a normal service restart.")
+		case p.State == "DRIFT" || p.State == "UNVERIFIED":
+			o.Next = append(o.Next, "Inspect controller_protection reason and installed configuration locally; do not overwrite unverified policy.")
+		}
+	}
 	if r.ProjectPolicy != nil && r.ProjectPolicy.Repairable {
 		o.Next = append(o.Next, "Review exact current Project drift: sudo boxweave recover --project-repair --plan; use --guided for explicit approval.")
 	}
