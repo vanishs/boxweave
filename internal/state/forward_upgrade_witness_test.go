@@ -150,3 +150,66 @@ func TestForwardWitnessReadinessTimeoutTerminal(t *testing.T) {
 		t.Fatal("original timeout changed", rec, err)
 	}
 }
+
+func TestForwardPersistentBlockersIndependentDomains(t *testing.T) {
+	ctx := context.Background()
+	s, op, _, _, _ := setupS2ExecGCTest(t)
+	now := time.Now()
+	// Age only the isolated fixture, then use the production GC admission.
+	if _, err := s.db.ExecContext(ctx, "UPDATE exec_outputs SET observed_at=? WHERE operation_id=?", now.Add(-8*24*time.Hour).UnixNano(), op); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.PrepareExecGC(ctx, op, "stdout", now); err != nil {
+		t.Fatal(err)
+	}
+	_, tok, err := s.IssueToken(ctx, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uuid := "11111111-1111-4111-8111-111111111111"
+	if err = s.RegisterOwnedBox(ctx, uuid, "L0", "bw-transfer-test", uuid); err != nil {
+		t.Fatal(err)
+	}
+	b, err := s.OwnedBox(ctx, "L0", uuid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := []byte("fixture")
+	begin := beginTransferTest(t, s, b, tok, "forward-begin", int64(len(data)), hashTransferBytes(data))
+	chunk := admitTransferTest(t, s, b, tok, "forward-chunk", TransferRequest{Mode: "chunk", TransferID: begin.ID, Size: int64(len(data)), SHA256: hashTransferBytes(data)})
+	snap := &DiagnosticSnapshot{store: s}
+	blockers, err := snap.ReviewForwardPersistentWork(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int{}
+	for _, v := range blockers {
+		got[v.Domain] = v.Count
+	}
+	for _, domain := range []string{"operations", "file_transfer_ranges", "exec_output_gc"} {
+		if got[domain] != 1 {
+			t.Fatal("missing independent blocker", domain, blockers)
+		}
+	}
+	if _, err = snap.ForwardUpgradeDigest(ctx); err == nil || !strings.Contains(err.Error(), "operations") || !strings.Contains(err.Error(), "file_transfer_ranges") || !strings.Contains(err.Error(), "exec_output_gc") {
+		t.Fatal(err)
+	}
+	if err = (Worker{Store: s}).SubmitFileTransfer(chunk.ID, data, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	waitTransferTest(t, s, chunk.ID, "SUCCEEDED")
+	blockers, err = snap.ReviewForwardPersistentWork(ctx)
+	if err != nil || len(blockers) != 1 || blockers[0].Domain != "exec_output_gc" {
+		t.Fatal(blockers, err)
+	}
+	if err = s.FinishExecGC(ctx, op, "stdout", "EXPIRED"); err != nil {
+		t.Fatal(err)
+	}
+	blockers, err = snap.ReviewForwardPersistentWork(ctx)
+	if err != nil || len(blockers) != 0 {
+		t.Fatal(blockers, err)
+	}
+	if _, err = snap.ForwardUpgradeDigest(ctx); err != nil {
+		t.Fatal(err)
+	}
+}

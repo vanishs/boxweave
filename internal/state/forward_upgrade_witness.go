@@ -14,6 +14,54 @@ import (
 
 var forwardWitnessTable = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
+// ForwardPersistentBlocker reports bounded, non-sensitive evidence from a
+// private diagnostic snapshot. The same predicates fence the final digest.
+type ForwardPersistentBlocker struct {
+	Domain string `json:"domain"`
+	Count  int    `json:"count"`
+}
+
+func forwardPersistentBlockers(ctx context.Context, tx *sql.Tx, retainedID string) ([]ForwardPersistentBlocker, error) {
+	out := []ForwardPersistentBlocker{}
+	for _, c := range []struct {
+		domain, query string
+		args          []any
+	}{
+		{"operations", "SELECT count(*) FROM operations WHERE state NOT IN ('SUCCEEDED','FAILED','CANCELLED') AND NOT (action='box_wait_ready' AND state='TIMED_OUT') AND id<>?", []any{retainedID}},
+		{"claim_lineage", "SELECT count(*) FROM operation_resource_claims c LEFT JOIN operations o ON o.id=c.operation_id WHERE o.id IS NULL OR c.layer!=o.layer", nil},
+		{"file_transfers", "SELECT count(*) FROM file_transfers WHERE state IN ('RESERVED','FINALIZING','UNKNOWN')", nil},
+		{"file_transfer_ranges", "SELECT count(*) FROM file_transfer_ranges WHERE state='PENDING'", nil},
+		{"exec_output_gc", "SELECT count(*) FROM exec_output_gc WHERE state='DELETE_SENT'", nil},
+	} {
+		var n int
+		if err := tx.QueryRowContext(ctx, c.query, c.args...).Scan(&n); err != nil {
+			return nil, fmt.Errorf("UPGRADE_PERSISTENT_WORK_UNVERIFIED: %s", c.domain)
+		}
+		if n != 0 {
+			out = append(out, ForwardPersistentBlocker{Domain: c.domain, Count: n})
+		}
+	}
+	return out, nil
+}
+
+// ReviewForwardPersistentWork does not exempt any original. A retained Create
+// is considered separately by the coordinator only after exact absence proof.
+func (s *DiagnosticSnapshot) ReviewForwardPersistentWork(ctx context.Context) ([]ForwardPersistentBlocker, error) {
+	tx, err := s.store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	out, err := forwardPersistentBlockers(ctx, tx, "")
+	if err != nil {
+		return nil, err
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ForwardUpgradeDigest operates only on a private, schema-validated snapshot.
 // Hash all logical persistent rows, including credential material, original
 // receipts, OAuth, transfer reservations and audit history; never emit values.
@@ -64,20 +112,16 @@ func (s *DiagnosticSnapshot) forwardUpgradeDigest(ctx context.Context, project, 
 			return "", fmt.Errorf("UPGRADE_RETAINED_CREATE_LEDGER_UNVERIFIED")
 		}
 	}
-	var unsettled int
-	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM operations WHERE state NOT IN ('SUCCEEDED','FAILED','CANCELLED') AND NOT (action='box_wait_ready' AND state='TIMED_OUT') AND id<>?", retainedID).Scan(&unsettled); err != nil || unsettled != 0 {
-		return "", fmt.Errorf("UPGRADE_UNSETTLED_PERSISTENT_WORK: operations")
+	blockers, err := forwardPersistentBlockers(ctx, tx, retainedID)
+	if err != nil {
+		return "", err
 	}
-	for _, query := range []string{
-		"SELECT count(*) FROM operation_resource_claims c LEFT JOIN operations o ON o.id=c.operation_id WHERE o.id IS NULL OR c.layer!=o.layer",
-		"SELECT count(*) FROM file_transfers WHERE state IN ('RESERVED','FINALIZING','UNKNOWN')",
-		"SELECT count(*) FROM file_transfer_ranges WHERE state='PENDING'",
-		"SELECT count(*) FROM exec_output_gc WHERE state='DELETE_SENT'",
-	} {
-		var n int
-		if err = tx.QueryRowContext(ctx, query).Scan(&n); err != nil || n != 0 {
-			return "", fmt.Errorf("UPGRADE_UNSETTLED_PERSISTENT_WORK: %s", query)
+	if len(blockers) != 0 {
+		reasons := make([]string, 0, len(blockers))
+		for _, b := range blockers {
+			reasons = append(reasons, b.Domain)
 		}
+		return "", fmt.Errorf("UPGRADE_UNSETTLED_PERSISTENT_WORK: %s", strings.Join(reasons, ", "))
 	}
 	rows, err := tx.QueryContext(ctx, "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
 	if err != nil {
