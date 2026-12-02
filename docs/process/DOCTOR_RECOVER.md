@@ -1,8 +1,9 @@
 # Doctor and Recover: operator guide
 
-This guide includes current Scoped v2 recovery through PR #211, SQLite
-schema 8 and the existing 37-tool MCP catalog. Use the exact installed
-build's help and manifest; candidate evidence is not a release announcement.
+This guide covers Scoped v2 recovery, SQLite schema 8 and the existing
+37-tool MCP catalog, including candidate PR #213 additions. Use the
+installed build's help and manifest to determine available capabilities;
+candidate evidence is not a release announcement.
 PR #177 introduced the historical Doctor/Recover implementation. D0–D5
 passed exact-head CI and merged on 2026-11-24. See [current status](../STATUS.md).
 
@@ -31,8 +32,9 @@ uses the existing MCP route, not the local reviewed leaf. Historical
 bind/pin repair is not a local reviewed apply option. An unavailable,
 mixed, foreign or stale installation/ledger cannot authorize a plan.
 Original receipt links and historical read-only navigation remain
-available; they are not authority or a reason to replay. Existing Exec
-GC review is separate and requires exact stream and local authority.
+available; they are not authority or a reason to replay. Exec GC review is a separate, stream-specific user-level recovery.
+PR #213 supports authenticated MCP review/apply and root-local offline CLI
+review/apply through the same settlement core; see Exec GC coordination hold below.
 PR #211 also adds the separate fixed Project repair, explicit abandoned
 Create discard and stopped-controller reviewed-attempt settlement routes
 described below; those are not generic issue-based apply leaves.
@@ -69,7 +71,7 @@ sudo boxweave recover --install-stage --plan -project "$project"
 sudo boxweave recover --install-stage --guided -project "$project"
 ```
 
-The root-local recovery leaf can reconcile the ordered fresh-native prefix before publishing the exact missing local Stage artifacts. Supply the immutable original candidate with \`--source-binary /absolute/path/to/original-candidate\` when the binary has not yet been installed. The original root-owned install intent and exact native evidence are required; the review identifies the next action, including a missing guard intent, absent Guard, missing Guard receipt, quarantine intent/preimage, ACL, Project, Profile, or final quarantine receipt. A verified persistent effect is not repeated. If the kernel Guard table is positively absent after a reboot while all original receipts and exact empty native scope remain valid, a separate guard-restore review can recreate only the original Guard policy. A present conflicting table is never flushed or adopted. A positively observed absent effect may be completed only after a separate local approval of that exact review, using exclusive creation or the currently reviewed native ETag. Each native step returns a new review; review and approve it separately before the next step. \`SETTLE_VERIFIED_NATIVE_QUARANTINE_RECEIPT\` publishes only the final missing receipt after full independent native verification. Local Stage publication is a separate approval; activation remains explicit. A conflicting artifact, stale review, existing ledger, active service, nonempty native scope, unverified guard, or missing/damaged original evidence blocks this path; it never resets or adopts arbitrary native state. If the plan returns `STAGED`, the existing staged installation needs explicit activation:
+The root-local recovery leaf can reconcile the ordered fresh-native prefix before publishing the exact missing local Stage artifacts. Supply the immutable original candidate with `--source-binary /absolute/path/to/original-candidate` when the binary has not yet been installed. The original root-owned install intent and exact native evidence are required; the review identifies the next action, including a missing guard intent, absent Guard, missing Guard receipt, quarantine intent/preimage, ACL, Project, Profile, or final quarantine receipt. A verified persistent effect is not repeated. If the kernel Guard table is positively absent after a reboot while all original receipts and exact empty native scope remain valid, a separate guard-restore review can recreate only the original Guard policy. A present conflicting table is never flushed or adopted. A positively observed absent effect may be completed only after a separate local approval of that exact review, using exclusive creation or the currently reviewed native ETag. Each native step returns a new review; review and approve it separately before the next step. `SETTLE_VERIFIED_NATIVE_QUARANTINE_RECEIPT` publishes only the final missing receipt after full independent native verification. Local Stage publication is a separate approval; activation remains explicit. A conflicting artifact, stale review, existing ledger, active service, nonempty native scope, unverified guard, or missing/damaged original evidence blocks this path; it never resets or adopts arbitrary native state. If the plan returns `STAGED`, the existing staged installation needs explicit activation:
 
 ```sh
 sudo boxweave install-activate -project "$project" -approve-local
@@ -113,14 +115,16 @@ inspect the same original through MCP Operation and Activity. Native
 postcheck is NOT_REPROBED_AFTER_LEDGER_COMMIT: verify current native
 state or actual packet paths separately if required.
 
-## When to stop and preserve evidence
+## Handling blocked or incomplete recovery
 
-If a plan is BLOCKED_UNPROVEN, a proof is incomplete or changed, a
-native journal cannot be verified, a resource is outside the exact
-scope, or the required local authority is unavailable, preserve the
-original claims and evidence. Do not use SQL edits, native replay,
-blanket unlock, policy resets, reinstall or unrelated Box restarts to
-force progress. A reviewed settlement is not a generic repair tool.
+A blocked plan applies to that reviewed effect, not the entire recovery
+workflow. Preserve the original claims and evidence, inspect the reason,
+and resolve ordinary input, availability or evidence gaps where possible.
+Obtain a fresh supported review when the evidence changes. Continue
+independent authorized diagnosis and repairs without adding project-level
+approval steps. Required caller authority, scope and durable-effect checks
+remain applicable; do not force settlement through SQL edits, blind native
+replay, blanket unlock or unrelated changes.
 Current compatible Scoped installations support reviewed forward-only upgrade;
 rollback is unsupported. PR #182 introduced full-only scoped retirement/resume after MCP cleanup, requiring the original fresh native preimage. The #191 candidate retains the #188 exact normal owned drain through existing originals before restoration, and separately reviewed offline retirement; see the manual installation guide. Older installations without the preimage must retain their original evidence.
 Historical Legacy guided retirement/resume applies only to its matching artifacts; it is not a current #191 recovery path. The current installer now emits phase labels and separates optional OAuth configuration from installed service health. Current full retirement consults a fixed read-only native preparation observation before approval and effects, without treating it as permission to delete. Use the matching installed binary/uninstaller and original archive; a STARTED audit is navigation to --resume-plan, not a new uninstall. See [install/uninstall incident closure](../history/development/V1_INSTALL_UNINSTALL_INCIDENT_CLOSURE_2026-11-24.md).
@@ -181,7 +185,11 @@ The controller makes a bounded read-only reconciliation attempt after eligible o
 
 ### Exec GC coordination hold
 
-If a successful Exec has a recorded GC hold after an uncertain native DELETE, review the exact original and stdout/stderr using MCP `operation_recover` mode `gc_release_plan`. The review reports independent native observation and an Actor-bound digest. Explicit approval uses `gc_release_apply` with the exact original, stream, review digest and idempotency key. Read the separate recovery receipt or repeat the identical apply after a lost reply. This releases the exact coordination hold, never retries the prior DELETE and never infers physical expiry. The existing root-local `gc-inspect`, `gc-challenge`, `gc-release` CLI remains available with the controller stopped and uses the same final state transition.
+If a successful Exec has a recorded GC hold after an uncertain native DELETE, use the normal authenticated MCP `operation_recover` mode `gc_release_plan` to review the exact original and stdout/stderr stream. The review reports independent native observation and an Actor-bound digest. An explicitly authorized `gc_release_apply` uses the exact original, stream, review digest and idempotency key. No additional host-local approval or root shell is required for this supported MCP user-level repair. Read the separate recovery receipt; after a lost reply, follow the original receipt and the documented identical-request recovery contract. This releases the exact coordination hold without retrying the prior native DELETE or asserting physical expiry.
+
+The root-local `gc-inspect`, `gc-challenge`, `gc-release` CLI is the offline counterpart when the controller is stopped, using the same final state transition with local authority. Host-administrative recovery remains a separate CLI capability. Neither entrypoint is a prerequisite for the other.
+
+Distinguish a BoxWeave validation or authorization error, a transport failure, a pending client approval, an explicit client/platform refusal and a missing response. Use the actual error and original receipt to determine the affected operation and evidence; a historical client failure alone is not a BoxWeave capability restriction. Client-side approval and platform controls are external to this guide. The repository adds no extra approval workflow to an already authorized supported repair. Record incomplete acceptance accurately and continue independent authorized work.
 
 For historical install preparation, use the exact newer candidate's root-local `recover --project-repair --prepare-upgrade --plan -project PROJECT -source-binary PATH -expect-sha256 SHA` only after stopping the controller. Review and apply with the same source, digest and explicit local approval; the original historical Project preimage must prove the supported older capability transform. This is host-level upgrade preparation, not a remote user repair or arbitrary downgrade authorization.
 
