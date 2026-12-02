@@ -41,15 +41,23 @@ func (s *Service) registerRecoveryTool(server *mcp.Server) {
 			if in.Mode == "project_repair_plan" || in.Mode == "discard_create_plan" {
 				var result operationRecoverResult
 				if in.Stream != "" || in.IdempotencyKey != "" || in.WorkRef != "" || in.AgentRef != "" {
-					return nil,result,state.ErrInvalid
+					return nil, result, state.ErrInvalid
 				}
-				policy,discard,e:=install.NativeScopedReviewedPlanCall(ctx,in.Mode,in.OperationID,principal.ActorID,principal.TokenID)
-				if e!=nil {return nil,result,e}
-				result.ProjectPolicy,result.DiscardCreate=policy,discard
-				result.View=recovery.View{OriginalID:in.OperationID,Disposition:"REVIEWED_PLAN",NativeObservation:"ROOT_REVIEW",EvidenceSource:"ROOT_AND_NATIVE",ClaimProtection:"UNCHANGED"}
-				if policy!=nil {result.View.Reason=policy.Reason}
-				if discard!=nil {result.View.OriginalAction="box_create";result.View.OriginalState="UNKNOWN";result.View.Reason=discard.Reason}
-				return privateReadReply(ctx,s,principal.TokenID,result)
+				policy, discard, e := install.NativeScopedReviewedPlanCall(ctx, in.Mode, in.OperationID, principal.ActorID, principal.TokenID)
+				if e != nil {
+					return nil, result, e
+				}
+				result.ProjectPolicy, result.DiscardCreate = policy, discard
+				result.View = recovery.View{OriginalID: in.OperationID, Disposition: "REVIEWED_PLAN", NativeObservation: "ROOT_REVIEW", EvidenceSource: "ROOT_AND_NATIVE", ClaimProtection: "UNCHANGED"}
+				if policy != nil {
+					result.View.Reason = policy.Reason
+				}
+				if discard != nil {
+					result.View.OriginalAction = "box_create"
+					result.View.OriginalState = "UNKNOWN"
+					result.View.Reason = discard.Reason
+				}
+				return privateReadReply(ctx, s, principal.TokenID, result)
 			}
 			switch in.Mode {
 			case "inspect":
@@ -79,7 +87,7 @@ func (s *Service) registerRecoveryTool(server *mcp.Server) {
 				next = state.NextAction{Kind: "READ_ORIGINAL", Tool: "operation_get", OperationID: out.View.OriginalID}
 			}
 			out.NextAction = &next
-			return privateReadReply(ctx, s, principal.TokenID, operationRecoverResult{Result:out})
+			return privateReadReply(ctx, s, principal.TokenID, operationRecoverResult{Result: out})
 		})
 }
 

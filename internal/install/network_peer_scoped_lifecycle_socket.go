@@ -112,7 +112,7 @@ func NativeScopedLifecycleServe(ctx context.Context) error {
 			return NativePeerRootResponse{}, err
 		}
 		if req.ReviewMode != "" {
-			return nativeScopedReviewedPlan(callCtx,db,r.Project,req)
+			return nativeScopedReviewedPlan(callCtx, db, r.Project, req)
 		}
 		orig, err := db.Get(callCtx, req.OperationID)
 		if err != nil {

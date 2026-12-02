@@ -511,9 +511,15 @@ func checkGenericRecoveryScopeTx(ctx context.Context, tx *sql.Tx, t RecoveryTarg
 // actor at the Root helper's read-only ledger boundary. It grants no native
 // dispatch authority; reviewed recovery must separately prove its effect.
 func (s *Store) RequireReviewedRecoveryActor(ctx context.Context, actor, token string) error {
-	if s == nil || !s.IsNetworkAuditReadOnly() { return ErrInvalid }
-	ok,e:=activeCredentialForActor(ctx,s.db,actor,token)
-	if e!=nil{return e}
-	if !ok{return ErrRevoked}
+	if s == nil || !s.IsNetworkAuditReadOnly() {
+		return ErrInvalid
+	}
+	ok, e := activeCredentialForActor(ctx, s.db, actor, token)
+	if e != nil {
+		return e
+	}
+	if !ok {
+		return ErrRevoked
+	}
 	return nil
 }
