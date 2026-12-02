@@ -36,6 +36,7 @@ SCOPED_LIFECYCLE_UNIT = Path("/etc/systemd/system/boxweave-scoped-lifecycle.serv
 SCOPED_INCUS_DROPIN = Path("/etc/systemd/system/incus.service.d/50-boxweave-scoped-guard.conf")
 SCOPED_SOCKET = Path("/run/boxweave-scoped-lifecycle.sock")
 SCOPED_DRAIN = Path("/var/lib/boxweave-scoped-drain-v1.json")
+SCOPED_DRAIN_CANCELLATIONS = Path("/var/lib/boxweave-drain-cancellations-v1")
 SCOPED_FENCE = Path("/var/lib/boxweave-scoped-retirement-v1.json")
 PURGE_FENCE = Path("/var/lib/boxweave-purge-v1.json")
 # A purge receipt contains one fingerprint for every reviewed archive entry.
@@ -3704,6 +3705,186 @@ def scoped_drain_entry_active(record):
     return systemd_status() == "active"
 
 
+# System-local rescue for an exact original which stopped the Controller
+# but never admitted any business Operation. This is not a general fence
+# reset or an alternative to continuing an already-dispatched drain.
+def scoped_drain_cancel_actor_proof(actor):
+    if not re.fullmatch(r"[a-f0-9]{32}", actor):
+        raise UninstallError("DRAIN_CANCEL_ACTOR_UNVERIFIED")
+    with cold_sqlite_copy(STATE / "ledger.sqlite") as copy:
+        conn = sqlite3.connect(copy.as_uri() + "?mode=ro", uri=True, timeout=5)
+        try:
+            conn.execute("PRAGMA query_only=ON")
+            conn.execute("BEGIN")
+            if (conn.execute("PRAGMA quick_check").fetchall() != [("ok",)] or
+                    conn.execute("PRAGMA foreign_key_check").fetchone() is not None or
+                    conn.execute("SELECT version FROM schema_version").fetchall() != [(8,)]):
+                raise UninstallError("DRAIN_CANCEL_LEDGER_UNVERIFIED")
+            operations = conn.execute("SELECT count(*) FROM operations").fetchone()[0]
+            actor_operations = conn.execute(
+                "SELECT count(*) FROM operations WHERE actor_id=? OR token_id=?",
+                (actor, actor)).fetchone()[0]
+            oauth = conn.execute("SELECT count(*) FROM oauth_access WHERE token_id=?",
+                                 (actor,)).fetchone()[0]
+            if actor_operations or oauth:
+                raise UninstallError("DRAIN_CANCEL_ADMISSION_OR_ACTOR_USE_PRESENT: preserve original")
+            return {"operations": operations, "actor_operations": 0, "actor_oauth": 0}
+        except sqlite3.Error as exc:
+            raise UninstallError("DRAIN_CANCEL_LEDGER_UNVERIFIED") from exc
+        finally:
+            conn.close()
+
+
+def scoped_drain_cancel_plan(project):
+    r = scoped_drain_read(project)
+    if (r["phase"] != "DRAINING" or r["index"] != 0 or r["completed"] or not r["steps"] or
+            r["last_witness"] != r["approved_plan"]["capture"]["witness"] or
+            r["expected_ledger_sha256"] != r["last_witness"]["ledger"] or
+            r["expected_native_sha256"] != r["last_witness"]["native"]):
+        raise UninstallError("DRAIN_CANCEL_NOT_BEFORE_FIRST_ADMISSION: preserve original")
+    if (any(os.path.lexists(x) for x in (SCOPED_FENCE, OFFLINE_FENCE, PURGE_FENCE, FORWARD_UPGRADE_FENCE)) or
+            audit_status()["status"] not in ("ABSENT", "COMPLETE")):
+        raise UninstallError("DRAIN_CANCEL_OTHER_ORIGINAL_PRESENT")
+    scoped_inactive(UNIT.name)
+    original = scoped_private_file(SCOPED_DRAIN, 1024 * 1024)
+    # Reuse the exact existing installed observer, full approved native
+    # inventory, immutable units, ledger and original root journal proof.
+    fresh = scoped_drain_verify(r)
+    proof = scoped_drain_cancel_actor_proof(r["actor"]["id"])
+    if (proof["operations"] != r["last_witness"]["operations"] or
+            fresh["witness"] != r["last_witness"] or scoped_drain_read(project) != r or
+            scoped_private_file(SCOPED_DRAIN, 1024 * 1024) != original):
+        raise UninstallError("DRAIN_CANCEL_ORIGINAL_EVIDENCE_CHANGED")
+    scoped_inactive(UNIT.name)
+    review = {"schema": 1, "mode": "SCOPED_DRAIN_CANCEL_V1", "ready": True,
+              "project": project, "host_machine_id_sha256": machine_sha(),
+              "original_review_sha256": r["review_sha256"], "original_receipt": original,
+              "original_binary_sha256": r["binary_sha256"], "witness": fresh["witness"],
+              "proof": proof, "controller_state": "INACTIVE",
+              "offline_entry": r["approved_plan"].get("offline_entry") is True}
+    review["review_sha256"] = sha(b"boxweave-scoped-drain-cancel-v1\n" + canonical(review))
+    return review
+
+
+def scoped_drain_cancel_directory(review_sha):
+    if not VALID_SHA.fullmatch(review_sha or ""):
+        raise UninstallError("DRAIN_CANCEL_REVIEW_ID_REQUIRED")
+    if maintenance_under_mount(SCOPED_DRAIN_CANCELLATIONS, maintenance_mounts()):
+        raise UninstallError("DRAIN_CANCEL_ARCHIVE_MOUNT_UNVERIFIED")
+    scoped_private_dir(SCOPED_DRAIN_CANCELLATIONS)
+    path = SCOPED_DRAIN_CANCELLATIONS / ("cancel-" + review_sha)
+    scoped_private_dir(path)
+    return path
+
+
+def scoped_drain_cancel_status(project, review_sha):
+    path = scoped_drain_cancel_directory(review_sha)
+    approval = path / "approval.json"
+    scoped_private_file(approval, 1024 * 1024)
+    review = read_json(approval)
+    if (review.get("schema") != 1 or review.get("mode") != "SCOPED_DRAIN_CANCEL_V1" or
+            review.get("project") != project or review.get("host_machine_id_sha256") != machine_sha() or
+            review.get("review_sha256") != review_sha or review.get("ready") is not True or
+            sha(b"boxweave-scoped-drain-cancel-v1\n" + canonical(
+                {k: v for k, v in review.items() if k != "review_sha256"})) != review_sha or
+            review.get("proof", {}).get("actor_operations") != 0 or
+            review.get("proof", {}).get("actor_oauth") != 0):
+        raise UninstallError("DRAIN_CANCEL_APPROVAL_UNVERIFIED")
+    original = path / "original-drain.json"
+    if set(x.name for x in path.iterdir()) - {"approval.json", "original-drain.json"}:
+        raise UninstallError("DRAIN_CANCEL_ARCHIVE_CONTENT_UNVERIFIED")
+    if os.path.lexists(original):
+        if scoped_private_file(original, 1024 * 1024) != review["original_receipt"]:
+            raise UninstallError("DRAIN_CANCEL_ARCHIVED_ORIGINAL_CHANGED")
+        archived = read_json(original)
+        if (archived.get("project") != project or archived.get("review_sha256") != review["original_review_sha256"] or
+                archived.get("index") != 0 or archived.get("completed") != [] or
+                archived.get("phase") != "DRAINING" or archived.get("binary_sha256") != review["original_binary_sha256"]):
+            raise UninstallError("DRAIN_CANCEL_ARCHIVED_ORIGINAL_UNVERIFIED")
+        if os.path.lexists(SCOPED_DRAIN) and read_json(SCOPED_DRAIN).get("review_sha256") == review["original_review_sha256"]:
+            raise UninstallError("DRAIN_CANCEL_ORIGINAL_STILL_ACTIVE")
+        outcome = "CANCELLED_BEFORE_DISPATCH"
+    else:
+        if scoped_private_file(SCOPED_DRAIN, 1024 * 1024) != review["original_receipt"]:
+            raise UninstallError("DRAIN_CANCEL_ORIGINAL_UNVERIFIED")
+        outcome = "APPROVED_ORIGINAL_RETAINED"
+    return {"schema": 1, "mode": review["mode"], "project": project, "outcome": outcome,
+            "review_sha256": review_sha, "original_review_sha256": review["original_review_sha256"],
+            "archive": str(path), "business_operations_replayed": False,
+            "controller_restart_performed": False}
+
+
+def scoped_drain_cancel_apply(project, approved):
+    # Serialize with original drain coordinator and Go native step dispatch;
+    # the exact Controller serve-lock stays held through the atomic archive move.
+    with scoped_lock(SCOPED_LOCK), scoped_lock(MAINTENANCE_LOCK):
+        uid = pwd.getpwnam("boxweave").pw_uid
+        lock_path = STATE / SERVE_LOCK_NAME
+        if verified_serve_lock(lock_path, uid) is None:
+            raise UninstallError("DRAIN_CANCEL_SERVE_LOCK_UNVERIFIED")
+        lock_proof = file_fingerprint(lock_path)
+        with hold_stopped_serve_lock({"service_user_uid": uid, "state_files":
+                                      [{"name": SERVE_LOCK_NAME, "info": lock_proof}]}):
+            fresh = scoped_drain_cancel_plan(project)
+            if fresh != approved:
+                raise UninstallError("DRAIN_CANCEL_REVIEW_CHANGED")
+            if maintenance_under_mount(SCOPED_DRAIN_CANCELLATIONS, maintenance_mounts()):
+                raise UninstallError("DRAIN_CANCEL_ARCHIVE_MOUNT_UNVERIFIED")
+            SCOPED_DRAIN_CANCELLATIONS.mkdir(mode=0o700, exist_ok=True)
+            scoped_private_dir(SCOPED_DRAIN_CANCELLATIONS)
+            scoped_sync_dir(SCOPED_DRAIN_CANCELLATIONS.parent)
+            path = SCOPED_DRAIN_CANCELLATIONS / ("cancel-" + fresh["review_sha256"])
+            path.mkdir(mode=0o700, exist_ok=True)
+            scoped_private_dir(path)
+            scoped_sync_dir(path.parent)
+            approval = path / "approval.json"
+            original = path / "original-drain.json"
+            if os.path.lexists(original) or set(x.name for x in path.iterdir()) - {"approval.json"}:
+                raise UninstallError("DRAIN_CANCEL_ARCHIVE_ALREADY_USED_OR_UNVERIFIED")
+            if os.path.lexists(approval):
+                scoped_private_file(approval, 1024 * 1024)
+                if read_json(approval) != fresh:
+                    raise UninstallError("DRAIN_CANCEL_APPROVAL_CHANGED")
+            else:
+                scoped_write_json(approval, fresh)
+            if (scoped_private_file(SCOPED_DRAIN, 1024 * 1024) != fresh["original_receipt"] or
+                    path.stat().st_dev != SCOPED_DRAIN.lstat().st_dev):
+                raise UninstallError("DRAIN_CANCEL_ATOMIC_ARCHIVE_UNVERIFIED")
+            scoped_inactive(UNIT.name)
+            # One same-filesystem rename preserves the original receipt's bytes
+            # and inode. No replacement binary, altered digest or deletion.
+            os.rename(SCOPED_DRAIN, original)
+            scoped_sync_dir(path)
+            scoped_sync_dir(SCOPED_DRAIN.parent)
+            result = scoped_drain_cancel_status(project, fresh["review_sha256"])
+            if result["outcome"] != "CANCELLED_BEFORE_DISPATCH":
+                raise UninstallError("DRAIN_CANCEL_POSTCONDITION_UNVERIFIED")
+            return result
+
+
+def scoped_drain_cancel_main(args):
+    if os.geteuid() != 0 or sys.platform != "linux":
+        raise UninstallError("drain cancellation requires local Linux root")
+    project = args.project or "user-" + str(pwd.getpwnam("boxweave").pw_uid)
+    if project != "user-" + str(pwd.getpwnam("boxweave").pw_uid):
+        raise UninstallError("exact dedicated scoped Project required")
+    if args.cancel_drain_status:
+        result = scoped_drain_cancel_status(project, args.cancel_review_sha256)
+    else:
+        result = scoped_drain_cancel_plan(project)
+        if args.cancel_drain:
+            print(json.dumps(result, indent=2, sort_keys=True), flush=True)
+            prompt = "CANCEL DRAIN " + result["review_sha256"]
+            with open("/dev/tty", "r") as inp, open("/dev/tty", "w") as out:
+                out.write("Type " + prompt + " to approve cancellation of the original undispatched drain: ")
+                out.flush()
+                if inp.readline().strip() != prompt:
+                    raise UninstallError("OPERATOR_APPROVAL_REQUIRED")
+            result = scoped_drain_cancel_apply(project, result)
+    print(json.dumps(result, indent=2, sort_keys=True), flush=True)
+    return 0
+
+
 def scoped_drain_resume_preview(project, offline=False):
     r = scoped_drain_read(project)
     if offline and r["approved_plan"].get("offline_entry") is not True:
@@ -4358,12 +4539,16 @@ def main(argv=None):
     action.add_argument("--full", action="store_true", help="with --scoped: guided full retirement with terminal review and backup")
     action.add_argument("--purge-plan", action="store_true", help="read-only review of completed retirement data erasure")
     action.add_argument("--purge", action="store_true", help="permanently erase reviewed completed retirement data; resume same original if interrupted")
+    action.add_argument("--cancel-drain-plan", action="store_true", help="read-only review of an exact drain before first admission")
+    action.add_argument("--cancel-drain", action="store_true", help="terminal-approved cancellation before first admission; retain original")
+    action.add_argument("--cancel-drain-status", action="store_true", help="inspect exact archived drain cancellation approval")
     action.add_argument("--resume-plan", action="store_true", help="with --scoped: read-only review of original retirement")
     action.add_argument("--resume", action="store_true", help="with --scoped: terminal-approved continuation of the exact original")
     display = parser.add_mutually_exclusive_group()
     display.add_argument("--summary", action="store_true", help="compact operator review, including blockers and effect counts")
     display.add_argument("--details", action="store_true", help="full exact review JSON (default when output is redirected)")
     parser.add_argument("--scoped", action="store_true", help="explicit full-only Scoped Peer v2 retirement with exact owned Box cleanup")
+    parser.add_argument("--cancel-review-sha256", help="exact cancellation review digest for --cancel-drain-status")
     parser.add_argument("--retirement-archive", help="exact root-private original retirement archive for resume")
     parser.add_argument("--guided-full-plan", action="store_true",
                         help="retired Legacy guided-plan selector (unsupported)")
@@ -4382,6 +4567,16 @@ def main(argv=None):
         if os.path.lexists(FORWARD_UPGRADE_FENCE):
             raise UninstallError("FORWARD_UPGRADE_IN_PROGRESS: review the original upgrade receipt")
 
+    if args.cancel_drain_plan or args.cancel_drain or args.cancel_drain_status:
+        if (not args.scoped or args.scope not in (None, "full") or args.guided_full_plan or
+                args.retirement_archive or args.box_uuid or args.native_prepare_sha256 or
+                args.confirm_host_sha256 or args.confirm_review_sha256 or args.confirm_preview_sha256 or
+                args.observer_binary or args.observer_sha256 or args.retention or
+                bool(args.cancel_review_sha256) != bool(args.cancel_drain_status)):
+            parser.error("drain cancellation requires --scoped and exact Project; status requires its cancellation digest")
+        return scoped_drain_cancel_main(args)
+    if args.cancel_review_sha256:
+        parser.error("cancellation review digest is status-only")
     if args.offline_resume_plan or args.offline_resume:
         if any((args.scope, args.scoped, args.guided_full_plan, args.retirement_archive, args.box_uuid,
                 args.native_prepare_sha256, args.confirm_host_sha256, args.confirm_review_sha256,
