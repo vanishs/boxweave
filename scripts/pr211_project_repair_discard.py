@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Real installed project policy drift and explicit abandoned Create recovery."""
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -29,7 +30,9 @@ def cli(project, *args, ok=True):
 
 
 def rows(sql, args=()):
-    with sqlite3.connect(DB, uri=True) as db:
+    # sqlite3.Connection.__exit__ ends a transaction, not the connection.
+    # Release the fixture's reader before stopped-controller cold capture.
+    with closing(sqlite3.connect(DB, uri=True)) as db:
         return db.execute(sql, args).fetchall()
 
 
