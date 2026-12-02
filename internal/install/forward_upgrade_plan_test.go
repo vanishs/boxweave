@@ -3,6 +3,8 @@ package install
 import (
 	"strings"
 	"testing"
+
+	"github.com/lxc/incus/v7/shared/api"
 )
 
 func forwardTestIdentity(v, hash string) ForwardUpgradeIdentity {
@@ -73,6 +75,51 @@ func TestForwardReviewDigestBindsExactIdentity(t *testing.T) {
 		mutate(&x)
 		if forwardReviewDigest(x) == before {
 			t.Fatal("review failed to bind immutable identity")
+		}
+	}
+}
+
+func TestForwardNativeOperationInventory(t *testing.T) {
+	final := api.Operation{StatusCode: api.Success}
+	running := api.Operation{StatusCode: api.Running, Metadata: map[string]any{"secret": "private-value"}}
+	if err := forwardOperationInventoryError([]api.Operation{final}); err != nil {
+		t.Fatal(err)
+	}
+	if err := forwardOperationInventoryError([]api.Operation{final, running}); err == nil ||
+		!strings.Contains(err.Error(), "UPGRADE_NATIVE_OPERATIONS_ACTIVE: count=1") ||
+		strings.Contains(err.Error(), "private-value") {
+		t.Fatal(err)
+	}
+	if err := forwardOperationInventoryError(make([]api.Operation, 8193)); err == nil ||
+		err.Error() != "UPGRADE_NATIVE_OPERATION_INVENTORY_UNVERIFIED" {
+		t.Fatal(err)
+	}
+}
+
+func TestForwardNativeObservationReasons(t *testing.T) {
+	n := MaintenanceNative{
+		Evidence: me("OBSERVED", ""), forwardStructureSHA256: strings.Repeat("a", 64),
+		OwnedMatched: []string{"owned"}, ProjectConfig: "AFTER", ProfileConfig: "AFTER",
+		BridgeConfig: "RECORDED_PREIMAGE_MATCH", BridgeConsumers: "OWNED_REFERENCES_ONLY",
+		BaseACLConfig: "RECORDED_PREIMAGE_MATCH", BoxACLReferences: "OBSERVED", ForwardReferences: "OBSERVED",
+	}
+	if err := forwardNativeObservationError(n, 1); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		mutate func(*MaintenanceNative)
+		code   string
+	}{
+		{func(v *MaintenanceNative) { v.ActiveOperations = 1 }, "UPGRADE_NATIVE_OPERATIONS_ACTIVE: count=1"},
+		{func(v *MaintenanceNative) { v.Evidence.State = "UNVERIFIED" }, "UPGRADE_NATIVE_WITNESS_UNVERIFIED"},
+		{func(v *MaintenanceNative) { v.Unowned = 1 }, "UPGRADE_NATIVE_OWNERSHIP_UNVERIFIED"},
+		{func(v *MaintenanceNative) { v.BridgeConfig = "DRIFT" }, "UPGRADE_NATIVE_TOPOLOGY_UNVERIFIED"},
+		{func(v *MaintenanceNative) { v.ForwardReferences = "UNVERIFIED" }, "UPGRADE_NATIVE_REFERENCES_UNVERIFIED"},
+	} {
+		v := n
+		tc.mutate(&v)
+		if err := forwardNativeObservationError(v, 1); err == nil || !strings.HasPrefix(err.Error(), tc.code) {
+			t.Fatalf("want %s, got %v", tc.code, err)
 		}
 	}
 }
