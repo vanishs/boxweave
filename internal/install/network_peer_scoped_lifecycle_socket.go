@@ -53,7 +53,9 @@ func scopedLifecycleRequestKind(req NativePeerRootRequest, action, phase string)
 // independently derived from protected local state.
 type ScopedReviewedDiscardExecutor func(context.Context, Plan, state.RecoveryRequest) (state.RecoveryRecord, error)
 
-func NativeScopedLifecycleServe(ctx context.Context, discardExecutor ScopedReviewedDiscardExecutor) error {
+type ScopedReviewedProjectExecutor func(context.Context,Plan,state.ProjectRepairRequest,state.Receipt)(ReviewedProjectRepairResult,error)
+
+func NativeScopedLifecycleServe(ctx context.Context, discardExecutor ScopedReviewedDiscardExecutor, projectExecutor ScopedReviewedProjectExecutor) error {
 	if err := refuseScopedRetirementInProgress(); err != nil {
 		return err
 	}
@@ -112,6 +114,9 @@ func NativeScopedLifecycleServe(ctx context.Context, discardExecutor ScopedRevie
 	return nativePeerRootServeListener(ctx, ln, uint32(uid), func(callCtx context.Context, req NativePeerRootRequest) (NativePeerRootResponse, error) {
 		if err := refuseScopedRetirementInProgress(); err != nil {
 			return NativePeerRootResponse{}, err
+		}
+		if req.ReviewMode=="project_repair_apply"{
+			return nativeScopedReviewedProjectApply(callCtx,db,r.Project,req,projectExecutor)
 		}
 		if req.ReviewMode == "discard_create_apply" {
 			return nativeScopedReviewedDiscardApply(callCtx, db, r.Project, req, discardExecutor)

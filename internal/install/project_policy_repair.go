@@ -71,6 +71,7 @@ type projectRepairEvidence struct {
 	client        incus.InstanceServer
 	before, after api.ProjectPut
 	tag           string
+	hostSHA,guardSHA,identitySHA,ledgerSHA string
 }
 
 func currentProjectRepairScope(ctx context.Context, p Plan) (nativePeerFreshJournalRecord, string, error) {
@@ -102,14 +103,12 @@ func currentProjectRepairScope(ctx context.Context, p Plan) (nativePeerFreshJour
 
 // Read the exact pending pre-lifecycle Create, if any. Only the incident's
 // stopped quarantine shape is accepted; do not adopt an unrelated instance.
-func projectRepairPending(ctx context.Context, c incus.InstanceServer, db *state.Store, r nativePeerFreshJournalRecord) (string, string, error) {
-	snap, err := state.OpenDiagnosticSnapshot(ctx, nativePeerRootInstalledDB)
-	if err != nil {
-		return "", "", err
-	}
-	l, err := snap.ReadScopedMaintenanceLedger(ctx, r.Project)
-	ce := snap.Close()
-	if err != nil || ce != nil || l.ForeignRows != 0 {
+func projectRepairPending(ctx context.Context, c incus.InstanceServer, db *state.Store, r nativePeerFreshJournalRecord, request *state.ProjectRepairRequest) (string, string, error) {
+	// The pinned Root audit connection already supplies a read-only
+	// transaction. Do not run the standalone DB file-copy collector in a
+	// process with an open SQLite source connection.
+	l, err := db.ReadRootProjectRepairLedger(ctx,r.Project,request)
+	if err != nil || l.ForeignRows != 0 {
 		return "", "", errors.New("PROJECT_REPAIR_LEDGER_UNVERIFIED")
 	}
 	pending := ""
@@ -121,7 +120,11 @@ func projectRepairPending(ctx context.Context, c incus.InstanceServer, db *state
 		if o.State != "UNKNOWN" || o.Action != "box_create" || pending != "" {
 			return "", "", errors.New("PROJECT_REPAIR_ORIGINALS_BUSY_OR_UNPROVED")
 		}
-		proof, e := db.ReadRootDiscardCreate(ctx, r.Project, r.Bridge, o.ID, "")
+		readOriginal:=func(uuid string)(state.DiscardCreateOriginal,error){
+			if request!=nil{return db.ReadRootProjectRepairPendingCreate(ctx,*request,r.Bridge,o.ID,uuid)}
+			return db.ReadRootDiscardCreate(ctx,r.Project,r.Bridge,o.ID,uuid)
+		}
+		proof, e := readOriginal("")
 		if e != nil {
 			return "", "", errors.New("PROJECT_REPAIR_PENDING_CREATE_UNVERIFIED")
 		}
@@ -148,7 +151,7 @@ func projectRepairPending(ctx context.Context, c incus.InstanceServer, db *state
 		if e != nil || inst == nil || tag == "" || nativeScopedCreateBindingCheck(inst, p, p.Quarantine.ACL, false, false) != nil || !(inst.LastUsedAt.IsZero() || inst.LastUsedAt.Unix() == 0) {
 			return "", "", errors.New("PROJECT_REPAIR_PENDING_INSTANCE_UNVERIFIED")
 		}
-		again, e := db.ReadRootDiscardCreate(ctx, r.Project, r.Bridge, o.ID, inst.Config["volatile.uuid"])
+		again, e := readOriginal(inst.Config["volatile.uuid"])
 		if e != nil || !reflect.DeepEqual(again, proof) || discardNativeReferences(c, r, p, inst.Config["volatile.uuid"], true) != nil {
 			return "", "", errors.New("PROJECT_REPAIR_PENDING_IDENTITY_UNVERIFIED")
 		}
@@ -158,7 +161,11 @@ func projectRepairPending(ctx context.Context, c incus.InstanceServer, db *state
 	return pending, nativePrepareStateDigest(l.ObservationDigest(), pendingSHA), nil
 }
 
-func observeProjectRepair(ctx context.Context, p Plan) (out projectRepairEvidence) {
+func observeProjectRepair(ctx context.Context, p Plan) projectRepairEvidence {
+	return observeProjectRepairForRequest(ctx,p,nil,false)
+}
+
+func observeProjectRepairForRequest(ctx context.Context, p Plan, request *state.ProjectRepairRequest, proveMatch bool) (out projectRepairEvidence) {
 	out.review = ProjectPolicyReview{Project: p.Project, State: "UNVERIFIED", Reason: "PROJECT_REPAIR_SCOPE_UNVERIFIED"}
 	r, identity, err := currentProjectRepairScope(ctx, p)
 	if err != nil {
@@ -182,10 +189,11 @@ func observeProjectRepair(ctx context.Context, p Plan) (out projectRepairEvidenc
 	if !drift {
 		out.review.State = "MATCH"
 		out.review.Reason = ""
-		return
+		if !proveMatch{return}
+	}else{
+		out.review.State = "DRIFT"
+		out.review.Reason = "PROJECT_REPAIR_SCOPE_DRIFT_REQUIRES_MANUAL_REVIEW"
 	}
-	out.review.State = "DRIFT"
-	out.review.Reason = "PROJECT_REPAIR_SCOPE_DRIFT_REQUIRES_MANUAL_REVIEW"
 	if unsafe {
 		return
 	}
@@ -199,7 +207,7 @@ func observeProjectRepair(ctx context.Context, p Plan) (out projectRepairEvidenc
 		out.review.Reason = "PROJECT_REPAIR_NATIVE_OPERATIONS_ACTIVE_OR_UNVERIFIED"
 		return
 	}
-	pending, ledger, err := projectRepairPending(ctx, c, db, r)
+	pending, ledger, err := projectRepairPending(ctx, c, db, r, request)
 	if err != nil {
 		out.review.Reason = "PROJECT_REPAIR_PENDING_ORIGINAL_UNVERIFIED"
 		return
@@ -214,15 +222,18 @@ func observeProjectRepair(ctx context.Context, p Plan) (out projectRepairEvidenc
 		out.review.Reason = "PROJECT_REPAIR_PREIMAGE_CHANGED"
 		return
 	}
-	pendingAgain, ledgerAgain, err := projectRepairPending(ctx, c, db, r)
+	pendingAgain, ledgerAgain, err := projectRepairPending(ctx, c, db, r, request)
 	if err != nil || pendingAgain != pending || ledgerAgain != ledger {
 		out.review.Reason = "PROJECT_REPAIR_LEDGER_OR_NATIVE_CHANGED"
 		return
 	}
 	out.client, out.before, out.after, out.tag = own, before, nativePrepareProject(before), tag
-	out.review.Repairable = true
+	out.hostSHA,out.guardSHA,out.identitySHA,out.ledgerSHA=r.HostSHA256,r.GuardSHA256,identity,ledger
+	out.review.Repairable = drift
 	out.review.Reason = ""
-	out.review.ReviewSHA256 = nativePrepareStateDigest("boxweave-project-repair-v1", r.HostSHA256, r.GuardSHA256, identity, r.Project, tag, before, out.after, ledger)
+	if drift{
+		out.review.ReviewSHA256 = nativePrepareStateDigest("boxweave-project-repair-v1", r.HostSHA256, r.GuardSHA256, identity, r.Project, tag, before, out.after, ledger)
+	}
 	return
 }
 
