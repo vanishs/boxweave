@@ -177,7 +177,7 @@ def repair(c, project, guided, remote_apply=False, suffix="local", local_resolve
                        "idempotency_key": "pr211-mcp-project-repair-" + suffix}
         attempt = c.call("operation_recover", remote_args).structured["reviewed_attempt"]
         rid = attempt["operation_id"]
-        final = wait_reviewed_attempt(c, rid, "SUCCEEDED")
+        final = wait_reviewed_attempt(c, rid, "SUCCEEDED", reconnect=True)
         assert final["tracking_id"] == attempt["tracking_id"], final
         stages = [ROOT / ("discard-" + rid + "-project-repair-" + stage + ".json")
                   for stage in ("intent", "dispatch", "verified")]
@@ -187,6 +187,7 @@ def repair(c, project, guided, remote_apply=False, suffix="local", local_resolve
         assert replay["operation_id"] == rid and replay["tracking_id"] == attempt["tracking_id"]
         assert replay["state"] == "SUCCEEDED" and replay["duplicate"], replay
         assert [(p.read_bytes(), p.stat().st_ino) for p in stages] == witnesses
+        print("PR211_MCP_PROJECT_CLIENT_RECONNECT=PASS", flush=True)
         print("PR211_MCP_PROJECT_REPAIR_APPLY=PASS", flush=True)
     elif guided:
         tty_run([BIN, "recover", "--project-repair", "--guided", "-project", project],
@@ -200,18 +201,27 @@ def repair(c, project, guided, remote_apply=False, suffix="local", local_resolve
     print("PR211_PROJECT_REPAIR=PASS", flush=True)
 
 
-def wait_reviewed_attempt(c, recovery_id, expected):
+def wait_reviewed_attempt(c, recovery_id, expected, reconnect=False):
     # Independent SQLite evidence avoids holding a shared HTTP long-poll
     # against the Root helper's exclusive request byte during maintenance.
+    # An admitted receipt can be read in a new client session; this is
+    # client-session continuity, not a controller/settlement fault injection.
+    if reconnect:
+        c.close()
     deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
         state = rows("SELECT state FROM operations WHERE id=?", (recovery_id,))
         if state == [(expected,)]:
             try:
+                if reconnect:
+                    c.connect()
+                    reconnect = False
                 return c.operation_get(recovery_id)
             except MCPTransportError:
                 if c.last_status != 503:
                     raise
+                if reconnect:
+                    c.close()
                 # The restricted worker may have committed while Root is
                 # still releasing its exclusive gate. Retry only the read.
                 time.sleep(0.2)
@@ -355,10 +365,17 @@ def scenario(c, project, suffix, absent, remote_apply=False, offline=False, loca
             if recovery_id is not None:
                 assert attempt["operation_id"] == recovery_id and attempt["duplicate"], attempt
             recovery_id = attempt["operation_id"]
-            final_recovery = wait_reviewed_attempt(c, recovery_id, "SUCCEEDED")
-            assert final_recovery["state"] == "SUCCEEDED"
+            final_recovery = wait_reviewed_attempt(c, recovery_id, "SUCCEEDED", reconnect=not interrupt)
+            assert final_recovery["state"] == "SUCCEEDED" and final_recovery["tracking_id"] == attempt["tracking_id"]
+            stages = ["intent", "verified"] + ([] if absent else ["delete-dispatch", "delete-native"])
+            paths = [ROOT / ("discard-" + oid + "-" + stage + ".json") for stage in stages]
+            witnesses = [(p.read_bytes(), p.stat().st_ino) for p in paths]
             replay = c.call("operation_recover", remote_args).structured["reviewed_attempt"]
             assert replay["operation_id"] == recovery_id and replay["duplicate"] and replay["state"] == "SUCCEEDED", replay
+            assert replay["tracking_id"] == attempt["tracking_id"]
+            assert [(p.read_bytes(), p.stat().st_ino) for p in paths] == witnesses
+            if not interrupt:
+                print("PR211_MCP_DISCARD_CLIENT_RECONNECT=PASS", flush=True)
             print("PR211_MCP_DISCARD_APPLY_" + suffix.upper() + "=PASS", flush=True)
         else:
             result = cli(project, *args, "--approve-local")

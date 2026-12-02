@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import Mock, patch
-from pr211_project_repair_discard import rows
+from pr211_project_repair_discard import rows, wait_reviewed_attempt
 
 class TestReadOnlyFixtureConnection(unittest.TestCase):
     def test_rows_always_closes(self):
@@ -18,6 +18,17 @@ class TestReadOnlyFixtureConnection(unittest.TestCase):
                     else:
                         self.assertEqual(rows("SELECT example"), [(17,)])
                     db.close.assert_called_once_with()
+
+class TestReviewedClientReconnect(unittest.TestCase):
+    def test_reconnect_only_reads_original(self):
+        c = Mock()
+        c.operation_get.return_value = {"state": "SUCCEEDED", "tracking_id": "fixture"}
+        with patch("pr211_project_repair_discard.rows", return_value=[("SUCCEEDED",)]):
+            final = wait_reviewed_attempt(c, "original", "SUCCEEDED", reconnect=True)
+        self.assertEqual(final["tracking_id"], "fixture")
+        self.assertEqual([x[0] for x in c.method_calls], ["close", "connect", "operation_get"])
+        c.operation_get.assert_called_once_with("original")
+        c.call.assert_not_called()
 
 if __name__ == "__main__":
     unittest.main()
