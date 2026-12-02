@@ -114,7 +114,7 @@ func (s *DiagnosticSnapshot) ReadScopedMaintenanceLedger(ctx context.Context, pr
 	return o, nil
 }
 func readMaintenanceLedger(ctx context.Context, tx *sql.Tx, project string) (MaintenanceLedger, error) {
-	return readMaintenanceLedgerForReview(ctx,tx,project,"")
+	return readMaintenanceLedgerForReview(ctx, tx, project, "")
 }
 
 // A nonempty exclusion is private to the exact verified Project repair
@@ -126,8 +126,10 @@ func readMaintenanceLedgerForReview(ctx context.Context, tx *sql.Tx, project, ex
 	if e != nil {
 		return zero, e
 	}
-	if exclusion!=""{
-		if l.Unsettled<1{return zero,ErrConflict}
+	if exclusion != "" {
+		if l.Unsettled < 1 {
+			return zero, ErrConflict
+		}
 		l.Unsettled--
 	}
 	o.Network = l
@@ -283,7 +285,7 @@ func readMaintenanceLedgerForReview(ctx context.Context, tx *sql.Tx, project, ex
 	if e != nil {
 		return zero, e
 	}
-	o.HistorySHA256, e = maintenanceHistoryWitnessForReview(ctx, tx, project,exclusion)
+	o.HistorySHA256, e = maintenanceHistoryWitnessForReview(ctx, tx, project, exclusion)
 	if e != nil {
 		return zero, e
 	}
@@ -293,7 +295,7 @@ func readMaintenanceLedgerForReview(ctx context.Context, tx *sql.Tx, project, ex
 // Bounded digest of exact identity and historical effect records. No raw
 // actor, credential, arbitrary intent, or log content is emitted.
 func maintenanceHistoryWitness(ctx context.Context, tx *sql.Tx, project string) (string, error) {
-	return maintenanceHistoryWitnessForReview(ctx,tx,project,"")
+	return maintenanceHistoryWitnessForReview(ctx, tx, project, "")
 }
 
 func maintenanceHistoryWitnessForReview(ctx context.Context, tx *sql.Tx, project, exclusion string) (string, error) {
@@ -313,18 +315,18 @@ func maintenanceHistoryWitnessForReview(ctx context.Context, tx *sql.Tx, project
 	count, total := 0, 0
 	for _, q := range queries {
 		h.Write([]byte(q + "\n"))
-		sqlText,args:=q,[]any{project}
-		if exclusion!=""{
+		sqlText, args := q, []any{project}
+		if exclusion != "" {
 			switch {
-			case strings.Contains(q," FROM operations WHERE layer=?"):
-				sqlText=strings.Replace(q,"WHERE layer=?","WHERE layer=? AND id<>?",1)
-				args=append(args,exclusion)
-			case strings.Contains(q," FROM operation_events e JOIN operations o"):
-				sqlText=strings.Replace(q,"WHERE o.layer=?","WHERE o.layer=? AND o.id<>?",1)
-				args=append(args,exclusion)
+			case strings.Contains(q, " FROM operations WHERE layer=?"):
+				sqlText = strings.Replace(q, "WHERE layer=?", "WHERE layer=? AND id<>?", 1)
+				args = append(args, exclusion)
+			case strings.Contains(q, " FROM operation_events e JOIN operations o"):
+				sqlText = strings.Replace(q, "WHERE o.layer=?", "WHERE o.layer=? AND o.id<>?", 1)
+				args = append(args, exclusion)
 			}
 		}
-		rows, e := tx.QueryContext(ctx, sqlText,args...)
+		rows, e := tx.QueryContext(ctx, sqlText, args...)
 		if e != nil {
 			return "", e
 		}

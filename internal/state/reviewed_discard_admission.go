@@ -16,7 +16,7 @@ func reviewedDiscardPending(status string) bool {
 }
 
 func readReviewedDiscardReservation(ctx context.Context, q credentialRowQuery, r RecoveryRequest, a Admission) (Receipt, error) {
-	return readReviewedReservation(ctx,q,a,"recovery:"+r.OriginalID)
+	return readReviewedReservation(ctx, q, a, "recovery:"+r.OriginalID)
 }
 
 func readReviewedReservation(ctx context.Context, q credentialRowQuery, a Admission, expectedResource string) (Receipt, error) {
@@ -67,7 +67,9 @@ func (s *Store) AdmitReviewedDiscard(ctx context.Context, r RecoveryRequest) (Re
 	} else if !errors.Is(e, ErrNotFound) {
 		return zero, e
 	}
-	if e=projectRepairAdmissionBarrier(ctx,tx,r.Layer);e!=nil{return zero,e}
+	if e = projectRepairAdmissionBarrier(ctx, tx, r.Layer); e != nil {
+		return zero, e
+	}
 	t, e := readRecoveryTarget(ctx, tx, r.Layer, r.OriginalID)
 	if e != nil {
 		return zero, e
