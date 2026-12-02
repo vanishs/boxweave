@@ -253,6 +253,10 @@ func atomicWrite(path string, data []byte, mode os.FileMode) error {
 // host-specific preflight. It does NOT enable/restart systemd or modify Incus.
 // A different existing install must use a separately approved upgrade path.
 func Stage(p Plan, approve bool) (Manifest, error) {
+	return stageWithControllerUnit(p, approve, atomicWrite)
+}
+
+func stageWithControllerUnit(p Plan, approve bool, writeUnit func(string, []byte, os.FileMode) error) (Manifest, error) {
 	if !approve || os.Geteuid() != 0 {
 		return Manifest{}, errors.New("local root approval required")
 	}
@@ -345,7 +349,7 @@ func Stage(p Plan, approve bool) (Manifest, error) {
 	if err = os.Chown(manifestPath(p), uid, gid); err != nil {
 		return m, err
 	}
-	if err = atomicWrite(p.UnitPath, []byte(unit(p)), 0644); err != nil {
+	if err = writeUnit(p.UnitPath, []byte(unit(p)), 0644); err != nil {
 		return m, err
 	}
 	// systemctl daemon-reload/enable/start and effective native verification are

@@ -20,22 +20,25 @@ import (
 // DiagnosticInstallation is a redacted, non-atomic observation, never a
 // permission to execute an installer/Root operation.
 type DiagnosticInstallation struct {
-	Mode              string `json:"mode"`
-	Candidate         string `json:"candidate,omitempty"`
-	Coverage          string `json:"coverage"`
-	Manifest          string `json:"manifest"`
-	InstalledIdentity string `json:"installed_identity"`
-	IdentitySHA256    string `json:"identity_sha256,omitempty"`
-	Runtime           string `json:"runtime"`
-	RootJournal       string `json:"root_journal"`
-	RootProof         string `json:"root_proof"`
-	ScopedArtifacts   string `json:"scoped_artifacts"`
-	StaticContract    string `json:"static_contract"`
-	Dependencies      string `json:"dependencies"`
-	GuardUnit         string `json:"guard_unit"`
-	LifecycleUnit     string `json:"lifecycle_unit"`
-	ServiceUnit       string `json:"service_unit"`
-	Reason            string `json:"reason,omitempty"`
+	LifecyclePhase    string               `json:"lifecycle_phase,omitempty"`
+	ActivationPending bool                 `json:"activation_pending,omitempty"`
+	StageRecovery     *StageRecoveryReview `json:"stage_recovery,omitempty"`
+	Mode              string               `json:"mode"`
+	Candidate         string               `json:"candidate,omitempty"`
+	Coverage          string               `json:"coverage"`
+	Manifest          string               `json:"manifest"`
+	InstalledIdentity string               `json:"installed_identity"`
+	IdentitySHA256    string               `json:"identity_sha256,omitempty"`
+	Runtime           string               `json:"runtime"`
+	RootJournal       string               `json:"root_journal"`
+	RootProof         string               `json:"root_proof"`
+	ScopedArtifacts   string               `json:"scoped_artifacts"`
+	StaticContract    string               `json:"static_contract"`
+	Dependencies      string               `json:"dependencies"`
+	GuardUnit         string               `json:"guard_unit"`
+	LifecycleUnit     string               `json:"lifecycle_unit"`
+	ServiceUnit       string               `json:"service_unit"`
+	Reason            string               `json:"reason,omitempty"`
 }
 
 func diagnosticReadFile(path string, uid uint32, private bool, limit int64) ([]byte, os.FileInfo, error) {
@@ -251,6 +254,15 @@ func ObserveDiagnosticInstallation(ctx context.Context, p Plan, db string) Diagn
 		return o
 	}
 	o.RootJournal = diagnosticJournal()
+	if o.RootJournal == "PRESENT" {
+		o.LifecyclePhase = "NATIVE_OR_LOCAL_STAGE_REVIEW_REQUIRED"
+		if os.Geteuid() == 0 {
+			r, _, err := nativePeerFreshVerifiedPlan()
+			if err == nil && r.Project == p.Project && nativePeerFreshQuarantineReceipt(r) == nil {
+				o.LifecyclePhase = "NATIVE_RECEIPTS_VERIFIED_LOCAL_STAGE_UNVERIFIED"
+			}
+		}
+	}
 	o.ScopedArtifacts = diagnosticScopedArtifacts()
 	o.StaticContract = "UNVERIFIED"
 	svc := diagnosticSystemd(ctx, "boxweave.service", "LoadState", "ActiveState", "MainPID", "FragmentPath", "Wants", "Requires", "After")
@@ -293,6 +305,12 @@ func ObserveDiagnosticInstallation(ctx context.Context, p Plan, db string) Diagn
 		return o
 	}
 	o.Manifest = "VERIFIED"
+	o.ActivationPending = m.RestartRequired
+	if m.RestartRequired {
+		o.LifecyclePhase = "ACTIVATION_PENDING_UNVERIFIED"
+	} else {
+		o.LifecyclePhase = ""
+	}
 	switch m.ScopedPeerMode {
 	case "":
 		o.Candidate = "LEGACY"

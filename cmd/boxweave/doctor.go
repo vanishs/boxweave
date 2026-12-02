@@ -181,9 +181,24 @@ func collectDoctor(ctx context.Context, a doctorArgs) (control.HostStatus, diagn
 	legacy := control.HostStatus{Version: version, Commit: commit, GoVersion: report.GoVersion}
 	instctx, instcancel := context.WithTimeout(ctx, 5*time.Second)
 	report.Installation = install.ObserveDiagnosticInstallation(instctx, doctorInstallPlan(a), a.DB)
-	report.ClassifyInstallation()
 	instcancel()
-	if report.Installation.Mode != "SCOPED_V2" && report.Installation.Mode != "UNSUPPORTED_LEGACY" {
+	if os.Geteuid() == 0 && report.Installation.ActivationPending && report.Installation.Candidate == "SCOPED_V2" {
+		sc, stop := context.WithTimeout(ctx, 8*time.Second)
+		stage := install.ReviewStageRecovery(sc, doctorInstallPlan(a))
+		stop()
+		report.Installation.StageRecovery = &stage
+		switch stage.State {
+		case "STAGED":
+			report.Installation.LifecyclePhase = "STAGED_ACTIVATION_PENDING"
+			report.Installation.Reason = "INSTALL_ACTIVATION_PENDING"
+		case "REVIEW_READY":
+			report.Installation.LifecyclePhase = "STAGE_CONTROLLER_UNIT_MISSING"
+			report.Installation.Reason = "INSTALL_STAGE_RECOVERY_AVAILABLE"
+		}
+	}
+	report.ClassifyInstallation()
+	stage := report.Installation.StageRecovery
+	if report.Installation.Mode != "SCOPED_V2" && report.Installation.Mode != "UNSUPPORTED_LEGACY" && (stage == nil || stage.State == "BLOCKED") {
 		reason := report.Installation.Reason
 		if reason == "" {
 			reason = "ARCHITECTURE_UNVERIFIED"
@@ -202,7 +217,11 @@ func collectDoctor(ctx context.Context, a doctorArgs) (control.HostStatus, diagn
 	bridge := "incusbr-" + strings.TrimPrefix(a.Project, "user-")
 	if e != nil {
 		report.Database = diagnostic.Source{State: "UNVERIFIED", Reason: diagnostic.DatabaseReason(e)}
-		report.AddIssue("database", report.Database.Reason, "ledger", "UNVERIFIED")
+		if stage := report.Installation.StageRecovery; stage != nil && (stage.State == "STAGED" || stage.State == "REVIEW_READY") && report.Database.Reason == "DIAGNOSTIC_DB_MISSING" {
+			report.Database = diagnostic.Source{State: "NOT_INITIALIZED", Reason: "INSTALL_ACTIVATION_PENDING"}
+		} else {
+			report.AddIssue("database", report.Database.Reason, "ledger", "UNVERIFIED")
+		}
 	} else {
 		legacy.SchemaVersion, e = snap.Schema(dbctx)
 		if e == nil && legacy.SchemaVersion == state.SchemaVersion {

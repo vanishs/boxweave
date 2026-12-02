@@ -132,6 +132,16 @@ func (r *Report) ClassifyNative(n NativeObservation) {
 }
 func (r *Report) ClassifyInstallation() {
 	i := r.Installation
+	if stage := i.StageRecovery; stage != nil {
+		switch stage.State {
+		case "STAGED":
+			r.AddRoutedIssue("installation", "INSTALL_ACTIVATION_PENDING", "installation", "IN_PROGRESS", "LOCAL_INSTALL_ACTIVATE")
+			return
+		case "REVIEW_READY":
+			r.AddRoutedIssue("installation", "INSTALL_STAGE_RECOVERY_AVAILABLE", "installation", "CONFIRMED", "LOCAL_STAGE_RECOVERY_REVIEW")
+			return
+		}
+	}
 	if i.Mode == "CONFLICT" {
 		r.AddRoutedIssue("installation", "ARCHITECTURE_EVIDENCE_CONFLICT", "installation", "CONFIRMED", "HOST_REVIEW_REQUIRED")
 	}
