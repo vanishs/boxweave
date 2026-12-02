@@ -147,7 +147,7 @@ def wait_reviewed_attempt(c, recovery_id, expected):
     raise AssertionError((recovery_id, state, expected))
 
 
-def scenario(c, project, suffix, absent, remote_apply=False):
+def scenario(c, project, suffix, absent, remote_apply=False, offline=False):
     name = "pr211-abandoned-" + suffix
     base = c.host_status()
     for key in ("restricted.snapshots", "restricted.backups"):
@@ -172,71 +172,110 @@ def scenario(c, project, suffix, absent, remote_apply=False):
     d = json.loads(doctor.stdout)["diagnostic"]
     assert d["project_policy"]["state"] == "DRIFT", d["project_policy"]
     assert any(x["code"] == "CURRENT_PROJECT_POLICY_DRIFT" for x in d["issues"])
-    repair(c, project, guided=not absent, remote_apply=remote_apply, suffix=suffix)
-    plan = cli(project, "recover", "--discard-create", "--plan", "--operation", oid)
-    assert plan["state"] == "REVIEW_READY" and plan["native_presence"] == ("ABSENT" if absent else "PRESENT"), plan
-    if not absent:
-        assert plan["observed_uuid"] == uuid
-        # Refuse a replaced marker on this exact disposable native fixture.
-        command("incus", "config", "set", name, "user.boxweave.create_operation=" + "f"*32, "--project", project)
-        cli(project, "recover", "--discard-create", "--plan", "--operation", oid, ok=False)
-        command("incus", "config", "set", name, "user.boxweave.create_operation=" + oid, "--project", project)
-        plan = cli(project, "recover", "--discard-create", "--plan", "--operation", oid)
-    remote = c.call("operation_recover", {"operation_id": oid, "mode": "discard_create_plan"}).structured
-    assert remote["discard_create"] == plan, remote
-    assert c.operation_get(oid)["state"] == "UNKNOWN"
-    assert rows("SELECT layer,resource_key FROM operation_resource_claims WHERE operation_id=? ORDER BY resource_key", (oid,)) == claims
-    assert not (ROOT / ("discard-" + oid + "-intent.json")).exists()
-    print("PR211_MCP_DISCARD_REVIEW_" + suffix.upper() + "=PASS", flush=True)
-    args = ["recover", "--discard-create", "--apply", "--operation", oid, "--reviewer", "pr211-ci",
-            "--recovery-key", "pr211-discard-original-" + suffix, "--confirm-review-sha256", plan["review_sha256"]]
-    cli(project, *args, ok=False)
-    assert not (ROOT / ("discard-" + oid + "-intent.json")).exists()
-    remote_args = {"mode": "discard_create_apply", "operation_id": oid,
-                   "review_sha256": plan["review_sha256"],
-                   "idempotency_key": "pr211-mcp-discard-" + suffix}
-    recovery_id = None
-    if not absent:
-        # Inject a transaction failure only in the disposable GitHub-hosted
-        # native acceptance environment. No ledger row is edited.
-        assert len(oid) == 32 and all(ch in "0123456789abcdef" for ch in oid)
-        with sqlite3.connect("/var/lib/boxweave/ledger.sqlite", timeout=30) as db:
-            db.execute("CREATE TRIGGER pr211_discard_fault BEFORE INSERT ON recovery_audit "
-                       "WHEN NEW.operation_id='" + oid + "' AND NEW.decision='RECOVERY_DISCARDED' "
-                       "BEGIN SELECT RAISE(ABORT,'PR211_TEST_FAULT'); END")
+    if offline:
+        c.close()
+        command("systemctl", "stop", "boxweave.service")
         try:
-            if remote_apply:
-                attempt = c.call("operation_recover", remote_args).structured["reviewed_attempt"]
-                recovery_id = attempt["operation_id"]
-                assert attempt["state"] == "DISPATCHING" and recovery_id != oid, attempt
-                wait_reviewed_attempt(c, recovery_id, "UNKNOWN")
-            else:
-                cli(project, *args, "--approve-local", ok=False)
-            assert (ROOT / ("discard-" + oid + "-verified.json")).is_file()
-            assert (ROOT / ("discard-" + oid + "-delete-native.json")).is_file()
-            command("incus", "query", "/1.0/instances/" + name + "?project=" + project, ok=False)
-            assert c.operation_get(oid)["state"] == "UNKNOWN"
-            assert rows("SELECT decision FROM recovery_audit WHERE operation_id=?", (oid,)) == []
-            assert rows("SELECT layer,resource_key FROM operation_resource_claims WHERE operation_id=? ORDER BY resource_key", (oid,)) == claims
+            before = project_config(project)
+            plan = cli(project, "recover", "--project-repair", "--plan")
+            assert plan["state"] == "DRIFT" and plan["repairable"], plan
+            assert cli(project, "recover", "--project-repair", "--apply", "--approve-local",
+                       "--confirm-review-sha256", plan["review_sha256"])["state"] == "MATCH"
+            assert project_config(project) == dict(before, **{"restricted.snapshots": "allow", "restricted.backups": "allow"})
+            assert command("systemctl", "show", "-p", "MainPID", "--value", "boxweave.service").stdout.strip() == "0"
+            plan = cli(project, "recover", "--discard-create", "--plan", "--operation", oid)
+            assert plan["state"] == "REVIEW_READY" and plan["native_presence"] == ("ABSENT" if absent else "PRESENT"), plan
+            args = ["recover", "--discard-create", "--apply", "--operation", oid, "--reviewer", "pr211-offline-ci",
+                    "--recovery-key", "pr211-offline-discard-" + suffix, "--confirm-review-sha256", plan["review_sha256"], "--approve-local"]
+            result = cli(project, *args)
+            assert result["disposition"] == "DISCARDED", result
+            replay = cli(project, *args)
+            assert replay["operation"]["operation_id"] == result["operation"]["operation_id"] and replay["operation"]["duplicate"], replay
+            assert command("systemctl", "show", "-p", "MainPID", "--value", "boxweave.service").stdout.strip() == "0"
+            ledger = Path("/var/lib/boxweave/ledger.sqlite")
+            owner = ledger.parent.stat().st_uid
+            for path in [ledger, Path(str(ledger) + "-wal"), Path(str(ledger) + "-shm"), Path(str(ledger) + ".serve.lock")]:
+                if path.exists():
+                    assert path.stat().st_uid == owner, path
+            print("PR211_OFFLINE_PROJECT_REPAIR_AND_DISCARD=PASS", flush=True)
         finally:
-            with sqlite3.connect("/var/lib/boxweave/ledger.sqlite", timeout=30) as db:
-                db.execute("DROP TRIGGER pr211_discard_fault")
-        print("PR211_DISCARD_INTERRUPTED_COMMIT=PASS", flush=True)
-    if remote_apply:
-        attempt = c.call("operation_recover", remote_args).structured["reviewed_attempt"]
-        if recovery_id is not None:
-            assert attempt["operation_id"] == recovery_id and attempt["duplicate"], attempt
-        recovery_id = attempt["operation_id"]
-        final_recovery = wait_reviewed_attempt(c, recovery_id, "SUCCEEDED")
-        assert final_recovery["state"] == "SUCCEEDED"
-        replay = c.call("operation_recover", remote_args).structured["reviewed_attempt"]
-        assert replay["operation_id"] == recovery_id and replay["duplicate"] and replay["state"] == "SUCCEEDED", replay
-        print("PR211_MCP_DISCARD_APPLY_" + suffix.upper() + "=PASS", flush=True)
+            command("systemctl", "start", "boxweave.service")
+            deadline = time.monotonic() + 15
+            while True:
+                try:
+                    c.connect()
+                    break
+                except MCPTransportError:
+                    if time.monotonic() >= deadline:
+                        raise
+                    c.close()
+                    time.sleep(0.2)
     else:
-        result = cli(project, *args, "--approve-local")
-        assert result["disposition"] == "DISCARDED", result
-        replay = cli(project, *args, "--approve-local")
-        assert replay["operation"]["operation_id"] == result["operation"]["operation_id"] and replay["operation"]["duplicate"], replay
+        repair(c, project, guided=not absent, remote_apply=remote_apply, suffix=suffix)
+        plan = cli(project, "recover", "--discard-create", "--plan", "--operation", oid)
+        assert plan["state"] == "REVIEW_READY" and plan["native_presence"] == ("ABSENT" if absent else "PRESENT"), plan
+        if not absent:
+            assert plan["observed_uuid"] == uuid
+            # Refuse a replaced marker on this exact disposable native fixture.
+            command("incus", "config", "set", name, "user.boxweave.create_operation=" + "f"*32, "--project", project)
+            cli(project, "recover", "--discard-create", "--plan", "--operation", oid, ok=False)
+            command("incus", "config", "set", name, "user.boxweave.create_operation=" + oid, "--project", project)
+            plan = cli(project, "recover", "--discard-create", "--plan", "--operation", oid)
+        remote = c.call("operation_recover", {"operation_id": oid, "mode": "discard_create_plan"}).structured
+        assert remote["discard_create"] == plan, remote
+        assert c.operation_get(oid)["state"] == "UNKNOWN"
+        assert rows("SELECT layer,resource_key FROM operation_resource_claims WHERE operation_id=? ORDER BY resource_key", (oid,)) == claims
+        assert not (ROOT / ("discard-" + oid + "-intent.json")).exists()
+        print("PR211_MCP_DISCARD_REVIEW_" + suffix.upper() + "=PASS", flush=True)
+        args = ["recover", "--discard-create", "--apply", "--operation", oid, "--reviewer", "pr211-ci",
+                "--recovery-key", "pr211-discard-original-" + suffix, "--confirm-review-sha256", plan["review_sha256"]]
+        cli(project, *args, ok=False)
+        assert not (ROOT / ("discard-" + oid + "-intent.json")).exists()
+        remote_args = {"mode": "discard_create_apply", "operation_id": oid,
+                       "review_sha256": plan["review_sha256"],
+                       "idempotency_key": "pr211-mcp-discard-" + suffix}
+        recovery_id = None
+        if not absent:
+            # Inject a transaction failure only in the disposable GitHub-hosted
+            # native acceptance environment. No ledger row is edited.
+            assert len(oid) == 32 and all(ch in "0123456789abcdef" for ch in oid)
+            with sqlite3.connect("/var/lib/boxweave/ledger.sqlite", timeout=30) as db:
+                db.execute("CREATE TRIGGER pr211_discard_fault BEFORE INSERT ON recovery_audit "
+                           "WHEN NEW.operation_id='" + oid + "' AND NEW.decision='RECOVERY_DISCARDED' "
+                           "BEGIN SELECT RAISE(ABORT,'PR211_TEST_FAULT'); END")
+            try:
+                if remote_apply:
+                    attempt = c.call("operation_recover", remote_args).structured["reviewed_attempt"]
+                    recovery_id = attempt["operation_id"]
+                    assert attempt["state"] == "DISPATCHING" and recovery_id != oid, attempt
+                    wait_reviewed_attempt(c, recovery_id, "UNKNOWN")
+                else:
+                    cli(project, *args, "--approve-local", ok=False)
+                assert (ROOT / ("discard-" + oid + "-verified.json")).is_file()
+                assert (ROOT / ("discard-" + oid + "-delete-native.json")).is_file()
+                command("incus", "query", "/1.0/instances/" + name + "?project=" + project, ok=False)
+                assert c.operation_get(oid)["state"] == "UNKNOWN"
+                assert rows("SELECT decision FROM recovery_audit WHERE operation_id=?", (oid,)) == []
+                assert rows("SELECT layer,resource_key FROM operation_resource_claims WHERE operation_id=? ORDER BY resource_key", (oid,)) == claims
+            finally:
+                with sqlite3.connect("/var/lib/boxweave/ledger.sqlite", timeout=30) as db:
+                    db.execute("DROP TRIGGER pr211_discard_fault")
+            print("PR211_DISCARD_INTERRUPTED_COMMIT=PASS", flush=True)
+        if remote_apply:
+            attempt = c.call("operation_recover", remote_args).structured["reviewed_attempt"]
+            if recovery_id is not None:
+                assert attempt["operation_id"] == recovery_id and attempt["duplicate"], attempt
+            recovery_id = attempt["operation_id"]
+            final_recovery = wait_reviewed_attempt(c, recovery_id, "SUCCEEDED")
+            assert final_recovery["state"] == "SUCCEEDED"
+            replay = c.call("operation_recover", remote_args).structured["reviewed_attempt"]
+            assert replay["operation_id"] == recovery_id and replay["duplicate"] and replay["state"] == "SUCCEEDED", replay
+            print("PR211_MCP_DISCARD_APPLY_" + suffix.upper() + "=PASS", flush=True)
+        else:
+            result = cli(project, *args, "--approve-local")
+            assert result["disposition"] == "DISCARDED", result
+            replay = cli(project, *args, "--approve-local")
+            assert replay["operation"]["operation_id"] == result["operation"]["operation_id"] and replay["operation"]["duplicate"], replay
     assert (ROOT / ("discard-" + oid + "-verified.json")).is_file()
     assert (ROOT / ("discard-" + oid + "-delete-dispatch.json")).exists() != absent
     assert (ROOT / ("discard-" + oid + "-delete-native.json")).exists() != absent
@@ -270,6 +309,8 @@ def main(project):
                 scenario(c, project, "absent", True)
                 scenario(c, project, "mcp-present", False, remote_apply=True)
                 scenario(c, project, "mcp-absent", True, remote_apply=True)
+                scenario(c, project, "offline-present", False, offline=True)
+                scenario(c, project, "offline-absent", True, offline=True)
                 box = op(c, "box_create", {"name": "pr211-after-repair", "cpu": 1, "memory_mib": 256,
                                            "disk_gib": 2, "image": "local:boxweave-ubuntu-24.04",
                                            "internet": False, "start": True}, "pr211-after-repair")["box_uuid"]

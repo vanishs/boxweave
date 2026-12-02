@@ -88,15 +88,15 @@ func currentProjectRepairScope(ctx context.Context, p Plan) (nativePeerFreshJour
 	if err != nil || se != nil || self != m.BinarySHA256 || i.RootProof != "VERIFIED" || i.InstalledIdentity != "VERIFIED" || i.StaticContract != "VERIFIED" {
 		return zero, "", errors.New("PROJECT_REPAIR_CURRENT_INSTALLATION_UNVERIFIED")
 	}
-	identity:=i.IdentitySHA256
+	identity := i.IdentitySHA256
 	if offlineLocalReview(ctx) {
-		if !offlineRepairStaticEvidence(i) || verifyOfflineRepairStopped(ctx,p)!=nil || VerifyScopedGCReviewIdentity(p,m)!=nil {
-			return zero,"",errors.New("PROJECT_REPAIR_OFFLINE_INSTALLATION_UNVERIFIED")
+		if !offlineRepairStaticEvidence(i) || verifyOfflineRepairStopped(ctx, p) != nil || VerifyScopedGCReviewIdentity(p, m) != nil {
+			return zero, "", errors.New("PROJECT_REPAIR_OFFLINE_INSTALLATION_UNVERIFIED")
 		}
-		m.ServiceActive=false
-		identity=nativePrepareStateDigest("local-offline-repair-v1",m)
-	}else if i.Mode!="SCOPED_V2"||i.Runtime!="VERIFIED"||identity==""{
-		return zero,"",errors.New("PROJECT_REPAIR_CURRENT_INSTALLATION_UNVERIFIED")
+		m.ServiceActive = false
+		identity = nativePrepareStateDigest("local-offline-repair-v1", m)
+	} else if i.Mode != "SCOPED_V2" || i.Runtime != "VERIFIED" || identity == "" {
+		return zero, "", errors.New("PROJECT_REPAIR_CURRENT_INSTALLATION_UNVERIFIED")
 	}
 	if diagnosticUnitState(diagnosticSystemd(ctx, "incus.service", "LoadState", "ActiveState")) != "ACTIVE" {
 		return zero, "", errors.New("PROJECT_REPAIR_INCUS_INACTIVE")
@@ -132,8 +132,10 @@ func projectRepairPending(ctx context.Context, c incus.InstanceServer, db review
 		}
 		readOriginal := func(uuid string) (state.DiscardCreateOriginal, error) {
 			if request != nil {
-				live,ok:=db.(*state.Store)
-				if !ok{return state.DiscardCreateOriginal{},state.ErrInvalid}
+				live, ok := db.(*state.Store)
+				if !ok {
+					return state.DiscardCreateOriginal{}, state.ErrInvalid
+				}
 				return live.ReadRootProjectRepairPendingCreate(ctx, *request, r.Bridge, o.ID, uuid)
 			}
 			return db.ReadRootDiscardCreate(ctx, r.Project, r.Bridge, o.ID, uuid)
@@ -214,7 +216,7 @@ func observeProjectRepairForRequest(ctx context.Context, p Plan, request *state.
 		return
 	}
 	out.review.Reason = "PROJECT_REPAIR_NATIVE_TOPOLOGY_UNVERIFIED"
-	db, err := openReviewedRepairLedger(ctx,p)
+	db, err := openReviewedRepairLedger(ctx, p)
 	if err != nil {
 		return
 	}
@@ -295,7 +297,9 @@ func ApplyProjectPolicy(ctx context.Context, p Plan, digest string) (ProjectPoli
 		return o.review, errors.New("PROJECT_REPAIR_PREIMAGE_CHANGED_OR_BLOCKED")
 	}
 	if offlineLocalReview(ctx) {
-		if err=verifyOfflineRepairStopped(ctx,p);err!=nil{return o.review,err}
+		if err = verifyOfflineRepairStopped(ctx, p); err != nil {
+			return o.review, err
+		}
 	}
 	if err = o.client.UpdateProject(p.Project, o.after, o.tag); err != nil {
 		return o.review, errors.New("PROJECT_REPAIR_EFFECT_UNCERTAIN: inspect Doctor before retry")

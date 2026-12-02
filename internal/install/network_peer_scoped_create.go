@@ -161,8 +161,8 @@ func nativeScopedTerminalPolicy(ctx context.Context, db scopedLifecycleLedger, r
 // Root verifies the entire dedicated native inventory, including other
 // independently owned Boxes. No write or power change to any of them.
 type scopedLifecycleLedger interface {
-	ReadScopedTerminalPeerPolicy(context.Context,string,string)(state.ScopedTerminalPeerPolicy,error)
-	ReadNativeNetworkLedger(context.Context,string)(state.NativeNetworkLedger,error)
+	ReadScopedTerminalPeerPolicy(context.Context, string, string) (state.ScopedTerminalPeerPolicy, error)
+	ReadNativeNetworkLedger(context.Context, string) (state.NativeNetworkLedger, error)
 }
 
 func nativeScopedLifecycleInventory(ctx context.Context, c incus.InstanceServer, db scopedLifecycleLedger, r nativePeerFreshJournalRecord, nw *api.Network, pending string, pendingACL string, absentUUID string) error {

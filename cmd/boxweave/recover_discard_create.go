@@ -47,8 +47,10 @@ func recoverDiscardCreateCLI(args []string) error {
 	p := doctorInstallPlan(a)
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Second)
 	defer cancel()
-	ctx,releaseLocal,e:=install.EnterLocalReviewedRecovery(ctx,p)
-	if e!=nil{return e}
+	ctx, releaseLocal, e := install.EnterLocalReviewedRecovery(ctx, p)
+	if e != nil {
+		return e
+	}
 	defer releaseLocal()
 	if *plan || *guided {
 		if *approved || *confirm != "" {
