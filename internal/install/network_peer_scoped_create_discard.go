@@ -45,6 +45,31 @@ func discardAddressMatches(value string, b state.VerifiedCreateBinding) bool {
 	return ip != nil && (ip.Equal(net.ParseIP(b.IPv4)) || ip.Equal(net.ParseIP(b.IPv6)))
 }
 
+// Incus stateless IPv6 reports the MAC-derived reserved address as both a
+// static NIC address and a synthetic dynamic EUI-64 lease. Neither proves
+// that the instance booted. Accept only the exact reserved tuple, and only
+// while its already-proven native instance is present. An absent instance
+// must have no remaining matching lease of either type.
+func discardLeaseOwned(l api.NetworkLease, name string, b state.VerifiedCreateBinding, present bool) bool {
+	if !present || l.Hostname != name || !strings.EqualFold(l.Hwaddr, b.MAC) || !discardAddressMatches(l.Address, b) {
+		return false
+	}
+	if l.Type == "static" {
+		return true
+	}
+	// Unlike general Create validation, discard requires an unbooted
+	// quarantine. Do not accept arbitrary DHCPv4 or DHCPv6 records.
+	if l.Type != "dynamic" {
+		return false
+	}
+	ip := net.ParseIP(l.Address)
+	mac, err := net.ParseMAC(b.MAC)
+	if err != nil || len(mac) != 6 || ip == nil || ip.To4() != nil || !ip.Equal(net.ParseIP(b.IPv6)) {
+		return false
+	}
+	return bytes.Equal(ip.To16()[8:], []byte{mac[0] ^ 2, mac[1], mac[2], 0xff, 0xfe, mac[3], mac[4], mac[5]})
+}
+
 func discardNativeReferences(c incus.InstanceServer, r nativePeerFreshJournalRecord, p state.ScopedCreateOriginalProof, uuid string, present bool) error {
 	all, err := c.GetInstancesAllProjects(api.InstanceTypeAny)
 	if err != nil {
@@ -83,7 +108,7 @@ func discardNativeReferences(c incus.InstanceServer, r nativePeerFreshJournalRec
 			if l.Hostname != p.Intent.Name && !strings.EqualFold(l.Hwaddr, b.MAC) && !discardAddressMatches(l.Address, b) {
 				continue
 			}
-			if !present || l.Hostname != p.Intent.Name || !strings.EqualFold(l.Hwaddr, b.MAC) || !discardAddressMatches(l.Address, b) || l.Type != "static" {
+			if !discardLeaseOwned(l, p.Intent.Name, b, present) {
 				return discardBlock("DISCARD_NATIVE_LEASE_REFERENCE")
 			}
 		}
