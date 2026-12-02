@@ -104,6 +104,20 @@ func TestPR211AuthenticatedDiscardSettlement(t *testing.T) {
 	if e = ValidateDiscardCreateRequest(req); e != nil {
 		t.Fatal(e)
 	}
+	if _,e=s.CommitDiscardCreate(ctx,req,p);!errors.Is(e,ErrNotFound){t.Fatal("unadmitted MCP discard committed",e)}
+	admitted,e:=s.AdmitReviewedDiscard(ctx,req)
+	if e!=nil||admitted.State!="DISPATCHING"||admitted.Duplicate{t.Fatal(admitted,e)}
+	repeated,e:=s.AdmitReviewedDiscard(ctx,req)
+	if e!=nil||!repeated.Duplicate||repeated.ID!=admitted.ID{t.Fatal(repeated,e)}
+	changed:=req
+	changed.DiscardReviewSHA256=strings.Repeat("c",64)
+	if _,e=s.AdmitReviewedDiscard(ctx,changed);!errors.Is(e,ErrConflict){t.Fatal("different review reused key",e)}
+	changed=req
+	changed.Key="pr211-mcp-second-discard-key"
+	if _,e=s.AdmitReviewedDiscard(ctx,changed);!errors.Is(e,ErrResourceLocked){t.Fatal("second unresolved discard admitted",e)}
+	if _,e=s.Recover(ctx);e!=nil{t.Fatal(e)}
+	repeated,e=s.AdmitReviewedDiscard(ctx,req)
+	if e!=nil||repeated.State!="UNKNOWN"||repeated.ID!=admitted.ID{t.Fatal(repeated,e)}
 	if _, e = s.CommitScopedRecovery(ctx, req, RecoveryTarget{}, RecoveryProof{}); !errors.Is(e, ErrInvalid) {
 		t.Fatal("ordinary reconcile accepted discard", e)
 	}
@@ -125,7 +139,7 @@ func TestPR211AuthenticatedDiscardSettlement(t *testing.T) {
 	}
 	p1AssertOriginal(t, s, orig.ID, "UNKNOWN", p.NativeID)
 	out, e := s.CommitDiscardCreate(ctx, req, p)
-	if e != nil || out.Disposition != "DISCARDED" {
+	if e != nil || out.Disposition != "DISCARDED" || out.Receipt.ID!=admitted.ID || out.Receipt.TrackingID!=admitted.TrackingID {
 		t.Fatal(out, e)
 	}
 	var reviewer string
