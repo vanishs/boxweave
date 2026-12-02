@@ -1,6 +1,6 @@
 # MCP tool contracts
 
-**Current integrated candidate through PR #211:** 37 registered Tools, current Scoped v2, SQLite schema 8; fresh installation and compatible reviewed forward upgrades. Historical schema 6/7 and Legacy runtime are not supported by this candidate; no in-place migration or adoption. Dated S4/S5 records are historical requirements and evidence, not current installed signoff. The installed build identity and tools/list remain authoritative; see [current status](../INDEX.md) and [Doctor/Recover](../process/DOCTOR_RECOVER.md).
+**Current integrated candidate including PR #213:** 37 registered Tools, current Scoped v2, SQLite schema 8; fresh installation and compatible reviewed forward upgrades. Historical schema 6/7 and Legacy runtime are not supported by this candidate; no in-place migration or adoption. Dated S4/S5 records are historical requirements and evidence, not current installed signoff. The installed build identity and tools/list remain authoritative; see [current status](../INDEX.md) and [Doctor/Recover](../process/DOCTOR_RECOVER.md).
 
 Current contracts: live tools/list is authoritative for the installed build. Each logical mutation requires a caller-generated reusable idempotency key of 16..128 UTF-8 bytes. Recovery inspect does not require a key; reconciliation does. Activity and recovery are bounded original-operation interfaces, not a task engine or remote Host repair. See [catalog](MCP_TOOLS.md), [operations](OPERATIONS.md) and [Doctor/Recover](../process/DOCTOR_RECOVER.md).
 
@@ -16,7 +16,7 @@ The 37-tool catalog adds P1 log reads, four P2 environment Tools, two P3 volume 
 
 The handler checks UTF-8 byte length before admission, in addition to advertised schema character bounds. See [H4A acceptance](../development/PR188_H4A_BOX_ACCEPTANCE.md).
 
-## `operation_recover` — reviewed recovery (PR #211)
+## `operation_recover` — reviewed recovery (PR #211 and #213)
 
 Exec GC: `gc_release_plan` accepts the original successful Exec `operation_id` and exact `stream` (stdout or stderr). It is read-only, re-observes the native instance/stream and returns `gc_release.review_sha256` bound to the authenticated Actor and the exact original GC claim. Explicitly approve `gc_release_apply` with those same original fields, the exact `review_sha256`, and a new `idempotency_key`. A successful response is a separate durable terminal recovery receipt (`GC_RELEASED`), not a successful native DELETE or verified expiry. Repeating the identical approved request returns that receipt; a changed observation, foreign Actor/Project, stale review or different use of the same key is refused. No automatic approval or retry of the original effect. The claim transition and audit commit atomically with the recovery receipt; the local CLI's challenge-based release uses the same final transaction. The sibling stream and original Exec receipt are untouched.
 
@@ -32,6 +32,8 @@ The Tool count stays at 37; an accepted request is not a native completion.
 | `project_repair_apply` | Empty string | Exact review_sha256 and separate idempotency_key | reviewed_attempt |
 | `discard_create_plan` | Exact UNKNOWN Create | No key, stream or review digest | discard_create |
 | `discard_create_apply` | Same original Create | Exact review_sha256 and separate idempotency_key | reviewed_attempt |
+| `gc_release_plan` | Exact successful Exec | Exact stdout or stderr stream; no key or review digest | gc_release review |
+| `gc_release_apply` | Same original Exec | Same stream, exact review_sha256 and separate idempotency_key | Separate durable GC recovery receipt |
 
 Plan modes reject work_ref and agent_ref. Apply modes accept those optional
 correlation labels, not arbitrary native settings or paths. Check the
