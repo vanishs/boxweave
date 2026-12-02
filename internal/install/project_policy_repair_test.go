@@ -1,6 +1,7 @@
 package install
 
 import (
+	"errors"
 	"github.com/vanishs/boxweave/internal/state"
 	"reflect"
 	"strings"
@@ -74,4 +75,11 @@ func TestPR211ProjectRepairJournalExactApproval(t *testing.T) {
 	if projectRepairJournalMatches(j, r, rec) {
 		t.Fatal("no-op journal misrepresented as repair")
 	}
+}
+
+func TestPR211ProjectPendingFailureClass(t *testing.T){
+ for _,code:=range []string{"DISCARD_CREATE_CONFLICT_SCOPE_UNVERIFIED","PROJECT_REPAIR_PENDING_NATIVE_IDLE_UNVERIFIED","DISCARD_NATIVE_LEASE_REFERENCE"}{
+  if got:=projectRepairPendingFailureClass(errors.New(code));got!=code{t.Fatal(got)}
+ }
+ if got:=projectRepairPendingFailureClass(errors.New("private native payload"));got!="PROJECT_REPAIR_PENDING_ORIGINAL_UNVERIFIED"{t.Fatal(got)}
 }

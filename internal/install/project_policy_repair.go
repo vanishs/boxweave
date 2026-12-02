@@ -156,7 +156,7 @@ func projectRepairPending(ctx context.Context, c incus.InstanceServer, db review
 		}
 		proof, e := readOriginal("")
 		if e != nil {
-			return "", "", errors.New("PROJECT_REPAIR_PENDING_CREATE_UNVERIFIED")
+			return "", "", errors.New(state.DiscardOriginalFailureClass(e))
 		}
 		p := proof.Original
 		path, e := scopedLifecyclePath(o.ID)
@@ -168,7 +168,7 @@ func projectRepairPending(ctx context.Context, c incus.InstanceServer, db review
 		}
 		own := c.UseProject(r.Project)
 		if e = nativeScopedRecoveryIdle(ctx, own, p.NativeID); e != nil {
-			return "", "", e
+			return "", "", errors.New("PROJECT_REPAIR_PENDING_NATIVE_IDLE_UNVERIFIED")
 		}
 		inst, tag, e := own.GetInstance(p.Intent.Name)
 		if api.StatusErrorCheck(e, 404) {
@@ -182,9 +182,10 @@ func projectRepairPending(ctx context.Context, c incus.InstanceServer, db review
 			return "", "", errors.New("PROJECT_REPAIR_PENDING_INSTANCE_UNVERIFIED")
 		}
 		again, e := readOriginal(inst.Config["volatile.uuid"])
-		if e != nil || !reflect.DeepEqual(again, proof) || discardNativeReferences(c, r, p, inst.Config["volatile.uuid"], true) != nil {
+		if e != nil || !reflect.DeepEqual(again, proof) {
 			return "", "", errors.New("PROJECT_REPAIR_PENDING_IDENTITY_UNVERIFIED")
 		}
+		if e=discardNativeReferences(c,r,p,inst.Config["volatile.uuid"],true);e!=nil{return "","",e}
 		pending = p.Intent.Name
 		pendingSHA = nativePrepareStateDigest(proof.OriginalSHA256, tag, inst.Writable())
 	}
@@ -241,7 +242,7 @@ func observeProjectRepairForRequest(ctx context.Context, p Plan, request *state.
 	}
 	pending, ledger, err := projectRepairPending(ctx, c, db, r, request)
 	if err != nil {
-		out.review.Reason = "PROJECT_REPAIR_PENDING_ORIGINAL_UNVERIFIED"
+		out.review.Reason = projectRepairPendingFailureClass(err)
 		return
 	}
 	before := pr.Writable()
@@ -329,4 +330,15 @@ func ApplyProjectPolicy(ctx context.Context, p Plan, digest string) (ProjectPoli
 		return post, errors.New("PROJECT_REPAIR_POSTSTATE_UNVERIFIED")
 	}
 	return post, nil
+}
+
+func projectRepairPendingFailureClass(err error)string{
+ if err==nil{return "PROJECT_REPAIR_PENDING_ORIGINAL_UNVERIFIED"}
+ switch err.Error(){
+ case "PROJECT_REPAIR_LEDGER_UNVERIFIED","PROJECT_REPAIR_ORIGINALS_BUSY_OR_UNPROVED","PROJECT_REPAIR_PENDING_ROOT_EFFECT_UNVERIFIED","PROJECT_REPAIR_PENDING_NATIVE_IDLE_UNVERIFIED","PROJECT_REPAIR_PENDING_INSTANCE_UNVERIFIED","PROJECT_REPAIR_PENDING_IDENTITY_UNVERIFIED",
+ "DISCARD_CREATE_INTENT_OR_RESERVATION_UNVERIFIED","DISCARD_CREATE_CONFLICT_SCOPE_UNVERIFIED","DISCARD_CREATE_DIAGNOSTIC_ORIGINAL_UNVERIFIED","DISCARD_ORIGINAL_OR_CLAIMS_UNVERIFIED",
+ "DISCARD_NATIVE_INVENTORY_UNVERIFIED","DISCARD_NATIVE_IDENTITY_CONFLICT","DISCARD_NATIVE_ADDRESS_CONFLICT","DISCARD_NATIVE_FORWARD_REFERENCE","DISCARD_NATIVE_IDENTITY_UNVERIFIED","DISCARD_NATIVE_LEASES_UNVERIFIED","DISCARD_NATIVE_LEASE_REFERENCE","DISCARD_NATIVE_FORWARDS_UNVERIFIED","DISCARD_NATIVE_UUID_UNVERIFIED","DISCARD_NATIVE_ACL_ABSENCE_UNVERIFIED":
+ return err.Error()
+ }
+ return "PROJECT_REPAIR_PENDING_ORIGINAL_UNVERIFIED"
 }

@@ -166,7 +166,7 @@ func observeDiscardCreateForRequest(ctx context.Context, p Plan, id, knownUUID s
 	}
 	orig, e := readOriginal(knownUUID)
 	if e != nil {
-		return out, discardBlock("DISCARD_ORIGINAL_OR_CLAIMS_UNVERIFIED")
+		return out, discardBlock(state.DiscardOriginalFailureClass(e))
 	}
 	c, e := prepareClient(ctx)
 	if e != nil {

@@ -36,7 +36,7 @@ func readDiscardCreateWithReservationTx(ctx context.Context, tx *sql.Tx, project
 	}
 	p, e := readScopedCreateOriginalTxAuthority(ctx, tx, id, project, bridge, "UNKNOWN", true)
 	if e != nil {
-		return zero, e
+		return zero, discardOriginalError("DISCARD_CREATE_INTENT_OR_RESERVATION_UNVERIFIED",e)
 	}
 	// Clone and import can leave independent image/artifact effects. A
 	// pre-lifecycle discard cannot settle those without their own proof.
@@ -45,10 +45,10 @@ func readDiscardCreateWithReservationTx(ctx context.Context, tx *sql.Tx, project
 	}
 	o, e := readDiagnosticOriginalTxAuthority(ctx, tx, project, id, false)
 	if e != nil || o.Target.State != "UNKNOWN" || !o.Target.ScopedLifecycle || !o.Target.CreatePinStaged || o.Target.Released || o.Target.UUID != "" || o.Target.Incarnation != "" {
-		return zero, ErrResourceLocked
+		return zero, discardOriginalError("DISCARD_CREATE_DIAGNOSTIC_ORIGINAL_UNVERIFIED",ErrResourceLocked)
 	}
 	if _, e = checkGenericRecoveryScopeTx(ctx, tx, o.Target, ""); e != nil {
-		return zero, e
+		return zero, discardOriginalError("DISCARD_CREATE_CONFLICT_SCOPE_UNVERIFIED",e)
 	}
 	b := p.Quarantine
 	if uuid != "" {
@@ -223,4 +223,15 @@ func (s *Store) DiscardedCreateUUIDReserved(ctx context.Context, uuid string) (b
 		return false, ErrInvalid
 	}
 	return discardedCreateUUIDReserved(ctx, s.db, uuid)
+}
+
+type discardOriginalProofError struct{ code string; cause error }
+func(e discardOriginalProofError)Error()string{return e.code}
+func(e discardOriginalProofError)Unwrap()error{return e.cause}
+func discardOriginalError(code string,cause error)error{return discardOriginalProofError{code,cause}}
+// Return only fixed codes supplied by the checked ledger implementation.
+func DiscardOriginalFailureClass(err error)string{
+ var proof discardOriginalProofError
+ if errors.As(err,&proof){return proof.code}
+ return "DISCARD_ORIGINAL_OR_CLAIMS_UNVERIFIED"
 }
