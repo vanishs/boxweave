@@ -231,10 +231,92 @@ if test -n "$P1B_ACK_CUT"; then
   grep -Fxq PR178_N2_INSTALL=PASS "$RUNNER_TEMP/n2-installed.log"
   grep -Fxq PR178_N2_FRESH_ONLY=PASS "$RUNNER_TEMP/n2-installed.log"
   case "$P1B_ACK_CUT" in
-    update|update-receipt)
+    update)
       grep -Fxq "P1B_SCOPED_UPDATE_ACK_DURABILITY=PASS $P1B_ACK_CUT" "$RUNNER_TEMP/n2-installed.log"
       test "$(grep -c '^P1B_SCOPED_UPDATE_ACK_ORIGINAL_RETAINED ' "$RUNNER_TEMP/n2-installed.log")" = 2
       test "$(grep '^P1B_SCOPED_UPDATE_ACK_ORIGINAL_RETAINED ' "$RUNNER_TEMP/n2-installed.log" | sort -u | wc -l)" = 1
+      ;;
+    update-receipt)
+      grep -Fxq "P1B_SCOPED_UPDATE_ACK_DURABILITY=PASS $P1B_ACK_CUT" "$RUNNER_TEMP/n2-installed.log"
+      marker='^PR211_UPDATE_ACK_RECEIPT_AUTOMATIC_SETTLED [a-f0-9]{32} [a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}
+    *) grep -Fxq "P1B_SCOPED_ACK_LOSS=PASS $P1B_ACK_CUT" "$RUNNER_TEMP/n2-installed.log" ;;
+  esac
+  exit 0
+fi
+if test "$PR182_SCOPED_RETIREMENT" = 1; then
+  grep -Fxq P1B_SCOPED_LEGACY_FRESH_PLAN_REFUSED_NO_EFFECT=PASS "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq P2_R3_SCOPED_PROJECT_DRIFT_REFUSED_NO_EFFECT=PASS "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq "PR188_H4A_INSTALLED_BUSY_AND_REPLAY=PASS SCOPED_V2" "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq PR188_H4B_INSTALLED_CHURN_RETENTION=PASS "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq "PR188_H2A_FOREIGN_ACL_PRE_DISPATCH_REFUSED=PASS" "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq P1_SCOPED_UNRELATED_ACL_PLAN_NO_EFFECT=PASS "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq P1_SCOPED_UNRELATED_ACL_RETAINED_THROUGH_PURGE=PASS "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq "PR188_H2A_DRAIN_COMPLETE=PASS" "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq PR188_UNKNOWN_EFFECTIVE_DROPIN_NO_EFFECT=PASS "$RUNNER_TEMP/n2-installed.log"
+  for marker in LIVE_PLAN RETIRED_HISTORY INTERRUPTED_RESUMED NATIVE_RESTORED FOREIGN_UNCHANGED COMPLETE; do
+    grep -Fxq "PR182_SCOPED_$marker=PASS" "$RUNNER_TEMP/n2-installed.log"
+  done
+  grep -Fxq PR178_N2_CLEAN_INSTALLED_LIFECYCLE_PASS "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq PR188_H2C_PURGE_INTERRUPTED_RESUMED=PASS "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq RC14_SCOPED_PURGE=PASS "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq 'PR188_ROUNDTRIP_NETWORK=PASS roundtrip-first' "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq PR188_ROUNDTRIP_SCOPED_FRESH_LEDGER_OLD_TOKEN_DENIED=PASS "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq 'PR188_ROUNDTRIP_NETWORK=PASS roundtrip-second' "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq PR188_ROUNDTRIP_SCOPED_REINSTALL_WORKLOAD=PASS "$RUNNER_TEMP/n2-installed.log"
+  case "${GITHUB_REF:-}" in
+    refs/heads/release/*) ;;
+    *)
+      for marker in VERSION_NEGATIVE PREACTIVATION_INTERRUPTION POSTACTIVATION_INTERRUPTION FORWARD_RESUME STATE_CONTINUITY TRAFFIC_CONTINUITY; do
+        grep -Fxq "P2_FORWARD_$marker=PASS" "$RUNNER_TEMP/n2-installed.log"
+      done ;;
+  esac
+  exit 0
+fi
+if test "$PR178_SCOPED_N2" = 1; then
+  grep -Fxq INSTALL_SCOPED_READONLY_PLAN=PASS "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq INSTALL_SCOPED_STALE_PLAN_REFUSED=PASS "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq INSTALL_SCOPED_WRAPPERS_REFUSE_LEGACY=PASS "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq PR177_D2_SCOPED_ACTIVE_RETIRED_DIAGNOSTIC=PASS "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq PR188_H1A_LIVE=PASS "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq PR188_H1B_LIVE=PASS "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq PR188_H1B_FOREIGN_CONSUMER_STALE=PASS "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq PR177_D3_INSTALLED_PARTIAL_ORIGINAL_PLAN_BLOCKED=PASS "$RUNNER_TEMP/n2-installed.log"
+  grep -Fq 'PR177_D3_INSTALLED_POSITIVE_PLAN=PASS SCOPED_V2' "$RUNNER_TEMP/n2-installed.log"
+  grep -Fq 'PR177_D4_INSTALLED_REVIEWED_RECOVERY_NO_REPLAY=PASS SCOPED_V2 ' "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq "PR188_H3B_GUIDED_DECLINE_NO_EFFECT=PASS SCOPED_V2" "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq "PR188_H3B_GUIDED_APPLY=PASS SCOPED_V2" "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq "PR188_H4A_INSTALLED_BUSY_AND_REPLAY=PASS SCOPED_V2" "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq PR188_H4B_INSTALLED_CHURN_RETENTION=PASS "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq "PR188_H4A_INSTALLED_UNKNOWN_NAVIGATION=PASS SCOPED_V2" "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq 'PR177_D5_AUTHENTICATED_POSTCHECK=PASS SCOPED_V2' "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq PR177_D4_INSTALLED_PARTIAL_APPLY_REFUSED=PASS "$RUNNER_TEMP/n2-installed.log"
+
+  grep -Fxq PR177_D2_SCOPED_DEGRADED_DIAGNOSTIC=PASS "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq PR178_N3_GUARD_PREREQUISITE=PASS "$RUNNER_TEMP/n2-installed.log"
+  for marker in INSTALL FRESH_ONLY BOOT_ORDER MCP_SCOPED_CREATE MCP_SCOPED_DELETE MCP_LIFECYCLE; do
+    grep -Fxq "PR178_N2_$marker=PASS" "$RUNNER_TEMP/n2-installed.log"
+  done
+  grep -Fxq PR178_N2_CLEAN_INSTALLED_LIFECYCLE_PASS "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq P1B_SCOPED_CREATE_ROLLBACK_SAME_KEY_AND_TYPED_NEW_KEY_REFUSALS=PASS "$RUNNER_TEMP/n2-installed.log"
+  grep -Eq '^P1B_SCOPED_CREATE_ROLLBACK_UNBOUND_NO_EFFECT=PASS [a-f0-9]{32} [a-f0-9-]{36} [a-f0-9]{32} [a-f0-9-]{36}$' "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq P1B_SCOPED_FINAL_COMMIT_NATIVE_RECOVERY=PASS "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq P1B_SCOPED_COMPLETED_PIN_REPAIR_NO_NATIVE_REPLAY=PASS "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq PR178_N3_INSTALLED_LIVE_FLOWS=PASS "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq PR178_N3_ACTIVE_POLICY_LIFECYCLE=PASS "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq PR178_N3_BOOT_POLICY=PASS "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq PR178_N3_INSTALLED_PEER=PASS "$RUNNER_TEMP/n2-installed.log"
+  for marker in UDP_FORWARD_CONTINUITY FORWARD_DEVICE_POSTSTATE CONCURRENT_ORIGINAL_UDP REINCARNATION NATIVE_PARTIAL_ACL_ACK_LOSS PARTIAL_PACKET_SAFETY PARTIAL_NO_RECOVERY_REPLAY PARTIAL_BOOT_REFUSAL PARTIAL_FORWARD_CONTINUITY PARTIAL_MCP_FENCED DEGRADED_MCP_STABLE; do
+    grep -Fq "PR178_N4_$marker=PASS" "$RUNNER_TEMP/n2-installed.log"
+  done
+  grep -Fxq 'N4_PARTIAL_RESTART_PHASE UNKNOWN' "$RUNNER_TEMP/n2-installed.log"
+  exit 0
+fi
+echo "unsupported N2 evidence mode" >&2
+exit 1
+
+      test "$(grep -Ec '^PR211_UPDATE_ACK_RECEIPT_AUTOMATIC_SETTLED ' "$RUNNER_TEMP/n2-installed.log")" = 2
+      test "$(grep -Ec "$marker" "$RUNNER_TEMP/n2-installed.log")" = 2
+      test "$(grep -E "$marker" "$RUNNER_TEMP/n2-installed.log" | sort -u | wc -l)" = 1
       ;;
     *) grep -Fxq "P1B_SCOPED_ACK_LOSS=PASS $P1B_ACK_CUT" "$RUNNER_TEMP/n2-installed.log" ;;
   esac
