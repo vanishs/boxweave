@@ -1,6 +1,6 @@
 # Public MCP tool catalog — v1
 
-Current v1 source registers 37 public Tools, including Activity and Recovery. This count is checked by the MCP discovery test in internal/control/server_test.go. The installed server's tools/list and build identity are authoritative. See [current source and release status](../INDEX.md). All admitted mutations require reusable idempotency keys and durable original receipts. No new remote Host repair Tool was added by #177 or #178.
+Current v1 source registers 37 public Tools, including Activity and Recovery. This count is checked by the MCP discovery test in internal/control/server_test.go. The installed server's tools/list and build identity are authoritative. See [current source and release status](../STATUS.md). For practical examples, start with the [usage guide](../getting-started/USE_BOXWEAVE.md). All admitted mutations require reusable idempotency keys and durable original receipts. RC19 adds reviewed Project repair and eligible UNKNOWN Create abandonment to existing operation_recover modes, not a new tool or general host administration API.
 
 **Continuity enhancement to existing Tools, not extra Tools:** [single design](AGENT_OPERATION_CONTINUITY.md) and [TC tests](../verification/CONTINUITY_ACCEPTANCE.md) extend S2 receipts and `operation_list/get/output_get` with authorized optional work/Agent correlation, structured evidence and safe next reads. Authenticated principal and untrusted label must never be confused.
 
@@ -66,7 +66,8 @@ Native-facing baseline tools map to tagged upstream APIs in [the original 20/20 
 - Repeat the minimal full Agent loop inside a supported nested Box; never build a parent-controller-management API.
 
 See [permanent product boundary](../decisions/PRODUCT_BOUNDARY.md), [detailed tool contracts](MCP_TOOL_CONTRACTS.md), [operation model](OPERATIONS.md), [networking](NETWORK.md) and [Agent loop](../product/DEVELOPMENT_LOOP.md).
-\n
+
+
 ## MCP usability refinements (PR #204)
 
 Exec accepts 1..64 nonempty arguments, at most 64 KiB UTF-8 bytes per argument and 256 KiB total argv bytes; existing environment limits remain (32 entries, 64-byte keys, 4096-byte values). Timeout is 0 or 1000..900000 ms. The advertised schema includes expressible bounds, while the shared admission/native validator enforces actual byte limits and supplies safe field-specific input errors. Larger programs use existing exclusive guest upload tools.

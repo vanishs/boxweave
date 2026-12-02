@@ -1,58 +1,70 @@
 # Connect and use BoxWeave
 
-Start with the [installation guide](MANUAL_INSTALL.md). This guide is version-aware; see [current status](../STATUS.md). Discover the installed tools and build identity first.
+[Quick start](QUICK_START.md) · [Installation](MANUAL_INSTALL.md) · [MCP tool reference](../design/MCP_TOOLS.md)
+
+BoxWeave gives an authorized MCP client infrastructure tools, not a preprogrammed development workflow. Tell your agent what to accomplish; it discovers the installed tool schemas and combines them to do the work.
 
 ## Connect an MCP client
 
-The local Streamable HTTP endpoint is http://127.0.0.1:18650/mcp. Set PROJECT to the actual restricted Project (normally user-UID for the boxweave service user).
+Use the local Streamable HTTP endpoint at `http://127.0.0.1:18650/mcp` with a Bearer credential, or your own HTTPS origin followed by `/mcp` with embedded OAuth. See [quick start](QUICK_START.md#3-connect-a-client) and [OAuth setup](MANUAL_INSTALL.md#connect-a-remote-oauth-client).
 
-For a trusted local client supporting Bearer authentication, the operator can issue a separate credential from a private terminal:
+Each credential grants full management of the controller's owned resources and is independently revocable. Use a trusted client and never put passwords or tokens in prompts or source control. To revoke a local token, use the installed `token-revoke` command with its exact ID; use `oauth-list-grants` and `oauth-revoke-grant` for OAuth grants. Check installed command help.
 
-```sh
-sudo runuser -u boxweave -- /usr/local/bin/boxweave token-create -project "$PROJECT"
-```
-
-Use the returned token as an Authorization Bearer credential in the client. Keep it private; never put it in a prompt, repository or log. Revoke it by exact token ID with token-revoke under the same service identity (check installed command help).
-
-For remote OAuth, configure an approval password and an operator-managed HTTPS origin as described in [installation](MANUAL_INSTALL.md#connect-a-remote-oauth-client). Use the exact HTTPS origin followed by /mcp. OAuth grants and Bearer tokens are independently revocable full-management credentials, not per-Box roles or application permission scopes. Each nested controller needs its own credentials.
-
-After authorization, discover tools and call host_status and box_list. Anonymous HTTP 401 confirms denial, not successful OAuth.
+After authorization, discover the installed tools and call `host_status` and `box_list`. The current source has 37 tools; actual discovery and version govern your calls.
 
 ## Work with Boxes
 
-The [MCP catalog](../design/MCP_TOOLS.md) describes the 24-tool current source interface; the installed client's tools/list and schemas govern actual calls.
-
-| Task | Tools |
+| Goal | Useful tools |
 | --- | --- |
-| Create and inspect | box_create, box_list, box_get, box_wait_ready |
-| Manage lifecycle | box_update, box_start, box_stop, box_delete |
-| Build/test | box_exec, box_file_list, box_file_search, box_file_read, box_file_apply |
-| Connect workloads | box_peer_set, port_forward_list, port_forward_create, port_forward_delete |
-| Follow work | operation_get, operation_list, operation_output_get, operation_cancel, box_activity_get, operation_recover |
-| Check controller | host_status |
+| Create and inspect | `box_create`, `box_list`, `box_get`, `box_wait_ready` |
+| Manage resources and power | `box_update`, `box_start`, `box_stop`, `box_delete` |
+| Build and test | `box_exec`, `box_file_list`, `box_file_search`, `box_file_read`, `box_file_apply`, `box_file_transfer` |
+| Observe | `box_log_read`, `box_get`, `host_status` |
+| Reuse or preserve environments | `box_clone`, `box_snapshot_apply`, `box_backup_apply`, `box_import`, `box_rebuild`, `image_list`, `image_apply` |
+| Manage storage and portable data | `volume_list`, `volume_apply`, `artifact_read`, `artifact_apply` |
+| Connect workloads | `box_peer_set`, `port_forward_list`, `port_forward_create`, `port_forward_delete` |
+| Follow or recover work | `operation_get`, `operation_list`, `operation_output_get`, `operation_cancel`, `box_activity_get`, `operation_recover` |
 
-For each mutation keep its client idempotency key and original operation ID. Inspect operation_get until terminal; use the verified owned Box UUID, not just its name. Check readiness before Exec. Guest exit code must be read independently of the operation state.
+### Develop a project
 
-Use box_file_apply only for exclusive create, mkdir and bounded ordered batch_create (partial effects are recorded on the original; no rollback). Use box_file_search for bounded filename/text/regex searches and check completeness before inferring absence. Stable stopped ordinary owned rootfs may be accessed without starting the Box using the controller's supported Incus baseline (7.5+) and an observed ready matching root pool; actual confined native SFTP admission and lifecycle checks determine the outcome. The original installed dir witness and RC16 Btrfs native CLI read witness are narrower than this candidate's eligibility; other versions/backends and stopped writes/transfers require installed acceptance before claiming support. Running support is unchanged. List limit is 1–50 (default 20), and read/create payloads are bounded to 64 KiB. Use guest Git/Exec for ordinary code changes. For cleanup remove unwanted forwards, stop the Box, then delete the exact owned Box after reviewing dependent resources. Retained output is bounded and may expire.
+> Create a development Box and a separate test Box. Clone my repository using an approved access method, install dependencies, run the tests and report the actual failures. Fix the code in the development Box and retest.
+
+Use guest Git and Exec for ordinary code edits. Keep the reusable idempotency key and original Operation ID for each mutation. Use exact owned Box UUIDs for subsequent calls and wait for readiness before executing commands. Check the actual guest exit code separately from operation status.
+
+### Reuse an environment or preserve data
+
+> Stop my development Box and clone it into a new test Box. Keep the original. Create an independent volume for the test data and attach it to the new Box.
+
+A clone has a fresh Box identity and network policy. Root snapshots and backups are not automatic copies of independent volumes. For root restore/rebuild, stop and inspect the target, review data replacement and follow the installed contract. For portable data, export a supported backup or image to a sealed Artifact, then import into a new Box where supported. See [tool contracts](../design/MCP_TOOL_CONTRACTS.md) for exact restrictions, attachment and staging rules.
+
+### Inspect files and move data
+
+Use file list/stat/tree and bounded filename, text or regex search; inspect completeness before assuming a file is absent. Read bytes, text, lines, head, tail or digest, including ordered batch reads. Use explicit coverage and partial reasons. Ordinary read and create content is bounded to 64 KiB per call; staged file transfer supports up to 128 MiB with negotiated chunks up to 1 MiB. Artifact reads have their own limits. Use the installed schemas rather than assuming one limit applies to everything.
+
+Exclusive create, mkdir and ordered batch_create are supported; partial effects are recorded and not rolled back. Conditional replace/delete is unsupported, and literal preview is read-only. Use guest Git or Exec for normal edits. Stopped ordinary rootfs access depends on matching ready storage and actual confined native file admission; do not assume every backend or lifecycle state supports every file operation.
 
 ## Connect workloads
 
-Grant only the required directional Peer relationship; reverse access is not implied. The PR #191 fresh-only Scoped candidate supports ordinary authenticated MCP grant/revoke without repeated Host approval and preserves unrelated flows under its verified native conditions. RC13 is not scoped; older installations require their matching version-specific contract, not a current Legacy fallback.
+> Create an app Box and a database Box. Allow the app Box to reach the database Box privately, without granting the reverse direction. Test the actual application connection.
 
-A TCP/UDP forward maps a host listener to an owned Box port. Default host bind is loopback; external binds require explicit acknowledgement and operator-approved native/service policy. Native device verification is not a guest listener, LAN or public IPv6 test. Test the actual application from the intended client.
+Peer grants are directional and apply only to owned Boxes. Private communication is denied by default; outbound internet for ordinary image creation is enabled unless explicitly disabled.
+
+For access from outside the Box, a native TCP/UDP forward maps a host listener to a guest port. The default bind is loopback. LAN or public binds require explicit acknowledgement and operator-approved policy. Verify the service from the intended client: a native forward is not proof that the application is listening or reachable.
 
 ## If work is interrupted
 
-Recover original IDs via operation_list or box_activity_get (overview/issues/evidence). Read operation_get and, for Exec, operation_output_get. Do not submit the original action under a new key merely because a request timed out.
+Find the original Operation ID using `operation_list` or `box_activity_get`. Read its status with `operation_get` and original Exec output with `operation_output_get`. Output retention is bounded.
 
-Use operation_recover inspect for an UNKNOWN original; use reconcile only for a supported authorized settlement with its own key. Retain evidence when blocked. On builds containing #177, the local [Doctor and Recover guide](../process/DOCTOR_RECOVER.md) describes additional evidence-bound diagnosis and reviewed recovery, not a general remote Host repair API.
-
-See [README](../../README.md) and [developer documentation](../INDEX.md).
+An UNKNOWN operation means its final effect could not yet be proved; it is not a Box power state. Let supported automatic reconciliation work, or inspect the exact original using `operation_recover`. Use supported reviewed recovery modes only for eligible operations and their original evidence. RC19 also provides fixed Project repair and explicit abandonment of an eligible UNKNOWN Create through reviewed MCP recovery and local CLI. Do not blindly replay, erase or adopt an uncertain effect. For installed-service, authorization or offline recovery issues, follow [Doctor and Recover](../process/DOCTOR_RECOVER.md).
 
 ## Optional MCP Resource reads
 
-Clients supporting MCP Resources can follow typed links returned by `box_file_list` and `box_file_read` for exact owned regular files. The generic template does not enumerate private files. Links are reauthorized and resolve only to whole files up to 64 KiB; they are not immutable snapshots or public download URLs. For unsupported clients or larger files, keep using `box_file_read` with bounded offsets and lengths.
+Clients supporting MCP Resources can follow typed file links returned by supported file tools. Links are reauthorized and resolve to whole files up to 64 KiB; they are not immutable snapshots or public download URLs. For unsupported clients or larger files, use bounded file reads or the matching transfer workflow.
 
 ## P3 bounded read workflows
 
-Use explicit box_file_read mode bytes, text, lines, head, tail or digest with box_id/path or a canonical file Resource URI; a URI is never an authorization grant. Lines use first_line (1-based) and line_count; start_line remains an alias. Batch mode accepts ordered single-file items, each with its own exact reference and read mode; no nested batch. Same-Box paths and batch_read remain compatible. Check complete, covered_bytes and partial reasons; aggregate returned content is limited to 64 KiB and scan work to 32 MiB. A literal preview is read-only and reports applied:false; no existing-file mutation is enabled. See [P3 R5 evidence](../development/NATIVE_FILESYSTEM_P3.md).
+For detailed version-specific read modes, batch behavior and coverage, see [MCP tool contracts](../design/MCP_TOOL_CONTRACTS.md) and the [original P3 evidence](../development/NATIVE_FILESYSTEM_P3.md).
+
+## Clean up
+
+Keep any data or artifacts you need. Review attachments, forwards and peers, stop the Box, and delete only the intended owned resource. The supported dependency-aware delete path can remove confirmed owned forwards and peers as part of its original operation; inspect its receipt and final state. Independent volumes, images and artifacts have their own lifecycles.
