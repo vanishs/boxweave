@@ -453,9 +453,9 @@ func scopedUpdate(ctx context.Context, s *mcp.ClientSession, resume bool) {
 				break
 			}
 			require(st != "FAILED" && st != "CANCELLED" && st != "TIMED_OUT" && n < 149, "postread original not automatically reconciled")
-			time.Sleep(200*time.Millisecond)
+			time.Sleep(200 * time.Millisecond)
 		}
-		require(field(observed, "state")=="SUCCEEDED" && field(observed,"native_operation_id")!="" && field(observed,"error_class")=="" && field(child(observed,"next_action"),"kind")=="NONE", "postread original lacks verified terminal receipt")
+		require(field(observed, "state") == "SUCCEEDED" && field(observed, "native_operation_id") != "" && field(observed, "error_class") == "" && field(child(observed, "next_action"), "kind") == "NONE", "postread original lacks verified terminal receipt")
 	}
 	require(field(observed, "tracking_id") == cp.TrackingID && field(observed, "box_uuid") == uuid, "original identity changed")
 	if resume {
@@ -468,7 +468,7 @@ func scopedUpdate(ctx context.Context, s *mcp.ClientSession, resume bool) {
 	bad := map[string]any{"box_id": uuid, "cpu": 3, "idempotency_key": req["idempotency_key"], "work_ref": req["work_ref"]}
 	_, err = invoke(ctx, s, "box_update", bad)
 	require(err != nil, "changed original intent accepted")
-	if mode!="postread" {
+	if mode != "postread" {
 		bad["idempotency_key"] = "p1b-scoped-transport-fresh-refused-" + mode
 		_, err = invoke(ctx, s, "box_update", bad)
 		require(err != nil, "fresh key escaped UNKNOWN lock")
