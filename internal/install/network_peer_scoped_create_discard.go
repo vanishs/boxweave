@@ -346,9 +346,12 @@ func ApplyDiscardCreate(ctx context.Context, p Plan, r state.RecoveryRequest, se
 		return zero, e
 	}
 	defer gate.Close()
-	if e = forwardRequestLock(gate, true); e != nil {
-		return zero, discardBlock("DISCARD_CONTROLLER_REQUESTS_BUSY")
+	if r.LocalReviewer==""{
+		e=waitReviewedRequestGate(ctx,gate)
+	}else{
+		e=forwardRequestLock(gate,true)
 	}
+	if e!=nil{return zero,discardBlock("DISCARD_CONTROLLER_REQUESTS_BUSY")}
 	db, e := state.OpenNetworkAuditReadOnly(nativePeerRootInstalledDB)
 	if e != nil {
 		return zero, e

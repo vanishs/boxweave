@@ -1,6 +1,8 @@
 package install
 
 import (
+	"context"
+	"time"
 	"errors"
 	"io"
 	"os"
@@ -126,6 +128,23 @@ func forwardRequestLock(f *os.File, write bool) error {
 	}
 	return unix.FcntlFlock(f.Fd(), unix.F_OFD_SETLK,
 		&unix.Flock_t{Type: kind, Whence: io.SeekStart, Start: 0, Len: 1})
+}
+
+// A reviewed remote handoff has already returned its durable receipt.
+// Wait only for competing request-byte readers; never retry native work.
+// The caller holds the existing maintenance lock, excluding upgrade writers.
+func waitReviewedRequestGate(ctx context.Context, f *os.File) error {
+	ctx,cancel:=context.WithTimeout(ctx,25*time.Second)
+	defer cancel()
+	tick:=time.NewTicker(50*time.Millisecond)
+	defer tick.Stop()
+	for {
+		if err:=ctx.Err();err!=nil{return err}
+		err:=forwardRequestLock(f,true)
+		if err==nil{return nil}
+		if !errors.Is(err,unix.EAGAIN)&&!errors.Is(err,unix.EACCES){return err}
+		select{case <-ctx.Done():return ctx.Err();case <-tick.C:}
+	}
 }
 
 func AcquireForwardRequest() (func(), error) {
