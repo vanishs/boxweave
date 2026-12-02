@@ -125,3 +125,10 @@ manually cleared. The Root history projection is independent of the
 SQLite projection. See [H5 integrated acceptance](../development/PR188_H5_DELIVERY.md)
 and [network capacity](../design/NETWORK.md). These are candidate features
 until a matching release is published.
+
+
+## Current Project repair and explicit UNKNOWN Create abandonment
+
+Use root-local `doctor --summary` to inspect current required Project settings. A repairable capability difference is reviewed with `sudo boxweave recover --project-repair --plan -project PROJECT`; use `--guided` instead of `--plan` for terminal approval. Noninteractive apply requires `--apply --approve-local --confirm-review-sha256 DIGEST`. The repair changes only the reported capability keys in the dedicated Project; scope/network topology differences are not automatically repaired.
+
+For an explicitly abandoned pre-lifecycle UNKNOWN Create, run `sudo boxweave recover --discard-create --plan --operation ORIGINAL_ID -project PROJECT`. This is not ordinary reconcile. Review the native presence and observed UUID, then use `--guided` or `--apply --approve-local --reviewer REVIEWER --recovery-key KEY --confirm-review-sha256 DIGEST` with the same operation and Project. A verified stopped, never-started quarantine instance may be deleted; independently proven absence needs no native delete. Partial/completed lifecycle journals, clone/import side effects, mismatching identity, native activity or uncertain dependencies refuse the discard. Preserve the exact original review digest, reviewer and key after interruption; repeat that same reviewed request, not the original Create. Root journals retain approval and native absence proof; ledger settlement is atomic. If the prior native delete is unresolved and the instance is still present, inspect the original; no automatic replay. Successful discard records the original as FAILED with `CREATE_DISCARDED_BY_LOCAL_REVIEW`, retains native ACK and audit, and releases live claim/slot protection while retaining address and known UUID history permanently.

@@ -473,6 +473,7 @@ if test "${PR178_SCOPED_N2:-0}" = 1; then
     # Controlled release producers retain their original installed artifact.
     if test -z "$release_version"; then
       sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" N2_EXACT_HEAD="$N2_EXACT_HEAD" python3 scripts/pr203_forward_upgrade.py "$project" "$work/candidate-a" "$first" "$work/candidate-b" "$next"
+      sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" python3 scripts/pr211_project_repair_discard.py "$project"
     fi
     exit 0
   fi

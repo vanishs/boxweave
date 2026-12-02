@@ -124,7 +124,7 @@ func spawnDiscardCreateWorker(ctx context.Context, p install.Plan, q discardCrea
 	defer parent.Close()
 	defer child.Close()
 	cmd := exec.CommandContext(ctx, "/proc/self/exe", "recover-discard-create-worker")
-	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid), Groups: recoveryGroups(uint32(gid), uint32(ig))}}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL, Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid), Groups: recoveryGroups(uint32(gid), uint32(ig))}}
 	cmd.ExtraFiles = []*os.File{child}
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=/home/boxweave", "XDG_CONFIG_HOME=/home/boxweave/.config", "LANG=C"}
 	cmd.Stderr = os.Stderr

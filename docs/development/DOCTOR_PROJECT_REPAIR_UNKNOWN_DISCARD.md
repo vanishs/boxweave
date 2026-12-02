@@ -1,6 +1,6 @@
 # Doctor/Recover: current Project repair and abandoned Create cleanup
 
-Status: development handoff; implementation and acceptance pending.
+Status: implementation in progress; native acceptance pending. Project policy and root-reviewed pre-lifecycle discard are implemented, with immutable intent/absence journals, atomic FAILED original + separate DISCARDED recovery receipt, historical address/identity retention and explicit resume. Exact development Box Go package tests passed at 70ed10a (before subsequent hardening). Existing nested upgrade attempts refused NoNewPrivileges or existing UNKNOWN; new L2 native bootstrap partially initialized its own Incus storage and refused initialization, preserved for diagnosis. No production L0 changes. Hosted installed regression added; final acceptance still pending.
 
 ## Owner decision and scope
 

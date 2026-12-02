@@ -50,7 +50,7 @@ func Summarize(r Report, uid int) *OperatorSummary {
 		o.Next = append(o.Next, "Review exact current Project drift: sudo boxweave recover --project-repair --plan; use --guided for explicit approval.")
 	}
 	if r.Ledger != nil {
-		for _, original := range r.Ledger.ActiveOperations {
+		for _, original := range r.Ledger.Active {
 			if original.Action == "box_create" && original.State == "UNKNOWN" {
 				o.Next = append(o.Next, "For an explicitly abandoned UNKNOWN Create, inspect sudo boxweave recover --discard-create --plan --operation "+original.ID+"; do not confuse abandonment with normal reconcile.")
 			}

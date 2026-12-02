@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""Real installed project policy drift and explicit abandoned Create recovery."""
+import json
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import tempfile
+from mcp_testkit import LoopbackMCP, token_receipt_id
+from n2_installed_lifecycle import op, token, tty_run
+
+BIN = "/usr/local/bin/boxweave"
+DB = "file:/var/lib/boxweave/ledger.sqlite?mode=ro"
+ROOT = Path("/var/lib/boxweave-scoped-peer-v2")
+
+
+def command(*args, ok=True):
+    p = subprocess.run(args, capture_output=True, text=True, timeout=120)
+    if (p.returncode == 0) != ok:
+        raise AssertionError((args[:4], p.returncode, p.stdout, p.stderr))
+    return p
+
+
+def cli(project, *args, ok=True):
+    p = command(BIN, *args, "-project", project, ok=ok)
+    return json.loads(p.stdout) if p.stdout.strip() else None
+
+
+def rows(sql, args=()):
+    with sqlite3.connect(DB, uri=True) as db:
+        return db.execute(sql, args).fetchall()
+
+
+def native(project, name):
+    return json.loads(command("incus", "query", "/1.0/instances/" + name + "?project=" + project).stdout)
+
+
+def project_config(project):
+    return json.loads(command("incus", "query", "/1.0/projects/" + project).stdout)["config"]
+
+
+def repair(project, guided):
+    plan = cli(project, "recover", "--project-repair", "--plan")
+    assert plan["state"] == "DRIFT" and plan["repairable"], plan
+    changes = {x["key"] for x in plan["settings"] if x["repairable"]}
+    assert changes == {"restricted.snapshots", "restricted.backups"}, plan
+    before = project_config(project)
+    args = ["recover", "--project-repair", "--apply", "--confirm-review-sha256", plan["review_sha256"]]
+    cli(project, *args, ok=False)
+    assert project_config(project) == before
+    command("incus", "project", "set", project, "user.pr211-stale-review=fixture")
+    cli(project, *args, "--approve-local", ok=False)
+    assert project_config(project).get("restricted.snapshots") != "allow"
+    command("incus", "project", "unset", project, "user.pr211-stale-review")
+    before = project_config(project)
+    plan = cli(project, "recover", "--project-repair", "--plan")
+    if guided:
+        tty_run([BIN, "recover", "--project-repair", "--guided", "-project", project],
+                [(("Type RECOVER " + plan["review_sha256"]).encode(), "RECOVER " + plan["review_sha256"])])
+    else:
+        assert cli(project, "recover", "--project-repair", "--apply", "--approve-local",
+                   "--confirm-review-sha256", plan["review_sha256"])["state"] == "MATCH"
+    expected = dict(before, **{"restricted.snapshots": "allow", "restricted.backups": "allow"})
+    assert project_config(project) == expected
+    assert cli(project, "recover", "--project-repair", "--plan")["state"] == "MATCH"
+    print("PR211_PROJECT_REPAIR=PASS", flush=True)
+
+
+def scenario(c, project, suffix, absent):
+    name = "pr211-abandoned-" + suffix
+    base = c.host_status()
+    for key in ("restricted.snapshots", "restricted.backups"):
+        command("incus", "project", "unset", project, key)
+    rec = c.call("box_create", {"name": name, "cpu": 1, "memory_mib": 256, "disk_gib": 2,
+                               "image": "local:boxweave-ubuntu-24.04", "start": False, "internet": False,
+                               "boot.autostart": False, "idempotency_key": "pr211-create-" + suffix,
+                               "work_ref": "pr211-native-discard"}).structured
+    oid = rec["operation_id"]
+    original = c.poll_operation(oid, seconds=120)
+    assert original["state"] == "UNKNOWN" and original["native_operation_id"], original
+    inst = native(project, name)
+    assert inst["status"] == "Stopped" and inst["config"]["user.boxweave.create_operation"] == oid
+    uuid = inst["config"]["volatile.uuid"]
+    assert not (ROOT / ("op-" + oid)).exists()
+    claims = rows("SELECT layer,resource_key FROM operation_resource_claims WHERE operation_id=? ORDER BY resource_key", (oid,))
+    assert len(claims) == 5, claims
+    if absent:
+        command("incus", "delete", name, "--project", project)
+    doctor = subprocess.run([BIN, "doctor", "-project", project], capture_output=True, text=True, timeout=60)
+    assert doctor.returncode in (0, 1), doctor.stderr
+    d = json.loads(doctor.stdout)["diagnostic"]
+    assert d["project_policy"]["state"] == "DRIFT", d["project_policy"]
+    assert any(x["code"] == "CURRENT_PROJECT_POLICY_DRIFT" for x in d["issues"])
+    repair(project, guided=not absent)
+    plan = cli(project, "recover", "--discard-create", "--plan", "--operation", oid)
+    assert plan["state"] == "REVIEW_READY" and plan["native_presence"] == ("ABSENT" if absent else "PRESENT"), plan
+    if not absent:
+        assert plan["observed_uuid"] == uuid
+        # Refuse a replaced marker on this exact disposable native fixture.
+        command("incus", "config", "set", name, "user.boxweave.create_operation=" + "f"*32, "--project", project)
+        cli(project, "recover", "--discard-create", "--plan", "--operation", oid, ok=False)
+        command("incus", "config", "set", name, "user.boxweave.create_operation=" + oid, "--project", project)
+        plan = cli(project, "recover", "--discard-create", "--plan", "--operation", oid)
+    args = ["recover", "--discard-create", "--apply", "--operation", oid, "--reviewer", "pr211-ci",
+            "--recovery-key", "pr211-discard-original-" + suffix, "--confirm-review-sha256", plan["review_sha256"]]
+    cli(project, *args, ok=False)
+    assert not (ROOT / ("discard-" + oid + "-intent.json")).exists()
+    result = cli(project, *args, "--approve-local")
+    assert result["disposition"] == "DISCARDED", result
+    replay = cli(project, *args, "--approve-local")
+    assert replay["operation"]["operation_id"] == result["operation"]["operation_id"] and replay["operation"]["duplicate"], replay
+    assert (ROOT / ("discard-" + oid + "-verified.json")).is_file()
+    assert (ROOT / ("discard-" + oid + "-delete-native.json")).exists() != absent
+    command("incus", "query", "/1.0/instances/" + name + "?project=" + project, ok=False)
+    final = c.operation_get(oid)
+    assert final["state"] == "FAILED" and final["error_class"] == "CREATE_DISCARDED_BY_LOCAL_REVIEW", final
+    assert final["native_operation_id"] == original["native_operation_id"] and final["tracking_id"] == original["tracking_id"]
+    assert rows("SELECT layer,resource_key FROM operation_resource_claims WHERE operation_id=? ORDER BY resource_key", (oid,)) == claims
+    assert rows("SELECT decision FROM recovery_audit WHERE operation_id=?", (oid,)) == [("RECOVERY_DISCARDED",)]
+    now = c.host_status()
+    assert now["project_capacity"]["pending_creates"] == base["project_capacity"]["pending_creates"]
+    assert now["project_capacity"]["owned"] == base["project_capacity"]["owned"]
+    assert now["scoped_identity_capacity"]["discarded_creates"] == base["scoped_identity_capacity"].get("discarded_creates", 0)+1
+    assert now["scoped_identity_capacity"]["remaining_new_identities"] == base["scoped_identity_capacity"]["remaining_new_identities"]-1
+    print("PR211_DISCARD_" + suffix.upper() + "=PASS", oid, flush=True)
+
+
+def main(project):
+    assert os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+    with tempfile.TemporaryDirectory(prefix="bw-pr211-") as work:
+        receipt = Path(work) / "actor.receipt"
+        fd = os.open(receipt, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as f:
+            subprocess.run(["runuser", "-u", "boxweave", "--", BIN, "token-create",
+                            "-project", project, "-ttl", "30m"], check=True, stdout=f)
+        try:
+            with LoopbackMCP(token=token(receipt), allow_mutations=True, timeout=60) as c:
+                assert c.host_status()["ready"]
+                assert cli(project, "recover", "--project-repair", "--plan")["state"] == "MATCH"
+                scenario(c, project, "present", False)
+                scenario(c, project, "absent", True)
+                box = op(c, "box_create", {"name": "pr211-after-repair", "cpu": 1, "memory_mib": 256,
+                                           "disk_gib": 2, "image": "local:boxweave-ubuntu-24.04",
+                                           "internet": False, "start": True}, "pr211-after-repair")["box_uuid"]
+                op(c, "box_stop", {"box_id": box}, "pr211-after-stop")
+                op(c, "box_delete", {"box_id": box}, "pr211-after-delete")
+                print("PR211_NEW_CREATE_AFTER_DISCARD=PASS", flush=True)
+        finally:
+            subprocess.run(["runuser", "-u", "boxweave", "--", BIN, "token-revoke", "-project", project,
+                            "-id", token_receipt_id(receipt)], check=True, stdout=subprocess.DEVNULL)
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])
