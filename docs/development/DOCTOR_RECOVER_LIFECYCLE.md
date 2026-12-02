@@ -78,3 +78,7 @@ P0–P6 initial research has been exercised in sequence with source inventory, f
 
 
 C2/C3 follow-up: the exact final Stage unit-publication interruption is now recoverable through root-local `recover --install-stage`, with Doctor distinguishing it from normal activation pending and missing initialized ledger. Actual process-cut, exact reviewed restore, stale/refused/repeat negatives and activation passed in an independent L1. See [native follow-up](PR213_LIFECYCLE_NATIVE_FOLLOWUP.md). Earlier native preparation and partial binary/manifest writes remain open; do not treat this bounded leaf as complete C2/C3.
+
+### C6 acceptance — 2026-12-02
+
+**C6: PASS for the implemented scoped recovery contract.** The two remaining positive native parity gaps identified in the research baseline are closed: Exec GC release (CLI and authenticated MCP) and Project capability repair (CLI and authenticated MCP). See [C6 installed acceptance and scope limitations](PR213_LIFECYCLE_NATIVE_FOLLOWUP.md#c6-sign-off--installed-project-repair-climcp-parity-2026-12-02), including exact operation receipts, native poststate comparisons and idempotent replay evidence. Earlier pending C6 observations above are historical. This is not exhaustive certification of every unsupported recovery domain or all fault combinations, and does not waive C7 or latest-head CI.
