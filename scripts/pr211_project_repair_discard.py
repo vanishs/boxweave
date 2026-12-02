@@ -488,7 +488,40 @@ def independent_operations(c, project):
     op(c, "box_delete", {"box_id": box}, "pr211-independent-delete")
 
 
-def activate_fault_fixture(c, project, candidate, sha):
+def upgrade_original_evidence(oid):
+    return (
+        rows("SELECT * FROM operations WHERE id=?", (oid,)),
+        rows("SELECT * FROM operation_resource_claims WHERE operation_id=? ORDER BY resource_key", (oid,)),
+        rows("SELECT * FROM operation_events WHERE operation_id=? ORDER BY seq", (oid,)),
+        rows("SELECT * FROM recovery_audit WHERE operation_id=? ORDER BY seq", (oid,)),
+    )
+
+
+def prepare_upgrade_unknown_create(c, project):
+    # Reproduce the actual RC18 incident on the disposable native fixture:
+    # a Create reaches Incus but its Root lifecycle never starts.
+    name = "pr212-retained-create"
+    keys = ("restricted.snapshots", "restricted.backups")
+    assert all(project_config(project)[key] == "allow" for key in keys)
+    for key in keys:
+        command("incus", "project", "unset", project, key)
+    try:
+        rec = c.call("box_create", {"name": name, "cpu": 1, "memory_mib": 256, "disk_gib": 2,
+                                   "image": "local:boxweave-ubuntu-24.04", "start": False, "internet": False,
+                                   "boot.autostart": False, "idempotency_key": "pr212-upgrade-unknown-create"}).structured
+        oid = rec["operation_id"]
+        original = c.poll_operation(oid, seconds=120)
+        assert original["state"] == "UNKNOWN" and original["native_operation_id"]
+        inst = native(project, name)
+        assert inst["status"] == "Stopped" and inst["config"]["user.boxweave.create_operation"] == oid
+        assert not (ROOT / ("op-" + oid)).exists()
+    finally:
+        for key in keys:
+            command("incus", "project", "set", project, key, "allow")
+    return oid, name
+
+
+def activate_fault_fixture(c, project, candidate, sha, retain_create=False):
     assert os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
     assert len(sha) == 64 and all(ch in "0123456789abcdef" for ch in sha)
     source = c.host_status()
@@ -504,13 +537,49 @@ def activate_fault_fixture(c, project, candidate, sha):
             f.write(raw)
         target.chmod(0o700)
         args = ["-source-binary", str(target), "-expect-sha256", sha]
-        reviewed = cli(project, "upgrade-plan", *args)
+        coordinator = BIN
+        if retain_create:
+            oid, name = prepare_upgrade_unknown_create(c, project)
+            saved = upgrade_original_evidence(oid)
+            assert len(saved[1]) == 5 and not saved[3]
+            blocked = command(BIN, "upgrade-plan", *args, "-project", project, ok=False)
+            assert any("UPGRADE_UNSETTLED_ORIGINALS" in v for v in json.loads(blocked.stdout)["blockers"])
+            # Even the new coordinator must refuse a present native instance.
+            coordinator = str(target)
+            blocked = command(coordinator, "upgrade-plan", *args, "-project", project, ok=False)
+            assert not json.loads(blocked.stdout)["ready"]
+            assert not Path("/var/lib/boxweave-forward-upgrade-v1.json").exists()
+            assert upgrade_original_evidence(oid) == saved
+            # Test-only native removal of the exact disposable quarantine.
+            # The real product never deletes as part of forward activation.
+            command("incus", "delete", name, "--project", project)
+            assert upgrade_original_evidence(oid) == saved
+            reviewed = json.loads(command(coordinator, "upgrade-plan", *args, "-project", project).stdout)
+            assert reviewed["retained_create_id"] == oid and reviewed["pending_originals"] == 1
+            assert len(reviewed["retained_create_sha256"]) == 64
+            # A wrong review cannot create a durable fence or change the ledger.
+            command(coordinator, "upgrade-apply", *args, "-project", project,
+                    "-upgrade-review-sha256", "0"*64, "-approve-local", ok=False)
+            assert not Path("/var/lib/boxweave-forward-upgrade-v1.json").exists()
+            assert upgrade_original_evidence(oid) == saved
+            print("PR212_FORWARD_RETAINED_CREATE_REVIEW=PASS", flush=True)
+        else:
+            reviewed = cli(project, "upgrade-plan", *args)
         assert reviewed["ready"] and reviewed["target"]["build"]["version"] == "1.0.0-dev.n2-fault"
         assert reviewed["source"]["sha256"] == source["binary_sha256"]
         assert reviewed["target"]["build"]["commit"] == source["commit"]
         c.close()
-        result = cli(project, "upgrade-apply", *args, "-upgrade-review-sha256", reviewed["review_sha256"], "-approve-local")
+        # The retained-original coordinator can spend the normal five-minute
+        # CLI budget independently of the shorter generic recovery helper.
+        process = subprocess.run([coordinator, "upgrade-apply", *args, "-project", project,
+                                  "-upgrade-review-sha256", reviewed["review_sha256"], "-approve-local"],
+                                 capture_output=True, text=True, timeout=320)
+        assert process.returncode == 0, process.stderr
+        result = json.loads(process.stdout)
         assert result["phase"] == "COMPLETE", result
+        if retain_create:
+            assert result["review"]["retained_create_id"] == oid
+            assert upgrade_original_evidence(oid) == saved
         assert result["native_before"] == result["native_after"], result
     deadline = time.monotonic() + 30
     while True:
@@ -525,6 +594,19 @@ def activate_fault_fixture(c, project, candidate, sha):
             time.sleep(0.2)
     assert status["ready"] and status["binary_sha256"] == sha and status["version"] == "1.0.0-dev.n2-fault"
     print("PR211_FAULT_CANDIDATE_ACTIVE=PASS", flush=True)
+    if retain_create:
+        assert c.operation_get(oid)["state"] == "UNKNOWN"
+        assert upgrade_original_evidence(oid) == saved
+        print("PR212_FORWARD_RETAINED_CREATE_CONTINUITY=PASS", flush=True)
+        plan = cli(project, "recover", "--discard-create", "--plan", "--operation", oid)
+        assert plan["state"] == "REVIEW_READY" and plan["native_presence"] == "ABSENT", plan
+        result = cli(project, "recover", "--discard-create", "--apply", "--operation", oid,
+                     "--reviewer", "pr212-forward-ci", "--recovery-key", "pr212-after-upgrade-discard",
+                     "--confirm-review-sha256", plan["review_sha256"], "--approve-local")
+        assert result["disposition"] == "DISCARDED", result
+        original = c.operation_get(oid)
+        assert original["state"] == "FAILED" and original["error_class"] == "CREATE_DISCARDED_BY_LOCAL_REVIEW"
+        print("PR212_FORWARD_RETAINED_CREATE_DISCARD=PASS", flush=True)
 
 
 def main(project, suite="all", fault_candidate="", fault_sha=""):
@@ -570,7 +652,7 @@ def main(project, suite="all", fault_candidate="", fault_sha=""):
                 # suite as passed before the original fault assertions pass.
                 if suite in ("all", "local", "mcp"):
                     assert fault_candidate and fault_sha
-                    activate_fault_fixture(c, project, fault_candidate, fault_sha)
+                    activate_fault_fixture(c, project, fault_candidate, fault_sha, retain_create=suite in ("all", "local"))
                 if suite in ("all", "local"):
                     scenario(c, project, "local-interruption", False, interrupt=True)
                     print("PR211_SUITE_LOCAL=PASS", flush=True)

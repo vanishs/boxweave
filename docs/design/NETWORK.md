@@ -4,7 +4,7 @@ BoxWeave manages exact owned Boxes in a restricted Incus Project. Private peer a
 
 ## Scoped Peer v2 (sole current v1 architecture)
 
-Schema 7 uses a dedicated UUID-derived ACL per Box incarnation. There is no supported shared-ACL mode or fallback. The initial quarantine policy is a temporary fail-closed preparation boundary, not shared-ACL Peer execution. Legacy or mixed installations are refused; retained security requirements are verified against Scoped behavior.
+Schema 8 uses a dedicated UUID-derived ACL per Box incarnation. There is no supported shared-ACL mode or fallback. The initial quarantine policy is a temporary fail-closed preparation boundary, not shared-ACL Peer execution. Legacy or mixed installations are refused; retained security requirements are verified against Scoped behavior.
 
 - Create uses stopped quarantine, exact UUID/incarnation and an independent UUID-derived ACL and static dual-stack binding before start. New Boxes default to boot.autostart=true; explicit false is preserved.
 - A grant/revoke names two owned UUIDs and one direction. Controller stages the original and claims; bounded Root helpers independently verify ledger, ACL/ETag, addresses and kernel inventory. No arbitrary Root command.
@@ -12,7 +12,7 @@ Schema 7 uses a dedicated UUID-derived ACL per Box incarnation. There is no supp
 - Root guard restores policy before Incus starts; partial originals fail closed. The forward-v2 candidate can boot Incus in a verified no-grant degraded mode only on a proven cold boot with trusted initial scope and exclusive guard table absence. BoxWeave writers remain fenced and original history is unchanged. If no restrictive kernel proof exists, the guard remains a hard startup prerequisite. Inspect originals; do not remove journals or replay UNKNOWN.
 - Delete cleans only exact dependencies and verifies native absence/retired lineage; scoped addresses are held against reuse.
 
-See [N5 delivery](../history/development/V1_PR178_N5_DELIVERY_2026-11-23.md), [N4 fault evidence](../history/development/V1_PR178_N4_INSTALLED_FAULT_ACCEPTANCE_2026-11-23.md) and [Doctor/Recover](../process/DOCTOR_RECOVER.md). No scoped migration, upgrade, rollback or backup commit. Full retirement requires original preimage and completed MCP cleanup; see [maintenance](../getting-started/MANUAL_INSTALL.md).
+See [N5 delivery](../history/development/V1_PR178_N5_DELIVERY_2026-11-23.md), [N4 fault evidence](../history/development/V1_PR178_N4_INSTALLED_FAULT_ACCEPTANCE_2026-11-23.md) and [Doctor/Recover](../process/DOCTOR_RECOVER.md). No historical-schema migration, downgrade or network rollback. Reviewed forward-only controller upgrades preserve the verified scoped policy within the compatible lineage. Full retirement requires original preimage and completed MCP cleanup; see [maintenance](../getting-started/MANUAL_INSTALL.md).
 
 ## Capacity
 

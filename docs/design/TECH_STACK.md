@@ -28,6 +28,10 @@ The `v7` component above identifies the currently reviewed Incus Go module path,
 
 For correct per-request MCP auth metadata, Project initial Profile/root disk, Bridge NIC address/anti-spoof behavior, file upload exclusivity, Exec output and `GetOperationWait` shared transport semantics, follow the [second-pass SDK source report](../history/research/SDK_GAP_CLOSURE_2026-11-07.md), not assumptions based on method names.
 
+## Current source pins
+
+At the RC19 tag, [go.mod](../../go.mod) declares Go 1.26.10, Incus Go SDK v7.7.0, MCP Go SDK v1.8.0 and go-sqlite3 v1.14.53. These are compiled source dependency pins, not a daemon-version whitelist. Prebuilt binary installation does not require Go.
+
 ## Upstream source baseline (historical review)
 
 The 2026-11-07 [SDK fit review](../history/research/OFFICIAL_SDK_FIT_2026-11-07.md) inspected released **Incus v7.6.0** (`github.com/lxc/incus/v7`) and **MCP Go SDK v1.8.0**. These are an engineering review baseline, **not** compiled v1 dependency pins. Use tagged modules and build against their supported Go toolchain before freezing release manifests.
@@ -36,7 +40,7 @@ Incus `Operation.WaitContext` may request native cancellation when its context e
 
 ## Tagged Go requirements and reusable upstream primitives
 
-Incus **v7.6.0** declares `go 1.26.9` in its released `go.mod`; MCP Go SDK **v1.8.0** declares `go 1.25.0`. When using the reviewed Incus release, build with a compatible Go 1.26.9+ toolchain; users installing signed prebuilt BoxWeave binaries should not need a Go compiler.
+Incus **v7.6.0** declares `go 1.26.9` in its released `go.mod`; MCP Go SDK **v1.8.0** declares `go 1.25.0`. When using the reviewed Incus release, build with a compatible Go 1.26.9+ toolchain; users installing verified prebuilt BoxWeave binaries should not need a Go compiler.
 
 Use MCP `auth.RequireBearerToken`, typed `mcp.AddTool`, built-in localhost Host/DNS-rebinding protection and default 4 MiB body limit rather than reimplementing them. Use Incus native confined `incus`-group service-user credentials rather than assuming a privileged helper. Match native HTTP errors with `api.StatusErrorMatch`. The [20/20 mapping](../history/research/SDK_TOOLS_NATIVE_MAPPING_2026-11-07.md) documents exact SDK methods and mismatched name traps.
 
@@ -50,4 +54,4 @@ Use MCP `auth.RequireBearerToken`, typed `mcp.AddTool`, built-in localhost Host/
 
 Record exact Go toolchain, official MCP/Incus SDK revisions and observed Incus daemon versions in the source-bound release/dependency manifest; explicitly invoked local install/upgrade automatically reconciles managed dependency versions. See [dependency lifecycle](../process/DEPENDENCY_LIFECYCLE.md).
 
-Review upstream [Incus Go client](https://github.com/lxc/incus/tree/main/client) and [official MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk). The exact SDK versions and supporting Linux/Incus baseline are engineering choices to validate, not existing v1 implementation facts.
+Review upstream [Incus Go client](https://github.com/lxc/incus/tree/main/client) and [official MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk). For exact current SDK pins, use go.mod; supporting Linux/Incus environments require native evidence.

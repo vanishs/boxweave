@@ -39,6 +39,8 @@ type ForwardUpgradeReview struct {
 	Blockers          []string               `json:"blockers"`
 	OwnedBoxes        int                    `json:"owned_boxes"`
 	Pending           int                    `json:"pending_originals"`
+	RetainedCreateID  string                 `json:"retained_create_id,omitempty"`
+	RetainedCreateSHA string                 `json:"retained_create_sha256,omitempty"`
 }
 
 func forwardUpgradeTransition(from, to ForwardUpgradeIdentity) (string, error) {
@@ -107,6 +109,11 @@ func forwardCandidate(p Plan) (ForwardUpgradeIdentity, error) {
 func forwardReviewDigest(r ForwardUpgradeReview) string {
 	// Bind exact installed identity and target, not a changing count or a
 	// transient observation. The execution phase must re-observe quiescence.
+	if r.RetainedCreateID != "" || r.RetainedCreateSHA != "" {
+		return nativePrepareStateDigest("boxweave-forward-review-retained-create-v1", r.Schema, r.Baseline,
+			r.HostSHA256, r.Project, r.Source, r.Target, r.UnitSHA256, r.ManifestSHA, r.Transition,
+			r.UnitOverlaySHA256, r.RetainedCreateID, r.RetainedCreateSHA)
+	}
 	if r.UnitOverlaySHA256 != "" {
 		return nativePrepareStateDigest("boxweave-forward-review-overlay-v1", r.Schema, r.Baseline, r.HostSHA256, r.Project, r.Source, r.Target, r.UnitSHA256, r.ManifestSHA, r.Transition, r.UnitOverlaySHA256)
 	}
@@ -201,7 +208,29 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 		} else {
 			r.OwnedBoxes, r.Pending = len(ledger.Boxes), len(ledger.Originals)
 			if r.Pending != 0 {
-				r.Blockers = append(r.Blockers, "UPGRADE_UNSETTLED_ORIGINALS: reconcile without replay")
+				// Only the exact new target coordinator understands this
+				// receipt. Never let an older binary execute this exception.
+				self, e := sha("/proc/self/exe")
+				if r.Transition == "FORWARD" && len(r.Blockers) == 0 && e == nil && self == r.Target.SHA256 &&
+					forwardRetainableCreate(ledger, ledger.Originals[0].ID) {
+					id := ledger.Originals[0].ID
+					proof, _, e := forwardReadAbsentCreate(ctx, p, id)
+					if e == nil {
+						r.RetainedCreateID, r.RetainedCreateSHA = id, proof
+						l, _, e := forwardLedger(ctx, p, false, r)
+						if e == nil {
+							_, e = forwardNative(ctx, p, l)
+						}
+						if e != nil {
+							r.Blockers = append(r.Blockers, e.Error())
+						}
+					} else {
+						r.Blockers = append(r.Blockers, e.Error())
+					}
+				}
+				if r.RetainedCreateID == "" {
+					r.Blockers = append(r.Blockers, "UPGRADE_UNSETTLED_ORIGINALS: reconcile without replay; for a provably absent pre-lifecycle Create, review using the exact target binary")
+				}
 			}
 		}
 	}

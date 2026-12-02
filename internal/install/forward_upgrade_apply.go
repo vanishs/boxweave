@@ -47,7 +47,8 @@ func forwardOriginal(p Plan, r ForwardUpgradeReceipt, reviewed string) error {
 		return errors.New("UPGRADE_EXACT_ORIGINAL_REVIEW_REQUIRED")
 	}
 	self, err := sha("/proc/self/exe")
-	if err != nil || self != r.Review.Source.SHA256 && self != r.Review.Target.SHA256 {
+	if err != nil || self != r.Review.Source.SHA256 && self != r.Review.Target.SHA256 ||
+		r.Review.RetainedCreateID != "" && self != r.Review.Target.SHA256 {
 		return errors.New("UPGRADE_INVOKING_EXECUTABLE_NOT_ORIGINAL")
 	}
 	return nil
@@ -278,7 +279,7 @@ func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) erro
 			return err
 		}
 		if r.Phase == "DRAINING" {
-			l, _, e := forwardLedger(ctx, p, false)
+			l, _, e := forwardLedger(ctx, p, false, r.Review)
 			if e != nil {
 				return e
 			}
@@ -296,8 +297,9 @@ func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) erro
 					return e
 				}
 			}
-			// HTTP/retention requests drained, no nonterminal or UNKNOWN
-			// original. Stop only the owned controller and Root helper.
+			// HTTP/retention requests drained; no active original, except
+			// an explicitly reviewed, proved-absent UNKNOWN Create.
+			// Stop only the owned controller and Root helper.
 			if e = forwardSystemctl(ctx, "stop", serviceName, scopedLifecycleUnitName); e != nil {
 				return e
 			}
@@ -308,7 +310,7 @@ func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) erro
 		if err = forwardWaitLock(ctx, func() error { return unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB) }); err != nil {
 			return err
 		}
-		l, ledger, err := forwardLedger(ctx, p, true)
+		l, ledger, err := forwardLedger(ctx, p, true, r.Review)
 		if err != nil {
 			return err
 		}
@@ -379,7 +381,7 @@ func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) erro
 		return errors.New("UPGRADE_TARGET_NOT_COHERENT")
 	}
 	if attempt == nil {
-		l, ledger, e := forwardLedger(ctx, p, false)
+		l, ledger, e := forwardLedger(ctx, p, false, r.Review)
 		if e != nil || ledger != r.LedgerSHA256 {
 			return errors.New("UPGRADE_PRESTART_LEDGER_CHANGED")
 		}
@@ -401,7 +403,7 @@ func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) erro
 	if err = forwardHelperIdentity(ctx, target.BinarySHA256); err != nil {
 		return err
 	}
-	l, ledger, err := forwardLedger(ctx, p, false)
+	l, ledger, err := forwardLedger(ctx, p, false, r.Review)
 	if err != nil || ledger != r.LedgerSHA256 {
 		return errors.New("UPGRADE_POSTFLIGHT_LEDGER_CHANGED")
 	}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -22,7 +23,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func forwardLedger(ctx context.Context, p Plan, cold bool) (state.MaintenanceLedger, string, error) {
+func forwardLedger(ctx context.Context, p Plan, cold bool, review ForwardUpgradeReview) (state.MaintenanceLedger, string, error) {
 	var zero state.MaintenanceLedger
 	s, err := state.OpenDiagnosticSnapshot(ctx, filepath.Join(p.StateDir, "ledger.sqlite"))
 	if err != nil {
@@ -35,12 +36,114 @@ func forwardLedger(ctx context.Context, p Plan, cold bool) (state.MaintenanceLed
 	l, err := s.ReadScopedMaintenanceLedger(ctx, p.Project)
 	// Claims are durable history, not a count of live locks. The exact
 	// original states and claim lineage are verified by ForwardUpgradeDigest.
-	if err != nil || len(l.Originals) != 0 || l.ForeignRows != 0 ||
+	if err != nil || !forwardRetainableCreate(l, review.RetainedCreateID) || l.ForeignRows != 0 ||
 		l.OrphanBindings != 0 || l.OrphanFences != 0 || len(l.LegacyPending) != 0 || len(l.LegacyCompactions) != 0 {
 		return zero, "", errors.New("UPGRADE_LEDGER_UNSETTLED_OR_SCOPE_UNVERIFIED")
 	}
+	if review.RetainedCreateID != "" {
+		proof, bridge, e := forwardReadAbsentCreate(ctx, p, review.RetainedCreateID)
+		if e != nil || proof != review.RetainedCreateSHA {
+			return zero, "", errors.New("UPGRADE_RETAINED_CREATE_EVIDENCE_CHANGED_OR_UNVERIFIED")
+		}
+		digest, e := s.ForwardUpgradeDigestRetainingCreate(ctx, p.Project, bridge, review.RetainedCreateID, proof)
+		return l, digest, e
+	}
 	digest, err := s.ForwardUpgradeDigest(ctx)
 	return l, digest, err
+}
+
+// No broad UNKNOWN exception: the existing discard proof supports a single
+// protected, acknowledged, plain pre-lifecycle Create. All other originals
+// remain blockers, including an in-flight reviewed recovery.
+func forwardRetainableCreate(l state.MaintenanceLedger, id string) bool {
+	if id == "" {
+		return len(l.Originals) == 0
+	}
+	if len(l.Originals) != 1 || !scopedLifecycleID.MatchString(id) {
+		return false
+	}
+	o := l.Originals[0]
+	return o.ID == id && o.Action == "box_create" && o.State == "UNKNOWN" &&
+		o.NativeReceipt && o.Claims > 0 && o.ClaimProtection == "RETAINED"
+}
+
+// Read-only counterpart of the absent branch of observeDiscardCreate.
+// The upgrade coordinator has its own exact source/target identity contract:
+// this does not weaken currentProjectRepairScope or authorize a repair.
+func forwardReadAbsentCreate(ctx context.Context, p Plan, id string) (string, string, error) {
+	block := func() (string, string, error) {
+		return "", "", errors.New("UPGRADE_RETAINED_CREATE_ABSENCE_UNVERIFIED")
+	}
+	if !scopedLifecycleID.MatchString(id) ||
+		diagnosticUnitState(diagnosticSystemd(ctx, "incus.service", "LoadState", "ActiveState")) != "ACTIVE" {
+		return block()
+	}
+	r, _, err := nativePeerFreshVerifiedPlan()
+	if err != nil || r.Project != p.Project || nativePeerFreshQuarantineReceipt(r) != nil {
+		return block()
+	}
+	if _, err = nativePeerFreshGuardCurrent(ctx, r.Project, r.Bridge); err != nil {
+		return block()
+	}
+	path, err := scopedLifecyclePath(id)
+	if err != nil {
+		return block()
+	}
+	if _, err = os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		return block()
+	}
+	for _, stage := range []string{"intent", "delete-dispatch", "delete-native", "verified"} {
+		if _, err = os.Lstat(discardJournalPath(id, stage)); !errors.Is(err, os.ErrNotExist) {
+			return block()
+		}
+	}
+	db, err := state.OpenNetworkAuditReadOnly(filepath.Join(p.StateDir, "ledger.sqlite"))
+	if err != nil {
+		return block()
+	}
+	defer db.Close()
+	orig, err := db.ReadRootDiscardCreate(ctx, r.Project, r.Bridge, id, "")
+	if err != nil {
+		return block()
+	}
+	c, err := prepareClient(ctx)
+	if err != nil {
+		return block()
+	}
+	c = c.UseProject("default")
+	own := c.UseProject(r.Project)
+	if nativeScopedRecoveryIdle(ctx, own, orig.Original.NativeID) != nil {
+		return block()
+	}
+	name := orig.Original.Intent.Name
+	pf, _, nw, err := nativePeerFreshQuarantineRead(ctx, c, r, "")
+	if err != nil || nativeScopedLifecycleInventory(ctx, c, db, r, nw, "", "", "") != nil {
+		return block()
+	}
+	pool := pf.Devices["root"]["pool"]
+	if pool == "" {
+		return block()
+	}
+	for i := 0; i < 2; i++ {
+		if _, _, err = own.GetInstance(name); !api.StatusErrorCheck(err, http.StatusNotFound) {
+			return block()
+		}
+		if _, _, err = own.GetStoragePoolVolume(pool, "container", name); !api.StatusErrorCheck(err, http.StatusNotFound) {
+			return block()
+		}
+		if discardNativeReferences(c, r, orig.Original, "", false) != nil ||
+			nativeScopedRecoveryIdle(ctx, own, orig.Original.NativeID) != nil {
+			return block()
+		}
+	}
+	last, err := db.ReadRootDiscardCreate(ctx, r.Project, r.Bridge, id, "")
+	if err != nil || !reflect.DeepEqual(last, orig) {
+		return block()
+	}
+	if _, err = nativePeerFreshGuardCurrent(ctx, r.Project, r.Bridge); err != nil {
+		return block()
+	}
+	return orig.OriginalSHA256, r.Bridge, nil
 }
 
 // ForwardNativeWitness separates persistent scope from runtime continuity.
@@ -184,7 +287,7 @@ func forwardNative(ctx context.Context, p Plan, l state.MaintenanceLedger) (Forw
 	if _, err = nativePeerFreshGuardCurrent(ctx, r.Project, r.Bridge); err != nil {
 		return zero, errors.New("UPGRADE_NATIVE_GUARD_UNVERIFIED")
 	}
-	pre, err := scopedRetirementPreimageRead(r)
+	pre, err := scopedForwardPreimageRead(r)
 	if err != nil {
 		return zero, errors.New("UPGRADE_NATIVE_RECORDED_PREIMAGE_UNVERIFIED")
 	}
@@ -207,7 +310,7 @@ func forwardNative(ctx context.Context, p Plan, l state.MaintenanceLedger) (Forw
 		return zero, errors.New("UPGRADE_NATIVE_LIFECYCLE_INVENTORY_UNVERIFIED")
 	}
 	i := MaintenanceInstallation{Adapter: "EXACT_RUNNING_OBSERVER_BINARY", Mode: "SCOPED_V2", Preimage: me("OBSERVED", ""),
-		bridge: r.Bridge, acl: pre.Quarantine.Name, beforeProject: pre.BeforeProject, afterProject: pre.AfterProject,
+		bridge: r.Bridge, acl: pre.Quarantine.Name, beforeProject: pre.BeforeProject, afterProject: nativePrepareProject(pre.BeforeProject),
 		beforeProfile: pre.BeforeProfile, afterProfile: pre.AfterProfile, bridgePut: &pre.Bridge}
 	q := pre.Quarantine.NetworkACLPut
 	i.aclPut = &q

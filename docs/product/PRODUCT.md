@@ -1,19 +1,15 @@
 # Product definition — small by design
 
-BoxWeave is a **single-host, Agent-first Incus Linux-container controller**. One BoxWeave installation manages only the Boxes it directly owns. An ordinary nesting-capable Box can run an independent installation of the same BoxWeave; the parent does not administer the inner controller.
+BoxWeave is a single-host, agent-first Incus Linux-container controller. One installation manages only the resources it owns. A nesting-capable Box may run its own independent controller where native capabilities permit; the parent does not administer the inner controller.
 
-The core experience is a reliable development loop: create and start an agentless Box, inspect/read/basic-safe-edit files, run guest-root commands asynchronously, obtain original output/exit/diagnostic summaries after reconnect, fix, retest and independently accept a candidate—including another BoxWeave installed inside a nested Box.
+The core experience is a reliable development loop: create a Box, inspect and work with files, run guest commands, obtain original output and exit status after reconnect, fix and retest. A single MCP client can compose several Boxes, preserve or reuse environments, and manage independent storage. No guest-resident agent or SSH dependency is required.
 
-BoxWeave offers authenticated loopback Streamable HTTP MCP plus local maintenance CLI. Current v1 and RC13 use scope-free OAuth and independently revocable full-management credentials per Actor. The Go implementation uses official MCP/Incus SDKs, exact native ownership, durable original Operation receipts, bounded output and fail-closed unsafe states. External HTTPS/Tunnel stays operator-managed. See [current release and source status](../INDEX.md).
+The current source exposes 37 public MCP tools: lifecycle, guest Exec and bounded files, images and aliases, clones, root snapshots and backups, portable import/export artifacts, independent volumes, logs/metrics, directional peer grants, TCP/UDP forwarding, and durable operations and recovery. See [tool catalog](../design/MCP_TOOLS.md) for precise contracts and [status](../STATUS.md) for release identity.
 
-**Networking stays small:** owned Boxes cannot directly communicate privately by default; a single directional Box-to-Box peer allow/revoke operation supports integration testing. Native Incus TCP/UDP port forwarding exposes an owned Box service on an explicitly authorized host port. **No Caddy, website/domain publishing or custom forwarding daemon** is part of BoxWeave. Operators can independently use a reverse proxy, Cloudflare Tunnel or DNS as they wish.
+The authenticated Streamable HTTP endpoint is local by default. Embedded OAuth and local Bearer credentials are independently revocable full-management credentials for owned resources, not per-Box roles. External HTTPS and tunnels remain operator-managed. The Go implementation uses official MCP and Incus SDKs, native ownership checks and durable SQLite operation receipts.
 
-The installer verifies and uses an already configured compatible Incus daemon, with a restricted Project and reviewed native preparation. It does not provision a shared daemon, adopt unrelated resources, change foreign resources or reboot the host. The draft #191 controller is fresh-only Scoped v2: no product upgrade, rollback or adoption. Reviewed full retirement and separate completed-data purge are supported within the exact installed contract; historical Legacy upgrades apply only to their original builds.
+The reviewed installer uses a compatible initialized Incus daemon and confined Project. Compatible existing unrelated workloads need not be removed. The new clean-install forward-v2 lineage supports reviewed forward-only binary upgrades, not rollback or historical-schema migration. Reviewed retirement and separate completed-data purge are available within the installed contract.
 
-Ubuntu LTS is the initial verified host/guest baseline. Other guest Linux distributions can be supported progressively after real validation. General external identity/tenant platforms, backup/snapshot managers, idle wake, general process supervision, rich ACL/RBAC, native website publishing and full multi-host infrastructure are **not** product roadmap obligations.
+Networking stays deliberately small: private peer access is denied by default; directional grants and native port forwarding connect owned workloads. No managed website proxy, DNS, certificates, generic host administration or multi-host orchestration. See [scope](SCOPE.md) and [boundary](../decisions/PRODUCT_BOUNDARY.md).
 
-See [permanent scope](SCOPE.md), [boundary decisions](../decisions/PRODUCT_BOUNDARY.md), and [Agent development loop](DEVELOPMENT_LOOP.md).
-
-
-
-See [current status](../STATUS.md), [installation](../getting-started/MANUAL_INSTALL.md) and [acceptance](../verification/ACCEPTANCE.md).
+For users: [quick start](../getting-started/QUICK_START.md) and [usage](../getting-started/USE_BOXWEAVE.md).

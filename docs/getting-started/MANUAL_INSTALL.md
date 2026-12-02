@@ -1,6 +1,8 @@
 # Install BoxWeave
 
-Select an exact published release and verify its assets. See [current source and release status](../STATUS.md); source features are not automatically present in a release. RC13 is historical Legacy; RC14 is a published prerelease, not the schema-7 draft #191 candidate. Use the documentation and wrapper from the exact matching release or authorized candidate.
+For a new deployment, start with the [quick start](QUICK_START.md). This page is the detailed operator reference: host preparation, verified fresh installation, OAuth, and maintenance. RC19 is a published development candidate; stable v1 remains unpublished. Use the documentation, wrapper and binary from the exact matching release. See [current status](../STATUS.md).
+
+**Already running BoxWeave?** Go directly to [existing installations](#existing-installations) or [forward-only upgrade](#forward-only-controller-upgrade-new-baseline), not the fresh installer.
 
 ## 1. Prepare the Host
 
@@ -126,7 +128,8 @@ native preimage. Reviewed exceptional offline Scoped retirement has bounded cand
 sudo systemctl is-active boxweave
 sudo /usr/local/bin/boxweave install-status -project "$PROJECT"
 sudo runuser -u boxweave -- /usr/local/bin/boxweave doctor -project "$PROJECT"
-curl -sS -o /dev/null -w 'HTTP %{http_code}\n' -X POST http://127.0.0.1:18650/mcp
+curl -sS -o /dev/null -w 'HTTP %{http_code}
+' -X POST http://127.0.0.1:18650/mcp
 ```
 
 An active service and anonymous HTTP 401 establish listener/denial, not authenticated client or workload readiness. Verify installed version and commit; a doctor configuration result does not prove packet reachability, physical storage quota or every native Root path. In current v1 source, the expanded read-only Doctor and reviewed Recover are documented in the [operator guide](../process/DOCTOR_RECOVER.md).
@@ -136,8 +139,7 @@ An active service and anonymous HTTP 401 establish listener/denial, not authenti
 For temporary development and acceptance deployments, an operator-managed
 [Cloudflare Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)
 is a normal BoxWeave remote-access option, including an independently
-installed nested controller on an eligible, authorized target. The owner
-reports that the existing L0 uses this integration successfully. BoxWeave
+installed nested controller on an eligible, authorized target. BoxWeave
 uses stateless Streamable HTTP with JSON responses (`Stateless: true`,
 `JSONResponse: true`); its ordinary tool workflow does not require SSE.
 The Quick Tunnel SSE limitation is therefore not by itself a BoxWeave
@@ -223,7 +225,7 @@ shown by the matching wrapper to check freshness. It is not a full-retirement
 approval. Normal Scoped retirement uses its own full plan and confirmation.
 
 The historical stopped Legacy route is not the current Scoped contract.
-The #191 candidate has separate offline plan/full and original resume
+Current Scoped builds containing the #191 implementation have separate offline plan/full and original resume
 plan/resume actions for a stopped Scoped installation. Exact reviewed
 scope, original evidence, retained claims and native preimage are required;
 active, foreign, incomplete or unverified installations refuse. Normal
@@ -294,10 +296,30 @@ updated retirement implementation for installations containing this artifact.
 
 ### Forward-only controller upgrade (new baseline)
 
+A recovery-capable target can review a narrowly scoped forward upgrade with
+one retained pre-lifecycle UNKNOWN Create, if the original native instance,
+root volume, leases, references and lifecycle/discard journals are independently
+verified absent and the original claims remain protected. No original is
+settled, replayed or deleted during upgrade. Invoke the verified **target
+binary itself** for both plan and apply, with the usual project, source-binary,
+candidate checksum and approved review digest. The plan identifies the exact
+retained original and binds its proof; the same evidence must remain unchanged
+through fenced activation and postflight. After successful upgrade, inspect the
+original and explicitly review discard separately if it is no longer wanted.
+Other unresolved originals and unverified native effects still block.
+
+For compatible installations prepared before RC18 introduced explicit snapshot
+and backup capabilities, the forward witness recognizes the exact older
+Project preparation record without rewriting it. The live Project must
+still match the full current capability policy and all original scope,
+profile, bridge, ACL and inventory checks. Unrelated drift is not accepted.
+This observation-only compatibility does not change retirement approval.
+
+
 The new clean-install lineage is `scoped-v2-schema8-forward-v2`. Older prereleases, including the earlier unpublished forward-v1 lineage with Schema 8, are not valid upgrade sources. An existing incomplete original must be preserved, not converted or reset. No version downgrade, rollback or historical schema migration is provided. Use a reviewed root-owned regular candidate file and its independently verified SHA256. Do not use the fresh install wrapper to upgrade an existing controller.
 
 The local `boxweave upgrade-plan` command is read-only; pass the exact project, candidate path (`-source-binary`) and digest (`-expect-sha256`). Review all blockers and the printed review SHA. The matching `upgrade-apply` also requires `-upgrade-review-sha256` and `-approve-local`. The coordinator fences MCP and local writers, stops only the controller and its Root lifecycle helper, retains the active Guard and Incus, and activates the exact newer binary. Ordinary upgrades have control-plane downtime, not an intended guest restart. Review `upgrade-status -project ...` after interruption; `upgrade-resume` requires the same project, original review SHA and explicit local approval. It resumes the same forward target from the protected staged candidate. Never remove the original receipt or substitute a candidate to make progress. A blocked pre-activation original can be explicitly cancelled with `upgrade-cancel-before-activation` and the same reviewed identity only if no artifact activation has begun. No cancellation returns a replaced version to an older build.
 
 A forward review reports active native operations even if no BoxWeave original is pending. For `UPGRADE_NATIVE_OPERATIONS_ACTIVE`, inspect `sudo incus operation list --project <reviewed-project>` and the exact operation with `incus operation show`. A disconnected interactive shell may still be running. Finish the session or, only after verifying its purpose and obtaining local authority, cancel that exact native operation. Do not automatically cancel sessions or expose operation metadata, environment or WebSocket credentials. If no upgrade receipt exists, obtain a fresh plan; if an original remains in DRAINING or a later phase, preserve it and use its reviewed `upgrade-resume` only after resolving the blocker. A successful plan is an observation, not a reservation; fenced checks still refuse new activity or unverified continuity.
 
-This implementation is under candidate verification; do not infer release readiness. Unsettled originals, unstable or oversized diagnostic captures, unverified effective service overrides or changed native state can block. The current Guard dependency and ordinary upgrade availability are separate contracts. The candidate now distinguishes verified boot epochs from durable native structure. A different boot epoch can permit exact-original continuation only after independent identity, guard, ACL, Forward, ledger, external-state and expected boot-power verification. Same-boot runtime drift remains a refusal. COMPLETE reports both original and final native witnesses, so a reboot is not described as uninterrupted runtime. Actual power-interruption verification remains pending. Preserve the original receipt and seek exact local diagnosis, not a downgrade. See the [integrated candidate evidence](../development/UNIVERSAL_DEPLOYMENT_LIFECYCLE_P3.md).
+This implementation is present in the RC19 development candidate; do not infer stable release readiness. Unsettled originals, unstable or oversized diagnostic captures, unverified effective service overrides or changed native state can block. The current Guard dependency and ordinary upgrade availability are separate contracts. The candidate now distinguishes verified boot epochs from durable native structure. A different boot epoch can permit exact-original continuation only after independent identity, guard, ACL, Forward, ledger, external-state and expected boot-power verification. Same-boot runtime drift remains a refusal. COMPLETE reports both original and final native witnesses, so a reboot is not described as uninterrupted runtime. Consult the exact-source acceptance record for the scope of interruption verification. Preserve the original receipt and seek exact local diagnosis, not a downgrade. See the [integrated candidate evidence](../development/UNIVERSAL_DEPLOYMENT_LIFECYCLE_P3.md).

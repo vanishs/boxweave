@@ -13,12 +13,12 @@ Authenticated localhost Streamable HTTP MCP (operator tunnel optional)
      |
  Official Incus Go SDK --> compatible local Incus daemon
      |                         |
-     |             owned Box(es) and native ports/peer policy
+     |             owned Boxes, images, volumes and native network policy
      |                         |
      +--> agentless guest Exec and guest file APIs
 ```
 
-A separate host-local CLI manages bootstrap, token rotation/recovery, verified Incus dependency installation/upgrades and health. Root/`incus-admin` Unix socket clients are privileged, but a non-root user **only in `incus`** has native per-user Project confinement. Prefer a dedicated `incus`-only BoxWeave runtime, with local-admin-provisioned `restricted.*` capabilities and actual denial tests. `UseProject` alone is not authorization. Current v1 Schema 7 uses only Scoped Peer v2, independent UUID-derived ACLs per Box and bounded Root-local helpers. Historical Legacy artifacts require their matching version; no current Legacy fallback. No secondary management service, Caddy instance, custom proxy daemon, SSH hop or public REST/Web management exists.
+A separate host-local CLI manages bootstrap, credential issuance/revocation, installation, compatible forward-only upgrades, retirement, dependency lifecycle and diagnostics/recovery. Root/`incus-admin` Unix socket clients are privileged, but a non-root user **only in `incus`** has native per-user Project confinement. Prefer a dedicated `incus`-only BoxWeave runtime, with local-admin-provisioned `restricted.*` capabilities and actual denial tests. `UseProject` alone is not authorization. Current v1 Schema 8 uses only Scoped Peer v2, independent UUID-derived ACLs per Box and bounded Root-local helpers. Historical Legacy artifacts require their matching version; no current Legacy fallback. No secondary management service, Caddy instance, custom proxy daemon, SSH hop or public REST/Web management exists.
 
 ## Human, Agent and source-code perspectives
 
@@ -38,7 +38,7 @@ The official MCP Go SDK owns Streamable HTTP negotiation, Bearer auth middleware
 
 - One installation owns a restricted Incus Project and an identity-verified set of its own Boxes, native port mappings and minimal directional private peer grants. No foreign container/project/network adoption by default.
 - Every authenticated mutation requires a client-reusable idempotency key and returns original Tracking and async Operation ID. For `box_delete`, journal a provider-aware sequence that includes owned forward/peer cleanup and exact instance removal; retain partial effects and safe structured error evidence. SQLite stores intent before dispatch; workers reconstruct safe Go context and verify actual native post-state. UNKNOWN results are not blindly retried.
-- Native Guest Exec defaults to guest root (not host root); files use native list/read/create/conditional replace/single delete, no patch engine. Operation status includes minimal safe diagnostics.
+- Native Guest Exec defaults to guest root (not host root); files use bounded native list/search/read/exclusive create and staged transfer; unsafe conditional replace/delete remain unsupported. Owned images, root snapshots/backups, artifacts and independent volumes have separate lifecycles. Operation status includes minimal safe diagnostics.
 - One authorized management capability for independently revocable Actor credentials; no `admin/viewer` roles or application permission Scope. Full-management access is limited to this controller's exact owned Box UUIDs and Layer, including sensitive guest-root Exec and bounded reads.
 - Networking is a **fixed safety policy plus two narrow capabilities**: native TCP/UDP forward management for owned Box ports and a directional `box_peer_set` allow/revoke for owned peer tests. The controller is not a general Incus networking manager.
 - An inner BoxWeave has its own copy of the same stack. Its host is its containing Box; there is no cross-layer controller discovery or route coordination.
