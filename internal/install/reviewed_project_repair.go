@@ -21,6 +21,7 @@ type reviewedProjectRepairJournal struct {
 	Project, ReceiptID, TrackingID, ActorID, KeySHA256, ReviewSHA256 string
 	HostSHA256, GuardSHA256, IdentitySHA256, LedgerSHA256            string
 	InstalledSHA256, TagSHA256, BeforeSHA256, AfterSHA256            string
+	LedgerKeySHA256 string
 }
 
 func projectRepairJournalMatches(j reviewedProjectRepairJournal, r state.ProjectRepairRequest, receipt state.Receipt) bool {
@@ -92,7 +93,7 @@ func ApplyReviewedProjectPolicy(ctx context.Context, p Plan, r state.ProjectRepa
 		if !o.review.Repairable || o.review.ReviewSHA256 != r.ReviewSHA256 {
 			return zero, state.PreDispatchError{Class: "PROJECT_REPAIR_PREIMAGE_CHANGED_OR_BLOCKED"}
 		}
-		j = reviewedProjectRepairJournal{Schema: 1, Project: r.Layer, ReceiptID: receipt.ID, TrackingID: receipt.TrackingID, ActorID: r.ActorID, KeySHA256: nativePrepareStateDigest("project-repair-key-v1", r.Key), ReviewSHA256: r.ReviewSHA256, HostSHA256: o.hostSHA, GuardSHA256: o.guardSHA, IdentitySHA256: o.identitySHA, LedgerSHA256: o.ledgerSHA, InstalledSHA256: o.installedSHA, TagSHA256: nativePrepareStateDigest("project-policy-etag-v1", o.tag), BeforeSHA256: nativePrepareStateDigest("project-policy-config-v1", o.before), AfterSHA256: nativePrepareStateDigest("project-policy-config-v1", o.after)}
+		j = reviewedProjectRepairJournal{Schema: 1, Project: r.Layer, ReceiptID: receipt.ID, TrackingID: receipt.TrackingID, ActorID: r.ActorID, KeySHA256: nativePrepareStateDigest("project-repair-key-v1", r.Key), LedgerKeySHA256:reviewedLedgerKey(r.Key), ReviewSHA256: r.ReviewSHA256, HostSHA256: o.hostSHA, GuardSHA256: o.guardSHA, IdentitySHA256: o.identitySHA, LedgerSHA256: o.ledgerSHA, InstalledSHA256: o.installedSHA, TagSHA256: nativePrepareStateDigest("project-policy-etag-v1", o.tag), BeforeSHA256: nativePrepareStateDigest("project-policy-config-v1", o.before), AfterSHA256: nativePrepareStateDigest("project-policy-config-v1", o.after)}
 		if !projectRepairJournalMatches(j, r, receipt) {
 			return zero, state.ErrConflict
 		}
@@ -105,8 +106,8 @@ func ApplyReviewedProjectPolicy(ctx context.Context, p Plan, r state.ProjectRepa
 	} else if e != nil {
 		return zero, e
 	}
-	if !projectRepairJournalMatches(j, r, receipt) {
-		return zero, state.ErrConflict
+	if !projectRepairJournalMatches(j,r,receipt)||j.LedgerKeySHA256!=reviewedLedgerKey(r.Key){
+		return zero,state.ErrConflict
 	}
 	var dispatch string
 	de := discardJournalRead(receipt.ID, dispatchStage, &dispatch)

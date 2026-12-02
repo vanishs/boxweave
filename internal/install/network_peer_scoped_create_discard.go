@@ -145,6 +145,11 @@ func observeDiscardCreateForRequest(ctx context.Context, p Plan, id, knownUUID s
 	}
 	defer db.Close()
 	readOriginal := func(uuid string) (state.DiscardCreateOriginal, error) {
+		if local,settling:=localReviewedTarget(ctx);settling{
+			cold,ok:=db.(*state.ColdReviewedRecovery)
+			if !ok||request!=nil||local.Kind!="DISCARD_CREATE"||local.OriginalID!=id{return state.DiscardCreateOriginal{},state.ErrInvalid}
+			return cold.ReadLocalReviewedDiscardOriginal(ctx,local,r.Bridge,id,uuid)
+		}
 		if request != nil {
 			if request.Layer != r.Project || request.OriginalID != id {
 				return state.DiscardCreateOriginal{}, state.ErrInvalid
@@ -260,6 +265,7 @@ type discardCreateJournal struct {
 	Project, Bridge, HostSHA256, GuardSHA256                        string
 	OriginalID, OriginalSHA256, NativeID, UUID, Name                string
 	Reviewer, KeySHA256, ReviewSHA256, NativePresence, NativeSHA256 string
+	RecoveryID,TrackingID,LedgerKeySHA256 string
 }
 
 func discardJournalPath(id, stage string) string {
@@ -363,6 +369,7 @@ func ApplyDiscardCreate(ctx context.Context, p Plan, r state.RecoveryRequest, se
 		return zero, e
 	}
 	var request *state.RecoveryRequest
+	var admitted state.Receipt
 	var pending bool
 	if r.LocalReviewer == "" {
 		live, ok := db.(*state.Store)
@@ -375,6 +382,7 @@ func ApplyDiscardCreate(ctx context.Context, p Plan, r state.RecoveryRequest, se
 			db.Close()
 			return zero, err
 		}
+		admitted=rec
 		pending = rec.State == "DISPATCHING" || rec.State == "UNKNOWN"
 		request = &r
 	}
@@ -437,6 +445,7 @@ func ApplyDiscardCreate(ctx context.Context, p Plan, r state.RecoveryRequest, se
 		j = discardCreateJournal{Schema: 1, Project: r.Layer, Bridge: o.root.Bridge, HostSHA256: o.root.HostSHA256, GuardSHA256: o.root.GuardSHA256,
 			OriginalID: r.OriginalID, OriginalSHA256: o.original.OriginalSHA256, NativeID: o.original.Original.NativeID, UUID: o.review.UUID, Name: o.original.Original.Intent.Name,
 			Reviewer: discardReviewer(r), KeySHA256: nativePrepareStateDigest("discard-key-v1", r.Key), ReviewSHA256: r.DiscardReviewSHA256, NativePresence: o.review.NativePresence, NativeSHA256: o.nativeSHA}
+		if request!=nil{j.RecoveryID,j.TrackingID,j.LedgerKeySHA256=admitted.ID,admitted.TrackingID,reviewedLedgerKey(r.Key)}
 		if e = checkAuthority(); e != nil {
 			return zero, e
 		}
@@ -448,6 +457,9 @@ func ApplyDiscardCreate(ctx context.Context, p Plan, r state.RecoveryRequest, se
 	}
 	if !discardJournalMatches(j, r) || j.HostSHA256 != root.HostSHA256 || j.GuardSHA256 != root.GuardSHA256 || j.Bridge != root.Bridge {
 		return zero, discardBlock("DISCARD_ORIGINAL_REVIEW_OR_KEY_CHANGED")
+	}
+	if request!=nil&&(j.RecoveryID!=admitted.ID||j.TrackingID!=admitted.TrackingID||j.LedgerKeySHA256!=reviewedLedgerKey(r.Key)){
+		return zero,discardBlock("DISCARD_REVIEWED_RECEIPT_CHANGED")
 	}
 	check := func() (discardCreateEvidence, error) {
 		o, e := observeDiscardCreateForRequest(ctx, p, r.OriginalID, j.UUID, request)

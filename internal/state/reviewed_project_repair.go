@@ -57,7 +57,7 @@ func readProjectRepairReservation(ctx context.Context, tx *sql.Tx, r ProjectRepa
 		return Receipt{}, e
 	}
 	var n int
-	if e = tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM operation_resource_claims WHERE operation_id=?)+(SELECT count(*) FROM recovery_audit WHERE operation_id=?)`, rec.ID, rec.ID).Scan(&n); e != nil || n != 0 {
+	if e = tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM operation_resource_claims WHERE operation_id=?)+(SELECT count(*) FROM recovery_audit WHERE operation_id=? AND (? IN ('DISPATCHING','UNKNOWN') OR decision!='LOCAL_REVIEWED_SETTLEMENT'))`, rec.ID, rec.ID,rec.State).Scan(&n); e != nil || n != 0 {
 		return Receipt{}, ErrConflict
 	}
 	if rec.NativeOperationID != "" || rec.BoxUUID != "" || rec.Incarnation != "" {

@@ -117,7 +117,16 @@ func projectRepairPending(ctx context.Context, c incus.InstanceServer, db review
 	// The pinned Root audit connection already supplies a read-only
 	// transaction. Do not run the standalone DB file-copy collector in a
 	// process with an open SQLite source connection.
-	l, err := db.ReadRootProjectRepairLedger(ctx, r.Project, request)
+	var l state.MaintenanceLedger
+	var err error
+	local, settling:=localReviewedTarget(ctx)
+	if settling {
+		cold,ok:=db.(*state.ColdReviewedRecovery)
+		if !ok||request!=nil||local.Kind!="PROJECT_REPAIR"{return "","",state.ErrInvalid}
+		l,err=cold.ReadLocalReviewedProjectLedger(ctx,local)
+	}else{
+		l,err=db.ReadRootProjectRepairLedger(ctx,r.Project,request)
+	}
 	if err != nil || l.ForeignRows != 0 {
 		return "", "", errors.New("PROJECT_REPAIR_LEDGER_UNVERIFIED")
 	}
@@ -131,6 +140,7 @@ func projectRepairPending(ctx context.Context, c incus.InstanceServer, db review
 			return "", "", errors.New("PROJECT_REPAIR_ORIGINALS_BUSY_OR_UNPROVED")
 		}
 		readOriginal := func(uuid string) (state.DiscardCreateOriginal, error) {
+			if settling{return db.(*state.ColdReviewedRecovery).ReadLocalReviewedDiscardOriginal(ctx,local,r.Bridge,o.ID,uuid)}
 			if request != nil {
 				live, ok := db.(*state.Store)
 				if !ok {
