@@ -1,0 +1,33 @@
+package state
+
+import (
+ "context"
+ "net/netip"
+ "strings"
+ "testing"
+)
+
+func TestPR211DiscardCreateAtomicRetainsAddressHistory(t *testing.T){
+ ctx:=context.Background()
+ s,orig,in,pin:=p1CreateFixture(t,true)
+ if e:=s.Unknown(ctx,orig.ID,"VERIFYING","POSTCONDITION_UNVERIFIED");e!=nil{t.Fatal(e)}
+ tx,e:=s.db.BeginTx(ctx,nil);if e!=nil{t.Fatal(e)}
+ proof,e:=readDiscardCreateTx(ctx,tx,in.Project,in.Bridge,orig.ID,p1UUID);tx.Rollback();if e!=nil{t.Fatal(e)}
+ r:=RecoveryRequest{Layer:in.Project,OriginalID:orig.ID,LocalReviewer:"local-root",Key:"pr211-reviewed-discard-key",DiscardReviewSHA256:strings.Repeat("a",64)}
+ p:=DiscardCreateProof{Project:in.Project,Bridge:in.Bridge,OriginalID:orig.ID,OriginalSHA256:proof.OriginalSHA256,NativeID:proof.Original.NativeID,UUID:p1UUID,ReviewSHA256:r.DiscardReviewSHA256,EvidenceSHA256:strings.Repeat("b",64),AbsenceVerified:true}
+ bad:=p;bad.AbsenceVerified=false
+ if _,e=s.CommitDiscardCreate(ctx,r,bad);e==nil{t.Fatal("unverified absence accepted")}
+ bad=p;bad.OriginalSHA256=strings.Repeat("c",64)
+ if _,e=s.CommitDiscardCreate(ctx,r,bad);e==nil{t.Fatal("stale review accepted")}
+ if _,e=s.db.Exec("CREATE TRIGGER discard_abort BEFORE INSERT ON recovery_audit WHEN NEW.decision='RECOVERY_DISCARDED' BEGIN SELECT RAISE(ABORT,'fault'); END");e!=nil{t.Fatal(e)}
+ if _,e=s.CommitDiscardCreate(ctx,r,p);e==nil{t.Fatal("atomic fault not observed")}
+ p1AssertOriginal(t,s,orig.ID,"UNKNOWN",p.NativeID)
+ if _,e=s.db.Exec("DROP TRIGGER discard_abort");e!=nil{t.Fatal(e)}
+ out,e:=s.CommitDiscardCreate(ctx,r,p);if e!=nil || out.Disposition!="DISCARDED"{t.Fatal(out,e)}
+ p1AssertOriginal(t,s,orig.ID,"FAILED",p.NativeID)
+ replay,e:=s.CommitDiscardCreate(ctx,r,p);if e!=nil || !replay.Receipt.Duplicate || replay.Receipt.ID!=out.Receipt.ID{t.Fatal(replay,e)}
+ capacity,e:=s.ReadScopedIdentityCapacity(ctx,in.Project);if e!=nil || capacity.PendingCreates!=0 || capacity.DiscardedCreates!=1 || capacity.Owned!=0{t.Fatal(capacity,e)}
+ holds,e:=s.ReadScopedCreateAddressHolds(ctx,in.Project,in.Bridge);if e!=nil || !holds.IPs[netip.MustParseAddr(pin.IPv4)] || !holds.IPs[netip.MustParseAddr(pin.IPv6)] || !holds.MACs[pin.MAC]{t.Fatal(holds,e)}
+ var count int
+ if e=s.db.QueryRow("SELECT count(*) FROM owned_boxes").Scan(&count);e!=nil || count!=0{t.Fatal(count,e)}
+}

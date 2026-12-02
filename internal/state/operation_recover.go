@@ -130,6 +130,7 @@ func (s *Store) ReadRecoveryTarget(ctx context.Context, layer, id string) (Recov
 type RecoveryRequest struct {
 	Layer, ActorID, TokenID, LocalReviewer, OriginalID, Stream, Key, WorkRef, AgentRef string
 	Review                                                                             *ReviewedRecoveryBinding
+	DiscardReviewSHA256 string // Root-local discard only, never a public recovery request
 }
 type RecoveryProof struct {
 	Kind, Reason, NativeID, UUID, Fingerprint string
@@ -182,11 +183,15 @@ func recoveryAdmission(r RecoveryRequest) (Admission, error) {
 		}
 		review = r.Review.ReviewSHA256
 	}
+	if r.DiscardReviewSHA256 != "" && (r.LocalReviewer == "" || r.Stream != "" || r.Review != nil || !scopedPeerSHA(r.DiscardReviewSHA256)) {
+		return Admission{}, ErrInvalid
+	}
 	intent, _ := json.Marshal(struct {
 		Original string `json:"original_operation_id"`
 		Stream   string `json:"stream,omitempty"`
 		Review   string `json:"review_sha256,omitempty"`
-	}{r.OriginalID, r.Stream, review})
+		DiscardReview string `json:"discard_create_review_sha256,omitempty"`
+	}{r.OriginalID, r.Stream, review, r.DiscardReviewSHA256})
 	return Admission{Layer: r.Layer, ActorID: actor, TokenID: token, Key: r.Key, Action: "operation_recover", SafeIntent: intent, WorkRef: r.WorkRef, AgentRef: r.AgentRef}, nil
 }
 
@@ -226,7 +231,7 @@ func readRecoveryReplay(ctx context.Context, q credentialRowQuery, r RecoveryReq
 	if !ok || !validRecoveryDetail(d, reason) {
 		return RecoveryRecord{}, ErrState
 	}
-	if (v.State == "SUCCEEDED") != (d == "SETTLED" || d == "IDENTITY_BOUND") || (v.State != "SUCCEEDED" && v.State != "FAILED") {
+	if (v.State == "SUCCEEDED") != (d == "SETTLED" || d == "IDENTITY_BOUND" || d == "DISCARDED") || (v.State != "SUCCEEDED" && v.State != "FAILED") {
 		return RecoveryRecord{}, ErrState
 	}
 	v.Duplicate = true
@@ -249,7 +254,7 @@ func (s *Store) ReplayRecovery(ctx context.Context, r RecoveryRequest) (Recovery
 }
 func validRecoveryDetail(d, reason string) bool {
 	switch d {
-	case "SETTLED", "IDENTITY_BOUND", RecoveryApproval, RecoveryBlocked, RecoveryNotNeeded:
+	case "SETTLED", "IDENTITY_BOUND", "DISCARDED", RecoveryApproval, RecoveryBlocked, RecoveryNotNeeded:
 	default:
 		return false
 	}
@@ -276,7 +281,7 @@ func (s *Store) CommitRecovery(ctx context.Context, r RecoveryRequest, t Recover
 // CommitScopedRecovery uses the trusted installation mode for generic
 // originals as well, without changing the original or replay intent.
 func (s *Store) CommitScopedRecovery(ctx context.Context, r RecoveryRequest, t RecoveryTarget, p RecoveryProof) (RecoveryRecord, error) {
-
+	if r.DiscardReviewSHA256 != "" { return RecoveryRecord{}, ErrInvalid }
 	a, e := recoveryAdmission(r)
 	if e != nil {
 		return RecoveryRecord{}, e

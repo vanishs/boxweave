@@ -52,18 +52,21 @@ func scanRecoveryLink(row interface{ Scan(...any) error }) (RecoveryLink, bool, 
 	var in struct {
 		Original string `json:"original_operation_id"`
 		Stream   string `json:"stream,omitempty"`
+		Review string `json:"review_sha256,omitempty"`
+		DiscardReview string `json:"discard_create_review_sha256,omitempty"`
 	}
 	if json.Unmarshal([]byte(intent), &in) != nil || !validHexID(in.Original) || in.Original == v.OperationID || (in.Stream != "" && in.Stream != "stdout" && in.Stream != "stderr") {
 		return v, false, nil
 	}
 	canonical, _ := json.Marshal(in)
-	if intent != string(canonical) || (resource != "" && resource != "recovery:"+in.Original) {
+	if intent != string(canonical) || (resource != "" && resource != "recovery:"+in.Original) || (in.Review != "" && !scopedPeerSHA(in.Review)) || (in.DiscardReview != "" && (!scopedPeerSHA(in.DiscardReview) || in.Review != "" || in.Stream != "")) {
 		return v, false, nil
 	}
 	d, r, ok := strings.Cut(detail, ":")
-	if !ok || !validRecoveryDetail(d, r) || (v.State == "SUCCEEDED") != (d == "SETTLED" || d == "IDENTITY_BOUND") || (v.State != "SUCCEEDED" && v.State != "FAILED") {
+	if !ok || !validRecoveryDetail(d, r) || (v.State == "SUCCEEDED") != (d == "SETTLED" || d == "IDENTITY_BOUND" || d == "DISCARDED") || (v.State != "SUCCEEDED" && v.State != "FAILED") {
 		return v, false, nil
 	}
+	if (d == "DISCARDED") != (in.DiscardReview != "") { return v, false, nil }
 	v.OriginalID, v.Stream, v.Disposition, v.Reason = in.Original, in.Stream, d, r
 	return v, true, nil
 }
