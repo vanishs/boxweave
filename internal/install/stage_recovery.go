@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -16,22 +15,22 @@ import (
 )
 
 // StageRecoveryReview describes one narrow interrupted fresh-install prefix:
-// the original verified native setup, installed binary, all scoped unit
-// fragments and private staged manifest exist; only the final controller
-// unit is absent. No native effect is replayed and no ledger is adopted.
+// a completed, independently verified native setup and an exact local Stage
+// prefix. No native effect is replayed and no ledger is adopted.
 type StageRecoveryReview struct {
-	Project        string `json:"project"`
-	State          string `json:"state"`
-	Reason         string `json:"reason,omitempty"`
-	ReviewSHA256   string `json:"review_sha256,omitempty"`
-	HostSHA256     string `json:"host_sha256,omitempty"`
-	ManifestSHA256 string `json:"manifest_sha256,omitempty"`
-	BinarySHA256   string `json:"binary_sha256,omitempty"`
-	UnitSHA256     string `json:"unit_sha256,omitempty"`
-	NativeSHA256   string `json:"native_sha256,omitempty"`
-	FilesSHA256    string `json:"files_sha256,omitempty"`
-	Next           string `json:"next_action,omitempty"`
-	IntentSHA256   string `json:"intent_sha256,omitempty"`
+	Project          string   `json:"project"`
+	State            string   `json:"state"`
+	Reason           string   `json:"reason,omitempty"`
+	ReviewSHA256     string   `json:"review_sha256,omitempty"`
+	HostSHA256       string   `json:"host_sha256,omitempty"`
+	ManifestSHA256   string   `json:"manifest_sha256,omitempty"`
+	BinarySHA256     string   `json:"binary_sha256,omitempty"`
+	UnitSHA256       string   `json:"unit_sha256,omitempty"`
+	NativeSHA256     string   `json:"native_sha256,omitempty"`
+	FilesSHA256      string   `json:"files_sha256,omitempty"`
+	Next             string   `json:"next_action,omitempty"`
+	IntentSHA256     string   `json:"intent_sha256,omitempty"`
+	MissingArtifacts []string `json:"missing_artifacts,omitempty"`
 }
 
 type stageFileWitness struct {
@@ -177,16 +176,23 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 		return refuse("STAGE_UNEXPECTED_LOCAL_ARTIFACT")
 	}
 	st, err := os.Lstat(p.StateDir)
-	if err != nil || !st.IsDir() || st.Mode().Perm() != 0700 {
-		return refuse("STAGE_STATE_DIRECTORY_UNVERIFIED")
+	missingDir := errors.Is(err, os.ErrNotExist)
+	var entries []os.DirEntry
+	if !missingDir {
+		if err != nil || !st.IsDir() || st.Mode().Perm() != 0700 {
+			return refuse("STAGE_STATE_DIRECTORY_UNVERIFIED")
+		}
+		d, ok := st.Sys().(*syscall.Stat_t)
+		if !ok || d.Uid != uint32(uid) || d.Gid != uint32(gid) {
+			return refuse("STAGE_STATE_DIRECTORY_UNVERIFIED")
+		}
+		entries, err = os.ReadDir(p.StateDir)
+		if err != nil {
+			return refuse("STAGE_EXISTING_LEDGER_OR_STATE_UNVERIFIED")
+		}
 	}
-	d, ok := st.Sys().(*syscall.Stat_t)
-	if !ok || d.Uid != uint32(uid) || d.Gid != uint32(gid) {
-		return refuse("STAGE_STATE_DIRECTORY_UNVERIFIED")
-	}
-	entries, err := os.ReadDir(p.StateDir)
-	missingManifest := err == nil && len(entries) == 0
-	if err != nil || !missingManifest && (len(entries) != 1 || entries[0].Name() != "install-manifest.json") {
+	missingManifest := len(entries) == 0
+	if !missingManifest && (len(entries) != 1 || entries[0].Name() != "install-manifest.json") {
 		return refuse("STAGE_EXISTING_LEDGER_OR_STATE_UNVERIFIED")
 	}
 	var m Manifest
@@ -216,27 +222,69 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 		out.IntentSHA256 = w.SHA256
 		files = append(files, w)
 	}
-	_, exe, err := stageFile(p.BinaryPath, 0, 0755, 128<<20)
-	if err != nil || exe.GID != 0 || exe.SHA256 != m.BinarySHA256 {
-		return refuse("STAGE_BINARY_UNVERIFIED")
+	missingBinary := stageRecoveryAbsent(p.BinaryPath)
+	if missingDir && !missingBinary || missingBinary && !missingManifest {
+		return refuse("STAGE_LOCAL_PREFIX_CONFLICT")
 	}
-	b, err := verifiedSourceBuild(p, p.BinaryPath)
-	if err != nil || b.Version != m.Version || b.Commit != m.BuildCommit || b.ForwardBaseline != ForwardBaseline || b.StateSchema != ForwardStateSchema {
-		return refuse("STAGE_BINARY_BUILD_UNVERIFIED")
+	var exe stageFileWitness
+	if missingDir {
+		out.MissingArtifacts = append(out.MissingArtifacts, "state_directory")
 	}
-	files = append(files, exe)
-	for _, u := range []struct{ path, body string }{{scopedGuardUnitPath, scopedGuardUnitText}, {scopedLifecycleUnitPath, scopedLifecycleUnitText}, {scopedIncusDropIn, scopedIncusDropInText}} {
+	if missingBinary {
+		out.MissingArtifacts = append(out.MissingArtifacts, "binary")
+		// Source may be supplied only to reproduce the original immutable
+		// candidate, never to adopt another build or to run a root probe.
+		if p.SourceBinary != "" {
+			candidate, w, e := stageRecoverySource(p, m)
+			if e != nil || candidate.Build.Version != m.Version || candidate.Build.Commit != m.BuildCommit || candidate.Build.ForwardBaseline != ForwardBaseline || candidate.Build.StateSchema != ForwardStateSchema {
+				return refuse("STAGE_ORIGINAL_CANDIDATE_UNVERIFIED")
+			}
+			files = append(files, w)
+		}
+
+	} else {
+		_, w, e := stageFile(p.BinaryPath, 0, 0755, 128<<20)
+		if e != nil || w.GID != 0 || w.SHA256 != m.BinarySHA256 {
+			return refuse("STAGE_BINARY_UNVERIFIED")
+		}
+		exe = w
+		b, e := verifiedSourceBuild(p, p.BinaryPath)
+		if e != nil || b.Version != m.Version || b.Commit != m.BuildCommit || b.ForwardBaseline != ForwardBaseline || b.StateSchema != ForwardStateSchema {
+			return refuse("STAGE_BINARY_BUILD_UNVERIFIED")
+		}
+		files = append(files, exe)
+	}
+	missingPaths := []string{}
+	for _, u := range stageScopedArtifacts() {
+		if stageRecoveryAbsent(u.path) {
+			if !missingManifest || out.IntentSHA256 == "" {
+				return refuse("STAGE_SCOPED_UNIT_UNVERIFIED")
+			}
+			out.MissingArtifacts = append(out.MissingArtifacts, u.key)
+			missingPaths = append(missingPaths, u.path)
+			continue
+		}
+		if len(out.MissingArtifacts) != 0 {
+			return refuse("STAGE_LOCAL_PREFIX_CONFLICT")
+		}
 		raw, w, e := stageFile(u.path, 0, 0644, 65536)
 		if e != nil || w.GID != 0 || string(raw) != u.body {
 			return refuse("STAGE_SCOPED_UNIT_UNVERIFIED")
 		}
 		files = append(files, w)
 	}
+	early := len(out.MissingArtifacts) != 0
+	if missingManifest {
+		out.MissingArtifacts = append(out.MissingArtifacts, "manifest")
+	}
 	missing := stageRecoveryAbsent(p.UnitPath)
 	if missingManifest && !missing {
 		return refuse("STAGE_UNEXPECTED_CONTROLLER_UNIT")
 	}
-	if !missing {
+	if missing {
+		out.MissingArtifacts = append(out.MissingArtifacts, "controller_unit")
+		missingPaths = append(missingPaths, p.UnitPath)
+	} else {
 		raw, w, e := stageFile(p.UnitPath, 0, 0644, 65536)
 		if e != nil || w.GID != 0 || string(raw) != unit(p) {
 			return refuse("STAGE_CONTROLLER_UNIT_CONFLICT")
@@ -244,8 +292,18 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 		files = append(files, w)
 	}
 	if !stageRecoveryInactive(ctx, serviceName, missing) ||
-		!stageRecoveryInactive(ctx, scopedGuardUnitName, false) || !stageRecoveryInactive(ctx, scopedLifecycleUnitName, false) {
+		!stageRecoveryInactive(ctx, scopedGuardUnitName, stageRecoveryAbsent(scopedGuardUnitPath)) ||
+		!stageRecoveryInactive(ctx, scopedLifecycleUnitName, stageRecoveryAbsent(scopedLifecycleUnitPath)) {
 		return refuse("STAGE_RUNTIME_NOT_PROVEN_INACTIVE")
+	}
+	for _, path := range []string{p.StateDir, p.BinaryPath, p.UnitPath, scopedGuardUnitPath, scopedLifecycleUnitPath, scopedIncusDropIn} {
+		parent := filepath.Dir(path)
+		if path == scopedIncusDropIn && stageRecoveryAbsent(parent) {
+			parent = filepath.Dir(parent)
+		}
+		if stageTrustedRootDirectory(parent) != nil {
+			return refuse("STAGE_ARTIFACT_PARENT_UNVERIFIED")
+		}
 	}
 	host, err := migrationHostDigest()
 	if err != nil {
@@ -262,10 +320,19 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 			return refuse("STAGE_EVIDENCE_CHANGED")
 		}
 	}
-	entries, err = os.ReadDir(p.StateDir)
-	again, statErr := os.Lstat(p.StateDir)
-	if err != nil || statErr != nil || !os.SameFile(st, again) || (missingManifest && len(entries) != 0 || !missingManifest && (len(entries) != 1 || entries[0].Name() != "install-manifest.json")) ||
-		missing && !stageRecoveryAbsent(p.UnitPath) || !stageRecoveryInactive(ctx, serviceName, missing) || ctx.Err() != nil {
+	if missingDir {
+		if !stageRecoveryAbsent(p.StateDir) {
+			return refuse("STAGE_EVIDENCE_CHANGED")
+		}
+	} else {
+		entries, err = os.ReadDir(p.StateDir)
+		again, statErr := os.Lstat(p.StateDir)
+		if err != nil || statErr != nil || !os.SameFile(st, again) || (missingManifest && len(entries) != 0 || !missingManifest && (len(entries) != 1 || entries[0].Name() != "install-manifest.json")) {
+			return refuse("STAGE_EVIDENCE_CHANGED")
+		}
+	}
+	if missingBinary && !stageRecoveryAbsent(p.BinaryPath) || !stageRecoveryAbsent(missingPaths...) ||
+		!stageRecoveryInactive(ctx, serviceName, missing) || ctx.Err() != nil {
 		return refuse("STAGE_EVIDENCE_CHANGED")
 	}
 	out.HostSHA256 = host
@@ -277,10 +344,20 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 		}
 		out.ManifestSHA256 = diagnosticHash(raw)
 	}
-	out.BinarySHA256 = exe.SHA256
+	out.BinarySHA256 = m.BinarySHA256
 	out.UnitSHA256 = m.UnitSHA256
 	out.NativeSHA256 = digest
-	out.FilesSHA256 = nativePrepareStateDigest("stage-recovery-files-v1", files)
+	// Bind the exact existing directory inode as well as its contents.
+	var directory any
+	if !missingDir {
+		own := st.Sys().(*syscall.Stat_t)
+		directory = []uint64{uint64(own.Dev), own.Ino, uint64(own.Uid), uint64(own.Gid), uint64(st.Mode().Perm())}
+	}
+	out.FilesSHA256 = nativePrepareStateDigest("stage-recovery-files-v2", files, directory)
+	if missingBinary && p.SourceBinary == "" {
+		out.Next = "PROVIDE_ORIGINAL_INSTALL_CANDIDATE"
+		return refuse("STAGE_ORIGINAL_CANDIDATE_REQUIRED")
+	}
 	if !missing {
 		out.State = "STAGED"
 		out.Next = "INSTALL_ACTIVATE"
@@ -291,6 +368,9 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 	if missingManifest {
 		out.Next = "RESTORE_EXACT_MISSING_MANIFEST_AND_CONTROLLER_UNIT"
 	}
+	if early {
+		out.Next = "RESTORE_EXACT_MISSING_STAGE_PREFIX"
+	}
 	out.ReviewSHA256 = nativePrepareStateDigest("stage-recovery-review-v1", out)
 	return out
 }
@@ -298,15 +378,12 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 // Publish one fixed unit atomically, without replacing any existing path.
 // No service activation or native mutation is bundled into this action.
 func stageRecoveryPublish(path string, body []byte) error {
+	return stageRecoveryPublishMode(path, body, 0644)
+}
+func stageRecoveryPublishMode(path string, body []byte, mode os.FileMode) error {
 	parent := filepath.Dir(path)
-	physical, e := filepath.EvalSymlinks(parent)
-	st, err := os.Lstat(parent)
-	if e != nil || physical != parent || err != nil || !st.IsDir() || st.Mode().Perm()&0022 != 0 {
-		return errors.New("STAGE_UNIT_DIRECTORY_UNVERIFIED")
-	}
-	own, ok := st.Sys().(*syscall.Stat_t)
-	if !ok || own.Uid != 0 {
-		return errors.New("STAGE_UNIT_DIRECTORY_UNVERIFIED")
+	if err := stageTrustedRootDirectory(parent); err != nil {
+		return err
 	}
 	f, err := os.CreateTemp(parent, ".boxweave-stage-recovery-")
 	if err != nil {
@@ -315,7 +392,7 @@ func stageRecoveryPublish(path string, body []byte) error {
 	tmp := f.Name()
 	defer os.Remove(tmp)
 	if err = f.Chown(0, 0); err == nil {
-		err = f.Chmod(0644)
+		err = f.Chmod(mode)
 	}
 	if err == nil {
 		_, err = f.Write(body)
@@ -351,40 +428,22 @@ func ApplyStageRecovery(ctx context.Context, p Plan, review string, approved boo
 	if r.State != "REVIEW_READY" || r.ReviewSHA256 != review {
 		return r, errors.New("STAGE_REVIEW_CHANGED_OR_BLOCKED")
 	}
-	if r.Next == "RESTORE_EXACT_MISSING_MANIFEST_AND_CONTROLLER_UNIT" {
-		origin, _, err := nativePeerFreshVerifiedPlan()
-		if err != nil {
+	original := r
+	for len(r.MissingArtifacts) > 0 {
+		step := r.MissingArtifacts[0]
+		if err := stageRecoverOne(p, r, step); err != nil {
 			return r, err
 		}
-		i, w, err := readFreshStageIntent(p, origin)
-		if err != nil || w.SHA256 != r.IntentSHA256 {
-			return r, errors.New("STAGE_ORIGINAL_INSTALL_INTENT_CHANGED")
+		after := ReviewStageRecovery(ctx, p)
+		if (after.State != "STAGED" && after.State != "REVIEW_READY") || after.ManifestSHA256 != original.ManifestSHA256 ||
+			after.BinarySHA256 != original.BinarySHA256 || after.NativeSHA256 != original.NativeSHA256 || after.UnitSHA256 != original.UnitSHA256 ||
+			after.IntentSHA256 != original.IntentSHA256 || !reflect.DeepEqual(after.MissingArtifacts, r.MissingArtifacts[1:]) && !(len(after.MissingArtifacts) == 0 && len(r.MissingArtifacts) == 1) {
+			return after, errors.New("STAGE_PREFIX_POSTCONDITION_UNVERIFIED")
 		}
-		uid, gid, err := ServiceIdentity(p)
-		if err != nil {
-			return r, err
-		}
-		if err = stageRecoverManifest(p, i.Manifest, uid, gid); err != nil {
-			return r, err
-		}
-		// New durable checkpoint: re-review exact installed manifest before
-		// publishing the final unit. A lost response can use the same leaf.
-		next := ReviewStageRecovery(ctx, p)
-		if next.State != "REVIEW_READY" || next.Next != "RESTORE_EXACT_MISSING_CONTROLLER_UNIT" ||
-			next.ManifestSHA256 != r.ManifestSHA256 || next.IntentSHA256 != r.IntentSHA256 ||
-			next.NativeSHA256 != r.NativeSHA256 || next.BinarySHA256 != r.BinarySHA256 {
-			return next, errors.New("STAGE_MANIFEST_POSTCONDITION_UNVERIFIED")
-		}
+		r = after
 	}
-	if err := stageRecoveryPublish(p.UnitPath, []byte(unit(p))); err != nil {
-		return r, fmt.Errorf("STAGE_UNIT_PUBLICATION_UNVERIFIED: %w", err)
+	if r.State != "STAGED" {
+		return r, errors.New("STAGE_POSTCONDITION_UNVERIFIED")
 	}
-	// A lost response is resolved by a new read-only plan, which reports
-	// STAGED, not a second publication. Activation remains separate.
-	after := ReviewStageRecovery(ctx, p)
-	if after.State != "STAGED" || after.ManifestSHA256 != r.ManifestSHA256 ||
-		after.BinarySHA256 != r.BinarySHA256 || after.NativeSHA256 != r.NativeSHA256 || after.UnitSHA256 != r.UnitSHA256 {
-		return after, errors.New("STAGE_POSTCONDITION_UNVERIFIED")
-	}
-	return after, nil
+	return r, nil
 }

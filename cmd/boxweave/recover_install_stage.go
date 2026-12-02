@@ -17,8 +17,9 @@ func recoverInstallStageCLI(args []string) error {
 	selected := f.Bool("install-stage", false, "review interrupted fresh local Stage")
 	plan := f.Bool("plan", false, "read-only review")
 	guided := f.Bool("guided", false, "review and approve exact missing Stage artifacts")
-	apply := f.Bool("apply", false, "publish only the reviewed missing unit")
+	apply := f.Bool("apply", false, "publish only the reviewed missing Stage artifacts")
 	project := f.String("project", "", "exact dedicated Project")
+	source := f.String("source-binary", "", "absolute path to original exact candidate when installed binary is absent")
 	confirm := f.String("confirm-review-sha256", "", "exact review digest")
 	approved := f.Bool("approve-local", false, "explicit root-local approval")
 	if err := f.Parse(args); err != nil {
@@ -32,6 +33,7 @@ func recoverInstallStageCLI(args []string) error {
 		return err
 	}
 	p := doctorInstallPlan(a)
+	p.SourceBinary = *source
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	if *plan || *guided {

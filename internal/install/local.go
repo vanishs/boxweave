@@ -259,7 +259,7 @@ func Stage(p Plan, approve bool) (Manifest, error) {
 func stageWithControllerUnit(p Plan, approve bool, writeUnit func(string, []byte, os.FileMode) error) (Manifest, error) {
 	return stageWithWriters(p, approve, writeUnit, atomicWrite)
 }
-func stageWithWriters(p Plan, approve bool, writeUnit, writeManifestFile func(string, []byte, os.FileMode) error) (Manifest, error) {
+func stageWithWriters(p Plan, approve bool, writeUnit, writeManifestFile func(string, []byte, os.FileMode) error, beforeLocal ...func() error) (Manifest, error) {
 	if !approve || os.Geteuid() != 0 {
 		return Manifest{}, errors.New("local root approval required")
 	}
@@ -328,6 +328,11 @@ func stageWithWriters(p Plan, approve bool, writeUnit, writeManifestFile func(st
 		return Manifest{}, err
 	}
 	fmt.Fprintln(os.Stderr, "Fresh install: external Forward policy defaults to all; explicit external binds may expose public interfaces. Default bind is loopback; native Project authorization is unchanged.")
+	if len(beforeLocal) == 1 {
+		if err = beforeLocal[0](); err != nil {
+			return m, err
+		}
+	}
 	if err = os.MkdirAll(p.StateDir, 0700); err != nil {
 		return Manifest{}, err
 	}

@@ -191,10 +191,17 @@ func collectDoctor(ctx context.Context, a doctorArgs) (control.HostStatus, diagn
 		case "STAGED":
 			report.Installation.LifecyclePhase = "STAGED_ACTIVATION_PENDING"
 			report.Installation.Reason = "INSTALL_ACTIVATION_PENDING"
+		case "BLOCKED":
+			if stage.Next == "PROVIDE_ORIGINAL_INSTALL_CANDIDATE" {
+				report.Installation.LifecyclePhase = "STAGE_ORIGINAL_CANDIDATE_REQUIRED"
+			}
 		case "REVIEW_READY":
 			report.Installation.LifecyclePhase = "STAGE_CONTROLLER_UNIT_MISSING"
 			if stage.Next == "RESTORE_EXACT_MISSING_MANIFEST_AND_CONTROLLER_UNIT" {
 				report.Installation.LifecyclePhase = "STAGE_MANIFEST_AND_UNIT_MISSING"
+			}
+			if stage.Next == "RESTORE_EXACT_MISSING_STAGE_PREFIX" {
+				report.Installation.LifecyclePhase = "STAGE_LOCAL_PREFIX_INCOMPLETE"
 			}
 			report.Installation.Reason = "INSTALL_STAGE_RECOVERY_AVAILABLE"
 		}
