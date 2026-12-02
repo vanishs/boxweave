@@ -9,6 +9,8 @@ import fcntl
 import hashlib
 import json
 import os
+import pty
+from contextlib import contextmanager
 from pathlib import Path
 import pwd
 import socket
@@ -39,6 +41,54 @@ def cli(command, project, *args, success=True):
         return json.loads(p.stdout)
     assert p.returncode != 0, (command, p.stdout)
     return p.stderr
+
+
+@contextmanager
+def held_native_shell(project, name):
+    """A real, bounded interactive Exec outside BoxWeave's operation ledger."""
+    def active():
+        rows = json.loads(run("incus", "operation", "list", "--project", project, "--format", "json"))
+        return {v["id"] for v in rows if v["class"] == "websocket" and v["status_code"] == 103}
+
+    before = active()
+    master, slave = pty.openpty()
+    try:
+        p = subprocess.Popen(["incus", "exec", "--project", project, name, "--mode=interactive",
+                              "--", "/bin/sh", "-c", "read -r line"],
+                             stdin=slave, stdout=slave, stderr=slave)
+    finally:
+        os.close(slave)
+    try:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            assert p.poll() is None, "interactive fixture exited before native admission"
+            new = active() - before
+            if len(new) == 1:
+                operation = next(iter(new))
+                break
+            time.sleep(0.1)
+        else:
+            raise AssertionError("interactive fixture was not observed")
+        yield lambda: p.poll() is None and operation in active()
+        assert p.poll() is None and operation in active(), "upgrade canceled the interactive fixture"
+    finally:
+        # Close only our own session naturally; never cancel arbitrary native operations.
+        try:
+            if p.poll() is None:
+                os.write(master, b"exit\n")
+                p.wait(timeout=10)
+        finally:
+            os.close(master)
+            if p.poll() is None:
+                p.terminate()
+                p.wait(timeout=10)
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if operation not in active():
+            break
+        time.sleep(0.1)
+    else:
+        raise AssertionError("interactive fixture did not finish")
 
 
 def exact_native(project, ids):
@@ -133,6 +183,51 @@ def main(project, source, first, candidate, target_sha):
             "-source-binary", str(new), "-expect-sha256", target_sha, "-upgrade-review-sha256", stale,
             "-approve-local", success=False)
         assert not FENCE.exists() and not STAGED.exists()
+        plan_args = ["-source-binary", str(new), "-expect-sha256", target_sha]
+        apply_args = [*plan_args, "-upgrade-review-sha256", review, "-approve-local"]
+        resume = ["-upgrade-review-sha256", review, "-approve-local"]
+        with held_native_shell(project, "scoped-retirement-live") as shell_alive:
+            blocked = subprocess.run([BIN, "upgrade-plan", "-project", project, *plan_args],
+                                     capture_output=True, text=True, timeout=320)
+            assert blocked.returncode != 0, blocked.stdout
+            observation = json.loads(blocked.stdout)
+            assert not observation["ready"] and observation["pending_originals"] == 0, observation
+            assert observation["review_sha256"] == review
+            assert any("UPGRADE_NATIVE_OPERATIONS_ACTIVE: count=1" in x for x in observation["blockers"]), observation
+            refusal = cli("upgrade-apply", project, *apply_args, success=False)
+            assert "UPGRADE_NATIVE_OPERATIONS_ACTIVE: count=1" in refusal, refusal
+            assert not FENCE.exists() and not STAGED.exists() and shell_alive()
+            assert pid("boxweave.service") == controller_pid and pid("incus.service") == incus_pid
+        print("P210_FORWARD_NATIVE_PREFLIGHT=PASS", flush=True)
+
+        # Hold the separate request byte lock so that a new native session
+        # starts after the apply review and receipt, but before its first
+        # fenced witness. POSIX locks conflict with the coordinator's OFD lock.
+        with GATE.open("rb") as lock:
+            fcntl.lockf(lock, fcntl.LOCK_SH, 1, 0, os.SEEK_SET)
+            p = subprocess.Popen([BIN, "upgrade-apply", "-project", project, *apply_args],
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            try:
+                deadline = time.monotonic() + 20
+                while not FENCE.exists() and time.monotonic() < deadline:
+                    assert p.poll() is None, "apply exited before the original was created"
+                    time.sleep(0.05)
+                assert FENCE.exists(), "apply receipt was not observed"
+                original_receipt = cli("upgrade-status", project)
+                assert original_receipt["phase"] == "DRAINING" and "native_before" not in original_receipt
+                with held_native_shell(project, "scoped-retirement-live") as shell_alive:
+                    fcntl.lockf(lock, fcntl.LOCK_UN, 1, 0, os.SEEK_SET)
+                    _, stderr = p.communicate(timeout=90)
+                    assert p.returncode != 0 and "UPGRADE_NATIVE_OPERATIONS_ACTIVE: count=1" in stderr, stderr
+                    assert cli("upgrade-status", project) == original_receipt and shell_alive()
+                    assert hashlib.sha256(Path(BIN).read_bytes()).hexdigest() == first
+                    assert pid("boxweave.service") == controller_pid and pid("incus.service") == incus_pid
+            finally:
+                if p.poll() is None:
+                    p.terminate()
+                    p.communicate(timeout=15)
+        assert cli("upgrade-status", project) == original_receipt
+        print("P210_FORWARD_NATIVE_LATE_BLOCKER=PASS", flush=True)
         stop = threading.Event()
         checks = []
 
@@ -151,9 +246,7 @@ def main(project, source, first, candidate, target_sha):
             # preactivation interruption. Never fake a receipt or native effect.
             with GATE.open("rb") as lock:
                 fcntl.flock(lock, fcntl.LOCK_SH)
-                p = subprocess.Popen([BIN, "upgrade-apply", "-project", project, "-source-binary",
-                                      str(new), "-expect-sha256", target_sha, "-upgrade-review-sha256",
-                                      review, "-approve-local"], stdout=subprocess.PIPE,
+                p = subprocess.Popen([BIN, "upgrade-resume", "-project", project, *resume], stdout=subprocess.PIPE,
                                      stderr=subprocess.PIPE, text=True)
                 try:
                     deadline = time.monotonic() + 100
@@ -180,7 +273,6 @@ def main(project, source, first, candidate, target_sha):
                 assert hashlib.sha256(Path(BIN).read_bytes()).hexdigest() == first
                 assert exact_native(project, ids) == native
                 print("P2_FORWARD_PREACTIVATION_INTERRUPTION=PASS", flush=True)
-            resume = ["-upgrade-review-sha256", review, "-approve-local"]
             # Cut the same original again, this time after the exact target
             # binary and manifest have been activated, before final admission.
             p = subprocess.Popen([BIN, "upgrade-resume", "-project", project, *resume],
