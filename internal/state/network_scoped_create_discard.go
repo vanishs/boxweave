@@ -96,7 +96,7 @@ func (s *Store) ReadRootDiscardCreate(ctx context.Context, project, bridge, id, 
 // recovery receipt/audit settle in one SQLite transaction.
 func (s *Store) CommitDiscardCreate(ctx context.Context, r RecoveryRequest, p DiscardCreateProof) (RecoveryRecord, error) {
 	var zero RecoveryRecord
-	if r.LocalReviewer == "" || r.DiscardReviewSHA256 == "" || r.DiscardReviewSHA256 != p.ReviewSHA256 || r.Layer != p.Project || r.OriginalID != p.OriginalID ||
+	if r.DiscardReviewSHA256 == "" || r.DiscardReviewSHA256 != p.ReviewSHA256 || r.Layer != p.Project || r.OriginalID != p.OriginalID ||
 		!p.AbsenceVerified || !scopedPeerSHA(p.OriginalSHA256) || !scopedPeerSHA(p.EvidenceSHA256) || p.NativeID == "" || (p.UUID != "" && !validActivityBoxID(p.UUID)) {
 		return zero, ErrInvalid
 	}
@@ -109,6 +109,9 @@ func (s *Store) CommitDiscardCreate(ctx context.Context, r RecoveryRequest, p Di
 		return zero, e
 	}
 	defer tx.Rollback()
+	if e = recoveryAuthorized(ctx, tx, r, a); e != nil {
+		return zero, e
+	}
 	if prior, e := readRecoveryReplay(ctx, tx, r, a); e == nil {
 		return prior, tx.Commit()
 	} else if !errors.Is(e, ErrNotFound) {
@@ -165,7 +168,7 @@ func (s *Store) CommitDiscardCreate(ctx context.Context, r RecoveryRequest, p Di
 }
 
 func ValidateDiscardCreateRequest(r RecoveryRequest) error {
-	if r.LocalReviewer == "" || r.DiscardReviewSHA256 == "" {
+	if r.DiscardReviewSHA256 == "" {
 		return ErrInvalid
 	}
 	_, err := recoveryAdmission(r)

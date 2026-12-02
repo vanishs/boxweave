@@ -130,7 +130,7 @@ func (s *Store) ReadRecoveryTarget(ctx context.Context, layer, id string) (Recov
 type RecoveryRequest struct {
 	Layer, ActorID, TokenID, LocalReviewer, OriginalID, Stream, Key, WorkRef, AgentRef string
 	Review                                                                             *ReviewedRecoveryBinding
-	DiscardReviewSHA256                                                                string // Root-local discard only, never a public recovery request
+	DiscardReviewSHA256                                                                string // Explicit reviewed discard; never ordinary reconcile
 }
 type RecoveryProof struct {
 	Kind, Reason, NativeID, UUID, Fingerprint string
@@ -183,7 +183,7 @@ func recoveryAdmission(r RecoveryRequest) (Admission, error) {
 		}
 		review = r.Review.ReviewSHA256
 	}
-	if r.DiscardReviewSHA256 != "" && (r.LocalReviewer == "" || r.Stream != "" || r.Review != nil || !scopedPeerSHA(r.DiscardReviewSHA256)) {
+	if r.DiscardReviewSHA256 != "" && (r.Stream != "" || r.Review != nil || !scopedPeerSHA(r.DiscardReviewSHA256)) {
 		return Admission{}, ErrInvalid
 	}
 	intent, _ := json.Marshal(struct {
