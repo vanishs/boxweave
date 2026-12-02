@@ -96,3 +96,7 @@ After the C7 acceptance, the owner authorized the focused P3/P6/P7/P9 performanc
 ## Follow-up transfer increment (C9)
 
 See [C9 implementation, measured larger file transfers and recovery](MCP_CAPABILITY_COMPOSITION_C9.md). Implemented scope passes on the exact installed candidate; final-head CI and merge remain separate. No new Tool or Schema change.
+
+## Follow-up same-call field exposure and efficiency (C11)
+
+The owner requested four implementation steps to close the 37-tool audit findings without expanding the Tool catalog. See [C11 plan and progress](MCP_CAPABILITY_COMPOSITION_C11.md). C10 local acceptance and its publication blocker are separately recorded in [C10](MCP_CAPABILITY_COMPOSITION_C10.md).
