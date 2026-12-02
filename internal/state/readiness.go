@@ -146,9 +146,9 @@ func (s *Store) admitReadinessTx(ctx context.Context, tx *sql.Tx, a Admission, k
 	return r, nil
 }
 
-// ClaimReadiness acquires a short native fence only after observation checks
-// pass. Conservatively defer while any ordinary Project operation is active.
-// All other admission paths already respect DISPATCHING/VERIFYING/UNKNOWN.
+// ClaimReadiness acquires a native dispatch fence only for the fixed Exec
+// probe. A pure observation completes directly from OBSERVING, with its
+// own transactional identity, authority and conflict checks.
 func (s *Store) ClaimReadiness(ctx context.Context, id string) error {
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
@@ -156,12 +156,17 @@ func (s *Store) ClaimReadiness(ctx context.Context, id string) error {
 	}
 	defer tx.Rollback()
 	var layer, uuid, inc, resource, actor, token, status string
-	e = tx.QueryRowContext(ctx, "SELECT layer,box_uuid,incarnation,resource_key,actor_id,token_id,state FROM operations WHERE id=? AND action=?", id, ReadinessAction).Scan(&layer, &uuid, &inc, &resource, &actor, &token, &status)
+	var raw []byte
+	e = tx.QueryRowContext(ctx, "SELECT layer,box_uuid,incarnation,resource_key,actor_id,token_id,state,safe_intent FROM operations WHERE id=? AND action=?", id, ReadinessAction).Scan(&layer, &uuid, &inc, &resource, &actor, &token, &status, &raw)
 	if e != nil {
 		return e
 	}
 	if status != "OBSERVING" {
 		return ErrState
+	}
+	var intent ReadinessIntent
+	if json.Unmarshal(raw, &intent) != nil || intent.BoxID != uuid || !slices.Contains(intent.Checks, "exec") {
+		return ErrInvalid
 	}
 	active, e := activeCredentialForActor(ctx, tx, actor, token)
 	if e != nil {
@@ -215,6 +220,44 @@ func (s *Store) ReadinessAddressAllowed(ctx context.Context, project, uuid, inc,
 	return n == 0, e
 }
 
+// Read-only readiness consumes a point-in-time native observation, not a
+// native mutation. This first proven independence case is an ordinary
+// current-schema Create for a different name and disjoint reservations.
+// Keep other conflicts (including Project-wide peer/delete effects) until
+// their actual scope is independently established.
+func readOnlyReadinessBlocker(ctx context.Context, tx *sql.Tx, layer, id, uuid, inc, resource string) error {
+	return admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o
+ WHERE o.layer=? AND o.id<>? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')
+ AND (o.action='box_peer_set' OR NOT EXISTS(SELECT 1 FROM recovery_audit r WHERE r.operation_id=o.id AND r.decision='RELEASED'))
+ AND NOT CASE WHEN o.action='box_create' AND o.box_uuid='' AND o.incarnation='' AND json_valid(o.safe_intent)
+ THEN coalesce(
+   json_extract(o.safe_intent,'$.schema')=2
+   AND json_extract(o.safe_intent,'$.project')=o.layer
+   AND json_type(o.safe_intent,'$.name')='text'
+   AND json_extract(o.safe_intent,'$.name')!=''
+   AND json_type(o.safe_intent,'$.bridge')='text'
+   AND json_extract(o.safe_intent,'$.bridge')!=''
+   AND o.resource_key='box:'||json_extract(o.safe_intent,'$.name')
+   AND o.resource_key<>?
+   AND coalesce(json_extract(o.safe_intent,'$.image_id'),'')=''
+   AND coalesce(json_extract(o.safe_intent,'$.clone_source_id'),'')=''
+   AND coalesce(json_extract(o.safe_intent,'$.clone_source_name'),'')=''
+   AND coalesce(json_extract(o.safe_intent,'$.clone_snapshot_id'),'')=''
+   AND coalesce(json_extract(o.safe_intent,'$.import_artifact_id'),'')=''
+   AND EXISTS (SELECT 1 FROM operation_resource_claims c WHERE c.operation_id=o.id AND c.layer=o.layer AND c.resource_key=o.resource_key)
+   AND NOT EXISTS (SELECT 1 FROM operation_resource_claims c WHERE c.operation_id=o.id
+       AND (c.layer<>o.layer OR c.resource_key=?
+         OR (c.resource_key<>o.resource_key AND
+             substr(c.resource_key,1,length('create-pin:'||json_extract(o.safe_intent,'$.bridge')||':'))<>
+             'create-pin:'||json_extract(o.safe_intent,'$.bridge')||':')))
+   AND NOT EXISTS (SELECT 1 FROM operation_resource_claims c
+       JOIN network_bindings b ON b.project=o.layer AND b.box_uuid=? AND b.incarnation=?
+       WHERE c.operation_id=o.id AND c.resource_key IN
+       ('create-pin:'||b.bridge||':v4:'||b.ipv4,'create-pin:'||b.bridge||':v6:'||b.ipv6,
+        'create-pin:'||b.bridge||':mac:'||b.mac,'create-pin:'||b.bridge||':acl:'||b.acl)),
+   0) ELSE 0 END`, layer, id, resource, resource, uuid, inc)
+}
+
 // SaveReadiness atomically persists the bounded sample and state; an old
 // worker cannot overwrite a cancellation, restart verdict or newer original.
 func (s *Store) SaveReadiness(ctx context.Context, id, from, to, reason string, sample ReadinessSample) error {
@@ -228,7 +271,7 @@ func (s *Store) SaveReadiness(ctx context.Context, id, from, to, reason string, 
 	default:
 		return ErrInvalid
 	}
-	if to == "SUCCEEDED" && (from == "OBSERVING" || !sample.AllReady() || sample.CheckedAt == 0) {
+	if to == "SUCCEEDED" && (!sample.AllReady() || sample.CheckedAt == 0 || sample.BlockingOperationID != "" || sample.BlockingOperationState != "") {
 		return ErrInvalid
 	}
 	if len(reason) > 120 {
@@ -245,10 +288,10 @@ func (s *Store) SaveReadiness(ctx context.Context, id, from, to, reason string, 
 	defer tx.Rollback()
 	now := time.Now().UnixNano()
 	if to == "SUCCEEDED" {
-		var actor, token, layer, uuid, inc, resource string
+		var actor, token, layer, uuid, inc, resource, nativeID string
 		var intentBytes []byte
 		var started int64
-		if e = tx.QueryRowContext(ctx, "SELECT actor_id,token_id,layer,box_uuid,incarnation,resource_key,safe_intent,created_at FROM operations WHERE id=? AND action=? AND state=?", id, ReadinessAction, from).Scan(&actor, &token, &layer, &uuid, &inc, &resource, &intentBytes, &started); e != nil {
+		if e = tx.QueryRowContext(ctx, "SELECT actor_id,token_id,layer,box_uuid,incarnation,resource_key,safe_intent,created_at,native_operation_id FROM operations WHERE id=? AND action=? AND state=?", id, ReadinessAction, from).Scan(&actor, &token, &layer, &uuid, &inc, &resource, &intentBytes, &started, &nativeID); e != nil {
 			return e
 		}
 		var intent ReadinessIntent
@@ -278,8 +321,19 @@ func (s *Store) SaveReadiness(ctx context.Context, id, from, to, reason string, 
 				return ErrInvalid
 			}
 		}
-		if expected.ExecReady != "not_checked" && (from != "VERIFYING" || sample.GuestExit == nil || *sample.GuestExit != 0) {
-			return ErrInvalid
+		if expected.ExecReady != "not_checked" {
+			if from != "VERIFYING" || nativeID == "" || sample.GuestExit == nil || *sample.GuestExit != 0 {
+				return ErrInvalid
+			}
+		} else {
+			if from != "OBSERVING" || nativeID != "" || sample.GuestExit != nil {
+				return ErrInvalid
+			}
+			if to == "SUCCEEDED" {
+				if e = readOnlyReadinessBlocker(ctx, tx, layer, id, uuid, inc, resource); e != nil {
+					return e
+				}
+			}
 		}
 	}
 	r, e := tx.ExecContext(ctx, "UPDATE operations SET state=?,error_class=?,updated_at=? WHERE id=? AND action=? AND state=?", to, reason, now, id, ReadinessAction, from)

@@ -29,7 +29,7 @@ func TestS4CReadinessAdmissionFenceReplayRecovery(t *testing.T) {
 	if e = st.RegisterOwnedBox(ctx, box, "user-1001", "bw-ready", box); e != nil {
 		t.Fatal(e)
 	}
-	i, e := NormalizeReadinessIntent(ReadinessIntent{BoxID: box, Checks: []string{"running"}, TimeoutSeconds: 60})
+	i, e := NormalizeReadinessIntent(ReadinessIntent{BoxID: box, Checks: []string{"running", "exec"}, TimeoutSeconds: 60})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -40,7 +40,7 @@ func TestS4CReadinessAdmissionFenceReplayRecovery(t *testing.T) {
 		t.Fatalf("admit: %v %v", r, e)
 	}
 	result, e := st.Readiness(ctx, r)
-	if e != nil || result.Ready || result.Running != "unknown" || result.ExecReady != "not_checked" {
+	if e != nil || result.Ready || result.Running != "unknown" || result.ExecReady != "unknown" {
 		t.Fatalf("initial: %+v %v", result, e)
 	}
 	dup, e := st.AdmitScoped(ctx, a)
@@ -79,8 +79,14 @@ func TestS4CReadinessAdmissionFenceReplayRecovery(t *testing.T) {
 	}
 	sample := NewReadinessSample(i)
 	sample.Running = "ready"
+	sample.ExecReady = "ready"
+	exit := 0
+	sample.GuestExit = &exit
 	sample.CheckedAt = time.Now().UnixNano()
-	if e = st.SaveReadiness(ctx, r.ID, "DISPATCHING", "SUCCEEDED", "", sample); e != nil {
+	if e = st.NativeAck(ctx, r.ID, "native-success-probe"); e != nil {
+		t.Fatal(e)
+	}
+	if e = st.SaveReadiness(ctx, r.ID, "VERIFYING", "SUCCEEDED", "", sample); e != nil {
 		t.Fatal(e)
 	}
 	got, e := st.Get(ctx, r.ID)
@@ -88,7 +94,7 @@ func TestS4CReadinessAdmissionFenceReplayRecovery(t *testing.T) {
 		t.Fatal(got, e)
 	}
 	proof, e := st.Readiness(ctx, got)
-	if e != nil || !proof.Ready || proof.ExecReady != "not_checked" {
+	if e != nil || !proof.Ready || proof.ExecReady != "ready" {
 		t.Fatal(proof, e)
 	}
 	if _, e = st.AdmitScoped(ctx, mutation); e != nil {
@@ -139,5 +145,72 @@ func TestS4CReadinessIntentBounds(t *testing.T) {
 	i, e := NormalizeReadinessIntent(ReadinessIntent{BoxID: "x"})
 	if e != nil || i.TimeoutSeconds != 300 || len(i.Checks) != 2 {
 		t.Fatal(i, e)
+	}
+}
+
+func TestPR211ReadOnlyReadinessIndependentCreate(t *testing.T) {
+	ctx := context.Background()
+	s, original, in, _ := p1CreateFixture(t, true)
+	if e := s.Unknown(ctx, original.ID, "VERIFYING", "POSTCONDITION_UNVERIFIED"); e != nil {
+		t.Fatal(e)
+	}
+	_, tok, e := s.IssueToken(ctx, time.Hour)
+	if e != nil {
+		t.Fatal(e)
+	}
+	box := "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+	if e = s.RegisterOwnedBox(ctx, box, in.Project, "beta", box); e != nil {
+		t.Fatal(e)
+	}
+	i, e := NormalizeReadinessIntent(ReadinessIntent{BoxID: box, Checks: []string{"running", "ipv4", "ipv6"}, TimeoutSeconds: 60})
+	if e != nil {
+		t.Fatal(e)
+	}
+	raw, _ := json.Marshal(i)
+	a := Admission{Layer: in.Project, ActorID: tok.ID, TokenID: tok.ID, Key: "pr211-independent-read-only", Action: ReadinessAction, BoxUUID: box, Incarnation: box, ResourceKey: "box:beta", SafeIntent: raw, RequestID: "fixture"}
+	r, e := s.AdmitScoped(ctx, a)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = s.ClaimReadiness(ctx, r.ID); !errors.Is(e, ErrInvalid) {
+		t.Fatalf("read-only observation gained a native dispatch phase: %v", e)
+	}
+	sample := NewReadinessSample(i)
+	sample.Running, sample.IPv4Assigned, sample.IPv6Assigned = "ready", "ready", "ready"
+	sample.CheckedAt = time.Now().UnixNano()
+	mutation := a
+	mutation.Action = "box_exec"
+	mutation.Key = "pr211-beta-actual-conflict"
+	mutation.SafeIntent = []byte("{}")
+	m, e := s.AdmitScoped(ctx, mutation)
+	if e != nil {
+		t.Fatal(e)
+	}
+	e = s.SaveReadiness(ctx, r.ID, "OBSERVING", "SUCCEEDED", "", sample)
+	var blocker AdmissionBlock
+	if !errors.As(e, &blocker) || blocker.OriginalID != m.ID {
+		t.Fatal("actual target conflict was not retained", blocker, e)
+	}
+	if e = s.CancelQueued(ctx, a.Layer, m.ID); e != nil {
+		t.Fatal(e)
+	}
+	if e = s.SaveReadiness(ctx, r.ID, "OBSERVING", "SUCCEEDED", "", sample); e != nil {
+		t.Fatal(e)
+	}
+	got, e := s.Get(ctx, r.ID)
+	if e != nil || got.State != "SUCCEEDED" || got.NativeOperationID != "" {
+		t.Fatal(got, e)
+	}
+	p1AssertOriginal(t, s, original.ID, "UNKNOWN", "fixture-native-create")
+	i.Checks = []string{"exec", "running"}
+	a.SafeIntent, _ = json.Marshal(i)
+	a.Key = "pr211-exec-readiness-fence"
+	probe, e := s.AdmitScoped(ctx, a)
+	if e != nil {
+		t.Fatal(e)
+	}
+	e = s.ClaimReadiness(ctx, probe.ID)
+	if !errors.As(e, &blocker) || blocker.OriginalID != original.ID || blocker.State != "UNKNOWN" {
+		t.Fatal("native probe protection changed", blocker, e)
 	}
 }
