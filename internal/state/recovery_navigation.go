@@ -39,6 +39,7 @@ type RecoveryNavigation struct {
 	LegacyWindowBounded bool           `json:"legacy_window_bounded"`
 	NativeLiveVerified  bool           `json:"native_live_verified"`
 	ApprovalCapability  string         `json:"approval_capability"`
+	ProjectRepairReviewSHA256 string `json:"project_repair_review_sha256,omitempty"`
 	OutputAvailability  string         `json:"output_availability"`
 }
 
@@ -129,6 +130,30 @@ func readRecoveryNavigation(ctx context.Context, tx *sql.Tx, layer, id string) (
 		v.OutputAvailability = "NOT_CHECKED_USE_OPERATION_OUTPUT_GET"
 	}
 	if action == "operation_recover" {
+		var resource string
+		var raw []byte
+		if e=tx.QueryRowContext(ctx,"SELECT resource_key,safe_intent FROM operations WHERE layer=? AND id=?",layer,id).Scan(&resource,&raw);e!=nil{return v,e}
+		if resource==projectRepairResource(layer){
+			var in projectRepairIntent
+			if json.Unmarshal(raw,&in)!=nil||!scopedPeerSHA(in.ReviewSHA256){v.Disposition="RECOVERY_LINK_UNVERIFIED";return v,nil}
+			canonical,_:=json.Marshal(in)
+			if string(canonical)!=string(raw){v.Disposition="RECOVERY_LINK_UNVERIFIED";return v,nil}
+			v.ProjectRepairReviewSHA256=in.ReviewSHA256
+			switch v.OriginalState{
+			case "UNKNOWN":
+				v.Disposition="REVIEWED_PROJECT_REPAIR_PENDING"
+				v.NextAction=NextAction{Kind:"RESUME_REVIEWED_PROJECT_REPAIR",Tool:"operation_recover",Mode:"project_repair_apply"}
+			case "DISPATCHING":
+				v.Disposition="REVIEWED_PROJECT_REPAIR_PENDING"
+			case "SUCCEEDED":
+				v.Disposition="PROJECT_POLICY_REPAIRED"
+			case "FAILED":
+				v.Disposition="PROJECT_REPAIR_REFUSED"
+			default:
+				v.Disposition="RECOVERY_LINK_UNVERIFIED"
+			}
+			return v,nil
+		}
 		link, ok, e := scanRecoveryLink(tx.QueryRowContext(ctx, "SELECT "+recoveryLinkColumns+" FROM operations o WHERE o.layer=? AND o.id=? AND o.action='operation_recover'", layer, id))
 		if e != nil {
 			return v, e

@@ -619,6 +619,10 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 	if !errors.Is(err, sql.ErrNoRows) {
 		return Receipt{}, err
 	}
+	// A reviewed Project capability mutation has a genuine shared-policy
+	// conflict until its exact result has been established. Replay above
+	// and read-only inspection remain available.
+	if err=projectRepairAdmissionBarrier(ctx,tx,a.Layer);err!=nil{return Receipt{},err}
 	// Even a lost root ACL acknowledgement cannot reopen the Project. Exact
 	// idempotent receipt replay above remains available.
 	if err = scopedCreateAdmissionBarrier(ctx, tx, a); err != nil {

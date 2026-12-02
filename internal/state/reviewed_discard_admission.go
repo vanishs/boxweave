@@ -16,6 +16,10 @@ func reviewedDiscardPending(status string) bool {
 }
 
 func readReviewedDiscardReservation(ctx context.Context, q credentialRowQuery, r RecoveryRequest, a Admission) (Receipt, error) {
+	return readReviewedReservation(ctx,q,a,"recovery:"+r.OriginalID)
+}
+
+func readReviewedReservation(ctx context.Context, q credentialRowQuery, a Admission, expectedResource string) (Receipt, error) {
 	var out Receipt
 	var hash, resource string
 	var raw []byte
@@ -28,7 +32,7 @@ func readReviewedDiscardReservation(ctx context.Context, q credentialRowQuery, r
 	if e != nil {
 		return out, e
 	}
-	if out.Action != "operation_recover" || hash != admissionIntentDigest(a, nil) || string(raw) != string(a.SafeIntent) || resource != "recovery:"+r.OriginalID ||
+	if out.Action != "operation_recover" || hash != admissionIntentDigest(a, nil) || string(raw) != string(a.SafeIntent) || resource != expectedResource ||
 		(a.WorkRef != "" && out.WorkRef != a.WorkRef) || (a.AgentRef != "" && out.AgentRef != a.AgentRef) {
 		return Receipt{}, ErrConflict
 	}
@@ -63,6 +67,7 @@ func (s *Store) AdmitReviewedDiscard(ctx context.Context, r RecoveryRequest) (Re
 	} else if !errors.Is(e, ErrNotFound) {
 		return zero, e
 	}
+	if e=projectRepairAdmissionBarrier(ctx,tx,r.Layer);e!=nil{return zero,e}
 	t, e := readRecoveryTarget(ctx, tx, r.Layer, r.OriginalID)
 	if e != nil {
 		return zero, e
