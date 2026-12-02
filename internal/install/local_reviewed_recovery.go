@@ -23,7 +23,8 @@ func offlineRepairStaticEvidence(i DiagnosticInstallation)bool{
 }
 
 func offlineRepairServiceState(v map[string]string,path string)bool{
- return v["LoadState"]=="loaded"&&v["FragmentPath"]==path&&(v["ActiveState"]=="inactive"||v["ActiveState"]=="failed")&&v["MainPID"]=="0"&&v["ControlPID"]=="0"&&v["Job"]==""
+ _,jobObserved:=v["Job"]
+ return jobObserved&&v["LoadState"]=="loaded"&&v["FragmentPath"]==path&&(v["ActiveState"]=="inactive"||v["ActiveState"]=="failed")&&v["MainPID"]=="0"&&v["ControlPID"]=="0"&&v["Job"]==""
 }
 
 func verifyOfflineRepairStopped(ctx context.Context,p Plan)error{
