@@ -178,9 +178,19 @@ func TestPR211ColdReviewedTakeoverAfterReopen(t *testing.T) {
 				if err != nil || len(l.Originals) != 1 || l.Originals[0].ID != original.ID {
 					t.Fatal(l, err)
 				}
+				d, err := cold.ReadLocalReviewedProjectPendingCreate(ctx, target, in.Bridge, original.ID, p1UUID)
+				if err != nil || d.Original.NativeID != "fixture-native-create" {
+					t.Fatal("Project repair pending Create observation", d, err)
+				}
+				if _, err := cold.ReadLocalReviewedProjectPendingCreate(ctx, target, in.Bridge, strings.Repeat("f", 32), p1UUID); !errors.Is(err, ErrConflict) {
+					t.Fatal("Project repair observed a different original", err)
+				}
 			} else {
 				if _, err := cold.ReadLocalReviewedProjectLedger(ctx, target); !errors.Is(err, ErrConflict) {
 					t.Fatal("Discard receipt used for Project observation", err)
+				}
+				if _, err := cold.ReadLocalReviewedProjectPendingCreate(ctx, target, in.Bridge, original.ID, p1UUID); !errors.Is(err, ErrConflict) {
+					t.Fatal("Discard receipt used for Project pending Create observation", err)
 				}
 				if _, err := cold.ReadLocalReviewedDiscardOriginal(ctx, target, in.Bridge, strings.Repeat("f", 32), p1UUID); !errors.Is(err, ErrConflict) {
 					t.Fatal("Discard receipt used for different original", err)

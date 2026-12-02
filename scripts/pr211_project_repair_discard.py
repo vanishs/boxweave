@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Real installed project policy drift and explicit abandoned Create recovery."""
 from contextlib import closing
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -128,25 +129,20 @@ def repair(c, project, guided, remote_apply=False, suffix="local", local_resolve
         remote_args = {"operation_id": "", "mode": "project_repair_apply",
                        "review_sha256": plan["review_sha256"],
                        "idempotency_key": "pr211-mcp-project-repair-" + suffix}
-        # Fault only the disposable hosted fixture's receipt transaction,
-        # after the Root-owned native proof; do not edit any ledger rows.
-        with sqlite3.connect("/var/lib/boxweave/ledger.sqlite", timeout=30) as db:
-            db.execute("CREATE TRIGGER pr211_project_repair_fault BEFORE UPDATE ON operations "
-                       "WHEN NEW.action='operation_recover' AND NEW.resource_key LIKE 'project-repair:%' "
-                       "AND NEW.state='SUCCEEDED' BEGIN SELECT RAISE(ABORT,'PR211_PROJECT_FAULT'); END")
-        try:
-            attempt = revoked_review_attempt(project, remote_args) if local_resolve else c.call("operation_recover", remote_args).structured["reviewed_attempt"]
-            rid = attempt["operation_id"]
-            wait_reviewed_attempt(c, rid, "UNKNOWN")
-            journal = ROOT / ("discard-" + rid + "-project-repair-dispatch.json")
-            assert journal.is_file()
-            assert (ROOT / ("discard-" + rid + "-project-repair-verified.json")).is_file()
-            original_dispatch = journal.read_bytes()
-            original_inode = journal.stat().st_ino
-            assert project_config(project) == dict(before, **{"restricted.snapshots": "allow", "restricted.backups": "allow"})
-        finally:
-            with sqlite3.connect("/var/lib/boxweave/ledger.sqlite", timeout=30) as db:
-                db.execute("DROP TRIGGER pr211_project_repair_fault")
+        # The separately compiled hosted fault candidate omits only the
+        # first reply after the native effect and durable proof are verified.
+        # The installed ledger is never edited by this fault apparatus.
+        attempt = revoked_review_attempt(project, remote_args) if local_resolve else c.call("operation_recover", remote_args).structured["reviewed_attempt"]
+        rid = attempt["operation_id"]
+        wait_reviewed_attempt(c, rid, "UNKNOWN")
+        stages = [ROOT / ("discard-" + rid + "-project-repair-" + stage + ".json")
+                  for stage in ("intent", "dispatch", "verified")]
+        assert all(p.is_file() for p in stages), stages
+        original_witnesses = [(p.read_bytes(), p.stat().st_ino) for p in stages]
+        original_identity = rows("SELECT tracking_id,actor_id,token_id,key_digest,intent_digest FROM operations WHERE id=?", (rid,))
+        assert project_config(project) == dict(before, **{"restricted.snapshots": "allow", "restricted.backups": "allow"})
+        assert rows("SELECT decision FROM recovery_audit WHERE operation_id=?", (rid,)) == []
+        print("PR211_PROJECT_VERIFIED_BEFORE_SETTLEMENT=PASS", flush=True)
         if local_resolve:
             settle_revoked_offline(c, project, rid, "PROJECT_POLICY_REPAIRED")
         else:
@@ -169,8 +165,10 @@ def repair(c, project, guided, remote_apply=False, suffix="local", local_resolve
             wait_reviewed_attempt(c, rid, "SUCCEEDED")
             replay = c.call("operation_recover", remote_args).structured["reviewed_attempt"]
             assert replay["operation_id"] == rid and replay["state"] == "SUCCEEDED" and replay["duplicate"], replay
-        assert journal.read_bytes() == original_dispatch and journal.stat().st_ino == original_inode
-        print("PR211_MCP_PROJECT_REPAIR_RESTART_RESUME=PASS", flush=True)
+        assert [(p.read_bytes(), p.stat().st_ino) for p in stages] == original_witnesses
+        assert rows("SELECT tracking_id,actor_id,token_id,key_digest,intent_digest FROM operations WHERE id=?", (rid,)) == original_identity
+        if not local_resolve:
+            print("PR211_MCP_PROJECT_REPAIR_RESTART_RESUME=PASS", flush=True)
     elif remote_apply:
         remote_args = {"operation_id": "", "mode": "project_repair_apply",
                        "review_sha256": plan["review_sha256"],
@@ -325,34 +323,28 @@ def scenario(c, project, suffix, absent, remote_apply=False, offline=False, loca
                        "idempotency_key": "pr211-mcp-discard-" + suffix}
         recovery_id = None
         if not absent and interrupt:
-            # Inject a transaction failure only in the disposable GitHub-hosted
-            # native acceptance environment. No ledger row is edited.
+            # Native effect and every journal stage must exist before the
+            # fixture's deliberate first settlement refusal is accepted.
             assert len(oid) == 32 and all(ch in "0123456789abcdef" for ch in oid)
-            with sqlite3.connect("/var/lib/boxweave/ledger.sqlite", timeout=30) as db:
-                db.execute("CREATE TRIGGER pr211_discard_fault BEFORE INSERT ON recovery_audit "
-                           "WHEN NEW.operation_id='" + oid + "' AND NEW.decision='RECOVERY_DISCARDED' "
-                           "BEGIN SELECT RAISE(ABORT,'PR211_TEST_FAULT'); END")
-            try:
-                if remote_apply:
-                    attempt = revoked_review_attempt(project, remote_args) if local_resolve else c.call("operation_recover", remote_args).structured["reviewed_attempt"]
-                    recovery_id = attempt["operation_id"]
-                    assert attempt["state"] == "DISPATCHING" and recovery_id != oid, attempt
-                    wait_reviewed_attempt(c, recovery_id, "UNKNOWN")
-                else:
-                    # An injected settlement fault, not an earlier native refusal.
-                    failed = command(BIN, *args, "--approve-local", "-project", project, ok=False)
-                    print("PR211_DISCARD_FAULT_CLI_RESULT", failed.stderr.strip(), flush=True)
-                stages = {stage: (ROOT / ("discard-" + oid + "-" + stage + ".json")).is_file()
-                          for stage in ("intent", "delete-dispatch", "delete-native", "verified")}
-                print("PR211_DISCARD_FAULT_STAGES", json.dumps(stages, sort_keys=True), flush=True)
-                assert all(stages.values()), stages
-                command("incus", "query", "/1.0/instances/" + name + "?project=" + project, ok=False)
-                assert c.operation_get(oid)["state"] == "UNKNOWN"
-                assert rows("SELECT decision FROM recovery_audit WHERE operation_id=?", (oid,)) == []
-                assert rows("SELECT layer,resource_key FROM operation_resource_claims WHERE operation_id=? ORDER BY resource_key", (oid,)) == claims
-            finally:
-                with sqlite3.connect("/var/lib/boxweave/ledger.sqlite", timeout=30) as db:
-                    db.execute("DROP TRIGGER pr211_discard_fault")
+            if remote_apply:
+                attempt = revoked_review_attempt(project, remote_args) if local_resolve else c.call("operation_recover", remote_args).structured["reviewed_attempt"]
+                recovery_id = attempt["operation_id"]
+                assert attempt["state"] == "DISPATCHING" and recovery_id != oid, attempt
+                pending = wait_reviewed_attempt(c, recovery_id, "UNKNOWN")
+                assert pending["tracking_id"] == attempt["tracking_id"]
+                recovery_identity = rows("SELECT tracking_id,actor_id,token_id,key_digest,intent_digest FROM operations WHERE id=?", (recovery_id,))
+            else:
+                failed = command(BIN, *args, "--approve-local", "-project", project, ok=False)
+                assert "PR211_FIXTURE_VERIFIED_DISCARD_SETTLEMENT_UNAVAILABLE" in failed.stderr, failed.stderr
+                print("PR211_DISCARD_FAULT_CLI_RESULT", failed.stderr.strip(), flush=True)
+            stage_paths = [ROOT / ("discard-" + oid + "-" + stage + ".json")
+                           for stage in ("intent", "delete-dispatch", "delete-native", "verified")]
+            assert all(p.is_file() for p in stage_paths), stage_paths
+            original_witnesses = [(p.read_bytes(), p.stat().st_ino) for p in stage_paths]
+            command("incus", "query", "/1.0/instances/" + name + "?project=" + project, ok=False)
+            assert c.operation_get(oid)["state"] == "UNKNOWN"
+            assert rows("SELECT decision FROM recovery_audit WHERE operation_id=?", (oid,)) == []
+            assert rows("SELECT layer,resource_key FROM operation_resource_claims WHERE operation_id=? ORDER BY resource_key", (oid,)) == claims
             print("PR211_DISCARD_INTERRUPTED_COMMIT=PASS", flush=True)
         if local_resolve:
             assert recovery_id
@@ -382,6 +374,10 @@ def scenario(c, project, suffix, absent, remote_apply=False, offline=False, loca
             assert result["disposition"] == "DISCARDED", result
             replay = cli(project, *args, "--approve-local")
             assert replay["operation"]["operation_id"] == result["operation"]["operation_id"] and replay["operation"]["duplicate"], replay
+    if interrupt:
+        assert [(p.read_bytes(), p.stat().st_ino) for p in stage_paths] == original_witnesses
+        if remote_apply:
+            assert rows("SELECT tracking_id,actor_id,token_id,key_digest,intent_digest FROM operations WHERE id=?", (recovery_id,)) == recovery_identity
     assert (ROOT / ("discard-" + oid + "-verified.json")).is_file()
     assert (ROOT / ("discard-" + oid + "-delete-dispatch.json")).exists() != absent
     assert (ROOT / ("discard-" + oid + "-delete-native.json")).exists() != absent
@@ -492,7 +488,46 @@ def independent_operations(c, project):
     op(c, "box_delete", {"box_id": box}, "pr211-independent-delete")
 
 
-def main(project, suite="all"):
+def activate_fault_fixture(c, project, candidate, sha):
+    assert os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+    assert len(sha) == 64 and all(ch in "0123456789abcdef" for ch in sha)
+    source = c.host_status()
+    assert source["ready"] and source["version"] == "1.0.0-dev.n2-a"
+    raw = Path(candidate).read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == sha and sha != source["binary_sha256"]
+    # No concurrent original remains: the ordinary upgrade gate rechecks
+    # this itself. Use a root-owned private copy and the normal CLI.
+    assert not rows("SELECT id FROM operations WHERE state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN','OBSERVING')")
+    with tempfile.TemporaryDirectory(prefix="bw-pr211-fault-build-") as work:
+        target = Path(work) / "candidate"
+        with target.open("xb") as f:
+            f.write(raw)
+        target.chmod(0o700)
+        args = ["-source-binary", str(target), "-expect-sha256", sha]
+        reviewed = cli(project, "upgrade-plan", *args)
+        assert reviewed["ready"] and reviewed["target"]["build"]["version"] == "1.0.0-dev.n2-fault"
+        assert reviewed["source"]["sha256"] == source["binary_sha256"]
+        assert reviewed["target"]["build"]["commit"] == source["commit"]
+        c.close()
+        result = cli(project, "upgrade-apply", *args, "-upgrade-review-sha256", reviewed["review_sha256"], "-approve-local")
+        assert result["phase"] == "COMPLETE", result
+        assert result["native_before"] == result["native_after"], result
+    deadline = time.monotonic() + 30
+    while True:
+        try:
+            c.connect()
+            status = c.host_status()
+            break
+        except MCPTransportError:
+            if time.monotonic() >= deadline:
+                raise
+            c.close()
+            time.sleep(0.2)
+    assert status["ready"] and status["binary_sha256"] == sha and status["version"] == "1.0.0-dev.n2-fault"
+    print("PR211_FAULT_CANDIDATE_ACTIVE=PASS", flush=True)
+
+
+def main(project, suite="all", fault_candidate="", fault_sha=""):
     assert suite in ("all", "local", "mcp", "automatic"), suite
     assert os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
     with tempfile.TemporaryDirectory(prefix="bw-pr211-") as work:
@@ -533,6 +568,9 @@ def main(project, suite="all"):
                 # The normal installed paths must finish independently of
                 # interruption coverage. Do not mark the complete local/MCP
                 # suite as passed before the original fault assertions pass.
+                if suite in ("all", "local", "mcp"):
+                    assert fault_candidate and fault_sha
+                    activate_fault_fixture(c, project, fault_candidate, fault_sha)
                 if suite in ("all", "local"):
                     scenario(c, project, "local-interruption", False, interrupt=True)
                     print("PR211_SUITE_LOCAL=PASS", flush=True)

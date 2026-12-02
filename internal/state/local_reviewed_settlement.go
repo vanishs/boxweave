@@ -135,6 +135,30 @@ func (s *ColdReviewedRecovery) ReadLocalReviewedDiscardOriginal(ctx context.Cont
 	return p, tx.Commit()
 }
 
+// ReadLocalReviewedProjectPendingCreate is observation only. A Project repair
+// may have exactly one pending quarantine Create in its reviewed ledger.
+// It cannot use the discard-specific reservation or authorize a discard.
+func (s *ColdReviewedRecovery) ReadLocalReviewedProjectPendingCreate(ctx context.Context, o LocalReviewedTarget, bridge, id, uuid string) (DiscardCreateOriginal, error) {
+	tx, e := s.snapshot.store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if e != nil {
+		return DiscardCreateOriginal{}, e
+	}
+	defer tx.Rollback()
+	got, e := readLocalReviewedTarget(ctx, tx, o.Project, o.ID)
+	if e != nil || got != o || o.Kind != "PROJECT_REPAIR" {
+		return DiscardCreateOriginal{}, ErrConflict
+	}
+	l, e := readMaintenanceLedgerForReview(ctx, tx, o.Project, o.ID)
+	if e != nil || l.ForeignRows != 0 || len(l.Originals) != 1 || l.Originals[0].ID != id || l.Originals[0].Action != "box_create" || l.Originals[0].State != "UNKNOWN" {
+		return DiscardCreateOriginal{}, ErrConflict
+	}
+	p, e := readDiscardCreateWithReservationTx(ctx, tx, o.Project, bridge, id, uuid, o.ID)
+	if e != nil {
+		return p, e
+	}
+	return p, tx.Commit()
+}
+
 // Only a restricted local worker with a kernel-authenticated Root peer
 // invokes this commit. It consumes the exact current receipt fingerprint;
 // the original remote credential is neither checked nor reactivated.

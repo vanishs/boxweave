@@ -143,7 +143,7 @@ func projectRepairPending(ctx context.Context, c incus.InstanceServer, db review
 		}
 		readOriginal := func(uuid string) (state.DiscardCreateOriginal, error) {
 			if settling {
-				return db.(*state.ColdReviewedRecovery).ReadLocalReviewedDiscardOriginal(ctx, local, r.Bridge, o.ID, uuid)
+				return db.(*state.ColdReviewedRecovery).ReadLocalReviewedProjectPendingCreate(ctx, local, r.Bridge, o.ID, uuid)
 			}
 			if request != nil {
 				live, ok := db.(*state.Store)
