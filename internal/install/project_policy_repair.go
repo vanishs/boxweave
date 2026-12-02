@@ -232,9 +232,9 @@ func observeProjectRepairForRequest(ctx context.Context, p Plan, request *state.
 	if unsafe {
 		return
 	}
-	out.review.Reason = "PROJECT_REPAIR_NATIVE_TOPOLOGY_UNVERIFIED"
 	db, err := openReviewedRepairLedger(ctx, p)
 	if err != nil {
+		out.review.Reason = projectRepairLedgerOpenFailureClass(err)
 		return
 	}
 	defer db.Close()
@@ -249,7 +249,12 @@ func observeProjectRepairForRequest(ctx context.Context, p Plan, request *state.
 	}
 	before := pr.Writable()
 	_, _, nw, err := nativePeerFreshQuarantineReadPolicy(ctx, c, r, pending, &before)
-	if err != nil || nativeScopedLifecycleInventory(ctx, c, db, r, nw, pending, "", "") != nil {
+	if err != nil {
+		out.review.Reason = "PROJECT_REPAIR_QUARANTINE_TOPOLOGY_UNVERIFIED"
+		return
+	}
+	if err = nativeScopedLifecycleInventory(ctx, c, db, r, nw, pending, "", ""); err != nil {
+		out.review.Reason = "PROJECT_REPAIR_SCOPED_INVENTORY_UNVERIFIED"
 		return
 	}
 	again, againTag, err := own.GetProject(r.Project)
@@ -345,4 +350,23 @@ func projectRepairPendingFailureClass(err error) string {
 		return err.Error()
 	}
 	return "PROJECT_REPAIR_PENDING_ORIGINAL_UNVERIFIED"
+}
+
+// Report only bounded, stable error classes. An SDK/SQLite error can contain
+// private paths or payloads; do not expose arbitrary error strings via MCP.
+func projectRepairLedgerOpenFailureClass(err error) string {
+	switch {
+	case errors.Is(err, state.ErrDiagnosticMissing):
+		return "PROJECT_REPAIR_LEDGER_CAPTURE_MISSING"
+	case errors.Is(err, state.ErrDiagnosticUnsafe):
+		return "PROJECT_REPAIR_LEDGER_CAPTURE_IDENTITY_UNVERIFIED"
+	case errors.Is(err, state.ErrDiagnosticBusy):
+		return "PROJECT_REPAIR_LEDGER_CAPTURE_BUSY"
+	case errors.Is(err, state.ErrDiagnosticBound):
+		return "PROJECT_REPAIR_LEDGER_CAPTURE_LIMIT"
+	case errors.Is(err, state.ErrDiagnosticInvalid):
+		return "PROJECT_REPAIR_LEDGER_CAPTURE_SCHEMA_UNVERIFIED"
+	default:
+		return "PROJECT_REPAIR_LEDGER_OPEN_UNVERIFIED"
+	}
 }

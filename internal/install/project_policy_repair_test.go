@@ -2,12 +2,13 @@ package install
 
 import (
 	"errors"
-	"github.com/vanishs/boxweave/internal/state"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/lxc/incus/v7/shared/api"
+	"github.com/vanishs/boxweave/internal/state"
 )
 
 func TestPR211ProjectPolicySharedAndMinimal(t *testing.T) {
@@ -85,5 +86,23 @@ func TestPR211ProjectPendingFailureClass(t *testing.T) {
 	}
 	if got := projectRepairPendingFailureClass(errors.New("private native payload")); got != "PROJECT_REPAIR_PENDING_ORIGINAL_UNVERIFIED" {
 		t.Fatal(got)
+	}
+}
+
+func TestPR211ProjectRepairLedgerOpenFailureClass(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{state.ErrDiagnosticMissing, "PROJECT_REPAIR_LEDGER_CAPTURE_MISSING"},
+		{state.ErrDiagnosticUnsafe, "PROJECT_REPAIR_LEDGER_CAPTURE_IDENTITY_UNVERIFIED"},
+		{state.ErrDiagnosticBusy, "PROJECT_REPAIR_LEDGER_CAPTURE_BUSY"},
+		{state.ErrDiagnosticBound, "PROJECT_REPAIR_LEDGER_CAPTURE_LIMIT"},
+		{state.ErrDiagnosticInvalid, "PROJECT_REPAIR_LEDGER_CAPTURE_SCHEMA_UNVERIFIED"},
+		{errors.New("private ledger path or SQL payload"), "PROJECT_REPAIR_LEDGER_OPEN_UNVERIFIED"},
+	} {
+		if got := projectRepairLedgerOpenFailureClass(fmt.Errorf("private context: %w", tc.err)); got != tc.want {
+			t.Fatalf("got %q, want %q", got, tc.want)
+		}
 	}
 }
