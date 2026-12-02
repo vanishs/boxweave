@@ -232,6 +232,27 @@ class ScopedDrainPlanTests(unittest.TestCase):
             self.assertIn("--read-only", call.call_args.args[0])
             self.assertEqual(call.call_count, 1)
 
+    def test_predispatch_blocker_is_preserved_in_probe_and_apply(self):
+        import json
+        rec = {"steps": [{"action": "box_stop", "box": self.a}],
+               "index": 0, "actor": {"id": "c"*32}}
+        for probe in (True, False):
+            for blocker in ("SCOPED_DRAIN_CURRENT_PROOF_UNVERIFIED",
+                            "SCOPED_DRAIN_EFFECTIVE_UNIT_UNVERIFIED",
+                            "SCOPED_DRAIN_CONTROLLER_PROTECTION_DRIFT",
+                            "SCOPED_DRAIN_APPROVED_POLICY_DRIFT"):
+                with self.subTest(probe=probe, blocker=blocker), mock.patch.object(
+                        u, "command", return_value=(json.dumps({"found": False, "blocker": blocker}), 1)) as call:
+                    with self.assertRaisesRegex(u.UninstallError, blocker):
+                        u.scoped_drain_call(rec, probe)
+                    self.assertEqual(call.call_count, 1)
+        for response, code in (({"found": False, "blocker":"SCOPED_DRAIN_EFFECTIVE_UNIT_UNVERIFIED"}, 0),
+                               ({"found": False, "blocker":"not a typed blocker"},1),
+                               ({"found": True, "blocker":"SCOPED_DRAIN_EFFECTIVE_UNIT_UNVERIFIED"},1)):
+            with mock.patch.object(u, "command", return_value=(json.dumps(response), code)):
+                with self.assertRaises(u.UninstallError):
+                    u.scoped_drain_call(rec, True)
+
     def test_drift_blocks_next_effect(self):
         rec = {"project": "user-1001", "approved_plan": {"capture": {"immutable": {"host": "h"},
                 "scope": self.scope}}, "steps": u.scoped_drain_steps(self.scope),

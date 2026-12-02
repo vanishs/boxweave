@@ -3671,7 +3671,14 @@ def scoped_drain_call(record, probe):
         raise UninstallError("SCOPED_DRAIN_ORIGINAL_OUTCOME_UNVERIFIED: inspect original receipt")
     if not isinstance(out, dict) or type(out.get("found")) is not bool:
         raise UninstallError("SCOPED_DRAIN_ORIGINAL_OUTCOME_UNVERIFIED")
-    if not out["found"] and not code and probe:
+    blocker = out.get("blocker")
+    if (code == 1 and not out["found"] and not out.get("receipt") and
+            blocker in ("SCOPED_DRAIN_CURRENT_PROOF_UNVERIFIED",
+                        "SCOPED_DRAIN_EFFECTIVE_UNIT_UNVERIFIED",
+                        "SCOPED_DRAIN_CONTROLLER_PROTECTION_DRIFT",
+                        "SCOPED_DRAIN_APPROVED_POLICY_DRIFT")):
+        raise UninstallError(blocker + ": original pre-dispatch proof refused; preserve exact original")
+    if not out["found"] and not code and probe and blocker is None:
         return None
     rec = out.get("receipt") or {}
     step = record["steps"][record["index"]]
