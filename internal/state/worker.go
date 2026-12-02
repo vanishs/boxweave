@@ -52,8 +52,8 @@ var ErrVerifiedForwardCommitted = errors.New("original native Forward terminal c
 var ErrVerifiedImageCommitted = errors.New("original native image publication committed atomically")
 
 type Worker struct {
-	Store  *Store
-	Budget time.Duration
+	Store        *Store
+	Budget       time.Duration
 	AfterExecute func(string)
 }
 
@@ -68,7 +68,9 @@ func (w Worker) Execute(operationID string, effect NativeEffect, verify VerifyEf
 	if err := w.Store.Claim(ctx, operationID); err != nil {
 		return
 	}
-	if w.AfterExecute!=nil{defer w.AfterExecute(operationID)}
+	if w.AfterExecute != nil {
+		defer w.AfterExecute(operationID)
+	}
 	nativeID, err := effect(ctx)
 	if nativeID == "" && errors.Is(err, ErrVolumeSyncAck) {
 		if e := w.Store.RecordVolumeSyncAck(context.Background(), operationID); e != nil {

@@ -354,6 +354,36 @@ def scenario(c, project, suffix, absent, remote_apply=False, offline=False, loca
     print("PR211_DISCARD_" + suffix.upper() + "=PASS", oid, flush=True)
 
 
+def automatic_exec(c, project, box):
+    # Fail only the original's final commit, not the later independent
+    # UNKNOWN settlement. The real worker must recover exactly one effect.
+    with sqlite3.connect("/var/lib/boxweave/ledger.sqlite", timeout=30) as db:
+        db.execute("CREATE TRIGGER pr211_auto_exec_fault BEFORE UPDATE OF state ON operations "
+                   "WHEN OLD.action='box_exec' AND OLD.work_ref='pr211-auto-exec' "
+                   "AND OLD.state='VERIFYING' AND NEW.state='SUCCEEDED' "
+                   "BEGIN SELECT RAISE(ABORT,'PR211_AUTO_EXEC_FINALIZATION_FAULT'); END")
+    try:
+        attempt = c.call("box_exec", {"box_id": box,
+                         "argv": ["/bin/sh", "-c", "printf 'once\\n' >> /var/tmp/pr211-auto-exec; printf pr211-auto-output"],
+                         "idempotency_key": "pr211-auto-exec-original", "work_ref": "pr211-auto-exec"}).structured
+        oid = attempt["operation_id"]
+        final = wait_reviewed_attempt(c, oid, "SUCCEEDED")
+        assert final["tracking_id"] == attempt["tracking_id"] and final["native_operation_id"]
+        assert rows("SELECT count(*) FROM operation_events WHERE operation_id=? AND state='UNKNOWN'", (oid,)) == [(1,)]
+        assert rows("SELECT reviewer,decision FROM recovery_audit WHERE operation_id=?", (oid,)) == [
+            ("controller:auto-reconcile", "RECOVERY_SETTLED")]
+        receipts = rows("SELECT id,state,native_operation_id FROM operations WHERE layer=? AND actor_id='controller:auto-reconcile' AND resource_key=?", (project, "recovery:"+oid))
+        assert len(receipts) == 1 and receipts[0][0] != oid and receipts[0][1:] == ("SUCCEEDED", "")
+        assert command("incus", "exec", "pr211-after-repair", "--project", project,
+                       "--", "/bin/cat", "/var/tmp/pr211-auto-exec").stdout == "once\\n"
+        output = c.call("operation_output_get", {"operation_id": oid, "stream": "stdout", "format": "text"}).structured
+        assert output["text"] == "pr211-auto-output" and output["exit_code"] == 0, output
+        print("PR211_AUTOMATIC_EXEC_NO_REPLAY=PASS", oid, flush=True)
+    finally:
+        with sqlite3.connect("/var/lib/boxweave/ledger.sqlite", timeout=30) as db:
+            db.execute("DROP TRIGGER pr211_auto_exec_fault")
+
+
 def main(project):
     assert os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
     with tempfile.TemporaryDirectory(prefix="bw-pr211-") as work:
@@ -376,6 +406,7 @@ def main(project):
                 box = op(c, "box_create", {"name": "pr211-after-repair", "cpu": 1, "memory_mib": 256,
                                            "disk_gib": 2, "image": "local:boxweave-ubuntu-24.04",
                                            "internet": False, "start": True}, "pr211-after-repair")["box_uuid"]
+                automatic_exec(c, project, box)
                 op(c, "box_stop", {"box_id": box}, "pr211-after-stop")
                 op(c, "box_delete", {"box_id": box}, "pr211-after-delete")
                 print("PR211_NEW_CREATE_AFTER_DISCARD=PASS", flush=True)
