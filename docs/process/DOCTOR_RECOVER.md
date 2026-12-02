@@ -62,14 +62,14 @@ local authority; do not give the Agent general Host access.
 
 ## Candidate PR #213: interrupted Stage and activation
 
-If Doctor reports `STAGE_CONTROLLER_UNIT_MISSING`, the exact staged manifest and original native setup may prove that only the final controller unit is missing. Use the rescue-capable candidate's installed executable (this is not yet a released feature):
+If Doctor reports `STAGE_CONTROLLER_UNIT_MISSING`, the exact staged manifest and original native setup may prove that only the final controller unit is missing. For STAGE_MANIFEST_AND_UNIT_MISSING, a newer installation may also have the original root-owned pre-dispatch install intent, allowing recovery of the missing manifest and final unit. Use the rescue-capable candidate's installed executable (this is not yet a released feature):
 
 ```sh
 sudo boxweave recover --install-stage --plan -project "$project"
 sudo boxweave recover --install-stage --guided -project "$project"
 ```
 
-The root-local recovery leaf publishes only the exact reviewed missing unit. A conflicting artifact, stale review, existing ledger, active service or incomplete native receipts blocks it. It does not start any service, replay native setup or reconstruct an unknown original. If the plan returns `STAGED`, the existing staged installation needs explicit activation:
+The root-local recovery leaf publishes only the exact reviewed missing Stage artifacts. A conflicting artifact, stale review, existing ledger, active service or incomplete native receipts blocks it. It does not start any service, replay native setup or reconstruct an unknown original. If the plan returns `STAGED`, the existing staged installation needs explicit activation:
 
 ```sh
 sudo boxweave install-activate -project "$project" -approve-local

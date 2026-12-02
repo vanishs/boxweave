@@ -97,7 +97,7 @@ func forwardCandidate(p Plan) (ForwardUpgradeIdentity, error) {
 		return zero, err
 	}
 	candidate := filepath.Join(dir, "candidate")
-	if err = os.WriteFile(candidate, raw, 0555); err != nil {
+	if err = writeForwardCandidate(candidate, raw); err != nil {
 		return zero, err
 	}
 	build, err := verifiedSourceBuild(p, candidate)
@@ -105,6 +105,25 @@ func forwardCandidate(p Plan) (ForwardUpgradeIdentity, error) {
 		return zero, err
 	}
 	return ForwardUpgradeIdentity{Build: build, SHA256: p.ExpectedDigest}, nil
+}
+
+// The exact immutable copy must be executable by the restricted actor,
+// even when the root installer runs with umask 0077. Keep creation
+// exclusive and set the final mode only after all reviewed bytes are written.
+func writeForwardCandidate(path string, raw []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(raw)
+	if err == nil {
+		err = f.Chmod(0555)
+	}
+	ce := f.Close()
+	if err != nil {
+		return err
+	}
+	return ce
 }
 
 func forwardReviewDigest(r ForwardUpgradeReview) string {
