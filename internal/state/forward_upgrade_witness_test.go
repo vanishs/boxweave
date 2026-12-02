@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -96,4 +97,56 @@ func TestForwardWitnessRetainsExactUnknownCreate(t *testing.T) {
 		t.Fatal("witness changed", second, err)
 	}
 	p1AssertOriginal(t, s, orig.ID, "UNKNOWN", proof.Original.NativeID)
+}
+
+func TestForwardWitnessReadinessTimeoutTerminal(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(filepath.Join(dir, "ledger.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	_, tok, err := s.IssueToken(ctx, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	box := "11111111-1111-4111-8111-111111111111"
+	if err = s.RegisterOwnedBox(ctx, box, "user-1001", "bw-ready", box); err != nil {
+		t.Fatal(err)
+	}
+	intent, err := NormalizeReadinessIntent(ReadinessIntent{BoxID: box, Checks: []string{"running"}, TimeoutSeconds: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(intent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := &DiagnosticSnapshot{store: s}
+	before, err := snap.ForwardUpgradeDigest(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := s.AdmitScoped(ctx, Admission{Layer: "user-1001", ActorID: tok.ID, TokenID: tok.ID, Key: "forward-timeout-regression-key", Action: ReadinessAction, BoxUUID: box, Incarnation: box, ResourceKey: "box:bw-ready", SafeIntent: raw, RequestID: "fixture"})
+	if err != nil || r.State != "OBSERVING" {
+		t.Fatal(r, err)
+	}
+	if _, err = snap.ForwardUpgradeDigest(ctx); err == nil {
+		t.Fatal("active readiness observation accepted")
+	}
+	if err = s.SaveReadiness(ctx, r.ID, "OBSERVING", "TIMED_OUT", "READINESS_DEADLINE_ELAPSED", NewReadinessSample(intent)); err != nil {
+		t.Fatal(err)
+	}
+	after, err := snap.ForwardUpgradeDigest(ctx)
+	if err != nil || len(after) != 64 || after == before {
+		t.Fatal("terminal timeout must be retained in witness", after, err)
+	}
+	rec, err := s.Get(ctx, r.ID)
+	if err != nil || rec.State != "TIMED_OUT" {
+		t.Fatal("original timeout changed", rec, err)
+	}
 }

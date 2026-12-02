@@ -65,7 +65,7 @@ func (s *DiagnosticSnapshot) forwardUpgradeDigest(ctx context.Context, project, 
 		}
 	}
 	var unsettled int
-	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM operations WHERE state NOT IN ('SUCCEEDED','FAILED','CANCELLED') AND id<>?", retainedID).Scan(&unsettled); err != nil || unsettled != 0 {
+	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM operations WHERE state NOT IN ('SUCCEEDED','FAILED','CANCELLED') AND NOT (action='box_wait_ready' AND state='TIMED_OUT') AND id<>?", retainedID).Scan(&unsettled); err != nil || unsettled != 0 {
 		return "", fmt.Errorf("UPGRADE_UNSETTLED_PERSISTENT_WORK: operations")
 	}
 	for _, query := range []string{
