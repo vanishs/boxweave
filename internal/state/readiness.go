@@ -51,6 +51,8 @@ type ReadinessSample struct {
 	IPv6Assigned string `json:"ipv6_assigned"`
 	CheckedAt    int64  `json:"checked_at_ns"`
 	GuestExit    *int   `json:"guest_exit_code,omitempty"`
+	BlockingOperationID string `json:"blocking_operation_id,omitempty"`
+	BlockingOperationState string `json:"blocking_operation_state,omitempty"`
 }
 
 type ReadinessResult struct {
@@ -176,12 +178,10 @@ func (s *Store) ClaimReadiness(ctx context.Context, id string) error {
 	if n != 1 {
 		return ErrNotFound
 	}
-	e = tx.QueryRowContext(ctx, `SELECT count(*) FROM operations o WHERE o.layer=? AND o.id<>? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND (o.action='box_peer_set' OR NOT EXISTS(SELECT 1 FROM recovery_audit r WHERE r.operation_id=o.id AND r.decision='RELEASED'))`, layer, id).Scan(&n)
-	if e != nil {
+	// Return the exact durable blocker from the same transaction. The
+	// conflict scope itself is unchanged until independence is proved.
+	if e = admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.id<>? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND (o.action='box_peer_set' OR NOT EXISTS(SELECT 1 FROM recovery_audit r WHERE r.operation_id=o.id AND r.decision='RELEASED'))`, layer, id); e != nil {
 		return e
-	}
-	if n != 0 {
-		return ErrResourceLocked
 	}
 	e = tx.QueryRowContext(ctx, "SELECT count(*) FROM exec_output_gc WHERE project=? AND box_uuid=? AND state IN ('DELETE_SENT','REVIEW_REQUIRED')", layer, uuid).Scan(&n)
 	if e != nil {

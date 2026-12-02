@@ -237,6 +237,11 @@ func (s *Service) runReadiness(rec state.Receipt, box state.OwnedBox, intent sta
 				return
 			case errors.Is(claimErr, state.ErrResourceLocked):
 				reason = "READINESS_WAITING_FOR_NATIVE_FENCE"
+				var blocker state.AdmissionBlock
+				if errors.As(claimErr, &blocker) {
+					sample.BlockingOperationID = blocker.OriginalID
+					sample.BlockingOperationState = blocker.State
+				}
 			default:
 				_ = save("OBSERVING", "FAILED", "READINESS_FENCE_OR_AUTH_UNAVAILABLE")
 				return

@@ -63,6 +63,10 @@ func TestS4CReadinessAdmissionFenceReplayRecovery(t *testing.T) {
 	if e = st.ClaimReadiness(ctx, r.ID); !errors.Is(e, ErrResourceLocked) {
 		t.Fatalf("probe raced mutation: %v", e)
 	}
+	var blocker AdmissionBlock
+	if !errors.As(e, &blocker) || blocker.OriginalID != m.ID || blocker.State != "ADMITTED" {
+		t.Fatalf("exact readiness blocker was not returned: %+v %v", blocker, e)
+	}
 	if e = st.CancelQueued(ctx, a.Layer, m.ID); e != nil {
 		t.Fatal(e)
 	}
