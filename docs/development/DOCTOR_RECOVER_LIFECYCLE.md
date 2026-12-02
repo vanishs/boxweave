@@ -74,4 +74,4 @@ An operator should be able to discover why a lifecycle operation is blocked, see
 
 ## Current progress
 
-P0 is partial: source survey and RC20.1 evidence above. P1–P6 and C2–C7 are open; C1 includes the tested temporary fix only. No broad downgrade, install-repair or retirement-repair capability is claimed yet.
+P0–P6 initial research has been exercised in sequence with source inventory, focused Go/Python tests and independent native observations. See [the detailed research report and remaining evidence gaps](PR213_LIFECYCLE_RESEARCH.md). P0 source survey is complete for this pass; P1–P4/P5/P6 research baselines and implementation crosswalk are recorded. Full native partial-install/retirement/reinstall, new dual-entry Project parity (platform-blocked), and backward writer compatibility remain open; no broad downgrade or lifecycle recovery capability is claimed yet. C1 includes the tested temporary fix only; C2–C7 remain implementation work.
