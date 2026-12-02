@@ -382,7 +382,7 @@ def automatic_exec(c, project, box):
         receipts = rows("SELECT id,state,native_operation_id FROM operations WHERE layer=? AND actor_id='controller:auto-reconcile' AND resource_key=?", (project, "recovery:"+oid))
         assert len(receipts) == 1 and receipts[0][0] != oid and receipts[0][1:] == ("SUCCEEDED", "")
         assert command("incus", "exec", "pr211-after-repair", "--project", project,
-                       "--", "/bin/cat", "/var/tmp/pr211-auto-exec").stdout == "once\\n"
+                       "--", "/bin/cat", "/var/tmp/pr211-auto-exec").stdout == "once\n"
         output = c.call("operation_output_get", {"operation_id": oid, "stream": "stdout", "format": "text"}).structured
         assert output["text"] == "pr211-auto-output" and output["exit_code"] == 0, output
         print("PR211_AUTOMATIC_EXEC_NO_REPLAY=PASS", oid, flush=True)
@@ -434,9 +434,15 @@ def independent_operations(c, project):
         key = "pr211-independent-shared-create-denied"
         try:
             c.call("box_create", {"name": "pr211-must-not-create", "start": False,
+                   "cpu": 1, "memory_mib": 256, "disk_gib": 2,
+                   "image": "local:boxweave-ubuntu-24.04",
                    "internet": False, "idempotency_key": key, "work_ref": key})
         except MCPToolError as exc:
-            assert exc.diagnostic.get("code") == "RESOURCE_BUSY", exc.diagnostic
+            assert exc.diagnostic == {
+                "code": "UNKNOWN_BLOCKER", "category": "EFFECT_UNVERIFIED",
+                "admission": "NOT_ADMITTED", "original_state": "UNKNOWN",
+                "next_action": {"kind": "INSPECT_RECOVERY", "tool": "operation_recover",
+                                "operation_id": oid, "mode": "inspect"}}, exc.diagnostic
         else:
             raise AssertionError("shared Create escaped unresolved original")
         assert not rows("SELECT id FROM operations WHERE work_ref=?", (key,))
