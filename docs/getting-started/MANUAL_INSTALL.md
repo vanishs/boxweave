@@ -308,6 +308,13 @@ through fenced activation and postflight. After successful upgrade, inspect the
 original and explicitly review discard separately if it is no longer wanted.
 Other unresolved originals and unverified native effects still block.
 
+For compatible installations prepared before RC18 introduced explicit snapshot
+and backup capabilities, the forward witness recognizes the exact older
+Project preparation record without rewriting it. The live Project must
+still match the full current capability policy and all original scope,
+profile, bridge, ACL and inventory checks. Unrelated drift is not accepted.
+This observation-only compatibility does not change retirement approval.
+
 
 The new clean-install lineage is `scoped-v2-schema8-forward-v2`. Older prereleases, including the earlier unpublished forward-v1 lineage with Schema 8, are not valid upgrade sources. An existing incomplete original must be preserved, not converted or reset. No version downgrade, rollback or historical schema migration is provided. Use a reviewed root-owned regular candidate file and its independently verified SHA256. Do not use the fresh install wrapper to upgrade an existing controller.
 

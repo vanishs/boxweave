@@ -287,7 +287,7 @@ func forwardNative(ctx context.Context, p Plan, l state.MaintenanceLedger) (Forw
 	if _, err = nativePeerFreshGuardCurrent(ctx, r.Project, r.Bridge); err != nil {
 		return zero, errors.New("UPGRADE_NATIVE_GUARD_UNVERIFIED")
 	}
-	pre, err := scopedRetirementPreimageRead(r)
+	pre, err := scopedForwardPreimageRead(r)
 	if err != nil {
 		return zero, errors.New("UPGRADE_NATIVE_RECORDED_PREIMAGE_UNVERIFIED")
 	}
@@ -310,7 +310,7 @@ func forwardNative(ctx context.Context, p Plan, l state.MaintenanceLedger) (Forw
 		return zero, errors.New("UPGRADE_NATIVE_LIFECYCLE_INVENTORY_UNVERIFIED")
 	}
 	i := MaintenanceInstallation{Adapter: "EXACT_RUNNING_OBSERVER_BINARY", Mode: "SCOPED_V2", Preimage: me("OBSERVED", ""),
-		bridge: r.Bridge, acl: pre.Quarantine.Name, beforeProject: pre.BeforeProject, afterProject: pre.AfterProject,
+		bridge: r.Bridge, acl: pre.Quarantine.Name, beforeProject: pre.BeforeProject, afterProject: nativePrepareProject(pre.BeforeProject),
 		beforeProfile: pre.BeforeProfile, afterProfile: pre.AfterProfile, bridgePut: &pre.Bridge}
 	q := pre.Quarantine.NetworkACLPut
 	i.aclPut = &q

@@ -156,3 +156,38 @@ func TestForwardRetainedCreateReview(t *testing.T) {
 		t.Fatal("review did not bind retained proof")
 	}
 }
+
+func TestForwardRecordedProjectCapabilityEvolution(t *testing.T) {
+	for _, before := range []api.ProjectPut{
+		{Config: api.ConfigMap{"restricted": "true", "features.networks": "false", "restricted.networks.access": "incusbr0"}},
+		{Config: api.ConfigMap{"restricted": "true", "restricted.snapshots": "block", "restricted.backups": "block"}},
+	} {
+		current := nativePrepareProject(before)
+		if !forwardRecordedProjectValid(before, current) {
+			t.Fatal("current preparation refused")
+		}
+		old := nativePrepareProject(before)
+		for _, key := range []string{"restricted.snapshots", "restricted.backups"} {
+			if v, ok := before.Config[key]; ok {
+				old.Config[key] = v
+			} else {
+				delete(old.Config, key)
+			}
+		}
+		if !forwardRecordedProjectValid(before, old) {
+			t.Fatal("exact historical preparation refused")
+		}
+		old.Config["restricted.snapshots"] = "allow"
+		if forwardRecordedProjectValid(before, old) {
+			t.Fatal("partial capability history accepted")
+		}
+		old.Config["restricted.backups"] = "allow"
+		old.Config["restricted.devices.gpu"] = "allow"
+		if forwardRecordedProjectValid(before, old) {
+			t.Fatal("unrelated capability drift accepted")
+		}
+		if before.Config["restricted.snapshots"] == "allow" {
+			t.Fatal("historical preimage mutated")
+		}
+	}
+}

@@ -31,6 +31,10 @@ type scopedRetirementPreimage struct {
 }
 
 func scopedRetirementPreimageValid(p scopedRetirementPreimage, r nativePeerFreshJournalRecord) bool {
+	return scopedPreimageValidWithProject(p, r, reflect.DeepEqual(p.AfterProject, nativePrepareProject(p.BeforeProject)))
+}
+
+func scopedPreimageValidWithProject(p scopedRetirementPreimage, r nativePeerFreshJournalRecord, projectValid bool) bool {
 	r.Status = "QUARANTINE_DISPATCH_UNKNOWN"
 	target := NativePrepareTarget{Project: r.Project, Pool: p.BeforeProfile.Devices["root"]["pool"], Network: r.Bridge, ACL: peerscope.QuarantineACL}
 	want := nativePrepareProfile(target, p.BeforeProfile)
@@ -41,7 +45,7 @@ func scopedRetirementPreimageValid(p scopedRetirementPreimage, r nativePeerFresh
 		p.BeforeProject.Config["restricted.networks.access"] == r.Bridge &&
 		safePrereqName.MatchString(target.Pool) &&
 		nativePrepareProfileEligible(p.BeforeProfile.Devices, target) == nil &&
-		reflect.DeepEqual(p.AfterProject, nativePrepareProject(p.BeforeProject)) &&
+		projectValid &&
 		reflect.DeepEqual(p.AfterProfile, want) && err == nil && reflect.DeepEqual(p.Quarantine, acl)
 }
 
@@ -73,6 +77,36 @@ func scopedRetirementPreimageWrite(d *os.File, p scopedRetirementPreimage) error
 }
 
 func scopedRetirementPreimageRead(r nativePeerFreshJournalRecord) (scopedRetirementPreimage, error) {
+	return scopedPreimageReadValidated(r, scopedRetirementPreimageValid)
+}
+
+// A compatible forward upgrade may observe the original preparation contract
+// before snapshots/backups became mandatory capabilities in RC18. Only the
+// exact historical transform (both keys preserved from BeforeProject) or the
+// current transform is valid. The original on-disk record stays immutable;
+// the forward witness separately requires the full current Project policy.
+func forwardRecordedProjectValid(before, after api.ProjectPut) bool {
+	current := nativePrepareProject(before)
+	if reflect.DeepEqual(after, current) {
+		return true
+	}
+	for _, key := range []string{"restricted.snapshots", "restricted.backups"} {
+		if value, ok := before.Config[key]; ok {
+			current.Config[key] = value
+		} else {
+			delete(current.Config, key)
+		}
+	}
+	return reflect.DeepEqual(after, current)
+}
+
+func scopedForwardPreimageRead(r nativePeerFreshJournalRecord) (scopedRetirementPreimage, error) {
+	return scopedPreimageReadValidated(r, func(p scopedRetirementPreimage, original nativePeerFreshJournalRecord) bool {
+		return scopedPreimageValidWithProject(p, original, forwardRecordedProjectValid(p.BeforeProject, p.AfterProject))
+	})
+}
+
+func scopedPreimageReadValidated(r nativePeerFreshJournalRecord, valid func(scopedRetirementPreimage, nativePeerFreshJournalRecord) bool) (scopedRetirementPreimage, error) {
 	var p scopedRetirementPreimage
 	d, err := nativePeerFreshJournalOpenAt(nativePeerFreshJournalDir, 0)
 	if err != nil {
@@ -98,7 +132,7 @@ func scopedRetirementPreimageRead(r nativePeerFreshJournalRecord) (scopedRetirem
 		return p, errors.New("unreadable scoped retirement preimage")
 	}
 	canonical, err := json.Marshal(p)
-	if err != nil || !bytes.Equal(data, append(canonical, '\n')) || !scopedRetirementPreimageValid(p, r) {
+	if err != nil || !bytes.Equal(data, append(canonical, '\n')) || !valid(p, r) {
 		return p, errors.New("scoped retirement preimage identity mismatch")
 	}
 	return p, nil
