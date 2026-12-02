@@ -54,6 +54,11 @@ func validateForwardReceipt(r ForwardUpgradeReceipt) error {
 		!slices.Contains([]string{"DRAINING", "SEALED", "ACTIVATING", "STARTING", "COMPLETE"}, r.Phase) {
 		return errors.New("UPGRADE_RECEIPT_IDENTITY_UNVERIFIED")
 	}
+	if (r.Review.RetainedCreateID == "") != (r.Review.RetainedCreateSHA == "") ||
+		r.Review.RetainedCreateID != "" && (!scopedLifecycleID.MatchString(r.Review.RetainedCreateID) ||
+			!validRetirementReviewSHA(r.Review.RetainedCreateSHA) || r.Review.Pending != 1) {
+		return errors.New("UPGRADE_RECEIPT_RETAINED_CREATE_INVALID")
+	}
 	if r.NativeBefore != nil && !r.NativeBefore.valid() {
 		return errors.New("UPGRADE_RECEIPT_NATIVE_WITNESS_INVALID")
 	}

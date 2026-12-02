@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/lxc/incus/v7/shared/api"
+	"github.com/vanishs/boxweave/internal/state"
 )
 
 func forwardTestIdentity(v, hash string) ForwardUpgradeIdentity {
@@ -121,5 +122,37 @@ func TestForwardNativeObservationReasons(t *testing.T) {
 		if err := forwardNativeObservationError(v, 1); err == nil || !strings.HasPrefix(err.Error(), tc.code) {
 			t.Fatalf("want %s, got %v", tc.code, err)
 		}
+	}
+}
+
+func TestForwardRetainedCreateReview(t *testing.T) {
+	id := strings.Repeat("a", 32)
+	o := state.MaintenanceOriginal{ID: id, Action: "box_create", State: "UNKNOWN", NativeReceipt: true, Claims: 5, ClaimProtection: "RETAINED"}
+	l := state.MaintenanceLedger{Originals: []state.MaintenanceOriginal{o}}
+	if !forwardRetainableCreate(l, id) || forwardRetainableCreate(l, "") || forwardRetainableCreate(l, strings.Repeat("b", 32)) {
+		t.Fatal("exact retained original not enforced")
+	}
+	for _, mutate := range []func(*state.MaintenanceOriginal){
+		func(v *state.MaintenanceOriginal) { v.State = "RUNNING" },
+		func(v *state.MaintenanceOriginal) { v.Action = "box_delete" },
+		func(v *state.MaintenanceOriginal) { v.NativeReceipt = false },
+		func(v *state.MaintenanceOriginal) { v.Claims = 0 },
+		func(v *state.MaintenanceOriginal) { v.ClaimProtection = "RELEASED" },
+	} {
+		v := o
+		mutate(&v)
+		if forwardRetainableCreate(state.MaintenanceLedger{Originals: []state.MaintenanceOriginal{v}}, id) {
+			t.Fatal("unproved original accepted", v)
+		}
+	}
+	l.Originals = append(l.Originals, o)
+	if forwardRetainableCreate(l, id) {
+		t.Fatal("multiple unsettled originals accepted")
+	}
+	r := ForwardUpgradeReview{RetainedCreateID: id, RetainedCreateSHA: strings.Repeat("c", 64)}
+	before := forwardReviewDigest(r)
+	r.RetainedCreateSHA = strings.Repeat("d", 64)
+	if forwardReviewDigest(r) == before {
+		t.Fatal("review did not bind retained proof")
 	}
 }

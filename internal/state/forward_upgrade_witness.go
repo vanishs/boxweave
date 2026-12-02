@@ -20,6 +20,20 @@ var forwardWitnessTable = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 // Refuse unsettled local cleanup in addition to business originals. The
 // live database is not opened or modified by this method.
 func (s *DiagnosticSnapshot) ForwardUpgradeDigest(ctx context.Context) (string, error) {
+	return s.forwardUpgradeDigest(ctx, "", "", "", "")
+}
+
+// ForwardUpgradeDigestRetainingCreate binds the exact protected pre-lifecycle
+// UNKNOWN Create into the unchanged full ledger hash. The coordinator must
+// independently prove native absence; this method never settles or skips a row.
+func (s *DiagnosticSnapshot) ForwardUpgradeDigestRetainingCreate(ctx context.Context, project, bridge, id, originalSHA string) (string, error) {
+	if !validHexID(id) || !scopedPeerSHA(originalSHA) {
+		return "", ErrInvalid
+	}
+	return s.forwardUpgradeDigest(ctx, project, bridge, id, originalSHA)
+}
+
+func (s *DiagnosticSnapshot) forwardUpgradeDigest(ctx context.Context, project, bridge, retainedID, originalSHA string) (string, error) {
 	tx, err := s.store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return "", err
@@ -44,8 +58,17 @@ func (s *DiagnosticSnapshot) ForwardUpgradeDigest(ctx context.Context) (string, 
 	if !ok {
 		return "", ErrDiagnosticInvalid
 	}
+	if retainedID != "" {
+		proof, e := readDiscardCreateTx(ctx, tx, project, bridge, retainedID, "")
+		if e != nil || proof.OriginalSHA256 != originalSHA {
+			return "", fmt.Errorf("UPGRADE_RETAINED_CREATE_LEDGER_UNVERIFIED")
+		}
+	}
+	var unsettled int
+	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM operations WHERE state NOT IN ('SUCCEEDED','FAILED','CANCELLED') AND id<>?", retainedID).Scan(&unsettled); err != nil || unsettled != 0 {
+		return "", fmt.Errorf("UPGRADE_UNSETTLED_PERSISTENT_WORK: operations")
+	}
 	for _, query := range []string{
-		"SELECT count(*) FROM operations WHERE state NOT IN ('SUCCEEDED','FAILED','CANCELLED')",
 		"SELECT count(*) FROM operation_resource_claims c LEFT JOIN operations o ON o.id=c.operation_id WHERE o.id IS NULL OR c.layer!=o.layer",
 		"SELECT count(*) FROM file_transfers WHERE state IN ('RESERVED','FINALIZING','UNKNOWN')",
 		"SELECT count(*) FROM file_transfer_ranges WHERE state='PENDING'",

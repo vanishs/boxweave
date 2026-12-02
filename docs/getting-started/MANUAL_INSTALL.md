@@ -296,6 +296,19 @@ updated retirement implementation for installations containing this artifact.
 
 ### Forward-only controller upgrade (new baseline)
 
+A recovery-capable target can review a narrowly scoped forward upgrade with
+one retained pre-lifecycle UNKNOWN Create, if the original native instance,
+root volume, leases, references and lifecycle/discard journals are independently
+verified absent and the original claims remain protected. No original is
+settled, replayed or deleted during upgrade. Invoke the verified **target
+binary itself** for both plan and apply, with the usual project, source-binary,
+candidate checksum and approved review digest. The plan identifies the exact
+retained original and binds its proof; the same evidence must remain unchanged
+through fenced activation and postflight. After successful upgrade, inspect the
+original and explicitly review discard separately if it is no longer wanted.
+Other unresolved originals and unverified native effects still block.
+
+
 The new clean-install lineage is `scoped-v2-schema8-forward-v2`. Older prereleases, including the earlier unpublished forward-v1 lineage with Schema 8, are not valid upgrade sources. An existing incomplete original must be preserved, not converted or reset. No version downgrade, rollback or historical schema migration is provided. Use a reviewed root-owned regular candidate file and its independently verified SHA256. Do not use the fresh install wrapper to upgrade an existing controller.
 
 The local `boxweave upgrade-plan` command is read-only; pass the exact project, candidate path (`-source-binary`) and digest (`-expect-sha256`). Review all blockers and the printed review SHA. The matching `upgrade-apply` also requires `-upgrade-review-sha256` and `-approve-local`. The coordinator fences MCP and local writers, stops only the controller and its Root lifecycle helper, retains the active Guard and Incus, and activates the exact newer binary. Ordinary upgrades have control-plane downtime, not an intended guest restart. Review `upgrade-status -project ...` after interruption; `upgrade-resume` requires the same project, original review SHA and explicit local approval. It resumes the same forward target from the protected staged candidate. Never remove the original receipt or substitute a candidate to make progress. A blocked pre-activation original can be explicitly cancelled with `upgrade-cancel-before-activation` and the same reviewed identity only if no artifact activation has begun. No cancellation returns a replaced version to an older build.

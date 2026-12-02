@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -57,4 +58,42 @@ func TestForwardWitnessLogicalStateAndCredentialContinuity(t *testing.T) {
 	if after == before || read() != after {
 		t.Fatal("credential row was not bound or witness unstable")
 	}
+}
+
+func TestForwardWitnessRetainsExactUnknownCreate(t *testing.T) {
+	ctx := context.Background()
+	s, orig, in, _ := p1CreateFixture(t, true)
+	if err := s.Unknown(ctx, orig.ID, "VERIFYING", "POSTCONDITION_UNVERIFIED"); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proof, err := readDiscardCreateTx(ctx, tx, in.Project, in.Bridge, orig.ID, "")
+	tx.Rollback()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The fixture is isolated; exercise the same logical read transaction
+	// directly. The installed coordinator always supplies a private snapshot.
+	snap := &DiagnosticSnapshot{store: s}
+	if _, err = snap.ForwardUpgradeDigest(ctx); err == nil {
+		t.Fatal("ordinary upgrade accepted UNKNOWN")
+	}
+	read := func() (string, error) {
+		return snap.ForwardUpgradeDigestRetainingCreate(ctx, in.Project, in.Bridge, orig.ID, proof.OriginalSHA256)
+	}
+	first, err := read()
+	if err != nil || len(first) != 64 {
+		t.Fatal(first, err)
+	}
+	if _, err = snap.ForwardUpgradeDigestRetainingCreate(ctx, in.Project, in.Bridge, orig.ID, strings.Repeat("a", 64)); err == nil {
+		t.Fatal("wrong proof accepted")
+	}
+	second, err := read()
+	if err != nil || second != first {
+		t.Fatal("witness changed", second, err)
+	}
+	p1AssertOriginal(t, s, orig.ID, "UNKNOWN", proof.Original.NativeID)
 }
