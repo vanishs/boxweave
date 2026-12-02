@@ -139,7 +139,7 @@ func observeDiscardCreateForRequest(ctx context.Context, p Plan, id, knownUUID s
 	if _, e = os.Lstat(path); !errors.Is(e, os.ErrNotExist) {
 		return out, discardBlock("DISCARD_ROOT_LIFECYCLE_JOURNAL_PRESENT_OR_UNVERIFIED")
 	}
-	db, e := state.OpenNetworkAuditReadOnly(nativePeerRootInstalledDB)
+	db, e := openReviewedRepairLedger(ctx,p)
 	if e != nil {
 		return out, discardBlock("DISCARD_LEDGER_UNVERIFIED")
 	}
@@ -149,7 +149,9 @@ func observeDiscardCreateForRequest(ctx context.Context, p Plan, id, knownUUID s
 			if request.Layer != r.Project || request.OriginalID != id {
 				return state.DiscardCreateOriginal{}, state.ErrInvalid
 			}
-			return db.ReadRootDiscardCreateForRequest(ctx, *request, r.Bridge, uuid)
+			live,ok:=db.(*state.Store)
+			if !ok{return state.DiscardCreateOriginal{},state.ErrInvalid}
+			return live.ReadRootDiscardCreateForRequest(ctx, *request, r.Bridge, uuid)
 		}
 		return db.ReadRootDiscardCreate(ctx, r.Project, r.Bridge, id, uuid)
 	}
@@ -354,14 +356,16 @@ func ApplyDiscardCreate(ctx context.Context, p Plan, r state.RecoveryRequest, se
 	if e != nil {
 		return zero, discardBlock("DISCARD_CONTROLLER_REQUESTS_BUSY")
 	}
-	db, e := state.OpenNetworkAuditReadOnly(nativePeerRootInstalledDB)
+	db, e := openReviewedRepairLedger(ctx,p)
 	if e != nil {
 		return zero, e
 	}
 	var request *state.RecoveryRequest
 	var pending bool
 	if r.LocalReviewer == "" {
-		rec, err := db.ReadRootReviewedDiscardAdmission(ctx, r)
+		live,ok:=db.(*state.Store)
+		if !ok{db.Close();return zero,state.ErrInvalid}
+		rec, err := live.ReadRootReviewedDiscardAdmission(ctx, r)
 		if err != nil {
 			db.Close()
 			return zero, err
@@ -473,6 +477,9 @@ func ApplyDiscardCreate(ctx context.Context, p Plan, r state.RecoveryRequest, se
 		// acknowledgement or crash must never permit a second DELETE.
 		if e = checkAuthority(); e != nil {
 			return zero, e
+		}
+		if offlineLocalReview(ctx) {
+			if e=verifyOfflineRepairStopped(ctx,p);e!=nil{return zero,e}
 		}
 		if e = discardJournalWrite(r.OriginalID, "delete-dispatch", j.ReviewSHA256); e != nil {
 			return zero, e

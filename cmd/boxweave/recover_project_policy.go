@@ -34,6 +34,9 @@ func recoverProjectPolicyCLI(args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	p := doctorInstallPlan(a)
+	ctx,releaseLocal,e:=install.EnterLocalReviewedRecovery(ctx,p)
+	if e!=nil{return e}
+	defer releaseLocal()
 	if *plan || *guided {
 		if *approved || *confirm != "" {
 			return errors.New("review mode does not accept approval flags")

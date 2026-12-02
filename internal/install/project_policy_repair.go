@@ -85,8 +85,18 @@ func currentProjectRepairScope(ctx context.Context, p Plan) (nativePeerFreshJour
 	i := ObserveDiagnosticInstallation(ctx, p, filepath.Join(p.StateDir, "ledger.sqlite"))
 	m, err := Status(p)
 	self, se := sha("/proc/self/exe")
-	if err != nil || se != nil || self != m.BinarySHA256 || i.Mode != "SCOPED_V2" || i.RootProof != "VERIFIED" || i.InstalledIdentity != "VERIFIED" || i.StaticContract != "VERIFIED" || i.Runtime != "VERIFIED" || i.IdentitySHA256 == "" {
+	if err != nil || se != nil || self != m.BinarySHA256 || i.RootProof != "VERIFIED" || i.InstalledIdentity != "VERIFIED" || i.StaticContract != "VERIFIED" {
 		return zero, "", errors.New("PROJECT_REPAIR_CURRENT_INSTALLATION_UNVERIFIED")
+	}
+	identity:=i.IdentitySHA256
+	if offlineLocalReview(ctx) {
+		if !offlineRepairStaticEvidence(i) || verifyOfflineRepairStopped(ctx,p)!=nil || VerifyScopedGCReviewIdentity(p,m)!=nil {
+			return zero,"",errors.New("PROJECT_REPAIR_OFFLINE_INSTALLATION_UNVERIFIED")
+		}
+		m.ServiceActive=false
+		identity=nativePrepareStateDigest("local-offline-repair-v1",m)
+	}else if i.Mode!="SCOPED_V2"||i.Runtime!="VERIFIED"||identity==""{
+		return zero,"",errors.New("PROJECT_REPAIR_CURRENT_INSTALLATION_UNVERIFIED")
 	}
 	if diagnosticUnitState(diagnosticSystemd(ctx, "incus.service", "LoadState", "ActiveState")) != "ACTIVE" {
 		return zero, "", errors.New("PROJECT_REPAIR_INCUS_INACTIVE")
@@ -98,12 +108,12 @@ func currentProjectRepairScope(ctx context.Context, p Plan) (nativePeerFreshJour
 	if _, err = nativePeerFreshGuardCurrent(ctx, r.Project, r.Bridge); err != nil {
 		return zero, "", errors.New("PROJECT_REPAIR_GUARD_UNVERIFIED")
 	}
-	return r, i.IdentitySHA256, nil
+	return r, identity, nil
 }
 
 // Read the exact pending pre-lifecycle Create, if any. Only the incident's
 // stopped quarantine shape is accepted; do not adopt an unrelated instance.
-func projectRepairPending(ctx context.Context, c incus.InstanceServer, db *state.Store, r nativePeerFreshJournalRecord, request *state.ProjectRepairRequest) (string, string, error) {
+func projectRepairPending(ctx context.Context, c incus.InstanceServer, db reviewedRepairLedger, r nativePeerFreshJournalRecord, request *state.ProjectRepairRequest) (string, string, error) {
 	// The pinned Root audit connection already supplies a read-only
 	// transaction. Do not run the standalone DB file-copy collector in a
 	// process with an open SQLite source connection.
@@ -122,7 +132,9 @@ func projectRepairPending(ctx context.Context, c incus.InstanceServer, db *state
 		}
 		readOriginal := func(uuid string) (state.DiscardCreateOriginal, error) {
 			if request != nil {
-				return db.ReadRootProjectRepairPendingCreate(ctx, *request, r.Bridge, o.ID, uuid)
+				live,ok:=db.(*state.Store)
+				if !ok{return state.DiscardCreateOriginal{},state.ErrInvalid}
+				return live.ReadRootProjectRepairPendingCreate(ctx, *request, r.Bridge, o.ID, uuid)
 			}
 			return db.ReadRootDiscardCreate(ctx, r.Project, r.Bridge, o.ID, uuid)
 		}
@@ -202,7 +214,7 @@ func observeProjectRepairForRequest(ctx context.Context, p Plan, request *state.
 		return
 	}
 	out.review.Reason = "PROJECT_REPAIR_NATIVE_TOPOLOGY_UNVERIFIED"
-	db, err := state.OpenNetworkAuditReadOnly(nativePeerRootInstalledDB)
+	db, err := openReviewedRepairLedger(ctx,p)
 	if err != nil {
 		return
 	}
@@ -281,6 +293,9 @@ func ApplyProjectPolicy(ctx context.Context, p Plan, digest string) (ProjectPoli
 	o := observeProjectRepair(ctx, p)
 	if !o.review.Repairable || o.review.ReviewSHA256 != digest {
 		return o.review, errors.New("PROJECT_REPAIR_PREIMAGE_CHANGED_OR_BLOCKED")
+	}
+	if offlineLocalReview(ctx) {
+		if err=verifyOfflineRepairStopped(ctx,p);err!=nil{return o.review,err}
 	}
 	if err = o.client.UpdateProject(p.Project, o.after, o.tag); err != nil {
 		return o.review, errors.New("PROJECT_REPAIR_EFFECT_UNCERTAIN: inspect Doctor before retry")
