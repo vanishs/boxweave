@@ -62,6 +62,18 @@ func run() error {
 		return scopedDrainWorker()
 	}
 
+	if command == "recover-reviewed-resolve-worker" {
+		if len(os.Args) != 2 {
+			return state.ErrInvalid
+		}
+		return reviewedResolveWorker()
+	}
+	if command == "recover-discard-create-worker" {
+		if len(os.Args) != 2 {
+			return state.ErrInvalid
+		}
+		return discardCreateWorker()
+	}
 	if command == "recover-apply-worker" {
 		if len(os.Args) != 2 {
 			return state.ErrInvalid
@@ -112,6 +124,7 @@ func run() error {
 	sourceBinary := f.String("source-binary", "", "source executable at approved exact digest")
 	digest := f.String("expect-sha256", "", "locally reviewed binary sha256")
 	forwardReview := f.String("upgrade-review-sha256", "", "exact reviewed forward upgrade identity")
+	protectionReview := f.String("protection-review-sha256", "", "exact reviewed controller protection restoration")
 	scopedFresh := f.Bool("scoped-peer-fresh", true, "assert fresh-only scoped Peer v2")
 	scopedReview := f.String("scoped-fresh-review-sha256", "", "exact local scoped fresh review digest")
 	approve := f.Bool("approve-stage", false, "explicitly authorize staging service files; no automatic start")
@@ -279,7 +292,29 @@ func run() error {
 		if command == "native-scoped-lifecycle-serve" {
 			ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer cancel()
-			return install.NativeScopedLifecycleServe(ctx)
+			return install.NativeScopedLifecycleServe(ctx, func(ctx context.Context, p install.Plan, r state.RecoveryRequest) (state.RecoveryRecord, error) {
+				release, e := acquireMaintenanceLock()
+				if e != nil {
+					return state.RecoveryRecord{}, e
+				}
+				defer release()
+				if e = install.CheckScopedRetirementFence(); e != nil {
+					return state.RecoveryRecord{}, e
+				}
+				return install.ApplyDiscardCreate(ctx, p, r, func(proof state.DiscardCreateProof) (state.RecoveryRecord, error) {
+					return spawnDiscardCreateWorker(ctx, p, discardCreateWorkerRequest{Request: r, Proof: proof})
+				})
+			}, func(ctx context.Context, p install.Plan, r state.ProjectRepairRequest, receipt state.Receipt) (install.ReviewedProjectRepairResult, error) {
+				release, e := acquireMaintenanceLock()
+				if e != nil {
+					return install.ReviewedProjectRepairResult{}, e
+				}
+				defer release()
+				if e = install.CheckScopedRetirementFence(); e != nil {
+					return install.ReviewedProjectRepairResult{}, e
+				}
+				return install.ApplyReviewedProjectPolicy(ctx, p, r, receipt)
+			})
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
@@ -305,7 +340,7 @@ func run() error {
 	// mutation, including a reviewed UNKNOWN claim release. Read-only status
 	// and plan commands deliberately remain available during maintenance.
 	switch command {
-	case "install-stage", "install-activate",
+	case "install-stage", "install-activate", "install-protection-apply",
 		"native-bootstrap", "native-prepare-rollback", "native-prepare-archive",
 		"native-migrate-apply", "native-migrate-reconcile", "native-migrate-rollback", "native-migrate-commit", "recover":
 		release, err := acquireMaintenanceLock()
@@ -475,6 +510,21 @@ func run() error {
 			return errors.New("forward upgrade preflight not ready")
 		}
 		return nil
+	}
+	if command == "install-protection-plan" || command == "install-protection-apply" {
+		p := install.Plan{User: *serviceUser, StateDir: "/var/lib/boxweave",
+			BinaryPath: "/usr/local/bin/boxweave", UnitPath: "/etc/systemd/system/boxweave.service",
+			Project: *project, Socket: *socket, Version: version}
+		if command == "install-protection-apply" {
+			r, err := install.ApplyControllerProtection(p, *protectionReview, *approveLocal)
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(os.Stdout).Encode(r)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		return json.NewEncoder(os.Stdout).Encode(install.ReviewControllerProtection(ctx, p))
 	}
 	if command == "install-stage" || command == "install-activate" || command == "install-status" {
 		p := install.Plan{User: *serviceUser, StateDir: "/var/lib/boxweave",

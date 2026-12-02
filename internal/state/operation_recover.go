@@ -130,6 +130,7 @@ func (s *Store) ReadRecoveryTarget(ctx context.Context, layer, id string) (Recov
 type RecoveryRequest struct {
 	Layer, ActorID, TokenID, LocalReviewer, OriginalID, Stream, Key, WorkRef, AgentRef string
 	Review                                                                             *ReviewedRecoveryBinding
+	DiscardReviewSHA256                                                                string // Explicit reviewed discard; never ordinary reconcile
 }
 type RecoveryProof struct {
 	Kind, Reason, NativeID, UUID, Fingerprint string
@@ -182,11 +183,15 @@ func recoveryAdmission(r RecoveryRequest) (Admission, error) {
 		}
 		review = r.Review.ReviewSHA256
 	}
+	if r.DiscardReviewSHA256 != "" && (r.Stream != "" || r.Review != nil || !scopedPeerSHA(r.DiscardReviewSHA256)) {
+		return Admission{}, ErrInvalid
+	}
 	intent, _ := json.Marshal(struct {
-		Original string `json:"original_operation_id"`
-		Stream   string `json:"stream,omitempty"`
-		Review   string `json:"review_sha256,omitempty"`
-	}{r.OriginalID, r.Stream, review})
+		Original      string `json:"original_operation_id"`
+		Stream        string `json:"stream,omitempty"`
+		Review        string `json:"review_sha256,omitempty"`
+		DiscardReview string `json:"discard_create_review_sha256,omitempty"`
+	}{r.OriginalID, r.Stream, review, r.DiscardReviewSHA256})
 	return Admission{Layer: r.Layer, ActorID: actor, TokenID: token, Key: r.Key, Action: "operation_recover", SafeIntent: intent, WorkRef: r.WorkRef, AgentRef: r.AgentRef}, nil
 }
 
@@ -226,7 +231,7 @@ func readRecoveryReplay(ctx context.Context, q credentialRowQuery, r RecoveryReq
 	if !ok || !validRecoveryDetail(d, reason) {
 		return RecoveryRecord{}, ErrState
 	}
-	if (v.State == "SUCCEEDED") != (d == "SETTLED" || d == "IDENTITY_BOUND") || (v.State != "SUCCEEDED" && v.State != "FAILED") {
+	if (v.State == "SUCCEEDED") != (d == "SETTLED" || d == "IDENTITY_BOUND" || d == "DISCARDED") || (v.State != "SUCCEEDED" && v.State != "FAILED") {
 		return RecoveryRecord{}, ErrState
 	}
 	v.Duplicate = true
@@ -249,7 +254,7 @@ func (s *Store) ReplayRecovery(ctx context.Context, r RecoveryRequest) (Recovery
 }
 func validRecoveryDetail(d, reason string) bool {
 	switch d {
-	case "SETTLED", "IDENTITY_BOUND", RecoveryApproval, RecoveryBlocked, RecoveryNotNeeded:
+	case "SETTLED", "IDENTITY_BOUND", "DISCARDED", RecoveryApproval, RecoveryBlocked, RecoveryNotNeeded:
 	default:
 		return false
 	}
@@ -276,17 +281,33 @@ func (s *Store) CommitRecovery(ctx context.Context, r RecoveryRequest, t Recover
 // CommitScopedRecovery uses the trusted installation mode for generic
 // originals as well, without changing the original or replay intent.
 func (s *Store) CommitScopedRecovery(ctx context.Context, r RecoveryRequest, t RecoveryTarget, p RecoveryProof) (RecoveryRecord, error) {
+	return s.commitScopedRecovery(ctx, r, t, p, false)
+}
 
+func (s *Store) commitScopedRecovery(ctx context.Context, r RecoveryRequest, t RecoveryTarget, p RecoveryProof, automatic bool) (RecoveryRecord, error) {
+	if r.DiscardReviewSHA256 != "" {
+		return RecoveryRecord{}, ErrInvalid
+	}
 	a, e := recoveryAdmission(r)
 	if e != nil {
 		return RecoveryRecord{}, e
+	}
+	if automatic {
+		if !AutomaticRecoveryEligible(t) || p.Kind != RecoverySettle || r.OriginalID != t.ID || r.Layer != t.Layer || r.Stream != "" || r.Review != nil {
+			return RecoveryRecord{}, ErrInvalid
+		}
+		a.ActorID, a.TokenID = automaticRecoveryActor, "controller"
 	}
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
 		return RecoveryRecord{}, e
 	}
 	defer tx.Rollback()
-	if e = recoveryAuthorized(ctx, tx, r, a); e != nil {
+	if automatic {
+		if e = automaticRecoveryBarrier(ctx, tx, t.Layer); e != nil {
+			return RecoveryRecord{}, e
+		}
+	} else if e = recoveryAuthorized(ctx, tx, r, a); e != nil {
 		return RecoveryRecord{}, e
 	}
 	if prior, err := readRecoveryReplay(ctx, tx, r, a); err == nil {
@@ -498,4 +519,21 @@ func checkGenericRecoveryScopeTx(ctx context.Context, tx *sql.Tx, t RecoveryTarg
 		return "", ErrResourceLocked
 	}
 	return parent, nil
+}
+
+// RequireReviewedRecoveryActor checks both current credential and stable
+// actor at the Root helper's read-only ledger boundary. It grants no native
+// dispatch authority; reviewed recovery must separately prove its effect.
+func (s *Store) RequireReviewedRecoveryActor(ctx context.Context, actor, token string) error {
+	if s == nil || !s.IsNetworkAuditReadOnly() {
+		return ErrInvalid
+	}
+	ok, e := activeCredentialForActor(ctx, s.db, actor, token)
+	if e != nil {
+		return e
+	}
+	if !ok {
+		return ErrRevoked
+	}
+	return nil
 }

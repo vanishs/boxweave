@@ -51,7 +51,11 @@ func scopedLifecycleRequestKind(req NativePeerRootRequest, action, phase string)
 // Fixed installed Root server: only original IDs arrive from the restricted
 // controller. Scope, DB, policy, native identity and effect direction are
 // independently derived from protected local state.
-func NativeScopedLifecycleServe(ctx context.Context) error {
+type ScopedReviewedDiscardExecutor func(context.Context, Plan, state.RecoveryRequest) (state.RecoveryRecord, error)
+
+type ScopedReviewedProjectExecutor func(context.Context, Plan, state.ProjectRepairRequest, state.Receipt) (ReviewedProjectRepairResult, error)
+
+func NativeScopedLifecycleServe(ctx context.Context, discardExecutor ScopedReviewedDiscardExecutor, projectExecutor ScopedReviewedProjectExecutor) error {
 	if err := refuseScopedRetirementInProgress(); err != nil {
 		return err
 	}
@@ -110,6 +114,15 @@ func NativeScopedLifecycleServe(ctx context.Context) error {
 	return nativePeerRootServeListener(ctx, ln, uint32(uid), func(callCtx context.Context, req NativePeerRootRequest) (NativePeerRootResponse, error) {
 		if err := refuseScopedRetirementInProgress(); err != nil {
 			return NativePeerRootResponse{}, err
+		}
+		if req.ReviewMode == "project_repair_apply" {
+			return nativeScopedReviewedProjectApply(callCtx, db, r.Project, req, projectExecutor)
+		}
+		if req.ReviewMode == "discard_create_apply" {
+			return nativeScopedReviewedDiscardApply(callCtx, db, r.Project, req, discardExecutor)
+		}
+		if req.ReviewMode != "" {
+			return nativeScopedReviewedPlan(callCtx, db, r.Project, req)
 		}
 		orig, err := db.Get(callCtx, req.OperationID)
 		if err != nil {
@@ -210,8 +223,8 @@ func nativeScopedRootCall(ctx context.Context, req NativePeerRootRequest) (Nativ
 
 func nativeScopedRootCallAt(ctx context.Context, socket string, req NativePeerRootRequest) (NativePeerRootResponse, error) {
 	var zero NativePeerRootResponse
-	if !scopedLifecycleID.MatchString(req.OperationID) {
-		return zero, errors.New("invalid scoped lifecycle original")
+	if err := nativePeerRootValidateRequest(req); err != nil {
+		return zero, err
 	}
 	var dial net.Dialer
 	conn, err := dial.DialContext(ctx, "unix", socket)

@@ -100,7 +100,17 @@ def ack_cut(c, action, args, preserve_native=False):
         accepted = c.call(action, request).structured
         oid = accepted["operation_id"]
         final = c.poll_operation(oid, seconds=150)
-        assert final["state"] == "UNKNOWN", final
+        if preserve_native:
+            # The ACK event fault preserves the exact native Operation ID.
+            # Automatic reconciliation can settle it while the fault is
+            # still installed; do not require a permanently busy original.
+            deadline = time.monotonic() + 30
+            while final["state"] == "UNKNOWN" and time.monotonic() < deadline:
+                time.sleep(0.2)
+                final = c.operation_get(oid)
+            assert final["state"] == "SUCCEEDED", final
+        else:
+            assert final["state"] == "UNKNOWN", final
         native_id = final.get("native_operation_id", "")
         if preserve_native:
             assert re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", native_id)
@@ -109,7 +119,9 @@ def ack_cut(c, action, args, preserve_native=False):
         assert final["tracking_id"] == accepted["tracking_id"]
         assert rows("SELECT id FROM operations WHERE work_ref=? AND action=?", (work, action)) == [(oid,)]
         assert not os.path.lexists(ROOT / ("op-" + oid))
-        assert snapshot(oid)[1] and not snapshot(oid)[3]
+        assert snapshot(oid)[1]
+        if not preserve_native:
+            assert not snapshot(oid)[3]
         return final, request
     finally:
         # Only the one-use test trigger is removed. Original and native
@@ -157,6 +169,32 @@ def assert_update_locked(c, original, request, project, preserve_native):
     native_id = original.get("native_operation_id", "")
     before = snapshot(oid)
     before_work = work_snapshot(request["work_ref"])
+    if preserve_native:
+        assert before[0] == [(oid, original["tracking_id"], "SUCCEEDED", native_id,
+                              uuid, uuid, before[0][0][6], "")]
+        assert before[1] == [(project, "box:" + NAME)]
+        assert sum(row[1] == "UNKNOWN" for row in before[2]) == 1, before[2]
+        assert not any(row[1] == "VERIFYING" for row in before[2])
+        assert [row[1:] for row in before[2] if row[1]=="SUCCEEDED"] == [
+            ("SUCCEEDED","RECOVERY_NATIVE_TERMINAL_NO_REPLAY")], before[2]
+        assert len(before[3]) == 1 and before[3][0][0] == "RECOVERY_SETTLED"
+        assert re.fullmatch(r"[a-f0-9]{64}", before[3][0][1])
+        assert rows("SELECT reviewer,decision FROM recovery_audit WHERE operation_id=?", (oid,)) == [
+            ("controller:auto-reconcile", "RECOVERY_SETTLED")]
+        recovery = rows("SELECT id,state,native_operation_id,box_uuid,incarnation FROM operations WHERE actor_id='controller:auto-reconcile' AND action='operation_recover' AND resource_key=?", ("recovery:"+oid,))
+        assert len(recovery)==1 and recovery[0][0]!=oid and recovery[0][1:]==("SUCCEEDED","",uuid,uuid), recovery
+        replay = c.call("box_update", request).structured
+        assert replay["operation_id"] == oid and replay["tracking_id"] == original["tracking_id"]
+        assert replay["state"] == "SUCCEEDED" and replay["duplicate"], replay
+        try:
+            c.call("box_update", dict(request, cpu=3))
+        except MCPToolError:
+            pass
+        else:
+            raise AssertionError("changed original intent admitted")
+        assert snapshot(oid) == before and work_snapshot(request["work_ref"]) == before_work
+        print("PR211_UPDATE_ACK_RECEIPT_AUTOMATIC_SETTLED", oid, native_id, flush=True)
+        return
     assert before[0] == [(oid, original["tracking_id"], "UNKNOWN", native_id,
                           uuid, uuid, before[0][0][6], "NATIVE_ACK_DURABILITY_UNVERIFIED")]
     assert before[1] == [(project, "box:" + NAME)] and not before[3]
@@ -226,7 +264,7 @@ def update_case(project, receipt, cut, units, pids, guard, controller):
     assert pid(CTL) != controller and [pid(u) for u in units] == pids and guard_identity() == guard
     with LoopbackMCP(token=token(receipt), allow_mutations=True, timeout=60) as c:
         after = c.operation_get(original["operation_id"])
-        assert after["state"] == "UNKNOWN" and after.get("native_operation_id", "") == original.get("native_operation_id", "")
+        assert after["state"] == ("SUCCEEDED" if preserve_native else "UNKNOWN") and after.get("native_operation_id", "") == original.get("native_operation_id", "")
         assert after["tracking_id"] == original["tracking_id"] and work_snapshot(request["work_ref"]) == before
         native_proof()
         assert_update_locked(c, after, request, project, preserve_native)

@@ -311,6 +311,34 @@ func collectDoctor(ctx context.Context, a doctorArgs) (control.HostStatus, diagn
 	if report.RootPolicy.State == "OBSERVED" && report.RootPolicy.Kernel != "OBSERVED" {
 		report.AddRoutedIssue("root", "SCOPED_KERNEL_GUARD_UNVERIFIED", "root-guard", "UNVERIFIED", "INSPECT_ROOT_EVIDENCE")
 	}
+	if os.Geteuid() == 0 && report.Installation.Mode == "SCOPED_V2" {
+		pc, cancel := context.WithTimeout(ctx, 8*time.Second)
+		policy := install.ReviewProjectPolicy(pc, doctorInstallPlan(a))
+		cancel()
+		report.ProjectPolicy = &policy
+		pc, cancel = context.WithTimeout(ctx, 5*time.Second)
+		protection := install.ReviewControllerProtection(pc, doctorInstallPlan(a))
+		cancel()
+		report.ControllerProtection = &protection
+		if protection.State == "DRIFT" {
+			route := "LOCAL_CONFIGURATION_REVIEW"
+			if protection.Repairable {
+				route = "LOCAL_CONTROLLER_PROTECTION_REVIEW"
+			}
+			report.AddRoutedIssue("service", "CONTROLLER_PROTECTION_DRIFT", "controller", "CONFIRMED", route)
+		} else if protection.State == "UNVERIFIED" {
+			report.AddRoutedIssue("service", protection.Reason, "controller", "UNVERIFIED", "INSPECT_EVIDENCE")
+		}
+		if policy.State == "DRIFT" {
+			route := "HOST_REVIEW_REQUIRED"
+			if policy.Repairable {
+				route = "LOCAL_PROJECT_REPAIR_REVIEW"
+			}
+			report.AddRoutedIssue("project", "CURRENT_PROJECT_POLICY_DRIFT", "project", "CONFIRMED", route)
+		} else if policy.State == "UNVERIFIED" {
+			report.AddRoutedIssue("project", policy.Reason, "project", "UNVERIFIED", "INSPECT_ROOT_EVIDENCE")
+		}
+	}
 	report.MCP = doctorMCP(ctx, report.Installation)
 	if report.MCP.State != "OBSERVED" {
 		report.AddRoutedIssue("service", report.MCP.Reason, "mcp", "UNVERIFIED", "INSPECT_EVIDENCE")

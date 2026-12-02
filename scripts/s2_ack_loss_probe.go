@@ -439,17 +439,23 @@ func scopedUpdate(ctx context.Context, s *mcp.ClientSession, resume bool) {
 	if mode != "postread" {
 		observed = checkUnknown(ctx, s, cp.OriginalID)
 	} else {
-		for n := 0; n < 100; n++ {
+		// The postread proxy refuses only one observation, not the native
+		// effect or its ACK. PR211 must settle this original automatically
+		// once the exact terminal receipt and poststate are observable.
+		// The Python oracle checks the UNKNOWN event, audit and one native
+		// effect; a merely successful-looking receipt cannot pass.
+		for n := 0; n < 150; n++ {
 			r, e := invoke(ctx, s, "operation_get", map[string]any{"operation_id": cp.OriginalID, "wait_ms": 300})
 			require(e == nil, "original read failed")
 			observed = child(r, "operation")
 			st := field(observed, "state")
-			if st == "UNKNOWN" {
+			if st == "SUCCEEDED" {
 				break
 			}
-			require(st != "FAILED" && st != "SUCCEEDED" && st != "CANCELLED" && n < 99, "unverified original incorrectly settled")
+			require(st != "FAILED" && st != "CANCELLED" && st != "TIMED_OUT" && n < 149, "postread original not automatically reconciled")
+			time.Sleep(200 * time.Millisecond)
 		}
-		require(field(observed, "native_operation_id") != "" && field(observed, "error_class") == "POSTCONDITION_UNVERIFIED" && field(child(observed, "next_action"), "kind") == "HOST_LOCAL_REVIEW", "postread original lacks exact locked receipt")
+		require(field(observed, "state") == "SUCCEEDED" && field(observed, "native_operation_id") != "" && field(observed, "error_class") == "" && field(child(observed, "next_action"), "kind") == "NONE", "postread original lacks verified terminal receipt")
 	}
 	require(field(observed, "tracking_id") == cp.TrackingID && field(observed, "box_uuid") == uuid, "original identity changed")
 	if resume {
@@ -462,9 +468,13 @@ func scopedUpdate(ctx context.Context, s *mcp.ClientSession, resume bool) {
 	bad := map[string]any{"box_id": uuid, "cpu": 3, "idempotency_key": req["idempotency_key"], "work_ref": req["work_ref"]}
 	_, err = invoke(ctx, s, "box_update", bad)
 	require(err != nil, "changed original intent accepted")
-	bad["idempotency_key"] = "p1b-scoped-transport-fresh-refused-" + mode
-	_, err = invoke(ctx, s, "box_update", bad)
-	require(err != nil, "fresh key escaped UNKNOWN lock")
+	if mode != "postread" {
+		bad["idempotency_key"] = "p1b-scoped-transport-fresh-refused-" + mode
+		_, err = invoke(ctx, s, "box_update", bad)
+		require(err != nil, "fresh key escaped UNKNOWN lock")
+	}
+	// A settled original no longer holds a busy claim. Do not dispatch
+	// a fresh mutation merely to test the now-released lock.
 	if !resume {
 		f, e := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 		if e != nil {

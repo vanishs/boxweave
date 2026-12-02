@@ -108,7 +108,7 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 		mode.Enum = []any{"create", "mkdir", "batch_create"}
 	}
 	if tool.Name == "operation_recover" {
-		schema.Properties["mode"].Enum = []any{"inspect", "reconcile"}
+		schema.Properties["mode"].Enum = []any{"inspect", "reconcile", "project_repair_plan", "project_repair_apply", "discard_create_plan", "discard_create_apply"}
 		schema.Properties["stream"].Enum = []any{"stdout", "stderr"}
 	}
 	if tool.Name == "operation_output_get" {
@@ -162,7 +162,7 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 				var z Out
 				return nil, z, newToolFailure(tool.Name, state.ErrInvalid)
 			}
-			if (args.Key != nil && !(tool.Name == "operation_recover" && args.Mode == "inspect" && *args.Key == "") && (len(*args.Key) < 16 || len(*args.Key) > 128)) || (args.Key == nil && (tool.Name != "operation_recover" || args.Mode == "reconcile")) {
+			if (args.Key != nil && !(tool.Name == "operation_recover" && (args.Mode == "inspect" || args.Mode == "project_repair_plan" || args.Mode == "discard_create_plan") && *args.Key == "") && (len(*args.Key) < 16 || len(*args.Key) > 128)) || (args.Key == nil && (tool.Name != "operation_recover" || (args.Mode == "reconcile" || args.Mode == "discard_create_apply" || args.Mode == "project_repair_apply"))) {
 				var z Out
 				return nil, z, keyToolFailure()
 			}

@@ -231,3 +231,86 @@ func TestScopedRootClientRequiresKernelRootPeer(t *testing.T) {
 		t.Fatal("nonroot socket was trusted as root witness")
 	}
 }
+
+func TestPR211RootReviewedPlanWire(t *testing.T) {
+	id := strings.Repeat("a", 32)
+	actor := strings.Repeat("b", 32)
+	token := strings.Repeat("c", 32)
+	var calls atomic.Int32
+	path, _ := s4b2RootSocketFixture(t, uint32(os.Getuid()), func(_ context.Context, r NativePeerRootRequest) (NativePeerRootResponse, error) {
+		calls.Add(1)
+		return NativePeerRootResponse{Status: "REVIEW_OBSERVED"}, nil
+	})
+	for _, r := range []NativePeerRootRequest{
+		{ReviewMode: "project_repair_plan", ActorID: actor, TokenID: token},
+		{OperationID: id, ReviewMode: "discard_create_plan", ActorID: actor, TokenID: token},
+	} {
+		b, _ := json.Marshal(r)
+		if out := scopedSocketTestCall(t, path, string(b)); out.Status != "REVIEW_OBSERVED" {
+			t.Fatal(out)
+		}
+		if scopedLifecycleRequestKind(r, "box_create", "VERIFYING") != "" {
+			t.Fatal("review also authorizes dispatch")
+		}
+	}
+	for _, r := range []NativePeerRootRequest{
+		{OperationID: id, ReviewMode: "project_repair_plan", ActorID: actor, TokenID: token},
+		{ReviewMode: "discard_create_plan", ActorID: actor, TokenID: token},
+		{OperationID: id, ReviewMode: "discard_create_plan", ActorID: actor},
+		{OperationID: id, ReviewMode: "discard_create_plan", ActorID: actor, TokenID: token, ReconcileApproved: true},
+		{OperationID: id, ActorID: actor, TokenID: token},
+		{OperationID: id, ReviewMode: "discard_create_apply", ActorID: actor, TokenID: token},
+	} {
+		b, _ := json.Marshal(r)
+		if out := scopedSocketTestCall(t, path, string(b)); out.Status != "DENIED" {
+			t.Fatal("invalid tuple accepted", out)
+		}
+	}
+	if calls.Load() != 2 {
+		t.Fatal(calls.Load())
+	}
+}
+
+func TestPR211ReviewedDiscardApplyWireAdmissionShape(t *testing.T) {
+	r := NativePeerRootRequest{OperationID: strings.Repeat("a", 32), RecoveryID: strings.Repeat("b", 32), ActorID: strings.Repeat("c", 32), TokenID: strings.Repeat("d", 32), ReviewMode: "discard_create_apply", ReviewSHA256: strings.Repeat("e", 64), Key: "pr211-exact-reviewed-discard-key"}
+	if e := nativePeerRootValidateRequest(r); e != nil {
+		t.Fatal(e)
+	}
+	if scopedLifecycleRequestKind(r, "box_create", "VERIFYING") != "" {
+		t.Fatal("reviewed discard gained original dispatch authority")
+	}
+	for _, bad := range []NativePeerRootRequest{
+		func() NativePeerRootRequest { x := r; x.RecoveryID = x.OperationID; return x }(),
+		func() NativePeerRootRequest { x := r; x.ReviewSHA256 = ""; return x }(),
+		func() NativePeerRootRequest { x := r; x.Key = ""; return x }(),
+		func() NativePeerRootRequest { x := r; x.ReconcileApproved = true; return x }(),
+		func() NativePeerRootRequest { x := r; x.ReviewMode = "discard_create_plan"; return x }(),
+		func() NativePeerRootRequest { x := r; x.ReviewMode = ""; return x }(),
+	} {
+		if nativePeerRootValidateRequest(bad) == nil {
+			t.Fatalf("invalid reviewed effect tuple accepted: %+v", bad)
+		}
+	}
+}
+
+func TestPR211ReviewedProjectRepairWire(t *testing.T) {
+	r := NativePeerRootRequest{RecoveryID: strings.Repeat("a", 32), ActorID: strings.Repeat("b", 32), TokenID: strings.Repeat("c", 32), ReviewMode: "project_repair_apply", ReviewSHA256: strings.Repeat("d", 64), Key: "pr211-project-policy-review-key"}
+	if e := nativePeerRootValidateRequest(r); e != nil {
+		t.Fatal(e)
+	}
+	if scopedLifecycleRequestKind(r, "box_create", "VERIFYING") != "" {
+		t.Fatal("Project repair authorized native lifecycle")
+	}
+	for _, bad := range []NativePeerRootRequest{
+		func() NativePeerRootRequest { x := r; x.OperationID = strings.Repeat("e", 32); return x }(),
+		func() NativePeerRootRequest { x := r; x.RecoveryID = ""; return x }(),
+		func() NativePeerRootRequest { x := r; x.ReviewSHA256 = ""; return x }(),
+		func() NativePeerRootRequest { x := r; x.Key = ""; return x }(),
+		func() NativePeerRootRequest { x := r; x.ReconcileApproved = true; return x }(),
+		func() NativePeerRootRequest { x := r; x.ReviewMode = "project_repair_plan"; return x }(),
+	} {
+		if nativePeerRootValidateRequest(bad) == nil {
+			t.Fatalf("invalid Project review accepted: %+v", bad)
+		}
+	}
+}

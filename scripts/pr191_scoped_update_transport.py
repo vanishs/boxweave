@@ -5,7 +5,8 @@ Reuse the original restricted S2 fault proxy and official SDK. The test
 controller is the exact installed executable and existing ledger, with only
 its private test transport and loopback port changed while the real unit is
 stopped. Root guard/helper and Incus retain their fixed identities. Preserve
-all UNKNOWN originals, never use a second key to dispatch or clean them.
+all original receipts; require automatic settlement only for the verified
+postread case. Never dispatch a second native mutation.
 """
 from contextlib import contextmanager
 import hashlib
@@ -193,11 +194,20 @@ def main(project, receipt, candidate_sha):
             print("P1B_SCOPED_UPDATE_TRANSPORT_UPSTREAM", mode, oid, actual, flush=True)
         assert cp["NativeID"] == native_id
         snap = snapshot(oid)
-        cls = "POSTCONDITION_UNVERIFIED" if mode == "postread" else "NATIVE_OUTCOME_AMBIGUOUS"
-        assert snap[0] == [(oid, tracking, "UNKNOWN", native_id, uuid, uuid, snap[0][0][6], cls)]
-        assert snap[1] == [(project, "box:" + name)] and not snap[3]
-        assert not any(r[1] == "SUCCEEDED" for r in snap[2])
+        cls = "" if mode == "postread" else "NATIVE_OUTCOME_AMBIGUOUS"
+        expected_state = "SUCCEEDED" if mode == "postread" else "UNKNOWN"
+        assert snap[0] == [(oid, tracking, expected_state, native_id, uuid, uuid, snap[0][0][6], cls)], snap[0]
+        assert snap[1] == [(project, "box:" + name)]
+        assert sum(r[1] == "UNKNOWN" for r in snap[2]) == 1, snap[2]
         assert sum(r[1] == "VERIFYING" for r in snap[2]) == (1 if mode == "postread" else 0)
+        if mode == "postread":
+            assert [r[1:] for r in snap[2] if r[1]=="SUCCEEDED"] == [("SUCCEEDED", "RECOVERY_NATIVE_TERMINAL_NO_REPLAY")], snap[2]
+            assert len(snap[3]) == 1 and snap[3][0][0]=="RECOVERY_SETTLED" and re.fullmatch(r"[0-9a-f]{64}", snap[3][0][1]), snap[3]
+            assert rows("SELECT reviewer,decision FROM recovery_audit WHERE operation_id=?", (oid,)) == [("controller:auto-reconcile","RECOVERY_SETTLED")]
+            recovery = rows("SELECT id,state,native_operation_id,box_uuid,incarnation,actor_id FROM operations WHERE resource_key=? AND action='operation_recover'", ("recovery:"+oid,))
+            assert len(recovery)==1 and recovery[0][0]!=oid and recovery[0][1:]==("SUCCEEDED","",uuid,uuid,"controller:auto-reconcile"), recovery
+        else:
+            assert not snap[3] and not any(r[1]=="SUCCEEDED" for r in snap[2])
         assert not os.path.lexists(ROOT / ("op-" + oid))
         assert rows("SELECT id FROM operations WHERE work_ref=? AND action='box_update'", ("p1b/scoped-update-transport-"+mode,)) == [(oid,)]
         return snap
@@ -263,7 +273,7 @@ def main(project, receipt, candidate_sha):
         assert work_snapshot("p1b/scoped-update-transport-"+mode) == before_work
         assert marker.read_bytes() == marks
         native_proof(mode)
-        if mode=="postread":
+        if mode=="ack":
             legacy_unknown_refusals(project,cp["OriginalID"],uuid)
             assert original_proof(mode,cp,marker)==before
             native_proof(mode)
@@ -272,8 +282,9 @@ def main(project, receipt, candidate_sha):
             assert snapshot(oid) == saved
             native_proof(prior)
         print("P1B_SCOPED_UPDATE_TRANSPORT=PASS", mode, flush=True)
-    # No administrative cleanup, no unlock, no new native operation against
-    # any unresolved original. The whole one-use runner retains evidence.
+    # No administrative cleanup, no manual unlock, and no original replay.
+    # Two originals remain UNKNOWN; postread is independently settled.
+    # The whole one-use runner retains the original and recovery evidence.
     assert len(retained) == 3
 
 

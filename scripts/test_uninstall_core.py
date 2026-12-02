@@ -25,6 +25,7 @@ class FakeHost(unittest.TestCase):
         self.paths = {
             "STATE": root / "state",
             "UNIT": root / "units" / "boxweave.service",
+            "CONTROLLER_PROTECTION": root / "units" / "boxweave.service.d" / "zzzz-boxweave-protection.conf",
             "BINARY": root / "bin" / "boxweave",
             "NATIVE": root / "native-prep.json",
             "SCRIPTLET": root / "scriptlet.json",
@@ -124,6 +125,82 @@ class FakeHost(unittest.TestCase):
         }))
         self.paths["STATE"].joinpath("install-manifest.json").chmod(0o600)
         self.box = "11111111-2222-3333-4444-555555555555"
+
+    def test_managed_controller_protection_exact_cleanup(self):
+        path = u.CONTROLLER_PROTECTION
+        path.parent.mkdir()
+        path.write_bytes(u.CONTROLLER_PROTECTION_BODY)
+        path.chmod(0o644)
+        proof = u.controller_protection_fingerprint()
+        self.assertIsNotNone(proof)
+        plan = {"scoped_units": {str(path): proof}}
+        foreign = path.parent / "local.conf"
+        foreign.write_text("# independent local settings\n")
+        with self.assertRaisesRegex(u.UninstallError, "CONTROLLER_PROTECTION_RETIREMENT_IDENTITY_DRIFT"):
+            u.remove_controller_protection({"scoped_units": {}})
+        self.assertTrue(path.exists())
+        with mock.patch.object(u, "scoped_sync_dir"):
+            u.remove_controller_protection(plan)
+        self.assertFalse(path.exists())
+        self.assertTrue(foreign.exists())
+        self.assertIsNone(u.controller_protection_fingerprint())
+
+    def test_managed_controller_protection_empty_parent_cleanup(self):
+        path = u.CONTROLLER_PROTECTION
+        path.parent.mkdir()
+        path.write_bytes(u.CONTROLLER_PROTECTION_BODY)
+        path.chmod(0o644)
+        proof = u.controller_protection_fingerprint()
+        with mock.patch.object(u, "scoped_sync_dir"):
+            u.remove_controller_protection({"scoped_units": {str(path): proof}})
+        self.assertFalse(path.parent.exists())
+
+    def test_managed_controller_protection_effective_order(self):
+        path = u.CONTROLLER_PROTECTION
+        path.parent.mkdir()
+        path.write_bytes(u.CONTROLLER_PROTECTION_BODY)
+        path.chmod(0o644)
+        proof = {"path": str(u.LXC_SERVICE_DROPIN), "kind": "EXACT_LXC255_SCOPED_RETIREMENT"}
+        self.paths["UNIT"].chmod(0o644)
+        original_checked = u.checked_file
+        def checked(p, kind, max_size=None):
+            if p == u.UNIT:
+                return types.SimpleNamespace(st_uid=0, st_nlink=1, st_mode=0o100644)
+            return original_checked(p, kind, max_size)
+        values = {"FragmentPath": str(u.UNIT),
+                  "DropInPaths": str(u.LXC_SERVICE_DROPIN) + " " + str(path),
+                  "LoadState": "loaded", "NeedDaemonReload": "no",
+                  "Type": "simple", "User": "boxweave", "Group": "",
+                  "ExecStart": "{ path=/usr/local/bin/boxweave ; argv[]=/usr/local/bin/boxweave ; ignore_errors=no ; }",
+                  "KillMode": "control-group", "UMask": "0077",
+                  "RequiredBy": "", "BoundBy": "", "RequisiteOf": "", "ConsistsOf": "", "PropagatesStopTo": "",
+                  "NoNewPrivileges": "yes", "ProtectSystem": "strict",
+                  "ProtectHome": "yes", "PrivateTmp": "yes",
+                  "CapabilityBoundingSet": "", "AmbientCapabilities": ""}
+        with mock.patch.object(u, "checked_file", side_effect=checked), \
+             mock.patch.object(u, "scoped_properties", side_effect=lambda unit, *keys: {k: values[k] for k in keys}), \
+             mock.patch.object(u, "lxc_retirement_policy", return_value=proof):
+            self.assertEqual(u.scoped_effective_review(u.UNIT, True), proof)
+            values["NoNewPrivileges"] = "no"
+            with self.assertRaisesRegex(u.UninstallError, "SCOPED_LXC_EFFECTIVE_POLICY_DRIFT"):
+                u.scoped_effective_review(u.UNIT, True)
+            values["NoNewPrivileges"] = "yes"
+            values["DropInPaths"] += " /etc/unknown.conf"
+            with self.assertRaisesRegex(u.UninstallError, "SCOPED_EFFECTIVE_DROPIN_UNREVIEWED"):
+                u.scoped_effective_review(u.UNIT, True)
+            values["DropInPaths"] = str(path)
+            self.assertIsNone(u.scoped_effective_review(u.UNIT))
+
+    def test_managed_controller_protection_changed_or_linked_refused(self):
+        path = u.CONTROLLER_PROTECTION
+        path.parent.mkdir()
+        path.write_bytes(u.CONTROLLER_PROTECTION_BODY)
+        path.chmod(0o644)
+        proof = u.controller_protection_fingerprint()
+        path.write_bytes(b"[Service]\nNoNewPrivileges=no\n")
+        with self.assertRaisesRegex(u.UninstallError, "CONTROLLER_PROTECTION_ARTIFACT_UNVERIFIED"):
+            u.remove_controller_protection({"scoped_units": {str(path): proof}})
+        self.assertEqual(path.read_bytes(), b"[Service]\nNoNewPrivileges=no\n")
 
     def test_scoped_sqlite_refuses_old_schema_and_mixed_history(self):
         self.db.parent.chmod(0o700)

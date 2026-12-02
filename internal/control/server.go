@@ -14,6 +14,7 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
@@ -65,11 +66,15 @@ func (w *privateMCPWriter) Unwrap() http.ResponseWriter {
 }
 
 type Service struct {
-	Store        *state.Store
-	Native       native.Reader
-	BuildVersion string
-	BuildCommit  string
-	Listener     string
+	automaticRecoveryEnabled bool
+	reviewedDiscardInFlight  sync.Map
+	reviewedDiscardCall      func(context.Context, state.RecoveryRequest, state.Receipt) (state.RecoveryRecord, error)
+	reviewedProjectCall      func(context.Context, state.ProjectRepairRequest, state.Receipt) (install.ReviewedProjectRepairResult, error)
+	Store                    *state.Store
+	Native                   native.Reader
+	BuildVersion             string
+	BuildCommit              string
+	Listener                 string
 }
 
 type HostStatus struct {
@@ -269,7 +274,9 @@ func (s *Service) Handler() http.Handler {
 			http.Error(w, "FORWARD_UPGRADE_IN_PROGRESS", http.StatusServiceUnavailable)
 			return
 		}
-		defer release()
+		done := make(chan struct{})
+		defer func() { release(); close(done) }()
+		r = r.WithContext(context.WithValue(r.Context(), reviewedRequestDoneKey{}, (<-chan struct{})(done)))
 		if install.CheckOfflineRetirementFence() != nil {
 			http.Error(w, "OFFLINE_RETIREMENT_IN_PROGRESS", http.StatusServiceUnavailable)
 			return
@@ -336,10 +343,12 @@ func (s *Service) ListenAndServe() error {
 	if os.Geteuid() == 0 {
 		return errors.New("refusing to run MCP service as root")
 	}
+	s.automaticRecoveryEnabled = true
 	server := &http.Server{Addr: s.Listener, Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 16}
 	gcCtx, gcCancel := context.WithCancel(context.Background())
 	defer gcCancel()
 	go s.execGCLoop(gcCtx)
+	go s.automaticRecoveryLoop(gcCtx)
 	return server.ListenAndServe()
 }
 

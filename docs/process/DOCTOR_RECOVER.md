@@ -1,12 +1,14 @@
 # Doctor and Recover: operator guide
 
-This guide describes the implementation introduced by PR #177; RC13 does not contain it. D0–D5 passed exact-head CI and were merged on
-2026-11-24. Use the exact installed build's help and manifest. One binary,
-two local CLI entries, unchanged 23-tool MCP catalog. See [current status](../STATUS.md).
+This guide includes current Scoped v2 recovery through PR #211, SQLite
+schema 8 and the existing 37-tool MCP catalog. Use the exact installed
+build's help and manifest; candidate evidence is not a release announcement.
+PR #177 introduced the historical Doctor/Recover implementation. D0–D5
+passed exact-head CI and merged on 2026-11-24. See [current status](../STATUS.md).
 
-## PR #191 current Scoped candidate
+## Current Scoped observations (historical foundation in PR #191)
 
-Schema 7 accepts only the current Scoped architecture. A verified historical
+Only the current Scoped architecture is supported. A verified historical
 installation is reported as `UNSUPPORTED_LEGACY`; mixed and incomplete
 evidence is not healthy. The compatibility `ready` field requires the exact
 current installed scope, runtime, active guard/lifecycle, schema, read-only
@@ -22,7 +24,7 @@ migration, restart, deletion or replay.
 
 ### Current reviewed recovery boundary
 
-For the Schema-7 candidate, local reviewed apply supports only
+The original generic issue-based reviewed apply leaf supports
 `MCP_SETTLE_ORIGINAL_NO_REPLAY` on proved current Scoped originals
 (start/stop/update/Exec/peer/Forward). Scoped Create/Delete settlement
 uses the existing MCP route, not the local reviewed leaf. Historical
@@ -31,6 +33,9 @@ mixed, foreign or stale installation/ledger cannot authorize a plan.
 Original receipt links and historical read-only navigation remain
 available; they are not authority or a reason to replay. Existing Exec
 GC review is separate and requires exact stream and local authority.
+PR #211 also adds the separate fixed Project repair, explicit abandoned
+Create discard and stopped-controller reviewed-attempt settlement routes
+described below; those are not generic issue-based apply leaves.
 
 ## Diagnose without modifying the installation
 
@@ -98,7 +103,8 @@ scope, or the required local authority is unavailable, preserve the
 original claims and evidence. Do not use SQL edits, native replay,
 blanket unlock, policy resets, reinstall or unrelated Box restarts to
 force progress. A reviewed settlement is not a generic repair tool.
-Scoped fresh v2 does not support upgrade or rollback. PR #182 introduced full-only scoped retirement/resume after MCP cleanup, requiring the original fresh native preimage. The #191 candidate retains the #188 exact normal owned drain through existing originals before restoration, and separately reviewed offline retirement; see the manual installation guide. Older installations without the preimage must retain their original evidence.
+Current compatible Scoped installations support reviewed forward-only upgrade;
+rollback is unsupported. PR #182 introduced full-only scoped retirement/resume after MCP cleanup, requiring the original fresh native preimage. The #191 candidate retains the #188 exact normal owned drain through existing originals before restoration, and separately reviewed offline retirement; see the manual installation guide. Older installations without the preimage must retain their original evidence.
 Historical Legacy guided retirement/resume applies only to its matching artifacts; it is not a current #191 recovery path. The current installer now emits phase labels and separates optional OAuth configuration from installed service health. Current full retirement consults a fixed read-only native preparation observation before approval and effects, without treating it as permission to delete. Use the matching installed binary/uninstaller and original archive; a STARTED audit is navigation to --resume-plan, not a new uninstall. See [install/uninstall incident closure](../history/development/V1_INSTALL_UNINSTALL_INCIDENT_CLOSURE_2026-11-24.md).
 
 See [the D4 execution contract](../history/development/V1_PR177_D4_REVIEWED_RECOVERY_2026-11-23.md)
@@ -125,3 +131,31 @@ manually cleared. The Root history projection is independent of the
 SQLite projection. See [H5 integrated acceptance](../development/PR188_H5_DELIVERY.md)
 and [network capacity](../design/NETWORK.md). These are candidate features
 until a matching release is published.
+
+
+## Controller service protection
+
+Root-local Doctor also reports controller_protection, separating effective
+systemd configuration from the running process. A repairable
+CONTROLLER_PROTECTION_DRIFT routes to the reviewed local installer
+protection plan/apply, not an MCP mutation. For an existing installation,
+a reviewed new candidate can restore the exact required service protection
+before the old installed CLI's normal upgrade plan. See
+[Controller service protection](../getting-started/MANUAL_INSTALL.md#controller-service-protection-in-containers).
+A configured match with a stopped controller is not runtime acceptance.
+
+## Current Project repair and explicit UNKNOWN Create abandonment
+
+Use root-local `doctor --summary` to inspect current required Project settings. A repairable capability difference is reviewed with `sudo boxweave recover --project-repair --plan -project PROJECT`; use `--guided` instead of `--plan` for terminal approval. Noninteractive apply requires `--apply --approve-local --confirm-review-sha256 DIGEST`. The repair changes only the reported capability keys in the dedicated Project; scope/network topology differences are not automatically repaired.
+
+For an explicitly abandoned pre-lifecycle UNKNOWN Create, run `sudo boxweave recover --discard-create --plan --operation ORIGINAL_ID -project PROJECT`. This is not ordinary reconcile. Review the native presence and observed UUID, then use `--guided` or `--apply --approve-local --reviewer REVIEWER --recovery-key KEY --confirm-review-sha256 DIGEST` with the same operation and Project. A verified stopped, never-started quarantine instance may be deleted; independently proven absence needs no native delete. Partial/completed lifecycle journals, clone/import side effects, mismatching identity, native activity or uncertain dependencies refuse the discard. Preserve the exact original review digest, reviewer and key after interruption; repeat that same reviewed request, not the original Create. Root journals retain approval and native absence proof; ledger settlement is atomic. If the prior native delete is unresolved and the instance is still present, inspect the original; no automatic replay. Successful discard records the original as FAILED with `CREATE_DISCARDED_BY_LOCAL_REVIEW`, retains native ACK and audit, and releases live claim/slot protection while retaining address and known UUID history permanently.
+
+
+### MCP reviewed recovery
+
+With the installed controller available, use `operation_recover` mode `project_repair_plan` with an empty operation_id, or `discard_create_plan` with the exact UNKNOWN Create ID. Review the proposed settings or native presence. Explicitly request `project_repair_apply` or `discard_create_apply` with the same target, exact review_sha256 and a distinct idempotency_key. Abandonment may delete the exact verified stopped quarantine instance; inspection and ordinary reconcile never authorize that deletion. Apply returns a separate `reviewed_attempt` operation receipt. Read that ID using operation_get; the initial receipt does not prove completion. For a temporarily unavailable HTTP endpoint during the exclusive maintenance gate, retry only the read. If the reviewed attempt remains UNKNOWN, use the identical reviewed apply request and original key to resume evidence/settlement, not a new key or original native effect. A terminal refusal requires a new review if further repair is appropriate. Keep the original Create receipt separate from the reviewed attempt. Project repair success establishes that the fixed policy matches; it does not settle an unrelated original Create. Local CLI plan/apply also supports an already stopped controller, using the same reviewed settings or exact stopped quarantine instance. It does not start or stop services. The installed Incus daemon and Guard must remain active, the controller startup lock must be available, and an exclusive cold SQLite snapshot must be verifiable. Keep the same local review and recovery key for an interrupted discard. For an interrupted remote reviewed attempt, including a revoked actor, use local root with the controller already stopped: `boxweave recover --reviewed-resolve --operation <reviewed-attempt-ID> --plan -project <project>`. Apply only the exact new review digest with `--apply --approve-local --confirm-review-sha256 <digest>` (optional `--reviewer <local-operator>`). This uses the reviewed recovery receipt ID, not the original Create ID. It can settle a proven completed effect or prove that no native dispatch occurred; it never dispatches a native mutation, impersonates a revoked actor, or releases an unproved original. A pending discard intent with a still-present instance or ambiguous journal remains blocked for exact manual review. The controller remains stopped; read the same receipt after it returns to service.
+
+
+### Automatic evidence-based settlement
+
+The controller makes a bounded read-only reconciliation attempt after eligible ordinary native workers finish and periodically scans older UNKNOWN receipts. Only an exact verified completion is settled using the same original ID and claim checks as explicit reconcile, with a separate automatic recovery receipt and controller audit attribution. A native receipt may expire, so absence of proof is not proof of failure. Unsupported or ambiguous results remain UNKNOWN without new failure receipts. No automatic discard, policy repair, native replay, or release of an unverified original occurs. Read the original again before issuing a manual recovery; it may already have been settled.

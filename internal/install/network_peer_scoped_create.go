@@ -141,7 +141,7 @@ func nativeScopedCreateLeaseCheck(c incus.InstanceServer, bridge, name string, b
 
 // Lifecycle effects preserve the already published peer policy; the
 // terminal database snapshot alone does not authorize a native change.
-func nativeScopedTerminalPolicy(ctx context.Context, db *state.Store, r nativePeerFreshJournalRecord) (state.ScopedTerminalPeerPolicy, error) {
+func nativeScopedTerminalPolicy(ctx context.Context, db scopedLifecycleLedger, r nativePeerFreshJournalRecord) (state.ScopedTerminalPeerPolicy, error) {
 	var zero state.ScopedTerminalPeerPolicy
 	policy, err := db.ReadScopedTerminalPeerPolicy(ctx, r.Project, r.Bridge)
 	if err != nil {
@@ -160,7 +160,12 @@ func nativeScopedTerminalPolicy(ctx context.Context, db *state.Store, r nativePe
 
 // Root verifies the entire dedicated native inventory, including other
 // independently owned Boxes. No write or power change to any of them.
-func nativeScopedLifecycleInventory(ctx context.Context, c incus.InstanceServer, db *state.Store, r nativePeerFreshJournalRecord, nw *api.Network, pending string, pendingACL string, absentUUID string) error {
+type scopedLifecycleLedger interface {
+	ReadScopedTerminalPeerPolicy(context.Context, string, string) (state.ScopedTerminalPeerPolicy, error)
+	ReadNativeNetworkLedger(context.Context, string) (state.NativeNetworkLedger, error)
+}
+
+func nativeScopedLifecycleInventory(ctx context.Context, c incus.InstanceServer, db scopedLifecycleLedger, r nativePeerFreshJournalRecord, nw *api.Network, pending string, pendingACL string, absentUUID string) error {
 	policy, err := nativeScopedTerminalPolicy(ctx, db, r)
 	if err != nil {
 		return err
@@ -283,6 +288,9 @@ func nativeScopedCreateReview(ctx context.Context, c incus.InstanceServer, db *s
 		return zero, err
 	}
 	uuid := inst.Config["volatile.uuid"]
+	if reserved, err := db.DiscardedCreateUUIDReserved(ctx, uuid); err != nil || reserved {
+		return zero, errors.New("retained discarded Create UUID cannot be reused")
+	}
 	b := p.Quarantine
 	b.ACL, err = peerscope.ACLName(r.Project, r.Bridge, uuid)
 	if err != nil {

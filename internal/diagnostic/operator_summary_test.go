@@ -2,6 +2,7 @@ package diagnostic
 
 import (
 	"github.com/vanishs/boxweave/internal/install"
+	"strings"
 	"testing"
 	"time"
 )
@@ -55,5 +56,35 @@ func TestP3R2SummaryNeverCertifiesUnsupportedOrMissingRoot(t *testing.T) {
 	r.ClassifyInstallation()
 	if got := Summarize(r, 0); got.Status != "BLOCKED" || got.ConfirmedIssues != 1 {
 		t.Fatal(got)
+	}
+}
+
+func TestPR211ControllerProtectionSummaryNavigation(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		uid    int
+		review install.ControllerProtectionReview
+		want   string
+	}{
+		{"repairable", 0, install.ControllerProtectionReview{State: "DRIFT", Repairable: true}, "install-protection-plan -project PROJECT"},
+		{"restart", 0, install.ControllerProtectionReview{State: "DRIFT", Reason: "CONTROLLER_RESTART_REQUIRED"}, "local maintenance window"},
+		{"unverified", 0, install.ControllerProtectionReview{State: "UNVERIFIED"}, "Inspect controller_protection reason"},
+		{"not-repairable", 0, install.ControllerProtectionReview{State: "DRIFT"}, "Inspect controller_protection reason"},
+		{"match", 0, install.ControllerProtectionReview{State: "MATCH", Runtime: "MATCH"}, ""},
+		{"restricted", 1001, install.ControllerProtectionReview{State: "DRIFT", Repairable: true}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := NewReport("user-1001")
+			r.ControllerProtection = &tc.review
+			got := strings.Join(Summarize(r, tc.uid).Next, "\n")
+			for _, hint := range []string{"install-protection-plan -project PROJECT", "local maintenance window", "Inspect controller_protection reason"} {
+				if strings.Contains(got, hint) != (tc.want == hint) {
+					t.Fatal(got)
+				}
+			}
+			if strings.Contains(got, "install-protection-apply") || strings.Contains(got, "systemctl restart") {
+				t.Fatal("summary must not prescribe an unreviewed mutation", got)
+			}
+		})
 	}
 }

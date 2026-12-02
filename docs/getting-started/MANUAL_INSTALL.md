@@ -258,6 +258,40 @@ Use the normal reviewed Scoped full plan and terminal approval; purge
 remains separate. See [nested roundtrip evidence](../development/PR188_NESTED_ROUNDTRIP.md)
 and [live retirement follow-up](../development/PR188_LXC_LIVE_RETIREMENT.md).
 
+### Controller service protection in containers
+
+BoxWeave requires effective NoNewPrivileges protection for its controller,
+including the running process (NoNewPrivs=1). An inherited distribution
+compatibility drop-in can override the service fragment. Fresh activation
+restores the required setting only for the BoxWeave controller when the
+observed ordered configuration supports that restoration. It verifies the
+actual final value before starting the controller and verifies the process
+after startup. The distribution generator and its global file are not
+modified. If the effective configuration already meets the contract, no
+extra file is needed. An unknown or conflicting setting is reported rather
+than silently overwritten.
+
+For an existing installation diagnosed with controller protection drift, use
+the reviewed new candidate CLI (including before replacing the old binary).
+Run its local root command `install-protection-plan -project PROJECT`.
+It reports the effective configuration and runtime state separately. A
+repairable configuration produces an exact review digest. During a local
+maintenance window, stop the controller normally after ensuring its work is
+settled, keep Incus and the Guard running, and repeat the plan. With the
+same approved digest, use the candidate's `install-protection-apply`
+command with `-project PROJECT -protection-review-sha256 DIGEST -approve-local`.
+The operation writes only its fixed service-specific file, reloads systemd
+and verifies the approved final configuration; it leaves the controller
+stopped. Start the controller normally, then repeat the plan to verify
+both configuration and actual running process. Use the normal installed
+`upgrade-plan` and reviewed upgrade only after the protection is restored.
+Do not remove inherited policy, change permissions to bypass a refusal, or
+substitute a running service's healthy MCP response for actual protection.
+
+The fixed managed drop-in is archived and removed with the exact reviewed
+Scoped retirement; independently owned local files are retained. Use the
+updated retirement implementation for installations containing this artifact.
+
 ### Forward-only controller upgrade (new baseline)
 
 The new clean-install lineage is `scoped-v2-schema8-forward-v2`. Older prereleases, including the earlier unpublished forward-v1 lineage with Schema 8, are not valid upgrade sources. An existing incomplete original must be preserved, not converted or reset. No version downgrade, rollback or historical schema migration is provided. Use a reviewed root-owned regular candidate file and its independently verified SHA256. Do not use the fresh install wrapper to upgrade an existing controller.

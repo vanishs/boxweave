@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 
 	"github.com/vanishs/boxweave/internal/peerscope"
@@ -49,6 +50,12 @@ func readScopedCreateOriginalTx(ctx context.Context, tx *sql.Tx, id, project, br
 }
 
 func readScopedCreateOriginalTxPhase(ctx context.Context, tx *sql.Tx, id, project, bridge, expected string) (ScopedCreateOriginalProof, error) {
+	return readScopedCreateOriginalTxAuthority(ctx, tx, id, project, bridge, expected, false)
+}
+
+// The separate, root-local abandonment route needs historical actor
+// attribution, not renewed authority for the original remote caller.
+func readScopedCreateOriginalTxAuthority(ctx context.Context, tx *sql.Tx, id, project, bridge, expected string, localDiscard bool) (ScopedCreateOriginalProof, error) {
 	var zero ScopedCreateOriginalProof
 	if expected != "VERIFYING" && expected != "UNKNOWN" {
 		return zero, ErrInvalid
@@ -80,9 +87,24 @@ func readScopedCreateOriginalTxPhase(ctx context.Context, tx *sql.Tx, id, projec
 			return zero, ErrResourceLocked
 		}
 	}
-	active, err := activeCredentialForActor(ctx, tx, actor, token)
-	if err != nil || !active {
-		return zero, ErrRevoked
+	if localDiscard {
+		var n int
+		if expected != "UNKNOWN" || !validHexID(actor) || !validHexID(token) {
+			return zero, ErrResourceLocked
+		}
+		err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM credentials c
+			LEFT JOIN oauth_access a ON a.token_id=c.id
+			LEFT JOIN oauth_grants g ON g.id=a.grant_id
+			WHERE c.id=? AND COALESCE(a.grant_id,c.id)=?
+			AND (a.grant_id IS NULL OR g.id=a.grant_id)`, token, actor).Scan(&n)
+		if err != nil || n != 1 {
+			return zero, ErrResourceLocked
+		}
+	} else {
+		active, err := activeCredentialForActor(ctx, tx, actor, token)
+		if err != nil || !active {
+			return zero, ErrRevoked
+		}
 	}
 	extra := map[string]bool{}
 	fingerprint := ""
@@ -289,8 +311,19 @@ func scopedCreateAdmissionBarrier(ctx context.Context, tx *sql.Tx, a Admission) 
 	if a.Action != "box_create" && a.Action != "box_delete" && a.Action != "box_update" && a.Action != "box_peer_set" && a.Action != "box_rebuild" && a.Action != "volume_attach" && a.Action != "volume_detach" {
 		return nil
 	}
-	if e := admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.action='box_create' AND json_valid(o.safe_intent) AND json_extract(o.safe_intent,'$.schema')=2 AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')`, a.Layer); e != nil {
-		return e
+	const pendingCreate = `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.action='box_create' AND json_valid(o.safe_intent) AND json_extract(o.safe_intent,'$.schema')=2 AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')`
+	if e := admissionBlock(ctx, tx, pendingCreate, a.Layer); e != nil {
+		var blocker AdmissionBlock
+		resource, independent := independentCreateAdmissionTarget(a)
+		if !errors.As(e, &blocker) || !independent ||
+			!independentUnknownCreateForBox(ctx, tx, blocker, a.Layer, a.BoxUUID, a.Incarnation, resource) {
+			return e
+		}
+		// Ignore only the exact independently proven original, not all
+		// UNKNOWNs or other live Creates.
+		if e = admissionBlock(ctx, tx, pendingCreate+" AND o.id<>?", a.Layer, blocker.OriginalID); e != nil {
+			return e
+		}
 	}
 	if a.Action != "box_create" {
 		return nil

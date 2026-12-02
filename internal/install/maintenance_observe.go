@@ -155,6 +155,13 @@ const knownLXC255PolicySHA = "fcbd512cb8212c6f5720f28398f01e85ff96246aebb73e09cf
 // This is an observation hint, not authorization. Never classify another
 // path or additional override as the reviewed candidate.
 func knownLXC255DropIn(paths string) bool {
+	if paths == knownLXC255PolicyPath+" "+controllerProtectionPath {
+		present, err := controllerProtectionArtifact()
+		if err != nil || !present {
+			return false
+		}
+		paths = knownLXC255PolicyPath
+	}
 	if paths != knownLXC255PolicyPath {
 		return false
 	}
@@ -178,9 +185,14 @@ func maintenanceUnit(ctx context.Context, name, path string) MaintenanceUnit {
 			o.DropIns = "ABSENT"
 		} else {
 			o.DropIns = "PRESENT_UNREVIEWED"
+			if name == serviceName && v == controllerProtectionPath && o.EffectiveFile.State == "OBSERVED" {
+				if present, err := controllerProtectionArtifact(); err == nil && present {
+					o.DropIns = "MANAGED_CONTROLLER_PROTECTION_REVIEW_REQUIRED"
+				}
+			}
 			// Hint only. The Python exact retirement coordinator
 			// independently checks the whole effective unit and policy.
-			if o.EffectiveFile.State == "OBSERVED" && (name == "boxweave.service" || name == scopedGuardUnitName || name == scopedLifecycleUnitName) && knownLXC255DropIn(v) {
+			if o.EffectiveFile.State == "OBSERVED" && (name == "boxweave.service" || name == scopedGuardUnitName || name == scopedLifecycleUnitName) && (!diagnosticContains(v, controllerProtectionPath) || name == serviceName) && knownLXC255DropIn(v) {
 				o.DropIns = "KNOWN_LXC255_SCOPED_RETIREMENT_REVIEW_REQUIRED"
 			}
 		}

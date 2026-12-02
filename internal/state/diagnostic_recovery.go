@@ -31,6 +31,10 @@ func (s *DiagnosticSnapshot) ReadOriginal(ctx context.Context, project, id strin
 	return out, tx.Commit()
 }
 func readDiagnosticOriginalTx(ctx context.Context, tx *sql.Tx, project, id string) (DiagnosticOriginal, error) {
+	return readDiagnosticOriginalTxAuthority(ctx, tx, project, id, true)
+}
+
+func readDiagnosticOriginalTxAuthority(ctx context.Context, tx *sql.Tx, project, id string, checkActive bool) (DiagnosticOriginal, error) {
 	var out DiagnosticOriginal
 	t, e := readRecoveryTarget(ctx, tx, project, id)
 	if e != nil {
@@ -40,9 +44,12 @@ func readDiagnosticOriginalTx(ctx context.Context, tx *sql.Tx, project, id strin
 	if e = tx.QueryRowContext(ctx, "SELECT actor_id,token_id FROM operations WHERE id=? AND layer=?", id, project).Scan(&actor, &token); e != nil {
 		return out, e
 	}
-	active, e := activeCredentialForActor(ctx, tx, actor, token)
-	if e != nil {
-		return out, e
+	active := false
+	if checkActive {
+		active, e = activeCredentialForActor(ctx, tx, actor, token)
+		if e != nil {
+			return out, e
+		}
 	}
 	rows, e := tx.QueryContext(ctx, "SELECT layer,resource_key FROM operation_resource_claims WHERE operation_id=? ORDER BY layer,resource_key LIMIT 129", id)
 	if e != nil {

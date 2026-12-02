@@ -36,6 +36,7 @@ type maintenanceReport struct {
 	Database          diagnostic.Source               `json:"database"`
 	Ledger            *state.MaintenanceLedger        `json:"ledger,omitempty"`
 	Native            install.MaintenanceNative       `json:"native"`
+	ProjectPolicy     *install.ProjectPolicyReview    `json:"project_policy,omitempty"`
 }
 
 func maintenanceSelfSHA() string {
@@ -103,6 +104,10 @@ func collectMaintenance(ctx context.Context, a doctorArgs) (o maintenanceReport)
 	nc, stop := context.WithTimeout(ctx, 15*time.Second)
 	o.Native = install.ObserveMaintenanceNative(nc, p, o.Installation, l)
 	stop()
+	pc, pcancel := context.WithTimeout(ctx, 8*time.Second)
+	policy := install.ReviewProjectPolicy(pc, p)
+	pcancel()
+	o.ProjectPolicy = &policy
 	// Bind separate captures; refuse to combine changing source epochs.
 	if l == nil {
 		return o

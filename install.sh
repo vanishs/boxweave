@@ -42,6 +42,7 @@ SCOPED_PATHS = (
     Path("/var/lib/boxweave-scoped-peer-v2"),
     Path("/etc/systemd/system/boxweave-scoped-guard.service"),
     Path("/etc/systemd/system/boxweave-scoped-lifecycle.service"),
+    Path("/etc/systemd/system/boxweave.service.d/zzzz-boxweave-protection.conf"),
     Path("/etc/systemd/system/incus.service.d/50-boxweave-scoped-guard.conf"),
     Path("/run/boxweave-scoped-lifecycle.sock"),
 )

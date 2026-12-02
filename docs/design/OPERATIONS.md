@@ -108,7 +108,32 @@ An accepted mutation responds with persistent `tracking_id`, `operation_id`, and
 
 Pre-admission denials that never created an operation return a safe Tracking ID plus structured validation/authorization error in the tool response. Do not invent an `operation_id` for them. Support version/build identification in `host_status` so Agent can compare first and candidate installations without relying on release URLs.
 
-## Privileged manual UNKNOWN recovery (owner approved)
+## Current UNKNOWN outcomes, independence and recovery (PR #211)
+
+UNKNOWN is a durable operation-result fact, not a Box or network state.
+Retain the original intent, Tracking ID, native receipt and audit evidence.
+The existing controller attempts bounded read-only reconciliation of eligible
+originals and commits only independently proved results. No automatic
+native replay, adoption, abandonment, policy repair or unproved release.
+
+Admission protection follows the actual unresolved effect and resource
+dependencies. Supported independent requests may proceed while the original
+remains UNKNOWN; shared allocation, topology and unproved dependencies
+remain protected. Read-only readiness does not invent a native dispatch;
+a fixed Exec readiness probe still requires its own exact native proof.
+
+Existing operation_recover modes provide reviewed fixed installed Project
+capability repair and explicitly approved abandoned UNKNOWN Create discard.
+A discard is a separate reviewed action, not a successful original Create.
+The original becomes FAILED only after verified absence and atomic settlement,
+with historical identity/address evidence retained. A reviewed attempt has
+its own durable receipt and reusable key. Local CLI can settle an interrupted
+remote review after exact stopped-controller observation, including after
+Actor revocation, without replay or credential impersonation. See
+[MCP contracts](MCP_TOOL_CONTRACTS.md#operation_recover--reviewed-recovery-pr-211)
+and [operator procedure](../process/DOCTOR_RECOVER.md#mcp-reviewed-recovery).
+
+## Historical privileged manual UNKNOWN recovery decision (not a current Scoped fallback)
 
 When an exact mutating native outcome remains ambiguous, hold its Box/port/peer claim and preserve the original `UNKNOWN` receipt. A protected **host-local** recovery flow may inspect the original Operation and exact resource/identity snapshot, issue a short-lived one-use challenge, and require a second explicit operator confirmation/reason before **releasing only that local claim with a durable audit entry**. The original Operation outcome, Tracking ID and idempotency key never change solely because the lock was released. This is **not** retry, cancellation, postcondition success, automated rollback or native resource adoption. Abort on altered snapshots or audit-write failure. Do not expose force-unlock on MCP or introduce a general lease management API.
 

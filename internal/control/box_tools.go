@@ -262,7 +262,11 @@ func (s *Service) admitNetwork(ctx context.Context, a state.Admission) (state.Re
 }
 
 func (s *Service) worker() state.Worker {
-	return state.Worker{Store: s.Store, Budget: 15 * time.Minute}
+	w := state.Worker{Store: s.Store, Budget: 15 * time.Minute}
+	if s.automaticRecoveryEnabled {
+		w.AfterExecute = s.reconcileRecentOriginal
+	}
+	return w
 }
 
 func preflightNative(err error) error {

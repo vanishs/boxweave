@@ -46,7 +46,7 @@ class MCPToolError(MCPError):
 
 
 def _admission_diagnostic(result: Mapping[str, Any]) -> dict[str, Any]:
-    """Keep only the typed recovery coordinates of a verified busy refusal."""
+    """Keep only verified, typed recovery coordinates; never retry a mutation."""
     meta, content = result.get("_meta"), result.get("content")
     if not isinstance(meta, dict) or not isinstance(content, list) or len(content) != 1:
         return {}
@@ -61,6 +61,18 @@ def _admission_diagnostic(result: Mapping[str, Any]) -> dict[str, Any]:
     except ValueError:
         return {}
     action = body.get("next_action")
+    if body.get("code") == "UNKNOWN_BLOCKER":
+        if (body.get("category") != "EFFECT_UNVERIFIED" or body.get("admission") != "NOT_ADMITTED"
+                or body.get("original_state") != "UNKNOWN" or not isinstance(action, dict)
+                or action.get("kind") != "INSPECT_RECOVERY" or action.get("tool") != "operation_recover"
+                or action.get("mode") != "inspect"):
+            return {}
+        original = action.get("operation_id")
+        if not isinstance(original, str) or not re.fullmatch(r"[0-9a-f]{32}", original):
+            return {}
+        return {"code": "UNKNOWN_BLOCKER", "category": "EFFECT_UNVERIFIED", "admission": "NOT_ADMITTED",
+                "original_state": "UNKNOWN", "next_action": {"kind": "INSPECT_RECOVERY",
+                    "tool": "operation_recover", "operation_id": original, "mode": "inspect"}}
     if (body.get("code") != "RESOURCE_BUSY" or body.get("category") != "NORMAL_WAIT"
             or body.get("admission") != "NOT_ADMITTED" or not isinstance(action, dict)
             or body.get("original_state") not in

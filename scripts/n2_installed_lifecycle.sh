@@ -309,6 +309,35 @@ sudo systemctl is-active --quiet boxweave.service
 (umask 077; sudo runuser -u boxweave -- "$installed" token-create -project "$project" -ttl 30m > "$work/actor.receipt")
 sudo python3 scripts/pr188_h3b_installed.py "$project" "$work/actor.receipt" "${PR178_SCOPED_N2:-0}"
 sudo python3 scripts/pr188_h4a_installed.py "$project" "$work/actor.receipt" "${PR178_SCOPED_N2:-0}"
+case "${PR211_SUITE:-}" in
+  local|mcp|automatic)
+    test -z "$release_version"
+    test "$(sudo sha256sum "$installed" | cut -d' ' -f1)" = "$first"
+    if test "$PR211_SUITE" = automatic; then
+      sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" python3 scripts/pr211_project_repair_discard.py "$project" "$PR211_SUITE"
+    else
+      # Separate, deliberately non-release candidate. The installed normal
+      # candidate-a is used for the entire baseline; the fixture is activated
+      # through an ordinary reviewed forward upgrade only for fault scenarios.
+      overlay="$(python3 scripts/pr211_fault_fixture.py "$PWD" "$work/pr211-fault-overlay")"
+      CGO_ENABLED=1 go build -overlay "$overlay" -trimpath -buildvcs=false -ldflags "-X main.version=1.0.0-dev.n2-fault -X main.commit=$commit -buildid=" -o "$work/pr211-fault-candidate" ./cmd/boxweave
+      fixture_sha="$(sha256sum "$work/pr211-fault-candidate" | cut -d' ' -f1)"
+      test "$fixture_sha" != "$first"
+      for marker in PR211_FIXTURE_VERIFIED_PROJECT_REPLY_UNAVAILABLE PR211_FIXTURE_VERIFIED_DISCARD_SETTLEMENT_UNAVAILABLE; do
+        if grep -aFq "$marker" "$work/candidate-a"; then
+          echo "ordinary candidate contains fault fixture" >&2
+          exit 1
+        fi
+        grep -aFq "$marker" "$work/pr211-fault-candidate"
+      done
+      echo PR211_FAULT_BUILD_ISOLATION=PASS
+      sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" python3 scripts/pr211_project_repair_discard.py "$project" "$PR211_SUITE" "$work/pr211-fault-candidate" "$fixture_sha"
+    fi
+    exit 0
+    ;;
+  "") ;;
+  *) echo "unsupported PR211 suite" >&2; exit 1 ;;
+esac
 if test "${P1B_S2_NOQUOTA:-0}" = 1; then
   test -z "$(sudo incus list --all-projects -c n -f csv)"
   test "$(sudo incus profile device get default root pool --project "$project")" = bw-s2-noquota-pool

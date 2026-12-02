@@ -14,7 +14,8 @@ from unittest.mock import patch
 
 from mcp_testkit import (LoopbackMCP, FaultInjectingMCP, MCPProtocolError,
                          MCPTransportError, MCPToolError, MCPUnsafeMutation,
-                         ProbeReport, token_from_env, token_from_file, token_receipt_id)
+                         ProbeReport, token_from_env, token_from_file, token_receipt_id,
+                         _admission_diagnostic)
 
 
 class MockMCPHandler(BaseHTTPRequestHandler):
@@ -243,6 +244,24 @@ class LoopbackSuite(unittest.TestCase):
                 self.assertNotIn("sensitive-data", json.dumps(d))
                 self.assertNotIn("sensitive-data", str(cm.exception))
         self.assertEqual(sum(x["name"] == "error_tool" for x in MockMCPHandler.calls), 2)
+
+    def test_unknown_refusal_preserves_only_exact_inspection_coordinates(self):
+        body = {"code": "UNKNOWN_BLOCKER", "category": "EFFECT_UNVERIFIED",
+                "admission": "NOT_ADMITTED", "original_state": "UNKNOWN",
+                "message": "sensitive-data", "next_action": {"kind": "INSPECT_RECOVERY",
+                    "tool": "operation_recover", "operation_id": "a"*32, "mode": "inspect"}}
+        def wire(d):
+            return {"content": [{"type": "text", "text": json.dumps(d)}],
+                    "_meta": {"io.boxweave.error": d}}
+        expected = {k: v for k, v in body.items() if k != "message"}
+        self.assertEqual(_admission_diagnostic(wire(body)), expected)
+        for bad in (dict(body, category="NORMAL_WAIT"), dict(body, original_state="RUNNING"),
+                    dict(body, next_action=dict(body["next_action"], mode="reconcile")),
+                    dict(body, next_action=dict(body["next_action"], operation_id="invalid"))):
+            self.assertEqual(_admission_diagnostic(wire(bad)), {})
+        mismatched = wire(body)
+        mismatched["_meta"] = {"io.boxweave.error": {}}
+        self.assertEqual(_admission_diagnostic(mismatched), {})
 
     def test_token_receipt_id_excludes_expiry_and_secret(self):
         with tempfile.TemporaryDirectory() as d:

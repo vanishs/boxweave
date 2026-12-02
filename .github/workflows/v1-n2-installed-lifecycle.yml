@@ -37,6 +37,8 @@ jobs:
       fail-fast: false
       matrix:
         mode: [scoped, scoped-retirement, scoped-offline-empty, scoped-offline-settled, scoped-offline-original, scoped-create-ack, scoped-delete-ack, scoped-update-ack, scoped-update-ack-receipt, scoped-create-wal-before, scoped-create-wal-after, scoped-delete-wal-before, scoped-delete-wal-after, scoped-exec-wal-before, scoped-exec-wal-after, scoped-update-ack-wal-before, scoped-update-ack-wal-after, scoped-exec-crash, scoped-sdk-compat, scoped-s2-native, scoped-exec-retention, scoped-update-transport, scoped-physical-quota, scoped-auth-races, scoped-noquota, scoped-malformed-exec, scoped-stop-ack, scoped-overlap, scoped-altpool]
+        # Independent PR-only acceptance groups; keep the 29 release lanes unchanged.
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"mode":"scoped-pr211-local"},{"mode":"scoped-pr211-mcp"},{"mode":"scoped-pr211-automatic"}]' || '[]') }}
     env:
       RUNNER_ENVIRONMENT: github-hosted
       PR178_SCOPED_N2: '1'
@@ -57,6 +59,7 @@ jobs:
       P1B_S2_RETENTION: ${{ matrix.mode == 'scoped-exec-retention' && '1' || '0' }}
       P1B_S2_NATIVE: ${{ matrix.mode == 'scoped-s2-native' && '1' || '0' }}
       P1B_S2_OLD_SDK: ${{ matrix.mode == 'scoped-sdk-compat' && '1' || '0' }}
+      PR211_SUITE: ${{ matrix.mode == 'scoped-pr211-local' && 'local' || matrix.mode == 'scoped-pr211-mcp' && 'mcp' || matrix.mode == 'scoped-pr211-automatic' && 'automatic' || '' }}
       N2_EVIDENCE_LANE: ${{ matrix.mode }}
       N2_EXACT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
@@ -98,6 +101,11 @@ jobs:
         run: |
           set -euo pipefail
           case "$N2_EVIDENCE_LANE" in
+            scoped-pr211-local|scoped-pr211-mcp|scoped-pr211-automatic)
+              echo "Independent PR211 exact-head native acceptance; no historical S2 mapping"
+              test "$GITHUB_EVENT_NAME" = pull_request
+              exit 0
+              ;;
             scoped-retirement|scoped-offline-empty|scoped-offline-settled|scoped-offline-original|scoped-update-ack|scoped-update-ack-receipt|scoped-noquota)
               echo "No historical S2 mapping; original full lane checks remain required"
               if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/release/* ]]; then

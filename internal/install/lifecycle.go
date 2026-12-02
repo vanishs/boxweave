@@ -96,6 +96,12 @@ func Activate(p Plan, approved bool) (Manifest, error) {
 		if err = runLocal("systemctl", "daemon-reload"); err != nil {
 			return m, err
 		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		err = restoreControllerProtection(ctx, p, "")
+		cancel()
+		if err != nil {
+			return m, err
+		}
 		if err = activateScopedGuard(); err != nil {
 			return m, err
 		}

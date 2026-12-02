@@ -41,7 +41,7 @@ Current v1 source registers 37 public Tools, including Activity and Recovery. Th
 | `box_activity_get` | Read | `overview/issues/evidence`: Layer-authenticated bounded SQLite original/evidence readback; issues distinguish blockers and history; native_network adds bounded read-only same-Project native comparison; signed cursors; no native effects or task checkpoint. |
 | `operation_output_get` | Read | Bounded/paginated guest Exec output, optional combined streams and tail, observed exit and source/retention details after reconnect. |
 | `operation_cancel` | Mutation | Cancel only a proven queued-undispatched original; detached running Exec/native work is not cancelable through the verified SDK path. No speculative undo or UNKNOWN resolution. |
-| `operation_recover` | Read diagnose / durable reconcile | Exact authorized original evidence and supported Scoped settlement; separate durable reconciliation receipt, no re-dispatch, legacy identity adoption or unproven claim release. |
+| `operation_recover` | Read diagnose / reviewed mutation | Inspect/reconcile exact originals; fixed installed Project repair and explicit abandoned UNKNOWN Create plan/apply; separate durable recovery receipt. No original replay, legacy adoption or blanket release. |
 | `port_forward_list` | Read | List only native BoxWeave-owned TCP/UDP forwards and host binds. |
 | `port_forward_create` | Mutation | Native Incus host listener protocol/address/port -> verified owned Box UUID (native status Running or Ready, not guest readiness)/guest port; default loopback is not LAN-reachable, explicit LAN/public bind authorized, native device verification and external reachability are separate. |
 | `port_forward_delete` | Mutation | Remove verified owned native forwarding only. |

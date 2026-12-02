@@ -85,6 +85,9 @@ func scopedFreshEffectiveAbsent() error {
 	if err := nativePeerFreshPathsAbsent(os.Lstat); err != nil {
 		return err
 	}
+	if _, err := os.Lstat(controllerProtectionPath); !errors.Is(err, os.ErrNotExist) {
+		return errors.New("existing or unverified controller protection artifact")
+	}
 	for _, unit := range []string{"boxweave.service", filepath.Base(nativePeerRootUnitPath), nativeRetirementUnitName, scopedGuardUnitName, scopedLifecycleUnitName} {
 		out, err := exec.Command("systemctl", "show", "-p", "LoadState", "--value", unit).Output()
 		if err != nil || strings.TrimSpace(string(out)) != "not-found" {
