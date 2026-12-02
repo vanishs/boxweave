@@ -281,6 +281,10 @@ func (s *Store) CommitRecovery(ctx context.Context, r RecoveryRequest, t Recover
 // CommitScopedRecovery uses the trusted installation mode for generic
 // originals as well, without changing the original or replay intent.
 func (s *Store) CommitScopedRecovery(ctx context.Context, r RecoveryRequest, t RecoveryTarget, p RecoveryProof) (RecoveryRecord, error) {
+	return s.commitScopedRecovery(ctx,r,t,p,false)
+}
+
+func (s *Store) commitScopedRecovery(ctx context.Context, r RecoveryRequest, t RecoveryTarget, p RecoveryProof, automatic bool) (RecoveryRecord, error) {
 	if r.DiscardReviewSHA256 != "" {
 		return RecoveryRecord{}, ErrInvalid
 	}
@@ -288,12 +292,18 @@ func (s *Store) CommitScopedRecovery(ctx context.Context, r RecoveryRequest, t R
 	if e != nil {
 		return RecoveryRecord{}, e
 	}
+	if automatic {
+		if !AutomaticRecoveryEligible(t)||p.Kind!=RecoverySettle||r.OriginalID!=t.ID||r.Layer!=t.Layer||r.Stream!=""||r.Review!=nil{return RecoveryRecord{},ErrInvalid}
+		a.ActorID,a.TokenID=automaticRecoveryActor,"controller"
+	}
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
 		return RecoveryRecord{}, e
 	}
 	defer tx.Rollback()
-	if e = recoveryAuthorized(ctx, tx, r, a); e != nil {
+	if automatic {
+		if e=automaticRecoveryBarrier(ctx,tx,t.Layer);e!=nil{return RecoveryRecord{},e}
+	}else if e = recoveryAuthorized(ctx, tx, r, a); e != nil {
 		return RecoveryRecord{}, e
 	}
 	if prior, err := readRecoveryReplay(ctx, tx, r, a); err == nil {

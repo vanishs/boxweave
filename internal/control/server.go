@@ -346,6 +346,7 @@ func (s *Service) ListenAndServe() error {
 	gcCtx, gcCancel := context.WithCancel(context.Background())
 	defer gcCancel()
 	go s.execGCLoop(gcCtx)
+	go s.automaticRecoveryLoop(gcCtx)
 	return server.ListenAndServe()
 }
 
