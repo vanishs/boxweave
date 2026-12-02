@@ -16,7 +16,7 @@ func recoverInstallStageCLI(args []string) error {
 	f := flag.NewFlagSet("recover --install-stage", flag.ContinueOnError)
 	selected := f.Bool("install-stage", false, "review interrupted fresh local Stage")
 	plan := f.Bool("plan", false, "read-only review")
-	guided := f.Bool("guided", false, "review and approve exact missing unit")
+	guided := f.Bool("guided", false, "review and approve exact missing Stage artifacts")
 	apply := f.Bool("apply", false, "publish only the reviewed missing unit")
 	project := f.String("project", "", "exact dedicated Project")
 	confirm := f.String("confirm-review-sha256", "", "exact review digest")
@@ -56,7 +56,7 @@ func recoverInstallStageCLI(args []string) error {
 			return e
 		}
 		defer tty.Close()
-		fmt.Fprintf(tty, "Type RECOVER %s to publish only the exact missing controller unit: ", r.ReviewSHA256)
+		fmt.Fprintf(tty, "Type RECOVER %s to publish only the exact reviewed missing Stage artifacts: ", r.ReviewSHA256)
 		if err = readGuidedApproval(tty, r.ReviewSHA256); err != nil {
 			return err
 		}

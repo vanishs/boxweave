@@ -182,7 +182,7 @@ func collectDoctor(ctx context.Context, a doctorArgs) (control.HostStatus, diagn
 	instctx, instcancel := context.WithTimeout(ctx, 5*time.Second)
 	report.Installation = install.ObserveDiagnosticInstallation(instctx, doctorInstallPlan(a), a.DB)
 	instcancel()
-	if os.Geteuid() == 0 && report.Installation.ActivationPending && report.Installation.Candidate == "SCOPED_V2" {
+	if os.Geteuid() == 0 && (report.Installation.ActivationPending && report.Installation.Candidate == "SCOPED_V2" || report.Installation.LifecyclePhase == "NATIVE_RECEIPTS_VERIFIED_LOCAL_STAGE_UNVERIFIED") {
 		sc, stop := context.WithTimeout(ctx, 8*time.Second)
 		stage := install.ReviewStageRecovery(sc, doctorInstallPlan(a))
 		stop()
@@ -193,6 +193,9 @@ func collectDoctor(ctx context.Context, a doctorArgs) (control.HostStatus, diagn
 			report.Installation.Reason = "INSTALL_ACTIVATION_PENDING"
 		case "REVIEW_READY":
 			report.Installation.LifecyclePhase = "STAGE_CONTROLLER_UNIT_MISSING"
+			if stage.Next == "RESTORE_EXACT_MISSING_MANIFEST_AND_CONTROLLER_UNIT" {
+				report.Installation.LifecyclePhase = "STAGE_MANIFEST_AND_UNIT_MISSING"
+			}
 			report.Installation.Reason = "INSTALL_STAGE_RECOVERY_AVAILABLE"
 		}
 	}

@@ -11,7 +11,7 @@ import (
 )
 
 func TestPR178FreshBootstrapIntentBeforeEffectAndNoReplay(t *testing.T) {
-	for _, tc := range []string{"success", "existing-table", "preimage-drift", "late-state", "second-absence-fault", "applied-ACK-lost", "witness-fault", "postimage-drift", "post-witness-fault", "late-post-state", "receipt-collision"} {
+	for _, tc := range []string{"success", "existing-table", "preimage-drift", "late-state", "second-absence-fault", "applied-ACK-lost", "witness-fault", "postimage-drift", "post-witness-fault", "late-post-state", "receipt-collision", "binding-fault"} {
 		t.Run(tc, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "fresh")
 			uid := uint32(os.Geteuid())
@@ -45,6 +45,9 @@ func TestPR178FreshBootstrapIntentBeforeEffectAndNoReplay(t *testing.T) {
 			}
 			install := func(_ context.Context, p NativePeerGuardPlan) error {
 				writes++
+				if raw, e := os.ReadFile(filepath.Join(dir, freshStageIntentName)); e != nil || string(raw) != "bound-candidate" {
+					t.Fatal("native effect without durable candidate binding", e)
+				}
 				d, err := nativePeerFreshJournalOpenAt(dir, uid)
 				if err != nil {
 					t.Fatal("effect without durable journal", err)
@@ -74,9 +77,15 @@ func TestPR178FreshBootstrapIntentBeforeEffectAndNoReplay(t *testing.T) {
 				}
 				return nil
 			}
-			got, err := nativePeerFreshBootstrapOnce(ctx, dir, uid, host, false, lstat, inspect, absent, install, witness)
+			bind := func(d *os.File, r nativePeerFreshJournalRecord) error {
+				if tc == "binding-fault" {
+					return errors.New("candidate binding fault")
+				}
+				return os.WriteFile(filepath.Join(dir, freshStageIntentName), []byte("bound-candidate"), 0600)
+			}
+			got, err := nativePeerFreshBootstrapOnce(ctx, dir, uid, host, false, lstat, inspect, absent, install, witness, bind)
 			wantWrites := 1
-			if tc == "existing-table" || tc == "preimage-drift" || tc == "late-state" || tc == "second-absence-fault" {
+			if tc == "existing-table" || tc == "preimage-drift" || tc == "late-state" || tc == "second-absence-fault" || tc == "binding-fault" {
 				wantWrites = 0
 			}
 			if writes != wantWrites {

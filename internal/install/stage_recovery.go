@@ -31,6 +31,7 @@ type StageRecoveryReview struct {
 	NativeSHA256   string `json:"native_sha256,omitempty"`
 	FilesSHA256    string `json:"files_sha256,omitempty"`
 	Next           string `json:"next_action,omitempty"`
+	IntentSHA256   string `json:"intent_sha256,omitempty"`
 }
 
 type stageFileWitness struct {
@@ -102,6 +103,9 @@ func stageRecoveryNative(ctx context.Context, project string) (string, error) {
 		scopedRetirementPreimageName: true}
 	// A fresh setup may have other fixed files written before Stage in
 	// future versions. Until their semantics are known, refuse adoption.
+	if !stageRecoveryAbsent(filepath.Join(nativePeerFreshJournalDir, freshStageIntentName)) {
+		expected[freshStageIntentName] = true
+	}
 	if err != nil || len(names) != len(expected) {
 		return "", errors.New("STAGE_ROOT_HISTORY_UNVERIFIED")
 	}
@@ -181,13 +185,36 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 		return refuse("STAGE_STATE_DIRECTORY_UNVERIFIED")
 	}
 	entries, err := os.ReadDir(p.StateDir)
-	if err != nil || len(entries) != 1 || entries[0].Name() != "install-manifest.json" {
+	missingManifest := err == nil && len(entries) == 0
+	if err != nil || !missingManifest && (len(entries) != 1 || entries[0].Name() != "install-manifest.json") {
 		return refuse("STAGE_EXISTING_LEDGER_OR_STATE_UNVERIFIED")
 	}
-	raw, mf, err := stageFile(manifestPath(p), uint32(uid), 0600, 65536)
 	var m Manifest
-	if err != nil || mf.GID != uint32(gid) || json.Unmarshal(raw, &m) != nil || !stageRecoveryManifestValid(m, p) {
-		return refuse("STAGE_MANIFEST_UNVERIFIED")
+	var mf stageFileWitness
+	files := []stageFileWitness{}
+	if !missingManifest {
+		raw, w, e := stageFile(manifestPath(p), uint32(uid), 0600, 65536)
+		mf = w
+		if e != nil || mf.GID != uint32(gid) || json.Unmarshal(raw, &m) != nil || !stageRecoveryManifestValid(m, p) {
+			return refuse("STAGE_MANIFEST_UNVERIFIED")
+		}
+		files = append(files, mf)
+	}
+	if missingManifest || !stageRecoveryAbsent(filepath.Join(nativePeerFreshJournalDir, freshStageIntentName)) {
+		origin, _, e := nativePeerFreshVerifiedPlan()
+		if e != nil {
+			return refuse("STAGE_NATIVE_ORIGINAL_UNVERIFIED")
+		}
+		i, w, e := readFreshStageIntent(p, origin)
+		if e != nil {
+			return refuse(e.Error())
+		}
+		if !missingManifest && !sameStageManifest(m, i.Manifest) {
+			return refuse("STAGE_MANIFEST_ORIGINAL_CONFLICT")
+		}
+		m = i.Manifest
+		out.IntentSHA256 = w.SHA256
+		files = append(files, w)
 	}
 	_, exe, err := stageFile(p.BinaryPath, 0, 0755, 128<<20)
 	if err != nil || exe.GID != 0 || exe.SHA256 != m.BinarySHA256 {
@@ -197,7 +224,7 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 	if err != nil || b.Version != m.Version || b.Commit != m.BuildCommit || b.ForwardBaseline != ForwardBaseline || b.StateSchema != ForwardStateSchema {
 		return refuse("STAGE_BINARY_BUILD_UNVERIFIED")
 	}
-	files := []stageFileWitness{mf, exe}
+	files = append(files, exe)
 	for _, u := range []struct{ path, body string }{{scopedGuardUnitPath, scopedGuardUnitText}, {scopedLifecycleUnitPath, scopedLifecycleUnitText}, {scopedIncusDropIn, scopedIncusDropInText}} {
 		raw, w, e := stageFile(u.path, 0, 0644, 65536)
 		if e != nil || w.GID != 0 || string(raw) != u.body {
@@ -206,6 +233,9 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 		files = append(files, w)
 	}
 	missing := stageRecoveryAbsent(p.UnitPath)
+	if missingManifest && !missing {
+		return refuse("STAGE_UNEXPECTED_CONTROLLER_UNIT")
+	}
 	if !missing {
 		raw, w, e := stageFile(p.UnitPath, 0, 0644, 65536)
 		if e != nil || w.GID != 0 || string(raw) != unit(p) {
@@ -234,12 +264,19 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 	}
 	entries, err = os.ReadDir(p.StateDir)
 	again, statErr := os.Lstat(p.StateDir)
-	if err != nil || statErr != nil || !os.SameFile(st, again) || len(entries) != 1 || entries[0].Name() != "install-manifest.json" ||
+	if err != nil || statErr != nil || !os.SameFile(st, again) || (missingManifest && len(entries) != 0 || !missingManifest && (len(entries) != 1 || entries[0].Name() != "install-manifest.json")) ||
 		missing && !stageRecoveryAbsent(p.UnitPath) || !stageRecoveryInactive(ctx, serviceName, missing) || ctx.Err() != nil {
 		return refuse("STAGE_EVIDENCE_CHANGED")
 	}
 	out.HostSHA256 = host
 	out.ManifestSHA256 = mf.SHA256
+	if missingManifest {
+		raw, e := json.MarshalIndent(m, "", "  ")
+		if e != nil {
+			return refuse("STAGE_MANIFEST_UNVERIFIED")
+		}
+		out.ManifestSHA256 = diagnosticHash(raw)
+	}
 	out.BinarySHA256 = exe.SHA256
 	out.UnitSHA256 = m.UnitSHA256
 	out.NativeSHA256 = digest
@@ -251,6 +288,9 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 	}
 	out.State = "REVIEW_READY"
 	out.Next = "RESTORE_EXACT_MISSING_CONTROLLER_UNIT"
+	if missingManifest {
+		out.Next = "RESTORE_EXACT_MISSING_MANIFEST_AND_CONTROLLER_UNIT"
+	}
 	out.ReviewSHA256 = nativePrepareStateDigest("stage-recovery-review-v1", out)
 	return out
 }
@@ -310,6 +350,31 @@ func ApplyStageRecovery(ctx context.Context, p Plan, review string, approved boo
 	r := ReviewStageRecovery(ctx, p)
 	if r.State != "REVIEW_READY" || r.ReviewSHA256 != review {
 		return r, errors.New("STAGE_REVIEW_CHANGED_OR_BLOCKED")
+	}
+	if r.Next == "RESTORE_EXACT_MISSING_MANIFEST_AND_CONTROLLER_UNIT" {
+		origin, _, err := nativePeerFreshVerifiedPlan()
+		if err != nil {
+			return r, err
+		}
+		i, w, err := readFreshStageIntent(p, origin)
+		if err != nil || w.SHA256 != r.IntentSHA256 {
+			return r, errors.New("STAGE_ORIGINAL_INSTALL_INTENT_CHANGED")
+		}
+		uid, gid, err := ServiceIdentity(p)
+		if err != nil {
+			return r, err
+		}
+		if err = stageRecoverManifest(p, i.Manifest, uid, gid); err != nil {
+			return r, err
+		}
+		// New durable checkpoint: re-review exact installed manifest before
+		// publishing the final unit. A lost response can use the same leaf.
+		next := ReviewStageRecovery(ctx, p)
+		if next.State != "REVIEW_READY" || next.Next != "RESTORE_EXACT_MISSING_CONTROLLER_UNIT" ||
+			next.ManifestSHA256 != r.ManifestSHA256 || next.IntentSHA256 != r.IntentSHA256 ||
+			next.NativeSHA256 != r.NativeSHA256 || next.BinarySHA256 != r.BinarySHA256 {
+			return next, errors.New("STAGE_MANIFEST_POSTCONDITION_UNVERIFIED")
+		}
 	}
 	if err := stageRecoveryPublish(p.UnitPath, []byte(unit(p))); err != nil {
 		return r, fmt.Errorf("STAGE_UNIT_PUBLICATION_UNVERIFIED: %w", err)
