@@ -120,6 +120,10 @@ P5 source review: operation_recover.go, reviewed_recovery_worker.go, recover_app
 
 Process-cut/finalizer and PR211 focused state tests, 10 Python tests passed (7a6072ce6b5437fd05d1538be9c6b9b0 exit 0). Existing native CI harness scripts pr203_forward_upgrade.py, pr211_project_repair_discard.py and pr182_scoped_retirement.py have explicit disposable-hosted assumptions; do not fake environment flags. Exact installed laboratory experiments above used ordinary public commands with independent scope and byte-digest checks. L1 left freshly reinstalled at research candidate, no live Boxes, earlier private retirement archive retained, new ledger empty. Existing L0 remains the operator's RC20.1; no system-level changes there in this research pass.
 
+## Native follow-up
+
+See [live drain regression, exact interrupted retirement/resume and staged activation evidence](PR213_LIFECYCLE_NATIVE_FOLLOWUP.md). New actual defect fixed in bab71f2; independent L1 live roundtrip passed. The original pre-dispatch drain remains fenced pending a reviewed recovery path. The follow-up supersedes the earlier open live normal-drain and complete-stage activation rows within the demonstrated scope.
+
 ## Prioritized implementation crosswalk
 
 C1: unify action-aware state classification and all lifecycle consumers; retain original hash and all true unresolved work. Add multi-blocker diagnostic types with distinct independent/dependent coverage. Fix normal upgrade preflight full observable ledger/transfer/GC/native/file checks rather than only retained-Create special case.
@@ -138,4 +142,4 @@ C7: integrate actual installed lifecycle/compatibility acceptance and operator d
 
 ## Status
 
-All P0–P6 have been investigated at source and fixture level, with actual installed/native observations for P1/P2/P3/P4/P6 as scoped above. P0 source inventory complete for this pass; P1–P4 research baselines established, P5 shared-core/coverage matrix established, P6 tested fault matrix recorded. The normal empty native retirement/reinstall roundtrip now passed. Remaining native partial-install/interrupted-retirement and live-workload coverage, live dual-entry Project repair (platform-blocked), and newer-data backward writer proof are explicit open research/implementation acceptance gaps, not PASS. This does not mark C2–C7 complete. No full CI manually launched; a PR commit may trigger repository workflows automatically.
+All P0–P6 have been investigated at source and fixture level, with actual installed/native observations for P1/P2/P3/P4/P6 as scoped above. P0 source inventory complete for this pass; P1–P4 research baselines established, P5 shared-core/coverage matrix established, P6 tested fault matrix recorded. The normal empty native retirement/reinstall roundtrip now passed. The follow-up demonstrates live normal drain, actual NATIVE_RESTORED interruption/resume and staged activation. Remaining earlier partial Stage, additional retirement checkpoints, old stuck pre-dispatch drain recovery, live dual-entry Project repair (platform-blocked), and newer-data backward writer proof are explicit open research/implementation acceptance gaps, not PASS. This does not mark C2–C7 complete. No full CI manually launched; a PR commit may trigger repository workflows automatically.
