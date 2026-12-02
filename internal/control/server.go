@@ -68,7 +68,7 @@ func (w *privateMCPWriter) Unwrap() http.ResponseWriter {
 type Service struct {
 	reviewedDiscardInFlight sync.Map
 	reviewedDiscardCall     func(context.Context, state.RecoveryRequest, state.Receipt) (state.RecoveryRecord, error)
-	reviewedProjectCall func(context.Context,state.ProjectRepairRequest,state.Receipt)(install.ReviewedProjectRepairResult,error)
+	reviewedProjectCall     func(context.Context, state.ProjectRepairRequest, state.Receipt) (install.ReviewedProjectRepairResult, error)
 	Store                   *state.Store
 	Native                  native.Reader
 	BuildVersion            string

@@ -297,12 +297,16 @@ func run() error {
 				return install.ApplyDiscardCreate(ctx, p, r, func(proof state.DiscardCreateProof) (state.RecoveryRecord, error) {
 					return spawnDiscardCreateWorker(ctx, p, discardCreateWorkerRequest{Request: r, Proof: proof})
 				})
-			},func(ctx context.Context,p install.Plan,r state.ProjectRepairRequest,receipt state.Receipt)(install.ReviewedProjectRepairResult,error){
-				release,e:=acquireMaintenanceLock()
-				if e!=nil{return install.ReviewedProjectRepairResult{},e}
+			}, func(ctx context.Context, p install.Plan, r state.ProjectRepairRequest, receipt state.Receipt) (install.ReviewedProjectRepairResult, error) {
+				release, e := acquireMaintenanceLock()
+				if e != nil {
+					return install.ReviewedProjectRepairResult{}, e
+				}
 				defer release()
-				if e=install.CheckScopedRetirementFence();e!=nil{return install.ReviewedProjectRepairResult{},e}
-				return install.ApplyReviewedProjectPolicy(ctx,p,r,receipt)
+				if e = install.CheckScopedRetirementFence(); e != nil {
+					return install.ReviewedProjectRepairResult{}, e
+				}
+				return install.ApplyReviewedProjectPolicy(ctx, p, r, receipt)
 			})
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)

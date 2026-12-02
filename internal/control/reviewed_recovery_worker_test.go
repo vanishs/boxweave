@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/vanishs/boxweave/internal/native"
 	"github.com/vanishs/boxweave/internal/install"
+	"github.com/vanishs/boxweave/internal/native"
 	"github.com/vanishs/boxweave/internal/peerscope"
 	"github.com/vanishs/boxweave/internal/state"
 )
@@ -178,59 +178,129 @@ func TestPR211HTTPReviewedDiscardHandoffAndResume(t *testing.T) {
 	}
 }
 
-func TestPR211HTTPReviewedProjectRepairHandoffAndResume(t *testing.T){
-	ctx,cancel:=context.WithTimeout(context.Background(),20*time.Second);defer cancel()
-	dir:=t.TempDir();if e:=os.Chmod(dir,0700);e!=nil{t.Fatal(e)}
-	st,e:=state.Open(filepath.Join(dir,"ledger.sqlite"));if e!=nil{t.Fatal(e)};defer st.Close()
-	raw,tok,e:=st.IssueToken(ctx,time.Hour);if e!=nil{t.Fatal(e)}
-	project:="user-1001"
-	srv:=&Service{Store:st,Native:native.Reader{Socket:filepath.Join(dir,"absent-incus.socket"),Project:project},BuildVersion:"pr211-test",BuildCommit:"test-commit",Listener:"127.0.0.1:18650"}
+func TestPR211HTTPReviewedProjectRepairHandoffAndResume(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	dir := t.TempDir()
+	if e := os.Chmod(dir, 0700); e != nil {
+		t.Fatal(e)
+	}
+	st, e := state.Open(filepath.Join(dir, "ledger.sqlite"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer st.Close()
+	raw, tok, e := st.IssueToken(ctx, time.Hour)
+	if e != nil {
+		t.Fatal(e)
+	}
+	project := "user-1001"
+	srv := &Service{Store: st, Native: native.Reader{Socket: filepath.Join(dir, "absent-incus.socket"), Project: project}, BuildVersion: "pr211-test", BuildCommit: "test-commit", Listener: "127.0.0.1:18650"}
 	var calls atomic.Int32
-	entered:=make(chan state.Receipt,2)
-	release:=make(chan struct{})
-	srv.reviewedProjectCall=func(c context.Context,r state.ProjectRepairRequest,rec state.Receipt)(install.ReviewedProjectRepairResult,error){
-		if r.Layer!=project||r.ActorID!=tok.ID||r.TokenID!=tok.ID||r.ReviewSHA256!=strings.Repeat("a",64){return install.ReviewedProjectRepairResult{},errors.New("wrong reviewed request")}
-		got,e:=st.Get(c,rec.ID);if e!=nil||got.TrackingID!=rec.TrackingID{return install.ReviewedProjectRepairResult{},errors.New("no durable receipt")}
-		n:=calls.Add(1);entered<-got
-		if n==1{
-			select{case <-release:case <-c.Done():}
-			return install.ReviewedProjectRepairResult{},errors.New("simulated lost Root reply")
+	entered := make(chan state.Receipt, 2)
+	release := make(chan struct{})
+	srv.reviewedProjectCall = func(c context.Context, r state.ProjectRepairRequest, rec state.Receipt) (install.ReviewedProjectRepairResult, error) {
+		if r.Layer != project || r.ActorID != tok.ID || r.TokenID != tok.ID || r.ReviewSHA256 != strings.Repeat("a", 64) {
+			return install.ReviewedProjectRepairResult{}, errors.New("wrong reviewed request")
 		}
-		return install.ReviewedProjectRepairResult{ReceiptID:rec.ID,TrackingID:rec.TrackingID,ReviewSHA256:r.ReviewSHA256,EvidenceSHA256:strings.Repeat("b",64)},nil
+		got, e := st.Get(c, rec.ID)
+		if e != nil || got.TrackingID != rec.TrackingID {
+			return install.ReviewedProjectRepairResult{}, errors.New("no durable receipt")
+		}
+		n := calls.Add(1)
+		entered <- got
+		if n == 1 {
+			select {
+			case <-release:
+			case <-c.Done():
+			}
+			return install.ReviewedProjectRepairResult{}, errors.New("simulated lost Root reply")
+		}
+		return install.ReviewedProjectRepairResult{ReceiptID: rec.ID, TrackingID: rec.TrackingID, ReviewSHA256: r.ReviewSHA256, EvidenceSHA256: strings.Repeat("b", 64)}, nil
 	}
-	ts:=httptest.NewServer(srv.Handler());defer ts.Close()
-	s,e:=activityMCPClient(ctx,ts.URL,&http.Client{Transport:bearerTransport{base:http.DefaultTransport,token:raw}})
-	if e!=nil{t.Fatal(e)};defer s.Close()
-	args:=map[string]any{"mode":"project_repair_apply","operation_id":"","review_sha256":strings.Repeat("a",64),"idempotency_key":"pr211-http-project-repair-key"}
-	for _,bad:=range []map[string]any{
-		{"mode":"project_repair_apply","operation_id":"","review_sha256":strings.Repeat("a",64)},
-		{"mode":"project_repair_apply","operation_id":strings.Repeat("a",32),"review_sha256":strings.Repeat("a",64),"idempotency_key":"pr211-wrong-operation-id"},
-		{"mode":"project_repair_apply","operation_id":"","review_sha256":strings.Repeat("a",64),"idempotency_key":"pr211-arbitrary-project","project":"foreign"},
-	}{
-		v,e:=s.CallTool(ctx,&mcp.CallToolParams{Name:"operation_recover",Arguments:bad})
-		if e==nil&&v!=nil&&!v.IsError{t.Fatal("unsafe reviewed repair accepted",bad)}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	s, e := activityMCPClient(ctx, ts.URL, &http.Client{Transport: bearerTransport{base: http.DefaultTransport, token: raw}})
+	if e != nil {
+		t.Fatal(e)
 	}
-	call:=func()map[string]any{
-		t.Helper();v,e:=s.CallTool(ctx,&mcp.CallToolParams{Name:"operation_recover",Arguments:args})
-		if e!=nil||v==nil||v.IsError{t.Fatalf("reviewed repair refused: %+v %v",v,e)}
-		return b4MCPData(t,v,e)["reviewed_attempt"].(map[string]any)
+	defer s.Close()
+	args := map[string]any{"mode": "project_repair_apply", "operation_id": "", "review_sha256": strings.Repeat("a", 64), "idempotency_key": "pr211-http-project-repair-key"}
+	for _, bad := range []map[string]any{
+		{"mode": "project_repair_apply", "operation_id": "", "review_sha256": strings.Repeat("a", 64)},
+		{"mode": "project_repair_apply", "operation_id": strings.Repeat("a", 32), "review_sha256": strings.Repeat("a", 64), "idempotency_key": "pr211-wrong-operation-id"},
+		{"mode": "project_repair_apply", "operation_id": "", "review_sha256": strings.Repeat("a", 64), "idempotency_key": "pr211-arbitrary-project", "project": "foreign"},
+	} {
+		v, e := s.CallTool(ctx, &mcp.CallToolParams{Name: "operation_recover", Arguments: bad})
+		if e == nil && v != nil && !v.IsError {
+			t.Fatal("unsafe reviewed repair accepted", bad)
+		}
 	}
-	first:=call();id:=first["operation_id"].(string)
-	select{case got:=<-entered:if got.ID!=id||got.State!="DISPATCHING"{t.Fatal(got)};case <-ctx.Done():t.Fatal("no HTTP handoff")}
-	if dup:=call();dup["operation_id"]!=id||dup["duplicate"]!=true{t.Fatal(dup)}
-	if calls.Load()!=1{t.Fatal("duplicate effect")}
+	call := func() map[string]any {
+		t.Helper()
+		v, e := s.CallTool(ctx, &mcp.CallToolParams{Name: "operation_recover", Arguments: args})
+		if e != nil || v == nil || v.IsError {
+			t.Fatalf("reviewed repair refused: %+v %v", v, e)
+		}
+		return b4MCPData(t, v, e)["reviewed_attempt"].(map[string]any)
+	}
+	first := call()
+	id := first["operation_id"].(string)
+	select {
+	case got := <-entered:
+		if got.ID != id || got.State != "DISPATCHING" {
+			t.Fatal(got)
+		}
+	case <-ctx.Done():
+		t.Fatal("no HTTP handoff")
+	}
+	if dup := call(); dup["operation_id"] != id || dup["duplicate"] != true {
+		t.Fatal(dup)
+	}
+	if calls.Load() != 1 {
+		t.Fatal("duplicate effect")
+	}
 	close(release)
-	wait:=func(want string)state.Receipt{
-		t.Helper();tick:=time.NewTicker(10*time.Millisecond);defer tick.Stop()
-		for{v,e:=st.Get(ctx,id);if e!=nil{t.Fatal(e)}
-			if v.State==want{if _,busy:=srv.reviewedDiscardInFlight.Load(id);!busy{return v}}
-			select{case <-ctx.Done():t.Fatalf("state %s, want %s",v.State,want);case <-tick.C:}
+	wait := func(want string) state.Receipt {
+		t.Helper()
+		tick := time.NewTicker(10 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			v, e := st.Get(ctx, id)
+			if e != nil {
+				t.Fatal(e)
+			}
+			if v.State == want {
+				if _, busy := srv.reviewedDiscardInFlight.Load(id); !busy {
+					return v
+				}
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatalf("state %s, want %s", v.State, want)
+			case <-tick.C:
+			}
 		}
 	}
 	wait("UNKNOWN")
-	if resumed:=call();resumed["operation_id"]!=id||resumed["duplicate"]!=true{t.Fatal(resumed)}
-	select{case got:=<-entered:if got.ID!=id||got.State!="UNKNOWN"{t.Fatal(got)};case <-ctx.Done():t.Fatal("no resume handoff")}
-	if got:=wait("SUCCEEDED");got.NativeOperationID!=""{t.Fatal("invented native receipt",got)}
-	if final:=call();final["operation_id"]!=id||final["state"]!="SUCCEEDED"||final["duplicate"]!=true{t.Fatal(final)}
-	if calls.Load()!=2{t.Fatal("terminal replay dispatched")}
+	if resumed := call(); resumed["operation_id"] != id || resumed["duplicate"] != true {
+		t.Fatal(resumed)
+	}
+	select {
+	case got := <-entered:
+		if got.ID != id || got.State != "UNKNOWN" {
+			t.Fatal(got)
+		}
+	case <-ctx.Done():
+		t.Fatal("no resume handoff")
+	}
+	if got := wait("SUCCEEDED"); got.NativeOperationID != "" {
+		t.Fatal("invented native receipt", got)
+	}
+	if final := call(); final["operation_id"] != id || final["state"] != "SUCCEEDED" || final["duplicate"] != true {
+		t.Fatal(final)
+	}
+	if calls.Load() != 2 {
+		t.Fatal("terminal replay dispatched")
+	}
 }

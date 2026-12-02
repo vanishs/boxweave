@@ -294,15 +294,23 @@ func TestPR211ReviewedDiscardApplyWireAdmissionShape(t *testing.T) {
 }
 
 func TestPR211ReviewedProjectRepairWire(t *testing.T) {
-	r:=NativePeerRootRequest{RecoveryID:strings.Repeat("a",32),ActorID:strings.Repeat("b",32),TokenID:strings.Repeat("c",32),ReviewMode:"project_repair_apply",ReviewSHA256:strings.Repeat("d",64),Key:"pr211-project-policy-review-key"}
-	if e:=nativePeerRootValidateRequest(r);e!=nil{t.Fatal(e)}
-	if scopedLifecycleRequestKind(r,"box_create","VERIFYING")!=""{t.Fatal("Project repair authorized native lifecycle")}
-	for _,bad:=range []NativePeerRootRequest{
-		func()NativePeerRootRequest{x:=r;x.OperationID=strings.Repeat("e",32);return x}(),
-		func()NativePeerRootRequest{x:=r;x.RecoveryID="";return x}(),
-		func()NativePeerRootRequest{x:=r;x.ReviewSHA256="";return x}(),
-		func()NativePeerRootRequest{x:=r;x.Key="";return x}(),
-		func()NativePeerRootRequest{x:=r;x.ReconcileApproved=true;return x}(),
-		func()NativePeerRootRequest{x:=r;x.ReviewMode="project_repair_plan";return x}(),
-	}{if nativePeerRootValidateRequest(bad)==nil{t.Fatalf("invalid Project review accepted: %+v",bad)}}
+	r := NativePeerRootRequest{RecoveryID: strings.Repeat("a", 32), ActorID: strings.Repeat("b", 32), TokenID: strings.Repeat("c", 32), ReviewMode: "project_repair_apply", ReviewSHA256: strings.Repeat("d", 64), Key: "pr211-project-policy-review-key"}
+	if e := nativePeerRootValidateRequest(r); e != nil {
+		t.Fatal(e)
+	}
+	if scopedLifecycleRequestKind(r, "box_create", "VERIFYING") != "" {
+		t.Fatal("Project repair authorized native lifecycle")
+	}
+	for _, bad := range []NativePeerRootRequest{
+		func() NativePeerRootRequest { x := r; x.OperationID = strings.Repeat("e", 32); return x }(),
+		func() NativePeerRootRequest { x := r; x.RecoveryID = ""; return x }(),
+		func() NativePeerRootRequest { x := r; x.ReviewSHA256 = ""; return x }(),
+		func() NativePeerRootRequest { x := r; x.Key = ""; return x }(),
+		func() NativePeerRootRequest { x := r; x.ReconcileApproved = true; return x }(),
+		func() NativePeerRootRequest { x := r; x.ReviewMode = "project_repair_plan"; return x }(),
+	} {
+		if nativePeerRootValidateRequest(bad) == nil {
+			t.Fatalf("invalid Project review accepted: %+v", bad)
+		}
+	}
 }

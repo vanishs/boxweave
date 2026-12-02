@@ -67,11 +67,11 @@ func projectPolicySettings(config api.ConfigMap, bridge string) ([]ProjectPolicy
 }
 
 type projectRepairEvidence struct {
-	review        ProjectPolicyReview
-	client        incus.InstanceServer
-	before, after api.ProjectPut
-	tag           string
-	hostSHA,guardSHA,identitySHA,ledgerSHA,installedSHA string
+	review                                                  ProjectPolicyReview
+	client                                                  incus.InstanceServer
+	before, after                                           api.ProjectPut
+	tag                                                     string
+	hostSHA, guardSHA, identitySHA, ledgerSHA, installedSHA string
 }
 
 func currentProjectRepairScope(ctx context.Context, p Plan) (nativePeerFreshJournalRecord, string, error) {
@@ -107,7 +107,7 @@ func projectRepairPending(ctx context.Context, c incus.InstanceServer, db *state
 	// The pinned Root audit connection already supplies a read-only
 	// transaction. Do not run the standalone DB file-copy collector in a
 	// process with an open SQLite source connection.
-	l, err := db.ReadRootProjectRepairLedger(ctx,r.Project,request)
+	l, err := db.ReadRootProjectRepairLedger(ctx, r.Project, request)
 	if err != nil || l.ForeignRows != 0 {
 		return "", "", errors.New("PROJECT_REPAIR_LEDGER_UNVERIFIED")
 	}
@@ -120,9 +120,11 @@ func projectRepairPending(ctx context.Context, c incus.InstanceServer, db *state
 		if o.State != "UNKNOWN" || o.Action != "box_create" || pending != "" {
 			return "", "", errors.New("PROJECT_REPAIR_ORIGINALS_BUSY_OR_UNPROVED")
 		}
-		readOriginal:=func(uuid string)(state.DiscardCreateOriginal,error){
-			if request!=nil{return db.ReadRootProjectRepairPendingCreate(ctx,*request,r.Bridge,o.ID,uuid)}
-			return db.ReadRootDiscardCreate(ctx,r.Project,r.Bridge,o.ID,uuid)
+		readOriginal := func(uuid string) (state.DiscardCreateOriginal, error) {
+			if request != nil {
+				return db.ReadRootProjectRepairPendingCreate(ctx, *request, r.Bridge, o.ID, uuid)
+			}
+			return db.ReadRootDiscardCreate(ctx, r.Project, r.Bridge, o.ID, uuid)
 		}
 		proof, e := readOriginal("")
 		if e != nil {
@@ -162,7 +164,7 @@ func projectRepairPending(ctx context.Context, c incus.InstanceServer, db *state
 }
 
 func observeProjectRepair(ctx context.Context, p Plan) projectRepairEvidence {
-	return observeProjectRepairForRequest(ctx,p,nil,false)
+	return observeProjectRepairForRequest(ctx, p, nil, false)
 }
 
 func observeProjectRepairForRequest(ctx context.Context, p Plan, request *state.ProjectRepairRequest, proveMatch bool) (out projectRepairEvidence) {
@@ -189,8 +191,10 @@ func observeProjectRepairForRequest(ctx context.Context, p Plan, request *state.
 	if !drift {
 		out.review.State = "MATCH"
 		out.review.Reason = ""
-		if !proveMatch{return}
-	}else{
+		if !proveMatch {
+			return
+		}
+	} else {
 		out.review.State = "DRIFT"
 		out.review.Reason = "PROJECT_REPAIR_SCOPE_DRIFT_REQUIRES_MANUAL_REVIEW"
 	}
@@ -228,16 +232,20 @@ func observeProjectRepairForRequest(ctx context.Context, p Plan, request *state.
 		return
 	}
 	out.client, out.before, out.after, out.tag = own, before, nativePrepareProject(before), tag
-	m,err:=Status(p)
-	if err!=nil{out.client=nil;out.review.Reason="PROJECT_REPAIR_CURRENT_INSTALLATION_UNVERIFIED";return}
+	m, err := Status(p)
+	if err != nil {
+		out.client = nil
+		out.review.Reason = "PROJECT_REPAIR_CURRENT_INSTALLATION_UNVERIFIED"
+		return
+	}
 	// Status includes a live service flag. The manifest identity witness
 	// deliberately excludes that flag and the controller PID.
-	m.ServiceActive=false
-	out.installedSHA=nativePrepareStateDigest("project-repair-install-v1",m)
-	out.hostSHA,out.guardSHA,out.identitySHA,out.ledgerSHA=r.HostSHA256,r.GuardSHA256,identity,ledger
+	m.ServiceActive = false
+	out.installedSHA = nativePrepareStateDigest("project-repair-install-v1", m)
+	out.hostSHA, out.guardSHA, out.identitySHA, out.ledgerSHA = r.HostSHA256, r.GuardSHA256, identity, ledger
 	out.review.Repairable = drift
 	out.review.Reason = ""
-	if drift{
+	if drift {
 		out.review.ReviewSHA256 = nativePrepareStateDigest("boxweave-project-repair-v1", r.HostSHA256, r.GuardSHA256, identity, r.Project, tag, before, out.after, ledger)
 	}
 	return

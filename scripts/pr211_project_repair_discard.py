@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from mcp_testkit import LoopbackMCP, token_receipt_id
+from mcp_testkit import LoopbackMCP, MCPTransportError, token_receipt_id
 from n2_installed_lifecycle import op, token, tty_run
 
 BIN = "/usr/local/bin/boxweave"
@@ -96,7 +96,16 @@ def repair(c, project, guided, remote_apply=False, suffix="local"):
         # dispatched. Reconnect explicitly; never issue a fresh repair key.
         c.close()
         command("systemctl", "restart", "boxweave.service")
-        c.connect()
+        deadline = time.monotonic() + 15
+        while True:
+            try:
+                c.connect()
+                break
+            except MCPTransportError:
+                if time.monotonic() >= deadline:
+                    raise
+                c.close()
+                time.sleep(0.2)
         resumed = c.call("operation_recover", remote_args).structured["reviewed_attempt"]
         assert resumed["operation_id"] == rid and resumed["duplicate"], resumed
         wait_reviewed_attempt(c, rid, "SUCCEEDED")
@@ -123,7 +132,15 @@ def wait_reviewed_attempt(c, recovery_id, expected):
     while time.monotonic() < deadline:
         state = rows("SELECT state FROM operations WHERE id=?", (recovery_id,))
         if state == [(expected,)]:
-            return c.operation_get(recovery_id)
+            try:
+                return c.operation_get(recovery_id)
+            except MCPTransportError:
+                if c.last_status != 503:
+                    raise
+                # The restricted worker may have committed while Root is
+                # still releasing its exclusive gate. Retry only the read.
+                time.sleep(0.2)
+                continue
         if state and state[0][0] in ("FAILED", "CANCELLED", "TIMED_OUT"):
             raise AssertionError((recovery_id, state, expected))
         time.sleep(0.2)

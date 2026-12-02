@@ -43,7 +43,7 @@ type NativePeerRootResponse struct {
 	ProjectPolicy           *ProjectPolicyReview                `json:"project_policy,omitempty"`
 	DiscardCreate           *DiscardCreateReview                `json:"discard_create,omitempty"`
 	Recovery                *state.RecoveryRecord               `json:"recovery,omitempty"`
-	ProjectRepair *ReviewedProjectRepairResult `json:"project_repair,omitempty"`
+	ProjectRepair           *ReviewedProjectRepairResult        `json:"project_repair,omitempty"`
 	Status                  string                              `json:"status"`
 	Error                   string                              `json:"error,omitempty"`
 }
@@ -73,8 +73,10 @@ func nativePeerRootPeerIdentity(conn *net.UnixConn, expected uint32, pid int) er
 }
 
 func nativePeerRootValidateRequest(req NativePeerRootRequest) error {
-	if req.ReviewMode=="project_repair_apply" {
-		if req.ReconcileApproved||req.OperationID!=""||!scopedLifecycleID.MatchString(req.RecoveryID)||state.ValidateProjectRepairRequest(req.projectRepairRequest("user-1001"))!=nil{return errors.New("invalid admitted Project repair tuple")}
+	if req.ReviewMode == "project_repair_apply" {
+		if req.ReconcileApproved || req.OperationID != "" || !scopedLifecycleID.MatchString(req.RecoveryID) || state.ValidateProjectRepairRequest(req.projectRepairRequest("user-1001")) != nil {
+			return errors.New("invalid admitted Project repair tuple")
+		}
 		return nil
 	}
 	if req.ReviewMode == "discard_create_apply" {

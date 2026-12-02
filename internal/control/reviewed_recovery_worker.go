@@ -47,25 +47,36 @@ func (s *Service) submitReviewedDiscard(done <-chan struct{}, r state.RecoveryRe
 	}()
 }
 
-func(s *Service)submitReviewedProjectRepair(done <-chan struct{},r state.ProjectRepairRequest,receipt state.Receipt){
-	if _,busy:=s.reviewedDiscardInFlight.LoadOrStore(receipt.ID,struct{}{});busy{return}
-	go func(){
+func (s *Service) submitReviewedProjectRepair(done <-chan struct{}, r state.ProjectRepairRequest, receipt state.Receipt) {
+	if _, busy := s.reviewedDiscardInFlight.LoadOrStore(receipt.ID, struct{}{}); busy {
+		return
+	}
+	go func() {
 		defer s.reviewedDiscardInFlight.Delete(receipt.ID)
-		ctx,cancel:=context.WithTimeout(context.Background(),220*time.Second);defer cancel()
-		select{case <-done:case <-ctx.Done():
-			_=s.Store.Unknown(context.Background(),receipt.ID,"DISPATCHING","REVIEWED_PROJECT_REPAIR_HANDOFF_UNVERIFIED")
+		ctx, cancel := context.WithTimeout(context.Background(), 220*time.Second)
+		defer cancel()
+		select {
+		case <-done:
+		case <-ctx.Done():
+			_ = s.Store.Unknown(context.Background(), receipt.ID, "DISPATCHING", "REVIEWED_PROJECT_REPAIR_HANDOFF_UNVERIFIED")
 			return
 		}
-		call:=s.reviewedProjectCall
-		if call==nil{call=install.NativeScopedReviewedProjectCall}
-		out,e:=call(ctx,r,receipt)
-		if e==nil&&out.ReceiptID==receipt.ID&&out.TrackingID==receipt.TrackingID&&out.ReviewSHA256==r.ReviewSHA256{
-			if _,e=s.Store.FinishReviewedProjectRepair(context.Background(),r,receipt.ID,"PROJECT_POLICY_REPAIRED",out.EvidenceSHA256);e==nil{return}
+		call := s.reviewedProjectCall
+		if call == nil {
+			call = install.NativeScopedReviewedProjectCall
+		}
+		out, e := call(ctx, r, receipt)
+		if e == nil && out.ReceiptID == receipt.ID && out.TrackingID == receipt.TrackingID && out.ReviewSHA256 == r.ReviewSHA256 {
+			if _, e = s.Store.FinishReviewedProjectRepair(context.Background(), r, receipt.ID, "PROJECT_POLICY_REPAIRED", out.EvidenceSHA256); e == nil {
+				return
+			}
 		}
 		var pre state.PreDispatchError
-		if errors.As(e,&pre)&&pre.Class=="PROJECT_REPAIR_PREIMAGE_CHANGED_OR_BLOCKED"{
-			if _,e=s.Store.FinishReviewedProjectRepair(context.Background(),r,receipt.ID,pre.Class,"");e==nil{return}
+		if errors.As(e, &pre) && pre.Class == "PROJECT_REPAIR_PREIMAGE_CHANGED_OR_BLOCKED" {
+			if _, e = s.Store.FinishReviewedProjectRepair(context.Background(), r, receipt.ID, pre.Class, ""); e == nil {
+				return
+			}
 		}
-		_=s.Store.Unknown(context.Background(),receipt.ID,"DISPATCHING","REVIEWED_PROJECT_REPAIR_EFFECT_UNVERIFIED")
+		_ = s.Store.Unknown(context.Background(), receipt.ID, "DISPATCHING", "REVIEWED_PROJECT_REPAIR_EFFECT_UNVERIFIED")
 	}()
 }

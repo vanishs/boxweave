@@ -40,19 +40,27 @@ func (s *Service) registerRecoveryTool(server *mcp.Server) {
 			defer cancel()
 			svc := s.recoveryObserver(principal.Layer)
 			var out recovery.Result
-			if in.Mode=="project_repair_apply"{
+			if in.Mode == "project_repair_apply" {
 				var result operationRecoverResult
-				if in.OperationID!=""||in.Stream!=""||in.ReviewSHA256==""{return nil,result,state.ErrInvalid}
-				done,ok:=ctx.Value(reviewedRequestDoneKey{}).(<-chan struct{})
-				if !ok||done==nil{return nil,result,state.ErrInvalid}
-				r:=state.ProjectRepairRequest{Layer:principal.Layer,ActorID:principal.ActorID,TokenID:principal.TokenID,Key:in.IdempotencyKey,ReviewSHA256:in.ReviewSHA256,WorkRef:in.WorkRef,AgentRef:in.AgentRef}
-				attempt,e:=s.Store.AdmitReviewedProjectRepair(ctx,r)
-				if e!=nil{return nil,result,e}
-				if !attempt.Duplicate||attempt.State=="UNKNOWN"{s.submitReviewedProjectRepair(done,r,attempt)}
-				result.ReviewedAttempt=&attempt
-				result.View=recovery.View{Disposition:"REVIEWED_PROJECT_REPAIR_REQUEST",NativeObservation:"READ_OPERATION_RECEIPT",EvidenceSource:"SQLITE_DURABLE",ClaimProtection:"SHARED_POLICY_UNTIL_VERIFIED"}
-				result.NextAction=&state.NextAction{Kind:"READ_OPERATION",Tool:"operation_get",OperationID:attempt.ID}
-				return privateReadReply(ctx,s,principal.TokenID,result)
+				if in.OperationID != "" || in.Stream != "" || in.ReviewSHA256 == "" {
+					return nil, result, state.ErrInvalid
+				}
+				done, ok := ctx.Value(reviewedRequestDoneKey{}).(<-chan struct{})
+				if !ok || done == nil {
+					return nil, result, state.ErrInvalid
+				}
+				r := state.ProjectRepairRequest{Layer: principal.Layer, ActorID: principal.ActorID, TokenID: principal.TokenID, Key: in.IdempotencyKey, ReviewSHA256: in.ReviewSHA256, WorkRef: in.WorkRef, AgentRef: in.AgentRef}
+				attempt, e := s.Store.AdmitReviewedProjectRepair(ctx, r)
+				if e != nil {
+					return nil, result, e
+				}
+				if !attempt.Duplicate || attempt.State == "UNKNOWN" {
+					s.submitReviewedProjectRepair(done, r, attempt)
+				}
+				result.ReviewedAttempt = &attempt
+				result.View = recovery.View{Disposition: "REVIEWED_PROJECT_REPAIR_REQUEST", NativeObservation: "READ_OPERATION_RECEIPT", EvidenceSource: "SQLITE_DURABLE", ClaimProtection: "SHARED_POLICY_UNTIL_VERIFIED"}
+				result.NextAction = &state.NextAction{Kind: "READ_OPERATION", Tool: "operation_get", OperationID: attempt.ID}
+				return privateReadReply(ctx, s, principal.TokenID, result)
 			}
 			if in.Mode == "discard_create_apply" {
 				var result operationRecoverResult
