@@ -16,14 +16,14 @@ const recoveryLegacyWindow = 128
 // A5 is a durable navigation snapshot, not a live diagnosis or a grant of
 // authority. Recovery receipt links do not imply the original succeeded.
 type RecoveryLink struct {
-	OperationID string `json:"operation_id"`
-	OriginalID  string `json:"original_operation_id"`
-	State       string `json:"state"`
-	Disposition string `json:"disposition"`
-	Reason      string `json:"reason"`
-	Stream      string `json:"stream,omitempty"`
+	OperationID  string `json:"operation_id"`
+	OriginalID   string `json:"original_operation_id"`
+	State        string `json:"state"`
+	Disposition  string `json:"disposition"`
+	Reason       string `json:"reason"`
+	Stream       string `json:"stream,omitempty"`
 	ReviewSHA256 string `json:"review_sha256,omitempty"`
-	AtNS        int64  `json:"at_ns"`
+	AtNS         int64  `json:"at_ns"`
 }
 type RecoveryNavigation struct {
 	Source              string         `json:"source"`
@@ -63,22 +63,27 @@ func scanRecoveryLink(row interface{ Scan(...any) error }) (RecoveryLink, bool, 
 	if intent != string(canonical) || (resource != "" && resource != "recovery:"+in.Original) || (in.Review != "" && !scopedPeerSHA(in.Review)) || (in.DiscardReview != "" && (!scopedPeerSHA(in.DiscardReview) || in.Review != "" || in.Stream != "")) {
 		return v, false, nil
 	}
-	if in.DiscardReview!="" && reviewedDiscardPending(v.State) {
-		switch detail{
-		case "REVIEWED_DISCARD_ROOT_HANDOFF","REVIEWED_DISCARD_HANDOFF_UNVERIFIED","REVIEWED_DISCARD_EFFECT_UNVERIFIED","PROCESS_RESTART_OR_LOST_ACK":
-			v.OriginalID,v.Disposition,v.Reason,v.ReviewSHA256=in.Original,"REVIEWED_DISCARD_PENDING","RESUME_SAME_REVIEW_AND_KEY",in.DiscardReview
-			return v,true,nil
-		default:return v,false,nil
+	if in.DiscardReview != "" && reviewedDiscardPending(v.State) {
+		switch detail {
+		case "REVIEWED_DISCARD_ROOT_HANDOFF", "REVIEWED_DISCARD_HANDOFF_UNVERIFIED", "REVIEWED_DISCARD_EFFECT_UNVERIFIED", "PROCESS_RESTART_OR_LOST_ACK":
+			v.OriginalID, v.Disposition, v.Reason, v.ReviewSHA256 = in.Original, "REVIEWED_DISCARD_PENDING", "RESUME_SAME_REVIEW_AND_KEY", in.DiscardReview
+			return v, true, nil
+		default:
+			return v, false, nil
 		}
 	}
 	d, r, ok := strings.Cut(detail, ":")
 	if !ok || !validRecoveryDetail(d, r) || (v.State == "SUCCEEDED") != (d == "SETTLED" || d == "IDENTITY_BOUND" || d == "DISCARDED") || (v.State != "SUCCEEDED" && v.State != "FAILED") {
 		return v, false, nil
 	}
-	if in.DiscardReview!="" {
-		if d!="DISCARDED" && !(d==RecoveryBlocked&&(r=="DISCARD_REVIEW_CHANGED"||r=="DISCARD_REVIEW_BLOCKED")){return v,false,nil}
-		v.ReviewSHA256=in.DiscardReview
-	}else if d=="DISCARDED"{return v,false,nil}
+	if in.DiscardReview != "" {
+		if d != "DISCARDED" && !(d == RecoveryBlocked && (r == "DISCARD_REVIEW_CHANGED" || r == "DISCARD_REVIEW_BLOCKED")) {
+			return v, false, nil
+		}
+		v.ReviewSHA256 = in.DiscardReview
+	} else if d == "DISCARDED" {
+		return v, false, nil
+	}
 	v.OriginalID, v.Stream, v.Disposition, v.Reason = in.Original, in.Stream, d, r
 	return v, true, nil
 }
@@ -143,8 +148,8 @@ func readRecoveryNavigation(ctx context.Context, tx *sql.Tx, layer, id string) (
 		v.Original = &link
 		v.Disposition = link.Disposition
 		v.NextAction = NextAction{Kind: "READ_ORIGINAL", Tool: "operation_get", OperationID: link.OriginalID}
-		if link.Disposition=="REVIEWED_DISCARD_PENDING"{
-			v.NextAction=NextAction{Kind:"RESUME_REVIEWED_DISCARD",Tool:"operation_recover",OperationID:link.OriginalID,Mode:"discard_create_apply"}
+		if link.Disposition == "REVIEWED_DISCARD_PENDING" {
+			v.NextAction = NextAction{Kind: "RESUME_REVIEWED_DISCARD", Tool: "operation_recover", OperationID: link.OriginalID, Mode: "discard_create_apply"}
 		}
 		return v, nil
 	}

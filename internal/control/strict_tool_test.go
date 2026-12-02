@@ -72,10 +72,14 @@ func TestS2AllPublicToolSchemasRejectUnknownArguments(t *testing.T) {
 				t.Fatal("clone advertises unsupported artifact input")
 			}
 		case "operation_recover":
-			raw,e:=json.Marshal(tool.InputSchema)
-			if e!=nil{t.Fatal(e)}
-			for _,mode:=range []string{"inspect","reconcile","project_repair_plan","discard_create_plan","discard_create_apply"}{
-				if !strings.Contains(string(raw),`"`+mode+`"`){t.Fatalf("reviewed recovery mode missing from schema: %s",mode)}
+			raw, e := json.Marshal(tool.InputSchema)
+			if e != nil {
+				t.Fatal(e)
+			}
+			for _, mode := range []string{"inspect", "reconcile", "project_repair_plan", "discard_create_plan", "discard_create_apply"} {
+				if !strings.Contains(string(raw), `"`+mode+`"`) {
+					t.Fatalf("reviewed recovery mode missing from schema: %s", mode)
+				}
 			}
 		case "operation_list":
 			if !strings.Contains(tool.Description, "Empty results") {

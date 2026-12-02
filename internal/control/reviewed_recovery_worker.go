@@ -29,8 +29,10 @@ func (s *Service) submitReviewedDiscard(done <-chan struct{}, r state.RecoveryRe
 			_ = s.Store.Unknown(context.Background(), receipt.ID, "DISPATCHING", "REVIEWED_DISCARD_HANDOFF_UNVERIFIED")
 			return
 		}
-		call:=s.reviewedDiscardCall
-		if call==nil{call=install.NativeScopedReviewedDiscardCall}
+		call := s.reviewedDiscardCall
+		if call == nil {
+			call = install.NativeScopedReviewedDiscardCall
+		}
 		_, e := call(ctx, r, receipt)
 		if e == nil {
 			return
