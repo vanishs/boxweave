@@ -12,7 +12,8 @@ const automaticRecoveryActor="controller:auto-reconcile"
 // lifecycle/peer witnesses. Never automatic adoption, discard, policy
 // repair, historical readiness, GC, or recovery-of-recovery.
 func AutomaticRecoveryEligible(t RecoveryTarget)bool{
- if t.State!="UNKNOWN"||t.Released||t.NativeID==""||t.DependentDelete||!SafeDiagnosticProject(t.Layer){return false}
+ if t.State!="UNKNOWN"||t.Released||t.DependentDelete||!SafeDiagnosticProject(t.Layer){return false}
+ if t.NativeID==""&&t.Action!="box_peer_set"{return false}
  switch t.Action{
  case "box_create","box_delete":return t.ScopedLifecycle
  case "box_peer_set":return t.ScopedPeer
@@ -36,7 +37,7 @@ func(s *Store)AutomaticRecoveryCandidates(ctx context.Context,project,after stri
  if !SafeDiagnosticProject(project)||(after!=""&&!validHexID(after))||limit<1||limit>16{return nil,ErrInvalid}
  tx,e:=s.db.BeginTx(ctx,&sql.TxOptions{ReadOnly:true});if e!=nil{return nil,e};defer tx.Rollback()
  if e=automaticRecoveryBarrier(ctx,tx,project);e!=nil{return nil,e}
- rows,e:=tx.QueryContext(ctx,`SELECT id FROM operations WHERE layer=? AND id>? AND state='UNKNOWN' AND native_operation_id!='' AND updated_at<=? AND action IN ('box_create','box_delete','box_peer_set','box_exec','box_start','box_restart','box_stop','box_update') ORDER BY id LIMIT ?`,project,after,cutoff.UnixNano(),limit)
+ rows,e:=tx.QueryContext(ctx,`SELECT id FROM operations WHERE layer=? AND id>? AND state='UNKNOWN' AND (native_operation_id!='' OR action='box_peer_set') AND updated_at<=? AND action IN ('box_create','box_delete','box_peer_set','box_exec','box_start','box_restart','box_stop','box_update') ORDER BY id LIMIT ?`,project,after,cutoff.UnixNano(),limit)
  if e!=nil{return nil,e};defer rows.Close()
  var ids []string
  for rows.Next(){var id string;if e=rows.Scan(&id);e!=nil{return nil,e};ids=append(ids,id)}
