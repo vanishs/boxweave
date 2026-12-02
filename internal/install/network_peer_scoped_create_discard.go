@@ -390,10 +390,16 @@ func ApplyDiscardCreate(ctx context.Context, p Plan, r state.RecoveryRequest, se
 		if ve == nil || j.NativePresence != "PRESENT" || o.nativeSHA != j.NativeSHA256 {
 			return zero, discardBlock("DISCARD_NATIVE_PREIMAGE_CHANGED")
 		}
-		var nativeDelete string
+		var dispatch, nativeDelete string
 		de := discardJournalRead(r.OriginalID, "delete-native", &nativeDelete)
-		if de == nil || !errors.Is(de, os.ErrNotExist) {
+		ds := discardJournalRead(r.OriginalID, "delete-dispatch", &dispatch)
+		if !errors.Is(de, os.ErrNotExist) || !errors.Is(ds, os.ErrNotExist) {
 			return zero, discardBlock("DISCARD_PRIOR_DELETE_UNRESOLVED: inspect original; no native replay")
+		}
+		// Persist the dispatch boundary before the native request. A lost
+		// acknowledgement or crash must never permit a second DELETE.
+		if e = discardJournalWrite(r.OriginalID, "delete-dispatch", j.ReviewSHA256); e != nil {
+			return zero, e
 		}
 		// Fresh exact identity, stopped quarantine, no dependencies, no
 		// other active native operation. Never retry the original Create.

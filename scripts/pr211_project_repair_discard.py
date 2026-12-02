@@ -131,6 +131,7 @@ def scenario(c, project, suffix, absent):
     replay = cli(project, *args, "--approve-local")
     assert replay["operation"]["operation_id"] == result["operation"]["operation_id"] and replay["operation"]["duplicate"], replay
     assert (ROOT / ("discard-" + oid + "-verified.json")).is_file()
+    assert (ROOT / ("discard-" + oid + "-delete-dispatch.json")).exists() != absent
     assert (ROOT / ("discard-" + oid + "-delete-native.json")).exists() != absent
     command("incus", "query", "/1.0/instances/" + name + "?project=" + project, ok=False)
     final = c.operation_get(oid)

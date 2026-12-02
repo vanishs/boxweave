@@ -53,6 +53,10 @@ func TestPR211DiscardCreateAtomicRetainsAddressHistory(t *testing.T) {
 	if e != nil || !replay.Receipt.Duplicate || replay.Receipt.ID != out.Receipt.ID {
 		t.Fatal(replay, e)
 	}
+	reserved, e := discardedCreateUUIDReserved(ctx, s.db, p1UUID)
+	if e != nil || !reserved {
+		t.Fatal("discarded UUID was not reserved", reserved, e)
+	}
 	capacity, e := s.ReadScopedIdentityCapacity(ctx, in.Project)
 	if e != nil || capacity.PendingCreates != 0 || capacity.DiscardedCreates != 1 || capacity.Owned != 0 {
 		t.Fatal(capacity, e)
