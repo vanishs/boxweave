@@ -1,6 +1,7 @@
 package native
 
 import (
+	"context"
 	"os"
 	"strconv"
 	"strings"
@@ -12,6 +13,16 @@ import (
 // settings. Pointer fields preserve omitted versus explicitly false values.
 // The MCP JSON property names are the upstream dotted names, never raw.lxc.
 type InstanceOptions struct {
+	CPUAllowancePercent *int    `json:"limits.cpu.allowance_percent,omitempty" jsonschema:"Positive CPU allowance percentage, 1 through 100; distinct from CPU count."`
+	CPUPriority         *int    `json:"limits.cpu.priority,omitempty" jsonschema:"CPU relative scheduling priority, 0 through 10."`
+	Processes           *int64  `json:"limits.processes,omitempty" jsonschema:"Positive configured process limit."`
+	MemoryEnforce       *string `json:"limits.memory.enforce,omitempty" jsonschema:"Memory enforcement mode: soft or hard."`
+	MemorySwap          *bool   `json:"limits.memory.swap,omitempty" jsonschema:"Enable or disable swap; explicit false differs from omission. Requires existing native Project lowlevel permission."`
+	BootDelay           *int64  `json:"boot.autostart.delay,omitempty" jsonschema:"Nonnegative daemon autostart delay, seconds. Incus 7.7+ requires existing native Project lowlevel permission."`
+	StopPriority        *int64  `json:"boot.stop.priority,omitempty" jsonschema:"Nonnegative daemon shutdown ordering priority, 0..1000. Omission preserves native default/current value."`
+	HostShutdownTimeout *int64  `json:"boot.host_shutdown_timeout,omitempty" jsonschema:"Graceful daemon shutdown timeout, 1..600 seconds. Not the box_stop timeout. Incus 7.7+ requires existing native Project lowlevel permission. Omission preserves native default/current value."`
+	BootPriority        *int64  `json:"boot.autostart.priority,omitempty" jsonschema:"Nonnegative daemon autostart priority."`
+
 	AppArmorProfile      *string `json:"lxc.apparmor.profile,omitempty" jsonschema:"LXC AppArmor mode. unset omits an override; unchanged requires lowlevel=allow and an enforcing parent; generated needs lowlevel=allow. Never use unconfined to repair recursion; after installing inner incusd, configure INCUS_SECURITY_APPARMOR on that daemon only and verify ancestor enforce."`
 	Privileged           *bool   `json:"security.privileged,omitempty" jsonschema:"Privileged container; not equivalent to AppArmor unconfined. Requires separate high-trust authorization and is forbidden for safe recursion."`
 	IDMapIsolated        *bool   `json:"security.idmap.isolated,omitempty" jsonschema:"Use a distinct unprivileged UID/GID allocation. True requires verified parent budgets and transactional reservation; cannot combine with security.idmap.base."`
@@ -40,7 +51,7 @@ func (o InstanceOptions) ForCreate() InstanceOptions {
 
 // IsZero determines whether box_update contains a requested new field.
 func (o InstanceOptions) IsZero() bool {
-	return o.AppArmorProfile == nil && o.Privileged == nil &&
+	return o.CPUAllowancePercent == nil && o.CPUPriority == nil && o.Processes == nil && o.MemoryEnforce == nil && o.MemorySwap == nil && o.BootDelay == nil && o.BootPriority == nil && o.StopPriority == nil && o.HostShutdownTimeout == nil && o.AppArmorProfile == nil && o.Privileged == nil &&
 		o.IDMapIsolated == nil && o.IDMapSize == nil && o.IDMapBase == nil &&
 		o.ProtectionDelete == nil && o.BootAutostart == nil && o.GuestAPI == nil &&
 		o.AppArmorAllowNesting == nil && o.InterceptMknod == nil &&
@@ -60,7 +71,86 @@ func (o InstanceOptions) RequiresStop() bool {
 // Apply writes only exact audited LXC options when a restricted Project has
 // explicitly opted into lowlevel=allow. It never permits arbitrary raw.lxc,
 // unconfined, privileged guests, or unleased UID/GID range requests.
+func (o InstanceOptions) ValidateTuning() error {
+	if o.CPUAllowancePercent != nil && (*o.CPUAllowancePercent < 1 || *o.CPUAllowancePercent > 100) ||
+		o.CPUPriority != nil && (*o.CPUPriority < 0 || *o.CPUPriority > 10) ||
+		o.Processes != nil && *o.Processes < 1 ||
+		o.MemoryEnforce != nil && *o.MemoryEnforce != "hard" && *o.MemoryEnforce != "soft" ||
+		o.BootDelay != nil && *o.BootDelay < 0 || o.BootPriority != nil && *o.BootPriority < 0 || o.StopPriority != nil && (*o.StopPriority < 0 || *o.StopPriority > 1000) || o.HostShutdownTimeout != nil && (*o.HostShutdownTimeout < 1 || *o.HostShutdownTimeout > 600) {
+		return ErrNativeUnsupported
+	}
+	return nil
+}
+
+// Incus 7.5/7.6 restrict memory swap; 7.7 restricts autostart delay and host shutdown timeout under
+// the same low-level policy. Do not change the native Project permission.
+func (o InstanceOptions) checkTuningVersion(version string, project map[string]string) error {
+	if project["restricted"] != "true" || project["restricted.containers.lowlevel"] == "allow" {
+		return nil
+	}
+	if o.MemorySwap != nil {
+		return ErrProjectLowlevelDenied
+	}
+	if o.BootDelay == nil && o.HostShutdownTimeout == nil {
+		return nil
+	}
+	if !CompatibleIncusVersion(version) {
+		return ErrNativeUnsupported
+	}
+	parts := strings.Split(version, ".")
+	major, _ := strconv.Atoi(parts[0])
+	minor, _ := strconv.Atoi(parts[1])
+	if major > 7 || major == 7 && minor >= 7 {
+		return ErrProjectLowlevelDenied
+	}
+	return nil
+}
+
+// CheckCreateTuningProject performs a read-only preflight before clone/import
+// publication. The create path repeats it against its own native view.
+func (r Reader) CheckCreateTuningProject(ctx context.Context, options InstanceOptions) error {
+	if options.MemorySwap == nil && options.BootDelay == nil && options.HostShutdownTimeout == nil {
+		return nil
+	}
+	status, _ := r.readConfined(ctx)
+	if err := strictStatus(status); err != nil {
+		return err
+	}
+	return options.checkTuningVersion(status.Version, status.projectConfig)
+}
+
 func (o InstanceOptions) Apply(config api.ConfigMap, project map[string]string) error {
+	if err := o.ValidateTuning(); err != nil {
+		return err
+	}
+	if o.CPUAllowancePercent != nil {
+		config["limits.cpu.allowance"] = strconv.Itoa(*o.CPUAllowancePercent) + "%"
+	}
+	if o.CPUPriority != nil {
+		config["limits.cpu.priority"] = strconv.Itoa(*o.CPUPriority)
+	}
+	if o.Processes != nil {
+		config["limits.processes"] = strconv.FormatInt(*o.Processes, 10)
+	}
+	if o.MemoryEnforce != nil {
+		config["limits.memory.enforce"] = *o.MemoryEnforce
+	}
+	if o.MemorySwap != nil {
+		config["limits.memory.swap"] = strconv.FormatBool(*o.MemorySwap)
+	}
+	if o.BootDelay != nil {
+		config["boot.autostart.delay"] = strconv.FormatInt(*o.BootDelay, 10)
+	}
+	if o.BootPriority != nil {
+		config["boot.autostart.priority"] = strconv.FormatInt(*o.BootPriority, 10)
+	}
+
+	if o.StopPriority != nil {
+		config["boot.stop.priority"] = strconv.FormatInt(*o.StopPriority, 10)
+	}
+	if o.HostShutdownTimeout != nil {
+		config["boot.host_shutdown_timeout"] = strconv.FormatInt(*o.HostShutdownTimeout, 10)
+	}
 	if o.Privileged != nil && *o.Privileged {
 		return ErrPrivilegedBoxDenied // admin OAuth is not host high-trust authorization
 	}
@@ -136,6 +226,7 @@ func (o InstanceOptions) Apply(config api.ConfigMap, project map[string]string) 
 }
 
 var instanceOptionNativeKeys = [...]string{
+	"limits.cpu.allowance", "limits.cpu.priority", "limits.processes", "limits.memory.enforce", "limits.memory.swap", "boot.autostart.delay", "boot.autostart.priority", "boot.stop.priority", "boot.host_shutdown_timeout",
 	"security.privileged", "security.idmap.isolated", "security.idmap.size",
 	"security.idmap.base", "security.protection.delete", "boot.autostart",
 	"security.guestapi", "security.syscalls.intercept.mknod",

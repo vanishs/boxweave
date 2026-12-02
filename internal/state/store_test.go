@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -38,10 +39,20 @@ func TestAdmissionIdempotencyAndRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if first.CreatedAtNS != strconv.FormatInt(first.CreatedAt, 10) || first.UpdatedAtNS != strconv.FormatInt(first.UpdatedAt, 10) {
+		t.Fatal("missing initial timestamp strings", first)
+	}
 	a.RequestID = "request-two"
 	again, err := s.AdmitScoped(ctx, a)
 	if err != nil || !again.Duplicate || first.ID != again.ID || first.TrackingID != again.TrackingID {
 		t.Fatalf("bad duplicate: %+v, %v", again, err)
+	}
+	if again.CreatedAtNS != first.CreatedAtNS || again.UpdatedAtNS != first.UpdatedAtNS {
+		t.Fatal("duplicate timestamp mismatch", again)
+	}
+	replay, e := s.Replay(ctx, a)
+	if e != nil || replay.CreatedAtNS != first.CreatedAtNS || !replay.Duplicate {
+		t.Fatal(replay, e)
 	}
 	a.SafeIntent = []byte(`{"safe":"other"}`)
 	if _, err = s.AdmitScoped(ctx, a); !errors.Is(err, ErrConflict) {

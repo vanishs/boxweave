@@ -13,12 +13,14 @@ import (
 
 // serverContinuityInstructions appears in the official MCP initialize result.
 // Keep the first paragraph independently useful if a client truncates hints.
-const serverContinuityInstructions = "BoxWeave manages only owned Boxes, images, volumes and archives in its configured Incus Project. " +
+const serverContinuityInstructions = "BoxWeave manages only owned Boxes, Images, Volumes and Artifacts in its configured Incus Project. " +
 	"Mutations are durable asynchronous Operations; a receipt is not completion. " +
 	"Use a distinct idempotency_key (16..128 UTF-8 bytes) per logical mutation, and reuse the same key for exact retries. " +
 	"After interruption, use operation_list and operation_get to check originals before any new effect. " +
 	"UNKNOWN or missing records do not justify new-key retries. " +
 	"Operations record effects, not Agent task completion.\n" +
+	"Use current tools/list schemas and host_status to select available capabilities, including managed Box and Volume snapshots and Box backups. Use owned resource IDs from lists or verified original receipts (resources with role=created); follow next_cursor even on an empty filtered page. " +
+	"For guest files, use box_file_read for inline pages, box_file_apply for small exclusive creates, box_file_transfer for larger transfers, and Artifact conversions for reusable sealed data. " +
 	"RESOURCE_BUSY is normal: poll its exact original; UNKNOWN_BLOCKER requires inspect, never a new-key retry. Follow operation_get.recovery_navigation and Activity evidence for linked originals and recovery receipts. Use operation_recover inspect for bounded diagnosis; reconcile never replays native work or releases an unproved UNKNOWN. " +
 	"work_ref and agent_ref are untrusted correlation labels, not authorization or reliable Agent identities. " +
 	"Separate authenticated Actors may inspect authorized same-Layer originals but cannot borrow another Actor's idempotency identity. " +
@@ -47,6 +49,9 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 	// 'not: {}' matches no JSON value and is the draft-neutral false schema.
 	// The SDK validates it BEFORE decoding or entering any native handler.
 	schema.AdditionalProperties = &jsonschema.Schema{Not: &jsonschema.Schema{}}
+	if tool.Name == "box_clone" {
+		delete(schema.Properties, "artifact_id")
+	}
 	if tool.Name == "box_create" || tool.Name == "box_update" || tool.Name == "box_clone" || tool.Name == "box_import" {
 		profile := schema.Properties["lxc.apparmor.profile"]
 		if profile == nil {
@@ -55,7 +60,7 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 		profile.Enum = []any{"unset", "unchanged", "generated", "unconfined"}
 	}
 	if tool.Name == "box_snapshot_apply" {
-		schema.Properties["action"].Enum = []any{"create", "delete", "restore"}
+		schema.Properties["action"].Enum = []any{"create", "delete", "restore", "update"}
 	}
 	if tool.Name == "box_backup_apply" {
 		schema.Properties["action"].Enum = []any{"create", "export", "delete"}
@@ -64,19 +69,22 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 		schema.Properties["mode"].Enum = []any{"list", "detail", "read"}
 	}
 	if tool.Name == "artifact_apply" {
-		schema.Properties["action"].Enum = []any{"begin", "chunk", "commit", "abort", "delete"}
+		schema.Properties["action"].Enum = []any{"begin", "chunk", "commit", "abort", "delete", "from_file"}
+	}
+	if tool.Name == "box_start" {
+		schema.Properties["mode"].Enum = []any{"start", "restart"}
 	}
 	if tool.Name == "volume_list" {
-		schema.Properties["mode"].Enum = []any{"list", "detail", "attachments", "usage"}
+		schema.Properties["mode"].Enum = []any{"list", "detail", "attachments", "usage", "snapshots"}
 	}
 	if tool.Name == "volume_apply" {
-		schema.Properties["action"].Enum = []any{"create", "copy", "resize", "attach", "detach", "delete"}
+		schema.Properties["action"].Enum = []any{"create", "copy", "resize", "update", "attach", "detach", "delete", "snapshot_create", "snapshot_restore", "snapshot_delete", "snapshot_update"}
 	}
 	if tool.Name == "image_list" {
 		schema.Properties["mode"].Enum = []any{"catalog", "owned", "detail"}
 	}
 	if tool.Name == "image_apply" {
-		schema.Properties["action"].Enum = []any{"publish", "import", "delete", "alias"}
+		schema.Properties["action"].Enum = []any{"publish", "import", "promote", "export", "delete", "alias"}
 	}
 	if tool.Name == "box_log_read" {
 		schema.Properties["mode"].Enum = []any{"list", "instance", "console"}

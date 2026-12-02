@@ -24,13 +24,19 @@ type VolumeIdentity struct {
 
 type VolumeAttachment struct {
 	BoxID, Name, Path string
+	ReadOnly          bool
 }
 
 type VolumeObservation struct {
-	Size        string                       `json:"configured_size,omitempty"`
-	Usage       *api.StorageVolumeStateUsage `json:"usage,omitempty"`
-	UsageStatus string                       `json:"usage_status"`
-	Available   bool                         `json:"available"`
+	Type                string                       `json:"type,omitempty"`
+	ConfiguredSizeBytes *int64                       `json:"configured_size_bytes,omitempty"`
+	AttachmentState     string                       `json:"attachment_state,omitempty"`
+	Description         *string                      `json:"description,omitempty"`
+	ContentType         string                       `json:"content_type,omitempty"`
+	Size                string                       `json:"configured_size,omitempty"`
+	Usage               *api.StorageVolumeStateUsage `json:"usage,omitempty"`
+	UsageStatus         string                       `json:"usage_status"`
+	Available           bool                         `json:"available"`
 }
 
 func volumeNativeName(id string) string { return "bw-vol-" + id }
@@ -90,6 +96,12 @@ func exactVolume(c incus.InstanceServer, project string, identity VolumeIdentity
 	if err := volumeNamespace(c, project); err != nil {
 		return nil, "", err
 	}
+	return readExactVolume(c, project, identity)
+}
+func readExactVolume(c incus.InstanceServer, project string, identity VolumeIdentity) (*api.StorageVolume, string, error) {
+	if !validVolumeIdentity(identity) {
+		return nil, "", ErrNotOwned
+	}
 	v, etag, err := c.GetStoragePoolVolume(identity.Pool, "custom", volumeNativeName(identity.ID))
 	if api.StatusErrorCheck(err, http.StatusNotFound) {
 		return nil, "", ErrNotOwned
@@ -106,8 +118,12 @@ func exactVolume(c incus.InstanceServer, project string, identity VolumeIdentity
 	return v, etag, nil
 }
 
-func volumeDisk(identity VolumeIdentity, path string) map[string]string {
-	return map[string]string{"type": "disk", "pool": identity.Pool, "source": volumeNativeName(identity.ID), "path": path}
+func volumeDisk(identity VolumeIdentity, attachment VolumeAttachment) map[string]string {
+	disk := map[string]string{"type": "disk", "pool": identity.Pool, "source": volumeNativeName(identity.ID), "path": attachment.Path}
+	if attachment.ReadOnly {
+		disk["readonly"] = "true"
+	}
+	return disk
 }
 
 func SafeVolumeMountPath(p string) bool {
@@ -136,7 +152,7 @@ func volumeAttachmentMatches(c incus.InstanceServer, project string, v *api.Stor
 		return err
 	}
 	device := volumeNativeName(identity.ID)
-	want := volumeDisk(identity, expected.Path)
+	want := volumeDisk(identity, *expected)
 	if inst == nil || inst.Config["volatile.uuid"] != expected.BoxID || (inst.Project != "" && inst.Project != project) ||
 		!maps.Equal(inst.Devices[device], want) || !maps.Equal(inst.ExpandedDevices[device], want) {
 		return ErrNotOwned
@@ -150,19 +166,36 @@ func volumeSizeMatches(value string, gib int64) bool {
 }
 
 func (r Reader) ObserveVolume(ctx context.Context, identity VolumeIdentity, expected *VolumeAttachment, usage bool) (VolumeObservation, error) {
-	var out VolumeObservation
+	out := VolumeObservation{AttachmentState: "unverified"}
 	c, err := r.confined(ctx)
 	if err != nil {
 		return out, err
 	}
-	v, _, err := exactVolume(c, r.Project, identity)
+	return observeVolume(c, r.Project, identity, expected, usage)
+}
+func observeVolume(c incus.InstanceServer, project string, identity VolumeIdentity, expected *VolumeAttachment, usage bool) (VolumeObservation, error) {
+	out := VolumeObservation{AttachmentState: "unverified"}
+	v, _, err := exactVolume(c, project, identity)
 	if err != nil {
 		return out, err
 	}
-	if err = volumeAttachmentMatches(c, r.Project, v, identity, expected); err != nil {
+	return observedVolume(c, project, v, identity, expected, usage)
+}
+func observedVolume(c incus.InstanceServer, project string, v *api.StorageVolume, identity VolumeIdentity, expected *VolumeAttachment, usage bool) (VolumeObservation, error) {
+	out := VolumeObservation{AttachmentState: "unverified"}
+	if err := volumeAttachmentMatches(c, project, v, identity, expected); err != nil {
 		return out, err
 	}
 	out.Available, out.Size, out.UsageStatus = true, v.Config["size"], "not_requested"
+	out.Description, out.ContentType = &v.Description, v.ContentType
+	out.Type = v.Type
+	if n, e := units.ParseByteSizeString(out.Size); e == nil && n > 0 {
+		out.ConfiguredSizeBytes = &n
+	}
+	out.AttachmentState = "detached"
+	if expected != nil {
+		out.AttachmentState = "attached"
+	}
 	if usage {
 		out.UsageStatus = "unavailable"
 		if c.HasExtension("storage_volume_state") {
@@ -187,6 +220,16 @@ func volumeMustBeAbsent(c incus.InstanceServer, identity VolumeIdentity) error {
 }
 
 func (r Reader) CreateVolume(ctx context.Context, identity VolumeIdentity, size int64) error {
+	return r.CreateVolumeWithDescription(ctx, identity, size, nil)
+}
+func (r Reader) CreateVolumeWithDescription(ctx context.Context, identity VolumeIdentity, size int64, description *string) error {
+	desc := ""
+	if description != nil {
+		if len(*description) > 512 {
+			return ErrNativeUnsupported
+		}
+		desc = *description
+	}
 	if !validVolumeIdentity(identity) || identity.CreatedAt != "" || size < 1 || size > 2048 {
 		return ErrNativeUnsupported
 	}
@@ -202,11 +245,21 @@ func (r Reader) CreateVolume(ctx context.Context, identity VolumeIdentity, size 
 	}
 	return c.CreateStoragePoolVolume(identity.Pool, api.StorageVolumesPost{
 		Name: volumeNativeName(identity.ID), Type: "custom", ContentType: "filesystem",
-		StorageVolumePut: api.StorageVolumePut{Config: api.ConfigMap{managedVolumeKey: identity.ID, "size": fmt.Sprintf("%dGiB", size)}},
+		StorageVolumePut: api.StorageVolumePut{Description: desc, Config: api.ConfigMap{managedVolumeKey: identity.ID, "size": fmt.Sprintf("%dGiB", size)}},
 	})
 }
 
 func (r Reader) CopyVolume(ctx context.Context, source, target VolumeIdentity) (string, error) {
+	return r.CopyVolumeWithDescription(ctx, source, target, nil)
+}
+func (r Reader) CopyVolumeWithDescription(ctx context.Context, source, target VolumeIdentity, description *string) (string, error) {
+	desc := "BoxWeave independent filesystem volume"
+	if description != nil {
+		if len(*description) > 512 {
+			return "", ErrNativeUnsupported
+		}
+		desc = *description
+	}
 	if !validVolumeIdentity(target) || target.CreatedAt != "" || source.Pool != target.Pool || source.ID == target.ID {
 		return "", ErrNativeUnsupported
 	}
@@ -232,7 +285,7 @@ func (r Reader) CopyVolume(ctx context.Context, source, target VolumeIdentity) (
 			config[key] = value
 		}
 	}
-	v.Config, v.Description = config, "BoxWeave independent filesystem volume"
+	v.Config, v.Description = config, desc
 	remote, err := c.CopyStoragePoolVolume(target.Pool, c, source.Pool, *v, &incus.StoragePoolVolumeCopyArgs{Name: volumeNativeName(target.ID), VolumeOnly: true})
 	if err != nil {
 		return "", err
@@ -250,7 +303,88 @@ func (r Reader) CopyVolume(ctx context.Context, source, target VolumeIdentity) (
 	return op.ID, nil
 }
 
+// FinalizeCopiedVolumeDescription runs only within the live original copy's
+// verification phase, after terminal native success. Recovery remains read-only.
+func (r Reader) FinalizeCopiedVolumeDescription(ctx context.Context, target VolumeIdentity, nativeID string, description *string) (string, error) {
+	return r.finalizeCopiedVolume(ctx, target, nativeID, description, nil)
+}
+func (r Reader) FinalizeCopiedVolume(ctx context.Context, target VolumeIdentity, nativeID string, description *string, copiedSize string) (string, error) {
+	return r.finalizeCopiedVolume(ctx, target, nativeID, description, &copiedSize)
+}
+func (r Reader) finalizeCopiedVolume(ctx context.Context, target VolumeIdentity, nativeID string, description *string, copiedSize *string) (string, error) {
+	if nativeID == "" || target.CreatedAt != "" || description != nil && len(*description) > 512 {
+		return "", ErrUnverified
+	}
+	final, err := r.ObserveUntilFinal(ctx, nativeID)
+	if err != nil {
+		return "", err
+	}
+	if final == nil || final.ID != nativeID || final.StatusCode != api.Success {
+		return "", ErrUnverified
+	}
+	c, err := r.confined(ctx)
+	if err != nil {
+		return "", err
+	}
+	v, etag, err := exactVolume(c, r.Project, target)
+	if err != nil {
+		return "", err
+	}
+	if v.CreatedAt.IsZero() || len(v.UsedBy) != 0 || copiedSize != nil && v.Config["size"] != *copiedSize {
+		return "", ErrUnverified
+	}
+	target.CreatedAt = v.CreatedAt.UTC().Format(time.RFC3339Nano)
+	if description != nil {
+		if err = correctCopiedVolumeDescription(c, r.Project, target, v, etag, *description); err != nil {
+			return "", err
+		}
+	}
+	return target.CreatedAt, nil
+}
+
+func finalizeCopiedVolumeDescription(c incus.InstanceServer, project string, target VolumeIdentity, description string) error {
+	v, etag, err := exactVolume(c, project, target)
+	if err != nil {
+		return err
+	}
+	if err = volumeAttachmentMatches(c, project, v, target, nil); err != nil {
+		return err
+	}
+	return correctCopiedVolumeDescription(c, project, target, v, etag, description)
+}
+func correctCopiedVolumeDescription(c incus.InstanceServer, project string, target VolumeIdentity, v *api.StorageVolume, etag, description string) error {
+	if v.Description == description {
+		return nil
+	}
+	if etag == "" {
+		return ErrUnverified
+	}
+	// Incus local copy may inherit the source description when the requested
+	// description is empty. Correct only the exact new independent volume.
+	created := v.CreatedAt.UTC().Format(time.RFC3339Nano)
+	if v.CreatedAt.IsZero() {
+		return ErrUnverified
+	}
+	put := v.Writable()
+	put.Description = description
+	if err := c.UpdateStoragePoolVolume(target.Pool, "custom", v.Name, put, etag); err != nil {
+		return err
+	}
+	target.CreatedAt = created
+	after, _, err := exactVolume(c, project, target)
+	if err != nil {
+		return err
+	}
+	if after.Description != description || len(after.UsedBy) != 0 || !maps.Equal(after.Config, v.Config) {
+		return ErrUnverified
+	}
+	return nil
+}
+
 func (r Reader) VerifyNewVolume(ctx context.Context, target VolumeIdentity, nativeID string, size int64) (string, error) {
+	return r.VerifyNewVolumeWithDescription(ctx, target, nativeID, size, nil)
+}
+func (r Reader) VerifyNewVolumeWithDescription(ctx context.Context, target VolumeIdentity, nativeID string, size int64, description *string) (string, error) {
 	if nativeID != "" {
 		final, err := r.ObserveUntilFinal(ctx, nativeID)
 		if err != nil {
@@ -268,7 +402,7 @@ func (r Reader) VerifyNewVolume(ctx context.Context, target VolumeIdentity, nati
 	if err != nil {
 		return "", err
 	}
-	if len(v.UsedBy) != 0 || (size != 0 && !volumeSizeMatches(v.Config["size"], size)) {
+	if description != nil && v.Description != *description || len(v.UsedBy) != 0 || (size != 0 && !volumeSizeMatches(v.Config["size"], size)) {
 		return "", ErrUnverified
 	}
 	return v.CreatedAt.UTC().Format(time.RFC3339Nano), nil
@@ -409,7 +543,7 @@ func (r Reader) ChangeVolumeAttachment(ctx context.Context, identity VolumeIdent
 	}
 	device := volumeNativeName(identity.ID)
 	if volumeAttachmentDigest(inst, device) != policy || (prior == nil && inst.ExpandedDevices[device] != nil) ||
-		(prior != nil && !maps.Equal(inst.Devices[device], volumeDisk(identity, prior.Path))) {
+		(prior != nil && !maps.Equal(inst.Devices[device], volumeDisk(identity, *prior))) {
 		return "", ErrNotOwned
 	}
 	put := inst.Writable()
@@ -418,7 +552,7 @@ func (r Reader) ChangeVolumeAttachment(ctx context.Context, identity VolumeIdent
 		put.Devices = api.DevicesMap{}
 	}
 	if prior == nil {
-		put.Devices[device] = volumeDisk(identity, box.Path)
+		put.Devices[device] = volumeDisk(identity, box)
 	} else {
 		delete(put.Devices, device)
 	}

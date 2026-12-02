@@ -139,7 +139,9 @@ func (s *Store) admitReadinessTx(ctx context.Context, tx *sql.Tx, a Admission, k
 	if e = tx.Commit(); e != nil {
 		return Receipt{}, e
 	}
-	return Receipt{ID: id, TrackingID: tracking, State: "OBSERVING", Action: a.Action, BoxUUID: a.BoxUUID, Incarnation: a.Incarnation, WorkRef: a.WorkRef, AgentRef: a.AgentRef, CreatedAt: now, UpdatedAt: now, NextAction: nextAction("OBSERVING", a.Action, id)}, nil
+	r := Receipt{ID: id, TrackingID: tracking, State: "OBSERVING", Action: a.Action, BoxUUID: a.BoxUUID, Incarnation: a.Incarnation, WorkRef: a.WorkRef, AgentRef: a.AgentRef, CreatedAt: now, UpdatedAt: now, NextAction: nextAction("OBSERVING", a.Action, id)}
+	decorateOperationResources(&r, a.SafeIntent)
+	return r, nil
 }
 
 // ClaimReadiness acquires a short native fence only after observation checks

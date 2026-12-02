@@ -17,7 +17,7 @@ func (s *Store) FileLifecycleStamp(ctx context.Context, box OwnedBox) (int64, er
 			"COALESCE(MAX((SELECT MAX(seq) FROM operation_events WHERE operation_id=o.id)),0), "+
 			"COALESCE(MAX(CASE WHEN o.state NOT IN ('SUCCEEDED','FAILED','CANCELLED') THEN 1 ELSE 0 END),0) "+
 			"FROM operations o WHERE o.layer=? AND o.resource_key=? AND o.box_uuid=? AND o.incarnation=? "+
-			"AND o.action IN ('box_start','box_stop','box_delete','box_update')",
+			"AND o.action IN ('box_start','box_restart','box_stop','box_delete','box_update')",
 		box.Project, box.UUID, box.Incarnation, box.Name,
 		box.Project, "box:"+box.Name, box.UUID, box.Incarnation).Scan(&owned, &stamp, &busy)
 	if err != nil {

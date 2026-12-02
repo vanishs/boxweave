@@ -55,7 +55,7 @@ func (s Service) observeScopedLifecycle(ctx context.Context, t state.RecoveryTar
 		}
 		for i := 0; i < 2; i++ {
 			b, o, e := ObserveCreate(ctx, s.Native, t.Name, t.ID)
-			if e != nil || b.UUID != r.UUID || b.Project != r.Project || b.CPU != strconv.Itoa(intent.CPU) || b.Memory != fmt.Sprintf("%dMiB", intent.MemoryMiB) || b.RootDiskSize != fmt.Sprintf("%dGiB", intent.DiskGiB) || b.Internet != intent.Internet || b.Nesting != intent.Nesting || !options.Matches(b.NativeOptions) || intent.Start && b.NativeState != "Running" && b.NativeState != "Ready" || !intent.Start && b.NativeState != "Stopped" || o.Fingerprint == "" || i > 0 && o.Fingerprint != observed {
+			if e != nil || b.UUID != r.UUID || b.Project != r.Project || b.CPU != strconv.Itoa(intent.CPU) || b.Memory != fmt.Sprintf("%dMiB", intent.MemoryMiB) || b.RootDiskSize != fmt.Sprintf("%dGiB", intent.DiskGiB) || b.Internet != intent.Internet || b.Nesting != intent.Nesting || intent.Description != nil && b.Description != *intent.Description || !options.Matches(b.NativeOptions) || intent.Start && b.NativeState != "Running" && b.NativeState != "Ready" || !intent.Start && b.NativeState != "Stopped" || o.Fingerprint == "" || i > 0 && o.Fingerprint != observed {
 				return block("SCOPED_CREATE_FINAL_POSTSTATE_UNVERIFIED")
 			}
 			x := r.Binding

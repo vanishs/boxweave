@@ -26,7 +26,7 @@ type OwnedArchiveChild struct {
 
 func IsArchiveChildAction(action string) bool {
 	switch action {
-	case "snapshot_create", "snapshot_delete", "snapshot_restore", "backup_create", "backup_delete", "backup_export":
+	case "snapshot_create", "snapshot_delete", "snapshot_restore", "snapshot_update", "backup_create", "backup_delete", "backup_export":
 		return true
 	}
 	return false
@@ -46,6 +46,10 @@ func (i ArchiveChildIntent) Valid(action string) bool {
 			}
 		}
 		return true
+	}
+	if action == "snapshot_update" {
+		t, e := time.Parse(time.RFC3339, i.ExpiresAt)
+		return validHexID(i.ChildID) && i.Name == "" && e == nil && !t.IsZero() && t.UTC().Format(time.RFC3339) == i.ExpiresAt
 	}
 	return validHexID(i.ChildID) && i.Name == "" && i.ExpiresAt == ""
 }

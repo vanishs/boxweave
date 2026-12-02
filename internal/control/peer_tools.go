@@ -39,7 +39,7 @@ type peerSetInput struct {
 func (s *Service) registerPeerTools(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{
 		Name:        "box_peer_set",
-		Description: "Admit a directional private-network grant/revoke for two exact UUID-owned Boxes in one operator-pinned Project/ACL. UUIDs must come from box_list. Missing/foreign IDs remain non-enumerating. Unverified scope/bindings/audit may refuse as PEER_SCOPE_UNVERIFIED_OR_LOCKED; an exact admitted blocker may identify an authorized original to poll or inspect. Never bypass or blindly retry. The controller automatically executes the exact admitted original through the authenticated local Root service; poll the original Operation. No retry of uncertain effects.",
+		Description: "Admit a directional private-network grant/revoke for two exact UUID-owned Boxes in one operator-pinned Project/ACL. Use exact owned Box IDs from verified creation receipts or box_list. Missing/foreign IDs remain non-enumerating. Unverified scope/bindings/audit may refuse as PEER_SCOPE_UNVERIFIED_OR_LOCKED; an exact admitted blocker may identify an authorized original to poll or inspect. Never bypass or blindly retry. The controller automatically executes the exact admitted original through the authenticated local Root service; poll the original Operation. No retry of uncertain effects.",
 		Annotations: mutationAnnotations(true),
 	}, s.operatePeerSet)
 }

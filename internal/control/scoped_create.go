@@ -21,13 +21,16 @@ func (s *Service) admitScopedCreate(ctx context.Context, req *mcp.CallToolReques
 	if err != nil {
 		return nil, state.Receipt{}, err
 	}
+	if in.InstanceOptions.ValidateTuning() != nil || in.Description != nil && len(*in.Description) > 512 {
+		return nil, state.Receipt{}, state.ErrInvalid
+	}
 	options, err := json.Marshal(in.InstanceOptions)
 	if err != nil {
 		return nil, state.Receipt{}, err
 	}
 	in.InstanceOptions = in.InstanceOptions.ForCreate()
 	intent := state.ScopedCreateIntent{Schema: 2, Project: s.Native.Project, Bridge: "incusbr-" + strings.TrimPrefix(s.Native.Project, "user-"),
-		Name: in.Name, Start: start, Internet: internet, BootAutostart: *in.BootAutostart, CPU: in.CPU, MemoryMiB: in.MemoryMiB, DiskGiB: in.DiskGiB, Image: in.Image, ImageID: in.ImageID, Nesting: in.Nesting, Options: options}
+		Name: in.Name, Start: start, Internet: internet, BootAutostart: *in.BootAutostart, CPU: in.CPU, MemoryMiB: in.MemoryMiB, DiskGiB: in.DiskGiB, Image: in.Image, ImageID: in.ImageID, Nesting: in.Nesting, Options: options, Description: in.Description}
 	var source state.OwnedBox
 	var claims []string
 	if in.importArtifactID != "" {
@@ -54,6 +57,11 @@ func (s *Service) admitScopedCreate(ctx context.Context, req *mcp.CallToolReques
 	var reserved state.VerifiedCreateBinding
 	var ownedImage *native.OwnedImageIdentity
 	effect := func(ctx context.Context) (string, error) {
+		if intent.CloneSourceID != "" || intent.ImportArtifactID != "" {
+			if e := s.Native.CheckCreateTuningProject(ctx, in.InstanceOptions); e != nil {
+				return "", preflightNative(e)
+			}
+		}
 		if intent.ImageID != "" {
 			image, e := s.Store.OwnedImage(ctx, principal.Layer, intent.ImageID)
 			if e != nil {
@@ -63,12 +71,16 @@ func (s *Service) admitScopedCreate(ctx context.Context, req *mcp.CallToolReques
 			ownedImage = &identity
 		}
 		if intent.ImportArtifactID != "" {
+			obj, e := s.Store.Artifact(ctx, principal.Layer, intent.ImportArtifactID)
+			if e != nil {
+				return "", state.PreDispatchError{Class: "SEALED_ARTIFACT_UNVERIFIED"}
+			}
 			f, e := s.Store.OpenArtifactForImport(ctx, principal.Layer, intent.ImportArtifactID, r.ID)
 			if e != nil {
 				return "", state.PreDispatchError{Class: "SEALED_ARTIFACT_UNVERIFIED"}
 			}
 			defer f.Close()
-			id, e := s.Native.PublishBackupRootImage(ctx, f, r.ID)
+			id, e := s.publishArtifactImage(ctx, f, r.ID, obj)
 			if e != nil {
 				return id, preflightNative(e)
 			}
@@ -113,7 +125,7 @@ func (s *Service) admitScopedCreate(ctx context.Context, req *mcp.CallToolReques
 			}
 			ownedImage = &identity
 		}
-		id, e := s.Native.CreateScopedQuarantined(ctx, native.InstanceAction{OperationID: r.ID, Name: in.Name, CPU: in.CPU, MemoryMiB: in.MemoryMiB, DiskGiB: in.DiskGiB, Image: in.Image, OwnedImage: ownedImage, Start: start, Internet: internet, Nesting: in.Nesting, Options: in.InstanceOptions},
+		id, e := s.Native.CreateScopedQuarantined(ctx, native.InstanceAction{Description: in.Description, OperationID: r.ID, Name: in.Name, CPU: in.CPU, MemoryMiB: in.MemoryMiB, DiskGiB: in.DiskGiB, Image: in.Image, OwnedImage: ownedImage, Start: start, Internet: internet, Nesting: in.Nesting, Options: in.InstanceOptions},
 			func(b native.VerifiedStaticPeerBinding) (bool, error) {
 				ok, e := s.Store.StageCreateBinding(ctx, r.ID, intent.Project, intent.Name, state.VerifiedCreateBinding(b))
 				if ok && e == nil {

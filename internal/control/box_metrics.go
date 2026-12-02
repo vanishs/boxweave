@@ -43,6 +43,21 @@ func boxMetrics(full *api.InstanceFull) map[string]any {
 		return out
 	}
 	out["coverage"] = "OBSERVED_AVAILABLE_FIELDS"
+	if st.OSInfo != nil {
+		osInfo := map[string]string{}
+		if st.OSInfo.OS != "" {
+			osInfo["os"] = st.OSInfo.OS
+		}
+		if st.OSInfo.OSVersion != "" {
+			osInfo["os_version"] = st.OSInfo.OSVersion
+		}
+		if st.OSInfo.KernelVersion != "" {
+			osInfo["kernel_version"] = st.OSInfo.KernelVersion
+		}
+		if len(osInfo) > 0 {
+			out["os_info"] = osInfo
+		}
+	}
 	if !st.StartedAt.IsZero() {
 		out["started_at"] = st.StartedAt
 	}

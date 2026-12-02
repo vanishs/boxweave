@@ -9,8 +9,9 @@ import (
 	"os"
 )
 
-const TransferChunkBytes int64 = 64 << 10
-const TransferMaxBytes int64 = 64 << 20
+const TransferDefaultChunkBytes int64 = 64 << 10 // preserve omitted plans in existing receipts
+const TransferChunkBytes int64 = 1 << 20
+const TransferMaxBytes int64 = 128 << 20
 const TransferMaxReservedBytes int64 = 256 << 20
 const TransferMaxStages = 16
 const TransferMaxAttempts = 4096

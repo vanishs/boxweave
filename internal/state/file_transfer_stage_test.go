@@ -22,7 +22,7 @@ func TestTransferPrivateStageAndExactIdentity(t *testing.T) {
 	if _, e = s.createTransferStage(id); !errors.Is(e, os.ErrExist) {
 		t.Fatal("exclusive stage", e)
 	}
-	first := bytes.Repeat([]byte("x"), int(TransferChunkBytes))
+	first := bytes.Repeat([]byte("x"), int(TransferDefaultChunkBytes))
 	last := []byte("final")
 	if e = s.writeTransferRange(ctx, id, identity, 0, first, hashTransferBytes(first)); e != nil {
 		t.Fatal(e)

@@ -20,8 +20,8 @@ func TestTransferPlanBounds(t *testing.T) {
 		{TransferChunkBytes + 1, TransferChunkBytes, 1, false},
 		{TransferChunkBytes + 1, TransferChunkBytes, 2, true},
 		{TransferMaxBytes, TransferChunkBytes, TransferMaxAttempts, true},
-		{TransferMaxBytes, 16 << 10, TransferMaxAttempts, true},
-		{TransferMaxBytes, (16 << 10) - 1, TransferMaxAttempts, false},
+		{TransferMaxBytes, 32 << 10, TransferMaxAttempts, true},
+		{TransferMaxBytes, (32 << 10) - 1, TransferMaxAttempts, false},
 		{TransferMaxBytes + 1, TransferChunkBytes, TransferMaxAttempts, false},
 		{1, 0, TransferMaxAttempts, false},
 		{1, TransferChunkBytes + 1, TransferMaxAttempts, false},
@@ -88,17 +88,17 @@ func TestTransferRecoveryRechecksPriorPrefix(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			ctx := context.Background()
 			s, tok, b := s3OwnedFileFixture(t)
-			data := bytes.Repeat([]byte("r"), int(TransferChunkBytes+7))
+			data := bytes.Repeat([]byte("r"), int(TransferDefaultChunkBytes+7))
 			begin := beginTransferTest(t, s, b, tok, "p5-prefix-begin", int64(len(data)), hashTransferBytes(data))
 			w := Worker{Store: s}
-			first := data[:TransferChunkBytes]
+			first := data[:TransferDefaultChunkBytes]
 			rec := admitTransferTest(t, s, b, tok, "p5-prefix-first", TransferRequest{Mode: "chunk", TransferID: begin.ID, Size: int64(len(first)), SHA256: hashTransferBytes(first)})
 			if e := w.SubmitFileTransfer(rec.ID, first, nil, nil); e != nil {
 				t.Fatal(e)
 			}
 			waitTransferTest(t, s, rec.ID, "SUCCEEDED")
-			tail := data[TransferChunkBytes:]
-			req := TransferRequest{Mode: "chunk", TransferID: begin.ID, Offset: TransferChunkBytes, Size: int64(len(tail)), SHA256: hashTransferBytes(tail)}
+			tail := data[TransferDefaultChunkBytes:]
+			req := TransferRequest{Mode: "chunk", TransferID: begin.ID, Offset: TransferDefaultChunkBytes, Size: int64(len(tail)), SHA256: hashTransferBytes(tail)}
 			pending := admitTransferTest(t, s, b, tok, "p5-prefix-pending", req)
 			if e := s.Claim(ctx, pending.ID); e != nil {
 				t.Fatal(e)
@@ -148,7 +148,7 @@ func TestTransferRecoveryRechecksPriorPrefix(t *testing.T) {
 				}
 			case "no_effect":
 				waitTransferTest(t, s, pending.ID, "FAILED")
-				if p.State != "OPEN" || p.VerifiedPrefixBytes != TransferChunkBytes || p.NextRange == nil || p.NextRange.Offset != TransferChunkBytes {
+				if p.State != "OPEN" || p.VerifiedPrefixBytes != TransferDefaultChunkBytes || p.NextRange == nil || p.NextRange.Offset != TransferDefaultChunkBytes {
 					t.Fatal(p)
 				}
 			case "corrupt":
@@ -212,11 +212,11 @@ func TestTransferPinnedRangeAndBlockedAttempts(t *testing.T) {
 	ctx := context.Background()
 	s, tok, b := s3OwnedFileFixture(t)
 	data := []byte("seven!!")
-	begin := beginTransferTest(t, s, b, tok, "p5-small-begin", int64(len(data)), hashTransferBytes(data))
-	// Synthetic persisted policy: no new wire mode or runtime policy change.
-	if _, e := s.db.ExecContext(ctx, "UPDATE file_transfers SET chunk_bytes=4,max_range_attempts=2 WHERE begin_operation_id=?", begin.ID); e != nil {
+	begin := admitTransferTest(t, s, b, tok, "p5-small-begin", TransferRequest{Mode: "begin", Destination: TransferRef{b.UUID, "/tmp/p5-small"}, Size: int64(len(data)), SHA256: hashTransferBytes(data), ChunkBytes: 4, MaxRangeAttempts: 2})
+	if e := (Worker{Store: s}).SubmitFileTransfer(begin.ID, nil, nil, nil); e != nil {
 		t.Fatal(e)
 	}
+	begin = waitTransferTest(t, s, begin.ID, "SUCCEEDED")
 	p, e := s.ReadTransferProgress(ctx, b.Project, begin)
 	if e != nil || p.NextRange == nil || p.NextRange.Length != 4 || p.ChunkBytes != 4 {
 		t.Fatal(p, e)

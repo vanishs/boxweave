@@ -379,7 +379,7 @@ func bootstrap(ctx context.Context) {
 	if os.Getenv("P1B_S25_SCOPED") == "1" {
 		mode = "P1B_S25_SCOPED=1 "
 		extra = " '" + environmental("BW_S25_SCOPED_HELPER_SHA") + "' '" + environmental("BW_S25_INSTALL_SHA") + "'" +
-			" '" + environmental("BW_S25_IMAGE_FINGERPRINT") + "' '" + environmental("BW_S25_IMAGE_META_SHA") + "' '" + environmental("BW_S25_IMAGE_ROOT_SHA") + "'"
+			" '" + environmental("BW_S25_IMAGE_FINGERPRINT") + "' '" + environmental("BW_S25_IMAGE_META_SHA") + "' '" + environmental("BW_S25_IMAGE_ROOT_SHA") + "' '" + environmental("BW_S25_APT_HELPER_SHA") + "'"
 	}
 	cmd := "set -eu; curl -fsSL --max-time 45 " + stage + "/s25_inner_setup.sh -o /tmp/s25_inner_setup.sh; " +
 		"printf '%s  %s\\n' '" + sha + "' /tmp/s25_inner_setup.sh | sha256sum -c -; " +

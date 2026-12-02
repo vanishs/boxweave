@@ -204,7 +204,11 @@ func watchGuestFileConnection(ctx context.Context, conn io.Closer) func() {
 }
 
 func (r Reader) guestSFTP(ctx context.Context, name, uuid string, listWireLimit int64) (*sftp.Client, func(), *sftpReadBudget, func() error, error) {
-	ctx, cancel := context.WithTimeout(ctx, guestFileSessionTimeout)
+	return r.guestSFTPWithTimeout(ctx, name, uuid, listWireLimit, guestFileSessionTimeout)
+}
+
+func (r Reader) guestSFTPWithTimeout(ctx context.Context, name, uuid string, listWireLimit int64, timeout time.Duration) (*sftp.Client, func(), *sftpReadBudget, func() error, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	fail := func(err error) (*sftp.Client, func(), *sftpReadBudget, func() error, error) {
 		cancel()
 		return nil, nil, nil, nil, err
@@ -368,9 +372,12 @@ func (r Reader) ReadGuestFile(ctx context.Context, name, uuid, p string, offset 
 // uncertainty is NEVER classified as "no native effect" and must leave the
 // BoxWeave original UNKNOWN. SFTP does not return a native Operation ID.
 func (r Reader) CreateGuestFile(ctx context.Context, name, uuid, p string, data []byte) error {
+	return r.CreateGuestFileWithMode(ctx, name, uuid, p, data, nil)
+}
+func (r Reader) CreateGuestFileWithMode(ctx context.Context, name, uuid, p string, data []byte, mode *uint32) error {
 	ctx, cancel := context.WithTimeout(ctx, guestFileSessionTimeout)
 	defer cancel()
-	if !SafeGuestFilePath(p) || len(data) > MaxGuestFileBytes {
+	if !SafeGuestFilePath(p) || len(data) > MaxGuestFileBytes || (mode != nil && *mode > 0777) {
 		return ErrGuestFilePreDispatchDenied
 	}
 	c, closeClient, _, verify, err := r.guestSFTP(ctx, name, uuid, 0)
@@ -398,7 +405,14 @@ func (r Reader) CreateGuestFile(ctx context.Context, name, uuid, p string, data 
 		return err
 	}
 	n, writeErr := f.Write(data)
+	var modeErr error
+	if writeErr == nil && n == len(data) && mode != nil {
+		modeErr = f.Chmod(os.FileMode(*mode))
+	}
 	closeErr := f.Close()
+	if modeErr != nil {
+		return ErrUnverified
+	}
 	if writeErr != nil || closeErr != nil || n != len(data) {
 		return ErrUnverified
 	}
@@ -422,6 +436,12 @@ func (r Reader) CreateGuestFile(ctx context.Context, name, uuid, p string, data 
 	}
 	observedDigest := sha256.Sum256(observed)
 	expectedDigest := sha256.Sum256(data)
+	if mode != nil {
+		info, e := c.Lstat(p)
+		if e != nil || !info.Mode().IsRegular() || info.Mode().Perm() != os.FileMode(*mode) || info.Mode()&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky) != 0 {
+			return ErrUnverified
+		}
+	}
 	if observedDigest != expectedDigest {
 		return ErrUnverified
 	}

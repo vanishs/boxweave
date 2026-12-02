@@ -65,7 +65,7 @@ func TestRC8AgentVisibleSchemasAndSafePreflight(t *testing.T) {
 		want        []string
 	}{
 		{"box_file_apply", "mode", []string{"create", "mkdir", "batch_create"}},
-		{"operation_output_get", "stream", []string{"stdout", "stderr"}},
+		{"operation_output_get", "stream", []string{"stdout", "stderr", "both"}},
 	} {
 		p := property(tc.tool, tc.field)
 		values, ok := p["enum"].([]any)
@@ -87,7 +87,7 @@ func TestRC8AgentVisibleSchemasAndSafePreflight(t *testing.T) {
 		args map[string]any
 	}{
 		{"box_file_apply", map[string]any{"box_id": "not-owned", "path": "/tmp/demo", "mode": "replace", "idempotency_key": "rc8-replace-denied"}},
-		{"operation_output_get", map[string]any{"operation_id": "00000000000000000000000000000000", "stream": "both"}},
+		{"operation_output_get", map[string]any{"operation_id": "00000000000000000000000000000000", "stream": "invalid"}},
 		{"box_exec", map[string]any{"box_id": "not-owned", "argv": nil, "idempotency_key": "rc8-null-argv-denied"}},
 		{"box_exec", map[string]any{"box_id": "not-owned", "argv": []string{}, "idempotency_key": "rc8-empty-argv-denied"}},
 	} {

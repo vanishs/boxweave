@@ -198,35 +198,49 @@ func (s *Service) captureExecStream(ctx context.Context, original, stream, nativ
 // links/hardlinks. Its result is only exposed after original-operation and
 // live TokenID authorization checks by operation_output_get.
 func (s *Service) readExecArchive(original, stream string, offset, limit int64) ([]byte, bool, bool, bool, error) {
+	data, _, ended, truncated, found, err := s.readExecArchivePage(original, stream, offset, limit, false)
+	return data, ended, truncated, found, err
+}
+func (s *Service) readExecArchiveTail(original, stream string, limit int64) ([]byte, int64, bool, bool, error) {
+	data, offset, _, truncated, found, err := s.readExecArchivePage(original, stream, 0, limit, true)
+	return data, offset, truncated, found, err
+}
+func (s *Service) readExecArchivePage(original, stream string, offset, limit int64, tail bool) ([]byte, int64, bool, bool, bool, error) {
 	root, err := execArchiveDirectory(s.Store, false)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, false, false, false, nil
+		return nil, 0, false, false, false, nil
 	}
 	if err != nil {
-		return nil, false, false, false, err
+		return nil, 0, false, false, false, err
 	}
 	path, err := execArchiveFile(root, original, stream)
 	if err != nil {
-		return nil, false, false, false, err
+		return nil, 0, false, false, false, err
 	}
 	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if errors.Is(err, unix.ENOENT) {
-		return nil, false, false, false, nil
+		return nil, 0, false, false, false, nil
 	}
 	if err != nil {
-		return nil, false, false, false, err
+		return nil, 0, false, false, false, err
 	}
 	f := os.NewFile(uintptr(fd), path)
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
-		return nil, false, false, false, err
+		return nil, 0, false, false, false, err
 	}
 	if err := checkedArchiveFile(info); err != nil {
-		return nil, false, false, false, err
+		return nil, 0, false, false, false, err
+	}
+	if tail {
+		offset = info.Size() - limit
+		if offset < 0 {
+			offset = 0
+		}
 	}
 	if offset >= info.Size() {
-		return []byte{}, true, info.Size() >= execArchiveStreamLimit, true, nil
+		return []byte{}, offset, true, info.Size() >= execArchiveStreamLimit, true, nil
 	}
 	n := limit
 	if n > info.Size()-offset {
@@ -235,10 +249,10 @@ func (s *Service) readExecArchive(original, stream string, offset, limit int64) 
 	buf := make([]byte, n)
 	count, err := f.ReadAt(buf, offset)
 	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, false, false, false, err
+		return nil, 0, false, false, false, err
 	}
 	buf = buf[:count]
-	return buf, offset+int64(count) >= info.Size(), info.Size() >= execArchiveStreamLimit, true, nil
+	return buf, offset, offset+int64(count) >= info.Size(), info.Size() >= execArchiveStreamLimit, true, nil
 }
 
 // SweepExecArchive removes only exact private archive names after the seven-day

@@ -36,6 +36,7 @@ const createOperationKey = "user.boxweave.create_operation"
 // InstanceAction never accepts raw Incus config, profiles or host paths.
 // The credential and actual restricted project are fixed by Reader, not caller.
 type InstanceAction struct {
+	Description *string
 	OperationID string
 	Name        string
 	UUID        string
@@ -51,21 +52,22 @@ type InstanceAction struct {
 }
 
 type InstanceChanges struct {
-	CPU       *int
-	MemoryMiB *int64
-	DiskGiB   *int64
-	Nesting   *bool
-	Internet  *bool
-	Options   InstanceOptions
+	Description *string `json:",omitempty"`
+	CPU         *int
+	MemoryMiB   *int64
+	DiskGiB     *int64
+	Nesting     *bool
+	Internet    *bool
+	Options     InstanceOptions
 }
 
 // InstanceChangesMatch is the shared typed Update postcondition. Recovery
 // may use it only with the original durable intent and exact native receipt.
 func InstanceChangesMatch(c InstanceChanges, actual BoxState) bool {
-	if c.CPU == nil && c.MemoryMiB == nil && c.DiskGiB == nil && c.Nesting == nil && c.Internet == nil && c.Options.IsZero() {
+	if c.Description == nil && c.CPU == nil && c.MemoryMiB == nil && c.DiskGiB == nil && c.Nesting == nil && c.Internet == nil && c.Options.IsZero() {
 		return false
 	}
-	return !(c.CPU != nil && actual.CPU != fmt.Sprint(*c.CPU) ||
+	return !(c.Description != nil && actual.Description != *c.Description || c.CPU != nil && actual.CPU != fmt.Sprint(*c.CPU) ||
 		c.MemoryMiB != nil && actual.Memory != fmt.Sprintf("%dMiB", *c.MemoryMiB) ||
 		c.DiskGiB != nil && actual.RootDiskSize != fmt.Sprintf("%dGiB", *c.DiskGiB) ||
 		c.Nesting != nil && actual.Nesting != *c.Nesting ||
@@ -73,17 +75,25 @@ func InstanceChangesMatch(c InstanceChanges, actual BoxState) bool {
 }
 
 type BoxState struct {
-	Name          string            `json:"name"`
-	UUID          string            `json:"box_id"`
-	Project       string            `json:"project"`
-	NativeState   string            `json:"native_state"`
-	GuestReady    *bool             `json:"guest_ready"`
-	CPU           string            `json:"cpu"`
-	Memory        string            `json:"memory"`
-	RootDiskSize  string            `json:"root_disk_size"`
-	Nesting       bool              `json:"nesting"`
-	Internet      bool              `json:"internet"`
-	NativeOptions map[string]string `json:"native_options,omitempty"`
+	Type             string            `json:"type,omitempty"`
+	Ephemeral        *bool             `json:"ephemeral,omitempty"`
+	Stateful         *bool             `json:"stateful,omitempty"`
+	Description      string            `json:"description"`
+	Architecture     string            `json:"architecture,omitempty"`
+	NativeStatusCode int               `json:"native_status_code,omitempty"`
+	CreatedAt        *time.Time        `json:"created_at,omitempty"`
+	LastUsedAt       *time.Time        `json:"last_used_at,omitempty"`
+	Name             string            `json:"name"`
+	UUID             string            `json:"box_id"`
+	Project          string            `json:"project"`
+	NativeState      string            `json:"native_state"`
+	GuestReady       *bool             `json:"guest_ready"`
+	CPU              string            `json:"cpu"`
+	Memory           string            `json:"memory"`
+	RootDiskSize     string            `json:"root_disk_size"`
+	Nesting          bool              `json:"nesting"`
+	Internet         bool              `json:"internet"`
+	NativeOptions    map[string]string `json:"native_options,omitempty"`
 }
 
 type ExecSpec struct {
@@ -102,21 +112,16 @@ type ExecEvidence struct {
 }
 
 func (r Reader) confined(ctx context.Context) (incus.InstanceServer, error) {
-	if err := r.Strict(ctx); err != nil {
+	status, scoped := r.readConfined(ctx)
+	if err := strictStatus(status); err != nil {
 		return nil, err
 	}
-	base, err := incus.ConnectIncusUnixWithContext(ctx, r.Socket, nil)
-	if err != nil {
-		return nil, err
-	}
-	// UseProject is not an authorization boundary by itself; Strict first
-	// proves that the actual OS user has only the intended restricted Project.
-	return base.UseProject(r.Project), nil
+	return scoped, nil
 }
 
 // confinedExactBox is a per-operation Incus SDK handle coupled to an exact
 // native identity observation. Never cache across operations or treat
-// UseProject as a privilege boundary: confined() redoes Reader.Strict first.
+// UseProject as a privilege boundary: confined() performs the same fresh Strict preflight.
 // Callers that mutate must still re-read/check immediately before dispatch.
 func (r Reader) confinedExactBox(ctx context.Context, name, uuid string) (incus.InstanceServer, *api.Instance, string, error) {
 	if !safeName.MatchString(name) || uuid == "" {
@@ -281,7 +286,9 @@ func (r Reader) GetExactBox(ctx context.Context, name, uuid string) (BoxState, s
 }
 
 func observedBoxState(project, name, uuid string, inst *api.Instance) BoxState {
-	out := BoxState{Project: project, Name: name, UUID: uuid}
+	out := BoxState{Project: project, Name: name, UUID: uuid, Description: inst.Description, Architecture: inst.Architecture, NativeStatusCode: int(inst.StatusCode), Type: string(inst.Type), Ephemeral: &inst.Ephemeral, Stateful: &inst.Stateful}
+	out.CreatedAt = optionalNativeTime(inst.CreatedAt)
+	out.LastUsedAt = optionalNativeTime(inst.LastUsedAt)
 	// Incus's instance_ready_state extension is a *guest-originated*
 	// readiness signal (PATCH via /dev/incus), not a Controller guess from
 	// Running. The volatile.last_state.ready flag is maintained and cleared
@@ -342,21 +349,16 @@ func (r Reader) create(ctx context.Context, a InstanceAction, reserve ReserveCre
 	if !safeName.MatchString(a.Name) || !validSize(a.CPU, a.MemoryMiB, a.DiskGiB) || !ValidImageChoice(a.Image) {
 		return "", ErrNativeUnsupported
 	}
-	if err := r.Strict(ctx); err != nil {
-		return "", err
-	}
-	c, err := r.confined(ctx)
-	if err != nil {
+	status, c := r.readConfined(ctx)
+	if err := strictStatus(status); err != nil {
 		return "", err
 	}
 	if a.Start && !c.HasExtension("instance_create_start") {
 		return "", ErrNativeUnsupported
 	}
-	project, _, err := c.GetProject(r.Project)
-	if err != nil {
-		return "", err
-	}
-	if a.Nesting && project.Config["restricted.containers.nesting"] != "allow" {
+	projectConfig := status.projectConfig
+	var err error
+	if a.Nesting && projectConfig["restricted.containers.nesting"] != "allow" {
 		return "", ErrProjectNestingDenied
 	}
 	if err := a.Options.CheckInheritedAppArmor(); err != nil {
@@ -398,7 +400,10 @@ func (r Reader) create(ctx context.Context, a InstanceAction, reserve ReserveCre
 	if a.Nesting {
 		config["security.nesting"] = "true"
 	}
-	if err := a.Options.Apply(config, project.Config); err != nil {
+	if err := a.Options.checkTuningVersion(status.Version, projectConfig); err != nil {
+		return "", err
+	}
+	if err := a.Options.Apply(config, projectConfig); err != nil {
 		return "", err
 	}
 	root := map[string]string{}
@@ -431,7 +436,7 @@ func (r Reader) create(ctx context.Context, a InstanceAction, reserve ReserveCre
 		return "", ErrUnsafeNetwork
 	}
 	if reserve != nil {
-		b, e := selectCreatePeerBinding(ctx, c, r.Project, project, devices, a.OperationID, reserve, read)
+		b, e := selectCreatePeerBinding(ctx, c, r.Project, status.projectObject, devices, a.OperationID, reserve, read)
 		if e != nil {
 			return "", e
 		}
@@ -439,11 +444,15 @@ func (r Reader) create(ctx context.Context, a InstanceAction, reserve ReserveCre
 		devices["eth0"]["ipv4.address"] = b.IPv4
 		devices["eth0"]["ipv6.address"] = b.IPv6
 	}
+	description := ""
+	if a.Description != nil {
+		description = *a.Description
+	}
 	// No magic host mount, arbitrary device or profile edit.
 	op, err := c.CreateInstance(api.InstancesPost{
 		Name: a.Name, Type: api.InstanceTypeContainer, Start: a.Start,
 		Source: source,
-		InstancePut: api.InstancePut{Profiles: []string{"default"}, Config: config,
+		InstancePut: api.InstancePut{Description: description, Profiles: []string{"default"}, Config: config,
 			Devices: devices},
 	})
 	if err != nil {
@@ -536,7 +545,11 @@ func (r Reader) ObserveUntilFinal(ctx context.Context, id string) (*api.Operatio
 }
 
 func (r Reader) SetPower(ctx context.Context, name, uuid, action string) (string, error) {
-	if action != "start" && action != "stop" {
+	return r.SetPowerWithTimeout(ctx, name, uuid, action, 30)
+}
+
+func (r Reader) SetPowerWithTimeout(ctx context.Context, name, uuid, action string, timeout int) (string, error) {
+	if timeout < 1 || timeout > 600 || action != "start" && action != "stop" && action != "restart" {
 		return "", ErrNativeUnsupported
 	}
 	c, inst, _, err := r.confinedExactBox(ctx, name, uuid)
@@ -544,7 +557,7 @@ func (r Reader) SetPower(ctx context.Context, name, uuid, action string) (string
 		return "", err
 	}
 	isRunning := inst.Status == "Running" || inst.Status == "Ready"
-	if (action == "start" && isRunning) || (action == "stop" && !isRunning) {
+	if (action == "start" && isRunning) || (action != "start" && !isRunning) {
 		return "", ErrNativeUnsupported
 	}
 	// Preserve a second exact-identity/native-state check close to dispatch,
@@ -557,13 +570,13 @@ func (r Reader) SetPower(ctx context.Context, name, uuid, action string) (string
 		return "", ErrNotOwned
 	}
 	runningNow := fresh.Status == "Running" || fresh.Status == "Ready"
-	if (action == "start" && runningNow) || (action == "stop" && !runningNow) {
+	if (action == "start" && runningNow) || (action != "start" && !runningNow) {
 		return "", ErrNativeUnsupported
 	}
-	if action == "start" && !nicPrivate(fresh.ExpandedDevices) {
+	if action != "stop" && !nicPrivate(fresh.ExpandedDevices) {
 		return "", ErrUnsafeNetwork
 	}
-	op, err := c.UpdateInstanceState(name, api.InstanceStatePut{Action: action, Timeout: 30}, "")
+	op, err := c.UpdateInstanceState(name, api.InstanceStatePut{Action: action, Timeout: timeout}, "")
 	if err != nil {
 		return "", err
 	}
@@ -574,10 +587,46 @@ func (r Reader) SetPower(ctx context.Context, name, uuid, action string) (string
 	return id, nil
 }
 
+// VerifiedRestartOperation requires the original native restart task and its
+// exact instance resource; a Running poststate alone cannot prove a restart.
+func VerifiedRestartOperation(op *api.Operation, id, project, name string) bool {
+	if !safeName.MatchString(name) {
+		return false
+	}
+	return verifiedNativeTask(op, id, project, "Restarting instance", "instances", "/1.0/instances/"+name)
+}
+
+func verifiedNativeTask(op *api.Operation, id, project, description, resource, path string) bool {
+	if id == "" || project == "" || op == nil || op.ID != id ||
+		op.StatusCode != api.Success || op.Class != api.OperationClassTask || op.Description != description {
+		return false
+	}
+	refs := op.Resources[resource]
+	if len(refs) != 1 {
+		return false
+	}
+	u, err := url.Parse(refs[0])
+	if err != nil || u.IsAbs() || u.Host != "" || u.Fragment != "" || u.Path != path {
+		return false
+	}
+	q, err := url.ParseQuery(u.RawQuery)
+	return err == nil && (len(q) == 0 || len(q) == 1 && len(q["project"]) == 1 && q.Get("project") == project)
+}
+
 func (r Reader) UpdateBox(ctx context.Context, name, uuid string, changes InstanceChanges) (string, error) {
-	c, _, etag, err := r.confinedExactBox(ctx, name, uuid)
+	if !safeName.MatchString(name) || uuid == "" {
+		return "", ErrNotOwned
+	}
+	status, c := r.readConfined(ctx)
+	if err := strictStatus(status); err != nil {
+		return "", err
+	}
+	first, etag, err := c.GetInstance(name)
 	if err != nil {
 		return "", err
+	}
+	if first == nil || first.Name != name || first.Config["volatile.uuid"] != uuid || first.Project != "" && first.Project != r.Project {
+		return "", ErrNotOwned
 	}
 	// The second GetInstance protects the original ETag and incarnation
 	// immediately before modifying the same SDK-scoped native resource.
@@ -585,10 +634,13 @@ func (r Reader) UpdateBox(ctx context.Context, name, uuid string, changes Instan
 	if err != nil {
 		return "", err
 	}
-	if etag2 != etag || inst.Config["volatile.uuid"] != uuid {
+	if inst == nil || inst.Name != name || etag2 != etag || inst.Config["volatile.uuid"] != uuid || inst.Project != "" && inst.Project != r.Project {
 		return "", ErrNotOwned
 	}
 	w := inst.InstancePut
+	if changes.Description != nil {
+		w.Description = *changes.Description
+	}
 	config := api.ConfigMap{}
 	for k, v := range w.Config {
 		config[k] = v
@@ -608,11 +660,7 @@ func (r Reader) UpdateBox(ctx context.Context, name, uuid string, changes Instan
 	}
 	if changes.Nesting != nil {
 		if *changes.Nesting {
-			p, _, err := c.GetProject(r.Project)
-			if err != nil {
-				return "", err
-			}
-			if p.Config["restricted.containers.nesting"] != "allow" {
+			if status.projectConfig["restricted.containers.nesting"] != "allow" {
 				return "", ErrProjectNestingDenied
 			}
 		}
@@ -622,14 +670,13 @@ func (r Reader) UpdateBox(ctx context.Context, name, uuid string, changes Instan
 		if changes.Options.RequiresStop() && inst.Status != "Stopped" {
 			return "", ErrNativeUnsupported
 		}
-		project, _, e := c.GetProject(r.Project)
-		if e != nil {
+		if e := changes.Options.CheckInheritedAppArmor(); e != nil {
 			return "", e
 		}
-		if e = changes.Options.CheckInheritedAppArmor(); e != nil {
+		if e := changes.Options.checkTuningVersion(status.Version, status.projectConfig); e != nil {
 			return "", e
 		}
-		if e = changes.Options.Apply(config, project.Config); e != nil {
+		if e := changes.Options.Apply(config, status.projectConfig); e != nil {
 			return "", e
 		}
 	}
@@ -893,6 +940,9 @@ func verifiedRecordedOutputURL(base, path, project string) (string, error) {
 // authenticated DoHTTP transport; URLs come only from verified native
 // operation metadata already journaled by BoxWeave, not from the client.
 func (r Reader) ReadRecordedOutput(ctx context.Context, path string, offset, length int64) ([]byte, bool, error) {
+	return readRecordedOutput(path, offset, length, func(p string) (io.ReadCloser, error) { return r.openRecordedOutput(ctx, p) })
+}
+func readRecordedOutput(path string, offset, length int64, open func(string) (io.ReadCloser, error)) ([]byte, bool, error) {
 	if offset < 0 || offset > MaxRecordedOutputBytes ||
 		length < 1 || length > 65536 || execPath(path) == "" {
 		return nil, false, ErrNativeUnsupported
@@ -903,44 +953,19 @@ func (r Reader) ReadRecordedOutput(ctx context.Context, path string, offset, len
 	if length > MaxRecordedOutputBytes-offset {
 		length = MaxRecordedOutputBytes - offset
 	}
-	c, err := r.confined(ctx)
+	body, err := open(path)
 	if err != nil {
 		return nil, false, err
 	}
-	info, err := c.GetConnectionInfo()
-	if err != nil || info == nil {
-		return nil, false, ErrUnverified
-	}
-	readURL, err := verifiedRecordedOutputURL(info.URL, path, r.Project)
-	if err != nil {
-		return nil, false, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, readURL, nil)
-	if err != nil {
-		return nil, false, err
-	}
-	resp, err := c.DoHTTP(req)
-	if err != nil {
-		return nil, false, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound {
-		// HTTP 404 is only interpreted after exact owned UUID and original
-		// native path/project checks by the caller. A missing file is not
-		// proof that a retention policy expired it.
-		return nil, false, ErrRecordedOutputUnavailable
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, false, fmt.Errorf("native recorded output HTTP %d", resp.StatusCode)
-	}
-	if _, err := io.CopyN(io.Discard, resp.Body, offset); err != nil {
+	defer body.Close()
+	if _, err := io.CopyN(io.Discard, body, offset); err != nil {
 		if errors.Is(err, io.EOF) {
 			return []byte{}, true, nil
 		}
 		return nil, false, err
 	}
 	buf := make([]byte, length+1)
-	n, err := io.ReadFull(resp.Body, buf)
+	n, err := io.ReadFull(body, buf)
 	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
 		return nil, false, err
 	}
@@ -991,12 +1016,8 @@ func (r Reader) observeCreated(ctx context.Context, name, operationID string) (B
 	if !nicPrivate(inst.ExpandedDevices) {
 		return out, ErrUnsafeNetwork
 	}
-	out = BoxState{Project: r.Project, Name: name, UUID: uuid,
-		NativeState: inst.Status, CPU: inst.ExpandedConfig["limits.cpu"],
-		Memory:        inst.ExpandedConfig["limits.memory"],
-		Nesting:       inst.ExpandedConfig["security.nesting"] == "true",
-		NativeOptions: observedNativeOptions(inst.ExpandedConfig)}
-	observeBoxEffectiveDevices(&out, inst.ExpandedDevices)
+	out = observedBoxState(r.Project, name, uuid, inst)
+	out.NativeState = inst.Status
 	return out, nil
 }
 
@@ -1030,4 +1051,98 @@ func (r Reader) ConfirmDeleteAbsence(ctx context.Context, name string) error {
 		}
 	}
 	return nil
+}
+
+func (r Reader) openRecordedOutput(ctx context.Context, path string) (io.ReadCloser, error) {
+	c, err := r.confined(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return openScopedRecordedOutput(ctx, c, r.Project, path)
+}
+func openScopedRecordedOutput(ctx context.Context, c incus.InstanceServer, project, path string) (io.ReadCloser, error) {
+	info, err := c.GetConnectionInfo()
+	if err != nil || info == nil {
+		return nil, ErrUnverified
+	}
+	readURL, err := verifiedRecordedOutputURL(info.URL, path, project)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, readURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.DoHTTP(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		resp.Body.Close()
+		// HTTP 404 is only interpreted after exact owned UUID and original
+		// native path/project checks by the caller. A missing file is not
+		// proof that a retention policy expired it.
+		return nil, ErrRecordedOutputUnavailable
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		return nil, fmt.Errorf("native recorded output HTTP %d", resp.StatusCode)
+	}
+
+	return resp.Body, nil
+}
+
+// ReadRecordedOutputTail reads once, retaining at most length bytes. An extra
+// byte distinguishes a full stream from a capped prefix.
+func (r Reader) ReadRecordedOutputTail(ctx context.Context, path string, length int64) ([]byte, int64, bool, error) {
+	return readRecordedOutputTail(path, length, func(p string) (io.ReadCloser, error) { return r.openRecordedOutput(ctx, p) })
+}
+func readRecordedOutputTail(path string, length int64, open func(string) (io.ReadCloser, error)) ([]byte, int64, bool, error) {
+	if length < 1 || length > 65536 || execPath(path) == "" {
+		return nil, 0, false, ErrNativeUnsupported
+	}
+	body, err := open(path)
+	if err != nil {
+		return nil, 0, false, err
+	}
+	defer body.Close()
+	return boundedOutputTail(body, MaxRecordedOutputBytes, length)
+}
+func boundedOutputTail(body io.Reader, capBytes, length int64) ([]byte, int64, bool, error) {
+	data := make([]byte, 0, int(length))
+	chunk := make([]byte, 65536)
+	var total int64
+	limited := io.LimitReader(body, capBytes)
+	for {
+		n, e := limited.Read(chunk)
+		if n > 0 {
+			total += int64(n)
+			if int64(n) >= length {
+				data = append(data[:0], chunk[int64(n)-length:n]...)
+			} else {
+				excess := len(data) + n - int(length)
+				if excess > 0 {
+					copy(data, data[excess:])
+					data = data[:len(data)-excess]
+				}
+				data = append(data, chunk[:n]...)
+			}
+		}
+		if e == io.EOF {
+			break
+		}
+		if e != nil {
+			return nil, 0, false, e
+		}
+	}
+	prefix := false
+	if total == capBytes {
+		var extra [1]byte
+		n, e := io.ReadFull(body, extra[:])
+		if e != nil && e != io.EOF && e != io.ErrUnexpectedEOF {
+			return nil, 0, false, e
+		}
+		prefix = n > 0
+	}
+	return data, total - int64(len(data)), prefix, nil
 }

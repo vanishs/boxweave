@@ -83,7 +83,7 @@ func readRecoveryTarget(ctx context.Context, q credentialRowQuery, layer, id str
 			return t, e
 		}
 	}
-	if t.State == "UNKNOWN" && t.OwnedState == "OWNED" && (t.Action == "box_start" || t.Action == "box_stop" || t.Action == "box_update" || t.Action == "box_rebuild") {
+	if t.State == "UNKNOWN" && t.OwnedState == "OWNED" && (t.Action == "box_start" || t.Action == "box_restart" || t.Action == "box_stop" || t.Action == "box_update" || t.Action == "box_rebuild") {
 		t.LifecycleBinding, t.LifecyclePinStatus, e = readLifecycleRecoveryPin(ctx, q, t)
 		if e != nil {
 			return t, e
@@ -207,11 +207,12 @@ func recoveryAuthorized(ctx context.Context, q credentialRowQuery, r RecoveryReq
 func readRecoveryReplay(ctx context.Context, q credentialRowQuery, r RecoveryRequest, a Admission) (RecoveryRecord, error) {
 	var out RecoveryRecord
 	var hash, detail string
+	var raw []byte
 	v := &out.Receipt
 	e := q.QueryRowContext(ctx, `SELECT id,tracking_id,state,native_operation_id,work_ref,agent_ref,action,box_uuid,incarnation,error_class,created_at,updated_at,intent_digest,
- COALESCE((SELECT safe_detail FROM operation_events e WHERE e.operation_id=o.id ORDER BY seq DESC LIMIT 1),'')
+ COALESCE((SELECT safe_detail FROM operation_events e WHERE e.operation_id=o.id ORDER BY seq DESC LIMIT 1),''),safe_intent
  FROM operations o WHERE layer=? AND actor_id=? AND key_digest=?`, a.Layer, a.ActorID, digest(a.Key)).
-		Scan(&v.ID, &v.TrackingID, &v.State, &v.NativeOperationID, &v.WorkRef, &v.AgentRef, &v.Action, &v.BoxUUID, &v.Incarnation, &v.ErrorClass, &v.CreatedAt, &v.UpdatedAt, &hash, &detail)
+		Scan(&v.ID, &v.TrackingID, &v.State, &v.NativeOperationID, &v.WorkRef, &v.AgentRef, &v.Action, &v.BoxUUID, &v.Incarnation, &v.ErrorClass, &v.CreatedAt, &v.UpdatedAt, &hash, &detail, &raw)
 	if errors.Is(e, sql.ErrNoRows) {
 		return out, ErrNotFound
 	}
@@ -230,6 +231,7 @@ func readRecoveryReplay(ctx context.Context, q credentialRowQuery, r RecoveryReq
 	}
 	v.Duplicate = true
 	v.NextAction = nextAction(v.State, v.Action, v.ID)
+	decorateOperationResources(v, raw)
 	out.OriginalID = r.OriginalID
 	out.Disposition = d
 	out.Reason = reason
@@ -373,7 +375,7 @@ func (s *Store) CommitScopedRecovery(ctx context.Context, r RecoveryRequest, t R
 				return RecoveryRecord{}, ErrInvalid
 			}
 			e = finishVerifiedExecTx(ctx, tx, t.ID, box, t.NativeID, p.StdoutPath, p.StderrPath, *p.Exit, "UNKNOWN", "RECOVERY_EXEC_TERMINAL_NO_REPLAY")
-		case "box_start", "box_stop", "box_update":
+		case "box_start", "box_restart", "box_stop", "box_update":
 			if (t.LifecyclePinStatus != "PINNED" && t.LifecyclePinStatus != "LEGACY_UNPINNED") || p.LifecycleBinding != t.LifecycleBinding {
 				return RecoveryRecord{}, ErrResourceLocked
 			}
@@ -442,7 +444,9 @@ func (s *Store) CommitScopedRecovery(ctx context.Context, r RecoveryRequest, t R
 	if e = tx.Commit(); e != nil {
 		return RecoveryRecord{}, e
 	}
-	return RecoveryRecord{Receipt: Receipt{ID: id, TrackingID: tracking, State: phase, Action: a.Action, BoxUUID: uuid, Incarnation: inc, WorkRef: a.WorkRef, AgentRef: a.AgentRef, ErrorClass: errClass, CreatedAt: now, UpdatedAt: now, NextAction: nextAction(phase, a.Action, id)}, OriginalID: t.ID, Disposition: outcome, Reason: p.Reason}, nil
+	record := RecoveryRecord{Receipt: Receipt{ID: id, TrackingID: tracking, State: phase, Action: a.Action, BoxUUID: uuid, Incarnation: inc, WorkRef: a.WorkRef, AgentRef: a.AgentRef, ErrorClass: errClass, CreatedAt: now, UpdatedAt: now, NextAction: nextAction(phase, a.Action, id)}, OriginalID: t.ID, Disposition: outcome, Reason: p.Reason}
+	decorateOperationResources(&record.Receipt, a.SafeIntent)
+	return record, nil
 }
 
 // One predicate shared by plan and writer. Old/forged originals may be

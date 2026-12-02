@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/vanishs/boxweave/internal/native"
@@ -13,17 +14,37 @@ import (
 )
 
 type fileApplyItem struct {
-	Mode          string `json:"mode"`
-	Path          string `json:"path"`
-	ContentBase64 string `json:"content_base64,omitempty"`
+	Permissions   *uint32 `json:"permissions,omitempty"`
+	Mode          string  `json:"mode"`
+	Path          string  `json:"path"`
+	ContentBase64 string  `json:"content_base64,omitempty"`
+	ContentText   *string `json:"content_text,omitempty"`
 }
 type fileApplyIntentItem struct {
-	Mode   string `json:"mode"`
-	Path   string `json:"path"`
-	Bytes  int    `json:"bytes"`
-	SHA256 string `json:"sha256,omitempty"`
+	Permissions *uint32 `json:"permissions,omitempty"`
+	Mode        string  `json:"mode"`
+	Path        string  `json:"path"`
+	Bytes       int     `json:"bytes"`
+	SHA256      string  `json:"sha256,omitempty"`
 }
 
+// Decode either wire representation to the same durable byte intent.
+func decodeFileContent(encoded string, plain *string, limit int) ([]byte, error) {
+	if plain != nil {
+		if encoded != "" || len(*plain) > limit || !utf8.ValidString(*plain) {
+			return nil, state.ErrInvalid
+		}
+		return []byte(*plain), nil
+	}
+	if len(encoded) > base64.StdEncoding.EncodedLen(limit) {
+		return nil, state.ErrInvalid
+	}
+	data, e := base64.StdEncoding.Strict().DecodeString(encoded)
+	if e != nil || len(data) > limit {
+		return nil, state.ErrInvalid
+	}
+	return data, nil
+}
 func prepareFileBatch(items []fileApplyItem) ([]fileApplyIntentItem, [][]byte, error) {
 	if len(items) < 1 || len(items) > 16 {
 		return nil, nil, state.ErrInvalid
@@ -32,21 +53,18 @@ func prepareFileBatch(items []fileApplyItem) ([]fileApplyIntentItem, [][]byte, e
 	data := make([][]byte, len(items))
 	remaining := native.MaxGuestFileBytes
 	for i, item := range items {
-		if !validWorkflowPath(item.Path) {
+		if !validWorkflowPath(item.Path) || (item.Permissions != nil && *item.Permissions > 0777) {
 			return nil, nil, state.ErrInvalid
 		}
-		intents[i] = fileApplyIntentItem{Mode: item.Mode, Path: item.Path}
+		intents[i] = fileApplyIntentItem{Mode: item.Mode, Path: item.Path, Permissions: item.Permissions}
 		switch item.Mode {
 		case "mkdir":
-			if item.ContentBase64 != "" {
+			if item.ContentBase64 != "" || item.ContentText != nil || item.Permissions != nil {
 				return nil, nil, state.ErrInvalid
 			}
 		case "create":
-			if len(item.ContentBase64) > base64.StdEncoding.EncodedLen(remaining) {
-				return nil, nil, state.ErrInvalid
-			}
-			b, e := base64.StdEncoding.Strict().DecodeString(item.ContentBase64)
-			if e != nil || len(b) > remaining {
+			b, e := decodeFileContent(item.ContentBase64, item.ContentText, remaining)
+			if e != nil {
 				return nil, nil, state.ErrInvalid
 			}
 			remaining -= len(b)
@@ -97,7 +115,7 @@ func (s *Service) applyFileWorkflow(ctx context.Context, req *mcp.CallToolReques
 			if item.Mode == "mkdir" {
 				e = s.Native.MkdirGuestFile(ctx, box.Name, box.UUID, item.Path)
 			} else {
-				e = s.Native.CreateGuestFile(ctx, box.Name, box.UUID, item.Path, data)
+				e = s.Native.CreateGuestFileWithMode(ctx, box.Name, box.UUID, item.Path, data, item.Permissions)
 			}
 			if errors.Is(e, native.ErrGuestFileExists) {
 				return state.PreDispatchError{Class: "SFTP_EXCLUSIVE_TARGET_EXISTS"}

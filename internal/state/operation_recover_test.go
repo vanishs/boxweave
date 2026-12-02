@@ -157,7 +157,7 @@ func recoveryAtomicReceiptAndReplay(t *testing.T, scoped bool) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if first.Receipt.ID == target.ID || first.Receipt.State != "SUCCEEDED" || first.Receipt.NativeOperationID != "" || first.Disposition != "SETTLED" {
+	if first.Receipt.CreatedAtNS == "" || first.Receipt.UpdatedAtNS == "" || first.Receipt.ID == target.ID || first.Receipt.State != "SUCCEEDED" || first.Receipt.NativeOperationID != "" || first.Disposition != "SETTLED" {
 		t.Fatalf("wrong recovery receipt %+v", first)
 	}
 	if e = s.Close(); e != nil {
@@ -169,7 +169,7 @@ func recoveryAtomicReceiptAndReplay(t *testing.T, scoped bool) {
 	}
 	defer s.Close()
 	duplicate, e := s.ReplayRecovery(ctx, r)
-	if e != nil || !duplicate.Receipt.Duplicate || duplicate.Receipt.ID != first.Receipt.ID || duplicate.Disposition != "SETTLED" {
+	if e != nil || duplicate.Receipt.CreatedAtNS != first.Receipt.CreatedAtNS || duplicate.Receipt.UpdatedAtNS != first.Receipt.UpdatedAtNS || !duplicate.Receipt.Duplicate || duplicate.Receipt.ID != first.Receipt.ID || duplicate.Disposition != "SETTLED" {
 		t.Fatalf("lost receipt %+v %v", duplicate, e)
 	}
 	current, e := s.ReadRecoveryTarget(ctx, r.Layer, r.OriginalID)

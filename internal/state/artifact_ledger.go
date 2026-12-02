@@ -16,23 +16,40 @@ const ArtifactMaxObjects = 16
 const ArtifactMaxRanges = 8192
 
 type ArtifactIntent struct {
-	ArtifactID string `json:"artifact_id,omitempty"`
-	Kind       string `json:"kind,omitempty"`
-	Size       int64  `json:"size,omitempty"`
-	Offset     int64  `json:"offset,omitempty"`
-	SHA256     string `json:"sha256,omitempty"`
+	ChunkBytes       int64  `json:"chunk_bytes,omitempty"`
+	MaxRangeAttempts int64  `json:"max_range_attempts,omitempty"`
+	ArtifactID       string `json:"artifact_id,omitempty"`
+	Kind             string `json:"kind,omitempty"`
+	Size             int64  `json:"size,omitempty"`
+	Offset           int64  `json:"offset,omitempty"`
+	SHA256           string `json:"sha256,omitempty"`
+	SourceBoxID      string `json:"source_box_id,omitempty"`
+	SourcePath       string `json:"source_path,omitempty"`
 }
 type Artifact struct {
-	ID             string `json:"artifact_id"`
-	Kind           string `json:"kind"`
-	SourceBoxID    string `json:"source_box_id,omitempty"`
-	SourceBackupID string `json:"source_backup_id,omitempty"`
-	Size           int64  `json:"size"`
-	SHA256         string `json:"sha256"`
-	VerifiedBytes  int64  `json:"verified_bytes"`
-	State          string `json:"state"`
-	identity       transferStageIdentity
-	ranges         int
+	ChunkBytes        int64          `json:"chunk_bytes,omitempty"`
+	VerifiedRanges    int64          `json:"verified_ranges"`
+	AttemptsRemaining int64          `json:"range_attempts_remaining"`
+	NextRange         *TransferRange `json:"next_range,omitempty"`
+	PendingRange      *TransferRange `json:"pending_range,omitempty"`
+	Final             *TransferFinal `json:"final,omitempty"`
+	BlockedReason     string         `json:"blocked_reason,omitempty"`
+	attempts          int64
+	maxAttempts       int64
+	ID                string `json:"artifact_id"`
+	Kind              string `json:"kind"`
+	SourceBoxID       string `json:"source_box_id,omitempty"`
+	SourceImageID     string `json:"source_image_id,omitempty"`
+	SourceFingerprint string `json:"source_fingerprint,omitempty"`
+	Format            string `json:"format,omitempty"`
+	SourceBackupID    string `json:"source_backup_id,omitempty"`
+	SourcePath        string `json:"source_path,omitempty"`
+	Size              int64  `json:"size"`
+	SHA256            string `json:"sha256"`
+	VerifiedBytes     int64  `json:"verified_bytes"`
+	State             string `json:"state"`
+	identity          transferStageIdentity
+	ranges            int
 }
 
 const artifactStageEvidence = "ARTIFACT_STAGE:"
@@ -42,12 +59,35 @@ const artifactRemoveEvidence = "ARTIFACT_REMOVED"
 
 func IsArtifactAction(action string) bool {
 	switch action {
-	case "artifact_begin", "artifact_chunk", "artifact_commit", "artifact_abort", "artifact_delete":
+	case "image_export", "artifact_from_file", "artifact_begin", "artifact_chunk", "artifact_commit", "artifact_abort", "artifact_delete":
 		return true
 	}
 	return false
 }
+func (i ArtifactIntent) plan() (int64, int64) {
+	chunk, attempts := i.ChunkBytes, i.MaxRangeAttempts
+	if chunk == 0 {
+		chunk = ArtifactChunkBytes
+	}
+	if attempts == 0 {
+		attempts = ArtifactMaxRanges
+	}
+	return chunk, attempts
+}
 func (i ArtifactIntent) valid(action string) bool {
+	if action != "artifact_begin" && (i.ChunkBytes != 0 || i.MaxRangeAttempts != 0) {
+		return false
+	}
+	chunk, attempts := i.plan()
+	if action == "artifact_begin" && (chunk <= 0 || chunk > ArtifactChunkBytes || attempts <= 0 || attempts > ArtifactMaxRanges || i.Size > chunk*attempts) {
+		return false
+	}
+	if action == "artifact_from_file" {
+		return i.ArtifactID == "" && i.Kind == "" && i.Size == 0 && i.Offset == 0 && i.SHA256 == "" && validActivityBoxID(i.SourceBoxID) && validTransferRef(TransferRef{i.SourceBoxID, i.SourcePath})
+	}
+	if i.SourceBoxID != "" || i.SourcePath != "" {
+		return false
+	}
 	switch action {
 	case "artifact_begin":
 		return i.ArtifactID == "" && (i.Kind == "instance_backup" || i.Kind == "image") && i.Size > 0 && i.Size <= ArtifactMaxBytes && i.Offset == 0 && validTransferHex(i.SHA256, 64)
@@ -77,8 +117,8 @@ func readArtifact(ctx context.Context, q artifactQuery, project, id string) (Art
 	e := q.QueryRowContext(ctx, `SELECT o.safe_intent,e.safe_detail,o.action,
  (SELECT count(*) FROM operation_events x WHERE x.operation_id=o.id AND x.state='SUCCEEDED')
  FROM operations o JOIN operation_events e ON e.operation_id=o.id
- WHERE o.layer=? AND o.id=? AND o.action IN ('artifact_begin','backup_export') AND o.state='SUCCEEDED'
- AND o.native_operation_id='' AND e.state='SUCCEEDED' AND ((o.action='artifact_begin' AND substr(e.safe_detail,1,15)='ARTIFACT_STAGE:') OR (o.action='backup_export' AND substr(e.safe_detail,1,16)='ARTIFACT_EXPORT:'))`, project, id).Scan(&raw, &evidence, &originalAction, &count)
+ WHERE o.layer=? AND o.id=? AND o.action IN ('artifact_begin','backup_export','artifact_from_file','image_export') AND o.state='SUCCEEDED'
+ AND o.native_operation_id='' AND e.state='SUCCEEDED' AND ((o.action='artifact_begin' AND substr(e.safe_detail,1,15)='ARTIFACT_STAGE:') OR (o.action IN ('backup_export','artifact_from_file','image_export') AND substr(e.safe_detail,1,16)='ARTIFACT_EXPORT:'))`, project, id).Scan(&raw, &evidence, &originalAction, &count)
 	if errors.Is(e, sql.ErrNoRows) {
 		return a, ErrNotFound
 	}
@@ -95,6 +135,25 @@ func readArtifact(ctx context.Context, q artifactQuery, project, id string) (Art
 			return a, ErrState
 		}
 		a = Artifact{ID: id, Kind: "instance_backup", Size: ex.Size, SHA256: ex.SHA256, VerifiedBytes: ex.Size, State: "SEALED", identity: transferStageIdentity{ex.Device, ex.Inode}, SourceBoxID: in.BoxID, SourceBackupID: in.ChildID}
+	} else if originalAction == "image_export" {
+		var in struct {
+			ImageID string `json:"image_id"`
+		}
+		var ex artifactExportRecord
+		if json.Unmarshal(raw, &in) != nil || !validHexID(in.ImageID) || json.Unmarshal([]byte(strings.TrimPrefix(evidence, artifactExportEvidence)), &ex) != nil || ex.Size <= 0 || ex.Size > ArtifactMaxBytes || !validTransferHex(ex.SHA256, 64) || ex.Device == "" || ex.Inode == "" {
+			return a, ErrState
+		}
+		if !ex.ImageExportProvenance.valid(ex.SHA256) {
+			return a, ErrState
+		}
+		a = Artifact{ID: id, Kind: "image", Format: ex.Format, SourceImageID: in.ImageID, SourceFingerprint: ex.SourceFingerprint, Size: ex.Size, SHA256: ex.SHA256, VerifiedBytes: ex.Size, State: "SEALED", identity: transferStageIdentity{ex.Device, ex.Inode}}
+	} else if originalAction == "artifact_from_file" {
+		var in ArtifactIntent
+		var ex artifactExportRecord
+		if json.Unmarshal(raw, &in) != nil || !in.valid(originalAction) || json.Unmarshal([]byte(strings.TrimPrefix(evidence, artifactExportEvidence)), &ex) != nil || ex.Size < 0 || ex.Size > TransferMaxBytes || !validTransferHex(ex.SHA256, 64) || ex.Device == "" || ex.Inode == "" {
+			return a, ErrState
+		}
+		a = Artifact{ID: id, Kind: "file", SourceBoxID: in.SourceBoxID, SourcePath: in.SourcePath, Size: ex.Size, SHA256: ex.SHA256, VerifiedBytes: ex.Size, State: "SEALED", identity: transferStageIdentity{ex.Device, ex.Inode}}
 	} else {
 		var in ArtifactIntent
 		if count != 1 || json.Unmarshal(raw, &in) != nil || !in.valid("artifact_begin") {
@@ -104,27 +163,45 @@ func readArtifact(ctx context.Context, q artifactQuery, project, id string) (Art
 		if !ok || dev == "" || ino == "" {
 			return a, ErrState
 		}
-		a = Artifact{ID: id, Kind: in.Kind, Size: in.Size, SHA256: in.SHA256, State: "OPEN", identity: transferStageIdentity{dev, ino}}
+		chunk, attempts := in.plan()
+		a = Artifact{ChunkBytes: chunk, maxAttempts: attempts, ID: id, Kind: in.Kind, Size: in.Size, SHA256: in.SHA256, State: "OPEN", identity: transferStageIdentity{dev, ino}}
 	}
 
-	rows, e := q.QueryContext(ctx, `SELECT o.action,o.safe_intent,o.state,COALESCE(e.safe_detail,'')
+	rows, e := q.QueryContext(ctx, `SELECT o.id,o.action,o.safe_intent,o.state,COALESCE(e.safe_detail,'')
  FROM operations o LEFT JOIN operation_events e ON e.operation_id=o.id AND e.state='SUCCEEDED'
  WHERE o.layer=? AND o.resource_key=? AND o.action IN ('artifact_chunk','artifact_commit','artifact_abort','artifact_delete')
- AND o.state IN ('SUCCEEDED','UNKNOWN','DISPATCHING','VERIFYING','RUNNING','ADMITTED') ORDER BY o.rowid`, project, artifactClaim(id))
+ AND o.state IN ('SUCCEEDED','UNKNOWN','DISPATCHING','VERIFYING','RUNNING','ADMITTED','FAILED','CANCELLED') ORDER BY o.rowid`, project, artifactClaim(id))
 	if e != nil {
 		return Artifact{}, e
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var action, state, detail string
-		if e = rows.Scan(&action, &raw, &state, &detail); e != nil {
+		var op, action, state, detail string
+		if e = rows.Scan(&op, &action, &raw, &state, &detail); e != nil {
 			return Artifact{}, e
 		}
 		var child ArtifactIntent
 		if json.Unmarshal(raw, &child) != nil || !child.valid(action) || child.ArtifactID != id {
 			return Artifact{}, ErrState
 		}
+		if action == "artifact_chunk" {
+			a.attempts++
+			if a.maxAttempts <= 0 || a.attempts > a.maxAttempts || child.Size > a.ChunkBytes {
+				return Artifact{}, ErrState
+			}
+		}
+		if state == "FAILED" || state == "CANCELLED" {
+			continue
+		}
 		if state != "SUCCEEDED" {
+			if action == "artifact_chunk" {
+				if a.PendingRange != nil || child.Offset != a.VerifiedBytes {
+					return Artifact{}, ErrState
+				}
+				a.PendingRange = &TransferRange{OperationID: op, Offset: child.Offset, Length: child.Size}
+			} else {
+				a.Final = &TransferFinal{Kind: strings.TrimPrefix(action, "artifact_"), OperationID: op}
+			}
 			if state == "UNKNOWN" {
 				a.State = "UNKNOWN"
 			}
@@ -137,11 +214,13 @@ func readArtifact(ctx context.Context, q artifactQuery, project, id string) (Art
 			}
 			a.VerifiedBytes += child.Size
 			a.ranges++
+			a.VerifiedRanges++
 		case "artifact_commit":
 			if a.State != "OPEN" || detail != artifactSealEvidence || a.VerifiedBytes != a.Size {
 				return Artifact{}, ErrState
 			}
 			a.State = "SEALED"
+			a.Final = &TransferFinal{Kind: "commit", OperationID: op}
 		case "artifact_abort", "artifact_delete":
 			if detail != artifactRemoveEvidence || (action == "artifact_abort" && a.State != "OPEN") || (action == "artifact_delete" && a.State != "SEALED") {
 				return Artifact{}, ErrState
@@ -155,14 +234,43 @@ func readArtifact(ctx context.Context, q artifactQuery, project, id string) (Art
 	if a.State == "REMOVED" {
 		return Artifact{}, ErrNotFound
 	}
+	a.AttemptsRemaining = a.maxAttempts - a.attempts
+	switch {
+	case a.State == "UNKNOWN":
+		a.BlockedReason = "EFFECT_UNVERIFIED"
+	case a.PendingRange != nil:
+		a.BlockedReason = "RANGE_PENDING"
+	case a.State == "SEALED":
+		a.BlockedReason = "SEALED"
+	case a.Final != nil:
+		a.BlockedReason = "FINAL_OPERATION_PENDING"
+	case a.VerifiedBytes == a.Size:
+		a.BlockedReason = "AWAITING_COMMIT"
+	case a.AttemptsRemaining <= 0:
+		a.BlockedReason = "RANGE_ATTEMPTS_EXHAUSTED"
+	default:
+		a.NextRange = &TransferRange{Offset: a.VerifiedBytes, Length: min(a.ChunkBytes, a.Size-a.VerifiedBytes)}
+	}
 	return a, nil
 }
 func validateArtifactAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission) error {
-	if !IsArtifactAction(a.Action) {
+	if !IsArtifactAction(a.Action) || a.Action == "image_export" {
 		return nil
 	}
 	var in ArtifactIntent
-	if json.Unmarshal(a.SafeIntent, &in) != nil || !in.valid(a.Action) || a.BoxUUID != "" || a.Incarnation != "" || len(a.ResourceKeys) != 0 {
+	if json.Unmarshal(a.SafeIntent, &in) != nil || !in.valid(a.Action) {
+		return ErrInvalid
+	}
+	if a.Action == "artifact_from_file" {
+		if a.BoxUUID != in.SourceBoxID || a.Incarnation == "" || !strings.HasPrefix(a.ResourceKey, "box:") || len(a.ResourceKeys) != 0 {
+			return ErrInvalid
+		}
+		if e := verifyTransferOwnedTx(ctx, tx, OwnedBox{UUID: a.BoxUUID, Incarnation: a.Incarnation, Name: strings.TrimPrefix(a.ResourceKey, "box:"), Project: a.Layer, State: "OWNED"}); e != nil {
+			return e
+		}
+		return reserveArtifactBytes(ctx, tx, a.Layer, TransferMaxBytes)
+	}
+	if a.BoxUUID != "" || a.Incarnation != "" || len(a.ResourceKeys) != 0 {
 		return ErrInvalid
 	}
 	if a.Action == "artifact_begin" {
@@ -180,10 +288,10 @@ func validateArtifactAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission) e
 	}
 	switch a.Action {
 	case "artifact_chunk":
-		if obj.State != "OPEN" || obj.ranges >= ArtifactMaxRanges || in.Offset != obj.VerifiedBytes || in.Size > obj.Size-obj.VerifiedBytes {
+		if obj.State != "OPEN" || obj.attempts >= obj.maxAttempts || in.Size > obj.ChunkBytes || in.Offset != obj.VerifiedBytes || in.Size > obj.Size-obj.VerifiedBytes {
 			return ErrInvalid
 		}
-		if obj.Size-obj.VerifiedBytes-in.Size > int64(ArtifactMaxRanges-obj.ranges-1)*ArtifactChunkBytes {
+		if obj.Size-obj.VerifiedBytes-in.Size > (obj.maxAttempts-obj.attempts-1)*obj.ChunkBytes {
 			return ErrInvalid
 		}
 	case "artifact_commit":
@@ -225,7 +333,7 @@ func (s *Store) ListArtifacts(ctx context.Context, project, after string, limit 
 	if limit == 0 {
 		limit = 20
 	}
-	rows, e := s.db.QueryContext(ctx, `SELECT o.id FROM operations o WHERE o.layer=? AND o.action IN ('artifact_begin','backup_export')
+	rows, e := s.db.QueryContext(ctx, `SELECT o.id FROM operations o WHERE o.layer=? AND o.action IN ('artifact_begin','backup_export','artifact_from_file','image_export')
  AND o.state='SUCCEEDED' AND o.id>? AND NOT EXISTS(SELECT 1 FROM operations d WHERE d.layer=o.layer AND d.resource_key='artifact:'||o.id
  AND d.action IN ('artifact_abort','artifact_delete') AND d.state='SUCCEEDED') ORDER BY o.id LIMIT ?`, project, after, limit+1)
 	if e != nil {

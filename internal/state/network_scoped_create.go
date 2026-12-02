@@ -31,6 +31,7 @@ type ScopedCreateIntent struct {
 	ImportArtifactID string          `json:"import_artifact_id,omitempty"`
 	Nesting          bool            `json:"nesting"`
 	Options          json.RawMessage `json:"instance_options"`
+	Description      *string         `json:"description,omitempty"`
 }
 
 type ScopedCreateOriginalProof struct {
@@ -70,7 +71,7 @@ func readScopedCreateOriginalTxPhase(ctx context.Context, tx *sql.Tx, id, projec
 		!auditName(intent.Name) || resource != "box:"+intent.Name || action != "box_create" || phase != expected ||
 		layer != project || uuid != "" || inc != "" || nativeID == "" || actor == "" || token == "" ||
 		intent.CPU < 1 || intent.CPU > 64 || intent.MemoryMiB < 128 || intent.MemoryMiB > 262144 || intent.DiskGiB < 2 || intent.DiskGiB > 2048 ||
-		len(intent.Options) == 0 || len(intent.Options) > 4096 || intent.Options[0] != '{' {
+		intent.Description != nil && len(*intent.Description) > 512 || len(intent.Options) == 0 || len(intent.Options) > 4096 || intent.Options[0] != '{' {
 		return zero, ErrResourceLocked
 	}
 	if expected == "UNKNOWN" {
@@ -117,7 +118,7 @@ func readScopedCreateOriginalTxPhase(ctx context.Context, tx *sql.Tx, id, projec
 			return zero, ErrResourceLocked
 		}
 		obj, e := readArtifact(ctx, tx, project, intent.ImportArtifactID)
-		if e != nil || obj.Kind != "instance_backup" || obj.State != "SEALED" {
+		if e != nil || (obj.Kind != "instance_backup" && obj.Kind != "image") || obj.State != "SEALED" {
 			return zero, ErrResourceLocked
 		}
 		image, e := readOwnedImage(ctx, tx, project, id)

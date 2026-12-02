@@ -91,7 +91,10 @@ type Store struct {
 	db                *sql.DB
 	execArchiveDir    string
 	transferCleanupMu sync.Mutex
-	artifactMu        sync.Mutex
+	artifactMu        sync.RWMutex // exclusive startup recovery barrier
+	artifactLocksMu   sync.Mutex
+	artifactLocks     map[string]*artifactLockEntry // only in-flight IDs
+	artifactDirMu     sync.Mutex                    // serialize directory creation and parent fsync
 	// auditReadOnly is set only by the validated existing-owner,
 	// SQLite mode=ro / query_only root-side audit constructor.
 	auditReadOnly  bool
@@ -142,26 +145,29 @@ type Admission struct {
 type Receipt struct {
 	// Public derived resource IDs are populated at the MCP response boundary;
 	// these are not separate persisted ledger fields.
-	BoxID             string     `json:"box_id,omitempty"`
-	ImageID           string     `json:"image_id,omitempty"`
-	VolumeID          string     `json:"volume_id,omitempty"`
-	SnapshotID        string     `json:"snapshot_id,omitempty"`
-	BackupID          string     `json:"backup_id,omitempty"`
-	ArtifactID        string     `json:"artifact_id,omitempty"`
-	ID                string     `json:"operation_id"`
-	TrackingID        string     `json:"tracking_id"`
-	State             string     `json:"state"`
-	NativeOperationID string     `json:"native_operation_id,omitempty"`
-	Duplicate         bool       `json:"duplicate,omitempty"`
-	WorkRef           string     `json:"work_ref,omitempty"`
-	AgentRef          string     `json:"agent_ref,omitempty"`
-	Action            string     `json:"action,omitempty"`
-	BoxUUID           string     `json:"box_uuid,omitempty"`
-	Incarnation       string     `json:"incarnation,omitempty"`
-	ErrorClass        string     `json:"error_class,omitempty"`
-	CreatedAt         int64      `json:"created_at,omitempty"`
-	UpdatedAt         int64      `json:"updated_at,omitempty"`
-	NextAction        NextAction `json:"next_action"`
+	CreatedAtNS       string              `json:"created_at_ns,omitempty"`
+	UpdatedAtNS       string              `json:"updated_at_ns,omitempty"`
+	Resources         []OperationResource `json:"resources,omitempty"`
+	BoxID             string              `json:"box_id,omitempty"`
+	ImageID           string              `json:"image_id,omitempty"`
+	VolumeID          string              `json:"volume_id,omitempty"`
+	SnapshotID        string              `json:"snapshot_id,omitempty"`
+	BackupID          string              `json:"backup_id,omitempty"`
+	ArtifactID        string              `json:"artifact_id,omitempty"`
+	ID                string              `json:"operation_id"`
+	TrackingID        string              `json:"tracking_id"`
+	State             string              `json:"state"`
+	NativeOperationID string              `json:"native_operation_id,omitempty"`
+	Duplicate         bool                `json:"duplicate,omitempty"`
+	WorkRef           string              `json:"work_ref,omitempty"`
+	AgentRef          string              `json:"agent_ref,omitempty"`
+	Action            string              `json:"action,omitempty"`
+	BoxUUID           string              `json:"box_uuid,omitempty"`
+	Incarnation       string              `json:"incarnation,omitempty"`
+	ErrorClass        string              `json:"error_class,omitempty"`
+	CreatedAt         int64               `json:"created_at,omitempty"`
+	UpdatedAt         int64               `json:"updated_at,omitempty"`
+	NextAction        NextAction          `json:"next_action"`
 }
 
 func newID() (string, error) {
@@ -595,7 +601,8 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 	}
 	var found Receipt
 	var priorHash, priorToken string
-	err = tx.QueryRowContext(ctx, "SELECT id,tracking_id,state,intent_digest,token_id,native_operation_id,work_ref,agent_ref,action,box_uuid,incarnation,error_class,created_at,updated_at FROM operations WHERE layer=? AND actor_id=? AND key_digest=?", a.Layer, a.ActorID, keyHash).Scan(&found.ID, &found.TrackingID, &found.State, &priorHash, &priorToken, &found.NativeOperationID, &found.WorkRef, &found.AgentRef, &found.Action, &found.BoxUUID, &found.Incarnation, &found.ErrorClass, &found.CreatedAt, &found.UpdatedAt)
+	var priorIntent []byte
+	err = tx.QueryRowContext(ctx, "SELECT id,tracking_id,state,intent_digest,token_id,native_operation_id,work_ref,agent_ref,action,box_uuid,incarnation,error_class,created_at,updated_at,safe_intent FROM operations WHERE layer=? AND actor_id=? AND key_digest=?", a.Layer, a.ActorID, keyHash).Scan(&found.ID, &found.TrackingID, &found.State, &priorHash, &priorToken, &found.NativeOperationID, &found.WorkRef, &found.AgentRef, &found.Action, &found.BoxUUID, &found.Incarnation, &found.ErrorClass, &found.CreatedAt, &found.UpdatedAt, &priorIntent)
 	if err == nil {
 		// Omitted optional labels do not erase the original attribution.
 		// Explicitly contradicting a prior label always conflicts.
@@ -606,6 +613,7 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 		}
 		found.Duplicate = true
 		found.NextAction = nextAction(found.State, found.Action, found.ID)
+		decorateOperationResources(&found, priorIntent)
 		return found, tx.Commit()
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
@@ -690,7 +698,7 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 	// This is checked in the SAME transaction as per-Box/ACL admission locks.
 	// S4-B2 intentionally has NO implicit revoke/release on Box deletion.
 	if (a.Action == "box_delete" || a.Action == "box_stop" ||
-		a.Action == "box_start" || a.Action == "box_update" || a.Action == "box_rebuild" || a.Action == "snapshot_restore") &&
+		a.Action == "box_start" || a.Action == "box_restart" || a.Action == "box_update" || a.Action == "box_rebuild" || a.Action == "snapshot_restore") &&
 		a.BoxUUID != "" && a.Incarnation != "" {
 		var dependent int
 		err = tx.QueryRowContext(ctx,
@@ -825,7 +833,9 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 	if err = tx.Commit(); err != nil {
 		return Receipt{}, err
 	}
-	return Receipt{ID: id, TrackingID: tracking, State: initialState, WorkRef: a.WorkRef, AgentRef: a.AgentRef, Action: a.Action, BoxUUID: a.BoxUUID, Incarnation: a.Incarnation, CreatedAt: now, UpdatedAt: now, NextAction: nextAction(initialState, a.Action, id)}, nil
+	r := Receipt{ID: id, TrackingID: tracking, State: initialState, WorkRef: a.WorkRef, AgentRef: a.AgentRef, Action: a.Action, BoxUUID: a.BoxUUID, Incarnation: a.Incarnation, CreatedAt: now, UpdatedAt: now, NextAction: nextAction(initialState, a.Action, id)}
+	decorateOperationResources(&r, a.SafeIntent)
+	return r, nil
 }
 func (s *Store) Get(ctx context.Context, id string) (Receipt, error) {
 	var r Receipt

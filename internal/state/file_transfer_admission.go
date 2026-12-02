@@ -12,13 +12,16 @@ type TransferRef struct {
 	Path  string `json:"path"`
 }
 type TransferRequest struct {
-	Mode        string      `json:"mode"`
-	Source      TransferRef `json:"source,omitempty"`
-	Destination TransferRef `json:"destination,omitempty"`
-	TransferID  string      `json:"transfer_id,omitempty"`
-	Size        int64       `json:"size,omitempty"`
-	Offset      int64       `json:"offset,omitempty"`
-	SHA256      string      `json:"sha256,omitempty"`
+	Mode             string      `json:"mode"`
+	Source           TransferRef `json:"source,omitempty"`
+	Destination      TransferRef `json:"destination,omitempty"`
+	TransferID       string      `json:"transfer_id,omitempty"`
+	Size             int64       `json:"size,omitempty"`
+	Offset           int64       `json:"offset,omitempty"`
+	SHA256           string      `json:"sha256,omitempty"`
+	ChunkBytes       int64       `json:"chunk_bytes,omitempty"`
+	MaxRangeAttempts int64       `json:"max_range_attempts,omitempty"`
+	ArtifactID       string      `json:"artifact_id,omitempty"`
 }
 type transferOriginal struct {
 	Request     TransferRequest `json:"request"`
@@ -29,13 +32,32 @@ type transferOriginal struct {
 func validTransferRef(r TransferRef) bool {
 	return r.BoxID != "" && len(r.BoxID) <= 64 && len(r.Path) > 1 && len(r.Path) <= 512 && r.Path[0] == '/'
 }
+func (r TransferRequest) plan() (int64, int64) {
+	chunk, attempts := r.ChunkBytes, r.MaxRangeAttempts
+	if chunk == 0 {
+		chunk = TransferDefaultChunkBytes
+	}
+	if attempts == 0 {
+		attempts = TransferMaxAttempts
+	}
+	return chunk, attempts
+}
 func (r TransferRequest) valid() bool {
+	if r.Mode != "begin" && (r.ChunkBytes != 0 || r.MaxRangeAttempts != 0) {
+		return false
+	}
+	chunk, attempts := r.plan()
 	zero := TransferRef{}
+	if r.Mode != "from_artifact" && r.ArtifactID != "" {
+		return false
+	}
 	switch r.Mode {
+	case "from_artifact":
+		return validHexID(r.ArtifactID) && r.Source == zero && validTransferRef(r.Destination) && r.TransferID == "" && r.Size == 0 && r.Offset == 0 && r.SHA256 == ""
 	case "copy":
 		return validTransferRef(r.Source) && validTransferRef(r.Destination) && r.TransferID == "" && r.Size == 0 && r.Offset == 0 && r.SHA256 == ""
 	case "begin":
-		return r.Source == zero && validTransferRef(r.Destination) && r.TransferID == "" && r.Offset == 0 && r.Size >= 0 && r.Size <= TransferMaxBytes && validTransferHex(r.SHA256, 64) && (r.Size != 0 || r.SHA256 == hashTransferBytes(nil))
+		return r.Source == zero && validTransferRef(r.Destination) && r.TransferID == "" && r.Offset == 0 && r.Size >= 0 && r.Size <= TransferMaxBytes && validTransferPlan(r.Size, chunk, attempts) && validTransferHex(r.SHA256, 64) && (r.Size != 0 || r.SHA256 == hashTransferBytes(nil))
 	case "chunk":
 		return r.Source == zero && r.Destination == zero && validTransferHex(r.TransferID, 32) && r.Size > 0 && r.Size <= TransferChunkBytes && r.Offset >= 0 && r.Offset <= TransferMaxBytes-r.Size && validTransferHex(r.SHA256, 64)
 	case "commit", "abort":
@@ -57,6 +79,11 @@ func transferAdmission(a Admission, i transferOriginal) (Admission, error) {
 			return Admission{}, ErrInvalid
 		}
 		a.ResourceKeys = append(a.ResourceKeys, "box:"+i.Source.UUID, "box:"+i.Source.Name)
+	} else if i.Request.Mode == "from_artifact" {
+		if i.Destination.UUID != i.Request.Destination.BoxID {
+			return Admission{}, ErrInvalid
+		}
+		a.ResourceKeys = append(a.ResourceKeys, artifactClaim(i.Request.ArtifactID))
 	} else if i.Request.Mode == "begin" {
 		if i.Request.Destination.BoxID != i.Destination.UUID {
 			return Admission{}, ErrInvalid

@@ -38,7 +38,7 @@ A staging-file rename by itself only guarantees whole-file visibility, **not** c
 
 ## `box_file_transfer` (P4 candidate)
 
-Each call is a separate durable Operation with its own idempotency key. Copy takes source and destination objects (box_id, path), exclusive new regular file. Begin takes destination, size and lowercase full sha256; its operation ID is transfer_id. Chunk takes transfer_id, offset, content_base64 and chunk sha256. Commit/abort take transfer_id. Poll the original begin through operation_get.transfer_progress. Limits: 64 MiB/file, 64 KiB/chunk except final remainder, 256 MiB reserved, 16 unreleased stages, 4096 range attempts, one-hour expiry. Only contiguous verified prefix accepted. Exact same Layer/Box incarnation; another authorized Actor can continue with its own keys. Commit verifies whole digest. No overwrite, guest deletion, atomic visibility or native fsync guarantee. Ambiguous native result remains UNKNOWN; no silent replay. Startup reconciles interrupted ranges only after re-observing the verified prefix and exact pending bytes in the private stage. Copy and commit recheck the original Actor credential immediately before native exclusive open; revocation after dispatch cannot undo an effect. Progress reports optional bounded blocked_reason when no next range is available (including pending, unknown, expired, stale identity, exhausted attempts and awaiting commit). The verified prefix is durable ledger evidence, not a live file snapshot. The current wire chunk quantum remains 64 KiB; persisted plans must fit the attempt budget. Downloads use box_file_read. Fresh Schema 8 only.
+Each call is a separate durable Operation with its own idempotency key. Copy takes source and destination objects (box_id, path), exclusive new regular file. Begin takes destination, size and lowercase full sha256; its operation ID is transfer_id. Chunk takes transfer_id, offset, content_base64 and chunk sha256. Commit/abort take transfer_id. Poll the original begin through operation_get.transfer_progress. Limits: 128 MiB/file, up to 1 MiB/chunk except final remainder, 256 MiB reserved, 16 unreleased stages, 4096 range attempts, one-hour expiry. Only contiguous verified prefix accepted. Exact same Layer/Box incarnation; another authorized Actor can continue with its own keys. Commit verifies whole digest. No overwrite, guest deletion, atomic visibility or native fsync guarantee. Ambiguous native result remains UNKNOWN; no silent replay. Startup reconciles interrupted ranges only after re-observing the verified prefix and exact pending bytes in the private stage. Copy and commit recheck the original Actor credential immediately before native exclusive open; revocation after dispatch cannot undo an effect. Progress reports optional bounded blocked_reason when no next range is available (including pending, unknown, expired, stale identity, exhausted attempts and awaiting commit). The verified prefix is durable ledger evidence, not a live file snapshot. The default wire chunk quantum remains 64 KiB; C4/C9 begin may negotiate a quantum of 1..1048576 bytes and attempt budget. The 64 KiB default is retained for historical plans and omitted inputs. Bulk guest-file sessions are bounded at two minutes; other file sessions keep the 30-second limit. Persisted plans must fit the attempt budget. Downloads use box_file_read. Fresh Schema 8 only.
 
 ## `box_activity_get`
 
@@ -106,7 +106,7 @@ Verify the whole Agent create/read/file/async recovery/fix/retest cycle, file ra
 
 ## MCP-native file Resources (P2)
 
-The static template `boxweave://boxes/{box_id}/{incarnation}/fs/{+path}` exposes bounded regular-file reads, not a private inventory. Modern protocol file list/read replies may include typed ResourceLinks while preserving JSON text and structured content. Follow canonical percent-encoded links; exact owned UUID, incarnation, active credential, and lifecycle/native state are revalidated for each read. A link is not authority or a snapshot. Whole-file reads are limited to 64 KiB raw / 512 KiB encoded result; text or base64 blob, no partial success. For larger files or Tools-only clients use existing `box_file_read` pages. Responses are private, no-store, zero TTL; no streaming, subscriptions, extra Tools or existing-file editing is introduced. See [P2 scope and evidence](../development/NATIVE_FILESYSTEM_P2.md).
+The static template `boxweave://boxes/{box_id}/{incarnation}/fs/{+path}` exposes bounded regular-file reads, not a private inventory. Modern protocol file list/search replies may include typed ResourceLinks. Direct box_file_read replies contain the requested inline JSON text and structured content; set include_resource_links=true to additionally advertise typed ResourceLinks (including batch reads). Links advertise a separate whole-file retrieval, not the requested page or digest. Client authorization/approval for separately retrieving or materializing a Resource is unchanged. Follow canonical percent-encoded links; exact owned UUID, incarnation, active credential, and lifecycle/native state are revalidated for each read. A link is not authority or a snapshot. Whole-file reads are limited to 64 KiB raw / 512 KiB encoded result; text or base64 blob, no partial success. For larger files or Tools-only clients use existing `box_file_read` pages. Responses are private, no-store, zero TTL; no streaming, subscriptions, extra Tools or existing-file editing is introduced. See [P2 scope and evidence](../development/NATIVE_FILESYSTEM_P2.md).
 
 ## P3 browse/search and new targets
 
@@ -124,11 +124,40 @@ Strict list/stat/tree/batch_stat and filename/literal text/RE2 search report bou
 - box_create(image_id=...) is mutually exclusive with image. box_clone(source_box_id, name, resource overrides, start, internet, idempotency_key) copies root data, not source native config or grants. Internet defaults false. The clone's original action is box_create; its operation ID also identifies its retained private intermediate image. Guest identity and nested credentials are copied as data, not rewritten. No attached volumes or snapshots are duplicated.
 - box_rebuild(box_id, image=local:alias or image_id, idempotency_key) replaces root data of a stopped exact Box without changing UUID, pins or current policy. No automatic snapshot deletion, start or product rollback. Old readiness and execution evidence is historical. Preserve UNKNOWN if the exact effect cannot be proved.
 
-Owned aliases are controller-local metadata: image_apply(action=alias, image_id, alias, idempotency_key) atomically sets a unique alias (empty clears); image_list(mode=detail, alias=...) resolves it. Native effects select immutable image_id. Alias mutations have no native receipt. P4 adds artifact import and snapshot-source selection (see below). Ordinary catalog selection for Box creation is supported; catalog/cache acquisition into the owned image inventory is not implemented. Installed P2 acceptance passed on product source 31c6760cd31fa803dad36e7b9778e8905c4f314f (N2 job 142041924110). See the development plan for exact scope and remaining P4 variants.
+Owned aliases are controller-local metadata: image_apply(action=alias, image_id, alias, idempotency_key) atomically sets a unique alias (empty clears); image_list(mode=detail, alias=...) resolves it. Native effects select immutable image_id. Alias mutations have no native receipt. P4 adds artifact import and snapshot-source selection (see below). Ordinary catalog selection for Box creation is supported; C5 also supports explicit pinned catalog promotion into an independent private image (not adoption of the original). Installed P2 acceptance passed on product source 31c6760cd31fa803dad36e7b9778e8905c4f314f (N2 job 142041924110). See the development plan for exact scope and remaining P4 variants.
 
 ### Independent filesystem volumes (P3)
 
-volume_list(mode=list/detail/attachments/usage, volume_id or cursor/limit) projects independently owned resources from durable originals and verifies exact native volume identity and attachment. volume_apply(action=create/copy/resize/attach/detach/delete) uses the canonical original ID as new volume ID, a unique label name, native selected pool, and controller-derived device/name. Create defaults to 1 GiB; resize grows only. Copy preserves detached filesystem contents and configured size with a fresh identity, excludes snapshots. Attach uses a guest mount path, no host source; single writable attachment at a time, native supported hotplug or stopped attach. Detach preserves data. Copy/resize/delete require detached; deletion refuses snapshots. Box deletion retains independently attached volume. Sync create/resize/delete acknowledge the native synchronous response and verify poststate, without inventing native IDs. Async copy and attachment retain actual native IDs. Report native usage availability separately from configured size; configured quota is not proof of enforcement. UNKNOWN retains the original claim. Installed native lifecycle acceptance passed at product source 1231bf6d6ec8ff3e1800f99e131980f007571772 (N2 job 142071020743); source-level original recovery tests passed, dedicated installed fault injection remains unproven.
+volume_list(mode=list/detail/attachments/usage, volume_id or cursor/limit) projects independently owned resources from durable originals and verifies exact native volume identity and attachment. volume_apply(action=create/copy/resize/attach/detach/delete) uses the canonical original ID as new volume ID, a unique label name, native selected pool, and controller-derived device/name. Create defaults to 1 GiB; resize grows only. Copy preserves detached filesystem contents and configured size with a fresh identity, excludes snapshots. Attach uses a guest mount path, no host source; one attachment at a time, native supported hotplug or stopped attach. Optional `readonly=true` is verified against the native disk device and recorded in the original and attachment view; omitted or false keeps the writable default. Detach preserves data. Copy/resize/delete require detached; deletion refuses snapshots. Box deletion retains independently attached volume. Sync create/resize/delete acknowledge the native synchronous response and verify poststate, without inventing native IDs. Async copy and attachment retain actual native IDs. Report native usage availability separately from configured size; configured quota is not proof of enforcement. UNKNOWN retains the original claim. Installed native lifecycle acceptance passed at product source 1231bf6d6ec8ff3e1800f99e131980f007571772 (N2 job 142071020743); source-level original recovery tests passed, dedicated installed fault injection remains unproven.
+
+### Explicit lifecycle and Volume composition (C6)
+
+Use the existing create, clone or import entry point with `start=false` and
+`boot.autostart=false`, then wait for its original to succeed before attaching
+owned volumes. Poll each original via `operation_get`, start the Box only
+after its required attachments settle, and use `box_wait_ready` for fresh
+readiness. If needed, set the final autostart choice separately with
+`box_update` after attachments. Each effect has an independent idempotency
+key and receipt; a later failure leaves the earlier successful resource
+available. There is no implicit rollback or single-request initialization.
+
+`box_start(mode=restart)` is a separate durable `box_restart` action for an
+already running owned Box. Success requires the exact successful native
+restart task as well as the verified Running state and lifecycle pins.
+Original recovery does not reissue the restart. Readiness does not carry
+over from the previous boot.
+
+`volume_apply` supports `snapshot_create` (exact detached `volume_id`),
+`snapshot_restore` and `snapshot_delete` (exact detached `volume_id` and
+managed `snapshot_id`). Restore replaces detached volume data. It refuses a
+non-latest or same-time ambiguous target or a configuration that could prune siblings. Effective Volume-over-pool zfs.remove_snapshots, linstor.remove_snapshots and truenas.remove_snapshots must be false or empty; qcow2 restore is refused. These checks do not alter native configuration. Incus
+returns a synchronous restore acknowledgement and no async operation ID.
+Create and delete keep native async receipts and verify detached parent and
+snapshot poststate. `volume_list(mode=snapshots, volume_id=..., cursor=..., limit=...)`
+lists managed snapshots only. Use `operation_list(resource_type=volume_snapshot,
+resource_id=...)` to navigate related originals. Volume copy still excludes
+snapshot history. Missing or replaced native snapshot identity is not
+adopted. There is no implicit snapshot deletion on volume delete.
 
 ### Root snapshots, backups, import and independent artifacts (P4)
 
@@ -136,8 +165,8 @@ volume_list(mode=list/detail/attachments/usage, volume_id or cursor/limit) proje
 - `box_backup_apply(action=create/export/delete, box_id, backup_id, name, expires_at)`: create a portable gzip root-only instance backup; successful create original is backup_id. Export produces an independent sealed artifact whose ID is the export original; it survives backup and source deletion. No source snapshots or independent volume data. `box_get(view=backups)` lists managed children as above. Native snapshot/backup mutations retain native receipts; export is a verified synchronous stream, not a fabricated native operation ID.
 - `artifact_apply(action=begin/chunk/commit/abort/delete)`: begin declares kind (instance_backup or image), size in bytes and full lowercase SHA-256; the original ID is artifact_id. Chunk takes artifact_id, exact next offset, size, SHA-256 and canonical content_base64. Commit verifies complete digest; abort removes open staging; delete removes sealed bytes. Every mutation requires an idempotency key. Seal is not native archive-format validation. Limits: 2 GiB per artifact, 8 GiB reserved per layer, 16 objects, 8192 ranges, 1 MiB per upload chunk. Controller accounting is not physical quota enforcement.
 - `artifact_read(mode=list/detail/read, artifact_id, cursor, limit, offset, length)`: list is paginated; detail reports size, verified prefix, digest, state and available export lineage. Only sealed artifacts expose bytes. Read pages default to and are capped at 128 KiB raw; range includes offset, next_offset, eof, SHA-256 and inline content_base64. No MCP file attachment or guest-file path. Limits are returned explicitly.
-- `box_import(artifact_id, ...box_create settings)` accepts a sealed portable gzip instance_backup, projects only validated rootfs to a private image, then uses scoped create. It does not replay source native configuration, devices, permissions, snapshots or independent volumes. New UUID/network identity, Internet false by default; intermediate owned image remains under the original operation_id. Shifted native backup header owners are normalized only with validated consistent maps and complete owner coverage; no source idmap is applied to target.
-- `image_apply(action=import, artifact_id)` accepts sealed portable instance_backup or unified gzip image (metadata.yaml/rootfs, no templates); owned image survives artifact deletion. `image_apply(action=publish, source_box_id, snapshot_id)` and `box_clone(source_box_id, snapshot_id, ...)` optionally select an exact owned snapshot. No catalog adoption, arbitrary host path or inherited peer grants. Preserve UNKNOWN originals; no blind replay.
+- `box_import(artifact_id, ...box_create settings)` accepts a sealed portable gzip instance_backup or an eligible image artifact as described in C5, projects only validated root data to a private image, then uses scoped create. It does not replay source native configuration, devices, permissions, snapshots or independent volumes. New UUID/network identity, Internet false by default; intermediate owned image remains under the original operation_id. Shifted native backup header owners are normalized only with validated consistent maps and complete owner coverage; no source idmap is applied to target.
+- `image_apply(action=import, artifact_id)` accepts sealed portable instance_backup, unified gzip image (metadata.yaml/rootfs, safe ordinary templates checked and ignored), or verified controller-produced split image as described in C5; owned image survives artifact deletion. `image_apply(action=publish, source_box_id, snapshot_id)` and `box_clone(source_box_id, snapshot_id, ...)` optionally select an exact owned snapshot. No adoption of the original catalog image, arbitrary host path or inherited peer grants. Preserve UNKNOWN originals; no blind replay.
 
 Exact P4 product source ebc9cad16462bc22d01ab49314d13885cabcd78a passed N2 installed native and independent nested authenticated MCP import witnesses, including root and non-root file ownership. See [integrated development evidence](../development/V1_ENVIRONMENT_VOLUME_OBSERVABILITY_PLAN.md). Installed discovery has 37 Tools; Schema 8 remains unchanged.
 \n
@@ -148,3 +177,168 @@ Exec accepts 1..64 nonempty arguments, at most 64 KiB UTF-8 bytes per argument a
 operation_output_get and box_log_read accept optional format=text or base64. Omission preserves the original base64 wire contract. Text is emitted only for an exact valid UTF-8 byte page (including empty text); invalid or split UTF-8 returns base64 with format_fallback=PAGE_NOT_VALID_UTF8. Offsets, EOF/ended, availability and retention remain byte-based. Format does not apply to log-name listing.
 
 Successful original creation receipts expose explicit box_id, image_id, volume_id, snapshot_id, backup_id or artifact_id as applicable. They identify the historical created resource, not proof of current existence or readiness. Non-successful originals and non-creation actions do not synthesize IDs. The durable operation_id, action, existing box_uuid, ledger and authorization are unchanged. For clone/import, the new Box ID is explicit and the documented intermediate image retains the original Operation ID. No extra Tool or SQLite schema change.
+
+### SDK metadata and resource controls (C1)
+
+- `box_create`, `box_clone`, `box_import`, and `box_update` accept optional `description` (at most 512 UTF-8 bytes; empty clears on update). Shared resource settings: `limits.cpu.allowance_percent` (1–100), `limits.cpu.priority` (0–10), `limits.processes` (positive), `limits.memory.enforce` (`hard` or `soft`), `limits.memory.swap` (boolean), `boot.autostart.delay` and `boot.autostart.priority` (nonnegative). Omission preserves the existing behavior; explicit zero/false where valid is not omission. Observed native settings are configuration, not proof of enforced performance.
+- `box_stop` accepts optional `timeout_seconds` (1–600, default 30), recorded in the original intent. This is a graceful shutdown timeout, not the overall Operation deadline. No new force mode.
+- `image_apply` publish accepts `description`, `expires_at` (RFC3339 whole seconds), and `compression_algorithm` (`gzip` or omitted native default). Compression requires the native extension. Metadata is verified against the owned image; compression selection is a request, not a returned proof of archive encoding. Import/upload format changes are outside C1.
+- `volume_apply` create/copy accepts `description` (at most 512 UTF-8 bytes); omission preserves previous native defaults. Explicit empty is valid. Readback must match before ownership is recorded.
+- Box reads expose observed description, architecture, native status code and known timestamps. Image and volume reads expose verified native metadata; snapshot/backup children expose observed expiry and available native flags, and snapshot size only when supported. Unavailable native values are omitted, not invented. Host status reports selected optional extensions without treating them as readiness gates. Metrics include selected OS information when native state provides it.
+- The existing 37 MCP tools and ledger schema are unchanged. Box create/update use the existing 65536-byte durable encoded-intent limit; unrelated action limits remain unchanged. Existing omitted fields retain their historical canonical JSON.
+
+C1 native permission detail: explicit memory swap (including false) requires the existing restricted Project low-level permission on Incus 7.5+. Autostart delay requires that permission on Incus 7.7+; 7.5/7.6 allow it under the ordinary restricted policy. The controller checks before native create/update and before clone/import image publication. A denied option is a typed pre-dispatch PROJECT_LOWLEVEL_DENIED; no Project permission is changed.
+
+### Operation navigation and output (C2)
+
+- Historical operation reads expose typed `resources` with source, target, affected or created roles when supported by the recorded action and intent. Created IDs require a successful original. References are historical, not current availability or authorization. Exact file references include the Box incarnation and path; canonical resource URIs do not grant access.
+- `operation_list` accepts optional `box_id` and the pair `resource_type` / `resource_id`; these narrow the authorized historical query and compose with existing filters and opaque cursors. Resource types: box, image, snapshot, backup, volume, volume_snapshot, artifact, transfer, forward. Decimal-string `created_at_ns` and `updated_at_ns` preserve nanosecond precision on historical reads.
+- `operation_get` accepts one `operation_id` or up to 16 distinct `operation_ids`. Optional `sections` selects receipt, diagnostic, recovery, readiness and transfer; omission retains the original full view. Batch items retain request order and distinguish found from not-found-or-not-authorized; no cross-layer disclosure. Exec read navigation specifies `stream=both`.
+- `operation_output_get` accepts `stream=both` with independent `stdout_offset` and `stderr_offset`; limit is per stream (maximum 65536 bytes). The result includes separate pages in `streams`. Single-stream requests retain their existing result shape. `tail=true` is mutually exclusive with nonzero offset / independent offsets and reports the verified whole stream or explicitly bounded prefix, never assumes the archived prefix is the true end. Live vs archive source, byte offsets, fallback encoding, truncation and guest exit remain distinct.
+
+## C3 selectable observations and scoped batch lists (PR #208)
+
+The 37-tool catalog and default response shapes remain unchanged.
+
+- `box_get(include=[...], section_limit?, section_cursors?)` selects distinct sections: metrics, snapshots, backups, volumes, peers, forwards, operations, readiness. Include is mutually exclusive with detail, view and legacy cursor/limit. Each section reports source, coverage and observation time; list sections have an independent cursor (default 10, max 20). A next_cursor is a continuation, not evidence of completeness; PARTIAL, UNAVAILABLE and UNSUPPORTED are explicit. The result is not an atomic multi-source snapshot.
+- Metrics are native point observations; stopped metrics remain partial. Snapshot/backup children use managed ledger IDs and exact native names/creation times. Volume observations independently verify owned volume identity and attachment; only attached volumes are selected before pagination. Peer directions are current ledger claims, not live ACL/packet proof. Forward native_verified is exact local/expanded proxy-device evidence, not connectivity. Operation pages preserve the C2 scoped cursor. Readiness combines the native guest-ready signal and most recent historical readiness original, not an implicit new readiness probe.
+- `box_list(name?, status?, box_ids?, metrics?, limit?, cursor?)` defaults to 20 records and permits up to 100 per page. Exact name filters the owned ledger before pagination. Status filters an observed bounded ledger page; even an empty matching page can carry a continuation. Explicit box_ids accepts up to 16 distinct UUIDs in input order, incompatible with name/status/limit/cursor. Opt-in items expose OBSERVED, NOT_FOUND_OR_NOT_OWNED or UNAVAILABLE/UNSUPPORTED, with per-item sample and metrics coverage. Missing metrics alone do not establish a missing instance. The legacy boxes array includes only independently observed matching Boxes. One scoped SDK session is reused per request, not globally cached.
+- `volume_list(mode=list,box_id=...)` filters verified owned attachments before pagination. The selector requires an exact owned Box; other volume modes reject box_id. Existing volume identity/UsedBy checks remain separate from the Box observation.
+
+Authorization, exact resource identity and final token recheck remain required.
+No change to mutation admission, fresh dispatch/verification or schema 8.
+
+## C4 file and Artifact composition (PR #208)
+
+Exclusive regular-file create (including batch items) accepts either
+content_text or content_base64, not both. Omission or empty content creates
+an empty file. Optional permissions is an integer 0..511, verified after
+handle chmod; no special permission bits. Same decoded bytes and permissions
+produce the same durable intent.
+
+Search accepts up to 16 include/exclude relative-path globs each, type
+(file/directory/symlink/special), and min_size/max_size byte bounds. It
+filters before reading content; skipped_entries and partial coverage are
+explicit. File hits include canonical uri. Byte read mode accepts format
+text/base64; invalid or split UTF-8 preserves exact bytes with fallback_reason.
+
+artifact_apply action=from_file takes source_box_id and source_path and seals
+a file-kind artifact (0..128 MiB). box_file_transfer mode=from_artifact takes
+artifact_id and destination (box_id,path); only sealed file kind is eligible.
+No base64 relay, overwrite or archive-kind promotion. Original receipts link
+the resource IDs. Artifacts survive source deletion.
+
+File and archive begin accept optional chunk_bytes and max_range_attempts,
+bounded by their respective maxima (file max 1 MiB; archive max unchanged). Archive range length may be shorter than
+its negotiated maximum; file ranges use the pinned quantum except final
+remainder. Progress exposes pending range, final original, verified prefix
+and remaining attempts; file progress also reports remaining_ranges. Exact private-stage range recovery is readback
+based; ambiguous ranges remain UNKNOWN. See
+[installed C4 evidence](../development/MCP_CAPABILITY_COMPOSITION_C4.md).
+
+## C5 Image conversion (PR #208)
+
+- image_apply action=promote takes catalog_alias and the exact full
+  source_fingerprint from image_list(mode=catalog). It creates an
+  independent private Image, not an alias or adoption of the original.
+  The publication marker is a fresh Operation ID. Expired or changed
+  catalog sources are refused; duplicate original keys do not republish.
+- image_apply action=export takes image_id. The original produces a
+  sealed kind=image Artifact with source_image_id, source_fingerprint,
+  format and independent sha256. Source deletion does not delete it.
+  The controller bounds aggregate native download and Artifact size to
+  2 GiB, checks the native digest, and seals only synced verified bytes.
+- Unified gzip exports retain exact native bytes. Native split SquashFS
+  exports use incus_split_squashfs_v1: 40-byte header (8 bytes BWISPL1
+  plus LF, two big-endian uint64 lengths, 16-byte NUL-padded canonical
+  architecture), then metadata archive bytes and SquashFS root bytes.
+  Source fingerprint hashes the two original native parts; Artifact SHA
+  also covers the header. Only verified controller-produced split
+  exports are eligible for split import; arbitrary uploaded split
+  envelopes are not supported. Native rootfs data is passed to Incus,
+  never extracted into the controller's filesystem.
+- image_apply import and box_import accept sealed image or root-only
+  instance_backup Artifacts. box_create also accepts artifact_id,
+  mutually exclusive with image/image_id. The existing scoped-create
+  workflow verifies the private intermediate Image and its source
+  claim. The intermediate Image remains under the create original ID.
+  Normal unified archive templates are checked for safe ordinary
+  entries but ignored; fresh metadata is generated, not copied or
+  executed. Template-driven guest behavior is not reproduced.
+  Independent attached Volume contents are not included.
+
+The existing 37 Tools and Schema 8 remain unchanged.
+
+See [C7 integrated acceptance](../development/MCP_CAPABILITY_COMPOSITION_C7.md) for exact-revision source, installed MCP and CI evidence, including remaining conditional native coverage.
+
+## C10 — Managed volume and snapshot metadata
+
+The existing catalog remains 37 Tools. `volume_apply(action=update)` changes
+the description of an exact detached owned Volume; description is required,
+and an explicit empty string clears it. The configuration and identity are
+preserved. `volume_apply(action=snapshot_create)` accepts an optional future
+`expires_at`. `volume_apply(action=snapshot_update)` takes the exact
+`volume_id` and `snapshot_id` with at least one of description or expires_at.
+Omission preserves that field; an explicit empty description clears it.
+Expiry accepts an RFC3339 timestamp at whole-second precision, normalized
+to UTC; the requested expiry must be in the future when dispatched.
+There is no implicit expiry removal. Applicable Incus snapshot extensions
+and existing restricted Project capability checks remain required.
+
+Volume snapshot listings expose optional observed description, expiry and
+configured size, not guessed values or physical usage. Metadata updates
+use a synchronous native ACK and independently compare an expected-state
+digest recorded before ETag-conditioned dispatch. Recovery requires both
+that original ACK and exact identity/poststate, with no replay. Existing
+Volume snapshot restore/copy/attachment semantics are unchanged.
+
+`box_snapshot_apply(action=update)` accepts the exact owned Box and snapshot
+ID and a future whole-second RFC3339 expires_at. This changes expiry only
+via Incus snapshot_expiry and verifies native terminal success, exact
+snapshot creation identity and observed expiry. requested_expires_at on
+the original snapshot remains the immutable create request, not the latest
+observed expiry. Uncertain archive updates retain their original claims and
+the existing archive recovery boundary. Operation resource relations include
+the updated Volume or snapshot and its parent.
+
+## C11 same-call fields and request-local observations (PR #208)
+
+Mutation admission and exact original replay expose decimal-string
+created_at_ns/updated_at_ns and authorized historical resource relationships
+when available from existing durable intent. Created resources require
+verified original completion; historical references are not ownership
+or availability evidence. Original numeric timestamps remain for compatibility.
+
+Typed instance options add boot.stop.priority (0..1000) and
+boot.host_shutdown_timeout (1..600 seconds) to create/update/clone/import.
+Omission preserves defaults/current values; explicit zero priority is valid.
+The host shutdown timeout is distinct from box_stop timeout. Incus 7.7+
+requires existing Project lowlevel permission for host shutdown timeout
+and autostart delay; the controller never expands that permission.
+box_clone does not accept artifact_id; box_create/box_import are the archive routes.
+
+Existing native observations also expose Box type/ephemeral/stateful,
+Image public/auto_update/cached, Snapshot architecture/last_used_at/ephemeral,
+and Volume type/configured_size_bytes/attachment_state where verified.
+Configured size is not used capacity. False values remain explicit; absent
+native timestamps/metadata are not manufactured.
+
+Request-local native sessions share already verified Project/Server data
+for scoped observations. Image and Volume lists retain per-resource identity
+and volume attachment verification. Volume snapshot batches verify the parent
+before and after child observations. Matching InstanceFull archive/forward
+data may be projected at the same point; absent full data retains direct
+observation paths. Copy completion shares the exact terminal target
+observation and only performs a corrective description PUT when needed,
+using ETag and an independent post-write read. Snapshot expiry is verified
+from the existing completion poststate. No observation is reused across
+mutation dispatch phases or separate requests.
+
+operation_output_get shares scoped transport for native stdout/stderr reads,
+keeping per-stream retention, raw byte offsets, limit, encoding, tail scope,
+availability and archive fallback. Native bytes require an exact final Box
+identity and authorized ledger check before response. port_forward_list
+groups confirmed claims by owned Box incarnation and retains two exact
+instance observations and exact local/expanded device comparison.
+Native_verified remains configuration evidence, not packet proof.
+Final token recheck remains independent. No Tool count or Schema 8 change.

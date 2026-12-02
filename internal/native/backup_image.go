@@ -14,6 +14,7 @@ import (
 
 	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/shared/api"
+	"github.com/lxc/incus/v7/shared/osarch"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -124,6 +125,7 @@ func scanPortableRootPass(ctx context.Context, input io.ReadSeeker, output *tar.
 	tr := tar.NewReader(limited)
 	seen := map[string]byte{}
 	links := map[string]string{}
+	templates := map[string]byte{}
 	var indexSeen, configSeen, rootSeen bool
 	var indexArch, configArch, indexMap, configMap string
 	var rootUID, rootGID int
@@ -158,7 +160,14 @@ func scanPortableRootPass(ctx context.Context, input io.ReadSeeker, output *tar.
 			if yaml.Unmarshal(raw, &m) != nil {
 				return result, archiveFormatError("ARCHIVE_IMAGE_METADATA")
 			}
-			indexArch = m.Architecture
+			id, err := osarch.ArchitectureID(m.Architecture)
+			if err != nil {
+				return result, archiveFormatError("ARCHIVE_ARCHITECTURE")
+			}
+			indexArch, err = osarch.ArchitectureName(id)
+			if err != nil {
+				return result, archiveFormatError("ARCHIVE_ARCHITECTURE")
+			}
 			indexSeen = true
 			continue
 		}
@@ -200,6 +209,13 @@ func scanPortableRootPass(ctx context.Context, input io.ReadSeeker, output *tar.
 				configArch = cfg.Container.Architecture
 				configMap = cfg.Container.Config.LastState
 			}
+			continue
+		}
+		if kind == "image" && (n == "templates" || strings.HasPrefix(n, "templates/")) {
+			if _, exists := templates[n]; exists || h.Linkname != "" || (h.Typeflag == tar.TypeDir && h.Size != 0) || (n == "templates" && h.Typeflag != tar.TypeDir) || (n != "templates" && h.Typeflag != tar.TypeDir && h.Typeflag != tar.TypeReg) {
+				return result, archiveFormatError("ARCHIVE_LAYOUT")
+			}
+			templates[n] = h.Typeflag
 			continue
 		}
 		if n != rootPrefix && !strings.HasPrefix(n, rootPrefix+"/") {
@@ -285,6 +301,13 @@ func scanPortableRootPass(ctx context.Context, input io.ReadSeeker, output *tar.
 				if n, e := io.Copy(output, tr); e != nil || n != h.Size {
 					return result, archiveFormatError("ARCHIVE_CONTENT")
 				}
+			}
+		}
+	}
+	for name := range templates {
+		for parent := path.Dir(name); parent != "."; parent = path.Dir(parent) {
+			if typ, ok := templates[parent]; ok && typ != tar.TypeDir {
+				return result, archiveFormatError("ARCHIVE_LAYOUT")
 			}
 		}
 	}

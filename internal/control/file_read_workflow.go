@@ -15,6 +15,7 @@ import (
 // A batch item is one bounded single-file read. No recursive batches or
 // mutation/preview payloads are admitted by its closed mode schema.
 type fileReadItem struct {
+	Format     string `json:"format,omitempty"`
 	Mode       string `json:"mode"`
 	BoxID      string `json:"box_id,omitempty"`
 	Path       string `json:"path,omitempty"`
@@ -28,7 +29,7 @@ type fileReadItem struct {
 }
 
 func (in fileReadInput) single() fileReadItem {
-	return fileReadItem{Mode: in.Mode, BoxID: in.BoxID, Path: in.Path, URI: in.URI, Offset: in.Offset, Length: in.Length, FirstLine: in.FirstLine, StartLine: in.StartLine, LineCount: in.LineCount, ByteBudget: in.ByteBudget}
+	return fileReadItem{Mode: in.Mode, Format: in.Format, BoxID: in.BoxID, Path: in.Path, URI: in.URI, Offset: in.Offset, Length: in.Length, FirstLine: in.FirstLine, StartLine: in.StartLine, LineCount: in.LineCount, ByteBudget: in.ByteBudget}
 }
 
 func (in fileReadItem) reference() (fileResourceRef, error) {
@@ -49,6 +50,9 @@ func (in fileReadItem) reference() (fileResourceRef, error) {
 }
 
 func (in fileReadItem) valid() bool {
+	if in.Format != "" && (in.Mode != "bytes" || (in.Format != "text" && in.Format != "base64")) {
+		return false
+	}
 	if in.Offset < 0 || in.Offset > 1<<30 || in.Length < 0 || in.Length > native.MaxGuestFileBytes ||
 		in.StartLine < 0 || in.StartLine > native.MaxGuestScanBytes || in.FirstLine < 0 || in.FirstLine > native.MaxGuestScanBytes ||
 		in.FirstLine > 0 && in.StartLine > 0 || in.LineCount < 0 || in.LineCount > readWindowMaxLines || in.ByteBudget < 0 || in.ByteBudget > native.MaxGuestScanBytes {
@@ -124,7 +128,7 @@ func (s *Service) readFileWorkflow(ctx context.Context, req *mcp.CallToolRequest
 		return nil, nil, state.ErrInvalid
 	}
 	if in.Mode == "batch" && len(in.Items) > 0 {
-		return s.readFileItems(ctx, req, p, in.Items)
+		return s.readFileItems(ctx, req, p, in.Items, in.IncludeResourceLinks)
 	}
 	ref := fileResourceRef{boxID: in.BoxID, path: in.Path}
 	if in.Mode != "batch" && in.Mode != "batch_read" && in.Mode != "preview" {
@@ -223,7 +227,7 @@ func (s *Service) readFileWorkflow(ctx context.Context, req *mcp.CallToolRequest
 	if err = q.verify(verifyCtx); err != nil {
 		return nil, nil, err
 	}
-	return workflowReply(verifyCtx, s, req, p, out, links)
+	return workflowReply(verifyCtx, s, req, p, out, fileReadResourceLinks(in.IncludeResourceLinks, links))
 }
 
 // previewReadPage requires one complete observation; no partially read file

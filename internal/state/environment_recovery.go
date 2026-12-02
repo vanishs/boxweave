@@ -9,12 +9,12 @@ import (
 )
 
 type EnvironmentRecoveryEvidence struct {
-	ImageID, Fingerprint, Policy, CatalogAlias string
+	ImageID, Fingerprint, Policy, CatalogAlias, SourceFingerprint string
 }
 
 func IsEnvironmentRecoveryAction(action string) bool {
 	switch action {
-	case "image_publish", "image_import", "image_delete", "box_rebuild":
+	case "image_publish", "image_import", "image_promote", "image_delete", "box_rebuild":
 		return true
 	}
 	return false
@@ -23,8 +23,10 @@ func IsEnvironmentRecoveryAction(action string) bool {
 func readEnvironmentRecoveryEvidence(ctx context.Context, q credentialRowQuery, t RecoveryTarget) (EnvironmentRecoveryEvidence, error) {
 	var out EnvironmentRecoveryEvidence
 	var in struct {
-		ImageID string `json:"image_id"`
-		Image   string `json:"image"`
+		ImageID           string `json:"image_id"`
+		CatalogAlias      string `json:"catalog_alias"`
+		SourceFingerprint string `json:"source_fingerprint"`
+		Image             string `json:"image"`
 	}
 	if json.Unmarshal([]byte(t.SafeIntent), &in) != nil {
 		return out, nil
@@ -32,6 +34,11 @@ func readEnvironmentRecoveryEvidence(ctx context.Context, q credentialRowQuery, 
 	switch t.Action {
 	case "image_publish", "image_import":
 		out.ImageID = t.ID
+	case "image_promote":
+		if !validPromotionSource(in.CatalogAlias, in.SourceFingerprint) {
+			return out, nil
+		}
+		out.ImageID, out.CatalogAlias, out.SourceFingerprint = t.ID, in.CatalogAlias, in.SourceFingerprint
 	case "image_delete", "box_rebuild":
 		if in.ImageID != "" {
 			image, err := readOwnedImage(ctx, q, t.Layer, in.ImageID)
@@ -77,6 +84,15 @@ func finishEnvironmentRecoveryTx(ctx context.Context, tx *sql.Tx, t RecoveryTarg
 		if err := admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o JOIN operation_resource_claims c ON c.operation_id=o.id WHERE o.layer=? AND o.id<>? AND c.resource_key=? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')`, t.Layer, t.ID, t.Resource); err != nil {
 			return err
 		}
+	} else if t.Action == "image_promote" {
+		e := t.Environment
+		if t.UUID != "" || t.Incarnation != "" || e.ImageID != t.ID || !validPromotionSource(e.CatalogAlias, e.SourceFingerprint) || t.Resource != catalogImageClaim(e.SourceFingerprint) || p.Environment.ImageID != e.ImageID || p.Environment.CatalogAlias != e.CatalogAlias || p.Environment.SourceFingerprint != e.SourceFingerprint || p.Environment.Fingerprint == e.SourceFingerprint || p.Environment.Policy != "" {
+			return ErrResourceLocked
+		}
+		if err := admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o JOIN operation_resource_claims c ON c.operation_id=o.id WHERE o.layer=? AND o.id<>? AND c.resource_key=? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')`, t.Layer, t.ID, t.Resource); err != nil {
+			return err
+		}
+		detail = imageEvidencePrefix + t.NativeID + ":" + p.Environment.Fingerprint
 	} else if t.Action == "image_import" {
 		var in struct {
 			ArtifactID string `json:"import_artifact_id"`

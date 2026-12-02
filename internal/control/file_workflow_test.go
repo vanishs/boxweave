@@ -46,6 +46,10 @@ func TestP3WorkflowSchemaClosedModes(t *testing.T) {
 		{"box_file_read", map[string]any{"box_id": u, "path": "/tmp/x", "length": 0}, true},
 		{"box_file_read", map[string]any{"mode": "bytes", "box_id": u, "path": "/tmp/x", "offset": 0}, true},
 		{"box_file_read", map[string]any{"mode": "text", "box_id": u, "path": "/tmp/x"}, true},
+		{"box_file_read", map[string]any{"mode": "text", "box_id": u, "path": "/tmp/x", "include_resource_links": true}, true},
+		{"box_file_read", map[string]any{"box_id": u, "path": "/tmp/x", "include_resource_links": false}, true},
+		{"box_file_read", map[string]any{"mode": "batch", "items": []any{map[string]any{"mode": "text", "uri": uri, "include_resource_links": true}}}, false},
+		{"box_file_read", map[string]any{"mode": "digest", "uri": uri, "include_resource_links": "true"}, false},
 		{"box_file_read", map[string]any{"mode": "text", "uri": uri}, true},
 		{"box_file_read", map[string]any{"mode": "lines", "uri": uri, "first_line": 2, "line_count": 1}, true},
 		{"box_file_read", map[string]any{"mode": "lines", "box_id": u, "path": "/tmp/x", "first_line": 2, "line_count": 1}, true},
@@ -87,6 +91,17 @@ func TestP3WorkflowSchemaClosedModes(t *testing.T) {
 		{"box_file_apply", map[string]any{"mode": "batch_create", "box_id": u, "idempotency_key": k, "items": []any{map[string]any{"mode": "mkdir", "path": "/tmp/x"}, map[string]any{"mode": "create", "path": "/tmp/x/y", "content_base64": "YQ=="}}}, true},
 		{"box_file_apply", map[string]any{"mode": "batch_create", "box_id": u, "idempotency_key": k, "items": []any{map[string]any{"mode": "mkdir", "path": "/tmp/x", "content_base64": ""}}}, false},
 		{"box_file_apply", map[string]any{"mode": "batch_create", "box_id": u, "idempotency_key": k, "items": []any{map[string]any{"mode": "create", "path": "/tmp/x", "host_path": "/tmp/y"}}}, false},
+		{"box_file_apply", map[string]any{"mode": "create", "box_id": u, "path": "/tmp/x", "idempotency_key": k, "content_text": "", "permissions": 0}, true},
+		{"box_file_apply", map[string]any{"mode": "create", "box_id": u, "path": "/tmp/x", "idempotency_key": k, "content_text": "", "content_base64": ""}, false},
+		{"box_file_apply", map[string]any{"mode": "create", "box_id": u, "path": "/tmp/x", "idempotency_key": k, "permissions": 512}, false},
+		{"box_file_apply", map[string]any{"mode": "batch_create", "box_id": u, "idempotency_key": k, "items": []any{map[string]any{"mode": "create", "path": "/tmp/x", "content_text": "hi", "permissions": 384}}}, true},
+		{"box_file_read", map[string]any{"mode": "bytes", "box_id": u, "path": "/tmp/x", "format": "text"}, true},
+		{"box_file_read", map[string]any{"mode": "text", "box_id": u, "path": "/tmp/x", "format": "base64"}, false},
+		{"box_file_search", map[string]any{"mode": "text", "box_id": u, "path": "/tmp", "query": "hi", "include": []string{"*.txt"}, "exclude": []string{"skip.txt"}, "min_size": 0, "max_size": 10, "type": "file"}, true},
+		{"box_file_search", map[string]any{"mode": "text", "box_id": u, "path": "/tmp", "query": "hi", "include": []string{"["}}, false},
+		{"box_file_search", map[string]any{"mode": "filename", "box_id": u, "path": "/tmp", "query": "hi", "min_size": 2, "max_size": 1}, false},
+		{"artifact_apply", map[string]any{"action": "from_file", "source_box_id": u, "source_path": "/tmp/x", "idempotency_key": k}, true},
+		{"artifact_apply", map[string]any{"action": "from_file", "source_box_id": u, "source_path": "/tmp/x", "idempotency_key": k, "size": 0}, false},
 	}
 	for _, tc := range cases {
 		r, e := ses.CallTool(ctx, &mcp.CallToolParams{Name: tc.name, Arguments: tc.args})
@@ -119,7 +134,7 @@ func TestP3WorkflowSchemaClosedModes(t *testing.T) {
 	// A valid mixed batch has per-item failures for absent owned identities,
 	// not a schema rejection, and never reveals a foreign Box.
 	mixed, err := ses.CallTool(ctx, &mcp.CallToolParams{Name: "box_file_read", Arguments: map[string]any{
-		"mode": "batch", "items": []any{map[string]any{"mode": "text", "uri": uri}, map[string]any{"mode": "lines", "box_id": u, "path": "/tmp/x", "first_line": 1, "line_count": 2}},
+		"include_resource_links": true, "mode": "batch", "items": []any{map[string]any{"mode": "text", "uri": uri}, map[string]any{"mode": "lines", "box_id": u, "path": "/tmp/x", "first_line": 1, "line_count": 2}},
 	}})
 	if err != nil || mixed == nil || mixed.IsError {
 		t.Fatalf("valid mixed batch not accepted: %+v %v", mixed, err)

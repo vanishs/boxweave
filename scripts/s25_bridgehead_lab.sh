@@ -87,7 +87,7 @@ sudo incus admin init --auto --storage-backend=dir
 sudo useradd --create-home --gid incus --shell /usr/sbin/nologin boxweave
 fi
 echo "S25_LAB_INCUS_APT=$pkg"
-echo S25_LAB_NATIVE_INCUS_7_6_INITIALIZED=PASS
+echo "S25_LAB_NATIVE_INCUS_INITIALIZED=PASS"
 uid="$(id -u boxweave)"
 project="user-$uid"
 sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config incus project list --format csv >/dev/null
@@ -104,7 +104,7 @@ if [ "${P1B_S25_SCOPED:-0}" = 1 ]; then
  printf '%s\n' "$image_fingerprint" | grep -Ex '[0-9a-f]{64}' >/dev/null
  test ! -e "$work/staging/s25-ubuntu.meta"
  test ! -e "$work/staging/s25-ubuntu.meta.root"
- # Incus 7.6 split-image export to explicit nonexistent file writes
+ # Incus split-image export to explicit nonexistent file writes
  # metadata and <file>.root. Refuse a different format rather than guessing.
  sudo incus image export "$image_fingerprint" "$work/staging/s25-ubuntu.meta" --project "$project" --quiet
  sudo test -s "$work/staging/s25-ubuntu.meta"
@@ -131,6 +131,8 @@ else
 fi
 CGO_ENABLED=1 go build -trimpath -o "$work/staging/s25-lab-agent" ./scripts/s25_lab_agent.go
 cp scripts/s25_inner_setup.sh "$work/staging/s25_inner_setup.sh"
+cp scripts/pr191_ci_apt_sources.py "$work/staging/pr191_ci_apt_sources.py"
+apt_helper_sha="$(sha256sum "$work/staging/pr191_ci_apt_sources.py" | cut -d' ' -f1)"
 cp scripts/s25_simwan6.py "$work/staging/s25_simwan6.py"
 chmod 0755 "$work/staging/boxweave" "$work/staging/s25-lab-agent"
 binary_sha="$(sha256sum "$work/staging/boxweave" | awk '{print $1}')"
@@ -143,7 +145,7 @@ if [ "${P1B_S25_SCOPED:-0}" = 0 ]; then
 fi
 
 printf 'source_commit=%s\ncandidate_binary_sha256=%s\nagent_binary_sha256=%s\ninner_setup_sha256=%s\nincus_apt=%s\n' "$(git rev-parse HEAD)" "$binary_sha" "$agent_sha" "$setup_sha" "$pkg" > "$proof/identity.txt"
-printf 'simwan6_helper_sha256=%s\n' "$simwan_sha" >> "$proof/identity.txt"
+printf 'simwan6_helper_sha256=%s\napt_helper_sha256=%s\n' "$simwan_sha" "$apt_helper_sha" >> "$proof/identity.txt"
 
 if [ "${P1B_S25_SCOPED:-0}" = 1 ]; then
  sudo env P1B_S25_SCOPED=1 BW_S25_SETUP_LAYER=outer GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted BW_S25_INSTALL_SHA="$install_sha" \
@@ -454,7 +456,7 @@ chmod 0644 "$work/staging/s25_simwan6.crt"
 echo S25_L0_SIMWAN6_TLS_NAMESPACE_READY=PASS
 
 if [ "${P1B_S25_SCOPED:-0}" = 1 ]; then
- export P1B_S25_SCOPED=1 BW_S25_SCOPED_HELPER_SHA="$setup_helper_sha" BW_S25_INSTALL_SHA="$install_sha"
+ export P1B_S25_SCOPED=1 BW_S25_SCOPED_HELPER_SHA="$setup_helper_sha" BW_S25_INSTALL_SHA="$install_sha" BW_S25_APT_HELPER_SHA="$apt_helper_sha"
  export BW_S25_IMAGE_FINGERPRINT="$image_fingerprint" BW_S25_IMAGE_META_SHA="$image_meta_sha" BW_S25_IMAGE_ROOT_SHA="$image_root_sha"
 fi
 export BW_S25_URL=http://127.0.0.1:18650/mcp
