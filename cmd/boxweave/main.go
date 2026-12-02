@@ -63,7 +63,9 @@ func run() error {
 	}
 
 	if command == "recover-discard-create-worker" {
-		if len(os.Args) != 2 { return state.ErrInvalid }
+		if len(os.Args) != 2 {
+			return state.ErrInvalid
+		}
 		return discardCreateWorker()
 	}
 	if command == "recover-apply-worker" {

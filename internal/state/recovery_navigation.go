@@ -50,9 +50,9 @@ func scanRecoveryLink(row interface{ Scan(...any) error }) (RecoveryLink, bool, 
 		return v, false, e
 	}
 	var in struct {
-		Original string `json:"original_operation_id"`
-		Stream   string `json:"stream,omitempty"`
-		Review string `json:"review_sha256,omitempty"`
+		Original      string `json:"original_operation_id"`
+		Stream        string `json:"stream,omitempty"`
+		Review        string `json:"review_sha256,omitempty"`
 		DiscardReview string `json:"discard_create_review_sha256,omitempty"`
 	}
 	if json.Unmarshal([]byte(intent), &in) != nil || !validHexID(in.Original) || in.Original == v.OperationID || (in.Stream != "" && in.Stream != "stdout" && in.Stream != "stderr") {
@@ -66,7 +66,9 @@ func scanRecoveryLink(row interface{ Scan(...any) error }) (RecoveryLink, bool, 
 	if !ok || !validRecoveryDetail(d, r) || (v.State == "SUCCEEDED") != (d == "SETTLED" || d == "IDENTITY_BOUND" || d == "DISCARDED") || (v.State != "SUCCEEDED" && v.State != "FAILED") {
 		return v, false, nil
 	}
-	if (d == "DISCARDED") != (in.DiscardReview != "") { return v, false, nil }
+	if (d == "DISCARDED") != (in.DiscardReview != "") {
+		return v, false, nil
+	}
 	v.OriginalID, v.Stream, v.Disposition, v.Reason = in.Original, in.Stream, d, r
 	return v, true, nil
 }

@@ -15,7 +15,7 @@ var ErrScopedIdentityCapacity = errors.New("SCOPED_RETIRED_IDENTITY_CAPACITY: fu
 type ScopedIdentityCapacity struct {
 	Limit                  int    `json:"limit"`
 	Retired                int    `json:"retired"`
-	DiscardedCreates int `json:"discarded_creates,omitempty"`
+	DiscardedCreates       int    `json:"discarded_creates,omitempty"`
 	Owned                  int    `json:"owned"`
 	PendingCreates         int    `json:"pending_creates"`
 	RemainingNewIdentities int    `json:"remaining_new_identities"`
@@ -32,7 +32,9 @@ func readScopedIdentityCapacity(ctx context.Context, q capacityQuerier, project 
 	if e = q.QueryRowContext(ctx, "SELECT count(*) FROM owned_boxes WHERE project=? AND state='DELETED'", project).Scan(&c.Retired); e != nil {
 		return c, e
 	}
-	if e = q.QueryRowContext(ctx, "SELECT count(*) FROM operations WHERE layer=? AND action='box_create' AND state='FAILED' AND error_class=?", project, discardedCreateReason).Scan(&c.DiscardedCreates); e != nil { return c,e }
+	if e = q.QueryRowContext(ctx, "SELECT count(*) FROM operations WHERE layer=? AND action='box_create' AND state='FAILED' AND error_class=?", project, discardedCreateReason).Scan(&c.DiscardedCreates); e != nil {
+		return c, e
+	}
 	c.RemainingNewIdentities = max(0, c.Limit-c.Retired-c.DiscardedCreates-c.Owned-c.PendingCreates)
 	c.Level = networklimits.CapacityLevel(c.Limit, c.RemainingNewIdentities)
 	if c.Retired+c.DiscardedCreates+c.Owned+c.PendingCreates > c.Limit {

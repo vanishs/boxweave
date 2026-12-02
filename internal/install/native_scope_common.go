@@ -37,6 +37,7 @@ func nativePrepareProfile(t NativePrepareTarget, original api.ProfilePut) api.Pr
 	}
 	return p
 }
+
 // scopedProjectCapabilities is the single current policy for prepared capabilities.
 func scopedProjectCapabilities() api.ConfigMap {
 	return api.ConfigMap{

@@ -15,25 +15,27 @@ import (
 )
 
 type ProjectPolicySetting struct {
-	Key string `json:"key"`
-	Actual string `json:"actual"`
-	Expected string `json:"expected"`
-	Present bool `json:"present"`
-	Repairable bool `json:"repairable"`
+	Key        string `json:"key"`
+	Actual     string `json:"actual"`
+	Expected   string `json:"expected"`
+	Present    bool   `json:"present"`
+	Repairable bool   `json:"repairable"`
 }
 
 type ProjectPolicyReview struct {
-	Project string `json:"project"`
-	State string `json:"state"`
-	Reason string `json:"reason,omitempty"`
-	Settings []ProjectPolicySetting `json:"settings,omitempty"`
-	Repairable bool `json:"repairable"`
-	ReviewSHA256 string `json:"review_sha256,omitempty"`
+	Project      string                 `json:"project"`
+	State        string                 `json:"state"`
+	Reason       string                 `json:"reason,omitempty"`
+	Settings     []ProjectPolicySetting `json:"settings,omitempty"`
+	Repairable   bool                   `json:"repairable"`
+	ReviewSHA256 string                 `json:"review_sha256,omitempty"`
 }
 
 func scopedProjectScopeMatches(config api.ConfigMap, bridge string) bool {
 	for k, v := range scopedProjectScope(bridge) {
-		if config[k] != v { return false }
+		if config[k] != v {
+			return false
+		}
 	}
 	return true
 }
@@ -41,137 +43,218 @@ func scopedProjectScopeMatches(config api.ConfigMap, bridge string) bool {
 func projectPolicySettings(config api.ConfigMap, bridge string) ([]ProjectPolicySetting, bool, bool) {
 	scope, caps := scopedProjectScope(bridge), scopedProjectCapabilities()
 	keys := make([]string, 0, len(scope)+len(caps))
-	for k := range scope { keys = append(keys, k) }
-	for k := range caps { keys = append(keys, k) }
+	for k := range scope {
+		keys = append(keys, k)
+	}
+	for k := range caps {
+		keys = append(keys, k)
+	}
 	slices.Sort(keys)
 	out := make([]ProjectPolicySetting, 0, len(keys))
 	drift, unsafe := false, false
 	for _, k := range keys {
 		expected, cap := caps[k]
-		if !cap { expected = scope[k] }
+		if !cap {
+			expected = scope[k]
+		}
 		actual, present := config[k]
-		if actual != expected { drift = true; unsafe = unsafe || !cap }
-		out = append(out, ProjectPolicySetting{Key:k, Actual:actual, Expected:expected, Present:present, Repairable:cap && actual != expected})
+		if actual != expected {
+			drift = true
+			unsafe = unsafe || !cap
+		}
+		out = append(out, ProjectPolicySetting{Key: k, Actual: actual, Expected: expected, Present: present, Repairable: cap && actual != expected})
 	}
 	return out, drift, unsafe
 }
 
 type projectRepairEvidence struct {
-	review ProjectPolicyReview
-	client incus.InstanceServer
+	review        ProjectPolicyReview
+	client        incus.InstanceServer
 	before, after api.ProjectPut
-	tag string
+	tag           string
 }
 
 func currentProjectRepairScope(ctx context.Context, p Plan) (nativePeerFreshJournalRecord, string, error) {
 	var zero nativePeerFreshJournalRecord
-	if err := forwardFixed(p); err != nil { return zero, "", errors.New("PROJECT_REPAIR_ROOT_SCOPE_UNVERIFIED") }
-	if CheckForwardFence() != nil { return zero, "", errors.New("PROJECT_REPAIR_UPGRADE_IN_PROGRESS") }
-	i := ObserveDiagnosticInstallation(ctx, p, filepath.Join(p.StateDir,"ledger.sqlite"))
+	if err := forwardFixed(p); err != nil {
+		return zero, "", errors.New("PROJECT_REPAIR_ROOT_SCOPE_UNVERIFIED")
+	}
+	if CheckForwardFence() != nil {
+		return zero, "", errors.New("PROJECT_REPAIR_UPGRADE_IN_PROGRESS")
+	}
+	i := ObserveDiagnosticInstallation(ctx, p, filepath.Join(p.StateDir, "ledger.sqlite"))
 	m, err := Status(p)
 	self, se := sha("/proc/self/exe")
 	if err != nil || se != nil || self != m.BinarySHA256 || i.Mode != "SCOPED_V2" || i.RootProof != "VERIFIED" || i.InstalledIdentity != "VERIFIED" || i.StaticContract != "VERIFIED" || i.Runtime != "VERIFIED" || i.IdentitySHA256 == "" {
 		return zero, "", errors.New("PROJECT_REPAIR_CURRENT_INSTALLATION_UNVERIFIED")
 	}
-	if diagnosticUnitState(diagnosticSystemd(ctx,"incus.service","LoadState","ActiveState")) != "ACTIVE" { return zero,"",errors.New("PROJECT_REPAIR_INCUS_INACTIVE") }
+	if diagnosticUnitState(diagnosticSystemd(ctx, "incus.service", "LoadState", "ActiveState")) != "ACTIVE" {
+		return zero, "", errors.New("PROJECT_REPAIR_INCUS_INACTIVE")
+	}
 	r, _, err := nativePeerFreshVerifiedPlan()
-	if err != nil || r.Project != p.Project || nativePeerFreshQuarantineReceipt(r) != nil { return zero,"",errors.New("PROJECT_REPAIR_ROOT_JOURNAL_UNVERIFIED") }
-	if _, err = nativePeerFreshGuardCurrent(ctx,r.Project,r.Bridge); err != nil { return zero,"",errors.New("PROJECT_REPAIR_GUARD_UNVERIFIED") }
+	if err != nil || r.Project != p.Project || nativePeerFreshQuarantineReceipt(r) != nil {
+		return zero, "", errors.New("PROJECT_REPAIR_ROOT_JOURNAL_UNVERIFIED")
+	}
+	if _, err = nativePeerFreshGuardCurrent(ctx, r.Project, r.Bridge); err != nil {
+		return zero, "", errors.New("PROJECT_REPAIR_GUARD_UNVERIFIED")
+	}
 	return r, i.IdentitySHA256, nil
 }
 
 // Read the exact pending pre-lifecycle Create, if any. Only the incident's
 // stopped quarantine shape is accepted; do not adopt an unrelated instance.
 func projectRepairPending(ctx context.Context, c incus.InstanceServer, db *state.Store, r nativePeerFreshJournalRecord) (string, string, error) {
-	snap, err := state.OpenDiagnosticSnapshot(ctx,nativePeerRootInstalledDB)
-	if err != nil { return "","",err }
-	l, err := snap.ReadScopedMaintenanceLedger(ctx,r.Project)
+	snap, err := state.OpenDiagnosticSnapshot(ctx, nativePeerRootInstalledDB)
+	if err != nil {
+		return "", "", err
+	}
+	l, err := snap.ReadScopedMaintenanceLedger(ctx, r.Project)
 	ce := snap.Close()
-	if err != nil || ce != nil || l.ForeignRows != 0 { return "","",errors.New("PROJECT_REPAIR_LEDGER_UNVERIFIED") }
+	if err != nil || ce != nil || l.ForeignRows != 0 {
+		return "", "", errors.New("PROJECT_REPAIR_LEDGER_UNVERIFIED")
+	}
 	pending := ""
 	for _, o := range l.Originals {
-		if o.State != "UNKNOWN" || o.Action != "box_create" || pending != "" { return "","",errors.New("PROJECT_REPAIR_ORIGINALS_BUSY_OR_UNPROVED") }
-		p, e := db.ReadRootScopedCreateUnknownOriginal(ctx,o.ID,r.Project,r.Bridge)
-		if e != nil { return "","",errors.New("PROJECT_REPAIR_PENDING_CREATE_UNVERIFIED") }
-		path,e := scopedLifecyclePath(o.ID)
-		if e != nil { return "","",e }
-		if _,e = os.Lstat(path); !errors.Is(e,os.ErrNotExist) { return "","",errors.New("PROJECT_REPAIR_PENDING_ROOT_EFFECT_UNVERIFIED") }
+		if o.State != "UNKNOWN" || o.Action != "box_create" || pending != "" {
+			return "", "", errors.New("PROJECT_REPAIR_ORIGINALS_BUSY_OR_UNPROVED")
+		}
+		p, e := db.ReadRootScopedCreateUnknownOriginal(ctx, o.ID, r.Project, r.Bridge)
+		if e != nil {
+			return "", "", errors.New("PROJECT_REPAIR_PENDING_CREATE_UNVERIFIED")
+		}
+		path, e := scopedLifecyclePath(o.ID)
+		if e != nil {
+			return "", "", e
+		}
+		if _, e = os.Lstat(path); !errors.Is(e, os.ErrNotExist) {
+			return "", "", errors.New("PROJECT_REPAIR_PENDING_ROOT_EFFECT_UNVERIFIED")
+		}
 		own := c.UseProject(r.Project)
-		if e = nativeScopedRecoveryIdle(ctx,own,p.NativeID); e != nil { return "","",e }
-		inst,tag,e := own.GetInstance(p.Intent.Name)
-		if api.StatusErrorCheck(e,404) { continue }
-		if e != nil || inst == nil || tag == "" || nativeScopedCreateBindingCheck(inst,p,p.Quarantine.ACL,false,false) != nil || !(inst.LastUsedAt.IsZero() || inst.LastUsedAt.Unix()==0) {
-			return "","",errors.New("PROJECT_REPAIR_PENDING_INSTANCE_UNVERIFIED")
+		if e = nativeScopedRecoveryIdle(ctx, own, p.NativeID); e != nil {
+			return "", "", e
+		}
+		inst, tag, e := own.GetInstance(p.Intent.Name)
+		if api.StatusErrorCheck(e, 404) {
+			continue
+		}
+		if e != nil || inst == nil || tag == "" || nativeScopedCreateBindingCheck(inst, p, p.Quarantine.ACL, false, false) != nil || !(inst.LastUsedAt.IsZero() || inst.LastUsedAt.Unix() == 0) {
+			return "", "", errors.New("PROJECT_REPAIR_PENDING_INSTANCE_UNVERIFIED")
 		}
 		pending = p.Intent.Name
 	}
-	return pending,l.ObservationDigest(),nil
+	return pending, l.ObservationDigest(), nil
 }
 
 func observeProjectRepair(ctx context.Context, p Plan) (out projectRepairEvidence) {
-	out.review = ProjectPolicyReview{Project:p.Project, State:"UNVERIFIED", Reason:"PROJECT_REPAIR_SCOPE_UNVERIFIED"}
-	r, identity, err := currentProjectRepairScope(ctx,p)
-	if err != nil { out.review.Reason=err.Error(); return }
-	c,err:=prepareClient(ctx)
-	if err != nil {out.review.Reason="PROJECT_REPAIR_NATIVE_UNVERIFIED";return}
-	c=c.UseProject("default")
-	own:=c.UseProject(r.Project)
-	pr,tag,err:=own.GetProject(r.Project)
-	if err != nil || pr == nil || pr.Name != r.Project || tag == "" {out.review.Reason="PROJECT_REPAIR_PROJECT_IDENTITY_UNVERIFIED";return}
-	settings, drift, unsafe:=projectPolicySettings(pr.Config,r.Bridge)
-	out.review.Settings=settings
-	if !drift {out.review.State="MATCH";out.review.Reason="";return}
-	out.review.State="DRIFT"
-	out.review.Reason="PROJECT_REPAIR_SCOPE_DRIFT_REQUIRES_MANUAL_REVIEW"
-	if unsafe {return}
-	out.review.Reason="PROJECT_REPAIR_NATIVE_TOPOLOGY_UNVERIFIED"
-	db,err:=state.OpenNetworkAuditReadOnly(nativePeerRootInstalledDB)
-	if err != nil {return}
+	out.review = ProjectPolicyReview{Project: p.Project, State: "UNVERIFIED", Reason: "PROJECT_REPAIR_SCOPE_UNVERIFIED"}
+	r, identity, err := currentProjectRepairScope(ctx, p)
+	if err != nil {
+		out.review.Reason = err.Error()
+		return
+	}
+	c, err := prepareClient(ctx)
+	if err != nil {
+		out.review.Reason = "PROJECT_REPAIR_NATIVE_UNVERIFIED"
+		return
+	}
+	c = c.UseProject("default")
+	own := c.UseProject(r.Project)
+	pr, tag, err := own.GetProject(r.Project)
+	if err != nil || pr == nil || pr.Name != r.Project || tag == "" {
+		out.review.Reason = "PROJECT_REPAIR_PROJECT_IDENTITY_UNVERIFIED"
+		return
+	}
+	settings, drift, unsafe := projectPolicySettings(pr.Config, r.Bridge)
+	out.review.Settings = settings
+	if !drift {
+		out.review.State = "MATCH"
+		out.review.Reason = ""
+		return
+	}
+	out.review.State = "DRIFT"
+	out.review.Reason = "PROJECT_REPAIR_SCOPE_DRIFT_REQUIRES_MANUAL_REVIEW"
+	if unsafe {
+		return
+	}
+	out.review.Reason = "PROJECT_REPAIR_NATIVE_TOPOLOGY_UNVERIFIED"
+	db, err := state.OpenNetworkAuditReadOnly(nativePeerRootInstalledDB)
+	if err != nil {
+		return
+	}
 	defer db.Close()
-	if forwardOperationInventoryErrorFromClient(own) != nil {out.review.Reason="PROJECT_REPAIR_NATIVE_OPERATIONS_ACTIVE_OR_UNVERIFIED";return}
-	pending,ledger,err:=projectRepairPending(ctx,c,db,r)
-	if err != nil {out.review.Reason="PROJECT_REPAIR_PENDING_ORIGINAL_UNVERIFIED";return}
-	before:=pr.Writable()
-	_,_,nw,err:=nativePeerFreshQuarantineReadPolicy(ctx,c,r,pending,&before)
-	if err != nil || nativeScopedLifecycleInventory(ctx,c,db,r,nw,pending,"","") != nil {return}
-	again,againTag,err:=own.GetProject(r.Project)
-	if err != nil || again==nil || againTag!=tag || !reflect.DeepEqual(again.Writable(),before) || ctx.Err()!=nil {out.review.Reason="PROJECT_REPAIR_PREIMAGE_CHANGED";return}
-	out.client,out.before,out.after,out.tag=own,before,nativePrepareProject(before),tag
-	out.review.Repairable=true
-	out.review.Reason=""
-	out.review.ReviewSHA256=nativePrepareStateDigest("boxweave-project-repair-v1",r.HostSHA256,r.GuardSHA256,identity,r.Project,tag,before,out.after,ledger)
+	if forwardOperationInventoryErrorFromClient(own) != nil {
+		out.review.Reason = "PROJECT_REPAIR_NATIVE_OPERATIONS_ACTIVE_OR_UNVERIFIED"
+		return
+	}
+	pending, ledger, err := projectRepairPending(ctx, c, db, r)
+	if err != nil {
+		out.review.Reason = "PROJECT_REPAIR_PENDING_ORIGINAL_UNVERIFIED"
+		return
+	}
+	before := pr.Writable()
+	_, _, nw, err := nativePeerFreshQuarantineReadPolicy(ctx, c, r, pending, &before)
+	if err != nil || nativeScopedLifecycleInventory(ctx, c, db, r, nw, pending, "", "") != nil {
+		return
+	}
+	again, againTag, err := own.GetProject(r.Project)
+	if err != nil || again == nil || againTag != tag || !reflect.DeepEqual(again.Writable(), before) || ctx.Err() != nil {
+		out.review.Reason = "PROJECT_REPAIR_PREIMAGE_CHANGED"
+		return
+	}
+	out.client, out.before, out.after, out.tag = own, before, nativePrepareProject(before), tag
+	out.review.Repairable = true
+	out.review.Reason = ""
+	out.review.ReviewSHA256 = nativePrepareStateDigest("boxweave-project-repair-v1", r.HostSHA256, r.GuardSHA256, identity, r.Project, tag, before, out.after, ledger)
 	return
 }
 
 func forwardOperationInventoryErrorFromClient(c incus.InstanceServer) error {
-	ops,err:=c.GetOperations()
-	if err!=nil {return err}
+	ops, err := c.GetOperations()
+	if err != nil {
+		return err
+	}
 	return forwardOperationInventoryError(ops)
 }
 
-func ReviewProjectPolicy(ctx context.Context,p Plan) ProjectPolicyReview {
-	return observeProjectRepair(ctx,p).review
+func ReviewProjectPolicy(ctx context.Context, p Plan) ProjectPolicyReview {
+	return observeProjectRepair(ctx, p).review
 }
 
 // Root-local only. The exact reviewed preimage is reconstructed under the
 // maintenance lock held by the CLI, and Incus enforces its ETag at update.
 // A lost acknowledgement requires a fresh observation, not a blind replay.
-func ApplyProjectPolicy(ctx context.Context,p Plan,digest string) (ProjectPolicyReview,error) {
-	if !nativePeerGuardSHA256Valid(digest) {return ProjectPolicyReview{},errors.New("PROJECT_REPAIR_REVIEW_REQUIRED")}
-	gate,err:=openForwardGate(true)
-	if err!=nil {return ProjectPolicyReview{},err}
-	defer gate.Close()
-	if err=forwardRequestLock(gate,true);err!=nil {return ProjectPolicyReview{},errors.New("PROJECT_REPAIR_REQUESTS_BUSY")}
-	o:=observeProjectRepair(ctx,p)
-	if !o.review.Repairable || o.review.ReviewSHA256!=digest {return o.review,errors.New("PROJECT_REPAIR_PREIMAGE_CHANGED_OR_BLOCKED")}
-	if err=o.client.UpdateProject(p.Project,o.after,o.tag);err!=nil {return o.review,errors.New("PROJECT_REPAIR_EFFECT_UNCERTAIN: inspect Doctor before retry")}
-	for n:=0;n<2;n++ {
-		pr,tag,err:=o.client.GetProject(p.Project)
-		if err!=nil || pr==nil || tag=="" || !reflect.DeepEqual(pr.Writable(),o.after) {return o.review,errors.New("PROJECT_REPAIR_POSTSTATE_UNVERIFIED")}
+func ApplyProjectPolicy(ctx context.Context, p Plan, digest string) (ProjectPolicyReview, error) {
+	if !nativePeerGuardSHA256Valid(digest) {
+		return ProjectPolicyReview{}, errors.New("PROJECT_REPAIR_REVIEW_REQUIRED")
 	}
-	post:=ReviewProjectPolicy(ctx,p)
-	if post.State!="MATCH" {return post,errors.New("PROJECT_REPAIR_POSTSTATE_UNVERIFIED")}
-	return post,nil
+	gate, err := openForwardGate(true)
+	if err != nil {
+		return ProjectPolicyReview{}, err
+	}
+	defer gate.Close()
+	if err = forwardRequestLock(gate, true); err != nil {
+		return ProjectPolicyReview{}, errors.New("PROJECT_REPAIR_REQUESTS_BUSY")
+	}
+	o := observeProjectRepair(ctx, p)
+	if !o.review.Repairable || o.review.ReviewSHA256 != digest {
+		return o.review, errors.New("PROJECT_REPAIR_PREIMAGE_CHANGED_OR_BLOCKED")
+	}
+	if err = o.client.UpdateProject(p.Project, o.after, o.tag); err != nil {
+		return o.review, errors.New("PROJECT_REPAIR_EFFECT_UNCERTAIN: inspect Doctor before retry")
+	}
+	for n := 0; n < 2; n++ {
+		pr, tag, err := o.client.GetProject(p.Project)
+		if err != nil || pr == nil || tag == "" || !reflect.DeepEqual(pr.Writable(), o.after) {
+			return o.review, errors.New("PROJECT_REPAIR_POSTSTATE_UNVERIFIED")
+		}
+	}
+	post := ReviewProjectPolicy(ctx, p)
+	if post.State != "MATCH" {
+		return post, errors.New("PROJECT_REPAIR_POSTSTATE_UNVERIFIED")
+	}
+	return post, nil
 }
 
-func projectPolicyReviewKey(s string) bool {return len(s)==64 && strings.Trim(s,"0123456789abcdef")==""}
+func projectPolicyReviewKey(s string) bool {
+	return len(s) == 64 && strings.Trim(s, "0123456789abcdef") == ""
+}

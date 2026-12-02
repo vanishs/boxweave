@@ -51,7 +51,7 @@ type Report struct {
 	ForwardVerified     int                            `json:"forward_verified"`
 	ForwardPolicy       Source                         `json:"forward_policy"`
 	AddressCapacity     Source                         `json:"address_capacity"`
-	ProjectPolicy       *install.ProjectPolicyReview    `json:"project_policy,omitempty"`
+	ProjectPolicy       *install.ProjectPolicyReview   `json:"project_policy,omitempty"`
 	RootPolicy          install.DiagnosticRootPolicy   `json:"root_policy"`
 	OAuth               Source                         `json:"oauth"`
 	StorageQuota        Source                         `json:"storage_quota"`
