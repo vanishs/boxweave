@@ -94,6 +94,7 @@ func commandFlagSet(all *flag.FlagSet, spec cliCommand) *flag.FlagSet {
 	if all.Name() == "recover" {
 		f.Usage = func() {
 			fmt.Fprintln(f.Output(), "Reviewed recovery: recover --plan|--apply|--guided --help")
+			fmt.Fprintln(f.Output(), "Interrupted fresh Stage: recover --install-stage --plan|--apply|--guided --help")
 			fmt.Fprintln(f.Output(), "Project policy repair: recover --project-repair --plan|--apply|--guided --help")
 			fmt.Fprintln(f.Output(), "Abandon UNKNOWN Create: recover --discard-create --plan|--apply|--guided --help")
 			fmt.Fprintln(f.Output(), "Specialized local Exec log review flags:")

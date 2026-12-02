@@ -143,3 +143,6 @@ C7: integrate actual installed lifecycle/compatibility acceptance and operator d
 ## Status
 
 All P0–P6 have been investigated at source and fixture level, with actual installed/native observations for P1/P2/P3/P4/P6 as scoped above. P0 source inventory complete for this pass; P1–P4 research baselines established, P5 shared-core/coverage matrix established, P6 tested fault matrix recorded. The normal empty native retirement/reinstall roundtrip now passed. The follow-up demonstrates live normal drain, actual NATIVE_RESTORED interruption/resume and staged activation. Remaining earlier partial Stage, additional retirement checkpoints, broader interrupted-drain takeover and system Recover navigation, live dual-entry Project repair (platform-blocked), and newer-data backward writer proof are explicit open research/implementation acceptance gaps, not PASS. This does not mark C2–C7 complete. No full CI manually launched; a PR commit may trigger repository workflows automatically.
+
+
+C2/C3 follow-up: exact last Stage controller-unit interruption, reviewed restore and activation now have actual installed PASS evidence in [the native follow-up](PR213_LIFECYCLE_NATIVE_FOLLOWUP.md). Earlier Stage/native dispatch interruption remains open.

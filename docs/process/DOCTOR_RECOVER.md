@@ -60,6 +60,24 @@ with mode `inspect`. Its independently authorized reconcile route is
 preferred when supported. Host-local repair requires the appropriate
 local authority; do not give the Agent general Host access.
 
+## Candidate PR #213: interrupted Stage and activation
+
+If Doctor reports `STAGE_CONTROLLER_UNIT_MISSING`, the exact staged manifest and original native setup may prove that only the final controller unit is missing. Use the rescue-capable candidate's installed executable (this is not yet a released feature):
+
+```sh
+sudo boxweave recover --install-stage --plan -project "$project"
+sudo boxweave recover --install-stage --guided -project "$project"
+```
+
+The root-local recovery leaf publishes only the exact reviewed missing unit. A conflicting artifact, stale review, existing ledger, active service or incomplete native receipts blocks it. It does not start any service, replay native setup or reconstruct an unknown original. If the plan returns `STAGED`, the existing staged installation needs explicit activation:
+
+```sh
+sudo boxweave install-activate -project "$project" -approve-local
+sudo boxweave doctor --summary -project "$project"
+```
+
+`NOT_INITIALIZED` ledger is expected before verified first activation; it is not a healthy controller yet. Earlier partial Stage or native dispatch uncertainty needs separate review. See [actual installed evidence](../development/PR213_LIFECYCLE_NATIVE_FOLLOWUP.md).
+
 ## Review one issue and apply only a supported plan
 
 From a local operator terminal, replace the variables with the actual
