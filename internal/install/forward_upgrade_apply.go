@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -189,7 +190,10 @@ func ExecuteForwardUpgrade(ctx context.Context, p Plan, command, reviewed string
 		if e != nil {
 			return zero, e
 		}
-		if !review.Ready || review.ReviewSHA256 != reviewed {
+		if !review.Ready {
+			return zero, fmt.Errorf("UPGRADE_REVIEW_CHANGED_OR_BLOCKED: %s", strings.Join(review.Blockers, "; "))
+		}
+		if review.ReviewSHA256 != reviewed {
 			return zero, errors.New("UPGRADE_REVIEW_CHANGED_OR_BLOCKED")
 		}
 		if review.Transition == "EXACT_NOOP" {
@@ -279,8 +283,11 @@ func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) erro
 				return e
 			}
 			n, e := forwardNative(ctx, p, l)
-			if e != nil || r.NativeBefore != nil && !forwardNativeMatches(*r.NativeBefore, n) {
-				return errors.New("UPGRADE_NATIVE_PREIMAGE_CHANGED_OR_UNVERIFIED")
+			if e != nil {
+				return fmt.Errorf("UPGRADE_NATIVE_PREIMAGE_UNVERIFIED: %w", e)
+			}
+			if r.NativeBefore != nil && !forwardNativeMatches(*r.NativeBefore, n) {
+				return errors.New("UPGRADE_NATIVE_PREIMAGE_CHANGED")
 			}
 			attempt = &n
 			if r.NativeBefore == nil {
@@ -306,7 +313,10 @@ func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) erro
 			return err
 		}
 		native, err := forwardNative(ctx, p, l)
-		if err != nil || r.NativeBefore == nil || !forwardNativeMatches(*r.NativeBefore, native) ||
+		if err != nil {
+			return fmt.Errorf("UPGRADE_NATIVE_CONTINUITY_UNVERIFIED: %w", err)
+		}
+		if r.NativeBefore == nil || !forwardNativeMatches(*r.NativeBefore, native) ||
 			attempt != nil && *attempt != native {
 			return errors.New("UPGRADE_NATIVE_CONTINUITY_UNVERIFIED")
 		}
@@ -374,7 +384,10 @@ func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) erro
 			return errors.New("UPGRADE_PRESTART_LEDGER_CHANGED")
 		}
 		n, e := forwardNative(ctx, p, l)
-		if e != nil || r.NativeBefore == nil || !forwardNativeMatches(*r.NativeBefore, n) {
+		if e != nil {
+			return fmt.Errorf("UPGRADE_PRESTART_NATIVE_UNVERIFIED: %w", e)
+		}
+		if r.NativeBefore == nil || !forwardNativeMatches(*r.NativeBefore, n) {
 			return errors.New("UPGRADE_PRESTART_NATIVE_CHANGED")
 		}
 		attempt = &n
@@ -397,7 +410,10 @@ func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) erro
 		return errors.New("UPGRADE_POSTFLIGHT_EXTERNAL_STATE_CHANGED")
 	}
 	n, err := forwardNative(ctx, p, l)
-	if err != nil || attempt == nil || *attempt != n || r.NativeBefore == nil || !forwardNativeMatches(*r.NativeBefore, n) {
+	if err != nil {
+		return fmt.Errorf("UPGRADE_POSTFLIGHT_NATIVE_UNVERIFIED: %w", err)
+	}
+	if attempt == nil || *attempt != n || r.NativeBefore == nil || !forwardNativeMatches(*r.NativeBefore, n) {
 		return errors.New("UPGRADE_POSTFLIGHT_NATIVE_CHANGED")
 	}
 	r.Phase, r.NativeAfter = "COMPLETE", &n

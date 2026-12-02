@@ -205,6 +205,14 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 			}
 		}
 	}
+	// Native operations can exist without a BoxWeave original (for example,
+	// an interactive Incus terminal). Observe them before creating a fence;
+	// the executor must still independently verify quiescence after fencing.
+	if r.Transition == "FORWARD" && len(r.Blockers) == 0 {
+		if err := forwardReviewNativeOperations(ctx, p); err != nil {
+			r.Blockers = append(r.Blockers, err.Error())
+		}
+	}
 	r.ReviewSHA256 = forwardReviewDigest(r)
 	r.Ready = len(r.Blockers) == 0
 	return r, nil

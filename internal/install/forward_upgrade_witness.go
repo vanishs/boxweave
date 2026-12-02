@@ -102,6 +102,66 @@ func forwardExpectedBootPower(v api.Instance) bool {
 	}
 }
 
+// Report only bounded counts and fixed reasons, never native operation metadata
+// (which can contain WebSocket credentials, command arguments or environment).
+func forwardActiveOperationsError(count int) error {
+	if count == 0 {
+		return nil
+	}
+	return fmt.Errorf("UPGRADE_NATIVE_OPERATIONS_ACTIVE: count=%d; inspect incus operation list for the reviewed Project; finish the operation and retry or resume the original", count)
+}
+
+func forwardOperationInventoryError(ops []api.Operation) error {
+	if len(ops) > 8192 {
+		return errors.New("UPGRADE_NATIVE_OPERATION_INVENTORY_UNVERIFIED")
+	}
+	count := 0
+	for _, op := range ops {
+		if !op.StatusCode.IsFinal() {
+			count++
+		}
+	}
+	return forwardActiveOperationsError(count)
+}
+
+// Review is advisory; do not start Incus through socket activation. Use only
+// the exact already-verified Project. The fenced native witness remains final.
+func forwardReviewNativeOperations(ctx context.Context, p Plan) error {
+	if diagnosticUnitState(diagnosticSystemd(ctx, "incus.service", "LoadState", "ActiveState")) != "ACTIVE" {
+		return errors.New("UPGRADE_NATIVE_OPERATION_INVENTORY_UNVERIFIED")
+	}
+	c, err := prepareClient(ctx)
+	if err != nil {
+		return errors.New("UPGRADE_NATIVE_OPERATION_INVENTORY_UNVERIFIED")
+	}
+	ops, err := c.UseProject(p.Project).GetOperations()
+	if err != nil {
+		return errors.New("UPGRADE_NATIVE_OPERATION_INVENTORY_UNVERIFIED")
+	}
+	return forwardOperationInventoryError(ops)
+}
+
+func forwardNativeObservationError(n MaintenanceNative, owned int) error {
+	if n.Evidence.State != "OBSERVED" || !validRetirementReviewSHA(n.forwardStructureSHA256) {
+		return errors.New("UPGRADE_NATIVE_WITNESS_UNVERIFIED")
+	}
+	if err := forwardActiveOperationsError(n.ActiveOperations); err != nil {
+		return err
+	}
+	if n.Unowned != 0 || len(n.OwnedUnverified) != 0 || len(n.OwnedMatched) != owned {
+		return errors.New("UPGRADE_NATIVE_OWNERSHIP_UNVERIFIED")
+	}
+	if n.ProjectConfig != "AFTER" || n.ProfileConfig != "AFTER" ||
+		n.BridgeConfig != "RECORDED_PREIMAGE_MATCH" || n.BridgeConsumers != "OWNED_REFERENCES_ONLY" ||
+		n.BaseACLConfig != "RECORDED_PREIMAGE_MATCH" {
+		return errors.New("UPGRADE_NATIVE_TOPOLOGY_UNVERIFIED")
+	}
+	if n.BoxACLReferences != "OBSERVED" || n.ForwardReferences != "OBSERVED" {
+		return errors.New("UPGRADE_NATIVE_REFERENCES_UNVERIFIED")
+	}
+	return nil
+}
+
 // Independent native read: no guest exec, native write, restart or repair.
 // Existing full scoped lifecycle verifier proves exact owner and ACL policy;
 // maintenance observation double-reads native topology and Forward references.
@@ -122,29 +182,29 @@ func forwardNative(ctx context.Context, p Plan, l state.MaintenanceLedger) (Forw
 		return zero, errors.New("UPGRADE_NATIVE_ROOT_SCOPE_UNVERIFIED")
 	}
 	if _, err = nativePeerFreshGuardCurrent(ctx, r.Project, r.Bridge); err != nil {
-		return zero, err
+		return zero, errors.New("UPGRADE_NATIVE_GUARD_UNVERIFIED")
 	}
 	pre, err := scopedRetirementPreimageRead(r)
 	if err != nil {
-		return zero, err
+		return zero, errors.New("UPGRADE_NATIVE_RECORDED_PREIMAGE_UNVERIFIED")
 	}
 	c, err := prepareClient(ctx)
 	if err != nil {
-		return zero, err
+		return zero, errors.New("UPGRADE_NATIVE_CLIENT_UNVERIFIED")
 	}
 	c = c.UseProject("default")
 	_, _, nw, err := nativePeerFreshQuarantineRead(ctx, c, r, "")
 	if err != nil {
-		return zero, err
+		return zero, errors.New("UPGRADE_NATIVE_QUARANTINE_UNVERIFIED")
 	}
 	db, err := state.OpenNetworkAuditReadOnly(filepath.Join(p.StateDir, "ledger.sqlite"))
 	if err != nil {
-		return zero, err
+		return zero, errors.New("UPGRADE_NATIVE_NETWORK_LEDGER_UNVERIFIED")
 	}
 	err = nativeScopedLifecycleInventory(ctx, c, db, r, nw, "", "", "")
 	ce := db.Close()
 	if err != nil || ce != nil {
-		return zero, errors.Join(err, ce)
+		return zero, errors.New("UPGRADE_NATIVE_LIFECYCLE_INVENTORY_UNVERIFIED")
 	}
 	i := MaintenanceInstallation{Adapter: "EXACT_RUNNING_OBSERVER_BINARY", Mode: "SCOPED_V2", Preimage: me("OBSERVED", ""),
 		bridge: r.Bridge, acl: pre.Quarantine.Name, beforeProject: pre.BeforeProject, afterProject: pre.AfterProject,
@@ -152,11 +212,8 @@ func forwardNative(ctx context.Context, p Plan, l state.MaintenanceLedger) (Forw
 	q := pre.Quarantine.NetworkACLPut
 	i.aclPut = &q
 	n := ObserveMaintenanceNative(ctx, p, i, &l)
-	if n.Evidence.State != "OBSERVED" || !validRetirementReviewSHA(n.forwardStructureSHA256) || n.ActiveOperations != 0 || n.Unowned != 0 || len(n.OwnedUnverified) != 0 ||
-		len(n.OwnedMatched) != len(l.Boxes) || n.ProjectConfig != "AFTER" || n.ProfileConfig != "AFTER" ||
-		n.BridgeConfig != "RECORDED_PREIMAGE_MATCH" || n.BridgeConsumers != "OWNED_REFERENCES_ONLY" ||
-		n.BaseACLConfig != "RECORDED_PREIMAGE_MATCH" || n.BoxACLReferences != "OBSERVED" || n.ForwardReferences != "OBSERVED" {
-		return zero, errors.New("UPGRADE_NATIVE_WITNESS_UNVERIFIED")
+	if err := forwardNativeObservationError(n, len(l.Boxes)); err != nil {
+		return zero, err
 	}
 	// Identity continuity for already-running guests, not merely names.
 	pids := map[string]int64{}
