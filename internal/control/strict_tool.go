@@ -108,7 +108,7 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 		mode.Enum = []any{"create", "mkdir", "batch_create"}
 	}
 	if tool.Name == "operation_recover" {
-		schema.Properties["mode"].Enum = []any{"inspect", "reconcile"}
+		schema.Properties["mode"].Enum = []any{"inspect", "reconcile", "project_repair_plan", "discard_create_plan"}
 		schema.Properties["stream"].Enum = []any{"stdout", "stderr"}
 	}
 	if tool.Name == "operation_output_get" {

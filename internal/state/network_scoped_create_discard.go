@@ -24,7 +24,7 @@ type DiscardCreateProof struct {
 }
 
 func readDiscardCreateTx(ctx context.Context, tx *sql.Tx, project, bridge, id, uuid string) (DiscardCreateOriginal, error) {
-	return readDiscardCreateWithReservationTx(ctx,tx,project,bridge,id,uuid,"")
+	return readDiscardCreateWithReservationTx(ctx, tx, project, bridge, id, uuid, "")
 }
 
 // reservation is derived only from the exact authenticated reviewed admission
@@ -120,29 +120,39 @@ func (s *Store) CommitDiscardCreate(ctx context.Context, r RecoveryRequest, p Di
 	}
 	var reserved Receipt
 	if r.LocalReviewer == "" {
-		reserved,e=readReviewedDiscardReservation(ctx,tx,r,a)
-		if e!=nil{return zero,e}
-		if reserved.State=="SUCCEEDED" || reserved.State=="FAILED" {
-			prior,e:=readRecoveryReplay(ctx,tx,r,a)
-			if e!=nil{return zero,e}
-			return prior,tx.Commit()
+		reserved, e = readReviewedDiscardReservation(ctx, tx, r, a)
+		if e != nil {
+			return zero, e
 		}
-		if !reviewedDiscardPending(reserved.State){return zero,ErrState}
+		if reserved.State == "SUCCEEDED" || reserved.State == "FAILED" {
+			prior, e := readRecoveryReplay(ctx, tx, r, a)
+			if e != nil {
+				return zero, e
+			}
+			return prior, tx.Commit()
+		}
+		if !reviewedDiscardPending(reserved.State) {
+			return zero, ErrState
+		}
 	} else if prior, e := readRecoveryReplay(ctx, tx, r, a); e == nil {
 		return prior, tx.Commit()
 	} else if !errors.Is(e, ErrNotFound) {
 		return zero, e
 	}
-	o, e := readDiscardCreateWithReservationTx(ctx, tx, p.Project, p.Bridge, p.OriginalID, p.UUID,reserved.ID)
+	o, e := readDiscardCreateWithReservationTx(ctx, tx, p.Project, p.Bridge, p.OriginalID, p.UUID, reserved.ID)
 	if e != nil || o.OriginalSHA256 != p.OriginalSHA256 || o.Original.NativeID != p.NativeID {
 		return zero, ErrConflict
 	}
-	id,tracking:=reserved.ID,reserved.TrackingID
-	if id=="" {
-		id,e=newID()
-		if e!=nil{return zero,e}
-		tracking,e=newID()
-		if e!=nil{return zero,e}
+	id, tracking := reserved.ID, reserved.TrackingID
+	if id == "" {
+		id, e = newID()
+		if e != nil {
+			return zero, e
+		}
+		tracking, e = newID()
+		if e != nil {
+			return zero, e
+		}
 	}
 	now := time.Now().UnixNano()
 	res, e := tx.ExecContext(ctx, "UPDATE operations SET state='FAILED',error_class=?,updated_at=? WHERE id=? AND layer=? AND state='UNKNOWN' AND native_operation_id=?", discardedCreateReason, now, p.OriginalID, p.Project, p.NativeID)
@@ -157,7 +167,7 @@ func (s *Store) CommitDiscardCreate(ctx context.Context, r RecoveryRequest, p Di
 	}
 	// Claims are no longer live because the original is terminal. Keep the
 	// rows for audit and permanent MAC/IP exclusion (no address recycling).
-	if reserved.ID=="" {
+	if reserved.ID == "" {
 		if _, e = tx.ExecContext(ctx, `INSERT INTO operations(id,tracking_id,request_id,layer,actor_id,token_id,key_digest,action,intent_digest,safe_intent,work_ref,agent_ref,resource_key,box_uuid,incarnation,state,error_class,created_at,updated_at)
 		 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'SUCCEEDED','',?,?)`, id, tracking, id, a.Layer, a.ActorID, a.TokenID, digest(a.Key), a.Action, admissionIntentDigest(a, nil), a.SafeIntent, a.WorkRef, a.AgentRef, "recovery:"+p.OriginalID, p.UUID, p.UUID, now, now); e != nil {
 			return zero, e
@@ -166,9 +176,13 @@ func (s *Store) CommitDiscardCreate(ctx context.Context, r RecoveryRequest, p Di
 			return zero, e
 		}
 	} else {
-		res,e=tx.ExecContext(ctx,"UPDATE operations SET state='SUCCEEDED',error_class='',box_uuid=?,incarnation=?,updated_at=? WHERE id=? AND state IN ('DISPATCHING','UNKNOWN')",p.UUID,p.UUID,now,id)
-		if e!=nil{return zero,e}
-		if n,e:=res.RowsAffected();e!=nil||n!=1{return zero,ErrConflict}
+		res, e = tx.ExecContext(ctx, "UPDATE operations SET state='SUCCEEDED',error_class='',box_uuid=?,incarnation=?,updated_at=? WHERE id=? AND state IN ('DISPATCHING','UNKNOWN')", p.UUID, p.UUID, now, id)
+		if e != nil {
+			return zero, e
+		}
+		if n, e := res.RowsAffected(); e != nil || n != 1 {
+			return zero, ErrConflict
+		}
 	}
 	if _, e = tx.ExecContext(ctx, "INSERT INTO operation_events(operation_id,at,state,safe_detail) VALUES(?,?,'SUCCEEDED',?)", id, now, "DISCARDED:"+discardedCreateReason); e != nil {
 		return zero, e
