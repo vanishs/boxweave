@@ -41,7 +41,59 @@ def project_config(project):
     return json.loads(command("incus", "query", "/1.0/projects/" + project).stdout)["config"]
 
 
-def repair(c, project, guided, remote_apply=False, suffix="local"):
+def revoked_review_attempt(project, args):
+    # This independently revocable actor is used only for the faulted
+    # reviewed request. The original fixture actor remains untouched.
+    with tempfile.TemporaryDirectory(prefix="bw-pr211-revoke-") as work:
+        receipt = Path(work) / "actor.receipt"
+        fd = os.open(receipt, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as f:
+            subprocess.run(["runuser", "-u", "boxweave", "--", BIN, "token-create",
+                            "-project", project, "-ttl", "30m"], check=True, stdout=f)
+        try:
+            with LoopbackMCP(token=token(receipt), allow_mutations=True, timeout=60) as remote:
+                attempt = remote.call("operation_recover", args).structured["reviewed_attempt"]
+                wait_reviewed_attempt(remote, attempt["operation_id"], "UNKNOWN")
+        finally:
+            subprocess.run(["runuser", "-u", "boxweave", "--", BIN, "token-revoke", "-project", project,
+                            "-id", token_receipt_id(receipt)], check=True, stdout=subprocess.DEVNULL)
+        assert rows("SELECT revoked FROM credentials WHERE id=?", (token_receipt_id(receipt),)) == [(1,)]
+        return attempt
+
+
+def settle_revoked_offline(c, project, rid, outcome):
+    before = rows("SELECT tracking_id,actor_id,token_id,key_digest,intent_digest FROM operations WHERE id=?", (rid,))
+    c.close()
+    command("systemctl", "stop", "boxweave.service")
+    try:
+        args = ["recover", "--reviewed-resolve", "--operation", rid]
+        plan = cli(project, *args, "--plan")
+        assert plan["state"] == "REVIEW_READY" and plan["outcome"] == outcome, plan
+        cli(project, *args, "--apply", "--confirm-review-sha256", plan["review_sha256"], ok=False)
+        cli(project, *args, "--apply", "--approve-local", "--confirm-review-sha256", "a"*64, ok=False)
+        result = cli(project, *args, "--apply", "--approve-local", "--reviewer", "pr211-local-takeover",
+                     "--confirm-review-sha256", plan["review_sha256"])
+        assert result["operation_id"] == rid and result["state"] == "SUCCEEDED", result
+        assert rows("SELECT tracking_id,actor_id,token_id,key_digest,intent_digest FROM operations WHERE id=?", (rid,)) == before
+        assert rows("SELECT reviewer,decision FROM recovery_audit WHERE operation_id=?", (rid,)) == [("host-local:pr211-local-takeover", "LOCAL_REVIEWED_SETTLEMENT")]
+        assert command("systemctl", "show", "-p", "MainPID", "--value", "boxweave.service").stdout.strip() == "0"
+        print("PR211_REVOKED_ACTOR_OFFLINE_" + outcome + "=PASS", flush=True)
+    finally:
+        command("systemctl", "start", "boxweave.service")
+        deadline = time.monotonic() + 15
+        while True:
+            try:
+                c.connect()
+                break
+            except MCPTransportError:
+                if time.monotonic() >= deadline:
+                    raise
+                c.close()
+                time.sleep(0.2)
+    assert c.operation_get(rid)["state"] == "SUCCEEDED"
+
+
+def repair(c, project, guided, remote_apply=False, suffix="local", local_resolve=False):
     plan = cli(project, "recover", "--project-repair", "--plan")
     before_review = project_config(project)
     remote = c.call("operation_recover", {"operation_id": "", "mode": "project_repair_plan"}).structured
@@ -80,7 +132,7 @@ def repair(c, project, guided, remote_apply=False, suffix="local"):
                        "WHEN NEW.action='operation_recover' AND NEW.resource_key LIKE 'project-repair:%' "
                        "AND NEW.state='SUCCEEDED' BEGIN SELECT RAISE(ABORT,'PR211_PROJECT_FAULT'); END")
         try:
-            attempt = c.call("operation_recover", remote_args).structured["reviewed_attempt"]
+            attempt = revoked_review_attempt(project, remote_args) if local_resolve else c.call("operation_recover", remote_args).structured["reviewed_attempt"]
             rid = attempt["operation_id"]
             wait_reviewed_attempt(c, rid, "UNKNOWN")
             journal = ROOT / ("discard-" + rid + "-project-repair-dispatch.json")
@@ -92,25 +144,28 @@ def repair(c, project, guided, remote_apply=False, suffix="local"):
         finally:
             with sqlite3.connect("/var/lib/boxweave/ledger.sqlite", timeout=30) as db:
                 db.execute("DROP TRIGGER pr211_project_repair_fault")
-        # The approved intent is independent of the controller PID once
-        # dispatched. Reconnect explicitly; never issue a fresh repair key.
-        c.close()
-        command("systemctl", "restart", "boxweave.service")
-        deadline = time.monotonic() + 15
-        while True:
-            try:
-                c.connect()
-                break
-            except MCPTransportError:
-                if time.monotonic() >= deadline:
-                    raise
-                c.close()
-                time.sleep(0.2)
-        resumed = c.call("operation_recover", remote_args).structured["reviewed_attempt"]
-        assert resumed["operation_id"] == rid and resumed["duplicate"], resumed
-        wait_reviewed_attempt(c, rid, "SUCCEEDED")
-        replay = c.call("operation_recover", remote_args).structured["reviewed_attempt"]
-        assert replay["operation_id"] == rid and replay["state"] == "SUCCEEDED" and replay["duplicate"], replay
+        if local_resolve:
+            settle_revoked_offline(c, project, rid, "PROJECT_POLICY_REPAIRED")
+        else:
+            # The approved intent is independent of the controller PID once
+            # dispatched. Reconnect explicitly; never issue a fresh repair key.
+            c.close()
+            command("systemctl", "restart", "boxweave.service")
+            deadline = time.monotonic() + 15
+            while True:
+                try:
+                    c.connect()
+                    break
+                except MCPTransportError:
+                    if time.monotonic() >= deadline:
+                        raise
+                    c.close()
+                    time.sleep(0.2)
+            resumed = c.call("operation_recover", remote_args).structured["reviewed_attempt"]
+            assert resumed["operation_id"] == rid and resumed["duplicate"], resumed
+            wait_reviewed_attempt(c, rid, "SUCCEEDED")
+            replay = c.call("operation_recover", remote_args).structured["reviewed_attempt"]
+            assert replay["operation_id"] == rid and replay["state"] == "SUCCEEDED" and replay["duplicate"], replay
         assert journal.read_bytes() == original_dispatch and journal.stat().st_ino == original_inode
         print("PR211_MCP_PROJECT_REPAIR_RESTART_RESUME=PASS", flush=True)
     elif guided:
@@ -147,7 +202,7 @@ def wait_reviewed_attempt(c, recovery_id, expected):
     raise AssertionError((recovery_id, state, expected))
 
 
-def scenario(c, project, suffix, absent, remote_apply=False, offline=False):
+def scenario(c, project, suffix, absent, remote_apply=False, offline=False, local_resolve=False):
     name = "pr211-abandoned-" + suffix
     base = c.host_status()
     for key in ("restricted.snapshots", "restricted.backups"):
@@ -211,7 +266,7 @@ def scenario(c, project, suffix, absent, remote_apply=False, offline=False):
                     c.close()
                     time.sleep(0.2)
     else:
-        repair(c, project, guided=not absent, remote_apply=remote_apply, suffix=suffix)
+        repair(c, project, guided=not absent, remote_apply=remote_apply, suffix=suffix, local_resolve=local_resolve)
         plan = cli(project, "recover", "--discard-create", "--plan", "--operation", oid)
         assert plan["state"] == "REVIEW_READY" and plan["native_presence"] == ("ABSENT" if absent else "PRESENT"), plan
         if not absent:
@@ -245,7 +300,7 @@ def scenario(c, project, suffix, absent, remote_apply=False, offline=False):
                            "BEGIN SELECT RAISE(ABORT,'PR211_TEST_FAULT'); END")
             try:
                 if remote_apply:
-                    attempt = c.call("operation_recover", remote_args).structured["reviewed_attempt"]
+                    attempt = revoked_review_attempt(project, remote_args) if local_resolve else c.call("operation_recover", remote_args).structured["reviewed_attempt"]
                     recovery_id = attempt["operation_id"]
                     assert attempt["state"] == "DISPATCHING" and recovery_id != oid, attempt
                     wait_reviewed_attempt(c, recovery_id, "UNKNOWN")
@@ -261,7 +316,13 @@ def scenario(c, project, suffix, absent, remote_apply=False, offline=False):
                 with sqlite3.connect("/var/lib/boxweave/ledger.sqlite", timeout=30) as db:
                     db.execute("DROP TRIGGER pr211_discard_fault")
             print("PR211_DISCARD_INTERRUPTED_COMMIT=PASS", flush=True)
-        if remote_apply:
+        if local_resolve:
+            assert recovery_id
+            dispatch = ROOT / ("discard-" + oid + "-delete-dispatch.json")
+            before_dispatch = dispatch.read_bytes(), dispatch.stat().st_ino
+            settle_revoked_offline(c, project, recovery_id, "DISCARDED")
+            assert (dispatch.read_bytes(), dispatch.stat().st_ino) == before_dispatch
+        elif remote_apply:
             attempt = c.call("operation_recover", remote_args).structured["reviewed_attempt"]
             if recovery_id is not None:
                 assert attempt["operation_id"] == recovery_id and attempt["duplicate"], attempt
@@ -311,6 +372,7 @@ def main(project):
                 scenario(c, project, "mcp-absent", True, remote_apply=True)
                 scenario(c, project, "offline-present", False, offline=True)
                 scenario(c, project, "offline-absent", True, offline=True)
+                scenario(c, project, "local-takeover", False, remote_apply=True, local_resolve=True)
                 box = op(c, "box_create", {"name": "pr211-after-repair", "cpu": 1, "memory_mib": 256,
                                            "disk_gib": 2, "image": "local:boxweave-ubuntu-24.04",
                                            "internet": False, "start": True}, "pr211-after-repair")["box_uuid"]

@@ -119,13 +119,15 @@ func projectRepairPending(ctx context.Context, c incus.InstanceServer, db review
 	// process with an open SQLite source connection.
 	var l state.MaintenanceLedger
 	var err error
-	local, settling:=localReviewedTarget(ctx)
+	local, settling := localReviewedTarget(ctx)
 	if settling {
-		cold,ok:=db.(*state.ColdReviewedRecovery)
-		if !ok||request!=nil||local.Kind!="PROJECT_REPAIR"{return "","",state.ErrInvalid}
-		l,err=cold.ReadLocalReviewedProjectLedger(ctx,local)
-	}else{
-		l,err=db.ReadRootProjectRepairLedger(ctx,r.Project,request)
+		cold, ok := db.(*state.ColdReviewedRecovery)
+		if !ok || request != nil || local.Kind != "PROJECT_REPAIR" {
+			return "", "", state.ErrInvalid
+		}
+		l, err = cold.ReadLocalReviewedProjectLedger(ctx, local)
+	} else {
+		l, err = db.ReadRootProjectRepairLedger(ctx, r.Project, request)
 	}
 	if err != nil || l.ForeignRows != 0 {
 		return "", "", errors.New("PROJECT_REPAIR_LEDGER_UNVERIFIED")
@@ -140,7 +142,9 @@ func projectRepairPending(ctx context.Context, c incus.InstanceServer, db review
 			return "", "", errors.New("PROJECT_REPAIR_ORIGINALS_BUSY_OR_UNPROVED")
 		}
 		readOriginal := func(uuid string) (state.DiscardCreateOriginal, error) {
-			if settling{return db.(*state.ColdReviewedRecovery).ReadLocalReviewedDiscardOriginal(ctx,local,r.Bridge,o.ID,uuid)}
+			if settling {
+				return db.(*state.ColdReviewedRecovery).ReadLocalReviewedDiscardOriginal(ctx, local, r.Bridge, o.ID, uuid)
+			}
 			if request != nil {
 				live, ok := db.(*state.Store)
 				if !ok {

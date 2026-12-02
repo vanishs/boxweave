@@ -35,7 +35,9 @@ func planFlagPresent(args []string) bool {
 }
 func recoverPlanCLI(args []string) error {
 	for _, a := range args {
-		if a=="--reviewed-resolve"||a=="-reviewed-resolve"{return recoverReviewedResolveCLI(args)}
+		if a == "--reviewed-resolve" || a == "-reviewed-resolve" {
+			return recoverReviewedResolveCLI(args)
+		}
 		if a == "--discard-create" || a == "-discard-create" {
 			return recoverDiscardCreateCLI(args)
 		}

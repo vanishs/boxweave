@@ -62,8 +62,10 @@ func run() error {
 		return scopedDrainWorker()
 	}
 
-	if command=="recover-reviewed-resolve-worker"{
-		if len(os.Args)!=2{return state.ErrInvalid}
+	if command == "recover-reviewed-resolve-worker" {
+		if len(os.Args) != 2 {
+			return state.ErrInvalid
+		}
 		return reviewedResolveWorker()
 	}
 	if command == "recover-discard-create-worker" {
