@@ -93,7 +93,7 @@ def settle_revoked_offline(c, project, rid, outcome):
     assert c.operation_get(rid)["state"] == "SUCCEEDED"
 
 
-def repair(c, project, guided, remote_apply=False, suffix="local", local_resolve=False):
+def repair(c, project, guided, remote_apply=False, suffix="local", local_resolve=False, interrupt=False):
     plan = cli(project, "recover", "--project-repair", "--plan")
     before_review = project_config(project)
     remote = c.call("operation_recover", {"operation_id": "", "mode": "project_repair_plan"}).structured
@@ -121,7 +121,7 @@ def repair(c, project, guided, remote_apply=False, suffix="local", local_resolve
     command("incus", "project", "unset", project, "user.pr211-stale-review")
     before = project_config(project)
     plan = cli(project, "recover", "--project-repair", "--plan")
-    if remote_apply:
+    if remote_apply and interrupt:
         remote_args = {"operation_id": "", "mode": "project_repair_apply",
                        "review_sha256": plan["review_sha256"],
                        "idempotency_key": "pr211-mcp-project-repair-" + suffix}
@@ -168,6 +168,23 @@ def repair(c, project, guided, remote_apply=False, suffix="local", local_resolve
             assert replay["operation_id"] == rid and replay["state"] == "SUCCEEDED" and replay["duplicate"], replay
         assert journal.read_bytes() == original_dispatch and journal.stat().st_ino == original_inode
         print("PR211_MCP_PROJECT_REPAIR_RESTART_RESUME=PASS", flush=True)
+    elif remote_apply:
+        remote_args = {"operation_id": "", "mode": "project_repair_apply",
+                       "review_sha256": plan["review_sha256"],
+                       "idempotency_key": "pr211-mcp-project-repair-" + suffix}
+        attempt = c.call("operation_recover", remote_args).structured["reviewed_attempt"]
+        rid = attempt["operation_id"]
+        final = wait_reviewed_attempt(c, rid, "SUCCEEDED")
+        assert final["tracking_id"] == attempt["tracking_id"], final
+        stages = [ROOT / ("discard-" + rid + "-project-repair-" + stage + ".json")
+                  for stage in ("intent", "dispatch", "verified")]
+        assert all(p.is_file() for p in stages), stages
+        witnesses = [(p.read_bytes(), p.stat().st_ino) for p in stages]
+        replay = c.call("operation_recover", remote_args).structured["reviewed_attempt"]
+        assert replay["operation_id"] == rid and replay["tracking_id"] == attempt["tracking_id"]
+        assert replay["state"] == "SUCCEEDED" and replay["duplicate"], replay
+        assert [(p.read_bytes(), p.stat().st_ino) for p in stages] == witnesses
+        print("PR211_MCP_PROJECT_REPAIR_APPLY=PASS", flush=True)
     elif guided:
         tty_run([BIN, "recover", "--project-repair", "--guided", "-project", project],
                 [(("Type RECOVER " + plan["review_sha256"]).encode(), "RECOVER " + plan["review_sha256"])])
@@ -203,7 +220,8 @@ def wait_reviewed_attempt(c, recovery_id, expected):
     raise AssertionError((recovery_id, detail, expected))
 
 
-def scenario(c, project, suffix, absent, remote_apply=False, offline=False, local_resolve=False, independent=None):
+def scenario(c, project, suffix, absent, remote_apply=False, offline=False, local_resolve=False, independent=None, interrupt=False):
+    assert not local_resolve or (remote_apply and interrupt)
     name = "pr211-abandoned-" + suffix
     base = c.host_status()
     for key in ("restricted.snapshots", "restricted.backups"):
@@ -267,7 +285,7 @@ def scenario(c, project, suffix, absent, remote_apply=False, offline=False, loca
                     c.close()
                     time.sleep(0.2)
     else:
-        repair(c, project, guided=not absent, remote_apply=remote_apply, suffix=suffix, local_resolve=local_resolve)
+        repair(c, project, guided=not absent, remote_apply=remote_apply, suffix=suffix, local_resolve=local_resolve, interrupt=interrupt)
         if independent is not None:
             independent(oid, name, uuid)
         plan = cli(project, "recover", "--discard-create", "--plan", "--operation", oid)
@@ -293,7 +311,7 @@ def scenario(c, project, suffix, absent, remote_apply=False, offline=False, loca
                        "review_sha256": plan["review_sha256"],
                        "idempotency_key": "pr211-mcp-discard-" + suffix}
         recovery_id = None
-        if not absent:
+        if not absent and interrupt:
             # Inject a transaction failure only in the disposable GitHub-hosted
             # native acceptance environment. No ledger row is edited.
             assert len(oid) == 32 and all(ch in "0123456789abcdef" for ch in oid)
@@ -472,12 +490,11 @@ def main(project, suite="all"):
                     scenario(c, project, "absent", True)
                     scenario(c, project, "offline-present", False, offline=True)
                     scenario(c, project, "offline-absent", True, offline=True)
-                    print("PR211_SUITE_LOCAL=PASS", flush=True)
+                    print("PR211_LOCAL_BASELINE=PASS", flush=True)
                 if suite in ("all", "mcp"):
                     scenario(c, project, "mcp-present", False, remote_apply=True)
                     scenario(c, project, "mcp-absent", True, remote_apply=True)
-                    scenario(c, project, "local-takeover", False, remote_apply=True, local_resolve=True)
-                    print("PR211_SUITE_MCP=PASS", flush=True)
+                    print("PR211_MCP_BASELINE=PASS", flush=True)
                 if suite in ("all", "automatic"):
                     box = op(c, "box_create", {"name": "pr211-after-repair", "cpu": 1, "memory_mib": 256,
                                                "disk_gib": 2, "image": "local:boxweave-ubuntu-24.04",
@@ -493,6 +510,16 @@ def main(project, suite="all"):
                                            "internet": False, "start": False}, "pr211-final-create")["box_uuid"]
                 op(c, "box_delete", {"box_id": box}, "pr211-final-delete")
                 print("PR211_NEW_CREATE_AFTER_DISCARD=PASS", flush=True)
+                # The normal installed paths must finish independently of
+                # interruption coverage. Do not mark the complete local/MCP
+                # suite as passed before the original fault assertions pass.
+                if suite in ("all", "local"):
+                    scenario(c, project, "local-interruption", False, interrupt=True)
+                    print("PR211_SUITE_LOCAL=PASS", flush=True)
+                if suite in ("all", "mcp"):
+                    scenario(c, project, "mcp-interruption", False, remote_apply=True, interrupt=True)
+                    scenario(c, project, "local-takeover", False, remote_apply=True, local_resolve=True, interrupt=True)
+                    print("PR211_SUITE_MCP=PASS", flush=True)
         finally:
             subprocess.run(["runuser", "-u", "boxweave", "--", BIN, "token-revoke", "-project", project,
                             "-id", token_receipt_id(receipt)], check=True, stdout=subprocess.DEVNULL)
