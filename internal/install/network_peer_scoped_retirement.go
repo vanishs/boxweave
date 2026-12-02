@@ -327,8 +327,12 @@ func scopedRetirementNativeReadMode(ctx context.Context, project string, resume 
 	}
 	profileBefore := reflect.DeepEqual(pf.Writable(), p.BeforeProfile)
 	projectBefore := reflect.DeepEqual(pr.Writable(), p.BeforeProject)
+	// Preserve the original receipt in the retirement digest. The installed
+	// Project may have been brought to the exact current policy by an
+	// intervening compatible upgrade/repair.
+	installedProject := nativePrepareProject(p.BeforeProject)
 	if (!profileBefore && !reflect.DeepEqual(pf.Writable(), p.AfterProfile)) ||
-		(!projectBefore && !reflect.DeepEqual(pr.Writable(), p.AfterProject)) {
+		(!projectBefore && !reflect.DeepEqual(pr.Writable(), installedProject)) {
 		return zero, errors.New("SCOPED_RETIREMENT_CONFIG_DRIFT")
 	}
 	acl, tag, err := c.GetNetworkACL(peerscope.QuarantineACL)
@@ -362,7 +366,7 @@ func scopedRetirementNativeReadMode(ctx context.Context, project string, resume 
 	if absent && (!profileBefore || !projectBefore) {
 		return zero, errors.New("quarantine disappeared before reviewed native restore")
 	}
-	if !profileBefore && projectBefore && !reflect.DeepEqual(p.BeforeProject, p.AfterProject) {
+	if !profileBefore && projectBefore && !reflect.DeepEqual(p.BeforeProject, installedProject) {
 		return zero, errors.New("native state not an approved retirement prefix")
 	}
 	present, err := nativePeerFreshTableLive(ctx, guard)
@@ -378,7 +382,7 @@ func scopedRetirementNativeReadMode(ctx context.Context, project string, resume 
 	}
 	if !resume {
 		if profileBefore && !reflect.DeepEqual(p.BeforeProfile, p.AfterProfile) ||
-			projectBefore && !reflect.DeepEqual(p.BeforeProject, p.AfterProject) || absent {
+			projectBefore && !reflect.DeepEqual(p.BeforeProject, installedProject) || absent {
 			return zero, errors.New("native state not original installed scoped state")
 		}
 		if _, _, _, err = nativePeerFreshQuarantineRead(ctx, c, r, ""); err != nil {

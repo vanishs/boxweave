@@ -77,14 +77,15 @@ func scopedRetirementPreimageWrite(d *os.File, p scopedRetirementPreimage) error
 }
 
 func scopedRetirementPreimageRead(r nativePeerFreshJournalRecord) (scopedRetirementPreimage, error) {
-	return scopedPreimageReadValidated(r, scopedRetirementPreimageValid)
+	return scopedForwardPreimageRead(r)
 }
 
-// A compatible forward upgrade may observe the original preparation contract
+// Compatible maintenance may observe the original preparation contract
 // before snapshots/backups became mandatory capabilities in RC18. Only the
 // exact historical transform (both keys preserved from BeforeProject) or the
 // current transform is valid. The original on-disk record stays immutable;
-// the forward witness separately requires the full current Project policy.
+// forward and retirement observers separately require the full current Project policy.
+// New preimage writes and fresh Stage recovery still use the strict current transform.
 func forwardRecordedProjectValid(before, after api.ProjectPut) bool {
 	current := nativePrepareProject(before)
 	if reflect.DeepEqual(after, current) {
@@ -100,10 +101,11 @@ func forwardRecordedProjectValid(before, after api.ProjectPut) bool {
 	return reflect.DeepEqual(after, current)
 }
 
+func scopedHistoricalPreimageValid(p scopedRetirementPreimage, original nativePeerFreshJournalRecord) bool {
+	return scopedPreimageValidWithProject(p, original, forwardRecordedProjectValid(p.BeforeProject, p.AfterProject))
+}
 func scopedForwardPreimageRead(r nativePeerFreshJournalRecord) (scopedRetirementPreimage, error) {
-	return scopedPreimageReadValidated(r, func(p scopedRetirementPreimage, original nativePeerFreshJournalRecord) bool {
-		return scopedPreimageValidWithProject(p, original, forwardRecordedProjectValid(p.BeforeProject, p.AfterProject))
-	})
+	return scopedPreimageReadValidated(r, scopedHistoricalPreimageValid)
 }
 
 func scopedPreimageReadValidated(r nativePeerFreshJournalRecord, valid func(scopedRetirementPreimage, nativePeerFreshJournalRecord) bool) (scopedRetirementPreimage, error) {

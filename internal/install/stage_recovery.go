@@ -91,7 +91,7 @@ func stageRecoveryNative(ctx context.Context, project string) (string, error) {
 	if err != nil || r.Project != project || nativePeerFreshQuarantineReceipt(r) != nil {
 		return "", errors.New("STAGE_NATIVE_ORIGINAL_UNVERIFIED")
 	}
-	pre, err := scopedRetirementPreimageRead(r)
+	pre, err := scopedPreimageReadValidated(r, scopedRetirementPreimageValid)
 	if err != nil {
 		return "", errors.New("STAGE_NATIVE_PREIMAGE_UNVERIFIED")
 	}
