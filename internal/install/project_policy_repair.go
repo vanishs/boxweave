@@ -85,11 +85,18 @@ func currentProjectRepairScope(ctx context.Context, p Plan) (nativePeerFreshJour
 	i := ObserveDiagnosticInstallation(ctx, p, filepath.Join(p.StateDir, "ledger.sqlite"))
 	m, err := Status(p)
 	self, se := sha("/proc/self/exe")
-	if err != nil || se != nil || self != m.BinarySHA256 || i.RootProof != "VERIFIED" || i.InstalledIdentity != "VERIFIED" || i.StaticContract != "VERIFIED" {
+	historical := p.SourceBinary != ""
+	if err != nil || se != nil || !historical && self != m.BinarySHA256 || i.RootProof != "VERIFIED" || i.InstalledIdentity != "VERIFIED" || i.StaticContract != "VERIFIED" {
 		return zero, "", errors.New("PROJECT_REPAIR_CURRENT_INSTALLATION_UNVERIFIED")
 	}
 	identity := i.IdentitySHA256
-	if offlineLocalReview(ctx) {
+	if historical {
+		var e error
+		identity, e = historicalProjectPreparationIdentity(ctx, p, m, i, self)
+		if e != nil {
+			return zero, "", e
+		}
+	} else if offlineLocalReview(ctx) {
 		if !offlineRepairStaticEvidence(i) || verifyOfflineRepairStopped(ctx, p) != nil || VerifyScopedGCReviewIdentity(p, m) != nil {
 			return zero, "", errors.New("PROJECT_REPAIR_OFFLINE_INSTALLATION_UNVERIFIED")
 		}
@@ -217,6 +224,17 @@ func observeProjectRepairForRequest(ctx context.Context, p Plan, request *state.
 		out.review.Reason = "PROJECT_REPAIR_PROJECT_IDENTITY_UNVERIFIED"
 		return
 	}
+	if p.SourceBinary != "" {
+		if request != nil {
+			out.review.Reason = "PROJECT_REPAIR_HISTORICAL_LOCAL_ONLY"
+			return
+		}
+		pre, e := scopedForwardPreimageRead(r)
+		if e != nil || !historicalPreparationPolicy(pre, pr.Writable()) {
+			out.review.Reason = "PROJECT_REPAIR_HISTORICAL_POLICY_NOT_EXACT"
+			return
+		}
+	}
 	settings, drift, unsafe := projectPolicySettings(pr.Config, r.Bridge)
 	out.review.Settings = settings
 	if !drift {
@@ -238,6 +256,13 @@ func observeProjectRepairForRequest(ctx context.Context, p Plan, request *state.
 		return
 	}
 	defer db.Close()
+	if p.SourceBinary != "" {
+		l, e := db.ReadRootProjectRepairLedger(ctx, r.Project, nil)
+		if e != nil || len(l.Originals) != 0 || len(l.LegacyPending) != 0 || len(l.LegacyCompactions) != 0 || l.ForeignRows != 0 || l.OrphanBindings != 0 || l.OrphanFences != 0 {
+			out.review.Reason = "PROJECT_REPAIR_HISTORICAL_LEDGER_UNSETTLED"
+			return
+		}
+	}
 	if forwardOperationInventoryErrorFromClient(own) != nil {
 		out.review.Reason = "PROJECT_REPAIR_NATIVE_OPERATIONS_ACTIVE_OR_UNVERIFIED"
 		return
@@ -248,10 +273,17 @@ func observeProjectRepairForRequest(ctx context.Context, p Plan, request *state.
 		return
 	}
 	before := pr.Writable()
-	_, _, nw, err := nativePeerFreshQuarantineReadPolicy(ctx, c, r, pending, &before)
+	pf, _, nw, err := nativePeerFreshQuarantineReadPolicy(ctx, c, r, pending, &before)
 	if err != nil {
 		out.review.Reason = "PROJECT_REPAIR_QUARANTINE_TOPOLOGY_UNVERIFIED"
 		return
+	}
+	if p.SourceBinary != "" {
+		pre, e := scopedForwardPreimageRead(r)
+		if e != nil || !reflect.DeepEqual(pf.Writable(), pre.AfterProfile) || !reflect.DeepEqual(nw.Writable(), pre.Bridge) {
+			out.review.Reason = "PROJECT_REPAIR_HISTORICAL_TOPOLOGY_NOT_EXACT"
+			return
+		}
 	}
 	if err = nativeScopedLifecycleInventory(ctx, c, db, r, nw, pending, "", ""); err != nil {
 		out.review.Reason = "PROJECT_REPAIR_SCOPED_INVENTORY_UNVERIFIED"
