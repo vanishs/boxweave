@@ -197,3 +197,5 @@ sudo /absolute/path/to/original-candidate upgrade-resume -project PROJECT \
 ```
 
 Alternatively, use the original coordinator's existing `upgrade-cancel-before-activation` with that review. Restaging is only supported in DRAINING with unchanged verified installed source and original target digest; an existing conflicting or untrusted candidate is not overwritten. SEALED, ACTIVATING and STARTING do not authorize replacement candidate flags. This is forward recovery, not permission to run an older writer. The status fields are derived observations, not additional persisted receipt fields or approval.
+
+A fresh Stage interrupted by a reboot can also lose the volatile forward coordination gate in /run. After verifying the original native scope, inactive services and persistent Stage files, reviewed Stage recovery recreates only an absent gate using the normal root-owned coordination inode contract. It never replaces a present untrusted gate or clears an upgrade fence. If the installed executable cannot enter recovery because the gate is absent, use the verified rescue candidate outside the installed binary path.

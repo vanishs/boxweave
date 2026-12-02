@@ -353,6 +353,19 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 	if err != nil {
 		return refuse(err.Error())
 	}
+	// The volatile coordination gate is created before native Stage. A reboot
+	// can remove it even when all persistent artifacts have been restored.
+	// Bind a present gate's exact inode; only an absent gate is repairable.
+	gateMissing := stageRecoveryAbsent(forwardGatePath)
+	if gateMissing {
+		out.MissingArtifacts = append(out.MissingArtifacts, "forward_gate")
+	} else {
+		_, w, e := stageFile(forwardGatePath, 0, 0644, 65536)
+		if e != nil {
+			return refuse("STAGE_FORWARD_GATE_UNVERIFIED")
+		}
+		files = append(files, w)
+	}
 	// Re-read every file and the absent prefix before returning evidence.
 	for _, w := range files {
 		_, again, e := stageFile(w.Path, w.UID, os.FileMode(w.Mode), 128<<20)
@@ -372,6 +385,7 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 		}
 	}
 	if missingBinary && !stageRecoveryAbsent(p.BinaryPath) || !stageRecoveryAbsent(missingPaths...) ||
+		gateMissing && !stageRecoveryAbsent(forwardGatePath) ||
 		!stageRecoveryInactive(ctx, serviceName, missing) || ctx.Err() != nil {
 		return refuse("STAGE_EVIDENCE_CHANGED")
 	}
@@ -393,7 +407,7 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 		own := st.Sys().(*syscall.Stat_t)
 		directory = []uint64{uint64(own.Dev), own.Ino, uint64(own.Uid), uint64(own.Gid), uint64(st.Mode().Perm())}
 	}
-	out.FilesSHA256 = nativePrepareStateDigest("stage-recovery-files-v2", files, directory)
+	out.FilesSHA256 = nativePrepareStateDigest("stage-recovery-files-v3", files, directory, gateMissing)
 	if nativeStep != "" {
 		out.MissingArtifacts = append([]string{nativeStep}, out.MissingArtifacts...)
 	}
@@ -401,7 +415,7 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 		out.Next = "PROVIDE_ORIGINAL_INSTALL_CANDIDATE"
 		return refuse("STAGE_ORIGINAL_CANDIDATE_REQUIRED")
 	}
-	if !missing && nativeStep == "" {
+	if !missing && nativeStep == "" && !gateMissing {
 		out.State = "STAGED"
 		out.Next = "INSTALL_ACTIVATE"
 		return out
@@ -413,6 +427,9 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 	}
 	if early {
 		out.Next = "RESTORE_EXACT_MISSING_STAGE_PREFIX"
+	}
+	if !missing && gateMissing {
+		out.Next = "RESTORE_EXACT_MISSING_FORWARD_GATE"
 	}
 	if nativeStep != "" {
 		out.Next = "RESUME_" + strings.ToUpper(nativeStep)

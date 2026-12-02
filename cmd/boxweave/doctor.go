@@ -203,6 +203,9 @@ func collectDoctor(ctx context.Context, a doctorArgs) (control.HostStatus, diagn
 			if stage.Next == "RESTORE_EXACT_MISSING_STAGE_PREFIX" {
 				report.Installation.LifecyclePhase = "STAGE_LOCAL_PREFIX_INCOMPLETE"
 			}
+			if stage.Next == "RESTORE_EXACT_MISSING_FORWARD_GATE" {
+				report.Installation.LifecyclePhase = "STAGE_FORWARD_GATE_MISSING"
+			}
 			if strings.HasPrefix(stage.Next, "RESUME_NATIVE_") || stage.Next == "RESUME_GUARD_RECEIPT" {
 				report.Installation.LifecyclePhase = "NATIVE_STAGE_PREFIX_INCOMPLETE"
 			}

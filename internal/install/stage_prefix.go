@@ -33,6 +33,12 @@ func stageRecoverySource(p Plan, m Manifest) (ForwardUpgradeIdentity, stageFileW
 	return candidate, w, e
 }
 func stageRecoverOne(p Plan, r StageRecoveryReview, step string) error {
+	if step == "forward_gate" {
+		if CheckForwardFence() != nil || !stageRecoveryAbsent(forwardGatePath) {
+			return errors.New("STAGE_FORWARD_GATE_CHANGED")
+		}
+		return ensureForwardGate()
+	}
 	if step == "controller_unit" {
 		return stageRecoveryPublish(p.UnitPath, []byte(unit(p)))
 	}
