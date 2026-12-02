@@ -262,7 +262,7 @@ reviewed cancellation without replacing the old installed executable:
 ```sh
 sudo sh uninstall.sh --scoped --cancel-drain-plan --project "$project"
 sudo sh uninstall.sh --scoped --cancel-drain --project "$project"
-sudo sh uninstall.sh --scoped --cancel-drain-status --project "$project" \\
+sudo sh uninstall.sh --scoped --cancel-drain-status --project "$project" \
   --cancel-review-sha256 EXACT_CANCELLATION_DIGEST
 ```
 
