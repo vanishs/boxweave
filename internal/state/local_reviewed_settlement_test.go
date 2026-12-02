@@ -171,11 +171,20 @@ func TestPR211ColdReviewedTakeoverAfterReopen(t *testing.T) {
 			// reservation projection only, not actual native poststate proof.
 			settle := LocalReviewedSettlement{Target: target, Reviewer: "cold-fixture", ReviewSHA256: strings.Repeat("b", 64), EvidenceSHA256: strings.Repeat("c", 64), Outcome: "PROJECT_POLICY_REPAIRED"}
 			if kind == "PROJECT_REPAIR" {
+				if _, err := cold.ReadLocalReviewedDiscardOriginal(ctx, target, in.Bridge, original.ID, p1UUID); !errors.Is(err, ErrConflict) {
+					t.Fatal("Project repair receipt used for discard observation", err)
+				}
 				l, err := cold.ReadLocalReviewedProjectLedger(ctx, target)
 				if err != nil || len(l.Originals) != 1 || l.Originals[0].ID != original.ID {
 					t.Fatal(l, err)
 				}
 			} else {
+				if _, err := cold.ReadLocalReviewedProjectLedger(ctx, target); !errors.Is(err, ErrConflict) {
+					t.Fatal("Discard receipt used for Project observation", err)
+				}
+				if _, err := cold.ReadLocalReviewedDiscardOriginal(ctx, target, in.Bridge, strings.Repeat("f", 32), p1UUID); !errors.Is(err, ErrConflict) {
+					t.Fatal("Discard receipt used for different original", err)
+				}
 				d, err := cold.ReadLocalReviewedDiscardOriginal(ctx, target, in.Bridge, original.ID, p1UUID)
 				if err != nil {
 					t.Fatal(err)

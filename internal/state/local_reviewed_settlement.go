@@ -125,7 +125,7 @@ func (s *ColdReviewedRecovery) ReadLocalReviewedDiscardOriginal(ctx context.Cont
 	}
 	defer tx.Rollback()
 	got, e := readLocalReviewedTarget(ctx, tx, o.Project, o.ID)
-	if e != nil || got != o || o.Kind == "DISCARD_CREATE" && o.OriginalID != id {
+	if e != nil || got != o || o.Kind != "DISCARD_CREATE" || o.OriginalID != id {
 		return DiscardCreateOriginal{}, ErrConflict
 	}
 	p, e := readDiscardCreateWithReservationTx(ctx, tx, o.Project, bridge, id, uuid, o.ID)
