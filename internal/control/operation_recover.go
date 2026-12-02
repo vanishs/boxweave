@@ -25,11 +25,12 @@ type operationRecoverResult struct {
 	ProjectPolicy   *install.ProjectPolicyReview `json:"project_policy,omitempty"`
 	DiscardCreate   *install.DiscardCreateReview `json:"discard_create,omitempty"`
 	ReviewedAttempt *state.Receipt               `json:"reviewed_attempt,omitempty"`
+	GCRelease       *recovery.GCReleaseReview    `json:"gc_release,omitempty"`
 }
 
 func (s *Service) registerRecoveryTool(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{Name: "operation_recover",
-		Description: "Inspect an exact authorized original Operation. Scoped Create/Delete require the durable original native ID, completed Root lifecycle journal and independent final poststate; incomplete effects remain UNKNOWN. Pinned lifecycle recovery verifies the exact durable NIC tuple. Scoped Peer requires the completed original Root journal and independent policy proof. Forward recovery requires exact original native success and dependency proof. mode=inspect is read-only; mode=reconcile requires its own idempotency_key and returns a separate durable recovery receipt. Historical unsupported originals remain review-only. Optional stream inspects original Exec GC; release requires local review, not MCP approval. mode=project_repair_plan (operation_id empty) and mode=discard_create_plan inspect exact installed policy or an abandoned Create through the authenticated Root observer, with no approval or mutation. mode=project_repair_apply (operation_id empty) applies only the exact reviewed installed policy capabilities with review_sha256 and its own idempotency_key; returns a durable reviewed_attempt. mode=discard_create_apply explicitly authorizes abandonment of the exact reviewed Create with review_sha256 and its own idempotency_key; returns a durable reviewed_attempt, not completion. Repeat the identical reviewed request after UNKNOWN to resume observation/settlement, not native replay. No original replay, adoption or blanket unlock.",
+		Description: "Inspect an exact authorized original Operation. Scoped Create/Delete require the durable original native ID, completed Root lifecycle journal and independent final poststate; incomplete effects remain UNKNOWN. Pinned lifecycle recovery verifies the exact durable NIC tuple. Scoped Peer requires the completed original Root journal and independent policy proof. Forward recovery requires exact original native success and dependency proof. mode=inspect is read-only; mode=reconcile requires its own idempotency_key and returns a separate durable recovery receipt. Historical unsupported originals remain review-only. Optional stream inspects original Exec GC. gc_release_plan is read-only and binds exact stream, Actor and native observation; gc_release_apply with the same review_sha256 and its own idempotency_key explicitly approves releasing only this GC claim despite uncertain original DELETE. Never retries DELETE or infers expiry; returns a durable recovery receipt. mode=project_repair_plan (operation_id empty) and mode=discard_create_plan inspect exact installed policy or an abandoned Create through the authenticated Root observer, with no approval or mutation. mode=project_repair_apply (operation_id empty) applies only the exact reviewed installed policy capabilities with review_sha256 and its own idempotency_key; returns a durable reviewed_attempt. mode=discard_create_apply explicitly authorizes abandonment of the exact reviewed Create with review_sha256 and its own idempotency_key; returns a durable reviewed_attempt, not completion. Repeat the identical reviewed request after UNKNOWN to resume observation/settlement, not native replay. No original replay, adoption or blanket unlock.",
 		Annotations: mutationAnnotations(false)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in operationRecoverInput) (*mcp.CallToolResult, operationRecoverResult, error) {
 			principal, e := s.requestPrincipal(req)
@@ -40,6 +41,27 @@ func (s *Service) registerRecoveryTool(server *mcp.Server) {
 			defer cancel()
 			svc := s.recoveryObserver(principal.Layer)
 			var out recovery.Result
+			if in.Mode == "gc_release_plan" {
+				if in.ReviewSHA256 != "" || in.IdempotencyKey != "" || in.WorkRef != "" || in.AgentRef != "" {
+					return nil, operationRecoverResult{}, state.ErrInvalid
+				}
+				r, e := svc.ReviewGCRelease(ctx, principal.ActorID, in.OperationID, in.Stream)
+				if e != nil {
+					return nil, operationRecoverResult{}, e
+				}
+				result := operationRecoverResult{GCRelease: &r}
+				result.View = recovery.View{OriginalID: r.OperationID, OriginalAction: "box_exec", OriginalState: "SUCCEEDED", BoxID: r.BoxID, GCStream: r.Stream, ClaimProtection: "GC_REVIEW_RETAINED", Disposition: "REVIEWED_PLAN", NativeObservation: r.NativeObservation, EvidenceSource: "SQLITE_AND_NATIVE"}
+				result.NextAction = &state.NextAction{Kind: "REVIEW_APPROVAL_REQUIRED", Tool: "operation_recover", OperationID: r.OperationID, Mode: "gc_release_apply", Stream: r.Stream}
+				return privateReadReply(ctx, s, principal.TokenID, result)
+			}
+			if in.Mode == "gc_release_apply" {
+				result, e := svc.ApplyGCRelease(ctx, state.RecoveryRequest{Layer: principal.Layer, ActorID: principal.ActorID, TokenID: principal.TokenID, OriginalID: in.OperationID, Stream: in.Stream, Key: in.IdempotencyKey, WorkRef: in.WorkRef, AgentRef: in.AgentRef, GCReviewSHA256: in.ReviewSHA256})
+				if e != nil {
+					return nil, operationRecoverResult{}, e
+				}
+				result.NextAction = &state.NextAction{Kind: "READ_OPERATION", Tool: "operation_get", OperationID: result.Recovery.Receipt.ID}
+				return privateReadReply(ctx, s, principal.TokenID, operationRecoverResult{Result: result})
+			}
 			if in.Mode == "project_repair_apply" {
 				var result operationRecoverResult
 				if in.OperationID != "" || in.Stream != "" || in.ReviewSHA256 == "" {
@@ -129,6 +151,9 @@ func (s *Service) registerRecoveryTool(server *mcp.Server) {
 					next = state.NextAction{Kind: "RECONCILE_ORIGINAL", Tool: "operation_recover", OperationID: out.View.OriginalID, Mode: "reconcile"}
 				case state.RecoveryApproval:
 					next = state.NextAction{Kind: "LOCAL_REVIEW_REQUIRED"}
+					if in.Stream != "" && out.View.Reason == "GC_RELEASE_REQUIRES_APPROVAL_NO_EXPIRY_INFERENCE" {
+						next = state.NextAction{Kind: "REVIEW_GC_RELEASE", Tool: "operation_recover", OperationID: in.OperationID, Mode: "gc_release_plan", Stream: in.Stream}
+					}
 				case state.RecoveryBlocked:
 					next = state.NextAction{Kind: "READ_EVIDENCE", Tool: "box_activity_get", OperationID: out.View.OriginalID, View: "evidence"}
 				}

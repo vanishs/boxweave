@@ -18,6 +18,9 @@ The handler checks UTF-8 byte length before admission, in addition to advertised
 
 ## `operation_recover` — reviewed recovery (PR #211)
 
+Exec GC: `gc_release_plan` accepts the original successful Exec `operation_id` and exact `stream` (stdout or stderr). It is read-only, re-observes the native instance/stream and returns `gc_release.review_sha256` bound to the authenticated Actor and the exact original GC claim. Explicitly approve `gc_release_apply` with those same original fields, the exact `review_sha256`, and a new `idempotency_key`. A successful response is a separate durable terminal recovery receipt (`GC_RELEASED`), not a successful native DELETE or verified expiry. Repeating the identical approved request returns that receipt; a changed observation, foreign Actor/Project, stale review or different use of the same key is refused. No automatic approval or retry of the original effect. The claim transition and audit commit atomically with the recovery receipt; the local CLI's challenge-based release uses the same final transaction. The sibling stream and original Exec receipt are untouched.
+
+
 All modes use the existing authenticated management Actor and its owned Project.
 The Tool count stays at 37; an accepted request is not a native completion.
 

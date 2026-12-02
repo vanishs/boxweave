@@ -177,3 +177,10 @@ With the installed controller available, use `operation_recover` mode `project_r
 ### Automatic evidence-based settlement
 
 The controller makes a bounded read-only reconciliation attempt after eligible ordinary native workers finish and periodically scans older UNKNOWN receipts. Only an exact verified completion is settled using the same original ID and claim checks as explicit reconcile, with a separate automatic recovery receipt and controller audit attribution. A native receipt may expire, so absence of proof is not proof of failure. Unsupported or ambiguous results remain UNKNOWN without new failure receipts. No automatic discard, policy repair, native replay, or release of an unverified original occurs. Read the original again before issuing a manual recovery; it may already have been settled.
+
+
+### Exec GC coordination hold
+
+If a successful Exec has a recorded GC hold after an uncertain native DELETE, review the exact original and stdout/stderr using MCP `operation_recover` mode `gc_release_plan`. The review reports independent native observation and an Actor-bound digest. Explicit approval uses `gc_release_apply` with the exact original, stream, review digest and idempotency key. Read the separate recovery receipt or repeat the identical apply after a lost reply. This releases the exact coordination hold, never retries the prior DELETE and never infers physical expiry. The existing root-local `gc-inspect`, `gc-challenge`, `gc-release` CLI remains available with the controller stopped and uses the same final state transition.
+
+For historical install preparation, use the exact newer candidate's root-local `recover --project-repair --prepare-upgrade --plan -project PROJECT -source-binary PATH -expect-sha256 SHA` only after stopping the controller. Review and apply with the same source, digest and explicit local approval; the original historical Project preimage must prove the supported older capability transform. This is host-level upgrade preparation, not a remote user repair or arbitrary downgrade authorization.

@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// ExecGCReview is a durable, exact original stream claim awaiting LOCAL
+// ExecGCReview is a durable, exact original stream claim awaiting explicit
 // operator inspection. It is never authorization to repeat a lost DELETE.
 type ExecGCReview struct {
 	OperationID       string
@@ -28,12 +28,15 @@ type ExecGCReview struct {
 }
 
 func (s *Store) ExecGCReviewInspect(ctx context.Context, opID, stream string) (ExecGCReview, error) {
+	return readExecGCReview(ctx, s.db, opID, stream)
+}
+func readExecGCReview(ctx context.Context, q credentialRowQuery, opID, stream string) (ExecGCReview, error) {
 	var r ExecGCReview
 	if !validHexID(opID) || (stream != "stdout" && stream != "stderr") {
 		return r, ErrInvalid
 	}
 	var opState, ownedState, action string
-	err := s.db.QueryRowContext(ctx, "SELECT j.operation_id,j.stream,j.project,j.box_uuid,j.incarnation,"+
+	err := q.QueryRowContext(ctx, "SELECT j.operation_id,j.stream,j.project,j.box_uuid,j.incarnation,"+
 		"j.name,j.native_operation_id,j.path,j.state,j.claimed_at,j.decided_at,o.state,b.state,o.action "+
 		"FROM exec_output_gc j JOIN operations o ON o.id=j.operation_id AND o.box_uuid=j.box_uuid AND o.incarnation=j.incarnation AND o.layer=j.project AND o.native_operation_id=j.native_operation_id "+
 		"JOIN owned_boxes b ON b.uuid=j.box_uuid AND b.incarnation=j.incarnation AND b.project=j.project AND b.name=j.name "+
@@ -114,15 +117,12 @@ func (s *Store) ReleaseExecGCReview(ctx context.Context, r ExecGCReview, reviewe
 		return err
 	}
 	defer tx.Rollback()
-	var st string
-	var decided int64
-	err = tx.QueryRowContext(ctx, "SELECT state,decided_at FROM exec_output_gc WHERE operation_id=? AND stream=?",
-		r.OperationID, r.Stream).Scan(&st, &decided)
-	if err != nil {
-		return err
+	current, e := readExecGCReview(ctx, tx, r.OperationID, r.Stream)
+	if e != nil {
+		return e
 	}
-	if st != "REVIEW_REQUIRED" || decided != r.DecidedAt {
-		return ErrState
+	if current != r {
+		return ErrConflict
 	}
 	var at int64
 	var issuedReviewer, proof string
@@ -137,7 +137,23 @@ func (s *Store) ReleaseExecGCReview(ctx context.Context, r ExecGCReview, reviewe
 		age < 0 || age > 5*time.Minute {
 		return ErrConflict
 	}
-	now := time.Now().UnixNano()
+	if err = releaseExecGCReviewTx(ctx, tx, r, reviewer, reason, time.Now().UnixNano()); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// Shared final claim transition for both root-reviewed CLI and authenticated
+// MCP. Caller has independently observed the exact native stream and verified
+// its transport-specific approval. No native effect or expiry inference.
+func releaseExecGCReviewTx(ctx context.Context, tx *sql.Tx, r ExecGCReview, reviewer, reason string, now int64) error {
+	current, err := readExecGCReview(ctx, tx, r.OperationID, r.Stream)
+	if err != nil {
+		return err
+	}
+	if current != r {
+		return ErrConflict
+	}
 	result, err := tx.ExecContext(ctx, "UPDATE exec_output_gc SET state='REVIEWED_RELEASED',decided_at=? "+
 		"WHERE operation_id=? AND stream=? AND state='REVIEW_REQUIRED' AND decided_at=?",
 		now, r.OperationID, r.Stream, r.DecidedAt)
@@ -157,5 +173,5 @@ func (s *Store) ReleaseExecGCReview(ctx context.Context, r ExecGCReview, reviewe
 	if err != nil {
 		return err
 	}
-	return tx.Commit()
+	return nil
 }
