@@ -47,7 +47,9 @@ func readDiscardCreateTx(ctx context.Context, tx *sql.Tx, project, bridge, id, u
 	b := p.Quarantine
 	if uuid != "" {
 		reserved, err := discardedCreateUUIDReserved(ctx, tx, uuid)
-		if err != nil || reserved { return zero, ErrResourceLocked }
+		if err != nil || reserved {
+			return zero, ErrResourceLocked
+		}
 	}
 	var count int
 	for _, q := range []struct {
@@ -179,6 +181,8 @@ func discardedCreateUUIDReserved(ctx context.Context, q credentialRowQuery, uuid
 }
 
 func (s *Store) DiscardedCreateUUIDReserved(ctx context.Context, uuid string) (bool, error) {
-	if s == nil || !s.IsNetworkAuditReadOnly() || !validActivityBoxID(uuid) { return false, ErrInvalid }
+	if s == nil || !s.IsNetworkAuditReadOnly() || !validActivityBoxID(uuid) {
+		return false, ErrInvalid
+	}
 	return discardedCreateUUIDReserved(ctx, s.db, uuid)
 }

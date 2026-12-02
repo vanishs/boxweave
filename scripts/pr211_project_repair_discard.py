@@ -106,6 +106,26 @@ def scenario(c, project, suffix, absent):
             "--recovery-key", "pr211-discard-original-" + suffix, "--confirm-review-sha256", plan["review_sha256"]]
     cli(project, *args, ok=False)
     assert not (ROOT / ("discard-" + oid + "-intent.json")).exists()
+    if not absent:
+        # Inject a transaction failure only in the disposable GitHub-hosted
+        # native acceptance environment. No ledger row is edited.
+        assert len(oid) == 32 and all(ch in "0123456789abcdef" for ch in oid)
+        with sqlite3.connect("/var/lib/boxweave/ledger.sqlite", timeout=30) as db:
+            db.execute("CREATE TRIGGER pr211_discard_fault BEFORE INSERT ON recovery_audit "
+                       "WHEN NEW.operation_id='" + oid + "' AND NEW.decision='RECOVERY_DISCARDED' "
+                       "BEGIN SELECT RAISE(ABORT,'PR211_TEST_FAULT'); END")
+        try:
+            cli(project, *args, "--approve-local", ok=False)
+            assert (ROOT / ("discard-" + oid + "-verified.json")).is_file()
+            assert (ROOT / ("discard-" + oid + "-delete-native.json")).is_file()
+            command("incus", "query", "/1.0/instances/" + name + "?project=" + project, ok=False)
+            assert c.operation_get(oid)["state"] == "UNKNOWN"
+            assert rows("SELECT decision FROM recovery_audit WHERE operation_id=?", (oid,)) == []
+            assert rows("SELECT layer,resource_key FROM operation_resource_claims WHERE operation_id=? ORDER BY resource_key", (oid,)) == claims
+        finally:
+            with sqlite3.connect("/var/lib/boxweave/ledger.sqlite", timeout=30) as db:
+                db.execute("DROP TRIGGER pr211_discard_fault")
+        print("PR211_DISCARD_INTERRUPTED_COMMIT=PASS", flush=True)
     result = cli(project, *args, "--approve-local")
     assert result["disposition"] == "DISCARDED", result
     replay = cli(project, *args, "--approve-local")

@@ -114,7 +114,9 @@ func projectRepairPending(ctx context.Context, c incus.InstanceServer, db *state
 	}
 	pending := ""
 	pendingSHA := ""
-	if len(l.Originals) > 1 { return "", "", errors.New("PROJECT_REPAIR_ORIGINALS_BUSY_OR_UNPROVED") }
+	if len(l.Originals) > 1 {
+		return "", "", errors.New("PROJECT_REPAIR_ORIGINALS_BUSY_OR_UNPROVED")
+	}
 	for _, o := range l.Originals {
 		if o.State != "UNKNOWN" || o.Action != "box_create" || pending != "" {
 			return "", "", errors.New("PROJECT_REPAIR_ORIGINALS_BUSY_OR_UNPROVED")
@@ -137,19 +139,23 @@ func projectRepairPending(ctx context.Context, c incus.InstanceServer, db *state
 		}
 		inst, tag, e := own.GetInstance(p.Intent.Name)
 		if api.StatusErrorCheck(e, 404) {
-			if e = discardNativeReferences(c,r,p,"",false); e != nil {return "", "",e}
+			if e = discardNativeReferences(c, r, p, "", false); e != nil {
+				return "", "", e
+			}
 			pendingSHA = nativePrepareStateDigest(proof.OriginalSHA256, "ABSENT")
 			continue
 		}
 		if e != nil || inst == nil || tag == "" || nativeScopedCreateBindingCheck(inst, p, p.Quarantine.ACL, false, false) != nil || !(inst.LastUsedAt.IsZero() || inst.LastUsedAt.Unix() == 0) {
 			return "", "", errors.New("PROJECT_REPAIR_PENDING_INSTANCE_UNVERIFIED")
 		}
-		again, e := db.ReadRootDiscardCreate(ctx,r.Project,r.Bridge,o.ID,inst.Config["volatile.uuid"])
-		if e != nil || !reflect.DeepEqual(again,proof) || discardNativeReferences(c,r,p,inst.Config["volatile.uuid"],true)!=nil {return "", "",errors.New("PROJECT_REPAIR_PENDING_IDENTITY_UNVERIFIED")}
+		again, e := db.ReadRootDiscardCreate(ctx, r.Project, r.Bridge, o.ID, inst.Config["volatile.uuid"])
+		if e != nil || !reflect.DeepEqual(again, proof) || discardNativeReferences(c, r, p, inst.Config["volatile.uuid"], true) != nil {
+			return "", "", errors.New("PROJECT_REPAIR_PENDING_IDENTITY_UNVERIFIED")
+		}
 		pending = p.Intent.Name
-		pendingSHA = nativePrepareStateDigest(proof.OriginalSHA256,tag,inst.Writable())
+		pendingSHA = nativePrepareStateDigest(proof.OriginalSHA256, tag, inst.Writable())
 	}
-	return pending, nativePrepareStateDigest(l.ObservationDigest(),pendingSHA), nil
+	return pending, nativePrepareStateDigest(l.ObservationDigest(), pendingSHA), nil
 }
 
 func observeProjectRepair(ctx context.Context, p Plan) (out projectRepairEvidence) {
@@ -208,8 +214,11 @@ func observeProjectRepair(ctx context.Context, p Plan) (out projectRepairEvidenc
 		out.review.Reason = "PROJECT_REPAIR_PREIMAGE_CHANGED"
 		return
 	}
-	pendingAgain, ledgerAgain, err := projectRepairPending(ctx,c,db,r)
-	if err != nil || pendingAgain != pending || ledgerAgain != ledger {out.review.Reason="PROJECT_REPAIR_LEDGER_OR_NATIVE_CHANGED";return}
+	pendingAgain, ledgerAgain, err := projectRepairPending(ctx, c, db, r)
+	if err != nil || pendingAgain != pending || ledgerAgain != ledger {
+		out.review.Reason = "PROJECT_REPAIR_LEDGER_OR_NATIVE_CHANGED"
+		return
+	}
 	out.client, out.before, out.after, out.tag = own, before, nativePrepareProject(before), tag
 	out.review.Repairable = true
 	out.review.Reason = ""
@@ -263,4 +272,3 @@ func ApplyProjectPolicy(ctx context.Context, p Plan, digest string) (ProjectPoli
 	}
 	return post, nil
 }
-
