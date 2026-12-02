@@ -7,6 +7,18 @@ import (
 	"github.com/vanishs/boxweave/internal/state"
 )
 
+// The fixed paths and version are derived from the installed manifest, not
+// remote arguments. Status requires a nonempty version and verifies binary,
+// unit and installed contracts after reading that manifest.
+func fixedReviewedInstalledPlan(project string)(Plan,error){
+	p:=Plan{User:"boxweave",StateDir:"/var/lib/boxweave",BinaryPath:"/usr/local/bin/boxweave",UnitPath:"/etc/systemd/system/boxweave.service",Project:project,Socket:"/var/lib/incus/unix.socket.user"}
+	m,e:=ReadManifest(p)
+	if e!=nil{return Plan{},errors.New("REVIEW_INSTALLED_SCOPE_UNVERIFIED")}
+	p.Version=m.Version
+	if _,e=Status(p);e!=nil{return Plan{},errors.New("REVIEW_INSTALLED_SCOPE_UNVERIFIED")}
+	return p,nil
+}
+
 // The wire carries only current actor credentials and a fixed review selector.
 // No caller-selected project, path, settings, native command or effect.
 func nativeScopedReviewedPlan(ctx context.Context, db *state.Store, project string, req NativePeerRootRequest) (NativePeerRootResponse, error) {
@@ -17,12 +29,8 @@ func nativeScopedReviewedPlan(ctx context.Context, db *state.Store, project stri
 	if err := db.RequireReviewedRecoveryActor(ctx, req.ActorID, req.TokenID); err != nil {
 		return zero, err
 	}
-	p := Plan{User: "boxweave", StateDir: "/var/lib/boxweave", BinaryPath: "/usr/local/bin/boxweave", UnitPath: "/etc/systemd/system/boxweave.service", Project: project, Socket: "/var/lib/incus/unix.socket.user"}
-	m, e := Status(p)
-	if e != nil {
-		return zero, errors.New("REVIEW_INSTALLED_SCOPE_UNVERIFIED")
-	}
-	p.Version = m.Version
+	p,e:=fixedReviewedInstalledPlan(project)
+	if e!=nil{return zero,e}
 	out := NativePeerRootResponse{Status: "REVIEW_OBSERVED"}
 	switch req.ReviewMode {
 	case "project_repair_plan":
@@ -55,7 +63,7 @@ func NativeScopedReviewedPlanCall(ctx context.Context, mode, id, actor, token st
 	if e != nil {
 		return nil, nil, e
 	}
-	if out.Error != "" || out.Status != "REVIEW_OBSERVED" || out.Recovery != nil || out.ScopedPeer != nil || out.ScopedLifecycle != nil || out.ScopedLifecycleRecovery != nil {
+	if out.Error != "" || out.Status != "REVIEW_OBSERVED" || out.Recovery != nil || out.ProjectRepair!=nil || out.ScopedPeer != nil || out.ScopedLifecycle != nil || out.ScopedLifecycleRecovery != nil {
 		return nil, nil, errors.New("REVIEW_ROOT_OBSERVATION_UNVERIFIED")
 	}
 	if mode == "project_repair_plan" && out.ProjectPolicy != nil && out.DiscardCreate == nil {
@@ -90,12 +98,8 @@ func nativeScopedReviewedDiscardApply(ctx context.Context, db *state.Store, proj
 	if admitted.State != "DISPATCHING" && admitted.State != "UNKNOWN" && admitted.State != "SUCCEEDED" {
 		return zero, state.ErrState
 	}
-	p := Plan{User: "boxweave", StateDir: "/var/lib/boxweave", BinaryPath: "/usr/local/bin/boxweave", UnitPath: "/etc/systemd/system/boxweave.service", Project: project, Socket: "/var/lib/incus/unix.socket.user"}
-	m, e := Status(p)
-	if e != nil {
-		return zero, errors.New("REVIEW_INSTALLED_SCOPE_UNVERIFIED")
-	}
-	p.Version = m.Version
+	p,e:=fixedReviewedInstalledPlan(project)
+	if e!=nil{return zero,e}
 	rec, e := execute(ctx, p, r)
 	if e != nil {
 		var pre state.PreDispatchError
@@ -120,7 +124,7 @@ func NativeScopedReviewedDiscardCall(ctx context.Context, r state.RecoveryReques
 	if e != nil {
 		return zero, e
 	}
-	if out.ScopedPeer != nil || out.ScopedLifecycle != nil || out.ScopedLifecycleRecovery != nil || out.ProjectPolicy != nil || out.DiscardCreate != nil {
+	if out.ScopedPeer != nil || out.ScopedLifecycle != nil || out.ScopedLifecycleRecovery != nil || out.ProjectPolicy != nil || out.DiscardCreate != nil || out.ProjectRepair!=nil {
 		return zero, errors.New("DISCARD_ROOT_REPLY_MISMATCH")
 	}
 	if out.Status == "REVIEW_REFUSED_NO_EFFECT" && out.Recovery == nil && (out.Error == "DISCARD_REVIEW_CHANGED" || out.Error == "DISCARD_REVIEW_BLOCKED") {

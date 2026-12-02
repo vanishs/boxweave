@@ -20,19 +20,19 @@ type reviewedProjectRepairJournal struct {
 	Schema int
 	Project,ReceiptID,TrackingID,ActorID,KeySHA256,ReviewSHA256 string
 	HostSHA256,GuardSHA256,IdentitySHA256,LedgerSHA256 string
-	BeforeSHA256,AfterSHA256 string
+	InstalledSHA256,TagSHA256,BeforeSHA256,AfterSHA256 string
 }
 
 func projectRepairJournalMatches(j reviewedProjectRepairJournal,r state.ProjectRepairRequest,receipt state.Receipt)bool{
 	if j.Schema!=1||j.Project!=r.Layer||j.ReceiptID!=receipt.ID||j.TrackingID!=receipt.TrackingID||j.ActorID!=r.ActorID||j.KeySHA256!=nativePrepareStateDigest("project-repair-key-v1",r.Key)||j.ReviewSHA256!=r.ReviewSHA256||j.BeforeSHA256==j.AfterSHA256{return false}
-	for _,h:=range []string{j.HostSHA256,j.GuardSHA256,j.IdentitySHA256,j.LedgerSHA256,j.BeforeSHA256,j.AfterSHA256}{
+	for _,h:=range []string{j.HostSHA256,j.GuardSHA256,j.IdentitySHA256,j.LedgerSHA256,j.InstalledSHA256,j.TagSHA256,j.BeforeSHA256,j.AfterSHA256}{
 		if !nativePeerGuardSHA256Valid(h){return false}
 	}
 	return true
 }
 
 func projectRepairScopeMatches(j reviewedProjectRepairJournal,o projectRepairEvidence)bool{
-	return o.client!=nil&&o.review.Reason==""&&o.hostSHA==j.HostSHA256&&o.guardSHA==j.GuardSHA256&&o.identitySHA==j.IdentitySHA256&&o.ledgerSHA==j.LedgerSHA256
+	return o.client!=nil&&o.review.Reason==""&&o.hostSHA==j.HostSHA256&&o.guardSHA==j.GuardSHA256&&o.installedSHA==j.InstalledSHA256&&o.ledgerSHA==j.LedgerSHA256
 }
 
 // Use the same native scope, policy and reviewed preimage as local CLI.
@@ -63,7 +63,7 @@ func ApplyReviewedProjectPolicy(ctx context.Context,p Plan,r state.ProjectRepair
 		}
 		o:=observeProjectRepairForRequest(ctx,p,&r,false)
 		if !o.review.Repairable||o.review.ReviewSHA256!=r.ReviewSHA256{return zero,state.PreDispatchError{Class:"PROJECT_REPAIR_PREIMAGE_CHANGED_OR_BLOCKED"}}
-		j=reviewedProjectRepairJournal{Schema:1,Project:r.Layer,ReceiptID:receipt.ID,TrackingID:receipt.TrackingID,ActorID:r.ActorID,KeySHA256:nativePrepareStateDigest("project-repair-key-v1",r.Key),ReviewSHA256:r.ReviewSHA256,HostSHA256:o.hostSHA,GuardSHA256:o.guardSHA,IdentitySHA256:o.identitySHA,LedgerSHA256:o.ledgerSHA,BeforeSHA256:nativePrepareStateDigest("project-policy-config-v1",o.before),AfterSHA256:nativePrepareStateDigest("project-policy-config-v1",o.after)}
+		j=reviewedProjectRepairJournal{Schema:1,Project:r.Layer,ReceiptID:receipt.ID,TrackingID:receipt.TrackingID,ActorID:r.ActorID,KeySHA256:nativePrepareStateDigest("project-repair-key-v1",r.Key),ReviewSHA256:r.ReviewSHA256,HostSHA256:o.hostSHA,GuardSHA256:o.guardSHA,IdentitySHA256:o.identitySHA,LedgerSHA256:o.ledgerSHA,InstalledSHA256:o.installedSHA,TagSHA256:nativePrepareStateDigest("project-policy-etag-v1",o.tag),BeforeSHA256:nativePrepareStateDigest("project-policy-config-v1",o.before),AfterSHA256:nativePrepareStateDigest("project-policy-config-v1",o.after)}
 		if !projectRepairJournalMatches(j,r,receipt){return zero,state.ErrConflict}
 		if e=checkAdmission();e!=nil{return zero,e}
 		if e=discardJournalWrite(receipt.ID,intentStage,j);e!=nil{return zero,e}
@@ -79,11 +79,14 @@ func ApplyReviewedProjectPolicy(ctx context.Context,p Plan,r state.ProjectRepair
 	if errors.Is(de,os.ErrNotExist){
 		if ve==nil{return zero,state.ErrConflict}
 		o:=observeProjectRepairForRequest(ctx,p,&r,false)
-		if !projectRepairScopeMatches(j,o)||!o.review.Repairable||o.review.ReviewSHA256!=j.ReviewSHA256||nativePrepareStateDigest("project-policy-config-v1",o.before)!=j.BeforeSHA256||nativePrepareStateDigest("project-policy-config-v1",o.after)!=j.AfterSHA256{return zero,errors.New("PROJECT_REPAIR_APPROVED_PREIMAGE_CHANGED")}
+		if !projectRepairScopeMatches(j,o)||!o.review.Repairable||nativePrepareStateDigest("project-policy-etag-v1",o.tag)!=j.TagSHA256||nativePrepareStateDigest("project-policy-config-v1",o.before)!=j.BeforeSHA256||nativePrepareStateDigest("project-policy-config-v1",o.after)!=j.AfterSHA256{return zero,errors.New("PROJECT_REPAIR_APPROVED_PREIMAGE_CHANGED")}
 		if e=checkAdmission();e!=nil{return zero,e}
 		if e=discardJournalWrite(receipt.ID,dispatchStage,j.ReviewSHA256);e!=nil{return zero,e}
 		if e=o.client.UpdateProject(p.Project,o.after,o.tag);e!=nil{return zero,errors.New("PROJECT_REPAIR_EFFECT_UNVERIFIED")}
 	}
+	// The initial review bound the controller epoch. After immutable approval,
+	// a restarted controller must prove the same installed binary/manifest,
+	// ledger, native identity and exact poststate, not the obsolete PID.
 	// Even with a completed receipt, independently reobserve exact current
 	// policy, native topology and original ledger. MATCH alone is not proof.
 	for i:=0;i<2;i++{
@@ -107,8 +110,7 @@ func nativeScopedReviewedProjectApply(ctx context.Context,db *state.Store,projec
 	r:=req.projectRepairRequest(project)
 	rec,e:=db.ReadRootProjectRepairAdmission(ctx,r);if e!=nil{return zero,e}
 	if rec.ID!=req.RecoveryID||(rec.State!="DISPATCHING"&&rec.State!="UNKNOWN"){return zero,state.ErrConflict}
-	p:=Plan{User:"boxweave",StateDir:"/var/lib/boxweave",BinaryPath:"/usr/local/bin/boxweave",UnitPath:"/etc/systemd/system/boxweave.service",Project:project,Socket:"/var/lib/incus/unix.socket.user"}
-	m,e:=Status(p);if e!=nil{return zero,errors.New("REVIEW_INSTALLED_SCOPE_UNVERIFIED")};p.Version=m.Version
+	p,e:=fixedReviewedInstalledPlan(project);if e!=nil{return zero,e}
 	out,e:=execute(ctx,p,r,rec)
 	if e!=nil{
 		var pre state.PreDispatchError

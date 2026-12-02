@@ -71,7 +71,7 @@ type projectRepairEvidence struct {
 	client        incus.InstanceServer
 	before, after api.ProjectPut
 	tag           string
-	hostSHA,guardSHA,identitySHA,ledgerSHA string
+	hostSHA,guardSHA,identitySHA,ledgerSHA,installedSHA string
 }
 
 func currentProjectRepairScope(ctx context.Context, p Plan) (nativePeerFreshJournalRecord, string, error) {
@@ -228,6 +228,12 @@ func observeProjectRepairForRequest(ctx context.Context, p Plan, request *state.
 		return
 	}
 	out.client, out.before, out.after, out.tag = own, before, nativePrepareProject(before), tag
+	m,err:=Status(p)
+	if err!=nil{out.client=nil;out.review.Reason="PROJECT_REPAIR_CURRENT_INSTALLATION_UNVERIFIED";return}
+	// Status includes a live service flag. The manifest identity witness
+	// deliberately excludes that flag and the controller PID.
+	m.ServiceActive=false
+	out.installedSHA=nativePrepareStateDigest("project-repair-install-v1",m)
 	out.hostSHA,out.guardSHA,out.identitySHA,out.ledgerSHA=r.HostSHA256,r.GuardSHA256,identity,ledger
 	out.review.Repairable = drift
 	out.review.Reason = ""
