@@ -78,7 +78,7 @@ func scanRecoveryLink(row interface{ Scan(...any) error }) (RecoveryLink, bool, 
 		return v, false, nil
 	}
 	if in.DiscardReview != "" {
-		if d != "DISCARDED" && !(d == RecoveryBlocked && (r == "DISCARD_REVIEW_CHANGED" || r == "DISCARD_REVIEW_BLOCKED")) {
+		if d != "DISCARDED" && !(d == RecoveryBlocked && (r == "DISCARD_REVIEW_CHANGED" || r == "DISCARD_REVIEW_BLOCKED" || r == "LOCAL_REVIEW_NO_NATIVE_DISPATCH")) {
 			return v, false, nil
 		}
 		v.ReviewSHA256 = in.DiscardReview
