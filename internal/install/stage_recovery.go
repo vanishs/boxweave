@@ -8,15 +8,16 @@ import (
 	"path/filepath"
 	"reflect"
 	"strconv"
+	"strings"
 	"syscall"
 
 	"github.com/lxc/incus/v7/shared/api"
 	"golang.org/x/sys/unix"
 )
 
-// StageRecoveryReview describes one narrow interrupted fresh-install prefix:
-// a completed, independently verified native setup and an exact local Stage
-// prefix. No native effect is replayed and no ledger is adopted.
+// StageRecoveryReview describes an exact interrupted fresh-install prefix.
+// A new reviewed missing effect may be dispatched; already observed native
+// effects are never replayed and no ledger is adopted.
 type StageRecoveryReview struct {
 	Project          string   `json:"project"`
 	State            string   `json:"state"`
@@ -229,7 +230,7 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 		files = append(files, mf)
 	}
 	if missingManifest || !stageRecoveryAbsent(filepath.Join(nativePeerFreshJournalDir, freshStageIntentName)) {
-		origin, _, e := nativePeerFreshVerifiedPlan()
+		origin, _, e := stageNativeOrigin(p)
 		if e != nil {
 			return refuse("STAGE_NATIVE_ORIGINAL_UNVERIFIED")
 		}
@@ -336,7 +337,13 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 		len(missingPaths) != len(stageScopedArtifacts())+1) {
 		return refuse("STAGE_NATIVE_RECEIPT_LOCAL_PREFIX_CONFLICT")
 	}
-	digest, err := stageRecoveryNative(ctx, p.Project, pendingQuarantine)
+	var nativeStep, digest string
+	if pendingQuarantine {
+		prefix, e := stageNativePrefixReview(ctx, p)
+		nativeStep, digest, err = prefix.Step, prefix.Digest, e
+	} else {
+		digest, err = stageRecoveryNative(ctx, p.Project, false)
+	}
 	if err != nil {
 		return refuse(err.Error())
 	}
@@ -382,7 +389,7 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 	}
 	out.FilesSHA256 = nativePrepareStateDigest("stage-recovery-files-v2", files, directory)
 	if pendingQuarantine {
-		out.MissingArtifacts = append([]string{"quarantine_receipt"}, out.MissingArtifacts...)
+		out.MissingArtifacts = append([]string{nativeStep}, out.MissingArtifacts...)
 	}
 	if missingBinary && p.SourceBinary == "" {
 		out.Next = "PROVIDE_ORIGINAL_INSTALL_CANDIDATE"
@@ -402,7 +409,10 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 		out.Next = "RESTORE_EXACT_MISSING_STAGE_PREFIX"
 	}
 	if pendingQuarantine {
-		out.Next = "SETTLE_VERIFIED_NATIVE_QUARANTINE_RECEIPT"
+		out.Next = "RESUME_" + strings.ToUpper(nativeStep)
+		if nativeStep == "quarantine_receipt" {
+			out.Next = "SETTLE_VERIFIED_NATIVE_QUARANTINE_RECEIPT"
+		}
 	}
 	out.ReviewSHA256 = nativePrepareStateDigest("stage-recovery-review-v1", out)
 	return out
@@ -475,6 +485,9 @@ func ApplyStageRecovery(ctx context.Context, p Plan, review string, approved boo
 			return after, errors.New("STAGE_NATIVE_RECEIPT_POSTCONDITION_UNVERIFIED")
 		}
 		return after, nil
+	}
+	if len(r.MissingArtifacts) > 0 && (strings.HasPrefix(r.MissingArtifacts[0], "native_") || r.MissingArtifacts[0] == "guard_receipt") {
+		return stageApplyNativePrefix(ctx, p, r)
 	}
 	original := r
 	for len(r.MissingArtifacts) > 0 {
