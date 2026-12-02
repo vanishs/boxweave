@@ -27,7 +27,7 @@ func planFlagPresent(args []string) bool {
 			continue
 		}
 		name := strings.TrimLeft(strings.SplitN(a, "=", 2)[0], "-")
-		if name == "project-repair" || name == "plan" || name == "guided" || name == "issue" || name == "apply" || name == "confirm-review-sha256" {
+		if name == "discard-create" || name == "project-repair" || name == "plan" || name == "guided" || name == "issue" || name == "apply" || name == "confirm-review-sha256" {
 			return true
 		}
 	}
@@ -35,6 +35,9 @@ func planFlagPresent(args []string) bool {
 }
 func recoverPlanCLI(args []string) error {
 	for _, a := range args {
+		if a == "--discard-create" || a == "-discard-create" {
+			return recoverDiscardCreateCLI(args)
+		}
 		if a == "--project-repair" || a == "-project-repair" {
 			return recoverProjectPolicyCLI(args)
 		}

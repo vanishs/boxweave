@@ -89,3 +89,9 @@ func (s *Store) CommitDiscardCreate(ctx context.Context,r RecoveryRequest,p Disc
 	rec.Receipt.Duplicate=false
 	return rec,tx.Commit()
 }
+
+func ValidateDiscardCreateRequest(r RecoveryRequest) error {
+	if r.LocalReviewer=="" || r.DiscardReviewSHA256=="" {return ErrInvalid}
+	_,err:=recoveryAdmission(r)
+	return err
+}
