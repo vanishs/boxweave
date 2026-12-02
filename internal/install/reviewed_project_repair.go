@@ -109,13 +109,29 @@ func ApplyReviewedProjectPolicy(ctx context.Context, p Plan, r state.ProjectRepa
 	if !projectRepairJournalMatches(j, r, receipt) || j.LedgerKeySHA256 != reviewedLedgerKey(r.Key) {
 		return zero, state.ErrConflict
 	}
+	return completeReviewedProjectRepair(j, r, receipt, func(proveMatch bool) projectRepairEvidence {
+		return observeProjectRepairForRequest(ctx, p, &r, proveMatch)
+	}, checkAdmission, func(stage string, v any) error {
+		return discardJournalRead(receipt.ID, stage, v)
+	}, func(stage string, v any) error {
+		return discardJournalWrite(receipt.ID, stage, v)
+	})
+}
+
+// The private post-admission state machine retains the exact reviewed
+// preimage and never repeats a dispatched native update. Production calls
+// only with fixed journal paths and independently verified observations.
+func completeReviewedProjectRepair(j reviewedProjectRepairJournal, r state.ProjectRepairRequest, receipt state.Receipt, observe func(bool) projectRepairEvidence, checkAdmission func() error, read func(string, any) error, write func(string, any) error) (ReviewedProjectRepairResult, error) {
+	var zero ReviewedProjectRepairResult
+	const dispatchStage = "project-repair-dispatch"
+	const verifiedStage = "project-repair-verified"
 	var dispatch string
-	de := discardJournalRead(receipt.ID, dispatchStage, &dispatch)
+	de := read(dispatchStage, &dispatch)
 	if de != nil && !errors.Is(de, os.ErrNotExist) {
 		return zero, de
 	}
 	var verified ReviewedProjectRepairResult
-	ve := discardJournalRead(receipt.ID, verifiedStage, &verified)
+	ve := read(verifiedStage, &verified)
 	if ve != nil && !errors.Is(ve, os.ErrNotExist) {
 		return zero, ve
 	}
@@ -126,17 +142,17 @@ func ApplyReviewedProjectPolicy(ctx context.Context, p Plan, r state.ProjectRepa
 		if ve == nil {
 			return zero, state.ErrConflict
 		}
-		o := observeProjectRepairForRequest(ctx, p, &r, false)
+		o := observe(false)
 		if !projectRepairScopeMatches(j, o) || !o.review.Repairable || nativePrepareStateDigest("project-policy-etag-v1", o.tag) != j.TagSHA256 || nativePrepareStateDigest("project-policy-config-v1", o.before) != j.BeforeSHA256 || nativePrepareStateDigest("project-policy-config-v1", o.after) != j.AfterSHA256 {
 			return zero, errors.New("PROJECT_REPAIR_APPROVED_PREIMAGE_CHANGED")
 		}
-		if e = checkAdmission(); e != nil {
+		if e := checkAdmission(); e != nil {
 			return zero, e
 		}
-		if e = discardJournalWrite(receipt.ID, dispatchStage, j.ReviewSHA256); e != nil {
+		if e := write(dispatchStage, j.ReviewSHA256); e != nil {
 			return zero, e
 		}
-		if e = o.client.UpdateProject(p.Project, o.after, o.tag); e != nil {
+		if e := o.client.UpdateProject(j.Project, o.after, o.tag); e != nil {
 			return zero, errors.New("PROJECT_REPAIR_EFFECT_UNVERIFIED")
 		}
 	}
@@ -146,7 +162,7 @@ func ApplyReviewedProjectPolicy(ctx context.Context, p Plan, r state.ProjectRepa
 	// Even with a completed receipt, independently reobserve exact current
 	// policy, native topology and original ledger. MATCH alone is not proof.
 	for i := 0; i < 2; i++ {
-		o := observeProjectRepairForRequest(ctx, p, &r, true)
+		o := observe(true)
 		if !projectRepairScopeMatches(j, o) || o.review.State != "MATCH" || nativePrepareStateDigest("project-policy-config-v1", o.before) != j.AfterSHA256 {
 			return zero, errors.New("PROJECT_REPAIR_POSTSTATE_UNVERIFIED")
 		}
@@ -156,7 +172,7 @@ func ApplyReviewedProjectPolicy(ctx context.Context, p Plan, r state.ProjectRepa
 		if verified != out {
 			return zero, state.ErrConflict
 		}
-	} else if e = discardJournalWrite(receipt.ID, verifiedStage, out); e != nil {
+	} else if e := write(verifiedStage, out); e != nil {
 		return zero, e
 	}
 	return out, nil

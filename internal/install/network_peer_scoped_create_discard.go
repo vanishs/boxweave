@@ -500,8 +500,30 @@ func ApplyDiscardCreate(ctx context.Context, p Plan, r state.RecoveryRequest, se
 		}
 		return o, nil
 	}
+	return completeReviewedDiscard(j, check, checkAuthority, func() error {
+		if e := checkAuthority(); e != nil {
+			return e
+		}
+		if offlineLocalReview(ctx) {
+			return verifyOfflineRepairStopped(ctx, p)
+		}
+		return nil
+	}, func(stage string, v any) error {
+		return discardJournalRead(r.OriginalID, stage, v)
+	}, func(stage string, v any) error {
+		return discardJournalWrite(r.OriginalID, stage, v)
+	}, settle)
+}
+
+// completeReviewedDiscard owns the post-admission journal state machine.
+// ApplyDiscardCreate supplies the fixed protected journal and freshly
+// authenticated native observations. The callbacks are internal, not a
+// CLI/MCP selector; isolated unit tests can exercise uncertain settlement
+// without modifying an installed ledger or its schema.
+func completeReviewedDiscard(j discardCreateJournal, check func() (discardCreateEvidence, error), checkAuthority, authorizeDispatch func() error, read func(string, any) error, write func(string, any) error, settle func(state.DiscardCreateProof) (state.RecoveryRecord, error)) (state.RecoveryRecord, error) {
+	var zero state.RecoveryRecord
 	var verified state.DiscardCreateProof
-	ve := discardJournalRead(r.OriginalID, "verified", &verified)
+	ve := read("verified", &verified)
 	if ve != nil && !errors.Is(ve, os.ErrNotExist) {
 		return zero, discardBlock("DISCARD_VERIFIED_JOURNAL_UNVERIFIED")
 	}
@@ -514,22 +536,17 @@ func ApplyDiscardCreate(ctx context.Context, p Plan, r state.RecoveryRequest, se
 			return zero, discardBlock("DISCARD_NATIVE_PREIMAGE_CHANGED")
 		}
 		var dispatch, nativeDelete string
-		de := discardJournalRead(r.OriginalID, "delete-native", &nativeDelete)
-		ds := discardJournalRead(r.OriginalID, "delete-dispatch", &dispatch)
+		de := read("delete-native", &nativeDelete)
+		ds := read("delete-dispatch", &dispatch)
 		if !errors.Is(de, os.ErrNotExist) || !errors.Is(ds, os.ErrNotExist) {
 			return zero, discardBlock("DISCARD_PRIOR_DELETE_UNRESOLVED: inspect original; no native replay")
 		}
 		// Persist the dispatch boundary before the native request. A lost
 		// acknowledgement or crash must never permit a second DELETE.
-		if e = checkAuthority(); e != nil {
+		if e = authorizeDispatch(); e != nil {
 			return zero, e
 		}
-		if offlineLocalReview(ctx) {
-			if e = verifyOfflineRepairStopped(ctx, p); e != nil {
-				return zero, e
-			}
-		}
-		if e = discardJournalWrite(r.OriginalID, "delete-dispatch", j.ReviewSHA256); e != nil {
+		if e = write("delete-dispatch", j.ReviewSHA256); e != nil {
 			return zero, e
 		}
 		// Fresh exact identity, stopped quarantine, no dependencies, no
@@ -538,7 +555,7 @@ func ApplyDiscardCreate(ctx context.Context, p Plan, r state.RecoveryRequest, se
 		if e != nil || op == nil || op.Get().ID == "" {
 			return zero, discardBlock("DISCARD_DELETE_ACK_UNVERIFIED: resume same reviewed key")
 		}
-		if e = discardJournalWrite(r.OriginalID, "delete-native", op.Get().ID); e != nil {
+		if e = write("delete-native", op.Get().ID); e != nil {
 			return zero, e
 		}
 		if e = op.Wait(); e != nil {
@@ -560,7 +577,7 @@ func ApplyDiscardCreate(ctx context.Context, p Plan, r state.RecoveryRequest, se
 		if proof != verified {
 			return zero, discardBlock("DISCARD_VERIFIED_WITNESS_CHANGED")
 		}
-	} else if e = discardJournalWrite(r.OriginalID, "verified", proof); e != nil {
+	} else if e = write("verified", proof); e != nil {
 		return zero, e
 	}
 	if e = checkAuthority(); e != nil {
