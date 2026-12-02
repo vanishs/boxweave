@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import stat
 
-from v1_release_manifest import MACHINES, validate_elf
+from v1_release_manifest import MACHINES, MAX_SCRIPT_ASSET_BYTES, validate_elf
 
 REPO = "vanishs/boxweave"
 TAG = re.compile(r"v1\.[0-9]+\.[0-9]+")
@@ -59,8 +59,10 @@ def verify_assets(directory, tag, source, root):
     expected = set(names) | {"release.json", "SHA256SUMS", "install.sh", "uninstall.sh"}
     require(directory.is_dir() and not directory.is_symlink() and
             {p.name for p in directory.iterdir()} == expected, "unexpected or missing release asset")
-    data = {n: read_regular(directory / n, 100 * 1024 * 1024 if n in names else MAX_JSON)
-            for n in expected}
+    bounds = {n: 100 * 1024 * 1024 for n in names}
+    bounds.update({n: MAX_SCRIPT_ASSET_BYTES for n in ("install.sh", "uninstall.sh")})
+    bounds.update({n: MAX_JSON for n in ("release.json", "SHA256SUMS")})
+    data = {n: read_regular(directory / n, bounds[n]) for n in expected}
     m = obj(data["release.json"])
     exact_fields(m, ("format", "product", "version", "tag", "source", "platform", "cgo_enabled",
                      "dependencies", "native_incus_runtime", "assets"), "manifest")
@@ -73,8 +75,8 @@ def verify_assets(directory, tag, source, root):
         validate_elf(payload, arch)
         require(m["assets"][name] == {"sha256": sha(payload), "size": len(payload), "goarch": arch},
                 "manifest binary digest mismatch")
-    require(data["install.sh"] == read_regular(root / "install.sh", MAX_JSON), "installer source mismatch")
-    core = read_regular(root / "scripts/uninstall_core.py", MAX_JSON)
+    require(data["install.sh"] == read_regular(root / "install.sh", MAX_SCRIPT_ASSET_BYTES), "installer source mismatch")
+    core = read_regular(root / "scripts/uninstall_core.py", MAX_SCRIPT_ASSET_BYTES)
     expected_uninstaller = (
         b'#!/bin/sh\n'
         b'set -eu\n'
