@@ -16,6 +16,7 @@ import (
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/vanishs/boxweave/internal/peerscope"
 	"github.com/vanishs/boxweave/internal/state"
+	"golang.org/x/sys/unix"
 )
 
 type DiscardCreateReview struct {
@@ -295,10 +296,7 @@ func discardJournalWrite(id, stage string, v any) error {
 	if ce != nil {
 		return ce
 	}
-	if e = os.Link(f.Name(), discardJournalPath(id, stage)); e != nil {
-		return e
-	}
-	if e = os.Remove(f.Name()); e != nil {
+	if e = unix.Renameat2(int(d.Fd()), filepath.Base(f.Name()), int(d.Fd()), filepath.Base(discardJournalPath(id, stage)), unix.RENAME_NOREPLACE); e != nil {
 		return e
 	}
 	return d.Sync()

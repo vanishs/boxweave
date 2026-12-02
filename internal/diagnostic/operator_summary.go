@@ -46,6 +46,16 @@ func Summarize(r Report, uid int) *OperatorSummary {
 	if o.Status != "HEALTHY_OBSERVED" {
 		o.Next = append(o.Next, "Inspect current issue IDs; use boxweave recover --plan --issue ID or local root --guided for supported originals. Preserve UNKNOWN.")
 	}
+	if r.ProjectPolicy != nil && r.ProjectPolicy.Repairable {
+		o.Next = append(o.Next, "Review exact current Project drift: sudo boxweave recover --project-repair --plan; use --guided for explicit approval.")
+	}
+	if r.Ledger != nil {
+		for _, original := range r.Ledger.ActiveOperations {
+			if original.Action == "box_create" && original.State == "UNKNOWN" {
+				o.Next = append(o.Next, "For an explicitly abandoned UNKNOWN Create, inspect sudo boxweave recover --discard-create --plan --operation "+original.ID+"; do not confuse abandonment with normal reconcile.")
+			}
+		}
+	}
 	if o.PendingIssues > 0 {
 		o.Next = append(o.Next, "Pending work or deferred retirement is not itself a fault; inspect original claims and capacity.")
 	}

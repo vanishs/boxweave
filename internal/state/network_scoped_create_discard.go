@@ -28,7 +28,7 @@ func readDiscardCreateTx(ctx context.Context, tx *sql.Tx, project, bridge, id, u
 	if uuid != "" && !validActivityBoxID(uuid) {
 		return zero, ErrInvalid
 	}
-	p, e := readScopedCreateOriginalTxPhase(ctx, tx, id, project, bridge, "UNKNOWN")
+	p, e := readScopedCreateOriginalTxAuthority(ctx, tx, id, project, bridge, "UNKNOWN", true)
 	if e != nil {
 		return zero, e
 	}
@@ -37,7 +37,7 @@ func readDiscardCreateTx(ctx context.Context, tx *sql.Tx, project, bridge, id, u
 	if p.Intent.CloneSourceID != "" || p.Intent.CloneSourceName != "" || p.Intent.CloneSnapshotID != "" || p.Intent.ImportArtifactID != "" {
 		return zero, ErrResourceLocked
 	}
-	o, e := readDiagnosticOriginalTx(ctx, tx, project, id)
+	o, e := readDiagnosticOriginalTxAuthority(ctx, tx, project, id, false)
 	if e != nil || o.Target.State != "UNKNOWN" || !o.Target.ScopedLifecycle || !o.Target.CreatePinStaged || o.Target.Released || o.Target.UUID != "" || o.Target.Incarnation != "" {
 		return zero, ErrResourceLocked
 	}
@@ -45,6 +45,10 @@ func readDiscardCreateTx(ctx context.Context, tx *sql.Tx, project, bridge, id, u
 		return zero, e
 	}
 	b := p.Quarantine
+	if uuid != "" {
+		reserved, err := discardedCreateUUIDReserved(ctx, tx, uuid)
+		if err != nil || reserved { return zero, ErrResourceLocked }
+	}
 	var count int
 	for _, q := range []struct {
 		sql  string
@@ -134,7 +138,7 @@ func (s *Store) CommitDiscardCreate(ctx context.Context, r RecoveryRequest, p Di
 	// Claims are no longer live because the original is terminal. Keep the
 	// rows for audit and permanent MAC/IP exclusion (no address recycling).
 	if _, e = tx.ExecContext(ctx, `INSERT INTO operations(id,tracking_id,request_id,layer,actor_id,token_id,key_digest,action,intent_digest,safe_intent,work_ref,agent_ref,resource_key,box_uuid,incarnation,state,error_class,created_at,updated_at)
-	 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'','','SUCCEEDED','',?,?)`, id, tracking, id, a.Layer, a.ActorID, a.TokenID, digest(a.Key), a.Action, admissionIntentDigest(a, nil), a.SafeIntent, a.WorkRef, a.AgentRef, "recovery:"+p.OriginalID, now, now); e != nil {
+	 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'SUCCEEDED','',?,?)`, id, tracking, id, a.Layer, a.ActorID, a.TokenID, digest(a.Key), a.Action, admissionIntentDigest(a, nil), a.SafeIntent, a.WorkRef, a.AgentRef, "recovery:"+p.OriginalID, p.UUID, p.UUID, now, now); e != nil {
 		return zero, e
 	}
 	if _, e = tx.ExecContext(ctx, "INSERT INTO operation_events(operation_id,at,state,safe_detail) VALUES(?,?,'ADMITTED','ROOT_REVIEWED_CREATE_DISCARD')", id, now); e != nil {
@@ -164,4 +168,17 @@ func ValidateDiscardCreateRequest(r RecoveryRequest) error {
 	}
 	_, err := recoveryAdmission(r)
 	return err
+}
+
+func discardedCreateUUIDReserved(ctx context.Context, q credentialRowQuery, uuid string) (bool, error) {
+	var n int
+	err := q.QueryRowContext(ctx, `SELECT count(*) FROM operations
+		WHERE action='operation_recover' AND state='SUCCEEDED' AND box_uuid=?
+		AND json_valid(safe_intent) AND json_extract(safe_intent,'$.discard_create_review_sha256') IS NOT NULL`, uuid).Scan(&n)
+	return n != 0, err
+}
+
+func (s *Store) DiscardedCreateUUIDReserved(ctx context.Context, uuid string) (bool, error) {
+	if s == nil || !s.IsNetworkAuditReadOnly() || !validActivityBoxID(uuid) { return false, ErrInvalid }
+	return discardedCreateUUIDReserved(ctx, s.db, uuid)
 }

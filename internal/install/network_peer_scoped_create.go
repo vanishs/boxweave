@@ -283,6 +283,9 @@ func nativeScopedCreateReview(ctx context.Context, c incus.InstanceServer, db *s
 		return zero, err
 	}
 	uuid := inst.Config["volatile.uuid"]
+	if reserved, err := db.DiscardedCreateUUIDReserved(ctx, uuid); err != nil || reserved {
+		return zero, errors.New("retained discarded Create UUID cannot be reused")
+	}
 	b := p.Quarantine
 	b.ACL, err = peerscope.ACLName(r.Project, r.Bridge, uuid)
 	if err != nil {

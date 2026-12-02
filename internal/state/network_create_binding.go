@@ -109,6 +109,9 @@ func insertVerifiedCreateBinding(ctx context.Context, tx *sql.Tx, opID, project,
 	if !b.valid() || !auditName(project) || project == "default" || uuid == "" {
 		return ErrInvalid
 	}
+	if reserved, err := discardedCreateUUIDReserved(ctx, tx, uuid); err != nil || reserved {
+		return ErrResourceLocked
+	}
 	if err := requireCreateBindingReservation(ctx, tx, opID, project, b); err != nil {
 		return err
 	}

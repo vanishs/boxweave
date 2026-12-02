@@ -49,6 +49,12 @@ func readScopedCreateOriginalTx(ctx context.Context, tx *sql.Tx, id, project, br
 }
 
 func readScopedCreateOriginalTxPhase(ctx context.Context, tx *sql.Tx, id, project, bridge, expected string) (ScopedCreateOriginalProof, error) {
+	return readScopedCreateOriginalTxAuthority(ctx, tx, id, project, bridge, expected, false)
+}
+
+// The separate, root-local abandonment route needs historical actor
+// attribution, not renewed authority for the original remote caller.
+func readScopedCreateOriginalTxAuthority(ctx context.Context, tx *sql.Tx, id, project, bridge, expected string, localDiscard bool) (ScopedCreateOriginalProof, error) {
 	var zero ScopedCreateOriginalProof
 	if expected != "VERIFYING" && expected != "UNKNOWN" {
 		return zero, ErrInvalid
@@ -80,9 +86,24 @@ func readScopedCreateOriginalTxPhase(ctx context.Context, tx *sql.Tx, id, projec
 			return zero, ErrResourceLocked
 		}
 	}
-	active, err := activeCredentialForActor(ctx, tx, actor, token)
-	if err != nil || !active {
-		return zero, ErrRevoked
+	if localDiscard {
+		var n int
+		if expected != "UNKNOWN" || !validHexID(actor) || !validHexID(token) {
+			return zero, ErrResourceLocked
+		}
+		err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM credentials c
+			LEFT JOIN oauth_access a ON a.token_id=c.id
+			LEFT JOIN oauth_grants g ON g.id=a.grant_id
+			WHERE c.id=? AND COALESCE(a.grant_id,c.id)=?
+			AND (a.grant_id IS NULL OR g.id=a.grant_id)`, token, actor).Scan(&n)
+		if err != nil || n != 1 {
+			return zero, ErrResourceLocked
+		}
+	} else {
+		active, err := activeCredentialForActor(ctx, tx, actor, token)
+		if err != nil || !active {
+			return zero, ErrRevoked
+		}
 	}
 	extra := map[string]bool{}
 	fingerprint := ""
