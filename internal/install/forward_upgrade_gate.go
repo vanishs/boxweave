@@ -2,10 +2,10 @@ package install
 
 import (
 	"context"
-	"time"
 	"errors"
 	"io"
 	"os"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -134,16 +134,26 @@ func forwardRequestLock(f *os.File, write bool) error {
 // Wait only for competing request-byte readers; never retry native work.
 // The caller holds the existing maintenance lock, excluding upgrade writers.
 func waitReviewedRequestGate(ctx context.Context, f *os.File) error {
-	ctx,cancel:=context.WithTimeout(ctx,25*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
-	tick:=time.NewTicker(50*time.Millisecond)
+	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()
 	for {
-		if err:=ctx.Err();err!=nil{return err}
-		err:=forwardRequestLock(f,true)
-		if err==nil{return nil}
-		if !errors.Is(err,unix.EAGAIN)&&!errors.Is(err,unix.EACCES){return err}
-		select{case <-ctx.Done():return ctx.Err();case <-tick.C:}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		err := forwardRequestLock(f, true)
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, unix.EAGAIN) && !errors.Is(err, unix.EACCES) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-tick.C:
+		}
 	}
 }
 
