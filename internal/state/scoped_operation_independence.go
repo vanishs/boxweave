@@ -77,3 +77,22 @@ func independentUnknownCreateForBox(ctx context.Context, tx *sql.Tx, block Admis
 	}
 	return true
 }
+
+// Volume attachment has two independent claims: the exact owned volume and
+// the target Box name. The normal volume admission validator still checks
+// both claims, attachment history and the full typed intent transactionally.
+func independentCreateAdmissionTarget(a Admission) (string,bool) {
+	switch a.Action {
+	case "box_update":
+		return a.ResourceKey,descriptionOnlyUpdate(a.SafeIntent,a.BoxUUID)
+	case "volume_attach","volume_detach":
+		var in VolumeIntent
+		if json.Unmarshal(a.SafeIntent,&in)!=nil||in.BoxID!=a.BoxUUID||in.BoxID!=a.Incarnation||!validHexID(in.VolumeID)||a.ResourceKey!=volumeClaim(in.VolumeID)||len(a.ResourceKeys)!=1{
+			return "",false
+		}
+		canonical,e:=json.Marshal(in)
+		if e!=nil||!bytes.Equal(canonical,a.SafeIntent){return "",false}
+		return a.ResourceKeys[0],true
+	default:return "",false
+	}
+}

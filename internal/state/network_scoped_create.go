@@ -314,8 +314,9 @@ func scopedCreateAdmissionBarrier(ctx context.Context, tx *sql.Tx, a Admission) 
 	const pendingCreate = `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.action='box_create' AND json_valid(o.safe_intent) AND json_extract(o.safe_intent,'$.schema')=2 AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')`
 	if e := admissionBlock(ctx, tx, pendingCreate, a.Layer); e != nil {
 		var blocker AdmissionBlock
-		if !errors.As(e, &blocker) || a.Action != "box_update" || !descriptionOnlyUpdate(a.SafeIntent, a.BoxUUID) ||
-			!independentUnknownCreateForBox(ctx, tx, blocker, a.Layer, a.BoxUUID, a.Incarnation, a.ResourceKey) {
+		resource, independent := independentCreateAdmissionTarget(a)
+		if !errors.As(e, &blocker) || !independent ||
+			!independentUnknownCreateForBox(ctx, tx, blocker, a.Layer, a.BoxUUID, a.Incarnation, resource) {
 			return e
 		}
 		// Ignore only the exact independently proven original, not all
