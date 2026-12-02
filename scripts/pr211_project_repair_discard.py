@@ -40,8 +40,13 @@ def project_config(project):
     return json.loads(command("incus", "query", "/1.0/projects/" + project).stdout)["config"]
 
 
-def repair(project, guided):
+def repair(c, project, guided):
     plan = cli(project, "recover", "--project-repair", "--plan")
+    before_review = project_config(project)
+    remote = c.call("operation_recover", {"operation_id": "", "mode": "project_repair_plan"}).structured
+    assert remote["project_policy"] == plan, remote
+    assert project_config(project) == before_review
+    print("PR211_MCP_PROJECT_POLICY_REVIEW=PASS", flush=True)
     assert plan["state"] == "DRIFT" and plan["repairable"], plan
     changes = {x["key"] for x in plan["settings"] if x["repairable"]}
     assert changes == {"restricted.snapshots", "restricted.backups"}, plan
@@ -92,7 +97,7 @@ def scenario(c, project, suffix, absent):
     d = json.loads(doctor.stdout)["diagnostic"]
     assert d["project_policy"]["state"] == "DRIFT", d["project_policy"]
     assert any(x["code"] == "CURRENT_PROJECT_POLICY_DRIFT" for x in d["issues"])
-    repair(project, guided=not absent)
+    repair(c, project, guided=not absent)
     plan = cli(project, "recover", "--discard-create", "--plan", "--operation", oid)
     assert plan["state"] == "REVIEW_READY" and plan["native_presence"] == ("ABSENT" if absent else "PRESENT"), plan
     if not absent:
@@ -102,6 +107,12 @@ def scenario(c, project, suffix, absent):
         cli(project, "recover", "--discard-create", "--plan", "--operation", oid, ok=False)
         command("incus", "config", "set", name, "user.boxweave.create_operation=" + oid, "--project", project)
         plan = cli(project, "recover", "--discard-create", "--plan", "--operation", oid)
+    remote = c.call("operation_recover", {"operation_id": oid, "mode": "discard_create_plan"}).structured
+    assert remote["discard_create"] == plan, remote
+    assert c.operation_get(oid)["state"] == "UNKNOWN"
+    assert rows("SELECT layer,resource_key FROM operation_resource_claims WHERE operation_id=? ORDER BY resource_key", (oid,)) == claims
+    assert not (ROOT / ("discard-" + oid + "-intent.json")).exists()
+    print("PR211_MCP_DISCARD_REVIEW_" + suffix.upper() + "=PASS", flush=True)
     args = ["recover", "--discard-create", "--apply", "--operation", oid, "--reviewer", "pr211-ci",
             "--recovery-key", "pr211-discard-original-" + suffix, "--confirm-review-sha256", plan["review_sha256"]]
     cli(project, *args, ok=False)

@@ -3,10 +3,10 @@ package state
 import (
 	"context"
 	"errors"
-	"time"
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPR211DiscardCreateAtomicRetainsAddressHistory(t *testing.T) {
@@ -74,37 +74,73 @@ func TestPR211DiscardCreateAtomicRetainsAddressHistory(t *testing.T) {
 }
 
 func TestPR211AuthenticatedDiscardSettlement(t *testing.T) {
-	ctx:=context.Background()
-	s,orig,in,_:=p1CreateFixture(t,true)
-	if e:=s.Unknown(ctx,orig.ID,"VERIFYING","POSTCONDITION_UNVERIFIED");e!=nil{t.Fatal(e)}
-	_,actor,e:=s.IssueToken(ctx,time.Hour);if e!=nil{t.Fatal(e)}
-	_,revoked,e:=s.IssueToken(ctx,time.Hour);if e!=nil{t.Fatal(e)}
-	if e=s.RevokeToken(ctx,revoked.ID);e!=nil{t.Fatal(e)}
-	tx,e:=s.db.BeginTx(ctx,nil);if e!=nil{t.Fatal(e)}
-	proof,e:=readDiscardCreateTx(ctx,tx,in.Project,in.Bridge,orig.ID,p1UUID)
-	tx.Rollback();if e!=nil{t.Fatal(e)}
-	req:=RecoveryRequest{Layer:in.Project,OriginalID:orig.ID,ActorID:actor.ID,TokenID:actor.ID,Key:"pr211-mcp-discard-key",DiscardReviewSHA256:strings.Repeat("a",64)}
-	p:=DiscardCreateProof{Project:in.Project,Bridge:in.Bridge,OriginalID:orig.ID,OriginalSHA256:proof.OriginalSHA256,NativeID:proof.Original.NativeID,UUID:p1UUID,ReviewSHA256:req.DiscardReviewSHA256,EvidenceSHA256:strings.Repeat("b",64),AbsenceVerified:true}
-	if e=ValidateDiscardCreateRequest(req);e!=nil{t.Fatal(e)}
-	if _,e=s.CommitScopedRecovery(ctx,req,RecoveryTarget{},RecoveryProof{});!errors.Is(e,ErrInvalid){t.Fatal("ordinary reconcile accepted discard",e)}
-	bad:=req
-	bad.ActorID=revoked.ID
-	bad.TokenID=revoked.ID
-	if _,e=s.CommitDiscardCreate(ctx,bad,p);!errors.Is(e,ErrRevoked){t.Fatal("revoked discard accepted",e)}
-	bad=req
-	bad.ActorID=revoked.ID
-	if _,e=s.CommitDiscardCreate(ctx,bad,p);!errors.Is(e,ErrRevoked){t.Fatal("mismatched actor accepted",e)}
-	bad=req
-	bad.LocalReviewer="local-root"
-	if _,e=s.CommitDiscardCreate(ctx,bad,p);!errors.Is(e,ErrInvalid){t.Fatal("mixed authority accepted",e)}
-	p1AssertOriginal(t,s,orig.ID,"UNKNOWN",p.NativeID)
-	out,e:=s.CommitDiscardCreate(ctx,req,p)
-	if e!=nil||out.Disposition!="DISCARDED"{t.Fatal(out,e)}
+	ctx := context.Background()
+	s, orig, in, _ := p1CreateFixture(t, true)
+	if e := s.Unknown(ctx, orig.ID, "VERIFYING", "POSTCONDITION_UNVERIFIED"); e != nil {
+		t.Fatal(e)
+	}
+	_, actor, e := s.IssueToken(ctx, time.Hour)
+	if e != nil {
+		t.Fatal(e)
+	}
+	_, revoked, e := s.IssueToken(ctx, time.Hour)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = s.RevokeToken(ctx, revoked.ID); e != nil {
+		t.Fatal(e)
+	}
+	tx, e := s.db.BeginTx(ctx, nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	proof, e := readDiscardCreateTx(ctx, tx, in.Project, in.Bridge, orig.ID, p1UUID)
+	tx.Rollback()
+	if e != nil {
+		t.Fatal(e)
+	}
+	req := RecoveryRequest{Layer: in.Project, OriginalID: orig.ID, ActorID: actor.ID, TokenID: actor.ID, Key: "pr211-mcp-discard-key", DiscardReviewSHA256: strings.Repeat("a", 64)}
+	p := DiscardCreateProof{Project: in.Project, Bridge: in.Bridge, OriginalID: orig.ID, OriginalSHA256: proof.OriginalSHA256, NativeID: proof.Original.NativeID, UUID: p1UUID, ReviewSHA256: req.DiscardReviewSHA256, EvidenceSHA256: strings.Repeat("b", 64), AbsenceVerified: true}
+	if e = ValidateDiscardCreateRequest(req); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.CommitScopedRecovery(ctx, req, RecoveryTarget{}, RecoveryProof{}); !errors.Is(e, ErrInvalid) {
+		t.Fatal("ordinary reconcile accepted discard", e)
+	}
+	bad := req
+	bad.ActorID = revoked.ID
+	bad.TokenID = revoked.ID
+	if _, e = s.CommitDiscardCreate(ctx, bad, p); !errors.Is(e, ErrRevoked) {
+		t.Fatal("revoked discard accepted", e)
+	}
+	bad = req
+	bad.ActorID = revoked.ID
+	if _, e = s.CommitDiscardCreate(ctx, bad, p); !errors.Is(e, ErrRevoked) {
+		t.Fatal("mismatched actor accepted", e)
+	}
+	bad = req
+	bad.LocalReviewer = "local-root"
+	if _, e = s.CommitDiscardCreate(ctx, bad, p); !errors.Is(e, ErrInvalid) {
+		t.Fatal("mixed authority accepted", e)
+	}
+	p1AssertOriginal(t, s, orig.ID, "UNKNOWN", p.NativeID)
+	out, e := s.CommitDiscardCreate(ctx, req, p)
+	if e != nil || out.Disposition != "DISCARDED" {
+		t.Fatal(out, e)
+	}
 	var reviewer string
-	if e=s.db.QueryRow("SELECT reviewer FROM recovery_audit WHERE operation_id=? AND decision='RECOVERY_DISCARDED'",orig.ID).Scan(&reviewer);e!=nil||reviewer!=actor.ID{t.Fatal(reviewer,e)}
-	old,e:=s.ReplayRecovery(ctx,req)
-	if e!=nil||!old.Receipt.Duplicate||old.Receipt.ID!=out.Receipt.ID{t.Fatal(old,e)}
-	if e=s.RevokeToken(ctx,actor.ID);e!=nil{t.Fatal(e)}
-	if _,e=s.CommitDiscardCreate(ctx,req,p);!errors.Is(e,ErrRevoked){t.Fatal("revoked replay accepted",e)}
-	p1AssertOriginal(t,s,orig.ID,"FAILED",p.NativeID)
+	if e = s.db.QueryRow("SELECT reviewer FROM recovery_audit WHERE operation_id=? AND decision='RECOVERY_DISCARDED'", orig.ID).Scan(&reviewer); e != nil || reviewer != actor.ID {
+		t.Fatal(reviewer, e)
+	}
+	old, e := s.ReplayRecovery(ctx, req)
+	if e != nil || !old.Receipt.Duplicate || old.Receipt.ID != out.Receipt.ID {
+		t.Fatal(old, e)
+	}
+	if e = s.RevokeToken(ctx, actor.ID); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.CommitDiscardCreate(ctx, req, p); !errors.Is(e, ErrRevoked) {
+		t.Fatal("revoked replay accepted", e)
+	}
+	p1AssertOriginal(t, s, orig.ID, "FAILED", p.NativeID)
 }

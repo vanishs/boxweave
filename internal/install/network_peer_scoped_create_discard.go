@@ -305,8 +305,10 @@ func discardJournalWrite(id, stage string, v any) error {
 // Stable actor identity binds the original approval, not a rotating OAuth
 // access credential. Local reviewers remain a separate namespace.
 func discardReviewer(r state.RecoveryRequest) string {
-	if r.LocalReviewer != "" { return r.LocalReviewer }
-	return "mcp:"+r.ActorID
+	if r.LocalReviewer != "" {
+		return r.LocalReviewer
+	}
+	return "mcp:" + r.ActorID
 }
 
 func discardJournalMatches(j discardCreateJournal, r state.RecoveryRequest) bool {
@@ -353,13 +355,19 @@ func ApplyDiscardCreate(ctx context.Context, p Plan, r state.RecoveryRequest, se
 		return zero, pe
 	}
 	checkAuthority := func() error {
-		if r.LocalReviewer != "" { return nil }
-		db,e:=state.OpenNetworkAuditReadOnly(nativePeerRootInstalledDB)
-		if e!=nil{return e}
+		if r.LocalReviewer != "" {
+			return nil
+		}
+		db, e := state.OpenNetworkAuditReadOnly(nativePeerRootInstalledDB)
+		if e != nil {
+			return e
+		}
 		defer db.Close()
-		return db.RequireReviewedRecoveryActor(ctx,r.ActorID,r.TokenID)
+		return db.RequireReviewedRecoveryActor(ctx, r.ActorID, r.TokenID)
 	}
-	if e=checkAuthority();e!=nil{return zero,e}
+	if e = checkAuthority(); e != nil {
+		return zero, e
+	}
 	var j discardCreateJournal
 	e = discardJournalRead(r.OriginalID, "intent", &j)
 	if errors.Is(e, os.ErrNotExist) {
@@ -373,7 +381,9 @@ func ApplyDiscardCreate(ctx context.Context, p Plan, r state.RecoveryRequest, se
 		j = discardCreateJournal{Schema: 1, Project: r.Layer, Bridge: o.root.Bridge, HostSHA256: o.root.HostSHA256, GuardSHA256: o.root.GuardSHA256,
 			OriginalID: r.OriginalID, OriginalSHA256: o.original.OriginalSHA256, NativeID: o.original.Original.NativeID, UUID: o.review.UUID, Name: o.original.Original.Intent.Name,
 			Reviewer: discardReviewer(r), KeySHA256: nativePrepareStateDigest("discard-key-v1", r.Key), ReviewSHA256: r.DiscardReviewSHA256, NativePresence: o.review.NativePresence, NativeSHA256: o.nativeSHA}
-		if e=checkAuthority();e!=nil{return zero,e}
+		if e = checkAuthority(); e != nil {
+			return zero, e
+		}
 		if e = discardJournalWrite(r.OriginalID, "intent", j); e != nil {
 			return zero, e
 		}
@@ -414,7 +424,9 @@ func ApplyDiscardCreate(ctx context.Context, p Plan, r state.RecoveryRequest, se
 		}
 		// Persist the dispatch boundary before the native request. A lost
 		// acknowledgement or crash must never permit a second DELETE.
-		if e=checkAuthority();e!=nil{return zero,e}
+		if e = checkAuthority(); e != nil {
+			return zero, e
+		}
 		if e = discardJournalWrite(r.OriginalID, "delete-dispatch", j.ReviewSHA256); e != nil {
 			return zero, e
 		}
@@ -449,6 +461,8 @@ func ApplyDiscardCreate(ctx context.Context, p Plan, r state.RecoveryRequest, se
 	} else if e = discardJournalWrite(r.OriginalID, "verified", proof); e != nil {
 		return zero, e
 	}
-	if e=checkAuthority();e!=nil{return zero,e}
+	if e = checkAuthority(); e != nil {
+		return zero, e
+	}
 	return settle(proof)
 }
