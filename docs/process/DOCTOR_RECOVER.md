@@ -184,3 +184,16 @@ The controller makes a bounded read-only reconciliation attempt after eligible o
 If a successful Exec has a recorded GC hold after an uncertain native DELETE, review the exact original and stdout/stderr using MCP `operation_recover` mode `gc_release_plan`. The review reports independent native observation and an Actor-bound digest. Explicit approval uses `gc_release_apply` with the exact original, stream, review digest and idempotency key. Read the separate recovery receipt or repeat the identical apply after a lost reply. This releases the exact coordination hold, never retries the prior DELETE and never infers physical expiry. The existing root-local `gc-inspect`, `gc-challenge`, `gc-release` CLI remains available with the controller stopped and uses the same final state transition.
 
 For historical install preparation, use the exact newer candidate's root-local `recover --project-repair --prepare-upgrade --plan -project PROJECT -source-binary PATH -expect-sha256 SHA` only after stopping the controller. Review and apply with the same source, digest and explicit local approval; the original historical Project preimage must prove the supported older capability transform. This is host-level upgrade preparation, not a remote user repair or arbitrary downgrade authorization.
+
+
+### Upgrade interruption before candidate publication
+
+The newer coordinator persists the exact approved DRAINING receipt before publishing the candidate. If `upgrade-status` reports `staged_candidate=MISSING` and `recovery_hint=RESUME_WITH_EXACT_ORIGINAL_CANDIDATE_OR_CANCEL`, no replacement of the installed source has been authorized by this checkpoint. Keep the original review. Use the exact original target bytes and SHA256, not a newly downloaded different build:
+
+```sh
+sudo /absolute/path/to/original-candidate upgrade-resume -project PROJECT \
+  -source-binary /absolute/path/to/original-candidate -expect-sha256 ORIGINAL_TARGET_SHA256 \
+  -upgrade-review-sha256 ORIGINAL_REVIEW_SHA256 -approve-local
+```
+
+Alternatively, use the original coordinator's existing `upgrade-cancel-before-activation` with that review. Restaging is only supported in DRAINING with unchanged verified installed source and original target digest; an existing conflicting or untrusted candidate is not overwritten. SEALED, ACTIVATING and STARTING do not authorize replacement candidate flags. This is forward recovery, not permission to run an older writer. The status fields are derived observations, not additional persisted receipt fields or approval.

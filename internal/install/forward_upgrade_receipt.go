@@ -13,6 +13,9 @@ import (
 const forwardReceiptSchema = 2
 
 type ForwardUpgradeReceipt struct {
+	// Derived by status only, never part of the persisted original receipt.
+	CandidateState string                `json:"staged_candidate,omitempty"`
+	RecoveryHint   string                `json:"recovery_hint,omitempty"`
 	Schema         int                   `json:"schema"`
 	Phase          string                `json:"phase"`
 	Review         ForwardUpgradeReview  `json:"review"`
@@ -39,7 +42,7 @@ func forwardManifestBytes(m Manifest) ([]byte, error) {
 
 func validateForwardReceipt(r ForwardUpgradeReceipt) error {
 	transition, err := forwardUpgradeTransition(r.Review.Source, r.Review.Target)
-	if err != nil || transition != "FORWARD" || r.Schema != forwardReceiptSchema || r.Review.Schema != 1 ||
+	if r.CandidateState != "" || r.RecoveryHint != "" || err != nil || transition != "FORWARD" || r.Schema != forwardReceiptSchema || r.Review.Schema != 1 ||
 		r.Review.Baseline != ForwardBaseline || r.Review.Transition != transition ||
 		r.Review.ReviewSHA256 != forwardReviewDigest(r.Review) ||
 		!validRetirementReviewSHA(r.Review.HostSHA256) || !validRetirementReviewSHA(r.Review.ManifestSHA) ||

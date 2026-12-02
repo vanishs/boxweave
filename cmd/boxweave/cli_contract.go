@@ -38,7 +38,7 @@ var cliCommands = map[string]cliCommand{
 	"install-protection-apply":             {"wrapper", installIdentityFlags + " protection-review-sha256 approve-local"},
 	"upgrade-plan":                         {"wrapper", installIdentityFlags + " source-binary expect-sha256"},
 	"upgrade-apply":                        {"wrapper", installIdentityFlags + " source-binary expect-sha256 upgrade-review-sha256 approve-local"},
-	"upgrade-resume":                       {"wrapper", installIdentityFlags + " upgrade-review-sha256 approve-local"},
+	"upgrade-resume":                       {"wrapper", installIdentityFlags + " source-binary expect-sha256 upgrade-review-sha256 approve-local"},
 	"upgrade-status":                       {"wrapper", installIdentityFlags},
 	"upgrade-cancel-before-activation":     {"wrapper", installIdentityFlags + " upgrade-review-sha256 approve-local"},
 	"native-plan":                          {"dependency", "incus-package-version"},

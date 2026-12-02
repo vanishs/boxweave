@@ -37,7 +37,26 @@ func ForwardUpgradeStatus(p Plan) (ForwardUpgradeReceipt, error) {
 	if err != nil || r.Review.Project != p.Project {
 		return ForwardUpgradeReceipt{}, errors.New("UPGRADE_ORIGINAL_UNVERIFIED")
 	}
+	present, stageErr := forwardStagedCandidateState(r.Review.Target.SHA256)
+	r.CandidateState, r.RecoveryHint = forwardStageStatus(r.Phase, present, stageErr)
 	return r, nil
+}
+
+func forwardStageStatus(phase string, present bool, err error) (string, string) {
+	if err != nil {
+		return "UNVERIFIED", "REVIEW_ORIGINAL_STAGED_CANDIDATE_LOCALLY"
+	}
+	if present {
+		return "", ""
+	}
+	switch phase {
+	case "DRAINING":
+		return "MISSING", "RESUME_WITH_EXACT_ORIGINAL_CANDIDATE_OR_CANCEL"
+	case "COMPLETE":
+		return "NOT_REQUIRED", "RESUME_FINALIZATION"
+	default:
+		return "MISSING", "REVIEW_ORIGINAL_STAGED_CANDIDATE_LOCALLY"
+	}
 }
 
 func forwardOriginal(p Plan, r ForwardUpgradeReceipt, reviewed string) error {
@@ -54,25 +73,89 @@ func forwardOriginal(p Plan, r ForwardUpgradeReceipt, reviewed string) error {
 	return nil
 }
 
-func forwardStage(p Plan, r ForwardUpgradeReview) error {
+// Validate the exact approved source bytes and any existing immutable
+// candidate before publishing the original receipt. A legacy orphan can
+// only be reused when it is the exact reviewed target.
+func forwardStageSource(p Plan, r ForwardUpgradeReview) ([]byte, bool, error) {
+	if p.ExpectedDigest != r.Target.SHA256 || !filepath.IsAbs(p.SourceBinary) || filepath.Clean(p.SourceBinary) != p.SourceBinary {
+		return nil, false, errors.New("UPGRADE_EXACT_ORIGINAL_CANDIDATE_REQUIRED")
+	}
 	raw, _, err := diagnosticReadFile(p.SourceBinary, 0, false, 128<<20)
 	if err != nil || diagnosticHash(raw) != r.Target.SHA256 {
-		return errors.New("UPGRADE_CANDIDATE_CHANGED")
+		return nil, false, errors.New("UPGRADE_CANDIDATE_CHANGED")
 	}
-	if b, _, e := diagnosticReadFile(forwardCandidatePath, 0, false, 128<<20); e == nil {
-		if diagnosticHash(b) != r.Target.SHA256 {
-			return errors.New("UPGRADE_ORPHAN_CANDIDATE_DIFFERS: review staged file locally")
-		}
+	present, err := forwardStagedCandidateState(r.Target.SHA256)
+	if err != nil {
+		return nil, false, err
+	}
+	return raw, present, nil
+}
+
+func forwardStagedCandidateState(digest string) (bool, error) {
+	b, st, e := diagnosticReadFile(forwardCandidatePath, 0, false, 128<<20)
+	if errors.Is(e, os.ErrNotExist) {
+		return false, nil
+	}
+	if e != nil {
+		return false, e
+	}
+	if st.Mode().Perm() != 0555 || diagnosticHash(b) != digest {
+		return false, errors.New("UPGRADE_ORPHAN_CANDIDATE_DIFFERS: review staged file locally")
+	}
+	return true, nil
+}
+
+// Original review must be durable before the first candidate publication.
+// A failed publication is a resumable DRAINING original, not an orphan
+// candidate with no lineage. A legacy exact orphan needs no new write.
+func beginForwardStage(r ForwardUpgradeReceipt, raw []byte, present bool, persist func(ForwardUpgradeReceipt) error, publish func([]byte) error) error {
+	if err := persist(r); err != nil {
+		return err
+	}
+	if present {
 		return nil
-	} else if !errors.Is(e, os.ErrNotExist) {
-		return e
 	}
+	return publish(raw)
+}
+func publishForwardStage(raw []byte) error {
 	return forwardAtomicWrite(forwardCandidatePath, raw, 0555, 0, 0)
 }
 
+func recoverForwardStage(p Plan, r ForwardUpgradeReceipt) error {
+	supplied := p.SourceBinary != "" || p.ExpectedDigest != ""
+	if r.Phase != "DRAINING" {
+		if supplied {
+			return errors.New("UPGRADE_CANDIDATE_RESTAGE_PHASE_UNSUPPORTED")
+		}
+		return nil
+	}
+	present, err := forwardStagedCandidateState(r.Review.Target.SHA256)
+	if err != nil {
+		return err
+	}
+	if present && !supplied {
+		return nil
+	}
+	if !supplied {
+		return errors.New("UPGRADE_ORIGINAL_STAGED_CANDIDATE_MISSING: resume with the exact original -source-binary and -expect-sha256, or cancel before activation")
+	}
+	b, m, e := forwardArtifacts(p, r)
+	if e != nil || b != r.Review.Source.SHA256 || m != r.Review.ManifestSHA {
+		return errors.New("UPGRADE_SOURCE_NOT_UNCHANGED")
+	}
+	raw, present, err := forwardStageSource(p, r.Review)
+	if err != nil {
+		return err
+	}
+	if present {
+		return nil
+	}
+	return publishForwardStage(raw)
+}
+
 func forwardCandidateRaw(r ForwardUpgradeReceipt) ([]byte, error) {
-	raw, _, err := diagnosticReadFile(forwardCandidatePath, 0, false, 128<<20)
-	if err != nil || diagnosticHash(raw) != r.Review.Target.SHA256 {
+	raw, st, err := diagnosticReadFile(forwardCandidatePath, 0, false, 128<<20)
+	if err != nil || st.Mode().Perm() != 0555 || diagnosticHash(raw) != r.Review.Target.SHA256 {
 		return nil, errors.New("UPGRADE_ORIGINAL_STAGED_CANDIDATE_UNVERIFIED")
 	}
 	return raw, nil
@@ -212,11 +295,12 @@ func ExecuteForwardUpgrade(ctx context.Context, p Plan, command, reviewed string
 		if e = forwardOriginal(p, r, reviewed); e != nil {
 			return zero, e
 		}
-		if e = forwardStage(p, review); e != nil {
+		candidate, present, e := forwardStageSource(p, review)
+		if e != nil {
 			return zero, e
 		}
-		if e = writeForwardReceipt(r); e != nil {
-			return zero, e
+		if e = beginForwardStage(r, candidate, present, writeForwardReceipt, publishForwardStage); e != nil {
+			return r, fmt.Errorf("UPGRADE_STAGE_ORIGINAL_REVIEW: %w; inspect upgrade-status before any retry", e)
 		}
 	} else if err != nil {
 		return zero, errors.New("UPGRADE_ORIGINAL_NOT_AVAILABLE")
@@ -243,6 +327,11 @@ func ExecuteForwardUpgrade(ctx context.Context, p Plan, command, reviewed string
 	}
 	if command != "upgrade-apply" && command != "upgrade-resume" {
 		return r, errors.New("UPGRADE_UNKNOWN_COMMAND")
+	}
+	if command == "upgrade-resume" {
+		if err = recoverForwardStage(p, r); err != nil {
+			return r, err
+		}
 	}
 	if err = continueForward(ctx, p, &r); err != nil {
 		if CheckForwardFence() == nil {
