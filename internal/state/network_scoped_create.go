@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 
 	"github.com/vanishs/boxweave/internal/peerscope"
@@ -310,8 +311,18 @@ func scopedCreateAdmissionBarrier(ctx context.Context, tx *sql.Tx, a Admission) 
 	if a.Action != "box_create" && a.Action != "box_delete" && a.Action != "box_update" && a.Action != "box_peer_set" && a.Action != "box_rebuild" && a.Action != "volume_attach" && a.Action != "volume_detach" {
 		return nil
 	}
-	if e := admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.action='box_create' AND json_valid(o.safe_intent) AND json_extract(o.safe_intent,'$.schema')=2 AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')`, a.Layer); e != nil {
-		return e
+	const pendingCreate = `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.action='box_create' AND json_valid(o.safe_intent) AND json_extract(o.safe_intent,'$.schema')=2 AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')`
+	if e := admissionBlock(ctx, tx, pendingCreate, a.Layer); e != nil {
+		var blocker AdmissionBlock
+		if !errors.As(e, &blocker) || a.Action != "box_update" || !descriptionOnlyUpdate(a.SafeIntent, a.BoxUUID) ||
+			!independentUnknownCreateForBox(ctx, tx, blocker, a.Layer, a.BoxUUID, a.Incarnation, a.ResourceKey) {
+			return e
+		}
+		// Ignore only the exact independently proven original, not all
+		// UNKNOWNs or other live Creates.
+		if e = admissionBlock(ctx, tx, pendingCreate+" AND o.id<>?", a.Layer, blocker.OriginalID); e != nil {
+			return e
+		}
 	}
 	if a.Action != "box_create" {
 		return nil

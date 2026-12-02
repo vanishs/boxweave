@@ -184,9 +184,16 @@ func (s *Store) ClaimReadiness(ctx context.Context, id string) error {
 		return ErrNotFound
 	}
 	// Return the exact durable blocker from the same transaction. The
-	// conflict scope itself is unchanged until independence is proved.
-	if e = admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.id<>? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND (o.action='box_peer_set' OR NOT EXISTS(SELECT 1 FROM recovery_audit r WHERE r.operation_id=o.id AND r.decision='RELEASED'))`, layer, id); e != nil {
-		return e
+	// Only a strictly proven unrelated ordinary Create can be excluded.
+	const busy = `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.id<>? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND (o.action='box_peer_set' OR NOT EXISTS(SELECT 1 FROM recovery_audit r WHERE r.operation_id=o.id AND r.decision='RELEASED'))`
+	if e = admissionBlock(ctx, tx, busy, layer, id); e != nil {
+		var blocker AdmissionBlock
+		if !errors.As(e, &blocker) || !independentUnknownCreateForBox(ctx, tx, blocker, layer, uuid, inc, resource) {
+			return e
+		}
+		if e = admissionBlock(ctx, tx, busy+" AND o.id<>?", layer, id, blocker.OriginalID); e != nil {
+			return e
+		}
 	}
 	e = tx.QueryRowContext(ctx, "SELECT count(*) FROM exec_output_gc WHERE project=? AND box_uuid=? AND state IN ('DELETE_SENT','REVIEW_REQUIRED')", layer, uuid).Scan(&n)
 	if e != nil {
