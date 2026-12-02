@@ -451,19 +451,19 @@ func (s *Service) verifyLifecyclePin(ctx context.Context, id string, box state.O
 }
 func (s *Service) registerBoxTools(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{Name: "box_create",
-		Description: "Admit creation of one owned container with typed Incus/LXC options; omitted booleans preserve defaults. Returns an asynchronous Operation, not guest readiness. Never disable host AppArmor; nested Incus requires independently verified Project/AppArmor/UID/GID constraints.",
+		Description: "Create one owned container with typed Incus/LXC options. Choose at most one source: image (supported local or official catalog choice), image_id (owned Image), or artifact_id (sealed portable archive); omission uses the default image. Defaults: 1 CPU, 1024 MiB, 10 GiB, start=true; internet=true for ordinary image creation, false for archive import. Poll operation_get for the created Box ID; use box_wait_ready for guest readiness. Never disable host AppArmor; nested Incus requires independently verified Project/AppArmor/UID/GID constraints.",
 		Annotations: mutationAnnotations(true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in createBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
 			return s.createEnvironmentBox(ctx, req, in, false)
 		})
 
 	addStrictTool(server, &mcp.Tool{Name: "box_list",
-		Description: "List owned Boxes with exact native identity. Optional name, status, box_ids (up to 16), metrics; filtered pages may be empty with continuation.",
+		Description: "List owned Boxes with exact native identity. Filter by exact name or native status, or request up to 16 distinct box_ids; optional metrics. Pages default to 20, maximum 100. Follow next_cursor even on an empty filtered page.",
 		Annotations: readToolAnnotations()},
 		s.listObservedBoxes)
 
 	addStrictTool(server, &mcp.Tool{Name: "box_get",
-		Description: "Get exact locally owned Box UUID and independently observed native state; native Running is not guest readiness. attention lists bounded SQLite-visible blockers/dependencies, independent of live native state. Optional include selects metrics, snapshots, backups, volumes, peers, forwards, operations, readiness; section_limit and section_cursors paginate independently. Optional view=metrics returns bounded counters; view=snapshots or backups lists managed root archive children (cursor/limit); views and detail=true are mutually exclusive. Optional detail=true returns native InstanceFull including potentially sensitive configuration, State, Snapshots and Backups. A missing or foreign UUID returns BOX_NOT_FOUND_OR_NOT_OWNED without revealing another Project.",
+		Description: "Get exact locally owned Box UUID and independently observed native state; native Running is not guest readiness. attention lists bounded SQLite-visible blockers/dependencies, independent of live native state. Optional include selects metrics, snapshots, backups, volumes, peers, forwards, operations, readiness with independent section_limit/section_cursors; incompatible with view, detail and legacy cursor/limit. Optional view=metrics returns bounded counters; view=snapshots or backups lists managed root archive children (cursor/limit); views and detail=true are mutually exclusive. Optional detail=true returns native InstanceFull including potentially sensitive configuration, State, Snapshots and Backups. A missing or foreign UUID returns BOX_NOT_FOUND_OR_NOT_OWNED without revealing another Project.",
 		Annotations: readToolAnnotations()},
 		func(ctx context.Context, req *mcp.CallToolRequest, in getBoxInput) (*mcp.CallToolResult, getBoxResult, error) {
 			principal, err := s.requestPrincipal(req)
@@ -522,7 +522,7 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 			}
 			return s.operateBoxPower(ctx, req, in.operateBoxInput, action)
 		})
-	addStrictTool(server, &mcp.Tool{Name: "box_stop", Description: "Gracefully stop one exact owned running Box; timeout_seconds defaults to 30.", Annotations: mutationAnnotations(false)},
+	addStrictTool(server, &mcp.Tool{Name: "box_stop", Description: "Gracefully stop one exact owned running Box; timeout_seconds is 1..600 (default 30), distinct from boot.host_shutdown_timeout.", Annotations: mutationAnnotations(false)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in stopBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
 			return s.operateBoxPowerTimeout(ctx, req, in.operateBoxInput, "box_stop", in.TimeoutSeconds)
 		})
@@ -604,7 +604,7 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 		s.operateBoxDelete)
 
 	addStrictTool(server, &mcp.Tool{Name: "box_exec",
-		Description: "Execute argv asynchronously INSIDE an exact owned guest, default UID/GID 0. 1..64 args, 64 KiB per arg, 256 KiB total argv; timeout_ms=0 or 1000..900000. For larger scripts upload a file. Poll operation_get for exit evidence; operation_output_get(format=text) reads stdout/stderr. Operation SUCCEEDED is not proof of guest exit 0.",
+		Description: "Execute argv asynchronously INSIDE an exact owned guest, default UID/GID 0. 1..64 args, 64 KiB per arg, 256 KiB total argv; timeout_ms=0 or 1000..900000. For larger scripts upload a file. Poll operation_get for exit evidence; operation_output_get(stream=stdout/stderr/both, format=text) reads output; follow raw-byte next_offset per stream. Operation SUCCEEDED is not proof of guest exit 0.",
 		Annotations: mutationAnnotations(true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in execBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
 			if _, err := s.requestPrincipal(req); err != nil {

@@ -1,6 +1,6 @@
 # C10 - Local resource metadata and composition acceptance
 
-Status as of 2026-12-01: **local implementation and installed acceptance PASS; product-source submission BLOCKED; remote C10 product CI not run.** This record does not assert that the PR head implements C10.
+Status: **implementation, installed acceptance and coherent publication PASS.** The delivered C10-C11 product source is included in PR #208 at f0c97e841f135890f951e8f5d9c70c798df28be5; all seven workflows on that revision succeeded.
 
 ## Scope and implementation
 
@@ -49,8 +49,6 @@ Coverage includes empty description, omitted field preservation, expiry readback
 
 The final work_ref PR208-C10-closeout has 50 admitted operations, all SUCCEEDED, with no continuation. The script also separately checks guest exit status and literal restored data. Final host is READY, with no sampled attention items. The original five running Boxes, two independent Volumes and three sealed Artifacts remain; the closeout fixtures were deleted. Previous C10 script failures (temporary file cleared on restart and a cleanup-helper argument mismatch) are superseded by this clean final script and retained historical evidence.
 
-## Remaining delivery boundary
+## Delivery closeout
 
-A previous GitHub code-blob upload was blocked by the platform safety check. The denied action was not retried through another route. The complete local code remains intact; an incomplete product tree has not been published. This standalone evidence record is not a product contract change on the remote branch. The last verified C9 product revision had 7/7 successful workflows. A green check on this documentation-only revision cannot certify the unpublished C10 product tree.
-
-The installed server's native MCP discovery is verified. The external connector still advertised older C9 definitions during the closeout audit, so its schema cache is a separate client-side issue. Product-source publication, exact published tree verification and required CI remain open. No merge or release is claimed.
+The previous code-blob upload failure is historical. The owner subsequently published the complete local C10-C11 commit lineage. At f0c97e8 the published product source is byte-for-byte equal to the accepted 550c0ef candidate; the formerly missing archive_children_test.go blob is present with its exact SHA. All seven workflows on f0c97e8 passed. The native MCP discovery was verified; the older connector schema cache observed during C10 was a client-side issue. No merge or release is claimed.

@@ -13,12 +13,14 @@ import (
 
 // serverContinuityInstructions appears in the official MCP initialize result.
 // Keep the first paragraph independently useful if a client truncates hints.
-const serverContinuityInstructions = "BoxWeave manages only owned Boxes, images, volumes and archives in its configured Incus Project. " +
+const serverContinuityInstructions = "BoxWeave manages only owned Boxes, Images, Volumes and Artifacts in its configured Incus Project. " +
 	"Mutations are durable asynchronous Operations; a receipt is not completion. " +
 	"Use a distinct idempotency_key (16..128 UTF-8 bytes) per logical mutation, and reuse the same key for exact retries. " +
 	"After interruption, use operation_list and operation_get to check originals before any new effect. " +
 	"UNKNOWN or missing records do not justify new-key retries. " +
 	"Operations record effects, not Agent task completion.\n" +
+	"Use current tools/list schemas and host_status to select available capabilities. Use owned resource IDs from lists or verified original receipts (resources with role=created); follow next_cursor even on an empty filtered page. " +
+	"For guest files, use box_file_read for inline pages, box_file_apply for small exclusive creates, box_file_transfer for larger transfers, and Artifact conversions for reusable sealed data. " +
 	"RESOURCE_BUSY is normal: poll its exact original; UNKNOWN_BLOCKER requires inspect, never a new-key retry. Follow operation_get.recovery_navigation and Activity evidence for linked originals and recovery receipts. Use operation_recover inspect for bounded diagnosis; reconcile never replays native work or releases an unproved UNKNOWN. " +
 	"work_ref and agent_ref are untrusted correlation labels, not authorization or reliable Agent identities. " +
 	"Separate authenticated Actors may inspect authorized same-Layer originals but cannot borrow another Actor's idempotency identity. " +

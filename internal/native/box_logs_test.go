@@ -81,3 +81,22 @@ func TestExactBoxLogRejectsInvalidOrReplaced(t *testing.T) {
 		}
 	}
 }
+
+// P0: preserve the two identity observations around each native log read.
+func TestExactBoxLogObservationCounts(t *testing.T) {
+	for _, mode := range []string{"list", "instance", "console"} {
+		t.Run(mode, func(t *testing.T) {
+			f := &logFixture{}
+			name := ""
+			if mode == "instance" {
+				name = "lxc.log"
+			}
+			if _, err := readExactBoxLog(context.Background(), f, "user-1001", "bw-test", "owned", mode, name, 0, 1); err != nil {
+				t.Fatal(err)
+			}
+			if f.calls != 2 || f.reads != 1 {
+				t.Fatalf("identity reads=%d log reads=%d", f.calls, f.reads)
+			}
+		})
+	}
+}

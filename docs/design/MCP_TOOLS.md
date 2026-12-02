@@ -10,7 +10,7 @@ Current v1 source registers 37 public Tools, including Activity and Recovery. Th
 
 | Tool | Kind | Contract |
 |---|---|---|
-| `box_create` | Mutation | Create owned Ubuntu-LTS-default agentless Linux Box, or select an owned image_id or sealed portable archive artifact_id. Typed resource tuning and description; start=true and boot.autostart=true by default, explicit false preserved. Readiness is a separate observation. |
+| `box_create` | Mutation | Create owned Ubuntu-LTS-default agentless Linux Box from the supported image selector, owned image_id or sealed portable archive artifact_id (at most one). Typed resource tuning and description; start=true and boot.autostart=true by default; internet=true for ordinary image creation and false for artifact import; explicit false preserved. Readiness is a separate observation. |
 | `volume_list` | Read | List or inspect exact independent custom filesystem volumes, attachments, native usage and observed managed volume snapshot metadata; optional Box attachment filter. |
 | `volume_apply` | Mutation | Create, copy, grow, update description, attach (optionally read-only), detach or delete owned volumes; create, update metadata, restore or delete managed snapshots on detached volumes. |
 | `image_list` | Read | Scoped local catalog or owned private images, bounded pages and observed availability. |
@@ -19,7 +19,7 @@ Current v1 source registers 37 public Tools, including Activity and Recovery. Th
 | `box_snapshot_apply` | Mutation | Create/delete owned root snapshots or update their expiry; disk-only restore retains current Box UUID and policy. |
 | `box_backup_apply` | Mutation | Create/delete portable root-only backups or export one as an independently sealed artifact. |
 | `box_import` | Mutation | Import an eligible sealed instance backup, unified gzip image or verified controller-produced split image as a new independent Box with fresh native identity/policy. |
-| `artifact_read` | Read | List/inspect independent artifacts or read bounded sealed bytes inline as base64 with digest. |
+| `artifact_read` | Read | List/inspect independent image, backup or exported file artifacts; read sealed bytes inline as base64 with digest, up to 128 KiB per page. |
 | `artifact_apply` | Mutation | Begin/chunk/commit/abort/delete archive staging or from_file sealed opaque file export; ordered verified ranges and full digest. |
 | `box_rebuild` | Mutation | Replace stopped Box root data from pinned local alias or owned image ID, retaining verified identity and policy. |
 | `box_list` | Read | Paginated owned Box identities and current states, exact-name/status filters and explicit-ID batch with optional metrics. |
@@ -28,22 +28,22 @@ Current v1 source registers 37 public Tools, including Activity and Recovery. Th
 | `box_update` | Mutation | Allowlisted CPU, RAM, safe disk growth, typed resource and boot options, description, supported nesting options and per-Box internet toggle. Never raw Incus configs or disk shrink. |
 | `box_start` | Mutation | Start exact owned Box, or restart a running Box with `mode=restart`; call `box_wait_ready` separately. |
 | `box_stop` | Mutation | Gracefully stop exact owned Box (timeout_seconds 1–600, default 30); verify native state. |
-| `box_delete` | Mutation | Delete exact stopped owned Box with normal confirmation **covering owned dependent port forwards/peer grants**; journal per-step cleanup, preserve PARTIAL/UNKNOWN and verify no orphan exposure; no inner-controller discovery. |
+| `box_delete` | Mutation | Delete an exact owned Box; without confirmed dependencies it must already be stopped. With confirmed owned forwards/peers the original cleans those dependencies before stopping and deleting; journal per-step cleanup, preserve PARTIAL/UNKNOWN and verify no orphan exposure; no inner-controller discovery. |
 | `box_exec` | Mutation | Durable async guest Exec, guest root by default, typed argv/cwd/bounded env, timeout and output; no host shell. |
 | `box_wait_ready` | Observation (authenticated management Actor) | Asynchronous bounded wait for verified Running, fixed native Guest Exec and optional owned-NIC IPv4/IPv6; durable result through existing `operation_get`, not a guest-ready guess. |
 | `box_file_list` | Read | Bounded list, stat, tree and batch_stat of guest entries with explicit coverage. |
 | `box_file_search` | Read | Bounded filename, literal text and RE2 search with metadata filters, coverage and canonical file links. |
-| `box_file_read` | Read | Bounded bytes/text, lines/head/tail, digest and ordered batch; canonical URI or owned Box/path. Read-only literal preview, truthful partial coverage and no mutation. |
-| `box_file_apply` | Mutation | Exclusive new-file `create`, `mkdir`, ordered `batch_create`; **native SFTP `O_EXCL` exclusive create PASSED**, but **conditional `replace/delete` must return `UNSUPPORTED` until atomic point-of-use hash/inode safeguards are actually established**. Never silently substitute ordinary overwrite/delete; no patch engine or recursive delete. |
-| `box_file_transfer` | Mutation | Exact owned copy, from_artifact or durable staged upload (begin/chunk/commit/abort); bounded streaming, exclusive new file. |
-| `operation_get` | Read | Single or bounded batch original receipts, selectable sections and scoped async status with optional bounded wait_ms and structured **failing phase, sanitized native error, last observed Box/dependent resources, evidence gaps, safe recovery hint and controller build identity**. |
+| `box_file_read` | Read | Bounded bytes/text, lines/head/tail, digest and ordered batch; canonical URI or owned Box/path. Inline by default, optional include_resource_links. Read-only literal preview, truthful partial coverage and no mutation. |
+| `box_file_apply` | Mutation | Exclusive new-file `create`, `mkdir`, ordered `batch_create`; 64 KiB total raw create payload, text or base64; **native SFTP `O_EXCL` exclusive create PASSED**, but **conditional `replace/delete` must return `UNSUPPORTED` until atomic point-of-use hash/inode safeguards are actually established**. Never silently substitute ordinary overwrite/delete; no patch engine or recursive delete. |
+| `box_file_transfer` | Mutation | Exact owned copy, from_artifact or durable staged upload (begin/chunk/commit/abort); bounded streaming, exclusive new file, up to 128 MiB with negotiated chunks up to 1 MiB. |
+| `operation_get` | Read | Single or bounded batch original receipts with decimal-string nanosecond timestamps and typed historical resource relations, selectable sections and scoped async status with optional bounded wait_ms and structured **failing phase, sanitized native error, last observed Box/dependent resources, evidence gaps, safe recovery hint and controller build identity**. |
 | `operation_list` | Read | Paginated owned operations, including UNKNOWN, with Box and typed historical resource filters. |
 | `box_activity_get` | Read | `overview/issues/evidence`: Layer-authenticated bounded SQLite original/evidence readback; issues distinguish blockers and history; native_network adds bounded read-only same-Project native comparison; signed cursors; no native effects or task checkpoint. |
 | `operation_output_get` | Read | Bounded/paginated guest Exec output, optional combined streams and tail, observed exit and source/retention details after reconnect. |
 | `operation_cancel` | Mutation | Cancel only a proven queued-undispatched original; detached running Exec/native work is not cancelable through the verified SDK path. No speculative undo or UNKNOWN resolution. |
 | `operation_recover` | Read diagnose / durable reconcile | Exact authorized original evidence and supported Scoped settlement; separate durable reconciliation receipt, no re-dispatch, legacy identity adoption or unproven claim release. |
 | `port_forward_list` | Read | List only native BoxWeave-owned TCP/UDP forwards and host binds. |
-| `port_forward_create` | Mutation | Native Incus host listener protocol/address/port -> verified owned Box UUID/guest port; default loopback is not LAN-reachable, explicit LAN/public bind authorized, native device verification and external reachability are separate. |
+| `port_forward_create` | Mutation | Native Incus host listener protocol/address/port -> verified Running/Ready owned Box UUID/guest port; default loopback is not LAN-reachable, explicit LAN/public bind authorized, native device verification and external reachability are separate. |
 | `port_forward_delete` | Mutation | Remove verified owned native forwarding only. |
 | `box_peer_set` | Mutation | Allow or revoke directional private access from exact owned source Box UUID to target Box UUID; no CIDR/IP/port/protocol policy DSL. Current Scoped candidate supports routine authenticated MCP grant/revoke; historical Legacy workflows are not current fallback. |
 | `host_status` | Read | Read-only this-layer controller **VERSION/build SHA**, Incus version/API capabilities and bounded readiness, attention and Scoped capacity with no foreign host inventory. |
@@ -75,4 +75,4 @@ operation_output_get and box_log_read accept optional format=text or base64. Omi
 
 Successful original creation receipts expose explicit box_id, image_id, volume_id, snapshot_id, backup_id or artifact_id as applicable. They identify the historical created resource, not proof of current existence or readiness. Non-successful originals and non-creation actions do not synthesize IDs. The durable operation_id, action, existing box_uuid, ledger and authorization are unchanged. For clone/import, the new Box ID is explicit and the documented intermediate image retains the original Operation ID. No extra Tool or SQLite schema change.
 
-PR #208: see [C1–C6 detailed contracts](MCP_TOOL_CONTRACTS.md) and [C7 integrated acceptance](../development/MCP_CAPABILITY_COMPOSITION_C7.md). The 37-tool catalog and Schema 8 remain unchanged.
+PR #208: see [C1–C11 detailed contracts](MCP_TOOL_CONTRACTS.md) and [C7 integrated acceptance](../development/MCP_CAPABILITY_COMPOSITION_C7.md). The 37-tool catalog and Schema 8 remain unchanged.

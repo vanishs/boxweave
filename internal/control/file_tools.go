@@ -182,7 +182,7 @@ func (s *Service) registerFileTools(server *mcp.Server) {
 
 	addStrictTool(server, &mcp.Tool{
 		Name:        "box_file_apply",
-		Description: "Create one regular file in an owned guest with exclusive SFTP O_EXCL and verified readback. Create accepts content_text or content_base64 (omitting both creates an empty file); modes create, mkdir and batch_create only; batches stop at first refusal or uncertain effect and keep ordered original evidence. Replace/delete return UNSUPPORTED because atomic conditional safety is unproven. No host file access or guest patch agent.",
+		Description: "Create an owned guest regular file with exclusive SFTP O_EXCL and verified readback; modes create, mkdir and batch_create. Create accepts content_text or content_base64 (omitting both creates an empty file). Direct create/batch payload limit is 65536 raw bytes total; use box_file_transfer for larger files. Batches stop at first refusal or uncertain effect and keep ordered original evidence. Replace/delete return UNSUPPORTED because atomic conditional safety is unproven. No host file access or guest patch agent.",
 		Annotations: mutationAnnotations(true),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in fileApplyInput) (*mcp.CallToolResult, state.Receipt, error) {
 		if _, err := s.requestPrincipal(req); err != nil {

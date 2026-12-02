@@ -290,7 +290,7 @@ func (in fileSearchInput) matchesFilters(rel string, m native.GuestFileMetadata)
 	return false
 }
 func (s *Service) registerFileSearch(server *mcp.Server) {
-	addStrictTool(server, &mcp.Tool{Name: "box_file_search", Description: "Search owned Guest files by literal filename, literal UTF-8 text line or Go RE2 regex. Optional include/exclude relative path globs, type and byte-size bounds filter before content reads. Bounded depth, entries, bytes and result coverage; incomplete is not zero-match proof. No symlink traversal.", Annotations: readToolAnnotations()}, s.searchFile)
+	addStrictTool(server, &mcp.Tool{Name: "box_file_search", Description: "Search owned Guest files by literal filename, literal UTF-8 text line or Go RE2 regex. Optional include/exclude globs match slash-separated paths relative to path (Go path.Match; * does not cross /). Exclusion wins; type and min_size/max_size filter before content reads. Bounded depth, entries, bytes and result coverage; incomplete is not zero-match proof. No symlink traversal.", Annotations: readToolAnnotations()}, s.searchFile)
 }
 func (s *Service) searchFile(ctx context.Context, req *mcp.CallToolRequest, in fileSearchInput) (*mcp.CallToolResult, workflowMap, error) {
 	p, e := s.requestPrincipal(req)
