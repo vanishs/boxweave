@@ -19,32 +19,51 @@ type operationRecoverInput struct {
 	AgentRef       string `json:"agent_ref,omitempty"`
 }
 
+type operationRecoverResult struct {
+	recovery.Result
+	ProjectPolicy *install.ProjectPolicyReview `json:"project_policy,omitempty"`
+	DiscardCreate *install.DiscardCreateReview `json:"discard_create,omitempty"`
+}
+
 func (s *Service) registerRecoveryTool(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{Name: "operation_recover",
-		Description: "Inspect an exact authorized original Operation. Scoped Create/Delete require the durable original native ID, completed Root lifecycle journal and independent final poststate; incomplete effects remain UNKNOWN. Pinned lifecycle recovery verifies the exact durable NIC tuple. Scoped Peer requires the completed original Root journal and independent policy proof. Forward recovery requires exact original native success and dependency proof. mode=inspect is read-only; mode=reconcile requires its own idempotency_key and returns a separate durable recovery receipt. Historical unsupported originals remain review-only. Optional stream inspects original Exec GC; release requires local review, not MCP approval. No original replay, native dispatch, adoption or blanket unlock.",
+		Description: "Inspect an exact authorized original Operation. Scoped Create/Delete require the durable original native ID, completed Root lifecycle journal and independent final poststate; incomplete effects remain UNKNOWN. Pinned lifecycle recovery verifies the exact durable NIC tuple. Scoped Peer requires the completed original Root journal and independent policy proof. Forward recovery requires exact original native success and dependency proof. mode=inspect is read-only; mode=reconcile requires its own idempotency_key and returns a separate durable recovery receipt. Historical unsupported originals remain review-only. Optional stream inspects original Exec GC; release requires local review, not MCP approval. mode=project_repair_plan (operation_id empty) and mode=discard_create_plan inspect exact installed policy or an abandoned Create through the authenticated Root observer, with no approval or mutation. No original replay, native dispatch, adoption or blanket unlock.",
 		Annotations: mutationAnnotations(false)},
-		func(ctx context.Context, req *mcp.CallToolRequest, in operationRecoverInput) (*mcp.CallToolResult, recovery.Result, error) {
+		func(ctx context.Context, req *mcp.CallToolRequest, in operationRecoverInput) (*mcp.CallToolResult, operationRecoverResult, error) {
 			principal, e := s.requestPrincipal(req)
 			if e != nil {
-				return nil, recovery.Result{}, e
+				return nil, operationRecoverResult{}, e
 			}
 			ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 			defer cancel()
 			svc := s.recoveryObserver(principal.Layer)
 			var out recovery.Result
+			if in.Mode == "project_repair_plan" || in.Mode == "discard_create_plan" {
+				var result operationRecoverResult
+				if in.Stream != "" || in.IdempotencyKey != "" || in.WorkRef != "" || in.AgentRef != "" {
+					return nil,result,state.ErrInvalid
+				}
+				policy,discard,e:=install.NativeScopedReviewedPlanCall(ctx,in.Mode,in.OperationID,principal.ActorID,principal.TokenID)
+				if e!=nil {return nil,result,e}
+				result.ProjectPolicy,result.DiscardCreate=policy,discard
+				result.View=recovery.View{OriginalID:in.OperationID,Disposition:"REVIEWED_PLAN",NativeObservation:"ROOT_REVIEW",EvidenceSource:"ROOT_AND_NATIVE",ClaimProtection:"UNCHANGED"}
+				if policy!=nil {result.View.Reason=policy.Reason}
+				if discard!=nil {result.View.OriginalAction="box_create";result.View.OriginalState="UNKNOWN";result.View.Reason=discard.Reason}
+				return privateReadReply(ctx,s,principal.TokenID,result)
+			}
 			switch in.Mode {
 			case "inspect":
 				if in.IdempotencyKey != "" || in.WorkRef != "" || in.AgentRef != "" {
-					return nil, out, state.ErrInvalid
+					return nil, operationRecoverResult{}, state.ErrInvalid
 				}
 				out, e = svc.Inspect(ctx, in.OperationID, in.Stream)
 			case "reconcile":
 				out, e = svc.Reconcile(ctx, state.RecoveryRequest{Layer: principal.Layer, ActorID: principal.ActorID, TokenID: principal.TokenID, OriginalID: in.OperationID, Key: in.IdempotencyKey, Stream: in.Stream, WorkRef: in.WorkRef, AgentRef: in.AgentRef})
 			default:
-				return nil, out, state.ErrInvalid
+				return nil, operationRecoverResult{}, state.ErrInvalid
 			}
 			if e != nil {
-				return nil, out, e
+				return nil, operationRecoverResult{}, e
 			}
 			next := state.NextAction{Kind: "READ_ORIGINAL", Tool: "operation_get", OperationID: out.View.OriginalID}
 			if out.Recovery == nil {
@@ -60,7 +79,7 @@ func (s *Service) registerRecoveryTool(server *mcp.Server) {
 				next = state.NextAction{Kind: "READ_ORIGINAL", Tool: "operation_get", OperationID: out.View.OriginalID}
 			}
 			out.NextAction = &next
-			return privateReadReply(ctx, s, principal.TokenID, out)
+			return privateReadReply(ctx, s, principal.TokenID, operationRecoverResult{Result:out})
 		})
 }
 

@@ -111,6 +111,9 @@ func NativeScopedLifecycleServe(ctx context.Context) error {
 		if err := refuseScopedRetirementInProgress(); err != nil {
 			return NativePeerRootResponse{}, err
 		}
+		if req.ReviewMode != "" {
+			return nativeScopedReviewedPlan(callCtx,db,r.Project,req)
+		}
 		orig, err := db.Get(callCtx, req.OperationID)
 		if err != nil {
 			return NativePeerRootResponse{}, errors.New("unverified lifecycle original")
@@ -210,8 +213,8 @@ func nativeScopedRootCall(ctx context.Context, req NativePeerRootRequest) (Nativ
 
 func nativeScopedRootCallAt(ctx context.Context, socket string, req NativePeerRootRequest) (NativePeerRootResponse, error) {
 	var zero NativePeerRootResponse
-	if !scopedLifecycleID.MatchString(req.OperationID) {
-		return zero, errors.New("invalid scoped lifecycle original")
+	if err := nativePeerRootValidateRequest(req); err != nil {
+		return zero, err
 	}
 	var dial net.Dialer
 	conn, err := dial.DialContext(ctx, "unix", socket)

@@ -231,3 +231,34 @@ func TestScopedRootClientRequiresKernelRootPeer(t *testing.T) {
 		t.Fatal("nonroot socket was trusted as root witness")
 	}
 }
+
+func TestPR211RootReviewedPlanWire(t *testing.T) {
+	id:=strings.Repeat("a",32)
+	actor:=strings.Repeat("b",32)
+	token:=strings.Repeat("c",32)
+	var calls atomic.Int32
+	path,_:=s4b2RootSocketFixture(t,uint32(os.Getuid()),func(_ context.Context,r NativePeerRootRequest)(NativePeerRootResponse,error){
+		calls.Add(1)
+		return NativePeerRootResponse{Status:"REVIEW_OBSERVED"},nil
+	})
+	for _,r:=range []NativePeerRootRequest{
+		{ReviewMode:"project_repair_plan",ActorID:actor,TokenID:token},
+		{OperationID:id,ReviewMode:"discard_create_plan",ActorID:actor,TokenID:token},
+	}{
+		b,_:=json.Marshal(r)
+		if out:=scopedSocketTestCall(t,path,string(b));out.Status!="REVIEW_OBSERVED"{t.Fatal(out)}
+		if scopedLifecycleRequestKind(r,"box_create","VERIFYING")!=""{t.Fatal("review also authorizes dispatch")}
+	}
+	for _,r:=range []NativePeerRootRequest{
+		{OperationID:id,ReviewMode:"project_repair_plan",ActorID:actor,TokenID:token},
+		{ReviewMode:"discard_create_plan",ActorID:actor,TokenID:token},
+		{OperationID:id,ReviewMode:"discard_create_plan",ActorID:actor},
+		{OperationID:id,ReviewMode:"discard_create_plan",ActorID:actor,TokenID:token,ReconcileApproved:true},
+		{OperationID:id,ActorID:actor,TokenID:token},
+		{OperationID:id,ReviewMode:"discard_create_apply",ActorID:actor,TokenID:token},
+	}{
+		b,_:=json.Marshal(r)
+		if out:=scopedSocketTestCall(t,path,string(b));out.Status!="DENIED"{t.Fatal("invalid tuple accepted",out)}
+	}
+	if calls.Load()!=2{t.Fatal(calls.Load())}
+}

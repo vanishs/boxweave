@@ -26,12 +26,17 @@ const nativeRetirementSocketPath = "/run/boxweave-ipv4-retirement.sock"
 type NativePeerRootRequest struct {
 	OperationID       string `json:"operation_id"`
 	ReconcileApproved bool   `json:"reconcile_approved,omitempty"`
+	ReviewMode string `json:"review_mode,omitempty"`
+	ActorID string `json:"actor_id,omitempty"`
+	TokenID string `json:"token_id,omitempty"`
 }
 
 type NativePeerRootResponse struct {
 	ScopedPeer              *state.ScopedPeerRootReceipt        `json:"scoped_peer,omitempty"`
 	ScopedLifecycleRecovery *state.ScopedLifecycleRecoveryProof `json:"scoped_lifecycle_recovery,omitempty"`
 	ScopedLifecycle         *ScopedLifecycleReceipt             `json:"scoped_lifecycle,omitempty"`
+	ProjectPolicy *ProjectPolicyReview `json:"project_policy,omitempty"`
+	DiscardCreate *DiscardCreateReview `json:"discard_create,omitempty"`
 	Status                  string                              `json:"status"`
 	Error                   string                              `json:"error,omitempty"`
 }
@@ -61,7 +66,19 @@ func nativePeerRootPeerIdentity(conn *net.UnixConn, expected uint32, pid int) er
 }
 
 func nativePeerRootValidateRequest(req NativePeerRootRequest) error {
-	if !scopedLifecycleID.MatchString(req.OperationID) {
+	if req.ReviewMode != "" {
+		if req.ReconcileApproved || !scopedLifecycleID.MatchString(req.ActorID) || !scopedLifecycleID.MatchString(req.TokenID) {
+			return errors.New("invalid authenticated review tuple")
+		}
+		switch req.ReviewMode {
+		case "project_repair_plan":
+			if req.OperationID == "" { return nil }
+		case "discard_create_plan":
+			if scopedLifecycleID.MatchString(req.OperationID) { return nil }
+		}
+		return errors.New("invalid reviewed recovery selector")
+	}
+	if req.ActorID != "" || req.TokenID != "" || !scopedLifecycleID.MatchString(req.OperationID) {
 		return errors.New("invalid scoped lifecycle original")
 	}
 	return nil
