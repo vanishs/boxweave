@@ -44,6 +44,15 @@ Use the token in the client's credential configuration, not in an agent prompt.
 
 **Remote OAuth client:** operate your own HTTPS reverse proxy or tunnel to the local endpoint. If OAuth was deferred during installation, follow [OAuth setup](MANUAL_INSTALL.md#connect-a-remote-oauth-client). In an OAuth-capable client, add a remote MCP server with the exact configured HTTPS origin followed by `/mcp`, then complete browser authorization. A temporary Cloudflare Quick Tunnel is an option for testing; stable deployments need a suitable stable endpoint. BoxWeave does not operate the tunnel itself.
 
+For example, a compatible Codex CLI supports registering a remote HTTP MCP URL:
+
+```sh
+codex mcp add boxweave --url https://your-host.example/mcp
+codex mcp list
+```
+
+Replace the example hostname with the configured origin and complete the client's OAuth flow. See the [Codex CLI HTTP MCP configuration example](https://developers.openai.com/learn/docs-mcp). This demonstrates client configuration syntax; it is not a new BoxWeave/Codex compatibility certification. In other OAuth-capable clients, use their custom remote MCP server settings.
+
 A remote client cannot reach the host's loopback URL directly. Do not expose the Incus socket or disable authentication.
 
 ## 4. Create your first Box

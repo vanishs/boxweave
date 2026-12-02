@@ -30,6 +30,36 @@ You need a Linux amd64 or arm64 host with systemd and a compatible initialized I
 
 That is the basic workflow. You do not need to memorize the MCP tool schemas to start; your client discovers them from the installed server.
 
+### Already have a compatible Incus host?
+
+In a new working directory on that host, download the matching release installer and checksum manifest:
+
+```sh
+RELEASE=v1.0.0-rc.19
+BASE="https://github.com/vanishs/boxweave/releases/download/$RELEASE"
+curl -fL "$BASE/install.sh" -o install.sh
+curl -fL "$BASE/SHA256SUMS" -o SHA256SUMS
+sha256sum --ignore-missing -c SHA256SUMS
+```
+
+After verifying that install.sh reports OK, preview and run the reviewed guided installation:
+
+```sh
+sudo sh install.sh --plan --version "$RELEASE"
+sudo sh install.sh --interactive --version "$RELEASE"
+```
+
+For prerequisites, OAuth setup and troubleshooting, see the [quick start](docs/getting-started/QUICK_START.md). Existing BoxWeave installations require their matching maintenance procedure, not fresh installation.
+
+Once an operator-managed HTTPS endpoint and OAuth are configured, a remote MCP client can connect using its full URL. For example, Codex CLI supports:
+
+```sh
+codex mcp add boxweave --url https://your-host.example/mcp
+codex mcp list
+```
+
+Use your actual configured origin, complete authorization in the client, and verify discovery. See [client setup](docs/getting-started/QUICK_START.md#3-connect-a-client).
+
 ## What you can do
 
 | I want to… | Ask the agent to… |
