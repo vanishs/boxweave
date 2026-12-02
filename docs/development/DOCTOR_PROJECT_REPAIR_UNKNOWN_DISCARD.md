@@ -1,6 +1,6 @@
 # Doctor/Recover: current Project repair and abandoned Create cleanup
 
-Status: implementation in progress; native acceptance pending. Project policy and root-reviewed pre-lifecycle discard are implemented, with immutable intent/absence journals, atomic FAILED original + separate DISCARDED recovery receipt, historical address/identity retention and explicit resume. Exact development Box Go package tests passed at 70ed10a (before subsequent hardening). Existing nested upgrade attempts refused NoNewPrivileges or existing UNKNOWN; new L2 native bootstrap partially initialized its own Incus storage and refused initialization, preserved for diagnosis. No production L0 changes. Hosted installed regression added; final acceptance still pending.
+**Current status:** core implementation and ordinary installed-native acceptance are complete. Online MCP/CLI Project repair and present/absent Create discard, stopped-controller CLI recovery, MCP client-session renewal, automatic Exec reconciliation and supported independent operations have passed the hosted native tests described below. Installed-native interrupted settlement and revoked-actor takeover remain unverified; full exact-head CI is pending. PR #211 remains draft and unmerged. No production L0 changes.
 
 ## Owner decision and scope
 
@@ -35,7 +35,38 @@ Reuse the existing authenticated restricted-controller/Root lifecycle channel. T
 
 Implementation choice: retain the existing operation state and database schema if feasible; decide the smallest coherent change from source and tests rather than a new schema or blanket new restrictions. The prior P1/P2 implementation is reusable foundation, not final acceptance of this expanded scope.
 
-## Current progress of the owner-approved extension
+## Current acceptance and merge readiness
+
+Evidence is tied to its tested revision. The latest completed ordinary native scenarios were exercised at [e00fef9](https://github.com/vanishs/boxweave/commit/e00fef9215492649a1f3e94b6b70ddb5a1c5dd52). The subsequent [0a7795f](https://github.com/vanishs/boxweave/commit/0a7795fd4eb6c1740f760744d1a00266c8185652) refactors only the internal completion state machines and adds focused no-replay tests; its [exact-head N2](https://github.com/vanishs/boxweave/actions/runs/46832813588) is not yet a complete PASS.
+
+| Scope | Acceptance status | Evidence |
+| --- | --- | --- |
+| Project drift, exact review, stale review refusal, ordinary MCP and CLI repair | Native PASS | Local and MCP jobs below |
+| UNKNOWN Create discard, present and independently proven absent, same-key replay, history/capacity and fresh Create/Delete | Native PASS | Local and MCP jobs below |
+| Offline CLI Project repair and discard, controller remains stopped, present and absent, original receipt and file ownership | Native PASS | Local job below; previous successful offline scenarios at 445092f, job 143287047633 |
+| MCP client-session renewal after admission, Project repair and both discard cases | Native PASS | MCP job below; two PROJECT_CLIENT_RECONNECT and two DISCARD_CLIENT_RECONNECT markers, same Operation/Tracking IDs, terminal duplicate and unchanged journal bytes/inodes |
+| Automatic Exec reconciliation and supported independent readiness, description Update, Exec and Volume operations; conflicting shared Create refused | Native PASS | Automatic job below |
+| Update with retained native ACK and postread reconciliation | Native PASS | e.g. ee61c69 job 143277412044; prior transport lane also passed |
+| Durable reviewed receipt reopen, revoked-actor local settlement, stale/cross-scope/duplicate rejection | Go PASS, synthetic native witness | 04ef674; operation 97262269cdc373c0f823179d49395492 |
+| Lost Project result and failed discard settlement; no native replay and changed witness refusal | Go PASS, fake SDK and in-memory journal | 0a7795f; operation 124111031ff41f1bef5d72769b53e978 |
+| Installed-native interruption after verified effect, controller restart/resume and revoked-actor CLI takeover | **OPEN** | Existing fault fixture fails before native dispatch; see below |
+| Broad exact-head CI and final merge readiness | Pending | Required checks and native acceptance must be verified; draft has not been marked ready |
+
+Exact e00fef9 native evidence:
+
+- [Local job 143290380393](https://github.com/vanishs/boxweave/actions/runs/46831777740/job/143290380393): PR211_LOCAL_BASELINE, both PR211_OFFLINE_PROJECT_REPAIR_AND_DISCARD markers, PR211_NEW_CREATE_AFTER_DISCARD. Offline originals b4a4cb8de278193c9c7a282dd87d6ed8 and e40f17413d3b668d2b16c0569f28c5b3. Overall lane failed only after entering its interruption fixture.
+- [MCP job 143290380412](https://github.com/vanishs/boxweave/actions/runs/46831777740/job/143290380412): PR211_MCP_PROJECT_CLIENT_RECONNECT and PR211_MCP_DISCARD_CLIENT_RECONNECT each emitted twice, both present/absent scenarios, PR211_MCP_BASELINE and PR211_NEW_CREATE_AFTER_DISCARD. Originals 23e2a0481427273ade81f67bc111e339 and d00362e938cfe55e362d14cff1ec5365. The client closes its local session after durable admission, initializes a new session, reads the same original reviewed attempt and checks the same-key terminal duplicate without changing journal bytes/inodes. This is real installed client-session continuity, not an interrupted controller or a lost settlement. The overall MCP lane failed in the later interruption scenario.
+- [Automatic job 143290380496](https://github.com/vanishs/boxweave/actions/runs/46831777740/job/143290380496): entire lane PASS, PR211_AUTOMATIC_EXEC_NO_REPLAY (5f40b049b28e5eb74445a9b2074be9a3), PR211_INDEPENDENT_MCP_OPERATIONS, PR211_DISCARD_INDEPENDENT (4010983af39753b99c7811179fe7316d), PR211_SUITE_AUTOMATIC and PR211_NEW_CREATE_AFTER_DISCARD.
+
+Resolved investigation: the specific offline capture refusal PROJECT_REPAIR_LEDGER_CAPTURE_BUSY was reproduced as a retained Python SQLite reader. 445092f explicitly closes the fixture reader, adds close-on-exception and cold/live evidence parity tests, and passed both installed offline scenarios. b3a6b18 adds bounded ledger/topology reason codes; no product proof predicates were relaxed.
+
+Remaining native gap: the original SQLite trigger-based interruption fixture is rejected by exact schema validation. In the local job the CLI reported unexpected SQLite trigger/view and all four discard journal stages were absent. This proves early refusal, not a completed native effect with lost settlement. Keep the interruption gate and database validation intact. The state-machine and durable-store tests reduce uncertainty but cannot substitute for this installed-native witness. A previous N2 run at ee61c69 passed 30/32 lanes; the two failures were the PR211 local/MCP interruption suites. Full current CI, final evidence reconciliation and normal draft-to-ready/merge remain pending. The L1 c114 upgrade was refused by NoNewPrivileges preflight; it is not necessary for ordinary hosted acceptance, and no protection was changed. No release or production upgrade is implied.
+
+Operator guidance is already updated in [DOCTOR_RECOVER.md](../process/DOCTOR_RECOVER.md). Further details and original receipts are in [the PR acceptance record](https://github.com/vanishs/boxweave/pull/211#issuecomment-7338069471) and [the completion-state-machine record](https://github.com/vanishs/boxweave/pull/211#issuecomment-7338213992).
+
+## Historical implementation and investigation log
+
+The following entries retain the evidence and limitations observed at their stated revisions. Earlier pending or unverified statements are historical, superseded where the current acceptance table above records later proof.
 
 - Readiness blocker navigation now records the exact original ID/state in the durable readiness sample. State regression passed in the development Box at 27fab46.
 - Pure readiness without Exec now completes directly from OBSERVING, without native dispatch or a fabricated native receipt. The first scoped conflict narrowing recognizes ordinary current-schema Create with a different name and disjoint resource reservations; other conflicts and native Exec probes retain their existing gates. The state tests and control package compilation passed in the development Box at 969abcc after formatting (operation d21f55404935b728612d3793c1c07d55, guest exit 0). This does not establish native acceptance.
@@ -60,7 +91,7 @@ Implementation choice: retain the existing operation state and database schema i
 - Exact installed N2 at efdf765: retirement job 143258070098 passed PR211_MCP_PROJECT_POLICY_REVIEW, PR211_PROJECT_REPAIR and PR211_MCP_DISCARD_REVIEW_PRESENT. The EUI-64 correction is confirmed in the actual native Project repair and review path. The subsequent faulted local discard did not produce its verified journal; the previous fixture suppressed the CLI error, so the exact failed subphase is not established. The fixture now reports the actual CLI refusal and existence of intent/dispatch/native/verified stages; no retry of a dispatched native operation.
 - Exact installed scoped-update-transport job 143258070262 at efdf765 passed, including the new automatic postread settlement oracle. Separate scoped-update-ack-receipt job 143258070468 reached SUCCEEDED automatically with its preserved native ACK, but the old fixture still required UNKNOWN. Its corrected oracle now requires the original UNKNOWN event, separate automatic receipt and RECOVERY_SETTLED audit, same-key replay and restart continuity. Missing-ACK negatives still require UNKNOWN and retained claims.
 - Owner requested all three remaining acceptance groups together. The existing N2 workflow now runs three independent PR-only suites on the same exact source: local Project repair/discard (online/offline), MCP repair/discard and revoked-actor local resolution, automatic Exec and independent operations. Removed the redundant chained PR211 invocation from the unrelated retirement lane; keep original forward-upgrade checks and all 29 release producer lanes unchanged. New automatic suite seeds a separate owned Box/Volume, verifies readiness, description, native attach/detach, unchanged original row/claims/events/native identity/NIC, and refusal of a shared Create. New per-suite gate requires actual markers, not merely process exit. Initial source validation detected a shell quoting error (operation d04e820c68b35d19457c4216065e400f, exit 2); corrected in 6a0dfc7. The independent lanes are created, but their installed results are not yet PASS.
-- Remaining work: resolve the actual discard apply failure, verify all three independent native suites and remaining historical CI lanes, then merge only with verified acceptance. No production L0 mutation.
+- At this historical checkpoint, discard apply and the three independent lanes were awaiting verification. See current acceptance above for the resolved ordinary paths and remaining interruption gap. No production L0 mutation.
 
 ## Incident evidence (RC18, commit f7f00bba1ed32b2729dc4bd5a48a80a850552c11)
 
@@ -68,21 +99,25 @@ On an RC17-to-RC18 installation, restricted.snapshots and restricted.backups wer
 
 Relevant code: internal/install/native_scope_common.go (nativePrepareProject), internal/install/network_peer_fresh_quarantine.go, internal/control/scoped_create.go, internal/install/network_peer_scoped_create.go, internal/recovery/scoped_lifecycle.go, internal/diagnostic/recover_plan.go and existing Doctor/Recover docs.
 
-## P0 — investigate and reproduce
+## Original delivery plan (P0–P3)
+
+The following records the intended scope, not a new set of outstanding tasks. Current implementation and acceptance are tracked above.
+
+### P0 — investigate and reproduce
 
 Trace actual current-version Project requirements and preparation/verification sources; find how Doctor observes restricted and local Root state, and how reviewed repairs are authorized and persisted. Trace Create admission, native receipt, quarantine/static reservation, Root journal stages, operation claims, network binding, identity retirement and original recovery. Reproduce the above discrepancy and both abandoned-Create cases (native instance present and already absent) in isolated owned test installations using current Go code. Determine which cases have sufficient independent evidence for a safe discard; distinguish native absence alone from proof of no remaining effect. Choose a small coherent implementation; research-only iterations need not run full CI.
 
-## P1 — current-version Project diagnostics and repair
+### P1 — current-version Project diagnostics and repair
 
 Use the same authoritative current Project policy as lifecycle verification, not a duplicated list that can drift. Diagnose all required settings, including exact project identity/scope, restricted/network requirements and configured capabilities; report actual and expected values, typed issue and repairability. An ordinary read remains non-mutating. For repairable configuration drift, present the minimal exact-key change with current preimage and local administrator review. Apply only to the verified dedicated Project, preserve unrelated settings and ownership, re-read after approval and verify poststate. A drift that cannot safely be fixed (e.g. foreign Project or incompatible topology) remains an explicit issue rather than blindly resetting configuration. Expose supported exact-policy diagnosis and reviewed repair through MCP, with the local review available as fallback. Do not use this mechanism to bypass any ownership/network/guard checks. Verify missing Snapshot/Backup and other representative required settings, already-correct configuration, changed preimage, denied approval, and actual Create after correction.
 
-## P2 — reviewed discard of UNKNOWN Create
+### P2 — reviewed discard of UNKNOWN Create
 
 Add an explicit destructive operator choice, separate from ordinary reconcile. The goal is to abandon the requested Box, not falsify success or silently erase history. Support a precisely identified current-schema original with independent proof of original intent, protected claims, project, native receipt and applicable instance identity/incarnation, including a safely proven absent native instance. Investigate missing Root journal as an expected incident case; define independent evidence sufficient for abandonment without inventing a completed lifecycle receipt. Where evidence cannot establish ownership or absence, refuse with a precise reason.
 
 Use a durable reviewed repair intent/receipt and the existing root-authorized evidence workflow, available through authenticated MCP for ordinary owned operations and through the local fallback. If present and verified to be the original abandoned instance, clean it through an appropriate narrowly scoped native lifecycle path with safe network handling. If already absent and independently verified, avoid a redundant native delete. Verify no remaining relevant native instance, ACL/lease/binding/forward effects or other dependent resources; handle scoped reservation and address/identity retirement according to the current policy. Atomically settle the original into a truthful abandoned/discarded outcome (or an appropriate existing terminal outcome with explicit reason), retain original receipts and audit, release only the original's claims and account for capacity. Do not blindly retry the Create, fabricate evidence, edit SQL manually, or relax the normal lifecycle verifier. Handle interrupted discard and lost responses using durable idempotent recovery; preserve protections on uncertainty. Scope is UNKNOWN Create, not universal cleanup of arbitrary UNKNOWN operations.
 
-## P3 — native acceptance and delivery
+### P3 — native acceptance and delivery
 
 Use real isolated BoxWeave-on-BoxWeave test environments and current Go code. Demonstrate:
 - Doctor identifies configuration drift and guided review repairs it; healthy baseline unaffected.
