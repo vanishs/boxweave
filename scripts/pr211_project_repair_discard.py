@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from mcp_testkit import LoopbackMCP, MCPTransportError, token_receipt_id
+from mcp_testkit import LoopbackMCP, MCPToolError, MCPTransportError, token_receipt_id
 from n2_installed_lifecycle import op, token, tty_run
 
 BIN = "/usr/local/bin/boxweave"
@@ -202,7 +202,7 @@ def wait_reviewed_attempt(c, recovery_id, expected):
     raise AssertionError((recovery_id, state, expected))
 
 
-def scenario(c, project, suffix, absent, remote_apply=False, offline=False, local_resolve=False):
+def scenario(c, project, suffix, absent, remote_apply=False, offline=False, local_resolve=False, independent=None):
     name = "pr211-abandoned-" + suffix
     base = c.host_status()
     for key in ("restricted.snapshots", "restricted.backups"):
@@ -267,6 +267,8 @@ def scenario(c, project, suffix, absent, remote_apply=False, offline=False, loca
                     time.sleep(0.2)
     else:
         repair(c, project, guided=not absent, remote_apply=remote_apply, suffix=suffix, local_resolve=local_resolve)
+        if independent is not None:
+            independent(oid, name, uuid)
         plan = cli(project, "recover", "--discard-create", "--plan", "--operation", oid)
         assert plan["state"] == "REVIEW_READY" and plan["native_presence"] == ("ABSENT" if absent else "PRESENT"), plan
         if not absent:
@@ -384,7 +386,65 @@ def automatic_exec(c, project, box):
             db.execute("DROP TRIGGER pr211_auto_exec_fault")
 
 
-def main(project):
+def independent_operations(c, project):
+    # Seed independently owned resources before inducing UNKNOWN Create.
+    box = op(c, "box_create", {"name": "pr211-independent", "cpu": 1,
+             "memory_mib": 256, "disk_gib": 2, "image": "local:boxweave-ubuntu-24.04",
+             "internet": False, "start": True}, "pr211-independent-create")["box_uuid"]
+    volume = op(c, "volume_apply", {"action": "create", "name": "pr211-independent-data",
+                "size_gib": 1}, "pr211-independent-volume")["volume_id"]
+    def check(oid, name, uuid):
+        def original():
+            return (
+                rows("SELECT * FROM operations WHERE id=?", (oid,)),
+                rows("SELECT * FROM operation_resource_claims WHERE operation_id=? ORDER BY resource_key", (oid,)),
+                rows("SELECT * FROM operation_events WHERE operation_id=? ORDER BY seq", (oid,)),
+                rows("SELECT * FROM recovery_audit WHERE operation_id=? ORDER BY seq", (oid,)),
+                native(project, name),
+            )
+        saved = original()
+        assert saved[0][0][0] == oid and saved[4]["config"]["volatile.uuid"] == uuid
+        pin = native(project, "pr211-independent")["expanded_devices"]["eth0"]
+        def unchanged():
+            assert original() == saved, "independent operation changed UNKNOWN evidence"
+            assert native(project, "pr211-independent")["expanded_devices"]["eth0"] == pin
+        op(c, "box_wait_ready", {"box_id": box, "checks": ["running", "exec"],
+           "timeout_seconds": 60}, "pr211-independent-ready")
+        unchanged()
+        op(c, "box_update", {"box_id": box, "description": "independent fixture"},
+           "pr211-independent-description")
+        assert native(project, "pr211-independent")["description"] == "independent fixture"
+        unchanged()
+        op(c, "volume_apply", {"action": "attach", "volume_id": volume, "box_id": box,
+           "path": "/mnt/pr211-independent"}, "pr211-independent-attach")
+        devices = native(project, "pr211-independent")["expanded_devices"]
+        assert any(d.get("type") == "disk" and d.get("path") == "/mnt/pr211-independent"
+                   for d in devices.values()), devices
+        unchanged()
+        op(c, "volume_apply", {"action": "detach", "volume_id": volume, "box_id": box},
+           "pr211-independent-detach")
+        assert not any(d.get("path") == "/mnt/pr211-independent"
+                       for d in native(project, "pr211-independent")["expanded_devices"].values())
+        unchanged()
+        key = "pr211-independent-shared-create-denied"
+        try:
+            c.call("box_create", {"name": "pr211-must-not-create", "start": False,
+                   "internet": False, "idempotency_key": key, "work_ref": key})
+        except MCPToolError as exc:
+            assert exc.diagnostic.get("code") == "RESOURCE_BUSY", exc.diagnostic
+        else:
+            raise AssertionError("shared Create escaped unresolved original")
+        assert not rows("SELECT id FROM operations WHERE work_ref=?", (key,))
+        unchanged()
+        print("PR211_INDEPENDENT_MCP_OPERATIONS=PASS", flush=True)
+    scenario(c, project, "independent", False, independent=check)
+    op(c, "volume_apply", {"action": "delete", "volume_id": volume}, "pr211-independent-volume-delete")
+    op(c, "box_stop", {"box_id": box}, "pr211-independent-stop")
+    op(c, "box_delete", {"box_id": box}, "pr211-independent-delete")
+
+
+def main(project, suite="all"):
+    assert suite in ("all", "local", "mcp", "automatic"), suite
     assert os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
     with tempfile.TemporaryDirectory(prefix="bw-pr211-") as work:
         receipt = Path(work) / "actor.receipt"
@@ -396,19 +456,31 @@ def main(project):
             with LoopbackMCP(token=token(receipt), allow_mutations=True, timeout=60) as c:
                 assert c.host_status()["ready"]
                 assert cli(project, "recover", "--project-repair", "--plan")["state"] == "MATCH"
-                scenario(c, project, "present", False)
-                scenario(c, project, "absent", True)
-                scenario(c, project, "mcp-present", False, remote_apply=True)
-                scenario(c, project, "mcp-absent", True, remote_apply=True)
-                scenario(c, project, "offline-present", False, offline=True)
-                scenario(c, project, "offline-absent", True, offline=True)
-                scenario(c, project, "local-takeover", False, remote_apply=True, local_resolve=True)
-                box = op(c, "box_create", {"name": "pr211-after-repair", "cpu": 1, "memory_mib": 256,
+                if suite in ("all", "local"):
+                    scenario(c, project, "present", False)
+                    scenario(c, project, "absent", True)
+                    scenario(c, project, "offline-present", False, offline=True)
+                    scenario(c, project, "offline-absent", True, offline=True)
+                    print("PR211_SUITE_LOCAL=PASS", flush=True)
+                if suite in ("all", "mcp"):
+                    scenario(c, project, "mcp-present", False, remote_apply=True)
+                    scenario(c, project, "mcp-absent", True, remote_apply=True)
+                    scenario(c, project, "local-takeover", False, remote_apply=True, local_resolve=True)
+                    print("PR211_SUITE_MCP=PASS", flush=True)
+                if suite in ("all", "automatic"):
+                    box = op(c, "box_create", {"name": "pr211-after-repair", "cpu": 1, "memory_mib": 256,
+                                               "disk_gib": 2, "image": "local:boxweave-ubuntu-24.04",
+                                               "internet": False, "start": True}, "pr211-after-repair")["box_uuid"]
+                    automatic_exec(c, project, box)
+                    op(c, "box_stop", {"box_id": box}, "pr211-after-stop")
+                    op(c, "box_delete", {"box_id": box}, "pr211-after-delete")
+                    independent_operations(c, project)
+                    print("PR211_SUITE_AUTOMATIC=PASS", flush=True)
+                # Prove new native admission after any discard in this suite.
+                box = op(c, "box_create", {"name": "pr211-final-create", "cpu": 1, "memory_mib": 256,
                                            "disk_gib": 2, "image": "local:boxweave-ubuntu-24.04",
-                                           "internet": False, "start": True}, "pr211-after-repair")["box_uuid"]
-                automatic_exec(c, project, box)
-                op(c, "box_stop", {"box_id": box}, "pr211-after-stop")
-                op(c, "box_delete", {"box_id": box}, "pr211-after-delete")
+                                           "internet": False, "start": False}, "pr211-final-create")["box_uuid"]
+                op(c, "box_delete", {"box_id": box}, "pr211-final-delete")
                 print("PR211_NEW_CREATE_AFTER_DISCARD=PASS", flush=True)
         finally:
             subprocess.run(["runuser", "-u", "boxweave", "--", BIN, "token-revoke", "-project", project,
