@@ -41,7 +41,7 @@ def project_config(project):
     return json.loads(command("incus", "query", "/1.0/projects/" + project).stdout)["config"]
 
 
-def repair(c, project, guided):
+def repair(c, project, guided, remote_apply=False, suffix="local"):
     plan = cli(project, "recover", "--project-repair", "--plan")
     before_review = project_config(project)
     remote = c.call("operation_recover", {"operation_id": "", "mode": "project_repair_plan"}).structured
@@ -58,10 +58,53 @@ def repair(c, project, guided):
     command("incus", "project", "set", project, "user.pr211-stale-review=fixture")
     cli(project, *args, "--approve-local", ok=False)
     assert project_config(project).get("restricted.snapshots") != "allow"
+    if remote_apply:
+        stale = c.call("operation_recover", {"operation_id": "", "mode": "project_repair_apply",
+                       "review_sha256": plan["review_sha256"],
+                       "idempotency_key": "pr211-stale-project-review-" + suffix}).structured["reviewed_attempt"]
+        wait_reviewed_attempt(c, stale["operation_id"], "FAILED")
+        assert not (ROOT / ("discard-" + stale["operation_id"] + "-project-repair-intent.json")).exists()
+        assert project_config(project).get("restricted.snapshots") != "allow"
+        print("PR211_MCP_PROJECT_STALE_REVIEW=PASS", flush=True)
     command("incus", "project", "unset", project, "user.pr211-stale-review")
     before = project_config(project)
     plan = cli(project, "recover", "--project-repair", "--plan")
-    if guided:
+    if remote_apply:
+        remote_args = {"operation_id": "", "mode": "project_repair_apply",
+                       "review_sha256": plan["review_sha256"],
+                       "idempotency_key": "pr211-mcp-project-repair-" + suffix}
+        # Fault only the disposable hosted fixture's receipt transaction,
+        # after the Root-owned native proof; do not edit any ledger rows.
+        with sqlite3.connect("/var/lib/boxweave/ledger.sqlite", timeout=30) as db:
+            db.execute("CREATE TRIGGER pr211_project_repair_fault BEFORE UPDATE ON operations "
+                       "WHEN NEW.action='operation_recover' AND NEW.resource_key LIKE 'project-repair:%' "
+                       "AND NEW.state='SUCCEEDED' BEGIN SELECT RAISE(ABORT,'PR211_PROJECT_FAULT'); END")
+        try:
+            attempt = c.call("operation_recover", remote_args).structured["reviewed_attempt"]
+            rid = attempt["operation_id"]
+            wait_reviewed_attempt(c, rid, "UNKNOWN")
+            journal = ROOT / ("discard-" + rid + "-project-repair-dispatch.json")
+            assert journal.is_file()
+            assert (ROOT / ("discard-" + rid + "-project-repair-verified.json")).is_file()
+            original_dispatch = journal.read_bytes()
+            original_inode = journal.stat().st_ino
+            assert project_config(project) == dict(before, **{"restricted.snapshots": "allow", "restricted.backups": "allow"})
+        finally:
+            with sqlite3.connect("/var/lib/boxweave/ledger.sqlite", timeout=30) as db:
+                db.execute("DROP TRIGGER pr211_project_repair_fault")
+        # The approved intent is independent of the controller PID once
+        # dispatched. Reconnect explicitly; never issue a fresh repair key.
+        c.close()
+        command("systemctl", "restart", "boxweave.service")
+        c.connect()
+        resumed = c.call("operation_recover", remote_args).structured["reviewed_attempt"]
+        assert resumed["operation_id"] == rid and resumed["duplicate"], resumed
+        wait_reviewed_attempt(c, rid, "SUCCEEDED")
+        replay = c.call("operation_recover", remote_args).structured["reviewed_attempt"]
+        assert replay["operation_id"] == rid and replay["state"] == "SUCCEEDED" and replay["duplicate"], replay
+        assert journal.read_bytes() == original_dispatch and journal.stat().st_ino == original_inode
+        print("PR211_MCP_PROJECT_REPAIR_RESTART_RESUME=PASS", flush=True)
+    elif guided:
         tty_run([BIN, "recover", "--project-repair", "--guided", "-project", project],
                 [(("Type RECOVER " + plan["review_sha256"]).encode(), "RECOVER " + plan["review_sha256"])])
     else:
@@ -112,7 +155,7 @@ def scenario(c, project, suffix, absent, remote_apply=False):
     d = json.loads(doctor.stdout)["diagnostic"]
     assert d["project_policy"]["state"] == "DRIFT", d["project_policy"]
     assert any(x["code"] == "CURRENT_PROJECT_POLICY_DRIFT" for x in d["issues"])
-    repair(c, project, guided=not absent)
+    repair(c, project, guided=not absent, remote_apply=remote_apply, suffix=suffix)
     plan = cli(project, "recover", "--discard-create", "--plan", "--operation", oid)
     assert plan["state"] == "REVIEW_READY" and plan["native_presence"] == ("ABSENT" if absent else "PRESENT"), plan
     if not absent:
