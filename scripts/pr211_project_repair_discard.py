@@ -199,7 +199,8 @@ def wait_reviewed_attempt(c, recovery_id, expected):
         if state and state[0][0] in ("FAILED", "CANCELLED", "TIMED_OUT"):
             raise AssertionError((recovery_id, state, expected))
         time.sleep(0.2)
-    raise AssertionError((recovery_id, state, expected))
+    detail = rows("SELECT state,error_class FROM operations WHERE id=?", (recovery_id,))
+    raise AssertionError((recovery_id, detail, expected))
 
 
 def scenario(c, project, suffix, absent, remote_apply=False, offline=False, local_resolve=False, independent=None):
@@ -307,9 +308,13 @@ def scenario(c, project, suffix, absent, remote_apply=False, offline=False, loca
                     assert attempt["state"] == "DISPATCHING" and recovery_id != oid, attempt
                     wait_reviewed_attempt(c, recovery_id, "UNKNOWN")
                 else:
-                    cli(project, *args, "--approve-local", ok=False)
-                assert (ROOT / ("discard-" + oid + "-verified.json")).is_file()
-                assert (ROOT / ("discard-" + oid + "-delete-native.json")).is_file()
+                    # An injected settlement fault, not an earlier native refusal.
+                    failed = command(BIN, *args, "--approve-local", "-project", project, ok=False)
+                    print("PR211_DISCARD_FAULT_CLI_RESULT", failed.stderr.strip(), flush=True)
+                stages = {stage: (ROOT / ("discard-" + oid + "-" + stage + ".json")).is_file()
+                          for stage in ("intent", "delete-dispatch", "delete-native", "verified")}
+                print("PR211_DISCARD_FAULT_STAGES", json.dumps(stages, sort_keys=True), flush=True)
+                assert all(stages.values()), stages
                 command("incus", "query", "/1.0/instances/" + name + "?project=" + project, ok=False)
                 assert c.operation_get(oid)["state"] == "UNKNOWN"
                 assert rows("SELECT decision FROM recovery_audit WHERE operation_id=?", (oid,)) == []
