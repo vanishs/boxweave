@@ -45,13 +45,13 @@ func NormalizeReadinessIntent(i ReadinessIntent) (ReadinessIntent, error) {
 }
 
 type ReadinessSample struct {
-	Running      string `json:"running"`
-	ExecReady    string `json:"exec_ready"`
-	IPv4Assigned string `json:"ipv4_assigned"`
-	IPv6Assigned string `json:"ipv6_assigned"`
-	CheckedAt    int64  `json:"checked_at_ns"`
-	GuestExit    *int   `json:"guest_exit_code,omitempty"`
-	BlockingOperationID string `json:"blocking_operation_id,omitempty"`
+	Running                string `json:"running"`
+	ExecReady              string `json:"exec_ready"`
+	IPv4Assigned           string `json:"ipv4_assigned"`
+	IPv6Assigned           string `json:"ipv6_assigned"`
+	CheckedAt              int64  `json:"checked_at_ns"`
+	GuestExit              *int   `json:"guest_exit_code,omitempty"`
+	BlockingOperationID    string `json:"blocking_operation_id,omitempty"`
 	BlockingOperationState string `json:"blocking_operation_state,omitempty"`
 }
 
