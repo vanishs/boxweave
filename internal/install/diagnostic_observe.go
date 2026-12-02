@@ -258,8 +258,12 @@ func ObserveDiagnosticInstallation(ctx context.Context, p Plan, db string) Diagn
 		o.LifecyclePhase = "NATIVE_OR_LOCAL_STAGE_REVIEW_REQUIRED"
 		if os.Geteuid() == 0 {
 			r, _, err := nativePeerFreshVerifiedPlan()
-			if err == nil && r.Project == p.Project && nativePeerFreshQuarantineReceipt(r) == nil {
-				o.LifecyclePhase = "NATIVE_RECEIPTS_VERIFIED_LOCAL_STAGE_UNVERIFIED"
+			if err == nil && r.Project == p.Project {
+				if nativePeerFreshQuarantineReceipt(r) == nil {
+					o.LifecyclePhase = "NATIVE_RECEIPTS_VERIFIED_LOCAL_STAGE_UNVERIFIED"
+				} else if stagePendingQuarantineIntent(nativePeerFreshJournalDir, 0, r) == nil {
+					o.LifecyclePhase = "NATIVE_QUARANTINE_RECEIPT_REVIEW_REQUIRED"
+				}
 			}
 		}
 	}

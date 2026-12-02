@@ -182,7 +182,7 @@ func collectDoctor(ctx context.Context, a doctorArgs) (control.HostStatus, diagn
 	instctx, instcancel := context.WithTimeout(ctx, 5*time.Second)
 	report.Installation = install.ObserveDiagnosticInstallation(instctx, doctorInstallPlan(a), a.DB)
 	instcancel()
-	if os.Geteuid() == 0 && (report.Installation.ActivationPending && report.Installation.Candidate == "SCOPED_V2" || report.Installation.LifecyclePhase == "NATIVE_RECEIPTS_VERIFIED_LOCAL_STAGE_UNVERIFIED") {
+	if os.Geteuid() == 0 && (report.Installation.ActivationPending && report.Installation.Candidate == "SCOPED_V2" || report.Installation.LifecyclePhase == "NATIVE_RECEIPTS_VERIFIED_LOCAL_STAGE_UNVERIFIED" || report.Installation.LifecyclePhase == "NATIVE_QUARANTINE_RECEIPT_REVIEW_REQUIRED") {
 		sc, stop := context.WithTimeout(ctx, 8*time.Second)
 		stage := install.ReviewStageRecovery(sc, doctorInstallPlan(a))
 		stop()
@@ -202,6 +202,9 @@ func collectDoctor(ctx context.Context, a doctorArgs) (control.HostStatus, diagn
 			}
 			if stage.Next == "RESTORE_EXACT_MISSING_STAGE_PREFIX" {
 				report.Installation.LifecyclePhase = "STAGE_LOCAL_PREFIX_INCOMPLETE"
+			}
+			if stage.Next == "SETTLE_VERIFIED_NATIVE_QUARANTINE_RECEIPT" {
+				report.Installation.LifecyclePhase = "NATIVE_QUARANTINE_RECEIPT_MISSING"
 			}
 			report.Installation.Reason = "INSTALL_STAGE_RECOVERY_AVAILABLE"
 		}

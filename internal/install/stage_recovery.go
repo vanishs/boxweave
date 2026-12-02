@@ -85,9 +85,16 @@ func stageRecoveryManifestValid(m Manifest, p Plan) bool {
 		m.RetirementUnitSHA256 == "" && m.RetirementBridge == "" && m.RetirementACL == "" && m.RetirementNativeReviewSHA == ""
 }
 
-func stageRecoveryNative(ctx context.Context, project string) (string, error) {
+func stageRecoveryNative(ctx context.Context, project string, pendingQuarantine bool) (string, error) {
 	r, initial, err := nativePeerFreshVerifiedPlan()
-	if err != nil || r.Project != project || nativePeerFreshQuarantineReceipt(r) != nil {
+	if err != nil || r.Project != project {
+		return "", errors.New("STAGE_NATIVE_ORIGINAL_UNVERIFIED")
+	}
+	if pendingQuarantine {
+		if err := stagePendingQuarantineIntent(nativePeerFreshJournalDir, 0, r); err != nil {
+			return "", err
+		}
+	} else if nativePeerFreshQuarantineReceipt(r) != nil {
 		return "", errors.New("STAGE_NATIVE_ORIGINAL_UNVERIFIED")
 	}
 	pre, err := scopedPreimageReadValidated(r, scopedRetirementPreimageValid)
@@ -100,6 +107,9 @@ func stageRecoveryNative(ctx context.Context, project string) (string, error) {
 	expected := map[string]bool{"intent.json": true, "guard-verified.json": true,
 		"quarantine-intent.json": true, "quarantine-verified.json": true,
 		scopedRetirementPreimageName: true}
+	if pendingQuarantine {
+		delete(expected, "quarantine-verified.json")
+	}
 	// A fresh setup may have other fixed files written before Stage in
 	// future versions. Until their semantics are known, refuse adoption.
 	if !stageRecoveryAbsent(filepath.Join(nativePeerFreshJournalDir, freshStageIntentName)) {
@@ -151,6 +161,18 @@ func stageRecoveryNative(ctx context.Context, project string) (string, error) {
 	if err != nil || len(owned) != 0 || nativePeerBridgeKernelNoLivePorts(ctx, r.Bridge) != nil ||
 		NativePeerGuardKernelReadback(ctx, initial) != nil {
 		return "", errors.New("STAGE_NATIVE_GUARD_OR_SCOPE_DRIFT")
+	}
+	// Recheck the original root file identities after the native observations.
+	for _, w := range files {
+		_, again, e := stageFile(w.Path, w.UID, os.FileMode(w.Mode), 262144)
+		if e != nil || again != w {
+			return "", errors.New("STAGE_ROOT_HISTORY_CHANGED")
+		}
+	}
+	if pendingQuarantine {
+		if err := stagePendingQuarantineIntent(nativePeerFreshJournalDir, 0, r); err != nil {
+			return "", err
+		}
 	}
 	return nativePrepareStateDigest("stage-recovery-native-v1", r, pre, files, initial.DigestSHA256), ctx.Err()
 }
@@ -309,7 +331,12 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 	if err != nil {
 		return refuse("STAGE_HOST_UNVERIFIED")
 	}
-	digest, err := stageRecoveryNative(ctx, p.Project)
+	pendingQuarantine := stageRecoveryAbsent(filepath.Join(nativePeerFreshJournalDir, "quarantine-verified.json"))
+	if pendingQuarantine && (!missingDir || !missingBinary || !missingManifest || !missing || out.IntentSHA256 == "" ||
+		len(missingPaths) != len(stageScopedArtifacts())+1) {
+		return refuse("STAGE_NATIVE_RECEIPT_LOCAL_PREFIX_CONFLICT")
+	}
+	digest, err := stageRecoveryNative(ctx, p.Project, pendingQuarantine)
 	if err != nil {
 		return refuse(err.Error())
 	}
@@ -354,6 +381,9 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 		directory = []uint64{uint64(own.Dev), own.Ino, uint64(own.Uid), uint64(own.Gid), uint64(st.Mode().Perm())}
 	}
 	out.FilesSHA256 = nativePrepareStateDigest("stage-recovery-files-v2", files, directory)
+	if pendingQuarantine {
+		out.MissingArtifacts = append([]string{"quarantine_receipt"}, out.MissingArtifacts...)
+	}
 	if missingBinary && p.SourceBinary == "" {
 		out.Next = "PROVIDE_ORIGINAL_INSTALL_CANDIDATE"
 		return refuse("STAGE_ORIGINAL_CANDIDATE_REQUIRED")
@@ -370,6 +400,9 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 	}
 	if early {
 		out.Next = "RESTORE_EXACT_MISSING_STAGE_PREFIX"
+	}
+	if pendingQuarantine {
+		out.Next = "SETTLE_VERIFIED_NATIVE_QUARANTINE_RECEIPT"
 	}
 	out.ReviewSHA256 = nativePrepareStateDigest("stage-recovery-review-v1", out)
 	return out
@@ -427,6 +460,21 @@ func ApplyStageRecovery(ctx context.Context, p Plan, review string, approved boo
 	r := ReviewStageRecovery(ctx, p)
 	if r.State != "REVIEW_READY" || r.ReviewSHA256 != review {
 		return r, errors.New("STAGE_REVIEW_CHANGED_OR_BLOCKED")
+	}
+	// Settlement changes the native-history digest. Never bundle local Stage
+	// publication with this approval: return a fresh review for that step.
+	if len(r.MissingArtifacts) > 0 && r.MissingArtifacts[0] == "quarantine_receipt" {
+		if err := stageSettleQuarantineReceipt(ctx, p, r); err != nil {
+			return r, err
+		}
+		after := ReviewStageRecovery(ctx, p)
+		if after.State != "REVIEW_READY" || after.IntentSHA256 != r.IntentSHA256 ||
+			after.ManifestSHA256 != r.ManifestSHA256 || after.BinarySHA256 != r.BinarySHA256 ||
+			after.UnitSHA256 != r.UnitSHA256 || after.FilesSHA256 != r.FilesSHA256 ||
+			!reflect.DeepEqual(after.MissingArtifacts, r.MissingArtifacts[1:]) {
+			return after, errors.New("STAGE_NATIVE_RECEIPT_POSTCONDITION_UNVERIFIED")
+		}
+		return after, nil
 	}
 	original := r
 	for len(r.MissingArtifacts) > 0 {

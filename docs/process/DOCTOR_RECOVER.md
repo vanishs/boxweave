@@ -69,7 +69,7 @@ sudo boxweave recover --install-stage --plan -project "$project"
 sudo boxweave recover --install-stage --guided -project "$project"
 ```
 
-The root-local recovery leaf publishes only the exact reviewed missing Stage artifacts. A conflicting artifact, stale review, existing ledger, active service or incomplete native receipts blocks it. It does not start any service, replay native setup or reconstruct an unknown original. If the plan returns `STAGED`, the existing staged installation needs explicit activation:
+The root-local recovery leaf publishes only the exact reviewed missing Stage artifacts. A conflicting artifact, stale review, existing ledger, active service or unverified native receipts blocks it. If the original quarantine intent and retirement preimage exist, the final quarantine receipt alone is missing, and the complete native Guard/ACL/Project/Profile postimage and empty scope are independently verified, the same leaf can publish only the missing receipt. Provide the exact original candidate using `--source-binary /absolute/path/to/original-candidate` when the binary has not yet been installed. Review `SETTLE_VERIFIED_NATIVE_QUARANTINE_RECEIPT` separately; after apply, use the new review to restore the local Stage prefix. Partial native effects and missing or damaged original evidence remain blocked. It does not start any service, replay native setup or reconstruct an unknown original. If the plan returns `STAGED`, the existing staged installation needs explicit activation:
 
 ```sh
 sudo boxweave install-activate -project "$project" -approve-local
