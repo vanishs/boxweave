@@ -17,14 +17,14 @@ type operationRecoverInput struct {
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
 	WorkRef        string `json:"work_ref,omitempty"`
 	AgentRef       string `json:"agent_ref,omitempty"`
-	ReviewSHA256 string `json:"review_sha256,omitempty"`
+	ReviewSHA256   string `json:"review_sha256,omitempty"`
 }
 
 type operationRecoverResult struct {
 	recovery.Result
-	ProjectPolicy *install.ProjectPolicyReview `json:"project_policy,omitempty"`
-	DiscardCreate *install.DiscardCreateReview `json:"discard_create,omitempty"`
-	ReviewedAttempt *state.Receipt `json:"reviewed_attempt,omitempty"`
+	ProjectPolicy   *install.ProjectPolicyReview `json:"project_policy,omitempty"`
+	DiscardCreate   *install.DiscardCreateReview `json:"discard_create,omitempty"`
+	ReviewedAttempt *state.Receipt               `json:"reviewed_attempt,omitempty"`
 }
 
 func (s *Service) registerRecoveryTool(server *mcp.Server) {
@@ -40,21 +40,31 @@ func (s *Service) registerRecoveryTool(server *mcp.Server) {
 			defer cancel()
 			svc := s.recoveryObserver(principal.Layer)
 			var out recovery.Result
-			if in.Mode=="discard_create_apply"{
+			if in.Mode == "discard_create_apply" {
 				var result operationRecoverResult
-				if in.Stream!=""||in.ReviewSHA256==""{return nil,result,state.ErrInvalid}
-				done,ok:=ctx.Value(reviewedRequestDoneKey{}).(<-chan struct{})
-				if !ok||done==nil{return nil,result,state.ErrInvalid}
-				r:=state.RecoveryRequest{Layer:principal.Layer,ActorID:principal.ActorID,TokenID:principal.TokenID,OriginalID:in.OperationID,Key:in.IdempotencyKey,DiscardReviewSHA256:in.ReviewSHA256,WorkRef:in.WorkRef,AgentRef:in.AgentRef}
-				attempt,e:=s.Store.AdmitReviewedDiscard(ctx,r)
-				if e!=nil{return nil,result,e}
-				if !attempt.Duplicate||attempt.State=="UNKNOWN"{s.submitReviewedDiscard(done,r,attempt)}
-				result.ReviewedAttempt=&attempt
-				result.View=recovery.View{OriginalID:in.OperationID,OriginalAction:"box_create",Disposition:"REVIEWED_DISCARD_REQUEST",NativeObservation:"READ_OPERATION_RECEIPT",EvidenceSource:"SQLITE_DURABLE",ClaimProtection:"UNCHANGED_UNTIL_VERIFIED"}
-				result.NextAction=&state.NextAction{Kind:"READ_OPERATION",Tool:"operation_get",OperationID:attempt.ID}
-				return privateReadReply(ctx,s,principal.TokenID,result)
+				if in.Stream != "" || in.ReviewSHA256 == "" {
+					return nil, result, state.ErrInvalid
+				}
+				done, ok := ctx.Value(reviewedRequestDoneKey{}).(<-chan struct{})
+				if !ok || done == nil {
+					return nil, result, state.ErrInvalid
+				}
+				r := state.RecoveryRequest{Layer: principal.Layer, ActorID: principal.ActorID, TokenID: principal.TokenID, OriginalID: in.OperationID, Key: in.IdempotencyKey, DiscardReviewSHA256: in.ReviewSHA256, WorkRef: in.WorkRef, AgentRef: in.AgentRef}
+				attempt, e := s.Store.AdmitReviewedDiscard(ctx, r)
+				if e != nil {
+					return nil, result, e
+				}
+				if !attempt.Duplicate || attempt.State == "UNKNOWN" {
+					s.submitReviewedDiscard(done, r, attempt)
+				}
+				result.ReviewedAttempt = &attempt
+				result.View = recovery.View{OriginalID: in.OperationID, OriginalAction: "box_create", Disposition: "REVIEWED_DISCARD_REQUEST", NativeObservation: "READ_OPERATION_RECEIPT", EvidenceSource: "SQLITE_DURABLE", ClaimProtection: "UNCHANGED_UNTIL_VERIFIED"}
+				result.NextAction = &state.NextAction{Kind: "READ_OPERATION", Tool: "operation_get", OperationID: attempt.ID}
+				return privateReadReply(ctx, s, principal.TokenID, result)
 			}
-			if in.ReviewSHA256!=""{return nil,operationRecoverResult{},state.ErrInvalid}
+			if in.ReviewSHA256 != "" {
+				return nil, operationRecoverResult{}, state.ErrInvalid
+			}
 			if in.Mode == "project_repair_plan" || in.Mode == "discard_create_plan" {
 				var result operationRecoverResult
 				if in.Stream != "" || in.IdempotencyKey != "" || in.WorkRef != "" || in.AgentRef != "" {

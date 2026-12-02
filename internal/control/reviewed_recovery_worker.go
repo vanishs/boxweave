@@ -1,6 +1,6 @@
 package control
 
-import(
+import (
 	"context"
 	"errors"
 	"time"
@@ -15,23 +15,30 @@ import(
 // invoke the existing sequential Root helper. No automatic native retries.
 type reviewedRequestDoneKey struct{}
 
-func(s *Service) submitReviewedDiscard(done <-chan struct{},r state.RecoveryRequest,receipt state.Receipt){
-	if _,busy:=s.reviewedDiscardInFlight.LoadOrStore(receipt.ID,struct{}{});busy{return}
-	go func(){
+func (s *Service) submitReviewedDiscard(done <-chan struct{}, r state.RecoveryRequest, receipt state.Receipt) {
+	if _, busy := s.reviewedDiscardInFlight.LoadOrStore(receipt.ID, struct{}{}); busy {
+		return
+	}
+	go func() {
 		defer s.reviewedDiscardInFlight.Delete(receipt.ID)
-		ctx,cancel:=context.WithTimeout(context.Background(),220*time.Second);defer cancel()
-		select{
+		ctx, cancel := context.WithTimeout(context.Background(), 220*time.Second)
+		defer cancel()
+		select {
 		case <-done:
 		case <-ctx.Done():
-			_=s.Store.Unknown(context.Background(),receipt.ID,"DISPATCHING","REVIEWED_DISCARD_HANDOFF_UNVERIFIED")
+			_ = s.Store.Unknown(context.Background(), receipt.ID, "DISPATCHING", "REVIEWED_DISCARD_HANDOFF_UNVERIFIED")
 			return
 		}
-		_,e:=install.NativeScopedReviewedDiscardCall(ctx,r,receipt)
-		if e==nil{return}
+		_, e := install.NativeScopedReviewedDiscardCall(ctx, r, receipt)
+		if e == nil {
+			return
+		}
 		var pre state.PreDispatchError
-		if errors.As(e,&pre)&&s.Store.RefuseReviewedDiscardBeforeEffect(context.Background(),r,receipt.ID,pre.Class)==nil{return}
+		if errors.As(e, &pre) && s.Store.RefuseReviewedDiscardBeforeEffect(context.Background(), r, receipt.ID, pre.Class) == nil {
+			return
+		}
 		// Lost reply, refused lock or uncertain native effect: preserve the
 		// exact receipt. A terminal commit cannot be overwritten here.
-		_=s.Store.Unknown(context.Background(),receipt.ID,"DISPATCHING","REVIEWED_DISCARD_EFFECT_UNVERIFIED")
+		_ = s.Store.Unknown(context.Background(), receipt.ID, "DISPATCHING", "REVIEWED_DISCARD_EFFECT_UNVERIFIED")
 	}()
 }

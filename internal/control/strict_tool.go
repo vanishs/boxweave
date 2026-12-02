@@ -162,7 +162,7 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 				var z Out
 				return nil, z, newToolFailure(tool.Name, state.ErrInvalid)
 			}
-			if (args.Key != nil && !(tool.Name == "operation_recover" && (args.Mode == "inspect" || args.Mode=="project_repair_plan" || args.Mode=="discard_create_plan") && *args.Key == "") && (len(*args.Key) < 16 || len(*args.Key) > 128)) || (args.Key == nil && (tool.Name != "operation_recover" || (args.Mode == "reconcile" || args.Mode=="discard_create_apply"))) {
+			if (args.Key != nil && !(tool.Name == "operation_recover" && (args.Mode == "inspect" || args.Mode == "project_repair_plan" || args.Mode == "discard_create_plan") && *args.Key == "") && (len(*args.Key) < 16 || len(*args.Key) > 128)) || (args.Key == nil && (tool.Name != "operation_recover" || (args.Mode == "reconcile" || args.Mode == "discard_create_apply"))) {
 				var z Out
 				return nil, z, keyToolFailure()
 			}

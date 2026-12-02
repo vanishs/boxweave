@@ -285,13 +285,17 @@ func run() error {
 		if command == "native-scoped-lifecycle-serve" {
 			ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer cancel()
-			return install.NativeScopedLifecycleServe(ctx,func(ctx context.Context,p install.Plan,r state.RecoveryRequest)(state.RecoveryRecord,error){
-				release,e:=acquireMaintenanceLock()
-				if e!=nil{return state.RecoveryRecord{},e}
+			return install.NativeScopedLifecycleServe(ctx, func(ctx context.Context, p install.Plan, r state.RecoveryRequest) (state.RecoveryRecord, error) {
+				release, e := acquireMaintenanceLock()
+				if e != nil {
+					return state.RecoveryRecord{}, e
+				}
 				defer release()
-				if e=install.CheckScopedRetirementFence();e!=nil{return state.RecoveryRecord{},e}
-				return install.ApplyDiscardCreate(ctx,p,r,func(proof state.DiscardCreateProof)(state.RecoveryRecord,error){
-					return spawnDiscardCreateWorker(ctx,p,discardCreateWorkerRequest{Request:r,Proof:proof})
+				if e = install.CheckScopedRetirementFence(); e != nil {
+					return state.RecoveryRecord{}, e
+				}
+				return install.ApplyDiscardCreate(ctx, p, r, func(proof state.DiscardCreateProof) (state.RecoveryRecord, error) {
+					return spawnDiscardCreateWorker(ctx, p, discardCreateWorkerRequest{Request: r, Proof: proof})
 				})
 			})
 		}

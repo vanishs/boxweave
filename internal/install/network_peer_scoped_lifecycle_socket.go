@@ -51,7 +51,7 @@ func scopedLifecycleRequestKind(req NativePeerRootRequest, action, phase string)
 // Fixed installed Root server: only original IDs arrive from the restricted
 // controller. Scope, DB, policy, native identity and effect direction are
 // independently derived from protected local state.
-type ScopedReviewedDiscardExecutor func(context.Context,Plan,state.RecoveryRequest)(state.RecoveryRecord,error)
+type ScopedReviewedDiscardExecutor func(context.Context, Plan, state.RecoveryRequest) (state.RecoveryRecord, error)
 
 func NativeScopedLifecycleServe(ctx context.Context, discardExecutor ScopedReviewedDiscardExecutor) error {
 	if err := refuseScopedRetirementInProgress(); err != nil {
@@ -113,8 +113,8 @@ func NativeScopedLifecycleServe(ctx context.Context, discardExecutor ScopedRevie
 		if err := refuseScopedRetirementInProgress(); err != nil {
 			return NativePeerRootResponse{}, err
 		}
-		if req.ReviewMode=="discard_create_apply" {
-			return nativeScopedReviewedDiscardApply(callCtx,db,r.Project,req,discardExecutor)
+		if req.ReviewMode == "discard_create_apply" {
+			return nativeScopedReviewedDiscardApply(callCtx, db, r.Project, req, discardExecutor)
 		}
 		if req.ReviewMode != "" {
 			return nativeScopedReviewedPlan(callCtx, db, r.Project, req)
