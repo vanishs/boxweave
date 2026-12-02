@@ -30,6 +30,13 @@ func nativePeerFreshQuarantinePolicy(r nativePeerFreshJournalRecord, nw *api.Net
 }
 
 func nativePeerFreshQuarantineRead(ctx context.Context, c incus.InstanceServer, r nativePeerFreshJournalRecord, pendingName string) (*api.Profile, *api.Project, *api.Network, error) {
+	return nativePeerFreshQuarantineReadPolicy(ctx, c, r, pendingName, nil)
+}
+
+// Only the local reviewed Project repair may supply an exact observed
+// Project preimage instead of the current capability policy. Scope, guard,
+// profile and quarantine checks remain mandatory in either case.
+func nativePeerFreshQuarantineReadPolicy(ctx context.Context, c incus.InstanceServer, r nativePeerFreshJournalRecord, pendingName string, reviewed *api.ProjectPut) (*api.Profile, *api.Project, *api.Network, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, nil, err
 	}
@@ -43,7 +50,9 @@ func nativePeerFreshQuarantineRead(ctx context.Context, c incus.InstanceServer, 
 		return nil, nil, nil, err
 	}
 	pr, _, err := own.GetProject(r.Project)
-	if err != nil || pr == nil || pr.Config["restricted"] != "true" || pr.Config["features.networks"] != "false" || pr.Config["restricted.networks.access"] != r.Bridge || !reflect.DeepEqual(pr.Writable(), nativePrepareProject(pr.Writable())) {
+	if err != nil || pr == nil || pr.Name != r.Project || !scopedProjectScopeMatches(pr.Config, r.Bridge) ||
+		(reviewed == nil && !reflect.DeepEqual(pr.Writable(), nativePrepareProject(pr.Writable()))) ||
+		(reviewed != nil && !reflect.DeepEqual(pr.Writable(), *reviewed)) {
 		return nil, nil, nil, errors.New("scoped restricted project changed")
 	}
 	pf, _, err := own.GetProfile("default")

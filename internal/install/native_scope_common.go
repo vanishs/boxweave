@@ -37,23 +37,31 @@ func nativePrepareProfile(t NativePrepareTarget, original api.ProfilePut) api.Pr
 	}
 	return p
 }
+// scopedProjectCapabilities is the single current policy for prepared capabilities.
+func scopedProjectCapabilities() api.ConfigMap {
+	return api.ConfigMap{
+		"restricted.containers.nesting": "allow",
+		"restricted.devices.proxy":      "allow",
+		"restricted.snapshots":          "allow",
+		"restricted.backups":            "allow",
+		"restricted.devices.disk":       "managed",
+		"restricted.devices.gpu":        "block",
+	}
+}
+
+func scopedProjectScope(bridge string) api.ConfigMap {
+	return api.ConfigMap{"restricted": "true", "features.networks": "false", "restricted.networks.access": bridge}
+}
+
 func nativePrepareProject(original api.ProjectPut) api.ProjectPut {
 	p := original
 	p.Config = api.ConfigMap{}
 	for k, v := range original.Config {
 		p.Config[k] = v
 	}
-	p.Config["restricted.containers.nesting"] = "allow"
-	// Only root-reviewed preparation on an empty owned Project grants
-	// native proxy devices. No service install-stage or MCP side effect.
-	p.Config["restricted.devices.proxy"] = "allow"
-	// Reviewed capability of the dedicated empty owned Project, not a service-side permission change.
-	p.Config["restricted.snapshots"] = "allow"
-	p.Config["restricted.backups"] = "allow"
-	// Incus multi-user bootstrapping can permit home-path mounts and GPUs.
-	// This dedicated MCP service needs neither; tighten only its own Project.
-	p.Config["restricted.devices.disk"] = "managed"
-	p.Config["restricted.devices.gpu"] = "block"
+	for k, v := range scopedProjectCapabilities() {
+		p.Config[k] = v
+	}
 	return p
 }
 
