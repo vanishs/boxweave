@@ -14,6 +14,7 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
@@ -65,6 +66,7 @@ func (w *privateMCPWriter) Unwrap() http.ResponseWriter {
 }
 
 type Service struct {
+	reviewedDiscardInFlight sync.Map
 	Store        *state.Store
 	Native       native.Reader
 	BuildVersion string
@@ -269,7 +271,9 @@ func (s *Service) Handler() http.Handler {
 			http.Error(w, "FORWARD_UPGRADE_IN_PROGRESS", http.StatusServiceUnavailable)
 			return
 		}
-		defer release()
+		done:=make(chan struct{})
+		defer func(){release();close(done)}()
+		r=r.WithContext(context.WithValue(r.Context(),reviewedRequestDoneKey{},(<-chan struct{})(done)))
 		if install.CheckOfflineRetirementFence() != nil {
 			http.Error(w, "OFFLINE_RETIREMENT_IN_PROGRESS", http.StatusServiceUnavailable)
 			return

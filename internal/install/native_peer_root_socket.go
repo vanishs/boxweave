@@ -29,6 +29,11 @@ type NativePeerRootRequest struct {
 	ReviewMode        string `json:"review_mode,omitempty"`
 	ActorID           string `json:"actor_id,omitempty"`
 	TokenID           string `json:"token_id,omitempty"`
+	RecoveryID string `json:"recovery_id,omitempty"`
+	ReviewSHA256 string `json:"review_sha256,omitempty"`
+	Key string `json:"idempotency_key,omitempty"`
+	WorkRef string `json:"work_ref,omitempty"`
+	AgentRef string `json:"agent_ref,omitempty"`
 }
 
 type NativePeerRootResponse struct {
@@ -37,6 +42,7 @@ type NativePeerRootResponse struct {
 	ScopedLifecycle         *ScopedLifecycleReceipt             `json:"scoped_lifecycle,omitempty"`
 	ProjectPolicy           *ProjectPolicyReview                `json:"project_policy,omitempty"`
 	DiscardCreate           *DiscardCreateReview                `json:"discard_create,omitempty"`
+	Recovery *state.RecoveryRecord `json:"recovery,omitempty"`
 	Status                  string                              `json:"status"`
 	Error                   string                              `json:"error,omitempty"`
 }
@@ -66,6 +72,15 @@ func nativePeerRootPeerIdentity(conn *net.UnixConn, expected uint32, pid int) er
 }
 
 func nativePeerRootValidateRequest(req NativePeerRootRequest) error {
+	if req.ReviewMode == "discard_create_apply" {
+		if req.ReconcileApproved || !scopedLifecycleID.MatchString(req.RecoveryID) || req.RecoveryID==req.OperationID || state.ValidateDiscardCreateRequest(req.discardRequest("fixed-scope"))!=nil{
+			return errors.New("invalid admitted discard tuple")
+		}
+		return nil
+	}
+	if req.RecoveryID!=""||req.ReviewSHA256!=""||req.Key!=""||req.WorkRef!=""||req.AgentRef!=""{
+		return errors.New("unexpected reviewed effect fields")
+	}
 	if req.ReviewMode != "" {
 		if req.ReconcileApproved || !scopedLifecycleID.MatchString(req.ActorID) || !scopedLifecycleID.MatchString(req.TokenID) {
 			return errors.New("invalid authenticated review tuple")

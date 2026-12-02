@@ -118,6 +118,10 @@ func discardNativeReferences(c incus.InstanceServer, r nativePeerFreshJournalRec
 // partial Root lifecycle journal requires normal recovery or a different
 // explicit repair. No adoption of a name, and no power change to a guest.
 func observeDiscardCreate(ctx context.Context, p Plan, id, knownUUID string) (discardCreateEvidence, error) {
+	return observeDiscardCreateForRequest(ctx,p,id,knownUUID,nil)
+}
+
+func observeDiscardCreateForRequest(ctx context.Context, p Plan, id, knownUUID string, request *state.RecoveryRequest) (discardCreateEvidence, error) {
 	var out discardCreateEvidence
 	out.review = DiscardCreateReview{Project: p.Project, OriginalID: id, State: "BLOCKED", AddressHistory: "RETAINED_NO_REUSE"}
 	if !scopedLifecycleID.MatchString(id) {
@@ -140,7 +144,14 @@ func observeDiscardCreate(ctx context.Context, p Plan, id, knownUUID string) (di
 		return out, discardBlock("DISCARD_LEDGER_UNVERIFIED")
 	}
 	defer db.Close()
-	orig, e := db.ReadRootDiscardCreate(ctx, r.Project, r.Bridge, id, knownUUID)
+	readOriginal:=func(uuid string)(state.DiscardCreateOriginal,error){
+		if request!=nil{
+			if request.Layer!=r.Project || request.OriginalID!=id{return state.DiscardCreateOriginal{},state.ErrInvalid}
+			return db.ReadRootDiscardCreateForRequest(ctx,*request,r.Bridge,uuid)
+		}
+		return db.ReadRootDiscardCreate(ctx,r.Project,r.Bridge,id,uuid)
+	}
+	orig, e := readOriginal(knownUUID)
 	if e != nil {
 		return out, discardBlock("DISCARD_ORIGINAL_OR_CLAIMS_UNVERIFIED")
 	}
@@ -174,7 +185,7 @@ func observeDiscardCreate(ctx context.Context, p Plan, id, knownUUID string) (di
 	} else if !api.StatusErrorCheck(e, http.StatusNotFound) {
 		return out, discardBlock("DISCARD_NATIVE_ABSENCE_UNVERIFIED")
 	}
-	again, e := db.ReadRootDiscardCreate(ctx, r.Project, r.Bridge, id, uuid)
+	again, e := readOriginal(uuid)
 	if e != nil || !reflect.DeepEqual(again, orig) {
 		return out, discardBlock("DISCARD_ORIGINAL_OR_IDENTITY_CHANGED")
 	}
@@ -200,7 +211,7 @@ func observeDiscardCreate(ctx context.Context, p Plan, id, knownUUID string) (di
 	if e = nativeScopedRecoveryIdle(ctx, own, orig.Original.NativeID); e != nil {
 		return out, discardBlock("DISCARD_NATIVE_CHANGED_OR_BUSY")
 	}
-	last, e := db.ReadRootDiscardCreate(ctx, r.Project, r.Bridge, id, uuid)
+	last, e := readOriginal(uuid)
 	if e != nil || !reflect.DeepEqual(last, orig) {
 		return out, discardBlock("DISCARD_ORIGINAL_CHANGED")
 	}
@@ -340,7 +351,17 @@ func ApplyDiscardCreate(ctx context.Context, p Plan, r state.RecoveryRequest, se
 	if e != nil {
 		return zero, e
 	}
-	prior, pe := db.ReplayRecovery(ctx, r)
+	var request *state.RecoveryRequest
+	var pending bool
+	if r.LocalReviewer==""{
+		rec,err:=db.ReadRootReviewedDiscardAdmission(ctx,r)
+		if err!=nil{db.Close();return zero,err}
+		pending=rec.State=="DISPATCHING"||rec.State=="UNKNOWN"
+		request=&r
+	}
+	var prior state.RecoveryRecord
+	var pe error
+	if pending {pe=state.ErrNotFound} else {prior,pe=db.ReplayRecovery(ctx,r)}
 	ce := db.Close()
 	if ce != nil {
 		return zero, ce
@@ -371,11 +392,19 @@ func ApplyDiscardCreate(ctx context.Context, p Plan, r state.RecoveryRequest, se
 	var j discardCreateJournal
 	e = discardJournalRead(r.OriginalID, "intent", &j)
 	if errors.Is(e, os.ErrNotExist) {
-		o, e := observeDiscardCreate(ctx, p, r.OriginalID, "")
+		// A missing intent alone is not evidence of no prior dispatch.
+		for _,stage:=range []string{"delete-dispatch","delete-native","verified"} {
+			if _,err:=os.Lstat(discardJournalPath(r.OriginalID,stage));!errors.Is(err,os.ErrNotExist){
+				return zero,discardBlock("DISCARD_ORPHAN_JOURNAL_UNVERIFIED")
+			}
+		}
+		o, e := observeDiscardCreateForRequest(ctx, p, r.OriginalID, "",request)
 		if e != nil {
+			if request!=nil{return zero,state.PreDispatchError{Class:"DISCARD_REVIEW_BLOCKED"}}
 			return zero, e
 		}
 		if o.review.ReviewSHA256 != r.DiscardReviewSHA256 {
+			if request!=nil{return zero,state.PreDispatchError{Class:"DISCARD_REVIEW_CHANGED"}}
 			return zero, discardBlock("DISCARD_REVIEW_CHANGED")
 		}
 		j = discardCreateJournal{Schema: 1, Project: r.Layer, Bridge: o.root.Bridge, HostSHA256: o.root.HostSHA256, GuardSHA256: o.root.GuardSHA256,
@@ -394,7 +423,7 @@ func ApplyDiscardCreate(ctx context.Context, p Plan, r state.RecoveryRequest, se
 		return zero, discardBlock("DISCARD_ORIGINAL_REVIEW_OR_KEY_CHANGED")
 	}
 	check := func() (discardCreateEvidence, error) {
-		o, e := observeDiscardCreate(ctx, p, r.OriginalID, j.UUID)
+		o, e := observeDiscardCreateForRequest(ctx, p, r.OriginalID, j.UUID,request)
 		if e != nil {
 			return o, e
 		}

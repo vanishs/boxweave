@@ -159,3 +159,21 @@ func (s *Store) ReadRootDiscardCreateForRequest(ctx context.Context, r RecoveryR
 	}
 	return p, tx.Commit()
 }
+
+// RefuseReviewedDiscardBeforeEffect consumes only an exact Root-attested
+// no-effect refusal. It does not change the original or release its claims.
+// Authorization was checked before admission and by Root; revocation after
+// the refusal must not prevent recording its verified outcome.
+func(s *Store) RefuseReviewedDiscardBeforeEffect(ctx context.Context,r RecoveryRequest,id,reason string)error{
+	if r.LocalReviewer!=""||r.DiscardReviewSHA256==""||(reason!="DISCARD_REVIEW_CHANGED"&&reason!="DISCARD_REVIEW_BLOCKED"){return ErrInvalid}
+	a,e:=recoveryAdmission(r);if e!=nil{return e}
+	tx,e:=s.db.BeginTx(ctx,nil);if e!=nil{return e};defer tx.Rollback()
+	rec,e:=readReviewedDiscardReservation(ctx,tx,r,a);if e!=nil{return e}
+	if rec.ID!=id{return ErrConflict}
+	if !reviewedDiscardPending(rec.State){return ErrState}
+	now:=time.Now().UnixNano()
+	res,e:=tx.ExecContext(ctx,"UPDATE operations SET state='FAILED',error_class=?,updated_at=? WHERE id=? AND state IN ('DISPATCHING','UNKNOWN')",reason,now,id)
+	if e!=nil{return e};if n,e:=res.RowsAffected();e!=nil||n!=1{return ErrConflict}
+	if _,e=tx.ExecContext(ctx,"INSERT INTO operation_events(operation_id,at,state,safe_detail) VALUES(?,?,'FAILED',?)",id,now,"BLOCKED:"+reason);e!=nil{return e}
+	return tx.Commit()
+}
