@@ -1,5 +1,8 @@
 """Offline regression for the optional scenario runner and real-result replay."""
+import contextlib
 import copy
+import io
+import os
 import json
 import tempfile
 import threading
@@ -7,6 +10,9 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
+
+from mcp_lab import main
 
 from mcp_suite import Journal, equal, pointer, read_json, resolve, run, validate
 from mcp_testkit import LoopbackMCP, MCPTransportError, MCPToolError, _admission_diagnostic
@@ -197,6 +203,25 @@ class RunnerTests(unittest.TestCase):
                 report, _ = self.execute(suite, client, run_id)
             self.assertEqual(report["verdict"], "PASS")
             self.assertEqual(replay.calls, 8)
+            replay = Replay(records)
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                case = root / "scenario.json"
+                case.write_text(json.dumps(suite), encoding="utf-8")
+                result = root / "report.json"
+                journal = root / "run.jsonl"
+                cli = ["--url", "http://127.0.0.1:%d/mcp" % server.server_port,
+                       "--allow-mutations", "--ack-disposable", "--report", str(result),
+                       "run", str(case), "--run-id", run_id, "--journal", str(journal)]
+                with mock.patch.dict(os.environ, {"BOXWEAVE_MCP_TOKEN": "fixture-only-not-real-credential"}):
+                    with contextlib.redirect_stdout(io.StringIO()) as output:
+                        self.assertEqual(main(cli), 0)
+                    self.assertEqual(json.loads(output.getvalue())["verdict"], "PASS")
+                    self.assertEqual(read_json(result)["verdict"], "PASS")
+                    self.assertEqual(replay.calls, 8)
+                    with contextlib.redirect_stderr(io.StringIO()):
+                        self.assertEqual(main(cli), 1)
+                    self.assertEqual(replay.calls, 8)
         finally:
             server.shutdown()
             server.server_close()
