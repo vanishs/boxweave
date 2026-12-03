@@ -138,8 +138,9 @@ def validate(suite):
     if not isinstance(steps, list) or not steps or len(steps) > 256:
         raise ValueError("invalid step count")
     seen = set()
+    cleanup_started = False
     for step in steps:
-        if not isinstance(step, dict) or set(step) - {"id", "tool", "args", "wait", "expect_error", "capture", "assert", "coverage"}:
+        if not isinstance(step, dict) or set(step) - {"id", "tool", "args", "wait", "expect_error", "capture", "assert", "coverage", "cleanup"}:
             raise ValueError("invalid step fields")
         sid, tool = step.get("id"), step.get("tool")
         if not isinstance(sid, str) or not ID.fullmatch(sid) or sid in seen:
@@ -147,6 +148,19 @@ def validate(suite):
         seen.add(sid)
         if not isinstance(tool, str) or not NAME.fullmatch(tool) or not isinstance(step.get("args"), dict):
             raise ValueError("invalid tool or args")
+        cleanup = step.get("cleanup", False)
+        if type(cleanup) is not bool:
+            raise ValueError("cleanup must be boolean")
+        if cleanup:
+            cleanup_started = True
+            if (tool != "artifact_apply" or step["args"].get("action") != "delete"
+                    or not isinstance(step["args"].get("artifact_id"), str)
+                    or not VAR.fullmatch(step["args"]["artifact_id"])
+                    or step.get("wait", {}).get("state") != "SUCCEEDED"
+                    or "expect_error" in step or step.get("capture")):
+                raise ValueError("cleanup currently supports only captured artifact deletion")
+        elif cleanup_started:
+            raise ValueError("cleanup steps must be last")
         if not references(step["args"]) <= available:
             raise ValueError("undefined argument variable")
         wait = step.get("wait")
@@ -269,18 +283,26 @@ def run(suite, client, *, inputs, run_id, journal, evidence_kind="LOOPBACK_MCP",
     journal.append({"event": "start", **{k: v for k, v in report.items() if k not in ("records", "verdict")},
                     "verdict": "RUNNING"})
     blocked = False
+    created_artifacts = set()
     calls = 1 if "host_status" in catalog else 0
     for step in suite["steps"]:
-        record = {"step": step["id"], "tool": step["tool"], "verdict": "SKIP" if blocked else "PASS",
+        cleanup = step.get("cleanup", False)
+        can_cleanup = cleanup and report["verdict"] == "FAIL"
+        skip = blocked and not can_cleanup
+        record = {"step": step["id"], "tool": step["tool"], "verdict": "SKIP" if skip else "PASS",
                   "checks": [], "coverage": []}
+        if cleanup:
+            record["cleanup"] = True
         report["records"].append(record)
-        if blocked:
+        if skip:
             journal.append({"event": "step", **record})
             continue
         dispatched = False
         mutation = False
         try:
             args = resolve(step["args"], env)
+            if cleanup and args["artifact_id"] not in created_artifacts:
+                raise ValueError("cleanup artifact was not verified as created by this run")
             key = args.get("idempotency_key")
             mutation = is_mutation(step["tool"], args, catalog[step["tool"]])
             if mutation and key is None:
@@ -294,7 +316,7 @@ def run(suite, client, *, inputs, run_id, journal, evidence_kind="LOOPBACK_MCP",
                     raise ValueError("mutation work_ref must equal run_id")
             record["args_sha256"] = digest(args)
             intent = {"event": "intent", "step": step["id"], "tool": step["tool"],
-                      "args_sha256": record["args_sha256"]}
+                      "args_sha256": record["args_sha256"], "mutation": mutation}
             if key is not None:
                 intent.update(idempotency_key=key, work_ref=run_id)
             journal.append(intent)
@@ -346,6 +368,12 @@ def run(suite, client, *, inputs, run_id, journal, evidence_kind="LOOPBACK_MCP",
                         record["verdict"] = "BLOCKED_UNKNOWN"
                         break
                     if state in TERMINAL:
+                        if state == "SUCCEEDED":
+                            for item in op.get("resources", []):
+                                if (isinstance(item, dict) and item.get("type") == "artifact"
+                                        and item.get("role") == "created"
+                                        and isinstance(item.get("id"), str) and OID.fullmatch(item["id"])):
+                                    created_artifacts.add(item["id"])
                         if state != step["wait"]["state"]:
                             record["verdict"] = "FAIL"
                         break
@@ -379,10 +407,14 @@ def run(suite, client, *, inputs, run_id, journal, evidence_kind="LOOPBACK_MCP",
             if record["verdict"] == "PASS":
                 record["verdict"] = "BLOCKED_UNCERTAIN" if dispatched and mutation and not isinstance(exc, MCPUnsafeMutation) else "FAIL"
             record["error_type"] = type(exc).__name__
+        if cleanup and record["verdict"] == "PASS":
+            created_artifacts.discard(args["artifact_id"])
         if record["verdict"] != "PASS":
             blocked = True
-            report["verdict"] = record["verdict"]
+            if report["verdict"] == "PASS" or record["verdict"].startswith("BLOCKED_"):
+                report["verdict"] = record["verdict"]
         journal.append({"event": "step", **record})
+    report["remaining_created_artifacts"] = sorted(created_artifacts)
     report["finished_at"] = datetime.now(timezone.utc).isoformat()
     report["tool_calls"] = calls
     report["elapsed_seconds"] = round(time.monotonic() - start, 3)
