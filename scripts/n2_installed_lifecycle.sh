@@ -315,6 +315,11 @@ case "${PR211_SUITE:-}" in
     test "$(sudo sha256sum "$installed" | cut -d' ' -f1)" = "$first"
     if test "$PR211_SUITE" = automatic; then
       sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" python3 scripts/pr211_project_repair_discard.py "$project" "$PR211_SUITE"
+      # Advisory suite runs only after the existing automatic lane passes.
+      # Publish the private receipt path, never the credential or its content.
+      if test "${GITHUB_EVENT_NAME:-}" = pull_request && test -n "${RUNNER_TEMP:-}"; then
+        printf '%s\n' "$work/actor.receipt" > "$RUNNER_TEMP/mcp-suite-receipt.path" || echo "MCP portable advisory receipt path unavailable" >&2
+      fi
     else
       # Separate, deliberately non-release candidate. The installed normal
       # candidate-a is used for the entire baseline; the fixture is activated

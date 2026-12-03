@@ -91,4 +91,5 @@ v1 is currently a prerelease. [RC19](https://github.com/vanishs/boxweave/release
 | [Quick start](docs/getting-started/QUICK_START.md) | [MCP tool catalog](docs/design/MCP_TOOLS.md) |
 | [Installation and host preparation](docs/getting-started/MANUAL_INSTALL.md) | [Architecture](docs/design/ARCHITECTURE.md) |
 | [Connect and use BoxWeave](docs/getting-started/USE_BOXWEAVE.md) | [Doctor and Recover](docs/process/DOCTOR_RECOVER.md) |
+| [Test your installation with Python](docs/verification/MCP_PYTHON_ACCEPTANCE.md) | [Agent coverage testing](docs/verification/MCP_AGENT_ACCEPTANCE.md) |
 | [Documentation map](docs/INDEX.md) | [Contributing](CONTRIBUTING.md) |
