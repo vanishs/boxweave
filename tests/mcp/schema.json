@@ -163,6 +163,10 @@
               "type": "string",
               "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$"
             }
+          },
+          "cleanup": {
+            "type": "boolean",
+            "description": "Optional exact tracked artifact deletion after settled failure; skipped on uncertain effects."
           }
         },
         "anyOf": [
