@@ -55,6 +55,15 @@
         "archive",
         "p4"
       ]
+    },
+    {
+      "id": "filesystem-cross-box-copy",
+      "path": "scenarios/filesystem-cross-box-copy.json",
+      "tags": [
+        "native",
+        "file",
+        "p4"
+      ]
     }
   ]
 }
