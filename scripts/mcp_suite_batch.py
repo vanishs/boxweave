@@ -104,11 +104,19 @@ def run_many(cases, client, *, inputs, output_dir, batch_id=None, evidence_kind=
         reports.append(report)
     planned = {label for case in cases for s in case["steps"] for label in s.get("coverage", [])}
     covered = {label for report in reports for label in report["coverage"]}
+    passed_tools = {tool for report in reports for tool in report.get("passed_tools", [])}
+    catalog_tools = {tool for report in reports for tool in report.get("catalog_tools", [])}
+    planned_tools = {s["tool"] for case in cases for s in case["steps"]}
+    if any("wait" in s for case in cases for s in case["steps"]):
+        planned_tools.add("operation_get")
     summary = {"schema_version": 1, "batch_id": batch_id, "evidence_kind": evidence_kind,
                "verdict": next((r["verdict"] for r in reports if r["verdict"] != "PASS"), "PASS"),
                "cases": [{"id": r["suite"], "verdict": r["verdict"]} for r in reports],
                "coverage": sorted(covered), "planned_coverage": sorted(planned),
                "uncovered": sorted(planned - covered),
+               "passed_tools": sorted(passed_tools), "planned_tools": sorted(planned_tools),
+               "uncovered_planned_tools": sorted(planned_tools - passed_tools),
+               "catalog_tools": sorted(catalog_tools), "uncovered_catalog_tools": sorted(catalog_tools - passed_tools),
                "tool_calls": sum(r.get("tool_calls", 0) for r in reports),
                "elapsed_seconds": round(time.monotonic() - start, 3)}
     exclusive_json(root / "batch.json", summary)
