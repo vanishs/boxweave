@@ -36,6 +36,15 @@
         "network",
         "p4"
       ]
+    },
+    {
+      "id": "operation-restart-streams",
+      "path": "scenarios/operation-restart-streams.json",
+      "tags": [
+        "native",
+        "operation",
+        "p4"
+      ]
     }
   ]
 }
