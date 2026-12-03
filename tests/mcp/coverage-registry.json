@@ -407,7 +407,9 @@
     },
     {
       "id": "operation-batch-found-absent",
-      "witness_steps": []
+      "witness_steps": [
+        "artifact-staging-lifecycle#stage-operation-batch"
+      ]
     },
     {
       "id": "udp-external-packet",
@@ -436,6 +438,25 @@
     {
       "id": "artifact-max-size-and-range-boundaries",
       "witness_steps": []
+    },
+    {
+      "id": "box-native-full-and-point-metrics",
+      "witness_steps": [
+        "fixture-observations#fixture-detail",
+        "fixture-observations#fixture-metrics"
+      ]
+    },
+    {
+      "id": "batch-stat-ordered",
+      "witness_steps": [
+        "fixture-observations#fixture-batch-stat"
+      ]
+    },
+    {
+      "id": "volume-observed-usage-not-quota",
+      "witness_steps": [
+        "fixture-observations#fixture-volume-usage"
+      ]
     }
   ]
 }

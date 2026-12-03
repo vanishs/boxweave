@@ -15,8 +15,8 @@ class CoverageTests(unittest.TestCase):
         self.assertEqual(result["tools_any_outcome"]["denominator"], 37)
         self.assertEqual(result["tools_any_outcome"]["planned"], 37)
         self.assertEqual(result["unmapped_selectors"], [])
-        self.assertEqual(result["steps"], {"planned": 253, "passed": None})
-        self.assertEqual(result["assertions"]["planned"], 520)
+        self.assertEqual(result["steps"], {"planned": 265, "passed": None})
+        self.assertEqual(result["assertions"]["planned"], 565)
         self.assertIsNone(result["primary_selectors_expected_outcome"]["passed"])
         self.assertIn("operation_cancel:default", result["primary_selectors_expected_outcome"]["not_planned"])
         refs = {c["id"] + "#" + s["id"] for c in cases for s in c["steps"]}

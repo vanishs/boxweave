@@ -75,6 +75,8 @@ def audit(cases, reports=None, registry=None):
             if report.get("suite") != name:
                 raise ValueError("report suite mismatch")
             rows = report.get("records", [])
+            if report.get("verdict") == "SKIP" and any(row.get("verdict") != "SKIP" for row in rows):
+                raise ValueError("skipped report contains executed steps")
             if report.get("verdict") != "SKIP":
                 if report.get("suite_sha256") != digest(case):
                     raise ValueError("scenario digest mismatch")

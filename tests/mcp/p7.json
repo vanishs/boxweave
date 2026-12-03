@@ -18,6 +18,15 @@
         "artifact",
         "p7"
       ]
+    },
+    {
+      "id": "fixture-observations",
+      "path": "scenarios/fixture-observations.json",
+      "tags": [
+        "native",
+        "observation",
+        "p7"
+      ]
     }
   ]
 }

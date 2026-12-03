@@ -179,6 +179,51 @@
       ]
     },
     {
+      "id": "inventory-box-page",
+      "tool": "box_list",
+      "args": {
+        "limit": 1
+      },
+      "assert": [
+        {
+          "path": "/boxes",
+          "exists": true
+        },
+        {
+          "path": "/tracking_id",
+          "exists": true
+        }
+      ],
+      "coverage": [
+        "p7-inventory-box-page"
+      ]
+    },
+    {
+      "id": "inventory-box-status",
+      "tool": "box_list",
+      "args": {
+        "status": "Running",
+        "limit": 1
+      },
+      "assert": [
+        {
+          "path": "/coverage",
+          "equals": "BOUNDED_SCAN"
+        },
+        {
+          "path": "/boxes",
+          "exists": true
+        },
+        {
+          "path": "/tracking_id",
+          "exists": true
+        }
+      ],
+      "coverage": [
+        "p7-inventory-box-status"
+      ]
+    },
+    {
       "id": "inventory-after",
       "tool": "host_status",
       "args": {},

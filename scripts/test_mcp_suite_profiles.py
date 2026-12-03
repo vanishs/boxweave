@@ -25,9 +25,9 @@ class Client:
 class ProfilesTests(unittest.TestCase):
     def test_profiles(self):
         full = plan("full")
-        self.assertEqual(len(full["cases"]), 17)
-        self.assertEqual(full["steps"], 253)
-        self.assertEqual(full["assertions"], 520)
+        self.assertEqual(len(full["cases"]), 18)
+        self.assertEqual(full["steps"], 265)
+        self.assertEqual(full["assertions"], 565)
         self.assertEqual(full["expected_errors"], 2)
         self.assertEqual(plan("contract"), dict(full, profile="contract"))
         self.assertEqual(plan("smoke")["steps"], 4)
