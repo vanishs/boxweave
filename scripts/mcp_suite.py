@@ -243,10 +243,10 @@ def summary_receipt(value):
 def is_mutation(tool, args, metadata):
     if tool in MUTATIONS:
         return True
-    if tool == "operation_recover" and args.get("mode", "inspect") not in (
-        "inspect", "gc_release_plan", "project_repair_plan", "discard_create_plan",
-    ):
-        return True
+    if tool == "operation_recover":
+        return args.get("mode", "inspect") not in (
+            "inspect", "gc_release_plan", "project_repair_plan", "discard_create_plan",
+        )
     return (metadata.get("annotations") or {}).get("readOnlyHint") is not True
 
 
@@ -419,6 +419,10 @@ def run(suite, client, *, inputs, run_id, journal, evidence_kind="LOOPBACK_MCP",
     report["tool_calls"] = calls
     report["elapsed_seconds"] = round(time.monotonic() - start, 3)
     report["coverage"] = sorted({c for row in report["records"] for c in row["coverage"]})
+    report["passed_tools"] = sorted({row["tool"] for row in report["records"] if row["verdict"] == "PASS"} |
+                                    ({"operation_get"} if any("wait" in step and row["verdict"] == "PASS"
+                                     for step, row in zip(suite["steps"], report["records"])) else set()))
+    report["catalog_tools"] = sorted(catalog)
     journal.append({"event": "finish", "verdict": report["verdict"], "tool_calls": calls,
                     "elapsed_seconds": report["elapsed_seconds"], "finished_at": report["finished_at"]})
     return report
