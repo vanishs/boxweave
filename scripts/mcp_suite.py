@@ -11,7 +11,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from mcp_testkit import FINAL_STATES, MCPError, MCPToolError, MCPUnsafeMutation
+from mcp_testkit import FINAL_STATES, MUTATIONS, MCPError, MCPToolError, MCPUnsafeMutation
 
 NAME = re.compile(r"[a-zA-Z_][a-zA-Z0-9_]*")
 ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}")
@@ -226,6 +226,16 @@ def summary_receipt(value):
     return out
 
 
+def is_mutation(tool, args, metadata):
+    if tool in MUTATIONS:
+        return True
+    if tool == "operation_recover" and args.get("mode", "inspect") not in (
+        "inspect", "gc_release_plan", "project_repair_plan", "discard_create_plan",
+    ):
+        return True
+    return (metadata.get("annotations") or {}).get("readOnlyHint") is not True
+
+
 def run(suite, client, *, inputs, run_id, journal, evidence_kind="LOOPBACK_MCP",
         interval=0.25):
     validate(suite)
@@ -268,11 +278,15 @@ def run(suite, client, *, inputs, run_id, journal, evidence_kind="LOOPBACK_MCP",
             journal.append({"event": "step", **record})
             continue
         dispatched = False
+        mutation = False
         try:
             args = resolve(step["args"], env)
             key = args.get("idempotency_key")
-            if "wait" in step and key is None:
-                raise ValueError("asynchronous mutation requires a key")
+            mutation = is_mutation(step["tool"], args, catalog[step["tool"]])
+            if mutation and key is None:
+                raise ValueError("mutation requires a key")
+            if "wait" in step and not mutation:
+                raise ValueError("wait requires a mutation receipt")
             if key is not None:
                 if not isinstance(key, str) or not key.startswith(run_id + "-") or not 16 <= len(key.encode()) <= 128:
                     raise ValueError("mutation key must derive from run_id")
@@ -310,7 +324,7 @@ def run(suite, client, *, inputs, run_id, journal, evidence_kind="LOOPBACK_MCP",
                 if "expect_error" in step:
                     record["receipt"] = summary_receipt(value)
                     journal.append({"event": "receipt", "step": step["id"], **record["receipt"]})
-                    record["verdict"] = "BLOCKED_UNSETTLED" if value.get("operation_id") and value.get("state") not in TERMINAL else "FAIL"
+                    record["verdict"] = "BLOCKED_UNSETTLED" if mutation and value.get("state") not in TERMINAL else "FAIL"
                     raise ValueError("expected typed error, got result")
             record["receipt"] = summary_receipt(value)
             journal.append({"event": "receipt", "step": step["id"], **record["receipt"]})
@@ -340,8 +354,9 @@ def run(suite, client, *, inputs, run_id, journal, evidence_kind="LOOPBACK_MCP",
                         record["verdict"] = "BLOCKED_TIMEOUT"
                         break
                     time.sleep(min(interval, remaining))
-            elif value.get("operation_id") and value.get("state") not in TERMINAL and "expect_error" not in step:
+            elif mutation and value.get("state") not in TERMINAL and "expect_error" not in step:
                 record["verdict"] = "BLOCKED_UNKNOWN" if value.get("state") == "UNKNOWN" else "BLOCKED_UNSETTLED"
+            # Read replies can name an original ID without returning its state.
             if record["verdict"] == "PASS":
                 for assertion in step.get("assert", []):
                     try:
@@ -362,7 +377,7 @@ def run(suite, client, *, inputs, run_id, journal, evidence_kind="LOOPBACK_MCP",
                     record["coverage"] = step.get("coverage", [])
         except (MCPError, ValueError, KeyError, TypeError) as exc:
             if record["verdict"] == "PASS":
-                record["verdict"] = "BLOCKED_UNCERTAIN" if dispatched and not isinstance(exc, MCPUnsafeMutation) else "FAIL"
+                record["verdict"] = "BLOCKED_UNCERTAIN" if dispatched and mutation and not isinstance(exc, MCPUnsafeMutation) else "FAIL"
             record["error_type"] = type(exc).__name__
         if record["verdict"] != "PASS":
             blocked = True
