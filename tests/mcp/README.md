@@ -96,3 +96,46 @@ python3 scripts/mcp_lab.py run-many tests/mcp/p5-readonly.json \
 Use a fresh output directory and the ordinary authorized local client configuration. The Agent can execute the same four steps directly. This checks a matching policy, repeatable review and unchanged observed capacity/identity; it does not repair a drifted project or prove absence of every possible side effect.
 
 `p5-specialists.json` is an evidence crosswalk, not a run-many manifest. Each lane maps to the existing [N2 installed lifecycle workflow](../../.github/workflows/v1-n2-installed-lifecycle.yml) and its original `scripts/n2_installed_lifecycle.sh` / `scripts/pr191_n2_installed_gate.sh` checks. The three scoped-pr211 lanes are PR-only. Use the existing isolated native workflow/fixtures and original lane assertions, not arbitrary fault injection on L0 or a shared live Project. Do not treat manual workflow dispatch as guaranteed to run on an arbitrary branch; the existing workflow condition still applies. Compare job name, exact head, conclusion and marker lines, not just the overall workflow badge. Keep CLI/root-local, MCP native, and portable Agent/Python evidence separate. See [P5 closeout](../../docs/development/MCP_ACCEPTANCE_SUITE_RESEARCH_AND_PLAN.md#13-p5-specialist-acceptance--selected-native-matrix-pass-2026-12-02-pacific) for the evidence limits.
+
+## P6 profiles and CI runbook
+
+One optional selector reads the existing manifests; it does not duplicate scenario definitions or replace the installed native fault helpers.
+
+```sh
+python3 scripts/mcp_suite_profiles.py plan contract
+python3 scripts/mcp_suite_profiles.py plan smoke
+python3 scripts/mcp_suite_profiles.py plan affected --tag file
+python3 scripts/mcp_suite_profiles.py plan affected --case exec-idempotency
+python3 scripts/mcp_suite_profiles.py plan full
+python3 scripts/mcp_suite_profiles.py plan specialist
+```
+
+Plans are offline and never assert native PASS. Case and tag filters are explicit (the intersection if both are supplied; any selected tag matches). Full includes all 15 P3/P4/P5 portable scenarios. Specialist lists existing native jobs and their requirements, not portable cases to replay. Use the original N2 job/script for each specialist and check the exact head, job result and independent witness markers.
+
+### Agent and Python
+
+The Agent can follow the selected scenario definitions and their original assertions using authorized disposable resources, recording exact original receipts and observations. Do not present manual semantic checks as identical Python execution. Python uses the existing authorized loopback configuration and exact per-case input map. For smoke:
+
+```sh
+printf '%s\n' '{"project-review-clean":{}}' > smoke-inputs.json
+python3 scripts/mcp_suite_profiles.py run smoke --inputs smoke-inputs.json \
+  --output-dir smoke-run
+```
+
+For affected or full, use the plan output's declared inputs to prepare the exact per-case map. Use distinct fresh running owned fixture UUIDs A/B where required, an authorized free loopback port for the TCP Forward, and empty maps for self-contained cases. The local runner does not provision or delete caller-supplied shared Boxes; verify exact originals before teardown. Example:
+
+```sh
+python3 scripts/mcp_suite_profiles.py run affected --case exec-idempotency \
+  --inputs affected-inputs.json --output-dir affected-run \
+  --allow-mutations --ack-disposable
+```
+
+The example requires an input map with exactly the key exec-idempotency and its declared box UUID. Full uses the same command with profile full, all declared case inputs, and no selectors. A read-only affected selection uses neither mutation flag. A result is PASS only when all selected steps pass; exit 0 = PASS or successful offline plan, 1 = executed non-PASS, 2 = invalid prerequisites, selection or probe error. Keep partial evidence on error. Reconcile an uncertain original before further dependent effects; no automatic retry or general cleanup is implied.
+
+### Hosted CI and release
+
+The existing PR-only N2 scoped-pr211-automatic job runs the optional portable step **after** original native checks. Default smoke is advisory; no new CI matrix job or release gate is introduced. A maintainer can set repository Actions variable BOXWEAVE_MCP_SUITE_PROFILE to smoke, affected, or full. For affected, set BOXWEAVE_MCP_SUITE_CASES to space-separated case IDs; leave it empty for smoke/full. This selects the next applicable PR run, not a new standalone workflow. The hosted adapter reuses the already-installed candidate and existing local credential, provisions only the declared shared fixtures, checks independent native instance inventory, and does not replay or automatically remove uncertain dependencies. Full is subject to the existing N2 job timeout and credential lifetime. Do not run parallel mutating suites in the same Project.
+
+Find the separate portable-mcp-suite-attempt-N artifact for the selected job. Read index.json first; each executed batch has batch.json, per-case JSON/JSONL and junit.xml. The overall JUnit distinguishes any non-PASS from success; case JUnit can represent blocked/skipped steps as skipped, which never makes the batch PASS. An advisory workflow step can be non-PASS even if the original job is green; a missing artifact, timed-out job, or unexecuted profile is not evidence of success. Journals contain sanitized coordinates and hashes, not credentials or raw arbitrary guest contents.
+
+For release preparation, verify the exact final source and candidate identity, the existing required quality/native/release gates, and the applicable portable and specialist evidence separately. Preserve original stronger native oracles until equivalent replacement is demonstrated. Historical evidence is scoped to its source and environment. The optional profile is not a substitute for the existing release process; do not claim a release, merge or physical quota attestation from a portable plan or replay test.
