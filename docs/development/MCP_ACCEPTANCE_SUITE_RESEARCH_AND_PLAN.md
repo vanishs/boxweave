@@ -309,3 +309,36 @@ Lifecycle was split at the connector call budget; the cancellation original was 
 ### Next increment
 
 Seven uncovered names are the archive chain: box_snapshot_apply, box_clone, box_rebuild, box_backup_apply, box_import, image_apply, image_list. Implement and rerun their portable baseline next, then run all selected cases against a disposable installed Python controller and compare exact Agent/Python results. P3 remains in progress; positive queued cancellation and reviewed mutation recovery belong to specialist lanes, and deeper file transfer/range, volume rollback and packet witness combinations remain follow-up. No new required gate or production changes.
+
+## 10. P3 formal acceptance — representative native baseline PASS (2026-12-02)
+
+P3 is signed off for the representative RC21 37-tool baseline, not exhaustive tool modes or release certification. Seven registered portable cases; 121 scenario steps, 226 declarative assertions plus one typed admission-error check, 119 unique coverage labels. Agent and installed Python both have positive representative evidence for all 37 names (including the correctly refused terminal cancellation).
+
+### Archive chain and Agent evidence
+
+Added archive-baseline: snapshot/clone, changed-file rebuild, portable backup export/import, guest execution of imported data, changed-file snapshot restore, private image publication and alias, exact resource cleanup. [Archive Agent original receipts and read observations](../verification/evidence/RC21_P3_AGENT_ARCHIVE_OPERATIONS.json): L1 test2 work_ref pr215-p35-agent-1202; 30 distinct successful originals, original marker SHA-256 894a8ceb18243991a362fb6c2c9e07973b823593d4da6f6a0e3eaae2e8e42b68 and changed marker SHA-256 7f8b1dfc466b6249f06cbe55c9174df2578e7754da793fded244ef5cba2a38f1. Clone, Rebuild, Import and restored source matched original content. Backup sealed at 186319204 bytes, SHA-256 3f60bc695f5fd04edafe91787f3037e78e2a96251292f01df019842681fe8e94. Imported guest exit 0. All three Boxes, three private Images, snapshot, backup and Artifact deleted; scoped inventory empty, owned=0/pending=0. Agent archive original elapsed span 497.159 s (includes gaps between calls), sum of original-operation elapsed durations 214.387 s; the Agent executed the developing scenario in segments and did not record an exhaustive tool-call count. One additional explicit changed-byte read on the clone and exact-name absence checks were added to the final portable case after the direct Agent sequence; the Agent verified change via guest exit and restored bytes and empty overall inventory, while Python ran every final assertion. Agent parity is representative semantic coverage, not a claim that the final JSON was replayed identically in both transports. Agent exec-idempotency evidence from P1/P2 remains applicable to the same RC21 build.
+
+### Installed Python acceptance
+
+Independent outer L0 Box 61f69aeb-bad9-4788-a2f0-e843cf76f2bf; native bootstrap with verified signed package source and pinned reviewed plan, installed verified release binary RC21 commit 32bb92b5460313d53e1288cf03b59c53355af745 / schema 8 / Incus 7.7. No existing controller modified. Original first batch Exec 574d750a7cbd3139258066251ca04195 exited 1: the wire operation_cancel response contains a separate cancel_operation envelope. Runner conservatively stopped BLOCKED_UNCERTAIN. Read-only history inspection Exec 52e0f597cc3d7dcf3568642bf9a882c5 recovered exact cancel 9243a3df05a6a917dcc797e6cf22a992, terminal FAILED ORIGINAL_ALREADY_DISPATCHED_CANCEL_UNSUPPORTED. No replay of the original; fix 995bae58d9f9efc4a65e2fb2cc8ecfbbc6d71ebf follows the cancellation attempt rather than its target; regression a2c214766af4142269eb9d1e583993d850a67f5a asserts exact attempt selection and conflict rejection. All five first lifecycle originals were settled before exact cleanup and fresh batch ID.
+
+Final batch pr215-p3-fixed-1202, Exec aac0768ac369413166bdea2aa710d3e8 SUCCEEDED, guest exit 0. All cases and actual PASS reports validated against JSON Schema, regression 31/31 in 3.979 s. [Six full case reports and first Cancel regression evidence](../verification/evidence/RC21_P3_PYTHON_BASELINE_CASES.json); [complete archive report, batch summary, JUnit and final native Exec output](../verification/evidence/RC21_P3_PYTHON_ARCHIVE_AND_BATCH.json).
+
+| Case | Steps passed | Assertions passed | Tool calls | Seconds |
+| --- | ---: | ---: | ---: | ---: |
+| filesystem-artifact-roundtrip | 8/8 | 12/12 | 22 | 3.702 |
+| exec-idempotency | 5/5 | 20/20 + typed error | 9 | 1.231 |
+| lifecycle-observation | 23/23 | 53/53 | 114 | 23.876 |
+| filesystem-browse | 10/10 | 22/22 | 16 | 4.001 |
+| volume-baseline | 15/15 | 25/25 | 49 | 7.066 |
+| peer-forward-baseline | 15/15 | 29/29 | 81 | 16.519 |
+| archive-baseline | 45/45 | 65/65 | 925 | 227.979 |
+| Total | 121/121 | 226/226 + typed error | 1216 | 284.753 batch wall |
+
+37/37 advertised names, 119/119 labels, no uncovered planned or catalog names. Across case reports 68 distinct terminal receipt IDs (66 SUCCEEDED, two expected FAILED); reads and duplicate receipt IDs are not counted as additional originals. Tool-call count includes frequent read-only polls (excludes discovery transport overhead and fixture setup/teardown); archive compression dominates the elapsed time. Prefer bounded server-side waits in later optimization rather than claiming the present runner is efficient. Agent/Python timing is not a controlled same-environment benchmark.
+
+### Cleanup and boundary
+
+Exact first lifecycle Box cleanup and final shared A/B cleanup succeeded. Inner scoped inventory: no Boxes, Images, Volumes, Forwards or Artifacts. Dedicated test credential revoked and independent all-project Incus instance inventory empty. Outer Stop 2c249343d51a2c272dd294aab52c8f21 and Delete 61215ad99e4b9a3cb0492eed5b1fa5b5 SUCCEEDED; exact lab name listing empty; L0 owned=18, pending_creates=0, bounded attention sample empty. [Outer original receipts and final observation](../verification/evidence/RC21_P3_PYTHON_LAB_OPERATIONS.json). L1 test2/test3 disposable fixtures removed as recorded above.
+
+**P3 PASS.** Proceed to P4. Remaining work deliberately belongs to P4/P5/P6: deeper parameter combinations, changed-data Volume rollback, host-forward packet witness, image export/import/boot variants, ResourceLink wire checks, positive queued cancel, reviewed recovery apply, fault and quota lanes, CI consolidation and polling efficiency. No full CI run or production release signoff claimed. No new mandatory gate, product behavior or parent-host protection changes.
