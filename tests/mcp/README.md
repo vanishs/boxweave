@@ -65,3 +65,19 @@ The current scope remains an optional deterministic test aid, not a general sche
 The lifecycle-observation case creates and deletes its own disposable Box and has no inputs. Filesystem-browse and volume-baseline take one running disposable Box. Peer-forward-baseline takes two distinct fresh running disposable Box UUIDs (`box_a`, `box_b`) and a free authorized integer `host_port` for a loopback-only Forward. It uses a synthetic guest HTTP listener and tests default denial, directional grant, response bytes, revoke and renewed denial; the Forward asserts device observation, not a Host packet witness. The listener remains inside B until fixture teardown; stop and delete the disposable Boxes only after known originals settle. Do not reuse a populated or production Box. Volume cleanup is explicit; a blocked case may require exact manual cleanup. Selected and catalog tool-name coverage are reported separately from capability labels; passing a representative tool does not certify all modes.
 
 The `archive-baseline` case creates its own disposable source, clone and imported Box. It verifies root snapshot/restore, clone and rebuild, portable backup export/import with sealed artifact, private image publication and alias, then deletes its exact child resources, Boxes, images and artifact. Allow sufficient free disk for temporary native archives and enough time for archive compression. No independent volume contents or inherited network grants are covered by this root-only chain. On interruption, inspect the original receipts and avoid a new-key replay. In the full baseline, queued cancellation and reviewed recovery apply are specialist cases, not implied by the terminal-cancel negative and recovery-inspect positive results.
+
+## P4 deeper cases and ResourceLink probe
+
+`p4.json` selects seven optional cases (110 planned steps). Use two distinct fresh running disposable Boxes A/B for the shared-fixture cases; the image-portable-boot case creates and removes its own source and imported Box, private Images and export Artifact. Do not run the batch concurrently with other mutations of these fixtures. Stop and delete A/B after all known originals settle.
+
+| Case | Inputs |
+| --- | --- |
+| volume-deep, filesystem-deep, filesystem-staged-transfer, operation-restart-streams | `{"box":"<A UUID>"}` |
+| peer-ipv6-packet, filesystem-cross-box-copy | `{"box_a":"<A UUID>","box_b":"<B UUID>"}` |
+| image-portable-boot | `{}` |
+
+With the ordinary, already-authorized local MCP client configuration, select the P4 manifest with the existing `run-many` command and exact per-case input mapping. The TCP/UDP controller-local packet witnesses are separate Agent/native evidence, not part of the portable manifest.
+
+For raw ResourceLink envelope checks, use `python3 scripts/mcp_resource_probe.py --box <A UUID> --directory /root/<filesystem-deep run_id> --report <new report path>` on the controller, with the existing authorized local client configuration. Use the synthetic `lines.txt` fixture created by filesystem-deep (exact bytes alpha, beta, gamma with trailing newlines). The probe performs nine read-only tool calls, checks omitted/false/true on read, stat and search, and reports only sanitized check outcomes. It neither issues credentials nor requests attachment materialization. Run before fixture deletion. Offline unit tests are not a substitute for this installed wire run.
+
+See [P4 status and evidence](../../docs/development/MCP_ACCEPTANCE_SUITE_RESEARCH_AND_PLAN.md#11-p4-deep-combinations--agent-native-evidence-complete-for-the-exercised-chains-pythonwire-pending) for the current verified coverage and explicitly outstanding installed checks.
