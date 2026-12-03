@@ -138,10 +138,10 @@ func TestDirectFileReadResourceLinkPreference(t *testing.T) {
 	if link == nil {
 		t.Fatal("missing valid resource link")
 	}
-	if got := fileReadResourceLinks(false, []*mcp.ResourceLink{link}); len(got) != 0 {
+	if got := requestedFileResourceLinks(false, []*mcp.ResourceLink{link}); len(got) != 0 {
 		t.Fatalf("inline read unexpectedly advertised a separate resource: %v", got)
 	}
-	if got := fileReadResourceLinks(true, []*mcp.ResourceLink{link}); len(got) != 1 || got[0] != link {
+	if got := requestedFileResourceLinks(true, []*mcp.ResourceLink{link}); len(got) != 1 || got[0] != link {
 		t.Fatalf("explicit resource link lost: %v", got)
 	}
 }

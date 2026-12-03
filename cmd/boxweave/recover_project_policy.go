@@ -19,6 +19,9 @@ func recoverProjectPolicyCLI(args []string) error {
 	guided := f.Bool("guided", false, "review and confirm at local terminal")
 	apply := f.Bool("apply", false, "apply exact current reviewed preimage")
 	project := f.String("project", "", "exact dedicated Project")
+	prepareUpgrade := f.Bool("prepare-upgrade", false, "system-level historical capability migration using exact newer candidate, stopped controller only")
+	source := f.String("source-binary", "", "absolute reviewed newer candidate")
+	digest := f.String("expect-sha256", "", "exact newer candidate SHA256")
 	confirm := f.String("confirm-review-sha256", "", "review digest")
 	approved := f.Bool("approve-local", false, "explicit local root approval")
 	if e := f.Parse(args); e != nil {
@@ -34,6 +37,15 @@ func recoverProjectPolicyCLI(args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	p := doctorInstallPlan(a)
+	if *prepareUpgrade {
+		if *source == "" || *digest == "" {
+			return errors.New("historical preparation requires exact newer candidate and SHA256")
+		}
+		p.SourceBinary = *source
+		p.ExpectedDigest = *digest
+	} else if *source != "" || *digest != "" {
+		return errors.New("candidate flags require explicit --prepare-upgrade")
+	}
 	ctx, releaseLocal, e := install.EnterLocalReviewedRecovery(ctx, p)
 	if e != nil {
 		return e

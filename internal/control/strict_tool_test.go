@@ -76,7 +76,7 @@ func TestS2AllPublicToolSchemasRejectUnknownArguments(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			for _, mode := range []string{"inspect", "reconcile", "project_repair_plan", "project_repair_apply", "discard_create_plan", "discard_create_apply"} {
+			for _, mode := range []string{"inspect", "reconcile", "project_repair_plan", "project_repair_apply", "discard_create_plan", "discard_create_apply", "gc_release_plan", "gc_release_apply"} {
 				if !strings.Contains(string(raw), `"`+mode+`"`) {
 					t.Fatalf("reviewed recovery mode missing from schema: %s", mode)
 				}

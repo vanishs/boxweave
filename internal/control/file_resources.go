@@ -80,10 +80,10 @@ func textResourceBytes(b []byte) bool {
 	return true
 }
 
-// Direct reads already return the requested bounded data. A resource link
-// advertises a separate whole-file retrieval, so attach it only on request.
-// Directory/search discovery and independently authorized resources/read are unchanged.
-func fileReadResourceLinks(include bool, links []*mcp.ResourceLink) []*mcp.ResourceLink {
+// File tools already return bounded inline results. A typed resource link
+// advertises separate whole-file retrieval, so attach it only on request.
+// Canonical URI metadata and independently authorized resources/read are unchanged.
+func requestedFileResourceLinks(include bool, links []*mcp.ResourceLink) []*mcp.ResourceLink {
 	if !include {
 		return nil
 	}

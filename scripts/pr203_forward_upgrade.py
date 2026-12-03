@@ -209,10 +209,11 @@ def main(project, source, first, candidate, target_sha):
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             try:
                 deadline = time.monotonic() + 20
-                while not FENCE.exists() and time.monotonic() < deadline:
+                while not (FENCE.exists() and STAGED.exists()) and time.monotonic() < deadline:
                     assert p.poll() is None, "apply exited before the original was created"
                     time.sleep(0.05)
-                assert FENCE.exists(), "apply receipt was not observed"
+                assert FENCE.exists() and STAGED.exists(), "apply receipt and exact candidate were not observed"
+                assert hashlib.sha256(STAGED.read_bytes()).hexdigest() == target_sha
                 original_receipt = cli("upgrade-status", project)
                 assert original_receipt["phase"] == "DRAINING" and "native_before" not in original_receipt
                 with held_native_shell(project, "scoped-retirement-live") as shell_alive:

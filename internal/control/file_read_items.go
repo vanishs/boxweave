@@ -188,5 +188,5 @@ func (s *Service) readFileItems(parent context.Context, req *mcp.CallToolRequest
 	return workflowReply(verifyCtx, s, req, p, workflowMap{
 		"tracking_id": tracking, "mode": "batch", "items": rows, "complete": complete,
 		"consistent_snapshot": false, "covered_bytes": covered, "returned_bytes": native.MaxGuestFileBytes - budget.raw, "scan_budget_used": native.MaxGuestScanBytes - budget.scan,
-	}, fileReadResourceLinks(includeLinks, links))
+	}, requestedFileResourceLinks(includeLinks, links))
 }

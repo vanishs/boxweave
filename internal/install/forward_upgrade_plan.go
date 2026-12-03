@@ -24,23 +24,24 @@ type ForwardUpgradeIdentity struct {
 }
 
 type ForwardUpgradeReview struct {
-	Schema            int                    `json:"schema"`
-	Baseline          string                 `json:"baseline"`
-	HostSHA256        string                 `json:"host_sha256"`
-	Project           string                 `json:"project"`
-	Source            ForwardUpgradeIdentity `json:"source"`
-	Target            ForwardUpgradeIdentity `json:"target"`
-	UnitSHA256        string                 `json:"unit_sha256"`
-	UnitOverlaySHA256 string                 `json:"unit_overlay_sha256,omitempty"`
-	ManifestSHA       string                 `json:"manifest_sha256"`
-	Transition        string                 `json:"transition"`
-	ReviewSHA256      string                 `json:"review_sha256"`
-	Ready             bool                   `json:"ready"`
-	Blockers          []string               `json:"blockers"`
-	OwnedBoxes        int                    `json:"owned_boxes"`
-	Pending           int                    `json:"pending_originals"`
-	RetainedCreateID  string                 `json:"retained_create_id,omitempty"`
-	RetainedCreateSHA string                 `json:"retained_create_sha256,omitempty"`
+	Schema             int                              `json:"schema"`
+	Baseline           string                           `json:"baseline"`
+	HostSHA256         string                           `json:"host_sha256"`
+	Project            string                           `json:"project"`
+	Source             ForwardUpgradeIdentity           `json:"source"`
+	Target             ForwardUpgradeIdentity           `json:"target"`
+	UnitSHA256         string                           `json:"unit_sha256"`
+	UnitOverlaySHA256  string                           `json:"unit_overlay_sha256,omitempty"`
+	ManifestSHA        string                           `json:"manifest_sha256"`
+	Transition         string                           `json:"transition"`
+	ReviewSHA256       string                           `json:"review_sha256"`
+	Ready              bool                             `json:"ready"`
+	Blockers           []string                         `json:"blockers"`
+	OwnedBoxes         int                              `json:"owned_boxes"`
+	Pending            int                              `json:"pending_originals"`
+	PersistentBlockers []state.ForwardPersistentBlocker `json:"persistent_blockers,omitempty"`
+	RetainedCreateID   string                           `json:"retained_create_id,omitempty"`
+	RetainedCreateSHA  string                           `json:"retained_create_sha256,omitempty"`
 }
 
 func forwardUpgradeTransition(from, to ForwardUpgradeIdentity) (string, error) {
@@ -96,7 +97,7 @@ func forwardCandidate(p Plan) (ForwardUpgradeIdentity, error) {
 		return zero, err
 	}
 	candidate := filepath.Join(dir, "candidate")
-	if err = os.WriteFile(candidate, raw, 0555); err != nil {
+	if err = writeForwardCandidate(candidate, raw); err != nil {
 		return zero, err
 	}
 	build, err := verifiedSourceBuild(p, candidate)
@@ -104,6 +105,25 @@ func forwardCandidate(p Plan) (ForwardUpgradeIdentity, error) {
 		return zero, err
 	}
 	return ForwardUpgradeIdentity{Build: build, SHA256: p.ExpectedDigest}, nil
+}
+
+// The exact immutable copy must be executable by the restricted actor,
+// even when the root installer runs with umask 0077. Keep creation
+// exclusive and set the final mode only after all reviewed bytes are written.
+func writeForwardCandidate(path string, raw []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(raw)
+	if err == nil {
+		err = f.Chmod(0555)
+	}
+	ce := f.Close()
+	if err != nil {
+		return err
+	}
+	return ce
 }
 
 func forwardReviewDigest(r ForwardUpgradeReview) string {
@@ -202,11 +222,21 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 		r.Blockers = append(r.Blockers, "UPGRADE_LEDGER_CAPTURE_UNVERIFIED")
 	} else {
 		ledger, readErr := snapshot.ReadScopedMaintenanceLedger(ctx, p.Project)
+		var workErr error
+		if r.Transition == "FORWARD" {
+			r.PersistentBlockers, workErr = snapshot.ReviewForwardPersistentWork(ctx)
+		}
 		closeErr := snapshot.Close()
+		if workErr != nil {
+			r.Blockers = append(r.Blockers, "UPGRADE_PERSISTENT_WORK_UNVERIFIED")
+		}
 		if readErr != nil || closeErr != nil || ledger.ForeignRows != 0 || ledger.OrphanBindings != 0 || ledger.OrphanFences != 0 {
 			r.Blockers = append(r.Blockers, "UPGRADE_LEDGER_SCOPE_UNVERIFIED")
 		} else {
 			r.OwnedBoxes, r.Pending = len(ledger.Boxes), len(ledger.Originals)
+			if r.Transition == "FORWARD" && (len(ledger.LegacyPending) != 0 || len(ledger.LegacyCompactions) != 0) {
+				r.Blockers = append(r.Blockers, "UPGRADE_LEGACY_PERSISTENT_WORK_UNSETTLED")
+			}
 			if r.Pending != 0 {
 				// Only the exact new target coordinator understands this
 				// receipt. Never let an older binary execute this exception.
@@ -223,6 +253,8 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 						}
 						if e != nil {
 							r.Blockers = append(r.Blockers, e.Error())
+						} else if len(r.PersistentBlockers) == 1 && r.PersistentBlockers[0].Domain == "operations" && r.PersistentBlockers[0].Count == 1 {
+							r.PersistentBlockers = nil
 						}
 					} else {
 						r.Blockers = append(r.Blockers, e.Error())
@@ -234,12 +266,29 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 			}
 		}
 	}
+	for _, b := range r.PersistentBlockers {
+		r.Blockers = append(r.Blockers, fmt.Sprintf("UPGRADE_UNSETTLED_PERSISTENT_WORK: %s (count=%d)", b.Domain, b.Count))
+	}
 	// Native operations can exist without a BoxWeave original (for example,
 	// an interactive Incus terminal). Observe them before creating a fence;
 	// the executor must still independently verify quiescence after fencing.
-	if r.Transition == "FORWARD" && len(r.Blockers) == 0 {
+	if r.Transition == "FORWARD" {
 		if err := forwardReviewNativeOperations(ctx, p); err != nil {
 			r.Blockers = append(r.Blockers, err.Error())
+		}
+	}
+	if r.Transition == "FORWARD" {
+		if _, err := forwardFiles(ctx, p); err != nil {
+			r.Blockers = append(r.Blockers, "UPGRADE_EXTERNAL_STATE_UNVERIFIED")
+		}
+		if len(r.Blockers) == 0 && r.RetainedCreateID == "" {
+			l, _, e := forwardLedger(ctx, p, false, r)
+			if e == nil {
+				_, e = forwardNative(ctx, p, l)
+			}
+			if e != nil {
+				r.Blockers = append(r.Blockers, e.Error())
+			}
 		}
 	}
 	r.ReviewSHA256 = forwardReviewDigest(r)

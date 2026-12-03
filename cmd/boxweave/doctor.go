@@ -181,9 +181,43 @@ func collectDoctor(ctx context.Context, a doctorArgs) (control.HostStatus, diagn
 	legacy := control.HostStatus{Version: version, Commit: commit, GoVersion: report.GoVersion}
 	instctx, instcancel := context.WithTimeout(ctx, 5*time.Second)
 	report.Installation = install.ObserveDiagnosticInstallation(instctx, doctorInstallPlan(a), a.DB)
-	report.ClassifyInstallation()
 	instcancel()
-	if report.Installation.Mode != "SCOPED_V2" && report.Installation.Mode != "UNSUPPORTED_LEGACY" {
+	if os.Geteuid() == 0 && (report.Installation.ActivationPending && report.Installation.Candidate == "SCOPED_V2" || report.Installation.LifecyclePhase == "NATIVE_RECEIPTS_VERIFIED_LOCAL_STAGE_UNVERIFIED" || report.Installation.LifecyclePhase == "NATIVE_QUARANTINE_RECEIPT_REVIEW_REQUIRED" || report.Installation.LifecyclePhase == "NATIVE_OR_LOCAL_STAGE_REVIEW_REQUIRED") {
+		sc, stop := context.WithTimeout(ctx, 8*time.Second)
+		stage := install.ReviewStageRecovery(sc, doctorInstallPlan(a))
+		stop()
+		report.Installation.StageRecovery = &stage
+		switch stage.State {
+		case "STAGED":
+			report.Installation.LifecyclePhase = "STAGED_ACTIVATION_PENDING"
+			report.Installation.Reason = "INSTALL_ACTIVATION_PENDING"
+		case "BLOCKED":
+			if stage.Next == "PROVIDE_ORIGINAL_INSTALL_CANDIDATE" {
+				report.Installation.LifecyclePhase = "STAGE_ORIGINAL_CANDIDATE_REQUIRED"
+			}
+		case "REVIEW_READY":
+			report.Installation.LifecyclePhase = "STAGE_CONTROLLER_UNIT_MISSING"
+			if stage.Next == "RESTORE_EXACT_MISSING_MANIFEST_AND_CONTROLLER_UNIT" {
+				report.Installation.LifecyclePhase = "STAGE_MANIFEST_AND_UNIT_MISSING"
+			}
+			if stage.Next == "RESTORE_EXACT_MISSING_STAGE_PREFIX" {
+				report.Installation.LifecyclePhase = "STAGE_LOCAL_PREFIX_INCOMPLETE"
+			}
+			if stage.Next == "RESTORE_EXACT_MISSING_FORWARD_GATE" {
+				report.Installation.LifecyclePhase = "STAGE_FORWARD_GATE_MISSING"
+			}
+			if strings.HasPrefix(stage.Next, "RESUME_NATIVE_") || stage.Next == "RESUME_GUARD_RECEIPT" {
+				report.Installation.LifecyclePhase = "NATIVE_STAGE_PREFIX_INCOMPLETE"
+			}
+			if stage.Next == "SETTLE_VERIFIED_NATIVE_QUARANTINE_RECEIPT" {
+				report.Installation.LifecyclePhase = "NATIVE_QUARANTINE_RECEIPT_MISSING"
+			}
+			report.Installation.Reason = "INSTALL_STAGE_RECOVERY_AVAILABLE"
+		}
+	}
+	report.ClassifyInstallation()
+	stage := report.Installation.StageRecovery
+	if report.Installation.Mode != "SCOPED_V2" && report.Installation.Mode != "UNSUPPORTED_LEGACY" && (stage == nil || stage.State == "BLOCKED") {
 		reason := report.Installation.Reason
 		if reason == "" {
 			reason = "ARCHITECTURE_UNVERIFIED"
@@ -202,7 +236,11 @@ func collectDoctor(ctx context.Context, a doctorArgs) (control.HostStatus, diagn
 	bridge := "incusbr-" + strings.TrimPrefix(a.Project, "user-")
 	if e != nil {
 		report.Database = diagnostic.Source{State: "UNVERIFIED", Reason: diagnostic.DatabaseReason(e)}
-		report.AddIssue("database", report.Database.Reason, "ledger", "UNVERIFIED")
+		if stage := report.Installation.StageRecovery; stage != nil && (stage.State == "STAGED" || stage.State == "REVIEW_READY") && report.Database.Reason == "DIAGNOSTIC_DB_MISSING" {
+			report.Database = diagnostic.Source{State: "NOT_INITIALIZED", Reason: "INSTALL_ACTIVATION_PENDING"}
+		} else {
+			report.AddIssue("database", report.Database.Reason, "ledger", "UNVERIFIED")
+		}
 	} else {
 		legacy.SchemaVersion, e = snap.Schema(dbctx)
 		if e == nil && legacy.SchemaVersion == state.SchemaVersion {

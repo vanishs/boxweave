@@ -34,6 +34,7 @@ type scopedDrainRecord struct {
 		Capture struct {
 			Immutable struct {
 				Policies map[string]install.ScopedRetirementPolicy `json:"scoped_effective_reviews"`
+				Units    map[string]install.ScopedRetirementFile   `json:"units"`
 			} `json:"immutable"`
 		} `json:"capture"`
 	} `json:"approved_plan"`
@@ -47,6 +48,7 @@ type scopedDrainRequest struct {
 type scopedDrainResult struct {
 	Found   bool           `json:"found"`
 	Receipt *state.Receipt `json:"receipt,omitempty"`
+	Blocker string         `json:"blocker,omitempty"`
 }
 
 func drainHex(s string, n int) bool {
@@ -118,7 +120,7 @@ func scopedDrainRoot(probe bool) error {
 		if prior.Action != q.Step.Action || prior.BoxUUID != q.Step.Box || prior.Incarnation != q.Step.Box || prior.WorkRef != "scoped-drain-"+r.Actor.ID {
 			return state.ErrConflict
 		}
-		if ee := json.NewEncoder(os.Stdout).Encode(scopedDrainResult{true, &prior}); ee != nil {
+		if ee := json.NewEncoder(os.Stdout).Encode(scopedDrainResult{Found: true, Receipt: &prior}); ee != nil {
 			return ee
 		}
 		if prior.State != "SUCCEEDED" {
@@ -129,9 +131,6 @@ func scopedDrainRoot(probe bool) error {
 	if !errors.Is(e, state.ErrNotFound) {
 		return e
 	}
-	if probe {
-		return json.NewEncoder(os.Stdout).Encode(scopedDrainResult{})
-	}
 	// Independent root observation binds the exact approved current step,
 	// native inventory, stopped Controller and still-active policy helpers.
 	if e = install.CheckScopedDrainControllerInactive(ctx); e != nil {
@@ -140,28 +139,25 @@ func scopedDrainRoot(probe bool) error {
 	report := collectMaintenance(ctx, a)
 	i, n, l := report.Installation, report.Native, report.Ledger
 	if report.Coverage != "BOUNDED_SOURCES_OBSERVED" || i.Adapter != "EXACT_RUNNING_OBSERVER_BINARY" || i.Mode != "SCOPED_V2" || i.InstalledSHA256 != r.Binary || i.Identity.StaticContract != "VERIFIED" || i.Identity.ServiceUnit != "INACTIVE" || i.Identity.GuardUnit != "ACTIVE" || i.Identity.LifecycleUnit != "ACTIVE" || i.RootPolicy.Kernel != "OBSERVED" || report.RootLedgerComparison != "MATCH" || l == nil || len(l.Originals) != 0 || l.ForeignRows != 0 || l.OrphanBindings != 0 || l.OrphanFences != 0 || n.OwnershipComparison != "OBSERVED" || n.Unowned != 0 || len(n.OwnedUnverified) != 0 || n.ActiveOperations != 0 || n.Evidence.SHA256 != r.ExpectedNative || report.LedgerSHA256 != r.ExpectedLedger || n.BoxACLReferences != "OBSERVED" || n.ForwardReferences != "OBSERVED" || n.BridgeConfig != "RECORDED_PREIMAGE_MATCH" || n.BaseACLConfig != "RECORDED_PREIMAGE_MATCH" || n.BridgeConsumers != "OWNED_REFERENCES_ONLY" || (n.BaseACLConsumers != "OWNED_REFERENCES_ONLY" && n.BaseACLConsumers != "NO_REFERENCES") {
-		return errors.New("SCOPED_DRAIN_CURRENT_PROOF_UNVERIFIED")
+		return scopedDrainPredispatchRefusal("SCOPED_DRAIN_CURRENT_PROOF_UNVERIFIED")
 	}
-	policies := r.ApprovedPlan.Capture.Immutable.Policies
-	matched := 0
-	for _, u := range i.Units {
-		if u.EffectiveFile.State != "OBSERVED" && u.EffectiveFile.State != "ABSENT" {
-			return errors.New("SCOPED_DRAIN_EFFECTIVE_UNIT_UNVERIFIED")
-		}
-		p, approved := policies[u.Name]
-		if u.DropIns == "ABSENT" && !approved {
-			continue
-		}
-		if !approved || u.DropIns != "KNOWN_LXC255_SCOPED_RETIREMENT_REVIEW_REQUIRED" ||
-			u.EffectiveFile.State != "OBSERVED" || !install.VerifyScopedRetirementPolicy(ctx, u.Name, p) {
-			return errors.New("SCOPED_DRAIN_EFFECTIVE_UNIT_UNVERIFIED")
-		}
-		matched++
+	approved := r.ApprovedPlan.Capture.Immutable
+	if e = install.VerifyScopedDrainEffectiveUnits(ctx, i.Units, approved.Policies, approved.Units); e != nil {
+		return scopedDrainPredispatchRefusal(e.Error())
 	}
-	if matched != len(policies) || (matched != 0 && matched != 3) {
-		return errors.New("SCOPED_DRAIN_APPROVED_POLICY_DRIFT")
+	if probe {
+		return json.NewEncoder(os.Stdout).Encode(scopedDrainResult{})
 	}
 	return spawnScopedDrain(ctx, q, uid, gid)
+}
+
+// A typed refusal is emitted only by the root pre-dispatch path, never
+// from an unverified worker response. Callers still refuse any effect.
+func scopedDrainPredispatchRefusal(code string) error {
+	if e := json.NewEncoder(os.Stdout).Encode(scopedDrainResult{Blocker: code}); e != nil {
+		return e
+	}
+	return errors.New(code)
 }
 
 func spawnScopedDrain(ctx context.Context, q scopedDrainRequest, uid, gid int) error {
@@ -249,7 +245,7 @@ func scopedDrainWorker() error {
 	svc := control.Service{Store: db, Native: n}
 	receipt, e := svc.RunScopedDrainStep(ctx, q.Actor, q.Step, q.ExpectedLedger, false)
 	if receipt.ID != "" {
-		if ee := json.NewEncoder(os.Stdout).Encode(scopedDrainResult{true, &receipt}); ee != nil {
+		if ee := json.NewEncoder(os.Stdout).Encode(scopedDrainResult{Found: true, Receipt: &receipt}); ee != nil {
 			return ee
 		}
 	}

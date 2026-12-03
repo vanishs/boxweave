@@ -131,6 +131,7 @@ type RecoveryRequest struct {
 	Layer, ActorID, TokenID, LocalReviewer, OriginalID, Stream, Key, WorkRef, AgentRef string
 	Review                                                                             *ReviewedRecoveryBinding
 	DiscardReviewSHA256                                                                string // Explicit reviewed discard; never ordinary reconcile
+	GCReviewSHA256                                                                     string // Explicit reviewed Exec GC release; no native retry
 }
 type RecoveryProof struct {
 	Kind, Reason, NativeID, UUID, Fingerprint string
@@ -145,9 +146,12 @@ type RecoveryProof struct {
 	Environment                               EnvironmentRecoveryEvidence
 	Volume                                    VolumeRecoveryEvidence
 	VolumeCreatedAt                           string
+	GCReview                                  ExecGCReview
+	GCObservation                             string
 }
 
 const (
+	RecoveryGCRelease = "GC_RELEASE"
 	RecoveryRepairPin = "REPAIR_PIN"
 	RecoverySettle    = "SETTLE"
 	RecoveryBind      = "BIND_IDENTITY"
@@ -186,12 +190,16 @@ func recoveryAdmission(r RecoveryRequest) (Admission, error) {
 	if r.DiscardReviewSHA256 != "" && (r.Stream != "" || r.Review != nil || !scopedPeerSHA(r.DiscardReviewSHA256)) {
 		return Admission{}, ErrInvalid
 	}
+	if r.GCReviewSHA256 != "" && (r.Stream == "" || r.LocalReviewer != "" || r.Review != nil || r.DiscardReviewSHA256 != "" || !scopedPeerSHA(r.GCReviewSHA256)) {
+		return Admission{}, ErrInvalid
+	}
 	intent, _ := json.Marshal(struct {
 		Original      string `json:"original_operation_id"`
 		Stream        string `json:"stream,omitempty"`
 		Review        string `json:"review_sha256,omitempty"`
 		DiscardReview string `json:"discard_create_review_sha256,omitempty"`
-	}{r.OriginalID, r.Stream, review, r.DiscardReviewSHA256})
+		GCReview      string `json:"gc_review_sha256,omitempty"`
+	}{r.OriginalID, r.Stream, review, r.DiscardReviewSHA256, r.GCReviewSHA256})
 	return Admission{Layer: r.Layer, ActorID: actor, TokenID: token, Key: r.Key, Action: "operation_recover", SafeIntent: intent, WorkRef: r.WorkRef, AgentRef: r.AgentRef}, nil
 }
 
@@ -228,10 +236,13 @@ func readRecoveryReplay(ctx context.Context, q credentialRowQuery, r RecoveryReq
 		return RecoveryRecord{}, ErrConflict
 	}
 	d, reason, ok := strings.Cut(detail, ":")
+	if (r.GCReviewSHA256 != "") != (d == "GC_RELEASED") {
+		return RecoveryRecord{}, ErrConflict
+	}
 	if !ok || !validRecoveryDetail(d, reason) {
 		return RecoveryRecord{}, ErrState
 	}
-	if (v.State == "SUCCEEDED") != (d == "SETTLED" || d == "IDENTITY_BOUND" || d == "DISCARDED") || (v.State != "SUCCEEDED" && v.State != "FAILED") {
+	if (v.State == "SUCCEEDED") != (d == "SETTLED" || d == "IDENTITY_BOUND" || d == "DISCARDED" || d == "GC_RELEASED") || (v.State != "SUCCEEDED" && v.State != "FAILED") {
 		return RecoveryRecord{}, ErrState
 	}
 	v.Duplicate = true
@@ -254,7 +265,7 @@ func (s *Store) ReplayRecovery(ctx context.Context, r RecoveryRequest) (Recovery
 }
 func validRecoveryDetail(d, reason string) bool {
 	switch d {
-	case "SETTLED", "IDENTITY_BOUND", "DISCARDED", RecoveryApproval, RecoveryBlocked, RecoveryNotNeeded:
+	case "SETTLED", "IDENTITY_BOUND", "DISCARDED", "GC_RELEASED", RecoveryApproval, RecoveryBlocked, RecoveryNotNeeded:
 	default:
 		return false
 	}
@@ -285,7 +296,7 @@ func (s *Store) CommitScopedRecovery(ctx context.Context, r RecoveryRequest, t R
 }
 
 func (s *Store) commitScopedRecovery(ctx context.Context, r RecoveryRequest, t RecoveryTarget, p RecoveryProof, automatic bool) (RecoveryRecord, error) {
-	if r.DiscardReviewSHA256 != "" {
+	if r.DiscardReviewSHA256 != "" || (r.GCReviewSHA256 != "") != (p.Kind == RecoveryGCRelease) || automatic && r.GCReviewSHA256 != "" {
 		return RecoveryRecord{}, ErrInvalid
 	}
 	a, e := recoveryAdmission(r)
@@ -341,7 +352,18 @@ func (s *Store) commitScopedRecovery(ctx context.Context, r RecoveryRequest, t R
 	now := time.Now().UnixNano()
 	outcome := p.Kind
 	success := false
-	if t.ScopedLifecycle && p.Kind == RecoverySettle {
+	if p.Kind == RecoveryGCRelease {
+		if t.Action != "box_exec" || t.State != "SUCCEEDED" || t.OwnedState != "OWNED" || p.GCReview.OperationID != t.ID || p.GCReview.Project != t.Layer ||
+			p.GCReview.BoxUUID != t.UUID || p.GCReview.Incarnation != t.Incarnation || p.GCReview.NativeOperationID != t.NativeID || p.GCReview.Name != t.Name ||
+			p.GCReview.Stream != r.Stream || !validGCObservation(p.GCObservation) || p.Reason != "GC_REVIEWED_RELEASE_NO_NATIVE_RETRY" ||
+			ExecGCReleaseReviewDigest(r.ActorID, p.GCReview, p.GCObservation) != r.GCReviewSHA256 {
+			return RecoveryRecord{}, ErrConflict
+		}
+		if e = releaseExecGCReviewTx(ctx, tx, p.GCReview, r.ActorID, "authenticated exact review "+r.GCReviewSHA256, now); e != nil {
+			return RecoveryRecord{}, e
+		}
+		outcome, success = "GC_RELEASED", true
+	} else if t.ScopedLifecycle && p.Kind == RecoverySettle {
 		if r.Stream != "" || r.Review != nil {
 			return RecoveryRecord{}, ErrResourceLocked
 		}
@@ -453,6 +475,9 @@ func (s *Store) commitScopedRecovery(ctx context.Context, r RecoveryRequest, t R
 		evidence := []any{id, t.ID, t.UpdatedAt, t.NativeID, t.UUID, outcome, p.Reason, p.Fingerprint}
 		if r.Review != nil {
 			evidence = append(evidence, reviewDigestOf(r))
+		}
+		if r.GCReviewSHA256 != "" {
+			evidence = append(evidence, r.GCReviewSHA256, p.GCObservation)
 		}
 		raw, _ := json.Marshal(evidence)
 		if _, e = tx.ExecContext(ctx, "INSERT INTO recovery_audit(operation_id,at,reviewer,decision,evidence_digest) VALUES(?,?,?,?,?)", t.ID, now, a.ActorID, "RECOVERY_"+outcome, digest(string(raw))); e != nil {

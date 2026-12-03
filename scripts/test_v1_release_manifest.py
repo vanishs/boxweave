@@ -98,6 +98,18 @@ class ReleaseTests(unittest.TestCase):
         self.assertNotEqual(out.returncode, 0)
         self.assertIn("self-contained matching Release uninstall.sh", out.stderr)
 
+    def test_assembly_refuses_oversized_script_before_publication_assets(self):
+        self.installer.write_bytes(b"x" * (module.MAX_SCRIPT_ASSET_BYTES + 1))
+        with self.assertRaisesRegex(ValueError, "invalid script asset size: install.sh"):
+            module.assemble(self.dir, "v1.0.0-rc.1", "a" * 40, self.installer)
+        self.assertFalse((self.dir / "release.json").exists())
+        self.installer.write_text("#!/bin/sh\n")
+        with mock.patch.object(module, "package_uninstaller",
+                               return_value=b"x" * (module.MAX_SCRIPT_ASSET_BYTES + 1)):
+            with self.assertRaisesRegex(ValueError, "invalid script asset size: uninstall.sh"):
+                module.assemble(self.dir, "v1.0.0-rc.1", "a" * 40, self.installer)
+        self.assertFalse((self.dir / "release.json").exists())
+
     def test_wrong_machine_fails(self):
         arm = self.dir / "boxweave-v1.0.0-rc.1-linux-arm64"
         arm.write_bytes((self.dir / "boxweave-v1.0.0-rc.1-linux-amd64").read_bytes())

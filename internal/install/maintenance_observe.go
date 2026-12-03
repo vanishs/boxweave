@@ -341,7 +341,7 @@ func ObserveMaintenanceInstallation(ctx context.Context, p Plan, db, selfSHA, co
 		b, _ := json.Marshal(pre)
 		o.Preimage = MaintenanceEvidence{State: "OBSERVED", Reason: "RECORDED_SCOPED_PREIMAGE", SHA256: diagnosticHash(b)}
 		o.bridge, o.acl = r.Bridge, pre.Quarantine.Name
-		o.beforeProject, o.afterProject = pre.BeforeProject, pre.AfterProject
+		o.beforeProject, o.afterProject = pre.BeforeProject, nativePrepareProject(pre.BeforeProject)
 		o.beforeProfile, o.afterProfile = pre.BeforeProfile, pre.AfterProfile
 		o.bridgePut = &pre.Bridge
 		acl := pre.Quarantine.NetworkACLPut

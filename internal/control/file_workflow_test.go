@@ -83,6 +83,7 @@ func TestP3WorkflowSchemaClosedModes(t *testing.T) {
 		{"box_file_read", map[string]any{"mode": "batch_read", "box_id": u, "paths": []string{"/tmp/a"}, "path": ""}, false},
 		{"box_file_read", map[string]any{"mode": "digest", "box_id": u, "path": "/tmp/x", "byte_budget": 0}, false},
 		{"box_file_search", map[string]any{"mode": "regex", "box_id": u, "path": "/tmp", "query": "^hello"}, true},
+		{"box_file_search", map[string]any{"mode": "filename", "box_id": u, "path": "/tmp", "query": "x"}, true},
 		{"box_file_search", map[string]any{"mode": "regex", "box_id": u, "path": "/tmp", "query": "["}, false},
 		{"box_file_search", map[string]any{"mode": "text", "box_id": u, "path": "/tmp", "query": "", "limit": 1}, false},
 		{"box_file_search", map[string]any{"mode": "filename", "box_id": u, "path": "/tmp", "query": "x", "limit": 101}, false},
@@ -102,6 +103,23 @@ func TestP3WorkflowSchemaClosedModes(t *testing.T) {
 		{"box_file_search", map[string]any{"mode": "filename", "box_id": u, "path": "/tmp", "query": "hi", "min_size": 2, "max_size": 1}, false},
 		{"artifact_apply", map[string]any{"action": "from_file", "source_box_id": u, "source_path": "/tmp/x", "idempotency_key": k}, true},
 		{"artifact_apply", map[string]any{"action": "from_file", "source_box_id": u, "source_path": "/tmp/x", "idempotency_key": k, "size": 0}, false},
+	}
+	// Each list/search branch accepts only a top-level boolean preference.
+	// Valid calls reach the normal ownership refusal; invalid types must
+	// be rejected before any native lookup.
+	for _, tc := range append([]example(nil), cases...) {
+		if !tc.valid || (tc.name != "box_file_list" && tc.name != "box_file_search") {
+			continue
+		}
+		for _, v := range []any{false, true, "true", 1, nil} {
+			args := map[string]any{}
+			for k, value := range tc.args {
+				args[k] = value
+			}
+			args["include_resource_links"] = v
+			_, valid := v.(bool)
+			cases = append(cases, example{tc.name, args, valid})
+		}
 	}
 	for _, tc := range cases {
 		r, e := ses.CallTool(ctx, &mcp.CallToolParams{Name: tc.name, Arguments: tc.args})

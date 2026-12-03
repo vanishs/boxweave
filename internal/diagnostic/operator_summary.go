@@ -46,6 +46,16 @@ func Summarize(r Report, uid int) *OperatorSummary {
 	if o.Status != "HEALTHY_OBSERVED" {
 		o.Next = append(o.Next, "Inspect current issue IDs; use boxweave recover --plan --issue ID or local root --guided for supported originals. Preserve UNKNOWN.")
 	}
+	if stage := r.Installation.StageRecovery; uid == 0 && stage != nil {
+		switch stage.State {
+		case "REVIEW_READY":
+			o.Next = append(o.Next, "Review interrupted Stage: sudo boxweave recover --install-stage --plan -project "+r.Scope+"; use --guided to restore only the reviewed missing Stage artifacts.")
+		case "STAGED":
+			o.Next = append(o.Next, "Verified staged installation; activate with the exact installed executable: sudo boxweave install-activate -project "+r.Scope+" -approve-local.")
+		default:
+			o.Next = append(o.Next, "Inspect stage_recovery.reason and original evidence; do not restart a fresh installation over existing native state.")
+		}
+	}
 	if p := r.ControllerProtection; uid == 0 && p != nil {
 		switch {
 		case p.Repairable && p.State == "DRIFT":

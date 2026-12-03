@@ -43,6 +43,35 @@ class StableGateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.verify(source="f" * 40)
 
+    def test_script_and_json_have_independent_bounded_sizes(self):
+        # Valid exact-source script assets can be larger than the JSON cap.
+        # Exercise this independently of the current repository core size.
+        root = self.dir / "source"
+        (root / "scripts").mkdir(parents=True)
+        for name in ("VERSION", "go.mod", "install.sh"):
+            (root / name).write_bytes((ROOT / name).read_bytes())
+        core = b"#" + b"x" * gate.MAX_JSON + b"\n"
+        (root / "scripts/uninstall_core.py").write_bytes(core)
+        wrapped = manifest.package_uninstaller(core)
+        self.assertGreater(len(wrapped), gate.MAX_JSON)
+        self.assertLessEqual(len(wrapped), gate.MAX_SCRIPT_ASSET_BYTES)
+        (self.assets / "uninstall.sh").write_bytes(wrapped)
+        sums = "".join(gate.sha(f.read_bytes()) + "  " + f.name + "\n"
+                       for f in sorted(self.assets.iterdir())
+                       if f.name != "SHA256SUMS")
+        (self.assets / "SHA256SUMS").write_text(sums)
+        self.verify(root=root)
+        for name in ("install.sh", "uninstall.sh"):
+            path = self.assets / name
+            before = path.read_bytes()
+            path.write_bytes(b"x" * (gate.MAX_SCRIPT_ASSET_BYTES + 1))
+            with self.subTest(asset=name), self.assertRaisesRegex(ValueError, "asset size outside bound"):
+                self.verify(root=root)
+            path.write_bytes(before)
+        with self.assertRaisesRegex(ValueError, "oversized JSON"):
+            gate.obj(b'{"x":"' + b"x" * gate.MAX_JSON + b'"}')
+        self.verify(root=root)
+
     def test_asset_byte_inventory_symlink_and_rc_refusal(self):
         files = list(self.assets.iterdir())
         for f in files:

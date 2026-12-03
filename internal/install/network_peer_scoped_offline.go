@@ -265,7 +265,7 @@ func scopedOfflineReviewRead(ctx context.Context, project string, approved *Scop
 	for _, b := range l.Current {
 		owners[b.Name] = b.UUID
 	}
-	if !reflect.DeepEqual(pf.Writable(), pre.AfterProfile) || !reflect.DeepEqual(pr.Writable(), pre.AfterProject) || !reflect.DeepEqual(nw.Writable(), pre.Bridge) || nativePeerBridgeConsumersOwned(nw.UsedBy, project, owners) != nil {
+	if !reflect.DeepEqual(pf.Writable(), pre.AfterProfile) || !reflect.DeepEqual(pr.Writable(), nativePrepareProject(pre.BeforeProject)) || !reflect.DeepEqual(nw.Writable(), pre.Bridge) || nativePeerBridgeConsumersOwned(nw.UsedBy, project, owners) != nil {
 		return zero, errors.New("scoped offline native preimage drift")
 	}
 	if e = nativePeerBridgeKernelNoLivePorts(ctx, r.Bridge); e != nil {

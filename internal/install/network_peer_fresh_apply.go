@@ -40,7 +40,7 @@ func nativePeerFreshGuardReview(ctx context.Context) (NativePeerFreshGuardReview
 	return nativePeerFreshGuardReviewFrom(host, e), nil
 }
 
-func nativePeerFreshGuardApply(ctx context.Context, approvedSHA string, approved bool) (nativePeerFreshJournalRecord, error) {
+func nativePeerFreshGuardApply(ctx context.Context, approvedSHA string, approved bool, bind ...func(*os.File, nativePeerFreshJournalRecord) error) (nativePeerFreshJournalRecord, error) {
 	var zero nativePeerFreshJournalRecord
 	if os.Geteuid() != 0 || !approved || !nativePeerGuardSHA256Valid(approvedSHA) {
 		return zero, errors.New("explicit reviewed fresh local root approval required")
@@ -68,7 +68,7 @@ func nativePeerFreshGuardApply(ctx context.Context, approvedSHA string, approved
 		return observed, nil
 	}
 	return nativePeerFreshBootstrapOnce(ctx, nativePeerFreshJournalDir, 0, review.HostSHA256, false, os.Lstat, inspect,
-		nativePeerFreshGuardAbsent, nativePeerFreshGuardInstall, NativePeerGuardKernelReadback)
+		nativePeerFreshGuardAbsent, nativePeerFreshGuardInstall, NativePeerGuardKernelReadback, bind...)
 }
 
 func nativePeerFreshPlanFromRecord(r nativePeerFreshJournalRecord) (NativePeerGuardPlan, error) {

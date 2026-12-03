@@ -56,12 +56,16 @@ func scanRecoveryLink(row interface{ Scan(...any) error }) (RecoveryLink, bool, 
 		Stream        string `json:"stream,omitempty"`
 		Review        string `json:"review_sha256,omitempty"`
 		DiscardReview string `json:"discard_create_review_sha256,omitempty"`
+		GCReview      string `json:"gc_review_sha256,omitempty"`
 	}
 	if json.Unmarshal([]byte(intent), &in) != nil || !validHexID(in.Original) || in.Original == v.OperationID || (in.Stream != "" && in.Stream != "stdout" && in.Stream != "stderr") {
 		return v, false, nil
 	}
 	canonical, _ := json.Marshal(in)
 	if intent != string(canonical) || (resource != "" && resource != "recovery:"+in.Original) || (in.Review != "" && !scopedPeerSHA(in.Review)) || (in.DiscardReview != "" && (!scopedPeerSHA(in.DiscardReview) || in.Review != "" || in.Stream != "")) {
+		return v, false, nil
+	}
+	if in.GCReview != "" && (!scopedPeerSHA(in.GCReview) || in.Stream == "" || in.Review != "" || in.DiscardReview != "") {
 		return v, false, nil
 	}
 	if in.DiscardReview != "" && reviewedDiscardPending(v.State) {
@@ -74,7 +78,7 @@ func scanRecoveryLink(row interface{ Scan(...any) error }) (RecoveryLink, bool, 
 		}
 	}
 	d, r, ok := strings.Cut(detail, ":")
-	if !ok || !validRecoveryDetail(d, r) || (v.State == "SUCCEEDED") != (d == "SETTLED" || d == "IDENTITY_BOUND" || d == "DISCARDED") || (v.State != "SUCCEEDED" && v.State != "FAILED") {
+	if !ok || !validRecoveryDetail(d, r) || (v.State == "SUCCEEDED") != (d == "SETTLED" || d == "IDENTITY_BOUND" || d == "DISCARDED" || d == "GC_RELEASED") || (v.State != "SUCCEEDED" && v.State != "FAILED") {
 		return v, false, nil
 	}
 	if in.DiscardReview != "" {
@@ -83,6 +87,14 @@ func scanRecoveryLink(row interface{ Scan(...any) error }) (RecoveryLink, bool, 
 		}
 		v.ReviewSHA256 = in.DiscardReview
 	} else if d == "DISCARDED" {
+		return v, false, nil
+	}
+	if in.GCReview != "" {
+		if d != "GC_RELEASED" || r != "GC_REVIEWED_RELEASE_NO_NATIVE_RETRY" {
+			return v, false, nil
+		}
+		v.ReviewSHA256 = in.GCReview
+	} else if d == "GC_RELEASED" {
 		return v, false, nil
 	}
 	v.OriginalID, v.Stream, v.Disposition, v.Reason = in.Original, in.Stream, d, r
@@ -128,6 +140,19 @@ func readRecoveryNavigation(ctx context.Context, tx *sql.Tx, layer, id string) (
 	}
 	if action == "box_exec" {
 		v.OutputAvailability = "NOT_CHECKED_USE_OPERATION_OUTPUT_GET"
+		// A successful Exec receipt may still have an independent GC hold.
+		// Never describe the original Exec as UNKNOWN or mark native expiry.
+		var stream string
+		e = tx.QueryRowContext(ctx, `SELECT stream FROM exec_output_gc WHERE operation_id=? AND project=? AND state='REVIEW_REQUIRED' ORDER BY stream LIMIT 1`, id, layer).Scan(&stream)
+		if e != nil && !errors.Is(e, sql.ErrNoRows) {
+			return v, e
+		}
+		if e == nil && (stream == "stdout" || stream == "stderr") {
+			v.ClaimProtection = "GC_REVIEW_RETAINED"
+			v.Disposition = "GC_REVIEW_REQUIRED"
+			v.NextAction = NextAction{Kind: "REVIEW_GC_RELEASE", Tool: "operation_recover", OperationID: id, Mode: "gc_release_plan", Stream: stream}
+		}
+
 	}
 	if action == "operation_recover" {
 		var resource string

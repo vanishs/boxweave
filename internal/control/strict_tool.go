@@ -108,7 +108,7 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 		mode.Enum = []any{"create", "mkdir", "batch_create"}
 	}
 	if tool.Name == "operation_recover" {
-		schema.Properties["mode"].Enum = []any{"inspect", "reconcile", "project_repair_plan", "project_repair_apply", "discard_create_plan", "discard_create_apply"}
+		schema.Properties["mode"].Enum = []any{"inspect", "reconcile", "project_repair_plan", "project_repair_apply", "discard_create_plan", "discard_create_apply", "gc_release_plan", "gc_release_apply"}
 		schema.Properties["stream"].Enum = []any{"stdout", "stderr"}
 	}
 	if tool.Name == "operation_output_get" {
@@ -141,7 +141,7 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 		}
 		key.Description = "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent."
 		if tool.Name == "operation_recover" {
-			key.Description += " Omit (or empty for compatibility) for read-only inspect."
+			key.Description += " Omit (or empty for compatibility) for read-only inspect or plan."
 		}
 	}
 	configureUXSchema(tool.Name, schema)
@@ -162,7 +162,7 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 				var z Out
 				return nil, z, newToolFailure(tool.Name, state.ErrInvalid)
 			}
-			if (args.Key != nil && !(tool.Name == "operation_recover" && (args.Mode == "inspect" || args.Mode == "project_repair_plan" || args.Mode == "discard_create_plan") && *args.Key == "") && (len(*args.Key) < 16 || len(*args.Key) > 128)) || (args.Key == nil && (tool.Name != "operation_recover" || (args.Mode == "reconcile" || args.Mode == "discard_create_apply" || args.Mode == "project_repair_apply"))) {
+			if (args.Key != nil && !(tool.Name == "operation_recover" && (args.Mode == "inspect" || args.Mode == "project_repair_plan" || args.Mode == "discard_create_plan" || args.Mode == "gc_release_plan") && *args.Key == "") && (len(*args.Key) < 16 || len(*args.Key) > 128)) || (args.Key == nil && (tool.Name != "operation_recover" || (args.Mode == "reconcile" || args.Mode == "discard_create_apply" || args.Mode == "project_repair_apply" || args.Mode == "gc_release_apply"))) {
 				var z Out
 				return nil, z, keyToolFailure()
 			}

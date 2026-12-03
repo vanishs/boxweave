@@ -1,6 +1,6 @@
 # MCP tool contracts
 
-**Current integrated candidate through PR #211:** 37 registered Tools, current Scoped v2, SQLite schema 8; fresh installation and compatible reviewed forward upgrades. Historical schema 6/7 and Legacy runtime are not supported by this candidate; no in-place migration or adoption. Dated S4/S5 records are historical requirements and evidence, not current installed signoff. The installed build identity and tools/list remain authoritative; see [current status](../INDEX.md) and [Doctor/Recover](../process/DOCTOR_RECOVER.md).
+**Current integrated candidate including PR #213:** 37 registered Tools, current Scoped v2, SQLite schema 8; fresh installation and compatible reviewed forward upgrades. Historical schema 6/7 and Legacy runtime are not supported by this candidate; no in-place migration or adoption. Dated S4/S5 records are historical requirements and evidence, not current installed signoff. The installed build identity and tools/list remain authoritative; see [current status](../INDEX.md) and [Doctor/Recover](../process/DOCTOR_RECOVER.md).
 
 Current contracts: live tools/list is authoritative for the installed build. Each logical mutation requires a caller-generated reusable idempotency key of 16..128 UTF-8 bytes. Recovery inspect does not require a key; reconciliation does. Activity and recovery are bounded original-operation interfaces, not a task engine or remote Host repair. See [catalog](MCP_TOOLS.md), [operations](OPERATIONS.md) and [Doctor/Recover](../process/DOCTOR_RECOVER.md).
 
@@ -16,7 +16,10 @@ The 37-tool catalog adds P1 log reads, four P2 environment Tools, two P3 volume 
 
 The handler checks UTF-8 byte length before admission, in addition to advertised schema character bounds. See [H4A acceptance](../development/PR188_H4A_BOX_ACCEPTANCE.md).
 
-## `operation_recover` — reviewed recovery (PR #211)
+## `operation_recover` — reviewed recovery (PR #211 and #213)
+
+Exec GC: `gc_release_plan` accepts the original successful Exec `operation_id` and exact `stream` (stdout or stderr). It is read-only, re-observes the native instance/stream and returns `gc_release.review_sha256` bound to the authenticated Actor and the exact original GC claim. Explicitly approve `gc_release_apply` with those same original fields, the exact `review_sha256`, and a new `idempotency_key`. A successful response is a separate durable terminal recovery receipt (`GC_RELEASED`), not a successful native DELETE or verified expiry. Repeating the identical approved request returns that receipt; a changed observation, foreign Actor/Project, stale review or different use of the same key is refused. No automatic approval or retry of the original effect. The claim transition and audit commit atomically with the recovery receipt; the local CLI's challenge-based release uses the same final transaction. The sibling stream and original Exec receipt are untouched.
+
 
 All modes use the existing authenticated management Actor and its owned Project.
 The Tool count stays at 37; an accepted request is not a native completion.
@@ -29,6 +32,8 @@ The Tool count stays at 37; an accepted request is not a native completion.
 | `project_repair_apply` | Empty string | Exact review_sha256 and separate idempotency_key | reviewed_attempt |
 | `discard_create_plan` | Exact UNKNOWN Create | No key, stream or review digest | discard_create |
 | `discard_create_apply` | Same original Create | Exact review_sha256 and separate idempotency_key | reviewed_attempt |
+| `gc_release_plan` | Exact successful Exec | Exact stdout or stderr stream; no key or review digest | gc_release review |
+| `gc_release_apply` | Same original Exec | Same stream, exact review_sha256 and separate idempotency_key | Separate durable GC recovery receipt |
 
 Plan modes reject work_ref and agent_ref. Apply modes accept those optional
 correlation labels, not arbitrary native settings or paths. Check the
@@ -138,7 +143,7 @@ Verify the whole Agent create/read/file/async recovery/fix/retest cycle, file ra
 
 ## MCP-native file Resources (P2)
 
-The static template `boxweave://boxes/{box_id}/{incarnation}/fs/{+path}` exposes bounded regular-file reads, not a private inventory. Modern protocol file list/search replies may include typed ResourceLinks. Direct box_file_read replies contain the requested inline JSON text and structured content; set include_resource_links=true to additionally advertise typed ResourceLinks (including batch reads). Links advertise a separate whole-file retrieval, not the requested page or digest. Client authorization/approval for separately retrieving or materializing a Resource is unchanged. Follow canonical percent-encoded links; exact owned UUID, incarnation, active credential, and lifecycle/native state are revalidated for each read. A link is not authority or a snapshot. Whole-file reads are limited to 64 KiB raw / 512 KiB encoded result; text or base64 blob, no partial success. For larger files or Tools-only clients use existing `box_file_read` pages. Responses are private, no-store, zero TTL; no streaming, subscriptions, extra Tools or existing-file editing is introduced. See [P2 scope and evidence](../development/NATIVE_FILESYSTEM_P2.md).
+The static template `boxweave://boxes/{box_id}/{incarnation}/fs/{+path}` exposes bounded regular-file reads, not a private inventory. All box_file_list, box_file_search and box_file_read modes return inline JSON text and structured content by default. Set `include_resource_links=true` to additionally advertise eligible typed ResourceLinks on negotiated protocols 2025-06-18 or newer. Omitted or false emits no typed links; the preference is a top-level boolean (including batch calls). Canonical URI strings, metadata, row selection and coverage remain independent of link emission. Links advertise a separate whole-file retrieval, not the requested page or digest. Client authorization/approval for separately retrieving or materializing a Resource is unchanged. Follow canonical percent-encoded links; exact owned UUID, incarnation, active credential, and lifecycle/native state are revalidated for each read. A link is not authority or a snapshot. Whole-file reads are limited to 64 KiB raw / 512 KiB encoded result; text or base64 blob, no partial success. For larger files or Tools-only clients use existing `box_file_read` pages. Responses are private, no-store, zero TTL; no streaming, subscriptions, extra Tools or existing-file editing is introduced. See [P2 scope and evidence](../development/NATIVE_FILESYSTEM_P2.md).
 
 ## P3 browse/search and new targets
 
