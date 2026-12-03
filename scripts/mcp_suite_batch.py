@@ -126,6 +126,8 @@ def run_many(cases, client, *, inputs, output_dir, batch_id=None, evidence_kind=
                "elapsed_seconds": round(time.monotonic() - start, 3)}
     exclusive_json(root / "batch.json", summary)
     junit_report(reports, root / "junit.xml")
+    from mcp_coverage import audit
+    exclusive_json(root / "coverage-audit.json", audit(cases, {r["suite"]: r for r in reports}))
     return summary
 
 
