@@ -82,7 +82,7 @@ def main():
     key=os.environ.get("BW_PUBLICATION_RESUME") or validate(load_json(os.environ["BW_BUILD_CLAIM"]))["intent_id"]
     policy.require(policy.DIGEST.fullmatch(key),"invalid closeout identity")
     token=os.environ["GH_TOKEN"]
-    transport=Transport(token)
+    transport=Transport(token,installation=True)
     transport.require_write_access()
     publisher=http.Publisher(http.HTTP(token),None,None)
     row=run(RemoteStore(transport),github.CloseoutAPI(transport,publisher),key)

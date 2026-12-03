@@ -37,8 +37,15 @@ class RepositoryTests(unittest.TestCase):
         t._opener.open.return_value=Response(json.dumps({"full_name":target.name,"id":999,"permissions":{"push":True}}).encode())
         with self.assertRaises(ValueError):
             t.require_write_access()
-        t._opener.open.return_value=Response(json.dumps({"full_name":target.name,"id":target.id,"permissions":{"push":True}}).encode())
+        import hashlib
+        repo={"full_name":target.name,"id":target.id,"permissions":{"push":False}}
+        raw=b'{"format":1,"intents":{}}\n'
+        sha=hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw).hexdigest()
+        t._opener.open.side_effect=[Response(json.dumps(repo).encode()),
+            Response(json.dumps({"total_count":1,"repositories":[repo]}).encode()),
+            Response(json.dumps({"sha":sha}).encode())]
         t.require_write_access()
+        t._opener.open.side_effect=None
         t._opener.open.return_value=Response(b'{"sha":"fixture"}')
         t.post("git/blobs",{"content":"fixture"})
         self.assertEqual(t._opener.open.call_args.args[0].full_url,target.api+"git/blobs")

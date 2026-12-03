@@ -5,6 +5,7 @@ Do not follow redirects, retry writes or interpret an ambiguous error as absence
 """
 from __future__ import annotations
 
+import hashlib
 import re
 import urllib.error
 import urllib.parse
@@ -31,24 +32,26 @@ class RequestFailed(RuntimeError):
 
 
 class Transport:
-    def __init__(self, token, *, repository=PRODUCTION):
+    def __init__(self, token, *, repository=PRODUCTION, installation=False):
         policy.require(isinstance(token, str) and bool(token) and not any(c.isspace() for c in token),
                        "missing scoped GitHub credential")
         policy.require(isinstance(repository,Repository),"invalid repository adapter")
         self.repository=repository
+        self.installation=repository.isolated or installation is True
         self._write_verified=False
         self._token = token
         self._opener = urllib.request.build_opener(NoRedirect)
 
     def _request(self, method, path, data=None, query=None):
-        allowed = ((method == "GET" and (path == "" or READ.fullmatch(path)))
+        allowed = ((method == "GET" and (path == "" or READ.fullmatch(path) or (self.installation and path == "@installation/repositories")))
                    or (method == "POST" and path in POST)
                    or (method == "PUT" and PUT.fullmatch(path))
                    or (method == "PATCH" and path == "git/refs/heads/release-intent-journal"))
         policy.require(allowed, "unsupported release preparation endpoint")
-        if method!="GET" and self.repository.isolated:
-            policy.require(self._write_verified,"isolated scoped write access not established")
-        url = self.repository.api + path if path else self.repository.api.rstrip("/")
+        if method!="GET" and self.installation:
+            policy.require(self._write_verified,"installation scoped write access not established")
+        url = ("https://api.github.com/installation/repositories" if path == "@installation/repositories"
+               else self.repository.api + path if path else self.repository.api.rstrip("/"))
         if query:
             url += "?" + urllib.parse.urlencode(query)
         raw = None if data is None else policy.json_bytes(data)
@@ -71,10 +74,46 @@ class Transport:
     def get(self, path):
         return self._request("GET", path)
 
+    def verify_installation_scope(self):
+        policy.require(self.installation,"installation scope only")
+        repo=self.get("")
+        self.repository.verify(repo)
+        permissions=repo.get("permissions",{})
+        policy.require(isinstance(permissions,dict),"invalid repository permissions metadata")
+        print("APP_REPO_PREFLIGHT identity_matches=True",
+              "push_field="+("absent" if "push" not in permissions else str(permissions["push"] is True)))
+        scope=self._request("GET","@installation/repositories",query={"per_page":100,"page":1})
+        repos=scope.get("repositories")
+        policy.require(scope.get("total_count")==1 and isinstance(repos,list) and len(repos)==1,
+                       "installation token must be scoped to exactly one repository")
+        self.repository.verify(repos[0])
+        print("APP_INSTALLATION_SCOPE_VERIFIED")
+
     def require_write_access(self):
-        repo = self.get("")
-        self.repository.verify(repo,write=True)
+        self._write_verified=False
+        if not self.installation:
+            self.repository.verify(self.get(""),write=True)
+        else:
+            # Generic repository permissions.push describes a different
+            # authorization model. The installed App's scoped Contents
+            # permission must be proven by GitHub itself. Re-create the
+            # initial journal blob by content address, with no ref changes.
+            self.verify_installation_scope()
+            content='{"format":1,"intents":{}}\n'
+            raw=content.encode()
+            expected=hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw).hexdigest()
+            self._write_verified=True
+            try:
+                result=self.post("git/blobs",{"content":content,"encoding":"utf-8"})
+                policy.require(result.get("sha")==expected,"installation Contents write proof mismatch")
+            finally:
+                self._write_verified=False
+            print("APP_CONTENTS_WRITE_VERIFIED; PR authorization still to be tested")
         self._write_verified=True
+
+    def require_installation_proof(self):
+        policy.require(self.installation and self._write_verified,
+                       "scoped installation Contents write proof unavailable")
 
     def pages(self, path, collection=None, **query):
         result = []

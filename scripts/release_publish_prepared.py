@@ -174,12 +174,14 @@ def main():
         key=validate(load_json(claim_raw))["intent_id"]
     approval=approval_from_env(env)
     token=env.get("GH_TOKEN")
-    store=RemoteStore(Transport(token))
+    transport=Transport(token,installation=True)
+    transport.require_write_access()
+    store=RemoteStore(transport)
     row=store.get(key)
     policy.require(row is not None,"original intent not found")
     if resume:
         policy.require(row["state"] in ("SOURCE_READY","PUBLISHING","PUBLISHED"),"original intent is not source-ready")
-    publisher=http.Publisher(http.HTTP(token),approval,None)
+    publisher=http.Publisher(http.HTTP(token),approval,None,installation_proof=transport)
     result=run(store,publisher,fetch.Actions(env.get("ACTIONS_READ_TOKEN")),row,Path.cwd(),env,approval)
     with a.output.open("x",encoding="utf-8") as out:
         json.dump(result["publication_receipt"],out,sort_keys=True)

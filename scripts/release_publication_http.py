@@ -146,13 +146,22 @@ def verified_pr_delta(http,root,base,source):
 
 
 class Publisher:
-    def __init__(self,http,approval,verify_candidate):
+    def __init__(self,http,approval,verify_candidate,*,installation_proof=None):
         self.http=http
         self.approval=approval
         self.verify_candidate=verify_candidate
+        self.installation_proof=installation_proof
 
     def require_authorized(self,approval):
         policy.require(self.approval is not None and approval==self.approval,"publication authorization missing or changed")
+        if self.installation_proof is not None:
+            from release_intent_http import Transport
+            from release_repository import PRODUCTION
+            proof=self.installation_proof
+            policy.require(isinstance(proof,Transport) and proof.repository==PRODUCTION
+                           and proof._token==self.http.token,"publication credential mismatch")
+            proof.require_installation_proof()
+            return
         repo=self.http.json("")
         policy.require(repo.get("id")==candidate.REPO_ID and repo.get("full_name")==REPO
                        and repo.get("permissions",{}).get("push") is True,"publication repo write access unverified")

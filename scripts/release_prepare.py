@@ -168,11 +168,11 @@ def main():
                        "vanishs/boxweave/.github/workflows/v1-release-orchestration.yml@refs/heads/v1"
                        and os.environ.get("GITHUB_JOB")=="prepare","not the protected preparation job")
         token = os.environ.get("GH_TOKEN")
-        transport = Transport(token)
+        transport = Transport(token,installation=True)
         transport.require_write_access()
         store = RemoteStore(transport)
         result = prepare(args.root, source, run_id, actor, args.channel,
-                         store, GithubIntentAPI(transport), planner.Github(token),
+                         store, GithubIntentAPI(transport), planner.Github(token,installation_proof=transport),
                          bounded_json(args.bundle) if args.bundle.is_file() else None, args.resume)
         if result["state"] == "SOURCE_READY":
             attempt = os.environ.get("GITHUB_RUN_ATTEMPT","")

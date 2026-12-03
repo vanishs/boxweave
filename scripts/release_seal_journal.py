@@ -49,7 +49,7 @@ def main():
                    and env.get("BOXWEAVE_RELEASE_PREPARATION_ENABLED")=="true",
                    "protected seal writer not enabled")
     claim=claims.validate(load_json(env["BW_BUILD_CLAIM"]))
-    transport=Transport(env["GH_TOKEN"])
+    transport=Transport(env["GH_TOKEN"],installation=True)
     transport.require_write_access()
     bind(RemoteStore(transport),claim,env["BW_CANDIDATE_SEAL_SHA256"])
     print("ORIGINAL_CANDIDATE_SEAL_BOUND",claim["intent_id"])

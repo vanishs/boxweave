@@ -130,7 +130,7 @@ def main():
                    and e.get("BOXWEAVE_RELEASE_PREPARATION_ENABLED")=="true","retirement context not enabled")
     approval=review(e.get("BOXWEAVE_RELEASE_RETIREMENT_JSON",""))
     token=e["GH_TOKEN"]
-    t=Transport(token)
+    t=Transport(token,installation=True)
     t.require_write_access()
     row=retire(RemoteStore(t),GithubIntentAPI(t),pub.Publisher(pub.HTTP(token),None,None),
                fetch.Actions(e["ACTIONS_READ_TOKEN"]),planner.remote_refs,a.intent,approval,int(e["GITHUB_RUN_ID"]))
