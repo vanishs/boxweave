@@ -51,6 +51,15 @@
         "native",
         "network"
       ]
+    },
+    {
+      "id": "archive-baseline",
+      "path": "scenarios/archive-baseline.json",
+      "tags": [
+        "native",
+        "archive",
+        "image"
+      ]
     }
   ]
 }
