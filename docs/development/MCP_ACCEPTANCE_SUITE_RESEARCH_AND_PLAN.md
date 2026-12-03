@@ -1,0 +1,145 @@
+# MCP acceptance suite: research and implementation plan
+
+PR #215 follow-up, 2026-12-02. This document proposes a reusable suite for Agent, Python and CI. Research evidence is preserved separately. No production changes or release approval in this phase.
+
+## 1. Goal and external research
+
+Use one versioned, machine-readable test specification, not three independent collections of scripts. Combine compatible operations to reduce expensive fixture setup and archive work, while retaining independently verifiable assertions, negative cases and explicit cleanup. Coverage means capabilities and behavior, not merely invocation of 37 tool names.
+
+| Reference | Relevant proven design | Decision for BoxWeave |
+| --- | --- | --- |
+| [Hurl captures](https://hurl.dev/docs/capturing-response.html) and [assertions](https://hurl.dev/docs/asserting-response.html) | Extract values from one response, substitute into subsequent requests, explicitly assert response properties. | Use named typed captures and declarative assertions in JSON. |
+| [Step CI workflow syntax](https://docs.stepci.com/reference/workflow-syntax), [organising workflows](https://docs.stepci.com/guides/organising-workflows.html) | Ordered checks/captures and modular reusable test definitions. | Separate scenarios, named dependencies, selection by tags; no need to build an extensive new language. |
+| [pytest fixtures](https://docs.pytest.org/en/stable/how-to/fixtures.html) and [parametrization](https://docs.pytest.org/en/7.1.x/how-to/parametrize.html) | Reusable fixtures, scoped setup and teardown, parameter variation, explicit cleanup. | Share disposable resources when dependencies allow; independently register each created resource and its cleanup; parameter cases supplement business chains. |
+| [Official MCP Inspector](https://github.com/modelcontextprotocol/inspector), [CLI reference](https://github.com/modelcontextprotocol/inspector/blob/main/clients/cli/README.md) | Protocol discovery and direct calls, independent of an Agent. | Use existing local Python client for suite execution, keep official SDK/Inspector as independent protocol reference. A collection-style MCP testing capability is also discussed in [Inspector roadmap](https://github.com/modelcontextprotocol/inspector/blob/main/docs/inspector-roadmap-2026-h2.md); a roadmap is not shipped-functionality evidence. |
+| [GitHub Actions matrices](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/run-job-variations), [workflow artifacts](https://docs.github.com/en/actions/tutorials/store-and-share-data) | Environment-specific jobs and persisted result artifacts. | CI uses the same Python runner and JSON, selecting profiles and storing JSON/JUnit results. |
+
+These frameworks are design references, not required dependencies. Generic HTTP request testing alone cannot establish the semantics of asynchronous BoxWeave operations, durable idempotency, native postconditions or reviewed recovery. Do not copy a generic retry-on-failure policy for mutations. The suggested minimal JSON format is preferable to a separate DSL or forcing Agent execution through Python.
+
+## 2. Existing code inspection
+
+- [scripts/mcp_testkit.py](../../scripts/mcp_testkit.py): 576 lines at the inspected v1 revision. LoopbackMCP supports Streamable HTTP, initialization, paginated tool discovery, structured/raw content, bounded reads, exact original polling, activity/history walking, work_ref recovery, FaultInjectingMCP and ProbeReport. Existing SDK/native integration and isolated fault scripts use this library. The existing client rejects redirects and remote targets, uses an environment variable or protected credential file, and avoids automatic mutation retries.
+- [scripts/mcp_lab.py](../../scripts/mcp_lab.py): existing CLI for inspect/smoke/call/recover, read-only by default and opt-in mutations for disposable fixtures. Extend this entry point instead of duplicating transport or building a third runner.
+- Gaps for this project: pinned 2025-11-25 protocol, historical static MUTATIONS set, limited typed error extraction (RESOURCE_BUSY and UNKNOWN_BLOCKER), helpers that return only operation receipt, existing report deliberately omits arbitrary argument values, and no shared scenario loader, typed captures, assertions, dependency graph, checkpoint or capability coverage model. Keep backwards-compatible helper APIs used by existing tests; use full structuredContent for diagnostics/readiness/output and raw Content for protocol assertions. Validate against actual advertised schemas; expand typed error normalization without leaking private data.
+- The repository already has substantial native acceptance and fault tests; inventory them before moving any checks. Ordinary suites and protocol/host-local faults require different environments. No replacement of existing CI tests until their semantic coverage is demonstrated equivalent, and no new production MCP tool.
+
+## 3. Research experiments (actual evidence)
+
+### R0.1 native Agent/connector chain
+
+Installed L0 1.0.0-rc.21, build 32bb92b5460313d53e1288cf03b59c53355af745. Fresh disposable Box suite-research-1202, UUID 9228df0d-d29e-4b24-a5df-94bdcb9646b1, Create 67777ecbab8a023ff14a33c8879c9261. 2 CPU, 1024 MiB, 6 GiB; Python 3.12.3 installed in guest. No Python MCP service was installed inside this fixture. Source transport copied from v1 to test against a loopback replay fixture. Work ref suite-research-1202.
+
+Use a simple prototype JSON specification (see [capture](../verification/evidence/RC21_MCP_SUITE_RESEARCH_CAPTURE.json), containing suite and per-step resolved parameters/replies/assertions). Execute its tool names/args directly using actual L0 MCP, resolving prior captures.
+
+| Step | Tool and significant parameters | Expected | Actual |
+| --- | --- | --- | --- |
+| create | box_file_apply create /root/suite-research-proof.txt, content_text=research marker | SUCCEEDED | 29cc5a99e04e368a2fb029e283c28084 SUCCEEDED |
+| read | box_file_read text, same file | exact marker; whole_file | true; capture page_sha256 |
+| artifact | artifact_apply from_file, same path | SEALED resource created after terminal operation | 43e3e7e4cb55f5a611ededab18ca5e2a SUCCEEDED |
+| artifact_detail | artifact_read detail, captured artifact ID | SEALED and exact source digest | matched |
+| transfer | box_file_transfer from_artifact, destination /root/suite-research-copy.txt | SUCCEEDED | 80ca7f10afe599cc6d6fc8ea92278bc8 SUCCEEDED |
+| verify | box_file_read text, destination | same SHA-256 and text | matched |
+| refuse_existing | identical transfer destination, distinct new intent/key | FAILED, SFTP_EXCLUSIVE_TARGET_EXISTS | 57d5df7d87892bdaec067b8b5d6d73cc FAILED as expected |
+| cleanup | artifact_apply delete, captured artifact ID | SUCCEEDED | b57c9a80f34bc9f358040d3bb0f50a56 SUCCEEDED |
+
+8/8 steps, 12/12 assertions, actual digest d7b027c79107e60c11c98239ec4f21f0bb752f09fcfcf6086227d7b753a311c8. Exact args, dynamic references and expected vs observed values are in the capture. Data is a synthetic harmless file, not credentials. First attempted chain received RESOURCE_BUSY / NOT_ADMITTED while an unrelated Delete (1cdffc907cb18bf1de28589f6cf74b48) was VERIFYING. Read the exact original and operation_list; it had completed and no research mutation had been admitted. Then reissued the refused intended call, not a new-key replay of an uncertain effect. This is evidence that a runner must handle concurrent Project activity and distinguish admission from effect.
+
+### R0.2 Python in Box: real results over controlled loopback replay
+
+Copied existing mcp_testkit.py into the owned research Box, wrote a small proof-of-concept using standard-library Python and a loopback HTTP replay server. It reuses the real recorded request arguments and responses, calls the existing LoopbackMCP client over JSON-RPC, and checks the same scenario in three modes. This is replay of real results, not an independent live Python-to-Incus acceptance. Source [prototype](../verification/evidence/RC21_MCP_SUITE_RESEARCH_PROTOTYPE.py.txt), [report](../verification/evidence/RC21_MCP_SUITE_RESEARCH_REPLAY.json).
+
+| Replay mode | Required outcome | Observed |
+| --- | --- | --- |
+| normal | all 8 steps pass; poll by original receipt | PASS, 8 steps, 12 assertions |
+| bad_hash | fail on artifact digest, skip dependent mutations | ASSERTION_FAILED after 3 completed steps, 4 tool calls |
+| unknown | no subsequent mutation after uncertain original | BLOCKED_UNKNOWN, 1 tool call, 0 completed steps |
+
+Additional assertions: full-variable substitution preserves integer/boolean type, bool vs integer is not equal, absent variable rejected. Python guest Exec 7277a391e5b028779ec3df68bb138a20, exit 0. No extra third-party Python libraries installed. Proof-of-concept uses bounded small poll attempts for replay, not production time/deadline or checkpoint semantics; it is research evidence, not the final runner. It does not prove live Python transport parity, fault injection against native service, crash/resume, arbitrary schemas or explicit ResourceLink.
+
+Evidence captured before cleanup. Artifact delete succeeded; Box stop 3938885224c474e5c7fbac7e15c30caa and delete 432bf33fde253d3a0134c9905267093b SUCCEEDED. Final L0 inventory 18 native / 18 owned, zero unowned native, orphan bindings/fences and unsettled operations. Other parallel work changed total inventory during research; only the exact owned research fixture and artifact were cleaned by this run.
+
+## 4. Proposed data contract
+
+Use ordinary UTF-8 JSON and a versioned JSON Schema, not arbitrary evaluation, embedded Python or a generic workflow interpreter. JSON Pointer (RFC 6901) is a simple unambiguous path format; capture and comparison semantics should be documented and tested. Use one exact suite for connected Agent and local Python, with separately declared environment capabilities for specialist scenarios. Store plan and results separately, never overwrite a previous run. The plan contains deterministic input values and variable references; the report contains resolved arguments and expected/actual evidence, with credential-sensitive fields redacted or replaced by content length/hash when necessary.
+
+Suggested layout (confirm against repo conventions during P1):
+
+- tests/mcp/schema.json and report-schema.json: versioned contracts.
+- tests/mcp/v1.json: manifest, scenario references, capability inventory and execution profiles.
+- tests/mcp/scenarios/*.json: ordered chains, parameter cases, requires/provides, fixtures and cleanup.
+- scripts/mcp_testkit.py: transport, tool metadata, typed errors, polling.
+- scripts/mcp_suite.py: thin deterministic scenario executor/validator; scripts/mcp_lab.py run/list/validate entry points.
+- docs/verification/: dated run reports and evidence; CI artifacts contain full sanitized JSON and optional JUnit XML. No credentials in source, plan or report.
+
+A step has stable id, tool, args, expected admission/result, optional wait (terminal states and deadline), capture (named variables from result), assert (path/operator/expected), coverage IDs and evidence kind. Single exact variable references preserve JSON type; interpolated strings are deliberately string-only. Missing captures, wrong type, unknown operators or duplicate IDs are validation failures. Use literal JSON values and a small operator set (equals/not_equals, exists/absent, contains, length, comparison, digest/identity equality), plus bounded iteration for pagination or a named maintained probe when needed. Avoid unrestricted host commands in data. Guest Exec is an ordinary explicitly scoped tool step; privileged setup/faults use separate fixture adapters only in isolated test environments.
+
+Example (excerpt; actual capture evidence is linked above):
+```json
+{
+  "schema_version": 1,
+  "id": "filesystem-artifact-roundtrip",
+  "tags": ["native", "filesystem", "artifact"],
+  "requires": ["fixture.box_a"],
+  "steps": [
+    {
+      "id": "read-source",
+      "tool": "box_file_read",
+      "args": {
+        "mode": "text",
+        "box_id": "${box_a}",
+        "path": "/root/suite-marker.txt"
+      },
+      "capture": {"source_hash": "/page_sha256"},
+      "assert": [{"path": "/whole_file", "equals": true}]
+    },
+    {
+      "id": "verify-copy",
+      "tool": "box_file_read",
+      "args": {
+        "mode": "text",
+        "box_id": "${box_b}",
+        "path": "/root/suite-copy.txt"
+      },
+      "assert": [{"path": "/page_sha256", "equals": "${source_hash}"}]
+    }
+  ]
+}
+```
+This illustrates read verification only, not a complete executable roundtrip. The final suite contains every intervening create/transfer/cleanup step. New fixture identities and logical idempotency keys derive from stable run/scenario/step identifiers, not from a fresh random key on each attempt. Before dispatch persist the intended arguments and key; after admission persist exact receipt; after terminal checks persist captures and evidence. A resume reconciles that same logical step and operation; do not restart already-dispatched effects with new keys. A typed NOT_ADMITTED / RESOURCE_BUSY can wait for its exact blocker then reattempt the same refused intent. UNKNOWN stops dependent mutation steps and records recovery evidence. Continue independent authorized chains; record SKIP/BLOCKED separately from PASS. Cleanup must use exact successfully created identities and dependencies; report uncertain cleanup rather than inventing successful cleanup. Dependency closure when selecting a profile includes all required setup and cleanup. Durability and resume behavior need explicit tests.
+
+Report metadata: suite revision/hash, candidate version/build, actual tool catalog/schema digest, executor type, protocol/environment and fixture capabilities; run ID and timestamps. Per step: resolved sanitized args, tool name/mode, intended and actual admission, receipt/original IDs, native and guest observations, expected/actual assertions, elapsed time, verdict, evidence kind, cleanup status. Distinguish PASS, FAIL, BLOCKED, SKIP, unsupported and expected negative PASS. Report coverage for tool names, suboperations/capability IDs, scenario outcomes, assertion counts and required profiles; neither skipped nor blocked capabilities count as passed. Protocol-level and Agent-specific behavior are separate evidence lanes.
+
+## 5. Combination strategy
+
+Share fixtures for compatible positive chains; keep negative mutations on owned disposable fixtures and isolate faults that could fence an entire Project. Do not test every Cartesian product by repeating expensive full archive creation. Use representative combinations plus targeted boundary/negative cases and parameter matrices for typed fields. Keep each assertion linked to a stable capability ID and actual postcondition. Reuse existing prior acceptance scripts where their checks are stronger, including native independent witnesses.
+
+| Chain | Shared workflow and coverage additions |
+| --- | --- |
+| T00 baseline | discover, exact version, schemas, permissions, initial inventory and work_ref; independent prerequisites |
+| T01 lifecycle | Create A/B, Update, Ready, Exec, stop/start, config and metrics; same-key repeat/conflicting intent; stopped/running and invalid options |
+| T02 files | mkdir/create/batch, stat/list/tree/search, text/bytes/batch/digest/preview, transfer copy/from_artifact/staged begin/chunk/commit/abort, exclusive-target and unsupported cases, Artifact seal/ranges, pagination and content boundary variants |
+| T03 network | listener on private IPv4/IPv6; default deny, directional grant/revoke, HTTP/UDP where supported; separate guest loopback listener and authorized Host-side packet witness for Forward; dependency cleanup |
+| T04 storage | write marker, detach/snapshot, attach and change data, detach/restore, read original bytes, copy/resize/update, readonly attach/write rejection; physical quota is separate native capability |
+| T05 archives | persistent marker; snapshot/restore/update/delete, Clone source and snapshot, Rebuild exact UUID/old-data removal, Backup export/Import, Image publish/alias/export/import/new boot; format negatives |
+| T06 operations | idempotency, concurrent admission, positive queued cancellation with deterministic fixture, already-dispatched refusal, pagination, Exec nonzero/streams/offsets, recovery inspect and errors |
+| T07 recovery | isolated known original Create/peer/other supported faults, Project drift, discard present/absent, GC review/apply, interruption and stale-review cases; verify original, native state and exact claims. Reuse existing fault fixtures, not arbitrary injection into live L0 |
+| T08 protocol | actual negotiated catalog, raw structuredContent/content, ResourceLink omitted/false/true, version negotiation and authorization boundaries; Agent approval behavior as separate client-specific lane |
+| T09 cleanup | exact tracked objects in dependency order; compare final inventory, original terminal states and bindings/fences; scoped to run |
+
+These are development targets, not PASS claims. The actual 37-tool baseline remains [RC21 report](../verification/RC21_L0_MCP_RELEASE_ACCEPTANCE_2026-12-02.md). All existing historical tests can be mined for inputs and assertions; when prior exact parameters/results cannot be recovered, rerun and record them rather than invent. Any new case or rerun should be represented by a stable suite definition plus distinct result records.
+
+## 6. Development plan (ordered deliverables)
+
+| Phase | Work | Acceptance |
+| --- | --- | --- |
+| P0 research | External reference survey, existing client/CI/fault-script audit, prototype real MCP chain and in-Box Python replay. | Research above establishes viability, not live Python parity. Finish exact catalog/suboperation inventory and existing CI mapping at start of implementation. |
+| P1 specification | Design JSON Schema and report schema, manifest, typed variables/captures, waits, assertions, capability IDs, environment requirements and cleanup/dependencies. Migrate the 8-step prototype into portable test data. | Schema validates good and rejects bad examples; no arbitrary code eval; documented Agent procedure and clear expected/actual semantics. |
+| P2 executor | Extend existing TestKit/CLI; small scenario runner with schema validation, live tool discovery, typed errors, read-only polling, guest evidence, bounded pagination, checkpoint/resume, cleanup tracking and JSON/JUnit output. | Local unit/replay tests including missing/wrong type, expected error, transport loss, busy, UNKNOWN, dependency skip and cleanup; deterministic run selection; no new product tools. |
+| P3 native baseline | Convert prior 37-tool RC21 test into portable T00–T06/T09; exact params, assertion IDs, fixtures, evidence, negative outcomes. Rerun absent/missing prior evidence. Execute same suite through connected MCP Agent and local Python against real installed disposable/native target. | 37/37 representative capabilities executed; equivalent semantic assertions, report IDs and final scoped cleanup; compare calls/elapsed times; distinguish environment-dependent observations. |
+| P4 deepen combinations | Complete files, network packet and IPv6, volumes (changed-data rollback), archive variants and image boot, lifecycle/operation boundaries; actual parameter combinations. Add explicit opt-in ResourceLink wire checks. | Capability-level coverage matrix; independent packet/guest/native evidence, no expected failure counted as positive success. |
+| P5 specialist lanes | Actual positive cancel, reviewed recovery apply and fault/interruption cases, quota enforcement, protocol/client-specific and authorization fixtures. Integrate existing CLI/root-local fault helpers where necessary; no need to expose host-only capabilities via MCP. | Isolated real native proof for supported cases; separate CLI/native vs MCP coverage; if capability or approval unavailable report exact gap, not PASS. |
+| P6 CI and consolidation | Reuse same Python runner in existing native CI lanes; profile selection, dependencies, JSON/JUnit artifacts, explicit exit statuses, compare old tests before deduplication. Document Agent/Python/CI runbook and release procedure. | Fast smoke/contract profile for ordinary CI, affected scenario profile for relevant PRs, full native and specialist profiles for RC/release; avoid concurrent conflict on shared Project, use isolated job fixtures. Existing necessary SDK and fault tests remain until proven equivalently covered. |
+
+CI should reuse build/install and existing native fixture jobs where feasible. First measure cost and identify redundant historical tests; avoid imposing a second full suite on every change. Select profiles by manifest tags plus dependency closure, not arbitrary skipped prerequisites. Current normal CI and full release policy remain unchanged until implementation evidence supports a migration. Do not require full CI in research-only P0. Report actual timings and count of tool calls/native operations to evaluate efficiency, not an unmeasured speed claim.
+
+Final target: one maintained suite, Agent and Python executors, CI invoking Python, uniform results, repeatable baseline and capability-level coverage. The next agent should start P1 and complete subsequent stages in order. The user authorized research followed by a plan; this commit does not implement the production runner, change CI or mark outstanding release-specialty work completed.
