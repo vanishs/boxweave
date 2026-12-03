@@ -5,7 +5,7 @@ Use this guide when an Agent already has an authenticated BoxWeave MCP connectio
 ## Start here
 
 1. Identify the exact authorized endpoint/connector and target controller. Call host_status and discover its current tools. Record version, commit, binary SHA-256, schema, Project, native readiness, and relevant capacity; a cached connector name is not installed identity. Do not read or request credentials in chat.
-2. Select the profile: smoke for read-only Project review, affected for named cases/tags, full for the 18 portable cases, or specialist for the existing native evidence lanes. Read the matching manifests, not the entire history. The Python offline plan is an optional way to list all cases and required inputs; the Agent can read the files directly.
+2. Select the profile: smoke for read-only Project review, affected for named cases/tags, full for the 19 portable cases, or specialist for the existing native evidence lanes. Read the matching manifests, not the entire history. The Python offline plan is an optional way to list all cases and required inputs; the Agent can read the files directly.
 3. Obtain the applicable owner authorization for mutations and use fresh disposable owned fixtures, not an existing application Box. Full and affected mutation cases use one or two shared running fixtures as declared, with self-contained cases creating their own resources. Record their exact Create originals, UUIDs and names; wait for readiness. Network cases require Python 3, curl and ip inside the disposable guests, and a free authorized host loopback port for the Forward. Do not infer host packet reachability from a guest-only result.
 4. Execute each JSON step's actual tool, resolved arguments, wait and assertions. Keep exact captured values and typed JSON values. Use a unique run identity for each scenario, and use its derived idempotency keys and work_ref. A capture is available only after the step passes. For a wait, follow the original receipt, record terminal state and separate native/guest evidence. Do not equate dispatch, operation success and guest exit success.
 5. Check every declared assertion against the actual response. An expected refusal passes only for the documented typed error and admission semantics; a generic error is not sufficient. If a connector exposes only text or loses fields needed for an assertion, record the limitation. Never manufacture a receipt, infer an unobserved field or claim raw MCP ResourceLink envelope coverage from a rendered connector result.
@@ -18,7 +18,7 @@ Use this guide when an Agent already has an authenticated BoxWeave MCP connectio
 | Read-only review | [p5-readonly.json](../../tests/mcp/p5-readonly.json) |
 | Seven representative P3 cases | [v1.json](../../tests/mcp/v1.json) |
 | Seven deeper P4 cases | [p4.json](../../tests/mcp/p4.json) |
-| P7 inventory, staged Artifact and fixture observations | [p7.json](../../tests/mcp/p7.json) |
+| P7 inventory, staged Artifact, fixture observations and Snapshot expiry | [p7.json](../../tests/mcp/p7.json) |
 | Native fault/recovery/quota specialists | [p5-specialists.json](../../tests/mcp/p5-specialists.json) (evidence index, not a portable executable) |
 
 Use the [suite README](../../tests/mcp/README.md) for per-case fixture requirements and specialized wire probes. Do not run fault injection, physical quota tests or CLI/root maintenance through a shared production Project simply to reproduce historical evidence.

@@ -32,7 +32,7 @@ For the complete portable suite on an authorized disposable test target:
 sudo python3 scripts/mcp_acceptance.py --full
 ```
 
-With a supplied credential, root is not needed for the MCP runner. The explicit full or affected option selects the test effects; no manual fixture JSON or output directory is needed. Full includes 18 cases, 265 planned steps and 565 assertions plus two typed expected errors. It can create/stop/delete Boxes, images, backups, snapshots, volumes, forwards and temporary artifacts. Do not run concurrent mutation suites against the same shared Project. Use sufficient free disk, capacity and time. The configured default image must be available or retrievable via the normal BoxWeave image policy; network probes need Python 3, curl and ip in the test image. Missing prerequisites are non-PASS, not automatically installed by the runner.
+With a supplied credential, root is not needed for the MCP runner. The explicit full or affected option selects the test effects; no manual fixture JSON or output directory is needed. Full includes 19 cases, 273 planned steps and 579 assertions plus two typed expected errors. It can create/stop/delete Boxes, images, backups, snapshots, volumes, forwards and temporary artifacts. Do not run concurrent mutation suites against the same shared Project. Use sufficient free disk, capacity and time. The configured default image must be available or retrievable via the normal BoxWeave image policy; network probes need Python 3, curl and ip in the test image. Missing prerequisites are non-PASS, not automatically installed by the runner.
 
 | Selection | Meaning |
 | --- | --- |
