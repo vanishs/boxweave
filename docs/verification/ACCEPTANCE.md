@@ -16,7 +16,7 @@ Apply [AGENTS.md](../../AGENTS.md) and [functional acceptance policy](../process
 
 For the current Scoped-only v1 candidate, the [consolidation acceptance ledger](../development/CONSOLIDATION_ACCEPTANCE.md) and [workflow dispositions](../development/P4_WORKFLOW_DISPOSITION.md) govern acceptance. All 29 N2 lanes, independent S25, 72 S2 marker rows/23 producer receipts and source/quality/dual-architecture gates remain required. Historical Legacy positive upgrade/rollback evidence is version-bound, not an active product path; stable upgrade/rollback and #170 obligations require explicit final disposition, not waiver by documentation. H and C04 remain open.
 
-Optional portable MCP coverage complements these required checks: [Agent guide](MCP_AGENT_ACCEPTANCE.md), [Python guide](MCP_PYTHON_ACCEPTANCE.md), [scenario reference](../../tests/mcp/README.md). It is not a new mandatory gate, a substitute for specialized native witnesses or a release verdict.
+Optional portable MCP coverage complements these required checks: [Agent guide](MCP_AGENT_ACCEPTANCE.md), [Python guide](MCP_PYTHON_ACCEPTANCE.md), [scenario reference](../../tests/mcp/README.md). It is not a new mandatory gate, a substitute for specialized native witnesses or a release verdict. The [P7 coverage and stable-release gap audit](MCP_RELEASE_COVERAGE_AUDIT.md) reconciles the reviewed selector denominator, original mandatory C01-C12 requirements and open release evidence.
 
 Exact merged feature evidence is in [status](../STATUS.md). #184 passed full legacy retirement, purge, fresh Scoped ledger, and scoped retirement/purge preserving unrelated resources. #177/#178 proved original recovery, live directional flows and partial-native fault acceptance. No physical signoff follows from this.
 

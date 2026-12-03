@@ -112,7 +112,7 @@ python3 scripts/mcp_suite_profiles.py plan full
 python3 scripts/mcp_suite_profiles.py plan specialist
 ```
 
-Plans are offline and never assert native PASS. Case and tag filters are explicit (the intersection if both are supplied; any selected tag matches). Full includes all 15 P3/P4/P5 portable scenarios. Specialist lists existing native jobs and their requirements, not portable cases to replay. Use the original N2 job/script for each specialist and check the exact head, job result and independent witness markers.
+Plans are offline and never assert native PASS. Case and tag filters are explicit (the intersection if both are supplied; any selected tag matches). Full includes all 18 P3/P4/P5/P7 portable scenarios (265 steps, 565 assertions and two typed errors). Specialist lists existing native jobs and their requirements, not portable cases to replay. Use the original N2 job/script for each specialist and check the exact head, job result and independent witness markers.
 
 ### Agent and Python
 
@@ -140,6 +140,10 @@ The existing PR-only N2 scoped-pr211-automatic job runs the optional portable st
 
 The optional shell step captures and prints its own non-PASS exit code and warning without using workflow continue-on-error or changing the original fatal native assertions. Artifact upload errors are not silently ignored.
 
-Find the separate portable-mcp-suite-attempt-N artifact for the selected job. Read index.json first; each executed batch has batch.json, per-case JSON/JSONL and junit.xml. The overall JUnit distinguishes any non-PASS from success; case JUnit can represent blocked/skipped steps as skipped, which never makes the batch PASS. An advisory workflow step can be non-PASS even if the original job is green; a missing artifact, timed-out job, or unexecuted profile is not evidence of success. Journals contain sanitized coordinates and hashes, not credentials or raw arbitrary guest contents.
+Find the separate portable-mcp-suite-attempt-N artifact for the selected job. Read index.json first; the operator entry has a nested suite directory. Each executed batch has batch.json, coverage-audit.json, per-case JSON/JSONL and junit.xml. The overall JUnit distinguishes any non-PASS from success; case JUnit can represent blocked/skipped steps as skipped, which never makes the batch PASS. An advisory workflow step can be non-PASS even if the original job is green; a missing artifact, timed-out job, or unexecuted profile is not evidence of success. Journals contain sanitized coordinates and hashes, not credentials or raw arbitrary guest contents.
 
 For release preparation, verify the exact final source and candidate identity, the existing required quality/native/release gates, and the applicable portable and specialist evidence separately. Preserve original stronger native oracles until equivalent replacement is demonstrated. Historical evidence is scoped to its source and environment. The optional profile is not a substitute for the existing release process; do not claim a release, merge or physical quota attestation from a portable plan or replay test.
+
+## P7 supplemental coverage and audit
+
+[p7.json](p7.json) adds inventory-readonly (no fixture), artifact-staging-lifecycle (self-contained), and fixture-observations (box UUID supplied by the automated setup). The inventory case does not mutate resources. The artifact case uses only synthetic bytes and does not import them as an archive. The fixture case observes standard directory metadata, detail/metrics and bounded console, and creates/deletes its own independent volume. Run them individually through the one-command affected selector; full now includes them. The [coverage registry](coverage-registry.json) documents the finite selector/boundary denominator. Use `python3 scripts/mcp_coverage.py` for an offline plan and `--batch-dir PATH_TO_RUN/suite/cases` with matching selection for an actual report recount. See the [coverage and stable-release gap audit](../../docs/verification/MCP_RELEASE_COVERAGE_AUDIT.md) for exact evidence and limits.
