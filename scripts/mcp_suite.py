@@ -218,6 +218,18 @@ class Journal:
         self.file.close()
 
 
+def mutation_receipt(tool, value):
+    """The wire Cancel envelope names a separate cancel attempt, not its target."""
+    if tool == "operation_cancel" and "cancel_operation" in value:
+        cancel = value["cancel_operation"]
+        if not isinstance(cancel, dict):
+            raise ValueError("invalid cancel operation envelope")
+        if value.get("operation_id") not in (None, cancel.get("operation_id")):
+            raise ValueError("conflicting cancel operation identity")
+        return cancel
+    return value
+
+
 def summary_receipt(value):
     op = value.get("operation", value)
     if not isinstance(op, dict):
@@ -344,10 +356,12 @@ def run(suite, client, *, inputs, run_id, journal, evidence_kind="LOOPBACK_MCP",
                     raise
             else:
                 if "expect_error" in step:
-                    record["receipt"] = summary_receipt(value)
+                    record["receipt"] = summary_receipt(mutation_receipt(step["tool"], value) if mutation else value)
                     journal.append({"event": "receipt", "step": step["id"], **record["receipt"]})
                     record["verdict"] = "BLOCKED_UNSETTLED" if mutation and value.get("state") not in TERMINAL else "FAIL"
                     raise ValueError("expected typed error, got result")
+            if mutation:
+                value = mutation_receipt(step["tool"], value)
             record["receipt"] = summary_receipt(value)
             journal.append({"event": "receipt", "step": step["id"], **record["receipt"]})
             if "wait" in step:
