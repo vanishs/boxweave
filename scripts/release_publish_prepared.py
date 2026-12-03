@@ -35,6 +35,7 @@ def context(env):
                    and env.get("GITHUB_REF_PROTECTED")=="true"
                    and env.get("GITHUB_WORKFLOW_REF")==WORKFLOW
                    and env.get("GITHUB_JOB")=="publish-prepared"
+                   and env.get("BOXWEAVE_RELEASE_ROUTE")=="unified"
                    and env.get("BOXWEAVE_RELEASE_PUBLICATION_ENABLED")=="true",
                    "protected publication environment not enabled")
 

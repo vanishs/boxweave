@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: v1-stable-release
+  group: v1-release-orchestration
   cancel-in-progress: false
 
 jobs:
@@ -131,7 +131,7 @@ jobs:
   publish:
     name: stable-release-publish
     needs: package
-    if: inputs.publish == true
+    if: inputs.publish == true && (vars.BOXWEAVE_RELEASE_ROUTE == '' || vars.BOXWEAVE_RELEASE_ROUTE == 'legacy')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:

@@ -159,7 +159,7 @@ class EntryTests(unittest.TestCase):
         env={"GITHUB_ACTIONS":"true","GITHUB_EVENT_NAME":"workflow_dispatch",
              "GITHUB_REPOSITORY":"vanishs/boxweave","GITHUB_REF":"refs/heads/v1",
              "GITHUB_REF_PROTECTED":"true","GITHUB_WORKFLOW_REF":entry.WORKFLOW,
-             "GITHUB_JOB":"publish-prepared","BOXWEAVE_RELEASE_PUBLICATION_ENABLED":"true"}
+             "GITHUB_JOB":"publish-prepared","BOXWEAVE_RELEASE_ROUTE":"unified","BOXWEAVE_RELEASE_PUBLICATION_ENABLED":"true"}
         entry.context(env)
         for key in env:
             with self.assertRaises(ValueError):

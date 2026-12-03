@@ -302,7 +302,10 @@ jobs:
 
   publish:
     name: v1-immutable-development-RC-release
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/v1.')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/v1.') && (vars.BOXWEAVE_RELEASE_ROUTE == '' || vars.BOXWEAVE_RELEASE_ROUTE == 'legacy')
+    concurrency:
+      group: v1-release-orchestration
+      cancel-in-progress: false
     needs: [source, linux, native-s2-gate, native-s25-gate, candidate]
     runs-on: ubuntu-24.04
     permissions:
@@ -352,7 +355,7 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$INPUT_TAG" -f sha="$GITHUB_SHA" >/dev/null
           fi
           gh release create "$INPUT_TAG" release-assets/* \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false \
             --title "BoxWeave $INPUT_TAG development prerelease" \
             --notes "Immutable v1 prerelease candidate. Publication is not stable distribution or target host certification. Separate explicit host approval, native preflight and exact binary digest are required; V1_PUBLISHED_RELEASE is unchanged."
           mkdir -p release-readback

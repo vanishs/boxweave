@@ -23,6 +23,8 @@ No executable public-go switch named PUBLIC_GO or PUBLIC_RELEASE_GO was found in
 
 ## New automation (development; not enabled)
 
+See [release operations and migration](RELEASE_OPERATIONS.md) for exclusive route selection, operator entrypoints and one-time setup.
+
 After independently verified P4 publication, the same orchestration workflow can perform a metadata-only closeout in a separate protected environment. RC records complete without changing the stable selector or stable distribution record. Stable creates a normal protected PR containing only V1_PUBLISHED_RELEASE and CURRENT_STABLE_RELEASE.md, derived from the original journal receipt. Required exact quality-gate and normal merge apply; public raw-file readback is required before completion.
 
 A failure here leaves the original release PUBLISHED. Resume the same original intent using the workflow's resume_publication input; do not publish again or build another candidate. A changed base before PR creation can be replanned; if an original PR exists, close it unmerged before a reviewed new generation. The controller never force-updates the branch. If the original merge succeeded but the response was lost or public raw-file propagation lags, reconcile that merge and retry readback only. A newer stable Latest or selector downgrade is refused. Pending metadata blocks new automated release admissions.

@@ -149,7 +149,8 @@ def main():
             args.bundle.write_bytes(raw)
             print("CAPTURE_ONLY", bundle["audit"]["advisory_status"])
             return 0
-        policy.require(os.environ.get("BOXWEAVE_RELEASE_PREPARATION_ENABLED") == "true",
+        policy.require(os.environ.get("BOXWEAVE_RELEASE_ROUTE") == "unified"
+                       and os.environ.get("BOXWEAVE_RELEASE_PREPARATION_ENABLED") == "true",
                        "remote preparation not enabled")
         token = os.environ.get("GH_TOKEN")
         transport = Transport(token)

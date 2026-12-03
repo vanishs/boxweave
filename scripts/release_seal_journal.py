@@ -45,6 +45,7 @@ def main():
                    and env.get("GITHUB_REF_PROTECTED")=="true"
                    and env.get("GITHUB_WORKFLOW_REF")=="vanishs/boxweave/.github/workflows/v1-release-orchestration.yml@refs/heads/v1"
                    and env.get("GITHUB_JOB")=="candidate-bind"
+                   and env.get("BOXWEAVE_RELEASE_ROUTE")=="unified"
                    and env.get("BOXWEAVE_RELEASE_PREPARATION_ENABLED")=="true",
                    "protected seal writer not enabled")
     claim=claims.validate(load_json(env["BW_BUILD_CLAIM"]))
