@@ -145,9 +145,14 @@ class BatchTests(unittest.TestCase):
         suite["steps"][-1]["cleanup"] = True
         # After artifact-detail mismatch, no transfer; exact created artifact cleanup is allowed.
         filtered = records[:4] + records[-1:]
+
+        class CleanupReplay(Replay):
+            def all_tools(self):
+                return Replay(records).all_tools()
+
         with tempfile.TemporaryDirectory() as tmp:
             with Journal(Path(tmp) / "settled.jsonl") as journal:
-                result = run(suite, Replay(filtered, "bad_hash"), inputs={}, run_id=run_id, journal=journal,
+                result = run(suite, CleanupReplay(filtered, "bad_hash"), inputs={}, run_id=run_id, journal=journal,
                              interval=0)
             self.assertEqual(result["verdict"], "FAIL")
             self.assertEqual(result["records"][-1]["verdict"], "PASS")
