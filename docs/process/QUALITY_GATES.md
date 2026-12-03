@@ -40,6 +40,8 @@ S4/S5 native signoff is inferred.
 
 ## Compatibility and acceptance
 
+For release version selection, use [versioning and publication](VERSIONING.md). Review the prior published MCP contract against the exact candidate, including observable semantics; catalog equality alone cannot establish a Patch classification. An automated catalog comparison is planned, not an existing CI gate. Do not change existing quality/native acceptance or trigger full source tests solely for a prose-only version policy change.
+
 Follow the compatibility guidance in [AGENTS.md](../../AGENTS.md). Native test matrices record what was exercised; their version, driver, distribution and topology are not runtime allowlists. Distinguish eligibility to attempt a documented operation from demonstrated installed behavior and release acceptance. Review compatibility predicates and negative tests for concrete reasons; prefer semantic observations to exact fixture strings. Preserve authorization, isolation, lifecycle and durable-effect invariants. A missing matrix lane is a coverage gap, not by itself an incompatibility.
 
 ## Deterministic local checks

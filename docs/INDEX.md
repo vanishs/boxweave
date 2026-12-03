@@ -12,7 +12,7 @@ Choose a guide based on what you want to do. Historical engineering records are 
 | Build, test, manage files, connect Boxes | [Usage guide](getting-started/USE_BOXWEAVE.md) |
 | Upgrade or retire a controller | [Existing installations](getting-started/MANUAL_INSTALL.md#existing-installations) |
 | Diagnose or recover interrupted work | [Doctor/Recover](process/DOCTOR_RECOVER.md), [UNKNOWN recovery](process/UNKNOWN_MANUAL_RECOVERY.md) |
-| Check release availability | [Status](STATUS.md), [Releases](https://github.com/vanishs/boxweave/releases) |
+| Check release availability or version changes | [Status](STATUS.md), [Releases](https://github.com/vanishs/boxweave/releases), [versioning and client refresh](process/VERSIONING.md) |
 | Understand terminology | [Glossary](GLOSSARY.md) |
 
 ## API and design reference

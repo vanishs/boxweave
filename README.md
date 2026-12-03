@@ -84,7 +84,7 @@ BoxWeave is not a general-purpose host administration service, Kubernetes replac
 
 ## Release status and documentation
 
-v1 is currently a prerelease. [RC19](https://github.com/vanishs/boxweave/releases/tag/v1.0.0-rc.19) is published; a stable v1 release is not yet published. Match the installer, binary and documentation to the exact release. See [status](docs/STATUS.md) for evidence and limitations.
+v1 is currently a prerelease. [RC19](https://github.com/vanishs/boxweave/releases/tag/v1.0.0-rc.19) is published; a stable v1 release is not yet published. Match the installer, binary and documentation to the exact release. BoxWeave uses `1.X.Y`: X changes when the public MCP contract changes (rediscover tools after upgrading); Y changes for improvements that preserve that contract. `-rc.N` identifies a release candidate. See [versioning and publication](docs/process/VERSIONING.md) and [status](docs/STATUS.md) for evidence and limitations.
 
 | Start here | For reference |
 | --- | --- |
