@@ -81,3 +81,18 @@ With the ordinary, already-authorized local MCP client configuration, select the
 For raw ResourceLink envelope checks, use `python3 scripts/mcp_resource_probe.py --box <A UUID> --directory /root/<filesystem-deep run_id> --report <new report path>` on the controller, with the existing authorized local client configuration. Use the synthetic `lines.txt` fixture created by filesystem-deep (exact bytes alpha, beta, gamma with trailing newlines). The probe performs nine read-only tool calls, checks omitted/false/true on read, stat and search, and reports only sanitized check outcomes. It neither issues credentials nor requests attachment materialization. Run before fixture deletion. Offline unit tests are not a substitute for this installed wire run.
 
 See [P4 formal sign-off and evidence](../../docs/development/MCP_ACCEPTANCE_SUITE_RESEARCH_AND_PLAN.md#12-p4-formal-sign-off--installed-python-and-resourcelink-wire-pass) for the installed 110/110 case steps, 224/224 assertions plus typed negative, 54/54 raw ResourceLink checks, report-only accounting fix and verified fixture cleanup. These results cover the selected P4 cases, not every product mode or a full release.
+## P5 specialist profiles
+
+Use `p5-readonly.json` for the portable clean Project review scenario. It has no fixture inputs and is read-only; on a healthy, already authorized installed controller, run without mutation flags:
+
+```sh
+python3 scripts/mcp_lab.py list tests/mcp/p5-readonly.json
+python3 scripts/mcp_lab.py validate tests/mcp/scenarios/project-review-clean.json
+printf '%s\n' '{"project-review-clean":{}}' > p5-inputs.json
+python3 scripts/mcp_lab.py run-many tests/mcp/p5-readonly.json \
+  --inputs p5-inputs.json --output-dir p5-readonly-run
+```
+
+Use a fresh output directory and the ordinary authorized local client configuration. The Agent can execute the same four steps directly. This checks a matching policy, repeatable review and unchanged observed capacity/identity; it does not repair a drifted project or prove absence of every possible side effect.
+
+`p5-specialists.json` is an evidence crosswalk, not a run-many manifest. Each lane maps to the existing [N2 installed lifecycle workflow](../../.github/workflows/v1-n2-installed-lifecycle.yml) and its original `scripts/n2_installed_lifecycle.sh` / `scripts/pr191_n2_installed_gate.sh` checks. The three scoped-pr211 lanes are PR-only. Use the existing isolated native workflow/fixtures and original lane assertions, not arbitrary fault injection on L0 or a shared live Project. Do not treat manual workflow dispatch as guaranteed to run on an arbitrary branch; the existing workflow condition still applies. Compare job name, exact head, conclusion and marker lines, not just the overall workflow badge. Keep CLI/root-local, MCP native, and portable Agent/Python evidence separate. See [P5 closeout](../../docs/development/MCP_ACCEPTANCE_SUITE_RESEARCH_AND_PLAN.md#13-p5-specialist-acceptance--selected-native-matrix-pass-2026-12-02-pacific) for the evidence limits.
