@@ -1003,29 +1003,6 @@
       }
     },
     {
-      "id": "delete-backup-artifact",
-      "tool": "artifact_apply",
-      "args": {
-        "action": "delete",
-        "artifact_id": "${backup_artifact}",
-        "idempotency_key": "${run_id}-delete-backup-artifact",
-        "work_ref": "${run_id}"
-      },
-      "assert": [
-        {
-          "path": "/operation/state",
-          "equals": "SUCCEEDED"
-        }
-      ],
-      "coverage": [
-        "artifact_apply-delete-backup-artifact"
-      ],
-      "wait": {
-        "state": "SUCCEEDED",
-        "timeout_seconds": 180
-      }
-    },
-    {
       "id": "verify-source-deleted",
       "tool": "box_list",
       "args": {
@@ -1072,6 +1049,30 @@
       "coverage": [
         "box_list-verify-import-deleted"
       ]
+    },
+    {
+      "id": "delete-backup-artifact",
+      "tool": "artifact_apply",
+      "args": {
+        "action": "delete",
+        "artifact_id": "${backup_artifact}",
+        "idempotency_key": "${run_id}-delete-backup-artifact",
+        "work_ref": "${run_id}"
+      },
+      "assert": [
+        {
+          "path": "/operation/state",
+          "equals": "SUCCEEDED"
+        }
+      ],
+      "coverage": [
+        "artifact_apply-delete-backup-artifact"
+      ],
+      "wait": {
+        "state": "SUCCEEDED",
+        "timeout_seconds": 180
+      },
+      "cleanup": true
     }
   ]
 }
