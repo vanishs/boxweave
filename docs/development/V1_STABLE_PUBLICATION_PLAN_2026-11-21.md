@@ -1,5 +1,7 @@
 # BoxWeave v1.0.0 stable publication — active plan and handoff
 
+**Current handoff (2026-12-03, supersedes the dated checkpoint below):** frozen candidate 4b27f01994064d664286e88d16a94deba7b0f838; R0/R1/R2 scoped PASS, [R2 closeout](https://github.com/vanishs/boxweave/pull/170#issuecomment-7372809799); [R3.0 marker audit](https://github.com/vanishs/boxweave/pull/170#issuecomment-7373015983) complete, R3 release notes and documentation prepared on a separate draft branch. R4 is not authorized or run; exact accepted-byte publication binding remains unresolved. Keep v1 frozen until verified publication or deliberate candidate rebind. The following earlier checkpoint is retained for provenance, not an instruction to repeat already completed work.
+
 Updated 2026-12-03 UTC. Owner requested that #170 be the resumable release preparation workstream. [Original 2026-11-21 plan](https://github.com/vanishs/boxweave/blob/8ba1a8fae0344f672bd9aaee957f5bfac58a0d93/docs/development/V1_STABLE_PUBLICATION_PLAN_2026-11-21.md) is historical; do not follow its superseded workflow or force old feature/rollback requirements onto the current product. The original post-release reuse proposal is [retained in history](https://github.com/vanishs/boxweave/blob/8ba1a8fae0344f672bd9aaee957f5bfac58a0d93/docs/development/V1_POST_RELEASE_ENVIRONMENT_REUSE_PLAN_2026-11-21.md); most of that feature family was subsequently implemented by #204/#208. No new implementation is implied by that old plan.
 
 ## Current checkpoint and next action

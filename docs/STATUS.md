@@ -7,8 +7,8 @@ Verified on 2026-12-03 UTC. Publication, source integration, installed version a
 | Stable v1 | Not published; [stable selector](../V1_PUBLISHED_RELEASE) is UNPUBLISHED. |
 | Published prerelease | [v1.0.0-rc.21](https://github.com/vanishs/boxweave/releases/tag/v1.0.0-rc.21), published 2026-12-03 at 00:59 UTC. |
 | RC21 product baseline | [32bb92b5](https://github.com/vanishs/boxweave/commit/32bb92b5460313d53e1288cf03b59c53355af745), schema 8 and 37 public MCP tools. |
-| Latest integrated source at inspection | [2b7ed999](https://github.com/vanishs/boxweave/commit/2b7ed999504db6df5cb739cc4fa8ee95468847aa), #215 test/coverage tooling; no product runtime changes since RC21. |
-| Release assets | Linux amd64/arm64 binaries, install.sh, uninstall.sh, release.json and SHA256SUMS; GitHub metadata lists six assets and their digests. Asset bytes were not independently downloaded or verified for this documentation update. |
+| Accepted frozen stable candidate | [4b27f019](https://github.com/vanishs/boxweave/commit/4b27f01994064d664286e88d16a94deba7b0f838), scoped R0–R2 PASS, release notes prepared, not published; no product runtime delta from RC21. |
+| Release assets | Linux amd64/arm64 binaries, install.sh, uninstall.sh, release.json and SHA256SUMS; GitHub metadata lists six assets and their digests. Original stable candidate run 47064970733 / artifact 15698463562 independently downloaded and all six file digests rechecked. [Prepared release notes](development/V1_0_0_RELEASE_NOTES_DRAFT.md) list exact hashes; actual publication/readback and selector promotion remain pending. |
 | Installed host | Query the actual build with host_status or local build-info; no host installation or native acceptance is inferred from publication. |
 
 ## What changed since the old RC14 status
@@ -20,7 +20,7 @@ Verified on 2026-12-03 UTC. Publication, source integration, installed version a
 
 ## Readiness and limitations
 
-RC21 is a development candidate, not stable S5 or HOST_GO qualification. RC21 release N2 29/29 and release workflow 8/8 passed; #215 adds portable/specialist and local credential evidence. Physical quota, public/physical network, target compatibility and exact final stable acceptance remain separate. See [active #170 release preparation](development/V1_STABLE_PUBLICATION_PLAN_2026-11-21.md) for current dispositions. No stable publication is asserted.
+RC21 release N2 29/29 and release workflow 8/8 passed; #215 adds portable/specialist evidence. [R2 scoped signoff](https://github.com/vanishs/boxweave/pull/170#issuecomment-7372809799) includes exact stable amd64 forward upgrade, authenticated smoke and actual nested L1 public IPv4 TLS on/off/on. Historical evidence is reused only at its original scope; physical quota, physical/external network, arm64 installed target and HOST_GO/postflight claims remain separate. See [R3.0 marker disposition](https://github.com/vanishs/boxweave/pull/170#issuecomment-7373015983) and the [active release plan](development/V1_STABLE_PUBLICATION_PLAN_2026-11-21.md). No stable publication is asserted.
 
 The previous status snapshot, including the RC14-era failures, branch-protection observations and older release evidence, is preserved at [the pre-refresh revision](https://github.com/vanishs/boxweave/blob/45183c28059a03d56deb575d609e0411cc79826e/docs/STATUS.md). It describes its original observations, not current readiness. At the 2026-12-03 inspection, ruleset 26842628 was active with strict quality-gate, PR and no bypass. The current stable workflow no longer implements the historical dual-signature ceremony; see the active plan.
 

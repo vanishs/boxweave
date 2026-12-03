@@ -6,7 +6,7 @@ BoxWeave is a self-hosted MCP server for creating and managing Linux containers 
 
 No guest agent or SSH setup is required. Your AI client can run commands, work with files, build software and retrieve results directly through MCP. You keep control of the host and decide which clients may manage your Boxes.
 
-[Quick start](docs/getting-started/QUICK_START.md) · [Download RC19](https://github.com/vanishs/boxweave/releases/tag/v1.0.0-rc.19) · [What you can do](#what-you-can-do) · [Documentation](docs/INDEX.md)
+[Quick start](docs/getting-started/QUICK_START.md) · [Download RC21](https://github.com/vanishs/boxweave/releases/tag/v1.0.0-rc.21) · [What you can do](#what-you-can-do) · [Documentation](docs/INDEX.md)
 
 ## Why BoxWeave?
 
@@ -35,7 +35,7 @@ That is the basic workflow. You do not need to memorize the MCP tool schemas to 
 In a new working directory on that host, download the matching release installer and checksum manifest:
 
 ```sh
-RELEASE=v1.0.0-rc.19
+RELEASE=v1.0.0-rc.21
 BASE="https://github.com/vanishs/boxweave/releases/download/$RELEASE"
 curl -fL "$BASE/install.sh" -o install.sh
 curl -fL "$BASE/SHA256SUMS" -o SHA256SUMS
@@ -84,7 +84,7 @@ BoxWeave is not a general-purpose host administration service, Kubernetes replac
 
 ## Release status and documentation
 
-v1 is currently a prerelease. [RC19](https://github.com/vanishs/boxweave/releases/tag/v1.0.0-rc.19) is published; a stable v1 release is not yet published. Match the installer, binary and documentation to the exact release. BoxWeave uses `1.X.Y`: X changes when the public MCP contract changes (rediscover tools after upgrading); Y changes for improvements that preserve that contract. `-rc.N` identifies a release candidate. See [versioning and publication](docs/process/VERSIONING.md) and [status](docs/STATUS.md) for evidence and limitations.
+The latest published v1 is a prerelease. The first stable candidate has completed scoped release acceptance; publication and the default selector remain separate. See [release preparation](https://github.com/vanishs/boxweave/pull/170). [RC21](https://github.com/vanishs/boxweave/releases/tag/v1.0.0-rc.21) is published; a stable v1 release is not yet published. Match the installer, binary and documentation to the exact release. BoxWeave uses `1.X.Y`: X changes when the public MCP contract changes (rediscover tools after upgrading); Y changes for improvements that preserve that contract. `-rc.N` identifies a release candidate. See [versioning and publication](docs/process/VERSIONING.md) and [status](docs/STATUS.md) for evidence and limitations.
 
 | Start here | For reference |
 | --- | --- |
