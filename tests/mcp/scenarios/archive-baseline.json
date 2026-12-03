@@ -241,6 +241,28 @@
       }
     },
     {
+      "id": "clone-change-verify",
+      "tool": "box_file_read",
+      "args": {
+        "box_id": "${clone}",
+        "path": "/root/pr215-archive-marker.txt",
+        "mode": "text"
+      },
+      "assert": [
+        {
+          "path": "/text",
+          "equals": "changed\n"
+        },
+        {
+          "path": "/whole_file",
+          "equals": true
+        }
+      ],
+      "coverage": [
+        "box_file_read-clone-change-verify"
+      ]
+    },
+    {
       "id": "clone-stop",
       "tool": "box_stop",
       "args": {
@@ -271,8 +293,16 @@
       },
       "assert": [
         {
-          "path": "/images/0",
-          "exists": true
+          "path": "/images/0/image_id",
+          "equals": "${clone_image}"
+        },
+        {
+          "path": "/images/0/available",
+          "equals": true
+        },
+        {
+          "path": "/images/0/public",
+          "equals": false
         }
       ],
       "coverage": [
@@ -623,6 +653,28 @@
       }
     },
     {
+      "id": "source-change-verify",
+      "tool": "box_file_read",
+      "args": {
+        "box_id": "${box}",
+        "path": "/root/pr215-archive-marker.txt",
+        "mode": "text"
+      },
+      "assert": [
+        {
+          "path": "/text",
+          "equals": "changed\n"
+        },
+        {
+          "path": "/whole_file",
+          "equals": true
+        }
+      ],
+      "coverage": [
+        "box_file_read-source-change-verify"
+      ]
+    },
+    {
       "id": "source-stop",
       "tool": "box_stop",
       "args": {
@@ -799,8 +851,16 @@
       },
       "assert": [
         {
-          "path": "/images/0",
-          "exists": true
+          "path": "/images/0/image_id",
+          "equals": "${published}"
+        },
+        {
+          "path": "/images/0/available",
+          "equals": true
+        },
+        {
+          "path": "/images/0/public",
+          "equals": false
         }
       ],
       "coverage": [
