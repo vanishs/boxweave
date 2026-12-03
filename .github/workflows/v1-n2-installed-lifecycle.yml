@@ -156,6 +156,7 @@ jobs:
             --receipt "$receipt" --expected-head "$N2_EXACT_HEAD" \
             --output-dir "$RUNNER_TEMP/portable-mcp-suite"
       - name: Retain advisory portable MCP JSON, journals and JUnit
+        continue-on-error: true
         if: always() && steps.portable_mcp.outcome != 'skipped' && steps.portable_mcp.outcome != ''
         uses: actions/upload-artifact@v4
         with:

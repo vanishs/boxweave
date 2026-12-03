@@ -151,6 +151,12 @@ class BatchTests(unittest.TestCase):
                                output_dir=Path(tmp) / "batch")
             self.assertEqual(summary["verdict"], "FAIL")
             self.assertEqual(summary["cases"][1]["verdict"], "SKIP")
+            skipped = json.loads((Path(tmp) / "batch" / "second.json").read_text())
+            self.assertEqual(skipped["schema_version"], 1)
+            self.assertEqual(skipped["reason"], "DEPENDENCY_NOT_PASSED")
+            self.assertEqual(skipped["records"][0]["tool"], "host_status")
+            self.assertEqual(skipped["records"][0]["checks"], [])
+            self.assertNotIn("candidate", skipped)
             self.assertEqual(summary["uncovered"], ["first-ready", "second-ready"])
             self.assertEqual(client.calls, 2)
 

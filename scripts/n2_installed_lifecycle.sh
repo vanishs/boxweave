@@ -318,7 +318,7 @@ case "${PR211_SUITE:-}" in
       # Advisory suite runs only after the existing automatic lane passes.
       # Publish the private receipt path, never the credential or its content.
       if test "${GITHUB_EVENT_NAME:-}" = pull_request && test -n "${RUNNER_TEMP:-}"; then
-        printf '%s\n' "$work/actor.receipt" > "$RUNNER_TEMP/mcp-suite-receipt.path"
+        printf '%s\n' "$work/actor.receipt" > "$RUNNER_TEMP/mcp-suite-receipt.path" || echo "MCP portable advisory receipt path unavailable" >&2
       fi
     else
       # Separate, deliberately non-release candidate. The installed normal

@@ -92,8 +92,13 @@ def run_many(cases, client, *, inputs, output_dir, batch_id=None, evidence_kind=
         name = case["id"]
         run_id = batch_id + "-" + hashlib.sha256(name.encode()).hexdigest()[:12]
         if stopped:
-            report = {"suite": name, "verdict": "SKIP", "coverage": [],
-                      "records": [{"step": s["id"], "verdict": "SKIP"} for s in case["steps"]]}
+            # Skipped cases have no connection, observations or candidate.
+            # Keep a schema-valid stub without inventing execution metadata.
+            report = {"schema_version": 1, "suite": name, "verdict": "SKIP",
+                      "evidence_kind": evidence_kind, "reason": "DEPENDENCY_NOT_PASSED",
+                      "coverage": [], "records": [
+                          {"step": s["id"], "tool": s["tool"], "verdict": "SKIP",
+                           "checks": [], "coverage": []} for s in case["steps"]]}
         else:
             with Journal(root / (name + ".jsonl")) as journal:
                 report = run(case, client, inputs=inputs[name], run_id=run_id, journal=journal,
