@@ -29,9 +29,10 @@ runtime="$(sudo systemctl show boxweave-scoped-guard.service boxweave-scoped-lif
 secret="$(sed -n 's/^token=//p' "$receipt")"
 test -n "$secret"
 uuid=""
+gc_mcp_fixture=0
 quota() {
   GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted BW_S2_MCP_QUOTA_URL=http://127.0.0.1:18650/mcp \
-    BW_S2_MCP_QUOTA_TOKEN="$secret" BW_S2_MCP_QUOTA_UUID="$uuid" "$n2/s2-mcp-quota-probe" "$1"
+    BW_S2_MCP_QUOTA_TOKEN="$secret" BW_S2_MCP_QUOTA_UUID="$uuid" BW_S2_MCP_QUOTA_GC_MCP_FIXTURE="$gc_mcp_fixture" "$n2/s2-mcp-quota-probe" "$1"
 }
 quota create > "$work/box.txt"
 uuid="$(sed -n 's/^S2_MCP_QUOTA_BOX_UUID=//p' "$work/box.txt")"
@@ -113,12 +114,39 @@ online
 gc loss-check
 sudo test ! -f "$spool/exec_$native.stdout"
 sudo test -f "$spool/exec_$native.stderr"
-# A separate original, never the already-released CLI witness, exercises
-# the authenticated MCP leaf. Keep the earlier CLI sample and its markers.
-cli_original="$original"; cli_native="$native"
+quota cleanup
+test -z "$(sudo incus list --all-projects -c n -f csv)"
+test "$runtime" = "$(sudo systemctl show boxweave-scoped-guard.service boxweave-scoped-lifecycle.service incus.service -p ActiveEnterTimestampMonotonic -p MainPID)"
+sudo python3 - "$db" "$project" "$uuid" "$first_original" "$first_native" "$original" "$native" <<'CHECK'
+import sqlite3,sys
+db,project,uuid,first,fn,loss,ln=sys.argv[1:]
+with sqlite3.connect("file:"+db+"?mode=ro",uri=True) as c:
+    for oid,native in ((first,fn),(loss,ln)):
+        assert c.execute("SELECT layer,box_uuid,incarnation,state,native_operation_id FROM operations WHERE id=?", (oid,)).fetchall()==[(project,uuid,uuid,"SUCCEEDED",native)]
+        assert c.execute("SELECT exit_code FROM exec_outputs WHERE operation_id=?", (oid,)).fetchall()==[(0,)]
+    assert c.execute("SELECT stream,state FROM exec_output_gc WHERE operation_id=? ORDER BY stream",(first,)).fetchall()==[("stderr","EXPIRED"),("stdout","EXPIRED")]
+    assert c.execute("SELECT stream,state FROM exec_output_gc WHERE operation_id=? ORDER BY stream",(loss,)).fetchall()==[("stdout","REVIEWED_RELEASED")]
+    assert c.execute("SELECT state FROM owned_boxes WHERE project=? AND uuid=?", (project,uuid)).fetchall()==[("DELETED",)]
+    assert c.execute("SELECT state FROM network_bindings WHERE project=? AND box_uuid=?", (project,uuid)).fetchall()==[("RELEASED",)]
+    assert not c.execute("SELECT id FROM operations WHERE state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')").fetchall()
+print("P1B_SCOPED_GC_FIXED_LEDGER_NATIVE_ABSENCE=PASS")
+CHECK
+# A separate Box incarnation is required: REVIEWED_RELEASED deliberately
+# keeps the whole previous Box's remaining streams out of automatic GC.
+# The original CLI witness is already deleted and independently audited.
 if test "${GITHUB_EVENT_NAME:-}" = pull_request; then
+  cli_uuid="$uuid"; cli_original="$original"; cli_native="$native"
   work="$(mktemp -d -p /tmp bw-v1-s2-ghci.XXXXXX)"
   chmod 0711 "$work"
+  gc_mcp_fixture=1
+  uuid=""
+  quota create > "$work/box.txt"
+  uuid="$(sed -n 's/^S2_MCP_QUOTA_BOX_UUID=//p' "$work/box.txt")"
+  printf '%s\n' "$uuid" | grep -Eq '^[0-9a-f-]{36}$'
+  test "$uuid" != "$cli_uuid"
+  test "$(sudo incus config get "$name" volatile.uuid --project "$project")" = "$uuid"
+  test "$(sudo incus list --all-projects -c n -f csv)" = "$name"
+  original=""; native=""
   gc create-loss-mcp > "$work/mcp-loss.txt"
   read_ids "$work/mcp-loss.txt"
   test "$original" != "$first_original" && test "$original" != "$cli_original"
@@ -145,23 +173,16 @@ with sqlite3.connect("file:"+db+"?mode=ro",uri=True) as c:
         assert events.count(e)==1,(e,events)
 print("S2_GC_INSTALLED_MCP_DURABLE_AUDIT_NO_REPLAY=PASS")
 MCPGC
-fi
-# Keep the original CLI final oracle on its original IDs.
-original="$cli_original"; native="$cli_native"
-quota cleanup
-test -z "$(sudo incus list --all-projects -c n -f csv)"
-test "$runtime" = "$(sudo systemctl show boxweave-scoped-guard.service boxweave-scoped-lifecycle.service incus.service -p ActiveEnterTimestampMonotonic -p MainPID)"
-sudo python3 - "$db" "$project" "$uuid" "$first_original" "$first_native" "$original" "$native" <<'CHECK'
+  quota cleanup
+  test -z "$(sudo incus list --all-projects -c n -f csv)"
+  test "$runtime" = "$(sudo systemctl show boxweave-scoped-guard.service boxweave-scoped-lifecycle.service incus.service -p ActiveEnterTimestampMonotonic -p MainPID)"
+  sudo python3 - "$db" "$project" "$uuid" <<'MCPCLEAN'
 import sqlite3,sys
-db,project,uuid,first,fn,loss,ln=sys.argv[1:]
+db,project,uuid=sys.argv[1:]
 with sqlite3.connect("file:"+db+"?mode=ro",uri=True) as c:
-    for oid,native in ((first,fn),(loss,ln)):
-        assert c.execute("SELECT layer,box_uuid,incarnation,state,native_operation_id FROM operations WHERE id=?", (oid,)).fetchall()==[(project,uuid,uuid,"SUCCEEDED",native)]
-        assert c.execute("SELECT exit_code FROM exec_outputs WHERE operation_id=?", (oid,)).fetchall()==[(0,)]
-    assert c.execute("SELECT stream,state FROM exec_output_gc WHERE operation_id=? ORDER BY stream",(first,)).fetchall()==[("stderr","EXPIRED"),("stdout","EXPIRED")]
-    assert c.execute("SELECT stream,state FROM exec_output_gc WHERE operation_id=? ORDER BY stream",(loss,)).fetchall()==[("stdout","REVIEWED_RELEASED")]
     assert c.execute("SELECT state FROM owned_boxes WHERE project=? AND uuid=?", (project,uuid)).fetchall()==[("DELETED",)]
     assert c.execute("SELECT state FROM network_bindings WHERE project=? AND box_uuid=?", (project,uuid)).fetchall()==[("RELEASED",)]
     assert not c.execute("SELECT id FROM operations WHERE state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')").fetchall()
-print("P1B_SCOPED_GC_FIXED_LEDGER_NATIVE_ABSENCE=PASS")
-CHECK
+print("S2_GC_INSTALLED_MCP_SEPARATE_FIXTURE_CLEANUP=PASS")
+MCPCLEAN
+fi

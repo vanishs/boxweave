@@ -93,7 +93,7 @@ func main() {
 			"exact CI-only DB, Project, UUID and restricted socket required")
 	}
 	require(installed || (mode != "create-loss-mcp" && mode != "mcp-release"), "installed GC MCP witness only")
-	if mode != "create" {
+	if mode != "create" && mode != "create-loss-mcp" {
 		require(len(opID) == 32 && len(nativeID) == 36, "original immutable receipt required")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
