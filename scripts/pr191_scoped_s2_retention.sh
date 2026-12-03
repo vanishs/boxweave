@@ -128,24 +128,7 @@ if test "${GITHUB_EVENT_NAME:-}" = pull_request; then
   gc mcp-release > "$work/mcp-release.txt"
   cat "$work/mcp-release.txt"
   recovery="$(sed -n 's/^S2_GC_INSTALLED_MCP_RECOVERY_ID=//p' "$work/mcp-release.txt")"
-  printf '%s\n' "$recovery" | grep -Eq '^[0-9a-f]{32}
-test -z "$(sudo incus list --all-projects -c n -f csv)"
-test "$runtime" = "$(sudo systemctl show boxweave-scoped-guard.service boxweave-scoped-lifecycle.service incus.service -p ActiveEnterTimestampMonotonic -p MainPID)"
-sudo python3 - "$db" "$project" "$uuid" "$first_original" "$first_native" "$original" "$native" <<'CHECK'
-import sqlite3,sys
-db,project,uuid,first,fn,loss,ln=sys.argv[1:]
-with sqlite3.connect("file:"+db+"?mode=ro",uri=True) as c:
-    for oid,native in ((first,fn),(loss,ln)):
-        assert c.execute("SELECT layer,box_uuid,incarnation,state,native_operation_id FROM operations WHERE id=?", (oid,)).fetchall()==[(project,uuid,uuid,"SUCCEEDED",native)]
-        assert c.execute("SELECT exit_code FROM exec_outputs WHERE operation_id=?", (oid,)).fetchall()==[(0,)]
-    assert c.execute("SELECT stream,state FROM exec_output_gc WHERE operation_id=? ORDER BY stream",(first,)).fetchall()==[("stderr","EXPIRED"),("stdout","EXPIRED")]
-    assert c.execute("SELECT stream,state FROM exec_output_gc WHERE operation_id=? ORDER BY stream",(loss,)).fetchall()==[("stdout","REVIEWED_RELEASED")]
-    assert c.execute("SELECT state FROM owned_boxes WHERE project=? AND uuid=?", (project,uuid)).fetchall()==[("DELETED",)]
-    assert c.execute("SELECT state FROM network_bindings WHERE project=? AND box_uuid=?", (project,uuid)).fetchall()==[("RELEASED",)]
-    assert not c.execute("SELECT id FROM operations WHERE state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')").fetchall()
-print("P1B_SCOPED_GC_FIXED_LEDGER_NATIVE_ABSENCE=PASS")
-CHECK
-
+  printf '%s\n' "$recovery" | grep -Eq '^[0-9a-f]{32}$'
   gc loss-check
   sudo test ! -f "$spool/exec_$native.stdout"
   sudo test -f "$spool/exec_$native.stderr"
