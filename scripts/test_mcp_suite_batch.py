@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from xml.etree import ElementTree as ET
 
-from mcp_suite import Journal, canonical, resolve, run
+from mcp_suite import Journal, canonical, resolve, run, is_mutation
 from mcp_suite_batch import inspect_journal, observe_journal, run_many, select_cases
 from mcp_testkit import MCPToolError
 from test_mcp_suite import ROOT, captured, Replay
@@ -52,6 +52,13 @@ class ExecFixture:
 
 
 class BatchTests(unittest.TestCase):
+    def test_recovery_mode_classification(self):
+        metadata = {"annotations": {"readOnlyHint": False}}
+        self.assertFalse(is_mutation("operation_recover", {"mode": "inspect"}, metadata))
+        self.assertFalse(is_mutation("operation_recover", {"mode": "project_repair_plan"}, metadata))
+        self.assertTrue(is_mutation("operation_recover", {"mode": "project_repair_apply"}, metadata))
+        self.assertTrue(is_mutation("operation_recover", {"mode": "unknown"}, metadata))
+
     def test_exec_read_receipt_and_journal(self):
         cases = select_cases(ROOT / "tests/mcp/v1.json", tags=["exec"])
         client = ExecFixture()
@@ -69,7 +76,7 @@ class BatchTests(unittest.TestCase):
 
     def test_manifest_batch_junit(self):
         manifest = ROOT / "tests/mcp/v1.json"
-        self.assertEqual(len(select_cases(manifest)), 2)
+        self.assertGreaterEqual(len(select_cases(manifest)), 6)
         with self.assertRaises(ValueError):
             select_cases(manifest, case_ids=["no-such-case"])
         case = select_cases(manifest, tags=["exec"])[0]
@@ -80,6 +87,8 @@ class BatchTests(unittest.TestCase):
                               output_dir=root, batch_id="batch-test-123456")
             self.assertEqual(result["verdict"], "PASS")
             self.assertEqual(result["uncovered"], [])
+            self.assertEqual(result["passed_tools"], ["box_exec", "operation_get", "operation_output_get"])
+            self.assertEqual(result["uncovered_catalog_tools"], [])
             self.assertEqual(len(ET.parse(root / "junit.xml").findall(".//testcase")), 5)
             with self.assertRaises(FileExistsError):
                 run_many([case], client, inputs={case["id"]: {"box": BOX}}, output_dir=root,
