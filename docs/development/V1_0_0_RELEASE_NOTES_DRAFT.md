@@ -1,6 +1,6 @@
-# BoxWeave v1.0.0 — release notes prepared for publication
+# BoxWeave v1.0.0 — release notes and verified provenance
 
-**PREPUBLICATION REVIEW — R3 text prepared, not a published release.** The proposed first stable release has passed the owner-approved scoped R2 verification. Publication is subject to accepted-byte binding, final review and explicit owner authorization in [#170](https://github.com/vanishs/boxweave/pull/170). Remove this prepublication notice only after the release decision and actual readback; do not assert that the selector has moved before its separate update.
+**Published 2026-12-03 09:26 UTC.** [Official v1.0.0 release](https://github.com/vanishs/boxweave/releases/tag/v1.0.0), owner-authorized publication and [independent exact public byte verification](https://github.com/vanishs/boxweave/pull/170#issuecomment-7373681243). The first stable release passed owner-approved scoped R2 verification; default-selector promotion is separately reviewed.
 
 ## Give your AI agent its own Linux workspace
 
@@ -19,7 +19,7 @@ The first stable version retains RC21 product behavior; subsequent changes are d
 
 ### Install or upgrade
 
-Linux amd64 and arm64 builds use Go 1.26.10, Incus Go SDK v7.7.0, MCP Go SDK v1.8.0 and SQLite CGO v1.14.53. A compatible initialized native Incus daemon, systemd and Python 3 are required. Ubuntu LTS is the initial tested baseline; observed RC21 Incus versions include 7.6 and 7.7. Eligibility depends on actual prerequisites, not a narrow tested-version whitelist. Read the [quick start](../getting-started/QUICK_START.md) and [operator guide](../getting-started/MANUAL_INSTALL.md). Download the matching wrapper and assets from the actual published tag only after R4, and verify SHA256SUMS. The default installer selector remains UNPUBLISHED until the separate reviewed update.
+Linux amd64 and arm64 builds use Go 1.26.10, Incus Go SDK v7.7.0, MCP Go SDK v1.8.0 and SQLite CGO v1.14.53. A compatible initialized native Incus daemon, systemd and Python 3 are required. Ubuntu LTS is the initial tested baseline; observed RC21 Incus versions include 7.6 and 7.7. Eligibility depends on actual prerequisites, not a narrow tested-version whitelist. Read the [quick start](../getting-started/QUICK_START.md) and [operator guide](../getting-started/MANUAL_INSTALL.md). Download the matching wrapper and assets from the [published tag](https://github.com/vanishs/boxweave/releases/tag/v1.0.0), and verify SHA256SUMS. The default installer follows the [stable selector](../../V1_PUBLISHED_RELEASE).
 
 Existing installations must use the matching local reviewed forward upgrade for lineage scoped-v2-schema8-forward-v2 with an exact verified root-owned binary and review digest. Version alone does not establish eligibility. Preserve original receipts and existing credentials; do not use the fresh installer over an existing controller. No legacy/shared-ACL or historical-schema migration, downgrade, version rollback or silent reset. Use reviewed retirement/reinstall only where appropriate and preserve required backups. Rediscover MCP if needed; the tested existing L1 OAuth connection remained usable without refresh. Verify actual installed version, commit, readiness and authenticated discovery; HTTP 401 alone is not authorization success.
 
@@ -32,9 +32,9 @@ Existing installations must use the matching local reviewed forward upgrade for 
 - Scoped address/identity and directional/Root history have finite budgets; no automatic safe reclamation or compaction. Resource size/output/diagnostic limits remain bounded. #216/#217 capacity and performance research is separate; no 2 TiB Artifact promise. #121/#123 are separate legacy originals, not reclassified as current defects.
 - Historical HOST_GO/S5/pilot milestones are not independent new publication switches. Historical negative evidence, independent verification, specific owner scope decisions and external checkpoint ownership remain preserved. [R3.0 reconciliation](https://github.com/vanishs/boxweave/pull/170#issuecomment-7373015983).
 
-### Accepted candidate provenance (not a public download claim)
+### Published asset provenance
 
-Source: `4b27f01994064d664286e88d16a94deba7b0f838`. Proposed tag v1.0.0. [Original stable build run 47064970733, attempt 1](https://github.com/vanishs/boxweave/actions/runs/47064970733); [candidate artifact 15698463562](https://github.com/vanishs/boxweave/actions/runs/47064970733/artifacts/15698463562). ZIP SHA256 `f71b9ed857ebb4f0c0d6c7f10a0291408ac4b87934ac336e0094f0aa98e41e8e`.
+Source: `4b27f01994064d664286e88d16a94deba7b0f838`. Published tag v1.0.0 (direct commit ref). [Original stable build run 47064970733, attempt 1](https://github.com/vanishs/boxweave/actions/runs/47064970733); [candidate artifact 15698463562](https://github.com/vanishs/boxweave/actions/runs/47064970733/artifacts/15698463562). ZIP SHA256 `f71b9ed857ebb4f0c0d6c7f10a0291408ac4b87934ac336e0094f0aa98e41e8e`.
 
 | File | SHA256 |
 | --- | --- |
@@ -45,4 +45,4 @@ Source: `4b27f01994064d664286e88d16a94deba7b0f838`. Proposed tag v1.0.0. [Origin
 | release.json | `25b858de41f2a111ca5434cc459f7613abddc01cfdd6ebb1fb297a3c4ffe4366` |
 | SHA256SUMS | `a4fe8b29ed40d2bdb4f5eba36584c9d36f075af25aee328f6c4716e124022355` |
 
-R4 must publish these accepted bytes or explicitly revalidate an affected replacement candidate before authorization. Add actual public release URL, time, verified asset readback and selector disposition only after they exist.
+R4.5 PASS: all six public downloads matched the original accepted files and exact-source asset verification. Release ID 467496674; original outer Operation a41a45622f65c94f031605ece56bdc51, native 6b0b5625-bc5f-4ea6-bdfc-99158a61467b, guest exit 0. [Public readback](https://github.com/vanishs/boxweave/pull/170#issuecomment-7373681243). No rebuild or new physical-host certification.

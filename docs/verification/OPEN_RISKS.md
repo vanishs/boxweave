@@ -4,7 +4,7 @@ See [status](../STATUS.md) and [acceptance](ACCEPTANCE.md). Original risk regist
 
 | Area | Remaining boundary |
 | --- | --- |
-| Stable | Stable pointer unpublished; exact candidate scoped R2 PASS; accepted-byte publication binding and owner authorization remain pending. Historical signature workflow superseded. See [#170](../development/V1_STABLE_PUBLICATION_PLAN_2026-11-21.md). |
+| Stable | Stable v1.0.0 published and exact public bytes verified; scoped R2 PASS. Default selector is independently maintained; no universal host qualification. Historical signature workflow superseded. See [#170](../development/V1_STABLE_PUBLICATION_PLAN_2026-11-21.md). |
 | Physical/external | Bounded native CI and exact stable L1 public IPv4 TLS on/off/on support scoped network claims. No new independent raw packet capture, physical reboot, real LAN/public IPv6 or external UDP; L0 Btrfs/L1 dir quota unattested; historical actual ext4 EDQUOT retained. |
 | Capacity | Logical 1,024 owned; accepted synthetic 1,024-record substitute, not 1,024 real instances. Address/identity/grant/Root history bounds; no safe reuse/compaction; old /24 may limit addresses. |
 | RC13 retirement | Active Peer/Forward, original legacy Root unit/journals, native drift, incomplete/unverified artifacts can block retirement. Use matching old uninstaller, then newer purge only after COMPLETE. |

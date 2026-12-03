@@ -32,7 +32,7 @@ Use this glossary in onboarding, design and acceptance documents. Older dated ex
 | **`native.ready`, `doctor ready`** | Stronger native operation admission prerequisites; not Guest image, packet enforcement or quota proof. |
 | **`native-prepare`** | Separately reviewed root-local Project/Profile/exclusive-ACL preparation on **empty owned** Project, with digest and journal. |
 | **`native-prereq-verify`** | Matching-digest review of eight real Incus configuration checks; separate packet witness required. |
-| **RC / stable publication** | RC is a development prerelease; a stable candidate, scoped acceptance, actual verified publication and default-selector promotion are distinct. `V1_PUBLISHED_RELEASE` remains `UNPUBLISHED` until separately updated after publication. |
+| **RC / stable publication** | RC is a development prerelease; a stable candidate, scoped acceptance, actual verified publication and default-selector promotion are distinct. `V1_PUBLISHED_RELEASE` is promoted only by separate review after verified publication; consult the actual file for current selection. |
 | **HOST_POSTFLIGHT / HOST_GO / S5** | Historical target-specific host and release-stage terminology; not executable stable-publish switches. Preserve actual host evidence and safety requirements; current release disposition follows [#170](https://github.com/vanishs/boxweave/pull/170#issuecomment-7373015983). |
 
 Related: [manual install](getting-started/MANUAL_INSTALL.md) · [architecture](design/ARCHITECTURE.md) · [Operations](design/OPERATIONS.md) · [product boundary](decisions/PRODUCT_BOUNDARY.md).

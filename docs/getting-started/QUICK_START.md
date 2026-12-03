@@ -2,14 +2,14 @@
 
 [Back to README](../../README.md) · [Detailed installation](MANUAL_INSTALL.md) · [Usage guide](USE_BOXWEAVE.md)
 
-Until the verified v1.0.0 stable release exists, this guide uses the published v1.0.0-rc.21 prerelease. After publication, select the exact stable tag instead; the default selector changes only after its separate reviewed update. It assumes you control an approved Linux host and have a compatible initialized Incus daemon. If you have not set up Incus yet, start with the [host preparation guide](MANUAL_INSTALL.md#1-prepare-the-host). Existing controllers must use the matching maintenance procedure, not fresh installation.
+This guide uses the published [v1.0.0 stable release](https://github.com/vanishs/boxweave/releases/tag/v1.0.0). The default installer follows the [stable selector](../../V1_PUBLISHED_RELEASE), independently of the explicit tag used here. It assumes you control an approved Linux host and have a compatible initialized Incus daemon. If you have not set up Incus yet, start with the [host preparation guide](MANUAL_INSTALL.md#1-prepare-the-host). Existing controllers must use the matching maintenance procedure, not fresh installation.
 
 ## 1. Download and verify
 
 Run on the Linux host in a new directory. You need Python 3, systemd, compatible Incus and the native prerequisites described in the installation guide.
 
 ```sh
-RELEASE=v1.0.0-rc.21
+RELEASE=v1.0.0
 mkdir "boxweave-${RELEASE}"
 cd "boxweave-${RELEASE}"
 BASE="https://github.com/vanishs/boxweave/releases/download/${RELEASE}"
