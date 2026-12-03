@@ -8,6 +8,7 @@ import json
 import os
 import re
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 from mcp_testkit import FINAL_STATES, MCPError, MCPToolError, MCPUnsafeMutation
@@ -241,13 +242,24 @@ def run(suite, client, *, inputs, run_id, journal, evidence_kind="LOOPBACK_MCP",
     if not required <= catalog.keys():
         raise ValueError("required tools not advertised")
     start = time.monotonic()
+    candidate = {}
+    if "host_status" in catalog:
+        status = client.call("host_status", {}).structured
+        for field in ("version", "commit", "binary_sha256"):
+            val = status.get(field)
+            if isinstance(val, str) and re.fullmatch(r"[a-zA-Z0-9._+-]{1,128}", val):
+                candidate[field] = val
+        if type(status.get("schema_version")) is int:
+            candidate["schema_version"] = status["schema_version"]
     report = {"schema_version": 1, "suite": suite["id"], "suite_sha256": digest(suite),
               "inputs_sha256": digest(inputs), "run_id": run_id,
               "evidence_kind": evidence_kind, "catalog_sha256": digest(catalog),
-              "tool_count": len(catalog), "records": [], "verdict": "PASS"}
-    journal.append({"event": "start", **{k: v for k, v in report.items() if k != "records"}})
+              "tool_count": len(catalog), "candidate": candidate,
+              "started_at": datetime.now(timezone.utc).isoformat(), "records": [], "verdict": "PASS"}
+    journal.append({"event": "start", **{k: v for k, v in report.items() if k not in ("records", "verdict")},
+                    "verdict": "RUNNING"})
     blocked = False
-    calls = 0
+    calls = 1 if "host_status" in catalog else 0
     for step in suite["steps"]:
         record = {"step": step["id"], "tool": step["tool"], "verdict": "SKIP" if blocked else "PASS",
                   "checks": [], "coverage": []}
@@ -280,11 +292,19 @@ def run(suite, client, *, inputs, run_id, journal, evidence_kind="LOOPBACK_MCP",
                 diagnostic = exc.diagnostic
                 record["diagnostic"] = {k: diagnostic[k] for k in ("code", "category", "admission")
                                         if isinstance(diagnostic.get(k), str) and re.fullmatch(r"[A-Z_]{1,80}", diagnostic[k])}
+                action = diagnostic.get("next_action")
+                if isinstance(action, dict) and isinstance(action.get("operation_id"), str) and OID.fullmatch(action["operation_id"]):
+                    record["diagnostic"]["blocker_operation_id"] = action["operation_id"]
                 wanted = step.get("expect_error")
                 if wanted and all(diagnostic.get(k) == v for k, v in wanted.items()):
                     value = diagnostic
                 else:
-                    record["verdict"] = "FAIL" if diagnostic.get("admission") == "NOT_ADMITTED" else "BLOCKED_UNCERTAIN"
+                    if diagnostic.get("code") == "RESOURCE_BUSY" and diagnostic.get("admission") == "NOT_ADMITTED":
+                        record["verdict"] = "BLOCKED_BUSY"
+                    elif diagnostic.get("code") == "UNKNOWN_BLOCKER" and diagnostic.get("admission") == "NOT_ADMITTED":
+                        record["verdict"] = "BLOCKED_UNKNOWN"
+                    else:
+                        record["verdict"] = "FAIL" if diagnostic.get("admission") == "NOT_ADMITTED" else "BLOCKED_UNCERTAIN"
                     raise
             else:
                 if "expect_error" in step:
@@ -348,9 +368,10 @@ def run(suite, client, *, inputs, run_id, journal, evidence_kind="LOOPBACK_MCP",
             blocked = True
             report["verdict"] = record["verdict"]
         journal.append({"event": "step", **record})
+    report["finished_at"] = datetime.now(timezone.utc).isoformat()
     report["tool_calls"] = calls
     report["elapsed_seconds"] = round(time.monotonic() - start, 3)
     report["coverage"] = sorted({c for row in report["records"] for c in row["coverage"]})
     journal.append({"event": "finish", "verdict": report["verdict"], "tool_calls": calls,
-                    "elapsed_seconds": report["elapsed_seconds"]})
+                    "elapsed_seconds": report["elapsed_seconds"], "finished_at": report["finished_at"]})
     return report
