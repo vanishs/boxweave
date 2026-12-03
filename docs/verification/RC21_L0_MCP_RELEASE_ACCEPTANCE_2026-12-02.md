@@ -157,4 +157,4 @@ Not all modes of the 37 tools, fault cases or deployment configurations were exe
 
 ## 6. Handoff
 
-This PR initially records evidence and future work only. No product code changes, no release or merge requested. Later agents can append dated run reports and associated receipt files without rewriting this baseline. Use exact observed results, report blockers and distinguish expected refusals, tool admission, native completion and guest results. 
+This PR initially records evidence and future work only. No product code changes, no release or merge requested. Later agents can append dated run reports and associated receipt files without rewriting this baseline. Use exact observed results, report blockers and distinguish expected refusals, tool admission, native completion and guest results.
