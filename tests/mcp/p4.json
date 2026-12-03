@@ -27,6 +27,15 @@
         "file",
         "p4"
       ]
+    },
+    {
+      "id": "peer-ipv6-packet",
+      "path": "scenarios/peer-ipv6-packet.json",
+      "tags": [
+        "native",
+        "network",
+        "p4"
+      ]
     }
   ]
 }
