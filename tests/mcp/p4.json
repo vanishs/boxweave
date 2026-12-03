@@ -45,6 +45,16 @@
         "operation",
         "p4"
       ]
+    },
+    {
+      "id": "image-portable-boot",
+      "path": "scenarios/image-portable-boot.json",
+      "tags": [
+        "native",
+        "image",
+        "archive",
+        "p4"
+      ]
     }
   ]
 }
