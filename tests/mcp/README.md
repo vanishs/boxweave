@@ -39,7 +39,7 @@ python3 scripts/mcp_lab.py list tests/mcp/v1.json --tag exec
 python3 scripts/mcp_lab.py recover-journal run-evidence.jsonl
 ```
 
-For batch execution, pass a JSON object keyed by the selected scenario IDs, with each value containing that case's declared fixture inputs. For example, both current cases may reuse the same disposable Box:
+For batch execution, pass a JSON object keyed by the selected scenario IDs, with each value containing that case's declared fixture inputs. For example, the two initial cases may reuse the same disposable Box:
 
 ```json
 {
@@ -50,7 +50,8 @@ For batch execution, pass a JSON object keyed by the selected scenario IDs, with
 
 ```sh
 python3 scripts/mcp_lab.py --allow-mutations --ack-disposable \
-  run-many tests/mcp/v1.json --inputs batch-fixtures.json --output-dir batch-run
+  run-many tests/mcp/v1.json --case filesystem-artifact-roundtrip \
+  --case exec-idempotency --inputs batch-fixtures.json --output-dir batch-run
 ```
 
 The fresh output directory contains per-case JSON and journals, batch.json with selected/covered/uncovered labels, and junit.xml. The runner executes cases sequentially and skips later cases after a failed or blocked case because shared fixture independence is not inferred. Run independent cases separately if useful. To select a subset, use repeatable --case or --tag options and supply exactly those input maps.
@@ -58,3 +59,7 @@ The fresh output directory contains per-case JSON and journals, batch.json with 
 Use recover-journal locally even if no server is available. With --observe and the existing authorized loopback credentials, it also reads originals and bounded work_ref history from the server. A missing receipt, incomplete journal, empty history or UNKNOWN never authorizes replay. It is a read-only observation, not a mutation resume engine.
 
 The current scope remains an optional deterministic test aid, not a general scheduler. General multi-resource cleanup and automatic resume remain separate improvements. A loopback replay test is not installed-native Python acceptance; see the development plan for actual verification and remaining gaps.
+
+## P3 baseline fixtures
+
+The lifecycle-observation case creates and deletes its own disposable Box and has no inputs. Filesystem-browse and volume-baseline take one running disposable Box. Peer-forward-baseline takes two distinct fresh running disposable Box UUIDs (`box_a`, `box_b`) and a free authorized integer `host_port` for a loopback-only Forward. It uses a synthetic guest HTTP listener and tests default denial, directional grant, response bytes, revoke and renewed denial; the Forward asserts device observation, not a Host packet witness. The listener remains inside B until fixture teardown; stop and delete the disposable Boxes only after known originals settle. Do not reuse a populated or production Box. Volume cleanup is explicit; a blocked case may require exact manual cleanup. Selected and catalog tool-name coverage are reported separately from capability labels; passing a representative tool does not certify all modes.
