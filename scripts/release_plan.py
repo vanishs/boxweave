@@ -228,7 +228,16 @@ def plan(root, candidate, api, reservations, channel="stable", reviews=None, pub
         before = after if record["source"] == candidate else checked_capture(record["source"])
         comparison = policy.compare_catalogs(before, after)
         paths = policy.changed_paths(root, record["source"], candidate)
-        classification = policy.classify(comparison, paths, reviews.get(record["source"]))
+        # The selector is metadata only when it canonically selects the
+        # independently verified stable release (never an arbitrary tag).
+        effective_paths = paths
+        if "V1_PUBLISHED_RELEASE" in paths:
+            pointer = policy.git(root,"show",candidate+":V1_PUBLISHED_RELEASE")
+            if pointer == (stable["tag"]+"\n").encode():
+                effective_paths = [p for p in paths if p != "V1_PUBLISHED_RELEASE"]
+        review = reviews.get(record["source"])
+        # Explicit reviews remain bound to the entire original path delta.
+        classification = policy.classify(comparison, paths if review is not None else effective_paths, review)
         return comparison, paths, classification
     comparison, paths, classification = delta(stable)
     rc = None

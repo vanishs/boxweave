@@ -18,7 +18,7 @@ KEY = r"[0-9a-f]{64}"
 REF = r"release-intent/(?:" + KEY + r")"
 READ = re.compile(r"(?:branches/v1|git/commits/" + SHA + r"|git/trees/" + SHA
                   + r"|git/blobs/" + SHA + r"|git/ref/heads/(?:release-intent-journal|" + REF
-                  + r")|pulls(?:/[1-9][0-9]*)?|commits/" + SHA + r"/check-runs)")
+                  + r")|pulls(?:/[1-9][0-9]*)?|commits/" + SHA + r"/check-runs|compare/" + SHA + r"\.\.\." + SHA + r")")
 POST = {"git/blobs", "git/trees", "git/commits", "git/refs", "pulls"}
 PUT = re.compile(r"pulls/[1-9][0-9]*/merge")
 

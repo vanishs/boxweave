@@ -105,6 +105,16 @@ class PlanningTests(unittest.TestCase):
         self.assertNotIn("version_pr", p.plan(Path("."), B, api, [], reviews={A: review}, public_audit=True))
         self.assertEqual(p.plan(Path("."), B, api, ["v1.0.1"], reviews={A: review})["status"], "review")
 
+    def test_verified_selector_and_docs_only_no_release(self):
+        api = self.fixture(paths=["V1_PUBLISHED_RELEASE","CURRENT_STABLE_RELEASE.md"])
+        with patch.object(p.policy,"git",return_value=b"v1.0.0\n"):
+            result=p.plan(Path("."),B,api,[])
+            self.assertEqual(result["status"],"no_release")
+            self.assertIn("V1_PUBLISHED_RELEASE",result["paths"])
+        for raw in (b"v1.0.0-rc.1\n",b"v1.1.0\n",b"UNPUBLISHED\n"):
+            with patch.object(p.policy,"git",return_value=raw):
+                self.assertEqual(p.plan(Path("."),B,api,[])["status"],"review")
+
     def test_inventory_drift(self):
         api = self.fixture()
         p.remote_refs.side_effect = [{"refs/tags/v1.0.0": A},

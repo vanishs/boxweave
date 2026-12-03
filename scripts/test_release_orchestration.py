@@ -48,6 +48,12 @@ class PreparationWorkflowTests(unittest.TestCase):
         self.assertIn("inputs.resume_publication",publication)
         self.assertIn("BOXWEAVE_RELEASE_APPROVAL_JSON",publication)
         self.assertNotIn("go build",publication)
+        _, closeout = publication.split("\n  closeout:\n",1)
+        self.assertIn("BOXWEAVE_RELEASE_CLOSEOUT_ENABLED == 'true'",closeout)
+        self.assertIn("environment: boxweave-release-closeout",closeout)
+        self.assertIn("release_closeout_ci.py",closeout)
+        self.assertIn("needs.publish-prepared.result == 'success'",closeout)
+        self.assertNotIn("release_publish_prepared.py",closeout)
         self.assertNotIn("overwrite: true",downstream)
         self.assertIn("inputs.review_json", capture)
 

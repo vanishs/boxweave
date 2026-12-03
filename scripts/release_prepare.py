@@ -14,6 +14,7 @@ import subprocess
 import time
 
 import release_intent as intent
+import release_closeout as closeout
 import release_build_claim as build_claim
 import release_plan as planner
 import release_version_plan as policy
@@ -88,7 +89,7 @@ def original(store, run_id, resume_id, channel):
         return matches[0]
     # SOURCE_READY remains a live release reservation until P4 records
     # final publication or an explicitly reviewed retirement.
-    pending = [row for row in rows if row["state"] not in {"NO_RELEASE","BLOCKED","PUBLISHED"}]
+    pending = [row for row in rows if row["state"] not in {"NO_RELEASE","BLOCKED","PUBLISHED"} or closeout.pending(row)]
     # One active preparation across channels: do not admit a competing intent.
     policy.require(not pending, "another intent is pending; resume its original identity")
     return None

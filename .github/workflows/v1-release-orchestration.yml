@@ -424,3 +424,34 @@ jobs:
           path: ${{ runner.temp }}/publication-receipt.json
           if-no-files-found: error
           retention-days: 30
+
+  closeout:
+    name: protected-release-metadata-closeout
+    needs: [prepare, publish-prepared]
+    if: always() && !cancelled() && vars.BOXWEAVE_RELEASE_CLOSEOUT_ENABLED == 'true' && needs.publish-prepared.result == 'success' && github.repository == 'vanishs/boxweave' && github.ref == 'refs/heads/v1' && github.ref_protected
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    environment: boxweave-release-closeout
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Mint scoped metadata PR credential
+        id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.BOXWEAVE_RELEASE_APP_ID }}
+          private-key: ${{ secrets.BOXWEAVE_RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-checks: read
+      - name: Reconcile published release metadata through normal protected PR
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          BOXWEAVE_RELEASE_CLOSEOUT_ENABLED: ${{ vars.BOXWEAVE_RELEASE_CLOSEOUT_ENABLED }}
+          BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
+          BW_PUBLICATION_RESUME: ${{ inputs.resume_publication }}
+        run: python3 scripts/release_closeout_ci.py

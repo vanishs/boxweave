@@ -354,7 +354,7 @@ jobs:
           gh release create "$INPUT_TAG" release-assets/* \
             --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
             --title "BoxWeave $INPUT_TAG development prerelease" \
-            --notes "Immutable v1 development candidate. Not S5 release qualified or HOST_GO. Separate explicit host approval, native preflight and exact binary digest are required; V1_PUBLISHED_RELEASE is unchanged."
+            --notes "Immutable v1 prerelease candidate. Publication is not stable distribution or target host certification. Separate explicit host approval, native preflight and exact binary digest are required; V1_PUBLISHED_RELEASE is unchanged."
           mkdir -p release-readback
           gh release download "$INPUT_TAG" --repo "$GITHUB_REPOSITORY" --dir release-readback
           cmp release-assets/SHA256SUMS release-readback/SHA256SUMS
