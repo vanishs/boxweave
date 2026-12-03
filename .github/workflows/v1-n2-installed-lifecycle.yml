@@ -136,15 +136,16 @@ jobs:
       - name: Optional portable MCP suite (advisory, after original gates)
         id: portable_mcp
         if: github.event_name == 'pull_request' && matrix.mode == 'scoped-pr211-automatic'
-        continue-on-error: true
         env:
           PORTABLE_PROFILE: ${{ vars.BOXWEAVE_MCP_SUITE_PROFILE || 'smoke' }}
           PORTABLE_CASES: ${{ vars.BOXWEAVE_MCP_SUITE_CASES }}
         shell: bash
         run: |
           set -euo pipefail
-          test -f "$RUNNER_TEMP/mcp-suite-receipt.path"
-          receipt="$(cat "$RUNNER_TEMP/mcp-suite-receipt.path")"
+          receipt=""
+          if [[ -f "$RUNNER_TEMP/mcp-suite-receipt.path" ]]; then
+            receipt="$(cat "$RUNNER_TEMP/mcp-suite-receipt.path")"
+          fi
           args=()
           if [[ -n "$PORTABLE_CASES" ]]; then
             read -r -a cases <<< "$PORTABLE_CASES"
@@ -152,11 +153,17 @@ jobs:
               args+=(--case "$case_id")
             done
           fi
+          # Advisory result is explicit; the original required gates above remain fatal.
+          rc=0
           python3 scripts/mcp_suite_ci.py --profile "$PORTABLE_PROFILE" "${args[@]}" \
             --receipt "$receipt" --expected-head "$N2_EXACT_HEAD" \
-            --output-dir "$RUNNER_TEMP/portable-mcp-suite"
+            --output-dir "$RUNNER_TEMP/portable-mcp-suite" || rc=$?
+          echo "MCP_PORTABLE_EXIT=$rc"
+          echo "exit_code=$rc" >> "$GITHUB_OUTPUT"
+          if (( rc != 0 )); then
+            echo "::warning::Advisory portable MCP suite did not PASS (exit $rc); inspect its separate report"
+          fi
       - name: Retain advisory portable MCP JSON, journals and JUnit
-        continue-on-error: true
         if: always() && steps.portable_mcp.outcome != 'skipped' && steps.portable_mcp.outcome != ''
         uses: actions/upload-artifact@v4
         with:

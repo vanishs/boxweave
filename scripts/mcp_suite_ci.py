@@ -124,25 +124,27 @@ def write_index(root, index):
         ET.ElementTree(suite).write(output, encoding="utf-8", xml_declaration=True)
 
 
-def execute(client, cases, root, *, profile, head, binary=None, native_empty=None):
+def execute(client, cases, root, *, profile, head, binary=None, native_empty=None,
+            status_check=None, evidence_kind="INSTALLED_HOSTED_MCP"):
     root.mkdir(mode=0o700, parents=False, exist_ok=False)
     index = {"schema_version": 1, "profile": profile, "source_commit": head,
-             "evidence_kind": "INSTALLED_HOSTED_MCP", "verdict": "ERROR",
+             "evidence_kind": evidence_kind, "verdict": "ERROR",
              "stages": [], "selected_cases": [c["id"] for c in cases]}
     start = time.monotonic()
-    batch = "ci-" + uuid.uuid4().hex[:20]
+    batch = "bw-" + uuid.uuid4().hex[:16]
+    check = status_check or (lambda status: verify_status(status, head, binary))
 
     def stage(name, selected, inputs):
         index["stages"].append({"id": name, "verdict": "RUNNING"})
         result = run_many(selected, client, inputs=inputs, output_dir=root / name,
-                          batch_id=batch + "-" + name, evidence_kind="INSTALLED_HOSTED_MCP")
+                          batch_id=batch + "-" + name, evidence_kind=evidence_kind)
         index["stages"][-1].update(verdict=result["verdict"],
                                   elapsed_seconds=result["elapsed_seconds"],
                                   tool_calls=result["tool_calls"])
         return result["verdict"]
 
     try:
-        verify_status(client.host_status(), head, binary)
+        check(client.host_status())
         if native_empty is not None and not native_empty():
             raise ValueError("native inventory is not empty")
         count = fixture_count(cases)
@@ -168,10 +170,15 @@ def execute(client, cases, root, *, profile, head, binary=None, native_empty=Non
             if result != "PASS":
                 index["verdict"] = result
                 return index
-        verify_status(client.host_status(), head, binary)
+        check(client.host_status())
         if native_empty is not None and not native_empty():
             raise ValueError("native inventory is not empty after teardown")
         index["verdict"] = "PASS"
+        return index
+    except KeyboardInterrupt:
+        index["verdict"] = "INTERRUPTED"
+        if index["stages"] and index["stages"][-1]["verdict"] == "RUNNING":
+            index["stages"][-1]["verdict"] = "INTERRUPTED"
         return index
     except (MCPError, ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as exc:
         index["error_type"] = type(exc).__name__
