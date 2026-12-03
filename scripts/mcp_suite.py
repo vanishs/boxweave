@@ -11,7 +11,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from mcp_testkit import FINAL_STATES, MUTATIONS, MCPError, MCPToolError, MCPUnsafeMutation
+from mcp_testkit import FINAL_STATES, MUTATIONS, RECOVERY_READ_MODES, MCPError, MCPToolError, MCPUnsafeMutation
 
 NAME = re.compile(r"[a-zA-Z_][a-zA-Z0-9_]*")
 ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}")
@@ -256,9 +256,7 @@ def is_mutation(tool, args, metadata):
     if tool in MUTATIONS:
         return True
     if tool == "operation_recover":
-        return args.get("mode", "inspect") not in (
-            "inspect", "gc_release_plan", "project_repair_plan", "discard_create_plan",
-        )
+        return args.get("mode", "inspect") not in RECOVERY_READ_MODES
     return (metadata.get("annotations") or {}).get("readOnlyHint") is not True
 
 

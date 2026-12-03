@@ -19,6 +19,8 @@ from typing import Any, Callable, Iterator, Mapping
 from urllib.parse import urlsplit
 
 PROTOCOL = "2025-11-25"
+RECOVERY_READ_MODES = ("inspect", "gc_release_plan", "project_repair_plan", "discard_create_plan")
+
 MUTATIONS = frozenset({
     "box_create", "box_start", "box_stop", "box_update", "box_delete",
     "box_exec", "box_file_apply", "box_peer_set", "operation_cancel",
@@ -371,10 +373,13 @@ class LoopbackMCP:
         read_only = bool(annotation.get("readOnlyHint") is True)
         if not isinstance(arguments or {}, Mapping):
             raise ValueError("tool arguments must be an object")
-        mixed_mutation = name == "operation_recover" and (arguments or {}).get("mode", "inspect") not in (
-            "inspect", "gc_release_plan", "project_repair_plan", "discard_create_plan",
-        )
-        if (name in MUTATIONS or mixed_mutation or not read_only) and not self.allow_mutations:
+        # Recovery is a mixed tool: the server cannot annotate the entire
+        # tool as read-only. Only its documented review modes are exceptions.
+        if name == "operation_recover":
+            unsafe = (arguments or {}).get("mode", "inspect") not in RECOVERY_READ_MODES
+        else:
+            unsafe = name in MUTATIONS or not read_only
+        if unsafe and not self.allow_mutations:
             raise MCPUnsafeMutation("mutation or unannotated tool blocked; opt in only on a disposable fixture")
         result = self._request("tools/call", {"name": name, "arguments": dict(arguments or {})})
         if result.get("isError") is True:
