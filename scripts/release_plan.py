@@ -200,7 +200,8 @@ def verify_baseline(root, api, record):
                    "unsupported annotated or moved release tag")
 
 
-def plan(root, candidate, api, reservations, channel="stable", reviews=None, public_audit=False):
+def plan(root, candidate, api, reservations, channel="stable", reviews=None, public_audit=False,
+         capture_source=None, capture_record=None):
     reviews = reviews or {}
     if not public_audit:
         api.require_draft_access()
@@ -212,9 +213,19 @@ def plan(root, candidate, api, reservations, channel="stable", reviews=None, pub
     if active:
         verify_baseline(root, api, active)
     policy.require(run_git(root, "rev-parse", candidate + "^{commit}") == candidate, "unknown candidate")
-    after = capture(root, candidate)
+    capture_source = capture if capture_source is None else capture_source
+
+    def checked_capture(source):
+        snap = capture_source(root, source)
+        policy.require(snap.get("source") == source, "capture source mismatch")
+        policy.canonical_catalog(snap)
+        if capture_record is not None:
+            capture_record[source] = snap
+        return snap
+
+    after = checked_capture(candidate)
     def delta(record):
-        before = after if record["source"] == candidate else capture(root, record["source"])
+        before = after if record["source"] == candidate else checked_capture(record["source"])
         comparison = policy.compare_catalogs(before, after)
         paths = policy.changed_paths(root, record["source"], candidate)
         classification = policy.classify(comparison, paths, reviews.get(record["source"]))
