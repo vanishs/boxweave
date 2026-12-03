@@ -5,10 +5,14 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import uuid
 from pathlib import Path
 
 from mcp_testkit import (LoopbackMCP, MCPError, ProbeReport,
                          token_from_env, token_from_file)
+
+
+from mcp_suite import Journal, read_json, run, validate
 
 
 def cli_parser() -> argparse.ArgumentParser:
@@ -33,6 +37,13 @@ def cli_parser() -> argparse.ArgumentParser:
     p = subs.add_parser("recover", help="read-only bounded original/UNKNOWN recovery by work_ref")
     p.add_argument("--work-ref", required=True)
     p.add_argument("--max-items", type=int, default=100)
+    p = subs.add_parser("validate", help="validate a scenario without connecting")
+    p.add_argument("scenario", type=Path)
+    p = subs.add_parser("run", help="run a single optional scenario")
+    p.add_argument("scenario", type=Path)
+    p.add_argument("--inputs", type=Path, help="JSON object with declared fixture inputs")
+    p.add_argument("--run-id", default=None, help="unique run identity; do not reuse after an uncertain effect")
+    p.add_argument("--journal", type=Path, required=True, help="new private append-only evidence file")
     return ap
 
 
@@ -44,8 +55,31 @@ def main(argv: list[str] | None = None) -> int:
     if args.ack_disposable and not args.allow_mutations:
         print("ERROR: --ack-disposable is meaningful only with --allow-mutations", file=sys.stderr)
         return 2
+    if args.action == "validate":
+        try:
+            suite = validate(read_json(args.scenario))
+            print(json.dumps({"id": suite["id"], "steps": len(suite["steps"]), "valid": True}))
+            return 0
+        except (ValueError, KeyError, TypeError, OSError):
+            print("ERROR: invalid scenario (details omitted)", file=sys.stderr)
+            return 2
     report = ProbeReport("boxweave-python-loopback-" + args.action)
     try:
+        if args.action == "run":
+            suite = validate(read_json(args.scenario))
+            inputs = read_json(args.inputs) if args.inputs else {}
+            with Journal(args.journal) as journal:
+                token = token_from_file(args.token_file) if args.token_file else token_from_env(args.token_env)
+                with LoopbackMCP(args.url, token=token, timeout=args.timeout,
+                                 allow_mutations=args.allow_mutations) as mcp:
+                    result = run(suite, mcp, inputs=inputs, run_id=args.run_id or uuid.uuid4().hex,
+                                 journal=journal)
+                if args.report:
+                    with args.report.open("x", encoding="utf-8") as out:
+                        json.dump(result, out, indent=2, sort_keys=True)
+                        out.write("\n")
+                print(json.dumps(result, indent=2, sort_keys=True))
+                return 0 if result["verdict"] == "PASS" else 1
         token = token_from_file(args.token_file) if args.token_file else token_from_env(args.token_env)
         with LoopbackMCP(args.url, token=token, timeout=args.timeout,
                          allow_mutations=args.allow_mutations) as mcp:
@@ -93,9 +127,9 @@ def main(argv: list[str] | None = None) -> int:
             report.write(args.report)
         print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
         return 0
-    except (MCPError, ValueError, KeyError, OSError, json.JSONDecodeError, AssertionError) as exc:
+    except (MCPError, ValueError, KeyError, TypeError, OSError, json.JSONDecodeError, AssertionError) as exc:
         # CLI never echoes exception text from server or raw credential.
-        if args.report:
+        if args.report and args.action != "run":
             try:
                 report.write(args.report)
             except OSError:
