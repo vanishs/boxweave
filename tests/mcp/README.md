@@ -29,6 +29,32 @@ The manifest v1.json lists the initial cases. schema.json and report-schema.json
 
 The journal records the intent digest and key before dispatch, receipt and subsequent observations. It excludes raw arbitrary guest data, raw credentials and response bodies. Hashes are not confidentiality guarantees; use only synthetic test data. A completed report records verdict, coverage labels, tool calls, candidate metadata if advertised and elapsed time. Coverage labels describe the exercised cases, not full product certification. A start entry is RUNNING, not PASS.
 
-The first runner stops dependent steps after any failing or blocked step. BUSY, UNKNOWN, timeout and uncertain response are separate outcomes; it does not automatically retry or recover. Use original IDs and work_ref to inspect before additional effects. Explicit cleanup is an ordinary scenario step; if skipped, reconcile known originals and clean up the exact owned disposable resources through an authorized operator. The file/artifact case deletes its artifact on success but intentionally leaves marker files in its disposable Box. Delete the fixture Box after all dependent operations settle. Do not treat historical retained identity/address records as live Box leaks.
+The runner stops dependent steps after any failing or blocked step. BUSY, UNKNOWN, timeout and uncertain response are separate outcomes; it does not automatically retry or recover. Use original IDs and work_ref to inspect before additional effects. An explicitly marked final artifact cleanup step may delete only an exact ID verified as created in this run, after normal success or a settled failure. It is skipped after blocked or uncertain effects. If cleanup cannot run, reconcile known originals and clean up the exact owned disposable resources through an authorized operator. The file/artifact case deletes its artifact on success but intentionally leaves marker files in its disposable Box. Delete the fixture Box after all dependent operations settle. Do not treat historical retained identity/address records as live Box leaks.
 
-The initial scope is one selected scenario, not a general scheduler. Live advertised argument-schema validation, automatic safe cleanup scheduling/resume, multi-case selection and JUnit are follow-up improvements. A loopback replay test is not installed-native Python acceptance. See the development plan for actual verification and remaining gaps.
+## Selected batches and recovery
+
+```sh
+python3 scripts/mcp_lab.py list tests/mcp/v1.json
+python3 scripts/mcp_lab.py list tests/mcp/v1.json --tag exec
+python3 scripts/mcp_lab.py recover-journal run-evidence.jsonl
+```
+
+For batch execution, pass a JSON object keyed by the selected scenario IDs, with each value containing that case's declared fixture inputs. For example, both current cases may reuse the same disposable Box:
+
+```json
+{
+  "filesystem-artifact-roundtrip": {"box": "<owned-disposable-box-uuid>"},
+  "exec-idempotency": {"box": "<owned-disposable-box-uuid>"}
+}
+```
+
+```sh
+python3 scripts/mcp_lab.py --allow-mutations --ack-disposable \
+  run-many tests/mcp/v1.json --inputs batch-fixtures.json --output-dir batch-run
+```
+
+The fresh output directory contains per-case JSON and journals, batch.json with selected/covered/uncovered labels, and junit.xml. The runner executes cases sequentially and skips later cases after a failed or blocked case because shared fixture independence is not inferred. Run independent cases separately if useful. To select a subset, use repeatable --case or --tag options and supply exactly those input maps.
+
+Use recover-journal locally even if no server is available. With --observe and the existing authorized loopback credentials, it also reads originals and bounded work_ref history from the server. A missing receipt, incomplete journal, empty history or UNKNOWN never authorizes replay. It is a read-only observation, not a mutation resume engine.
+
+The current scope remains an optional deterministic test aid, not a general scheduler. General multi-resource cleanup and automatic resume remain separate improvements. A loopback replay test is not installed-native Python acceptance; see the development plan for actual verification and remaining gaps.
