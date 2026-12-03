@@ -9,6 +9,24 @@
         "volume",
         "p4"
       ]
+    },
+    {
+      "id": "filesystem-deep",
+      "path": "scenarios/filesystem-deep.json",
+      "tags": [
+        "native",
+        "file",
+        "p4"
+      ]
+    },
+    {
+      "id": "filesystem-staged-transfer",
+      "path": "scenarios/filesystem-staged-transfer.json",
+      "tags": [
+        "native",
+        "file",
+        "p4"
+      ]
     }
   ]
 }
