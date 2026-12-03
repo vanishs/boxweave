@@ -15,7 +15,7 @@ import time
 import uuid
 
 from mcp_suite_batch import exclusive_json, inspect_journal
-from mcp_suite_ci import execute, write_index
+from mcp_suite_ci import execute, verify_status, write_index
 from mcp_suite_profiles import READONLY_CASES, cases_for, plan
 from mcp_testkit import LoopbackMCP, MCPError, token_from_env, token_from_file
 
@@ -115,16 +115,20 @@ def inspect_run(root):
     return result
 
 
-def run_local(args, cases, root):
+def run_local(args, cases, root, *, supplied_token=None, expected_binary=None,
+              native_empty=None, evidence_kind="INSTALLED_LOCAL_MCP"):
     root.mkdir(mode=0o700, parents=False, exist_ok=False)
     start = time.monotonic()
-    index = {"schema_version": 1, "profile": args.profile, "evidence_kind": "INSTALLED_LOCAL_MCP",
+    index = {"schema_version": 1, "profile": args.profile, "evidence_kind": evidence_kind,
              "verdict": "ERROR", "credential": "NOT_STARTED", "stages": [],
              "selected_cases": [c["id"] for c in cases]}
     lease = None
     try:
         mutate = any(c["id"] not in READONLY_CASES for c in cases)
-        if args.token_file:
+        if supplied_token is not None:
+            value = supplied_token
+            index["credential"] = "SUPPLIED_NOT_REVOKED"
+        elif args.token_file:
             value = token_from_file(args.token_file)
             index["credential"] = "SUPPLIED_NOT_REVOKED"
         elif args.token_env or os.environ.get("BOXWEAVE_MCP_TOKEN"):
@@ -144,12 +148,14 @@ def run_local(args, cases, root):
             index["candidate"] = baseline
 
             def verify(status):
+                if expected_binary is not None:
+                    verify_status(status, args.expected_head, expected_binary)
                 if status_identity(status) != baseline:
                     raise ValueError("installed identity or observed capacity changed")
 
             result = execute(client, cases, root / "suite", profile=args.profile,
-                             head=baseline["commit"], status_check=verify,
-                             evidence_kind="INSTALLED_LOCAL_MCP")
+                             head=baseline["commit"], status_check=verify, native_empty=native_empty,
+                             evidence_kind=evidence_kind, progress=lambda name: print("MCP stage: " + name, file=sys.stderr, flush=True))
             index["verdict"] = result["verdict"]
             index["stages"] = result["stages"]
             index["suite_index"] = "suite/index.json"

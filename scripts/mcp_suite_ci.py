@@ -17,8 +17,8 @@ from xml.etree import ElementTree as ET
 
 from mcp_suite import read_json
 from mcp_suite_batch import exclusive_json, run_many
-from mcp_suite_profiles import LIVE, READONLY_CASES, cases_for
-from mcp_testkit import LoopbackMCP, MCPError, token_receipt_id
+from mcp_suite_profiles import LIVE, cases_for
+from mcp_testkit import MCPError, token_receipt_id
 from n2_installed_lifecycle import token
 
 RUN = "${run_id}"
@@ -131,7 +131,7 @@ def write_index(root, index):
 
 
 def execute(client, cases, root, *, profile, head, binary=None, native_empty=None,
-            status_check=None, evidence_kind="INSTALLED_HOSTED_MCP"):
+            status_check=None, evidence_kind="INSTALLED_HOSTED_MCP", progress=None):
     root.mkdir(mode=0o700, parents=False, exist_ok=False)
     index = {"schema_version": 1, "profile": profile, "source_commit": head,
              "evidence_kind": evidence_kind, "verdict": "ERROR",
@@ -141,6 +141,8 @@ def execute(client, cases, root, *, profile, head, binary=None, native_empty=Non
     check = status_check or (lambda status: verify_status(status, head, binary))
 
     def stage(name, selected, inputs):
+        if progress is not None:
+            progress(name)
         index["stages"].append({"id": name, "verdict": "RUNNING"})
         result = run_many(selected, client, inputs=inputs, output_dir=root / name,
                           batch_id=batch + "-" + name, evidence_kind=evidence_kind)
@@ -220,16 +222,20 @@ def main(argv=None):
         candidate = path.parent / "candidate-a"
         binary = hashlib.sha256(candidate.read_bytes()).hexdigest()
         cases = cases_for(args.profile, case_ids=args.case, tags=args.tag)
-        mutate = any(c["id"] not in READONLY_CASES for c in cases)
-
         def native_empty():
             value = subprocess.run(["sudo", "-n", "incus", "list", "--all-projects", "-c", "n", "-f", "csv"],
                                    capture_output=True, text=True, timeout=30, check=False)
             return value.returncode == 0 and not value.stdout.strip()
 
-        with LoopbackMCP(token=token(path), allow_mutations=mutate, timeout=60) as client:
-            result = execute(client, cases, args.output_dir, profile=args.profile,
-                             head=args.expected_head, binary=binary, native_empty=native_empty)
+        # Exercise the same operator entry-point orchestration using the
+        # already-issued, authorized hosted test credential. Keep exact native
+        # identity and independent inventory checks; do not issue a new token.
+        from mcp_acceptance import ENDPOINT, run_local
+        local_args = argparse.Namespace(profile=args.profile, token_file=None, token_env=None,
+                                        url=ENDPOINT, expected_head=args.expected_head)
+        result = run_local(local_args, cases, args.output_dir, supplied_token=token(path),
+                           expected_binary=binary, native_empty=native_empty,
+                           evidence_kind="INSTALLED_HOSTED_MCP")
         print("MCP_PORTABLE_PROFILE=" + result["verdict"], flush=True)
         return 0 if result["verdict"] == "PASS" else 1
     except (MCPError, ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as exc:

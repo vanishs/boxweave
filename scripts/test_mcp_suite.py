@@ -28,6 +28,7 @@ class Replay:
         self.pos = 0
         self.current = None
         self.polls = 0
+        self.wait_budgets = []
         self.calls = 0
 
     def all_tools(self):
@@ -39,6 +40,8 @@ class Replay:
         if name == "operation_get":
             assert self.current and args["operation_id"] == self.current["reply"]["operation_id"]
             self.polls += 1
+            self.wait_budgets.append(args["wait_ms"])
+            assert 0 <= args["wait_ms"] <= 2000
             val = copy.deepcopy(self.current["result"])
             if self.mode == "unknown":
                 val["operation"]["state"] = "UNKNOWN"
@@ -137,6 +140,7 @@ class RunnerTests(unittest.TestCase):
                 self.assertIn("idempotency_key", events[1])
                 if mode == "normal":
                     self.assertEqual(len([r for r in report["records"] if r["verdict"] == "PASS"]), 8)
+                    self.assertTrue(replay.wait_budgets and max(replay.wait_budgets) <= 2000)
                 elif mode != "bad_hash":
                     self.assertTrue(all(r["verdict"] == "SKIP" for r in report["records"][1:]))
 

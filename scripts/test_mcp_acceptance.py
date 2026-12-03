@@ -2,6 +2,10 @@
 import argparse
 import json
 import os
+import subprocess
+import sys
+import threading
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 import tempfile
 import unittest
@@ -9,6 +13,7 @@ from unittest.mock import patch, Mock
 
 from mcp_acceptance import LocalLease, ENDPOINT, inspect_run, run_local, status_identity
 from mcp_suite_profiles import cases_for
+from test_mcp_testkit import MockMCPHandler
 
 HEAD = "a" * 40
 STATUS = {"ready": True, "mcp_ready": True, "native": {"ready": True, "project": "user-1001"},
@@ -18,6 +23,71 @@ STATUS = {"ready": True, "mcp_ready": True, "native": {"ready": True, "project":
 
 
 class LocalTests(unittest.TestCase):
+    def test_one_command_smoke_over_real_local_http_replay(self):
+        calls = []
+        marker = "synthetic-wire-marker"
+        class Handler(MockMCPHandler):
+            def do_POST(self):
+                if self.path != "/mcp" or self.headers.get("Authorization") != "Bearer " + marker:
+                    return self.respond(401, {})
+                req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                method, params = req["method"], req.get("params", {})
+                if method == "notifications/initialized":
+                    return self.respond(202, None)
+                if method == "initialize":
+                    result = {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}},
+                              "serverInfo": {"name": "synthetic-boxweave", "version": "test"}}
+                elif method == "tools/list":
+                    result = {"tools": [{"name": "host_status", "annotations": {"readOnlyHint": True}},
+                                        {"name": "operation_recover", "annotations": {"readOnlyHint": False}}]}
+                elif method == "tools/call":
+                    name, args = params["name"], params.get("arguments", {})
+                    calls.append((name, args))
+                    if name == "host_status":
+                        body = STATUS
+                    elif name == "operation_recover" and args == {"mode": "project_repair_plan", "operation_id": ""}:
+                        body = {"project_policy": {"project": "user-1001", "state": "MATCH",
+                                                   "repairable": False, "settings": {"example": "fixed"}},
+                                "diagnosis": {"claim_protection": "UNCHANGED", "disposition": "REVIEWED_PLAN"},
+                                "native_retried": False}
+                    else:
+                        return self.respond(400, {})
+                    result = {"structuredContent": body, "content": []}
+                else:
+                    return self.respond(400, {})
+                return self.respond(200, {"jsonrpc": "2.0", "id": req["id"], "result": result})
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                root = Path(d) / "run"
+                script = Path(__file__).with_name("mcp_acceptance.py")
+                result = subprocess.run([sys.executable, str(script), "--url",
+                                         f"http://127.0.0.1:{server.server_port}/mcp", "--token-env",
+                                         "P7_SYNTHETIC_TEST_TOKEN", "--output-dir", str(root), "--expected-head", HEAD],
+                                        env=dict(os.environ, P7_SYNTHETIC_TEST_TOKEN=marker),
+                                        capture_output=True, text=True, timeout=20)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout[result.stdout.index("{"):])["verdict"], "PASS")
+                index = json.loads((root / "index.json").read_text())
+                self.assertEqual(index["credential"], "SUPPLIED_NOT_REVOKED")
+                audit = json.loads((root / "suite/cases/coverage-audit.json").read_text())
+                self.assertEqual(audit["steps"], {"planned": 4, "passed": 4})
+                self.assertEqual(audit["assertions"]["passed_in_passing_steps"], 21)
+                self.assertEqual([args for name, args in calls if name == "operation_recover"],
+                                 [{"mode": "project_repair_plan", "operation_id": ""}] * 2)
+                self.assertNotIn(marker, result.stdout + result.stderr)
+                for path in root.rglob("*"):
+                    if path.is_file():
+                        self.assertNotIn(marker, path.read_text())
+                # This is a synthetic HTTP witness, not installed product PASS.
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
     def test_identity(self):
         self.assertEqual(status_identity(STATUS)["owned"], 3)
         with self.assertRaises(ValueError):
