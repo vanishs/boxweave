@@ -81,28 +81,31 @@ gc check
 gc create-loss > "$work/loss.txt"
 read_ids "$work/loss.txt"
 test "$first_original" != "$original" && test "$first_native" != "$native"
-offline
-gc age
-# Exact existing restricted test-only Unix proxy is used only by the
-# standalone offline sweep, never configured into the installed controller.
-mkdir -m 0700 "$work/ledger"
-sudo chown boxweave:incus "$work/ledger"
-proxy="$work/ledger/gc-delete-proxy.sock"
-marker="$work/ledger/gc-native-delete.txt"
-sudo runuser -u boxweave -- env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
-  "$n2/s2-gc-delete-proxy" -listen "$proxy" -upstream "$socket" -marker "$marker" -project "$project" -native-id "$native" > "$work/proxy.log" 2>&1 &
-proxy_pid=$!
-for n in $(seq 1 30); do sudo test -S "$proxy" && break; sleep 1; done
-sudo test -S "$proxy"
-real_socket="$socket"; socket="$proxy"
-gc lossy-sweep
-socket="$real_socket"
-sudo grep -Fxq GC_EXACT_NATIVE_STDOUT_DELETE_ACCEPTED_ACK_SUPPRESSED "$marker"
-sudo test ! -e "$marker.unexpected"
-sudo test ! -f "$spool/exec_$native.stdout"
-sudo test -f "$spool/exec_$native.stderr"
-kill "$proxy_pid" 2>/dev/null || :
-wait "$proxy_pid" 2>/dev/null || :
+induce_loss() {
+  offline
+  gc age
+  # Exact existing restricted test-only Unix proxy is used only by the
+  # standalone offline sweep, never configured into the installed controller.
+  mkdir -m 0700 "$work/ledger"
+  sudo chown boxweave:incus "$work/ledger"
+  proxy="$work/ledger/gc-delete-proxy.sock"
+  marker="$work/ledger/gc-native-delete.txt"
+  sudo runuser -u boxweave -- env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
+    "$n2/s2-gc-delete-proxy" -listen "$proxy" -upstream "$socket" -marker "$marker" -project "$project" -native-id "$native" > "$work/proxy.log" 2>&1 &
+  proxy_pid=$!
+  for n in $(seq 1 30); do sudo test -S "$proxy" && break; sleep 1; done
+  sudo test -S "$proxy"
+  real_socket="$socket"; socket="$proxy"
+  gc lossy-sweep
+  socket="$real_socket"
+  sudo grep -Fxq GC_EXACT_NATIVE_STDOUT_DELETE_ACCEPTED_ACK_SUPPRESSED "$marker"
+  sudo test ! -e "$marker.unexpected"
+  sudo test ! -f "$spool/exec_$native.stdout"
+  sudo test -f "$spool/exec_$native.stderr"
+  kill "$proxy_pid" 2>/dev/null || :
+  wait "$proxy_pid" 2>/dev/null || :
+}
+induce_loss
 # Review only the exact SUCCEEDED Exec's GC receipt; no unknown lifecycle
 # original is released. Existing CLI verifies root reviewer and native absence.
 BW_S2_INSTALLED_SCOPED_GC=1 BW_S2_GC_CANDIDATE_SHA="$sha" sh scripts/s2_exec_gc_installed_review.sh "$work" "$db" "$project" "$socket" "$original" "$native" "$uuid"
@@ -110,6 +113,58 @@ online
 gc loss-check
 sudo test ! -f "$spool/exec_$native.stdout"
 sudo test -f "$spool/exec_$native.stderr"
+# A separate original, never the already-released CLI witness, exercises
+# the authenticated MCP leaf. Keep the earlier CLI sample and its markers.
+cli_original="$original"; cli_native="$native"
+if test "${GITHUB_EVENT_NAME:-}" = pull_request; then
+  work="$(mktemp -d -p /tmp bw-v1-s2-ghci.XXXXXX)"
+  chmod 0711 "$work"
+  gc create-loss-mcp > "$work/mcp-loss.txt"
+  read_ids "$work/mcp-loss.txt"
+  test "$original" != "$first_original" && test "$original" != "$cli_original"
+  test "$native" != "$first_native" && test "$native" != "$cli_native"
+  induce_loss
+  online
+  gc mcp-release > "$work/mcp-release.txt"
+  cat "$work/mcp-release.txt"
+  recovery="$(sed -n 's/^S2_GC_INSTALLED_MCP_RECOVERY_ID=//p' "$work/mcp-release.txt")"
+  printf '%s\n' "$recovery" | grep -Eq '^[0-9a-f]{32}
+test -z "$(sudo incus list --all-projects -c n -f csv)"
+test "$runtime" = "$(sudo systemctl show boxweave-scoped-guard.service boxweave-scoped-lifecycle.service incus.service -p ActiveEnterTimestampMonotonic -p MainPID)"
+sudo python3 - "$db" "$project" "$uuid" "$first_original" "$first_native" "$original" "$native" <<'CHECK'
+import sqlite3,sys
+db,project,uuid,first,fn,loss,ln=sys.argv[1:]
+with sqlite3.connect("file:"+db+"?mode=ro",uri=True) as c:
+    for oid,native in ((first,fn),(loss,ln)):
+        assert c.execute("SELECT layer,box_uuid,incarnation,state,native_operation_id FROM operations WHERE id=?", (oid,)).fetchall()==[(project,uuid,uuid,"SUCCEEDED",native)]
+        assert c.execute("SELECT exit_code FROM exec_outputs WHERE operation_id=?", (oid,)).fetchall()==[(0,)]
+    assert c.execute("SELECT stream,state FROM exec_output_gc WHERE operation_id=? ORDER BY stream",(first,)).fetchall()==[("stderr","EXPIRED"),("stdout","EXPIRED")]
+    assert c.execute("SELECT stream,state FROM exec_output_gc WHERE operation_id=? ORDER BY stream",(loss,)).fetchall()==[("stdout","REVIEWED_RELEASED")]
+    assert c.execute("SELECT state FROM owned_boxes WHERE project=? AND uuid=?", (project,uuid)).fetchall()==[("DELETED",)]
+    assert c.execute("SELECT state FROM network_bindings WHERE project=? AND box_uuid=?", (project,uuid)).fetchall()==[("RELEASED",)]
+    assert not c.execute("SELECT id FROM operations WHERE state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')").fetchall()
+print("P1B_SCOPED_GC_FIXED_LEDGER_NATIVE_ABSENCE=PASS")
+CHECK
+
+  gc loss-check
+  sudo test ! -f "$spool/exec_$native.stdout"
+  sudo test -f "$spool/exec_$native.stderr"
+  sudo python3 - "$db" "$project" "$uuid" "$original" "$native" "$recovery" <<'MCPGC'
+import sqlite3,sys
+db,project,uuid,original,native,recovery=sys.argv[1:]
+with sqlite3.connect("file:"+db+"?mode=ro",uri=True) as c:
+    assert c.execute("SELECT layer,box_uuid,incarnation,state,native_operation_id FROM operations WHERE id=?", (original,)).fetchall()==[(project,uuid,uuid,"SUCCEEDED",native)]
+    assert c.execute("SELECT exit_code FROM exec_outputs WHERE operation_id=?", (original,)).fetchall()==[(0,)]
+    assert c.execute("SELECT layer,state,COALESCE(native_operation_id,'') FROM operations WHERE id=?", (recovery,)).fetchall()==[(project,"SUCCEEDED","")]
+    assert c.execute("SELECT stream,state FROM exec_output_gc WHERE operation_id=? ORDER BY stream", (original,)).fetchall()==[("stdout","REVIEWED_RELEASED")]
+    events=[x[0] for x in c.execute("SELECT event FROM exec_output_gc_audit WHERE operation_id=? AND stream='stdout' ORDER BY seq", (original,))]
+    for e in ("BEFORE_DELETE","REVIEW_REQUIRED","REVIEWED_RELEASED"):
+        assert events.count(e)==1,(e,events)
+print("S2_GC_INSTALLED_MCP_DURABLE_AUDIT_NO_REPLAY=PASS")
+MCPGC
+fi
+# Keep the original CLI final oracle on its original IDs.
+original="$cli_original"; native="$cli_native"
 quota cleanup
 test -z "$(sudo incus list --all-projects -c n -f csv)"
 test "$runtime" = "$(sudo systemctl show boxweave-scoped-guard.service boxweave-scoped-lifecycle.service incus.service -p ActiveEnterTimestampMonotonic -p MainPID)"

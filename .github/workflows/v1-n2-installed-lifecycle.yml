@@ -137,8 +137,7 @@ jobs:
         id: portable_mcp
         if: github.event_name == 'pull_request' && matrix.mode == 'scoped-pr211-automatic'
         env:
-          # One-time PR215 full verification; remove the PR-specific selector before merge.
-          PORTABLE_PROFILE: ${{ vars.BOXWEAVE_MCP_SUITE_PROFILE || (github.event.pull_request.number == 215 && 'full' || 'smoke') }}
+          PORTABLE_PROFILE: ${{ vars.BOXWEAVE_MCP_SUITE_PROFILE || 'smoke' }}
           PORTABLE_CASES: ${{ vars.BOXWEAVE_MCP_SUITE_CASES }}
         shell: bash
         run: |
