@@ -280,3 +280,32 @@ Inner Stop `2112cf13bc57688f2bdcfab7a8e270bc` and Delete `5befb43032fc4c5ff7a45e
 ### Status
 
 P1 data contract and P2 core runner now have working Agent and installed Python parity for the first two cases; the previously missing installed Python evidence and external scenario/report schema validation are complete. P3 expansion can proceed. The optional batch runner does not yet validate every resolved argument against every advertised live inputSchema, automatically resume arbitrary interrupted mutations, or schedule general multi-resource cleanup; it provides safe read-only recovery coordinates and one explicitly guarded Artifact cleanup path. These remain incremental enhancements, not prerequisites for adding cases. No full CI or release certification was performed in this increment.
+
+## 9. P3 first increment — lifecycle, files, network, volumes (2026-12-02)
+
+Four new portable cases were added to the manifest, alongside the two P1/P2 cases. Tool-name coverage now reports selected and advertised catalog denominators separately, including an independently checked original-operation wait as operation_get coverage. Read-only operation_recover modes are classified explicitly even when the tool has a mixed-mode annotation; the existing transport opt-in is unchanged.
+
+RC21 commit 32bb92b5460313d53e1288cf03b59c53355af745, L1 test2/test3 (Incus 7.7/dir). Fresh Agent native runs:
+
+| Case | Steps | Evidence |
+| --- | ---: | --- |
+| lifecycle-observation | 23/23 | L1 test3, pr215-p3-life-1202; create, update, IPv4/IPv6/exec readiness, guest exit 0, all eight sections, log list/read, completed-original cancellation expected FAILED, recover inspect NOT_REQUIRED, two operation history pages, scoped activity, stop/start/delete and empty exact-name listing |
+| filesystem-browse | 10/10 | L1 test2, pr215-p3-browse-1202; 22/22 assertions, stat/list/tree, filename/text/regex and exact text/base64/digest |
+| filesystem-artifact-roundtrip | 8/8 | L1 test2, pr215-p3-artifact-1202; 12/12 assertions, seal/transfer/expected exclusive-target failure/delete |
+| volume-baseline | 15/15 | L1 test2, pr215-p3-vol-1202; create, detached/read-write/readonly detail, guest mountpoint and marker write/read, snapshot list/restore, readonly write refusal and exact teardown |
+| peer-forward-baseline | 15/15 | L1 test2, pr215-p3-network-1202; B readiness/IP and verified local HTTP, A default deny exit 28, grant and HTTP marker exit 0, revoke and deny exit 28, loopback Forward native verification and exact deletion |
+
+Lifecycle was split at the connector call budget; the cancellation original was recovered from operation_list, not submitted again. File search exploration initially supplied invalid mode/parameter names; corrected to filename/depth after schema refusal before admission. The directory-scoped portable case verifies actual complete small-tree responses; the exploratory /root depth-limited result was not treated as complete. The 71 fresh passing case steps cover 30/37 distinct names (81.1%); no release or exhaustive mode coverage implied. The retained exec-idempotency case has P1/P2 installed-native evidence, but was not separately rerun in this increment. Six registered cases total 76 declarative steps, counting those five existing steps.
+
+### Original and independent observations
+
+- [Exact durable receipts for all eight work refs and final capacity observations](../verification/evidence/RC21_P3_AGENT_BASELINE_OPERATIONS.json): 45 distinct originals including setup, teardown, exploratory file and regression Exec; 43 SUCCEEDED and two expected FAILED (terminal cancellation and exclusive-target transfer); no UNKNOWN or pending original.
+- [File browse exact args/assertions](../verification/evidence/RC21_P3_AGENT_FILESYSTEM_BROWSE.json) and [Artifact rerun exact args/assertions](../verification/evidence/RC21_P3_AGENT_ARTIFACT.json).
+- Lifecycle Box 5719ffa2-5563-4f98-9086-328e8c0697de, Create 914d2a6da56093770d10a6e9d17430e2, Exec 846ef1deadf7197839959649bcea2faf guest exit 0, cancel 9a339c17d0251db43148a143a9b3bef3 FAILED ORIGINAL_ALREADY_DISPATCHED_CANCEL_UNSUPPORTED, Delete 5c822100c770ccc375ff2b362aaa9f5d SUCCEEDED; exact-name listing empty.
+- Shared A a7060ea2-32c5-48e4-aca8-6d2be8cdcf54, B eb9fe33c-c429-4136-abb2-bfacbcc9c778. Volume 5db89b4f71d0bbf0cf506bf116aafa46; snapshot e88f9bee74cdfda971914a1ca4291454; mount marker write 1a645463a8b015811b0a1363c59318b6 exit 0; read-only check c7401de2b433fc6267a3ea7fa38a1b6f exit 0; deletion 4624c06850149e4639a5ec9622aa4f34 SUCCEEDED; volume list empty. Restore was not preceded by changed data (P4).
+- Network original c9d56badc895c611975b2f6de3b7618b exit 28; grant fa41bf7bba209401ec25172c62eab5df; request 0162087ec523b6cb774b9c59817aab97 exit 0, stdout p3-peer-marker newline; revoke 335f22caa3770c4ed299a641cfab655c; original 8d5b468742222a418b4f5ae9a88d097c exit 28. Forward 332ecf705c40f8aba71ab71ecdab5b54 CONFIRMED/native_verified true, host bind 127.0.0.1; delete ee781bc2550e3e8d969a502919504cfa SUCCEEDED and list empty. No Host-side forwarded packet test or external exposure. A/B stop and delete succeeded, all fixtures removed. Final L1 test2/test3 owned=0, pending_creates=0, bounded attention samples empty. Historical retained identities increased as expected; not independent full native inventory.
+- Full Python regression in A, original 66991c6ae386bf2098bd5ca204d2efb2, guest exit 0: 30/30 including the new recovery classification test, six scenario definitions and manifest listing verified. This was offline/replay validation of the new cases, not new installed Python native execution. No full CI.
+
+### Next increment
+
+Seven uncovered names are the archive chain: box_snapshot_apply, box_clone, box_rebuild, box_backup_apply, box_import, image_apply, image_list. Implement and rerun their portable baseline next, then run all selected cases against a disposable installed Python controller and compare exact Agent/Python results. P3 remains in progress; positive queued cancellation and reviewed mutation recovery belong to specialist lanes, and deeper file transfer/range, volume rollback and packet witness combinations remain follow-up. No new required gate or production changes.
