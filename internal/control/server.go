@@ -14,11 +14,13 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/vanishs/boxweave/internal/install"
 	"github.com/vanishs/boxweave/internal/native"
 	"github.com/vanishs/boxweave/internal/state"
 )
@@ -64,24 +66,38 @@ func (w *privateMCPWriter) Unwrap() http.ResponseWriter {
 }
 
 type Service struct {
-	Store        *state.Store
-	Native       native.Reader
-	BuildVersion string
-	BuildCommit  string
-	Listener     string
+	automaticRecoveryEnabled bool
+	reviewedDiscardInFlight  sync.Map
+	reviewedDiscardCall      func(context.Context, state.RecoveryRequest, state.Receipt) (state.RecoveryRecord, error)
+	reviewedProjectCall      func(context.Context, state.ProjectRepairRequest, state.Receipt) (install.ReviewedProjectRepairResult, error)
+	Store                    *state.Store
+	Native                   native.Reader
+	BuildVersion             string
+	BuildCommit              string
+	Listener                 string
 }
 
 type HostStatus struct {
-	TrackingID    string             `json:"tracking_id"`
-	Version       string             `json:"version"`
-	Commit        string             `json:"commit"`
-	BinarySHA256  string             `json:"binary_sha256,omitempty"`
-	GoVersion     string             `json:"go_version"`
-	SchemaVersion int                `json:"schema_version"`
-	MCPReady      bool               `json:"mcp_ready"`
-	Native        native.Status      `json:"native"`
-	Ready         bool               `json:"ready"`
-	Attention     *attentionSnapshot `json:"attention,omitempty"`
+	TrackingID              string                        `json:"tracking_id"`
+	Version                 string                        `json:"version"`
+	Commit                  string                        `json:"commit"`
+	BinarySHA256            string                        `json:"binary_sha256,omitempty"`
+	GoVersion               string                        `json:"go_version"`
+	SchemaVersion           int                           `json:"schema_version"`
+	MCPReady                bool                          `json:"mcp_ready"`
+	Native                  native.Status                 `json:"native"`
+	Ready                   bool                          `json:"ready"`
+	Attention               *attentionSnapshot            `json:"attention,omitempty"`
+	ProjectCapacity         *state.ProjectBoxCapacity     `json:"project_capacity,omitempty"`
+	AddressCapacity         *native.AddressCapacity       `json:"address_capacity,omitempty"`
+	AddressRetirement       *state.IPv4RetirementStatus   `json:"address_retirement,omitempty"`
+	AddressCapacityStatus   string                        `json:"address_capacity_status,omitempty"`
+	ScopedIdentityCapacity  *state.ScopedIdentityCapacity `json:"scoped_identity_capacity,omitempty"`
+	ScopedPeerCapacity      *state.DiagnosticPeerCapacity `json:"scoped_peer_capacity,omitempty"`
+	ReadinessClass          string                        `json:"readiness_class"`
+	PeerMode                string                        `json:"peer_mode"`
+	Navigation              state.NextAction              `json:"next_action"`
+	AddressRetirementPolicy string                        `json:"address_retirement_policy,omitempty"`
 }
 
 func newTrackingID() (string, error) {
@@ -111,9 +127,50 @@ func (s *Service) Status(ctx context.Context) HostStatus {
 	v, err := s.Store.Schema(ctx)
 	out := HostStatus{Version: s.BuildVersion, Commit: s.BuildCommit, GoVersion: runtime.Version(), MCPReady: err == nil && v == state.SchemaVersion, SchemaVersion: v}
 	out.Native = s.Native.Read(ctx)
+	if cap, e := s.Store.ReadProjectBoxCapacity(ctx, s.Native.Project); e == nil {
+		out.ProjectCapacity = &cap
+	}
 	out.Ready = out.MCPReady && out.Native.Ready
+	out.PeerMode = "SCOPED_V2"
+	out.ReadinessClass = "READY_OBSERVED"
+	out.Navigation = state.NextAction{Kind: "NONE"}
+	if !out.MCPReady {
+		out.ReadinessClass = "CONTROLLER_LEDGER_UNVERIFIED"
+		out.Navigation = state.NextAction{Kind: "LOCAL_DOCTOR_REVIEW"}
+	} else if !out.Native.ServiceReady {
+		out.ReadinessClass = "NATIVE_SERVICE_UNVERIFIED"
+		out.Navigation = state.NextAction{Kind: "LOCAL_DOCTOR_REVIEW"}
+	} else if !out.Ready {
+		out.ReadinessClass = "NATIVE_PREREQUISITE_UNVERIFIED"
+		out.Navigation = issuesNext()
+	}
+	s.observeScopedCapacity(ctx, &out)
+	if out.Ready {
+		holds := s.Store.ReadScopedCreateAddressHolds
+		if capacity, e := s.Native.ReadCreateAddressCapacity(ctx, holds); e == nil {
+			out.AddressCapacity = &capacity
+			out.AddressCapacityStatus = "OBSERVED"
+			if capacity.RemainingIPv4UpperBound == 0 {
+				out.AddressCapacityStatus = "EXHAUSTED"
+			}
+		} else {
+			out.AddressCapacityStatus = "UNVERIFIED"
+		}
+	}
 	return out
 }
+
+// Scoped capacity is advisory and never credits Legacy retirement.
+func (s *Service) observeScopedCapacity(ctx context.Context, out *HostStatus) {
+	out.AddressRetirementPolicy = "SCOPED_RETAIN_IDENTITIES"
+	if cap, e := s.Store.ReadScopedIdentityCapacity(ctx, s.Native.Project); e == nil {
+		out.ScopedIdentityCapacity = &cap
+	}
+	if cap, e := s.Store.ReadDiagnosticPeerCapacity(ctx, s.Native.Project); e == nil {
+		out.ScopedPeerCapacity = &cap
+	}
+}
+
 func (s *Service) TokenVerifier(ctx context.Context, raw string, _ *http.Request) (*auth.TokenInfo, error) {
 	t, err := s.Store.VerifyToken(ctx, raw)
 	if err != nil {
@@ -132,7 +189,23 @@ func (s *Service) Handler() http.Handler {
 	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			start := time.Now()
+			resourceRequest := method == "resources/list" || method == "resources/templates/list" || method == "resources/read"
+			if resourceRequest {
+				principal, err := s.principalFromExtra(req.GetExtra())
+				if err != nil || s.Store.RequireActiveTokenID(ctx, principal.TokenID) != nil {
+					return nil, errors.New("UNAUTHENTICATED")
+				}
+			}
 			result, err := next(ctx, method, req)
+			if resourceRequest {
+				principal, e := s.principalFromExtra(req.GetExtra())
+				if e != nil || s.Store.RequireActiveTokenID(ctx, principal.TokenID) != nil {
+					return nil, errors.New("UNAUTHENTICATED")
+				}
+			}
+			if method == "tools/call" {
+				s.redactToolError(ctx, req, result)
+			}
 			actor := "unauthenticated"
 			if extra := req.GetExtra(); extra != nil && extra.TokenInfo != nil {
 				// Redacted immutable credential reference, NOT token, params,
@@ -143,6 +216,8 @@ func (s *Service) Handler() http.Handler {
 			outcome := "ok"
 			if err != nil {
 				outcome = "error"
+			} else if r, ok := result.(*mcp.CallToolResult); ok && r.IsError {
+				outcome = "tool_error"
 			}
 			slog.InfoContext(ctx, "mcp_request", "method", method,
 				"actor", actor, "duration_ms", time.Since(start).Milliseconds(),
@@ -150,7 +225,7 @@ func (s *Service) Handler() http.Handler {
 			return result, err
 		}
 	})
-	addStrictTool(server, &mcp.Tool{Name: "host_status", Description: "Read the authenticated BoxWeave build, schema, confined Incus project and readiness; attention shows bounded same-Project SQLite blockers/dependencies, not a global health or permission to dispatch; no foreign inventory.", Annotations: readToolAnnotations()},
+	addStrictTool(server, &mcp.Tool{Name: "host_status", Description: "Read the authenticated BoxWeave build, schema, confined Incus project and readiness; attention shows bounded same-Project SQLite blockers/dependencies; project_capacity counts owned and unresolved Create slots, not native address/storage availability or permission to dispatch; address_capacity reports IPv4 snapshot upper bound and durable/native-only holds; scoped identity, direction and grant-history budgets warn before exhaustion; no allocation guarantee; no foreign inventory.", Annotations: readToolAnnotations()},
 		func(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, HostStatus, error) {
 			principal, err := s.requestPrincipal(req)
 			if err != nil {
@@ -166,6 +241,12 @@ func (s *Service) Handler() http.Handler {
 			result.BinarySHA256 = binaryDigest()
 			attention := s.readAttention(ctx, principal, "")
 			result.Attention = &attention
+			if result.Ready && (len(attention.Items) > 0 || attention.Coverage == "UNAVAILABLE") {
+				result.Navigation = attention.NextAction
+			}
+			if result.CapacityNeedsReview() && result.Navigation.Kind == "NONE" {
+				result.Navigation = state.NextAction{Kind: "REVIEW_CAPACITY"}
+			}
 			return privateReadReply(ctx, s, principal.TokenID, result)
 		})
 	s.registerOperationReadTools(server)
@@ -173,13 +254,38 @@ func (s *Service) Handler() http.Handler {
 	s.registerActivityTools(server)
 	s.registerForwardTools(server)
 	s.registerBoxTools(server)
+	s.registerBoxLogTool(server)
+	s.registerEnvironmentTools(server)
+	s.registerVolumeTools(server)
+	s.registerArtifactTools(server)
+	s.registerArchiveChildTools(server)
 	s.registerReadinessTool(server)
 	s.registerPeerTools(server)
 	s.registerFileTools(server)
+	s.registerFileTransfer(server)
+	s.registerFileSearch(server)
+	s.registerFileResources(server)
 	s.registerOperationOutputCancel(server)
 	sdk := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server { return server },
 		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, PropagateRequestCancellation: false})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		release, err := install.AcquireForwardRequest()
+		if err != nil {
+			http.Error(w, "FORWARD_UPGRADE_IN_PROGRESS", http.StatusServiceUnavailable)
+			return
+		}
+		done := make(chan struct{})
+		defer func() { release(); close(done) }()
+		r = r.WithContext(context.WithValue(r.Context(), reviewedRequestDoneKey{}, (<-chan struct{})(done)))
+		if install.CheckOfflineRetirementFence() != nil {
+			http.Error(w, "OFFLINE_RETIREMENT_IN_PROGRESS", http.StatusServiceUnavailable)
+			return
+		}
+		if install.CheckScopedDrainFence() != nil {
+			http.Error(w, "SCOPED_DRAIN_IN_PROGRESS", http.StatusServiceUnavailable)
+			return
+		}
+
 		w = &privateMCPWriter{ResponseWriter: w}
 		cfg := state.OAuthSettings{}
 		if s.Store != nil {
@@ -237,9 +343,17 @@ func (s *Service) ListenAndServe() error {
 	if os.Geteuid() == 0 {
 		return errors.New("refusing to run MCP service as root")
 	}
+	s.automaticRecoveryEnabled = true
 	server := &http.Server{Addr: s.Listener, Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 16}
 	gcCtx, gcCancel := context.WithCancel(context.Background())
 	defer gcCancel()
 	go s.execGCLoop(gcCtx)
+	go s.automaticRecoveryLoop(gcCtx)
 	return server.ListenAndServe()
+}
+
+// Advisory capacity navigation never grants allocation or recovery authority.
+func (s HostStatus) CapacityNeedsReview() bool {
+	low := func(v string) bool { return v == "LOW" || v == "EXHAUSTED" || v == "OVER_LIMIT" || v == "UNVERIFIED" }
+	return s.AddressCapacityStatus == "EXHAUSTED" || s.AddressCapacity != nil && low(s.AddressCapacity.Level) || s.ProjectCapacity != nil && low(s.ProjectCapacity.Level) || s.ScopedIdentityCapacity != nil && low(s.ScopedIdentityCapacity.Level) || s.ScopedPeerCapacity != nil && (low(s.ScopedPeerCapacity.DirectionLevel) || low(s.ScopedPeerCapacity.GrantHistoryLevel))
 }

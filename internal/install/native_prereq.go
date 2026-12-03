@@ -14,7 +14,6 @@ import (
 	"net/url"
 	"os"
 	"os/user"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -44,8 +43,6 @@ type NativePrereqReport struct {
 	QuotaMountPrecondition bool                `json:"selected_storage_quota_mount_precondition"`
 	Warnings               []string            `json:"warnings,omitempty"`
 }
-
-var safePrereqName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$`)
 
 func prereqRecord(r *NativePrereqReport, id string, ok bool, detail string) {
 	r.Checks = append(r.Checks, NativePrereqCheck{ID: id, OK: ok, Detail: detail})
@@ -259,6 +256,12 @@ func NativePrerequisites(ctx context.Context, project string) (NativePrereqRepor
 	if err == nil && p != nil {
 		observe("project", p, projectTag)
 		r.ProjectPermissions = native.ProjectPermissions(p.Config)
+		if p.Config["restricted.snapshots"] != "allow" {
+			r.Warnings = append(r.Warnings, "PROJECT_SNAPSHOT_DENIED: snapshot unavailable until the host operator approves the owned Project capability.")
+		}
+		if p.Config["restricted.backups"] != "allow" {
+			r.Warnings = append(r.Warnings, "PROJECT_BACKUP_DENIED: backup unavailable until the host operator approves the owned Project capability.")
+		}
 		if p.Config["restricted.devices.proxy"] != "allow" {
 			r.Warnings = append(r.Warnings, "PROJECT_PROXY_DENIED: native Forward unavailable until the host operator explicitly approves the owned Project proxy permission.")
 		}

@@ -3,22 +3,23 @@ package control
 import (
 	"context"
 	"errors"
-	"strings"
 
 	"github.com/vanishs/boxweave/internal/state"
 )
 
 // Durable evidence only; missing evidence never proves non-execution.
 type operationDiagnostic struct {
-	EvidenceSource string `json:"evidence_source"`
-	WaitOutcome    string `json:"wait_outcome"`
-	CauseDomain    string `json:"cause_domain"`
-	NativeReceipt  string `json:"native_receipt"`
-	GuestOutcome   string `json:"guest_outcome"`
-	GuestExitCode  *int   `json:"guest_exit_code,omitempty"`
-	OutputMetadata string `json:"output_metadata"`
-	StdoutRecorded bool   `json:"stdout_recorded"`
-	StderrRecorded bool   `json:"stderr_recorded"`
+	EvidenceSource string           `json:"evidence_source"`
+	WaitOutcome    string           `json:"wait_outcome"`
+	CauseDomain    string           `json:"cause_domain"`
+	NativeReceipt  string           `json:"native_receipt"`
+	GuestOutcome   string           `json:"guest_outcome"`
+	GuestExitCode  *int             `json:"guest_exit_code,omitempty"`
+	NextAction     state.NextAction `json:"next_action"`
+	StatusClass    string           `json:"status_class"`
+	OutputMetadata string           `json:"output_metadata"`
+	StdoutRecorded bool             `json:"stdout_recorded"`
+	StderrRecorded bool             `json:"stderr_recorded"`
 }
 
 func operationTerminal(status string) bool {
@@ -29,31 +30,30 @@ func operationTerminal(status string) bool {
 	return false
 }
 
-func diagnosticCause(r state.Receipt) string {
-	if r.ErrorClass == "" {
-		if r.State == "UNKNOWN" || r.State == "FAILED" {
-			return "UNCLASSIFIED"
-		}
-		return "NONE_RECORDED"
-	}
-	switch r.ErrorClass {
-	case "NATIVE_ACK_DURABILITY_UNVERIFIED", "NATIVE_RECEIPT_RECORDING_UNVERIFIED", "FINAL_RECEIPT_DURABILITY_UNVERIFIED", "ATOMIC_EXEC_TERMINAL_UNVERIFIED", "ATOMIC_CREATE_TERMINAL_UNVERIFIED", "ATOMIC_DELETE_TERMINAL_UNVERIFIED", "ATOMIC_FORWARD_TERMINAL_UNVERIFIED", "EXEC_SQLITE_FINALIZATION_UNVERIFIED":
-		return "SQLITE_DURABILITY"
-	case "EXEC_NATIVE_RECEIPT_MISSING", "EXEC_NATIVE_OBSERVATION_DEADLINE", "EXEC_NATIVE_READ_UNVERIFIED", "NATIVE_OUTCOME_AMBIGUOUS", "NATIVE_RECEIPT_WITH_EFFECT_ERROR", "NO_NATIVE_OPERATION_RECEIPT":
-		return "NATIVE_OBSERVATION"
-	case "EXEC_NATIVE_IDENTITY_UNVERIFIED", "EXEC_TERMINAL_EVIDENCE_UNVERIFIED", "POSTCONDITION_UNVERIFIED", "NOOP_POSTCONDITION_UNVERIFIED":
-		return "POSTCONDITION"
-	case "NATIVE_EXEC_SPOOL_QUOTA_EXHAUSTED_PRESTART":
-		return "OUTPUT_SPOOL"
-	}
-	if strings.HasPrefix(r.ErrorClass, "NATIVE_CREATE_") || strings.HasPrefix(r.ErrorClass, "DELETE_DEPENDENCY_") {
-		return "POSTCONDITION"
-	}
-	return "UNCLASSIFIED"
-}
+func diagnosticCause(r state.Receipt) string { return state.OperationCause(r) }
 
 func buildOperationDiagnostic(r state.Receipt, waited bool) operationDiagnostic {
 	d := operationDiagnostic{EvidenceSource: "SQLITE_DURABLE", WaitOutcome: "SNAPSHOT", CauseDomain: diagnosticCause(r), NativeReceipt: "NOT_RECORDED", GuestOutcome: "NOT_APPLICABLE", OutputMetadata: "NOT_APPLICABLE"}
+	d.StatusClass = "IN_PROGRESS"
+	d.NextAction = state.NextAction{Kind: "READ_OPERATION", Tool: "operation_get", OperationID: r.ID}
+	if r.State == "UNKNOWN" {
+		d.StatusClass = "EFFECT_UNVERIFIED"
+		d.NextAction = state.NextAction{Kind: "INSPECT_RECOVERY", Tool: "operation_recover", OperationID: r.ID, Mode: "inspect"}
+	} else if operationTerminal(r.State) {
+		d.StatusClass = "TERMINAL"
+		d.NextAction = r.NextAction
+		if d.NextAction.Kind == "" {
+			d.NextAction = state.NextAction{Kind: "NONE"}
+		}
+		if d.CauseDomain == "CAPACITY" {
+			d.StatusClass = "CAPACITY"
+			d.NextAction = statusNext()
+		}
+		if r.State == "FAILED" && d.CauseDomain != "CAPACITY" {
+			d.StatusClass = "FAILED"
+			d.NextAction = state.NextAction{Kind: "READ_EVIDENCE", Tool: "box_activity_get", OperationID: r.ID, View: "evidence"}
+		}
+	}
 	if operationTerminal(r.State) {
 		d.WaitOutcome = "TERMINAL"
 	} else if waited {

@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -25,7 +26,14 @@ func (t bearerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	cp.Header.Set("Authorization", "Bearer "+t.token)
 	return t.base.RoundTrip(cp)
 }
+
+const testScopedProject = "user-1001"
+
+// Source-only loopback MCP fixture: real SQLite, SDK and scoped routing,
+// deliberately absent native socket. Not installed/native proof.
 func fixture(t *testing.T) (*state.Store, *httptest.Server, string, string) {
+	t.Helper()
+
 	t.Helper()
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0700); err != nil {
@@ -45,7 +53,7 @@ func fixture(t *testing.T) (*state.Store, *httptest.Server, string, string) {
 		t.Fatal(err)
 	}
 	_ = a
-	srv := &Service{Store: st, Native: native.Reader{Socket: "/nonexistent", Project: "bw-test"}, BuildVersion: "s1-test", BuildCommit: "test-commit", Listener: "127.0.0.1:18650"}
+	srv := &Service{Store: st, Native: native.Reader{Socket: filepath.Join(dir, "absent-incus.socket"), Project: testScopedProject}, BuildVersion: "s1-test", BuildCommit: "test-commit", Listener: "127.0.0.1:18650"}
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 	return st, ts, admin, viewer
@@ -139,13 +147,39 @@ func TestOfficialMCPHandshakeAndS2ReadTools(t *testing.T) {
 		gotNames := make(map[string]bool, len(tools.Tools))
 		mutations := map[string]bool{
 			"box_create": true, "box_start": true, "box_stop": true,
+			"image_apply": true, "box_clone": true, "box_rebuild": true, "volume_apply": true, "artifact_apply": true, "box_snapshot_apply": true, "box_backup_apply": true, "box_import": true,
 			"box_update": true, "box_delete": true, "box_exec": true,
-			"box_file_apply": true, "box_peer_set": true, "operation_cancel": true, "operation_recover": true,
+			"box_file_apply": true, "box_file_transfer": true, "box_peer_set": true, "operation_cancel": true, "operation_recover": true,
 			"port_forward_create": true, "port_forward_delete": true, "box_wait_ready": true,
 		}
 		hinted := 0
 		for _, tool := range tools.Tools {
 			gotNames[tool.Name] = true
+			if tool.Name == "image_apply" {
+				raw, err := json.Marshal(tool.InputSchema)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var schema struct {
+					Properties map[string]struct {
+						Enum []string `json:"enum"`
+					} `json:"properties"`
+				}
+				if err = json.Unmarshal(raw, &schema); err != nil {
+					t.Fatal(err)
+				}
+				for _, mode := range []string{"promote", "export"} {
+					found := false
+					for _, v := range schema.Properties["action"].Enum {
+						if v == mode {
+							found = true
+						}
+					}
+					if !found {
+						t.Fatalf("missing image action %s", mode)
+					}
+				}
+			}
 			if strings.TrimSpace(tool.Description) == "" {
 				t.Fatalf("empty public MCP description: %q", tool.Name)
 			}
@@ -157,18 +191,18 @@ func TestOfficialMCPHandshakeAndS2ReadTools(t *testing.T) {
 				hinted++
 			}
 		}
-		if hinted != 13 {
-			t.Fatalf("want 13 mutating tools with compact hints, got %d", hinted)
+		if hinted != 22 {
+			t.Fatalf("want 22 mutating tools with compact hints, got %d", hinted)
 		}
 		expected := []string{
-			"host_status", "box_create", "box_list", "box_get", "box_update",
+			"host_status", "box_create", "box_list", "box_get", "box_log_read", "box_update", "image_list", "image_apply", "box_clone", "box_rebuild", "volume_list", "volume_apply", "artifact_read", "artifact_apply", "box_snapshot_apply", "box_backup_apply", "box_import",
 			"box_start", "box_stop", "box_delete", "box_exec", "box_peer_set",
 			"operation_get", "operation_list", "box_activity_get", "operation_output_get", "operation_cancel", "operation_recover",
-			"box_file_list", "box_file_read", "box_file_apply",
+			"box_file_list", "box_file_read", "box_file_apply", "box_file_search", "box_file_transfer",
 			"port_forward_list", "port_forward_create", "port_forward_delete", "box_wait_ready",
 		}
 		if len(gotNames) != len(expected) {
-			t.Fatalf("v1 requires exact 23-tool inventory: %+v", tools.Tools)
+			t.Fatalf("v1 requires exact 37-tool inventory: %+v", tools.Tools)
 		}
 		for _, name := range expected {
 			if !gotNames[name] {

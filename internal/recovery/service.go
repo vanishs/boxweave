@@ -26,13 +26,36 @@ type Observer interface {
 	ReadRecordedOutput(context.Context, string, int64, int64) ([]byte, bool, error)
 	ReadGuestFile(context.Context, string, string, string, int64, int) (native.GuestFilePage, error)
 }
+
+// ObservationStore exposes only the existing read predicates. Diagnostic
+// snapshots implement this interface without exporting their private Store.
+type ObservationStore interface {
+	ReadRecoveryTarget(context.Context, string, string) (state.RecoveryTarget, error)
+	ExecGCReviewInspect(context.Context, string, string) (state.ExecGCReview, error)
+	CheckDependentDeleteRecovery(context.Context, state.RecoveryTarget) error
+	CheckRecoveryCreateBinding(context.Context, state.RecoveryTarget, state.RecoveryProof) error
+	CreatePinRepairStatus(context.Context, state.RecoveryTarget) (string, error)
+	ReadOriginalCreatePin(context.Context, state.RecoveryTarget) (state.VerifiedCreateBinding, error)
+	CheckCreatePinRepair(context.Context, state.RecoveryTarget, state.RecoveryProof) error
+}
 type Service struct {
-	Store  *state.Store
-	Native Observer
-	Layer  string
-	// PeerWitness is the installed, root-authenticated read-only PRS RPC.
-	// No plan, approval assertion or root request parameters come from MCP.
-	PeerWitness func(context.Context, string) (state.RootPeerResult, error)
+	ReadStore ObservationStore
+
+	Store                  *state.Store
+	Native                 Observer
+	Layer                  string
+	ScopedPeerWitness      func(context.Context, string) (state.ScopedPeerRootReceipt, error)
+	ScopedLifecycleWitness func(context.Context, string) (state.ScopedLifecycleRecoveryProof, error)
+}
+
+func (s Service) reader() ObservationStore {
+	if s.ReadStore != nil {
+		return s.ReadStore
+	}
+	if s.Store != nil {
+		return s.Store
+	}
+	return nil
 }
 
 type View struct {
@@ -55,6 +78,7 @@ type View struct {
 type Result struct {
 	View          View                  `json:"diagnosis"`
 	Recovery      *state.RecoveryRecord `json:"recovery,omitempty"`
+	NextAction    *state.NextAction     `json:"next_action,omitempty"`
 	NativeRetried bool                  `json:"native_retried"`
 }
 
@@ -62,7 +86,7 @@ type Result struct {
 // legacy RELEASED audit row. Preserve the row as history but report the
 // retained protection and require explicit review; never infer settlement.
 func protectedNetworkRecovery(t state.RecoveryTarget) bool {
-	return t.DependentDelete || t.Action == "box_peer_set" || t.Action == "port_forward_create" || t.Action == "port_forward_delete"
+	return state.IsVolumeAction(t.Action) || state.IsEnvironmentRecoveryAction(t.Action) || t.ScopedLifecycle || t.DependentDelete || (t.Action == "box_create" && (t.CreatePinStaged || t.CreatePinRequired)) || t.Action == "box_peer_set" || t.Action == "port_forward_create" || t.Action == "port_forward_delete"
 }
 func base(t state.RecoveryTarget, stream string) View {
 	v := View{OriginalID: t.ID, OriginalAction: t.Action, OriginalState: t.State, BoxID: t.UUID, Incarnation: t.Incarnation, OriginalNativeID: t.NativeID, ClaimProtection: "NOT_UNKNOWN", NativeObservation: "NOT_CHECKED", EvidenceSource: "SQLITE_DURABLE", GCStream: stream}
@@ -109,10 +133,10 @@ func ObserveGC(ctx context.Context, n Observer, r state.ExecGCReview) (string, e
 }
 
 func (s Service) Inspect(ctx context.Context, id, stream string) (Result, error) {
-	if !validStream(stream) {
+	if !validStream(stream) || s.reader() == nil {
 		return Result{}, state.ErrInvalid
 	}
-	t, e := s.Store.ReadRecoveryTarget(ctx, s.Layer, id)
+	t, e := s.reader().ReadRecoveryTarget(ctx, s.Layer, id)
 	if e != nil {
 		return Result{}, e
 	}
@@ -120,6 +144,9 @@ func (s Service) Inspect(ctx context.Context, id, stream string) (Result, error)
 	return Result{View: v}, nil
 }
 func (s Service) Reconcile(ctx context.Context, r state.RecoveryRequest) (Result, error) {
+	if s.ReadStore != nil || s.Store == nil || r.Review != nil || r.GCReviewSHA256 != "" {
+		return Result{}, state.ErrInvalid
+	}
 	if r.Layer != s.Layer {
 		return Result{}, state.ErrInvalid
 	}
@@ -148,7 +175,7 @@ func (s Service) Reconcile(ctx context.Context, r state.RecoveryRequest) (Result
 	if ctx.Err() != nil {
 		return Result{}, ctx.Err()
 	}
-	record, e := s.Store.CommitRecovery(ctx, r, t, p)
+	record, e := s.commitRecovery(ctx, r, t, p)
 	if e != nil {
 		return Result{}, e
 	}
@@ -174,21 +201,29 @@ func (s Service) Reconcile(ctx context.Context, r state.RecoveryRequest) (Result
 	latest.Disposition, latest.Reason = record.Disposition, record.Reason
 	return Result{View: latest, Recovery: &record}, nil
 }
+func (s Service) commitRecovery(ctx context.Context, r state.RecoveryRequest, t state.RecoveryTarget, p state.RecoveryProof) (state.RecoveryRecord, error) {
+	return s.Store.CommitScopedRecovery(ctx, r, t, p)
+}
+
+func finishRecoveryObservation(v View, kind, reason string) (View, state.RecoveryProof) {
+	v.Disposition, v.Reason = kind, reason
+	if kind == state.RecoverySettle || kind == state.RecoveryBind {
+		v.Disposition = "SAFE_RECOVER"
+		v.ProposedAction = kind
+	}
+	return v, state.RecoveryProof{Kind: kind, Reason: reason}
+}
+
 func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream string) (View, state.RecoveryProof) {
 	v := base(t, stream)
 	finish := func(kind, reason string) (View, state.RecoveryProof) {
-		v.Disposition, v.Reason = kind, reason
-		if kind == state.RecoverySettle || kind == state.RecoveryBind {
-			v.Disposition = "SAFE_RECOVER"
-			v.ProposedAction = kind
-		}
-		return v, state.RecoveryProof{Kind: kind, Reason: reason}
+		return finishRecoveryObservation(v, kind, reason)
 	}
 	if stream != "" {
 		if t.Action != "box_exec" {
 			return finish(state.RecoveryBlocked, "GC_REQUIRES_ORIGINAL_EXEC")
 		}
-		gc, e := s.Store.ExecGCReviewInspect(ctx, t.ID, stream)
+		gc, e := s.reader().ExecGCReviewInspect(ctx, t.ID, stream)
 		if e != nil || gc.Project != s.Layer {
 			return finish(state.RecoveryBlocked, "GC_REVIEW_NOT_AVAILABLE")
 		}
@@ -204,6 +239,15 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 	if t.Action == "operation_recover" {
 		return finish(state.RecoveryBlocked, "RECOVERY_OF_RECOVERY_UNSUPPORTED")
 	}
+	// A fresh-only controller cannot adopt a Legacy original, even if
+	// an exact native name or successful old receipt remains observable.
+	if (t.Action == "box_create" || t.Action == "box_delete") && !t.ScopedLifecycle ||
+		t.Action == "box_peer_set" && !t.ScopedPeer {
+		return finish(state.RecoveryBlocked, "SCOPED_ORIGINAL_REQUIRED")
+	}
+	if t.Action == "box_create" && t.State == "SUCCEEDED" && t.CreatePinRequired && t.CreatePinStaged && t.OwnedState == "OWNED" {
+		return s.observeCreatePinRepair(ctx, t, v)
+	}
 	if t.State != "UNKNOWN" {
 		switch t.State {
 		case "SUCCEEDED", "FAILED", "CANCELLED", "TIMED_OUT":
@@ -218,22 +262,19 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 		}
 		return finish(state.RecoveryNotNeeded, "ORIGINAL_ALREADY_REVIEWED_RELEASED")
 	}
-	if t.Action == "box_peer_set" {
-		if !t.PeerReady || s.PeerWitness == nil {
-			return finish(state.RecoveryBlocked, "PEER_ROOT_COMPLETED_PROOF_REQUIRED")
-		}
-		proof, e := s.PeerWitness(ctx, t.ID)
-		if e != nil || !state.ValidCompletedPeerProof(proof) {
-			return finish(state.RecoveryBlocked, "PEER_ROOT_COMPLETED_PROOF_REQUIRED")
-		}
-		v.NativeObservation = "ROOT_COMPLETED_KERNEL_VERIFIED"
-		v.EvidenceSource = "SQLITE_AND_ROOT_JOURNAL"
-		view, p := finish(state.RecoverySettle, "ROOT_COMPLETED_POSTSTATE_VERIFIED")
-		p.UUID, p.NativeID, p.Peer = t.UUID, t.NativeID, proof
-		p.Fingerprint = fingerprint(t.ID, t.UUID, proof.PlanSHA256, proof.PostNativeDigestSHA256)
-		return view, p
+	if state.IsVolumeAction(t.Action) {
+		return s.observeVolumeRecovery(ctx, t, v)
 	}
-	if t.DependentDelete && (s.Store == nil || s.Store.CheckDependentDeleteRecovery(ctx, t) != nil) {
+	if state.IsEnvironmentRecoveryAction(t.Action) {
+		return s.observeEnvironmentRecovery(ctx, t, v)
+	}
+	if t.ScopedLifecycle {
+		return s.observeScopedLifecycle(ctx, t, v)
+	}
+	if t.Action == "box_peer_set" {
+		return s.observeScopedPeer(ctx, t, v)
+	}
+	if t.DependentDelete && (s.reader() == nil || s.reader().CheckDependentDeleteRecovery(ctx, t) != nil) {
 		return finish(state.RecoveryBlocked, "DEPENDENT_DELETE_FINAL_PROOF_REQUIRED")
 	}
 	if t.Action == "port_forward_create" || t.Action == "port_forward_delete" {
@@ -275,7 +316,7 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 			Target string `json:"target_operation_id"`
 		}
 		if json.Unmarshal([]byte(t.SafeIntent), &in) == nil {
-			target, e := s.Store.ReadRecoveryTarget(ctx, s.Layer, in.Target)
+			target, e := s.reader().ReadRecoveryTarget(ctx, s.Layer, in.Target)
 			if e == nil && target.State == "CANCELLED" && target.NativeID == "" {
 				return finish(state.RecoveryBlocked, "TARGET_CANCELLED_ORIGINAL_CAUSALITY_UNPROVED")
 			}
@@ -285,41 +326,11 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 	if t.Name == "" || t.Resource != "box:"+t.Name {
 		return finish(state.RecoveryBlocked, "EXACT_ORIGINAL_OWNERSHIP_UNPROVED")
 	}
-	if t.Action == "box_create" && t.UUID == "" && t.Incarnation == "" {
-		box, obs, e := ObserveCreate(ctx, s.Native, t.Name, t.ID)
-		if e != nil || box.Project != s.Layer {
-			return finish(state.RecoveryBlocked, "CREATE_MARKER_IDENTITY_UNPROVED")
-		}
-		v.ObservedNativeUUID = box.UUID
-		v.NativeObservation = obs.State
-		v.EvidenceSource = "SQLITE_AND_NATIVE"
-		view, p := finish(state.RecoveryBind, "CREATE_MARKER_EXACT_IDENTITY")
-		p.UUID, p.Fingerprint = box.UUID, obs.Fingerprint
-		return view, p
-	}
+
 	if t.OwnedState != "OWNED" || t.UUID == "" || t.Incarnation == "" {
 		return finish(state.RecoveryBlocked, "EXACT_ORIGINAL_OWNERSHIP_UNPROVED")
 	}
-	if t.Action == "box_delete" {
-		obs, e := s.Native.ObserveUnknownDelete(ctx, t.Name, t.UUID, t.NativeID)
-		if e != nil {
-			return finish(state.RecoveryBlocked, "DELETE_NATIVE_OBSERVATION_UNVERIFIED")
-		}
-		v.NativeObservation = obs.Class
-		v.EvidenceSource = "SQLITE_AND_NATIVE"
-		if obs.NativeID != t.NativeID || obs.Box.Project != t.Layer || obs.Box.ExpectedUUID != t.UUID || obs.Box.Name != t.Name {
-			return finish(state.RecoveryBlocked, "DELETE_IDENTITY_UNPROVED")
-		}
-		if obs.Class != "ORIGINAL_TERMINAL_DELETE_VERIFIED" || obs.Box.State != "ABSENT_UNCERTAIN" {
-			if t.DependentDelete {
-				return finish(state.RecoveryBlocked, "DEPENDENT_DELETE_FINAL_PROOF_REQUIRED")
-			}
-			return finish(state.RecoveryApproval, "DELETE_TERMINAL_ABSENCE_NOT_PROVED")
-		}
-		view, p := finish(state.RecoverySettle, "ORIGINAL_TERMINAL_POSTSTATE_VERIFIED")
-		p.UUID, p.NativeID, p.Fingerprint = t.UUID, t.NativeID, obs.Fingerprint
-		return view, p
-	}
+
 	box, etag, e := s.Native.GetExactBox(ctx, t.Name, t.UUID)
 	if e != nil || box.UUID != t.UUID || box.Project != s.Layer {
 		return finish(state.RecoveryBlocked, "EXACT_NATIVE_UUID_UNVERIFIED")
@@ -348,7 +359,7 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 			return finish(state.RecoveryApproval, "FILE_CONTENT_MATCHES_CAUSALITY_UNPROVED")
 		}
 		return finish(state.RecoveryApproval, "FILE_ORIGINAL_EFFECT_UNPROVED")
-	case "box_exec", "box_start", "box_stop", "box_update":
+	case "box_exec", "box_start", "box_restart", "box_stop", "box_update":
 	default:
 		return finish(state.RecoveryBlocked, "DOMAIN_RECOVERY_UNSUPPORTED")
 	}
@@ -393,11 +404,38 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 	if e != nil || box.UUID != t.UUID || box.Project != s.Layer {
 		return finish(state.RecoveryBlocked, "EXACT_NATIVE_UUID_UNVERIFIED")
 	}
+	switch t.LifecyclePinStatus {
+	case "MISSING":
+		return finish(state.RecoveryBlocked, "LIFECYCLE_STATIC_LEDGER_MISSING")
+	case "CONFLICT":
+		return finish(state.RecoveryBlocked, "LIFECYCLE_STATIC_LEDGER_MISMATCH")
+	case "PINNED":
+		n, ok := s.Native.(interface {
+			VerifyPinnedDeleteNIC(context.Context, string, string, string, string, string, string, string) error
+		})
+		if !ok {
+			return finish(state.RecoveryBlocked, "LIFECYCLE_STATIC_OBSERVER_UNAVAILABLE")
+		}
+		pin := t.LifecycleBinding
+		if e = n.VerifyPinnedDeleteNIC(ctx, t.Name, t.UUID, pin.Bridge, pin.ACL, pin.MAC, pin.IPv4, pin.IPv6); e != nil {
+			if errors.Is(e, native.ErrUnsafeNetwork) {
+				return finish(state.RecoveryBlocked, "NATIVE_PINNED_NIC_DRIFT")
+			}
+			return finish(state.RecoveryBlocked, "NATIVE_PINNED_NIC_UNVERIFIED")
+		}
+		again, tag, err := s.Native.GetExactBox(ctx, t.Name, t.UUID)
+		if err != nil || tag == "" || etag != tag || again.UUID != box.UUID || again.Project != box.Project || again.NativeState != box.NativeState {
+			return finish(state.RecoveryBlocked, "LIFECYCLE_NATIVE_POSTSTATE_CHANGED")
+		}
+	}
 	if e = s.Native.CheckExactPrivateNIC(ctx, t.Name, t.UUID); e != nil {
 		return finish(state.RecoveryBlocked, "PRIVATE_NIC_UNVERIFIED")
 	}
 	switch t.Action {
-	case "box_start":
+	case "box_start", "box_restart":
+		if t.Action == "box_restart" && !native.VerifiedRestartOperation(op, t.NativeID, t.Layer, t.Name) {
+			return finish(state.RecoveryApproval, "POWER_POSTSTATE_UNVERIFIED")
+		}
 		if box.NativeState != "Running" {
 			return finish(state.RecoveryApproval, "POWER_POSTSTATE_UNVERIFIED")
 		}
@@ -416,6 +454,11 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 	}
 	view, p := finish(state.RecoverySettle, "ORIGINAL_TERMINAL_POSTSTATE_VERIFIED")
 	p.NativeID, p.UUID, p.Fingerprint = t.NativeID, t.UUID, fingerprint(t.ID, t.NativeID, t.UUID, etag, box.NativeState)
+	if t.LifecyclePinStatus == "PINNED" {
+		p.LifecycleBinding = t.LifecycleBinding
+		pin := p.LifecycleBinding
+		p.Fingerprint = fingerprint(p.Fingerprint, pin.Bridge, pin.ACL, pin.MAC, pin.IPv4, pin.IPv6)
+	}
 	return view, p
 }
 

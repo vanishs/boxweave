@@ -14,32 +14,43 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
+	"syscall"
 )
 
 type Plan struct {
-	User           string
-	StateDir       string
-	BinaryPath     string
-	UnitPath       string
-	SourceBinary   string
-	Project        string
-	Socket         string
-	Version        string
-	ExpectedDigest string
+	User                 string
+	StateDir             string
+	BinaryPath           string
+	UnitPath             string
+	SourceBinary         string
+	Project              string
+	Socket               string
+	Version              string
+	ExpectedDigest       string
+	RetirementTarget     *NativePrepareTarget
+	RetirementReviewSHA  string
+	ScopedFreshReviewSHA string
 }
 type Manifest struct {
-	Schema          int    `json:"schema"`
-	Version         string `json:"version"`
-	BuildCommit     string `json:"build_commit,omitempty"`
-	BinarySHA256    string `json:"binary_sha256"`
-	UnitSHA256      string `json:"unit_sha256"`
-	ServiceActive   bool   `json:"service_active"`
-	BinaryPath      string `json:"binary_path"`
-	StateDir        string `json:"state_dir"`
-	ServiceUser     string `json:"service_user"`
-	Project         string `json:"native_project"`
-	Socket          string `json:"native_socket"`
-	RestartRequired bool   `json:"restart_required"`
+	ScopedPeerMode            string `json:"scoped_peer_mode,omitempty"`
+	ForwardBaseline           string `json:"forward_baseline,omitempty"`
+	Schema                    int    `json:"schema"`
+	Version                   string `json:"version"`
+	BuildCommit               string `json:"build_commit,omitempty"`
+	BinarySHA256              string `json:"binary_sha256"`
+	UnitSHA256                string `json:"unit_sha256"`
+	ServiceActive             bool   `json:"service_active"`
+	BinaryPath                string `json:"binary_path"`
+	StateDir                  string `json:"state_dir"`
+	ServiceUser               string `json:"service_user"`
+	Project                   string `json:"native_project"`
+	Socket                    string `json:"native_socket"`
+	RestartRequired           bool   `json:"restart_required"`
+	RetirementUnitSHA256      string `json:"retirement_unit_sha256,omitempty"`
+	RetirementBridge          string `json:"retirement_bridge,omitempty"`
+	RetirementACL             string `json:"retirement_acl,omitempty"`
+	RetirementNativeReviewSHA string `json:"retirement_native_review_sha256,omitempty"`
 }
 
 const manifestSchema = 2
@@ -184,6 +195,15 @@ func Status(p Plan) (Manifest, error) {
 			return m, errors.New("installed executable version/commit mismatch")
 		}
 	}
+	if _, err = controllerProtectionArtifact(); err != nil {
+		return m, err
+	}
+	if err = verifyInstalledRetirementUnit(m); err != nil {
+		return m, err
+	}
+	if err = verifyScopedInstalled(m); err != nil {
+		return m, err
+	}
 	m.ServiceActive = serviceActive() == nil
 	return m, nil
 }
@@ -192,10 +212,14 @@ func Status(p Plan) (Manifest, error) {
 // unit byte-for-byte, including legacy absence of this opt-in. An operator
 // drop-in may narrow the effective startup policy. Manual serve stays local.
 func unit(p Plan) string {
-	return "[Unit]\nDescription=BoxWeave v1 local MCP controller\nAfter=network.target incus.service\n\n[Service]\n" +
+	header := "[Unit]\nDescription=BoxWeave v1 local MCP controller\nAfter=network.target incus.service\n"
+	// Keep read/recovery available when the privileged helper refuses an effect.
+	header += "Wants=" + scopedLifecycleUnitName + "\nAfter=" + scopedLifecycleUnitName + "\n"
+	scopedFlag := " -scoped-peer-fresh"
+	return header + "\n[Service]\n" +
 		"Type=simple\nUser=" + p.User + "\nUMask=0077\n" +
 		"Environment=BOXWEAVE_FORWARD_EXTERNAL_ALLOW=all\n" +
-		"ExecStart=" + p.BinaryPath + " serve -db " + p.StateDir + "/ledger.sqlite -incus-socket " + p.Socket + " -project " + p.Project + " -listen 127.0.0.1:18650\n" +
+		"ExecStart=" + p.BinaryPath + " serve -db " + p.StateDir + "/ledger.sqlite -incus-socket " + p.Socket + " -project " + p.Project + " -listen 127.0.0.1:18650" + scopedFlag + "\n" +
 		"Restart=on-failure\nRestartSec=5s\nNoNewPrivileges=true\nPrivateTmp=true\nProtectHome=true\nProtectSystem=strict\nReadWritePaths=" + p.StateDir + "\n" +
 		"CapabilityBoundingSet=\nAmbientCapabilities=\n\n[Install]\nWantedBy=multi-user.target\n"
 }
@@ -229,10 +253,23 @@ func atomicWrite(path string, data []byte, mode os.FileMode) error {
 // host-specific preflight. It does NOT enable/restart systemd or modify Incus.
 // A different existing install must use a separately approved upgrade path.
 func Stage(p Plan, approve bool) (Manifest, error) {
+	return stageWithControllerUnit(p, approve, atomicWrite)
+}
+
+func stageWithControllerUnit(p Plan, approve bool, writeUnit func(string, []byte, os.FileMode) error) (Manifest, error) {
+	return stageWithWriters(p, approve, writeUnit, atomicWrite)
+}
+func stageWithWriters(p Plan, approve bool, writeUnit, writeManifestFile func(string, []byte, os.FileMode) error, beforeLocal ...func() error) (Manifest, error) {
 	if !approve || os.Geteuid() != 0 {
 		return Manifest{}, errors.New("local root approval required")
 	}
 	if err := safe(p); err != nil {
+		return Manifest{}, err
+	}
+	if !validRetirementReviewSHA(p.ScopedFreshReviewSHA) || p.RetirementTarget != nil || p.RetirementReviewSHA != "" {
+		return Manifest{}, errors.New("exact scoped fresh review required; legacy installation unsupported")
+	}
+	if err := scopedFreshEffectiveAbsent(); err != nil {
 		return Manifest{}, err
 	}
 	uid, gid, err := ServiceIdentity(p)
@@ -262,31 +299,40 @@ func Stage(p Plan, approve bool) (Manifest, error) {
 	if h != p.ExpectedDigest {
 		return Manifest{}, errors.New("source digest differs from operator reviewed digest")
 	}
-	build, err := verifiedSourceBuild(p, p.SourceBinary)
+	candidate, err := forwardCandidate(p)
 	if err != nil {
 		return Manifest{}, err
 	}
-	if _, err = os.Lstat(p.UnitPath); err == nil {
-		old, e := Status(p)
-		if e != nil {
-			return Manifest{}, fmt.Errorf("existing unit/install not owned or unchanged: %w", e)
+	build := candidate.Build
+	for _, path := range []string{p.UnitPath, p.BinaryPath, p.StateDir} {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			return Manifest{}, fmt.Errorf("fresh install requires absent target: %s", path)
 		}
-		if old.BinarySHA256 != h {
-			return Manifest{}, errors.New("different binary: explicit inspected upgrade required")
+	}
+	if build.ForwardBaseline == ForwardBaseline && build.StateSchema == ForwardStateSchema {
+		if err = ensureForwardGate(); err != nil {
+			return Manifest{}, err
 		}
-		return old, nil
-	} else if !errors.Is(err, os.ErrNotExist) {
+	}
+	digestUnit := sha256.Sum256([]byte(unit(p)))
+	m := Manifest{Schema: manifestSchema, Version: build.Version, BuildCommit: build.Commit, BinarySHA256: h, UnitSHA256: hex.EncodeToString(digestUnit[:]), BinaryPath: p.BinaryPath, StateDir: p.StateDir, ServiceUser: p.User, Project: p.Project, Socket: p.Socket, RestartRequired: true}
+	m.ScopedPeerMode = nativePeerFreshMode
+	if build.ForwardBaseline == ForwardBaseline && build.StateSchema == ForwardStateSchema {
+		m.ForwardBaseline = ForwardBaseline
+	}
+	src, _, err := diagnosticReadFile(p.SourceBinary, 0, false, 128<<20)
+	if err != nil || diagnosticHash(src) != h {
+		return Manifest{}, errors.New("approved source bytes changed or unverified")
+	}
+	if err = scopedFreshPrepare(p, m, build); err != nil {
 		return Manifest{}, err
 	}
-	if _, err = os.Lstat(p.BinaryPath); err == nil {
-		return Manifest{}, errors.New("target binary exists but is not a verified BoxWeave install")
-	}
-	if _, e := os.Lstat(p.StateDir); e == nil {
-		return Manifest{}, errors.New("existing state directory not governed by a verified manifest; refuse adoption")
-	} else if !errors.Is(e, os.ErrNotExist) {
-		return Manifest{}, e
-	}
 	fmt.Fprintln(os.Stderr, "Fresh install: external Forward policy defaults to all; explicit external binds may expose public interfaces. Default bind is loopback; native Project authorization is unchanged.")
+	if len(beforeLocal) == 1 {
+		if err = beforeLocal[0](); err != nil {
+			return m, err
+		}
+	}
 	if err = os.MkdirAll(p.StateDir, 0700); err != nil {
 		return Manifest{}, err
 	}
@@ -296,29 +342,100 @@ func Stage(p Plan, approve bool) (Manifest, error) {
 	if err = os.Chown(p.StateDir, uid, gid); err != nil {
 		return Manifest{}, err
 	}
-	src, err := os.ReadFile(p.SourceBinary)
-	if err != nil {
-		return Manifest{}, err
-	}
 	if err = atomicWrite(p.BinaryPath, src, 0755); err != nil {
 		return Manifest{}, err
 	}
-	digestUnit := sha256.Sum256([]byte(unit(p)))
-	m := Manifest{Schema: manifestSchema, Version: build.Version, BuildCommit: build.Commit, BinarySHA256: h, UnitSHA256: hex.EncodeToString(digestUnit[:]), BinaryPath: p.BinaryPath, StateDir: p.StateDir, ServiceUser: p.User, Project: p.Project, Socket: p.Socket, RestartRequired: true}
+	if err = scopedStageUnits(); err != nil {
+		return m, err
+	}
 	b, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return m, err
 	}
-	if err = atomicWrite(manifestPath(p), b, 0600); err != nil {
+	if err = writeManifestFile(manifestPath(p), b, 0600); err != nil {
 		return m, err
 	}
 	if err = os.Chown(manifestPath(p), uid, gid); err != nil {
 		return m, err
 	}
-	if err = atomicWrite(p.UnitPath, []byte(unit(p)), 0644); err != nil {
+	if err = writeUnit(p.UnitPath, []byte(unit(p)), 0644); err != nil {
 		return m, err
 	}
 	// systemctl daemon-reload/enable/start and effective native verification are
 	// separate explicit local actions. A staged unit is NOT installed acceptance.
 	return m, nil
+}
+
+func validRetirementReviewSHA(s string) bool {
+	return len(s) == 64 && strings.Trim(s, "0123456789abcdef") == ""
+}
+func verifyInstalledRetirementUnit(m Manifest) error {
+	if m.RetirementUnitSHA256 == "" {
+		if m.RetirementBridge != "" || m.RetirementACL != "" || m.RetirementNativeReviewSHA != "" {
+			return errors.New("incomplete retirement installer identity")
+		}
+		return nil
+	}
+	if !validRetirementReviewSHA(m.RetirementUnitSHA256) || m.RetirementBridge == "" || m.RetirementACL == "" || !validRetirementReviewSHA(m.RetirementNativeReviewSHA) {
+		return errors.New("invalid retirement installer identity")
+	}
+	st, e := os.Lstat(nativeRetirementUnitPath)
+	if e != nil {
+		return e
+	}
+	owner, ok := st.Sys().(*syscall.Stat_t)
+	if !ok || owner.Uid != 0 || !st.Mode().IsRegular() || st.Mode().Perm()&0022 != 0 || owner.Nlink != 1 {
+		return errors.New("untrusted retirement installer unit")
+	}
+	h, e := sha(nativeRetirementUnitPath)
+	if e != nil || h != m.RetirementUnitSHA256 {
+		return errors.New("retirement unit digest mismatch")
+	}
+	// This is an independently generated fixed-scope unit, not trust in a
+	// service-account writable manifest alone.
+	body, e := NativePeerRootUnitText(NativePeerRootScope{DBPath: nativePeerRootInstalledDB, Project: m.Project, Bridge: m.RetirementBridge, ACL: m.RetirementACL, Approved: true, RetirementReview: true, RetirementCompact: true})
+	if e != nil {
+		return e
+	}
+	expected := sha256.Sum256([]byte(body))
+	if hex.EncodeToString(expected[:]) != h {
+		return errors.New("retirement unit differs from fixed installer scope")
+	}
+	return nil
+}
+
+func verifyRetirementNativePrepared(m Manifest) error {
+	if m.RetirementUnitSHA256 == "" {
+		return nil
+	}
+	st, e := os.Lstat(nativePrepareJournalPath)
+	if e != nil {
+		return e
+	}
+	own, ok := st.Sys().(*syscall.Stat_t)
+	if !ok || own.Uid != 0 || own.Nlink != 1 || !st.Mode().IsRegular() || st.Mode().Perm() != 0600 {
+		return errors.New("untrusted root native prepare record")
+	}
+	r, e := NativePrepareStatus()
+	if e != nil {
+		return e
+	}
+	if r.Status != "APPLIED" || r.Plan.Target.Project != m.Project || r.Plan.Target.Network != m.RetirementBridge || r.Plan.Target.ACL != m.RetirementACL || r.Plan.ReviewSHA256 != m.RetirementNativeReviewSHA || nativePrepareDigest(r.Plan) != r.Plan.ReviewSHA256 {
+		return errors.New("retirement verifier requires exact APPLIED native preparation")
+	}
+	return nil
+}
+
+func verifyRetirementExecutables() error {
+	for _, path := range []string{"/usr/sbin/ip", "/usr/sbin/bridge", "/usr/sbin/nft", "/usr/sbin/conntrack"} {
+		st, e := os.Stat(path)
+		if e != nil {
+			return fmt.Errorf("required retirement reader unavailable: %s", path)
+		}
+		own, ok := st.Sys().(*syscall.Stat_t)
+		if !ok || own.Uid != 0 || !st.Mode().IsRegular() || st.Mode().Perm()&0022 != 0 || st.Mode().Perm()&0111 == 0 {
+			return fmt.Errorf("untrusted retirement reader: %s", path)
+		}
+	}
+	return nil
 }

@@ -21,6 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Determine documentation-only vs full candidate
@@ -44,16 +45,37 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
       - name: Source validation and external distribution negative tests
+        env:
+          EXACT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
+          test "$(git rev-parse HEAD)" = "$EXACT_HEAD"
+          echo "H5_DISTRIBUTION_SOURCE=$EXACT_HEAD"
           make verify
+          # The S2 native verifier is build-tagged 'ignore', so go test ./...
+          # does not compile it. Catch future verifier/API drift before RC.
+          CGO_ENABLED=1 go build -trimpath -o "$RUNNER_TEMP/s2-unknown-create-bind-probe" ./scripts/s2_unknown_create_binding_probe.go
+          CGO_ENABLED=1 go build -trimpath -o "$RUNNER_TEMP/s2-bound-create-finalization-probe" ./scripts/s2_p1_bound_create_receipt_fault_probe.go
+          # A prior S2 native release was blocked by a stale shell PASS label
+          # even though its isolated Go verifier completed. Check the contract.
+          python3 - <<'PY_S2_MARKERS'
+          import pathlib, re
+          shell = pathlib.Path("scripts/s2_p1_bound_create_receipt_fault.sh").read_text()
+          probe = pathlib.Path("scripts/s2_p1_bound_create_receipt_fault_probe.go").read_text()
+          markers = re.findall(r"grep -Fqx (S4_A_[A-Z0-9_]+)=PASS", shell)
+          assert len(markers) >= 3, markers
+          assert all(f'"{marker}=PASS"' in probe for marker in markers), markers
+          PY_S2_MARKERS
+          sh -n scripts/s2_p1_bound_create_receipt_fault.sh
           sh -n install.sh
           python3 -m unittest -v scripts/test_v1_release_manifest.py
+          python3 scripts/test_ci_candidate_build.py
       - name: Do not treat a source VERSION as a published release
         run: |
           test -f VERSION
@@ -77,6 +99,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
@@ -85,9 +108,11 @@ jobs:
       - name: Verify native target, source version, CGO and build exact candidate
         shell: bash
         env:
+          EXACT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
           GOARCH_EXPECTED: ${{ matrix.goarch }}
         run: |
           set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXACT_HEAD"
           test "$(go env GOARCH)" = "$GOARCH_EXPECTED"
           test "$(go env CGO_ENABLED)" = 1
           base_version=$(cat VERSION)
@@ -104,28 +129,7 @@ jobs:
           fi
           mkdir -p release-assets
           name="boxweave-v$version-linux-$GOARCH_EXPECTED"
-          CGO_ENABLED=1 go build -trimpath -buildvcs=false \
-            -ldflags "-X main.version=$version -X main.commit=$GITHUB_SHA -buildid=" \
-            -o "release-assets/$name" ./cmd/boxweave
-          python3 - "$version" "$GITHUB_SHA" "release-assets/$name" <<'PY'
-          import json, subprocess, sys
-          actual = json.loads(subprocess.check_output([sys.argv[3], 'build-info']))
-          assert actual == {'version': sys.argv[1], 'commit': sys.argv[2]}, actual
-          PY
-          # Execute the actual native CGO/SQLite binary on each architecture.
-          # SQLite deliberately requires a private (0700), real parent.
-          # The runner-provided $RUNNER_TEMP may not meet that security policy.
-          db_parent="$(mktemp -d "$RUNNER_TEMP/v1-cgo-sqlite.XXXXXXXX")"
-          chmod 0700 "$db_parent"
-          trap 'rm -rf -- "$db_parent"' EXIT
-          tmp_db="$db_parent/ledger.sqlite"
-          "release-assets/$name" status -db "$tmp_db" -project no-project \
-            -incus-socket /unavailable-incus > "$db_parent/status.json"
-          python3 - "$db_parent/status.json" <<'PY'
-          import json, sys
-          state = json.load(open(sys.argv[1], encoding="utf-8"))
-          assert state["ready"] is False, "unexpected native host readiness in isolated CI"
-          PY
+          python3 scripts/ci_candidate_build.py "$version" "$EXACT_HEAD" "$GOARCH_EXPECTED" "release-assets/$name"
           go test -count=1 ./...
           sha256sum "release-assets/$name"
       - uses: actions/upload-artifact@v4
@@ -137,38 +141,51 @@ jobs:
 
   native-s2-gate:
     name: v1-prerelease-native-S2-isolated-runner
-    # Each job receives a fresh GitHub-hosted VM. S2 installs Incus,
-    # so S2.5's foreign-native-state guard must never run on S2's runner.
+    # N2's independent fresh installed Scoped jobs run in the dedicated
+    # workflow on this exact RC push. S2.5 remains a separate real native VM.
+    # The consumer needs the actual candidate manifest and nested evidence.
+    needs: [native-s25-gate, candidate]
+    outputs:
+      native_manifest_sha256: ${{ steps.crosswalk.outputs.manifest_sha256 }}
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/v1.')
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
       contents: read
+      actions: read
     env:
       RUNNER_ENVIRONMENT: github-hosted
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/download-artifact@v4
         with:
-          go-version-file: go.mod
-          cache: true
-      - name: Require the exact protected v1 HEAD before touching a disposable VM
+          name: v1-release-candidate-manifest
+          path: release-assets
+      - name: Require the exact protected v1 HEAD and release candidate
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$GITHUB_REF" =~ ^refs/heads/release/v1\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*$ ]]
+          python3 scripts/pr191_s2_ci_gate.py --release-version
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/v1" --jq .object.sha)" = "$GITHUB_SHA"
-      - name: Real S2 native regression
+          (cd release-assets && sha256sum -c SHA256SUMS)
+      - name: Exact installed Scoped S2 original CI provenance and RC asset identity
+        id: crosswalk
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          sh scripts/accept_s2_native.sh | tee "$RUNNER_TEMP/native-s2-gate.log"
-          grep -Fxq 'S2_NATIVE_SDK_MCP_BLACKBOX_REAL_INCUS=PASS' "$RUNNER_TEMP/native-s2-gate.log"
+          python3 scripts/test_pr191_s2_witness_map.py
+          python3 scripts/test_pr191_s2_ci_gate.py
+          python3 scripts/pr191_s2_ci_gate.py --release release-assets | tee "$RUNNER_TEMP/native-s2-gate.log"
+          grep -Fxq P2_R4_SCOPED_RELEASE_S2_EXACT_CI_CROSSWALK=PASS "$RUNNER_TEMP/native-s2-gate.log"
+          echo "manifest_sha256=$(sha256sum release-assets/SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
   native-s25-gate:
     name: v1-prerelease-nested-S2.5-isolated-runner
@@ -196,15 +213,28 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$GITHUB_REF" =~ ^refs/heads/release/v1\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*$ ]]
+          python3 scripts/pr191_s2_ci_gate.py --release-version
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/v1" --jq .object.sha)" = "$GITHUB_SHA"
       - name: Real nested independent Agent/Incus verifier
         shell: bash
+        env:
+          P1B_S25_SCOPED: '1'
+          P1B_S25_EXACT_HEAD: ${{ github.sha }}
         run: |
           set -euo pipefail
-          sh scripts/s25_bridgehead_lab.sh | tee "$RUNNER_TEMP/native-s25-gate.log"
-          grep -Fxq 'S25_TARGETED_MCP_DUAL_AGENT_RECOVERY_VERIFIER=PASS' "$RUNNER_TEMP/native-s25-gate.log"
-          grep -Fxq 'S25_SIMWAN6_BOTH_LAYER_RAW_PACKET_AND_NATIVE_EVIDENCE_ARCHIVED=PASS' "$RUNNER_TEMP/native-s25-gate.log"
+          sh -n scripts/pr191_s25_evidence_check.sh
+          python3 scripts/test_pr191_s25_evidence_check.py
+          python3 scripts/test_pr191_s2_witness_map.py
+          sh scripts/s25_bridgehead_lab.sh 2>&1 | tee "$RUNNER_TEMP/native-s25-gate.log"
+          sh scripts/pr191_s25_evidence_check.sh "$RUNNER_TEMP/native-s25-gate.log" "$P1B_S25_EXACT_HEAD"
+          python3 scripts/pr191_s2_witness_map.py --log "$RUNNER_TEMP/native-s25-gate.log" --source "$P1B_S25_EXACT_HEAD" --lane s25 --ci-receipt "$RUNNER_TEMP/pr191-s25-lane.json"
+      - name: Retain sanitized lane locator
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr191-s2-s25-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pr191-s25-lane.json
+          retention-days: 7
+          if-no-files-found: error
 
   candidate:
     name: v1-exact-source-two-arch-manifest
@@ -216,6 +246,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
@@ -225,9 +256,10 @@ jobs:
       - name: Make and self-verify exact candidate manifest
         shell: bash
         env:
-          EVENT_TAG: ${{ inputs.release_tag }}
+          EXACT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXACT_HEAD"
           tag=""
           if [[ "$GITHUB_REF" == refs/heads/release/* ]]; then
             tag="${GITHUB_REF#refs/heads/release/}"
@@ -236,7 +268,7 @@ jobs:
           # A branch CI artifact is always a candidate, not a published release.
           # When publishing, exact tag must have been stamped in both binaries.
           python3 scripts/v1_release_manifest.py --directory release-assets \
-            --tag "$tag" --source "$GITHUB_SHA" --installer install.sh
+            --tag "$tag" --source "$EXACT_HEAD" --installer install.sh
           (cd release-assets && sha256sum -c SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
@@ -263,6 +295,7 @@ jobs:
       - name: Exact v1 HEAD, release branch, tag and immutable asset-set protection; publish prerelease only
         env:
           GH_TOKEN: ${{ github.token }}
+          EXPECTED_NATIVE_MANIFEST_SHA256: ${{ needs.native-s2-gate.outputs.native_manifest_sha256 }}
         shell: bash
         run: |
           set -euo pipefail
@@ -276,6 +309,8 @@ jobs:
           assert m['tag'] == sys.argv[1] and m['source'] == sys.argv[2]
           PY
           (cd release-assets && sha256sum -c SHA256SUMS)
+          [[ "$EXPECTED_NATIVE_MANIFEST_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          test "$(sha256sum release-assets/SHA256SUMS | cut -d' ' -f1)" = "$EXPECTED_NATIVE_MANIFEST_SHA256"
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$INPUT_TAG" >/dev/null 2>&1; then
             test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$INPUT_TAG" --jq .object.sha)" = "$GITHUB_SHA"
             if gh release view "$INPUT_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then

@@ -5,10 +5,15 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import uuid
 from pathlib import Path
 
 from mcp_testkit import (LoopbackMCP, MCPError, ProbeReport,
                          token_from_env, token_from_file)
+
+
+from mcp_suite import Journal, read_json, run, validate
+from mcp_suite_batch import inspect_journal, observe_journal, run_many, select_cases
 
 
 def cli_parser() -> argparse.ArgumentParser:
@@ -33,6 +38,27 @@ def cli_parser() -> argparse.ArgumentParser:
     p = subs.add_parser("recover", help="read-only bounded original/UNKNOWN recovery by work_ref")
     p.add_argument("--work-ref", required=True)
     p.add_argument("--max-items", type=int, default=100)
+    p = subs.add_parser("validate", help="validate a scenario without connecting")
+    p.add_argument("scenario", type=Path)
+    p = subs.add_parser("run", help="run a single optional scenario")
+    p.add_argument("scenario", type=Path)
+    p.add_argument("--inputs", type=Path, help="JSON object with declared fixture inputs")
+    p.add_argument("--run-id", default=None, help="unique run identity; do not reuse after an uncertain effect")
+    p.add_argument("--journal", type=Path, required=True, help="new private append-only evidence file")
+    p = subs.add_parser("list", help="list selected manifest cases without connecting")
+    p.add_argument("manifest", type=Path)
+    p.add_argument("--case", action="append", default=[])
+    p.add_argument("--tag", action="append", default=[])
+    p = subs.add_parser("run-many", help="run selected cases sequentially")
+    p.add_argument("manifest", type=Path)
+    p.add_argument("--case", action="append", default=[])
+    p.add_argument("--tag", action="append", default=[])
+    p.add_argument("--inputs", type=Path, required=True)
+    p.add_argument("--output-dir", type=Path, required=True)
+    p.add_argument("--batch-id")
+    p = subs.add_parser("recover-journal", help="inspect journal; optional live read-only observation")
+    p.add_argument("journal", type=Path)
+    p.add_argument("--observe", action="store_true")
     return ap
 
 
@@ -44,8 +70,61 @@ def main(argv: list[str] | None = None) -> int:
     if args.ack_disposable and not args.allow_mutations:
         print("ERROR: --ack-disposable is meaningful only with --allow-mutations", file=sys.stderr)
         return 2
+    if args.action == "validate":
+        try:
+            suite = validate(read_json(args.scenario))
+            print(json.dumps({"id": suite["id"], "steps": len(suite["steps"]), "valid": True}))
+            return 0
+        except (ValueError, KeyError, TypeError, OSError):
+            print("ERROR: invalid scenario (details omitted)", file=sys.stderr)
+            return 2
+    if args.action in ("list", "recover-journal") and args.allow_mutations:
+        print("ERROR: selected action is read-only", file=sys.stderr)
+        return 2
+    if args.action == "list" or (args.action == "recover-journal" and not args.observe):
+        try:
+            if args.action == "list":
+                cases = select_cases(args.manifest, case_ids=args.case, tags=args.tag)
+                result = [{"id": c["id"], "tags": c.get("tags", []), "inputs": c.get("inputs", []),
+                           "steps": len(c["steps"])} for c in cases]
+            else:
+                result = inspect_journal(args.journal)
+            print(json.dumps(result, indent=2, sort_keys=True))
+            return 0
+        except (ValueError, KeyError, TypeError, OSError):
+            print("ERROR: invalid manifest or journal", file=sys.stderr)
+            return 2
     report = ProbeReport("boxweave-python-loopback-" + args.action)
     try:
+        if args.action in ("run-many", "recover-journal"):
+            if args.action == "run-many":
+                cases = select_cases(args.manifest, case_ids=args.case, tags=args.tag)
+                inputs = read_json(args.inputs)
+            token = token_from_file(args.token_file) if args.token_file else token_from_env(args.token_env)
+            with LoopbackMCP(args.url, token=token, timeout=args.timeout,
+                             allow_mutations=args.allow_mutations) as mcp:
+                if args.action == "run-many":
+                    result = run_many(cases, mcp, inputs=inputs, output_dir=args.output_dir,
+                                      batch_id=args.batch_id)
+                else:
+                    result = observe_journal(args.journal, mcp)
+            print(json.dumps(result, indent=2, sort_keys=True))
+            return 0 if args.action == "recover-journal" or result["verdict"] == "PASS" else 1
+        if args.action == "run":
+            suite = validate(read_json(args.scenario))
+            inputs = read_json(args.inputs) if args.inputs else {}
+            with Journal(args.journal) as journal:
+                token = token_from_file(args.token_file) if args.token_file else token_from_env(args.token_env)
+                with LoopbackMCP(args.url, token=token, timeout=args.timeout,
+                                 allow_mutations=args.allow_mutations) as mcp:
+                    result = run(suite, mcp, inputs=inputs, run_id=args.run_id or uuid.uuid4().hex,
+                                 journal=journal)
+                if args.report:
+                    with args.report.open("x", encoding="utf-8") as out:
+                        json.dump(result, out, indent=2, sort_keys=True)
+                        out.write("\n")
+                print(json.dumps(result, indent=2, sort_keys=True))
+                return 0 if result["verdict"] == "PASS" else 1
         token = token_from_file(args.token_file) if args.token_file else token_from_env(args.token_env)
         with LoopbackMCP(args.url, token=token, timeout=args.timeout,
                          allow_mutations=args.allow_mutations) as mcp:
@@ -93,9 +172,9 @@ def main(argv: list[str] | None = None) -> int:
             report.write(args.report)
         print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
         return 0
-    except (MCPError, ValueError, KeyError, OSError, json.JSONDecodeError, AssertionError) as exc:
+    except (MCPError, ValueError, KeyError, TypeError, OSError, json.JSONDecodeError, AssertionError) as exc:
         # CLI never echoes exception text from server or raw credential.
-        if args.report:
+        if args.report and args.action not in ("run", "run-many", "recover-journal"):
             try:
                 report.write(args.report)
             except OSError:

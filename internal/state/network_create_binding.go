@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"database/sql"
+	"github.com/vanishs/boxweave/internal/peerscope"
 	"time"
 )
 
@@ -59,23 +60,18 @@ func (s *Store) StageCreateBinding(ctx context.Context, id, project, name string
 	if n != 0 {
 		return false, ErrState
 	}
-	if err = tx.QueryRowContext(ctx, `SELECT
-  (SELECT COUNT(*) FROM network_address_fences WHERE bridge=? AND ((family='ipv4' AND address=?) OR (family='ipv6' AND address=?) OR (project!=? AND state!='RELEASED')))+
-  (SELECT COUNT(*) FROM network_bindings WHERE bridge=? AND (mac=? OR ipv4=? OR ipv6=? OR (project!=? AND state!='RELEASED')))`, b.Bridge, b.IPv4, b.IPv6, project, b.Bridge, b.MAC, b.IPv4, b.IPv6, project).Scan(&n); err != nil {
+	schema, e := scopedCreateIntentSchema(ctx, tx, id)
+	if e != nil {
+		return false, e
+	}
+	if schema != 2 || b.ACL != peerscope.QuarantineACL {
+		return false, ErrResourceLocked
+	}
+	clear, err := scopedCreateBindingAvailableTx(ctx, tx, project, b)
+	if err != nil || !clear {
 		return false, err
 	}
-	if n != 0 {
-		return false, nil
-	}
 	keys := b.reservationKeys()
-	for _, key := range keys[:3] {
-		if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM operation_resource_claims WHERE resource_key=?", key).Scan(&n); err != nil {
-			return false, err
-		}
-		if n != 0 {
-			return false, nil
-		}
-	}
 	for _, key := range keys {
 		if _, err = tx.ExecContext(ctx, "INSERT INTO operation_resource_claims(operation_id,layer,resource_key) VALUES(?,?,?)", id, project, key); err != nil {
 			return false, err
@@ -106,12 +102,15 @@ func requireCreateBindingReservation(ctx context.Context, tx *sql.Tx, id, projec
 }
 
 // insertVerifiedCreateBinding is part of the atomic original Create
-// finalization. All inserts are exclusive, never upserts; even RELEASED
-// address fences are not reassigned. Any failure rolls back ownership and
+// finalization. All inserts are exclusive, never upserts. Only independently archived
+// historical IPv4 claims may be reused; RELEASED fences alone never are. Any failure rolls back ownership and
 // terminal success together. The worker preserves UNKNOWN on uncertainty.
 func insertVerifiedCreateBinding(ctx context.Context, tx *sql.Tx, opID, project, uuid string, b VerifiedCreateBinding, now int64) error {
 	if !b.valid() || !auditName(project) || project == "default" || uuid == "" {
 		return ErrInvalid
+	}
+	if reserved, err := discardedCreateUUIDReserved(ctx, tx, uuid); err != nil || reserved {
+		return ErrResourceLocked
 	}
 	if err := requireCreateBindingReservation(ctx, tx, opID, project, b); err != nil {
 		return err

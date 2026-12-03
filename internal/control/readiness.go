@@ -150,7 +150,36 @@ func (s *Service) runReadiness(rec state.Receipt, box state.OwnedBox, intent sta
 			sample = state.NewReadinessSample(intent)
 			reason = "READINESS_OBSERVATION_UNAVAILABLE"
 		}
-		if e == nil && readinessConditions(sample, obs, exec) {
+		if e == nil && !exec && readinessConditions(sample, obs, false) {
+			// A read-only readiness sample is not native work. Repeat exact
+			// observation, then commit with transactional ownership/auth and
+			// relevant conflict checks; never enter a dispatch phase.
+			confirmed, before, checkErr := s.observeReady(ctx, box, intent)
+			sample = confirmed
+			if errors.Is(checkErr, state.ErrNotFound) || errors.Is(checkErr, native.ErrNotOwned) {
+				_ = save("OBSERVING", "FAILED", "EXACT_BOX_IDENTITY_LOST")
+				return
+			}
+			if checkErr != nil || !readinessConditions(confirmed, before, false) {
+				reason = "READINESS_CHANGED_BEFORE_FINAL_OBSERVATION"
+			} else {
+				finalErr := save("OBSERVING", "SUCCEEDED", "")
+				if finalErr == nil {
+					return
+				}
+				if !errors.Is(finalErr, state.ErrResourceLocked) {
+					_ = save("OBSERVING", "FAILED", "READINESS_FENCE_OR_AUTH_UNAVAILABLE")
+					return
+				}
+				reason = "READINESS_WAITING_FOR_NATIVE_FENCE"
+				var blocker state.AdmissionBlock
+				if errors.As(finalErr, &blocker) {
+					sample.BlockingOperationID = blocker.OriginalID
+					sample.BlockingOperationState = blocker.State
+				}
+			}
+		}
+		if e == nil && exec && readinessConditions(sample, obs, true) {
 			// Ordinary lifecycle tools can run during OBSERVING; acquire a short
 			// point-of-use fence and repeat exact native observation before probe.
 			claimErr := s.Store.ClaimReadiness(ctx, rec.ID)
@@ -175,10 +204,6 @@ func (s *Service) runReadiness(rec state.Receipt, box state.OwnedBox, intent sta
 				}
 				if e = s.Store.ReadinessActorActive(ctx, rec.ID); e != nil {
 					_ = save("DISPATCHING", "FAILED", "AUTH_REVOKED_BEFORE_PROBE")
-					return
-				}
-				if !exec {
-					_ = save("DISPATCHING", "SUCCEEDED", "")
 					return
 				}
 				// No second probe is issued for this original: a lost or ambiguous
@@ -237,6 +262,11 @@ func (s *Service) runReadiness(rec state.Receipt, box state.OwnedBox, intent sta
 				return
 			case errors.Is(claimErr, state.ErrResourceLocked):
 				reason = "READINESS_WAITING_FOR_NATIVE_FENCE"
+				var blocker state.AdmissionBlock
+				if errors.As(claimErr, &blocker) {
+					sample.BlockingOperationID = blocker.OriginalID
+					sample.BlockingOperationState = blocker.State
+				}
 			default:
 				_ = save("OBSERVING", "FAILED", "READINESS_FENCE_OR_AUTH_UNAVAILABLE")
 				return

@@ -13,20 +13,21 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
 )
 
-const SchemaVersion = 5
+const SchemaVersion = 8
 
-// Pre-release schema v5: fresh pilots only; older SQLite schemas are refused.
+// Pre-release schema v8: fresh pilots only; older SQLite schemas are refused.
 // The OAuth slice must be independently staged with a clean pilot database.
 // Both tables and indexes are exact-fingerprinted; old S1 test DBs are refused,
 // never silently migrated, adopted or deleted. Once deployed, schema changes
 // will require reviewed migration and rollback.
-var schemaDDL = []string{
+var schemaDDL = append([]string{
 	"CREATE TABLE schema_version (version INTEGER NOT NULL)",
 	"CREATE TABLE credentials (id TEXT PRIMARY KEY, token_digest TEXT NOT NULL UNIQUE, expires_at INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)",
 	"CREATE TABLE owned_boxes (uuid TEXT PRIMARY KEY, project TEXT NOT NULL, name TEXT NOT NULL, incarnation TEXT NOT NULL, state TEXT NOT NULL, created_at INTEGER NOT NULL, deleted_by_operation_id TEXT NOT NULL DEFAULT '', deleted_at INTEGER NOT NULL DEFAULT 0, UNIQUE(project,name,incarnation))",
@@ -50,9 +51,9 @@ var schemaDDL = []string{
 	"CREATE TABLE network_address_fences (bridge TEXT NOT NULL, family TEXT NOT NULL CHECK(family IN ('ipv4','ipv6')), address TEXT NOT NULL, project TEXT NOT NULL, box_uuid TEXT NOT NULL, incarnation TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('RESERVED','QUARANTINED','RELEASED')), operation_id TEXT NOT NULL DEFAULT '', observed_at INTEGER NOT NULL, PRIMARY KEY(bridge,family,address))",
 	"CREATE TABLE peer_grants (project TEXT NOT NULL, source_uuid TEXT NOT NULL, source_incarnation TEXT NOT NULL, target_uuid TEXT NOT NULL, target_incarnation TEXT NOT NULL, desired INTEGER NOT NULL CHECK(desired IN (0,1)), status TEXT NOT NULL CHECK(status IN ('PENDING','CONFIRMED','UNKNOWN','REVOKED')), source_ipv4 TEXT NOT NULL DEFAULT '', target_ipv4 TEXT NOT NULL DEFAULT '', source_ipv6 TEXT NOT NULL DEFAULT '', target_ipv6 TEXT NOT NULL DEFAULT '', acl_generation TEXT NOT NULL DEFAULT '', operation_id TEXT NOT NULL DEFAULT '', last_verified_operation_id TEXT REFERENCES operations(id), PRIMARY KEY(project,source_uuid,source_incarnation,target_uuid,target_incarnation))",
 	"CREATE TABLE forward_claims (forward_id TEXT PRIMARY KEY, project TEXT NOT NULL, box_uuid TEXT NOT NULL, incarnation TEXT NOT NULL, native_device TEXT NOT NULL, protocol TEXT NOT NULL CHECK(protocol IN ('tcp','udp')), host_bind TEXT NOT NULL, host_port INTEGER NOT NULL CHECK(host_port BETWEEN 1 AND 65535), guest_port INTEGER NOT NULL CHECK(guest_port BETWEEN 1 AND 65535), guest_ip TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('PENDING','CONFIRMED','UNKNOWN','REVOKED')), operation_id TEXT NOT NULL DEFAULT '')",
-}
+}, transferSchemaDDL...)
 
-var schemaIndexes = []string{
+var schemaIndexes = append([]string{
 	"CREATE INDEX operations_layer_time ON operations(layer,created_at,id)",
 	"CREATE INDEX operations_actor_time ON operations(layer,actor_id,created_at,id)",
 	"CREATE INDEX operations_work_time ON operations(layer,work_ref,created_at,id)",
@@ -75,7 +76,7 @@ var schemaIndexes = []string{
 	"CREATE INDEX network_address_fences_owner_state ON network_address_fences(project,box_uuid,state)",
 	"CREATE INDEX peer_grants_target_state ON peer_grants(project,target_uuid,status)",
 	"CREATE UNIQUE INDEX forward_claims_active_listener ON forward_claims(host_bind,protocol,host_port) WHERE state!='REVOKED'",
-}
+}, transferSchemaIndexes...)
 
 var (
 	ErrConflict       = errors.New("idempotency key conflicts with original intent")
@@ -87,11 +88,17 @@ var (
 )
 
 type Store struct {
-	db             *sql.DB
-	execArchiveDir string
+	db                *sql.DB
+	execArchiveDir    string
+	transferCleanupMu sync.Mutex
+	artifactMu        sync.RWMutex // exclusive startup recovery barrier
+	artifactLocksMu   sync.Mutex
+	artifactLocks     map[string]*artifactLockEntry // only in-flight IDs
+	artifactDirMu     sync.Mutex                    // serialize directory creation and parent fsync
 	// auditReadOnly is set only by the validated existing-owner,
 	// SQLite mode=ro / query_only root-side audit constructor.
-	auditReadOnly bool
+	auditReadOnly  bool
+	auditConnector *networkAuditConnector
 }
 
 // IsNetworkAuditReadOnly distinguishes a protected root witness handle from
@@ -127,6 +134,7 @@ type Admission struct {
 	// ResourceKeys are additional typed locks acquired atomically with admission.
 	// Peer operations require both Boxes and the exact shared ACL.
 	ResourceKeys        []string
+	Transfer            *transferOriginal
 	ForwardCreate       *ForwardCreateAdmission
 	ForwardDeleteID     string
 	CleanupDependencies bool // Typed internal Box Delete admission only.
@@ -135,20 +143,31 @@ type Admission struct {
 }
 
 type Receipt struct {
-	ID                string     `json:"operation_id"`
-	TrackingID        string     `json:"tracking_id"`
-	State             string     `json:"state"`
-	NativeOperationID string     `json:"native_operation_id,omitempty"`
-	Duplicate         bool       `json:"duplicate,omitempty"`
-	WorkRef           string     `json:"work_ref,omitempty"`
-	AgentRef          string     `json:"agent_ref,omitempty"`
-	Action            string     `json:"action,omitempty"`
-	BoxUUID           string     `json:"box_uuid,omitempty"`
-	Incarnation       string     `json:"incarnation,omitempty"`
-	ErrorClass        string     `json:"error_class,omitempty"`
-	CreatedAt         int64      `json:"created_at,omitempty"`
-	UpdatedAt         int64      `json:"updated_at,omitempty"`
-	NextAction        NextAction `json:"next_action"`
+	// Public derived resource IDs are populated at the MCP response boundary;
+	// these are not separate persisted ledger fields.
+	CreatedAtNS       string              `json:"created_at_ns,omitempty"`
+	UpdatedAtNS       string              `json:"updated_at_ns,omitempty"`
+	Resources         []OperationResource `json:"resources,omitempty"`
+	BoxID             string              `json:"box_id,omitempty"`
+	ImageID           string              `json:"image_id,omitempty"`
+	VolumeID          string              `json:"volume_id,omitempty"`
+	SnapshotID        string              `json:"snapshot_id,omitempty"`
+	BackupID          string              `json:"backup_id,omitempty"`
+	ArtifactID        string              `json:"artifact_id,omitempty"`
+	ID                string              `json:"operation_id"`
+	TrackingID        string              `json:"tracking_id"`
+	State             string              `json:"state"`
+	NativeOperationID string              `json:"native_operation_id,omitempty"`
+	Duplicate         bool                `json:"duplicate,omitempty"`
+	WorkRef           string              `json:"work_ref,omitempty"`
+	AgentRef          string              `json:"agent_ref,omitempty"`
+	Action            string              `json:"action,omitempty"`
+	BoxUUID           string              `json:"box_uuid,omitempty"`
+	Incarnation       string              `json:"incarnation,omitempty"`
+	ErrorClass        string              `json:"error_class,omitempty"`
+	CreatedAt         int64               `json:"created_at,omitempty"`
+	UpdatedAt         int64               `json:"updated_at,omitempty"`
+	NextAction        NextAction          `json:"next_action"`
 }
 
 func newID() (string, error) {
@@ -161,14 +180,21 @@ func newID() (string, error) {
 func digest(s string) string          { h := sha256.Sum256([]byte(s)); return hex.EncodeToString(h[:]) }
 func DigestToken(token string) string { return digest(token) }
 
-func Open(path string) (*Store, error) {
+func Open(path string) (*Store, error) { return openStore(path, true) }
+
+// OpenExistingRecovery uses SQLite mode=rw, not rwc; never creates a
+// ledger or parent if the reviewed installation disappeared.
+func OpenExistingRecovery(path string) (*Store, error) { return openStore(path, false) }
+func openStore(path string, create bool) (*Store, error) {
 	if path == "" || !filepath.IsAbs(path) || filepath.Clean(path) != path ||
 		strings.ContainsAny(path, "?\x00") {
 		return nil, fmt.Errorf("absolute canonical literal database path required")
 	}
 	parent := filepath.Dir(path)
-	if err := os.MkdirAll(parent, 0700); err != nil {
-		return nil, err
+	if create {
+		if err := os.MkdirAll(parent, 0700); err != nil {
+			return nil, err
+		}
 	}
 	// A private final parent alone is not enough: a symlink anywhere in the
 	// ancestor path would permit two names for the same SQLite inode and two
@@ -188,6 +214,9 @@ func Open(path string) (*Store, error) {
 	// Never follow a preexisting link into an unmanaged host file.
 	flags := os.O_RDWR
 	if st, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		if !create {
+			return nil, ErrNotFound
+		}
 		flags |= os.O_CREATE | os.O_EXCL
 	} else if err != nil {
 		return nil, err
@@ -212,7 +241,11 @@ func Open(path string) (*Store, error) {
 	if !ok || stat.Nlink != 1 {
 		return nil, fmt.Errorf("database hardlinks or unknown inode metadata refused")
 	}
-	db, err := sql.Open("sqlite3", "file:"+path+"?_busy_timeout=5000&_foreign_keys=on")
+	dsn := "file:" + path + "?_busy_timeout=5000&_foreign_keys=on"
+	if !create {
+		dsn += "&mode=rw"
+	}
+	db, err := sql.Open("sqlite3", dsn)
 	if err != nil {
 		return nil, err
 	}
@@ -230,20 +263,30 @@ func (s *Store) ExecArchiveDir() string {
 	}
 	return s.execArchiveDir
 }
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error {
+	err := s.db.Close()
+	if s.auditConnector != nil {
+		return errors.Join(err, s.auditConnector.close())
+	}
+	return err
+}
 
 func (s *Store) validateExistingSchema() error {
+	return s.validateExistingSchemaContext(context.Background())
+}
+
+func (s *Store) validateExistingSchemaContext(ctx context.Context) error {
 	// Inspect existing files with read-only SQL BEFORE any journal mode,
 	// DDL or migration: never modify a foreign/unversioned database.
 	var n int
-	if err := s.db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='schema_version'").Scan(&n); err != nil {
+	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='schema_version'").Scan(&n); err != nil {
 		return err
 	}
 	if n != 1 {
 		return fmt.Errorf("existing database missing version: refuse foreign adoption")
 	}
 	var version int
-	if err := s.db.QueryRow("SELECT version FROM schema_version LIMIT 1").Scan(&version); err != nil {
+	if err := s.db.QueryRowContext(ctx, "SELECT version FROM schema_version LIMIT 1").Scan(&version); err != nil {
 		return err
 	}
 	if version != SchemaVersion {
@@ -252,13 +295,13 @@ func (s *Store) validateExistingSchema() error {
 	// A LIMIT 1 version read alone can hide a second conflicting migration
 	// record. Never choose one history or adopt unknown application tables.
 	var versionRows int
-	if err := s.db.QueryRow("SELECT COUNT(*) FROM schema_version").Scan(&versionRows); err != nil {
+	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM schema_version").Scan(&versionRows); err != nil {
 		return err
 	}
 	if versionRows != 1 {
 		return fmt.Errorf("ambiguous SQLite migration history: %d version rows", versionRows)
 	}
-	rows, err := s.db.Query("SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*'")
+	rows, err := s.db.QueryContext(ctx, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*'")
 	if err != nil {
 		return err
 	}
@@ -289,7 +332,7 @@ func (s *Store) validateExistingSchema() error {
 	for _, expected := range schemaDDL {
 		name := strings.Fields(expected)[2]
 		var actual string
-		if err := s.db.QueryRow("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", name).Scan(&actual); err != nil {
+		if err := s.db.QueryRowContext(ctx, "SELECT sql FROM sqlite_master WHERE type='table' AND name=?", name).Scan(&actual); err != nil {
 			return fmt.Errorf("missing exact schema table %s: %w", name, err)
 		}
 		if actual != expected {
@@ -298,7 +341,7 @@ func (s *Store) validateExistingSchema() error {
 	}
 	// Validate every index in the new initial schema as well as tables. No
 	// silently changed/foreign index may influence a security-scoped query.
-	indexRows, err := s.db.Query("SELECT name,sql FROM sqlite_master WHERE type='index' AND sql IS NOT NULL")
+	indexRows, err := s.db.QueryContext(ctx, "SELECT name,sql FROM sqlite_master WHERE type='index' AND sql IS NOT NULL")
 	if err != nil {
 		return err
 	}
@@ -334,14 +377,14 @@ func (s *Store) validateExistingSchema() error {
 	}
 	// A foreign trigger/view can silently change mutation semantics even when
 	// the six declared table names and schema_version are unchanged.
-	if err := s.db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type IN ('trigger','view')").Scan(&n); err != nil {
+	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_master WHERE type IN ('trigger','view')").Scan(&n); err != nil {
 		return err
 	}
 	if n != 0 {
 		return errors.New("unexpected SQLite trigger/view: refuse foreign database")
 	}
 	var integrity string
-	if err := s.db.QueryRow("PRAGMA quick_check").Scan(&integrity); err != nil {
+	if err := s.db.QueryRowContext(ctx, "PRAGMA quick_check").Scan(&integrity); err != nil {
 		return err
 	}
 	if integrity != "ok" {
@@ -522,6 +565,13 @@ func activeCredentialForActor(ctx context.Context, q credentialRowQuery, actorID
 // Admit persists the original immutable intent hash and sanitized replay payload.
 // Concurrent equal requests must return exactly the original IDs and cause no native effect.
 func (s *Store) Admit(ctx context.Context, a Admission) (Receipt, error) {
+	return s.AdmitScoped(ctx, a)
+}
+
+// AdmitScoped selects the installed Scoped policy from the trusted controller,
+// not from an MCP field. Exact replay still precedes all fresh-work fences.
+func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
+
 	if a.Layer == "" || a.ActorID == "" || a.TokenID == "" || len(a.Key) < 16 || len(a.Key) > 128 || a.Action == "" ||
 		len(a.SafeIntent) == 0 || len(a.SafeIntent) > 65536 || a.RequestID == "" ||
 		!validRef(a.WorkRef) || !validRef(a.AgentRef) || len(a.ResourceKey) > 192 ||
@@ -551,7 +601,8 @@ func (s *Store) Admit(ctx context.Context, a Admission) (Receipt, error) {
 	}
 	var found Receipt
 	var priorHash, priorToken string
-	err = tx.QueryRowContext(ctx, "SELECT id,tracking_id,state,intent_digest,token_id,native_operation_id,work_ref,agent_ref,action,box_uuid,incarnation,error_class,created_at,updated_at FROM operations WHERE layer=? AND actor_id=? AND key_digest=?", a.Layer, a.ActorID, keyHash).Scan(&found.ID, &found.TrackingID, &found.State, &priorHash, &priorToken, &found.NativeOperationID, &found.WorkRef, &found.AgentRef, &found.Action, &found.BoxUUID, &found.Incarnation, &found.ErrorClass, &found.CreatedAt, &found.UpdatedAt)
+	var priorIntent []byte
+	err = tx.QueryRowContext(ctx, "SELECT id,tracking_id,state,intent_digest,token_id,native_operation_id,work_ref,agent_ref,action,box_uuid,incarnation,error_class,created_at,updated_at,safe_intent FROM operations WHERE layer=? AND actor_id=? AND key_digest=?", a.Layer, a.ActorID, keyHash).Scan(&found.ID, &found.TrackingID, &found.State, &priorHash, &priorToken, &found.NativeOperationID, &found.WorkRef, &found.AgentRef, &found.Action, &found.BoxUUID, &found.Incarnation, &found.ErrorClass, &found.CreatedAt, &found.UpdatedAt, &priorIntent)
 	if err == nil {
 		// Omitted optional labels do not erase the original attribution.
 		// Explicitly contradicting a prior label always conflicts.
@@ -562,9 +613,21 @@ func (s *Store) Admit(ctx context.Context, a Admission) (Receipt, error) {
 		}
 		found.Duplicate = true
 		found.NextAction = nextAction(found.State, found.Action, found.ID)
+		decorateOperationResources(&found, priorIntent)
 		return found, tx.Commit()
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
+		return Receipt{}, err
+	}
+	// A reviewed Project capability mutation has a genuine shared-policy
+	// conflict until its exact result has been established. Replay above
+	// and read-only inspection remain available.
+	if err = projectRepairAdmissionBarrier(ctx, tx, a.Layer); err != nil {
+		return Receipt{}, err
+	}
+	// Even a lost root ACL acknowledgement cannot reopen the Project. Exact
+	// idempotent receipt replay above remains available.
+	if err = scopedCreateAdmissionBarrier(ctx, tx, a); err != nil {
 		return Receipt{}, err
 	}
 	if a.Action == ReadinessAction {
@@ -573,12 +636,8 @@ func (s *Store) Admit(ctx context.Context, a Admission) (Receipt, error) {
 	// A dependency-aware delete owns the whole Project for the duration of
 	// its exact child cleanup. Only private, linked children can bypass this
 	// admission barrier; a caller-supplied idempotency key never can.
-	var deleteBusy int
-	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM operation_resource_claims c JOIN operations o ON o.id=c.operation_id WHERE c.layer=? AND c.resource_key=? AND o.action='box_delete' AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND NOT EXISTS (SELECT 1 FROM recovery_audit r WHERE r.operation_id=o.id AND r.decision='RELEASED')", a.Layer, "delete-project:"+a.Layer).Scan(&deleteBusy); err != nil {
-		return Receipt{}, err
-	}
-	if deleteBusy != 0 {
-		return Receipt{}, ErrResourceLocked
+	if e := admissionBlock(ctx, tx, "SELECT CASE WHEN o.layer=c.layer THEN o.id ELSE '' END,o.state FROM operation_resource_claims c JOIN operations o ON o.id=c.operation_id WHERE c.layer=? AND c.resource_key=? AND o.action='box_delete' AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND NOT EXISTS (SELECT 1 FROM recovery_audit r WHERE r.operation_id=o.id AND r.decision='RELEASED')", a.Layer, "delete-project:"+a.Layer); e != nil {
+		return Receipt{}, e
 	}
 	cascade := false
 	if a.CleanupDependencies {
@@ -594,65 +653,58 @@ func (s *Store) Admit(ctx context.Context, a Admission) (Receipt, error) {
 	// Project, including siblings not present in the original two-Box claim.
 	// The SQLite admission writer provides a Project-wide exclusive barrier.
 	// A root UNKNOWN may NEVER be bypassed by generic recovery RELEASED.
-	var projectBusy int
 	if a.Action == "box_peer_set" || cascade {
-		err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM operations o
-			WHERE o.layer=? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')
-			AND (o.action='box_peer_set' OR NOT EXISTS (SELECT 1 FROM recovery_audit r
-			  WHERE r.operation_id=o.id AND r.decision='RELEASED'))`, a.Layer).Scan(&projectBusy)
+		err = admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o
+            WHERE o.layer=? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')
+            AND (o.action='box_peer_set' OR NOT EXISTS (SELECT 1 FROM recovery_audit r
+              WHERE r.operation_id=o.id AND r.decision='RELEASED'))`, a.Layer)
 	} else {
-		err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM operations o
-			WHERE o.layer=? AND o.action='box_peer_set'
-			AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')`, a.Layer).Scan(&projectBusy)
+		err = admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o
+            WHERE o.layer=? AND o.action='box_peer_set'
+            AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')`, a.Layer)
 	}
 	if err != nil {
 		return Receipt{}, err
-	}
-	if projectBusy != 0 {
-		return Receipt{}, ErrResourceLocked
 	}
 	// Reserve the native Box name across any potentially in-flight effect,
 	// including a create that cannot know the native UUID until postread.
 	// This is transactional with admission, not a process-local mutex.
 	if a.ResourceKey != "" {
-		var busy int
-		err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM operations o
-			WHERE o.layer=? AND o.resource_key=?
-			AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')
-			AND NOT EXISTS (SELECT 1 FROM recovery_audit ra WHERE ra.operation_id=o.id AND ra.decision='RELEASED')`,
-			a.Layer, a.ResourceKey).Scan(&busy)
-		if err != nil {
-			return Receipt{}, err
-		}
-		if busy != 0 {
-			return Receipt{}, ErrResourceLocked
+		if e := admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o
+            WHERE o.layer=? AND o.resource_key=?
+            AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')
+            AND NOT EXISTS (SELECT 1 FROM recovery_audit ra WHERE ra.operation_id=o.id AND ra.decision='RELEASED')`, a.Layer, a.ResourceKey); e != nil {
+			return Receipt{}, e
 		}
 	}
 	// Multi-resource locks are checked in the SAME SQLite admission
 	// transaction. UNKNOWN claims remain latched until reviewed release.
 	for _, key := range claims {
-		var busy int
-		err = tx.QueryRowContext(ctx,
-			"SELECT COUNT(*) FROM operation_resource_claims c "+
-				"JOIN operations o ON o.id=c.operation_id "+
-				"WHERE c.layer=? AND c.resource_key=? "+
-				"AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') "+
-				"AND NOT EXISTS (SELECT 1 FROM recovery_audit ra "+
-				"WHERE ra.operation_id=o.id AND ra.decision='RELEASED')",
-			a.Layer, key).Scan(&busy)
-		if err != nil {
-			return Receipt{}, err
+		if e := admissionBlock(ctx, tx, `SELECT CASE WHEN o.layer=c.layer THEN o.id ELSE '' END,o.state FROM operation_resource_claims c
+            JOIN operations o ON o.id=c.operation_id WHERE c.layer=? AND c.resource_key=?
+            AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')
+            AND NOT EXISTS (SELECT 1 FROM recovery_audit ra WHERE ra.operation_id=o.id AND ra.decision='RELEASED')`, a.Layer, key); e != nil {
+			return Receipt{}, e
 		}
-		if busy != 0 {
-			return Receipt{}, ErrResourceLocked
-		}
+	}
+	if err = validateEnvironmentAdmissionTx(ctx, tx, a, claims); err != nil {
+		return Receipt{}, err
+	}
+	if err = validateVolumeAdmissionTx(ctx, tx, a, claims); err != nil {
+		return Receipt{}, err
+	}
+	if err = validateArtifactAdmissionTx(ctx, tx, a); err != nil {
+		return Receipt{}, err
+	}
+	if err = validateArchiveChildAdmissionTx(ctx, tx, a); err != nil {
+		return Receipt{}, err
 	}
 	// An active peer grant, unknown network address fence or exposed proxy
 	// forbids lifecycle mutations that could recycle an authorized native IP.
 	// This is checked in the SAME transaction as per-Box/ACL admission locks.
 	// S4-B2 intentionally has NO implicit revoke/release on Box deletion.
 	if (a.Action == "box_delete" || a.Action == "box_stop" ||
-		a.Action == "box_start" || a.Action == "box_update") &&
+		a.Action == "box_start" || a.Action == "box_restart" || a.Action == "box_update" || a.Action == "box_rebuild" || a.Action == "snapshot_restore") &&
 		a.BoxUUID != "" && a.Incarnation != "" {
 		var dependent int
 		err = tx.QueryRowContext(ctx,
@@ -672,7 +724,7 @@ func (s *Store) Admit(ctx context.Context, a Admission) (Receipt, error) {
 				return Receipt{}, ErrResourceLocked
 			}
 			if dependent != 0 {
-				return Receipt{}, ErrResourceLocked
+				return Receipt{}, ErrDependencyReview
 			}
 		}
 	}
@@ -681,6 +733,15 @@ func (s *Store) Admit(ctx context.Context, a Admission) (Receipt, error) {
 	// original operation has a terminal FAILED receipt. A new box_delete
 	// for that exact UUID is still allowed after native postread.
 	if a.Action == "box_create" && strings.HasPrefix(a.ResourceKey, "box:") {
+		// Reserve capacity in the same serialized transaction as admission.
+		// Exact original replay was resolved above and never uses a new slot.
+		capacity, e := readProjectBoxCapacity(ctx, tx, a.Layer)
+		if e != nil {
+			return Receipt{}, e
+		}
+		if capacity.Remaining == 0 {
+			return Receipt{}, ErrProjectCapacity
+		}
 		var owned int
 		err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM owned_boxes
 			WHERE project=? AND name=? AND state='OWNED'`,
@@ -689,7 +750,7 @@ func (s *Store) Admit(ctx context.Context, a Admission) (Receipt, error) {
 			return Receipt{}, err
 		}
 		if owned != 0 {
-			return Receipt{}, ErrResourceLocked
+			return Receipt{}, ErrOwnedName
 		}
 	}
 	// An original retained-output deletion currently in progress or requiring
@@ -713,18 +774,21 @@ func (s *Store) Admit(ctx context.Context, a Admission) (Receipt, error) {
 		// A different idempotency key cannot bypass an original UNKNOWN
 		// native-resource claim. A local reviewed RELEASED audit may allow
 		// a future NEW operation, but NEVER redispatches the original.
-		var outstanding int
-		err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM operations o
-			WHERE o.box_uuid=? AND o.incarnation=?
-			AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')
-			AND NOT EXISTS (SELECT 1 FROM recovery_audit a
-			                WHERE a.operation_id=o.id AND a.decision='RELEASED')`,
-			a.BoxUUID, a.Incarnation).Scan(&outstanding)
-		if err != nil {
-			return Receipt{}, err
-		}
-		if outstanding > 0 {
+		// Preserve global UUID protection; only reveal a same-layer original.
+		var id, status, layer string
+		e := tx.QueryRowContext(ctx, `SELECT o.id,o.state,o.layer FROM operations o
+            WHERE o.box_uuid=? AND o.incarnation=?
+            AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')
+            AND NOT EXISTS (SELECT 1 FROM recovery_audit a WHERE a.operation_id=o.id AND a.decision='RELEASED')
+            ORDER BY (o.state='UNKNOWN') DESC,o.created_at,o.id LIMIT 1`, a.BoxUUID, a.Incarnation).Scan(&id, &status, &layer)
+		if e == nil {
+			if layer == a.Layer {
+				return Receipt{}, newAdmissionBlock(id, status)
+			}
 			return Receipt{}, ErrResourceLocked
+		}
+		if !errors.Is(e, sql.ErrNoRows) {
+			return Receipt{}, e
 		}
 	}
 	id, err := newID()
@@ -754,13 +818,30 @@ func (s *Store) Admit(ctx context.Context, a Admission) (Receipt, error) {
 			return Receipt{}, err
 		}
 	}
+	if err = stageTransferAdmissionTx(ctx, tx, a, id); err != nil {
+		return Receipt{}, err
+	}
 	if err = stageForwardAdmission(ctx, tx, a, id); err != nil {
 		return Receipt{}, err
+	}
+	initialState := "ADMITTED"
+	if a.Action == "image_alias" {
+		// Controller-local metadata only: ownership, alias uniqueness, replay
+		// and terminal state share this writer transaction. No native receipt.
+		initialState = "SUCCEEDED"
+		if _, err = tx.ExecContext(ctx, "UPDATE operations SET state='SUCCEEDED' WHERE id=?", id); err != nil {
+			return Receipt{}, err
+		}
+		if _, err = tx.ExecContext(ctx, "INSERT INTO operation_events(operation_id,at,state,safe_detail) VALUES(?,?,'SUCCEEDED','ENV_ALIAS_METADATA_COMMITTED')", id, now); err != nil {
+			return Receipt{}, err
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return Receipt{}, err
 	}
-	return Receipt{ID: id, TrackingID: tracking, State: "ADMITTED", WorkRef: a.WorkRef, AgentRef: a.AgentRef, Action: a.Action, BoxUUID: a.BoxUUID, Incarnation: a.Incarnation, CreatedAt: now, UpdatedAt: now, NextAction: nextAction("ADMITTED", a.Action, id)}, nil
+	r := Receipt{ID: id, TrackingID: tracking, State: initialState, WorkRef: a.WorkRef, AgentRef: a.AgentRef, Action: a.Action, BoxUUID: a.BoxUUID, Incarnation: a.Incarnation, CreatedAt: now, UpdatedAt: now, NextAction: nextAction(initialState, a.Action, id)}
+	decorateOperationResources(&r, a.SafeIntent)
+	return r, nil
 }
 func (s *Store) Get(ctx context.Context, id string) (Receipt, error) {
 	var r Receipt
@@ -791,9 +872,19 @@ func (s *Store) transition(ctx context.Context, id, expected, next, nativeID, er
 	if n != 1 {
 		return ErrState
 	}
+	if next == "FAILED" || next == "UNKNOWN" {
+		if err := settleTransferTransitionTx(ctx, tx, id, next); err != nil {
+			return err
+		}
+	}
 	if next == "FAILED" {
 		if err := settleForwardNoEffectTx(ctx, tx, id); err != nil {
 			return err
+		}
+		if expected == "DISPATCHING" {
+			if err := releasePreDispatchCreatePinsTx(ctx, tx, id); err != nil {
+				return err
+			}
 		}
 	}
 	if _, err = tx.ExecContext(ctx, "INSERT INTO operation_events(operation_id,at,state,safe_detail) VALUES (?,?,?,?)", id, time.Now().UnixNano(), next, errClass); err != nil {
@@ -830,6 +921,9 @@ func (s *Store) Claim(ctx context.Context, id string) error {
 		return err
 	}
 	if !active {
+		if err := settleTransferTransitionTx(ctx, tx, id, "FAILED"); err != nil {
+			return err
+		}
 		if err := settleForwardNoEffectTx(ctx, tx, id); err != nil {
 			return err
 		}
@@ -925,6 +1019,9 @@ func (s *Store) Recover(ctx context.Context) (int64, error) {
 		if _, err = tx.ExecContext(ctx,
 			"UPDATE operations SET state=?,error_class=?,updated_at=? WHERE id=? AND state=?",
 			next, reason, now, item.id, item.state); err != nil {
+			return 0, err
+		}
+		if err := settleTransferTransitionTx(ctx, tx, item.id, next); err != nil {
 			return 0, err
 		}
 		if next == "FAILED" {

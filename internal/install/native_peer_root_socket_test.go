@@ -36,45 +36,59 @@ func s4b2RootSocketFixture(t *testing.T, allowedUID uint32, handler nativePeerRo
 	return path, cancel
 }
 
+// Exercise the actual bounded listener without granting an unprivileged
+// test fixture the root identity that the production client requires.
+func scopedSocketTestCall(t *testing.T, path, raw string) NativePeerRootResponse {
+	t.Helper()
+	conn, err := net.DialTimeout("unix", path, 3*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
+	if _, err = conn.Write([]byte(raw)); err != nil {
+		t.Fatal(err)
+	}
+	if err = conn.(*net.UnixConn).CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	var out NativePeerRootResponse
+	if err = json.NewDecoder(conn).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
 func TestS4B2RootSocketPeerCredentialsAndOnlyOriginalTuple(t *testing.T) {
 	var invoked atomic.Int32
+	id := strings.Repeat("a", 32)
 	path, _ := s4b2RootSocketFixture(t, uint32(os.Getuid()),
 		func(_ context.Context, req NativePeerRootRequest) (NativePeerRootResponse, error) {
 			invoked.Add(1)
-			if req.OperationID != strings.Repeat("a", 32) {
-				t.Fatal("root request original ID changed")
+			if req.OperationID != id {
+				t.Error("root request original ID changed")
 			}
-			if req.PlanSHA256 == "" {
-				return NativePeerRootResponse{Status: "REVIEW_ONLY", PlanSHA256: strings.Repeat("b", 64)}, nil
+			status := "DISPATCH"
+			if req.ReconcileApproved {
+				status = "RECOVERY"
 			}
-			if req.PlanSHA256 != strings.Repeat("b", 64) {
-				t.Fatal("unapproved digest reached root")
-			}
-			return NativePeerRootResponse{Status: "COMPLETE_VERIFIED",
-				Receipt: &NativePeerConntrackJournalReceipt{Status: "COMPLETE_VERIFIED", PlanSHA256: req.PlanSHA256,
-					ProbedScopes: 4, ReadyForPeer: false, MutationComplete: true}}, nil
+			return NativePeerRootResponse{Status: status}, nil
 		})
-	ctx := t.Context()
-	r, err := nativePeerRootCall(ctx, path, NativePeerRootRequest{OperationID: strings.Repeat("a", 32)})
-	if err != nil || r.Status != "REVIEW_ONLY" || r.PlanSHA256 != strings.Repeat("b", 64) {
-		t.Fatalf("root readonly request rejected: %+v %v", r, err)
-	}
-	r, err = nativePeerRootCall(ctx, path, NativePeerRootRequest{
-		OperationID: strings.Repeat("a", 32), PlanSHA256: strings.Repeat("b", 64)})
-	if err != nil || r.Receipt == nil || r.Receipt.ReadyForPeer || !r.Receipt.MutationComplete {
-		t.Fatalf("root original request response not bounded: %+v %v", r, err)
+	for _, recovery := range []bool{false, true} {
+		raw, err := json.Marshal(NativePeerRootRequest{OperationID: id, ReconcileApproved: recovery})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "DISPATCH"
+		if recovery {
+			want = "RECOVERY"
+		}
+		if got := scopedSocketTestCall(t, path, string(raw)); got.Status != want {
+			t.Fatal(got)
+		}
 	}
 	if invoked.Load() != 2 {
 		t.Fatal("unexpected number of root worker executions")
-	}
-	_, err = nativePeerRootCall(ctx, path, NativePeerRootRequest{OperationID: "../escape"})
-	if err == nil || invoked.Load() != 2 {
-		t.Fatal("unsafe original path traversed root socket")
-	}
-	_, err = nativePeerRootCall(ctx, path, NativePeerRootRequest{
-		OperationID: strings.Repeat("a", 32), PlanSHA256: "wrong"})
-	if err == nil || invoked.Load() != 2 {
-		t.Fatal("invalid digest reached root")
 	}
 	t.Log("S4_B2_ROOT_SOCKET_UID_AND_EXACT_ORIGINAL_ONLY=PASS")
 }
@@ -83,69 +97,42 @@ func TestS4B2RootSocketRejectsWrongUIDAndExtraFields(t *testing.T) {
 	var invoked atomic.Int32
 	h := func(_ context.Context, req NativePeerRootRequest) (NativePeerRootResponse, error) {
 		invoked.Add(1)
-		return NativePeerRootResponse{Status: "REVIEW_ONLY"}, nil
+		return NativePeerRootResponse{Status: "VERIFIED"}, nil
 	}
+	id := strings.Repeat("a", 32)
+	base := `{"operation_id":"` + id + `"}`
 	wrongPath, _ := s4b2RootSocketFixture(t, uint32(os.Getuid())+1, h)
-	_, err := nativePeerRootCall(t.Context(), wrongPath, NativePeerRootRequest{
-		OperationID: strings.Repeat("a", 32)})
-	if err == nil || invoked.Load() != 0 {
-		t.Fatalf("foreign peer UID admitted: err=%v calls=%d", err, invoked.Load())
+	// Credentials are checked before reading. Do not race a request write
+	// against the listener closing a refused connection.
+	wrong, err := net.DialTimeout("unix", wrongPath, 3*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = wrong.SetReadDeadline(time.Now().Add(3 * time.Second))
+	var denied NativePeerRootResponse
+	err = json.NewDecoder(wrong).Decode(&denied)
+	_ = wrong.Close()
+	if err != nil || denied.Status != "DENIED" {
+		t.Fatal("foreign peer UID admitted", denied, err)
 	}
 	path, _ := s4b2RootSocketFixture(t, uint32(os.Getuid()), h)
 	for _, raw := range []string{
-		`{"operation_id":"` + strings.Repeat("a", 32) + `","project":"foreign"}`,
-		`{"operation_id":"` + strings.Repeat("a", 32) + `"}{"operation_id":"` + strings.Repeat("a", 32) + `"}`,
-		`{"operation_id":"` + strings.Repeat("a", 32) + `","plan_sha256":"` + strings.Repeat("B", 64) + `"}`,
+		`{"operation_id":"../escape"}`,
+		base + base,
+		`{"operation_id":"` + id + `","project":"foreign"}`,
+		`{"operation_id":"` + id + `","plan_sha256":"` + strings.Repeat("b", 64) + `"}`,
+		`{"operation_id":"` + id + `","reconcile":true}`,
+		`{"operation_id":"` + id + `","retirement_review":true}`,
+		`{"operation_id":"` + id + `","retirement_preview":true}`,
 	} {
-		conn, err := net.Dial("unix", path)
-		if err != nil {
-			t.Fatal(err)
+		if got := scopedSocketTestCall(t, path, raw); got.Status != "DENIED" {
+			t.Fatalf("unsafe wire payload accepted: %s %+v", raw, got)
 		}
-		if _, err := conn.Write([]byte(raw + "\n")); err != nil {
-			conn.Close()
-			t.Fatal(err)
-		}
-		if err := conn.(*net.UnixConn).CloseWrite(); err != nil {
-			conn.Close()
-			t.Fatal(err)
-		}
-		var got NativePeerRootResponse
-		if err := json.NewDecoder(conn).Decode(&got); err != nil || got.Status != "DENIED" {
-			conn.Close()
-			t.Fatalf("unsafe wire payload accepted: %+v %v", got, err)
-		}
-		conn.Close()
 	}
 	if invoked.Load() != 0 {
-		t.Fatalf("unexpected root action on invalid wire protocol: %d", invoked.Load())
+		t.Fatal("unexpected root action on invalid wire protocol", invoked.Load())
 	}
 	t.Log("S4_B2_ROOT_SOCKET_FOREIGN_UID_AND_UNBOUNDED_WIRE_REFUSED=PASS")
-}
-
-func TestS4B2RootSocketOperatorPinsOneOriginalAndPlan(t *testing.T) {
-	original := strings.Repeat("a", 32)
-	digest := strings.Repeat("b", 64)
-	cfg := NativePeerRootScope{
-		Approved: true, OriginalID: original, ApprovedPlanSHA: digest,
-	}
-	if !nativePeerRootApprovedRequest(cfg, NativePeerRootRequest{OperationID: original}) ||
-		!nativePeerRootApprovedRequest(cfg, NativePeerRootRequest{OperationID: original, PlanSHA256: digest}) {
-		t.Fatal("root refused exact approved read and original effect")
-	}
-	for _, req := range []NativePeerRootRequest{
-		{OperationID: strings.Repeat("c", 32)},
-		{OperationID: strings.Repeat("c", 32), PlanSHA256: digest},
-		{OperationID: original, PlanSHA256: strings.Repeat("d", 64)},
-	} {
-		if nativePeerRootApprovedRequest(cfg, req) {
-			t.Fatalf("one root approval reused for unrelated original: %+v", req)
-		}
-	}
-	cfg.Approved = false
-	if nativePeerRootApprovedRequest(cfg, NativePeerRootRequest{OperationID: original}) {
-		t.Fatal("root operation admitted without local host approval")
-	}
-	t.Log("S4_B2_ROOT_SOCKET_OPERATOR_EXACT_OPERATION_AND_DIGEST_ONLY=PASS")
 }
 
 // A killed root helper can strand its Unix socket. Restart is safe only
@@ -225,40 +212,105 @@ func TestS4B2RootSocketCrashRestartOnlyExactStaleInode(t *testing.T) {
 	t.Log("S4_B2_ROOT_SOCKET_CRASH_RESTART_STALE_ONLY_LIVE_FOREIGN_DENIED=PASS")
 }
 
-func TestS5A4RootReadOnlyApprovalScope(t *testing.T) {
-	original, digest := strings.Repeat("a", 32), strings.Repeat("b", 64)
-	cfg := NativePeerRootScope{Approved: true, OriginalID: original, ApprovedPlanSHA: digest}
-	req := NativePeerRootRequest{OperationID: original, ReconcileApproved: true}
-	if !nativePeerRootApprovedRequest(cfg, req) {
-		t.Fatal("exact approved readonly original refused")
-	}
-	for _, bad := range []NativePeerRootRequest{
-		{OperationID: original, ReconcileApproved: true, PlanSHA256: digest},
-		{OperationID: original, ReconcileApproved: true, Reconcile: true},
-		{OperationID: strings.Repeat("c", 32), ReconcileApproved: true},
-	} {
-		if nativePeerRootApprovedRequest(cfg, bad) {
-			t.Fatalf("ambiguous or foreign approval accepted: %+v", bad)
-		}
-	}
-	cfg.Approved = false
-	if nativePeerRootApprovedRequest(cfg, req) {
-		t.Fatal("unapproved recovery accepted")
-	}
+func TestScopedRootClientRequiresKernelRootPeer(t *testing.T) {
 	var invoked atomic.Int32
-	path, _ := s4b2RootSocketFixture(t, uint32(os.Getuid()), func(_ context.Context, r NativePeerRootRequest) (NativePeerRootResponse, error) {
+	req := NativePeerRootRequest{OperationID: strings.Repeat("a", 32), ReconcileApproved: true}
+	path, _ := s4b2RootSocketFixture(t, uint32(os.Getuid()), func(_ context.Context, got NativePeerRootRequest) (NativePeerRootResponse, error) {
 		invoked.Add(1)
-		if r != req {
-			t.Fatalf("request changed: %+v", r)
+		if got != req {
+			t.Error("request changed", got)
 		}
-		return NativePeerRootResponse{Status: "RECONCILE_VERIFIED"}, nil
+		return NativePeerRootResponse{Status: "COMPLETE_VERIFIED"}, nil
 	})
-	res, err := nativePeerRootCall(t.Context(), path, req)
+	res, err := nativeScopedRootCallAt(t.Context(), path, req)
 	if os.Getuid() == 0 {
-		if err != nil || res.Status != "RECONCILE_VERIFIED" || invoked.Load() != 1 {
+		if err != nil || res.Status != "COMPLETE_VERIFIED" || invoked.Load() != 1 {
 			t.Fatalf("root readonly socket failed: %+v %v", res, err)
 		}
 	} else if err == nil || invoked.Load() != 0 {
 		t.Fatal("nonroot socket was trusted as root witness")
+	}
+}
+
+func TestPR211RootReviewedPlanWire(t *testing.T) {
+	id := strings.Repeat("a", 32)
+	actor := strings.Repeat("b", 32)
+	token := strings.Repeat("c", 32)
+	var calls atomic.Int32
+	path, _ := s4b2RootSocketFixture(t, uint32(os.Getuid()), func(_ context.Context, r NativePeerRootRequest) (NativePeerRootResponse, error) {
+		calls.Add(1)
+		return NativePeerRootResponse{Status: "REVIEW_OBSERVED"}, nil
+	})
+	for _, r := range []NativePeerRootRequest{
+		{ReviewMode: "project_repair_plan", ActorID: actor, TokenID: token},
+		{OperationID: id, ReviewMode: "discard_create_plan", ActorID: actor, TokenID: token},
+	} {
+		b, _ := json.Marshal(r)
+		if out := scopedSocketTestCall(t, path, string(b)); out.Status != "REVIEW_OBSERVED" {
+			t.Fatal(out)
+		}
+		if scopedLifecycleRequestKind(r, "box_create", "VERIFYING") != "" {
+			t.Fatal("review also authorizes dispatch")
+		}
+	}
+	for _, r := range []NativePeerRootRequest{
+		{OperationID: id, ReviewMode: "project_repair_plan", ActorID: actor, TokenID: token},
+		{ReviewMode: "discard_create_plan", ActorID: actor, TokenID: token},
+		{OperationID: id, ReviewMode: "discard_create_plan", ActorID: actor},
+		{OperationID: id, ReviewMode: "discard_create_plan", ActorID: actor, TokenID: token, ReconcileApproved: true},
+		{OperationID: id, ActorID: actor, TokenID: token},
+		{OperationID: id, ReviewMode: "discard_create_apply", ActorID: actor, TokenID: token},
+	} {
+		b, _ := json.Marshal(r)
+		if out := scopedSocketTestCall(t, path, string(b)); out.Status != "DENIED" {
+			t.Fatal("invalid tuple accepted", out)
+		}
+	}
+	if calls.Load() != 2 {
+		t.Fatal(calls.Load())
+	}
+}
+
+func TestPR211ReviewedDiscardApplyWireAdmissionShape(t *testing.T) {
+	r := NativePeerRootRequest{OperationID: strings.Repeat("a", 32), RecoveryID: strings.Repeat("b", 32), ActorID: strings.Repeat("c", 32), TokenID: strings.Repeat("d", 32), ReviewMode: "discard_create_apply", ReviewSHA256: strings.Repeat("e", 64), Key: "pr211-exact-reviewed-discard-key"}
+	if e := nativePeerRootValidateRequest(r); e != nil {
+		t.Fatal(e)
+	}
+	if scopedLifecycleRequestKind(r, "box_create", "VERIFYING") != "" {
+		t.Fatal("reviewed discard gained original dispatch authority")
+	}
+	for _, bad := range []NativePeerRootRequest{
+		func() NativePeerRootRequest { x := r; x.RecoveryID = x.OperationID; return x }(),
+		func() NativePeerRootRequest { x := r; x.ReviewSHA256 = ""; return x }(),
+		func() NativePeerRootRequest { x := r; x.Key = ""; return x }(),
+		func() NativePeerRootRequest { x := r; x.ReconcileApproved = true; return x }(),
+		func() NativePeerRootRequest { x := r; x.ReviewMode = "discard_create_plan"; return x }(),
+		func() NativePeerRootRequest { x := r; x.ReviewMode = ""; return x }(),
+	} {
+		if nativePeerRootValidateRequest(bad) == nil {
+			t.Fatalf("invalid reviewed effect tuple accepted: %+v", bad)
+		}
+	}
+}
+
+func TestPR211ReviewedProjectRepairWire(t *testing.T) {
+	r := NativePeerRootRequest{RecoveryID: strings.Repeat("a", 32), ActorID: strings.Repeat("b", 32), TokenID: strings.Repeat("c", 32), ReviewMode: "project_repair_apply", ReviewSHA256: strings.Repeat("d", 64), Key: "pr211-project-policy-review-key"}
+	if e := nativePeerRootValidateRequest(r); e != nil {
+		t.Fatal(e)
+	}
+	if scopedLifecycleRequestKind(r, "box_create", "VERIFYING") != "" {
+		t.Fatal("Project repair authorized native lifecycle")
+	}
+	for _, bad := range []NativePeerRootRequest{
+		func() NativePeerRootRequest { x := r; x.OperationID = strings.Repeat("e", 32); return x }(),
+		func() NativePeerRootRequest { x := r; x.RecoveryID = ""; return x }(),
+		func() NativePeerRootRequest { x := r; x.ReviewSHA256 = ""; return x }(),
+		func() NativePeerRootRequest { x := r; x.Key = ""; return x }(),
+		func() NativePeerRootRequest { x := r; x.ReconcileApproved = true; return x }(),
+		func() NativePeerRootRequest { x := r; x.ReviewMode = "project_repair_plan"; return x }(),
+	} {
+		if nativePeerRootValidateRequest(bad) == nil {
+			t.Fatalf("invalid Project review accepted: %+v", bad)
+		}
 	}
 }

@@ -2,6 +2,24 @@
 
 **Status:** approved design goals, NOT implemented facts. Supersedes broader numbered requirements previously proposed on the design-only branch.
 
+## Current candidate interpretation
+
+Retain the original requirement IDs and approved design goals below.
+For current Schema 8, R-003/R-014 distinguish fresh installation,
+reviewed forward-only upgrades within the compatible forward-v2 lineage,
+and retirement/recovery from native dependency lifecycle. Version rollback
+and historical-schema migration are unsupported. R-007's conditional
+replace and delete remain unsupported absent safe native atomicity.
+The R-017 exclusions reflect the current owner-approved scope: embedded
+OAuth, bounded file search/transfer and owned images, root snapshots,
+backups/import and volumes are included; general infrastructure
+orchestration is not. R-019/R-025 require the current controlled RC and
+separately signed stable workflow; automatic publication is not
+permission to bypass either gate.
+See [current acceptance](../verification/ACCEPTANCE.md) and
+[versioning](../process/VERSIONING.md). This interpretation does not
+waive any retained acceptance requirement.
+
 | ID | Required outcome |
 |---|---|
 | R-001 | One controller and restricted Incus ownership domain per host/layer; implementation Go + official MCP/Incus SDK; no second management protocol or Containarium. |
@@ -20,7 +38,7 @@
 | R-014 | Explicit local install/upgrade records exact BoxWeave/Go/Incus/OS versions and capabilities, installs/upgrades approved dependencies, reuses compatible existing Incus, and requires distinct approval for disruptive shared-daemon changes. No auto-reboot or foreign instance adoption. |
 | R-015 | Initial officially supported host/guest Ubuntu LTS; certify other Linux guest distributions incrementally with actual native tests; no universal image claim. |
 | R-016 | Correctly classify authorization/validation, native timeout, native error, observed Exec nonzero exit, postcondition uncertainty and retained UNKNOWN. No invented success. |
-| R-017 | Permanent exclusions include snapshots/backup, multi-host, VMs, OAuth browser login, RBAC/per-Box token delegation, persistent background process manager, idle sleep/wake, guest file search/bulk/patch engine, Caddy and generalized ACL. |
+| R-017 | Exclusions include general-purpose backup orchestration, multi-host, VMs, generalized identity providers, RBAC/per-Box token delegation, persistent background process manager, idle sleep/wake, unbounded file upload/text patch engine, Caddy and generalized ACL. See the current scope for approved bounded storage and file capabilities. |
 | R-018 | Black-box test every exposed MCP and local CLI leaf and negative boundary; test complete Agent edit/build/fix/retest loop and L0/L1/L2 where supported; independent verifier does not become customer runtime. |
 | R-019 | CI auto-publishes real verified new-version source build/artifact for `1.X.Y` on `v1`; does not deploy/upgrade hosts or publish docs-only pseudo-release. |
 | R-020 | No implicit access to privileged Incus socket or host admin API by remote MCP; use a technically enforced restricted native/host-local setup boundary. |

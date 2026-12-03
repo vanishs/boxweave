@@ -1,89 +1,95 @@
 # BoxWeave
 
-**Secure Agent-Programmable Container Environment**
+**Give your AI agent a Linux workspace of its own — or an entire set of connected workspaces.**
 
-**Let AI agents build and operate a group of Boxes. Keep host administration out of reach.**
+BoxWeave is a self-hosted MCP server for creating and managing Linux containers with [Incus](https://linuxcontainers.org/incus/). Connect an MCP-capable AI client to your own server, describe what you want to build, and let it work inside isolated, persistent environments called Boxes.
 
-BoxWeave is a small, self-hosted **MCP control plane for multiple owned Incus Linux containers**. An authorized AI Agent can create, inspect, run, update and remove Boxes inside a restricted environment, without receiving a general host shell or the host's Incus administrator socket. The Agent can compose different Boxes into an application or test setup; **BoxWeave enforces the resource and operation boundaries, not the Agent's business workflow**.
+No guest agent or SSH setup is required. Your AI client can run commands, work with files, build software and retrieve results directly through MCP. You keep control of the host and decide which clients may manage your Boxes.
 
-Unlike a one-sandbox-per-request service, the unit of value is the **controlled multi-Box environment**: several isolated workloads, a clear ownership boundary, durable operation results, and explicit directional Box-to-Box permissions and limited host-port exposure.
+[Quick start](docs/getting-started/QUICK_START.md) · [Download RC19](https://github.com/vanishs/boxweave/releases/tag/v1.0.0-rc.19) · [What you can do](#what-you-can-do) · [Documentation](docs/INDEX.md)
 
-## The environment
+## Why BoxWeave?
 
-```mermaid
-flowchart TB
-    human["Human / operator: approves host setup and credentials"]
-    agent["AI Agent / authenticated MCP client"]
-    bw["BoxWeave: permission checks, exact ownership, durable SQLite operations"]
-    human -->|authorizes| agent
-    agent -->|typed MCP tools| bw
-    subgraph project["One restricted Incus Project: BoxWeave-owned environment"]
-        direction LR
-        web["Web Box"]
-        api["API Box"]
-        db["Database Box"]
-        tests["Test Box"]
-        web -.->|directional allow| api
-        api -.->|directional allow| db
-    end
-    bw -->|owned-only native Incus actions| web
-    bw --> api
-    bw --> db
-    bw --> tests
-    host["Host admin and foreign Incus resources: not exposed by MCP"]
+- **Real development environments:** install packages, clone repositories, compile code, run tests and keep the workspace for another session.
+- **More than one sandbox:** separate your application, database, build worker and test environment into independently managed Boxes. Connect only the workloads that need to talk.
+- **Keep working after a disconnect:** recover the original operation, command output and exit status instead of starting from scratch. Output retention is bounded.
+- **Reuse your work:** clone environments, create root filesystem snapshots, publish private images, export backups and attach independent storage volumes.
+- **Your own infrastructure:** run on a compatible Linux server you control; the AI client can run elsewhere. No general host shell or Incus administrator credentials are exposed through MCP.
+
+![BoxWeave architecture: AI client, MCP controller, restricted Incus Project and Boxes](docs/assets/boxweave-architecture.svg)
+
+## Get started
+
+You need a Linux amd64 or arm64 host with systemd and a compatible initialized Incus installation. Ubuntu LTS is the tested starting point; actual host capabilities determine eligibility. Use a dedicated or approved host.
+
+1. **Install BoxWeave.** Follow the [quick start](docs/getting-started/QUICK_START.md) to download and verify a release, preview installation and run the guided installer. No local Go compiler is needed.
+2. **Connect your AI client.** Use the local MCP endpoint with a Bearer credential, or configure OAuth with your own HTTPS endpoint for a remote client.
+3. **Try your first Box.** Ask your client to check host status, create a Linux Box, wait for readiness and run a small command.
+
+> Create a Box called hello-box. Wait until it is ready, run uname -a inside it, and show me the command output and exit code. Keep the Box for later.
+
+That is the basic workflow. You do not need to memorize the MCP tool schemas to start; your client discovers them from the installed server.
+
+### Already have a compatible Incus host?
+
+In a new working directory on that host, download the matching release installer and checksum manifest:
+
+```sh
+RELEASE=v1.0.0-rc.19
+BASE="https://github.com/vanishs/boxweave/releases/download/$RELEASE"
+curl -fL "$BASE/install.sh" -o install.sh
+curl -fL "$BASE/SHA256SUMS" -o SHA256SUMS
+sha256sum --ignore-missing -c SHA256SUMS
 ```
 
-The roles above (Web/API/Database/Test) are **examples chosen by an Agent**, not built-in BoxWeave service types. **Dashed Box-to-Box links depict explicitly granted traffic** in the S4 candidate, not a claim that RC.7 includes them. The host-administration node is intentionally **not connected** to the Agent/MCP path. Incus and the kernel enforce the real container/network effects; BoxWeave checks ownership and validates their observed results.
+After verifying that install.sh reports OK, preview and run the reviewed guided installation:
 
-An appropriately configured Box may itself host a separate BoxWeave + Incus installation. Each nesting layer keeps its **own** credentials, Project, SQLite and ownership boundary; kernel/AppArmor/BPF limitations mean arbitrary-depth hostile isolation is **not** promised.
+```sh
+sudo sh install.sh --plan --version "$RELEASE"
+sudo sh install.sh --interactive --version "$RELEASE"
+```
 
-## What an Agent can do
+For prerequisites, OAuth setup and troubleshooting, see the [quick start](docs/getting-started/QUICK_START.md). Existing BoxWeave installations require their matching maintenance procedure, not fresh installation.
 
-| Capability | Public interface and scope |
+Once an operator-managed HTTPS endpoint and OAuth are configured, a remote MCP client can connect using its full URL. For example, Codex CLI supports:
+
+```sh
+codex mcp add boxweave --url https://your-host.example/mcp
+codex mcp list
+```
+
+Use your actual configured origin, complete authorization in the client, and verify discovery. See [client setup](docs/getting-started/QUICK_START.md#3-connect-a-client).
+
+## What you can do
+
+| I want to… | Ask the agent to… |
 | --- | --- |
-| Manage owned Linux Boxes | `box_create`, `box_list`, `box_get`, `box_update`, `box_start`, `box_stop`, `box_delete` |
-| Develop and test inside Boxes | `box_exec` with bounded guest argv, environment, output and timeout; `box_file_list`, `box_file_read`, safe `box_file_apply` |
-| Recover and inspect operations | `operation_get`, `operation_list`, `operation_output_get`, `operation_cancel`; original Tracking IDs and idempotency keys |
-| Inspect readiness and activity | `box_get(detail=true)`, `box_wait_ready`, `box_activity_get` |
-| Inspect this controller | `host_status` (read-only; not a general host inventory) |
-| Relate and expose Boxes | **S4 candidate:** `box_peer_set` (directional peer allow/revoke), `port_forward_list/create/delete` (native TCP/UDP for owned Boxes) |
+| Develop or test software | Create a Box, clone my repository, install dependencies, run tests and fix failures. |
+| Test an integration | Create separate app and database Boxes; allow only the needed app-to-database connection. |
+| Reuse an environment | Stop a Box and clone it, or publish a private image and create a new Box from it. |
+| Preserve data separately | Create an independent volume and attach it at the required guest path. |
+| Inspect a service | Read guest logs, inspect resource metrics and check the original command output. |
+| Reach a running application | Create a native TCP/UDP forward on an approved host bind and verify the application from the intended client. |
+| Resume interrupted work | Find the original operation and retrieve its status and output without blindly replaying it. |
 
-**RC8 development candidate:** PR #153 implements 22 public MCP Tools, including directional peer access, native TCP/UDP forwards, dependent Delete, Activity and readiness. See [S4-C evidence](docs/development/S4_C_IMPLEMENTATION_2026-11-20.md) and [RC8 preflight](docs/development/V1_RC8_MERGE_RELEASE_PREFLIGHT_2026-11-20.md). RC.7 is the last confirmed published RC at this checkpoint. Scoped Box/native CI evidence is not full S4/S5 or production acceptance.
+See the [usage guide](docs/getting-started/USE_BOXWEAVE.md) for practical workflows and the [MCP reference](docs/design/MCP_TOOLS.md) for the current 37-tool catalog.
 
-**Important file limit:** native exclusive file create is supported. Atomic conditional replace/delete is not proven through the Incus SFTP path; `box_file_apply` returns `UNSUPPORTED` for unsafe modes. Use Git/shell **inside the owned Box** through authorized `box_exec` for larger code changes. A guest command is never a host command.
+## How it works
 
-## Typical multi-Box workflow
+One BoxWeave controller manages only its own Incus Project and registered Boxes. Private Box-to-Box connectivity is denied by default; ordinary newly created Boxes have outbound internet enabled unless explicitly disabled. Directional peer grants and native port forwards are explicit.
 
-1. **Operator setup:** on a dedicated, compatible Linux/Incus host, review the local install/preflight and native Project/Profile preparation; authorize an independently revocable management Actor credential (RC8 candidate). `/mcp` listens on loopback by default. Any public HTTPS/Tunnel access is operator-managed.
-2. **Create separate workloads:** the Agent creates, for example, an API Box and a test Box; each returned operation has an original ID. Read `operation_get` and the Box's native readiness before depending on it.
-3. **Work independently:** use guest `box_exec` for `git clone`, dependency setup, tests and fixes. Query original operation status/output on reconnect. A failing guest test is a completed failed command, not a missing transport response.
-4. **Connect only what is required (RC8 candidate, not RC.7):** authorize API-to-database peer traffic with `box_peer_set`, and publish an owned test service via a loopback-default native TCP/UDP forward when the network features have passed their gates. Other Box pairs remain denied.
-5. **Verify and clean up:** inspect exact owned Box/forward/peer state and retained operation evidence, then delete only the managed resources. After an ambiguous `UNKNOWN`, **do not blindly retry** a possibly dispatched mutation.
+An authorized MCP credential provides full management of this controller's owned resources, including guest-root commands. It is not a per-Box permission or a host-admin account. Keep credentials private and authorize only clients you trust. Independent nested installations are possible where the host supports nesting; each has its own credentials and ownership.
 
-BoxWeave does **not** choose the application's components, run an Agent scheduler, manage Git repositories on the host, or orchestrate a cross-host cluster. It provides safe primitives for an **external Agent to compose**.
+BoxWeave is not a general-purpose host administration service, Kubernetes replacement, managed website proxy or multi-host orchestrator. Read [product boundaries](docs/decisions/PRODUCT_BOUNDARY.md) for details.
 
-## Install, connect and learn
+## Release status and documentation
 
-- **[v1.0.0-rc.7 prerelease](https://github.com/vanishs/boxweave/releases/tag/v1.0.0-rc.7)** — latest published v1 RC at this documentation snapshot; **not** a stable production release. The older `main` v0.x line is separate.
-- **[Manual installation guide](docs/getting-started/MANUAL_INSTALL.md)** — reviewed local install, Incus prerequisites, native preparation, OAuth and MCP. **This guide is explicitly anchored to RC.3**; pin and verify your selected release and its CLI options rather than blindly treating the RC.3 example as an RC.7 install recipe.
-- **[Documentation index](docs/INDEX.md)** and **[glossary](docs/GLOSSARY.md)** — operator and development references.
-- **[Tool contracts](docs/design/MCP_TOOLS.md)** · **[Agent development loop](docs/product/DEVELOPMENT_LOOP.md)** · **[original operations/UNKNOWN](docs/design/OPERATIONS.md)** · **[nesting](docs/design/NESTING.md)**.
-- **[Long-term multi-Box positioning and competitor notes — discussion PR #155](https://github.com/vanishs/boxweave/pull/155)**. The notes are **non-normative** and do not expand v1 scope.
+v1 is currently a prerelease. [RC19](https://github.com/vanishs/boxweave/releases/tag/v1.0.0-rc.19) is published; a stable v1 release is not yet published. Match the installer, binary and documentation to the exact release. BoxWeave uses `1.X.Y`: X changes when the public MCP contract changes (rediscover tools after upgrading); Y changes for improvements that preserve that contract. `-rc.N` identifies a release candidate. See [versioning and publication](docs/process/VERSIONING.md) and [status](docs/STATUS.md) for evidence and limitations.
 
-**Breaking RC8 change:** SQLite schema v5; incompatible old ledgers are rejected. Preserve original receipts and native resources; fresh isolated installation, credentials and reauthorization are required. Never reset a live host without separate operator approval. [Reconstruction policy](docs/process/VERSIONING.md).
-
-## Security and scope
-
-- **Host boundary:** the MCP principal can operate only exact BoxWeave-owned Incus resources. No host shell/files, foreign Box adoption, generic Incus admin API, general ACL DSL, Caddy, managed certificates, guest resident Agent or cross-layer orchestrator.
-- **Credentials:** independently revocable full-management Actors and embedded OAuth on the same `/mcp` endpoint. RC8 removes admin/viewer roles and OAuth application-permission scopes; protect all credentials and private data.
-- **Durable effects:** every admitted mutation uses a reusable client idempotency key and an original durable Operation record. Track an uncertain native result as `UNKNOWN` until independently reconciled; never assume a timeout means no effect.
-- **Nested security:** host and kernel capabilities determine supported depth and isolation. The ability to run a child Incus daemon is not proof of hostile multi-tenant safety.
-- **Host-global Scriptlet warning (S4 design):** the proposed restricted TLS/ACL writer may require Incus `authorization.client.tls-restricted=scriptlet`, a **daemon-global** setting that can change authorization behavior for *other* restricted TLS clients. Never enable it without explicit host-specific owner approval, compatibility review and rollback proof. It is not an ordinary Box MCP operation.
-
-See the [permanent v1 product boundary](docs/decisions/PRODUCT_BOUNDARY.md), [network design and native limits](docs/design/NETWORK.md), [security model](docs/design/SECURITY.md) and [acceptance status](docs/development/phases/README.md). Planned features are not production security claims.
-
-## Development
-
-[Scoped uninstall planner](docs/development/V1_UNINSTALL_SH_OPERATOR_CONTRACT_2026-11-19.md) (destructive real-host apply not accepted) · [Python loopback MCP testkit](docs/development/V1_PYTHON_LOOPBACK_MCP_TESTKIT_2026-11-19.md).
-
-[Contributing](CONTRIBUTING.md) · [quality and protected-branch rules](docs/process/QUALITY_GATES.md) · [staged implementation](docs/process/IMPLEMENTATION_PLAN.md) · [execution checkpoint](docs/development/EXECUTION_LOG.md).
+| Start here | For reference |
+| --- | --- |
+| [Quick start](docs/getting-started/QUICK_START.md) | [MCP tool catalog](docs/design/MCP_TOOLS.md) |
+| [Installation and host preparation](docs/getting-started/MANUAL_INSTALL.md) | [Architecture](docs/design/ARCHITECTURE.md) |
+| [Connect and use BoxWeave](docs/getting-started/USE_BOXWEAVE.md) | [Doctor and Recover](docs/process/DOCTOR_RECOVER.md) |
+| [Test your installation with Python](docs/verification/MCP_PYTHON_ACCEPTANCE.md) | [Agent coverage testing](docs/verification/MCP_AGENT_ACCEPTANCE.md) |
+| [Documentation map](docs/INDEX.md) | [Contributing](CONTRIBUTING.md) |

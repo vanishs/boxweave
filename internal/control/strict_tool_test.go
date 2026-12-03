@@ -30,8 +30,8 @@ func TestS2AllPublicToolSchemasRejectUnknownArguments(t *testing.T) {
 	}
 	defer s.Close()
 	tools, err := s.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 23 {
-		t.Fatalf("all 23 typed MCP tools must be discoverable: %v", err)
+	if err != nil || len(tools.Tools) != 37 {
+		t.Fatalf("all 37 typed MCP tools must be discoverable: %v", err)
 	}
 	for _, tool := range tools.Tools {
 		raw, err := json.Marshal(tool.InputSchema)
@@ -63,6 +63,24 @@ func TestS2AllPublicToolSchemasRejectUnknownArguments(t *testing.T) {
 			}
 		}
 		switch tool.Name {
+		case "box_clone":
+			raw, e := json.Marshal(tool.InputSchema)
+			if e != nil {
+				t.Fatal(e)
+			}
+			if strings.Contains(string(raw), `"artifact_id"`) {
+				t.Fatal("clone advertises unsupported artifact input")
+			}
+		case "operation_recover":
+			raw, e := json.Marshal(tool.InputSchema)
+			if e != nil {
+				t.Fatal(e)
+			}
+			for _, mode := range []string{"inspect", "reconcile", "project_repair_plan", "project_repair_apply", "discard_create_plan", "discard_create_apply", "gc_release_plan", "gc_release_apply"} {
+				if !strings.Contains(string(raw), `"`+mode+`"`) {
+					t.Fatalf("reviewed recovery mode missing from schema: %s", mode)
+				}
+			}
 		case "operation_list":
 			if !strings.Contains(tool.Description, "Empty results") {
 				t.Fatal("operation_list must not imply missing original means no native effect")

@@ -1,8 +1,7 @@
 package install
 
-// S2.5 operator-only preparation of owned native Incus resources. The public
-// MCP actor cannot invoke this code or acquire the admin socket. Every write
-// is preceded by an exact reviewed host/native snapshot and a durable journal.
+// Historical preparation journal recognition and reviewed rollback only.
+// Fresh installations must use the Scoped installer; no Legacy creation.
 import (
 	"context"
 	"crypto/sha256"
@@ -10,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/netip"
 	"os"
 	"os/exec"
 	"os/user"
@@ -19,19 +17,11 @@ import (
 	"slices"
 	"strings"
 
-	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/shared/api"
-	"github.com/vanishs/boxweave/internal/native"
 )
 
 const nativePrepareJournalPath = "/var/lib/boxweave-native-prereq-v1.json"
 
-type NativePrepareTarget struct {
-	Project string `json:"project"`
-	Pool    string `json:"pool"`
-	Network string `json:"network"`
-	ACL     string `json:"acl"`
-}
 type NativePreparePlan struct {
 	Target            NativePrepareTarget `json:"target"`
 	HostSHA256        string              `json:"host_sha256"`
@@ -71,307 +61,6 @@ func nativePrepareReadable(t NativePrepareTarget) error {
 		return fmt.Errorf("dedicated confined identity not ready: %w", err)
 	}
 	return nil
-}
-func nativePrepareProfile(t NativePrepareTarget, original api.ProfilePut) api.ProfilePut {
-	p := original
-	p.Devices = api.DevicesMap{
-		"root": {"type": "disk", "path": "/", "pool": t.Pool},
-		"eth0": {"type": "nic", "name": "eth0", "network": t.Network, "security.acls": t.ACL,
-			"security.acls.default.ingress.action": "reject",
-			"security.ipv4_filtering":              "true", "security.ipv6_filtering": "true", "security.mac_filtering": "true"},
-	}
-	return p
-}
-func nativePrepareProject(original api.ProjectPut) api.ProjectPut {
-	p := original
-	p.Config = api.ConfigMap{}
-	for k, v := range original.Config {
-		p.Config[k] = v
-	}
-	p.Config["restricted.containers.nesting"] = "allow"
-	// Only root-reviewed preparation on an empty owned Project grants
-	// native proxy devices. No service install-stage or MCP side effect.
-	p.Config["restricted.devices.proxy"] = "allow"
-	// Incus multi-user bootstrapping can permit home-path mounts and GPUs.
-	// This dedicated MCP service needs neither; tighten only its own Project.
-	p.Config["restricted.devices.disk"] = "managed"
-	p.Config["restricted.devices.gpu"] = "block"
-	return p
-}
-
-// Incus already creates a bounded root disk and a private NIC for new
-// restricted users. Only these unchanged defaults can be prepared, never
-// an arbitrary host mount, a proxy, foreign bridge or a preexisting ACL.
-func nativePrepareProfileEligible(devices api.DevicesMap, t NativePrepareTarget) error {
-	if len(devices) > 2 {
-		return errors.New("owned profile contains unreviewed devices")
-	}
-	for name, d := range devices {
-		switch name {
-		case "root":
-			if d["type"] != "disk" || d["path"] != "/" || d["source"] != "" || len(d) != 3 || d["pool"] == "" {
-				return errors.New("root device not the safe native default")
-			}
-		case "eth0":
-			if d["type"] != "nic" || d["network"] != t.Network ||
-				(d["name"] != "" && d["name"] != "eth0") ||
-				d["security.acls"] != "" || d["security.acls.default.ingress.action"] != "" ||
-				d["security.acls.default.egress.action"] != "" ||
-				d["security.ipv4_filtering"] != "" || d["security.ipv6_filtering"] != "" ||
-				d["security.mac_filtering"] != "" || len(d) > 4 {
-				return errors.New("owned NIC not untouched native bridge default")
-			}
-		default:
-			return errors.New("unexpected profile device or host mount")
-		}
-	}
-	return nil
-}
-
-// Internet=true must not permit traffic to OTHER native Projects through
-// host-routed private networks. On Incus 7.6 reject rules take precedence
-// over allow rules regardless of their listed order (not first-match).
-// We therefore carve exactly the selected bridge gateway ADDRESS from the
-// otherwise-denied private CIDRs, without admitting adjacent bridge guests.
-// For internet=false, the NIC's normal egress default reject still applies
-// to that gateway (apart from Incus baseline DHCP/DNS/RA services).
-//
-// IPv6 link-local fe80::/10 MUST remain available: on a real Incus 7.6
-// bridge, blocking it prevents Router Advertisements and breaks IPv6 routing.
-// Link-local addresses cannot be routed to another Project subnet.
-// This blocks private/CGNAT/ULA routing, not administrator-created foreign
-// networks that use global unicast addresses. Such networks remain a
-// host-specific BH-009 physical deployment review requirement.
-const nativeACLBlockedIPv4 = "0.0.0.0/8,10.0.0.0/8,100.64.0.0/10,127.0.0.0/8,169.254.0.0/16,172.16.0.0/12,192.0.0.0/24,192.0.2.0/24,192.168.0.0/16,198.18.0.0/15,198.51.100.0/24,203.0.113.0/24,224.0.0.0/4,240.0.0.0/4"
-const nativeACLBlockedIPv6 = "fc00::/7,::1/128"
-
-// Return a set of DISJOINT CIDRs matching the blocked destinations except
-// the single reviewed gateway. It is important that no reject CIDR contains
-// the allowed gateway: Incus prioritizes reject over allow.
-func nativeACLWithoutGateway(ranges string, gateway netip.Addr) (string, error) {
-	var out []string
-	for _, raw := range strings.Split(ranges, ",") {
-		p, err := netip.ParsePrefix(raw)
-		if err != nil {
-			return "", fmt.Errorf("invalid private ACL CIDR %q: %w", raw, err)
-		}
-		p = p.Masked()
-		if !gateway.IsValid() || !p.Contains(gateway) {
-			out = append(out, p.String())
-			continue
-		}
-		for p.Bits() < p.Addr().BitLen() {
-			n := p.Bits()
-			left := netip.PrefixFrom(p.Addr(), n+1).Masked()
-			var other netip.Addr
-			if p.Addr().Is4() {
-				a := p.Addr().As4()
-				a[n/8] ^= byte(1 << uint(7-n%8))
-				other = netip.AddrFrom4(a)
-			} else {
-				a := p.Addr().As16()
-				a[n/8] ^= byte(1 << uint(7-n%8))
-				other = netip.AddrFrom16(a)
-			}
-			right := netip.PrefixFrom(other, n+1).Masked()
-			if left.Contains(gateway) {
-				out = append(out, right.String())
-				p = left
-			} else {
-				out = append(out, left.String())
-				p = right
-			}
-		}
-		// The final /32 or /128, containing ONLY the trusted gateway,
-		// is deliberately omitted. All other private targets are denied.
-	}
-	return strings.Join(out, ","), nil
-}
-
-func nativeACLGateway(config api.ConfigMap, key string, ipv6 bool) (netip.Addr, error) {
-	raw := strings.TrimSpace(config[key])
-	if raw == "" || raw == "none" {
-		if ipv6 {
-			return netip.Addr{}, nil // no v6 gateway, still block ULA/LL
-		}
-		return netip.Addr{}, errors.New("missing IPv4 native bridge gateway")
-	}
-	prefix, err := netip.ParsePrefix(raw)
-	if err != nil || !prefix.IsValid() {
-		return netip.Addr{}, errors.New("selected native bridge gateway CIDR unparseable")
-	}
-	addr := prefix.Addr()
-	if ipv6 && !addr.Is6() || !ipv6 && !addr.Is4() ||
-		addr.IsUnspecified() || addr.IsLoopback() || addr.IsMulticast() {
-		return netip.Addr{}, errors.New("invalid native bridge gateway family or address")
-	}
-	return addr, nil
-}
-
-func nativePrepareACL(t NativePrepareTarget, network *api.Network) (api.NetworkACLsPost, error) {
-	if network == nil || network.Type != "bridge" || !network.Managed ||
-		network.Status != "Created" {
-		return api.NetworkACLsPost{}, errors.New("selected native network not a live managed bridge")
-	}
-	v4, err := nativeACLGateway(network.Config, "ipv4.address", false)
-	if err != nil {
-		return api.NetworkACLsPost{}, err
-	}
-	v6, err := nativeACLGateway(network.Config, "ipv6.address", true)
-	if err != nil {
-		return api.NetworkACLsPost{}, err
-	}
-	blockedV4, err := nativeACLWithoutGateway(nativeACLBlockedIPv4, v4)
-	if err != nil {
-		return api.NetworkACLsPost{}, err
-	}
-	blockedV6, err := nativeACLWithoutGateway(nativeACLBlockedIPv6, v6)
-	if err != nil {
-		return api.NetworkACLsPost{}, err
-	}
-	// No explicit allows: the per-NIC Internet switch remains authoritative.
-	egress := []api.NetworkACLRule{
-		{Action: "reject", State: "enabled", Destination: blockedV4,
-			Description: "Deny routed private and reserved IPv4 networks except exact bridge gateway"},
-		{Action: "reject", State: "enabled", Destination: blockedV6,
-			Description: "Deny routed ULA IPv6 except gateway, preserve link-local RA"},
-	}
-	return api.NetworkACLsPost{
-		NetworkACLPost: api.NetworkACLPost{Name: t.ACL},
-		NetworkACLPut: api.NetworkACLPut{Description: "BoxWeave v1 exclusive to " + t.Project,
-			Ingress: []api.NetworkACLRule{}, Egress: egress, Config: api.ConfigMap{}},
-	}, nil
-}
-
-func nativeACLPrivateEgressSafe(acl *api.NetworkACL, network *api.Network) bool {
-	if acl == nil || network == nil {
-		return false
-	}
-	expected, err := nativePrepareACL(NativePrepareTarget{ACL: acl.Name}, network)
-	if err != nil {
-		return false
-	}
-	// The exact gateway carve-out, destination CIDR set and deny-only rules
-	// must be unchanged; simply checking ACL name or used_by is not enough.
-	return reflect.DeepEqual(acl.Egress, expected.Egress) &&
-		len(acl.Ingress) == 0
-}
-func nativePrepareStateDigest(objects ...any) string {
-	h := sha256.New()
-	for _, v := range objects {
-		b, _ := json.Marshal(v)
-		_, _ = h.Write(b)
-		_, _ = h.Write([]byte{'\n'})
-	}
-	return hex.EncodeToString(h.Sum(nil))
-}
-func prepareClient(ctx context.Context) (incus.InstanceServer, error) {
-	return incus.ConnectIncusUnixWithContext(ctx, "/var/lib/incus/unix.socket", nil)
-}
-func nativePrepareInspect(ctx context.Context, t NativePrepareTarget) (NativePreparePlan, NativePrepareRecord, error) {
-	plan := NativePreparePlan{Target: t}
-	rec := NativePrepareRecord{Schema: 1, Status: "PLANNED"}
-	if err := nativePrepareReadable(t); err != nil {
-		return plan, rec, err
-	}
-	host, err := migrationHostDigest()
-	if err != nil {
-		return plan, rec, err
-	}
-	plan.HostSHA256 = host
-	c, err := prepareClient(ctx)
-	if err != nil {
-		return plan, rec, err
-	}
-	own := c.UseProject(t.Project)
-	instances, err := own.GetInstanceNames(api.InstanceTypeAny)
-	if err != nil {
-		return plan, rec, err
-	}
-	if len(instances) != 0 {
-		return plan, rec, errors.New("owned project has instances: refuse to change live profile")
-	}
-	project, pETag, err := own.GetProject(t.Project)
-	if err != nil {
-		return plan, rec, err
-	}
-	if project.Config["restricted"] != "true" {
-		return plan, rec, errors.New("native owned project is not restricted")
-	}
-	nesting := project.Config["restricted.containers.nesting"]
-	if nesting != "" && nesting != "block" && nesting != "allow" {
-		return plan, rec, errors.New("unrecognized owned Project nesting setting")
-	}
-	profile, prETag, err := own.GetProfile("default")
-	if err != nil {
-		return plan, rec, err
-	}
-	actor, err := user.Lookup("boxweave")
-	if err != nil {
-		return plan, rec, err
-	}
-	incusGroup, err := user.LookupGroup("incus")
-	if err != nil {
-		return plan, rec, err
-	}
-	if !native.SafePerUserProfileConfig(profile.Config, actor.Uid, incusGroup.Gid) {
-		return plan, rec, errors.New("unreviewed native default Profile config: refuse takeover")
-	}
-	if err := nativePrepareProfileEligible(profile.Devices, t); err != nil {
-		return plan, rec, err
-	}
-	if len(profile.UsedBy) != 0 {
-		return plan, rec, errors.New("owned default profile already used")
-	}
-	pool, poolETag, err := c.GetStoragePool(t.Pool)
-	if err != nil {
-		return plan, rec, err
-	}
-	if !native.StoragePoolReady(pool) {
-		return plan, rec, errors.New("selected Incus storage pool is not created")
-	}
-	plan.Warnings = append(plan.Warnings,
-		"STORAGE_QUOTA_UNVERIFIED: Incus owns storage pool backing, capacity and quota enforcement; inspect these independently before physical deployment",
-		"NATIVE_PROXY_PERMISSION: approval permits instance proxy devices for the confined native Project actor; BoxWeave still restricts exact owned targets and external binds by service policy and caller acknowledgment.")
-	network, nETag, err := c.GetNetwork(t.Network)
-	if err != nil {
-		return plan, rec, err
-	}
-	if !network.Managed || network.Type != "bridge" || network.Status != "Created" {
-		return plan, rec, errors.New("selected native network must be a managed live bridge")
-	}
-	aclNames, err := c.GetNetworkACLNames()
-	if err != nil {
-		return plan, rec, err
-	}
-	if slices.Contains(aclNames, t.ACL) {
-		return plan, rec, errors.New("ACL name already exists: refuse adoption")
-	}
-	rec.BeforeProject = project.Writable()
-	rec.BeforeProfile = profile.Writable()
-	rec.AfterProject = nativePrepareProject(rec.BeforeProject)
-	rec.AfterProfile = nativePrepareProfile(t, rec.BeforeProfile)
-	rec.ACL, err = nativePrepareACL(t, network)
-	if err != nil {
-		return plan, rec, err
-	}
-	plan.NativeStateSHA256 = nativePrepareStateDigest(
-		project, pETag, profile, prETag, pool, poolETag, network, nETag, "ACL_ABSENT",
-	)
-	plan.Actions = []string{
-		"Create exact new dedicated ACL " + t.ACL + " (never edit shared network)",
-		"Set nesting permission only on empty restricted Project " + t.Project,
-		fmt.Sprintf("Set restricted.devices.proxy from %q to allow only on empty restricted Project %s", project.Config["restricted.devices.proxy"], t.Project),
-		"Set selected Incus root pool and private reject/anti-spoof NIC only in owned empty default profile",
-		"Independently read back same owned Project, profile, pool, ACL; image is resolved on Box Create",
-	}
-	plan.ReviewSHA256 = nativePrepareDigest(plan)
-	rec.Plan = plan
-	return plan, rec, nil
-}
-func NativePreparePlanReview(ctx context.Context, t NativePrepareTarget) (NativePreparePlan, error) {
-	p, _, e := nativePrepareInspect(ctx, t)
-	return p, e
 }
 func nativePrepareSave(rec NativePrepareRecord) error {
 	if err := os.MkdirAll(filepath.Dir(nativePrepareJournalPath), 0700); err != nil {
@@ -420,88 +109,6 @@ func NativePrepareStatus() (NativePrepareRecord, error) {
 	}
 	if rec.Schema != 1 || rec.Plan.ReviewSHA256 == "" {
 		return rec, errors.New("unknown native preparation journal schema")
-	}
-	return rec, nil
-}
-func NativePrepareApply(ctx context.Context, t NativePrepareTarget, approvedSHA string, approved bool) (NativePrepareRecord, error) {
-	var empty NativePrepareRecord
-	if !approved || len(approvedSHA) != 64 {
-		return empty, errors.New("explicit root-local reviewed native plan approval required")
-	}
-	if _, err := os.Lstat(nativePrepareJournalPath); err == nil {
-		return empty, errors.New("existing preparation journal: inspect/reconcile or rollback before any new effect")
-	} else if !os.IsNotExist(err) {
-		return empty, err
-	}
-	plan, rec, err := nativePrepareInspect(ctx, t)
-	if err != nil {
-		return empty, err
-	}
-	if plan.ReviewSHA256 != approvedSHA {
-		return empty, errors.New("host/native state or approved plan digest changed")
-	}
-	c, err := prepareClient(ctx)
-	if err != nil {
-		return empty, err
-	}
-	rec.Status = "APPLY_IN_FLIGHT"
-	if err = nativePrepareSave(rec); err != nil {
-		return empty, err
-	}
-	// A crash after this point leaves a durable in-flight marker; retrying
-	// apply is NEVER allowed. Root-local rollback compares exact after/before.
-	if err = c.CreateNetworkACL(rec.ACL); err != nil {
-		return rec, fmt.Errorf("ACL creation uncertain; inspect journal, never auto-retry: %w", err)
-	}
-	rec.Status = "ACL_CREATED"
-	if err = nativePrepareSave(rec); err != nil {
-		return rec, err
-	}
-	own := c.UseProject(t.Project)
-	proj, etag, err := own.GetProject(t.Project)
-	if err != nil {
-		return rec, err
-	}
-	if !reflect.DeepEqual(proj.Writable(), rec.BeforeProject) {
-		return rec, errors.New("Project changed after plan: rollback/review")
-	}
-	rec.Status = "PROJECT_IN_FLIGHT"
-	if err = nativePrepareSave(rec); err != nil {
-		return rec, err
-	}
-	if err = own.UpdateProject(t.Project, rec.AfterProject, etag); err != nil {
-		return rec, fmt.Errorf("Project mutation uncertain; inspect original: %w", err)
-	}
-	rec.Status = "PROJECT_UPDATED"
-	if err = nativePrepareSave(rec); err != nil {
-		return rec, err
-	}
-	profile, etag, err := own.GetProfile("default")
-	if err != nil {
-		return rec, err
-	}
-	if !reflect.DeepEqual(profile.Writable(), rec.BeforeProfile) {
-		return rec, errors.New("Profile changed after plan: rollback/review")
-	}
-	rec.Status = "PROFILE_IN_FLIGHT"
-	if err = nativePrepareSave(rec); err != nil {
-		return rec, err
-	}
-	if err = own.UpdateProfile("default", rec.AfterProfile, etag); err != nil {
-		return rec, fmt.Errorf("Profile mutation uncertain; inspect original: %w", err)
-	}
-	// Snapshot readback is not optional. If any check fails retain journal
-	// so the operator cannot unknowingly re-dispatch writes.
-	report, err := NativePrerequisites(ctx, t.Project)
-	if err != nil || !report.ConfigReady || report.ACL != t.ACL || report.Pool != t.Pool || report.Network != t.Network ||
-		report.ProjectPermissions["restricted.devices.proxy"] != "allow" {
-		rec.Status = "VERIFY_BLOCKED"
-		_ = nativePrepareSave(rec)
-		return rec, errors.New("native preparation applied but readback blocked; exact journal requires review")
-	}
-	rec.Status = "APPLIED"
-	if err = nativePrepareSave(rec); err != nil {
-		return rec, err
 	}
 	return rec, nil
 }
@@ -616,8 +223,8 @@ func NativePrepareRollback(ctx context.Context, approvedSHA string, approved boo
 }
 
 // NativePrepareArchive retains a reviewed, COMPLETED rollback journal before
-// starting a new fresh preparation. It does not remove or adopt any native
-// object. A failed/UNKNOWN in-flight journal can never be archived/rearmed.
+// a subsequent Scoped fresh installation. It does not remove or adopt any
+// native object. A failed/UNKNOWN in-flight journal cannot be archived.
 // The caller holds the same host-local maintenance mutex as apply/rollback.
 func NativePrepareArchive(ctx context.Context, expectedSHA string, approved bool) (string, error) {
 	rec, err := NativePrepareStatus()

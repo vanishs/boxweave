@@ -30,26 +30,19 @@ func s4b2InsertAuditFixture(t *testing.T, s *Store) {
 		}
 	}
 }
+
+// Complete/capacity positive evidence is in the exact Scoped witnesses
+// TestPR178ScopedAuditLedgerReadOnlyExactPinnedPerBoxACL and
+// TestPR178ScopedAuditLedger1024SQLiteCapacity.
 func TestS4B2CompleteNetworkAuditLedger(t *testing.T) {
+	ctx := context.Background()
 	s := newStore(t)
 	s4b2InsertAuditFixture(t, s)
-	out, err := s.ReadCompleteNetworkAuditLedger(context.Background(), "user-1001", "bwbr0", "bw-s4b2")
-	if err != nil || len(out.Boxes) != 3 {
-		t.Fatal(out, err)
+	if got, e := s.ReadCompleteNetworkAuditLedger(ctx, "user-1001", "bwbr0", "bw-s4b2"); !errors.Is(e, ErrResourceLocked) || len(got.Boxes) != 0 {
+		t.Fatal("retired shared reader", got, e)
 	}
-	for i, b := range out.Boxes {
-		if b.UUID == "" || b.UUID != b.Incarnation || b.MAC == "" || b.IPv4 == "" || b.IPv6 == "" {
-			t.Fatal(b)
-		}
-		if i > 0 && out.Boxes[i-1].UUID >= b.UUID {
-			t.Fatal("not deterministic")
-		}
-	}
-	if _, err := s.ReadCompleteNetworkAuditLedger(context.Background(), "user-1001", "other", "bw-s4b2"); !errors.Is(err, ErrResourceLocked) {
-		t.Fatal(err)
-	}
-	if _, err := s.ReadCompleteNetworkAuditLedger(context.Background(), "default", "bwbr0", "bw-s4b2"); !errors.Is(err, ErrInvalid) {
-		t.Fatal(err)
+	if got, e := s.ReadCompleteScopedNetworkAuditLedger(ctx, "user-1001", "bwbr0"); !errors.Is(e, ErrResourceLocked) || len(got.Boxes) != 0 {
+		t.Fatal("shared identities adopted", got, e)
 	}
 }
 func TestS4B2NetworkAuditLedgerRefusesDrift(t *testing.T) {
@@ -68,12 +61,14 @@ func TestS4B2NetworkAuditLedgerRefusesDrift(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			s := newStore(t)
-			s4b2InsertAuditFixture(t, s)
+			s := pr178ScopedStoreFixture(t)
+			if baseline, err := s.ReadCompleteScopedNetworkAuditLedger(context.Background(), "user-1001", "bwbr0"); err != nil || len(baseline.Boxes) != 3 {
+				t.Fatal("invalid positive baseline", baseline, err)
+			}
 			if _, err := s.db.Exec(tc.sql); err != nil {
 				t.Fatal(err)
 			}
-			got, err := s.ReadCompleteNetworkAuditLedger(context.Background(), "user-1001", "bwbr0", "bw-s4b2")
+			got, err := s.ReadCompleteScopedNetworkAuditLedger(context.Background(), "user-1001", "bwbr0")
 			if !errors.Is(err, ErrResourceLocked) || len(got.Boxes) != 0 {
 				t.Fatalf("unsafe ledger accepted %+v: %v", got, err)
 			}

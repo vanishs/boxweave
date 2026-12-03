@@ -41,6 +41,7 @@ type NextAction struct {
 	WaitMS      int    `json:"wait_ms,omitempty"`
 	Mode        string `json:"mode,omitempty"`
 	View        string `json:"view,omitempty"`
+	Stream      string `json:"stream,omitempty"`
 }
 
 func nextAction(status, action, id string) NextAction {
@@ -51,7 +52,7 @@ func nextAction(status, action, id string) NextAction {
 		return NextAction{Kind: "HOST_LOCAL_REVIEW"}
 	case "SUCCEEDED":
 		if action == "box_exec" {
-			return NextAction{Kind: "READ_OUTPUT", Tool: "operation_output_get", OperationID: id}
+			return NextAction{Kind: "READ_OUTPUT", Tool: "operation_output_get", OperationID: id, Stream: "both"}
 		}
 	}
 	return NextAction{Kind: "NONE"}
@@ -60,17 +61,20 @@ func nextAction(status, action, id string) NextAction {
 // OperationQuery is always authorized BEFORE optional label filters are
 // applied. A caller-provided Agent/work label can never expand visibility.
 type OperationQuery struct {
-	Layer     string
-	Requester string
-	ActorID   string
-	WorkRef   string
-	AgentRef  string
-	Action    string
-	State     string
-	SinceNS   int64
-	UntilNS   int64
-	Limit     int
-	Cursor    string
+	Layer        string
+	Requester    string
+	ActorID      string
+	BoxID        string
+	ResourceType string
+	ResourceID   string
+	WorkRef      string
+	AgentRef     string
+	Action       string
+	State        string
+	SinceNS      int64
+	UntilNS      int64
+	Limit        int
+	Cursor       string
 }
 
 type OperationPage struct {
@@ -115,6 +119,9 @@ func (q OperationQuery) normalize() (OperationQuery, error) {
 		len(q.Cursor) > 512 || q.Limit < 0 || q.Limit > 50 {
 		return q, ErrInvalid
 	}
+	if q.BoxID != "" && !validActivityBoxID(q.BoxID) || (q.ResourceType == "") != (q.ResourceID == "") || q.ResourceType != "" && !validOperationResource(q.ResourceType, q.ResourceID) {
+		return q, ErrInvalid
+	}
 	if q.ActorID != "" && !validHexID(q.ActorID) {
 		return q, ErrInvalid
 	}
@@ -137,7 +144,7 @@ func cursorMAC(secret []byte, c operationCursor) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// ListOperations never scans unbounded history and never accepts a cursor
+// ListOperations returns bounded pages of authorized history and never accepts a cursor
 // across actors, layers or filters. A forged cursor cannot widen the
 // parametrized SQL authorization even if its MAC implementation is altered.
 func (s *Store) ListOperations(ctx context.Context, query OperationQuery) (OperationPage, error) {
@@ -165,6 +172,14 @@ func (s *Store) ListOperations(ctx context.Context, query OperationQuery) (Opera
 	var args []any
 	parts := []string{"layer=?"}
 	args = append(args, q.Layer)
+	for _, f := range []struct{ kind, id string }{{"box", q.BoxID}, {q.ResourceType, q.ResourceID}} {
+		if f.id == "" {
+			continue
+		}
+		pred, values := operationResourcePredicate(f.kind, f.id)
+		parts = append(parts, pred)
+		args = append(args, values...)
+	}
 	if q.ActorID != "" {
 		parts = append(parts, "actor_id=?")
 		args = append(args, q.ActorID)
@@ -215,7 +230,7 @@ func (s *Store) ListOperations(ctx context.Context, query OperationQuery) (Opera
 		args = append(args, cursor.CreatedAt, cursor.CreatedAt, cursor.ID)
 	}
 	stmt := `SELECT id,tracking_id,state,native_operation_id,work_ref,agent_ref,
-		action,box_uuid,incarnation,error_class,created_at,updated_at
+		action,box_uuid,incarnation,error_class,created_at,updated_at,safe_intent
 		FROM operations WHERE ` + strings.Join(parts, " AND ") +
 		" ORDER BY created_at ASC,id ASC LIMIT ?"
 	args = append(args, q.Limit+1)
@@ -227,9 +242,10 @@ func (s *Store) ListOperations(ctx context.Context, query OperationQuery) (Opera
 	out := OperationPage{Operations: make([]Receipt, 0, q.Limit)}
 	for rows.Next() {
 		var r Receipt
+		var intent []byte
 		if err := rows.Scan(&r.ID, &r.TrackingID, &r.State, &r.NativeOperationID,
 			&r.WorkRef, &r.AgentRef, &r.Action, &r.BoxUUID, &r.Incarnation,
-			&r.ErrorClass, &r.CreatedAt, &r.UpdatedAt); err != nil {
+			&r.ErrorClass, &r.CreatedAt, &r.UpdatedAt, &intent); err != nil {
 			return OperationPage{}, err
 		}
 		if len(out.Operations) == q.Limit {
@@ -245,6 +261,7 @@ func (s *Store) ListOperations(ctx context.Context, query OperationQuery) (Opera
 			break
 		}
 		r.NextAction = nextAction(r.State, r.Action, r.ID)
+		decorateOperationResources(&r, intent)
 		out.Operations = append(out.Operations, r)
 	}
 	if err := rows.Err(); err != nil {
@@ -260,12 +277,13 @@ func (s *Store) GetScopedOperation(ctx context.Context, layer, requester, id str
 		return Receipt{}, ErrInvalid
 	}
 	var r Receipt
+	var intent []byte
 	err := s.db.QueryRowContext(ctx, `SELECT id,tracking_id,state,native_operation_id,
-			work_ref,agent_ref,action,box_uuid,incarnation,error_class,created_at,updated_at
+			work_ref,agent_ref,action,box_uuid,incarnation,error_class,created_at,updated_at,safe_intent
 			FROM operations WHERE id=? AND layer=?`, id, layer).Scan(
 		&r.ID, &r.TrackingID, &r.State, &r.NativeOperationID,
 		&r.WorkRef, &r.AgentRef, &r.Action, &r.BoxUUID, &r.Incarnation,
-		&r.ErrorClass, &r.CreatedAt, &r.UpdatedAt)
+		&r.ErrorClass, &r.CreatedAt, &r.UpdatedAt, &intent)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Receipt{}, ErrNotFound
 	}
@@ -273,5 +291,6 @@ func (s *Store) GetScopedOperation(ctx context.Context, layer, requester, id str
 		return Receipt{}, err
 	}
 	r.NextAction = nextAction(r.State, r.Action, r.ID)
+	decorateOperationResources(&r, intent)
 	return r, nil
 }

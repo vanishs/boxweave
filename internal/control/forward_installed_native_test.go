@@ -154,8 +154,8 @@ func TestB4InstalledMCPNativeCreateListDelete(t *testing.T) {
 	}
 	defer sess.Close()
 	inventory, err := sess.ListTools(ctx, nil)
-	if err != nil || len(inventory.Tools) != 23 {
-		t.Fatalf("expected exact 23 live MCP tools: %v / %d", err, len(inventory.Tools))
+	if err != nil || len(inventory.Tools) != 25 {
+		t.Fatalf("expected exact 25 live MCP tools: %v / %d", err, len(inventory.Tools))
 	}
 	// Refuse missing acknowledgment, unmatched port, wildcard, and unapproved addresses.
 	type deniedBind struct {
@@ -394,7 +394,7 @@ func TestB4InstalledMCPNativeCreateListDelete(t *testing.T) {
 		b4MCPHostEcho(t, "tcp", "127.0.0.1", port, false)
 		fmt.Println("S4_B4_MCP_NATIVE_OCCUPIED_HOST_LISTENER_NO_FALSE_SUCCESS=PASS")
 	})
-	fmt.Println("S4_B4_INSTALLED_AUTHENTICATED_23_TOOL_HTTP_MCP_ORIGINAL_SQLITE_INCUS_TCP_UDP=PASS")
+	fmt.Println("S4_B4_INSTALLED_AUTHENTICATED_25_TOOL_HTTP_MCP_ORIGINAL_SQLITE_INCUS_TCP_UDP=PASS")
 	if broad {
 		fmt.Println("FORWARD_ALL_NATIVE_WILDCARD_PACKET_AND_CLEANUP=PASS")
 	}

@@ -36,7 +36,7 @@ func TestExecArchiveSurvivesDeletedBoxAndExpiresOverRealMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	boxID := "b2c122c0-a9f4-4a2f-a63e-3982247e359e"
-	rec, err := st.Admit(ctx, state.Admission{
+	rec, err := st.AdmitScoped(ctx, state.Admission{
 		Layer: "bw-test", ActorID: token.ActorID, TokenID: token.ID,
 		Key: "archive-output-live-mcp-001", RequestID: "archive-output-request",
 		Action: "box_exec", SafeIntent: []byte("{}"),
@@ -76,10 +76,13 @@ func TestExecArchiveSurvivesDeletedBoxAndExpiresOverRealMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	read := func() operationOutputResult {
+	read := func(format ...string) operationOutputResult {
 		t.Helper()
-		reply, err := client.CallTool(ctx, &mcp.CallToolParams{Name: "operation_output_get",
-			Arguments: map[string]any{"operation_id": rec.ID, "stream": "stdout"}})
+		args := map[string]any{"operation_id": rec.ID, "stream": "stdout"}
+		if len(format) > 0 {
+			args["format"] = format[0]
+		}
+		reply, err := client.CallTool(ctx, &mcp.CallToolParams{Name: "operation_output_get", Arguments: args})
 		if err != nil || reply == nil || reply.IsError {
 			t.Fatalf("archive MCP read: %+v %v", reply, err)
 		}
@@ -100,6 +103,46 @@ func TestExecArchiveSurvivesDeletedBoxAndExpiresOverRealMCP(t *testing.T) {
 		got.CommandSuccess == nil || !*got.CommandSuccess || !got.Ended {
 		t.Fatalf("deleted Box archive bytes/exit missing: %+v bytes=%q %v", got, data, err)
 	}
+	stderrPath := "/1.0/instances/removed/logs/exec-output/exec_11111111-2222-3333-4444-555555555555.stderr"
+	binary := []byte{0xff, 0x00, 0x61}
+	if err := svc.captureExecStream(ctx, rec.ID, "stderr", stderrPath, func(_ context.Context, _ string, off, limit int64) ([]byte, bool, error) { return binary, true, nil }); err != nil {
+		t.Fatal(err)
+	}
+	for _, tail := range []bool{false, true} {
+		args := map[string]any{"operation_id": rec.ID, "stream": "both", "format": "text", "limit": 2}
+		if tail {
+			args["tail"] = true
+		} else {
+			args["stdout_offset"] = 1
+			args["stderr_offset"] = 0
+		}
+		reply, e := client.CallTool(ctx, &mcp.CallToolParams{Name: "operation_output_get", Arguments: args})
+		if e != nil || reply == nil || reply.IsError {
+			t.Fatalf("both/tail %+v %v", reply, e)
+		}
+		data, _ := json.Marshal(reply.StructuredContent)
+		var v operationOutputResult
+		if e = json.Unmarshal(data, &v); e != nil || len(v.Streams) != 2 {
+			t.Fatalf("both %s %v", data, e)
+		}
+		a, b := v.Streams[0], v.Streams[1]
+		if a.Source != "archive" || b.Source != "archive" || a.Text == nil || a.Stream != "stdout" || b.Stream != "stderr" {
+			t.Fatalf("pages %s", data)
+		}
+		if tail {
+			if a.TailScope != "whole_stream" || a.NextOffset != int64(len(content)) || b.Offset != 1 || b.NextOffset != 3 {
+				t.Fatalf("tail %s", data)
+			}
+		} else {
+			if a.Offset != 1 || *a.Text != "et" || b.Format != "base64" || b.FormatFallback == "" {
+				t.Fatalf("offset %s", data)
+			}
+		}
+	}
+	plain := read("text")
+	if plain.Format != "text" || plain.Text == nil || *plain.Text != string(content) || plain.ContentBase64 != "" || plain.NextOffset != got.NextOffset || plain.ExitCode == nil || *plain.ExitCode != 0 {
+		t.Fatalf("archived text contract: %+v", plain)
+	}
 	database, err := sql.Open("sqlite3", "file:"+dbPath+"?_busy_timeout=5000")
 	if err != nil {
 		t.Fatal(err)
@@ -115,7 +158,7 @@ func TestExecArchiveSurvivesDeletedBoxAndExpiresOverRealMCP(t *testing.T) {
 		t.Fatalf("expired archive leaked retained bytes or lost exit: %+v", expired)
 	}
 	n, err := svc.SweepExecArchive(ctx, time.Now())
-	if err != nil || n != 1 {
+	if err != nil || n != 2 {
 		t.Fatalf("7-day GC did not remove archived file: %d %v", n, err)
 	}
 	if _, _, _, found, err := svc.readExecArchive(rec.ID, "stdout", 0, 100); err != nil || found {

@@ -10,7 +10,7 @@ import (
 	"github.com/vanishs/boxweave/internal/native"
 )
 
-func (s *Service) readDetailedBox(ctx context.Context, req *mcp.CallToolRequest, principal RequestPrincipal, uuid string) (*mcp.CallToolResult, getBoxResult, error) {
+func (s *Service) readDetailedBox(ctx context.Context, req *mcp.CallToolRequest, principal RequestPrincipal, uuid string, metricsOnly bool) (*mcp.CallToolResult, getBoxResult, error) {
 	box, err := s.readOwnedLedger(ctx, req, uuid)
 	if err != nil {
 		return nil, getBoxResult{}, err
@@ -33,13 +33,18 @@ func (s *Service) readDetailedBox(ctx context.Context, req *mcp.CallToolRequest,
 	if err != nil {
 		return nil, getBoxResult{}, err
 	}
-	metadata, err := nativeFullJSON(full.InstanceFull)
-	if err != nil {
-		return nil, getBoxResult{}, err
+	var metadata, metrics map[string]any
+	if metricsOnly {
+		metrics = boxMetrics(full.InstanceFull)
+	} else {
+		metadata, err = nativeFullJSON(full.InstanceFull)
+		if err != nil {
+			return nil, getBoxResult{}, err
+		}
 	}
 	// privateReadReply rechecks the actual token after native observation.
 	return privateReadReply(ctx, s, principal.TokenID, getBoxResult{
-		TrackingID: tracking, Box: full.Box, InstanceFull: metadata, ObservedAt: &full.ObservedAt, Attention: s.readAttention(ctx, principal, box.UUID),
+		TrackingID: tracking, Box: full.Box, InstanceFull: metadata, Metrics: metrics, ObservedAt: &full.ObservedAt, Attention: s.readAttention(ctx, principal, box.UUID),
 	})
 }
 

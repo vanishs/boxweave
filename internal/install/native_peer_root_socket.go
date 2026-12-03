@@ -6,11 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"os"
-	"os/user"
 	"path/filepath"
-	"strconv"
 	"syscall"
 	"time"
 
@@ -19,42 +18,40 @@ import (
 )
 
 const nativePeerRootSocketPath = "/run/boxweave-native-peer-root.sock"
+const nativeRetirementSocketPath = "/run/boxweave-ipv4-retirement.sock"
 
-// The IPC protocol deliberately has NO project, IP, ACL, shell or native
-// parameters. An empty digest requests only a read-only original review.
-// A nonempty digest asks the root helper to re-review the exact durable
-// original and execute at most once in its own fsynced per-operation journal.
+// The Scoped lifecycle wire accepts only an original and an explicit
+// read-only recovery selector. Legacy plan, ACL and retirement fields are
+// unknown fields, not a compatibility dispatch path.
 type NativePeerRootRequest struct {
-	OperationID string `json:"operation_id"`
-	PlanSHA256  string `json:"plan_sha256"`
-	Reconcile   bool   `json:"reconcile,omitempty"`
-	// ReconcileApproved is a read-only request for the server-pinned original
-	// and digest; the caller cannot select a plan or invoke dispatch.
-	ReconcileApproved bool `json:"reconcile_approved,omitempty"`
+	OperationID       string `json:"operation_id"`
+	ReconcileApproved bool   `json:"reconcile_approved,omitempty"`
+	ReviewMode        string `json:"review_mode,omitempty"`
+	ActorID           string `json:"actor_id,omitempty"`
+	TokenID           string `json:"token_id,omitempty"`
+	RecoveryID        string `json:"recovery_id,omitempty"`
+	ReviewSHA256      string `json:"review_sha256,omitempty"`
+	Key               string `json:"idempotency_key,omitempty"`
+	WorkRef           string `json:"work_ref,omitempty"`
+	AgentRef          string `json:"agent_ref,omitempty"`
 }
+
 type NativePeerRootResponse struct {
-	Status     string                             `json:"status"`
-	PlanSHA256 string                             `json:"plan_sha256,omitempty"`
-	Receipt    *NativePeerConntrackJournalReceipt `json:"receipt,omitempty"`
-	Error      string                             `json:"error,omitempty"`
-}
-
-type NativePeerRootScope struct {
-	DBPath, Project, Bridge, ACL string
-	OriginalID, ApprovedPlanSHA  string
-	Approved                     bool
-}
-
-// A root operator approves ONE claimed original and ONE exact native plan;
-// a future controller cannot use that authorization for another operation.
-func nativePeerRootApprovedRequest(cfg NativePeerRootScope, req NativePeerRootRequest) bool {
-	return cfg.Approved && nativePeerRootValidateRequest(req) == nil &&
-		cfg.OriginalID != "" && cfg.ApprovedPlanSHA != "" &&
-		req.OperationID == cfg.OriginalID &&
-		(req.PlanSHA256 == "" || req.PlanSHA256 == cfg.ApprovedPlanSHA)
+	ScopedPeer              *state.ScopedPeerRootReceipt        `json:"scoped_peer,omitempty"`
+	ScopedLifecycleRecovery *state.ScopedLifecycleRecoveryProof `json:"scoped_lifecycle_recovery,omitempty"`
+	ScopedLifecycle         *ScopedLifecycleReceipt             `json:"scoped_lifecycle,omitempty"`
+	ProjectPolicy           *ProjectPolicyReview                `json:"project_policy,omitempty"`
+	DiscardCreate           *DiscardCreateReview                `json:"discard_create,omitempty"`
+	Recovery                *state.RecoveryRecord               `json:"recovery,omitempty"`
+	ProjectRepair           *ReviewedProjectRepairResult        `json:"project_repair,omitempty"`
+	Status                  string                              `json:"status"`
+	Error                   string                              `json:"error,omitempty"`
 }
 
 func nativePeerRootPeerUID(conn *net.UnixConn, expected uint32) error {
+	return nativePeerRootPeerIdentity(conn, expected, 0)
+}
+func nativePeerRootPeerIdentity(conn *net.UnixConn, expected uint32, pid int) error {
 	if conn == nil {
 		return errors.New("missing original local Unix peer")
 	}
@@ -69,31 +66,46 @@ func nativePeerRootPeerUID(conn *net.UnixConn, expected uint32) error {
 	}); err != nil {
 		return err
 	}
-	if sockErr != nil || cred == nil || cred.Pid <= 0 || cred.Uid != expected {
+	if sockErr != nil || cred == nil || cred.Pid <= 0 || cred.Uid != expected || (pid > 0 && int(cred.Pid) != pid) {
 		return errors.New("root socket request from unapproved service UID")
 	}
 	return nil
 }
 
 func nativePeerRootValidateRequest(req NativePeerRootRequest) error {
-	if _, err := nativePeerConntrackOperationJournalPath(req.OperationID); err != nil {
-		return err
-	}
-	if req.ReconcileApproved && (req.Reconcile || req.PlanSHA256 != "") {
-		return errors.New("ambiguous approved reconciliation request")
-	}
-	if req.Reconcile && req.PlanSHA256 == "" {
-		return errors.New("root reconciliation requires the original reviewed digest")
-	}
-	if req.PlanSHA256 != "" {
-		if len(req.PlanSHA256) != 64 {
-			return errors.New("root request digest must be canonical SHA256")
+	if req.ReviewMode == "project_repair_apply" {
+		if req.ReconcileApproved || req.OperationID != "" || !scopedLifecycleID.MatchString(req.RecoveryID) || state.ValidateProjectRepairRequest(req.projectRepairRequest("user-1001")) != nil {
+			return errors.New("invalid admitted Project repair tuple")
 		}
-		for _, c := range req.PlanSHA256 {
-			if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-				return errors.New("untrusted root request digest")
+		return nil
+	}
+	if req.ReviewMode == "discard_create_apply" {
+		if req.ReconcileApproved || !scopedLifecycleID.MatchString(req.RecoveryID) || req.RecoveryID == req.OperationID || state.ValidateDiscardCreateRequest(req.discardRequest("fixed-scope")) != nil {
+			return errors.New("invalid admitted discard tuple")
+		}
+		return nil
+	}
+	if req.RecoveryID != "" || req.ReviewSHA256 != "" || req.Key != "" || req.WorkRef != "" || req.AgentRef != "" {
+		return errors.New("unexpected reviewed effect fields")
+	}
+	if req.ReviewMode != "" {
+		if req.ReconcileApproved || !scopedLifecycleID.MatchString(req.ActorID) || !scopedLifecycleID.MatchString(req.TokenID) {
+			return errors.New("invalid authenticated review tuple")
+		}
+		switch req.ReviewMode {
+		case "project_repair_plan":
+			if req.OperationID == "" {
+				return nil
+			}
+		case "discard_create_plan":
+			if scopedLifecycleID.MatchString(req.OperationID) {
+				return nil
 			}
 		}
+		return errors.New("invalid reviewed recovery selector")
+	}
+	if req.ActorID != "" || req.TokenID != "" || !scopedLifecycleID.MatchString(req.OperationID) {
+		return errors.New("invalid scoped lifecycle original")
 	}
 	return nil
 }
@@ -143,6 +155,7 @@ func nativePeerRootServeListener(ctx context.Context, ln *net.UnixListener,
 			defer cancel()
 			result, err := handle(callCtx, req)
 			if err != nil {
+				log.Printf("Root original %s refused or uncertain: %v", req.OperationID, err)
 				result.Status = "DENIED_OR_UNKNOWN"
 				result.Error = err.Error()
 			}
@@ -189,202 +202,4 @@ func nativePeerRootReclaimStaleSocket(path string, uid, gid uint32) error {
 	}
 	defer dir.Close()
 	return dir.Sync()
-}
-
-// NativePeerRootServe must be explicitly started as host root by a local
-// operator for a fixed Project/bridge/ACL. Root checks the restricted
-// service UID on EACH connection with SO_PEERCRED, and independently reads
-// all SQLite/native facts. This is never an MCP/root socket proxy.
-func NativePeerRootServe(ctx context.Context, cfg NativePeerRootScope) error {
-	if os.Geteuid() != 0 || !cfg.Approved {
-		return errors.New("root peer helper requires explicit host-local approval")
-	}
-	u, err := user.Lookup("boxweave")
-	if err != nil {
-		return err
-	}
-	uid, err := strconv.ParseUint(u.Uid, 10, 32)
-	if err != nil {
-		return err
-	}
-	gid, err := strconv.Atoi(u.Gid)
-	if err != nil || gid < 1 {
-		return errors.New("unsafe installed service group")
-	}
-	if cfg.Project != "user-"+u.Uid || cfg.Bridge == "" || cfg.ACL == "" ||
-		nativePeerRootValidateRequest(NativePeerRootRequest{
-			OperationID: cfg.OriginalID, PlanSHA256: cfg.ApprovedPlanSHA}) != nil ||
-		cfg.ApprovedPlanSHA == "" {
-		return errors.New("root helper must bind one exact original and operator-approved plan digest")
-	}
-	db, err := state.OpenNetworkAuditReadOnly(cfg.DBPath)
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-	// Recover only a confirmed dead exact root-owned endpoint after crash;
-	// no root intent or previously dispatched effect may be replayed.
-	if err := nativePeerRootReclaimStaleSocket(nativePeerRootSocketPath, 0, uint32(gid)); err != nil {
-		return err
-	}
-	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: nativePeerRootSocketPath, Net: "unix"})
-	if err != nil {
-		return err
-	}
-	ln.SetUnlinkOnClose(false)
-	original, err := os.Lstat(nativePeerRootSocketPath)
-	if err != nil {
-		_ = ln.Close()
-		return err
-	}
-	defer func() {
-		_ = ln.Close()
-		if current, err := os.Lstat(nativePeerRootSocketPath); err == nil && os.SameFile(original, current) {
-			_ = os.Remove(nativePeerRootSocketPath)
-		}
-	}()
-	if err := os.Chown(nativePeerRootSocketPath, 0, gid); err != nil {
-		return err
-	}
-	if err := os.Chmod(nativePeerRootSocketPath, 0660); err != nil {
-		return err
-	}
-	return nativePeerRootServeListener(ctx, ln, uint32(uid),
-		func(callCtx context.Context, req NativePeerRootRequest) (NativePeerRootResponse, error) {
-			if !nativePeerRootApprovedRequest(cfg, req) {
-				return NativePeerRootResponse{}, errors.New("root helper operator approval does not match original and plan")
-			}
-			if req.ReconcileApproved {
-				// The exact operator-approved config, not the caller, chooses the
-				// digest. This enters only the existing read-only completed path.
-				req.Reconcile = true
-				req.PlanSHA256 = cfg.ApprovedPlanSHA
-			}
-			// Grant/revoke mode comes only from independently verified SQLite,
-			// never a request-controlled root mode or arbitrary ACL tuple.
-			_, grantErr := db.ReadRootPeerGrant(callCtx, req.OperationID, cfg.Project, cfg.Bridge, cfg.ACL)
-			isGrant := grantErr == nil
-			if !isGrant && !req.Reconcile {
-				if _, err := db.ReadRootPeerRevocation(callCtx, req.OperationID, cfg.Project, cfg.Bridge, cfg.ACL); err != nil {
-					return NativePeerRootResponse{}, errors.New("no eligible exact claimed peer original")
-				}
-			}
-			if req.Reconcile {
-				receipt, err := NativePeerRootReconcileCompletedUnknown(callCtx, db,
-					cfg.Project, cfg.Bridge, cfg.ACL, req.OperationID, req.PlanSHA256)
-				if err != nil {
-					return NativePeerRootResponse{Status: "RECONCILE_REFUSED"}, err
-				}
-				return NativePeerRootResponse{Status: "RECONCILE_VERIFIED", Receipt: &receipt}, nil
-			}
-			if req.PlanSHA256 == "" {
-				var plan NativePeerConntrackPlan
-				var err error
-				if isGrant {
-					plan, err = NativePeerRootGrantReviewOperation(callCtx, db,
-						cfg.Project, cfg.Bridge, cfg.ACL, req.OperationID)
-				} else {
-					plan, err = NativePeerRootIntegratedReviewOperation(callCtx, db,
-						cfg.Project, cfg.Bridge, cfg.ACL, req.OperationID)
-				}
-				if err != nil {
-					return NativePeerRootResponse{}, err
-				}
-				if plan.PlanSHA256 != cfg.ApprovedPlanSHA {
-					return NativePeerRootResponse{}, errors.New("root preview differs from operator-approved pre-isolation SHA")
-				}
-				return NativePeerRootResponse{Status: "REVIEW_ONLY", PlanSHA256: plan.PlanSHA256}, nil
-			}
-			var receipt NativePeerConntrackJournalReceipt
-			var err error
-			if isGrant {
-				receipt, err = NativePeerRootGrantApplyOperation(callCtx, db,
-					cfg.Project, cfg.Bridge, cfg.ACL, req.OperationID, req.PlanSHA256, true)
-			} else {
-				receipt, err = NativePeerRootIntegratedApplyOperation(callCtx, db,
-					cfg.Project, cfg.Bridge, cfg.ACL, req.OperationID, req.PlanSHA256, true)
-			}
-			if err != nil {
-				return NativePeerRootResponse{Status: "DENIED_OR_UNKNOWN", Receipt: &receipt}, err
-			}
-			if !receipt.KernelVerified || receipt.VerifiedNICs < 2 || receipt.PostNativeDigestSHA256 == "" {
-				return NativePeerRootResponse{Status: "DENIED_OR_UNKNOWN", Receipt: &receipt},
-					errors.New("root effect lacks per-NIC nft kernel evidence")
-			}
-			return NativePeerRootResponse{Status: receipt.Status, Receipt: &receipt}, nil
-		})
-}
-
-func nativePeerRootCall(ctx context.Context, path string, req NativePeerRootRequest) (NativePeerRootResponse, error) {
-	var out NativePeerRootResponse
-	if err := nativePeerRootValidateRequest(req); err != nil {
-		return out, err
-	}
-	var d net.Dialer
-	conn, err := d.DialContext(ctx, "unix", path)
-	if err != nil {
-		return out, err
-	}
-	defer conn.Close()
-	uc, ok := conn.(*net.UnixConn)
-	if !ok {
-		return out, errors.New("root handoff did not connect by Unix credentials")
-	}
-	if req.ReconcileApproved {
-		// Actual kernel Unix peer, not a fake same-group listener or caller-
-		// supplied assertion. Bound the entire read-only RPC by our deadline.
-		if err := nativePeerRootPeerUID(uc, 0); err != nil {
-			return out, errors.New("unverified root reconciliation peer")
-		}
-		deadline, ok := ctx.Deadline()
-		if !ok {
-			deadline = time.Now().Add(60 * time.Second)
-		}
-		if err := uc.SetDeadline(deadline); err != nil {
-			return out, err
-		}
-		stop := context.AfterFunc(ctx, func() { _ = uc.Close() })
-		defer stop()
-	}
-	if err := json.NewEncoder(uc).Encode(req); err != nil {
-		return out, err
-	}
-	if err := uc.CloseWrite(); err != nil {
-		return out, err
-	}
-	if !req.ReconcileApproved {
-		_ = uc.SetReadDeadline(time.Now().Add(210 * time.Second))
-	}
-	if err := json.NewDecoder(io.LimitReader(uc, 4096)).Decode(&out); err != nil {
-		return out, err
-	}
-	if out.Error != "" {
-		return out, fmt.Errorf("native root rejected original: %s", out.Error)
-	}
-	if out.Status == "" || out.Status == "DENIED" {
-		return out, errors.New("native root returned no confirmed original status")
-	}
-	return out, nil
-}
-
-// NativePeerRootCall is for the installed nonroot controller. It cannot
-// select a Project, bridge, ACL, host command, arbitrary IP or root path.
-func NativePeerRootCall(ctx context.Context, original, reviewedSHA string) (NativePeerRootResponse, error) {
-	return nativePeerRootCall(ctx, nativePeerRootSocketPath, NativePeerRootRequest{
-		OperationID: original, PlanSHA256: reviewedSHA,
-	})
-}
-
-// NativePeerRootCallReconcile is ONLY a read-only post-effect root witness.
-// It cannot dispatch the original again, clear UNKNOWN or edit host policy.
-func NativePeerRootCallReconcile(ctx context.Context, original, reviewedSHA string) (NativePeerRootResponse, error) {
-	return nativePeerRootCall(ctx, nativePeerRootSocketPath, NativePeerRootRequest{
-		OperationID: original, PlanSHA256: reviewedSHA, Reconcile: true,
-	})
-}
-
-// NativePeerRootCallReconcileApproved requests only a read-only witness of
-// the exact original already approved by the running local root helper.
-func NativePeerRootCallReconcileApproved(ctx context.Context, original string) (NativePeerRootResponse, error) {
-	return nativePeerRootCall(ctx, nativePeerRootSocketPath, NativePeerRootRequest{OperationID: original, ReconcileApproved: true})
 }

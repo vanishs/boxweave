@@ -1,258 +1,325 @@
-# Manual installation — BoxWeave v1 RC.3 (general host guide)
+# Install BoxWeave
 
-**Fresh Forward policy (source PR #166, not retroactive to published older versions):** newly generated systemd service defaults to all. Explicit external Forward requests still require caller acknowledgment and native Project proxy permission. Fresh, reviewed empty-Project native preparation grants the latter as an explicit plan action; service installation alone and ordinary upgrades never change it. Existing installations retain their operator-approved Project settings. Omitted host_bind and MCP management stay loopback. An operator may set an empty or exact allowlist in a root-local drop-in; upgrade preserves existing unit/overrides. Wildcards can include public and future interfaces. The authenticated MCP host_status reports native.project_permissions (audited keys and normalized values) and native.external_forward_policy (disabled, exact, all, or invalid). These are configuration observations, not a packet test. A denied proxy Project and denied external service policy have separate diagnostics. A Project-wide proxy grant allows the confined native account to create proxy devices; review that exposure separately. An operator may explicitly authorize this capability for an existing exact owned Project from the trusted host without rerunning empty-Project preparation or modifying the default/global Project. A normal upgrade preserves both Project permissions and systemd overrides. Interception, low-level LXC and privilege/UID-GID options retain their separate safety constraints; no automatic expansion. [Policy](../development/V1_FORWARD_ALL_POLICY_2026-11-21.md).
+For a new deployment, start with the [quick start](QUICK_START.md). This page is the detailed operator reference: host preparation, verified fresh installation, OAuth, and maintenance. RC19 is a published development candidate; stable v1 remains unpublished. Use the documentation, wrapper and binary from the exact matching release. See [current status](../STATUS.md).
 
-**Guided RC install / retirement (post-RC8 source):** On a compatible already-provisioned dedicated Incus host, use `sudo sh uninstall.sh --full` (exact owned inventory; terminal `REMOVE user-UID` approval, root-only retirement backup) then `sudo sh install.sh --interactive --version <published-tag>` (terminal `INSTALL user-UID` approval, verified native prepare/verify, doctor and optional OAuth). A root interactive invocation without --plan/--apply also selects the guided installer. Existing explicit plan/apply modes remain available, and noninteractive default stays plan-only. The published RC8 artifact is immutable and does not include this later change. Obtain both scripts from a subsequent checked Release; the repository uninstaller requires scripts/uninstall_core.py. Guided fresh defaults derive the exact restricted service Project, default pool, incusbr-UID and exclusive ACL; explicit --pool/--network/--acl can select existing compatible resources. No shared Incus bootstrap, automatic proxy/tunnel installation, generic PRS approval, or silent upgrade. Unknown active claims, unresolved originals, foreign resources, Root/Scriptlet maintenance, interrupted journals or unsupported older schemas block; guided retirement only archives an already released historical Exec with exact successful Delete lineage. On partial completion inspect original journals rather than rerun. Native config readiness is not packet or quota acceptance. OAuth is optional, external HTTPS origin remains operator-managed; no passwords in arguments or logs.
+**Already running BoxWeave?** Go directly to [existing installations](#existing-installations) or [forward-only upgrade](#forward-only-controller-upgrade-new-baseline), not the fresh installer.
 
+## 1. Prepare the Host
 
-This is a **human-reviewed, fresh-install** guide, not a one-shot provisioning script. The separately observed **2026-11-19 physical RC.7→exact-source RC8 candidate rebuild** is recorded in [the Host/ChatGPT acceptance ledger](../verification/V1_RC8_PHYSICAL_HOST_CHATGPT_L0_L2_ACCEPTANCE_2026-11-19.md) and [safe uninstall/reinstall design](../development/V1_HOST_DECOMMISSION_REINSTALL_AND_UNINSTALL_DESIGN_2026-11-19.md); it was **not** a published RC8 release or a general-purpose `uninstall.sh`. No machine-specific host hashes, UID, bridge, Release digests or public Tunnel hostnames are reusable defaults. See the [glossary](../GLOSSARY.md).
+Use a dedicated or explicitly approved Linux amd64/arm64 host (Ubuntu LTS is the initial tested baseline), systemd, Python 3 and a compatible Incus server with required native extensions (7.5+, tested 7.6). Incus must already be installed and initialized with an existing storage pool and managed bridge. See the [Incus installation guide](https://linuxcontainers.org/incus/docs/main/installing/). Do not reinitialize a live daemon, pool or bridge.
 
-**Legend:** **Required** = necessary for this stage; **Optional** = only if you want this feature; **Review/write** = changes the host/Incus and must be explicitly approved; **Extra acceptance** = testing beyond installation.
-
-## A. Check the dedicated host — Required, read-only
-
-- Initially tested on Ubuntu LTS Linux; published Release assets target Linux **amd64/arm64**. Incus **7.5+ with the required native extensions** is needed; Incus **7.6** was tested on a real host. Prefer an existing compatible daemon; don't silently upgrade one with other users.
-- Inspect Incus state and the storage driver **before** changing anything. BoxWeave accepts any native supported **Incus storage driver** with a ready pool (`btrfs`, `zfs`, `lvm`, `dir`, etc.). It does **not** enforce or certify filesystem quotas or remaining disk/Exec spool capacity.
-- Do not co-install with legacy BoxWeave `main`, reuse an unknown `/var/lib/boxweave`, or adopt unrelated Incus instances.
+Inspect the host locally:
 
 ```sh
 uname -m
-cat /etc/os-release
 incus version
 sudo incus storage list
 sudo incus network list
 sudo incus list --all-projects
-sudo test -S /var/lib/incus/unix.socket.user && echo "Incus multi-user socket available"
+sudo test -S /var/lib/incus/unix.socket.user
 ```
 
-If Incus is missing, use the [Incus official installation guide](https://linuxcontainers.org/incus/docs/main/installing/) or [Zabbly's signed package instructions](https://github.com/zabbly/incus); verify that the **server**, not just the client, is compatible. Ubuntu's default `apt install incus` may select an older major release. On an **uninitialized, empty** daemon only, the administrator may run `sudo incus admin init` and choose a native storage pool and managed bridge. A directory used as a storage-pool source does **not** imply the Incus `dir` driver. Never recreate or reinitialize a live pool to follow an example.
-
-## B. Confined nonroot Incus identity — Required, Review/write
-
-Create one dedicated service user with only the non-admin `incus` group; **never** add it to `incus-admin`, `sudo`, `docker` or `lxd`. If this account already exists, inspect it instead of recreating.
+The BoxWeave service identity must be nonroot and confined to its own Incus per-user Project. If absent, create the dedicated account on an approved host:
 
 ```sh
 getent group incus
-getent passwd boxweave || sudo useradd --create-home --gid incus \
-  --shell /usr/sbin/nologin boxweave
+getent passwd boxweave || sudo useradd --create-home --gid incus --shell /usr/sbin/nologin boxweave
 id boxweave
 PROJECT="user-$(id -u boxweave)"
-echo "$PROJECT"
-```
-
-Incus **multi-user per-user Projects** normally create an isolated `user-<UID>` Project and private bridge on the user's first use of the `incus` socket. Check it through the actual service identity:
-
-```sh
-sudo runuser -u boxweave -- env \
-  -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME \
-  HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config \
-  incus project list
-
+sudo runuser -u boxweave -- incus project list
 sudo incus project show "$PROJECT"
 sudo incus profile show default --project "$PROJECT"
-sudo incus network list
 ```
 
-If these are absent, fix the native [Incus multi-user confinement setup](https://linuxcontainers.org/incus/docs/main/explanation/projects/) **before** proceeding. Do **not** switch BoxWeave to the privileged `/var/lib/incus/unix.socket` or manually invent a permissive replacement Project. Record the **actual** private network name and **existing** pool. Changing the global `default` Profile is not necessary.
+Do not add this user to incus-admin or sudo, or use the privileged Incus socket. If the confined Project or private bridge is missing, resolve native multi-user setup before installation. Never adopt unrelated resources or reuse an unknown BoxWeave ledger.
 
-## C. Verify a pinned Release and install the service — Required, Review/write
+## 2. Download verified installer
 
-The following `v1.0.0-rc.3` is an **example exact published prerelease**, not a floating upgrade instruction. The source's `VERSION=1.0.0` and `V1_PUBLISHED_RELEASE=UNPUBLISHED` are **not** stable publication. Review the [Release page](https://github.com/vanishs/boxweave/releases/tag/v1.0.0-rc.3) and use the exact selected tag:
+The consolidated current source supports one fresh Scoped installation
+contract with Schema 8 and an independent ACL per Box. Shared-ACL
+execution, Legacy installation, adoption, historical-schema upgrades and
+version rollback are unsupported. Forward-only upgrade is limited to the new
+explicit baseline described below. Use an
+exact matching verified published Release when available, or an independently
+verified local candidate in an authorized test environment. Historical
+releases require their own matching wrapper and documentation.
+
+Download the exact tag's install.sh and SHA256SUMS from
+[Releases](https://github.com/vanishs/boxweave/releases); verify the installer
+digest. Release checksums are not an independent signature. Do not pipe a
+remote script directly into a root shell.
+
+## 3. Reviewed fresh installation
+
+On the approved fresh host, use a trusted local terminal. Set RELEASE to the
+verified matching tag, or CANDIDATE to the absolute verified local binary and
+SHA256 to its reviewed digest.
 
 ```sh
-RELEASE=v1.0.0-rc.3
-mkdir -p "$HOME/boxweave-install"
-cd "$HOME/boxweave-install"
-curl -fL "https://github.com/vanishs/boxweave/releases/download/$RELEASE/install.sh" -o install.sh
-curl -fL "https://github.com/vanishs/boxweave/releases/download/$RELEASE/SHA256SUMS" -o SHA256SUMS
-grep '  install.sh$' SHA256SUMS | sha256sum -c -
-sh ./install.sh --plan --version "$RELEASE" --project "$PROJECT"
+sudo sh install.sh --plan --version "$RELEASE"
+sudo sh install.sh --interactive --version "$RELEASE"
 ```
 
-Check the pinned tag, arch, **source commit**, binary digest, project, nonadmin socket and `host_machine_id_sha256` from **this host's plan**; inspect the downloaded installer. A checksum in the same release binds assets but is not an independent signature. The installer itself verifies tag, GitHub asset digest, manifest, binary SHA256 and size. Do not pipe downloads into `sudo sh`.
-
-Only when the exact plan is approved:
+For a local candidate:
 
 ```sh
-HOST_SHA256="PASTE_host_machine_id_sha256_FROM_PLAN"
-sudo sh ./install.sh --apply --version "$RELEASE" \
-  --project "$PROJECT" --confirm-host-sha256 "$HOST_SHA256"
+sudo sh install.sh --plan --local-binary "$CANDIDATE" --sha256 "$SHA256"
+sudo sh install.sh --interactive --local-binary "$CANDIDATE" --sha256 "$SHA256"
 ```
 
-**Install ≠ first Box preparation.** RC.3 activates the single Go service using restricted actor, compatible Incus API and SQLite checks **without** preloading a Guest image, setting the Profile/ACL or modifying Incus. It will not auto-start a Tunnel or authorize OAuth. Do not blindly rerun `--apply` if it partly failed; inspect the original manifest/recovery state.
+The native scope is derived from the dedicated restricted identity and
+compatible existing Incus; arbitrary pool/network/ACL selection is refused.
+The retained scoped flag is an explicit compatibility spelling, not a
+second mode. Review the actual candidate, host, Project, native scope and
+capacity before approval. The root-local plan is read-only, never approval.
+Explicit apply also requires exact reviewed host and Scoped native digests
+and Project. Missing prerequisites, stale/declined or existing/mixed
+installation evidence must refuse.
 
-### In-place upgrade (guided, prospective Release containing this installer)
+Missing root readers (ip, bridge, nft and conntrack) require local operator
+review; the wrapper does not install those packages.
 
-Obtain and checksum-verify the selected Release's installer as above. For an already verified canonical v1 installation, stop other operator maintenance and mutating MCP work, then run:
+**Existing Incus environments:** a fresh controller requires an empty exact dedicated
+BoxWeave Project, its exclusive managed bridge and unused eligible profile, not an
+empty host. Other Projects and unrelated native instances/ACLs may remain.
+Root-local preflight checks the all-Project inventory for actual scope, UUID,
+address, route, lease, bridge-consumer or reserved `bw-` ACL conflicts. Never
+delete unrelated resources to satisfy installation. The stricter all-empty
+inventory remains limited to optional IPv4 enlargement during new-daemon
+bootstrap; an existing bridge is never resized by controller installation.
 
-    sudo sh install.sh --upgrade --version v1.0.0-rc.12
+The plan identifies the selected existing root storage pool and driver and
+checks the actual Incus version and required API extensions. A Created pool
+does not prove quota enforcement. The initial certified host baseline remains
+Ubuntu LTS/systemd amd64 (arm64 candidate build verified, native arm64 not
+certified); other configurations require evidence. Existing
+compatible Incus does not need a package upgrade for BoxWeave installation.
+The matching release guide governs older builds.
 
-The tag above is an example, not a claim that RC12 is published. Use an exact published tag. Use the *new* installer; RC11's immutable installer still requires the old manual sequence. Explicit --upgrade prevents any fresh install or implicit adoption. Guided upgrade derives the existing service user, socket, exact Project and Host fingerprint from the verified manifest; it reviews the installed binary/unit, active state, candidate source/bytes, and any previous backup receipt. Type UPGRADE user-UID on the controlling terminal to approve the displayed plan. A prior backup is closed only under this approval through the installed install-commit; it will be permanently unavailable even if the later upgrade fails before making a new backup. The new backup (the version being replaced) is retained. No silent backup removal, native re-preparation, OAuth setup, new tunnel, or fresh Forward default is applied. The Go installer continues to own actual writes, health verification and rollback; this wrapper rechecks Host/install/backup before each mutation. The two existing Go mutations are separately locked, not a cross-command atomic transaction: do not run concurrent maintenance. A failure leaves its real manifest/backup for inspection; do not repeat blindly. Service readiness is not a full native/packet/quota acceptance. Applying the same exact bytes is a no-op that retains any existing backup.
+**Shared-host boot availability:** the scoped network Guard remains a required
+Incus boot dependency. When a cold boot cannot verify later Peer history but
+can independently verify the original scoped no-grant policy, the candidate
+may allow Incus startup only after that restrictive policy is installed and
+read back exactly. BoxWeave mutation admission remains fenced; previously
+granted peer traffic may be unavailable. Failure of the controller coordination
+inode alone does not prevent a verified network Guard from starting Incus.
+If original scope, exclusive table absence, or kernel verification is
+unavailable, Incus startup is still blocked to preserve isolation. Do not
+remove the Guard, degraded marker or original journals to force availability.
+The candidate's degraded boot path requires native acceptance; this is not
+a guarantee against all shared-host boot failures.
 
-Read-only upgrade review (root needed to read the private manifest and receipt):
+Both install paths verify the installed Scoped manifest, candidate digest,
+identity, active service and restricted Doctor readiness. Interactive
+installation additionally offers optional OAuth continuation and preserves
+an existing password. OAuth deferral or a configuration error (exit 2)
+is separate from the already completed installation. Continue with the
+printed OAuth commands, not a reinstall. On INSTALL_PHASE_UNVERIFIED preserve the original
+files and journals; inspect install-status and Doctor, do not reinstall
+blindly. Configuration readiness is not packet, quota, remote authorization
+or release acceptance.
 
-    sudo sh install.sh --plan --upgrade --version v1.0.0-rc.12
+Normal full retirement uses the matching verified uninstaller and original
+native preimage. Reviewed exceptional offline Scoped retirement has bounded candidate CI evidence; final exact-head and target-specific acceptance remain separate. Never substitute Legacy execution.
 
-Without a TTY, upgrade requires --plan or the existing explicit --apply --upgrade --project PROJECT --confirm-host-sha256 DIGEST form. Explicit noninteractive apply still refuses a prior backup rather than closing it automatically. Noncanonical/unmanaged and development-installed builds require explicit reviewed maintenance; no automatic downgrade, same-version changed bytes, or legacy adoption.
-
-## D. Confirm the loopback service — Required, read-only
+## 4. Verify installation
 
 ```sh
 sudo systemctl is-active boxweave
 sudo /usr/local/bin/boxweave install-status -project "$PROJECT"
-curl -sS -o /dev/null -w 'HTTP %{http_code}\n' \
-  -X POST http://127.0.0.1:18650/mcp
+sudo runuser -u boxweave -- /usr/local/bin/boxweave doctor -project "$PROJECT"
+curl -sS -o /dev/null -w 'HTTP %{http_code}
+' -X POST http://127.0.0.1:18650/mcp
 ```
 
-Expect `active` and **HTTP 401** for anonymous `/mcp`: reachable loopback listener plus correct denial, **not** an authenticated OAuth test or guest readiness.
+An active service and anonymous HTTP 401 establish listener/denial, not authenticated client or workload readiness. Verify installed version and commit; a doctor configuration result does not prove packet reachability, physical storage quota or every native Root path. In current v1 source, the expanded read-only Doctor and reviewed Recover are documented in the [operator guide](../process/DOCTOR_RECOVER.md).
 
-## E. Prepare native Project/Profile/ACL for the first Box — Required before creation, Review/write
+## Connect a remote OAuth client
 
-Use the **existing** pool and private **managed bridge** selected above. Choose a **new, exclusive, `bw-`-prefixed** ACL name. The native prepare code only changes an **empty, unmodified, confined** per-user Project/Profile; it refuses an existing ACL, used Profile, foreign network, or unreviewed devices.
+For temporary development and acceptance deployments, an operator-managed
+[Cloudflare Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)
+is a normal BoxWeave remote-access option, including an independently
+installed nested controller on an eligible, authorized target. BoxWeave
+uses stateless Streamable HTTP with JSON responses (`Stateless: true`,
+`JSONResponse: true`); its ordinary tool workflow does not require SSE.
+The Quick Tunnel SSE limitation is therefore not by itself a BoxWeave
+compatibility blocker. Actual client compatibility, OAuth authorization,
+unauthenticated refusal and exact installed tool discovery must still be
+verified for each target. A random hostname is not authentication. Keep
+BoxWeave authentication and the loopback-only listener; never expose
+native administration sockets or share credentials. Quick Tunnels are
+temporary, with changing hostnames and no uptime guarantee. Use a stable
+operator-managed HTTPS endpoint for long-lived deployments where needed.
+A tunnel does not prove child guest internet access or recursive isolation.
 
-```sh
-POOL=default                 # example; replace with selected pool
-BRIDGE=incusbr-EXAMPLE       # replace with actual private bridge name
-ACL=bw-boxweave-acl          # example; must be unused and unique
-sudo /usr/local/bin/boxweave native-prepare-plan \
-  -project "$PROJECT" -pool "$POOL" -network "$BRIDGE" -acl "$ACL"
-```
-
-Review the reported `target`, `actions`, `warnings`, host/native digests and `review_sha256`. Then approve **that exact snapshot**:
-
-```sh
-PREPARE_SHA256="PASTE_review_sha256_FROM_native-prepare-plan"
-sudo /usr/local/bin/boxweave native-prepare-apply \
-  -project "$PROJECT" -pool "$POOL" -network "$BRIDGE" -acl "$ACL" \
-  -native-prepare-sha256 "$PREPARE_SHA256" -approve-local
-```
-
-Expect `status: "APPLIED"` and readback. **On any error/timeout/uncertain state, never repeat apply blindly.** Read `sudo /usr/local/bin/boxweave native-prepare-status` and reconcile the durable native journal; root-local rollback has separate identity/host/safety gates. Actual **IPv4/IPv6 packet isolation must still be tested**, not inferred from ACL JSON.
-
-## F. Independently verify admission readiness — Required before creation
+Skip for local-only Bearer clients. BoxWeave's MCP listener stays on loopback. Operate your own HTTPS reverse proxy or tunnel forwarding to http://127.0.0.1:18650; BoxWeave does not manage DNS, certificates or tunnels. Use a trusted operator terminal to inspect oauth-status first. Current candidates report PasswordConfigured independently of Enabled; do not reset a configured password just to fix an origin. The guided installer accepts one trailing slash on an otherwise valid HTTPS DNS origin, rejects userinfo, ports, paths, queries and fragments, and permits bounded correction or deferral without reinstalling. Direct oauth-set-origin still requires the canonical origin without a slash or /mcp. If no password is configured, use oauth-setup once (at least 16 characters):
 
 ```sh
-sudo /usr/local/bin/boxweave native-prereq-plan -project "$PROJECT"
-```
-
-Check the **eight** `checks[].ok` booleans, `config_ready=true` and `review_sha256`. Eight checks cover restricted service identity, Incus extensions, Project nesting, exact safe disk/NIC, ready pool, managed bridge, exclusive secure ACL and **image source policy** (not image download). Confirm the digest of this **new plan**, not the prior prepare digest:
-
-```sh
-PREREQ_SHA256="PASTE_review_sha256_FROM_native-prereq-plan"
-sudo /usr/local/bin/boxweave native-prereq-verify \
-  -project "$PROJECT" -native-prereq-sha256 "$PREREQ_SHA256" -approve-local
-
-sudo runuser -u boxweave -- env \
-  -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME \
-  HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config \
-  /usr/local/bin/boxweave doctor -project "$PROJECT"
-```
-
-Expected `mcp_ready=true`, `native.service_ready=true`, `native.ready=true`, `ready=true`. **`default_image_local_ready=false` is valid.** RC.3 resolves Guest image **inside the first original durable `box_create`**: local `boxweave-default`, legacy alias, or Incus official `images:ubuntu/24.04`. A caller can choose an owned local alias or `images:<catalog alias>`, but not arbitrary remote URLs. Actual image download, Guest boot, disk and packet enforcement are separate acceptance work.
-
-## G. Optional: ChatGPT / remote OAuth through operator HTTPS — Optional, Review/write
-
-Skip entirely for local-only MCP clients. BoxWeave serves **one** loopback-only `http://127.0.0.1:18650/mcp` endpoint. Optional in-process OAuth **shares `/mcp`** with direct Bearer auth; a public endpoint requires an **operator-managed** HTTPS tunnel/proxy.
-
-First configure the **separate OAuth consent password** (at least 16 characters). The original non-echoing TTY flow remains supported (no password in arguments, chat, or logs):
-
-```sh
-sudo runuser -u boxweave -- env \
-  -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME \
-  HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config \
-  /usr/local/bin/boxweave oauth-setup -project "$PROJECT"
-```
-
-**RC.4 noninteractive per-layer provisioning:** For automated hosts, use exactly one of `oauth-setup --generate --output-file ABSOLUTE_NEW_PATH` or `oauth-setup --password-file ABSOLUTE_EXISTING_PATH`, as the **nonroot service user**. The parent directory must already exist, be owned by `boxweave`, and be mode **0700**; the secret must be a regular, single-link **0600** file owned by that user. Relative paths, world/group-accessible files, symlinks and overwriting existing output files are refused. Generation uses 32 bytes of OS cryptographic randomness, writes one 43-character URL-safe password (plus a newline), synchronizes it to disk and stores only an Argon2id hash in SQLite. The CLI prints **only the secret-file path**, never its contents. There is no new network administration endpoint or cross-layer orchestration.
-
-```sh
-# One-time preparation of the private local secret directory per controller:
-sudo install -d -m 0700 -o boxweave -g "$(id -gn boxweave)" /home/boxweave/.config/boxweave
-
-# The following can run in a noninteractive local provisioning workflow:
-SECRET_FILE=/home/boxweave/.config/boxweave/oauth-approval.secret
-sudo runuser -u boxweave -- env \
-  -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME \
-  HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config \
-  /usr/local/bin/boxweave oauth-setup -project "$PROJECT" \
-  --generate --output-file "$SECRET_FILE"
-
-# Optional: load an existing protected secret on a fresh controller instead:
-# sudo runuser -u boxweave -- /usr/local/bin/boxweave oauth-setup \
-#   -project "$PROJECT" --password-file "$SECRET_FILE"
-
-# Display the password ONLY in your own trusted terminal, not in CI/Agent logs:
-sudo runuser -u boxweave -- cat "$SECRET_FILE"
-```
-
-The **host operator** can see/copy that one-time password from their own terminal for the ChatGPT OAuth approval page; an Agent should report the `$SECRET_FILE` path and the HTTPS URL, **not echo the plaintext password in its tool stdout**. `--generate` refuses to overwrite an existing file; deliberate credential rotation requires a new file path and review of existing OAuth grants. Every nested controller needs its **own independently generated secret**; no parent token or approval password propagates to a child. Setting the password alone does not publish the service or approve a ChatGPT OAuth grant.
-
-Install `cloudflared` from [Cloudflare's verified installation instructions](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/). For **temporary testing only**, in a second terminal:
-
-```sh
-cloudflared tunnel --url http://127.0.0.1:18650
-```
-
-Copy the actual generated external **`https://random.trycloudflare.com` origin, without `/mcp`**. From the host terminal:
-
-```sh
-PUBLIC_ORIGIN="https://REPLACE-WITH-ACTUAL.trycloudflare.com"
-sudo runuser -u boxweave -- env \
-  -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME \
-  HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config \
-  /usr/local/bin/boxweave oauth-set-origin -project "$PROJECT" \
-  -public-origin "$PUBLIC_ORIGIN"
-
+sudo runuser -u boxweave -- /usr/local/bin/boxweave oauth-status -project "$PROJECT"
+# Only if a password is not already configured:
+sudo runuser -u boxweave -- /usr/local/bin/boxweave oauth-setup -project "$PROJECT"
+PUBLIC_ORIGIN="https://your-approved-host.example"
+sudo runuser -u boxweave -- /usr/local/bin/boxweave oauth-set-origin -project "$PROJECT" -public-origin "$PUBLIC_ORIGIN"
 sudo runuser -u boxweave -- /usr/local/bin/boxweave oauth-status
 ```
 
-Expect the configured public Origin exactly and `Enabled=true`. Connect an OAuth-capable ChatGPT/custom MCP client to `$PUBLIC_ORIGIN/mcp` (not the bare Origin or `/mcp/oauth`). **This RC.3 installation guide describes published historical OAuth;** Draft PR #153 instead requires fresh Schema v4 credentials and new explicit approval for scope-free full BoxWeave management, without old client/Grant reuse. Do not roll over the old DB or erase native UNKNOWN evidence. Inspect client and redirect URI, protect tokens, and test genuine `host_status` and `box_list` reads before any write. See [reconstruction policy](../process/VERSIONING.md).
+Connect the OAuth-capable MCP client to the actual origin followed by /mcp. Confirm consent only for the intended client; credentials grant full management of owned resources. Verify authenticated host_status and box_list. For a changed tunnel origin update oauth-set-origin; stop the public proxy/tunnel and use oauth-disable when ending access. Do not expose passwords or tokens to chat, logs or source control. Use the [usage guide](USE_BOXWEAVE.md) to create the first Box.
 
-Quick Tunnel URLs change between sessions. Update `oauth-set-origin` when that happens. To finish public testing, stop the tunnel and run `sudo runuser -u boxweave -- /usr/local/bin/boxweave oauth-disable`. Long-lived public access needs separate review of HTTPS, identity, exposure, revocation and negative tests.
+## Existing installations
 
-## H. First Box and host acceptance — Extra acceptance (not installation)
+Do not use the fresh installer on any existing or incompletely retired
+controller. Preserve original manifests, receipts and journals. Historical
+Legacy installations require the exact matching historical artifact and
+[upgrade contract](../history/development/V1_GUIDED_UPGRADE_2026-11-21.md)
+or [retirement contract](../history/development/V1_UNINSTALL_SH_OPERATOR_CONTRACT_2026-11-19.md);
+neither is a current Scoped upgrade or repair path.
+The current wrapper refuses non-Scoped plan/apply/full/resume actions
+before Host observation. An older interrupted retirement must keep its
+original evidence and use its exact matching historical artifact. Completed
+historical archive validation and separately reviewed purge remain supported;
+this is not permission to execute an older installation's retirement.
 
-Through an **authorized** MCP client, create **one** test Box with an original `idempotency_key`. Retain the returned Operation ID; inspect `operation_get` and native UUID readback before Start/Exec/Stop/Delete. A default image may be fetched from the official catalog; ensure sufficient capacity and public HTTPS outbound access. If an operation is `UNKNOWN` or network-disconnected, **do not generate a new key and retry** before reconciling the original.
+If installation or maintenance fails, retain the original manifest, journal and evidence. Do not blindly reinstall, erase the ledger, weaken confinement or reset unrelated native resources.
 
-For broader HOST_GO evidence, separately test real IPv4/IPv6 isolation and anti-spoof packets, egress toggling, driver-specific disk quota/Exec spool limits, faults and recovery, exact-owned cleanup and independent Verifier/rollback. A green `doctor`, 8/8 prerequisite check or remote MCP read **does not** establish these. See [host pilot evidence](../verification/RC3_PHYSICAL_HOST_PILOT_2026-11-13.md) and [formal gates](../development/V1_PILOT_DEPLOY_AND_RELEASE_CONTRACT.md).
+The [historical detailed RC3–RC13 guide](https://github.com/vanishs/boxweave/blob/3165f8eedfad514ee4e5c733e7807d19ddbec2ee/docs/getting-started/MANUAL_INSTALL.md) is retained as historical reference, not a current recipe. [Developer documentation](../INDEX.md).
 
+### Scoped retirement (requires #182)
 
-## Physical Host RC.7 → exact-source RC8 candidate reset (observed development-only example, 2026-11-19 PT)
-
-**Not a copy/paste general upgrade:** The Owner explicitly approved deleting only its old controller/SQLite/Grants and **14 identified development Boxes**, plus restoring an older Root/Native Project/Profile/ACL journal. First inspect current Incus Projects, all Boxes/UNKNOWN, units, state, network, root journal and other tenants. Never assume the same host hash or ACL name works on a different system. The actual reset retained Incus 7.6, global `default` Btrfs pool, `incusbr-1001`, unrelated objects and closed journal evidence. Two unused legacy image references were **not confirmed deleted**. [Exact operation and cleanup facts](../development/V1_HOST_DECOMMISSION_REINSTALL_AND_UNINSTALL_DESIGN_2026-11-19.md).
-
-The successful exact-source installation deliberately used **a pinned candidate binary, not a nonexistent published RC8 asset**. After verifying the staging binary and matching `install.sh` from **source commit `bc1e844703cdfb7ea3813cc614176d35e8883018`**:
+Use the matching verified release/candidate wrapper and installed binary. Stop/delete all owned Boxes and revoke Peer/Forward claims through normal MCP operations first; settle outstanding originals using the supported recovery workflow. The original #182 retirement plan refuses live or unsettled work. The #188 candidate can instead review a complete exact owned drain (normal Peer/Forward, stop and Delete originals) before retirement; it refuses UNKNOWN, incomplete or foreign native inventory and missing original Project/Profile preimage. Review all destructive effects and preserve required backups first.
 
 ```sh
-# Historical physical Host values for this one binary only; recompute host plan digest locally.
-sudo sh /var/tmp/bw-rc8-staging/install.sh --plan \
-  --local-binary /var/tmp/bw-rc8-staging/boxweave-rc8 \
-  --sha256 06759b41fbd36727d37684276f82b7b9cfb9447df2f934b61bc79cb2b81c5386 \
-  --project user-1001
-
-# Only after reviewing current host-specific plan, apply:
-sudo sh /var/tmp/bw-rc8-staging/install.sh --apply \
-  --local-binary /var/tmp/bw-rc8-staging/boxweave-rc8 \
-  --sha256 06759b41fbd36727d37684276f82b7b9cfb9447df2f934b61bc79cb2b81c5386 \
-  --project user-1001 --confirm-host-sha256 "<FROM_THIS_HOST_INSTALL_PLAN>"
+sudo sh uninstall.sh --scoped --plan
+sudo sh uninstall.sh --scoped --full
 ```
 
-**The candidate must be deliberately obtained and checked at the exact source/binary SHA; do not assume this staging path exists on another machine or that these commands constitute an available RC8 Release.** Installation only starts the Controller. A fresh separate `native-prepare-plan`/approved `native-prepare-apply` and `native-prereq-plan`/approved verify are still required; the physical run achieved 8/8 and `doctor.ready=true` on a fresh v4 SQLite. Rollback an old **APPLIED** native journal only using `native-prepare-rollback` with its *own exact digest*, confirming true before-state, then use `native-prepare-archive`. Do not delete journal JSON or brute-force ACL/profile changes to make the next plan succeed.
+Interactive retirement reviews default to a compact summary; use the same read-only plan with `--details` for the full exact JSON, or `--summary` for compact redirected output. Redirected output retains full JSON by default. Review the exact plan and enter the displayed confirmation only if you intend to retire this controller. The controller and its scoped Root lifecycle service stop, original evidence is archived privately, the original native Project/Profile is restored, the owned quarantine ACL and exact guard are removed, and the owned controller files are retired. Incus, its bridge and unrelated native resources are retained. Never delete the original journal or bypass the guard manually.
 
-A new service OAuth secret and `oauth-set-origin` were required. `cloudflared tunnel --url http://127.0.0.1:18650` publishes a **temporary** HTTPS hostname. Local root `GET /` may return **404** (not the MCP endpoint); public `invalid Host` can indicate that BoxWeave's configured public Origin does not match the Tunnel hostname. Verify current DNS/Tunnel registration separately; then set **only** the exact `https://...trycloudflare.com` Origin (no trailing slash, no `/mcp`) and connect ChatGPT at **`<origin>/mcp`**. Never log OAuth secrets in Shell/MCP transcripts. Successful real ChatGPT Tool calls prove live authenticated Tool dispatch, **not** that browser Scope parameters or ChatGPT OAuth refresh/reauthorization/revocation were independently captured.
+If interrupted, inspect the exact original audit and use `--scoped --resume-plan` then `--scoped --resume` instead of starting a new retirement. An unverifiable phase refuses and preserves the original evidence. No old scoped preimage reconstruction or migration is provided. Installed acceptance passed in [PR #182](https://github.com/vanishs/boxweave/pull/182).
 
-Observed physical Host lifecycle and actual independently installed L1→L2 functional acceptance are in [this scoped evidence ledger](../verification/V1_RC8_PHYSICAL_HOST_CHATGPT_L0_L2_ACCEPTANCE_2026-11-19.md). **Neither the existing installer nor the future design automatically cleans up prior native resources.** The future `uninstall.sh` must have an independently approved, fail-closed plan+apply and separately opted-in purge/native rollback modes; it is **not implemented yet**.
+### Completely erase retired controller data before a fresh install
 
-## Common failure boundaries
+A successful full retirement removes active controller state and owned Boxes, but deliberately leaves private retirement archives (including SQLite, historical command output and credential material). On a trusted local terminal, using the matching verified newer uninstaller containing this feature, separately review irreversible erasure:
 
-| Observation | Safe interpretation |
-| --- | --- |
-| No `user-UID` Project or `unix.socket.user` | Fix Incus multi-user confinement; never upgrade runtime privilege as workaround. |
-| Existing state detected by installer | Inspect previous manifest, unit, state and recovery; do not implicitly upgrade/adopt legacy `main`. |
-| `native-prepare-plan` refuses existing device/ACL | Review actual use; first-Box auto preparation is intentionally limited to untouched empty owned objects. |
-| `native-prepare-apply` ambiguous | Read original native journal with `native-prepare-status`; do not blindly rerun. |
-| `service_ready` true but `native.ready` false | Service is healthy, first-Box Project/Profile/ACL is not yet prepared. |
-| `STORAGE_QUOTA_UNVERIFIED` | Warning: test Incus driver quota and host spool/disk independently; not a readiness gate. |
-| Local `/mcp` returns HTTP 401 | Correct unauthenticated rejection, not proof of completed OAuth login. |
-| No Guest image locally | Acceptable in RC.3; default image selection occurs during original Create. |
-| Public client requests `/` instead of `/mcp` | Fix the complete MCP URL; root-path 404/405 is not evidence of a broken `/mcp`. |
+```sh
+sudo sh uninstall.sh --purge-plan
+sudo sh uninstall.sh --purge
+```
+
+The erasure plan (full inventory with `--details`) lists only recognized, reviewed completed retirement archives, closed native preparation journals and the completed audit. It refuses active or unverified native/controller artifacts, nonempty owned Project inventory, unknown archive entries, symlinks and incomplete retirements. If interrupted, repeat the read-only purge plan and approve the same original purge; installation is blocked while the durable purge receipt survives. Do not treat a purge as a way to release outstanding operations or to bypass an installation safety check. It is ordinary file removal, not a guarantee of forensic erasure of disks, snapshots or independent backups.
+
+For RC13, obtain the matching verified RC13 uninstaller for the original legacy retirement. Do not use the RC14 purge wrapper for that initial retirement. Clean up owned Boxes, Peer and Forward via MCP and let native retirement operations settle. A separately staged legacy Peer Root unit or its journals, if present, needs exact local original review; the current generic purge intentionally refuses these residuals rather than deleting an unverified root capability. Retain evidence if the original retirement refuses. Do not substitute the new reader on an old installed binary. Run the new purge only after verified full retirement. No automatic migration, arbitrary native cleanup, removal of Incus itself, dedicated OS account, images or external tunnel is performed. The next Scoped install requires its own fresh native preview and explicit approval; the existing bridge address range is preserved and actual foreign-resource scope conflicts or customized topology may block admission. The original RC13 Host may still use a /24 bridge rather than the /21 provisioned by a new Incus bootstrap.
+
+### Current #191 candidate: maintenance preview and exceptional offline retirement
+
+The unified observation-side preview is separate from executable approval.
+For the matching verified candidate wrapper and local installed scope:
+
+```sh
+sudo boxweave doctor --maintenance --summary
+sudo sh uninstall.sh --maintenance-plan --project "$PROJECT" --retention retain
+```
+
+Select erase only to review that retention intent; the preview never
+authorizes erasure. Use the exact maintenance-recheck digest interface
+shown by the matching wrapper to check freshness. It is not a full-retirement
+approval. Normal Scoped retirement uses its own full plan and confirmation.
+
+The historical stopped Legacy route is not the current Scoped contract.
+Current Scoped builds containing the #191 implementation have separate offline plan/full and original resume
+plan/resume actions for a stopped Scoped installation. Exact reviewed
+scope, original evidence, retained claims and native preimage are required;
+active, foreign, incomplete or unverified installations refuse. Normal
+full retirement and completed-data purge remain separate contracts.
+P2 verified empty, settled and exact-original offline lanes, including
+interrupted continuation; R1's exact N2 retained all 29 lanes. Do not
+substitute a historical procedure or treat these fixture results as
+authority for a particular Host. See [consolidation acceptance](../development/CONSOLIDATION_ACCEPTANCE.md)
+and [historical H5](../development/PR188_H5_DELIVERY.md).
+
+### Nested lifecycle compatibility (candidate)
+
+For the exact reviewed Ubuntu 24.04/systemd 255 unprivileged LXC generated
+service.d policy, Scoped full retirement supports empty and running owned
+Box sets. Doctor reports LXC_SCOPED_RETIREMENT_REVIEW_REQUIRED; the local
+uninstaller verifies the actual unit body, manager state, policy identity,
+exact scope and original claims, and rechecks them during approved
+retirement. Unknown or additional overrides remain blocked. No inherited
+policy is removed or masked. The profile is a retirement compatibility
+contract, NOT a runtime-hardening attestation or Legacy activation
+exception. The existing LXC policy overrides NoNewPrivileges; that
+remains a separate security observation.
+
+Before installation, KNOWN_LXC255_POLICY_BYTES_REVIEW_REQUIRED means
+only that the single recognized global policy's bytes were observed.
+It is not proof of an effective unit, mapped container identity, runtime
+hardening, or retirement readiness. Unknown/additional global overrides
+receive the conservative warning. Local candidates must use the absolute
+path to the actual regular binary and its exact digest (not a symlink).
+
+Use the normal reviewed Scoped full plan and terminal approval; purge
+remains separate. See [nested roundtrip evidence](../development/PR188_NESTED_ROUNDTRIP.md)
+and [live retirement follow-up](../development/PR188_LXC_LIVE_RETIREMENT.md).
+
+### Controller service protection in containers
+
+BoxWeave requires effective NoNewPrivileges protection for its controller,
+including the running process (NoNewPrivs=1). An inherited distribution
+compatibility drop-in can override the service fragment. Fresh activation
+restores the required setting only for the BoxWeave controller when the
+observed ordered configuration supports that restoration. It verifies the
+actual final value before starting the controller and verifies the process
+after startup. The distribution generator and its global file are not
+modified. If the effective configuration already meets the contract, no
+extra file is needed. An unknown or conflicting setting is reported rather
+than silently overwritten.
+
+For an existing installation diagnosed with controller protection drift, use
+the reviewed new candidate CLI (including before replacing the old binary).
+Run its local root command `install-protection-plan -project PROJECT`.
+It reports the effective configuration and runtime state separately. A
+repairable configuration produces an exact review digest. During a local
+maintenance window, stop the controller normally after ensuring its work is
+settled, keep Incus and the Guard running, and repeat the plan. With the
+same approved digest, use the candidate's `install-protection-apply`
+command with `-project PROJECT -protection-review-sha256 DIGEST -approve-local`.
+The operation writes only its fixed service-specific file, reloads systemd
+and verifies the approved final configuration; it leaves the controller
+stopped. Start the controller normally, then repeat the plan to verify
+both configuration and actual running process. Use the normal installed
+`upgrade-plan` and reviewed upgrade only after the protection is restored.
+Do not remove inherited policy, change permissions to bypass a refusal, or
+substitute a running service's healthy MCP response for actual protection.
+
+The fixed managed drop-in is archived and removed with the exact reviewed
+Scoped retirement; independently owned local files are retained. Use the
+updated retirement implementation for installations containing this artifact.
+
+### Forward-only controller upgrade (new baseline)
+
+A recovery-capable target can review a narrowly scoped forward upgrade with
+one retained pre-lifecycle UNKNOWN Create, if the original native instance,
+root volume, leases, references and lifecycle/discard journals are independently
+verified absent and the original claims remain protected. No original is
+settled, replayed or deleted during upgrade. Invoke the verified **target
+binary itself** for both plan and apply, with the usual project, source-binary,
+candidate checksum and approved review digest. The plan identifies the exact
+retained original and binds its proof; the same evidence must remain unchanged
+through fenced activation and postflight. After successful upgrade, inspect the
+original and explicitly review discard separately if it is no longer wanted.
+Other unresolved originals and unverified native effects still block.
+
+For compatible installations prepared before RC18 introduced explicit snapshot
+and backup capabilities, the forward witness recognizes the exact older
+Project preparation record without rewriting it. The live Project must
+still match the full current capability policy and all original scope,
+profile, bridge, ACL and inventory checks. Unrelated drift is not accepted.
+This observation-only compatibility does not change retirement approval.
+
+
+The new clean-install lineage is `scoped-v2-schema8-forward-v2`. Older prereleases, including the earlier unpublished forward-v1 lineage with Schema 8, are not valid upgrade sources. An existing incomplete original must be preserved, not converted or reset. No version downgrade, rollback or historical schema migration is provided. Use a reviewed root-owned regular candidate file and its independently verified SHA256. Do not use the fresh install wrapper to upgrade an existing controller.
+
+The local `boxweave upgrade-plan` command is read-only; pass the exact project, candidate path (`-source-binary`) and digest (`-expect-sha256`). Review all blockers and the printed review SHA. The matching `upgrade-apply` also requires `-upgrade-review-sha256` and `-approve-local`. The coordinator fences MCP and local writers, stops only the controller and its Root lifecycle helper, retains the active Guard and Incus, and activates the exact newer binary. Ordinary upgrades have control-plane downtime, not an intended guest restart. After successful activation, verify the running build and the authenticated MCP client. A new X in `1.X.Y` indicates MCP contract changes; rediscover tools as needed, whereas a Y-only change normally preserves the catalog. Candidate iterations can change the contract even with the same numeric core. Follow [versioning and client refresh](../process/VERSIONING.md#mcp-client-refresh-after-upgrade); the version number alone does not establish forward eligibility. Review `upgrade-status -project ...` after interruption; `upgrade-resume` requires the same project, original review SHA and explicit local approval. It resumes the same forward target from the protected staged candidate. Never remove the original receipt or substitute a candidate to make progress. A blocked pre-activation original can be explicitly cancelled with `upgrade-cancel-before-activation` and the same reviewed identity only if no artifact activation has begun. No cancellation returns a replaced version to an older build.
+
+A forward review reports active native operations even if no BoxWeave original is pending. For `UPGRADE_NATIVE_OPERATIONS_ACTIVE`, inspect `sudo incus operation list --project <reviewed-project>` and the exact operation with `incus operation show`. A disconnected interactive shell may still be running. Finish the session or, only after verifying its purpose and obtaining local authority, cancel that exact native operation. Do not automatically cancel sessions or expose operation metadata, environment or WebSocket credentials. If no upgrade receipt exists, obtain a fresh plan; if an original remains in DRAINING or a later phase, preserve it and use its reviewed `upgrade-resume` only after resolving the blocker. A successful plan is an observation, not a reservation; fenced checks still refuse new activity or unverified continuity.
+
+This implementation is present in the RC19 development candidate; do not infer stable release readiness. Unsettled originals, unstable or oversized diagnostic captures, unverified effective service overrides or changed native state can block. The current Guard dependency and ordinary upgrade availability are separate contracts. The candidate now distinguishes verified boot epochs from durable native structure. A different boot epoch can permit exact-original continuation only after independent identity, guard, ACL, Forward, ledger, external-state and expected boot-power verification. Same-boot runtime drift remains a refusal. COMPLETE reports both original and final native witnesses, so a reboot is not described as uninterrupted runtime. Consult the exact-source acceptance record for the scope of interruption verification. Preserve the original receipt and seek exact local diagnosis, not a downgrade. See the [integrated candidate evidence](../development/UNIVERSAL_DEPLOYMENT_LIFECYCLE_P3.md).

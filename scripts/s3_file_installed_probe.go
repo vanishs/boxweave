@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/vanishs/boxweave/scripts/filelinkprobe"
 )
 
 type fileBearerTransport struct{ token string }
@@ -108,6 +109,10 @@ func call(ctx context.Context, s *mcp.ClientSession, name string, args map[strin
 
 func rejects(ctx context.Context, s *mcp.ClientSession, name string, args map[string]any) bool {
 	result, err := s.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+	if os.Getenv("BW_S3_SCOPED_FILE_ONLY") == "1" {
+		need(err == nil && result != nil, "transport failure is not a file refusal")
+		return result.IsError
+	}
 	return err != nil || (result != nil && result.IsError)
 }
 
@@ -565,7 +570,7 @@ func cleanupS3GuestGitPhase3(ctx context.Context, admin *mcp.ClientSession) {
 
 func s5b1ExactCatalog(ctx context.Context, admin *mcp.ClientSession, tools []*mcp.Tool) {
 	want := map[string]bool{}
-	for _, name := range strings.Fields("host_status box_create box_list box_get box_update box_start box_stop box_delete box_exec operation_get operation_list operation_output_get operation_cancel operation_recover box_file_list box_file_read box_file_apply box_peer_set box_activity_get port_forward_list port_forward_create port_forward_delete box_wait_ready") {
+	for _, name := range strings.Fields("host_status box_create box_list box_get box_update box_start box_stop box_delete box_exec operation_get operation_list operation_output_get operation_cancel operation_recover box_file_list box_file_read box_file_apply box_file_search box_file_transfer box_peer_set box_activity_get port_forward_list port_forward_create port_forward_delete box_wait_ready") {
 		want[name] = true
 	}
 	need(len(tools) == len(want), "S5B1 exact catalog mismatch")
@@ -613,7 +618,7 @@ func s5b1ExactCatalog(ctx context.Context, admin *mcp.ClientSession, tools []*mc
 	need(rejects(ctx, admin, "port_forward_create", map[string]any{"box_id": missingBox, "protocol": "tcp", "guest_port": 19091, "host_port": 23093, "host_bind": "127.0.0.1", "idempotency_key": "s5b1-exact-missing-forward"}), "S5B1 missing forward owner unexpectedly admitted")
 	need(rejects(ctx, admin, "port_forward_delete", map[string]any{"forward_id": "00000000000000000000000000000001", "idempotency_key": "s5b1-exact-missing-proxy"}), "S5B1 missing forward unexpectedly deleted")
 	need(rejects(ctx, admin, "operation_cancel", map[string]any{"target_operation_id": "00000000000000000000000000000001", "idempotency_key": "s5b1-exact-missing-cancel"}), "S5B1 missing cancellation unexpectedly admitted")
-	fmt.Println("S5B1_EXACT_23_SCHEMA_CACHE_TYPED_TEXT_AND_REFUSALS=PASS")
+	fmt.Println("S5B1_EXACT_24_SCHEMA_CACHE_TYPED_TEXT_AND_REFUSALS=PASS")
 }
 
 func s5b1ExactOwned(ctx context.Context, admin *mcp.ClientSession, uuid, createID string) {
@@ -681,6 +686,11 @@ func main() {
 		os.Geteuid() == 0 {
 		panic("refuse non-CI or privileged installed MCP test")
 	}
+	if os.Getenv("BW_S3_SCOPED_FILE_ONLY") == "1" {
+		need(requiredEnv("BW_S3_MCP_URL") == "http://127.0.0.1:18650/mcp", "Scoped installed loopback required")
+		need(os.Getenv("BW_S3_PHASE3_MODE") == "" && os.Getenv("BW_S5B1_EXACT_TOOLS") == "" &&
+			os.Getenv("BW_S5B_TC015") == "", "Scoped file-only fixture required")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 16*time.Minute)
 	defer cancel()
 	if os.Getenv("BW_S3_PHASE3_MODE") == "handoff" {
@@ -716,11 +726,16 @@ func main() {
 	for _, tool := range t.Tools {
 		names[tool.Name] = true
 	}
-	for _, n := range []string{"box_file_list", "box_file_read", "box_file_apply", "box_activity_get", "box_peer_set", "operation_recover"} {
+	for _, n := range []string{"box_file_list", "box_file_read", "box_file_apply", "box_file_search", "box_file_transfer", "box_activity_get", "box_peer_set", "operation_recover"} {
 		need(names[n], "missing RC8 Tool "+n)
 	}
-	need(len(names) == 23, "S4-B4 candidate must expose 23 Tools including public Activity and Forward")
-	fmt.Println("S3_INSTALLED_23_TOOL_OFFICIAL_SDK_CATALOG=PASS")
+	if os.Getenv("BW_S5B1_EXACT_TOOLS") == "true" {
+		need(len(names) == 25, "historical S5B1 pinned candidate must expose 25 Tools")
+		fmt.Println("S3_INSTALLED_25_TOOL_OFFICIAL_SDK_CATALOG=PASS")
+	} else {
+		need(len(names) == 37 && names["box_log_read"] && names["image_list"] && names["image_apply"] && names["box_clone"] && names["box_rebuild"] && names["volume_list"] && names["volume_apply"] && names["artifact_read"] && names["artifact_apply"] && names["box_snapshot_apply"] && names["box_backup_apply"] && names["box_import"], "current candidate must expose 37 Tools including native log reads")
+		fmt.Println("S3_INSTALLED_32_TOOL_OFFICIAL_SDK_CATALOG=PASS")
+	}
 	if os.Getenv("BW_S5B1_EXACT_TOOLS") == "true" {
 		s5b1ExactCatalog(ctx, admin, t.Tools)
 	}
@@ -791,6 +806,23 @@ func main() {
 	need(bytes.Equal(fileBytes(ctx, peer, uuid, base+"/victim"), bytesRead),
 		"authorized Viewer read did not return original Guest bytes")
 	fmt.Println("S3_INSTALLED_FILE_LIST_PAGINATION_ADMIN_PEER_READ=PASS")
+	// The historical pinned 25-tool build predates the opt-in contract.
+	if os.Getenv("BW_S5B1_EXACT_TOOLS") != "true" {
+		root := base + "/resource-optin"
+		_, code, _, _ := s3GuestExec(ctx, admin, uuid, "s3-file-resource-optin-fixture-once", "set -eu; mkdir -p "+root+"/sub; printf 'needle alpha\nother\n' > "+root+"/probe.txt; printf 'needle beta\n' > "+root+"/sub/second.txt")
+		need(code == 0, "ResourceLink fixture failed")
+		oldClient := mcp.NewClient(&mcp.Implementation{Name: "s3-file-resource-legacy-protocol", Version: "1"}, nil)
+		old, err := oldClient.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: requiredEnv("BW_S3_MCP_URL"), HTTPClient: &http.Client{Transport: fileBearerTransport{token: token(requiredEnv("BW_S3_ADMIN_TOKEN_FILE"))}}, DisableStandaloneSSE: true, MaxRetries: -1}, &mcp.ClientSessionOptions{ProtocolVersion: "2025-03-26"})
+		if err != nil {
+			panic(err)
+		}
+		err = filelinkprobe.Check(ctx, admin, old, uuid, root)
+		old.Close()
+		if err != nil {
+			panic(err)
+		}
+	}
+
 	hugeFixture := "mkdir -p /root/s3-file-phase2/many; " +
 		"i=0; while [ \"$i\" -lt 6000 ]; do " +
 		": > /root/s3-file-phase2/many/entry-$i; i=$((i+1)); done"
@@ -885,6 +917,23 @@ func main() {
 	need(bytes.Equal(fileBytes(ctx, admin, uuid, base+"/post-denial"), []byte("POST_DENIAL_OK")),
 		"denied Create retained false resource lock")
 	fmt.Println("S3_INSTALLED_MCP_POST_DENIAL_LOCK_RELEASE=PASS")
+	if os.Getenv("BW_S3_SCOPED_FILE_ONLY") == "1" {
+		_, code, stdout, stderr := s3GuestExec(ctx, admin, uuid, "s3-scoped-independent-file-readback", `
+set -eu
+cd /root/s3-file-phase2
+test "$(cat victim)" = S3_PHASE2_VICTIM_LOCKED
+test "$(cat created)" = S3_EXCLUSIVE_CREATED_OK
+test "$(cat peer-created)" = S3_INDEPENDENT_ACTOR_CREATE_OK
+test "$(cat post-denial)" = POST_DENIAL_OK
+test -L sym && test -p fifo
+test victim -ef hard
+test ! -e /root/s3-file-phase2-link/new
+printf S3_SCOPED_FILE_READBACK
+`)
+		need(code == 0 && stdout == "S3_SCOPED_FILE_READBACK" && stderr == "", "independent Guest file readback failed")
+		fmt.Println("P1B_SCOPED_FILE_INDEPENDENT_GUEST_READBACK=PASS")
+	}
+
 	if os.Getenv("BW_S3_PHASE3_MODE") == "stage" {
 		runS3GuestGitPhase3(ctx, admin, peer, uuid)
 		// The same negative and idempotency matrix already passed before

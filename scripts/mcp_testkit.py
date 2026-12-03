@@ -19,10 +19,14 @@ from typing import Any, Callable, Iterator, Mapping
 from urllib.parse import urlsplit
 
 PROTOCOL = "2025-11-25"
+RECOVERY_READ_MODES = ("inspect", "gc_release_plan", "project_repair_plan", "discard_create_plan")
+
 MUTATIONS = frozenset({
     "box_create", "box_start", "box_stop", "box_update", "box_delete",
     "box_exec", "box_file_apply", "box_peer_set", "operation_cancel",
     "port_forward_create", "port_forward_delete", "box_wait_ready",
+    "artifact_apply", "box_backup_apply", "box_clone", "box_file_transfer",
+    "box_import", "box_rebuild", "box_snapshot_apply", "image_apply", "volume_apply",
 })
 FINAL_STATES = frozenset({"SUCCEEDED", "FAILED", "CANCELLED", "UNKNOWN", "TIMED_OUT"})
 
@@ -40,7 +44,58 @@ class MCPProtocolError(MCPError):
 
 
 class MCPToolError(MCPError):
-    pass
+    def __init__(self, message: str, *, diagnostic: dict[str, Any] | None = None):
+        super().__init__(message)
+        self.diagnostic = diagnostic or {}
+
+
+def _admission_diagnostic(result: Mapping[str, Any]) -> dict[str, Any]:
+    """Keep only verified, typed recovery coordinates; never retry a mutation."""
+    meta, content = result.get("_meta"), result.get("content")
+    if not isinstance(meta, dict) or not isinstance(content, list) or len(content) != 1:
+        return {}
+    item, body = content[0], meta.get("io.boxweave.error")
+    if not isinstance(item, dict) or item.get("type") != "text":
+        return {}
+    if not isinstance(body, dict) or not isinstance(item.get("text"), str):
+        return {}
+    try:
+        if json.loads(item["text"]) != body:
+            return {}
+    except ValueError:
+        return {}
+    action = body.get("next_action")
+    if (body.get("code"), body.get("category"), body.get("admission")) in (
+        ("IDEMPOTENCY_CONFLICT", "CALLER_INPUT", "NOT_ADMITTED"),
+        ("FILE_TEXT_INVALID", "CALLER_INPUT", "NOT_ADMITTED"),
+    ):
+        return {k: body[k] for k in ("code", "category", "admission")}
+    if body.get("code") == "UNKNOWN_BLOCKER":
+        if (body.get("category") != "EFFECT_UNVERIFIED" or body.get("admission") != "NOT_ADMITTED"
+                or body.get("original_state") != "UNKNOWN" or not isinstance(action, dict)
+                or action.get("kind") != "INSPECT_RECOVERY" or action.get("tool") != "operation_recover"
+                or action.get("mode") != "inspect"):
+            return {}
+        original = action.get("operation_id")
+        if not isinstance(original, str) or not re.fullmatch(r"[0-9a-f]{32}", original):
+            return {}
+        return {"code": "UNKNOWN_BLOCKER", "category": "EFFECT_UNVERIFIED", "admission": "NOT_ADMITTED",
+                "original_state": "UNKNOWN", "next_action": {"kind": "INSPECT_RECOVERY",
+                    "tool": "operation_recover", "operation_id": original, "mode": "inspect"}}
+    if (body.get("code") != "RESOURCE_BUSY" or body.get("category") != "NORMAL_WAIT"
+            or body.get("admission") != "NOT_ADMITTED" or not isinstance(action, dict)
+            or body.get("original_state") not in
+            ("ADMITTED", "DISPATCHING", "RUNNING", "VERIFYING", "OBSERVING")
+            or action.get("kind") != "READ_OPERATION" or action.get("tool") != "operation_get"):
+        return {}
+    original, wait = action.get("operation_id"), action.get("wait_ms")
+    if (not isinstance(original, str) or not re.fullmatch(r"[0-9a-f]{32}", original)
+            or type(wait) is not int or not 0 <= wait <= 20000):
+        return {}
+    return {"code": "RESOURCE_BUSY", "category": "NORMAL_WAIT", "admission": "NOT_ADMITTED",
+            "original_state": body["original_state"],
+            "next_action": {"kind": "READ_OPERATION", "tool": "operation_get",
+                            "operation_id": original, "wait_ms": wait}}
 
 
 class MCPUnsafeMutation(MCPError):
@@ -95,6 +150,20 @@ def token_from_file(path: str | Path) -> str:
     if not file.is_file() or (st.st_mode & 0o077):
         raise ValueError("token file must be a regular owner-only file (chmod 600)")
     return _safe_token(file.read_text(encoding="utf-8").strip())
+
+
+def token_receipt_id(path: str | Path) -> str:
+    """Read only the exact ID from a private token-create receipt."""
+    file = Path(path)
+    if not file.is_file() or file.stat().st_mode & 0o077:
+        raise ValueError("token receipt must be a regular owner-only file (chmod 600)")
+    lines = file.read_text(encoding="utf-8").splitlines()
+    if len(lines) != 2 or not lines[1].startswith("token="):
+        raise ValueError("invalid token-create receipt")
+    match = re.fullmatch(r"id=([0-9a-f]{32}) expires=\S+", lines[0])
+    if not match:
+        raise ValueError("invalid token-create receipt")
+    return match[1]
 
 
 def _limit_json(data: bytes, *, max_bytes: int) -> Any:
@@ -302,13 +371,20 @@ class LoopbackMCP:
             raise MCPProtocolError("requested tool not advertised")
         annotation = self._tools[name].get("annotations") or {}
         read_only = bool(annotation.get("readOnlyHint") is True)
-        if (name in MUTATIONS or not read_only) and not self.allow_mutations:
-            raise MCPUnsafeMutation("mutation or unannotated tool blocked; opt in only on a disposable fixture")
         if not isinstance(arguments or {}, Mapping):
             raise ValueError("tool arguments must be an object")
+        # Recovery is a mixed tool: the server cannot annotate the entire
+        # tool as read-only. Only its documented review modes are exceptions.
+        if name == "operation_recover":
+            unsafe = (arguments or {}).get("mode", "inspect") not in RECOVERY_READ_MODES
+        else:
+            unsafe = name in MUTATIONS or not read_only
+        if unsafe and not self.allow_mutations:
+            raise MCPUnsafeMutation("mutation or unannotated tool blocked; opt in only on a disposable fixture")
         result = self._request("tools/call", {"name": name, "arguments": dict(arguments or {})})
         if result.get("isError") is True:
-            raise MCPToolError(f"MCP tool {name} reported isError=true (details redacted)")
+            raise MCPToolError(f"MCP tool {name} reported isError=true (details redacted)",
+                               diagnostic=_admission_diagnostic(result))
         structured = result.get("structuredContent")
         content = result.get("content", [])
         if structured is None:

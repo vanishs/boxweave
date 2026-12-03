@@ -14,7 +14,8 @@ from unittest.mock import patch
 
 from mcp_testkit import (LoopbackMCP, FaultInjectingMCP, MCPProtocolError,
                          MCPTransportError, MCPToolError, MCPUnsafeMutation,
-                         ProbeReport, token_from_env, token_from_file)
+                         ProbeReport, token_from_env, token_from_file, token_receipt_id,
+                         _admission_diagnostic)
 
 
 class MockMCPHandler(BaseHTTPRequestHandler):
@@ -92,7 +93,16 @@ class MockMCPHandler(BaseHTTPRequestHandler):
                                 "source": "SQLITE_SNAPSHOT", "attention_complete": False}
                 result = {"content": [], "structuredContent": {"activity": activity}}
             else:
-                result = {"isError": True, "content": [{"type": "text", "text": "sensitive-data"}]}
+                if self.mode in ("busy", "busy-mismatch"):
+                    diagnostic = {"code": "RESOURCE_BUSY", "category": "NORMAL_WAIT",
+                                  "admission": "NOT_ADMITTED", "original_state": "VERIFYING",
+                                  "message": "sensitive-data", "next_action": {
+                                      "kind": "READ_OPERATION", "tool": "operation_get",
+                                      "operation_id": "a"*32, "wait_ms": 1000}}
+                    result = {"isError": True, "content": [{"type": "text", "text": json.dumps(diagnostic)}],
+                              "_meta": {"io.boxweave.error": diagnostic if self.mode == "busy" else {}}}
+                else:
+                    result = {"isError": True, "content": [{"type": "text", "text": "sensitive-data"}]}
         else:
             result = None
         if self.mode == "wrong-id" and method != "notifications/initialized":
@@ -158,6 +168,27 @@ class LoopbackSuite(unittest.TestCase):
                 c.call("unannotated")
         self.assertEqual(MockMCPHandler.unsafe_calls, 0)
 
+    def test_mixed_recovery_review_read_only(self):
+        with self.client() as c:
+            c.all_tools()
+            # Test actual call admission with the real mixed-tool annotation.
+            c._tools["operation_recover"] = {"annotations": {"readOnlyHint": False}}
+            original = c._request
+            requests = []
+            def request(method, params):
+                requests.append((method, params))
+                return {"structuredContent": {"reviewed": True}, "content": []}
+            c._request = request
+            try:
+                for mode in ("inspect", "gc_release_plan", "project_repair_plan", "discard_create_plan"):
+                    self.assertTrue(c.call("operation_recover", {"mode": mode}).structured["reviewed"])
+                for mode in ("reconcile", "gc_release_apply", "project_repair_apply", "discard_create_apply", "unknown", None):
+                    with self.assertRaises(MCPUnsafeMutation):
+                        c.call("operation_recover", {"mode": mode})
+                self.assertEqual(len(requests), 4)
+            finally:
+                c._request = original
+
     def test_network_mutations_refused_even_if_misannotated(self):
         with self.client() as c:
             for name in ("port_forward_create", "port_forward_delete"):
@@ -217,6 +248,55 @@ class LoopbackSuite(unittest.TestCase):
             with self.assertRaises(MCPToolError) as cm:
                 c.call("error_tool")
             self.assertNotIn("sensitive-data", str(cm.exception))
+
+    def test_busy_refusal_preserves_only_recovery_coordinates(self):
+        with self.client() as c:
+            for mode in ("busy", "busy-mismatch"):
+                MockMCPHandler.mode = mode
+                with self.assertRaises(MCPToolError) as cm:
+                    c.call("error_tool")
+                d = cm.exception.diagnostic
+                if mode == "busy":
+                    self.assertEqual(d["admission"], "NOT_ADMITTED")
+                    self.assertEqual(d["next_action"]["operation_id"], "a"*32)
+                    self.assertEqual(d["next_action"]["wait_ms"], 1000)
+                else:
+                    self.assertEqual(d, {})
+                self.assertNotIn("sensitive-data", json.dumps(d))
+                self.assertNotIn("sensitive-data", str(cm.exception))
+        self.assertEqual(sum(x["name"] == "error_tool" for x in MockMCPHandler.calls), 2)
+
+    def test_unknown_refusal_preserves_only_exact_inspection_coordinates(self):
+        body = {"code": "UNKNOWN_BLOCKER", "category": "EFFECT_UNVERIFIED",
+                "admission": "NOT_ADMITTED", "original_state": "UNKNOWN",
+                "message": "sensitive-data", "next_action": {"kind": "INSPECT_RECOVERY",
+                    "tool": "operation_recover", "operation_id": "a"*32, "mode": "inspect"}}
+        def wire(d):
+            return {"content": [{"type": "text", "text": json.dumps(d)}],
+                    "_meta": {"io.boxweave.error": d}}
+        expected = {k: v for k, v in body.items() if k != "message"}
+        self.assertEqual(_admission_diagnostic(wire(body)), expected)
+        for bad in (dict(body, category="NORMAL_WAIT"), dict(body, original_state="RUNNING"),
+                    dict(body, next_action=dict(body["next_action"], mode="reconcile")),
+                    dict(body, next_action=dict(body["next_action"], operation_id="invalid"))):
+            self.assertEqual(_admission_diagnostic(wire(bad)), {})
+        mismatched = wire(body)
+        mismatched["_meta"] = {"io.boxweave.error": {}}
+        self.assertEqual(_admission_diagnostic(mismatched), {})
+
+    def test_token_receipt_id_excludes_expiry_and_secret(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "receipt"
+            p.write_text("id=" + "a"*32 + " expires=2026-11-30T05:20:00Z\ntoken=secret\n")
+            p.chmod(0o600)
+            self.assertEqual(token_receipt_id(p), "a"*32)
+            p.chmod(0o644)
+            with self.assertRaises(ValueError):
+                token_receipt_id(p)
+            p.chmod(0o600)
+            p.write_text("id=bad expires=now\ntoken=secret\n")
+            with self.assertRaises(ValueError):
+                token_receipt_id(p)
 
     def test_legacy_text_fallback_is_not_arbitrary_text(self):
         with self.client() as c:
