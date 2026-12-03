@@ -127,11 +127,12 @@ def main():
     Github(token).require_protected_head(claim["source"])
     with a.output.open("x",encoding="utf-8") as out:
         json.dump(result,out,sort_keys=True)
+    print("ACCEPTANCE_SHA256="+policy.fingerprint(result))
     print("CANDIDATE_CORE_ACCEPTANCE_PASS: 2 architecture producers, 30 native lanes, 72 mapped markers")
     summary=os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with Path(summary).open("a",encoding="utf-8") as out:
-            out.write(f"## Candidate core acceptance\n\nTag: {claim['tag']}\n\nSource: `{claim['source']}`\n\n"
+            out.write(f"## Candidate core acceptance\n\nTag: {claim['tag']}\n\nSource: `{claim['source']}`\n\nAcceptance SHA-256: `{policy.fingerprint(result)}`\n\n"
                       "Exact architecture build/SQLite smoke: 2/2. Exact amd64 native lanes: 30/30. "
                       "Original mapped markers: 72/72. Required quality-gate: PASS. "
                       "No arm64 lifecycle, separate public WAN or additional product proof inferred. "
