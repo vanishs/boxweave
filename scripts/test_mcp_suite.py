@@ -75,6 +75,7 @@ class RunnerTests(unittest.TestCase):
                              evidence_kind="RECORDED_REPLAY", interval=0)
             events = [json.loads(line) for line in path.read_text().splitlines()]
             self.assertEqual(events[0]["event"], "start")
+            self.assertEqual(events[0]["verdict"], "RUNNING")
             self.assertEqual(events[-1]["event"], "finish")
             self.assertEqual(events[-1]["verdict"], report["verdict"])
             self.assertNotIn("sensitive raw error", path.read_text())
@@ -120,7 +121,7 @@ class RunnerTests(unittest.TestCase):
         for mode, verdict, calls in (("normal", "PASS", 8), ("bad_hash", "FAIL", 4),
                                     ("unknown", "BLOCKED_UNKNOWN", 1),
                                     ("wrong_original", "BLOCKED_UNCERTAIN", 1),
-                                    ("lost", "BLOCKED_UNCERTAIN", 1), ("busy", "FAIL", 1)):
+                                    ("lost", "BLOCKED_UNCERTAIN", 1), ("busy", "BLOCKED_BUSY", 1)):
             with self.subTest(mode=mode):
                 replay = Replay(records, mode)
                 report, events = self.execute(suite, replay, run_id)
