@@ -23,6 +23,8 @@ MUTATIONS = frozenset({
     "box_create", "box_start", "box_stop", "box_update", "box_delete",
     "box_exec", "box_file_apply", "box_peer_set", "operation_cancel",
     "port_forward_create", "port_forward_delete", "box_wait_ready",
+    "artifact_apply", "box_backup_apply", "box_clone", "box_file_transfer",
+    "box_import", "box_rebuild", "box_snapshot_apply", "image_apply", "volume_apply",
 })
 FINAL_STATES = frozenset({"SUCCEEDED", "FAILED", "CANCELLED", "UNKNOWN", "TIMED_OUT"})
 
@@ -61,6 +63,11 @@ def _admission_diagnostic(result: Mapping[str, Any]) -> dict[str, Any]:
     except ValueError:
         return {}
     action = body.get("next_action")
+    if (body.get("code"), body.get("category"), body.get("admission")) in {
+        ("IDEMPOTENCY_CONFLICT", "CALLER_INPUT", "NOT_ADMITTED"),
+        ("FILE_TEXT_INVALID", "CALLER_INPUT", "NOT_ADMITTED"),
+    }:
+        return {k: body[k] for k in ("code", "category", "admission")}
     if body.get("code") == "UNKNOWN_BLOCKER":
         if (body.get("category") != "EFFECT_UNVERIFIED" or body.get("admission") != "NOT_ADMITTED"
                 or body.get("original_state") != "UNKNOWN" or not isinstance(action, dict)
@@ -362,7 +369,10 @@ class LoopbackMCP:
             raise MCPProtocolError("requested tool not advertised")
         annotation = self._tools[name].get("annotations") or {}
         read_only = bool(annotation.get("readOnlyHint") is True)
-        if (name in MUTATIONS or not read_only) and not self.allow_mutations:
+        mixed_mutation = name == "operation_recover" and (arguments or {}).get("mode", "inspect") not in {
+            "inspect", "gc_release_plan", "project_repair_plan", "discard_create_plan",
+        }
+        if (name in MUTATIONS or mixed_mutation or not read_only) and not self.allow_mutations:
             raise MCPUnsafeMutation("mutation or unannotated tool blocked; opt in only on a disposable fixture")
         if not isinstance(arguments or {}, Mapping):
             raise ValueError("tool arguments must be an object")
