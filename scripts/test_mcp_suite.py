@@ -149,7 +149,7 @@ class RunnerTests(unittest.TestCase):
         forged["content"][0]["text"] = "{}"
         self.assertEqual(_admission_diagnostic(forged), {})
         suite = {"schema_version": 1, "id": "negative", "steps": [
-            {"id": "conflict", "tool": "box_exec", "args": {}, "expect_error": body}]}
+            {"id": "conflict", "tool": "box_exec", "args": {"idempotency_key": "negative-run-12345-conflict", "work_ref": "negative-run-12345"}, "expect_error": body}]}
 
         class Negative:
             def all_tools(self):
