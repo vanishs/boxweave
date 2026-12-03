@@ -74,6 +74,9 @@ class SQLiteStore:
         policy.require(row["intent_id"] == key and row["revision"] == revision+1,
                        "invalid journal transition")
         with self.transaction():
+            old=self.get(key)
+            policy.require(old is not None and old["revision"]==revision,"stale revision")
+            intent.validate_successor(old,row)
             result = self.db.execute("UPDATE intents SET revision=?, record=? WHERE id=? AND revision=?",
                                      (row["revision"], policy.json_bytes(row), key, revision))
             policy.require(result.rowcount == 1, "stale revision")

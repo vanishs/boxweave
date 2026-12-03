@@ -135,6 +135,8 @@ class PublicationTests(unittest.TestCase):
         cross.update(claim=claim,seal_sha256=policy.fingerprint(seal))
         for x in cross["lanes"]:
             x["receipt"].update(claim=claim,seal_sha256=policy.fingerprint(seal))
+        from release_seal_journal import bind
+        self.row=bind(self.store,claim,policy.fingerprint(seal))
         self.report=acceptance.report(claim,seal,cross,{"source":self.source,"app_id":15368,"check_id":1,"conclusion":"success"})
         self.approval={"intent_id":row["intent_id"],"plan_sha256":row["plan_sha256"],
                        "acceptance_sha256":policy.fingerprint(self.report),
@@ -302,6 +304,8 @@ class PublicationTests(unittest.TestCase):
         cross.update(claim=claim,seal_sha256=policy.fingerprint(seal))
         for x in cross["lanes"]:
             x["receipt"].update(claim=claim,seal_sha256=policy.fingerprint(seal))
+        from release_seal_journal import bind
+        self.row=bind(self.store,claim,policy.fingerprint(seal))
         self.report=acceptance.report(claim,seal,cross,self.report["quality"])
         self.approval.update(intent_id=row["intent_id"],plan_sha256=row["plan_sha256"],
                              acceptance_sha256=policy.fingerprint(self.report))

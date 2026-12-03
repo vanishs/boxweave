@@ -41,6 +41,8 @@ def stage(directory, seal_path, root, tag, source, destination):
     original = seal.get("original", {})
     policy.require(original.get("source") == source and candidate.positive(original.get("artifact_id"))
                    and policy.DIGEST.fullmatch(original.get("archive_sha256", "")), "invalid original artifact identity")
+    if os.environ.get("BW_BUILD_CLAIM") or os.environ.get("BW_CANDIDATE_SEAL_SHA256"):
+        policy.require("build_claim" in seal,"prepared native input lacks original claim")
     if "build_claim" in seal:
         from release_build_claim import validate
         from release_plan import load_json

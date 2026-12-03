@@ -24,6 +24,8 @@ def checked_report(row, report):
     policy.require(rebuilt==report,"candidate acceptance report differs from verified core")
     policy.require(row["merged_source"]==claim["source"] and row["plan"]["tag"]==claim["tag"],
                    "wrong prepared source")
+    from release_seal_journal import verify
+    verify(report["candidate"],row.get("candidate_seal_sha256"))
     return report["candidate"]
 
 

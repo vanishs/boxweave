@@ -30,7 +30,6 @@ class GithubTests(unittest.TestCase):
                              "content": base64.b64encode(b"1.0.1\n").decode()},
         }
         self.http.get.side_effect = lambda path: self.data[path]
-        self.http.get_optional.return_value = None
         self.http.pages.return_value = []
 
     def test_exact_tree_and_version(self):
@@ -70,7 +69,7 @@ class GithubTests(unittest.TestCase):
             self.api.read_pr(BRANCH)
 
     def test_create_pr_with_exact_branch(self):
-        self.http.get_optional.return_value = {"ref": "refs/heads/"+BRANCH, "object": {"type": "commit", "sha": B}}
+        self.http.pages.side_effect = [[{"ref": "refs/heads/"+BRANCH, "object": {"type": "commit", "sha": B}}], []]
         self.api.create_pr(BRANCH, B, KEY)
         self.http.post.assert_called_once()
         self.assertEqual(self.http.post.call_args.args[1]["base"], "v1")
@@ -79,7 +78,7 @@ class GithubTests(unittest.TestCase):
     def test_conflicting_or_foreign_branch(self):
         with self.assertRaises(ValueError):
             self.api.create_version_branch("v1", A, "1.0.1")
-        self.http.get_optional.return_value = {"ref": "refs/heads/"+BRANCH, "object": {"type": "commit", "sha": B}}
+        self.http.pages.side_effect = [[{"ref": "refs/heads/"+BRANCH, "object": {"type": "commit", "sha": B}}], []]
         with self.assertRaises(ValueError):
             self.api.create_version_branch(BRANCH, A, "1.0.1")
         self.http.post.assert_not_called()

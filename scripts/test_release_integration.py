@@ -166,7 +166,7 @@ class IntegrationTests(unittest.TestCase):
                     "files":{"VERSION":"1.0.1\n"}})
         api=Api()
         api.head=b
-        api.verify_version_commit=lambda source,commit,version:source==b and version=="1.0.1"
+        api.verify_version_commit=lambda source,commit,version,**kwargs:source==b and version=="1.0.1"
         create_pr=api.create_pr
         def create_exact_pr(*args):
             create_pr(*args)

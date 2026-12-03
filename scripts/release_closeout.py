@@ -117,6 +117,14 @@ def advance(store, api, row):
                        and api.is_ancestor(merge,head) and api.read_files(head) == spec["files"]
                        and api.public_files() == spec["files"],"metadata merge/public readback mismatch")
         return update(store,row,stage="COMPLETE",merged_source=merge,observed_head=head)
+    if pr is not None and pr["state"]=="closed" and not pr["merged"]:
+        policy.require(stage in ("PR_PENDING","MERGE_PENDING")
+                       and pr["head_sha"]==spec["branch_sha"]
+                       and (stage=="PR_PENDING" or pr["number"]==spec["pr_number"])
+                       and api.verify_commit(spec["base"],spec["branch_sha"],spec["files"]),
+                       "closed original metadata PR identity changed")
+        newer=metadata(row,api,head,spec["generation"]+1)
+        return intents.transition(store,row,"PUBLISHED",closeout={**newer,"stage":"BRANCH_PENDING"})
     if head != spec["base"]:
         # An unsubmitted branch can be superseded after authoritative PR
         # absence; once a PR exists, require its confirmed closed state.
@@ -126,14 +134,7 @@ def advance(store, api, row):
                            "foreign original metadata branch")
             newer = metadata(row,api,head,spec["generation"]+1)
             return intents.transition(store,row,"PUBLISHED",closeout={**newer,"stage":"BRANCH_PENDING"})
-        # Only a confirmed closed, unmerged original PR may be replaced.
-        # Never force update, merge stale changes or leave a second live PR.
-        policy.require(pr is not None and pr["state"] == "closed" and not pr["merged"]
-                       and stage == "MERGE_PENDING" and pr["number"] == spec["pr_number"]
-                       and pr["head_sha"] == spec["branch_sha"],
-                       "protected head advanced; close original unmerged metadata PR before reviewed retry")
-        newer = metadata(row,api,head,spec["generation"]+1)
-        return intents.transition(store,row,"PUBLISHED",closeout={**newer,"stage":"BRANCH_PENDING"})
+        raise ValueError("protected head advanced; close original unmerged metadata PR before reviewed retry")
     if spec["before"] == spec["files"]:
         policy.require(api.public_files() == spec["files"],"public metadata not yet visible")
         return update(store,row,stage="COMPLETE",observed_head=head)

@@ -43,14 +43,13 @@ class TransportTests(unittest.TestCase):
             self.t.post("pulls", {"base":"v1","head":"release-intent/"+"a"*64,"draft":False})
         self.assertEqual(self.t._opener.open.call_count, 1)
 
-    def test_absence_only_with_access(self):
-        path = "git/ref/heads/release-intent/"+"a"*64
-        error = urllib.error.HTTPError("https://example.invalid", 404, "not found", {}, None)
-        self.t._opener.open.side_effect = [error, Response(b'{"full_name":"vanishs/boxweave","permissions":{"push":true}}')]
-        self.assertIsNone(self.t.get_optional(path))
-        self.t._opener.open.side_effect = [error, Response(b'{"full_name":"vanishs/boxweave","permissions":{"push":false}}')]
-        with self.assertRaisesRegex(ValueError, "write access"):
-            self.t.get_optional(path)
+    def test_matching_refs_absence_requires_successful_inventory(self):
+        path="git/matching-refs/heads/release-intent/"+"a"*64
+        self.t._opener.open.return_value=Response(b'[]')
+        self.assertEqual(self.t.pages(path),[])
+        self.t._opener.open.side_effect=urllib.error.HTTPError("https://example.invalid",404,"not found",{},None)
+        with self.assertRaisesRegex(RequestFailed,"HTTP 404"):
+            self.t.pages(path)
 
     def test_check_pagination_and_total(self):
         self.t._opener.open.side_effect = [Response(b'{"total_count":1,"check_runs":[{}]}')]

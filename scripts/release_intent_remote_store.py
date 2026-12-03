@@ -109,6 +109,7 @@ class RemoteStore:
         parent, data = self.read()
         old = data["intents"].get(key)
         policy.require(old is not None and old["revision"] == revision, "stale revision")
+        intent.validate_successor(old,row)
         updated = copy.deepcopy(data)
         updated["intents"][key] = row
         self.replace(parent, updated)

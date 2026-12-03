@@ -78,18 +78,22 @@ def plan_from_bundle(root, source, run_id, channel, bundle, api, reservations):
 def original(store, run_id, resume_id, channel):
     _, data = store.read()
     rows = list(data["intents"].values())
+    pending = [row for row in rows if row["state"] not in {"NO_RELEASE","BLOCKED","PUBLISHED"}
+               or closeout.pending(row)
+               or (row["state"]=="BLOCKED" and row.get("blocked_from")!="PLANNED")]
     if resume_id:
         policy.require(policy.DIGEST.fullmatch(resume_id), "invalid resume identity")
         row = data["intents"].get(resume_id)
         policy.require(row is not None, "unknown original intent")
+        policy.require(not any(x["intent_id"]!=resume_id for x in pending),"another intent is pending; resume its original identity")
         return row
     matches = [row for row in rows if row["run_id"] == run_id]
     policy.require(len(matches) <= 1, "ambiguous original invocation")
     if matches:
+        policy.require(not any(x["intent_id"]!=matches[0]["intent_id"] for x in pending),"another intent is pending; resume its original identity")
         return matches[0]
     # SOURCE_READY remains a live release reservation until P4 records
     # final publication or an explicitly reviewed retirement.
-    pending = [row for row in rows if row["state"] not in {"NO_RELEASE","BLOCKED","PUBLISHED"} or closeout.pending(row)]
     # One active preparation across channels: do not admit a competing intent.
     policy.require(not pending, "another intent is pending; resume its original identity")
     return None
@@ -111,6 +115,8 @@ def prepare(root, source, run_id, actor, channel, store, api, inventory_api,
                        "resume channel does not match original intent")
     # Reconcile the original record after cancellation/lost replies. A completed
     # source must still match current v1 before downstream handoff.
+    if resume_id and row["state"]=="BLOCKED" and row.get("reason")=="Required quality-gate failed":
+        row=intent.recover_failed_check(store,api,row)
     deadline = time.monotonic() + wait_seconds
     while row["state"] not in TERMINAL:
         previous = row["revision"]
@@ -152,6 +158,9 @@ def main():
         policy.require(os.environ.get("BOXWEAVE_RELEASE_ROUTE") == "unified"
                        and os.environ.get("BOXWEAVE_RELEASE_PREPARATION_ENABLED") == "true",
                        "remote preparation not enabled")
+        policy.require(os.environ.get("GITHUB_WORKFLOW_REF") ==
+                       "vanishs/boxweave/.github/workflows/v1-release-orchestration.yml@refs/heads/v1"
+                       and os.environ.get("GITHUB_JOB")=="prepare","not the protected preparation job")
         token = os.environ.get("GH_TOKEN")
         transport = Transport(token)
         transport.require_write_access()

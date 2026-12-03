@@ -17,7 +17,7 @@ SHA = r"[0-9a-f]{40}"
 KEY = r"[0-9a-f]{64}"
 REF = r"release-intent/(?:" + KEY + r")"
 READ = re.compile(r"(?:branches/v1|git/commits/" + SHA + r"|git/trees/" + SHA
-                  + r"|git/blobs/" + SHA + r"|git/ref/heads/(?:release-intent-journal|" + REF
+                  + r"|git/blobs/" + SHA + r"|git/matching-refs/heads/" + REF + r"|git/ref/heads/(?:release-intent-journal|" + REF
                   + r")|pulls(?:/[1-9][0-9]*)?|commits/" + SHA + r"/check-runs|compare/" + SHA + r"\.\.\." + SHA + r")")
 POST = {"git/blobs", "git/trees", "git/commits", "git/refs", "pulls"}
 PUT = re.compile(r"pulls/[1-9][0-9]*/merge")
@@ -64,17 +64,6 @@ class Transport:
 
     def get(self, path):
         return self._request("GET", path)
-
-    def get_optional(self, path):
-        policy.require(path.startswith("git/ref/heads/release-intent/"), "optional read restricted to intent ref")
-        try:
-            return self.get(path)
-        except RequestFailed as exc:
-            if exc.status != 404:
-                raise
-            # Check repository access and distinguish masked authorization failures.
-            self.require_write_access()
-            return None
 
     def require_write_access(self):
         repo = self.get("")

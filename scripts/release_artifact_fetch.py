@@ -209,10 +209,12 @@ def acquire_arch(api,claim,arch,output):
     return {**original,"binary":{"sha256":candidate.sha(data),"size":len(data)}}
 
 
-def acquire_prepared(api,claim,root,output):
+def acquire_prepared(api,claim,root,output,*,bound_digest=None):
     from release_build_claim import validate
     validate(claim)
     tag,source=claim["tag"],claim["source"]
+    policy.require(bound_digest is None or (isinstance(bound_digest,str) and policy.DIGEST.fullmatch(bound_digest)),
+                   "invalid bound candidate seal digest")
     policy.require(policy.git(root,"rev-parse","HEAD").decode().strip()==source,"prepared checkout mismatch")
     original=prepared_metadata(api,claim)
     with tempfile.TemporaryDirectory(prefix="boxweave-prepared-artifact-") as tmp:
@@ -224,15 +226,26 @@ def acquire_prepared(api,claim,root,output):
         candidate.verify_archive(archive,original,assets)
         origins={}
         for arch in ("amd64","arm64"):
-            proof=acquire_arch(api,claim,arch,d/arch)
+            if bound_digest is None:
+                proof=acquire_arch(api,claim,arch,d/arch)
+            else:
+                # Only after a durable full seal: re-read original producer
+                # metadata and reconstruct the exact same digest from verified
+                # package bytes. No separate architecture ZIP download per lane.
+                proof={**prepared_metadata(api,claim,arch),
+                       "binary":assets["files"][f"boxweave-{tag}-linux-{arch}"]}
             policy.require(proof["binary"]==assets["files"][f"boxweave-{tag}-linux-{arch}"],
                            "packaged binary differs from original architecture producer")
             origins[arch]=proof
     policy.require(len({original["artifact_id"],*(o["artifact_id"] for o in origins.values())})==3
                    and len({original["job_id"],*(o["job_id"] for o in origins.values())})==3,
                    "reused architecture producer identity")
-    return {"format":1,"intent_id":claim["intent_id"],"assets":assets,"original":original,
-            "build_claim":claim,"architecture_origins":origins}
+    seal={"format":1,"intent_id":claim["intent_id"],"assets":assets,"original":original,
+          "build_claim":claim,"architecture_origins":origins}
+    if bound_digest is not None:
+        from release_seal_journal import verify
+        verify(seal,bound_digest)
+    return seal
 
 
 def main():
@@ -258,10 +271,15 @@ def main():
             if a.arch:
                 seal=acquire_arch(api,claim,a.arch,a.directory)
             else:
-                seal=acquire_prepared(api,claim,a.root,a.directory)
-                if os.environ.get("BW_CANDIDATE_SEAL_SHA256"):
+                native_job=os.environ.get("GITHUB_JOB") in ("prepared-n2","prepared-s25")
+                digest=os.environ.get("BW_CANDIDATE_SEAL_SHA256")
+                if native_job:
+                    policy.require(digest,"native job requires durable candidate seal")
+                seal=acquire_prepared(api,claim,a.root,a.directory,
+                                      bound_digest=digest if native_job else None)
+                if digest:
                     from release_seal_journal import verify
-                    verify(seal,os.environ["BW_CANDIDATE_SEAL_SHA256"])
+                    verify(seal,digest)
         else:
             policy.require(a.source and a.tag and not a.arch,"explicit legacy RC source and tag required")
             seal=acquire_rc(api,a.source,a.tag,a.root,a.directory,a.run_id,a.wait_seconds)

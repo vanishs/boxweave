@@ -26,7 +26,7 @@ def branch_name(value):
 
 
 class GithubIntentAPI:
-    """Transport: get(path), get_optional(path) (only confirmed 404 -> None),
+    """Transport: get(path),
     pages(path, **query), post(path, json), put(path, json).
     All paths relative to the one repository. Errors propagate unchanged.
     """
@@ -42,9 +42,14 @@ class GithubIntentAPI:
 
     def read_branch(self, branch):
         branch_name(branch)
-        ref = self.http.get_optional("git/ref/heads/" + branch)
-        if ref is None:
+        # Successful complete matching-ref inventory establishes absence,
+        # not a 404 which may also hide authorization failures.
+        refs=self.http.pages("git/matching-refs/heads/"+branch)
+        matches=[r for r in refs if r.get("ref")=="refs/heads/"+branch]
+        policy.require(len(matches)<=1,"ambiguous intent ref")
+        if not matches:
             return None
+        ref=matches[0]
         policy.require(ref.get("ref") == "refs/heads/" + branch
                        and ref.get("object", {}).get("type") == "commit", "invalid intent ref")
         return require_sha(ref["object"]["sha"])
@@ -80,10 +85,10 @@ class GithubIntentAPI:
                        "invalid VERSION contents")
         return value
 
-    def verify_version_commit(self, base, candidate, version):
+    def verify_version_commit(self, base, candidate, version, *, branch=None):
         c = self.commit(candidate)
         parents = c.get("parents", [])
-        if len(parents) not in (1, 2) or parents[0].get("sha") != base:
+        if [p.get("sha") for p in parents] != ([base] if branch is None else [base,branch]):
             return False
         old = self.tree(self.commit(base)["tree"]["sha"])
         new = self.tree(c["tree"]["sha"])

@@ -12,7 +12,7 @@ The equivalent CLI invocation by an authorized repository operator, only after a
 gh workflow run v1-release-orchestration.yml --repo vanishs/boxweave --ref v1 -f channel=stable
 ```
 
-For RC use channel=rc. An Agent may use a supported authenticated workflow-dispatch capability with the same inputs and explicit owner authorization; if unavailable, the owner can use the Actions UI or authenticated CLI. Do not ask for tokens in chat or store credentials in a Box. A dispatch receipt is not release success. Inspect the exact original Actions run, its job conclusions, and artifacts.
+For RC use channel=rc. An Agent may use a supported authenticated workflow-dispatch capability with the same inputs and explicit owner authorization; if unavailable, the owner can use the Actions UI or authenticated CLI. Do not ask for tokens in chat or store credentials in a Box. A dispatch receipt is not release success. Inspect the exact original Actions run, its job conclusions, and artifacts. After the initial full three-archive seal is durably bound, each native lane retrieves only the original complete package and reconstructs the same seal using independently read architecture producer metadata. A changed, missing or expired producer still blocks. The final acceptance and publication re-acquire all original architecture archives.
 
 In the current implementation the additional-gate approval is bound to the exact acceptance digest and original run/attempt. This remains a separate trusted human review/configuration step, not fully unattended one-click release. Do not populate it from synthetic evidence or dispatch inputs. The current read-only capture can be used while the unified writer stages remain disabled; it is advisory, not a release request.
 
@@ -22,7 +22,7 @@ In the current implementation the additional-gate approval is bound to the exact
 | --- | --- |
 | CAPTURE_ONLY | Advisory audit only; no preparation or release authority. |
 | NO_RELEASE | No distributable change established. Stop, no candidate or tag. |
-| REVIEW / BLOCKED | Inspect the exact reason and original intent, source, inventory and behavioral review. Do not skip a reserved version or waive a failed gate. |
+| REVIEW / BLOCKED | Inspect the exact reason and original intent, source, inventory and behavioral review. Do not skip a reserved version or waive a failed gate. An explicit original preparation resume can recover the same blocked version PR after its latest exact quality-gate passes; original source, head and PR identity must still match. A blocked intent with possible external effects blocks competing admissions until reviewed reconciliation. Stale source or an unavailable original artifact still requires an explicit reviewed retirement/recovery mechanism; no automatic replacement is supported. |
 | Version PR pending | Inspect original PR and exact required quality-gate. Resume the same preparation intent, never manually create a duplicate. |
 | SOURCE_READY / original candidate unavailable | Reconcile original build claim. Missing, canceled or expired original artifacts block; do not rebuild under the old claim. |
 | Accepted / awaiting approval | Review applicable additional gates and bind the original acceptance digest and exact run/attempt. |

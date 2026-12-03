@@ -57,8 +57,8 @@ class Api:
     def read_branch(self, branch):
         return self.branch
 
-    def verify_version_commit(self, source, commit, version):
-        return source == A and commit in (B, C) and version == "1.0.1"
+    def verify_version_commit(self, source, commit, version, *, branch=None):
+        return source == A and ((commit==B and branch is None) or (commit==C and branch==B)) and version == "1.0.1"
 
     def effect(self, name):
         self.calls.append(name)
