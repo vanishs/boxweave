@@ -44,17 +44,23 @@ def fixture_count(cases):
     return 2 if "box_b" in keys else 1 if keys else 0
 
 
-def setup_case(count):
+def setup_case(count, *, require_network=False):
     steps = []
     for name in ("a", "b")[:count]:
         steps.append(mutation("create-" + name, "box_create",
                      {"name": RUN + "-" + name, "cpu": 1, "memory_mib": 768,
-                      "disk_gib": 4, "image": "local:boxweave-ubuntu-24.04",
+                      "disk_gib": 4,
                       "internet": False, "start": True},
                      capture={name: "/operation/box_id"}))
         steps.append(mutation("ready-" + name, "box_wait_ready",
                      {"box_id": "$" + "{" + name + "}", "checks": ["running", "exec", "ipv4", "ipv6"],
                       "timeout_seconds": 90}))
+        if require_network:
+            probe = mutation("network-prerequisites-" + name, "box_exec",
+                             {"box_id": "$" + "{" + name + "}",
+                              "argv": ["sh", "-c", "command -v python3 >/dev/null && command -v curl >/dev/null && command -v ip >/dev/null"]})
+            probe["assert"].append({"path": "/diagnostic/guest_exit_code", "equals": 0})
+            steps.append(probe)
     return {"schema_version": 1, "id": "ci-fixture-setup", "steps": steps}
 
 
@@ -114,7 +120,7 @@ def verify_status(status, head, binary=None):
 
 def write_index(root, index):
     exclusive_json(root / "index.json", index)
-    suite = ET.Element("testsuite", name="advisory-portable-mcp", tests="1",
+    suite = ET.Element("testsuite", name="portable-mcp", tests="1",
                        failures=str(int(index["verdict"] != "PASS")))
     case = ET.SubElement(suite, "testcase", name=index["profile"],
                          time=str(index["elapsed_seconds"]))
@@ -150,7 +156,7 @@ def execute(client, cases, root, *, profile, head, binary=None, native_empty=Non
         count = fixture_count(cases)
         ids, report = [], None
         if count:
-            setup = setup_case(count)
+            setup = setup_case(count, require_network=any("network" in c.get("tags", []) for c in cases))
             result = stage("setup", [setup], {setup["id"]: {}})
             if result != "PASS":
                 index["verdict"] = result

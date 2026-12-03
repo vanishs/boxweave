@@ -50,6 +50,10 @@ class ProfilesTests(unittest.TestCase):
         self.assertEqual(input_map(cases_for("smoke"), []), {"project-review-clean": {}})
         validate(setup_case(1))
         validate(setup_case(2))
+        net = validate(setup_case(2, require_network=True))
+        self.assertEqual(len(net["steps"]), 6)
+        self.assertNotIn("image", net["steps"][0]["args"])
+        self.assertEqual(net["steps"][2]["assert"][-1]["path"], "/diagnostic/guest_exit_code")
         validate(teardown_case([A, B], "ci-fixture-run-123456"))
         with self.assertRaises(ValueError):
             fixture_count([{"inputs": ["unknown"]}])

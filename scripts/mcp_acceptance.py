@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 from pathlib import Path
 import pwd
@@ -187,7 +188,6 @@ def main(argv=None):
     creds.add_argument("--token-file", type=Path)
     creds.add_argument("--token-env")
     args = p.parse_args(argv)
-    import json
     try:
         if args.inspect_run or args.plan:
             if args.output_dir or args.token_file or args.token_env or args.expected_head or args.url != ENDPOINT:
