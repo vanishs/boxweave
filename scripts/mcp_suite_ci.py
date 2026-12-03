@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from datetime import datetime, timedelta, timezone
 import re
 import socket
 import subprocess
@@ -37,11 +38,11 @@ def mutation(step, tool, args, capture=None):
 
 def fixture_count(cases):
     keys = {k for case in cases for k in case.get("inputs", [])}
-    if keys - {"box", "box_a", "box_b", "host_port"}:
+    if keys - {"box", "box_a", "box_b", "host_port", "snapshot_expiry"}:
         raise ValueError("unsupported hosted fixture input")
     if "host_port" in keys and not {"box_a", "box_b"} <= keys:
         raise ValueError("forward fixture requires two Boxes")
-    return 2 if "box_b" in keys else 1 if keys else 0
+    return 2 if "box_b" in keys else 1 if keys & {"box", "box_a"} else 0
 
 
 def setup_case(count, *, require_network=False):
@@ -86,6 +87,8 @@ def input_map(cases, ids, host_port=None):
         values["box"] = ids[0]
     if host_port is not None:
         values["host_port"] = host_port
+    if any("snapshot_expiry" in c.get("inputs", []) for c in cases):
+        values["snapshot_expiry"] = (datetime.now(timezone.utc) + timedelta(days=2)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     return {c["id"]: {key: values[key] for key in c.get("inputs", [])} for c in cases}
 
 

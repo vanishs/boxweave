@@ -457,6 +457,12 @@
       "witness_steps": [
         "fixture-observations#fixture-volume-usage"
       ]
+    },
+    {
+      "id": "snapshot-expiry-update-readback",
+      "witness_steps": [
+        "snapshot-expiry#expiry-readback"
+      ]
     }
   ]
 }

@@ -27,6 +27,15 @@
         "observation",
         "p7"
       ]
+    },
+    {
+      "id": "snapshot-expiry",
+      "path": "scenarios/snapshot-expiry.json",
+      "tags": [
+        "native",
+        "archive",
+        "p7"
+      ]
     }
   ]
 }

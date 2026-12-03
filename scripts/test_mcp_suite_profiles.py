@@ -25,9 +25,9 @@ class Client:
 class ProfilesTests(unittest.TestCase):
     def test_profiles(self):
         full = plan("full")
-        self.assertEqual(len(full["cases"]), 18)
-        self.assertEqual(full["steps"], 265)
-        self.assertEqual(full["assertions"], 565)
+        self.assertEqual(len(full["cases"]), 19)
+        self.assertEqual(full["steps"], 273)
+        self.assertEqual(full["assertions"], 579)
         self.assertEqual(full["expected_errors"], 2)
         self.assertEqual(plan("contract"), dict(full, profile="contract"))
         self.assertEqual(plan("smoke")["steps"], 4)
@@ -48,6 +48,11 @@ class ProfilesTests(unittest.TestCase):
         self.assertEqual(fixture_count(cases), 1)
         self.assertEqual(input_map(cases, [A]), {"exec-idempotency": {"box": A}})
         self.assertEqual(input_map(cases_for("smoke"), []), {"project-review-clean": {}})
+        expiry = cases_for("affected", case_ids=["snapshot-expiry"])
+        self.assertEqual(fixture_count(expiry), 1)
+        values = input_map(expiry, [A])["snapshot-expiry"]
+        self.assertEqual(values["box"], A)
+        self.assertRegex(values["snapshot_expiry"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
         validate(setup_case(1))
         validate(setup_case(2))
         net = validate(setup_case(2, require_network=True))
