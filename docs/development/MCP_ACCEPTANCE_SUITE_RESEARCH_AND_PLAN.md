@@ -68,6 +68,74 @@ Additional assertions: full-variable substitution preserves integer/boolean type
 
 Evidence captured before cleanup. Artifact delete succeeded; Box stop 3938885224c474e5c7fbac7e15c30caa and delete 432bf33fde253d3a0134c9905267093b SUCCEEDED. Final L0 inventory 18 native / 18 owned, zero unowned native, orphan bindings/fences and unsettled operations. Other parallel work changed total inventory during research; only the exact owned research fixture and artifact were cleaned by this run.
 
+
+### R0.3 deeper native probes and execution topology (2026-12-02)
+
+All four connected Agent MCP endpoints responded with RC21, commit `32bb92b5460313d53e1288cf03b59c53355af745`, identical binary digest `b4e25d3f3ace60a35e26b9731bf69afa81ca9e30b766b70cc030df743044ca20`, schema 8. Endpoint labels are not version identifiers.
+
+| Endpoint | Incus / storage | Initial owned Boxes | Suggested use (not an allowlist) |
+| --- | --- | ---: | --- |
+| L0 rc18 connector | 7.7 / btrfs | 18 | Representative native/storage comparison; preserve existing resources |
+| L1 test1 | 7.6 / dir | 4 | Compatibility comparison |
+| L1 test2 | 7.7 / dir | 0 | Disposable execution and operation cases |
+| L1 test3 | 7.7 / dir | 0 | Independent disposable file and protocol cases |
+
+All reported quota unverified, default image on demand, trusted-client approval unavailable, and no items in the bounded attention sample. These are observations, not proof of native inventory or absence of blockers. A dir pool is not grounds to reject ordinary tests, and Btrfs alone does not prove physical quota. Prefer independent Projects for parallel chains; avoid concurrent writes within one Project unless testing contention deliberately. No need to provision a new controller merely for normal MCP cases.
+
+Actual calls on test2/test3 used 1 CPU, 512 MiB, 4 GiB, internet=false; work_ref and key prefix respectively `pr215-p0-deep-1202-test2` and `pr215-p0-deep-1202-test3`. Only these new Boxes were mutated.
+
+| Probe | Exact evidence / observed result | Runner implication |
+| --- | --- | --- |
+| test2 Create | original 22cc9cc526c6a761e79931c461f1e0c5; Box 175b6492-f1ea-4bc7-af16-d907e372a618; SUCCEEDED in 9.46 s from exact decimal ns | Capture created identity from verified terminal receipt, not admission |
+| test3 Create | original 3373916a9525cbd4215998888644f08b; Box a0f2fdb3-fca3-4013-a1be-a019bd63d414; intermediate VERIFYING/WAIT_BUDGET_EXPIRED; SUCCEEDED in 23.49 s | A read wait budget expiration is not a failed operation; continue bounded observation |
+| test2 Exec | original 27bea7d9743f7383a42a1afc35299939; argv sh -c "printf 'p0-stdout'; printf 'p0-stderr' >&2; exit 7"; SUCCEEDED, diagnostic.guest_exit_code=7, guest_outcome=EXIT_NONZERO | Assert receipt state and command exit separately; expected nonzero can be a passing negative case |
+| Same key / same intent | Exact same Exec request returned duplicate=true and the same original ID | No new native mutation; compare exact IDs |
+| Same key / different intent | Changed argv to ["true"] with same key; connector exposed IDEMPOTENCY_CONFLICT / CALLER_INPUT / NOT_ADMITTED and READ_ORIGINALS | Assert typed product error, not wrapper INVALID_ARGUMENT; do not issue another key to circumvent conflict |
+| Exec output | both, format=text, limit=4: two streams each "p0-s", next_offset=4; stdout_offset=4/stderr_offset=4, limit=32: "tdout"/"tderr", both ended=true, next_offset=9, command_success=false, exit_code=7 | Iterate each stream independently; top-level next_offset=0 and ended=false even on last per-stream page are not useful completion oracles |
+| operation_list | work_ref=test2 prefix, limit=1: returned Create and nonempty next_cursor (only first page inspected) | Cursor is opaque and filter-bound; do not infer newest-first or completeness from first page |
+| test3 UTF-8 file | Exec original 4b06dc2fd2bb9e058ba15cf91c900910, exit 0; argv sh -c "printf 'a\\303\\251z' > /root/p0-215-marker; printf 'marker-ready'"; read mode=text offset=0 length=4: aéz, size=4, whole_file=true, consistent_snapshot=false, SHA256 6f10f83208426d7f8e44f28a2e85fcb73b7418b07fa4793d6e09fdcc8aaf93ec | Byte length differs from character count; whole-file does not imply atomic snapshot |
+| UTF-8 invalid boundary | mode=text offset=1 length=1; FILE_TEXT_INVALID / CALLER_INPUT / NOT_ADMITTED | Test exact negative; choose bytes mode or a valid boundary |
+| ResourceLink default/false | Same full text read with omitted and explicit include_resource_links=false yielded identical data/digest (different tracking IDs) | Structured data parity confirmed only; raw Content and true opt-in not tested in this probe |
+| test2 cleanup | Stop 5640f480191967fbdacf24b8dbe13fed; Delete 3a84fede225f68ab3c16c10e99f36f61, both SUCCEEDED | Scoped cleanup by exact UUID |
+| test3 cleanup | Stop b23839464eebf8750007e64558fdeaf4; Delete ff5b51a4a9546678bd1788b4dd637029, both SUCCEEDED | Scoped cleanup by exact UUID |
+
+Post-cleanup host_status: both L1s owned=0, pending_creates=0, attention.items=[], retired=1, blocked_ipv4=durable_held_ipv4=1, native_only_blocked_ipv4=0. Retained historical address/identity is expected under SCOPED_RETAIN_IDENTITIES, not a leaked live Box. Cleanup comparisons should distinguish live resources, historical receipts/retirement and unresolved claims. This probe did not independently enumerate native inventory or verify output after deletion.
+
+### R0.4 code and existing CI integration findings
+
+Source review of scripts/mcp_testkit.py at the PR revision confirms: MUTATIONS lists only 12 older tool names; call() also blocks missing/non-read-only annotations unless explicitly opted in, so stale names alone do not establish an actual bypass. Mixed-mode operation_recover needs action-specific safety classification; read-only hints are not sufficient to infer all mode semantics. Keep the existing loopback-only endpoint validator; use a local installed native fixture for Python parity, or a separately authorized authenticated remote-client adapter with explicit target selection. Do not weaken local transport restrictions merely to reuse Agent endpoints. Agent connectors expose structured replies and text-wrapped errors, not necessarily the raw MCP envelope; use distinct adapters with a common normalized result and preserve raw evidence when available. Python operation_get helper discards top-level diagnostic/readiness/recovery by returning only ["operation"]; use full call().structured for suite assertions. Existing poll_operation returns a nonterminal receipt when its budget ends; preserve that distinction. Existing operation_output helper rejects both; extend compatibly or use direct call. The diagnostic extractor validates only RESOURCE_BUSY and UNKNOWN_BLOCKER; add targeted typed errors such as IDEMPOTENCY_CONFLICT and FILE_TEXT_INVALID without treating arbitrary text as trusted admission. Keep nanosecond strings exact; JSON consumers must not round them through floating point.
+
+The actual RC21 push workflow runs were inspected, without launching CI:
+
+- [Required quality gate 47005728236](https://github.com/vanishs/boxweave/actions/runs/47005728236): offline Python regression, bounded 1024 SQLite/native model acceptance (not physical scale), Go vet/race/build, formatting and documentation-only scope. P1/P2 offline regression belongs with existing Python tests where appropriate; no new required workflow.
+- [N2 clean installed lifecycle 47006086030](https://github.com/vanishs/boxweave/actions/runs/47006086030): 29 installed lanes including scoped-sdk-compat, scoped-physical-quota, scoped-noquota, scoped-altpool, scoped-retirement, scoped-auth-races, scoped-overlap, scoped-exec-retention, scoped-malformed-exec, scoped-offline-original/empty/settled and Create/Delete/Exec/Update WAL/ack/crash/transport cases. Map specialist test cases to these existing lanes and their exact assertions rather than reproduce host faults via remote MCP. Reuse evidence only within its demonstrated scope; lane names are not proof of each new suite assertion. Keep release-only exact-head jobs unchanged.
+- Controlled prerelease candidate artifact runs 47006086100 and 47005728214 also succeeded; artifact build is not functional coverage.
+
+The four connectors expose the same 37 tool names (connector catalog, not raw tools/list wire schema). Suggested primary ownership for a capability inventory, with cross-chain reuse:
+
+| Chain | Tool names and high-value mode distinctions |
+| --- | --- |
+| T00 | host_status; box_list (filter, IDs, metrics, cursor); box_get (default, detail, views, include and independent section cursors) |
+| T01 | box_create (default/image/image_id/artifact_id, explicit false); box_update (presence, invalid bounds); box_start (start/restart); box_stop; box_wait_ready (running/exec/ipv4/ipv6); box_exec (exit, argv limits); box_log_read (list, instance, console) |
+| T02 | box_file_apply (create/mkdir/batch_create/unsupported replace/delete); box_file_list (legacy/list/stat/tree/batch_stat); box_file_read (legacy/bytes/text/lines/head/tail/batch/digest/preview); box_file_search (name/text/RE2/globs/limits); box_file_transfer (copy/from_artifact/begin/chunk/commit/abort); artifact_apply (from_file/begin/chunk/commit/abort/delete); artifact_read (list/detail/read) |
+| T03 | box_peer_set (directional grant/revoke); port_forward_create/delete/list (TCP/UDP, local bind, independent packet witness) |
+| T04 | volume_apply (create/copy/resize/update/attach/detach/delete/snapshot_create/restore/delete/update); volume_list (list/detail/attachments/usage/snapshots) |
+| T05 | box_snapshot_apply (create/delete/restore/update); box_clone (Box/snapshot); box_rebuild (image/alias); box_backup_apply (create/export/delete); box_import (backup/unified/split); image_apply (publish/import/promote/export/delete/alias); image_list (catalog/owned/detail) |
+| T06 | operation_get (single/batch/sections); operation_list (filters/cursor); operation_output_get (streams, pagination, text/base64, tail, retention); operation_cancel (queued and dispatched) |
+| T07 | operation_recover (inspect/reconcile/gc_release_plan/apply/project_repair_plan/apply/discard_create_plan/apply; separate attempt receipt and original) |
+| T09 | box_delete; box_activity_get (overview/issues/evidence/native_network) |
+
+This is a 37-name starting inventory from actual tool descriptions, not completed suboperation coverage. P1 can add stable capability IDs by increment rather than delay the first runnable case. Raw schema discovery and drift checks remain a P1/P2 live-client task; source-level mapping of individual existing fault-script assertions remains incremental.
+
+### R0.5 recommended first vertical slice
+
+Use the earlier 8-step file/artifact chain and the new Exec negative/idempotency example as two reference scenarios. Build the smallest common representation and run one end-to-end case before designing a universal schema. A practical adapter returns admission/error, original receipt, full structured result, optional raw Content, and observations; keep expected and actual separate. Poll only steps returning an original operation; synchronous reads assert directly. Capture created IDs after verified success. For reviewed recovery, capture the exact review hash and distinguish an attempt from terminal success; use a separate specialist probe rather than forcing it into the first runner.
+
+Start with typed variable substitution, JSON Pointer, equality/existence, exact IDs, per-stream pages and a small result report. Add checkpoint/resume, multi-resource cleanup scheduling, JUnit and extra operators after the first real Python and Agent runs; do not require a generic dependency engine. For bulk scenarios, reuse a disposable A/B pair across compatible chains; use independent fixture groups for destructive archive/rebuild and Project-wide recovery/faults. Retired identities and address budget mean repeated fixture creation has a lasting cost. Measure actual native operation counts and elapsed time by scenario; the two Create observations above are examples, not a performance benchmark. Never introduce new mandatory gates or production tools for the suite.
+
+Remaining research limits: no live Python-to-installed MCP parity, explicit ResourceLink wire opt-in, full individual CI assertion mapping, positive queued cancellation, recovery apply, quota/packet witness, or fault injection was newly verified here. These remain selectable implementation/specialist work rather than a reason to block P1. No CI run, production code, existing Box modification, host permissions or controller configuration change was made.
+
+
 ## 4. Proposed data contract
 
 Start with ordinary UTF-8 JSON and a small versioned schema. Keep the runner simple; use ordinary maintained test code for cases not conveniently expressible in data. JSON Pointer (RFC 6901) is a simple unambiguous path format; capture and comparison semantics should be documented and tested. Make the shared cases usable by connected Agent and local Python; allow environment-specific adapters, subsets and direct probes for specialist scenarios. Store plan and results separately, never overwrite a previous run. The plan contains deterministic input values and variable references; the report contains resolved arguments and expected/actual evidence, with credential-sensitive fields redacted or replaced by content length/hash when necessary.
@@ -142,9 +210,9 @@ These are development targets, not PASS claims. The actual 37-tool baseline rema
 
 | Phase | Work | Suggested verification |
 | --- | --- | --- |
-| P0 research | External reference survey, existing client/CI/fault-script audit, prototype real MCP chain and in-Box Python replay. | Research above establishes viability, not live Python parity. Finish exact catalog/suboperation inventory and existing CI mapping at start of implementation. |
-| P1 specification | Design JSON Schema and report schema, manifest, typed variables/captures, waits, assertions, capability IDs, environment requirements and cleanup/dependencies. Migrate the 8-step prototype into portable test data. | Schema validates good and rejects bad examples; no arbitrary code eval; documented Agent procedure and clear expected/actual semantics. |
-| P2 executor | Extend existing TestKit/CLI; small scenario runner with schema validation, live tool discovery, typed errors, read-only polling, guest evidence, bounded pagination, checkpoint/resume, cleanup tracking and JSON/JUnit output. | Local unit/replay tests including missing/wrong type, expected error, transport loss, busy, UNKNOWN, dependency skip and cleanup; deterministic run selection; no new product tools. |
+| P0 research | External reference survey, existing client/CI/fault-script audit, prototype real MCP chain and in-Box Python replay. | Research above establishes viability, not live Python parity. R0.3–R0.5 add native edge cases, a 37-name mode inventory, existing CI lane mapping and a small first vertical slice; refine individual capability IDs and raw schemas incrementally. |
+| P1 specification | Start with minimal JSON cases and report shape, typed captures, waits and assertions for the file/artifact and Exec examples; validate and refine schema/manifest, capabilities and cleanup metadata alongside a working P2 slice. | Schema validates good and rejects bad examples; no arbitrary code eval; documented Agent procedure and clear expected/actual semantics. |
+| P2 executor | Extend existing TestKit/CLI; first run the minimal vertical slice on a real installed loopback endpoint and Agent. Preserve full diagnostics, typed errors, read-only polling and guest evidence; then add bounded pagination, checkpoint/resume, cleanup tracking and JSON/JUnit as useful. | Local unit/replay tests including missing/wrong type, expected error, transport loss, busy, UNKNOWN, dependency skip and cleanup; deterministic run selection; no new product tools. |
 | P3 native baseline | Convert prior 37-tool RC21 test into portable T00–T06/T09; exact params, assertion IDs, fixtures, evidence, negative outcomes. Rerun absent/missing prior evidence. Execute same suite through connected MCP Agent and local Python against real installed disposable/native target. | 37/37 representative capabilities executed; equivalent semantic assertions, report IDs and final scoped cleanup; compare calls/elapsed times; distinguish environment-dependent observations. |
 | P4 deepen combinations | Complete files, network packet and IPv6, volumes (changed-data rollback), archive variants and image boot, lifecycle/operation boundaries; actual parameter combinations. Add explicit opt-in ResourceLink wire checks. | Capability-level coverage matrix; independent packet/guest/native evidence, no expected failure counted as positive success. |
 | P5 specialist lanes | Actual positive cancel, reviewed recovery apply and fault/interruption cases, quota enforcement, protocol/client-specific and authorization fixtures. Integrate existing CLI/root-local fault helpers where necessary; no need to expose host-only capabilities via MCP. | Isolated real native proof for supported cases; separate CLI/native vs MCP coverage; if capability or approval unavailable report exact gap, not PASS. |
