@@ -140,6 +140,25 @@ class RunnerTests(unittest.TestCase):
                 elif mode != "bad_hash":
                     self.assertTrue(all(r["verdict"] == "SKIP" for r in report["records"][1:]))
 
+    def test_normal_artifact_delete_accounting(self):
+        suite, run_id, records = captured()
+        artifact = records[-1]["args"]["artifact_id"]
+        self.assertFalse(suite["steps"][-1].get("cleanup", False))
+        for variant in ("normal", "wrong_affected_id", "missing_action", "failed"):
+            with self.subTest(variant=variant):
+                modified = copy.deepcopy(records)
+                op = modified[-1]["result"]["operation"]
+                if variant == "wrong_affected_id":
+                    op["resources"][0]["id"] = "f" * 32
+                elif variant == "missing_action":
+                    op.pop("action")
+                elif variant == "failed":
+                    op["state"] = "FAILED"
+                report, _ = self.execute(suite, Replay(modified), run_id)
+                self.assertEqual(report["remaining_created_artifacts"],
+                                 [] if variant == "normal" else [artifact])
+                self.assertEqual(report["verdict"], "FAIL" if variant == "failed" else "PASS")
+
     def test_typed_error_and_no_untrusted_error(self):
         body = {"code": "IDEMPOTENCY_CONFLICT", "category": "CALLER_INPUT", "admission": "NOT_ADMITTED"}
         wire = {"_meta": {"io.boxweave.error": body},
