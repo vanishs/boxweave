@@ -22,7 +22,7 @@ from release_intent_http import Transport, RequestFailed
 from release_intent_remote_store import RemoteStore
 
 MAX_BUNDLE = 64 * 1024 * 1024
-TERMINAL = {"SOURCE_READY", "NO_RELEASE", "BLOCKED"}
+TERMINAL = {"SOURCE_READY", "NO_RELEASE", "BLOCKED", "PUBLISHING", "PUBLISHED"}
 
 
 def bounded_json(path):
@@ -88,7 +88,7 @@ def original(store, run_id, resume_id, channel):
         return matches[0]
     # SOURCE_READY remains a live release reservation until P4 records
     # final publication or an explicitly reviewed retirement.
-    pending = [row for row in rows if row["state"] not in {"NO_RELEASE","BLOCKED"}]
+    pending = [row for row in rows if row["state"] not in {"NO_RELEASE","BLOCKED","PUBLISHED"}]
     # One active preparation across channels: do not admit a competing intent.
     policy.require(not pending, "another intent is pending; resume its original identity")
     return None
@@ -105,6 +105,7 @@ def prepare(root, source, run_id, actor, channel, store, api, inventory_api,
             return {"state": "REVIEW", "plan": plan}
         row = intent.admit(store, plan, run_id=run_id, actor=actor)
     else:
+        policy.require(row["state"] not in ("PUBLISHING","PUBLISHED"), "resume original publication via publication reconciliation")
         policy.require(row["plan"].get("channel", channel) == channel,
                        "resume channel does not match original intent")
     # Reconcile the original record after cancellation/lost replies. A completed

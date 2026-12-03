@@ -13,7 +13,7 @@ import release_version_plan as policy
 
 FORMAT = 1
 STATES = ("PLANNED", "BRANCH_PENDING", "BRANCH_READY", "PR_PENDING", "PR_READY",
-          "MERGE_PENDING", "SOURCE_READY", "NO_RELEASE", "BLOCKED")
+          "MERGE_PENDING", "SOURCE_READY", "NO_RELEASE", "BLOCKED", "PUBLISHING", "PUBLISHED")
 CHECK_APP = 15368
 
 
@@ -127,7 +127,7 @@ def advance(store, api, record):
     """
     validate_intent(record)
     state = record["state"]
-    if state in ("NO_RELEASE", "SOURCE_READY", "BLOCKED"):
+    if state in ("NO_RELEASE", "SOURCE_READY", "BLOCKED", "PUBLISHING", "PUBLISHED"):
         return record
     # An already merged PR must be reconciled before checking old base head.
     if state == "MERGE_PENDING":
