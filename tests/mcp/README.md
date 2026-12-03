@@ -4,6 +4,8 @@ These are developer aids, not a new release gate. Use only a disposable owned Bo
 
 ## Quick start
 
+For the one-command local operator route, see [Python acceptance](../../docs/verification/MCP_PYTHON_ACCEPTANCE.md). For connected MCP clients executing scenarios directly, see [Agent acceptance](../../docs/verification/MCP_AGENT_ACCEPTANCE.md). This file is the advanced scenario and fixture reference.
+
 From the repository root, validate the example without contacting a server:
 
 ```sh
@@ -114,7 +116,7 @@ Plans are offline and never assert native PASS. Case and tag filters are explici
 
 ### Agent and Python
 
-The Agent can follow the selected scenario definitions and their original assertions using authorized disposable resources, recording exact original receipts and observations. Do not present manual semantic checks as identical Python execution. Python uses the existing authorized loopback configuration and exact per-case input map. For smoke:
+The Agent can follow the selected scenario definitions and their original assertions using authorized disposable resources, recording exact original receipts and observations. Do not present manual semantic checks as identical Python execution. For the manual low-level profile runner, Python uses the existing authorized loopback configuration and exact per-case input map. The new one-command entry automates these inputs for local runs. For manual smoke:
 
 ```sh
 printf '%s\n' '{"project-review-clean":{}}' > smoke-inputs.json
@@ -122,7 +124,7 @@ python3 scripts/mcp_suite_profiles.py run smoke --inputs smoke-inputs.json \
   --output-dir smoke-run
 ```
 
-For affected or full, use the plan output's declared inputs to prepare the exact per-case map. Use distinct fresh running owned fixture UUIDs A/B where required, an authorized free loopback port for the TCP Forward, and empty maps for self-contained cases. The local runner does not provision or delete caller-supplied shared Boxes; verify exact originals before teardown. Example:
+For affected or full, use the plan output's declared inputs to prepare the exact per-case map. Use distinct fresh running owned fixture UUIDs A/B where required, an authorized free loopback port for the TCP Forward, and empty maps for self-contained cases. The low-level profile runner does not provision or delete caller-supplied shared Boxes; verify exact originals before teardown. Example:
 
 ```sh
 python3 scripts/mcp_suite_profiles.py run affected --case exec-idempotency \
@@ -135,6 +137,8 @@ The example requires an input map with exactly the key exec-idempotency and its 
 ### Hosted CI and release
 
 The existing PR-only N2 scoped-pr211-automatic job runs the optional portable step **after** original native checks. Default smoke is advisory; no new CI matrix job or release gate is introduced. A maintainer can set repository Actions variable BOXWEAVE_MCP_SUITE_PROFILE to smoke, affected, or full. For affected, set BOXWEAVE_MCP_SUITE_CASES to space-separated case IDs; leave it empty for smoke/full. This selects the next applicable PR run, not a new standalone workflow. The hosted adapter reuses the already-installed candidate and existing local credential, provisions only the declared shared fixtures, checks independent native instance inventory, and does not replay or automatically remove uncertain dependencies. Full is subject to the existing N2 job timeout and credential lifetime. Do not run parallel mutating suites in the same Project.
+
+The optional shell step captures and prints its own non-PASS exit code and warning without using workflow continue-on-error or changing the original fatal native assertions. Artifact upload errors are not silently ignored.
 
 Find the separate portable-mcp-suite-attempt-N artifact for the selected job. Read index.json first; each executed batch has batch.json, per-case JSON/JSONL and junit.xml. The overall JUnit distinguishes any non-PASS from success; case JUnit can represent blocked/skipped steps as skipped, which never makes the batch PASS. An advisory workflow step can be non-PASS even if the original job is green; a missing artifact, timed-out job, or unexecuted profile is not evidence of success. Journals contain sanitized coordinates and hashes, not credentials or raw arbitrary guest contents.
 

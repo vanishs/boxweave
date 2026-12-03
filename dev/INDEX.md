@@ -5,6 +5,7 @@ Machine-readable registry for optional `bwdev context` discovery. Select only re
 ## Short task routes
 
 - Source change: inspect the code and run applicable checks (see [toolbox](README.md#universal-entry)).
+- MCP coverage testing: [Agent route](../docs/verification/MCP_AGENT_ACCEPTANCE.md), [one-command Python route](../docs/verification/MCP_PYTHON_ACCEPTANCE.md).
 - Interrupted task: reconcile original IDs and use the matching resume aid if needed.
 - Harness improvement: only when explicitly requested; consult the relevant recorded evidence.
 
@@ -38,6 +39,7 @@ Machine-readable registry for optional `bwdev context` discovery. Select only re
 | verification.eval | Harness behavior and comparative evaluation plan | [eval guide](evals/README.md), [cases](evals/cases.json) | Initial |
 | tool.make | Format, Go/source checks | [Makefile](../Makefile) | Existing |
 | tool.mcp-testkit | Candidate HTTP MCP tests | [test kit](../scripts/mcp_testkit.py) | Existing |
+| tool.mcp-acceptance | Optional Agent or local Python portable MCP coverage | [Agent guide](../docs/verification/MCP_AGENT_ACCEPTANCE.md), [Python guide](../docs/verification/MCP_PYTHON_ACCEPTANCE.md), [entry](../scripts/mcp_acceptance.py), [manifests](../tests/mcp/README.md) | Candidate; installed one-command verification pending |
 | tool.installed-lifecycle | Current Scoped installed lifecycle (29 N2 lanes), only authorized clean test fixture | [script](../scripts/n2_installed_lifecycle.sh), [test scenarios](../scripts/n2_installed_lifecycle.py) | Existing |
 | tool.ci-scope | Source vs docs CI classification | [classifier](../scripts/ci_change_scope.py), [quality policy](../docs/process/QUALITY_GATES.md) | Existing |
 | verification.acceptance | Mandatory product tests | [acceptance](../docs/verification/ACCEPTANCE.md), [continuity](../docs/verification/CONTINUITY_ACCEPTANCE.md) | Existing |

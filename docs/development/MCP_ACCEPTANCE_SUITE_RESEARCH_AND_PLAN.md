@@ -457,3 +457,18 @@ On the existing owned development Box, source d066e89 and final implementation c
 No historical tests are removed. P3/P4 portable representative coverage overlaps some native SDK file/lifecycle/operation cases, but the existing real official SDK wire, authorization, independent native inventory, packet, kernel quota, crash/WAL and reviewed recovery witnesses establish stronger or different properties. The new portable runner is supplemental until equivalent exact-source evidence justifies any individual deduplication. Prior measured batch wall times (P3 284.753 s; P4 174.482 s) are different workloads and environments, not evidence of a CI speedup; the 4.914 s offline test run is not native performance. No extra mandatory gate or universal test whitelist is introduced.
 
 See [profile and release runbook](../../tests/mcp/README.md#p6-profiles-and-ci-runbook). P0–P6 developer implementation is complete within the selected scope. A fresh hosted advisory artifact and final exact-head repository CI are not yet observed; do not treat their pending state, the prior native P3/P4/P5 evidence, or the offline regressions as a new full release certification. Keep the draft PR unmerged until the applicable original gates and owner release decision are satisfied.
+
+## 15. P7 usability and coverage-audit follow-up
+
+Owner requested P7.1-P7.6 first. P7.7-P7.9 (coverage denominator audit, release gap closure and independent installed one-command final acceptance/efficiency) remain separate. No change to product MCP contracts or required release gates.
+
+| Phase | Delivery |
+| --- | --- |
+| P7.1 | Remove the new workflow-wide continue-on-error conflict; keep the original fatal gate and witness tests unchanged, log advisory portable exit explicitly after them. |
+| P7.2 | Optional controller-local mcp_acceptance.py; read-only smoke by default, explicit full/affected, offline plan and previous-run inspection. |
+| P7.3 | Ordinary authorized installed CLI issuance, private in-memory credential, exact receipt ID, 30-minute TTL, finally revocation; supplied credential remains untouched; uncertain issuance is not replayed. |
+| P7.4 | Share existing fixture orchestration, configured default image, readiness and network prerequisite assertions, exact fixture IDs/port and sequential case execution, verified cleanup after PASS; retain partial journals and resources on non-PASS. |
+| P7.5 | Independent [Agent execution guide](../verification/MCP_AGENT_ACCEPTANCE.md). |
+| P7.6 | Independent [Python operator guide](../verification/MCP_PYTHON_ACCEPTANCE.md), source-root README, docs and developer registry, acceptance map and advanced suite references. |
+
+The one-command local route uses the existing portable runner and hosted fixture helpers without requiring an empty Project. It observes initial and final identity/capacity and does not certify independent physical inventory. Full is portable scope, not every product mode. It never automatically installs packages, provisions an independent controller, performs specialist fault injection or changes host security policy. Temporary token issuance is a credential-state mutation even during read-only smoke. A hard interruption may require operator review of the recorded original and credential ID. The new wrapper is source tooling, not yet a release installer asset.
