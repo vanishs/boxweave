@@ -254,3 +254,29 @@ Total 13/13 scenario steps, 32/32 declarative assertions plus typed admission-er
 ### Status and next useful work
 
 P1 first data contract and P2 first runner increment are implemented and verified within the evidence above, not final P2 or release signoff. Remaining: Python live installed endpoint parity (exact authorized loopback endpoint and a dedicated credential required; no credentials were retrieved or existing controller modified); broader advertised argument-schema checks; optional safe cleanup/dependency handling, busy re-observation/resume, JUnit and selectable multi-scenario execution. Current runner stops remaining dependent steps on any failure or uncertain outcome, records exact known receipt/intent coordinates, and leaves cleanup/recovery to an authorized operator if the explicit cleanup step cannot execute. It does not automatically resume/retry. The journal saves hashes of resolved input/argument values, not arbitrary raw values; keep the original synthetic scenario and fixture inputs separately. No new mandatory test or workflow gate. P3 cases can be developed in parallel with these improvements.
+
+## 8. P1/P2 second increment — installed Python parity (2026-12-02)
+
+Implemented selected batch execution, JUnit XML, planned/covered/uncovered labels, local and live read-only journal inspection, and optional exact run-created Artifact cleanup following settled failures. Fixed the false blocked result for output reads that reference an original operation ID but are not new mutation receipts. A batch stops after a failed or blocked shared-fixture case; independent cases may be selected separately. No automatic replay, general recovery mutation or new release gate.
+
+Regression was run in disposable L1 test2 Box `939752fe-fc1a-4a34-a2bf-06c2b9a817ec` (Create `f6939740513ca9826f252f675555c9da`). The first 29-test run identified an incomplete fixture catalog in the cleanup regression. After fixing the fixture, original Exec `459919601a89100a26c60eda27c37bd8` exited 0: **29/29 tests**, including the existing 19 TestKit tests, and offline manifest listing passed. The new tests cover the real Exec response shape, batch/JUnit, interrupted journal and guarded cleanup. Failure-triggered cleanup is verified in replay, not newly fault-injected on the installed controller.
+
+### Installed Python native evidence
+
+An independent nested controller was created under L0 solely for this acceptance. Outer Box `d38ef8e2-e882-4428-9b70-a6f2d724488c`, original Create `b93a50e88500806a639f315bebb58c70`. Verified published RC21 binary and installer SHA-256 against the release assets; signed Incus package source and exact reviewed native bootstrap/install plans. Incus 7.7 bootstrap `9c2ba8f7e3bfd56c2257d9f5823aa53c` and installation `634979f32d54beb8231faabd094638b9` exited 0; service active, anonymous MCP HTTP 401. No existing controller, credential or parent host configuration was changed. A dedicated short-lived credential was issued privately inside the new lab and revoked after testing.
+
+Actual Python client connected to the installed loopback MCP service, discovered 37 tools, created and readied inner Box `79602ef0-b8a6-4827-bbb8-0ccffaeddeec` (Create `51a5f54d724cb90881d80718710f54e0`, Ready `e472fbca055e27b05327e2c87045afd6`). Native batch Exec `219dc42c562a7a5b305bff8d81d8772c` exited 0. See [complete sanitized case reports and exact receipts](../verification/evidence/RC21_MCP_SUITE_P12_NATIVE_PYTHON.json).
+
+| Case | Steps | Declarative assertions | Observed |
+| --- | --- | --- | --- |
+| File/Artifact roundtrip | 8/8 | 12/12 | PASS including exclusive-target negative and Artifact deletion |
+| Exec/idempotency | 5/5 | 20/20 | PASS including separate typed admission-error check |
+| Combined batch | 13/13 | 32/32 plus typed error | PASS, 13/13 selected coverage labels, 31 scenario tool calls, 4.904 s |
+
+Read-only live journal observation matched all six distinct original operation IDs and their work refs; the expected failed transfer stayed FAILED, the original Exec had guest exit 7, and duplicate Exec returned its original receipt. The batch produced per-case JSON, journals and JUnit; these 13 labels are not 37-tool product coverage.
+
+Inner Stop `2112cf13bc57688f2bdcfab7a8e270bc` and Delete `5befb43032fc4c5ff7a45e22a461f841` succeeded. Independent all-project native instance inventory was empty. The exact created Artifact deletion succeeded and the report has no remaining tracked Artifact. The test credential was revoked. Third-party jsonschema 4.10.3 checked both schemas, both scenario files and both actual case reports in Exec `8cde6f80ec05838b3c2ae2cd981c8479`, exit 0. Outer L0 Stop `dfa1d0dca35551baaa0259ab5ccbe81f` and Delete `7c7d9b447984b2e8c3ccec5d08cdf289`, L1 regression Stop `c1f41aee3425cf6de54173b366ff0bd0` and Delete `728dc176b4663cf897b05cf8f4284158` all SUCCEEDED. Final host_status L0 owned=18, L1 test2 owned=0, both pending_creates=0 and bounded attention samples empty. Historical retained identities are expected.
+
+### Status
+
+P1 data contract and P2 core runner now have working Agent and installed Python parity for the first two cases; the previously missing installed Python evidence and external scenario/report schema validation are complete. P3 expansion can proceed. The optional batch runner does not yet validate every resolved argument against every advertised live inputSchema, automatically resume arbitrary interrupted mutations, or schedule general multi-resource cleanup; it provides safe read-only recovery coordinates and one explicitly guarded Artifact cleanup path. These remain incremental enhancements, not prerequisites for adding cases. No full CI or release certification was performed in this increment.
