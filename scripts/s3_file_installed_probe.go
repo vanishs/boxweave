@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/vanishs/boxweave/scripts/filelinkprobe"
 )
 
 type fileBearerTransport struct{ token string }
@@ -805,6 +806,23 @@ func main() {
 	need(bytes.Equal(fileBytes(ctx, peer, uuid, base+"/victim"), bytesRead),
 		"authorized Viewer read did not return original Guest bytes")
 	fmt.Println("S3_INSTALLED_FILE_LIST_PAGINATION_ADMIN_PEER_READ=PASS")
+	// The historical pinned 25-tool build predates the opt-in contract.
+	if os.Getenv("BW_S5B1_EXACT_TOOLS") != "true" {
+		root := base + "/resource-optin"
+		_, code, _, _ := s3GuestExec(ctx, admin, uuid, "s3-file-resource-optin-fixture-once", "set -eu; mkdir -p "+root+"/sub; printf 'needle alpha\nother\n' > "+root+"/probe.txt; printf 'needle beta\n' > "+root+"/sub/second.txt")
+		need(code == 0, "ResourceLink fixture failed")
+		oldClient := mcp.NewClient(&mcp.Implementation{Name: "s3-file-resource-legacy-protocol", Version: "1"}, nil)
+		old, err := oldClient.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: requiredEnv("BW_S3_MCP_URL"), HTTPClient: &http.Client{Transport: fileBearerTransport{token: token(requiredEnv("BW_S3_ADMIN_TOKEN_FILE"))}}, DisableStandaloneSSE: true, MaxRetries: -1}, &mcp.ClientSessionOptions{ProtocolVersion: "2025-03-26"})
+		if err != nil {
+			panic(err)
+		}
+		err = filelinkprobe.Check(ctx, admin, old, uuid, root)
+		old.Close()
+		if err != nil {
+			panic(err)
+		}
+	}
+
 	hugeFixture := "mkdir -p /root/s3-file-phase2/many; " +
 		"i=0; while [ \"$i\" -lt 6000 ]; do " +
 		": > /root/s3-file-phase2/many/entry-$i; i=$((i+1)); done"

@@ -227,7 +227,7 @@ func (s *Service) readFileWorkflow(ctx context.Context, req *mcp.CallToolRequest
 	if err = q.verify(verifyCtx); err != nil {
 		return nil, nil, err
 	}
-	return workflowReply(verifyCtx, s, req, p, out, fileReadResourceLinks(in.IncludeResourceLinks, links))
+	return workflowReply(verifyCtx, s, req, p, out, requestedFileResourceLinks(in.IncludeResourceLinks, links))
 }
 
 // previewReadPage requires one complete observation; no partially read file

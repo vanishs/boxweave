@@ -253,6 +253,13 @@ func atomicWrite(path string, data []byte, mode os.FileMode) error {
 // host-specific preflight. It does NOT enable/restart systemd or modify Incus.
 // A different existing install must use a separately approved upgrade path.
 func Stage(p Plan, approve bool) (Manifest, error) {
+	return stageWithControllerUnit(p, approve, atomicWrite)
+}
+
+func stageWithControllerUnit(p Plan, approve bool, writeUnit func(string, []byte, os.FileMode) error) (Manifest, error) {
+	return stageWithWriters(p, approve, writeUnit, atomicWrite)
+}
+func stageWithWriters(p Plan, approve bool, writeUnit, writeManifestFile func(string, []byte, os.FileMode) error, beforeLocal ...func() error) (Manifest, error) {
 	if !approve || os.Geteuid() != 0 {
 		return Manifest{}, errors.New("local root approval required")
 	}
@@ -292,10 +299,11 @@ func Stage(p Plan, approve bool) (Manifest, error) {
 	if h != p.ExpectedDigest {
 		return Manifest{}, errors.New("source digest differs from operator reviewed digest")
 	}
-	build, err := verifiedSourceBuild(p, p.SourceBinary)
+	candidate, err := forwardCandidate(p)
 	if err != nil {
 		return Manifest{}, err
 	}
+	build := candidate.Build
 	for _, path := range []string{p.UnitPath, p.BinaryPath, p.StateDir} {
 		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 			return Manifest{}, fmt.Errorf("fresh install requires absent target: %s", path)
@@ -306,10 +314,25 @@ func Stage(p Plan, approve bool) (Manifest, error) {
 			return Manifest{}, err
 		}
 	}
-	if err = scopedFreshPrepare(p); err != nil {
+	digestUnit := sha256.Sum256([]byte(unit(p)))
+	m := Manifest{Schema: manifestSchema, Version: build.Version, BuildCommit: build.Commit, BinarySHA256: h, UnitSHA256: hex.EncodeToString(digestUnit[:]), BinaryPath: p.BinaryPath, StateDir: p.StateDir, ServiceUser: p.User, Project: p.Project, Socket: p.Socket, RestartRequired: true}
+	m.ScopedPeerMode = nativePeerFreshMode
+	if build.ForwardBaseline == ForwardBaseline && build.StateSchema == ForwardStateSchema {
+		m.ForwardBaseline = ForwardBaseline
+	}
+	src, _, err := diagnosticReadFile(p.SourceBinary, 0, false, 128<<20)
+	if err != nil || diagnosticHash(src) != h {
+		return Manifest{}, errors.New("approved source bytes changed or unverified")
+	}
+	if err = scopedFreshPrepare(p, m, build); err != nil {
 		return Manifest{}, err
 	}
 	fmt.Fprintln(os.Stderr, "Fresh install: external Forward policy defaults to all; explicit external binds may expose public interfaces. Default bind is loopback; native Project authorization is unchanged.")
+	if len(beforeLocal) == 1 {
+		if err = beforeLocal[0](); err != nil {
+			return m, err
+		}
+	}
 	if err = os.MkdirAll(p.StateDir, 0700); err != nil {
 		return Manifest{}, err
 	}
@@ -319,18 +342,8 @@ func Stage(p Plan, approve bool) (Manifest, error) {
 	if err = os.Chown(p.StateDir, uid, gid); err != nil {
 		return Manifest{}, err
 	}
-	src, err := os.ReadFile(p.SourceBinary)
-	if err != nil {
-		return Manifest{}, err
-	}
 	if err = atomicWrite(p.BinaryPath, src, 0755); err != nil {
 		return Manifest{}, err
-	}
-	digestUnit := sha256.Sum256([]byte(unit(p)))
-	m := Manifest{Schema: manifestSchema, Version: build.Version, BuildCommit: build.Commit, BinarySHA256: h, UnitSHA256: hex.EncodeToString(digestUnit[:]), BinaryPath: p.BinaryPath, StateDir: p.StateDir, ServiceUser: p.User, Project: p.Project, Socket: p.Socket, RestartRequired: true}
-	m.ScopedPeerMode = nativePeerFreshMode
-	if build.ForwardBaseline == ForwardBaseline && build.StateSchema == ForwardStateSchema {
-		m.ForwardBaseline = ForwardBaseline
 	}
 	if err = scopedStageUnits(); err != nil {
 		return m, err
@@ -339,13 +352,13 @@ func Stage(p Plan, approve bool) (Manifest, error) {
 	if err != nil {
 		return m, err
 	}
-	if err = atomicWrite(manifestPath(p), b, 0600); err != nil {
+	if err = writeManifestFile(manifestPath(p), b, 0600); err != nil {
 		return m, err
 	}
 	if err = os.Chown(manifestPath(p), uid, gid); err != nil {
 		return m, err
 	}
-	if err = atomicWrite(p.UnitPath, []byte(unit(p)), 0644); err != nil {
+	if err = writeUnit(p.UnitPath, []byte(unit(p)), 0644); err != nil {
 		return m, err
 	}
 	// systemctl daemon-reload/enable/start and effective native verification are

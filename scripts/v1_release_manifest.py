@@ -14,6 +14,9 @@ import struct
 TAG = re.compile(r"^v1\.[0-9]+\.[0-9]+(?:-rc\.[1-9][0-9]*)?$")
 SHA = re.compile(r"^[0-9a-f]{40}$")
 MACHINES = {"amd64": 62, "arm64": 183}
+# Script assets include the complete self-contained Python uninstaller.
+# Their bounded size is independent of JSON/checksum metadata.
+MAX_SCRIPT_ASSET_BYTES = 1024 * 1024
 
 
 def sha256(data):
@@ -68,6 +71,9 @@ def assemble(directory, tag, source, installer):
     files["install.sh"] = installer.read_bytes()
     core = Path(__file__).resolve().parent / "uninstall_core.py"
     files["uninstall.sh"] = package_uninstaller(core.read_bytes())
+    for name in ("install.sh", "uninstall.sh"):
+        if not 0 < len(files[name]) <= MAX_SCRIPT_ASSET_BYTES:
+            raise ValueError("invalid script asset size: " + name)
     go_mod = Path("go.mod").read_text(encoding="utf-8")
     def pinned(expression):
         match = re.search(expression, go_mod, re.MULTILINE)

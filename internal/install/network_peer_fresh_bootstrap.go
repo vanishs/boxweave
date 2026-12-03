@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"os"
 )
 
 // Fixed sequence for a future trusted fresh installer under its setup lock.
@@ -15,6 +16,7 @@ func nativePeerFreshBootstrapOnce(ctx context.Context, dir string, uid uint32, h
 	absent func(context.Context, NativePeerGuardPlan) error,
 	install func(context.Context, NativePeerGuardPlan) error,
 	witness func(context.Context, NativePeerGuardPlan) error,
+	bind ...func(*os.File, nativePeerFreshJournalRecord) error,
 ) (nativePeerFreshJournalRecord, error) {
 	var zero nativePeerFreshJournalRecord
 	if !nativePeerGuardSHA256Valid(hostSHA) || absent == nil || install == nil || witness == nil {
@@ -38,6 +40,14 @@ func nativePeerFreshBootstrapOnce(ctx context.Context, dir string, uid uint32, h
 	defer d.Close()
 	intent := nativePeerFreshJournalRecord{Schema: 1, Mode: nativePeerFreshMode, HostSHA256: hostSHA,
 		Project: before.Project, Bridge: before.Bridge, NativeSHA256: before.NativeSHA256, GuardSHA256: before.Guard.DigestSHA256, IPv4CIDR: before.IPv4CIDR, IPv6CIDR: before.IPv6CIDR, Status: "DISPATCH_UNKNOWN"}
+	if len(bind) > 1 {
+		return zero, errors.New("multiple install intent bindings")
+	}
+	if len(bind) == 1 {
+		if err = bind[0](d, intent); err != nil {
+			return zero, err
+		}
+	}
 	if err = nativePeerFreshJournalWrite(d, intent); err != nil {
 		return zero, err
 	}

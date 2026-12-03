@@ -96,7 +96,7 @@ func scopedFreshEffectiveAbsent() error {
 	}
 	return nil
 }
-func scopedFreshPrepare(p Plan) error {
+func scopedFreshPrepare(p Plan, m Manifest, build BuildIdentity) error {
 	if p.RetirementTarget != nil || p.User != "boxweave" || !nativePeerGuardSHA256Valid(p.ScopedFreshReviewSHA) {
 		return errors.New("scoped fresh requires exact reviewed dedicated installation")
 	}
@@ -109,7 +109,9 @@ func scopedFreshPrepare(p Plan) error {
 	if r.Project != p.Project || r.ReviewSHA256 != p.ScopedFreshReviewSHA {
 		return errors.New("scoped fresh reviewed scope changed")
 	}
-	if _, err = nativePeerFreshGuardApply(ctx, r.ReviewSHA256, true); err != nil {
+	if _, err = nativePeerFreshGuardApply(ctx, r.ReviewSHA256, true, func(d *os.File, origin nativePeerFreshJournalRecord) error {
+		return writeFreshStageIntent(d, origin, r, m, build)
+	}); err != nil {
 		return err
 	}
 	return nativePeerFreshQuarantineSetup(ctx)

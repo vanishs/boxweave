@@ -38,7 +38,7 @@ var cliCommands = map[string]cliCommand{
 	"install-protection-apply":             {"wrapper", installIdentityFlags + " protection-review-sha256 approve-local"},
 	"upgrade-plan":                         {"wrapper", installIdentityFlags + " source-binary expect-sha256"},
 	"upgrade-apply":                        {"wrapper", installIdentityFlags + " source-binary expect-sha256 upgrade-review-sha256 approve-local"},
-	"upgrade-resume":                       {"wrapper", installIdentityFlags + " upgrade-review-sha256 approve-local"},
+	"upgrade-resume":                       {"wrapper", installIdentityFlags + " source-binary expect-sha256 upgrade-review-sha256 approve-local"},
 	"upgrade-status":                       {"wrapper", installIdentityFlags},
 	"upgrade-cancel-before-activation":     {"wrapper", installIdentityFlags + " upgrade-review-sha256 approve-local"},
 	"native-plan":                          {"dependency", "incus-package-version"},
@@ -94,6 +94,7 @@ func commandFlagSet(all *flag.FlagSet, spec cliCommand) *flag.FlagSet {
 	if all.Name() == "recover" {
 		f.Usage = func() {
 			fmt.Fprintln(f.Output(), "Reviewed recovery: recover --plan|--apply|--guided --help")
+			fmt.Fprintln(f.Output(), "Interrupted fresh Stage: recover --install-stage --plan|--apply|--guided --help")
 			fmt.Fprintln(f.Output(), "Project policy repair: recover --project-repair --plan|--apply|--guided --help")
 			fmt.Fprintln(f.Output(), "Abandon UNKNOWN Create: recover --discard-create --plan|--apply|--guided --help")
 			fmt.Fprintln(f.Output(), "Specialized local Exec log review flags:")
