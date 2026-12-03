@@ -1,6 +1,6 @@
 name: v1 release orchestration (candidate preparation and acceptance)
 
-# P4 will connect publication only after exact candidate acceptance.
+# Publication requires exact candidate acceptance and separately reviewed approval.
 # The protected preparation job must stay disabled until P0.2 isolated
 # authorization, event attribution, cancellation and merge proof is recorded.
 on:
@@ -200,6 +200,8 @@ jobs:
 
   candidate-recover:
     name: verify-original-prepared-candidate
+    outputs:
+      seal_sha256: ${{ steps.seal.outputs.sha256 }}
     needs: [prepare, candidate-package]
     if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.state == 'SOURCE_READY' && (needs.candidate-package.result == 'success' || (needs.candidate-package.result == 'skipped' && needs.prepare.outputs.build_new == 'false'))
     runs-on: ubuntu-24.04
@@ -213,12 +215,14 @@ jobs:
           ref: ${{ needs.prepare.outputs.source }}
           persist-credentials: false
       - name: Verify original package and both architecture producer archives
+        id: seal
         env:
           GH_TOKEN: ${{ github.token }}
           BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
         run: |
           set -eu
           python3 scripts/release_artifact_fetch.py --prepared --directory release-assets --seal "$RUNNER_TEMP/prepared-seal.json"
+          echo "sha256=$(PYTHONPATH=scripts python3 -c 'import json,sys;from release_version_plan import fingerprint;print(fingerprint(json.load(open(sys.argv[1]))))' "$RUNNER_TEMP/prepared-seal.json")" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: prepared-candidate-seal-${{ github.run_id }}-${{ github.run_attempt }}
@@ -226,10 +230,39 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  candidate-bind:
+    name: persist-original-candidate-seal
+    needs: [prepare, candidate-recover]
+    if: needs.candidate-recover.result == 'success' && vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: boxweave-release-preparation
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Mint scoped journal credential
+        id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.BOXWEAVE_RELEASE_APP_ID }}
+          private-key: ${{ secrets.BOXWEAVE_RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+      - name: Bind exact verified seal digest to original journal
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
+          BW_CANDIDATE_SEAL_SHA256: ${{ needs.candidate-recover.outputs.seal_sha256 }}
+          BOXWEAVE_RELEASE_PREPARATION_ENABLED: ${{ vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED }}
+        run: python3 scripts/release_seal_journal.py
+
   prepared-n2:
     name: prepared-native-n2-${{ matrix.mode }}
-    needs: [prepare, candidate-recover]
-    if: needs.candidate-recover.result == 'success'
+    needs: [prepare, candidate-recover, candidate-bind]
+    if: needs.candidate-bind.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     permissions:
@@ -263,6 +296,7 @@ jobs:
       N2_EVIDENCE_LANE: ${{ matrix.mode }}
       N2_EXACT_HEAD: ${{ needs.prepare.outputs.source }}
       BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
+      BW_CANDIDATE_SEAL_SHA256: ${{ needs.candidate-recover.outputs.seal_sha256 }}
       BW_RELEASE_ASSETS: ${{ runner.temp }}/original-release-assets
       BW_RELEASE_SEAL: ${{ runner.temp }}/original-release-seal.json
     steps:
@@ -305,8 +339,8 @@ jobs:
 
   prepared-s25:
     name: prepared-native-s25
-    needs: [prepare, candidate-recover]
-    if: needs.candidate-recover.result == 'success'
+    needs: [prepare, candidate-recover, candidate-bind]
+    if: needs.candidate-bind.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
@@ -317,6 +351,7 @@ jobs:
       P1B_S25_SCOPED: '1'
       P1B_S25_EXACT_HEAD: ${{ needs.prepare.outputs.source }}
       BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
+      BW_CANDIDATE_SEAL_SHA256: ${{ needs.candidate-recover.outputs.seal_sha256 }}
       BW_RELEASE_ASSETS: ${{ runner.temp }}/original-release-assets
       BW_RELEASE_SEAL: ${{ runner.temp }}/original-release-seal.json
     steps:
@@ -367,6 +402,7 @@ jobs:
       checks: read
     env:
       BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
+      BW_CANDIDATE_SEAL_SHA256: ${{ needs.candidate-recover.outputs.seal_sha256 }}
     steps:
       - uses: actions/checkout@v4
         with:

@@ -120,6 +120,8 @@ def main():
     import tempfile
     with tempfile.TemporaryDirectory(prefix="boxweave-final-candidate-") as tmp:
         seal=fetch.acquire_prepared(api,claim,Path.cwd(),Path(tmp)/"candidate")
+        from release_seal_journal import verify
+        verify(seal,os.environ["BW_CANDIDATE_SEAL_SHA256"])
         crosswalk=native.collect(api,claim,seal,int(os.environ["GITHUB_RUN_ID"]),
                                  int(os.environ["GITHUB_RUN_ATTEMPT"]),os.environ["GITHUB_SHA"])
         checks=fetch.rows(api.get("commits/"+claim["source"]+"/check-runs?filter=all&per_page=100"),"check_runs")

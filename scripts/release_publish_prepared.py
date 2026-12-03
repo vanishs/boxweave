@@ -108,6 +108,8 @@ def run(store,publisher,actions,row,root,env,approval):
                 policy.require((run_id,attempt,dispatch)==(int(env["GITHUB_RUN_ID"]),int(env["GITHUB_RUN_ATTEMPT"]),env["GITHUB_SHA"]),
                                "approval must refer to this original acceptance")
             report=exact_report(actions,claim,root,directory,run_id,attempt,dispatch)
+            from release_seal_journal import verify
+            verify(report["candidate"],row.get("candidate_seal_sha256"))
             policy.require(approval and approval["acceptance_sha256"]==policy.fingerprint(report)
                            and approval["intent_id"]==row["intent_id"]
                            and approval["plan_sha256"]==row["plan_sha256"],

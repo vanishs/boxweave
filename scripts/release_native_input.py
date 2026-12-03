@@ -44,6 +44,8 @@ def stage(directory, seal_path, root, tag, source, destination):
     if "build_claim" in seal:
         from release_build_claim import validate
         from release_plan import load_json
+        from release_seal_journal import verify
+        verify(seal,os.environ.get("BW_CANDIDATE_SEAL_SHA256"))
         claim=validate(seal["build_claim"])
         policy.require(claim==validate(load_json(os.environ.get("BW_BUILD_CLAIM","")))
                        and claim["source"]==source and claim["tag"]==tag

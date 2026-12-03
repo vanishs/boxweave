@@ -259,6 +259,9 @@ def main():
                 seal=acquire_arch(api,claim,a.arch,a.directory)
             else:
                 seal=acquire_prepared(api,claim,a.root,a.directory)
+                if os.environ.get("BW_CANDIDATE_SEAL_SHA256"):
+                    from release_seal_journal import verify
+                    verify(seal,os.environ["BW_CANDIDATE_SEAL_SHA256"])
         else:
             policy.require(a.source and a.tag and not a.arch,"explicit legacy RC source and tag required")
             seal=acquire_rc(api,a.source,a.tag,a.root,a.directory,a.run_id,a.wait_seconds)
