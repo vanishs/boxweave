@@ -10,7 +10,7 @@ import re
 import time
 from pathlib import Path
 
-from mcp_testkit import FINAL_STATES, MCPError, MCPToolError
+from mcp_testkit import FINAL_STATES, MCPError, MCPToolError, MCPUnsafeMutation
 
 NAME = re.compile(r"[a-zA-Z_][a-zA-Z0-9_]*")
 ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}")
@@ -205,6 +205,8 @@ class Journal:
 
 def summary_receipt(value):
     op = value.get("operation", value)
+    if not isinstance(op, dict):
+        raise ValueError("invalid operation envelope")
     out = {}
     for key in ("operation_id", "native_operation_id", "tracking_id", "box_id",
                 "box_uuid", "artifact_id", "volume_id", "image_id", "snapshot_id",
@@ -257,6 +259,8 @@ def run(suite, client, *, inputs, run_id, journal, evidence_kind="LOOPBACK_MCP",
         try:
             args = resolve(step["args"], env)
             key = args.get("idempotency_key")
+            if "wait" in step and key is None:
+                raise ValueError("asynchronous mutation requires a key")
             if key is not None:
                 if not isinstance(key, str) or not key.startswith(run_id + "-") or not 16 <= len(key.encode()) <= 128:
                     raise ValueError("mutation key must derive from run_id")
@@ -274,6 +278,8 @@ def run(suite, client, *, inputs, run_id, journal, evidence_kind="LOOPBACK_MCP",
                 value = client.call(step["tool"], args).structured
             except MCPToolError as exc:
                 diagnostic = exc.diagnostic
+                record["diagnostic"] = {k: diagnostic[k] for k in ("code", "category", "admission")
+                                        if isinstance(diagnostic.get(k), str) and re.fullmatch(r"[A-Z_]{1,80}", diagnostic[k])}
                 wanted = step.get("expect_error")
                 if wanted and all(diagnostic.get(k) == v for k, v in wanted.items()):
                     value = diagnostic
@@ -284,7 +290,7 @@ def run(suite, client, *, inputs, run_id, journal, evidence_kind="LOOPBACK_MCP",
                 if "expect_error" in step:
                     record["receipt"] = summary_receipt(value)
                     journal.append({"event": "receipt", "step": step["id"], **record["receipt"]})
-                    record["verdict"] = "FAIL"
+                    record["verdict"] = "BLOCKED_UNSETTLED" if value.get("operation_id") and value.get("state") not in TERMINAL else "FAIL"
                     raise ValueError("expected typed error, got result")
             record["receipt"] = summary_receipt(value)
             journal.append({"event": "receipt", "step": step["id"], **record["receipt"]})
@@ -336,7 +342,7 @@ def run(suite, client, *, inputs, run_id, journal, evidence_kind="LOOPBACK_MCP",
                     record["coverage"] = step.get("coverage", [])
         except (MCPError, ValueError, KeyError, TypeError) as exc:
             if record["verdict"] == "PASS":
-                record["verdict"] = "BLOCKED_UNCERTAIN" if dispatched else "FAIL"
+                record["verdict"] = "BLOCKED_UNCERTAIN" if dispatched and not isinstance(exc, MCPUnsafeMutation) else "FAIL"
             record["error_type"] = type(exc).__name__
         if record["verdict"] != "PASS":
             blocked = True
