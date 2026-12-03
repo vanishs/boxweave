@@ -221,3 +221,36 @@ These are development targets, not PASS claims. The actual 37-tool baseline rema
 CI should reuse build/install and existing native fixture jobs where feasible. First measure cost and identify redundant historical tests; avoid imposing a second full suite on every change. Profiles can select scenarios by tags with appropriate fixture dependencies. Partial and exploratory runs remain valid, with skipped cases reported accurately. Current CI and release policy remain unchanged; no new mandatory CI or release gate is authorized by this plan. Full CI is not needed merely to record research. Report actual timings and count of tool calls/native operations to evaluate efficiency, not an unmeasured speed claim.
 
 Final target: one maintained suite, Agent and Python executors, CI invoking Python, uniform results, repeatable baseline and capability-level coverage. The next agent can start with P1 and P2 in a small usable increment, combine or reorder subsequent work as appropriate, and continue independent tasks when a particular case is blocked. The user authorized research followed by a plan; this commit does not implement the production runner, change CI or mark outstanding release-specialty work completed.
+
+## 7. P1/P2 first working increment (2026-12-02)
+
+Implemented the first optional vertical slice on PR #215. No product tools, CI gates or service configuration were changed.
+
+- `scripts/mcp_suite.py`: dependency-free scenario validation, JSON Pointer, typed nonrecursive substitution, exact assertions, bounded original-operation polling, explicit typed negative outcomes, coverage labels, append-only private journal and sanitized result report.
+- `scripts/mcp_lab.py`: offline `validate` and loopback `run` commands. Existing inspect/smoke/call/recover remain available; mutations retain the existing explicit disposable-fixture opt-in.
+- `scripts/mcp_testkit.py`: expanded mutation classification, mode-aware recovery protection, verified typed IDEMPOTENCY_CONFLICT and FILE_TEXT_INVALID diagnostics; existing busy/UNKNOWN validation preserved.
+- `tests/mcp/`: versioned manifest, structural scenario/report schemas, two portable scenario files. See [usage](../../tests/mcp/README.md).
+
+### Evidence
+
+RC21 (32bb92b5460313d53e1288cf03b59c53355af745), L1 test2, Incus 7.7/dir. Disposable Box `19ce2ff7-daae-442e-b83d-31abdc93aa28`, Create `40f27612b7164cec36bc40b527932850` SUCCEEDED. Code and fixtures copied into the owned guest. Python regression (no extra packages) used real historical MCP response replay over local HTTP, not the live controller. Initial new tests and both CLI validations: Exec `2fe279464f4f2f8ee8a5ad46bef9d1fd`, guest exit 0. Final new and old TestKit regression, including actual CLI run/report and journal reuse refusal: Exec `6c033a709d86db678c115d5ed61ebe75`, guest exit 0, 24/24 tests (5 new test methods, 19 existing), 3.375 s. Replay variants: normal, bad hash, UNKNOWN, wrong original, lost response, typed BUSY; no automatic replay. JSON Schema third-party validator was unavailable in the guest; built-in structural/semantic validator and both scenarios passed. External schema validation remains unverified.
+
+Agent executed the same portable scenario definitions directly through the actual connected L1 MCP (not Python transport):
+
+| Scenario / step | Original / evidence | Verdict |
+| --- | --- | --- |
+| Exec nonzero | 064bfc206d3260aa4a9a1091ec51635e; SUCCEEDED, guest exit 7 | PASS |
+| Exact duplicate | same original, duplicate=true | PASS |
+| Conflict | same key/different argv; IDEMPOTENCY_CONFLICT / CALLER_INPUT / NOT_ADMITTED | PASS |
+| Both streams first/last | independent offsets 4 and 9, stdout p0-stdout, stderr p0-stderr, exit 7 | PASS |
+| File create/read | 0d3721f6225fe6ce10a5d177fb1daf43; marker and whole file | PASS |
+| Artifact seal/detail | eff857e67821825dff7ceddf0881d4f0; SEALED, digest d7b027c79107e60c11c98239ec4f21f0bb752f09fcfcf6086227d7b753a311c8 | PASS |
+| Transfer/read | 587216370abd8d822fc0383d515ab884; same marker/digest | PASS |
+| Exclusive target | 149b1ee8e5ac3f81e35f1f7d9219f292; FAILED / SFTP_EXCLUSIVE_TARGET_EXISTS | PASS (expected negative) |
+| Artifact delete | 1d335e5d2c039d3b380bf7db09096ea8 SUCCEEDED | PASS |
+
+Total 13/13 scenario steps, 32/32 declarative assertions plus typed admission-error check; native Agent evidence is distinct from Python replay. Work refs `pr215-p12-agent-exec-1202` and `pr215-p12-agent-files-1202`. Stop `4e7636d2291a7e952477afe3c1adc1fb` and Delete `7703667c31a2b4d93d43e0920253e9bd` SUCCEEDED. Final L1 status owned=0, pending_creates=0, attention sample empty; retained identities increased from 1 to 2 as expected. No independent full native inventory was taken.
+
+### Status and next useful work
+
+P1 first data contract and P2 first runner increment are implemented and verified within the evidence above, not final P2 or release signoff. Remaining: Python live installed endpoint parity (exact authorized loopback endpoint and a dedicated credential required; no credentials were retrieved or existing controller modified); broader advertised argument-schema checks; optional safe cleanup/dependency handling, busy re-observation/resume, JUnit and selectable multi-scenario execution. Current runner stops remaining dependent steps on any failure or uncertain outcome, records exact known receipt/intent coordinates, and leaves cleanup/recovery to an authorized operator if the explicit cleanup step cannot execute. It does not automatically resume/retry. The journal saves hashes of resolved input/argument values, not arbitrary raw values; keep the original synthetic scenario and fixture inputs separately. No new mandatory test or workflow gate. P3 cases can be developed in parallel with these improvements.
