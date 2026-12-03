@@ -17,7 +17,7 @@ from xml.etree import ElementTree as ET
 
 from mcp_suite import read_json
 from mcp_suite_batch import exclusive_json, run_many
-from mcp_suite_profiles import LIVE, cases_for
+from mcp_suite_profiles import LIVE, READONLY_CASES, cases_for
 from mcp_testkit import LoopbackMCP, MCPError, token_receipt_id
 from n2_installed_lifecycle import token
 
@@ -220,7 +220,7 @@ def main(argv=None):
         candidate = path.parent / "candidate-a"
         binary = hashlib.sha256(candidate.read_bytes()).hexdigest()
         cases = cases_for(args.profile, case_ids=args.case, tags=args.tag)
-        mutate = any(c["id"] != "project-review-clean" for c in cases)
+        mutate = any(c["id"] not in READONLY_CASES for c in cases)
 
         def native_empty():
             value = subprocess.run(["sudo", "-n", "incus", "list", "--all-projects", "-c", "n", "-f", "csv"],

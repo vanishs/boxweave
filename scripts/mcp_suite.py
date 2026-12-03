@@ -371,7 +371,9 @@ def run(suite, client, *, inputs, run_id, journal, evidence_kind="LOOPBACK_MCP",
                 deadline = time.monotonic() + step["wait"]["timeout_seconds"]
                 while True:
                     calls += 1
-                    value = client.call("operation_get", {"operation_id": oid}).structured
+                    remaining = max(0, deadline - time.monotonic())
+                    wait_ms = min(2000, int(remaining * 1000))
+                    value = client.call("operation_get", {"operation_id": oid, "wait_ms": wait_ms}).structured
                     op = value.get("operation", {})
                     if op.get("operation_id") != oid:
                         raise ValueError("original operation mismatch")
@@ -390,8 +392,8 @@ def run(suite, client, *, inputs, run_id, journal, evidence_kind="LOOPBACK_MCP",
                                     created_artifacts.add(item["id"])
                             # Track normal ordered deletion as well as optional cleanup.
                             # Only an exact successful delete observation releases a known ID.
-                            if (step["tool"] == "artifact_apply" and args.get("action") == "delete"
-                                    and op.get("action") == "artifact_delete"
+                            if (step["tool"] == "artifact_apply" and args.get("action") in ("delete", "abort")
+                                    and op.get("action") == "artifact_" + args["action"]
                                     and args.get("artifact_id") in created_artifacts
                                     and any(isinstance(item, dict) and item.get("type") == "artifact"
                                             and item.get("role") == "affected"

@@ -16,7 +16,7 @@ import uuid
 
 from mcp_suite_batch import exclusive_json, inspect_journal
 from mcp_suite_ci import execute, write_index
-from mcp_suite_profiles import cases_for, plan
+from mcp_suite_profiles import READONLY_CASES, cases_for, plan
 from mcp_testkit import LoopbackMCP, MCPError, token_from_env, token_from_file
 
 ENDPOINT = "http://127.0.0.1:18650/mcp"
@@ -123,7 +123,7 @@ def run_local(args, cases, root):
              "selected_cases": [c["id"] for c in cases]}
     lease = None
     try:
-        mutate = any(c["id"] != "project-review-clean" for c in cases)
+        mutate = any(c["id"] not in READONLY_CASES for c in cases)
         if args.token_file:
             value = token_from_file(args.token_file)
             index["credential"] = "SUPPLIED_NOT_REVOKED"

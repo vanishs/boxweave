@@ -12,7 +12,8 @@ from mcp_suite_batch import run_many, select_cases
 from mcp_testkit import LoopbackMCP, MCPError, token_from_env, token_from_file
 
 ROOT = Path(__file__).resolve().parents[1] / "tests/mcp"
-MANIFESTS = ("v1.json", "p4.json", "p5-readonly.json")
+MANIFESTS = ("v1.json", "p4.json", "p5-readonly.json", "p7.json")
+READONLY_CASES = frozenset({"project-review-clean", "inventory-readonly"})
 LIVE = ("smoke", "affected", "full")
 PROFILES = ("contract", *LIVE, "specialist")
 
@@ -20,7 +21,7 @@ PROFILES = ("contract", *LIVE, "specialist")
 def cases_for(profile, *, case_ids=(), tags=()):
     if profile not in ("contract", *LIVE):
         raise ValueError("profile is not portable")
-    manifests = MANIFESTS[-1:] if profile == "smoke" else MANIFESTS
+    manifests = ("p5-readonly.json",) if profile == "smoke" else MANIFESTS
     cases = [case for name in manifests for case in select_cases(ROOT / name)]
     ids = [case["id"] for case in cases]
     if len(set(ids)) != len(ids):
@@ -85,7 +86,7 @@ def main(argv=None):
             if args.profile not in LIVE or not args.inputs or not args.output_dir:
                 raise ValueError("live profile requires inputs and new output directory")
             cases = cases_for(args.profile, case_ids=args.case, tags=args.tag)
-            mutate = any(c["id"] != "project-review-clean" for c in cases)
+            mutate = any(c["id"] not in READONLY_CASES for c in cases)
             if args.allow_mutations != mutate or args.ack_disposable != mutate:
                 raise ValueError("mutation flags must match selected case scope")
             inputs = read_json(args.inputs)
