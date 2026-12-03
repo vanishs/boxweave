@@ -53,7 +53,7 @@ Shared fixture setup uses the normal BoxWeave Create, readiness and exact return
 
 ## Reports and interruption
 
-The default run directory is printed at startup, mode 0700. Read index.json and junit.xml first; the top-level verdict includes temporary credential finalization. The suite subdirectory contains stage indexes, batch.json, per-case JSON/JSONL and JUnit. Setup/teardown are separate from planned product coverage. A missing index or an incomplete journal never proves success or absence of effects.
+The default run directory is printed at startup, mode 0700 and owned by the invoking account (root when explicitly run under sudo). Read index.json and junit.xml first; the top-level verdict includes temporary credential finalization. The suite subdirectory contains stage indexes, batch.json, per-case JSON/JSONL and JUnit. Setup/teardown are separate from planned product coverage. A missing index or an incomplete journal never proves success or absence of effects.
 
 ```sh
 python3 scripts/mcp_acceptance.py --inspect-run PATH_TO_RUN
@@ -62,4 +62,4 @@ python3 scripts/mcp_lab.py recover-journal PATH_TO_CASE_JSONL
 
 Inspect recorded originals, work_ref and uncertain steps, then use an authorized operator's ordinary recovery/inspection path to reconcile actual state. A revoked Actor may require the documented reviewed offline CLI recovery. Never resume by submitting the same uncertain operation under a new key. Do not remove existing resources or a disputed original. For exact procedures see [UNKNOWN recovery](../process/UNKNOWN_MANUAL_RECOVERY.md) and [Doctor/Recover](../process/DOCTOR_RECOVER.md).
 
-Exit 0 means executed PASS or an explicitly offline successful plan/inspection; 1 means executed non-PASS; 2 means invalid selection or pre-run failure; 130 means a recorded interruption. Inspect report scope, not just the exit code. No full portable run establishes all release requirements. Specialist evidence, public OAuth/SDK behavior, physical storage/quota and final exact-source release gates remain separate; see [acceptance](ACCEPTANCE.md) and [P6/P7 development record](../development/MCP_ACCEPTANCE_SUITE_RESEARCH_AND_PLAN.md).
+Exit 0 means executed PASS or an explicitly offline successful plan/inspection; 1 means executed non-PASS; 2 means invalid selection or failure before a run directory/report can be completed; 130 means a recorded interruption. Inspect report scope, not just the exit code. No full portable run establishes all release requirements. Specialist evidence, public OAuth/SDK behavior, physical storage/quota and final exact-source release gates remain separate; see [acceptance](ACCEPTANCE.md) and [P6/P7 development record](../development/MCP_ACCEPTANCE_SUITE_RESEARCH_AND_PLAN.md).
