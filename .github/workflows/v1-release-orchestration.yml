@@ -1,0 +1,62 @@
+name: v1 release orchestration (preparation only)
+
+# P2 preparation surface. P3/P4 must supply verified build/publish jobs and
+# P0.2 must prove the authorization adapter before enabling any remote mutation.
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "Release channel"
+        type: choice
+        options:
+          - stable
+          - rc
+        default: stable
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v1-release-orchestration
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: read-only-release-preparation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require current protected v1 source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = vanishs/boxweave
+          test "$GITHUB_REF" = refs/heads/v1
+          test "$GITHUB_REF_PROTECTED" = true
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/v1" --jq .object.sha)" = "$GITHUB_SHA"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Plan only; no publication authority
+        env:
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          set -eu
+          mkdir -p release-preparation
+          python3 scripts/release_plan.py --source "$GITHUB_SHA" --channel "$CHANNEL" --public-audit > release-preparation/plan.json
+          python3 -c 'import json; p=json.load(open("release-preparation/plan.json")); assert p["status"]=="audit_only"; print("PREPARATION_ONLY",p["advisory_status"])'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v1-release-preparation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: release-preparation/plan.json
+          if-no-files-found: error
+          retention-days: 30
