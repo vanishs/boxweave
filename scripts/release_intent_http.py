@@ -10,8 +10,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from release_plan import API, MAX_RESPONSE, NoRedirect, load_json
+from release_plan import MAX_RESPONSE, NoRedirect, load_json
 import release_version_plan as policy
+from release_repository import PRODUCTION, Repository
 
 SHA = r"[0-9a-f]{40}"
 KEY = r"[0-9a-f]{64}"
@@ -30,9 +31,12 @@ class RequestFailed(RuntimeError):
 
 
 class Transport:
-    def __init__(self, token):
+    def __init__(self, token, *, repository=PRODUCTION):
         policy.require(isinstance(token, str) and bool(token) and not any(c.isspace() for c in token),
                        "missing scoped GitHub credential")
+        policy.require(isinstance(repository,Repository),"invalid repository adapter")
+        self.repository=repository
+        self._write_verified=False
         self._token = token
         self._opener = urllib.request.build_opener(NoRedirect)
 
@@ -42,7 +46,9 @@ class Transport:
                    or (method == "PUT" and PUT.fullmatch(path))
                    or (method == "PATCH" and path == "git/refs/heads/release-intent-journal"))
         policy.require(allowed, "unsupported release preparation endpoint")
-        url = API + path if path else API.rstrip("/")
+        if method!="GET" and self.repository.isolated:
+            policy.require(self._write_verified,"isolated scoped write access not established")
+        url = self.repository.api + path if path else self.repository.api.rstrip("/")
         if query:
             url += "?" + urllib.parse.urlencode(query)
         raw = None if data is None else policy.json_bytes(data)
@@ -67,9 +73,8 @@ class Transport:
 
     def require_write_access(self):
         repo = self.get("")
-        policy.require(repo.get("full_name") == "vanishs/boxweave"
-                       and repo.get("permissions", {}).get("push") is True,
-                       "repository write access not established")
+        self.repository.verify(repo,write=True)
+        self._write_verified=True
 
     def pages(self, path, collection=None, **query):
         result = []

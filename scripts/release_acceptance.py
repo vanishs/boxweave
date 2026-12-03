@@ -112,6 +112,7 @@ def report(claim,seal,crosswalk,quality):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--output",type=Path,required=True)
+    p.add_argument("--review-packet",type=Path)
     a=p.parse_args()
     claim=claims.validate(load_json(os.environ["BW_BUILD_CLAIM"]))
     token=os.environ["GH_TOKEN"]
@@ -129,6 +130,10 @@ def main():
     Github(token).require_protected_head(claim["source"])
     with a.output.open("x",encoding="utf-8") as out:
         json.dump(result,out,sort_keys=True)
+    if a.review_packet:
+        from release_review_packet import packet
+        with a.review_packet.open("x",encoding="utf-8") as out:
+            json.dump(packet(result),out,sort_keys=True,indent=2)
     print("ACCEPTANCE_SHA256="+policy.fingerprint(result))
     print("CANDIDATE_CORE_ACCEPTANCE_PASS: 2 architecture producers, 30 native lanes, 72 mapped markers")
     summary=os.environ.get("GITHUB_STEP_SUMMARY")

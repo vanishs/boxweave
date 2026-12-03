@@ -65,6 +65,10 @@ class SQLiteStore:
                                     (row["intent_id"], tag)).fetchone()
             if match:
                 return intent.validate_intent(json.loads(match[0]))
+            retired=[intent.validate_intent(json.loads(r[0])) for r in self.db.execute(
+                "SELECT record FROM intents WHERE tag IS NULL")]
+            expected=sorted(r["intent_id"] for r in retired if r["state"]=="RETIRED" and r["plan"].get("tag")==tag)
+            policy.require(row["plan"].get("retired_predecessors",[])==expected,"retired reservation lineage missing")
             self.db.execute("INSERT INTO intents VALUES(?,?,?,?)",
                             (row["intent_id"], tag, row["revision"], policy.json_bytes(row)))
         return row
@@ -77,8 +81,8 @@ class SQLiteStore:
             old=self.get(key)
             policy.require(old is not None and old["revision"]==revision,"stale revision")
             intent.validate_successor(old,row)
-            result = self.db.execute("UPDATE intents SET revision=?, record=? WHERE id=? AND revision=?",
-                                     (row["revision"], policy.json_bytes(row), key, revision))
+            result = self.db.execute("UPDATE intents SET revision=?, record=?, tag=? WHERE id=? AND revision=?",
+                                     (row["revision"], policy.json_bytes(row), None if row["state"]=="RETIRED" else row["plan"].get("tag"), key, revision))
             policy.require(result.rowcount == 1, "stale revision")
 
 

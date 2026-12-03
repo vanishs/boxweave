@@ -63,6 +63,26 @@ class PreparationWorkflowTests(unittest.TestCase):
         self.assertNotIn("overwrite: true",downstream)
         self.assertIn("inputs.review_json", capture)
 
+    def test_diagnose_retire_and_publication_routes_exclusive(self):
+        root=Path(__file__).resolve().parent.parent
+        workflow=(root/".github/workflows/v1-release-orchestration.yml").read_text()
+        capture=workflow.split("\n  capture:\n",1)[1].split("\n  prepare:\n",1)[0]
+        publish=workflow.split("\n  publish-prepared:\n",1)[1].split("\n  closeout:\n",1)[0]
+        retire=workflow.split("\n  retire-intent:\n",1)[1].split("\n  diagnose-intent:\n",1)[0]
+        diagnose=workflow.split("\n  diagnose-intent:\n",1)[1]
+        for section in (capture,publish):
+            self.assertIn("inputs.diagnose_intent == ''",section)
+            self.assertIn("inputs.retire_intent == ''",section)
+        self.assertIn("inputs.diagnose_intent == ''",retire)
+        self.assertIn("inputs.retire_intent == ''",diagnose)
+        for section in (retire,diagnose):
+            self.assertIn("inputs.resume == ''",section)
+            self.assertIn("inputs.resume_publication == ''",section)
+        self.assertNotIn("secrets.",diagnose)
+        self.assertNotIn(": write",diagnose)
+        self.assertIn("BOXWEAVE_RELEASE_RETIREMENT_JSON",retire)
+        self.assertIn("release_diagnostics.py",diagnose)
+
     def test_native_lane_and_env_parity(self):
         root=Path(__file__).resolve().parent.parent
         new=(root/".github/workflows/v1-release-orchestration.yml").read_text()

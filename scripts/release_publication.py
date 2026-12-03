@@ -13,11 +13,13 @@ import release_candidate as candidate
 import release_intent as intents
 import release_notes
 import release_version_plan as policy
+from release_repository import PRODUCTION, require_plan
 
 STAGES=("TAG_PENDING","DRAFT_PENDING","UPLOAD_PENDING","VISIBILITY_PENDING","PUBLISHED")
 
 
 def checked_report(row, report):
+    require_plan(row["plan"],PRODUCTION)
     claim=row.get("candidate_build")
     policy.require(claim is not None and report.get("claim")==claim,"wrong accepted candidate")
     rebuilt=acceptance.report(claim,report["candidate"],report["native"],report["quality"])
@@ -58,6 +60,7 @@ def capsule(row, report, pull_requests, approval, latest):
 
 
 def validate_capsule(row):
+    require_plan(row["plan"],PRODUCTION)
     value=row["publication"]
     policy.require(value.get("format")==1 and value["intent_id"]==row["intent_id"]
                    and value["source"]==row["merged_source"] and value["tag"]==row["plan"]["tag"]

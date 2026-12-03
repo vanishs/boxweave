@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 
 import release_version_plan as policy
+from release_repository import PRODUCTION, Repository
 
 REPO = "vanishs/boxweave"
 
@@ -31,7 +32,11 @@ class GithubIntentAPI:
     All paths relative to the one repository. Errors propagate unchanged.
     """
 
-    def __init__(self, transport):
+    def __init__(self, transport, *, repository=PRODUCTION):
+        policy.require(isinstance(repository,Repository),"invalid repository adapter")
+        actual=getattr(transport,"repository",None)
+        policy.require(not isinstance(actual,Repository) or actual==repository,"transport repository mismatch")
+        self.repository=repository
         self.http = transport
 
     def protected_head(self):
@@ -118,7 +123,7 @@ class GithubIntentAPI:
 
     def read_pr(self, branch):
         branch_name(branch)
-        found = self.http.pages("pulls", state="all", head="vanishs:"+branch, base="v1")
+        found = self.http.pages("pulls", state="all", head=self.repository.name.split("/")[0]+":"+branch, base="v1")
         policy.require(len(found) <= 1, "ambiguous original version PR")
         if not found:
             return None
@@ -129,10 +134,10 @@ class GithubIntentAPI:
         key = branch.removeprefix("release-intent/")
         marker = "BoxWeave release intent: " + key
         policy.require(p.get("number") == number and p.get("body") == marker
-                       and head["repo"]["full_name"] == REPO and base["repo"]["full_name"] == REPO,
+                       and head["repo"]["full_name"] == self.repository.name and base["repo"]["full_name"] == self.repository.name,
                        "foreign version PR")
         return {"number": number, "head_ref": head["ref"], "head_sha": require_sha(head["sha"]),
-                "base_ref": base["ref"], "base_sha": require_sha(base["sha"]), "repository": REPO,
+                "base_ref": base["ref"], "base_sha": require_sha(base["sha"]), "repository": self.repository.name,
                 "intent_id": key, "state": p["state"], "merged": p["merged"],
                 "mergeable": p.get("mergeable"), "merge_state": p.get("mergeable_state"),
                 "merge_commit_sha": p.get("merge_commit_sha")}

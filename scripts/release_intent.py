@@ -10,15 +10,16 @@ import copy
 import hashlib
 
 import release_version_plan as policy
+from release_repository import PRODUCTION, Repository, require_plan
 
 FORMAT = 1
 STATES = ("PLANNED", "BRANCH_PENDING", "BRANCH_READY", "PR_PENDING", "PR_READY",
-          "MERGE_PENDING", "SOURCE_READY", "NO_RELEASE", "BLOCKED", "PUBLISHING", "PUBLISHED")
+          "MERGE_PENDING", "SOURCE_READY", "NO_RELEASE", "BLOCKED", "PUBLISHING", "PUBLISHED", "RETIRED")
 CHECK_APP = 15368
 # Journal events are append-only; identities cannot be redefined by facts.
 FACTS = {"branch_sha","pr_number","merged_source","reason","blocked_from",
          "candidate_build","candidate_seal_sha256","publication","publication_sha256",
-         "publication_stage","release_id","publication_receipt","closeout"}
+         "publication_stage","release_id","publication_receipt","closeout","retirement"}
 IMMUTABLE_FACTS = FACTS - {"reason","blocked_from","publication_stage","closeout"}
 EDGES = {
     "PLANNED":{"BRANCH_PENDING","SOURCE_READY","BLOCKED"},
@@ -32,7 +33,10 @@ EDGES = {
     "PUBLISHED":{"PUBLISHED"},
     "BLOCKED":{"PR_READY"},
     "NO_RELEASE":set(),
+    "RETIRED":set(),
 }
+for _state in ("PLANNED","BRANCH_PENDING","BRANCH_READY","PR_PENDING","PR_READY","MERGE_PENDING","SOURCE_READY","BLOCKED"):
+    EDGES[_state].add("RETIRED")
 PUBLICATION_STAGES = ("TAG_PENDING","DRAFT_PENDING","UPLOAD_PENDING","VISIBILITY_PENDING","PUBLISHED")
 
 
@@ -45,6 +49,10 @@ def new_intent(plan, *, run_id, actor):
                    "missing invocation identity")
     policy.require(plan.get("status") in ("proposed", "no_release")
                    and plan.get("inventory_scope") == "authenticated", "not an actionable plan")
+    if "repository_identity" in plan:
+        r=plan["repository_identity"]
+        policy.require(r==Repository(r["name"],r["id"],r["isolated"]).plan_identity(),
+                       "invalid plan repository identity")
     source = plan.get("candidate_source", "")
     policy.require(policy.SHA.fullmatch(source), "invalid source")
     intent = {"format": FORMAT, "run_id": run_id, "actor": actor,
@@ -97,6 +105,23 @@ def apply_event(record,state,facts):
     for key in IMMUTABLE_FACTS & facts.keys() & record.keys():
         policy.require(facts[key]==record[key],"immutable intent fact changed: "+key)
     updated={**record,**facts,"state":state,"revision":record["revision"]+1}
+    if state=="RETIRED":
+        r=facts.get("retirement",{})
+        policy.require(set(facts)=={"retirement"} and "publication" not in record
+                       and r.get("intent_id")==record["intent_id"]
+                       and r.get("prior_revision")==record["revision"]
+                       and r.get("tag")==record["plan"]["tag"]
+                       and r.get("no_tag_or_release") is True
+                       and r.get("original_run_settled") is True
+                       and r.get("original_pr_settled") is True
+                       and policy.SHA.fullmatch(r.get("observed_head",""))
+                       and policy.DIGEST.fullmatch(r.get("review_sha256",""))
+                       and digest(r.get("review"))==r["review_sha256"]
+                       and r["review"].get("intent_id")==record["intent_id"]
+                       and r["review"].get("revision")==record["revision"],
+                       "invalid reviewed retirement")
+    else:
+        policy.require("retirement" not in facts,"retirement requires terminal state")
     if state=="SOURCE_READY":
         policy.require(policy.SHA.fullmatch(updated.get("merged_source","")),"missing prepared source")
         if record["state"]=="PLANNED":
@@ -204,7 +229,7 @@ def check_pr(pr, record, head):
     policy.require(isinstance(pr, dict) and type(pr.get("number")) is int
                    and pr["number"] > 0 and pr.get("head_ref") == record["branch"]
                    and pr.get("head_sha") == head and pr.get("base_ref") == "v1"
-                   and pr.get("repository") == "vanishs/boxweave"
+                   and pr.get("repository") == record["plan"].get("repository_identity",PRODUCTION.plan_identity())["name"]
                    and pr.get("intent_id") == record["intent_id"],
                    "foreign or changed version PR")
     return pr
@@ -228,8 +253,11 @@ def advance(store, api, record):
     store serializes each intent and reserves its tag across intents.
     """
     validate_intent(record)
+    target=getattr(api,"repository",PRODUCTION)
+    if isinstance(target,Repository):
+        require_plan(record["plan"],target)
     state = record["state"]
-    if state in ("NO_RELEASE", "SOURCE_READY", "BLOCKED", "PUBLISHING", "PUBLISHED"):
+    if state in ("NO_RELEASE", "SOURCE_READY", "BLOCKED", "PUBLISHING", "PUBLISHED", "RETIRED"):
         return record
     # An already merged PR must be reconciled before checking old base head.
     if state == "MERGE_PENDING":

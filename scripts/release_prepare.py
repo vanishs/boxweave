@@ -23,7 +23,7 @@ from release_intent_http import Transport, RequestFailed
 from release_intent_remote_store import RemoteStore
 
 MAX_BUNDLE = 64 * 1024 * 1024
-TERMINAL = {"SOURCE_READY", "NO_RELEASE", "BLOCKED", "PUBLISHING", "PUBLISHED"}
+TERMINAL = {"SOURCE_READY", "NO_RELEASE", "BLOCKED", "PUBLISHING", "PUBLISHED", "RETIRED"}
 
 
 def bounded_json(path):
@@ -78,7 +78,7 @@ def plan_from_bundle(root, source, run_id, channel, bundle, api, reservations):
 def original(store, run_id, resume_id, channel):
     _, data = store.read()
     rows = list(data["intents"].values())
-    pending = [row for row in rows if row["state"] not in {"NO_RELEASE","BLOCKED","PUBLISHED"}
+    pending = [row for row in rows if row["state"] not in {"NO_RELEASE","BLOCKED","PUBLISHED","RETIRED"}
                or closeout.pending(row)
                or (row["state"]=="BLOCKED" and row.get("blocked_from")!="PLANNED")]
     if resume_id:
@@ -108,9 +108,15 @@ def prepare(root, source, run_id, actor, channel, store, api, inventory_api,
                                 store.reserved_tags())
         if plan.get("status") == "review":
             return {"state": "REVIEW", "plan": plan}
+        if plan.get("tag"):
+            _,data=store.read()
+            predecessors=sorted(x["intent_id"] for x in data["intents"].values()
+                                if x["state"]=="RETIRED" and x["plan"].get("tag")==plan["tag"])
+            if predecessors:
+                plan={**plan,"retired_predecessors":predecessors}
         row = intent.admit(store, plan, run_id=run_id, actor=actor)
     else:
-        policy.require(row["state"] not in ("PUBLISHING","PUBLISHED"), "resume original publication via publication reconciliation")
+        policy.require(row["state"] not in ("PUBLISHING","PUBLISHED","RETIRED"), "resume original publication via publication reconciliation")
         policy.require(row["plan"].get("channel", channel) == channel,
                        "resume channel does not match original intent")
     # Reconcile the original record after cancellation/lost replies. A completed

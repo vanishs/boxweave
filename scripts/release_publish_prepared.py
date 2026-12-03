@@ -12,11 +12,9 @@ import os
 from pathlib import Path
 import tempfile
 
-import release_acceptance as acceptance
 import release_artifact_fetch as fetch
 import release_candidate as candidate
 import release_intent as intents
-import release_prepared_evidence as native
 import release_publication as publication
 import release_publication_http as http
 import release_version_plan as policy
@@ -46,10 +44,22 @@ def approval_from_env(env):
         return None
     policy.require(len(raw.encode())<=16000,"approval exceeds bound")
     a=load_json(raw)
-    fields={"intent_id","plan_sha256","acceptance_sha256","additional_gates_verified","evidence","approved_by","acceptance_run_id","acceptance_attempt","acceptance_dispatch_source"}
-    policy.require(isinstance(a,dict) and set(a)==fields
-                   and all(isinstance(a[k],str) and policy.DIGEST.fullmatch(a[k])
-                           for k in ("intent_id","plan_sha256","acceptance_sha256"))
+    common={"intent_id","plan_sha256","additional_gates_verified","evidence","approved_by",
+            "acceptance_run_id","acceptance_attempt","acceptance_dispatch_source"}
+    exact=common|{"acceptance_sha256"}
+    pre=common|{"format","source","candidate_seal_sha256"}
+    policy.require(isinstance(a,dict) and (set(a)==exact or set(a)==pre),
+                   "reviewed environment approval is invalid")
+    if set(a)==pre:
+        policy.require(a["format"]=="PREAPPROVED_EXACT_CANDIDATE_V1"
+                       and isinstance(a["source"],str) and policy.SHA.fullmatch(a["source"])
+                       and isinstance(a["candidate_seal_sha256"],str) and policy.DIGEST.fullmatch(a["candidate_seal_sha256"]),
+                       "invalid exact candidate preapproval")
+    else:
+        policy.require(isinstance(a["acceptance_sha256"],str) and policy.DIGEST.fullmatch(a["acceptance_sha256"]),
+                       "invalid acceptance digest")
+    policy.require(all(isinstance(a[k],str) and policy.DIGEST.fullmatch(a[k])
+                           for k in ("intent_id","plan_sha256"))
                    and candidate.positive(a["acceptance_run_id"]) and candidate.positive(a["acceptance_attempt"])
                    and isinstance(a["acceptance_dispatch_source"],str) and policy.SHA.fullmatch(a["acceptance_dispatch_source"])
                    and a["additional_gates_verified"] is True
@@ -63,22 +73,31 @@ def approval_from_env(env):
     return a
 
 
+def bind_approval(approval,row,*,seal_sha256,acceptance_sha256):
+    """Normalize a reviewed exact candidate preapproval to the original report.
+
+    The caller has independently verified the complete current core report,
+    or is reconciling an already bound publication capsule. Never creates a
+    PASS for an additional gate, and never changes the original authorization.
+    """
+    policy.require(approval and approval["intent_id"]==row["intent_id"]
+                   and approval["plan_sha256"]==row["plan_sha256"],"approval does not bind original intent")
+    if approval.get("format")=="PREAPPROVED_EXACT_CANDIDATE_V1":
+        policy.require(approval["source"]==row["merged_source"]
+                       and approval["candidate_seal_sha256"]==seal_sha256
+                       and row.get("candidate_seal_sha256")==seal_sha256,
+                       "preapproval candidate identity changed")
+        result={k:v for k,v in approval.items() if k not in ("format","source","candidate_seal_sha256")}
+        result["acceptance_sha256"]=acceptance_sha256
+        return result
+    policy.require(approval.get("acceptance_sha256")==acceptance_sha256,
+                   "approval acceptance identity changed")
+    return approval
+
+
 def exact_report(api,claim,root,directory,run_id,attempt,dispatch_source):
-    # Re-evaluate actual producer archives and all native receipts. A supplied
-    # artifact/report alone cannot establish acceptance.
-    prefix=f"actions/runs/{run_id}/attempts/{attempt}"
-    jobs=fetch.rows(api.get(prefix+"/jobs?per_page=100"),"jobs")
-    matching=[j for j in jobs if j.get("name")=="prepared-exact-native-crosswalk"]
-    policy.require(len(matching)==1 and matching[0].get("status")=="completed"
-                   and matching[0].get("conclusion")=="success"
-                   and matching[0].get("run_id")==run_id
-                   and matching[0].get("run_attempt")==attempt
-                   and matching[0].get("head_sha")==dispatch_source,
-                   "original successful crosswalk job not established")
-    seal=fetch.acquire_prepared(api,claim,root,directory)
-    crosswalk=native.collect(api,claim,seal,run_id,attempt,dispatch_source)
-    checks=fetch.rows(api.get("commits/"+claim["source"]+"/check-runs?filter=all&per_page=100"),"check_runs")
-    return acceptance.report(claim,seal,crosswalk,acceptance.quality_check(checks,claim["source"]))
+    from release_evidence_reuse import exact_report as recover
+    return recover(api,claim,root,directory,run_id,attempt,dispatch_source)
 
 
 def run(store,publisher,actions,row,root,env,approval):
@@ -93,7 +112,10 @@ def run(store,publisher,actions,row,root,env,approval):
         # Missing/expired candidate can never cause a rebuild. Current source
         # must still match for any further mutation.
         publisher.require_authorized(approval)
+        approval=bind_approval(approval,row,seal_sha256=value["seal_sha256"],
+                               acceptance_sha256=value["acceptance_sha256"])
         policy.require(approval==value["approval"],"original approval changed")
+        publisher.approval=approval
     claim=row["candidate_build"]
     policy.require(policy.git(root,"rev-parse","HEAD").decode().strip()==claim["source"]
                    and publisher.protected_head()==claim["source"],"prepared source changed")
@@ -111,10 +133,9 @@ def run(store,publisher,actions,row,root,env,approval):
             report=exact_report(actions,claim,root,directory,run_id,attempt,dispatch)
             from release_seal_journal import verify
             verify(report["candidate"],row.get("candidate_seal_sha256"))
-            policy.require(approval and approval["acceptance_sha256"]==policy.fingerprint(report)
-                           and approval["intent_id"]==row["intent_id"]
-                           and approval["plan_sha256"]==row["plan_sha256"],
-                           "environment approval does not match verified acceptance")
+            approval=bind_approval(approval,row,seal_sha256=policy.fingerprint(report["candidate"]),
+                                   acceptance_sha256=policy.fingerprint(report))
+            publisher.approval=approval
             # Callback is limited to the report just re-evaluated above in this
             # invocation; no caller-supplied external PASS record.
             def verify(r,d,p):

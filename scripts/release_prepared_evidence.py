@@ -88,7 +88,7 @@ def validate_receipt(receipt,claim,seal,lane,run,attempt):
                        "missing original crosswalk assertions")
 
 
-def collect(api,claim,seal,run_id,attempt,dispatch_source):
+def collect(api,claim,seal,run_id,attempt,dispatch_source,*,cached=None):
     prefix=f"actions/runs/{run_id}/attempts/{attempt}"
     run=api.get(prefix)
     policy.require(run.get("id")==run_id and run.get("run_attempt")==attempt
@@ -99,6 +99,10 @@ def collect(api,claim,seal,run_id,attempt,dispatch_source):
     jobs=fetch.rows(api.get(prefix+"/jobs?per_page=100"),"jobs")
     arts=fetch.rows(api.get(f"actions/runs/{run_id}/artifacts?per_page=100"),"artifacts")
     proofs=[]
+    if cached is not None:
+        policy.require(isinstance(cached,dict) and sorted(p["lane"] for p in cached["lanes"])==required_lanes(),
+                       "cached original lane set incomplete")
+        retained={p["lane"]:p for p in cached["lanes"]}
     for lane in required_lanes():
         name="prepared-native-s25" if lane=="s25" else f"prepared-native-n2-{lane}"
         matching=[j for j in jobs if j.get("name")==name]
@@ -119,21 +123,29 @@ def collect(api,claim,seal,run_id,attempt,dispatch_source):
                        "native receipt metadata drift")
         original=candidate.archive_identity(meta,run,attempt,job,claim["source"],datetime.now(timezone.utc),
                                              dispatch_source=dispatch_source,max_archive=MAX_RECEIPT)
-        with tempfile.TemporaryDirectory(prefix="boxweave-native-receipt-") as tmp:
-            archive=Path(tmp)/"receipt.zip"
-            api.archive(original["artifact_id"],archive)
-            fetch.extract_verified(archive,original,Path(tmp)/"receipt",claim["tag"],
-                                   names={"native.json":MAX_RECEIPT})
-            receipt=load_json((Path(tmp)/"receipt/native.json").read_bytes())
+        if cached is None:
+            with tempfile.TemporaryDirectory(prefix="boxweave-native-receipt-") as tmp:
+                archive=Path(tmp)/"receipt.zip"
+                api.archive(original["artifact_id"],archive)
+                fetch.extract_verified(archive,original,Path(tmp)/"receipt",claim["tag"],
+                                       names={"native.json":MAX_RECEIPT})
+                receipt=load_json((Path(tmp)/"receipt/native.json").read_bytes())
+        else:
+            entry=retained[lane]
+            policy.require(entry["original"]==original,"retained native producer identity changed: "+lane)
+            receipt=entry["receipt"]
         validate_receipt(receipt,claim,seal,lane,run,attempt)
         proofs.append({"lane":lane,"original":original,"receipt":receipt})
     for key in ("artifact_id","job_id"):
         policy.require(len({p["original"][key] for p in proofs})==30,"reused native "+key)
     policy.require(len({p["receipt"]["report"]["transcript_sha256"] for p in proofs})==30,
                    "reused native transcript")
-    return {"format":1,"state":"EXACT_NATIVE_CROSSWALK_PASS","claim":claim,
+    result={"format":1,"state":"EXACT_NATIVE_CROSSWALK_PASS","claim":claim,
             "seal_sha256":policy.fingerprint(seal),"lanes":proofs,"mapped_markers":72,
             "scope":"EXACT_AMD64_CANDIDATE_NATIVE_ONLY","public_wan":"SEPARATE_C04_GATE_NOT_INFERRED"}
+    if cached is not None:
+        policy.require(result==cached,"retained native crosswalk differs from original")
+    return result
 
 
 def main():

@@ -14,6 +14,7 @@ import json
 import release_intent as intent
 import release_version_plan as policy
 from release_intent_github import require_sha
+from release_repository import PRODUCTION, Repository, require_plan
 
 REF = "refs/heads/release-intent-journal"
 REF_PATH = "git/ref/heads/release-intent-journal"
@@ -28,9 +29,17 @@ def validate_journal(data):
         intent.validate_intent(row)
         policy.require(key == row["intent_id"], "journal identity mismatch")
         tag = row["plan"].get("tag")
-        if tag is not None:
+        if tag is not None and row["state"]!="RETIRED":
             policy.require(tag not in seen, "duplicate tag reservation")
             seen.add(tag)
+        lineage=row["plan"].get("retired_predecessors",[])
+        policy.require(isinstance(lineage,list) and lineage==sorted(set(lineage)),
+                       "invalid retired lineage")
+        for predecessor in lineage:
+            older=data["intents"].get(predecessor)
+            policy.require(predecessor!=key and older is not None and older["state"]=="RETIRED"
+                           and older["plan"].get("tag")==tag,
+                           "retired predecessor missing or changed")
     return data
 
 
@@ -41,8 +50,18 @@ class RemoteStore:
     push. Lost reply to a write is reconciled by reading the original journal
     before any new advance. If competing writers exist, stop and investigate.
     """
-    def __init__(self, transport):
+    def __init__(self, transport, *, repository=PRODUCTION):
+        policy.require(isinstance(repository,Repository),"invalid journal repository")
+        actual=getattr(transport,"repository",None)
+        policy.require(not isinstance(actual,Repository) or actual==repository,"journal transport repository mismatch")
+        self.repository=repository
         self.http = transport
+
+    def checked(self,data):
+        validate_journal(data)
+        for row in data["intents"].values():
+            require_plan(row["plan"],self.repository)
+        return data
 
     def read(self):
         ref = self.http.get(REF_PATH)
@@ -66,10 +85,10 @@ class RemoteStore:
         raw = base64.b64decode("".join(blob["content"].split()), validate=True)
         policy.require(len(raw) == blob["size"], "journal size mismatch")
         from release_plan import load_json
-        return head, validate_journal(load_json(raw))
+        return head, self.checked(load_json(raw))
 
     def replace(self, parent, data):
-        validate_journal(data)
+        self.checked(data)
         raw = policy.json_bytes(data)
         policy.require(len(raw) <= MAX_JOURNAL, "journal size limit reached; archive explicitly")
         # Fast-forward update: sibling updates from the same parent cannot both win.
@@ -89,15 +108,21 @@ class RemoteStore:
 
     def reserved_tags(self):
         return sorted(row["plan"]["tag"] for row in self.read()[1]["intents"].values()
-                      if "tag" in row["plan"])
+                      if "tag" in row["plan"] and row["state"]!="RETIRED")
 
     def create_or_get(self, row):
         intent.validate_intent(row)
+        require_plan(row["plan"],self.repository)
         parent, data = self.read()
         key, tag = row["intent_id"], row["plan"].get("tag")
         for old in data["intents"].values():
-            if old["intent_id"] == key or (tag is not None and old["plan"].get("tag") == tag):
+            if old["intent_id"] == key or (tag is not None and old["plan"].get("tag") == tag and old["state"]!="RETIRED"):
                 return old
+        predecessors=sorted((x for x in data["intents"].values()
+                             if x["state"]=="RETIRED" and x["plan"].get("tag")==tag),
+                            key=lambda x:x["intent_id"])
+        policy.require(row["plan"].get("retired_predecessors",[])==
+                       [x["intent_id"] for x in predecessors],"retired reservation lineage missing")
         updated = copy.deepcopy(data)
         updated["intents"][key] = row
         self.replace(parent, updated)
