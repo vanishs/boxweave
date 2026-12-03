@@ -15,6 +15,8 @@ must be reconciled with the current fresh-only architecture.
 
 ## Next authorized work after candidate acceptance
 
+Use the [version policy](VERSIONING.md) for release preparation: classify MCP contract differences as Minor, unchanged-contract improvements as Patch, and use ordered RC iterations. The planned catalog comparison is a release-tooling improvement, not another development phase or mandatory precondition for unrelated work.
+
 - Verify the exact authorized candidate and its immutable release assets; only then perform separately authorized Host recreation/deployment. Preserve unresolved native originals and dependencies.
 - For defects or owner-approved features, open a bounded PR, inspect existing evidence, reproduce in authorized disposable Box/CI, implement/test/fix/retest, record exact receipts and limitations, and pass applicable CI before merge.
 - Before stable v1 reconcile [acceptance](../verification/ACCEPTANCE.md), [risks](../verification/OPEN_RISKS.md), current installed/native evidence and [versioning](VERSIONING.md). Prior bounded substitutions remain scoped; do not infer physical acceptance.

@@ -12,6 +12,8 @@ Each credential grants full management of the controller's owned resources and i
 
 After authorization, discover the installed tools and call `host_status` and `box_list`. The current source has 37 tools; actual discovery and version govern your calls.
 
+After an upgrade, compare `host_status` with the target version and commit. In `1.X.Y`, a changed X indicates a changed MCP contract; refresh or rediscover tools as needed. A Y-only change normally does not require a refresh; a different RC can still change discovery or behavior. If the running build is correct but the client shows stale tool definitions, use its supported refresh/reconnect mechanism and verify the catalog again after normal propagation. Valid credentials do not automatically need replacement. See [versioning and client refresh](../process/VERSIONING.md#mcp-client-refresh-after-upgrade).
+
 ## Work with Boxes
 
 | Goal | Useful tools |

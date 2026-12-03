@@ -14,6 +14,10 @@ Prefer an authorized reusable development Box when it is available and useful; o
 4. Stage only intended files. The hook checks **staged** changes, not just the worktree. The fast documentation path verifies selected staged file bytes; Go/config commits retain the complete staged-source validation.
 5. Use descriptive commit messages (`feat:`, `fix:`, `test:`, `docs:`, `ci:`, `chore:`) and include original issue ID or required acceptance ID for risky native changes. Never commit tokens, private keys, credential receipts, native backup artifacts or guessed PASS evidence.
 
+## Version impact
+
+Follow the [versioning policy](docs/process/VERSIONING.md). For `1.X.Y`, increment X for a change to the public MCP contract (reset Y to zero); increment Y for changes that preserve it. Explain public contract changes and refresh/compatibility implications with the relevant tests and docs. Do not bump VERSION for every PR or publish a candidate as part of normal development; choose the target and RC sequence when preparing an authorized release.
+
 ## Pull requests and merges
 
 - Open a PR targeting `v1`; keep it **Draft** until the relevant phase evidence and every applicable CI job are green.
