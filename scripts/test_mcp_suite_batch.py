@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from xml.etree import ElementTree as ET
 
-from mcp_suite import Journal, canonical, resolve, run, is_mutation
+from mcp_suite import Journal, canonical, resolve, run, is_mutation, mutation_receipt
 from mcp_suite_batch import inspect_journal, observe_journal, run_many, select_cases
 from mcp_testkit import MCPToolError
 from test_mcp_suite import ROOT, captured, Replay
@@ -52,6 +52,37 @@ class ExecFixture:
 
 
 class BatchTests(unittest.TestCase):
+    def test_wire_cancel_receipt(self):
+        cancel_id = "b" * 32
+        case = {"schema_version": 1, "id": "cancel", "steps": [
+            {"id": "cancel", "tool": "operation_cancel",
+             "args": {"target_operation_id": ORIGINAL, "idempotency_key": RUN + "-cancel", "work_ref": RUN},
+             "wait": {"state": "FAILED", "timeout_seconds": 5},
+             "assert": [{"path": "/operation/error_class", "equals": "ORIGINAL_ALREADY_DISPATCHED_CANCEL_UNSUPPORTED"}],
+             "coverage": ["cancel-refusal"]}]}
+
+        class Client:
+            def all_tools(self):
+                return {"operation_cancel": {"annotations": {"readOnlyHint": False}}, "operation_get": {}}
+
+            def call(self, tool, args):
+                if tool == "operation_cancel":
+                    return SimpleNamespace(structured={"cancel_operation": {"operation_id": cancel_id, "state": "FAILED"},
+                                                       "target_operation": {"operation_id": ORIGINAL, "state": "SUCCEEDED"}})
+                self.oid = args["operation_id"]
+                return SimpleNamespace(structured={"operation": {"operation_id": cancel_id, "state": "FAILED",
+                                  "error_class": "ORIGINAL_ALREADY_DISPATCHED_CANCEL_UNSUPPORTED"}})
+
+        client = Client()
+        with tempfile.TemporaryDirectory() as tmp:
+            with Journal(Path(tmp) / "cancel.jsonl") as journal:
+                result = run(case, client, inputs={}, run_id=RUN, journal=journal, interval=0)
+        self.assertEqual(result["verdict"], "PASS")
+        self.assertEqual(client.oid, cancel_id)
+        self.assertEqual(result["records"][0]["receipt"]["operation_id"], cancel_id)
+        with self.assertRaises(ValueError):
+            mutation_receipt("operation_cancel", {"operation_id": ORIGINAL, "cancel_operation": {"operation_id": cancel_id}})
+
     def test_recovery_mode_classification(self):
         metadata = {"annotations": {"readOnlyHint": False}}
         self.assertFalse(is_mutation("operation_recover", {"mode": "inspect"}, metadata))
