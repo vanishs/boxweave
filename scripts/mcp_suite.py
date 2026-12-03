@@ -388,6 +388,16 @@ def run(suite, client, *, inputs, run_id, journal, evidence_kind="LOOPBACK_MCP",
                                         and item.get("role") == "created"
                                         and isinstance(item.get("id"), str) and OID.fullmatch(item["id"])):
                                     created_artifacts.add(item["id"])
+                            # Track normal ordered deletion as well as optional cleanup.
+                            # Only an exact successful delete observation releases a known ID.
+                            if (step["tool"] == "artifact_apply" and args.get("action") == "delete"
+                                    and op.get("action") == "artifact_delete"
+                                    and args.get("artifact_id") in created_artifacts
+                                    and any(isinstance(item, dict) and item.get("type") == "artifact"
+                                            and item.get("role") == "affected"
+                                            and item.get("id") == args["artifact_id"]
+                                            for item in op.get("resources", []))):
+                                created_artifacts.discard(args["artifact_id"])
                         if state != step["wait"]["state"]:
                             record["verdict"] = "FAIL"
                         break
@@ -421,8 +431,6 @@ def run(suite, client, *, inputs, run_id, journal, evidence_kind="LOOPBACK_MCP",
             if record["verdict"] == "PASS":
                 record["verdict"] = "BLOCKED_UNCERTAIN" if dispatched and mutation and not isinstance(exc, MCPUnsafeMutation) else "FAIL"
             record["error_type"] = type(exc).__name__
-        if cleanup and record["verdict"] == "PASS":
-            created_artifacts.discard(args["artifact_id"])
         if record["verdict"] != "PASS":
             blocked = True
             if report["verdict"] == "PASS" or record["verdict"].startswith("BLOCKED_"):
