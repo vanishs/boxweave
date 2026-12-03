@@ -35,6 +35,7 @@ Choose a guide based on what you want to do. Historical engineering records are 
 | Recent delivered work | [Deployment lifecycle](development/UNIVERSAL_DEPLOYMENT_LIFECYCLE_PLAN.md), [capability composition](development/MCP_CAPABILITY_COMPOSITION_C11.md), [Project repair and recovery](development/DOCTOR_PROJECT_REPAIR_UNKNOWN_DISCARD.md) |
 | Verification | [Quality gates](process/QUALITY_GATES.md), [acceptance ledger](development/CONSOLIDATION_ACCEPTANCE.md), [acceptance](verification/ACCEPTANCE.md), [continuity](verification/CONTINUITY_ACCEPTANCE.md), [risks](verification/OPEN_RISKS.md), [versioning](process/VERSIONING.md) |
 | Stable release preparation | [Active #170 plan](development/V1_STABLE_PUBLICATION_PLAN_2026-11-21.md), [draft release notes](development/V1_0_0_RELEASE_NOTES_DRAFT.md) |
+| Release automation research | [One-click RC and stable release plan](development/ONE_CLICK_RELEASE_AUTOMATION_PLAN.md) |
 | Optional MCP coverage suite | [Agent guide](verification/MCP_AGENT_ACCEPTANCE.md), [Python guide](verification/MCP_PYTHON_ACCEPTANCE.md), [scenario reference](../tests/mcp/README.md), [coverage and release audit](verification/MCP_RELEASE_COVERAGE_AUDIT.md), [development/evidence](development/MCP_ACCEPTANCE_SUITE_RESEARCH_AND_PLAN.md) |
 | Optional developer tools | [Toolbox](../dev/README.md), [asset index](../dev/INDEX.md) |
 | Historical records | [Archive](history/README.md), [consolidation](development/CONSOLIDATION_PLAN.md), [BDH plan](development/BDH_DEVELOPMENT_PLAN.md), [upstream references](research/REFERENCES.md) |
