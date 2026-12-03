@@ -464,6 +464,18 @@
         {
           "path": "/artifacts/0/sha256",
           "exists": true
+        },
+        {
+          "path": "/artifacts/0/artifact_id",
+          "equals": "${backup_artifact}"
+        },
+        {
+          "path": "/artifacts/0/kind",
+          "equals": "instance_backup"
+        },
+        {
+          "path": "/artifacts/0/source_backup_id",
+          "equals": "${backup}"
         }
       ],
       "coverage": [
