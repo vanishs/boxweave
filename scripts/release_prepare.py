@@ -14,6 +14,7 @@ import subprocess
 import time
 
 import release_intent as intent
+import release_build_claim as build_claim
 import release_plan as planner
 import release_version_plan as policy
 from release_intent_github import GithubIntentAPI
@@ -85,7 +86,9 @@ def original(store, run_id, resume_id, channel):
     policy.require(len(matches) <= 1, "ambiguous original invocation")
     if matches:
         return matches[0]
-    pending = [row for row in rows if row["state"] not in TERMINAL]
+    # SOURCE_READY remains a live release reservation until P4 records
+    # final publication or an explicitly reviewed retirement.
+    pending = [row for row in rows if row["state"] not in {"NO_RELEASE","BLOCKED"}]
     # One active preparation across channels: do not admit a competing intent.
     policy.require(not pending, "another intent is pending; resume its original identity")
     return None
@@ -149,9 +152,18 @@ def main():
         token = os.environ.get("GH_TOKEN")
         transport = Transport(token)
         transport.require_write_access()
+        store = RemoteStore(transport)
         result = prepare(args.root, source, run_id, actor, args.channel,
-                         RemoteStore(transport), GithubIntentAPI(transport), planner.Github(token),
+                         store, GithubIntentAPI(transport), planner.Github(token),
                          bounded_json(args.bundle) if args.bundle.is_file() else None, args.resume)
+        if result["state"] == "SOURCE_READY":
+            attempt = os.environ.get("GITHUB_RUN_ATTEMPT","")
+            policy.require(attempt.isdecimal() and int(attempt)>0,"missing run attempt")
+            claim,new = build_claim.bind(store,result,run_id,int(attempt),source)
+            build_claim.write_outputs(result,claim,new)
+            result.update(build_claim=claim,build_new=new)
+        else:
+            build_claim.write_outputs(result)
         print(json.dumps(result, sort_keys=True))
         return 0 if result["state"] in ("SOURCE_READY", "NO_RELEASE") else 2
     except (ValueError, OSError, TypeError, KeyError, AttributeError, RuntimeError,

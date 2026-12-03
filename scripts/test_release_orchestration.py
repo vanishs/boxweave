@@ -1,13 +1,15 @@
 """Structural guard for preparation-only workflow, not live Actions proof."""
 from pathlib import Path
 import unittest
+import re
 
 
 class PreparationWorkflowTests(unittest.TestCase):
     def test_manual_default_and_boundary(self):
         root = Path(__file__).resolve().parent.parent
         text = (root/".github/workflows/v1-release-orchestration.yml").read_text()
-        capture, prepare = text.split("\n  prepare:\n", 1)
+        capture, tail = text.split("\n  prepare:\n", 1)
+        prepare, downstream = tail.split("\n  candidate-build:\n",1)
         self.assertIn("workflow_dispatch:", text)
         self.assertNotIn("\n  push:", text)
         self.assertNotIn("\n  pull_request:", text)
@@ -34,7 +36,28 @@ class PreparationWorkflowTests(unittest.TestCase):
         self.assertIn("GITHUB_RUN_ID", text)
         self.assertIn("GITHUB_RUN_ATTEMPT", text)
         self.assertIn("needs.capture.outputs.bundle_name", prepare)
+        self.assertIn("needs.prepare.outputs.build_new == 'true'", downstream)
+        self.assertIn("release_prepared_build.py build",downstream)
+        self.assertIn("release_prepared_build.py package",downstream)
+        self.assertIn("release_artifact_fetch.py --prepared",downstream)
+        self.assertNotIn("secrets.",downstream)
+        self.assertNotIn("overwrite: true",downstream)
         self.assertIn("inputs.review_json", capture)
+
+    def test_native_lane_and_env_parity(self):
+        root=Path(__file__).resolve().parent.parent
+        new=(root/".github/workflows/v1-release-orchestration.yml").read_text()
+        old=(root/".github/workflows/v1-n2-installed-lifecycle.yml").read_text()
+        n2=new.split("\n  prepared-n2:\n",1)[1].split("\n  prepared-s25:\n",1)[0]
+        self.assertEqual(re.search(r"^        mode: \[(.+)\]$",old,re.M)[1],
+                         re.search(r"^        mode: \[(.+)\]$",n2,re.M)[1])
+        for line in old.splitlines():
+            if re.match(r"      (P1B_|P2_R3_|PR178_|PR182_)",line):
+                self.assertIn(line,n2)
+        self.assertIn("Require original installed lane assertions",n2)
+        self.assertIn("Require original S25 assertions",new)
+        self.assertIn("scripts/release_acceptance.py --output",new)
+        self.assertNotIn("go build",n2)
 
 
 if __name__ == "__main__":

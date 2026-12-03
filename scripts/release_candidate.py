@@ -62,21 +62,23 @@ def asset_identity(directory, tag, source, root):
             "checksums_sha256": sums_sha, "files": files}
 
 
-def artifact_identity(meta, run, attempt, producer_job, source, now):
+def archive_identity(meta, run, attempt, producer_job, source, now, *, dispatch_source=None,
+                     max_archive=MAX_ARCHIVE):
+    event_source = dispatch_source or source
     policy.require(all(positive(x) for x in (run.get("id"), attempt, producer_job.get("id"), meta.get("id")))
-                   and run.get("head_sha") == source and run.get("run_attempt") == attempt
+                   and run.get("head_sha") == event_source and run.get("run_attempt") == attempt
                    and run.get("repository", {}).get("id") == REPO_ID
                    and run.get("head_repository", {}).get("id") == REPO_ID,
                    "invalid original run identity")
     policy.require(producer_job.get("run_id") == run["id"]
                    and producer_job.get("run_attempt") == attempt
-                   and producer_job.get("head_sha") == source
+                   and producer_job.get("head_sha") == event_source
                    and producer_job.get("status") == "completed"
                    and producer_job.get("conclusion") == "success",
                    "original producer job not verified")
     owner = meta.get("workflow_run")
     policy.require(isinstance(owner, dict) and owner.get("id") == run["id"]
-                   and owner.get("head_sha") == source and owner.get("repository_id") == REPO_ID
+                   and owner.get("head_sha") == event_source and owner.get("repository_id") == REPO_ID
                    and owner.get("head_repository_id") == REPO_ID, "artifact run/source mismatch")
     policy.require(meta.get("expired") is False and timestamp(meta.get("expires_at")) > now,
                    "original artifact expired")
@@ -84,13 +86,21 @@ def artifact_identity(meta, run, attempt, producer_job, source, now):
     policy.require(isinstance(digest, str) and digest.startswith("sha256:")
                    and policy.DIGEST.fullmatch(digest[7:]), "missing artifact archive digest")
     size = meta.get("size_in_bytes")
-    policy.require(positive(size) and size <= MAX_ARCHIVE, "artifact size invalid")
+    policy.require(positive(size) and size <= max_archive, "artifact size invalid")
     created = timestamp(meta.get("created_at"))
     policy.require(timestamp(producer_job.get("started_at")) <= created
                    <= timestamp(producer_job.get("completed_at"))
                    and created <= now, "artifact not created by original job window")
-    # Exact workflow/job allowlist for existing candidate producers. Extend
-    # explicitly for the future unified workflow, not arbitrary green jobs.
+    policy.require(positive(run.get("workflow_id")) and isinstance(meta.get("name"),str) and meta["name"],
+                   "missing producer workflow or artifact name")
+    return {"workflow_id":run["workflow_id"],"run_id":run["id"],"attempt":attempt,
+            "job_id":producer_job["id"],"artifact_id":meta["id"],"name":meta["name"],
+            "source":source,"archive_sha256":digest[7:],"archive_size":size,
+            "created_at":meta["created_at"],"expires_at":meta["expires_at"]}
+
+
+def artifact_identity(meta, run, attempt, producer_job, source, now):
+    original = archive_identity(meta,run,attempt,producer_job,source,now)
     producers = {
         425578314: ("workflow_dispatch", "stable-candidate-package", "v1-stable-assets"),
         417231961: ("push", "v1-exact-source-two-arch-manifest", "v1-release-candidate-manifest"),
@@ -99,10 +109,26 @@ def artifact_identity(meta, run, attempt, producer_job, source, now):
     event, job_name, artifact_name = producers[run["workflow_id"]]
     policy.require(run.get("event") == event and producer_job.get("name") == job_name
                    and meta.get("name") == artifact_name, "wrong candidate producer")
-    return {"workflow_id": run["workflow_id"], "run_id": run["id"], "attempt": attempt, "job_id": producer_job["id"],
-            "artifact_id": meta["id"], "name": meta["name"], "source": source,
-            "archive_sha256": digest[7:], "archive_size": size,
-            "created_at": meta["created_at"], "expires_at": meta["expires_at"]}
+    return original
+
+
+def prepared_artifact_identity(meta,run,job,claim,now,arch=None):
+    from release_build_claim import validate,artifact_name
+    validate(claim)
+    policy.require(run.get("id")==claim["run_id"]
+                   and run.get("path","").split("@",1)[0]==".github/workflows/v1-release-orchestration.yml"
+                   and run.get("event")=="workflow_dispatch" and run.get("head_branch")=="v1",
+                   "wrong prepared producer context")
+    expected_job = "prepared-candidate-package" if arch is None else "prepared-candidate-build-"+arch
+    required_step = "Package exact prepared candidate" if arch is None else "Build original prepared candidate"
+    policy.require(job.get("name")==expected_job and meta.get("name")==artifact_name(claim,arch)
+                   and sum(step.get("name")==required_step and step.get("status")=="completed"
+                           and step.get("conclusion")=="success" for step in job.get("steps",[]))==1,
+                   "missing exact prepared producer step")
+    original=archive_identity(meta,run,claim["attempt"],job,claim["source"],now,
+                              dispatch_source=claim["dispatch_source"],
+                              max_archive=MAX_ARCHIVE if arch is None else MAX_BINARY+1024*1024)
+    return {**original,"dispatch_source":claim["dispatch_source"]}
 
 
 def verify_archive(path, identity, assets):

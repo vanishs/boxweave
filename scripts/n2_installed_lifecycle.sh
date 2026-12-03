@@ -7,6 +7,9 @@ test "${PR178_SCOPED_N2:-0}" = 1
 test "${PR188_OFFLINE_RETIREMENT:-0}" = 0
 test "${GITHUB_ACTIONS:-}" = true
 test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+case "${GITHUB_JOB:-}" in
+  prepared-n2|prepared-s25) test -n "${BW_BUILD_CLAIM:?}"; python3 scripts/release_native_input.py --prepared-tag >/dev/null ;;
+esac
 test "$(id -u)" != 0
 sudo -n true
 grep -q '^ID=ubuntu$' /etc/os-release
@@ -41,16 +44,21 @@ if test "${P1B_S2_NATIVE:-0}" = 1; then
   sudo env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted python3 scripts/pr191_wan_host_observe.py prebootstrap
 fi
 release_version=""
+if test -n "${BW_BUILD_CLAIM:-}"; then
+  prepared_tag="$(python3 scripts/release_native_input.py --prepared-tag)"
+  release_version="${prepared_tag#v}"
+fi
 case "${GITHUB_REF:-}" in
   refs/heads/release/*) release_version="$(python3 scripts/pr191_s2_ci_gate.py --release-version)" ;;
 esac
-for version in a b; do
-  stamp="1.0.0-dev.n2-$version"
-  if test "$version" = a && test -n "$release_version"; then
-    stamp="$release_version"
-  fi
-  CGO_ENABLED=1 go build -trimpath -buildvcs=false -ldflags "-X main.version=$stamp -X main.commit=$commit -buildid=" -o "$work/candidate-$version" ./cmd/boxweave
-done
+# A controlled release must use the original packaged candidate. Only the
+# separate negative/upgrade witness and ordinary PR regression may build.
+if test -n "$release_version"; then
+  python3 scripts/release_native_input.py --directory "${BW_RELEASE_ASSETS:?}" --seal "${BW_RELEASE_SEAL:?}"     --tag "v$release_version" --source "$commit" --destination "$work/candidate-a"
+else
+  CGO_ENABLED=1 go build -trimpath -buildvcs=false -ldflags "-X main.version=1.0.0-dev.n2-a -X main.commit=$commit -buildid=" -o "$work/candidate-a" ./cmd/boxweave
+fi
+CGO_ENABLED=1 go build -trimpath -buildvcs=false -ldflags "-X main.version=1.0.0-dev.n2-b -X main.commit=$commit -buildid=" -o "$work/candidate-b" ./cmd/boxweave
 first="$(sha256sum "$work/candidate-a" | cut -d' ' -f1)"
 next="$(sha256sum "$work/candidate-b" | cut -d' ' -f1)"
 test "$first" != "$next"
