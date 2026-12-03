@@ -97,14 +97,14 @@ func configureFileWorkflowSchema(name string, s *jsonschema.Schema) {
 	}
 	switch name {
 	case "box_file_list":
-		add("", "box_id path", "cursor limit")
-		b := add("list", "box_id path", "cursor limit")
+		add("", "box_id path", "cursor limit include_resource_links")
+		b := add("list", "box_id path", "cursor limit include_resource_links")
 		positiveFileField(b, "limit", 1, 50)
-		add("stat", "box_id path", "")
-		b = add("tree", "box_id path", "depth limit")
+		add("stat", "box_id path", "include_resource_links")
+		b = add("tree", "box_id path", "depth limit include_resource_links")
 		positiveFileField(b, "depth", 1, 16)
 		positiveFileField(b, "limit", 1, 100)
-		b = add("batch_stat", "box_id paths", "")
+		b = add("batch_stat", "box_id paths", "include_resource_links")
 		boundedFileItems(b, "paths")
 	case "box_file_read":
 		add("", "box_id path", "offset length")
@@ -173,7 +173,7 @@ func configureFileWorkflowSchema(name string, s *jsonschema.Schema) {
 		}
 	case "box_file_search":
 		for _, mode := range []string{"filename", "text", "regex"} {
-			b := add(mode, "box_id path query", "depth limit include exclude type min_size max_size")
+			b := add(mode, "box_id path query", "depth limit include exclude type min_size max_size include_resource_links")
 			for _, key := range []string{"include", "exclude"} {
 				p := b.Properties[key]
 				n, max := 16, 512

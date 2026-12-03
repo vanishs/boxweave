@@ -16,17 +16,18 @@ import (
 )
 
 type fileSearchInput struct {
-	Mode    string   `json:"mode"`
-	BoxID   string   `json:"box_id"`
-	Path    string   `json:"path"`
-	Query   string   `json:"query"`
-	Depth   int      `json:"depth,omitempty"`
-	Limit   int      `json:"limit,omitempty"`
-	Include []string `json:"include,omitempty"`
-	Exclude []string `json:"exclude,omitempty"`
-	Type    string   `json:"type,omitempty"`
-	MinSize *int64   `json:"min_size,omitempty"`
-	MaxSize *int64   `json:"max_size,omitempty"`
+	IncludeResourceLinks bool     `json:"include_resource_links,omitempty" jsonschema:"Include typed MCP resource links in addition to the inline result (default false)."`
+	Mode                 string   `json:"mode"`
+	BoxID                string   `json:"box_id"`
+	Path                 string   `json:"path"`
+	Query                string   `json:"query"`
+	Depth                int      `json:"depth,omitempty"`
+	Limit                int      `json:"limit,omitempty"`
+	Include              []string `json:"include,omitempty"`
+	Exclude              []string `json:"exclude,omitempty"`
+	Type                 string   `json:"type,omitempty"`
+	MinSize              *int64   `json:"min_size,omitempty"`
+	MaxSize              *int64   `json:"max_size,omitempty"`
 }
 type fileWalk struct {
 	q                     fileWorkflowScope
@@ -92,7 +93,9 @@ func (w *fileWalk) appendRow(row workflowMap, link *mcp.ResourceLink) bool {
 		return false
 	}
 	// Conservative encoded-wire accounting includes duplicated JSON text
-	// and typed links. Stop with honest incomplete coverage before overflow.
+	// and potential typed links even when not requested, so the link
+	// preference does not change row selection or coverage. Stop with honest
+	// incomplete coverage before overflow.
 	if link != nil {
 		row["uri"] = link.URI
 	}
@@ -247,7 +250,7 @@ func (s *Service) fileBrowse(ctx context.Context, req *mcp.CallToolRequest, p Re
 	if e = q.verify(verifyCtx); e != nil {
 		return nil, nil, e
 	}
-	return workflowReply(verifyCtx, s, req, p, out, links)
+	return workflowReply(verifyCtx, s, req, p, out, requestedFileResourceLinks(in.IncludeResourceLinks, links))
 }
 
 // Globs match slash-separated paths relative to the requested root.
@@ -290,7 +293,7 @@ func (in fileSearchInput) matchesFilters(rel string, m native.GuestFileMetadata)
 	return false
 }
 func (s *Service) registerFileSearch(server *mcp.Server) {
-	addStrictTool(server, &mcp.Tool{Name: "box_file_search", Description: "Search owned Guest files by literal filename, literal UTF-8 text line or Go RE2 regex. Optional include/exclude globs match slash-separated paths relative to path (Go path.Match; * does not cross /). Exclusion wins; type and min_size/max_size filter before content reads. Bounded depth, entries, bytes and result coverage; incomplete is not zero-match proof. No symlink traversal.", Annotations: readToolAnnotations()}, s.searchFile)
+	addStrictTool(server, &mcp.Tool{Name: "box_file_search", Description: "Search owned Guest files by literal filename, literal UTF-8 text line or Go RE2 regex. Optional include/exclude globs match slash-separated paths relative to path (Go path.Match; * does not cross /). Exclusion wins; type and min_size/max_size filter before content reads. Bounded depth, entries, bytes and result coverage; incomplete is not zero-match proof. Inline matches by default; include_resource_links=true additionally advertises eligible typed resource links. No symlink traversal.", Annotations: readToolAnnotations()}, s.searchFile)
 }
 func (s *Service) searchFile(ctx context.Context, req *mcp.CallToolRequest, in fileSearchInput) (*mcp.CallToolResult, workflowMap, error) {
 	p, e := s.requestPrincipal(req)
@@ -397,5 +400,5 @@ func (s *Service) searchFile(ctx context.Context, req *mcp.CallToolRequest, in f
 	if e = q.verify(verifyCtx); e != nil {
 		return nil, nil, e
 	}
-	return workflowReply(verifyCtx, s, req, p, out, w.links)
+	return workflowReply(verifyCtx, s, req, p, out, requestedFileResourceLinks(in.IncludeResourceLinks, w.links))
 }

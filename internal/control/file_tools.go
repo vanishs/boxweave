@@ -15,13 +15,14 @@ import (
 )
 
 type fileListInput struct {
-	Mode   string   `json:"mode,omitempty"`
-	Depth  int      `json:"depth,omitempty"`
-	Paths  []string `json:"paths,omitempty"`
-	BoxID  string   `json:"box_id,omitempty"`
-	Path   string   `json:"path,omitempty"`
-	Cursor string   `json:"cursor,omitempty"`
-	Limit  int      `json:"limit,omitempty"`
+	IncludeResourceLinks bool     `json:"include_resource_links,omitempty" jsonschema:"Include typed MCP resource links in addition to the inline result (default false)."`
+	Mode                 string   `json:"mode,omitempty"`
+	Depth                int      `json:"depth,omitempty"`
+	Paths                []string `json:"paths,omitempty"`
+	BoxID                string   `json:"box_id,omitempty"`
+	Path                 string   `json:"path,omitempty"`
+	Cursor               string   `json:"cursor,omitempty"`
+	Limit                int      `json:"limit,omitempty"`
 }
 
 type fileListResult struct {
@@ -80,7 +81,7 @@ type fileApplyInput struct {
 func (s *Service) registerFileTools(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{
 		Name:        "box_file_list",
-		Description: "List an owned Guest directory (legacy pagination or mode=list); stat, tree and batch_stat return bounded metadata with explicit coverage. No host paths or symlink traversal.",
+		Description: "List an owned Guest directory (legacy pagination or mode=list); stat, tree and batch_stat return bounded metadata with explicit coverage. Inline metadata by default; include_resource_links=true additionally advertises eligible typed resource links. No host paths or symlink traversal.",
 		Annotations: readToolAnnotations(),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in fileListInput) (*mcp.CallToolResult, workflowMap, error) {
 		principal, err := s.requestPrincipal(req)
@@ -134,7 +135,7 @@ func (s *Service) registerFileTools(server *mcp.Server) {
 		if err != nil {
 			return nil, nil, err
 		}
-		return resourceLinksReply(ctx, s, req, principal, m, links)
+		return resourceLinksReply(ctx, s, req, principal, m, requestedFileResourceLinks(in.IncludeResourceLinks, links))
 	})
 
 	addStrictTool(server, &mcp.Tool{
@@ -177,7 +178,7 @@ func (s *Service) registerFileTools(server *mcp.Server) {
 		if err != nil {
 			return nil, nil, err
 		}
-		return resourceLinksReply(ctx, s, req, principal, m, fileReadResourceLinks(in.IncludeResourceLinks, links))
+		return resourceLinksReply(ctx, s, req, principal, m, requestedFileResourceLinks(in.IncludeResourceLinks, links))
 	})
 
 	addStrictTool(server, &mcp.Tool{
