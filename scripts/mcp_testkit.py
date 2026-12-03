@@ -63,10 +63,10 @@ def _admission_diagnostic(result: Mapping[str, Any]) -> dict[str, Any]:
     except ValueError:
         return {}
     action = body.get("next_action")
-    if (body.get("code"), body.get("category"), body.get("admission")) in {
+    if (body.get("code"), body.get("category"), body.get("admission")) in (
         ("IDEMPOTENCY_CONFLICT", "CALLER_INPUT", "NOT_ADMITTED"),
         ("FILE_TEXT_INVALID", "CALLER_INPUT", "NOT_ADMITTED"),
-    }:
+    ):
         return {k: body[k] for k in ("code", "category", "admission")}
     if body.get("code") == "UNKNOWN_BLOCKER":
         if (body.get("category") != "EFFECT_UNVERIFIED" or body.get("admission") != "NOT_ADMITTED"
@@ -369,13 +369,13 @@ class LoopbackMCP:
             raise MCPProtocolError("requested tool not advertised")
         annotation = self._tools[name].get("annotations") or {}
         read_only = bool(annotation.get("readOnlyHint") is True)
-        mixed_mutation = name == "operation_recover" and (arguments or {}).get("mode", "inspect") not in {
-            "inspect", "gc_release_plan", "project_repair_plan", "discard_create_plan",
-        }
-        if (name in MUTATIONS or mixed_mutation or not read_only) and not self.allow_mutations:
-            raise MCPUnsafeMutation("mutation or unannotated tool blocked; opt in only on a disposable fixture")
         if not isinstance(arguments or {}, Mapping):
             raise ValueError("tool arguments must be an object")
+        mixed_mutation = name == "operation_recover" and (arguments or {}).get("mode", "inspect") not in (
+            "inspect", "gc_release_plan", "project_repair_plan", "discard_create_plan",
+        )
+        if (name in MUTATIONS or mixed_mutation or not read_only) and not self.allow_mutations:
+            raise MCPUnsafeMutation("mutation or unannotated tool blocked; opt in only on a disposable fixture")
         result = self._request("tools/call", {"name": name, "arguments": dict(arguments or {})})
         if result.get("isError") is True:
             raise MCPToolError(f"MCP tool {name} reported isError=true (details redacted)",
