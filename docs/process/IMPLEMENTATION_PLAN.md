@@ -1,5 +1,7 @@
 # Current development and acceptance plan
 
+**Current reading rule (2026-12-03):** the dated S1–S5/S2.5, BH and TC milestones below retain original scope and evidence; they are not a second release queue. Current supported behavior and [R2 scoped signoff](https://github.com/vanishs/boxweave/pull/170#issuecomment-7372809799) / [R3.0 crosswalk](https://github.com/vanishs/boxweave/pull/170#issuecomment-7373015983) govern the current candidate; no historical aggregate PASS or new scope waiver is inferred. Preserve applicable native safety requirements, negative witnesses and independent proof. Current schema 8 and eligible forward-v2 upgrades supersede older fresh-only/schema-7 wording.
+
 Use [current status](../STATUS.md) for exact source, published version and installed identity. S1–S5 and S2.5 milestone cards are historical; do not restart completed phases from old handoffs. Scoped Peer N1–N5, Doctor/Recover D0–D5, installation incident closure, scoped retirement and clean reinstall have merged. Prior results retain exact evidence scope.
 
 ## Merged consolidation, acceptance still open

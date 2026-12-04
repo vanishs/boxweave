@@ -1,7 +1,7 @@
-## Change and phase
+## Change and acceptance scope
 
 - Related issue / decision:
-- Current S1–S5 phase and scope:
+- Current task and applicable acceptance scope:
 - Source commit SHA and independently tested binary SHA-256:
 
 ## What was tested?

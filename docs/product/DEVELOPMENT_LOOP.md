@@ -1,5 +1,7 @@
 # Permanent core: sustainable Agent development loop
 
+**Current reading rule (2026-12-03):** the dated S1–S5/S2.5, BH and TC milestones below retain original scope and evidence; they are not a second release queue. Current supported behavior and [R2 scoped signoff](https://github.com/vanishs/boxweave/pull/170#issuecomment-7372809799) / [R3.0 crosswalk](https://github.com/vanishs/boxweave/pull/170#issuecomment-7373015983) govern the current candidate; no historical aggregate PASS or new scope waiver is inferred. Preserve applicable native safety requirements, negative witnesses and independent proof. Current scoped release accepts the implemented development loop without promising autonomous orchestration or arbitrary-depth isolation.
+
 **2026-11-15 delivery/verification order (does not weaken the product):** [S3/S4/S5 reallocation](../history/development/S3_S4_S5_MINIMAL_REBALANCE_2026-11-15.md). S3 delivers safe File List/Read/exclusive Create plus a **supervised single-Agent** Guest Git test FAIL→fix→PASS without peer/forward and without unattended OAuth token refresh; unsafe file replace/delete remain typed UNSUPPORTED. S4 completes #148 stable OAuth actor, native Create/Delete recovery and network/peer/forward. S5 proves the **full** originally described two-Agent handoff/TC-015/016, #151 postrestart fate, hosted networking and release. The final full seven-step loop below is still the product acceptance target, not an S3-only delivery gate.
 
 
