@@ -13,6 +13,8 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
+import urllib.error
 import urllib.request
 
 import release_version_plan as policy
@@ -41,6 +43,48 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+class PlannerReadFailure(RuntimeError):
+    """Safe diagnostic: endpoint category/status only, never URL or body."""
+
+    def __init__(self, stage, status):
+        super().__init__(f"Release planner {stage} GET HTTP {status}")
+
+
+def read_response(open_response, limit, stage):
+    """Bounded retries for reads only. Never retry arbitrary 403 responses."""
+    deadline = time.monotonic() + 180
+    for attempt in range(3):
+        try:
+            with open_response() as response:
+                raw = response.read(limit + 1)
+            policy.require(len(raw) <= limit, "oversized " + stage + " response")
+            return raw
+        except urllib.error.HTTPError as error:
+            status = error.code
+            headers = error.headers or {}
+            remaining = headers.get("X-RateLimit-Remaining", "")
+            reset = headers.get("X-RateLimit-Reset", "")
+            retry_after = headers.get("Retry-After", "")
+            error.close()
+            def numeric(value):
+                return isinstance(value, str) and value.isascii() and value.isdecimal() and len(value) <= 12
+            delay = None
+            if status in (403, 429):
+                if numeric(retry_after):
+                    delay = max(1, int(retry_after))
+                if remaining == "0" and numeric(reset):
+                    delay = max(delay or 0, int(reset) - int(time.time()) + 2, 1)
+                if status == 429 and delay is None:
+                    delay = 30
+            elif status in (502, 503, 504):
+                delay = 2 ** attempt
+            print("RELEASE_PLANNER_HTTP", "stage=" + stage, "status=" + str(status), flush=True)
+            if attempt == 2 or delay is None or delay > deadline - time.monotonic():
+                raise PlannerReadFailure(stage, status) from None
+            time.sleep(delay)
+    raise AssertionError("unreachable planner read")
+
+
 class Github:
     def __init__(self, token=None, *, installation_proof=None):
         self.token = token
@@ -55,10 +99,8 @@ class Github:
         if self.token:
             headers["Authorization"] = "Bearer " + self.token
         req = urllib.request.Request(API + path if path else API.rstrip("/"), headers=headers, method="GET")
-        with self.opener.open(req, timeout=30) as response:
-            raw = response.read(MAX_RESPONSE + 1)
-            policy.require(len(raw) <= MAX_RESPONSE, "oversized API response")
-        return load_json(raw)
+        stage = "release inventory" if path.startswith("releases?") else "repository metadata"
+        return load_json(read_response(lambda: self.opener.open(req, timeout=30), MAX_RESPONSE, stage))
 
     def require_draft_access(self):
         if self.installation_proof is not None:
@@ -95,10 +137,8 @@ class Github:
         policy.parse_tag(tag)
         # Public release manifest only: never send API token to asset redirects.
         url = f"https://github.com/{REPO}/releases/download/{tag}/release.json"
-        with urllib.request.urlopen(url, timeout=30) as response:
-            raw = response.read(256 * 1024 + 1)
-        policy.require(len(raw) <= 256 * 1024, "oversized manifest")
-        return raw
+        return read_response(lambda: urllib.request.urlopen(url, timeout=30),
+                             256 * 1024, "public manifest")
 
 
 def remote_refs():
@@ -293,9 +333,9 @@ def main():
         result = plan(a.root.resolve(), a.source, Github(token), reservations, a.channel, reviews, a.public_audit)
         print(json.dumps(result, sort_keys=True))
         return 2 if result["status"] == "review" else 0
-    except (ValueError, OSError, TypeError, KeyError, AttributeError, subprocess.SubprocessError) as e:
+    except (ValueError, OSError, TypeError, KeyError, AttributeError, RuntimeError, subprocess.SubprocessError) as e:
         # Do not print arbitrary API response bodies, commands or token-bearing headers.
-        print(json.dumps({"status": "blocked", "reason": str(e)[:300] if isinstance(e, ValueError) else type(e).__name__}))
+        print(json.dumps({"status": "blocked", "reason": str(e)[:300] if isinstance(e, (ValueError, PlannerReadFailure)) else type(e).__name__}))
         return 2
 
 

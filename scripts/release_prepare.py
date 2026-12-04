@@ -50,9 +50,9 @@ def workflow_context(env, root):
     return source, int(run_id), actor
 
 
-def capture_bundle(root, source, run_id, channel, reviews):
+def capture_bundle(root, source, run_id, channel, reviews, *, read_token=None):
     records = {}
-    audit = planner.plan(root, source, planner.Github(), [], channel, reviews,
+    audit = planner.plan(root, source, planner.Github(read_token), [], channel, reviews,
                          public_audit=True, capture_record=records)
     return {"format": 1, "run_id": run_id, "source": source, "channel": channel,
             "captures": records, "audit": audit, "reviews": reviews}
@@ -153,9 +153,19 @@ def main():
         source, run_id, actor = workflow_context(os.environ, args.root)
         if args.stage == "capture":
             policy.require(not os.environ.get("GH_TOKEN") and not os.environ.get("GITHUB_TOKEN"),
-                           "capture must not receive GitHub tokens")
+                           "capture must not receive writer token variables")
+            # Only the workflow's contents:read token is supplied here. It is
+            # not an App credential, and the catalog subprocess environment
+            # excludes it. The capture verdict remains advisory.
+            read_token = os.environ.get("CAPTURE_READ_TOKEN")
+            if read_token:
+                policy.require(os.environ.get("GITHUB_JOB") == "capture"
+                               and os.environ.get("GITHUB_WORKFLOW_REF") ==
+                               "vanishs/boxweave/.github/workflows/v1-release-orchestration.yml@refs/heads/v1",
+                               "read credential outside protected capture job")
             reviews = bounded_json(args.reviews) if args.reviews else {}
-            bundle = capture_bundle(args.root, source, run_id, args.channel, reviews)
+            bundle = capture_bundle(args.root, source, run_id, args.channel, reviews,
+                                    read_token=read_token)
             raw = policy.json_bytes(bundle)
             policy.require(len(raw) <= MAX_BUNDLE, "capture bundle too large")
             args.bundle.write_bytes(raw)
@@ -187,7 +197,7 @@ def main():
     except (ValueError, OSError, TypeError, KeyError, AttributeError, RuntimeError,
             subprocess.SubprocessError) as exc:
         # Never print arbitrary HTTP bodies, token values or captured source logs.
-        print(json.dumps({"state": "BLOCKED", "reason": str(exc)[:200] if isinstance(exc, (ValueError, RequestFailed))
+        print(json.dumps({"state": "BLOCKED", "reason": str(exc)[:200] if isinstance(exc, (ValueError, RequestFailed, planner.PlannerReadFailure))
                           else type(exc).__name__}))
         return 2
 
