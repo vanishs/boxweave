@@ -11,6 +11,21 @@ WORKFLOW_URL=REPO_URL+"/actions/workflows/v1-release-orchestration.yml"
 # Exact internal messages only. Never expose arbitrary exception text, HTTP
 # bodies, user comments, paths, credentials, or signed download URLs.
 REASONS={
+    **{message:("EFFECT_UNCERTAIN","The original effect was dispatched but bounded readback did not establish completion.")
+       for message in ("tag creation readback pending","draft creation readback pending",
+                       "starter deletion readback pending","asset upload readback pending",
+                       "release visibility readback pending","public release readback pending",
+                       "public tag readback pending","Latest policy readback pending")},
+    "missing release identity":("VALIDATION_FAILED","Expected release identity was not established."),
+    "Latest readback disagreement":("VALIDATION_FAILED","Authenticated and public Latest observations disagree."),
+    "Latest policy readback mismatch":("CONFLICT","Observed Latest differs from the exact planned release policy."),
+    "independent public inventory differs":("CONFLICT","Authenticated and public asset identities differ."),
+    "public tag/source mismatch":("CONFLICT","The public tag does not point to the original candidate."),
+    "tag/source mismatch":("CONFLICT","The tag does not point to the original candidate."),
+    "incomplete published inventory":("VALIDATION_FAILED","The published asset inventory is incomplete."),
+    "remote asset metadata mismatch":("CONFLICT","Remote asset metadata differs from the sealed candidate."),
+    "remote asset bytes mismatch":("CONFLICT","Remote asset bytes differ from the sealed candidate."),
+    "foreign or changed release":("CONFLICT","The observed release identity or content differs from the original capsule."),
     "approval does not bind original intent":("AUTHORIZATION_REJECTED","The configured approval belongs to a different intent."),
     "approval acceptance identity changed":("AUTHORIZATION_REJECTED","The approved acceptance digest differs from the verified report."),
     "publication authorization missing or changed":("AUTHORIZATION_REJECTED","The original publication authorization is missing or changed."),
@@ -85,7 +100,13 @@ def failure(exc,stage,env=None,*,identity=None):
     from release_publication_http import HttpFailure
     env=os.environ if env is None else env
     message=str(exc)
-    category,reason=REASONS.get(message,("FAILED_UNCLASSIFIED","A release step failed; exact outcome is not established."))
+    # Match fixed categories only; never echo a dynamic suffix or exception text.
+    known=message
+    for prefix in ("foreign or changed release","remote asset metadata mismatch","remote asset bytes mismatch"):
+        if message.startswith(prefix+": "):
+            known=prefix
+            break
+    category,reason=REASONS.get(known,("FAILED_UNCLASSIFIED","A release step failed; exact outcome is not established."))
     # Only known exception classes/methods. A generic 403 is not evidence
     # of rate limiting; a write failure is always reconciled, never replayed.
     method=getattr(exc,"method",None)
