@@ -74,6 +74,7 @@ jobs:
       - name: Capture exact source without write credentials
         if: inputs.resume == ''
         env:
+          CAPTURE_READ_TOKEN: ${{ github.token }}
           CHANNEL: ${{ inputs.channel }}
           REVIEW_JSON: ${{ inputs.review_json }}
         run: |

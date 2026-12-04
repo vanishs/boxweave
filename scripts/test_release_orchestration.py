@@ -20,6 +20,8 @@ class PreparationWorkflowTests(unittest.TestCase):
         self.assertIn("persist-credentials: false", text)
         self.assertIn("GITHUB_REF_PROTECTED", capture)
         self.assertIn("release_prepare.py capture", capture)
+        self.assertIn("CAPTURE_READ_TOKEN: ${{ github.token }}", capture)
+        self.assertNotIn("actions/create-github-app-token", capture)
         self.assertIn("BOXWEAVE_RELEASE_PREPARATION_ENABLED == 'true'", prepare)
         self.assertIn("environment: boxweave-release-preparation", prepare)
         self.assertIn("permission-contents: write", prepare)

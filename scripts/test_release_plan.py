@@ -1,7 +1,8 @@
 import copy
+import urllib.error
 from pathlib import Path
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import release_plan as p
 from test_release_version_plan import A, B, C, snapshot, release
@@ -29,6 +30,36 @@ class InventoryTests(unittest.TestCase):
             client.require_protected_head(A)
             with self.assertRaisesRegex(ValueError, "current protected"):
                 client.require_protected_head(B)
+
+    def test_read_rate_limit_and_safe_diagnostics(self):
+        def failure(status, headers):
+            return urllib.error.HTTPError("https://example.invalid/secret", status,
+                                          "private error", headers, None)
+        response = MagicMock()
+        response.__enter__.return_value.read.return_value = b"{}"
+        with patch.object(p.time, "sleep") as sleep:
+            opener = Mock(side_effect=[failure(403, {"Retry-After": "1"}), response])
+            self.assertEqual(p.read_response(opener, 100, "release inventory"), b"{}")
+            sleep.assert_called_once_with(1)
+            opener = Mock(side_effect=failure(403, {}))
+            with self.assertRaisesRegex(p.PlannerReadFailure, "release inventory GET HTTP 403"):
+                p.read_response(opener, 100, "release inventory")
+            opener.assert_called_once()
+            opener = Mock(side_effect=failure(404, {}))
+            with self.assertRaisesRegex(p.PlannerReadFailure, "public manifest GET HTTP 404"):
+                p.read_response(opener, 100, "public manifest")
+            opener.assert_called_once()
+
+    def test_read_token_is_api_only(self):
+        client = p.Github("fixture-only")
+        response = MagicMock()
+        response.__enter__.return_value.read.return_value = b"{}"
+        with patch.object(client.opener, "open", return_value=response) as api:
+            client.request("releases?per_page=100&page=1")
+            self.assertEqual(api.call_args.args[0].get_header("Authorization"), "Bearer fixture-only")
+        with patch.object(p.urllib.request, "urlopen", return_value=response) as public:
+            client.manifest("v1.0.0")
+            self.assertIsInstance(public.call_args.args[0], str)
 
     def test_paginated_and_bounded(self):
         client = p.Github()
