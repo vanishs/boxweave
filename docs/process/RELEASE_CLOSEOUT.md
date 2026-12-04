@@ -21,7 +21,7 @@
 
 No executable public-go switch named PUBLIC_GO or PUBLIC_RELEASE_GO was found in the tracked source audit. Two stale HOST_GO references in executable output are informational; their replacement preserves the safety meaning without requiring a historical signoff label. The old S5 wrappers and unique historical acceptance records remain intact.
 
-## New automation (development; not enabled)
+## New automation (isolated acceptance passed; production not enabled)
 
 See [release operations and migration](RELEASE_OPERATIONS.md) for exclusive route selection, operator entrypoints and one-time setup.
 
@@ -29,4 +29,4 @@ After independently verified P4 publication, the same orchestration workflow can
 
 A failure here leaves the original release PUBLISHED. Resume the same original intent using the workflow's resume_publication input; do not publish again or build another candidate. A changed base before PR creation can be replanned; if an original PR exists, close it unmerged before a reviewed new generation. The controller never force-updates the branch. If the original merge succeeded but the response was lost or public raw-file propagation lags, reconcile that merge and retry readback only. A newer stable Latest or selector downgrade is refused. Pending metadata blocks new automated release admissions.
 
-The separate closeout environment requires its explicit enable variable, repository-scoped App with Contents and Pull requests write and Checks read, and the same serialized workflow. Keep it disabled until isolated real protected-PR and recovery acceptance. No publication or metadata authority follows from fixture tests. See the [automation plan](../development/ONE_CLICK_RELEASE_AUTOMATION_PLAN.md).
+The separate closeout environment requires its explicit enable variable, repository-scoped App with Contents and Pull requests write and Checks read, and the same serialized workflow. The [isolated live experiment](https://github.com/vanishs/boxweave-release-lab/actions/runs/47274040145) verified actual publication and normal protected metadata PR merge, both with injected post-effect response loss reconciled. Keep production disabled until the separate migration and owner authorization are complete. No production publication or metadata authority follows from isolated acceptance. See the [automation plan](../development/ONE_CLICK_RELEASE_AUTOMATION_PLAN.md).
