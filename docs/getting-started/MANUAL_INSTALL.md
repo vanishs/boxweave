@@ -1,6 +1,6 @@
 # Install BoxWeave
 
-For a new deployment, start with the [quick start](QUICK_START.md). This page is the detailed operator reference: host preparation, verified fresh installation, OAuth, and maintenance. [v1.0.0](https://github.com/vanishs/boxweave/releases/tag/v1.0.0) is the first published stable release, with independently verified original accepted assets. Use the documentation, wrapper and binary from the exact matching release. See [current status](../STATUS.md).
+For a new deployment, start with the [quick start](QUICK_START.md). This page is the detailed operator reference: host preparation, verified fresh installation, OAuth, and maintenance. The [current stable record](../../CURRENT_STABLE_RELEASE.md) identifies the verified stable release and exact assets; v1.0.0 is the historical first stable release. Use the documentation, wrapper and binary from the exact matching release. See [current status](../STATUS.md).
 
 **Already running BoxWeave?** Go directly to [existing installations](#existing-installations) or [forward-only upgrade](#forward-only-controller-upgrade-new-baseline), not the fresh installer.
 

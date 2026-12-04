@@ -115,6 +115,9 @@ jobs:
           test "$(git rev-parse HEAD)" = "$EXACT_HEAD"
           test "$(go env GOARCH)" = "$GOARCH_EXPECTED"
           test "$(go env CGO_ENABLED)" = 1
+          if [[ "$GITHUB_REF" == refs/heads/release/* ]]; then
+            test "$GITHUB_RUN_ATTEMPT" = 1 || { echo "Original RC build attempt changed; reconcile original artifact" >&2; exit 1; }
+          fi
           base_version=$(cat VERSION)
           test "$base_version" = 1.0.0 || [[ "$base_version" =~ ^1\.[0-9]+\.[0-9]+$ ]]
           version="$base_version-rc.1"
@@ -147,6 +150,7 @@ jobs:
     needs: [native-s25-gate, candidate]
     outputs:
       native_manifest_sha256: ${{ steps.crosswalk.outputs.manifest_sha256 }}
+      original_artifact_id: ${{ steps.crosswalk.outputs.original_artifact_id }}
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/v1.')
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -161,10 +165,15 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: v1-release-candidate-manifest
-          path: release-assets
+      - name: Acquire original RC archive by immutable artifact ID
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/release_artifact_fetch.py --source "$GITHUB_SHA" \
+            --tag "${GITHUB_REF#refs/heads/release/}" --run-id "$GITHUB_RUN_ID" \
+            --directory release-assets --seal "$RUNNER_TEMP/original-release-seal.json"
       - name: Require the exact protected v1 HEAD and release candidate
         env:
           GH_TOKEN: ${{ github.token }}
@@ -186,8 +195,10 @@ jobs:
           python3 scripts/pr191_s2_ci_gate.py --release release-assets | tee "$RUNNER_TEMP/native-s2-gate.log"
           grep -Fxq P2_R4_SCOPED_RELEASE_S2_EXACT_CI_CROSSWALK=PASS "$RUNNER_TEMP/native-s2-gate.log"
           echo "manifest_sha256=$(sha256sum release-assets/SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "original_artifact_id=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["original"]["artifact_id"])' "$RUNNER_TEMP/original-release-seal.json")" >> "$GITHUB_OUTPUT"
 
   native-s25-gate:
+    needs: candidate
     name: v1-prerelease-nested-S2.5-isolated-runner
     # Each job receives a fresh GitHub-hosted VM. S2 installs Incus,
     # so S2.5's foreign-native-state guard must never run on S2's runner.
@@ -215,9 +226,20 @@ jobs:
           set -euo pipefail
           python3 scripts/pr191_s2_ci_gate.py --release-version
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/v1" --jq .object.sha)" = "$GITHUB_SHA"
+      - name: Acquire the original exact RC candidate (no rebuild)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/release_artifact_fetch.py --source "$GITHUB_SHA" \
+            --tag "${GITHUB_REF#refs/heads/release/}" --run-id "$GITHUB_RUN_ID" \
+            --directory "$RUNNER_TEMP/original-release-assets" --seal "$RUNNER_TEMP/original-release-seal.json"
       - name: Real nested independent Agent/Incus verifier
         shell: bash
         env:
+          BW_RELEASE_ASSETS: ${{ runner.temp }}/original-release-assets
+          BW_RELEASE_SEAL: ${{ runner.temp }}/original-release-seal.json
           P1B_S25_SCOPED: '1'
           P1B_S25_EXACT_HEAD: ${{ github.sha }}
         run: |
@@ -262,6 +284,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$EXACT_HEAD"
           tag=""
           if [[ "$GITHUB_REF" == refs/heads/release/* ]]; then
+            test "$GITHUB_RUN_ATTEMPT" = 1 || { echo "Original RC package attempt changed; reconcile original artifact" >&2; exit 1; }
             tag="${GITHUB_REF#refs/heads/release/}"
           fi
           if [[ -z "$tag" ]]; then tag="v$(cat VERSION)-rc.1"; fi
@@ -279,23 +302,33 @@ jobs:
 
   publish:
     name: v1-immutable-development-RC-release
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/v1.')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/v1.') && (vars.BOXWEAVE_RELEASE_ROUTE == '' || vars.BOXWEAVE_RELEASE_ROUTE == 'legacy')
+    concurrency:
+      group: v1-release-orchestration
+      cancel-in-progress: false
     needs: [source, linux, native-s2-gate, native-s25-gate, candidate]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: v1-release-candidate-manifest
-          path: release-assets
+      - name: Acquire original RC archive by immutable artifact ID
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/release_artifact_fetch.py --source "$GITHUB_SHA" \
+            --tag "${GITHUB_REF#refs/heads/release/}" --run-id "$GITHUB_RUN_ID" \
+            --directory release-assets --seal "$RUNNER_TEMP/original-release-seal.json"
       - name: Exact v1 HEAD, release branch, tag and immutable asset-set protection; publish prerelease only
         env:
           GH_TOKEN: ${{ github.token }}
           EXPECTED_NATIVE_MANIFEST_SHA256: ${{ needs.native-s2-gate.outputs.native_manifest_sha256 }}
+          EXPECTED_ARTIFACT_ID: ${{ needs.native-s2-gate.outputs.original_artifact_id }}
         shell: bash
         run: |
           set -euo pipefail
@@ -311,6 +344,7 @@ jobs:
           (cd release-assets && sha256sum -c SHA256SUMS)
           [[ "$EXPECTED_NATIVE_MANIFEST_SHA256" =~ ^[0-9a-f]{64}$ ]]
           test "$(sha256sum release-assets/SHA256SUMS | cut -d' ' -f1)" = "$EXPECTED_NATIVE_MANIFEST_SHA256"
+          test "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["original"]["artifact_id"])' "$RUNNER_TEMP/original-release-seal.json")" = "$EXPECTED_ARTIFACT_ID"
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$INPUT_TAG" >/dev/null 2>&1; then
             test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$INPUT_TAG" --jq .object.sha)" = "$GITHUB_SHA"
             if gh release view "$INPUT_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
@@ -321,9 +355,9 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$INPUT_TAG" -f sha="$GITHUB_SHA" >/dev/null
           fi
           gh release create "$INPUT_TAG" release-assets/* \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false \
             --title "BoxWeave $INPUT_TAG development prerelease" \
-            --notes "Immutable v1 development candidate. Not S5 release qualified or HOST_GO. Separate explicit host approval, native preflight and exact binary digest are required; V1_PUBLISHED_RELEASE is unchanged."
+            --notes "Immutable v1 prerelease candidate. Publication is not stable distribution or target host certification. Separate explicit host approval, native preflight and exact binary digest are required; V1_PUBLISHED_RELEASE is unchanged."
           mkdir -p release-readback
           gh release download "$INPUT_TAG" --repo "$GITHUB_REPOSITORY" --dir release-readback
           cmp release-assets/SHA256SUMS release-readback/SHA256SUMS

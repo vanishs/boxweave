@@ -6,6 +6,9 @@ set -eu
 test "${P1B_S25_SCOPED:-0}" = 1
 test "$GITHUB_ACTIONS" = true
 test "$RUNNER_ENVIRONMENT" = github-hosted
+case "${GITHUB_JOB:-}" in
+  prepared-n2|prepared-s25) test -n "${BW_BUILD_CLAIM:?}"; python3 scripts/release_native_input.py --prepared-tag >/dev/null ;;
+esac
 test "$(id -u)" != 0
 sudo -n true
 grep -q '^ID=ubuntu$' /etc/os-release
@@ -37,14 +40,19 @@ for name in ("/","/usr","/usr/local","/usr/local/bin"):
         os.chmod(name,stat.S_IMODE(s.st_mode)&~0o022)
     assert not os.lstat(name).st_mode&0o022
 P1B_S25_PARENT
+ if test -n "${BW_BUILD_CLAIM:-}"; then
+   prepared_tag="$(python3 scripts/release_native_input.py --prepared-tag)"
+   python3 scripts/release_native_input.py --directory "${BW_RELEASE_ASSETS:?}" --seal "${BW_RELEASE_SEAL:?}" --tag "$prepared_tag" --source "$(git rev-parse HEAD)" --destination "$work/staging/boxweave"
+ else
  case "${GITHUB_REF:-}" in
    refs/heads/release/*)
      release_version="$(python3 scripts/pr191_s2_ci_gate.py --release-version)"
-     CGO_ENABLED=1 go build -trimpath -buildvcs=false -ldflags "-X main.version=$release_version -X main.commit=$(git rev-parse HEAD) -buildid=" -o "$work/staging/boxweave" ./cmd/boxweave
+     python3 scripts/release_native_input.py --directory "${BW_RELEASE_ASSETS:?}" --seal "${BW_RELEASE_SEAL:?}"        --tag "v$release_version" --source "$(git rev-parse HEAD)" --destination "$work/staging/boxweave"
      ;;
    *) CGO_ENABLED=1 go build -trimpath -ldflags "-X main.version=1.0.25-s25lab -X main.commit=$(git rev-parse HEAD)" -o "$work/staging/boxweave" ./cmd/boxweave
      ;;
  esac
+ fi
  sudo install -m 0755 "$work/staging/boxweave" /usr/local/bin/boxweave-s25-candidate
  cp scripts/pr191_s25_scoped_setup.sh "$work/staging/pr191_s25_scoped_setup.sh"
  cp install.sh "$work/staging/s25-install.sh"

@@ -1,0 +1,596 @@
+name: v1 release orchestration (candidate preparation and acceptance)
+
+# Publication requires exact candidate acceptance and separately reviewed approval.
+# The protected preparation job must stay disabled until P0.2 isolated
+# authorization, event attribution, cancellation and merge proof is recorded.
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "Release channel"
+        type: choice
+        options:
+          - stable
+          - rc
+        default: stable
+      resume:
+        description: "Resume original intent ID (optional, leave empty for a new request)"
+        type: string
+        required: false
+      resume_publication:
+        description: "Original accepted/publishing/published intent ID (optional; no rebuild)"
+        type: string
+        required: false
+      diagnose_intent:
+        description: "Read recorded original intent and next action (no release writes)"
+        type: string
+        required: false
+      retire_intent:
+        description: "Reviewed pre-publication retirement intent ID (optional; no release effects)"
+        type: string
+        required: false
+      review_json:
+        description: "Optional reviewed source-bound behavioral evidence JSON (no secrets)"
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v1-release-orchestration
+  cancel-in-progress: false
+
+jobs:
+  capture:
+    name: read-only-release-preparation
+    if: inputs.resume_publication == '' && inputs.retire_intent == '' && inputs.diagnose_intent == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      bundle_name: ${{ steps.bundle.outputs.name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require current protected v1 source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = vanishs/boxweave
+          test "$GITHUB_REF" = refs/heads/v1
+          test "$GITHUB_REF_PROTECTED" = true
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/v1" --jq .object.sha)" = "$GITHUB_SHA"
+      - uses: actions/setup-go@v5
+        if: inputs.resume == ''
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Capture exact source without write credentials
+        if: inputs.resume == ''
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          REVIEW_JSON: ${{ inputs.review_json }}
+        run: |
+          set -eu
+          mkdir -p release-preparation
+          if [ -z "$REVIEW_JSON" ]; then printf '%s' '{}' > "$RUNNER_TEMP/release-review.json"; else printf '%s' "$REVIEW_JSON" > "$RUNNER_TEMP/release-review.json"; fi
+          python3 scripts/release_prepare.py capture --channel "$CHANNEL" --reviews "$RUNNER_TEMP/release-review.json" --bundle release-preparation/capture.json
+      - name: Report selected release route
+        env:
+          RELEASE_ROUTE: ${{ vars.BOXWEAVE_RELEASE_ROUTE }}
+        run: |
+          case "$RELEASE_ROUTE" in
+            unified) echo "Unified route selected; protected stage switches still apply." ;;
+            ""|legacy) echo "Read-only audit: legacy route selected. No unified write stages." ;;
+            *) echo "Unknown route: all publication writes disabled." ;;
+          esac
+      - name: Identify original capture artifact
+        id: bundle
+        if: inputs.resume == ''
+        run: echo "name=v1-release-preparation-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: inputs.resume == ''
+        with:
+          name: ${{ steps.bundle.outputs.name }}
+          path: release-preparation/capture.json
+          if-no-files-found: error
+          retention-days: 30
+
+  prepare:
+    name: protected-version-preparation
+    needs: capture
+    if: vars.BOXWEAVE_RELEASE_ROUTE == 'unified' && vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED == 'true' && github.ref == 'refs/heads/v1' && github.ref_protected
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      state: ${{ steps.prepare.outputs.state }}
+      claim: ${{ steps.prepare.outputs.claim }}
+      build_new: ${{ steps.prepare.outputs.build_new }}
+      source: ${{ steps.prepare.outputs.source }}
+      tag: ${{ steps.prepare.outputs.tag }}
+      artifact_name: ${{ steps.prepare.outputs.artifact_name }}
+      amd64_name: ${{ steps.prepare.outputs.amd64_name }}
+      arm64_name: ${{ steps.prepare.outputs.arm64_name }}
+    # Separate protected environment, not accessible from PR source workflows.
+    environment: boxweave-release-preparation
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: inputs.resume == ''
+        with:
+          name: ${{ needs.capture.outputs.bundle_name }}
+          path: release-preparation
+      - name: Mint short-lived repository-scoped App token
+        id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.BOXWEAVE_RELEASE_APP_ID }}
+          private-key: ${{ secrets.BOXWEAVE_RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-checks: read
+      - name: Reconcile original intent and prepare protected version source
+        id: prepare
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          BOXWEAVE_RELEASE_ROUTE: ${{ vars.BOXWEAVE_RELEASE_ROUTE }}
+          BOXWEAVE_RELEASE_PREPARATION_ENABLED: ${{ vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED }}
+          CHANNEL: ${{ inputs.channel }}
+          RESUME: ${{ inputs.resume }}
+        run: |
+          set -eu
+          python3 scripts/release_prepare.py prepare --channel "$CHANNEL" --resume "$RESUME" --bundle release-preparation/capture.json
+
+  candidate-build:
+    name: prepared-candidate-build-${{ matrix.arch }}
+    needs: prepare
+    if: needs.prepare.outputs.state == 'SOURCE_READY' && needs.prepare.outputs.build_new == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 55
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.source }}
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build original prepared candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
+          ARCH: ${{ matrix.arch }}
+        run: python3 scripts/release_prepared_build.py build --arch "$ARCH" --directory release-assets
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.arch == 'amd64' && needs.prepare.outputs.amd64_name || needs.prepare.outputs.arm64_name }}
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 30
+
+  candidate-package:
+    name: prepared-candidate-package
+    needs: [prepare, candidate-build]
+    if: needs.prepare.outputs.state == 'SOURCE_READY' && needs.prepare.outputs.build_new == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.source }}
+          persist-credentials: false
+      - name: Package exact prepared candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
+        run: python3 scripts/release_prepared_build.py package --directory release-assets
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ needs.prepare.outputs.artifact_name }}
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 30
+
+  candidate-recover:
+    name: verify-original-prepared-candidate
+    outputs:
+      seal_sha256: ${{ steps.seal.outputs.sha256 }}
+    needs: [prepare, candidate-package]
+    if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.state == 'SOURCE_READY' && (needs.candidate-package.result == 'success' || (needs.candidate-package.result == 'skipped' && needs.prepare.outputs.build_new == 'false'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.source }}
+          persist-credentials: false
+      - name: Verify original package and both architecture producer archives
+        id: seal
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
+        run: |
+          set -eu
+          python3 scripts/release_artifact_fetch.py --prepared --directory release-assets --seal "$RUNNER_TEMP/prepared-seal.json"
+          echo "sha256=$(PYTHONPATH=scripts python3 -c 'import json,sys;from release_version_plan import fingerprint;print(fingerprint(json.load(open(sys.argv[1]))))' "$RUNNER_TEMP/prepared-seal.json")" >> "$GITHUB_OUTPUT"
+      - name: Generate exact candidate preapproval template (not authorization)
+        run: python3 scripts/release_review_packet.py --seal "$RUNNER_TEMP/prepared-seal.json" --output "$RUNNER_TEMP/candidate-review.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prepared-candidate-review-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/candidate-review.json
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prepared-candidate-seal-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/prepared-seal.json
+          if-no-files-found: error
+          retention-days: 30
+
+  candidate-bind:
+    name: persist-original-candidate-seal
+    needs: [prepare, candidate-recover]
+    if: needs.candidate-recover.result == 'success' && vars.BOXWEAVE_RELEASE_ROUTE == 'unified' && vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: boxweave-release-preparation
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Mint scoped journal credential
+        id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.BOXWEAVE_RELEASE_APP_ID }}
+          private-key: ${{ secrets.BOXWEAVE_RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+      - name: Bind exact verified seal digest to original journal
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
+          BW_CANDIDATE_SEAL_SHA256: ${{ needs.candidate-recover.outputs.seal_sha256 }}
+          BOXWEAVE_RELEASE_ROUTE: ${{ vars.BOXWEAVE_RELEASE_ROUTE }}
+          BOXWEAVE_RELEASE_PREPARATION_ENABLED: ${{ vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED }}
+        run: python3 scripts/release_seal_journal.py
+
+  prepared-n2:
+    name: prepared-native-n2-${{ matrix.mode }}
+    needs: [prepare, candidate-recover, candidate-bind]
+    if: needs.candidate-bind.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [scoped, scoped-retirement, scoped-offline-empty, scoped-offline-settled, scoped-offline-original, scoped-create-ack, scoped-delete-ack, scoped-update-ack, scoped-update-ack-receipt, scoped-create-wal-before, scoped-create-wal-after, scoped-delete-wal-before, scoped-delete-wal-after, scoped-exec-wal-before, scoped-exec-wal-after, scoped-update-ack-wal-before, scoped-update-ack-wal-after, scoped-exec-crash, scoped-sdk-compat, scoped-s2-native, scoped-exec-retention, scoped-update-transport, scoped-physical-quota, scoped-auth-races, scoped-noquota, scoped-malformed-exec, scoped-stop-ack, scoped-overlap, scoped-altpool]
+    env:
+      RUNNER_ENVIRONMENT: github-hosted
+      PR178_SCOPED_N2: '1'
+      P2_R3_OFFLINE: ${{ matrix.mode == 'scoped-offline-empty' && 'empty' || matrix.mode == 'scoped-offline-settled' && 'settled' || matrix.mode == 'scoped-offline-original' && 'original' || '' }}
+      PR182_SCOPED_RETIREMENT: ${{ matrix.mode == 'scoped-retirement' && '1' || '0' }}
+      P1B_ACK_CUT: ${{ matrix.mode == 'scoped-create-ack' && 'create' || matrix.mode == 'scoped-delete-ack' && 'delete' || matrix.mode == 'scoped-update-ack' && 'update' || matrix.mode == 'scoped-update-ack-receipt' && 'update-receipt' || '' }}
+      P1B_UPDATE_ACK_WAL: ${{ matrix.mode == 'scoped-update-ack-wal-before' && 'before' || matrix.mode == 'scoped-update-ack-wal-after' && 'after' || '' }}
+      P1B_WAL_CUT: ${{ matrix.mode == 'scoped-create-wal-before' && 'create-before' || matrix.mode == 'scoped-create-wal-after' && 'create-after' || matrix.mode == 'scoped-delete-wal-before' && 'delete-before' || matrix.mode == 'scoped-delete-wal-after' && 'delete-after' || matrix.mode == 'scoped-exec-wal-before' && 'exec-before' || matrix.mode == 'scoped-exec-wal-after' && 'exec-after' || '' }}
+      P1B_S2_EXEC_CRASH: ${{ matrix.mode == 'scoped-exec-crash' && '1' || '0' }}
+      P1B_S2_OVERLAP: ${{ matrix.mode == 'scoped-overlap' && '1' || '0' }}
+      P1B_S2_STOP_ACK: ${{ matrix.mode == 'scoped-stop-ack' && '1' || '0' }}
+      P1B_S2_MALFORMED_EXEC: ${{ matrix.mode == 'scoped-malformed-exec' && '1' || '0' }}
+      P1B_S2_AUTH_RACES: ${{ matrix.mode == 'scoped-auth-races' && '1' || '0' }}
+      P1B_S2_PHYSICAL_QUOTA: ${{ matrix.mode == 'scoped-physical-quota' && '1' || '0' }}
+      P1B_S2_NOQUOTA: ${{ matrix.mode == 'scoped-noquota' && '1' || '0' }}
+      P1B_S2_ALTPOOL: ${{ matrix.mode == 'scoped-altpool' && '1' || '0' }}
+      P1B_S2_UPDATE_TRANSPORT: ${{ matrix.mode == 'scoped-update-transport' && '1' || '0' }}
+      P1B_S2_RETENTION: ${{ matrix.mode == 'scoped-exec-retention' && '1' || '0' }}
+      P1B_S2_NATIVE: ${{ matrix.mode == 'scoped-s2-native' && '1' || '0' }}
+      P1B_S2_OLD_SDK: ${{ matrix.mode == 'scoped-sdk-compat' && '1' || '0' }}
+      PR211_SUITE: ''
+      N2_EVIDENCE_LANE: ${{ matrix.mode }}
+      N2_EXACT_HEAD: ${{ needs.prepare.outputs.source }}
+      BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
+      BW_CANDIDATE_SEAL_SHA256: ${{ needs.candidate-recover.outputs.seal_sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.source }}
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Set runner-local artifact paths
+        run: |
+          printf 'BW_RELEASE_ASSETS=%s/original-release-assets\nBW_RELEASE_SEAL=%s/original-release-seal.json\n' "$RUNNER_TEMP" "$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Acquire exact prepared candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/v1" --jq .object.sha)" = "$N2_EXACT_HEAD"
+          python3 scripts/release_artifact_fetch.py --prepared --directory "$BW_RELEASE_ASSETS" --seal "$BW_RELEASE_SEAL"
+      - name: Exact-head native bootstrap, Scoped install, recovery and retirement
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh scripts/n2_installed_lifecycle.sh | tee "$RUNNER_TEMP/n2-installed.log"
+          python3 scripts/pr191_n2_evidence_identity.py "$RUNNER_TEMP/n2-installed.log" "$N2_EXACT_HEAD"
+      - name: Require original installed lane assertions
+        run: bash scripts/pr191_n2_installed_gate.sh
+      - name: Bind exact candidate and original native receipt
+        id: receipt
+        run: |
+          set -eu
+          python3 scripts/release_prepared_evidence.py receipt --seal "$BW_RELEASE_SEAL" --log "$RUNNER_TEMP/n2-installed.log" --lane "$N2_EVIDENCE_LANE" --output "$RUNNER_TEMP/native.json"
+          echo "name=$(python3 -c 'import os,json; c=json.loads(os.environ["BW_BUILD_CLAIM"]);print("prepared-native-"+os.environ["N2_EVIDENCE_LANE"]+"-"+c["intent_id"]+"-"+os.environ["GITHUB_RUN_ID"]+"-"+os.environ["GITHUB_RUN_ATTEMPT"])')" >> "$GITHUB_OUTPUT"
+      - name: Retain exact native receipt
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.receipt.outputs.name }}
+          path: ${{ runner.temp }}/native.json
+          if-no-files-found: error
+          retention-days: 30
+
+  prepared-s25:
+    name: prepared-native-s25
+    needs: [prepare, candidate-recover, candidate-bind]
+    if: needs.candidate-bind.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read
+    env:
+      RUNNER_ENVIRONMENT: github-hosted
+      P1B_S25_SCOPED: '1'
+      P1B_S25_EXACT_HEAD: ${{ needs.prepare.outputs.source }}
+      BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
+      BW_CANDIDATE_SEAL_SHA256: ${{ needs.candidate-recover.outputs.seal_sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.source }}
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Set runner-local artifact paths
+        run: |
+          printf 'BW_RELEASE_ASSETS=%s/original-release-assets\nBW_RELEASE_SEAL=%s/original-release-seal.json\n' "$RUNNER_TEMP" "$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Acquire exact prepared candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/v1" --jq .object.sha)" = "$P1B_S25_EXACT_HEAD"
+          python3 scripts/release_artifact_fetch.py --prepared --directory "$BW_RELEASE_ASSETS" --seal "$BW_RELEASE_SEAL"
+      - name: Real nested independent Agent/Incus verifier
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh scripts/s25_bridgehead_lab.sh 2>&1 | tee "$RUNNER_TEMP/native-s25-gate.log"
+      - name: Require original S25 assertions
+        run: sh scripts/pr191_s25_evidence_check.sh "$RUNNER_TEMP/native-s25-gate.log" "$P1B_S25_EXACT_HEAD"
+      - name: Bind exact candidate and original native receipt
+        id: receipt
+        run: |
+          set -eu
+          python3 scripts/release_prepared_evidence.py receipt --seal "$BW_RELEASE_SEAL" --log "$RUNNER_TEMP/native-s25-gate.log" --lane s25 --output "$RUNNER_TEMP/native.json"
+          echo "name=$(python3 -c 'import os,json;c=json.loads(os.environ["BW_BUILD_CLAIM"]);print("prepared-native-s25-"+c["intent_id"]+"-"+os.environ["GITHUB_RUN_ID"]+"-"+os.environ["GITHUB_RUN_ATTEMPT"])')" >> "$GITHUB_OUTPUT"
+      - name: Retain exact native receipt
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.receipt.outputs.name }}
+          path: ${{ runner.temp }}/native.json
+          if-no-files-found: error
+          retention-days: 30
+
+  prepared-crosswalk:
+    name: prepared-exact-native-crosswalk
+    needs: [prepare, candidate-recover, prepared-n2, prepared-s25]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    env:
+      BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
+      BW_CANDIDATE_SEAL_SHA256: ${{ needs.candidate-recover.outputs.seal_sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.source }}
+          persist-credentials: false
+      - name: Reacquire immutable candidate and collect original CI evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          python3 scripts/release_acceptance.py --output "$RUNNER_TEMP/native-crosswalk.json" --review-packet "$RUNNER_TEMP/approval-template.json"
+      - name: Retain verified acceptance report
+        uses: actions/upload-artifact@v4
+        with:
+          name: prepared-native-crosswalk-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-crosswalk.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Retain review template (not authorization)
+        uses: actions/upload-artifact@v4
+        with:
+          name: prepared-review-template-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/approval-template.json
+          if-no-files-found: error
+          retention-days: 30
+
+  publish-prepared:
+    name: protected-exact-candidate-publication
+    needs: [prepare, prepared-crosswalk]
+    if: always() && !cancelled() && vars.BOXWEAVE_RELEASE_ROUTE == 'unified' && inputs.retire_intent == '' && inputs.diagnose_intent == '' && vars.BOXWEAVE_RELEASE_PUBLICATION_ENABLED == 'true' && github.repository == 'vanishs/boxweave' && github.ref == 'refs/heads/v1' && github.ref_protected && ((inputs.resume_publication != '' && inputs.resume == '' && needs.prepare.result == 'skipped') || (inputs.resume_publication == '' && vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED == 'true' && needs.prepare.result == 'success' && needs.prepared-crosswalk.result == 'success'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: boxweave-release-publication
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.resume_publication != '' && github.sha || needs.prepare.outputs.source }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Mint scoped publication App credential
+        id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.BOXWEAVE_RELEASE_APP_ID }}
+          private-key: ${{ secrets.BOXWEAVE_RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+      - name: Verify acceptance and reconcile original release
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          ACTIONS_READ_TOKEN: ${{ github.token }}
+          BOXWEAVE_RELEASE_ROUTE: ${{ vars.BOXWEAVE_RELEASE_ROUTE }}
+          BOXWEAVE_RELEASE_PUBLICATION_ENABLED: ${{ vars.BOXWEAVE_RELEASE_PUBLICATION_ENABLED }}
+          BOXWEAVE_RELEASE_APPROVAL_JSON: ${{ vars.BOXWEAVE_RELEASE_APPROVAL_JSON }}
+          BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
+          BW_PUBLICATION_RESUME: ${{ inputs.resume_publication }}
+        run: python3 scripts/release_publish_prepared.py --output "$RUNNER_TEMP/publication-receipt.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prepared-publication-receipt-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/publication-receipt.json
+          if-no-files-found: error
+          retention-days: 30
+
+  closeout:
+    name: protected-release-metadata-closeout
+    needs: [prepare, publish-prepared]
+    if: always() && !cancelled() && vars.BOXWEAVE_RELEASE_ROUTE == 'unified' && vars.BOXWEAVE_RELEASE_CLOSEOUT_ENABLED == 'true' && needs.publish-prepared.result == 'success' && github.repository == 'vanishs/boxweave' && github.ref == 'refs/heads/v1' && github.ref_protected
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    environment: boxweave-release-closeout
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Mint scoped metadata PR credential
+        id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.BOXWEAVE_RELEASE_APP_ID }}
+          private-key: ${{ secrets.BOXWEAVE_RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-checks: read
+      - name: Reconcile published release metadata through normal protected PR
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          BOXWEAVE_RELEASE_ROUTE: ${{ vars.BOXWEAVE_RELEASE_ROUTE }}
+          BOXWEAVE_RELEASE_CLOSEOUT_ENABLED: ${{ vars.BOXWEAVE_RELEASE_CLOSEOUT_ENABLED }}
+          BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
+          BW_PUBLICATION_RESUME: ${{ inputs.resume_publication }}
+        run: python3 scripts/release_closeout_ci.py --output "$RUNNER_TEMP/release-delivery.json"
+      - uses: actions/upload-artifact@v4
+        if: always() && !cancelled()
+        with:
+          name: prepared-release-delivery-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-delivery.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  retire-intent:
+    name: reviewed-pre-publication-retirement
+    if: inputs.retire_intent != '' && inputs.diagnose_intent == '' && inputs.resume == '' && inputs.resume_publication == '' && vars.BOXWEAVE_RELEASE_ROUTE == 'unified' && vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED == 'true' && github.repository == 'vanishs/boxweave' && github.ref == 'refs/heads/v1' && github.ref_protected
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: boxweave-release-preparation
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Mint scoped journal credential
+        id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.BOXWEAVE_RELEASE_APP_ID }}
+          private-key: ${{ secrets.BOXWEAVE_RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: read
+      - name: Verify settled original and retire without deleting resources
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          ACTIONS_READ_TOKEN: ${{ github.token }}
+          BOXWEAVE_RELEASE_ROUTE: ${{ vars.BOXWEAVE_RELEASE_ROUTE }}
+          BOXWEAVE_RELEASE_PREPARATION_ENABLED: ${{ vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED }}
+          BOXWEAVE_RELEASE_RETIREMENT_JSON: ${{ vars.BOXWEAVE_RELEASE_RETIREMENT_JSON }}
+          INTENT: ${{ inputs.retire_intent }}
+        run: python3 scripts/release_retire.py --intent "$INTENT"
+
+  diagnose-intent:
+    name: read-only-original-intent-diagnostics
+    if: inputs.diagnose_intent != '' && inputs.retire_intent == '' && inputs.resume == '' && inputs.resume_publication == '' && github.repository == 'vanishs/boxweave' && github.ref == 'refs/heads/v1' && github.ref_protected
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Read original durable state and suggested next action
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INTENT: ${{ inputs.diagnose_intent }}
+        run: python3 scripts/release_diagnostics.py --intent "$INTENT" --output "$RUNNER_TEMP/intent-diagnostics.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/intent-diagnostics.json
+          if-no-files-found: error
+          retention-days: 30

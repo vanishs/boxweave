@@ -24,6 +24,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   installed-lifecycle:
     if: github.repository == 'vanishs/boxweave' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || github.ref == 'refs/heads/feat/v1-network-reliability-20261122' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/v1.')))
@@ -32,7 +33,7 @@ jobs:
       group: v1-n2-${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == '1' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}-${{ matrix.mode }}
       cancel-in-progress: false
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 65
     strategy:
       fail-fast: false
       matrix:
@@ -80,7 +81,20 @@ jobs:
           set -euo pipefail
           python3 scripts/pr191_s2_ci_gate.py --release-version
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/v1" --jq .object.sha)" = "$GITHUB_SHA"
+      - name: Acquire the original exact RC candidate (no rebuild)
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/release_artifact_fetch.py --source "$N2_EXACT_HEAD" \
+            --tag "${GITHUB_REF#refs/heads/release/}" --directory "$RUNNER_TEMP/original-release-assets" \
+            --seal "$RUNNER_TEMP/original-release-seal.json" --wait-seconds 1800
       - name: Exact-head native bootstrap, Scoped install, recovery and retirement
+        env:
+          BW_RELEASE_ASSETS: ${{ runner.temp }}/original-release-assets
+          BW_RELEASE_SEAL: ${{ runner.temp }}/original-release-seal.json
         shell: bash
         run: |
           set -euo pipefail
@@ -90,6 +104,7 @@ jobs:
           python3 scripts/test_pr191_n2_evidence_identity.py
           python3 scripts/test_pr191_s2_witness_map.py
           python3 scripts/test_pr191_ci_apt_sources.py
+          python3 scripts/test_pr191_ci_apt_stage.py
           sh scripts/n2_installed_lifecycle.sh | tee "$RUNNER_TEMP/n2-installed.log"
           python3 scripts/pr191_n2_evidence_identity.py "$RUNNER_TEMP/n2-installed.log" "$N2_EXACT_HEAD"
       - name: Require original installed lane assertions

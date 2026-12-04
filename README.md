@@ -6,7 +6,7 @@ BoxWeave is a self-hosted MCP server for creating and managing Linux containers 
 
 No guest agent or SSH setup is required. Your AI client can run commands, work with files, build software and retrieve results directly through MCP. You keep control of the host and decide which clients may manage your Boxes.
 
-[Quick start](docs/getting-started/QUICK_START.md) · [Download v1.0.0](https://github.com/vanishs/boxweave/releases/tag/v1.0.0) · [What you can do](#what-you-can-do) · [Documentation](docs/INDEX.md)
+[Quick start](docs/getting-started/QUICK_START.md) · [Current stable download](CURRENT_STABLE_RELEASE.md) · [What you can do](#what-you-can-do) · [Documentation](docs/INDEX.md)
 
 ## Why BoxWeave?
 
@@ -32,7 +32,7 @@ That is the basic workflow. You do not need to memorize the MCP tool schemas to 
 
 ### Already have a compatible Incus host?
 
-In a new working directory on that host, download the matching release installer and checksum manifest:
+In a new working directory on that host, choose the verified tag in the [current stable record](CURRENT_STABLE_RELEASE.md) and download its matching installer and checksum manifest. The following uses v1.0.0 as an example; replace the tag with the selected release:
 
 ```sh
 RELEASE=v1.0.0
@@ -84,7 +84,7 @@ BoxWeave is not a general-purpose host administration service, Kubernetes replac
 
 ## Release status and documentation
 
-[v1.0.0](https://github.com/vanishs/boxweave/releases/tag/v1.0.0) is the first published stable release, with [verified original accepted assets](https://github.com/vanishs/boxweave/pull/170#issuecomment-7373681243). The default installer follows the separately reviewed [stable selector](V1_PUBLISHED_RELEASE); explicit-tag installation is available independently. Match the installer, binary and documentation to the exact release. BoxWeave uses `1.X.Y`: X changes when the public MCP contract changes (rediscover tools after upgrading); Y changes for improvements that preserve that contract. `-rc.N` identifies a release candidate. See [versioning and publication](docs/process/VERSIONING.md) and [status](docs/STATUS.md) for evidence and limitations.
+The [current stable record](CURRENT_STABLE_RELEASE.md) identifies the verified distribution and matching release files. The first stable release, v1.0.0, has [retained original acceptance evidence](https://github.com/vanishs/boxweave/pull/170#issuecomment-7373681243). The default installer follows the separately reviewed [stable selector](V1_PUBLISHED_RELEASE); explicit-tag installation is available independently. Match the installer, binary and documentation to the exact release. BoxWeave uses `1.X.Y`: X changes when the public MCP contract changes (rediscover tools after upgrading); Y changes for improvements that preserve that contract. `-rc.N` identifies a release candidate. See [versioning and publication](docs/process/VERSIONING.md) and [status](docs/STATUS.md) for evidence and limitations.
 
 | Start here | For reference |
 | --- | --- |
