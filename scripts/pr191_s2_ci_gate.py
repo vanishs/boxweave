@@ -99,6 +99,119 @@ def checked_lane(run, jobs, artifacts, lane, source, identity_only=False):
             "job_id": j[0]["id"], "artifact_id": a[0]["id"], "artifact_name": name}
 
 
+def pr_inventory(path, key):
+    """Read complete PR-only inventories, including prior partial reruns."""
+    rows = []
+    total = None
+    for page in range(1, 11):
+        payload = api(path + ("&" if "?" in path else "?") + f"per_page=100&page={page}")
+        batch, count = payload[key], payload["total_count"]
+        if (type(count) is not int or count < 0 or count > 1000 or
+                not isinstance(batch, list) or len(batch) > 100 or
+                (total is not None and count != total)):
+            raise ValueError("changing or incomplete PR inventory: " + key)
+        total = count
+        rows.extend(batch)
+        if len(rows) >= total:
+            if len(rows) != total or len({row["id"] for row in rows}) != total:
+                raise ValueError("duplicate or incomplete PR inventory: " + key)
+            return {key: rows, "total_count": total}
+        if len(batch) != 100:
+            raise ValueError("incomplete PR inventory page: " + key)
+    raise ValueError("PR inventory exceeds observation bound: " + key)
+
+
+def pr_lane_locations(run, lanes, source):
+    """Use only original successful mapped jobs, not unrelated N2 lanes.
+
+    A partial rerun may have only one job in its latest attempt. Once the
+    producer has settled, use the most recent actual execution of each lane
+    (never an earlier success if a later execution failed). Keep the original
+    job attempt and artifact name in the receipt. During a rerun, wait for its
+    terminal inventory rather than risk adopting a not-yet-scheduled old job.
+    Release acceptance retains the separate strict all-lane/current-attempt gate.
+    """
+    if run is None:
+        return {}, ["producer-not-created"]
+    attempt = run["run_attempt"]
+    if type(attempt) is not int or attempt <= 0:
+        raise ValueError("invalid producer attempt")
+    if attempt > 1 and run["status"] != "completed":
+        return {}, [f"run-{run['id']}-attempt-{attempt}-pending"]
+    path = "actions/runs/" + str(run["id"])
+    jobs = pr_inventory(path + "/jobs?filter=all", "jobs")
+    actual = records(jobs, "jobs")
+    artifacts = None
+    metadata, pending = {}, []
+    for lane in lanes:
+        name = ("s25-scoped-nested-startup-and-lifecycle" if lane == "s25"
+                else "installed-lifecycle (" + lane + ")")
+        matches = [j for j in actual if j["name"] == name]
+        attempts = {}
+        for job in matches:
+            a = job.get("run_attempt")
+            if (type(a) is not int or not 1 <= a <= attempt or a in attempts or
+                    job["run_id"] != run["id"] or job.get("head_sha") != source):
+                raise ValueError("invalid exact PR job attempt: " + lane)
+            attempts[a] = job
+        if not attempts:
+            if run["status"] == "completed":
+                raise ValueError("missing exact PR native job: " + lane)
+            pending.append(lane)
+            continue
+        a = max(attempts)
+        job = attempts[a]
+        if job["status"] != "completed":
+            if run["status"] == "completed":
+                raise ValueError("nonterminal job in completed producer: " + lane)
+            pending.append(lane)
+            continue
+        if job["conclusion"] != "success":
+            raise ValueError("failed exact PR native job: " + lane +
+                             f" run={run['id']} attempt={a} conclusion={job['conclusion']}")
+        if artifacts is None:
+            artifacts = pr_inventory(path + "/artifacts", "artifacts")
+        artifact_name = "pr191-s2-" + lane + "-attempt-" + str(a)
+        if (run["status"] != "completed" and
+                not any(x["name"] == artifact_name for x in records(artifacts, "artifacts"))):
+            pending.append(lane + ":artifact")
+            continue
+        metadata[lane] = checked_lane({**run, "run_attempt": a},
+                                      {"jobs": [job], "total_count": 1}, artifacts,
+                                      lane, source)
+    return metadata, pending
+
+
+def observe_pr_lanes(source, pr, lanes, budget=75 * 60):
+    deadline = time.monotonic() + budget
+    last = None
+    while True:
+        metadata, pending, status = {}, [], []
+        for workflow in (N2, S25):
+            run = select_run(api("actions/workflows/" + workflow +
+                                 "/runs?event=pull_request&head_sha=" + source + "&per_page=100"),
+                             workflow, source, pr)
+            selected = [lane for lane in lanes if (lane == "s25") == (workflow == S25)]
+            locations, missing = pr_lane_locations(run, selected, source)
+            metadata.update(locations)
+            pending.extend(missing)
+            status.append(workflow + ":" + (f"{run['id']}/{run['run_attempt']}:{run['status']}"
+                                             if run else "not-created"))
+        state = (tuple(status), tuple(pending), len(metadata))
+        if state != last:
+            print("S2_PR_WAIT", " ".join(status), f"ready={len(metadata)}/{len(lanes)}",
+                  "pending=" + ",".join(pending), flush=True)
+            last = state
+        if not pending:
+            if set(metadata) != set(lanes):
+                raise ValueError("incomplete mapped PR lanes")
+            return metadata
+        if time.monotonic() >= deadline:
+            raise ValueError("exact mapped producer lanes not completed within observation budget: " +
+                             ",".join(pending))
+        time.sleep(min(30, max(0, deadline - time.monotonic())))
+
+
 def bind_receipt(receipt, location, event_sha, release_ref=None, pr=None):
     ci = receipt["ci"]
     if (receipt["report"]["lane"] != location["lane"] or
@@ -373,26 +486,9 @@ def main():
     if subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() != source:
         raise ValueError("checkout source mismatch")
     lanes = sorted({lane for row in load_map() for lane in row["requires"]})
-    # Producer workflows run independently; observe them only, never dispatch.
-    deadline = time.monotonic() + 35 * 60
-    while True:
-        runs = {workflow: select_run(
-            api("actions/workflows/" + workflow + "/runs?event=pull_request&head_sha=" +
-                source + "&per_page=100"), workflow, source, pr)
-                for workflow in (N2, S25)}
-        if all(r and r["status"] == "completed" for r in runs.values()):
-            break
-        if time.monotonic() >= deadline:
-            raise ValueError("exact producer runs not completed within observation budget")
-        time.sleep(30)
-    metadata = {}
-    for workflow, run in runs.items():
-        path = "actions/runs/" + str(run["id"])
-        jobs = api(path + "/attempts/" + str(run["run_attempt"]) + "/jobs?per_page=100")
-        artifacts = api(path + "/artifacts?per_page=100")
-        for lane in lanes:
-            if (lane == "s25") == (workflow == S25):
-                metadata[lane] = checked_lane(run, jobs, artifacts, lane, source)
+    # Observe mapped lanes independently of unrelated N2 gate completion.
+    # No producer is dispatched or retried by this read-only consumer.
+    metadata = observe_pr_lanes(source, pr, lanes)
     report, _ = collect_receipts(metadata, lanes, source, event_sha, pr=pr)
     # This is the original S2 coverage scope, not the whole N2 gate or public WAN.
     print(json.dumps({"source": source, "jobs": [metadata[lane] for lane in lanes],

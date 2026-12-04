@@ -66,8 +66,12 @@ echo "N2_INSTALL_CANDIDATE_SHA256=$first"
 # CI package selection: unrelated optional repository is not needed.
 # Required repository signatures and exact package checks are unchanged.
 sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" python3 scripts/pr191_ci_apt_sources.py
-sudo apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=2 update -qq
-sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl gpg dnsmasq-base conntrack nftables iproute2 >/dev/null
+# Keep network retries and wall-clock limits independent of the job timeout.
+# On a disposable VM, a timeout fails the lane; never retry an interrupted dpkg
+# or native bootstrap automatically. Preserve the package manager's output.
+. scripts/pr191_ci_apt_stage.sh
+ci_apt_stage ubuntu-index 180 update
+ci_apt_stage ubuntu-packages 300 install -y --no-install-recommends ca-certificates curl gpg dnsmasq-base conntrack nftables iproute2
 # N3 guard prerequisite, not final installed Peer acceptance.
 if test "${PR178_SCOPED_N2:-0}" = 1; then
   CGO_ENABLED=1 go test -c -o "$work/n3-direction.test" ./internal/install
@@ -76,16 +80,29 @@ if test "${PR178_SCOPED_N2:-0}" = 1; then
   done
   echo PR178_N3_GUARD_PREREQUISITE=PASS
 fi
-curl -fsSL --max-time 35 https://pkgs.zabbly.com/key.asc -o "$work/key.asc"
+echo "N2_STAGE_BEGIN=incus-signing-key"
+curl -fsSL --connect-timeout 15 --max-time 35 https://pkgs.zabbly.com/key.asc -o "$work/key.asc"
 python3 scripts/pr191_ci_apt_sources.py verify-incus-key "$work/key.asc"
+echo "N2_STAGE_END=incus-signing-key"
 sudo install -m 0644 "$work/key.asc" /etc/apt/keyrings/bw-n2-install.asc
 echo 'deb [arch=amd64 signed-by=/etc/apt/keyrings/bw-n2-install.asc] https://pkgs.zabbly.com/incus/stable noble main' | sudo tee /etc/apt/sources.list.d/bw-n2-install.list >/dev/null
-sudo apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=2 update -qq
+ci_apt_stage incus-index 180 update
 pkg="$(python3 scripts/pr191_ci_apt_sources.py incus-package)"
 test -n "$pkg"
-sudo "$work/candidate-a" native-plan -incus-package-version "$pkg" > "$work/bootstrap-plan.json"
+ci_apt_config "$work/ci-apt.conf"
+echo "N2_STAGE_BEGIN=native-plan"
+sudo timeout --kill-after=15s 120s env DEBIAN_FRONTEND=noninteractive APT_CONFIG="$work/ci-apt.conf" "$work/candidate-a" native-plan -incus-package-version "$pkg" > "$work/bootstrap-plan.json"
+echo "N2_STAGE_END=native-plan"
 digest="$(python3 -c 'import json,sys;x=json.load(open(sys.argv[1]));assert x["mode"]=="fresh-install-proposed";print(x["plan_sha256"])' "$work/bootstrap-plan.json")"
-sudo "$work/candidate-a" native-bootstrap -incus-package-version "$pkg" -native-plan-sha256 "$digest" -approve-native-bootstrap > "$work/bootstrap-apply.json"
+# The actual product installer must still perform the reviewed package plan.
+# Use runner-only APT configuration, not a modification to the product.
+echo "N2_STAGE_BEGIN=native-bootstrap"
+sudo timeout --kill-after=15s 600s env DEBIAN_FRONTEND=noninteractive APT_CONFIG="$work/ci-apt.conf" "$work/candidate-a" native-bootstrap -incus-package-version "$pkg" -native-plan-sha256 "$digest" -approve-native-bootstrap > "$work/bootstrap-apply.json" || {
+  rc=$?
+  echo "N2_STAGE_FAILED=native-bootstrap rc=$rc" >&2
+  exit "$rc"
+}
+echo "N2_STAGE_END=native-bootstrap"
 python3 - "$work/bootstrap-apply.json" <<'PY'
 import ipaddress,json,sys
 x=json.load(open(sys.argv[1]))

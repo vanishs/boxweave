@@ -84,6 +84,63 @@ class S2CIGateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             g.checked_lane(run, jobs, bad, "scoped", SOURCE)
 
+    def test_pr_mapped_lane_ready_while_unrelated_job_runs(self):
+        run, jobs, artifacts = fixture()
+        run.update(run_attempt=1, status="in_progress")
+        jobs["jobs"][0].update(run_attempt=1, head_sha=SOURCE)
+        artifacts["artifacts"][0]["name"] = "pr191-s2-scoped-attempt-1"
+        other = dict(jobs["jobs"][0], id=99, name="installed-lifecycle (scoped-noquota)",
+                     status="in_progress", conclusion=None)
+        jobs = page("jobs", jobs["jobs"] + [other])
+        with mock.patch.object(g, "pr_inventory", side_effect=[jobs, artifacts]):
+            ready, pending = g.pr_lane_locations(run, ["scoped"], SOURCE)
+        self.assertEqual(pending, [])
+        self.assertEqual(ready["scoped"]["attempt"], 1)
+
+    def test_pr_partial_rerun_reuses_original_attempt_not_later_failure(self):
+        run, jobs, artifacts = fixture()
+        run.update(status="completed", conclusion="success")
+        original = dict(jobs["jobs"][0], run_attempt=1, head_sha=SOURCE)
+        artifacts["artifacts"][0]["name"] = "pr191-s2-scoped-attempt-1"
+        rerun = dict(original, id=99, run_attempt=2, name="installed-lifecycle (scoped-noquota)")
+        with mock.patch.object(g, "pr_inventory", side_effect=[page("jobs", [original, rerun]), artifacts]):
+            ready, pending = g.pr_lane_locations(run, ["scoped"], SOURCE)
+        self.assertEqual(pending, [])
+        self.assertEqual(ready["scoped"]["attempt"], 1)
+        failed = dict(original, id=100, run_attempt=2, conclusion="failure")
+        with mock.patch.object(g, "pr_inventory", return_value=page("jobs", [original, failed])):
+            with self.assertRaisesRegex(ValueError, "failed exact PR native job"):
+                g.pr_lane_locations(run, ["scoped"], SOURCE)
+        with mock.patch.object(g, "pr_inventory") as inv:
+            ready, pending = g.pr_lane_locations(dict(run, status="in_progress"), ["scoped"], SOURCE)
+            self.assertFalse(ready)
+            self.assertTrue(pending)
+            inv.assert_not_called()
+
+    def test_pr_pending_missing_artifact_and_foreign_source(self):
+        run, jobs, artifacts = fixture()
+        run.update(run_attempt=1, status="in_progress")
+        jobs["jobs"][0].update(run_attempt=1, head_sha=SOURCE)
+        with mock.patch.object(g, "pr_inventory", side_effect=[jobs, page("artifacts", [])]):
+            ready, pending = g.pr_lane_locations(run, ["scoped"], SOURCE)
+        self.assertEqual(ready, {})
+        self.assertEqual(pending, ["scoped:artifact"])
+        jobs["jobs"][0]["head_sha"] = "f"*40
+        with mock.patch.object(g, "pr_inventory", return_value=jobs):
+            with self.assertRaisesRegex(ValueError, "invalid exact PR job attempt"):
+                g.pr_lane_locations(run, ["scoped"], SOURCE)
+
+    def test_pr_inventory_pagination_and_duplicates(self):
+        first = [{"id": i} for i in range(100)]
+        with mock.patch.object(g, "api", side_effect=[
+            {"jobs": first, "total_count": 101},
+            {"jobs": [{"id": 100}], "total_count": 101}]) as api:
+            self.assertEqual(len(g.pr_inventory("runs/jobs?filter=all", "jobs")["jobs"]), 101)
+            self.assertIn("page=2", api.call_args.args[0])
+        with mock.patch.object(g, "api", return_value=page("jobs", [{"id": 1}, {"id": 1}])):
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                g.pr_inventory("runs/jobs", "jobs")
+
     def test_receipt_original_binding(self):
         loc = g.checked_lane(*fixture(), "scoped", SOURCE)
         receipt = {"report": {"lane": "scoped"}, "ci": {"repository": g.REPO,
