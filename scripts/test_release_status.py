@@ -31,6 +31,14 @@ class StatusTests(unittest.TestCase):
             with self.subTest(exc=exc):
                 self.assertEqual(s.failure(exc,"publication",{})["status"],status)
 
+    def test_post_effect_pending_and_redacted_conflict(self):
+        from release_publication import ObservationPending
+        result=s.failure(ObservationPending("draft creation readback pending"),"publication",{})
+        self.assertEqual(result["status"],"EFFECT_UNCERTAIN")
+        result=s.failure(ValueError("remote asset bytes mismatch: fixture-secret"),"publication",{})
+        self.assertEqual(result["status"],"CONFLICT")
+        self.assertNotIn("fixture-secret",json.dumps(result))
+
     def test_no_credential_or_untrusted_comment_in_output(self):
         secret="fixture-not-for-output"
         env={"BW_PUBLICATION_RESUME":"a"*64,"GH_TOKEN":secret,"GITHUB_RUN_ID":"42",

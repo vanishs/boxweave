@@ -197,6 +197,85 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(self.row["state"],"PUBLISHED")
         self.assertEqual(self.api.calls,["tag","draft",*["upload"]*6,"publish"])
 
+    def test_draft_and_visibility_delayed_reads_do_not_repeat_writes(self):
+        self.begin()
+        self.until("DRAFT_PENDING")
+        find=self.api.find_release
+        misses=2
+        def lagged(tag):
+            nonlocal misses
+            if self.api.release and misses:
+                misses-=1
+                return None
+            return find(tag)
+        with patch.object(self.api,"find_release",side_effect=lagged),patch.object(pub.time,"sleep") as sleep:
+            self.step()
+            self.assertEqual(sleep.call_count,2)
+        self.assertEqual(self.row["publication_stage"],"UPLOAD_PENDING")
+        self.until("VISIBILITY_PENDING")
+        before=copy.deepcopy(self.api.release)
+        stale=2
+        def lagged_visibility(tag):
+            nonlocal stale
+            if not self.api.release["draft"] and stale:
+                stale-=1
+                return before
+            return find(tag)
+        public=self.api.public_release
+        misses=2
+        def lagged_public(tag):
+            nonlocal misses
+            if misses:
+                misses-=1
+                return None
+            return public(tag)
+        with patch.object(self.api,"find_release",side_effect=lagged_visibility),patch.object(self.api,"public_release",side_effect=lagged_public),patch.object(pub.time,"sleep") as sleep:
+            self.step()
+            self.assertEqual(sleep.call_count,4)
+        self.assertEqual(self.row["state"],"PUBLISHED")
+        self.assertEqual(self.api.calls,["tag","draft",*["upload"]*6,"publish"])
+
+    def test_bounded_draft_readback_exhaustion_preserves_original(self):
+        self.begin()
+        self.until("DRAFT_PENDING")
+        with patch.object(self.api,"find_release",return_value=None),patch.object(pub.time,"sleep") as sleep:
+            with self.assertRaisesRegex(pub.ObservationPending,"draft creation readback pending"):
+                self.step()
+            self.assertEqual(sleep.call_count,4)
+        self.reload()
+        self.step()
+        self.assertEqual(self.row["publication_stage"],"UPLOAD_PENDING")
+        self.assertEqual(self.api.calls.count("draft"),1)
+
+    def test_public_conflict_is_never_retried(self):
+        self.begin()
+        self.until("VISIBILITY_PENDING")
+        public=self.api.public_release
+        def foreign(tag):
+            value=public(tag)
+            value["body"]="foreign"
+            return value
+        with patch.object(self.api,"public_release",side_effect=foreign) as read,patch.object(pub.time,"sleep") as sleep:
+            with self.assertRaisesRegex(ValueError,"foreign or changed release: body"):
+                self.step()
+            self.assertEqual(read.call_count,1)
+            sleep.assert_not_called()
+        self.reload()
+        self.step()
+        self.assertEqual(self.row["state"],"PUBLISHED")
+        self.assertEqual(self.api.calls.count("publish"),1)
+
+    def test_latest_known_transition_is_bounded_and_foreign_is_not_retried(self):
+        row={"state":"PUBLISHING","release_id":42}
+        value={"previous_latest_id":21,"prerelease":False}
+        with patch.object(self.api,"latest_id",side_effect=[21,pub.LatestDisagreement(42,21),42]),patch.object(pub.time,"sleep") as sleep:
+            pub.verify_latest(self.api,row,value)
+            self.assertEqual(sleep.call_count,2)
+        with patch.object(self.api,"latest_id",side_effect=pub.LatestDisagreement(42,99)),patch.object(pub.time,"sleep") as sleep:
+            with self.assertRaises(pub.LatestDisagreement):
+                pub.verify_latest(self.api,row,value)
+            sleep.assert_not_called()
+
     def test_existing_tag_source_authority_not_target_commitish(self):
         self.begin()
         self.until("DRAFT_PENDING")
@@ -330,7 +409,7 @@ class PublicationTests(unittest.TestCase):
         self.begin()
         self.until("VISIBILITY_PENDING")
         self.api.wrong_latest=True
-        with self.assertRaisesRegex(ValueError,"Latest policy"):
+        with patch.object(pub.time,"sleep"),self.assertRaisesRegex(ValueError,"Latest policy"):
             self.step()
         self.api.latest=42
         self.reload()

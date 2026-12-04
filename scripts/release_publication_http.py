@@ -246,14 +246,21 @@ class Publisher:
     def latest_id(self):
         auth=self.http.json("releases/latest")
         pub=self.http.json("releases/latest",public=True)
-        policy.require(candidate.positive(pub.get("id")) and pub.get("id")==auth.get("id")
+        policy.require(candidate.positive(pub.get("id")) and candidate.positive(auth.get("id"))
                        and pub.get("draft") is False and pub.get("prerelease") is False,
                        "Latest readback disagreement")
+        if pub["id"]!=auth["id"]:
+            raise publication.LatestDisagreement(auth["id"],pub["id"])
         return pub["id"]
 
     def public_release(self,tag):
         policy.parse_tag(tag)
-        return self.http.json("releases/tags/"+tag,public=True)
+        try:
+            return self.http.json("releases/tags/"+tag,public=True)
+        except HttpFailure as exc:
+            if exc.method=="GET" and exc.status==404:
+                return None
+            raise
 
     def public_bytes(self,tag,name): return self.http.public_asset(tag,name)
     def asset_bytes(self,aid): return self.http.asset(aid,candidate.MAX_BINARY)

@@ -145,6 +145,16 @@ class PublisherTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"Latest readback"):
             self.p.latest_id()
 
+    def test_public_release_not_visible_is_not_a_write_or_permission_retry(self):
+        self.api.json.side_effect=h.HttpFailure("GET",404)
+        self.assertIsNone(self.p.public_release("v1.0.1"))
+        self.api.json.assert_called_once_with("releases/tags/v1.0.1",public=True)
+        self.api.json.reset_mock()
+        self.api.json.side_effect=h.HttpFailure("GET",403)
+        with self.assertRaises(h.HttpFailure):
+            self.p.public_release("v1.0.1")
+        self.api.json.assert_called_once_with("releases/tags/v1.0.1",public=True)
+
     def test_create_draft_channel_and_payload(self):
         self.p.protected_head=Mock(return_value=self.source)
         self.p.read_tag=Mock(return_value=self.source)
