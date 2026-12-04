@@ -63,12 +63,18 @@ class InventoryTests(unittest.TestCase):
 
     def test_paginated_and_bounded(self):
         client = p.Github()
-        with patch.object(client, "request", side_effect=[[{}]*100, [{}]]) as request:
-            self.assertEqual(len(client.pages("releases")), 101)
-            self.assertEqual(request.call_count, 2)
-        with patch.object(client, "request", return_value=[{}]*100):
-            with self.assertRaisesRegex(ValueError, "pagination incomplete"):
+        rows = [{"id": i} for i in range(1, 102)]
+        with patch.object(client, "request", side_effect=[rows[:100], rows[100:]] * 2) as request:
+            self.assertEqual(client.pages("releases"), rows)
+            self.assertEqual(request.call_count, 4)
+        with patch.object(client, "request", return_value=rows[:100]):
+            with self.assertRaisesRegex(ValueError, "duplicate inventory"):
                 client.pages("releases")
+        with patch.object(client, "request", side_effect=[rows[:100], rows[100:], rows[:100], [{"id": 102}]]):
+            with self.assertRaisesRegex(ValueError, "changed during pagination"):
+                client.pages("releases")
+        with self.assertRaisesRegex(ValueError, "duplicate inventory"):
+            p.matching_refs([{"ref": "refs/tags/v1"}, {"ref": "refs/tags/v1"}])
 
     def test_drafts_tag_only_and_legacy_reservation(self):
         api = Mock()

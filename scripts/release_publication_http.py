@@ -16,7 +16,7 @@ from pathlib import Path
 import release_candidate as candidate
 import release_publication as publication
 import release_version_plan as policy
-from release_plan import API, REPO, MAX_RESPONSE, NoRedirect, load_json
+from release_plan import API, REPO, MAX_RESPONSE, NoRedirect, load_json, array_pages, matching_refs
 
 NUMBER = r"[1-9][0-9]*"
 TAG = r"v1\.[0-9]+\.[0-9]+(?:-rc\.[1-9][0-9]*)?"
@@ -90,6 +90,12 @@ class HTTP:
                             print("RELEASE_READ_RATE_LIMIT_WAIT",delay,flush=True)
                             time.sleep(delay)
                             continue
+                    if (status in (500,502,503,504) and method=="GET" and
+                            urllib.parse.urlsplit(req.full_url).hostname=="api.github.com" and
+                            retries<2 and 2**retries<=deadline-time.monotonic()):
+                        time.sleep(2**retries)
+                        retries+=1
+                        continue
                     if not (redirect and method=="GET" and status in (301,302,303,307,308)):
                         raise HttpFailure(method,status) from None
                     hops+=1
@@ -99,6 +105,13 @@ class HTTP:
                                    "unexpected asset download redirect")
                     # Signed download: no credentials or API headers are forwarded.
                     req=urllib.request.Request(target,headers={"User-Agent":"boxweave-release-publication"},method="GET")
+                except (urllib.error.URLError, TimeoutError, OSError):
+                    if (method=="GET" and urllib.parse.urlsplit(req.full_url).hostname=="api.github.com" and
+                            retries<2 and 2**retries<=deadline-time.monotonic()):
+                        time.sleep(2**retries)
+                        retries+=1
+                        continue
+                    raise RuntimeError("release transport outcome unverified") from None
             raise ValueError("too many asset redirects")
         except (urllib.error.URLError, OSError):
             raise RuntimeError("release transport outcome unverified") from None
@@ -121,14 +134,9 @@ class HTTP:
         return load_json(raw)
 
     def pages(self,path,public=False):
-        result=[]
-        for page in range(1,101):
-            rows=self.json(path,query={"per_page":100,"page":page},public=public)
-            policy.require(type(rows) is list and len(rows)<=100,"invalid release page")
-            result.extend(rows)
-            if len(rows)<100:
-                return result
-        raise ValueError("incomplete release inventory")
+        if path.startswith("git/matching-refs/"):
+            return matching_refs(self.json(path,public=public))
+        return array_pages(lambda page: self.json(path,query={"per_page":100,"page":page},public=public))
 
     def asset(self,aid,limit):
         policy.require(candidate.positive(aid) and candidate.positive(limit) and limit<=candidate.MAX_BINARY,

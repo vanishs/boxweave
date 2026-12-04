@@ -11,7 +11,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from release_plan import MAX_RESPONSE, NoRedirect, load_json
+from release_plan import (MAX_RESPONSE, NoRedirect, load_json, read_response, PlannerReadFailure,
+                          array_pages, counted_pages, matching_refs)
 import release_version_plan as policy
 from release_repository import PRODUCTION, Repository
 
@@ -60,6 +61,12 @@ class Transport:
                    "Content-Type": "application/json", "User-Agent": "boxweave-release-preparation",
                    "Authorization": "Bearer " + self._token}
         request = urllib.request.Request(url, data=raw, headers=headers, method=method)
+        if method == "GET":
+            try:
+                return load_json(read_response(lambda: self._opener.open(request, timeout=30),
+                                               MAX_RESPONSE, "release preparation metadata"))
+            except PlannerReadFailure as exc:
+                raise RequestFailed(method, exc.status) from None
         try:
             with self._opener.open(request, timeout=30) as response:
                 body = response.read(MAX_RESPONSE + 1)
@@ -116,18 +123,12 @@ class Transport:
                        "scoped installation Contents write proof unavailable")
 
     def pages(self, path, collection=None, **query):
-        result = []
-        for page in range(1, 101):
-            response = self._request("GET", path, query={**query, "per_page": 100, "page": page})
-            part = response.get(collection) if collection and isinstance(response, dict) else response
-            policy.require(isinstance(part, list) and len(part) <= 100, "invalid paginated response")
-            result.extend(part)
-            if len(part) < 100:
-                if collection:
-                    policy.require(type(response.get("total_count")) is int
-                                   and response["total_count"] == len(result), "incomplete check inventory")
-                return result
-        raise ValueError("pagination incomplete")
+        if path.startswith("git/matching-refs/"):
+            policy.require(not collection and not query, "invalid matching refs query")
+            return matching_refs(self._request("GET", path))
+        def read(page):
+            return self._request("GET", path, query={**query, "per_page": 100, "page": page})
+        return counted_pages(read, collection) if collection else array_pages(read)
 
     def post(self, path, data):
         if path == "git/refs":

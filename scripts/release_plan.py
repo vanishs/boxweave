@@ -47,6 +47,7 @@ class PlannerReadFailure(RuntimeError):
     """Safe diagnostic: endpoint category/status only, never URL or body."""
 
     def __init__(self, stage, status):
+        self.status = status
         super().__init__(f"Release planner {stage} GET HTTP {status}")
 
 
@@ -76,13 +77,81 @@ def read_response(open_response, limit, stage):
                     delay = max(delay or 0, int(reset) - int(time.time()) + 2, 1)
                 if status == 429 and delay is None:
                     delay = 30
-            elif status in (502, 503, 504):
+            elif status in (500, 502, 503, 504):
                 delay = 2 ** attempt
             print("RELEASE_PLANNER_HTTP", "stage=" + stage, "status=" + str(status), flush=True)
             if attempt == 2 or delay is None or delay > deadline - time.monotonic():
                 raise PlannerReadFailure(stage, status) from None
             time.sleep(delay)
+        except (urllib.error.URLError, TimeoutError, OSError):
+            delay = 2 ** attempt
+            if attempt == 2 or delay > deadline - time.monotonic():
+                raise RuntimeError("GitHub GET transport outcome unverified") from None
+            time.sleep(delay)
     raise AssertionError("unreachable planner read")
+
+
+def _append_unique(result, seen, part, *, identity="id"):
+    policy.require(type(part) is list, "invalid inventory page")
+    for item in part:
+        policy.require(isinstance(item, dict), "invalid inventory item")
+        value = item.get(identity)
+        valid = (type(value) is int and value > 0) if identity == "id" else (
+            isinstance(value, str) and value.startswith("refs/"))
+        policy.require(valid and value not in seen, "invalid or duplicate inventory identity")
+        seen.add(value)
+        result.append(item)
+
+
+def counted_pages(read, collection):
+    """Read a bounded counted collection; verify a second multi-page snapshot."""
+    def scan():
+        result, seen, total = [], set(), None
+        for page in range(1, 101):
+            payload = read(page)
+            policy.require(isinstance(payload, dict), "invalid counted inventory")
+            count, part = payload.get("total_count"), payload.get(collection)
+            policy.require(type(count) is int and 0 <= count <= 10000 and isinstance(part, list),
+                           "invalid counted inventory")
+            if total is None:
+                total = count
+                # Filtered workflow-run searches may be truncated at 1,000.
+                policy.require(collection != "workflow_runs" or total < 1000,
+                               "incomplete Actions inventory: filtered run limit")
+            policy.require(count == total, "inventory count drift")
+            policy.require(len(part) == min(100, total - len(result)), "incomplete Actions inventory")
+            _append_unique(result, seen, part)
+            if len(result) == total:
+                return result
+        raise ValueError("incomplete Actions inventory: page bound")
+    result = scan()
+    if len(result) > 100:
+        policy.require(scan() == result, "inventory changed during pagination")
+    return result
+
+
+def array_pages(read):
+    """REST arrays without total_count: short page ends the bounded scan."""
+    def scan():
+        result, seen = [], set()
+        for page in range(1, 101):
+            part = read(page)
+            policy.require(type(part) is list and len(part) <= 100, "invalid inventory page")
+            _append_unique(result, seen, part)
+            if len(part) < 100:
+                return result
+        raise ValueError("inventory pagination incomplete")
+    result = scan()
+    if len(result) >= 100:
+        policy.require(scan() == result, "inventory changed during pagination")
+    return result
+
+
+def matching_refs(payload):
+    """Matching-ref REST endpoint returns an array, not paginated search."""
+    result = []
+    _append_unique(result, set(), payload, identity="ref")
+    return result
 
 
 class Github:
@@ -124,14 +193,7 @@ class Github:
                        "candidate is not current protected v1 head")
 
     def pages(self, path):
-        result = []
-        for page in range(1, 101):
-            part = self.request(f"{path}?per_page=100&page={page}")
-            policy.require(type(part) is list and len(part) <= 100, "invalid inventory page")
-            result.extend(part)
-            if len(part) < 100:
-                return result
-        raise ValueError("inventory pagination incomplete")
+        return array_pages(lambda page: self.request(f"{path}?per_page=100&page={page}"))
 
     def manifest(self, tag):
         policy.parse_tag(tag)

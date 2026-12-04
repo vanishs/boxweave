@@ -78,6 +78,23 @@ class HttpTests(unittest.TestCase):
         for call in self.http.opener.open.call_args_list:
             self.assertIsNone(call.args[0].get_header("Authorization"))
 
+    def test_transient_read_retries_and_writes_remain_single_attempt(self):
+        for failure in (urllib.error.HTTPError("https://api.github.com",503,"unavailable",{},None),
+                        TimeoutError("fixture")):
+            self.http.opener.reset_mock()
+            self.http.opener.open.side_effect=[failure,response({"id":42})]
+            with patch.object(h.time,"sleep") as wait:
+                self.assertEqual(self.http.json("releases/latest"),{"id":42})
+                wait.assert_called_once_with(1)
+            self.assertEqual(self.http.opener.open.call_count,2)
+        self.http.opener.reset_mock()
+        self.http.opener.open.side_effect=TimeoutError("fixture")
+        with patch.object(h.time,"sleep") as wait:
+            with self.assertRaises(RuntimeError):
+                self.http.json("releases","POST",{})
+            wait.assert_not_called()
+        self.http.opener.open.assert_called_once()
+
     def test_long_limit_and_mutation_are_not_retried(self):
         for method,delay in (("GET","3600"),("POST","1")):
             self.http.opener.reset_mock()

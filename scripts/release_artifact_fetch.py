@@ -22,7 +22,7 @@ import zipfile
 
 import release_candidate as candidate
 import release_version_plan as policy
-from release_plan import API, NoRedirect, load_json
+from release_plan import API, NoRedirect, load_json, counted_pages, read_response
 
 
 def positive_id(value):
@@ -55,13 +55,10 @@ class Actions:
         })
 
     def get(self, path):
-        try:
-            with self._opener.open(self.request(path), timeout=45) as response:
-                raw = response.read(16 * 1024 * 1024 + 1)
-            policy.require(len(raw) <= 16 * 1024 * 1024, "oversized Actions response")
-            return load_json(raw)
-        except (urllib.error.URLError, OSError):
-            raise RuntimeError("Actions metadata read failed") from None
+        request = self.request(path)
+        raw = read_response(lambda: self._opener.open(request, timeout=45),
+                            16 * 1024 * 1024, "Actions metadata")
+        return load_json(raw)
 
     def archive(self, artifact_id, target):
         req = self.request("actions/artifacts/" + positive_id(artifact_id) + "/zip")
@@ -103,31 +100,8 @@ def inventory(api, path, key):
     """Read complete counted Actions inventory, never silently truncate."""
     policy.require(path.endswith("?per_page=100") or path.endswith("&per_page=100"),
                    "invalid Actions inventory endpoint")
-    result, seen = [], set()
-    total = None
-    for page in range(1, 101):
-        payload = api.get(path if page == 1 else path + "&page=" + str(page))
-        policy.require(isinstance(payload, dict), "invalid Actions inventory")
-        count, part = payload.get("total_count"), payload.get(key)
-        policy.require(type(count) is int and 0 <= count <= 10000 and isinstance(part, list),
-                       "invalid Actions inventory")
-        if total is None:
-            total = count
-            # Filtered workflow-run search is capped by GitHub at 1,000 results.
-            policy.require(key != "workflow_runs" or total <= 1000,
-                           "incomplete Actions inventory: filtered run limit")
-        policy.require(count == total, "Actions inventory count drift")
-        policy.require(len(part) == min(100, total - len(result)),
-                       "incomplete Actions inventory")
-        for item in part:
-            policy.require(isinstance(item, dict) and type(item.get("id")) is int
-                           and item["id"] > 0 and item["id"] not in seen,
-                           "invalid or duplicate Actions inventory ID")
-            seen.add(item["id"])
-            result.append(item)
-        if len(result) == total:
-            return result
-    raise ValueError("incomplete Actions inventory: page bound")
+    return counted_pages(lambda page: api.get(path if page == 1 else path + "&page=" + str(page)),
+                         key)
 
 
 def rc_run(api, source, tag):
