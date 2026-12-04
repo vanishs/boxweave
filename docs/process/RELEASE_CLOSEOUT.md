@@ -4,7 +4,7 @@
 
 ## Current and historical identities
 
-[R3.0 original marker review](https://github.com/vanishs/boxweave/pull/170#issuecomment-7373015983) and [R4 public-byte readback](https://github.com/vanishs/boxweave/pull/170#issuecomment-7373681243) establish the historical v1.0.0 context. The documentation PR [#218](https://github.com/vanishs/boxweave/pull/218) and selector PR [#219](https://github.com/vanishs/boxweave/pull/219) are the original reconciliation route; do not create another migration campaign or invent an intent for this already published release.
+[R3.0 original marker review](https://github.com/vanishs/boxweave/pull/170#issuecomment-7373015983) and [R4 public-byte readback](https://github.com/vanishs/boxweave/pull/170#issuecomment-7373681243) establish the historical v1.0.0 context. The documentation PR [#218](https://github.com/vanishs/boxweave/pull/218) and selector PR [#219](https://github.com/vanishs/boxweave/pull/219) are the completed original reconciliation route (protected merges ed6443609362b85fa8c1833115fe2e533f448f1d and 0a1146bf2781cbca7fd3452a15e518c9f5e23ecc, actual v1 selector v1.0.0); do not create another migration campaign or invent an intent for this already published release.
 
 | Identity or marker | Meaning and disposition |
 | --- | --- |

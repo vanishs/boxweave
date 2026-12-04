@@ -1,5 +1,7 @@
 # v1 repository standards, commit gates and merge protection
 
+**Current reading rule (2026-12-03):** the dated S1–S5/S2.5, BH and TC milestones below retain original scope and evidence; they are not a second release queue. Current supported behavior and [R2 scoped signoff](https://github.com/vanishs/boxweave/pull/170#issuecomment-7372809799) / [R3.0 crosswalk](https://github.com/vanishs/boxweave/pull/170#issuecomment-7373015983) govern the current candidate; no historical aggregate PASS or new scope waiver is inferred. Preserve applicable native safety requirements, negative witnesses and independent proof. Current required quality/source, native and release provenance checks remain; the historical two-key release ceremony is superseded. A green source-only gate never proves publication.
+
 **Scope:** The v1 development branch (and later v1 release PRs), not the existing legacy `main` workflows. These controls are intentionally separate from the real-native stage acceptance gate.
 
 ## What docs-only PRs should (and should not) trigger
@@ -40,7 +42,7 @@ S4/S5 native signoff is inferred.
 
 ## Compatibility and acceptance
 
-For release version selection, use [versioning and publication](VERSIONING.md). Review the prior published MCP contract against the exact candidate, including observable semantics; catalog equality alone cannot establish a Patch classification. An automated catalog comparison is planned, not an existing CI gate. Do not change existing quality/native acceptance or trigger full source tests solely for a prose-only version policy change.
+For release version selection, use [versioning and publication](VERSIONING.md). Review the prior published MCP contract against the exact candidate, including observable semantics; catalog equality alone cannot establish a Patch classification. The release orchestration includes canonical catalog comparison and reviewed semantic-delta classification; it does not turn catalog equality into automatic behavioral approval or replace the ordinary required CI gate. Do not change existing quality/native acceptance or trigger full source tests solely for a prose-only version policy change.
 
 Follow the compatibility guidance in [AGENTS.md](../../AGENTS.md). Native test matrices record what was exercised; their version, driver, distribution and topology are not runtime allowlists. Distinguish eligibility to attempt a documented operation from demonstrated installed behavior and release acceptance. Review compatibility predicates and negative tests for concrete reasons; prefer semantic observations to exact fixture strings. Preserve authorization, isolation, lifecycle and durable-effect invariants. A missing matrix lane is a coverage gap, not by itself an incompatibility.
 

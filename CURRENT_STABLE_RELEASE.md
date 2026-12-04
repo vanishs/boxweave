@@ -5,7 +5,7 @@ Release ID: 467496674.
 Exact released source: [`4b27f01994064d664286e88d16a94deba7b0f838`](https://github.com/vanishs/boxweave/commit/4b27f01994064d664286e88d16a94deba7b0f838).
 Default selector: [V1_PUBLISHED_RELEASE](V1_PUBLISHED_RELEASE).
 
-Published 2026-12-03 09:26 UTC. The selector is separately maintained through a protected PR; the release's existence does not imply that the selector has been promoted. The selector and released binary version are distinct from the planned VERSION.
+Published 2026-12-03 09:26 UTC. The stable selector was promoted to v1.0.0 through protected [PR #219](https://github.com/vanishs/boxweave/pull/219), merged at `0a1146bf2781cbca7fd3452a15e518c9f5e23ecc`. Publication and selector promotion remain distinct effects. The selector and released binary version are distinct from the planned VERSION.
 
 Publication and selector promotion do not certify any installed host. Use matching installation and forward-only upgrade instructions.
 
@@ -22,6 +22,6 @@ Publication and selector promotion do not certify any installed host. Use matchi
 
 Original candidate artifact: 15698463562 (run 47064970733). [Independent public byte readback](https://github.com/vanishs/boxweave/pull/170#issuecomment-7373681243).
 
-This is the historical v1.0.0 seed record, not an automated journal receipt. Existing documentation and selector reconciliation are tracked in [#218](https://github.com/vanishs/boxweave/pull/218) and [#219](https://github.com/vanishs/boxweave/pull/219). Future automated stable closeout replaces this current record only after verified publication.
+This is the historical v1.0.0 seed record, not an automated journal receipt. The completed documentation and selector reconciliation is recorded in [#218](https://github.com/vanishs/boxweave/pull/218) and [#219](https://github.com/vanishs/boxweave/pull/219). Future automated stable closeout replaces this current record only after verified publication.
 
 For installation eligibility and limitations, see [installation](docs/getting-started/MANUAL_INSTALL.md). For versioning and historical evidence, see [versioning](docs/process/VERSIONING.md) and [status](docs/STATUS.md).
