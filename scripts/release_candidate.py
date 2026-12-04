@@ -63,12 +63,15 @@ def asset_identity(directory, tag, source, root):
 
 
 def archive_identity(meta, run, attempt, producer_job, source, now, *, dispatch_source=None,
-                     max_archive=MAX_ARCHIVE):
+                     max_archive=MAX_ARCHIVE, repository=None):
+    from release_repository import PRODUCTION, Repository
+    repository=PRODUCTION if repository is None else repository
+    policy.require(isinstance(repository,Repository),"explicit artifact repository required")
     event_source = dispatch_source or source
     policy.require(all(positive(x) for x in (run.get("id"), attempt, producer_job.get("id"), meta.get("id")))
                    and run.get("head_sha") == event_source and run.get("run_attempt") == attempt
-                   and run.get("repository", {}).get("id") == REPO_ID
-                   and run.get("head_repository", {}).get("id") == REPO_ID,
+                   and run.get("repository", {}).get("id") == repository.id
+                   and run.get("head_repository", {}).get("id") == repository.id,
                    "invalid original run identity")
     policy.require(producer_job.get("run_id") == run["id"]
                    and producer_job.get("run_attempt") == attempt
@@ -78,8 +81,8 @@ def archive_identity(meta, run, attempt, producer_job, source, now, *, dispatch_
                    "original producer job not verified")
     owner = meta.get("workflow_run")
     policy.require(isinstance(owner, dict) and owner.get("id") == run["id"]
-                   and owner.get("head_sha") == event_source and owner.get("repository_id") == REPO_ID
-                   and owner.get("head_repository_id") == REPO_ID, "artifact run/source mismatch")
+                   and owner.get("head_sha") == event_source and owner.get("repository_id") == repository.id
+                   and owner.get("head_repository_id") == repository.id, "artifact run/source mismatch")
     policy.require(meta.get("expired") is False and timestamp(meta.get("expires_at")) > now,
                    "original artifact expired")
     digest = meta.get("digest", "")

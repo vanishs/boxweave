@@ -78,6 +78,23 @@ class HttpTests(unittest.TestCase):
         for call in self.http.opener.open.call_args_list:
             self.assertIsNone(call.args[0].get_header("Authorization"))
 
+    def test_transient_read_retries_and_writes_remain_single_attempt(self):
+        for failure in (urllib.error.HTTPError("https://api.github.com",503,"unavailable",{},None),
+                        TimeoutError("fixture")):
+            self.http.opener.reset_mock()
+            self.http.opener.open.side_effect=[failure,response({"id":42})]
+            with patch.object(h.time,"sleep") as wait:
+                self.assertEqual(self.http.json("releases/latest"),{"id":42})
+                wait.assert_called_once_with(1)
+            self.assertEqual(self.http.opener.open.call_count,2)
+        self.http.opener.reset_mock()
+        self.http.opener.open.side_effect=TimeoutError("fixture")
+        with patch.object(h.time,"sleep") as wait:
+            with self.assertRaises(RuntimeError):
+                self.http.json("releases","POST",{})
+            wait.assert_not_called()
+        self.http.opener.open.assert_called_once()
+
     def test_long_limit_and_mutation_are_not_retried(self):
         for method,delay in (("GET","3600"),("POST","1")):
             self.http.opener.reset_mock()
@@ -141,6 +158,8 @@ class PublisherTests(unittest.TestCase):
             self.p.create_draft("v1.0.0-rc.1",self.source,"notes",False)
 
     def test_delete_only_empty_starter(self):
+        self.p.bind({"source":self.source},42)
+        self.p.protected_head=Mock(return_value=self.source)
         self.p._draft=Mock(return_value={"release.json":{"id":33,"state":"uploaded","size":1}})
         with self.assertRaisesRegex(ValueError,"not an exact empty starter"):
             self.p.delete_starter(42,33)
@@ -150,7 +169,8 @@ class PublisherTests(unittest.TestCase):
         self.api.json.assert_called_once_with("releases/assets/33","DELETE")
 
     def test_publish_only_draft_visibility_and_latest(self):
-        self.p.bind({"prerelease":False,"files":{"x":{"size":1,"sha256":c.sha(b"x")}}},42)
+        self.p.protected_head=Mock(return_value=self.source)
+        self.p.bind({"source":self.source,"prerelease":False,"files":{"x":{"size":1,"sha256":c.sha(b"x")}}},42)
         inv={"x":{"id":1,"state":"uploaded","size":1}}
         self.p._draft=Mock(return_value=inv)
         self.p.asset_bytes=Mock(return_value=b"x")

@@ -29,7 +29,7 @@ def validate_checkout(claim,root,env):
 
 
 def refuse_existing(api,claim,arch):
-    arts=fetch.rows(api.get(f"actions/runs/{claim['run_id']}/artifacts?per_page=100"),"artifacts")
+    arts=fetch.inventory(api, f"actions/runs/{claim['run_id']}/artifacts?per_page=100", "artifacts")
     policy.require(not any(a.get("name")==claims.artifact_name(claim,arch) for a in arts),
                    "original artifact already exists; acquire instead of rebuilding")
 

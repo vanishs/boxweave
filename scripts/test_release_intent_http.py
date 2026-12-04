@@ -1,7 +1,7 @@
 import io
 import unittest
 import urllib.error
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from release_intent_http import Transport, RequestFailed
 
@@ -43,6 +43,20 @@ class TransportTests(unittest.TestCase):
             self.t.post("pulls", {"base":"v1","head":"release-intent/"+"a"*64,"draft":False})
         self.assertEqual(self.t._opener.open.call_count, 1)
 
+    def test_read_retries_503_only_without_write_retry(self):
+        failure = lambda: urllib.error.HTTPError("https://example.invalid", 503, "unavailable", {}, None)
+        self.t._opener.open.side_effect = [failure(), Response(b'{"ok":true}')]
+        with patch("release_plan.time.sleep") as wait:
+            self.assertEqual(self.t.get("branches/v1"), {"ok": True})
+            wait.assert_called_once()
+        self.t._opener.open.reset_mock()
+        self.t._opener.open.side_effect = failure()
+        with patch("release_plan.time.sleep") as wait:
+            with self.assertRaises(RequestFailed):
+                self.t.post("pulls", {"base":"v1","head":"release-intent/"+"a"*64,"draft":False})
+            wait.assert_not_called()
+        self.t._opener.open.assert_called_once()
+
     def test_matching_refs_absence_requires_successful_inventory(self):
         path="git/matching-refs/heads/release-intent/"+"a"*64
         self.t._opener.open.return_value=Response(b'[]')
@@ -52,9 +66,9 @@ class TransportTests(unittest.TestCase):
             self.t.pages(path)
 
     def test_check_pagination_and_total(self):
-        self.t._opener.open.side_effect = [Response(b'{"total_count":1,"check_runs":[{}]}')]
-        self.assertEqual(self.t.pages("commits/"+"a"*40+"/check-runs", collection="check_runs"), [{}])
-        self.t._opener.open.side_effect = [Response(b'{"total_count":2,"check_runs":[{}]}')]
+        self.t._opener.open.side_effect = [Response(b'{"total_count":1,"check_runs":[{"id":1}]}')]
+        self.assertEqual(self.t.pages("commits/"+"a"*40+"/check-runs", collection="check_runs"), [{"id":1}])
+        self.t._opener.open.side_effect = [Response(b'{"total_count":2,"check_runs":[{"id":1}]}')]
         with self.assertRaisesRegex(ValueError, "incomplete"):
             self.t.pages("commits/"+"a"*40+"/check-runs", collection="check_runs")
 

@@ -3,6 +3,8 @@ import json
 import unittest
 
 import release_diagnostics as d
+import release_diagnostic_observations as o
+from release_publication_http import HttpFailure
 import release_intent as i
 from release_intent_remote_store import RemoteStore
 from test_release_intent import plan,Api
@@ -24,6 +26,99 @@ class DiagnosticsTests(unittest.TestCase):
     def test_all_states_have_recovery_guidance(self):
         self.assertEqual(set(d.ACTIONS),set(i.STATES))
 
+
+class ObservationTests(unittest.TestCase):
+    def setUp(self):
+        from test_release_publication import PublicationTests
+        from datetime import datetime,timedelta,timezone
+        from unittest.mock import Mock
+        self.f=PublicationTests();self.f.setUp();self.addCleanup(self.f.doCleanups)
+        self.row=self.f.row
+        c=self.row["candidate_build"];self.claim=c
+        self.run_id=c["run_id"];self.attempt=c["attempt"];self.source=c["dispatch_source"]
+        import release_candidate as candidate
+        from release_build_claim import artifact_name
+        self.run={"id":self.run_id,"run_attempt":self.attempt,"head_sha":self.source,
+                  "head_branch":"v1","event":"workflow_dispatch","path":o.WORKFLOW,
+                  "repository":{"id":candidate.REPO_ID},"head_repository":{"id":candidate.REPO_ID},
+                  "status":"completed","conclusion":"failure"}
+        self.current=dict(self.run)
+        self.jobs=[{"id":1,"run_id":self.run_id,"run_attempt":self.attempt,"head_sha":self.source,
+                    "name":"prepared-exact-native-crosswalk","status":"completed","conclusion":"success"}]
+        expires=(datetime.now(timezone.utc)+timedelta(days=1)).isoformat()
+        names=[artifact_name(c),artifact_name(c,"amd64"),artifact_name(c,"arm64"),
+               f"prepared-native-crosswalk-{self.run_id}-{self.attempt}"]
+        self.arts=[{"id":n+1,"name":name,"expired":False,"expires_at":expires,
+                    "workflow_run":{"id":self.run_id,"head_sha":self.source,
+                                    "repository_id":candidate.REPO_ID,"head_repository_id":candidate.REPO_ID}}
+                   for n,name in enumerate(names)]
+        self.pending=[]
+        self.api=Mock();self.api.get.side_effect=self.get
+        self.reader=Mock();self.reader.public_release.side_effect=HttpFailure("GET",404)
+
+    def get(self,path):
+        base=f"actions/runs/{self.run_id}"
+        if path==base+"/pending_deployments":
+            if isinstance(self.pending,Exception):raise self.pending
+            return self.pending
+        return {base:self.current,base+f"/attempts/{self.attempt}":self.run,
+                base+f"/attempts/{self.attempt}/jobs?per_page=100":{"total_count":len(self.jobs),"jobs":self.jobs},
+                base+"/artifacts?per_page=100":{"total_count":len(self.arts),"artifacts":self.arts}}[path]
+
+    def status(self):
+        obs=o.observe(self.row,self.api,self.reader)
+        status,action=o.guidance(self.row,d.describe(self.row),obs)
+        self.assertFalse(obs["authorization_verified"])
+        self.assertFalse(obs["archive_bytes_verified"])
+        self.assertEqual(self.f.store.get(self.row["intent_id"]),self.row)
+        return status,action,obs
+
+    def test_original_metadata_not_acceptance(self):
+        status,_,obs=self.status()
+        self.assertEqual(status,"ORIGINAL_ACCEPTANCE_RETAINED")
+        self.assertFalse(obs["public_release"]["draft_or_tag_absence_established"])
+        self.arts[0]["expired"]=True
+        self.assertEqual(self.status()[0],"ORIGINAL_EVIDENCE_EXPIRED")
+        self.arts.pop(0)
+        self.assertEqual(self.status()[0],"ORIGINAL_ARTIFACT_NOT_OBSERVED")
+
+    def test_pending_environment_and_attempt_drift(self):
+        self.current["status"]="in_progress"
+        self.pending=[{"environment":{"name":"boxweave-release-publication","id":1}}]
+        self.assertEqual(self.status()[0],"AWAITING_ENVIRONMENT_REVIEW")
+        self.pending=HttpFailure("GET",403)
+        status,_,obs=self.status()
+        self.assertEqual(status,"ORIGINAL_RUN_ACTIVE")
+        self.assertEqual(obs["original_runs"][0]["pending_publication_review"],"OBSERVATION_UNAVAILABLE")
+        self.current["run_attempt"]+=1
+        self.assertEqual(self.status()[0],"ORIGINAL_ATTEMPT_DRIFT")
+
+    def test_wrong_run_metadata_unavailable(self):
+        self.run["head_sha"]="0"*40
+        _,_,obs=self.status()
+        self.assertEqual(obs["original_runs"][0]["status"],"OBSERVATION_UNAVAILABLE")
+
+    def test_public_conflict_and_tag_read_failure(self):
+        self.reader.public_release.side_effect=None
+        self.reader.public_release.return_value={"id":123,"tag_name":self.claim["tag"],"draft":False}
+        self.reader.public_tag.side_effect=HttpFailure("GET",404)
+        self.assertEqual(self.status()[0],"PUBLIC_TAG_UNVERIFIED")
+        self.reader.public_tag.side_effect=None
+        self.reader.public_tag.return_value=self.claim["source"]
+        self.assertEqual(self.status()[0],"PUBLIC_IDENTITY_CONFLICT")
+
+    def test_published_missing_readback_and_no_retirement_after_effect(self):
+        self.f.begin();self.row=self.f.row
+        self.arts[0]["expired"]=True
+        status,action,_=self.status()
+        self.assertEqual(status,"ORIGINAL_EVIDENCE_EXPIRED")
+        self.assertIn("Retirement and rebuilding are prohibited",action)
+        for _ in range(15):
+            if self.f.row["state"]=="PUBLISHED":break
+            self.f.step()
+        self.row=self.f.row
+        self.assertEqual(self.row["state"],"PUBLISHED")
+        self.assertEqual(self.status()[0],"PUBLIC_READBACK_DISCREPANCY")
 
 if __name__=="__main__":
     unittest.main()

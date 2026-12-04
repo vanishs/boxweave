@@ -19,8 +19,8 @@ CHECK_APP = 15368
 # Journal events are append-only; identities cannot be redefined by facts.
 FACTS = {"branch_sha","pr_number","merged_source","reason","blocked_from",
          "candidate_build","candidate_seal_sha256","publication","publication_sha256",
-         "publication_stage","release_id","publication_receipt","closeout","retirement"}
-IMMUTABLE_FACTS = FACTS - {"reason","blocked_from","publication_stage","closeout"}
+         "publication_stage","release_id","publication_receipt","closeout","retirement","controller_migrations","native_reauthorizations"}
+IMMUTABLE_FACTS = FACTS - {"reason","blocked_from","publication_stage","closeout","controller_migrations","native_reauthorizations"}
 EDGES = {
     "PLANNED":{"BRANCH_PENDING","SOURCE_READY","BLOCKED"},
     "BRANCH_PENDING":{"BRANCH_READY","BLOCKED"},
@@ -155,11 +155,41 @@ def apply_event(record,state,facts):
                        "publication identity mismatch")
         if "candidate_seal_sha256" in updated:
             policy.require(value.get("seal_sha256")==updated["candidate_seal_sha256"],"publication seal changed")
+        if "publication" in facts and "publication" not in record:
+            approval=value.get("approval",{})
+            if "native_review" in approval:
+                from release_native_approval import validate_bound_proof
+                validate_bound_proof(record,approval["native_review"],value)
+                policy.require(approval.get("additional_gates_verified") is True
+                               and digest(approval)==value["approval_sha256"],
+                               "native publication approval changed")
         if PUBLICATION_STAGES.index(stage)>=PUBLICATION_STAGES.index("UPLOAD_PENDING"):
             policy.require(type(updated.get("release_id")) is int and updated["release_id"]>0,"missing original release ID")
         if state=="PUBLISHED":
             policy.require(updated.get("publication_receipt",{}).get("release_id")==updated.get("release_id"),
                            "published receipt identity mismatch")
+    if "native_reauthorizations" in facts:
+        from release_native_approval import validate_bound_proof
+        prior=record.get("native_reauthorizations",[])
+        current=facts["native_reauthorizations"]
+        policy.require(record["state"]=="PUBLISHING" and state=="PUBLISHING"
+                       and set(facts)=={"native_reauthorizations"} and isinstance(current,list)
+                       and len(current)==len(prior)+1 and current[:-1]==prior,
+                       "native reauthorization history must append")
+        capsule=record["publication"]
+        original=capsule["approval"].get("native_review")
+        policy.require(original is not None,"cannot replace original legacy approval")
+        validate_bound_proof(record,current[-1],capsule)
+        policy.require(current[-1]["run_id"] not in {original["run_id"],*(p["run_id"] for p in prior)},
+                       "native approval replay")
+    if "controller_migrations" in facts:
+        from release_controller_recovery import validate_receipt
+        prior=record.get("controller_migrations",[])
+        current=facts["controller_migrations"]
+        policy.require(state=="PUBLISHING" and isinstance(current,list)
+                       and len(current)==len(prior)+1 and current[:-1]==prior,
+                       "controller migration history must append")
+        validate_receipt(updated,current[-1])
     if "closeout" in facts:
         policy.require(state=="PUBLISHED","metadata cannot precede publication")
         prior=record.get("closeout")
@@ -218,7 +248,8 @@ def check_quality(checks, head):
     if not matches:
         return "waiting"
     # Do not select an older successful retry while a later check is running.
-    policy.require(all(type(c.get("id")) is int for c in matches), "invalid check identity")
+    policy.require(all(type(c.get("id")) is int and c["id"] > 0 for c in matches)
+                   and len({c["id"] for c in matches}) == len(matches), "invalid check identity")
     newest = max(matches, key=lambda c: c["id"])
     if newest.get("status") != "completed":
         return "waiting"

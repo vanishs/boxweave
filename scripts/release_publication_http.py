@@ -6,6 +6,7 @@ The caller owns the durable journal, exclusive writer and approval boundary.
 from __future__ import annotations
 
 import re
+import http.client
 import subprocess
 import time
 import urllib.error
@@ -16,7 +17,7 @@ from pathlib import Path
 import release_candidate as candidate
 import release_publication as publication
 import release_version_plan as policy
-from release_plan import API, REPO, MAX_RESPONSE, NoRedirect, load_json
+from release_plan import API, REPO, MAX_RESPONSE, NoRedirect, load_json, array_pages, matching_refs
 
 NUMBER = r"[1-9][0-9]*"
 TAG = r"v1\.[0-9]+\.[0-9]+(?:-rc\.[1-9][0-9]*)?"
@@ -28,8 +29,10 @@ UPLOAD = "https://uploads.github.com/repos/"+REPO+"/releases/"
 
 
 class HttpFailure(RuntimeError):
-    def __init__(self, method, status):
+    def __init__(self, method, status, *, rate_limited=False):
+        self.rate_limited=rate_limited
         self.status = status
+        self.method = method
         super().__init__(f"Release {method} HTTP {status}; outcome not assumed")
 
 
@@ -90,8 +93,14 @@ class HTTP:
                             print("RELEASE_READ_RATE_LIMIT_WAIT",delay,flush=True)
                             time.sleep(delay)
                             continue
+                    if (status in (500,502,503,504) and method=="GET" and
+                            urllib.parse.urlsplit(req.full_url).hostname=="api.github.com" and
+                            retries<2 and 2**retries<=deadline-time.monotonic()):
+                        time.sleep(2**retries)
+                        retries+=1
+                        continue
                     if not (redirect and method=="GET" and status in (301,302,303,307,308)):
-                        raise HttpFailure(method,status) from None
+                        raise HttpFailure(method,status,rate_limited=status in (403,429) and delay is not None) from None
                     hops+=1
                     parsed=urllib.parse.urlsplit(target)
                     policy.require(parsed.scheme=="https" and parsed.hostname in REDIRECT_HOSTS
@@ -99,6 +108,13 @@ class HTTP:
                                    "unexpected asset download redirect")
                     # Signed download: no credentials or API headers are forwarded.
                     req=urllib.request.Request(target,headers={"User-Agent":"boxweave-release-publication"},method="GET")
+                except (urllib.error.URLError, TimeoutError, OSError, http.client.IncompleteRead, http.client.RemoteDisconnected):
+                    if (method=="GET" and urllib.parse.urlsplit(req.full_url).hostname=="api.github.com" and
+                            retries<2 and 2**retries<=deadline-time.monotonic()):
+                        time.sleep(2**retries)
+                        retries+=1
+                        continue
+                    raise RuntimeError("release transport outcome unverified") from None
             raise ValueError("too many asset redirects")
         except (urllib.error.URLError, OSError):
             raise RuntimeError("release transport outcome unverified") from None
@@ -121,14 +137,9 @@ class HTTP:
         return load_json(raw)
 
     def pages(self,path,public=False):
-        result=[]
-        for page in range(1,101):
-            rows=self.json(path,query={"per_page":100,"page":page},public=public)
-            policy.require(type(rows) is list and len(rows)<=100,"invalid release page")
-            result.extend(rows)
-            if len(rows)<100:
-                return result
-        raise ValueError("incomplete release inventory")
+        if path.startswith("git/matching-refs/"):
+            return matching_refs(self.json(path,public=public))
+        return array_pages(lambda page: self.json(path,query={"per_page":100,"page":page},public=public))
 
     def asset(self,aid,limit):
         policy.require(candidate.positive(aid) and candidate.positive(limit) and limit<=candidate.MAX_BINARY,
@@ -184,6 +195,8 @@ class Publisher:
         self.approval=approval
         self.verify_candidate=verify_candidate
         self.installation_proof=installation_proof
+        self.controller_guard=None
+        self.native_authorization=None
 
     def require_authorized(self,approval):
         policy.require(self.approval is not None and approval==self.approval,"publication authorization missing or changed")
@@ -245,18 +258,28 @@ class Publisher:
     def public_bytes(self,tag,name): return self.http.public_asset(tag,name)
     def asset_bytes(self,aid): return self.http.asset(aid,candidate.MAX_BINARY)
 
+    def require_effect_source(self,source):
+        if self.native_authorization is not None:
+            self.native_authorization()
+        if self.controller_guard is None:
+            policy.require(self.protected_head()==source,"protected source changed")
+        else:
+            self.controller_guard.before_effect(source)
+
     def create_tag(self,tag,source):
         self.require_authorized(self.approval)
         policy.parse_tag(tag)
-        policy.require(policy.SHA.fullmatch(source) and self.protected_head()==source
+        policy.require(policy.SHA.fullmatch(source)
                        and self.find_release(tag) is None and self.read_tag(tag) is None,"tag creation precondition changed")
+        self.require_effect_source(source)
         self.http.json("git/refs","POST",{"ref":"refs/tags/"+tag,"sha":source})
 
     def create_draft(self,tag,source,body,prerelease):
         self.require_authorized(self.approval)
         _,rc=policy.parse_tag(tag)
-        policy.require(prerelease is bool(rc) and self.protected_head()==source
+        policy.require(prerelease is bool(rc)
                        and self.read_tag(tag)==source and self.find_release(tag) is None,"draft creation precondition changed")
+        self.require_effect_source(source)
         self.http.json("releases","POST",{"tag_name":tag,"target_commitish":source,"name":"BoxWeave "+tag,
                                          "body":body,"draft":True,"prerelease":prerelease,"make_latest":"false"})
 
@@ -268,7 +291,11 @@ class Publisher:
         self.require_authorized(self.approval)
         policy.require(rid==self.rid and candidate.positive(rid),"foreign draft ID")
         value=self.value
-        policy.require(self.protected_head()==value["source"] and self.read_tag(value["tag"])==value["source"]
+        if self.controller_guard is None:
+            self.require_effect_source(value["source"])
+        else:
+            self.controller_guard.check(value["source"])
+        policy.require(self.read_tag(value["tag"])==value["source"]
                        and self.latest_id()==value["previous_latest_id"],"draft mutation precondition changed")
         return publication.inventory(self.http.json("releases/"+str(rid)),value,draft=True,known_id=rid,
                                      tag_source=self.read_tag(value["tag"]))
@@ -277,6 +304,7 @@ class Publisher:
         inv=self._draft(rid)
         policy.require(sum(a["id"]==aid and a.get("state")=="starter" and a.get("size")==0 for a in inv.values())==1,
                        "not an exact empty starter")
+        self.require_effect_source(self.value["source"])
         self.http.json("releases/assets/"+str(aid),"DELETE")
 
     def upload(self,rid,path):
@@ -286,6 +314,7 @@ class Publisher:
         expected=value["files"][path.name]
         policy.require(path.stat().st_size==expected["size"] and candidate.file_hash(path,expected["size"])==expected["sha256"],
                        "upload bytes changed")
+        self.require_effect_source(value["source"])
         self.http.upload(rid,path,expected["size"])
 
     def publish_draft(self,rid,make_latest):
@@ -296,4 +325,7 @@ class Publisher:
         # Re-read after the potentially long byte downloads, before PATCH.
         latest=self._draft(rid)
         policy.require(latest==inv,"draft changed during final asset verification")
+        if self.controller_guard is not None:
+            self.controller_guard.before_visibility()
+        self.require_effect_source(self.value["source"])
         self.http.json("releases/"+str(rid),"PATCH",{"draft":False,"make_latest":"true" if make_latest else "false"})
