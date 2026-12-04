@@ -324,8 +324,6 @@ jobs:
       N2_EXACT_HEAD: ${{ needs.prepare.outputs.source }}
       BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
       BW_CANDIDATE_SEAL_SHA256: ${{ needs.candidate-recover.outputs.seal_sha256 }}
-      BW_RELEASE_ASSETS: ${{ runner.temp }}/original-release-assets
-      BW_RELEASE_SEAL: ${{ runner.temp }}/original-release-seal.json
     steps:
       - uses: actions/checkout@v4
         with:
@@ -335,6 +333,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - name: Set runner-local artifact paths
+        run: |
+          printf 'BW_RELEASE_ASSETS=%s/original-release-assets\nBW_RELEASE_SEAL=%s/original-release-seal.json\n' "$RUNNER_TEMP" "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Acquire exact prepared candidate
         env:
           GH_TOKEN: ${{ github.token }}
@@ -379,8 +380,6 @@ jobs:
       P1B_S25_EXACT_HEAD: ${{ needs.prepare.outputs.source }}
       BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
       BW_CANDIDATE_SEAL_SHA256: ${{ needs.candidate-recover.outputs.seal_sha256 }}
-      BW_RELEASE_ASSETS: ${{ runner.temp }}/original-release-assets
-      BW_RELEASE_SEAL: ${{ runner.temp }}/original-release-seal.json
     steps:
       - uses: actions/checkout@v4
         with:
@@ -390,6 +389,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - name: Set runner-local artifact paths
+        run: |
+          printf 'BW_RELEASE_ASSETS=%s/original-release-assets\nBW_RELEASE_SEAL=%s/original-release-seal.json\n' "$RUNNER_TEMP" "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Acquire exact prepared candidate
         env:
           GH_TOKEN: ${{ github.token }}
