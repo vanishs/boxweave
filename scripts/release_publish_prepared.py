@@ -100,8 +100,12 @@ def exact_report(api,claim,root,directory,run_id,attempt,dispatch_source):
     return recover(api,claim,root,directory,run_id,attempt,dispatch_source)
 
 
-def run(store,publisher,actions,row,root,env,approval):
+def run(store,publisher,actions,row,root,env,approval,*,native_proof=None):
     intents.validate_intent(row)
+    if env.get("BW_PUBLICATION_RESUME"):
+        from release_controller_recovery import verify_resume_controller
+        policy.require(env["BW_PUBLICATION_RESUME"]==row["intent_id"],"wrong original resume intent")
+        verify_resume_controller(root,publisher,env)
     policy.require(row["state"] in ("SOURCE_READY","PUBLISHING","PUBLISHED"),"intent not prepared for publication")
     if row["state"]!="SOURCE_READY":
         value=publication.validate_capsule(row)
@@ -116,9 +120,18 @@ def run(store,publisher,actions,row,root,env,approval):
                                acceptance_sha256=value["acceptance_sha256"])
         policy.require(approval==value["approval"],"original approval changed")
         publisher.approval=approval
+    if env.get("BW_PUBLICATION_RESUME"):
+        from release_controller_recovery import candidate_data
+        with candidate_data(root,row,publisher,actions,env) as (data,guard):
+            publisher.controller_guard=guard
+            return run_candidate(store,publisher,actions,row,data,env,approval,guard,native_proof=native_proof)
+    return run_candidate(store,publisher,actions,row,root,env,approval,None,native_proof=native_proof)
+
+
+def run_candidate(store,publisher,actions,row,root,env,approval,guard,*,native_proof=None):
     claim=row["candidate_build"]
     policy.require(policy.git(root,"rev-parse","HEAD").decode().strip()==claim["source"]
-                   and publisher.protected_head()==claim["source"],"prepared source changed")
+                   and (guard is not None or publisher.protected_head()==claim["source"]),"prepared source changed")
     with tempfile.TemporaryDirectory(prefix="boxweave-publish-") as tmp:
         directory=Path(tmp)/"assets"
         if row["state"]=="SOURCE_READY":
@@ -136,6 +149,11 @@ def run(store,publisher,actions,row,root,env,approval):
             approval=bind_approval(approval,row,seal_sha256=policy.fingerprint(report["candidate"]),
                                    acceptance_sha256=policy.fingerprint(report))
             publisher.approval=approval
+            if native_proof is not None:
+                from release_native_approval import validate_bound_proof
+                validate_bound_proof(row,native_proof,{"acceptance_sha256":policy.fingerprint(report),
+                                                      "seal_sha256":policy.fingerprint(report["candidate"])})
+                publisher.native_authorization()
             # Callback is limited to the report just re-evaluated above in this
             # invocation; no caller-supplied external PASS record.
             def verify(r,d,p):
@@ -143,18 +161,39 @@ def run(store,publisher,actions,row,root,env,approval):
                                "publication report was not independently verified")
             publisher.verify_candidate=verify
             prs=http.verified_pr_delta(publisher.http,root,row["plan"]["stable_baseline"]["source"],claim["source"])
-            row=publication.begin(store,publisher,row,report,prs,approval,directory,root)
+            row=publication.begin(store,publisher,row,report,prs,approval,directory,root,guard=guard)
         else:
-            seal=fetch.acquire_prepared(actions,claim,root,directory)
+            if native_proof is not None:
+                # A fresh approval of a partial publication must recheck the
+                # original core evidence after admission, not just asset bytes.
+                report=exact_report(actions,claim,root,directory,approval["acceptance_run_id"],
+                                    approval["acceptance_attempt"],approval["acceptance_dispatch_source"])
+                policy.require(policy.fingerprint(report)==row["publication"]["acceptance_sha256"],
+                               "original accepted report changed after review")
+                seal=report["candidate"]
+            else:
+                seal=fetch.acquire_prepared(actions,claim,root,directory)
             policy.require(policy.fingerprint(seal)==row["publication"]["seal_sha256"],
                            "original accepted candidate differs")
+            if native_proof is not None:
+                from release_native_approval import validate_bound_proof
+                validate_bound_proof(row,native_proof,row["publication"])
+                publisher.native_authorization()
+                policy.require(store.get(row["intent_id"])==row,"stale native reauthorization record")
+                row=intents.transition(store,row,"PUBLISHING",
+                                       native_reauthorizations=[*row.get("native_reauthorizations",[]),native_proof])
+            if guard is not None:
+                facts=guard.facts(row,approval)
+                if facts:
+                    policy.require(store.get(row["intent_id"])==row,"stale migration record")
+                    row=intents.transition(store,row,"PUBLISHING",**facts)
         # At most one observed effect per advance, bounded; no internal retries.
         # A lost reply exits and leaves durable original intent for next dispatch.
         for _ in range(20):
             if row["state"]=="PUBLISHED":
                 return row
             publisher.bind(row["publication"],row.get("release_id"))
-            row=publication.advance(store,publisher,row,directory,root,approval)
+            row=publication.advance(store,publisher,row,directory,root,approval,guard=guard)
         raise ValueError("publication observation budget exhausted; reconcile original")
 
 
@@ -172,25 +211,43 @@ def main():
     else:
         from release_build_claim import validate
         key=validate(load_json(claim_raw))["intent_id"]
-    approval=approval_from_env(env)
+    from release_native_approval import mode, verify_packet
+    selected=mode(env)
+    approval=approval_from_env(env) if selected=="legacy" else None
     token=env.get("GH_TOKEN")
     transport=Transport(token,installation=True)
-    transport.require_write_access()
+    publisher=http.Publisher(http.HTTP(token),approval,None,installation_proof=transport)
+    if resume:
+        from release_controller_recovery import verify_resume_controller
+        verify_resume_controller(Path.cwd(),publisher,env)
     store=RemoteStore(transport)
     row=store.get(key)
     policy.require(row is not None,"original intent not found")
     if resume:
         policy.require(row["state"] in ("SOURCE_READY","PUBLISHING","PUBLISHED"),"original intent is not source-ready")
-    publisher=http.Publisher(http.HTTP(token),approval,None,installation_proof=transport)
-    result=run(store,publisher,fetch.Actions(env.get("ACTIONS_READ_TOKEN")),row,Path.cwd(),env,approval)
+    actions=fetch.Actions(env.get("ACTIONS_READ_TOKEN"))
+    proof=None
+    if selected=="native":
+        # Do not use a legacy JSON value as a fallback after any native failure.
+        approval,proof,recheck=verify_packet(actions,row,Path.cwd(),env,publisher)
+        publisher.approval=approval
+        publisher.native_authorization=recheck
+        recheck()
+    transport.require_write_access()
+    result=run(store,publisher,actions,row,Path.cwd(),env,approval,native_proof=proof)
     with a.output.open("x",encoding="utf-8") as out:
         json.dump(result["publication_receipt"],out,sort_keys=True)
-    print("PUBLISHED_EXACT_READBACK",result["publication_receipt"]["tag"],result["publication_receipt"]["release_id"])
+    from release_status import write_summary
+    receipt=result["publication_receipt"]
+    write_summary({"status":"PUBLISHED_EXACT_READBACK","reason":"Exact public asset bytes, tag and release identity were independently verified.",
+                   "intent_id":result["intent_id"],"tag":receipt["tag"],"source":receipt["source"],
+                   "release_id":receipt["release_id"],"next_action":"Follow the metadata-only closeout; public visibility is not metadata COMPLETE."})
+    print("PUBLISHED_EXACT_READBACK",receipt["tag"],receipt["release_id"])
 
 
 if __name__=="__main__":
     try:
         main()
     except (ValueError,KeyError,TypeError,OSError,RuntimeError) as exc:
-        # No raw response, signed URL or credential in logs.
-        raise SystemExit("PUBLICATION_BLOCKED: "+(str(exc)[:240] if isinstance(exc,(ValueError,http.HttpFailure)) else type(exc).__name__)) from None
+        from release_status import emit_failure
+        raise SystemExit("PUBLICATION_BLOCKED: "+emit_failure(exc,"publication")) from None

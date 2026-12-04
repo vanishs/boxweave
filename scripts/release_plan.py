@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import http.client
 import os
 from pathlib import Path
 import subprocess
@@ -46,8 +47,9 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 class PlannerReadFailure(RuntimeError):
     """Safe diagnostic: endpoint category/status only, never URL or body."""
 
-    def __init__(self, stage, status):
+    def __init__(self, stage, status, *, rate_limited=False):
         self.status = status
+        self.rate_limited=rate_limited
         super().__init__(f"Release planner {stage} GET HTTP {status}")
 
 
@@ -81,9 +83,9 @@ def read_response(open_response, limit, stage):
                 delay = 2 ** attempt
             print("RELEASE_PLANNER_HTTP", "stage=" + stage, "status=" + str(status), flush=True)
             if attempt == 2 or delay is None or delay > deadline - time.monotonic():
-                raise PlannerReadFailure(stage, status) from None
+                raise PlannerReadFailure(stage, status,rate_limited=status in (403,429) and delay is not None) from None
             time.sleep(delay)
-        except (urllib.error.URLError, TimeoutError, OSError):
+        except (urllib.error.URLError, TimeoutError, OSError, http.client.IncompleteRead, http.client.RemoteDisconnected):
             delay = 2 ** attempt
             if attempt == 2 or delay > deadline - time.monotonic():
                 raise RuntimeError("GitHub GET transport outcome unverified") from None
@@ -128,6 +130,79 @@ def counted_pages(read, collection):
     if len(result) > 100:
         policy.require(scan() == result, "inventory changed during pagination")
     return result
+
+
+# GitHub's ref-level check-run inventory only includes the newest 1,000
+# check suites. The required quality gate must never be inferred from that
+# capped view. Ordinary commits use a small suite census and the fast
+# aggregate endpoint; only the exceptional capped case uses suite reads.
+QUALITY_CHECK_APP = 15368
+QUALITY_CHECK_NAME = "quality-gate"
+CHECK_SUITE_LIMIT = 1000
+QUALITY_SUITE_BUDGET = 100
+
+
+def quality_inventory(read, source):
+    """Complete exact-source required-check evidence within a bounded budget.
+
+    read(path, collection, **query) returns an already validated complete list.
+    For capped commits, the result intentionally contains only required-check
+    rows, rather than all unrelated check runs. Never use filter=latest.
+    """
+    policy.require(isinstance(source, str) and policy.SHA.fullmatch(source),
+                   "invalid quality source")
+    prefix = "commits/" + source
+    def suites():
+        rows = read(prefix + "/check-suites", "check_suites")
+        checked = []
+        _append_unique(checked, set(), rows)
+        result = {}
+        for row in checked:
+            app = row.get("app")
+            policy.require(row.get("head_sha") == source
+                           and isinstance(app, dict)
+                           and type(app.get("id")) is int and app["id"] > 0,
+                           "invalid exact-source check suite")
+            result[row["id"]] = app["id"]
+        return result
+
+    def validate(rows, inventory, only_quality=False):
+        checked = []
+        _append_unique(checked, set(), rows)
+        for row in checked:
+            suite = row.get("check_suite")
+            app = row.get("app")
+            policy.require(isinstance(suite, dict) and type(suite.get("id")) is int
+                           and suite["id"] in inventory
+                           and isinstance(app, dict) and type(app.get("id")) is int
+                           and app["id"] == inventory[suite["id"]]
+                           and row.get("head_sha") == source,
+                           "check run outside exact-source suite inventory")
+            if only_quality:
+                policy.require(row.get("name") == QUALITY_CHECK_NAME
+                               and app["id"] == QUALITY_CHECK_APP,
+                               "unexpected required check in suite")
+        return rows
+
+    initial = suites()
+    if len(initial) < CHECK_SUITE_LIMIT:
+        rows = validate(read(prefix + "/check-runs", "check_runs", filter="all"), initial)
+    else:
+        relevant = {k: v for k, v in initial.items() if v == QUALITY_CHECK_APP}
+        policy.require(len(relevant) <= QUALITY_SUITE_BUDGET,
+                       "required check suite inventory exceeds observation budget")
+        def scan():
+            result, seen = [], set()
+            for suite_id in sorted(relevant):
+                rows = read(f"check-suites/{suite_id}/check-runs", "check_runs",
+                            check_name=QUALITY_CHECK_NAME, filter="all")
+                validate(rows, {suite_id: QUALITY_CHECK_APP}, only_quality=True)
+                _append_unique(result, seen, rows)
+            return result
+        rows = scan()
+        policy.require(scan() == rows, "required check inventory changed across suites")
+    policy.require(suites() == initial, "exact-source check suite inventory changed")
+    return rows
 
 
 def array_pages(read):
@@ -313,7 +388,10 @@ def verify_baseline(root, api, record):
 
 def plan(root, candidate, api, reservations, channel="stable", reviews=None, public_audit=False,
          capture_source=None, capture_record=None):
-    reviews = reviews or {}
+    reviews = {} if reviews is None else reviews
+    policy.require(isinstance(reviews,dict)
+                   and all(isinstance(k,str) and policy.SHA.fullmatch(k) and isinstance(v,dict)
+                           for k,v in reviews.items()),"invalid behavioral review map")
     if not public_audit:
         api.require_draft_access()
         api.require_protected_head(candidate)
@@ -348,14 +426,32 @@ def plan(root, candidate, api, reservations, channel="stable", reviews=None, pub
                 effective_paths = [p for p in paths if p != "V1_PUBLISHED_RELEASE"]
         review = reviews.get(record["source"])
         # Explicit reviews remain bound to the entire original path delta.
-        classification = policy.classify(comparison, paths if review is not None else effective_paths, review)
+        if review is not None:
+            from release_auto_review import raw_delta
+            raw=raw_delta(root,comparison,paths)
+            classification = policy.classify(comparison, paths, review)
+            classification["decision_evidence"]={"format":1,"policy":"EXPLICIT_SOURCE_BOUND_REVIEW_V1",
+                "baseline_source":comparison["baseline_source"],"candidate_source":comparison["candidate_source"],
+                "baseline_fingerprint":comparison["baseline_fingerprint"],"candidate_fingerprint":comparison["candidate_fingerprint"],
+                "paths_sha256":policy.fingerprint(paths),"delta_sha256":policy.fingerprint(raw),
+                "review_sha256":policy.fingerprint(review),
+                "kind":classification["kind"],"reason":classification["reason"]}
+        else:
+            from release_auto_review import classify
+            classification = classify(root,comparison,paths,ignored=set(paths)-set(effective_paths),
+                                      active=active if record==stable else None,baseline=stable if record==stable else None)
         return comparison, paths, classification
+    policy.require(set(reviews)<=({stable["source"]}|({active["source"]} if active and active["source"]!=candidate else set())),
+                   "review refers to a different release baseline")
     comparison, paths, classification = delta(stable)
     rc = None
     if active and active["source"] != candidate:
         rc_comparison, rc_paths, rc_class = delta(active)
         rc = {**rc_comparison, **rc_class, "paths_sha256": policy.fingerprint(rc_paths)}
     version = run_git(root, "show", candidate + ":VERSION")
+    if any(r.get("semantics") in ("major","unknown") or r.get("product")=="unknown" for r in reviews.values()):
+        classification={**classification,"kind":"review",
+                        "reason":"Explicit major or unresolved behavioral review; owner decision required"}
     result = policy.propose(releases, occupied, version, channel, classification, comparison, rc)
     # Re-read occupancy after slow captures. Mutation-side revalidation is still required.
     current_refs = remote_refs()
@@ -365,6 +461,7 @@ def plan(root, candidate, api, reservations, channel="stable", reviews=None, pub
         api.require_protected_head(candidate)
     result.update(paths=paths, paths_sha256=policy.fingerprint(paths),
                   classification_evidence=classification.get("evidence", []),
+                  decision_evidence=classification.get("decision_evidence"),
                   published_count=len(releases), occupied_count=len(occupied),
                   previous_rc_delta=rc, inventory_scope="public_only" if public_audit else "authenticated")
     if result["status"] == "proposed" and result["version_change"]:

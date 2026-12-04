@@ -158,6 +158,8 @@ class PublisherTests(unittest.TestCase):
             self.p.create_draft("v1.0.0-rc.1",self.source,"notes",False)
 
     def test_delete_only_empty_starter(self):
+        self.p.bind({"source":self.source},42)
+        self.p.protected_head=Mock(return_value=self.source)
         self.p._draft=Mock(return_value={"release.json":{"id":33,"state":"uploaded","size":1}})
         with self.assertRaisesRegex(ValueError,"not an exact empty starter"):
             self.p.delete_starter(42,33)
@@ -167,7 +169,8 @@ class PublisherTests(unittest.TestCase):
         self.api.json.assert_called_once_with("releases/assets/33","DELETE")
 
     def test_publish_only_draft_visibility_and_latest(self):
-        self.p.bind({"prerelease":False,"files":{"x":{"size":1,"sha256":c.sha(b"x")}}},42)
+        self.p.protected_head=Mock(return_value=self.source)
+        self.p.bind({"source":self.source,"prerelease":False,"files":{"x":{"size":1,"sha256":c.sha(b"x")}}},42)
         inv={"x":{"id":1,"state":"uploaded","size":1}}
         self.p._draft=Mock(return_value=inv)
         self.p.asset_bytes=Mock(return_value=b"x")

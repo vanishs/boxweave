@@ -1,10 +1,12 @@
 # Release operations and migration
 
-**Delivery status:** [PR #220](https://github.com/vanishs/boxweave/pull/220) has passed the live isolated stable publication and metadata recovery experiment. See the [final merge-readiness audit](../development/ONE_CLICK_RELEASE_AUTOMATION_PLAN.md#final-merge-readiness-audit--2026-12-04-utc). Production unified release is not authorized or enabled by this acceptance; ordinary protected merge prerequisites and production setup/cutover remain separate.
+**Historical baseline:** [PR #220](https://github.com/vanishs/boxweave/pull/220) has passed the live isolated stable publication and metadata recovery experiment. See the [final merge-readiness audit](../development/ONE_CLICK_RELEASE_AUTOMATION_PLAN.md#final-merge-readiness-audit--2026-12-04-utc). That historical lab acceptance did not itself authorize production. See [PR #225](https://github.com/vanishs/boxweave/pull/225) for the recovery-controller migration, separate hosted acceptance and original Stable recovery. Do not interpret local regression as hosted signoff.
 
 ## Operator entrypoint
 
 After the protected merge, production setup and explicit migration decision below, use [v1 release orchestration](https://github.com/vanishs/boxweave/actions/workflows/v1-release-orchestration.yml), Run workflow, branch v1, and channel stable (default) or rc. Do not choose a routine version number or build/upload assets yourself. The workflow compares the prior stable and relevant RC catalog and reviewed semantic delta, proposes the numeric core/RC sequence, prepares an exact VERSION-only PR when required, and reserves original native-architecture candidates. Major transitions and unresolved behavior require review. See [versioning](VERSIONING.md).
+
+Leave the version review inputs at their automatic defaults for routine planning. The capture job reports the classification, exact stable/RC source, catalog changes and unresolved paths. If it reports an unresolved behavioral review, inspect the capture artifact and summary, then start a **new** protected v1 dispatch with the same channel and source, select `review_decision` (patch, minor, no-release, or major-or-unknown), enter `review_run_id` and `review_attempt` from that original automatic capture, and supply a concise `review_reason`. No hash copying or hand-built JSON is needed for this choice. Do not combine it with resume/retire/diagnose or the legacy review JSON. The controller verifies the original run, successful capture job and artifact bytes, exact source and current comparison; stale, expired or conflicting review stops. Reservation and VERSION conflicts require reconciliation, not a behavioral override. The legacy per-baseline `review_json` remains available for genuinely different reviewed semantics across baselines and compatibility during migration. Version review does not authorize publication.
 
 The equivalent CLI invocation by an authorized repository operator, only after acceptance and migration, is:
 
@@ -14,32 +16,63 @@ gh workflow run v1-release-orchestration.yml --repo vanishs/boxweave --ref v1 -f
 
 For RC use channel=rc. An Agent may use a supported authenticated workflow-dispatch capability with the same inputs and explicit owner authorization; if unavailable, the owner can use the Actions UI or authenticated CLI. Do not ask for tokens in chat or store credentials in a Box. A dispatch receipt is not release success. Inspect the exact original Actions run, its job conclusions, and artifacts. After the initial full three-archive seal is durably bound, each native lane retrieves only the original complete package and reconstructs the same seal using independently read architecture producer metadata. A changed, missing or expired producer still blocks. The final acceptance and publication re-acquire all original architecture archives.
 
-The owner can review the additional applicable gates during native acceptance instead of manually copying the final acceptance digest afterward. The prepared-candidate-review artifact contains an exact source/plan/seal/run-bound preapproval template; the prepared-review-template artifact contains the final report-bound alternative. Both templates are deliberately unapproved. The authorized reviewer must independently review the applicable evidence and configure BOXWEAVE_RELEASE_APPROVAL_JSON in the protected publication environment. PREAPPROVED_EXACT_CANDIDATE_V1 is converted to the exact report-bound approval only after independently verified complete core acceptance; the original report digest is persisted. Candidate/source/plan/run drift or failed required gates block. This removes a repeated manual identity-binding step, not additional-gate review or environment authorization. Do not populate approval from synthetic evidence or dispatch inputs. The current read-only capture can be used while the unified writer stages remain disabled; it is advisory, not a release request.
+### Publication review
+
+The existing exact report/preapproval JSON remains supported in legacy mode (the default) for active transactions. The original review artifacts deliberately do not authorize publication. Do not change or remove an existing approval while an original transaction needs it.
+
+The native Environment route is opt-in after isolated hosted acceptance. Configure `boxweave-release-publication` with required **individual user reviewers**, deployment restricted to protected branches, and administrative bypass disabled. For an explicitly single-owner repository, GitHub permits self-review when Prevent self-review is off; leave it on when independent review is required. The controller checks the observed reviewer rule, user identity and self-review policy. Confirm bypass policy in Settings during hosted acceptance; the runtime API does not establish every administrative setting. Once reviewed and tested, set repository variable `BOXWEAVE_RELEASE_APPROVAL_MODE=native`. No additional workflow input or App write permission is needed. Legacy mode is selected by an unset/legacy variable; an unknown value blocks. A native failure never falls back to a saved JSON approval.
+
+In native mode, the read-only publication review job follows successful core acceptance (or original publication resume), verifies the exact original crosswalk artifact, and retains an immutable packet containing source, controller, intent, plan, claim, seal, acceptance, run/attempt, coverage, compatibility and required additional-gate scope. Open the packet and review the actual evidence and limitations. In GitHub's Review deployments dialog select the publication environment, then enter a comment beginning:
+
+> Reviewed applicable additional gates and limitations:
+
+Follow that prefix with actual reviewed repository evidence URLs separated by spaces (run, PR, issue, exact commit or exact-source file). This is an explicit human attestation, not a machine-generated gate PASS. Reject if evidence is insufficient. No digest copying or JSON settings edit is needed. Click Approve and deploy only after the evidence and additional applicable gates are reviewed. The publisher checks the original successful packet job and artifact, run/attempt, current protected source, reviewer and unchanged environment policy, then independently rechecks exact original candidate and core evidence. The attestation and packet/archive identities are retained in the immutable publication capsule. The human remains responsible for the additional-gate review; URL syntax is checked, not a machine certification of each linked claim.
+
+The native route requires a fresh workflow dispatch at attempt 1 because GitHub's approval-history API is run-scoped, not attempt-scoped. After a lost response, start a **new** resume_publication dispatch for the original intent, review the new packet, and approve again; the original capsule remains immutable and the new native authorization is appended to the original journal. A pre-existing legacy PUBLISHING capsule must continue under its original legacy approval. For older SOURCE_READY claims with native evidence produced in a different run/attempt than the build claim, use the exact legacy approval; do not guess another acceptance. Public reconciliation never authorizes new tag or release effects. Keep native mode disabled until the real protected reviewer positive/negative and isolated migration tests pass.
+
+GitHub reference: [deployment environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments), [reviewing deployments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/review-deployments), [approval history API](https://docs.github.com/en/rest/actions/workflow-runs#get-the-review-history-for-a-workflow-run), [environment read API](https://docs.github.com/en/rest/deployments/environments#get-an-environment).
 
 ## Results and recovery
 
-| State or observation | Operator action |
-| --- | --- |
-| CAPTURE_ONLY | Advisory audit only; no preparation or release authority. |
-| NO_RELEASE | No distributable change established. Stop, no candidate or tag. |
-| REVIEW / BLOCKED | Inspect the exact reason and original intent, source, inventory and behavioral review. Do not skip a reserved version or waive a failed gate. An explicit original preparation resume can recover the same blocked version PR after its latest exact quality-gate passes; original source, head and PR identity must still match. A blocked intent with possible external effects blocks competing admissions until reviewed reconciliation. For a stale source or unavailable original candidate, use reviewed pre-publication retirement below; no automatic replacement is supported. |
-| Version PR pending | Inspect original PR and exact required quality-gate. Resume the same preparation intent, never manually create a duplicate. |
-| SOURCE_READY / original candidate unavailable | Reconcile original build claim. Missing, canceled or expired original artifacts block; do not rebuild under the old claim. |
-| Accepted / awaiting approval | Review applicable additional gates and bind the original acceptance digest and exact run/attempt. |
-| PUBLISHING | Reconcile original tag/draft/asset/visibility state before any further effect; never overwrite public assets. |
-| PUBLISHED / metadata pending | Release is public; resume original publication reconciliation and metadata-only closeout, not a fresh build or publication. |
-| RETIRED | Original pre-publication intent terminal; evidence retained. A fresh plan may reserve its unoccupied tag with distinct predecessor-bound identity. |
-| PUBLISHED_METADATA_COMPLETE | Read recorded delivery artifact and exact public release/selector evidence. No physical installation or host certification implied. |
+Use the run summary and exact original intent ID rather than treating every red job as a failed release. These statuses are operator guidance, not new journal states or authorization.
 
-For a known original preparation intent, use the same channel and input resume=<intent ID>. For an accepted, publishing or published intent, use resume_publication=<intent ID>, leaving resume empty. For example, after migration:
+| Status | Operator action |
+| --- | --- |
+| CAPTURE_ONLY / VERSION_REVIEW_REQUIRED | Read the plan and capture; select an explicit version decision only for a justified unresolved comparison. |
+| NO_RELEASE | Stop; no new candidate or tag is required. |
+| PREPARATION_PENDING / ORIGINAL_RUN_ACTIVE | Inspect the original run, PR and check. Do not start competing work. |
+| ORIGINAL_INTENT_PENDING | Use the listed original intent and its recorded channel; diagnose before choosing a resume route. |
+| SOURCE_PREPARED / ORIGINAL_CANDIDATE_RESERVED | Preserve original build claim; inspect its original run and seal. |
+| ORIGINAL_ACCEPTANCE_RETAINED | Original successful crosswalk and unexpired report metadata observed; independently reverify bytes, acceptance and authorization before publishing. |
+| AWAITING_ENVIRONMENT_REVIEW | Inspect exact review evidence in the pending Environment dialog; do not create another run while it is waiting. |
+| AUTHORIZATION_REJECTED | Correct the exact original authorization, never substitute a different intent or fall back from failed native review. |
+| RATE_LIMITED / READ_UNAVAILABLE | Inspect numeric limit headers and original evidence. Bounded reads may be retried; a generic 403 does not prove a rate limit. |
+| VALIDATION_FAILED / CONFLICT | Inspect original state and evidence. Never waive a failed gate or adopt foreign tag/draft/asset. |
+| EFFECT_UNCERTAIN | Read back original journal and remote effects before any further mutation; do not blindly replay a write. |
+| ORIGINAL_ATTEMPT_DRIFT / ORIGINAL_ARTIFACT_NOT_OBSERVED / ORIGINAL_EVIDENCE_EXPIRED | Retain exact original claim. Review pre-publication retirement only if original evidence is authoritatively unavailable or source is incompatible. Never rebuild under the old claim; never retire after publication started. |
+| PUBLICATION_RECONCILIATION_REQUIRED | Recover original PUBLISHING tag/draft/assets/visibility. Reconcile public bytes if already visible. |
+| PUBLISHED_EXACT_READBACK / PUBLISHED_METADATA_PENDING | Public result verified or recorded; follow normal metadata closeout, not a new release. |
+| PUBLIC_IDENTITY_CONFLICT / PUBLIC_TAG_UNVERIFIED / PUBLIC_READBACK_DISCREPANCY / PUBLIC_READBACK_UNAVAILABLE | Investigate exact public identity or read failure. Do not overwrite or republish. |
+| PUBLISHED_METADATA_COMPLETE | Recorded delivery complete, not fresh host qualification. |
+| RETIRED | Original pre-publication intent terminal; evidence retained. |
+
+### Choose the original recovery route
+
+In the [release workflow](https://github.com/vanishs/boxweave/actions/workflows/v1-release-orchestration.yml), select v1 and the original channel. Use only one action input.
+
+- `diagnose_intent`: read-only one-shot status and original run/artifact/public metadata, even while publication is paused. No App token, no approval, no tag/release/journal write. The job summary and JSON report distinguish recorded state from observation. A public lookup 404 does not establish draft/tag absence. Archive bytes, acceptance, additional-gate approval and later resume runs are not inferred.
+- `resume`: original preparation/PR or not-yet-accepted candidate recovery. Inspect original claim before resuming; never use this to rebuild unavailable original bytes.
+- `resume_publication`: accepted SOURCE_READY, PUBLISHING or PUBLISHED intent. Use a new dispatch for native approval. Recover the same original candidate and report, reconcile existing effects, then metadata-only closeout. Do not rerun build jobs.
+- `retire_intent`: separate reviewed pre-publication retirement, subject to the rules below.
+
+For an accepted original Stable transaction, the equivalent invocation after the compatible controller is protected and authorized is:
 
 ```sh
 gh workflow run v1-release-orchestration.yml --repo vanishs/boxweave --ref v1 -f channel=stable -f resume_publication="$INTENT_ID"
 ```
 
-Inspect the original journal before selecting a resume route. Keep v1 unchanged while a new prepared candidate is being accepted and published. A successful public result can be read back after v1 advances; a failed metadata merge must not roll back publication. See [closeout](RELEASE_CLOSEOUT.md).
+Keep v1 unchanged during normal candidate acceptance and publication. If the original source is no longer v1, only a verified compatible protected recovery controller may resume with the original immutable candidate data; product changes, incompatible modes or unrelated ancestry block. A failed metadata merge does not roll back public visibility. See [closeout](RELEASE_CLOSEOUT.md).
 
-Use diagnose_intent=<original intent ID> with the other action inputs empty for read-only journal diagnostics, even while the route is paused. The retained report distinguishes recorded state from fresh remote verification, provides original IDs and next action, and omits approval text.
 
 Retained output includes preparation plan/intent, original architecture and package artifact identities, candidate seal, native crosswalk and acceptance digest, publication receipt, and prepared-release-delivery JSON with tag, source, public URL, original artifact ID, acceptance run/attempt and digest, asset digests, recorded selector and metadata PR/merge state. The latter is a recorded delivery summary, not a fresh public check. Missing output is not PASS; consult original journal and actual remote readback. For publication recovery the original successful crosswalk report archive is verified by its exact metadata, job, run, attempt and digest. All 30 original native producer identities, expiry and current required quality-gate are re-read. Its embedded lane receipts can then be reused without downloading the same 30 ZIPs again. Both architecture archives and the package are still reverified. No cross-source, cross-candidate or expired proof reuse.
 

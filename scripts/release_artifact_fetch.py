@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
 import json
+import http.client
 import os
 from pathlib import Path
 import re
@@ -22,7 +23,8 @@ import zipfile
 
 import release_candidate as candidate
 import release_version_plan as policy
-from release_plan import API, NoRedirect, load_json, counted_pages, read_response
+from release_plan import API, NoRedirect, load_json, counted_pages, read_response, quality_inventory
+from release_repository import PRODUCTION, Repository
 
 
 def positive_id(value):
@@ -31,7 +33,10 @@ def positive_id(value):
 
 
 class Actions:
-    def __init__(self, token):
+    def __init__(self, token, *, repository=PRODUCTION):
+        policy.require(isinstance(repository,Repository) and repository in (PRODUCTION,Repository("vanishs/boxweave-release-lab",1482746081,True)),
+                       "explicit Actions read repository required")
+        self.repository=repository
         policy.require(isinstance(token, str) and token and not any(c.isspace() for c in token),
                        "missing Actions read credential")
         self._token = token
@@ -44,10 +49,12 @@ class Actions:
             policy.require(base.endswith("per_page=100") and re.fullmatch(r"[1-9][0-9]?|100", path[len(base)+6:]),
                            "invalid Actions page")
         policy.require(re.fullmatch(
-            r"actions/(?:runs/[1-9][0-9]*(?:/attempts/[1-9][0-9]*(?:/jobs(?:\?per_page=100)?)?|/artifacts(?:\?per_page=100)?)?"
+            r"actions/(?:runs/[1-9][0-9]*(?:/attempts/[1-9][0-9]*(?:/jobs(?:\?per_page=100)?)?|/artifacts(?:\?per_page=100)?|/approvals|/pending_deployments)?"
             r"|workflows/[1-9][0-9]*/runs\?event=push&head_sha=[a-f0-9]{40}&per_page=100"
-            r"|artifacts/[1-9][0-9]*(?:/zip)?)|commits/[a-f0-9]{40}/check-runs\?filter=all&per_page=100", base), "unsupported Actions read endpoint")
-        return urllib.request.Request(API + path, headers={
+            r"|artifacts/[1-9][0-9]*(?:/zip)?)|commits/[a-f0-9]{40}/(?:check-runs\?filter=all&per_page=100|check-suites\?per_page=100)"
+            r"|check-suites/[1-9][0-9]*/check-runs\?check_name=quality-gate&filter=all&per_page=100|environments/boxweave-release-publication|environments/pr225-native-approval-probe", base), "unsupported Actions read endpoint")
+        policy.require(not base.endswith("/pr225-native-approval-probe") or self.repository==Repository("vanishs/boxweave-release-lab",1482746081,True),"isolated probe environment requires exact lab identity")
+        return urllib.request.Request(self.repository.api + path, headers={
             "Authorization": "Bearer " + self._token,
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
@@ -85,7 +92,7 @@ class Actions:
                     remaining -= len(block)
                     policy.require(remaining >= 0, "artifact exceeds size limit")
                     out.write(block)
-        except (urllib.error.URLError, OSError):
+        except (urllib.error.URLError, OSError, http.client.IncompleteRead, http.client.RemoteDisconnected):
             raise RuntimeError("original artifact download failed") from None
 
 
@@ -102,6 +109,13 @@ def inventory(api, path, key):
                    "invalid Actions inventory endpoint")
     return counted_pages(lambda page: api.get(path if page == 1 else path + "&page=" + str(page)),
                          key)
+
+
+def quality_checks(api, source):
+    def read(path, collection, **query):
+        query = urllib.parse.urlencode({**query, "per_page": 100})
+        return inventory(api, path + "?" + query, collection)
+    return quality_inventory(read, source)
 
 
 def rc_run(api, source, tag):

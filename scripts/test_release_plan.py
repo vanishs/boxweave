@@ -108,7 +108,11 @@ class PlanningTests(unittest.TestCase):
         refmap = refs if refs is not None else {"refs/tags/v1.0.0": A}
         before = before or snapshot(A)
         after = after or snapshot(B)
-        patches = [patch.object(p, "remote_refs", return_value=refmap),
+        changed=paths if paths is not None else ["README.md"]
+        raw=[{"path":x,"old_mode":"100644","new_mode":"100644","old_blob":"1"*40,
+              "new_blob":"2"*40,"status":"M"} for x in changed]
+        patches = [patch("release_auto_review.raw_delta",return_value=raw),
+                   patch.object(p, "remote_refs", return_value=refmap),
                    patch.object(p, "verify_baseline"),
                    patch.object(p, "run_git", side_effect=lambda root, *args: B if args[0]=="rev-parse" else "1.0.0"),
                    patch.object(p, "capture", side_effect=lambda root, sha: before if sha==A else after),
@@ -151,6 +155,20 @@ class PlanningTests(unittest.TestCase):
         for raw in (b"v1.0.0-rc.1\n",b"v1.1.0\n",b"UNPUBLISHED\n"):
             with patch.object(p.policy,"git",return_value=raw):
                 self.assertEqual(p.plan(Path("."),B,api,[])["status"],"review")
+
+    def test_invalid_review_map_and_unresolved_decision(self):
+        api=self.fixture(paths=["internal/a.go"])
+        for reviews in ([],{"a"*40:None},{"c"*40:{}}):
+            with self.assertRaises(ValueError):
+                p.plan(Path("."),B,api,[],reviews=reviews)
+        cmp=p.policy.compare_catalogs(snapshot(A),snapshot(B))
+        review={k:cmp[k] for k in ("baseline_source","candidate_source","baseline_fingerprint","candidate_fingerprint")}
+        review.update(paths_sha256=p.policy.fingerprint(["internal/a.go"]),reason="Major compatibility unknown",
+                      evidence=["fixture"],product="unknown",semantics="major")
+        result=p.plan(Path("."),B,api,[],reviews={A:review})
+        self.assertEqual(result["status"],"review")
+        self.assertNotIn("version_pr",result)
+        self.assertIn("delta_sha256",result["decision_evidence"])
 
     def test_inventory_drift(self):
         api = self.fixture()

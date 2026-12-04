@@ -6,6 +6,7 @@ Do not follow redirects, retry writes or interpret an ambiguous error as absence
 from __future__ import annotations
 
 import hashlib
+import http.client
 import re
 import urllib.error
 import urllib.parse
@@ -21,14 +22,16 @@ KEY = r"[0-9a-f]{64}"
 REF = r"release-intent/(?:" + KEY + r")"
 READ = re.compile(r"(?:branches/v1|git/commits/" + SHA + r"|git/trees/" + SHA
                   + r"|git/blobs/" + SHA + r"|git/matching-refs/heads/" + REF + r"|git/ref/heads/(?:release-intent-journal|" + REF
-                  + r")|pulls(?:/[1-9][0-9]*)?|commits/" + SHA + r"/check-runs|compare/" + SHA + r"\.\.\." + SHA + r")")
+                  + r")|pulls(?:/[1-9][0-9]*)?|commits/" + SHA + r"/(?:check-runs|check-suites)|check-suites/[1-9][0-9]*/check-runs|compare/" + SHA + r"\.\.\." + SHA + r")")
 POST = {"git/blobs", "git/trees", "git/commits", "git/refs", "pulls"}
 PUT = re.compile(r"pulls/[1-9][0-9]*/merge")
 
 
 class RequestFailed(RuntimeError):
-    def __init__(self, method, status):
+    def __init__(self, method, status, *, rate_limited=False):
+        self.rate_limited=rate_limited
         self.status = status
+        self.method = method
         super().__init__(f"GitHub {method} failed (HTTP {status})")
 
 
@@ -66,7 +69,7 @@ class Transport:
                 return load_json(read_response(lambda: self._opener.open(request, timeout=30),
                                                MAX_RESPONSE, "release preparation metadata"))
             except PlannerReadFailure as exc:
-                raise RequestFailed(method, exc.status) from None
+                raise RequestFailed(method, exc.status,rate_limited=exc.rate_limited) from None
         try:
             with self._opener.open(request, timeout=30) as response:
                 body = response.read(MAX_RESPONSE + 1)
@@ -75,7 +78,7 @@ class Transport:
         except urllib.error.HTTPError as exc:
             # Do not propagate response bodies, URL query or credentials.
             raise RequestFailed(method, exc.code) from None
-        except (urllib.error.URLError, TimeoutError, OSError):
+        except (urllib.error.URLError, TimeoutError, OSError, http.client.IncompleteRead, http.client.RemoteDisconnected):
             raise RuntimeError(f"GitHub {method} transport outcome unverified") from None
 
     def get(self, path):

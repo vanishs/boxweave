@@ -50,12 +50,36 @@ def workflow_context(env, root):
     return source, int(run_id), actor
 
 
-def capture_bundle(root, source, run_id, channel, reviews, *, read_token=None):
+def capture_bundle(root, source, run_id, channel, reviews, *, read_token=None, attempt=1,
+                   review_choice="automatic", review_run="", review_attempt="1", review_reason="",actor=""):
+    from release_review_choice import validate_choice,load_original,reviews_from_packet
+    choice=validate_choice(review_choice,review_run,review_attempt,review_reason)
+    policy.require(type(attempt) is int and attempt>0,"invalid capture attempt")
+    policy.require(choice is None or choice[0]!=run_id,"review must reference an earlier capture invocation")
+    policy.require(choice is None or not reviews,"cannot combine legacy review JSON and review choice")
     records = {}
-    audit = planner.plan(root, source, planner.Github(read_token), [], channel, reviews,
-                         public_audit=True, capture_record=records)
-    return {"format": 1, "run_id": run_id, "source": source, "channel": channel,
-            "captures": records, "audit": audit, "reviews": reviews}
+    api=planner.Github(read_token)
+    original=None
+    if choice is not None:
+        policy.require(bool(read_token),"explicit review requires authenticated capture metadata")
+        from release_artifact_fetch import Actions
+        prior,origin=load_original(Actions(read_token),source,channel,*choice)
+        captured=prior.get("captures")
+        policy.require(isinstance(captured,dict),"missing original capture")
+        def existing(_root,sha):
+            policy.require(sha in captured,"review baseline changed; obtain current capture")
+            return captured[sha]
+        unresolved=planner.plan(root,source,api,[],channel,{},public_audit=True,
+                                capture_source=existing,capture_record=records)
+        reviews=reviews_from_packet(prior["audit"],unresolved,review_choice,review_reason,origin,actor)
+        audit=planner.plan(root,source,api,[],channel,reviews,public_audit=True,
+                           capture_source=existing,capture_record=records)
+        original={**origin,"decision":review_choice,"actor":actor}
+    else:
+        audit = planner.plan(root, source, api, [], channel, reviews,
+                             public_audit=True, capture_record=records)
+    return {"format": 1, "run_id": run_id,"attempt":attempt, "source": source, "channel": channel,
+            "captures": records, "audit": audit, "reviews": reviews,"review_origin":original}
 
 
 def plan_from_bundle(root, source, run_id, channel, bundle, api, reservations):
@@ -71,11 +95,27 @@ def plan_from_bundle(root, source, run_id, channel, bundle, api, reservations):
 
     # The public audit verdict is never used as authority. Re-evaluate using
     # actual draft-visible inventory, exact refs, manifests, path delta and reviews.
-    return planner.plan(root, source, api, reservations, channel,
+    result=planner.plan(root, source, api, reservations, channel,
                         bundle.get("reviews"), capture_source=existing_capture)
+    if bundle.get("review_origin") is not None:
+        from release_review_choice import DECISIONS
+        origin=bundle["review_origin"]
+        policy.require(isinstance(origin,dict) and origin.get("decision") in DECISIONS
+                       and type(origin.get("run_id")) is int and origin["run_id"]>0
+                       and type(origin.get("attempt")) is int and origin["attempt"]>0
+                       and type(origin.get("artifact_id")) is int and origin["artifact_id"]>0
+                       and all(isinstance(origin.get(k),str) and policy.DIGEST.fullmatch(origin[k])
+                               for k in ("archive_sha256","packet_sha256"))
+                       and isinstance(origin.get("actor"),str) and origin["actor"],
+                       "invalid retained review origin")
+        policy.require(origin["run_id"]!=run_id and bool(bundle.get("reviews")),
+                       "review origin must identify an earlier capture")
+        result["review_origin"]=origin
+    return result
 
 
 def original(store, run_id, resume_id, channel):
+    from release_status import PendingIntent
     _, data = store.read()
     rows = list(data["intents"].values())
     pending = [row for row in rows if row["state"] not in {"NO_RELEASE","BLOCKED","PUBLISHED","RETIRED"}
@@ -85,17 +125,19 @@ def original(store, run_id, resume_id, channel):
         policy.require(policy.DIGEST.fullmatch(resume_id), "invalid resume identity")
         row = data["intents"].get(resume_id)
         policy.require(row is not None, "unknown original intent")
-        policy.require(not any(x["intent_id"]!=resume_id for x in pending),"another intent is pending; resume its original identity")
+        other=[x for x in pending if x["intent_id"]!=resume_id]
+        if other: raise PendingIntent(other)
         return row
     matches = [row for row in rows if row["run_id"] == run_id]
     policy.require(len(matches) <= 1, "ambiguous original invocation")
     if matches:
-        policy.require(not any(x["intent_id"]!=matches[0]["intent_id"] for x in pending),"another intent is pending; resume its original identity")
+        other=[x for x in pending if x["intent_id"]!=matches[0]["intent_id"]]
+        if other: raise PendingIntent(other)
         return matches[0]
     # SOURCE_READY remains a live release reservation until P4 records
     # final publication or an explicitly reviewed retirement.
     # One active preparation across channels: do not admit a competing intent.
-    policy.require(not pending, "another intent is pending; resume its original identity")
+    if pending: raise PendingIntent(pending)
     return None
 
 
@@ -137,7 +179,7 @@ def prepare(root, source, run_id, actor, channel, store, api, inventory_api,
     return {"state": row["state"], "intent_id": row["intent_id"],
             "revision": row["revision"], "source": row["source"],
             "prepared_source": row.get("merged_source"), "tag": row["plan"].get("tag"),
-            "plan_sha256": row["plan_sha256"]}
+            "plan_sha256": row["plan_sha256"],"version_pr":row.get("pr_number")}
 
 
 def main():
@@ -165,11 +207,28 @@ def main():
                                "read credential outside protected capture job")
             reviews = bounded_json(args.reviews) if args.reviews else {}
             bundle = capture_bundle(args.root, source, run_id, args.channel, reviews,
-                                    read_token=read_token)
+                                    read_token=read_token,attempt=int(os.environ.get("GITHUB_RUN_ATTEMPT","1")),
+                                    review_choice=os.environ.get("REVIEW_DECISION","automatic"),
+                                    review_run=os.environ.get("REVIEW_RUN_ID",""),
+                                    review_attempt=os.environ.get("REVIEW_ATTEMPT","1"),
+                                    review_reason=os.environ.get("REVIEW_REASON",""),actor=actor)
             raw = policy.json_bytes(bundle)
             policy.require(len(raw) <= MAX_BUNDLE, "capture bundle too large")
             args.bundle.write_bytes(raw)
-            print("CAPTURE_ONLY", bundle["audit"]["advisory_status"])
+            audit=bundle["audit"]
+            print("CAPTURE_ONLY", audit["advisory_status"])
+            if os.environ.get("GITHUB_STEP_SUMMARY"):
+                with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a",encoding="utf-8") as out:
+                    out.write("## Release version evidence (read-only)\n\n")
+                    out.write(f"Source: `{source}`\n\nChannel: {args.channel}\n\n")
+                    out.write(f"Classification: {audit['classification']} — {audit['advisory_status']}\n\n")
+                    out.write(audit["reason"]+"\n\n")
+                    if audit.get("tag"):out.write("Proposed tag: "+audit["tag"]+"\n\n")
+                    from release_review_choice import summary
+                    out.write(summary(audit))
+                    if audit["advisory_status"]=="review":
+                        out.write(f"Review capture run {run_id}, attempt {bundle['attempt']}. Inspect the exact capture artifact and full comparison; choose a behavioral decision only if justified.\n\n")
+                    out.write("This capture is not release approval.\n")
             return 0
         policy.require(os.environ.get("BOXWEAVE_RELEASE_ROUTE") == "unified"
                        and os.environ.get("BOXWEAVE_RELEASE_PREPARATION_ENABLED") == "true",
@@ -192,13 +251,14 @@ def main():
             result.update(build_claim=claim,build_new=new)
         else:
             build_claim.write_outputs(result)
+        from release_status import prepared
+        prepared(result)
         print(json.dumps(result, sort_keys=True))
         return 0 if result["state"] in ("SOURCE_READY", "NO_RELEASE") else 2
     except (ValueError, OSError, TypeError, KeyError, AttributeError, RuntimeError,
             subprocess.SubprocessError) as exc:
-        # Never print arbitrary HTTP bodies, token values or captured source logs.
-        print(json.dumps({"state": "BLOCKED", "reason": str(exc)[:200] if isinstance(exc, (ValueError, RequestFailed, planner.PlannerReadFailure))
-                          else type(exc).__name__}))
+        from release_status import emit_failure
+        emit_failure(exc,args.stage,identity={"intent_id":args.resume} if policy.DIGEST.fullmatch(args.resume) else None)
         return 2
 
 

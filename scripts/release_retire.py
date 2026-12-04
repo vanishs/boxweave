@@ -142,4 +142,5 @@ if __name__=="__main__":
     try:
         main()
     except (ValueError,KeyError,TypeError,OSError,RuntimeError) as exc:
-        raise SystemExit("RETIREMENT_BLOCKED: "+(str(exc)[:240] if isinstance(exc,ValueError) else type(exc).__name__)) from None
+        from release_status import emit_failure
+        raise SystemExit("RETIREMENT_BLOCKED: "+emit_failure(exc,"retirement")) from None

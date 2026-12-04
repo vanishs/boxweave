@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 
 import release_version_plan as policy
+from release_plan import quality_inventory
 from release_repository import PRODUCTION, Repository
 
 REPO = "vanishs/boxweave"
@@ -151,8 +152,8 @@ class GithubIntentAPI:
                                 "draft": False})
 
     def check_runs(self, head):
-        return self.http.pages("commits/" + require_sha(head) + "/check-runs", collection="check_runs",
-                               filter="all")
+        return quality_inventory(lambda path, collection, **query: self.http.pages(
+            path, collection=collection, **query), require_sha(head))
 
     def merge_pr(self, number, *, expected_head):
         policy.require(type(number) is int and number > 0, "invalid PR number")

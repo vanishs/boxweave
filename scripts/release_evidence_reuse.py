@@ -65,5 +65,5 @@ def exact_report(api,claim,root,directory,run_id,attempt,dispatch_source):
     seal=fetch.acquire_prepared(api,claim,root,directory)
     policy.require(seal==retained["candidate"],"original crosswalk candidate seal differs")
     crosswalk=native.collect(api,claim,seal,run_id,attempt,dispatch_source,cached=retained["native"])
-    checks=fetch.inventory(api, "commits/"+claim["source"]+"/check-runs?filter=all&per_page=100", "check_runs")
+    checks=fetch.quality_checks(api,claim["source"])
     return accept.report(claim,seal,crosswalk,accept.quality_check(checks,claim["source"]))
