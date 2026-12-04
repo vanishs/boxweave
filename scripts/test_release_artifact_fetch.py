@@ -103,6 +103,57 @@ class AcquisitionTests(unittest.TestCase):
             execute.assert_not_called()
 
 
+class InventoryTests(unittest.TestCase):
+    def test_complete_inventory_includes_later_quality_gate(self):
+        checks = [{"id": i} for i in range(1, 104)]
+        checks[-1]["name"] = "quality-gate"
+        api = Mock()
+        api.get.side_effect = [
+            {"total_count": 103, "check_runs": checks[:100]},
+            {"total_count": 103, "check_runs": checks[100:]},
+        ]
+        path = "commits/" + SOURCE + "/check-runs?filter=all&per_page=100"
+        self.assertEqual(f.inventory(api, path, "check_runs"), checks)
+        self.assertEqual(api.get.call_args_list[-1].args, (path + "&page=2",))
+        self.assertEqual(api.get.call_count, 2)
+
+    def test_jobs_and_artifacts_multipage_exact_boundary(self):
+        for key in ("jobs", "artifacts"):
+            with self.subTest(key=key):
+                items = [{"id": i} for i in range(1, 201)]
+                api = Mock()
+                api.get.side_effect = [
+                    {"total_count": 200, key: items[:100]},
+                    {"total_count": 200, key: items[100:]},
+                ]
+                self.assertEqual(f.inventory(api, "fixture?per_page=100", key), items)
+                self.assertEqual(api.get.call_count, 2)
+
+    def test_incomplete_duplicate_or_drifting_pages_fail_closed(self):
+        first = {"total_count": 101, "check_runs": [{"id": i} for i in range(1, 101)]}
+        for second in (
+            {"total_count": 101, "check_runs": []},
+            {"total_count": 102, "check_runs": [{"id": 101}, {"id": 102}]},
+            {"total_count": 101, "check_runs": [{"id": 100}]},
+            {"total_count": 101, "check_runs": [{"id": True}]},
+        ):
+            with self.subTest(second=second):
+                api = Mock()
+                api.get.side_effect = [first, second]
+                with self.assertRaises(ValueError):
+                    f.inventory(api, "fixture?per_page=100", "check_runs")
+
+    def test_bounded_page_allowlist(self):
+        client = f.Actions("test-token")
+        path = "commits/" + SOURCE + "/check-runs?filter=all&per_page=100"
+        self.assertTrue(client.request(path + "&page=2").full_url.endswith("&page=2"))
+        for suffix in ("&page=0", "&page=101", "&page=2&other=1"):
+            with self.assertRaises(ValueError):
+                client.request(path + suffix)
+        with self.assertRaises(ValueError):
+            client.request("actions/artifacts/13/zip&page=2")
+
+
 class RedirectTests(unittest.TestCase):
     def test_archive_redirect_uses_no_token(self):
         client=f.Actions("test-token")

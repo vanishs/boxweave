@@ -38,10 +38,15 @@ class Actions:
         self._opener = urllib.request.build_opener(NoRedirect)
 
     def request(self, path):
+        # Only bounded numeric pages on the existing allowlisted list endpoints.
+        base = path.split("&page=", 1)[0]
+        if base != path:
+            policy.require(base.endswith("per_page=100") and re.fullmatch(r"[1-9][0-9]?|100", path[len(base)+6:]),
+                           "invalid Actions page")
         policy.require(re.fullmatch(
             r"actions/(?:runs/[1-9][0-9]*(?:/attempts/[1-9][0-9]*(?:/jobs(?:\?per_page=100)?)?|/artifacts(?:\?per_page=100)?)?"
             r"|workflows/[1-9][0-9]*/runs\?event=push&head_sha=[a-f0-9]{40}&per_page=100"
-            r"|artifacts/[1-9][0-9]*(?:/zip)?)|commits/[a-f0-9]{40}/check-runs\?filter=all&per_page=100", path), "unsupported Actions read endpoint")
+            r"|artifacts/[1-9][0-9]*(?:/zip)?)|commits/[a-f0-9]{40}/check-runs\?filter=all&per_page=100", base), "unsupported Actions read endpoint")
         return urllib.request.Request(API + path, headers={
             "Authorization": "Bearer " + self._token,
             "Accept": "application/vnd.github+json",
@@ -94,9 +99,40 @@ def rows(payload, key):
     return values
 
 
+def inventory(api, path, key):
+    """Read complete counted Actions inventory, never silently truncate."""
+    policy.require(path.endswith("?per_page=100") or path.endswith("&per_page=100"),
+                   "invalid Actions inventory endpoint")
+    result, seen = [], set()
+    total = None
+    for page in range(1, 101):
+        payload = api.get(path if page == 1 else path + "&page=" + str(page))
+        policy.require(isinstance(payload, dict), "invalid Actions inventory")
+        count, part = payload.get("total_count"), payload.get(key)
+        policy.require(type(count) is int and 0 <= count <= 10000 and isinstance(part, list),
+                       "invalid Actions inventory")
+        if total is None:
+            total = count
+            # Filtered workflow-run search is capped by GitHub at 1,000 results.
+            policy.require(key != "workflow_runs" or total <= 1000,
+                           "incomplete Actions inventory: filtered run limit")
+        policy.require(count == total, "Actions inventory count drift")
+        policy.require(len(part) == min(100, total - len(result)),
+                       "incomplete Actions inventory")
+        for item in part:
+            policy.require(isinstance(item, dict) and type(item.get("id")) is int
+                           and item["id"] > 0 and item["id"] not in seen,
+                           "invalid or duplicate Actions inventory ID")
+            seen.add(item["id"])
+            result.append(item)
+        if len(result) == total:
+            return result
+    raise ValueError("incomplete Actions inventory: page bound")
+
+
 def rc_run(api, source, tag):
-    runs = rows(api.get("actions/workflows/417231961/runs?event=push&head_sha="
-                        + source + "&per_page=100"), "workflow_runs")
+    runs = inventory(api, "actions/workflows/417231961/runs?event=push&head_sha="
+                        + source + "&per_page=100", "workflow_runs")
     matches = [run for run in runs if run.get("head_sha") == source
                and run.get("head_branch") == "release/" + tag
                and run.get("event") == "push" and run.get("workflow_id") == 417231961
@@ -117,13 +153,13 @@ def original_rc(api, source, tag, run_id=None, seconds=1500):
             # original build requires reviewed recovery, not another candidate.
             policy.require(run.get("run_attempt") == 1, "original candidate attempt changed; reconcile")
             prefix = "actions/runs/" + positive_id(run["id"])
-            jobs = rows(api.get(prefix + "/attempts/1/jobs?per_page=100"), "jobs")
+            jobs = inventory(api, prefix + "/attempts/1/jobs?per_page=100", "jobs")
             selected = [j for j in jobs if j.get("name") == "v1-exact-source-two-arch-manifest"]
             policy.require(len(selected) <= 1, "ambiguous candidate producer job")
             if selected and selected[0].get("status") == "completed":
                 job = selected[0]
                 policy.require(job.get("conclusion") == "success", "original candidate producer failed")
-                arts = rows(api.get(prefix + "/artifacts?per_page=100"), "artifacts")
+                arts = inventory(api, prefix + "/artifacts?per_page=100", "artifacts")
                 matches = [a for a in arts if a.get("name") == "v1-release-candidate-manifest"]
                 policy.require(len(matches) <= 1, "ambiguous original candidate artifact")
                 if matches:
@@ -181,11 +217,11 @@ def prepared_metadata(api,claim,arch=None):
     base = "actions/runs/"+positive_id(claim["run_id"])
     prefix = base+"/attempts/"+positive_id(claim["attempt"])
     run = api.get(prefix)
-    jobs = rows(api.get(prefix+"/jobs?per_page=100"),"jobs")
+    jobs = inventory(api, prefix+"/jobs?per_page=100", "jobs")
     name = "prepared-candidate-package" if arch is None else "prepared-candidate-build-"+arch
     selected=[j for j in jobs if j.get("name")==name]
     policy.require(len(selected)==1,"missing or ambiguous original prepared producer")
-    artifacts=rows(api.get(base+"/artifacts?per_page=100"),"artifacts")
+    artifacts=inventory(api, base+"/artifacts?per_page=100", "artifacts")
     matches=[a for a in artifacts if a.get("name")==artifact_name(claim,arch)]
     policy.require(len(matches)==1,"missing or ambiguous reserved artifact; reconcile original build")
     meta=api.get("actions/artifacts/"+positive_id(matches[0]["id"]))

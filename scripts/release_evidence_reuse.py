@@ -21,7 +21,7 @@ MAX_REPORT=2*1024*1024
 
 def original_report(api,claim,run_id,attempt,dispatch_source):
     prefix=f"actions/runs/{run_id}/attempts/{attempt}"
-    jobs=fetch.rows(api.get(prefix+"/jobs?per_page=100"),"jobs")
+    jobs=fetch.inventory(api, prefix+"/jobs?per_page=100", "jobs")
     matching=[j for j in jobs if j.get("name")=="prepared-exact-native-crosswalk"]
     policy.require(len(matching)==1 and matching[0].get("status")=="completed"
                    and matching[0].get("conclusion")=="success"
@@ -39,7 +39,7 @@ def original_report(api,claim,run_id,attempt,dispatch_source):
         policy.require(sum(x.get("name")==step and x.get("status")=="completed"
                            and x.get("conclusion")=="success" for x in job.get("steps",[]))==1,
                        "original crosswalk assertion or upload not verified")
-    arts=fetch.rows(api.get(f"actions/runs/{run_id}/artifacts?per_page=100"),"artifacts")
+    arts=fetch.inventory(api, f"actions/runs/{run_id}/artifacts?per_page=100", "artifacts")
     name=f"prepared-native-crosswalk-{run_id}-{attempt}"
     matches=[a for a in arts if a.get("name")==name]
     policy.require(len(matches)==1,"missing or ambiguous original crosswalk artifact")
@@ -65,5 +65,5 @@ def exact_report(api,claim,root,directory,run_id,attempt,dispatch_source):
     seal=fetch.acquire_prepared(api,claim,root,directory)
     policy.require(seal==retained["candidate"],"original crosswalk candidate seal differs")
     crosswalk=native.collect(api,claim,seal,run_id,attempt,dispatch_source,cached=retained["native"])
-    checks=fetch.rows(api.get("commits/"+claim["source"]+"/check-runs?filter=all&per_page=100"),"check_runs")
+    checks=fetch.inventory(api, "commits/"+claim["source"]+"/check-runs?filter=all&per_page=100", "check_runs")
     return accept.report(claim,seal,crosswalk,accept.quality_check(checks,claim["source"]))

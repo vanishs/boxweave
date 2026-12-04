@@ -96,8 +96,8 @@ def collect(api,claim,seal,run_id,attempt,dispatch_source,*,cached=None):
                    and run.get("path","").split("@",1)[0]==WORKFLOW
                    and run.get("event")=="workflow_dispatch" and run.get("head_branch")=="v1",
                    "wrong original native run")
-    jobs=fetch.rows(api.get(prefix+"/jobs?per_page=100"),"jobs")
-    arts=fetch.rows(api.get(f"actions/runs/{run_id}/artifacts?per_page=100"),"artifacts")
+    jobs=fetch.inventory(api, prefix+"/jobs?per_page=100", "jobs")
+    arts=fetch.inventory(api, f"actions/runs/{run_id}/artifacts?per_page=100", "artifacts")
     proofs=[]
     if cached is not None:
         policy.require(isinstance(cached,dict) and sorted(p["lane"] for p in cached["lanes"])==required_lanes(),

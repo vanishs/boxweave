@@ -70,7 +70,7 @@ def retire(store,api,publisher,actions,refs,key,approval,current_run):
         claim=row.get("candidate_build")
         if claim:
             from release_build_claim import artifact_name
-            arts=fetch.rows(actions.get(f"actions/runs/{claim['run_id']}/artifacts?per_page=100"),"artifacts")
+            arts=fetch.inventory(actions, f"actions/runs/{claim['run_id']}/artifacts?per_page=100", "artifacts")
             missing=False
             from datetime import datetime,timezone
             for arch in ("amd64","arm64",None):
