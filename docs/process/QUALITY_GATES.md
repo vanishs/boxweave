@@ -1,5 +1,7 @@
 # v1 repository standards, commit gates and merge protection
 
+**Current reading rule (2026-12-03):** the dated S1–S5/S2.5, BH and TC milestones below retain original scope and evidence; they are not a second release queue. Current supported behavior and [R2 scoped signoff](https://github.com/vanishs/boxweave/pull/170#issuecomment-7372809799) / [R3.0 crosswalk](https://github.com/vanishs/boxweave/pull/170#issuecomment-7373015983) govern the current candidate; no historical aggregate PASS or new scope waiver is inferred. Preserve applicable native safety requirements, negative witnesses and independent proof. Current required quality/source, native and release provenance checks remain; the historical two-key release ceremony is superseded. A green source-only gate never proves publication.
+
 **Scope:** The v1 development branch (and later v1 release PRs), not the existing legacy `main` workflows. These controls are intentionally separate from the real-native stage acceptance gate.
 
 ## What docs-only PRs should (and should not) trigger
