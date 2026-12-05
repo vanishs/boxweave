@@ -131,9 +131,9 @@ with sqlite3.connect("file:"+db+"?mode=ro",uri=True) as c:
     assert not c.execute("SELECT id FROM operations WHERE state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')").fetchall()
 print("P1B_SCOPED_GC_FIXED_LEDGER_NATIVE_ABSENCE=PASS")
 CHECK
-# A separate Box incarnation is required: REVIEWED_RELEASED deliberately
-# keeps the whole previous Box's remaining streams out of automatic GC.
-# The original CLI witness is already deleted and independently audited.
+# Keep the independent MCP review fixture distinct from the already deleted
+# and audited CLI fixture. Reviewed release protects the original Exec,
+# not all other output on that Box.
 if test "${GITHUB_EVENT_NAME:-}" = pull_request; then
   cli_uuid="$uuid"; cli_original="$original"; cli_native="$native"
   work="$(mktemp -d -p /tmp bw-v1-s2-ghci.XXXXXX)"
