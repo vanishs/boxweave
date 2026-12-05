@@ -2,7 +2,7 @@
 
 **Reading rule:** current scope and runtime are in [status](../STATUS.md) and [product boundary](../decisions/PRODUCT_BOUNDARY.md). Dated source experiments, original design requirements and evidence below retain their original scope; they are not current installed signoff.
 
-**Owner decision:** Async-first operations and durable Tracking IDs, with safe execution context propagated as far as practical throughout each BoxWeave layer. This is a central product contract, not a logging-only feature. **S1 has implemented the initial journal/admission/tracking foundation; S2 must still complete lifecycle tools and real operation retrieval/output.**
+**Owner decision:** Async-first operations and durable Tracking IDs, with safe execution context propagated as far as practical throughout each BoxWeave layer. This is a central product contract, not a logging-only feature.
 
 ## Identity vocabulary: do not conflate identifiers
 
@@ -15,7 +15,7 @@
 | `trace_id` / `span_id` | Internal bounded diagnostic instrumentation | Correlate checked component transitions; trace/span data is **optional internal logging only**, not a separate product feature, store or required public identifier. Do not expose a generic tracing backend or secret-bearing logs to MCP. |
 | `idempotency_key` | **Required caller input for every mutating tool** | Client generates once per logical mutation and reuses on retry. Persist unique (layer/actor/key), then compare canonical action+intent (including exact native target identity when one exists). Conflicting reuse is denied. A new `box_create` has no UUID before admission. Not a tracking/operation ID or credential. |
 
-**Future extension vocabulary only:** `taskId` (MCP Tasks protocol handle, when officially supported) is a **different optional identifier** from both `operation_id` and `native_operation_id`, and its lifetime/authorization may differ. Do not add it to the S1/S2 schema solely as preparation. [Future adapter seam and Task semantics](../history/research/MCP_TASKS_EXTENSION_SEAM_2026-11-10.md).
+**Future extension vocabulary only:** `taskId` (MCP Tasks protocol handle, when officially supported) is a **different optional identifier** from both `operation_id` and `native_operation_id`, and its lifetime/authorization may differ. It is not part of the existing Operation contract. [Future adapter seam and Task semantics](../history/research/MCP_TASKS_EXTENSION_SEAM_2026-11-10.md).
 
 The tracking ID can appear in structured MCP tool results, safe diagnostic errors, local CLI output and internal logs. Protocol-level MCP errors that cannot use a tool result include a safe correlation identifier where the protocol permits. An unauthenticated request may receive an opaque request ID but never a private operation trace. `operation_get`, `operation_list` and `operation_output_get` remain authorization- and ownership-scoped.
 
@@ -23,7 +23,7 @@ Do not reuse BoxWeave's tracking IDs as native Incus UUIDs, file-path selectors,
 
 ## Optional work and Agent correlation — untrusted labels
 
-The [continuity design](AGENT_OPERATION_CONTINUITY.md) distinguishes authenticated `actor_id`/`token_id` from client-declared `work_ref` (broader work) and `agent_ref` (one execution). Neither label grants access, and SDK `clientInfo` identifies client software, not a trustworthy Agent. Normalize bounded optional SDK `_meta` or a tested optional existing-Tool parameter, reject conflicts **before admission**, and persist only safe original immutable labels. The [external Task Checkpoint](../development/TASK_CHECKPOINT_CONTRACT.md) may reference these IDs, Git SHA, evidence and next safe reads; it is not managed by BoxWeave. [TC matrix](../verification/CONTINUITY_ACCEPTANCE.md).
+The [continuity design](AGENT_OPERATION_CONTINUITY.md) distinguishes authenticated `actor_id`/`token_id` from client-declared `work_ref` (broader work) and `agent_ref` (one execution). Neither label grants access, and SDK `clientInfo` identifies client software, not a trustworthy Agent. Normalize bounded optional SDK `_meta` or a tested optional existing-Tool parameter, reject conflicts **before admission**, and persist only safe original immutable labels. The [external Task Checkpoint](../development/TASK_CHECKPOINT_CONTRACT.md) may reference these IDs, Git SHA, evidence and next safe reads; it is not managed by BoxWeave. [TC matrix](../history/verification/CONTINUITY_ACCEPTANCE.md).
 
 ## Go `context.Context` propagation
 

@@ -18,7 +18,7 @@ Authenticated localhost Streamable HTTP MCP (operator tunnel optional)
      +--> agentless guest Exec and guest file APIs
 ```
 
-A separate host-local CLI manages bootstrap, credential issuance/revocation, installation, compatible forward-only upgrades, retirement, dependency lifecycle and diagnostics/recovery. Root/`incus-admin` Unix socket clients are privileged, but a non-root user **only in `incus`** has native per-user Project confinement. Prefer a dedicated `incus`-only BoxWeave runtime, with local-admin-provisioned `restricted.*` capabilities and actual denial tests. `UseProject` alone is not authorization. Current v1 Schema 8 uses only Scoped Peer v2, independent UUID-derived ACLs per Box and bounded Root-local helpers. Historical Legacy artifacts require their matching version; no current Legacy fallback. No secondary management service, Caddy instance, custom proxy daemon, SSH hop or public REST/Web management exists.
+A separate host-local CLI manages bootstrap, credential issuance/revocation, installation, compatible forward-only upgrades, retirement, dependency lifecycle and diagnostics/recovery. Root/`incus-admin` Unix socket clients are privileged, but a non-root user **only in `incus`** has native per-user Project confinement. Prefer a dedicated `incus`-only BoxWeave runtime, with local-admin-provisioned `restricted.*` capabilities and actual denial tests. `UseProject` alone is not authorization. The [network contract](NETWORK.md) defines Scoped policy and the bounded Root helpers. No secondary management service, Caddy instance, custom proxy daemon, SSH hop or public REST/Web management exists.
 
 ## Human, Agent and source-code perspectives
 
@@ -41,7 +41,7 @@ The official MCP Go SDK owns Streamable HTTP negotiation, Bearer auth middleware
 - Native Guest Exec defaults to guest root (not host root); files use bounded native list/search/read/exclusive create and staged transfer; unsafe conditional replace/delete remain unsupported. Owned images, root snapshots/backups, artifacts and independent volumes have separate lifecycles. Operation status includes minimal safe diagnostics.
 - One authorized management capability for independently revocable Actor credentials; no `admin/viewer` roles or application permission Scope. Full-management access is limited to this controller's exact owned Box UUIDs and Layer, including sensitive guest-root Exec and bounded reads.
 - Networking is a **fixed safety policy plus two narrow capabilities**: native TCP/UDP forward management for owned Box ports and a directional `box_peer_set` allow/revoke for owned peer tests. The controller is not a general Incus networking manager.
-- An inner BoxWeave has its own copy of the same stack. Its host is its containing Box; there is no cross-layer controller discovery or route coordination.
+- An inner BoxWeave has its own copy of the same stack. See [layer-relative ownership](NESTING.md#layer-relative-host-and-ownership).
 
 ## Libraries and dependencies
 
