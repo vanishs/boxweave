@@ -1,6 +1,6 @@
 # Agent development workflow
 
-[AGENTS.md](../../AGENTS.md) defines the boundaries. This is optional practical guidance, not a required sequence.
+[AGENTS.md](../../AGENTS.md) defines the boundaries. This is optional practical guidance, not a required sequence. See [Develop BoxWeave](README.md) for environment choices and getting started.
 
 ## Fast development, strict acceptance
 

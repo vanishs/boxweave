@@ -8,7 +8,7 @@ Make the smallest useful change and run relevant checks. Reuse valid evidence; p
 
 ## Development autonomy
 
-BoxWeave-on-BoxWeave is a normal development route at any supported depth. A host is relative to its controller: an inner host can be an ordinary owned Box of the outer layer. Choose a suitable local workspace, authorized Box, VM or CI.
+BoxWeave-on-BoxWeave is preferred where useful, not required. A host is relative to its controller: an inner host can be an ordinary owned Box of the outer layer. Choose any suitable environment; see [developer guide](docs/development/README.md).
 
 Within the granted development scope, create, configure, install, uninstall, upgrade, build, test, repair, rebuild and clean up lab resources, including the independent Incus and services inside a lab Box. Use suitable development tools and authorized test connections without repeated project approval. Respect actual product, native and platform checks.
 

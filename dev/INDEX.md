@@ -15,6 +15,8 @@ The [task-based documentation map](../docs/INDEX.md#develop-and-verify) identifi
 | knowledge.remote-entry | No-checkout support, deployment entry | [remote entry](examples/REMOTE_ENTRY.md) | Initial |
 | template.work | Portable task boundary and no-checkout record | [envelope](examples/WORK_ENVELOPE.json) | Initial |
 | knowledge.index | Find architecture, security, MCP, decisions | [docs index](../docs/INDEX.md) | Existing |
+| knowledge.developer-start | Develop BoxWeave source, checkout, build candidate, any environment | [developer guide](../docs/development/README.md) | Existing |
+| knowledge.mcp-connect | Connect client, local remote MCP, OAuth, Cloudflare tunnel, proxy | [connection guide](../docs/getting-started/CONNECT_MCP.md) | Existing |
 | knowledge.workflow | Optional development examples | [workflow](../docs/development/AGENT_WORKFLOW.md) | Existing |
 | knowledge.mcp-contracts | MCP schema, file, wire tool contract | [Catalog](../docs/design/MCP_TOOLS.md), [contracts](../docs/design/MCP_TOOL_CONTRACTS.md) | Existing |
 | knowledge.release | Release version publication candidate | [Release operations](../docs/process/RELEASE_OPERATIONS.md), [versioning](../docs/process/VERSIONING.md) | Existing |

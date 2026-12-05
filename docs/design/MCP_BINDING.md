@@ -1,6 +1,6 @@
 # Local-only HTTP MCP and operator-controlled external access
 
-**Authentication:** one canonical HTTPS /mcp resource for direct or OAuth Bearer access; independently revocable full-management Actors, no application permission scopes or admin/viewer roles. See [usage](../getting-started/USE_BOXWEAVE.md) and [current status](../STATUS.md).
+**Authentication:** one canonical HTTPS /mcp resource for direct or OAuth Bearer access; independently revocable full-management Actors, no application permission scopes or admin/viewer roles. See [connection guide](../getting-started/CONNECT_MCP.md) for actual setup and [current status](../STATUS.md).
 
 **Approved default:** BoxWeave's Streamable HTTP MCP listener binds **`127.0.0.1`** by default. It is not published on `0.0.0.0`, a container bridge address, the public interface, or a public service port by the installer.
 

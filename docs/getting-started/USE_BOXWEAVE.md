@@ -1,18 +1,16 @@
-# Connect and use BoxWeave
+# Use BoxWeave for your projects
 
 [Quick start](QUICK_START.md) · [Installation](MANUAL_INSTALL.md) · [MCP tool reference](../design/MCP_TOOLS.md)
 
 BoxWeave gives an authorized MCP client infrastructure tools, not a preprogrammed development workflow. Tell your agent what to accomplish; it discovers the installed tool schemas and combines them to do the work.
 
-## Connect an MCP client
+## Start using your controller
 
-Use the local Streamable HTTP endpoint at `http://127.0.0.1:18650/mcp` with a Bearer credential, or your own HTTPS origin followed by `/mcp` with embedded OAuth. See [quick start](QUICK_START.md#3-connect-a-client) and [OAuth setup](MANUAL_INSTALL.md#connect-a-remote-oauth-client).
+This guide is for running your workloads and developing your own software in Boxes. You do not need to know BoxWeave's internal source or development harness. If you intend to change BoxWeave itself, use the [developer guide](../development/README.md).
 
-Each credential grants full management of the controller's owned resources and is independently revocable. Use a trusted client and never put passwords or tokens in prompts or source control. To revoke a local token, use the installed `token-revoke` command with its exact ID; use `oauth-list-grants` and `oauth-revoke-grant` for OAuth grants. Check installed command help.
+Starting from an empty host? Follow the [quick start](QUICK_START.md). If already installed, use the [shared MCP connection guide](CONNECT_MCP.md) to connect with local/private Bearer or remote HTTPS/OAuth, verify authorization, discover tools and manage credentials. After an upgrade, follow [client refresh](../process/VERSIONING.md#mcp-client-refresh-after-upgrade).
 
-After authorization, discover the installed tools and call `host_status` and `box_list`. See the [public catalog](../design/MCP_TOOLS.md); actual discovery and version govern your calls.
-
-After an upgrade, compare `host_status` with the target version and commit and follow [versioning and client refresh](../process/VERSIONING.md#mcp-client-refresh-after-upgrade).
+Tell the Agent the intended tasks and which resources it may manage. Ask it to retain a useful workspace or clean up disposable resources as appropriate. Installed tool discovery is authoritative; do not depend on memorizing parameters.
 
 ## Work with Boxes
 
@@ -41,7 +39,7 @@ A clone has a fresh Box identity and network policy. Root snapshots and backups 
 
 ### Inspect files and move data
 
-Use file list/stat/tree and bounded filename, text or regex search; inspect completeness before assuming a file is absent. Read bytes, text, lines, head, tail or digest, including ordered batch reads. Use explicit coverage and partial reasons. Ordinary read and create content is bounded to 64 KiB per call; staged file transfer supports up to 128 MiB with negotiated chunks up to 1 MiB. Artifact reads have their own limits. Use the installed schemas rather than assuming one limit applies to everything.
+Use file list/stat/tree and bounded filename, text or regex search; inspect completeness before assuming a file is absent. Read bytes, text, lines, head, tail or digest, including ordered batch reads. Use explicit coverage and partial reasons. Read, create, staged file transfer and Artifact reads have different limits; consult the [current contracts](../design/MCP_TOOL_CONTRACTS.md) and installed schemas.
 
 Exclusive create, mkdir and ordered batch_create are supported; partial effects are recorded and not rolled back. Conditional replace/delete is unsupported, and literal preview is read-only. Use guest Git or Exec for normal edits. Stopped ordinary rootfs access depends on matching ready storage and actual confined native file admission; do not assume every backend or lifecycle state supports every file operation.
 
@@ -57,15 +55,11 @@ For access from outside the Box, a native TCP/UDP forward maps a host listener t
 
 Find the original Operation ID using `operation_list` or `box_activity_get`. Read its status with `operation_get` and original Exec output with `operation_output_get`. Output retention is bounded.
 
-An UNKNOWN operation means its final effect could not yet be proved; it is not a Box power state. Let supported automatic reconciliation work, or inspect the exact original using `operation_recover`. Use supported reviewed recovery modes only for eligible operations and their original evidence. RC19 also provides fixed Project repair and explicit abandonment of an eligible UNKNOWN Create through reviewed MCP recovery and local CLI. Do not blindly replay, erase or adopt an uncertain effect. For installed-service, authorization or offline recovery issues, follow [Doctor and Recover](../process/DOCTOR_RECOVER.md).
+An UNKNOWN operation means its final effect could not yet be proved; it is not a Box power state. Let supported automatic reconciliation work, or inspect the exact original using `operation_recover`. Use supported reviewed recovery modes only for eligible operations and their original evidence. Supported reviewed recovery also includes fixed Project repair and explicit abandonment of an eligible UNKNOWN Create; consult the current recovery contract. Do not blindly replay, erase or adopt an uncertain effect. For installed-service, authorization or offline recovery issues, follow [Doctor and Recover](../process/DOCTOR_RECOVER.md).
 
 ## Optional MCP Resource reads
 
 Clients supporting MCP Resources can follow typed file links returned by supported file tools. The [Resource contract](../design/MCP_TOOL_CONTRACTS.md#mcp-native-file-resources-p2) defines authorization, size limits and supported file types; links are not immutable snapshots or public download URLs. For unsupported clients or larger files, use bounded file reads or the matching transfer workflow.
-
-## P3 bounded read workflows
-
-For detailed version-specific read modes, batch behavior and coverage, see [MCP tool contracts](../design/MCP_TOOL_CONTRACTS.md) and the [original P3 evidence](../history/development/NATIVE_FILESYSTEM_P3.md).
 
 ## Clean up
 

@@ -6,7 +6,7 @@ BoxWeave is a self-hosted MCP server for creating and managing Linux containers 
 
 No guest agent or SSH setup is required. Your AI client can run commands, work with files, build software and retrieve results directly through MCP. You keep control of the host and decide which clients may manage your Boxes.
 
-[Quick start](docs/getting-started/QUICK_START.md) · [Current stable download](CURRENT_STABLE_RELEASE.md) · [What you can do](#what-you-can-do) · [Documentation](docs/INDEX.md)
+[Quick start](docs/getting-started/QUICK_START.md) · [Current stable download](CURRENT_STABLE_RELEASE.md) · [What you can do](#what-you-can-do) · [Documentation](docs/INDEX.md) · [Develop BoxWeave](docs/development/README.md)
 
 ## Why BoxWeave?
 
@@ -20,10 +20,10 @@ No guest agent or SSH setup is required. Your AI client can run commands, work w
 
 ## Get started
 
-You need a Linux amd64 or arm64 host with systemd and a compatible initialized Incus installation. Ubuntu LTS is the tested starting point; actual host capabilities determine eligibility. Use a dedicated or approved host.
+You need a Linux amd64 or arm64 host with systemd and a compatible Incus installation. The [host preparation guide](docs/getting-started/MANUAL_INSTALL.md#1-prepare-the-host) covers starting from a new Linux host as well as reusing Incus. Ubuntu LTS is the tested starting point; actual host capabilities determine eligibility. Use a dedicated or approved host.
 
 1. **Install BoxWeave.** Follow the [quick start](docs/getting-started/QUICK_START.md) to download and verify a release, preview installation and run the guided installer. No local Go compiler is needed.
-2. **Connect your AI client.** Use the local MCP endpoint with a Bearer credential, or configure OAuth with your own HTTPS endpoint for a remote client.
+2. **Connect your AI client.** Follow the [connection guide](docs/getting-started/CONNECT_MCP.md) for local/private access or remote HTTPS (including temporary and named Cloudflare Tunnel) and OAuth.
 3. **Try your first Box.** Ask your client to check host status, create a Linux Box, wait for readiness and run a small command.
 
 > Create a Box called hello-box. Wait until it is ready, run uname -a inside it, and show me the command output and exit code. Keep the Box for later.
@@ -64,6 +64,7 @@ The [current stable record](CURRENT_STABLE_RELEASE.md) identifies the verified d
 | --- | --- |
 | [Quick start](docs/getting-started/QUICK_START.md) | [MCP tool catalog](docs/design/MCP_TOOLS.md) |
 | [Installation and host preparation](docs/getting-started/MANUAL_INSTALL.md) | [Architecture](docs/design/ARCHITECTURE.md) |
-| [Connect and use BoxWeave](docs/getting-started/USE_BOXWEAVE.md) | [Doctor and Recover](docs/process/DOCTOR_RECOVER.md) |
+| [Connect an MCP client](docs/getting-started/CONNECT_MCP.md) | [Doctor and Recover](docs/process/DOCTOR_RECOVER.md) |
 | [Test your installation with Python](docs/verification/MCP_PYTHON_ACCEPTANCE.md) | [Agent coverage testing](docs/verification/MCP_AGENT_ACCEPTANCE.md) |
+| [Use BoxWeave for your projects](docs/getting-started/USE_BOXWEAVE.md) | [Develop BoxWeave](docs/development/README.md) |
 | [Documentation map](docs/INDEX.md) | [Contributing](CONTRIBUTING.md) |

@@ -1,6 +1,6 @@
 # Contributing to BoxWeave v1
 
-[AGENTS.md](AGENTS.md) contains project boundaries. [Quality gates](docs/process/QUALITY_GATES.md) defines actual verification. Historical phase plans are not a prerequisite for contributions.
+[Develop BoxWeave](docs/development/README.md) is the practical entry point for contributing with or without a Box. [AGENTS.md](AGENTS.md) contains project boundaries. [Quality gates](docs/process/QUALITY_GATES.md) defines actual verification. Historical phase plans are not a prerequisite for contributions.
 
 ## Develop
 

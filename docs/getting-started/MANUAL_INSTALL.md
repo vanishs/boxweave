@@ -8,7 +8,37 @@ For a new deployment, start with the [quick start](QUICK_START.md). This page is
 
 The host is the environment where this installation runs. For [BoxWeave-on-BoxWeave](../design/NESTING.md), it may be an authorized development Box running its own Incus. Local operator review/apply procedures run there, not on the physical parent. Use the granted lab scope and preserve unrelated consumers; actual installer checks remain the same.
 
-Use a dedicated or explicitly approved Linux amd64/arm64 host (Ubuntu LTS is the initial tested baseline), systemd, Python 3 and a compatible Incus server with required native extensions (documented 7.5+ baseline; RC21 observed 7.6 and 7.7; verify actual target prerequisites). Incus must already be installed and initialized with an existing storage pool and managed bridge. See the [Incus installation guide](https://linuxcontainers.org/incus/docs/main/installing/). Do not reinitialize a live daemon, pool or bridge.
+Use a dedicated or explicitly approved Linux amd64/arm64 host (Ubuntu LTS is the initial tested baseline), systemd, Python 3 and a compatible Incus server with required native extensions (documented 7.5+ baseline; RC21 observed 7.6 and 7.7; verify actual target prerequisites). Incus must already be installed and initialized with a storage pool and managed bridge. The BoxWeave distribution wrapper does not install or initialize Incus for you.
+
+### Starting with a new Linux host
+
+On Ubuntu LTS, install basic prerequisites and a compatible signed Incus package. Use the [official Incus installation instructions](https://linuxcontainers.org/incus/docs/main/installing/) to select the package repository for your OS and architecture. The [Zabbly stable repository](https://github.com/zabbly/incus) is an option when the distribution package is too old; follow its current signed-repository setup rather than blindly installing an older Ubuntu package.
+
+```sh
+sudo apt update
+sudo apt install ca-certificates curl python3 iproute2 nftables conntrack
+apt-cache policy incus
+```
+
+After configuring the appropriate trusted Incus package source and reviewing the available version, install Incus if not already present:
+
+```sh
+sudo apt install incus
+incus version
+sudo systemctl is-active incus.service
+```
+
+Only on a genuinely new, uninitialized daemon, run:
+
+```sh
+sudo incus admin init
+```
+
+Follow the [Incus initialization guide](https://linuxcontainers.org/incus/docs/main/howto/initialize/) to choose a usable storage pool and bridge with appropriate networking for this host. A nested host may need a different storage driver and network range from its outer host. Do not reinitialize an existing live daemon, storage pool or bridge. The actual BoxWeave fresh-plan will validate supported native scope; initialization alone is not evidence that every native capability or quota is supported.
+
+### Prepare the confined service account
+
+For an already initialized compatible Incus, start here. The Incus multi-user daemon must support the confined per-user Project/socket. See [Incus confined projects](https://linuxcontainers.org/incus/docs/main/howto/projects_confine/).
 
 Inspect the host locally:
 
@@ -31,9 +61,10 @@ PROJECT="user-$(id -u boxweave)"
 sudo runuser -u boxweave -- incus project list
 sudo incus project show "$PROJECT"
 sudo incus profile show default --project "$PROJECT"
+sudo incus network show "incusbr-$(id -u boxweave)"
 ```
 
-Do not add this user to incus-admin or sudo, or use the privileged Incus socket. If the confined Project or private bridge is missing, resolve native multi-user setup before installation. Never adopt unrelated resources or reuse an unknown BoxWeave ledger.
+Do not add this user to incus-admin or sudo, or use the privileged Incus socket. The first confined Incus command normally provisions the dedicated per-user Project and bridge. Verify the actual native setup. If the Project, root pool/profile or exclusive per-user bridge is missing, resolve the native multi-user prerequisites using the matching Incus package documentation and actual fresh-plan output. The current installer derives its exact scope; do not use a foreign bridge or widen the service account privileges to make the plan pass. Never adopt unrelated resources or reuse an unknown BoxWeave ledger.
 
 ## 2. Download verified installer
 
@@ -61,6 +92,20 @@ For a local candidate:
 sudo sh install.sh --plan --local-binary "$CANDIDATE" --sha256 "$SHA256"
 sudo sh install.sh --interactive --local-binary "$CANDIDATE" --sha256 "$SHA256"
 ```
+
+For an authorized automation session without a usable interactive terminal, use the documented explicit apply route instead. Run the same --plan with the same exact release or local candidate, inspect its output, and retain the actual Project and both digests. For example, for a reviewed local candidate:
+
+```sh
+PROJECT="user-$(id -u boxweave)"
+HOST_REVIEW=REPLACE_WITH_REVIEWED_HOST_MACHINE_ID_SHA256
+NATIVE_REVIEW=REPLACE_WITH_REVIEWED_SCOPED_FRESH_REVIEW_SHA256
+sudo sh install.sh --apply --project "$PROJECT" \
+  --local-binary "$CANDIDATE" --sha256 "$SHA256" \
+  --confirm-host-sha256 "$HOST_REVIEW" \
+  --scoped-fresh-review-sha256 "$NATIVE_REVIEW"
+```
+
+For a published release, replace the local binary/digest arguments with --version "$RELEASE". This uses the product's explicit approval path, not an automatic response to an interactive approval prompt. OAuth can be configured afterward.
 
 The native scope is derived from the dedicated restricted identity and
 compatible existing Incus; arbitrary pool/network/ACL selection is refused.
@@ -120,6 +165,7 @@ native preimage. Reviewed exceptional offline Scoped retirement has bounded cand
 ## 4. Verify installation
 
 ```sh
+PROJECT="user-$(id -u boxweave)"
 sudo systemctl is-active boxweave
 sudo /usr/local/bin/boxweave install-status -project "$PROJECT"
 sudo runuser -u boxweave -- /usr/local/bin/boxweave doctor -project "$PROJECT"
@@ -131,34 +177,7 @@ An active service and anonymous HTTP 401 establish listener/denial, not authenti
 
 ## Connect a remote OAuth client
 
-For temporary development and acceptance deployments, an operator-managed
-[Cloudflare Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)
-is a normal BoxWeave remote-access option, including an independently
-installed nested controller on an eligible, authorized target. BoxWeave
-uses stateless Streamable HTTP with JSON responses (`Stateless: true`,
-`JSONResponse: true`); its ordinary tool workflow does not require SSE.
-The Quick Tunnel SSE limitation is therefore not by itself a BoxWeave
-compatibility blocker. Actual client compatibility, OAuth authorization,
-unauthenticated refusal and exact installed tool discovery must still be
-verified for each target. A random hostname is not authentication. Keep
-BoxWeave authentication and the loopback-only listener; never expose
-native administration sockets or share credentials. Quick Tunnels are
-temporary, with changing hostnames and no uptime guarantee. Use a stable
-operator-managed HTTPS endpoint for long-lived deployments where needed.
-A tunnel does not prove child guest internet access or recursive isolation.
-
-Skip for local-only Bearer clients. BoxWeave's MCP listener stays on loopback. Operate your own HTTPS reverse proxy or tunnel forwarding to http://127.0.0.1:18650; BoxWeave does not manage DNS, certificates or tunnels. Use a trusted operator terminal to inspect oauth-status first. Current candidates report PasswordConfigured independently of Enabled; do not reset a configured password just to fix an origin. The guided installer accepts one trailing slash on an otherwise valid HTTPS DNS origin, rejects userinfo, ports, paths, queries and fragments, and permits bounded correction or deferral without reinstalling. Direct oauth-set-origin still requires the canonical origin without a slash or /mcp. If no password is configured, use oauth-setup once (at least 16 characters):
-
-```sh
-sudo runuser -u boxweave -- /usr/local/bin/boxweave oauth-status -project "$PROJECT"
-# Only if a password is not already configured:
-sudo runuser -u boxweave -- /usr/local/bin/boxweave oauth-setup -project "$PROJECT"
-PUBLIC_ORIGIN="https://your-approved-host.example"
-sudo runuser -u boxweave -- /usr/local/bin/boxweave oauth-set-origin -project "$PROJECT" -public-origin "$PUBLIC_ORIGIN"
-sudo runuser -u boxweave -- /usr/local/bin/boxweave oauth-status
-```
-
-Connect the OAuth-capable MCP client to the actual origin followed by /mcp. Confirm consent only for the intended client; credentials grant full management of owned resources. Verify authenticated host_status and box_list. For a changed tunnel origin update oauth-set-origin; stop the public proxy/tunnel and use oauth-disable when ending access. Do not expose passwords or tokens to chat, logs or source control. Use the [usage guide](USE_BOXWEAVE.md) to create the first Box.
+See the shared [MCP connection guide](CONNECT_MCP.md) for local/private Bearer, Cloudflare Quick Tunnel, named Tunnel, HTTPS proxy, OAuth setup, client configuration and connection verification. It applies equally to physical and nested installations. OAuth is optional and can be configured after installation without reinstalling.
 
 ## Existing installations
 
