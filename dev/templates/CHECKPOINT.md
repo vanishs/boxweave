@@ -1,6 +1,6 @@
-# Task checkpoint (copy, do not edit this template)
+# Optional task checkpoint (illustrative template)
 
-Use the authoritative [client-owned contract](../../docs/development/TASK_CHECKPOINT_CONTRACT.md). Keep a canonical versioned checkpoint in an authorized remote branch/PR or durable store; reference it from the active PR. This illustrative YAML is not a server record, lock or automatic resume.
+Use the authoritative [client-owned contract](../../docs/development/TASK_CHECKPOINT_CONTRACT.md). When a handoff needs a checkpoint, retain it in an appropriate durable store and link it from the PR if useful. A Git/PR note can serve the same purpose. This illustrative YAML is not a server record, lock or automatic resume.
 
 ```yaml
 format_version: 1
@@ -47,7 +47,6 @@ python3 dev/bwdev --json checkpoint check /tmp/task-attempt.json
 For Box use, also supply `--kind box --box-uuid EXACT_UUID --layer L1`,
 and `--operation-id ORIGINAL_ID` for each relevant operation. Capture records
 observed Git state, not the uncommitted changes themselves. Check exit 1
-means review required, not failed native operation. Always independently
-read original Operations and exact Box/remote state before continuing.
+means review required, not failed native operation. Independently read relevant original Operations and exact Box/remote state before dependent mutations.
 
 For budget pressure, follow the [early checkpoint guidance](../skills/task-resume/SKILL.md#early-checkpoint-before-call-budget-pressure-candidate). In the existing notes/links record observed call count or estimate and scope, actual persistence location, any unsaved bytes, and next safe action. Do not invent remaining quota.
