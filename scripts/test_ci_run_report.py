@@ -61,6 +61,28 @@ class DiagnosticTests(unittest.TestCase):
         self.assertEqual(selected["unaffected"]["attempt"],1)
         self.assertIn("original",selected["s2-native-blackbox"]["diagnosis"]["next"])
 
+    def test_retained_job_records_do_not_double_count_or_bind_logs(self):
+        old=job("unaffected",101)
+        old.update(runner_group_id=0,runner_group_name="GitHub Actions",runner_id=1001)
+        copy={**deepcopy(old),"id":103,"run_attempt":2,"created_at":"2026-12-04T20:03:00Z","runner_group_id":None}
+        skipped=job("optional",104,conclusion="skipped")
+        skipped.update(steps=[],runner_id=None,completed_at="2026-12-04T19:59:59Z")
+        skip_copy={**deepcopy(skipped),"id":105,"run_attempt":2,
+                   "created_at":"2026-12-04T20:03:00Z","started_at":"2026-12-04T20:03:00Z"}
+        new=job(jid=102,attempt=2,conclusion="failure")
+        s=snapshot(run(attempt=2,conclusion="failure"),[[job(),old,skipped],[new,copy,skip_copy]])
+        result=self.evaluate(s)["runs"][0]
+        self.assertEqual(result["observed_runner_minutes"],3)
+        self.assertEqual(len(result["original_executions"]),4)
+        self.assertEqual(len(result["retained_job_aliases"]),2)
+        self.assertEqual({x["original_job_id"] for x in result["retained_job_aliases"]},{101,104})
+        self.assertEqual(next(x for x in result["jobs"] if x["name"]=="unaffected")["id"],101)
+        with self.assertRaisesRegex(ValueError,"foreign or duplicate"):
+            self.evaluate(s,metric_records=[ci.observe_log("",RUN,103,2)])
+        copy["steps"]=[]
+        with self.assertRaisesRegex(ValueError,"unbound retained"):
+            self.evaluate(s)
+
     def test_pending_and_skipped_not_pass(self):
         r=run(status="in_progress",conclusion=None)
         s=snapshot(r,[[job(conclusion=None,status="in_progress"),job("optional",101,conclusion="skipped")]])

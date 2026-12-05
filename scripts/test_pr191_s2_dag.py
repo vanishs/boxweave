@@ -147,6 +147,59 @@ class DagFixture(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "latest DAG producer not successful"):
                 self.locations()
 
+    def retained_copy(self,job,jid,attempt=2):
+        job["created_at"]=(self.now-timedelta(minutes=4)).isoformat()
+        job["runner_group_name"]="GitHub Actions"
+        job["runner_group_id"]=0
+        return {**deepcopy(job),"id":jid,"run_attempt":attempt,
+                "created_at":self.now.isoformat(),"runner_group_id":None}
+
+    def test_actual_github_retained_job_shape_reuses_original_artifacts(self):
+        self.run["run_attempt"]=2
+        old=list(self.jobs[:len(LANES)])
+        self.jobs.extend(self.retained_copy(j,800+i) for i,j in enumerate(old))
+        consumer=next(j for j in self.jobs if j["id"]==500)
+        consumer.update(status="completed",conclusion="success")
+        self.jobs.append({**consumer,"id":999,"run_attempt":2,"status":"in_progress","conclusion":None})
+        locs,report,_=self.collect()
+        self.assertEqual(report["original_marker_rows"],72)
+        self.assertEqual({v["attempt"] for v in locs.values()},{1})
+        self.assertEqual({v["job_id"] for v in locs.values()},{j["id"] for j in old})
+        self.assertEqual({call.args[0] for call in self.client.archive.call_args_list},
+                         {a["id"] for a in self.artifacts})
+
+    def test_retained_alias_drift_or_missing_prior_is_refused(self):
+        self.run["run_attempt"]=2
+        original=self.jobs[0]
+        copy=self.retained_copy(original,800)
+        self.jobs.append(copy)
+        consumer=next(j for j in self.jobs if j["id"]==500)
+        consumer.update(status="completed",conclusion="success")
+        self.jobs.append({**consumer,"id":999,"run_attempt":2,"status":"in_progress","conclusion":None})
+        self.locations()
+        baseline=deepcopy(copy)
+        for change in ({"head_sha":"f"*40},{"conclusion":"failure"},
+                       {"steps":[]},{"runner_group_id":42},
+                       {"completed_at":(self.now-timedelta(seconds=11)).isoformat()}):
+            copy.update(change)
+            with self.assertRaises(ValueError):
+                self.locations()
+            copy.clear();copy.update(deepcopy(baseline))
+        self.jobs.remove(original)
+        with self.assertRaisesRegex(ValueError,"unbound retained"):
+            self.locations()
+
+    def test_newer_actual_failure_cannot_be_hidden_by_copied_old_success(self):
+        from ci_job_history import original_jobs
+        original=self.jobs[0]
+        alias=self.retained_copy(original,800,3)
+        failure={**deepcopy(original),"id":801,"run_attempt":2,"conclusion":"failure",
+                 "created_at":self.now.isoformat(),"started_at":self.now.isoformat(),
+                 "completed_at":(self.now+timedelta(seconds=1)).isoformat()}
+        alias["created_at"]=(self.now+timedelta(minutes=1)).isoformat()
+        with self.assertRaisesRegex(ValueError,"unbound retained"):
+            original_jobs([alias,failure,original])
+
     def test_attempt_census_must_include_current_consumer_and_new_producer(self):
         new_job, _ = self.rerun()
         current = [j for j in self.jobs if j["run_attempt"] == 2]

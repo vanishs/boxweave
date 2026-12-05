@@ -249,7 +249,7 @@ def jobs_for(entry,source,event):
     attempts=entry["attempts"]
     require(isinstance(attempts,list) and [a.get("attempt") for a in attempts]==list(range(1,run["run_attempt"]+1)),
             "incomplete attempt census")
-    ids=set(); history=[]; latest={}
+    ids=set(); raw=[]; history=[]; latest={}
     for attempt in attempts:
         rows=attempt["jobs"]
         require(isinstance(rows,list) and type(attempt["total_count"]) is int
@@ -261,24 +261,29 @@ def jobs_for(entry,source,event):
                     and job.get("run_attempt")==attempt["attempt"] and job.get("head_sha")==source,
                     "duplicate or foreign original job")
             ids.add(jid);names.add(name)
-            start,end,created=map(stamp,(job.get("started_at"),job.get("completed_at"),job.get("created_at")))
-            status=state(job)
-            # Skipped jobs have no actual execution even if timestamps exist.
-            duration=seconds(start,end) if status!="SKIPPED" and job["status"]=="completed" else None
-            steps=[];step_ids=set()
-            for s in job.get("steps",[]):
-                number=s.get("number")
-                require(positive(number) and number not in step_ids,"duplicate or invalid step number")
-                step_ids.add(number)
-                steps.append({"number":number,"name":safe_name(s.get("name")),"state":state(s),
-                              "elapsed_s":seconds(stamp(s.get("started_at")),stamp(s.get("completed_at")))
-                              if s.get("status")=="completed" and s.get("conclusion")!="skipped" else None})
-            row={"id":jid,"name":name,"attempt":attempt["attempt"],"state":status,
-                 "execution_s":duration,"created_to_start_s":seconds(created,start),
-                 "steps":steps,"url":f"https://github.com/{REPO}/actions/runs/{run['id']}/job/{jid}"}
-            history.append(row)
-            latest[name]=row
-    return history,latest
+            raw.append(job)
+    from ci_job_history import original_jobs
+    originals,aliases=original_jobs(raw)
+    for job in originals:
+        jid=job["id"];name=job["name"]
+        start,end,created=map(stamp,(job.get("started_at"),job.get("completed_at"),job.get("created_at")))
+        status=state(job)
+        # Skipped jobs have no actual execution even if timestamps exist.
+        duration=seconds(start,end) if status!="SKIPPED" and job["status"]=="completed" else None
+        steps=[];step_ids=set()
+        for s in job.get("steps",[]):
+            number=s.get("number")
+            require(positive(number) and number not in step_ids,"duplicate or invalid step number")
+            step_ids.add(number)
+            steps.append({"number":number,"name":safe_name(s.get("name")),"state":state(s),
+                          "elapsed_s":seconds(stamp(s.get("started_at")),stamp(s.get("completed_at")))
+                          if s.get("status")=="completed" and s.get("conclusion")!="skipped" else None})
+        row={"id":jid,"name":name,"attempt":job["run_attempt"],"state":status,
+             "execution_s":duration,"created_to_start_s":seconds(created,start) if status!="SKIPPED" else None,
+             "steps":steps,"url":f"https://github.com/{REPO}/actions/runs/{run['id']}/job/{jid}"}
+        history.append(row)
+        latest[name]=row
+    return history,latest,aliases
 
 
 def expected_jobs(path,route,event,same_repo):
@@ -347,7 +352,7 @@ def report(snapshot,source,event,*,pr=None,base=None,route=None,metric_records=N
             require(run.get("head_branch")==route["ref"],"run ref mismatch")
         require(rid not in seen,"duplicate run identity");seen.add(rid)
         by_path.setdefault(path,[]).append(rid)
-        history,latest=jobs_for(entry,source,event)
+        history,latest,aliases=jobs_for(entry,source,event)
         for job in history:
             key=(rid,job["id"],job["attempt"])
             require(key not in execution_index,"duplicate original execution")
@@ -376,7 +381,7 @@ def report(snapshot,source,event,*,pr=None,base=None,route=None,metric_records=N
                     "created_to_last_update_s":elapsed,"observed_execution_s":sum(times),
                     "observed_runner_minutes":round(sum(times)/60,3),"timed_jobs":len(times),
                     "untimed_jobs":len(executed)-len(times),
-                    "jobs":rows,"original_executions":history,
+                    "jobs":rows,"original_executions":history,"retained_job_aliases":aliases,
                     "url":f"https://github.com/{REPO}/actions/runs/{rid}"})
     all_records=[]
     observed_jobs=set()

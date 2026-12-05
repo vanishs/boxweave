@@ -517,10 +517,28 @@ def dag_locations(run, all_jobs, current_jobs, artifacts, lanes, source):
         raise ValueError("wrong current attempt inventory")
     if signature([row for row in actual if row.get("run_attempt") == latest]) != signature(current):
         raise ValueError("current/all DAG attempt inventories disagree")
+    mapped_names = names - {"s2-native-blackbox"}
+    from ci_job_history import execution_signature
+    def complete_producers(rows):
+        return {row["id"]: (row.get("created_at"), row["run_attempt"],
+                            execution_signature(row))
+                for row in rows if row["name"] in mapped_names and row["status"] == "completed"}
+    if complete_producers([row for row in actual if row.get("run_attempt") == latest]) != complete_producers(current):
+        raise ValueError("current/all completed DAG producer records disagree")
     consumers = [row for row in current if row["name"] == "s2-native-blackbox"]
     if (len(consumers) != 1 or consumers[0]["status"] != "in_progress"
             or consumers[0]["run_id"] != run["id"] or consumers[0]["head_sha"] != source):
         raise ValueError("current DAG consumer not established")
+    # GitHub partial reruns can expose new IDs with old execution times.
+    # Resolve those records only to the exact latest real prior execution.
+    # Current/all inventory consistency is checked before this normalization.
+    from ci_job_history import original_jobs
+    relevant = [row for row in actual if row["name"] in names]
+    if any(not positive(row.get("run_attempt")) or row["run_attempt"] > latest
+           or row.get("run_id") != run["id"] or row.get("head_sha") != source
+           for row in relevant):
+        raise ValueError("invalid DAG producer attempt or source")
+    actual, _ = original_jobs(relevant)
     locations, producers = {}, {}
     for lane in lanes:
         attempts = {}
