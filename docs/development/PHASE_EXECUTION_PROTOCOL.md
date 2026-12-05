@@ -1,7 +1,5 @@
 # Historical phase execution protocol
 
-S1–S5 and S2.5 phase cards are historical evidence, not a task queue. Do not restart a completed phase or follow old handoff commands.
+S1–S5 and S2.5 phase cards describe historical scope and evidence, not current assignments. For a new multi-stage task, follow the owner's requested order and acceptance scope; advance independent work while a dependency is pending. Keep useful original receipts and relevant results. There is no automatic stage gate, mandatory learning cycle or requirement to reopen completed phases.
 
-For an explicitly authorized new multi-stage task, identify its scope and observable acceptance, perform focused work, preserve original receipts and exact evidence, and report unresolved checks. Continue independent work only when it is within that task. Stop when complete or blocked; no automatic phase advancement or mandatory learning cycle.
-
-Current verification: [quality gates](../process/QUALITY_GATES.md), [acceptance](../verification/ACCEPTANCE.md). Historical evidence: [phase archive](../history/development/phases/README.md).
+See [current verification](../process/QUALITY_GATES.md), [acceptance](../verification/ACCEPTANCE.md) and [historical phase cards](../history/development/phases/README.md).
