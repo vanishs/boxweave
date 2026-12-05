@@ -14,6 +14,7 @@ tools:
   github:
     toolsets: [issues]
   bash: false
+  cli-proxy: false
 timeout-minutes: 10
 ---
 
