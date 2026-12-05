@@ -2,9 +2,14 @@
 import argparse
 import json
 import os
+import re
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+DEV_WORKFLOW = "vanishs/boxweave/.github/workflows/v1-native-development.yml"
+DEV_REF = re.compile(r"refs/heads/(?:ci|dev|docs|feat|fix|test)/[A-Za-z0-9][A-Za-z0-9._/-]*")
+SHA = re.compile(r"[0-9a-f]{40}")
 
 
 def manifest():
@@ -22,16 +27,18 @@ def manifest():
 
 def modes(stage):
     data = manifest()
-    return data["release_modes"] + (data["pr_only_modes"] if stage == "pr" else [])
+    if stage not in ("pr", "release", "development"):
+        raise ValueError("unknown native stage")
+    return data["release_modes"] + (data["pr_only_modes"] if stage != "release" else [])
 
 
 def describe(mode, stage):
-    if stage not in ("pr", "release") or mode not in modes(stage):
+    if stage not in ("pr", "release", "development") or mode not in modes(stage):
         raise ValueError("unknown lane or PR-only lane in release")
     env = {key: row["modes"].get(mode, row["default"]) for key, row in manifest()["mode_env"].items()}
     env.update(PR178_SCOPED_N2="1", N2_EVIDENCE_LANE=mode)
     return {"lane": mode, "stage": stage, "env": env,
-            "candidate_a": "n2-a" if stage == "pr" else "original-sealed-release",
+            "candidate_a": "n2-a" if stage != "release" else "original-sealed-release",
             "candidate_b": "n2-b",
             "host": "fresh non-root Ubuntu 24.04 hosted VM with sudo and independent Incus",
             "storage": {"scoped-noquota": "independent ext4 without quota/project",
@@ -40,9 +47,46 @@ def describe(mode, stage):
             "proof": "PLAN_ONLY"}
 
 
+def development_plan(env, head):
+    """Validate an actual manual topic-ref dispatch, not a PR/release surrogate."""
+    ref = env.get("GITHUB_REF", "")
+    source = env.get("GITHUB_SHA", "")
+    if (env.get("GITHUB_REPOSITORY") != "vanishs/boxweave"
+            or env.get("GITHUB_REPOSITORY_ID") != "1428014084"
+            or env.get("GITHUB_ACTIONS") != "true"
+            or env.get("RUNNER_ENVIRONMENT") != "github-hosted"
+            or env.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
+            or env.get("GITHUB_REF_TYPE") != "branch"
+            or env.get("GITHUB_REF_PROTECTED") != "false"
+            or not DEV_REF.fullmatch(ref)
+            or env.get("GITHUB_WORKFLOW_REF") != DEV_WORKFLOW + "@" + ref):
+        raise ValueError("not an eligible native development dispatch")
+    if not SHA.fullmatch(source) or head != source:
+        raise ValueError("development checkout differs from exact dispatch source")
+    event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text())
+    inputs = event.get("inputs", {})
+    if set(inputs) != {"lane", "expected_source"} or inputs["expected_source"] != source:
+        raise ValueError("development dispatch inputs differ from exact source")
+    row = describe(inputs["lane"], "development")
+    for name in ("BW_BUILD_CLAIM", "BW_RELEASE_ASSETS", "BW_RELEASE_SEAL", "BW_PR_NATIVE_BUILD"):
+        if env.get(name):
+            raise ValueError("development must build local candidates: " + name)
+    return row
+
+
 def verify_env(env):
-    stage = "pr" if env.get("GITHUB_EVENT_NAME") == "pull_request" else "release"
-    row = describe(env.get("N2_EVIDENCE_LANE"), stage)
+    development = env.get("N2_DEVELOPMENT", "0")
+    if development not in ("0", "1"):
+        raise ValueError("invalid development mode")
+    if development == "1":
+        row = development_plan(env, env.get("N2_EXACT_HEAD"))
+        if row["lane"] != env.get("N2_EVIDENCE_LANE"):
+            raise ValueError("development matrix differs from selected lane")
+    else:
+        if env.get("GITHUB_WORKFLOW_REF", "").startswith(DEV_WORKFLOW + "@"):
+            raise ValueError("development caller requires explicit development mode")
+        stage = "pr" if env.get("GITHUB_EVENT_NAME") == "pull_request" else "release"
+        row = describe(env.get("N2_EVIDENCE_LANE"), stage)
     for key, value in row["env"].items():
         if env.get(key, "" if value == "" else "0") != value:
             raise ValueError("conflicting lane environment: " + key)
@@ -53,11 +97,18 @@ def verify_env(env):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("command", choices=("list", "describe", "verify-env"))
-    p.add_argument("--stage", choices=("pr", "release"), default="pr")
+    p.add_argument("command", choices=("list", "describe", "verify-env", "development-plan"))
+    p.add_argument("--stage", choices=("pr", "release", "development"), default="pr")
     p.add_argument("--lane")
     a = p.parse_args()
     try:
+        if a.command == "development-plan":
+            head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+            row = development_plan(os.environ, head)
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+                out.write("modes=" + json.dumps([row["lane"]], separators=(",", ":")) + "\n")
+            print(json.dumps(row, sort_keys=True, indent=2))
+            return
         result = modes(a.stage) if a.command == "list" else describe(a.lane, a.stage) if a.command == "describe" else verify_env(os.environ)
         print(json.dumps(result, sort_keys=True, indent=2))
     except (ValueError, KeyError, OSError) as exc:
