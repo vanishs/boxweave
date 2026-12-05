@@ -1,0 +1,37 @@
+name: Copilot Auto Routing Diagnostic
+on:
+  push:
+    branches: [experiment/copilot-free-smoke-20261205]
+    paths: [.github/workflows/copilot-auto-routing-diagnostic.yml]
+permissions: {}
+jobs:
+  native-auto:
+    if: github.repository == 'vanishs/boxweave' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        cli: ['1.0.103', '1.0.115']
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install exact CLI
+        env:
+          CLI_VERSION: ${{ matrix.cli }}
+        run: |
+          npm install --global "@github/copilot@$CLI_VERSION"
+          copilot --version
+      - name: Verify native Auto without gh-aw proxy
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$COPILOT_GITHUB_TOKEN"
+          cd "$(mktemp -d)"
+          timeout 60s copilot --model auto --no-auto-update --no-ask-user --disable-builtin-mcps --no-custom-instructions --deny-tool='shell,write' -p 'Calculate 19 plus 24. Return only the decimal integer. Do not use any tools.' | tee response.txt
+          grep -Eq '^43[[:space:]]*$' response.txt
+          echo 'NATIVE_AUTO=PASS' >> "$GITHUB_STEP_SUMMARY"
