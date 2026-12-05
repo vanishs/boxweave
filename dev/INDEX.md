@@ -14,11 +14,11 @@ Machine-readable registry for optional `bwdev context` discovery. Select only re
 | Stable ID | Scope / trigger | Canonical asset | Status |
 | --- | --- | --- | --- |
 | rules.entry | Every task | [AGENTS](../AGENTS.md) | Existing |
-| rules.bootstrap | Optional task entry reference | [bootstrap](BOOTSTRAP.md) | Initial |
+| rules.bootstrap | Optional short entry reference | [bootstrap](BOOTSTRAP.md) | Initial |
 | knowledge.remote-entry | No-checkout support, deployment entry | [remote entry](examples/REMOTE_ENTRY.md) | Initial |
 | template.work | Portable task boundary and no-checkout record | [envelope](examples/WORK_ENVELOPE.json) | Initial |
 | knowledge.index | Find architecture, security, MCP, decisions | [docs index](../docs/INDEX.md) | Existing |
-| knowledge.workflow | Optional focused development workflow | [workflow](../docs/development/AGENT_WORKFLOW.md) | Existing |
+| knowledge.workflow | Optional development examples | [workflow](../docs/development/AGENT_WORKFLOW.md) | Existing |
 | knowledge.operations | Original Operation, UNKNOWN | [Operations](../docs/design/OPERATIONS.md), [recovery](../docs/process/UNKNOWN_MANUAL_RECOVERY.md) | Existing |
 | knowledge.checkpoint | Resume, interruption | [contract](../docs/development/TASK_CHECKPOINT_CONTRACT.md) | Existing |
 | knowledge.network | Peer, Forward, native networking | [network](../docs/design/NETWORK.md) | Existing |
@@ -42,7 +42,7 @@ Machine-readable registry for optional `bwdev context` discovery. Select only re
 | tool.mcp-acceptance | Optional Agent or local Python portable MCP coverage | [Agent guide](../docs/verification/MCP_AGENT_ACCEPTANCE.md), [Python guide](../docs/verification/MCP_PYTHON_ACCEPTANCE.md), [entry](../scripts/mcp_acceptance.py), [manifests](../tests/mcp/README.md) | Candidate; installed one-command verification pending |
 | tool.installed-lifecycle | Current Scoped installed lifecycle (29 N2 lanes), only authorized clean test fixture | [script](../scripts/n2_installed_lifecycle.sh), [test scenarios](../scripts/n2_installed_lifecycle.py) | Existing |
 | tool.ci-scope | Source vs docs CI classification | [classifier](../scripts/ci_change_scope.py), [quality policy](../docs/process/QUALITY_GATES.md) | Existing |
-| verification.acceptance | Mandatory product tests | [acceptance](../docs/verification/ACCEPTANCE.md), [continuity](../docs/verification/CONTINUITY_ACCEPTANCE.md) | Existing |
+| verification.acceptance | Applicable product acceptance (not per-edit checks) | [acceptance](../docs/verification/ACCEPTANCE.md), [continuity](../docs/verification/CONTINUITY_ACCEPTANCE.md) | Existing |
 | knowledge.agent-agnostic-evolution | Explicit BDH optimization, architecture review, cross-Agent utility | [evolution direction and research](../docs/development/BDH_AGENT_AGNOSTIC_EVOLUTION.md) | Deprecated |
 | knowledge.reliable-evolve | Material feedback and candidate review | [v0.6 plan](../docs/development/BDH_V06_RELIABLE_EVOLVE_PLAN.md) | Deprecated |
 | knowledge.proactive-improvement | Evolve Loop residual friction, improvement execution and independent utility evaluation | [v0.7 plan](../docs/development/BDH_V07_PROACTIVE_IMPROVEMENT_PLAN.md), [investigation](../docs/development/BDH_V07_IMPROVEMENT_RESEARCH.md) | Deprecated |

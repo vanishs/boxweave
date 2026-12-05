@@ -75,9 +75,11 @@ Do not invent progress percentages or auto-link to guest logs. A failed/denied *
 
 **Discovery and execution boundary:** MCP `tools/list` advertises generic `box_exec` and `operation_get/list/output_get`, not a Git-state or Checkpoint Tool. An Agent may decide to call `box_exec` with guest `git` commands (for example `git rev-parse HEAD`, `git status --porcelain`) and interpret the bounded output; BoxWeave journals generic guest Exec/Incus receipts and **does not** match Git commands, extract Git-specific schema state or record a Checkpoint automatically. The Agent/test harness must explicitly save the derived state in its own file/Git/workflow store and tell a successor where to find it; reconnecting an MCP client alone cannot restore the broader work context. No `checkpoint_save/get` Tool, guest Git tracker, inner L1 controller awareness, prompt/memory storage or scheduler is provided.
 
-**Resume protocol:** (1) read checkpoint and original task instructions; (2) use trusted auth to query `operation_list(work_ref)` / exact Operation; (3) independently check Git/native Box/CI state; (4) classify each action as verified DONE, still RUNNING, UNKNOWN or NOT_ADMITTED; (5) only then decide next safe action with original keys and authorization. Missing checkpoint or absent Tool result means **investigate**, not retry. Two simultaneous Agent checkpoint writers must use the external store's revision/Git conflict protection, not BoxWeave's Operation journal as a distributed collaboration lock.
+**Resume example:** (1) recover available original task instructions and checkpoint if one exists; (2) use trusted auth to query `operation_list(work_ref)` / exact Operation; (3) independently check Git/native Box/CI state; (4) classify each action as verified DONE, still RUNNING, UNKNOWN or NOT_ADMITTED; (5) only then decide next safe action with original keys and authorization. Missing checkpoint or absent Tool result means **investigate**, not retry. Two simultaneous Agent checkpoint writers must use the external store's revision/Git conflict protection, not BoxWeave's Operation journal as a distributed collaboration lock.
 
 ## S2–S5 execution responsibility
+
+Historical allocation of acceptance work, not current task gates.
 
 | Phase | Required contract completion | Evidence |
 |---|---|---|
@@ -87,4 +89,4 @@ Do not invent progress percentages or auto-link to guest logs. A failed/denied *
 | **S4** | Same correlation survives owned forward/peer/delete dependency operation and independent L0/L1 scopes, no cross-layer authority | TC-017–TC-018; all S4 network/IPv6/LAN gates unchanged |
 | **S5** | Full external Checkpoint second-Agent resumption and concurrent-writer conflict, installed exact current catalog/CLI, client/native recovery and independent verifier red/green calibration | TC-015–TC-016 and TC-019–TC-020 **plus** all S5 A-/SDK-G gates |
 
-**Scope note:** the S2 native Operation/correlation features have scoped implementation evidence, but external Checkpoint automation, Git-specific MCP Tool discovery, full TC-015/016 and future MCP Tasks must not be claimed as built-in or released.
+**Scope note:** the phase table is historical evidence; client-owned checkpoint automation, Git-specific MCP discovery and MCP Tasks are not built-in BoxWeave services. Current tool availability and acceptance are determined by current source, actual installed tools and applicable evidence.

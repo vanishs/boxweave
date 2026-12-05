@@ -4,36 +4,15 @@ This is an optional CLI reference for the development harness, not an entry requ
 
 ## Universal entry
 
-BDH is optional project-side engineering support, not an Agent runtime or a
-second task manager. Follow [AGENTS.md](../AGENTS.md) and applicable product
-contracts; use the [asset index](INDEX.md) only when useful. Ordinary work
-can inspect source, edit, run the applicable checks and report directly in
-Git/PR. No mandatory CLI startup, work envelope, learning review or Evolve
-step. Owner-specified technical-first work may proceed without invoking BDH or reading its assets; defer optional process review until the requested technical work has concluded or a concrete blocker is recorded. BDH recommendations and historical plans cannot reorder that work. Use original receipts for interrupted effects; never replay UNKNOWN.
+Use the current [repository guidance](../AGENTS.md) and relevant source. Direct Git, tests and supported Box commands are sufficient. The toolbox is optional; it offers shortcuts, not a task controller or additional gate.
 
 ### Nested development is a normal workflow
 
-The primary BoxWeave-on-BoxWeave workflow uses an authorized owned Box as an independent candidate host. Building, installing, configuring its own Incus and MCP, and testing L1/L2 with independent authentication are routine engineering activities. An explicitly authorized authenticated remote test endpoint, including a temporary Quick Tunnel, does not require another BDH workflow or duplicate project approval. Keep parent-host authority and client/platform requirements separate. BDH may help diagnose observed problems, but must not classify an authorized nested deployment as exceptional solely because it is nested or uses remote MCP.
-
-Do not promote incident-specific observations, failed tool calls, optional helper checks or historical learning into new universal requirements. Propose a narrowly scoped rule only with concrete evidence, expected benefit, an ordinary-development impact review and separate owner approval, as described in AGENTS.md. Prefer optional troubleshooting or fixes to the underlying issue; preserve original evidence and applicable protections.
+Use an authorized owned Box, local checkout, VM or CI as appropriate. Independent nested build/install/test and authorized authenticated remote-client setup do not need separate harness approval.
 
 ### Separate current work from historical learning
 
-`start` and `work plan` omit historical learning unless an inbox is explicitly
-supplied. NOT_REQUESTED is not proof that the archive is empty. Historical
-findings and candidates are evidence, not assignments or product gates.
-Review BDH improvements only within explicitly authorized scope. Prefer small
-changes grounded in observed friction. Optional helpers, delivery formats and
-missing auxiliary records are not product prerequisites. Preserve useful
-results; diagnose actual failures within their scope.
-
-Caught local CLI failures keep their existing ERROR status and exit code 2,
-with an additional LOCAL_BDH scope and typed error_kind (validation,
-permission, missing/existing file, encoding or I/O). Diagnose the actual
-local problem; this is not a remote admission or platform refusal verdict.
-Use original tool errors and receipts for remote failures, and do not replay
-uncertain effects or bypass platform refusals. Continue independent authorized
-work; only dependent work needs the corresponding blocker resolved.
+Learning histories and structured work protocols are optional historical assets. Use them only when useful or requested; they do not require starting a new improvement task. Ordinary local failures are diagnostic facts, not new product constraints.
 
 ## Material feedback protocol (v0.6 candidate)
 
@@ -62,7 +41,7 @@ through an authorized remote branch or PR. The commands do not claim native
 readiness, automatically resume work, or replace existing gates.
 
 Run focused tests with `python3 dev/harness/check_runner.py 'test_bwdev*.py'` (or make test-bwdev).
-Full applicable tests and CI remain mandatory.
+Run the applicable checks at the relevant integration/acceptance boundary; ordinary local iterations can use focused tests.
 
 ## Task history (v0.2)
 
@@ -74,15 +53,14 @@ python3 dev/bwdev --json task next /tmp/my-task-history
 python3 dev/bwdev --json task transition /tmp/my-task-history inspect --expect 1 --to WORKING --note 'Read the original evidence'
 ```
 
-On a phase change reconcile and activate the whole new exit ledger with a
-distinct work_ref, retaining unresolved earlier obligations. Pass
+For the optional revisioned task protocol, a new phase can have a distinct work_ref; retain unresolved original effects. Pass
 `--expect-work-ref ACTIVE_REF` to task next/status/transition/replan and
 workflow status/resume/finish (the flag is optional for existing callers).
 The expected identity comes from current scope, not the selected history.
 A mismatch refuses projection or mutation; this is not a stop hook.
 
 For multi-slice phases, reuse the projection returned by task transitions
-or run `task next` at each material checkpoint and before ending. The additive `continuation` projection lists WORKING
+or run `task next` when a useful status projection is needed. The additive `continuation` projection lists WORKING
 and ready PENDING actions, blockers and waiting dependencies:
 CONTINUE, REVIEW_BLOCKERS, or REVIEW_EXIT. A successful read is not
 permission to stop. See [phase-wide continuation](skills/task-resume/SKILL.md#phase-wide-continuation-candidate).
