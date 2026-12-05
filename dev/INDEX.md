@@ -15,6 +15,8 @@ The [task-based documentation map](../docs/INDEX.md#develop-and-verify) identifi
 | knowledge.remote-entry | No-checkout support, deployment entry | [remote entry](examples/REMOTE_ENTRY.md) | Initial |
 | template.work | Portable task boundary and no-checkout record | [envelope](examples/WORK_ENVELOPE.json) | Initial |
 | knowledge.index | Find architecture, security, MCP, decisions | [docs index](../docs/INDEX.md) | Existing |
+| knowledge.product-overview | Evaluate BoxWeave capabilities, product use cases, fit, FAQ, what is BoxWeave | [product overview](../docs/product/PRODUCT.md) | Existing |
+| knowledge.user-guide | Use BoxWeave for own project, workspace, storage, app test, practical examples | [user guide](../docs/getting-started/USE_BOXWEAVE.md) | Existing |
 | knowledge.developer-start | Develop BoxWeave source, checkout, build candidate, any environment | [developer guide](../docs/development/README.md) | Existing |
 | knowledge.mcp-connect | Connect client, local remote MCP, OAuth, Cloudflare tunnel, proxy | [connection guide](../docs/getting-started/CONNECT_MCP.md) | Existing |
 | knowledge.workflow | Optional development examples | [workflow](../docs/development/AGENT_WORKFLOW.md) | Existing |

@@ -1,6 +1,6 @@
 # Public MCP tool catalog — v1
 
-The table below is the source-level public catalog, checked by the discovery test in [internal/control/server_test.go](../../internal/control/server_test.go). The installed server's tools/list and build identity determine what an actual client can call. See [detailed contracts](MCP_TOOL_CONTRACTS.md), [version policy](../process/VERSIONING.md) and [usage](../getting-started/USE_BOXWEAVE.md).
+The table below is the source-level public catalog, checked by the discovery test in [internal/control/server_test.go](../../internal/control/server_test.go). The installed server's tools/list and build identity determine what an actual client can call. See [detailed contracts](MCP_TOOL_CONTRACTS.md), [version policy](../process/VERSIONING.md) and [usage examples](../getting-started/USE_BOXWEAVE.md). For a non-API introduction, start with the [product overview](../product/PRODUCT.md).
 
 **Continuity enhancement to existing Tools, not extra Tools:** [single design](AGENT_OPERATION_CONTINUITY.md) and [TC tests](../history/verification/CONTINUITY_ACCEPTANCE.md) extend S2 receipts and `operation_list/get/output_get` with authorized optional work/Agent correlation, structured evidence and safe next reads. Authenticated principal and untrusted label must never be confused.
 

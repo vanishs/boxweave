@@ -1,6 +1,6 @@
 # Develop BoxWeave
 
-This guide is for people and Agents changing BoxWeave itself. If you want to use BoxWeave to develop your own software, start with the [user guide](../getting-started/USE_BOXWEAVE.md). Both audiences share the same [installation](../getting-started/MANUAL_INSTALL.md) and [MCP connection](../getting-started/CONNECT_MCP.md) procedures when running a controller.
+This guide is for people and Agents changing BoxWeave itself. For an initial understanding of the product, see the [README](../../README.md) and [product overview and FAQ](../product/PRODUCT.md). If you want to use BoxWeave to develop your own software, start with the [user guide](../getting-started/USE_BOXWEAVE.md). Both audiences share the same [installation](../getting-started/MANUAL_INSTALL.md) and [MCP connection](../getting-started/CONNECT_MCP.md) procedures when running a controller.
 
 ## Choose an environment
 

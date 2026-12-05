@@ -1,6 +1,6 @@
 # BoxWeave documentation
 
-Start with [use BoxWeave](getting-started/USE_BOXWEAVE.md) for your own workloads or [develop BoxWeave](development/README.md) to change this project. Both share [installation](getting-started/MANUAL_INSTALL.md) and [MCP connection](getting-started/CONNECT_MCP.md). Choose a guide based on what you want to do. Historical engineering records are retained separately from current instructions. The table below identifies where shared current facts live; overview pages link to them rather than maintaining independent copies.
+New to BoxWeave? Start with the [README](../README.md) and [product overview and FAQ](product/PRODUCT.md). For actual work, choose [use BoxWeave](getting-started/USE_BOXWEAVE.md) for your own workloads or [develop BoxWeave](development/README.md) to change this project. Both share [installation](getting-started/MANUAL_INSTALL.md) and [MCP connection](getting-started/CONNECT_MCP.md). Choose a guide based on what you want to do. Historical engineering records are retained separately from current instructions. The table below identifies where shared current facts live; overview pages link to them rather than maintaining independent copies.
 
 | Fact | Reference |
 | --- | --- |
@@ -17,11 +17,11 @@ Historical counts and versions in dated plans, tests and reports remain valid ev
 
 | Goal | Guide |
 | --- | --- |
-| Understand what BoxWeave does | [README](../README.md), [product definition](product/PRODUCT.md) |
+| Evaluate capabilities, use cases, fit and limits | [README](../README.md), [product overview and FAQ](product/PRODUCT.md) |
 | Install and create a first Box | [Quick start](getting-started/QUICK_START.md) |
 | Prepare a new host or install a controller | [Detailed installation](getting-started/MANUAL_INSTALL.md) |
 | Connect locally, privately or through HTTPS; OAuth | [MCP connection guide](getting-started/CONNECT_MCP.md) |
-| Build, test, manage files, connect Boxes | [Usage guide](getting-started/USE_BOXWEAVE.md) |
+| First Box, build/test, persistent storage, network and interrupted work | [Usage guide and examples](getting-started/USE_BOXWEAVE.md) |
 | Upgrade or retire a controller | [Existing installations](getting-started/MANUAL_INSTALL.md#existing-installations) |
 | Diagnose or recover interrupted work | [Doctor/Recover](process/DOCTOR_RECOVER.md), [UNKNOWN recovery](process/UNKNOWN_MANUAL_RECOVERY.md) |
 | Check release availability or version changes | [Current stable distribution](../CURRENT_STABLE_RELEASE.md), [Status](STATUS.md), [Releases](https://github.com/vanishs/boxweave/releases), [versioning and client refresh](process/VERSIONING.md) |

@@ -1,6 +1,6 @@
 # Quick start — from Linux host to your first Box
 
-[Back to README](../../README.md) · [Detailed installation](MANUAL_INSTALL.md) · [Usage guide](USE_BOXWEAVE.md)
+[Back to README](../../README.md) · [Product overview](../product/PRODUCT.md) · [Detailed installation](MANUAL_INSTALL.md) · [Usage guide](USE_BOXWEAVE.md)
 
 Use the verified release in the [current stable record](../../CURRENT_STABLE_RELEASE.md). The default installer follows the [stable selector](../../V1_PUBLISHED_RELEASE), independently of the explicit tag used here. It assumes you control an approved Linux host (which may be an independent [nested Box](../design/NESTING.md)) and have a compatible initialized Incus daemon. Existing controllers must use the matching maintenance procedure, not fresh installation.
 

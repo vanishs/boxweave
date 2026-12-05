@@ -1,6 +1,6 @@
 # Use BoxWeave for your projects
 
-[Quick start](QUICK_START.md) · [Installation](MANUAL_INSTALL.md) · [MCP tool reference](../design/MCP_TOOLS.md)
+[Product overview and FAQ](../product/PRODUCT.md) · [Quick start](QUICK_START.md) · [Connect an MCP client](CONNECT_MCP.md) · [MCP tool reference](../design/MCP_TOOLS.md)
 
 BoxWeave gives an authorized MCP client infrastructure tools, not a preprogrammed development workflow. Tell your agent what to accomplish; it discovers the installed tool schemas and combines them to do the work.
 
@@ -11,6 +11,18 @@ This guide is for running your workloads and developing your own software in Box
 Starting from an empty host? Follow the [quick start](QUICK_START.md). If already installed, use the [shared MCP connection guide](CONNECT_MCP.md) to connect with local/private Bearer or remote HTTPS/OAuth, verify authorization, discover tools and manage credentials. After an upgrade, follow [client refresh](../process/VERSIONING.md#mcp-client-refresh-after-upgrade).
 
 Tell the Agent the intended tasks and which resources it may manage. Ask it to retain a useful workspace or clean up disposable resources as appropriate. Installed tool discovery is authoritative; do not depend on memorizing parameters.
+
+## Your first useful task
+
+A Box is a Linux workspace you can retain across sessions. You can use one Box for a small project or several Boxes for different roles. You don't have to pre-install the project's compiler, database or other dependencies on the physical host.
+
+Once the client has discovered tools, try:
+
+> Check the controller and list existing Boxes. Create a Box named my-workspace using a suitable Linux image. Wait for readiness, run uname -a and inspect disk space. Leave it running and report the Box identity, actual results and any limitations.
+
+For subsequent work, tell the agent to reuse that exact workspace rather than creating a new one. It can identify an owned Box by its verified UUID. A Box creation receipt is not proof that guest commands are ready, and a stopped Box is not a deleted Box. Use the installed readiness and operation tools.
+
+If this is your first deployment, use a small disposable workspace before attaching valuable data or exposing services. See [installation verification](MANUAL_INSTALL.md#4-verify-installation) and [connection verification](CONNECT_MCP.md#verify-the-connection).
 
 ## Work with Boxes
 
@@ -31,11 +43,30 @@ Tell the Agent the intended tasks and which resources it may manage. Ask it to r
 
 Use guest Git and Exec for ordinary code edits. Keep the reusable idempotency key and original Operation ID for each mutation. Use exact owned Box UUIDs for subsequent calls and wait for readiness before executing commands. Check the actual guest exit code separately from operation status.
 
+### Work with long-running commands or a service
+
+> In my development Box, build the project and run the tests. If the build takes time, track the original operation, obtain its real exit code and output, and report any remaining work. Do not start a second build just because a client response was interrupted.
+
+Use the original Operation receipt for asynchronous work. Set a suitable timeout and output limit for the guest command, check the actual result and collect additional supported output pages if needed. The controller is not a general process supervisor. If a service should continue running after the initial command exits, use the guest's normal service manager or another appropriate application mechanism, and verify it is listening and healthy. A process started in a transient shell is not automatically a durable service.
+
 ### Reuse an environment or preserve data
 
 > Stop my development Box and clone it into a new test Box. Keep the original. Create an independent volume for the test data and attach it to the new Box.
 
 A clone has a fresh Box identity and network policy. Root snapshots and backups are not automatic copies of independent volumes. For root restore/rebuild, stop and inspect the target, review data replacement and follow the installed contract. For portable data, export a supported backup or image to a sealed Artifact, then import into a new Box where supported. See [tool contracts](../design/MCP_TOOL_CONTRACTS.md) for exact restrictions, attachment and staging rules.
+
+### Choose the right storage primitive
+
+| Want to… | Typical choice |
+| --- | --- |
+| Keep the current workspace | Retain the existing Box; stop it if no running work is needed |
+| Try a change without modifying the original root environment | Clone a stopped source or supported owned snapshot |
+| Reuse the same prepared toolchain for several new Boxes | Publish an owned private image and create new Boxes from it |
+| Return to an earlier root filesystem state | Review a root snapshot restore or rebuild and its replacement semantics |
+| Move a root environment to another compatible controller | Export a supported backup or image to a sealed Artifact, transfer and import |
+| Keep application data separate from root changes | Use an independent volume and plan its own snapshots/copies/backup |
+
+Do not treat a snapshot as a complete disaster-recovery strategy. Quiesce applications where needed for consistent data, keep copies appropriate to the failure you want to recover from, and verify restore/import eligibility. Volume operations have their own attachment and restore requirements. The [archive and storage contracts](../design/MCP_TOOL_CONTRACTS.md#root-snapshots-backups-import-and-independent-artifacts-p4) define exact behavior.
 
 ### Inspect files and move data
 
@@ -51,11 +82,27 @@ Peer grants are directional and apply only to owned Boxes. Private communication
 
 For access from outside the Box, a native TCP/UDP forward maps a host listener to a guest port. The default bind is loopback. LAN or public binds require explicit acknowledgement and operator-approved policy. Verify the service from the intended client: a native forward is not proof that the application is listening or reachable.
 
+### Private service testing
+
+For a multi-Box integration, choose the roles first. Install and start each application in its own Box; verify local readiness. Grant the minimum intended directional peer relationship. Then test the actual application from the source Box and, where relevant, verify the reverse/ungranted path is still denied. Revoke the temporary grant when the test finishes. The private peer grant is an owned Box pair, not a general firewall rule or per-port access list.
+
+### Reach a guest service from outside
+
+> My app is listening on its guest service port. Create a loopback TCP forward using an available host port, verify the application from the controller host, and report the address. Do not publish it to the Internet.
+
+Choose an explicit LAN/public bind only when needed and authorized. A forwarded application endpoint and the MCP management endpoint are different: you do not need to expose MCP just to reach an application, and an MCP tunnel does not automatically publish guest applications. The operator owns external HTTPS, DNS and access decisions. See [network policy](../design/NETWORK.md) and [MCP connections](CONNECT_MCP.md).
+
 ## If work is interrupted
 
 Find the original Operation ID using `operation_list` or `box_activity_get`. Read its status with `operation_get` and original Exec output with `operation_output_get`. Output retention is bounded.
 
 An UNKNOWN operation means its final effect could not yet be proved; it is not a Box power state. Let supported automatic reconciliation work, or inspect the exact original using `operation_recover`. Use supported reviewed recovery modes only for eligible operations and their original evidence. Supported reviewed recovery also includes fixed Project repair and explicit abandonment of an eligible UNKNOWN Create; consult the current recovery contract. Do not blindly replay, erase or adopt an uncertain effect. For installed-service, authorization or offline recovery issues, follow [Doctor and Recover](../process/DOCTOR_RECOVER.md).
+
+## Inspect an existing environment
+
+Use host_status for this controller's observed readiness and build identity, box_list/get for its owned inventory and resource samples, and box_log_read for supported native instance logs. Guest application logs can also be inspected with guest commands or supported file reads. These are not unrestricted host log or filesystem access.
+
+For a failed test, distinguish failure of the guest program from failed operation admission, incomplete native effects or an unavailable connection. Keep the original evidence. An Agent can report partial success or a specific blocker without abandoning unrelated work. For service/installer issues, follow [Doctor and Recover](../process/DOCTOR_RECOVER.md).
 
 ## Optional MCP Resource reads
 
@@ -63,4 +110,4 @@ Clients supporting MCP Resources can follow typed file links returned by support
 
 ## Clean up
 
-Keep any data or artifacts you need. Review attachments, forwards and peers, stop the Box, and delete only the intended owned resource. The supported dependency-aware delete path can remove confirmed owned forwards and peers as part of its original operation; inspect its receipt and final state. Independent volumes, images and artifacts have their own lifecycles.
+Keep any data or artifacts you need. Review attachments, forwards and peers, stop the Box, and delete only the intended owned resource. The supported dependency-aware delete path can remove confirmed owned forwards and peers as part of its original operation; inspect its receipt and final state. Independent volumes, images and artifacts have their own lifecycles. After cleanup, inspect the resulting inventory and the exact original receipts; check for intentionally retained storage and removed forwards. To end access for a client, follow [credential and connection cleanup](CONNECT_MCP.md#end-or-change-access).
