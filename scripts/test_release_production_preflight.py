@@ -14,7 +14,7 @@ class ProductionPreflightTests(unittest.TestCase):
             "GITHUB_REF_PROTECTED": "true",
             "GITHUB_EVENT_NAME": "workflow_dispatch",
             "GITHUB_SHA": "a" * 40,
-            "BOXWEAVE_RELEASE_ROUTE": "legacy",
+            "BOXWEAVE_RELEASE_ROUTE": "paused",
             **{"BOXWEAVE_RELEASE_" + s.upper() + "_ENABLED": "false" for s in preflight.STAGES},
         }
         self.http = Mock()
@@ -55,6 +55,7 @@ class ProductionPreflightTests(unittest.TestCase):
             ("GITHUB_EVENT_NAME", "pull_request"),
             ("PREFLIGHT_STAGE", "invalid"),
             ("BOXWEAVE_RELEASE_ROUTE", "unified"),
+            ("BOXWEAVE_RELEASE_ROUTE", "legacy"),
             ("BOXWEAVE_RELEASE_PUBLICATION_ENABLED", "true"),
         ):
             with self.subTest(key=key):

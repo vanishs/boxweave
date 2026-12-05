@@ -24,7 +24,7 @@ jobs:
           test "$GITHUB_REF_PROTECTED" = true
           test "$GITHUB_EVENT_NAME" = workflow_dispatch
           case "$RELEASE_ROUTE" in
-            ""|legacy|paused) ;;
+            ""|paused) ;;
             *) exit 1 ;;
           esac
           test "$PREPARATION" = false

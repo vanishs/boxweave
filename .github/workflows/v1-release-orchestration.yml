@@ -1,4 +1,5 @@
 name: v1 release orchestration (candidate preparation and acceptance)
+run-name: "${{ inputs.request_comment_id != '' && format('Unified release request #{0}', inputs.request_comment_id) || format('Unified {0}', inputs.channel) }}"
 
 # Publication requires exact candidate acceptance and separately reviewed approval.
 # The protected preparation job must stay disabled until P0.2 isolated
@@ -51,6 +52,15 @@ on:
         type: string
         required: false
 
+      request_source:
+        description: "Optional exact protected source pin (Agent request)"
+        type: string
+        required: false
+      request_comment_id:
+        description: "Optional original owner request comment ID (audit only)"
+        type: string
+        required: false
+
 permissions:
   contents: read
 
@@ -78,10 +88,18 @@ jobs:
           REVIEW_ATTEMPT: ${{ inputs.review_attempt }}
           REVIEW_REASON: ${{ inputs.review_reason }}
           REVIEW_JSON: ${{ inputs.review_json }}
+          REQUEST_SOURCE: ${{ inputs.request_source }}
+          REQUEST_COMMENT: ${{ inputs.request_comment_id }}
         run: |
           python3 - <<'PY'
-          import os
+          import os,re
           e=os.environ
+          source=e.get("REQUEST_SOURCE","")
+          comment=e.get("REQUEST_COMMENT","")
+          if bool(source)!=bool(comment) or (source and
+              (not re.fullmatch(r"[0-9a-f]{40}",source) or source!=e.get("GITHUB_SHA")
+               or not re.fullmatch(r"[1-9][0-9]*",comment))):
+              raise SystemExit("Owner request source or comment identity changed")
           routes=sum(bool(e[k]) for k in ("RESUME","RESUME_PUBLICATION","RETIRE","DIAGNOSE"))
           explicit=e["REVIEW_DECISION"]!="automatic" or bool(e["REVIEW_RUN_ID"] or e["REVIEW_REASON"]) or e["REVIEW_ATTEMPT"] not in ("","1")
           if routes>1 or (routes and (explicit or e["REVIEW_JSON"])) or (explicit and e["REVIEW_JSON"]):
@@ -664,7 +682,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           INTENT: ${{ inputs.diagnose_intent }}
-        run: python3 scripts/release_diagnostics.py --intent "$INTENT" --observe --output "$RUNNER_TEMP/intent-diagnostics.json"
+          OBSERVE_CONTROLS: ${{ inputs.request_comment_id != '' }}
+        run: |
+          set -eu
+          args=()
+          if [ "$OBSERVE_CONTROLS" = true ]; then args+=(--observe-controls); fi
+          python3 scripts/release_diagnostics.py --intent "$INTENT" --observe "${args[@]}" --output "$RUNNER_TEMP/intent-diagnostics.json"
       - uses: actions/upload-artifact@v4
         with:
           name: release-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
