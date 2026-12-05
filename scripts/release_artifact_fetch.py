@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
 import json
+import http.client
 import os
 from pathlib import Path
 import re
@@ -22,7 +23,8 @@ import zipfile
 
 import release_candidate as candidate
 import release_version_plan as policy
-from release_plan import API, NoRedirect, load_json
+from release_plan import API, NoRedirect, load_json, counted_pages, read_response, quality_inventory
+from release_repository import PRODUCTION, Repository
 
 
 def positive_id(value):
@@ -31,18 +33,28 @@ def positive_id(value):
 
 
 class Actions:
-    def __init__(self, token):
+    def __init__(self, token, *, repository=PRODUCTION):
+        policy.require(isinstance(repository,Repository) and repository in (PRODUCTION,Repository("vanishs/boxweave-release-lab",1482746081,True)),
+                       "explicit Actions read repository required")
+        self.repository=repository
         policy.require(isinstance(token, str) and token and not any(c.isspace() for c in token),
                        "missing Actions read credential")
         self._token = token
         self._opener = urllib.request.build_opener(NoRedirect)
 
     def request(self, path):
+        # Only bounded numeric pages on the existing allowlisted list endpoints.
+        base = path.split("&page=", 1)[0]
+        if base != path:
+            policy.require(base.endswith("per_page=100") and re.fullmatch(r"[1-9][0-9]?|100", path[len(base)+6:]),
+                           "invalid Actions page")
         policy.require(re.fullmatch(
-            r"actions/(?:runs/[1-9][0-9]*(?:/attempts/[1-9][0-9]*(?:/jobs(?:\?per_page=100)?)?|/artifacts(?:\?per_page=100)?)?"
+            r"actions/(?:runs/[1-9][0-9]*(?:/attempts/[1-9][0-9]*(?:/jobs(?:\?per_page=100)?)?|/artifacts(?:\?per_page=100)?|/approvals|/pending_deployments)?"
             r"|workflows/[1-9][0-9]*/runs\?event=push&head_sha=[a-f0-9]{40}&per_page=100"
-            r"|artifacts/[1-9][0-9]*(?:/zip)?)|commits/[a-f0-9]{40}/check-runs\?filter=all&per_page=100", path), "unsupported Actions read endpoint")
-        return urllib.request.Request(API + path, headers={
+            r"|artifacts/[1-9][0-9]*(?:/zip)?)|commits/[a-f0-9]{40}/(?:check-runs\?filter=all&per_page=100|check-suites\?per_page=100)"
+            r"|check-suites/[1-9][0-9]*/check-runs\?check_name=quality-gate&filter=all&per_page=100|environments/boxweave-release-publication|environments/boxweave-release-preparation|environments/pr225-native-approval-probe", base), "unsupported Actions read endpoint")
+        policy.require(not base.endswith("/pr225-native-approval-probe") or self.repository==Repository("vanishs/boxweave-release-lab",1482746081,True),"isolated probe environment requires exact lab identity")
+        return urllib.request.Request(self.repository.api + path, headers={
             "Authorization": "Bearer " + self._token,
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
@@ -50,13 +62,10 @@ class Actions:
         })
 
     def get(self, path):
-        try:
-            with self._opener.open(self.request(path), timeout=45) as response:
-                raw = response.read(16 * 1024 * 1024 + 1)
-            policy.require(len(raw) <= 16 * 1024 * 1024, "oversized Actions response")
-            return load_json(raw)
-        except (urllib.error.URLError, OSError):
-            raise RuntimeError("Actions metadata read failed") from None
+        request = self.request(path)
+        raw = read_response(lambda: self._opener.open(request, timeout=45),
+                            16 * 1024 * 1024, "Actions metadata")
+        return load_json(raw)
 
     def archive(self, artifact_id, target):
         req = self.request("actions/artifacts/" + positive_id(artifact_id) + "/zip")
@@ -83,7 +92,7 @@ class Actions:
                     remaining -= len(block)
                     policy.require(remaining >= 0, "artifact exceeds size limit")
                     out.write(block)
-        except (urllib.error.URLError, OSError):
+        except (urllib.error.URLError, OSError, http.client.IncompleteRead, http.client.RemoteDisconnected):
             raise RuntimeError("original artifact download failed") from None
 
 
@@ -94,9 +103,24 @@ def rows(payload, key):
     return values
 
 
+def inventory(api, path, key):
+    """Read complete counted Actions inventory, never silently truncate."""
+    policy.require(path.endswith("?per_page=100") or path.endswith("&per_page=100"),
+                   "invalid Actions inventory endpoint")
+    return counted_pages(lambda page: api.get(path if page == 1 else path + "&page=" + str(page)),
+                         key)
+
+
+def quality_checks(api, source):
+    def read(path, collection, **query):
+        query = urllib.parse.urlencode({**query, "per_page": 100})
+        return inventory(api, path + "?" + query, collection)
+    return quality_inventory(read, source)
+
+
 def rc_run(api, source, tag):
-    runs = rows(api.get("actions/workflows/417231961/runs?event=push&head_sha="
-                        + source + "&per_page=100"), "workflow_runs")
+    runs = inventory(api, "actions/workflows/417231961/runs?event=push&head_sha="
+                        + source + "&per_page=100", "workflow_runs")
     matches = [run for run in runs if run.get("head_sha") == source
                and run.get("head_branch") == "release/" + tag
                and run.get("event") == "push" and run.get("workflow_id") == 417231961
@@ -117,13 +141,13 @@ def original_rc(api, source, tag, run_id=None, seconds=1500):
             # original build requires reviewed recovery, not another candidate.
             policy.require(run.get("run_attempt") == 1, "original candidate attempt changed; reconcile")
             prefix = "actions/runs/" + positive_id(run["id"])
-            jobs = rows(api.get(prefix + "/attempts/1/jobs?per_page=100"), "jobs")
+            jobs = inventory(api, prefix + "/attempts/1/jobs?per_page=100", "jobs")
             selected = [j for j in jobs if j.get("name") == "v1-exact-source-two-arch-manifest"]
             policy.require(len(selected) <= 1, "ambiguous candidate producer job")
             if selected and selected[0].get("status") == "completed":
                 job = selected[0]
                 policy.require(job.get("conclusion") == "success", "original candidate producer failed")
-                arts = rows(api.get(prefix + "/artifacts?per_page=100"), "artifacts")
+                arts = inventory(api, prefix + "/artifacts?per_page=100", "artifacts")
                 matches = [a for a in arts if a.get("name") == "v1-release-candidate-manifest"]
                 policy.require(len(matches) <= 1, "ambiguous original candidate artifact")
                 if matches:
@@ -181,11 +205,11 @@ def prepared_metadata(api,claim,arch=None):
     base = "actions/runs/"+positive_id(claim["run_id"])
     prefix = base+"/attempts/"+positive_id(claim["attempt"])
     run = api.get(prefix)
-    jobs = rows(api.get(prefix+"/jobs?per_page=100"),"jobs")
+    jobs = inventory(api, prefix+"/jobs?per_page=100", "jobs")
     name = "prepared-candidate-package" if arch is None else "prepared-candidate-build-"+arch
     selected=[j for j in jobs if j.get("name")==name]
     policy.require(len(selected)==1,"missing or ambiguous original prepared producer")
-    artifacts=rows(api.get(base+"/artifacts?per_page=100"),"artifacts")
+    artifacts=inventory(api, base+"/artifacts?per_page=100", "artifacts")
     matches=[a for a in artifacts if a.get("name")==artifact_name(claim,arch)]
     policy.require(len(matches)==1,"missing or ambiguous reserved artifact; reconcile original build")
     meta=api.get("actions/artifacts/"+positive_id(matches[0]["id"]))

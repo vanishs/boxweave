@@ -6,12 +6,14 @@ Do not follow redirects, retry writes or interpret an ambiguous error as absence
 from __future__ import annotations
 
 import hashlib
+import http.client
 import re
 import urllib.error
 import urllib.parse
 import urllib.request
 
-from release_plan import MAX_RESPONSE, NoRedirect, load_json
+from release_plan import (MAX_RESPONSE, NoRedirect, load_json, read_response, PlannerReadFailure,
+                          array_pages, counted_pages, matching_refs)
 import release_version_plan as policy
 from release_repository import PRODUCTION, Repository
 
@@ -20,14 +22,16 @@ KEY = r"[0-9a-f]{64}"
 REF = r"release-intent/(?:" + KEY + r")"
 READ = re.compile(r"(?:branches/v1|git/commits/" + SHA + r"|git/trees/" + SHA
                   + r"|git/blobs/" + SHA + r"|git/matching-refs/heads/" + REF + r"|git/ref/heads/(?:release-intent-journal|" + REF
-                  + r")|pulls(?:/[1-9][0-9]*)?|commits/" + SHA + r"/check-runs|compare/" + SHA + r"\.\.\." + SHA + r")")
+                  + r")|pulls(?:/[1-9][0-9]*)?|commits/" + SHA + r"/(?:check-runs|check-suites)|check-suites/[1-9][0-9]*/check-runs|compare/" + SHA + r"\.\.\." + SHA + r")")
 POST = {"git/blobs", "git/trees", "git/commits", "git/refs", "pulls"}
 PUT = re.compile(r"pulls/[1-9][0-9]*/merge")
 
 
 class RequestFailed(RuntimeError):
-    def __init__(self, method, status):
+    def __init__(self, method, status, *, rate_limited=False):
+        self.rate_limited=rate_limited
         self.status = status
+        self.method = method
         super().__init__(f"GitHub {method} failed (HTTP {status})")
 
 
@@ -60,6 +64,12 @@ class Transport:
                    "Content-Type": "application/json", "User-Agent": "boxweave-release-preparation",
                    "Authorization": "Bearer " + self._token}
         request = urllib.request.Request(url, data=raw, headers=headers, method=method)
+        if method == "GET":
+            try:
+                return load_json(read_response(lambda: self._opener.open(request, timeout=30),
+                                               MAX_RESPONSE, "release preparation metadata"))
+            except PlannerReadFailure as exc:
+                raise RequestFailed(method, exc.status,rate_limited=exc.rate_limited) from None
         try:
             with self._opener.open(request, timeout=30) as response:
                 body = response.read(MAX_RESPONSE + 1)
@@ -68,7 +78,7 @@ class Transport:
         except urllib.error.HTTPError as exc:
             # Do not propagate response bodies, URL query or credentials.
             raise RequestFailed(method, exc.code) from None
-        except (urllib.error.URLError, TimeoutError, OSError):
+        except (urllib.error.URLError, TimeoutError, OSError, http.client.IncompleteRead, http.client.RemoteDisconnected):
             raise RuntimeError(f"GitHub {method} transport outcome unverified") from None
 
     def get(self, path):
@@ -116,18 +126,12 @@ class Transport:
                        "scoped installation Contents write proof unavailable")
 
     def pages(self, path, collection=None, **query):
-        result = []
-        for page in range(1, 101):
-            response = self._request("GET", path, query={**query, "per_page": 100, "page": page})
-            part = response.get(collection) if collection and isinstance(response, dict) else response
-            policy.require(isinstance(part, list) and len(part) <= 100, "invalid paginated response")
-            result.extend(part)
-            if len(part) < 100:
-                if collection:
-                    policy.require(type(response.get("total_count")) is int
-                                   and response["total_count"] == len(result), "incomplete check inventory")
-                return result
-        raise ValueError("pagination incomplete")
+        if path.startswith("git/matching-refs/"):
+            policy.require(not collection and not query, "invalid matching refs query")
+            return matching_refs(self._request("GET", path))
+        def read(page):
+            return self._request("GET", path, query={**query, "per_page": 100, "page": page})
+        return counted_pages(read, collection) if collection else array_pages(read)
 
     def post(self, path, data):
         if path == "git/refs":

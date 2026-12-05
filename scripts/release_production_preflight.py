@@ -22,7 +22,7 @@ def inspect(env, transport):
                    and env.get("GITHUB_REF_PROTECTED") == "true"
                    and env.get("GITHUB_EVENT_NAME") == "workflow_dispatch",
                    "preflight requires protected production v1 dispatch")
-    policy.require(env.get("BOXWEAVE_RELEASE_ROUTE") in ("", "legacy", "paused")
+    policy.require(env.get("BOXWEAVE_RELEASE_ROUTE") in ("", "paused")
                    and all(env.get("BOXWEAVE_RELEASE_" + x.upper() + "_ENABLED") == "false"
                            for x in STAGES), "preflight requires disabled writer stages")
     api = GithubIntentAPI(transport)

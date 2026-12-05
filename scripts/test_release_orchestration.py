@@ -2,6 +2,9 @@
 from pathlib import Path
 import unittest
 import re
+import os
+import subprocess
+import textwrap
 
 
 class PreparationWorkflowTests(unittest.TestCase):
@@ -51,10 +54,21 @@ class PreparationWorkflowTests(unittest.TestCase):
         self.assertIn("release_seal_journal.py",binding)
         self.assertIn("BW_CANDIDATE_SEAL_SHA256",native)
         self.assertIn("BOXWEAVE_RELEASE_PUBLICATION_ENABLED == 'true'",publication)
-        self.assertIn("environment: boxweave-release-publication",publication)
+        self.assertIn("name: ${{ needs.publication-review.outputs.publication_environment }}",publication)
+        self.assertIn("publication_environment == 'boxweave-release-publication'",publication)
+        self.assertIn("publication_environment == 'boxweave-release-preparation'",publication)
+        self.assertIn("BW_PUBLICATION_ENVIRONMENT",publication)
         self.assertIn("release_publish_prepared.py",publication)
         self.assertIn("inputs.resume_publication",publication)
-        self.assertIn("BOXWEAVE_RELEASE_APPROVAL_JSON",publication)
+        self.assertNotIn("BOXWEAVE_RELEASE_APPROVAL_JSON",text)
+        self.assertNotIn("BOXWEAVE_RELEASE_APPROVAL_MODE",text)
+        self.assertIn("needs.publication-review.result == 'success'",publication)
+        self.assertNotIn("needs.publication-review.result == 'skipped'",publication)
+        review=downstream.split("\n  publication-review:\n",1)[1].split("\n  publish-prepared:\n",1)[0]
+        self.assertNotIn("secrets.",review)
+        self.assertNotIn(": write",review)
+        self.assertIn("release_native_approval.py",review)
+        self.assertIn("Retain immutable publication review packet",review)
         self.assertNotIn("go build",publication)
         _, closeout = publication.split("\n  closeout:\n",1)
         self.assertIn("BOXWEAVE_RELEASE_CLOSEOUT_ENABLED == 'true'",closeout)
@@ -64,6 +78,8 @@ class PreparationWorkflowTests(unittest.TestCase):
         self.assertNotIn("release_publish_prepared.py",closeout)
         self.assertNotIn("overwrite: true",downstream)
         self.assertIn("inputs.review_json", capture)
+        self.assertIn("needs: validate-inputs",capture)
+        self.assertIn("needs.validate-inputs.result == 'success'",publication)
 
     def test_diagnose_retire_and_publication_routes_exclusive(self):
         root=Path(__file__).resolve().parent.parent
@@ -84,6 +100,38 @@ class PreparationWorkflowTests(unittest.TestCase):
         self.assertNotIn(": write",diagnose)
         self.assertIn("BOXWEAVE_RELEASE_RETIREMENT_JSON",retire)
         self.assertIn("release_diagnostics.py",diagnose)
+
+    def test_dispatch_input_validation_executes(self):
+        root=Path(__file__).resolve().parent.parent
+        workflow=(root/".github/workflows/v1-release-orchestration.yml").read_text()
+        validator=workflow.split("\n  validate-inputs:\n",1)[1].split("\n  capture:\n",1)[0]
+        script=textwrap.dedent(validator.split("        run: |\n",1)[1])
+        default={"RESUME":"","RESUME_PUBLICATION":"","RETIRE":"","DIAGNOSE":"",
+                 "REVIEW_DECISION":"automatic","REVIEW_RUN_ID":"","REVIEW_ATTEMPT":"1",
+                 "REVIEW_REASON":"","REVIEW_JSON":""}
+        for values,ok in (({},True),({"RESUME_PUBLICATION":"x"},True),({"DIAGNOSE":"x"},True),
+                          ({"RETIRE":"x"},True),({"RESUME":"x"},True),
+                          ({"RESUME":"x","RESUME_PUBLICATION":"x"},False),
+                          ({"RESUME_PUBLICATION":"x","REVIEW_DECISION":"patch"},False),
+                          ({"DIAGNOSE":"x","REVIEW_JSON":"{}"},False),
+                          ({"REVIEW_DECISION":"patch","REVIEW_JSON":"{}"},False),
+                          ({"REVIEW_DECISION":"patch","REVIEW_RUN_ID":"42","REVIEW_REASON":"reviewed"},True)):
+            with self.subTest(values=values):
+                result=subprocess.run(["bash","-c",script],env={**os.environ,**default,**values},capture_output=True)
+                self.assertEqual(result.returncode==0,ok)
+        source="a"*40
+        for values,ok in (({"REQUEST_SOURCE":source,"REQUEST_COMMENT":"12","GITHUB_SHA":source},True),
+                          ({"REQUEST_SOURCE":source,"REQUEST_COMMENT":"12","GITHUB_SHA":"b"*40},False),
+                          ({"REQUEST_SOURCE":source,"REQUEST_COMMENT":"","GITHUB_SHA":source},False),
+                          ({"REQUEST_SOURCE":"","REQUEST_COMMENT":"12"},False),
+                          ({"REQUEST_SOURCE":source,"REQUEST_COMMENT":"arbitrary","GITHUB_SHA":source},False)):
+            with self.subTest(values=values):
+                result=subprocess.run(["bash","-c",script],env={**os.environ,**default,**values},capture_output=True)
+                self.assertEqual(result.returncode==0,ok)
+        for job in ("capture","retire-intent","diagnose-intent"):
+            # The actual job header is examined before the step list.
+            section=workflow.split("\n  "+job+":\n",1)[1].split("\n    steps:",1)[0]
+            self.assertIn("needs: validate-inputs",section)
 
     def test_native_lane_and_env_parity(self):
         root=Path(__file__).resolve().parent.parent

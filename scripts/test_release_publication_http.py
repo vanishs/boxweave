@@ -78,6 +78,23 @@ class HttpTests(unittest.TestCase):
         for call in self.http.opener.open.call_args_list:
             self.assertIsNone(call.args[0].get_header("Authorization"))
 
+    def test_transient_read_retries_and_writes_remain_single_attempt(self):
+        for failure in (urllib.error.HTTPError("https://api.github.com",503,"unavailable",{},None),
+                        TimeoutError("fixture")):
+            self.http.opener.reset_mock()
+            self.http.opener.open.side_effect=[failure,response({"id":42})]
+            with patch.object(h.time,"sleep") as wait:
+                self.assertEqual(self.http.json("releases/latest"),{"id":42})
+                wait.assert_called_once_with(1)
+            self.assertEqual(self.http.opener.open.call_count,2)
+        self.http.opener.reset_mock()
+        self.http.opener.open.side_effect=TimeoutError("fixture")
+        with patch.object(h.time,"sleep") as wait:
+            with self.assertRaises(RuntimeError):
+                self.http.json("releases","POST",{})
+            wait.assert_not_called()
+        self.http.opener.open.assert_called_once()
+
     def test_long_limit_and_mutation_are_not_retried(self):
         for method,delay in (("GET","3600"),("POST","1")):
             self.http.opener.reset_mock()
@@ -128,6 +145,16 @@ class PublisherTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"Latest readback"):
             self.p.latest_id()
 
+    def test_public_release_not_visible_is_not_a_write_or_permission_retry(self):
+        self.api.json.side_effect=h.HttpFailure("GET",404)
+        self.assertIsNone(self.p.public_release("v1.0.1"))
+        self.api.json.assert_called_once_with("releases/tags/v1.0.1",public=True)
+        self.api.json.reset_mock()
+        self.api.json.side_effect=h.HttpFailure("GET",403)
+        with self.assertRaises(h.HttpFailure):
+            self.p.public_release("v1.0.1")
+        self.api.json.assert_called_once_with("releases/tags/v1.0.1",public=True)
+
     def test_create_draft_channel_and_payload(self):
         self.p.protected_head=Mock(return_value=self.source)
         self.p.read_tag=Mock(return_value=self.source)
@@ -141,6 +168,8 @@ class PublisherTests(unittest.TestCase):
             self.p.create_draft("v1.0.0-rc.1",self.source,"notes",False)
 
     def test_delete_only_empty_starter(self):
+        self.p.bind({"source":self.source},42)
+        self.p.protected_head=Mock(return_value=self.source)
         self.p._draft=Mock(return_value={"release.json":{"id":33,"state":"uploaded","size":1}})
         with self.assertRaisesRegex(ValueError,"not an exact empty starter"):
             self.p.delete_starter(42,33)
@@ -150,7 +179,8 @@ class PublisherTests(unittest.TestCase):
         self.api.json.assert_called_once_with("releases/assets/33","DELETE")
 
     def test_publish_only_draft_visibility_and_latest(self):
-        self.p.bind({"prerelease":False,"files":{"x":{"size":1,"sha256":c.sha(b"x")}}},42)
+        self.p.protected_head=Mock(return_value=self.source)
+        self.p.bind({"source":self.source,"prerelease":False,"files":{"x":{"size":1,"sha256":c.sha(b"x")}}},42)
         inv={"x":{"id":1,"state":"uploaded","size":1}}
         self.p._draft=Mock(return_value=inv)
         self.p.asset_bytes=Mock(return_value=b"x")
@@ -187,17 +217,8 @@ class EntryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 entry.context({**env,key:"false"})
 
-    def test_review_not_self_certified_by_dispatch(self):
-        self.assertIsNone(entry.approval_from_env({"review_json":"{}"}))
-        a={"intent_id":"a"*64,"plan_sha256":"b"*64,"acceptance_sha256":"c"*64,
-           "additional_gates_verified":True,"evidence":["https://github.com/vanishs/boxweave/actions/runs/42"],
-           "approved_by":"fixture","acceptance_run_id":42,"acceptance_attempt":1,
-           "acceptance_dispatch_source":"d"*40}
-        self.assertEqual(entry.approval_from_env({"BOXWEAVE_RELEASE_APPROVAL_JSON":json.dumps(a)}),a)
-        for bad in ({**a,"additional_gates_verified":False},{**a,"evidence":["https://foreign.invalid"]},
-                    {**a,"acceptance_run_id":0}):
-            with self.assertRaises(ValueError):
-                entry.approval_from_env({"BOXWEAVE_RELEASE_APPROVAL_JSON":json.dumps(bad)})
+    def test_legacy_environment_json_entrypoint_retired(self):
+        self.assertFalse(hasattr(entry,"approval_from_env"))
 
     def test_exact_report_requires_original_crosswalk_before_archive(self):
         actions=Mock()

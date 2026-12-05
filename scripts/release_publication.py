@@ -7,6 +7,7 @@ product gates. A candidate core report alone never authorizes publication.
 from __future__ import annotations
 
 import copy
+import time
 
 import release_acceptance as acceptance
 import release_candidate as candidate
@@ -16,6 +17,34 @@ import release_version_plan as policy
 from release_repository import PRODUCTION, require_plan
 
 STAGES=("TAG_PENDING","DRAFT_PENDING","UPLOAD_PENDING","VISIBILITY_PENDING","PUBLISHED")
+
+
+class ObservationPending(ValueError):
+    """A known post-effect observation is not yet established; no write retry."""
+
+
+class LatestDisagreement(ValueError):
+    def __init__(self, authenticated, public):
+        super().__init__("Latest readback disagreement")
+        self.ids = (authenticated, public)
+
+
+def observe(read):
+    """Retry only explicit pending readback, never conflicts or mutations."""
+    for delay in (1, 2, 4, 8, None):
+        try:
+            return read()
+        except ObservationPending:
+            if delay is None:
+                raise
+            print("RELEASE_READBACK_WAIT","seconds="+str(delay),flush=True)
+            time.sleep(delay)
+
+
+def observed(value, message):
+    if value is None:
+        raise ObservationPending(message)
+    return value
 
 
 def checked_report(row, report):
@@ -83,7 +112,7 @@ def validate_capsule(row):
     return value
 
 
-def begin(store, api, row, report, pull_requests, approval, directory, root):
+def begin(store, api, row, report, pull_requests, approval, directory, root, *, guard=None):
     """Reserve publication identity before the first tag mutation."""
     intents.validate_intent(row)
     policy.require(store.get(row["intent_id"])==row,"stale publication record")
@@ -98,13 +127,17 @@ def begin(store, api, row, report, pull_requests, approval, directory, root):
                    "publication source checkout mismatch")
     policy.require(candidate.asset_identity(directory,a["tag"],a["source"],root)==a,
                    "local accepted assets differ")
-    policy.require(api.protected_head()==a["source"],"protected v1 advanced")
+    if guard is None:
+        policy.require(api.protected_head()==a["source"],"protected v1 advanced")
+    else:
+        guard.check(a["source"])
     policy.require(api.find_release(a["tag"]) is None and api.read_tag(a["tag"]) is None,
                    "foreign pre-existing tag or release; do not adopt")
     value=capsule(row,report,pull_requests,approval,api.latest_id())
+    facts=guard.facts(row,approval) if guard is not None else {}
     return intents.transition(store,row,"PUBLISHING",publication=value,
                               publication_sha256=policy.fingerprint(value),
-                              publication_stage="TAG_PENDING")
+                              publication_stage="TAG_PENDING",**facts)
 
 
 def inventory(release, value, *, draft, tag_source, known_id=None):
@@ -149,23 +182,48 @@ def verify_assets(api, inv, value, *, public=False, allow_starter=False):
     return starters
 
 
+def verify_latest(api, row, value):
+    if row["state"]=="PUBLISHED":
+        return
+    expected=value["previous_latest_id"] if value["prerelease"] else row["release_id"]
+    old=value["previous_latest_id"]
+    def check():
+        try:
+            actual=api.latest_id()
+        except LatestDisagreement as exc:
+            if old!=expected and set(exc.ids)=={old,expected}:
+                raise ObservationPending("Latest policy readback pending") from None
+            raise
+        if actual==old and old!=expected:
+            raise ObservationPending("Latest policy readback pending")
+        policy.require(actual==expected,"Latest policy readback mismatch")
+    observe(check)
+
+
 def readback(api, row, value, release):
     """Independent public readback; no current-head or local artifact dependency."""
     rid=row.get("release_id")
     policy.require(candidate.positive(rid) and release["id"]==rid,"unbound public release")
-    policy.require(api.read_tag(value["tag"])==value["source"],"tag/source mismatch")
     auth=inventory(release,value,draft=False,known_id=rid,tag_source=api.read_tag(value["tag"]))
     policy.require(set(auth)==set(value["files"]),"incomplete published inventory")
+    def public_inventory():
+        public=observed(api.public_release(value["tag"]),"public release readback pending")
+        ref=observed(api.public_tag(value["tag"]),"public tag readback pending")
+        # The exact bound draft can briefly remain in a cached observation.
+        if public.get("draft") is True:
+            inventory(public,value,draft=True,known_id=rid,tag_source=ref)
+            raise ObservationPending("public release readback pending")
+        pub=inventory(public,value,draft=False,known_id=rid,tag_source=ref)
+        policy.require(set(pub)==set(auth) and all(pub[k]["id"]==auth[k]["id"] for k in auth),
+                       "independent public inventory differs")
+        return pub
+    pub=observe(public_inventory)
+    verify_latest(api,row,value)
     verify_assets(api,auth,value)
-    public=api.public_release(value["tag"])
-    pub=inventory(public,value,draft=False,known_id=rid,tag_source=api.public_tag(value["tag"]))
-    policy.require(set(pub)==set(auth) and all(pub[k]["id"]==auth[k]["id"] for k in auth),
-                   "independent public inventory differs")
-    policy.require(api.public_tag(value["tag"])==value["source"],"public tag/source mismatch")
     verify_assets(api,pub,value,public=True)
-    if row["state"]!="PUBLISHED":
-        expected=value["previous_latest_id"] if value["prerelease"] else rid
-        policy.require(api.latest_id()==expected,"Latest policy readback mismatch")
+    # Byte verification cannot substitute for final independent identity.
+    policy.require(api.public_tag(value["tag"])==value["source"],"public tag/source mismatch")
+    verify_latest(api,row,value)
     return {"publication":"PUBLISHED_EXACT_READBACK","release_id":rid,
             "source":value["source"],"tag":value["tag"],"seal_sha256":value["seal_sha256"],
             "original_artifact_id":value["original_artifact_id"],
@@ -177,10 +235,16 @@ def reconcile(store, api, row):
     """Read-only remote reconciliation (journal receipt only); never publish."""
     value=validate_capsule(row)
     policy.require(store.get(row["intent_id"])==row,"stale publication record")
-    release=api.find_release(value["tag"])
-    policy.require(release is not None and release.get("draft") is False,"public result not established")
     policy.require(row["publication_stage"] in ("VISIBILITY_PENDING","PUBLISHED"),
                    "public release appeared before visibility intent")
+    def visible():
+        release=observed(api.find_release(value["tag"]),"release visibility readback pending")
+        if release.get("draft") is True:
+            inventory(release,value,draft=True,known_id=row["release_id"],tag_source=api.read_tag(value["tag"]))
+            raise ObservationPending("release visibility readback pending")
+        policy.require(release.get("draft") is False,"public result not established")
+        return release
+    release=observe(visible)
     receipt=readback(api,row,value,release)
     if row["state"]=="PUBLISHED":
         policy.require(row["publication_receipt"]==receipt,"published receipt changed")
@@ -188,7 +252,7 @@ def reconcile(store, api, row):
     return intents.transition(store,row,"PUBLISHED",publication_stage="PUBLISHED",publication_receipt=receipt)
 
 
-def advance(store, api, row, directory, root, approval):
+def advance(store, api, row, directory, root, approval, *, guard=None):
     """One stage/effect per call; observe original identity before retry.
 
     The adapter must serialize writers and establish authoritative absence.
@@ -204,7 +268,12 @@ def advance(store, api, row, directory, root, approval):
     policy.require(row["state"]=="PUBLISHING" and stage!="PUBLISHED","published result no longer available")
     api.require_authorized(approval)
     policy.require(policy.fingerprint(approval)==value["approval_sha256"],"publication approval changed")
-    policy.require(api.protected_head()==source,"protected v1 advanced; no new publication effects")
+    if guard is None:
+        policy.require(api.protected_head()==source,"protected v1 advanced; no new publication effects")
+    else:
+        guard.bind(store,row)
+        guard.check(source)
+        guard.require_record(row)
     policy.require(policy.git(root,"rev-parse","HEAD").decode().strip()==source,
                    "publication source checkout mismatch")
     actual=candidate.asset_identity(directory,tag,source,root)
@@ -214,15 +283,17 @@ def advance(store, api, row, directory, root, approval):
     if stage=="TAG_PENDING":
         policy.require(release is None,"unexpected release before draft intent")
         if ref is None:
+            if guard is not None: guard.before_effect(source)
             api.create_tag(tag,source)
-            ref=api.read_tag(tag)
+            ref=observe(lambda: observed(api.read_tag(tag),"tag creation readback pending"))
         policy.require(ref==source,"tag/source mismatch")
         return intents.transition(store,row,"PUBLISHING",publication_stage="DRAFT_PENDING")
     policy.require(ref==source,"tag/source mismatch")
     if stage=="DRAFT_PENDING":
         if release is None:
+            if guard is not None: guard.before_effect(source)
             api.create_draft(tag,source,value["notes"],value["prerelease"])
-            release=api.find_release(tag)
+            release=observe(lambda: observed(api.find_release(tag),"draft creation readback pending"))
         inv=inventory(release,value,draft=True,tag_source=api.read_tag(tag))
         policy.require(not inv,"unexpected assets before upload intent")
         return intents.transition(store,row,"PUBLISHING",publication_stage="UPLOAD_PENDING",
@@ -232,22 +303,34 @@ def advance(store, api, row, directory, root, approval):
     if stage=="UPLOAD_PENDING":
         if starters:
             name=sorted(starters)[0]
+            if guard is not None: guard.before_effect(source)
+            starters_before=inv[name]
             api.delete_starter(row["release_id"],inv[name]["id"])
-            observed=inventory(api.find_release(tag),value,draft=True,known_id=row["release_id"],tag_source=api.read_tag(tag))
-            policy.require(name not in observed,"starter deletion not verified")
+            def deleted():
+                inv=inventory(api.find_release(tag),value,draft=True,known_id=row["release_id"],tag_source=api.read_tag(tag))
+                if name in inv:
+                    policy.require(inv[name]==starters_before,"starter deletion identity changed")
+                    raise ObservationPending("starter deletion readback pending")
+            observe(deleted)
             return row
         missing=sorted(set(value["files"])-set(inv))
         if missing:
             name=missing[0]
+            if guard is not None: guard.before_effect(source)
             api.upload(row["release_id"],directory/name)
-            observed=inventory(api.find_release(tag),value,draft=True,known_id=row["release_id"],tag_source=api.read_tag(tag))
-            policy.require(name in observed,"upload not verified")
-            verify_assets(api,{name:observed[name]},value)
+            def uploaded():
+                inv=inventory(api.find_release(tag),value,draft=True,known_id=row["release_id"],tag_source=api.read_tag(tag))
+                if name not in inv:
+                    raise ObservationPending("asset upload readback pending")
+                return inv[name]
+            verify_assets(api,{name:observe(uploaded)},value)
             return row
         return intents.transition(store,row,"PUBLISHING",publication_stage="VISIBILITY_PENDING")
     policy.require(stage=="VISIBILITY_PENDING" and set(inv)==set(value["files"]),"incomplete final draft")
     # Revalidate the head immediately before the visibility transition.
-    policy.require(api.protected_head()==source and api.read_tag(tag)==source
+    if guard is not None:
+        guard.before_effect(source)
+    policy.require((guard is not None or api.protected_head()==source) and api.read_tag(tag)==source
                    and api.latest_id()==value["previous_latest_id"],
                    "protected source or tag changed before visibility")
     api.publish_draft(row["release_id"],make_latest=not value["prerelease"])

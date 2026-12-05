@@ -100,7 +100,15 @@ def main():
                       f"Acceptance SHA-256: `{result['acceptance_sha256']}`\n\n"
                       f"Metadata: {result['closeout_stage']}; selector: {result['stable_selector']}\n\n"
                       "No target host deployment or readiness claim.\n")
-    if closeout.pending(row):
+    from release_status import write_summary
+    pending=closeout.pending(row)
+    write_summary({"status":"PUBLISHED_METADATA_PENDING" if pending else "PUBLISHED_METADATA_COMPLETE",
+                   "reason":"Public release readback is recorded; metadata is not complete." if pending else "Public release and normal metadata closeout are recorded.",
+                   "intent_id":key,"tag":result["tag"],"source":result["source"],"release_id":result["release_id"],
+                   "closeout_stage":result["closeout_stage"],"metadata_pr":result["metadata_pr"],
+                   "acceptance_run_id":result["acceptance_run_id"],
+                   "next_action":"Resume original publication for metadata-only recovery." if pending else "No additional publication action required."})
+    if pending:
         raise SystemExit("PUBLISHED_METADATA_PENDING: resume original intent "+key)
     print("PUBLISHED_METADATA_COMPLETE",row["plan"]["tag"],key)
 
@@ -109,4 +117,5 @@ if __name__=="__main__":
     try:
         main()
     except (ValueError,KeyError,TypeError,OSError,RuntimeError) as exc:
-        raise SystemExit("PUBLISHED_METADATA_NOT_CONFIRMED: "+(str(exc)[:240] if isinstance(exc,ValueError) else type(exc).__name__)) from None
+        from release_status import emit_failure
+        raise SystemExit("PUBLISHED_METADATA_NOT_CONFIRMED: "+emit_failure(exc,"closeout")) from None

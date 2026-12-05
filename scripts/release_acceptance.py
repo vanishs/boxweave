@@ -125,7 +125,7 @@ def main():
         verify(seal,os.environ["BW_CANDIDATE_SEAL_SHA256"])
         crosswalk=native.collect(api,claim,seal,int(os.environ["GITHUB_RUN_ID"]),
                                  int(os.environ["GITHUB_RUN_ATTEMPT"]),os.environ["GITHUB_SHA"])
-        checks=fetch.rows(api.get("commits/"+claim["source"]+"/check-runs?filter=all&per_page=100"),"check_runs")
+        checks=fetch.quality_checks(api,claim["source"])
         result=report(claim,seal,crosswalk,quality_check(checks,claim["source"]))
     Github(token).require_protected_head(claim["source"])
     with a.output.open("x",encoding="utf-8") as out:

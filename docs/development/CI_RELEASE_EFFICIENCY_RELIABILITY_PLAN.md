@@ -1,6 +1,6 @@
 # CI and release efficiency/reliability — research and implementation plan
 
-Status: P0 research in progress, 2026-12-04 Pacific. Historical source anchor: 1f85fc3dccb7eac9272be52b0529d0d7625045c1. Current P0 audit anchor: f45a0c30728ca175afd87c029a356112efd0b462. See the latest P0 increment below for superseding live-route observations.
+Status: P0 bounded research complete, 2026-12-04 Pacific. Historical source anchor: 1f85fc3dccb7eac9272be52b0529d0d7625045c1. Current P0 audit anchor: f45a0c30728ca175afd87c029a356112efd0b462. See the latest P0 increment below for superseding live-route observations.
 Scope: CI/CD execution efficiency, evidence reuse, reliability and diagnostics, not product features or release authorization redesign. Preserve exact accepted release transactions; the original Stable recovery has since completed according to the current recovery record. Recheck current release state before integrating. This planning PR does not authorize publication, change required checks, modify workflows, or introduce additional mandatory process gates.
 
 ## Observed baseline
@@ -205,3 +205,100 @@ Additional mandatory release N2 lanes not mapped to these 72 markers (from UNMAP
 ### Next P0 boundary
 
 Complete job inventories, sampled runner execution and scheduling delay, size metadata, live ruleset, exact #232 source/merge tree, unique source assertions, full marker/producer index, one failed/resumed cohort and key input invalidation boundaries are now documented. Still open: exact measured HTTP call/transfer counts (requires safe instrumentation or existing detailed logs), complete per-lane fixture dependency closure and additional complete failed/rerun/latest merged/RC timing cohorts, including true review/admission delays versus execution. Do not mark P0 PASS solely on static source estimates. Use a bounded read-only or isolated measurement fixture; no production dispatch. Prefer one coherent implementation batch after P0, then normal topic-branch merge of current protected v1 and exact checks. P1/P3 strong evidence remains; P4 has the largest aggregate runner-minutes opportunity, but preserve true clean native per-lane behavior. No production change, no v1 branch mutation, no force-push, and no newly claimed release or native acceptance in this increment.
+
+
+## P0 increment 3 — exact-source fixture measurements, release cohorts and research disposition
+
+Current v1 is still #232 merge `f45a0c30728ca175afd87c029a356112efd0b462`. Topic delta before this increment is exclusively this planning document. The following research is against the protected source, not the original #224 merge base.
+
+### Release and rerun baseline completion
+
+Complete original jobs inventories (per_page=100, returned count checked against total_count). Execution seconds sum all non-skipped actual executions; span is earliest started_at to latest completed_at, not billing time or total human review time. Created-to-start is observed scheduling/admission delay, not exclusively runner shortage. All samples are historical and no new production run was dispatched.
+
+| Cohort | Run / attempt | Active jobs | Execution seconds | Runner-min | Span | N2 execution seconds |
+| --- | --- | ---: | ---: | ---: | --- | ---: |
+| Original RC (publication failed) | 47304199374 / 1 | 39 | 7696 | 128.27 | 29m00s | 6199 |
+| Native RC (successful) | 47443789818 / 1 | 42 | 7175 | 119.58 | 24m04s | 6286 |
+| Original Stable (publication failed) | 47319137422 / 1 | 39 | 6950 | 115.83 | 18m19s | 6214 |
+| Native Stable (successful) | 47447777449 / 1 | 42 | 7320 | 122.00 | 25m21s | 6130 |
+| RC publication resume failed | 47310026713 / 1 | 1 | 36 | 0.60 | 36s | 0 |
+| RC publication resume failed | 47310026713 / 2 | 1 | 68 | 1.13 | 68s | 0 |
+| RC publication resume successful | 47310026713 / 3 | 2 | 141 | 2.35 | 2m27s | 0 |
+| #232 merged quality | 47460734719 / 1 | 1 | 184 | 3.07 | 3m04s | 0 |
+| #232 merged read-only candidate | 47460734678 / 1 | 5 | 342 | 5.70 | 3m30s | 0 |
+
+The #232 push adds 526 execution seconds (8.77 runner-min) across the two workflows despite complete PR/merge tree equality. This is a baseline for P2, not permission to reuse version-stamped binaries. Old RC protected-version preparation 848s vs native RC 56s: not a controlled speedup comparison, but confirms that the older bottleneck does not justify redesigning the current preparation path from scratch. The two native release cohorts consume ~102–105 runner-min in N2 alone. New Stable closeout 289s vs new RC 31s; Stable includes metadata PR completion, so do not infer regression from the difference. Native Stable publication/review jobs have 154s combined execution, 112s combined created-to-start; neither establishes precise human review duration.
+
+Original failure evidence: RC publisher 144958066969 reported publication authorization missing or changed; resume attempt 1 publisher 144962722533 anonymous 403 remaining=0; attempt 2 publisher 144968677206 missing release identity; attempt 3 successful publisher 144987821369 and metadata closeout 144988971383. Original Stable failure 145003242441 remains historical; #225 restored the original transaction and subsequent production release succeeded. Do not reopen these effects, infer absence from a 403, or treat all red jobs as test failures. Rerun proof is explicitly attempt-scoped.
+
+### N2 phase timing — noquota
+
+Existing N2_APT_STAGE_END and native-bootstrap timestamps separate actual apt/index setup from the observed scheduling delay.
+
+| Sample / job | Ubuntu index (s) | Ubuntu packages (s) | Incus index (s) | native-bootstrap (s) | Whole execution (s) | Created-to-start (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| #230 PR 145461069502 | 7 | 12 | 1 | 42.0 | 127 | 317 |
+| #232 PR 145479327217 | 14 | 20 | 1 | 69.1 | log window 171 | not measured here |
+| Native Stable 145443549618 | 9 | 12 | 1 | 50.0 | 151 | 155 |
+| Original RC 144952131643 | not sampled | not sampled | not sampled | not sampled | 200 | 4 |
+| Original Stable 144995909686 | not sampled | not sampled | not sampled | 59.7 | 167 | 4 |
+| Native RC 145429723769 | not sampled | not sampled | not sampled | not sampled | 202 | 3 |
+
+No sampled apt failure proves a mirror incident. Ubuntu index/packages include package-manager work, not just downloads; bootstrap includes actual native installation. The 317s #230 and 155s native Stable created-to-start delays are outside native script execution. Keep real noquota warning/absence checks and common candidate-b negative upgrade fixture. Optimize common immutable build/package inputs and measure independent setup, not host-state sharing or skipping package trust verification.
+
+### Actual-code API counting experiment (offline synthetic fixture)
+
+Existing owned development Box 08e95578-f550-4f7a-be7e-4d0041eb720b; isolated source archive of the exact protected commit `f45a0c30728ca175afd87c029a356112efd0b462` in /tmp/boxweave-pr224-p0.Hh7w0V. Source extraction operation 3ef8843e2061550b91428575f2cf5c47, guest exit 0. No host shell, publication credentials, live API mutations, native fixture install, production release, or shared workspace modification.
+
+Operation c30de26dc4de1598aa75273c8fea17fa, guest exit 0: Python actual release_prepared_evidence.collect, release_artifact_fetch.inventory and pr191_s2_ci_gate.pr_lane_locations with existing synthetic test fixtures, instrumenting Mock get/archive calls. The retained collect result equals the fresh result byte-for-structure. Baseline regression: `PYTHONPATH=scripts python3 -m unittest discover -s scripts -p 'test_release*.py' -q` 281 tests PASS (15.639s); `PYTHONPATH=scripts python3 -m unittest discover -s scripts -p 'test_pr191_s2_ci_gate.py' -q` 18 tests PASS (0.050s). This is offline regression, not a hosted or native acceptance.
+
+Operation 1c7e06f5bf4915c201dc2e40a41bdc97, guest exit 0: actual release_artifact_fetch.acquire_prepared with existing PreparedArtifactTests fixture; full and durably bound seal acquisition return exactly equal seals. Counted Mock invocations:
+
+| Actual function / fixture | Metadata GET calls | Distinct GET paths | Archive calls | Synthetic ZIP bytes |
+| --- | ---: | ---: | ---: | ---: |
+| acquire_prepared full seal | 12 | 6 | 3 | 305380 |
+| acquire_prepared bound seal | 12 | 6 | 1 | 304928 |
+| native.collect fresh 30 lanes | 33 | 33 | 30 | 31398 |
+| native.collect retained 30 lanes | 33 | 33 | 0 | 0 |
+| counted inventory 44 or 100 entries | 1 | 1 | 0 | 0 |
+| counted inventory 103 or 200 entries | 4 | 2 | 0 | 0 |
+| PR single ready producer inventory | 2 | 2 | 0 | 0 |
+| PR single pending producer inventory | 1 | 1 | 0 | 0 |
+
+Reproduce on the exact source: import test_release_prepared_artifacts.PreparedArtifactTests and test_release_prepared_evidence.PreparedEvidenceTests with PYTHONPATH=scripts, instantiate and setUp, call acquire()/collect(), inspect api.get.call_args_list and api.archive.call_args_list, reset_mock, repeat acquire_prepared with bound_digest=release_version_plan.fingerprint(seal) and collect with cached=original, assert results equal, doCleanups. The pagination fixture supplies contiguous IDs and exact total_count through the mocked GET endpoint; PR fixture test_pr191_s2_ci_gate.fixture supplies exact attempt/source, ready and pending job states. All calls execute the actual baseline functions, but network transport is mocked. Fixture ZIP byte counts are not production traffic.
+
+The 12 GETs for each prepared acquisition comprise three reads each of attempt metadata, jobs inventory and artifact inventory plus three distinct individual artifact reads (multiplicities 3,3,3,1,1,1). Under small complete inventories, one consistent in-invocation read of each common inventory plus the three independently checked artifact rows would yield six metadata GETs rather than twelve, saving up to 180 metadata calls across 30 native lane acquisitions under that modeled workload. **This is a P5 candidate, not an implemented or measured production saving.** Validate attempt, seal and archive identity, fail closed on drift, and re-observe mutable state at effects; do not replace independent public readback with cached API output. A single complete inventory must not replace the multi-page consistency validation already implemented in #225. The retained crosswalk path already eliminates 30 ZIPs but intentionally revalidates all 30 original artifact identities; do not remove those reads simply because a retained report exists.
+
+Transport accounting: an archive acquisition generally makes a GitHub API ZIP request and a separate signed download request, with no GitHub token on the redirect. GET/HTTP retries and pagination add transport calls. For a stable single-page bound-seal lane, 12 metadata calls + 1 archive acquisition is a measured logical fixture baseline; 30 equivalent lanes imply 360 metadata calls and 30 archive acquisitions, not necessarily 390 actual HTTP requests. The actual historical total is unavailable because original jobs did not log every request, retry or redirect. Do not label modeled totals as live measurement. The existing gh run download path in PR S2 hides its internal calls; count commands separately from transport requests.
+
+### Conservative input-closure baseline and implementation obligations
+
+The exact-source inspection counted 72 distinct literal existing scripts/*.py, *.sh, *.go and *.json references in n2_installed_lifecycle.sh. This is a direct-reference count, not transitive reachability and not a claim that every lane executes all 72. Dynamic shell and subprocess paths, generated overlays, Python imports, Go imports/build tags, package/image resolution, and external environment cannot be inferred from filenames alone. Current ordinary N2, S25 and S2 PR trigger lists were checked for set equality: internal/**, cmd/**, scripts/**, install.sh, uninstall.sh, go.mod, go.sum, Makefile, VERSION, and four participating workflow files v1-release.yml, v1-pr191-s25-scoped.yml, v1-s2-native.yml, v1-n2-installed-lifecycle.yml. Trigger parity is not the full test closure; do not treat these filters as proof of unaffected behavior.
+
+Use a complete-tree closure as the conservative default in P1/P2, plus the resolved relevant execution inputs below. Only narrow it where the canonical assertion and actual transitive dependencies are established by implementation and negative tests.
+
+| Group | Minimum inputs to fingerprint or re-execute | Retention/invalidation rule |
+| --- | --- | --- |
+| Common source quality | complete tree, canonical test commands/flags, Go version and CGO/C compiler, GOOS/GOARCH, dependency metadata, Python version, runner image/toolchain, test environment and relevant workflow/actions implementation | Same full input closure required for reuse; unknown or changed input means execute. Docs-only verdict remains distinct from full tests. |
+| Candidate and helper binaries | exact source/commit and version ldflags, all tracked build inputs, Go module sums, toolchain/CGO/target, build tags/overlay, architecture, resulting artifact bytes | Share only an immutable compatible exact build closure. Never reuse PR binaries as final version-stamped distribution unless exact final identity is actually established. |
+| All N2 common native checks | common product tree, installers, common lifecycle/gates/identity, candidate-a and distinct candidate-b, install/recovery/retirement fixtures, runner OS/kernel/Incus, apt/image identities, clean-host and scope prerequisites | Every lane has common actual native behavior; a changed common input invalidates all affected lanes. No reuse of mutable installed state between independent jobs. |
+| N2 specialized families | common closure plus ACK-loss proxies, WAL/SQLite fault paths, offline/retirement, physical/noquota/altpool fixture, SDK compatibility, auth races, exec/GC/retention, native file/network and overlap overlays, PR211 local/MCP/automatic fixtures | Retain all mode branches and lane-local assertions. Map actual script and import dependencies during P2; unknown dependency triggers full native scope. |
+| S25 | product/build/common inputs plus s25_bridgehead_lab, inner setup, independent verifier, agent build, scoped/dual-auth, simulated WAN and evidence check/witness map; nested kernel/Incus/network capability | Keep independent nested L0/L1/L2 execution; cannot infer from ordinary N2. |
+| Crosswalk/provenance | authoritative witness map, verifier and receipt schema, full expected producer set, exact source/tree and event, run/job/attempt/artifact identities/digests and original results | Never infer success from a skipped/failed/missing/foreign or expired producer; preserve 48 direct, 24 replacements and all conjunctions. |
+| Release/controller | exact protected controller and candidate, distribution manifest and architecture archives, journal/intent, approval/recovery route, API observation and exact public-byte checks; release test fixtures | Current release_auto_review classification is about release applicability, not evidence reuse authorization. Preserve current #232 routes. |
+
+Existing release_acceptance.reuse_source_regression is already bounded to complete offline Python regression and full tree equality with exact successful producer/step checks. It is not used as a native gate waiver. Extend only with reviewed exact input closure and negative tests; never assume the existing release-auto-review nonproduct classification proves a test unchanged. Proposed reuse evidence includes identity, input fingerprint, executed/reused scope, original producer attempt/conclusion, artifact digest/expiration and explicit invalidation reason. Missing/unknown input => execute. No additional mandatory process gate.
+
+### P0 research disposition and delivery priorities
+
+Research baseline is complete enough to start P1 and design P2–P7; all quantitative claims above are explicitly measured historical execution, measured isolated fixtures, or labeled estimates. P0 is closed **as bounded research**, not as full hosted telemetry or acceptance. The original wording asking for actual historical HTTP traffic and exact transitive fixture closure cannot be fully satisfied from uninstrumented logs and static references. Carry these concrete gaps into P2 (narrow closure implementation and negative tests), P5 (instrument actual HTTP calls, retries and bytes in isolated CI, compare fixture counts with hosted observations), and P7 (comparable before/after complete run and queue/admission telemetry, no synthetic production release). Exact historical platform review/queue attribution and earlier uninstrumented API totals remain unknown; no invented values. Keep broad safe execution until narrower proof is demonstrated. This is a research disposition, not a waiver or change to product/release requirements.
+
+Priority and rationale:
+1. P1: consolidate exact-head source assertions around existing required quality-gate; keep S1 unique negative/smoke and candidate-specific probes, independent architecture checks. Avoid changing required check names or semantics.
+2. P2: implement conservative PR -> v1 -> RC/Stable input-bound evidence contract and metadata/version fast paths, no reuse of incompatible candidate bytes. P3 can proceed independently once canonical receipt identity is settled.
+3. P3: remove ordinary PR crosswalk runner polling through explicit dependency graph preserving 23 mapped producer identities, partial rerun rules and all independent unmapped checks. #232 has 864s S2 execution but ~21s final observed-ready-to-PASS; preserve verifier work and native critical path.
+4. P4: prioritize shared immutable candidate/helper build and repeated common setup; N2 is ~77% of PR runner execution. Keep clean native runner and distinct candidate-b negative witness, real quota and all native acceptance.
+5. P5: consolidate safe repeated metadata reads, instrument actual traffic, consider package transport improvements while preserving seal/architecture provenance, retries, mutable readback and independent public verification. #225 already eliminated duplicate architecture/retained-native archive downloads.
+6. P6/P7: existing concurrency/trigger cleanup and reporting; run focused, isolated comparative validation and required normal CI, then owner-reviewed integration. No arbitrary speedup claim or new gate.
+
+Synchronize the topic normally with the exact #232 source before implementation; only this planning document differs from current v1. Retain draft until implementation and verification, do not merge to v1 or dispatch a release in P0.
