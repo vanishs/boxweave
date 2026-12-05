@@ -33,21 +33,21 @@ Machine-readable registry for optional `bwdev context` discovery. Select only re
 | tool.go-failure-index | Run selected Go regressions with compact failure navigation, or index existing logs | [helper](go_failure_index.py), [verification](skills/verification/SKILL.md#go-failure-navigation-candidate) | Candidate; actual #191 reuse, review pending |
 | tool.staged-batch | Staged source verification, bounded export and exact-tree delivery | [helper](staged_batch.py), [verification](skills/verification/SKILL.md#staged-source-batch-candidate) | Candidate; measured reuse pending |
 | tool.transfer-plan | Bounded guest file transfer, MCP chunk upload/copy, payload assembly, SHA256, receipt journal, interruption recovery | [offline planner](transfer_plan.py), [Box skill](skills/box-development/SKILL.md) | Candidate; independent utility pending |
-| tool.bwdev | Universal work entry, start/resume/status/finish, context, task, verify, learn, CI | [CLI](bwdev), [contract](../docs/development/BWDEV_DESIGN.md) | Initial |
+| tool.bwdev | Optional source-tree development helper | [CLI](bwdev), [toolbox guide](README.md) | Existing |
 | knowledge.profiles | Optional environment observations | [profiles](profiles.json), [box skill](skills/box-development/SKILL.md) | Initial |
 | tool.context-domains | Deterministic path associations | [domains](context_domains.json) | Initial |
 | verification.eval | Harness behavior and comparative evaluation plan | [eval guide](evals/README.md), [cases](evals/cases.json) | Initial |
 | tool.make | Format, Go/source checks | [Makefile](../Makefile) | Existing |
 | tool.mcp-testkit | Candidate HTTP MCP tests | [test kit](../scripts/mcp_testkit.py) | Existing |
-| tool.mcp-acceptance | Optional Agent or local Python portable MCP coverage | [Agent guide](../docs/verification/MCP_AGENT_ACCEPTANCE.md), [Python guide](../docs/verification/MCP_PYTHON_ACCEPTANCE.md), [entry](../scripts/mcp_acceptance.py), [manifests](../tests/mcp/README.md) | See [recorded suite evidence](../docs/verification/MCP_RELEASE_COVERAGE_AUDIT.md) |
+| tool.mcp-acceptance | Optional Agent or local Python portable MCP coverage | [Agent guide](../docs/verification/MCP_AGENT_ACCEPTANCE.md), [Python guide](../docs/verification/MCP_PYTHON_ACCEPTANCE.md), [entry](../scripts/mcp_acceptance.py), [manifests](../tests/mcp/README.md) | Existing |
 | tool.installed-lifecycle | Scoped installed lifecycle tests; use the applicable fixture | [script](../scripts/n2_installed_lifecycle.sh), [test scenarios](../scripts/n2_installed_lifecycle.py) | Existing |
 | tool.ci-scope | Source vs docs CI classification | [classifier](../scripts/ci_change_scope.py), [quality policy](../docs/process/QUALITY_GATES.md) | Existing |
-| verification.acceptance | Applicable product acceptance (not per-edit checks) | [acceptance](../docs/verification/ACCEPTANCE.md), [continuity](../docs/verification/CONTINUITY_ACCEPTANCE.md) | Existing |
-| knowledge.agent-agnostic-evolution | Explicit BDH optimization, architecture review, cross-Agent utility | [evolution direction and research](../docs/development/BDH_AGENT_AGNOSTIC_EVOLUTION.md) | Deprecated |
-| knowledge.reliable-evolve | Material feedback and candidate review | [v0.6 plan](../docs/development/BDH_V06_RELIABLE_EVOLVE_PLAN.md) | Deprecated |
-| knowledge.proactive-improvement | Evolve Loop residual friction, improvement execution and independent utility evaluation | [v0.7 plan](../docs/development/BDH_V07_PROACTIVE_IMPROVEMENT_PLAN.md), [investigation](../docs/development/BDH_V07_IMPROVEMENT_RESEARCH.md) | Deprecated |
-| knowledge.consolidation | Pre-release consolidation PR, runtime retirement and CI conversion | [plan](../docs/development/CONSOLIDATION_PLAN.md), [progress](../docs/development/CONSOLIDATION_PROGRESS.md), [acceptance](../docs/development/CONSOLIDATION_ACCEPTANCE.md), [workflow dispositions](../docs/development/P4_WORKFLOW_DISPOSITION.md) | Deprecated |
-| evidence.h5 | Historical test environment and SHA pitfalls | [H5 delivery](../docs/development/PR188_H5_DELIVERY.md) | Deprecated |
+| verification.acceptance | Applicable product acceptance (not per-edit checks) | [acceptance](../docs/verification/ACCEPTANCE.md) | Existing |
+| knowledge.agent-agnostic-evolution | Explicit BDH optimization, architecture review, cross-Agent utility | [evolution direction and research](../docs/history/development/BDH_AGENT_AGNOSTIC_EVOLUTION.md) | Deprecated |
+| knowledge.reliable-evolve | Material feedback and candidate review | [v0.6 plan](../docs/history/development/BDH_V06_RELIABLE_EVOLVE_PLAN.md) | Deprecated |
+| knowledge.proactive-improvement | Evolve Loop residual friction, improvement execution and independent utility evaluation | [v0.7 plan](../docs/history/development/BDH_V07_PROACTIVE_IMPROVEMENT_PLAN.md), [investigation](../docs/history/development/BDH_V07_IMPROVEMENT_RESEARCH.md) | Deprecated |
+| knowledge.consolidation | Pre-release consolidation PR, runtime retirement and CI conversion | [plan](../docs/history/development/CONSOLIDATION_PLAN.md), [progress](../docs/history/development/CONSOLIDATION_PROGRESS.md), [acceptance](../docs/history/development/CONSOLIDATION_ACCEPTANCE.md), [workflow dispositions](../docs/history/development/P4_WORKFLOW_DISPOSITION.md) | Deprecated |
+| evidence.h5 | Historical test environment and SHA pitfalls | [H5 delivery](../docs/history/development/PR188_H5_DELIVERY.md) | Deprecated |
 | template.task | Start or replan task | [task card](templates/TASK.md) | Initial |
 | template.checkpoint | Durable handoff | [checkpoint](templates/CHECKPOINT.md) | Initial |
 | learning.inbox | Candidate improvements, disposition | [inbox](LEARNING_INBOX.md) | Deprecated |

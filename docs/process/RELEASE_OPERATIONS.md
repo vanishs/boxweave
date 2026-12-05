@@ -1,6 +1,6 @@
 # Release operations and migration
 
-**Historical baseline:** [PR #220](https://github.com/vanishs/boxweave/pull/220) has passed the live isolated stable publication and metadata recovery experiment. See the [final merge-readiness audit](../development/ONE_CLICK_RELEASE_AUTOMATION_PLAN.md#final-merge-readiness-audit--2026-12-04-utc). That historical lab acceptance did not itself authorize production. See [PR #225](https://github.com/vanishs/boxweave/pull/225) for the recovery-controller migration, separate hosted acceptance and original Stable recovery. Do not interpret local regression as hosted signoff.
+**Historical baseline:** [PR #220](https://github.com/vanishs/boxweave/pull/220) has passed the live isolated stable publication and metadata recovery experiment. See the [final merge-readiness audit](../history/development/ONE_CLICK_RELEASE_AUTOMATION_PLAN.md#final-merge-readiness-audit--2026-12-04-utc). That historical lab acceptance did not itself authorize production. See [PR #225](https://github.com/vanishs/boxweave/pull/225) for the recovery-controller migration, separate hosted acceptance and original Stable recovery. Do not interpret local regression as hosted signoff.
 
 ## Operator entrypoint
 

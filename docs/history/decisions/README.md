@@ -10,3 +10,5 @@ Archived records describe their original checkpoint, including unresolved or sup
 - [S4 FLAT NETWORK FIRST NESTING S5 2026-11-16](S4_FLAT_NETWORK_FIRST_NESTING_S5_2026-11-16.md)
 - [V1 RC3 INCUS NATIVE INSTALL AND IMAGE POLICY 2026-11-13](V1_RC3_INCUS_NATIVE_INSTALL_AND_IMAGE_POLICY_2026-11-13.md)
 - [V1 STORAGE DRIVER NEUTRAL RC2 2026-11-13](V1_STORAGE_DRIVER_NEUTRAL_RC2_2026-11-13.md)
+
+- [Original v1 decision register](DECISIONS.md) — historical decisions and supersessions.

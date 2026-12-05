@@ -204,7 +204,7 @@ The experimental client-side JS template and its Node test wrapper were
 retired by explicit owner decision. Python remains the BDH script system.
 Historical transfer measurements and both REOPEN decisions remain evidence,
 not current client guidance or established utility. See the
-[historical V4c report](../docs/development/BDH_V07_V4C_IMPLEMENTATION.md)
+[historical V4c report](../docs/history/development/BDH_V07_V4C_IMPLEMENTATION.md)
 and [original template at the pre-retirement commit](https://github.com/vanishs/boxweave/blob/ecc2b42a3c6356859e9eab76a3196cf7ac3b67c7/dev/examples/TRANSFER_REMOTE_STEP.js).
 
 ## Integrated workflow (v0.5)
@@ -236,7 +236,7 @@ its consistency and closure requirements. Use --export for an optional
 private local JSON handoff. None of these summaries establishes product
 acceptance or grants merge permission.
 
-See [v0.5 usage and contracts](../docs/development/BWDEV_DESIGN.md#v05-integrated-workflow).
+Use the current commands above or CLI help for the installed checkout.
 The [environment profiles](profiles.json) are optional observations for a selected workflow, not installers or universal functional-acceptance gates. Differing environment observations should guide diagnosis of an actual failure, not invalidate a passing test of the same supported behavior. Apply [AGENTS.md](../AGENTS.md) to authority and actual product preconditions. Use [Eval cases](evals/README.md) when changing the harness.
 
 ## Start, continue, finish

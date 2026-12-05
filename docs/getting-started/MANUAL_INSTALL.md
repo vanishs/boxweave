@@ -226,8 +226,8 @@ full retirement and completed-data purge remain separate contracts.
 P2 verified empty, settled and exact-original offline lanes, including
 interrupted continuation; R1's exact N2 retained all 29 lanes. Do not
 substitute a historical procedure or treat these fixture results as
-authority for a particular Host. See [consolidation acceptance](../development/CONSOLIDATION_ACCEPTANCE.md)
-and [historical H5](../development/PR188_H5_DELIVERY.md).
+authority for a particular Host. See [consolidation acceptance](../history/development/CONSOLIDATION_ACCEPTANCE.md)
+and [historical H5](../history/development/PR188_H5_DELIVERY.md).
 
 ### Nested lifecycle compatibility (candidate)
 
@@ -250,8 +250,8 @@ receive the conservative warning. Local candidates must use the absolute
 path to the actual regular binary and its exact digest (not a symlink).
 
 Use the normal reviewed Scoped full plan and terminal approval; purge
-remains separate. See [nested roundtrip evidence](../development/PR188_NESTED_ROUNDTRIP.md)
-and [live retirement follow-up](../development/PR188_LXC_LIVE_RETIREMENT.md).
+remains separate. See [nested roundtrip evidence](../history/development/PR188_NESTED_ROUNDTRIP.md)
+and [live retirement follow-up](../history/development/PR188_LXC_LIVE_RETIREMENT.md).
 
 ### Controller service protection in containers
 
@@ -326,4 +326,4 @@ The local `boxweave upgrade-plan` command is read-only; pass the exact project, 
 
 A forward review reports active native operations even if no BoxWeave original is pending. For `UPGRADE_NATIVE_OPERATIONS_ACTIVE`, inspect `sudo incus operation list --project <reviewed-project>` and the exact operation with `incus operation show`. A disconnected interactive shell may still be running. Finish the session or, only after verifying its purpose and obtaining local authority, cancel that exact native operation. Do not automatically cancel sessions or expose operation metadata, environment or WebSocket credentials. If no upgrade receipt exists, obtain a fresh plan; if an original remains in DRAINING or a later phase, preserve it and use its reviewed `upgrade-resume` only after resolving the blocker. A successful plan is an observation, not a reservation; fenced checks still refuse new activity or unverified continuity.
 
-RC21-to-1.0.0 forward upgrade has passed on the exact accepted isolated amd64 L1 candidate ([original evidence](https://github.com/vanishs/boxweave/pull/170#issuecomment-7372673331)); do not infer universal host qualification. Unsettled originals, unstable or oversized diagnostic captures, unverified effective service overrides or changed native state can block. The current Guard dependency and ordinary upgrade availability are separate contracts. The candidate now distinguishes verified boot epochs from durable native structure. A different boot epoch can permit exact-original continuation only after independent identity, guard, ACL, Forward, ledger, external-state and expected boot-power verification. Same-boot runtime drift remains a refusal. COMPLETE reports both original and final native witnesses, so a reboot is not described as uninterrupted runtime. Consult the exact-source acceptance record for the scope of interruption verification. Preserve the original receipt and seek exact local diagnosis, not a downgrade. See the [integrated candidate evidence](../development/UNIVERSAL_DEPLOYMENT_LIFECYCLE_P3.md).
+RC21-to-1.0.0 forward upgrade has passed on the exact accepted isolated amd64 L1 candidate ([original evidence](https://github.com/vanishs/boxweave/pull/170#issuecomment-7372673331)); do not infer universal host qualification. Unsettled originals, unstable or oversized diagnostic captures, unverified effective service overrides or changed native state can block. The current Guard dependency and ordinary upgrade availability are separate contracts. The candidate now distinguishes verified boot epochs from durable native structure. A different boot epoch can permit exact-original continuation only after independent identity, guard, ACL, Forward, ledger, external-state and expected boot-power verification. Same-boot runtime drift remains a refusal. COMPLETE reports both original and final native witnesses, so a reboot is not described as uninterrupted runtime. Consult the exact-source acceptance record for the scope of interruption verification. Preserve the original receipt and seek exact local diagnosis, not a downgrade. See the [integrated candidate evidence](../history/development/UNIVERSAL_DEPLOYMENT_LIFECYCLE_P3.md).

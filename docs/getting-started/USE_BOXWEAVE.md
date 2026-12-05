@@ -65,7 +65,7 @@ Clients supporting MCP Resources can follow typed file links returned by support
 
 ## P3 bounded read workflows
 
-For detailed version-specific read modes, batch behavior and coverage, see [MCP tool contracts](../design/MCP_TOOL_CONTRACTS.md) and the [original P3 evidence](../development/NATIVE_FILESYSTEM_P3.md).
+For detailed version-specific read modes, batch behavior and coverage, see [MCP tool contracts](../design/MCP_TOOL_CONTRACTS.md) and the [original P3 evidence](../history/development/NATIVE_FILESYSTEM_P3.md).
 
 ## Clean up
 

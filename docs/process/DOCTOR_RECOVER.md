@@ -97,7 +97,7 @@ sudo boxweave install-activate -project "$project" -approve-local
 sudo boxweave doctor --summary -project "$project"
 ```
 
-`NOT_INITIALIZED` ledger is expected before verified first activation; it is not a healthy controller yet. Native dependency bootstrap failures before an immutable Stage intent exists, malformed original records, and unsupported non-prefix native states require separate diagnosis; this leaf does not reconstruct missing authority. See [actual installed evidence](../development/PR213_LIFECYCLE_NATIVE_FOLLOWUP.md).
+`NOT_INITIALIZED` ledger is expected before verified first activation; it is not a healthy controller yet. Native dependency bootstrap failures before an immutable Stage intent exists, malformed original records, and unsupported non-prefix native states require separate diagnosis; this leaf does not reconstruct missing authority. See [actual installed evidence](../history/development/PR213_LIFECYCLE_NATIVE_FOLLOWUP.md).
 
 ## Review one issue and apply only a supported plan
 
@@ -170,7 +170,7 @@ Doctor and authenticated host_status report the same bounded capacity
 budgets. LOW means at most 20% remaining; exhausted capacity does not
 mean a failed controller. Retained addresses and history must not be
 manually cleared. The Root history projection is independent of the
-SQLite projection. See [H5 integrated acceptance](../development/PR188_H5_DELIVERY.md)
+SQLite projection. See [H5 integrated acceptance](../history/development/PR188_H5_DELIVERY.md)
 and [network capacity](../design/NETWORK.md). These are candidate features
 until a matching release is published.
 
@@ -268,4 +268,4 @@ purge of completed archives is optional and separately reviewed. A verified
 older Scoped preimage can be preserved through historical preparation,
 forward upgrade and retirement (actual RC17 roundtrip); arbitrary older
 schemas, Legacy adoption, and older writers against newer state remain
-unsupported. See [C7 acceptance and limitations](../development/PR213_C7_ACCEPTANCE.md).
+unsupported. See [C7 acceptance and limitations](../history/development/PR213_C7_ACCEPTANCE.md).

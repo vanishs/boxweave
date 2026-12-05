@@ -13,4 +13,4 @@ This is a lookup page, not an independent defaults contract. For the installed b
 | Original operations and state | [Operations](../design/OPERATIONS.md) |
 | Merge, release and deployment | [Quality gates](../process/QUALITY_GATES.md), [release operations](../process/RELEASE_OPERATIONS.md) |
 
-Original owner decisions and their dates are retained in [decisions](DECISIONS.md) and [history](../history/README.md).
+Original owner decisions and their dates are retained in [decisions](../history/decisions/DECISIONS.md) and [history](../history/README.md).

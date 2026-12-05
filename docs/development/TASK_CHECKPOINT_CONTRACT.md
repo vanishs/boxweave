@@ -1,11 +1,4 @@
-**2026-11-15 S3 verification refinement:** the disposable supervised Git harness now checkpoints first/second Git commit IDs, `final_git_clean`, the original four BoxWeave IDs **and their native Incus Operation IDs**, plus source SHA-256. Following installed-service restart, a fresh authenticated MCP process compares the same original action/UUID/native IDs and persisted exits; the outer Incus verifier separately checks Git HEAD, file bytes and an empty porcelain worktree. This is bounded **harness evidence**, not a replacement for a real autonomous Agent run, not an authenticated `agent_ref`, and not independent raw Incus daemon terminal-operation capture. [Exact scope](../history/development/S3_FILE_TOOLS_PHASE3_GIT_ACCEPTANCE_2026-11-15.md).
-
-**Current reading rule (2026-12-03):** the dated S1–S5/S2.5, BH and TC milestones below retain original scope and evidence; they are not a second release queue. Current supported behavior and [R2 scoped signoff](https://github.com/vanishs/boxweave/pull/170#issuecomment-7372809799) / [R3.0 crosswalk](https://github.com/vanishs/boxweave/pull/170#issuecomment-7373015983) govern the current candidate; no historical aggregate PASS or new scope waiver is inferred. Preserve applicable native safety requirements, negative witnesses and independent proof. External checkpoint ownership and revision-conflict handling remain client responsibilities; historical RC10 functional handoff evidence is retained, not a built-in BoxWeave subsystem.
-
 # Lightweight Agent Task Checkpoint — client-owned handoff contract
-
-**2026-11-15 revised timing:** S3 only captures the minimal Guest Git SHA/dirty state and original Operation IDs in a supervised **single-Agent** evidence row. Full second-Agent recovery and two-writer revision conflict TC-015/016 were requirements of historical S5 acceptance, not a checkpoint prerequisite for ordinary development. [Current phase contract](../history/development/S3_S4_S5_MINIMAL_REBALANCE_2026-11-15.md).
-
 
 **Purpose:** help any Agent/workflow client resume long-running work that used BoxWeave; this is **not** a BoxWeave database record, MCP Tool, authentication role, private model thought log or new product boundary. [Design owner](../design/AGENT_OPERATION_CONTINUITY.md). Agents in projects other than BoxWeave may implement the same checkpoint format in their own storage.
 
@@ -18,7 +11,7 @@
 3. **Client/workflow interprets and saves:** the Agent or test harness reads the command results, decides what the observed Git state means and explicitly writes its own versioned Checkpoint to a trusted file/Git/workflow store. `source.commit` and `source.worktree` below are **optional client-supplied example fields**, not values that BoxWeave produces or guarantees.
 4. **Another Agent resumes explicitly:** it needs a handoff instruction/location for that external Checkpoint, then independently re-runs relevant Git checks and reads original authorized Operations/native poststate. Simply connecting to the BoxWeave MCP server does **not** discover or load the prior Agent's work context.
 
-**Implemented vs tested:** S2 supplies the generic persistent Operations and scoped work/Agent labels; S3 tested actual guest Git commands and an external harness-written evidence Checkpoint plus a supervised Agent Git loop. That does **not** constitute a built-in checkpoint writer, Git status service, automatic second-Agent takeover or two-writer conflict resolution. See historical TC-015/016 and current acceptance for the exact demonstrated scope; external checkpoints remain optional for ordinary tasks.
+Original S2/S3 and later continuity evidence is retained in the [historical acceptance matrix](../history/verification/CONTINUITY_ACCEPTANCE.md). A separate checkpoint is optional.
 
 ## Example format (illustrative, safe placeholder IDs only)
 
@@ -72,4 +65,4 @@ links:
 
 > Resume the original task from the most recent authorized checkpoint. Verify the repository HEAD and dirty tree and query original BoxWeave operations using the authorized `work_ref` and exact IDs. Never auto-repeat a possible native effect or assume a stale checkpoint proves completion. If an original operation is UNKNOWN or permission is missing, preserve it and continue independent safe work; record any required decision and the next exact read-only probe.
 
-**Tests:** S2.5 TC-011–014 (new Agent + independent operation verification), S3 limited one-Agent Git/guest edit/failing test fix smoke (not TC-015/016 PASS), S5 **full TC-015–016** two-Agent conflict/recovery plus TC-019–020 (real client replay and independent verification). This client-owned artifact is **not** a new S2 BoxWeave schema table or a precondition for unrelated clients.
+For applicable product evidence, use [current acceptance](../verification/ACCEPTANCE.md).

@@ -96,7 +96,7 @@ class WitnessMap(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertTrue(any(fnmatchcase(path,p) for p in paths),
                                 "N2 path filter omits cutover dependency")
-        for path in ("docs/development/CONSOLIDATION_PROGRESS.md", "README.md"):
+        for path in ("docs/history/development/CONSOLIDATION_PROGRESS.md", "README.md"):
             self.assertFalse(any(fnmatchcase(path,p) for p in paths),
                              "documentation-only path unexpectedly schedules installed jobs")
 
