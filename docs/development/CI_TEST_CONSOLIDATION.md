@@ -1,5 +1,7 @@
 # CI and test consolidation
 
+> **Historical reference:** RC15-era consolidation plan and evidence, not the current CI configuration. Use [quality gates](../process/QUALITY_GATES.md) and current workflows for new work.
+
 ## Objective
 
 Reduce the maintenance burden of historical phase workflows and test scripts on the current Schema 7 v1 branch without reducing applicable behavioral coverage or independent release evidence. Prefer fewer stable, product-behavior-oriented entry points and shared fixtures over PR-number-specific workflows. This task does not change product behavior, branch protection, release policy or installed hosts.

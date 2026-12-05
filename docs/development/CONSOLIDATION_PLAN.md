@@ -1,4 +1,4 @@
-# v1 pre-release consolidation — active PR plan
+# v1 pre-release consolidation — historical PR plan
 
 > **Reference only:** Merged #191 historical planning record. The implementation roadmap and branch instructions below are not active. Use current source and exact-head acceptance instead.
 

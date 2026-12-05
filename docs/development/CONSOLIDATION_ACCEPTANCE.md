@@ -1,5 +1,7 @@
 # Consolidation acceptance and evidence map
 
+> **Historical reference:** Original pre-release consolidation evidence map. Historical counts and gates apply to that candidate; use [current acceptance](../verification/ACCEPTANCE.md) and the [current catalog/status](../STATUS.md) for new tasks.
+
 This is the initial crosswalk for the single pre-release consolidation PR. Complete granular test/marker mapping in P0, then update alongside each implementation slice. Retained behavior requires equivalent or stronger evidence in the single architecture; obsolete Legacy-only behavior requires explicit retirement rationale, not a fake PASS. See [current acceptance](../verification/ACCEPTANCE.md), [continuity](../verification/CONTINUITY_ACCEPTANCE.md), [original A-/BH-/TC- matrix](https://github.com/vanishs/boxweave/blob/06d27434b11997e9254822c122483c9dacba12a3/docs/verification/ACCEPTANCE.md) and [H5 evidence](PR188_H5_DELIVERY.md).
 
 | ID | Mandatory target and suggested baseline witnesses | Stage |

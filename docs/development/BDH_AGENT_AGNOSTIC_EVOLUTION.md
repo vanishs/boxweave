@@ -104,7 +104,7 @@ for matching issues.
 
 ## Owner-driven evolution
 
-Use the existing [owner-invoked cycle](../../dev/skills/harness-improver/SKILL.md#owner-invoked-improvement-cycle-candidate).
+Use the existing [owner-invoked cycle](../../dev/skills/harness-improver/SKILL.md).
 An explicit "BDH优化" starts one bounded cycle within the authorized PR
 and ordinary product scope, with unchanged L1-L5 review authority.
 A mention or ordinary task does not authorize implementation. This

@@ -130,7 +130,7 @@ with historical identity/address evidence retained. A reviewed attempt has
 its own durable receipt and reusable key. Local CLI can settle an interrupted
 remote review after exact stopped-controller observation, including after
 Actor revocation, without replay or credential impersonation. See
-[MCP contracts](MCP_TOOL_CONTRACTS.md#operation_recover--reviewed-recovery-pr-211)
+[MCP contracts](MCP_TOOL_CONTRACTS.md#operation_recover--reviewed-recovery-pr-211-and-213)
 and [operator procedure](../process/DOCTOR_RECOVER.md#mcp-reviewed-recovery).
 
 ## Historical privileged manual UNKNOWN recovery decision (not a current Scoped fallback)

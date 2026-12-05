@@ -1,5 +1,7 @@
 # Native Filesystem — development roadmap
 
+> **Historical reference:** PR #202 roadmap and evidence. Phase authorizations and catalog/schema targets below describe that workstream, not present-day task gates. See [current status](../STATUS.md) and [MCP contracts](../design/MCP_TOOL_CONTRACTS.md).
+
 Status: P0, P1, P2 and P3 authorized for PR #202; base v1 at 82f0d4fdb0be1bd0e0681f39df70f6bcc13a4f3b. The owner approved all six architecture decisions and subsequently authorized the complete P0 block. See the [authoritative P0 contracts](NATIVE_FILESYSTEM_P0_CONTRACT.md) and [independent redo evidence](NATIVE_FILESYSTEM_P0_REDO.md) for its scope and evidence.
 
 ## 1. Reading and authority
