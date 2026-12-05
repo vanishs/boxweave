@@ -14,3 +14,7 @@ Use supported guest file/Exec or Git, verify destination and bytes, preserve ori
 ## Direct MCP orchestration
 
 Discover actual tools and exact resource identities. Reconcile uncertain originals before dependent work; distinguish guest exit from Operation status. Bound reads. Diagnose actual errors; keep useful work and clean up only authorized fixtures.
+
+## Local CI/CD iteration
+
+Use the same source-check Make targets, read-only lane description, exact-source development build and report scripts used by CI. See [CI/CD developer tools](../../../docs/development/CI_DEVELOPER_TOOLS.md). A local build or supplied snapshot is not hosted-native acceptance. Use the actual required native prerequisites rather than setting hosted environment markers manually.

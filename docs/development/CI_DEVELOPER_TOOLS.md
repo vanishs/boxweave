@@ -1,0 +1,66 @@
+# CI/CD developer tools
+
+Use an ordinary Git checkout or an authorized owned Box. These are optional direct entry points, not new admission gates. Local checks and CI metadata are not proof of installed-native acceptance or publication.
+
+## Select the smallest check
+
+Run relevant Make groups, for example:
+
+    make ci-format ci-yaml ci-shell
+    make ci-python
+    make ci-module ci-vet
+    make ci-s1-cgo ci-s1-smoke ci-s1-mcp
+    make ci-distribution-probes
+
+The normal full source integration checks are in [Quality gates](../process/QUALITY_GATES.md). Exact source-impact planning is advisory:
+
+    python3 scripts/ci_source_evidence.py plan --base BASE_SHA --head HEAD_SHA --stage pr
+
+Use real commit IDs. The authenticated hosted adapter alone may consume eligible original static evidence. Do not forge hosted context or substitute local evidence for required CI.
+
+## Native lane and build inputs
+
+    python3 scripts/ci_native_modes.py list --stage pr
+    python3 scripts/ci_native_modes.py describe --lane scoped-noquota --stage pr
+    python3 scripts/ci_native_build.py build --profile n2-a --source "$(git rev-parse HEAD)" --path /tmp/new-dev-candidate --temp-root /tmp
+    python3 scripts/ci_native_build.py build --profile install-tests --source "$(git rev-parse HEAD)" --path /tmp/new-install-tests --temp-root /tmp
+
+Use nonexistent output paths outside the clean exact checkout. These build profiles require Linux amd64, pinned Go and CGO. They compile or smoke-check development inputs, never release assets. The original N2 and S25 native runners retain actual isolated Ubuntu 24.04 nonroot/sudo, Incus and storage prerequisites. Local fixture execution does not satisfy physical quota, native or WAN evidence. The optional same-run shared build experiment uses repository variable BOXWEAVE_PR_NATIVE_SHARED_BUILD=1; do not enable solely on a warm local timing estimate.
+
+The S2 local log/receipt verifier is available as scripts/pr191_s2_witness_map.py --help. Its result indexes supplied logs or declared receipts; the hosted same-run DAG verifier independently binds original job and artifact evidence.
+
+## Diagnose original CI without rerunning
+
+Ordinary PRs run the required quality job, dependent S1/distribution and applicable native DAG and Forward checks. Protected v1 and controlled RC have distinct routes. Ordinary feat/v1-* pushes no longer duplicate quality/distribution before the PR; use the Quality workflow's explicit manual dispatch when needed, optionally enabling distribution on a non-release ref. The original S1 feature push and independent historical experiments remain. Unified release/request and its protected environments remain separate and non-cancelling.
+
+Inspect a single original run or the complete exact-head census. Replace SOURCE_SHA and BASE_SHA with actual 40-character commits and use the actual PR and run IDs:
+
+    python3 scripts/ci_run_report.py --source SOURCE_SHA --event pull_request --pr 224 --base BASE_SHA --run-id RUN_ID --live --save-snapshot /tmp/original-ci.json
+
+The live mode uses an existing scoped GH_TOKEN with read access; it does not obtain credentials. For a public independent diagnostic use --public instead of --live; there is no fallback between credential classes. Omit --run-id for the bounded exact-head/event run census. For push routes provide --ref with the branch name. Manual and Unified requests have conditional inputs, so the reporter does not infer a fresh release build.
+
+A supplied snapshot can be inspected from another checkout without changing HEAD:
+
+    python3 scripts/ci_run_report.py --source SOURCE_SHA --event pull_request --pr 224 --base BASE_SHA --snapshot /tmp/original-ci.json --summary /tmp/ci-summary.md
+
+Raw snapshots are private by default (mode 0600); do not blindly publish them. The report verifies exact repository, run, event, source and original job/attempt census. When historical Git objects are available, it reads committed workflow routes and whole-PR scope, not dirty files. If the base/source is unavailable, route expectations stay unknown or conditional. Path expectations are advisory; GitHub path limits, fork checks and workflow inputs can affect scheduling. The report distinguishes missing, pending, skipped by scope, required skipped, failure, cancellation and reported success, preserving every observed execution and selecting the latest actual lane attempt. A live PR association change is explicitly historical, never current-head acceptance.
+
+Observed execution seconds are sums of completed non-skipped job start/end intervals across attempts, not billed minutes or exact critical path. Created-to-start is reported only when both timestamps exist; it is not a diagnosis of runner availability or approval delay. Missing timestamps stay unknown. The older bwdev ci command remains a compact run-level interface.
+
+## Analyze actual log observations
+
+Retrieve the original failed job log using authorized GitHub tools. Keep it private. Extract only recognized metrics and timing markers, with the original run/job/attempt identity:
+
+    python3 scripts/ci_run_report.py observe-log --log /tmp/original-job.log --run-id RUN_ID --job-id JOB_ID --attempt 1 > /tmp/job-observation.json
+
+Supply a JSON array containing one such observation per original job to the report's --metrics option. The report rejects foreign/duplicate job-attempt observations; no observed metric means unknown, not zero. The original log is still the authority for the error. For standalone per-invocation metrics, extract CI_READ_METRICS lines and run:
+
+    python3 scripts/ci_read_metrics.py summarize /tmp/read-metrics.txt
+
+Count each original invocation once. HTTP counts are opener-level observations, not CLI command counts or all wire traffic. No raw headers, token, signed URL or arbitrary failure text is retained by these counters. The reporter also provides compact first-failed-step navigation and bounded categories; use the original log and smallest relevant test. Source tests may use dev/go_failure_index.py; native checks may use the exact lane description.
+
+The S2 hosted crosswalk emits an advisory summary from its already-read job census after original receipt validation, with no additional API queries. It cannot turn a running consumer into PASS or change the native/release gate.
+
+## Resume original effects
+
+A failed or rate-limited read is not permission to recreate an effect. Inspect the original operation receipt, exact release intent/run and relevant [release operations](../process/RELEASE_OPERATIONS.md). Never automatically rerun, cancel, merge or publish based on this diagnostic. Only applicable protected gates and exact original evidence authorize acceptance.

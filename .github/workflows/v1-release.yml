@@ -57,7 +57,7 @@ jobs:
       - name: Source validation and external distribution negative tests
         env:
           EXACT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-          QUALITY_COVERED: ${{ inputs.common-source-verified == true && startsWith(github.workflow_ref, format('{0}/.github/workflows/quality-gate.yml@', github.repository)) && (github.event_name == 'pull_request' || (github.event_name == 'push' && !startsWith(github.ref, 'refs/heads/release/'))) }}
+          QUALITY_COVERED: ${{ inputs.common-source-verified == true && startsWith(github.workflow_ref, format('{0}/.github/workflows/quality-gate.yml@', github.repository)) && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && !startsWith(github.ref, 'refs/heads/release/'))) }}
         shell: bash
         run: |
           set -euo pipefail

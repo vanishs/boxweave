@@ -137,6 +137,8 @@ def inspect(root, repo, sha, snapshot=None, scope="full", pr=None, base_sha=None
     data = read_json(snapshot) if snapshot else live_snapshot(repo, sha)
     result, code = evaluate(data, repo, sha, required, pr, base_sha)
     result["provenance"] = "CALLER_SNAPSHOT" if snapshot else "GH_API_READ"
+    result["job_diagnostics"] = "python3 scripts/ci_run_report.py --help"
+    result["note"] += " For full attempt/job timing, forward path conditions and historical exact-head diagnosis, use the direct job diagnostic."
     result["scope"] = scope
     if combined:
         result["combined_workflow"] = ["quality", "source", "distribution"]

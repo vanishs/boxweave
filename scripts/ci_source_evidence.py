@@ -42,8 +42,8 @@ METADATA_INDEPENDENT = frozenset(("yaml", "shell"))
 # Until its closure is reviewed, execute it. This pin is optional-reuse
 # eligibility, NOT a restriction on editing these files or a CI failure.
 REVIEWED_COMMON = {
-    WORKFLOW: "2b46a002673205a5bb6dd3238841c522e727422e",
-    "Makefile": "32cd675670e4660210faaa7e4baa6759d6ad7cd1",
+    WORKFLOW: "5cc90ac9661c838b68bd1f0cedc2aaa02ed5e359",
+    "Makefile": "cf7c74da3c6638f07858d8ee90988ec25af93abf",
 }
 REVIEWED_RECIPES = {
     "format": {"scripts/check_format.py": "efc45529a8f19ae72a6605890d86a2e5ab1979b8"},

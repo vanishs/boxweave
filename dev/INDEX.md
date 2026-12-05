@@ -46,6 +46,9 @@ The [task-based documentation map](../docs/INDEX.md#develop-and-verify) identifi
 | tool.mcp-acceptance | Optional Agent or local Python portable MCP coverage | [Agent guide](../docs/verification/MCP_AGENT_ACCEPTANCE.md), [Python guide](../docs/verification/MCP_PYTHON_ACCEPTANCE.md), [entry](../scripts/mcp_acceptance.py), [manifests](../tests/mcp/README.md) | Existing |
 | tool.installed-lifecycle | Scoped installed lifecycle tests; use the applicable fixture | [script](../scripts/n2_installed_lifecycle.sh), [test scenarios](../scripts/n2_installed_lifecycle.py) | Existing |
 | tool.ci-scope | Source vs docs CI classification | [classifier](../scripts/ci_change_scope.py), [quality policy](../docs/process/QUALITY_GATES.md) | Existing |
+| tool.ci-run-report | Exact original run, all job attempts, failure navigation, timing and API observations | [report](../scripts/ci_run_report.py), [developer guide](../docs/development/CI_DEVELOPER_TOOLS.md) | Existing |
+| tool.ci-native-inputs | Describe exact native modes and compile disposable development inputs | [modes](../scripts/ci_native_modes.py), [build](../scripts/ci_native_build.py), [developer guide](../docs/development/CI_DEVELOPER_TOOLS.md) | Existing |
+| tool.ci-read-metrics | Summarize sanitized invocation-local read counters | [metrics](../scripts/ci_read_metrics.py), [developer guide](../docs/development/CI_DEVELOPER_TOOLS.md) | Existing |
 | verification.acceptance | Applicable product acceptance (not per-edit checks) | [acceptance](../docs/verification/ACCEPTANCE.md) | Existing |
 | knowledge.agent-agnostic-evolution | Explicit BDH optimization, architecture review, cross-Agent utility | [evolution direction and research](../docs/history/development/BDH_AGENT_AGNOSTIC_EVOLUTION.md) | Deprecated |
 | knowledge.reliable-evolve | Material feedback and candidate review | [v0.6 plan](../docs/history/development/BDH_V06_RELIABLE_EVOLVE_PLAN.md) | Deprecated |

@@ -4,11 +4,18 @@ on:
   push:
     branches:
       - v1
-      - "feat/v1-*"
+      # Retain the original S1 feature evidence route; ordinary feature
+      # development uses PR checks or explicit manual source/distribution.
+      - feat/v1-s1-foundation-20261108
   pull_request:
     branches:
       - v1
   workflow_dispatch:
+    inputs:
+      distribution:
+        description: Also run independent read-only two-architecture distribution checks
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -142,7 +149,7 @@ jobs:
 
   distribution:
     needs: quality-gate
-    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    if: github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.distribution == true && !startsWith(github.ref, 'refs/heads/release/'))
     permissions:
       contents: read
       actions: read

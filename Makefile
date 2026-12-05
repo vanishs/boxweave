@@ -41,6 +41,7 @@ verify: lint test-race test-mcp-python test-uninstall test-stable-gate test-bwde
 	$(PYTHON) scripts/test_pr191_ci_apt_sources.py
 
 # Canonical source check groups: also callable directly in a normal checkout.
+# Optional diagnosis/build commands: docs/development/CI_DEVELOPER_TOOLS.md
 # Scope classification, source binding and hosted dependencies stay in CI.
 ci-format:
 	$(PYTHON) scripts/check_format.py

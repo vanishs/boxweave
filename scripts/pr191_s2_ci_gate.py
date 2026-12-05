@@ -589,7 +589,13 @@ def dag_collect(api_client, source, pr, event_sha, run_id, attempt, lanes):
         return load_json((directory / "data" / expected).read_bytes())
     report, receipts = collect_receipts(locations, lanes, source, event_sha, pr=pr, reader=read)
     # An original run cannot silently be superseded during receipt transport.
-    dag_run(api_client.get(prefix), source, pr, run_id, attempt)
+    final=dag_run(api_client.get(prefix), source, pr, run_id, attempt)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        from ci_run_report import write_observed_dag_summary
+        from ci_read_metrics import GLOBAL
+        write_observed_dag_summary(final, records(all_jobs,"jobs"),
+                                   summary_path=os.environ["GITHUB_STEP_SUMMARY"],
+                                   records=[GLOBAL.report()])
     return locations, report, receipts
 
 
