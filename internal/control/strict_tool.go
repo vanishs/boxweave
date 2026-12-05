@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/vanishs/boxweave/internal/state"
 	"reflect"
@@ -169,8 +170,8 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 		}
 		res, out, e := handler(ctx, req, in)
 		if e != nil {
-			if receipt, ok := any(out).(state.Receipt); ok && validPrincipalID(receipt.ID) {
-				return nil, out, admittedToolFailure(receipt.ID)
+			if id := admittedResponseID(any(out)); validPrincipalID(id) && !errors.Is(e, state.ErrRevoked) {
+				return nil, out, admittedToolFailure(id)
 			}
 			return nil, out, newToolFailure(tool.Name, e)
 		}
@@ -179,4 +180,26 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 		}
 		return res, out, nil
 	})
+}
+
+// Only typed admitted receipts may supply an original to the error path.
+// A target ID, diagnosis, request ID or arbitrary response map is not a
+// receipt. Never substitute the target of cancel/recovery for the attempt.
+func admittedResponseID(out any) string {
+	switch v := out.(type) {
+	case state.Receipt:
+		return v.ID
+	case cancelOperationResult:
+		if v.OperationID == v.CancelOperation.ID && v.OperationID != v.TargetOperationID {
+			return v.OperationID
+		}
+	case operationRecoverResult:
+		if v.ReviewedAttempt != nil && v.Recovery == nil && v.OperationID == v.ReviewedAttempt.ID && v.OperationID != v.View.OriginalID {
+			return v.OperationID
+		}
+		if v.Recovery != nil && v.ReviewedAttempt == nil && v.OperationID == v.Recovery.Receipt.ID && v.OperationID != v.Recovery.OriginalID && v.OperationID != v.View.OriginalID {
+			return v.OperationID
+		}
+	}
+	return ""
 }

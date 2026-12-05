@@ -14,6 +14,7 @@ type operationDiagnostic struct {
 	CauseDomain    string           `json:"cause_domain"`
 	NativeReceipt  string           `json:"native_receipt"`
 	GuestOutcome   string           `json:"guest_outcome"`
+	CommandSuccess *bool            `json:"command_success,omitempty"`
 	GuestExitCode  *int             `json:"guest_exit_code,omitempty"`
 	NextAction     state.NextAction `json:"next_action"`
 	StatusClass    string           `json:"status_class"`
@@ -35,7 +36,7 @@ func diagnosticCause(r state.Receipt) string { return state.OperationCause(r) }
 func buildOperationDiagnostic(r state.Receipt, waited bool) operationDiagnostic {
 	d := operationDiagnostic{EvidenceSource: "SQLITE_DURABLE", WaitOutcome: "SNAPSHOT", CauseDomain: diagnosticCause(r), NativeReceipt: "NOT_RECORDED", GuestOutcome: "NOT_APPLICABLE", OutputMetadata: "NOT_APPLICABLE"}
 	d.StatusClass = "IN_PROGRESS"
-	d.NextAction = state.NextAction{Kind: "READ_OPERATION", Tool: "operation_get", OperationID: r.ID}
+	d.NextAction = state.NextAction{Kind: "READ_OPERATION", Tool: "operation_get", OperationID: r.ID, WaitMS: 1000}
 	if r.State == "UNKNOWN" {
 		d.StatusClass = "EFFECT_UNVERIFIED"
 		d.NextAction = state.NextAction{Kind: "INSPECT_RECOVERY", Tool: "operation_recover", OperationID: r.ID, Mode: "inspect"}
@@ -88,6 +89,8 @@ func (s *Service) readOperationDiagnostic(ctx context.Context, r state.Receipt, 
 	d.OutputMetadata = "RECORDED_NOT_LIVE_VERIFIED"
 	if out.ExitCode != nil {
 		d.GuestExitCode = out.ExitCode
+		success := *out.ExitCode == 0
+		d.CommandSuccess = &success
 		d.GuestOutcome = "EXIT_NONZERO"
 		if *out.ExitCode == 0 {
 			d.GuestOutcome = "EXIT_ZERO"

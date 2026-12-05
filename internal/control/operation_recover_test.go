@@ -70,7 +70,7 @@ func TestS5A2HTTPRecoveryRefusesCrossLayerAndUntrustedApproval(t *testing.T) {
 		t.Fatal("inspection failed")
 	}
 	diagnosis := inspect["diagnosis"].(map[string]any)
-	if diagnosis["disposition"] != "BLOCKED" || diagnosis["claim_protection"] != "RETAINED" || inspect["recovery"] != nil {
+	if diagnosis["disposition"] != "BLOCKED" || diagnosis["claim_protection"] != "RETAINED" || inspect["recovery"] != nil || inspect["operation_id"] != nil {
 		t.Fatalf("unexpected inspection %+v", inspect)
 	}
 	args := map[string]any{"operation_id": original.ID, "mode": "reconcile", "idempotency_key": "recovery-http-fresh-key-001"}
@@ -80,7 +80,7 @@ func TestS5A2HTTPRecoveryRefusesCrossLayerAndUntrustedApproval(t *testing.T) {
 	}
 	record := first["recovery"].(map[string]any)
 	op := record["operation"].(map[string]any)
-	if record["disposition"] != "BLOCKED" || op["state"] != "FAILED" || op["operation_id"] == original.ID {
+	if record["disposition"] != "BLOCKED" || op["state"] != "FAILED" || op["operation_id"] == original.ID || first["operation_id"] != op["operation_id"] {
 		t.Fatalf("unexpected receipt %+v", record)
 	}
 	again, ok := call(s, args)
@@ -88,7 +88,7 @@ func TestS5A2HTTPRecoveryRefusesCrossLayerAndUntrustedApproval(t *testing.T) {
 		t.Fatal("same key replay failed")
 	}
 	op2 := again["recovery"].(map[string]any)["operation"].(map[string]any)
-	if op2["operation_id"] != op["operation_id"] || op2["duplicate"] != true {
+	if op2["operation_id"] != op["operation_id"] || op2["duplicate"] != true || again["operation_id"] != op2["operation_id"] {
 		t.Fatalf("lost recovery receipt %+v", again)
 	}
 	s2 := connect(other)

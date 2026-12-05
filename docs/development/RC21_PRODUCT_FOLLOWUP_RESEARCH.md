@@ -49,6 +49,17 @@ Future work:
 
 ## 4. R3 — Operation receipt normalization across MCP tools
 
+Current P3 implementation: additive attempt locator for cancel and recovery, consistent single-read locator, typed admitted-attempt errors, optional guest command_success, and compatible scenario-runner parsing. See [MCP contract](../design/MCP_TOOL_CONTRACTS.md) and the current PR #216 evidence. Installed candidate verification remains separate.
+ The source regression receipts in the isolated development Box are
+ `458467379db609f1ddabb4e89c82307f` (eight focused HTTP/SDK and identity/credential tests),
+ `fc6aa15ff7fdf97417afa2f317cccdb3` (read-wait expiry, nonzero guest exit, lost-response/archive handoff, and 19 Python tests),
+ and `70f3ae7ba1254a87020dfc1fa9b3824b` (complete control, recovery and CLI packages).
+ State tests for cursor/receipt continuity and recovery navigation all passed (seven top-level tests) in 2.253 seconds; the enclosing Exec
+ `66c29e738ac7bdf9429c14166d4b892f` later exited 2 because a source-inspection grep named a nonexistent test file, not because the Go tests failed.
+ Full live running-output streaming and a new CLI command are deliberately not implemented. Existing CLI Doctor and Recover remain system-level and use the shared durable evidence; MCP retains user-level review and authorization.
+ These additive observable MCP changes are Minor-class under the release policy, without changing VERSION in this development commit.
+
+
 **Priority: medium. Evidence: real integration failure plus explicit wire shape; valid existing contract, not failed cancellation.**
 
 [P3 first real Python run](https://github.com/vanishs/boxweave/blob/c46dfa902cd04130efe01496feec39c6aaf3b231/docs/development/MCP_ACCEPTANCE_SUITE_RESEARCH_AND_PLAN.md#L323): outer Exec 574d750a7cbd3139258066251ca04195 exited 1, runner BLOCKED_UNCERTAIN because operation_cancel has a distinct cancel_operation envelope. Read-only original lookup Exec 52e0f597cc3d7dcf3568642bf9a882c5 recovered cancellation attempt 9243a3df05a6a917dcc797e6cf22a992, terminal FAILED ORIGINAL_ALREADY_DISPATCHED_CANCEL_UNSUPPORTED (correct expected refusal). Runner fix [995bae58](https://github.com/vanishs/boxweave/commit/995bae58d9f9efc4a65e2fb2cc8ecfbbc6d71ebf), regression [a2c21476](https://github.com/vanishs/boxweave/commit/a2c214766af4142269eb9d1e583993d850a67f5a), exact attempt selection. No replay or lost native operation. [Cancel result](https://github.com/vanishs/boxweave/blob/32bb92b5460313d53e1288cf03b59c53355af745/internal/control/operation_output_cancel.go#L48-L60) explicitly returns tracking_id, target_operation_id, cancel_operation. [Operation get/list](https://github.com/vanishs/boxweave/blob/32bb92b5460313d53e1288cf03b59c53355af745/internal/control/operation_tools.go), [recovery](https://github.com/vanishs/boxweave/blob/32bb92b5460313d53e1288cf03b59c53355af745/internal/control/operation_recover.go), [public tool contracts](https://github.com/vanishs/boxweave/blob/32bb92b5460313d53e1288cf03b59c53355af745/docs/design/MCP_TOOL_CONTRACTS.md).

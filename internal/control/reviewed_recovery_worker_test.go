@@ -96,7 +96,12 @@ func TestPR211HTTPReviewedDiscardHandoffAndResume(t *testing.T) {
 		if e != nil || v == nil || v.IsError {
 			t.Fatalf("reviewed MCP call refused: %+v %v", v, e)
 		}
-		return b4MCPData(t, v, e)["reviewed_attempt"].(map[string]any)
+		data := b4MCPData(t, v, e)
+		attempt := data["reviewed_attempt"].(map[string]any)
+		if data["operation_id"] != attempt["operation_id"] {
+			t.Fatal("review attempt locator mismatch", data)
+		}
+		return attempt
 	}
 	first := call()
 	id := first["operation_id"].(string)

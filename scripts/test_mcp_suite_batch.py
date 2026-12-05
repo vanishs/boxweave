@@ -83,6 +83,34 @@ class BatchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             mutation_receipt("operation_cancel", {"operation_id": ORIGINAL, "cancel_operation": {"operation_id": cancel_id}})
 
+    def test_missing_cancel_attempt_is_not_a_receipt(self):
+        for bad in (
+            {"operation_id": ORIGINAL},
+            {"operation_id": ORIGINAL, "target_operation_id": ORIGINAL},
+            {"cancel_operation": {"operation_id": ORIGINAL}, "target_operation_id": ORIGINAL},
+        ):
+            with self.assertRaises(ValueError):
+                mutation_receipt("operation_cancel", bad)
+
+    def test_wire_recovery_receipt(self):
+        attempt = {"operation_id": "b" * 32, "state": "FAILED"}
+        original = {"original_operation_id": ORIGINAL}
+        record = {"diagnosis": original, "recovery": {**original, "operation": attempt}}
+        self.assertEqual(mutation_receipt("operation_recover", record), attempt)
+        self.assertEqual(mutation_receipt("operation_recover",
+            {**record, "operation_id": attempt["operation_id"]}), attempt)
+        self.assertEqual(mutation_receipt("operation_recover",
+            {"diagnosis": original, "reviewed_attempt": attempt}), attempt)
+        for bad in (
+            {**record, "operation_id": ORIGINAL},
+            {**record, "reviewed_attempt": attempt},
+            {"diagnosis": original},
+            {"diagnosis": original, "reviewed_attempt": {"operation_id": ORIGINAL}},
+            {"diagnosis": original, "recovery": {"original_operation_id": "c" * 32, "operation": attempt}},
+        ):
+            with self.assertRaises(ValueError):
+                mutation_receipt("operation_recover", bad)
+
     def test_recovery_mode_classification(self):
         metadata = {"annotations": {"readOnlyHint": False}}
         self.assertFalse(is_mutation("operation_recover", {"mode": "inspect"}, metadata))
