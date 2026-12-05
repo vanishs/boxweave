@@ -33,6 +33,8 @@ Original real native test: [exact df2c604 retention job](https://github.com/vani
 
 ## 3. R2 — Long-lived network capacity: retired identities and address holds
 
+Current source-level implementation evidence and owner decision: [P2 network capacity decision](V1_NETWORK_CAPACITY_P2_DECISION.md). The archived H4B proposal remains the authority for unapproved reuse semantics.
+
 **Priority: high. Evidence: confirmed intentional retention and live observations; no actual exhaustion observed in #215. Existing unapproved proposal must be reused, not duplicated.**
 
 [Network design, capacity](https://github.com/vanishs/boxweave/blob/32bb92b5460313d53e1288cf03b59c53355af745/docs/design/NETWORK.md#L17-L21): 1,024 logical owned slots, 8,192 retired identity bound, addresses may exhaust first, 32 retained directional grants and 8,192 Root history bound. Existing /24 bridges not resized silently. [PR188 H4B reclamation proposal](https://github.com/vanishs/boxweave/blob/32bb92b5460313d53e1288cf03b59c53355af745/docs/development/PR188_H4B_RECLAMATION_DESIGN.md) already documents /24 nominal 253 cumulative held addresses, /21 nominal 2045, reserve, alternatives B exact retired tuple reclaim and C authenticated checkpoint/compaction. Existing policy is deliberately fail-closed; no safe automatic reuse currently approved.

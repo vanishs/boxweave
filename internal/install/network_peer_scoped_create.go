@@ -151,7 +151,7 @@ func nativeScopedTerminalPolicy(ctx context.Context, db scopedLifecycleLedger, r
 	if err != nil || original.Project != r.Project || original.Bridge != r.Bridge {
 		return zero, errors.New("scoped lifecycle root identity mismatch")
 	}
-	_, last, err := scopedPeerBootCurrent(nativePeerFreshJournalDir, 0, original, initial, "")
+	_, last, err := scopedPeerBootCurrentContext(ctx, nativePeerFreshJournalDir, 0, original, initial, "")
 	if err != nil || !slices.Equal(last.Active, policy.Active) {
 		return zero, errors.New("scoped lifecycle policy differs from published root policy")
 	}

@@ -237,7 +237,7 @@ func scopedOfflineReviewRead(ctx context.Context, project string, approved *Scop
 	if e != nil {
 		return zero, e
 	}
-	guard, last, e := scopedPeerBootCurrent(nativePeerFreshJournalDir, 0, r, initial, "")
+	guard, last, e := scopedPeerBootCurrentContext(ctx, nativePeerFreshJournalDir, 0, r, initial, "")
 	if e != nil || len(last.Active) != 0 {
 		return zero, errors.New("scoped offline terminal guard unverified")
 	}

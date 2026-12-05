@@ -59,7 +59,7 @@ func NativeScopedGuardBoot(ctx context.Context) error {
 		if err = nativePeerFreshQuarantineReceipt(r); err != nil {
 			return err
 		}
-		current, _, err := scopedPeerBootCurrent(nativePeerFreshJournalDir, 0, r, initial, "")
+		current, _, err := scopedPeerBootCurrentContext(ctx, nativePeerFreshJournalDir, 0, r, initial, "")
 		if err != nil {
 			// No native write has been attempted. The independently verified
 			// no-grant initial policy is strictly more restrictive than any

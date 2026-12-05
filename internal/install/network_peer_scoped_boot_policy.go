@@ -3,6 +3,8 @@ package install
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,34 +39,44 @@ const scopedPeerBootPolicyLimit = networklimits.ScopedPeerHistoryLimit
 func scopedPeerBootPolicyName(n int) string { return fmt.Sprintf("policy-%08d.json", n) }
 
 func scopedPeerBootRead(d *os.File, uid uint32, name string) (scopedPeerBootPolicy, error) {
+	p, _, e := scopedPeerBootReadDigest(d, uid, name)
+	return p, e
+}
+
+// Hash the already validated canonical bytes using the exact existing v2
+// nativePrepareStateDigest framing. Avoid a second marshaling of the validated record.
+func scopedPeerBootReadDigest(d *os.File, uid uint32, name string) (scopedPeerBootPolicy, string, error) {
 	var zero scopedPeerBootPolicy
 	fd, e := unix.Openat(int(d.Fd()), name, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if e != nil {
-		return zero, e
+		return zero, "", e
 	}
 	f := os.NewFile(uintptr(fd), name)
 	defer f.Close()
 	st, e := f.Stat()
 	if e != nil {
-		return zero, e
+		return zero, "", e
 	}
 	sys, ok := st.Sys().(*syscall.Stat_t)
 	if !ok || sys.Uid != uid || sys.Nlink != 1 || !st.Mode().IsRegular() || st.Mode().Perm() != 0600 {
-		return zero, errors.New("untrusted boot policy inode")
+		return zero, "", errors.New("untrusted boot policy inode")
 	}
 	b, e := io.ReadAll(io.LimitReader(f, 262145))
 	if e != nil || len(b) > 262144 {
-		return zero, errors.New("oversized boot policy")
+		return zero, "", errors.New("oversized boot policy")
 	}
 	var p scopedPeerBootPolicy
 	if json.Unmarshal(b, &p) != nil {
-		return zero, errors.New("invalid boot policy")
+		return zero, "", errors.New("invalid boot policy")
 	}
 	canonical, e := json.Marshal(p)
 	if e != nil || !bytes.Equal(b, append(canonical, '\n')) {
-		return zero, errors.New("noncanonical boot policy")
+		return zero, "", errors.New("noncanonical boot policy")
 	}
-	return p, nil
+	h := sha256.New()
+	h.Write([]byte("\"scoped-peer-boot-policy-v2\"\n"))
+	h.Write(b)
+	return p, hex.EncodeToString(h.Sum(nil)), nil
 }
 func scopedPeerBootWrite(d *os.File, p scopedPeerBootPolicy) error {
 	b, e := json.Marshal(p)
@@ -89,22 +101,73 @@ func scopedPeerBootWrite(d *os.File, p scopedPeerBootPolicy) error {
 	}
 	return d.Sync()
 }
-func scopedPeerBootCompile(r nativePeerFreshJournalRecord, p scopedPeerBootPolicy) (NativePeerGuardPlan, error) {
+func scopedPeerBootPolicyIdentity(r nativePeerFreshJournalRecord, p scopedPeerBootPolicy) error {
 	if p.Schema != 2 || p.Sequence < 1 || p.Sequence > scopedPeerBootPolicyLimit || !scopedLifecycleID.MatchString(p.OriginalID) || p.HostSHA256 != r.HostSHA256 || p.Project != r.Project || p.Bridge != r.Bridge ||
 		!scopedPeerUUID.MatchString(p.SourceUUID) || !scopedPeerUUID.MatchString(p.TargetUUID) || p.SourceUUID == p.TargetUUID {
-		return NativePeerGuardPlan{}, errors.New("untrusted boot policy identity")
+		return errors.New("untrusted boot policy identity")
 	}
 	for _, h := range []string{p.PreviousSHA256, p.BeforeSHA256, p.AfterSHA256, p.ProofSHA256, p.PlanSHA256, p.FinalSHA256} {
 		if !nativePeerGuardSHA256Valid(h) {
-			return NativePeerGuardPlan{}, errors.New("invalid boot policy digest")
+			return errors.New("invalid boot policy digest")
 		}
 	}
+	return nil
+}
+
+func scopedPeerBootCompile(r nativePeerFreshJournalRecord, p scopedPeerBootPolicy) (NativePeerGuardPlan, error) {
+	if e := scopedPeerBootPolicyIdentity(r, p); e != nil {
+		return NativePeerGuardPlan{}, e
+	}
+	return scopedPeerBootCompileProjection(r, p)
+}
+
+func scopedPeerBootCompileProjection(r nativePeerFreshJournalRecord, p scopedPeerBootPolicy) (NativePeerGuardPlan, error) {
 	nw := &api.Network{Name: r.Bridge, Type: "bridge", Managed: true, Status: "Created", NetworkPut: api.NetworkPut{Config: api.ConfigMap{"ipv4.address": r.IPv4CIDR, "ipv6.address": r.IPv6CIDR}}}
 	target := NativePrepareTarget{Project: r.Project, Network: r.Bridge, ACL: "bw-fresh-initial-guard"}
 	if len(p.Active) == 0 && len(p.Members) == 0 {
 		return nativePeerFreshInitialGuard(target, nw)
 	}
 	return NativePeerGuardFromSnapshot(target, nw, p.Members, p.Active, nil)
+}
+
+// Reuse pure compilation only within a single full history scan of the
+// same trusted installation. Two entries cover repeated grant/revoke churn
+// without retaining an unbounded number of full member inventories.
+// Never cache journal checks, policy identity, digest or transition authority.
+type scopedPeerBootCompileCache struct {
+	root    nativePeerFreshJournalRecord
+	entries [2]struct {
+		valid   bool
+		members []NativePeerGuardMember
+		active  []state.PeerGrantBinding
+		plan    NativePeerGuardPlan
+	}
+	next int
+}
+
+func (c *scopedPeerBootCompileCache) compile(r nativePeerFreshJournalRecord, p scopedPeerBootPolicy) (NativePeerGuardPlan, error) {
+	if e := scopedPeerBootPolicyIdentity(r, p); e != nil {
+		return NativePeerGuardPlan{}, e
+	}
+	if c.root != r {
+		*c = scopedPeerBootCompileCache{root: r}
+	}
+	for _, v := range c.entries {
+		if v.valid && slices.Equal(v.members, p.Members) && slices.Equal(v.active, p.Active) {
+			return v.plan, nil
+		}
+	}
+	plan, e := scopedPeerBootCompileProjection(r, p)
+	if e != nil {
+		return NativePeerGuardPlan{}, e
+	}
+	v := &c.entries[c.next]
+	v.valid = true
+	v.members = slices.Clone(p.Members)
+	v.active = slices.Clone(p.Active)
+	v.plan = plan
+	c.next = (c.next + 1) % len(c.entries)
+	return plan, nil
 }
 
 // Independently validate the complete immutable step chain against the
@@ -170,8 +233,15 @@ func scopedPeerBootJournal(dir string, uid uint32, p scopedPeerBootPolicy) error
 }
 
 func scopedPeerBootCurrent(dir string, uid uint32, r nativePeerFreshJournalRecord, initial NativePeerGuardPlan, except string) (NativePeerGuardPlan, scopedPeerBootPolicy, error) {
+	return scopedPeerBootCurrentContext(context.Background(), dir, uid, r, initial, except)
+}
+
+func scopedPeerBootCurrentContext(ctx context.Context, dir string, uid uint32, r nativePeerFreshJournalRecord, initial NativePeerGuardPlan, except string) (NativePeerGuardPlan, scopedPeerBootPolicy, error) {
 	var last scopedPeerBootPolicy
 	var zero NativePeerGuardPlan
+	if e := ctx.Err(); e != nil {
+		return zero, last, e
+	}
 	d, e := nativePeerFreshJournalOpenAt(dir, uid)
 	if e != nil {
 		return zero, last, e
@@ -201,15 +271,19 @@ func scopedPeerBootCurrent(dir string, uid uint32, r nativePeerFreshJournalRecor
 	slices.Sort(files)
 	current := initial
 	prev := initial.DigestSHA256
+	var cache scopedPeerBootCompileCache
 	for i, name := range files {
+		if e := ctx.Err(); e != nil {
+			return zero, scopedPeerBootPolicy{}, e
+		}
 		if name != scopedPeerBootPolicyName(i+1) {
 			return zero, last, errors.New("noncontiguous boot policy history")
 		}
-		p, e := scopedPeerBootRead(d, uid, name)
+		p, digest, e := scopedPeerBootReadDigest(d, uid, name)
 		if e != nil || p.Sequence != i+1 || p.PreviousSHA256 != prev || p.BeforeSHA256 != current.DigestSHA256 || !pending[p.OriginalID] || p.OriginalID == except {
 			return zero, last, errors.New("boot policy lineage mismatch")
 		}
-		next, e := scopedPeerBootCompile(r, p)
+		next, e := cache.compile(r, p)
 		if e != nil || next.DigestSHA256 != p.AfterSHA256 || nativePeerGuardValidateOneDirectionDelta(current, next) != nil || !scopedPeerBootDelta(last.Active, p) {
 			return zero, last, errors.New("untrusted boot policy direction delta")
 		}
@@ -217,7 +291,7 @@ func scopedPeerBootCurrent(dir string, uid uint32, r nativePeerFreshJournalRecor
 			return zero, last, e
 		}
 		delete(pending, p.OriginalID)
-		prev = nativePrepareStateDigest("scoped-peer-boot-policy-v2", p)
+		prev = digest
 		current = next
 		last = p
 	}
@@ -229,6 +303,9 @@ func scopedPeerBootCurrent(dir string, uid uint32, r nativePeerFreshJournalRecor
 	}
 	if len(pending) != 0 {
 		return zero, last, errors.New("unpublished Peer original: refuse boot restore")
+	}
+	if e := ctx.Err(); e != nil {
+		return zero, scopedPeerBootPolicy{}, e
 	}
 	return current, last, nil
 }
@@ -275,7 +352,7 @@ func scopedPeerBootPublish(ctx context.Context, dir string, uid uint32, r native
 	if witness == nil || proof.RecoveryOnly || rec.Status != "COMPLETE_VERIFIED" || rec.VerifiedSteps != 4 || rec.RecoveryOnly || rec.OriginalID != proof.OriginalID || rec.Project != r.Project || rec.Bridge != r.Bridge || rec.ProofSHA256 != state.ScopedPeerProofSHA256(proof) {
 		return errors.New("unverified boot publication original")
 	}
-	current, last, e := scopedPeerBootCurrent(dir, uid, r, initial, rec.OriginalID)
+	current, last, e := scopedPeerBootCurrentContext(ctx, dir, uid, r, initial, rec.OriginalID)
 	if e != nil {
 		return e
 	}
@@ -314,7 +391,7 @@ func scopedPeerBootPublish(ctx context.Context, dir string, uid uint32, r native
 	if e = scopedPeerBootWrite(d, p); e != nil {
 		return e
 	}
-	got, _, e := scopedPeerBootCurrent(dir, uid, r, initial, "")
+	got, _, e := scopedPeerBootCurrentContext(ctx, dir, uid, r, initial, "")
 	if e != nil || got != next {
 		return errors.New("boot policy durable readback failed")
 	}
