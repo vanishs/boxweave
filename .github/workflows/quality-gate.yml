@@ -13,15 +13,17 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: v1-quality-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   quality-gate:
     name: quality-gate
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # Coalesce the source check without cancelling read-only candidate work.
+    concurrency:
+      group: v1-quality-${{ github.workflow }}-${{ github.ref }}
+      cancel-in-progress: true
+    outputs:
+      full: ${{ steps.scope.outputs.full }}
     steps:
       - name: Checkout entire history for changed-file whitespace validation
         uses: actions/checkout@v4
@@ -54,10 +56,10 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Check whole repository formatting (gofmt, UTF-8, LF, Markdown, YAML, JSON)
-        run: python3 scripts/check_format.py
+        run: make ci-format
       - name: Parse tracked YAML and refuse duplicate keys
         if: steps.scope.outputs.full == 'true'
-        run: go run scripts/check_yaml.go
+        run: make ci-yaml
       - name: Reject newly introduced trailing whitespace
         shell: bash
         run: |
@@ -66,48 +68,48 @@ jobs:
           git diff --check "$base" HEAD
       - name: Check tracked shell script syntax
         if: steps.scope.outputs.full == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          while IFS= read -r path; do
-            sh -n "$path"
-          done < <(git ls-files '*.sh' '.githooks/pre-*')
+        run: make ci-shell
       - name: Complete offline Python regression (clean runner)
         if: steps.scope.outputs.full == 'true'
-        run: |
-          python3 -m unittest discover -s scripts -p 'test_*.py' -q
-          python3 scripts/pr188_h3a_oauth.py
+        run: make ci-python
       - name: Bounded 1024 SQLite and native model acceptance (not physical scale)
         if: steps.scope.outputs.full == 'true'
-        env:
-          BOXWEAVE_N4_PERF_FIXTURE: n4-1024-local-only
-        run: |
-          go test -count=1 -v ./internal/state -run '^TestN4ProjectCapacityAndNetworkAudit1024LocalBudget$'
-          go test -count=1 -v ./internal/native -run '^Test(N3NativeProject1024ObjectsAnd1025FailureNoPartial|N3NativeSnapshotFullNetworkLeaseRaceIsFailClosed)$'
+        run: make ci-model
       - name: Ensure precise Go module formatting and verified checksums
         if: steps.scope.outputs.full == 'true'
-        run: |
-          go mod verify
-          go mod tidy -diff
+        run: make ci-module
       - name: Static Go vet
         if: steps.scope.outputs.full == 'true'
-        run: go vet ./...
+        run: make ci-vet
       - name: Full Go race regression tests
         if: steps.scope.outputs.full == 'true'
-        env:
-          CGO_ENABLED: "1"
-        run: |
-          go test -race -count=1 ./...
-          go test -tags=s1lab -count=1 ./internal/install
+        run: make ci-race
       - name: Verify Go source builds
         if: steps.scope.outputs.full == 'true'
-        env:
-          CGO_ENABLED: "1"
-        run: go build ./...
+        run: make ci-build
 
       - name: Documentation-only fast-path verdict
         if: steps.scope.outputs.full == 'false'
         run: echo "CI_DOCS_ONLY_FAST_PATH=PASS (format, whitespace and classifier tests)"
+
+  # Same-run dependencies, not cross-workflow polling or historical reuse.
+  # The original standalone RC and manual S1 routes keep their own checks.
+  source-s1:
+    needs: quality-gate
+    if: (github.event_name == 'pull_request' && needs.quality-gate.outputs.full == 'true') || (github.event_name == 'push' && github.ref == 'refs/heads/feat/v1-s1-foundation-20261108')
+    uses: ./.github/workflows/v1-s1-check.yml
+    with:
+      common-source-verified: ${{ needs.quality-gate.outputs.full == 'true' }}
+
+  distribution:
+    needs: quality-gate
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/v1-release.yml
+    with:
+      common-source-verified: ${{ needs.quality-gate.outputs.full == 'true' }}
 
 # Required check name: "quality-gate" (this job).
 # To actually block merges configure a GitHub ruleset on v1, requiring this

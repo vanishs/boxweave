@@ -15,8 +15,11 @@ class MigrationTests(unittest.TestCase):
             for forbidden in ("\n  publish:\n", "contents: write", "gh release create",
                               "BOXWEAVE_RELEASE_ROUTE", "actions/create-github-app-token"):
                 self.assertNotIn(forbidden,source)
-        self.assertIn("pull_request:",rc)
-        self.assertIn("branches: [v1,",rc)
+        quality = (workflows / "quality-gate.yml").read_text()
+        self.assertIn("workflow_call:",rc)
+        self.assertIn('branches: ["release/v1.*-rc.*"]',rc)
+        self.assertIn("pull_request:",quality)
+        self.assertIn("uses: ./.github/workflows/v1-release.yml",quality)
         self.assertIn("workflow_dispatch:",stable)
         self.assertIn("group: v1-stable-candidate-readonly",stable)
         self.assertNotIn("group: v1-release-orchestration",rc+stable)
