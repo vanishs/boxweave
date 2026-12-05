@@ -24,13 +24,15 @@ import test_release_publication as fixture
 
 class NativeReviewTests(unittest.TestCase):
     def setUp(self):
-        self.f=fixture.PublicationTests();self.f.setUp();self.addCleanup(self.f.doCleanups)
+        self.f=fixture.PublicationTests()
+        self.f.automatic_rc_fixture=getattr(self,"automatic_rc_fixture",False)
+        self.f.setUp();self.addCleanup(self.f.doCleanups)
         f=self.f
         receipt=f.report["native"]["lanes"][0]
         self.native_run=receipt["original"]["run_id"]
         self.native_attempt=receipt["original"]["attempt"]
         self.dispatch=receipt["receipt"]["ci"]["dispatch_source"]
-        self.env={"BOXWEAVE_RELEASE_APPROVAL_MODE":"native","GITHUB_ACTIONS":"true",
+        self.env={"BW_PUBLICATION_ENVIRONMENT":n.ENVIRONMENT,"GITHUB_ACTIONS":"true",
                   "GITHUB_EVENT_NAME":"workflow_dispatch","GITHUB_REPOSITORY":"vanishs/boxweave",
                   "GITHUB_REF":"refs/heads/v1","GITHUB_REF_PROTECTED":"true",
                   "GITHUB_WORKFLOW_REF":"vanishs/boxweave/"+n.WORKFLOW+"@refs/heads/v1",
@@ -45,6 +47,9 @@ class NativeReviewTests(unittest.TestCase):
                      "deployment_branch_policy":{"protected_branches":True,"custom_branch_policies":False},
                      "protection_rules":[{"type":"required_reviewers","id":72,
                          "prevent_self_review":False,"reviewers":[{"type":"User","reviewer":{"type":"User","id":8,"login":"fixture"}}]}]}
+        self.auto_config={"id":76,"name":n.AUTO_ENVIRONMENT,
+                          "deployment_branch_policy":{"protected_branches":True,"custom_branch_policies":False},
+                          "protection_rules":[]}
         self.review={"state":"approved","comment":n.PREFIX+" https://github.com/vanishs/boxweave/pull/225",
                      "environments":[{"id":71,"name":n.ENVIRONMENT}],
                      "user":{"id":8,"login":"fixture","type":"User"}}
@@ -65,6 +70,7 @@ class NativeReviewTests(unittest.TestCase):
         rid=self.run["id"]
         return copy.deepcopy({"actions/runs/"+str(rid):self.run,
              "environments/"+n.ENVIRONMENT:self.config,
+             "environments/"+n.AUTO_ENVIRONMENT:self.auto_config,
              "actions/runs/"+str(rid)+"/approvals":self.history,
              f"actions/runs/{rid}/attempts/1/jobs?per_page=100":{"total_count":len(self.jobs),"jobs":self.jobs},
              f"actions/runs/{rid}/artifacts?per_page=100":{"total_count":len(self.artifacts),"artifacts":self.artifacts},
@@ -113,16 +119,41 @@ class NativeReviewTests(unittest.TestCase):
         self.assertEqual(f.api.calls,[])
         intent.validate_intent(f.row)
 
-    def test_missing_denied_duplicate_wrong_user_and_no_attestation(self):
+    def test_missing_denied_duplicate_wrong_user(self):
         self.make()
         for history in ([],[dict(self.review,state="rejected")],[self.review,self.review],
-                        [dict(self.review,user={"id":99,"login":"foreign","type":"User"})],
-                        [dict(self.review,comment="Approved")],
-                        [dict(self.review,comment=n.PREFIX)],
-                        [dict(self.review,comment=n.PREFIX+" https://example.invalid")]):
+                        [dict(self.review,user={"id":99,"login":"foreign","type":"User"})]):
             self.history=history
             with self.subTest(history=history),self.assertRaises(ValueError):self.verify()
         self.assertEqual(self.f.api.calls,[])
+
+    def test_optional_comment_bound_to_actual_review_without_recording_text(self):
+        self.make()
+        for comment in (None,"","Approved","arbitrary comment","中文"):
+            review=dict(self.review,comment=comment)
+            self.history=[review]
+            approval,proof,recheck=self.verify()
+            self.assertEqual(proof["format"],2)
+            self.assertEqual(proof["attestation"],n.BUTTON_ATTESTATION)
+            self.assertEqual(proof["review_sha256"],p.fingerprint(review))
+            self.assertEqual(approval["evidence"],["https://github.com/vanishs/boxweave/actions/runs/"+str(self.run["id"])])
+            recheck()
+            self.history=[dict(review,comment="changed")]
+            with self.assertRaisesRegex(ValueError,"approval changed"):recheck()
+        self.assertEqual(self.f.api.calls,[])
+
+    def test_wrong_environment_output_cannot_authorize_publication(self):
+        self.make()
+        self.env["BW_PUBLICATION_ENVIRONMENT"]=n.AUTO_ENVIRONMENT
+        with self.assertRaisesRegex(ValueError,"routing changed"):self.verify()
+        self.assertEqual(self.f.api.calls,[])
+
+    def test_historical_receipt_retains_legacy_attestation_validation(self):
+        self.make()
+        approval,proof,_=self.verify()
+        original={**proof,"format":1,"attestation":self.review["comment"]}
+        n.validate_proof(original)
+        with self.assertRaises(ValueError):n.validate_proof({**original,"attestation":""})
 
     def test_attempt_drift_and_preexisting_approval_block(self):
         self.history=[self.review]
@@ -235,7 +266,113 @@ class NativeReviewTests(unittest.TestCase):
         for path in ("actions/runs/42/pending_deployments?attempt=2","environments/foreign",
                      "actions/runs/42/approvals?attempt=2","environments/boxweave-release-publication/variables"):
             with self.assertRaises(ValueError):a.request(path)
-        self.assertEqual(n.mode({}),"legacy")
-        with self.assertRaises(ValueError):n.mode({"BOXWEAVE_RELEASE_APPROVAL_MODE":"unknown"})
+        self.assertEqual(a.request("environments/"+n.AUTO_ENVIRONMENT).get_method(),"GET")
+
+class AutomaticRCPolicyTests(unittest.TestCase):
+    def setUp(self):
+        from test_release_auto_review import AutoReviewTests
+        self.g=AutoReviewTests();self.g.setUp();self.addCleanup(self.g.doCleanups)
+        self.g.write("VERSION","1.0.1\n")
+        self.g.write("V1_PUBLISHED_RELEASE","v1.0.0\n")
+        self.g.write("README.md","new\n")
+        self.g.write("scripts/release_candidate.py","# provenance only\n")
+        self.g.write("install.sh",(self.g.root/"install.sh").read_text().replace("old message","new diagnostic wording"))
+        self.source=self.g.commit("reviewed narrow delta")
+        self.plan={"tag":"v1.0.1-rc.1","stable_baseline":{"source":self.g.base,"tag":"v1.0.0"},
+                   "baseline_fingerprint":"a"*64,"candidate_fingerprint":"a"*64,"contract_changes":[]}
+
+    def decision(self,source=None,**plan):
+        return n.rc_applicability({"plan":{**self.plan,**plan},"merged_source":source or self.source},self.g.root)
+
+    def test_real_git_narrow_delta_and_stable_never_automatic(self):
+        self.assertIsNone(self.decision())  # a newly added selector is not trusted
+        self.g.git("reset","--hard",self.g.base)
+        self.g.write("V1_PUBLISHED_RELEASE","v1.0.0\n")
+        self.g.base=self.g.commit("existing stable selector")
+        self.plan["stable_baseline"]["source"]=self.g.base
+        self.g.write("VERSION","1.0.1\n")
+        self.g.write("README.md","new\n")
+        self.g.write("scripts/release_candidate.py","# provenance only\n")
+        self.g.write("install.sh",(self.g.root/"install.sh").read_text().replace("old message","new diagnostic wording"))
+        self.source=self.g.commit("narrow")
+        decision=self.decision()
+        self.assertEqual(decision["additional_gate_scope"],"NO_ADDITIONAL_PRODUCT_GATE_INPUT_CHANGE")
+        self.assertIn("ARM64_LIFECYCLE_NOT_RUN",decision["limitations"])
+        self.assertEqual(decision,self.decision())
+        self.assertIsNone(self.decision(tag="v1.0.1"))
+        self.assertIsNone(self.decision(candidate_fingerprint="b"*64))
+        self.assertIsNone(self.decision(contract_changes=[{"change":"modified"}]))
+        for path,value in (("internal/state/schema.go","package state\nconst Schema=9\n"),
+                           ("internal/control/box.go","package control\nfunc List(){println(1)}\n"),
+                           ("tests/changed.sh","echo removed gate\n"),
+                           (".github/workflows/v1-release-orchestration.yml","name: changed builder\n"),
+                           ("scripts/release_prepared_build.py","# changed build flags\n"),
+                           ("install.sh","#!/bin/sh\necho changed\n"),
+                           ("VERSION","1.0.2\n")):
+            self.g.git("reset","--hard",self.source)
+            self.g.write(path,value)
+            self.assertIsNone(self.decision(self.g.commit("unknown")))
+
+    def test_automatic_packet_and_original_journal_receipt(self):
+        g=NativeReviewTests();g.automatic_rc_fixture=True;g.setUp();self.addCleanup(g.doCleanups)
+        f=g.f
+        decision={"policy":n.RC_POLICY,"source":f.source,
+                  "baseline_source":f.row["plan"]["stable_baseline"]["source"],
+                  "catalog_sha256":"a"*64,"delta_sha256":"b"*64,"decisions_sha256":"c"*64,
+                  "additional_gate_scope":"NO_ADDITIONAL_PRODUCT_GATE_INPUT_CHANGE",
+                  "limitations":["ARM64_LIFECYCLE_NOT_RUN","PUBLIC_WAN_SEPARATE_NOT_INFERRED"]}
+        # Actual git applicability is tested above. Here exercise real packet,
+        # run, archive, protected route and durable publication state transitions.
+        with patch.object(n,"rc_applicability",return_value=decision):
+            packet=g.make()
+            g.history=[]
+            g.env["BW_PUBLICATION_ENVIRONMENT"]=n.AUTO_ENVIRONMENT
+            approval,proof,recheck=g.verify()
+            self.assertEqual(packet["rc_applicability"],decision)
+            self.assertEqual(proof["format"],3)
+            self.assertEqual(approval["approved_by"],n.RC_POLICY)
+            self.assertNotIn("reviewer_id",proof)
+            recheck()
+            g.auto_config["protection_rules"]=[{"type":"required_reviewers"}]
+            with self.assertRaises(ValueError):recheck()
+            g.auto_config["protection_rules"]=[]
+            g.env["BW_PUBLICATION_ENVIRONMENT"]=n.ENVIRONMENT
+            with self.assertRaisesRegex(ValueError,"routing changed"):g.verify()
+            g.env["BW_PUBLICATION_ENVIRONMENT"]=n.AUTO_ENVIRONMENT
+            f.approval=approval;f.begin()
+            intent.validate_intent(f.row)
+            self.assertEqual(f.row["publication"]["approval"]["native_review"],proof)
+            with self.assertRaises(ValueError):n.validate_proof({**proof,"tag":proof["tag"].split("-rc.")[0]})
+            f.api.lost="tag"
+            with self.assertRaises(ConnectionError):f.step()
+            f.reload()
+            g.run["id"]+=1;g.env["GITHUB_RUN_ID"]=str(g.run["id"])
+            g.env["BW_PUBLICATION_RESUME"]=f.row["intent_id"]
+            g.make();g.history=[]
+            approval2,proof2,_=g.verify()
+            self.assertEqual(approval2,approval)
+            self.assertNotEqual(proof2["run_id"],proof["run_id"])
+            changed={**proof2,"rc_policy":{**decision,"delta_sha256":"e"*64}}
+            changed["policy_sha256"]=p.fingerprint(changed["rc_policy"])
+            with self.assertRaisesRegex(ValueError,"applicability changed"):
+                intent.apply_event(f.row,"PUBLISHING",{"native_reauthorizations":[changed]})
+            f.row=intent.transition(f.store,f.row,"PUBLISHING",native_reauthorizations=[proof2])
+            f.until("PUBLISHED")
+            intent.validate_intent(f.row)
+            self.assertEqual(f.api.calls,["tag","draft",*["upload"]*6,"publish"])
+            self.assertEqual(f.api.latest,21)
+
+    def test_automatic_environment_requires_existing_protected_policy(self):
+        api=Mock()
+        api.get.return_value={"id":72,"name":n.AUTO_ENVIRONMENT,
+                             "deployment_branch_policy":{"protected_branches":True,"custom_branch_policies":False},
+                             "protection_rules":[]}
+        config=n.automatic_environment(api)
+        self.assertEqual(config["name"],n.AUTO_ENVIRONMENT)
+        api.get.return_value["protection_rules"]=[{"type":"required_reviewers"}]
+        with self.assertRaises(ValueError):n.automatic_environment(api)
+        api.get.return_value["protection_rules"]=[]
+        api.get.return_value["deployment_branch_policy"]["protected_branches"]=False
+        with self.assertRaises(ValueError):n.automatic_environment(api)
 
 if __name__=="__main__":unittest.main()

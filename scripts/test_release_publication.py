@@ -125,6 +125,9 @@ class PublicationTests(unittest.TestCase):
               "stable_baseline":base,"rc_baseline":None,
               "contract_changes":[{"collection":"tools","identity":"box_list","change":"modified","fields":["description"]}],
               "compatibility":"MCP changes may break integrations","refresh":"recommended"}
+        if getattr(self,"automatic_rc_fixture",False):
+            plan.update(contract_changes=[],baseline_fingerprint="a"*64,candidate_fingerprint="a"*64,
+                        classification="patch",reason="Fixture narrow controller delta")
         plan["paths_sha256"]=policy.fingerprint(plan["paths"])
         row=intent.admit(self.store,plan,run_id=11,actor="fixture")
         claim={**fixture.claim,"intent_id":row["intent_id"],"plan_sha256":row["plan_sha256"]}

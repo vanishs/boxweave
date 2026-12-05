@@ -48,6 +48,17 @@ class AutoReviewTests(unittest.TestCase):
         self.assertEqual(result["kind"],"none")
         self.assertEqual(len(result["decision_evidence"]["decisions"]),2)
 
+    def test_delivery_build_inputs_require_exact_reviewed_transition(self):
+        self.write(".github/workflows/v1-release-orchestration.yml","name: changed builder")
+        self.write("scripts/release_prepared_build.py","# changed build flags")
+        self.assertEqual(self.classify(self.commit("unknown packaging"))[0]["kind"],"review")
+        for path,pairs in auto.REVIEWED_DELIVERY_DELTAS.items():
+            for old,new in pairs:
+                row={"path":path,"status":"M","old_mode":"100644","new_mode":"100644",
+                     "old_blob":old,"new_blob":new}
+                self.assertTrue(auto.reviewed_delivery_delta(row))
+                self.assertFalse(auto.reviewed_delivery_delta({**row,"new_blob":"f"*40}))
+
     def test_cli_body_and_literal_braces(self):
         self.write("cmd/boxweave/cli_contract.go",'package main\nfunc usage() {\n // } {\n println("new { }")\n if true { println("hi") }\n}\n')
         result,_=self.classify(self.commit("cli only"))

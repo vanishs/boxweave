@@ -53,6 +53,9 @@ CI_ONLY = frozenset({
 # Existing release controller source is not linked into the shipped binary.
 # Build/package recipes are intentionally excluded.
 CONTROLLER_ONLY = frozenset({
+    "scripts/release_candidate.py",
+    "scripts/release_prepared_evidence.py", "scripts/release_fixtures/pr225-native-approval-probe.yml.example",
+    "scripts/release_fixtures/pr225_native_approval_probe.py",
     "scripts/release_acceptance.py", "scripts/release_artifact_fetch.py",
     "scripts/release_build_claim.py", "scripts/release_closeout.py",
     "scripts/release_closeout_ci.py", "scripts/release_closeout_github.py",
@@ -67,6 +70,30 @@ CONTROLLER_ONLY = frozenset({
     "scripts/release_auto_review.py", "scripts/release_review_choice.py",
     "scripts/release_status.py", "scripts/release_diagnostic_observations.py", "scripts/release_native_approval.py",
 })
+# The orchestration workflow and prepared builder can change distributed
+# bytes. Only these exact reviewed provenance/approval-only blob transitions
+# are classified as nonproduct, never arbitrary edits to those paths.
+REVIEWED_DELIVERY_DELTAS = {
+    ".github/workflows/v1-release-orchestration.yml": frozenset({
+        ("88d7ee82b62046736722db260888901ffaa94a64","cf861344fa572d961ae2004ad2f2fb01548a408d"),
+        ("cf861344fa572d961ae2004ad2f2fb01548a408d","8cf45dea617c833197be5f6be408454451188d80"),
+        ("88d7ee82b62046736722db260888901ffaa94a64","8cf45dea617c833197be5f6be408454451188d80"),
+    }),
+    "scripts/release_prepared_build.py": frozenset({
+        ("df22fbf172f7c9c7ba72dfe6b93c893a5abee888","95f2145a34e180a70f45b3dc244d8779feef1578"),
+    }),
+}
+
+
+def reviewed_delivery_delta(row):
+    return (row["status"]=="M" and regular(row)
+            and (row["old_blob"],row["new_blob"]) in REVIEWED_DELIVERY_DELTAS.get(row["path"],()))
+
+
+def reviewed_nonproduct(row):
+    return nonproduct(row["path"]) or reviewed_delivery_delta(row)
+
+
 # Only the bodies of these reviewed standalone CLI entrypoints qualify.
 # Package-level declarations, build directives, imports and signatures must
 # remain identical. A lexical scan skips Go comments/quoted literals.
@@ -203,17 +230,17 @@ def classify(root, comparison, paths, *, ignored=(), active=None, baseline=None)
             return finish("review","Capability changes may require compatibility review")
         if any(x["path"] in ("go.mod","go.sum","install.sh","uninstall.sh","scripts/uninstall_core.py")
                or x["path"].startswith(("internal/state/","internal/install/"))
-               for x in effective if not nonproduct(x["path"])):
+               for x in effective if not reviewed_nonproduct(x)):
             return finish("review","Observed contract delta includes shared compatibility inputs; review fundamental impact")
         if any(not nonproduct(x["path"]) and not x["path"].startswith("internal/control/")
                for x in effective):
             return finish("review","Contract delta includes unresolved non-MCP implementation or packaging inputs")
-        if not effective or all(nonproduct(x["path"]) for x in effective):
+        if not effective or all(reviewed_nonproduct(x) for x in effective):
             return finish("review","Catalog changed without identified product input delta")
         return finish("minor","Canonical authenticated MCP contract changed; disclose integration impact")
     for row in effective:
         path=row["path"]
-        if nonproduct(path):
+        if reviewed_nonproduct(row):
             evidence["decisions"].append({"path":path,"role":"non-distributed"})
         elif path in CLI_ONLY and row["status"]=="M" and cli_body_change(root,row):
             evidence["decisions"].append({"path":path,"role":"reviewed-cli-only"})
