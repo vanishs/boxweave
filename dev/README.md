@@ -29,8 +29,8 @@ Run directly from the source tree; no installation or compilation.
 ```sh
 python3 dev/bwdev --help
 python3 dev/bwdev --json doctor
-python3 dev/bwdev --json context --path internal/install
-python3 dev/bwdev --json context --query "CI failure"
+python3 dev/bwdev --json context --path internal/install --limit 3
+python3 dev/bwdev --json context --query "CI failure" --limit 3
 ```
 
 Use `doctor --require go --require base` when a task needs the Go toolchain
@@ -42,6 +42,20 @@ readiness, automatically resume work, or replace existing gates.
 
 Run focused tests with `python3 dev/harness/check_runner.py 'test_bwdev*.py'` (or make test-bwdev).
 Run the applicable checks at the relevant integration/acceptance boundary; ordinary local iterations can use focused tests.
+
+## Documentation audit
+
+Use the optional, offline Python helper only when it helps review a documentation change. No installation, token, network request or new CI/hook gate is needed.
+
+```sh
+python3 dev/doc_audit.py
+python3 dev/doc_audit.py docs/design/MCP_TOOLS.md README.md
+python3 dev/doc_audit.py --include-history --json
+```
+
+Default scope is tracked current Markdown (historical archive, deprecated material and exact-path historical records are excluded). Explicit files/directories narrow the report; duplicate prose is compared against current documents. Use `--include-history` to include archive links in a broad review. Historical material is checked for links only, not current-fact drift. Untracked files are not silently included.
+
+The helper reports likely broken relative links/heading anchors, exact repeated substantial prose, and narrow explicit current-fact mismatches against the MCP discovery-test inventory, state schema source and published selector. It is a heuristic, not a semantic reviewer, full Markdown renderer or installed-version check. It skips fenced examples and external URLs; historical mentions and intentional repetition may be valid. Review findings instead of rewriting facts automatically. Exit 0 means the audit completed (even with findings); exit 2 means invocation or input failure. Existing format/CI checks are unchanged.
 
 ## Task history (v0.2)
 

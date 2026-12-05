@@ -13,6 +13,25 @@ Choose a guide based on what you want to do. Historical engineering records are 
 
 Historical counts and versions in dated plans, tests and reports remain valid evidence of their own revisions.
 
+## Develop and verify
+
+Choose the row matching the requested change. Start from the relevant source or original failure; open references only for the affected behavior. Paths are starting points, not an exhaustive implementation map.
+
+| Task | Source / entry point | Relevant reference |
+| --- | --- | --- |
+| Ordinary code change | [Contributing](../CONTRIBUTING.md), affected package/tests | [Workflow](development/AGENT_WORKFLOW.md), [quality gates](process/QUALITY_GATES.md) |
+| MCP tool, schema or client behavior | [Control](../internal/control), installed tools/list | [Catalog](design/MCP_TOOLS.md), [contracts](design/MCP_TOOL_CONTRACTS.md), [binding](design/MCP_BINDING.md) |
+| Original Operation, UNKNOWN or retry | [State](../internal/state), [recovery](../internal/recovery) | [Operations](design/OPERATIONS.md), [UNKNOWN recovery](process/UNKNOWN_MANUAL_RECOVERY.md) |
+| Native Box, file, network or nested behavior | [Native adapter](../internal/native), affected tests | [Contracts](design/MCP_TOOL_CONTRACTS.md), [network](design/NETWORK.md), [nesting](design/NESTING.md) as applicable |
+| Install, upgrade, Doctor/Recover | [Installer guide](../internal/install/AGENTS.md), [diagnostics](../internal/diagnostic) | [Installation](getting-started/MANUAL_INSTALL.md), [Doctor/Recover](process/DOCTOR_RECOVER.md) |
+| CI failure or test design | Original failing job/log, [Makefile](../Makefile), [scripts](../scripts) | [Quality gates](process/QUALITY_GATES.md), [acceptance](verification/ACCEPTANCE.md) |
+| Installed MCP coverage | [Scenario reference](../tests/mcp/README.md) | [Agent guide](verification/MCP_AGENT_ACCEPTANCE.md), [Python guide](verification/MCP_PYTHON_ACCEPTANCE.md) |
+| Release or version preparation | [Workflow files](../.github/workflows), actual release record | [Versioning](process/VERSIONING.md), [release operations](process/RELEASE_OPERATIONS.md), [closeout](process/RELEASE_CLOSEOUT.md) |
+| Resume interrupted work | Git/PR, original Operation IDs and actual results | [Optional resume skill](../dev/skills/task-resume/SKILL.md) |
+| Documentation change | Affected document and canonical fact source above | [Optional documentation audit](../dev/README.md#documentation-audit) |
+| Find a tool or skill | [Toolbox](../dev/README.md), [asset registry](../dev/INDEX.md) | Use only a relevant asset |
+| Historical investigation | [Archive](history/README.md) | Exact original revision and evidence |
+
 ## Use BoxWeave
 
 | Goal | Guide |
@@ -38,15 +57,5 @@ Historical counts and versions in dated plans, tests and reports remain valid ev
 | Durable work | [Operations](design/OPERATIONS.md), [tracking](design/TRACKING_CONTEXT.md), [continuity](design/AGENT_OPERATION_CONTINUITY.md), [development loop](product/DEVELOPMENT_LOOP.md) |
 | Maintenance | [Dependency lifecycle](process/DEPENDENCY_LIFECYCLE.md) |
 
-## Develop and verify
-
-| Topic | Reference |
-| --- | --- |
-| Contribute | [Contributing](../CONTRIBUTING.md), [agent instructions](../AGENTS.md), [workflow](development/AGENT_WORKFLOW.md), [current development approach](process/IMPLEMENTATION_PLAN.md) |
-| Verification | [Quality gates](process/QUALITY_GATES.md), [acceptance](verification/ACCEPTANCE.md), [risks](verification/OPEN_RISKS.md), [versioning](process/VERSIONING.md) |
-| Release automation | [Operator guide and migration](process/RELEASE_OPERATIONS.md), [publication and metadata closeout](process/RELEASE_CLOSEOUT.md) |
-| Optional MCP coverage suite | [Agent guide](verification/MCP_AGENT_ACCEPTANCE.md), [Python guide](verification/MCP_PYTHON_ACCEPTANCE.md), [scenario reference](../tests/mcp/README.md) |
-| Optional developer tools | [Toolbox](../dev/README.md), [asset index](../dev/INDEX.md) |
-| Historical records (on demand) | [Archive](history/README.md) |
 
 This is a navigation map, not a required reading sequence. Current source, the installed tool schemas and matching release contracts determine behavior. Dated reports describe their original evidence; publication and native acceptance are separate.

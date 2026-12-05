@@ -18,4 +18,4 @@ Follow the [server-side merge and verification policy](docs/process/QUALITY_GATE
 
 Go/toolchain and official SDK versions come from `go.mod`; CGO is required for the product. Use UTF-8/LF/final newline and gofmt; see the current format scripts and Makefile. Follow [versioning](docs/process/VERSIONING.md) at release preparation; ordinary development does not require a release or VERSION bump.
 
-Optional [development toolbox](dev/README.md), [workflow](docs/development/AGENT_WORKFLOW.md) and [MCP acceptance](docs/verification/MCP_AGENT_ACCEPTANCE.md) help when relevant.
+Use the [task-based navigation](docs/INDEX.md#develop-and-verify) when relevant. The [documentation audit](dev/README.md#documentation-audit) is an optional local review aid, not another gate.

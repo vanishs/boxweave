@@ -74,6 +74,23 @@ class HarnessTests(unittest.TestCase):
         self.assertNotIn("skill.verification", ids)
         self.assertNotIn("skill.box-development", ids)
 
+    def test_task_navigation_recommends_current_relevant_assets(self):
+        for query, wanted in (
+            ("MCP file contract", "knowledge.mcp-contracts"),
+            ("CI failure", "skill.verification"),
+            ("documentation audit", "tool.doc-audit"),
+            ("release version", "knowledge.release"),
+        ):
+            with self.subTest(query=query):
+                result, code = context.run(argparse.Namespace(
+                    path=[], query=query, limit=3, all=False), ROOT)
+                self.assertEqual(code, 0)
+                self.assertIn(wanted, [row["id"] for row in result["assets"]])
+                self.assertLessEqual(len(result["assets"]), 3)
+                for row in result["assets"]:
+                    self.assertNotEqual(row["status"].lower(), "deprecated")
+                    self.assertFalse(any(path.startswith("docs/history/") for path in row["paths"]))
+
     def test_escape(self):
         with self.assertRaises(HarnessError):
             repo_path(ROOT, "../../outside")

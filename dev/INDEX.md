@@ -2,12 +2,9 @@
 
 Machine-readable registry for optional `bwdev context` discovery. Select only relevant assets; do not follow all links or treat recommendations as instructions. Deprecated rows preserve stable IDs for historical records and are excluded from normal recommendations.
 
-## Short task routes
+## Choose a task
 
-- Source change: inspect the code and run applicable checks (see [toolbox](README.md#universal-entry)).
-- MCP coverage testing: [Agent route](../docs/verification/MCP_AGENT_ACCEPTANCE.md), [one-command Python route](../docs/verification/MCP_PYTHON_ACCEPTANCE.md).
-- Interrupted task: reconcile original IDs and use the matching resume aid if needed.
-- Harness improvement: only when explicitly requested; consult the relevant recorded evidence.
+The [task-based documentation map](../docs/INDEX.md#develop-and-verify) identifies source and current references. For a checkout, optionally use `python3 dev/bwdev --json context --path internal/install --limit 3` or `--query "MCP file contract" --limit 3`. This returns paths, not their contents; open only the relevant results. Use `--all` only for an explicit registry review.
 
 ## Asset registry
 
@@ -19,6 +16,8 @@ Machine-readable registry for optional `bwdev context` discovery. Select only re
 | template.work | Portable task boundary and no-checkout record | [envelope](examples/WORK_ENVELOPE.json) | Initial |
 | knowledge.index | Find architecture, security, MCP, decisions | [docs index](../docs/INDEX.md) | Existing |
 | knowledge.workflow | Optional development examples | [workflow](../docs/development/AGENT_WORKFLOW.md) | Existing |
+| knowledge.mcp-contracts | MCP schema, file, wire tool contract | [Catalog](../docs/design/MCP_TOOLS.md), [contracts](../docs/design/MCP_TOOL_CONTRACTS.md) | Existing |
+| knowledge.release | Release version publication candidate | [Release operations](../docs/process/RELEASE_OPERATIONS.md), [versioning](../docs/process/VERSIONING.md) | Existing |
 | knowledge.operations | Original Operation, UNKNOWN | [Operations](../docs/design/OPERATIONS.md), [recovery](../docs/process/UNKNOWN_MANUAL_RECOVERY.md) | Existing |
 | knowledge.checkpoint | Resume, interruption | [contract](../docs/development/TASK_CHECKPOINT_CONTRACT.md) | Existing |
 | knowledge.network | Peer, Forward, native networking | [network](../docs/design/NETWORK.md) | Existing |
@@ -37,6 +36,7 @@ Machine-readable registry for optional `bwdev context` discovery. Select only re
 | knowledge.profiles | Optional environment observations | [profiles](profiles.json), [box skill](skills/box-development/SKILL.md) | Initial |
 | tool.context-domains | Deterministic path associations | [domains](context_domains.json) | Initial |
 | verification.eval | Harness behavior and comparative evaluation plan | [eval guide](evals/README.md), [cases](evals/cases.json) | Initial |
+| tool.doc-audit | Documentation link, anchor, duplicate prose, stale fact review | [audit](doc_audit.py) | Existing |
 | tool.make | Format, Go/source checks | [Makefile](../Makefile) | Existing |
 | tool.mcp-testkit | Candidate HTTP MCP tests | [test kit](../scripts/mcp_testkit.py) | Existing |
 | tool.mcp-acceptance | Optional Agent or local Python portable MCP coverage | [Agent guide](../docs/verification/MCP_AGENT_ACCEPTANCE.md), [Python guide](../docs/verification/MCP_PYTHON_ACCEPTANCE.md), [entry](../scripts/mcp_acceptance.py), [manifests](../tests/mcp/README.md) | Existing |
