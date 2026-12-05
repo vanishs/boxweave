@@ -8,6 +8,10 @@ on:
         description: Exact PR lane partition from the native DAG caller
         required: true
         type: string
+      native-build-hint:
+        description: Optional negative-only same-run environment hint
+        type: string
+        default: ''
       development:
         description: Explicit single-lane native development caller (never canonical evidence)
         type: boolean
@@ -75,6 +79,7 @@ jobs:
         timeout-minutes: 3
         env:
           GH_TOKEN: ${{ github.token }}
+          NATIVE_BUILD_HINT: ${{ inputs.native-build-hint }}
         run: python3 scripts/ci_native_build.py acquire --source "$N2_EXACT_HEAD" --path "$RUNNER_TEMP/verified-pr-native-build" --temp-root "$RUNNER_TEMP"
       - name: Require the exact protected v1 HEAD for a controlled RC producer
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')

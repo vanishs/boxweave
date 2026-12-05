@@ -74,6 +74,40 @@ class NativePerf(unittest.TestCase):
         x=perf.compare(a,b,SOURCE,other,BASE,PR,ao,bo)
         self.assertFalse(x["same_source"])
 
+    def test_prefilter_reasons_and_advisory_subdigests(self):
+        detail={"role":"consumer","components":{k:"c"*64 for k in perf.DETAIL_COMPONENTS}}
+        log="NATIVE_BUILD_ENV_DETAIL="+json.dumps(detail)+"\n"+LOCAL
+        for reason in ("PREFILTER_UNAVAILABLE","PREFILTER_INVALID","PREFILTER_IDENTITY",
+                       "PREFILTER_ENVIRONMENT","PREFILTER_TOOLCHAIN"):
+            a,ao=cohort(RUN,log+"\nNATIVE_BUILD_SHARED=FALLBACK reason="+reason)
+            result=perf.native_cohort(a,SOURCE,BASE,PR,ao)
+            self.assertEqual(result["local"],1)
+            self.assertEqual(result["fallback_reasons"],{reason:1})
+            self.assertIsNone(result["lanes"]["scoped-noquota"]["environment_detail_mismatches"])
+        self.assertEqual(perf.parse(log)["environment_detail"],detail)
+        for invalid in ({"role":"consumer","components":{"raw":"secret"}},
+                        {"role":"unknown","components":detail["components"]},
+                        {"role":"consumer","components":{**detail["components"],"kernel":"raw"}}):
+            with self.assertRaises(ValueError):
+                perf.parse("NATIVE_BUILD_ENV_DETAIL="+json.dumps(invalid))
+        with self.assertRaises(ValueError):
+            perf.parse(log+"\nNATIVE_BUILD_ENV_DETAIL="+json.dumps(detail))
+
+    def test_advisory_detail_comparison_original_producer(self):
+        r=run()
+        consumer=job(LANE,100+RUN)
+        producer=job("native-build",101+RUN)
+        for j in (consumer,producer):
+            j["run_id"]=RUN
+        data={k:"c"*64 for k in perf.DETAIL_COMPONENTS}
+        observations=[
+            ci.observe_log("NATIVE_BUILD_ENV_DETAIL="+json.dumps({"role":"producer","components":data}),RUN,producer["id"],1),
+            ci.observe_log("NATIVE_BUILD_ENV_DETAIL="+json.dumps({"role":"consumer","components":{**data,"kernel":"d"*64,"packages_kernel":"e"*64}})+"\n"+LOCAL,RUN,consumer["id"],1)]
+        result=perf.native_cohort(snapshot(r,[[producer,consumer]],"EXPLICIT_RUN"),SOURCE,BASE,PR,observations)
+        self.assertEqual(result["lanes"]["scoped-noquota"]["environment_detail_mismatches"],["kernel","packages_kernel"])
+        self.assertEqual(result["local"],1)
+        self.assertEqual(result["verified"],0)
+
     def test_fixed_component_digests_and_queue_marker(self):
         data={"role":"consumer","components":{k:"c"*64 for k in perf.COMPONENTS}}
         log="NATIVE_BUILD_INPUT="+json.dumps(data)+"\nNATIVE_BUILD_RUN_STATUS=QUEUED_WITH_ACTIVE_LANE\nNATIVE_BUILD_VISIBILITY_RETRY=PR_ASSOCIATION_PENDING"

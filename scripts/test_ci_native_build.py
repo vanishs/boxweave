@@ -112,6 +112,7 @@ class OriginalBuild(unittest.TestCase):
                     "GITHUB_EVENT_PATH":str(event), "GITHUB_REF":ref, "GITHUB_RUN_ID":str(RUN),
                     "GITHUB_WORKFLOW_REF":dag.REPO+"/.github/workflows/"+dag.DAG+"@"+ref,
                     "GITHUB_JOB":"installed-lifecycle", "N2_EVIDENCE_LANE":"scoped-noquota"}
+        self.env["NATIVE_BUILD_HINT"] = json.dumps(build.hint_record(self.expected, RUN, PR, BASE))
         self.destination = self.root/"verified"
 
     def seal(self):
@@ -137,9 +138,103 @@ class OriginalBuild(unittest.TestCase):
 
     def acquire(self):
         # Transport, manifest, digest and context are real; fake bytes never execute.
-        with patch.object(build,"fingerprint",return_value=self.expected), patch.object(build,"validate") as validate:
+        with patch.object(build,"fingerprint",return_value=self.expected), patch.object(build,"validate") as validate, \
+                patch.object(build,"environment_detail_diagnostics"):
             build.acquire(self.api,SOURCE,self.destination,self.env)
             return validate
+
+    def test_negative_hint_skips_all_api_and_transfers(self):
+        original = self.env["NATIVE_BUILD_HINT"]
+        variants = [("", "PREFILTER_UNAVAILABLE"), ("not-json", "PREFILTER_INVALID"),
+                    ("x"*4097, "PREFILTER_INVALID"), ("{}", "PREFILTER_INVALID")]
+        for field, value, reason in (
+                ("run_id", RUN+1, "PREFILTER_IDENTITY"), ("pr", PR+1, "PREFILTER_IDENTITY"),
+                ("attempt", 2, "PREFILTER_IDENTITY"), ("base", "e"*40, "PREFILTER_IDENTITY"),
+                ("source", "e"*40, "PREFILTER_IDENTITY"), ("tree", "e"*40, "PREFILTER_IDENTITY"),
+                ("format", True, "PREFILTER_INVALID"), ("toolchain", "f"*64, "PREFILTER_TOOLCHAIN"),
+                ("components", {**self.expected["components"], "system": "e"*64}, "PREFILTER_ENVIRONMENT"),
+                ("components", {"system": "raw environment"}, "PREFILTER_INVALID")):
+            hint = json.loads(original)
+            hint[field] = value
+            variants.append((json.dumps(hint), reason))
+        for raw, reason in variants:
+            with self.subTest(reason=reason):
+                self.env["NATIVE_BUILD_HINT"] = raw
+                with self.assertRaisesRegex(ValueError, reason):
+                    self.acquire()
+                self.api.get.assert_not_called()
+                self.api.archive.assert_not_called()
+                self.assertFalse(self.destination.exists())
+
+    def test_matching_hint_does_not_authorize_wrong_archive(self):
+        self.manifest["components"]["packages"] = "e"*64
+        self.manifest["toolchain"] = "f"*64
+        self.seal()
+        with self.assertRaisesRegex(ValueError, "MANIFEST_ENVIRONMENT: packages"):
+            self.acquire()
+        self.api.archive.assert_called_once()
+        self.assertFalse(self.destination.exists())
+
+    def test_package_diagnostics_are_advisory_and_partitioned(self):
+        rows = b"gcc-13\t1\nlibc6:amd64\t2\nlinux-image-azure\t3\nnftables\t4\nother\t5\n"
+        before = build.package_details(rows)
+        for old, new, key in ((b"gcc-13\t1",b"gcc-13\t9","compiler"),
+                              (b"libc6:amd64\t2",b"libc6:amd64\t9","libc"),
+                              (b"linux-image-azure\t3",b"linux-image-azure\t9","kernel"),
+                              (b"nftables\t4",b"nftables\t9","native"),
+                              (b"other\t5",b"other\t9","other")):
+            after = build.package_details(rows.replace(old,new))
+            self.assertEqual([k for k in before if before[k] != after[k]], ["packages_"+key])
+        self.assertEqual(before, build.package_details(b"\n".join(reversed(rows.splitlines()))))
+
+    def test_optional_producer_failure_has_no_hint_and_original_lanes_continue(self):
+        caller = (ROOT/".github/workflows"/dag.DAG).read_text()
+        self.assertIn("steps.build.outcome == 'success' && steps.retain.outcome == 'success'", caller)
+        self.assertIn("id: retain", caller)
+        self.assertEqual(caller.count("native-build-hint: "), 2)
+        self.assertEqual(caller.count("needs: native-build"), 2)
+        self.assertEqual(caller.count("if: ${{ !cancelled() && github.event_name == 'pull_request'"), 2)
+        # Setup, checkout, timeout, or either optional step failure all mean
+        # absent output; it must not cause API calls or accept an artifact.
+        self.env["NATIVE_BUILD_HINT"] = ""
+        with self.assertRaisesRegex(ValueError, "PREFILTER_UNAVAILABLE"):
+            self.acquire()
+        self.api.get.assert_not_called()
+        self.api.archive.assert_not_called()
+
+    def test_consumer_fingerprint_drift_after_verified_archive_refused(self):
+        changed = deepcopy(self.expected)
+        changed["components"]["system"] = "e"*64
+        with patch.object(build,"fingerprint",side_effect=[self.expected,changed]), \
+                patch.object(build,"validate"), patch.object(build,"environment_detail_diagnostics"):
+            with self.assertRaisesRegex(ValueError,"CONSUMER_INPUT_DRIFT"):
+                build.acquire(self.api,SOURCE,self.destination,self.env)
+        self.api.archive.assert_called_once()
+        self.assertFalse(self.destination.exists())
+
+    def test_bundle_emits_exact_hint_only_after_stable_manifest(self):
+        out = self.root/"github-output"
+        env = {**self.env,"GITHUB_JOB":build.BUILD_JOB,"GITHUB_OUTPUT":str(out)}
+        directory = self.root/"producer"
+        def fake_build(profile, source, binary, temp):
+            binary.write_bytes(b"fixture-only")
+        with patch.object(build,"fingerprint",return_value=self.expected), \
+                patch.object(build,"build",side_effect=fake_build), \
+                patch.object(build,"environment_detail_diagnostics"):
+            build.bundle(SOURCE,directory,env)
+        self.assertEqual(json.loads(out.read_text().removeprefix("hint=")),
+                         build.hint_record(self.expected,RUN,PR,BASE))
+        record=json.loads((directory/build.MANIFEST).read_text())
+        self.assertEqual(record["components"],self.expected["components"])
+        changed=deepcopy(self.expected)
+        changed["components"]["system"]="e"*64
+        out.unlink()
+        with patch.object(build,"fingerprint",side_effect=[self.expected,changed]), \
+                patch.object(build,"build",side_effect=fake_build), \
+                patch.object(build,"environment_detail_diagnostics"):
+            with self.assertRaisesRegex(ValueError,"inputs changed"):
+                build.bundle(SOURCE,self.root/"drift",env)
+        self.assertFalse(out.exists())
 
     def test_original_bound_acquisition(self):
         v=self.acquire()

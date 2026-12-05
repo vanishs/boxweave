@@ -7,7 +7,11 @@ import ci_native_modes as modes
 
 SOURCES = ("LOCAL", "VERIFIED_SAME_RUN")
 COMPONENTS = ("image", "system", "go", "tools", "packages", "locale", "paths")
+DETAIL_COMPONENTS = ("kernel", "machine", "uid", "python", "packages_compiler",
+                     "packages_libc", "packages_kernel", "packages_native", "packages_other")
 REASONS = {
+    "PREFILTER_UNAVAILABLE", "PREFILTER_INVALID", "PREFILTER_IDENTITY",
+    "PREFILTER_ENVIRONMENT", "PREFILTER_TOOLCHAIN",
     "RUN_IDENTITY", "RUN_NOT_ACTIVE", "PR_ASSOCIATION", "PR_ASSOCIATION_PENDING",
     "JOB_INVENTORY", "JOB_VISIBILITY_PENDING", "JOB_IDENTITY",
     "PRODUCER_NOT_SUCCESS", "PRODUCER_STEP_NOT_SUCCESS",
@@ -61,6 +65,8 @@ def parse(raw):
             reason = line.split("=", 1)[1]
             require(reason in REASONS, "invalid visibility reason")
             result.setdefault("visibility_retries", []).append(reason)
+        elif line.startswith("NATIVE_BUILD_ENV_DETAIL="):
+            add("environment_detail", load_json(line.split("=", 1)[1]))
         elif line.startswith("NATIVE_BUILD_INPUT="):
             obj = load_json(line.split("=", 1)[1])
             add("inputs", obj)
@@ -71,7 +77,7 @@ def parse(raw):
 def validate(obj):
     require(isinstance(obj, dict) and set(obj) <= {
         "candidate", "n3", "acquisition", "recheck", "queued_with_active_lane",
-        "visibility_retries", "inputs"}, "invalid native observation fields")
+        "visibility_retries", "inputs", "environment_detail"}, "invalid native observation fields")
     for key in ("candidate", "n3"):
         if key in obj:
             require(obj[key] in SOURCES, "invalid build source")
@@ -94,11 +100,13 @@ def validate(obj):
     if "visibility_retries" in obj:
         r=obj["visibility_retries"]
         require(isinstance(r,list) and len(r)<=4 and all(x in REASONS for x in r), "invalid retries")
-    if "inputs" in obj:
-        x=obj["inputs"]
+    for field, keys in (("inputs", COMPONENTS), ("environment_detail", DETAIL_COMPONENTS)):
+        if field not in obj:
+            continue
+        x=obj[field]
         require(isinstance(x,dict) and set(x)=={"role","components"}
                 and x["role"] in ("producer","consumer") and isinstance(x["components"],dict)
-                and set(x["components"])==set(COMPONENTS)
+                and set(x["components"])==set(keys)
                 and all(isinstance(v,str) and SHA256.fullmatch(v) for v in x["components"].values()),
                 "invalid sanitized input digests")
     return obj
@@ -119,6 +127,7 @@ def native_cohort(snapshot, source, base, pr, observations):
     producer_raw=raw_by_id.get(producer["id"]) if producer else None
     producer_end=ci.stamp(producer_raw.get("completed_at")) if producer and producer["state"]=="REPORTED_SUCCESS" else None
     producer_inputs=producer.get("native_build",{}).get("inputs") if producer else None
+    producer_detail=producer.get("native_build",{}).get("environment_detail") if producer else None
     lanes={}
     for job in run["original_executions"]:
         m=LANE.fullmatch(job["name"])
@@ -142,6 +151,10 @@ def native_cohort(snapshot, source, base, pr, observations):
         mismatch=None
         if producer_inputs and consumer_inputs and producer_inputs["role"]=="producer" and consumer_inputs["role"]=="consumer":
             mismatch=[key for key in COMPONENTS if producer_inputs["components"][key]!=consumer_inputs["components"][key]]
+        detail=native.get("environment_detail")
+        detail_mismatch=None
+        if producer_detail and detail and producer_detail["role"]=="producer" and detail["role"]=="consumer":
+            detail_mismatch=[key for key in DETAIL_COMPONENTS if producer_detail["components"][key]!=detail["components"][key]]
         lanes[lane]={"job_id":job["id"],"state":job["state"],"execution_s":job["execution_s"],
                      "created_to_start_s":job["created_to_start_s"],
                      "producer_completed_to_start_s":ci.seconds(producer_end,start)
@@ -150,7 +163,7 @@ def native_cohort(snapshot, source, base, pr, observations):
                      "native_step_s":steps.get("Exact-head native bootstrap, Scoped install, recovery and retirement"),
                      "adoption":adoption,"candidate_source":native.get("candidate"),"n3_source":native.get("n3"),
                      "acquisition":acquisition or None,"fallback_reasons":reasons,
-                     "fingerprint_mismatches":mismatch,"stages":stage}
+                     "fingerprint_mismatches":mismatch,"environment_detail_mismatches":detail_mismatch,"stages":stage}
     coverage=Counter(x["adoption"] for x in lanes.values())
     reasons=Counter(reason for row in lanes.values() for reason in row["fallback_reasons"])
     return {"source":source,"run_id":run["id"],"state":run["state"],

@@ -5,6 +5,7 @@ import argparse
 from datetime import datetime, timezone
 import json
 import os
+import platform
 import re
 from pathlib import Path
 import shutil
@@ -27,8 +28,11 @@ PROFILES = {"n2-a": "1.0.0-dev.n2-a", "n2-b": "1.0.0-dev.n2-b", "s25": "1.0.25-s
 FILES = {"install-tests": "install-tests"}
 ARTIFACT = "pr-native-build-attempt-1"
 FORMAT = 2
+HINT_FORMAT = 1
 ACQUIRE_STEP = "Verify optional exact PR development build"
 COMPONENTS = ("image", "system", "go", "tools", "packages", "locale", "paths")
+DETAIL_COMPONENTS = ("kernel", "machine", "uid", "python", "packages_compiler",
+                     "packages_libc", "packages_kernel", "packages_native", "packages_other")
 BUILD_PROFILES = tuple(PROFILES) + ("install-tests",)
 MANIFEST = "native-build.json"
 ACQUISITION = "verified-acquisition.json"
@@ -179,6 +183,73 @@ def input_diagnostics(expected, role):
                                              sort_keys=True, separators=(",", ":")), flush=True)
 
 
+def package_details(raw):
+    """Advisory partition only: not a proof of a CGO dependency closure."""
+    groups = {key: [] for key in DETAIL_COMPONENTS if key.startswith("packages_")}
+    for row in raw.decode("utf-8", "strict").splitlines():
+        name, version = row.split("\t")
+        require(bool(name and version), "invalid diagnostic package row")
+        name = name.split(":", 1)[0]
+        if re.match(r"^(libc6(?:-|$)|libc-dev|libc-bin|libc-l10n|libc\d|locales(?:-|$))", name):
+            key = "libc"
+        elif re.match(r"^(gcc|g\+\+|cpp|binutils|libgcc|libstdc\+\+|libgomp|libatomic|libasan|libubsan|libtsan|liblsan|libquadmath|libmpc|libmpfr|libgmp|make$|pkgconf|pkg-config|clang|llvm)", name):
+            key = "compiler"
+        elif name.startswith(("linux-", "linux")):
+            key = "kernel"
+        elif re.match(r"^(incus|lxc|nftables|libnft|libmnl|iptables|iproute2|conntrack|dnsmasq|util-linux|mount|systemd|libseccomp|libcap|libbpf|apparmor)", name):
+            key = "native"
+        else:
+            key = "other"
+        groups["packages_"+key].append(row)
+    return {key: inputs.digest(sorted(rows)) for key, rows in groups.items()}
+
+
+def environment_detail_diagnostics(role):
+    # Best-effort second observation; never change the manifest or acceptance.
+    # The original whole inventory/system digest remains authoritative.
+    try:
+        packages = inputs.command(ROOT, "dpkg-query", "-W", "-f=${binary:Package}\t${Version}\n")
+        values = {"kernel": inputs.digest(platform.release()),
+                  "machine": inputs.digest(platform.machine()),
+                  "uid": inputs.digest(os.geteuid()),
+                  "python": inputs.digest(platform.python_version()),
+                  **package_details(packages)}
+        print("NATIVE_BUILD_ENV_DETAIL=" + json.dumps({"role": role, "components": values},
+              sort_keys=True, separators=(",", ":")), flush=True)
+    except (ValueError, OSError, RuntimeError, subprocess.SubprocessError):
+        print("NATIVE_BUILD_ENV_DETAIL_UNAVAILABLE", flush=True)
+
+
+def hint_record(expected, run_id, pr, base):
+    return {"format": HINT_FORMAT, **expected, "run_id": run_id, "pr": pr,
+            "base": base, "attempt": 1}
+
+
+def check_hint(raw, expected, run_id, pr, base):
+    # Untrusted negative-only hint. It may refuse sharing; it can never grant
+    # trust, replace the archive/manifest or bypass original job binding.
+    check(bool(raw), "PREFILTER_UNAVAILABLE")
+    check(isinstance(raw, str) and len(raw) <= 4096, "PREFILTER_INVALID")
+    try:
+        hint = load_json(raw.encode("utf-8"))
+    except (ValueError, TypeError, UnicodeError):
+        raise SharedUnavailable("PREFILTER_INVALID") from None
+    wanted = hint_record(expected, run_id, pr, base)
+    check(isinstance(hint, dict) and set(hint) == set(wanted), "PREFILTER_INVALID")
+    check(all(type(hint[k]) is int for k in ("format", "run_id", "pr", "attempt"))
+          and all(isinstance(hint[k], str) and policy.SHA.fullmatch(hint[k])
+                  for k in ("source", "tree", "base"))
+          and isinstance(hint["toolchain"], str) and policy.DIGEST.fullmatch(hint["toolchain"])
+          and isinstance(hint["components"], dict) and set(hint["components"]) == set(COMPONENTS)
+          and all(isinstance(v, str) and policy.DIGEST.fullmatch(v)
+                  for v in hint["components"].values()), "PREFILTER_INVALID")
+    check(all(hint[k] == wanted[k] for k in wanted if k not in ("toolchain", "components")),
+          "PREFILTER_IDENTITY")
+    differing = [key for key in COMPONENTS if hint["components"][key] != wanted["components"][key]]
+    check(not differing, "PREFILTER_ENVIRONMENT", ",".join(differing))
+    check(hint["toolchain"] == wanted["toolchain"], "PREFILTER_TOOLCHAIN")
+
+
 def base_sha(env):
     return load_json(Path(env["GITHUB_EVENT_PATH"]).read_bytes())["pull_request"]["base"]["sha"]
 
@@ -273,6 +344,7 @@ def bundle(source, directory, env):
     run_id, pr = context(env, source, producer=True)
     expected = fingerprint(source, env)
     input_diagnostics(expected, "producer")
+    environment_detail_diagnostics("producer")
     directory.mkdir(mode=0o700)
     for name, profile in FILES.items():
         build(profile, source, directory/name, directory.parent)
@@ -280,6 +352,10 @@ def bundle(source, directory, env):
     records = {name: file_record(directory/name) for name in FILES}
     (directory/MANIFEST).write_text(json.dumps({"format": FORMAT, **expected, "run_id": run_id, "pr": pr,
                                                "attempt": 1, "files": records}, sort_keys=True))
+    # Job output is forwarded only if both the build and upload succeed.
+    with Path(env["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as out:
+        out.write("hint=" + json.dumps(hint_record(expected, run_id, pr, base_sha(env)),
+                                       sort_keys=True, separators=(",", ":")) + "\n")
 
 
 def verify_bundle(directory, expected, run_id, pr, temp_root):
@@ -305,6 +381,8 @@ def acquire(api, source, directory, env):
     run_id, pr = context(env, source)
     expected = fingerprint(source, env)
     input_diagnostics(expected, "consumer")
+    environment_detail_diagnostics("consumer")
+    check_hint(env.get("NATIVE_BUILD_HINT"), expected, run_id, pr, base_sha(env))
     prefix = "actions/runs/" + fetch.positive_id(run_id)
     args = (api, prefix, source, pr, run_id, base_sha(env), env["N2_EVIDENCE_LANE"])
     run, job, consumer = shared_binding(*args)
