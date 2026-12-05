@@ -119,6 +119,15 @@ class PreparationWorkflowTests(unittest.TestCase):
             with self.subTest(values=values):
                 result=subprocess.run(["bash","-c",script],env={**os.environ,**default,**values},capture_output=True)
                 self.assertEqual(result.returncode==0,ok)
+        source="a"*40
+        for values,ok in (({"REQUEST_SOURCE":source,"REQUEST_COMMENT":"12","GITHUB_SHA":source},True),
+                          ({"REQUEST_SOURCE":source,"REQUEST_COMMENT":"12","GITHUB_SHA":"b"*40},False),
+                          ({"REQUEST_SOURCE":source,"REQUEST_COMMENT":"","GITHUB_SHA":source},False),
+                          ({"REQUEST_SOURCE":"","REQUEST_COMMENT":"12"},False),
+                          ({"REQUEST_SOURCE":source,"REQUEST_COMMENT":"arbitrary","GITHUB_SHA":source},False)):
+            with self.subTest(values=values):
+                result=subprocess.run(["bash","-c",script],env={**os.environ,**default,**values},capture_output=True)
+                self.assertEqual(result.returncode==0,ok)
         for job in ("capture","retire-intent","diagnose-intent"):
             # The actual job header is examined before the step list.
             section=workflow.split("\n  "+job+":\n",1)[1].split("\n    steps:",1)[0]

@@ -67,12 +67,66 @@ def describe(row):
             "next_action":next_action,"fresh_remote_verification":False,"host_deployment":"NOT_PERFORMED"}
 
 
+
+def observe_controls(row,api):
+    """Read-only hosted control observation, not a new release authorization.
+
+    The original approval is replayed only as data through the new button
+    validator. It does not approve this invocation, and a prior nonempty
+    comment does not establish an actual empty-comment hosted delivery.
+    """
+    from release_native_approval import environment, automatic_environment, history, button_approval
+    result={"scope":"CONTROL_POLICY_OBSERVATION_ONLY","publication_authorized":False,
+            "new_publication":"NOT_RUN","empty_comment_hosted_delivery":"NOT_RUN",
+            "automatic_rc_hosted_delivery":"NOT_RUN"}
+    manual=None
+    for key,read in (("manual_environment",environment),("automatic_rc_environment",automatic_environment)):
+        try:
+            config=read(api)
+            result[key]={"status":"POLICY_OBSERVED","id":config["id"],
+                         "name":config["name"],"protection_sha256":config["protection_sha256"],
+                         "branch_policy_sha256":config["branch_policy_sha256"]}
+            if key=="manual_environment":
+                manual=config
+        except (ValueError,KeyError,TypeError,OSError,RuntimeError):
+            result[key]={"status":"POLICY_UNESTABLISHED"}
+    result["historical_button_readback"]={"status":"NOT_ESTABLISHED"}
+    proof=row.get("publication",{}).get("approval",{}).get("native_review",{})
+    if manual and proof.get("format") in (1,2):
+        try:
+            run_id=proof["run_id"]
+            run=api.get("actions/runs/"+str(run_id))
+            from release_repository import PRODUCTION
+            from release_native_approval import WORKFLOW
+            policy.require(run.get("id")==run_id and run.get("run_attempt")==proof["attempt"]
+                           and run.get("head_sha")==proof["dispatch_source"]
+                           and run.get("head_branch")=="v1" and run.get("event")=="workflow_dispatch"
+                           and run.get("path","").split("@",1)[0]==WORKFLOW
+                           and run.get("repository",{}).get("id")==PRODUCTION.id
+                           and run.get("head_repository",{}).get("id")==PRODUCTION.id
+                           and run.get("status")=="completed" and run.get("conclusion")=="success"
+                           and proof["environment_id"]==manual["id"],
+                           "historical approval invocation not established")
+            observed=history(api,run_id,manual)
+            policy.require(len(observed)==1,"historical approval ambiguous")
+            button=button_approval(observed[0],manual,run)
+            policy.require(button["reviewer_id"]==proof["reviewer_id"]
+                           and button["review_sha256"]==proof["review_sha256"],
+                           "historical approval readback changed")
+            result["historical_button_readback"]={"status":"ORIGINAL_REVIEW_MATCHED",
+                  "run_id":run_id,"review_sha256":button["review_sha256"]}
+        except (ValueError,KeyError,TypeError,OSError,RuntimeError):
+            pass
+    return result
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--intent",required=True)
     p.add_argument("--output",type=Path)
     p.add_argument("--observe",action="store_true",help="One-shot original run/artifact and public release metadata only")
+    p.add_argument("--observe-controls",action="store_true",help="Observe live Environment policies and historical approval; no new authorization")
     args=p.parse_args()
+    policy.require(not args.observe_controls or args.observe,"control observation requires read-only remote observation")
     policy.require(policy.DIGEST.fullmatch(args.intent),"invalid intent identity")
     row=RemoteStore(Transport(os.environ["GH_TOKEN"])).get(args.intent)
     policy.require(row is not None,"original intent not found")
@@ -81,9 +135,12 @@ def main():
         from release_artifact_fetch import Actions
         from release_publication_http import HTTP,Publisher
         from release_diagnostic_observations import observe,guidance
-        observation=observe(row,Actions(os.environ["GH_TOKEN"]),Publisher(HTTP(),None,None))
+        api=Actions(os.environ["GH_TOKEN"])
+        observation=observe(row,api,Publisher(HTTP(),None,None))
         result["observations"]=observation
         result["status"],result["next_action"]=guidance(row,result,observation)
+        if args.observe_controls:
+            result["release_controls"]=observe_controls(row,api)
     from release_status import write_summary
     write_summary(result)
     raw=json.dumps(result,sort_keys=True,indent=2)

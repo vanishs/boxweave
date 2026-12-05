@@ -1,18 +1,13 @@
-name: v1 stable release
+name: v1 stable candidate (read-only; use Unified for publication)
 
 on:
   workflow_dispatch:
-    inputs:
-      publish:
-        description: "Publish the verified stable release (unchecked: build only)"
-        type: boolean
-        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: v1-release-orchestration
+  group: v1-stable-candidate-readonly
   cancel-in-progress: false
 
 jobs:
@@ -127,25 +122,3 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 30
-
-  publish:
-    name: stable-release-publish
-    needs: package
-    if: inputs.publish == true && (vars.BOXWEAVE_RELEASE_ROUTE == '' || vars.BOXWEAVE_RELEASE_ROUTE == 'legacy')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: v1-stable-assets
-          path: release-assets
-      - name: Resume or publish exact verified assets through a draft
-        env:
-          GH_TOKEN: ${{ github.token }}
-          STABLE_PUBLISH_AUTHORIZED: 'true'
-        run: python3 scripts/v1_stable_release_ci.py --assets release-assets

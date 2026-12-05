@@ -14,6 +14,12 @@ import release_version_plan as policy
 # Exact reviewed release-controller/test/document paths, not directory prefixes.
 CONTROLLER_PATHS = frozenset({
     ".github/workflows/v1-release-orchestration.yml",
+    ".github/workflows/v1-release-request.yml", "scripts/release_request.py",
+    ".github/workflows/v1-release.yml", ".github/workflows/v1-stable-release.yml",
+    ".github/workflows/v1-production-app-preflight.yml", "scripts/release_production_preflight.py",
+    "scripts/test_release_request.py", "scripts/test_release_migration.py",
+    "scripts/test_release_production_preflight.py", "scripts/test_v1_release_manifest.py",
+    "scripts/test_v1_stable_gate.py",
     "docs/development/RELEASE_CONTROLLER_CORRECTNESS_RECOVERY_PLAN.md",
     "scripts/release_acceptance.py", "scripts/release_artifact_fetch.py",
     "scripts/release_candidate.py", "scripts/test_release_candidate.py",

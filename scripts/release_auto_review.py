@@ -54,6 +54,8 @@ CI_ONLY = frozenset({
 # Build/package recipes are intentionally excluded.
 CONTROLLER_ONLY = frozenset({
     "scripts/release_candidate.py",
+    ".github/workflows/v1-release-request.yml", "scripts/release_request.py",
+    ".github/workflows/v1-production-app-preflight.yml", "scripts/release_production_preflight.py",
     "scripts/release_prepared_evidence.py", "scripts/release_fixtures/pr225-native-approval-probe.yml.example",
     "scripts/release_fixtures/pr225_native_approval_probe.py",
     "scripts/release_acceptance.py", "scripts/release_artifact_fetch.py",
@@ -78,10 +80,17 @@ REVIEWED_DELIVERY_DELTAS = {
         ("88d7ee82b62046736722db260888901ffaa94a64","cf861344fa572d961ae2004ad2f2fb01548a408d"),
         ("cf861344fa572d961ae2004ad2f2fb01548a408d","8cf45dea617c833197be5f6be408454451188d80"),
         ("88d7ee82b62046736722db260888901ffaa94a64","8cf45dea617c833197be5f6be408454451188d80"),
+        ("88d7ee82b62046736722db260888901ffaa94a64","115ae8bdda9630032c8cf49a987657bcf2f4bfcb"),
+        ("cf861344fa572d961ae2004ad2f2fb01548a408d","115ae8bdda9630032c8cf49a987657bcf2f4bfcb"),
+        ("8cf45dea617c833197be5f6be408454451188d80","115ae8bdda9630032c8cf49a987657bcf2f4bfcb"),
     }),
     "scripts/release_prepared_build.py": frozenset({
         ("df22fbf172f7c9c7ba72dfe6b93c893a5abee888","95f2145a34e180a70f45b3dc244d8779feef1578"),
     }),
+    ".github/workflows/v1-release.yml": frozenset({("50449e044425d80d8c050d3161ea6e88235cbf78","84dea3f653dbee08a250047cdcd457126c1b5eb3")}),
+    ".github/workflows/v1-stable-release.yml": frozenset({("a51a66676541181ab24fc6b4525087e01b40a6c5","b142beb57152e853901a72d9e77b206442523d08")}),
+    "scripts/test_v1_release_manifest.py": frozenset({("c245a121fd333d8f679981ccf2ddbffe186b2238","961530e5bfe68b45a114e36780c95296e6500101")}),
+    "scripts/test_v1_stable_gate.py": frozenset({("6080f294c54c4fce5e0b728aca3713b2d23e3d59","18c74723ae88f0b91af428708148700c7901253f")}),
 }
 
 
@@ -232,7 +241,7 @@ def classify(root, comparison, paths, *, ignored=(), active=None, baseline=None)
                or x["path"].startswith(("internal/state/","internal/install/"))
                for x in effective if not reviewed_nonproduct(x)):
             return finish("review","Observed contract delta includes shared compatibility inputs; review fundamental impact")
-        if any(not nonproduct(x["path"]) and not x["path"].startswith("internal/control/")
+        if any(not reviewed_nonproduct(x) and not x["path"].startswith("internal/control/")
                for x in effective):
             return finish("review","Contract delta includes unresolved non-MCP implementation or packaging inputs")
         if not effective or all(reviewed_nonproduct(x) for x in effective):

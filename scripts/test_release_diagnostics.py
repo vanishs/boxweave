@@ -27,6 +27,44 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(set(d.ACTIONS),set(i.STATES))
 
 
+class ControlObservationTests(unittest.TestCase):
+    def test_original_review_readback_is_not_new_approval(self):
+        from unittest.mock import Mock
+        from release_native_approval import ENVIRONMENT,AUTO_ENVIRONMENT,WORKFLOW
+        from release_repository import PRODUCTION
+        import release_version_plan as policy
+        api=Mock()
+        config={"id":91,"name":ENVIRONMENT,
+                "deployment_branch_policy":{"protected_branches":True,"custom_branch_policies":False},
+                "protection_rules":[{"type":"required_reviewers","id":92,
+                    "prevent_self_review":False,"reviewers":[{"type":"User",
+                        "reviewer":{"id":42,"type":"User"}}]}]}
+        auto={"id":93,"name":AUTO_ENVIRONMENT,"deployment_branch_policy":
+              {"protected_branches":True,"custom_branch_policies":False},"protection_rules":[]}
+        review={"state":"approved","user":{"id":42,"type":"User","login":"fixture"},
+                "comment":"historical text","environments":[{"id":91,"name":ENVIRONMENT}]}
+        run={"id":17,"run_attempt":1,"head_sha":"a"*40,"head_branch":"v1",
+             "event":"workflow_dispatch","path":WORKFLOW,"repository":{"id":PRODUCTION.id},
+             "head_repository":{"id":PRODUCTION.id},"status":"completed","conclusion":"success"}
+        data={"environments/"+ENVIRONMENT:config,"environments/"+AUTO_ENVIRONMENT:auto,
+              "actions/runs/17":run,"actions/runs/17/approvals":[review]}
+        api.get.side_effect=lambda p:data[p]
+        row={"publication":{"approval":{"native_review":{"format":1,"run_id":17,"attempt":1,
+                "dispatch_source":"a"*40,"environment_id":91,"reviewer_id":42,
+                "review_sha256":policy.fingerprint(review)}}}}
+        result=d.observe_controls(row,api)
+        self.assertEqual(result["manual_environment"]["status"],"POLICY_OBSERVED")
+        self.assertEqual(result["automatic_rc_environment"]["status"],"POLICY_OBSERVED")
+        self.assertEqual(result["historical_button_readback"]["status"],"ORIGINAL_REVIEW_MATCHED")
+        self.assertFalse(result["publication_authorized"])
+        self.assertEqual(result["empty_comment_hosted_delivery"],"NOT_RUN")
+        self.assertEqual(result["automatic_rc_hosted_delivery"],"NOT_RUN")
+        review["comment"]="changed"
+        self.assertEqual(d.observe_controls(row,api)["historical_button_readback"]["status"],"NOT_ESTABLISHED")
+        auto["protection_rules"]=[{"type":"required_reviewers"}]
+        self.assertEqual(d.observe_controls(row,api)["automatic_rc_environment"]["status"],"POLICY_UNESTABLISHED")
+
+
 class ObservationTests(unittest.TestCase):
     def setUp(self):
         from test_release_publication import PublicationTests
