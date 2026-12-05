@@ -153,6 +153,8 @@ jobs:
     if: github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.distribution == true && !startsWith(github.ref, 'refs/heads/release/'))
     permissions:
       contents: read
+      # GitHub validates permissions of every nested job, even skipped RC gates.
+      actions: read
     uses: ./.github/workflows/v1-release.yml
     with:
       phase: build

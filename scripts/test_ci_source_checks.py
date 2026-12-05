@@ -157,6 +157,7 @@ class WorkflowRetention(unittest.TestCase):
         build=quality.split("\n  distribution-build:\n",1)[1].split("\n\n",1)[0]
         join=quality.split("\n  distribution:\n",1)[1]
         self.assertNotIn("needs:",build)
+        self.assertIn("actions: read",build)
         self.assertIn("phase: build",build)
         self.assertIn("needs: [quality-gate, distribution-build]",join)
         self.assertIn("phase: finalize",join)
