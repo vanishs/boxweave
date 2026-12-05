@@ -172,6 +172,7 @@ def routes(root,source,event,base=None,ref=None):
             "exact route commit unavailable")
     q=git_at(root,source,QUALITY)
     combined="uses: ./.github/workflows/v1-release.yml" in q and "uses: ./.github/workflows/v1-s1-check.yml" in q
+    parallel_distribution=combined and "\n  distribution-build:\n" in q and "phase: finalize" in q
     n=git_at(root,source,DAG)
     dag="needs: [n2-mapped, s25]" in n
     expected={}
@@ -236,7 +237,7 @@ def routes(root,source,event,base=None,ref=None):
         # Explicit manual workflows have different input/authorization paths.
         # Never infer that a release request requires a fresh build.
         scope="MANUAL_CONDITIONAL"
-    return {"scope":scope,"combined":combined,"native_dag":dag,"native_jobs":native_jobs,"ref":ref,"expected_workflows":expected,
+    return {"scope":scope,"combined":combined,"parallel_distribution":parallel_distribution,"native_dag":dag,"native_jobs":native_jobs,"ref":ref,"expected_workflows":expected,
             "note":"Path expectations are advisory; GitHub path limits, fork and workflow inputs may affect scheduling."}
 
 
@@ -300,6 +301,17 @@ def expected_jobs(path,route,event,same_repo):
                 jobs["distribution / "+name]="SKIP_BY_SCOPE" if scope=="DOCS_ONLY" else ("REQUIRED" if scope=="FULL" else "CONDITIONAL")
             for name in ("v1-prerelease-native-S2-isolated-runner","v1-prerelease-nested-S2.5-isolated-runner"):
                 jobs["distribution / "+name]="SKIP_BY_SCOPE"
+            if route.get("parallel_distribution"):
+                required="REQUIRED" if event in ("push","pull_request") else "CONDITIONAL"
+                jobs["distribution-build / v1-candidate-change-scope"]=required
+                jobs["distribution-build / v1-candidate-prebuild-verdict"]=required
+                for name in ("v1-linux-amd64-cgobuild","v1-linux-arm64-cgobuild"):
+                    jobs["distribution-build / "+name]=jobs["distribution / "+name]
+                    jobs["distribution / "+name]="SKIP_BY_SCOPE"
+                jobs["distribution / v1-candidate-prebuild-verdict"]="SKIP_BY_SCOPE"
+                for name in ("v1-source-quality-release-tooling","v1-exact-source-two-arch-manifest",
+                             "v1-prerelease-native-S2-isolated-runner","v1-prerelease-nested-S2.5-isolated-runner"):
+                    jobs["distribution-build / "+name]="SKIP_BY_SCOPE"
         return jobs
     if path==DAG and route.get("native_dag") and event=="pull_request":
         return {name:need if same_repo or need=="OPTIONAL" else "SKIP_BY_SCOPE"

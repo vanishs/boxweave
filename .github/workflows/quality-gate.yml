@@ -147,14 +147,28 @@ jobs:
     with:
       common-source-verified: ${{ needs.quality-gate.outputs.full == 'true' }}
 
+  # Speculative, read-only architecture builds run concurrently with the
+  # canonical source gate. Their outputs alone cannot publish a manifest.
+  distribution-build:
+    if: github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.distribution == true && !startsWith(github.ref, 'refs/heads/release/'))
+    permissions:
+      contents: read
+    uses: ./.github/workflows/v1-release.yml
+    with:
+      phase: build
+
   distribution:
-    needs: quality-gate
+    needs: [quality-gate, distribution-build]
     if: github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.distribution == true && !startsWith(github.ref, 'refs/heads/release/'))
     permissions:
       contents: read
       actions: read
     uses: ./.github/workflows/v1-release.yml
     with:
+      phase: finalize
+      prebuilt-full: ${{ needs.distribution-build.outputs.full }}
+      prebuilt-ready: ${{ needs.distribution-build.outputs.ready == 'true' }}
+      quality-full: ${{ needs.quality-gate.outputs.full }}
       common-source-verified: ${{ needs.quality-gate.outputs.full == 'true' }}
 
 # Required check name: "quality-gate" (this job).

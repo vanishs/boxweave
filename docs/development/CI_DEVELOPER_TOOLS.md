@@ -47,9 +47,17 @@ Immediately after Ubuntu package installation, before N3 execution, recheck the 
 
 The S2 local log/receipt verifier is available as scripts/pr191_s2_witness_map.py --help. Its result indexes supplied logs or declared receipts; the hosted same-run DAG verifier independently binds original job and artifact evidence.
 
+## Parallel read-only distribution builds
+
+On a normal PR or eligible push, and the explicit Quality manual dispatch with distribution enabled, the two existing Linux CGO architecture builds are launched independently of the canonical Quality job. Both architectures retain the exact source check, original build recipe, native Go tests and same-run artifact upload. The prebuild invocation can only build: it cannot assemble a candidate manifest, publish, or issue a release receipt. A successful prebuild verdict requires the actual complete matrix success, or a positive documentation-only classifier with the matrix skipped. No additional architecture builds are launched in the finalize invocation.
+
+The final distribution invocation joins successful Quality and prebuild results, reclassifies scope and requires all three classifications to agree; missing or contradictory evidence fails rather than silently claiming coverage. It runs the original distribution-specific source probes and assembles the exact two-architecture manifest only after the join. S1 remains dependent on Quality. A direct RC invocation defaults to the complete original route, with its original job and artifact names, native dependencies, exact attempt guards and non-cancelling release serialization. No release authority is inferred from early PR artifacts.
+
+The prebuild uses a distinct non-cancelling concurrency group; the finalization and direct RC group is retained. Speculative work may be wasted when Quality fails, and the small extra scope/verdict jobs have execution and scheduling overhead. The diagnostic reporter derives historical vs parallel distribution routes from the exact source revision. Compare actual start/completion and dependency readiness separately; neither observed execution time nor a modeled critical path is a billing or wall-time guarantee.
+
 ## Diagnose original CI without rerunning
 
-Ordinary PRs run the required quality job, dependent S1/distribution and applicable native DAG and Forward checks. Protected v1 and controlled RC have distinct routes. Ordinary feat/v1-* pushes no longer duplicate quality/distribution before the PR; use the Quality workflow's explicit manual dispatch when needed, optionally enabling distribution on a non-release ref. The original S1 feature push and independent historical experiments remain. Unified release/request and its protected environments remain separate and non-cancelling.
+Ordinary PRs run the required quality job, parallel read-only architecture builds, dependent S1 and distribution finalization, and applicable native DAG and Forward checks. Protected v1 and controlled RC have distinct routes. Ordinary feat/v1-* pushes no longer duplicate quality/distribution before the PR; use the Quality workflow's explicit manual dispatch when needed, optionally enabling distribution on a non-release ref. The original S1 feature push and independent historical experiments remain. Unified release/request and its protected environments remain separate and non-cancelling.
 
 Inspect a single original run or the complete exact-head census. Replace SOURCE_SHA and BASE_SHA with actual 40-character commits and use the actual PR and run IDs:
 
