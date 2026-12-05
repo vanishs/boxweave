@@ -246,7 +246,7 @@ func readArtifact(ctx context.Context, q artifactQuery, project, id string) (Art
 		a.BlockedReason = "FINAL_OPERATION_PENDING"
 	case a.VerifiedBytes == a.Size:
 		a.BlockedReason = "AWAITING_COMMIT"
-	case a.AttemptsRemaining <= 0:
+	case !remainingRangesFit(a.Size-a.VerifiedBytes, a.ChunkBytes, a.AttemptsRemaining):
 		a.BlockedReason = "RANGE_ATTEMPTS_EXHAUSTED"
 	default:
 		a.NextRange = &TransferRange{Offset: a.VerifiedBytes, Length: min(a.ChunkBytes, a.Size-a.VerifiedBytes)}
@@ -291,7 +291,7 @@ func validateArtifactAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission) e
 		if obj.State != "OPEN" || obj.attempts >= obj.maxAttempts || in.Size > obj.ChunkBytes || in.Offset != obj.VerifiedBytes || in.Size > obj.Size-obj.VerifiedBytes {
 			return ErrInvalid
 		}
-		if obj.Size-obj.VerifiedBytes-in.Size > (obj.maxAttempts-obj.attempts-1)*obj.ChunkBytes {
+		if !remainingRangesFit(obj.Size-obj.VerifiedBytes-in.Size, obj.ChunkBytes, obj.maxAttempts-obj.attempts-1) {
 			return ErrInvalid
 		}
 	case "artifact_commit":

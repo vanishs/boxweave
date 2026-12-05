@@ -78,6 +78,7 @@ type Service struct {
 }
 
 type HostStatus struct {
+	StageCapacity           *state.StageCapacityReport    `json:"stage_capacity,omitempty"`
 	TrackingID              string                        `json:"tracking_id"`
 	Version                 string                        `json:"version"`
 	Commit                  string                        `json:"commit"`
@@ -145,6 +146,9 @@ func (s *Service) Status(ctx context.Context) HostStatus {
 		out.Navigation = issuesNext()
 	}
 	s.observeScopedCapacity(ctx, &out)
+	if cap, e := s.Store.ReadStageCapacity(ctx, s.Native.Project); e == nil {
+		out.StageCapacity = &cap
+	}
 	if out.Ready {
 		holds := s.Store.ReadScopedCreateAddressHolds
 		if capacity, e := s.Native.ReadCreateAddressCapacity(ctx, holds); e == nil {
@@ -225,7 +229,7 @@ func (s *Service) Handler() http.Handler {
 			return result, err
 		}
 	})
-	addStrictTool(server, &mcp.Tool{Name: "host_status", Description: "Read the authenticated BoxWeave build, schema, confined Incus project and readiness; attention shows bounded same-Project SQLite blockers/dependencies; project_capacity counts owned and unresolved Create slots, not native address/storage availability or permission to dispatch; address_capacity reports IPv4 snapshot upper bound and durable/native-only holds; scoped identity, direction and grant-history budgets warn before exhaustion; no allocation guarantee; no foreign inventory.", Annotations: readToolAnnotations()},
+	addStrictTool(server, &mcp.Tool{Name: "host_status", Description: "Read the authenticated BoxWeave build, schema, confined Incus project and readiness; attention shows bounded same-Project SQLite blockers/dependencies; project_capacity counts owned and unresolved Create slots, not native address/storage availability or permission to dispatch; address_capacity reports IPv4 snapshot upper bound and durable/native-only holds; scoped identity, direction and grant-history budgets warn before exhaustion; stage_capacity reports separate Artifact Project and controller file-stage reservations and observed filesystem availability (not quota proof); no allocation guarantee; no foreign inventory.", Annotations: readToolAnnotations()},
 		func(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, HostStatus, error) {
 			principal, err := s.requestPrincipal(req)
 			if err != nil {
@@ -355,5 +359,12 @@ func (s *Service) ListenAndServe() error {
 // Advisory capacity navigation never grants allocation or recovery authority.
 func (s HostStatus) CapacityNeedsReview() bool {
 	low := func(v string) bool { return v == "LOW" || v == "EXHAUSTED" || v == "OVER_LIMIT" || v == "UNVERIFIED" }
+	if c := s.StageCapacity; c != nil {
+		for _, v := range []state.StageCapacity{c.Artifacts, c.FileTransfers} {
+			if low(v.FilesystemStatus) || v.ReservedBytes >= v.MaxBytes || v.ReservedObjects >= v.MaxObjects {
+				return true
+			}
+		}
+	}
 	return s.AddressCapacityStatus == "EXHAUSTED" || s.AddressCapacity != nil && low(s.AddressCapacity.Level) || s.ProjectCapacity != nil && low(s.ProjectCapacity.Level) || s.ScopedIdentityCapacity != nil && low(s.ScopedIdentityCapacity.Level) || s.ScopedPeerCapacity != nil && (low(s.ScopedPeerCapacity.DirectionLevel) || low(s.ScopedPeerCapacity.GrantHistoryLevel))
 }

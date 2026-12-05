@@ -227,12 +227,13 @@ func TestTransferPinnedRangeAndBlockedAttempts(t *testing.T) {
 	if e = s.CancelQueued(ctx, b.Project, r.ID); e != nil {
 		t.Fatal(e)
 	}
-	r = admitTransferTest(t, s, b, tok, "p5-small-again", req)
-	if e = s.CancelQueued(ctx, b.Project, r.ID); e != nil {
-		t.Fatal(e)
+	// One failed attempt consumes the only available slack. There is
+	// now one attempt for two required ranges; a retry would be useless.
+	if _, e = s.AdmitFileTransfer(ctx, transferTestAdmission(b, tok, "p5-small-again"), req, OwnedBox{}, b); !errors.Is(e, ErrInvalid) {
+		t.Fatal("infeasible retry admitted", e)
 	}
 	p, e = s.ReadTransferProgress(ctx, b.Project, begin)
-	if e != nil || p.BlockedReason != "RANGE_ATTEMPTS_EXHAUSTED" || p.NextRange != nil || p.VerifiedPrefixBytes != 0 {
+	if e != nil || p.BlockedReason != "RANGE_ATTEMPTS_EXHAUSTED" || p.NextRange != nil || p.VerifiedPrefixBytes != 0 || p.AttemptsRemaining != 1 || p.RemainingRanges != 2 {
 		t.Fatal(p, e)
 	}
 	if _, e = s.AdmitFileTransfer(ctx, transferTestAdmission(b, tok, "p5-small-refuse"), req, OwnedBox{}, b); e == nil {

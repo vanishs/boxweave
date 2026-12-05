@@ -84,6 +84,12 @@ func newToolFailure(tool string, err error) ToolFailure {
 			code = "BOX_NOT_FOUND_OR_NOT_OWNED"
 		}
 		return failure(code, "AUTHORIZATION_OR_ABSENCE", "UNVERIFIED", "Resource not found or not owned; use authorized listing. No foreign identity is disclosed.", noNext("CHECK_AUTHORIZED_SCOPE"))
+	case errors.Is(err, state.ErrStageReservationCapacity):
+		return failure("STAGE_RESERVATION_CAPACITY", "CAPACITY", "NOT_ADMITTED", "Managed Artifact or file-stage reservation exhausted; inspect authorized storage capacity and settle or remove exact eligible resources. UNKNOWN holds are not free space.", statusNext())
+	case errors.Is(err, state.ErrStageSpaceLow):
+		return failure("STAGE_FILESYSTEM_SPACE_LOW", "CAPACITY", "NOT_ADMITTED", "Observed private staging filesystem lacks space for the requested allocation and safety margin. Inspect storage capacity; do not clear unknown stages.", statusNext())
+	case errors.Is(err, state.ErrStageSpaceUnverified):
+		return failure("STAGE_FILESYSTEM_UNVERIFIED", "NATIVE_PRECONDITION", "NOT_ADMITTED", "Private staging filesystem could not be safely observed. Inspect host status; local Doctor if unresolved.", statusNext())
 	case errors.Is(err, state.ErrResourceLocked):
 		code, msg := "RESOURCE_SCOPE_UNVERIFIED_OR_LOCKED", "Resource protection or scope evidence is incomplete. Inspect authorized activity; escalate only if evidence remains unresolved."
 		if tool == "box_peer_set" {

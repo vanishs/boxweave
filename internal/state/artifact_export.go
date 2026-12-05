@@ -34,10 +34,10 @@ type artifactExportRecord struct {
 	Inode  string `json:"inode"`
 }
 
-func reserveArtifactBytes(ctx context.Context, tx *sql.Tx, project string, requested int64) error {
-	var count int
+func readArtifactReservation(ctx context.Context, q artifactQuery, project string) (int64, int64, error) {
+	var count int64
 	var size int64
-	e := tx.QueryRowContext(ctx, `SELECT count(*),COALESCE(sum(CASE WHEN b.action='artifact_begin' THEN CAST(json_extract(b.safe_intent,'$.size') AS INTEGER)
+	e := q.QueryRowContext(ctx, `SELECT count(*),COALESCE(sum(CASE WHEN b.action='artifact_begin' THEN CAST(json_extract(b.safe_intent,'$.size') AS INTEGER)
  WHEN b.state='SUCCEEDED' THEN COALESCE((SELECT CAST(json_extract(substr(e.safe_detail,17),'$.size') AS INTEGER) FROM operation_events e
  WHERE e.operation_id=b.id AND e.state='SUCCEEDED' AND substr(e.safe_detail,1,16)='ARTIFACT_EXPORT:'),?)
  ELSE CASE WHEN b.action='artifact_from_file' THEN ? ELSE ? END END),0)
@@ -46,11 +46,18 @@ func reserveArtifactBytes(ctx context.Context, tx *sql.Tx, project string, reque
  SELECT 1 FROM operations d JOIN operation_events e ON e.operation_id=d.id
  WHERE d.layer=b.layer AND d.resource_key='artifact:'||b.id AND d.action IN ('artifact_abort','artifact_delete')
  AND d.state='SUCCEEDED' AND e.state='SUCCEEDED' AND e.safe_detail='ARTIFACT_REMOVED')`, ArtifactMaxBytes, TransferMaxBytes, ArtifactMaxBytes, project).Scan(&count, &size)
+	if e == nil && (count < 0 || size < 0) {
+		e = ErrState
+	}
+	return count, size, e
+}
+func reserveArtifactBytes(ctx context.Context, tx *sql.Tx, project string, requested int64) error {
+	count, size, e := readArtifactReservation(ctx, tx, project)
 	if e != nil {
 		return e
 	}
-	if count >= ArtifactMaxObjects || size < 0 || size > ArtifactMaxReservedBytes || requested <= 0 || requested > ArtifactMaxReservedBytes-size {
-		return ErrResourceLocked
+	if count >= ArtifactMaxObjects || size > ArtifactMaxReservedBytes || requested <= 0 || requested > ArtifactMaxReservedBytes-size {
+		return ErrStageReservationCapacity
 	}
 	return nil
 }
@@ -228,6 +235,6 @@ func (w Worker) executeArtifactExport(id, action string, limit int64, effect Bac
 		return s.finishArtifact(ctx, id, action, artifactExportEvidence+string(raw))
 	}()
 	if e != nil {
-		_ = s.Unknown(context.Background(), id, "DISPATCHING", "ARTIFACT_EXPORT_EFFECT_UNVERIFIED")
+		_ = s.Unknown(context.Background(), id, "DISPATCHING", artifactFailureClass(ctx, e, true))
 	}
 }

@@ -87,13 +87,12 @@ func stageTransferAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, id s
 		if !validTransferPlan(r.Size, chunk, attempts) {
 			return ErrInvalid
 		}
-		var n, reserved int64
-		e := tx.QueryRowContext(ctx, "SELECT count(*),coalesce(sum(total_bytes),0) FROM file_transfers WHERE stage_released=0").Scan(&n, &reserved)
+		n, reserved, e := readTransferReservation(ctx, tx)
 		if e != nil {
 			return e
 		}
-		if n >= TransferMaxStages || reserved < 0 || reserved > TransferMaxReservedBytes-r.Size {
-			return ErrResourceLocked
+		if n >= TransferMaxStages || reserved > TransferMaxReservedBytes-r.Size {
+			return ErrStageReservationCapacity
 		}
 		stage, e := newID()
 		if e != nil {
@@ -118,7 +117,7 @@ func stageTransferAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, id s
 	}
 	switch r.Mode {
 	case "chunk":
-		if progress.Attempts >= t.Attempts || r.Offset != progress.Prefix || r.Size != min(t.Chunk, t.Total-progress.Prefix) || r.Size <= 0 {
+		if progress.Attempts >= t.Attempts || r.Offset != progress.Prefix || r.Size != min(t.Chunk, t.Total-progress.Prefix) || r.Size <= 0 || !remainingRangesFit(t.Total-progress.Prefix, t.Chunk, t.Attempts-progress.Attempts) {
 			return ErrInvalid
 		}
 		_, e = tx.ExecContext(ctx, `INSERT INTO file_transfer_ranges(begin_operation_id,operation_id,byte_offset,byte_length,sha256,state) VALUES(?,?,?,?,?,'PENDING')`, t.ID, id, r.Offset, r.Size, r.SHA256)
