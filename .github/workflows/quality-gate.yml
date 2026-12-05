@@ -18,6 +18,9 @@ jobs:
     name: quality-gate
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
     # Coalesce the source check without cancelling read-only candidate work.
     concurrency:
       group: v1-quality-${{ github.workflow }}-${{ github.ref }}
@@ -55,10 +58,23 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - name: Plan static checks and verify eligible original evidence
+        id: static_plan
+        if: steps.scope.outputs.full == 'true'
+        # Optional read optimization; unset outputs execute all checks.
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          EXACT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci_source_evidence.py prepare --source "$EXACT_HEAD" --directory "$RUNNER_TEMP/static-source-evidence"
       - name: Check whole repository formatting (gofmt, UTF-8, LF, Markdown, YAML, JSON)
+        id: static_format
+        if: (steps.static_plan.outcome != 'success' || steps.static_plan.outputs.format_reused != 'true')
         run: make ci-format
       - name: Parse tracked YAML and refuse duplicate keys
-        if: steps.scope.outputs.full == 'true'
+        id: static_yaml
+        if: steps.scope.outputs.full == 'true' && (steps.static_plan.outcome != 'success' || steps.static_plan.outputs.yaml_reused != 'true')
         run: make ci-yaml
       - name: Reject newly introduced trailing whitespace
         shell: bash
@@ -67,7 +83,8 @@ jobs:
           base="$(git merge-base HEAD origin/v1)"
           git diff --check "$base" HEAD
       - name: Check tracked shell script syntax
-        if: steps.scope.outputs.full == 'true'
+        id: static_shell
+        if: steps.scope.outputs.full == 'true' && (steps.static_plan.outcome != 'success' || steps.static_plan.outputs.shell_reused != 'true')
         run: make ci-shell
       - name: Complete offline Python regression (clean runner)
         if: steps.scope.outputs.full == 'true'
@@ -79,7 +96,8 @@ jobs:
         if: steps.scope.outputs.full == 'true'
         run: make ci-module
       - name: Static Go vet
-        if: steps.scope.outputs.full == 'true'
+        id: static_vet
+        if: steps.scope.outputs.full == 'true' && (steps.static_plan.outcome != 'success' || steps.static_plan.outputs.vet_reused != 'true')
         run: make ci-vet
       - name: Full Go race regression tests
         if: steps.scope.outputs.full == 'true'
@@ -87,6 +105,27 @@ jobs:
       - name: Verify Go source builds
         if: steps.scope.outputs.full == 'true'
         run: make ci-build
+
+      - name: Record executed static source checks
+        id: static_record
+        if: steps.scope.outputs.full == 'true'
+        continue-on-error: true
+        env:
+          EXACT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          EXECUTED_FORMAT: ${{ steps.static_format.outcome }}
+          EXECUTED_YAML: ${{ steps.static_yaml.outcome }}
+          EXECUTED_SHELL: ${{ steps.static_shell.outcome }}
+          EXECUTED_VET: ${{ steps.static_vet.outcome }}
+        run: python3 scripts/ci_source_evidence.py record --source "$EXACT_HEAD" --directory "$RUNNER_TEMP/static-source-evidence"
+      - name: Retain static source evidence
+        if: steps.static_record.outcome == 'success' && steps.static_record.outputs.ready == 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: static-source-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/static-source-evidence/static-source.json
+          retention-days: 7
+          if-no-files-found: error
 
       - name: Documentation-only fast-path verdict
         if: steps.scope.outputs.full == 'false'
