@@ -58,7 +58,7 @@ func receipt(v map[string]any) map[string]any {
 func main() {
 	require(len(os.Args) == 2, "one explicit CI mode required")
 	mode := os.Args[1]
-	require(mode == "create" || mode == "create-loss" || mode == "age" || mode == "sweep" ||
+	require(mode == "create" || mode == "create-after-cli-review" || mode == "create-after-mcp-review" || mode == "create-loss" || mode == "age" || mode == "sweep" ||
 		mode == "check" || mode == "loss-check" || mode == "lossy-sweep" ||
 		mode == "release-test-fixture" || mode == "create-loss-mcp" || mode == "mcp-release", "unknown mode")
 	db, token := os.Getenv("BW_S2_GC_DB"), os.Getenv("BW_S2_GC_TOKEN")
@@ -92,13 +92,13 @@ func main() {
 				socket == filepath.Join(filepath.Dir(filepath.Dir(db)), "ledger", "gc-delete-proxy.sock")),
 			"exact CI-only DB, Project, UUID and restricted socket required")
 	}
-	require(installed || (mode != "create-loss-mcp" && mode != "mcp-release"), "installed GC MCP witness only")
-	if mode != "create" && mode != "create-loss-mcp" {
+	require(installed || (mode != "create-loss-mcp" && mode != "mcp-release" && mode != "create-after-cli-review" && mode != "create-after-mcp-review"), "installed GC MCP witness only")
+	if mode != "create" && mode != "create-after-cli-review" && mode != "create-after-mcp-review" && mode != "create-loss-mcp" {
 		require(len(opID) == 32 && len(nativeID) == 36, "original immutable receipt required")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	if mode == "create" || mode == "create-loss" || mode == "create-loss-mcp" || mode == "check" || mode == "loss-check" || mode == "mcp-release" {
+	if mode == "create" || mode == "create-after-cli-review" || mode == "create-after-mcp-review" || mode == "create-loss" || mode == "create-loss-mcp" || mode == "check" || mode == "loss-check" || mode == "mcp-release" {
 		c := mcp.NewClient(&mcp.Implementation{Name: "s2-seven-day-retention-test", Version: "1"}, nil)
 		session, err := c.Connect(ctx, &mcp.StreamableClientTransport{
 			Endpoint:             endpoint,
@@ -107,9 +107,13 @@ func main() {
 		}, nil)
 		require(err == nil, "official authenticated SDK connection unavailable")
 		defer session.Close()
-		if mode == "create" || mode == "create-loss" || mode == "create-loss-mcp" {
+		if mode == "create" || mode == "create-after-cli-review" || mode == "create-after-mcp-review" || mode == "create-loss" || mode == "create-loss-mcp" {
 			key := "native-s2-gc-native-both-streams-once-001"
-			if mode == "create-loss" {
+			if mode == "create-after-cli-review" {
+				key = "native-s2-gc-after-cli-review-001"
+			} else if mode == "create-after-mcp-review" {
+				key = "native-s2-gc-after-mcp-review-001"
+			} else if mode == "create-loss" {
 				key = "native-s2-gc-native-lost-delete-ack-001"
 			} else if mode == "create-loss-mcp" {
 				key = "native-s2-gc-mcp-reviewed-release-001"

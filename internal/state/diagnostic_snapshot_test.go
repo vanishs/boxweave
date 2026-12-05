@@ -11,6 +11,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // Source writer MUST be another process: closing an fd in the same
@@ -51,6 +53,11 @@ func TestPR177D1WriterProcess(t *testing.T) {
 				t.Fatal(e)
 			}
 			fmt.Println("D1_COMMITTED")
+		case "grow":
+			if _, e = s.db.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<10000) INSERT INTO oauth_attempts(at,kind) SELECT 3,printf('%04096d',i) FROM n`); e != nil {
+				t.Fatal(e)
+			}
+			fmt.Println("D1_GROWN")
 		case "checkpoint":
 			if _, e = s.db.Exec("PRAGMA wal_checkpoint(TRUNCATE)"); e != nil {
 				t.Fatal(e)
@@ -310,10 +317,12 @@ func TestPR177D1SnapshotRefusals(t *testing.T) {
 	if e = os.WriteFile(huge, []byte("huge"), 0600); e != nil {
 		t.Fatal(e)
 	}
-	if e = os.Truncate(huge, diagnosticMaxBytes+1); e != nil {
+	if e = os.Truncate(huge, diagnosticFallbackBytes+1); e != nil {
 		t.Fatal(e)
 	}
-	refuse(huge, ErrDiagnosticBound)
+	if _, _, e = captureDiagnosticDB(ctx, huge, filepath.Join(t.TempDir(), "copy"), diagnosticFallbackBytes); !errors.Is(e, ErrDiagnosticBound) {
+		t.Fatal("oversized capture accepted", e)
+	}
 	t.Log("D1_MISSING_UNSAFE_CORRUPT_BOUNDED_REFUSALS_PASS")
 }
 
@@ -358,4 +367,57 @@ func TestPR177D1SnapshotSchemaAndEmptyScoped(t *testing.T) {
 		t.Fatal("foreign schema changed")
 	}
 	t.Log("D1_EMPTY_SCOPED_AND_SCHEMA_REFUSAL_PASS")
+}
+
+func TestP1DiagnosticLargeLiveAndCold(t *testing.T) {
+	ctx := context.Background()
+	var fs unix.Statfs_t
+	if err := unix.Statfs("/dev/shm", &fs); err != nil {
+		t.Fatal(err)
+	}
+	budget := diagnosticCaptureBudget(fs)
+	if budget < 64<<20 {
+		t.Skipf("insufficient verified snapshot resources: %d", budget)
+	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "ledger.sqlite")
+	w := d1Start(t, path)
+	w.send(t, "grow")
+	w.expect(t, "D1_GROWN")
+	check := func(want string) {
+		t.Helper()
+		before := d1Contents(t, dir)
+		if len(before["ledger.sqlite"])+len(before["ledger.sqlite-wal"]) <= int(diagnosticFallbackBytes) {
+			t.Fatal("fixture below former cap")
+		}
+		snap, err := OpenDiagnosticSnapshot(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if snap.Capture != want {
+			t.Fatal(snap.Capture)
+		}
+		var rows int
+		if err = snap.store.db.QueryRow("SELECT count(*) FROM oauth_attempts WHERE at=3").Scan(&rows); err != nil || rows != 10000 {
+			t.Fatal(rows, err)
+		}
+		if err = snap.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(before, d1Contents(t, dir)) {
+			t.Fatal("large source changed")
+		}
+	}
+	check("SQLITE_WAL_LOCKED_COPY")
+	w.send(t, "checkpoint")
+	w.expect(t, "D1_CHECKPOINTED")
+	check("SQLITE_WAL_LOCKED_COPY")
+	w.send(t, "exit")
+	if err := w.cmd.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	check("SQLITE_EXCLUSIVE_COLD_COPY")
 }

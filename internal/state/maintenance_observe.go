@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"strings"
+	"time"
 )
 
 // MaintenanceLedger is a bounded observation of the original schema-6
@@ -84,6 +85,10 @@ type MaintenanceForward struct {
 }
 
 const maintenanceRowLimit = 8192
+
+// Bound the time spent hashing complete history, not its lifetime row count.
+// This also applies when the witness is checked inside a write transaction.
+const diagnosticHistoryBudget = 5 * time.Second
 
 // ReadMaintenanceLedger uses only the private snapshot. No source SQL
 // connections, schema upgrade, credential content or arbitrary intent.
@@ -292,7 +297,7 @@ func readMaintenanceLedgerForReview(ctx context.Context, tx *sql.Tx, project, ex
 	return o, nil
 }
 
-// Bounded digest of exact identity and historical effect records. No raw
+// Time-bounded complete digest of exact identity and historical effect records. No raw
 // actor, credential, arbitrary intent, or log content is emitted.
 func maintenanceHistoryWitness(ctx context.Context, tx *sql.Tx, project string) (string, error) {
 	return maintenanceHistoryWitnessForReview(ctx, tx, project, "")
@@ -312,7 +317,8 @@ func maintenanceHistoryWitnessForReview(ctx context.Context, tx *sql.Tx, project
 	}
 	h := sha256.New()
 	h.Write([]byte("boxweave/maintenance-history/v7\n"))
-	count, total := 0, 0
+	historyCtx, cancel := context.WithTimeout(ctx, diagnosticHistoryBudget)
+	defer cancel()
 	for _, q := range queries {
 		h.Write([]byte(q + "\n"))
 		sqlText, args := q, []any{project}
@@ -326,7 +332,7 @@ func maintenanceHistoryWitnessForReview(ctx context.Context, tx *sql.Tx, project
 				args = append(args, exclusion)
 			}
 		}
-		rows, e := tx.QueryContext(ctx, sqlText, args...)
+		rows, e := tx.QueryContext(historyCtx, sqlText, args...)
 		if e != nil {
 			return "", e
 		}
@@ -349,12 +355,6 @@ func maintenanceHistoryWitnessForReview(ctx context.Context, tx *sql.Tx, project
 				e = err
 				break
 			}
-			count++
-			total += len(raw)
-			if count > 100000 || total > 64<<20 {
-				e = ErrDiagnosticBound
-				break
-			}
 			h.Write(raw)
 			h.Write([]byte{'\n'})
 		}
@@ -367,6 +367,9 @@ func maintenanceHistoryWitnessForReview(ctx context.Context, tx *sql.Tx, project
 		if e != nil {
 			return "", e
 		}
+	}
+	if e := historyCtx.Err(); e != nil {
+		return "", e
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
