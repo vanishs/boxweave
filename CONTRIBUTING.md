@@ -19,3 +19,7 @@ Follow the [server-side merge and verification policy](docs/process/QUALITY_GATE
 Go/toolchain and official SDK versions come from `go.mod`; CGO is required for the product. Use UTF-8/LF/final newline and gofmt; see the current format scripts and Makefile. Follow [versioning](docs/process/VERSIONING.md) at release preparation; ordinary development does not require a release or VERSION bump.
 
 Use the [task-based navigation](docs/INDEX.md#develop-and-verify) when relevant. The [documentation audit](dev/README.md#documentation-audit) is an optional local review aid, not another gate.
+
+## License
+
+BoxWeave uses [Apache-2.0](LICENSE). Contributions intentionally submitted for inclusion are governed by its contribution terms unless explicitly stated otherwise. Contribute only material you have the right to license, and preserve applicable third-party copyright, license and attribution notices.

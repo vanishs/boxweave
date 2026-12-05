@@ -85,3 +85,7 @@ BoxWeave is for persistent Linux workspaces, development, connected test service
 New to BoxWeave? Try the first Box exercise and tell us what worked or what got in the way. [Open an issue](https://github.com/vanishs/boxweave/issues) for bugs, questions or use cases. Contributions using BoxWeave or other development environments are welcome.
 
 Using an AI agent to evaluate BoxWeave? Start with the [product overview](docs/product/PRODUCT.md) and [documentation map](docs/INDEX.md), not archived experiments.
+
+## License
+
+BoxWeave source code is available under the [Apache License 2.0](LICENSE). Third-party components retain their applicable licenses and notices.

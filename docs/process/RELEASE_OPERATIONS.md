@@ -2,6 +2,12 @@
 
 **Historical baseline:** [PR #220](https://github.com/vanishs/boxweave/pull/220) has passed the live isolated stable publication and metadata recovery experiment. See the [final merge-readiness audit](../history/development/ONE_CLICK_RELEASE_AUTOMATION_PLAN.md#final-merge-readiness-audit--2026-12-04-utc). That historical lab acceptance did not itself authorize production. See [PR #225](https://github.com/vanishs/boxweave/pull/225) for the recovery-controller migration, separate hosted acceptance and original Stable recovery. Do not interpret local regression as hosted signoff.
 
+## Distribution licensing
+
+BoxWeave uses [Apache-2.0](../../LICENSE) for its own source. Third-party components retain their original terms. When distributing binaries, accompany the exact build with the project license and applicable dependency licenses, copyright notices and attribution; satisfy any applicable source-availability obligations. Identify actual compiled dependencies for the target architectures and build configuration, rather than assuming every module in go.mod is linked or has a single license. Preserve immutable previous release assets and their evidence.
+
+The initial license adoption is a source change, not a completed binary redistribution audit. The existing fixed release asset contract does not yet include a license/notice package. Address its packaging in a separate release-distribution change before the next authorized publication, including the corresponding manifest and verifier updates. This does not require rerunning native functional acceptance for ordinary documentation work.
+
 ## Operator entrypoint
 
 For the current production Unified route, use [v1 release orchestration](https://github.com/vanishs/boxweave/actions/workflows/v1-release-orchestration.yml), Run workflow, branch v1, and channel stable (default) or rc. Do not choose a routine version number or build/upload assets yourself. The workflow compares the prior stable and relevant RC catalog and reviewed semantic delta, proposes the numeric core/RC sequence, prepares an exact VERSION-only PR when required, and reserves original native-architecture candidates. Major transitions and unresolved behavior require review. See [versioning](VERSIONING.md).
