@@ -20,6 +20,14 @@ safe-outputs:
   report-failure-as-issue: false
   report-failed-jobs: false
   staged: true
+  threat-detection:
+    engine: copilot
+    model: auto
+    max-ai-credits: 15
+    max-turns: 4
+    retries: 0
+    continue-on-error: false
+    report-as-issue: false
   activation-comments: false
   report-missing-tool:
     create-issue: false
