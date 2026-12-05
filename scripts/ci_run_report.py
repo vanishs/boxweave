@@ -138,19 +138,19 @@ def capture(api,source,event,run_id=None):
     for listed in runs:
         run_identity(listed,source,event)
         prefix="actions/runs/"+str(listed["id"])
-        # Avoid live status/attempt race; preserve each original job execution.
-        run=listed if run_id is not None else api.request(prefix)
-        run_identity(run,source,event)
-        require(run["id"]==listed["id"] and path_of(run)==path_of(listed)
-                and run["run_attempt"]==listed["run_attempt"],"run identity changed during capture")
+        # The exact counted list row (or explicit GET) is already an
+        # initial observation. Re-observe after collecting every attempt;
+        # no redundant initial detail GET, and no cross-invocation cache.
+        run=listed
         attempts=[]
         for n in range(1,run["run_attempt"]+1):
             rows=census(api,prefix+"/attempts/"+str(n)+"/jobs?per_page=100","jobs")
             attempts.append({"attempt":n,"total_count":len(rows),"jobs":rows})
         final=api.request(prefix)
         run_identity(final,source,event)
-        require((final["id"],path_of(final),final["run_attempt"],final["status"],final["conclusion"])
-                ==(run["id"],path_of(run),run["run_attempt"],run["status"],run["conclusion"]),
+        fields=("id","run_attempt","head_sha","event","workflow_id","status","conclusion",
+                "head_branch","repository","head_repository","pull_requests")
+        require(path_of(final)==path_of(run) and all(final.get(k)==run.get(k) for k in fields),
                 "run changed during capture; take another snapshot")
         output.append({"run":run,"attempts":attempts})
     return {"format":1,"repository":REPO,"source":source,"event":event,"inventory":origin,

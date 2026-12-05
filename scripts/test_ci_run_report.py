@@ -179,6 +179,27 @@ class DiagnosticTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"run changed"):
             ci.capture(api,SOURCE,"pull_request",RUN)
 
+    def test_exact_head_census_reuses_initial_list_and_reobserves(self):
+        r=run()
+        api=Mock()
+        def get(path):
+            if path.startswith("actions/runs?"):
+                return {"total_count":1,"workflow_runs":[deepcopy(r)]}
+            if path=="actions/runs/42/attempts/1/jobs?per_page=100":
+                return {"total_count":1,"jobs":[job()]}
+            if path=="actions/runs/42":
+                return deepcopy(r)
+            raise AssertionError(path)
+        api.request.side_effect=get
+        result=ci.capture(api,SOURCE,"pull_request")
+        self.assertEqual(api.request.call_count,3)
+        self.assertEqual(result["runs"][0]["run"],r)
+        for update in ({"status":"in_progress"},{"run_attempt":2},{"pull_requests":[]},
+                       {"head_branch":"other"},{"workflow_id":99}):
+            api.request.side_effect=lambda path: {**get(path),**update} if path=="actions/runs/42" else get(path)
+            with self.assertRaisesRegex(ValueError,"run changed"):
+                ci.capture(api,SOURCE,"pull_request")
+
     def test_ci_summary_reuses_observed_jobs_and_is_non_authoritative(self):
         with tempfile.TemporaryDirectory() as d:
             path=Path(d)/"summary.md"
