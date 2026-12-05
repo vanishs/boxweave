@@ -105,6 +105,17 @@ class PreparedEvidenceTests(unittest.TestCase):
         self.assertFalse(report["publication_authorized"])
         self.assertEqual(report["coverage"]["native_arm64_lifecycle"],"NOT_RUN")
 
+    def test_fresh_and_retained_native_transport_counts(self):
+        first=self.collect()
+        self.assertEqual(self.api.get.call_count,33)
+        self.assertEqual(self.api.archive.call_count,30)
+        self.api.reset_mock()
+        retained=n.collect(self.api,self.claim,self.seal,21,1,DISPATCH,cached=first)
+        self.assertEqual(retained,first)
+        self.assertEqual(self.api.get.call_count,33)
+        self.api.archive.assert_not_called()
+        print("P5_NATIVE_COUNTS fresh_get=33 fresh_zip=30 retained_get=33 retained_zip=0")
+
     def test_missing_failed_or_wrong_digest(self):
         last=self.jobs.pop()
         with self.assertRaisesRegex(ValueError,"missing or ambiguous"):

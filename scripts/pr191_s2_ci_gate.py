@@ -34,9 +34,12 @@ def records(payload, key):
 
 
 def api(path):
-    result = subprocess.check_output(["gh", "api", "repos/" + REPO + "/" + path],
-                                     text=True, timeout=60)
-    return json.loads(result)
+    from ci_read_metrics import GLOBAL
+    with GLOBAL.logical("legacy-gh","authenticated"):
+        GLOBAL.add("legacy-gh","authenticated","commands")
+        result = subprocess.check_output(["gh", "api", "repos/" + REPO + "/" + path],
+                                         text=True, timeout=60)
+        return json.loads(result)
 
 
 def select_run(payload, workflow, source, pr):
@@ -434,9 +437,12 @@ def release_main(directory):
 
 def download_receipt(loc, directory, expected):
     directory.mkdir()
-    subprocess.run(["gh", "run", "download", str(loc["run_id"]),
-                    "--repo", REPO, "--name", loc["artifact_name"],
-                    "--dir", str(directory)], check=True, timeout=90)
+    from ci_read_metrics import GLOBAL
+    with GLOBAL.logical("legacy-gh","authenticated"):
+        GLOBAL.add("legacy-gh","authenticated","commands")
+        subprocess.run(["gh", "run", "download", str(loc["run_id"]),
+                        "--repo", REPO, "--name", loc["artifact_name"],
+                        "--dir", str(directory)], check=True, timeout=90)
     files = list(directory.rglob("*"))
     if (len(files) != 1 or files[0].name != expected or files[0].is_symlink() or
             not files[0].is_file() or files[0].stat().st_size > 8192):
@@ -648,6 +654,9 @@ def main():
 
 
 if __name__ == "__main__":
+    import atexit
+    from ci_read_metrics import GLOBAL
+    atexit.register(GLOBAL.emit)
     try:
         main()
     except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as exc:

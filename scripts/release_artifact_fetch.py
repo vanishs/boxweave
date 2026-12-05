@@ -23,8 +23,9 @@ import zipfile
 
 import release_candidate as candidate
 import release_version_plan as policy
-from release_plan import API, NoRedirect, load_json, counted_pages, read_response, quality_inventory
+from release_plan import API, NoRedirect, load_json, counted_pages, read_response, quality_inventory, PlannerReadFailure
 from release_repository import PRODUCTION, Repository
+from ci_read_metrics import GLOBAL, opened
 
 
 def positive_id(value):
@@ -33,10 +34,11 @@ def positive_id(value):
 
 
 class Actions:
-    def __init__(self, token, *, repository=PRODUCTION):
+    def __init__(self, token, *, repository=PRODUCTION, metrics=None):
         policy.require(isinstance(repository,Repository) and repository in (PRODUCTION,Repository("vanishs/boxweave-release-lab",1482746081,True)),
                        "explicit Actions read repository required")
         self.repository=repository
+        self.metrics=metrics if metrics is not None else GLOBAL
         policy.require(isinstance(token, str) and token and not any(c.isspace() for c in token),
                        "missing Actions read credential")
         self._token = token
@@ -63,15 +65,21 @@ class Actions:
 
     def get(self, path):
         request = self.request(path)
-        raw = read_response(lambda: self._opener.open(request, timeout=45),
-                            16 * 1024 * 1024, "Actions metadata")
-        return load_json(raw)
+        category,auth="actions-metadata","authenticated"
+        with self.metrics.logical(category,auth):
+            raw=read_response(lambda: opened(self._opener,request,self.metrics,category,auth,timeout=45),
+                              16*1024*1024,"Actions metadata",metrics=self.metrics,category=category,auth=auth)
+            return load_json(raw)
 
     def archive(self, artifact_id, target):
+        with self.metrics.logical("actions-archive","authenticated"):
+            return self._archive(artifact_id,target)
+
+    def _archive(self, artifact_id, target):
         req = self.request("actions/artifacts/" + positive_id(artifact_id) + "/zip")
         try:
             try:
-                response = self._opener.open(req, timeout=120)
+                response = opened(self._opener,req,self.metrics,"actions-archive","authenticated",timeout=120)
             except urllib.error.HTTPError as error:
                 if error.code not in (302, 303, 307, 308):
                     raise
@@ -82,7 +90,7 @@ class Actions:
                                and not parsed.username and not parsed.password,
                                "invalid artifact download redirect")
                 # No auth, cookie or GitHub-specific headers on the redirected URL.
-                response = self._opener.open(urllib.request.Request(location), timeout=120)
+                response = opened(self._opener,urllib.request.Request(location),self.metrics,"actions-archive","signed-download",timeout=120)
             with response, target.open("xb") as out:
                 remaining = candidate.MAX_ARCHIVE
                 while True:
@@ -92,6 +100,15 @@ class Actions:
                     remaining -= len(block)
                     policy.require(remaining >= 0, "artifact exceeds size limit")
                     out.write(block)
+        except urllib.error.HTTPError as error:
+            from ci_read_metrics import numeric
+            status=error.code
+            headers=error.headers or {}
+            rate_limited=(status==429 or (status==403 and
+                          (numeric(headers.get("Retry-After")) is not None or
+                           (headers.get("X-RateLimit-Remaining")=="0" and numeric(headers.get("X-RateLimit-Reset")) is not None))))
+            error.close()
+            raise PlannerReadFailure("original artifact",status,rate_limited=rate_limited) from None
         except (urllib.error.URLError, OSError, http.client.IncompleteRead, http.client.RemoteDisconnected):
             raise RuntimeError("original artifact download failed") from None
 
@@ -199,29 +216,38 @@ def acquire_rc(api, source, tag, root, output, run_id=None, seconds=1500):
     return seal
 
 
-def prepared_metadata(api,claim,arch=None):
-    from release_build_claim import validate,artifact_name
+def prepared_snapshot(api,claim):
+    """One invocation-local original-attempt census, never cached across effects."""
+    from release_build_claim import validate
     validate(claim)
     base = "actions/runs/"+positive_id(claim["run_id"])
     prefix = base+"/attempts/"+positive_id(claim["attempt"])
     run = api.get(prefix)
     jobs = inventory(api, prefix+"/jobs?per_page=100", "jobs")
+    artifacts = inventory(api, base+"/artifacts?per_page=100", "artifacts")
+    return run,jobs,artifacts
+
+
+def prepared_identity(api,claim,snapshot,arch=None):
+    from release_build_claim import artifact_name
+    run,jobs,artifacts=snapshot
     name = "prepared-candidate-package" if arch is None else "prepared-candidate-build-"+arch
     selected=[j for j in jobs if j.get("name")==name]
     policy.require(len(selected)==1,"missing or ambiguous original prepared producer")
-    artifacts=inventory(api, base+"/artifacts?per_page=100", "artifacts")
     matches=[a for a in artifacts if a.get("name")==artifact_name(claim,arch)]
     policy.require(len(matches)==1,"missing or ambiguous reserved artifact; reconcile original build")
     meta=api.get("actions/artifacts/"+positive_id(matches[0]["id"]))
     policy.require(all(meta.get(k)==matches[0].get(k) for k in
                        ("id","name","digest","size_in_bytes","created_at","expires_at","expired","workflow_run")),
                    "artifact metadata drift")
-    original=candidate.prepared_artifact_identity(meta,run,selected[0],claim,datetime.now(timezone.utc),arch)
-    return original
+    return candidate.prepared_artifact_identity(meta,run,selected[0],claim,datetime.now(timezone.utc),arch)
 
 
-def acquire_arch(api,claim,arch,output):
-    original=prepared_metadata(api,claim,arch)
+def prepared_metadata(api,claim,arch=None):
+    return prepared_identity(api,claim,prepared_snapshot(api,claim),arch)
+
+
+def read_arch(api,claim,arch,output,original):
     name=f"boxweave-{claim['tag']}-linux-{arch}"
     with tempfile.TemporaryDirectory(prefix="boxweave-original-arch-") as tmp:
         archive=Path(tmp)/"original.zip"
@@ -233,6 +259,10 @@ def acquire_arch(api,claim,arch,output):
     return {**original,"binary":{"sha256":candidate.sha(data),"size":len(data)}}
 
 
+def acquire_arch(api,claim,arch,output):
+    return read_arch(api,claim,arch,output,prepared_metadata(api,claim,arch))
+
+
 def acquire_prepared(api,claim,root,output,*,bound_digest=None):
     from release_build_claim import validate
     validate(claim)
@@ -240,7 +270,13 @@ def acquire_prepared(api,claim,root,output,*,bound_digest=None):
     policy.require(bound_digest is None or (isinstance(bound_digest,str) and policy.DIGEST.fullmatch(bound_digest)),
                    "invalid bound candidate seal digest")
     policy.require(policy.git(root,"rev-parse","HEAD").decode().strip()==source,"prepared checkout mismatch")
-    original=prepared_metadata(api,claim)
+    snapshot=prepared_snapshot(api,claim)
+    original=prepared_identity(api,claim,snapshot)
+    identities={arch:prepared_identity(api,claim,snapshot,arch) for arch in ("amd64","arm64")}
+    # Refuse duplicate producer identities before downloading any large bytes.
+    for key in ("artifact_id","job_id"):
+        policy.require(len({original[key],*(o[key] for o in identities.values())})==3,
+                       "reused architecture producer identity")
     with tempfile.TemporaryDirectory(prefix="boxweave-prepared-artifact-") as tmp:
         d=Path(tmp)
         archive=d/"original.zip"
@@ -251,16 +287,19 @@ def acquire_prepared(api,claim,root,output,*,bound_digest=None):
         origins={}
         for arch in ("amd64","arm64"):
             if bound_digest is None:
-                proof=acquire_arch(api,claim,arch,d/arch)
+                proof=read_arch(api,claim,arch,d/arch,identities[arch])
             else:
                 # Only after a durable full seal: re-read original producer
                 # metadata and reconstruct the exact same digest from verified
                 # package bytes. No separate architecture ZIP download per lane.
-                proof={**prepared_metadata(api,claim,arch),
+                proof={**identities[arch],
                        "binary":assets["files"][f"boxweave-{tag}-linux-{arch}"]}
             policy.require(proof["binary"]==assets["files"][f"boxweave-{tag}-linux-{arch}"],
                            "packaged binary differs from original architecture producer")
             origins[arch]=proof
+    now=datetime.now(timezone.utc)
+    policy.require(all(candidate.timestamp(o["expires_at"])>now for o in (original,*origins.values())),
+                   "original prepared artifact expired during acquisition")
     policy.require(len({original["artifact_id"],*(o["artifact_id"] for o in origins.values())})==3
                    and len({original["job_id"],*(o["job_id"] for o in origins.values())})==3,
                    "reused architecture producer identity")
@@ -315,4 +354,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    finally:
+        GLOBAL.emit()

@@ -15,6 +15,7 @@ import urllib.request
 from release_plan import (MAX_RESPONSE, NoRedirect, load_json, read_response, PlannerReadFailure,
                           array_pages, counted_pages, matching_refs)
 import release_version_plan as policy
+from ci_read_metrics import GLOBAL, opened
 from release_repository import PRODUCTION, Repository
 
 SHA = r"[0-9a-f]{40}"
@@ -36,11 +37,12 @@ class RequestFailed(RuntimeError):
 
 
 class Transport:
-    def __init__(self, token, *, repository=PRODUCTION, installation=False):
+    def __init__(self, token, *, repository=PRODUCTION, installation=False, metrics=None):
         policy.require(isinstance(token, str) and bool(token) and not any(c.isspace() for c in token),
                        "missing scoped GitHub credential")
         policy.require(isinstance(repository,Repository),"invalid repository adapter")
         self.repository=repository
+        self.metrics=metrics if metrics is not None else GLOBAL
         self.installation=repository.isolated or installation is True
         self._write_verified=False
         self._token = token
@@ -66,14 +68,18 @@ class Transport:
         request = urllib.request.Request(url, data=raw, headers=headers, method=method)
         if method == "GET":
             try:
-                return load_json(read_response(lambda: self._opener.open(request, timeout=30),
-                                               MAX_RESPONSE, "release preparation metadata"))
+                category,auth="preparation-metadata","authenticated"
+                with self.metrics.logical(category,auth):
+                    return load_json(read_response(lambda: opened(self._opener,request,self.metrics,category,auth,timeout=30),
+                                                   MAX_RESPONSE,"release preparation metadata",
+                                                   metrics=self.metrics,category=category,auth=auth))
             except PlannerReadFailure as exc:
                 raise RequestFailed(method, exc.status,rate_limited=exc.rate_limited) from None
         try:
-            with self._opener.open(request, timeout=30) as response:
-                body = response.read(MAX_RESPONSE + 1)
-                policy.require(len(body) <= MAX_RESPONSE, "oversized GitHub response")
+            with self.metrics.logical("preparation-effect","authenticated"):
+                with opened(self._opener,request,self.metrics,"preparation-effect","authenticated",timeout=30) as response:
+                    body = response.read(MAX_RESPONSE + 1)
+                    policy.require(len(body) <= MAX_RESPONSE, "oversized GitHub response")
             return load_json(body)
         except urllib.error.HTTPError as exc:
             # Do not propagate response bodies, URL query or credentials.

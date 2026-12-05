@@ -56,4 +56,7 @@ def main():
 
 
 if __name__=="__main__":
+    import atexit
+    from ci_read_metrics import GLOBAL
+    atexit.register(GLOBAL.emit)
     main()

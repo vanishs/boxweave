@@ -578,6 +578,9 @@ def main():
     print("PUBLICATION_REVIEW_PACKET_READY",result["tag"],policy.fingerprint(result))
 
 if __name__=="__main__":
+    import atexit
+    from ci_read_metrics import GLOBAL
+    atexit.register(GLOBAL.emit)
     try:main()
     except (ValueError,KeyError,TypeError,OSError,RuntimeError) as exc:
         from release_status import emit_failure
