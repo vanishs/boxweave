@@ -710,7 +710,7 @@ def main():
             print("GUIDED_INSTALL_COMPLETE: native config ready; packet/quota/PRS acceptance remains separate", flush=True)
             args.oauth_password_configured = doctor.get("diagnostic", {}).get("ledger", {}).get("oauth", {}).get("password_configured")
             optional_oauth(identity, args)
-    print("INSTALL_HELPER_APPLY_COMPLETE: inspect original installer manifest and native postflight; not HOST_GO PASS")
+    print("INSTALL_HELPER_APPLY_COMPLETE: inspect original installer manifest and native postflight; host readiness is not established by this message")
 
 
 try:

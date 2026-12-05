@@ -1,12 +1,44 @@
 # Install BoxWeave
 
-For a new deployment, start with the [quick start](QUICK_START.md). This page is the detailed operator reference: host preparation, verified fresh installation, OAuth, and maintenance. RC19 is a published development candidate; stable v1 remains unpublished. Use the documentation, wrapper and binary from the exact matching release. See [current status](../STATUS.md).
+For a new deployment, start with the [quick start](QUICK_START.md). This page is the detailed operator reference: host preparation, verified fresh installation, OAuth, and maintenance. The [current stable record](../../CURRENT_STABLE_RELEASE.md) identifies the verified stable release and exact assets. Use the documentation, wrapper and binary from the exact matching release. See [current status](../STATUS.md).
 
 **Already running BoxWeave?** Go directly to [existing installations](#existing-installations) or [forward-only upgrade](#forward-only-controller-upgrade-new-baseline), not the fresh installer.
 
 ## 1. Prepare the Host
 
-Use a dedicated or explicitly approved Linux amd64/arm64 host (Ubuntu LTS is the initial tested baseline), systemd, Python 3 and a compatible Incus server with required native extensions (7.5+, tested 7.6). Incus must already be installed and initialized with an existing storage pool and managed bridge. See the [Incus installation guide](https://linuxcontainers.org/incus/docs/main/installing/). Do not reinitialize a live daemon, pool or bridge.
+The host is the environment where this installation runs. For [BoxWeave-on-BoxWeave](../design/NESTING.md), it may be an authorized development Box running its own Incus. Local operator review/apply procedures run there, not on the physical parent. Use the granted lab scope and preserve unrelated consumers; actual installer checks remain the same.
+
+Use a dedicated or explicitly approved Linux amd64/arm64 host (Ubuntu LTS is the initial tested baseline), systemd, Python 3 and a compatible Incus server with required native extensions (documented 7.5+ baseline; RC21 observed 7.6 and 7.7; verify actual target prerequisites). Incus must already be installed and initialized with a storage pool and managed bridge. The BoxWeave distribution wrapper does not install or initialize Incus for you.
+
+### Starting with a new Linux host
+
+On Ubuntu LTS, install basic prerequisites and a compatible signed Incus package. Use the [official Incus installation instructions](https://linuxcontainers.org/incus/docs/main/installing/) to select the package repository for your OS and architecture. The [Zabbly stable repository](https://github.com/zabbly/incus) is an option when the distribution package is too old; follow its current signed-repository setup rather than blindly installing an older Ubuntu package.
+
+```sh
+sudo apt update
+sudo apt install ca-certificates curl python3 iproute2 nftables conntrack
+apt-cache policy incus
+```
+
+After configuring the appropriate trusted Incus package source and reviewing the available version, install Incus if not already present:
+
+```sh
+sudo apt install incus
+incus version
+sudo systemctl is-active incus.service
+```
+
+Only on a genuinely new, uninitialized daemon, run:
+
+```sh
+sudo incus admin init
+```
+
+Follow the [Incus initialization guide](https://linuxcontainers.org/incus/docs/main/howto/initialize/) to choose a usable storage pool and bridge with appropriate networking for this host. A nested host may need a different storage driver and network range from its outer host. Do not reinitialize an existing live daemon, storage pool or bridge. The actual BoxWeave fresh-plan will validate supported native scope; initialization alone is not evidence that every native capability or quota is supported.
+
+### Prepare the confined service account
+
+For an already initialized compatible Incus, start here. The Incus multi-user daemon must support the confined per-user Project/socket. See [Incus confined projects](https://linuxcontainers.org/incus/docs/main/howto/projects_confine/).
 
 Inspect the host locally:
 
@@ -29,25 +61,22 @@ PROJECT="user-$(id -u boxweave)"
 sudo runuser -u boxweave -- incus project list
 sudo incus project show "$PROJECT"
 sudo incus profile show default --project "$PROJECT"
+sudo incus network show "incusbr-$(id -u boxweave)"
 ```
 
-Do not add this user to incus-admin or sudo, or use the privileged Incus socket. If the confined Project or private bridge is missing, resolve native multi-user setup before installation. Never adopt unrelated resources or reuse an unknown BoxWeave ledger.
+Do not add this user to incus-admin or sudo, or use the privileged Incus socket. The first confined Incus command normally provisions the dedicated per-user Project and bridge. Verify the actual native setup. If the Project, root pool/profile or exclusive per-user bridge is missing, resolve the native multi-user prerequisites using the matching Incus package documentation and actual fresh-plan output. The current installer derives its exact scope; do not use a foreign bridge or widen the service account privileges to make the plan pass. Never adopt unrelated resources or reuse an unknown BoxWeave ledger.
 
 ## 2. Download verified installer
 
-The consolidated current source supports one fresh Scoped installation
-contract with Schema 8 and an independent ACL per Box. Shared-ACL
-execution, Legacy installation, adoption, historical-schema upgrades and
-version rollback are unsupported. Forward-only upgrade is limited to the new
-explicit baseline described below. Use an
+Use the [current network contract](../design/NETWORK.md) and the [upgrade
+compatibility contract](#forward-only-controller-upgrade-new-baseline). The
+current database schema identity comes from [state/store.go](../../internal/state/store.go).
+Use an
 exact matching verified published Release when available, or an independently
 verified local candidate in an authorized test environment. Historical
 releases require their own matching wrapper and documentation.
 
-Download the exact tag's install.sh and SHA256SUMS from
-[Releases](https://github.com/vanishs/boxweave/releases); verify the installer
-digest. Release checksums are not an independent signature. Do not pipe a
-remote script directly into a root shell.
+Follow the [download and verification commands](QUICK_START.md#1-download-and-verify) for the exact tag.
 
 ## 3. Reviewed fresh installation
 
@@ -55,10 +84,7 @@ On the approved fresh host, use a trusted local terminal. Set RELEASE to the
 verified matching tag, or CANDIDATE to the absolute verified local binary and
 SHA256 to its reviewed digest.
 
-```sh
-sudo sh install.sh --plan --version "$RELEASE"
-sudo sh install.sh --interactive --version "$RELEASE"
-```
+For a published release, follow the [preview and installation commands](QUICK_START.md#2-preview-and-install).
 
 For a local candidate:
 
@@ -66,6 +92,20 @@ For a local candidate:
 sudo sh install.sh --plan --local-binary "$CANDIDATE" --sha256 "$SHA256"
 sudo sh install.sh --interactive --local-binary "$CANDIDATE" --sha256 "$SHA256"
 ```
+
+For an authorized automation session without a usable interactive terminal, use the documented explicit apply route instead. Run the same --plan with the same exact release or local candidate, inspect its output, and retain the actual Project and both digests. For example, for a reviewed local candidate:
+
+```sh
+PROJECT="user-$(id -u boxweave)"
+HOST_REVIEW=REPLACE_WITH_REVIEWED_HOST_MACHINE_ID_SHA256
+NATIVE_REVIEW=REPLACE_WITH_REVIEWED_SCOPED_FRESH_REVIEW_SHA256
+sudo sh install.sh --apply --project "$PROJECT" \
+  --local-binary "$CANDIDATE" --sha256 "$SHA256" \
+  --confirm-host-sha256 "$HOST_REVIEW" \
+  --scoped-fresh-review-sha256 "$NATIVE_REVIEW"
+```
+
+For a published release, replace the local binary/digest arguments with --version "$RELEASE". This uses the product's explicit approval path, not an automatic response to an interactive approval prompt. OAuth can be configured afterward.
 
 The native scope is derived from the dedicated restricted identity and
 compatible existing Incus; arbitrary pool/network/ACL selection is refused.
@@ -125,6 +165,7 @@ native preimage. Reviewed exceptional offline Scoped retirement has bounded cand
 ## 4. Verify installation
 
 ```sh
+PROJECT="user-$(id -u boxweave)"
 sudo systemctl is-active boxweave
 sudo /usr/local/bin/boxweave install-status -project "$PROJECT"
 sudo runuser -u boxweave -- /usr/local/bin/boxweave doctor -project "$PROJECT"
@@ -136,34 +177,7 @@ An active service and anonymous HTTP 401 establish listener/denial, not authenti
 
 ## Connect a remote OAuth client
 
-For temporary development and acceptance deployments, an operator-managed
-[Cloudflare Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)
-is a normal BoxWeave remote-access option, including an independently
-installed nested controller on an eligible, authorized target. BoxWeave
-uses stateless Streamable HTTP with JSON responses (`Stateless: true`,
-`JSONResponse: true`); its ordinary tool workflow does not require SSE.
-The Quick Tunnel SSE limitation is therefore not by itself a BoxWeave
-compatibility blocker. Actual client compatibility, OAuth authorization,
-unauthenticated refusal and exact installed tool discovery must still be
-verified for each target. A random hostname is not authentication. Keep
-BoxWeave authentication and the loopback-only listener; never expose
-native administration sockets or share credentials. Quick Tunnels are
-temporary, with changing hostnames and no uptime guarantee. Use a stable
-operator-managed HTTPS endpoint for long-lived deployments where needed.
-A tunnel does not prove child guest internet access or recursive isolation.
-
-Skip for local-only Bearer clients. BoxWeave's MCP listener stays on loopback. Operate your own HTTPS reverse proxy or tunnel forwarding to http://127.0.0.1:18650; BoxWeave does not manage DNS, certificates or tunnels. Use a trusted operator terminal to inspect oauth-status first. Current candidates report PasswordConfigured independently of Enabled; do not reset a configured password just to fix an origin. The guided installer accepts one trailing slash on an otherwise valid HTTPS DNS origin, rejects userinfo, ports, paths, queries and fragments, and permits bounded correction or deferral without reinstalling. Direct oauth-set-origin still requires the canonical origin without a slash or /mcp. If no password is configured, use oauth-setup once (at least 16 characters):
-
-```sh
-sudo runuser -u boxweave -- /usr/local/bin/boxweave oauth-status -project "$PROJECT"
-# Only if a password is not already configured:
-sudo runuser -u boxweave -- /usr/local/bin/boxweave oauth-setup -project "$PROJECT"
-PUBLIC_ORIGIN="https://your-approved-host.example"
-sudo runuser -u boxweave -- /usr/local/bin/boxweave oauth-set-origin -project "$PROJECT" -public-origin "$PUBLIC_ORIGIN"
-sudo runuser -u boxweave -- /usr/local/bin/boxweave oauth-status
-```
-
-Connect the OAuth-capable MCP client to the actual origin followed by /mcp. Confirm consent only for the intended client; credentials grant full management of owned resources. Verify authenticated host_status and box_list. For a changed tunnel origin update oauth-set-origin; stop the public proxy/tunnel and use oauth-disable when ending access. Do not expose passwords or tokens to chat, logs or source control. Use the [usage guide](USE_BOXWEAVE.md) to create the first Box.
+See the shared [MCP connection guide](CONNECT_MCP.md) for local/private Bearer, Cloudflare Quick Tunnel, named Tunnel, HTTPS proxy, OAuth setup, client configuration and connection verification. It applies equally to physical and nested installations. OAuth is optional and can be configured after installation without reinstalling.
 
 ## Existing installations
 
@@ -233,8 +247,8 @@ full retirement and completed-data purge remain separate contracts.
 P2 verified empty, settled and exact-original offline lanes, including
 interrupted continuation; R1's exact N2 retained all 29 lanes. Do not
 substitute a historical procedure or treat these fixture results as
-authority for a particular Host. See [consolidation acceptance](../development/CONSOLIDATION_ACCEPTANCE.md)
-and [historical H5](../development/PR188_H5_DELIVERY.md).
+authority for a particular Host. See [consolidation acceptance](../history/development/CONSOLIDATION_ACCEPTANCE.md)
+and [historical H5](../history/development/PR188_H5_DELIVERY.md).
 
 ### Nested lifecycle compatibility (candidate)
 
@@ -257,8 +271,8 @@ receive the conservative warning. Local candidates must use the absolute
 path to the actual regular binary and its exact digest (not a symlink).
 
 Use the normal reviewed Scoped full plan and terminal approval; purge
-remains separate. See [nested roundtrip evidence](../development/PR188_NESTED_ROUNDTRIP.md)
-and [live retirement follow-up](../development/PR188_LXC_LIVE_RETIREMENT.md).
+remains separate. See [nested roundtrip evidence](../history/development/PR188_NESTED_ROUNDTRIP.md)
+and [live retirement follow-up](../history/development/PR188_LXC_LIVE_RETIREMENT.md).
 
 ### Controller service protection in containers
 
@@ -318,8 +332,19 @@ This observation-only compatibility does not change retirement approval.
 
 The new clean-install lineage is `scoped-v2-schema8-forward-v2`. Older prereleases, including the earlier unpublished forward-v1 lineage with Schema 8, are not valid upgrade sources. An existing incomplete original must be preserved, not converted or reset. No version downgrade, rollback or historical schema migration is provided. Use a reviewed root-owned regular candidate file and its independently verified SHA256. Do not use the fresh install wrapper to upgrade an existing controller.
 
+For an eligible existing controller, download the exact matching architecture binary and SHA256SUMS, verify both against the release record, and stage the binary as a reviewed root-owned regular file. Set CANDIDATE to that absolute path, SHA256 to its independently verified digest, PROJECT to the actual confined Project and REVIEW to the exact review SHA printed by the plan. The corresponding operator commands are:
+
+```sh
+sudo /usr/local/bin/boxweave upgrade-plan -project "$PROJECT" -source-binary "$CANDIDATE" -expect-sha256 "$SHA256"
+# Inspect the plan and all blockers; set REVIEW only from this exact reviewed plan.
+sudo /usr/local/bin/boxweave upgrade-apply -project "$PROJECT" -source-binary "$CANDIDATE" -expect-sha256 "$SHA256" -upgrade-review-sha256 "$REVIEW" -approve-local
+sudo /usr/local/bin/boxweave upgrade-status -project "$PROJECT"
+/usr/local/bin/boxweave build-info
+sha256sum /usr/local/bin/boxweave
+```
+
 The local `boxweave upgrade-plan` command is read-only; pass the exact project, candidate path (`-source-binary`) and digest (`-expect-sha256`). Review all blockers and the printed review SHA. The matching `upgrade-apply` also requires `-upgrade-review-sha256` and `-approve-local`. The coordinator fences MCP and local writers, stops only the controller and its Root lifecycle helper, retains the active Guard and Incus, and activates the exact newer binary. Ordinary upgrades have control-plane downtime, not an intended guest restart. After successful activation, verify the running build and the authenticated MCP client. A new X in `1.X.Y` indicates MCP contract changes; rediscover tools as needed, whereas a Y-only change normally preserves the catalog. Candidate iterations can change the contract even with the same numeric core. Follow [versioning and client refresh](../process/VERSIONING.md#mcp-client-refresh-after-upgrade); the version number alone does not establish forward eligibility. Review `upgrade-status -project ...` after interruption; `upgrade-resume` requires the same project, original review SHA and explicit local approval. It resumes the same forward target from the protected staged candidate. Never remove the original receipt or substitute a candidate to make progress. A blocked pre-activation original can be explicitly cancelled with `upgrade-cancel-before-activation` and the same reviewed identity only if no artifact activation has begun. No cancellation returns a replaced version to an older build.
 
 A forward review reports active native operations even if no BoxWeave original is pending. For `UPGRADE_NATIVE_OPERATIONS_ACTIVE`, inspect `sudo incus operation list --project <reviewed-project>` and the exact operation with `incus operation show`. A disconnected interactive shell may still be running. Finish the session or, only after verifying its purpose and obtaining local authority, cancel that exact native operation. Do not automatically cancel sessions or expose operation metadata, environment or WebSocket credentials. If no upgrade receipt exists, obtain a fresh plan; if an original remains in DRAINING or a later phase, preserve it and use its reviewed `upgrade-resume` only after resolving the blocker. A successful plan is an observation, not a reservation; fenced checks still refuse new activity or unverified continuity.
 
-This implementation is present in the RC19 development candidate; do not infer stable release readiness. Unsettled originals, unstable or oversized diagnostic captures, unverified effective service overrides or changed native state can block. The current Guard dependency and ordinary upgrade availability are separate contracts. The candidate now distinguishes verified boot epochs from durable native structure. A different boot epoch can permit exact-original continuation only after independent identity, guard, ACL, Forward, ledger, external-state and expected boot-power verification. Same-boot runtime drift remains a refusal. COMPLETE reports both original and final native witnesses, so a reboot is not described as uninterrupted runtime. Consult the exact-source acceptance record for the scope of interruption verification. Preserve the original receipt and seek exact local diagnosis, not a downgrade. See the [integrated candidate evidence](../development/UNIVERSAL_DEPLOYMENT_LIFECYCLE_P3.md).
+RC21-to-1.0.0 forward upgrade has passed on the exact accepted isolated amd64 L1 candidate ([original evidence](https://github.com/vanishs/boxweave/pull/170#issuecomment-7372673331)); do not infer universal host qualification. Unsettled originals, unstable or oversized diagnostic captures, unverified effective service overrides or changed native state can block. The current Guard dependency and ordinary upgrade availability are separate contracts. The candidate now distinguishes verified boot epochs from durable native structure. A different boot epoch can permit exact-original continuation only after independent identity, guard, ACL, Forward, ledger, external-state and expected boot-power verification. Same-boot runtime drift remains a refusal. COMPLETE reports both original and final native witnesses, so a reboot is not described as uninterrupted runtime. Consult the exact-source acceptance record for the scope of interruption verification. Preserve the original receipt and seek exact local diagnosis, not a downgrade. See the [integrated candidate evidence](../history/development/UNIVERSAL_DEPLOYMENT_LIFECYCLE_P3.md).

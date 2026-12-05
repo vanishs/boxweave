@@ -1,0 +1,792 @@
+"""Read-only exact-run and job census, for Box, local Git and CI.
+
+Historical snapshots are advisory; reported success is not acceptance.
+No dispatch, cancellation, rerun, write or credential discovery.
+"""
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+import ci_read_metrics as metrics
+import ci_native_perf as native_perf
+from release_plan import Github, counted_pages, load_json
+from release_candidate import REPO_ID
+from release_version_plan import SHA
+
+REPO = "vanishs/boxweave"
+ROOT = Path(__file__).resolve().parents[1]
+QUALITY = ".github/workflows/quality-gate.yml"
+DAG = ".github/workflows/v1-s2-native.yml"
+N2 = ".github/workflows/v1-n2-installed-lifecycle.yml"
+S25 = ".github/workflows/v1-pr191-s25-scoped.yml"
+S1 = ".github/workflows/v1-s1-check.yml"
+DIST = ".github/workflows/v1-release.yml"
+FORWARD = ".github/workflows/v1-forward-install-policy.yml"
+UNIFIED = ".github/workflows/v1-release-orchestration.yml"
+WORKFLOW_PATH = re.compile(r"\.github/workflows/[a-zA-Z0-9_.-]+\.ya?ml")
+EVENTS = {"pull_request", "push", "workflow_dispatch", "issue_comment"}
+PENDING = {"queued", "in_progress", "waiting", "requested", "pending"}
+FAILED = {"failure", "timed_out", "action_required", "startup_failure"}
+SAFE_NAME = re.compile(r"[^\x00-\x1f\x7f]{1,200}")
+MAX_RUNS = 20
+MAX_ATTEMPTS = 10
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def positive(value):
+    return type(value) is int and 0 < value < 10**20
+
+
+def stamp(value):
+    if value is None:
+        return None
+    require(isinstance(value,str) and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:\d\d)",value), "invalid timing metadata")
+    result=datetime.fromisoformat(value.replace("Z","+00:00"))
+    require(result.tzinfo is not None,"naive timing metadata")
+    return result.astimezone(timezone.utc)
+
+
+def seconds(start,end):
+    if start is None or end is None:
+        return None
+    require(end>=start,"negative timing interval")
+    return round((end-start).total_seconds(),3)
+
+
+def state(row):
+    status,conclusion=row.get("status"),row.get("conclusion")
+    if status in PENDING and conclusion is None:
+        return "PENDING"
+    if status!="completed":
+        return "REVIEW_REQUIRED"
+    if conclusion=="success":
+        return "REPORTED_SUCCESS"
+    if conclusion in FAILED:
+        return "FAIL"
+    if conclusion=="cancelled":
+        return "CANCELLED"
+    if conclusion=="skipped":
+        return "SKIPPED"
+    return "REVIEW_REQUIRED"
+
+
+def path_of(run):
+    path=run.get("path","").split("@",1)[0]
+    require(WORKFLOW_PATH.fullmatch(path),"invalid workflow path")
+    return path
+
+
+def association(run, pr, base, source):
+    if run["event"]!="pull_request":
+        return "NOT_PR"
+    links=run.get("pull_requests",[])
+    require(isinstance(links,list),"invalid PR association")
+    matches=[p for p in links if isinstance(p,dict) and p.get("number")==pr
+             and p.get("base",{}).get("ref")=="v1"
+             and p.get("base",{}).get("repo",{}).get("id")==REPO_ID
+             and p.get("head",{}).get("repo",{}).get("id")==REPO_ID]
+    if len(matches)!=1:
+        return "UNVERIFIED"
+    link=matches[0]
+    if link["head"].get("sha")!=source:
+        return "LIVE_HEAD_CHANGED"
+    if link["base"].get("sha")!=base:
+        return "LIVE_BASE_CHANGED"
+    return "EXACT_CURRENT_ASSOCIATION"
+
+
+def run_identity(run,source,event):
+    require(isinstance(run,dict) and positive(run.get("id")) and positive(run.get("run_attempt"))
+            and run["run_attempt"]<=MAX_ATTEMPTS and run.get("head_sha")==source
+            and run.get("event")==event
+            and run.get("repository",{}).get("id")==REPO_ID
+            and run.get("repository",{}).get("full_name")==REPO
+            and positive(run.get("head_repository",{}).get("id"))
+            and (run["head_repository"]["id"]!=REPO_ID or run["head_repository"].get("full_name")==REPO),
+            "wrong or unsupported exact run identity")
+    path_of(run)
+
+
+def census(api,path,key):
+    sep="&" if "?" in path else "?"
+    return counted_pages(lambda page:api.request(path+(sep+"page="+str(page) if page>1 else "")),key)
+
+
+def capture(api,source,event,run_id=None):
+    require(SHA.fullmatch(source) and event in EVENTS,"invalid exact source/event")
+    if run_id is not None:
+        require(positive(run_id),"invalid run ID")
+        runs=[api.request("actions/runs/"+str(run_id))]
+        require(runs[0].get("id")==run_id,"explicit run ID mismatch")
+        origin="EXPLICIT_RUN"
+    else:
+        runs=census(api,"actions/runs?head_sha="+source+"&event="+event+"&per_page=100","workflow_runs")
+        origin="EXACT_HEAD_RUN_CENSUS"
+    require(len(runs)<=MAX_RUNS,"too many runs; inspect one explicit run")
+    output=[]
+    for listed in runs:
+        run_identity(listed,source,event)
+        prefix="actions/runs/"+str(listed["id"])
+        # The exact counted list row (or explicit GET) is already an
+        # initial observation. Re-observe after collecting every attempt;
+        # no redundant initial detail GET, and no cross-invocation cache.
+        run=listed
+        attempts=[]
+        for n in range(1,run["run_attempt"]+1):
+            rows=census(api,prefix+"/attempts/"+str(n)+"/jobs?per_page=100","jobs")
+            attempts.append({"attempt":n,"total_count":len(rows),"jobs":rows})
+        final=api.request(prefix)
+        run_identity(final,source,event)
+        fields=("id","run_attempt","head_sha","event","workflow_id","status","conclusion",
+                "head_branch","repository","head_repository","pull_requests")
+        require(path_of(final)==path_of(run) and all(final.get(k)==run.get(k) for k in fields),
+                "run changed during capture; take another snapshot")
+        output.append({"run":run,"attempts":attempts})
+    return {"format":1,"repository":REPO,"source":source,"event":event,"inventory":origin,
+            "total_count":len(output),"runs":output}
+
+
+def git_at(root,source,path):
+    return subprocess.check_output(["git","-C",str(root),"show",source+":"+path],
+                                   stderr=subprocess.DEVNULL,text=True,timeout=15)
+
+
+def routes(root,source,event,base=None,ref=None):
+    """Read actual committed route, never the dirty worktree.
+    Unknown diff or source is explicit, not an invented required lane set.
+    """
+    require(SHA.fullmatch(source) and event in EVENTS,"invalid route source")
+    require(subprocess.check_output(["git","-C",str(root),"rev-parse",source+"^{commit}"],
+                                    stderr=subprocess.DEVNULL,text=True,timeout=15).strip()==source,
+            "exact route commit unavailable")
+    q=git_at(root,source,QUALITY)
+    combined="uses: ./.github/workflows/v1-release.yml" in q and "uses: ./.github/workflows/v1-s1-check.yml" in q
+    parallel_distribution=combined and "\n  distribution-build:\n" in q and "phase: finalize" in q
+    n=git_at(root,source,DAG)
+    dag="needs: [n2-mapped, s25]" in n
+    expected={}
+    native_jobs={}
+    if dag:
+        # Derive the partition from the selected commit, not current manifests.
+        groups=[json.loads(m) for m in re.findall(r"^      modes: '(\[.*\])'$",n,re.M)]
+        require(len(groups)==2 and all(isinstance(g,list) and all(isinstance(m,str) and re.fullmatch(r"scoped(?:-[a-z0-9-]+)?",m) for m in g) for g in groups)
+                and len(set(groups[0]+groups[1]))==len(groups[0]+groups[1]),"unrecognized committed native partition")
+        native_jobs={("n2-mapped" if index==0 else "n2-independent")+" / installed-lifecycle ("+m+")":"REQUIRED"
+                     for index,group in enumerate(groups) for m in group}
+        native_jobs.update({"s25 / s25-scoped-nested-startup-and-lifecycle":"REQUIRED",
+                            "s2-native-blackbox":"REQUIRED"})
+        if "\n  native-build:\n" in n:
+            native_jobs["native-build"]="OPTIONAL"
+    scope="UNKNOWN"
+    if event=="pull_request":
+        expected[QUALITY]="REQUIRED"
+        if base:
+            require(SHA.fullmatch(base),"invalid route base")
+            try:
+                merge=subprocess.check_output(["git","-C",str(root),"merge-base",base,source],
+                                              stderr=subprocess.DEVNULL,text=True,timeout=15).strip()
+                paths=subprocess.check_output(["git","-C",str(root),"diff","--name-only","--no-renames","-z",merge,source,"--"],timeout=15)
+                paths=[p.decode("utf-8") for p in paths.split(b"\0") if p]
+                from ci_change_scope import docs_only
+                scope="DOCS_ONLY" if docs_only(paths) else "FULL"
+            except (subprocess.SubprocessError,OSError,UnicodeError):
+                paths=None
+        else:
+            paths=None
+        if not combined:
+            expected[S1]=expected[DIST]="CONDITIONAL_SCOPE"
+        # Match the exact checked-in positive path filters. Unsupported
+        # glob syntax remains unknown instead of a false no-run expectation.
+        def path_route(path):
+            from fnmatch import fnmatchcase
+            text=git_at(root,source,path)
+            trigger=text.split("  pull_request:",1)
+            if len(trigger)!=2:
+                return "NOT_TRIGGERED"
+            block=trigger[1].split("\n  workflow_dispatch:",1)[0].split("\npermissions:",1)[0]
+            patterns=[line.strip()[2:].strip(chr(39)+chr(34)) for line in block.splitlines() if line.startswith("      - ")]
+            if paths is None or not patterns or any(x.startswith("!") or "[" in x or "?" in x for x in patterns):
+                return "CONDITIONAL_PATH"
+            return "EXPECTED" if any(fnmatchcase(p,g) for p in paths for g in patterns) else "NOT_TRIGGERED"
+        expected[DAG if dag else N2]=path_route(DAG if dag else N2)
+        if not dag:
+            expected[S25]=path_route(S25)
+            expected[DAG]=path_route(DAG)
+        expected[FORWARD]=path_route(FORWARD)
+    elif event=="push":
+        if ref=="v1":
+            scope="FULL";expected[QUALITY]="EXPECTED"
+            if not combined: expected[DIST]="EXPECTED"
+        elif ref and re.fullmatch(r"release/v1\.\d+\.\d+-rc\.[1-9]\d*",ref):
+            scope="FULL";expected[DIST]=expected[N2]="EXPECTED"
+        elif ref=="feat/v1-s1-foundation-20261108" or (ref and ref.startswith("feat/v1-") and '"feat/v1-*"' in q):
+            expected[QUALITY]="EXPECTED"
+            if not combined: expected[DIST]="EXPECTED"
+    elif event=="workflow_dispatch":
+        # Explicit manual workflows have different input/authorization paths.
+        # Never infer that a release request requires a fresh build.
+        scope="MANUAL_CONDITIONAL"
+    return {"scope":scope,"combined":combined,"parallel_distribution":parallel_distribution,"native_dag":dag,"native_jobs":native_jobs,"ref":ref,"expected_workflows":expected,
+            "note":"Path expectations are advisory; GitHub path limits, fork and workflow inputs may affect scheduling."}
+
+
+def observed_dependencies(path, route, name, names):
+    """Reviewed route model, not a scheduler event or a universal YAML parser.
+
+    Only known first-attempt Quality/native graphs are described here.
+    Missing/unknown route information must not imply zero dependencies.
+    """
+    if path == DAG and route.get("native_dag") and route.get("native_jobs"):
+        if name in ("native-build", "s25 / s25-scoped-nested-startup-and-lifecycle"):
+            return []
+        if name.startswith(("n2-mapped / installed-lifecycle (", "n2-independent / installed-lifecycle (")):
+            if name in route["native_jobs"]:
+                return ["native-build"] if "native-build" in route["native_jobs"] else []
+        if name == "s2-native-blackbox":
+            return sorted(n for n in route["native_jobs"] if n.startswith("n2-mapped / ")) + [
+                "s25 / s25-scoped-nested-startup-and-lifecycle"]
+    if path == QUALITY and route.get("combined"):
+        parallel=route.get("parallel_distribution")
+        scope="v1-candidate-change-scope"
+        source="v1-source-quality-release-tooling"
+        matrix=["v1-linux-amd64-cgobuild","v1-linux-arm64-cgobuild"]
+        if name=="quality-gate":
+            return []
+        if name=="source-s1 / build-test":
+            return ["quality-gate"]
+        if parallel and name.startswith("distribution-build / "):
+            child=name.split(" / ",1)[1]
+            prefix="distribution-build / "
+            if child==scope:
+                return []
+            if child in matrix:
+                return [prefix+scope]
+            if child=="v1-candidate-prebuild-verdict":
+                skipped=prefix+"v1-linux-${{ matrix.goarch }}-cgobuild"
+                return [prefix+scope]+([skipped] if skipped in names else [prefix+x for x in matrix])
+        if name.startswith("distribution / "):
+            child=name.split(" / ",1)[1]
+            prefix="distribution / "
+            if child==scope:
+                return ["quality-gate"]+(["distribution-build / v1-candidate-prebuild-verdict"] if parallel else [])
+            if child==source or (not parallel and child in matrix):
+                return [prefix+scope]
+            if child=="v1-exact-source-two-arch-manifest":
+                return [prefix+scope,prefix+source]+([] if parallel else [prefix+x for x in matrix])
+    return None
+
+
+def timing_observations(run, history, route):
+    """Disjoint observed intervals; queue and approval duration stay unknown.
+
+    A dependency completion timestamp is a modeled lower bound on readiness.
+    GitHub job creation can occur before or after dependencies settle. A
+    created-to-start interval is retained independently, never added to it.
+    """
+    path=path_of(run)
+    names={j["name"]:j for j in history if j["attempt"]==1}
+    run_created=stamp(run.get("created_at"))
+    for row in history:
+        timing={"dependency_state":"UNKNOWN_ROUTE","dependency_job_ids":[],
+                "dependency_completed_at":None,"dependency_to_start_s":None,
+                "run_created_to_dependency_s":None,
+                "run_created_to_start_s":None,
+                "runner_queue_s":None,"approval_wait_s":None}
+        row["timing"]=timing
+        started=stamp(row["started_at"])
+        if row["state"]=="SKIPPED":
+            timing["dependency_state"]="NOT_EXECUTED"
+            continue
+        # Partial reruns can use retained dependencies or earlier attempts;
+        # do not claim timing from an inferred cross-attempt graph.
+        if row["attempt"]!=1 or run["run_attempt"]!=1:
+            timing["dependency_state"]="RERUN_UNKNOWN"
+            continue
+        if started and run_created and started>=run_created:
+            timing["run_created_to_start_s"]=seconds(run_created,started)
+        deps=observed_dependencies(path,route,row["name"],names)
+        if deps is None:
+            continue
+        if not deps:
+            timing["dependency_state"]="ROOT_NO_JOB_DEPENDENCIES"
+            continue
+        resolved=[names.get(d) for d in deps]
+        if any(d is None or d["state"] not in ("REPORTED_SUCCESS","SKIPPED","FAIL","CANCELLED")
+               or not d["completed_at"] for d in resolved):
+            timing["dependency_state"]="INCOMPLETE_DEPENDENCIES"
+            continue
+        # Skipped jobs have scheduler completion but no execution interval.
+        # Failed optional dependencies can still settle; not a PASS witness.
+        completed=max(stamp(d["completed_at"]) for d in resolved)
+        timing["dependency_job_ids"]=[d["id"] for d in resolved]
+        timing["dependency_completed_at"]=completed.isoformat()
+        if started and completed>started:
+            timing["dependency_state"]="TIMESTAMP_CONTRADICTION"
+            continue
+        timing["dependency_state"]="MODELED_FROM_OBSERVED_COMPLETIONS"
+        timing["dependency_to_start_s"]=seconds(completed,started)
+        if run_created and completed>=run_created:
+            timing["run_created_to_dependency_s"]=seconds(run_created,completed)
+
+
+def execution_window(history):
+    # Use actual completed executions only, not skipped timestamps, aliases,
+    # run.updated_at or a guessed workflow/approval duration.
+    rows=[j for j in history if j["execution_s"] is not None]
+    spans=sorted((stamp(j["started_at"]),stamp(j["completed_at"])) for j in rows)
+    if not spans:
+        return {"first_execution_to_last_completion_s":None,"execution_union_s":None,
+                "max_concurrent_completed_jobs":None}
+    merged=[]
+    events=[]
+    for a,b in spans:
+        if a<b:
+            events.extend(((a,1),(b,-1)))
+        if merged and a<=merged[-1][1]:
+            merged[-1]=(merged[-1][0],max(b,merged[-1][1]))
+        else:
+            merged.append((a,b))
+    active=peak=0
+    for _,delta in sorted(events):
+        active+=delta
+        peak=max(peak,active)
+    return {"first_execution_to_last_completion_s":seconds(spans[0][0],max(b for _,b in spans)),
+            "execution_union_s":sum(seconds(a,b) for a,b in merged),
+            "max_concurrent_completed_jobs":peak}
+
+
+
+def safe_name(value):
+    require(isinstance(value,str) and SAFE_NAME.fullmatch(value),"invalid job or step name")
+    return value
+
+
+def jobs_for(entry,source,event):
+    run=entry["run"]
+    attempts=entry["attempts"]
+    require(isinstance(attempts,list) and [a.get("attempt") for a in attempts]==list(range(1,run["run_attempt"]+1)),
+            "incomplete attempt census")
+    ids=set(); raw=[]; history=[]; latest={}
+    for attempt in attempts:
+        rows=attempt["jobs"]
+        require(isinstance(rows,list) and type(attempt["total_count"]) is int
+                and attempt["total_count"]==len(rows),"incomplete job census")
+        names=set()
+        for job in rows:
+            jid=job.get("id");name=safe_name(job.get("name"))
+            require(positive(jid) and jid not in ids and name not in names and job.get("run_id")==run["id"]
+                    and job.get("run_attempt")==attempt["attempt"] and job.get("head_sha")==source,
+                    "duplicate or foreign original job")
+            ids.add(jid);names.add(name)
+            raw.append(job)
+    from ci_job_history import original_jobs
+    originals,aliases=original_jobs(raw)
+    for job in originals:
+        jid=job["id"];name=job["name"]
+        start,end,created=map(stamp,(job.get("started_at"),job.get("completed_at"),job.get("created_at")))
+        status=state(job)
+        # Skipped jobs have no actual execution even if timestamps exist.
+        duration=seconds(start,end) if status!="SKIPPED" and job["status"]=="completed" else None
+        steps=[];step_ids=set()
+        for s in job.get("steps",[]):
+            number=s.get("number")
+            require(positive(number) and number not in step_ids,"duplicate or invalid step number")
+            step_ids.add(number)
+            steps.append({"number":number,"name":safe_name(s.get("name")),"state":state(s),
+                          "elapsed_s":seconds(stamp(s.get("started_at")),stamp(s.get("completed_at")))
+                          if s.get("status")=="completed" and s.get("conclusion")!="skipped" else None})
+        row={"id":jid,"name":name,"attempt":job["run_attempt"],"state":status,
+             "created_at":created.isoformat() if created else None,
+             "started_at":start.isoformat() if start else None,
+             "completed_at":end.isoformat() if end else None,
+             "execution_s":duration,"created_to_start_s":seconds(created,start) if status!="SKIPPED" else None,
+             "steps":steps,"url":f"https://github.com/{REPO}/actions/runs/{run['id']}/job/{jid}"}
+        history.append(row)
+        latest[name]=row
+    return history,latest,aliases
+
+
+def expected_jobs(path,route,event,same_repo):
+    scope=route.get("scope","UNKNOWN")
+    if path==QUALITY:
+        jobs={"quality-gate":"REQUIRED"}
+        if route.get("combined"):
+            s1="REQUIRED" if (scope=="FULL" and event=="pull_request") or (event=="push" and route.get("ref")=="feat/v1-s1-foundation-20261108") else "SKIP_BY_SCOPE" if event=="push" and route.get("ref")=="v1" else "CONDITIONAL"
+            if scope=="DOCS_ONLY":s1="SKIP_BY_SCOPE"
+            jobs["source-s1 / build-test"]=s1
+            jobs["distribution / v1-candidate-change-scope"]="REQUIRED" if event in ("push","pull_request") else "CONDITIONAL"
+            for name in ("v1-source-quality-release-tooling","v1-linux-amd64-cgobuild","v1-linux-arm64-cgobuild","v1-exact-source-two-arch-manifest"):
+                jobs["distribution / "+name]="SKIP_BY_SCOPE" if scope=="DOCS_ONLY" else ("REQUIRED" if scope=="FULL" else "CONDITIONAL")
+            for name in ("v1-prerelease-native-S2-isolated-runner","v1-prerelease-nested-S2.5-isolated-runner"):
+                jobs["distribution / "+name]="SKIP_BY_SCOPE"
+            if route.get("parallel_distribution"):
+                required="REQUIRED" if event in ("push","pull_request") else "CONDITIONAL"
+                jobs["distribution-build / v1-candidate-change-scope"]=required
+                jobs["distribution-build / v1-candidate-prebuild-verdict"]=required
+                for name in ("v1-linux-amd64-cgobuild","v1-linux-arm64-cgobuild"):
+                    jobs["distribution-build / "+name]=jobs["distribution / "+name]
+                    jobs["distribution / "+name]="SKIP_BY_SCOPE"
+                jobs["distribution / v1-candidate-prebuild-verdict"]="SKIP_BY_SCOPE"
+                for name in ("v1-source-quality-release-tooling","v1-exact-source-two-arch-manifest",
+                             "v1-prerelease-native-S2-isolated-runner","v1-prerelease-nested-S2.5-isolated-runner"):
+                    jobs["distribution-build / "+name]="SKIP_BY_SCOPE"
+        return jobs
+    if path==DAG and route.get("native_dag") and event=="pull_request":
+        return {name:need if same_repo or need=="OPTIONAL" else "SKIP_BY_SCOPE"
+                for name,need in route.get("native_jobs",{}).items()}
+    if path==FORWARD and event=="pull_request":
+        return {"install-policy ("+m+")":"REQUIRED" if same_repo else "SKIP_BY_SCOPE" for m in ("fresh","legacy-unset","legacy-exact")}
+    # Other historical, direct RC or Unified paths: report real jobs and
+    # conditional skips; never invent an expected release transaction.
+    return {}
+
+
+def failure_hint(row):
+    if row["state"]=="PENDING":
+        return {"category":"PENDING_OR_ADMISSION","next":"Inspect original job status; no automatic rerun."}
+    if row["state"] not in ("FAIL","CANCELLED"):
+        return None
+    failed=[s for s in row["steps"] if s["state"]=="FAIL"]
+    first=failed[0]["name"] if failed else None
+    low=(first or "").lower()
+    if "crosswalk" in low or "evidence across" in low or "original" in low:
+        category="ORIGINAL_EVIDENCE_OR_NATIVE_ASSERTION"
+        next_step="Read exact original failed step; compare source, run, attempt and artifact identities. Do not replay effects."
+    elif "python" in low:
+        category="SOURCE_REGRESSION";next_step="Read failed unittest name; run the corresponding focused Python test."
+    elif "race" in low or "go vet" in low:
+        category="GO_REGRESSION";next_step="Read the first Go failure; use dev/go_failure_index.py or a focused go test."
+    elif "native" in low or "installed" in low:
+        category="NATIVE_ASSERTION_OR_ENVIRONMENT";next_step="Read original phase/marker; use ci_native_modes.py describe for the exact lane."
+    else:
+        category="FAILED_STEP_UNCLASSIFIED";next_step="Inspect original log before selecting a reproducer."
+    return {"category":category,"first_failed_step":first,"next":next_step}
+
+
+def report(snapshot,source,event,*,pr=None,base=None,route=None,metric_records=None,provenance="CALLER_SNAPSHOT"):
+    require(isinstance(snapshot,dict) and snapshot.get("format")==1
+            and snapshot.get("repository")==REPO and snapshot.get("source")==source
+            and SHA.fullmatch(source) and event in EVENTS and snapshot.get("event")==event
+            and snapshot.get("inventory") in ("EXPLICIT_RUN","EXACT_HEAD_RUN_CENSUS")
+            and isinstance(snapshot.get("runs"),list)
+            and type(snapshot.get("total_count")) is int
+            and snapshot["total_count"]==len(snapshot["runs"])<=MAX_RUNS,
+            "incomplete or foreign snapshot")
+    require((pr is None)==(base is None) and (pr is None or (positive(pr) and SHA.fullmatch(base))),
+            "supply exact PR number and base together")
+    route=route or {"scope":"UNKNOWN","expected_workflows":{}}
+    seen=set();out=[];by_path={};execution_index={}
+    for entry in snapshot["runs"]:
+        run=entry["run"];run_identity(run,source,event)
+        rid=run["id"];path=path_of(run)
+        if event=="push" and route.get("ref"):
+            require(run.get("head_branch")==route["ref"],"run ref mismatch")
+        require(rid not in seen,"duplicate run identity");seen.add(rid)
+        by_path.setdefault(path,[]).append(rid)
+        history,latest,aliases=jobs_for(entry,source,event)
+        timing_observations(run,history,route)
+        for job in history:
+            key=(rid,job["id"],job["attempt"])
+            require(key not in execution_index,"duplicate original execution")
+            execution_index[key]=job
+        association_state=association(run,pr,base,source) if pr else ("PR_NOT_BOUND" if event=="pull_request" else "NOT_PR")
+        expected=expected_jobs(path,route,event,run["head_repository"]["id"]==REPO_ID)
+        for prefix in ("distribution / ","distribution-build / "):
+            placeholder=prefix+"v1-linux-${{ matrix.goarch }}-cgobuild"
+            if (placeholder in latest and latest[placeholder]["state"]=="SKIPPED"
+                    and all(expected.get(prefix+"v1-linux-"+arch+"-cgobuild")=="SKIP_BY_SCOPE"
+                            for arch in ("amd64","arm64"))):
+                expected[placeholder]="SKIP_BY_SCOPE"
+                for arch in ("amd64","arm64"):
+                    individual=prefix+"v1-linux-"+arch+"-cgobuild"
+                    if individual not in latest:
+                        expected.pop(individual,None)
+        rows=[]
+        for name in sorted(set(latest)|set(expected)):
+            need=expected.get(name,"CONDITIONAL")
+            if name not in latest:
+                observed={"name":name,"state":"MISSING","attempt":None}
+                verdict=("PENDING_NOT_OBSERVED" if run["status"]!="completed" else "REVIEW_REQUIRED") if need=="REQUIRED" else "NOT_OBSERVED"
+            else:
+                observed=latest[name];verdict=observed["state"]
+                if verdict=="SKIPPED":
+                    verdict="SKIPPED_BY_SCOPE" if need in ("SKIP_BY_SCOPE","OPTIONAL") else ("REQUIRED_SKIPPED" if need=="REQUIRED" else "SKIPPED_CONDITIONAL_UNVERIFIED")
+            item={**observed,"expectation":need,"verdict":verdict}
+            hint=failure_hint(observed)
+            if hint:item["diagnosis"]=hint
+            rows.append(item)
+        executed=[j for j in history if j["state"]!="SKIPPED"]
+        times=[j["execution_s"] for j in executed if j["execution_s"] is not None]
+        start=stamp(run.get("created_at"));end=stamp(run.get("updated_at")) if run["status"]=="completed" else None
+        elapsed=seconds(start,end)
+        out.append({"id":rid,"path":path,"attempt":run["run_attempt"],"state":state(run),"association":association_state,
+                    "created_to_last_update_s":elapsed,"observed_execution_s":sum(times),
+                    "observed_runner_minutes":round(sum(times)/60,3),"timed_jobs":len(times),
+                    "untimed_jobs":len(executed)-len(times),
+                    "execution_window":execution_window(history),
+                    "jobs":rows,"original_executions":history,"retained_job_aliases":aliases,
+                    "url":f"https://github.com/{REPO}/actions/runs/{rid}"})
+    all_records=[]
+    observed_jobs=set()
+    if metric_records is not None:
+        require(isinstance(metric_records,list),"invalid supplied job observations")
+        for observation in metric_records:
+            require(isinstance(observation,dict) and set(observation) in ({"run_id","job_id","attempt","records","stages","diagnosis"},
+                                             {"run_id","job_id","attempt","records","stages","diagnosis","native_build"}),
+                    "invalid supplied job observation")
+            key=tuple(observation[k] for k in ("run_id","job_id","attempt"))
+            require(all(positive(x) for x in key) and key in execution_index and key not in observed_jobs,
+                    "foreign or duplicate job observation")
+            observed_jobs.add(key)
+            records=observation["records"]
+            require(isinstance(records,list),"invalid invocation list")
+            summary=metrics.summarize(records) if records else {"state":"NOT_OBSERVED"}
+            stages=observation["stages"]
+            require(isinstance(stages,list) and len(stages)<=1000 and
+                    all(isinstance(x,dict) and set(x)=={"stage","elapsed_s"} and STAGE.fullmatch(x["stage"])
+                        and type(x["elapsed_s"]) is int and 0<=x["elapsed_s"]<=86400 for x in stages),
+                    "invalid sanitized stage observations")
+            diagnosis=observation["diagnosis"]
+            require(diagnosis is None or diagnosis in LOG_CATEGORIES,"invalid diagnostic category")
+            native = native_perf.validate(observation.get("native_build", {}))
+            observation_fields = {"read_metrics": summary, "stage_timings": stages,
+                                  "supplied_log_category": diagnosis, "native_build": native}
+            execution_index[key].update(observation_fields)
+            for run in out:
+                if run["id"]==key[0]:
+                    for job in run["jobs"]:
+                        if job.get("id")==key[1] and job.get("attempt")==key[2]:
+                            job.update(observation_fields)
+            all_records.extend(records)
+    # A subset (explicit-run) cannot prove other workflow absence.
+    checks=[]
+    if snapshot["inventory"]=="EXACT_HEAD_RUN_CENSUS":
+        for path,need in route.get("expected_workflows",{}).items():
+            ids=by_path.get(path,[])
+            verdict=("AMBIGUOUS" if len(ids)>1 else "OBSERVED" if ids else
+                     "MISSING" if need in ("REQUIRED","EXPECTED") else "NOT_TRIGGERED_BY_SCOPE" if need=="NOT_TRIGGERED" else "CONDITIONAL_NOT_OBSERVED")
+            checks.append({"path":path,"expectation":need,"state":verdict,"run_ids":ids})
+    for run in out:
+        executed=[j for j in run["original_executions"] if j["state"]!="SKIPPED"]
+        metric_rows=[row for job in executed for row in job.get("read_metrics",{}).get("rows",[])]
+        http_rows=[row for row in metric_rows if row["http_attempts_observed"]]
+        signed_rows=[row for row in http_rows if row["auth"]=="signed-download"]
+        run["log_coverage"]={"observed":sum("read_metrics" in j for j in executed),
+                             "executions":len(executed),
+                             "with_http_records":sum(any(r["http_attempts_observed"]
+                                for r in j.get("read_metrics",{}).get("rows",[])) for j in executed)}
+        # These are partial sums of supplied counters, not whole-run totals.
+        def counter(rows,key):
+            values=[r[key] for r in rows if key in r]
+            return sum(values) if values else None
+        run["supplied_read_totals"]={"http_attempts":counter(http_rows,"attempts"),
+                                      "response_bytes":counter(http_rows,"bytes_received"),
+                                      "signed_download_bytes":counter(signed_rows,"bytes_received"),
+                                      "legacy_commands":counter(metric_rows,"commands")}
+    return {"format":1,"scope":"ADVISORY_CI_DIAGNOSTICS","provenance":provenance,
+            "source":source,"event":event,"pr":pr,"base":base,"route":route,
+            "workflow_checks":checks,"runs":out,
+            "metrics":metrics.summarize(all_records) if all_records else {"state":"NOT_OBSERVED"},
+            "supplied_job_observation_count":len(observed_jobs),"original_execution_count":len(execution_index),
+            "note":"Observed jobs/attempts only; durations are not billing or exact critical path. A live association change is historical evidence, never current-head acceptance. No release/merge authority."}
+
+
+STAGE=re.compile(r"(?:N2|S25)_(?:APT_)?STAGE_END=[a-z][a-z0-9-]{0,60}")
+LOG_CATEGORIES={"EXACT_SOURCE_OR_ASSOCIATION_DRIFT","RATE_LIMIT_OBSERVED","AUTHORIZATION_OR_READ_UNAVAILABLE",
+                "NATIVE_CAPABILITY_REFUSAL","TIMEOUT_OBSERVED","UNCERTAIN_ORIGINAL_EFFECT"}
+
+
+def observe_log(raw,run_id,job_id,attempt):
+    """Only recognized literal markers; never copy arbitrary log text."""
+    require(all(positive(x) for x in (run_id,job_id,attempt)),"invalid supplied log identity")
+    records=[];stages=[];diagnosis=None
+    for line in raw.splitlines():
+        if "CI_READ_METRICS=" in line:
+            # The metric line may have a timestamp and ANSI reset suffix.
+            body=line.split("CI_READ_METRICS=",1)[1].strip().removesuffix(chr(27)+"[0m")
+            records.append(load_json(body))
+        found=re.search(r"((?:N2|S25)_(?:APT_)?STAGE_END=[a-z][a-z0-9-]{0,60}) elapsed_s=([0-9]{1,6})(?:\s|$)",line)
+        if found and int(found[2])<=86400:
+            stages.append({"stage":found[1],"elapsed_s":int(found[2])})
+        for marker,category in (
+            ("exact producer PR association head mismatch","EXACT_SOURCE_OR_ASSOCIATION_DRIFT"),
+            ("checkout source mismatch","EXACT_SOURCE_OR_ASSOCIATION_DRIFT"),
+            ("RATE_LIMITED","RATE_LIMIT_OBSERVED"),("RELEASE_API_LIMIT","RATE_LIMIT_OBSERVED"),
+            ("HTTP 403","AUTHORIZATION_OR_READ_UNAVAILABLE"),("HTTP 401","AUTHORIZATION_OR_READ_UNAVAILABLE"),
+            ("UNSAFE_NATIVE_TEST_HOST","NATIVE_CAPABILITY_REFUSAL"),
+            ("The action has timed out","TIMEOUT_OBSERVED"),
+            ("EFFECT_UNCERTAIN","UNCERTAIN_ORIGINAL_EFFECT")):
+            if marker in line and diagnosis is None:
+                diagnosis=category
+    metrics.summarize(records)
+    require(len(stages)<=1000 and len(records)<=10000,"oversized supplied observations")
+    return {"run_id":run_id,"job_id":job_id,"attempt":attempt,"records":records,
+            "stages":stages,"diagnosis":diagnosis,"native_build":native_perf.parse(raw)}
+
+
+def markdown_report(result):
+    """Small optional advisory summary, no raw step names or logs."""
+    def shown(value):
+        return "unknown" if value is None else str(value)
+    lines=["## CI diagnostic (advisory)","",
+           "Exact source: "+result["source"],"Event: "+result["event"],"",
+           "| Run | State | Attempt | Observed runner-minutes | Execution span (s) | Peak overlap | Logs |",
+           "| --- | --- | ---: | ---: | ---: | ---: | ---: |"]
+    for r in result["runs"]:
+        window=r["execution_window"];coverage=r["log_coverage"]
+        lines.append(f"| [{r['id']}]({r['url']}) | {r['state']} | {r['attempt']} | {r['observed_runner_minutes']} | "
+                     f"{shown(window['first_execution_to_last_completion_s'])} | "
+                     f"{shown(window['max_concurrent_completed_jobs'])} | {coverage['observed']}/{coverage['executions']} |")
+    for r in result["runs"]:
+        reads=r["supplied_read_totals"]
+        lines.extend(["","Run "+str(r["id"])+" supplied log counters only: HTTP attempts "+
+                      shown(reads["http_attempts"])+"; response bytes "+shown(reads["response_bytes"])+
+                      "; signed download bytes "+shown(reads["signed_download_bytes"])+
+                      "; CLI commands "+shown(reads["legacy_commands"])+"."])
+        slow=sorted((j for j in r["original_executions"] if j["execution_s"] is not None),
+                    key=lambda j:j["execution_s"],reverse=True)[:5]
+        if slow:
+            lines.extend(["","Slowest observed original executions (run "+str(r["id"])+"):","",
+                          "| Job | Attempt | Execution (s) | Created to start (s) | Modeled dependencies settled to start (s) |",
+                          "| --- | ---: | ---: | ---: | ---: |"])
+            for j in slow:
+                lines.append(f"| [{j['id']}]({j['url']}) | {j['attempt']} | {j['execution_s']} | "
+                             f"{shown(j['created_to_start_s'])} | {shown(j['timing']['dependency_to_start_s'])} |")
+            lines.append("")
+    lines.extend(["","Observed execution durations are not billing. Execution span and overlap cover completed original jobs only.",
+                  "Dependency settlement is a route model, not an admission timestamp. Runner queue and approval wait are unknown without separate observations.",
+                  "Pending/skipped or historical source evidence does not authorize acceptance."])
+    return "\n".join(lines)+"\n"
+
+
+def write_observed_dag_summary(run, jobs, *, summary_path, records=None):
+    """Reuse the crosswalk's already-read all-attempt inventory, no extra GETs.
+    Only an advisory snapshot of a still-running consumer; no gate changes.
+    """
+    if not summary_path:
+        return
+    try:
+        source=run["head_sha"]
+        groups=[{"attempt":n,"jobs":[j for j in jobs if j.get("run_attempt")==n]}
+                for n in range(1,run["run_attempt"]+1)]
+        for g in groups:g["total_count"]=len(g["jobs"])
+        require(sum(g["total_count"] for g in groups)==len(jobs),"unbound observed jobs")
+        data={"format":1,"repository":REPO,"source":source,"event":"pull_request",
+              "inventory":"EXPLICIT_RUN","total_count":1,
+              "runs":[{"run":run,"attempts":groups}]}
+        result=report(data,source,"pull_request",provenance="OBSERVED_DAG_INVENTORY")
+        summary=markdown_report(result)
+        if records:
+            rows=metrics.summarize(records)["rows"]
+            summary+="\nCrosswalk invocation HTTP attempts observed: "+str(sum(r.get("attempts",0) for r in rows))+"; response bytes: "+str(sum(r.get("bytes_received",0) for r in rows))+".\n"
+        with Path(summary_path).open("a",encoding="utf-8") as out:out.write(summary)
+    except (ValueError,OSError,KeyError,TypeError,AttributeError):
+        # Diagnostic output can never turn an original verified gate into
+        # a failed gate or conceal an original failure.
+        print("CI_DIAGNOSTIC_SUMMARY_UNAVAILABLE",file=sys.stderr)
+
+
+def log_main(argv):
+    p=argparse.ArgumentParser(description="Extract only sanitized supplied-job observations")
+    p.add_argument("--log",type=Path,required=True)
+    p.add_argument("--run-id",type=int,required=True)
+    p.add_argument("--job-id",type=int,required=True)
+    p.add_argument("--attempt",type=int,required=True)
+    a=p.parse_args(argv)
+    try:
+        require(a.log.stat().st_size<=32*1024*1024,"supplied log exceeds bound")
+        print(json.dumps(observe_log(a.log.read_text(encoding="utf-8"),a.run_id,a.job_id,a.attempt),sort_keys=True))
+    except (ValueError,OSError,KeyError,TypeError):
+        raise SystemExit("invalid supplied job log observation") from None
+
+
+def native_compare_main(argv):
+    p=argparse.ArgumentParser(description="Compare two exact original PR native runs, advisory only")
+    p.add_argument("--before-source",required=True)
+    p.add_argument("--after-source",required=True)
+    p.add_argument("--base",required=True)
+    p.add_argument("--pr",type=int,required=True)
+    for side in ("before","after"):
+        p.add_argument("--"+side+"-snapshot",type=Path,required=True)
+        p.add_argument("--"+side+"-metrics",type=Path,required=True)
+    a=p.parse_args(argv)
+    def read(path,bound):
+        require(path.stat().st_size<=bound,"comparison input exceeds bound")
+        return load_json(path.read_bytes())
+    try:
+        result=native_perf.compare(read(a.before_snapshot,32*1024*1024),
+                                   read(a.after_snapshot,32*1024*1024),
+                                   a.before_source,a.after_source,a.base,a.pr,
+                                   read(a.before_metrics,16*1024*1024),
+                                   read(a.after_metrics,16*1024*1024))
+        print(json.dumps(result,sort_keys=True))
+    except (ValueError,KeyError,TypeError,OSError,RuntimeError):
+        raise SystemExit("native comparison unavailable: inspect exact run and observation identity") from None
+
+
+def main():
+    if sys.argv[1:2]==["compare-native"]:
+        return native_compare_main(sys.argv[2:])
+    if sys.argv[1:2]==["observe-log"]:
+        return log_main(sys.argv[2:])
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--source",required=True)
+    p.add_argument("--event",choices=sorted(EVENTS),required=True)
+    p.add_argument("--pr",type=int)
+    p.add_argument("--base")
+    p.add_argument("--ref")
+    p.add_argument("--run-id",type=int)
+    p.add_argument("--root",type=Path,default=ROOT)
+    g=p.add_mutually_exclusive_group(required=True)
+    g.add_argument("--snapshot",type=Path)
+    g.add_argument("--live",action="store_true",help="use existing scoped GH_TOKEN")
+    g.add_argument("--public",action="store_true",help="explicit independent anonymous diagnostic, never fallback")
+    p.add_argument("--save-snapshot",type=Path)
+    p.add_argument("--metrics",type=Path,help="JSON array of exact run/job/attempt observations from observe-log")
+    p.add_argument("--summary",type=Path,help="write a new advisory Markdown summary")
+    a=p.parse_args()
+    observed=metrics.Metrics()
+    try:
+        if a.snapshot:
+            require(not a.save_snapshot and a.run_id is None,"snapshot already supplies exact run selection")
+            require(a.snapshot.stat().st_size<=32*1024*1024,"snapshot exceeds bound")
+            data=load_json(a.snapshot.read_bytes())
+        else:
+            token=os.environ.get("GH_TOKEN") if a.live else None
+            require(not a.live or bool(token),"scoped GH_TOKEN unavailable; use supplied snapshot")
+            data=capture(Github(token,metrics=observed),a.source,a.event,a.run_id)
+            if a.save_snapshot:
+                # Complete raw authorized metadata is private by default.
+                fd=os.open(a.save_snapshot,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+                with os.fdopen(fd,"w",encoding="utf-8") as f:json.dump(data,f,sort_keys=True)
+        try:
+            route=routes(a.root,a.source,a.event,a.base,a.ref)
+        except (ValueError,OSError,subprocess.SubprocessError):
+            route={"scope":"UNKNOWN","expected_workflows":{},"note":"Exact route commit unavailable; observed jobs only."}
+        if a.metrics:
+            require(a.metrics.stat().st_size<=16*1024*1024,"supplied observation file exceeds bound")
+        supplied=load_json(a.metrics.read_bytes()) if a.metrics else None
+        result=report(data,a.source,a.event,pr=a.pr,base=a.base,route=route,metric_records=supplied,
+                      provenance="CALLER_SNAPSHOT" if a.snapshot else "AUTHENTICATED_READ" if a.live else "ANONYMOUS_READ")
+        if a.summary:
+            with a.summary.open("x",encoding="utf-8") as f:f.write(markdown_report(result))
+        print(json.dumps(result,sort_keys=True))
+    except (ValueError,KeyError,TypeError,OSError,RuntimeError,subprocess.SubprocessError):
+        raise SystemExit("CI diagnostic unavailable: inspect exact source, inventory completeness and read authorization") from None
+    finally:
+        if not a.snapshot:observed.emit()
+
+
+if __name__=="__main__":
+    main()

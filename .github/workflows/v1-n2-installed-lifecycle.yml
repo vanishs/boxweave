@@ -2,45 +2,46 @@ name: v1 N2 clean installed retirement lifecycle
 on:
   push:
     branches: ["release/v1.*-rc.*"]
-  pull_request:
-    branches: [v1]
-    # Cover the complete installed-runtime and fixture dependency families,
-    # rather than maintaining a growing list of individual cutover leaves.
-    # Documentation-only paths remain excluded; every former path is covered.
-    paths:
-      - '.github/workflows/v1-release.yml'
-      - '.github/workflows/v1-pr191-s25-scoped.yml'
-      - 'internal/**'
-      - 'cmd/**'
-      - 'scripts/**'
-      - 'install.sh'
-      - 'uninstall.sh'
-      - 'go.mod'
-      - 'go.sum'
-      - 'Makefile'
-      - 'VERSION'
-      - '.github/workflows/v1-s2-native.yml'
-      - '.github/workflows/v1-n2-installed-lifecycle.yml'
+  workflow_call:
+    inputs:
+      modes:
+        description: Exact PR lane partition from the native DAG caller
+        required: true
+        type: string
+      native-build-hint:
+        description: Optional negative-only same-run environment hint
+        type: string
+        default: ''
+      development:
+        description: Explicit single-lane native development caller (never canonical evidence)
+        type: boolean
+        default: false
+    outputs:
+      development_pass:
+        description: Actual selected development lane passed
+        value: ${{ jobs.installed-lifecycle.outputs.development_pass }}
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   installed-lifecycle:
-    if: github.repository == 'vanishs/boxweave' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || github.ref == 'refs/heads/feat/v1-network-reliability-20261122' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/v1.')))
+    if: github.repository == 'vanishs/boxweave' && ((!inputs.development && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.workflow_ref, format('{0}/.github/workflows/v1-s2-native.yml@', github.repository))) || github.ref == 'refs/heads/feat/v1-network-reliability-20261122' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/v1.')))) || (inputs.development && github.event_name == 'workflow_dispatch' && !github.ref_protected && startsWith(github.ref, 'refs/heads/') && github.workflow_ref == format('{0}/.github/workflows/v1-native-development.yml@{1}', github.repository, github.ref)))
     # Coalesce pending first-attempt PR jobs per lane, never interrupt running jobs.
     concurrency:
       group: v1-n2-${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == '1' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}-${{ matrix.mode }}
       cancel-in-progress: false
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 65
+    outputs:
+      development_pass: ${{ steps.development_result.outputs.passed }}
     strategy:
       fail-fast: false
       matrix:
-        mode: [scoped, scoped-retirement, scoped-offline-empty, scoped-offline-settled, scoped-offline-original, scoped-create-ack, scoped-delete-ack, scoped-update-ack, scoped-update-ack-receipt, scoped-create-wal-before, scoped-create-wal-after, scoped-delete-wal-before, scoped-delete-wal-after, scoped-exec-wal-before, scoped-exec-wal-after, scoped-update-ack-wal-before, scoped-update-ack-wal-after, scoped-exec-crash, scoped-sdk-compat, scoped-s2-native, scoped-exec-retention, scoped-update-transport, scoped-physical-quota, scoped-auth-races, scoped-noquota, scoped-malformed-exec, scoped-stop-ack, scoped-overlap, scoped-altpool]
-        # Independent PR-only acceptance groups; keep the 29 release lanes unchanged.
-        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"mode":"scoped-pr211-local"},{"mode":"scoped-pr211-mcp"},{"mode":"scoped-pr211-automatic"}]' || '[]') }}
+        mode: ${{ fromJSON(inputs.modes || '["scoped","scoped-retirement","scoped-offline-empty","scoped-offline-settled","scoped-offline-original","scoped-create-ack","scoped-delete-ack","scoped-update-ack","scoped-update-ack-receipt","scoped-create-wal-before","scoped-create-wal-after","scoped-delete-wal-before","scoped-delete-wal-after","scoped-exec-wal-before","scoped-exec-wal-after","scoped-update-ack-wal-before","scoped-update-ack-wal-after","scoped-exec-crash","scoped-sdk-compat","scoped-s2-native","scoped-exec-retention","scoped-update-transport","scoped-physical-quota","scoped-auth-races","scoped-noquota","scoped-malformed-exec","scoped-stop-ack","scoped-overlap","scoped-altpool"]') }}
     env:
       RUNNER_ENVIRONMENT: github-hosted
+      N2_DEVELOPMENT: ${{ inputs.development && '1' || '0' }}
       PR178_SCOPED_N2: '1'
       P2_R3_OFFLINE: ${{ matrix.mode == 'scoped-offline-empty' && 'empty' || matrix.mode == 'scoped-offline-settled' && 'settled' || matrix.mode == 'scoped-offline-original' && 'original' || '' }}
       PR182_SCOPED_RETIREMENT: ${{ matrix.mode == 'scoped-retirement' && '1' || '0' }}
@@ -71,6 +72,15 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - name: Verify optional exact PR development build
+        if: github.event_name == 'pull_request' && github.run_attempt == '1' && vars.BOXWEAVE_PR_NATIVE_SHARED_BUILD == '1'
+        id: shared_build
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NATIVE_BUILD_HINT: ${{ inputs.native-build-hint }}
+        run: python3 scripts/ci_native_build.py acquire --source "$N2_EXACT_HEAD" --path "$RUNNER_TEMP/verified-pr-native-build" --temp-root "$RUNNER_TEMP"
       - name: Require the exact protected v1 HEAD for a controlled RC producer
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')
         env:
@@ -80,7 +90,21 @@ jobs:
           set -euo pipefail
           python3 scripts/pr191_s2_ci_gate.py --release-version
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/v1" --jq .object.sha)" = "$GITHUB_SHA"
+      - name: Acquire the original exact RC candidate (no rebuild)
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/release_artifact_fetch.py --source "$N2_EXACT_HEAD" \
+            --tag "${GITHUB_REF#refs/heads/release/}" --directory "$RUNNER_TEMP/original-release-assets" \
+            --seal "$RUNNER_TEMP/original-release-seal.json" --wait-seconds 1800
       - name: Exact-head native bootstrap, Scoped install, recovery and retirement
+        env:
+          BW_PR_NATIVE_BUILD: ${{ steps.shared_build.outcome == 'success' && format('{0}/verified-pr-native-build', runner.temp) || '' }}
+          BW_RELEASE_ASSETS: ${{ !inputs.development && format('{0}/original-release-assets', runner.temp) || '' }}
+          BW_RELEASE_SEAL: ${{ !inputs.development && format('{0}/original-release-seal.json', runner.temp) || '' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -90,12 +114,30 @@ jobs:
           python3 scripts/test_pr191_n2_evidence_identity.py
           python3 scripts/test_pr191_s2_witness_map.py
           python3 scripts/test_pr191_ci_apt_sources.py
+          python3 scripts/test_pr191_ci_apt_stage.py
           sh scripts/n2_installed_lifecycle.sh | tee "$RUNNER_TEMP/n2-installed.log"
           python3 scripts/pr191_n2_evidence_identity.py "$RUNNER_TEMP/n2-installed.log" "$N2_EXACT_HEAD"
       - name: Require original installed lane assertions
         shell: bash
         run: bash scripts/pr191_n2_installed_gate.sh
+      - name: Report single-lane development result (no canonical receipt)
+        if: inputs.development
+        id: development_result
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$N2_EVIDENCE_LANE" in
+            scoped-pr211-local|scoped-pr211-mcp|scoped-pr211-automatic|scoped-retirement|scoped-offline-empty|scoped-offline-settled|scoped-offline-original|scoped-update-ack|scoped-update-ack-receipt|scoped-noquota)
+              ;;
+            *)
+              python3 scripts/pr191_s2_witness_map.py --log "$RUNNER_TEMP/n2-installed.log" --source "$N2_EXACT_HEAD" --lane "$N2_EVIDENCE_LANE"
+              ;;
+          esac
+          echo "NATIVE_DEVELOPMENT_ONLY=PASS source=$N2_EXACT_HEAD lane=$N2_EVIDENCE_LANE"
+          echo "passed=true" >> "$GITHUB_OUTPUT"
+          printf 'DEVELOPMENT_ONLY: %s at %s; not full PR or release acceptance.\n' "$N2_EVIDENCE_LANE" "$N2_EXACT_HEAD" >> "$GITHUB_STEP_SUMMARY"
       - name: Index mapped lane only after all original lane checks
+        if: "!inputs.development"
         id: crosswalk
         shell: bash
         run: |
@@ -133,3 +175,41 @@ jobs:
           path: ${{ runner.temp }}/pr191-s2-lane.json
           retention-days: 7
           if-no-files-found: error
+      - name: Optional portable MCP suite (advisory, after original gates)
+        id: portable_mcp
+        if: github.event_name == 'pull_request' && matrix.mode == 'scoped-pr211-automatic'
+        env:
+          PORTABLE_PROFILE: ${{ vars.BOXWEAVE_MCP_SUITE_PROFILE || 'smoke' }}
+          PORTABLE_CASES: ${{ vars.BOXWEAVE_MCP_SUITE_CASES }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          receipt=""
+          if [[ -f "$RUNNER_TEMP/mcp-suite-receipt.path" ]]; then
+            receipt="$(cat "$RUNNER_TEMP/mcp-suite-receipt.path")"
+          fi
+          args=()
+          if [[ -n "$PORTABLE_CASES" ]]; then
+            read -r -a cases <<< "$PORTABLE_CASES"
+            for case_id in "${cases[@]}"; do
+              args+=(--case "$case_id")
+            done
+          fi
+          # Advisory result is explicit; the original required gates above remain fatal.
+          rc=0
+          python3 scripts/mcp_suite_ci.py --profile "$PORTABLE_PROFILE" "${args[@]}" \
+            --receipt "$receipt" --expected-head "$N2_EXACT_HEAD" \
+            --output-dir "$RUNNER_TEMP/portable-mcp-suite" || rc=$?
+          echo "MCP_PORTABLE_EXIT=$rc"
+          echo "exit_code=$rc" >> "$GITHUB_OUTPUT"
+          if (( rc != 0 )); then
+            echo "::warning::Advisory portable MCP suite did not PASS (exit $rc); inspect its separate report"
+          fi
+      - name: Retain advisory portable MCP JSON, journals and JUnit
+        if: always() && steps.portable_mcp.outcome != 'skipped' && steps.portable_mcp.outcome != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: portable-mcp-suite-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/portable-mcp-suite/
+          retention-days: 7
+          if-no-files-found: warn

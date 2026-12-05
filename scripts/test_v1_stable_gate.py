@@ -278,13 +278,14 @@ class StableGateTests(unittest.TestCase):
                 self.assertNotIn("\n  pull_request:", text)
                 self.assertNotIn(path.name, (workflows / "v1-stable-release.yml").read_text())
 
-    def test_single_manual_workflow_keeps_publication_separate(self):
+    def test_legacy_stable_candidate_workflow_is_readonly(self):
         workflows = ROOT / ".github/workflows"
         release = (workflows / "v1-stable-release.yml").read_text()
         self.assertFalse((workflows / "v1-stable-candidate.yml").exists())
-        build, publish = release.split("\n  publish:\n", 1)
-        self.assertIn("workflow_dispatch:", build)
-        self.assertIn("default: false", build)
+        build=release
+        self.assertNotIn("\n  publish:\n",build)
+        self.assertIn("workflow_dispatch:",build)
+        self.assertNotIn("inputs.publish",build)
         self.assertNotIn("contents: write", build)
         self.assertIn("make verify", build)
         helper = (ROOT / "scripts/ci_candidate_build.py").read_text()
@@ -298,10 +299,6 @@ class StableGateTests(unittest.TestCase):
         self.assertIn("network_ipv4_retirement", helper)
         self.assertIn("SELECT count(*) FROM operations", helper)
         self.assertIn("?mode=ro", helper)
-        self.assertIn("needs: package", publish)
-        self.assertIn("if: inputs.publish == true", publish)
-        self.assertIn("contents: write", publish)
-        self.assertIn("name: v1-stable-assets", publish)
         self.assertNotIn("secrets.", release)
         self.assertNotIn("environment:", release)
         self.assertNotIn("evidence_commit", release)

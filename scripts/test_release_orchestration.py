@@ -1,0 +1,154 @@
+import json
+"""Structural guard for preparation-only workflow, not live Actions proof."""
+from pathlib import Path
+import unittest
+import re
+import os
+import subprocess
+import textwrap
+
+
+class PreparationWorkflowTests(unittest.TestCase):
+    def test_manual_default_and_boundary(self):
+        root = Path(__file__).resolve().parent.parent
+        text = (root/".github/workflows/v1-release-orchestration.yml").read_text()
+        capture, tail = text.split("\n  prepare:\n", 1)
+        prepare, downstream = tail.split("\n  candidate-build:\n",1)
+        self.assertIn("workflow_dispatch:", text)
+        self.assertNotIn("\n  push:", text)
+        self.assertNotIn("\n  pull_request:", text)
+        self.assertIn("default: stable", text)
+        self.assertIn("contents: read", capture)
+        self.assertNotIn(": write", capture)
+        self.assertNotIn("secrets.", capture)
+        self.assertIn("persist-credentials: false", text)
+        self.assertIn("GITHUB_REF_PROTECTED", capture)
+        self.assertIn("release_prepare.py capture", capture)
+        self.assertIn("CAPTURE_READ_TOKEN: ${{ github.token }}", capture)
+        self.assertNotIn("actions/create-github-app-token", capture)
+        self.assertIn("BOXWEAVE_RELEASE_PREPARATION_ENABLED == 'true'", prepare)
+        self.assertIn("environment: boxweave-release-preparation", prepare)
+        self.assertIn("permission-contents: write", prepare)
+        self.assertIn("permission-pull-requests: write", prepare)
+        self.assertIn("permission-checks: read", prepare)
+        self.assertNotIn("permission-administration", prepare)
+        self.assertNotIn("permission-checks: write", prepare)
+        self.assertNotIn("actions/setup-go", prepare)
+        self.assertIn("release_prepare.py prepare", prepare)
+        self.assertNotIn("gh release", text)
+        self.assertNotIn("STABLE_PUBLISH_AUTHORIZED", text)
+        self.assertNotIn("git push", text)
+        self.assertIn("cancel-in-progress: false", text)
+        self.assertIn("GITHUB_RUN_ID", text)
+        self.assertIn("GITHUB_RUN_ATTEMPT", text)
+        self.assertIn("needs.capture.outputs.bundle_name", prepare)
+        self.assertIn("needs.prepare.outputs.build_new == 'true'", downstream)
+        self.assertIn("release_prepared_build.py build",downstream)
+        self.assertIn("release_prepared_build.py package",downstream)
+        self.assertIn("release_artifact_fetch.py --prepared",downstream)
+        build_and_accept, publication = downstream.split("\n  publish-prepared:\n",1)
+        build, rest = build_and_accept.split("\n  candidate-bind:\n",1)
+        binding, native = rest.split("\n  prepared-n2:\n",1)
+        self.assertNotIn("secrets.",build)
+        self.assertNotIn("secrets.",native)
+        self.assertIn("environment: boxweave-release-preparation",binding)
+        self.assertIn("release_seal_journal.py",binding)
+        self.assertIn("BW_CANDIDATE_SEAL_SHA256",native)
+        self.assertIn("BOXWEAVE_RELEASE_PUBLICATION_ENABLED == 'true'",publication)
+        self.assertIn("name: ${{ needs.publication-review.outputs.publication_environment }}",publication)
+        self.assertIn("publication_environment == 'boxweave-release-publication'",publication)
+        self.assertIn("publication_environment == 'boxweave-release-preparation'",publication)
+        self.assertIn("BW_PUBLICATION_ENVIRONMENT",publication)
+        self.assertIn("release_publish_prepared.py",publication)
+        self.assertIn("inputs.resume_publication",publication)
+        self.assertNotIn("BOXWEAVE_RELEASE_APPROVAL_JSON",text)
+        self.assertNotIn("BOXWEAVE_RELEASE_APPROVAL_MODE",text)
+        self.assertIn("needs.publication-review.result == 'success'",publication)
+        self.assertNotIn("needs.publication-review.result == 'skipped'",publication)
+        review=downstream.split("\n  publication-review:\n",1)[1].split("\n  publish-prepared:\n",1)[0]
+        self.assertNotIn("secrets.",review)
+        self.assertNotIn(": write",review)
+        self.assertIn("release_native_approval.py",review)
+        self.assertIn("Retain immutable publication review packet",review)
+        self.assertNotIn("go build",publication)
+        _, closeout = publication.split("\n  closeout:\n",1)
+        self.assertIn("BOXWEAVE_RELEASE_CLOSEOUT_ENABLED == 'true'",closeout)
+        self.assertIn("environment: boxweave-release-closeout",closeout)
+        self.assertIn("release_closeout_ci.py",closeout)
+        self.assertIn("needs.publish-prepared.result == 'success'",closeout)
+        self.assertNotIn("release_publish_prepared.py",closeout)
+        self.assertNotIn("overwrite: true",downstream)
+        self.assertIn("inputs.review_json", capture)
+        self.assertIn("needs: validate-inputs",capture)
+        self.assertIn("needs.validate-inputs.result == 'success'",publication)
+
+    def test_diagnose_retire_and_publication_routes_exclusive(self):
+        root=Path(__file__).resolve().parent.parent
+        workflow=(root/".github/workflows/v1-release-orchestration.yml").read_text()
+        capture=workflow.split("\n  capture:\n",1)[1].split("\n  prepare:\n",1)[0]
+        publish=workflow.split("\n  publish-prepared:\n",1)[1].split("\n  closeout:\n",1)[0]
+        retire=workflow.split("\n  retire-intent:\n",1)[1].split("\n  diagnose-intent:\n",1)[0]
+        diagnose=workflow.split("\n  diagnose-intent:\n",1)[1]
+        for section in (capture,publish):
+            self.assertIn("inputs.diagnose_intent == ''",section)
+            self.assertIn("inputs.retire_intent == ''",section)
+        self.assertIn("inputs.diagnose_intent == ''",retire)
+        self.assertIn("inputs.retire_intent == ''",diagnose)
+        for section in (retire,diagnose):
+            self.assertIn("inputs.resume == ''",section)
+            self.assertIn("inputs.resume_publication == ''",section)
+        self.assertNotIn("secrets.",diagnose)
+        self.assertNotIn(": write",diagnose)
+        self.assertIn("BOXWEAVE_RELEASE_RETIREMENT_JSON",retire)
+        self.assertIn("release_diagnostics.py",diagnose)
+
+    def test_dispatch_input_validation_executes(self):
+        root=Path(__file__).resolve().parent.parent
+        workflow=(root/".github/workflows/v1-release-orchestration.yml").read_text()
+        validator=workflow.split("\n  validate-inputs:\n",1)[1].split("\n  capture:\n",1)[0]
+        script=textwrap.dedent(validator.split("        run: |\n",1)[1])
+        default={"RESUME":"","RESUME_PUBLICATION":"","RETIRE":"","DIAGNOSE":"",
+                 "REVIEW_DECISION":"automatic","REVIEW_RUN_ID":"","REVIEW_ATTEMPT":"1",
+                 "REVIEW_REASON":"","REVIEW_JSON":""}
+        for values,ok in (({},True),({"RESUME_PUBLICATION":"x"},True),({"DIAGNOSE":"x"},True),
+                          ({"RETIRE":"x"},True),({"RESUME":"x"},True),
+                          ({"RESUME":"x","RESUME_PUBLICATION":"x"},False),
+                          ({"RESUME_PUBLICATION":"x","REVIEW_DECISION":"patch"},False),
+                          ({"DIAGNOSE":"x","REVIEW_JSON":"{}"},False),
+                          ({"REVIEW_DECISION":"patch","REVIEW_JSON":"{}"},False),
+                          ({"REVIEW_DECISION":"patch","REVIEW_RUN_ID":"42","REVIEW_REASON":"reviewed"},True)):
+            with self.subTest(values=values):
+                result=subprocess.run(["bash","-c",script],env={**os.environ,**default,**values},capture_output=True)
+                self.assertEqual(result.returncode==0,ok)
+        source="a"*40
+        for values,ok in (({"REQUEST_SOURCE":source,"REQUEST_COMMENT":"12","GITHUB_SHA":source},True),
+                          ({"REQUEST_SOURCE":source,"REQUEST_COMMENT":"12","GITHUB_SHA":"b"*40},False),
+                          ({"REQUEST_SOURCE":source,"REQUEST_COMMENT":"","GITHUB_SHA":source},False),
+                          ({"REQUEST_SOURCE":"","REQUEST_COMMENT":"12"},False),
+                          ({"REQUEST_SOURCE":source,"REQUEST_COMMENT":"arbitrary","GITHUB_SHA":source},False)):
+            with self.subTest(values=values):
+                result=subprocess.run(["bash","-c",script],env={**os.environ,**default,**values},capture_output=True)
+                self.assertEqual(result.returncode==0,ok)
+        for job in ("capture","retire-intent","diagnose-intent"):
+            # The actual job header is examined before the step list.
+            section=workflow.split("\n  "+job+":\n",1)[1].split("\n    steps:",1)[0]
+            self.assertIn("needs: validate-inputs",section)
+
+    def test_native_lane_and_env_parity(self):
+        root=Path(__file__).resolve().parent.parent
+        new=(root/".github/workflows/v1-release-orchestration.yml").read_text()
+        old=(root/".github/workflows/v1-n2-installed-lifecycle.yml").read_text()
+        n2=new.split("\n  prepared-n2:\n",1)[1].split("\n  prepared-s25:\n",1)[0]
+        self.assertEqual(json.loads(re.search(r"mode: .*?\|\| '(\[.*?\])'",old)[1]),
+                         re.search(r"^        mode: \[(.+)\]$",n2,re.M)[1].split(", "))
+        for line in old.splitlines():
+            if re.match(r"      (P1B_|P2_R3_|PR178_|PR182_)",line):
+                self.assertIn(line,n2)
+        self.assertIn("Require original installed lane assertions",n2)
+        self.assertIn("Require original S25 assertions",new)
+        self.assertIn("scripts/release_acceptance.py --output",new)
+        self.assertNotIn("go build",n2)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -4,12 +4,12 @@ See [status](../STATUS.md) and [acceptance](ACCEPTANCE.md). Original risk regist
 
 | Area | Remaining boundary |
 | --- | --- |
-| Stable | Stable pointer unpublished; exact candidate evidence, signatures and owner authorization separate. |
-| Physical/external | Bounded native CI proves scoped live flows and fault handling; physical reboot, real LAN/public IPv6, storage/quota and target packet evidence separate. |
-| Capacity | Logical 1,024 owned; accepted synthetic 1,024-record substitute, not 1,024 real instances. Address/identity/grant/Root history bounds; no safe reuse/compaction; old /24 may limit addresses. |
+| Stable | See [current stable record](../../CURRENT_STABLE_RELEASE.md), [status](../STATUS.md) and [release closeout](../process/RELEASE_CLOSEOUT.md). Publication is not universal host qualification. |
+| Physical/external | Bounded native CI and exact stable L1 public IPv4 TLS on/off/on support scoped network claims. No new independent raw packet capture, physical reboot, real LAN/public IPv6 or external UDP; L0 Btrfs/L1 dir quota unattested; historical actual ext4 EDQUOT retained. |
+| Capacity | See [current capacity bounds](../design/NETWORK.md#capacity). Historical synthetic 1,024-record evidence did not create 1,024 real instances; physical capacity and actual address availability remain distinct. |
 | RC13 retirement | Active Peer/Forward, original legacy Root unit/journals, native drift, incomplete/unverified artifacts can block retirement. Use matching old uninstaller, then newer purge only after COMPLETE. |
 | Reinstall | Same-Host Legacy-to-Scoped purge/reinstall passed CI, not actual operator Host or every legacy artifact; no automatic migration/bridge resize. |
-| Scoped maintenance | No upgrade, rollback, backup commit or adoption. Full retirement requires original preimage and reviewed owned cleanup; exceptional offline originals have separate reviewed retention and resume proof. Exact final/target acceptance remains required. |
+| Scoped maintenance | See [current installation/upgrade and retirement contract](../getting-started/MANUAL_INSTALL.md#existing-installations). Exact stable L1 forward upgrade passed; other target eligibility and physical postflight remain separate. |
 | Nesting | Conditional native compatibility; stronger hostile per-depth isolation not established or mandatory stable feature. |
 | Recovery | Partial or unverified native originals remain UNKNOWN/BLOCKED; no generic unlock or replay. |
 | Files/auth | Conditional replace/delete unsupported; verify actual authenticated OAuth/refresh and discovery on target; anonymous 401 is not OAuth PASS. |

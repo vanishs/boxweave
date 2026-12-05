@@ -1,10 +1,12 @@
-# BoxWeave v1 — capacity management and long-running scalability
+# BoxWeave v1 — product reliability, usability and long-running scalability
 
-Status: research planned. No product changes or capacity promises in this initial document.
+Status: consolidated research plan in [#216](https://github.com/vanishs/boxweave/pull/216), incorporating [#217](https://github.com/vanishs/boxweave/pull/217). Baseline: v1 at `ad10f238268489fd817608833a860edefd76a3e3` (after #235); #215 has merged. P0 remains open. No implementation, new capacity promise or publication is authorized by this consolidation.
+
+This is the single active plan for both former PRs. The [RC21 evidence and original R1–R6 findings](RC21_PRODUCT_FOLLOWUP_RESEARCH.md) retain the detailed sources, receipts, observed constraints, investigation alternatives and acceptance ideas. Its original phase sequence is historical, superseded by the implementation outline below. Read only the sections relevant to the task. Historical source observations must be rechecked on the current candidate.
 
 ## Goal
 
-Identify arbitrary historical hard-coded limits that unnecessarily restrict real workloads or make a healthy long-running installation eventually unusable. Prefer useful capacity controls, native streaming and scalable observation rather than simply increasing every constant. The owner suggested 2 TiB Artifacts as a potential target; treat it as a research question, not a pre-approved implementation value or performance guarantee.
+Improve long-running product reliability, recoverability, MCP/CLI usability and measured workload performance. Identify arbitrary historical hard-coded limits that unnecessarily restrict real workloads or make a healthy long-running installation eventually unusable. Prefer useful capacity controls, native streaming and scalable observation rather than simply increasing every constant. The owner suggested 2 TiB Artifacts as a potential target; treat it as a research question, not a pre-approved implementation value or performance guarantee.
 
 **P0 is investigation only.** Read sources, official documentation, SDK contracts, historical decisions and runtime capabilities; use temporary scripts and isolated Box experiments to establish facts. Do not implement product changes, change defaults, introduce new configuration/API contracts or modify CI in P0. Develop later based on the evidence and actual cost/benefit. Research need not run full CI.
 
@@ -101,7 +103,7 @@ Sources: [box.go](../../internal/native/box.go), [box_logs.go](../../internal/na
 
 ## 2. P0 — deeper research only
 
-P0 should use the above inventory as starting hypotheses, not a predetermined solution. The useful deliverable is a grounded decision table with code paths, external contract evidence, representative measurements, tradeoffs and recommended changes or retention. No implementation commits in this phase; research notes, scripts and measured evidence may be saved.
+P0 should use the above inventory and the retained RC21 findings as starting hypotheses, not a predetermined solution. Reconcile the post-#215/#235 source and installed candidate; distinguish confirmed behavior, observed constraints, test-harness issues and hypotheses. The useful deliverable is a grounded decision table with code paths, external contract evidence, representative measurements, tradeoffs and recommended changes or retention. No implementation commits in this phase; research notes, scripts and measured evidence may be saved.
 
 ### P0.1 — complete source and history audit
 
@@ -130,23 +132,50 @@ Suggested investigations:
 - Generate synthetic disposable SQLite histories and compare current diagnostic/maintenance queries, lock duration, consistent snapshots and digest equivalence. Measure whether larger healthy databases actually prevent Doctor/Recover/upgrade/uninstall, and identify feasible alternatives. Keep production history untouched.
 - Compare configuration/default changes against existing operations, interrupted uploads, retained receipts and recovery/restart. Distinguish what needs migration from values that can simply be runtime policy.
 
-### P0.4 — conclusions and revised plan
+### P0.4 — integrated reliability and usability investigations
+
+Use the retained R1–R6 evidence file for exact source paths, original operation IDs and acceptance alternatives:
+
+- R1: quantify whole-Box Exec output GC barriers, retained bytes after reviewed release and unrelated originals. Preserve uncertain-effect fences, protected siblings, original receipts, native file truth and immutable audit. Evaluate narrower fences only with actual concurrency and recovery evidence.
+- R2: consolidate network capacity/history research with existing H4B exact-tuple reclaim/checkpoint proposals. Quantify retired identity/address holds and revoke headroom, not just active Box count. No silent reuse, bridge resize or history truncation.
+- R3/R4: inventory MCP/CLI operation receipts and command outcomes, wait/progress, diagnostic/recovery instructions, and client interpretation. Distinguish terminal durable settlement from actual guest exit; preserve existing operation identity, cancellation and isolation.
+- R5: investigate alias-only local image discovery and cache visibility; verify ownership, usability and compatibility before changing enumeration or import behavior.
+- R6: profile archive/image/snapshot/backup operations with the same fixtures and independent stage timings; combine with transfer and storage-budget research instead of duplicating benchmarks.
+
+### P0.5 — conclusions and revised plan
 
 Record exact sources, current cap and unit/scope, observed test parameters and outcomes, whether the constraint is native/protocol/application-specific, consequences of removal, alternative choices, compatibility and effort. Document untested scale and blockers explicitly. Rank findings by real user impact, not by numeric size. Decide which changes are justified, which are low-value and which should stay unchanged. Update the implementation outline below based on P0 evidence. If a particular area needs more evidence, continue other research without inventing PASS. P0 is not an instruction to implement fixes during investigation.
 
-## 3. Provisional implementation outline (after research)
+## 3. Unified provisional implementation outline (after research)
 
-The following are possible work groups, not fixed commitments or mandatory sequential gates. Actual scope, order and solution follow P0. Prefer modest improvements with real benefit before introducing broad configuration machinery.
+These are candidate work groups, not commitments to change every limit or mandatory serial gates. P0 determines which changes are justified. Start with the highest demonstrated reliability impact, and advance independent work while experiments run. A single integrated PR is retained for planning; batch coherent implementations and avoid unrelated rewrites.
 
-| Phase | Candidate scope | Useful verification |
+| Phase | Candidate scope and inherited tasks | Useful verification |
 | --- | --- | --- |
-| P1 | Long-running reliability: diagnostic snapshots, maintenance/recovery history bounds; scalable evidence collection. | Larger synthetic ledgers, correct consistent observations and actual isolated lifecycle checks; no loss of evidence. |
-| P2 | Network capacity and history: direction/retired identity/policy history constraints, safe revoke capacity, address allocator and audit scale. | Churn simulation, small native packet/policy tests, no unsafe reuse or stranded revocations. |
-| P3 | Artifact and file-transfer capacity: storage-aware reservations, optional administrator limits, streaming/offsets, feasible range accounting and progress-aware timeouts. | Actual native export/transfer/import with realistic sizes; arithmetic/boundary tests; recovery and cleanup. |
-| P4 | Image/Backup and file observation: archive budgets/validation, large files/logs, complete paging/digest, promote path. | Roundtrip data and hashes, bounded memory and correct partial/full evidence; archive negatives. |
-| P5 | Box/Volume resource limits and configuration consistency, only where real workloads justify it; schema, CLI/MCP and documentation alignment. | Native project/backend capabilities and actual supported values; compatible defaults and errors. |
-| P6 | Combined regression, optional suite coverage and targeted CI; update public docs and operational recommendations. | Meaningful measured gains and no regressions; accurately report native evidence and remaining limitations. |
+| P1 | Long-running reliability: R1 Exec output GC scope, diagnostic snapshots, maintenance/recovery history bounds and scalable evidence. | Exact original/sibling/other-Box GC, crash/review/recovery, retained bytes; larger synthetic ledgers, consistent native observations and no evidence loss. |
+| P2 | Network capacity and history: R2, H4B reclamation alternatives, direction/retired identity/policy history, allocator and revoke headroom. | Churn and bounded native packet/policy tests, safe identity/authorization separation, rollback and no stranded revocations; owner decision before changing reclaim policy. |
+| P3 | MCP/CLI operation usability: R3 receipt normalization and R4 diagnostic/wait/progress/recovery, including Exec guest exit and live read-only observation. | Actual wire inventory and clients; zero/nonzero exit, timeout, unknown original effects, wait/resume/cancel, compatibility and privacy. |
+| P4 | Artifact and file-transfer capacity: storage-aware reservations, justified administrator limits, streaming/offsets, feasible range accounting and progress-aware timeouts. | Native transfer/export/import and digest roundtrips, arithmetic/boundary tests, recovery and bounded real resource costs. |
+| P5 | Image/Backup/archives and file/log observation: R6 measured archive/image stages, validation, large file/log paging/digest and Promote. | Comparable monotonic stage profiles, roundtrip hashes, bounded memory and disk, correct partial/full evidence and archive negatives. Coordinate P4 rather than duplicate transfer mechanisms. |
+| P6 | R5 local Image catalog discovery and cache usability. | Visibility and ownership, alias/fingerprint behavior, native availability, independent old-client compatibility; documentation or small change as evidence warrants. |
+| P7 | Box/Volume resource policy and configuration consistency where actual workloads justify it; schema, CLI/MCP and docs alignment. | Native project/backend capabilities and supported values, compatible defaults and actionable errors. |
+| P8 | Consolidated regression, optional #215 coverage, existing applicable source/native CI, public documentation and operational guidance. | Demonstrated gains, no weakened required oracles, exact source/installed evidence, limitations and separate release decision. |
 
-Do not make 2 TiB upload over MCP a requirement if native same-layer streaming solves the user need better. Do not raise per-request payload sizes simply to support bigger resources. Do not introduce new arbitrary global caps, new mandatory CI or a new test-data gate without clear need. Resource protection remains meaningful: bounded per-call work, explicit administrator quotas where appropriate, actual storage headroom, authorization, safe archive parsing, reliable operation history and recovery. Report resource limits with actionable diagnostics rather than opaque busy failures where practical.
+Original #216 P1/P2 map to unified P1/P2; old P3/P4 map to P4/P5; old P5 maps to P7; old P6 maps to P8. Original #217 R1–R6 map respectively to P1, P2, P3, P3, P6, P5. Its original P0–P6 implementation sequence is superseded, not an additional queue. This preserves all scopes without running duplicate network, GC, archive or transfer investigations.
 
-Initial PR is documentation only. P0 still needs to be carried out; no TB-scale acceptance, capacity increase, CI change, deployment, or release is claimed.
+Do not make 2 TiB upload over MCP a requirement if native same-layer streaming solves the user need better. Do not raise per-request payload sizes simply to support bigger resources. Do not introduce new arbitrary global caps, new mandatory CI or a new test-data gate without clear need. Preserve bounded per-call work, explicit administrator quotas where appropriate, actual storage headroom, authorization, safe archive parsing, reliable operation history and recovery. Report resource limits with actionable diagnostics rather than opaque busy failures where practical.
+
+## 4. Supplemental evidence transferred from CI/CD work
+
+These are observations to re-evaluate in P0, not proven new bugs. All three original PR discussion records remain available:
+
+- [#216 transfer and handoff findings](https://github.com/vanishs/boxweave/pull/216#issuecomment-7434571947) and [#224 original handoff](https://github.com/vanishs/boxweave/pull/224#issuecomment-7433641693): large source patches/multi-file exports used paginated Exec output. Observed bounds were 65,536 UTF-8 bytes per argv entry, 262,144 aggregate, 65,536 per output page, plus separate native log/recovery archive limits. P4/P5: evaluate existing file/Artifact APIs, integrity-checked bundle handoff, streaming/pagination clients and measured resource costs. These bounds alone are not defects.
+- [#217 R3/R4 findings](https://github.com/vanishs/boxweave/pull/217#issuecomment-7434572389): original Exec `bbd83f391568b7420f0871f7e946b97c` was durably SUCCEEDED but guest exit 1 (a correctly refused root smoke). P3: investigate clear normalized command outcome/next-action and compatible helpers, not changing durable meaning blindly. Long regressions/downloads/builds showed expected IN_PROGRESS/WAIT_BUDGET_EXPIRED and OUTPUT_PENDING; investigate read-only live stage/tail/wait/resume/correlation using actual `operation_diagnostic.go` and `operation_output_cancel.go` contracts. Not evidence of corruption or hung execution.
+- [#217 R6 measurement](https://github.com/vanishs/boxweave/pull/217#issuecomment-7436717557): original successful P11/P12 scoped-s2-native jobs [145620029040](https://github.com/vanishs/boxweave/actions/runs/47502637080/job/145620029040) and [145631806238](https://github.com/vanishs/boxweave/actions/runs/47506308650/job/145631806238), both using verified shared N3. Lane-specific 447 to 648s; P4 MCP block about 138 to 194s for similar export bytes (186,563,313 vs 186,450,869). Marker intervals export 28.45 to 43.38s, import 32.41 to 42.64s, image import 30.51 to 39.64s include surrounding work; some probe output is buffered, and other stages also slowed. The final #235 original critical lane recovered to 448s lane-specific ([acceptance](https://github.com/vanishs/boxweave/pull/235#issuecomment-7436869832)). P5: use bounded owned-lab monotonic profiles for native operations, compression, streaming, admission/execution/wait/readback, similar bytes and runner/storage variation. No demonstrated causal archive defect; never reduce native assertions to improve timings or replay uncertain effects.
+
+## 5. Boundaries and coordination
+
+- #234 owns generated MCP catalog/schema documentation. Coordinate actual changed schemas and source-backed limits; do not duplicate its generator or drift check.
+- #224/#235 own the integrated CI/CD tooling. Use the existing tools and required gates; no new CI optimization work is implied here. Historical references to #217 in merged documentation now refer to this consolidated scope.
+- #225 completed release recovery. Do not reopen that transaction or change release authority.
+- The consolidation preserves #217's original commit and evidence file, links all original handoffs, and updates #216 from current v1. It is not P0 completion, implementation, a capacity increase, a native test result or a release.

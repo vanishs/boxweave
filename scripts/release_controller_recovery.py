@@ -1,0 +1,207 @@
+"""Protected controller-only migration of an immutable prepared candidate.
+
+Only the current protected controller executes. The old checkout supplies data
+to the existing verifiers, never executable code. The explicit file closure is
+reviewed with this controller; unknown paths/modes fail closed.
+"""
+from contextlib import contextmanager
+from pathlib import Path
+import subprocess
+import tempfile
+
+import release_version_plan as policy
+
+# Exact reviewed release-controller/test/document paths, not directory prefixes.
+CONTROLLER_PATHS = frozenset({
+    ".github/workflows/v1-release-orchestration.yml",
+    ".github/workflows/v1-release-request.yml", "scripts/release_request.py",
+    ".github/workflows/v1-release.yml", ".github/workflows/v1-stable-release.yml",
+    ".github/workflows/v1-production-app-preflight.yml", "scripts/release_production_preflight.py",
+    "scripts/test_release_request.py", "scripts/test_release_migration.py",
+    "scripts/test_release_production_preflight.py", "scripts/test_v1_release_manifest.py",
+    "scripts/test_v1_stable_gate.py",
+    "docs/development/RELEASE_CONTROLLER_CORRECTNESS_RECOVERY_PLAN.md",
+    "scripts/release_acceptance.py", "scripts/release_artifact_fetch.py",
+    "scripts/release_candidate.py", "scripts/test_release_candidate.py",
+    "scripts/release_fixtures/pr225-native-approval-probe.yml.example",
+    "scripts/release_fixtures/pr225_native_approval_probe.py",
+    "scripts/test_release_approval_probe.py",
+    "scripts/release_evidence_reuse.py", "scripts/release_intent.py",
+    "scripts/release_intent_github.py", "scripts/release_intent_http.py",
+    "scripts/release_plan.py", "scripts/release_prepared_build.py",
+    "scripts/release_prepared_evidence.py", "scripts/release_publication.py",
+    "scripts/release_publication_http.py", "scripts/release_publish_prepared.py",
+    "scripts/release_retire.py", "scripts/release_controller_recovery.py",
+    "scripts/test_release_artifact_fetch.py", "scripts/test_release_intent_http.py",
+    "scripts/test_release_plan.py", "scripts/test_release_publication_http.py",
+    "scripts/test_release_inventory_boundaries.py", "scripts/test_release_controller_recovery.py",
+    "scripts/release_auto_review.py", "scripts/test_release_auto_review.py",
+    "scripts/release_native_approval.py", "scripts/test_release_native_approval.py",
+    "scripts/release_status.py", "scripts/test_release_status.py",
+    "scripts/release_diagnostics.py", "scripts/test_release_diagnostics.py",
+    "scripts/release_diagnostic_observations.py",
+    "scripts/release_closeout_ci.py", "scripts/test_release_closeout_ci.py",
+    "scripts/release_review_choice.py", "scripts/test_release_review_choice.py",
+    "scripts/release_prepare.py", "scripts/test_release_prepare.py",
+    "scripts/test_release_orchestration.py", "scripts/test_release_version_plan.py",
+    "scripts/test_release_publication.py", "scripts/test_release_evidence_reuse.py",
+    "docs/process/VERSIONING.md", "docs/process/RELEASE_OPERATIONS.md",
+})
+
+def head(root):
+    return policy.git(root,"rev-parse","HEAD").decode().strip()
+
+def clean(root):
+    policy.require(not policy.git(root,"status","--porcelain","--untracked-files=all"),
+                   "controller or candidate checkout dirty")
+
+def delta(root,source,controller):
+    policy.require(all(isinstance(x,str) and policy.SHA.fullmatch(x) for x in (source,controller)),
+                   "invalid controller source identity")
+    policy.require(subprocess.run(["git","-C",str(root),"merge-base","--is-ancestor",source,controller],
+                                  stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=30).returncode==0,
+                   "candidate is not controller ancestor")
+    raw=policy.git(root,"diff","--raw","--no-abbrev","--no-renames","-z",source,controller,"--")
+    fields=raw.split(b"\0")
+    policy.require(fields[-1]==b"" and len(fields[:-1])%2==0,"invalid controller delta")
+    result=[]
+    for i in range(0,len(fields)-1,2):
+        meta=fields[i].decode("ascii").split()
+        path=fields[i+1].decode("utf-8")
+        policy.require(len(meta)==5 and path in CONTROLLER_PATHS
+                       and meta[0] in (":000000",":100644") and meta[1]=="100644"
+                       and meta[4] in ("A","M"),
+                       "unreviewed controller delta: "+path)
+        result.append({"path":path,"old_mode":meta[0][1:],"new_mode":meta[1],
+                       "old_blob":meta[2],"new_blob":meta[3],"status":meta[4]})
+    policy.require(len(result)<=len(CONTROLLER_PATHS) and len({x["path"] for x in result})==len(result),
+                   "controller delta exceeds bound")
+    return result
+
+class Guard:
+    def __init__(self,root,source_root,source,controller,api,env,quality,changes,quality_reader):
+        self.root=Path(root);self.source_root=Path(source_root)
+        self.source=source;self.controller=controller;self.api=api
+        policy.require(isinstance(quality,dict) and quality.get("source")==controller
+                       and quality.get("app_id")==15368 and quality.get("conclusion")=="success"
+                       and type(quality.get("check_id")) is int and quality["check_id"]>0,
+                       "controller quality evidence missing")
+        self.quality=quality;self.changes=changes;self.quality_reader=quality_reader
+        self.run_id=int(env["GITHUB_RUN_ID"]);self.attempt=int(env["GITHUB_RUN_ATTEMPT"])
+        policy.require(self.run_id>0 and self.attempt>0,"invalid controller invocation")
+        self.expected=None;self.store=None
+        self.check(source)
+
+    def check(self,source):
+        policy.require(source==self.source and head(self.root)==self.controller
+                       and head(self.source_root)==source,
+                       "controller or candidate checkout changed")
+        clean(self.root);clean(self.source_root)
+        policy.require(self.api.protected_head()==self.controller,
+                       "protected controller or candidate source changed")
+
+    def receipt(self,row,approval):
+        self.check(row["merged_source"])
+        return {"format":1,"intent_id":row["intent_id"],"plan_sha256":row["plan_sha256"],
+                "source":self.source,"controller":self.controller,
+                "controller_tree":policy.git(self.root,"rev-parse",self.controller+"^{tree}").decode().strip(),
+                "delta_sha256":policy.fingerprint(self.changes),"changed_paths":[x["path"] for x in self.changes],
+                "claim_sha256":policy.fingerprint(row["candidate_build"]),
+                "seal_sha256":row["candidate_seal_sha256"],
+                "acceptance_sha256":approval["acceptance_sha256"],"approval_sha256":policy.fingerprint(approval),
+                "controller_quality":self.quality,"run_id":self.run_id,"attempt":self.attempt}
+
+    def facts(self,row,approval):
+        receipt=self.receipt(row,approval)
+        prior=row.get("controller_migrations",[])
+        # Same reviewed controller and exact approval may resume on a new run.
+        if prior and all(prior[-1].get(k)==v for k,v in receipt.items() if k not in ("run_id","attempt")):
+            return {}
+        if prior and prior[-1]["controller"]!=self.controller:
+            policy.require(subprocess.run(["git","-C",str(self.root),"merge-base","--is-ancestor",
+                                          prior[-1]["controller"],self.controller],
+                                          stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=30).returncode==0,
+                           "prior controller is not ancestor of current controller")
+        return {"controller_migrations":[*prior,receipt]}
+
+    def bind(self,store,row):
+        self.store=store;self.expected=row
+
+    def require_record(self,row):
+        records=row.get("controller_migrations",[])
+        policy.require(bool(records) and records[-1]["controller"]==self.controller
+                       and records[-1]["source"]==self.source
+                       and records[-1]["delta_sha256"]==policy.fingerprint(self.changes)
+                       and records[-1]["changed_paths"]==[x["path"] for x in self.changes]
+                       and records[-1]["controller_quality"]==self.quality,
+                       "controller migration not durably recorded")
+
+    def before_effect(self,source):
+        policy.require(self.expected is not None and self.store.get(self.expected["intent_id"])==self.expected,
+                       "stale controller migration record")
+        self.require_record(self.expected)
+        self.check(source)
+
+    def before_visibility(self):
+        policy.require(self.quality_reader()==self.quality,
+                       "controller quality evidence changed before visibility")
+
+def verify_resume_controller(root,api,env):
+    """The resume runner must execute the current protected workflow revision."""
+    controller=env.get("GITHUB_SHA","")
+    policy.require(isinstance(controller,str) and policy.SHA.fullmatch(controller) and env.get("GITHUB_WORKFLOW_SHA")==controller
+                   and head(root)==controller and api.protected_head()==controller,
+                   "resume requires current protected controller dispatch")
+    clean(root)
+    return controller
+
+@contextmanager
+def candidate_data(root,row,api,actions,env):
+    """Resume only: current protected dispatch code, historical data worktree."""
+    controller=verify_resume_controller(root,api,env)
+    source=row["candidate_build"]["source"]
+    if controller==source:
+        yield root,None
+        return
+    changes=delta(root,source,controller)
+    from release_acceptance import quality_check
+    from release_artifact_fetch import quality_checks
+    def read_quality():
+        return quality_check(quality_checks(actions,controller),controller)
+    quality=read_quality()
+    with tempfile.TemporaryDirectory(prefix="boxweave-candidate-data-") as tmp:
+        data=Path(tmp)/"source"
+        args=["git","-C",str(root),"-c","core.hooksPath=/dev/null","worktree"]
+        subprocess.run([*args,"add","--detach","--quiet",str(data),source],check=True,timeout=120)
+        try:
+            yield data,Guard(root,data,source,controller,api,env,quality,changes,read_quality)
+        finally:
+            subprocess.run([*args,"remove","--force",str(data)],check=True,timeout=90)
+
+def validate_receipt(row,receipt):
+    fields={"format","intent_id","plan_sha256","source","controller","controller_tree",
+            "delta_sha256","changed_paths","claim_sha256","seal_sha256","acceptance_sha256",
+            "approval_sha256","controller_quality","run_id","attempt"}
+    policy.require(isinstance(receipt,dict) and set(receipt)==fields
+                   and type(receipt["format"]) is int and receipt["format"]==1,
+                   "invalid controller migration receipt")
+    value=row["publication"]
+    policy.require(receipt["intent_id"]==row["intent_id"] and receipt["plan_sha256"]==row["plan_sha256"]
+                   and receipt["source"]==row["merged_source"] and receipt["controller"]!=receipt["source"]
+                   and receipt["claim_sha256"]==policy.fingerprint(row["candidate_build"])
+                   and receipt["seal_sha256"]==row["candidate_seal_sha256"]==value["seal_sha256"]
+                   and receipt["acceptance_sha256"]==value["acceptance_sha256"]
+                   and receipt["approval_sha256"]==value["approval_sha256"],
+                   "controller migration original identity changed")
+    policy.require(all(isinstance(receipt[k],str) and policy.SHA.fullmatch(receipt[k]) for k in ("source","controller","controller_tree"))
+                   and isinstance(receipt["delta_sha256"],str) and policy.DIGEST.fullmatch(receipt["delta_sha256"])
+                   and isinstance(receipt["changed_paths"],list)
+                   and len(receipt["changed_paths"])==len(set(receipt["changed_paths"]))
+                   and all(isinstance(x,str) and x in CONTROLLER_PATHS for x in receipt["changed_paths"])
+                   and all(type(receipt[k]) is int and receipt[k]>0 for k in ("run_id","attempt")),
+                   "invalid controller migration proof")
+    quality=receipt["controller_quality"]
+    policy.require(isinstance(quality,dict) and quality.get("source")==receipt["controller"]
+                   and quality.get("app_id")==15368 and quality.get("conclusion")=="success"
+                   and type(quality.get("check_id")) is int and quality["check_id"]>0,
+                   "controller quality evidence missing")

@@ -2,7 +2,9 @@
 
 **Invariant:** A BoxWeave MCP caller, with any valid management credential, can inspect or mutate **only** this layer's BoxWeave-owned Incus resources and their approved consequences. It cannot acquire host shell, foreign Incus admin, host file, parent BoxWeave or arbitrary network/Caddy authority.
 
-**Multi-Agent continuity does not expand authority.** Verified `actor_id`/`token_id` is from server authentication; `work_ref`, `agent_ref`, clientInfo, MCP sessions and future Task handles are never credentials, ownership grants or a reason to read other controllers. For `operation_list`, restrict the permitted controller/layer/owned resources **before** filtering and pagination; preserve bounded Exec output limits. Use separate revocable credentials for trustworthy per-Agent attribution, and never log raw guest args/tokens/prompt chains. [Design](AGENT_OPERATION_CONTINUITY.md) and [TC security cases](../verification/CONTINUITY_ACCEPTANCE.md).
+**Multi-Agent continuity does not expand authority.** Verified `actor_id`/`token_id` is from server authentication; `work_ref`, `agent_ref`, clientInfo, MCP sessions and future Task handles are never credentials, ownership grants or a reason to read other controllers. For `operation_list`, restrict the permitted controller/layer/owned resources **before** filtering and pagination; preserve bounded Exec output limits. Use separate revocable credentials for trustworthy per-Agent attribution, and never log raw guest args/tokens/prompt chains. [Design](AGENT_OPERATION_CONTINUITY.md) and [TC security cases](../history/verification/CONTINUITY_ACCEPTANCE.md).
+
+The following is the runtime contract for each controller, not a restriction on ordinary authorized administration inside a development Box. Host, native daemon and foreign resources are relative to the selected controller; see [nesting](NESTING.md) and [development autonomy](../../AGENTS.md#development-autonomy).
 
 ## Owned native boundary
 
@@ -16,7 +18,7 @@
 
 ## Native SDK and Root authority
 
-The confined nonroot incus-only service uses the per-user socket. Verify exact restricted Project, owned UUID, native capabilities, allowed proxy/nesting settings and actual packet isolation. UseProject alone is not authorization. The sole current v1 network architecture, Schema 8 Scoped Peer v2, uses an independent UUID-derived ACL per Box, a durable original-bound Root guard/lifecycle path and exact native/kernel validation. Shared-ACL execution is retired; refuse legacy or mixed input without effects. No arbitrary Root operations are exposed. Historical TLS and daemon-global Scriptlet experiments are retained as [historical evidence](../history/README.md), not authorization to change current daemon-global settings. See [network](NETWORK.md), [Incus integration](INCUS_INTEGRATION.md) and [maintenance](../getting-started/MANUAL_INSTALL.md).
+The confined nonroot incus-only service uses the per-user socket. Verify exact restricted Project, owned UUID, native capabilities, allowed proxy/nesting settings and actual packet isolation. UseProject alone is not authorization. The [Scoped network contract](NETWORK.md#scoped-peer-v2-sole-current-v1-architecture) defines original-bound guard/lifecycle and native/kernel validation. No arbitrary Root operations are exposed. Historical TLS and daemon-global Scriptlet experiments are retained as [historical evidence](../history/README.md), not authorization to change current daemon-global settings. See [network](NETWORK.md), [Incus integration](INCUS_INTEGRATION.md) and [maintenance](../getting-started/MANUAL_INSTALL.md).
 
 ## Minimal access control
 

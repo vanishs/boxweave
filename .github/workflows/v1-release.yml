@@ -1,15 +1,38 @@
-name: v1 Linux amd64 and arm64 candidate artifacts (controlled prerelease)
+name: v1 Linux amd64 and arm64 candidate artifacts (read-only candidate)
 
 on:
   push:
-    branches: [v1, "feat/v1-*", "release/v1.*-rc.*"]
-  pull_request:
-    branches: [v1]
+    branches: ["release/v1.*-rc.*"]
+  workflow_call:
+    inputs:
+      common-source-verified:
+        type: boolean
+        default: false
+      phase:
+        description: Full (standalone RC), build (read-only prebuild), or finalize (Quality join)
+        type: string
+        default: full
+      prebuilt-full:
+        type: string
+        default: ''
+      prebuilt-ready:
+        type: boolean
+        default: false
+      quality-full:
+        type: string
+        default: ''
+    outputs:
+      full:
+        value: ${{ jobs.scope.outputs.full }}
+      ready:
+        value: ${{ jobs.prebuild-verdict.outputs.ready }}
 permissions:
   contents: read
 
 concurrency:
-  group: v1-candidate-${{ github.ref }}
+  # Separate the speculative caller from its later join. The existing
+  # standalone/RC serialization group is unchanged.
+  group: ${{ inputs.phase == 'build' && format('v1-candidate-prebuild-{0}', github.ref) || format('v1-candidate-{0}', github.ref) }}
   cancel-in-progress: false
 
 jobs:
@@ -24,6 +47,19 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Verify phase and exact candidate source
+        env:
+          EXACT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          PHASE: ${{ inputs.phase || 'full' }}
+          QUALITY_CALLER: ${{ startsWith(github.workflow_ref, format('{0}/.github/workflows/quality-gate.yml@', github.repository)) && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && !startsWith(github.ref, 'refs/heads/release/'))) }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXACT_HEAD"
+          case "$PHASE" in
+            full) ;;
+            build|finalize) test "$QUALITY_CALLER" = true ;;
+            *) exit 1 ;;
+          esac
       - name: Determine documentation-only vs full candidate
         id: classify
         env:
@@ -32,13 +68,26 @@ jobs:
           CI_BEFORE_SHA: ${{ github.event.before }}
           CI_BASE_REF: ${{ github.base_ref }}
         run: python3 scripts/ci_change_scope.py
+      - name: Require matching scope and successful early build
+        if: inputs.phase == 'finalize'
+        env:
+          PREBUILT_READY: ${{ inputs.prebuilt-ready }}
+          PREBUILT_FULL: ${{ inputs.prebuilt-full }}
+          QUALITY_FULL: ${{ inputs.quality-full }}
+          CLASSIFIED_FULL: ${{ steps.classify.outputs.full }}
+        run: |
+          set -eu
+          test "$PREBUILT_READY" = true
+          case "$CLASSIFIED_FULL" in true|false) ;; *) exit 1 ;; esac
+          test "$PREBUILT_FULL" = "$CLASSIFIED_FULL"
+          test "$QUALITY_FULL" = "$CLASSIFIED_FULL"
       - name: Document-only candidate build intentionally skipped
         if: steps.classify.outputs.full == 'false'
         run: echo "CI_DOCS_ONLY_CANDIDATE_SKIP=PASS (no candidate binary or release artifact)"
 
   source:
     needs: scope
-    if: needs.scope.outputs.full == 'true'
+    if: inputs.phase != 'build' && needs.scope.outputs.full == 'true'
     name: v1-source-quality-release-tooling
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -54,28 +103,21 @@ jobs:
       - name: Source validation and external distribution negative tests
         env:
           EXACT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          QUALITY_COVERED: ${{ inputs.common-source-verified == true && startsWith(github.workflow_ref, format('{0}/.github/workflows/quality-gate.yml@', github.repository)) && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && !startsWith(github.ref, 'refs/heads/release/'))) }}
+        shell: bash
         run: |
+          set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXACT_HEAD"
           echo "H5_DISTRIBUTION_SOURCE=$EXACT_HEAD"
-          make verify
-          # The S2 native verifier is build-tagged 'ignore', so go test ./...
-          # does not compile it. Catch future verifier/API drift before RC.
-          CGO_ENABLED=1 go build -trimpath -o "$RUNNER_TEMP/s2-unknown-create-bind-probe" ./scripts/s2_unknown_create_binding_probe.go
-          CGO_ENABLED=1 go build -trimpath -o "$RUNNER_TEMP/s2-bound-create-finalization-probe" ./scripts/s2_p1_bound_create_receipt_fault_probe.go
-          # A prior S2 native release was blocked by a stale shell PASS label
-          # even though its isolated Go verifier completed. Check the contract.
-          python3 - <<'PY_S2_MARKERS'
-          import pathlib, re
-          shell = pathlib.Path("scripts/s2_p1_bound_create_receipt_fault.sh").read_text()
-          probe = pathlib.Path("scripts/s2_p1_bound_create_receipt_fault_probe.go").read_text()
-          markers = re.findall(r"grep -Fqx (S4_A_[A-Z0-9_]+)=PASS", shell)
-          assert len(markers) >= 3, markers
-          assert all(f'"{marker}=PASS"' in probe for marker in markers), markers
-          PY_S2_MARKERS
-          sh -n scripts/s2_p1_bound_create_receipt_fault.sh
-          sh -n install.sh
-          python3 -m unittest -v scripts/test_v1_release_manifest.py
-          python3 scripts/test_ci_candidate_build.py
+          if [[ "$QUALITY_COVERED" != true ]]; then
+            # Direct controlled RC and any unproven caller retain all checks.
+            make verify
+            python3 -m unittest -v scripts/test_v1_release_manifest.py
+            python3 scripts/test_ci_candidate_build.py
+          else
+            echo "COMMON_SOURCE_CHECKS=EXECUTED_IN_REQUIRED_SAME_RUN_QUALITY_GATE"
+          fi
+          make ci-distribution-probes
       - name: Do not treat a source VERSION as a published release
         run: |
           test -f VERSION
@@ -84,7 +126,7 @@ jobs:
 
   linux:
     needs: scope
-    if: needs.scope.outputs.full == 'true'
+    if: inputs.phase != 'finalize' && needs.scope.outputs.full == 'true'
     name: v1-linux-${{ matrix.goarch }}-cgobuild
     strategy:
       fail-fast: false
@@ -115,6 +157,9 @@ jobs:
           test "$(git rev-parse HEAD)" = "$EXACT_HEAD"
           test "$(go env GOARCH)" = "$GOARCH_EXPECTED"
           test "$(go env CGO_ENABLED)" = 1
+          if [[ "$GITHUB_REF" == refs/heads/release/* ]]; then
+            test "$GITHUB_RUN_ATTEMPT" = 1 || { echo "Original RC build attempt changed; reconcile original artifact" >&2; exit 1; }
+          fi
           base_version=$(cat VERSION)
           test "$base_version" = 1.0.0 || [[ "$base_version" =~ ^1\.[0-9]+\.[0-9]+$ ]]
           version="$base_version-rc.1"
@@ -139,6 +184,30 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  prebuild-verdict:
+    name: v1-candidate-prebuild-verdict
+    needs: [scope, linux]
+    if: ${{ !cancelled() && inputs.phase == 'build' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      ready: ${{ steps.verdict.outputs.ready }}
+    steps:
+      - name: Require both actual architecture builds or explicit docs-only scope
+        id: verdict
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          FULL: ${{ needs.scope.outputs.full }}
+          LINUX_RESULT: ${{ needs.linux.result }}
+        run: |
+          set -eu
+          test "$SCOPE_RESULT" = success
+          case "$FULL:$LINUX_RESULT" in
+            true:success|false:skipped) ;;
+            *) exit 1 ;;
+          esac
+          echo ready=true >> "$GITHUB_OUTPUT"
+
   native-s2-gate:
     name: v1-prerelease-native-S2-isolated-runner
     # N2's independent fresh installed Scoped jobs run in the dedicated
@@ -147,6 +216,7 @@ jobs:
     needs: [native-s25-gate, candidate]
     outputs:
       native_manifest_sha256: ${{ steps.crosswalk.outputs.manifest_sha256 }}
+      original_artifact_id: ${{ steps.crosswalk.outputs.original_artifact_id }}
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/v1.')
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -161,10 +231,15 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: v1-release-candidate-manifest
-          path: release-assets
+      - name: Acquire original RC archive by immutable artifact ID
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/release_artifact_fetch.py --source "$GITHUB_SHA" \
+            --tag "${GITHUB_REF#refs/heads/release/}" --run-id "$GITHUB_RUN_ID" \
+            --directory release-assets --seal "$RUNNER_TEMP/original-release-seal.json"
       - name: Require the exact protected v1 HEAD and release candidate
         env:
           GH_TOKEN: ${{ github.token }}
@@ -186,8 +261,10 @@ jobs:
           python3 scripts/pr191_s2_ci_gate.py --release release-assets | tee "$RUNNER_TEMP/native-s2-gate.log"
           grep -Fxq P2_R4_SCOPED_RELEASE_S2_EXACT_CI_CROSSWALK=PASS "$RUNNER_TEMP/native-s2-gate.log"
           echo "manifest_sha256=$(sha256sum release-assets/SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "original_artifact_id=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["original"]["artifact_id"])' "$RUNNER_TEMP/original-release-seal.json")" >> "$GITHUB_OUTPUT"
 
   native-s25-gate:
+    needs: candidate
     name: v1-prerelease-nested-S2.5-isolated-runner
     # Each job receives a fresh GitHub-hosted VM. S2 installs Incus,
     # so S2.5's foreign-native-state guard must never run on S2's runner.
@@ -215,9 +292,20 @@ jobs:
           set -euo pipefail
           python3 scripts/pr191_s2_ci_gate.py --release-version
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/v1" --jq .object.sha)" = "$GITHUB_SHA"
+      - name: Acquire the original exact RC candidate (no rebuild)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/release_artifact_fetch.py --source "$GITHUB_SHA" \
+            --tag "${GITHUB_REF#refs/heads/release/}" --run-id "$GITHUB_RUN_ID" \
+            --directory "$RUNNER_TEMP/original-release-assets" --seal "$RUNNER_TEMP/original-release-seal.json"
       - name: Real nested independent Agent/Incus verifier
         shell: bash
         env:
+          BW_RELEASE_ASSETS: ${{ runner.temp }}/original-release-assets
+          BW_RELEASE_SEAL: ${{ runner.temp }}/original-release-seal.json
           P1B_S25_SCOPED: '1'
           P1B_S25_EXACT_HEAD: ${{ github.sha }}
         run: |
@@ -239,7 +327,9 @@ jobs:
   candidate:
     name: v1-exact-source-two-arch-manifest
     needs: [scope, source, linux]
-    if: needs.scope.outputs.full == 'true'
+    # The finalize invocation intentionally skips its own linux matrix.
+    # Explicit successful dependencies and the scope join are mandatory.
+    if: ${{ !cancelled() && inputs.phase != 'build' && needs.scope.result == 'success' && needs.source.result == 'success' && needs.scope.outputs.full == 'true' && ((inputs.phase == 'finalize' && inputs.prebuilt-ready && needs.linux.result == 'skipped') || (inputs.phase != 'finalize' && needs.linux.result == 'success')) }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -262,6 +352,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$EXACT_HEAD"
           tag=""
           if [[ "$GITHUB_REF" == refs/heads/release/* ]]; then
+            test "$GITHUB_RUN_ATTEMPT" = 1 || { echo "Original RC package attempt changed; reconcile original artifact" >&2; exit 1; }
             tag="${GITHUB_REF#refs/heads/release/}"
           fi
           if [[ -z "$tag" ]]; then tag="v$(cat VERSION)-rc.1"; fi
@@ -276,56 +367,3 @@ jobs:
           path: release-assets/
           retention-days: 7
           if-no-files-found: error
-
-  publish:
-    name: v1-immutable-development-RC-release
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/v1.')
-    needs: [source, linux, native-s2-gate, native-s25-gate, candidate]
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: v1-release-candidate-manifest
-          path: release-assets
-      - name: Exact v1 HEAD, release branch, tag and immutable asset-set protection; publish prerelease only
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EXPECTED_NATIVE_MANIFEST_SHA256: ${{ needs.native-s2-gate.outputs.native_manifest_sha256 }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          INPUT_TAG="${GITHUB_REF#refs/heads/release/}"
-          [[ "$GITHUB_REF" == "refs/heads/release/$INPUT_TAG" ]]
-          [[ "$INPUT_TAG" =~ ^v1\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*$ ]]
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/v1" --jq .object.sha)" = "$GITHUB_SHA"
-          python3 - "$INPUT_TAG" "$GITHUB_SHA" <<'PY'
-          import json, pathlib, sys
-          m = json.loads(pathlib.Path('release-assets/release.json').read_text())
-          assert m['tag'] == sys.argv[1] and m['source'] == sys.argv[2]
-          PY
-          (cd release-assets && sha256sum -c SHA256SUMS)
-          [[ "$EXPECTED_NATIVE_MANIFEST_SHA256" =~ ^[0-9a-f]{64}$ ]]
-          test "$(sha256sum release-assets/SHA256SUMS | cut -d' ' -f1)" = "$EXPECTED_NATIVE_MANIFEST_SHA256"
-          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$INPUT_TAG" >/dev/null 2>&1; then
-            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$INPUT_TAG" --jq .object.sha)" = "$GITHUB_SHA"
-            if gh release view "$INPUT_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-              echo "Refuse replacing existing immutable RC Release" >&2
-              exit 1
-            fi
-          else
-            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$INPUT_TAG" -f sha="$GITHUB_SHA" >/dev/null
-          fi
-          gh release create "$INPUT_TAG" release-assets/* \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
-            --title "BoxWeave $INPUT_TAG development prerelease" \
-            --notes "Immutable v1 development candidate. Not S5 release qualified or HOST_GO. Separate explicit host approval, native preflight and exact binary digest are required; V1_PUBLISHED_RELEASE is unchanged."
-          mkdir -p release-readback
-          gh release download "$INPUT_TAG" --repo "$GITHUB_REPOSITORY" --dir release-readback
-          cmp release-assets/SHA256SUMS release-readback/SHA256SUMS
-          (cd release-readback && sha256sum -c SHA256SUMS)
-          echo "RC published with exact checked artifacts; stable pointer untouched"

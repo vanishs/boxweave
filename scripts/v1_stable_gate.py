@@ -53,8 +53,17 @@ def exact_fields(value, fields, name):
 
 
 def verify_assets(directory, tag, source, root):
-    require(TAG.fullmatch(tag) is not None and SHA.fullmatch(source) is not None, "not a stable v1 identity")
-    require(tag == "v" + (root / "VERSION").read_text().strip(), "VERSION mismatch")
+    require(TAG.fullmatch(tag) is not None, "not a stable v1 identity")
+    return verify_candidate_assets(directory, tag, source, root)
+
+
+def verify_candidate_assets(directory, tag, source, root):
+    # Shared exact asset verification. Keep the public stable publisher's
+    # stable-only entrypoint above; accepting RC bytes here is not authority.
+    from release_version_plan import parse_tag, core_tag
+    core, _ = parse_tag(tag)
+    require(SHA.fullmatch(source) is not None, "invalid candidate source")
+    require(core_tag(core) == "v" + (root / "VERSION").read_text().strip(), "VERSION mismatch")
     names = {"boxweave-" + tag + "-linux-" + arch: arch for arch in MACHINES}
     expected = set(names) | {"release.json", "SHA256SUMS", "install.sh", "uninstall.sh"}
     require(directory.is_dir() and not directory.is_symlink() and

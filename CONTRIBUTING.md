@@ -1,32 +1,25 @@
-# BoxWeave v1 — contributing and quality requirements
+# Contributing to BoxWeave v1
 
-This repository is deliberately a staged, security-sensitive Go implementation. Follow [AGENTS.md](AGENTS.md), the [active phase plan](docs/process/IMPLEMENTATION_PLAN.md), and [quality gates](docs/process/QUALITY_GATES.md) rather than the historical `main` branch workflow.
+[Develop BoxWeave](docs/development/README.md) is the practical entry point for contributing with or without a Box. [AGENTS.md](AGENTS.md) contains project boundaries. [Quality gates](docs/process/QUALITY_GATES.md) defines actual verification. Historical phase plans are not a prerequisite for contributions.
 
-## Development environment
+## Develop
 
-Prefer an authorized reusable development Box when it is available and useful; otherwise work in an isolated conventional clone/worktree or approved VM/CI. Use identical source gates and the appropriate native evidence tier. See the [Box-first workflow and user-confirmed cleanup](docs/development/AGENT_WORKFLOW.md#development-environment-and-box-lifecycle). A successful development Box remains intact until the user explicitly approves deletion after saved code, docs and evidence are reported. Repository-only changes do not require provisioning a Box.
+Use a suitable authorized Box, local Git/worktree or VM/CI. [BoxWeave-on-BoxWeave development autonomy](AGENTS.md#development-autonomy) applies at any supported depth. Reuse a workspace if useful; repository-only work needs no Box. Keep changes focused and use normal topic commits/PRs targeting v1. Preserve material uncommitted work and original native receipts; clean up only authorized fixtures and do not delete an unrelated or retained development workspace without authority.
 
-## Before any commit
+Run relevant format and focused regression checks as you edit; batch coherent local commits. Install repository hooks with `make hooks` if useful in a local clone. Installed hooks perform staged format checks and pre-push verification; the GitHub gate is authoritative. Avoid running the same full suite manually immediately before the hook on unchanged inputs. For source/config changes, use gofmt and the applicable `make verify`/CI checks at integration. For pure documentation changes use the actual docs-only path. Stage intended files; inspect git diff and staged whitespace. Never commit secrets, guessed test results or private artifacts.
 
-1. Work on an isolated topic branch; do not commit directly to `v1`, force-push or publish an unfinished stage. Avoid mixing S1 fixes with S2–S5 work.
-2. Run `make hooks` **once per clone** to install this repository's versioned Git `pre-commit` and `pre-push` hooks. Existing installations of the repository-scoped `.githooks` path pick up tracked hook changes after checkout; separate clones need their own installation.
-3. For Go/source/config changes, fix Go code with `gofmt -w` (or `make fmt`), then run `make fmt-check` and `make verify`; inspect `git diff --check` and `git diff --cached --check`. Pure Markdown/MDX/RST documentation commits and pushes use the fast local hook and CI path described in [quality gates](docs/process/QUALITY_GATES.md): changed-document byte format is checked, not prose meaning or Go behavior. Any mixed/uncertain changes continue through full checks.
-4. Stage only intended files. The hook checks **staged** changes, not just the worktree. The fast documentation path verifies selected staged file bytes; Go/config commits retain the complete staged-source validation.
-5. Use descriptive commit messages (`feat:`, `fix:`, `test:`, `docs:`, `ci:`, `chore:`) and include original issue ID or required acceptance ID for risky native changes. Never commit tokens, private keys, credential receipts, native backup artifacts or guessed PASS evidence.
+## Deliver
 
-## Version impact
+Open a normal PR; use Draft while work is incomplete if helpful, and mark ready for review when the change and applicable evidence are ready. A draft is not a CI switch. Describe change, tests, important limitations and outstanding work. Native changes record exact candidate, fixture and actual original effects/poststate as applicable; ordinary docs or source fixes need no native ledger, mandatory checkpoint or learning entry.
 
-Follow the [versioning policy](docs/process/VERSIONING.md). For `1.X.Y`, increment X for a change to the public MCP contract (reset Y to zero); increment Y for changes that preserve it. Explain public contract changes and refresh/compatibility implications with the relevant tests and docs. Do not bump VERSION for every PR or publish a candidate as part of normal development; choose the target and RC sequence when preparing an authorized release.
+Follow the [server-side merge and verification policy](docs/process/QUALITY_GATES.md). Never bypass protection or force-push.
 
-## Pull requests and merges
+## Version and tooling
 
-- Open a PR targeting `v1`; keep it **Draft** until the relevant phase evidence and every applicable CI job are green.
-- The stable `quality-gate` status must be green on the **exact candidate commit**. For source/config-changing PRs, also require the applicable `v1 S1 source checks (non-release)` and specialized workflows to pass. **Docs-only PRs intentionally omit those unrelated workflows**, so a skipped/not-triggered S1/build workflow is not a failure of docs-only acceptance; the required `quality-gate` itself must still pass. Red, cancelled, pending or stale **required** checks never count as passing.
-- Every risky change documents exact source/test binary SHA-256, permissions, native Project and scope, positive/negative observations, failure and rollback, unknown tasks, and append-only log updates.
-- An independent verifier performs the installed-native tests required by the applicable current acceptance scope; green source CI alone never proves real Incus or release acceptance. No release or merge while mandatory stage gates are PARTIAL/BLOCKED.
-- Required release/merge checks must be verified on the exact candidate. The v1 branch was observed unprotected and ruleset #26842628 disabled on 2026-11-27; do not assume enforcement or bypass the required checks. Restoring protection is a separate owner-authorized action.
-- Avoid `git push --force`; prefer reviewed topic commits and preserve the original UNKNOWN identifiers and source history.
+Go/toolchain and official SDK versions come from `go.mod`; CGO is required for the product. Use UTF-8/LF/final newline and gofmt; see the current format scripts and Makefile. Follow [versioning](docs/process/VERSIONING.md) at release preparation; ordinary development does not require a release or VERSION bump.
 
-## Supported baseline
+Use the [task-based navigation](docs/INDEX.md#develop-and-verify) when relevant. The [documentation audit](dev/README.md#documentation-audit) is an optional local review aid, not another gate.
 
-Go 1.26.10 / `CGO_ENABLED=1` and the pinned official MCP/Incus SDKs in `go.mod`. Use UTF-8, LF and final newline. `gofmt` is authoritative for all `*.go`. YAML uses two spaces, Markdown/JSON/Python/shell follow `.editorconfig`; keep line endings/whitespace clean. Do not rename product names, change public MCP count or widen restricted service credentials to make a check green.
+## License
+
+BoxWeave uses [Apache-2.0](LICENSE). Contributions intentionally submitted for inclusion are governed by its contribution terms unless explicitly stated otherwise. Contribute only material you have the right to license, and preserve applicable third-party copyright, license and attribution notices.

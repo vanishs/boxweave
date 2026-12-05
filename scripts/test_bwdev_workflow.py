@@ -97,6 +97,28 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(bad["checks"][0]["state"], "MISSING")
 
+    def test_combined_route_is_read_from_committed_workflow(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            path = root / ".github/workflows/quality-gate.yml"
+            path.parent.mkdir(parents=True)
+            path.write_text("legacy\\n")
+            subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+            subprocess.run(["git", "-C", str(root), "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                            "commit", "-qm", "legacy"], check=True)
+            path.write_text("uses: ./.github/workflows/v1-s1-check.yml\\nuses: ./.github/workflows/v1-release.yml\\n")
+            self.assertFalse(ci.combined_pr_workflow(root))
+            subprocess.run(["git", "-C", str(root), "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                            "commit", "-qam", "combined"], check=True)
+            self.assertTrue(ci.combined_pr_workflow(root))
+            data = snapshot(run_row())
+            with patch.object(ci, "observe", return_value={"commit": SHA}), patch.object(ci, "live_snapshot", return_value=data):
+                result, code = ci.inspect(root, REPO, SHA)
+            self.assertEqual(result["combined_workflow"], ["quality", "source", "distribution"])
+            self.assertEqual([x["check"] for x in result["checks"]], ["quality", "installed"])
+            self.assertEqual(code, 1)  # original installed workflow evidence still missing
+
     def test_zero_discovery_refused(self):
         proc = subprocess.run([sys.executable, "dev/harness/check_runner.py",
                                "nonexistent_test_*.py"], cwd=ROOT, capture_output=True)

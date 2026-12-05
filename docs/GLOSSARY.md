@@ -7,7 +7,7 @@ Use this glossary in onboarding, design and acceptance documents. Older dated ex
 | **Human / operator** | Person who controls the host, Incus, approvals, credentials, networking and public exposure. |
 | **Agent / MCP client** | ChatGPT or another coding client that calls typed MCP Tools; usually runs **outside** a Box. |
 | **Box** | Exact native UUID-registered, **BoxWeave-owned Linux Incus container**; never synonymous with any host container or VM. |
-| **Host (L0), nested layers (L1/L2)** | Linux host of one controller; a nesting-capable Box may independently host another Incus+BoxWeave controller. No cross-layer takeover. |
+| **Host / layer (L0, L1, L2, …)** | Host is relative to the controller: the physical L0 machine or a containing Box at any supported depth. Host-local means inside that controller's own host. See [nesting](design/NESTING.md). |
 | **Controller** | Single Go runtime, local CLI, policy and durable SQLite state for one confined Incus Project. |
 | **Incus** | Operator-managed daemon/API implementing guest lifecycle, native network/storage and Exec. |
 | **Project** | Incus-scoped namespace; the service user is confined to `user-<UID>` through the non-admin Incus socket, not simply a query selector. |
@@ -32,7 +32,7 @@ Use this glossary in onboarding, design and acceptance documents. Older dated ex
 | **`native.ready`, `doctor ready`** | Stronger native operation admission prerequisites; not Guest image, packet enforcement or quota proof. |
 | **`native-prepare`** | Separately reviewed root-local Project/Profile/exclusive-ACL preparation on **empty owned** Project, with digest and journal. |
 | **`native-prereq-verify`** | Matching-digest review of eight real Incus configuration checks; separate packet witness required. |
-| **RC / stable / S5** | Release Candidate has published immutable build but **not** stable S5 production acceptance. Stable pointer can remain `UNPUBLISHED`. |
-| **HOST_POSTFLIGHT / HOST_GO** | Broader native-host verification gates with real operations, fault/negative tests and independent review, not just `doctor` or OAuth reads. |
+| **RC / stable publication** | RC is a development prerelease; a stable candidate, scoped acceptance, actual verified publication and default-selector promotion are distinct. `V1_PUBLISHED_RELEASE` is promoted only by separate review after verified publication; consult the actual file for current selection. |
+| **HOST_POSTFLIGHT / HOST_GO / S5** | Historical target-specific host and release-stage terminology; not executable stable-publish switches. Preserve actual host evidence and safety requirements; current release disposition follows [#170](https://github.com/vanishs/boxweave/pull/170#issuecomment-7373015983). |
 
 Related: [manual install](getting-started/MANUAL_INSTALL.md) · [architecture](design/ARCHITECTURE.md) · [Operations](design/OPERATIONS.md) · [product boundary](decisions/PRODUCT_BOUNDARY.md).

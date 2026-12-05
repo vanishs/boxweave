@@ -3,6 +3,7 @@ from contextlib import redirect_stdout
 import io
 import hashlib
 import json
+import re
 from pathlib import Path
 import struct
 import tempfile
@@ -84,6 +85,110 @@ class S2CIGateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             g.checked_lane(run, jobs, bad, "scoped", SOURCE)
 
+    def test_pr_mapped_lane_ready_while_unrelated_job_runs(self):
+        run, jobs, artifacts = fixture()
+        run.update(run_attempt=1, status="in_progress")
+        jobs["jobs"][0].update(run_attempt=1, head_sha=SOURCE)
+        artifacts["artifacts"][0]["name"] = "pr191-s2-scoped-attempt-1"
+        other = dict(jobs["jobs"][0], id=99, name="installed-lifecycle (scoped-noquota)",
+                     status="in_progress", conclusion=None)
+        jobs = page("jobs", jobs["jobs"] + [other])
+        with mock.patch.object(g, "pr_inventory", side_effect=[jobs, artifacts]):
+            ready, pending = g.pr_lane_locations(run, ["scoped"], SOURCE)
+        self.assertEqual(pending, [])
+        self.assertEqual(ready["scoped"]["attempt"], 1)
+
+    def test_pr_partial_rerun_reuses_original_attempt_not_later_failure(self):
+        run, jobs, artifacts = fixture()
+        run.update(status="completed", conclusion="success")
+        original = dict(jobs["jobs"][0], run_attempt=1, head_sha=SOURCE)
+        artifacts["artifacts"][0]["name"] = "pr191-s2-scoped-attempt-1"
+        rerun = dict(original, id=99, run_attempt=2, name="installed-lifecycle (scoped-noquota)")
+        with mock.patch.object(g, "pr_inventory", side_effect=[page("jobs", [original, rerun]), artifacts]):
+            ready, pending = g.pr_lane_locations(run, ["scoped"], SOURCE)
+        self.assertEqual(pending, [])
+        self.assertEqual(ready["scoped"]["attempt"], 1)
+        failed = dict(original, id=100, run_attempt=2, conclusion="failure")
+        with mock.patch.object(g, "pr_inventory", return_value=page("jobs", [original, failed])):
+            with self.assertRaisesRegex(ValueError, "failed exact PR native job"):
+                g.pr_lane_locations(run, ["scoped"], SOURCE)
+        with mock.patch.object(g, "pr_inventory") as inv:
+            ready, pending = g.pr_lane_locations(dict(run, status="in_progress"), ["scoped"], SOURCE)
+            self.assertFalse(ready)
+            self.assertTrue(pending)
+            inv.assert_not_called()
+
+    def test_pr_pending_missing_artifact_and_foreign_source(self):
+        run, jobs, artifacts = fixture()
+        run.update(run_attempt=1, status="in_progress")
+        jobs["jobs"][0].update(run_attempt=1, head_sha=SOURCE)
+        with mock.patch.object(g, "pr_inventory", side_effect=[jobs, page("artifacts", [])]):
+            ready, pending = g.pr_lane_locations(run, ["scoped"], SOURCE)
+        self.assertEqual(ready, {})
+        self.assertEqual(pending, ["scoped:artifact"])
+        jobs["jobs"][0]["head_sha"] = "f"*40
+        with mock.patch.object(g, "pr_inventory", return_value=jobs):
+            with self.assertRaisesRegex(ValueError, "invalid exact PR job attempt"):
+                g.pr_lane_locations(run, ["scoped"], SOURCE)
+
+    def test_pr_inventory_pagination_and_duplicates(self):
+        first = [{"id": i} for i in range(1,101)]
+        pages = [{"jobs": first, "total_count": 101},
+                 {"jobs": [{"id": 101}], "total_count": 101}]
+        with mock.patch.object(g, "api", side_effect=pages+pages) as api:
+            self.assertEqual(len(g.pr_inventory("runs/jobs?filter=all", "jobs")["jobs"]), 101)
+            self.assertEqual(api.call_count,4)
+            self.assertIn("page=2", api.call_args.args[0])
+        with mock.patch.object(g, "api", side_effect=pages+[
+                pages[0], {"jobs":[{"id":102}], "total_count":101}]):
+            with self.assertRaisesRegex(ValueError, "changed during pagination"):
+                g.pr_inventory("runs/jobs", "jobs")
+        with mock.patch.object(g, "api", return_value=page("jobs", [{"id": 1}, {"id": 1}])):
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                g.pr_inventory("runs/jobs", "jobs")
+
+    def test_legacy_third_attempt_retained_copies_keep_original_identity(self):
+        run, jobs, artifacts = fixture()
+        run.update(run_attempt=3,status="completed",conclusion="success")
+        original=jobs["jobs"][0]
+        original.update(run_attempt=1,head_sha=SOURCE,created_at="2026-12-01T00:00:00Z",
+                        started_at="2026-12-01T00:01:00Z",completed_at="2026-12-01T00:02:00Z")
+        artifacts["artifacts"][0]["name"]="pr191-s2-scoped-attempt-1"
+        alias={**copy.deepcopy(original),"id":21,"run_attempt":2,"created_at":"2026-12-01T00:03:00Z"}
+        third={**copy.deepcopy(alias),"id":31,"run_attempt":3,"created_at":"2026-12-01T00:04:00Z"}
+        census=page("jobs",[third,original,alias])
+        with mock.patch.object(g,"pr_inventory",side_effect=[census,artifacts]):
+            loc,pending=g.pr_lane_locations(run,["scoped"],SOURCE)
+        self.assertEqual(pending,[])
+        self.assertEqual((loc["scoped"]["attempt"],loc["scoped"]["job_id"],loc["scoped"]["artifact_id"]),(1,11,12))
+        with mock.patch.object(g,"pr_inventory",side_effect=[census,page("artifacts",[])]):
+            with self.assertRaisesRegex(ValueError,"missing/expired"):
+                g.pr_lane_locations(run,["scoped"],SOURCE)
+        artifacts["artifacts"][0]["expired"]=True
+        with mock.patch.object(g,"pr_inventory",side_effect=[census,artifacts]):
+            with self.assertRaisesRegex(ValueError,"missing/expired"):
+                g.pr_lane_locations(run,["scoped"],SOURCE)
+        for rows in ([third,alias],[original,{**alias,"steps":[]},third]):
+            with mock.patch.object(g,"pr_inventory",return_value=page("jobs",rows)):
+                with self.assertRaisesRegex(ValueError,"unbound retained"):
+                    g.pr_lane_locations(run,["scoped"],SOURCE)
+        for conclusion in ("failure","skipped"):
+            failed={**copy.deepcopy(original),"id":22,"run_attempt":2,"conclusion":conclusion,
+                    "created_at":"2026-12-01T00:03:00Z","started_at":"2026-12-01T00:03:00Z",
+                    "completed_at":"2026-12-01T00:03:10Z"}
+            with mock.patch.object(g,"pr_inventory",return_value=page("jobs",[original,failed,third])):
+                with self.assertRaises(ValueError):
+                    g.pr_lane_locations(run,["scoped"],SOURCE)
+
+    def test_legacy_no_unrequested_workflow_read(self):
+        run,_,_=fixture()
+        run.update(status="completed",conclusion="success")
+        with mock.patch.object(g,"pr_inventory",return_value=page("workflow_runs",[run])) as inv, \
+             mock.patch.object(g,"pr_lane_locations",return_value=({"scoped":{"attempt":1}},[])):
+            self.assertEqual(g.observe_pr_lanes(SOURCE,191,["scoped"]),{"scoped":{"attempt":1}})
+        self.assertEqual(inv.call_count,1)
+        self.assertIn(g.N2,inv.call_args.args[0])
+
     def test_receipt_original_binding(self):
         loc = g.checked_lane(*fixture(), "scoped", SOURCE)
         receipt = {"report": {"lane": "scoped"}, "ci": {"repository": g.REPO,
@@ -135,7 +240,7 @@ class S2CIGateTests(unittest.TestCase):
             "group: v1-n2-${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == '1' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}-${{ matrix.mode }}",
             "      cancel-in-progress: false",
         ])
-        modes = source.split("mode: [", 1)[1].split("]", 1)[0].split(", ")
+        modes = json.loads(re.search(r"mode: .*?\|\| '(\[.*?\])'", source)[1])
         self.assertEqual(len(modes), 29)
         self.assertEqual(len(set(modes)), 29)
         self.assertIn("Require the exact protected v1 HEAD for a controlled RC producer", source)
@@ -145,17 +250,16 @@ class S2CIGateTests(unittest.TestCase):
         root = Path(".github/workflows")
         names = (g.N2, g.S25, "v1-s2-native.yml")
         sources = [(root / name).read_text() for name in names]
-        paths = []
-        for src in sources:
-            selected = set()
-            for line in src.split("    paths:\n", 1)[1].splitlines():
-                if not line.startswith("      - "):
-                    break
-                selected.add(line.strip().removeprefix("- ").strip("'"))
-            paths.append(selected)
+        for producer in sources[:2]:
+            self.assertIn("workflow_call:", producer)
+            self.assertNotIn("  pull_request:", producer)
+        selected = set()
+        for line in sources[2].split("    paths:\n", 1)[1].splitlines():
+            if not line.startswith("      - "):
+                break
+            selected.add(line.strip().removeprefix("- ").strip("'"))
+        paths = [selected]
         self.assertTrue(paths[0])
-        self.assertEqual(paths[0], paths[1])
-        self.assertEqual(paths[0], paths[2])
         self.assertTrue({"scripts/**", "internal/**", "cmd/**", "install.sh",
                          "uninstall.sh", "VERSION", "Makefile", "go.mod", "go.sum"} <= paths[0])
         self.assertFalse(any(p.startswith("docs/") or p == "**" for p in paths[0]))
@@ -228,7 +332,7 @@ class ReleaseCIGateTests(unittest.TestCase):
     def test_full_n2_required_including_unmapped_gates(self):
         run, _, _ = release_run()
         import re
-        modes = re.search(r"^        mode: \[(.+)\]$", Path(".github/workflows/v1-n2-installed-lifecycle.yml").read_text(), re.M)[1].split(", ")
+        modes = json.loads(re.search(r"mode: .*?\|\| '(\[.*?\])'", Path(".github/workflows/v1-n2-installed-lifecycle.yml").read_text())[1])
         rows = [{"id": i+100, "name": "installed-lifecycle ("+lane+")", "run_id": 10,
                  "status": "completed", "conclusion": "success",
                  "steps": [success_step(name) for name in (

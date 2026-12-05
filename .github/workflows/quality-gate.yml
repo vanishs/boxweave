@@ -4,24 +4,36 @@ on:
   push:
     branches:
       - v1
-      - "feat/v1-*"
+      # Retain the original S1 feature evidence route; ordinary feature
+      # development uses PR checks or explicit manual source/distribution.
+      - feat/v1-s1-foundation-20261108
   pull_request:
     branches:
       - v1
   workflow_dispatch:
+    inputs:
+      distribution:
+        description: Also run independent read-only two-architecture distribution checks
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
-concurrency:
-  group: v1-quality-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   quality-gate:
     name: quality-gate
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    # Coalesce the source check without cancelling read-only candidate work.
+    concurrency:
+      group: v1-quality-${{ github.workflow }}-${{ github.ref }}
+      cancel-in-progress: true
+    outputs:
+      full: ${{ steps.scope.outputs.full }}
     steps:
       - name: Checkout entire history for changed-file whitespace validation
         uses: actions/checkout@v4
@@ -53,11 +65,24 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Check whole repository formatting (gofmt, UTF-8, LF, Markdown, YAML, JSON)
-        run: python3 scripts/check_format.py
-      - name: Parse tracked YAML and refuse duplicate keys
+      - name: Plan static checks and verify eligible original evidence
+        id: static_plan
         if: steps.scope.outputs.full == 'true'
-        run: go run scripts/check_yaml.go
+        # Optional read optimization; unset outputs execute all checks.
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          EXACT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci_source_evidence.py prepare --source "$EXACT_HEAD" --directory "$RUNNER_TEMP/static-source-evidence"
+      - name: Check whole repository formatting (gofmt, UTF-8, LF, Markdown, YAML, JSON)
+        id: static_format
+        if: (steps.static_plan.outcome != 'success' || steps.static_plan.outputs.format_reused != 'true')
+        run: make ci-format
+      - name: Parse tracked YAML and refuse duplicate keys
+        id: static_yaml
+        if: steps.scope.outputs.full == 'true' && (steps.static_plan.outcome != 'success' || steps.static_plan.outputs.yaml_reused != 'true')
+        run: make ci-yaml
       - name: Reject newly introduced trailing whitespace
         shell: bash
         run: |
@@ -65,49 +90,88 @@ jobs:
           base="$(git merge-base HEAD origin/v1)"
           git diff --check "$base" HEAD
       - name: Check tracked shell script syntax
-        if: steps.scope.outputs.full == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          while IFS= read -r path; do
-            sh -n "$path"
-          done < <(git ls-files '*.sh' '.githooks/pre-*')
+        id: static_shell
+        if: steps.scope.outputs.full == 'true' && (steps.static_plan.outcome != 'success' || steps.static_plan.outputs.shell_reused != 'true')
+        run: make ci-shell
       - name: Complete offline Python regression (clean runner)
         if: steps.scope.outputs.full == 'true'
-        run: |
-          python3 -m unittest discover -s scripts -p 'test_*.py' -q
-          python3 scripts/pr188_h3a_oauth.py
+        run: make ci-python
       - name: Bounded 1024 SQLite and native model acceptance (not physical scale)
         if: steps.scope.outputs.full == 'true'
-        env:
-          BOXWEAVE_N4_PERF_FIXTURE: n4-1024-local-only
-        run: |
-          go test -count=1 -v ./internal/state -run '^TestN4ProjectCapacityAndNetworkAudit1024LocalBudget$'
-          go test -count=1 -v ./internal/native -run '^Test(N3NativeProject1024ObjectsAnd1025FailureNoPartial|N3NativeSnapshotFullNetworkLeaseRaceIsFailClosed)$'
+        run: make ci-model
       - name: Ensure precise Go module formatting and verified checksums
         if: steps.scope.outputs.full == 'true'
-        run: |
-          go mod verify
-          go mod tidy -diff
+        run: make ci-module
       - name: Static Go vet
-        if: steps.scope.outputs.full == 'true'
-        run: go vet ./...
+        id: static_vet
+        if: steps.scope.outputs.full == 'true' && (steps.static_plan.outcome != 'success' || steps.static_plan.outputs.vet_reused != 'true')
+        run: make ci-vet
       - name: Full Go race regression tests
         if: steps.scope.outputs.full == 'true'
-        env:
-          CGO_ENABLED: "1"
-        run: |
-          go test -race -count=1 ./...
-          go test -tags=s1lab -count=1 ./internal/install
+        run: make ci-race
       - name: Verify Go source builds
         if: steps.scope.outputs.full == 'true'
+        run: make ci-build
+
+      - name: Record executed static source checks
+        id: static_record
+        if: steps.scope.outputs.full == 'true'
+        continue-on-error: true
         env:
-          CGO_ENABLED: "1"
-        run: go build ./...
+          EXACT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          EXECUTED_FORMAT: ${{ steps.static_format.outcome }}
+          EXECUTED_YAML: ${{ steps.static_yaml.outcome }}
+          EXECUTED_SHELL: ${{ steps.static_shell.outcome }}
+          EXECUTED_VET: ${{ steps.static_vet.outcome }}
+        run: python3 scripts/ci_source_evidence.py record --source "$EXACT_HEAD" --directory "$RUNNER_TEMP/static-source-evidence"
+      - name: Retain static source evidence
+        if: steps.static_record.outcome == 'success' && steps.static_record.outputs.ready == 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: static-source-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/static-source-evidence/static-source.json
+          retention-days: 7
+          if-no-files-found: error
 
       - name: Documentation-only fast-path verdict
         if: steps.scope.outputs.full == 'false'
         run: echo "CI_DOCS_ONLY_FAST_PATH=PASS (format, whitespace and classifier tests)"
+
+  # Same-run dependencies, not cross-workflow polling or historical reuse.
+  # The original standalone RC and manual S1 routes keep their own checks.
+  source-s1:
+    needs: quality-gate
+    if: (github.event_name == 'pull_request' && needs.quality-gate.outputs.full == 'true') || (github.event_name == 'push' && github.ref == 'refs/heads/feat/v1-s1-foundation-20261108')
+    uses: ./.github/workflows/v1-s1-check.yml
+    with:
+      common-source-verified: ${{ needs.quality-gate.outputs.full == 'true' }}
+
+  # Speculative, read-only architecture builds run concurrently with the
+  # canonical source gate. Their outputs alone cannot publish a manifest.
+  distribution-build:
+    if: github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.distribution == true && !startsWith(github.ref, 'refs/heads/release/'))
+    permissions:
+      contents: read
+      # GitHub validates permissions of every nested job, even skipped RC gates.
+      actions: read
+    uses: ./.github/workflows/v1-release.yml
+    with:
+      phase: build
+
+  distribution:
+    needs: [quality-gate, distribution-build]
+    if: github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.distribution == true && !startsWith(github.ref, 'refs/heads/release/'))
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/v1-release.yml
+    with:
+      phase: finalize
+      prebuilt-full: ${{ needs.distribution-build.outputs.full }}
+      prebuilt-ready: ${{ needs.distribution-build.outputs.ready == 'true' }}
+      quality-full: ${{ needs.quality-gate.outputs.full }}
+      common-source-verified: ${{ needs.quality-gate.outputs.full == 'true' }}
 
 # Required check name: "quality-gate" (this job).
 # To actually block merges configure a GitHub ruleset on v1, requiring this

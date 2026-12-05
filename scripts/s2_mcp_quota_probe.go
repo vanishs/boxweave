@@ -115,6 +115,11 @@ func main() {
 		name = "bw-s2-quota-native-110h"
 		keyPrefix = "native-s2-direct-scoped-quota-"
 	}
+	if os.Getenv("BW_S2_MCP_QUOTA_GC_MCP_FIXTURE") == "1" {
+		check(!direct && url == "http://127.0.0.1:18650/mcp" &&
+			(os.Args[1] == "create" || os.Args[1] == "cleanup"), "separate installed GC MCP fixture lifecycle only")
+		keyPrefix = "native-s2-gc-mcp-fixture-"
+	}
 	switch os.Args[1] {
 	case "create":
 		create := call(ctx, s, "box_create", map[string]any{

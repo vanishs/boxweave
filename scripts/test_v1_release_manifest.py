@@ -149,28 +149,32 @@ class ReleaseTests(unittest.TestCase):
         self.assertNotEqual(denied.returncode, 0)
         self.assertIn("exact --scoped-fresh-review-sha256", denied.stderr)
 
-    def test_rc_publishing_requires_explicit_one_shot_branch(self):
+    def test_old_rc_workflow_retains_readonly_native_evidence(self):
         workflow = (ROOT / ".github/workflows/v1-release.yml").read_text()
         self.assertIn('"release/v1.*-rc.*"', workflow)
         self.assertIn("refs/heads/release/v1.", workflow)
-        self.assertNotIn("workflow_dispatch", workflow)
+        # The direct controlled RC trigger stays push-only. An explicit
+        # manual non-release distribution call originates in quality-gate.
+        trigger=workflow.split("\non:\n",1)[1].split("\npermissions:",1)[0]
+        self.assertNotIn("workflow_dispatch:", trigger)
+        self.assertIn("workflow_call:", trigger)
+        self.assertIn("github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/v1.')",workflow)
         self.assertIn("v1-prerelease-native-S2-isolated-runner", workflow)
         self.assertIn("v1-prerelease-nested-S2.5-isolated-runner", workflow)
-        self.assertIn("needs: [source, linux, native-s2-gate, native-s25-gate, candidate]", workflow)
+        self.assertNotIn("\n  publish:\n",workflow)
+        self.assertNotIn("contents: write",workflow)
+        self.assertNotIn("gh release create",workflow)
         s2 = workflow.split("\n  native-s2-gate:\n", 1)[1].split("\n  native-s25-gate:\n", 1)[0]
         s25 = workflow.split("\n  native-s25-gate:\n", 1)[1].split("\n  candidate:\n", 1)[0]
         self.assertNotIn("sh scripts/accept_s2_native.sh", s2)
         self.assertIn("needs: [native-s25-gate, candidate]", s2)
         self.assertIn("actions: read", s2)
-        self.assertIn("name: v1-release-candidate-manifest", s2)
+        self.assertIn("scripts/release_artifact_fetch.py", s2)
+        self.assertIn("original_artifact_id", s2)
         self.assertIn("sha256sum -c SHA256SUMS", s2)
         self.assertIn("python3 scripts/pr191_s2_ci_gate.py --release release-assets", s2)
         self.assertIn("P2_R4_SCOPED_RELEASE_S2_EXACT_CI_CROSSWALK=PASS", s2)
         self.assertIn("native_manifest_sha256: ", s2)
-        publish = workflow.split("\n  publish:\n", 1)[1]
-        self.assertIn("needs.native-s2-gate.outputs.native_manifest_sha256", publish)
-        self.assertLess(publish.index('= "$EXPECTED_NATIVE_MANIFEST_SHA256"'),
-                        publish.index('gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$INPUT_TAG"'))
         n2 = (ROOT / ".github/workflows/v1-n2-installed-lifecycle.yml").read_text()
         self.assertIn('branches: ["release/v1.*-rc.*"]', n2)
         self.assertIn("python3 scripts/pr191_s2_ci_gate.py --release-version", n2)

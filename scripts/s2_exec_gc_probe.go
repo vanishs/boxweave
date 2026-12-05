@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -59,7 +60,7 @@ func main() {
 	mode := os.Args[1]
 	require(mode == "create" || mode == "create-loss" || mode == "age" || mode == "sweep" ||
 		mode == "check" || mode == "loss-check" || mode == "lossy-sweep" ||
-		mode == "release-test-fixture", "unknown mode")
+		mode == "release-test-fixture" || mode == "create-loss-mcp" || mode == "mcp-release", "unknown mode")
 	db, token := os.Getenv("BW_S2_GC_DB"), os.Getenv("BW_S2_GC_TOKEN")
 	project, uuid := os.Getenv("BW_S2_GC_PROJECT"), os.Getenv("BW_S2_GC_UUID")
 	opID, nativeID := os.Getenv("BW_S2_GC_OPERATION"), os.Getenv("BW_S2_GC_NATIVE")
@@ -91,12 +92,13 @@ func main() {
 				socket == filepath.Join(filepath.Dir(filepath.Dir(db)), "ledger", "gc-delete-proxy.sock")),
 			"exact CI-only DB, Project, UUID and restricted socket required")
 	}
-	if mode != "create" {
+	require(installed || (mode != "create-loss-mcp" && mode != "mcp-release"), "installed GC MCP witness only")
+	if mode != "create" && mode != "create-loss-mcp" {
 		require(len(opID) == 32 && len(nativeID) == 36, "original immutable receipt required")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	if mode == "create" || mode == "create-loss" || mode == "check" || mode == "loss-check" {
+	if mode == "create" || mode == "create-loss" || mode == "create-loss-mcp" || mode == "check" || mode == "loss-check" || mode == "mcp-release" {
 		c := mcp.NewClient(&mcp.Implementation{Name: "s2-seven-day-retention-test", Version: "1"}, nil)
 		session, err := c.Connect(ctx, &mcp.StreamableClientTransport{
 			Endpoint:             endpoint,
@@ -105,10 +107,12 @@ func main() {
 		}, nil)
 		require(err == nil, "official authenticated SDK connection unavailable")
 		defer session.Close()
-		if mode == "create" || mode == "create-loss" {
+		if mode == "create" || mode == "create-loss" || mode == "create-loss-mcp" {
 			key := "native-s2-gc-native-both-streams-once-001"
 			if mode == "create-loss" {
 				key = "native-s2-gc-native-lost-delete-ack-001"
+			} else if mode == "create-loss-mcp" {
+				key = "native-s2-gc-mcp-reviewed-release-001"
 			}
 			arg := map[string]any{"box_id": uuid,
 				"argv":            []string{"/bin/sh", "-c", "printf retained-out; printf retained-err >&2"},
@@ -147,6 +151,43 @@ func main() {
 		op := receipt(sdkCall(ctx, session, "operation_get", map[string]any{"operation_id": opID}))
 		require(attr(op, "state") == "SUCCEEDED" && attr(op, "native_operation_id") == nativeID,
 			"original receipt changed after native GC")
+		if mode == "mcp-release" {
+			plan := sdkCall(ctx, session, "operation_recover", map[string]any{
+				"operation_id": opID, "mode": "gc_release_plan", "stream": "stdout"})
+			review, _ := plan["gc_release"].(map[string]any)
+			require(review != nil && attr(review, "operation_id") == opID &&
+				attr(review, "box_id") == uuid && attr(review, "stream") == "stdout" &&
+				attr(review, "state") == "REVIEW_READY" &&
+				attr(review, "native_observation") == "NATIVE_MISSING" &&
+				review["native_retried"] == false && review["expiry_inferred"] == false,
+				"exact authenticated GC review unavailable")
+			sha := attr(review, "review_sha256")
+			require(regexp.MustCompile("^[0-9a-f]{64}$").MatchString(sha), "invalid reviewed digest")
+			fmt.Println("S2_GC_INSTALLED_MCP_EXACT_REVIEW=PASS")
+			applied := sdkCall(ctx, session, "operation_recover", map[string]any{
+				"operation_id": opID, "mode": "gc_release_apply", "stream": "stdout",
+				"review_sha256": sha, "idempotency_key": "native-s2-gc-mcp-reviewed-apply-001"})
+			recovery, _ := applied["recovery"].(map[string]any)
+			diagnosis, _ := applied["diagnosis"].(map[string]any)
+			require(recovery != nil && diagnosis != nil && attr(recovery, "original_operation_id") == opID &&
+				attr(recovery, "disposition") == "GC_RELEASED" &&
+				attr(diagnosis, "claim_protection") == "GC_REVIEWED_RELEASED" &&
+				attr(diagnosis, "native_observation") == "NATIVE_MISSING" &&
+				applied["native_retried"] == false, "reviewed release not verified")
+			attempt := receipt(recovery)
+			rid := attr(attempt, "operation_id")
+			require(regexp.MustCompile("^[0-9a-f]{32}$").MatchString(rid) &&
+				rid != opID && attr(attempt, "state") == "SUCCEEDED", "missing separate recovery receipt")
+			final := receipt(sdkCall(ctx, session, "operation_get", map[string]any{"operation_id": rid}))
+			original := receipt(sdkCall(ctx, session, "operation_get", map[string]any{"operation_id": opID}))
+			require(attr(final, "operation_id") == rid && attr(final, "state") == "SUCCEEDED" &&
+				attr(final, "native_operation_id") == "" &&
+				attr(original, "state") == "SUCCEEDED" && attr(original, "native_operation_id") == nativeID,
+				"original or recovery receipt changed")
+			fmt.Println("S2_GC_INSTALLED_MCP_RECOVERY_ID=" + rid)
+			fmt.Println("S2_GC_INSTALLED_MCP_REVIEWED_RELEASE_NO_NATIVE_RETRY=PASS")
+			return
+		}
 		if mode == "loss-check" {
 			stdout := sdkCall(ctx, session, "operation_output_get", map[string]any{
 				"operation_id": opID, "stream": "stdout", "limit": 128})

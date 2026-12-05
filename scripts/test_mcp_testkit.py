@@ -168,6 +168,27 @@ class LoopbackSuite(unittest.TestCase):
                 c.call("unannotated")
         self.assertEqual(MockMCPHandler.unsafe_calls, 0)
 
+    def test_mixed_recovery_review_read_only(self):
+        with self.client() as c:
+            c.all_tools()
+            # Test actual call admission with the real mixed-tool annotation.
+            c._tools["operation_recover"] = {"annotations": {"readOnlyHint": False}}
+            original = c._request
+            requests = []
+            def request(method, params):
+                requests.append((method, params))
+                return {"structuredContent": {"reviewed": True}, "content": []}
+            c._request = request
+            try:
+                for mode in ("inspect", "gc_release_plan", "project_repair_plan", "discard_create_plan"):
+                    self.assertTrue(c.call("operation_recover", {"mode": mode}).structured["reviewed"])
+                for mode in ("reconcile", "gc_release_apply", "project_repair_apply", "discard_create_apply", "unknown", None):
+                    with self.assertRaises(MCPUnsafeMutation):
+                        c.call("operation_recover", {"mode": mode})
+                self.assertEqual(len(requests), 4)
+            finally:
+                c._request = original
+
     def test_network_mutations_refused_even_if_misannotated(self):
         with self.client() as c:
             for name in ("port_forward_create", "port_forward_delete"):

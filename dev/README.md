@@ -4,36 +4,15 @@ This is an optional CLI reference for the development harness, not an entry requ
 
 ## Universal entry
 
-BDH is optional project-side engineering support, not an Agent runtime or a
-second task manager. Follow [AGENTS.md](../AGENTS.md) and applicable product
-contracts; use the [asset index](INDEX.md) only when useful. Ordinary work
-can inspect source, edit, run the applicable checks and report directly in
-Git/PR. No mandatory CLI startup, work envelope, learning review or Evolve
-step. Owner-specified technical-first work may proceed without invoking BDH or reading its assets; defer optional process review until the requested technical work has concluded or a concrete blocker is recorded. BDH recommendations and historical plans cannot reorder that work. Use original receipts for interrupted effects; never replay UNKNOWN.
+Use the current [repository guidance](../AGENTS.md) and relevant source. Direct Git, tests and supported Box commands are sufficient. The toolbox is optional; it offers shortcuts, not a task controller or additional gate.
 
 ### Nested development is a normal workflow
 
-The primary BoxWeave-on-BoxWeave workflow uses an authorized owned Box as an independent candidate host. Building, installing, configuring its own Incus and MCP, and testing L1/L2 with independent authentication are routine engineering activities. An explicitly authorized authenticated remote test endpoint, including a temporary Quick Tunnel, does not require another BDH workflow or duplicate project approval. Keep parent-host authority and client/platform requirements separate. BDH may help diagnose observed problems, but must not classify an authorized nested deployment as exceptional solely because it is nested or uses remote MCP.
-
-Do not promote incident-specific observations, failed tool calls, optional helper checks or historical learning into new universal requirements. Propose a narrowly scoped rule only with concrete evidence, expected benefit, an ordinary-development impact review and separate owner approval, as described in AGENTS.md. Prefer optional troubleshooting or fixes to the underlying issue; preserve original evidence and applicable protections.
+Start with [Develop BoxWeave](../docs/development/README.md) for source, environment and candidate setup. Use the [development autonomy](../AGENTS.md#development-autonomy) and [layer-relative nesting](../docs/design/NESTING.md) guidance. No separate harness approval is needed for ordinary authorized lab work.
 
 ### Separate current work from historical learning
 
-`start` and `work plan` omit historical learning unless an inbox is explicitly
-supplied. NOT_REQUESTED is not proof that the archive is empty. Historical
-findings and candidates are evidence, not assignments or product gates.
-Review BDH improvements only within explicitly authorized scope. Prefer small
-changes grounded in observed friction. Optional helpers, delivery formats and
-missing auxiliary records are not product prerequisites. Preserve useful
-results; diagnose actual failures within their scope.
-
-Caught local CLI failures keep their existing ERROR status and exit code 2,
-with an additional LOCAL_BDH scope and typed error_kind (validation,
-permission, missing/existing file, encoding or I/O). Diagnose the actual
-local problem; this is not a remote admission or platform refusal verdict.
-Use original tool errors and receipts for remote failures, and do not replay
-uncertain effects or bypass platform refusals. Continue independent authorized
-work; only dependent work needs the corresponding blocker resolved.
+Learning histories and structured work protocols are optional historical assets. Use them only when useful or requested; they do not require starting a new improvement task. Ordinary local failures are diagnostic facts, not new product constraints.
 
 ## Material feedback protocol (v0.6 candidate)
 
@@ -50,8 +29,8 @@ Run directly from the source tree; no installation or compilation.
 ```sh
 python3 dev/bwdev --help
 python3 dev/bwdev --json doctor
-python3 dev/bwdev --json context --path internal/install
-python3 dev/bwdev --json context --query "CI failure"
+python3 dev/bwdev --json context --path internal/install --limit 3
+python3 dev/bwdev --json context --query "CI failure" --limit 3
 ```
 
 Use `doctor --require go --require base` when a task needs the Go toolchain
@@ -62,7 +41,21 @@ through an authorized remote branch or PR. The commands do not claim native
 readiness, automatically resume work, or replace existing gates.
 
 Run focused tests with `python3 dev/harness/check_runner.py 'test_bwdev*.py'` (or make test-bwdev).
-Full applicable tests and CI remain mandatory.
+Run the applicable checks at the relevant integration/acceptance boundary; ordinary local iterations can use focused tests.
+
+## Documentation audit
+
+Use the optional, offline Python helper only when it helps review a documentation change. No installation, token, network request or new CI/hook gate is needed.
+
+```sh
+python3 dev/doc_audit.py
+python3 dev/doc_audit.py docs/design/MCP_TOOLS.md README.md
+python3 dev/doc_audit.py --include-history --json
+```
+
+Default scope is tracked current Markdown (historical archive, deprecated material and exact-path historical records are excluded). Explicit files/directories narrow the report; duplicate prose is compared against current documents. Use `--include-history` to include archive links in a broad review. Historical material is checked for links only, not current-fact drift. Untracked files are not silently included.
+
+The helper reports likely broken relative links/heading anchors, exact repeated substantial prose, and narrow explicit current-fact mismatches against the MCP discovery-test inventory, state schema source and published selector. It is a heuristic, not a semantic reviewer, full Markdown renderer or installed-version check. It skips fenced examples and external URLs; historical mentions and intentional repetition may be valid. Review findings instead of rewriting facts automatically. Exit 0 means the audit completed (even with findings); exit 2 means invocation or input failure. Existing format/CI checks are unchanged.
 
 ## Task history (v0.2)
 
@@ -74,15 +67,14 @@ python3 dev/bwdev --json task next /tmp/my-task-history
 python3 dev/bwdev --json task transition /tmp/my-task-history inspect --expect 1 --to WORKING --note 'Read the original evidence'
 ```
 
-On a phase change reconcile and activate the whole new exit ledger with a
-distinct work_ref, retaining unresolved earlier obligations. Pass
+For the optional revisioned task protocol, a new phase can have a distinct work_ref; retain unresolved original effects. Pass
 `--expect-work-ref ACTIVE_REF` to task next/status/transition/replan and
 workflow status/resume/finish (the flag is optional for existing callers).
 The expected identity comes from current scope, not the selected history.
 A mismatch refuses projection or mutation; this is not a stop hook.
 
 For multi-slice phases, reuse the projection returned by task transitions
-or run `task next` at each material checkpoint and before ending. The additive `continuation` projection lists WORKING
+or run `task next` when a useful status projection is needed. The additive `continuation` projection lists WORKING
 and ready PENDING actions, blockers and waiting dependencies:
 CONTINUE, REVIEW_BLOCKERS, or REVIEW_EXIT. A successful read is not
 permission to stop. See [phase-wide continuation](skills/task-resume/SKILL.md#phase-wide-continuation-candidate).
@@ -98,6 +90,10 @@ python3 dev/bwdev --json verify inspect /tmp/my-check-evidence
 ```
 
 Plan uses actual merge-base, committed, staged, unstaged and untracked paths. A missing base means conservative full scope. Only explicit registered source checks run; no native mutations or CI calls. Local PASS on a dirty tree remains UNBOUND. Inspect compares the observed clean HEAD, not evidence authenticity. Use the normal CI and installed/native contract for acceptance. The output digest is recorded; v0.5 can retain a private local diagnostic log with --retain-log. Never publish raw logs blindly.
+
+## CI/CD iteration and diagnosis
+
+The [CI/CD developer tools](../docs/development/CI_DEVELOPER_TOOLS.md) guide contains direct, optional commands for canonical Make check groups, conservative source planning, native lane/build inputs, exact original run/job/attempt reporting, and sanitized API metrics. The commands work from an ordinary checkout or an owned Box; they do not manufacture hosted acceptance. For a historical run use the exact source and run ID, not the latest PR head.
 
 ## Learning toolbox (v0.4)
 
@@ -226,7 +222,7 @@ The experimental client-side JS template and its Node test wrapper were
 retired by explicit owner decision. Python remains the BDH script system.
 Historical transfer measurements and both REOPEN decisions remain evidence,
 not current client guidance or established utility. See the
-[historical V4c report](../docs/development/BDH_V07_V4C_IMPLEMENTATION.md)
+[historical V4c report](../docs/history/development/BDH_V07_V4C_IMPLEMENTATION.md)
 and [original template at the pre-retirement commit](https://github.com/vanishs/boxweave/blob/ecc2b42a3c6356859e9eab76a3196cf7ac3b67c7/dev/examples/TRANSFER_REMOTE_STEP.js).
 
 ## Integrated workflow (v0.5)
@@ -258,7 +254,7 @@ its consistency and closure requirements. Use --export for an optional
 private local JSON handoff. None of these summaries establishes product
 acceptance or grants merge permission.
 
-See [v0.5 usage and contracts](../docs/development/BWDEV_DESIGN.md#v05-integrated-workflow).
+Use the current commands above or CLI help for the installed checkout.
 The [environment profiles](profiles.json) are optional observations for a selected workflow, not installers or universal functional-acceptance gates. Differing environment observations should guide diagnosis of an actual failure, not invalidate a passing test of the same supported behavior. Apply [AGENTS.md](../AGENTS.md) to authority and actual product preconditions. Use [Eval cases](evals/README.md) when changing the harness.
 
 ## Start, continue, finish

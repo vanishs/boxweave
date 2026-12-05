@@ -15,7 +15,7 @@
 - Safe network policy: private Box-to-Box deny by default, one directional `box_peer_set` between exact owned Box identities for inter-Box testing, verified native IPv4/enabled IPv6 enforcement. Internet outbound by default with per-Box deny switch. Fail closed if isolation cannot be proven.
 - **Keep** only native Incus `port_forward_list/create/delete` for TCP/UDP exposure of exact owned Box UUID + guest port, checking bind collisions and external exposure. No managed domain/website proxy.
 - Reuse existing compatible Incus daemon where possible; manage approved dependency version installation/upgrades from an explicit **host-local** operator action. Separately approve disruptive upgrades of shared Incus; no foreign project/resource adoption. Never auto-reboot host.
-- Same functional contract for L0/L1/L2 nesting when native capabilities permit; no parent-to-child controller orchestration, shared tokens or cross-layer automatic routing. Controlled RC publication and independently signed stable release have distinct exact-source gates and owner authorization; live host changes remain explicit.
+- Same functional contract at any supported [nesting depth](../design/NESTING.md); no parent-to-child controller orchestration, shared tokens or cross-layer automatic routing. Controlled RC publication and independently signed stable release have distinct exact-source gates and owner authorization; host-local maintenance refers to the selected controller's own host; apply actual review and authority requirements.
 - Full negative/ownership and real create/edit/build/fix/retest acceptance; keep Finder/Fixer/Verifier tools in repository/CI/test Boxes, not production runtime.
 
 ## Permanently outside the product unless separately reapproved

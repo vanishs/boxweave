@@ -1,26 +1,27 @@
 # Current source and release status
 
-Verified on 2026-12-02 UTC. Publication, source integration, installed version and native acceptance are separate observations.
+Status review: 2026-12-04 Pacific, protected source [f45a0c307](https://github.com/vanishs/boxweave/commit/f45a0c30728ca175afd87c029a356112efd0b462) (#232 merge). Recheck the actual current head and selector for a new task. Publication, source, installed version and native acceptance are distinct.
 
-| Identity | Verified observation |
+| Identity | Observation |
 | --- | --- |
-| Stable v1 | Not published; [stable selector](../V1_PUBLISHED_RELEASE) is UNPUBLISHED. |
-| Published prerelease | [v1.0.0-rc.19](https://github.com/vanishs/boxweave/releases/tag/v1.0.0-rc.19), published 2026-12-02 at 10:01 UTC. |
-| RC19 tag and reviewed v1 baseline | [45183c2](https://github.com/vanishs/boxweave/commit/45183c28059a03d56deb575d609e0411cc79826e), Schema 8 and 37 public MCP Tools. |
-| Release assets | Linux amd64/arm64 binaries, install.sh, uninstall.sh, release.json and SHA256SUMS; GitHub metadata lists six assets and their digests. Asset bytes were not independently downloaded or verified for this documentation update. |
-| Installed host | Query the actual build with host_status or local build-info; no host installation or native acceptance is inferred from publication. |
+| Stable distribution | [Verified public release and assets](../CURRENT_STABLE_RELEASE.md) |
+| Default installation selector | [V1_PUBLISHED_RELEASE](../V1_PUBLISHED_RELEASE) |
+| Product | [Public MCP catalog](design/MCP_TOOLS.md), [source schema version](../internal/state/store.go); query actual installed discovery and build for a target |
+| Release writer | [Current release operations](process/RELEASE_OPERATIONS.md) |
+| Protection | [Required checks and live ruleset readback](process/QUALITY_GATES.md#server-side-v1-merge-rule) |
 
-## What changed since the old RC14 status
+The current stable record contains the verified six asset digests and original candidate identity. The latest review uses that recorded release evidence, not a new independent download or host installation. [Release operations](process/RELEASE_OPERATIONS.md) and [closeout](process/RELEASE_CLOSEOUT.md) describe the current route.
 
-- [PR #203](https://github.com/vanishs/boxweave/pull/203): compatible existing Incus environments and reviewed forward-only upgrade baseline; no version rollback or historical-schema migration.
-- [PR #204](https://github.com/vanishs/boxweave/pull/204): owned images, clones, snapshots, backups/import, independent volumes and log/metrics capabilities.
-- [PR #208](https://github.com/vanishs/boxweave/pull/208): capability composition across the 37-tool surface, with expanded lifecycle, observations, transfers and continuity. See [delivery evidence](development/MCP_CAPABILITY_COMPOSITION_C11.md).
-- [PR #211](https://github.com/vanishs/boxweave/pull/211): reviewed Project repair, eligible UNKNOWN Create abandonment, automatic reconciliation, offline takeover and controller service protection. See [recovery acceptance](development/DOCTOR_PROJECT_REPAIR_UNKNOWN_DISCARD.md).
+## Relevant delivered changes
+
+- [#203](https://github.com/vanishs/boxweave/pull/203): compatible existing Incus environments, reviewed forward-only upgrades; no version rollback or historical-schema migration.
+- [#204](https://github.com/vanishs/boxweave/pull/204) and [#208](https://github.com/vanishs/boxweave/pull/208): owned images/clones/snapshots/backups, volumes, observations and capability composition.
+- [#211](https://github.com/vanishs/boxweave/pull/211): reviewed Project repair, eligible UNKNOWN Create abandonment, automatic reconciliation, offline takeover and service protection.
+- [#215](https://github.com/vanishs/boxweave/pull/215): portable and specialist MCP coverage evidence.
+- [#225](https://github.com/vanishs/boxweave/pull/225), [#230](https://github.com/vanishs/boxweave/pull/230) and [#232](https://github.com/vanishs/boxweave/pull/232): original release recovery and current Unified controller routes.
 
 ## Readiness and limitations
 
-RC19 is explicitly a development candidate, not a stable S5 or HOST_GO qualification. Native host compatibility, physical quota enforcement, remote client authorization and nesting must be verified in the actual environment. The PR #211 description reports passing baseline native and source gates, real L1 repair/upgrade and nested fresh install; separate installed LXC managed-file retirement evidence was not established there. Consult exact-source evidence rather than inferring every environment is certified.
+The first-stable #170 R2/R3/R4 evidence is historical; retain its exact scope and limitations. Do not restart first-stable preparation. The v1.0.2 [RC run](https://github.com/vanishs/boxweave/actions/runs/47443789818) and [Stable run](https://github.com/vanishs/boxweave/actions/runs/47447777449) are later native release evidence; consult the actual original jobs and artifacts for acceptance. Physical quota, physical/external network, arm64 installed target and target-specific host qualification remain separate. [Acceptance map](verification/ACCEPTANCE.md).
 
-The previous status snapshot, including the RC14-era failures, branch-protection observations and older release evidence, is preserved at [the pre-refresh revision](https://github.com/vanishs/boxweave/blob/45183c28059a03d56deb575d609e0411cc79826e/docs/STATUS.md). It describes its original observations, not current readiness. No current branch-protection or stable-signing verification was performed for this documentation change.
-
-Start with [quick start](getting-started/QUICK_START.md), [installation](getting-started/MANUAL_INSTALL.md), [usage](getting-started/USE_BOXWEAVE.md) or [release evidence](verification/ACCEPTANCE.md).
+Prior status observations are preserved in [the pre-refresh revision](https://github.com/vanishs/boxweave/blob/f45a0c30728ca175afd87c029a356112efd0b462/docs/STATUS.md). For ordinary development start with [contributing](../CONTRIBUTING.md); for use see [quick start](getting-started/QUICK_START.md), [installation](getting-started/MANUAL_INSTALL.md) and [usage](getting-started/USE_BOXWEAVE.md).

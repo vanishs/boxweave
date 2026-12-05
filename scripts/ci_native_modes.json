@@ -1,0 +1,162 @@
+{
+  "format": 1,
+  "release_modes": [
+    "scoped",
+    "scoped-retirement",
+    "scoped-offline-empty",
+    "scoped-offline-settled",
+    "scoped-offline-original",
+    "scoped-create-ack",
+    "scoped-delete-ack",
+    "scoped-update-ack",
+    "scoped-update-ack-receipt",
+    "scoped-create-wal-before",
+    "scoped-create-wal-after",
+    "scoped-delete-wal-before",
+    "scoped-delete-wal-after",
+    "scoped-exec-wal-before",
+    "scoped-exec-wal-after",
+    "scoped-update-ack-wal-before",
+    "scoped-update-ack-wal-after",
+    "scoped-exec-crash",
+    "scoped-sdk-compat",
+    "scoped-s2-native",
+    "scoped-exec-retention",
+    "scoped-update-transport",
+    "scoped-physical-quota",
+    "scoped-auth-races",
+    "scoped-noquota",
+    "scoped-malformed-exec",
+    "scoped-stop-ack",
+    "scoped-overlap",
+    "scoped-altpool"
+  ],
+  "pr_only_modes": [
+    "scoped-pr211-local",
+    "scoped-pr211-mcp",
+    "scoped-pr211-automatic"
+  ],
+  "mode_env": {
+    "P2_R3_OFFLINE": {
+      "default": "",
+      "modes": {
+        "scoped-offline-empty": "empty",
+        "scoped-offline-settled": "settled",
+        "scoped-offline-original": "original"
+      }
+    },
+    "PR182_SCOPED_RETIREMENT": {
+      "default": "0",
+      "modes": {
+        "scoped-retirement": "1"
+      }
+    },
+    "P1B_ACK_CUT": {
+      "default": "",
+      "modes": {
+        "scoped-create-ack": "create",
+        "scoped-delete-ack": "delete",
+        "scoped-update-ack": "update",
+        "scoped-update-ack-receipt": "update-receipt"
+      }
+    },
+    "P1B_UPDATE_ACK_WAL": {
+      "default": "",
+      "modes": {
+        "scoped-update-ack-wal-before": "before",
+        "scoped-update-ack-wal-after": "after"
+      }
+    },
+    "P1B_WAL_CUT": {
+      "default": "",
+      "modes": {
+        "scoped-create-wal-before": "create-before",
+        "scoped-create-wal-after": "create-after",
+        "scoped-delete-wal-before": "delete-before",
+        "scoped-delete-wal-after": "delete-after",
+        "scoped-exec-wal-before": "exec-before",
+        "scoped-exec-wal-after": "exec-after"
+      }
+    },
+    "P1B_S2_EXEC_CRASH": {
+      "default": "0",
+      "modes": {
+        "scoped-exec-crash": "1"
+      }
+    },
+    "P1B_S2_OVERLAP": {
+      "default": "0",
+      "modes": {
+        "scoped-overlap": "1"
+      }
+    },
+    "P1B_S2_STOP_ACK": {
+      "default": "0",
+      "modes": {
+        "scoped-stop-ack": "1"
+      }
+    },
+    "P1B_S2_MALFORMED_EXEC": {
+      "default": "0",
+      "modes": {
+        "scoped-malformed-exec": "1"
+      }
+    },
+    "P1B_S2_AUTH_RACES": {
+      "default": "0",
+      "modes": {
+        "scoped-auth-races": "1"
+      }
+    },
+    "P1B_S2_PHYSICAL_QUOTA": {
+      "default": "0",
+      "modes": {
+        "scoped-physical-quota": "1"
+      }
+    },
+    "P1B_S2_NOQUOTA": {
+      "default": "0",
+      "modes": {
+        "scoped-noquota": "1"
+      }
+    },
+    "P1B_S2_ALTPOOL": {
+      "default": "0",
+      "modes": {
+        "scoped-altpool": "1"
+      }
+    },
+    "P1B_S2_UPDATE_TRANSPORT": {
+      "default": "0",
+      "modes": {
+        "scoped-update-transport": "1"
+      }
+    },
+    "P1B_S2_RETENTION": {
+      "default": "0",
+      "modes": {
+        "scoped-exec-retention": "1"
+      }
+    },
+    "P1B_S2_NATIVE": {
+      "default": "0",
+      "modes": {
+        "scoped-s2-native": "1"
+      }
+    },
+    "P1B_S2_OLD_SDK": {
+      "default": "0",
+      "modes": {
+        "scoped-sdk-compat": "1"
+      }
+    },
+    "PR211_SUITE": {
+      "default": "",
+      "modes": {
+        "scoped-pr211-local": "local",
+        "scoped-pr211-mcp": "mcp",
+        "scoped-pr211-automatic": "automatic"
+      }
+    }
+  }
+}

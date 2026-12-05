@@ -12,6 +12,7 @@ WORKFLOWS = {
     "source": ".github/workflows/v1-s1-check.yml",
     "distribution": ".github/workflows/v1-release.yml",
     "installed": ".github/workflows/v1-n2-installed-lifecycle.yml",
+    "native-dag": ".github/workflows/v1-s2-native.yml",
 }
 SHA = re.compile(r"[0-9a-f]{40}")
 REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
@@ -101,16 +102,50 @@ def live_snapshot(repo, sha):
     return {"schema_version": 1, "repository": repo, "head_sha": sha, "runs": data["workflow_runs"]}
 
 
+def committed_workflow(root, name):
+    """Read committed routing, not a possibly dirty workflow or run name."""
+    try:
+        source = subprocess.check_output(
+            ["git", "show", "HEAD:.github/workflows/" + name],
+            cwd=root, stderr=subprocess.DEVNULL, text=True, timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return ""
+    return source
+
+
+def combined_pr_workflow(root):
+    source = committed_workflow(root, "quality-gate.yml")
+    return all("uses: ./.github/workflows/" + name in source
+               for name in ("v1-s1-check.yml", "v1-release.yml"))
+
+
 def inspect(root, repo, sha, snapshot=None, scope="full", pr=None, base_sha=None):
     identity(repo, sha)
     current = observe(root)
     if current["commit"] != sha:
         raise HarnessError("CI requested SHA differs from checkout; inspect original SHA separately")
-    required = list(WORKFLOWS) if scope == "full" else ["quality"]
+    combined = combined_pr_workflow(root)
+    dag_source = committed_workflow(root, "v1-s2-native.yml")
+    dag = ("needs: [n2-mapped, s25]" in dag_source and
+           "uses: ./.github/workflows/v1-n2-installed-lifecycle.yml" in dag_source)
+    required = (["quality"] if combined else ["quality", "source", "distribution"])
+    if scope == "full":
+        required.append("native-dag" if dag else "installed")
+    else:
+        required = ["quality"]
     data = read_json(snapshot) if snapshot else live_snapshot(repo, sha)
     result, code = evaluate(data, repo, sha, required, pr, base_sha)
     result["provenance"] = "CALLER_SNAPSHOT" if snapshot else "GH_API_READ"
+    result["job_diagnostics"] = "python3 scripts/ci_run_report.py --help"
+    result["note"] += " For full attempt/job timing, forward path conditions and historical exact-head diagnosis, use the direct job diagnostic."
     result["scope"] = scope
+    if combined:
+        result["combined_workflow"] = ["quality", "source", "distribution"]
+        result["note"] += " Current source/distribution jobs are in the quality workflow; run status is not a per-job verdict. Inspect the actual jobs, including skipped jobs, for their scope."
+    if dag:
+        result["native_dag"] = ["n2-mapped", "n2-independent", "s25", "s2-native-blackbox"]
+        result["note"] += " Native lanes and crosswalk now share the native DAG run; inspect actual job conclusions."
     return result, code
 
 

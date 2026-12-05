@@ -1,0 +1,92 @@
+name: v1 production App preflight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require protected production v1 and disabled writer stages
+        env:
+          RELEASE_ROUTE: ${{ vars.BOXWEAVE_RELEASE_ROUTE }}
+          PREPARATION: ${{ vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED }}
+          PUBLICATION: ${{ vars.BOXWEAVE_RELEASE_PUBLICATION_ENABLED }}
+          CLOSEOUT: ${{ vars.BOXWEAVE_RELEASE_CLOSEOUT_ENABLED }}
+        run: |
+          set -eu
+          test "$GITHUB_REPOSITORY" = vanishs/boxweave
+          test "$GITHUB_REF" = refs/heads/v1
+          test "$GITHUB_REF_PROTECTED" = true
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          case "$RELEASE_ROUTE" in
+            ""|paused) ;;
+            *) exit 1 ;;
+          esac
+          test "$PREPARATION" = false
+          test "$PUBLICATION" = false
+          test "$CLOSEOUT" = false
+
+  preparation-closeout:
+    needs: guard
+    strategy:
+      fail-fast: false
+      matrix:
+        stage: [preparation, closeout]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: boxweave-release-${{ matrix.stage }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Mint token with the real stage permissions
+        id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.BOXWEAVE_RELEASE_APP_ID }}
+          private-key: ${{ secrets.BOXWEAVE_RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-checks: read
+      - name: Verify repository scope and existing journal blob
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          PREFLIGHT_STAGE: ${{ matrix.stage }}
+          BOXWEAVE_RELEASE_ROUTE: ${{ vars.BOXWEAVE_RELEASE_ROUTE }}
+          BOXWEAVE_RELEASE_PREPARATION_ENABLED: ${{ vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED }}
+          BOXWEAVE_RELEASE_PUBLICATION_ENABLED: ${{ vars.BOXWEAVE_RELEASE_PUBLICATION_ENABLED }}
+          BOXWEAVE_RELEASE_CLOSEOUT_ENABLED: ${{ vars.BOXWEAVE_RELEASE_CLOSEOUT_ENABLED }}
+        run: python3 scripts/release_production_preflight.py
+
+  publication:
+    needs: guard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: boxweave-release-publication
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Mint token with the real stage permissions
+        id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.BOXWEAVE_RELEASE_APP_ID }}
+          private-key: ${{ secrets.BOXWEAVE_RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+      - name: Verify repository scope and existing journal blob
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          PREFLIGHT_STAGE: publication
+          BOXWEAVE_RELEASE_ROUTE: ${{ vars.BOXWEAVE_RELEASE_ROUTE }}
+          BOXWEAVE_RELEASE_PREPARATION_ENABLED: ${{ vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED }}
+          BOXWEAVE_RELEASE_PUBLICATION_ENABLED: ${{ vars.BOXWEAVE_RELEASE_PUBLICATION_ENABLED }}
+          BOXWEAVE_RELEASE_CLOSEOUT_ENABLED: ${{ vars.BOXWEAVE_RELEASE_CLOSEOUT_ENABLED }}
+        run: python3 scripts/release_production_preflight.py
