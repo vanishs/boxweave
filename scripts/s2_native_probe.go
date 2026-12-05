@@ -2078,8 +2078,11 @@ func verifyArchiveWorkflows() {
 	defer s.Close()
 	mutate := func(tool, key string, args map[string]any, sync bool) map[string]any {
 		args["idempotency_key"] = "pr204-p4-mcp-" + key
+		started := time.Now()
 		first := call(ctx, s, tool, args)
+		admitted := time.Now()
 		final := wait(ctx, s, id(first))
+		terminal := time.Now()
 		if sync {
 			check(field(final, "native_operation_id") == "", "P4 sync fabricated native receipt")
 		} else {
@@ -2088,6 +2091,7 @@ func verifyArchiveWorkflows() {
 		replay := call(ctx, s, tool, args)
 		check(id(replay) == id(first) && replay["duplicate"] == true, "P4 replay mismatch")
 		fmt.Println("PR204_P4_MCP_ORIGINAL", tool, key, id(first), field(final, "native_operation_id"))
+		fmt.Printf("PR216_P5_MCP_STAGE key=%s admission_ms=%d terminal_read_ms=%d replay_ms=%d\n", key, admitted.Sub(started).Milliseconds(), terminal.Sub(admitted).Milliseconds(), time.Since(terminal).Milliseconds())
 		return final
 	}
 	box := field(mutate("box_create", "create", map[string]any{"name": "pr204-p4-mcp-a", "cpu": 1, "memory_mib": 512, "disk_gib": 10, "start": true, "internet": false, "boot.autostart": false}, false), "box_uuid")
@@ -2097,6 +2101,26 @@ func verifyArchiveWorkflows() {
 		check(exit == 0 && body == expected, "P4 root marker mismatch")
 	}
 	guest("first-write", "printf snapshot-root > /root/pr204-p4-marker; cat /root/pr204-p4-marker", "snapshot-root")
+	// A sparse owned fixture probes the existing 1 GiB seek ceiling without
+	// filling the native storage pool. Remove it before archive creation.
+	const largePath = "/root/pr216-p5-offset.bin"
+	guest("p5-offset-create", "set -eu; umask 077; truncate -s 1073807360 "+largePath+"; printf ABCDboundary | dd of="+largePath+" bs=1 seek=1073741820 conv=notrunc status=none; printf ready", "ready")
+	startPage := call(ctx, s, "box_file_read", map[string]any{"box_id": box, "path": largePath, "mode": "bytes", "offset": 1073741820, "length": 4})
+	check(startPage["next_offset"] == float64(1073741824) && startPage["ended"] == false && startPage["complete"] == false && field(startPage, "data_base64") == "QUJDRA==", "P5 legal continuation missing")
+	boundary := call(ctx, s, "box_file_read", map[string]any{"box_id": box, "path": largePath, "mode": "bytes", "offset": 1073741824, "length": 8})
+	check(boundary["next_offset"] == nil && boundary["ended"] == false && boundary["complete"] == false && field(boundary, "incomplete_reason") == "offset_limit" && field(boundary, "data_base64") == "Ym91bmRhcnk=", "P5 offset limit falsely advertises continuation or EOF")
+	legacy := call(ctx, s, "box_file_read", map[string]any{"box_id": box, "path": largePath, "offset": 1073741824, "length": 8})
+	check(legacy["next_offset"] == nil && legacy["ended"] == false && field(legacy, "incomplete_reason") == "offset_limit", "P5 legacy boundary")
+	digest := call(ctx, s, "box_file_read", map[string]any{"box_id": box, "path": largePath, "mode": "digest", "byte_budget": 33554432})
+	expected, exit := guestRead(ctx, s, box, "pr216-p5-prefix-check", "printf %s \"$(head -c 33554432 "+largePath+" | sha256sum | cut -d' ' -f1)\"")
+	check(exit == 0 && len(expected) == 64 && digest["complete"] == false && digest["covered_bytes"] == float64(33554432) && digest["sha256"] == nil && field(digest, "prefix_sha256") == expected, "P5 prefix coverage/digest")
+	log := child(call(ctx, s, "box_log_read", map[string]any{"box_id": box, "mode": "console", "limit": 128}), "log")
+	logData, logErr := base64.StdEncoding.DecodeString(field(log, "content_base64"))
+	logHash := sha256.Sum256(logData)
+	check(logErr == nil && field(log, "page_sha256") == fmt.Sprintf("%x", logHash) && field(log, "consistency") == "LIVE_MAY_ROTATE", "P5 log page digest")
+	guest("p5-offset-clean", "set -eu; rm -- "+largePath+"; test ! -e "+largePath+"; printf removed", "removed")
+	fmt.Println("PR216_P5_FILE_LOG_COVERAGE=PASS")
+
 	power("stop", "stop-before-snapshot")
 	snap := id(mutate("box_snapshot_apply", "snapshot-create", map[string]any{"box_id": box, "action": "create", "name": "p4-root"}, false))
 	view := call(ctx, s, "box_get", map[string]any{"box_id": box, "view": "snapshots"})
@@ -2173,7 +2197,10 @@ func verifyArchiveWorkflows() {
 
 	h := sha256.New()
 	var offset int64
+	pages := 0
+	pageStart := time.Now()
 	for {
+		pages++
 		page := child(call(ctx, s, "artifact_read", map[string]any{"mode": "read", "artifact_id": artifact, "offset": offset}), "range")
 		b, e := base64.StdEncoding.DecodeString(field(page, "content_base64"))
 		check(e == nil, "P4 base64 mismatch")
@@ -2192,6 +2219,8 @@ func verifyArchiveWorkflows() {
 	}
 	check(offset == size && fmt.Sprintf("%x", h.Sum(nil)) == field(a, "sha256"), "P4 archive digest mismatch")
 	fmt.Println("PR204_P4_MCP_BACKUP_EXPORT=PASS bytes", size)
+	fmt.Printf("PR216_P5_ARCHIVE_READBACK bytes=%d pages=%d elapsed_ms=%d\n", size, pages, time.Since(pageStart).Milliseconds())
+	scanStart := time.Now()
 	_, err = witness.Seek(0, io.SeekStart)
 	check(err == nil, "P4 witness rewind")
 	gz, err := gzip.NewReader(witness)
@@ -2227,6 +2256,7 @@ func verifyArchiveWorkflows() {
 	gz.Close()
 	fmt.Printf("PR204_P4_ARCHIVE_SHAPE metadata=%t root_uid=%d marker_uid=%d backslash_paths=%d\n", hasMetadata, rootUID, markerUID, pathBackslashes)
 	check(rootUID >= 0 && markerUID >= 0, "P4 witness root or marker missing")
+	fmt.Printf("PR216_P5_ARCHIVE_WITNESS_SCAN bytes=%d elapsed_ms=%d\n", size, time.Since(scanStart).Milliseconds())
 
 	imported := mutate("box_import", "import-new", map[string]any{"artifact_id": artifact, "name": "pr204-p4-imported", "cpu": 1, "memory_mib": 512, "disk_gib": 10, "start": true, "internet": false, "boot.autostart": false}, false)
 	importedBox := field(imported, "box_uuid")

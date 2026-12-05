@@ -21,8 +21,9 @@ import (
 // File access stays inside the official Incus instance SFTP endpoint.
 // v1 deliberately does not provide host filesystem paths or a custom agent.
 const (
-	MaxGuestFileBytes   = 64 << 10
-	MaxGuestFileEntries = 4096
+	MaxGuestFileBytes         = 64 << 10
+	MaxGuestFileOffset  int64 = 1 << 30
+	MaxGuestFileEntries       = 4096
 	// pkg/sftp v1 ReadDirContext buffers the entire Guest directory. Bound
 	// received bytes before the library can decode unbounded directory data.
 	MaxGuestFileListWireBytes = 512 << 10
@@ -312,7 +313,7 @@ func (r Reader) ReadGuestFile(ctx context.Context, name, uuid, p string, offset 
 	ctx, cancel := context.WithTimeout(ctx, guestFileSessionTimeout)
 	defer cancel()
 	var out GuestFilePage
-	if !SafeGuestFilePath(p) || offset < 0 || offset > 1<<30 ||
+	if !SafeGuestFilePath(p) || offset < 0 || offset > MaxGuestFileOffset ||
 		length < 1 || length > MaxGuestFileBytes {
 		return out, ErrNativeUnsupported
 	}
@@ -347,8 +348,7 @@ func (r Reader) ReadGuestFile(ctx context.Context, name, uuid, p string, offset 
 	}
 	// A sparse/early EOF is not proof that a concurrent actor didn't change
 	// bytes and restore metadata; this only observes a bounded read.
-	if (offset+int64(n) < before.Size() && readErr == io.EOF) ||
-		(n > 0 && (offset > before.Size() || int64(n) > before.Size()-offset)) {
+	if !validGuestReadCount(before.Size(), offset, length, n) {
 		return out, ErrUnverified
 	}
 	data := buf[:n]
@@ -365,6 +365,26 @@ func (r Reader) ReadGuestFile(ctx context.Context, name, uuid, p string, offset 
 		return GuestFilePage{}, err
 	}
 	return out, nil
+}
+
+// ReadAt is required to return the exact observed page length, including
+// the empty EOF case. Never advertise a zero-progress continuation.
+func validGuestReadCount(size, offset int64, length, n int) bool {
+	return size >= 0 && offset >= 0 && offset <= MaxGuestFileOffset && length > 0 && length <= MaxGuestFileBytes &&
+		int64(n) == min(int64(length), max(int64(0), size-offset))
+}
+
+// A successful observation of a bounded page does not promise another
+// admissible offset. Omit a continuation when ended or the cap is reached.
+func (p GuestFilePage) Continuation() (*int64, string) {
+	if p.Ended {
+		return nil, ""
+	}
+	next := p.Offset + int64(len(p.Data))
+	if next > MaxGuestFileOffset || next <= p.Offset {
+		return nil, "offset_limit"
+	}
+	return &next, "paged_read"
 }
 
 // CreateGuestFile performs exactly one O_EXCL SFTP mutation and independently

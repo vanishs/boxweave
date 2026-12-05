@@ -26,6 +26,8 @@ func CapabilityDenialClass(err error) string {
 		class string
 	}{
 		{ErrNetworkAddressCapacityExhausted, "NETWORK_ADDRESS_CAPACITY_EXHAUSTED"},
+		{ErrImageStageSpaceLow, "IMAGE_STAGE_SPACE_LOW"},
+		{ErrImageStageSpaceUnverified, "IMAGE_STAGE_SPACE_UNVERIFIED"},
 		{ErrProjectProxyDenied, "PROJECT_PROXY_DENIED"},
 		{ErrProjectSnapshotDenied, "PROJECT_SNAPSHOT_DENIED"},
 		{ErrProjectBackupDenied, "PROJECT_BACKUP_DENIED"},

@@ -53,7 +53,7 @@ func (in fileReadItem) valid() bool {
 	if in.Format != "" && (in.Mode != "bytes" || (in.Format != "text" && in.Format != "base64")) {
 		return false
 	}
-	if in.Offset < 0 || in.Offset > 1<<30 || in.Length < 0 || in.Length > native.MaxGuestFileBytes ||
+	if in.Offset < 0 || in.Offset > native.MaxGuestFileOffset || in.Length < 0 || in.Length > native.MaxGuestFileBytes ||
 		in.StartLine < 0 || in.StartLine > native.MaxGuestScanBytes || in.FirstLine < 0 || in.FirstLine > native.MaxGuestScanBytes ||
 		in.FirstLine > 0 && in.StartLine > 0 || in.LineCount < 0 || in.LineCount > readWindowMaxLines || in.ByteBudget < 0 || in.ByteBudget > native.MaxGuestScanBytes {
 		return false
@@ -104,7 +104,14 @@ func addReadPageFields(out workflowMap, page native.GuestFilePage, text bool) er
 	out["whole_file"] = page.WholeFile
 	out["complete"] = page.WholeFile
 	if !page.WholeFile {
-		out["incomplete_reason"] = "paged_read"
+		next, reason := page.Continuation()
+		if next != nil {
+			out["next_offset"] = *next
+		}
+		if reason == "" {
+			reason = "paged_read"
+		}
+		out["incomplete_reason"] = reason
 	}
 	out["page_sha256"] = page.PageSHA256
 	out["covered_bytes"] = len(page.Data)

@@ -99,7 +99,7 @@ func newToolFailure(tool string, err error) ToolFailure {
 	}
 	if code := native.CapabilityDenialClass(err); code != "" {
 		category := "NATIVE_PRECONDITION"
-		if code == "NETWORK_ADDRESS_CAPACITY_EXHAUSTED" {
+		if code == "NETWORK_ADDRESS_CAPACITY_EXHAUSTED" || code == "IMAGE_STAGE_SPACE_LOW" {
 			category = "CAPACITY"
 		}
 		return failure(code, category, "UNVERIFIED", "Required safe capability or capacity unavailable; inspect host status and documented supported constraints.", statusNext())
