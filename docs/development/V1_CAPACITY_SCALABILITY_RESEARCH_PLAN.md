@@ -1,6 +1,6 @@
 # BoxWeave v1 — product reliability, usability and long-running scalability
 
-Status: consolidated research plan in [#216](https://github.com/vanishs/boxweave/pull/216), incorporating [#217](https://github.com/vanishs/boxweave/pull/217). Baseline: v1 at `ad10f238268489fd817608833a860edefd76a3e3` (after #235); #215 has merged. P0 remains open. No implementation, new capacity promise or publication is authorized by this consolidation.
+Status: consolidated research plan in [#216](https://github.com/vanishs/boxweave/pull/216), incorporating [#217](https://github.com/vanishs/boxweave/pull/217). Baseline: v1 at `ad10f238268489fd817608833a860edefd76a3e3` (after #235); #215 has merged. P0 research handoff recorded below; remaining implementation-specific proofs are explicit in P1–P8. No implementation, new capacity promise or publication is authorized by this consolidation.
 
 This is the single active plan for both former PRs. The [RC21 evidence and original R1–R6 findings](RC21_PRODUCT_FOLLOWUP_RESEARCH.md) retain the detailed sources, receipts, observed constraints, investigation alternatives and acceptance ideas. Its original phase sequence is historical, superseded by the implementation outline below. Read only the sections relevant to the task. Historical source observations must be rechecked on the current candidate.
 
@@ -197,6 +197,39 @@ Original `15270091bf969531cc28b4a3da2ee716`, exit zero, reviewed initial 72-entr
 - P7: storage quota witness age 4 hours and slack 64 KiB are physical attestation parameters, not advertised capacity. Do not tune them simply because resource limits increase.
 
 P0 remains open: audit still needs literal limits and actual callers across schema/SQL/install/CLI, plus representative measured archive/transfer/profile and network/GC impact; installed native proof is not supplied by these source tests. P0 decisions are guidance rather than a mandatory new test or release gate.
+
+#### P0 bounded native transfer evidence and resource-policy audit
+
+Exact source checkout `96b9eb4e`, ordinary guest `pr216-p0-research`, installed L0 RC21 `32bb92b5460313d53e1288cf03b59c53355af745` (historical controller, not candidate build). Original `d17e5f6e15fcf5191863433fb8cb041d` exit zero: generated two 16 MiB fixtures, measured Python local SHA-256 and gzip level 6 using monotonic elapsed time; both decompressed digests matched.
+
+| 16 MiB fixture | SHA-256 | gzip6 | Compressed bytes | Decompress | Verify digest |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Repeated text | 0.041537 s | 0.080733 s | 32,671 | 0.025339 s | 0.041274 s |
+| Seeded random | 0.041976 s | 0.458600 s | 16,782,361 | 0.024077 s | 0.042136 s |
+
+Single runs; warm local filesystem, not actual Incus backup/Publish or Go compression profiling. The compression cost differs about 5.7x for identical byte size; P5 must profile native stage and content mix rather than attribute end-to-end elapsed time to a particular copy.
+
+Installed-native file roundtrip on that same owned guest:
+- `artifact_apply(action=from_file)` original/artifact `a25ca4a1a6c4ef1e35a038c5f10ffea5`: SUCCEEDED, durable created-to-updated interval 0.509237705 s. Independent artifact detail: SEALED, kind=file, size=verified_bytes=16,777,216, verified_ranges=0; SHA-256 `c2f6286fb0fe5f0de269d2569d3224f4e7585caa219eaf8ae461a01d04c3ae58`.
+- `box_file_transfer(mode=from_artifact)` original `d2984d520e4d6485b1e72f14b5e0f2aa`: SUCCEEDED, durable interval 0.543591497 s. Independent Guest verification original `b51c193ed09877fa20cd5d060eb11fbe` exit zero, both SHA-256 values matched the sealed digest, cmp passed. No payload relayed through MCP. The two intervals include admission/verification, not isolated native transfer speed; same-guest small fixture does not prove TB capacity or cross-controller transfer.
+- Fixture files removed; artifact delete original `2f379ef0a32939ff8122d6580af76052` SUCCEEDED; exact detail afterward refused NOT_FOUND_OR_NOT_OWNED, consistent with deletion. No physical host filesystem inspection or other artifact touched.
+
+P7 resource-policy scan (same fixture original): 31 grep matches retained at `/tmp/pr216-resource-policy.txt`. `internal/control/box_tools.go:535,563–564,871–872` and `internal/state/network_scoped_create.go:80` independently validate CPU 1–64, memory 128–262144 MiB and root disk 2–2048 GiB. `internal/state/volumes.go:253,305` caps create/resize at 2048 GiB. MaxProjectBoxes is used in native inventory, root audit, scoped guard and kernel proof as well as capacity admission; a larger count requires evaluating all these consumers. Separate administrator resource policy from durable receipt validity and native project/backend capability. Do not reinterpret existing admitted intents after a policy reduction. Root policy/retirement preimage JSON limits (262144 bytes) may constrain scaling before box count; trace actual serialization and worst-case member sizes in P2. These are targeted scans, not an exhaustive proof of all literals or supported backend configurations.
+
+Additional source regression: original `b51c193ed09877fa20cd5d060eb11fbe` includes 12 passing top-level state tests (8.669s): S2 Exec GC age/ownership, interrupted delete no replay, tampered paths, manual challenge; H1/P1 maintenance and history digest; PR178 scoped root/stage forged-history refusals; P3 Volume lifecycle. Networklimits had no matching tests in this invocation. Previous checkpoint 4 additional native/control six tests passed (original `5760039f9221555bad681f21e018dbfb`). Total 52 matching top-level baseline test executions across the four focused invocations; no claim of full suite or new product acceptance.
+
+#### P0 disposition and implementation handoff
+
+P0 research is sufficient to start implementation planning for P1: retain the priority and working decisions above. Treat the native fault witnesses already retained in the RC21 research file as historical baseline, not a rerun of a new candidate. Do not prolong P0 by repeating full native acceptance before there is an implementation to compare. The following deliberately deferred measurements are explicit tasks in the applicable implementation phases, not PASS claims:
+
+- P1: first reproduce exact GC same-box unrelated-original retention with isolated installed native fixture; measure protected sibling/bytes and lifecycle dependencies. Compare live pinned read/direct streaming observation to existing cold collector, prove permission, lock and digest equivalence, run larger maintenance/recovery histories. No live root-local safety change on the basis of the prototype alone.
+- P2: quantify allocator/churn, policy serialization and history headroom, use existing H4B alternatives and bounded native topology, then seek owner decision if reclaim semantics change. No new native packet/reclamation or exhaustion witness during P0.
+- P3: inventory actual response contracts and client behavior before selecting an additive change.
+- P4: native file roundtrip establishes useful existing mechanism; measure larger bounded workloads, actual staging/disk and retry/time budget before proposing any size or public data-plane change. 2 TiB remains a research target.
+- P5: collect same-host per-stage native backup/image/Promote profiles and read/digest continuation tests. Local gzip fixture is not native archive performance evidence.
+- P6/P7: verify scoped catalog behavior and resource-policy/configuration consumers in affected code before change; retain defaults absent demonstrated need. Complete version-matched SDK/API checks and unscanned literal/SQL/install/CLI paths when selecting each implementation, rather than claim an exhaustive P0 inventory.
+
+No product/config/schema/CI or publication change in P0. Research readiness is distinct from implementation or acceptance; all existing protections remain. The research guest is retained with exact checkout, prototype and logs for the next phase.
 
 ## 3. Unified provisional implementation outline (after research)
 
