@@ -1,6 +1,6 @@
 # Local-only HTTP MCP and operator-controlled external access
 
-**Authentication:** one canonical HTTPS /mcp resource for direct or OAuth Bearer access; independently revocable full-management Actors, no application permission scopes or admin/viewer roles. See [usage](../getting-started/USE_BOXWEAVE.md) and [current status](../STATUS.md).
+**Authentication:** one canonical HTTPS /mcp resource for direct or OAuth Bearer access; independently revocable full-management Actors, no application permission scopes or admin/viewer roles. See [connection guide](../getting-started/CONNECT_MCP.md) for actual setup and [current status](../STATUS.md).
 
 **Approved default:** BoxWeave's Streamable HTTP MCP listener binds **`127.0.0.1`** by default. It is not published on `0.0.0.0`, a container bridge address, the public interface, or a public service port by the installer.
 
@@ -25,11 +25,11 @@ Use `mcp.NewStreamableHTTPHandler` and typed `mcp.AddTool` rather than a custom 
 
 Use native `auth.RequireBearerToken` with BoxWeave's own revocation-aware `TokenVerifier`; **typed MCP tool handlers read current actor/token from `req.Extra.TokenInfo`**, not `auth.TokenInfoFromContext` (the latter is for HTTP handlers). The MCP Streamable HTTP SDK **already provides a default 4 MiB request body cap and localhost Host/DNS-rebinding checks**. Do not duplicate those primitives. Explicit Origin policy (e.g. Go `http.NewCrossOriginProtection`), rate policy and trusted reverse-proxy handling remain to be configured. Ensure the file-apply limit accounts for JSON/base64 overhead. If an operator proxy forwards external `Host` to loopback, test compatibility before any explicit protection change. See [upstream SDK review](../history/research/OFFICIAL_SDK_FIT_2026-11-07.md).
 
-For the full 20-tool SDK and middleware interface mapping, see [native SDK mapping](../history/research/SDK_TOOLS_NATIVE_MAPPING_2026-11-07.md); this is source research, not deployed validation.
+For the historical 20-tool SDK and middleware interface mapping, see [native SDK mapping](../history/research/SDK_TOOLS_NATIVE_MAPPING_2026-11-07.md); this is source research, not deployed validation.
 
 ## Small SDK-native continuity and privacy improvements
 
-[Tagged Go SDK v1.8.0 research](../history/research/MCP_GO_SDK_CONTINUITY_REVIEW_2026-11-10.md): receive bounded optional namespaced `_meta` through SDK types, attach one redacted `AddReceivingMiddleware` observation, return typed structured original Operation receipts and bounded next-read hints, classify Tools truthfully with `ToolAnnotations`, and set authenticated `cacheScope=private` via SDK `SetCacheable` where applicable (default may be public). `work_ref`/`agent_ref` are **untrusted**; authorization still comes from verified TokenInfo, never raw client metadata. SDK Progress Notifications are optional **live** UX with progress token, not a persistent heartbeat. Protocol `2026-07-28` removed ping; the SDK's legacy KeepAlive is not an operation liveness signal. Avoid MRTR reinvocation of mutating handlers without original key, remote approval, or a new messaging service. [TC negative tests](../verification/CONTINUITY_ACCEPTANCE.md).
+[Tagged Go SDK v1.8.0 research](../history/research/MCP_GO_SDK_CONTINUITY_REVIEW_2026-11-10.md): receive bounded optional namespaced `_meta` through SDK types, attach one redacted `AddReceivingMiddleware` observation, return typed structured original Operation receipts and bounded next-read hints, classify Tools truthfully with `ToolAnnotations`, and set authenticated `cacheScope=private` via SDK `SetCacheable` where applicable (default may be public). `work_ref`/`agent_ref` are **untrusted**; authorization still comes from verified TokenInfo, never raw client metadata. SDK Progress Notifications are optional **live** UX with progress token, not a persistent heartbeat. Protocol `2026-07-28` removed ping; the SDK's legacy KeepAlive is not an operation liveness signal. Avoid MRTR reinvocation of mutating handlers without original key, remote approval, or a new messaging service. [TC negative tests](../history/verification/CONTINUITY_ACCEPTANCE.md).
 
 ## MCP Tasks future extension: capability-gated, not yet implemented
 

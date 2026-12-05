@@ -1,11 +1,6 @@
 # Doctor and Recover: operator guide
 
-This guide covers Scoped v2 recovery, SQLite schema 8 and the existing
-37-tool MCP catalog, including candidate PR #213 additions. Use the
-installed build's help and manifest to determine available capabilities;
-candidate evidence is not a release announcement.
-PR #177 introduced the historical Doctor/Recover implementation. D0–D5
-passed exact-head CI and merged on 2026-11-24. See [current status](../STATUS.md).
+This is the operator guide for current recovery. Use the installed build's help and manifest to determine available capabilities, and the [MCP recovery contract](../design/MCP_TOOL_CONTRACTS.md#operation_recover--reviewed-recovery-pr-211-and-213) for supported remote modes. PR #177 introduced the historical Doctor/Recover implementation; D0–D5 passed exact-head CI and merged on 2026-11-24. See [current status](../STATUS.md).
 
 ## Choose the recovery path
 
@@ -24,7 +19,7 @@ Start with `host_status` and the original Operation in MCP when the controller i
 | Interrupted retirement | Matching uninstaller --scoped --resume-plan/--resume; eligible pre-admission drain cancellation below. |
 | Missing native dependencies or unsupported evidence | Diagnose the actual package/service/identity problem with native-plan and the matching installation guide. Use a supported original recovery path if one exists. |
 
-The CLI and MCP share scoped user-level recovery where implemented; neither needs a new project-document approval layer. Root-local lifecycle repair is separate because it may run before or without the controller. Review/apply checks are product requirements, not repeated approval of ordinary authorized development steps.
+The CLI and MCP share scoped user-level recovery where implemented; neither needs a new project-document approval layer. Root-local lifecycle repair is separate because it may run before or without the controller. Local means the target controller's own host, including an authorized containing Box; it does not require physical-parent access. Review/apply checks are product requirements, not repeated approval of ordinary authorized development steps.
 
 ## Current Scoped observations
 
@@ -102,7 +97,7 @@ sudo boxweave install-activate -project "$project" -approve-local
 sudo boxweave doctor --summary -project "$project"
 ```
 
-`NOT_INITIALIZED` ledger is expected before verified first activation; it is not a healthy controller yet. Native dependency bootstrap failures before an immutable Stage intent exists, malformed original records, and unsupported non-prefix native states require separate diagnosis; this leaf does not reconstruct missing authority. See [actual installed evidence](../development/PR213_LIFECYCLE_NATIVE_FOLLOWUP.md).
+`NOT_INITIALIZED` ledger is expected before verified first activation; it is not a healthy controller yet. Native dependency bootstrap failures before an immutable Stage intent exists, malformed original records, and unsupported non-prefix native states require separate diagnosis; this leaf does not reconstruct missing authority. See [actual installed evidence](../history/development/PR213_LIFECYCLE_NATIVE_FOLLOWUP.md).
 
 ## Review one issue and apply only a supported plan
 
@@ -175,7 +170,7 @@ Doctor and authenticated host_status report the same bounded capacity
 budgets. LOW means at most 20% remaining; exhausted capacity does not
 mean a failed controller. Retained addresses and history must not be
 manually cleared. The Root history projection is independent of the
-SQLite projection. See [H5 integrated acceptance](../development/PR188_H5_DELIVERY.md)
+SQLite projection. See [H5 integrated acceptance](../history/development/PR188_H5_DELIVERY.md)
 and [network capacity](../design/NETWORK.md). These are candidate features
 until a matching release is published.
 
@@ -273,4 +268,4 @@ purge of completed archives is optional and separately reviewed. A verified
 older Scoped preimage can be preserved through historical preparation,
 forward upgrade and retirement (actual RC17 roundtrip); arbitrary older
 schemas, Legacy adoption, and older writers against newer state remain
-unsupported. See [C7 acceptance and limitations](../development/PR213_C7_ACCEPTANCE.md).
+unsupported. See [C7 acceptance and limitations](../history/development/PR213_C7_ACCEPTANCE.md).

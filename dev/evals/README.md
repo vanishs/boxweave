@@ -19,7 +19,7 @@ cases. Preserve private evidence when needed and only sanitized summaries
 in Git. Never loosen the oracle or product gate to improve a score.
 
 For agent-agnostic capability compensation, follow the [evolution evaluation
-policy](../../docs/development/BDH_AGENT_AGNOSTIC_EVOLUTION.md#measure-capability-first-efficiency-second).
+policy](../../docs/history/development/BDH_AGENT_AGNOSTIC_EVOLUTION.md#measure-capability-first-efficiency-second).
 Compare optional BDH assistance against ordinary routes with mandatory
 project constraints unchanged; record per-configuration gains, lower-end
 capability, non-regression of capable Agents and full overhead. Cross-Agent

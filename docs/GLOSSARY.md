@@ -7,7 +7,7 @@ Use this glossary in onboarding, design and acceptance documents. Older dated ex
 | **Human / operator** | Person who controls the host, Incus, approvals, credentials, networking and public exposure. |
 | **Agent / MCP client** | ChatGPT or another coding client that calls typed MCP Tools; usually runs **outside** a Box. |
 | **Box** | Exact native UUID-registered, **BoxWeave-owned Linux Incus container**; never synonymous with any host container or VM. |
-| **Host (L0), nested layers (L1/L2)** | Linux host of one controller; a nesting-capable Box may independently host another Incus+BoxWeave controller. No cross-layer takeover. |
+| **Host / layer (L0, L1, L2, …)** | Host is relative to the controller: the physical L0 machine or a containing Box at any supported depth. Host-local means inside that controller's own host. See [nesting](design/NESTING.md). |
 | **Controller** | Single Go runtime, local CLI, policy and durable SQLite state for one confined Incus Project. |
 | **Incus** | Operator-managed daemon/API implementing guest lifecycle, native network/storage and Exec. |
 | **Project** | Incus-scoped namespace; the service user is confined to `user-<UID>` through the non-admin Incus socket, not simply a query selector. |

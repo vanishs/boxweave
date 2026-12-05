@@ -1,43 +1,62 @@
 # BoxWeave documentation
 
-Choose a guide based on what you want to do. Historical engineering records are retained separately from current instructions.
+New to BoxWeave? Start with the [README](../README.md) and [product overview and FAQ](product/PRODUCT.md). For actual work, choose [use BoxWeave](getting-started/USE_BOXWEAVE.md) for your own workloads or [develop BoxWeave](development/README.md) to change this project. Both share [installation](getting-started/MANUAL_INSTALL.md) and [MCP connection](getting-started/CONNECT_MCP.md). Choose a guide based on what you want to do. Historical engineering records are retained separately from current instructions. The table below identifies where shared current facts live; overview pages link to them rather than maintaining independent copies.
+
+| Fact | Reference |
+| --- | --- |
+| Public tools and inventory | [Catalog](design/MCP_TOOLS.md); installed discovery for a particular server |
+| Exact wire behavior, parameters and limits | [MCP contracts](design/MCP_TOOL_CONTRACTS.md) |
+| Database schema version and compatible lineage | [State source](../internal/state/store.go), [installation/upgrade](getting-started/MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline) |
+| Ownership, network policy and durable effects | [Security](design/SECURITY.md), [network](design/NETWORK.md), [operations](design/OPERATIONS.md) |
+| Published release and default selector | [Verified release record](../CURRENT_STABLE_RELEASE.md), [selector](../V1_PUBLISHED_RELEASE) |
+| Version policy, release procedure and required checks | [Versioning](process/VERSIONING.md), [release operations](process/RELEASE_OPERATIONS.md), [quality gates](process/QUALITY_GATES.md) |
+
+Historical counts and versions in dated plans, tests and reports remain valid evidence of their own revisions.
 
 ## Use BoxWeave
 
 | Goal | Guide |
 | --- | --- |
-| Understand what BoxWeave does | [README](../README.md), [product definition](product/PRODUCT.md) |
+| Evaluate capabilities, use cases, fit and limits | [README](../README.md), [product overview and FAQ](product/PRODUCT.md) |
 | Install and create a first Box | [Quick start](getting-started/QUICK_START.md) |
-| Prepare a host or configure OAuth | [Detailed installation](getting-started/MANUAL_INSTALL.md) |
-| Build, test, manage files, connect Boxes | [Usage guide](getting-started/USE_BOXWEAVE.md) |
+| Prepare a new host or install a controller | [Detailed installation](getting-started/MANUAL_INSTALL.md) |
+| Connect locally, privately or through HTTPS; OAuth | [MCP connection guide](getting-started/CONNECT_MCP.md) |
+| First Box, build/test, persistent storage, network and interrupted work | [Usage guide and examples](getting-started/USE_BOXWEAVE.md) |
 | Upgrade or retire a controller | [Existing installations](getting-started/MANUAL_INSTALL.md#existing-installations) |
 | Diagnose or recover interrupted work | [Doctor/Recover](process/DOCTOR_RECOVER.md), [UNKNOWN recovery](process/UNKNOWN_MANUAL_RECOVERY.md) |
 | Check release availability or version changes | [Current stable distribution](../CURRENT_STABLE_RELEASE.md), [Status](STATUS.md), [Releases](https://github.com/vanishs/boxweave/releases), [versioning and client refresh](process/VERSIONING.md) |
 | Test an installed controller | [Python acceptance](verification/MCP_PYTHON_ACCEPTANCE.md), [Agent acceptance](verification/MCP_AGENT_ACCEPTANCE.md) |
 | Understand terminology | [Glossary](GLOSSARY.md) |
 
+## Develop and verify
+
+Choose the row matching the requested change. Start from the relevant source or original failure; open references only for the affected behavior. Paths are starting points, not an exhaustive implementation map.
+
+| Task | Source / entry point | Relevant reference |
+| --- | --- | --- |
+| Ordinary code change | [Develop BoxWeave](development/README.md), affected package/tests | [Workflow](development/AGENT_WORKFLOW.md), [quality gates](process/QUALITY_GATES.md) |
+| MCP tool, schema or client behavior | [Control](../internal/control), installed tools/list | [Catalog](design/MCP_TOOLS.md), [contracts](design/MCP_TOOL_CONTRACTS.md), [binding](design/MCP_BINDING.md) |
+| Original Operation, UNKNOWN or retry | [State](../internal/state), [recovery](../internal/recovery) | [Operations](design/OPERATIONS.md), [UNKNOWN recovery](process/UNKNOWN_MANUAL_RECOVERY.md) |
+| Native Box, file, network or nested behavior | [Native adapter](../internal/native), affected tests | [Contracts](design/MCP_TOOL_CONTRACTS.md), [network](design/NETWORK.md), [BoxWeave-on-BoxWeave](design/NESTING.md) as applicable |
+| Install, upgrade, Doctor/Recover | [Installer guide](../internal/install/AGENTS.md), [diagnostics](../internal/diagnostic) | [Installation](getting-started/MANUAL_INSTALL.md), [Doctor/Recover](process/DOCTOR_RECOVER.md) |
+| CI failure or test design | Original failing job/log, [Makefile](../Makefile), [scripts](../scripts) | [Quality gates](process/QUALITY_GATES.md), [acceptance](verification/ACCEPTANCE.md) |
+| Installed MCP coverage | [Scenario reference](../tests/mcp/README.md) | [Agent guide](verification/MCP_AGENT_ACCEPTANCE.md), [Python guide](verification/MCP_PYTHON_ACCEPTANCE.md) |
+| Release or version preparation | [Workflow files](../.github/workflows), actual release record | [Versioning](process/VERSIONING.md), [release operations](process/RELEASE_OPERATIONS.md), [closeout](process/RELEASE_CLOSEOUT.md) |
+| Resume interrupted work | Git/PR, original Operation IDs and actual results | [Optional resume skill](../dev/skills/task-resume/SKILL.md) |
+| Documentation change | Affected document and canonical fact source above | [Optional documentation audit](../dev/README.md#documentation-audit) |
+| Find a tool or skill | [Toolbox](../dev/README.md), [asset registry](../dev/INDEX.md) | Use only a relevant asset |
+| Historical investigation | [Archive](history/README.md) | Exact original revision and evidence |
+
 ## API and design reference
 
 | Topic | Reference |
 | --- | --- |
 | MCP | [Tool catalog](design/MCP_TOOLS.md), [contracts](design/MCP_TOOL_CONTRACTS.md), [binding](design/MCP_BINDING.md) |
-| Product boundary | [Scope](product/SCOPE.md), [requirements](product/REQUIREMENTS.md), [boundary](decisions/PRODUCT_BOUNDARY.md), [defaults](decisions/DEFAULTS.md), [decisions](decisions/DECISIONS.md), [operational policies](decisions/P0_OPERATIONAL_POLICIES.md) |
+| Product boundary | [Scope](product/SCOPE.md), [requirements](product/REQUIREMENTS.md), [boundary](decisions/PRODUCT_BOUNDARY.md), [defaults](decisions/DEFAULTS.md), [operational policies](decisions/P0_OPERATIONAL_POLICIES.md) |
 | Runtime | [Architecture](design/ARCHITECTURE.md), [Incus integration](design/INCUS_INTEGRATION.md), [technology](design/TECH_STACK.md), [guest management](design/GUEST_MANAGEMENT.md), [security](design/SECURITY.md), [nesting](design/NESTING.md) |
 | Network | [Network design](design/NETWORK.md) |
 | Durable work | [Operations](design/OPERATIONS.md), [tracking](design/TRACKING_CONTEXT.md), [continuity](design/AGENT_OPERATION_CONTINUITY.md), [development loop](product/DEVELOPMENT_LOOP.md) |
 | Maintenance | [Dependency lifecycle](process/DEPENDENCY_LIFECYCLE.md) |
 
-## Develop and verify
-
-| Topic | Reference |
-| --- | --- |
-| Contribute | [Contributing](../CONTRIBUTING.md), [agent instructions](../AGENTS.md), [workflow](development/AGENT_WORKFLOW.md), [implementation plan](process/IMPLEMENTATION_PLAN.md) |
-| Recent delivered work | [Deployment lifecycle](development/UNIVERSAL_DEPLOYMENT_LIFECYCLE_PLAN.md), [capability composition](development/MCP_CAPABILITY_COMPOSITION_C11.md), [Project repair and recovery](development/DOCTOR_PROJECT_REPAIR_UNKNOWN_DISCARD.md) |
-| Verification | [Quality gates](process/QUALITY_GATES.md), [acceptance ledger](development/CONSOLIDATION_ACCEPTANCE.md), [acceptance](verification/ACCEPTANCE.md), [continuity](verification/CONTINUITY_ACCEPTANCE.md), [risks](verification/OPEN_RISKS.md), [versioning](process/VERSIONING.md) |
-| Stable release preparation | [Active #170 plan](development/V1_STABLE_PUBLICATION_PLAN_2026-11-21.md), [draft release notes](development/V1_0_0_RELEASE_NOTES_DRAFT.md) |
-| Release automation | [Operator guide and migration](process/RELEASE_OPERATIONS.md), [One-click RC and stable release plan](development/ONE_CLICK_RELEASE_AUTOMATION_PLAN.md), [publication and metadata closeout](process/RELEASE_CLOSEOUT.md) |
-| Optional MCP coverage suite | [Agent guide](verification/MCP_AGENT_ACCEPTANCE.md), [Python guide](verification/MCP_PYTHON_ACCEPTANCE.md), [scenario reference](../tests/mcp/README.md), [coverage and release audit](verification/MCP_RELEASE_COVERAGE_AUDIT.md), [development/evidence](development/MCP_ACCEPTANCE_SUITE_RESEARCH_AND_PLAN.md) |
-| Optional developer tools | [Toolbox](../dev/README.md), [asset index](../dev/INDEX.md) |
-| Historical records | [Archive](history/README.md), [consolidation](development/CONSOLIDATION_PLAN.md), [BDH plan](development/BDH_DEVELOPMENT_PLAN.md), [upstream references](research/REFERENCES.md) |
 
 This is a navigation map, not a required reading sequence. Current source, the installed tool schemas and matching release contracts determine behavior. Dated reports describe their original evidence; publication and native acceptance are separate.

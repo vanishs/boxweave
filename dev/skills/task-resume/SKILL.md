@@ -1,19 +1,20 @@
 ---
 name: task-resume
-description: Resume an interrupted authorized task without duplicating effects.
+description: Resume an interrupted task or reconcile its original effects.
 ---
 
 # Task resume
 
-- Confirm the original target, branch, dirty work, IDs, acceptance and observed state. Resume only the explicitly requested scope.
-- Reconcile original native Operation receipts before dependent work. Never replay an uncertain effect or infer completion from lost contact.
-- Use an existing checkpoint if useful; no new checkpoint is required for ordinary completed tasks. Report the next safe action and stop when complete or blocked.
+Recover the current target, Git/dirty state and original operation or CI IDs from available evidence. Reconcile uncertain effects before dependent mutations; continue independent work. Use an existing checkpoint only when helpful. Save material work and report actual results and remaining blockers.
 
 ## Early checkpoint before call-budget pressure (candidate)
-For material interrupted work, preserve the minimum durable evidence, exact IDs and remaining checks.
+
+A Git commit, PR note or small handoff with original IDs is enough when useful.
 
 ## Phase-wide continuation (candidate)
-Continue only independent actions in the authorized task; old phase cards and queued candidates are not authority.
+
+Follow the requested task and current plan, not historical queues.
 
 ## Finish Gate (candidate)
-Use optional tool checks if the selected workflow requires them. A recorded gate cannot override actual product acceptance.
+
+Optional tool state is not acceptance; the actual required checks decide.
