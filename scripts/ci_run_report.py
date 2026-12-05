@@ -15,6 +15,7 @@ import subprocess
 import sys
 
 import ci_read_metrics as metrics
+import ci_native_perf as native_perf
 from release_plan import Github, counted_pages, load_json
 from release_candidate import REPO_ID
 from release_version_plan import SHA
@@ -388,7 +389,8 @@ def report(snapshot,source,event,*,pr=None,base=None,route=None,metric_records=N
     if metric_records is not None:
         require(isinstance(metric_records,list),"invalid supplied job observations")
         for observation in metric_records:
-            require(isinstance(observation,dict) and set(observation)=={"run_id","job_id","attempt","records","stages","diagnosis"},
+            require(isinstance(observation,dict) and set(observation) in ({"run_id","job_id","attempt","records","stages","diagnosis"},
+                                             {"run_id","job_id","attempt","records","stages","diagnosis","native_build"}),
                     "invalid supplied job observation")
             key=tuple(observation[k] for k in ("run_id","job_id","attempt"))
             require(all(positive(x) for x in key) and key in execution_index and key not in observed_jobs,
@@ -404,13 +406,15 @@ def report(snapshot,source,event,*,pr=None,base=None,route=None,metric_records=N
                     "invalid sanitized stage observations")
             diagnosis=observation["diagnosis"]
             require(diagnosis is None or diagnosis in LOG_CATEGORIES,"invalid diagnostic category")
-            execution_index[key].update(read_metrics=summary,stage_timings=stages,
-                                        supplied_log_category=diagnosis)
+            native = native_perf.validate(observation.get("native_build", {}))
+            observation_fields = {"read_metrics": summary, "stage_timings": stages,
+                                  "supplied_log_category": diagnosis, "native_build": native}
+            execution_index[key].update(observation_fields)
             for run in out:
                 if run["id"]==key[0]:
                     for job in run["jobs"]:
                         if job.get("id")==key[1] and job.get("attempt")==key[2]:
-                            job.update(read_metrics=summary,stage_timings=stages,supplied_log_category=diagnosis)
+                            job.update(observation_fields)
             all_records.extend(records)
     # A subset (explicit-run) cannot prove other workflow absence.
     checks=[]
@@ -458,7 +462,7 @@ def observe_log(raw,run_id,job_id,attempt):
     metrics.summarize(records)
     require(len(stages)<=1000 and len(records)<=10000,"oversized supplied observations")
     return {"run_id":run_id,"job_id":job_id,"attempt":attempt,"records":records,
-            "stages":stages,"diagnosis":diagnosis}
+            "stages":stages,"diagnosis":diagnosis,"native_build":native_perf.parse(raw)}
 
 
 def markdown_report(result):
@@ -513,7 +517,33 @@ def log_main(argv):
         raise SystemExit("invalid supplied job log observation") from None
 
 
+def native_compare_main(argv):
+    p=argparse.ArgumentParser(description="Compare two exact original PR native runs, advisory only")
+    p.add_argument("--before-source",required=True)
+    p.add_argument("--after-source",required=True)
+    p.add_argument("--base",required=True)
+    p.add_argument("--pr",type=int,required=True)
+    for side in ("before","after"):
+        p.add_argument("--"+side+"-snapshot",type=Path,required=True)
+        p.add_argument("--"+side+"-metrics",type=Path,required=True)
+    a=p.parse_args(argv)
+    def read(path,bound):
+        require(path.stat().st_size<=bound,"comparison input exceeds bound")
+        return load_json(path.read_bytes())
+    try:
+        result=native_perf.compare(read(a.before_snapshot,32*1024*1024),
+                                   read(a.after_snapshot,32*1024*1024),
+                                   a.before_source,a.after_source,a.base,a.pr,
+                                   read(a.before_metrics,16*1024*1024),
+                                   read(a.after_metrics,16*1024*1024))
+        print(json.dumps(result,sort_keys=True))
+    except (ValueError,KeyError,TypeError,OSError,RuntimeError):
+        raise SystemExit("native comparison unavailable: inspect exact run and observation identity") from None
+
+
 def main():
+    if sys.argv[1:2]==["compare-native"]:
+        return native_compare_main(sys.argv[2:])
     if sys.argv[1:2]==["observe-log"]:
         return log_main(sys.argv[2:])
     p=argparse.ArgumentParser(description=__doc__)

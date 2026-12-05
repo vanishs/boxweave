@@ -58,14 +58,14 @@ build_started="$(date +%s)"
 if test -n "$release_version"; then
   python3 scripts/release_native_input.py --directory "${BW_RELEASE_ASSETS:?}" --seal "${BW_RELEASE_SEAL:?}" --tag "v$release_version" --source "$commit" --destination "$work/candidate-a"
   python3 scripts/ci_native_build.py build --profile n2-b --source "$commit" --path "$work/candidate-b" --temp-root "$work"
-elif test -n "${BW_PR_NATIVE_BUILD:-}" && test -d "$BW_PR_NATIVE_BUILD" &&
-     python3 scripts/ci_native_build.py verify --source "$commit" --path "$BW_PR_NATIVE_BUILD" --temp-root "$work"; then
-  cp "$BW_PR_NATIVE_BUILD/candidate-a" "$work/candidate-a"
-  cp "$BW_PR_NATIVE_BUILD/candidate-b" "$work/candidate-b"
-  cp "$BW_PR_NATIVE_BUILD/install-tests" "$work/n3-direction.test"
-  chmod 0700 "$work/candidate-a" "$work/candidate-b" "$work/n3-direction.test"
-  echo N2_CANDIDATE_BUILD_SOURCE=VERIFIED_SAME_RUN
 else
+  # PR development: only the expensive N3 test binary is shared.
+  # Recheck the exact original inputs before any VM package mutations.
+  if test -n "${BW_PR_NATIVE_BUILD:-}" && test -d "$BW_PR_NATIVE_BUILD" &&
+     python3 scripts/ci_native_build.py verify --source "$commit" --path "$BW_PR_NATIVE_BUILD" --temp-root "$work"; then
+    cp "$BW_PR_NATIVE_BUILD/install-tests" "$work/n3-direction.test"
+    chmod 0700 "$work/n3-direction.test"
+  fi
   python3 scripts/ci_native_build.py build --profile n2-a --source "$commit" --path "$work/candidate-a" --temp-root "$work"
   python3 scripts/ci_native_build.py build --profile n2-b --source "$commit" --path "$work/candidate-b" --temp-root "$work"
   echo N2_CANDIDATE_BUILD_SOURCE=LOCAL

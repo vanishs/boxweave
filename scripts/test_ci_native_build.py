@@ -18,6 +18,7 @@ from release_candidate import REPO_ID
 from pr191_s2_witness_map import load_map
 
 SOURCE = "a"*40
+BASE = "b"*40
 RUN = 42
 PR = 224
 ROOT = Path(__file__).resolve().parents[1]
@@ -70,13 +71,14 @@ class OriginalBuild(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        self.expected = {"source": SOURCE, "tree": "b"*40, "toolchain": "c"*64}
+        self.expected = {"source": SOURCE, "tree": "b"*40, "toolchain": "c"*64,
+                         "components": {k:"d"*64 for k in build.COMPONENTS}}
         repo = {"id": REPO_ID, "full_name": dag.REPO}
         self.run = {"id": RUN, "workflow_id": 123, "run_attempt": 1, "head_sha": SOURCE,
-                    "event": "pull_request", "path": ".github/workflows/"+dag.DAG, "status": "in_progress",
+                    "event": "pull_request", "path": ".github/workflows/"+dag.DAG, "status": "in_progress", "conclusion": None,
                     "repository": repo, "head_repository": repo,
                     "pull_requests": [{"number": PR, "head": {"sha": SOURCE, "repo": repo},
-                                       "base": {"ref": "v1", "repo": repo}}]}
+                                       "base": {"ref": "v1", "sha": BASE, "repo": repo}}]}
         now = datetime.now(timezone.utc)
         self.job = {"id": 43, "run_id": RUN, "run_attempt": 1, "head_sha": SOURCE,
                     "name": build.BUILD_JOB, "status": "completed", "conclusion": "success",
@@ -84,13 +86,17 @@ class OriginalBuild(unittest.TestCase):
                     "completed_at": (now-timedelta(seconds=10)).isoformat(),
                     "steps": [{"name": s, "status": "completed", "conclusion": "success"}
                               for s in (build.BUILD_STEP, build.UPLOAD_STEP)]}
+        self.consumer = {"id": 45, "run_id": RUN, "run_attempt": 1, "head_sha": SOURCE,
+                         "name": build.current_lane_name("scoped-noquota"),
+                         "status": "in_progress", "conclusion": None,
+                         "started_at": (now-timedelta(seconds=5)).isoformat()}
         self.meta = {"id": 44, "name": "pr-native-build-attempt-1", "expired": False,
                      "expires_at": (now+timedelta(days=1)).isoformat(),
                      "created_at": (now-timedelta(minutes=1)).isoformat(),
                      "workflow_run": {"id": RUN, "head_sha": SOURCE, "repository_id": REPO_ID,
                                       "head_repository_id": REPO_ID}}
-        self.contents = {"candidate-a": b"dev-a", "candidate-b": b"dev-b", "install-tests": b"guard-tests"}
-        self.manifest = {"format": 1, **self.expected, "run_id": RUN, "pr": PR, "attempt": 1,
+        self.contents = {"install-tests": b"guard-tests"}
+        self.manifest = {"format": build.FORMAT, **deepcopy(self.expected), "run_id": RUN, "pr": PR, "attempt": 1,
                          "files": {k: {"size":len(v), "sha256":hashlib.sha256(v).hexdigest()}
                                    for k,v in self.contents.items()}}
         self.seal()
@@ -105,7 +111,7 @@ class OriginalBuild(unittest.TestCase):
                     "GITHUB_EVENT_NAME": "pull_request", "GITHUB_RUN_ATTEMPT": "1",
                     "GITHUB_EVENT_PATH":str(event), "GITHUB_REF":ref, "GITHUB_RUN_ID":str(RUN),
                     "GITHUB_WORKFLOW_REF":dag.REPO+"/.github/workflows/"+dag.DAG+"@"+ref,
-                    "GITHUB_JOB":"installed-lifecycle"}
+                    "GITHUB_JOB":"installed-lifecycle", "N2_EVIDENCE_LANE":"scoped-noquota"}
         self.destination = self.root/"verified"
 
     def seal(self):
@@ -122,7 +128,7 @@ class OriginalBuild(unittest.TestCase):
         if path == prefix:
             return deepcopy(self.run)
         if path == prefix+"/attempts/1/jobs?per_page=100":
-            return {"jobs":[deepcopy(self.job)],"total_count":1}
+            return {"jobs":[deepcopy(self.job),deepcopy(self.consumer)],"total_count":2}
         if path == prefix+"/artifacts?per_page=100":
             return {"artifacts":[deepcopy(self.meta)],"total_count":1}
         if path == "actions/artifacts/44":
@@ -137,15 +143,16 @@ class OriginalBuild(unittest.TestCase):
 
     def test_original_bound_acquisition(self):
         v=self.acquire()
-        self.assertEqual(v.call_count,3)
-        self.assertEqual((self.destination/"candidate-a").read_bytes(),b"dev-a")
+        self.assertEqual(v.call_count,1)
+        self.assertEqual((self.destination/"install-tests").read_bytes(),b"guard-tests")
+        self.assertFalse((self.destination/"candidate-a").exists())
         self.assertEqual(json.loads((self.destination/build.ACQUISITION).read_text())["artifact_id"],44)
         self.assertEqual(self.api.archive.call_args.args[0],44)
 
     def test_foreign_stale_and_release_context_refused(self):
         for key,value in (("GITHUB_RUN_ATTEMPT","2"),("GITHUB_JOB","prepared-n2"),
                           ("GITHUB_EVENT_NAME","push"),("GITHUB_REPOSITORY_ID","2"),
-                          ("BW_BUILD_CLAIM","fixture")):
+                          ("BW_BUILD_CLAIM","fixture"),("N2_EVIDENCE_LANE","unknown")):
             with self.assertRaises(ValueError):
                 build.context({**self.env,key:value},SOURCE)
         self.assertFalse(self.destination.exists())
@@ -166,7 +173,7 @@ class OriginalBuild(unittest.TestCase):
             old=self.manifest[field]
             self.manifest[field]=value
             self.seal()
-            with self.assertRaisesRegex(ValueError,"manifest mismatch"):
+            with self.assertRaisesRegex(ValueError,"MANIFEST_MISMATCH"):
                 self.acquire()
             self.manifest[field]=old
         self.seal()
@@ -175,16 +182,105 @@ class OriginalBuild(unittest.TestCase):
             self.acquire()
         self.assertFalse(self.destination.exists())
 
-    def test_identical_a_b_and_wrong_architecture(self):
-        self.contents["candidate-b"]=self.contents["candidate-a"]
-        self.manifest["files"]["candidate-b"]=self.manifest["files"]["candidate-a"]
+    def test_extra_member_and_wrong_architecture(self):
+        self.contents["candidate-a"]=b"unexpected"
         self.seal()
-        with self.assertRaisesRegex(ValueError,"variants identical"):
+        with self.assertRaisesRegex(ValueError,"archive inventory"):
             self.acquire()
         path=self.root/"wrong"
         path.write_bytes(b"not an ELF")
         with self.assertRaisesRegex(ValueError,"Linux amd64 ELF"):
             build.validate(path,"n2-a",SOURCE,self.root)
+
+    def test_queued_aggregate_requires_independent_active_lane(self):
+        self.run["status"]="queued"
+        self.acquire()
+        self.assertTrue(self.destination.exists())
+        self.assertEqual(self.api.archive.call_count,1)
+
+    def test_queued_without_active_lane_refused_with_bounded_retries(self):
+        self.run["status"]="queued"
+        self.consumer["status"]="queued"
+        with patch.object(build.time,"sleep") as delay:
+            with self.assertRaisesRegex(ValueError,"CONSUMER_VISIBILITY_PENDING"):
+                self.acquire()
+            self.assertEqual([c.args for c in delay.call_args_list],[(2,),(4,)])
+        self.api.archive.assert_not_called()
+
+    def test_transient_association_reobserved_not_bypassed(self):
+        original=deepcopy(self.run)
+        self.run["pull_requests"]=[]
+        with patch.object(build.time,"sleep",side_effect=lambda _:self.run.update(original)) as delay:
+            self.acquire()
+        delay.assert_called_once_with(2)
+
+    def test_wrong_identity_is_never_retried(self):
+        original=deepcopy(self.run)
+        for key,value in (("run_attempt",2),("head_sha","f"*40),("status","completed"),
+                          ("event","push"),("path",".github/workflows/other.yml")):
+            self.run=deepcopy(original)
+            self.run[key]=value
+            with patch.object(build.time,"sleep") as delay:
+                with self.assertRaises(ValueError):
+                    self.acquire()
+                delay.assert_not_called()
+        self.run=deepcopy(original)
+        self.run["pull_requests"][0]["base"]["sha"]="e"*40
+        with self.assertRaisesRegex(ValueError,"PR_ASSOCIATION"):
+            self.acquire()
+        self.api.archive.assert_not_called()
+
+    def test_actual_consumer_identity_and_dependency_order(self):
+        self.consumer["head_sha"]="f"*40
+        with self.assertRaisesRegex(ValueError,"JOB_IDENTITY"):
+            self.acquire()
+        self.consumer["head_sha"]=SOURCE
+        self.consumer["status"]="completed"
+        with self.assertRaisesRegex(ValueError,"CONSUMER_NOT_ACTIVE"):
+            self.acquire()
+        self.consumer["status"]="in_progress"
+        self.consumer["started_at"]=self.job["started_at"]
+        with self.assertRaisesRegex(ValueError,"CONSUMER_NOT_ACTIVE"):
+            self.acquire()
+        self.api.archive.assert_not_called()
+
+    def test_missing_or_failed_producer_step_and_nonblocking_fallback(self):
+        self.job["steps"][1]["conclusion"]="failure"
+        with self.assertRaisesRegex(ValueError,"PRODUCER_STEP_NOT_SUCCESS"):
+            self.acquire()
+        self.api.archive.assert_not_called()
+        self.assertFalse(self.destination.exists())
+
+    def test_manifest_component_mismatch_is_precise_and_not_accepted(self):
+        self.manifest["components"]["system"]="e"*64
+        self.manifest["toolchain"]="f"*64
+        self.seal()
+        with self.assertRaisesRegex(ValueError,"MANIFEST_ENVIRONMENT: system"):
+            self.acquire()
+        self.assertFalse(self.destination.exists())
+
+    def test_reobservation_detects_changed_original_consumer(self):
+        def transfer(aid,path):
+            path.write_bytes(self.archive)
+            self.consumer["id"]=46
+        self.api.archive.side_effect=transfer
+        with self.assertRaisesRegex(ValueError,"ORIGINAL_BINDING_DRIFT"):
+            self.acquire()
+        self.assertFalse(self.destination.exists())
+
+    def test_static_environment_digest_stays_identical(self):
+        from ci_source_evidence import digest
+        env={"RUNNER_ENVIRONMENT":"github-hosted","RUNNER_OS":"Linux","RUNNER_ARCH":"X64",
+             "ImageOS":"ubuntu24","ImageVersion":"fixture"}
+        details={"kernel":"k","machine":"x","uid":1000,"python":"p","go":{"version":"g"},
+                 "tools":{"compiler":"hash"},"packages":"pkg","locale":["C"],"paths":["path"]}
+        with patch.object(build.inputs,"tool_environment_details",return_value=details), \
+                patch.object(build.inputs,"clean",return_value=True), \
+                patch.object(build.inputs,"tree_inputs",return_value=("b"*40,"e"*40)):
+            result=build.fingerprint(SOURCE,env)
+            self.assertEqual(result["toolchain"],build.inputs.environment(ROOT,env))
+            self.assertEqual(result["toolchain"],digest({"image":["ubuntu24","fixture"],"tools":digest(details)}))
+            self.assertEqual(set(result["components"]),set(build.COMPONENTS))
 
     def test_opt_in_does_not_weaken_original_gates(self):
         wf=(ROOT/".github/workflows"/dag.N2).read_text()
@@ -192,6 +288,8 @@ class OriginalBuild(unittest.TestCase):
         self.assertIn("vars.BOXWEAVE_PR_NATIVE_SHARED_BUILD == '1'",wf)
         self.assertIn("vars.BOXWEAVE_PR_NATIVE_SHARED_BUILD == '1'",caller)
         self.assertEqual(wf.count("continue-on-error:"),1)
+        self.assertIn("    continue-on-error: true",caller)
+        self.assertEqual(build.FILES,{"install-tests":"install-tests"})
         self.assertIn("steps.shared_build.outcome == 'success'",wf)
         n2=(ROOT/"scripts/n2_installed_lifecycle.sh").read_text()
         self.assertLess(n2.index("verify-env"), n2.index("sudo -n true"))

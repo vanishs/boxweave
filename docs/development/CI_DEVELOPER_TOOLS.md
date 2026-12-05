@@ -25,7 +25,7 @@ Use real commit IDs. The authenticated hosted adapter alone may consume eligible
     python3 scripts/ci_native_build.py build --profile n2-a --source "$(git rev-parse HEAD)" --path /tmp/new-dev-candidate --temp-root /tmp
     python3 scripts/ci_native_build.py build --profile install-tests --source "$(git rev-parse HEAD)" --path /tmp/new-install-tests --temp-root /tmp
 
-Use nonexistent output paths outside the clean exact checkout. These build profiles require Linux amd64, pinned Go and CGO. They compile or smoke-check development inputs, never release assets. The original N2 and S25 native runners retain actual isolated Ubuntu 24.04 nonroot/sudo, Incus and storage prerequisites. Local fixture execution does not satisfy physical quota, native or WAN evidence. The optional same-run shared build experiment uses repository variable BOXWEAVE_PR_NATIVE_SHARED_BUILD=1; do not enable solely on a warm local timing estimate.
+Use nonexistent output paths outside the clean exact checkout. These build profiles require Linux amd64, pinned Go and CGO. They compile or smoke-check development inputs, never release assets. The original N2 and S25 native runners retain actual isolated Ubuntu 24.04 nonroot/sudo, Incus and storage prerequisites. Local fixture execution does not satisfy physical quota, native or WAN evidence. The optional same-run N3 test-binary sharing uses repository variable BOXWEAVE_PR_NATIVE_SHARED_BUILD=1 on the first attempt of an exact same-repository PR. A/B candidates remain locally and independently built. Original N3 isolated network tests still execute three times on each disposable VM. Sharing requires original successful producer/job/archive and current actual lane identity, exact source/tree and complete toolchain/environment digest; rejected input falls back to local compilation. An aggregate queued run is not a producer success: an independently observed in-progress exact lane is mandatory even when the aggregate reports queued. Only short bounded visibility re-observation is permitted; no release input or authorization is changed.
 
 The S2 local log/receipt verifier is available as scripts/pr191_s2_witness_map.py --help. Its result indexes supplied logs or declared receipts; the hosted same-run DAG verifier independently binds original job and artifact evidence.
 
@@ -60,6 +60,14 @@ Supply a JSON array containing one such observation per original job to the repo
 Count each original invocation once. HTTP counts are opener-level observations, not CLI command counts or all wire traffic. No raw headers, token, signed URL or arbitrary failure text is retained by these counters. The reporter also provides compact first-failed-step navigation and bounded categories; use the original log and smallest relevant test. Source tests may use dev/go_failure_index.py; native checks may use the exact lane description.
 
 The S2 hosted crosswalk emits an advisory summary from its already-read job census after original receipt validation, with no additional API queries. It cannot turn a running consumer into PASS or change the native/release gate.
+
+## Compare native cohorts and effective N3 adoption
+
+Capture two explicit first-attempt PR native runs using the existing snapshot command while their exact PR/head/base association is available. Extract each original job's sanitized observation using observe-log, assemble one JSON array per cohort, and compare:
+
+    python3 scripts/ci_run_report.py compare-native --pr 224 --base BASE_SHA --before-source BEFORE_SHA --after-source AFTER_SHA --before-snapshot /tmp/before.json --after-snapshot /tmp/after.json --before-metrics /tmp/before-observations.json --after-metrics /tmp/after-observations.json
+
+The report matches original N2 lane names and stage timings, shows producer dependency-to-start and job-created-to-start intervals separately, marks different source commits explicitly and counts actual N3 adoption only when the original verified acquisition and actual N3-use marker agree. A green optional step or upload is not adoption; unavailable logs remain unknown. Historical snapshots and supplied log observations are diagnostic data, not acceptance evidence. Partial reruns are analyzed through the original report rather than this first-attempt comparison. Record sanitized fallback reasons and fixed component digests (image, system, Go, tools, packages, locale, paths); never publish raw environment values. Compare complete original cohorts and runner variability before attributing elapsed changes to an optimization.
 
 ## Resume original effects
 

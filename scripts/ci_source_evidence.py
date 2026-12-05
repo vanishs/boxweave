@@ -169,7 +169,12 @@ def environment(root, env):
 
 
 def tool_environment(root, env):
-    """Compute a local tool-input digest, with no hosted authority.
+    """Preserve the original static-check environment digest."""
+    return digest(tool_environment_details(root, env))
+
+
+def tool_environment_details(root, env):
+    """Collect the original local tool inputs; never emit raw details.
 
     No credentials, environment dumps, proxy URLs or raw package list are
     written to evidence. An unfamiliar environment simply runs the checks.
@@ -214,12 +219,12 @@ def tool_environment(root, env):
             tools["go-tool-" + name] = hashlib.file_digest(f, "sha256").hexdigest()
     packages = command(root, "dpkg-query", "-W", "-f=${binary:Package}\\t${Version}\\n")
     # Digest the package inventory; do not expose the complete environment.
-    return digest({"kernel": platform.release(), "machine": platform.machine(),
+    return {"kernel": platform.release(), "machine": platform.machine(),
                    "uid": os.geteuid(), "go": go, "tools": tools,
                    "python": platform.python_version(),
                    "packages": hashlib.sha256(packages).hexdigest(),
                    "locale": [env.get(k, "") for k in ("LANG", "LC_ALL", "LC_CTYPE", "TZ")],
-                   "paths": [env.get(k, "") for k in ("PATH", "HOME")]})
+                   "paths": [env.get(k, "") for k in ("PATH", "HOME")]}
 
 
 def inputs(root, source, env):
