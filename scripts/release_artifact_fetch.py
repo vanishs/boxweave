@@ -49,7 +49,7 @@ class Actions:
             policy.require(base.endswith("per_page=100") and re.fullmatch(r"[1-9][0-9]?|100", path[len(base)+6:]),
                            "invalid Actions page")
         policy.require(re.fullmatch(
-            r"actions/(?:runs/[1-9][0-9]*(?:/attempts/[1-9][0-9]*(?:/jobs(?:\?per_page=100)?)?|/artifacts(?:\?per_page=100)?|/approvals|/pending_deployments)?"
+            r"actions/(?:runs/[1-9][0-9]*(?:/attempts/[1-9][0-9]*(?:/jobs(?:\?per_page=100)?)?|/jobs\?filter=all&per_page=100|/artifacts(?:\?per_page=100)?|/approvals|/pending_deployments)?"
             r"|workflows/[1-9][0-9]*/runs\?event=push&head_sha=[a-f0-9]{40}&per_page=100|workflows/quality-gate\.yml/runs\?event=(?:push|pull_request)&head_sha=[a-f0-9]{40}&per_page=100"
             r"|artifacts/[1-9][0-9]*(?:/zip)?)|commits/[a-f0-9]{40}/(?:check-runs\?filter=all&per_page=100|check-suites\?per_page=100)"
             r"|check-suites/[1-9][0-9]*/check-runs\?check_name=quality-gate&filter=all&per_page=100|environments/boxweave-release-publication|environments/boxweave-release-preparation|environments/pr225-native-approval-probe", base), "unsupported Actions read endpoint")

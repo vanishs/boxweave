@@ -19,6 +19,8 @@ REPO = "vanishs/boxweave"
 N2 = "v1-n2-installed-lifecycle.yml"
 S25 = "v1-pr191-s25-scoped.yml"
 RELEASE = "v1-release.yml"
+DAG = "v1-s2-native.yml"
+PR_ONLY_N2 = {"scoped-pr211-local", "scoped-pr211-mcp", "scoped-pr211-automatic"}
 UNMAPPED_N2 = {"scoped-retirement", "scoped-offline-empty", "scoped-offline-settled",
                "scoped-offline-original", "scoped-update-ack", "scoped-update-ack-receipt", "scoped-noquota"}
 RC_REF = re.compile(r"refs/heads/release/(v1\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*)")
@@ -65,10 +67,12 @@ def select_run(payload, workflow, source, pr):
     return matches[0] if matches else None
 
 
-def checked_lane(run, jobs, artifacts, lane, source, identity_only=False):
+def checked_lane(run, jobs, artifacts, lane, source, identity_only=False, *, dag=False):
     release_s25 = lane == "s25" and run["path"] == ".github/workflows/" + RELEASE
     job_name = ("v1-prerelease-nested-S2.5-isolated-runner" if release_s25 else
                 "s25-scoped-nested-startup-and-lifecycle") if lane == "s25" else "installed-lifecycle (" + lane + ")"
+    if dag:
+        job_name = dag_job_name(lane)
     j = [x for x in records(jobs, "jobs") if x["name"] == job_name]
     if len(j) != 1 or j[0]["status"] != "completed" or j[0]["conclusion"] != "success" or j[0]["run_id"] != run["id"]:
         raise ValueError("missing/failed exact native job: " + lane)
@@ -82,6 +86,13 @@ def checked_lane(run, jobs, artifacts, lane, source, identity_only=False):
     elif release_s25:
         required.extend(("Require the exact protected v1 HEAD before touching a disposable VM",
                          "Real nested independent Agent/Incus verifier"))
+    if dag:
+        if lane == "s25":
+            required.extend(("Validate isolated LAB scripts and independent verifier",
+                             "Exact-source native L0 -> MCP L1 -> MCP L2, two Agents and independent verification"))
+        else:
+            required.extend(("Exact-head native bootstrap, Scoped install, recovery and retirement",
+                             "Require original installed lane assertions"))
     for step in required:
         if len([x for x in j[0]["steps"] if x["name"] == step and
                 x["status"] == "completed" and x["conclusion"] == "success"]) != 1:
@@ -95,8 +106,11 @@ def checked_lane(run, jobs, artifacts, lane, source, identity_only=False):
             meta["repository_id"] != run["repository"]["id"] or
             meta["head_repository_id"] != run["repository"]["id"]):
         raise ValueError("artifact provenance mismatch: " + lane)
-    return {"lane": lane, "run_id": run["id"], "attempt": run["run_attempt"],
-            "job_id": j[0]["id"], "artifact_id": a[0]["id"], "artifact_name": name}
+    loc = {"lane": lane, "run_id": run["id"], "attempt": run["run_attempt"],
+           "job_id": j[0]["id"], "artifact_id": a[0]["id"], "artifact_name": name}
+    if dag:
+        loc["route"] = "SAME_RUN_PR_DAG"
+    return loc
 
 
 def pr_inventory(path, key):
@@ -226,7 +240,7 @@ def bind_receipt(receipt, location, event_sha, release_ref=None, pr=None):
                 ci["job"] != job or receipt["report"]["source"] != event_sha):
             raise ValueError("release receipt workflow/ref/job mismatch")
     else:
-        workflow = S25 if location["lane"] == "s25" else N2
+        workflow = DAG if location.get("route") == "SAME_RUN_PR_DAG" else (S25 if location["lane"] == "s25" else N2)
         job = "s25-bridgehead-lab" if location["lane"] == "s25" else "installed-lifecycle"
         if (type(pr) is not int or pr <= 0 or
                 ci.get("workflow_ref") != REPO + "/.github/workflows/" + workflow + "@refs/pull/" + str(pr) + "/merge" or
@@ -430,7 +444,7 @@ def download_receipt(loc, directory, expected):
     return json.loads(files[0].read_text())
 
 
-def collect_receipts(metadata, lanes, source, event_sha, release_ref=None, pr=None):
+def collect_receipts(metadata, lanes, source, event_sha, release_ref=None, pr=None, *, reader=None):
     if set(metadata) != set(lanes):
         raise ValueError("incomplete required native lane inventory")
     if len({m["job_id"] for m in metadata.values()}) != len(lanes) or len({
@@ -441,11 +455,136 @@ def collect_receipts(metadata, lanes, source, event_sha, release_ref=None, pr=No
         for lane in lanes:
             loc = metadata[lane]
             expected = "pr191-s25-lane.json" if lane == "s25" else "pr191-s2-lane.json"
-            receipt = download_receipt(loc, Path(root) / lane, expected)
+            receipt = (reader or download_receipt)(loc, Path(root) / lane, expected)
             bind_receipt(receipt, loc, event_sha, release_ref, pr)
             receipts.append(receipt)
     report = evaluate_receipts(receipts, source)
     return report, receipts
+
+
+def dag_job_name(lane):
+    return ("s25 / s25-scoped-nested-startup-and-lifecycle" if lane == "s25" else
+            "n2-mapped / installed-lifecycle (" + lane + ")")
+
+
+def dag_run(run, source, pr, run_id, attempt):
+    """The caller is the only producer workflow; no cross-run discovery."""
+    from release_candidate import REPO_ID, positive
+    if (not positive(run_id) or not positive(attempt) or run.get("id") != run_id
+            or run.get("run_attempt") != attempt or run.get("status") != "in_progress"
+            or run.get("path") != ".github/workflows/" + DAG
+            or run.get("repository", {}).get("id") != REPO_ID
+            or run.get("head_repository", {}).get("id") != REPO_ID
+            or select_run({"workflow_runs": [run], "total_count": 1}, DAG, source, pr) != run):
+        raise ValueError("exact active same-run PR DAG identity not established")
+    return run
+
+
+class ArtifactNotVisible(ValueError):
+    pass
+
+
+def dag_locations(run, all_jobs, current_jobs, artifacts, lanes, source):
+    """Pure verifier after successful needs; current consumer is still running.
+
+    Do not require overall run completion (that would wait on this consumer).
+    The scheduler's successful dependencies establish producer settlement.
+    The explicit attempt inventory must agree with the all-attempt view.
+    """
+    from release_candidate import positive
+    if len(lanes) != len(set(lanes)):
+        raise ValueError("duplicate requested lane")
+    latest = run["run_attempt"]
+    actual = records(all_jobs, "jobs")
+    current = records(current_jobs, "jobs")
+    for rows in (actual, current, records(artifacts, "artifacts")):
+        if any(not positive(row.get("id")) for row in rows) or len({row["id"] for row in rows}) != len(rows):
+            raise ValueError("duplicate or invalid DAG inventory identity")
+    # Current attempt inventory can include unrelated jobs with changing
+    # status. Compare mapped job IDs and conclusions, not their timestamps.
+    names = {dag_job_name(lane) for lane in lanes} | {"s2-native-blackbox"}
+    def signature(rows):
+        return sorted((row["id"], row["name"], row["run_attempt"], row["run_id"],
+                       row["head_sha"], row["status"], row["conclusion"])
+                      for row in rows if row["name"] in names)
+    if any(row.get("run_attempt") != latest for row in current):
+        raise ValueError("wrong current attempt inventory")
+    if signature([row for row in actual if row.get("run_attempt") == latest]) != signature(current):
+        raise ValueError("current/all DAG attempt inventories disagree")
+    consumers = [row for row in current if row["name"] == "s2-native-blackbox"]
+    if (len(consumers) != 1 or consumers[0]["status"] != "in_progress"
+            or consumers[0]["run_id"] != run["id"] or consumers[0]["head_sha"] != source):
+        raise ValueError("current DAG consumer not established")
+    locations, producers = {}, {}
+    for lane in lanes:
+        attempts = {}
+        for job in actual:
+            if job["name"] != dag_job_name(lane):
+                continue
+            a = job.get("run_attempt")
+            if (not positive(a) or a > latest or a in attempts
+                    or job.get("run_id") != run["id"] or job.get("head_sha") != source):
+                raise ValueError("invalid DAG producer attempt: " + lane)
+            attempts[a] = job
+        if not attempts:
+            raise ValueError("missing DAG producer: " + lane)
+        a = max(attempts)
+        job = attempts[a]
+        if job["status"] != "completed" or job["conclusion"] != "success":
+            raise ValueError("latest DAG producer not successful: " + lane)
+        name = "pr191-s2-" + lane + "-attempt-" + str(a)
+        if not any(row["name"] == name for row in records(artifacts, "artifacts")):
+            raise ArtifactNotVisible("mapped DAG artifact not visible: " + lane)
+        loc = checked_lane({**run, "run_attempt": a},
+                           {"jobs": [job], "total_count": 1}, artifacts, lane, source, dag=True)
+        locations[lane], producers[lane] = loc, job
+    return locations, producers
+
+
+def dag_collect(api_client, source, pr, event_sha, run_id, attempt, lanes):
+    """Bounded post-dependency readback. Only short upload visibility retries."""
+    from datetime import datetime, timezone
+    import release_artifact_fetch as fetch
+    import release_candidate as candidate
+    from release_plan import load_json
+    prefix = "actions/runs/" + fetch.positive_id(run_id)
+    run = dag_run(api_client.get(prefix), source, pr, run_id, attempt)
+    def census(path, key):
+        rows = fetch.inventory(api_client, path, key)
+        return {key: rows, "total_count": len(rows)}
+    # Both current and all-attempt inventories are necessary for partial reruns.
+    all_jobs = census(prefix + "/jobs?filter=all&per_page=100", "jobs")
+    current_jobs = census(prefix + "/attempts/" + str(attempt) + "/jobs?per_page=100", "jobs")
+    deadline = time.monotonic() + 20
+    for observation in range(4):
+        artifacts = census(prefix + "/artifacts?per_page=100", "artifacts")
+        try:
+            locations, producers = dag_locations(run, all_jobs, current_jobs, artifacts, lanes, source)
+            break
+        except ArtifactNotVisible:
+            if observation == 3 or time.monotonic() >= deadline:
+                raise
+            time.sleep(min(3, max(0, deadline-time.monotonic())))
+    inventory = {row["id"]: row for row in records(artifacts, "artifacts")}
+    def read(loc, directory, expected):
+        meta = api_client.get("actions/artifacts/" + fetch.positive_id(loc["artifact_id"]))
+        original = inventory[loc["artifact_id"]]
+        if any(meta.get(k) != original.get(k) for k in
+               ("id", "name", "digest", "size_in_bytes", "created_at", "expires_at", "expired", "workflow_run")):
+            raise ValueError("DAG artifact metadata drift")
+        job = producers[loc["lane"]]
+        identity = candidate.archive_identity(meta, {**run, "run_attempt": loc["attempt"]},
+                                               loc["attempt"], job, source, datetime.now(timezone.utc),
+                                               max_archive=65536)
+        directory.mkdir()
+        archive = directory / "original.zip"
+        api_client.archive(identity["artifact_id"], archive)
+        fetch.extract_verified(archive, identity, directory / "data", "unused", names={expected: 8192})
+        return load_json((directory / "data" / expected).read_bytes())
+    report, receipts = collect_receipts(locations, lanes, source, event_sha, pr=pr, reader=read)
+    # An original run cannot silently be superseded during receipt transport.
+    dag_run(api_client.get(prefix), source, pr, run_id, attempt)
+    return locations, report, receipts
 
 
 def pr_context(env, source, pr_text, event_sha):
@@ -481,15 +620,24 @@ def main():
             json.dump(receipt, out, sort_keys=True)
             out.write("\n")
         return
-    source, pr_text, event_sha = sys.argv[1:]
+    dag = len(sys.argv) == 5 and sys.argv[1] == "--dag"
+    source, pr_text, event_sha = sys.argv[2:] if dag else sys.argv[1:]
     pr = pr_context(os.environ, source, pr_text, event_sha)
     if subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() != source:
         raise ValueError("checkout source mismatch")
     lanes = sorted({lane for row in load_map() for lane in row["requires"]})
     # Observe mapped lanes independently of unrelated N2 gate completion.
     # No producer is dispatched or retried by this read-only consumer.
-    metadata = observe_pr_lanes(source, pr, lanes)
-    report, _ = collect_receipts(metadata, lanes, source, event_sha, pr=pr)
+    if dag:
+        from release_artifact_fetch import Actions
+        if os.environ.get("N2_RESULT") != "success" or os.environ.get("S25_RESULT") != "success":
+            raise ValueError("mapped DAG dependencies did not succeed")
+        metadata, report, _ = dag_collect(Actions(os.environ["GH_TOKEN"]), source, pr, event_sha,
+                                          int(os.environ["GITHUB_RUN_ID"]), int(os.environ["GITHUB_RUN_ATTEMPT"]), lanes)
+    else:
+        # Historical route only; the current PR workflow always uses --dag.
+        metadata = observe_pr_lanes(source, pr, lanes)
+        report, _ = collect_receipts(metadata, lanes, source, event_sha, pr=pr)
     # This is the original S2 coverage scope, not the whole N2 gate or public WAN.
     print(json.dumps({"source": source, "jobs": [metadata[lane] for lane in lanes],
                       "mapped_markers": report["original_marker_rows"],

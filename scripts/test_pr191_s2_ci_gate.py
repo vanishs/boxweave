@@ -3,6 +3,7 @@ from contextlib import redirect_stdout
 import io
 import hashlib
 import json
+import re
 from pathlib import Path
 import struct
 import tempfile
@@ -192,7 +193,7 @@ class S2CIGateTests(unittest.TestCase):
             "group: v1-n2-${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == '1' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}-${{ matrix.mode }}",
             "      cancel-in-progress: false",
         ])
-        modes = source.split("mode: [", 1)[1].split("]", 1)[0].split(", ")
+        modes = json.loads(re.search(r"mode: .*?\|\| '(\[.*?\])'", source)[1])
         self.assertEqual(len(modes), 29)
         self.assertEqual(len(set(modes)), 29)
         self.assertIn("Require the exact protected v1 HEAD for a controlled RC producer", source)
@@ -202,17 +203,16 @@ class S2CIGateTests(unittest.TestCase):
         root = Path(".github/workflows")
         names = (g.N2, g.S25, "v1-s2-native.yml")
         sources = [(root / name).read_text() for name in names]
-        paths = []
-        for src in sources:
-            selected = set()
-            for line in src.split("    paths:\n", 1)[1].splitlines():
-                if not line.startswith("      - "):
-                    break
-                selected.add(line.strip().removeprefix("- ").strip("'"))
-            paths.append(selected)
+        for producer in sources[:2]:
+            self.assertIn("workflow_call:", producer)
+            self.assertNotIn("  pull_request:", producer)
+        selected = set()
+        for line in sources[2].split("    paths:\n", 1)[1].splitlines():
+            if not line.startswith("      - "):
+                break
+            selected.add(line.strip().removeprefix("- ").strip("'"))
+        paths = [selected]
         self.assertTrue(paths[0])
-        self.assertEqual(paths[0], paths[1])
-        self.assertEqual(paths[0], paths[2])
         self.assertTrue({"scripts/**", "internal/**", "cmd/**", "install.sh",
                          "uninstall.sh", "VERSION", "Makefile", "go.mod", "go.sum"} <= paths[0])
         self.assertFalse(any(p.startswith("docs/") or p == "**" for p in paths[0]))
@@ -285,7 +285,7 @@ class ReleaseCIGateTests(unittest.TestCase):
     def test_full_n2_required_including_unmapped_gates(self):
         run, _, _ = release_run()
         import re
-        modes = re.search(r"^        mode: \[(.+)\]$", Path(".github/workflows/v1-n2-installed-lifecycle.yml").read_text(), re.M)[1].split(", ")
+        modes = json.loads(re.search(r"mode: .*?\|\| '(\[.*?\])'", Path(".github/workflows/v1-n2-installed-lifecycle.yml").read_text())[1])
         rows = [{"id": i+100, "name": "installed-lifecycle ("+lane+")", "run_id": 10,
                  "status": "completed", "conclusion": "success",
                  "steps": [success_step(name) for name in (

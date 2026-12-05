@@ -26,10 +26,35 @@ permissions:
   contents: read
 
 jobs:
+  # The mapped dependency set is intentionally separate from the ten
+  # independently required N2 lanes. Neither consumer nor producer polls.
+  n2-mapped:
+    if: github.event_name == 'pull_request' && github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/v1-n2-installed-lifecycle.yml
+    with:
+      modes: '["scoped","scoped-create-ack","scoped-delete-ack","scoped-create-wal-before","scoped-create-wal-after","scoped-delete-wal-before","scoped-delete-wal-after","scoped-exec-wal-before","scoped-exec-wal-after","scoped-update-ack-wal-before","scoped-update-ack-wal-after","scoped-exec-crash","scoped-sdk-compat","scoped-s2-native","scoped-exec-retention","scoped-update-transport","scoped-physical-quota","scoped-auth-races","scoped-malformed-exec","scoped-stop-ack","scoped-overlap","scoped-altpool"]'
+
+  n2-independent:
+    if: github.event_name == 'pull_request' && github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/v1-n2-installed-lifecycle.yml
+    with:
+      modes: '["scoped-retirement","scoped-offline-empty","scoped-offline-settled","scoped-offline-original","scoped-update-ack","scoped-update-ack-receipt","scoped-noquota","scoped-pr211-local","scoped-pr211-mcp","scoped-pr211-automatic"]'
+
+  s25:
+    if: github.event_name == 'pull_request' && github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository
+    uses: ./.github/workflows/v1-pr191-s25-scoped.yml
+
   s2-native-blackbox:
-    if: github.repository == 'vanishs/boxweave' && (github.ref == 'refs/heads/feat/v1-s2-operations-20261110' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+    needs: [n2-mapped, s25]
+    if: ${{ !cancelled() && github.repository == 'vanishs/boxweave' && (github.ref == 'refs/heads/feat/v1-s2-operations-20261110' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 15 || 90 }}
     permissions:
       contents: read
       actions: read
@@ -37,6 +62,12 @@ jobs:
       RUNNER_ENVIRONMENT: github-hosted
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
+      - name: Require both mapped producer dependencies
+        if: github.event_name == 'pull_request'
+        env:
+          N2_RESULT: ${{ needs.n2-mapped.result }}
+          S25_RESULT: ${{ needs.s25.result }}
+        run: test "$N2_RESULT" = success && test "$S25_RESULT" = success
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -76,9 +107,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EXACT_HEAD: ${{ github.event.pull_request.head.sha }}
           EXACT_PR: ${{ github.event.pull_request.number }}
+          N2_RESULT: ${{ needs.n2-mapped.result }}
+          S25_RESULT: ${{ needs.s25.result }}
         run: |
           set -euo pipefail
           python3 scripts/test_pr191_s2_witness_map.py
           python3 scripts/test_pr191_s2_ci_gate.py
-          python3 scripts/pr191_s2_ci_gate.py "$EXACT_HEAD" "$EXACT_PR" "$GITHUB_SHA" | tee "$RUNNER_TEMP/s2-scoped-crosswalk.log"
+          python3 scripts/pr191_s2_ci_gate.py --dag "$EXACT_HEAD" "$EXACT_PR" "$GITHUB_SHA" | tee "$RUNNER_TEMP/s2-scoped-crosswalk.log"
           grep -Fxq P1B_SCOPED_S2_EXACT_CI_CROSSWALK=PASS "$RUNNER_TEMP/s2-scoped-crosswalk.log"
