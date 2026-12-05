@@ -104,3 +104,104 @@ Further #222 noquota log readback (job 144932696568): source-to-candidate-digest
 4. Revised priority: P1 canonical source assertions and P3 PR crosswalk scheduling have strong direct evidence; P2 conservative exact-evidence reuse needs full closure design; P4 share immutable candidate/helper builds while retaining negative witness and per-lane native setup; P5 optimize remaining calls/archives after #225, P6 existing trigger/concurrency/reporting cleanup, P7 comparative hosted verification. P1/P3 sequencing can be refined after P0 closure; no production workflow edits or required gate removals in this increment.
 
 P0 is not signed off: exact aggregate runner-minutes, queue/critical path, complete marker and closure inventory, actual API counts/bytes, current protection and remaining failed/rerun timing samples are unverified. No performance improvement, new native pass, new release or CI acceptance is claimed. Preserve the topic draft, incorporate latest protected v1 normally before code changes, and check for concurrent owner/agent changes.
+
+
+## P0 increment 2 — PR #232 anchor, complete job inventories, source and witness retention
+
+P0 status: in progress. Live v1 readback is identical to #232 merge `f45a0c30728ca175afd87c029a356112efd0b462` (2026-12-04 17:20:50 Pacific), confirmed by compare. #232 head `ac9d8c5cacfacb5f3f11017e47d5b34573b4c8e6`, S1 actual synthetic merge checkout `d3f4baf569ba018d9038c7e6ead1382f91286a77` (original job 145479325425 log), and protected merge all have identical complete tree `c6b524eb773463bc75bacd4792c27be1374ec9d7`, independently verified by Git commit objects. They are distinct source identities. #232 is the current implementation baseline, not merely #225/#230. Its 20 changed files are release controller, workflows, regression tests and documentation; no product Go runtime change. All six original #232 PR workflows and both merged v1 workflows succeeded. No new release is needed for this research.
+
+### Complete original execution inventories
+
+The previous first-page-only blocker is resolved using the authorized raw GET Actions run jobs endpoint with per_page=100; every inventory below was checked against total_count. Start/completion timestamps are now available. Execution seconds = sum of completed_at minus started_at over non-skipped jobs, including failures; not billing minutes or a sum of queue delays. Span = latest completion minus earliest start; does not include initial workflow creation or prove a complete dependency critical path. Job-created-to-start is the observable scheduling delay (not necessarily exclusively resource queue; environment/dependency/platform admission may contribute). All times UTC.
+
+| Complete cohort | Run IDs | Executed jobs | Execution seconds | Runner-min | Span |
+| --- | --- | ---: | ---: | ---: | --- |
+| #223 VERSION-only PR | 47304423876, 47304423943, 47304423851, 47304423900, 47304423882, 47304424105 | 41 | 8587 | 143.12 | 12m45s |
+| #230 PR | 47453519071, 47453518947, 47453519002, 47453519068, 47453518957, 47453518938 | 41 | 8811 | 146.85 | 15m03s |
+| #232 PR | 47458925725, 47458925693, 47458925699, 47458925720, 47458925695, 47458925697 | 41 | 8810 | 146.83 | 14m25s |
+| Original v1.0.1 Stable attempt | 47319137422 | 39 | 6950 | 115.83 | 18m19s |
+| Native v1.0.2 Stable | 47447777449 | 42 | 7320 | 122.00 | 25m21s |
+| RC publication resume attempt 1 | 47310026713 | 1 | 36 | 0.60 | 36s |
+
+#223/#230/#232 each had 32 successful N2 jobs and one S25, one S2, one S1, one quality, five active candidate jobs; skipped legacy candidate jobs differ. Original Stable: 38 success, 1 failure, 3 skipped; failure was original publication job 145003242441, not the 30 native lane acceptance. Native Stable: 42 success, 2 skipped. RC resume attempt 1 failed on anonymous 403 remaining=0 (job 144962722533, original log confirmed); attempt 3 successful publisher job 144987821369 log span 121s, closeout 144988971383 log span 16s; original RC v1.0.1-rc.1 release 468971364 read back and metadata complete. Never infer absence or replay a write from the 403. Original #225 Stable recovery and partial publication readback are already addressed; do not regress those protections.
+
+| #232 group | Execution sec | Created-to-start sum sec | Max created-to-start sec |
+| --- | ---: | ---: | ---: |
+| N2 32 lanes | 6817 | 3400 | 282 |
+| S2 crosswalk | 864 | 3 | 3 |
+| S1 | 141 | 3 | 3 |
+| quality-gate | 207 | 2 | 2 |
+| S25 | 361 | 2 | 2 |
+| candidate scope/source/two architectures/manifest | 420 | 409 | 139 |
+
+N2 accounts for 77.4% of #232 execution seconds. S2 alone accounts for 9.8%. Source quality triplet (S1 141s + quality 207s + candidate source 244s) = 592s, 6.7%, not all redundant. N2 max observed scheduling delay was 340s in #223, 317s in #230 and 282s in #232. #230 noquota job 145461069502 had 127s execution, **317s created-to-start**: apparent long delay is primarily scheduling in that sample. #232 noquota log window 171s: candidate digest after 10.0s, next signing-key stage after 48.2s, native-bootstrap 69.1s, both required noquota markers observed. Historical #222/#223 native bootstrap 40.5s/47.0s; original Stable noquota job 144995909686 log window 163s, bootstrap 59.7s. Preserve exact real fixture. #232 noquota and scoped-s2-native logs independently report identical candidate-a SHA-256 `349878d8ee726f4d071969f37efa9268c1b51924deff29843b951fe22908b0be`; strong evidence for investigating immutable shared build outputs, not proof of every lane or a substitute for separate native installation.
+
+#232 S2 job 145479325579: first 0/23 at 01:05:18Z, 22/23 at 01:13:22Z, all ready at 01:18:51Z, PASS at 01:19:12Z. Last mapped native job scoped-s2-native 145479327309 started 01:08:04Z (195s after job creation), ended 01:18:19Z, duration 615s. S2 completion 01:19:16Z. Approximate producer-to-crosswalk-completion gap 57s, including observation and verifier work. S2 final readiness-to-PASS 21s; #223/#230 observed ~20/22s. Dependency scheduling reduces runner occupancy; it does not erase the native lane's duration or promise the whole PR becomes 21s. #232 scoped-s2-native log window 613s versus #230 833s: stage durations vary, with remaining post-bootstrap native acceptance dominant in these samples. Whole-matrix sum and queue observations are now available; precise platform capacity attribution is not.
+
+### Artifact inventory and transport budget
+
+Complete artifact inventories read from original run endpoints; size_in_bytes is stored compressed artifact metadata, not actual transfer accounting. All named examples below were unexpired at observation. Original Stable v1.0.1 run 47319137422: 38 artifacts, 76,694,763 bytes total. Native RC run 47443789818: 40 artifacts, 76,654,309 bytes. Native Stable v1.0.2 run 47447777449: 41 artifacts, 76,697,411 bytes. #232 PR N2: 23 artifacts, 23,489 bytes; candidate: 3 artifacts, 76,622,754 bytes.
+
+- Native Stable complete package artifact 15899864289: 38,348,397 bytes; architecture artifacts 15901143290 (amd64 19,889,394 bytes) and 15900941678 (arm64 18,385,329 bytes). 30 lanes each acquiring one original complete package would imply about 1.150 GB decimal compressed package payload (38,348,397 × 30), before full original seal/final acceptance/publication retrieval and HTTP overhead. This is a source/metadata-derived transport estimate, not measured traffic. #225 bound-seal optimization already avoids 30 × (19,889,394 + 18,385,329) = about 1.148 GB of redundant architecture archive payload versus a hypothetical all-three-per-lane route. Do not count it as a new #224 improvement. Candidate package-only transport remains a significant P5 opportunity subject to exact seal and binary provenance.
+- #232 ordinary candidate artifacts: 15906767125 amd64 19,889,326 bytes, 15906137600 arm64 18,385,209 bytes, 15905778345 combined 38,348,219 bytes. PR and merged source candidates are not necessarily eligible release binaries (different commit/version ldflags). Preserve amd64/arm64 independent builds/tests and six-asset proof.
+- PR S2 observes two workflow-run inventories per poll and per-producer job/artifact inventories, then reads original mapped receipt archives. Log prints only changes, so actual HTTP GET/retry/redirect counts cannot be recovered by counting log lines. P5 must instrument this at the existing API boundary, including paginated pages, stable vs mutable reads, status, bytes and auth class. No token/header/redirect URL logging. Existing counted_pages/read_response and original archive reuse are baseline. The complete run/size inventories were obtained by authenticated read-only connector; do not route this through anonymous retries or publish to test.
+
+### Live ruleset and exact source-command retention
+
+Fresh repository ruleset 26842628 is active on refs/heads/v1: strict required quality-gate (integration 15368), normal PR, resolved threads, deletion/non-fast-forward protection, no bypass actors and current_user_can_bypass never. No extra mandatory check name is proposed. Environment policy not independently re-read by this P0 increment. Keep current protection and original release approvals. The #232 S1 synthetic merge tree equality proves equivalence only for this sample, not arbitrary stale-base PRs.
+
+| Canonical producer today | Preserve assertions (including unique ones) | Potential overlap / closure condition |
+| --- | --- | --- |
+| .github/workflows/quality-gate.yml | Exact head, full history, scope and local hook tests; format, YAML duplicate keys, whitespace, tracked shell syntax; all scripts/test_*.py plus pr188_h3a_oauth.py; N4 1024 SQLite and N3 native model 1024/1025 + snapshot lease race; Go mod verify/tidy, vet, CGO race, -tags=s1lab internal/install, build. Docs-only verdict is distinct. | Canonical exact-head source gate. Full test input closure includes source, tests, shell, scripts, dependency metadata, workflow and environment. Do not discard tagged or focused assertions. |
+| .github/workflows/v1-s1-check.yml | Default merge-ref checkout, go mod verify/build; negative CGO=0 rejection (specific ERROR_BOXWEAVE_SQLITE_REQUIRES_CGO_ENABLED); race; gofmt cmd/internal; standalone status not-ready, token create/revoke, uninstalled service startup refusal; 3 focused authorization/MCP tests. | Race/build/format overlap only after merge/head tree, toolchain, runner image, environment and test flags matched; unique negative and standalone fixtures must remain. Same three focused tests may be included in full race suite, but flags and separately asserted outcomes need review. |
+| .github/workflows/v1-release.yml source | Exact head make verify: formatting/YAML/tidy, vet, mod verify, race, selected Python, BWdev tests, witness/regression scripts; compile two build-tag-ignore native probes; cross-check shell PASS marker strings; shell syntax; release manifest and candidate-build tests; VERSION/selector syntax and non-publication distinction. | Make verify Python subset and common Go checks can use canonical evidence only if scope and inputs match. BWdev discovery is outside scripts; keep explicit coverage. Preserve ignore-tag probe compilation and manifest/selector assertions. |
+| Candidate architecture jobs and manifest | Native target/CGO, exact source and version stamping, platform-specific go test -count=1 ./..., binary digest and manifest identities; independent amd64/arm64 and original assets. | Not interchangeable with race or across architecture, source commit, version, flags or runner. Separate source-independent proofs from exact-binary checks. |
+| Ordinary N2 and S25 | All 32 PR N2 and S25 native execution, original transcript/receipt, per-lane installer, package, network/storage, recovery, native cleanup, independent nested/SDK behavior. | Shared source/helper builds only with complete exact input closure; real native/isolated environment or fault injectors not reusable merely because source tree is equal. |
+| Unified prepared native and release | All 29 release N2 + S25, exact packaged candidate and all required crosswalk/native gates; original seal, source/arch/attempt/artifact and independent publication byte verification; current approval/closeout. | No substituted PR/RC candidate or forged marker; retain exact native release gates until equivalent evidence contract is explicitly implemented and demonstrated. |
+
+Conservative invalidation design for P1/P2: default FULL for unknown paths, unknown closure, changed workflow/test/fixture/dependency/toolchain/runner/architecture/flags, stale base, untrusted producer or missing/expired/changed evidence. Docs-only fast path must preserve exact required check and classifier tests. VERSION-only and selector-only require explicit metadata validation and only reuse positively proved version-independent assertions; never reuse a stamped binary based on tree equality. Controller-only change still requires all relevant release script regression tests and protected orchestration/approval/receipt semantics; product-native reuse is a future conservative contract, not a current waiver. For runtime/installer/network/storage/operation/auth changes, default full affected and shared native closure until dependency model is proven. P0 has identified producer groups, not yet a machine-enforced exhaustive per-file closure.
+
+### Exact 72-marker retention inventory
+
+Authoritative source at #232 merge: [pr191_s2_witness_map.json](https://github.com/vanishs/boxweave/blob/f45a0c30728ca175afd87c029a356112efd0b462/scripts/pr191_s2_witness_map.json), blob `f681cc505d8eea4429a6f43bb82219e648ffdc9a`. Programmatic inspection of the actual JSON: 64 rows, 72 original marker names, 72 distinct names, 48 direct, 24 replacement markers. Exact old-to-required pattern mapping remains in authoritative JSON rather than copying it into a second mutable implementation. This derived index covers every producer; marker counts overlap for multi-lane conjunctions, and lane-specific pattern counts are deduplicated within each lane. No marker is retired by this research.
+
+| Producer | Original markers requiring lane | Distinct required transcript patterns | Replacement markers requiring lane |
+| --- | ---: | ---: | ---: |
+| s25 | 5 | 10 | 5 |
+| scoped | 3 | 3 | 3 |
+| scoped-altpool | 1 | 2 | 1 |
+| scoped-auth-races | 3 | 13 | 1 |
+| scoped-create-ack | 2 | 2 | 2 |
+| scoped-create-wal-after | 1 | 3 | 1 |
+| scoped-create-wal-before | 1 | 3 | 1 |
+| scoped-delete-ack | 1 | 2 | 1 |
+| scoped-delete-wal-after | 1 | 3 | 1 |
+| scoped-delete-wal-before | 1 | 3 | 1 |
+| scoped-exec-crash | 4 | 4 | 0 |
+| scoped-exec-retention | 2 | 7 | 1 |
+| scoped-exec-wal-after | 1 | 4 | 1 |
+| scoped-exec-wal-before | 1 | 4 | 1 |
+| scoped-malformed-exec | 2 | 5 | 1 |
+| scoped-overlap | 4 | 4 | 0 |
+| scoped-physical-quota | 1 | 1 | 0 |
+| scoped-s2-native | 41 | 59 | 7 |
+| scoped-sdk-compat | 1 | 1 | 0 |
+| scoped-stop-ack | 1 | 3 | 1 |
+| scoped-update-ack-wal-after | 2 | 3 | 2 |
+| scoped-update-ack-wal-before | 2 | 3 | 2 |
+| scoped-update-transport | 4 | 2 | 4 |
+
+Cross-lane conjunctions (do not convert to OR or infer from partial successes):
+
+- `S2_P1_SIMULATED_WAN_HTTPS_POSITIVE_TLS_BEFORE`, `S2_P1_SIMULATED_WAN_HTTPS_ON_OFF_ON_GUEST`, `S2_NATIVE_SIMULATED_WAN_SERVER_INDEPENDENT_ON_OFF_ON_TWO_HITS`: require **all** `scoped-s2-native`, `s25`.
+- `S2_P0_NATIVE_202_COMBINED_WITH_SQLITE_COMMIT_FAULT_BOTH_PHASES`, `S2_P0_REAL_NATIVE_EFFECT_AFTER_ACTUAL_SQLITE_SYNC_KILL`: require **all** `scoped-update-ack-wal-before`, `scoped-update-ack-wal-after`.
+- `S2_SQLITE_WAL_FSYNC_BEFORE_REAL_KILL_UNKNOWN_NO_REPLAY`: require **all** `scoped-create-wal-before`, `scoped-delete-wal-before`, `scoped-exec-wal-before`.
+- `S2_SQLITE_WAL_FSYNC_AFTER_REAL_KILL_UNKNOWN_NO_REPLAY`: require **all** `scoped-create-wal-after`, `scoped-delete-wal-after`, `scoped-exec-wal-after`.
+- `S2_P1_REAL_STOP_AND_DELETE_NATIVE_202_ACK_LOSS_NO_REPLAY`: require **all** `scoped-stop-ack`, `scoped-delete-ack`.
+- `S2_P0_GENERAL_UNKNOWN_STAGED_ROOT_CLI_DUAL_CONFIRMATION`, `S2_P0_GENERAL_UNKNOWN_AUDIT_DURABLE`, `S2_P0_GENERAL_UNKNOWN_LOCAL_RELEASE_NO_RETRY`: require **all** `scoped`, `scoped-update-transport`.
+
+Additional mandatory release N2 lanes not mapped to these 72 markers (from UNMAPPED_N2): scoped-retirement, scoped-offline-empty, scoped-offline-settled, scoped-offline-original, scoped-update-ack, scoped-update-ack-receipt, scoped-noquota. They still require original exact successful producer identity and independent lane-local assertions (pr191_n2_installed_gate.sh, release_prepared_evidence.py). Three additional independent ordinary PR N2 modes: scoped-pr211-local, scoped-pr211-mcp, scoped-pr211-automatic (with advisory portable MCP suite separate from mandatory gate). Preserve all common installer/diagnostic/guard/authority/no-effect checks and lane-specific assertions; do not equate a marker table to complete test coverage. Lane receipt checks include exact source, distinct transcript digest, candidate SHA, map SHA, workflow/job/run/attempt/event identity, ordered operation_list witnesses and original ACK/WAL lineage. The current verifier binds workflow file and job IDs explicitly; P3 DAG migration needs updated, independently tested receipt provenance, not a blanket acceptance of old/new arbitrary workflow identities. Public WAN and arm64 lifecycle are distinct additional scopes, not inferred by these markers.
+
+### Next P0 boundary
+
+Complete job inventories, sampled runner execution and scheduling delay, size metadata, live ruleset, exact #232 source/merge tree, unique source assertions, full marker/producer index, one failed/resumed cohort and key input invalidation boundaries are now documented. Still open: exact measured HTTP call/transfer counts (requires safe instrumentation or existing detailed logs), complete per-lane fixture dependency closure and additional complete failed/rerun/latest merged/RC timing cohorts, including true review/admission delays versus execution. Do not mark P0 PASS solely on static source estimates. Use a bounded read-only or isolated measurement fixture; no production dispatch. Prefer one coherent implementation batch after P0, then normal topic-branch merge of current protected v1 and exact checks. P1/P3 strong evidence remains; P4 has the largest aggregate runner-minutes opportunity, but preserve true clean native per-lane behavior. No production change, no v1 branch mutation, no force-push, and no newly claimed release or native acceptance in this increment.
