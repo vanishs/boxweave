@@ -1,6 +1,6 @@
 # MCP acceptance with Python
 
-The optional one-command entry is [scripts/mcp_acceptance.py](../../scripts/mcp_acceptance.py). Run it on the Linux controller itself, from a complete source checkout or source archive matching the installed release. It uses Python 3.10+ standard library and the existing loopback MCP client, scenario runner and reports; no pip installation is required. The script is not currently installed by the binary installer and this PR is not a published release. See [Agent acceptance](MCP_AGENT_ACCEPTANCE.md) for a connected remote Agent.
+The optional one-command entry is [scripts/mcp_acceptance.py](../../scripts/mcp_acceptance.py). Run it inside the selected controller's own Linux host (including an authorized nested Box), from a complete source checkout or source archive matching the installed release. It uses Python 3.10+ standard library and the existing loopback MCP client, scenario runner and reports; no pip installation is required. The script is not installed by the binary installer. See [Agent acceptance](MCP_AGENT_ACCEPTANCE.md) for a connected remote Agent.
 
 ## Quick start
 

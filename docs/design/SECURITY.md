@@ -4,6 +4,8 @@
 
 **Multi-Agent continuity does not expand authority.** Verified `actor_id`/`token_id` is from server authentication; `work_ref`, `agent_ref`, clientInfo, MCP sessions and future Task handles are never credentials, ownership grants or a reason to read other controllers. For `operation_list`, restrict the permitted controller/layer/owned resources **before** filtering and pagination; preserve bounded Exec output limits. Use separate revocable credentials for trustworthy per-Agent attribution, and never log raw guest args/tokens/prompt chains. [Design](AGENT_OPERATION_CONTINUITY.md) and [TC security cases](../history/verification/CONTINUITY_ACCEPTANCE.md).
 
+The following is the runtime contract for each controller, not a restriction on ordinary authorized administration inside a development Box. Host, native daemon and foreign resources are relative to the selected controller; see [nesting](NESTING.md) and [development autonomy](../../AGENTS.md#development-autonomy).
+
 ## Owned native boundary
 
 - Confirm exact Incus instance UUID/incarnation and local SQLite ownership before sensitive calls. Names/IPs are not identities; reuse cannot attach old peer grants or forwards. A restricted Incus Project assists isolation but is not by itself ownership or private packet isolation proof.

@@ -52,7 +52,7 @@ See the [usage guide](docs/getting-started/USE_BOXWEAVE.md) for practical workfl
 
 One BoxWeave controller manages only its own Incus Project and registered Boxes. Private Box-to-Box connectivity is denied by default; ordinary newly created Boxes have outbound internet enabled unless explicitly disabled. Directional peer grants and native port forwards are explicit.
 
-An authorized MCP credential provides full management of this controller's owned resources, including guest-root commands. It is not a per-Box permission or a host-admin account. Keep credentials private and authorize only clients you trust. Independent nested installations are possible where the host supports nesting; each has its own credentials and ownership.
+An authorized MCP credential provides full management of this controller's owned resources, including guest-root commands. It is not a per-Box permission or a host-admin account. Keep credentials private and authorize only clients you trust. [BoxWeave-on-BoxWeave](docs/design/NESTING.md) lets an authorized Box host its own independent Incus and BoxWeave installation when native capabilities permit.
 
 BoxWeave is not a general-purpose host administration service, Kubernetes replacement, managed website proxy or multi-host orchestrator. Read [product boundaries](docs/decisions/PRODUCT_BOUNDARY.md) for details.
 

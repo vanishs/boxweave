@@ -19,7 +19,7 @@ Start with `host_status` and the original Operation in MCP when the controller i
 | Interrupted retirement | Matching uninstaller --scoped --resume-plan/--resume; eligible pre-admission drain cancellation below. |
 | Missing native dependencies or unsupported evidence | Diagnose the actual package/service/identity problem with native-plan and the matching installation guide. Use a supported original recovery path if one exists. |
 
-The CLI and MCP share scoped user-level recovery where implemented; neither needs a new project-document approval layer. Root-local lifecycle repair is separate because it may run before or without the controller. Review/apply checks are product requirements, not repeated approval of ordinary authorized development steps.
+The CLI and MCP share scoped user-level recovery where implemented; neither needs a new project-document approval layer. Root-local lifecycle repair is separate because it may run before or without the controller. Local means the target controller's own host, including an authorized containing Box; it does not require physical-parent access. Review/apply checks are product requirements, not repeated approval of ordinary authorized development steps.
 
 ## Current Scoped observations
 

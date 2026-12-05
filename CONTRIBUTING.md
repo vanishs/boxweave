@@ -4,7 +4,7 @@
 
 ## Develop
 
-Use a suitable authorized Box, local Git/worktree or VM/CI. Reuse a workspace if useful. Repository-only work needs no Box. Keep changes focused and use normal topic commits/PRs targeting v1. Preserve material uncommitted work and original native receipts; clean up only authorized fixtures and do not delete an unrelated or retained development workspace without authority.
+Use a suitable authorized Box, local Git/worktree or VM/CI. [BoxWeave-on-BoxWeave development autonomy](AGENTS.md#development-autonomy) applies at any supported depth. Reuse a workspace if useful; repository-only work needs no Box. Keep changes focused and use normal topic commits/PRs targeting v1. Preserve material uncommitted work and original native receipts; clean up only authorized fixtures and do not delete an unrelated or retained development workspace without authority.
 
 Run relevant format and focused regression checks as you edit; batch coherent local commits. Install repository hooks with `make hooks` if useful in a local clone. Installed hooks perform staged format checks and pre-push verification; the GitHub gate is authoritative. Avoid running the same full suite manually immediately before the hook on unchanged inputs. For source/config changes, use gofmt and the applicable `make verify`/CI checks at integration. For pure documentation changes use the actual docs-only path. Stage intended files; inspect git diff and staged whitespace. Never commit secrets, guessed test results or private artifacts.
 

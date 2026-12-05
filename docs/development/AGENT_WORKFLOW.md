@@ -10,7 +10,7 @@ When CI is pending, do independent work on the next coherent change without inva
 
 ## Development environment and Box lifecycle
 
-A local checkout, existing owned development Box, independent nested lab, VM or CI are all useful choices. Choose based on the actual test. Ordinary authorized BoxWeave-on-BoxWeave development, independent installation and authenticated test endpoints are in-scope when requested. Observe capabilities; use a fresh host only when the specific assertion requires it. Respect actual native refusals and preserve the parent host and unrelated resources. Clean up authorized disposable fixtures; keep useful retained work or ask if deleting it exceeds the granted scope.
+Use [development autonomy](../../AGENTS.md#development-autonomy) and [nesting](../design/NESTING.md). A lab Box can be the full host for an independent controller at any supported depth. Choose the environment based on actual test needs, not its layer number; use a fresh host only when the assertion requires it.
 
 ## Version, publication and handoff
 

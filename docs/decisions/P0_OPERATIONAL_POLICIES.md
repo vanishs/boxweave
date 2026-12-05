@@ -24,6 +24,8 @@
 
 ## 4A. Install/upgrade: no automatic whole-host reboot
 
+These are installer behavior requirements for the selected controller's host, not a prohibition on an authorized operator independently rebooting a disposable lab Box. See [development autonomy](../../AGENTS.md#development-autonomy).
+
 - An explicitly invoked local install/upgrade may install or upgrade compatible *approved managed* dependencies, and restart **only authorized local services**. It must **never reboot the whole host automatically**, physical or nested.
 - When a kernel/host reboot is necessary, preserve exact manifest, observed versions, operation/Tracking ID and safe installation journal; respond with `reboot_required=true`, affected component and next instructions. The installation remains `PARTIAL` or `BLOCKED` until the operator independently reboots and actual post-boot checks pass.
 - Shared pre-existing Incus or other foreign service upgrades/restarts still require explicit target-specific local permission. Never reboot or modify an outer BoxWeave layer from its inner installer.
@@ -34,6 +36,6 @@ BoxWeave no longer has any managed website publishing or Caddy responsibility. P
 
 ## Evidence gates
 
-Before marking P0 accepted, independently verify IPv4/IPv6 packet-level isolation or safe refusal, all tool key validation and duplicate/changed-intent concurrency, queued-vs-running Token revocation, local upgrade with reboot-required but **no** unattended reboot, and native TCP/UDP forwarding + simple peer grants with **no BoxWeave Caddy dependency**.
+For the corresponding product acceptance assertions, independently verify IPv4/IPv6 packet-level isolation or safe refusal, all tool key validation and duplicate/changed-intent concurrency, queued-vs-running Token revocation, local upgrade with reboot-required but **no** unattended reboot, and native TCP/UDP forwarding + simple peer grants with **no BoxWeave Caddy dependency**.
 
 Related: [MCP tools](../design/MCP_TOOLS.md), [operations](../design/OPERATIONS.md), [network](../design/NETWORK.md), [security](../design/SECURITY.md), [dependency lifecycle](../process/DEPENDENCY_LIFECYCLE.md), [acceptance](../verification/ACCEPTANCE.md).

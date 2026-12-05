@@ -21,7 +21,7 @@ The [task-based documentation map](../docs/INDEX.md#develop-and-verify) identifi
 | knowledge.operations | Original Operation, UNKNOWN | [Operations](../docs/design/OPERATIONS.md), [recovery](../docs/process/UNKNOWN_MANUAL_RECOVERY.md) | Existing |
 | knowledge.checkpoint | Resume, interruption | [contract](../docs/development/TASK_CHECKPOINT_CONTRACT.md) | Existing |
 | knowledge.network | Peer, Forward, native networking | [network](../docs/design/NETWORK.md) | Existing |
-| knowledge.nesting | Native lab and environment limits | [nesting](../docs/design/NESTING.md) | Existing |
+| knowledge.nesting | BoxWeave-on-BoxWeave, independent nested host, lab capabilities | [nesting](../docs/design/NESTING.md) | Existing |
 | knowledge.maintenance | Installer/uninstaller, diagnostic | [install](../docs/getting-started/MANUAL_INSTALL.md), [Doctor/Recover](../docs/process/DOCTOR_RECOVER.md) | Existing |
 | skill.task-resume | Continue, handoff, dirty work, lost response | [task-resume](skills/task-resume/SKILL.md) | Initial |
 | skill.box-development | Provision/reuse, dependency or environment problem | [box-development](skills/box-development/SKILL.md) | Initial |

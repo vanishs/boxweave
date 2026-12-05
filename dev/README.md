@@ -8,7 +8,7 @@ Use the current [repository guidance](../AGENTS.md) and relevant source. Direct 
 
 ### Nested development is a normal workflow
 
-Use an authorized owned Box, local checkout, VM or CI as appropriate. Independent nested build/install/test and authorized authenticated remote-client setup do not need separate harness approval.
+Use the [development autonomy](../AGENTS.md#development-autonomy) and [layer-relative nesting](../docs/design/NESTING.md) guidance. No separate harness approval is needed for ordinary authorized lab work.
 
 ### Separate current work from historical learning
 

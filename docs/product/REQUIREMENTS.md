@@ -13,6 +13,7 @@ backups/import and volumes are included; general infrastructure
 orchestration is not. R-019/R-025 require the current controlled RC and
 separately signed stable workflow; automatic publication is not
 permission to bypass either gate.
+The [nesting contract](../design/NESTING.md) defines layer-relative host-local operations and capability-dependent parity (R-003/R-010/R-014/R-018/R-024). These requirements describe the product, not new Agent approval steps.
 See [current acceptance](../verification/ACCEPTANCE.md) and
 [versioning](../process/VERSIONING.md). This interpretation does not
 waive any retained acceptance requirement.
@@ -36,7 +37,7 @@ waive any retained acceptance requirement.
 | R-015 | Initial officially supported host/guest Ubuntu LTS; certify other Linux guest distributions incrementally with actual native tests; no universal image claim. |
 | R-016 | Correctly classify authorization/validation, native timeout, native error, observed Exec nonzero exit, postcondition uncertainty and retained UNKNOWN. No invented success. |
 | R-017 | Exclusions include general-purpose backup orchestration, multi-host, VMs, generalized identity providers, RBAC/per-Box token delegation, persistent background process manager, idle sleep/wake, unbounded file upload/text patch engine, Caddy and generalized ACL. See the current scope for approved bounded storage and file capabilities. |
-| R-018 | Black-box test every exposed MCP and local CLI leaf and negative boundary; test complete Agent edit/build/fix/retest loop and L0/L1/L2 where supported; independent verifier does not become customer runtime. |
+| R-018 | Black-box test every exposed MCP and local CLI leaf and negative boundary; test complete Agent edit/build/fix/retest loop and independent nesting where supported; independent verifier does not become customer runtime. |
 | R-019 | Verified exact-source release through the [current protected release route](../process/RELEASE_OPERATIONS.md) and [version policy](../process/VERSIONING.md); publication does not deploy or upgrade hosts or create docs-only pseudo-releases. |
 | R-020 | No implicit access to privileged Incus socket or host admin API by remote MCP; use a technically enforced restricted native/host-local setup boundary. |
 | R-021 | A confirmed `box_delete` must clean and independently verify **all BoxWeave-owned dependent native port forwards and peer grants** under the exact Box UUID, with durable substeps and safe partial/UNKNOWN recovery; foreign resources must remain untouched. |

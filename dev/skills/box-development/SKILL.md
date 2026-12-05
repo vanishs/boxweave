@@ -5,7 +5,7 @@ description: Develop or test inside an authorized Box; diagnose actual guest or 
 
 # Box development
 
-Reuse a suitable owned workspace, or use local Git, VM or CI when simpler. Authorized nested L1/L2 build/install/test and authenticated remote-client setup are ordinary scoped development. Install needed dependencies inside the guest; keep the parent host, foreign resources and credentials separate. Match actual prerequisites to the test, not a historical fixture.
+Reuse a suitable owned workspace, or use local Git, VM or CI when simpler. Follow [development autonomy](../../../AGENTS.md#development-autonomy): the containing Box can be the complete independent host for an inner controller. Use ordinary authorized local software and maintenance tools inside it, including supported lifecycle and test connections. Match actual prerequisites to the test, not a historical fixture.
 
 ## Bounded guest source transfer
 

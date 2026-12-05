@@ -4,9 +4,9 @@ Official typed Incus Go SDK APIs supply native instances, Exec, operations, file
 
 ## Authority
 
-Nonroot service user in incus, not incus-admin, uses /var/lib/incus/unix.socket.user. Require the restricted per-user Project, reviewed profile/bridge/pool, native extensions and exact owned UUID/incarnation. UseProject selects a Project, not authority. Native API authorization and packet isolation are distinct. Root/general Host maintenance is not exposed over MCP.
+Nonroot service user in incus, not incus-admin, uses /var/lib/incus/unix.socket.user. Require the restricted per-user Project, reviewed profile/bridge/pool, native extensions and exact owned UUID/incarnation. UseProject selects a Project, not authority. Native API authorization and packet isolation are distinct. Root/general maintenance of this controller's own host is not exposed as a product MCP administration API. Its host may itself be a Box; see [nesting](NESTING.md).
 
-The [network contract](NETWORK.md#scoped-peer-v2-sole-current-v1-architecture) defines the current Scoped architecture and native guard/lifecycle boundary. See [security](SECURITY.md) for authority. Historical restricted TLS/global Scriptlet tests are not authorization for current daemon-global changes.
+The [network contract](NETWORK.md#scoped-peer-v2-sole-current-v1-architecture) defines the current Scoped architecture and native guard/lifecycle boundary. See [security](SECURITY.md) for authority. Historical restricted TLS/global Scriptlet tests do not authorize changes to a shared or outer daemon. Independent lab administration follows the [development scope](../../AGENTS.md#development-autonomy).
 
 ## Dependencies and evidence
 

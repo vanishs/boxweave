@@ -4,16 +4,19 @@
 
 Follow the owner's scope and sequence. Use current source, actual tool contracts and observed results; confirm the target and revision/resource identity. Historical records are evidence, not active tasks.
 
-Choose an authorized local Git workspace, owned Box, independent nested lab, VM or CI. Ordinary in-scope edits, guest dependencies, builds, tests and retests need no extra approval. An authorized test endpoint does not grant parent-host access.
-
 Make the smallest useful change and run relevant checks. Reuse valid evidence; perform applicable integration and required acceptance before claiming completion. Continue independent work during waits, diagnose actual failures, and save material work in Git/PR or a useful handoff. Report limitations and unresolved effects. No mandatory bootstrap, BDH, checkpoint, learning cycle, repository tour or per-commit full CI.
 
-## Stable boundaries
+## Development autonomy
 
-- **Ownership and authorization:** enforce exact authenticated ownership and resource identity, native poststate and independently revocable Actors on each request and delayed read. No foreign resources, host filesystem or parent daemon socket exposure. Guest Exec is not a host shell; use official Go MCP/Incus SDKs. See [security](docs/design/SECURITY.md).
-- **Durability:** persist caller idempotency key and intent before dispatch; preserve original Tracking, BoxWeave/native Operation IDs and receipts. Reconcile uncertainty, never blindly replay, adopt, erase or delete UNKNOWN originals. Disconnect/revocation does not undo dispatched effects. See [operations](docs/design/OPERATIONS.md).
-- **Product scope:** preserve the [product boundary](docs/decisions/PRODUCT_BOUNDARY.md), [MCP/file contracts](docs/design/MCP_TOOL_CONTRACTS.md), [native network isolation](docs/design/NETWORK.md) and [supported upgrade lineage](docs/getting-started/MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline). No unapproved product/API expansion or bypass of actual refusals. Test matrices are evidence, not runtime allowlists.
-- **Authority:** physical/shared-host installation, disruptive dependency changes, daemon-global changes, public exposure, destructive actions and publication require applicable target-specific authority; preserve unrelated resources and original effects. Authorized owned lab work needs no duplicate approval. Keep v1 separate from legacy main on its dedicated host. Normal topic PRs only; no force-push, protection bypass, secrets or fabricated evidence.
+BoxWeave-on-BoxWeave is a normal development route at any supported depth. A host is relative to its controller: an inner host can be an ordinary owned Box of the outer layer. Choose a suitable local workspace, authorized Box, VM or CI.
+
+Within the granted development scope, create, configure, install, uninstall, upgrade, build, test, repair, rebuild and clean up lab resources, including the independent Incus and services inside a lab Box. Use suitable development tools and authorized test connections without repeated project approval. Respect actual product, native and platform checks.
+
+Effects beyond the granted scope, including changes to the outer host itself or unrelated shared/production services, need applicable authority. Formal publication follows its separate authorization. Preserve retained work and original effects; no inherited parent privilege. Keep v1 separate from legacy main on its dedicated host. Use normal topic PRs; no force-push, protection bypass, secret disclosure or fabricated evidence.
+
+## Product contracts
+
+Preserve the [product boundary](docs/decisions/PRODUCT_BOUNDARY.md), [security](docs/design/SECURITY.md), [durable operations](docs/design/OPERATIONS.md), [MCP contracts](docs/design/MCP_TOOL_CONTRACTS.md), [network](docs/design/NETWORK.md) and [upgrade compatibility](docs/getting-started/MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline) relevant to the change. These constrain product behavior, not ordinary authorized guest administration. No unapproved product/API expansion or bypass of actual refusals. Test matrices are evidence, not runtime allowlists. See [nesting](docs/design/NESTING.md) for layer-relative behavior.
 
 ## Find only what you need
 

@@ -41,7 +41,7 @@ The official MCP Go SDK owns Streamable HTTP negotiation, Bearer auth middleware
 - Native Guest Exec defaults to guest root (not host root); files use bounded native list/search/read/exclusive create and staged transfer; unsafe conditional replace/delete remain unsupported. Owned images, root snapshots/backups, artifacts and independent volumes have separate lifecycles. Operation status includes minimal safe diagnostics.
 - One authorized management capability for independently revocable Actor credentials; no `admin/viewer` roles or application permission Scope. Full-management access is limited to this controller's exact owned Box UUIDs and Layer, including sensitive guest-root Exec and bounded reads.
 - Networking is a **fixed safety policy plus two narrow capabilities**: native TCP/UDP forward management for owned Box ports and a directional `box_peer_set` allow/revoke for owned peer tests. The controller is not a general Incus networking manager.
-- An inner BoxWeave has its own copy of the same stack. Its host is its containing Box; there is no cross-layer controller discovery or route coordination.
+- An inner BoxWeave has its own copy of the same stack. See [layer-relative ownership](NESTING.md#layer-relative-host-and-ownership).
 
 ## Libraries and dependencies
 

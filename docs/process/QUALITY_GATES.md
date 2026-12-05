@@ -36,7 +36,7 @@ Check current settings when relevant; never bypass the actual protection or forc
 
 ## Owner directive — Box-first development and functional acceptance (updated 2026-11-20 PT)
 
-The owner clarified on 2026-11-29 that ordinary authorized functional testing does not need extra environment-only admission gates. A reusable owned Box, local checkout, VM or CI is suitable when it can demonstrate the intended behavior. Nested L1/L2 development and authenticated test endpoints are normal scoped engineering activities. A fresh host, specific storage driver or topology is needed only when the actual assertion requires it. Do not broaden parent-host privileges or alter unrelated resources to make a test green.
+The owner clarified on 2026-11-29 that ordinary authorized functional testing does not need extra environment-only admission gates. A reusable owned Box, local checkout, VM or CI is suitable when it can demonstrate the intended behavior. Apply [development autonomy](../../AGENTS.md#development-autonomy) at any supported nesting depth. Local lifecycle administration and authenticated lab endpoints are normal scoped engineering activities. A fresh host, specific storage driver or topology is needed only when the actual assertion requires it. Do not broaden parent-host privileges or alter unrelated resources to make a test green.
 
 An independently verified functional result counts at its demonstrated scope, including inside a reused Box. Preserve exact source/binary, actual operation/guest exit, relevant native postconditions and limitations. Use a clean native runner for assertions that need it; a mock cannot prove packet, kernel or physical effects. Preserve original UNKNOWN effects and actual refusals.
 

@@ -1,6 +1,6 @@
 # Permanent core: sustainable Agent development loop
 
-BoxWeave enables a coding Agent to create and manage an owned Linux container, develop and test code, recover outputs, fix problems and rerun acceptance. This must work in independent L0/L1/L2 installations when native Incus/kernel prerequisites permit. It does not require a resident Guest Agent, SSH server, general hosted Git service or a separate controller.
+BoxWeave enables a coding Agent to create and manage an owned Linux container, develop and test code, recover outputs, fix problems and rerun acceptance. This applies to independent [BoxWeave-on-BoxWeave](../design/NESTING.md) installations at any supported depth. It does not require a resident Guest Agent, SSH server, general hosted Git service or a separate controller.
 
 ## Real minimum workflow
 
@@ -18,8 +18,8 @@ Bounded file search/transfer, owned images, clones, root snapshots/backups and i
 
 ## Security and acceptance
 
-Any independently revocable, explicitly approved management credential may Exec as guest root and therefore edit any guest files allowed by Incus confinement; another authorized Actor may also read managed guest files and output (sensitive). There is no viewer role or separate file/read Tool permission tier. Never grant host filesystem or foreign Project/Box/port/peer authority.
+Any independently revocable, explicitly approved management credential may Exec as guest root and therefore edit any guest files allowed by Incus confinement; another authorized Actor may also read managed guest files and output (sensitive). There is no viewer role or separate file/read Tool permission tier. Never grant access to the current controller's own host filesystem or foreign Project/Box/port/peer resources through its product MCP interface.
 
-Test the complete create -> clone -> file read/change -> deliberate failing guest test -> inspect original output -> correct -> successful test -> demonstrate owned port forwarding and peer allow/revoke -> independently verify and delete owned test resources. Test native race/unsupported file semantics, unsupported isolation, client disconnect, lost native receipt, token revocation, nested L1/L2 behavior and real resource cleanup.
+Test the complete create -> clone -> file read/change -> deliberate failing guest test -> inspect original output -> correct -> successful test -> demonstrate owned port forwarding and peer allow/revoke -> independently verify and delete owned test resources. Test native race/unsupported file semantics, unsupported isolation, client disconnect, lost native receipt, token revocation, independent nested behavior and real resource cleanup.
 
 See [MCP catalog](../design/MCP_TOOLS.md), [native tool contracts](../design/MCP_TOOL_CONTRACTS.md), [operations](../design/OPERATIONS.md) and [permanent boundary](../decisions/PRODUCT_BOUNDARY.md).
