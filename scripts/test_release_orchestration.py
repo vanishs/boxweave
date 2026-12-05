@@ -1,3 +1,4 @@
+import json
 """Structural guard for preparation-only workflow, not live Actions proof."""
 from pathlib import Path
 import unittest
@@ -138,8 +139,8 @@ class PreparationWorkflowTests(unittest.TestCase):
         new=(root/".github/workflows/v1-release-orchestration.yml").read_text()
         old=(root/".github/workflows/v1-n2-installed-lifecycle.yml").read_text()
         n2=new.split("\n  prepared-n2:\n",1)[1].split("\n  prepared-s25:\n",1)[0]
-        self.assertEqual(re.search(r"^        mode: \[(.+)\]$",old,re.M)[1],
-                         re.search(r"^        mode: \[(.+)\]$",n2,re.M)[1])
+        self.assertEqual(json.loads(re.search(r"mode: .*?\|\| '(\[.*?\])'",old)[1]),
+                         re.search(r"^        mode: \[(.+)\]$",n2,re.M)[1].split(", "))
         for line in old.splitlines():
             if re.match(r"      (P1B_|P2_R3_|PR178_|PR182_)",line):
                 self.assertIn(line,n2)

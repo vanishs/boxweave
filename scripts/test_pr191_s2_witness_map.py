@@ -1,4 +1,5 @@
 """Synthetic lane consumer calibration; no native acceptance."""
+import json
 from copy import deepcopy
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -62,7 +63,7 @@ class WitnessMap(unittest.TestCase):
 
     def test_workflow_lanes_exact_partition(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/v1-n2-installed-lifecycle.yml").read_text()
-        modes = set(re.search(r"^        mode: \[(.+)\]$", workflow, re.M)[1].split(", "))
+        modes = set(json.loads(re.search(r"mode: .*?\|\| '(\[.*?\])'", workflow)[1]))
         unmapped = {"scoped-retirement",
                     "scoped-offline-empty", "scoped-offline-settled", "scoped-offline-original",
                     "scoped-update-ack", "scoped-update-ack-receipt", "scoped-noquota"}
@@ -73,8 +74,8 @@ class WitnessMap(unittest.TestCase):
                                "scoped-update-ack", "scoped-update-ack-receipt", "scoped-noquota")) + ")", workflow)
 
     def test_n2_cutover_runtime_changes_trigger_native_review(self):
-        workflow=(Path(__file__).resolve().parents[1]/".github/workflows/v1-n2-installed-lifecycle.yml").read_text()
-        paths=re.findall(r"^      - ([^\n]+)$",workflow.split("  workflow_dispatch:",1)[0],re.M)
+        workflow=(Path(__file__).resolve().parents[1]/".github/workflows/v1-s2-native.yml").read_text()
+        paths=re.findall(r"^      - ([^\n]+)$",workflow.split("permissions:",1)[0],re.M)
         paths=[p.strip("\"'") for p in paths]
         for path in ("cmd/boxweave/main.go","internal/state/store.go",
                      "internal/state/schema_entrypoint_refusal_test.go",
@@ -278,13 +279,17 @@ class WitnessMap(unittest.TestCase):
         self.assertIn("PR188_ROUNDTRIP_SCOPED_FRESH_LEDGER_OLD_TOKEN_DENIED=PASS",gate)
         self.assertIn("test \"${PR178_SCOPED_N2:-0}\" = 1",gate)
         self.assertIn("P2_R3_SCOPED_OFFLINE_MISSING_ACK_REFUSED=PASS",gate)
-        self.assertNotIn("continue-on-error:",n2)
+        # Only optional immutable build acquisition can fail and fall back
+        # to the original local build. All actual native steps remain fatal.
+        optional = n2.split("      - name: Verify optional exact PR development build", 1)[1].split("      - name:", 1)[0]
+        self.assertIn("continue-on-error: true", optional)
+        self.assertEqual(n2.count("continue-on-error:"), 1)
         self.assertLess(n2.index("--ci-receipt"),n2.index("uses: actions/upload-artifact@v4"))
         for name in ("v1-pr191-s25-scoped.yml","v1-release.yml"):
             s=(root/name).read_text()
             self.assertLess(s.index("sh scripts/pr191_s25_evidence_check.sh "),s.index("--ci-receipt"))
             self.assertIn("pr191-s2-s25-attempt-",s)
-        for name in ("v1-n2-installed-lifecycle.yml","v1-pr191-s25-scoped.yml"):
+        for name in ("v1-s2-native.yml",):
             s=(root/name).read_text().split("permissions:",1)[0]
             patterns = [p.strip().strip("'\"") for p in re.findall(r"^      - (.+)$", s, re.M)]
             for file in ("scripts/s2_p3_evidence_audit.py","scripts/s2_p3_scoped_acceptance.json"):

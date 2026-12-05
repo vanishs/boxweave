@@ -13,6 +13,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from ci_read_metrics import GLOBAL, opened, request_class
 
 import release_candidate as candidate
 import release_publication as publication
@@ -37,13 +38,20 @@ class HttpFailure(RuntimeError):
 
 
 class HTTP:
-    def __init__(self, token=None):
+    def __init__(self, token=None, *, metrics=None):
         policy.require(token is None or (isinstance(token,str) and token and not any(c.isspace() for c in token)),
                        "invalid publication credential")
         self.token=token
+        self.metrics=metrics if metrics is not None else GLOBAL
         self.opener=urllib.request.build_opener(NoRedirect)
 
     def _read(self, url, method, payload, auth, limit, accept, redirect, content_type):
+        category=("publication-effect" if method!="GET" else
+                  ("publication-asset" if auth else "public-asset") if redirect else "publication-metadata")
+        with self.metrics.logical(category,"authenticated" if auth else "anonymous"):
+            return self._transport(url,method,payload,auth,limit,accept,redirect,content_type,category)
+
+    def _transport(self, url, method, payload, auth, limit, accept, redirect, content_type, category):
         headers={"Accept":accept,"User-Agent":"boxweave-release-publication","X-GitHub-Api-Version":"2022-11-28"}
         if auth:
             policy.require(bool(self.token),"write/read credential unavailable")
@@ -59,7 +67,8 @@ class HTTP:
             deadline=time.monotonic()+180
             while hops<4:
                 try:
-                    with self.opener.open(req,timeout=120) as response:
+                    observed_auth=request_class(req) if hops else ("authenticated" if auth else "anonymous")
+                    with opened(self.opener,req,self.metrics,category,observed_auth,timeout=120) as response:
                         raw=response.read(limit+1)
                     policy.require(len(raw)<=limit,"release response exceeds bound")
                     return raw
@@ -91,11 +100,13 @@ class HTTP:
                                 and delay<=deadline-time.monotonic()):
                             retries+=1
                             print("RELEASE_READ_RATE_LIMIT_WAIT",delay,flush=True)
+                            self.metrics.wait(category,observed_auth,delay)
                             time.sleep(delay)
                             continue
                     if (status in (500,502,503,504) and method=="GET" and
                             urllib.parse.urlsplit(req.full_url).hostname=="api.github.com" and
                             retries<2 and 2**retries<=deadline-time.monotonic()):
+                        self.metrics.wait(category,observed_auth,2**retries)
                         time.sleep(2**retries)
                         retries+=1
                         continue
@@ -111,6 +122,7 @@ class HTTP:
                 except (urllib.error.URLError, TimeoutError, OSError, http.client.IncompleteRead, http.client.RemoteDisconnected):
                     if (method=="GET" and urllib.parse.urlsplit(req.full_url).hostname=="api.github.com" and
                             retries<2 and 2**retries<=deadline-time.monotonic()):
+                        self.metrics.wait(category,observed_auth,2**retries)
                         time.sleep(2**retries)
                         retries+=1
                         continue

@@ -145,7 +145,13 @@ def ci_receipt(report, env):
     else:
         routes = {"installed-lifecycle": "v1-n2-installed-lifecycle.yml"}
     path, sep, gitref = ref.partition("@")
-    if job not in routes or path != repo+"/.github/workflows/"+routes[job] or not sep or not gitref.startswith("refs/") or not re.fullmatch(r"[A-Za-z0-9_./-]{6,300}",gitref):
+    # Reusable PR jobs retain their callee job ID; Actions exposes the
+    # caller workflow ref. Standalone historical and RC routes stay strict.
+    dag = (event == "pull_request" and repo == "vanishs/boxweave"
+           and path == repo + "/.github/workflows/v1-s2-native.yml"
+           and re.fullmatch(r"refs/pull/[1-9][0-9]*/merge", gitref)
+           and job == ("s25-bridgehead-lab" if report["lane"] == "s25" else "installed-lifecycle"))
+    if job not in routes or (not dag and path != repo+"/.github/workflows/"+routes[job]) or not sep or not gitref.startswith("refs/") or not re.fullmatch(r"[A-Za-z0-9_./-]{6,300}",gitref):
         raise ValueError("wrong workflow or job identity")
     if event not in ("pull_request","push","workflow_dispatch") or not re.fullmatch(r"[0-9a-f]{40}",event_sha):
         raise ValueError("invalid event identity")

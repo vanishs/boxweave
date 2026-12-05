@@ -2,32 +2,19 @@ name: v1 N2 clean installed retirement lifecycle
 on:
   push:
     branches: ["release/v1.*-rc.*"]
-  pull_request:
-    branches: [v1]
-    # Cover the complete installed-runtime and fixture dependency families,
-    # rather than maintaining a growing list of individual cutover leaves.
-    # Documentation-only paths remain excluded; every former path is covered.
-    paths:
-      - '.github/workflows/v1-release.yml'
-      - '.github/workflows/v1-pr191-s25-scoped.yml'
-      - 'internal/**'
-      - 'cmd/**'
-      - 'scripts/**'
-      - 'install.sh'
-      - 'uninstall.sh'
-      - 'go.mod'
-      - 'go.sum'
-      - 'Makefile'
-      - 'VERSION'
-      - '.github/workflows/v1-s2-native.yml'
-      - '.github/workflows/v1-n2-installed-lifecycle.yml'
+  workflow_call:
+    inputs:
+      modes:
+        description: Exact PR lane partition from the native DAG caller
+        required: true
+        type: string
   workflow_dispatch:
 permissions:
   contents: read
   actions: read
 jobs:
   installed-lifecycle:
-    if: github.repository == 'vanishs/boxweave' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || github.ref == 'refs/heads/feat/v1-network-reliability-20261122' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/v1.')))
+    if: github.repository == 'vanishs/boxweave' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.workflow_ref, format('{0}/.github/workflows/v1-s2-native.yml@', github.repository))) || github.ref == 'refs/heads/feat/v1-network-reliability-20261122' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/v1.')))
     # Coalesce pending first-attempt PR jobs per lane, never interrupt running jobs.
     concurrency:
       group: v1-n2-${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == '1' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}-${{ matrix.mode }}
@@ -37,9 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [scoped, scoped-retirement, scoped-offline-empty, scoped-offline-settled, scoped-offline-original, scoped-create-ack, scoped-delete-ack, scoped-update-ack, scoped-update-ack-receipt, scoped-create-wal-before, scoped-create-wal-after, scoped-delete-wal-before, scoped-delete-wal-after, scoped-exec-wal-before, scoped-exec-wal-after, scoped-update-ack-wal-before, scoped-update-ack-wal-after, scoped-exec-crash, scoped-sdk-compat, scoped-s2-native, scoped-exec-retention, scoped-update-transport, scoped-physical-quota, scoped-auth-races, scoped-noquota, scoped-malformed-exec, scoped-stop-ack, scoped-overlap, scoped-altpool]
-        # Independent PR-only acceptance groups; keep the 29 release lanes unchanged.
-        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"mode":"scoped-pr211-local"},{"mode":"scoped-pr211-mcp"},{"mode":"scoped-pr211-automatic"}]' || '[]') }}
+        mode: ${{ fromJSON(inputs.modes || '["scoped","scoped-retirement","scoped-offline-empty","scoped-offline-settled","scoped-offline-original","scoped-create-ack","scoped-delete-ack","scoped-update-ack","scoped-update-ack-receipt","scoped-create-wal-before","scoped-create-wal-after","scoped-delete-wal-before","scoped-delete-wal-after","scoped-exec-wal-before","scoped-exec-wal-after","scoped-update-ack-wal-before","scoped-update-ack-wal-after","scoped-exec-crash","scoped-sdk-compat","scoped-s2-native","scoped-exec-retention","scoped-update-transport","scoped-physical-quota","scoped-auth-races","scoped-noquota","scoped-malformed-exec","scoped-stop-ack","scoped-overlap","scoped-altpool"]') }}
     env:
       RUNNER_ENVIRONMENT: github-hosted
       PR178_SCOPED_N2: '1'
@@ -72,6 +57,14 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - name: Verify optional exact PR development build
+        if: github.event_name == 'pull_request' && github.run_attempt == '1' && vars.BOXWEAVE_PR_NATIVE_SHARED_BUILD == '1'
+        id: shared_build
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci_native_build.py acquire --source "$N2_EXACT_HEAD" --path "$RUNNER_TEMP/verified-pr-native-build" --temp-root "$RUNNER_TEMP"
       - name: Require the exact protected v1 HEAD for a controlled RC producer
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')
         env:
@@ -93,6 +86,7 @@ jobs:
             --seal "$RUNNER_TEMP/original-release-seal.json" --wait-seconds 1800
       - name: Exact-head native bootstrap, Scoped install, recovery and retirement
         env:
+          BW_PR_NATIVE_BUILD: ${{ steps.shared_build.outcome == 'success' && format('{0}/verified-pr-native-build', runner.temp) || '' }}
           BW_RELEASE_ASSETS: ${{ runner.temp }}/original-release-assets
           BW_RELEASE_SEAL: ${{ runner.temp }}/original-release-seal.json
         shell: bash

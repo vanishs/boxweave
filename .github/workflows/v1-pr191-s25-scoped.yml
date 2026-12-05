@@ -1,23 +1,7 @@
 name: P1b independent Scoped nested startup and lifecycle (non-release)
 
 on:
-  pull_request:
-    branches: [v1]
-    paths:
-      - '.github/workflows/v1-release.yml'
-      - '.github/workflows/v1-pr191-s25-scoped.yml'
-      - 'internal/**'
-      - 'cmd/**'
-      - 'scripts/**'
-      - 'install.sh'
-      - 'uninstall.sh'
-      - 'go.mod'
-      - 'go.sum'
-      - 'Makefile'
-      - 'VERSION'
-      - '.github/workflows/v1-s2-native.yml'
-      - '.github/workflows/v1-n2-installed-lifecycle.yml'
-
+  workflow_call:
 
 permissions:
   contents: read
@@ -25,7 +9,7 @@ permissions:
 jobs:
   s25-bridgehead-lab:
     name: s25-scoped-nested-startup-and-lifecycle
-    if: github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.repository == 'vanishs/boxweave' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.workflow_ref, format('{0}/.github/workflows/v1-s2-native.yml@', github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     env:
@@ -77,7 +61,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: p1b-scoped-nested-startup-evidence
+          name: p1b-scoped-nested-startup-evidence-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/s25-evidence/
           retention-days: 7
           if-no-files-found: warn

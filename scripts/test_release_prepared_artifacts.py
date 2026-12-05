@@ -1,4 +1,5 @@
 """Exercise original architecture ZIPs, package recovery and source drift."""
+from copy import deepcopy
 from datetime import datetime,timedelta,timezone
 from pathlib import Path
 import unittest
@@ -78,6 +79,74 @@ class PreparedArtifactTests(unittest.TestCase):
         self.assertEqual(first["architecture_origins"]["arm64"]["artifact_id"],202)
         self.assertEqual(first["original"]["dispatch_source"],"c"*40)
         self.assertEqual(first["assets"]["source"],fixture.SOURCE)
+
+    def test_six_metadata_reads_three_archives_and_bound_one_archive(self):
+        first=self.acquire()
+        self.assertEqual(self.api.get.call_count,6)
+        self.assertEqual(self.api.archive.call_count,3)
+        self.assertEqual(len({x.args[0] for x in self.api.get.call_args_list}),6)
+        self.api.reset_mock()
+        digest=f.policy.fingerprint(first)
+        bound=f.acquire_prepared(self.api,self.claim,fixture.ROOT,self.x.d/"bound",bound_digest=digest)
+        self.assertEqual(bound,first)
+        self.assertEqual(self.api.get.call_count,6)
+        self.api.archive.assert_called_once()
+        self.assertEqual(self.api.archive.call_args.args[0],203)
+        print("P5_PREPARED_COUNTS baseline_get=12 optimized_get=6 full_zip=3 bound_zip=1")
+
+    def test_multipage_shared_census_and_drift(self):
+        # Simulate a large original run: two complete page scans for each
+        # multi-page collection, not three repeated censuses per architecture.
+        real=self.get
+        self.jobs.extend({"id":1000+i,"name":"unrelated-"+str(i)} for i in range(100))
+        self.artifacts.extend({"id":2000+i,"name":"unrelated-"+str(i)} for i in range(100))
+        def get(path):
+            for key,rows in (("jobs",self.jobs),("artifacts",self.artifacts)):
+                if "/"+key+"?per_page=100" in path:
+                    page=int(path.rsplit("&page=",1)[1]) if "&page=" in path else 1
+                    return {"total_count":len(rows),key:deepcopy(rows[(page-1)*100:page*100])}
+            return deepcopy(real(path))
+        self.api.get.side_effect=get
+        self.acquire()
+        self.assertEqual(self.api.get.call_count,12)
+        self.assertEqual(self.api.archive.call_count,3)
+        self.api.reset_mock()
+        calls=0
+        def drift(path):
+            nonlocal calls
+            result=get(path)
+            if "/jobs?per_page=100" in path:
+                calls+=1
+                if calls==4:
+                    result["jobs"][-1]["name"]="changed"
+            return result
+        self.api.get.side_effect=drift
+        with self.assertRaisesRegex(ValueError,"changed during pagination"):
+            self.acquire("drift")
+        self.api.archive.assert_not_called()
+
+    def test_independent_row_drift_and_duplicate_fail_before_zip(self):
+        real=self.get
+        self.api.get.side_effect=lambda path: ({**deepcopy(real(path)),"digest":"sha256:"+"f"*64}
+                                              if path=="actions/artifacts/201" else deepcopy(real(path)))
+        with self.assertRaisesRegex(ValueError,"metadata drift"):
+            self.acquire()
+        self.api.archive.assert_not_called()
+        self.api.get.side_effect=real
+        self.artifacts.append({**self.artifacts[0],"id":999})
+        with self.assertRaisesRegex(ValueError,"missing or ambiguous reserved artifact"):
+            self.acquire("duplicate")
+        self.api.archive.assert_not_called()
+
+    def test_expired_architecture_and_corrupt_zip(self):
+        self.artifacts[0]["expired"]=True
+        with self.assertRaisesRegex(ValueError,"expired"):
+            self.acquire()
+        self.api.archive.assert_not_called()
+        self.artifacts[0]["expired"]=False
+        self.api.archive.side_effect=lambda aid,path:path.write_bytes(b"corrupt")
+        with self.assertRaisesRegex(ValueError,"archive digest/size"):
+            self.acquire("bad")
 
     def test_refuse_build_if_original_exists(self):
         for arch in ("amd64","arm64",None):

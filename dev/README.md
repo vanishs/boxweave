@@ -91,6 +91,10 @@ python3 dev/bwdev --json verify inspect /tmp/my-check-evidence
 
 Plan uses actual merge-base, committed, staged, unstaged and untracked paths. A missing base means conservative full scope. Only explicit registered source checks run; no native mutations or CI calls. Local PASS on a dirty tree remains UNBOUND. Inspect compares the observed clean HEAD, not evidence authenticity. Use the normal CI and installed/native contract for acceptance. The output digest is recorded; v0.5 can retain a private local diagnostic log with --retain-log. Never publish raw logs blindly.
 
+## CI/CD iteration and diagnosis
+
+The [CI/CD developer tools](../docs/development/CI_DEVELOPER_TOOLS.md) guide contains direct, optional commands for canonical Make check groups, conservative source planning, native lane/build inputs, exact original run/job/attempt reporting, and sanitized API metrics. The commands work from an ordinary checkout or an owned Box; they do not manufacture hosted acceptance. For a historical run use the exact source and run ID, not the latest PR head.
+
 ## Learning toolbox (v0.4)
 
 Historical learning records are optional evidence. Use `bwdev learn --help`

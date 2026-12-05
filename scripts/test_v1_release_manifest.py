@@ -153,7 +153,12 @@ class ReleaseTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/v1-release.yml").read_text()
         self.assertIn('"release/v1.*-rc.*"', workflow)
         self.assertIn("refs/heads/release/v1.", workflow)
-        self.assertNotIn("workflow_dispatch", workflow)
+        # The direct controlled RC trigger stays push-only. An explicit
+        # manual non-release distribution call originates in quality-gate.
+        trigger=workflow.split("\non:\n",1)[1].split("\npermissions:",1)[0]
+        self.assertNotIn("workflow_dispatch:", trigger)
+        self.assertIn("workflow_call:", trigger)
+        self.assertIn("github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/v1.')",workflow)
         self.assertIn("v1-prerelease-native-S2-isolated-runner", workflow)
         self.assertIn("v1-prerelease-nested-S2.5-isolated-runner", workflow)
         self.assertNotIn("\n  publish:\n",workflow)

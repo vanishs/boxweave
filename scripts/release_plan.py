@@ -19,6 +19,7 @@ import urllib.error
 import urllib.request
 
 import release_version_plan as policy
+from ci_read_metrics import GLOBAL, opened
 
 REPO = "vanishs/boxweave"
 REMOTE = "https://github.com/" + REPO + ".git"
@@ -53,7 +54,7 @@ class PlannerReadFailure(RuntimeError):
         super().__init__(f"Release planner {stage} GET HTTP {status}")
 
 
-def read_response(open_response, limit, stage):
+def read_response(open_response, limit, stage, *, metrics=None, category=None, auth=None):
     """Bounded retries for reads only. Never retry arbitrary 403 responses."""
     deadline = time.monotonic() + 180
     for attempt in range(3):
@@ -84,11 +85,15 @@ def read_response(open_response, limit, stage):
             print("RELEASE_PLANNER_HTTP", "stage=" + stage, "status=" + str(status), flush=True)
             if attempt == 2 or delay is None or delay > deadline - time.monotonic():
                 raise PlannerReadFailure(stage, status,rate_limited=status in (403,429) and delay is not None) from None
+            if metrics is not None:
+                metrics.wait(category,auth,delay)
             time.sleep(delay)
         except (urllib.error.URLError, TimeoutError, OSError, http.client.IncompleteRead, http.client.RemoteDisconnected):
             delay = 2 ** attempt
             if attempt == 2 or delay > deadline - time.monotonic():
                 raise RuntimeError("GitHub GET transport outcome unverified") from None
+            if metrics is not None:
+                metrics.wait(category,auth,delay)
             time.sleep(delay)
     raise AssertionError("unreachable planner read")
 
@@ -230,8 +235,9 @@ def matching_refs(payload):
 
 
 class Github:
-    def __init__(self, token=None, *, installation_proof=None):
+    def __init__(self, token=None, *, installation_proof=None, metrics=None):
         self.token = token
+        self.metrics = metrics if metrics is not None else GLOBAL
         self.installation_proof = installation_proof
         self.opener = urllib.request.build_opener(NoRedirect)
 
@@ -244,7 +250,11 @@ class Github:
             headers["Authorization"] = "Bearer " + self.token
         req = urllib.request.Request(API + path if path else API.rstrip("/"), headers=headers, method="GET")
         stage = "release inventory" if path.startswith("releases?") else "repository metadata"
-        return load_json(read_response(lambda: self.opener.open(req, timeout=30), MAX_RESPONSE, stage))
+        category="release-inventory" if path.startswith("releases?") else "repository-metadata"
+        auth="authenticated" if self.token else "anonymous"
+        with self.metrics.logical(category,auth):
+            return load_json(read_response(lambda: opened(self.opener,req,self.metrics,category,auth,timeout=30),
+                                           MAX_RESPONSE,stage,metrics=self.metrics,category=category,auth=auth))
 
     def require_draft_access(self):
         if self.installation_proof is not None:
@@ -274,8 +284,30 @@ class Github:
         policy.parse_tag(tag)
         # Public release manifest only: never send API token to asset redirects.
         url = f"https://github.com/{REPO}/releases/download/{tag}/release.json"
-        return read_response(lambda: urllib.request.urlopen(url, timeout=30),
-                             256 * 1024, "public manifest")
+        from release_publication_http import REDIRECT_HOSTS
+        import urllib.parse
+        category="public-manifest"
+        def open_public():
+            request=urllib.request.Request(url,method="GET")
+            for hop in range(4):
+                auth="anonymous" if hop==0 else "signed-download"
+                try:
+                    return opened(self.opener,request,self.metrics,category,auth,timeout=30)
+                except urllib.error.HTTPError as error:
+                    if error.code not in (301,302,303,307,308):
+                        raise
+                    target=(error.headers or {}).get("Location","")
+                    error.close()
+                    parsed=urllib.parse.urlsplit(target)
+                    policy.require(parsed.scheme=="https" and parsed.hostname in REDIRECT_HOSTS
+                                   and parsed.port in (None,443) and not parsed.username and not parsed.password,
+                                   "unexpected public manifest redirect")
+                    request=urllib.request.Request(target,method="GET")
+            raise ValueError("too many public manifest redirects")
+        with self.metrics.logical(category,"anonymous"):
+            return read_response(open_public,256*1024,"public manifest",
+                                 metrics=self.metrics,category=category,auth="anonymous")
+
 
 
 def remote_refs():
@@ -499,4 +531,7 @@ def main():
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    finally:
+        GLOBAL.emit()
