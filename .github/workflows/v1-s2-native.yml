@@ -28,8 +28,41 @@ permissions:
 jobs:
   # The mapped dependency set is intentionally separate from the ten
   # independently required N2 lanes. Neither consumer nor producer polls.
+  # Opt-in until hosted transfer vs local warm-cache cost is measured.
+  native-build:
+    if: github.event_name == 'pull_request' && github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == '1' && vars.BOXWEAVE_PR_NATIVE_SHARED_BUILD == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build exact PR development candidates
+        id: build
+        continue-on-error: true
+        env:
+          EXACT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/ci_native_build.py bundle --source "$EXACT_HEAD" --path "$RUNNER_TEMP/pr-native-build" --temp-root "$RUNNER_TEMP"
+      - name: Retain exact PR development candidates
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-native-build-attempt-1
+          path: ${{ runner.temp }}/pr-native-build/
+          retention-days: 7
+          if-no-files-found: error
+
   n2-mapped:
-    if: github.event_name == 'pull_request' && github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: native-build
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository }}
     permissions:
       contents: read
       actions: read
@@ -38,7 +71,8 @@ jobs:
       modes: '["scoped","scoped-create-ack","scoped-delete-ack","scoped-create-wal-before","scoped-create-wal-after","scoped-delete-wal-before","scoped-delete-wal-after","scoped-exec-wal-before","scoped-exec-wal-after","scoped-update-ack-wal-before","scoped-update-ack-wal-after","scoped-exec-crash","scoped-sdk-compat","scoped-s2-native","scoped-exec-retention","scoped-update-transport","scoped-physical-quota","scoped-auth-races","scoped-malformed-exec","scoped-stop-ack","scoped-overlap","scoped-altpool"]'
 
   n2-independent:
-    if: github.event_name == 'pull_request' && github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: native-build
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository }}
     permissions:
       contents: read
       actions: read

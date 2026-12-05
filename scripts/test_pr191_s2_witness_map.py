@@ -279,7 +279,11 @@ class WitnessMap(unittest.TestCase):
         self.assertIn("PR188_ROUNDTRIP_SCOPED_FRESH_LEDGER_OLD_TOKEN_DENIED=PASS",gate)
         self.assertIn("test \"${PR178_SCOPED_N2:-0}\" = 1",gate)
         self.assertIn("P2_R3_SCOPED_OFFLINE_MISSING_ACK_REFUSED=PASS",gate)
-        self.assertNotIn("continue-on-error:",n2)
+        # Only optional immutable build acquisition can fail and fall back
+        # to the original local build. All actual native steps remain fatal.
+        optional = n2.split("      - name: Verify optional exact PR development build", 1)[1].split("      - name:", 1)[0]
+        self.assertIn("continue-on-error: true", optional)
+        self.assertEqual(n2.count("continue-on-error:"), 1)
         self.assertLess(n2.index("--ci-receipt"),n2.index("uses: actions/upload-artifact@v4"))
         for name in ("v1-pr191-s25-scoped.yml","v1-release.yml"):
             s=(root/name).read_text()

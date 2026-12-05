@@ -57,6 +57,14 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - name: Verify optional exact PR development build
+        if: github.event_name == 'pull_request' && github.run_attempt == '1' && vars.BOXWEAVE_PR_NATIVE_SHARED_BUILD == '1'
+        id: shared_build
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci_native_build.py acquire --source "$N2_EXACT_HEAD" --path "$RUNNER_TEMP/verified-pr-native-build" --temp-root "$RUNNER_TEMP"
       - name: Require the exact protected v1 HEAD for a controlled RC producer
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')
         env:
@@ -78,6 +86,7 @@ jobs:
             --seal "$RUNNER_TEMP/original-release-seal.json" --wait-seconds 1800
       - name: Exact-head native bootstrap, Scoped install, recovery and retirement
         env:
+          BW_PR_NATIVE_BUILD: ${{ steps.shared_build.outcome == 'success' && format('{0}/verified-pr-native-build', runner.temp) || '' }}
           BW_RELEASE_ASSETS: ${{ runner.temp }}/original-release-assets
           BW_RELEASE_SEAL: ${{ runner.temp }}/original-release-seal.json
         shell: bash
