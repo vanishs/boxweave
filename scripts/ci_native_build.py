@@ -5,6 +5,7 @@ import argparse
 from datetime import datetime, timezone
 import json
 import os
+import platform
 import re
 from pathlib import Path
 import shutil
@@ -26,9 +27,13 @@ ROOT = Path(__file__).resolve().parents[1]
 PROFILES = {"n2-a": "1.0.0-dev.n2-a", "n2-b": "1.0.0-dev.n2-b", "s25": "1.0.25-s25lab"}
 FILES = {"install-tests": "install-tests"}
 ARTIFACT = "pr-native-build-attempt-1"
-FORMAT = 2
+FORMAT = 3
+HINT_FORMAT = 2
+RECIPE = "go-test-c-install-linux-amd64-cgo-v1"
 ACQUIRE_STEP = "Verify optional exact PR development build"
 COMPONENTS = ("image", "system", "go", "tools", "packages", "locale", "paths")
+DETAIL_COMPONENTS = ("kernel", "machine", "uid", "python", "packages_compiler",
+                     "packages_libc", "packages_kernel", "packages_native", "packages_other")
 BUILD_PROFILES = tuple(PROFILES) + ("install-tests",)
 MANIFEST = "native-build.json"
 ACQUISITION = "verified-acquisition.json"
@@ -62,6 +67,29 @@ def git(*args):
     return inputs.git(ROOT, *args).decode().strip()
 
 
+def runtime_abi(binary):
+    """Narrow, observed N3 ELF contract; no equality of runner installations."""
+    env = dict(os.environ, LC_ALL="C")
+    # Do not execute a binary with injected loader libraries or search paths.
+    require(not any(env.get(k) for k in ("LD_PRELOAD", "LD_AUDIT", "LD_LIBRARY_PATH")),
+            "custom runtime loader inputs")
+    require(platform.system() == "Linux" and platform.machine() == "x86_64",
+            "unsupported native runtime")
+    program = subprocess.check_output(["readelf", "-lW", str(binary)], env=env, text=True, timeout=30)
+    dynamic = subprocess.check_output(["readelf", "-dW", str(binary)], env=env, text=True, timeout=30)
+    require(re.findall(r"Requesting program interpreter: ([^\]]+)\]", program)
+            == ["/lib64/ld-linux-x86-64.so.2"], "unsupported N3 ELF interpreter")
+    require(re.findall(r"\(NEEDED\).*?\[([^\]]+)\]", dynamic) == ["libc.so.6"]
+            and not re.search(r"\((?:RPATH|RUNPATH|AUDIT|DEPAUDIT|FILTER|AUXILIARY)\)", dynamic),
+            "unsupported N3 ELF dependencies")
+    require(Path("/lib64/ld-linux-x86-64.so.2").is_file(), "missing N3 runtime loader")
+    # Resolve eager relocations and actual required symbol versions on this VM.
+    # This is a startup/list probe, not a native behavior test.
+    listing = subprocess.check_output([str(binary.resolve()), "-test.list", "^TestPR178N3NativeDirectionGuard$"],
+                                      cwd=ROOT, env=dict(env, LD_BIND_NOW="1"), text=True, timeout=30)
+    require("TestPR178N3NativeDirectionGuard" in listing.splitlines(), "install guard test missing")
+
+
 def validate(binary, profile, source, temp_root):
     require(candidate.file_hash(binary, candidate.MAX_BINARY), "invalid native binary")
     with binary.open("rb") as f:
@@ -72,7 +100,11 @@ def validate(binary, profile, source, temp_root):
         # Test binary metadata is not equivalent to an application build-info.
         # Check actual toolchain and exact test availability without running a
         # native test here. Original isolated network tests still run on VM.
-        go = subprocess.check_output(["go", "env", "GOVERSION"], text=True).strip()
+        # The producer must use the project's pinned Go version. A consumer
+        # need not have the same compiler installation or C toolchain.
+        pins = re.findall(r"^go (\d+\.\d+\.\d+)$", (ROOT/"go.mod").read_text(), re.M)
+        require(len(pins) == 1, "missing exact Go version")
+        go = "go" + pins[0]
         info = subprocess.check_output(["go", "version", "-m", str(binary)], text=True, timeout=30)
         settings = dict(line.strip().removeprefix("build\t").split("=", 1)
                         for line in info.splitlines() if line.strip().startswith("build\t") and "=" in line)
@@ -82,9 +114,10 @@ def validate(binary, profile, source, temp_root):
                 and settings.get("CGO_ENABLED") == "1" and settings.get("GOAMD64") == "v1"
                 and settings.get("-buildmode") == "exe" and settings.get("-compiler") == "gc",
                 "install test toolchain/ABI mismatch")
-        listing = subprocess.check_output([str(binary.resolve()), "-test.list", "^TestPR178N3NativeDirectionGuard$"],
-                                          cwd=ROOT, text=True, timeout=30)
-        require("TestPR178N3NativeDirectionGuard" in listing.splitlines(), "install guard test missing")
+        try:
+            runtime_abi(binary)
+        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+            raise SharedUnavailable("RUNTIME_ABI") from exc
         return
     version = PROFILES[profile]
     info = subprocess.check_output(["go", "version", "-m", str(binary)], text=True, timeout=30)
@@ -154,6 +187,22 @@ def context(env, source, producer=False):
     return run_id, number
 
 
+def source_identity(source):
+    require(policy.SHA.fullmatch(source) and inputs.clean(ROOT, source), "shared build requires clean exact checkout")
+    tree = git("rev-parse", source + "^{tree}")
+    require(policy.SHA.fullmatch(tree), "invalid source tree")
+    return {"source": source, "tree": tree}
+
+
+def consumer_diagnostics(source, env):
+    # No consumer-side compiler, kernel, package or image equality condition.
+    try:
+        input_diagnostics(fingerprint(source, env), "consumer")
+    except (ValueError, RuntimeError, OSError, KeyError, TypeError, subprocess.SubprocessError):
+        print("NATIVE_BUILD_INPUT_UNAVAILABLE", flush=True)
+    environment_detail_diagnostics("consumer")
+
+
 def fingerprint(source, env):
     require(inputs.clean(ROOT, source), "shared build requires clean exact checkout")
     tree, _ = inputs.tree_inputs(ROOT, source)
@@ -177,6 +226,73 @@ def input_diagnostics(expected, role):
     # Only fixed component names and SHA-256 values are emitted.
     print("NATIVE_BUILD_INPUT=" + json.dumps({"role": role, "components": expected["components"]},
                                              sort_keys=True, separators=(",", ":")), flush=True)
+
+
+def package_details(raw):
+    """Advisory partition only: not a proof of a CGO dependency closure."""
+    groups = {key: [] for key in DETAIL_COMPONENTS if key.startswith("packages_")}
+    for row in raw.decode("utf-8", "strict").splitlines():
+        name, version = row.split("\t")
+        require(bool(name and version), "invalid diagnostic package row")
+        name = name.split(":", 1)[0]
+        if re.match(r"^(libc6(?:-|$)|libc-dev|libc-bin|libc-l10n|libc\d|locales(?:-|$))", name):
+            key = "libc"
+        elif re.match(r"^(gcc|g\+\+|cpp|binutils|libgcc|libstdc\+\+|libgomp|libatomic|libasan|libubsan|libtsan|liblsan|libquadmath|libmpc|libmpfr|libgmp|make$|pkgconf|pkg-config|clang|llvm)", name):
+            key = "compiler"
+        elif name.startswith(("linux-", "linux")):
+            key = "kernel"
+        elif re.match(r"^(incus|lxc|nftables|libnft|libmnl|iptables|iproute2|conntrack|dnsmasq|util-linux|mount|systemd|libseccomp|libcap|libbpf|apparmor)", name):
+            key = "native"
+        else:
+            key = "other"
+        groups["packages_"+key].append(row)
+    return {key: inputs.digest(sorted(rows)) for key, rows in groups.items()}
+
+
+def environment_detail_diagnostics(role):
+    # Best-effort second observation; never change the manifest or acceptance.
+    # The producer records its build inputs; consumer differences are diagnostic.
+    try:
+        packages = inputs.command(ROOT, "dpkg-query", "-W", "-f=${binary:Package}\t${Version}\n")
+        values = {"kernel": inputs.digest(platform.release()),
+                  "machine": inputs.digest(platform.machine()),
+                  "uid": inputs.digest(os.geteuid()),
+                  "python": inputs.digest(platform.python_version()),
+                  **package_details(packages)}
+        print("NATIVE_BUILD_ENV_DETAIL=" + json.dumps({"role": role, "components": values},
+              sort_keys=True, separators=(",", ":")), flush=True)
+    except (ValueError, OSError, RuntimeError, subprocess.SubprocessError):
+        print("NATIVE_BUILD_ENV_DETAIL_UNAVAILABLE", flush=True)
+
+
+def hint_record(expected, run_id, pr, base):
+    return {"format": HINT_FORMAT, "recipe": RECIPE, **expected, "run_id": run_id, "pr": pr,
+            "base": base, "attempt": 1}
+
+
+def check_hint(raw, expected, run_id, pr, base):
+    # Untrusted negative-only hint. It may refuse sharing; it can never grant
+    # trust, replace the archive/manifest or bypass original job binding.
+    check(bool(raw), "PREFILTER_UNAVAILABLE")
+    check(isinstance(raw, str) and len(raw) <= 4096, "PREFILTER_INVALID")
+    try:
+        hint = load_json(raw.encode("utf-8"))
+    except (ValueError, TypeError, UnicodeError):
+        raise SharedUnavailable("PREFILTER_INVALID") from None
+    wanted = hint_record(expected, run_id, pr, base)
+    check(isinstance(hint, dict) and set(hint) == set(wanted) | {"toolchain", "components"}, "PREFILTER_INVALID")
+    check(all(type(hint[k]) is int for k in ("format", "run_id", "pr", "attempt"))
+          and all(isinstance(hint[k], str) and policy.SHA.fullmatch(hint[k])
+                  for k in ("source", "tree", "base"))
+          and isinstance(hint["toolchain"], str) and policy.DIGEST.fullmatch(hint["toolchain"])
+          and isinstance(hint["components"], dict) and set(hint["components"]) == set(COMPONENTS)
+          and all(isinstance(v, str) and policy.DIGEST.fullmatch(v)
+                  for v in hint["components"].values()), "PREFILTER_INVALID")
+    check(all(hint[k] == wanted[k] for k in wanted if k not in ("toolchain", "components")),
+          "PREFILTER_IDENTITY")
+    # The fingerprint describes the producer, not a cache key for a second
+    # compilation on the consumer. Require it to agree with the archive.
+    return {k: hint[k] for k in ("source", "tree", "toolchain", "components")}
 
 
 def base_sha(env):
@@ -273,28 +389,28 @@ def bundle(source, directory, env):
     run_id, pr = context(env, source, producer=True)
     expected = fingerprint(source, env)
     input_diagnostics(expected, "producer")
+    environment_detail_diagnostics("producer")
     directory.mkdir(mode=0o700)
     for name, profile in FILES.items():
         build(profile, source, directory/name, directory.parent)
     require(fingerprint(source, env) == expected, "shared build inputs changed")
     records = {name: file_record(directory/name) for name in FILES}
-    (directory/MANIFEST).write_text(json.dumps({"format": FORMAT, **expected, "run_id": run_id, "pr": pr,
+    (directory/MANIFEST).write_text(json.dumps({"format": FORMAT, "recipe": RECIPE, **expected, "run_id": run_id, "pr": pr,
                                                "attempt": 1, "files": records}, sort_keys=True))
+    # Job output is forwarded only if both the build and upload succeed.
+    with Path(env["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as out:
+        out.write("hint=" + json.dumps(hint_record(expected, run_id, pr, base_sha(env)),
+                                       sort_keys=True, separators=(",", ":")) + "\n")
 
 
 def verify_bundle(directory, expected, run_id, pr, temp_root):
     record = load_json((directory/MANIFEST).read_bytes())
     actual = {name: file_record(directory/name) for name in FILES}
-    wanted = {"format": FORMAT, **expected, "run_id": run_id, "pr": pr, "attempt": 1, "files": actual}
-    if record != wanted:
-        components = record.get("components", {})
-        differing = [key for key in COMPONENTS if isinstance(components, dict)
-                     and components.get(key) != expected["components"][key]]
-        if (set(record) == set(wanted)
-                and all(record[k] == wanted[k] for k in wanted if k not in ("toolchain", "components"))
-                and differing):
-            raise SharedUnavailable("MANIFEST_ENVIRONMENT", ",".join(differing))
-        raise SharedUnavailable("MANIFEST_MISMATCH")
+    wanted = {"format": FORMAT, "recipe": RECIPE, **expected, "run_id": run_id, "pr": pr, "attempt": 1, "files": actual}
+    # This compares the verified producer declaration to the archive, not
+    # the consumer installation. Any mismatch means the supplied artifact
+    # cannot be used, even if its runtime would be compatible.
+    check(record == wanted, "MANIFEST_MISMATCH")
     for name, profile in FILES.items():
         (directory/name).chmod(0o700)
         validate(directory/name, profile, expected["source"], temp_root)
@@ -303,8 +419,9 @@ def verify_bundle(directory, expected, run_id, pr, temp_root):
 def acquire(api, source, directory, env):
     started = time.monotonic()
     run_id, pr = context(env, source)
-    expected = fingerprint(source, env)
-    input_diagnostics(expected, "consumer")
+    source_key = source_identity(source)
+    producer = check_hint(env.get("NATIVE_BUILD_HINT"), source_key, run_id, pr, base_sha(env))
+    consumer_diagnostics(source, env)
     prefix = "actions/runs/" + fetch.positive_id(run_id)
     args = (api, prefix, source, pr, run_id, base_sha(env), env["N2_EVIDENCE_LANE"])
     run, job, consumer = shared_binding(*args)
@@ -322,19 +439,39 @@ def acquire(api, source, directory, env):
         api.archive(identity["artifact_id"], archive)
         fetch.extract_verified(archive, identity, tmp/"verified", "unused",
                                names={**{name: candidate.MAX_BINARY for name in FILES}, MANIFEST: 65536})
-        verify_bundle(tmp/"verified", expected, run_id, pr, tmp)
+        verify_bundle(tmp/"verified", producer, run_id, pr, tmp)
         final, final_job, final_consumer = shared_binding(*args)
         from ci_job_history import execution_signature
         check(final["workflow_id"] == run["workflow_id"]
               and final_job["id"] == job["id"] and final_job.get("created_at") == job.get("created_at")
               and execution_signature(final_job) == execution_signature(job)
               and final_consumer["id"] == consumer["id"], "ORIGINAL_BINDING_DRIFT")
-        check(fingerprint(source, env) == expected, "CONSUMER_INPUT_DRIFT")
+        check(source_identity(source) == source_key, "CONSUMER_INPUT_DRIFT")
         require(not directory.exists(), "native build destination already exists")
-        (tmp/"verified"/ACQUISITION).write_text(json.dumps(identity, sort_keys=True))
+        receipt = {**identity, "producer_hint": hint_record(producer, run_id, pr, base_sha(env)),
+                   "manifest_sha256": candidate.file_hash(tmp/"verified"/MANIFEST, 65536),
+                   "consumer_job_id": consumer["id"], "lane": env["N2_EVIDENCE_LANE"]}
+        (tmp/"verified"/ACQUISITION).write_text(json.dumps(receipt, sort_keys=True))
         (tmp/"verified").rename(directory)
     print("NATIVE_BUILD_SHARED=VERIFIED", "artifact_id="+str(identity["artifact_id"]),
           "bytes="+str(identity["archive_size"]), "elapsed_s=%.3f" % (time.monotonic()-started), flush=True)
+
+
+def verify_acquisition(directory, source, env, temp_root):
+    run_id, pr = context(env, source)
+    identity = load_json((directory/ACQUISITION).read_bytes())
+    require(identity.get("run_id") == run_id and identity.get("attempt") == 1
+            and identity.get("source") == source and identity.get("name") == ARTIFACT
+            and candidate.positive(identity.get("job_id")) and candidate.positive(identity.get("artifact_id"))
+            and candidate.positive(identity.get("consumer_job_id"))
+            and identity.get("lane") == env["N2_EVIDENCE_LANE"]
+            and policy.DIGEST.fullmatch(identity.get("archive_sha256", "")),
+            "missing exact runner-local verified acquisition")
+    check(identity.get("manifest_sha256") == candidate.file_hash(directory/MANIFEST, 65536),
+          "MANIFEST_MISMATCH")
+    producer = check_hint(json.dumps(identity["producer_hint"]), source_identity(source),
+                          run_id, pr, base_sha(env))
+    verify_bundle(directory, producer, run_id, pr, temp_root)
 
 
 def main():
@@ -355,14 +492,7 @@ def main():
         elif a.command == "acquire":
             acquire(fetch.Actions(token), a.source, a.path, os.environ)
         else:
-            run_id, pr = context(os.environ, a.source)
-            identity = load_json((a.path/ACQUISITION).read_bytes())
-            require(identity.get("run_id") == run_id and identity.get("attempt") == 1
-                    and identity.get("source") == a.source and identity.get("name") == ARTIFACT
-                    and candidate.positive(identity.get("job_id")) and candidate.positive(identity.get("artifact_id"))
-                    and policy.DIGEST.fullmatch(identity.get("archive_sha256", "")),
-                    "missing exact runner-local verified acquisition")
-            verify_bundle(a.path, fingerprint(a.source, os.environ), run_id, pr, a.temp_root)
+            verify_acquisition(a.path, a.source, os.environ, a.temp_root)
     except (ValueError, RuntimeError, OSError, KeyError, TypeError, subprocess.SubprocessError) as exc:
         if a.command in ("acquire", "verify"):
             prefix = "NATIVE_BUILD_SHARED" if a.command == "acquire" else "NATIVE_BUILD_SHARED_RECHECK"

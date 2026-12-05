@@ -34,6 +34,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     continue-on-error: true
+    outputs:
+      # Negative-only hint, not a provenance or success receipt. Missing
+      # output (including setup/build/upload failure) uses local compilation.
+      hint: ${{ steps.build.outcome == 'success' && steps.retain.outcome == 'success' && steps.build.outputs.hint || '' }}
     permissions:
       contents: read
     steps:
@@ -52,6 +56,7 @@ jobs:
           EXACT_HEAD: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/ci_native_build.py bundle --source "$EXACT_HEAD" --path "$RUNNER_TEMP/pr-native-build" --temp-root "$RUNNER_TEMP"
       - name: Retain exact PR development candidates
+        id: retain
         if: steps.build.outcome == 'success'
         continue-on-error: true
         uses: actions/upload-artifact@v4
@@ -69,6 +74,7 @@ jobs:
       actions: read
     uses: ./.github/workflows/v1-n2-installed-lifecycle.yml
     with:
+      native-build-hint: ${{ needs.native-build.outputs.hint }}
       modes: '["scoped","scoped-create-ack","scoped-delete-ack","scoped-create-wal-before","scoped-create-wal-after","scoped-delete-wal-before","scoped-delete-wal-after","scoped-exec-wal-before","scoped-exec-wal-after","scoped-update-ack-wal-before","scoped-update-ack-wal-after","scoped-exec-crash","scoped-sdk-compat","scoped-s2-native","scoped-exec-retention","scoped-update-transport","scoped-physical-quota","scoped-auth-races","scoped-malformed-exec","scoped-stop-ack","scoped-overlap","scoped-altpool"]'
 
   n2-independent:
@@ -79,6 +85,7 @@ jobs:
       actions: read
     uses: ./.github/workflows/v1-n2-installed-lifecycle.yml
     with:
+      native-build-hint: ${{ needs.native-build.outputs.hint }}
       modes: '["scoped-retirement","scoped-offline-empty","scoped-offline-settled","scoped-offline-original","scoped-update-ack","scoped-update-ack-receipt","scoped-noquota","scoped-pr211-local","scoped-pr211-mcp","scoped-pr211-automatic"]'
 
   s25:

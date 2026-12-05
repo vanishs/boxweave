@@ -8,25 +8,40 @@ on:
         description: Exact PR lane partition from the native DAG caller
         required: true
         type: string
+      native-build-hint:
+        description: Optional negative-only same-run environment hint
+        type: string
+        default: ''
+      development:
+        description: Explicit single-lane native development caller (never canonical evidence)
+        type: boolean
+        default: false
+    outputs:
+      development_pass:
+        description: Actual selected development lane passed
+        value: ${{ jobs.installed-lifecycle.outputs.development_pass }}
   workflow_dispatch:
 permissions:
   contents: read
   actions: read
 jobs:
   installed-lifecycle:
-    if: github.repository == 'vanishs/boxweave' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.workflow_ref, format('{0}/.github/workflows/v1-s2-native.yml@', github.repository))) || github.ref == 'refs/heads/feat/v1-network-reliability-20261122' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/v1.')))
+    if: github.repository == 'vanishs/boxweave' && ((!inputs.development && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.workflow_ref, format('{0}/.github/workflows/v1-s2-native.yml@', github.repository))) || github.ref == 'refs/heads/feat/v1-network-reliability-20261122' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/v1.')))) || (inputs.development && github.event_name == 'workflow_dispatch' && !github.ref_protected && startsWith(github.ref, 'refs/heads/') && github.workflow_ref == format('{0}/.github/workflows/v1-native-development.yml@{1}', github.repository, github.ref)))
     # Coalesce pending first-attempt PR jobs per lane, never interrupt running jobs.
     concurrency:
       group: v1-n2-${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == '1' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}-${{ matrix.mode }}
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 65
+    outputs:
+      development_pass: ${{ steps.development_result.outputs.passed }}
     strategy:
       fail-fast: false
       matrix:
         mode: ${{ fromJSON(inputs.modes || '["scoped","scoped-retirement","scoped-offline-empty","scoped-offline-settled","scoped-offline-original","scoped-create-ack","scoped-delete-ack","scoped-update-ack","scoped-update-ack-receipt","scoped-create-wal-before","scoped-create-wal-after","scoped-delete-wal-before","scoped-delete-wal-after","scoped-exec-wal-before","scoped-exec-wal-after","scoped-update-ack-wal-before","scoped-update-ack-wal-after","scoped-exec-crash","scoped-sdk-compat","scoped-s2-native","scoped-exec-retention","scoped-update-transport","scoped-physical-quota","scoped-auth-races","scoped-noquota","scoped-malformed-exec","scoped-stop-ack","scoped-overlap","scoped-altpool"]') }}
     env:
       RUNNER_ENVIRONMENT: github-hosted
+      N2_DEVELOPMENT: ${{ inputs.development && '1' || '0' }}
       PR178_SCOPED_N2: '1'
       P2_R3_OFFLINE: ${{ matrix.mode == 'scoped-offline-empty' && 'empty' || matrix.mode == 'scoped-offline-settled' && 'settled' || matrix.mode == 'scoped-offline-original' && 'original' || '' }}
       PR182_SCOPED_RETIREMENT: ${{ matrix.mode == 'scoped-retirement' && '1' || '0' }}
@@ -64,6 +79,7 @@ jobs:
         timeout-minutes: 3
         env:
           GH_TOKEN: ${{ github.token }}
+          NATIVE_BUILD_HINT: ${{ inputs.native-build-hint }}
         run: python3 scripts/ci_native_build.py acquire --source "$N2_EXACT_HEAD" --path "$RUNNER_TEMP/verified-pr-native-build" --temp-root "$RUNNER_TEMP"
       - name: Require the exact protected v1 HEAD for a controlled RC producer
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')
@@ -87,8 +103,8 @@ jobs:
       - name: Exact-head native bootstrap, Scoped install, recovery and retirement
         env:
           BW_PR_NATIVE_BUILD: ${{ steps.shared_build.outcome == 'success' && format('{0}/verified-pr-native-build', runner.temp) || '' }}
-          BW_RELEASE_ASSETS: ${{ runner.temp }}/original-release-assets
-          BW_RELEASE_SEAL: ${{ runner.temp }}/original-release-seal.json
+          BW_RELEASE_ASSETS: ${{ !inputs.development && format('{0}/original-release-assets', runner.temp) || '' }}
+          BW_RELEASE_SEAL: ${{ !inputs.development && format('{0}/original-release-seal.json', runner.temp) || '' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -104,7 +120,24 @@ jobs:
       - name: Require original installed lane assertions
         shell: bash
         run: bash scripts/pr191_n2_installed_gate.sh
+      - name: Report single-lane development result (no canonical receipt)
+        if: inputs.development
+        id: development_result
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$N2_EVIDENCE_LANE" in
+            scoped-pr211-local|scoped-pr211-mcp|scoped-pr211-automatic|scoped-retirement|scoped-offline-empty|scoped-offline-settled|scoped-offline-original|scoped-update-ack|scoped-update-ack-receipt|scoped-noquota)
+              ;;
+            *)
+              python3 scripts/pr191_s2_witness_map.py --log "$RUNNER_TEMP/n2-installed.log" --source "$N2_EXACT_HEAD" --lane "$N2_EVIDENCE_LANE"
+              ;;
+          esac
+          echo "NATIVE_DEVELOPMENT_ONLY=PASS source=$N2_EXACT_HEAD lane=$N2_EVIDENCE_LANE"
+          echo "passed=true" >> "$GITHUB_OUTPUT"
+          printf 'DEVELOPMENT_ONLY: %s at %s; not full PR or release acceptance.\n' "$N2_EVIDENCE_LANE" "$N2_EXACT_HEAD" >> "$GITHUB_STEP_SUMMARY"
       - name: Index mapped lane only after all original lane checks
+        if: "!inputs.development"
         id: crosswalk
         shell: bash
         run: |

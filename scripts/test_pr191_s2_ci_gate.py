@@ -132,15 +132,62 @@ class S2CIGateTests(unittest.TestCase):
                 g.pr_lane_locations(run, ["scoped"], SOURCE)
 
     def test_pr_inventory_pagination_and_duplicates(self):
-        first = [{"id": i} for i in range(100)]
-        with mock.patch.object(g, "api", side_effect=[
-            {"jobs": first, "total_count": 101},
-            {"jobs": [{"id": 100}], "total_count": 101}]) as api:
+        first = [{"id": i} for i in range(1,101)]
+        pages = [{"jobs": first, "total_count": 101},
+                 {"jobs": [{"id": 101}], "total_count": 101}]
+        with mock.patch.object(g, "api", side_effect=pages+pages) as api:
             self.assertEqual(len(g.pr_inventory("runs/jobs?filter=all", "jobs")["jobs"]), 101)
+            self.assertEqual(api.call_count,4)
             self.assertIn("page=2", api.call_args.args[0])
+        with mock.patch.object(g, "api", side_effect=pages+[
+                pages[0], {"jobs":[{"id":102}], "total_count":101}]):
+            with self.assertRaisesRegex(ValueError, "changed during pagination"):
+                g.pr_inventory("runs/jobs", "jobs")
         with mock.patch.object(g, "api", return_value=page("jobs", [{"id": 1}, {"id": 1}])):
             with self.assertRaisesRegex(ValueError, "duplicate"):
                 g.pr_inventory("runs/jobs", "jobs")
+
+    def test_legacy_third_attempt_retained_copies_keep_original_identity(self):
+        run, jobs, artifacts = fixture()
+        run.update(run_attempt=3,status="completed",conclusion="success")
+        original=jobs["jobs"][0]
+        original.update(run_attempt=1,head_sha=SOURCE,created_at="2026-12-01T00:00:00Z",
+                        started_at="2026-12-01T00:01:00Z",completed_at="2026-12-01T00:02:00Z")
+        artifacts["artifacts"][0]["name"]="pr191-s2-scoped-attempt-1"
+        alias={**copy.deepcopy(original),"id":21,"run_attempt":2,"created_at":"2026-12-01T00:03:00Z"}
+        third={**copy.deepcopy(alias),"id":31,"run_attempt":3,"created_at":"2026-12-01T00:04:00Z"}
+        census=page("jobs",[third,original,alias])
+        with mock.patch.object(g,"pr_inventory",side_effect=[census,artifacts]):
+            loc,pending=g.pr_lane_locations(run,["scoped"],SOURCE)
+        self.assertEqual(pending,[])
+        self.assertEqual((loc["scoped"]["attempt"],loc["scoped"]["job_id"],loc["scoped"]["artifact_id"]),(1,11,12))
+        with mock.patch.object(g,"pr_inventory",side_effect=[census,page("artifacts",[])]):
+            with self.assertRaisesRegex(ValueError,"missing/expired"):
+                g.pr_lane_locations(run,["scoped"],SOURCE)
+        artifacts["artifacts"][0]["expired"]=True
+        with mock.patch.object(g,"pr_inventory",side_effect=[census,artifacts]):
+            with self.assertRaisesRegex(ValueError,"missing/expired"):
+                g.pr_lane_locations(run,["scoped"],SOURCE)
+        for rows in ([third,alias],[original,{**alias,"steps":[]},third]):
+            with mock.patch.object(g,"pr_inventory",return_value=page("jobs",rows)):
+                with self.assertRaisesRegex(ValueError,"unbound retained"):
+                    g.pr_lane_locations(run,["scoped"],SOURCE)
+        for conclusion in ("failure","skipped"):
+            failed={**copy.deepcopy(original),"id":22,"run_attempt":2,"conclusion":conclusion,
+                    "created_at":"2026-12-01T00:03:00Z","started_at":"2026-12-01T00:03:00Z",
+                    "completed_at":"2026-12-01T00:03:10Z"}
+            with mock.patch.object(g,"pr_inventory",return_value=page("jobs",[original,failed,third])):
+                with self.assertRaises(ValueError):
+                    g.pr_lane_locations(run,["scoped"],SOURCE)
+
+    def test_legacy_no_unrequested_workflow_read(self):
+        run,_,_=fixture()
+        run.update(status="completed",conclusion="success")
+        with mock.patch.object(g,"pr_inventory",return_value=page("workflow_runs",[run])) as inv, \
+             mock.patch.object(g,"pr_lane_locations",return_value=({"scoped":{"attempt":1}},[])):
+            self.assertEqual(g.observe_pr_lanes(SOURCE,191,["scoped"]),{"scoped":{"attempt":1}})
+        self.assertEqual(inv.call_count,1)
+        self.assertIn(g.N2,inv.call_args.args[0])
 
     def test_receipt_original_binding(self):
         loc = g.checked_lane(*fixture(), "scoped", SOURCE)

@@ -117,25 +117,15 @@ def checked_lane(run, jobs, artifacts, lane, source, identity_only=False, *, dag
 
 
 def pr_inventory(path, key):
-    """Read complete PR-only inventories, including prior partial reruns."""
-    rows = []
-    total = None
-    for page in range(1, 11):
-        payload = api(path + ("&" if "?" in path else "?") + f"per_page=100&page={page}")
-        batch, count = payload[key], payload["total_count"]
-        if (type(count) is not int or count < 0 or count > 1000 or
-                not isinstance(batch, list) or len(batch) > 100 or
-                (total is not None and count != total)):
-            raise ValueError("changing or incomplete PR inventory: " + key)
-        total = count
-        rows.extend(batch)
-        if len(rows) >= total:
-            if len(rows) != total or len({row["id"] for row in rows}) != total:
-                raise ValueError("duplicate or incomplete PR inventory: " + key)
-            return {key: rows, "total_count": total}
-        if len(batch) != 100:
-            raise ValueError("incomplete PR inventory page: " + key)
-    raise ValueError("PR inventory exceeds observation bound: " + key)
+    """Use the common exact counted inventory, including a second multi-page scan."""
+    from release_plan import counted_pages
+    prefix = path + ("&" if "?" in path else "?") + "per_page=100"
+    def read(page):
+        if page > 10:
+            raise ValueError("legacy inventory exceeds observation bound")
+        return api(prefix if page == 1 else prefix + "&page=" + str(page))
+    rows = counted_pages(read, key)
+    return {key: rows, "total_count": len(rows)}
 
 
 def pr_lane_locations(run, lanes, source):
@@ -157,7 +147,15 @@ def pr_lane_locations(run, lanes, source):
         return {}, [f"run-{run['id']}-attempt-{attempt}-pending"]
     path = "actions/runs/" + str(run["id"])
     jobs = pr_inventory(path + "/jobs?filter=all", "jobs")
-    actual = records(jobs, "jobs")
+    names = {("s25-scoped-nested-startup-and-lifecycle" if lane == "s25"
+              else "installed-lifecycle (" + lane + ")") for lane in lanes}
+    actual = [job for job in records(jobs, "jobs") if job["name"] in names]
+    from ci_job_history import original_jobs, positive
+    if any(not positive(job.get("run_attempt")) or job["run_attempt"] > attempt
+           or job.get("run_id") != run["id"] or job.get("head_sha") != source
+           for job in actual):
+        raise ValueError("invalid exact PR job attempt or source")
+    actual, _ = original_jobs(actual)
     artifacts = None
     metadata, pending = {}, []
     for lane in lanes:
@@ -205,10 +203,12 @@ def observe_pr_lanes(source, pr, lanes, budget=75 * 60):
     while True:
         metadata, pending, status = {}, [], []
         for workflow in (N2, S25):
-            run = select_run(api("actions/workflows/" + workflow +
-                                 "/runs?event=pull_request&head_sha=" + source + "&per_page=100"),
-                             workflow, source, pr)
             selected = [lane for lane in lanes if (lane == "s25") == (workflow == S25)]
+            if not selected:
+                continue
+            run = select_run(pr_inventory("actions/workflows/" + workflow +
+                                 "/runs?event=pull_request&head_sha=" + source, "workflow_runs"),
+                             workflow, source, pr)
             locations, missing = pr_lane_locations(run, selected, source)
             metadata.update(locations)
             pending.extend(missing)

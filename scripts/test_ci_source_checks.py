@@ -1,5 +1,7 @@
 """Source-only consolidation fixtures, not hosted or native acceptance."""
 from pathlib import Path
+import os
+import textwrap
 import subprocess
 import tempfile
 import unittest
@@ -129,7 +131,7 @@ class WorkflowRetention(unittest.TestCase):
         for job, workflow in (("source-s1", "v1-s1-check.yml"), ("distribution", "v1-release.yml")):
             section = quality.split("\n  " + job + ":\n", 1)[1]
             section = section.split("\n\n", 1)[0]
-            self.assertIn("needs: quality-gate", section)
+            self.assertIn("needs: quality-gate" if job == "source-s1" else "needs: [quality-gate, distribution-build]", section)
             self.assertIn("uses: ./.github/workflows/" + workflow, section)
             self.assertIn("common-source-verified: ${{ needs.quality-gate.outputs.full == 'true' }}", section)
         self.assertNotIn("pull_request:", distribution.split("permissions:", 1)[0])
@@ -148,6 +150,68 @@ class WorkflowRetention(unittest.TestCase):
         self.assertIn("make ci-distribution-probes", distribution)
         self.assertIn("go test -count=1 ./...", distribution)
         self.assertIn("needs: [scope, source, linux]", distribution)
+
+    def test_parallel_distribution_has_explicit_join_and_rc_retention(self):
+        quality=(ROOT/".github/workflows/quality-gate.yml").read_text()
+        dist=(ROOT/".github/workflows/v1-release.yml").read_text()
+        build=quality.split("\n  distribution-build:\n",1)[1].split("\n\n",1)[0]
+        join=quality.split("\n  distribution:\n",1)[1]
+        self.assertNotIn("needs:",build)
+        self.assertIn("actions: read",build)
+        self.assertIn("phase: build",build)
+        self.assertIn("needs: [quality-gate, distribution-build]",join)
+        self.assertIn("phase: finalize",join)
+        self.assertIn("needs.distribution-build.outputs.ready == 'true'",join)
+        self.assertIn("needs.quality-gate.outputs.full",join)
+        self.assertIn("default: full",dist)
+        self.assertIn("inputs.phase != 'finalize' && needs.scope.outputs.full == 'true'",dist)
+        self.assertIn("inputs.phase != 'build' && needs.scope.outputs.full == 'true'",dist)
+        self.assertIn("true:success|false:skipped",dist)
+        self.assertIn('test "$PREBUILT_READY" = true',dist)
+        self.assertIn('test "$PREBUILT_FULL" = "$CLASSIFIED_FULL"',dist)
+        self.assertIn('test "$QUALITY_FULL" = "$CLASSIFIED_FULL"',dist)
+        self.assertIn("needs.scope.result == 'success' && needs.source.result == 'success'",dist)
+        self.assertIn("inputs.prebuilt-ready && needs.linux.result == 'skipped'",dist)
+        self.assertIn("inputs.phase != 'finalize' && needs.linux.result == 'success'",dist)
+        self.assertIn("cancel-in-progress: false",dist)
+        self.assertIn("format('v1-candidate-{0}', github.ref)",dist)
+        self.assertIn('test "$GITHUB_RUN_ATTEMPT" = 1',dist)
+        self.assertIn("needs: [native-s25-gate, candidate]",dist)
+        self.assertIn("make ci-distribution-probes",dist)
+        self.assertIn("go test -count=1 ./...",dist)
+
+    def test_parallel_distribution_verdict_and_join_fail_closed(self):
+        dist=(ROOT/".github/workflows/v1-release.yml").read_text()
+
+        def body(name):
+            step=dist.split("      - name: "+name+"\n",1)[1]
+            return textwrap.dedent(step.split("        run: |\n",1)[1].split("\n\n",1)[0].split("\n      - name:",1)[0])
+
+        verdict=body("Require both actual architecture builds or explicit docs-only scope")
+        join=body("Require matching scope and successful early build")
+        with tempfile.TemporaryDirectory() as tmp:
+            out=Path(tmp)/"output"
+            for scope in ("success","failure","cancelled","skipped"):
+                for full in ("true","false",""):
+                    for linux in ("success","failure","cancelled","skipped"):
+                        with self.subTest(scope=scope,full=full,linux=linux):
+                            out.write_text("")
+                            env={**os.environ,"GITHUB_OUTPUT":str(out),"SCOPE_RESULT":scope,
+                                 "FULL":full,"LINUX_RESULT":linux}
+                            rc=subprocess.run(["bash","-c",verdict],env=env).returncode
+                            good=scope=="success" and (full,linux) in (("true","success"),("false","skipped"))
+                            self.assertEqual(rc==0,good)
+                            self.assertEqual(out.read_text(),"ready=true\n" if good else "")
+            for ready in ("true","false",""):
+                for prebuilt in ("true","false",""):
+                    for quality in ("true","false",""):
+                        for actual in ("true","false",""):
+                            with self.subTest(ready=ready,prebuilt=prebuilt,quality=quality,actual=actual):
+                                env={**os.environ,"PREBUILT_READY":ready,"PREBUILT_FULL":prebuilt,
+                                     "QUALITY_FULL":quality,"CLASSIFIED_FULL":actual}
+                                rc=subprocess.run(["bash","-c",join],env=env).returncode
+                                self.assertEqual(rc==0,ready=="true" and actual in ("true","false")
+                                                 and prebuilt==quality==actual)
 
     def test_canonical_groups_retain_commands(self):
         makefile = (ROOT / "Makefile").read_text()

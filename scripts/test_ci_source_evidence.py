@@ -1,5 +1,7 @@
 """Real Git input closures and synthetic authenticated Actions evidence."""
 from copy import deepcopy
+from contextlib import redirect_stdout
+import io
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
@@ -418,7 +420,7 @@ class WorkflowContract(unittest.TestCase):
         # the exact current protected workflow. Unreviewed inputs execute.
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            files = {**ci.REVIEWED_COMMON}
+            files = {k: v[-1] if isinstance(v, tuple) else v for k, v in ci.REVIEWED_COMMON.items()}
             for group in ci.REVIEWED_RECIPES.values():
                 files.update(group)
             def git_fixture(root, *args):
@@ -429,6 +431,32 @@ class WorkflowContract(unittest.TestCase):
                 self.assertEqual(ci.reviewed_groups(root, "a"*40), {"format", "shell", "vet"})
                 files["Makefile"] = "e"*40
                 self.assertEqual(ci.reviewed_groups(root, "a"*40), set())
+
+    def test_actual_reviewed_current_workflow_and_recipe_changes(self):
+        # Test actual tracked blobs, not merely synthetic matches.
+        source=ci.git(ROOT,"rev-parse","HEAD").decode().strip()
+        # An unreviewed future recipe must execute, not break this test.
+        def matches(files):
+            return all(ci.git(ROOT,"rev-parse",source+":"+path).decode().strip()
+                       in (expected if isinstance(expected,tuple) else (expected,))
+                       for path,expected in files.items())
+        expected={key for key,files in ci.REVIEWED_RECIPES.items()
+                  if matches(ci.REVIEWED_COMMON) and matches(files)}
+        self.assertEqual(ci.reviewed_groups(ROOT,source),expected)
+        files={k:v[-1] if isinstance(v,tuple) else v for k,v in ci.REVIEWED_COMMON.items()}
+        for group in ci.REVIEWED_RECIPES.values():
+            files.update(group)
+        with patch.object(ci,"git",side_effect=lambda root,*args:files[args[-1].split(":",1)[1]].encode()):
+            for blob in ci.REVIEWED_COMMON[ci.WORKFLOW]:
+                files[ci.WORKFLOW]=blob
+                self.assertEqual(ci.reviewed_groups(ROOT,source),set(ci.GROUPS))
+            files[ci.WORKFLOW]="f"*40
+            self.assertEqual(ci.reviewed_groups(ROOT,source),set())
+            output=io.StringIO()
+            with redirect_stdout(output):
+                ci.recipe_diagnostics(ROOT,source)
+            self.assertIn(ci.WORKFLOW,output.getvalue())
+            self.assertNotIn("f"*40,output.getvalue())
 
     def test_optional_static_adapter_never_skips_other_assertions(self):
         workflow = (ROOT / ci.WORKFLOW).read_text()

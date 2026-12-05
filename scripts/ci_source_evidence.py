@@ -42,7 +42,10 @@ METADATA_INDEPENDENT = frozenset(("yaml", "shell"))
 # Until its closure is reviewed, execute it. This pin is optional-reuse
 # eligibility, NOT a restriction on editing these files or a CI failure.
 REVIEWED_COMMON = {
-    WORKFLOW: "5cc90ac9661c838b68bd1f0cedc2aaa02ed5e359",
+    # The P12 caller scheduling change leaves the canonical job unchanged.
+    # Explicitly reviewed complete workflow blobs, not automatic approval.
+    WORKFLOW: ("5cc90ac9661c838b68bd1f0cedc2aaa02ed5e359",
+               "f4216f923180813acf18233838df1d7843e1d51b"),
     "Makefile": "cf7c74da3c6638f07858d8ee90988ec25af93abf",
 }
 REVIEWED_RECIPES = {
@@ -107,16 +110,33 @@ def tree_inputs(root, source):
     return tree, digest([row for row in rows if row[0] not in METADATA])
 
 
-def reviewed_groups(root, source):
-    def matches(files):
+def recipe_mismatches(root, source, files):
+    result = []
+    for path, expected in files.items():
+        accepted = expected if isinstance(expected, tuple) else (expected,)
         try:
-            return all(git(root, "rev-parse", source + ":" + path).decode().strip() == expected
-                       for path, expected in files.items())
+            actual = git(root, "rev-parse", source + ":" + path).decode().strip()
         except (OSError, subprocess.SubprocessError, UnicodeError):
-            return False
-    if not matches(REVIEWED_COMMON):
+            actual = None
+        if actual not in accepted:
+            result.append(path)
+    return result
+
+
+def reviewed_groups(root, source):
+    if recipe_mismatches(root, source, REVIEWED_COMMON):
         return set()
-    return {key for key, files in REVIEWED_RECIPES.items() if matches(files)}
+    return {key for key, files in REVIEWED_RECIPES.items()
+            if not recipe_mismatches(root, source, files)}
+
+
+def recipe_diagnostics(root, source):
+    # Only fixed reviewed source paths, no environment values.
+    print("STATIC_SOURCE_RECIPE=" + json.dumps({
+        "common": recipe_mismatches(root, source, REVIEWED_COMMON),
+        "groups": {key: recipe_mismatches(root, source, files)
+                   for key, files in REVIEWED_RECIPES.items()}},
+        sort_keys=True, separators=(",", ":")), flush=True)
 
 
 def plan(root, base, head, stage):
@@ -227,11 +247,26 @@ def tool_environment_details(root, env):
                    "paths": [env.get(k, "") for k in ("PATH", "HOME")]}
 
 
+class InputUnavailable(ValueError):
+    def __init__(self, reason, message):
+        self.reason = reason
+        super().__init__(message)
+
+
 def inputs(root, source, env):
-    policy.require(clean(root, source), "source checkout not clean and exact")
-    tree, independent = tree_inputs(root, source)
-    policy.require(reviewed_groups(root, source), "unreviewed source check recipe")
-    fingerprint = environment(root, env)
+    phase = "CHECKOUT"
+    try:
+        policy.require(clean(root, source), "source checkout not clean and exact")
+        tree, independent = tree_inputs(root, source)
+        phase = "RECIPE"
+        reviewed = reviewed_groups(root, source)
+        if reviewed != set(GROUPS):
+            recipe_diagnostics(root, source)
+        policy.require(reviewed, "unreviewed source check recipe")
+        phase = "INPUT_ENVIRONMENT"
+        fingerprint = environment(root, env)
+    except FAILURES as exc:
+        raise InputUnavailable(phase, "unreviewed source check recipe" if phase == "RECIPE" else phase) from exc
     return {"source": source, "tree": tree, "environment": fingerprint,
             "groups": {key: digest({"format": 1, "group": key, "environment": fingerprint,
                                    "tree": independent if key in METADATA_INDEPENDENT else tree})
@@ -339,6 +374,7 @@ def verify_receipt(receipt, job, identity, expected, eligible):
                    and set(receipt["executed"]) <= set(GROUPS),
                    "malformed or foreign static evidence")
     if receipt["environment"] != expected["environment"]:
+        print("STATIC_SOURCE_REUSE=UNAVAILABLE reason=ENVIRONMENT_MISMATCH", flush=True)
         return {}
     result = {}
     for key in receipt["executed"]:
@@ -355,8 +391,10 @@ def verify_receipt(receipt, job, identity, expected, eligible):
 def reuse_one(root, api, expected, source, event, base, now, stage, *, metadata_only=False):
     p = plan(root, source, expected["source"], stage)
     if metadata_only and not p["metadata_only"]:
+        print("STATIC_SOURCE_REUSE=UNAVAILABLE reason=NOT_METADATA_ONLY", flush=True)
         return {}
     if "VERIFY_ORIGINAL" not in p["static"].values():
+        print("STATIC_SOURCE_REUSE=UNAVAILABLE reason=NO_ELIGIBLE_GROUP", flush=True)
         return {}
     run = producer_run(api, source, event, base)
     receipt, job, identity = read_original(api, run, now)
@@ -430,9 +468,12 @@ def hosted_context(env, source):
 def prepare(root, source, directory, env, token):
     directory.mkdir(mode=0o700, exist_ok=False)
     selected = {}
+    phase = "CONTEXT"
     try:
         kind, event = hosted_context(env, source)
+        phase = "INPUTS"
         expected = inputs(root, source, env)
+        phase = "OBSERVATION"
         if token:
             api = fetch.Actions(token)
             now = datetime.now(timezone.utc)
@@ -441,13 +482,15 @@ def prepare(root, source, directory, env, token):
             else:
                 selected = bounded_read(lambda: reuse_metadata_pr(
                     root, api, expected, event["pull_request"]["base"]["sha"], now))
+        phase = "LOCAL_RECORD"
         record = {**expected, "format": 1, "run_id": int(env["GITHUB_RUN_ID"]),
                   "attempt": 1, "repository_id": REPO_ID}
         (directory / "inputs.json").write_text(json.dumps(record, sort_keys=True), encoding="utf-8")
         (directory / "reused.json").write_text(json.dumps(selected, sort_keys=True), encoding="utf-8")
-    except FAILURES:
+    except FAILURES as exc:
         selected = {}
-        print("STATIC_SOURCE_REUSE=UNAVAILABLE context_or_inputs", flush=True)
+        reason = exc.reason if isinstance(exc, InputUnavailable) else phase
+        print("STATIC_SOURCE_REUSE=UNAVAILABLE reason=" + reason, flush=True)
     for key in GROUPS:
         print("STATIC_SOURCE_CHECK", key, "REUSED" if key in selected else "EXECUTE", flush=True)
     with Path(env["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as out:

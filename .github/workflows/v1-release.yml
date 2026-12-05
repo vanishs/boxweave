@@ -8,11 +8,31 @@ on:
       common-source-verified:
         type: boolean
         default: false
+      phase:
+        description: Full (standalone RC), build (read-only prebuild), or finalize (Quality join)
+        type: string
+        default: full
+      prebuilt-full:
+        type: string
+        default: ''
+      prebuilt-ready:
+        type: boolean
+        default: false
+      quality-full:
+        type: string
+        default: ''
+    outputs:
+      full:
+        value: ${{ jobs.scope.outputs.full }}
+      ready:
+        value: ${{ jobs.prebuild-verdict.outputs.ready }}
 permissions:
   contents: read
 
 concurrency:
-  group: v1-candidate-${{ github.ref }}
+  # Separate the speculative caller from its later join. The existing
+  # standalone/RC serialization group is unchanged.
+  group: ${{ inputs.phase == 'build' && format('v1-candidate-prebuild-{0}', github.ref) || format('v1-candidate-{0}', github.ref) }}
   cancel-in-progress: false
 
 jobs:
@@ -27,6 +47,19 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Verify phase and exact candidate source
+        env:
+          EXACT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          PHASE: ${{ inputs.phase || 'full' }}
+          QUALITY_CALLER: ${{ startsWith(github.workflow_ref, format('{0}/.github/workflows/quality-gate.yml@', github.repository)) && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && !startsWith(github.ref, 'refs/heads/release/'))) }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXACT_HEAD"
+          case "$PHASE" in
+            full) ;;
+            build|finalize) test "$QUALITY_CALLER" = true ;;
+            *) exit 1 ;;
+          esac
       - name: Determine documentation-only vs full candidate
         id: classify
         env:
@@ -35,13 +68,26 @@ jobs:
           CI_BEFORE_SHA: ${{ github.event.before }}
           CI_BASE_REF: ${{ github.base_ref }}
         run: python3 scripts/ci_change_scope.py
+      - name: Require matching scope and successful early build
+        if: inputs.phase == 'finalize'
+        env:
+          PREBUILT_READY: ${{ inputs.prebuilt-ready }}
+          PREBUILT_FULL: ${{ inputs.prebuilt-full }}
+          QUALITY_FULL: ${{ inputs.quality-full }}
+          CLASSIFIED_FULL: ${{ steps.classify.outputs.full }}
+        run: |
+          set -eu
+          test "$PREBUILT_READY" = true
+          case "$CLASSIFIED_FULL" in true|false) ;; *) exit 1 ;; esac
+          test "$PREBUILT_FULL" = "$CLASSIFIED_FULL"
+          test "$QUALITY_FULL" = "$CLASSIFIED_FULL"
       - name: Document-only candidate build intentionally skipped
         if: steps.classify.outputs.full == 'false'
         run: echo "CI_DOCS_ONLY_CANDIDATE_SKIP=PASS (no candidate binary or release artifact)"
 
   source:
     needs: scope
-    if: needs.scope.outputs.full == 'true'
+    if: inputs.phase != 'build' && needs.scope.outputs.full == 'true'
     name: v1-source-quality-release-tooling
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -80,7 +126,7 @@ jobs:
 
   linux:
     needs: scope
-    if: needs.scope.outputs.full == 'true'
+    if: inputs.phase != 'finalize' && needs.scope.outputs.full == 'true'
     name: v1-linux-${{ matrix.goarch }}-cgobuild
     strategy:
       fail-fast: false
@@ -137,6 +183,30 @@ jobs:
           path: release-assets/
           retention-days: 7
           if-no-files-found: error
+
+  prebuild-verdict:
+    name: v1-candidate-prebuild-verdict
+    needs: [scope, linux]
+    if: ${{ !cancelled() && inputs.phase == 'build' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      ready: ${{ steps.verdict.outputs.ready }}
+    steps:
+      - name: Require both actual architecture builds or explicit docs-only scope
+        id: verdict
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          FULL: ${{ needs.scope.outputs.full }}
+          LINUX_RESULT: ${{ needs.linux.result }}
+        run: |
+          set -eu
+          test "$SCOPE_RESULT" = success
+          case "$FULL:$LINUX_RESULT" in
+            true:success|false:skipped) ;;
+            *) exit 1 ;;
+          esac
+          echo ready=true >> "$GITHUB_OUTPUT"
 
   native-s2-gate:
     name: v1-prerelease-native-S2-isolated-runner
@@ -257,7 +327,9 @@ jobs:
   candidate:
     name: v1-exact-source-two-arch-manifest
     needs: [scope, source, linux]
-    if: needs.scope.outputs.full == 'true'
+    # The finalize invocation intentionally skips its own linux matrix.
+    # Explicit successful dependencies and the scope join are mandatory.
+    if: ${{ !cancelled() && inputs.phase != 'build' && needs.scope.result == 'success' && needs.source.result == 'success' && needs.scope.outputs.full == 'true' && ((inputs.phase == 'finalize' && inputs.prebuilt-ready && needs.linux.result == 'skipped') || (inputs.phase != 'finalize' && needs.linux.result == 'success')) }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
