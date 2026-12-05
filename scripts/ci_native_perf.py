@@ -116,7 +116,13 @@ def native_cohort(snapshot, source, base, pr, observations):
     # Use the existing complete run/attempt/original job verifier. This helper
     # cannot bind a fabricated alias or turn a green fallback into adoption.
     import ci_run_report as ci
-    value = ci.report(snapshot,source,"pull_request",pr=pr,base=base,metric_records=observations)
+    # Use exact committed route when present; never infer from a different
+    # checkout or assume unknown route metadata.
+    try:
+        route=ci.routes(ci.ROOT,source,"pull_request",base)
+    except (ValueError,OSError,ci.subprocess.SubprocessError):
+        route=None
+    value = ci.report(snapshot,source,"pull_request",pr=pr,base=base,route=route,metric_records=observations)
     require(len(value["runs"])==1,"one explicit run per cohort")
     run=value["runs"][0]
     require(run["path"]==ci.DAG and run["attempt"]==1
@@ -159,6 +165,8 @@ def native_cohort(snapshot, source, base, pr, observations):
                      "created_to_start_s":job["created_to_start_s"],
                      "producer_completed_to_start_s":ci.seconds(producer_end,start)
                          if producer_end and start and start>=producer_end else None,
+                     "timing":job["timing"],
+                     "read_metrics":job.get("read_metrics",{"state":"NOT_OBSERVED"}),
                      "acquire_step_s":steps.get("Verify optional exact PR development build"),
                      "native_step_s":steps.get("Exact-head native bootstrap, Scoped install, recovery and retirement"),
                      "adoption":adoption,"candidate_source":native.get("candidate"),"n3_source":native.get("n3"),
@@ -166,9 +174,14 @@ def native_cohort(snapshot, source, base, pr, observations):
                      "fingerprint_mismatches":mismatch,"environment_detail_mismatches":detail_mismatch,"stages":stage}
     coverage=Counter(x["adoption"] for x in lanes.values())
     reasons=Counter(reason for row in lanes.values() for reason in row["fallback_reasons"])
+    transfer=[x["acquisition"]["bytes"] for x in lanes.values()
+              if x["acquisition"] and x["acquisition"].get("status")=="VERIFIED"]
     return {"source":source,"run_id":run["id"],"state":run["state"],
             "wall_s":run["created_to_last_update_s"],"runner_s":run["observed_execution_s"],
             "timed_jobs":run["timed_jobs"],"untimed_jobs":run["untimed_jobs"],
+            "execution_window":run["execution_window"],"log_coverage":run["log_coverage"],
+            "verified_acquisition_archive_bytes":sum(transfer) if transfer else None,
+            "verified_acquisition_count":len(transfer),
             "producer_execution_s":producer.get("execution_s") if producer else None,
             "expected_lanes":len(modes.modes("pr")),"observed_lanes":len(lanes),
             "verified":coverage["VERIFIED"],"local":coverage["LOCAL"],
@@ -189,7 +202,10 @@ def compare(before,after,before_source,after_source,base,pr,before_observations,
                 for k in sorted(x["stages"].keys()&y["stages"].keys())}
         paired.append({"lane":lane,"before_job":x["job_id"],"after_job":y["job_id"],
                        "before_execution_s":x["execution_s"],"after_execution_s":y["execution_s"],
-                       "before_adoption":x["adoption"],"after_adoption":y["adoption"],"stages":stages})
+                       "before_adoption":x["adoption"],"after_adoption":y["adoption"],
+                       "before_timing":x["timing"],"after_timing":y["timing"],
+                       "before_read_metrics":x["read_metrics"],"after_read_metrics":y["read_metrics"],
+                       "stages":stages})
     return {"format":1,"scope":"ADVISORY_NATIVE_COMPARISON","same_source":before_source==after_source,
             "base":base,"pr":pr,"before":a,"after":b,"paired":paired,
             "note":"Original first attempts only; observed job time is not billing. Timing is not a causal estimate or exact queue/critical path. Missing observations are unknown; no acceptance authority."}

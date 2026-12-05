@@ -30,6 +30,12 @@ class NativePerf(unittest.TestCase):
         self.assertEqual(result["after"]["unknown"],31)
         self.assertEqual(result["paired"][0]["stages"]["N2_STAGE_END=n3-direction"]["delta_s"],-51)
         self.assertTrue(result["same_source"])
+        self.assertEqual(result["after"]["verified_acquisition_archive_bytes"],17000000)
+        self.assertEqual(result["after"]["verified_acquisition_count"],1)
+        self.assertIsNone(result["before"]["verified_acquisition_archive_bytes"])
+        self.assertEqual(result["after"]["log_coverage"]["observed"],1)
+        self.assertEqual(result["paired"][0]["after_read_metrics"],{"state":"NOT_OBSERVED"})
+        self.assertIsNone(result["paired"][0]["after_timing"]["runner_queue_s"])
 
     def test_fallback_and_no_markers_unknown(self):
         for log,expected in ((SHARED+"\n"+LOCAL,"LOCAL"),(VERIFIED,"UNKNOWN"),("", "UNKNOWN"),

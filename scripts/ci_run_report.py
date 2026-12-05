@@ -241,6 +241,132 @@ def routes(root,source,event,base=None,ref=None):
             "note":"Path expectations are advisory; GitHub path limits, fork and workflow inputs may affect scheduling."}
 
 
+def observed_dependencies(path, route, name, names):
+    """Reviewed route model, not a scheduler event or a universal YAML parser.
+
+    Only known first-attempt Quality/native graphs are described here.
+    Missing/unknown route information must not imply zero dependencies.
+    """
+    if path == DAG and route.get("native_dag") and route.get("native_jobs"):
+        if name in ("native-build", "s25 / s25-scoped-nested-startup-and-lifecycle"):
+            return []
+        if name.startswith(("n2-mapped / installed-lifecycle (", "n2-independent / installed-lifecycle (")):
+            if name in route["native_jobs"]:
+                return ["native-build"] if "native-build" in route["native_jobs"] else []
+        if name == "s2-native-blackbox":
+            return sorted(n for n in route["native_jobs"] if n.startswith("n2-mapped / ")) + [
+                "s25 / s25-scoped-nested-startup-and-lifecycle"]
+    if path == QUALITY and route.get("combined"):
+        parallel=route.get("parallel_distribution")
+        scope="v1-candidate-change-scope"
+        source="v1-source-quality-release-tooling"
+        matrix=["v1-linux-amd64-cgobuild","v1-linux-arm64-cgobuild"]
+        if name=="quality-gate":
+            return []
+        if name=="source-s1 / build-test":
+            return ["quality-gate"]
+        if parallel and name.startswith("distribution-build / "):
+            child=name.split(" / ",1)[1]
+            prefix="distribution-build / "
+            if child==scope:
+                return []
+            if child in matrix:
+                return [prefix+scope]
+            if child=="v1-candidate-prebuild-verdict":
+                skipped=prefix+"v1-linux-${{ matrix.goarch }}-cgobuild"
+                return [prefix+scope]+([skipped] if skipped in names else [prefix+x for x in matrix])
+        if name.startswith("distribution / "):
+            child=name.split(" / ",1)[1]
+            prefix="distribution / "
+            if child==scope:
+                return ["quality-gate"]+(["distribution-build / v1-candidate-prebuild-verdict"] if parallel else [])
+            if child==source or (not parallel and child in matrix):
+                return [prefix+scope]
+            if child=="v1-exact-source-two-arch-manifest":
+                return [prefix+scope,prefix+source]+([] if parallel else [prefix+x for x in matrix])
+    return None
+
+
+def timing_observations(run, history, route):
+    """Disjoint observed intervals; queue and approval duration stay unknown.
+
+    A dependency completion timestamp is a modeled lower bound on readiness.
+    GitHub job creation can occur before or after dependencies settle. A
+    created-to-start interval is retained independently, never added to it.
+    """
+    path=path_of(run)
+    names={j["name"]:j for j in history if j["attempt"]==1}
+    run_created=stamp(run.get("created_at"))
+    for row in history:
+        timing={"dependency_state":"UNKNOWN_ROUTE","dependency_job_ids":[],
+                "dependency_completed_at":None,"dependency_to_start_s":None,
+                "run_created_to_dependency_s":None,
+                "run_created_to_start_s":None,
+                "runner_queue_s":None,"approval_wait_s":None}
+        row["timing"]=timing
+        started=stamp(row["started_at"])
+        if row["state"]=="SKIPPED":
+            timing["dependency_state"]="NOT_EXECUTED"
+            continue
+        # Partial reruns can use retained dependencies or earlier attempts;
+        # do not claim timing from an inferred cross-attempt graph.
+        if row["attempt"]!=1 or run["run_attempt"]!=1:
+            timing["dependency_state"]="RERUN_UNKNOWN"
+            continue
+        if started and run_created and started>=run_created:
+            timing["run_created_to_start_s"]=seconds(run_created,started)
+        deps=observed_dependencies(path,route,row["name"],names)
+        if deps is None:
+            continue
+        if not deps:
+            timing["dependency_state"]="ROOT_NO_JOB_DEPENDENCIES"
+            continue
+        resolved=[names.get(d) for d in deps]
+        if any(d is None or d["state"] not in ("REPORTED_SUCCESS","SKIPPED","FAIL","CANCELLED")
+               or not d["completed_at"] for d in resolved):
+            timing["dependency_state"]="INCOMPLETE_DEPENDENCIES"
+            continue
+        # Skipped jobs have scheduler completion but no execution interval.
+        # Failed optional dependencies can still settle; not a PASS witness.
+        completed=max(stamp(d["completed_at"]) for d in resolved)
+        timing["dependency_job_ids"]=[d["id"] for d in resolved]
+        timing["dependency_completed_at"]=completed.isoformat()
+        if started and completed>started:
+            timing["dependency_state"]="TIMESTAMP_CONTRADICTION"
+            continue
+        timing["dependency_state"]="MODELED_FROM_OBSERVED_COMPLETIONS"
+        timing["dependency_to_start_s"]=seconds(completed,started)
+        if run_created and completed>=run_created:
+            timing["run_created_to_dependency_s"]=seconds(run_created,completed)
+
+
+def execution_window(history):
+    # Use actual completed executions only, not skipped timestamps, aliases,
+    # run.updated_at or a guessed workflow/approval duration.
+    rows=[j for j in history if j["execution_s"] is not None]
+    spans=sorted((stamp(j["started_at"]),stamp(j["completed_at"])) for j in rows)
+    if not spans:
+        return {"first_execution_to_last_completion_s":None,"execution_union_s":None,
+                "max_concurrent_completed_jobs":None}
+    merged=[]
+    events=[]
+    for a,b in spans:
+        if a<b:
+            events.extend(((a,1),(b,-1)))
+        if merged and a<=merged[-1][1]:
+            merged[-1]=(merged[-1][0],max(b,merged[-1][1]))
+        else:
+            merged.append((a,b))
+    active=peak=0
+    for _,delta in sorted(events):
+        active+=delta
+        peak=max(peak,active)
+    return {"first_execution_to_last_completion_s":seconds(spans[0][0],max(b for _,b in spans)),
+            "execution_union_s":sum(seconds(a,b) for a,b in merged),
+            "max_concurrent_completed_jobs":peak}
+
+
+
 def safe_name(value):
     require(isinstance(value,str) and SAFE_NAME.fullmatch(value),"invalid job or step name")
     return value
@@ -281,6 +407,9 @@ def jobs_for(entry,source,event):
                           "elapsed_s":seconds(stamp(s.get("started_at")),stamp(s.get("completed_at")))
                           if s.get("status")=="completed" and s.get("conclusion")!="skipped" else None})
         row={"id":jid,"name":name,"attempt":job["run_attempt"],"state":status,
+             "created_at":created.isoformat() if created else None,
+             "started_at":start.isoformat() if start else None,
+             "completed_at":end.isoformat() if end else None,
              "execution_s":duration,"created_to_start_s":seconds(created,start) if status!="SKIPPED" else None,
              "steps":steps,"url":f"https://github.com/{REPO}/actions/runs/{run['id']}/job/{jid}"}
         history.append(row)
@@ -366,12 +495,23 @@ def report(snapshot,source,event,*,pr=None,base=None,route=None,metric_records=N
         require(rid not in seen,"duplicate run identity");seen.add(rid)
         by_path.setdefault(path,[]).append(rid)
         history,latest,aliases=jobs_for(entry,source,event)
+        timing_observations(run,history,route)
         for job in history:
             key=(rid,job["id"],job["attempt"])
             require(key not in execution_index,"duplicate original execution")
             execution_index[key]=job
         association_state=association(run,pr,base,source) if pr else ("PR_NOT_BOUND" if event=="pull_request" else "NOT_PR")
         expected=expected_jobs(path,route,event,run["head_repository"]["id"]==REPO_ID)
+        for prefix in ("distribution / ","distribution-build / "):
+            placeholder=prefix+"v1-linux-${{ matrix.goarch }}-cgobuild"
+            if (placeholder in latest and latest[placeholder]["state"]=="SKIPPED"
+                    and all(expected.get(prefix+"v1-linux-"+arch+"-cgobuild")=="SKIP_BY_SCOPE"
+                            for arch in ("amd64","arm64"))):
+                expected[placeholder]="SKIP_BY_SCOPE"
+                for arch in ("amd64","arm64"):
+                    individual=prefix+"v1-linux-"+arch+"-cgobuild"
+                    if individual not in latest:
+                        expected.pop(individual,None)
         rows=[]
         for name in sorted(set(latest)|set(expected)):
             need=expected.get(name,"CONDITIONAL")
@@ -394,6 +534,7 @@ def report(snapshot,source,event,*,pr=None,base=None,route=None,metric_records=N
                     "created_to_last_update_s":elapsed,"observed_execution_s":sum(times),
                     "observed_runner_minutes":round(sum(times)/60,3),"timed_jobs":len(times),
                     "untimed_jobs":len(executed)-len(times),
+                    "execution_window":execution_window(history),
                     "jobs":rows,"original_executions":history,"retained_job_aliases":aliases,
                     "url":f"https://github.com/{REPO}/actions/runs/{rid}"})
     all_records=[]
@@ -436,6 +577,23 @@ def report(snapshot,source,event,*,pr=None,base=None,route=None,metric_records=N
             verdict=("AMBIGUOUS" if len(ids)>1 else "OBSERVED" if ids else
                      "MISSING" if need in ("REQUIRED","EXPECTED") else "NOT_TRIGGERED_BY_SCOPE" if need=="NOT_TRIGGERED" else "CONDITIONAL_NOT_OBSERVED")
             checks.append({"path":path,"expectation":need,"state":verdict,"run_ids":ids})
+    for run in out:
+        executed=[j for j in run["original_executions"] if j["state"]!="SKIPPED"]
+        metric_rows=[row for job in executed for row in job.get("read_metrics",{}).get("rows",[])]
+        http_rows=[row for row in metric_rows if row["http_attempts_observed"]]
+        signed_rows=[row for row in http_rows if row["auth"]=="signed-download"]
+        run["log_coverage"]={"observed":sum("read_metrics" in j for j in executed),
+                             "executions":len(executed),
+                             "with_http_records":sum(any(r["http_attempts_observed"]
+                                for r in j.get("read_metrics",{}).get("rows",[])) for j in executed)}
+        # These are partial sums of supplied counters, not whole-run totals.
+        def counter(rows,key):
+            values=[r[key] for r in rows if key in r]
+            return sum(values) if values else None
+        run["supplied_read_totals"]={"http_attempts":counter(http_rows,"attempts"),
+                                      "response_bytes":counter(http_rows,"bytes_received"),
+                                      "signed_download_bytes":counter(signed_rows,"bytes_received"),
+                                      "legacy_commands":counter(metric_rows,"commands")}
     return {"format":1,"scope":"ADVISORY_CI_DIAGNOSTICS","provenance":provenance,
             "source":source,"event":event,"pr":pr,"base":base,"route":route,
             "workflow_checks":checks,"runs":out,
@@ -479,12 +637,36 @@ def observe_log(raw,run_id,job_id,attempt):
 
 def markdown_report(result):
     """Small optional advisory summary, no raw step names or logs."""
+    def shown(value):
+        return "unknown" if value is None else str(value)
     lines=["## CI diagnostic (advisory)","",
            "Exact source: "+result["source"],"Event: "+result["event"],"",
-           "| Run | State | Attempt | Observed runner-minutes |","| --- | --- | ---: | ---: |"]
+           "| Run | State | Attempt | Observed runner-minutes | Execution span (s) | Peak overlap | Logs |",
+           "| --- | --- | ---: | ---: | ---: | ---: | ---: |"]
     for r in result["runs"]:
-        lines.append(f"| [{r['id']}]({r['url']}) | {r['state']} | {r['attempt']} | {r['observed_runner_minutes']} |")
-    lines.extend(["","Observed execution durations are not billing. Pending/skipped or historical source evidence does not authorize acceptance."])
+        window=r["execution_window"];coverage=r["log_coverage"]
+        lines.append(f"| [{r['id']}]({r['url']}) | {r['state']} | {r['attempt']} | {r['observed_runner_minutes']} | "
+                     f"{shown(window['first_execution_to_last_completion_s'])} | "
+                     f"{shown(window['max_concurrent_completed_jobs'])} | {coverage['observed']}/{coverage['executions']} |")
+    for r in result["runs"]:
+        reads=r["supplied_read_totals"]
+        lines.extend(["","Run "+str(r["id"])+" supplied log counters only: HTTP attempts "+
+                      shown(reads["http_attempts"])+"; response bytes "+shown(reads["response_bytes"])+
+                      "; signed download bytes "+shown(reads["signed_download_bytes"])+
+                      "; CLI commands "+shown(reads["legacy_commands"])+"."])
+        slow=sorted((j for j in r["original_executions"] if j["execution_s"] is not None),
+                    key=lambda j:j["execution_s"],reverse=True)[:5]
+        if slow:
+            lines.extend(["","Slowest observed original executions (run "+str(r["id"])+"):","",
+                          "| Job | Attempt | Execution (s) | Created to start (s) | Modeled dependencies settled to start (s) |",
+                          "| --- | ---: | ---: | ---: | ---: |"])
+            for j in slow:
+                lines.append(f"| [{j['id']}]({j['url']}) | {j['attempt']} | {j['execution_s']} | "
+                             f"{shown(j['created_to_start_s'])} | {shown(j['timing']['dependency_to_start_s'])} |")
+            lines.append("")
+    lines.extend(["","Observed execution durations are not billing. Execution span and overlap cover completed original jobs only.",
+                  "Dependency settlement is a route model, not an admission timestamp. Runner queue and approval wait are unknown without separate observations.",
+                  "Pending/skipped or historical source evidence does not authorize acceptance."])
     return "\n".join(lines)+"\n"
 
 

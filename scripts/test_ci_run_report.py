@@ -147,6 +147,9 @@ class DiagnosticTests(unittest.TestCase):
         result=self.evaluate(s,metric_records=[obs])
         self.assertEqual(result["supplied_job_observation_count"],1)
         self.assertEqual(result["metrics"]["rows"][0]["attempts"],6)
+        self.assertEqual(result["runs"][0]["supplied_read_totals"],
+                         {"http_attempts":6,"response_bytes":None,"signed_download_bytes":None,"legacy_commands":None})
+        self.assertEqual(result["runs"][0]["log_coverage"]["with_http_records"],1)
         self.assertEqual(result["runs"][0]["jobs"][0]["stage_timings"][0]["elapsed_s"],19)
         self.assertEqual(result["runs"][0]["jobs"][0]["supplied_log_category"],"EXACT_SOURCE_OR_ASSOCIATION_DRIFT")
         for invalid in ([dict(obs,attempt=2)],[obs,obs],[dict(obs,diagnosis="unsafe-text")]):
@@ -210,6 +213,76 @@ class DiagnosticTests(unittest.TestCase):
             self.assertIn("not billing",path.read_text())
             ci.write_observed_dag_summary({},[],summary_path=path)
             self.assertIn("PENDING",path.read_text())
+
+    def test_parallel_timing_intervals_and_union(self):
+        def timed(name,jid,start,end,created=START):
+            j=job(name,jid)
+            j.update(created_at=created,started_at=start,completed_at=end)
+            j["steps"]=[]
+            return j
+        def t(sec):
+            return "2026-12-04T20:00:%02dZ"%sec
+        q=timed("quality-gate",100,t(5),t(30))
+        scope=timed("distribution-build / v1-candidate-change-scope",101,t(4),t(8))
+        amd=timed("distribution-build / v1-linux-amd64-cgobuild",102,t(10),t(24))
+        arm=timed("distribution-build / v1-linux-arm64-cgobuild",103,t(12),t(26))
+        verdict=timed("distribution-build / v1-candidate-prebuild-verdict",104,t(27),t(28))
+        join=timed("distribution / v1-candidate-change-scope",105,t(34),t(36))
+        source=timed("distribution / v1-source-quality-release-tooling",106,t(37),t(40))
+        manifest=timed("distribution / v1-exact-source-two-arch-manifest",107,t(42),t(44))
+        route={"combined":True,"parallel_distribution":True,"scope":"FULL"}
+        r=self.evaluate(snapshot(run(ci.QUALITY),[[q,scope,amd,arm,verdict,join,source,manifest]]),
+                        route=route)["runs"][0]
+        by={x["id"]:x for x in r["original_executions"]}
+        self.assertEqual(by[102]["timing"]["dependency_to_start_s"],2)
+        self.assertEqual(by[102]["created_to_start_s"],10)
+        self.assertEqual(by[102]["timing"]["run_created_to_dependency_s"],8)
+        self.assertEqual(by[105]["timing"]["dependency_to_start_s"],4)
+        self.assertEqual(by[105]["timing"]["dependency_job_ids"],[100,104])
+        self.assertEqual(by[107]["timing"]["dependency_to_start_s"],2)
+        self.assertEqual(by[100]["timing"]["dependency_state"],"ROOT_NO_JOB_DEPENDENCIES")
+        self.assertIsNone(by[100]["timing"]["runner_queue_s"])
+        self.assertIsNone(by[105]["timing"]["approval_wait_s"])
+        self.assertEqual(r["execution_window"],{"first_execution_to_last_completion_s":40,
+                         "execution_union_s":33,"max_concurrent_completed_jobs":3})
+        self.assertEqual(r["log_coverage"],{"observed":0,"executions":8,"with_http_records":0})
+        summary=ci.markdown_report({"source":SOURCE,"event":"pull_request","runs":[r]})
+        self.assertIn("Peak overlap",summary)
+        self.assertIn("Runner queue and approval wait are unknown",summary)
+        self.assertIn("job/100",summary)
+
+    def test_timing_unknown_missing_rerun_skipped_and_contradiction(self):
+        r=run(ci.DAG)
+        producer=job("native-build",101)
+        lane=job("n2-mapped / installed-lifecycle (scoped)",102)
+        route={"native_dag":True,"native_jobs":{producer["name"]:"OPTIONAL",lane["name"]:"REQUIRED"}}
+        data=self.evaluate(snapshot(r,[[producer,lane]]),route=route)["runs"][0]
+        row=next(x for x in data["jobs"] if x.get("id")==102)
+        self.assertEqual(row["timing"]["dependency_state"],"TIMESTAMP_CONTRADICTION")
+        self.assertIsNone(row["timing"]["dependency_to_start_s"])
+        data=self.evaluate(snapshot(r,[[lane]]),route=route)["runs"][0]
+        self.assertEqual(next(x for x in data["jobs"] if x.get("id")==102)["timing"]["dependency_state"],
+                         "INCOMPLETE_DEPENDENCIES")
+        data=self.evaluate(snapshot(r,[[lane]]))["runs"][0]
+        self.assertEqual(data["jobs"][0]["timing"]["dependency_state"],"UNKNOWN_ROUTE")
+        skipped=job("optional",103,conclusion="skipped")
+        skipped.update(steps=[],completed_at="2026-12-04T19:59:59Z")
+        data=self.evaluate(snapshot(r,[[skipped]]),route=route)["runs"][0]
+        self.assertIsNone(data["execution_window"]["first_execution_to_last_completion_s"])
+        self.assertEqual(data["original_executions"][0]["timing"]["dependency_state"],"NOT_EXECUTED")
+        later=job(lane["name"],104,attempt=2)
+        data=self.evaluate(snapshot(run(ci.DAG,attempt=2),[[producer,lane],[later]]),route=route)["runs"][0]
+        self.assertTrue(all(x["timing"]["dependency_state"]=="RERUN_UNKNOWN" for x in data["original_executions"]))
+
+    def test_observed_skipped_matrix_placeholder(self):
+        placeholder="distribution / v1-linux-${{ matrix.goarch }}-cgobuild"
+        r=run(ci.QUALITY)
+        route={"scope":"FULL","combined":True,"parallel_distribution":True}
+        data=self.evaluate(snapshot(r,[[job(placeholder,101,conclusion="skipped")]]),route=route)["runs"][0]
+        rows={x["name"]:x for x in data["jobs"]}
+        self.assertEqual(rows[placeholder]["verdict"],"SKIPPED_BY_SCOPE")
+        self.assertNotIn("distribution / v1-linux-amd64-cgobuild",rows)
+        self.assertIn("distribution-build / v1-linux-amd64-cgobuild",rows)
 
     def test_original_run_id_must_match_request(self):
         api=Mock()
