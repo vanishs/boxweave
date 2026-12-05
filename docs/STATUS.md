@@ -4,11 +4,11 @@ Status review: 2026-12-04 Pacific, protected source [f45a0c307](https://github.c
 
 | Identity | Observation |
 | --- | --- |
-| Stable distribution | [v1.0.2](https://github.com/vanishs/boxweave/releases/tag/v1.0.2), release ID 469855699, exact release source 6f55f8838b5704f52590bce0bd6a21c98a68843d, recorded in [current stable record](../CURRENT_STABLE_RELEASE.md) |
-| Default installation selector | [V1_PUBLISHED_RELEASE](../V1_PUBLISHED_RELEASE), v1.0.2 at the reviewed source |
-| Product | Schema 8, current 37-tool public MCP surface; query the actual installed host/schema and tools for a target |
-| Release writer | Unified protected orchestration and owner request bridge #231; #225 recovery and #232 route reconciliation supersede the legacy approval route |
-| Protection | Ruleset #26842628 active at review: strict quality-gate, PR and resolved threads, no bypass |
+| Stable distribution | [Verified public release and assets](../CURRENT_STABLE_RELEASE.md) |
+| Default installation selector | [V1_PUBLISHED_RELEASE](../V1_PUBLISHED_RELEASE) |
+| Product | [Public MCP catalog](design/MCP_TOOLS.md), [source schema version](../internal/state/store.go); query actual installed discovery and build for a target |
+| Release writer | [Current release operations](process/RELEASE_OPERATIONS.md) |
+| Protection | [Required checks and live ruleset readback](process/QUALITY_GATES.md#server-side-v1-merge-rule) |
 
 The current stable record contains the verified six asset digests and original candidate identity. The latest review uses that recorded release evidence, not a new independent download or host installation. [Release operations](process/RELEASE_OPERATIONS.md) and [closeout](process/RELEASE_CLOSEOUT.md) describe the current route.
 

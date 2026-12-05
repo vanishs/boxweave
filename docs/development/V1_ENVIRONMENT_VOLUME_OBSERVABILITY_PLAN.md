@@ -1,5 +1,7 @@
 # v1 environment, persistent volume and observability expansion
 
+> **Historical reference:** Delivered expansion plan and exact-revision evidence; current catalog and contracts are in [MCP reference](../design/MCP_TOOLS.md).
+
 Status: P0 complete; P1 accepted at product source 897744ed91591cc822046f470e680cce4e522f8d; P2 complete for the demonstrated Image/Clone/Rebuild scope at product source 31c6760cd31fa803dad36e7b9778e8905c4f314f; P3 accepted at product source 1231bf6d6ec8ff3e1800f99e131980f007571772; P4 accepted for the demonstrated snapshot, backup, artifact, Box/Image Import and nested ownership scope at product source ebc9cad16462bc22d01ab49314d13885cabcd78a; P5 complete for the demonstrated integrated scope at product source ebc9cad16462bc22d01ab49314d13885cabcd78a. No release or merge implied.
 Baseline: v1 at 086d650d4c9f9d6c8d36b3dde5779ee276100944; Incus Go SDK v7.7.0; MCP Go SDK v1.8.0; 25 public tools; Schema 8.
 

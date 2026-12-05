@@ -37,6 +37,10 @@ The terms high/medium/low classify unnecessary development friction, not the sev
 
 Clarified the historical consolidation/filesystem plans and acceptance map; repaired stale versioning, recovery and skill references; linked retired source files and the old Stable workflow to their original baseline. Historical evidence remains unchanged.
 
+## Single-source follow-up
+
+Inventory-wide scans of current-looking tool/schema/version/count claims, exact duplicated paragraphs and recurring policy/bounds identified competing live descriptions. The documentation index now points to the owning catalog, contracts, source, release record and procedures; overview pages link to those facts. Dated evidence remains revision-specific. No new linter, required check or workflow rule.
+
 ## Validation
 
 Use the actual changed tree for documentation formatting and whitespace checks, local relative-link/anchor comparison, and targeted BDH regressions where instruction metadata affects discovery. The existing CI classifier treats the PR template under .github as FULL, so the hosted required gate and candidate checks remain applicable. No workflow/runtime changes or new test gate are part of this review. Report actual check results in the PR; do not infer hosted or native PASS from documentation checks. Comparative Agent productivity and real model behavior have not been measured.

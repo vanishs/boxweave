@@ -6,10 +6,10 @@ Use the verified release in the [current stable record](../../CURRENT_STABLE_REL
 
 ## 1. Download and verify
 
-Run on the Linux host in a new directory. You need Python 3, systemd, compatible Incus and the native prerequisites described in the installation guide. Set RELEASE to the verified tag in the current stable record; v1.0.0 below is an example.
+Run on the Linux host in a new directory. You need Python 3, systemd, compatible Incus and the native prerequisites described in the installation guide. Replace the placeholder with the verified tag in the current stable record.
 
 ```sh
-RELEASE=v1.0.0
+RELEASE=REPLACE_WITH_VERIFIED_TAG
 mkdir "boxweave-${RELEASE}"
 cd "boxweave-${RELEASE}"
 BASE="https://github.com/vanishs/boxweave/releases/download/${RELEASE}"
@@ -22,12 +22,14 @@ Proceed only if the checksum check reports install.sh OK. Release checksums chec
 
 ## 2. Preview and install
 
+With the verified installer and RELEASE set:
+
 ```sh
 sudo sh install.sh --plan --version "$RELEASE"
 sudo sh install.sh --interactive --version "$RELEASE"
 ```
 
-Read the actual plan before approving changes. The guided installer selects the reviewed restricted Project and native scope; missing or conflicting prerequisites must be resolved rather than bypassed. It can also guide optional OAuth configuration. For a compatible existing Incus daemon, unrelated Projects and workloads need not be removed. See [host preparation and troubleshooting](MANUAL_INSTALL.md).
+Read the actual plan before approving changes; missing or conflicting prerequisites must be resolved rather than bypassed. The guided installer can also configure optional OAuth. See [reviewed fresh installation](MANUAL_INSTALL.md#3-reviewed-fresh-installation) for the native scope and local candidates.
 
 ## 3. Connect a client
 

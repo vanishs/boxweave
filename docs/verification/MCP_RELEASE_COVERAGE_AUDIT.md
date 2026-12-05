@@ -20,7 +20,7 @@ python3 scripts/mcp_acceptance.py --plan full
 | Portable workload | 19 cases, 273 steps, 579 assertions, 2 typed errors, 271 unique labels | All 19 cases, 273 steps, 579 assertions, two typed errors and 271 labels passed in exact d134978; P3/P4 historical denominators remain unchanged. |
 | Specialist matrix | 22 indexed original native jobs, 102 witness requirements | Prior and exact intermediate source evidence separately identified in [P5 closeout](evidence/RC21_P5_CLOSEOUT.json). Do not add its count to the portable denominator. |
 
-The [registry](../../tests/mcp/coverage-registry.json) enumerates the 37 tools, 117 primary selector partitions, unsupported negative-only modes and 47 selected named boundaries. The selector normalization deliberately groups default/legacy spellings, and does not claim all boolean flags, sizes, schemas, combinations, transports, or every possible error. Runtime batches write coverage-audit.json beside batch.json, verifying report/scenario digests, exact step identity, assertion results, original wait states and typed expected errors. Skips and missing reports never earn coverage. Positive and negative mode outcomes are separate. A report accounts for its supplied evidence, not its authenticity or the independent release verdict.
+At the audited revision, the [registry](../../tests/mcp/coverage-registry.json) enumerated 37 tools, 117 primary selector partitions, unsupported negative-only modes and 47 selected named boundaries. The selector normalization deliberately groups default/legacy spellings, and does not claim all boolean flags, sizes, schemas, combinations, transports, or every possible error. Runtime batches write coverage-audit.json beside batch.json, verifying report/scenario digests, exact step identity, assertion results, original wait states and typed expected errors. Skips and missing reports never earn coverage. Positive and negative mode outcomes are separate. A report accounts for its supplied evidence, not its authenticity or the independent release verdict.
 
 To recount an actual run with matching source and selected profile:
 
@@ -49,7 +49,7 @@ The other selected boundary gaps (max artifact/range size, exact 64 KiB file and
 
 ## Stable release obligations (C01-C12)
 
-The [mandatory consolidation ledger](../development/CONSOLIDATION_ACCEPTANCE.md) and [current acceptance map](ACCEPTANCE.md) remain authoritative. The historic 23-tool/schema-7 references describe earlier baselines, not the current 37-tool/schema-8 denominator. Keep original stronger witness IDs and exact release gating, including all 29 N2 release lanes, independent S2.5 and 72 S2 marker rows/23 producer receipts. No required check is removed or reduced to an advisory result.
+The [current acceptance map](ACCEPTANCE.md) defines applicable gates and links the historical consolidation ledger. The measured denominator in this report belongs to the audited revision; use the [catalog](../design/MCP_TOOLS.md) and registry for a new assessment. Keep original stronger witness IDs and applicable exact release gating as defined in the acceptance map. No required check is removed or reduced to an advisory result.
 
 | ID | Current bounded evidence / remaining requirement |
 | --- | --- |

@@ -1,6 +1,17 @@
 # BoxWeave documentation
 
-Choose a guide based on what you want to do. Historical engineering records are retained separately from current instructions.
+Choose a guide based on what you want to do. Historical engineering records are retained separately from current instructions. The table below identifies where shared current facts live; overview pages link to them rather than maintaining independent copies.
+
+| Fact | Reference |
+| --- | --- |
+| Public tools and inventory | [Catalog](design/MCP_TOOLS.md); installed discovery for a particular server |
+| Exact wire behavior, parameters and limits | [MCP contracts](design/MCP_TOOL_CONTRACTS.md) |
+| Database schema version and compatible lineage | [State source](../internal/state/store.go), [installation/upgrade](getting-started/MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline) |
+| Ownership, network policy and durable effects | [Security](design/SECURITY.md), [network](design/NETWORK.md), [operations](design/OPERATIONS.md) |
+| Published release and default selector | [Verified release record](../CURRENT_STABLE_RELEASE.md), [selector](../V1_PUBLISHED_RELEASE) |
+| Version policy, release procedure and required checks | [Versioning](process/VERSIONING.md), [release operations](process/RELEASE_OPERATIONS.md), [quality gates](process/QUALITY_GATES.md) |
+
+Historical counts and versions in dated plans, tests and reports remain valid evidence of their own revisions.
 
 ## Use BoxWeave
 
@@ -33,7 +44,7 @@ Choose a guide based on what you want to do. Historical engineering records are 
 | --- | --- |
 | Contribute | [Contributing](../CONTRIBUTING.md), [agent instructions](../AGENTS.md), [workflow](development/AGENT_WORKFLOW.md), [current development approach](process/IMPLEMENTATION_PLAN.md) |
 | Recent delivered work | [Deployment lifecycle](development/UNIVERSAL_DEPLOYMENT_LIFECYCLE_PLAN.md), [capability composition](development/MCP_CAPABILITY_COMPOSITION_C11.md), [Project repair and recovery](development/DOCTOR_PROJECT_REPAIR_UNKNOWN_DISCARD.md) |
-| Verification | [Quality gates](process/QUALITY_GATES.md), [acceptance ledger](development/CONSOLIDATION_ACCEPTANCE.md), [acceptance](verification/ACCEPTANCE.md), [continuity](verification/CONTINUITY_ACCEPTANCE.md), [risks](verification/OPEN_RISKS.md), [versioning](process/VERSIONING.md) |
+| Verification | [Quality gates](process/QUALITY_GATES.md), [historical consolidation evidence](development/CONSOLIDATION_ACCEPTANCE.md), [acceptance](verification/ACCEPTANCE.md), [continuity](verification/CONTINUITY_ACCEPTANCE.md), [risks](verification/OPEN_RISKS.md), [versioning](process/VERSIONING.md) |
 | First-stable historical evidence | [Historical first-stable #170 plan](development/V1_STABLE_PUBLICATION_PLAN_2026-11-21.md), [draft release notes](development/V1_0_0_RELEASE_NOTES_DRAFT.md) |
 | Release automation | [Operator guide and migration](process/RELEASE_OPERATIONS.md), [Historical automation plan](development/ONE_CLICK_RELEASE_AUTOMATION_PLAN.md), [publication and metadata closeout](process/RELEASE_CLOSEOUT.md) |
 | Optional MCP coverage suite | [Agent guide](verification/MCP_AGENT_ACCEPTANCE.md), [Python guide](verification/MCP_PYTHON_ACCEPTANCE.md), [scenario reference](../tests/mcp/README.md), [coverage and release audit](verification/MCP_RELEASE_COVERAGE_AUDIT.md), [development/evidence](development/MCP_ACCEPTANCE_SUITE_RESEARCH_AND_PLAN.md) |

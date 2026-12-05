@@ -1,12 +1,12 @@
 # MCP tool contracts
 
-**Current integrated candidate including PR #213:** 37 registered Tools, current Scoped v2, SQLite schema 8; fresh installation and compatible reviewed forward upgrades. Historical schema 6/7 and Legacy runtime are not supported by this candidate; no in-place migration or adoption. Dated S4/S5 records are historical requirements and evidence, not current installed signoff. The installed build identity and tools/list remain authoritative; see [current status](../INDEX.md) and [Doctor/Recover](../process/DOCTOR_RECOVER.md).
+Use the [public catalog](MCP_TOOLS.md) for tool inventory, [network](NETWORK.md) for native policy, [installation](../getting-started/MANUAL_INSTALL.md) for lineage/compatibility, and [status](../STATUS.md) for release context. Historical PR and phase labels below identify the origin of contracts or evidence, not a new release or development queue.
 
 Current contracts: live tools/list is authoritative for the installed build. Each logical mutation requires a caller-generated reusable idempotency key of 16..128 UTF-8 bytes. Recovery inspect does not require a key; reconciliation does. Activity and recovery are bounded original-operation interfaces, not a task engine or remote Host repair. See [catalog](MCP_TOOLS.md), [operations](OPERATIONS.md) and [Doctor/Recover](../process/DOCTOR_RECOVER.md).
 
 ## H4A typed refusals and recovery navigation (candidate)
 
-The 37-tool catalog adds P1 log reads, four P2 environment Tools, two P3 volume Tools and five P4 archive Tools to the prior 25-tool catalog; legacy successful structured responses are preserved. An MCP tool error has `isError: true`, one redacted JSON text content item, and the same object in `_meta["io.boxweave.error"]`. Fields: `code`, `category`, `admission`, `message`, optional `original_state` and safe `field` for field-specific input errors, and `next_action`. Do not interpret an error as a successful mutation receipt. SDK schema failures are redacted.
+Legacy successful structured responses are preserved. An MCP tool error has `isError: true`, one redacted JSON text content item, and the same object in `_meta["io.boxweave.error"]`. Fields: `code`, `category`, `admission`, `message`, optional `original_state` and safe `field` for field-specific input errors, and `next_action`. Do not interpret an error as a successful mutation receipt. SDK schema failures are redacted.
 
 - `INVALID_IDEMPOTENCY_KEY` / `INVALID_INPUT`: correct the request.
 - `RESOURCE_BUSY` / `NORMAL_WAIT`: poll the authorized exact original; the refused request was not admitted. A missing response never permits a new key.
@@ -61,7 +61,7 @@ automatically repairs policy, abandons a Create or releases unproved claims.
 
 Input: exact owned `box_id`, safe guest path, `mode=create|replace|delete`. **No patch mode**.
 
-PR #202 P1 candidate: `box_file_list`, `box_file_read` and exclusive `box_file_apply` create support stable never-started and stopped-again rootfs access for an exact owned ordinary restricted container on Incus 7.7 with a ready dir pool, one root disk and no saved state, ephemeral/privileged/custom raw.lxc or extra devices except NICs. Running/Ready support is unchanged. Unsupported stopped configurations and incompatible lifecycle observations fail closed; no implicit boot, native snapshot, mount or external-concurrent-writer guarantee. Existing response shapes, max list limit 50 (default 20), max read/create payload 64 KiB and original durable create rules remain. The installed nested witness and evidence limits are in [P1](../development/NATIVE_FILESYSTEM_P1.md). This is candidate behavior, not a release announcement.
+`box_file_list`, `box_file_read` and exclusive `box_file_apply` create support stable never-started and stopped-again rootfs access for an exact owned ordinary restricted container with a compatible Incus installation, ready root pool, one root disk and no saved state, ephemeral/privileged/custom raw.lxc or extra devices except NICs. The original PR #202 P1 witness used Incus 7.7/dir; later restricted 7.7/Btrfs CLI read evidence is also scoped to its tested behavior. Neither witness is a driver/version allowlist; actual confined native SFTP admission determines eligibility. Running/Ready support is unchanged. Unsupported stopped configurations and incompatible lifecycle observations fail closed; no implicit boot, native snapshot, mount or external-concurrent-writer guarantee. Existing response shapes, max list limit 50 (default 20), max read/create payload 64 KiB and original durable create rules remain. The installed nested witness and evidence limits are in [P1](../development/NATIVE_FILESYSTEM_P1.md). This is candidate behavior, not a release announcement.
 
 **Actual official Incus v7.6.0 SDK test:** [final P0 contract evidence](../history/verification/P0_SDK_LAST_GATE_RESULTS_2026-11-08.md) proved SFTP `O_CREATE|O_EXCL` rejects existing files, and directly demonstrated the dangerous `read ALPHA → other writer BETA → ordinary overwrite GAMMA` and `read GAMMA → other writer DELTA → ordinary delete` sequences. Neither `CreateInstanceFile` nor `DeleteInstanceFile` accepts a conditional revision/ETag. **Retain the wire modes**, but `replace/delete` must fail `UNSUPPORTED` when native atomic same-file condition cannot be enforced; the current tested Incus API has no such guarantee. Never fake CAS by pre-reading a hash. Concurrent exclusive-create/symlink/hardlink/race tests are still required at implementation. Do not add a guest patch daemon or custom Incus REST wrapper.
 
@@ -75,11 +75,11 @@ A staging-file rename by itself only guarantees whole-file visibility, **not** c
 
 ## `box_file_transfer` (P4 candidate)
 
-Each call is a separate durable Operation with its own idempotency key. Copy takes source and destination objects (box_id, path), exclusive new regular file. Begin takes destination, size and lowercase full sha256; its operation ID is transfer_id. Chunk takes transfer_id, offset, content_base64 and chunk sha256. Commit/abort take transfer_id. Poll the original begin through operation_get.transfer_progress. Limits: 128 MiB/file, up to 1 MiB/chunk except final remainder, 256 MiB reserved, 16 unreleased stages, 4096 range attempts, one-hour expiry. Only contiguous verified prefix accepted. Exact same Layer/Box incarnation; another authorized Actor can continue with its own keys. Commit verifies whole digest. No overwrite, guest deletion, atomic visibility or native fsync guarantee. Ambiguous native result remains UNKNOWN; no silent replay. Startup reconciles interrupted ranges only after re-observing the verified prefix and exact pending bytes in the private stage. Copy and commit recheck the original Actor credential immediately before native exclusive open; revocation after dispatch cannot undo an effect. Progress reports optional bounded blocked_reason when no next range is available (including pending, unknown, expired, stale identity, exhausted attempts and awaiting commit). The verified prefix is durable ledger evidence, not a live file snapshot. The default wire chunk quantum remains 64 KiB; C4/C9 begin may negotiate a quantum of 1..1048576 bytes and attempt budget. The 64 KiB default is retained for historical plans and omitted inputs. Bulk guest-file sessions are bounded at two minutes; other file sessions keep the 30-second limit. Persisted plans must fit the attempt budget. Downloads use box_file_read. Fresh Schema 8 only.
+Each call is a separate durable Operation with its own idempotency key. Copy takes source and destination objects (box_id, path), exclusive new regular file. Begin takes destination, size and lowercase full sha256; its operation ID is transfer_id. Chunk takes transfer_id, offset, content_base64 and chunk sha256. Commit/abort take transfer_id. Poll the original begin through operation_get.transfer_progress. Limits: 128 MiB/file, up to 1 MiB/chunk except final remainder, 256 MiB reserved, 16 unreleased stages, 4096 range attempts, one-hour expiry. Only contiguous verified prefix accepted. Exact same Layer/Box incarnation; another authorized Actor can continue with its own keys. Commit verifies whole digest. No overwrite, guest deletion, atomic visibility or native fsync guarantee. Ambiguous native result remains UNKNOWN; no silent replay. Startup reconciles interrupted ranges only after re-observing the verified prefix and exact pending bytes in the private stage. Copy and commit recheck the original Actor credential immediately before native exclusive open; revocation after dispatch cannot undo an effect. Progress reports optional bounded blocked_reason when no next range is available (including pending, unknown, expired, stale identity, exhausted attempts and awaiting commit). The verified prefix is durable ledger evidence, not a live file snapshot. The default wire chunk quantum remains 64 KiB; C4/C9 begin may negotiate a quantum of 1..1048576 bytes and attempt budget. The 64 KiB default is retained for historical plans and omitted inputs. Bulk guest-file sessions are bounded at two minutes; other file sessions keep the 30-second limit. Persisted plans must fit the attempt budget. Downloads use box_file_read. See [installation compatibility](../getting-started/MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline); file transfer does not provide a schema migration.
 
 ## `box_activity_get`
 
-Activity is one of the current 37 public Tools; the historical S4 count is superseded.
+Activity is part of the [public catalog](MCP_TOOLS.md).
 
 Typed input: `box_activity_get(view?: "overview"|"issues"|"evidence", box_id?, operation_id?, work_ref?, agent_ref?, limit?:1..50, cursor?)`. Omitted `view` defaults to `overview`; `operation_id` is mandatory for `evidence` and forbidden on other views. `box_id` filters an exact UUID, including a historical/deleted UUID, without granting access to any foreign Project. Optional correlation labels only narrow the authenticated Layer. `cursor` paginates `overview` and `issues`, and is HMAC-bound to token, Layer, view and filters. A changed filter or forged cursor fails closed; no arbitrary SQL or caller-provided Project.
 
@@ -205,7 +205,7 @@ adopted. There is no implicit snapshot deletion on volume delete.
 - `box_import(artifact_id, ...box_create settings)` accepts a sealed portable gzip instance_backup or an eligible image artifact as described in C5, projects only validated root data to a private image, then uses scoped create. It does not replay source native configuration, devices, permissions, snapshots or independent volumes. New UUID/network identity, Internet false by default; intermediate owned image remains under the original operation_id. Shifted native backup header owners are normalized only with validated consistent maps and complete owner coverage; no source idmap is applied to target.
 - `image_apply(action=import, artifact_id)` accepts sealed portable instance_backup, unified gzip image (metadata.yaml/rootfs, safe ordinary templates checked and ignored), or verified controller-produced split image as described in C5; owned image survives artifact deletion. `image_apply(action=publish, source_box_id, snapshot_id)` and `box_clone(source_box_id, snapshot_id, ...)` optionally select an exact owned snapshot. No adoption of the original catalog image, arbitrary host path or inherited peer grants. Preserve UNKNOWN originals; no blind replay.
 
-Exact P4 product source ebc9cad16462bc22d01ab49314d13885cabcd78a passed N2 installed native and independent nested authenticated MCP import witnesses, including root and non-root file ownership. See [integrated development evidence](../development/V1_ENVIRONMENT_VOLUME_OBSERVABILITY_PLAN.md). Installed discovery has 37 Tools; Schema 8 remains unchanged.
+Exact P4 product source ebc9cad16462bc22d01ab49314d13885cabcd78a passed N2 installed native and independent nested authenticated MCP import witnesses, including root and non-root file ownership. See [integrated development evidence](../development/V1_ENVIRONMENT_VOLUME_OBSERVABILITY_PLAN.md). At that exact P4 source, installed discovery had 37 Tools and Schema 8.
 \n
 ## MCP usability refinements (PR #204)
 
@@ -222,7 +222,7 @@ Successful original creation receipts expose explicit box_id, image_id, volume_i
 - `image_apply` publish accepts `description`, `expires_at` (RFC3339 whole seconds), and `compression_algorithm` (`gzip` or omitted native default). Compression requires the native extension. Metadata is verified against the owned image; compression selection is a request, not a returned proof of archive encoding. Import/upload format changes are outside C1.
 - `volume_apply` create/copy accepts `description` (at most 512 UTF-8 bytes); omission preserves previous native defaults. Explicit empty is valid. Readback must match before ownership is recorded.
 - Box reads expose observed description, architecture, native status code and known timestamps. Image and volume reads expose verified native metadata; snapshot/backup children expose observed expiry and available native flags, and snapshot size only when supported. Unavailable native values are omitted, not invented. Host status reports selected optional extensions without treating them as readiness gates. Metrics include selected OS information when native state provides it.
-- The existing 37 MCP tools and ledger schema are unchanged. Box create/update use the existing 65536-byte durable encoded-intent limit; unrelated action limits remain unchanged. Existing omitted fields retain their historical canonical JSON.
+- Box create/update use the existing 65536-byte durable encoded-intent limit; unrelated action limits remain unchanged. Existing omitted fields retain their historical canonical JSON.
 
 C1 native permission detail: explicit memory swap (including false) requires the existing restricted Project low-level permission on Incus 7.5+. Autostart delay requires that permission on Incus 7.7+; 7.5/7.6 allow it under the ordinary restricted policy. The controller checks before native create/update and before clone/import image publication. A denied option is a typed pre-dispatch PROJECT_LOWLEVEL_DENIED; no Project permission is changed.
 
@@ -235,7 +235,7 @@ C1 native permission detail: explicit memory swap (including false) requires the
 
 ## C3 selectable observations and scoped batch lists (PR #208)
 
-The 37-tool catalog and default response shapes remain unchanged.
+C3 preserved the existing catalog and default response shapes.
 
 - `box_get(include=[...], section_limit?, section_cursors?)` selects distinct sections: metrics, snapshots, backups, volumes, peers, forwards, operations, readiness. Include is mutually exclusive with detail, view and legacy cursor/limit. Each section reports source, coverage and observation time; list sections have an independent cursor (default 10, max 20). A next_cursor is a continuation, not evidence of completeness; PARTIAL, UNAVAILABLE and UNSUPPORTED are explicit. The result is not an atomic multi-source snapshot.
 - Metrics are native point observations; stopped metrics remain partial. Snapshot/backup children use managed ledger IDs and exact native names/creation times. Volume observations independently verify owned volume identity and attachment; only attached volumes are selected before pagination. Peer directions are current ledger claims, not live ACL/packet proof. Forward native_verified is exact local/expanded proxy-device evidence, not connectivity. Operation pages preserve the C2 scoped cursor. Readiness combines the native guest-ready signal and most recent historical readiness original, not an implicit new readiness probe.
@@ -243,7 +243,7 @@ The 37-tool catalog and default response shapes remain unchanged.
 - `volume_list(mode=list,box_id=...)` filters verified owned attachments before pagination. The selector requires an exact owned Box; other volume modes reject box_id. Existing volume identity/UsedBy checks remain separate from the Box observation.
 
 Authorization, exact resource identity and final token recheck remain required.
-No change to mutation admission, fresh dispatch/verification or schema 8.
+C3 did not change mutation admission, fresh dispatch/verification or the ledger schema.
 
 ## C4 file and Artifact composition (PR #208)
 
@@ -304,13 +304,13 @@ based; ambiguous ranges remain UNKNOWN. See
   executed. Template-driven guest behavior is not reproduced.
   Independent attached Volume contents are not included.
 
-The existing 37 Tools and Schema 8 remain unchanged.
+C5 preserved the existing catalog and ledger schema.
 
 See [C7 integrated acceptance](../development/MCP_CAPABILITY_COMPOSITION_C7.md) for exact-revision source, installed MCP and CI evidence, including remaining conditional native coverage.
 
 ## C10 — Managed volume and snapshot metadata
 
-The existing catalog remains 37 Tools. `volume_apply(action=update)` changes
+`volume_apply(action=update)` changes
 the description of an exact detached owned Volume; description is required,
 and an explicit empty string clears it. The configuration and identity are
 preserved. `volume_apply(action=snapshot_create)` accepts an optional future
@@ -378,4 +378,4 @@ identity and authorized ledger check before response. port_forward_list
 groups confirmed claims by owned Box incarnation and retains two exact
 instance observations and exact local/expanded device comparison.
 Native_verified remains configuration evidence, not packet proof.
-Final token recheck remains independent. No Tool count or Schema 8 change.
+Final token recheck remains independent. C11 preserved the existing catalog and ledger schema.

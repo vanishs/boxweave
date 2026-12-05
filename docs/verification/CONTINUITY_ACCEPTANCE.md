@@ -1,8 +1,8 @@
 # Multi-Agent continuity acceptance
 
-**Current reading rule (2026-12-03):** the dated S1–S5/S2.5, BH and TC milestones below retain original scope and evidence; they are not a second release queue. Current supported behavior and [R2 scoped signoff](https://github.com/vanishs/boxweave/pull/170#issuecomment-7372809799) / [R3.0 crosswalk](https://github.com/vanishs/boxweave/pull/170#issuecomment-7373015983) govern the current candidate; no historical aggregate PASS or new scope waiver is inferred. Preserve applicable native safety requirements, negative witnesses and independent proof. The installed catalog is 37 tools, including box_activity_get; old counts and approval-pending text below are historical. TC-015/016 external client-owned checkpoint witnesses and TC-019/020 scoped limitations remain distinct.
+**Historical matrix:** the dated S1–S5/S2.5, BH and TC milestones retain original evidence. See [current acceptance](ACCEPTANCE.md), [R2 scoped signoff](https://github.com/vanishs/boxweave/pull/170#issuecomment-7372809799) and [R3.0 crosswalk](https://github.com/vanishs/boxweave/pull/170#issuecomment-7373015983); TC-015/016 external checkpoint witnesses and TC-019/020 scoped limitations remain distinct.
 
-The current catalog is 37 tools; consult actual installed discovery. The following historical RC10 technical review and owner-approved bounded substitutions remain scoped to their original evidence, not a new full stable PASS. See [status](../STATUS.md) and [current acceptance](ACCEPTANCE.md).
+See the [current tool catalog](../design/MCP_TOOLS.md) and actual installed discovery. The following historical RC10 technical review and owner-approved bounded substitutions remain scoped to their original evidence, not a new full stable PASS. See [status](../STATUS.md) and [current acceptance](ACCEPTANCE.md).
 
 ## TC — Operation Attribution & Continuity additional real acceptance matrix
 

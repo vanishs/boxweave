@@ -1,5 +1,7 @@
 # Native Filesystem — architecture walkthrough and worked examples
 
+> **Historical reference:** PR #202 design walkthrough; current limits and supported behavior are in [MCP contracts](../design/MCP_TOOL_CONTRACTS.md).
+
 Status: explanatory companion to the [design and delivery plan](NATIVE_FILESYSTEM_DESIGN.md), [R0 implementation contract candidate](NATIVE_FILESYSTEM_R0_CONTRACT.md) and [measured lab evidence](NATIVE_FILESYSTEM_R0_LAB.md). The P0 contract governs proposed implementation; the existing product contract governs implemented behavior. This walkthrough is not a wire-schema freeze, implementation, release acceptance, or permission to change the current catalog or database.
 
 **Current authority:** the [independently rederived P0 contract](NATIVE_FILESYSTEM_P0_CONTRACT.md) is the single implementation-contract source for dependency selection, wire modes, transfer progress, Actor takeover and Schema 8. [Owner decisions](NATIVE_FILESYSTEM_OWNER_DECISIONS.md) govern scope; the [roadmap](NATIVE_FILESYSTEM_DEVELOPMENT_PLAN.md) governs sequencing; the [R0 lab](NATIVE_FILESYSTEM_R0_LAB.md) and [P0 redo evidence](NATIVE_FILESYSTEM_P0_REDO.md) govern observed results. P0 authorization does not authorize implementation of later blocks or release.

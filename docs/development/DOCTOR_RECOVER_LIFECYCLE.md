@@ -1,5 +1,7 @@
 # Doctor/Recover across the installation lifecycle
 
+> **Historical reference:** PR #213 investigation and delivery plan, not an open assignment. See [current Doctor/Recover](../process/DOCTOR_RECOVER.md).
+
 Status: open investigation and implementation PR; not a release. Base: v1 / RC20, b6d804a. Owner scope: expand practical Doctor/Recover coverage for installation, upgrade, uninstall and compatibility in both directions. Use owned development Boxes (including independent nested controllers), disposable native fixtures, and ordinary development dependencies as needed. No production-host changes are part of this PR. Prefer existing Go code and real installed tests; small scripts may accelerate discovery. The stages organize work, not additional approval gates.
 
 ## Why now: observed L0 incident

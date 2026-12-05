@@ -10,9 +10,9 @@ Use the local Streamable HTTP endpoint at `http://127.0.0.1:18650/mcp` with a Be
 
 Each credential grants full management of the controller's owned resources and is independently revocable. Use a trusted client and never put passwords or tokens in prompts or source control. To revoke a local token, use the installed `token-revoke` command with its exact ID; use `oauth-list-grants` and `oauth-revoke-grant` for OAuth grants. Check installed command help.
 
-After authorization, discover the installed tools and call `host_status` and `box_list`. The current source has 37 tools; actual discovery and version govern your calls.
+After authorization, discover the installed tools and call `host_status` and `box_list`. See the [public catalog](../design/MCP_TOOLS.md); actual discovery and version govern your calls.
 
-After an upgrade, compare `host_status` with the target version and commit. In `1.X.Y`, a changed X indicates a changed MCP contract; refresh or rediscover tools as needed. A Y-only change normally does not require a refresh; a different RC can still change discovery or behavior. If the running build is correct but the client shows stale tool definitions, use its supported refresh/reconnect mechanism and verify the catalog again after normal propagation. Valid credentials do not automatically need replacement. See [versioning and client refresh](../process/VERSIONING.md#mcp-client-refresh-after-upgrade).
+After an upgrade, compare `host_status` with the target version and commit and follow [versioning and client refresh](../process/VERSIONING.md#mcp-client-refresh-after-upgrade).
 
 ## Work with Boxes
 
@@ -61,7 +61,7 @@ An UNKNOWN operation means its final effect could not yet be proved; it is not a
 
 ## Optional MCP Resource reads
 
-Clients supporting MCP Resources can follow typed file links returned by supported file tools. Links are reauthorized and resolve to whole files up to 64 KiB; they are not immutable snapshots or public download URLs. For unsupported clients or larger files, use bounded file reads or the matching transfer workflow.
+Clients supporting MCP Resources can follow typed file links returned by supported file tools. The [Resource contract](../design/MCP_TOOL_CONTRACTS.md#mcp-native-file-resources-p2) defines authorization, size limits and supported file types; links are not immutable snapshots or public download URLs. For unsupported clients or larger files, use bounded file reads or the matching transfer workflow.
 
 ## P3 bounded read workflows
 

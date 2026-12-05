@@ -4,7 +4,7 @@ BoxWeave manages exact owned Boxes in a restricted Incus Project. Private peer a
 
 ## Scoped Peer v2 (sole current v1 architecture)
 
-Schema 8 uses a dedicated UUID-derived ACL per Box incarnation. There is no supported shared-ACL mode or fallback. The initial quarantine policy is a temporary fail-closed preparation boundary, not shared-ACL Peer execution. Legacy or mixed installations are refused; retained security requirements are verified against Scoped behavior.
+Scoped Peer v2 uses a dedicated UUID-derived ACL per Box incarnation. There is no supported shared-ACL mode or fallback. The initial quarantine policy is a temporary fail-closed preparation boundary, not shared-ACL Peer execution. Legacy or mixed installations are refused; retained security requirements are verified against Scoped behavior.
 
 - Create uses stopped quarantine, exact UUID/incarnation and an independent UUID-derived ACL and static dual-stack binding before start. New Boxes default to boot.autostart=true; explicit false is preserved.
 - A grant/revoke names two owned UUIDs and one direction. Controller stages the original and claims; bounded Root helpers independently verify ledger, ACL/ETag, addresses and kernel inventory. No arbitrary Root command.

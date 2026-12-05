@@ -1,5 +1,7 @@
 # Native Filesystem P0 — authoritative development contract (independent re-derivation)
 
+> **Historical reference:** PR #202 pre-implementation contract and baseline. Current wire behavior is in [MCP contracts](../design/MCP_TOOL_CONTRACTS.md), not the historical catalog or schema below.
+
 Scope: PR #202; exact v1 baseline 82f0d4fdb0be1bd0e0681f39df70f6bcc13a4f3b, preceding P0 checkpoint 3376624f0485a305d3fd7d39a47c976e6754cdc0. Owner authorized a complete independent P0 redo, not a patch-only review. This document replaces earlier proposed wire/schema details for future implementation. [D01–D06](NATIVE_FILESYSTEM_OWNER_DECISIONS.md) remain binding; [roadmap](NATIVE_FILESYSTEM_DEVELOPMENT_PLAN.md) owns scheduling, [architecture](NATIVE_FILESYSTEM_ARCHITECTURE.md) explains concepts, [R0 lab](NATIVE_FILESYSTEM_R0_LAB.md) preserves observations. Current implemented product is still 23 Tools, Schema 7, Running-only file Tools. This is not permission to begin another P block, merge, publish, upgrade a deployed host, or reset existing state. [Independent P0 evidence and disposition](NATIVE_FILESYSTEM_P0_REDO.md) distinguishes passed and open gates.
 
 ## 1. P0.1 — dependency and native compatibility

@@ -18,7 +18,7 @@ Authenticated localhost Streamable HTTP MCP (operator tunnel optional)
      +--> agentless guest Exec and guest file APIs
 ```
 
-A separate host-local CLI manages bootstrap, credential issuance/revocation, installation, compatible forward-only upgrades, retirement, dependency lifecycle and diagnostics/recovery. Root/`incus-admin` Unix socket clients are privileged, but a non-root user **only in `incus`** has native per-user Project confinement. Prefer a dedicated `incus`-only BoxWeave runtime, with local-admin-provisioned `restricted.*` capabilities and actual denial tests. `UseProject` alone is not authorization. Current v1 Schema 8 uses only Scoped Peer v2, independent UUID-derived ACLs per Box and bounded Root-local helpers. Historical Legacy artifacts require their matching version; no current Legacy fallback. No secondary management service, Caddy instance, custom proxy daemon, SSH hop or public REST/Web management exists.
+A separate host-local CLI manages bootstrap, credential issuance/revocation, installation, compatible forward-only upgrades, retirement, dependency lifecycle and diagnostics/recovery. Root/`incus-admin` Unix socket clients are privileged, but a non-root user **only in `incus`** has native per-user Project confinement. Prefer a dedicated `incus`-only BoxWeave runtime, with local-admin-provisioned `restricted.*` capabilities and actual denial tests. `UseProject` alone is not authorization. The [network contract](NETWORK.md) defines Scoped policy and the bounded Root helpers. No secondary management service, Caddy instance, custom proxy daemon, SSH hop or public REST/Web management exists.
 
 ## Human, Agent and source-code perspectives
 

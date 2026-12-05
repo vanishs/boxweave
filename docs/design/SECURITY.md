@@ -16,7 +16,7 @@
 
 ## Native SDK and Root authority
 
-The confined nonroot incus-only service uses the per-user socket. Verify exact restricted Project, owned UUID, native capabilities, allowed proxy/nesting settings and actual packet isolation. UseProject alone is not authorization. The sole current v1 network architecture, Schema 8 Scoped Peer v2, uses an independent UUID-derived ACL per Box, a durable original-bound Root guard/lifecycle path and exact native/kernel validation. Shared-ACL execution is retired; refuse legacy or mixed input without effects. No arbitrary Root operations are exposed. Historical TLS and daemon-global Scriptlet experiments are retained as [historical evidence](../history/README.md), not authorization to change current daemon-global settings. See [network](NETWORK.md), [Incus integration](INCUS_INTEGRATION.md) and [maintenance](../getting-started/MANUAL_INSTALL.md).
+The confined nonroot incus-only service uses the per-user socket. Verify exact restricted Project, owned UUID, native capabilities, allowed proxy/nesting settings and actual packet isolation. UseProject alone is not authorization. The [Scoped network contract](NETWORK.md#scoped-peer-v2-sole-current-v1-architecture) defines original-bound guard/lifecycle and native/kernel validation. No arbitrary Root operations are exposed. Historical TLS and daemon-global Scriptlet experiments are retained as [historical evidence](../history/README.md), not authorization to change current daemon-global settings. See [network](NETWORK.md), [Incus integration](INCUS_INTEGRATION.md) and [maintenance](../getting-started/MANUAL_INSTALL.md).
 
 ## Minimal access control
 

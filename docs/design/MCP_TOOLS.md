@@ -1,6 +1,6 @@
 # Public MCP tool catalog — v1
 
-Current v1 source registers 37 public Tools, including Activity and Recovery. This count is checked by the MCP discovery test in internal/control/server_test.go. The installed server's tools/list and build identity are authoritative. Changes to this public MCP contract, including tool descriptions and observable behavior, determine the Minor (X) release increment; unchanged-contract improvements use Patch (Y). See [versioning](../process/VERSIONING.md). See [current source and release status](../STATUS.md). For practical examples, start with the [usage guide](../getting-started/USE_BOXWEAVE.md). All admitted mutations require reusable idempotency keys and durable original receipts. RC19 adds reviewed Project repair and eligible UNKNOWN Create abandonment to existing operation_recover modes, not a new tool or general host administration API.
+The table below is the source-level public catalog, checked by the discovery test in [internal/control/server_test.go](../../internal/control/server_test.go). The installed server's tools/list and build identity determine what an actual client can call. See [detailed contracts](MCP_TOOL_CONTRACTS.md), [version policy](../process/VERSIONING.md) and [usage](../getting-started/USE_BOXWEAVE.md).
 
 **Continuity enhancement to existing Tools, not extra Tools:** [single design](AGENT_OPERATION_CONTINUITY.md) and [TC tests](../verification/CONTINUITY_ACCEPTANCE.md) extend S2 receipts and `operation_list/get/output_get` with authorized optional work/Agent correlation, structured evidence and safe next reads. Authenticated principal and untrusted label must never be confused.
 
@@ -19,7 +19,7 @@ Current v1 source registers 37 public Tools, including Activity and Recovery. Th
 | `box_snapshot_apply` | Mutation | Create/delete owned root snapshots or update their expiry; disk-only restore retains current Box UUID and policy. |
 | `box_backup_apply` | Mutation | Create/delete portable root-only backups or export one as an independently sealed artifact. |
 | `box_import` | Mutation | Import an eligible sealed instance backup, unified gzip image or verified controller-produced split image as a new independent Box with fresh native identity/policy. |
-| `artifact_read` | Read | List/inspect independent image, backup or exported file artifacts; read sealed bytes inline as base64 with digest, up to 128 KiB per page. |
+| `artifact_read` | Read | List/inspect independent image, backup or exported file artifacts; read sealed bytes inline with digest; see [archive contracts](MCP_TOOL_CONTRACTS.md#root-snapshots-backups-import-and-independent-artifacts-p4). |
 | `artifact_apply` | Mutation | Begin/chunk/commit/abort/delete archive staging or from_file sealed opaque file export; ordered verified ranges and full digest. |
 | `box_rebuild` | Mutation | Replace stopped Box root data from pinned local alias or owned image ID, retaining verified identity and policy. |
 | `box_list` | Read | Paginated owned Box identities and current states, exact-name/status filters and explicit-ID batch with optional metrics. |
@@ -34,7 +34,7 @@ Current v1 source registers 37 public Tools, including Activity and Recovery. Th
 | `box_file_list` | Read | Bounded list, stat, tree and batch_stat of guest entries with explicit coverage. Inline by default; optional include_resource_links. |
 | `box_file_search` | Read | Bounded filename, literal text and RE2 search with metadata filters, coverage and canonical file links. Inline by default; optional include_resource_links. |
 | `box_file_read` | Read | Bounded bytes/text, lines/head/tail, digest and ordered batch; canonical URI or owned Box/path. Inline by default, optional include_resource_links. Read-only literal preview, truthful partial coverage and no mutation. |
-| `box_file_apply` | Mutation | Exclusive new-file `create`, `mkdir`, ordered `batch_create`; 64 KiB total raw create payload, text or base64; **native SFTP `O_EXCL` exclusive create PASSED**, but **conditional `replace/delete` must return `UNSUPPORTED` until atomic point-of-use hash/inode safeguards are actually established**. Never silently substitute ordinary overwrite/delete; no patch engine or recursive delete. |
+| `box_file_apply` | Mutation | Exclusive new-file `create`, `mkdir`, ordered `batch_create`; text or base64. Conditional replace/delete are unsupported; see [file contract](MCP_TOOL_CONTRACTS.md#box_file_apply). |
 | `box_file_transfer` | Mutation | Exact owned copy, from_artifact or durable staged upload (begin/chunk/commit/abort); bounded streaming, exclusive new file, up to 128 MiB with negotiated chunks up to 1 MiB. |
 | `operation_get` | Read | Single or bounded batch original receipts with decimal-string nanosecond timestamps and typed historical resource relations, selectable sections and scoped async status with optional bounded wait_ms and structured **failing phase, sanitized native error, last observed Box/dependent resources, evidence gaps, safe recovery hint and controller build identity**. |
 | `operation_list` | Read | Paginated owned operations, including UNKNOWN, with Box and typed historical resource filters. |
@@ -58,22 +58,8 @@ Native-facing baseline tools map to tagged upstream APIs in [the original 20/20 
 
 ## Shared semantics
 
-- Each authorized Actor uses its own independently revocable management credential (manual Bearer or OAuth grant with stable Actor across refresh); **no application Scope or admin/viewer roles**. Valid credentials can read/mutate only exact Layer-owned resources, including guest-root Exec. MCP authentication still rejects anonymous, forged, expired and revoked Tokens; no per-Box Token delegation or tool-level RBAC. Operation evidence within the same Layer may be read by a different authenticated Actor for safe takeover, never to reuse another Actor's original idempotency identity.
-- Every mutation requires nonempty client-generated reusable `idempotency_key`. Exact same key+intent+actor returns the same original Tracking/Operation IDs; conflicting reuse is denied before effect.
-- Every native change is journaled, scoped by actual Incus Box UUID, independently checked, and accurately classified UNKNOWN if observation fails. Reader disconnect does not cancel original async work.
-- Guest-root `box_exec` inherently permits modifying that guest's files; don't pretend restricting file tools restricts guest Exec. Safe guest file writes require native point-of-use guarantees; otherwise UNSUPPORTED.
-- Native port forwards and peer grants must not modify host foreign Incus/network resources, expose arbitrary upstream or weaken mandatory default isolation.
-- Repeat the minimal full Agent loop inside a supported nested Box; never build a parent-controller-management API.
-
-See [permanent product boundary](../decisions/PRODUCT_BOUNDARY.md), [detailed tool contracts](MCP_TOOL_CONTRACTS.md), [operation model](OPERATIONS.md), [networking](NETWORK.md) and [Agent loop](../product/DEVELOPMENT_LOOP.md).
-
+See [security and Actor authorization](SECURITY.md), [durable operations and idempotency](OPERATIONS.md), [detailed MCP contracts](MCP_TOOL_CONTRACTS.md), [networking](NETWORK.md) and [nesting](NESTING.md). The catalog is an overview, not a second definition of their limits or safety policy.
 
 ## MCP usability refinements (PR #204)
 
-Exec accepts 1..64 nonempty arguments, at most 64 KiB UTF-8 bytes per argument and 256 KiB total argv bytes; existing environment limits remain (32 entries, 64-byte keys, 4096-byte values). Timeout is 0 or 1000..900000 ms. The advertised schema includes expressible bounds, while the shared admission/native validator enforces actual byte limits and supplies safe field-specific input errors. Larger programs use existing exclusive guest upload tools.
-
-operation_output_get and box_log_read accept optional format=text or base64. Omission preserves the original base64 wire contract. Text is emitted only for an exact valid UTF-8 byte page (including empty text); invalid or split UTF-8 returns base64 with format_fallback=PAGE_NOT_VALID_UTF8. Offsets, EOF/ended, availability and retention remain byte-based. Format does not apply to log-name listing.
-
-Successful original creation receipts expose explicit box_id, image_id, volume_id, snapshot_id, backup_id or artifact_id as applicable. They identify the historical created resource, not proof of current existence or readiness. Non-successful originals and non-creation actions do not synthesize IDs. The durable operation_id, action, existing box_uuid, ledger and authorization are unchanged. For clone/import, the new Box ID is explicit and the documented intermediate image retains the original Operation ID. No extra Tool or SQLite schema change.
-
-PR #208: see [C1–C11 detailed contracts](MCP_TOOL_CONTRACTS.md) and [C7 integrated acceptance](../development/MCP_CAPABILITY_COMPOSITION_C7.md). The 37-tool catalog and Schema 8 remain unchanged.
+The [detailed usability contracts](MCP_TOOL_CONTRACTS.md#mcp-usability-refinements-pr-204) define Exec argument limits, output formats and explicit created-resource IDs. See [composition contracts](MCP_TOOL_CONTRACTS.md) for #208 and later changes.

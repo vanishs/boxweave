@@ -32,33 +32,7 @@ That is the basic workflow. You do not need to memorize the MCP tool schemas to 
 
 ### Already have a compatible Incus host?
 
-In a new working directory on that host, choose the verified tag in the [current stable record](CURRENT_STABLE_RELEASE.md) and download its matching installer and checksum manifest. The following uses v1.0.0 as an example; replace the tag with the selected release:
-
-```sh
-RELEASE=v1.0.0
-BASE="https://github.com/vanishs/boxweave/releases/download/$RELEASE"
-curl -fL "$BASE/install.sh" -o install.sh
-curl -fL "$BASE/SHA256SUMS" -o SHA256SUMS
-sha256sum --ignore-missing -c SHA256SUMS
-```
-
-After verifying that install.sh reports OK, preview and run the reviewed guided installation:
-
-```sh
-sudo sh install.sh --plan --version "$RELEASE"
-sudo sh install.sh --interactive --version "$RELEASE"
-```
-
-For prerequisites, OAuth setup and troubleshooting, see the [quick start](docs/getting-started/QUICK_START.md). Existing BoxWeave installations require their matching maintenance procedure, not fresh installation.
-
-Once an operator-managed HTTPS endpoint and OAuth are configured, a remote MCP client can connect using its full URL. For example, Codex CLI supports:
-
-```sh
-codex mcp add boxweave --url https://your-host.example/mcp
-codex mcp list
-```
-
-Use your actual configured origin, complete authorization in the client, and verify discovery. See [client setup](docs/getting-started/QUICK_START.md#3-connect-a-client).
+Follow the short [download, verification and installation steps](docs/getting-started/QUICK_START.md), then [connect your MCP client](docs/getting-started/QUICK_START.md#3-connect-a-client). Existing controllers use the [maintenance guide](docs/getting-started/MANUAL_INSTALL.md#existing-installations).
 
 ## What you can do
 
@@ -72,7 +46,7 @@ Use your actual configured origin, complete authorization in the client, and ver
 | Reach a running application | Create a native TCP/UDP forward on an approved host bind and verify the application from the intended client. |
 | Resume interrupted work | Find the original operation and retrieve its status and output without blindly replaying it. |
 
-See the [usage guide](docs/getting-started/USE_BOXWEAVE.md) for practical workflows and the [MCP reference](docs/design/MCP_TOOLS.md) for the current 37-tool catalog.
+See the [usage guide](docs/getting-started/USE_BOXWEAVE.md) for practical workflows and the [MCP reference](docs/design/MCP_TOOLS.md) for the public tool catalog.
 
 ## How it works
 
@@ -84,7 +58,7 @@ BoxWeave is not a general-purpose host administration service, Kubernetes replac
 
 ## Release status and documentation
 
-The [current stable record](CURRENT_STABLE_RELEASE.md) identifies the verified distribution and matching release files. The first stable release, v1.0.0, has [retained original acceptance evidence](https://github.com/vanishs/boxweave/pull/170#issuecomment-7373681243). The default installer follows the separately reviewed [stable selector](V1_PUBLISHED_RELEASE); explicit-tag installation is available independently. Match the installer, binary and documentation to the exact release. BoxWeave uses `1.X.Y`: X changes when the public MCP contract changes (rediscover tools after upgrading); Y changes for improvements that preserve that contract. `-rc.N` identifies a release candidate. See [versioning and publication](docs/process/VERSIONING.md) and [status](docs/STATUS.md) for evidence and limitations.
+The [current stable record](CURRENT_STABLE_RELEASE.md) identifies the verified distribution and matching release files. Match the installer, binary and documentation to the exact release. See [versioning and client refresh](docs/process/VERSIONING.md) and [status](docs/STATUS.md) for the release policy and evidence limits.
 
 | Start here | For reference |
 | --- | --- |

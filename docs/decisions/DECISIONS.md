@@ -6,7 +6,7 @@ Historical decision IDs from the owner design discussion. Apply [current default
 
 | ID | Status | Decision |
 |---|---|---|
-| D-001 | Accepted | Start a blank-source v1 branch and version it 1.0.0; 1.X.Y increments X for features, Y for patches. |
+| D-001 | Historical; version convention superseded | Start a blank-source v1 branch and version it 1.0.0; original convention: 1.X.Y increments X for features, Y for patches. See [current versioning](../process/VERSIONING.md). |
 | D-002 | Accepted | Single physical host per layer; public management exclusively Streamable HTTP MCP, no public REST/Web console. |
 | D-003 | Accepted | Remove Containarium, v0.x migrations, Tenant UI and mandatory SSH; use native Incus and guest Exec. |
 | D-004 | Accepted | Box identity is the native Incus UUID, subject to verification; names/IPs may be reused without inheriting authority. |

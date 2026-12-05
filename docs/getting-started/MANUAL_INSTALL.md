@@ -1,6 +1,6 @@
 # Install BoxWeave
 
-For a new deployment, start with the [quick start](QUICK_START.md). This page is the detailed operator reference: host preparation, verified fresh installation, OAuth, and maintenance. The [current stable record](../../CURRENT_STABLE_RELEASE.md) identifies the verified stable release and exact assets; v1.0.0 is the historical first stable release. Use the documentation, wrapper and binary from the exact matching release. See [current status](../STATUS.md).
+For a new deployment, start with the [quick start](QUICK_START.md). This page is the detailed operator reference: host preparation, verified fresh installation, OAuth, and maintenance. The [current stable record](../../CURRENT_STABLE_RELEASE.md) identifies the verified stable release and exact assets. Use the documentation, wrapper and binary from the exact matching release. See [current status](../STATUS.md).
 
 **Already running BoxWeave?** Go directly to [existing installations](#existing-installations) or [forward-only upgrade](#forward-only-controller-upgrade-new-baseline), not the fresh installer.
 
@@ -35,19 +35,15 @@ Do not add this user to incus-admin or sudo, or use the privileged Incus socket.
 
 ## 2. Download verified installer
 
-The consolidated current source supports one fresh Scoped installation
-contract with Schema 8 and an independent ACL per Box. Shared-ACL
-execution, Legacy installation, adoption, historical-schema upgrades and
-version rollback are unsupported. Forward-only upgrade is limited to the new
-explicit baseline described below. Use an
+Use the [current network contract](../design/NETWORK.md) and the [upgrade
+compatibility contract](#forward-only-controller-upgrade-new-baseline). The
+current database schema identity comes from [state/store.go](../../internal/state/store.go).
+Use an
 exact matching verified published Release when available, or an independently
 verified local candidate in an authorized test environment. Historical
 releases require their own matching wrapper and documentation.
 
-Download the exact tag's install.sh and SHA256SUMS from
-[Releases](https://github.com/vanishs/boxweave/releases); verify the installer
-digest. Release checksums are not an independent signature. Do not pipe a
-remote script directly into a root shell.
+Follow the [download and verification commands](QUICK_START.md#1-download-and-verify) for the exact tag.
 
 ## 3. Reviewed fresh installation
 
@@ -55,10 +51,7 @@ On the approved fresh host, use a trusted local terminal. Set RELEASE to the
 verified matching tag, or CANDIDATE to the absolute verified local binary and
 SHA256 to its reviewed digest.
 
-```sh
-sudo sh install.sh --plan --version "$RELEASE"
-sudo sh install.sh --interactive --version "$RELEASE"
-```
+For a published release, follow the [preview and installation commands](QUICK_START.md#2-preview-and-install).
 
 For a local candidate:
 

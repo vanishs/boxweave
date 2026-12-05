@@ -25,7 +25,7 @@ Use `mcp.NewStreamableHTTPHandler` and typed `mcp.AddTool` rather than a custom 
 
 Use native `auth.RequireBearerToken` with BoxWeave's own revocation-aware `TokenVerifier`; **typed MCP tool handlers read current actor/token from `req.Extra.TokenInfo`**, not `auth.TokenInfoFromContext` (the latter is for HTTP handlers). The MCP Streamable HTTP SDK **already provides a default 4 MiB request body cap and localhost Host/DNS-rebinding checks**. Do not duplicate those primitives. Explicit Origin policy (e.g. Go `http.NewCrossOriginProtection`), rate policy and trusted reverse-proxy handling remain to be configured. Ensure the file-apply limit accounts for JSON/base64 overhead. If an operator proxy forwards external `Host` to loopback, test compatibility before any explicit protection change. See [upstream SDK review](../history/research/OFFICIAL_SDK_FIT_2026-11-07.md).
 
-For the full 20-tool SDK and middleware interface mapping, see [native SDK mapping](../history/research/SDK_TOOLS_NATIVE_MAPPING_2026-11-07.md); this is source research, not deployed validation.
+For the historical 20-tool SDK and middleware interface mapping, see [native SDK mapping](../history/research/SDK_TOOLS_NATIVE_MAPPING_2026-11-07.md); this is source research, not deployed validation.
 
 ## Small SDK-native continuity and privacy improvements
 

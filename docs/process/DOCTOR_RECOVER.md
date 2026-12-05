@@ -1,11 +1,6 @@
 # Doctor and Recover: operator guide
 
-This guide covers Scoped v2 recovery, SQLite schema 8 and the existing
-37-tool MCP catalog, including candidate PR #213 additions. Use the
-installed build's help and manifest to determine available capabilities;
-candidate evidence is not a release announcement.
-PR #177 introduced the historical Doctor/Recover implementation. D0–D5
-passed exact-head CI and merged on 2026-11-24. See [current status](../STATUS.md).
+This is the operator guide for current recovery. Use the installed build's help and manifest to determine available capabilities, and the [MCP recovery contract](../design/MCP_TOOL_CONTRACTS.md#operation_recover--reviewed-recovery-pr-211-and-213) for supported remote modes. PR #177 introduced the historical Doctor/Recover implementation; D0–D5 passed exact-head CI and merged on 2026-11-24. See [current status](../STATUS.md).
 
 ## Choose the recovery path
 
