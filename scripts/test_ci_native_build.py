@@ -6,6 +6,7 @@ import io
 import json
 from pathlib import Path
 import re
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -96,9 +97,10 @@ class OriginalBuild(unittest.TestCase):
                      "workflow_run": {"id": RUN, "head_sha": SOURCE, "repository_id": REPO_ID,
                                       "head_repository_id": REPO_ID}}
         self.contents = {"install-tests": b"guard-tests"}
-        self.manifest = {"format": build.FORMAT, **deepcopy(self.expected), "run_id": RUN, "pr": PR, "attempt": 1,
+        self.manifest = {"format": build.FORMAT, "recipe": build.RECIPE, **deepcopy(self.expected), "run_id": RUN, "pr": PR, "attempt": 1,
                          "files": {k: {"size":len(v), "sha256":hashlib.sha256(v).hexdigest()}
                                    for k,v in self.contents.items()}}
+        self.source_key = {k:self.expected[k] for k in ("source","tree")}
         self.seal()
         self.api = Mock()
         self.api.get.side_effect = self.get
@@ -136,10 +138,11 @@ class OriginalBuild(unittest.TestCase):
             return deepcopy(self.meta)
         raise AssertionError(path)
 
-    def acquire(self):
+    def acquire(self, consumer=None):
         # Transport, manifest, digest and context are real; fake bytes never execute.
-        with patch.object(build,"fingerprint",return_value=self.expected), patch.object(build,"validate") as validate, \
-                patch.object(build,"environment_detail_diagnostics"):
+        with patch.object(build,"source_identity",return_value=self.source_key), \
+                patch.object(build,"fingerprint",return_value=consumer or self.expected), \
+                patch.object(build,"validate") as validate, patch.object(build,"environment_detail_diagnostics"):
             build.acquire(self.api,SOURCE,self.destination,self.env)
             return validate
 
@@ -151,8 +154,8 @@ class OriginalBuild(unittest.TestCase):
                 ("run_id", RUN+1, "PREFILTER_IDENTITY"), ("pr", PR+1, "PREFILTER_IDENTITY"),
                 ("attempt", 2, "PREFILTER_IDENTITY"), ("base", "e"*40, "PREFILTER_IDENTITY"),
                 ("source", "e"*40, "PREFILTER_IDENTITY"), ("tree", "e"*40, "PREFILTER_IDENTITY"),
-                ("format", True, "PREFILTER_INVALID"), ("toolchain", "f"*64, "PREFILTER_TOOLCHAIN"),
-                ("components", {**self.expected["components"], "system": "e"*64}, "PREFILTER_ENVIRONMENT"),
+                ("format", True, "PREFILTER_INVALID"), ("format", 1, "PREFILTER_IDENTITY"),
+                ("recipe", "other", "PREFILTER_IDENTITY"), ("toolchain", "raw", "PREFILTER_INVALID"),
                 ("components", {"system": "raw environment"}, "PREFILTER_INVALID")):
             hint = json.loads(original)
             hint[field] = value
@@ -170,7 +173,7 @@ class OriginalBuild(unittest.TestCase):
         self.manifest["components"]["packages"] = "e"*64
         self.manifest["toolchain"] = "f"*64
         self.seal()
-        with self.assertRaisesRegex(ValueError, "MANIFEST_ENVIRONMENT: packages"):
+        with self.assertRaisesRegex(ValueError, "MANIFEST_MISMATCH"):
             self.acquire()
         self.api.archive.assert_called_once()
         self.assertFalse(self.destination.exists())
@@ -202,15 +205,58 @@ class OriginalBuild(unittest.TestCase):
         self.api.get.assert_not_called()
         self.api.archive.assert_not_called()
 
-    def test_consumer_fingerprint_drift_after_verified_archive_refused(self):
+    def test_different_consumer_environment_reuses_original_bytes(self):
         changed = deepcopy(self.expected)
-        changed["components"]["system"] = "e"*64
-        with patch.object(build,"fingerprint",side_effect=[self.expected,changed]), \
+        changed["toolchain"] = "f"*64
+        changed["components"] = {key:"e"*64 for key in build.COMPONENTS}
+        self.acquire(consumer=changed)
+        self.assertEqual((self.destination/"install-tests").read_bytes(), self.contents["install-tests"])
+        self.api.archive.assert_called_once()
+        # After apt, no fingerprint equality gate; verified bytes and runtime are rechecked.
+        with patch.object(build,"source_identity",return_value=self.source_key), \
+                patch.object(build,"fingerprint",side_effect=AssertionError("no recheck environment equality")), \
+                patch.object(build,"validate") as validate:
+            build.verify_acquisition(self.destination,SOURCE,self.env,self.root)
+            validate.assert_called_once()
+            (self.destination/"install-tests").write_bytes(b"tampered")
+            with self.assertRaisesRegex(ValueError,"MANIFEST_MISMATCH"):
+                build.verify_acquisition(self.destination,SOURCE,self.env,self.root)
+
+    def test_unavailable_consumer_diagnostics_not_a_gate(self):
+        with patch.object(build,"source_identity",return_value=self.source_key), \
+                patch.object(build,"fingerprint",side_effect=ValueError("diagnostics unavailable")), \
                 patch.object(build,"validate"), patch.object(build,"environment_detail_diagnostics"):
+            build.acquire(self.api,SOURCE,self.destination,self.env)
+        self.assertTrue(self.destination.exists())
+
+    def test_consumer_source_drift_after_verified_archive_refused(self):
+        changed = {**self.source_key,"tree":"e"*40}
+        with patch.object(build,"source_identity",side_effect=[self.source_key,changed]), \
+                patch.object(build,"consumer_diagnostics"), patch.object(build,"validate"):
             with self.assertRaisesRegex(ValueError,"CONSUMER_INPUT_DRIFT"):
                 build.acquire(self.api,SOURCE,self.destination,self.env)
         self.api.archive.assert_called_once()
         self.assertFalse(self.destination.exists())
+
+    def test_runtime_incompatible_falls_back_before_publication(self):
+        with patch.object(build,"source_identity",return_value=self.source_key), \
+                patch.object(build,"consumer_diagnostics"), \
+                patch.object(build,"validate",side_effect=build.SharedUnavailable("RUNTIME_ABI")):
+            with self.assertRaisesRegex(ValueError,"RUNTIME_ABI"):
+                build.acquire(self.api,SOURCE,self.destination,self.env)
+        self.api.archive.assert_called_once()
+        self.assertFalse(self.destination.exists())
+
+    def test_receipt_manifest_and_lane_recheck(self):
+        self.acquire()
+        with patch.object(build,"source_identity",return_value=self.source_key), patch.object(build,"validate"):
+            with self.assertRaises(ValueError):
+                build.verify_acquisition(self.destination,SOURCE,{**self.env,"N2_EVIDENCE_LANE":"scoped"},self.root)
+            # The stored manifest digest is independently checked before the binary runs.
+            manifest = self.destination/build.MANIFEST
+            manifest.write_text(manifest.read_text()+" ")
+            with self.assertRaisesRegex(ValueError,"MANIFEST_MISMATCH"):
+                build.verify_acquisition(self.destination,SOURCE,self.env,self.root)
 
     def test_bundle_emits_exact_hint_only_after_stable_manifest(self):
         out = self.root/"github-output"
@@ -346,11 +392,11 @@ class OriginalBuild(unittest.TestCase):
         self.api.archive.assert_not_called()
         self.assertFalse(self.destination.exists())
 
-    def test_manifest_component_mismatch_is_precise_and_not_accepted(self):
+    def test_producer_manifest_component_mismatch_is_not_accepted(self):
         self.manifest["components"]["system"]="e"*64
         self.manifest["toolchain"]="f"*64
         self.seal()
-        with self.assertRaisesRegex(ValueError,"MANIFEST_ENVIRONMENT: system"):
+        with self.assertRaisesRegex(ValueError,"MANIFEST_MISMATCH"):
             self.acquire()
         self.assertFalse(self.destination.exists())
 
@@ -377,6 +423,32 @@ class OriginalBuild(unittest.TestCase):
             self.assertEqual(result["toolchain"],digest({"image":["ubuntu24","fixture"],"tools":digest(details)}))
             self.assertEqual(set(result["components"]),set(build.COMPONENTS))
 
+    def test_runtime_abi_uses_real_loader_startup_not_package_equality(self):
+        interp = "[Requesting program interpreter: /lib64/ld-linux-x86-64.so.2]"
+        needed = "(NEEDED) Shared library: [libc.so.6]"
+        listing = "TestPR178N3NativeDirectionGuard\n"
+        path = self.root/"binary"
+        with patch.object(build.platform,"system",return_value="Linux"), \
+                patch.object(build.platform,"machine",return_value="x86_64"), \
+                patch.object(build.Path,"is_file",return_value=True), \
+                patch.dict(build.os.environ,{},clear=True), \
+                patch.object(build.subprocess,"check_output",side_effect=[interp,needed,listing]) as command:
+            build.runtime_abi(path)
+            self.assertEqual(command.call_args.kwargs["env"]["LD_BIND_NOW"],"1")
+        for program, dynamic, result in (
+                ("wrong loader",needed,listing),
+                (interp,needed+"\n(NEEDED) Shared library: [libother.so]",listing),
+                (interp,needed+"\n(RUNPATH) /tmp",listing),
+                (interp,needed,""),
+                (interp,needed,subprocess.CalledProcessError(1,["fixture"]))):
+            with patch.object(build.platform,"system",return_value="Linux"), \
+                    patch.object(build.platform,"machine",return_value="x86_64"), \
+                    patch.object(build.Path,"is_file",return_value=True), \
+                    patch.dict(build.os.environ,{},clear=True), \
+                    patch.object(build.subprocess,"check_output",side_effect=[program,dynamic,result]):
+                with self.assertRaises((ValueError,subprocess.SubprocessError)):
+                    build.runtime_abi(path)
+
     def test_opt_in_does_not_weaken_original_gates(self):
         wf=(ROOT/".github/workflows"/dag.N2).read_text()
         caller=(ROOT/".github/workflows"/dag.DAG).read_text()
@@ -394,6 +466,8 @@ class OriginalBuild(unittest.TestCase):
             self.assertIn(marker,n2)
         self.assertIn("candidate-b",n2)
         self.assertIn("N2_N3_BUILD_SOURCE=VERIFIED_SAME_RUN",n2)
+        self.assertLess(n2.index("ci_apt_stage ubuntu-packages"),n2.index("scripts/ci_native_build.py verify"))
+        self.assertLess(n2.index("scripts/ci_native_build.py verify"),n2.index("for attempt in 1 2 3"))
         self.assertIn("for attempt in 1 2 3",n2)
         self.assertIn("sudo unshare --net",n2)
         self.assertIn("scoped upgrade unexpectedly accepted",n2)

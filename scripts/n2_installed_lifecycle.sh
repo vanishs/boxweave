@@ -60,12 +60,6 @@ if test -n "$release_version"; then
   python3 scripts/ci_native_build.py build --profile n2-b --source "$commit" --path "$work/candidate-b" --temp-root "$work"
 else
   # PR development: only the expensive N3 test binary is shared.
-  # Recheck the exact original inputs before any VM package mutations.
-  if test -n "${BW_PR_NATIVE_BUILD:-}" && test -d "$BW_PR_NATIVE_BUILD" &&
-     python3 scripts/ci_native_build.py verify --source "$commit" --path "$BW_PR_NATIVE_BUILD" --temp-root "$work"; then
-    cp "$BW_PR_NATIVE_BUILD/install-tests" "$work/n3-direction.test"
-    chmod 0700 "$work/n3-direction.test"
-  fi
   python3 scripts/ci_native_build.py build --profile n2-a --source "$commit" --path "$work/candidate-a" --temp-root "$work"
   python3 scripts/ci_native_build.py build --profile n2-b --source "$commit" --path "$work/candidate-b" --temp-root "$work"
   echo N2_CANDIDATE_BUILD_SOURCE=LOCAL
@@ -87,7 +81,13 @@ ci_apt_stage ubuntu-packages 300 install -y --no-install-recommends ca-certifica
 # N3 guard prerequisite, not final installed Peer acceptance.
 if test "${PR178_SCOPED_N2:-0}" = 1; then
   phase_started="$(date +%s)"
-  if test -f "$work/n3-direction.test"; then
+  # Verify original bytes and actual loader compatibility again after apt,
+  # immediately before execution. Never retry a failing native test locally.
+  if test -z "$release_version" && test -n "${BW_PR_NATIVE_BUILD:-}" &&
+     test -d "$BW_PR_NATIVE_BUILD" &&
+     python3 scripts/ci_native_build.py verify --source "$commit" --path "$BW_PR_NATIVE_BUILD" --temp-root "$work"; then
+    cp "$BW_PR_NATIVE_BUILD/install-tests" "$work/n3-direction.test"
+    chmod 0700 "$work/n3-direction.test"
     echo N2_N3_BUILD_SOURCE=VERIFIED_SAME_RUN
   else
     CGO_ENABLED=1 go test -c -o "$work/n3-direction.test" ./internal/install
