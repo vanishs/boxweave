@@ -217,17 +217,8 @@ class EntryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 entry.context({**env,key:"false"})
 
-    def test_review_not_self_certified_by_dispatch(self):
-        self.assertIsNone(entry.approval_from_env({"review_json":"{}"}))
-        a={"intent_id":"a"*64,"plan_sha256":"b"*64,"acceptance_sha256":"c"*64,
-           "additional_gates_verified":True,"evidence":["https://github.com/vanishs/boxweave/actions/runs/42"],
-           "approved_by":"fixture","acceptance_run_id":42,"acceptance_attempt":1,
-           "acceptance_dispatch_source":"d"*40}
-        self.assertEqual(entry.approval_from_env({"BOXWEAVE_RELEASE_APPROVAL_JSON":json.dumps(a)}),a)
-        for bad in ({**a,"additional_gates_verified":False},{**a,"evidence":["https://foreign.invalid"]},
-                    {**a,"acceptance_run_id":0}):
-            with self.assertRaises(ValueError):
-                entry.approval_from_env({"BOXWEAVE_RELEASE_APPROVAL_JSON":json.dumps(bad)})
+    def test_legacy_environment_json_entrypoint_retired(self):
+        self.assertFalse(hasattr(entry,"approval_from_env"))
 
     def test_exact_report_requires_original_crosswalk_before_archive(self):
         actions=Mock()

@@ -85,11 +85,11 @@ class ReuseTests(TestCase):
         f=self.f
         packet=review.preapproval_template(f.seal,21,1,fixture.DISPATCH)
         template=packet["approval_template"]
-        with self.assertRaises(ValueError):
-            publish.approval_from_env({"BOXWEAVE_RELEASE_APPROVAL_JSON":json.dumps(template)})
-        value={**template,"additional_gates_verified":True,"approved_by":"fixture",
-               "evidence":["https://github.com/vanishs/boxweave/actions/runs/21"]}
-        approval=publish.approval_from_env({"BOXWEAVE_RELEASE_APPROVAL_JSON":json.dumps(value)})
+        self.assertFalse(template["additional_gates_verified"])
+        # Historical normalized approval data is still readable; no live
+        # environment JSON entry point remains.
+        approval={**template,"additional_gates_verified":True,"approved_by":"fixture",
+                  "evidence":["https://github.com/vanishs/boxweave/actions/runs/21"]}
         row={"intent_id":f.claim["intent_id"],"plan_sha256":f.claim["plan_sha256"],
              "merged_source":f.claim["source"],"candidate_seal_sha256":policy.fingerprint(f.seal)}
         digest=policy.fingerprint(self.report)
@@ -107,11 +107,7 @@ class ReuseTests(TestCase):
         self.assertEqual(template["acceptance_sha256"],policy.fingerprint(self.report))
         self.assertEqual(template["acceptance_run_id"],21)
         self.assertFalse(template["additional_gates_verified"])
-        with self.assertRaises(ValueError):
-            publish.approval_from_env({"BOXWEAVE_RELEASE_APPROVAL_JSON":json.dumps(template)})
-        approved={**template,"additional_gates_verified":True,"approved_by":"fixture",
-                  "evidence":["https://github.com/vanishs/boxweave/actions/runs/21"]}
-        self.assertEqual(publish.approval_from_env({"BOXWEAVE_RELEASE_APPROVAL_JSON":json.dumps(approved)}),approved)
+        self.assertFalse(hasattr(publish,"approval_from_env"))
         bad=copy.deepcopy(self.report)
         bad["native"]["lanes"][0]["original"]["run_id"]=99
         with self.assertRaises(ValueError):

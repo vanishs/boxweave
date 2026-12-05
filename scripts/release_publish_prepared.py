@@ -38,41 +38,6 @@ def context(env):
                    "protected publication environment not enabled")
 
 
-def approval_from_env(env):
-    raw=env.get("BOXWEAVE_RELEASE_APPROVAL_JSON","")
-    if not raw:
-        return None
-    policy.require(len(raw.encode())<=16000,"approval exceeds bound")
-    a=load_json(raw)
-    common={"intent_id","plan_sha256","additional_gates_verified","evidence","approved_by",
-            "acceptance_run_id","acceptance_attempt","acceptance_dispatch_source"}
-    exact=common|{"acceptance_sha256"}
-    pre=common|{"format","source","candidate_seal_sha256"}
-    policy.require(isinstance(a,dict) and (set(a)==exact or set(a)==pre),
-                   "reviewed environment approval is invalid")
-    if set(a)==pre:
-        policy.require(a["format"]=="PREAPPROVED_EXACT_CANDIDATE_V1"
-                       and isinstance(a["source"],str) and policy.SHA.fullmatch(a["source"])
-                       and isinstance(a["candidate_seal_sha256"],str) and policy.DIGEST.fullmatch(a["candidate_seal_sha256"]),
-                       "invalid exact candidate preapproval")
-    else:
-        policy.require(isinstance(a["acceptance_sha256"],str) and policy.DIGEST.fullmatch(a["acceptance_sha256"]),
-                       "invalid acceptance digest")
-    policy.require(all(isinstance(a[k],str) and policy.DIGEST.fullmatch(a[k])
-                           for k in ("intent_id","plan_sha256"))
-                   and candidate.positive(a["acceptance_run_id"]) and candidate.positive(a["acceptance_attempt"])
-                   and isinstance(a["acceptance_dispatch_source"],str) and policy.SHA.fullmatch(a["acceptance_dispatch_source"])
-                   and a["additional_gates_verified"] is True
-                   and isinstance(a["approved_by"],str) and 0<len(a["approved_by"])<=100
-                   and isinstance(a["evidence"],list) and 0<len(a["evidence"])<=50
-                   and all(isinstance(x,str) and 0<len(x)<=500 and
-                           x.startswith("https://github.com/vanishs/boxweave/")
-                           and "?" not in x and "#" not in x and not any(c.isspace() for c in x)
-                           for x in a["evidence"]),
-                   "reviewed environment approval is invalid")
-    return a
-
-
 def bind_approval(approval,row,*,seal_sha256,acceptance_sha256):
     """Normalize a reviewed exact candidate preapproval to the original report.
 
@@ -211,9 +176,8 @@ def main():
     else:
         from release_build_claim import validate
         key=validate(load_json(claim_raw))["intent_id"]
-    from release_native_approval import mode, verify_packet
-    selected=mode(env)
-    approval=approval_from_env(env) if selected=="legacy" else None
+    from release_native_approval import verify_packet
+    approval=None
     token=env.get("GH_TOKEN")
     transport=Transport(token,installation=True)
     publisher=http.Publisher(http.HTTP(token),approval,None,installation_proof=transport)
@@ -226,13 +190,10 @@ def main():
     if resume:
         policy.require(row["state"] in ("SOURCE_READY","PUBLISHING","PUBLISHED"),"original intent is not source-ready")
     actions=fetch.Actions(env.get("ACTIONS_READ_TOKEN"))
-    proof=None
-    if selected=="native":
-        # Do not use a legacy JSON value as a fallback after any native failure.
-        approval,proof,recheck=verify_packet(actions,row,Path.cwd(),env,publisher)
-        publisher.approval=approval
-        publisher.native_authorization=recheck
-        recheck()
+    approval,proof,recheck=verify_packet(actions,row,Path.cwd(),env,publisher)
+    publisher.approval=approval
+    publisher.native_authorization=recheck
+    recheck()
     transport.require_write_access()
     result=run(store,publisher,actions,row,Path.cwd(),env,approval,native_proof=proof)
     with a.output.open("x",encoding="utf-8") as out:

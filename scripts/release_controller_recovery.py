@@ -38,6 +38,7 @@ CONTROLLER_PATHS = frozenset({
     "scripts/release_review_choice.py", "scripts/test_release_review_choice.py",
     "scripts/release_prepare.py", "scripts/test_release_prepare.py",
     "scripts/test_release_orchestration.py", "scripts/test_release_version_plan.py",
+    "scripts/test_release_publication.py", "scripts/test_release_evidence_reuse.py",
     "docs/process/VERSIONING.md", "docs/process/RELEASE_OPERATIONS.md",
 })
 

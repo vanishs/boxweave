@@ -180,6 +180,11 @@ def apply_event(record,state,facts):
         original=capsule["approval"].get("native_review")
         policy.require(original is not None,"cannot replace original legacy approval")
         validate_bound_proof(record,current[-1],capsule)
+        policy.require((original.get("format")==3)==(current[-1].get("format")==3),
+                       "native authorization route changed")
+        if original.get("format")==3:
+            policy.require(current[-1]["rc_policy"]==original["rc_policy"],
+                           "original automatic RC applicability changed")
         policy.require(current[-1]["run_id"] not in {original["run_id"],*(p["run_id"] for p in prior)},
                        "native approval replay")
     if "controller_migrations" in facts:
