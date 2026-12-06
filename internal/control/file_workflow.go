@@ -66,7 +66,7 @@ func fileReadSingleSchemas(s *jsonschema.Schema) []*jsonschema.Schema {
 			if mode == "bytes" {
 				b.Properties["format"] = &jsonschema.Schema{Type: "string", Enum: []any{"text", "base64"}, Description: "Exact UTF-8 if valid; otherwise base64 with fallback_reason."}
 			}
-			positiveFileField(b, "offset", 0, 1<<30)
+			positiveFileField(b, "offset", 0, float64(native.MaxGuestFileOffset))
 			positiveFileField(b, "length", 1, 64<<10)
 		}
 		b := add("lines", ref+" first_line line_count", "")

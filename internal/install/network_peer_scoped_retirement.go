@@ -247,7 +247,7 @@ func scopedRetirementNativeReadMode(ctx context.Context, project string, resume 
 	if err != nil {
 		return zero, err
 	}
-	guard, last, err := scopedPeerBootCurrent(nativePeerFreshJournalDir, 0, r, initial, "")
+	guard, last, err := scopedPeerBootCurrentContext(ctx, nativePeerFreshJournalDir, 0, r, initial, "")
 	if err != nil || len(last.Active) != 0 {
 		return zero, errors.New("scoped retirement requires terminal empty Peer policy")
 	}

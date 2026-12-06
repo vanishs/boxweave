@@ -54,15 +54,17 @@ type fileReadInput struct {
 }
 
 type fileReadResult struct {
-	TrackingID string `json:"tracking_id"`
-	BoxID      string `json:"box_id"`
-	Path       string `json:"path"`
-	DataBase64 string `json:"data_base64"`
-	Size       int64  `json:"size"`
-	Offset     int64  `json:"offset"`
-	Ended      bool   `json:"ended"`
-	WholeFile  bool   `json:"whole_file"`
-	PageSHA256 string `json:"page_sha256"`
+	TrackingID       string `json:"tracking_id"`
+	BoxID            string `json:"box_id"`
+	Path             string `json:"path"`
+	DataBase64       string `json:"data_base64"`
+	Size             int64  `json:"size"`
+	Offset           int64  `json:"offset"`
+	Ended            bool   `json:"ended"`
+	WholeFile        bool   `json:"whole_file"`
+	PageSHA256       string `json:"page_sha256"`
+	NextOffset       *int64 `json:"next_offset,omitempty"`
+	IncompleteReason string `json:"incomplete_reason,omitempty"`
 }
 
 type fileApplyInput struct {
@@ -170,6 +172,7 @@ func (s *Service) registerFileTools(server *mcp.Server) {
 			Size:       page.Size, Offset: page.Offset, Ended: page.Ended,
 			WholeFile: page.WholeFile, PageSHA256: page.PageSHA256,
 		}
+		out.NextOffset, out.IncompleteReason = page.Continuation()
 		var links []*mcp.ResourceLink
 		if link := fileResourceLink(fileResourceRef{box.UUID, box.Incarnation, in.Path}, path.Base(in.Path), page.Size); link != nil {
 			links = append(links, link)

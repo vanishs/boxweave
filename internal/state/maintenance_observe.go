@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"strings"
+	"time"
 )
 
 // MaintenanceLedger is a bounded observation of the original schema-6
@@ -83,7 +84,38 @@ type MaintenanceForward struct {
 	Original    string `json:"original,omitempty"`
 }
 
-const maintenanceRowLimit = 8192
+// ObservationDigest and the CLI report materialize the complete witness.
+// Budget for slice growth, strings, JSON and downstream report projections.
+// This is a conservative admission estimate, not a memory reservation.
+const maintenanceRowEstimate int64 = 2048
+const maintenanceFallbackBudget int64 = 4 * 8192 * maintenanceRowEstimate
+
+func maintenanceObservationBudget() int64 {
+	available, ok := diagnosticAvailableMemory()
+	if !ok {
+		return maintenanceFallbackBudget
+	}
+	return available / 16
+}
+
+func chargeMaintenanceRow(remaining *int64, fields ...string) error {
+	if *remaining < maintenanceRowEstimate {
+		return ErrDiagnosticBound
+	}
+	*remaining -= maintenanceRowEstimate
+	for _, field := range fields {
+		// Account for worst-case JSON escaping and copies without overflow.
+		if int64(len(field)) > *remaining/8 {
+			return ErrDiagnosticBound
+		}
+		*remaining -= int64(len(field)) * 8
+	}
+	return nil
+}
+
+// Bound the time spent hashing complete history, not its lifetime row count.
+// This also applies when the witness is checked inside a write transaction.
+const diagnosticHistoryBudget = 5 * time.Second
 
 // ReadMaintenanceLedger uses only the private snapshot. No source SQL
 // connections, schema upgrade, credential content or arbitrary intent.
@@ -120,7 +152,13 @@ func readMaintenanceLedger(ctx context.Context, tx *sql.Tx, project string) (Mai
 // A nonempty exclusion is private to the exact verified Project repair
 // reservation, which has no resource claims, native receipt or audit.
 func readMaintenanceLedgerForReview(ctx context.Context, tx *sql.Tx, project, exclusion string) (MaintenanceLedger, error) {
+	return readMaintenanceLedgerBudget(ctx, tx, project, exclusion, maintenanceObservationBudget())
+}
+
+func readMaintenanceLedgerBudget(ctx context.Context, tx *sql.Tx, project, exclusion string, remaining int64) (MaintenanceLedger, error) {
 	var zero MaintenanceLedger
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
 	o := MaintenanceLedger{Project: project, LegacyPending: []string{}, LegacyCompactions: []string{}, RetiredBoxes: []MaintenanceRetiredBox{}, Boxes: []MaintenanceBox{}, Originals: []MaintenanceOriginal{}, Peers: []MaintenancePeer{}, Forwards: []MaintenanceForward{}}
 	l, e := readNativeNetworkLedgerTx(ctx, tx, project)
 	if e != nil {
@@ -138,6 +176,9 @@ func readMaintenanceLedgerForReview(ctx context.Context, tx *sql.Tx, project, ex
 		if !validActivityBoxID(b.UUID) || !validActivityBoxID(b.Incarnation) || !auditName(b.Name) || b.OriginalID != "" && !validHexID(b.OriginalID) || b.ACL != "" && !auditName(b.ACL) {
 			return zero, ErrDiagnosticInvalid
 		}
+		if e = chargeMaintenanceRow(&remaining, b.UUID, b.Incarnation, b.Name, b.OriginalID, b.BindingState, b.ACL); e != nil {
+			return zero, e
+		}
 		o.Boxes = append(o.Boxes, MaintenanceBox{b.UUID, b.Incarnation, b.Name, b.OriginalID, b.OriginalProof, b.BindingState, b.ACL})
 	}
 	for _, q := range []struct {
@@ -151,7 +192,7 @@ func readMaintenanceLedgerForReview(ctx context.Context, tx *sql.Tx, project, ex
 			return zero, e
 		}
 	}
-	rows, e := tx.QueryContext(ctx, `SELECT uuid,incarnation,name,deleted_by_operation_id FROM owned_boxes WHERE project=? AND state='DELETED' ORDER BY uuid LIMIT ?`, project, maintenanceRowLimit+1)
+	rows, e := tx.QueryContext(ctx, `SELECT uuid,incarnation,name,deleted_by_operation_id FROM owned_boxes WHERE project=? AND state='DELETED' ORDER BY uuid`, project)
 	if e != nil {
 		return zero, e
 	}
@@ -160,8 +201,11 @@ func readMaintenanceLedgerForReview(ctx context.Context, tx *sql.Tx, project, ex
 		if e = rows.Scan(&r.UUID, &r.Incarnation, &r.Name, &r.DeleteOriginal); e != nil {
 			break
 		}
-		if len(o.RetiredBoxes) >= maintenanceRowLimit || !validActivityBoxID(r.UUID) || !validActivityBoxID(r.Incarnation) || !auditName(r.Name) || r.DeleteOriginal != "" && !validHexID(r.DeleteOriginal) {
+		if !validActivityBoxID(r.UUID) || !validActivityBoxID(r.Incarnation) || !auditName(r.Name) || r.DeleteOriginal != "" && !validHexID(r.DeleteOriginal) {
 			e = ErrDiagnosticInvalid
+			break
+		}
+		if e = chargeMaintenanceRow(&remaining, r.UUID, r.Incarnation, r.Name, r.DeleteOriginal); e != nil {
 			break
 		}
 		o.RetiredBoxes = append(o.RetiredBoxes, r)
@@ -182,17 +226,26 @@ func readMaintenanceLedgerForReview(ctx context.Context, tx *sql.Tx, project, ex
 	if e != nil {
 		return zero, e
 	}
-	rows, e = tx.QueryContext(ctx, `SELECT o.id,o.action,o.state,o.box_uuid,o.incarnation,o.native_operation_id!='',(SELECT count(*) FROM operation_resource_claims c WHERE c.layer=o.layer AND c.operation_id=o.id)
- FROM operations o WHERE o.layer=? AND o.id<>? AND (o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN','OBSERVING') ) ORDER BY o.id LIMIT ?`, project, exclusion, maintenanceRowLimit+1)
+	// Project the exact ClaimProtection predicate from recovery navigation in
+	// one query; the full navigation link/history scan is unnecessary here.
+	rows, e = tx.QueryContext(ctx, `SELECT o.id,o.action,o.state,o.box_uuid,o.incarnation,o.native_operation_id!='',(SELECT count(*) FROM operation_resource_claims c WHERE c.layer=o.layer AND c.operation_id=o.id),
+ CASE
+ WHEN o.action='box_exec' AND (SELECT stream FROM exec_output_gc WHERE operation_id=o.id AND project=o.layer AND state='REVIEW_REQUIRED' ORDER BY stream LIMIT 1) IN ('stdout','stderr') THEN 'GC_REVIEW_RETAINED'
+ WHEN o.state!='UNKNOWN' THEN 'NOT_UNKNOWN'
+ WHEN o.action NOT IN ('box_peer_set','port_forward_create','port_forward_delete') AND
+ NOT EXISTS(SELECT 1 FROM operation_resource_claims c WHERE c.operation_id=o.id AND c.layer=o.layer AND c.resource_key='delete-project:'||o.layer) AND
+ EXISTS(SELECT 1 FROM recovery_audit a WHERE a.operation_id=o.id AND a.decision='RELEASED') THEN 'REVIEWED_RELEASED'
+ ELSE 'RETAINED' END
+ FROM operations o WHERE o.layer=? AND o.id<>? AND (o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN','OBSERVING') ) ORDER BY o.id`, project, exclusion)
 	if e != nil {
 		return zero, e
 	}
 	for rows.Next() {
 		var v MaintenanceOriginal
-		if e = rows.Scan(&v.ID, &v.Action, &v.State, &v.BoxUUID, &v.Incarnation, &v.NativeReceipt, &v.Claims); e != nil {
+		if e = rows.Scan(&v.ID, &v.Action, &v.State, &v.BoxUUID, &v.Incarnation, &v.NativeReceipt, &v.Claims, &v.ClaimProtection); e != nil {
 			break
 		}
-		if len(o.Originals) == maintenanceRowLimit || !validHexID(v.ID) {
+		if !validHexID(v.ID) {
 			e = ErrDiagnosticBound
 			break
 		}
@@ -209,6 +262,9 @@ func readMaintenanceLedgerForReview(ctx context.Context, tx *sql.Tx, project, ex
 		if !owned {
 			v.BoxUUID, v.Incarnation = "", ""
 		}
+		if e = chargeMaintenanceRow(&remaining, v.ID, v.Action, v.State, v.BoxUUID, v.Incarnation, v.ClaimProtection); e != nil {
+			break
+		}
 		o.Originals = append(o.Originals, v)
 	}
 	if e == nil {
@@ -222,11 +278,6 @@ func readMaintenanceLedgerForReview(ctx context.Context, tx *sql.Tx, project, ex
 	}
 	for n := range o.Originals {
 		v := &o.Originals[n]
-		nav, err := readRecoveryNavigation(ctx, tx, project, v.ID)
-		if err != nil {
-			return zero, err
-		}
-		v.ClaimProtection = nav.ClaimProtection
 		if e = maintenanceRetirementScope(ctx, tx, project, o.Boxes, v); e != nil {
 			return zero, e
 		}
@@ -237,7 +288,7 @@ func readMaintenanceLedgerForReview(ctx context.Context, tx *sql.Tx, project, ex
 		return zero, err
 	}
 	o.PeerCapacity = &cap
-	rows, e = tx.QueryContext(ctx, `SELECT source_uuid,source_incarnation,target_uuid,target_incarnation,status,operation_id,coalesce(last_verified_operation_id,'') FROM peer_grants WHERE project=? ORDER BY source_uuid,source_incarnation,target_uuid,target_incarnation LIMIT ?`, project, maintenanceRowLimit+1)
+	rows, e = tx.QueryContext(ctx, `SELECT source_uuid,source_incarnation,target_uuid,target_incarnation,status,operation_id,coalesce(last_verified_operation_id,'') FROM peer_grants WHERE project=? ORDER BY source_uuid,source_incarnation,target_uuid,target_incarnation`, project)
 	if e != nil {
 		return zero, e
 	}
@@ -246,8 +297,11 @@ func readMaintenanceLedgerForReview(ctx context.Context, tx *sql.Tx, project, ex
 		if e = rows.Scan(&v.Source, &v.SourceIncarnation, &v.Target, &v.TargetIncarnation, &v.State, &v.Original, &v.LastVerifiedOriginal); e != nil {
 			break
 		}
-		if len(o.Peers) == maintenanceRowLimit || !validActivityBoxID(v.Source) || !validActivityBoxID(v.SourceIncarnation) || !validActivityBoxID(v.Target) || !validActivityBoxID(v.TargetIncarnation) || v.Original != "" && !validHexID(v.Original) || v.LastVerifiedOriginal != "" && !validHexID(v.LastVerifiedOriginal) {
+		if !validActivityBoxID(v.Source) || !validActivityBoxID(v.SourceIncarnation) || !validActivityBoxID(v.Target) || !validActivityBoxID(v.TargetIncarnation) || v.Original != "" && !validHexID(v.Original) || v.LastVerifiedOriginal != "" && !validHexID(v.LastVerifiedOriginal) {
 			e = ErrDiagnosticInvalid
+			break
+		}
+		if e = chargeMaintenanceRow(&remaining, v.Source, v.SourceIncarnation, v.Target, v.TargetIncarnation, v.State, v.Original, v.LastVerifiedOriginal); e != nil {
 			break
 		}
 		o.Peers = append(o.Peers, v)
@@ -261,7 +315,7 @@ func readMaintenanceLedgerForReview(ctx context.Context, tx *sql.Tx, project, ex
 	if e != nil {
 		return zero, e
 	}
-	rows, e = tx.QueryContext(ctx, `SELECT forward_id,box_uuid,incarnation,native_device,state,operation_id,protocol,host_bind,host_port,guest_port FROM forward_claims WHERE project=? ORDER BY forward_id LIMIT ?`, project, maintenanceRowLimit+1)
+	rows, e = tx.QueryContext(ctx, `SELECT forward_id,box_uuid,incarnation,native_device,state,operation_id,protocol,host_bind,host_port,guest_port FROM forward_claims WHERE project=? ORDER BY forward_id`, project)
 	if e != nil {
 		return zero, e
 	}
@@ -270,8 +324,11 @@ func readMaintenanceLedgerForReview(ctx context.Context, tx *sql.Tx, project, ex
 		if e = rows.Scan(&v.ID, &v.Box, &v.Incarnation, &v.Device, &v.State, &v.Original, &v.Protocol, &v.Bind, &v.HostPort, &v.GuestPort); e != nil {
 			break
 		}
-		if len(o.Forwards) == maintenanceRowLimit || !validHexID(v.ID) || !validActivityBoxID(v.Box) || !validActivityBoxID(v.Incarnation) || !auditName(v.Device) || v.Original != "" && !validHexID(v.Original) {
+		if !validHexID(v.ID) || !validActivityBoxID(v.Box) || !validActivityBoxID(v.Incarnation) || !auditName(v.Device) || v.Original != "" && !validHexID(v.Original) {
 			e = ErrDiagnosticInvalid
+			break
+		}
+		if e = chargeMaintenanceRow(&remaining, v.ID, v.Box, v.Incarnation, v.Device, v.State, v.Original, v.Protocol, v.Bind); e != nil {
 			break
 		}
 		o.Forwards = append(o.Forwards, v)
@@ -292,7 +349,7 @@ func readMaintenanceLedgerForReview(ctx context.Context, tx *sql.Tx, project, ex
 	return o, nil
 }
 
-// Bounded digest of exact identity and historical effect records. No raw
+// Time-bounded complete digest of exact identity and historical effect records. No raw
 // actor, credential, arbitrary intent, or log content is emitted.
 func maintenanceHistoryWitness(ctx context.Context, tx *sql.Tx, project string) (string, error) {
 	return maintenanceHistoryWitnessForReview(ctx, tx, project, "")
@@ -312,7 +369,8 @@ func maintenanceHistoryWitnessForReview(ctx context.Context, tx *sql.Tx, project
 	}
 	h := sha256.New()
 	h.Write([]byte("boxweave/maintenance-history/v7\n"))
-	count, total := 0, 0
+	historyCtx, cancel := context.WithTimeout(ctx, diagnosticHistoryBudget)
+	defer cancel()
 	for _, q := range queries {
 		h.Write([]byte(q + "\n"))
 		sqlText, args := q, []any{project}
@@ -326,7 +384,7 @@ func maintenanceHistoryWitnessForReview(ctx context.Context, tx *sql.Tx, project
 				args = append(args, exclusion)
 			}
 		}
-		rows, e := tx.QueryContext(ctx, sqlText, args...)
+		rows, e := tx.QueryContext(historyCtx, sqlText, args...)
 		if e != nil {
 			return "", e
 		}
@@ -349,12 +407,6 @@ func maintenanceHistoryWitnessForReview(ctx context.Context, tx *sql.Tx, project
 				e = err
 				break
 			}
-			count++
-			total += len(raw)
-			if count > 100000 || total > 64<<20 {
-				e = ErrDiagnosticBound
-				break
-			}
 			h.Write(raw)
 			h.Write([]byte{'\n'})
 		}
@@ -367,6 +419,9 @@ func maintenanceHistoryWitnessForReview(ctx context.Context, tx *sql.Tx, project
 		if e != nil {
 			return "", e
 		}
+	}
+	if e := historyCtx.Err(); e != nil {
+		return "", e
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }

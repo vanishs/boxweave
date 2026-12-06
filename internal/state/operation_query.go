@@ -47,7 +47,7 @@ type NextAction struct {
 func nextAction(status, action, id string) NextAction {
 	switch status {
 	case "ADMITTED", "DISPATCHING", "RUNNING", "VERIFYING", "OBSERVING":
-		return NextAction{Kind: "READ_OPERATION", Tool: "operation_get", OperationID: id}
+		return NextAction{Kind: "READ_OPERATION", Tool: "operation_get", OperationID: id, WaitMS: 1000}
 	case "UNKNOWN":
 		return NextAction{Kind: "HOST_LOCAL_REVIEW"}
 	case "SUCCEEDED":

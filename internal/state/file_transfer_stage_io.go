@@ -23,6 +23,13 @@ func validTransferPlan(total, chunk, attempts int64) bool {
 		(total == 0 || 1+(total-1)/chunk <= attempts)
 }
 
+// A failed attempt consumes a durable slot. Do not advertise or admit
+// another range if even the largest remaining chunks cannot finish.
+func remainingRangesFit(remaining, chunk, attempts int64) bool {
+	return remaining >= 0 && chunk > 0 && attempts >= 0 &&
+		(remaining == 0 || 1+(remaining-1)/chunk <= attempts)
+}
+
 func hashTransferBytes(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
 
 // A failed write/sync/readback cannot prove no effect. The caller keeps the
@@ -118,9 +125,11 @@ func verifyPrivateStage(ctx context.Context, root *os.Root, id string, identity 
 	if e != nil || st.Size() != size {
 		return fail(ErrState)
 	}
-	h := sha256.New()
-	n, e := io.CopyBuffer(h, io.LimitReader(f, size), make([]byte, 128<<10))
-	if e != nil || n != size || hex.EncodeToString(h.Sum(nil)) != hash {
+	digest, e := hashPrivateStage(ctx, f, size)
+	if e != nil {
+		return fail(e)
+	}
+	if digest != hash {
 		return fail(ErrState)
 	}
 	st, e = f.Stat()
@@ -134,4 +143,34 @@ func verifyPrivateStage(ctx context.Context, root *os.Root, id string, identity 
 		return fail(e)
 	}
 	return f, nil
+}
+
+// Hash only the exact declared prefix with bounded working memory. Check
+// the deadline between reads, without treating a cancelled hash as a
+// successful verification. A blocking kernel read is not interruptible
+// by this loop; no goroutine or descriptor is abandoned.
+func hashPrivateStage(ctx context.Context, src io.Reader, size int64) (string, error) {
+	if size < 0 {
+		return "", ErrInvalid
+	}
+	h := sha256.New()
+	buf := make([]byte, 128<<10)
+	for remaining := size; remaining > 0; {
+		if e := ctx.Err(); e != nil {
+			return "", e
+		}
+		n, e := io.ReadFull(src, buf[:min(int64(len(buf)), remaining)])
+		if e != nil {
+			if ctx.Err() != nil {
+				return "", ctx.Err()
+			}
+			return "", ErrState
+		}
+		_, _ = h.Write(buf[:n])
+		remaining -= int64(n)
+	}
+	if e := ctx.Err(); e != nil {
+		return "", e
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }

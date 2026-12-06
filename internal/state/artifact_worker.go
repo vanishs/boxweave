@@ -167,8 +167,30 @@ func (w Worker) executeArtifact(id, project, action string, in ArtifactIntent, d
 		return ErrState
 	}()
 	if e != nil {
-		_ = s.Unknown(context.Background(), id, "DISPATCHING", "ARTIFACT_EFFECT_UNVERIFIED")
+		_ = s.Unknown(context.Background(), id, "DISPATCHING", artifactFailureClass(ctx, e, false))
 	}
+}
+
+// An interruption is diagnostic evidence, not proof that the local/native
+// effect did not happen. Preserve the original UNKNOWN and its reservation.
+func artifactFailureClass(ctx context.Context, e error, export bool) string {
+	interrupted := ctx.Err() != nil || errors.Is(e, context.Canceled) || errors.Is(e, context.DeadlineExceeded)
+	if export {
+		if errors.Is(e, ErrStageSpaceLow) {
+			return "ARTIFACT_EXPORT_STAGE_SPACE_LOW_EFFECT_UNVERIFIED"
+		}
+		if errors.Is(e, ErrStageSpaceUnverified) {
+			return "ARTIFACT_EXPORT_STAGE_SPACE_UNVERIFIED"
+		}
+		if interrupted {
+			return "ARTIFACT_EXPORT_INTERRUPTED_EFFECT_UNVERIFIED"
+		}
+		return "ARTIFACT_EXPORT_EFFECT_UNVERIFIED"
+	}
+	if interrupted {
+		return "ARTIFACT_INTERRUPTED_EFFECT_UNVERIFIED"
+	}
+	return "ARTIFACT_EFFECT_UNVERIFIED"
 }
 func (s *Store) finishArtifact(ctx context.Context, id, action, evidence string) error {
 	tx, e := s.db.BeginTx(ctx, nil)

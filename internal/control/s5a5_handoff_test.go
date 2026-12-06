@@ -244,6 +244,11 @@ func TestS5A5BoxHandoffLostRecoveryAndArchive(t *testing.T) {
 	if obj(nav(s2, settled.Receipt.ID)["original_link"])["original_operation_id"] != exec.ID {
 		t.Fatal("settled reverse link")
 	}
+	// The operation succeeded as a durable effect, not as a guest command.
+	diagnosis := call(s2, "operation_get", map[string]any{"operation_id": exec.ID})
+	if diagnosis["operation_id"] != exec.ID || obj(diagnosis["operation"])["state"] != "SUCCEEDED" || obj(diagnosis["diagnostic"])["command_success"] != false || obj(diagnosis["diagnostic"])["guest_exit_code"] != float64(7) || obj(diagnosis["diagnostic"])["output_metadata"] != "RECORDED_NOT_LIVE_VERIFIED" {
+		t.Fatal("guest outcome conflated with durable receipt", diagnosis)
+	}
 	var got []byte
 	offset := 0
 	for i := 0; i < 20; i++ {

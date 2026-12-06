@@ -103,6 +103,15 @@ func scanPortableRoot(ctx context.Context, input io.ReadSeeker, output *tar.Writ
 	return scanPortableRootPass(ctx, input, output, expected, kind, &scan)
 }
 
+// tar.Reader can expose logical sparse lengths larger than the encoded
+// tar stream. Bound logical data independently of the raw expanded bytes.
+func addArchiveLogicalBytes(used, size int64) (int64, error) {
+	if used < 0 || used > backupExpandedLimit || size < 0 || size > backupExpandedLimit-used {
+		return 0, archiveFormatError("ARCHIVE_LOGICAL_SIZE")
+	}
+	return used + size, nil
+}
+
 func scanPortableRootPass(ctx context.Context, input io.ReadSeeker, output *tar.Writer, expected, kind string, prior *backupScan) (backupScan, error) {
 	var result backupScan
 	rootPrefix := backupRootPrefix
@@ -127,6 +136,7 @@ func scanPortableRootPass(ctx context.Context, input io.ReadSeeker, output *tar.
 	links := map[string]string{}
 	templates := map[string]byte{}
 	var indexSeen, configSeen, rootSeen bool
+	var logicalBytes int64
 	var indexArch, configArch, indexMap, configMap string
 	var rootUID, rootGID int
 	uids, gids := map[int]struct{}{}, map[int]struct{}{}
@@ -143,6 +153,10 @@ func scanPortableRootPass(ctx context.Context, input io.ReadSeeker, output *tar.
 		}
 		if entries >= backupEntryLimit || h.Size < 0 || h.Size > backupExpandedLimit {
 			return result, archiveFormatError("ARCHIVE_TAR_HEADER")
+		}
+		logicalBytes, e = addArchiveLogicalBytes(logicalBytes, h.Size)
+		if e != nil {
+			return result, e
 		}
 		n, e := backupCanonical(h.Name)
 		if e != nil {
@@ -298,13 +312,19 @@ func scanPortableRootPass(ctx context.Context, input io.ReadSeeker, output *tar.
 				return result, e
 			}
 			if h.Typeflag == tar.TypeReg {
-				if n, e := io.Copy(output, tr); e != nil || n != h.Size {
+				if n, e := io.Copy(output, backupContextReader{ctx, tr}); e != nil || n != h.Size {
+					if ctx.Err() != nil {
+						return result, ctx.Err()
+					}
 					return result, archiveFormatError("ARCHIVE_CONTENT")
 				}
 			}
 		}
 	}
 	for name := range templates {
+		if e = ctx.Err(); e != nil {
+			return result, e
+		}
 		for parent := path.Dir(name); parent != "."; parent = path.Dir(parent) {
 			if typ, ok := templates[parent]; ok && typ != tar.TypeDir {
 				return result, archiveFormatError("ARCHIVE_LAYOUT")
@@ -313,6 +333,9 @@ func scanPortableRootPass(ctx context.Context, input io.ReadSeeker, output *tar.
 	}
 	// A symlink or non-directory may never be the ancestor of another entry.
 	for name := range seen {
+		if e = ctx.Err(); e != nil {
+			return result, e
+		}
 		for parent := path.Dir(name); parent != "."; parent = path.Dir(parent) {
 			if typ, ok := seen[parent]; ok && typ != tar.TypeDir {
 				return result, archiveFormatError("ARCHIVE_LINK_GRAPH")
@@ -320,6 +343,9 @@ func scanPortableRootPass(ctx context.Context, input io.ReadSeeker, output *tar.
 		}
 	}
 	for _, target := range links {
+		if e = ctx.Err(); e != nil {
+			return result, e
+		}
 		if seen[target] != tar.TypeReg {
 			return result, archiveFormatError("ARCHIVE_LINK_GRAPH")
 		}
@@ -327,6 +353,9 @@ func scanPortableRootPass(ctx context.Context, input io.ReadSeeker, output *tar.
 	// Consume the gzip trailer and reject extra data beyond the tar terminator.
 	var tail [32768]byte
 	for {
+		if e = ctx.Err(); e != nil {
+			return result, e
+		}
 		n, e := limited.Read(tail[:])
 		for _, b := range tail[:n] {
 			if b != 0 {
@@ -380,11 +409,21 @@ func writePortableRootImage(ctx context.Context, input io.ReadSeeker, out io.Wri
 }
 
 func writePortableRootImageFromScan(ctx context.Context, input io.ReadSeeker, out io.Writer, scan backupScan, publicationID, kind string) error {
+	// The projected private image has a new fingerprint. Faster gzip changes
+	// only its encoding, not root validation, mapping or source provenance.
+	// P5 measured the tradeoff with the same content and both full passes.
+	return writePortableRootImageLevel(ctx, input, out, scan, publicationID, kind, gzip.BestSpeed)
+}
+
+func writePortableRootImageLevel(ctx context.Context, input io.ReadSeeker, out io.Writer, scan backupScan, publicationID, kind string, level int) error {
 	arch := scan.architecture
 	if !allowedBackupArchitecture(arch) || !publicationIDPattern.MatchString(publicationID) {
 		return ErrNativeUnsupported
 	}
-	z := gzip.NewWriter(out)
+	z, e := gzip.NewWriterLevel(out, level)
+	if e != nil {
+		return e
+	}
 	tw := tar.NewWriter(z)
 	meta, e := json.Marshal(map[string]any{"architecture": arch, "creation_date": time.Now().Unix(), "properties": map[string]string{imagePublicationKey: publicationID, "description": "BoxWeave root-only artifact import"}})
 	if e != nil {

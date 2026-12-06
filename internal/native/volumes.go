@@ -12,6 +12,7 @@ import (
 	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/lxc/incus/v7/shared/units"
+	"github.com/vanishs/boxweave/internal/resourcepolicy"
 )
 
 const managedVolumeKey = "user.boxweave.volume"
@@ -162,7 +163,8 @@ func volumeAttachmentMatches(c incus.InstanceServer, project string, v *api.Stor
 
 func volumeSizeMatches(value string, gib int64) bool {
 	bytes, err := units.ParseByteSizeString(value)
-	return err == nil && gib > 0 && bytes == gib*1024*1024*1024
+	expected, ok := resourcepolicy.BytesForGiB(gib)
+	return err == nil && ok && bytes == expected
 }
 
 func (r Reader) ObserveVolume(ctx context.Context, identity VolumeIdentity, expected *VolumeAttachment, usage bool) (VolumeObservation, error) {
@@ -230,7 +232,7 @@ func (r Reader) CreateVolumeWithDescription(ctx context.Context, identity Volume
 		}
 		desc = *description
 	}
-	if !validVolumeIdentity(identity) || identity.CreatedAt != "" || size < 1 || size > 2048 {
+	if !validVolumeIdentity(identity) || identity.CreatedAt != "" || !resourcepolicy.ValidVolume(size) {
 		return ErrNativeUnsupported
 	}
 	c, err := r.confined(ctx)
@@ -409,7 +411,7 @@ func (r Reader) VerifyNewVolumeWithDescription(ctx context.Context, target Volum
 }
 
 func (r Reader) ResizeVolume(ctx context.Context, identity VolumeIdentity, size int64) error {
-	if size < 1 || size > 2048 {
+	if !resourcepolicy.ValidVolume(size) {
 		return ErrNativeUnsupported
 	}
 	c, err := r.confined(ctx)
@@ -424,8 +426,8 @@ func (r Reader) ResizeVolume(ctx context.Context, identity VolumeIdentity, size 
 		return err
 	}
 	old, err := units.ParseByteSizeString(v.Config["size"])
-	if err != nil || old <= 0 || size*1024*1024*1024 <= old {
-		return ErrNativeUnsupported
+	if err != nil || !resourcepolicy.Grows(old, size) {
+		return ErrVolumeGrowthRequired
 	}
 	put := v.Writable()
 	put.Config["size"] = fmt.Sprintf("%dGiB", size)

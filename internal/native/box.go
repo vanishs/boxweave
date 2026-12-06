@@ -16,6 +16,7 @@ import (
 	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/lxc/incus/v7/shared/units"
+	"github.com/vanishs/boxweave/internal/resourcepolicy"
 )
 
 var (
@@ -142,7 +143,7 @@ func (r Reader) confinedExactBox(ctx context.Context, name, uuid string) (incus.
 }
 
 func validSize(cpu int, memory, disk int64) bool {
-	return cpu >= 1 && cpu <= 64 && memory >= 128 && memory <= 262144 && disk >= 2 && disk <= 2048
+	return resourcepolicy.ValidBox(cpu, memory, disk)
 }
 
 func nicPrivate(devices api.DevicesMap) bool {
@@ -647,13 +648,13 @@ func (r Reader) UpdateBox(ctx context.Context, name, uuid string, changes Instan
 	}
 	w.Config = config
 	if changes.CPU != nil {
-		if *changes.CPU < 1 || *changes.CPU > 64 {
+		if !resourcepolicy.ValidCPU(*changes.CPU) {
 			return "", ErrNativeUnsupported
 		}
 		config["limits.cpu"] = strconv.Itoa(*changes.CPU)
 	}
 	if changes.MemoryMiB != nil {
-		if *changes.MemoryMiB < 128 || *changes.MemoryMiB > 262144 {
+		if !resourcepolicy.ValidMemory(*changes.MemoryMiB) {
 			return "", ErrNativeUnsupported
 		}
 		config["limits.memory"] = fmt.Sprintf("%dMiB", *changes.MemoryMiB)
@@ -690,7 +691,7 @@ func (r Reader) UpdateBox(ctx context.Context, name, uuid string, changes Instan
 		w.Devices = updated
 	}
 	if changes.DiskGiB != nil {
-		if *changes.DiskGiB < 2 || *changes.DiskGiB > 2048 {
+		if !resourcepolicy.ValidRoot(*changes.DiskGiB) {
 			return "", ErrNativeUnsupported
 		}
 		old := int64(-1)
@@ -701,14 +702,14 @@ func (r Reader) UpdateBox(ctx context.Context, name, uuid string, changes Instan
 				if d["size"] != "" {
 					old, err = units.ParseByteSizeString(d["size"])
 					if err != nil {
-						return "", ErrNativeUnsupported
+						return "", ErrRootDiskGrowthRequired
 					}
 				}
 				break
 			}
 		}
-		if key == "" || old <= 0 || *changes.DiskGiB <= old/(1024*1024*1024) {
-			return "", ErrNativeUnsupported
+		if key == "" || !resourcepolicy.Grows(old, *changes.DiskGiB) {
+			return "", ErrRootDiskGrowthRequired
 		}
 		devices := api.DevicesMap{}
 		for k, d := range w.Devices {

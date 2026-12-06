@@ -53,6 +53,7 @@ type cancelOperationInput struct {
 }
 
 type cancelOperationResult struct {
+	OperationID       string        `json:"operation_id"`
 	TrackingID        string        `json:"tracking_id"`
 	TargetOperationID string        `json:"target_operation_id"`
 	CancelOperation   state.Receipt `json:"cancel_operation"`
@@ -119,7 +120,7 @@ func (s *Service) registerOperationOutputCancel(server *mcp.Server) {
 
 	addStrictTool(server, &mcp.Tool{
 		Name:        "operation_cancel",
-		Description: "Journal a separate cancellation request for a proven queued-undispatched owned Operation. Detached running Exec/native operations are not cancelable with the proved SDK path.",
+		Description: "Journal a separate cancellation request for a proven queued-undispatched owned Operation. Returns operation_id for the separate cancellation attempt, never the target. Detached running Exec/native operations are not cancelable with the proved SDK path.",
 		Annotations: mutationAnnotations(true),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in cancelOperationInput) (*mcp.CallToolResult, cancelOperationResult, error) {
 		principal, err := s.requestPrincipal(req)
@@ -161,7 +162,7 @@ func (s *Service) registerOperationOutputCancel(server *mcp.Server) {
 		}
 		r, err = s.submitNative(r, effect, verify)
 		return &mcp.CallToolResult{}, cancelOperationResult{
-			TrackingID: r.TrackingID, TargetOperationID: target.ID, CancelOperation: r}, err
+			OperationID: r.ID, TrackingID: r.TrackingID, TargetOperationID: target.ID, CancelOperation: withResourceIDs(r)}, err
 	})
 }
 

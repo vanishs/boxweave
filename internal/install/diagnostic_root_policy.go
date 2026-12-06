@@ -75,7 +75,7 @@ func observeScopedDiagnosticRootPolicy(ctx context.Context, project string, out 
 	if e != nil || r.Project != project {
 		return out
 	}
-	current, last, e := scopedPeerBootCurrent(nativePeerFreshJournalDir, 0, r, initial, "")
+	current, last, e := scopedPeerBootCurrentContext(ctx, nativePeerFreshJournalDir, 0, r, initial, "")
 	if e != nil || ctx.Err() != nil {
 		out.State = "JOURNAL_INCOMPLETE_OR_UNVERIFIED"
 		return out
@@ -91,7 +91,7 @@ func observeScopedDiagnosticRootPolicy(ctx context.Context, project string, out 
 	out.GrantHistoryLevel = networklimits.CapacityLevel(networklimits.ScopedPeerHistoryLimit/2, remaining)
 	out.Kernel = "UNVERIFIED"
 	if NativePeerGuardKernelReadback(ctx, current) == nil {
-		again, latest, e := scopedPeerBootCurrent(nativePeerFreshJournalDir, 0, r, initial, "")
+		again, latest, e := scopedPeerBootCurrentContext(ctx, nativePeerFreshJournalDir, 0, r, initial, "")
 		if e == nil && again == current && latest.Sequence == seq && latest.FinalSHA256 == last.FinalSHA256 && ctx.Err() == nil {
 			out.Kernel = "OBSERVED"
 		}

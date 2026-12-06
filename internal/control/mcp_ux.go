@@ -2,8 +2,10 @@ package control
 
 import (
 	"encoding/base64"
+	"fmt"
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/vanishs/boxweave/internal/native"
+	"github.com/vanishs/boxweave/internal/resourcepolicy"
 	"github.com/vanishs/boxweave/internal/state"
 	"unicode/utf8"
 )
@@ -20,6 +22,28 @@ func configureUXSchema(name string, s *jsonschema.Schema) {
 		p.MaxLength = &hi
 	}
 	switch name {
+	case "box_create", "box_clone", "box_import", "box_update":
+		for _, v := range []struct {
+			field       string
+			lo, hi, def int64
+			unit        string
+		}{
+			{"cpu", resourcepolicy.MinCPU, resourcepolicy.MaxCPU, resourcepolicy.DefaultCPU, "CPU count"},
+			{"memory_mib", resourcepolicy.MinMemoryMiB, resourcepolicy.MaxMemoryMiB, resourcepolicy.DefaultMemoryMiB, "MiB"},
+			{"disk_gib", resourcepolicy.MinRootGiB, resourcepolicy.MaxRootGiB, resourcepolicy.DefaultRootGiB, "GiB"},
+		} {
+			if prop := s.Properties[v.field]; prop != nil {
+				prop.Description = fmt.Sprintf("%s: %d..%d.", v.unit, v.lo, v.hi)
+				if name == "box_update" {
+					prop.Description += " Omit to leave unchanged."
+					if v.field == "disk_gib" {
+						prop.Description += " Grow only."
+					}
+				} else {
+					prop.Description += fmt.Sprintf(" Omitted or 0 uses %d.", v.def)
+				}
+			}
+		}
 	case "box_exec":
 		one, n, max := 1, native.MaxExecArgs, native.MaxExecArgBytes
 		a := s.Properties["argv"]
@@ -77,7 +101,7 @@ func configureUXSchema(name string, s *jsonschema.Schema) {
 	case "volume_apply":
 		s.Properties["volume_id"].Description = "Required for every action except create; exact owned parent Volume ID."
 		s.Properties["name"].Description = "create/copy: name of new volume."
-		s.Properties["size_gib"].Description = "create: default 1; resize: required larger size in GiB."
+		s.Properties["size_gib"].Description = fmt.Sprintf("create: %d..%d GiB, omitted or 0 defaults to %d; resize: required larger size in the same range, grow only.", resourcepolicy.MinVolumeGiB, resourcepolicy.MaxVolumeGiB, resourcepolicy.DefaultVolumeGiB)
 		s.Properties["box_id"].Description = "attach/detach: exact target Box UUID."
 		s.Properties["path"].Description = "attach: absolute guest mount path."
 	case "box_snapshot_apply", "box_backup_apply":

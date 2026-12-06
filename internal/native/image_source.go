@@ -6,7 +6,6 @@ import (
 	"regexp"
 	"strings"
 
-	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/shared/api"
 )
 
@@ -43,25 +42,55 @@ func catalogImageSource(alias string) api.InstanceSource {
 	return api.InstanceSource{Type: "image", Protocol: "simplestreams", Server: defaultCatalogURL, Alias: alias}
 }
 
-func localImageSource(c incus.InstanceServer, name string) (api.InstanceSource, bool, error) {
+// Both catalog discovery and selection use the same identity eligibility.
+// An empty alias Type is allowed for older native responses; an explicit
+// non-container alias is not. The exact image must always be a container.
+func catalogAliasEligible(alias *api.ImageAliasesEntry) bool {
+	return alias != nil && validImageAlias(alias.Name) &&
+		(alias.Type == "" || alias.Type == "container") && imageFingerprintPattern.MatchString(alias.Target)
+}
+func catalogImageEligible(image *api.Image, fingerprint string) bool {
+	return image != nil && imageFingerprintPattern.MatchString(fingerprint) &&
+		image.Fingerprint == fingerprint && image.Type == "container" && image.Properties[imagePublicationKey] == ""
+}
+
+type localImageReader interface {
+	GetImageAlias(string) (*api.ImageAliasesEntry, string, error)
+	GetImage(string) (*api.Image, string, error)
+}
+
+// Use the exact returned image, not a second unrelated metadata read.
+// A missing alias is the only ordinary miss; invalid existing aliases must
+// not trigger fallback to an unrelated default or remote image.
+func readLocalCatalogImage(c localImageReader, name string) (*api.Image, bool, error) {
+	if !validImageAlias(name) {
+		return nil, false, ErrNativeUnsupported
+	}
 	alias, _, err := c.GetImageAlias(name)
 	if api.StatusErrorCheck(err, http.StatusNotFound) {
-		return api.InstanceSource{}, false, nil
+		return nil, false, nil
 	}
 	if err != nil {
-		return api.InstanceSource{}, false, fmt.Errorf("read local image alias: %v: %w", err, ErrNativeUnsupported)
+		return nil, false, fmt.Errorf("read local image alias: %v: %w", err, ErrNativeUnsupported)
 	}
-	if alias == nil || alias.Target == "" {
-		return api.InstanceSource{}, false, ErrNativeUnsupported
+	if !catalogAliasEligible(alias) || alias.Name != name {
+		return nil, false, ErrNativeUnsupported
 	}
 	image, _, err := c.GetImage(alias.Target)
-	if err != nil || image == nil || image.Type != "container" || image.Properties[imagePublicationKey] != "" {
-		return api.InstanceSource{}, false, ErrNativeUnsupported
+	if err != nil || !catalogImageEligible(image, alias.Target) {
+		return nil, false, ErrNativeUnsupported
+	}
+	return image, true, nil
+}
+func localImageSource(c localImageReader, name string) (api.InstanceSource, bool, error) {
+	image, found, err := readLocalCatalogImage(c, name)
+	if err != nil || !found {
+		return api.InstanceSource{}, found, err
 	}
 	return api.InstanceSource{Type: "image", Fingerprint: image.Fingerprint}, true, nil
 }
 
-func resolveInstanceImage(c incus.InstanceServer, choice string) (api.InstanceSource, error) {
+func resolveInstanceImage(c localImageReader, choice string) (api.InstanceSource, error) {
 	if !ValidImageChoice(choice) {
 		return api.InstanceSource{}, ErrNativeUnsupported
 	}

@@ -78,26 +78,23 @@ func readDiagnosticOriginalTxAuthority(ctx context.Context, tx *sql.Tx, project,
 	}
 	// Audit history and identity/claims are bound independently from the
 	// observed native proof; no user-supplied review or actor is trusted.
-	// Bind exact bounded event/audit content, not counts or raw output.
+	// Bind exact event/audit content, not counts or raw output. The
+	// work deadline bounds a review transaction, not the lifetime of its history.
+	historyCtx, cancel := context.WithTimeout(ctx, diagnosticHistoryBudget)
+	defer cancel()
 	history := sha256.New()
 	for _, query := range []string{
-		"SELECT seq,at,state,safe_detail,'' FROM operation_events WHERE operation_id=? ORDER BY seq LIMIT 1025",
-		"SELECT seq,at,decision,evidence_digest,reviewer FROM recovery_audit WHERE operation_id=? ORDER BY seq LIMIT 1025",
+		"SELECT seq,at,state,safe_detail,'' FROM operation_events WHERE operation_id=? ORDER BY seq",
+		"SELECT seq,at,decision,evidence_digest,reviewer FROM recovery_audit WHERE operation_id=? ORDER BY seq",
 	} {
-		rows, e := tx.QueryContext(ctx, query, id)
+		rows, e := tx.QueryContext(historyCtx, query, id)
 		if e != nil {
 			return out, e
 		}
-		count := 0
 		for rows.Next() {
 			var seq, at int64
 			var a, b, c string
 			if e = rows.Scan(&seq, &at, &a, &b, &c); e != nil {
-				break
-			}
-			count++
-			if count > 1024 {
-				e = ErrResourceLocked
 				break
 			}
 			raw, _ := json.Marshal([]any{seq, at, a, b, c})
@@ -114,6 +111,9 @@ func readDiagnosticOriginalTxAuthority(ctx context.Context, tx *sql.Tx, project,
 			return out, e
 		}
 		history.Write([]byte{0})
+	}
+	if e = historyCtx.Err(); e != nil {
+		return out, e
 	}
 	b, e := json.Marshal(struct {
 		Target           RecoveryTarget

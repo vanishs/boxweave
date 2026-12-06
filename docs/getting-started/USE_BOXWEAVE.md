@@ -24,6 +24,20 @@ For subsequent work, tell the agent to reuse that exact workspace rather than cr
 
 If this is your first deployment, use a small disposable workspace before attaching valuable data or exposing services. See [installation verification](MANUAL_INSTALL.md#4-verify-installation) and [connection verification](CONNECT_MCP.md#verify-the-connection).
 
+### Choose an image
+
+An empty `image_list(mode=catalog)` is normal on an otherwise ready controller. It lists operator-provided local aliases, not the remote image server or every cached image. The empty result may omit the catalog field. It does not download images, adopt cache entries or assign ownership. Check `host_status.native.default_image_local_ready` and readiness separately: false means the default source is selected on demand, not that the native cache is empty or Box creation must fail.
+
+| Intent | Selection |
+| --- | --- |
+| Recommended Linux workspace | Omit image and image_id on Box Create. Existing local aliases boxweave-default then boxweave-ubuntu-24.04 take precedence; otherwise Incus may reuse or obtain the trusted images:ubuntu/24.04 source. |
+| Explicit local operator choice | Use image=local:<alias> or the bare catalog alias from image_list. A missing explicit alias is refused, not silently replaced by a remote source. |
+| Explicit trusted remote choice | Use image=images:ubuntu/24.04 or another supported container alias on the fixed trusted catalog. An admitted Create may need host-side download access; the guest internet flag is a separate network policy. |
+| Reuse a prepared private image | Use image_list(mode=owned), then the verified image_id. Controller-local owned aliases are for detail lookup, not native catalog aliases. |
+| Preserve an operator catalog source independently | Read its exact alias and full fingerprint, then image_apply(action=promote, catalog_alias, source_fingerprint, idempotency_key); verify the original and use its owned image_id. Expired or changed pins are refused; no adoption of the cached source. |
+
+If you need an explicit local catalog alias, ask the authorized Incus operator to inspect the **exact controller Project**, confirm its intended container fingerprint and configure the alias using the native operator interface. This is not a BoxWeave MCP mutation. Do not ask an ordinary Agent to enumerate foreign caches, modify shared aliases or grant itself broader native access. A failed or stale alias should be reviewed before retrying with a new selection; retain original receipts. See [image contracts](../design/MCP_TOOL_CONTRACTS.md).
+
 ## Work with Boxes
 
 | Goal | Useful tools |
@@ -47,13 +61,17 @@ Use guest Git and Exec for ordinary code edits. Keep the reusable idempotency ke
 
 > In my development Box, build the project and run the tests. If the build takes time, track the original operation, obtain its real exit code and output, and report any remaining work. Do not start a second build just because a client response was interrupted.
 
-Use the original Operation receipt for asynchronous work. Set a suitable timeout and output limit for the guest command, check the actual result and collect additional supported output pages if needed. The controller is not a general process supervisor. If a service should continue running after the initial command exits, use the guest's normal service manager or another appropriate application mechanism, and verify it is listening and healthy. A process started in a transient shell is not automatically a durable service.
+Use the original Operation receipt for asynchronous work. On a pending result, follow its read-only next_action (for example operation_get with the returned operation_id and bounded wait_ms). A read wait expiring is not a guest timeout. For a completed Exec, diagnostic.command_success reports the observed exit outcome when available; SUCCEEDED alone does not mean the guest program exited zero. Read the original's output pages, not output from the cancel/recovery attempt. A cancel or reviewed recovery has its own attempt operation_id and does not replace the target original. Set a suitable timeout and output limit for the guest command, check the actual result and collect additional supported output pages if needed. The controller is not a general process supervisor. If a service should continue running after the initial command exits, use the guest's normal service manager or another appropriate application mechanism, and verify it is listening and healthy. A process started in a transient shell is not automatically a durable service.
 
 ### Reuse an environment or preserve data
 
 > Stop my development Box and clone it into a new test Box. Keep the original. Create an independent volume for the test data and attach it to the new Box.
 
 A clone has a fresh Box identity and network policy. Root snapshots and backups are not automatic copies of independent volumes. For root restore/rebuild, stop and inspect the target, review data replacement and follow the installed contract. For portable data, export a supported backup or image to a sealed Artifact, then import into a new Box where supported. See [tool contracts](../design/MCP_TOOL_CONTRACTS.md) for exact restrictions, attachment and staging rules.
+
+### Size a workspace
+
+Choose CPU count (1–64), memory_mib (128–262144 MiB) and disk_gib (2–2048 GiB). Defaults for a new Box are 1 CPU, 1024 MiB and 10 GiB. Independent Volumes accept 1–2048 GiB and default to 1 GiB. These are product input bounds, not a promise that your controller or native storage can provide the maximum. CPU count is not an exclusive physical-core reservation; Project aggregate quotas and backend support still apply. Inspect host_status for scoped capacity and storage witness, and box_get or volume_list for configured dimensions and observed usage. On resize, keep omitted fields unchanged; root disks and detached Volumes can only grow. If an original fails with a growth refusal, inspect its exact receipt and the current size before choosing a genuinely larger target. No automatic shrinking or cleanup. For aggregate Project quota changes, consult the authorized native operator; do not change controller/host settings merely because an input fits the public range.
 
 ### Choose the right storage primitive
 
@@ -71,6 +89,10 @@ Do not treat a snapshot as a complete disaster-recovery strategy. Quiesce applic
 ### Inspect files and move data
 
 Use file list/stat/tree and bounded filename, text or regex search; inspect completeness before assuming a file is absent. Read bytes, text, lines, head, tail or digest, including ordered batch reads. Use explicit coverage and partial reasons. Read, create, staged file transfer and Artifact reads have different limits; consult the [current contracts](../design/MCP_TOOL_CONTRACTS.md) and installed schemas.
+
+For a regular file within the existing transfer limit, prefer native same-controller copy or file Artifact operations over relaying base64 through your MCP client. For staged uploads, honor the negotiated next_range, digest and remaining attempt budget; if the remaining slots cannot complete the upload, inspect the original and safely abort rather than retry futile chunks. For data pages, next_offset is provided only when another starting offset is admissible; offset_limit does not mean EOF. A partial prefix digest or a single log page SHA-256 is not a complete file/log digest. Live observations may change between requests.
+
+Inspect host_status.stage_capacity_status and stage_capacity before large staging work. UNVERIFIED means the ledger observation failed, not zero reserved space. The Artifact reservation is Project-scoped; unreleased file-transfer stages have controller-wide accounting. Filesystem available-byte observations can refer to the same backing filesystem: never add them or treat them as allocated capacity. A stage capacity refusal may require storage review or exact eligible cleanup, not waiting for a resource lock. UNKNOWN reservations remain protected. See the installed contract for current file/archive bounds.
 
 Exclusive create, mkdir and ordered batch_create are supported; partial effects are recorded and not rolled back. Conditional replace/delete is unsupported, and literal preview is read-only. Use guest Git or Exec for normal edits. Stopped ordinary rootfs access depends on matching ready storage and actual confined native file admission; do not assume every backend or lifecycle state supports every file operation.
 

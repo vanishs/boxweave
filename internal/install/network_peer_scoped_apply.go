@@ -24,7 +24,7 @@ func nativeScopedPeerApply(ctx context.Context, db *state.Store, id string) (sta
 	if e = nativePeerFreshQuarantineReceipt(r); e != nil {
 		return zero, e
 	}
-	current, last, e := scopedPeerBootCurrent(nativePeerFreshJournalDir, 0, r, initial, "")
+	current, last, e := scopedPeerBootCurrentContext(ctx, nativePeerFreshJournalDir, 0, r, initial, "")
 	if e != nil {
 		return zero, e
 	}

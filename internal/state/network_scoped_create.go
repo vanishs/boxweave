@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/vanishs/boxweave/internal/peerscope"
+	"github.com/vanishs/boxweave/internal/resourcepolicy"
 )
 
 // V2 is explicitly distinct from the legacy directly-starting Create.
@@ -77,7 +78,7 @@ func readScopedCreateOriginalTxAuthority(ctx context.Context, tx *sql.Tx, id, pr
 	if err != nil || !bytes.Equal(canonical, raw) || intent.Schema != 2 || intent.Project != project || intent.Bridge != bridge ||
 		!auditName(intent.Name) || resource != "box:"+intent.Name || action != "box_create" || phase != expected ||
 		layer != project || uuid != "" || inc != "" || nativeID == "" || actor == "" || token == "" ||
-		intent.CPU < 1 || intent.CPU > 64 || intent.MemoryMiB < 128 || intent.MemoryMiB > 262144 || intent.DiskGiB < 2 || intent.DiskGiB > 2048 ||
+		!resourcepolicy.ValidBox(intent.CPU, intent.MemoryMiB, intent.DiskGiB) ||
 		intent.Description != nil && len(*intent.Description) > 512 || len(intent.Options) == 0 || len(intent.Options) > 4096 || intent.Options[0] != '{' {
 		return zero, ErrResourceLocked
 	}

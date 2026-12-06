@@ -38,8 +38,15 @@ func (p *imageParts) close() {
 }
 
 func acquireImageSlot(ctx context.Context) (func(), error) {
+	if e := ctx.Err(); e != nil {
+		return nil, e
+	}
 	select {
 	case promotionSlot <- struct{}{}:
+		if e := ctx.Err(); e != nil {
+			<-promotionSlot
+			return nil, e
+		}
 		return func() { <-promotionSlot }, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
@@ -63,6 +70,13 @@ func downloadImageParts(ctx context.Context, c incus.InstanceServer, fingerprint
 	}
 	p.root, err = anonymousImageFile()
 	if err != nil {
+		return nil, err
+	}
+	// Check actual anonymous stage inodes, not the selected Incus pool.
+	if err = imageStageSpace(p.meta, 0); err != nil {
+		return nil, err
+	}
+	if err = imageStageSpace(p.root, 0); err != nil {
 		return nil, err
 	}
 	var total int64
