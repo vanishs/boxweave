@@ -76,7 +76,84 @@ module BoxWeaveTargetGuard
            (!pull_request? || (item['baseRefName'] == 'v1' && item['isDraft'] == false))
       raise IssueAssessment::Skipped, 'live report no longer eligible'
     end
+    if pull_request?
+      head = item['headRefOid']
+      unless !item['closed'] && head.is_a?(String) && /\A[0-9a-f]{40}\z/.match?(head) &&
+             (!@boxweave_expected_pr_head || @boxweave_expected_pr_head == head)
+        raise IssueAssessment::Skipped, 'PR head/state changed or unavailable'
+      end
+      @boxweave_expected_pr_head = head
+    end
     result
+  end
+
+  def load_prepared_report
+    prepared = super
+    if pull_request? && prepared
+      @boxweave_expected_pr_head = prepared.first.fetch('headRefOid')
+    end
+    prepared
+  end
+
+  def evidence_tools
+    @evidence_tools ||= TriageTools.new(root: Dir.pwd, repository: @repository, config: @config,
+      token: @environment['GH_TOKEN'], number: @number, pull_request: (@number if pull_request?))
+  end
+
+  def verify_evidence(decision)
+    # A cached diff record is not a fresh observation. Pin the target head
+    # before and after the upstream evidence digest verification.
+    if pull_request?
+      fetch_report
+      @evidence_tools = nil
+    end
+    super
+    fetch_report if pull_request?
+  end
+
+  def evidence_link(reference)
+    if reference.start_with?('diff:')
+      record = @tool_ledger.fetch('evidence').fetch(reference)
+      raise ArgumentError, 'diff evidence outside current PR' unless pull_request? && record['kind'] == 'diff'
+
+      return "[PR diff](https://github.com/#{@repository}/pull/#{@number}/files)"
+    end
+    super
+  end
+
+  def check_rollup(item)
+    return super unless pull_request?
+
+    query = 'query($id: ID!) { node(id: $id) { ... on PullRequest { commits(last: 1) { nodes { commit { oid statusCheckRollup { state contexts(first: 100) { pageInfo { hasNextPage } nodes { ... on CheckRun { name conclusion status } ... on StatusContext { context state } } } } } } } } } }'
+    commit = github('graphql', query: query, variables: { id: item.fetch('id') })
+      &.dig('data', 'node', 'commits', 'nodes', 0, 'commit')
+    return { 'state' => 'UNKNOWN' } unless commit && commit['oid'] == item['headRefOid']
+
+    rollup = commit['statusCheckRollup']
+    return nil if rollup.nil?
+    return { 'state' => 'UNKNOWN' } unless rollup.dig('contexts', 'pageInfo', 'hasNextPage') == false
+
+    rollup
+  rescue RuntimeError, KeyError
+    { 'state' => 'UNKNOWN' }
+  end
+
+  def check_facts(item)
+    return super unless pull_request?
+
+    rollup = check_rollup(item)
+    return { 'checks_state' => 'UNKNOWN' } if rollup && !rollup.key?('contexts')
+    return { 'checks_state' => 'NO_CHECKS_REPORTED' } if rollup.nil?
+
+    checks = rollup.dig('contexts', 'nodes').to_a.reject { |check| BoardRules::OWN_CHECKS.include?(check['name']) }
+    failing = checks.filter_map do |check|
+      check['name'] || check['context'] if BoardRules::FAILED.include?(check['conclusion'] || check['state'])
+    end
+    pending = checks.filter_map do |check|
+      check['name'] || check['context'] if %w[QUEUED IN_PROGRESS PENDING EXPECTED WAITING REQUESTED].include?(check['status'] || check['state'])
+    end
+    { 'checks_state' => rollup.fetch('state', 'UNKNOWN'), 'failing_checks' => failing.uniq.first(10),
+      'pending_checks' => pending.uniq.first(10), 'no_checks_ran' => checks.empty? }
   end
 
   def replies_since_maintainer(item)

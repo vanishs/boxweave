@@ -42,10 +42,13 @@ module BoxWeavePublication
   def assert_target!(item, kind, number, allow_closed: false)
     author = item['author'] || {}
     login = author['login']
-    unless %w[issue discussion].include?(kind) && item['number'] == number && item['id'].is_a?(String) &&
+    unless %w[issue discussion pull_request].include?(kind) && item['number'] == number && item['id'].is_a?(String) &&
            !item['id'].empty? && author['__typename'] == 'User' && login.is_a?(String) &&
            !login.empty? && login.downcase != 'vanishs' && !login.downcase.end_with?('[bot]') &&
-           (allow_closed || item['closed'] == false)
+           (allow_closed || item['closed'] == false) &&
+           (kind != 'pull_request' || (item['closed'] == false && item['isDraft'] == false &&
+            item['baseRefName'] == 'v1' && item['headRefOid'].is_a?(String) &&
+            /\A[0-9a-f]{40}\z/.match?(item['headRefOid'])))
       raise Error, 'publication target is not eligible'
     end
   end
@@ -130,7 +133,11 @@ module BoxWeavePublication
     effects = plan.fetch('effects')
     raise Error, 'invalid effect inventory' unless effects.is_a?(Array) && effects.length <= 8 &&
       effects.map { |effect| effect.fetch('id') }.uniq.length == effects.length
-    allowed = kind == 'issue' ? %w[addLabelsToLabelable removeLabelsFromLabelable addComment closeIssue] : %w[addDiscussionComment]
+    allowed = case kind
+              when 'issue' then %w[addLabelsToLabelable removeLabelsFromLabelable addComment closeIssue]
+              when 'pull_request' then %w[addLabelsToLabelable removeLabelsFromLabelable addComment]
+              else %w[addDiscussionComment]
+              end
     effects.each do |effect|
       operation = effect.fetch('operation')
       raise Error, 'unapproved publication operation' unless allowed.include?(operation)

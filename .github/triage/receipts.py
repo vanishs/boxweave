@@ -48,7 +48,7 @@ def trusted_run(run, run_id):
 
 def artifact_listing(name, fetch=api):
     # Exact name is generated exclusively from validated kind/number/digest.
-    if not re.fullmatch(r"ct-(?:attempt-v2-(?:issue|pull_request|discussion)-[1-9][0-9]*-[0-9a-f]{64}|plan-v1-(?:issue|discussion)-[1-9][0-9]*-[0-9a-f]{64}-[1-9][0-9]*|conversation-v1-(?:issue|pull_request|discussion)-[1-9][0-9]*-[0-9a-f]{64})", name):
+    if not re.fullmatch(r"ct-(?:attempt-v2-(?:issue|pull_request|discussion)-[1-9][0-9]*-[0-9a-f]{64}|plan-v1-(?:issue|pull_request|discussion)-[1-9][0-9]*-[0-9a-f]{64}-[1-9][0-9]*|conversation-v1-(?:issue|pull_request|discussion)-[1-9][0-9]*-[0-9a-f]{64})", name):
         raise ValueError("invalid artifact name")
     result = fetch(f"repos/{REPOSITORY}/actions/artifacts?name={name}&per_page={MAX_ARTIFACTS}")
     artifacts = result["artifacts"]

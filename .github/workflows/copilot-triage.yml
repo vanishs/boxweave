@@ -54,6 +54,7 @@ jobs:
         run: |
           ruby -c .github/triage/apply_candidate.rb
           ruby -c .github/triage/apply_identity.rb
+          ruby -c .github/triage/apply_pr_fields.rb
           ruby -c .github/triage/run_preview.rb
           ruby .github/triage/test_preview.rb
       - name: Checkout pinned upstream for credential-free runtime regression
@@ -72,11 +73,13 @@ jobs:
             cd ct-runtime-test
             ruby ../.github/triage/apply_candidate.rb
             ruby ../.github/triage/apply_identity.rb
+            ruby ../.github/triage/apply_pr_fields.rb
             ruby -c lib/assessment.rb
             git diff --check
           )
           ruby .github/triage/test_runtime.rb ct-runtime-test/lib/assessment.rb
           ruby .github/triage/test_publication.rb ct-runtime-test/lib/assessment.rb
+          ruby .github/triage/test_pr_runtime.rb ct-runtime-test/lib/assessment.rb
 
   receipt-transport-test:
     # No Copilot token, no report writes and no trusted receipt creation.
@@ -171,6 +174,8 @@ jobs:
       (vars.BOXWEAVE_TRIAGE_PAUSED == '' || vars.BOXWEAVE_TRIAGE_PAUSED == 'false') &&
       !(vars.BOXWEAVE_TRIAGE_APPLY_ENABLED == 'true' &&
         (github.event_name == 'issues' || (github.event_name == 'issue_comment' && !github.event.issue.pull_request) ||
+         (vars.BOXWEAVE_TRIAGE_PRS_ENABLED == 'true' &&
+          (github.event_name == 'schedule' || (github.event_name == 'issue_comment' && github.event.issue.pull_request))) ||
          (vars.BOXWEAVE_TRIAGE_DISCUSSIONS_ENABLED == 'true' &&
           (github.event_name == 'discussion' || github.event_name == 'discussion_comment')))) &&
       ((github.event_name == 'schedule' && needs.discover-prs.result == 'success' &&
@@ -197,6 +202,8 @@ jobs:
       pull-requests: read
       discussions: read
       actions: read
+      checks: read
+      statuses: read
     with:
       mode: preview
       scheduled_number: ${{ matrix.scheduled_number }}

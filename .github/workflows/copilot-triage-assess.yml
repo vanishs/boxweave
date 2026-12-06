@@ -37,6 +37,7 @@ jobs:
           TRIAGE_MODE: ${{ inputs.mode }}
           BOXWEAVE_TRIAGE_APPLY_ENABLED: ${{ vars.BOXWEAVE_TRIAGE_APPLY_ENABLED }}
           BOXWEAVE_TRIAGE_DISCUSSIONS_ENABLED: ${{ vars.BOXWEAVE_TRIAGE_DISCUSSIONS_ENABLED }}
+          BOXWEAVE_TRIAGE_PRS_ENABLED: ${{ vars.BOXWEAVE_TRIAGE_PRS_ENABLED }}
         run: python3 subject/.github/triage/gate.py
       - name: Checkout immutable Copilot Triage runtime
         if: steps.gate.outputs.eligible == 'true'
@@ -58,6 +59,7 @@ jobs:
           test "$(git rev-parse HEAD)" = da40025ec5ef48aecd6080893734b526a24e8850
           ruby ../subject/.github/triage/apply_candidate.rb
           ruby ../subject/.github/triage/apply_identity.rb
+          ruby ../subject/.github/triage/apply_pr_fields.rb
           ruby -c lib/assessment.rb
           git diff --check
       - name: Prepare configured labels without AI
@@ -150,6 +152,7 @@ jobs:
           TRIAGE_OUTCOME_PATH: ${{ runner.temp }}/copilot-triage-receipt/outcome.json
           TRIAGE_MODE: ${{ steps.gate.outputs.mode }}
           BOXWEAVE_TRIAGE_APPLY_ENABLED: ${{ vars.BOXWEAVE_TRIAGE_APPLY_ENABLED }}
+          BOXWEAVE_TRIAGE_PRS_ENABLED: ${{ vars.BOXWEAVE_TRIAGE_PRS_ENABLED }}
           TRIAGE_CAPTURE_PLAN: 'true'
           TRIAGE_ATTEMPT_PATH: ${{ runner.temp }}/copilot-triage-receipt/attempt.json
           TRIAGE_PLAN_PATH: ${{ runner.temp }}/ct-local-plan.json
@@ -194,6 +197,7 @@ jobs:
           TRIAGE_MODE: ${{ steps.gate.outputs.mode }}
           BOXWEAVE_TRIAGE_APPLY_ENABLED: ${{ vars.BOXWEAVE_TRIAGE_APPLY_ENABLED }}
           BOXWEAVE_TRIAGE_DISCUSSIONS_ENABLED: ${{ vars.BOXWEAVE_TRIAGE_DISCUSSIONS_ENABLED }}
+          BOXWEAVE_TRIAGE_PRS_ENABLED: ${{ vars.BOXWEAVE_TRIAGE_PRS_ENABLED }}
           TRIAGE_KIND: ${{ steps.gate.outputs.kind }}
           TRIAGE_NUMBER: ${{ steps.gate.outputs.number }}
           TRIAGE_REVIEWS: 'off'

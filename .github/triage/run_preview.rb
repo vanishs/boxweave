@@ -81,7 +81,9 @@ def run_native_preview(engine_path, environment = ENV)
   abort 'invalid runtime mode' unless %w[preview apply].include?(mode)
   if mode == 'apply'
     abort 'publication not enabled' unless environment['BOXWEAVE_TRIAGE_APPLY_ENABLED'] == 'true' &&
-      %w[issue discussion].include?(environment['TRIAGE_KIND'])
+      %w[issue discussion pull_request].include?(environment['TRIAGE_KIND'])
+    abort 'PR publication not enabled' if environment['TRIAGE_KIND'] == 'pull_request' &&
+      environment['BOXWEAVE_TRIAGE_PRS_ENABLED'] != 'true'
   end
   require File.expand_path(engine_path)
   ConversationState.prepend(BoxWeaveConversation)

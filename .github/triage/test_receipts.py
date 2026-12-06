@@ -93,7 +93,7 @@ class ReceiptTest(unittest.TestCase):
         report.update({"mergeable": "CONFLICTING", "reviewDecision": "REVIEW_REQUIRED",
                        "reviewRequests": {"nodes": [{"requestedReviewer": {"login": "x"}}]}})
         self.assertEqual(first, fingerprint("pull_request", 42, data))
-        report["findings"] = {"nodes": [{"author": {"login": "coderabbitai[bot]"},
+        report["findings"] = {"nodes": [{"author": {"login": "coderabbitai[bot]", "__typename": "Bot"},
                                        "state": "CHANGES_REQUESTED", "body": "finding",
                                        "submittedAt": "2026-12-06T00:00:00Z",
                                        "commit": {"oid": "b" * 40}, "comments": {"nodes": []}}]}

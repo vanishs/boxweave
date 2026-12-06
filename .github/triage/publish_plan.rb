@@ -8,6 +8,7 @@ abort 'publication disabled' unless ENV['TRIAGE_MODE'] == 'apply' && ENV['BOXWEA
   ENV['GITHUB_RUN_ATTEMPT'] == '1' && ENV['COPILOT_GITHUB_TOKEN'].to_s.empty? &&
   ENV['TRIAGE_REVIEWS'] == 'off'
 abort 'discussion publication disabled' if ENV['TRIAGE_KIND'] == 'discussion' && ENV['BOXWEAVE_TRIAGE_DISCUSSIONS_ENABLED'] != 'true'
+abort 'PR publication disabled' if ENV['TRIAGE_KIND'] == 'pull_request' && ENV['BOXWEAVE_TRIAGE_PRS_ENABLED'] != 'true'
 
 class BoxWeavePublisher < IssueAssessment
   prepend BoxWeaveTargetGuard
@@ -18,6 +19,7 @@ class BoxWeavePublisher < IssueAssessment
     unless plan.fetch('effects').all? { |effect| (effect.fetch('names', []) - allowed).empty? }
       raise BoxWeavePublication::Error, 'publication label is no longer allowed'
     end
+    @boxweave_expected_pr_head = plan.fetch('item').fetch('headRefOid') if plan['kind'] == 'pull_request'
     @tool_ledger = plan.fetch('ledger')
     @runner = BoxWeavePublication::Runner.new(plan, read: -> { read_report.first },
       send: ->(operation, input) { mutate(operation, **input.transform_keys(&:to_sym)) },

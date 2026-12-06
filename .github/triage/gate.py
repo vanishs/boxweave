@@ -67,16 +67,18 @@ def eligible_pull_request(item, number):
 
 def decide(event_name, event, actor, ref, attempt, lookup=lookup_author,
            lookup_pr=lookup_pull_request, pause="", scheduled_number=0, mode="preview",
-           apply_enabled=False, discussions_enabled=False):
+           apply_enabled=False, discussions_enabled=False, prs_enabled=False):
     if not trusted_context(event, ref, attempt):
         return None, "outside trusted repository/ref or repeated run"
     if paused(pause):
         return None, "maintenance paused"
     if mode not in {"preview", "apply"} or (mode == "apply" and not apply_enabled):
         return None, "publication not enabled"
-    if mode == "apply" and event_name not in {"issues", "issue_comment", "discussion", "discussion_comment"}:
+    if mode == "apply" and event_name not in {"schedule", "issues", "issue_comment", "discussion", "discussion_comment"}:
         return None, "publication restricted to eligible community events"
     if event_name == "schedule":
+        if mode == "apply" and not prs_enabled:
+            return None, "PR publication not enabled"
         # Matrix targets originate only from the trusted inventory job.
         # Always resolve current PR identity/scope again; never trust the list.
         if type(scheduled_number) is not int or not 0 < scheduled_number <= 2147483647:
@@ -130,14 +132,14 @@ def decide(event_name, event, actor, ref, attempt, lookup=lookup_author,
         return None, "unsupported event"
     if not item or not allowed_author(item.get("user")):
         return None, "excluded or unavailable original author"
-    if mode == "apply" and (kind == "pull_request" or (kind == "discussion" and not discussions_enabled)):
+    if mode == "apply" and ((kind == "pull_request" and not prs_enabled) or (kind == "discussion" and not discussions_enabled)):
         return None, "publication not enabled for this report type"
     number = item.get("number")
     if type(number) is not int or not 0 < number <= 2147483647:
         return None, "invalid target number"
     if kind == "pull_request" and not eligible_pull_request(lookup_pr(number), number):
         return None, "excluded, unavailable, or ineligible pull request"
-    if mode == "apply" and not allowed_author(lookup(kind, number)):
+    if mode == "apply" and kind != "pull_request" and not allowed_author(lookup(kind, number)):
         return None, "excluded or unavailable live original author"
     return (kind, number), "eligible automatic target"
 
@@ -172,7 +174,8 @@ def main():
                                 pause=os.environ.get("BOXWEAVE_TRIAGE_PAUSED", ""),
                                 scheduled_number=int(os.environ.get("TRIAGE_SCHEDULED_NUMBER", "0")),
                                 mode=mode, apply_enabled=os.environ.get("BOXWEAVE_TRIAGE_APPLY_ENABLED") == "true",
-                                discussions_enabled=os.environ.get("BOXWEAVE_TRIAGE_DISCUSSIONS_ENABLED") == "true")
+                                discussions_enabled=os.environ.get("BOXWEAVE_TRIAGE_DISCUSSIONS_ENABLED") == "true",
+                                prs_enabled=os.environ.get("BOXWEAVE_TRIAGE_PRS_ENABLED") == "true")
         context = ingress_context(os.environ["GITHUB_EVENT_NAME"], event, os.environ["GITHUB_ACTOR"]) if target else None
     except (KeyError, TypeError, ValueError, AttributeError, OSError, subprocess.SubprocessError):
         print("TRIAGE_GATE=ERROR (unable to establish eligibility)", file=sys.stderr)

@@ -82,7 +82,7 @@ def main():
         for number in numbers:
             summary.write(f"- #{number}\n")
         summary.write("\nDiscovery only in this job; scheduled candidates proceed to "
-                      "independent read-only assessment jobs.\n")
+                      "independent assessment jobs (preview or explicitly enabled PR publication).\n")
     return 0
 
 

@@ -1,6 +1,6 @@
 # Copilot Triage production stewardship integration
 
-Status: P0 development checkpoint passed; P1 shared publication candidate under validation; P2–P5 pending.
+Status: P0 development accepted; P1 exact-head gates passed with production evidence gaps; P2 candidate submitted for validation; P3–P5 pending.
 Source baseline: `84fa632b91f1fda6ae35f03de5ed816d3f4bce21` (v1 after #238).
 Review baseline: `42f118673a5e4b4a43ef5c6adb5939f7477919c8` (four P0 implementation changes).
 Runtime: pinned [Copilot Triage v0.20.1](https://github.com/crmne/copilot-triage/tree/da40025ec5ef48aecd6080893734b526a24e8850), native Auto CLI 1.0.115; retain the two accepted prompt fixes.
@@ -354,6 +354,50 @@ collection, simulated partial/ambiguous mutations, stale evidence,
 recovery and state schema/producer rules. Hosted acceptance and real
 external/lab write positive paths remain pending. No new live model use
 or fake contributor is needed for these deterministic tests. Keep draft.
+
+## P2 PR-specific implementation candidate
+
+P1 exact-head [CT gate 47634071814](https://github.com/vanishs/boxweave/actions/runs/47634071814)
+and [Quality Gate 47634071827](https://github.com/vanishs/boxweave/actions/runs/47634071827)
+both passed. This establishes development evidence, not a live external
+publication or trusted state restore. P2 builds on the same local plan and
+bounded receipt contracts; no live production activation.
+
+P2.1 uses daily trusted REST discovery and eligible PR comment events;
+manual dispatch remains read-only and fork PR workflow payloads cannot
+authorize assessment. The opt-in apply lane needs both
+BOXWEAVE_TRIAGE_APPLY_ENABLED=true and BOXWEAVE_TRIAGE_PRS_ENABLED=true.
+Live base repository, open/ready state and excluded author are checked
+again before preparation. The exact prepared head is carried into the
+inference and publisher readbacks; stale heads stop without publishing.
+Routine checks, labels and bot replies do not enter ordinary work identity.
+Current-head substantive reviews use typed actors; owner activity, unknown
+bots, stale/pending and quota-only review notices do not create a new
+attempt. New heads, eligible review changes and reopen IDs can. The
+schedule remains daily, not an instant push/review listener.
+
+P2.2 reuses CT diff, policy, dependency, overlap and conflict evidence.
+The pinned upstream evidence_tools omitted the PR number for diff
+revalidation, and evidence_link assumed a URL even for diff records.
+Pass the validated PR number and link diff citations to its files page;
+reset the evidence reader for each verification and check the PR head
+before/after. Checks now require the matching head and complete bounded
+contexts; pending, failed, absent, and unknown states are distinguished.
+No paid review request, contributor checkout, merge, approval or PR
+closure. Apply allows only configured existing labels and a scoped
+advisory comment through the same P1 publisher; it does not create a
+second publisher or bootstrap labels with PR-specific authority. Human
+merge remains required. The model CLI has no GitHub token; the scoped
+read-only tool server still uses the job GitHub token (not a separately
+minted read-only credential). No production permission changes performed.
+
+P2.3 extends shared Python and exact-pinned Ruby tests for fork metadata,
+gating, revision deduplication, stale evidence/heads, check state and
+operation restrictions. Real external/fork PR and live revised Auto
+evidence remain unavailable; no fabricated contributor or paid review.
+Cross-run read-only publication reconciliation is currently Issue-only;
+extend it to PR intent in the next hardening pass before signing off
+P2. Exact-head hosted gates pending.
 
 ## Historical evidence (chronological, not current instructions)
 

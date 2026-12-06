@@ -7,6 +7,7 @@ from gate import KINDS, EXCLUDED_USERS, allowed_author
 
 SCHEMA = 2
 REVIEW_BOTS = {"copilot-pull-request-reviewer", "coderabbitai"}
+REVIEW_UNAVAILABLE = re.compile(r"unable to review|quota limit|reached (?:their|your) (?:monthly )?quota|review limit reached|reviews paused", re.I)
 COMMANDS = {"/triage", "/triage reassess", "/triage mute", "/triage unmute"}
 MODES = {"preview", "apply"}
 PURPOSES = {"ordinary", "reassess", "release"}
@@ -73,22 +74,33 @@ def current_reviews(report):
     for review in nodes:
         if not isinstance(review, dict):
             raise ValueError("invalid PR review")
-        login = (review.get("author") or {}).get("login")
+        author = review.get("author") or {}
+        login = author.get("login")
         if not isinstance(login, str) or not login:
             continue
         login = login.casefold()
         if login in EXCLUDED_USERS:
             continue
-        if login.endswith("[bot]") and login.removesuffix("[bot]") not in REVIEW_BOTS:
+        role = author.get("__typename")
+        known_bot = role == "Bot" and login.removesuffix("[bot]") in REVIEW_BOTS
+        if not (known_bot or (role == "User" and not login.endswith("[bot]"))):
             continue
-        if (review.get("commit") or {}).get("oid") != head or review.get("state") == "PENDING":
+        if (review.get("commit") or {}).get("oid") != head or review.get("state") not in {
+                "APPROVED", "CHANGES_REQUESTED", "COMMENTED", "DISMISSED"}:
+            continue
+        body = review.get("body") or ""
+        findings = (review.get("comments") or {}).get("nodes", [])
+        if not isinstance(body, str) or not isinstance(findings, list):
+            raise ValueError("invalid review content")
+        if known_bot and not findings and REVIEW_UNAVAILABLE.search(body):
+            continue
+        if review["state"] == "COMMENTED" and not body.strip() and not findings:
             continue
         submitted = review.get("submittedAt")
         if not isinstance(submitted, str) or not submitted:
             continue
         # Submitted review content and findings, not check/mergeability churn.
-        entry = [submitted, review.get("state"), review.get("body"),
-                 (review.get("comments") or {}).get("nodes", [])]
+        entry = [submitted, review.get("state"), body, findings]
         if login not in latest or submitted >= latest[login][0]:
             latest[login] = entry
     return latest

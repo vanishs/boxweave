@@ -60,7 +60,7 @@ class ConversationTest(unittest.TestCase):
         payload["issue"]["user"] = user("vanishs")
         self.assertIsNone(decide(*args, mode="apply", apply_enabled=True)[0])
 
-    def test_discussion_separate_opt_in_and_pr_never_applies(self):
+    def test_discussion_and_pr_separate_opt_in(self):
         payload = event("created", discussion=item())
         args = ("discussion", payload, "contributor", "refs/heads/v1", "1")
         self.assertIsNone(decide(*args, mode="apply", apply_enabled=True)[0])
