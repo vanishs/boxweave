@@ -6,6 +6,8 @@ from .common import HarnessError, repo_path
 
 LINK = re.compile(r"\[[^\]]+\]\(([^)\s]+)\)")
 TOKEN = re.compile(r"[a-z0-9]+")
+
+
 def domain_rules(root):
     from .records import read_json
     data = read_json(repo_path(root, "dev/context_domains.json"))
@@ -42,22 +44,29 @@ def assets(root):
         items[asset_id] = {"id": asset_id, "summary": summary, "paths": paths, "status": state}
     if not items:
         raise HarnessError("No assets in dev/INDEX.md")
-    for skill in sorted((root / "dev/skills").glob("*/SKILL.md")):
-        if not skill.resolve().is_relative_to(root.resolve()):
-            raise HarnessError("Skill path leaves repository")
-        match = re.match(r"---\nname: ([a-z0-9-]+)\ndescription: ([^\n]+)\n---\n",
-                         skill.read_text(encoding="utf-8"))
-        if not match or match[1] != skill.parent.name:
-            raise HarnessError(f"Invalid skill header: {skill.parent.name}")
-        asset_id = "skill." + match[1]
-        path = skill.relative_to(root).as_posix()
-        if asset_id in items:
-            if path not in items[asset_id]["paths"]:
-                raise HarnessError(f"Skill index mismatch: {asset_id}")
-            items[asset_id]["description"] = match[2]
-        else:
-            items[asset_id] = {"id": asset_id, "summary": match[2], "paths": [path],
-                               "status": "Candidate", "description": match[2]}
+    canonical = {}
+    for directory in (".agents/skills", "dev/skills"):
+        for skill in sorted((root / directory).glob("*/SKILL.md")):
+            if not skill.resolve().is_relative_to(root.resolve()):
+                raise HarnessError("Skill path leaves repository")
+            match = re.match(r"---\nname: ([a-z0-9-]+)\ndescription: ([^\n]+)\n---\n",
+                             skill.read_text(encoding="utf-8"))
+            if not match or match[1] != skill.parent.name:
+                raise HarnessError(f"Invalid skill header: {skill.parent.name}")
+            asset_id = "skill." + match[1]
+            path = skill.relative_to(root).as_posix()
+            if directory == ".agents/skills":
+                canonical[asset_id] = path
+            if asset_id in items:
+                if path not in items[asset_id]["paths"]:
+                    raise HarnessError(f"Skill index mismatch: {asset_id}")
+            else:
+                items[asset_id] = {"id": asset_id, "summary": match[2], "paths": [path],
+                                   "status": "Candidate"}
+            if asset_id not in canonical or canonical[asset_id] == path:
+                items[asset_id]["description"] = match[2]
+            if asset_id in canonical:
+                items[asset_id]["canonical_path"] = canonical[asset_id]
     return list(items.values())
 
 
@@ -101,12 +110,13 @@ def run(args, root):
     for item in items:
         if item["status"].lower() in ("stale", "deprecated", "rejected"):
             continue
-        search = " ".join([item["id"], item["summary"], item.get("description", ""), *item["paths"]])
+        active_paths = [item["canonical_path"]] if "canonical_path" in item else item["paths"]
+        search = " ".join([item["id"], item["summary"], item.get("description", ""), *active_paths])
         score = len(words.intersection(TOKEN.findall(search.lower())))
         score += 10 * len(local.intersection(item["paths"]))
         score += 5 * len(related.intersection(item["paths"]))
         if score and item["id"] != "rules.entry":
-            ranked.append((score, item))
+            ranked.append((score, dict(item, paths=active_paths)))
     ranked.sort(key=lambda row: (-row[0], row[1]["id"]))
     return {
         "status": "OBSERVED", "required": ["AGENTS.md"],

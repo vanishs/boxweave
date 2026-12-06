@@ -1,6 +1,6 @@
 # Development asset index
 
-Machine-readable registry for optional `bwdev context` discovery. Select only relevant assets; do not follow all links or treat recommendations as instructions. Deprecated rows preserve stable IDs for historical records and are excluded from normal recommendations.
+Machine-readable registry for optional `bwdev context` discovery. Select only relevant assets; do not follow all links or treat recommendations as instructions. Deprecated rows preserve stable IDs for historical records and are excluded from normal recommendations. A migrated skill has one canonical body in `.agents/skills/`; its old `dev/skills/` path is retained for historical identity and explicit compatibility, not a second default skill. `context --all` preserves aliases; ordinary recommendations return the canonical path.
 
 ## Choose a task
 
@@ -29,7 +29,7 @@ The [task-based documentation map](../docs/INDEX.md#develop-and-verify) identifi
 | knowledge.maintenance | Installer/uninstaller, diagnostic | [install](../docs/getting-started/MANUAL_INSTALL.md), [Doctor/Recover](../docs/process/DOCTOR_RECOVER.md) | Existing |
 | skill.task-resume | Continue, handoff, dirty work, lost response | [task-resume](skills/task-resume/SKILL.md) | Initial |
 | skill.box-development | Provision/reuse, dependency or environment problem | [box-development](skills/box-development/SKILL.md) | Initial |
-| skill.verification | Testing, CI failure, native evidence | [verification](skills/verification/SKILL.md) | Initial |
+| skill.verification | Testing, CI failure, native evidence | [verification](../.agents/skills/verification/SKILL.md), [legacy identity](skills/verification/SKILL.md) | Initial |
 | skill.harness-improver | Historical Evolve Loop, deferred candidate and feedback reference | [improver](skills/harness-improver/SKILL.md) | Deprecated |
 | skill.continuous-learning | Failure, correction, stage end, reusable improvement | [continuous-learning](skills/continuous-learning/SKILL.md) | Deprecated |
 | module.install | Edit installer internals | [local guide](../internal/install/AGENTS.md) | Initial |
