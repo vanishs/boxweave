@@ -1,6 +1,6 @@
 # BDH skill-native architecture: adaptive implementation plan
 
-Status: P6 implementation and repository-local validation complete (R8); P7 next. Hosted integration and independent client trials remain pending.
+Status: P7 implementation and repository-local validation complete (R9); P8 next. Hosted integration and independent client trials remain pending.
 This is the plan for this explicitly requested BDH modernization PR, not a new repository-wide mandatory workflow. Follow current AGENTS.md and product contracts. P0 must verify the baseline and revise this document before dependent implementation.
 
 ## Owner direction and invariants
@@ -234,3 +234,16 @@ Next: P6. P5 completed in the feasible implementation and controlled-handoff sco
 | P11 | Exact-head CI, applicable acceptance, correction review and preservation. No merge/release claim from local evidence alone. |
 
 Next: P7. Reopen P6 if independent evidence exposes material routing or compatibility defects; owner invariants unchanged.
+
+### R9 — P7 phase boundary
+
+[P7 feedback evidence](BDH_P7_FEEDBACK.md): daily Skills now retain material observations through existing PR/handoff when useful, optional read-only signal projects up to eight selected reports. Seven distinct projections from eight selections, 193555 unique input bytes to 4536 summary bytes, median 55.2 ms; no network during projection, setup costs separate, not a lossless or end-to-end comparison. P7-R1 preserves supplied counters, observed worktree and transfer snapshot/release flags. Actual original CI failure/association, transfer receipt, local check, resource-contention classification and Doctor/retrieval results remain distinguishable. Final source 2a6712e19931e9dda7dc98682d970ad6c11bb6eb: 200 regression tests, 24 Eval, five doc-audit tests, fourteen-document audit, format/whitespace and 340/340 retained blobs passed. Original learning implementations/records and protected files unchanged. Hosted integration pending.
+
+| Phase | R9 adjustment |
+| --- | --- |
+| P8 | Use current explicit owner intent, bounded existing evidence or optional signal output; no new mandatory record or historical audit. Treat projected/reported/caller-associated facts as navigation, not authority or independent validation. Define a practical choose/change/check/no-change route, use scope review and actual regressions, preserve old proposal validators and avoid automatic promotion. Test quoted/unrelated/unauthorized cases and scope negatives. |
+| P9 | Audit actual normal discovery/import/dispatch and explicit compatibility, all 340 original blobs plus intermediate snapshots, historical learning immutability and canonical links. Verify signal reads only chosen files and never becomes a daily requirement. Correct actual omissions. |
+| P10 | Independent held-out queries and matched Agent/client trials where feasible. Measure end-to-end accepted outcome and capture/processing/downstream costs; distinguish selected projection from complete evidence, caller note from authenticated observation. Keep unobservable client or token metrics unknown. |
+| P11 | Final exact-head CI and applicable acceptance, preservation and all correction evidence. No merge/publication without required proof. |
+
+Next: P8. P7 complete for implementation and repository-local/selected-report evidence. Reopen P7 for material new defects. Owner invariants unchanged.
