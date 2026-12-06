@@ -53,6 +53,19 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(m["dependencies"]["go_toolchain"], "1.26.10")
         self.assertTrue(m["dependencies"]["incus_go_sdk"].startswith("v7."))
 
+    def test_release_packages_exact_unified_installer(self):
+        source = ROOT / "install.sh"
+        module.assemble(self.dir, "v1.0.0-rc.1", "a" * 40, source)
+        packaged = self.dir / "install.sh"
+        self.assertEqual(packaged.read_bytes(), source.read_bytes())
+        sums = dict((name, sha) for sha, name in
+                    (line.split("  ", 1) for line in (self.dir / "SHA256SUMS").read_text().splitlines()))
+        self.assertEqual(sums["install.sh"], hashlib.sha256(source.read_bytes()).hexdigest())
+        result = subprocess.run(["sh", str(packaged), "--help"], capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for option in ("--fresh", "--upgrade", "--upgrade-status", "--upgrade-resume", "--upgrade-review-sha256"):
+            self.assertIn(option, result.stdout)
+
     def test_current_release_wrapper_retires_legacy_dispatch(self):
         module.assemble(self.dir, "v1.0.0-rc.1", "a" * 40, self.installer)
         package = self.dir / "uninstall.sh"

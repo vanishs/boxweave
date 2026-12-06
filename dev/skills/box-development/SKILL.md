@@ -5,7 +5,7 @@ description: Develop or test inside an authorized Box; diagnose actual guest or 
 
 # Box development
 
-Reuse a suitable owned workspace, or use local Git, VM or CI when simpler. Follow [development autonomy](../../../AGENTS.md#development-autonomy): the containing Box can be the complete independent host for an inner controller. Use ordinary authorized local software and maintenance tools inside it, including supported lifecycle and test connections. Match actual prerequisites to the test, not a historical fixture.
+Reuse a suitable owned workspace, or use local Git, VM or CI when simpler. Follow [development autonomy](../../../AGENTS.md#development-autonomy): the containing Box can be the complete independent host for an inner controller. Use ordinary authorized local software and maintenance tools inside it, including supported lifecycle and test connections. Match actual prerequisites to the test, not a historical fixture. For releases with the unified installer, prefer the reviewed install.sh plan/interactive/apply path for forward upgrades; preserve original receipts and use the exact status/resume route in the [maintenance guide](../../../docs/getting-started/MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline).
 
 ## Bounded guest source transfer
 

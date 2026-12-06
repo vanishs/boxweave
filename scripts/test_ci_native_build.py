@@ -471,7 +471,30 @@ class OriginalBuild(unittest.TestCase):
         self.assertIn("for attempt in 1 2 3",n2)
         self.assertIn("sudo unshare --net",n2)
         self.assertIn("scoped upgrade unexpectedly accepted",n2)
-        self.assertIn("scoped wrapper upgrade unexpectedly accepted",n2)
+        # Both former legacy and explicit fresh-only routes must refuse on
+        # an installed controller; forward upgrades have a separate positive
+        # witness in the retirement lane.
+        for selector, message, refusal in (
+            ("--guided-fresh-plan", "scoped legacy wrapper unexpectedly accepted",
+             "legacy installation and upgrade unsupported"),
+            ("--fresh", "scoped fresh-only wrapper unexpectedly accepted existing install",
+             "existing installation; fresh-only request refused"),
+        ):
+            with self.subTest(selector=selector):
+                start = n2.index("if sudo sh install.sh --plan " + selector,
+                                 n2.index("scoped upgrade unexpectedly accepted"))
+                end = n2.index("  grep -Fq", start)
+                block = n2[start:n2.index("\n", end)]
+                self.assertIn(message, block)
+                self.assertIn("exit 1", block)
+                self.assertIn(refusal, block)
+        self.assertIn("INSTALL_SCOPED_WRAPPERS_REFUSE_LEGACY=PASS", n2)
+        self.assertIn("scripts/pr203_forward_upgrade.py", n2)
+        forward = (ROOT / "scripts/pr203_forward_upgrade.py").read_text()
+        for marker in ("UNIFIED_INSTALL_UPGRADE_PLAN_NEGATIVE=PASS",
+                       "UNIFIED_INSTALL_UPGRADE_ORIGINAL_RESUME=PASS",
+                       "UNIFIED_INSTALL_UPGRADE_EXACT_NOOP=PASS"):
+            self.assertIn(marker, forward)
 
 
 if __name__ == "__main__":

@@ -55,7 +55,7 @@ For the technical design, see [architecture](docs/design/ARCHITECTURE.md), [secu
 
 Use a compatible Linux host with systemd and initialized Incus (Ubuntu LTS is the initial tested baseline). Published amd64/arm64 binaries need no Go compiler; actual native eligibility depends on the host.
 
-1. **Install** — follow the [quick start](docs/getting-started/QUICK_START.md), including [host preparation](docs/getting-started/MANUAL_INSTALL.md#1-prepare-the-host) if starting from a fresh Linux host. Download the matching release and run its reviewed installer.
+1. **Install** — follow the [quick start](docs/getting-started/QUICK_START.md), including [host preparation](docs/getting-started/MANUAL_INSTALL.md#1-prepare-the-host) if starting from a fresh Linux host. Download the matching release and run its reviewed installer. Releases containing the unified installer use the same `install.sh` for [forward upgrades](docs/getting-started/MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline).
 2. **Connect** — follow the [MCP connection guide](docs/getting-started/CONNECT_MCP.md). Use local/private Bearer authentication, or remote HTTPS and embedded OAuth. It covers Cloudflare Quick Tunnel, named tunnels, alternatives and client configuration.
 3. **Create your first Box** — ask your connected agent:
 
