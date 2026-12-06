@@ -119,6 +119,36 @@ class NativeReviewTests(unittest.TestCase):
         self.assertEqual(f.api.calls,[])
         intent.validate_intent(f.row)
 
+    def test_reconstructed_report_requires_fresh_review_and_exact_digest(self):
+        f=self.f
+        self.env["BW_PUBLICATION_RESUME"]=f.row["intent_id"]
+        # The original claim, not a later convenient run, defines recovery.
+        original=f.row["candidate_build"]
+        self.report_patch.stop()
+        report=copy.deepcopy(f.report)
+        # Fixtures use a separate native run. Bind the synthetic lane receipts
+        # to the original build invocation for this reconstruction case.
+        for lane in report["native"]["lanes"]:
+            lane["original"]["run_id"]=original["run_id"]
+            lane["original"]["attempt"]=original["attempt"]
+            lane["receipt"]["ci"].update(run_id=original["run_id"],attempt=original["attempt"],
+                                         dispatch_source=original["dispatch_source"])
+        with patch.object(n,"original_report",return_value=None) as retained,patch.object(recovery,"candidate_data",return_value=nullcontext((self.root,None))),patch("release_evidence_reuse.exact_report",return_value=report) as rebuilt:
+            packet=self.make()
+        retained.assert_called_once_with(self.api,original,original["run_id"],original["attempt"],
+                                         original["dispatch_source"],allow_reconstruction=True)
+        rebuilt.assert_called_once()
+        self.assertFalse(packet["publication_authorized"])
+        self.assertEqual(packet["acceptance_sha256"],p.fingerprint(report))
+        self.history=[]
+        with self.assertRaisesRegex(ValueError,"missing or ambiguous native publication approval"):
+            self.verify()
+        self.history=[self.review]
+        approval,proof,_=self.verify()
+        self.assertEqual(approval["acceptance_sha256"],p.fingerprint(report))
+        self.assertEqual(proof["format"],2)
+        self.assertEqual(f.api.calls,[])
+
     def test_missing_denied_duplicate_wrong_user(self):
         self.make()
         for history in ([],[dict(self.review,state="rejected")],[self.review,self.review],

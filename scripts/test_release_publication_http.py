@@ -140,8 +140,35 @@ class PublisherTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"non-direct"):
             self.p.read_tag("v1.0.0")
 
+    def test_authenticated_latest_no_public_read_or_fallback(self):
+        self.api.json.return_value={"id":42,"draft":False,"prerelease":False}
+        self.assertEqual(self.p.authenticated_latest_id(),42)
+        self.api.json.assert_called_once_with("releases/latest")
+        for invalid in ({"id":42,"draft":True,"prerelease":False},
+                        {"id":42,"draft":False,"prerelease":True},
+                        {"id":42}, {"id":0,"draft":False,"prerelease":False}):
+            self.api.json.return_value=invalid
+            with self.assertRaisesRegex(ValueError,"authenticated stable Latest"):
+                self.p.authenticated_latest_id()
+        self.api.json.reset_mock()
+        self.api.json.side_effect=h.HttpFailure("GET",403,rate_limited=True)
+        with self.assertRaises(h.HttpFailure):
+            self.p.authenticated_latest_id()
+        self.api.json.assert_called_once_with("releases/latest")
+
+    def test_latest_verification_still_requires_anonymous_api(self):
+        valid={"id":42,"draft":False,"prerelease":False}
+        self.api.json.side_effect=[valid,valid]
+        self.assertEqual(self.p.latest_id(),42)
+        self.assertEqual([call.kwargs for call in self.api.json.call_args_list],[{},{"public":True}])
+        self.api.json.reset_mock()
+        self.api.json.side_effect=[valid,h.HttpFailure("GET",403,rate_limited=True)]
+        with self.assertRaises(h.HttpFailure):
+            self.p.latest_id()
+        self.assertEqual(self.api.json.call_count,2)
+
     def test_latest_public_disagreement(self):
-        self.api.json.side_effect=[{"id":1},{"id":2,"draft":False,"prerelease":False}]
+        self.api.json.side_effect=[{"id":1,"draft":False,"prerelease":False},{"id":2,"draft":False,"prerelease":False}]
         with self.assertRaisesRegex(ValueError,"Latest readback"):
             self.p.latest_id()
 
