@@ -37,8 +37,8 @@ python3 dev/bwdev --json context --path internal/install --limit 3
 python3 dev/bwdev --json context --query "CI failure" --limit 3
 ```
 
-Use `doctor --require go --require base` when a task needs the Go toolchain
-and origin/v1. A missing optional dependency is not a global blocker.
+Use `doctor --require go-compatible --require base` when a task needs the current local Go minimum and origin/v1. `--require go` still checks presence only. The local minimum check neither downloads a toolchain nor proves native readiness. A missing optional dependency is not a global blocker.
+For targeted bilingual discovery, use `context --query '测试失败' --limit 3 --compact` or the detailed default. `--all` remains strict; a targeted query reports missing references and returns valid remaining assets with REVIEW_REQUIRED. Do not interpret partial discovery as complete inventory.
 Use `checkpoint capture` and `checkpoint check` with the
 [template and example](templates/CHECKPOINT.md); persist the local checkpoint
 through an authorized remote branch or PR. The commands do not claim native

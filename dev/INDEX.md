@@ -4,7 +4,7 @@ Machine-readable registry for optional `bwdev context` discovery. Select only re
 
 ## Choose a task
 
-The [task-based documentation map](../docs/INDEX.md#develop-and-verify) identifies source and current references. For a checkout, optionally use `python3 dev/bwdev --json context --path internal/install --limit 3` or `--query "MCP file contract" --limit 3`. This returns paths, not their contents; open only the relevant results. Use `--all` only for an explicit registry review.
+The [task-based documentation map](../docs/INDEX.md#develop-and-verify) identifies source and current references. For a checkout, optionally use `python3 dev/bwdev --json context --path internal/install --limit 3` or `--query "MCP file contract" --limit 3`. This returns paths, not their contents; open only the relevant results. Use `--compact` for targeted IDs and paths, or `--all` for strict registry review. English and common Chinese engineering phrases are supported; unknown phrases are not translated by a model.
 
 ## Asset registry
 
@@ -36,6 +36,7 @@ The [task-based documentation map](../docs/INDEX.md#develop-and-verify) identifi
 | module.install | Edit installer internals | [local guide](../internal/install/AGENTS.md) | Initial |
 | tool.go-failure-index | Run selected Go regressions with compact failure navigation, or index existing logs | [helper](go_failure_index.py), [verification](../.agents/skills/verification/SKILL.md#candidate-helpers) | Candidate; actual #191 reuse, review pending |
 | tool.staged-batch | Staged source verification, bounded export and exact-tree delivery | [helper](staged_batch.py), [verification](../.agents/skills/verification/SKILL.md#candidate-helpers) | Candidate; measured reuse pending |
+| tool.native-transfer | Current native file upload, copy, artifact, digest and original prefix recovery | [source transfer](../.agents/skills/box-development/references/source-transfer.md), [current MCP contracts](../docs/design/MCP_TOOL_CONTRACTS.md) | Existing |
 | tool.transfer-plan | Bounded guest file transfer, MCP chunk upload/copy, payload assembly, SHA256, receipt journal, interruption recovery | [offline planner](transfer_plan.py), [Box skill](../.agents/skills/box-development/SKILL.md) | Explicit |
 | tool.bwdev | Optional source-tree development helper | [CLI](bwdev), [toolbox guide](README.md) | Existing |
 | knowledge.profiles | Optional environment observations | [profiles](profiles.json), [box skill](../.agents/skills/box-development/SKILL.md) | Initial |
