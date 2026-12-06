@@ -32,11 +32,45 @@ def lookup_author(kind, number):
     return result["data"]["repository"][field]["author"]
 
 
-def decide(event_name, event, actor, ref, attempt, lookup=lookup_author):
-    if (event.get("repository", {}).get("full_name") != REPOSITORY
-            or event.get("repository", {}).get("id") != REPOSITORY_ID
-            or ref != "refs/heads/v1" or attempt != "1"):
+def paused(value):
+    # Unset or an explicit false permits work; invalid settings fail closed.
+    return value.casefold() not in {"", "false"}
+
+
+def trusted_context(event, ref, attempt):
+    repository = event.get("repository") or {}
+    return (repository.get("full_name") == REPOSITORY
+            and repository.get("id") == REPOSITORY_ID
+            and ref == "refs/heads/v1" and attempt == "1")
+
+
+def lookup_pull_request(number):
+    if type(number) is not int or not 0 < number <= 2147483647:
+        raise ValueError("invalid PR number")
+    return json.loads(subprocess.check_output(
+        ["gh", "api", f"repos/{REPOSITORY}/pulls/{number}"],
+        stderr=subprocess.DEVNULL, timeout=20))
+
+
+def eligible_pull_request(item, number):
+    if not isinstance(item, dict) or item.get("number") != number:
+        return False
+    base = item.get("base") or {}
+    repository = base.get("repo") or {}
+    return (type(number) is int and 0 < number <= 2147483647
+            and allowed_author(item.get("user"))
+            and item.get("state") == "open" and item.get("draft") is False
+            and base.get("ref") == "v1"
+            and repository.get("id") == REPOSITORY_ID
+            and repository.get("full_name") == REPOSITORY)
+
+
+def decide(event_name, event, actor, ref, attempt, lookup=lookup_author,
+           lookup_pr=lookup_pull_request, pause=""):
+    if not trusted_context(event, ref, attempt):
         return None, "outside trusted repository/ref or repeated run"
+    if paused(pause):
+        return None, "maintenance paused"
     if event_name == "workflow_dispatch":
         if actor.casefold() != "vanishs":
             return None, "manual dispatch restricted to maintainer"
@@ -47,7 +81,10 @@ def decide(event_name, event, actor, ref, attempt, lookup=lookup_author):
         number = int(number)
         if not 0 < number <= 2147483647:
             return None, "invalid manual number"
-        if not allowed_author(lookup(kind, number)):
+        if kind == "pull_request":
+            if not eligible_pull_request(lookup_pr(number), number):
+                return None, "excluded, unavailable, or ineligible pull request"
+        elif not allowed_author(lookup(kind, number)):
             return None, "excluded or unavailable original author"
         return (kind, number), "eligible manual target"
 
@@ -57,10 +94,6 @@ def decide(event_name, event, actor, ref, attempt, lookup=lookup_author):
     action = event.get("action")
     if event_name == "issues" and action in {"opened", "reopened"}:
         kind, item = "issue", event.get("issue")
-    elif event_name == "pull_request_target" and action in {"opened", "ready_for_review"}:
-        kind, item = "pull_request", event.get("pull_request")
-        if not item or item.get("draft") is not False or item.get("base", {}).get("ref") != "v1":
-            return None, "draft or non-v1 pull request"
     elif event_name == "discussion" and action == "created":
         kind, item = "discussion", event.get("discussion")
     elif event_name in {"issue_comment", "discussion_comment"} and action == "created":
@@ -76,6 +109,8 @@ def decide(event_name, event, actor, ref, attempt, lookup=lookup_author):
     number = item.get("number")
     if type(number) is not int or not 0 < number <= 2147483647:
         return None, "invalid target number"
+    if kind == "pull_request" and not eligible_pull_request(lookup_pr(number), number):
+        return None, "excluded, unavailable, or ineligible pull request"
     return (kind, number), "eligible automatic target"
 
 
@@ -83,7 +118,8 @@ def main():
     try:
         event = json.loads(pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
         target, reason = decide(os.environ["GITHUB_EVENT_NAME"], event, os.environ["GITHUB_ACTOR"],
-                                os.environ["GITHUB_REF"], os.environ["GITHUB_RUN_ATTEMPT"])
+                                os.environ["GITHUB_REF"], os.environ["GITHUB_RUN_ATTEMPT"],
+                                pause=os.environ.get("BOXWEAVE_TRIAGE_PAUSED", ""))
     except (KeyError, TypeError, ValueError, AttributeError, OSError, subprocess.SubprocessError):
         print("TRIAGE_GATE=ERROR (unable to establish eligibility)", file=sys.stderr)
         return 1

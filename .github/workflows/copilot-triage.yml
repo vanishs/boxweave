@@ -3,9 +3,9 @@ name: Copilot Triage
 on:
   issues:
     types: [opened, reopened]
-  pull_request_target:
-    branches: [v1]
-    types: [opened, ready_for_review]
+  # PR discovery is a trusted, read-only API scan, not a privileged fork event.
+  schedule:
+    - cron: '17 6 * * *'
   discussion:
     types: [created]
   issue_comment:
@@ -17,12 +17,12 @@ on:
       kind:
         description: Report type (read-only preview)
         type: choice
-        options: [issue, pull_request, discussion]
+        options: [issue, pull_request, discussion, scan]
         required: true
       number:
-        description: Report number (excluded authors cannot be previewed)
+        description: Report number (not needed for scan; excluded authors cannot be previewed)
         type: string
-        required: true
+        required: false
   pull_request:
     branches: [v1]
     paths:
@@ -48,6 +48,31 @@ jobs:
       - name: Check candidate patch syntax
         run: ruby -c .github/triage/apply_candidate.rb
 
+  discover-prs:
+    if: >-
+      github.repository == 'vanishs/boxweave' &&
+      github.repository_id == '1428014084' &&
+      github.ref == 'refs/heads/v1' &&
+      github.run_attempt == 1 &&
+      (vars.BOXWEAVE_TRIAGE_PAUSED == '' || vars.BOXWEAVE_TRIAGE_PAUSED == 'false') &&
+      (github.event_name == 'schedule' ||
+       (github.event_name == 'workflow_dispatch' && github.actor == 'vanishs' && inputs.kind == 'scan'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Discover eligible external pull requests without AI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BOXWEAVE_TRIAGE_PAUSED: ${{ vars.BOXWEAVE_TRIAGE_PAUSED }}
+        run: python3 .github/triage/pr_discovery.py
+
   assess:
     # Reject owner-authored content before allocating a runner. The gate below
     # independently checks the original author, including manual lookups.
@@ -56,14 +81,16 @@ jobs:
       github.repository_id == '1428014084' &&
       github.ref == 'refs/heads/v1' &&
       github.run_attempt == 1 &&
-      github.event_name != 'pull_request' &&
-      ((github.event_name == 'workflow_dispatch' && github.actor == 'vanishs') ||
+      (vars.BOXWEAVE_TRIAGE_PAUSED == '' || vars.BOXWEAVE_TRIAGE_PAUSED == 'false') &&
+      (github.event_name == 'issues' || github.event_name == 'discussion' ||
+       github.event_name == 'issue_comment' || github.event_name == 'discussion_comment' ||
+       github.event_name == 'workflow_dispatch') &&
+      ((github.event_name == 'workflow_dispatch' && github.actor == 'vanishs' && inputs.kind != 'scan') ||
        (github.event_name != 'workflow_dispatch' &&
         github.actor != 'vanishs' &&
         github.event.sender.type == 'User' &&
-        (github.event.issue.user.login || github.event.pull_request.user.login || github.event.discussion.user.login) != '' &&
-        (github.event.issue.user.login || github.event.pull_request.user.login || github.event.discussion.user.login) != 'vanishs' &&
-        (github.event_name != 'pull_request_target' || github.event.pull_request.draft == false) &&
+        (github.event.issue.user.login || github.event.discussion.user.login) != '' &&
+        (github.event.issue.user.login || github.event.discussion.user.login) != 'vanishs' &&
         ((github.event_name != 'issue_comment' && github.event_name != 'discussion_comment') ||
          github.event.comment.body == '/triage' || github.event.comment.body == '/triage reassess')))
     runs-on: ubuntu-24.04
@@ -80,13 +107,14 @@ jobs:
       - name: Checkout trusted BoxWeave policy and evidence
         uses: actions/checkout@v4
         with:
-          ref: v1
+          ref: ${{ github.sha }}
           path: subject
           persist-credentials: false
       - name: Resolve eligible report before AI setup
         id: gate
         env:
           GH_TOKEN: ${{ github.token }}
+          BOXWEAVE_TRIAGE_PAUSED: ${{ vars.BOXWEAVE_TRIAGE_PAUSED }}
         run: python3 subject/.github/triage/gate.py
       - name: Checkout immutable Copilot Triage runtime
         if: steps.gate.outputs.eligible == 'true'

@@ -1,6 +1,6 @@
 # Copilot Triage production stewardship integration
 
-Status: proposed development plan; implementation and production acceptance pending.
+Status: P0 started; first event-ingress changes are under review; production acceptance pending.
 Baseline: `84fa632b91f1fda6ae35f03de5ed816d3f4bce21` (v1 after #238).
 Existing integration: #237, pinned Copilot Triage v0.20.1 and native Auto CLI 1.0.115.
 Retain the lab-validated prompt compatibility changes unless new evidence warrants changes.
@@ -106,3 +106,34 @@ token counters from billed credits), pause/recovery instructions and pinned
 upstream/CLI upgrade checks. Keep rollout staged and permissions minimal.
 Board credential and account allowance verification are owner-dependent.
 No claim of production readiness until acceptance is complete.
+
+## P0 implementation record — initial change
+
+GitHub's official [cache trust rules](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#cache-access-for-low-trust-workflow-triggers)
+also restrict default-branch cache writes from low-trust events. Upstream
+v0.20.1 opts into cache writes on its assess workflow; copying this behavior
+without evaluating cache isolation would not establish durable idempotency.
+Its dry-run implementation does not save conversation state. Its allowance
+check is only used when a fallback key is configured and reserves 50 premium
+requests; that is not an appropriate free Auto credit threshold. Do not
+introduce a threshold or an undocumented billing API dependency.
+
+First change: remove the blocked privileged PR event; add a daily and
+maintainer-dispatched read-only inventory of ready, open, external v1 PRs
+from the fixed base repository REST API. Scan pages are bounded; incomplete
+scans fail explicitly instead of looking empty. PR comment commands and
+manual previews independently re-read live author, state, draft and base
+identity before any model setup. Trusted assessment checkout uses the event
+commit rather than a moving branch. Set repository variable
+`BOXWEAVE_TRIAGE_PAUSED=true` to pause discovery and assessment; unset or
+`false` resumes; other values fail closed. No write permissions or repository
+settings changes. No contributor workflow results/artifacts are accepted.
+
+The scan deliberately does not enqueue inference yet: connect it to the
+common state/receipt layer in P0.2 before permitting scheduled assessment.
+Manual PR previews and explicit eligible contributor commands remain
+available. Scheduled detection is not instant and only open/ready PRs are
+listed; P2 must define head/review-change and reopen behavior. Investigate
+actual repository policy annotation if available. Hosted regression and
+production external/fork positive-path acceptance remain pending; do not
+mark P0 complete on the basis of inventory alone.
