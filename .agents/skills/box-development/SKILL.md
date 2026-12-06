@@ -13,3 +13,5 @@ Prefer BoxWeave-on-BoxWeave when useful. Identify the exact owned workspace, sou
 - For upgrades use the current [installer guide](../../../docs/getting-started/MANUAL_INSTALL.md). Diagnose actual failures before repeating work or installing dependencies.
 
 The old transfer planner remains available for explicit reviewed use, not a default transfer workflow. The previous skill body and original evidence are retained at their historical paths.
+
+Read only when relevant: [environment and prerequisite recovery](references/environment.md) or [source transfer and receipt integrity](references/source-transfer.md).

@@ -17,3 +17,5 @@ This is the active skill. The prior version remains at its original path for his
 ## Candidate helpers
 
 The Go failure index and staged batch helper remain available for explicit use when useful. See `python3 dev/go_failure_index.py --help` and `python3 dev/staged_batch.py --help`. An export limitation is not a failure of a previously completed check; an index is not an acceptance oracle. Prefer ordinary Git and direct tests when simpler.
+
+Read only when relevant: [test and evidence selection](references/evidence.md) or [CI and asynchronous recovery](references/ci-recovery.md).

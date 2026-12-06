@@ -16,3 +16,5 @@ python3 dev/bwdev --json scope --base EXACT_START_SHA --allow .agents/skills/ver
 ```
 
 Review both source and evidence; run relevant regressions and independent checks. Do not auto-promote, self-dispatch, merge, publish or change product/CI policy. The full evidence-driven optimization loop is scheduled for a later modernization phase; until then the owner-authorized normal PR route remains sufficient.
+
+Read only when relevant: [evidence-based maintenance](references/evidence-and-candidates.md).

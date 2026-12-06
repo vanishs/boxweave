@@ -1,6 +1,6 @@
 # BoxWeave Development Harness (BDH) — toolbox and workflow
 
-This is an optional CLI reference for the development harness, not an entry requirement or a task queue. Check the actual checkout's command help. Historical candidates and evaluation examples below are reference material; do not resume them by default.
+This is an optional CLI reference for the development harness, not an entry requirement or a task queue. Check the actual checkout's command help. Historical candidates and evaluation examples below are reference material; do not resume them by default. For daily knowledge follow the relevant canonical Skill's references. The structured protocols below are explicit compatibility routes, not mandatory steps. Prefer ordinary Git or current native file transfer over the legacy transfer planner when applicable.
 
 ## Skill-native entry
 

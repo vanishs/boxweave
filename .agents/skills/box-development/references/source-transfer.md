@@ -1,0 +1,11 @@
+# Source transfer and original-effect integrity
+
+Use current [MCP contracts](../../../../docs/design/MCP_TOOL_CONTRACTS.md) and [operations](../../../../docs/design/OPERATIONS.md). Read the installed tools/list; historical RC14 payload limits and manual 16/32 KiB part sizes are not universal current limits.
+
+1. Prefer ordinary Git for tracked repository synchronization where available. Verify repository, revision/tree, destination and retained dirty/untracked work; do not overwrite others' changes.
+2. Use supported exclusive file create/read for a small new file. For large files or owned Box-to-Box copies, consider native box_file_transfer copy or begin/chunk/commit when discovered and authorized. Read negotiated chunk, attempt and reservation limits. Native transfer progress describes durable verified prefix, not a current guest snapshot. No overwrite or unsupported atomic visibility claim.
+3. For authorized guest editing/building use short typed Exec arguments or normal guest-local Git/shell. A pre-read hash or rename is not atomic conditional replacement; follow actual file contract.
+
+Preserve original request/receipt association, distinct keys for distinct mutations, exact target UUID/incarnation, operation and tracking identity. Reconcile uncertainty before dependent changes. Correct ordinary invalid input only when supported; respect actual platform/product refusals, never switch transport/encoding to circumvent them. Verify complete length/digest and consistent readback; for Git delivery verify modes as well as blobs/tree. Matching part bytes or a successful unrelated receipt cannot establish the requested effect.
+
+The old dev/transfer_plan.py is retained for explicit reviewed comparison, not ordinary recommendation. Its useful ideas are bounded manifests, exclusive paths, exact receipt association, durable intent and negative integrity controls. L005/L014 include real successful reuse of exclusive transfer, but two independent REOPENs and substantial journal overhead. Prefer the current product capability over duplicating it. P3 should compare matched Git/native transfer tasks before adapting or promoting the old planner. See [P2 reconciliation](../../../../docs/development/BDH_P2_KNOWLEDGE_RECONCILIATION.md).

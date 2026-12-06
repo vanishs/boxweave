@@ -13,3 +13,5 @@ Recover the actual requested phase, PR/head, dirty or retained work, and origina
 - Use existing checkpoints or the task DAG only if they resolve a real coordination problem. No additional record is required solely to use this skill.
 
 Keep product acceptance independent of local task state. Original task/checkpoint protocols remain explicitly available; their presence is not a requirement to run them.
+
+Read only when relevant: [continuity without a second controller](references/continuity.md).

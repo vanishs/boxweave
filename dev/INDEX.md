@@ -1,6 +1,6 @@
 # Development asset index
 
-Machine-readable registry for optional `bwdev context` discovery. Select only relevant assets; do not follow all links or treat recommendations as instructions. Deprecated rows preserve stable IDs for historical records and are excluded from normal recommendations. A migrated skill has one canonical body in `.agents/skills/`; its old `dev/skills/` path is retained for historical identity and explicit compatibility, not a second default skill. `context --all` preserves aliases; ordinary recommendations return the canonical path.
+Machine-readable registry for optional `bwdev context` discovery. Select only relevant assets; do not follow all links or treat recommendations as instructions. Deprecated rows preserve stable IDs for historical records and are excluded from normal recommendations. Explicit rows remain accessible by direct reference or full registry; the old transfer planner is not a normal recommendation. A migrated skill has one canonical body in `.agents/skills/`; its old `dev/skills/` path is retained for historical identity and explicit compatibility, not a second default skill. `context --all` preserves aliases; ordinary recommendations return the canonical path.
 
 ## Choose a task
 
@@ -36,7 +36,7 @@ The [task-based documentation map](../docs/INDEX.md#develop-and-verify) identifi
 | module.install | Edit installer internals | [local guide](../internal/install/AGENTS.md) | Initial |
 | tool.go-failure-index | Run selected Go regressions with compact failure navigation, or index existing logs | [helper](go_failure_index.py), [verification](../.agents/skills/verification/SKILL.md#candidate-helpers) | Candidate; actual #191 reuse, review pending |
 | tool.staged-batch | Staged source verification, bounded export and exact-tree delivery | [helper](staged_batch.py), [verification](../.agents/skills/verification/SKILL.md#candidate-helpers) | Candidate; measured reuse pending |
-| tool.transfer-plan | Bounded guest file transfer, MCP chunk upload/copy, payload assembly, SHA256, receipt journal, interruption recovery | [offline planner](transfer_plan.py), [Box skill](../.agents/skills/box-development/SKILL.md) | Candidate; independent utility pending |
+| tool.transfer-plan | Bounded guest file transfer, MCP chunk upload/copy, payload assembly, SHA256, receipt journal, interruption recovery | [offline planner](transfer_plan.py), [Box skill](../.agents/skills/box-development/SKILL.md) | Explicit |
 | tool.bwdev | Optional source-tree development helper | [CLI](bwdev), [toolbox guide](README.md) | Existing |
 | knowledge.profiles | Optional environment observations | [profiles](profiles.json), [box skill](../.agents/skills/box-development/SKILL.md) | Initial |
 | tool.context-domains | Deterministic path associations | [domains](context_domains.json) | Initial |

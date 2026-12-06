@@ -1,0 +1,9 @@
+# CI and asynchronous check recovery
+
+Use [CI developer tools](../../../../docs/development/CI_DEVELOPER_TOOLS.md) for exact current commands and [operations](../../../../docs/design/OPERATIONS.md) for durable receipts.
+
+For GitHub Actions bind repository, PR/base/head, event, run, attempt, actual job/step. Superseded cancellation is not a test failure at the new head; missing or conditional jobs are not PASS. Distinguish candidate and merge-result identities. Prefer a bounded metadata read, then actual failing-job logs and targeted reproducer. Use current ci_run_report.py or authorized GitHub tools rather than inventing associations in an incomplete snapshot. Existing ci_source_evidence.py, ci_native_modes.py and ci_native_build.py handle source/native planning; development-only lanes and reused evidence cannot replace required full PR/native/release proof.
+
+For Box checks preserve original operation/tracking identity. A read wait expiry is not cancellation or guest timeout. Advance independent useful work, then choose a bounded server-side wait or supported batch read when needed. Avoid unnecessary repeated polls. Read terminal output with verified stream offsets and bounded pages; missing/expired bytes are explicit. Separate durable state, guest exit, output availability and native postcondition. A wrapper exit zero does not prove inner checks passed: inspect each actual subprocess outcome or propagate failures.
+
+Resolve ambiguity using the [exact-original recovery route](../../../../docs/process/UNKNOWN_MANUAL_RECOVERY.md), never speculative replay. Historical L007/L012, polling and CI checkpoints support these patterns, not a universal polling interval or quota claim. A client call ceiling does not establish a product limit or permission to circumvent a restriction.
