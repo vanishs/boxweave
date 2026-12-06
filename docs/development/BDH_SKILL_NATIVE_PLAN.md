@@ -1,6 +1,6 @@
 # BDH skill-native architecture: adaptive implementation plan
 
-Status: P5 implementation and repository-local validation complete (R7); P6 next. Hosted integration and independent client trials remain pending.
+Status: P6 implementation and repository-local validation complete (R8); P7 next. Hosted integration and independent client trials remain pending.
 This is the plan for this explicitly requested BDH modernization PR, not a new repository-wide mandatory workflow. Follow current AGENTS.md and product contracts. P0 must verify the baseline and revise this document before dependent implementation.
 
 ## Owner direction and invariants
@@ -220,3 +220,17 @@ Next: P5. P4 local acceptance complete. Any material later failure reopens the a
 | P11 | Recheck final exact head and applicable CI/native evidence; preserve historical failures and avoid unnecessary intermediate CI triggers. No merge or publication without actual required proof. |
 
 Next: P6. P5 completed in the feasible implementation and controlled-handoff scope. Reopen P5 if later evidence invalidates its advice; owner invariants unchanged.
+
+### R8 — P6 phase boundary
+
+[P6 discovery evidence](BDH_P6_DISCOVERY.md): frozen 18 queries first-result criterion 11/18 to 18/18; top-three 12/18 to 18/18; compact output 12017 bytes vs 17563 detailed (31.6% reduction at equal final results), vs 12187 old aggregate. No independent holdout, general accuracy, token or speed claim. Explicit local Go minimum check detects real 1.22.2 vs required 1.26.10. P6-R1 corrected failed-probe and external-only asset diagnostics. Final code c65636a077a0e5a8274c2496e4f3111e3408c682: 192 regression tests, 24 Eval, five doc-audit tests, six-document audit, format/whitespace passed. 340/340 original blobs preserved; no product, key guidance or CI policy changes. Hosted integration pending.
+
+| Phase | R8 adjustment |
+| --- | --- |
+| P7 | Use small evidence-linked feedback from actual P3 transfer, P4 CI, P5 refusal/handoff and P6 retrieval/prerequisite findings. Reuse originals, distinguish hypothesis, local regression, actual outcome and independent utility. No mandatory ledger, automatic whole-history scan, raw log copy or network/model dependency. |
+| P8 | Explicit owner-requested optimization only. Use the existing scope diagnostic, actual request/evidence, narrowly selected changes and independent regression; no promotion of stale historical candidates or query-triggered mutation. |
+| P9 | Recheck all preserved blobs and active paths, malformed/missing asset behavior, explicit legacy access and actual dormant imports/dispatch. Keep the old parser/environment implementation and test coverage; repair concrete omissions. |
+| P10 | Evaluate independent paraphrases, mixed/ambiguous and unrelated queries separately from the development fixture; verify real skill activation and matched client outcomes where available. Compare compact vs detailed at equal accepted outcomes and include downstream reads. Avoid overfitting the 18 examples or equating bytes with tokens. |
+| P11 | Exact-head CI, applicable acceptance, correction review and preservation. No merge/release claim from local evidence alone. |
+
+Next: P7. Reopen P6 if independent evidence exposes material routing or compatibility defects; owner invariants unchanged.
