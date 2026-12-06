@@ -493,6 +493,35 @@ gates pending. A failed PR assessment still conservatively stops the daily
 Issue inference lane; independent manual backfill and board maintenance
 remain available. No change to release orchestration or production flags.
 
+## P4.5 cross-phase reliability hardening
+
+P4 exact-head CT 47636982550 and Quality Gate 47636982590 passed.
+P4.5.1: verify required Copilot and plan-encryption credentials before
+uploading a reservation. Automatically recover only prior attempts with
+definitive original no-start evidence. Owner explicit ordinary recovery
+(preview or opt-in recover_apply with report_kind and recover_run) may also
+recover a provenance-checked completed original denial (quota/rate/auth,
+no decision, no publication plan/publisher). This does not establish zero
+billing or account exhaustion. All other ambiguous/validated attempts stay
+blocked. No automatic retry of denied model attempts. Receipt recovery
+uses complete bounded pagination for large matrix jobs/artifacts.
+
+P4.5.2: the target assessment job explicitly downgrades the caller token
+to read-only; only a separate publisher job inherits the caller's
+single-kind write authority. The caller holds the canonical target lock
+across both jobs. A short-lived authenticated AES-256-GCM handoff uses
+a 32-byte base64 repository secret TRIAGE_PLAN_KEY (owner configuration
+before enabling apply; never put the key in chat/logs). AAD binds repository,
+run, attempt, SHA and target/work identity. Raw plans/state stay local or
+encrypted, only metadata witnesses are plaintext artifacts. Revalidate
+the original live target, encrypted artifact and stable context on the
+publisher runner; no Copilot credentials there. Evidence reader is fresh
+for every verification, including Issues. Configured labels must exist
+before apply (all four currently exist in BoxWeave); no label creation in
+the read-only job. Actual hosted multi-job apply remains a rollout gap.
+
+P4.5.3–P4.5.5 further efficiency and integrated acceptance pending.
+
 ## Historical evidence (chronological, not current instructions)
 
 The following sections record what previous P0 changes actually implemented

@@ -7,7 +7,7 @@ from unittest.mock import Mock
 
 from gate import REPOSITORY_ID
 from receipts import (WORKFLOW_ID, WORKFLOW_PATH, artifact_name, fingerprint,
-                      prior_attempt, read_uploaded, reserve, original_status)
+                      prior_attempt, read_uploaded, reserve, original_status, complete_inventory)
 from work_identity import work_identity, effect_identity
 
 
@@ -213,11 +213,37 @@ class ReceiptTest(unittest.TestCase):
                 reserve("issue", 42, snapshot(), 456, path,
                         Mock(side_effect=[self.listing(self.artifact), origin()]), recover_run=124)
 
+    def test_automatic_no_start_recovery_and_pagination(self):
+        with tempfile.TemporaryDirectory() as root:
+            fetch = Mock(side_effect=[self.listing(self.artifact), origin(), *self.job_result()])
+            name, previous = reserve("issue", 42, snapshot(), 456, Path(root), fetch)
+            self.assertEqual(self.name, name)
+            self.assertIsNone(previous)
+        pages = [{"total_count": 101, "jobs": [{"id": i} for i in range(1, 101)]},
+                 {"total_count": 101, "jobs": [{"id": 101}]}]
+        fetch = Mock(side_effect=pages)
+        self.assertEqual(101, len(complete_inventory("jobs", "jobs", fetch)))
+        self.assertTrue(fetch.call_args.args[0].endswith("&page=2"))
+        pages[1]["jobs"] = [{"id": 100}]
+        with self.assertRaises(ValueError):
+            complete_inventory("jobs", "jobs", Mock(side_effect=pages))
+
+    def test_verified_denial_is_distinct_from_unknown(self):
+        run, jobs = self.job_result("failure")
+        jobs["jobs"][0]["steps"].append({"name": "Persist sanitized outcome witness", "conclusion": "success"})
+        artifacts = self.listing({"id": 789, "size_in_bytes": 100, "expired": False, "name": self.name + "-outcome-123"})
+        data = {"schema": 2, "status": "failed", "mode": "preview", "published": False,
+                "decision_present": False, "cli_invocations": 1, "failure_kind": "quota_denied"}
+        for patch, expected in [({}, "denied_predecision"), ({"decision_present": True}, "unknown"),
+                                ({"failure_kind": "timeout"}, "unknown")]:
+            self.assertEqual(expected, original_status(123, 42, Mock(side_effect=[run, jobs, artifacts]),
+                name=self.name, mode="preview", download=Mock(return_value={**data, **patch})))
+
     def test_reserve_only_after_complete_lookup(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root)
             name, old = reserve("issue", 42, snapshot(), 456, path,
-                                Mock(side_effect=[self.listing(self.artifact), origin()]))
+                                Mock(side_effect=[self.listing(self.artifact), origin(), *self.job_result("success")]))
             self.assertIsNone(name)
             self.assertEqual(123, old)
             self.assertFalse((path / "attempt.json").exists())

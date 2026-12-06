@@ -13,7 +13,7 @@ import sys
 import zipfile
 
 from gate import KINDS, REPOSITORY, REPOSITORY_ID
-from receipts import api, artifact_listing, trusted_run
+from receipts import api, artifact_listing, trusted_run, original_jobs
 from work_identity import positive
 
 HEX = re.compile(r"[0-9a-f]{64}")
@@ -85,15 +85,13 @@ def producer(artifact, number, fetch=api):
     run = fetch(f"repos/{REPOSITORY}/actions/runs/{run_id}/attempts/1")
     if not trusted_run(run, run_id) or run.get("head_sha") != origin.get("head_sha"):
         return None
-    result = fetch(f"repos/{REPOSITORY}/actions/runs/{run_id}/attempts/1/jobs?per_page=100")
-    jobs = result.get("jobs")
-    if not isinstance(jobs, list) or result.get("total_count") != len(jobs):
-        raise ValueError("incomplete conversation producer jobs")
-    jobs = [job for job in jobs if job.get("name", "").split(" / ")[-1] == f"ct-assess-{number}"]
-    if len(jobs) != 1 or jobs[0].get("status") != "completed":
-        raise ValueError("unsettled conversation producer")
-    steps = [step for step in jobs[0].get("steps", []) if step.get("name") == "Persist conversation state"]
-    if len(steps) != 1 or steps[0].get("conclusion") != "success":
+    jobs = original_jobs(run_id, fetch)
+    matching = [job for job in jobs if job.get("name", "").split(" / ")[-1] in
+                {f"ct-assess-{number}", f"ct-publish-{number}"}]
+    producers = [job for job in matching if job.get("status") == "completed" and
+                 any(step.get("name") == "Persist conversation state" and step.get("conclusion") == "success"
+                     for step in job.get("steps", []))]
+    if len(producers) != 1:
         raise ValueError("conversation publication unconfirmed")
     return run_id
 

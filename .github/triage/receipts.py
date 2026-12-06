@@ -18,7 +18,8 @@ WORKFLOW_ID = 442648851
 WORKFLOW_PATH = ".github/workflows/copilot-triage.yml"
 EVENTS = {"issues", "issue_comment", "discussion", "discussion_comment",
           "workflow_dispatch", "schedule"}
-MAX_ARTIFACTS = 100
+PAGE_SIZE = 100
+MAX_PAGES = 10
 
 
 def api(endpoint):
@@ -46,16 +47,45 @@ def trusted_run(run, run_id):
             and (run.get("head_repository") or {}).get("id") == REPOSITORY_ID)
 
 
+def complete_inventory(endpoint, key, fetch=api):
+    """Read a complete bounded REST inventory, including large matrix runs."""
+    rows = []
+    total = None
+    for page in range(1, MAX_PAGES + 1):
+        suffix = f"{'&' if '?' in endpoint else '?'}per_page={PAGE_SIZE}"
+        result = fetch(endpoint + suffix + (f"&page={page}" if page > 1 else ""))
+        batch, count = result[key], result["total_count"]
+        if (type(count) is not int or not 0 <= count <= PAGE_SIZE * MAX_PAGES
+                or not isinstance(batch, list) or len(batch) > PAGE_SIZE
+                or any(not isinstance(entry, dict) for entry in batch)
+                or (total is not None and count != total)):
+            raise ValueError("receipt inventory unavailable or incomplete")
+        total = count
+        rows.extend(batch)
+        if len(rows) == total:
+            if page > 1:
+                ids = [entry.get("id") for entry in rows]
+                if any(not positive(value) for value in ids) or len(set(ids)) != len(ids):
+                    raise ValueError("duplicated or invalid paginated identity")
+            return rows
+        if len(rows) > total or len(batch) != PAGE_SIZE:
+            raise ValueError("receipt inventory unavailable or incomplete")
+    raise ValueError("receipt inventory exceeds scan bound")
+
+
+def original_jobs(run_id, fetch=api):
+    return complete_inventory(f"repos/{REPOSITORY}/actions/runs/{run_id}/attempts/1/jobs", "jobs", fetch)
+
+
+def run_artifacts(run_id, fetch=api):
+    return complete_inventory(f"repos/{REPOSITORY}/actions/runs/{run_id}/artifacts", "artifacts", fetch)
+
+
 def artifact_listing(name, fetch=api):
     # Exact name is generated exclusively from validated kind/number/digest.
-    if not re.fullmatch(r"ct-(?:attempt-v2-(?:issue|pull_request|discussion)-[1-9][0-9]*-[0-9a-f]{64}|plan-v1-(?:issue|pull_request|discussion)-[1-9][0-9]*-[0-9a-f]{64}-[1-9][0-9]*|conversation-v1-(?:issue|pull_request|discussion)-[1-9][0-9]*-[0-9a-f]{64})", name):
+    if not re.fullmatch(r"ct-(?:attempt-v2-(?:issue|pull_request|discussion)-[1-9][0-9]*-[0-9a-f]{64}|(?:plan-v1|envelope-v1)-(?:issue|pull_request|discussion)-[1-9][0-9]*-[0-9a-f]{64}-[1-9][0-9]*|conversation-v1-(?:issue|pull_request|discussion)-[1-9][0-9]*-[0-9a-f]{64})", name):
         raise ValueError("invalid artifact name")
-    result = fetch(f"repos/{REPOSITORY}/actions/artifacts?name={name}&per_page={MAX_ARTIFACTS}")
-    artifacts = result["artifacts"]
-    count = result["total_count"]
-    if (type(count) is not int or not isinstance(artifacts, list)
-            or count != len(artifacts) or count > MAX_ARTIFACTS):
-        raise ValueError("receipt inventory unavailable or incomplete")
+    artifacts = complete_inventory(f"repos/{REPOSITORY}/actions/artifacts?name={name}", "artifacts", fetch)
     for artifact in artifacts:
         if artifact.get("name") != name or type(artifact.get("expired")) is not bool:
             raise ValueError("invalid receipt listing entry")
@@ -121,15 +151,12 @@ def prior_attempt(name, fetch=api):
     return runs[0] if runs else None
 
 
-def original_status(run_id, number, fetch=api):
+def original_status(run_id, number, fetch=api, *, name=None, mode=None, download=None):
     """Inspect original job evidence, never infer from a latest/rerun status."""
     run = fetch(f"repos/{REPOSITORY}/actions/runs/{run_id}/attempts/1")
     if not trusted_run(run, run_id):
         return "unknown"
-    result = fetch(f"repos/{REPOSITORY}/actions/runs/{run_id}/attempts/1/jobs?per_page=100")
-    jobs = result.get("jobs")
-    if not isinstance(jobs, list) or result.get("total_count") != len(jobs):
-        raise ValueError("incomplete original job inventory")
+    jobs = original_jobs(run_id, fetch)
     matching = [job for job in jobs if job.get("name", "").split(" / ")[-1] == f"ct-assess-{number}"]
     if len(matching) != 1:
         return "unknown"
@@ -150,6 +177,31 @@ def original_status(run_id, number, fetch=api):
         return "reserved_not_started"
     if preview.get("conclusion") == "success":
         return "completed_step"
+    # Explicit operator recovery only. An allowlisted denial is NOT proof
+    # of zero billed credits, but the completed original job and metadata
+    # can establish that no validated decision or publication was produced.
+    if (name and mode and preview.get("conclusion") == "failure"
+            and step("Persist sanitized outcome witness").get("conclusion") == "success"
+            and step("Persist sanitized publication intent").get("conclusion") in {None, "skipped"}
+            and step("Apply validated plan without Copilot credentials").get("conclusion") in {None, "skipped"}):
+        publishers = [entry for entry in jobs if entry.get("name", "").split(" / ")[-1] == f"ct-publish-{number}"]
+        if any(entry.get("conclusion") != "skipped" for entry in publishers):
+            return "unknown"
+        expected = f"{name}-outcome-{run_id}"
+        matches = [entry for entry in run_artifacts(run_id, fetch)
+                   if entry.get("name") == expected and entry.get("expired") is False]
+        if len(matches) != 1 or not positive(matches[0].get("id")) or not positive(matches[0].get("size_in_bytes"), 16384):
+            return "unknown"
+        if download is None:
+            from conversation_store import read_zip
+            download = read_zip
+        result = download(matches[0]["id"], "outcome.json")
+        if (isinstance(result, dict) and result.get("schema") == 2
+                and result.get("status") == "failed" and result.get("mode") == mode
+                and result.get("published") is False and result.get("decision_present") is False
+                and result.get("cli_invocations") == 1
+                and result.get("failure_kind") in {"quota_denied", "rate_limited", "authentication"}):
+            return "denied_predecision"
     return "unknown"
 
 
@@ -159,16 +211,20 @@ def reserve(kind, number, snapshot, run_id, output_dir, fetch=api, *,
     name = artifact_name(kind, number, identity["work_sha256"])
     previous = prior_attempts(name, fetch)
     if recover_run:
-        # Owner authorization is checked at the event gate. Only ordinary
-        # read-only previews have this recovery route. All prior attempts
-        # must have definitive original skipped-inference evidence.
-        if (mode != "preview" or purpose != "ordinary" or not positive(recover_run)
+        # Owner authorization and publication opt-in are checked at ingress.
+        # Recovered work must have exactly the same semantic identity and mode.
+        if (purpose != "ordinary" or not positive(recover_run)
                 or recover_run not in previous or run_id in previous):
-            raise ValueError("recovery must match a prior ordinary preview")
-        if any(original_status(old, number, fetch) != "reserved_not_started" for old in previous):
-            raise ValueError("original attempt may have reached inference; recovery refused")
+            raise ValueError("recovery must match a prior ordinary attempt")
+        if any(original_status(old, number, fetch, name=name, mode=mode)
+               not in {"reserved_not_started", "denied_predecision"} for old in previous):
+            raise ValueError("original attempt may have produced a decision or effect; recovery refused")
     elif previous:
-        return None, previous[0]
+        # Do not retry an ambiguous, completed or denied model attempt on a
+        # schedule. Only definitive no-start witnesses can be recovered
+        # automatically. Check newest first; common completed work is cheap.
+        if any(original_status(old, number, fetch) != "reserved_not_started" for old in reversed(previous)):
+            return None, previous[0]
     output_dir.mkdir(parents=True, exist_ok=True)
     receipt = {**identity, "run_id": run_id, "status": "attempt_reserved",
                "prior_runs": previous}

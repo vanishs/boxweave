@@ -87,9 +87,12 @@ def decide(event_name, event, actor, ref, attempt, lookup=lookup_author,
         return None, "maintenance paused"
     if mode not in {"preview", "apply"} or (mode == "apply" and not apply_enabled):
         return None, "publication not enabled"
+    recovery = (event_name == "workflow_dispatch" and actor.casefold() == "vanishs"
+                and (event.get("inputs") or {}).get("kind") == "recover_apply"
+                and mode == "apply")
     backfill = (event_name == "workflow_dispatch" and actor.casefold() == "vanishs"
                 and (event.get("inputs") or {}).get("kind") in {"backfill", "backfill_apply"})
-    if mode == "apply" and not (backfill and (event.get("inputs") or {}).get("kind") == "backfill_apply") and event_name not in {"schedule", "issues", "issue_comment", "discussion", "discussion_comment"}:
+    if mode == "apply" and not recovery and not (backfill and (event.get("inputs") or {}).get("kind") == "backfill_apply") and event_name not in {"schedule", "issues", "issue_comment", "discussion", "discussion_comment"}:
         return None, "publication restricted to eligible community events"
     if event_name == "schedule" or backfill:
         if scheduled_kind == "issue":
@@ -120,6 +123,10 @@ def decide(event_name, event, actor, ref, attempt, lookup=lookup_author,
             return None, "manual dispatch restricted to maintainer"
         inputs = event.get("inputs") or {}
         kind, number = inputs.get("kind"), inputs.get("number")
+        if recovery:
+            kind = inputs.get("report_kind")
+            if not inputs.get("recover_run") or (kind == "pull_request" and not prs_enabled) or (kind == "discussion" and not discussions_enabled):
+                return None, "recovery identity or publication opt-in missing"
         if kind not in KINDS or not isinstance(number, str) or not number.isascii() or not number.isdecimal():
             return None, "invalid manual target"
         # The same canonical number must be used in job concurrency and
@@ -132,6 +139,9 @@ def decide(event_name, event, actor, ref, attempt, lookup=lookup_author,
         if kind == "pull_request":
             if not eligible_pull_request(lookup_pr(number), number):
                 return None, "excluded, unavailable, or ineligible pull request"
+        elif recovery and kind == "issue":
+            if not eligible_open_issue((lookup_issue or lookup_open_issue)(number), number):
+                return None, "excluded or unavailable live issue"
         elif not allowed_author(lookup(kind, number)):
             return None, "excluded or unavailable original author"
         return (kind, number), "eligible manual target"

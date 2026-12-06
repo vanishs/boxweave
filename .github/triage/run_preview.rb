@@ -39,6 +39,7 @@ module NativeAutoSingleAttempt
     input, output = calls.zero? ? [0, 0] : (usage.any? ? usage.transpose.map(&:sum) : [nil, nil])
     { schema: 2, status: outcome, failure_kind: reason, mode: (@environment || {}).fetch('TRIAGE_MODE', 'preview'), published: false,
       cli_invocations: calls, model_calls: @model_calls.to_i,
+      decision_present: !!(@tool_ledger || {})['decision'],
       input_tokens: input, output_tokens: output, billed_credits: nil }
   end
 

@@ -31,13 +31,18 @@ def main():
             output.write(f"name={name}\n")
         return
 
-    if mode not in {"verify", "verify-plan", "verify-state", "verify-probe"}:
+    if mode not in {"verify", "verify-plan", "verify-state", "verify-envelope", "verify-probe"}:
         raise ValueError("unknown verification mode")
     name = os.environ["TRIAGE_RECEIPT_NAME"]
     run = read_uploaded(name, int(os.environ["TRIAGE_ARTIFACT_ID"]), run_id, attempt)
-    if mode in {"verify", "verify-plan", "verify-state"}:
+    if mode in {"verify", "verify-plan", "verify-state", "verify-envelope"}:
         if attempt != 1 or not trusted_run(run, run_id):
             raise ValueError("production reservation is not from the trusted assessment run")
+        if mode == "verify-envelope":
+            if not name.startswith("ct-envelope-v1-") or not name.endswith(f"-{run_id}"):
+                raise ValueError("invalid encrypted handoff witness")
+            print("CT_ENVELOPE=VISIBLE")
+            return
         if mode == "verify-state":
             if not name.startswith("ct-conversation-v1-"):
                 raise ValueError("invalid conversation witness")

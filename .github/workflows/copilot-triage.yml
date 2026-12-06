@@ -17,14 +17,20 @@ on:
       kind:
         description: Report type (read-only preview)
         type: choice
-        options: [issue, pull_request, discussion, scan, reconcile, board, board_apply, backfill, backfill_apply]
+        options: [issue, pull_request, discussion, scan, reconcile, board, board_apply, backfill, backfill_apply, recover_apply]
         required: true
       number:
         description: Report number (not needed for scan; excluded authors cannot be previewed)
         type: string
         required: false
+      report_kind:
+        description: Report type for explicit recover_apply
+        type: choice
+        options: [issue, pull_request, discussion]
+        default: issue
+        required: false
       recover_run:
-        description: Original run ID for reconcile or definitively not-started ordinary preview recovery
+        description: Original run ID for reconcile or verified ordinary attempt recovery
         type: string
         required: false
   pull_request:
@@ -83,6 +89,7 @@ jobs:
           ruby .github/triage/test_workflows.rb
           ruby .github/triage/test_board.rb ct-runtime-test
           ruby .github/triage/test_release_candidates.rb ct-runtime-test
+          ruby .github/triage/test_plan_envelope.rb
 
   receipt-transport-test:
     # No Copilot token, no report writes and no trusted receipt creation.
@@ -278,7 +285,7 @@ jobs:
           (github.event_name == 'discussion' || github.event_name == 'discussion_comment')))) &&
       ((github.event_name == 'schedule' && needs.discover-prs.result == 'success' &&
         needs.discover-prs.outputs.targets != '' && needs.discover-prs.outputs.targets != '[]') ||
-       (github.event_name == 'workflow_dispatch' && github.actor == 'vanishs' && inputs.kind != 'scan' && inputs.kind != 'reconcile' && inputs.kind != 'board' && inputs.kind != 'board_apply' && inputs.kind != 'backfill' && inputs.kind != 'backfill_apply') ||
+       (github.event_name == 'workflow_dispatch' && github.actor == 'vanishs' && inputs.kind != 'scan' && inputs.kind != 'reconcile' && inputs.kind != 'board' && inputs.kind != 'board_apply' && inputs.kind != 'backfill' && inputs.kind != 'backfill_apply' && inputs.kind != 'recover_apply') ||
        ((github.event_name == 'issues' || github.event_name == 'discussion' ||
          github.event_name == 'issue_comment' || github.event_name == 'discussion_comment') &&
         github.actor != 'vanishs' &&
@@ -293,6 +300,9 @@ jobs:
       max-parallel: 1
       matrix:
         scheduled_number: ${{ fromJSON(github.event_name == 'schedule' && needs.discover-prs.outputs.targets || '[0]') }}
+    concurrency:
+      group: copilot-triage-${{ matrix.scheduled_number || github.event.issue.number || github.event.discussion.number || github.event.inputs.number }}
+      cancel-in-progress: false
     uses: ./.github/workflows/copilot-triage-assess.yml
     permissions:
       contents: read
@@ -342,13 +352,18 @@ jobs:
       github.run_attempt == 1 &&
       vars.BOXWEAVE_TRIAGE_APPLY_ENABLED == 'true' &&
       (vars.BOXWEAVE_TRIAGE_PAUSED == '' || vars.BOXWEAVE_TRIAGE_PAUSED == 'false') &&
-      github.actor != 'vanishs' &&
+      ((github.event_name == 'workflow_dispatch' && github.actor == 'vanishs' &&
+        inputs.kind == 'recover_apply' && inputs.report_kind == 'issue' && inputs.recover_run != '') ||
+       (github.actor != 'vanishs' &&
       github.event.sender.type == 'User' &&
       github.event.issue.user.login != '' && github.event.issue.user.login != 'vanishs' &&
       (github.event_name == 'issues' ||
        (github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
         (github.event.comment.user.login == github.event.issue.user.login ||
-         github.event.comment.body == '/triage' || github.event.comment.body == '/triage reassess')))
+         github.event.comment.body == '/triage' || github.event.comment.body == '/triage reassess')))))
+    concurrency:
+      group: copilot-triage-${{ github.event.issue.number || github.event.discussion.number || github.event.inputs.number }}
+      cancel-in-progress: false
     uses: ./.github/workflows/copilot-triage-assess.yml
     permissions:
       contents: read
@@ -356,10 +371,13 @@ jobs:
       pull-requests: read
       discussions: read
       actions: read
+      checks: read
+      statuses: read
     with:
       mode: apply
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+      TRIAGE_PLAN_KEY: ${{ secrets.TRIAGE_PLAN_KEY }}
 
   apply-pr:
     needs: [discover-prs]
@@ -372,18 +390,23 @@ jobs:
       vars.BOXWEAVE_TRIAGE_APPLY_ENABLED == 'true' &&
       vars.BOXWEAVE_TRIAGE_PRS_ENABLED == 'true' &&
       (vars.BOXWEAVE_TRIAGE_PAUSED == '' || vars.BOXWEAVE_TRIAGE_PAUSED == 'false') &&
-      ((github.event_name == 'schedule' && needs.discover-prs.result == 'success' &&
+      ((github.event_name == 'workflow_dispatch' && github.actor == 'vanishs' &&
+        inputs.kind == 'recover_apply' && inputs.report_kind == 'pull_request' && inputs.recover_run != '') ||
+       (((github.event_name == 'schedule' && needs.discover-prs.result == 'success' &&
         needs.discover-prs.outputs.targets != '' && needs.discover-prs.outputs.targets != '[]') ||
        (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
         github.actor != 'vanishs' && github.event.sender.type == 'User' &&
         github.event.issue.user.login != '' && github.event.issue.user.login != 'vanishs' &&
         (github.event.comment.user.login == github.event.issue.user.login ||
-         github.event.comment.body == '/triage' || github.event.comment.body == '/triage reassess')))
+         github.event.comment.body == '/triage' || github.event.comment.body == '/triage reassess')))))
     strategy:
       fail-fast: true
       max-parallel: 1
       matrix:
         scheduled_number: ${{ fromJSON(github.event_name == 'schedule' && needs.discover-prs.outputs.targets || '[0]') }}
+    concurrency:
+      group: copilot-triage-${{ matrix.scheduled_number || github.event.issue.number || github.event.discussion.number || github.event.inputs.number }}
+      cancel-in-progress: false
     uses: ./.github/workflows/copilot-triage-assess.yml
     permissions:
       contents: read
@@ -398,6 +421,7 @@ jobs:
       scheduled_number: ${{ matrix.scheduled_number }}
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+      TRIAGE_PLAN_KEY: ${{ secrets.TRIAGE_PLAN_KEY }}
 
   preview-maintenance-issue:
     needs: [discover-prs, assess, apply-pr]
@@ -419,6 +443,9 @@ jobs:
       fail-fast: true
       matrix:
         work: ${{ fromJSON(needs.discover-prs.outputs.issues) }}
+    concurrency:
+      group: copilot-triage-${{ matrix.work.number }}
+      cancel-in-progress: false
     uses: ./.github/workflows/copilot-triage-assess.yml
     permissions:
       contents: read
@@ -426,6 +453,8 @@ jobs:
       pull-requests: read
       discussions: read
       actions: read
+      checks: read
+      statuses: read
     with:
       mode: preview
       scheduled_kind: issue
@@ -455,6 +484,9 @@ jobs:
       fail-fast: true
       matrix:
         work: ${{ fromJSON(needs.discover-prs.outputs.issues) }}
+    concurrency:
+      group: copilot-triage-${{ matrix.work.number }}
+      cancel-in-progress: false
     uses: ./.github/workflows/copilot-triage-assess.yml
     permissions:
       contents: read
@@ -462,6 +494,8 @@ jobs:
       pull-requests: read
       discussions: read
       actions: read
+      checks: read
+      statuses: read
     with:
       mode: apply
       scheduled_kind: issue
@@ -469,6 +503,7 @@ jobs:
       release_id: ${{ matrix.work.release_id }}
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+      TRIAGE_PLAN_KEY: ${{ secrets.TRIAGE_PLAN_KEY }}
 
   apply-discussion:
     if: >-
@@ -478,14 +513,19 @@ jobs:
       github.run_attempt == 1 &&
       vars.BOXWEAVE_TRIAGE_APPLY_ENABLED == 'true' &&
       (vars.BOXWEAVE_TRIAGE_PAUSED == '' || vars.BOXWEAVE_TRIAGE_PAUSED == 'false') &&
-      github.actor != 'vanishs' &&
-      github.event.sender.type == 'User' &&
       vars.BOXWEAVE_TRIAGE_DISCUSSIONS_ENABLED == 'true' &&
+      ((github.event_name == 'workflow_dispatch' && github.actor == 'vanishs' &&
+        inputs.kind == 'recover_apply' && inputs.report_kind == 'discussion' && inputs.recover_run != '') ||
+       (github.actor != 'vanishs' &&
+      github.event.sender.type == 'User' &&
       github.event.discussion.user.login != '' && github.event.discussion.user.login != 'vanishs' &&
       (github.event_name == 'discussion' ||
        (github.event_name == 'discussion_comment' &&
         (github.event.comment.user.login == github.event.discussion.user.login ||
-         github.event.comment.body == '/triage' || github.event.comment.body == '/triage reassess')))
+         github.event.comment.body == '/triage' || github.event.comment.body == '/triage reassess')))))
+    concurrency:
+      group: copilot-triage-${{ github.event.issue.number || github.event.discussion.number || github.event.inputs.number }}
+      cancel-in-progress: false
     uses: ./.github/workflows/copilot-triage-assess.yml
     permissions:
       contents: read
@@ -493,7 +533,10 @@ jobs:
       pull-requests: read
       discussions: write
       actions: read
+      checks: read
+      statuses: read
     with:
       mode: apply
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+      TRIAGE_PLAN_KEY: ${{ secrets.TRIAGE_PLAN_KEY }}

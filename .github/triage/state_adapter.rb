@@ -73,6 +73,7 @@ module BoxWeaveTargetGuard
            author && author['__typename'] == 'User' && author['login'].is_a?(String) &&
            !author['login'].empty? && author['login'].downcase != 'vanishs' &&
            !author['login'].downcase.end_with?('[bot]') &&
+           item['closed'] == false &&
            (!pull_request? || (item['baseRefName'] == 'v1' && item['isDraft'] == false))
       raise IssueAssessment::Skipped, 'live report no longer eligible'
     end
@@ -103,10 +104,8 @@ module BoxWeaveTargetGuard
   def verify_evidence(decision)
     # A cached diff record is not a fresh observation. Pin the target head
     # before and after the upstream evidence digest verification.
-    if pull_request?
-      fetch_report
-      @evidence_tools = nil
-    end
+    fetch_report if pull_request?
+    @evidence_tools = nil
     super
     fetch_report if pull_request?
   end

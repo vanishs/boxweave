@@ -8,7 +8,7 @@ import sys
 
 from conversation_store import read_zip
 from gate import REPOSITORY, REPOSITORY_ID, allowed_author, trusted_context, paused
-from receipts import api, trusted_run
+from receipts import api, trusted_run, original_jobs, run_artifacts
 from work_identity import positive
 
 HASH = re.compile(r"[0-9a-f]{64}")
@@ -31,10 +31,7 @@ def load_intent(run_id, number, fetch=api, download=read_zip):
     run = fetch(f"repos/{REPOSITORY}/actions/runs/{run_id}/attempts/1")
     if not trusted_run(run, run_id) or run.get("status") != "completed":
         raise ValueError("original producer unavailable or unsettled")
-    job_response = fetch(f"repos/{REPOSITORY}/actions/runs/{run_id}/attempts/1/jobs?per_page=100")
-    jobs = job_response["jobs"]
-    if job_response["total_count"] != len(jobs):
-        raise ValueError("original job inventory incomplete")
+    jobs = original_jobs(run_id, fetch)
     lanes = {f"apply-issue / ct-assess-{number}": "issue",
              f"apply-pr / ct-assess-{number}": "pull_request",
              f"apply-maintenance-issue / ct-assess-{number}": "issue"}
@@ -55,10 +52,7 @@ def load_intent(run_id, number, fetch=api, download=read_zip):
     steps = job.get("steps", [])
     if len([s for s in steps if s.get("name") == "Persist sanitized publication intent" and s.get("conclusion") == "success"]) != 1:
         raise ValueError("original publication intent unavailable")
-    listing = fetch(f"repos/{REPOSITORY}/actions/runs/{run_id}/artifacts?per_page=100")
-    artifacts = listing["artifacts"]
-    if listing["total_count"] != len(artifacts):
-        raise ValueError("original artifact inventory incomplete")
+    artifacts = run_artifacts(run_id, fetch)
     pattern = re.compile(rf"ct-plan-v1-{kind}-{number}-([0-9a-f]{{64}})-{run_id}")
     candidates = [a for a in artifacts if pattern.fullmatch(a.get("name", "")) and a.get("expired") is False]
     if len(candidates) != 1:

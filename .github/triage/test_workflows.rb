@@ -22,16 +22,28 @@ raise 'preview has write authority' if jobs['assess']['permissions'].value?('wri
 raise 'unsafe PR target event' if (main['on'] || main[true]).key?('pull_request_target')
 target = shared.fetch('jobs').fetch('target')
 steps = target.fetch('steps')
+publish_job = shared.fetch('jobs').fetch('publish')
+publish_steps = publish_job.fetch('steps')
 names = steps.filter_map { |step| step['name'] }
+publish_names = publish_steps.filter_map { |step| step['name'] }
+raise 'assessment job has write authority' if target.fetch('permissions').value?('write')
+raise 'publisher receives Copilot secret' if publish_job.to_s.include?('COPILOT_GITHUB_TOKEN')
+raise 'publisher lacks dependency' unless publish_job['needs'] == 'target'
+raise 'target lease ends before publication' unless %w[assess apply-issue apply-pr apply-discussion preview-maintenance-issue apply-maintenance-issue].all? { |lane| jobs[lane].dig('concurrency', 'group').to_s.start_with?('copilot-triage-') }
 sequence = ['Resolve eligible report before AI setup', 'Prepare report without Copilot credentials',
             'Check persistent attempt receipts', 'Persist attempt reservation before inference',
             'Confirm reservation is visible before spending credits', 'Preview decision without publishing',
             'Persist sanitized publication intent', 'Confirm publication intent visibility',
-            'Apply validated plan without Copilot credentials', 'Persist publication outcome', 'Persist conversation state',
-            'Confirm conversation state visibility']
+            'Seal plan for independent publisher', 'Upload encrypted short-lived handoff', 'Confirm encrypted handoff visibility']
 indices = sequence.map { |name| names.index(name) || raise("missing runtime step: #{name}") }
 raise 'runtime order changed' unless indices == indices.sort && indices.uniq.length == indices.length
-publisher = steps.find { |step| step['id'] == 'publish' }
+sequence = ['Confirm original target and encrypted artifact', 'Download encrypted handoff from this run',
+            'Authenticate and open local handoff', 'Recheck stable release before publishing',
+            'Apply validated plan without Copilot credentials', 'Persist publication outcome', 'Persist conversation state',
+            'Confirm conversation state visibility']
+indices = sequence.map { |name| publish_names.index(name) || raise("missing publisher step: #{name}") }
+raise 'publisher order changed' unless indices == indices.sort && indices.uniq.length == indices.length
+publisher = publish_steps.find { |step| step['id'] == 'publish' }
 raise 'publisher receives Copilot credentials' if publisher.fetch('env').key?('COPILOT_GITHUB_TOKEN')
 raise 'PR publisher gate missing' unless publisher.fetch('env').key?('BOXWEAVE_TRIAGE_PRS_ENABLED')
 checkout = steps.find { |step| step['name'] == 'Checkout trusted BoxWeave policy and evidence' }
@@ -46,5 +58,5 @@ raise 'maintenance bypasses serialized PR lane' unless maintenance['needs'].incl
 raise 'maintenance issue write boundary changed' unless maintenance['permissions'].select { |_, value| value == 'write' }.keys == ['issues']
 raise 'release write credential leaked' if maintenance.to_s.include?('BOXWEAVE_RELEASE_APP') || jobs['discover-prs'].to_s.include?('COPILOT_GITHUB_TOKEN')
 raise 'manual inventory accidentally calls model' unless jobs['assess']['if'].include?("inputs.kind != 'backfill'")
-raise 'release readback missing' unless names.include?('Recheck stable release before publishing')
+raise 'release readback missing' unless publish_names.include?('Recheck stable release before publishing')
 puts 'Shared CT workflow wiring and permission boundaries PASS'
