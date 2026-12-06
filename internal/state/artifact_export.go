@@ -35,19 +35,28 @@ type artifactExportRecord struct {
 }
 
 func readArtifactReservation(ctx context.Context, q artifactQuery, project string) (int64, int64, error) {
-	var count int64
-	var size int64
-	e := q.QueryRowContext(ctx, `SELECT count(*),COALESCE(sum(CASE WHEN b.action='artifact_begin' THEN CAST(json_extract(b.safe_intent,'$.size') AS INTEGER)
- WHEN b.state='SUCCEEDED' THEN COALESCE((SELECT CAST(json_extract(substr(e.safe_detail,17),'$.size') AS INTEGER) FROM operation_events e
+	var count, size, invalid int64
+	// Preserve conservative maximum reservations for exports with missing
+	// size evidence. Do not coerce malformed or absent begin sizes into zero,
+	// or let one negative row offset other valid outstanding reservations.
+	e := q.QueryRowContext(ctx, `WITH reserved AS (
+ SELECT b.action, CASE WHEN b.action='artifact_begin' THEN json_extract(b.safe_intent,'$.size')
+ WHEN b.state='SUCCEEDED' THEN COALESCE((SELECT json_extract(substr(e.safe_detail,17),'$.size') FROM operation_events e
  WHERE e.operation_id=b.id AND e.state='SUCCEEDED' AND substr(e.safe_detail,1,16)='ARTIFACT_EXPORT:'),?)
- ELSE CASE WHEN b.action='artifact_from_file' THEN ? ELSE ? END END),0)
+ ELSE CASE WHEN b.action='artifact_from_file' THEN ? ELSE ? END END AS size
  FROM operations b WHERE b.layer=? AND b.action IN ('artifact_begin','backup_export','artifact_from_file','image_export')
  AND b.state NOT IN ('FAILED','CANCELLED') AND NOT EXISTS(
  SELECT 1 FROM operations d JOIN operation_events e ON e.operation_id=d.id
  WHERE d.layer=b.layer AND d.resource_key='artifact:'||b.id AND d.action IN ('artifact_abort','artifact_delete')
- AND d.state='SUCCEEDED' AND e.state='SUCCEEDED' AND e.safe_detail='ARTIFACT_REMOVED')`, ArtifactMaxBytes, TransferMaxBytes, ArtifactMaxBytes, project).Scan(&count, &size)
-	if e == nil && (count < 0 || size < 0) {
+ AND d.state='SUCCEEDED' AND e.state='SUCCEEDED' AND e.safe_detail='ARTIFACT_REMOVED'))
+ SELECT count(*),COALESCE(sum(size),0),
+ COALESCE(sum(CASE WHEN typeof(size)='integer' AND size BETWEEN CASE WHEN action='artifact_from_file' THEN 0 ELSE 1 END AND ? THEN 0 ELSE 1 END),0)
+ FROM reserved`, ArtifactMaxBytes, TransferMaxBytes, ArtifactMaxBytes, project, ArtifactMaxBytes).Scan(&count, &size, &invalid)
+	if e == nil && (count < 0 || size < 0 || invalid != 0) {
 		e = ErrState
+	}
+	if e != nil {
+		return 0, 0, e
 	}
 	return count, size, e
 }
@@ -62,12 +71,16 @@ func reserveArtifactBytes(ctx context.Context, tx *sql.Tx, project string, reque
 	return nil
 }
 
+const archiveSpaceCheckInterval int64 = 16 << 20
+
 type boundedArchiveWriter struct {
-	ctx   context.Context
-	f     *os.File
-	n     int64
-	limit int64
-	h     hash.Hash
+	ctx            context.Context
+	f              *os.File
+	n              int64
+	limit          int64
+	h              hash.Hash
+	nextSpaceCheck int64
+	spaceCheck     func(*os.File) (uint64, error)
 }
 
 func (w *boundedArchiveWriter) Write(b []byte) (int, error) {
@@ -78,8 +91,25 @@ func (w *boundedArchiveWriter) Write(b []byte) (int, error) {
 	if limit == 0 {
 		limit = ArtifactMaxBytes
 	}
-	if int64(len(b)) > limit-w.n {
+	if w.n < 0 || w.n > limit || int64(len(b)) > limit-w.n {
 		return 0, ErrInvalid
+	}
+	// Unknown-size exports may have waited after admission. Recheck the
+	// exact stage filesystem on first write and at bounded byte intervals.
+	// A refusal is not a successful seal or evidence of removal.
+	if len(b) > 0 && w.n+int64(len(b)) >= w.nextSpaceCheck {
+		check := w.spaceCheck
+		if check == nil {
+			check = stageFileSpace
+		}
+		free, e := check(w.f)
+		if e != nil {
+			return 0, e
+		}
+		if e = stageSpaceFits(free, int64(len(b))); e != nil {
+			return 0, e
+		}
+		w.nextSpaceCheck = w.n + int64(len(b)) + archiveSpaceCheckInterval
 	}
 	n, e := w.f.Write(b)
 	w.n += int64(n)

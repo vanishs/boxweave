@@ -3,8 +3,10 @@ package state
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -369,6 +371,35 @@ func TestPR177D1SnapshotSchemaAndEmptyScoped(t *testing.T) {
 	t.Log("D1_EMPTY_SCOPED_AND_SCHEMA_REFUSAL_PASS")
 }
 
+// The large test must not keep full DB/WAL/SHM copies in the test heap
+// while measuring a resource-aware snapshot. Bind every byte and filename
+// with streaming digests and exact lengths instead.
+type d1FileWitness struct {
+	size   int64
+	digest [sha256.Size]byte
+}
+
+func d1StreamWitness(t *testing.T, dir string) map[string]d1FileWitness {
+	t.Helper()
+	out := map[string]d1FileWitness{}
+	for _, n := range d0FileNames(t, dir) {
+		f, e := os.Open(filepath.Join(dir, n))
+		if e != nil {
+			t.Fatal(e)
+		}
+		h := sha256.New()
+		size, e := io.Copy(h, f)
+		ce := f.Close()
+		if e != nil || ce != nil {
+			t.Fatal(n, e, ce)
+		}
+		var d [sha256.Size]byte
+		copy(d[:], h.Sum(nil))
+		out[n] = d1FileWitness{size, d}
+	}
+	return out
+}
+
 func TestP1DiagnosticLargeLiveAndCold(t *testing.T) {
 	ctx := context.Background()
 	var fs unix.Statfs_t
@@ -389,13 +420,13 @@ func TestP1DiagnosticLargeLiveAndCold(t *testing.T) {
 	w.expect(t, "D1_GROWN")
 	check := func(want string) {
 		t.Helper()
-		before := d1Contents(t, dir)
-		if len(before["ledger.sqlite"])+len(before["ledger.sqlite-wal"]) <= int(diagnosticFallbackBytes) {
+		before := d1StreamWitness(t, dir)
+		if before["ledger.sqlite"].size+before["ledger.sqlite-wal"].size <= diagnosticFallbackBytes {
 			t.Fatal("fixture below former cap")
 		}
 		snap, err := OpenDiagnosticSnapshot(ctx, path)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("capture %s, source bytes=%d: %v", want, before["ledger.sqlite"].size+before["ledger.sqlite-wal"].size, err)
 		}
 		if snap.Capture != want {
 			t.Fatal(snap.Capture)
@@ -407,7 +438,7 @@ func TestP1DiagnosticLargeLiveAndCold(t *testing.T) {
 		if err = snap.Close(); err != nil {
 			t.Fatal(err)
 		}
-		if !reflect.DeepEqual(before, d1Contents(t, dir)) {
+		if !reflect.DeepEqual(before, d1StreamWitness(t, dir)) {
 			t.Fatal("large source changed")
 		}
 	}

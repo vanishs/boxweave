@@ -51,6 +51,15 @@ func (s *Store) openTransferDirectory(create bool) (*os.Root, error) {
 	return openPrivateStageDirectory(s.transferDirectory(), create)
 }
 
+// Match both advisory preflight and the actual private stage open.
+func validPrivateStageDirectory(info os.FileInfo) bool {
+	if info == nil || !info.IsDir() || info.Mode().Perm() != 0700 {
+		return false
+	}
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return ok && st.Uid == uint32(os.Geteuid())
+}
+
 // Shared confined directory primitive; path is controller-derived, not client input.
 func openPrivateStageDirectory(p string, create bool) (*os.Root, error) {
 	if create {
@@ -77,11 +86,7 @@ func openPrivateStageDirectory(p string, create bool) (*os.Root, error) {
 	if e != nil {
 		return nil, e
 	}
-	if !before.IsDir() || before.Mode().Perm() != 0700 {
-		return nil, ErrState
-	}
-	st, ok := before.Sys().(*syscall.Stat_t)
-	if !ok || st.Uid != uint32(os.Geteuid()) {
+	if !validPrivateStageDirectory(before) {
 		return nil, ErrState
 	}
 	root, e := os.OpenRoot(p)
@@ -89,7 +94,7 @@ func openPrivateStageDirectory(p string, create bool) (*os.Root, error) {
 		return nil, e
 	}
 	after, e := root.Stat(".")
-	if e != nil || !os.SameFile(before, after) {
+	if e != nil || !os.SameFile(before, after) || !validPrivateStageDirectory(after) {
 		root.Close()
 		return nil, ErrState
 	}

@@ -46,7 +46,7 @@ The table below is the source-level public catalog, checked by the discovery tes
 | `port_forward_create` | Mutation | Native Incus host listener protocol/address/port -> verified owned Box UUID (native status Running or Ready, not guest readiness)/guest port; default loopback is not LAN-reachable, explicit LAN/public bind authorized, native device verification and external reachability are separate. |
 | `port_forward_delete` | Mutation | Remove verified owned native forwarding only. |
 | `box_peer_set` | Mutation | Allow or revoke directional private access from exact owned source Box UUID to target Box UUID; no CIDR/IP/port/protocol policy DSL. Current Scoped candidate supports routine authenticated MCP grant/revoke; historical Legacy workflows are not current fallback. |
-| `host_status` | Read | Read-only this-layer controller **VERSION/build SHA**, Incus version/API capabilities and bounded readiness, attention and Scoped capacity with no foreign host inventory. Includes stage_capacity: logical reservations and separate filesystem observations, not physical quota proof. |
+| `host_status` | Read | Read-only this-layer controller **VERSION/build SHA**, Incus version/API capabilities and bounded readiness, attention and Scoped capacity with no foreign host inventory. Includes stage_capacity_status and stage_capacity: verified/unknown ledger observation, logical reservations and separate filesystem observations, not physical quota proof. |
 
 No `http_route_*`, `acl_rule_*`, `diagnostic_get`, Caddy API, generic host shell/file/Incus management or additional management transport. Read-only failures return Tracking ID + safe classified error; admitted Operation failures include diagnostic summary in `operation_get`. Detailed logs remain host-local.
 

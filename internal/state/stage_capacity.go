@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"syscall"
 
 	"golang.org/x/sys/unix"
 )
@@ -54,11 +53,7 @@ func stageFilesystemSpace(path string) (uint64, error) {
 		path = filepath.Dir(path)
 		before, e = os.Lstat(path)
 	}
-	if e != nil || !before.IsDir() || before.Mode().Perm()&0077 != 0 {
-		return 0, ErrStageSpaceUnverified
-	}
-	st, ok := before.Sys().(*syscall.Stat_t)
-	if !ok || st.Uid != uint32(os.Geteuid()) {
+	if e != nil || !validPrivateStageDirectory(before) {
 		return 0, ErrStageSpaceUnverified
 	}
 	// Parent must be physical, just as when opening the controller DB.
@@ -77,11 +72,17 @@ func stageFilesystemSpace(path string) (uint64, error) {
 	}
 	defer f.Close()
 	after, e := f.Stat()
-	if e != nil || !os.SameFile(before, after) {
+	if e != nil || !os.SameFile(before, after) || !validPrivateStageDirectory(after) {
 		return 0, ErrStageSpaceUnverified
 	}
+	return stageFileSpace(f)
+}
+
+// Used on an already verified, pinned stage descriptor. This is an
+// observation, not a reservation and not proof of physical quota.
+func stageFileSpace(f *os.File) (uint64, error) {
 	var fs unix.Statfs_t
-	if unix.Fstatfs(int(f.Fd()), &fs) != nil {
+	if f == nil || unix.Fstatfs(int(f.Fd()), &fs) != nil {
 		return 0, ErrStageSpaceUnverified
 	}
 	return stageAvailableBytes(fs.Bavail, fs.Bsize)

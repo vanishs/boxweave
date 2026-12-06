@@ -45,3 +45,8 @@ Optional #215 Python suite: original `7f7f39527662e408412f9b2c9cb7ddce` exit zer
 The above limitations are future work or separately approved design decisions, not silent PASS claims. Preserve the fixed current trust model and existing physical/backend boundaries. BH-019 strong nested isolation is separate post-v1 research, not resolved here. The dedicated release-request issue is not a release request. No open issue closed merely because this PR passed. #234 generated tool documentation, #224/#235 CI/CD and completed #225 recovery are separate; no duplicated scope. The retained P0 research Box and source/log worktrees are intentionally left as evidence, not claimed removed.
 
 Public guidance: [using BoxWeave](../getting-started/USE_BOXWEAVE.md), [MCP contracts](../design/MCP_TOOL_CONTRACTS.md), [Doctor/Recover](../process/DOCTOR_RECOVER.md). Additive observable MCP semantics warrant Minor-class review at authorized release preparation; VERSION remains unchanged. No release tag, publication approval, upgrade or production mutation is inferred from acceptance. Merge is a distinct normal protected-v1 decision.
+
+
+## Additional pre-merge review (after P8)
+
+The owner requested a cross-phase code review after the documentation closeout. See [pre-merge hardening](V1_CAPACITY_PREMERGE_REVIEW.md) for the additional changes and their separate exact-head acceptance. The accepted P7/P8 evidence above remains historical, not the final amended candidate verdict.

@@ -36,6 +36,9 @@ func TestP4StageCapacityWire(t *testing.T) {
 	status := func() state.StageCapacityReport {
 		t.Helper()
 		data := call("host_status", map[string]any{})
+		if data["stage_capacity_status"] != "OBSERVED" {
+			t.Fatal(data)
+		}
 		raw, e := json.Marshal(data["stage_capacity"])
 		if e != nil {
 			t.Fatal(e)
@@ -118,6 +121,13 @@ func TestP4StageCapacityErrorsAndNavigation(t *testing.T) {
 	s.StageCapacity.Artifacts = c
 	s.StageCapacity.FileTransfers.FilesystemStatus = "UNVERIFIED"
 	if !s.CapacityNeedsReview() || !s.Ready {
+		t.Fatal(s)
+	}
+}
+
+func TestPremergeUnverifiedStageCapacityNavigation(t *testing.T) {
+	s := HostStatus{Ready: true, StageCapacityStatus: "UNVERIFIED"}
+	if !s.CapacityNeedsReview() || !s.Ready || s.StageCapacity != nil {
 		t.Fatal(s)
 	}
 }

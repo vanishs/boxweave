@@ -544,9 +544,36 @@ func (r Reader) ListLocalImageCatalog(ctx context.Context, after string, limit i
 	if err != nil {
 		return nil, "", err
 	}
+	return readLocalCatalogPage(ctx, c, after, limit)
+}
+
+type catalogPageReader interface {
+	GetImageAliases() ([]api.ImageAliasesEntry, error)
+	GetImages() ([]api.Image, error)
+}
+
+// Empty or exhausted alias pages need no image inventory. Do not turn
+// a cache-only controller into an expensive inventory read on every list.
+func readLocalCatalogPage(ctx context.Context, c catalogPageReader, after string, limit int) ([]ImageCatalogEntry, string, error) {
+	if e := ctx.Err(); e != nil {
+		return nil, "", e
+	}
 	aliases, err := c.GetImageAliases()
 	if err != nil {
 		return nil, "", err
+	}
+	eligible := false
+	for i := range aliases {
+		if e := ctx.Err(); e != nil {
+			return nil, "", e
+		}
+		if aliases[i].Name > after && catalogAliasEligible(&aliases[i]) {
+			eligible = true
+			break
+		}
+	}
+	if !eligible {
+		return []ImageCatalogEntry{}, "", ctx.Err()
 	}
 	images, err := c.GetImages()
 	if err != nil {

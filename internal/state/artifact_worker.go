@@ -176,6 +176,12 @@ func (w Worker) executeArtifact(id, project, action string, in ArtifactIntent, d
 func artifactFailureClass(ctx context.Context, e error, export bool) string {
 	interrupted := ctx.Err() != nil || errors.Is(e, context.Canceled) || errors.Is(e, context.DeadlineExceeded)
 	if export {
+		if errors.Is(e, ErrStageSpaceLow) {
+			return "ARTIFACT_EXPORT_STAGE_SPACE_LOW_EFFECT_UNVERIFIED"
+		}
+		if errors.Is(e, ErrStageSpaceUnverified) {
+			return "ARTIFACT_EXPORT_STAGE_SPACE_UNVERIFIED"
+		}
 		if interrupted {
 			return "ARTIFACT_EXPORT_INTERRUPTED_EFFECT_UNVERIFIED"
 		}

@@ -1,7 +1,9 @@
 package state
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -179,6 +181,20 @@ func TestP4ArtifactLedgerScale(t *testing.T) {
 }
 
 func TestP4InterruptedExportRetainsReservation(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		failure error
+		class   string
+	}{
+		{"timeout", context.DeadlineExceeded, "ARTIFACT_EXPORT_INTERRUPTED_EFFECT_UNVERIFIED"},
+		{"low_space", ErrStageSpaceLow, "ARTIFACT_EXPORT_STAGE_SPACE_LOW_EFFECT_UNVERIFIED"},
+		{"unverified_space", ErrStageSpaceUnverified, "ARTIFACT_EXPORT_STAGE_SPACE_UNVERIFIED"},
+	} {
+		t.Run(tc.name, func(t *testing.T) { testExportRefusalRetainsReservation(t, tc.failure, tc.class) })
+	}
+}
+
+func testExportRefusalRetainsReservation(t *testing.T, failure error, class string) {
 	ctx := context.Background()
 	s, tok, b := s3OwnedFileFixture(t)
 	raw, e := json.Marshal(ArtifactIntent{SourceBoxID: b.UUID, SourcePath: "/tmp/p4-interrupted"})
@@ -202,12 +218,12 @@ func TestP4InterruptedExportRetainsReservation(t *testing.T) {
 		if e != nil {
 			return int64(n), e
 		}
-		return int64(n), context.DeadlineExceeded
+		return int64(n), failure
 	}); e != nil {
 		t.Fatal(e)
 	}
 	r = waitTransferTest(t, s, r.ID, "UNKNOWN")
-	if r.ErrorClass != "ARTIFACT_EXPORT_INTERRUPTED_EFFECT_UNVERIFIED" || OperationCause(r) != "ARTIFACT_EVIDENCE" {
+	if r.ErrorClass != class || OperationCause(r) != "ARTIFACT_EVIDENCE" {
 		t.Fatal(r)
 	}
 	cap, e := s.ReadStageCapacity(ctx, b.Project)
@@ -217,5 +233,117 @@ func TestP4InterruptedExportRetainsReservation(t *testing.T) {
 	dup, e := s.AdmitScoped(ctx, a)
 	if e != nil || !dup.Duplicate || dup.ID != r.ID || dup.State != "UNKNOWN" {
 		t.Fatal(dup, e)
+	}
+}
+
+func TestPremergeArchiveWriterRechecksPinnedSpace(t *testing.T) {
+	f, e := os.CreateTemp(t.TempDir(), "archive")
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer f.Close()
+	calls := 0
+	h := sha256.New()
+	w := boundedArchiveWriter{ctx: context.Background(), f: f, limit: 64 << 20, h: h, spaceCheck: func(got *os.File) (uint64, error) {
+		if got != f {
+			t.Fatal("wrong stage")
+		}
+		calls++
+		if calls == 1 {
+			return stageSpaceMargin + 64<<20, nil
+		}
+		return stageSpaceMargin, nil
+	}}
+	// Write actual small bytes, then place the next periodic checkpoint
+	// at the next write; no physical low-space fixture or disk filling.
+	if n, e := w.Write([]byte("abc")); e != nil || n != 3 || calls != 1 {
+		t.Fatal(n, e, calls)
+	}
+	if n, e := w.Write([]byte("def")); e != nil || n != 3 || calls != 1 {
+		t.Fatal(n, e, calls)
+	}
+	w.nextSpaceCheck = w.n + 1
+	if n, e := w.Write([]byte("g")); !errors.Is(e, ErrStageSpaceLow) || n != 0 || calls != 2 || w.n != 6 {
+		t.Fatal(n, e, calls, w.n)
+	}
+	info, e := f.Stat()
+	sum := sha256.Sum256([]byte("abcdef"))
+	if e != nil || info.Size() != 6 || !bytes.Equal(h.Sum(nil), sum[:]) {
+		t.Fatal(info, e)
+	}
+	for _, e := range []error{ErrStageSpaceLow, ErrStageSpaceUnverified} {
+		class := artifactFailureClass(context.Background(), e, true)
+		if OperationCause(Receipt{State: "UNKNOWN", ErrorClass: class}) != "ARTIFACT_EVIDENCE" {
+			t.Fatal(class)
+		}
+	}
+}
+
+func TestPremergeStageDirectoryModeParity(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "stage")
+	if e := os.Mkdir(path, 0700); e != nil {
+		t.Fatal(e)
+	}
+	for _, mode := range []os.FileMode{0500, 0600, 0750, 0777, 0700} {
+		if e := os.Chmod(path, mode); e != nil {
+			t.Fatal(e)
+		}
+		_, observed := stageFilesystemSpace(path)
+		root, opened := openPrivateStageDirectory(path, false)
+		if root != nil {
+			root.Close()
+		}
+		if mode == 0700 {
+			if observed != nil || opened != nil {
+				t.Fatal(mode, observed, opened)
+			}
+		} else if !errors.Is(observed, ErrStageSpaceUnverified) || opened == nil {
+			t.Fatal(mode, observed, opened)
+		}
+	}
+}
+
+func TestPremergeMalformedArtifactReservationFailsClosed(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	_, tok, e := s.IssueToken(ctx, time.Hour)
+	if e != nil {
+		t.Fatal(e)
+	}
+	admit := func(key string) (Receipt, error) {
+		return s.AdmitArtifact(ctx, Admission{Layer: "L0", ActorID: tok.ID, TokenID: tok.ID, Key: "premerge-reservation-" + key, RequestID: "test"}, "artifact_begin", ArtifactIntent{Kind: "image", Size: 16, SHA256: hashTransferBytes([]byte("fixture"))})
+	}
+	first, e := admit("original")
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = admit("second"); e != nil {
+		t.Fatal(e)
+	}
+	var original string
+	if e = s.db.QueryRow("SELECT safe_intent FROM operations WHERE id=?", first.ID).Scan(&original); e != nil {
+		t.Fatal(e)
+	}
+	for i, bad := range []string{`{}`, `{"size":-1}`, `{"size":"12"}`, `{"size":1.5}`, `{"size":2147483649}`, `{"size":0}`} {
+		if _, e = s.db.Exec("UPDATE operations SET safe_intent=? WHERE id=?", bad, first.ID); e != nil {
+			t.Fatal(e)
+		}
+		if _, e = s.ReadStageCapacity(ctx, "L0"); e == nil {
+			t.Fatal("invalid capacity accepted", bad)
+		}
+		if _, e = admit(fmt.Sprintf("refused-%d", i)); e == nil {
+			t.Fatal("fresh reservation admitted", bad)
+		}
+	}
+	if _, e = s.db.Exec("UPDATE operations SET safe_intent=? WHERE id=?", original, first.ID); e != nil {
+		t.Fatal(e)
+	}
+	c, e := s.ReadStageCapacity(ctx, "L0")
+	if e != nil || c.Artifacts.ReservedObjects != 2 || c.Artifacts.ReservedBytes != 32 {
+		t.Fatal(c, e)
+	}
+	duplicate, e := admit("original")
+	if e != nil || !duplicate.Duplicate || duplicate.ID != first.ID {
+		t.Fatal(duplicate, e)
 	}
 }

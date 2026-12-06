@@ -7,9 +7,9 @@ import (
 	"math"
 	"os"
 	"syscall"
+	"time"
 
 	"github.com/lxc/incus/v7/shared/api"
-	"time"
 )
 
 // Bound temporary download storage independently of the artifact ledger.

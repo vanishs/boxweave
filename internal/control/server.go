@@ -78,6 +78,7 @@ type Service struct {
 }
 
 type HostStatus struct {
+	StageCapacityStatus     string                        `json:"stage_capacity_status"`
 	StageCapacity           *state.StageCapacityReport    `json:"stage_capacity,omitempty"`
 	TrackingID              string                        `json:"tracking_id"`
 	Version                 string                        `json:"version"`
@@ -108,21 +109,47 @@ func newTrackingID() (string, error) {
 	}
 	return hex.EncodeToString(b), nil
 }
-func binaryDigest() string {
-	name, err := os.Executable()
-	if err != nil {
-		return ""
+
+// Linux pins the executable of the running process even when a new
+// binary replaces the installed pathname. Only cache a successful digest;
+// an unavailable procfs observation is omitted and can be retried.
+type executableDigestCache struct {
+	mu     sync.Mutex
+	digest string
+}
+
+func (c *executableDigestCache) read(open func() (*os.File, error)) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.digest != "" {
+		return c.digest
 	}
-	f, err := os.Open(name)
+	f, err := open()
 	if err != nil {
 		return ""
 	}
 	defer f.Close()
-	h := sha256.New()
-	if _, err = io.Copy(h, f); err != nil {
+	before, err := f.Stat()
+	if err != nil || !before.Mode().IsRegular() || before.Size() <= 0 {
 		return ""
 	}
-	return hex.EncodeToString(h.Sum(nil))
+	h := sha256.New()
+	n, err := io.Copy(h, f)
+	if err != nil || n != before.Size() {
+		return ""
+	}
+	after, err := f.Stat()
+	if err != nil || !os.SameFile(before, after) || after.Size() != before.Size() || !after.ModTime().Equal(before.ModTime()) {
+		return ""
+	}
+	c.digest = hex.EncodeToString(h.Sum(nil))
+	return c.digest
+}
+
+var runningExecutableDigest executableDigestCache
+
+func binaryDigest() string {
+	return runningExecutableDigest.read(func() (*os.File, error) { return os.Open("/proc/self/exe") })
 }
 func (s *Service) Status(ctx context.Context) HostStatus {
 	v, err := s.Store.Schema(ctx)
@@ -148,6 +175,9 @@ func (s *Service) Status(ctx context.Context) HostStatus {
 	s.observeScopedCapacity(ctx, &out)
 	if cap, e := s.Store.ReadStageCapacity(ctx, s.Native.Project); e == nil {
 		out.StageCapacity = &cap
+		out.StageCapacityStatus = "OBSERVED"
+	} else {
+		out.StageCapacityStatus = "UNVERIFIED"
 	}
 	if out.Ready {
 		holds := s.Store.ReadScopedCreateAddressHolds
@@ -229,7 +259,7 @@ func (s *Service) Handler() http.Handler {
 			return result, err
 		}
 	})
-	addStrictTool(server, &mcp.Tool{Name: "host_status", Description: "Read the authenticated BoxWeave build, schema, confined Incus project and readiness; attention shows bounded same-Project SQLite blockers/dependencies; project_capacity counts owned and unresolved Create slots, not native address/storage availability or permission to dispatch; address_capacity reports IPv4 snapshot upper bound and durable/native-only holds; scoped identity, direction and grant-history budgets warn before exhaustion; stage_capacity reports separate Artifact Project and controller file-stage reservations and observed filesystem availability (not quota proof); no allocation guarantee; no foreign inventory.", Annotations: readToolAnnotations()},
+	addStrictTool(server, &mcp.Tool{Name: "host_status", Description: "Read the authenticated BoxWeave build, schema, confined Incus project and readiness; attention shows bounded same-Project SQLite blockers/dependencies; project_capacity counts owned and unresolved Create slots, not native address/storage availability or permission to dispatch; address_capacity reports IPv4 snapshot upper bound and durable/native-only holds; scoped identity, direction and grant-history budgets warn before exhaustion; stage_capacity_status reports whether the ledger observation completed; stage_capacity reports separate Artifact Project and controller file-stage reservations and observed filesystem availability (not quota proof); no allocation guarantee; no foreign inventory.", Annotations: readToolAnnotations()},
 		func(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, HostStatus, error) {
 			principal, err := s.requestPrincipal(req)
 			if err != nil {
@@ -359,6 +389,9 @@ func (s *Service) ListenAndServe() error {
 // Advisory capacity navigation never grants allocation or recovery authority.
 func (s HostStatus) CapacityNeedsReview() bool {
 	low := func(v string) bool { return v == "LOW" || v == "EXHAUSTED" || v == "OVER_LIMIT" || v == "UNVERIFIED" }
+	if s.StageCapacityStatus == "UNVERIFIED" {
+		return true
+	}
 	if c := s.StageCapacity; c != nil {
 		for _, v := range []state.StageCapacity{c.Artifacts, c.FileTransfers} {
 			if low(v.FilesystemStatus) || v.ReservedBytes >= v.MaxBytes || v.ReservedObjects >= v.MaxObjects {

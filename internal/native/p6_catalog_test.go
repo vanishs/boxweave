@@ -149,3 +149,35 @@ func TestP6CatalogPagesDoNotExposeCacheOrPublication(t *testing.T) {
 		t.Fatal(page, next, e)
 	}
 }
+
+type catalogPageFixture struct {
+	aliases []api.ImageAliasesEntry
+	images  []api.Image
+	reads   int
+}
+
+func (f *catalogPageFixture) GetImageAliases() ([]api.ImageAliasesEntry, error) {
+	return f.aliases, nil
+}
+func (f *catalogPageFixture) GetImages() ([]api.Image, error) { f.reads++; return f.images, nil }
+func TestPremergeCatalogSkipsUnneededInventory(t *testing.T) {
+	fp := strings.Repeat("a", 64)
+	f := &catalogPageFixture{images: []api.Image{{Fingerprint: fp, Type: "container"}}}
+	for _, tc := range []struct {
+		aliases []api.ImageAliasesEntry
+		after   string
+	}{
+		{nil, ""}, {[]api.ImageAliasesEntry{p6Alias("vm", fp, "virtual-machine")}, ""}, {[]api.ImageAliasesEntry{p6Alias("a", fp, "container")}, "a"},
+	} {
+		f.aliases = tc.aliases
+		page, next, e := readLocalCatalogPage(context.Background(), f, tc.after, 20)
+		if e != nil || len(page) != 0 || next != "" || f.reads != 0 {
+			t.Fatal(page, next, e, f.reads)
+		}
+	}
+	f.aliases = []api.ImageAliasesEntry{p6Alias("a", fp, "container")}
+	page, next, e := readLocalCatalogPage(context.Background(), f, "", 20)
+	if e != nil || len(page) != 1 || page[0].Fingerprint != fp || next != "" || f.reads != 1 {
+		t.Fatal(page, next, e, f.reads)
+	}
+}

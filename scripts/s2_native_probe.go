@@ -2197,6 +2197,19 @@ func verifyArchiveWorkflows() {
 	mutate("volume_apply", "volume-delete", map[string]any{"action": "delete", "volume_id": v}, true)
 	fmt.Println("PR204_P4_MCP_VOLUME_EXCLUSION=PASS")
 
+	// Read the same running executable identity and exact ledger
+	// reservations across the existing isolated archive workflow.
+	stageStatus := func() (map[string]any, string) {
+		status := call(ctx, s, "host_status", map[string]any{})
+		check(field(status, "stage_capacity_status") == "OBSERVED", "premerge stage ledger observation unavailable")
+		report := child(status, "stage_capacity")
+		artifact := child(report, "artifacts")
+		check(field(artifact, "scope") == "PROJECT" && field(artifact, "filesystem_status") == "OBSERVED", "premerge artifact stage observation")
+		check(field(child(report, "file_transfers"), "scope") == "CONTROLLER", "premerge transfer reservation scope")
+		check(len(field(status, "binary_sha256")) == 64, "premerge running executable digest missing")
+		return artifact, field(status, "binary_sha256")
+	}
+	prior, executable := stageStatus()
 	backup := id(mutate("box_backup_apply", "backup-create", map[string]any{"box_id": box, "action": "create", "name": "p4-portable"}, false))
 	artifact := id(mutate("box_backup_apply", "backup-export", map[string]any{"box_id": box, "action": "export", "backup_id": backup}, true))
 	mutate("box_backup_apply", "backup-delete", map[string]any{"box_id": box, "action": "delete", "backup_id": backup}, false)
@@ -2208,6 +2221,9 @@ func verifyArchiveWorkflows() {
 	size := int64(a["size"].(float64))
 	check(size > 0, "P4 archive empty")
 	check(size <= 2<<30, "P4 archive exceeds probe budget")
+	reserved, sameExecutable := stageStatus()
+	check(sameExecutable == executable && reserved["reserved_objects"] == prior["reserved_objects"].(float64)+1 && reserved["reserved_bytes"] == prior["reserved_bytes"].(float64)+float64(size), "premerge sealed archive reservation mismatch")
+
 	witness, err := os.CreateTemp("", "p4-archive-witness-*.tar.gz")
 	check(err == nil, "P4 witness spool")
 	defer os.Remove(witness.Name())
@@ -2292,6 +2308,10 @@ func verifyArchiveWorkflows() {
 	check(len(imageRows) == 1 && field(imageRows[0].(map[string]any), "source_artifact_id") == artifact && imageRows[0].(map[string]any)["available"] == true, "P4 independent image import lineage")
 
 	mutate("artifact_apply", "artifact-delete", map[string]any{"action": "delete", "artifact_id": artifact}, true)
+	released, sameExecutable := stageStatus()
+	check(sameExecutable == executable && released["reserved_objects"] == prior["reserved_objects"] && released["reserved_bytes"] == prior["reserved_bytes"], "premerge exact reservation release mismatch")
+	fmt.Println("PR216_PREMERGE_STAGE_CAPACITY=PASS")
+
 	imageRows = call(ctx, s, "image_list", map[string]any{"mode": "detail", "image_id": image})["images"].([]any)
 	check(len(imageRows) == 1 && imageRows[0].(map[string]any)["available"] == true, "P4 image did not survive artifact deletion")
 	imageBox := field(mutate("box_create", "artifact-image-create", map[string]any{"image_id": image, "name": "pr204-p4-image-created", "cpu": 1, "memory_mib": 512, "disk_gib": 10, "start": true, "internet": false, "boot.autostart": false}, false), "box_uuid")
