@@ -23,3 +23,7 @@ The prior bwdev verify plan 0.098 s recommends recovery-fixture merely because a
 ## Next decision
 
 Use the new verification references and existing CI helpers. P5 should distinguish actual original vs superseded CI head during handoff and continue independent ready work; P6 should prioritize exact relevant compact job/asset lookup rather than whole snapshots; P7 should retain bounded negative evidence and invocation-local counters; P8 should use evidence, not arbitrary workflow changes; P9 verifies archive and active links; P10 independent agent comparisons remain pending. P11 requires final exact-head applicable hosted checks.
+
+## P4-R2 — immediate correction
+
+First implementation 0c6153fde2e9622ac5a8c45dbf80910f513ca23c, original validation Operation a916a5e3ad251eec4046ea47821b547f: guest exit zero, both streams consumed, 176 BDH, 125 CI and 35 S2 regression tests passed. Local CI fixture run/inspect was bound to the exact clean head; historical offline replay retained the failed Job and LIVE_HEAD_CHANGED. However, the focused doc audit reported two missing candidate-helpers anchors from the rewritten verification skill. Restore the original heading, not duplicate skill bodies. Also add the direct ci_source_checks and ci_candidate_build test registrations and routing cases so the advisory plan does not omit their own fixture families. Revalidate before P4 signoff. The doc-audit command exit zero alone is not evidence of zero findings.

@@ -12,4 +12,6 @@ Bind the task to the actual repository, PR/base/head, candidate or merge-result 
 - For native work, use [CI lanes and reuse](references/native-lanes.md) and the current acceptance contract. Do not turn a local candidate or one-lane result into full PR/native/release proof.
 - Record exact original evidence and actual inner test results, continue independent work during waits, and avoid redundant intermediate CI-triggering updates when useful local checks can be batched before delivery.
 
+## Candidate helpers
+
 The original Go failure index and staged batch helpers remain available for explicit use where useful; their output is navigation/delivery evidence, not acceptance. The previous skill body is retained for historical compatibility.
