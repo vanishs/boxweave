@@ -7,7 +7,7 @@ root = File.expand_path('..', __dir__)
 main = YAML.safe_load_file(File.join(root, 'workflows', 'copilot-triage.yml'))
 shared = YAML.safe_load_file(File.join(root, 'workflows', 'copilot-triage-assess.yml'))
 jobs = main.fetch('jobs')
-required = %w[validate receipt-transport-test discover-prs assess apply-issue apply-pr apply-discussion reconcile-publication board-maintenance preview-maintenance-issue apply-maintenance-issue]
+required = %w[validate receipt-transport-test encrypted-handoff-test preview-runtime-probe discover-prs assess apply-issue apply-pr apply-discussion reconcile-publication board-maintenance preview-maintenance-issue apply-maintenance-issue]
 raise 'missing workflow lane' unless (required - jobs.keys).empty?
 
 %w[assess apply-issue apply-pr apply-discussion preview-maintenance-issue apply-maintenance-issue].each do |name|
@@ -62,4 +62,8 @@ raise 'release readback missing' unless publish_names.include?('Recheck stable r
 raise 'maintenance batch classifier missing' unless jobs['apply-maintenance-issue']['needs'].include?('maintenance-batch-gate') &&
   jobs['preview-maintenance-issue']['needs'].include?('maintenance-batch-gate')
 raise 'maintenance index authority is not read-only' if jobs['discover-prs']['permissions'].value?('write')
+%w[receipt-transport-test encrypted-handoff-test preview-runtime-probe].each do |lane|
+  raise "unsafe hosted probe #{lane}" if jobs[lane]['permissions'].value?('write') || jobs[lane].to_s.include?('COPILOT_GITHUB_TOKEN') ||
+    jobs[lane].to_s.include?('secrets.')
+end
 puts 'Shared CT workflow wiring and permission boundaries PASS'

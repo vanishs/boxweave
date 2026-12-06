@@ -539,7 +539,13 @@ state before archiving and preserves manually modified reserved CI drafts.
 Closed issue readback is permitted solely to verify a publisher's actual
 closure, and scheduled replies respect the upstream consecutive reply cap.
 Apply raw decision/reply text is suppressed in public logs; preview remains
-inspectable. Exact-head acceptance pending.
+inspectable. P4.5.5 adds a credential-free subprocess fixture through the
+exact pinned assessment, actual MCP tool submission, reservation, encrypted
+runner handoff, publication, closed issue readback, lost response, stale plan
+refusal, and subsequent state restore. A separate hosted PR-only encrypted
+transport probe and reusable preview rejection probe verify the job boundary.
+These are not evidence of actual production writes or billable model behavior.
+Exact-head acceptance pending.
 
 
 ## Historical evidence (chronological, not current instructions)

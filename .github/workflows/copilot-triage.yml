@@ -90,6 +90,7 @@ jobs:
           ruby .github/triage/test_board.rb ct-runtime-test
           ruby .github/triage/test_release_candidates.rb ct-runtime-test
           ruby .github/triage/test_plan_envelope.rb
+          ruby .github/triage/test_full_runtime.rb ct-runtime-test/lib/assessment.rb
 
   receipt-transport-test:
     # No Copilot token, no report writes and no trusted receipt creation.
@@ -152,6 +153,50 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 .github/triage/stable_release.py observe
+      - name: Seal synthetic independent-runner envelope
+        run: ruby .github/triage/test_hosted_envelope.rb seal
+      - name: Upload synthetic encrypted handoff
+        uses: actions/upload-artifact@v4
+        with:
+          name: ct-envelope-probe-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ct-envelope-probe.json
+          retention-days: 1
+          if-no-files-found: error
+
+  encrypted-handoff-test:
+    needs: receipt-transport-test
+    if: needs.receipt-transport-test.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ct-envelope-probe-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}
+      - name: Authenticate encrypted handoff on independent runner
+        run: ruby .github/triage/test_hosted_envelope.rb open
+
+  preview-runtime-probe:
+    # Actual reusable workflow, PR ingress must be rejected without secrets.
+    if: github.event_name == 'pull_request' && github.actor == 'vanishs' &&
+      github.event.pull_request.head.repo.id == github.repository_id
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+      discussions: read
+      actions: read
+      checks: read
+      statuses: read
+    uses: ./.github/workflows/copilot-triage-assess.yml
+    with:
+      mode: preview
 
   board-maintenance:
     if: >-
