@@ -211,7 +211,7 @@ def acquire_rc(api, source, tag, root, output, run_id=None, seconds=1500):
     with tempfile.TemporaryDirectory(prefix="boxweave-rc-artifact-") as temp:
         archive = Path(temp)/"original.zip"
         api.archive(original["artifact_id"], archive)
-        extract_verified(archive, original, output, tag)
+        extract_verified(archive, original, output, tag, names=candidate.source_candidate_files(tag, root))
         seal = candidate.seal(output, tag, source, root, archive, meta, run, 1, job, intent)
     return seal
 
@@ -281,7 +281,7 @@ def acquire_prepared(api,claim,root,output,*,bound_digest=None):
         d=Path(tmp)
         archive=d/"original.zip"
         api.archive(original["artifact_id"],archive)
-        extract_verified(archive,original,output,tag)
+        extract_verified(archive,original,output,tag,names=candidate.source_candidate_files(tag,root))
         assets=candidate.asset_identity(output,tag,source,root)
         candidate.verify_archive(archive,original,assets)
         origins={}

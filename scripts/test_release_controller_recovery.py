@@ -154,7 +154,7 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual(f.row["state"],"PUBLISHED")
         self.assertEqual(f.row["publication"],original)
         self.assertEqual(f.row["controller_migrations"],migration)
-        self.assertEqual(f.api.calls,["tag","draft",*["upload"]*6,"publish"])
+        self.assertEqual(f.api.calls,["tag","draft",*["upload"]*7,"publish"])
 
     def test_changed_controller_and_stale_journal_block_effect(self):
         f=self.f;self.begin()
@@ -197,7 +197,7 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual(f.row["publication"]["approval"],f.approval)
         self.assertEqual(f.row["controller_migrations"][-1]["controller"],self.controller)
         self.assertEqual(f.api.tag,f.source)
-        self.assertEqual(f.api.calls,["tag","draft",*["upload"]*6,"publish"])
+        self.assertEqual(f.api.calls,["tag","draft",*["upload"]*7,"publish"])
         # Already-public result: reconcile without fetching the historical archive.
         with patch.object(r,"verify_resume_controller"),patch.object(entry,"exact_report") as report,patch.object(r,"candidate_data") as data:
             self.assertEqual(entry.run(f.store,f.api,Mock(),f.row,f.root,env,None),f.row)

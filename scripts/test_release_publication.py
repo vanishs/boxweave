@@ -92,7 +92,7 @@ class API:
         self.effect("upload")
 
     def publish_draft(self,rid,make_latest):
-        assert rid==42 and self.release["draft"] and len(self.release["assets"])==6
+        assert rid==42 and self.release["draft"] and len(self.release["assets"])==7
         self.release["draft"]=False
         if make_latest and not self.wrong_latest:
             self.latest=42
@@ -283,7 +283,7 @@ class PublicationTests(unittest.TestCase):
             publisher.bind(self.row["publication"],self.row.get("release_id"))
             self.step()
         self.assertEqual(self.row["state"],"PUBLISHED")
-        self.assertEqual(remote.calls,["tag","draft",*["upload"]*6,"publish"])
+        self.assertEqual(remote.calls,["tag","draft",*["upload"]*7,"publish"])
         before=[x for x in observed if not x[0]]
         self.assertFalse(any(x[1] for x in before))
         pre_latest=sum(x[2]=="releases/latest" for x in before)
@@ -291,12 +291,12 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(public_metadata.count("releases/latest"),2)
         self.assertEqual(public_metadata.count("releases/tags/"+self.tag),1)
         self.assertEqual(public_metadata.count("git/matching-refs/tags/"+self.tag),2)
-        self.assertEqual(sum(x[2]=="public-asset" for x in observed),6)
-        self.assertEqual(pre_latest,20)
+        self.assertEqual(sum(x[2]=="public-asset" for x in observed),7)
+        self.assertEqual(pre_latest,22)
         self.assertEqual(len(public_metadata),5)
-        # Each of the 20 former pre-effect Latest pairs used an anonymous
+        # Each of the 22 former pre-effect Latest pairs used an anonymous
         # request. Five independent metadata reads remain after visibility.
-        print("RELEASE_AUTH_READ_FIXTURE: pre_latest_auth=20 pre_anonymous=0 post_anonymous_metadata=5 public_assets=6")
+        print("RELEASE_AUTH_READ_FIXTURE: pre_latest_auth=22 pre_anonymous=0 post_anonymous_metadata=5 public_assets=7")
 
     def test_authenticated_latest_drift_still_blocks_effects(self):
         self.begin()
@@ -312,12 +312,12 @@ class PublicationTests(unittest.TestCase):
         self.assertIn("Improve box\\_list \\[test\\]",self.row["publication"]["notes"])
         self.until("PUBLISHED")
         self.assertEqual(self.api.latest,21)
-        self.assertEqual(self.api.calls,["tag","draft",*["upload"]*6,"publish"])
+        self.assertEqual(self.api.calls,["tag","draft",*["upload"]*7,"publish"])
         self.api.head="c"*40
         self.api.latest=99
         self.api.allowed=False
         self.assertEqual(pub.reconcile(self.store,self.api,self.row),self.row)
-        self.assertEqual(len(self.api.calls),9)
+        self.assertEqual(len(self.api.calls),10)
 
     def test_lost_each_mutation_recovers_without_repeating(self):
         self.begin()
@@ -337,7 +337,7 @@ class PublicationTests(unittest.TestCase):
         self.reload()
         self.row=pub.reconcile(self.store,self.api,self.row)
         self.assertEqual(self.row["state"],"PUBLISHED")
-        self.assertEqual(self.api.calls,["tag","draft",*["upload"]*6,"publish"])
+        self.assertEqual(self.api.calls,["tag","draft",*["upload"]*7,"publish"])
 
     def test_draft_and_visibility_delayed_reads_do_not_repeat_writes(self):
         self.begin()
@@ -375,7 +375,7 @@ class PublicationTests(unittest.TestCase):
             self.step()
             self.assertEqual(sleep.call_count,4)
         self.assertEqual(self.row["state"],"PUBLISHED")
-        self.assertEqual(self.api.calls,["tag","draft",*["upload"]*6,"publish"])
+        self.assertEqual(self.api.calls,["tag","draft",*["upload"]*7,"publish"])
 
     def test_bounded_draft_readback_exhaustion_preserves_original(self):
         self.begin()
@@ -526,7 +526,7 @@ class PublicationTests(unittest.TestCase):
         new_tag=self.tag.split("-rc.")[0]
         for arch in ("amd64","arm64"):
             (self.directory/f"boxweave-{self.tag}-linux-{arch}").rename(self.directory/f"boxweave-{new_tag}-linux-{arch}")
-        for name in ("release.json","SHA256SUMS","install.sh","uninstall.sh"):
+        for name in ("release.json","SHA256SUMS","install.sh","uninstall.sh","LICENSES.txt"):
             (self.directory/name).unlink()
         assemble(self.directory,new_tag,self.source,self.root/"install.sh")
         plan={**self.row["plan"],"tag":new_tag,"binary_version":new_tag[1:],"channel":"stable"}

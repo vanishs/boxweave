@@ -63,7 +63,7 @@ class CandidateTests(unittest.TestCase):
     def test_exact_rc_and_reverify(self):
         s = self.seal()
         self.assertEqual(s["original"]["artifact_id"], 13)
-        self.assertEqual(len(s["assets"]["files"]), 6)
+        self.assertEqual(len(s["assets"]["files"]), 7)
         self.assertEqual(c.reverify(s,self.assets,ROOT,self.archive,self.meta,self.run,1,self.job,NOW),s)
 
     def test_wrong_attempt_job_and_source(self):

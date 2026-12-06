@@ -9,6 +9,7 @@ import re
 import stat
 
 from v1_release_manifest import MACHINES, MAX_SCRIPT_ASSET_BYTES, validate_elf
+from release_licenses import ASSET as LICENSE_ASSET, MAX_LICENSE, load_source
 
 REPO = "vanishs/boxweave"
 TAG = re.compile(r"v1\.[0-9]+\.[0-9]+")
@@ -66,15 +67,28 @@ def verify_candidate_assets(directory, tag, source, root):
     require(core_tag(core) == "v" + (root / "VERSION").read_text().strip(), "VERSION mismatch")
     names = {"boxweave-" + tag + "-linux-" + arch: arch for arch in MACHINES}
     expected = set(names) | {"release.json", "SHA256SUMS", "install.sh", "uninstall.sh"}
+    license_source = load_source(root)
+    if license_source is not None:
+        expected.add(LICENSE_ASSET)
     require(directory.is_dir() and not directory.is_symlink() and
             {p.name for p in directory.iterdir()} == expected, "unexpected or missing release asset")
     bounds = {n: 100 * 1024 * 1024 for n in names}
     bounds.update({n: MAX_SCRIPT_ASSET_BYTES for n in ("install.sh", "uninstall.sh")})
     bounds.update({n: MAX_JSON for n in ("release.json", "SHA256SUMS")})
+    if license_source is not None:
+        bounds[LICENSE_ASSET] = MAX_LICENSE
     data = {n: read_regular(directory / n, bounds[n]) for n in expected}
     m = obj(data["release.json"])
-    exact_fields(m, ("format", "product", "version", "tag", "source", "platform", "cgo_enabled",
-                     "dependencies", "native_incus_runtime", "assets"), "manifest")
+    fields = {"format", "product", "version", "tag", "source", "platform", "cgo_enabled",
+              "dependencies", "native_incus_runtime", "assets"}
+    if license_source is not None:
+        fields.add("license_bundle")
+    exact_fields(m, fields, "manifest")
+    if license_source is not None:
+        bundle = license_source[1]
+        require(data[LICENSE_ASSET] == bundle and m["license_bundle"] == {
+            "name": LICENSE_ASSET, "sha256": sha(bundle), "size": len(bundle)},
+            "license bundle source or manifest mismatch")
     require(type(m["format"]) is int and m["format"] == 1 and m["product"] == "boxweave-v1"
             and m["version"] == tag[1:] and m["tag"] == tag and m["source"] == source
             and m["platform"] == "linux" and m["cgo_enabled"] is True, "manifest identity mismatch")
