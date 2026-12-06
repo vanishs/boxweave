@@ -69,6 +69,10 @@ Do not label a dirty build as the exact committed source; record its changes and
 
 Use [development workflow](AGENT_WORKFLOW.md) for iteration and [acceptance](../verification/ACCEPTANCE.md) for affected product assertions. An installed controller can be tested with the shared [Agent](../verification/MCP_AGENT_ACCEPTANCE.md) or [Python](../verification/MCP_PYTHON_ACCEPTANCE.md) acceptance guide. Native tests count at their demonstrated scope; physical/release-only assertions need their own evidence. Report the exact source/candidate, tests, meaningful failures and outstanding work in the PR. [Versioning](../process/VERSIONING.md) and [release operations](../process/RELEASE_OPERATIONS.md) apply to authorized release work, not ordinary contributions.
 
+## Repository maintenance
+
+[Copilot Triage](COPILOT_TRIAGE.md) describes the read-only maintenance preview, author exclusion, cost controls, and rollout boundary. It is not a product dependency or a required development step.
+
 ## Optional and historical material
 
 The [v1 long-running reliability and capacity acceptance](V1_CAPACITY_SCALABILITY_P8_ACCEPTANCE.md) consolidates #216/#217 evidence and explicitly deferred architecture choices. It is a development record, not an additional acceptance workflow or a prerequisite for using BoxWeave.

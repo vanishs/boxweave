@@ -5,9 +5,13 @@ No GitHub writes, and no simulated approval is a real authorization.
 from __future__ import annotations
 
 import copy
+import io
+import json
 from pathlib import Path
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+import urllib.error
+import urllib.parse
 
 import release_acceptance as acceptance
 import release_candidate as candidate
@@ -184,6 +188,113 @@ class PublicationTests(unittest.TestCase):
         self.step()
         self.assertEqual(self.row["state"],"PUBLISHED")
         self.assertEqual(self.api.calls,calls)
+
+    def test_real_http_adapter_publication_request_budget(self):
+        # Drive the real Publisher and HTTP request builder through the
+        # durable fixture. No live effects or real credentials.
+        import release_publication_http as http
+        from ci_read_metrics import Metrics
+        remote=self.api
+        transport=http.HTTP("fixture-token",metrics=Metrics())
+        observed=[]
+        prefix="/repos/"+http.REPO
+        def reply(request,timeout):
+            url=urllib.parse.urlsplit(request.full_url)
+            method=request.get_method()
+            auth=request.get_header("Authorization")
+            public=auth is None
+            visible=remote.release is not None and remote.release["draft"] is False
+            self.assertIn(auth,(None,"Bearer fixture-token"))
+            if url.hostname=="github.com":
+                self.assertTrue(public)
+                self.assertTrue(visible)
+                path=url.path.split("/")
+                self.assertEqual(path[1:5],["vanishs","boxweave","releases","download"])
+                self.assertEqual(path[5],self.tag)
+                observed.append((visible,True,"public-asset"))
+                return io.BytesIO(remote.public_bytes(self.tag,path[6]))
+            self.assertIn(url.hostname,("api.github.com","uploads.github.com"))
+            self.assertTrue(url.path.startswith(prefix))
+            path=url.path[len(prefix):].lstrip("/")
+            observed.append((visible,public,path))
+            # Any accidental anonymous request before visibility would fail
+            # on the same confirmed long-limit condition as the real incident.
+            if public and not visible:
+                raise urllib.error.HTTPError(request.full_url,403,"fixture quota",
+                    {"X-RateLimit-Remaining":"0","Retry-After":"3600"},None)
+            if method=="GET":
+                if path=="":
+                    value={"id":candidate.REPO_ID,"full_name":http.REPO,"permissions":{"push":True}}
+                elif path=="branches/v1":
+                    value={"name":"v1","protected":True,"commit":{"sha":remote.head}}
+                elif path=="releases/latest":
+                    value={"id":remote.latest,"draft":False,"prerelease":False}
+                elif path=="releases":
+                    value=[remote.release] if remote.release is not None else []
+                elif path=="releases/tags/"+self.tag or path=="releases/42":
+                    value=remote.release
+                elif path=="git/matching-refs/tags/"+self.tag:
+                    value=[] if remote.tag is None else [
+                        {"ref":"refs/tags/"+self.tag,"object":{"type":"commit","sha":remote.tag}}]
+                elif path.startswith("releases/assets/"):
+                    self.assertFalse(public)
+                    return io.BytesIO(remote.asset_bytes(int(path.split("/")[-1])))
+                else:
+                    self.fail("unexpected GET "+path)
+            elif method=="POST" and path=="git/refs":
+                self.assertFalse(public)
+                data=json.loads(request.data)
+                self.assertEqual(data["ref"],"refs/tags/"+self.tag)
+                remote.create_tag(self.tag,data["sha"])
+                value={}
+            elif method=="POST" and path=="releases":
+                self.assertFalse(public)
+                data=json.loads(request.data)
+                self.assertTrue(data["draft"])
+                self.assertEqual(data["make_latest"],"false")
+                remote.create_draft(data["tag_name"],data["target_commitish"],data["body"],data["prerelease"])
+                value=remote.release
+            elif method=="POST" and path=="releases/42/assets":
+                self.assertFalse(public)
+                self.assertEqual(url.hostname,"uploads.github.com")
+                name=urllib.parse.parse_qs(url.query)["name"][0]
+                aid=remote.add(name,request.data)
+                remote.effect("upload")
+                value={"id":aid}
+            elif method=="PATCH" and path=="releases/42":
+                self.assertFalse(public)
+                data=json.loads(request.data)
+                self.assertIs(data["draft"],False)
+                remote.publish_draft(42,data["make_latest"]=="true")
+                value=remote.release
+            else:
+                self.fail("unexpected effect "+method+" "+path)
+            return io.BytesIO(json.dumps(value).encode())
+        transport.opener=Mock()
+        transport.opener.open.side_effect=reply
+        publisher=http.Publisher(transport,self.approval,lambda *_: None)
+        self.api=publisher
+        self.begin()
+        for _ in range(15):
+            if self.row["state"]=="PUBLISHED":
+                break
+            publisher.bind(self.row["publication"],self.row.get("release_id"))
+            self.step()
+        self.assertEqual(self.row["state"],"PUBLISHED")
+        self.assertEqual(remote.calls,["tag","draft",*["upload"]*6,"publish"])
+        before=[x for x in observed if not x[0]]
+        self.assertFalse(any(x[1] for x in before))
+        pre_latest=sum(x[2]=="releases/latest" for x in before)
+        public_metadata=[x[2] for x in observed if x[1] and x[2]!="public-asset"]
+        self.assertEqual(public_metadata.count("releases/latest"),2)
+        self.assertEqual(public_metadata.count("releases/tags/"+self.tag),1)
+        self.assertEqual(public_metadata.count("git/matching-refs/tags/"+self.tag),2)
+        self.assertEqual(sum(x[2]=="public-asset" for x in observed),6)
+        self.assertEqual(pre_latest,20)
+        self.assertEqual(len(public_metadata),5)
+        # Each of the 20 former pre-effect Latest pairs used an anonymous
+        # request. Five independent metadata reads remain after visibility.
+        print("RELEASE_AUTH_READ_FIXTURE: pre_latest_auth=20 pre_anonymous=0 post_anonymous_metadata=5 public_assets=6")
 
     def test_authenticated_latest_drift_still_blocks_effects(self):
         self.begin()
