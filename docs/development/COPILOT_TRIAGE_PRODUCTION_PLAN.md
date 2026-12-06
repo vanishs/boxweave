@@ -1,6 +1,6 @@
 # Copilot Triage production stewardship integration
 
-Status: P0 development accepted; P1 exact-head gates passed with production evidence gaps; P2 candidate submitted for validation; P3–P5 pending.
+Status: P0–P4.5 exact-head development gates passed; P5 candidate implementation under validation. Production activation is pending owner review and live evidence.
 Source baseline: `84fa632b91f1fda6ae35f03de5ed816d3f4bce21` (v1 after #238).
 Review baseline: `42f118673a5e4b4a43ef5c6adb5939f7477919c8` (four P0 implementation changes).
 Runtime: pinned [Copilot Triage v0.20.1](https://github.com/crmne/copilot-triage/tree/da40025ec5ef48aecd6080893734b526a24e8850), native Auto CLI 1.0.115; retain the two accepted prompt fixes.
@@ -547,6 +547,44 @@ transport probe and reusable preview rejection probe verify the job boundary.
 These are not evidence of actual production writes or billable model behavior.
 Exact-head acceptance pending.
 
+
+## P5 consolidated development acceptance and rollout boundary
+
+Reuse exact-head P4.5 baseline `2154f87b3dd26dbb9ae27f841b3789531834914d`
+with both [CT 47639451645](https://github.com/vanishs/boxweave/actions/runs/47639451645)
+and [Quality Gate 47639451656](https://github.com/vanishs/boxweave/actions/runs/47639451656)
+completed successfully. Its 72 Python tests, 18 runtime/process cases,
+pinned full runtime with fake GitHub/Copilot, shared publisher/PR/board/release
+fixtures, hosted encrypted handoff and real metadata/receipt transport are
+valid evidence at that commit; live stable journal readback covered v1.0.1,
+v1.0.2 and v1.1.0. No actual production inference, write or billing was shown.
+
+P5.1 adds observed inventory row/exclusion counters and metadata-only
+per-assessment and publisher summaries based on existing outcome witnesses
+and job status, not a separate ledger, global billing total or extra job.
+Missing/canceled/ambiguous evidence is unavailable, not success or zero.
+No raw model/report data in these summaries. P5.2 adds an offline pin
+consistency test and opt-in public version metadata comparison with no
+installation or automatic update. The actual public metadata check on
+2026-12-06 matched CT v0.20.1 to the pinned commit and found npm CLI
+1.0.121 (pinned 1.0.115), a separate review candidate; do not upgrade
+during final acceptance. P5.3 reruns credential-free Python
+tests and the exact-head hosted CT and Quality Gate; historical evidence
+cannot substitute for the new candidate's required gate. P5.4 replaces
+the outdated preview-only operating guide with [staged activation,
+rollback, recovery, and runtime upgrade review](COPILOT_TRIAGE.md).
+Actual owner credentials, write flags and account settings are unchanged.
+
+Development checkpoint requires the final candidate's CT and Quality Gate
+success. Production readiness is separate: owner-controlled paused merge,
+billing review, scan/preview on trusted v1 and real eligible external
+report, then independently reviewed Issue apply, PR apply and optional
+Project/Discussion activation. Verify trusted positive state restore,
+no duplicate effects and real external/fork event behavior. Do not fabricate
+a report or exhaust real credits to prove denial; report unavailable
+provider observations. The board is optional, and Discussions is deferred
+unless explicitly requested. Keep PR draft pending exact-head CI and owner
+review. No automatic merge or release publication.
 
 ## Historical evidence (chronological, not current instructions)
 

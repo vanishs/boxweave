@@ -67,3 +67,16 @@ raise 'maintenance index authority is not read-only' if jobs['discover-prs']['pe
     jobs[lane].to_s.include?('secrets.')
 end
 puts 'Shared CT workflow wiring and permission boundaries PASS'
+
+# Operational reports must never acquire independent authority or become a
+# prerequisite for the publication/state protocol.
+[[steps, 'Summarize assessment metadata'], [publish_steps, 'Summarize publication metadata']].each do |lane, name|
+  summary = lane.last
+  raise "missing metadata summary #{name}" unless summary['name'] == name &&
+    summary['continue-on-error'] == true && summary['if'].include?('always()') &&
+    summary['run'] == 'python3 subject/.github/triage/run_summary.py'
+  raise 'summary secret' if summary.to_s.include?('secrets.') || summary.to_s.include?('github.token')
+end
+raise 'unexpected paid fallback' unless steps.find { |step| step['id'] == 'preview' }.fetch('env').values_at(
+  'TRIAGE_MODEL', 'TRIAGE_REVIEWS', 'TRIAGE_FALLBACK_API_KEY', 'TRIAGE_API_KEY') == ['auto', 'off', '', '']
+puts 'CT reporting isolation and native Auto policy PASS'

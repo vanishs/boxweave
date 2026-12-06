@@ -9,7 +9,7 @@ import pathlib
 import subprocess
 import sys
 
-from gate import REPOSITORY, eligible_pull_request, paused, trusted_context
+from gate import REPOSITORY, allowed_author, eligible_pull_request, paused, trusted_context
 
 PAGE_SIZE = 100
 MAX_PAGES = 10
@@ -23,7 +23,7 @@ def load_page(page):
         ["gh", "api", endpoint], stderr=subprocess.DEVNULL, timeout=20))
 
 
-def discover(page_loader=load_page):
+def discover(page_loader=load_page, *, stats=None):
     candidates = set()
     for page in range(1, MAX_PAGES + 1):
         rows = page_loader(page)
@@ -33,6 +33,12 @@ def discover(page_loader=load_page):
             if not isinstance(row, dict):
                 raise ValueError("invalid PR inventory entry")
             number = row.get("number")
+            if stats is not None:
+                stats["observed"] += 1
+                if not allowed_author(row.get("user")):
+                    stats["excluded"] += 1
+                elif not eligible_pull_request(row, number):
+                    stats["other_ineligible"] += 1
             if eligible_pull_request(row, number):
                 candidates.add(number)
         if len(rows) < PAGE_SIZE:

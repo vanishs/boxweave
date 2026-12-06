@@ -44,6 +44,7 @@ jobs:
       number: ${{ steps.gate.outputs.number }}
     steps:
       - name: Checkout trusted BoxWeave policy and evidence
+        id: policy-checkout
         uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
@@ -270,6 +271,23 @@ jobs:
           TRIAGE_ARTIFACT_ID: ${{ steps.state-upload.outputs.artifact-id }}
         run: python3 subject/.github/triage/check_upload.py verify-state
 
+      - name: Summarize assessment metadata
+        if: always() && !cancelled() && steps.policy-checkout.outcome == 'success'
+        continue-on-error: true
+        env:
+          CT_SUMMARY_LANE: assessment
+          CT_JOB_STATUS: ${{ job.status }}
+          CT_MODE: ${{ inputs.mode }}
+          CT_GATE: ${{ steps.gate.outcome }}
+          CT_ELIGIBLE: ${{ steps.gate.outputs.eligible }}
+          CT_PREPARED: ${{ steps.report.outcome }}
+          CT_PREPARED_ELIGIBLE: ${{ steps.report.outputs.eligible }}
+          CT_RECEIPT: ${{ steps.receipt.outcome }}
+          CT_READY: ${{ steps.receipt.outputs.ready }}
+          CT_MODEL_STEP: ${{ steps.preview.outcome }}
+          CT_WITNESS: ${{ runner.temp }}/copilot-triage-receipt/outcome.json
+        run: python3 subject/.github/triage/run_summary.py
+
   publish:
     name: ct-publish-${{ needs.target.outputs.number }}
     needs: target
@@ -280,6 +298,7 @@ jobs:
     timeout-minutes: 8
     steps:
       - name: Checkout trusted BoxWeave policy and evidence
+        id: policy-checkout
         uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
@@ -396,3 +415,12 @@ jobs:
           TRIAGE_RECEIPT_NAME: ${{ needs.target.outputs.state_name }}
           TRIAGE_ARTIFACT_ID: ${{ steps.state-upload.outputs.artifact-id }}
         run: python3 subject/.github/triage/check_upload.py verify-state
+      - name: Summarize publication metadata
+        if: always() && !cancelled() && steps.policy-checkout.outcome == 'success'
+        continue-on-error: true
+        env:
+          CT_SUMMARY_LANE: publication
+          CT_JOB_STATUS: ${{ job.status }}
+          CT_PUBLISH_STEP: ${{ steps.publish.outcome }}
+          CT_WITNESS: ${{ runner.temp }}/ct-plan/publication.json
+        run: python3 subject/.github/triage/run_summary.py

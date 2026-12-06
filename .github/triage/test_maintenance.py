@@ -65,7 +65,9 @@ class MaintenanceTest(unittest.TestCase):
         rows = [ISSUE, {**ISSUE, "number": 43, "user": user("vanishs")},
                 {**ISSUE, "number": 44, "pull_request": {"url": "ignored"}},
                 {**ISSUE, "number": 45, "user": user("robot", "Bot")}]
-        self.assertEqual([42], issues(Mock(return_value=rows)))
+        stats = dict(observed=0, excluded=0, other_ineligible=0)
+        self.assertEqual([42], issues(Mock(return_value=rows), stats=stats))
+        self.assertEqual(dict(observed=3, excluded=2, other_ineligible=0), stats)
 
     def test_scheduled_issue_rechecked_and_release_scope(self):
         args = ("schedule", event(None), "vanishs", "refs/heads/v1", "1")

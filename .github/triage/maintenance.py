@@ -25,13 +25,23 @@ def eligible_issue(row, number):
             and allowed_author(row.get("user")))
 
 
-def issues(fetch=api):
+def issues(fetch=api, *, stats=None):
     numbers = set()
     for page in range(1, MAX_PAGES + 1):
         rows = fetch(f"repos/{REPOSITORY}/issues?state=open&sort=created&direction=asc&per_page=100&page={page}")
         if not isinstance(rows, list) or len(rows) > 100 or any(not isinstance(row, dict) for row in rows):
             raise ValueError("invalid open issue inventory")
-        numbers.update(row["number"] for row in rows if eligible_issue(row, row.get("number")))
+        for row in rows:
+            if row.get("pull_request"):
+                continue  # PR inventory is counted separately.
+            if stats is not None:
+                stats["observed"] += 1
+                if not allowed_author(row.get("user")):
+                    stats["excluded"] += 1
+                elif not eligible_issue(row, row.get("number")):
+                    stats["other_ineligible"] += 1
+            if eligible_issue(row, row.get("number")):
+                numbers.add(row["number"])
         if len(rows) < 100:
             return sorted(numbers)
     raise ValueError("open issue inventory exceeds bound")
@@ -129,8 +139,12 @@ def main():
             index.entries = restore_index(index.now)
         except INDEX_FAILURES:
             warnings.append("retained candidate index unavailable; rebuilding")
+    pr_stats = dict(observed=0, excluded=0, other_ineligible=0)
+    issue_stats = dict(observed=0, excluded=0, other_ineligible=0)
     prs, numbers, pr_work, issue_work = inventory(
         action, datetime.datetime.now(datetime.timezone.utc).date().toordinal(),
+        pr_loader=lambda: discover(stats=pr_stats),
+        issue_loader=lambda: issues(stats=issue_stats),
         release_loader=lambda: observed_releases(on_degraded=warnings.append),
         candidates=lambda release, eligible: index.candidates(release, eligible, release_candidates),
         on_degraded=warnings.append, alternate=action == "daily")
@@ -148,6 +162,10 @@ def main():
         output.write(f"issues={json.dumps(issue_work, separators=(',', ':'))}\n")
     with pathlib.Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as summary:
         summary.write(f"## CT maintenance inventory ({action}; no AI)\n\n")
+        for kind, stats in (("PR", pr_stats), ("Issue", issue_stats)):
+            summary.write(f"{kind} inventory rows observed: {stats['observed']}; "
+                          f"author excluded/unavailable: {stats['excluded']}; "
+                          f"other ineligible: {stats['other_ineligible']}.\n\n")
         summary.write(f"Eligible external PRs: {len(prs)}; Issues: {len(numbers)}.\n\n")
         summary.write(f"Scheduled PR work: {len(pr_work)}; Issue work: {len(issue_work)}; "
                       f"stable-release candidates: {sum(row['release_id'] != 0 for row in issue_work)}.\n\n")

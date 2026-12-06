@@ -16,7 +16,9 @@ class DiscoveryTest(unittest.TestCase):
                    {**pr(), "draft": True}, {**pr(), "state": "closed"},
                    {**pr(), "base": {"ref": "main", "repo": {"id": REPOSITORY_ID, "full_name": REPOSITORY}}},
                    {**pr(), "base": {"ref": "v1", "repo": {"id": 1, "full_name": REPOSITORY}}}]
-        self.assertEqual([42, 43], discover(Mock(return_value=records)))
+        stats = dict(observed=0, excluded=0, other_ineligible=0)
+        self.assertEqual([42, 43], discover(Mock(return_value=records), stats=stats))
+        self.assertEqual(dict(observed=10, excluded=3, other_ineligible=4), stats)
 
     def test_pagination(self):
         first = [{**pr("vanishs"), "number": i} for i in range(1, PAGE_SIZE + 1)]
