@@ -1,6 +1,6 @@
 # BDH skill-native architecture: adaptive implementation plan
 
-Status: P0 underway; implementation not started (R1). Baseline v1: `e17381e4b21fde0116210bcb7b6bd02aa575de82`.
+Status: P0 bounded research baseline complete (R2); P1 next. Independent client experiments remain pending. Baseline v1: `e17381e4b21fde0116210bcb7b6bd02aa575de82`.
 This is the plan for this explicitly requested BDH modernization PR, not a new repository-wide mandatory workflow. Follow current AGENTS.md and product contracts. P0 must verify the baseline and revise this document before dependent implementation.
 
 ## Owner direction and invariants
@@ -108,3 +108,25 @@ Evidence: [initial research and measured baseline](BDH_P0_RESEARCH.md), [exact a
 - P9–P11: verify preservation using census provenance, activation/compatibility outcomes and corrected knowledge; distinguish deterministic tests from real comparative agent runs. Reopen earlier phases when evidence invalidates a decision. No claims of productivity, token savings or universal activation without observed evidence.
 
 Next: finish P0 remaining investigation and update the phase disposition before P1. The added JSON census is intentionally machine-readable evidence; it may trigger the existing conservative full source-CI classification. Do not weaken CI merely to avoid that cost. No change to AGENTS.md, BOOTSTRAP.md or runtime behavior has been made.
+
+### R2 — P0 phase-boundary review (2026-12-06)
+
+See the R2 results, original operation identities, and frozen T1–T8 evaluation matrix in [BDH_P0_RESEARCH.md](BDH_P0_RESEARCH.md). Retention census expanded to 340 tracked paths. The prior R1 remaining items are superseded by this disposition, not erased. P0's feasible investigation is complete; external live activation and actual agent comparisons remain unproved because the available environment has no authenticated independent model runner. Static call/ref analysis is bounded, not a proof of all dynamic callers.
+
+Revised sequence and dependency decisions:
+
+| Phase | R2 adjustment and correction boundary |
+| --- | --- |
+| P1 | Start with a reversible vertical slice: one canonical skill (verification is the candidate), real registry resolution, compatible old path references, bounded relevant/irrelevant queries and protected-path checks. Test actual discovery where supported. Measure default imports; use lazy or explicit legacy entry points without breaking explicit compatibility. Do not bulk-move assets before this proof. If client discovery fails, insert P1-R1 and test a minimal locator/fallback; do not modify critical guidance. Then establish the three skill shells and explicit maintenance route. |
+| P2 | Extract and reconcile every BDH record against the current source using the expanded 340-path baseline. Classify L012/L014 drift, old limits, two transfer REOPEN results and preserved history. Extract reusable knowledge, not past approvals or obsolete constraints. Extend census if further references appear. |
+| P3 | Implement Box-first practical recipes after measuring matched source transfer/checkout/recovery tasks. Prefer existing Git and MCP; preserve original receipts and never infer guest success from operation SUCCEEDED. Retain the old transfer planner without default invocation unless equivalent utility is measured. |
+| P4 | Integrate current CI run-report and verification paths rather than adding a BDH-specific CI workflow. 41 API-registered workflows are active; 34 tracked at baseline. Separate historical trigger/guard scope from actual v1 PR invocation. Any CI policy change or removal needs evidence and owner-authorized scope. |
+| P5 | Restore useful task continuation from existing receipts, Git/PR and dependency logic. Test actual interruption and handoff; a structured legacy ledger is not mandatory. |
+| P6 | Fix the reproduced Chinese retrieval gap, relevant skill ranking and bounded diagnostics. A typical CLI startup near 65 ms does not justify a performance rewrite. Focus on avoiding excess context and redundant calls. |
+| P7 | Introduce only minimal, evidence-bound feedback from existing receipts, test results and explicit corrections. Broad audit currently emits 53,544 bytes; prefer targeted summaries with traceable originals. Retain old learning code and raw histories. |
+| P8 | Implement the explicitly authorized BDH optimization entry; test plain-language request, quoted mention, unrelated work and native explicit invocation separately. Claude manual invocation metadata alone cannot provide plain-language routing. Protect guidance paths, do not rely on metadata as an authority check. |
+| P9 | Validate byte-preservation, historical readability, old explicit entry compatibility and actual inactive default import/discovery/dispatch. Preserve original regression coverage; reconcile any missed asset or stale link. |
+| P10 | Run feasible independent matched T1–T8 task trials (unassisted, old, revised) with source/fixture/oracle fixed. Report inaccessible clients as unavailable, not PASS. If a helper regresses actual cost or outcomes, reopen the owning phase before proceeding. |
+| P11 | Revalidate every corrected downstream claim, applicable CI and source/native evidence; preserve unresolved limitations. No merge-readiness claim based solely on P0 tests. |
+
+P1/P3/P5 must capture applicable task baseline before changing the corresponding capability. At each phase boundary update this table or supersede it with a traceable decision, and name/perform corrective slices before dependent work. P0 has not modified runtime, workflows, AGENTS.md or BOOTSTRAP.md. Next actionable phase: P1 vertical slice; retain the original Box checkout for baseline comparison.
