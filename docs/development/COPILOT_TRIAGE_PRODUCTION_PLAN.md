@@ -1,0 +1,108 @@
+# Copilot Triage production stewardship integration
+
+Status: proposed development plan; implementation and production acceptance pending.
+Baseline: `84fa632b91f1fda6ae35f03de5ed816d3f4bce21` (v1 after #238).
+Existing integration: #237, pinned Copilot Triage v0.20.1 and native Auto CLI 1.0.115.
+Retain the lab-validated prompt compatibility changes unless new evidence warrants changes.
+
+## P0 — Restore reliable event entry and establish production boundaries
+
+### P0.1 — Confirm and fix PR event startup failure
+
+Confirmed observations (2026-12-06 UTC): five Copilot Triage pull_request_target runs
+reported startup_failure, including [47609426950](https://github.com/vanishs/boxweave/actions/runs/47609426950)
+and [47627265113](https://github.com/vanishs/boxweave/actions/runs/47627265113) on the
+#238 head. The first observed run had zero jobs; these are not Copilot inference
+failures. Other affected runs: 47618909926, 47620903575, 47625946467.
+The owner comment [47609441398](https://github.com/vanishs/boxweave/actions/runs/47609441398)
+and manual author exclusion [47609768654](https://github.com/vanishs/boxweave/actions/runs/47609768654)
+previously behaved as intended.
+
+[GitHub's official event policy](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target)
+states that enforcement of the default public-repository pull_request_target
+block began December 2, 2026 for affected repositories. This is a strong
+candidate cause; the repository-specific policy/annotation was not accessible
+through the current connector, so the root cause is not yet proven.
+
+Inspect the run annotation and applicable policy first. Prefer an ordinary,
+unprivileged pull_request validation/event signal and trusted default-branch
+assessment path (for example a bounded scheduled/API reconciliation or a
+carefully validated workflow_run design). Evaluate alternatives rather than
+assuming a direct trigger substitution will preserve fork secret access.
+Do not execute or trust contributor workflow code, artifacts, or supplied
+target identifiers in a privileged job; resolve current report identity,
+author, head, and state using trusted API reads. Do not disable GitHub
+security protections or opt out merely to remove the red CI status.
+Acceptance: no startup_failure on supported events; owner and bot exclusion
+before model setup; controlled external/fork PR positive path; no secrets in
+untrusted workflow jobs; preserve required quality gates and manual previews.
+
+### P0.2 — Common eligibility, state, and failure controls
+
+Single author exclusion contract across automatic, manual, sweep, release,
+and backfill entry points: vanishs-authored reports remain excluded, including
+third-party comments; owner automatic activity and unlisted bots do not start
+inference. No AI to enforce eligibility. Evaluate upstream conversation-state
+cache and durable event/decision receipts, cache eviction, concurrent events,
+partial publication, and retry/recovery. Avoid unnecessary infrastructure.
+Add a fail-closed global pause, explicit no-paid-fallback, quota-exhaustion
+handling, and bounded calls/timeouts. No artificial daily token or credit cap.
+Verify that additional paid usage is disabled by the account owner; never
+modify billing settings. Distinguish a zero-job startup failure from skipped
+eligibility, provider failure, and a confirmed decision.
+
+## P1 — Production Issue and Discussion maintenance
+
+Enable eligible Issue/PR analysis, labels, evidence-backed comments,
+duplicate and released-fix handling, essential clarification and mute/unmute
+where supported. Assess follow-up cost and repeat-event behavior before
+enabling ordinary comments. Use separate reviewed write permissions and
+read-only previews. Test real external reports and controlled lab publication,
+including wrong evidence, changed reports, injection, replay, and partial
+write recovery. Automatic closure only under explicit deterministic
+eligibility and sufficient evidence; leave uncertain/maintainer-involved
+items for sign-off. Discussion support must account for the repository
+feature setting; do not enable repository settings silently.
+
+## P2 — PR analysis
+
+Restore safe PR event coverage from P0.1; use CT's own scope, dependency,
+review-finding, CI/mergeability and contribution-policy assessment. Do not
+claim equivalent full code review or enable paid Copilot Code Review.
+Keep merges human-approved. No checkout or execution of contributor code
+in a secret-bearing assessment job. Avoid redundant inference on unchanged
+head or review state.
+
+## P3 — Project board and maintenance state
+
+Reuse upstream board and deterministic sweep where suitable. Configure
+project URL and minimum required project credential with owner assistance.
+Apply the shared author exclusion before AI or board mutations for
+excluded content; distinguish maintenance-task/CI facts from author-owned
+reports. Verify board bootstrap, updates, archive, missing credential,
+and recovery. Preserve manual placements; do not add a duplicate tracker.
+
+## P4 — Stable release linkage, scheduled maintenance, and backlog
+
+Integrate with BoxWeave's actual publication receipt and verified stable
+metadata, not speculative RC/build success. Account for releases created
+with GITHUB_TOKEN not triggering downstream workflows. No change to
+release approvals or transaction ownership. Deduplicate by release identity
+and candidate report; only released evidence can justify closure.
+Daily primarily deterministic maintenance, bounded backlog backfill,
+CI anomaly detection with coalesced maintenance tasks and no issue spam.
+Never spend inference on excluded reports. No autonomous builds,
+merges, version changes, or release publication.
+
+## P5 — Acceptance, operations and documentation
+
+Use existing 37 offline / 9 final live lab fixture evidence as a baseline,
+not production certification. Add credential-free event and policy tests,
+exact trigger validation, controlled non-owner Issue/PR tests,
+publication and recovery tests, board and release replay tests,
+and run existing applicable quality gates. Record actual results and any
+unavailable evidence. Provide useful usage/failure reporting (distinguish
+token counters from billed credits), pause/recovery instructions and pinned
+upstream/CLI upgrade checks. Keep rollout staged and permissions minimal.
+Board credential and account allowance verification are owner-dependent.
+No claim of production readiness until acceptance is complete.
