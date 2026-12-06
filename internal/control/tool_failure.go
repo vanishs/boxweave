@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/vanishs/boxweave/internal/native"
+	"github.com/vanishs/boxweave/internal/resourcepolicy"
 	"github.com/vanishs/boxweave/internal/state"
 )
 
@@ -68,6 +70,8 @@ func newToolFailure(tool string, err error) ToolFailure {
 		return failure("AUTHORIZATION_REQUIRED", "AUTHORIZATION", "UNVERIFIED", "Authenticate again. Inspect authorized original before any further effect.", noNext("AUTHENTICATE"))
 	case errors.Is(err, state.ErrConflict):
 		return failure("IDEMPOTENCY_CONFLICT", "CALLER_INPUT", "NOT_ADMITTED", "Key conflicts with original intent. Check authorized original; do not change keys to bypass it.", reconnectNext())
+	case errors.Is(err, state.ErrVolumeSizeInvalid):
+		return inputFieldFailure("size_gib", fmt.Sprintf("Volume size must be %d..%d GiB; resize requires growth.", resourcepolicy.MinVolumeGiB, resourcepolicy.MaxVolumeGiB))
 	case errors.Is(err, state.ErrInvalid):
 		return failure("INVALID_INPUT", "CALLER_INPUT", "UNVERIFIED", "Invalid admission or arguments; check schema and original if effect status is uncertain.", noNext("CORRECT_INPUT"))
 	case errors.Is(err, state.ErrScopedIdentityCapacity):

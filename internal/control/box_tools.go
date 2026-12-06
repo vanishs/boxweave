@@ -16,6 +16,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/vanishs/boxweave/internal/install"
 	"github.com/vanishs/boxweave/internal/native"
+	"github.com/vanishs/boxweave/internal/resourcepolicy"
 	"github.com/vanishs/boxweave/internal/state"
 )
 
@@ -455,7 +456,7 @@ func (s *Service) verifyLifecyclePin(ctx context.Context, id string, box state.O
 }
 func (s *Service) registerBoxTools(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{Name: "box_create",
-		Description: "Create one owned container with typed Incus/LXC options. Choose at most one source: image (supported local or official catalog choice), image_id (owned Image), or artifact_id (sealed portable archive); omission uses the default image. Defaults: 1 CPU, 1024 MiB, 10 GiB, start=true; internet=true for ordinary image creation, false for archive import. Poll operation_get for the created Box ID; use box_wait_ready for guest readiness. Never disable host AppArmor; nested Incus requires independently verified Project/AppArmor/UID/GID constraints.",
+		Description: fmt.Sprintf("Create one owned container with typed Incus/LXC options. Choose at most one source: image (supported local or official catalog choice), image_id (owned Image), or artifact_id (sealed portable archive); omission uses the default image. Defaults: %d CPU, %d MiB, %d GiB, start=true; internet=true for ordinary image creation, false for archive import. Poll operation_get for the created Box ID; use box_wait_ready for guest readiness. Never disable host AppArmor; nested Incus requires independently verified Project/AppArmor/UID/GID constraints.", resourcepolicy.DefaultCPU, resourcepolicy.DefaultMemoryMiB, resourcepolicy.DefaultRootGiB),
 		Annotations: mutationAnnotations(true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in createBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
 			return s.createEnvironmentBox(ctx, req, in, false)
@@ -532,7 +533,7 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 		})
 
 	addStrictTool(server, &mcp.Tool{Name: "box_update",
-		Description: "Patch exact owned Box by presence-aware typed dotted Incus options; explicit false differs from omission. CPU 1..64, memory_mib 128..262144 and disk_gib 2..2048; invalid bounds are rejected before admission unless an original key is replayed. Mapping, AppArmor, and interception changes require safe stopped-instance capability; never permit privileged or raw config fallbacks.",
+		Description: fmt.Sprintf("Patch exact owned Box by presence-aware typed dotted Incus options; explicit false differs from omission. CPU %d..%d, memory_mib %d..%d and disk_gib %d..%d (grow only); invalid bounds are rejected before admission unless an original key is replayed. Mapping, AppArmor, and interception changes require safe stopped-instance capability; never permit privileged or raw config fallbacks.", resourcepolicy.MinCPU, resourcepolicy.MaxCPU, resourcepolicy.MinMemoryMiB, resourcepolicy.MaxMemoryMiB, resourcepolicy.MinRootGiB, resourcepolicy.MaxRootGiB),
 		Annotations: mutationAnnotations(true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in updateBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
 			if _, err := s.requestPrincipal(req); err != nil {
@@ -559,9 +560,10 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 			// Reject impossible native dimensions before admitting a durable
 			// operation. Replay precedes this check so historical originals
 			// (including failed ones) retain their exact idempotency receipt.
-			if in.InstanceOptions.ValidateTuning() != nil || in.Description != nil && len(*in.Description) > 512 || in.CPU != nil && (*in.CPU < 1 || *in.CPU > 64) ||
-				in.MemoryMiB != nil && (*in.MemoryMiB < 128 || *in.MemoryMiB > 262144) ||
-				in.DiskGiB != nil && (*in.DiskGiB < 2 || *in.DiskGiB > 2048) {
+			if field, reason := resourcepolicy.BoxInputIssue(in.CPU, in.MemoryMiB, in.DiskGiB); field != "" {
+				return nil, state.Receipt{}, inputFieldFailure(field, reason)
+			}
+			if in.InstanceOptions.ValidateTuning() != nil || in.Description != nil && len(*in.Description) > 512 {
 				return nil, state.Receipt{}, state.ErrInvalid
 			}
 			box, err := s.readOwned(ctx, req, in.BoxID)
@@ -860,17 +862,16 @@ func (s *Service) createEnvironmentBox(ctx context.Context, req *mcp.CallToolReq
 		return nil, state.Receipt{}, state.ErrInvalid
 	}
 	if in.CPU == 0 {
-		in.CPU = 1
+		in.CPU = resourcepolicy.DefaultCPU
 	}
 	if in.MemoryMiB == 0 {
-		in.MemoryMiB = 1024
+		in.MemoryMiB = resourcepolicy.DefaultMemoryMiB
 	}
 	if in.DiskGiB == 0 {
-		in.DiskGiB = 10
+		in.DiskGiB = resourcepolicy.DefaultRootGiB
 	}
-	if in.CPU < 1 || in.CPU > 64 || in.MemoryMiB < 128 || in.MemoryMiB > 262144 ||
-		in.DiskGiB < 2 || in.DiskGiB > 2048 {
-		return nil, state.Receipt{}, state.ErrInvalid
+	if field, reason := resourcepolicy.BoxInputIssue(&in.CPU, &in.MemoryMiB, &in.DiskGiB); field != "" {
+		return nil, state.Receipt{}, inputFieldFailure(field, reason)
 	}
 	start, internet := true, !clone && in.importArtifactID == ""
 	if in.Start != nil {

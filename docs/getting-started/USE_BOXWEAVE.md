@@ -69,6 +69,10 @@ Use the original Operation receipt for asynchronous work. Set a suitable timeout
 
 A clone has a fresh Box identity and network policy. Root snapshots and backups are not automatic copies of independent volumes. For root restore/rebuild, stop and inspect the target, review data replacement and follow the installed contract. For portable data, export a supported backup or image to a sealed Artifact, then import into a new Box where supported. See [tool contracts](../design/MCP_TOOL_CONTRACTS.md) for exact restrictions, attachment and staging rules.
 
+### Size a workspace
+
+Choose CPU count (1–64), memory_mib (128–262144 MiB) and disk_gib (2–2048 GiB). Defaults for a new Box are 1 CPU, 1024 MiB and 10 GiB. Independent Volumes accept 1–2048 GiB and default to 1 GiB. These are product input bounds, not a promise that your controller or native storage can provide the maximum. CPU count is not an exclusive physical-core reservation; Project aggregate quotas and backend support still apply. Inspect host_status for scoped capacity and storage witness, and box_get or volume_list for configured dimensions and observed usage. On resize, keep omitted fields unchanged; root disks and detached Volumes can only grow. If an original fails with a growth refusal, inspect its exact receipt and the current size before choosing a genuinely larger target. No automatic shrinking or cleanup. For aggregate Project quota changes, consult the authorized native operator; do not change controller/host settings merely because an input fits the public range.
+
 ### Choose the right storage primitive
 
 | Want to… | Typical choice |

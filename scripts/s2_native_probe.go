@@ -1278,6 +1278,9 @@ func main() {
 		}
 	}
 	check(shrinkState == "FAILED", "disk shrink was accepted or ambiguously dispatched: "+shrinkState)
+	shrinkFinal := child(call(ctx, admin, "operation_get", map[string]any{"operation_id": shrinkID}), "operation")
+	check(field(shrinkFinal, "error_class") == "ROOT_DISK_GROWTH_REQUIRED" && field(shrinkFinal, "native_operation_id") == "", "P7 root shrink predispatch class")
+
 	box = child(call(ctx, admin, "box_get", map[string]any{"box_id": uuid}), "box")
 	check(field(box, "root_disk_size") == "3GiB", "disk shrink changed native root device")
 	fmt.Println("S2_NATIVE_DISK_SHRINK_DENIED=PASS")
@@ -2008,6 +2011,21 @@ func verifyVolumeWorkflows() {
 	usage := detail(v, "usage")
 	check(field(usage, "usage_status") != "" && field(usage, "configured_size") != "", "P3 native usage status missing")
 	fmt.Println("PR204_P3_MCP_RESIZE=PASS", field(usage, "usage_status"))
+	shrinkArgs := map[string]any{"action": "resize", "volume_id": v, "size_gib": 1, "idempotency_key": "pr216-p7-volume-shrink"}
+	shrinkID := id(call(ctx, s, "volume_apply", shrinkArgs))
+	var shrink map[string]any
+	for i := 0; i < 30; i++ {
+		shrink = child(call(ctx, s, "operation_get", map[string]any{"operation_id": shrinkID, "wait_ms": 1000}), "operation")
+		if field(shrink, "state") == "FAILED" || field(shrink, "state") == "UNKNOWN" || field(shrink, "state") == "SUCCEEDED" {
+			break
+		}
+	}
+	check(field(shrink, "state") == "FAILED" && field(shrink, "error_class") == "VOLUME_GROWTH_REQUIRED" && field(shrink, "native_operation_id") == "", "P7 volume shrink predispatch refusal")
+	replay := call(ctx, s, "volume_apply", shrinkArgs)
+	check(id(replay) == shrinkID && replay["duplicate"] == true, "P7 refused original replay")
+	check(field(detail(v, "detail"), "configured_size") == field(usage, "configured_size"), "P7 volume shrink changed configured size")
+	fmt.Println("PR216_P7_VOLUME_GROWTH_POLICY=PASS")
+
 	copyID := id(mutate("volume_apply", "copy-data", map[string]any{"action": "copy", "volume_id": v, "name": "p3-copy"}, false))
 	check(copyID != v, "P3 copy reused identity")
 	check(field(detail(copyID, "detail"), "configured_size") == field(usage, "configured_size"), "P3 copy size mismatch")
