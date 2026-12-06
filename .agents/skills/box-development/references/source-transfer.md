@@ -1,11 +1,31 @@
 # Source transfer and original-effect integrity
 
-Use current [MCP contracts](../../../../docs/design/MCP_TOOL_CONTRACTS.md) and [operations](../../../../docs/design/OPERATIONS.md). Read the installed tools/list; historical RC14 payload limits and manual 16/32 KiB part sizes are not universal current limits.
+Use current [MCP contracts](../../../../docs/design/MCP_TOOL_CONTRACTS.md) and [operations](../../../../docs/design/OPERATIONS.md). The actual installed tool schema and client payload budget determine available routes. Historical RC14 payload limits and manual 16/32 KiB part sizes are not universal current limits.
 
-1. Prefer ordinary Git for tracked repository synchronization where available. Verify repository, revision/tree, destination and retained dirty/untracked work; do not overwrite others' changes.
-2. Use supported exclusive file create/read for a small new file. For large files or owned Box-to-Box copies, consider native box_file_transfer copy or begin/chunk/commit when discovered and authorized. Read negotiated chunk, attempt and reservation limits. Native transfer progress describes durable verified prefix, not a current guest snapshot. No overwrite or unsupported atomic visibility claim.
-3. For authorized guest editing/building use short typed Exec arguments or normal guest-local Git/shell. A pre-read hash or rename is not atomic conditional replacement; follow actual file contract.
+## Choose the smallest supported route
 
-Preserve original request/receipt association, distinct keys for distinct mutations, exact target UUID/incarnation, operation and tracking identity. Reconcile uncertainty before dependent changes. Correct ordinary invalid input only when supported; respect actual platform/product refusals, never switch transport/encoding to circumvent them. Verify complete length/digest and consistent readback; for Git delivery verify modes as well as blobs/tree. Matching part bytes or a successful unrelated receipt cannot establish the requested effect.
+| Input and objective | Prefer |
+| --- | --- |
+| Tracked source available by repository/ref | Ordinary Git fetch/checkout in an isolated owned workspace; verify exact SHA/tree and dirty state |
+| Existing file in an owned Box on the same controller | Native box_file_transfer copy to a new path when supported; same-Box copy is also useful |
+| Existing sealed file artifact | Native from_artifact when actually discovered and authorized; no need to download/reupload |
+| Small new file or a few independent new files | Exclusive box_file_apply create or supported batch_create within actual aggregate payload budget |
+| Larger new file from caller bytes | Native box_file_transfer begin/chunk/commit with an appropriate negotiated quantum and attempt budget |
+| Guest-local source edits/build | Normal guest Git or bounded typed Exec; not a custom patch transport |
 
-The old dev/transfer_plan.py is retained for explicit reviewed comparison, not ordinary recommendation. Its useful ideas are bounded manifests, exclusive paths, exact receipt association, durable intent and negative integrity controls. L005/L014 include real successful reuse of exclusive transfer, but two independent REOPENs and substantial journal overhead. Prefer the current product capability over duplicating it. P3 should compare matched Git/native transfer tasks before adapting or promoting the old planner. See [P2 reconciliation](../../../../docs/development/BDH_P2_KNOWLEDGE_RECONCILIATION.md).
+Native file transfer is not a Git tree synchronizer. Verify executable modes separately; for a Git checkout prefer Git's tree/mode handling. Native upload/copy is exclusive, not overwrite or CAS; do not infer native fsync or atomic visibility. Follow actual file contract for replacement/deletion. Read only needed text, lines or bounded digest when supported instead of returning entire files; digest coverage does not guarantee a consistent snapshot.
+
+## Native upload and resume
+
+1. Bind the expected whole byte length and SHA-256, exact owned destination and new logical mutation key. Select chunk_bytes and max_range_attempts according to observed controller/client capacity, not a fixed historical size. Larger permitted chunks reduce operations but must fit the actual client and server byte budgets, and leave an appropriate attempt budget.
+2. Begin once. Observe the admitted original and retain its transfer_id. Read transfer_progress from the original; use its next_range offset/length, not a guessed offset. A supported batch read can group already known independent operation IDs; it does not create a new effect.
+3. Submit only the next verified range with canonical base64, chunk SHA-256 and a distinct logical key. Observe the actual chunk result and the original's prefix before continuing. After interruption, read the original transfer and exact previous receipts; never create another begin or replay a guessed request. Correct ordinary invalid inputs only within authority; respect actual refusals and UNKNOWN.
+4. Commit once when the entire prefix is verified and the original reports readiness for commit. Observe the commit and original final state/stage release. Verify the destination's complete bytes/digest and required mode under an appropriate consistent observation (for isolated stable fixture, independent guest read is useful). A matching chunk hash alone is not full destination evidence. Report open/unknown effects and retain original IDs; do not automatically abort someone else's pending work.
+
+For exact retries of the same logical request, keep the original key and intent; observed duplicate responses must identify the same original. A new key is a new effect, not a retry. No implicit overwrite, re-dispatch or transport/encoding workaround for a refused request.
+
+## Retained candidate, not default
+
+The old dev/transfer_plan.py and regression tests remain unchanged for explicit reviewed comparison. Its useful ideas are bounded manifests, exclusive paths, exact receipt association, durable intent and negative integrity controls. L005/L014 contain functional successes, two independent REOPENs and substantial journal overhead. Current native transfer provides much of the capability directly; do not rebuild it unless a concrete unmet use case and matched evidence justify that.
+
+[P3 same-payload witness](../../../../docs/development/BDH_P3_BOX_DEVELOPMENT.md) verifies Git export, three-range resume, one-range upload, native copy, duplicate original and collision refusal. These observations justify route selection, not a universal performance ratio or current stable-release/native acceptance.

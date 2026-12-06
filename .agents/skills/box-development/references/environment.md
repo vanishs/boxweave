@@ -9,3 +9,9 @@ Match prerequisites to the assertion. Git/Python may suffice; Go, CGO, installed
 For upgrades follow actual installed help and current installer plan/apply/recovery route. Verify installed state and preserve original receipts; source compilation is not installed proof.
 
 Provenance: L001/L002/L006, [H5 delivery](../../../../docs/history/development/PR188_H5_DELIVERY.md), [P0 research](../../../../docs/development/BDH_P0_RESEARCH.md). Historical environment assumptions are not current compatibility allowlists.
+
+## Practical preflight and reuse
+
+A native Running Box may have no current guest-ready proof. Read the exact Box once and use the first authorized small Exec to verify the actual checkout and relevant tool versions. A successful guest exit and consumed output are separate from the durable Operation state. Reuse that result rather than repeating doctor, status and inventory calls. Preserve existing worktrees; use a new isolated path when a different revision or clean fixture is needed. Prefer ordinary Git fetch and exact checkout in an existing suitable repo, not repeated clone of the same history. Never silently replace dirty or unrelated retained work.
+
+Tool presence is not enough: compare the actual Go version with go.mod, and check CGO/compiler and actual installed prerequisites only when relevant. A missing Make executable does not block equivalent direct Python checks; an older Go or absent Incus does block unsupported current-build/native claims. Use the current [build and install reference](build-install.md) to select the next useful action. See the [P3 witness](../../../../docs/development/BDH_P3_BOX_DEVELOPMENT.md) for the observed source-only Box and measured transfer paths.
