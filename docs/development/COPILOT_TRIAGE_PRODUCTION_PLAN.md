@@ -1,111 +1,255 @@
 # Copilot Triage production stewardship integration
 
-Status: P0 started; first event-ingress changes are under review; production acceptance pending.
-Baseline: `84fa632b91f1fda6ae35f03de5ed816d3f4bce21` (v1 after #238).
-Existing integration: #237, pinned Copilot Triage v0.20.1 and native Auto CLI 1.0.115.
-Retain the lab-validated prompt compatibility changes unless new evidence warrants changes.
+Status: revised execution plan for #242; P0 implementation in progress.
+Source baseline: `84fa632b91f1fda6ae35f03de5ed816d3f4bce21` (v1 after #238).
+Review baseline: `42f118673a5e4b4a43ef5c6adb5939f7477919c8` (four P0 implementation changes).
+Runtime: pinned [Copilot Triage v0.20.1](https://github.com/crmne/copilot-triage/tree/da40025ec5ef48aecd6080893734b526a24e8850), native Auto CLI 1.0.115; retain the two accepted prompt fixes.
+This revision supersedes the previous execution order, not the accepted
+historical evidence below. Keep the PR draft until acceptance.
 
-## P0 — Restore reliable event entry and establish production boundaries
+## Goal and boundaries
 
-### P0.1 — Confirm and fix PR event startup failure
+Deliver production Issue/PR maintenance, safe responses and closures, GitHub
+Projects, stable-release settlement, deterministic daily maintenance and backlog,
+CI anomaly visibility, operational reports and pinned runtime update checks.
+Reuse CT rather than implement a new agent engine. Exclude vanishs-authored
+reports (including comments by others) and disallowed automated actors before
+inference or report/board mutations; repository-level CI monitoring is separate
+from report authorship. Preserve the native Auto free allowance and no paid
+fallback/review token. No arbitrary daily credit cap or automatic merge,
+version change, code repair or release publication. Do not weaken GitHub
+security defaults, protection rules, or release approvals. Do not alter
+billing, Discussions settings or create a project/token without owner action.
 
-Confirmed observations (2026-12-06 UTC): five Copilot Triage pull_request_target runs
-reported startup_failure, including [47609426950](https://github.com/vanishs/boxweave/actions/runs/47609426950)
-and [47627265113](https://github.com/vanishs/boxweave/actions/runs/47627265113) on the
-#238 head. The first observed run had zero jobs; these are not Copilot inference
-failures. Other affected runs: 47618909926, 47620903575, 47625946467.
-The owner comment [47609441398](https://github.com/vanishs/boxweave/actions/runs/47609441398)
-and manual author exclusion [47609768654](https://github.com/vanishs/boxweave/actions/runs/47609768654)
-previously behaved as intended.
+## Reassessment — avoid cross-phase rework
 
-[GitHub's official event policy](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target)
-states that enforcement of the default public-repository pull_request_target
-block began December 2, 2026 for affected repositories. This is a strong
-candidate cause; the repository-specific policy/annotation was not accessible
-through the current connector, so the root cause is not yet proven.
+The following findings are from the exact pinned CT source and the reviewed
+BoxWeave workflow, not assumptions about future upstream versions.
 
-Inspect the run annotation and applicable policy first. Prefer an ordinary,
-unprivileged pull_request validation/event signal and trusted default-branch
-assessment path (for example a bounded scheduled/API reconciliation or a
-carefully validated workflow_run design). Evaluate alternatives rather than
-assuming a direct trigger substitution will preserve fork secret access.
-Do not execute or trust contributor workflow code, artifacts, or supplied
-target identifiers in a privileged job; resolve current report identity,
-author, head, and state using trusted API reads. Do not disable GitHub
-security protections or opt out merely to remove the red CI status.
-Acceptance: no startup_failure on supported events; owner and bot exclusion
-before model setup; controlled external/fork PR positive path; no secrets in
-untrusted workflow jobs; preserve required quality gates and manual previews.
+| Finding | Consequence and design decision |
+| --- | --- |
+| Five original PR target runs ended in startup_failure, before jobs. GitHub's [PR target policy](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target) is a likely cause, not proven for this repository. v1 is confirmed default branch; repo is public; Discussions disabled. | Retain API-based trusted scheduled discovery and manual preview. Do not spend time obtaining an unavailable annotation if the safe replacement can be accepted independently. No privileged fork checkout or contributor artifact consumption. |
+| [assessment.rb](https://github.com/crmne/copilot-triage/blob/da40025ec5ef48aecd6080893734b526a24e8850/lib/assessment.rb) already handles evidence validation, report re-read, labels, replies, duplicate/resolved/fixed closure, conversation observation, metrics and board follow-through. It creates missing labels before assessment and saves conversation state only after publication; its publisher makes several separate mutations. | Reuse those policy and validation paths; implement a single publication/recovery boundary rather than separate Issue and PR publishers. No blind flip from dry-run to write. Bootstrap labels independently and test interruption between writes. |
+| Current BoxWeave receipt hashes the entire prepared item, including bot comments, labels and volatile fields, and does not distinguish preview, publication or release context. Upstream's report fingerprint ignores bot replies but is not sufficient for all PR/release inputs. | Define one versioned semantic revision and operation identity before enabling writes. Include PR head/review facts and release ID where relevant. A preview must not block production, a bot's own write must not cause a new assessment, and a new stable release must be able to revisit an unchanged report. Explicit reassessment has its own guarded identity. |
+| Current reservation witness blocks failures as well as successes; a successful step is not evidence of publication. Artifact retention, deletion and visibility are finite. Upstream conversation cache is recoverable but not an authoritative transaction ledger. | Separate attempt, decision and side-effect witnesses. Restore minimal validated conversation state once; reconcile live GitHub effects. No permanent exactly-once claim. Never put tokens, raw reports or sensitive decision data into public artifacts. |
+| Upstream [board_sweep.rb](https://github.com/crmne/copilot-triage/blob/da40025ec5ef48aecd6080893734b526a24e8850/lib/board_sweep.rb) already has placement, archive, human review requests, PR review dispatch and a default-branch failure draft-card lifecycle. Its open query has authors but closed-card sweep does not; its dispatch expects a different input contract. | Reuse board rules and CI watcher in P3/P4, with shared filtering on every open/closed path, no paid reviews or direct untrusted dispatch, and correct unknown/pending handling. Do not build a separate CI issue generator. |
+| Upstream [released_fixes.rb](https://github.com/crmne/copilot-triage/blob/da40025ec5ef48aecd6080893734b526a24e8850/lib/released_fixes.rb) already discovers candidates from merged PRs/notes. It truncates to ten candidates and treats a footer-like comment as settlement without checking the author in settled?. | Reuse discovery but filter before any batch truncation, verify genuine bot provenance, progress past skipped/silent candidates, bind to the verified release identity and common work receipt. The upstream batch bound is not an account-credit budget. |
+| Actual v1 release orchestration mints a scoped release App token and emits a verified publication receipt; it is not simply a GITHUB_TOKEN release. GITHUB_TOKEN-generated release events may not start downstream runs ([official token behavior](https://docs.github.com/en/actions/concepts/security/github_token)). | Use verified stable publication identity plus scheduled reconciliation, rather than inserting an AI-dependent step into the protected release transaction or assuming every release event arrives. Keep CT failure independent of release success. |
+| [Actions concurrency](https://docs.github.com/en/actions/concepts/workflows-and-actions/concurrency) can replace pending jobs by default; [cache policy](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idcache-mode) warns against opting low-trust events into write access. | Serialize each canonical target across all sources; use a tested queue mode where useful plus reconciliation of missed/coalesced events. Do not depend on delivery order, shared mutable low-trust caches, or an untrusted dispatch payload. |
 
-### P0.2 — Common eligibility, state, and failure controls
+## Revised execution order and checkpoints
 
-Single author exclusion contract across automatic, manual, sweep, release,
-and backfill entry points: vanishs-authored reports remain excluded, including
-third-party comments; owner automatic activity and unlisted bots do not start
-inference. No AI to enforce eligibility. Evaluate upstream conversation-state
-cache and durable event/decision receipts, cache eviction, concurrent events,
-partial publication, and retry/recovery. Avoid unnecessary infrastructure.
-Add a fail-closed global pause, explicit no-paid-fallback, quota-exhaustion
-handling, and bounded calls/timeouts. No artificial daily token or credit cap.
-Verify that additional paid usage is disabled by the account owner; never
-modify billing settings. Distinguish a zero-job startup failure from skipped
-eligibility, provider failure, and a confirmed decision.
+The order is P0 shared foundation -> P1 common production assessment and
+publication -> P2 PR-specific adaptation -> P3 board and CI watcher ->
+P4 shared maintenance and release reconciliation -> P5 final acceptance.
+P3 credential preparation and P4 read-only source investigation can proceed
+independently; avoid implementing against a moving P0 contract. Build each
+coherent checkpoint in a batch, with credential-free targeted tests first,
+then applicable hosted checks. This does not require a full new native
+acceptance suite for every CT-only change.
 
-## P1 — Production Issue and Discussion maintenance
+### P0 — Finish the shared foundation (one coherent change batch)
 
-Enable eligible Issue/PR analysis, labels, evidence-backed comments,
-duplicate and released-fix handling, essential clarification and mute/unmute
-where supported. Assess follow-up cost and repeat-event behavior before
-enabling ordinary comments. Use separate reviewed write permissions and
-read-only previews. Test real external reports and controlled lab publication,
-including wrong evidence, changed reports, injection, replay, and partial
-write recovery. Automatic closure only under explicit deterministic
-eligibility and sufficient evidence; leave uncertain/maintainer-involved
-items for sign-off. Discussion support must account for the repository
-feature setting; do not enable repository settings silently.
+Already accepted evidence: first three exact-head CT and quality gates passed;
+fourth CT gate [47631402440](https://github.com/vanishs/boxweave/actions/runs/47631402440)
+passed 31 Python tests, Ruby syntax/retry regression and the hosted synthetic
+receipt upload/visibility/provenance rejection. At reassessment the fourth
+[quality gate 47631402439](https://github.com/vanishs/boxweave/actions/runs/47631402439)
+was still in progress. Reuse these results for unchanged paths. The real
+transport probe is not a trusted positive external report.
 
-## P2 — PR analysis
+1. **P0.1 — Freeze shared contracts.** Define a validated target, ingress
+   context, mode (preview/apply), semantic revision, work identity and
+   operation-specific effect identity. Avoid hashing bot replies, generated
+   labels, transient mergeability or CI churn into the ordinary inference key.
+   Include meaningful human report/comment changes, PR head/review changes,
+   reopen generation and verified release context as appropriate. Define a
+   no-model path for routine CI/board facts. Decide the migration/version
+   boundary for current receipt names; avoid suppressing a new production
+   attempt because of a prior preview. Keep the existing read-only path until
+   its replacement passes. Document what constitutes a genuinely new task.
+2. **P0.2 — Complete attempt recovery and error handling.** Reuse the verified
+   Artifact reservation mechanism where appropriate, with bounded retention
+   explicitly acknowledged. Define original-run lookup, reserved/started/
+   completed/skipped/unknown outcome classification, and a maintainer-reviewed
+   recovery path for a missing result; never delete or retry an ambiguous
+   effect blindly. Confirm stable target concurrency across modes and event
+   sources. Do not store raw report data in public artifacts. Separate shared
+   state persistence from live publication reconciliation (implemented P1).
+   Include metrics contract here, so P5 does not require changing every caller.
+3. **P0.3 — Test quota/failure behavior without spending the allowance.**
+   Preserve one native Auto invocation per eligible attempt, existing session
+   bound, no fallback, and pause. Use deterministic fake CLI/process failures
+   for explicit quota denial, temporary rate limit, auth/provider failure,
+   no-decision, timeout and canceled run. Stop the scheduled batch on failure;
+   distinguish unknown failure from confirmed account-wide quota exhaustion.
+   Use provider-defined allowance, no daily cap or speculative billing API.
+   Verify billing settings through the owner only; do not intentionally exhaust
+   real credits. Defer optional account-wide quota automation unless a supported
+   signal proves valuable. Record that manual/other event runs are independent.
+4. **P0.4 — Foundation checkpoint.** Run focused contract tests and necessary
+   hosted transport checks. Validate pause, excluded actors, stale target,
+   replay/expiry, malformed receipt and recovery paths in fixtures. Capture
+   exact-head results, known limits and migration notes. Close P0 development
+   only when these deterministic checks pass. No production-readiness claim:
+   external/fork event, live quota denial and trusted production persistence
+   remain explicit rollout evidence gaps rather than indefinite blockers on
+   P1 implementation.
 
-Restore safe PR event coverage from P0.1; use CT's own scope, dependency,
-review-finding, CI/mergeability and contribution-policy assessment. Do not
-claim equivalent full code review or enable paid Copilot Code Review.
-Keep merges human-approved. No checkout or execution of contributor code
-in a secret-bearing assessment job. Avoid redundant inference on unchanged
-head or review state.
+### P1 — Shared production assessment/publication, then Issue behavior
 
-## P3 — Project board and maintenance state
+1. **P1.1 — Common runtime adapter.** Use the pinned Ruby engine's preparation,
+   validation, evidence verification, structured decision and publisher
+   contracts; inspect the minimum hooks needed for publication and recovery.
+   Keep read-only preview and reviewed opt-in apply modes, minimal GitHub
+   permissions, pre-effect target/policy revalidation and a single shared
+   author guard. Preserve prompt fixes. Reuse upstream test fixtures.
+2. **P1.2 — Durable conversation and effect reconciliation.** Reuse upstream
+   ConversationState/history recovery, with a documented trusted persistence
+   approach (minimal metadata, bounded history, no low-trust cache write
+   override). Apply labels as desired state, record/verify genuine bot reply
+   identity and closure state; distinguish an ambiguous comment creation
+   from absent effect. Re-read evidence before closure, preserve prior
+   human decisions and recover partial writes without re-inference or
+   duplicate public replies where evidence supports recovery. If safe
+   replay cannot be established, stop for review. Ensure silent decisions
+   and mute/unmute persist. Use the same implementation for PRs and release.
+3. **P1.3 — Enable Issue policy together.** Labels, evidence-backed reply,
+   essential diagnostic question, duplicate/confirmed fixed/reporter-resolved
+   closure, selective follow-up and explicit command semantics. Pre-create
+   configured labels deterministically, not as a side effect of an invalid
+   model decision. Leave uncertain, reopened, maintainer-involved or
+   unsupported out-of-scope decisions for sign-off. Do not relax exclusions.
+4. **P1.4 — Combined lab acceptance.** Use the existing release-lab repository
+   and accepted 37 offline / 9 live fixture evidence for unchanged engine
+   paths. Add one integrated publisher/replay suite (fake GitHub mutation
+   failures, stale evidence, duplicate delivery, bot comment loop,
+   partial label/reply/close, injection, mute and restart); where appropriate
+   a small isolated real GitHub write probe. Test external identities in
+   fixtures, not by bypassing real production author exclusion. Run the
+   shared read-only and apply paths on the exact candidate, with a small
+   live Auto smoke only for changed model integration.
+5. **P1.5 — Discussion readiness.** Share the Issue adapter and tests for
+   eligible Discussion responses. Current repository disables Discussions.
+   Do not enable the setting or move-to-Issue automatically. Assess the
+   upstream recursive moved-issue assessment and duplicate create risks;
+   defer actual move until common effect/author gating is proven and owner
+   enables the feature. Document the conditional activation.
 
-Reuse upstream board and deterministic sweep where suitable. Configure
-project URL and minimum required project credential with owner assistance.
-Apply the shared author exclusion before AI or board mutations for
-excluded content; distinguish maintenance-task/CI facts from author-owned
-reports. Verify board bootstrap, updates, archive, missing credential,
-and recovery. Preserve manual placements; do not add a duplicate tracker.
+### P2 — PR-specific behavior (no second publication engine)
 
-## P4 — Stable release linkage, scheduled maintenance, and backlog
+1. Reuse P0 discovery, target gate and P1 assessment/publisher. Verify actual
+   open/ready external PRs, changed head/review, close/reopen and retarget
+   cases. Do not infer on every push or routine check transition unnecessarily.
+   Define when a new head or substantive review warrants assessment.
+2. Use CT's existing diff evidence, contribution policy, scope, dependencies,
+   overlap, conflicts, CI/mergeability and review findings. No paid Copilot
+   Code Review or code execution from a contributor. CT triage is not a full
+   independent code-review substitute. Keep PR closure in suggest mode
+   except a separately accepted narrow policy; human merge stays mandatory.
+3. Extend the shared fixture/lab suite with PR differences (including fork
+   event/metadata isolation and changed revision) and use the same receipts.
+   Preserve actual external positive-path acceptance for rollout if unavailable.
 
-Integrate with BoxWeave's actual publication receipt and verified stable
-metadata, not speculative RC/build success. Account for releases created
-with GITHUB_TOKEN not triggering downstream workflows. No change to
-release approvals or transaction ownership. Deduplicate by release identity
-and candidate report; only released evidence can justify closure.
-Daily primarily deterministic maintenance, bounded backlog backfill,
-CI anomaly detection with coalesced maintenance tasks and no issue spam.
-Never spend inference on excluded reports. No autonomous builds,
-merges, version changes, or release publication.
+### P3 — Projects and CI watcher together
 
-## P5 — Acceptance, operations and documentation
+1. In parallel with P0/P1, prepare board URL/credential setup instructions
+   from upstream README (classic project-scoped token for user-owned board
+   per the pinned version). Owner creates/selects the project and securely
+   configures TRIAGE_PROJECT_TOKEN; do not request the token in chat.
+   Missing project configuration skips this independent lane.
+2. Reuse ProjectBoard, BoardRules and BoardSweep for six columns, priority,
+   next step, deterministic transitions, human review requests where
+   explicitly supported, and archive. Filter both open and closed reports
+   before mutation. Keep manual placements and excluded reports intact.
+   Adapt any judgement dispatch to the common target path or disable it;
+   disable paid review refresh. Test dry-run does not make writes.
+3. Reuse default-branch watcher to create/refresh a single CI maintenance
+   draft card, not a new public issue per failure. Confirm current v1 SHA
+   and actual relevant check state; pending/unknown is not recovered and
+   an unrelated optional failure is not necessarily a broken required gate.
+   Archive only after confirmed recovery. CI repository health is independent
+   of report authorship. Test board creation/update/archival/replay and
+   credential absence without redundant inference.
 
-Use existing 37 offline / 9 final live lab fixture evidence as a baseline,
-not production certification. Add credential-free event and policy tests,
-exact trigger validation, controlled non-owner Issue/PR tests,
-publication and recovery tests, board and release replay tests,
-and run existing applicable quality gates. Record actual results and any
-unavailable evidence. Provide useful usage/failure reporting (distinguish
-token counters from billed credits), pause/recovery instructions and pinned
-upstream/CLI upgrade checks. Keep rollout staged and permissions minimal.
-Board credential and account allowance verification are owner-dependent.
-No claim of production readiness until acceptance is complete.
+### P4 — One maintenance coordinator: release, daily sweep and backlog
+
+1. Define common deterministic inventory/candidate adapters for initial and
+   follow-up reports, backlog, PR reconciliation, stable release settlement,
+   and P3 board sweep. Reuse P0 target/revision/receipt contract and P1
+   publisher. One scheduled coordinator; manual scan stays read-only,
+   controlled backfill is separately selected. Skip no-op or excluded work
+   before model setup; handle pagination, queue replacement, progress and
+   repeated failures without starvation or arbitrary daily credit caps.
+2. Reuse upstream ReleasedFixes with author exclusion and trustworthy bot
+   reply evidence, numeric release identity and deterministic candidate
+   progress. Consume only verified published stable releases; no RC, draft,
+   unverified build, guessed release or stale metadata. Use publication
+   receipt/readback and a nonblocking reconciliation path from the actual
+   App-token release architecture. Do not grant CT publication credentials
+   or add CT to protected release prerequisites. Test duplicate/missed
+   release event, no candidates, excluded candidates, prior silent decision,
+   and stable-ID replay with existing receipts.
+3. Integrate P3 deterministic board/CI upkeep into the daily coordinator;
+   no duplicate scheduler or separate model-powered CI monitor. When the
+   board is unavailable, ordinary eligible assessment remains independent.
+   Test no-AI empty scan, interrupted backlog/release, progress, bounded
+   scheduling and deterministic recovery. Do not emit maintenance spam.
+
+### P5 — Consolidated acceptance, operations and merge readiness
+
+1. Reuse the P0 metrics/outcome contract and actual run evidence for a compact
+   summary: discovered/excluded/deduplicated/attempted/published/failed,
+   reasons, provider usage where actually returned, and unavailable values.
+   Tokens and model turns are not billed credits. Avoid a separate dashboard,
+   state service or duplicate daily job unless later justified.
+2. Add pinned CT/CLI upgrade check and regression procedure; review upstream
+   source/schema changes and prompt compatibility before a proposed update.
+   Do not automatically roll production to latest or re-run live tests daily.
+3. Consolidate shared offline and hosted/lab regression results by exact
+   commit, rather than run each phase's full suite again. Validate security
+   policy, no paid fallback, write boundaries, pause/rollback, missing
+   credentials, concurrency and all event/operation adapters. Run applicable
+   final quality gates. Reuse evidence only when changed paths/contracts
+   cannot invalidate it; do not waive required checks.
+4. Update actual operating docs and policy examples, including staged
+   activation, configuration/credentials, manual recovery and limitations.
+   Keep PR draft until required evidence is reviewed. Distinguish development
+   acceptance from production activation; live external/fork event and
+   persistent production receipt, board credential, enabled Discussion
+   feature if desired, and real provider quota denial remain explicit
+   conditions/observations. Do not manufacture external contributors or
+   burn credits to prove exhaustion. No automatic merge/publication.
+
+## Efficiency and acceptance strategy
+
+- One shared adapter, work identity, state model, publisher, telemetry format
+  and regression fixture suite. Do not implement isolated mechanisms for
+  Issue, PR, board, release and backfill. Deterministic paths remain
+  independent of AI and the board credential wherever possible.
+- Inspect pinned upstream source/tests first; adapt narrowly and retain
+  upstream safety validation. Avoid repeated model calls merely to test
+  transport or classification. Test transport with synthetic receipts and
+  mutations with controlled fixtures, then use a small meaningful live
+  witness for the changed integration. Do not claim a real event or billing
+  result from fixtures.
+- Batch related source, tests and docs on the topic branch; run focused
+  offline tests as available before pushing. Reuse previous full CI for
+  unchanged contracts, inspect new exact-head jobs, and avoid unnecessary
+  standalone documentation commits during implementation. Required
+  repository checks remain authoritative. During CI waits, prepare the
+  independent board configuration, release read-only adapters and fixture
+  coverage; do not sign off pending work or build on an unresolved effect.
+- Keep a clear distinction between proof of infrastructure, proof of a
+  valid decision and proof of an actual external effect. Test fault
+  recovery without forcing real provider exhaustion. Any further change
+  to write authority or owner exclusions requires explicit reviewed scope.
+
+## Historical evidence (chronological, not current instructions)
+
+The following sections record what previous P0 changes actually implemented
+and what was known at that time. Later sections and the revised plan above
+supersede obsolete statements about work still pending.
 
 ## P0 implementation record — initial change
 
