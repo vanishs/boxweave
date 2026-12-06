@@ -610,7 +610,7 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 		s.operateBoxDelete)
 
 	addStrictTool(server, &mcp.Tool{Name: "box_exec",
-		Description: "Execute argv asynchronously INSIDE an exact owned guest, default UID/GID 0. 1..64 args, 64 KiB per arg, 256 KiB total argv; timeout_ms=0 or 1000..900000. For larger scripts upload a file. Poll operation_get for exit evidence; operation_output_get(stream=stdout/stderr/both, format=text) reads output; follow raw-byte next_offset per stream. Operation SUCCEEDED is not proof of guest exit 0.",
+		Description: fmt.Sprintf("Execute argv asynchronously INSIDE an exact owned guest, default UID/GID 0. 1..%d args, %s per arg, %s total argv; timeout_ms=0 or %d..%d. For larger scripts upload a file. Poll operation_get for exit evidence; operation_output_get(stream=stdout/stderr/both, format=text) reads output; follow raw-byte next_offset per stream. Operation SUCCEEDED is not proof of guest exit 0.", native.MaxExecArgs, catalogByteUnit(native.MaxExecArgBytes, 1<<10, "KiB"), catalogByteUnit(native.MaxExecArgvBytes, 1<<10, "KiB"), native.MinExecTimeoutMS, native.MaxExecTimeoutMS),
 		Annotations: mutationAnnotations(true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in execBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
 			if _, err := s.requestPrincipal(req); err != nil {

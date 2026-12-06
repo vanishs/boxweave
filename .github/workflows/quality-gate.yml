@@ -60,7 +60,7 @@ jobs:
           python3 scripts/test_ci_change_scope.py
           python3 scripts/test_local_hook_scope.py
       - name: Set up pinned Go
-        if: steps.scope.outputs.full == 'true'
+        if: steps.scope.outputs.full == 'true' || steps.scope.outputs.catalog == 'true'
         uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -93,6 +93,9 @@ jobs:
         id: static_shell
         if: steps.scope.outputs.full == 'true' && (steps.static_plan.outcome != 'success' || steps.static_plan.outputs.shell_reused != 'true')
         run: make ci-shell
+      - name: Verify generated MCP catalog and exact schemas
+        if: steps.scope.outputs.catalog == 'true'
+        run: make mcp-catalog-check
       - name: Complete offline Python regression (clean runner)
         if: steps.scope.outputs.full == 'true'
         run: make ci-python
@@ -136,7 +139,7 @@ jobs:
 
       - name: Documentation-only fast-path verdict
         if: steps.scope.outputs.full == 'false'
-        run: echo "CI_DOCS_ONLY_FAST_PATH=PASS (format, whitespace and classifier tests)"
+        run: echo "CI_DOCS_ONLY_FAST_PATH=PASS (format, whitespace, classifier tests and catalog check when applicable)"
 
   # Same-run dependencies, not cross-workflow polling or historical reuse.
   # The original standalone RC and manual S1 routes keep their own checks.

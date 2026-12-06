@@ -1,6 +1,7 @@
 .PHONY: fmt fmt-check lint test test-race test-mcp-python test-uninstall test-stable-gate test-bwdev verify hooks \
 	ci-format ci-yaml ci-shell ci-python ci-model ci-module ci-vet ci-race ci-build \
-	ci-s1-common ci-s1-cgo ci-s1-smoke ci-s1-mcp ci-distribution-probes
+	ci-s1-common ci-s1-cgo ci-s1-smoke ci-s1-mcp ci-distribution-probes \
+	mcp-catalog mcp-catalog-check
 
 GO ?= go
 PYTHON ?= python3
@@ -43,6 +44,12 @@ verify: lint test-race test-mcp-python test-uninstall test-stable-gate test-bwde
 # Canonical source check groups: also callable directly in a normal checkout.
 # Optional diagnosis/build commands: docs/development/CI_DEVELOPER_TOOLS.md
 # Scope classification, source binding and hosted dependencies stay in CI.
+mcp-catalog:
+	$(PYTHON) scripts/mcp_catalog_docs.py --go "$(GO)"
+
+mcp-catalog-check:
+	$(PYTHON) scripts/mcp_catalog_docs.py --check --go "$(GO)"
+
 ci-format:
 	$(PYTHON) scripts/check_format.py
 

@@ -10,6 +10,15 @@ import (
 	"unicode/utf8"
 )
 
+// catalogByteUnit keeps advertised byte limits exact even if a future limit
+// is no longer a whole binary unit.
+func catalogByteUnit(n int64, unit int64, name string) string {
+	if n%unit == 0 {
+		return fmt.Sprintf("%d %s", n/unit, name)
+	}
+	return fmt.Sprintf("%d bytes", n)
+}
+
 func execSpec(in execBoxInput) native.ExecSpec {
 	return native.ExecSpec{Argv: in.Argv, Cwd: in.Cwd, UID: in.GuestUID, GID: in.GuestGID, Environment: in.Environment, TimeoutMS: in.TimeoutMS}
 }
@@ -51,7 +60,7 @@ func configureUXSchema(name string, s *jsonschema.Schema) {
 		a.MaxItems = &n
 		a.Items.MinLength = &one
 		a.Items.MaxLength = &max
-		a.Description = "1..64 nonempty arguments; each <=65536 UTF-8 bytes, combined <=262144 bytes. Byte limits also checked before admission."
+		a.Description = fmt.Sprintf("1..%d nonempty arguments; each <=%d UTF-8 bytes, combined <=%d bytes. Byte limits also checked before admission.", native.MaxExecArgs, native.MaxExecArgBytes, native.MaxExecArgvBytes)
 		length("cwd", 0, native.MaxExecCwdBytes)
 		maxEnv := native.MaxExecEnvEntries
 		e := s.Properties["env"]
@@ -60,9 +69,9 @@ func configureUXSchema(name string, s *jsonschema.Schema) {
 		if e.AdditionalProperties != nil {
 			e.AdditionalProperties.MaxLength = &maxVal
 		}
-		zero, minimum, maximum := float64(0), float64(1000), float64(native.MaxExecTimeoutMS)
+		zero, minimum, maximum := float64(0), float64(native.MinExecTimeoutMS), float64(native.MaxExecTimeoutMS)
 		s.Properties["timeout_ms"].OneOf = []*jsonschema.Schema{{Type: "integer", Minimum: &zero, Maximum: &zero}, {Type: "integer", Minimum: &minimum, Maximum: &maximum}}
-		s.Properties["timeout_ms"].Description = "0 uses default; otherwise 1000..900000 ms."
+		s.Properties["timeout_ms"].Description = fmt.Sprintf("0 uses default; otherwise %d..%d ms.", native.MinExecTimeoutMS, native.MaxExecTimeoutMS)
 	case "operation_get":
 		bounds("wait_ms", 0, 20000)
 		one, max := 1, operationGetMaxBatch
@@ -118,7 +127,7 @@ func configureUXSchema(name string, s *jsonschema.Schema) {
 		bounds("size", 0, float64(state.ArtifactMaxBytes))
 		bounds("chunk_bytes", 1, float64(state.ArtifactChunkBytes))
 		bounds("max_range_attempts", 1, state.ArtifactMaxRanges)
-		s.Properties["size"].Description = "Begin: 1..2 GiB (bytes); chunk: 1..1048576 bytes; other actions omit."
+		s.Properties["size"].Description = fmt.Sprintf("Begin: 1..%s (bytes); chunk: 1..%d bytes; other actions omit.", catalogByteUnit(state.ArtifactMaxBytes, 1<<30, "GiB"), state.ArtifactChunkBytes)
 		s.Properties["sha256"].Description = "Lowercase 64-hex SHA-256; begin and chunk require it."
 		s.Properties["artifact_id"].Description = "Required for chunk/commit/abort/delete; omit for begin."
 		s.Properties["kind"].Description = "Begin only: instance_backup or image; from_file produces an opaque file artifact."

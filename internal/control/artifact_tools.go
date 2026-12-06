@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"fmt"
 	"github.com/vanishs/boxweave/internal/native"
 	"io"
 	"time"
@@ -51,7 +52,7 @@ type artifactReadResult struct {
 }
 
 func (s *Service) registerArtifactTools(server *mcp.Server) {
-	addStrictTool(server, &mcp.Tool{Name: "artifact_read", Description: "List, inspect or read a managed Artifact (mode=list/detail/read): portable image, instance backup or exported regular file. Only sealed Artifacts expose data. Read returns up to 131072 bytes as inline base64 with range digest, next_offset and eof, not an attachment. Independent of Box lifetime; declared archive kind is not format proof.", Annotations: readToolAnnotations()}, s.readArtifact)
+	addStrictTool(server, &mcp.Tool{Name: "artifact_read", Description: fmt.Sprintf("List, inspect or read a managed Artifact (mode=list/detail/read): portable image, instance backup or exported regular file. Only sealed Artifacts expose data. Read returns up to %d bytes as inline base64 with range digest, next_offset and eof, not an attachment. Independent of Box lifetime; declared archive kind is not format proof.", artifactReadMaxBytes), Annotations: readToolAnnotations()}, s.readArtifact)
 	addStrictTool(server, &mcp.Tool{Name: "artifact_apply", Description: "Stage a portable image or instance_backup (action=begin/chunk/commit/abort/delete), or export an owned guest regular file (from_file, source_box_id and source_path). Begin declares kind, size, sha256 and optional chunk_bytes/max_range_attempts; poll operation_get for artifact_id (OPEN, not sealed). Chunk requires the next offset, size, sha256 and content_base64. Commit verifies the full digest. Abort removes open staging; delete removes sealed bytes. Use artifact_read for limits and status. Seal is not archive-format validation or import.", Annotations: mutationAnnotations(true)}, s.applyArtifact)
 }
 func (s *Service) readArtifact(ctx context.Context, req *mcp.CallToolRequest, in artifactReadInput) (*mcp.CallToolResult, artifactReadResult, error) {

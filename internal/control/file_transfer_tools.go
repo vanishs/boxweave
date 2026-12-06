@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/vanishs/boxweave/internal/native"
 	"github.com/vanishs/boxweave/internal/state"
@@ -45,7 +46,7 @@ func transferNativeError(e error) error {
 	return e
 }
 func (s *Service) registerFileTransfer(server *mcp.Server) {
-	addStrictTool(server, &mcp.Tool{Name: "box_file_transfer", Description: "Bounded exclusive native file copy, direct publication from a sealed file artifact (from_artifact: artifact_id and destination), or persistent single-file upload (begin, chunk, commit, abort). Never overwrites, no atomic visibility or native fsync guarantee. Transfer ID is original begin Operation ID; query operation_get for verified prefix. Begin may negotiate chunk_bytes and max_range_attempts; Maximum file size 134217728 bytes, explicit chunks up to 1048576 bytes; omission retains 65536/4096 defaults. Use larger negotiated chunks for fewer original operations. Use box_file_read for download.", Annotations: mutationAnnotations(true)}, func(ctx context.Context, req *mcp.CallToolRequest, in fileTransferInput) (*mcp.CallToolResult, state.Receipt, error) {
+	addStrictTool(server, &mcp.Tool{Name: "box_file_transfer", Description: fmt.Sprintf("Bounded exclusive native file copy, direct publication from a sealed file artifact (from_artifact: artifact_id and destination), or persistent single-file upload (begin, chunk, commit, abort). Never overwrites, no atomic visibility or native fsync guarantee. Transfer ID is original begin Operation ID; query operation_get for verified prefix. Begin may negotiate chunk_bytes and max_range_attempts; Maximum file size %d bytes, explicit chunks up to %d bytes; omission retains %d/%d defaults. Use larger negotiated chunks for fewer original operations. Use box_file_read for download.", state.TransferMaxBytes, state.TransferChunkBytes, state.TransferDefaultChunkBytes, state.TransferMaxAttempts), Annotations: mutationAnnotations(true)}, func(ctx context.Context, req *mcp.CallToolRequest, in fileTransferInput) (*mcp.CallToolResult, state.Receipt, error) {
 		p, e := s.requestPrincipal(req)
 		if e != nil {
 			return nil, state.Receipt{}, e

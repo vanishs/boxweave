@@ -67,6 +67,8 @@ Do not label a dirty build as the exact committed source; record its changes and
 
 ## Verify and deliver
 
+If a change affects MCP registration, schema, annotations or advertised limits, run `make mcp-catalog` and review the two generated reference changes. `make mcp-catalog-check` verifies them without rewriting. Both run the existing authenticated source fixture locally; no installed controller or credentials are needed. The [catalog](../design/MCP_TOOLS.md) links the exact JSON and handwritten behavioral contracts.
+
 Use [development workflow](AGENT_WORKFLOW.md) for iteration and [acceptance](../verification/ACCEPTANCE.md) for affected product assertions. An installed controller can be tested with the shared [Agent](../verification/MCP_AGENT_ACCEPTANCE.md) or [Python](../verification/MCP_PYTHON_ACCEPTANCE.md) acceptance guide. Native tests count at their demonstrated scope; physical/release-only assertions need their own evidence. Report the exact source/candidate, tests, meaningful failures and outstanding work in the PR. [Versioning](../process/VERSIONING.md) and [release operations](../process/RELEASE_OPERATIONS.md) apply to authorized release work, not ordinary contributions.
 
 ## Repository maintenance

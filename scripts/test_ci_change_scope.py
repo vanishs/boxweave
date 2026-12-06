@@ -80,6 +80,21 @@ class ChangeScopeTests(unittest.TestCase):
         self.write("README.md", "updated\n")
         self.commit("README.md")
         self.assertEqual(self.classify()["reason"], "DOCS_ONLY")
+        self.assertEqual(self.classify()["catalog"], "false")
+
+    def test_catalog_markdown_requires_capture_but_not_full(self) -> None:
+        self.write("docs/design/MCP_TOOLS.md", "manual edit\n")
+        self.commit("docs/design/MCP_TOOLS.md")
+        result = self.classify()
+        self.assertEqual(result["full"], "false")
+        self.assertEqual(result["catalog"], "true")
+
+    def test_generated_json_requires_full_and_capture(self) -> None:
+        self.write("docs/design/MCP_SCHEMA.json", "{}\n")
+        self.commit("docs/design/MCP_SCHEMA.json")
+        result = self.classify()
+        self.assertEqual(result["full"], "true")
+        self.assertEqual(result["catalog"], "true")
 
     def test_source_change_requires_full(self) -> None:
         self.write("internal/new.go", "package internal\n")
@@ -95,6 +110,7 @@ class ChangeScopeTests(unittest.TestCase):
         self.write("README.md", "updated\n")
         self.commit("README.md")
         self.assertEqual(self.classify(before="0" * 40)["full"], "true")
+        self.assertEqual(self.classify(before="0" * 40)["catalog"], "true")
 
     def test_protected_branch_runs_full_even_for_docs(self) -> None:
         self.write("README.md", "updated\n")

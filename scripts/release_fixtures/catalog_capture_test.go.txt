@@ -3,6 +3,7 @@ package control
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -85,46 +86,13 @@ func TestReleaseCatalogCapture(t *testing.T) {
 		}
 		call("notifications/initialized", map[string]any{}, true)
 		list := func(method, field, key string) []map[string]any {
-			entries := []map[string]any{}
-			seen := map[string]bool{}
-			cursors := map[string]bool{}
-			cursor := ""
-			for p := 0; p < 100; p++ {
-				params := map[string]any{}
-				if cursor != "" {
-					params["cursor"] = cursor
-				}
-				r := call(method, params, false)
-				items, ok := r[field].([]any)
-				if !ok {
-					t.Fatalf("%s missing list", method)
-				}
-				for _, v := range items {
-					m, ok := v.(map[string]any)
-					if !ok {
-						t.Fatal("entry type")
-					}
-					k, ok := m[key].(string)
-					if !ok || k == "" || seen[k] {
-						t.Fatalf("duplicate/missing key %v", k)
-					}
-					seen[k] = true
-					entries = append(entries, m)
-				}
-				n, ok := r["nextCursor"]
-				if !ok || n == "" {
-					sort.Slice(entries, func(i, j int) bool { return entries[i][key].(string) < entries[j][key].(string) })
-					return entries
-				}
-				next, ok := n.(string)
-				if !ok || cursors[next] {
-					t.Fatal("invalid cursor")
-				}
-				cursors[next] = true
-				cursor = next
+			entries, err := releaseCatalogList(method, field, key, func(method string, params map[string]any) map[string]any {
+				return call(method, params, false)
+			})
+			if err != nil {
+				t.Fatal(err)
 			}
-			t.Fatal("page limit")
-			return nil
+			return entries
 		}
 		tools := list("tools/list", "tools", "name")
 		caps, ok := init["capabilities"].(map[string]any)
@@ -156,3 +124,120 @@ func TestReleaseCatalogCapture(t *testing.T) {
 	}
 }
 func releaseJSONID(i int) []byte { b, _ := json.Marshal(i); return b }
+
+// Discovery collections have no required ordering, but schema arrays do.
+// Bound continuation and reject partial, duplicate or malformed pages before
+// producing any snapshot. A separate unit test exercises the same paginator.
+func releaseCatalogList(method, field, key string, call func(string, map[string]any) map[string]any) ([]map[string]any, error) {
+	entries := []map[string]any{}
+	seen := map[string]bool{}
+	cursors := map[string]bool{}
+	cursor := ""
+	for p := 0; p < 100; p++ {
+		params := map[string]any{}
+		if cursor != "" {
+			params["cursor"] = cursor
+		}
+		r := call(method, params)
+		items, ok := r[field].([]any)
+		if !ok {
+			return nil, fmt.Errorf("%s missing list", method)
+		}
+		for _, v := range items {
+			m, ok := v.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("%s entry type", method)
+			}
+			k, ok := m[key].(string)
+			if !ok || k == "" || seen[k] {
+				return nil, fmt.Errorf("%s duplicate/missing key %v", method, k)
+			}
+			seen[k] = true
+			entries = append(entries, m)
+		}
+		n, ok := r["nextCursor"]
+		if !ok || n == "" {
+			sort.Slice(entries, func(i, j int) bool { return entries[i][key].(string) < entries[j][key].(string) })
+			return entries, nil
+		}
+		next, ok := n.(string)
+		if !ok || cursors[next] {
+			return nil, fmt.Errorf("%s invalid cursor", method)
+		}
+		cursors[next] = true
+		cursor = next
+	}
+	return nil, fmt.Errorf("%s page limit", method)
+}
+
+func TestReleaseCatalogPagination(t *testing.T) {
+	entry := func(name string) map[string]any { return map[string]any{"name": name} }
+	page := func(cursor any, names ...string) map[string]any {
+		items := []any{}
+		for _, name := range names {
+			items = append(items, entry(name))
+		}
+		result := map[string]any{"tools": items}
+		if cursor != nil {
+			result["nextCursor"] = cursor
+		}
+		return result
+	}
+	pages := []map[string]any{page("a", "z"), page("b"), page(nil, "a")}
+	count := 0
+	got, err := releaseCatalogList("tools/list", "tools", "name", func(method string, params map[string]any) map[string]any {
+		if method != "tools/list" || count >= len(pages) {
+			t.Fatalf("unexpected request %s page %d", method, count)
+		}
+		if count == 0 {
+			if _, ok := params["cursor"]; ok {
+				t.Fatal("unexpected initial cursor")
+			}
+		} else if params["cursor"] != []string{"", "a", "b"}[count] {
+			t.Fatal("wrong continuation")
+		}
+		result := pages[count]
+		count++
+		return result
+	})
+	if err != nil || count != 3 || len(got) != 2 || got[0]["name"] != "a" || got[1]["name"] != "z" {
+		t.Fatalf("incomplete discovery %v %v", got, err)
+	}
+	for _, tc := range []struct {
+		name  string
+		pages []map[string]any
+	}{
+		{"missing collection", []map[string]any{{}}},
+		{"malformed entry", []map[string]any{{"tools": []any{"bad"}}}},
+		{"empty identity", []map[string]any{page(nil, "")}},
+		{"duplicate identity", []map[string]any{page("a", "z"), page(nil, "z")}},
+		{"repeated cursor", []map[string]any{page("a"), page("a")}},
+		{"nonstring cursor", []map[string]any{page(3)}},
+		{"null cursor", []map[string]any{{"tools": []any{}, "nextCursor": nil}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			i := 0
+			got, err := releaseCatalogList("tools/list", "tools", "name", func(string, map[string]any) map[string]any {
+				if i >= len(tc.pages) {
+					t.Fatal("unexpected continuation")
+				}
+				result := tc.pages[i]
+				i++
+				return result
+			})
+			if err == nil || got != nil {
+				t.Fatalf("partial discovery accepted: %v %v", got, err)
+			}
+		})
+	}
+	t.Run("page cap", func(t *testing.T) {
+		i := 0
+		got, err := releaseCatalogList("tools/list", "tools", "name", func(string, map[string]any) map[string]any {
+			i++
+			return page(fmt.Sprint(i))
+		})
+		if err == nil || got != nil || i != 100 {
+			t.Fatalf("page limit %d %v %v", i, got, err)
+		}
+	})
+}

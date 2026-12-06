@@ -1,12 +1,30 @@
 # MCP tool contracts
 
-Use the [public catalog](MCP_TOOLS.md) for tool inventory, [network](NETWORK.md) for native policy, [installation](../getting-started/MANUAL_INSTALL.md) for lineage/compatibility, and [status](../STATUS.md) for release context. Historical PR and phase labels below identify the origin of contracts or evidence, not a new release or development queue.
+Use the [public catalog](MCP_TOOLS.md) for tool inventory and [exact discovered input/output schemas](MCP_SCHEMA.json) for fields, annotations and advertised constraints; use [network](NETWORK.md) for native policy, [installation](../getting-started/MANUAL_INSTALL.md) for lineage/compatibility, and [status](../STATUS.md) for release context. Historical PR and phase labels below identify the origin of contracts or evidence, not a new release or development queue.
 
-Current contracts: live tools/list is authoritative for the installed build. Each logical mutation requires a caller-generated reusable idempotency key of 16..128 UTF-8 bytes. Recovery inspect does not require a key; reconciliation does. Activity and recovery are bounded original-operation interfaces, not a task engine or remote Host repair. See [catalog](MCP_TOOLS.md), [operations](OPERATIONS.md) and [Doctor/Recover](../process/DOCTOR_RECOVER.md).
+Current contracts: live tools/list is authoritative for the installed build. Each logical mutation requires a caller-generated reusable idempotency key within the advertised UTF-8 byte limits. JSON Schema string-length keywords count characters; the [strict admission boundary](../../internal/control/strict_tool.go) independently checks bytes. Recovery inspect does not require a key; reconciliation does. Activity and recovery are bounded original-operation interfaces, not a task engine or remote Host repair. See [catalog](MCP_TOOLS.md), [operations](OPERATIONS.md) and [Doctor/Recover](../process/DOCTOR_RECOVER.md).
+
+## How to read the generated reference
+
+The generated JSON is the exact source fixture's discovered tool objects, including
+nested schemas, optional annotations and descriptions. Omission of a Schema keyword
+does not imply unrestricted input or a default; conditional modes may require
+fields that are absent from the top-level required list. The SDK read-only hint
+is not a permission decision. Consult installed discovery for the actual build.
+
+Static resource dimensions are sourced from the shared resource policy; the
+[Exec validator](../../internal/native/exec_input.go) also enforces byte budgets and
+cross-field constraints that JSON Schema cannot fully express. File transfer
+plans are bounded by the [staging constants and range validation](../../internal/state/file_transfer_stage_io.go);
+the verified original's negotiated chunk/range limits are authoritative for that
+transfer. Read Artifact limits from `artifact_read`; live capacity and backend
+constraints come from `host_status` and verified native observations, not a static
+schema. The following prose retains behavioral contracts and examples rather
+than serving as a second parameter catalog.
 
 ## Box and Volume resource dimensions
 
-Current product input policy (shared by Control, durable validation and Native) is CPU count 1–64, memory 128–262144 MiB, root disk 2–2048 GiB and independent Volume size 1–2048 GiB. Create/clone/import defaults are 1 CPU, 1024 MiB and 10 GiB; Volume create defaults to 1 GiB. Omission or numeric zero on Create retains the historical default normalization. Update omits unchanged dimensions; explicit zero is invalid, and root disk and detached Volume resize require a strictly larger size than the observed current positive native size. GiB/MiB are binary units. Fresh dimension refusals have safe field-level INVALID_INPUT when the field validation is reached; existing exact replay and resource blockers retain their ordering. Native no-growth or unverified current-size refusals record ROOT_DISK_GROWTH_REQUIRED or VOLUME_GROWTH_REQUIRED before dispatch, not an inferred native effect. No shrinking or automatic capacity allocation. Input descriptions report current bounds; no new hard schema restriction that would prevent existing original replay. These per-resource product ranges are not aggregate Incus Project limits, native backend capabilities, physical reservation or quota attestation. Operator Project/backend policy can impose stricter limits; inspect exact observed configuration and original, not just nominal capacity. No new configuration knob or changed default. See [P7 decision](../development/V1_RESOURCE_POLICY_P7_DECISION.md).
+Current product input ranges and creation defaults come from the [shared resource policy](../../internal/resourcepolicy/limits.go) and are advertised in the generated schemas for Box create/clone/import/update and Volume apply. Omission or numeric zero on Create retains the historical default normalization. Update omits unchanged dimensions; explicit zero is invalid, and root disk and detached Volume resize require a strictly larger size than the observed current positive native size. GiB/MiB are binary units. Fresh dimension refusals have safe field-level INVALID_INPUT when the field validation is reached; existing exact replay and resource blockers retain their ordering. Native no-growth or unverified current-size refusals record ROOT_DISK_GROWTH_REQUIRED or VOLUME_GROWTH_REQUIRED before dispatch, not an inferred native effect. No shrinking or automatic capacity allocation. Input descriptions report current bounds; no new hard schema restriction that would prevent existing original replay. These per-resource product ranges are not aggregate Incus Project limits, native backend capabilities, physical reservation or quota attestation. Operator Project/backend policy can impose stricter limits; inspect exact observed configuration and original, not just nominal capacity. No new configuration knob or changed default. See [P7 decision](../development/V1_RESOURCE_POLICY_P7_DECISION.md).
 
 ## H4A typed refusals and recovery navigation (candidate)
 
@@ -99,7 +117,7 @@ Public result is `{tracking_id, activity:{source,scope,as_of_ns,coverage,truncat
 
 ## `box_exec` and operation tools
 
-`box_exec(box_id,argv,cwd?,guest_uid?,guest_gid?,env?,timeout_ms?,output_limit?,idempotency_key)` uses nonempty typed argv, guest-root UID 0 by default, bounded guest cwd/environment/time/output and no implicit host shell. A caller may explicitly invoke a shell **inside the owned Box**. It is a durable async mutation, with original exit/status/output obtained via `operation_get` and paginated `operation_output_get`. Nonzero observed exit is a completed failed command, not native UNKNOWN.
+`box_exec` uses nonempty typed argv, guest-root UID 0 by default, bounded guest cwd/environment/time/output and no implicit host shell. A caller may explicitly invoke a shell **inside the owned Box**. It is a durable async mutation, with original exit/status/output obtained via `operation_get` and paginated `operation_output_get`. Nonzero observed exit is a completed failed command, not native UNKNOWN.
 
 `operation_get(operation_id,wait_ms=0)` supports a capped 20000-ms read-only long poll; cancellation or timeout of the wait does not cancel the operation. Include a **small redacted diagnostic summary** (phase, failure classification, coverage/post-state evidence, original Tracking ID) in this result; no `diagnostic_get` tool or general host-log reader.
 
@@ -159,7 +177,7 @@ Strict list/stat/tree/batch_stat and filename/literal text/RE2 search report bou
 
 ## P1 observability
 
-`box_get` accepts optional `view=metrics`, mutually exclusive with `detail=true`; omitted view preserves the basic and detail contracts. The result contains `metrics` and `observed_at` from exact InstanceFull, without native configuration. CPU usage is nanoseconds (cumulative), allocated time is nanoseconds per second, memory and disk sizes are bytes, and network fields are native cumulative counters. No instantaneous rates, host PID, addresses or history. Stopped runtime counters are omitted, while observed disk usage can remain. Unavailable state is explicit. At most 64 disks and network interfaces each; truncation is reported.
+`box_get` accepts optional `view=metrics`, mutually exclusive with `detail=true`; omitted view preserves the basic and detail contracts. Basic state is distinct from the authenticated management Actor detail view, which may expose native InstanceFull including sensitive configuration and observed_at when the required native extension exists. The metrics result contains `metrics` and `observed_at` from exact InstanceFull, without native configuration. CPU usage is nanoseconds (cumulative), allocated time is nanoseconds per second, memory and disk sizes are bytes, and network fields are native cumulative counters. No instantaneous rates, host PID, addresses or history. Stopped runtime counters are omitted, while observed disk usage can remain. Unavailable state is explicit. At most 64 disks and network interfaces each; truncation is reported.
 
 `box_log_read` takes `box_id`, `mode` (`list`, `instance`, `console`), optional `offset`, `limit`, and `log_name` only for instance. `list` defaults to 64 names, max 128; data defaults to 32 KiB, max 64 KiB; offsets are entry indices or raw byte positions, max 8 MiB. Data is base64. `log` includes next_offset, eof, coverage and observed_at; instance/console data pages also carry page_sha256 of exactly the returned raw bytes (including the empty digest), independent of text/base64 encoding. List has no byte digest. Native log requests have a 30-second bound and cancellation checks during prefix skipping and page reads; a blocking underlying read still depends on transport cancellation. Independently observed pages may rotate or change; `OFFSET_LIMIT_REACHED` is not EOF. Empty successful console output is not an invented log. Native unsupported/error is reported through standard tool errors. No host paths, log removal, or Exec output passthrough. Exact ledger and native identity checks before/after the read and final token recheck apply.
 
@@ -222,7 +240,7 @@ Exact P4 product source ebc9cad16462bc22d01ab49314d13885cabcd78a passed N2 insta
 \n
 ## MCP usability refinements (PR #204)
 
-Exec accepts 1..64 nonempty arguments, at most 64 KiB UTF-8 bytes per argument and 256 KiB total argv bytes; existing environment limits remain (32 entries, 64-byte keys, 4096-byte values). Timeout is 0 or 1000..900000 ms. The advertised schema includes expressible bounds, while the shared admission/native validator enforces actual byte limits and supplies safe field-specific input errors. Larger programs use existing exclusive guest upload tools.
+Exec argument counts, byte budgets and timeout bounds are advertised in the generated reference. The [shared Exec validator](../../internal/native/exec_input.go) enforces actual UTF-8 byte limits, combined argv size, environment-key constraints, supported absolute cwd and safe field-specific errors. JSON Schema string lengths alone do not establish byte validity. Larger programs use existing exclusive guest upload tools.
 
 operation_output_get and box_log_read accept optional format=text or base64. Omission preserves the original base64 wire contract. Text is emitted only for an exact valid UTF-8 byte page (including empty text); invalid or split UTF-8 returns base64 with format_fallback=PAGE_NOT_VALID_UTF8. Offsets, EOF/ended, availability and retention remain byte-based. Format does not apply to log-name listing.
 
@@ -231,7 +249,7 @@ Successful original creation receipts expose explicit box_id, image_id, volume_i
 ### SDK metadata and resource controls (C1)
 
 - `box_create`, `box_clone`, `box_import`, and `box_update` accept optional `description` (at most 512 UTF-8 bytes; empty clears on update). Shared resource settings: `limits.cpu.allowance_percent` (1–100), `limits.cpu.priority` (0–10), `limits.processes` (positive), `limits.memory.enforce` (`hard` or `soft`), `limits.memory.swap` (boolean), `boot.autostart.delay` and `boot.autostart.priority` (nonnegative). Omission preserves the existing behavior; explicit zero/false where valid is not omission. Observed native settings are configuration, not proof of enforced performance.
-- `box_stop` accepts optional `timeout_seconds` (1–600, default 30), recorded in the original intent. This is a graceful shutdown timeout, not the overall Operation deadline. No new force mode.
+- `box_stop` accepts optional `timeout_seconds` (see its generated field description for range/default), recorded in the original intent. This is a graceful shutdown timeout, not the overall Operation deadline. No new force mode.
 - `image_apply` publish accepts `description`, `expires_at` (RFC3339 whole seconds), and `compression_algorithm` (`gzip` or omitted native default). Compression requires the native extension. Metadata is verified against the owned image; compression selection is a request, not a returned proof of archive encoding. Import/upload format changes are outside C1.
 - `volume_apply` create/copy accepts `description` (at most 512 UTF-8 bytes); omission preserves previous native defaults. Explicit empty is valid. Readback must match before ownership is recorded.
 - Box reads expose observed description, architecture, native status code and known timestamps. Image and volume reads expose verified native metadata; snapshot/backup children expose observed expiry and available native flags, and snapshot size only when supported. Unavailable native values are omitted, not invented. Host status reports selected optional extensions without treating them as readiness gates. Metrics include selected OS information when native state provides it.
