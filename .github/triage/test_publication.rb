@@ -91,7 +91,8 @@ end
 def run_fixture(effects, mode = nil, stale: false, evidence: nil)
   fake = FakeGitHub.new(mode)
   fake.change if stale
-  plan = { 'kind' => 'issue', 'number' => 42, 'item' => item, 'effects' => effects }
+  plan = { 'kind' => 'issue', 'number' => 42, 'item' => item, 'effects' => effects,
+           'work_sha256' => WORK, 'labels' => LABELS }
   runner = BoxWeavePublication::Runner.new(plan, read: -> { fake.read },
     send: ->(operation, input) { fake.send(operation, input) }, evidence: evidence || -> {})
   [fake, runner]
@@ -143,5 +144,22 @@ begin
   raise 'unsupported mutation allowed'
 rescue BoxWeavePublication::Error
   nil
+end
+fake, runner = run_fixture(effects)
+runner.execute
+begin
+  runner.execute
+  raise 'replayed plan'
+rescue BoxWeavePublication::Error
+  assert(fake.calls.length == 3, 'duplicate write on replay')
+end
+bad_effects = BoxWeavePublication.copy(effects)
+bad_effects[0]['input']['labelableId'] = 'I_other'
+fake, runner = run_fixture(bad_effects)
+begin
+  runner.execute
+  raise 'unapproved target'
+rescue BoxWeavePublication::Error
+  assert(fake.calls.empty?, 'unapproved operation reached GitHub')
 end
 puts 'P1 shared publisher fixture PASS (upstream collection, replay, lost response, stale evidence, closure, state)'

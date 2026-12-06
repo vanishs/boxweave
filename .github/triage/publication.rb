@@ -77,7 +77,9 @@ module BoxWeavePublication
         release['published_at'].is_a?(String) && !release['published_at'].empty?
     end
     last_human = comments.reverse.find { |comment| comment.dig('author', '__typename') == 'User' }
-    resolved = last_human && last_human.dig('author', 'login') == item.dig('author', 'login')
+    resolved = last_human && last_human.dig('author', 'login') == item.dig('author', 'login') &&
+      last_human['body'].is_a?(String) && !last_human['body'].strip.empty? &&
+      !last_human['body'].strip.start_with?('/')
     decision['close_issue'] = !!(safe && decision['close_issue'] &&
       ((reason == 'fixed' && fixed) || (reason == 'resolved' && resolved)))
     decision
@@ -118,6 +120,32 @@ module BoxWeavePublication
     end
   end
 
+  def validate_plan!(plan)
+    item = plan.fetch('item')
+    kind, number, work = plan.values_at('kind', 'number', 'work_sha256')
+    assert_target!(item, kind, number)
+    raise Error, 'invalid work identity' unless work.is_a?(String) && /\A[0-9a-f]{64}\z/.match?(work)
+
+    labels = plan.fetch('labels')
+    effects = plan.fetch('effects')
+    raise Error, 'invalid effect inventory' unless effects.is_a?(Array) && effects.length <= 8 &&
+      effects.map { |effect| effect.fetch('id') }.uniq.length == effects.length
+    allowed = kind == 'issue' ? %w[addLabelsToLabelable removeLabelsFromLabelable addComment closeIssue] : %w[addDiscussionComment]
+    effects.each do |effect|
+      operation = effect.fetch('operation')
+      raise Error, 'unapproved publication operation' unless allowed.include?(operation)
+
+      input = copy(effect.fetch('input'))
+      if %w[addComment addDiscussionComment].include?(operation)
+        marker = "\n\n<!-- boxweave-ct-effect:#{effect.fetch('id')} -->"
+        raise Error, 'missing final effect marker' unless input.fetch('body').end_with?(marker)
+
+        input['body'] = input['body'].delete_suffix(marker)
+      end
+      raise Error, 'publication effect identity mismatch' unless make_effect(operation, input, item, labels, work) == effect
+    end
+  end
+
   def public_effect(effect)
     result = copy(effect)
     body = result.fetch('input').delete('body')
@@ -138,6 +166,7 @@ module BoxWeavePublication
     end
 
     def execute
+      BoxWeavePublication.validate_plan!(@plan)
       @plan.fetch('effects').each do |effect|
         current = @read.call
         BoxWeavePublication.assert_target!(current, @plan.fetch('kind'), @plan.fetch('number'))
@@ -148,6 +177,11 @@ module BoxWeavePublication
           raise Error, 'closure lacks verified public explanation' unless @completed.any? { |entry| entry['operation'] == 'addComment' }
         end
         @evidence.call
+        if %w[addLabelsToLabelable removeLabelsFromLabelable].include?(operation) &&
+           same?(current, expected_after(effect, current))
+          @completed << { 'id' => effect.fetch('id'), 'operation' => operation, 'disposition' => 'already_present' }
+          next
+        end
         lost_response = false
         begin
           @send.call(operation, effect.fetch('input'))
@@ -159,7 +193,8 @@ module BoxWeavePublication
         raise Error, 'publication effect not confirmed; do not retry blindly' unless expected && same?(after, expected)
 
         @expected = BoxWeavePublication.copy(after)
-        witness = { 'id' => effect.fetch('id'), 'operation' => operation }
+        witness = { 'id' => effect.fetch('id'), 'operation' => operation,
+                    'disposition' => lost_response ? 'response_lost' : 'confirmed' }
         @completed << witness
         @recovered << effect.fetch('id') if lost_response
       end
@@ -237,8 +272,9 @@ module BoxWeaveCapture
       raise BoxWeavePublication::Error, 'closure plan has no explanation'
     end
     plan = { 'schema' => 1, 'kind' => @kind, 'number' => @number, 'work_sha256' => work,
-             'run_id' => receipt['run_id'], 'item' => item, 'decision' => decision, 'ledger' => @tool_ledger,
-             'effects' => effects }
+             'run_id' => receipt['run_id'], 'item' => item, 'labels' => labels,
+             'decision' => decision, 'ledger' => @tool_ledger, 'effects' => effects }
+    BoxWeavePublication.validate_plan!(plan)
     File.write(@environment.fetch('TRIAGE_PLAN_PATH'), JSON.generate(plan), perm: 0o600)
     metadata = { 'schema' => 1, 'kind' => @kind, 'number' => @number, 'work_sha256' => work,
                  'run_id' => receipt['run_id'], 'plan_sha256' => BoxWeavePublication.digest(plan),

@@ -17,14 +17,14 @@ on:
       kind:
         description: Report type (read-only preview)
         type: choice
-        options: [issue, pull_request, discussion, scan]
+        options: [issue, pull_request, discussion, scan, reconcile]
         required: true
       number:
         description: Report number (not needed for scan; excluded authors cannot be previewed)
         type: string
         required: false
       recover_run:
-        description: Original run ID for a definitively not-started ordinary preview (optional)
+        description: Original run ID for reconcile or definitively not-started ordinary preview recovery
         type: string
         required: false
   pull_request:
@@ -113,6 +113,22 @@ jobs:
           TRIAGE_RECEIPT_NAME: ${{ steps.probe.outputs.name }}
           TRIAGE_ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
         run: python3 .github/triage/check_upload.py verify-probe
+      - name: Prepare synthetic conversation metadata
+        id: state-probe
+        run: python3 .github/triage/check_state_upload.py prepare
+      - name: Upload isolated conversation metadata
+        id: state-artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.state-probe.outputs.name }}
+          path: ${{ runner.temp }}/ct-state-probe/state.json
+          retention-days: 1
+          if-no-files-found: error
+      - name: Verify bounded archive download and state trust boundary
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIAGE_ARTIFACT_ID: ${{ steps.state-artifact.outputs.artifact-id }}
+        run: python3 .github/triage/check_state_upload.py verify
 
   discover-prs:
     if: >-
@@ -159,7 +175,7 @@ jobs:
           (github.event_name == 'discussion' || github.event_name == 'discussion_comment')))) &&
       ((github.event_name == 'schedule' && needs.discover-prs.result == 'success' &&
         needs.discover-prs.outputs.targets != '' && needs.discover-prs.outputs.targets != '[]') ||
-       (github.event_name == 'workflow_dispatch' && github.actor == 'vanishs' && inputs.kind != 'scan') ||
+       (github.event_name == 'workflow_dispatch' && github.actor == 'vanishs' && inputs.kind != 'scan' && inputs.kind != 'reconcile') ||
        ((github.event_name == 'issues' || github.event_name == 'discussion' ||
          github.event_name == 'issue_comment' || github.event_name == 'discussion_comment') &&
         github.actor != 'vanishs' &&
@@ -186,6 +202,31 @@ jobs:
       scheduled_number: ${{ matrix.scheduled_number }}
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+
+  reconcile-publication:
+    if: >-
+      github.repository == 'vanishs/boxweave' &&
+      github.repository_id == '1428014084' &&
+      github.ref == 'refs/heads/v1' &&
+      github.run_attempt == 1 &&
+      (vars.BOXWEAVE_TRIAGE_PAUSED == '' || vars.BOXWEAVE_TRIAGE_PAUSED == 'false') &&
+      github.event_name == 'workflow_dispatch' && github.actor == 'vanishs' && inputs.kind == 'reconcile'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      contents: read
+      actions: read
+      issues: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Reconcile original publication without AI or writes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BOXWEAVE_TRIAGE_PAUSED: ${{ vars.BOXWEAVE_TRIAGE_PAUSED }}
+        run: python3 .github/triage/reconcile_publication.py
 
   apply-issue:
     if: >-

@@ -137,6 +137,8 @@ def decide(event_name, event, actor, ref, attempt, lookup=lookup_author,
         return None, "invalid target number"
     if kind == "pull_request" and not eligible_pull_request(lookup_pr(number), number):
         return None, "excluded, unavailable, or ineligible pull request"
+    if mode == "apply" and not allowed_author(lookup(kind, number)):
+        return None, "excluded or unavailable live original author"
     return (kind, number), "eligible automatic target"
 
 

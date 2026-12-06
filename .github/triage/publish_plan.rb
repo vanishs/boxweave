@@ -13,6 +13,11 @@ class BoxWeavePublisher < IssueAssessment
   prepend BoxWeaveTargetGuard
 
   def apply(plan)
+    BoxWeavePublication.validate_plan!(plan)
+    allowed = @config.fetch('labels').keys
+    unless plan.fetch('effects').all? { |effect| (effect.fetch('names', []) - allowed).empty? }
+      raise BoxWeavePublication::Error, 'publication label is no longer allowed'
+    end
     @tool_ledger = plan.fetch('ledger')
     @runner = BoxWeavePublication::Runner.new(plan, read: -> { read_report.first },
       send: ->(operation, input) { mutate(operation, **input.transform_keys(&:to_sym)) },
@@ -21,7 +26,8 @@ class BoxWeavePublisher < IssueAssessment
   end
 
   def witness(status)
-    { schema: 1, status: status, published: status == 'verified' && @runner && @runner.completed.any?,
+    { schema: 1, status: status, published: status == 'verified' && @runner &&
+        @runner.completed.any? { |effect| effect['disposition'] != 'already_present' },
       completed: @runner ? @runner.completed : [], recovered: @runner ? @runner.recovered : [] }
   end
 end

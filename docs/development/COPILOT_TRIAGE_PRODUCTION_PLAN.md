@@ -332,8 +332,14 @@ exact effect and unchanged other report fields can be read back. Missing
 or ambiguous effects stop for maintainer review, never blind resend or
 automatic re-inference. Cross-run replay of an unpublished raw reply is
 intentionally unavailable: the private runner-local plan is not persisted
-as public text. A read-only cross-run reconciliation helper and further
-fault fixtures are still needed before P1 sign-off.
+as public text. Maintainer dispatch kind=reconcile, number=<original issue>,
+recover_run=<original run ID> now validates the original trusted intent and
+reports actual label/comment/closure evidence without AI or any mutation.
+A missing/ambiguous effect remains for review; duplicate linkage may be
+unavailable from REST. Same-run verified lost-response recovery is automatic;
+cross-run reconciliation is observation only, not blind replay. Conversation
+uploads must also be visible before releasing the target job. The hosted
+transport probe exercises bounded ZIP download and rejects PR-origin state.
 
 P1.3 enables selective reporter follow-ups, label and response policy,
 older duplicate / stable fixed / reporter-resolved closure only with
@@ -453,3 +459,5 @@ Actual repository REST reads on 2026-12-06 confirmed that the exact-name filter 
 Add a no-AI hosted transport test to the ordinary owner same-repository PR validation workflow. Upload a synthetic per-run, per-attempt receipt, query it by exact name and ID, independently fetch its original attempt metadata, and assert the production trust rule rejects the PR-origin receipt. The fixture is retained one day; it is not a production attempt. Production now requires successful upload AND REST visibility of its own trusted reservation, and checks the normal prior-attempt lookup before invoking Copilot. A bounded metadata-visibility poll may wait briefly for API propagation, but never retries inference. Missing, expired, malformed, competing or mismatched evidence fails closed. Canonical positive decimal manual numbers prevent alternate textual spellings from creating separate target concurrency groups.
 
 The hosted transport test exercises real API/token permissions and propagation but cannot prove a production event or a positive external/fork assessment. No owner exclusion bypass, paid fallback, fake external report, or real quota exhaustion is introduced to manufacture evidence. Subsequent phases must preserve those acceptance boundaries. P0 implementation remains under review pending hosted evidence; actual account-wide exhaustion and recovery after a reserved-but-not-run attempt remain explicit acceptance gaps.
+
+P1 follow-up: review of the initial candidate found the reusable workflow tail missing; the subsequent change explicitly wires plan upload/visibility, deterministic publication, outcome and state persistence and tests the real state archive transport. Initial P1 fixture gate passed 42 Python tests and the shared publisher fixture, but cannot certify the corrected workflow until its exact-head checks pass.

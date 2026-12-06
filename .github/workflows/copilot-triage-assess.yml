@@ -168,3 +168,62 @@ jobs:
           path: ${{ runner.temp }}/copilot-triage-receipt/outcome.json
           retention-days: 90
           if-no-files-found: error
+      - name: Persist sanitized publication intent
+        id: intent
+        if: steps.preview.outcome == 'success' && steps.preview.outputs.plan_ready == 'true' && inputs.mode == 'apply'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.preview.outputs.plan_name }}
+          path: ${{ runner.temp }}/ct-plan/plan.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: Confirm publication intent visibility
+        id: intent-visible
+        if: steps.intent.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIAGE_RECEIPT_NAME: ${{ steps.preview.outputs.plan_name }}
+          TRIAGE_ARTIFACT_ID: ${{ steps.intent.outputs.artifact-id }}
+        run: python3 subject/.github/triage/check_upload.py verify-plan
+      - name: Apply validated plan without Copilot credentials
+        id: publish
+        if: steps.intent-visible.outcome == 'success' && inputs.mode == 'apply'
+        working-directory: subject
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIAGE_MODE: ${{ steps.gate.outputs.mode }}
+          BOXWEAVE_TRIAGE_APPLY_ENABLED: ${{ vars.BOXWEAVE_TRIAGE_APPLY_ENABLED }}
+          BOXWEAVE_TRIAGE_DISCUSSIONS_ENABLED: ${{ vars.BOXWEAVE_TRIAGE_DISCUSSIONS_ENABLED }}
+          TRIAGE_KIND: ${{ steps.gate.outputs.kind }}
+          TRIAGE_NUMBER: ${{ steps.gate.outputs.number }}
+          TRIAGE_REVIEWS: 'off'
+          TRIAGE_DRY_RUN: 'false'
+          TRIAGE_ATTEMPT_PATH: ${{ runner.temp }}/copilot-triage-receipt/attempt.json
+          TRIAGE_PLAN_PATH: ${{ runner.temp }}/ct-local-plan.json
+          TRIAGE_PLAN_WITNESS_PATH: ${{ runner.temp }}/ct-plan/plan.json
+          TRIAGE_PUBLICATION_PATH: ${{ runner.temp }}/ct-plan/publication.json
+        run: ruby .github/triage/publish_plan.rb ../triage-engine/lib/assessment.rb
+      - name: Persist publication outcome
+        if: always() && !cancelled() && (steps.publish.outcome == 'success' || steps.publish.outcome == 'failure')
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.preview.outputs.plan_name }}-outcome
+          path: ${{ runner.temp }}/ct-plan/publication.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: Persist conversation state
+        id: state-upload
+        if: inputs.mode == 'apply' && ((steps.publish.outcome == 'success' && steps.preview.outputs.state_ready == 'true') || (steps.report.outcome == 'success' && steps.report.outputs.eligible == 'false' && steps.report.outputs.state_ready == 'true'))
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.preview.outputs.state_name || steps.report.outputs.state_name }}
+          path: ${{ runner.temp }}/ct-state/state.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: Confirm conversation state visibility
+        if: steps.state-upload.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIAGE_RECEIPT_NAME: ${{ steps.preview.outputs.state_name || steps.report.outputs.state_name }}
+          TRIAGE_ARTIFACT_ID: ${{ steps.state-upload.outputs.artifact-id }}
+        run: python3 subject/.github/triage/check_upload.py verify-state

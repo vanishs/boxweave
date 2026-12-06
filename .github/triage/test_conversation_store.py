@@ -51,7 +51,10 @@ class ConversationTest(unittest.TestCase):
         args = ("issue_comment", payload, "contributor", "refs/heads/v1", "1")
         self.assertIsNone(decide(*args)[0])
         self.assertIsNone(decide(*args, mode="apply")[0])
-        self.assertEqual(("issue", 42), decide(*args, mode="apply", apply_enabled=True)[0])
+        live = Mock(return_value={"login": "contributor", "__typename": "User"})
+        self.assertEqual(("issue", 42), decide(*args, mode="apply", apply_enabled=True, lookup=live)[0])
+        self.assertIsNone(decide(*args, mode="apply", apply_enabled=True,
+                                 lookup=Mock(return_value={"login": "vanishs", "__typename": "User"}))[0])
         payload["comment"]["user"] = user("other")
         self.assertIsNone(decide(*args, mode="apply", apply_enabled=True)[0])
         payload["issue"]["user"] = user("vanishs")
@@ -61,7 +64,9 @@ class ConversationTest(unittest.TestCase):
         payload = event("created", discussion=item())
         args = ("discussion", payload, "contributor", "refs/heads/v1", "1")
         self.assertIsNone(decide(*args, mode="apply", apply_enabled=True)[0])
-        self.assertEqual(("discussion", 42), decide(*args, mode="apply", apply_enabled=True, discussions_enabled=True)[0])
+        live = Mock(return_value={"login": "contributor", "__typename": "User"})
+        self.assertEqual(("discussion", 42), decide(*args, mode="apply", apply_enabled=True,
+                                                   discussions_enabled=True, lookup=live)[0])
         payload = event("created", issue=item(pull_request={"url": "ignored"}), comment={"user": user(), "body": "/triage"})
         self.assertIsNone(decide("issue_comment", payload, "contributor", "refs/heads/v1", "1",
                                  mode="apply", apply_enabled=True)[0])
