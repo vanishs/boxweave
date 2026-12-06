@@ -57,6 +57,9 @@ def assets(root):
                 if path not in items[asset_id]["paths"]:
                     raise HarnessError(f"Unregistered legacy alias: {asset_id}")
                 continue
+            if directory == "dev/skills" and asset_id in items:
+                if items[asset_id]["status"].lower() == "deprecated":
+                    continue
             match = re.match(r"---\nname: ([a-z0-9-]+)\ndescription: ([^\n]+)\n---\n",
                              skill.read_text(encoding="utf-8"))
             if not match or match[1] != skill.parent.name:

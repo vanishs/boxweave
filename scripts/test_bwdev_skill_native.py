@@ -73,6 +73,17 @@ class SkillNativeTests(unittest.TestCase):
                                 capture_output=True, text=True, check=True)
         self.assertEqual(json.loads(result.stdout)["status"], "OBSERVED")
 
+    def test_nested_subcommands_use_original_parser_contract(self):
+        for args in (["verify", "plan"], ["work", "plan", "--kind", "guidance"],
+                     ["learn", "audit", "dev/learning"]):
+            with self.subTest(args=args):
+                result = subprocess.run([sys.executable, str(ROOT / "dev/bwdev"),
+                                         "--json", *args], cwd=ROOT,
+                                        capture_output=True, text=True)
+                self.assertIn(result.returncode, (0, 1), result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertIn("status", json.loads(result.stdout))
+
     def test_scope_rejects_protected_and_outside_paths(self):
         for path in ("AGENTS.md", "dev/BOOTSTRAP.md", "internal/install/AGENTS.md",
                      ".agents/skills/verification/references/AGENTS.md",

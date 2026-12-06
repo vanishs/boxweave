@@ -27,7 +27,7 @@ class CommandParser(argparse.ArgumentParser):
     """Register command options only when argparse selects this subparser."""
 
     def parse_known_args(self, args=None, namespace=None):
-        if self.handler is None:
+        if hasattr(self, "loader") and self.handler is None:
             module, member = self.loader
             loaded = importlib.import_module("." + module, __package__)
             self.handler = getattr(loaded, member) if member else loaded
