@@ -30,27 +30,36 @@ on:
         description: "Reviewed pre-publication retirement intent ID (optional; no release effects)"
         type: string
         required: false
-      review_decision:
-        description: "Version review (new request only; automatic normally)"
+      stable_review_decision:
+        description: "Stable baseline classification (automatic normally)"
+        type: choice
+        options: [automatic, patch, minor, no-release, major-or-unknown]
+        default: automatic
+      rc_review_decision:
+        description: "Previous RC delta classification (automatic if no comparison)"
         type: choice
         options: [automatic, patch, minor, no-release, major-or-unknown]
         default: automatic
       review_run_id:
-        description: "Original automatic review capture run ID (only for explicit decision)"
+        description: "Original automatic review capture run ID (only for explicit decisions)"
         type: string
         required: false
       review_attempt:
         description: "Original review capture attempt"
         type: string
         default: '1'
-      review_reason:
-        description: "Reviewed reason for explicit version decision (no secrets)"
+      stable_review_reason:
+        description: "Reason for explicit Stable classification (no secrets)"
         type: string
         required: false
-      review_json:
-        description: "Legacy optional source-bound review JSON (only complex per-baseline review)"
+      rc_review_reason:
+        description: "Reason for explicit RC delta classification (no secrets)"
         type: string
         required: false
+      review_capture_only:
+        description: "Read-only version capture; never prepare or publish"
+        type: boolean
+        default: false
 
       request_source:
         description: "Optional exact protected source pin (Agent request)"
@@ -83,11 +92,13 @@ jobs:
           RESUME_PUBLICATION: ${{ inputs.resume_publication }}
           RETIRE: ${{ inputs.retire_intent }}
           DIAGNOSE: ${{ inputs.diagnose_intent }}
-          REVIEW_DECISION: ${{ inputs.review_decision }}
+          STABLE_REVIEW_DECISION: ${{ inputs.stable_review_decision }}
+          RC_REVIEW_DECISION: ${{ inputs.rc_review_decision }}
           REVIEW_RUN_ID: ${{ inputs.review_run_id }}
           REVIEW_ATTEMPT: ${{ inputs.review_attempt }}
-          REVIEW_REASON: ${{ inputs.review_reason }}
-          REVIEW_JSON: ${{ inputs.review_json }}
+          STABLE_REVIEW_REASON: ${{ inputs.stable_review_reason }}
+          RC_REVIEW_REASON: ${{ inputs.rc_review_reason }}
+          REVIEW_CAPTURE_ONLY: ${{ inputs.review_capture_only }}
           REQUEST_SOURCE: ${{ inputs.request_source }}
           REQUEST_COMMENT: ${{ inputs.request_comment_id }}
         run: |
@@ -101,9 +112,25 @@ jobs:
                or not re.fullmatch(r"[1-9][0-9]*",comment))):
               raise SystemExit("Owner request source or comment identity changed")
           routes=sum(bool(e[k]) for k in ("RESUME","RESUME_PUBLICATION","RETIRE","DIAGNOSE"))
-          explicit=e["REVIEW_DECISION"]!="automatic" or bool(e["REVIEW_RUN_ID"] or e["REVIEW_REASON"]) or e["REVIEW_ATTEMPT"] not in ("","1")
-          if routes>1 or (routes and (explicit or e["REVIEW_JSON"])) or (explicit and e["REVIEW_JSON"]):
+          choices=[(e["STABLE_REVIEW_DECISION"],e["STABLE_REVIEW_REASON"]),
+                   (e["RC_REVIEW_DECISION"],e["RC_REVIEW_REASON"])]
+          for choice,reason in choices:
+              if choice not in ("automatic","patch","minor","no-release","major-or-unknown"):
+                  raise SystemExit("Invalid version review choice")
+              if choice=="automatic" and reason or choice!="automatic" and (
+                  not 0<len(reason.strip())<=1000 or any(ord(x)<32 for x in reason)):
+                  raise SystemExit("Review reason must match its explicit choice")
+          explicit=any(choice!="automatic" for choice,_ in choices)
+          capture_only=e["REVIEW_CAPTURE_ONLY"]
+          if capture_only not in ("true","false"):
+              raise SystemExit("Invalid capture-only flag")
+          if routes>1 or (routes and (explicit or capture_only=="true")) or (explicit and capture_only=="true"):
               raise SystemExit("Conflicting release request inputs")
+          if explicit:
+              if not re.fullmatch(r"[1-9][0-9]{0,19}",e["REVIEW_RUN_ID"]) or not re.fullmatch(r"[1-9][0-9]{0,5}",e["REVIEW_ATTEMPT"]):
+                  raise SystemExit("Review requires the original capture run and attempt")
+          elif e["REVIEW_RUN_ID"] or e["REVIEW_ATTEMPT"] not in ("","1"):
+              raise SystemExit("Unexpected manual review inputs")
           PY
 
   capture:
@@ -135,7 +162,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/v1" --jq .object.sha)" = "$GITHUB_SHA"
       - uses: actions/setup-go@v5
-        if: inputs.resume == '' && inputs.review_decision == 'automatic'
+        if: inputs.resume == '' && inputs.stable_review_decision == 'automatic' && inputs.rc_review_decision == 'automatic'
         with:
           go-version-file: go.mod
           cache: true
@@ -144,16 +171,17 @@ jobs:
         env:
           CAPTURE_READ_TOKEN: ${{ github.token }}
           CHANNEL: ${{ inputs.channel }}
-          REVIEW_JSON: ${{ inputs.review_json }}
-          REVIEW_DECISION: ${{ inputs.review_decision }}
+          STABLE_REVIEW_DECISION: ${{ inputs.stable_review_decision }}
+          RC_REVIEW_DECISION: ${{ inputs.rc_review_decision }}
           REVIEW_RUN_ID: ${{ inputs.review_run_id }}
           REVIEW_ATTEMPT: ${{ inputs.review_attempt }}
-          REVIEW_REASON: ${{ inputs.review_reason }}
+          STABLE_REVIEW_REASON: ${{ inputs.stable_review_reason }}
+          RC_REVIEW_REASON: ${{ inputs.rc_review_reason }}
+          REVIEW_CAPTURE_ONLY: ${{ inputs.review_capture_only }}
         run: |
           set -eu
           mkdir -p release-preparation
-          if [ -z "$REVIEW_JSON" ]; then printf '%s' '{}' > "$RUNNER_TEMP/release-review.json"; else printf '%s' "$REVIEW_JSON" > "$RUNNER_TEMP/release-review.json"; fi
-          python3 scripts/release_prepare.py capture --channel "$CHANNEL" --reviews "$RUNNER_TEMP/release-review.json" --bundle release-preparation/capture.json
+          python3 scripts/release_prepare.py capture --channel "$CHANNEL" --bundle release-preparation/capture.json
       - name: Report selected release route
         env:
           RELEASE_ROUTE: ${{ vars.BOXWEAVE_RELEASE_ROUTE }}
@@ -178,7 +206,7 @@ jobs:
   prepare:
     name: protected-version-preparation
     needs: capture
-    if: vars.BOXWEAVE_RELEASE_ROUTE == 'unified' && vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED == 'true' && github.ref == 'refs/heads/v1' && github.ref_protected
+    if: ${{ !inputs.review_capture_only && vars.BOXWEAVE_RELEASE_ROUTE == 'unified' && vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED == 'true' && github.ref == 'refs/heads/v1' && github.ref_protected }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs:
@@ -220,6 +248,7 @@ jobs:
           BOXWEAVE_RELEASE_PREPARATION_ENABLED: ${{ vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED }}
           CHANNEL: ${{ inputs.channel }}
           RESUME: ${{ inputs.resume }}
+          REVIEW_CAPTURE_ONLY: ${{ inputs.review_capture_only }}
         run: |
           set -eu
           python3 scripts/release_prepare.py prepare --channel "$CHANNEL" --resume "$RESUME" --bundle release-preparation/capture.json
@@ -521,7 +550,7 @@ jobs:
   publication-review:
     name: prepare-exact-publication-review
     needs: [validate-inputs, prepare, prepared-crosswalk]
-    if: always() && !cancelled() && needs.validate-inputs.result == 'success' && vars.BOXWEAVE_RELEASE_ROUTE == 'unified' && inputs.retire_intent == '' && inputs.diagnose_intent == '' && vars.BOXWEAVE_RELEASE_PUBLICATION_ENABLED == 'true' && github.repository == 'vanishs/boxweave' && github.ref == 'refs/heads/v1' && github.ref_protected && ((inputs.resume_publication != '' && inputs.resume == '' && needs.prepare.result == 'skipped') || (inputs.resume_publication == '' && vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED == 'true' && needs.prepare.result == 'success' && needs.prepared-crosswalk.result == 'success'))
+    if: always() && !cancelled() && needs.validate-inputs.result == 'success' && vars.BOXWEAVE_RELEASE_ROUTE == 'unified' && inputs.retire_intent == '' && inputs.diagnose_intent == '' && !inputs.review_capture_only && vars.BOXWEAVE_RELEASE_PUBLICATION_ENABLED == 'true' && github.repository == 'vanishs/boxweave' && github.ref == 'refs/heads/v1' && github.ref_protected && ((inputs.resume_publication != '' && inputs.resume == '' && needs.prepare.result == 'skipped') || (inputs.resume_publication == '' && vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED == 'true' && needs.prepare.result == 'success' && needs.prepared-crosswalk.result == 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -554,7 +583,7 @@ jobs:
   publish-prepared:
     name: protected-exact-candidate-publication
     needs: [validate-inputs, prepare, prepared-crosswalk, publication-review]
-    if: always() && !cancelled() && needs.validate-inputs.result == 'success' && needs.publication-review.result == 'success' && (needs.publication-review.outputs.publication_environment == 'boxweave-release-publication' || needs.publication-review.outputs.publication_environment == 'boxweave-release-preparation') && vars.BOXWEAVE_RELEASE_ROUTE == 'unified' && inputs.retire_intent == '' && inputs.diagnose_intent == '' && vars.BOXWEAVE_RELEASE_PUBLICATION_ENABLED == 'true' && github.repository == 'vanishs/boxweave' && github.ref == 'refs/heads/v1' && github.ref_protected && ((inputs.resume_publication != '' && inputs.resume == '' && needs.prepare.result == 'skipped') || (inputs.resume_publication == '' && vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED == 'true' && needs.prepare.result == 'success' && needs.prepared-crosswalk.result == 'success'))
+    if: always() && !cancelled() && needs.validate-inputs.result == 'success' && needs.publication-review.result == 'success' && (needs.publication-review.outputs.publication_environment == 'boxweave-release-publication' || needs.publication-review.outputs.publication_environment == 'boxweave-release-preparation') && vars.BOXWEAVE_RELEASE_ROUTE == 'unified' && inputs.retire_intent == '' && inputs.diagnose_intent == '' && !inputs.review_capture_only && vars.BOXWEAVE_RELEASE_PUBLICATION_ENABLED == 'true' && github.repository == 'vanishs/boxweave' && github.ref == 'refs/heads/v1' && github.ref_protected && ((inputs.resume_publication != '' && inputs.resume == '' && needs.prepare.result == 'skipped') || (inputs.resume_publication == '' && vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED == 'true' && needs.prepare.result == 'success' && needs.prepared-crosswalk.result == 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment:
@@ -636,7 +665,7 @@ jobs:
   retire-intent:
     name: reviewed-pre-publication-retirement
     needs: validate-inputs
-    if: inputs.retire_intent != '' && inputs.diagnose_intent == '' && inputs.resume == '' && inputs.resume_publication == '' && vars.BOXWEAVE_RELEASE_ROUTE == 'unified' && vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED == 'true' && github.repository == 'vanishs/boxweave' && github.ref == 'refs/heads/v1' && github.ref_protected
+    if: inputs.retire_intent != '' && !inputs.review_capture_only && inputs.diagnose_intent == '' && inputs.resume == '' && inputs.resume_publication == '' && vars.BOXWEAVE_RELEASE_ROUTE == 'unified' && vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED == 'true' && github.repository == 'vanishs/boxweave' && github.ref == 'refs/heads/v1' && github.ref_protected
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: boxweave-release-preparation
