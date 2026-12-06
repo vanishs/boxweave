@@ -742,6 +742,8 @@ def main():
     args = parser.parse_args()
     if args.guided_fresh_plan:
         raise InstallError("scoped fresh only: legacy installation and upgrade unsupported")
+    if any((args.pool, args.network, args.acl)):
+        raise InstallError("scoped native scope is derived, never caller-selected")
     # Pure input checks must remain deterministic even on a nonroot or
     # unprepared host. No remote release lookup or execution happens here.
     if args.apply and not (SHA_RE.fullmatch(args.scoped_fresh_review_sha256 or "")
@@ -779,8 +781,6 @@ def main():
         raise InstallError("local root required for native review")
     if os.path.lexists("/var/lib/boxweave-offline-retirement-v1.json"):
         raise InstallError("OFFLINE_RETIREMENT_IN_PROGRESS: preserve original local retirement receipt")
-    if any((args.pool, args.network, args.acl)):
-        raise InstallError("scoped native scope is derived, never caller-selected")
     if platform.system() != "Linux":
         raise InstallError("Linux required")
     arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine())

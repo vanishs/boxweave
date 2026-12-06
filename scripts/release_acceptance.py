@@ -17,7 +17,7 @@ import release_build_claim as claims
 import release_candidate as candidate
 import release_prepared_evidence as native
 import release_version_plan as policy
-from release_plan import Github, load_json
+from release_plan import load_json
 from release_intent import check_quality
 
 # A source-regression witness may be reused only with an unchanged complete
@@ -116,7 +116,6 @@ def main():
     a=p.parse_args()
     claim=claims.validate(load_json(os.environ["BW_BUILD_CLAIM"]))
     token=os.environ["GH_TOKEN"]
-    Github(token).require_protected_head(claim["source"])
     api=fetch.Actions(token)
     import tempfile
     with tempfile.TemporaryDirectory(prefix="boxweave-final-candidate-") as tmp:
@@ -127,7 +126,6 @@ def main():
                                  int(os.environ["GITHUB_RUN_ATTEMPT"]),os.environ["GITHUB_SHA"])
         checks=fetch.quality_checks(api,claim["source"])
         result=report(claim,seal,crosswalk,quality_check(checks,claim["source"]))
-    Github(token).require_protected_head(claim["source"])
     with a.output.open("x",encoding="utf-8") as out:
         json.dump(result,out,sort_keys=True)
     if a.review_packet:

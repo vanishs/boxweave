@@ -208,6 +208,7 @@ class Publisher:
         self.verify_candidate=verify_candidate
         self.installation_proof=installation_proof
         self.controller_guard=None
+        self.candidate_root=None
         self.native_authorization=None
 
     def require_authorized(self,approval):
@@ -255,14 +256,22 @@ class Publisher:
     def read_tag(self,tag): return self._tag(tag,False)
     def public_tag(self,tag): return self._tag(tag,True)
 
+    def authenticated_latest_id(self):
+        """Effect precondition: stable Latest from the scoped authenticated API."""
+        latest=self.http.json("releases/latest")
+        policy.require(candidate.positive(latest.get("id")) and latest.get("draft") is False
+                       and latest.get("prerelease") is False,
+                       "authenticated stable Latest unverified")
+        return latest["id"]
+
     def latest_id(self):
-        auth=self.http.json("releases/latest")
+        """Independent public Latest comparison after visibility, not a draft guard."""
+        auth=self.authenticated_latest_id()
         pub=self.http.json("releases/latest",public=True)
-        policy.require(candidate.positive(pub.get("id")) and candidate.positive(auth.get("id"))
-                       and pub.get("draft") is False and pub.get("prerelease") is False,
-                       "Latest readback disagreement")
-        if pub["id"]!=auth["id"]:
-            raise publication.LatestDisagreement(auth["id"],pub["id"])
+        policy.require(candidate.positive(pub.get("id")) and pub.get("draft") is False
+                       and pub.get("prerelease") is False,"Latest readback disagreement")
+        if pub["id"]!=auth:
+            raise publication.LatestDisagreement(auth,pub["id"])
         return pub["id"]
 
     def public_release(self,tag):
@@ -277,11 +286,20 @@ class Publisher:
     def public_bytes(self,tag,name): return self.http.public_asset(tag,name)
     def asset_bytes(self,aid): return self.http.asset(aid,candidate.MAX_BINARY)
 
+    def require_candidate_source(self,source):
+        live=self.protected_head()
+        if self.candidate_root is None:
+            policy.require(live==source,"protected source changed")
+        else:
+            from release_controller_recovery import head,independent_advance
+            policy.require(head(self.candidate_root)==source,"pinned candidate checkout changed")
+            independent_advance(self.candidate_root,source,live)
+
     def require_effect_source(self,source):
         if self.native_authorization is not None:
             self.native_authorization()
         if self.controller_guard is None:
-            policy.require(self.protected_head()==source,"protected source changed")
+            self.require_candidate_source(source)
         else:
             self.controller_guard.before_effect(source)
 
@@ -315,7 +333,7 @@ class Publisher:
         else:
             self.controller_guard.check(value["source"])
         policy.require(self.read_tag(value["tag"])==value["source"]
-                       and self.latest_id()==value["previous_latest_id"],"draft mutation precondition changed")
+                       and self.authenticated_latest_id()==value["previous_latest_id"],"draft mutation precondition changed")
         return publication.inventory(self.http.json("releases/"+str(rid)),value,draft=True,known_id=rid,
                                      tag_source=self.read_tag(value["tag"]))
 

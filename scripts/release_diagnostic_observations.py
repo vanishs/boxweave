@@ -168,4 +168,11 @@ def guidance(row,result,obs):
         if row["state"]=="SOURCE_READY" and any(r.get("artifacts",{}).get("acceptance",{}).get("status")=="PRESENT_METADATA_ONLY"
                and any(j["name"]=="prepared-exact-native-crosswalk" and j["conclusion"]=="success" for j in r["selected_jobs"]) for r in runs):
             return "ORIGINAL_ACCEPTANCE_RETAINED","A successful original crosswalk and unexpired report are observed. Use original publication resume only after exact report/asset and approval verification; no rebuild."
+        if row["state"]=="SOURCE_READY" and row.get("candidate_seal_sha256") and any(
+                r.get("current_status")=="completed" and r.get("current_attempt")==r.get("attempt")
+                and r.get("artifacts",{}).get("acceptance",{}).get("status")=="NOT_OBSERVED_IN_INVENTORY"
+                and all(r.get("artifacts",{}).get(k,{}).get("status")=="PRESENT_METADATA_ONLY" for k in ("package","amd64","arm64"))
+                and any(j["name"]=="prepared-exact-native-crosswalk" and j["conclusion"] in ("failure","cancelled","skipped") for j in r["selected_jobs"])
+                for r in runs):
+            return "ORIGINAL_CROSSWALK_RECONSTRUCTION_POSSIBLE","Use resume_publication with the original intent. Fresh protected controller must independently reverify all original lane archives, both architecture origins, seal and exact quality; missing or invalid proof blocks publication. No rebuild or approval inferred."
     return result["status"],result["next_action"]

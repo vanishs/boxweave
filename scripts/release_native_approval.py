@@ -316,14 +316,14 @@ def acceptance_identity(row,env):
     return claim["run_id"],claim["attempt"],claim["dispatch_source"]
 
 def source_context(root,row,env,reader):
-    from release_controller_recovery import delta,head,verify_resume_controller
+    from release_controller_recovery import delta,head,independent_advance,verify_resume_controller
     controller=head(root)
     if env.get("BW_PUBLICATION_RESUME"):
         verify_resume_controller(root,reader,env)
         changes=delta(root,row["merged_source"],controller)
     else:
-        policy.require(controller==row["merged_source"] and reader.protected_head()==controller,
-                       "prepared controller source changed")
+        policy.require(controller==row["merged_source"],"prepared controller source changed")
+        independent_advance(root,controller,reader.protected_head())
         changes=[]
     return {"controller":controller,"controller_delta_sha256":policy.fingerprint(changes)}
 
@@ -349,7 +349,20 @@ def make_packet(row,root,env,api,reader):
     else:
         policy.require(row["state"]!="PUBLISHED","recorded published release not established")
         native_run,native_attempt,native_source=acceptance_identity(row,env)
-        report=original_report(api,row["candidate_build"],native_run,native_attempt,native_source)
+        if env.get("BW_PUBLICATION_RESUME"):
+            report=original_report(api,row["candidate_build"],native_run,native_attempt,native_source,
+                                   allow_reconstruction=True)
+            if report is None:
+                # Fresh protected controller, old checkout as immutable data.
+                # Independently reacquire package, both arch origins, every
+                # original lane ZIP and original exact quality check.
+                from release_controller_recovery import candidate_data
+                from release_evidence_reuse import exact_report
+                with candidate_data(root,row,reader,api,env) as (data,_), tempfile.TemporaryDirectory(prefix="boxweave-reconstruct-review-") as tmp:
+                    report=exact_report(api,row["candidate_build"],data,Path(tmp)/"assets",
+                                        native_run,native_attempt,native_source,allow_reconstruction=True)
+        else:
+            report=original_report(api,row["candidate_build"],native_run,native_attempt,native_source)
         publication.checked_report(row,report)
         review=review_packet(report)
         acceptance={k:review["approval_template"][k] for k in

@@ -68,8 +68,14 @@ class PreparationTests(unittest.TestCase):
         row = intent.admit(store, plan(change=False), run_id=1, actor="fixture")
         intent.advance(store, api, row)
         api.head = C
-        with self.assertRaisesRegex(ValueError, "no longer current"):
-            p.prepare(Path("."), A, 1, "fixture", "stable", store, api, Mock(), wait_seconds=0)
+        with patch("release_controller_recovery.independent_advance",side_effect=ValueError("unreviewed controller delta")) as check:
+            with self.assertRaisesRegex(ValueError, "unreviewed controller delta"):
+                p.prepare(Path("."), A, 1, "fixture", "stable", store, api, Mock(), wait_seconds=0)
+            check.assert_called_once_with(Path("."), A, C)
+        with patch("release_controller_recovery.independent_advance") as check:
+            result=p.prepare(Path("."), A, 1, "fixture", "stable", store, api, Mock(), wait_seconds=0)
+            self.assertEqual(result["prepared_source"],A)
+            check.assert_called_once_with(Path("."),A,C)
 
 
 if __name__ == "__main__":

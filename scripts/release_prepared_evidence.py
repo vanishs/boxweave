@@ -13,7 +13,7 @@ import release_artifact_fetch as fetch
 import release_build_claim as claims
 import release_candidate as candidate
 import release_version_plan as policy
-from release_plan import Github, load_json
+from release_plan import load_json
 from pr191_s2_ci_gate import UNMAPPED_N2
 from pr191_s2_witness_map import evaluate, load_map, requirements
 from pr191_n2_evidence_identity import evaluate as n2_identity
@@ -162,7 +162,8 @@ def main():
         result=make_receipt(a.log.read_bytes(),a.lane,claim,seal,os.environ)
     else:
         token=os.environ["GH_TOKEN"]
-        Github(token).require_protected_head(claim["source"])
+        policy.require(policy.git(Path.cwd(),"rev-parse","HEAD").decode().strip()==claim["source"],
+                       "prepared crosswalk checkout mismatch")
         result=collect(fetch.Actions(token),claim,seal,int(os.environ["GITHUB_RUN_ID"]),
                        int(os.environ["GITHUB_RUN_ATTEMPT"]),os.environ["GITHUB_SHA"])
     with a.output.open("x",encoding="utf-8") as out:
