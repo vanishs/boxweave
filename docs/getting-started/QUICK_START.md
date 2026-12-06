@@ -22,7 +22,7 @@ sha256sum --ignore-missing -c SHA256SUMS
 
 Proceed only if the checksum check reports install.sh OK. Release checksums check integrity against the published manifest; they are not an independent signature. Do not pipe a remote installer directly into a root shell.
 
-## 2. Preview and install or upgrade
+## 2. Preview and install
 
 With the verified installer and RELEASE set:
 

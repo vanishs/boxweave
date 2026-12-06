@@ -1,0 +1,151 @@
+name: Copilot Triage
+
+on:
+  issues:
+    types: [opened, reopened]
+  pull_request_target:
+    branches: [v1]
+    types: [opened, ready_for_review]
+  discussion:
+    types: [created]
+  issue_comment:
+    types: [created]
+  discussion_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: Report type (read-only preview)
+        type: choice
+        options: [issue, pull_request, discussion]
+        required: true
+      number:
+        description: Report number (excluded authors cannot be previewed)
+        type: string
+        required: true
+  pull_request:
+    branches: [v1]
+    paths:
+      - '.github/workflows/copilot-triage.yml'
+      - '.github/triage.yml'
+      - '.github/triage/**'
+
+permissions: {}
+
+jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test eligibility without AI or secrets
+        run: python3 -m unittest discover -s .github/triage -p 'test_*.py' -v
+      - name: Check candidate patch syntax
+        run: ruby -c .github/triage/apply_candidate.rb
+
+  assess:
+    # Reject owner-authored content before allocating a runner. The gate below
+    # independently checks the original author, including manual lookups.
+    if: >-
+      github.repository == 'vanishs/boxweave' &&
+      github.repository_id == '1428014084' &&
+      github.ref == 'refs/heads/v1' &&
+      github.run_attempt == 1 &&
+      github.event_name != 'pull_request' &&
+      ((github.event_name == 'workflow_dispatch' && github.actor == 'vanishs') ||
+       (github.event_name != 'workflow_dispatch' &&
+        github.actor != 'vanishs' &&
+        github.event.sender.type == 'User' &&
+        (github.event.issue.user.login || github.event.pull_request.user.login || github.event.discussion.user.login) != '' &&
+        (github.event.issue.user.login || github.event.pull_request.user.login || github.event.discussion.user.login) != 'vanishs' &&
+        (github.event_name != 'pull_request_target' || github.event.pull_request.draft == false) &&
+        ((github.event_name != 'issue_comment' && github.event_name != 'discussion_comment') ||
+         github.event.comment.body == '/triage' || github.event.comment.body == '/triage reassess')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+      discussions: read
+    concurrency:
+      group: copilot-triage-${{ github.event.issue.number || github.event.pull_request.number || github.event.discussion.number || inputs.number }}
+      cancel-in-progress: false
+    steps:
+      - name: Checkout trusted BoxWeave policy and evidence
+        uses: actions/checkout@v4
+        with:
+          ref: v1
+          path: subject
+          persist-credentials: false
+      - name: Resolve eligible report before AI setup
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 subject/.github/triage/gate.py
+      - name: Checkout immutable Copilot Triage runtime
+        if: steps.gate.outputs.eligible == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: crmne/copilot-triage
+          ref: da40025ec5ef48aecd6080893734b526a24e8850
+          path: triage-engine
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        if: steps.gate.outputs.eligible == 'true'
+        with:
+          ruby-version: '4.0'
+      - name: Apply lab-validated prompt compatibility patch
+        if: steps.gate.outputs.eligible == 'true'
+        working-directory: triage-engine
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = da40025ec5ef48aecd6080893734b526a24e8850
+          ruby ../subject/.github/triage/apply_candidate.rb
+          git diff --check
+      - name: Prepare report without Copilot credentials
+        id: report
+        if: steps.gate.outputs.eligible == 'true'
+        working-directory: subject
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIAGE_KIND: ${{ steps.gate.outputs.kind }}
+          TRIAGE_NUMBER: ${{ steps.gate.outputs.number }}
+          TRIAGE_DRY_RUN: 'true'
+          TRIAGE_REVIEWS: 'off'
+          TRIAGE_PREPARE_ONLY: 'true'
+          TRIAGE_STATE_DIR: ${{ runner.temp }}/copilot-triage-state
+          TRIAGE_PREPARED_PATH: ${{ runner.temp }}/copilot-triage-prepared.json
+        run: ruby ../triage-engine/lib/assessment.rb
+      - uses: actions/setup-node@v4
+        if: steps.report.outputs.eligible == 'true'
+        with:
+          node-version: '22'
+      - name: Install validated native Copilot CLI
+        if: steps.report.outputs.eligible == 'true'
+        run: |
+          npm install --global --no-audit --no-fund @github/copilot@1.0.115
+          copilot --version
+      - name: Preview decision without publishing
+        if: steps.report.outputs.eligible == 'true'
+        working-directory: subject
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+          TRIAGE_KIND: ${{ steps.gate.outputs.kind }}
+          TRIAGE_NUMBER: ${{ steps.gate.outputs.number }}
+          TRIAGE_MODEL: auto
+          TRIAGE_REASONING_EFFORT: default
+          TRIAGE_DRY_RUN: 'true'
+          TRIAGE_REVIEWS: 'off'
+          TRIAGE_STATE_DIR: ${{ runner.temp }}/copilot-triage-state
+          TRIAGE_PREPARED_PATH: ${{ runner.temp }}/copilot-triage-prepared.json
+        run: |
+          set -euo pipefail
+          test -n "$COPILOT_GITHUB_TOKEN" || { echo "Missing COPILOT_GITHUB_TOKEN"; exit 1; }
+          ruby ../triage-engine/lib/assessment.rb

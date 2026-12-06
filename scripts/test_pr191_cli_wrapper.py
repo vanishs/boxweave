@@ -21,14 +21,15 @@ class CurrentInstallCLIContract(unittest.TestCase):
             with self.assertRaises(SystemExit) as exit:
                 NS["main"]()
         self.assertEqual(exit.exception.code, 0)
-        for name in ("--upgrade", "--guided-fresh-plan", "--pool", "--network", "--acl"):
+        for name in ("--guided-fresh-plan", "--pool", "--network", "--acl"):
             self.assertNotIn(name, output.getvalue())
-        for name in ("--plan", "--apply", "--interactive", "--scoped-fresh-review-sha256"):
+        for name in ("--plan", "--apply", "--interactive", "--scoped-fresh-review-sha256",
+                     "--upgrade", "--fresh", "--upgrade-status", "--upgrade-resume",
+                     "--upgrade-review-sha256"):
             self.assertIn(name, output.getvalue())
 
     def test_obsolete_selectors_refuse_before_candidate_access(self):
         for args, message in [
-            (["--upgrade"], "legacy installation and upgrade unsupported"),
             (["--guided-fresh-plan"], "legacy installation and upgrade unsupported"),
             (["--pool", "irrelevant"], "native scope is derived"),
             (["--network", "irrelevant"], "native scope is derived"),
