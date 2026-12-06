@@ -1,7 +1,6 @@
 """Load only the selected development command; retain explicit legacy routes."""
 import argparse
 import importlib
-import sys
 
 from .common import HarnessError, ROOT, emit, local_error_result
 
@@ -20,31 +19,34 @@ COMMANDS = {
     "verify": ("verification", None, "Plan and record registered source checks"),
     "task": ("tasks", None, "Track a task DAG with local revision checks"),
     "checkpoint": ("checkpoint", None, "Capture or review a client-owned checkpoint"),
+    "scope": ("scope", None, "Read-only review of an explicitly bounded BDH change"),
 }
 
 
+class CommandParser(argparse.ArgumentParser):
+    """Register command options only when argparse selects this subparser."""
+
+    def parse_known_args(self, args=None, namespace=None):
+        if self.handler is None:
+            module, member = self.loader
+            loaded = importlib.import_module("." + module, __package__)
+            self.handler = getattr(loaded, member) if member else loaded
+            self.handler.register(self)
+        return super().parse_known_args(args, namespace)
+
+
 def main(argv=None):
-    argv = list(sys.argv[1:] if argv is None else argv)
     parser = argparse.ArgumentParser(prog="bwdev", description="BoxWeave development toolbox")
     parser.add_argument("--json", action="store_true", help="Machine-readable output")
     parser.add_argument("--version", action="version", version="bwdev 0.6.0-dev.1")
-    sub = parser.add_subparsers(dest="command", required=True)
-    # Global options precede the command, as in the original parser. Let
-    # argparse handle invalid options, missing commands and top-level help.
-    probe = list(argv)
-    while probe and probe[0] == "--json":
-        probe.pop(0)
-    selected = probe[0] if probe and probe[0] in COMMANDS else None
-    handler = None
+    sub = parser.add_subparsers(dest="command", required=True, parser_class=CommandParser)
     for name, (module, member, help_text) in COMMANDS.items():
         child = sub.add_parser(name, help=help_text)
-        if name == selected:
-            loaded = importlib.import_module("." + module, __package__)
-            handler = getattr(loaded, member) if member else loaded
-            handler.register(child)
+        child.loader = (module, member)
+        child.handler = None
     args = parser.parse_args(argv)
     try:
-        data, code = handler.run(args, ROOT)
+        data, code = sub.choices[args.command].handler.run(args, ROOT)
     except (HarnessError, OSError, UnicodeError) as exc:
         data, code = local_error_result(exc), 2
     emit(data, args.json)

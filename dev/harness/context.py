@@ -49,6 +49,14 @@ def assets(root):
         for skill in sorted((root / directory).glob("*/SKILL.md")):
             if not skill.resolve().is_relative_to(root.resolve()):
                 raise HarnessError("Skill path leaves repository")
+            asset_id = "skill." + skill.parent.name
+            path = skill.relative_to(root).as_posix()
+            # The original body is retained at its original path for explicit
+            # historical consumers, but is not loaded during normal discovery.
+            if directory == "dev/skills" and asset_id in canonical:
+                if path not in items[asset_id]["paths"]:
+                    raise HarnessError(f"Unregistered legacy alias: {asset_id}")
+                continue
             match = re.match(r"---\nname: ([a-z0-9-]+)\ndescription: ([^\n]+)\n---\n",
                              skill.read_text(encoding="utf-8"))
             if not match or match[1] != skill.parent.name:
@@ -107,10 +115,15 @@ def run(args, root):
             target = repo_path(root, str(Path(guide).parent / href.split("#")[0]))
             related.add(target.relative_to(root.resolve()).as_posix())
     ranked = []
+    explicit_optimize = args.query.strip().casefold() in ("bdh优化", "bdh optimization")
     for item in items:
         if item["status"].lower() in ("stale", "deprecated", "rejected"):
             continue
         active_paths = [item["canonical_path"]] if "canonical_path" in item else item["paths"]
+        if item["status"].lower() == "explicit":
+            if explicit_optimize and item["id"] == "skill.bdh-optimize":
+                ranked.append((100, dict(item, paths=active_paths)))
+            continue
         search = " ".join([item["id"], item["summary"], item.get("description", ""), *active_paths])
         score = len(words.intersection(TOKEN.findall(search.lower())))
         score += 10 * len(local.intersection(item["paths"]))
@@ -122,5 +135,5 @@ def run(args, root):
         "status": "OBSERVED", "required": ["AGENTS.md"],
         "local_guides": sorted(local),
         "assets": items if args.all else [item for _, item in ranked[:args.limit]],
-        "note": "Recommendations only; required identifies stable repository boundaries, not a mandatory read/startup sequence. Follow the owner-specified order and applicable safety and acceptance requirements.",
+        "note": "Recommendations only; an exact optimization query locates a skill, not authorization to edit. Required identifies stable repository boundaries, not a mandatory read/startup sequence.",
     }, 0

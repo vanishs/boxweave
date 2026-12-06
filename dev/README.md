@@ -2,6 +2,10 @@
 
 This is an optional CLI reference for the development harness, not an entry requirement or a task queue. Check the actual checkout's command help. Historical candidates and evaluation examples below are reference material; do not resume them by default.
 
+## Skill-native entry
+
+The canonical daily skills are [Box development](../.agents/skills/box-development/SKILL.md), [verification](../.agents/skills/verification/SKILL.md) and [task resume](../.agents/skills/task-resume/SKILL.md). The [explicit BDH optimization entry](../.agents/skills/bdh-optimize/SKILL.md) is only for an owner request. Clients with repository skill discovery can select them when relevant; a GitHub/MCP-only agent can open the same links directly. Claude locators delegate to the canonical files. Real client activation depends on the client and permissions. The legacy skill bodies remain at their original paths for history, not as additional default instructions.
+
 ## Universal entry
 
 Use the current [repository guidance](../AGENTS.md) and relevant source. Direct Git, tests and supported Box commands are sufficient. The toolbox is optional; it offers shortcuts, not a task controller or additional gate.

@@ -13,3 +13,7 @@ Use the exact repository, source SHA and original run/job/attempt when investiga
 - Record exact source and actual results; preserve original receipts and continue independent work during waits.
 
 This is the active skill. The prior version remains at its original path for historical compatibility; additional candidate tools and knowledge will be reconciled in the BDH modernization.
+
+## Candidate helpers
+
+The Go failure index and staged batch helper remain available for explicit use when useful. See `python3 dev/go_failure_index.py --help` and `python3 dev/staged_batch.py --help`. An export limitation is not a failure of a previously completed check; an index is not an acceptance oracle. Prefer ordinary Git and direct tests when simpler.

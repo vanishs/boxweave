@@ -47,7 +47,7 @@ def plan(root):
         except (OSError, KeyError, TypeError, ValueError, SyntaxError):
             pass
     recommendations = ["scope", "format"]
-    if paths is None or any(p.startswith("dev/") or p.startswith("scripts/test_bwdev") for p in paths):
+    if paths is None or any(p.startswith(("dev/", ".agents/skills/", ".claude/skills/", "scripts/test_bwdev")) for p in paths):
         recommendations.append("bwdev")
     if paths is None or any("recover" in p or "lifecycle" in p for p in paths):
         recommendations.append("recovery-fixture")

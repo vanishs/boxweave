@@ -27,17 +27,18 @@ The [task-based documentation map](../docs/INDEX.md#develop-and-verify) identifi
 | knowledge.network | Peer, Forward, native networking | [network](../docs/design/NETWORK.md) | Existing |
 | knowledge.nesting | BoxWeave-on-BoxWeave, independent nested host, lab capabilities | [nesting](../docs/design/NESTING.md) | Existing |
 | knowledge.maintenance | Installer/uninstaller, diagnostic | [install](../docs/getting-started/MANUAL_INSTALL.md), [Doctor/Recover](../docs/process/DOCTOR_RECOVER.md) | Existing |
-| skill.task-resume | Continue, handoff, dirty work, lost response | [task-resume](skills/task-resume/SKILL.md) | Initial |
-| skill.box-development | Provision/reuse, dependency or environment problem | [box-development](skills/box-development/SKILL.md) | Initial |
+| skill.task-resume | Continue, handoff, dirty work, lost response | [task-resume](../.agents/skills/task-resume/SKILL.md), [legacy identity](skills/task-resume/SKILL.md) | Initial |
+| skill.box-development | Provision/reuse, dependency or environment problem | [box-development](../.agents/skills/box-development/SKILL.md), [legacy identity](skills/box-development/SKILL.md) | Initial |
 | skill.verification | Testing, CI failure, native evidence | [verification](../.agents/skills/verification/SKILL.md), [legacy identity](skills/verification/SKILL.md) | Initial |
+| skill.bdh-optimize | Owner explicitly requests BDH optimization | [bdh-optimize](../.agents/skills/bdh-optimize/SKILL.md) | Explicit |
 | skill.harness-improver | Historical Evolve Loop, deferred candidate and feedback reference | [improver](skills/harness-improver/SKILL.md) | Deprecated |
 | skill.continuous-learning | Failure, correction, stage end, reusable improvement | [continuous-learning](skills/continuous-learning/SKILL.md) | Deprecated |
 | module.install | Edit installer internals | [local guide](../internal/install/AGENTS.md) | Initial |
-| tool.go-failure-index | Run selected Go regressions with compact failure navigation, or index existing logs | [helper](go_failure_index.py), [verification](skills/verification/SKILL.md#go-failure-navigation-candidate) | Candidate; actual #191 reuse, review pending |
-| tool.staged-batch | Staged source verification, bounded export and exact-tree delivery | [helper](staged_batch.py), [verification](skills/verification/SKILL.md#staged-source-batch-candidate) | Candidate; measured reuse pending |
-| tool.transfer-plan | Bounded guest file transfer, MCP chunk upload/copy, payload assembly, SHA256, receipt journal, interruption recovery | [offline planner](transfer_plan.py), [Box skill](skills/box-development/SKILL.md) | Candidate; independent utility pending |
+| tool.go-failure-index | Run selected Go regressions with compact failure navigation, or index existing logs | [helper](go_failure_index.py), [verification](../.agents/skills/verification/SKILL.md#candidate-helpers) | Candidate; actual #191 reuse, review pending |
+| tool.staged-batch | Staged source verification, bounded export and exact-tree delivery | [helper](staged_batch.py), [verification](../.agents/skills/verification/SKILL.md#candidate-helpers) | Candidate; measured reuse pending |
+| tool.transfer-plan | Bounded guest file transfer, MCP chunk upload/copy, payload assembly, SHA256, receipt journal, interruption recovery | [offline planner](transfer_plan.py), [Box skill](../.agents/skills/box-development/SKILL.md) | Candidate; independent utility pending |
 | tool.bwdev | Optional source-tree development helper | [CLI](bwdev), [toolbox guide](README.md) | Existing |
-| knowledge.profiles | Optional environment observations | [profiles](profiles.json), [box skill](skills/box-development/SKILL.md) | Initial |
+| knowledge.profiles | Optional environment observations | [profiles](profiles.json), [box skill](../.agents/skills/box-development/SKILL.md) | Initial |
 | tool.context-domains | Deterministic path associations | [domains](context_domains.json) | Initial |
 | verification.eval | Harness behavior and comparative evaluation plan | [eval guide](evals/README.md), [cases](evals/cases.json) | Initial |
 | tool.doc-audit | Documentation link, anchor, duplicate prose, stale fact review | [audit](doc_audit.py) | Existing |
