@@ -1,0 +1,62 @@
+# Development asset index
+
+Machine-readable registry for optional `bwdev context` discovery. Select only relevant assets; do not follow all links or treat recommendations as instructions. Deprecated rows preserve stable IDs for historical records and are excluded from normal recommendations.
+
+## Choose a task
+
+The [task-based documentation map](../docs/INDEX.md#develop-and-verify) identifies source and current references. For a checkout, optionally use `python3 dev/bwdev --json context --path internal/install --limit 3` or `--query "MCP file contract" --limit 3`. This returns paths, not their contents; open only the relevant results. Use `--all` only for an explicit registry review.
+
+## Asset registry
+
+| Stable ID | Scope / trigger | Canonical asset | Status |
+| --- | --- | --- | --- |
+| rules.entry | Every task | [AGENTS](../AGENTS.md) | Existing |
+| rules.bootstrap | Optional short entry reference | [bootstrap](BOOTSTRAP.md) | Initial |
+| knowledge.remote-entry | No-checkout support, deployment entry | [remote entry](examples/REMOTE_ENTRY.md) | Initial |
+| template.work | Portable task boundary and no-checkout record | [envelope](examples/WORK_ENVELOPE.json) | Initial |
+| knowledge.index | Find architecture, security, MCP, decisions | [docs index](../docs/INDEX.md) | Existing |
+| knowledge.product-overview | Evaluate BoxWeave capabilities, product use cases, fit, FAQ, what is BoxWeave | [product overview](../docs/product/PRODUCT.md) | Existing |
+| knowledge.user-guide | Use BoxWeave for own project, workspace, storage, app test, practical examples | [user guide](../docs/getting-started/USE_BOXWEAVE.md) | Existing |
+| knowledge.developer-start | Develop BoxWeave source, checkout, build candidate, any environment | [developer guide](../docs/development/README.md) | Existing |
+| knowledge.mcp-connect | Connect client, local remote MCP, OAuth, Cloudflare tunnel, proxy | [connection guide](../docs/getting-started/CONNECT_MCP.md) | Existing |
+| knowledge.workflow | Optional development examples | [workflow](../docs/development/AGENT_WORKFLOW.md) | Existing |
+| knowledge.mcp-contracts | MCP schema, file, wire tool contract | [Catalog](../docs/design/MCP_TOOLS.md), [contracts](../docs/design/MCP_TOOL_CONTRACTS.md) | Existing |
+| knowledge.release | Release version publication candidate | [Release operations](../docs/process/RELEASE_OPERATIONS.md), [versioning](../docs/process/VERSIONING.md) | Existing |
+| knowledge.operations | Original Operation, UNKNOWN | [Operations](../docs/design/OPERATIONS.md), [recovery](../docs/process/UNKNOWN_MANUAL_RECOVERY.md) | Existing |
+| knowledge.checkpoint | Resume, interruption | [contract](../docs/development/TASK_CHECKPOINT_CONTRACT.md) | Existing |
+| knowledge.network | Peer, Forward, native networking | [network](../docs/design/NETWORK.md) | Existing |
+| knowledge.nesting | BoxWeave-on-BoxWeave, independent nested host, lab capabilities | [nesting](../docs/design/NESTING.md) | Existing |
+| knowledge.maintenance | Installer/uninstaller, diagnostic | [install](../docs/getting-started/MANUAL_INSTALL.md), [Doctor/Recover](../docs/process/DOCTOR_RECOVER.md) | Existing |
+| skill.task-resume | Continue, handoff, dirty work, lost response | [task-resume](skills/task-resume/SKILL.md) | Initial |
+| skill.box-development | Provision/reuse, dependency or environment problem | [box-development](skills/box-development/SKILL.md) | Initial |
+| skill.verification | Testing, CI failure, native evidence | [verification](skills/verification/SKILL.md) | Initial |
+| skill.harness-improver | Historical Evolve Loop, deferred candidate and feedback reference | [improver](skills/harness-improver/SKILL.md) | Deprecated |
+| skill.continuous-learning | Failure, correction, stage end, reusable improvement | [continuous-learning](skills/continuous-learning/SKILL.md) | Deprecated |
+| module.install | Edit installer internals | [local guide](../internal/install/AGENTS.md) | Initial |
+| tool.go-failure-index | Run selected Go regressions with compact failure navigation, or index existing logs | [helper](go_failure_index.py), [verification](skills/verification/SKILL.md#go-failure-navigation-candidate) | Candidate; actual #191 reuse, review pending |
+| tool.staged-batch | Staged source verification, bounded export and exact-tree delivery | [helper](staged_batch.py), [verification](skills/verification/SKILL.md#staged-source-batch-candidate) | Candidate; measured reuse pending |
+| tool.transfer-plan | Bounded guest file transfer, MCP chunk upload/copy, payload assembly, SHA256, receipt journal, interruption recovery | [offline planner](transfer_plan.py), [Box skill](skills/box-development/SKILL.md) | Candidate; independent utility pending |
+| tool.bwdev | Optional source-tree development helper | [CLI](bwdev), [toolbox guide](README.md) | Existing |
+| knowledge.profiles | Optional environment observations | [profiles](profiles.json), [box skill](skills/box-development/SKILL.md) | Initial |
+| tool.context-domains | Deterministic path associations | [domains](context_domains.json) | Initial |
+| verification.eval | Harness behavior and comparative evaluation plan | [eval guide](evals/README.md), [cases](evals/cases.json) | Initial |
+| tool.doc-audit | Documentation link, anchor, duplicate prose, stale fact review | [audit](doc_audit.py) | Existing |
+| tool.make | Format, Go/source checks | [Makefile](../Makefile) | Existing |
+| tool.mcp-testkit | Candidate HTTP MCP tests | [test kit](../scripts/mcp_testkit.py) | Existing |
+| tool.mcp-acceptance | Optional Agent or local Python portable MCP coverage | [Agent guide](../docs/verification/MCP_AGENT_ACCEPTANCE.md), [Python guide](../docs/verification/MCP_PYTHON_ACCEPTANCE.md), [entry](../scripts/mcp_acceptance.py), [manifests](../tests/mcp/README.md) | Existing |
+| tool.installed-lifecycle | Scoped installed lifecycle tests; use the applicable fixture | [script](../scripts/n2_installed_lifecycle.sh), [test scenarios](../scripts/n2_installed_lifecycle.py) | Existing |
+| tool.ci-scope | Source vs docs CI classification | [classifier](../scripts/ci_change_scope.py), [quality policy](../docs/process/QUALITY_GATES.md) | Existing |
+| tool.ci-run-report | Exact original run, all job attempts, failure navigation, timing and API observations | [report](../scripts/ci_run_report.py), [developer guide](../docs/development/CI_DEVELOPER_TOOLS.md) | Existing |
+| tool.ci-native-inputs | Describe exact native modes and compile disposable development inputs | [modes](../scripts/ci_native_modes.py), [build](../scripts/ci_native_build.py), [developer guide](../docs/development/CI_DEVELOPER_TOOLS.md) | Existing |
+| tool.ci-read-metrics | Summarize sanitized invocation-local read counters | [metrics](../scripts/ci_read_metrics.py), [developer guide](../docs/development/CI_DEVELOPER_TOOLS.md) | Existing |
+| verification.acceptance | Applicable product acceptance (not per-edit checks) | [acceptance](../docs/verification/ACCEPTANCE.md) | Existing |
+| knowledge.agent-agnostic-evolution | Explicit BDH optimization, architecture review, cross-Agent utility | [evolution direction and research](../docs/history/development/BDH_AGENT_AGNOSTIC_EVOLUTION.md) | Deprecated |
+| knowledge.reliable-evolve | Material feedback and candidate review | [v0.6 plan](../docs/history/development/BDH_V06_RELIABLE_EVOLVE_PLAN.md) | Deprecated |
+| knowledge.proactive-improvement | Evolve Loop residual friction, improvement execution and independent utility evaluation | [v0.7 plan](../docs/history/development/BDH_V07_PROACTIVE_IMPROVEMENT_PLAN.md), [investigation](../docs/history/development/BDH_V07_IMPROVEMENT_RESEARCH.md) | Deprecated |
+| knowledge.consolidation | Pre-release consolidation PR, runtime retirement and CI conversion | [plan](../docs/history/development/CONSOLIDATION_PLAN.md), [progress](../docs/history/development/CONSOLIDATION_PROGRESS.md), [acceptance](../docs/history/development/CONSOLIDATION_ACCEPTANCE.md), [workflow dispositions](../docs/history/development/P4_WORKFLOW_DISPOSITION.md) | Deprecated |
+| evidence.h5 | Historical test environment and SHA pitfalls | [H5 delivery](../docs/history/development/PR188_H5_DELIVERY.md) | Deprecated |
+| template.task | Start or replan task | [task card](templates/TASK.md) | Initial |
+| template.checkpoint | Durable handoff | [checkpoint](templates/CHECKPOINT.md) | Initial |
+| learning.inbox | Candidate improvements, disposition | [inbox](LEARNING_INBOX.md) | Deprecated |
+
+For original GitHub CI checks, use the actual PR head and associated run/job metadata, not copied historical links. For BoxWeave MCP use actual tools/list and the [catalog](../docs/design/MCP_TOOLS.md); installed versions may differ. Registered script references do not authorize execution; inspect applicable prerequisites and effects. For unknown tasks, use the source and ordinary search. Extend the index only for assets with a useful discovery path. The CLI discovers additional local skill headers as Candidate; later generate the full registry from distributed metadata.
