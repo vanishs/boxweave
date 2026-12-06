@@ -1,6 +1,6 @@
 # BDH skill-native architecture: adaptive implementation plan
 
-Status: P4 implementation and repository-local validation complete (R6); P5 next. Hosted integration and independent client trials remain pending.
+Status: P5 implementation and repository-local validation complete (R7); P6 next. Hosted integration and independent client trials remain pending.
 This is the plan for this explicitly requested BDH modernization PR, not a new repository-wide mandatory workflow. Follow current AGENTS.md and product contracts. P0 must verify the baseline and revise this document before dependent implementation.
 
 ## Owner direction and invariants
@@ -204,3 +204,19 @@ Next: P4. No open P3 corrective blocker within the source/transfer scope; if lat
 | P11 | Verify exact final PR head and applicable hosted/native checks. Group coherent validated changes before push where practical to limit superseded CI; retain original failed evidence. Investigate any genuine remaining gate failure before merge, no weakening of required proof. |
 
 Next: P5. P4 local acceptance complete. Any material later failure reopens the affected phase. Owner invariants unchanged.
+
+
+### R7 — P5 phase boundary
+
+[P5 continuation witness](BDH_P5_CONTINUATION.md): actual prior Operation rediscovery, single batch observation of three known original receipts, controlled cross-call output recovery with distinct stdout/stderr raw byte offsets, current versus historical Git/CI identity, real same-Box RESOURCE_BUSY/NOT_ADMITTED and independent GitHub read while original remained active. Final original outputs consumed, retained file hash matched; no unresolved native effect. Optional checkpoint check now refuses independently expected task or repository mismatch before returning an outdated action; original source retained and canonical locator repaired. Final source e87459d298b1673f629e99c54fef5a2c824c5a53: 183 regression tests (including seven new cases), 24 Eval, five doc-audit tests, four-document audit and format/whitespace passed. 340/340 retained blobs; protected guidance, product and CI policy unchanged. Controlled role labels are not independent agents. Hosted integration pending.
+
+| Phase | R7 adjustment |
+| --- | --- |
+| P6 | Prioritize bilingual and task-relevant discovery, native transfer and exact original CI/Operation lookup. Measure context size/ranking; use independent stream offsets and bounded summaries rather than whole output; version-aware prerequisites only when useful. Do not introduce a new task service. |
+| P7 | Capture only actual reusable evidence, including refusal admission state, resource contention versus logical dependencies, exact original output availability, changed CI identity and negative outcomes. Reuse existing receipts and avoid automatic full-history scans. |
+| P8 | Explicit owner-authorized maintenance; do not derive authority from work_ref, agent_ref, checkpoint, old assignment or tool advice. Preserve old protocols and bounded scope. |
+| P9 | Revalidate all retained blobs and canonical links, optional checkpoint flags, absence of dormant default invocation, and all prior corrections. Extend retention map only on evidence. |
+| P10 | Real independent agents/client activation and matched utility remain unverified. Separate controlled cross-call handoff from actual independent-agent/crash recovery; measure original receipt recovery, independent work and refusal handling where feasible. |
+| P11 | Recheck final exact head and applicable CI/native evidence; preserve historical failures and avoid unnecessary intermediate CI triggers. No merge or publication without actual required proof. |
+
+Next: P6. P5 completed in the feasible implementation and controlled-handoff scope. Reopen P5 if later evidence invalidates its advice; owner invariants unchanged.
