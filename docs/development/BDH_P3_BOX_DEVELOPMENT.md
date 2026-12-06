@@ -1,6 +1,6 @@
 # BDH P3 — Box-first development and native transfer witness
 
-Status: implementation prepared; final source validation pending. Incoming source ec00d063cdb6c1388d167c9e4076bcb6f12a3b3d; baseline v1 e17381e4b21fde0116210bcb7b6bd02aa575de82. Reused owned L0 research Box d5a72ae4-7654-426b-a4de-edb5728ce788 (pr216-p0-research); actual controller reported v1.0.0-rc.21, commit 32bb92b5460313d53e1288cf03b59c53355af745. Connector discovery exposes native transfer copy/begin/chunk/commit/abort/from_artifact, batch file apply, bounded digest and batch operation observation. Only the tested subset is claimed as witnessed. No product, CI policy, AGENTS or BOOTSTRAP changes.
+Status: P3 implementation and local verification complete; hosted integration and independent Agent trials pending. Incoming source ec00d063cdb6c1388d167c9e4076bcb6f12a3b3d; baseline v1 e17381e4b21fde0116210bcb7b6bd02aa575de82. Reused owned L0 research Box d5a72ae4-7654-426b-a4de-edb5728ce788 (pr216-p0-research); actual controller reported v1.0.0-rc.21, commit 32bb92b5460313d53e1288cf03b59c53355af745. Connector discovery exposes native transfer copy/begin/chunk/commit/abort/from_artifact, batch file apply, bounded digest and batch operation observation. Only the tested subset is claimed as witnessed. No product, CI policy, AGENTS or BOOTSTRAP changes.
 
 ## Matched payload and actual outcomes
 
@@ -30,3 +30,20 @@ All mutations stayed inside the exact owned lab fixture. No controller upgrade o
 Keep concise box-development entry; add task-specific route selection and concrete original-receipt workflow, actual capability checks and build/install recovery reference. Prioritize Git/native copy and larger supported chunks, not old per-call journal. Use direct tool contracts; no new product or BDH runtime/transfer wrapper. Preserve legacy planner and tests without default recommendation. Support BoxWeave-on-BoxWeave by reuse of real owned lab, not compulsory nesting or rebuilding. Use current version/authority and relevant independent evidence. Current authenticated stable or nested acceptance remains separate; do not upgrade this research Box merely to manufacture P3 proof.
 
 Next P4: use actual CI read/attempt and nonempty evidence; count relevant calls with setup and negative controls separately. P5: reuse original receipts for actual continuation; avoid duplicate ledger. P6: surface current native transfer route and compact result without reviving old default planner. P7/P8: use actual 3-vs-1 range evidence and prerequisite gap as bounded feedback, not a mandatory record. P9: retain original bytes and recheck links/callers. P10: matched independent client/Agent trials remain needed; no broad efficiency claim.
+
+## Final acceptance
+
+Exact tested commit c18d04e3a3a822149a5e6f0f6e5ed4386772922d. Original L0 Operation 72f6949b86afa689ebaf8d0383693fea: terminal guest exit zero, both streams read to end; each subprocess exited zero. Independent guest byte and mode equality verified for all four files (Git, three-range, one-range, copy), all 79,657 bytes, same SHA256 and 0644. All 340 baseline retained blobs matched; protected guidance/product/CI and legacy transfer planner unchanged.
+
+| Check | Result | Wall seconds |
+| --- | --- | ---: |
+| Matched four-file byte/mode verification | PASS | not separately measured |
+| Original asset retention | 340/340 PASS | not separately measured |
+| Skill links and protected diff | PASS | not separately measured |
+| Full BDH regression | 169/169 PASS | 39.242 |
+| Deterministic Eval | 24/24 PASS | 1.027 |
+| Doc audit tests | 5/5 PASS | 0.227 |
+| Format | PASS (2063 files) | 2.299 |
+| Focused doc audit | 5 documents, zero findings | 0.168 |
+
+Hosted checks were pending/in progress on the tested implementation revision (quality, distribution scope, native build and S25); final head requires applicable CI. The earlier historical P0–P2 evidence remains retained. No new production code, transfer wrapper, external dependency, native build or installed upgrade is required for these source/skill changes. P3 completed for the feasible source and transfer scope; no current stable/native or independent Agent performance claim.

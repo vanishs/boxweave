@@ -1,6 +1,6 @@
 # BDH skill-native architecture: adaptive implementation plan
 
-Status: P2 implementation and repository-local validation complete (R4); P3 next. Hosted integration and independent client trials remain pending.
+Status: P3 implementation and repository-local validation complete (R5); P4 next. Hosted integration and independent client trials remain pending.
 This is the plan for this explicitly requested BDH modernization PR, not a new repository-wide mandatory workflow. Follow current AGENTS.md and product contracts. P0 must verify the baseline and revise this document before dependent implementation.
 
 ## Owner direction and invariants
@@ -169,3 +169,21 @@ See [P2 knowledge reconciliation](BDH_P2_KNOWLEDGE_RECONCILIATION.md) and [asset
 | P11 | Recheck all phase corrections, exact-head CI and applicable acceptance. |
 
 Next: P3. P2-R1 completed, later corrections reopen the owning phase and revalidate affected downstream work. Owner invariants unchanged.
+
+
+### R5 — P3 phase boundary
+
+[P3 Box-first witness](BDH_P3_BOX_DEVELOPMENT.md): exact 79,657-byte input, warm Git route, live native three-range and single-range uploads, same-Box copy, original replay and collision refusal. Native calls 15 vs 9 (40% fewer for this bounded upload route, excluding GitHub fetches/common setup and controls); not comparable full Agent efficiency. All four files independently byte/mode matched, both stages released, 340/340 retained blobs verified. Final source c18d04e3a3a822149a5e6f0f6e5ed4386772922d: 169 regression tests, 24 Eval, 5 doc-audit tests, format and 5-document focused audit passed. Native controller observed RC21; the reused non-nesting Box lacks current Go version, Make and Incus. No current-version build/installed/native acceptance claimed. Owner invariants unchanged.
+
+| Phase | R5 adjustment |
+| --- | --- |
+| P4 | Integrate current CI reports and exact-head/source/native evidence; use bounded reads and inspect inner subprocess results, not wrapper status. Measure actual relevant reads with setup/controls separate. Preserve all acceptance gates. |
+| P5 | Exercise original receipt continuation after a real inter-call pause, exact replay and pending independent work; prefer existing Git/PR handoff over a second ledger. No claim of crash recovery from controlled pause. |
+| P6 | Fix Chinese/relevance/compact context; surface native transfer, supported copy/artifact/digest routes. Consider capability-aware Go-version diagnostic (presence is not suitability), avoiding mandatory preflight/network probes. Do not revive legacy planner as default. |
+| P7 | Use bounded actual feedback: chunk quantum vs observed calls, missing prerequisites, duplicate/collision results; keep evidence scope and negative results, do not invent cost/quotas. |
+| P8 | Explicit evidence-driven maintenance, no historical automatic promotion. Do not extend native transfer functionality through BDH without a concrete unmet need. |
+| P9 | Revalidate retained blobs, default discovery/import/dispatch and references. Keep old planner and its original tests unchanged. |
+| P10 | Matched independent Agent/client outcomes still required where feasible. Add installed-capability-specific and larger input cases only if useful; distinguish warm Git, copy and caller upload prerequisites. |
+| P11 | Final current-head integration and any correction slices. Revalidate every affected claim; pending CI remains pending. |
+
+Next: P4. No open P3 corrective blocker within the source/transfer scope; if later results invalidate route selection or the practical environment guidance, reopen P3 before dependent work. Current native install/build evidence gap is explicit and should only be exercised when the assertion needs it.
