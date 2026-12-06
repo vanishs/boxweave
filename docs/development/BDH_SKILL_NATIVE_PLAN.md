@@ -1,6 +1,6 @@
 # BDH skill-native architecture: adaptive implementation plan
 
-Status: P7 implementation and repository-local validation complete (R9); P8 next. Hosted integration and independent client trials remain pending.
+Status: P8 implementation and repository-local validation complete (R10); P9 next. Hosted integration and independent client trials remain pending.
 This is the plan for this explicitly requested BDH modernization PR, not a new repository-wide mandatory workflow. Follow current AGENTS.md and product contracts. P0 must verify the baseline and revise this document before dependent implementation.
 
 ## Owner direction and invariants
@@ -247,3 +247,15 @@ Next: P7. Reopen P6 if independent evidence exposes material routing or compatib
 | P11 | Final exact-head CI and applicable acceptance, preservation and all correction evidence. No merge/publication without required proof. |
 
 Next: P8. P7 complete for implementation and repository-local/selected-report evidence. Reopen P7 for material new defects. Owner invariants unchanged.
+
+### R10 — P8 phase boundary
+
+[P8 optimization evidence](BDH_P8_OPTIMIZATION.md): observed current scope accepted seven retired implementation paths and old proposal validator allowed BOOTSTRAP while rejecting canonical skills. Preserve historical validators, use current scope and actual owner request for routine work. Explicit four-part choose/change/check/no-change route, no new executor/command/ledger. Optional exact-head and clean delivery review, actual five active paths checked with no findings (0.089 s), no-change route and protected/retired negative cases tested. Final implementation 2ac9b5f664dfbde1b407bf0ffbfe73faf7baf21a: 207 regression tests, 24 Eval, five doc-audit tests, nineteen-document audit, format/whitespace and 340/340 original blobs passed. Incoming scope snapshot retained separately. No changes to product, CI rules, protected guidance or old learning/transfer modules. Lookup is not authority; independent model intent/activation and hosted integration pending.
+
+| Phase | R10 adjustment |
+| --- | --- |
+| P9 | Audit actual normal discovery/import/dispatch, retained 340 baseline blobs plus intermediate snapshots (including scope), all canonical and compatibility locators, legacy source/history access, explicit commands and references to old skill paths. Verify no automatic task/learning/evolution or signal invocation. Shared support and deterministic eval imports are distinct from dormant default task execution. Reconcile concrete omissions without deleting original bytes; revalidate affected corrections. |
+| P10 | Independent held-out queries and matched client/Agent tasks if available; evaluate real owner-request versus explanation/quote/negative cases separately from deterministic navigation. Compare useful outcomes including setup, feedback and downstream reads, preserve adverse evidence. No invented performance or activation claims where clients unavailable. |
+| P11 | Recheck exact final source, preservation, relevant tests and complete applicable CI/native evidence. Correct remaining failures, distinguish pending and historical observations. Report merge readiness without bypassing gates or implying publication. |
+
+Next: P9. P8 locally complete; no automatic optimization or change to owner invariants. Reopen affected phases when material new evidence warrants it.
