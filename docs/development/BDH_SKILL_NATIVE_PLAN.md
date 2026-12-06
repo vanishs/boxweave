@@ -1,6 +1,6 @@
 # BDH skill-native architecture: adaptive implementation plan
 
-Status: proposed; implementation not started. Baseline v1: `e17381e4b21fde0116210bcb7b6bd02aa575de82`.
+Status: P0 underway; implementation not started (R1). Baseline v1: `e17381e4b21fde0116210bcb7b6bd02aa575de82`.
 This is the plan for this explicitly requested BDH modernization PR, not a new repository-wide mandatory workflow. Follow current AGENTS.md and product contracts. P0 must verify the baseline and revise this document before dependent implementation.
 
 ## Owner direction and invariants
@@ -94,3 +94,17 @@ Desired outcomes are improved usefulness and reduced unnecessary effort without 
 ## Phase decisions and corrections
 
 Initial revision: R0 (planning only). No phase signed off, no implementation or runtime change made. P0 is next. All later stages remain provisional and must be revised using actual phase evidence. Retention, protected guidance, owner authority and BoxWeave-first direction are invariant unless the owner explicitly changes them.
+
+### R1 — P0 initial evidence and downstream corrections (2026-12-06)
+
+Evidence: [initial research and measured baseline](BDH_P0_RESEARCH.md), [exact asset census](BDH_P0_ASSET_BASELINE.json). Baseline source unchanged. The census and deterministic source checks are complete for their stated scope; P0 as a whole remains open.
+
+- P0: complete the transitive asset/reference and caller review, historical utility review, frozen representative task matrix and feasible baseline evidence. Document unavailable client tests explicitly and bind their completion to P1 compatibility experiments; do not confuse fixtures with live agent trials.
+- P1: canonical discovery candidate .agents/skills; verify Codex, Claude, Gemini and remote-only routes separately. Preserve stable IDs and explicit legacy access. Prove dormant code isolation from default imports, registration and discovery, not merely a Deprecated label. Introduce protected-path and compatibility regression cases before migration. Test plain-language optimization authorization separately from native slash-command invocation.
+- P2: retain all original paths/blob identities or map them to a retained original; extract knowledge by capability and validate it against current contracts. Historical claims remain evidence, not active rules. Preserve original records and distinguish duplicate content from duplicate activation.
+- P3–P5: prioritize practical Box-first environment recovery, current CI tools and exact receipt-bound handoff. Reuse working capability; no universal mandatory lifecycle. Use the successful isolated checkout baseline and the missing-time failure as a concrete early regression scenario.
+- P6: address reproduced non-ASCII retrieval failure and brittle missing-asset behavior. Reuse existing tools; measure gains before introducing new machinery.
+- P7–P8: derive feedback and optimization from real observed signals; explicit opt-in, bounded scope, no runtime self-modification or implied publication. Existing proposal validator requires changes for canonical skill paths and protected guidance; preserve historical implementations and test both accepted and refused paths.
+- P9–P11: verify preservation using census provenance, activation/compatibility outcomes and corrected knowledge; distinguish deterministic tests from real comparative agent runs. Reopen earlier phases when evidence invalidates a decision. No claims of productivity, token savings or universal activation without observed evidence.
+
+Next: finish P0 remaining investigation and update the phase disposition before P1. The added JSON census is intentionally machine-readable evidence; it may trigger the existing conservative full source-CI classification. Do not weaken CI merely to avoid that cost. No change to AGENTS.md, BOOTSTRAP.md or runtime behavior has been made.
