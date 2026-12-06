@@ -71,7 +71,7 @@ Use [development workflow](AGENT_WORKFLOW.md) for iteration and [acceptance](../
 
 ## Repository maintenance
 
-[Copilot Triage](COPILOT_TRIAGE.md) describes the read-only maintenance preview, author exclusion, cost controls, and rollout boundary. It is not a product dependency or a required development step.
+[Copilot Triage](COPILOT_TRIAGE.md) describes repository stewardship, author exclusion, cost controls, staged activation, recovery, and pinned runtime review. It is not a product dependency or a required development step.
 
 ## Optional and historical material
 
