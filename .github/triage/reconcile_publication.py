@@ -36,7 +36,8 @@ def load_intent(run_id, number, fetch=api, download=read_zip):
     if job_response["total_count"] != len(jobs):
         raise ValueError("original job inventory incomplete")
     lanes = {f"apply-issue / ct-assess-{number}": "issue",
-             f"apply-pr / ct-assess-{number}": "pull_request"}
+             f"apply-pr / ct-assess-{number}": "pull_request",
+             f"apply-maintenance-issue / ct-assess-{number}": "issue"}
     jobs = [j for j in jobs if j.get("name") in lanes]
     if len(jobs) != 1 or jobs[0].get("status") != "completed":
         raise ValueError("no settled original publication job")

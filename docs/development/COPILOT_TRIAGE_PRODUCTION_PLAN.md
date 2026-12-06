@@ -441,6 +441,45 @@ The actual configured Project GraphQL schema, write effects, and live
 positive external report remain rollout gaps. Credential-free CI health,
 board ownership/lifecycle and workflow wiring fixtures are added.
 
+## P4 unified maintenance candidate
+
+Daily maintenance reuses the existing scheduled workflow and shared target
+runtime. The inventory is read-only; ordinary manual scan does not enqueue
+AI work. Manual backfill/backfill_apply selects historical open external
+Issues (the latter requires global apply opt-in). Existing PR daily
+reconciliation remains the PR backlog path. Daily Issue work covers initial
+reports, missed deliveries and follow-ups; release context wins over ordinary
+work for a report linked to a verified stable release. Ordinary event-driven
+follow-ups remain independent. Discovery excludes owner and bots and checks
+live target state again; semantic receipts suppress prior attempts including
+silent decisions. Both PR and Issue matrices are serial and fail fast; daily
+rotation improves progress after a repeated pre-reservation failure. The
+Issue lane follows successful/skipped PR lanes; board/CI remains independent.
+Pagination and matrix limits fail explicitly, not silently truncate. No
+daily credit limit or new schedule.
+
+Reuse BoxWeave RemoteStore read and validate_capsule/inventory on the
+durable release-intent-journal; compare the current public release ID,
+direct tag, exact notes and asset IDs/sizes/digests with the recorded
+PUBLISHED_EXACT_READBACK. No App credentials, protected release job changes
+or binary downloads. RC, draft, unpublished or mismatched metadata is not
+eligible. Reuse pinned ReleasedFixes candidate ranking but compare exact
+transaction source IDs, filter against eligible open inventory before
+selection, do not trust footer text or truncate to ten issues. The latest
+relevant verified stable context for each issue is bound to its numeric
+release ID and existing work receipt. Recheck release before publication;
+only a matching release evidence record can authorize release-specific
+fixed closure (other P1 closure guards still apply). No unrelated labels
+or duplicate closure in release context. Daily reconciliation handles
+missed publication notifications without requiring an event from the
+release App. Not an instantaneous release trigger. Historical releases
+without a unified journal receipt are not eligible. Upstream associated
+PR and closing-reference query bounds remain; this is plausible candidate
+discovery, not proof every issue is linked. Actual production external
+settlement and live write still require acceptance. Hosted read-only
+journal verification and deterministic fixtures added. P3 Quality Gate
+47636064756 was still pending at P4 start.
+
 ## Historical evidence (chronological, not current instructions)
 
 The following sections record what previous P0 changes actually implemented

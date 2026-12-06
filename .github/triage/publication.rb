@@ -88,6 +88,24 @@ module BoxWeavePublication
     decision
   end
 
+  def restrict_release!(decision, receipt, ledger)
+    return decision unless receipt['purpose'] == 'release'
+
+    id = receipt.fetch('context_id')
+    snapshot = ledger.dig('evidence', "release:#{id}", 'snapshot')
+    backed = decision.fetch('sources', []).include?("release:#{id}") && snapshot &&
+      snapshot['id'] == id && snapshot['draft'] == false && snapshot['prerelease'] == false
+    decision['close'] = false
+    decision['close_issue'] = !!(decision['close_issue'] && decision['close_as'] == 'fixed' && backed)
+    decision['labels'] = []
+    decision['remove_labels'] = []
+    unless backed
+      decision['comment'] = nil
+      decision['reply'] = nil
+    end
+    decision
+  end
+
   def make_effect(operation, input, item, labels, work)
     input = copy(input)
     target = item.fetch('id')
@@ -266,6 +284,7 @@ module BoxWeaveCapture
       raise BoxWeavePublication::Error, 'reservation does not authorize this decision'
     end
     BoxWeavePublication.restrict_closure!(decision, item, @state.data, @tool_ledger, @kind, @number)
+    BoxWeavePublication.restrict_release!(decision, receipt, @tool_ledger)
     raise BoxWeavePublication::Error, 'unexpected board or move path' if board? || move?
 
     @boxweave_collect = []

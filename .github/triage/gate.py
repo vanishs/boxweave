@@ -65,18 +65,45 @@ def eligible_pull_request(item, number):
             and repository.get("full_name") == REPOSITORY)
 
 
+def lookup_open_issue(number):
+    return json.loads(subprocess.check_output(
+        ["gh", "api", f"repos/{REPOSITORY}/issues/{number}"],
+        stderr=subprocess.DEVNULL, timeout=20))
+
+
+def eligible_open_issue(item, number):
+    return (isinstance(item, dict) and type(number) is int and 0 < number <= 2147483647
+            and item.get("number") == number and item.get("state") == "open"
+            and not item.get("pull_request") and allowed_author(item.get("user")))
+
+
 def decide(event_name, event, actor, ref, attempt, lookup=lookup_author,
            lookup_pr=lookup_pull_request, pause="", scheduled_number=0, mode="preview",
-           apply_enabled=False, discussions_enabled=False, prs_enabled=False):
+           apply_enabled=False, discussions_enabled=False, prs_enabled=False,
+           scheduled_kind="pull_request", release_id=0, lookup_issue=None):
     if not trusted_context(event, ref, attempt):
         return None, "outside trusted repository/ref or repeated run"
     if paused(pause):
         return None, "maintenance paused"
     if mode not in {"preview", "apply"} or (mode == "apply" and not apply_enabled):
         return None, "publication not enabled"
-    if mode == "apply" and event_name not in {"schedule", "issues", "issue_comment", "discussion", "discussion_comment"}:
+    backfill = (event_name == "workflow_dispatch" and actor.casefold() == "vanishs"
+                and (event.get("inputs") or {}).get("kind") in {"backfill", "backfill_apply"})
+    if mode == "apply" and not (backfill and (event.get("inputs") or {}).get("kind") == "backfill_apply") and event_name not in {"schedule", "issues", "issue_comment", "discussion", "discussion_comment"}:
         return None, "publication restricted to eligible community events"
-    if event_name == "schedule":
+    if event_name == "schedule" or backfill:
+        if scheduled_kind == "issue":
+            if (type(scheduled_number) is not int or not 0 < scheduled_number <= 2147483647
+                    or type(release_id) is not int or not 0 <= release_id <= 9223372036854775807
+                    or (backfill and release_id != 0)):
+                return None, "invalid scheduled issue context"
+            if lookup_issue is None:
+                lookup_issue = lookup_open_issue
+            if not eligible_open_issue(lookup_issue(scheduled_number), scheduled_number):
+                return None, "excluded, unavailable, or ineligible scheduled issue"
+            return ("issue", scheduled_number), "eligible scheduled issue"
+        if backfill or scheduled_kind != "pull_request" or release_id != 0:
+            return None, "invalid scheduled context"
         if mode == "apply" and not prs_enabled:
             return None, "PR publication not enabled"
         # Matrix targets originate only from the trusted inventory job.
@@ -86,7 +113,7 @@ def decide(event_name, event, actor, ref, attempt, lookup=lookup_author,
         if not eligible_pull_request(lookup_pr(scheduled_number), scheduled_number):
             return None, "excluded, unavailable, or ineligible scheduled pull request"
         return ("pull_request", scheduled_number), "eligible scheduled target"
-    if scheduled_number != 0:
+    if scheduled_number != 0 or release_id != 0:
         return None, "scheduled target outside scheduled event"
     if event_name == "workflow_dispatch":
         if actor.casefold() != "vanishs":
@@ -155,6 +182,8 @@ def ingress_context(event_name, event, actor):
             raise ValueError("invalid explicit reassessment identity")
         return "reassess", number, 0
     if event_name == "workflow_dispatch":
+        if (event.get("inputs") or {}).get("kind") in {"backfill", "backfill_apply"}:
+            return "ordinary", 0, 0
         raw = (event.get("inputs") or {}).get("recover_run") or ""
         if raw:
             if (actor.casefold() != "vanishs" or not isinstance(raw, str)
@@ -169,14 +198,23 @@ def main():
     try:
         event = json.loads(pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
         mode = os.environ.get("TRIAGE_MODE", "preview")
+        release_id = int(os.environ.get("TRIAGE_RELEASE_ID", "0"))
         target, reason = decide(os.environ["GITHUB_EVENT_NAME"], event, os.environ["GITHUB_ACTOR"],
                                 os.environ["GITHUB_REF"], os.environ["GITHUB_RUN_ATTEMPT"],
                                 pause=os.environ.get("BOXWEAVE_TRIAGE_PAUSED", ""),
                                 scheduled_number=int(os.environ.get("TRIAGE_SCHEDULED_NUMBER", "0")),
                                 mode=mode, apply_enabled=os.environ.get("BOXWEAVE_TRIAGE_APPLY_ENABLED") == "true",
                                 discussions_enabled=os.environ.get("BOXWEAVE_TRIAGE_DISCUSSIONS_ENABLED") == "true",
-                                prs_enabled=os.environ.get("BOXWEAVE_TRIAGE_PRS_ENABLED") == "true")
+                                prs_enabled=os.environ.get("BOXWEAVE_TRIAGE_PRS_ENABLED") == "true",
+                                scheduled_kind=os.environ.get("TRIAGE_SCHEDULED_KIND", "pull_request"),
+                                release_id=release_id)
         context = ingress_context(os.environ["GITHUB_EVENT_NAME"], event, os.environ["GITHUB_ACTOR"]) if target else None
+        release_tag = ""
+        if target and release_id:
+            from stable_release import verify_release
+            verified = verify_release(release_id)
+            release_tag = verified["tag"]
+            context = ("release", release_id, 0)
     except (KeyError, TypeError, ValueError, AttributeError, OSError, subprocess.SubprocessError):
         print("TRIAGE_GATE=ERROR (unable to establish eligibility)", file=sys.stderr)
         return 1
@@ -186,7 +224,7 @@ def main():
         if target:
             output.write(f"kind={target[0]}\nnumber={target[1]}\n")
             purpose, context_id, recover_run = context
-            output.write(f"purpose={purpose}\ncontext_id={context_id}\nrecover_run={recover_run}\nmode={mode}\n")
+            output.write(f"purpose={purpose}\ncontext_id={context_id}\nrecover_run={recover_run}\nmode={mode}\nrelease_tag={release_tag}\n")
     return 0
 
 

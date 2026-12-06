@@ -6,6 +6,12 @@ on:
       scheduled_number:
         type: number
         default: 0
+      scheduled_kind:
+        type: string
+        default: pull_request
+      release_id:
+        type: number
+        default: 0
       mode:
         type: string
         required: true
@@ -34,6 +40,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BOXWEAVE_TRIAGE_PAUSED: ${{ vars.BOXWEAVE_TRIAGE_PAUSED }}
           TRIAGE_SCHEDULED_NUMBER: ${{ inputs.scheduled_number }}
+          TRIAGE_SCHEDULED_KIND: ${{ inputs.scheduled_kind }}
+          TRIAGE_RELEASE_ID: ${{ inputs.release_id }}
           TRIAGE_MODE: ${{ inputs.mode }}
           BOXWEAVE_TRIAGE_APPLY_ENABLED: ${{ vars.BOXWEAVE_TRIAGE_APPLY_ENABLED }}
           BOXWEAVE_TRIAGE_DISCUSSIONS_ENABLED: ${{ vars.BOXWEAVE_TRIAGE_DISCUSSIONS_ENABLED }}
@@ -82,6 +90,7 @@ jobs:
           TRIAGE_DRY_RUN: 'true'
           TRIAGE_REVIEWS: 'off'
           TRIAGE_PREPARE_ONLY: 'true'
+          TRIAGE_RELEASE: ${{ steps.gate.outputs.release_tag }}
           TRIAGE_STATE_DIR: ${{ runner.temp }}/copilot-triage-state
           TRIAGE_PREPARED_PATH: ${{ runner.temp }}/copilot-triage-prepared.json
           TRIAGE_MODE: ${{ steps.gate.outputs.mode }}
@@ -141,6 +150,7 @@ jobs:
           TRIAGE_KIND: ${{ steps.gate.outputs.kind }}
           TRIAGE_NUMBER: ${{ steps.gate.outputs.number }}
           TRIAGE_ENGINE: copilot
+          TRIAGE_RELEASE: ${{ steps.gate.outputs.release_tag }}
           TRIAGE_MODEL: auto
           TRIAGE_REASONING_EFFORT: default
           TRIAGE_FALLBACK_API_KEY: ''
@@ -188,6 +198,12 @@ jobs:
           TRIAGE_RECEIPT_NAME: ${{ steps.preview.outputs.plan_name }}
           TRIAGE_ARTIFACT_ID: ${{ steps.intent.outputs.artifact-id }}
         run: python3 subject/.github/triage/check_upload.py verify-plan
+      - name: Recheck stable release before publishing
+        if: steps.intent-visible.outcome == 'success' && inputs.release_id != 0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIAGE_RELEASE_ID: ${{ inputs.release_id }}
+        run: python3 subject/.github/triage/stable_release.py "$TRIAGE_RELEASE_ID"
       - name: Apply validated plan without Copilot credentials
         id: publish
         if: steps.intent-visible.outcome == 'success' && inputs.mode == 'apply'

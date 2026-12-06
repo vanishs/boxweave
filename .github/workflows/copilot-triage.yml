@@ -17,7 +17,7 @@ on:
       kind:
         description: Report type (read-only preview)
         type: choice
-        options: [issue, pull_request, discussion, scan, reconcile, board, board_apply]
+        options: [issue, pull_request, discussion, scan, reconcile, board, board_apply, backfill, backfill_apply]
         required: true
       number:
         description: Report number (not needed for scan; excluded authors cannot be previewed)
@@ -82,6 +82,7 @@ jobs:
           ruby .github/triage/test_pr_runtime.rb ct-runtime-test/lib/assessment.rb
           ruby .github/triage/test_workflows.rb
           ruby .github/triage/test_board.rb ct-runtime-test
+          ruby .github/triage/test_release_candidates.rb ct-runtime-test
 
   receipt-transport-test:
     # No Copilot token, no report writes and no trusted receipt creation.
@@ -139,6 +140,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 -c 'import sys,json; sys.path.insert(0,".github/triage"); from ci_health import observe; result=observe(); assert result["schema"] == 1 and result["head"]; print("CT_CI_HOSTED_READ=PASS "+json.dumps(result))'
+      - name: Verify durable stable publication receipts without project or AI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 .github/triage/stable_release.py observe
 
   board-maintenance:
     if: >-
@@ -218,25 +224,40 @@ jobs:
       github.run_attempt == 1 &&
       (vars.BOXWEAVE_TRIAGE_PAUSED == '' || vars.BOXWEAVE_TRIAGE_PAUSED == 'false') &&
       (github.event_name == 'schedule' ||
-       (github.event_name == 'workflow_dispatch' && github.actor == 'vanishs' && inputs.kind == 'scan'))
+       (github.event_name == 'workflow_dispatch' && github.actor == 'vanishs' &&
+        (inputs.kind == 'scan' || inputs.kind == 'backfill' || inputs.kind == 'backfill_apply')))
     outputs:
       targets: ${{ steps.inventory.outputs.targets }}
+      issues: ${{ steps.inventory.outputs.issues }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: read
+      issues: read
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Discover eligible external pull requests without AI
+      - uses: actions/checkout@v4
+        with:
+          repository: crmne/copilot-triage
+          ref: da40025ec5ef48aecd6080893734b526a24e8850
+          path: ct-maintenance-engine
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
+      - name: Discover eligible external reports and verified stable candidates without AI
         id: inventory
         env:
           GH_TOKEN: ${{ github.token }}
           BOXWEAVE_TRIAGE_PAUSED: ${{ vars.BOXWEAVE_TRIAGE_PAUSED }}
-        run: python3 .github/triage/pr_discovery.py
+          TRIAGE_ENGINE_PATH: ${{ github.workspace }}/ct-maintenance-engine
+        run: |
+          test "$(git -C ct-maintenance-engine rev-parse HEAD)" = da40025ec5ef48aecd6080893734b526a24e8850
+          python3 .github/triage/maintenance.py
 
   assess:
     needs: [discover-prs]
@@ -257,7 +278,7 @@ jobs:
           (github.event_name == 'discussion' || github.event_name == 'discussion_comment')))) &&
       ((github.event_name == 'schedule' && needs.discover-prs.result == 'success' &&
         needs.discover-prs.outputs.targets != '' && needs.discover-prs.outputs.targets != '[]') ||
-       (github.event_name == 'workflow_dispatch' && github.actor == 'vanishs' && inputs.kind != 'scan' && inputs.kind != 'reconcile' && inputs.kind != 'board' && inputs.kind != 'board_apply') ||
+       (github.event_name == 'workflow_dispatch' && github.actor == 'vanishs' && inputs.kind != 'scan' && inputs.kind != 'reconcile' && inputs.kind != 'board' && inputs.kind != 'board_apply' && inputs.kind != 'backfill' && inputs.kind != 'backfill_apply') ||
        ((github.event_name == 'issues' || github.event_name == 'discussion' ||
          github.event_name == 'issue_comment' || github.event_name == 'discussion_comment') &&
         github.actor != 'vanishs' &&
@@ -375,6 +396,77 @@ jobs:
     with:
       mode: apply
       scheduled_number: ${{ matrix.scheduled_number }}
+    secrets:
+      COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+
+  preview-maintenance-issue:
+    needs: [discover-prs, assess, apply-pr]
+    if: >-
+      always() && !cancelled() &&
+      github.repository == 'vanishs/boxweave' &&
+      github.repository_id == '1428014084' &&
+      github.ref == 'refs/heads/v1' &&
+      github.run_attempt == 1 &&
+      (vars.BOXWEAVE_TRIAGE_PAUSED == '' || vars.BOXWEAVE_TRIAGE_PAUSED == 'false') &&
+      needs.discover-prs.result == 'success' &&
+      needs.discover-prs.outputs.issues != '' && needs.discover-prs.outputs.issues != '[]' &&
+      (needs.assess.result == 'success' || needs.assess.result == 'skipped') &&
+      (needs.apply-pr.result == 'success' || needs.apply-pr.result == 'skipped') &&
+      ((github.event_name == 'schedule' && vars.BOXWEAVE_TRIAGE_APPLY_ENABLED != 'true') ||
+       (github.event_name == 'workflow_dispatch' && github.actor == 'vanishs' && inputs.kind == 'backfill'))
+    strategy:
+      max-parallel: 1
+      fail-fast: true
+      matrix:
+        work: ${{ fromJSON(needs.discover-prs.outputs.issues) }}
+    uses: ./.github/workflows/copilot-triage-assess.yml
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+      discussions: read
+      actions: read
+    with:
+      mode: preview
+      scheduled_kind: issue
+      scheduled_number: ${{ matrix.work.number }}
+      release_id: ${{ matrix.work.release_id }}
+    secrets:
+      COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+
+  apply-maintenance-issue:
+    needs: [discover-prs, assess, apply-pr]
+    if: >-
+      always() && !cancelled() &&
+      github.repository == 'vanishs/boxweave' &&
+      github.repository_id == '1428014084' &&
+      github.ref == 'refs/heads/v1' &&
+      github.run_attempt == 1 &&
+      (vars.BOXWEAVE_TRIAGE_PAUSED == '' || vars.BOXWEAVE_TRIAGE_PAUSED == 'false') &&
+      needs.discover-prs.result == 'success' &&
+      needs.discover-prs.outputs.issues != '' && needs.discover-prs.outputs.issues != '[]' &&
+      (needs.assess.result == 'success' || needs.assess.result == 'skipped') &&
+      (needs.apply-pr.result == 'success' || needs.apply-pr.result == 'skipped') &&
+      vars.BOXWEAVE_TRIAGE_APPLY_ENABLED == 'true' &&
+      (github.event_name == 'schedule' ||
+       (github.event_name == 'workflow_dispatch' && github.actor == 'vanishs' && inputs.kind == 'backfill_apply'))
+    strategy:
+      max-parallel: 1
+      fail-fast: true
+      matrix:
+        work: ${{ fromJSON(needs.discover-prs.outputs.issues) }}
+    uses: ./.github/workflows/copilot-triage-assess.yml
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+      discussions: read
+      actions: read
+    with:
+      mode: apply
+      scheduled_kind: issue
+      scheduled_number: ${{ matrix.work.number }}
+      release_id: ${{ matrix.work.release_id }}
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
 

@@ -7,10 +7,10 @@ root = File.expand_path('..', __dir__)
 main = YAML.safe_load_file(File.join(root, 'workflows', 'copilot-triage.yml'))
 shared = YAML.safe_load_file(File.join(root, 'workflows', 'copilot-triage-assess.yml'))
 jobs = main.fetch('jobs')
-required = %w[validate receipt-transport-test discover-prs assess apply-issue apply-pr apply-discussion reconcile-publication board-maintenance]
+required = %w[validate receipt-transport-test discover-prs assess apply-issue apply-pr apply-discussion reconcile-publication board-maintenance preview-maintenance-issue apply-maintenance-issue]
 raise 'missing workflow lane' unless (required - jobs.keys).empty?
 
-%w[assess apply-issue apply-pr apply-discussion].each do |name|
+%w[assess apply-issue apply-pr apply-discussion preview-maintenance-issue apply-maintenance-issue].each do |name|
   raise "duplicate runtime for #{name}" unless jobs[name]['uses'] == './.github/workflows/copilot-triage-assess.yml'
 end
 pr = jobs.fetch('apply-pr')
@@ -41,4 +41,10 @@ raise 'board repository write authority' if board['permissions'].value?('write')
 raise 'board has a Copilot secret' if board.to_s.include?('COPILOT_GITHUB_TOKEN')
 raise 'board not guarded' unless board['if'].include?("github.ref == 'refs/heads/v1'") &&
   board['if'].include?('BOXWEAVE_TRIAGE_PAUSED')
+maintenance = jobs.fetch('apply-maintenance-issue')
+raise 'maintenance bypasses serialized PR lane' unless maintenance['needs'].include?('apply-pr') && maintenance['needs'].include?('assess')
+raise 'maintenance issue write boundary changed' unless maintenance['permissions'].select { |_, value| value == 'write' }.keys == ['issues']
+raise 'release write credential leaked' if maintenance.to_s.include?('BOXWEAVE_RELEASE_APP') || jobs['discover-prs'].to_s.include?('COPILOT_GITHUB_TOKEN')
+raise 'manual inventory accidentally calls model' unless jobs['assess']['if'].include?("inputs.kind != 'backfill'")
+raise 'release readback missing' unless names.include?('Recheck stable release before publishing')
 puts 'Shared CT workflow wiring and permission boundaries PASS'
