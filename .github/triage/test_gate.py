@@ -26,10 +26,11 @@ def pr(login="contributor", **fields):
 
 class GateTest(unittest.TestCase):
     def check(self, name, payload, actor="contributor", ref="refs/heads/v1",
-              attempt="1", lookup=None, lookup_pr=None, pause=""):
+              attempt="1", lookup=None, lookup_pr=None, pause="", scheduled_number=0):
         lookup = lookup or Mock(side_effect=AssertionError("unexpected lookup"))
         lookup_pr = lookup_pr or Mock(side_effect=AssertionError("unexpected PR lookup"))
-        return decide(name, payload, actor, ref, attempt, lookup, lookup_pr, pause)[0]
+        return decide(name, payload, actor, ref, attempt, lookup, lookup_pr, pause,
+                      scheduled_number)[0]
 
     def test_initial_reports(self):
         for name, action, key, kind in [
@@ -65,6 +66,28 @@ class GateTest(unittest.TestCase):
     def test_blocked_and_untrusted_pr_events(self):
         for name in ["pull_request_target", "pull_request", "workflow_run", "schedule"]:
             self.assertIsNone(self.check(name, event("opened", pull_request=pr())))
+
+    def test_scheduled_target_rechecked(self):
+        for login in ["contributor", "vanishs", "VANISHS"]:
+            lookup = Mock(return_value=pr(login))
+            target = self.check("schedule", event(None), actor="vanishs",
+                                lookup_pr=lookup, scheduled_number=42)
+            self.assertEqual(("pull_request", 42) if login == "contributor" else None, target)
+            lookup.assert_called_once_with(42)
+        for patch in [{"draft": True}, {"state": "closed"}, {"number": 43},
+                      {"base": {"ref": "main", "repo": {"id": REPOSITORY_ID, "full_name": REPOSITORY}}},
+                      {"user": user("robot[bot]", "Bot")}]:
+            self.assertIsNone(self.check("schedule", event(None), scheduled_number=42,
+                                         lookup_pr=Mock(return_value={**pr(), **patch})))
+
+    def test_scheduled_number_cannot_override_other_events(self):
+        payload = event("opened", issue=item())
+        for name in ["issues", "workflow_dispatch", "pull_request", "workflow_run"]:
+            self.assertIsNone(self.check(name, payload, scheduled_number=42))
+        for number in [0, -1, 2147483648, True, "42"]:
+            self.assertIsNone(self.check("schedule", event(None), scheduled_number=number))
+        self.assertIsNone(self.check("schedule", event(None), scheduled_number=42, pause="true"))
+        self.assertIsNone(self.check("schedule", event(None), scheduled_number=42, attempt="2"))
 
     def test_live_pr_scope_and_state(self):
         payload = event(None, inputs={"kind": "pull_request", "number": "42"})

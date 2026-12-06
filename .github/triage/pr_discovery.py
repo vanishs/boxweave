@@ -13,6 +13,7 @@ from gate import REPOSITORY, eligible_pull_request, paused, trusted_context
 
 PAGE_SIZE = 100
 MAX_PAGES = 10
+MAX_MATRIX = 256
 
 
 def load_page(page):
@@ -50,12 +51,24 @@ def run(event, name, actor, ref, attempt, pause="", page_loader=load_page):
     return discover(page_loader)
 
 
+def assessment_targets(numbers, event_name):
+    # Manual scan remains a read-only inventory; only schedule fans out.
+    if event_name != "schedule" or numbers is None:
+        return []
+    if len(numbers) > MAX_MATRIX:
+        raise ValueError("PR inventory exceeds GitHub matrix limit")
+    return numbers
+
+
 def main():
     try:
         event = json.loads(pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
         numbers = run(event, os.environ["GITHUB_EVENT_NAME"], os.environ["GITHUB_ACTOR"],
                       os.environ["GITHUB_REF"], os.environ["GITHUB_RUN_ATTEMPT"],
                       os.environ.get("BOXWEAVE_TRIAGE_PAUSED", ""))
+        targets = assessment_targets(numbers, os.environ["GITHUB_EVENT_NAME"])
+        with pathlib.Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
+            output.write(f"targets={json.dumps(targets, separators=(',', ':'))}\n")
     except (KeyError, TypeError, ValueError, AttributeError, OSError, subprocess.SubprocessError):
         print("TRIAGE_DISCOVERY=ERROR (inventory unavailable or incomplete)", file=sys.stderr)
         return 1
@@ -68,7 +81,8 @@ def main():
         summary.write(f"Found {len(numbers)} open, ready PR(s) targeting v1.\n\n")
         for number in numbers:
             summary.write(f"- #{number}\n")
-        summary.write("\nDiscovery only; assessment and publication are not performed here.\n")
+        summary.write("\nDiscovery only in this job; scheduled candidates proceed to "
+                      "independent read-only assessment jobs.\n")
     return 0
 
 

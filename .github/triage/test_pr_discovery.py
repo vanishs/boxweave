@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import Mock
 
 from gate import REPOSITORY, REPOSITORY_ID
-from pr_discovery import MAX_PAGES, PAGE_SIZE, discover, run
+from pr_discovery import MAX_MATRIX, MAX_PAGES, PAGE_SIZE, assessment_targets, discover, run
 from test_gate import pr, event, user
 
 
@@ -45,6 +45,15 @@ class DiscoveryTest(unittest.TestCase):
         ]:
             self.assertIsNone(run(payload, name, actor, ref, attempt, pause, loader))
         loader.assert_not_called()
+
+    def test_matrix_bound_and_manual_scan(self):
+        numbers = list(range(1, MAX_MATRIX + 1))
+        self.assertEqual(numbers, assessment_targets(numbers, "schedule"))
+        self.assertEqual([], assessment_targets(numbers, "workflow_dispatch"))
+        self.assertEqual([], assessment_targets([], "schedule"))
+        self.assertEqual([], assessment_targets(None, "schedule"))
+        with self.assertRaises(ValueError):
+            assessment_targets(numbers + [MAX_MATRIX + 1], "schedule")
 
     def test_trusted_scan(self):
         for name in ["schedule", "workflow_dispatch"]:

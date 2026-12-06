@@ -66,11 +66,21 @@ def eligible_pull_request(item, number):
 
 
 def decide(event_name, event, actor, ref, attempt, lookup=lookup_author,
-           lookup_pr=lookup_pull_request, pause=""):
+           lookup_pr=lookup_pull_request, pause="", scheduled_number=0):
     if not trusted_context(event, ref, attempt):
         return None, "outside trusted repository/ref or repeated run"
     if paused(pause):
         return None, "maintenance paused"
+    if event_name == "schedule":
+        # Matrix targets originate only from the trusted inventory job.
+        # Always resolve current PR identity/scope again; never trust the list.
+        if type(scheduled_number) is not int or not 0 < scheduled_number <= 2147483647:
+            return None, "invalid scheduled target"
+        if not eligible_pull_request(lookup_pr(scheduled_number), scheduled_number):
+            return None, "excluded, unavailable, or ineligible scheduled pull request"
+        return ("pull_request", scheduled_number), "eligible scheduled target"
+    if scheduled_number != 0:
+        return None, "scheduled target outside scheduled event"
     if event_name == "workflow_dispatch":
         if actor.casefold() != "vanishs":
             return None, "manual dispatch restricted to maintainer"
@@ -119,7 +129,8 @@ def main():
         event = json.loads(pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
         target, reason = decide(os.environ["GITHUB_EVENT_NAME"], event, os.environ["GITHUB_ACTOR"],
                                 os.environ["GITHUB_REF"], os.environ["GITHUB_RUN_ATTEMPT"],
-                                pause=os.environ.get("BOXWEAVE_TRIAGE_PAUSED", ""))
+                                pause=os.environ.get("BOXWEAVE_TRIAGE_PAUSED", ""),
+                                scheduled_number=int(os.environ.get("TRIAGE_SCHEDULED_NUMBER", "0")))
     except (KeyError, TypeError, ValueError, AttributeError, OSError, subprocess.SubprocessError):
         print("TRIAGE_GATE=ERROR (unable to establish eligibility)", file=sys.stderr)
         return 1

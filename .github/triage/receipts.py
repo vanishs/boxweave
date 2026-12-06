@@ -82,7 +82,9 @@ def prior_attempt(name, fetch=api):
         run_id = origin.get("id")
         if type(run_id) is not int or run_id <= 0:
             raise ValueError("invalid receipt provenance")
-        run = fetch(f"repos/{REPOSITORY}/actions/runs/{run_id}")
+        # The latest run object can report attempt 2 after a maintainer rerun.
+        # Only attempt 1 may reserve inference, so recover its original record.
+        run = fetch(f"repos/{REPOSITORY}/actions/runs/{run_id}/attempts/1")
         if trusted_run(run, run_id) and run.get("head_sha") == origin.get("head_sha"):
             return run_id
     return None

@@ -70,6 +70,11 @@ class ReceiptTest(unittest.TestCase):
         fetch = Mock(side_effect=[self.listing(self.artifact), run])
         self.assertEqual(123, prior_attempt(self.name, fetch))
 
+    def test_original_attempt_queried_after_rerun(self):
+        fetch = Mock(side_effect=[self.listing(self.artifact), origin()])
+        self.assertEqual(123, prior_attempt(self.name, fetch))
+        self.assertTrue(fetch.call_args.args[0].endswith("/actions/runs/123/attempts/1"))
+
     def test_pr_or_other_workflow_cannot_poison_receipt(self):
         for patch in [{"event": "pull_request"}, {"event": "pull_request_target"},
                       {"workflow_id": 99}, {"path": ".github/workflows/other.yml"},
