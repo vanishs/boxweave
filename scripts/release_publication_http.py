@@ -161,7 +161,7 @@ class HTTP:
 
     def public_asset(self,tag,name):
         policy.parse_tag(tag)
-        limit=candidate.candidate_files(tag).get(name)
+        limit=candidate.candidate_files(tag,licenses=True).get(name)
         policy.require(limit is not None,"unexpected public asset")
         url=f"https://github.com/{REPO}/releases/download/{tag}/{name}"
         return self._read(url,"GET",None,False,limit,"application/octet-stream",True,"application/octet-stream")

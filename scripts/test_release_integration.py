@@ -130,7 +130,7 @@ class IntegrationTests(unittest.TestCase):
             row=self.reload()
             row=pub.advance(self.store,api,row,directory,self.root,approval)
         self.assertEqual(row["state"],"PUBLISHED")
-        self.assertEqual(api.calls,["tag","draft",*["upload"]*6,"publish"])
+        self.assertEqual(api.calls,["tag","draft",*["upload"]*7,"publish"])
         metadata=closeout_fixture.API(row)
         row=closeout.begin(self.store,metadata,row)
         self.assertEqual(row["closeout"]["scope"],"RC_NO_STABLE_MUTATION")

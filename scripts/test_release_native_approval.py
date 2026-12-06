@@ -240,7 +240,7 @@ class NativeReviewTests(unittest.TestCase):
             if f.row["state"]=="PUBLISHED":break
             f.step()
         self.assertEqual(f.row["state"],"PUBLISHED")
-        self.assertEqual(f.api.calls,["tag","draft",*["upload"]*6,"publish"])
+        self.assertEqual(f.api.calls,["tag","draft",*["upload"]*7,"publish"])
 
     def test_legacy_capsule_not_replaced(self):
         f=self.f
@@ -389,7 +389,7 @@ class AutomaticRCPolicyTests(unittest.TestCase):
             f.row=intent.transition(f.store,f.row,"PUBLISHING",native_reauthorizations=[proof2])
             f.until("PUBLISHED")
             intent.validate_intent(f.row)
-            self.assertEqual(f.api.calls,["tag","draft",*["upload"]*6,"publish"])
+            self.assertEqual(f.api.calls,["tag","draft",*["upload"]*7,"publish"])
             self.assertEqual(f.api.latest,21)
 
     def test_automatic_environment_requires_existing_protected_policy(self):

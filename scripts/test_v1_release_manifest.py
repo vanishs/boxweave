@@ -39,7 +39,8 @@ class ReleaseTests(unittest.TestCase):
         m = module.assemble(self.dir, "v1.0.0-rc.1", "a" * 40, self.installer)
         self.assertEqual(m["product"], "boxweave-v1")
         lines = (self.dir / "SHA256SUMS").read_text().splitlines()
-        self.assertEqual(len(lines), 5)
+        self.assertEqual(len(lines), 6)
+        self.assertEqual(m["license_bundle"]["sha256"], hashlib.sha256((self.dir / "LICENSES.txt").read_bytes()).hexdigest())
         output = subprocess.run(["sh", str(self.dir / "uninstall.sh"), "--help"],
                                 text=True, capture_output=True)
         self.assertEqual(output.returncode, 0, output.stderr)

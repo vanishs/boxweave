@@ -9,6 +9,8 @@ import sys
 from contextlib import closing
 from tempfile import TemporaryDirectory
 
+import release_licenses
+
 REQUIRED = {"owned_boxes", "operations", "operation_resource_claims",
             "network_bindings", "network_address_fences", "file_transfers", "file_transfer_ranges"}
 RETIRED = ("network_ipv4_retirement", "network_ipv4_compaction")
@@ -57,6 +59,7 @@ def build(version, source, arch, binary, temp_root):
                     f"-X main.version={version} -X main.commit={source} -buildid=",
                     "-o", str(binary), "./cmd/boxweave"],
                    check=True, env=dict(os.environ, CGO_ENABLED="1"))
+    release_licenses.check_binary(Path.cwd(), binary, arch)
     smoke(binary.resolve(strict=True), version, source, temp_root)
 
 

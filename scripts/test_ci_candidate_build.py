@@ -59,7 +59,8 @@ class CandidateBuildTests(unittest.TestCase):
                 binary = Path(temp) / "candidate"
                 binary.touch()
                 with patch.object(gate.subprocess, "check_output", side_effect=[SOURCE, arch, "1"]), \
-                        patch.object(gate.subprocess, "run") as run, patch.object(gate, "smoke") as smoke:
+                        patch.object(gate.subprocess, "run") as run, patch.object(gate, "smoke") as smoke, \
+                        patch.object(gate.release_licenses, "check_binary") as licenses:
                     gate.build(version, SOURCE, arch, binary, Path(temp))
                     self.assertEqual(run.call_args.args[0], [
                         "go", "build", "-trimpath", "-buildvcs=false", "-ldflags",
@@ -67,6 +68,7 @@ class CandidateBuildTests(unittest.TestCase):
                         "-o", str(binary), "./cmd/boxweave"])
                     self.assertTrue(run.call_args.kwargs["check"])
                     self.assertEqual(run.call_args.kwargs["env"]["CGO_ENABLED"], "1")
+                    licenses.assert_called_once_with(Path.cwd(), binary, arch)
                     smoke.assert_called_once_with(binary, version, SOURCE, Path(temp))
 
     def test_refuses_wrong_source_arch_cgo(self):

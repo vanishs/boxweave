@@ -80,7 +80,9 @@ def render(row, seal, pull_requests):
             "- arm64 lifecycle and public WAN are not inferred from these core checks. Applicable additional product evidence is reviewed separately.",
             f"- Candidate artifact ID: {seal['original']['artifact_id']}; candidate seal SHA-256: `{policy.fingerprint(seal)}`.",
             "","### SHA-256 checksums",""]
-    policy.require(set(assets["files"])==set(candidate.candidate_files(tag)),"incorrect release asset set")
+    candidate.candidate_inventory(tag, assets["files"])
+    if candidate.LICENSE_ASSET in assets["files"]:
+        lines[-2:-2] = [f"- [Distribution licenses and third-party notices]({URL}/releases/download/{tag}/{candidate.LICENSE_ASSET})", ""]
     for name,meta in sorted(assets["files"].items()):
         policy.require(policy.DIGEST.fullmatch(meta["sha256"]),"invalid asset digest")
         lines.append(f"- `{meta['sha256']}`  `{name}`")
