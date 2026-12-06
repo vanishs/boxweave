@@ -31,13 +31,18 @@ def main():
             output.write(f"name={name}\n")
         return
 
-    if mode not in {"verify", "verify-probe"}:
+    if mode not in {"verify", "verify-plan", "verify-probe"}:
         raise ValueError("unknown verification mode")
     name = os.environ["TRIAGE_RECEIPT_NAME"]
     run = read_uploaded(name, int(os.environ["TRIAGE_ARTIFACT_ID"]), run_id, attempt)
-    if mode == "verify":
+    if mode in {"verify", "verify-plan"}:
         if attempt != 1 or not trusted_run(run, run_id):
             raise ValueError("production reservation is not from the trusted assessment run")
+        if mode == "verify-plan":
+            if not name.startswith("ct-plan-v1-") or not name.endswith(f"-{run_id}"):
+                raise ValueError("invalid publication plan witness")
+            print("CT_PLAN=VISIBLE (trusted publication intent)")
+            return
         prior = json.loads(os.environ.get("TRIAGE_PRIOR_RUNS", "[]"))
         if (not isinstance(prior, list) or any(type(value) is not int or value <= 0 for value in prior)
                 or len(set(prior)) != len(prior) or run_id in prior

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'json'
+require_relative 'publication'
 
 # Limit retries, not allowance. Never select a paid fallback or call a billing API.
 # Keep upstream evidence validation and preview semantics unchanged.
@@ -36,7 +37,7 @@ module NativeAutoSingleAttempt
     calls = @boxweave_invocations.to_i
     usage = @usage || []
     input, output = calls.zero? ? [0, 0] : (usage.any? ? usage.transpose.map(&:sum) : [nil, nil])
-    { schema: 2, status: outcome, failure_kind: reason, mode: 'preview', published: false,
+    { schema: 2, status: outcome, failure_kind: reason, mode: (@environment || {}).fetch('TRIAGE_MODE', 'preview'), published: false,
       cli_invocations: calls, model_calls: @model_calls.to_i,
       input_tokens: input, output_tokens: output, billed_credits: nil }
   end
@@ -76,13 +77,30 @@ def run_native_preview(engine_path, environment = ENV)
 
   # Never let upstream fall back to a fresh report without a reserved identity.
   abort 'Prepared report missing; no model started.' unless File.file?(environment.fetch('TRIAGE_PREPARED_PATH'))
+  mode = environment.fetch('TRIAGE_MODE', 'preview')
+  abort 'invalid runtime mode' unless %w[preview apply].include?(mode)
+  if mode == 'apply'
+    abort 'publication not enabled' unless environment['BOXWEAVE_TRIAGE_APPLY_ENABLED'] == 'true' &&
+      %w[issue discussion].include?(environment['TRIAGE_KIND'])
+  end
   require File.expand_path(engine_path)
+  ConversationState.prepend(BoxWeaveConversation)
+  IssueAssessment.prepend(BoxWeaveTargetGuard)
+  IssueAssessment.prepend(BoxWeaveStateWitness)
+  IssueAssessment.prepend(BoxWeaveCapture)
   IssueAssessment.prepend(NativeAutoSingleAttempt)
   assessment = IssueAssessment.new
   assessment.run
   result = assessment.boxweave_metrics
   path = environment.fetch('TRIAGE_OUTCOME_PATH')
   File.write(path, JSON.generate(result) + "\n", perm: 0o600)
+  if mode == 'apply' && result[:status] == 'decision_validated' && File.file?(environment.fetch('TRIAGE_PLAN_PATH'))
+    assessment.boxweave_state_witness
+    receipt = JSON.parse(File.read(environment.fetch('TRIAGE_ATTEMPT_PATH')))
+    File.open(environment.fetch('GITHUB_OUTPUT'), 'a') do |output|
+      output.puts("plan_ready=true\nplan_name=ct-plan-v1-#{receipt.fetch('kind')}-#{receipt.fetch('number')}-#{receipt.fetch('work_sha256')}-#{receipt.fetch('run_id')}")
+    end
+  end
   puts "CT_OUTCOME=#{result[:status]} failure=#{result[:failure_kind] || 'none'} invocations=#{result[:cli_invocations]}"
   exit(assessment.failed? ? 1 : 0)
 end

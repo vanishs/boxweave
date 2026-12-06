@@ -1,0 +1,170 @@
+name: Copilot Triage target runtime
+
+on:
+  workflow_call:
+    inputs:
+      scheduled_number:
+        type: number
+        default: 0
+      mode:
+        type: string
+        required: true
+    secrets:
+      COPILOT_GITHUB_TOKEN:
+        required: false
+
+jobs:
+  target:
+    name: ct-assess-${{ inputs.scheduled_number || github.event.issue.number || github.event.discussion.number || github.event.inputs.number }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: copilot-triage-${{ inputs.scheduled_number || github.event.issue.number || github.event.discussion.number || github.event.inputs.number }}
+      cancel-in-progress: false
+    steps:
+      - name: Checkout trusted BoxWeave policy and evidence
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: subject
+          persist-credentials: false
+      - name: Resolve eligible report before AI setup
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BOXWEAVE_TRIAGE_PAUSED: ${{ vars.BOXWEAVE_TRIAGE_PAUSED }}
+          TRIAGE_SCHEDULED_NUMBER: ${{ inputs.scheduled_number }}
+          TRIAGE_MODE: ${{ inputs.mode }}
+          BOXWEAVE_TRIAGE_APPLY_ENABLED: ${{ vars.BOXWEAVE_TRIAGE_APPLY_ENABLED }}
+          BOXWEAVE_TRIAGE_DISCUSSIONS_ENABLED: ${{ vars.BOXWEAVE_TRIAGE_DISCUSSIONS_ENABLED }}
+        run: python3 subject/.github/triage/gate.py
+      - name: Checkout immutable Copilot Triage runtime
+        if: steps.gate.outputs.eligible == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: crmne/copilot-triage
+          ref: da40025ec5ef48aecd6080893734b526a24e8850
+          path: triage-engine
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        if: steps.gate.outputs.eligible == 'true'
+        with:
+          ruby-version: '4.0'
+      - name: Apply lab-validated prompt compatibility patch
+        if: steps.gate.outputs.eligible == 'true'
+        working-directory: triage-engine
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = da40025ec5ef48aecd6080893734b526a24e8850
+          ruby ../subject/.github/triage/apply_candidate.rb
+          ruby ../subject/.github/triage/apply_identity.rb
+          ruby -c lib/assessment.rb
+          git diff --check
+      - name: Prepare configured labels without AI
+        if: steps.gate.outputs.eligible == 'true' && inputs.mode == 'apply' && steps.gate.outputs.kind == 'issue'
+        working-directory: subject
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIAGE_MODE: ${{ steps.gate.outputs.mode }}
+          TRIAGE_KIND: ${{ steps.gate.outputs.kind }}
+          BOXWEAVE_TRIAGE_APPLY_ENABLED: ${{ vars.BOXWEAVE_TRIAGE_APPLY_ENABLED }}
+        run: ruby .github/triage/bootstrap_labels.rb
+      - name: Prepare report without Copilot credentials
+        id: report
+        if: steps.gate.outputs.eligible == 'true'
+        working-directory: subject
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIAGE_KIND: ${{ steps.gate.outputs.kind }}
+          TRIAGE_NUMBER: ${{ steps.gate.outputs.number }}
+          TRIAGE_DRY_RUN: 'true'
+          TRIAGE_REVIEWS: 'off'
+          TRIAGE_PREPARE_ONLY: 'true'
+          TRIAGE_STATE_DIR: ${{ runner.temp }}/copilot-triage-state
+          TRIAGE_PREPARED_PATH: ${{ runner.temp }}/copilot-triage-prepared.json
+          TRIAGE_MODE: ${{ steps.gate.outputs.mode }}
+          TRIAGE_STATE_RESTORE: 'true'
+          TRIAGE_STATE_WITNESS_PATH: ${{ runner.temp }}/ct-state/state.json
+        run: |
+          mkdir -p "$RUNNER_TEMP/ct-state"
+          ruby .github/triage/prepare_runtime.rb ../triage-engine/lib/assessment.rb
+      - name: Check persistent attempt receipts
+        id: receipt
+        if: steps.report.outputs.eligible == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIAGE_KIND: ${{ steps.gate.outputs.kind }}
+          TRIAGE_NUMBER: ${{ steps.gate.outputs.number }}
+          TRIAGE_PREPARED_PATH: ${{ runner.temp }}/copilot-triage-prepared.json
+          TRIAGE_RECEIPT_DIR: ${{ runner.temp }}/copilot-triage-receipt
+          TRIAGE_MODE: ${{ steps.gate.outputs.mode }}
+          TRIAGE_PURPOSE: ${{ steps.gate.outputs.purpose }}
+          TRIAGE_CONTEXT_ID: ${{ steps.gate.outputs.context_id }}
+          TRIAGE_RECOVER_RUN: ${{ steps.gate.outputs.recover_run }}
+        run: python3 subject/.github/triage/receipts.py
+      - uses: actions/setup-node@v4
+        if: steps.receipt.outputs.ready == 'true'
+        with:
+          node-version: '22'
+      - name: Install validated native Copilot CLI
+        if: steps.receipt.outputs.ready == 'true'
+        run: |
+          npm install --global --no-audit --no-fund @github/copilot@1.0.115
+          copilot --version
+      - name: Persist attempt reservation before inference
+        id: reservation
+        if: steps.receipt.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.receipt.outputs.name }}
+          path: ${{ runner.temp }}/copilot-triage-receipt/attempt.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: Confirm reservation is visible before spending credits
+        id: visible
+        if: steps.reservation.outcome == 'success' && steps.receipt.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIAGE_RECEIPT_NAME: ${{ steps.receipt.outputs.name }}
+          TRIAGE_ARTIFACT_ID: ${{ steps.reservation.outputs.artifact-id }}
+          TRIAGE_PRIOR_RUNS: ${{ steps.receipt.outputs.prior_runs }}
+        run: python3 subject/.github/triage/check_upload.py verify
+      - name: Preview decision without publishing
+        id: preview
+        if: steps.visible.outcome == 'success' && steps.receipt.outputs.ready == 'true'
+        working-directory: subject
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+          TRIAGE_KIND: ${{ steps.gate.outputs.kind }}
+          TRIAGE_NUMBER: ${{ steps.gate.outputs.number }}
+          TRIAGE_ENGINE: copilot
+          TRIAGE_MODEL: auto
+          TRIAGE_REASONING_EFFORT: default
+          TRIAGE_FALLBACK_API_KEY: ''
+          TRIAGE_API_KEY: ''
+          TRIAGE_DRY_RUN: 'true'
+          TRIAGE_REVIEWS: 'off'
+          TRIAGE_STATE_DIR: ${{ runner.temp }}/copilot-triage-state
+          TRIAGE_PREPARED_PATH: ${{ runner.temp }}/copilot-triage-prepared.json
+          TRIAGE_OUTCOME_PATH: ${{ runner.temp }}/copilot-triage-receipt/outcome.json
+          TRIAGE_MODE: ${{ steps.gate.outputs.mode }}
+          BOXWEAVE_TRIAGE_APPLY_ENABLED: ${{ vars.BOXWEAVE_TRIAGE_APPLY_ENABLED }}
+          TRIAGE_CAPTURE_PLAN: 'true'
+          TRIAGE_ATTEMPT_PATH: ${{ runner.temp }}/copilot-triage-receipt/attempt.json
+          TRIAGE_PLAN_PATH: ${{ runner.temp }}/ct-local-plan.json
+          TRIAGE_PLAN_WITNESS_PATH: ${{ runner.temp }}/ct-plan/plan.json
+          TRIAGE_STATE_WITNESS_PATH: ${{ runner.temp }}/ct-state/state.json
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ct-plan" "$RUNNER_TEMP/ct-state"
+          test -n "$COPILOT_GITHUB_TOKEN" || { echo "Missing COPILOT_GITHUB_TOKEN"; exit 1; }
+          ruby .github/triage/run_preview.rb ../triage-engine/lib/assessment.rb
+      - name: Persist sanitized outcome witness
+        if: always() && !cancelled() && steps.visible.outcome == 'success' && (steps.preview.outcome == 'success' || steps.preview.outcome == 'failure')
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.receipt.outputs.name }}-outcome-${{ github.run_id }}
+          path: ${{ runner.temp }}/copilot-triage-receipt/outcome.json
+          retention-days: 90
+          if-no-files-found: error

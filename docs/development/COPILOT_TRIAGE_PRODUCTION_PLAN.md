@@ -1,6 +1,6 @@
 # Copilot Triage production stewardship integration
 
-Status: P0 final foundation implementation submitted for acceptance; P1–P5 pending.
+Status: P0 development checkpoint passed; P1 shared publication candidate under validation; P2–P5 pending.
 Source baseline: `84fa632b91f1fda6ae35f03de5ed816d3f4bce21` (v1 after #238).
 Review baseline: `42f118673a5e4b4a43ef5c6adb5939f7477919c8` (four P0 implementation changes).
 Runtime: pinned [Copilot Triage v0.20.1](https://github.com/crmne/copilot-triage/tree/da40025ec5ef48aecd6080893734b526a24e8850), native Auto CLI 1.0.115; retain the two accepted prompt fixes.
@@ -294,6 +294,60 @@ hosted artifact transport, and applicable Quality Gate. Live external
 Issue/fork PR, actual trusted production receipt, actual provider exhaustion,
 and owner billing settings are explicit production gaps, not reasons to
 spend real credits or to invent a contributor. No production readiness claim.
+
+## P1 shared publication candidate
+
+P0 development checkpoint: exact-head [47632525079](https://github.com/vanishs/boxweave/actions/runs/47632525079)
+Quality Gate and [47632525116](https://github.com/vanishs/boxweave/actions/runs/47632525116)
+CT gate both passed (38 Python, 11 process and 7 pinned runtime cases,
+hosted receipt transport). Production-only gaps remain as recorded.
+
+P1.1 uses one reusable target runtime with separate read-only preview,
+Issue-write and Discussion-write caller permissions. Publication requires
+the explicit repository variable BOXWEAVE_TRIAGE_APPLY_ENABLED=true;
+Discussion additionally needs BOXWEAVE_TRIAGE_DISCUSSIONS_ENABLED=true and
+the actual repository feature. No settings changed. PRs and manual
+dispatch remain preview. The upstream model phase is still dry-run, uses
+the pinned engine validation and evidence checks, and collects only its
+approved publication operations. Its child CLI receives no GitHub token;
+the upstream read-only tool server uses the job's scoped GitHub token.
+The separate deterministic publication step has no Copilot credential.
+It verifies the visible immutable intent and original local plan, current
+report and evidence before each effect. Public plan/outcome artifacts store
+only metadata, hashes and public target/label identifiers. Raw plan, reply
+text and evidence stay on the runner. The model cannot supply arbitrary
+mutation operations. No label creation in model validation; configured
+labels are set up deterministically before assessment in Issue apply.
+
+P1.2 restores bounded minimal upstream conversation state from a
+provenanced, completed state-upload step; no raw replies, tokens or
+untrusted archive extraction. Genuine CT replies are recognized only from
+GitHub Actions bot identity and the effect marker, and live history is
+used for duplicate suppression. Silent/muted decisions have a state witness.
+Owner-authored reports and automatic owner activity remain excluded;
+maintainer unmute is recognized in live history at the next eligible event.
+This is not permanent state beyond retention. Partial effects are verified
+against live target state; a lost API response is accepted only if the
+exact effect and unchanged other report fields can be read back. Missing
+or ambiguous effects stop for maintainer review, never blind resend or
+automatic re-inference. Cross-run replay of an unpublished raw reply is
+intentionally unavailable: the private runner-local plan is not persisted
+as public text. A read-only cross-run reconciliation helper and further
+fault fixtures are still needed before P1 sign-off.
+
+P1.3 enables selective reporter follow-ups, label and response policy,
+older duplicate / stable fixed / reporter-resolved closure only with
+a verified explanation, complete history and no human/reopen override.
+Out-of-scope closure, PR closure and Discussion moves/closure are excluded.
+P1.5 uses the same reply-only adapter for Discussions if separately enabled;
+the repository currently has Discussions disabled. No production write
+activation has occurred.
+
+P1.4 credential-free tests exercise the exact pinned publisher operation
+collection, simulated partial/ambiguous mutations, stale evidence,
+recovery and state schema/producer rules. Hosted acceptance and real
+external/lab write positive paths remain pending. No new live model use
+or fake contributor is needed for these deterministic tests. Keep draft.
 
 ## Historical evidence (chronological, not current instructions)
 

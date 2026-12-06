@@ -48,7 +48,7 @@ def trusted_run(run, run_id):
 
 def artifact_listing(name, fetch=api):
     # Exact name is generated exclusively from validated kind/number/digest.
-    if not re.fullmatch(r"ct-attempt-v2-(issue|pull_request|discussion)-[1-9][0-9]*-[0-9a-f]{64}", name):
+    if not re.fullmatch(r"ct-(?:attempt-v2-(?:issue|pull_request|discussion)-[1-9][0-9]*-[0-9a-f]{64}|plan-v1-(?:issue|discussion)-[1-9][0-9]*-[0-9a-f]{64}-[1-9][0-9]*|conversation-v1-(?:issue|pull_request|discussion)-[1-9][0-9]*-[0-9a-f]{64})", name):
         raise ValueError("invalid artifact name")
     result = fetch(f"repos/{REPOSITORY}/actions/artifacts?name={name}&per_page={MAX_ARTIFACTS}")
     artifacts = result["artifacts"]
@@ -130,7 +130,7 @@ def original_status(run_id, number, fetch=api):
     jobs = result.get("jobs")
     if not isinstance(jobs, list) or result.get("total_count") != len(jobs):
         raise ValueError("incomplete original job inventory")
-    matching = [job for job in jobs if job.get("name") == f"ct-assess-{number}"]
+    matching = [job for job in jobs if job.get("name", "").split(" / ")[-1] == f"ct-assess-{number}"]
     if len(matching) != 1:
         return "unknown"
     job = matching[0]
@@ -185,7 +185,7 @@ def main():
         snapshot = json.loads(pathlib.Path(os.environ["TRIAGE_PREPARED_PATH"]).read_text(encoding="utf-8"))
         directory = pathlib.Path(os.environ["TRIAGE_RECEIPT_DIR"])
         name, previous = reserve(os.environ["TRIAGE_KIND"], number, snapshot, run_id,
-                                 directory, mode="preview",
+                                 directory, mode=os.environ.get("TRIAGE_MODE", "preview"),
                                  purpose=os.environ.get("TRIAGE_PURPOSE", "ordinary"),
                                  context_id=int(os.environ.get("TRIAGE_CONTEXT_ID", "0")),
                                  recover_run=int(os.environ.get("TRIAGE_RECOVER_RUN", "0")))
