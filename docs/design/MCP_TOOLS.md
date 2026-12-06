@@ -13,7 +13,7 @@ The table below is the source-level public catalog, checked by the discovery tes
 | `box_create` | Mutation | Create owned Ubuntu-LTS-default agentless Linux Box from the supported image selector, owned image_id or sealed portable archive artifact_id (at most one). Typed resource tuning and description; start=true and boot.autostart=true by default; internet=true for ordinary image creation and false for artifact import; explicit false preserved. Readiness is a separate observation. |
 | `volume_list` | Read | List or inspect exact independent custom filesystem volumes, attachments, native usage and observed managed volume snapshot metadata; optional Box attachment filter. |
 | `volume_apply` | Mutation | Create, copy, grow, update description, attach (optionally read-only), detach or delete owned volumes; create, update metadata, restore or delete managed snapshots on detached volumes. |
-| `image_list` | Read | Scoped local catalog or owned private images, bounded pages and observed availability. |
+| `image_list` | Read | Scoped operator local aliases or owned private images, bounded pages and observed availability. Empty catalog does not imply empty native cache; no remote download. |
 | `image_apply` | Mutation | Publish an exact stopped Box or owned snapshot privately, promote a pinned local catalog image, export to a sealed Artifact, import an eligible sealed portable archive, delete an owned image, or set/clear a controller-local alias. |
 | `box_clone` | Mutation | Copy stopped source or owned snapshot root data via private image into an independently owned Box with fresh network identity. |
 | `box_snapshot_apply` | Mutation | Create/delete owned root snapshots or update their expiry; disk-only restore retains current Box UUID and policy. |

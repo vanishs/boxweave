@@ -320,18 +320,18 @@ func resolvePinnedImage(c incus.InstanceServer, project string, choice PinnedIma
 	if choice.Owned != nil {
 		return resolveOwnedImage(c, project, *choice.Owned)
 	}
-	source, found, err := localImageSource(c, choice.CatalogAlias)
+	return resolvePinnedCatalogImage(c, choice)
+}
+
+func resolvePinnedCatalogImage(c localImageReader, choice PinnedImageChoice) (*api.Image, error) {
+	if !choice.valid() || choice.Owned != nil {
+		return nil, ErrNativeUnsupported
+	}
+	image, found, err := readLocalCatalogImage(c, choice.CatalogAlias)
 	if err != nil {
 		return nil, err
 	}
-	if !found || source.Fingerprint != choice.Fingerprint {
-		return nil, ErrNotOwned
-	}
-	image, _, err := c.GetImage(choice.Fingerprint)
-	if err != nil {
-		return nil, err
-	}
-	if image == nil || image.Type != "container" || image.Fingerprint != choice.Fingerprint {
+	if !found || image.Fingerprint != choice.Fingerprint {
 		return nil, ErrNotOwned
 	}
 	return image, nil
@@ -552,18 +552,46 @@ func (r Reader) ListLocalImageCatalog(ctx context.Context, after string, limit i
 	if err != nil {
 		return nil, "", err
 	}
-	byFingerprint := make(map[string]api.Image, len(images))
-	for _, image := range images {
-		if image.Type == "container" && imageFingerprintPattern.MatchString(image.Fingerprint) && image.Properties[imagePublicationKey] == "" {
-			byFingerprint[image.Fingerprint] = image
-		}
+	return catalogEntries(ctx, aliases, images, after, limit)
+}
+
+// Build a page of the existing scoped alias view. No cache-only inventory,
+// native mutations, or remote lookup. Native observations are live, not a
+// cross-call snapshot. Conflicting identities are withheld, not guessed.
+func catalogEntries(ctx context.Context, aliases []api.ImageAliasesEntry, images []api.Image, after string, limit int) ([]ImageCatalogEntry, string, error) {
+	if limit < 1 || limit > 50 || (after != "" && !validImageAlias(after)) {
+		return nil, "", ErrNativeUnsupported
 	}
+	byFingerprint := make(map[string]api.Image, len(images))
+	ambiguous := map[string]bool{}
+	for _, image := range images {
+		if err := ctx.Err(); err != nil {
+			return nil, "", err
+		}
+		if !imageFingerprintPattern.MatchString(image.Fingerprint) {
+			continue
+		}
+		if _, exists := byFingerprint[image.Fingerprint]; exists {
+			ambiguous[image.Fingerprint] = true
+		}
+		byFingerprint[image.Fingerprint] = image
+	}
+	aliases = slices.DeleteFunc(slices.Clone(aliases), func(a api.ImageAliasesEntry) bool {
+		return !catalogAliasEligible(&a)
+	})
 	slices.SortFunc(aliases, func(a, b api.ImageAliasesEntry) int { return strings.Compare(a.Name, b.Name) })
 	out := make([]ImageCatalogEntry, 0, limit)
 	next := ""
-	for _, alias := range aliases {
+	for i, alias := range aliases {
+		if err := ctx.Err(); err != nil {
+			return nil, "", err
+		}
+		// A name duplicated in the native response is not an exact alias witness.
+		if (i > 0 && aliases[i-1].Name == alias.Name) || (i+1 < len(aliases) && aliases[i+1].Name == alias.Name) {
+			continue
+		}
 		image, ok := byFingerprint[alias.Target]
-		if !ok || !validImageAlias(alias.Name) || alias.Name <= after {
+		if !ok || ambiguous[alias.Target] || !catalogAliasEligible(&alias) || !catalogImageEligible(&image, alias.Target) || alias.Name <= after {
 			continue
 		}
 		if len(out) == limit {
@@ -571,6 +599,9 @@ func (r Reader) ListLocalImageCatalog(ctx context.Context, after string, limit i
 			break
 		}
 		out = append(out, ImageCatalogEntry{ImageMetadata: imageMetadata(&image), Alias: alias.Name, Fingerprint: image.Fingerprint, Size: image.Size, Architecture: image.Architecture})
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, "", err
 	}
 	return out, next, nil
 }

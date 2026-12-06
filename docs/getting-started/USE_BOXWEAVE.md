@@ -24,6 +24,20 @@ For subsequent work, tell the agent to reuse that exact workspace rather than cr
 
 If this is your first deployment, use a small disposable workspace before attaching valuable data or exposing services. See [installation verification](MANUAL_INSTALL.md#4-verify-installation) and [connection verification](CONNECT_MCP.md#verify-the-connection).
 
+### Choose an image
+
+An empty `image_list(mode=catalog)` is normal on an otherwise ready controller. It lists operator-provided local aliases, not the remote image server or every cached image. The empty result may omit the catalog field. It does not download images, adopt cache entries or assign ownership. Check `host_status.native.default_image_local_ready` and readiness separately: false means the default source is selected on demand, not that the native cache is empty or Box creation must fail.
+
+| Intent | Selection |
+| --- | --- |
+| Recommended Linux workspace | Omit image and image_id on Box Create. Existing local aliases boxweave-default then boxweave-ubuntu-24.04 take precedence; otherwise Incus may reuse or obtain the trusted images:ubuntu/24.04 source. |
+| Explicit local operator choice | Use image=local:<alias> or the bare catalog alias from image_list. A missing explicit alias is refused, not silently replaced by a remote source. |
+| Explicit trusted remote choice | Use image=images:ubuntu/24.04 or another supported container alias on the fixed trusted catalog. An admitted Create may need host-side download access; the guest internet flag is a separate network policy. |
+| Reuse a prepared private image | Use image_list(mode=owned), then the verified image_id. Controller-local owned aliases are for detail lookup, not native catalog aliases. |
+| Preserve an operator catalog source independently | Read its exact alias and full fingerprint, then image_apply(action=promote, catalog_alias, source_fingerprint, idempotency_key); verify the original and use its owned image_id. Expired or changed pins are refused; no adoption of the cached source. |
+
+If you need an explicit local catalog alias, ask the authorized Incus operator to inspect the **exact controller Project**, confirm its intended container fingerprint and configure the alias using the native operator interface. This is not a BoxWeave MCP mutation. Do not ask an ordinary Agent to enumerate foreign caches, modify shared aliases or grant itself broader native access. A failed or stale alias should be reviewed before retrying with a new selection; retain original receipts. See [image contracts](../design/MCP_TOOL_CONTRACTS.md).
+
 ## Work with Boxes
 
 | Goal | Useful tools |

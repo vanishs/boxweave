@@ -230,7 +230,7 @@ func (r Reader) readConfined(ctx context.Context) (Status, incus.InstanceServer)
 	s.ImageReady = source.Server == ""
 	if !s.ImageReady {
 		s.Warnings = append(s.Warnings,
-			"DEFAULT_IMAGE_ON_DEMAND: Incus will obtain the recommended Ubuntu image on first Box Create unless a local default alias is configured.")
+			"DEFAULT_IMAGE_ON_DEMAND: no operator default alias selected; an admitted Box Create may reuse the Incus cache or obtain the recommended Ubuntu image on demand. Catalog listing does not download images.")
 	}
 	s.Ready = true
 	return s, scoped

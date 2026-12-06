@@ -7,6 +7,8 @@ import (
 	"math"
 	"os"
 	"syscall"
+
+	"github.com/lxc/incus/v7/shared/api"
 	"time"
 )
 
@@ -85,6 +87,10 @@ func (w *promotionStage) Seek(off int64, whence int) (int64, error) {
 }
 func (w *promotionStage) Read([]byte) (int, error) { return 0, ErrNativeUnsupported }
 
+func catalogPromotionExpiryOK(image *api.Image, now time.Time) bool {
+	return image != nil && (image.ExpiresAt.IsZero() || image.ExpiresAt.Unix() <= 0 || image.ExpiresAt.After(now))
+}
+
 func ValidCatalogPromotion(alias, fp string) bool {
 	return validImageAlias(alias) && imageFingerprintPattern.MatchString(fp)
 }
@@ -110,7 +116,7 @@ func (r Reader) PromoteLocalImage(ctx context.Context, alias, fingerprint, publi
 	if err != nil {
 		return "", err
 	}
-	if !source.ExpiresAt.IsZero() && source.ExpiresAt.Unix() > 0 && !source.ExpiresAt.After(time.Now()) {
+	if !catalogPromotionExpiryOK(source, time.Now()) {
 		return "", ErrNativeUnsupported
 	}
 	parts, err := downloadImageParts(ctx, c, fingerprint)
@@ -122,7 +128,7 @@ func (r Reader) PromoteLocalImage(ctx context.Context, alias, fingerprint, publi
 	if err != nil {
 		return "", err
 	}
-	if !source.ExpiresAt.IsZero() && source.ExpiresAt.Unix() > 0 && !source.ExpiresAt.After(time.Now()) {
+	if !catalogPromotionExpiryOK(source, time.Now()) {
 		return "", ErrNativeUnsupported
 	}
 	if parts.rootSize == 0 {
