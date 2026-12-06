@@ -1,6 +1,6 @@
 # BDH skill-native architecture: adaptive implementation plan
 
-Status: P8 implementation and repository-local validation complete (R10); P9 next. Hosted integration and independent client trials remain pending.
+Status: P9 implementation and repository-local audit complete (R11); P10 next. Hosted integration and independent client trials remain pending.
 This is the plan for this explicitly requested BDH modernization PR, not a new repository-wide mandatory workflow. Follow current AGENTS.md and product contracts. P0 must verify the baseline and revise this document before dependent implementation.
 
 ## Owner direction and invariants
@@ -259,3 +259,14 @@ Next: P8. P7 complete for implementation and repository-local/selected-report ev
 | P11 | Recheck exact final source, preservation, relevant tests and complete applicable CI/native evidence. Correct remaining failures, distinguish pending and historical observations. Report merge readiness without bypassing gates or implying publication. |
 
 Next: P9. P8 locally complete; no automatic optimization or change to owner invariants. Reopen affected phases when material new evidence warrants it.
+
+### R11 — P9 phase boundary and isolation corrections
+
+[P9 retention evidence](BDH_P9_RETENTION.md): 340/340 original blobs and destination paths verified; complete v1 tree comparison confirms exactly 12 modified originals, all preserved with exact mode/blob, no deleted v1 path, plus four matched intermediate implementation snapshots. Actual ordinary helper imports exclude retired learning/evolution/work and signal; shared JSON/checkpoint validation remains, explicit legacy Eval intentionally exercises old code. Canonical headers only in normal context. Corrected current docs index/template navigation, isolated old transfer instructions behind exact original references, moved two unproven helper candidates to Explicit, classified all five original skills and archives as historical for default doc audit. Final implementation c99a2a6d3e148696cbb0670218c5b8b1a65ec4d6: 212 regression tests, 24 Eval, six doc-audit tests, focused 21-document and full 102-document audits with zero findings, format/whitespace passed. Explicit legacy audit retains expected REVIEW_REQUIRED; no historical promotion. Critical guidance, product, CI policy and original retired code unchanged.
+
+| Phase | R11 adjustment |
+| --- | --- |
+| P10 | Use a separate held-out query set and matched independent Agent/client trials where actually available; check canonical/native discovery and owner intent separately from helper navigation. Include ordinary tasks, current native/CI/continuation routes and explicit legacy access where useful. Compare accepted outcomes with equal scope and count setup/downstream reads. No client or utility claims from local regressions; record unavailable environments and preserve adverse cases. Reopen P6/P8/P9 for material observed regressions. |
+| P11 | Revalidate exact final source and all affected corrections, preserved complete v1 tree/modes, current docs and required hosted/native evidence. Do not equate historical audit REVIEW_REQUIRED with a new gate or rewrite its evidence. Distinguish superseded and current checks; merge only on actual applicable proof and owner scope. |
+
+Next: P10. P9 completed for local retention, isolation and compatibility scope; independent native discovery remains unproved. Owner invariants unchanged.
