@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "source_sha": "e17381e4b21fde0116210bcb7b6bd02aa575de82",
-  "scope": "P0 initial path/hash census; semantic classification, caller audit, knowledge extraction and retention mapping are not yet complete. Includes explicit historical name matches and current integration references, not a claim that all indirect records are enumerated.",
+  "scope": "P0 R2 path/hash census: initial selectors plus exact tracked local link targets from BDH source records, historical filename scan, and additional current CI plan caller. Review boundary is explicit; this is not a claim of exhaustive semantic/transitive relevance. P2 must extend the map when further evidence appears.",
   "tree_truncated": false,
   "assets": [
     {
@@ -250,37 +250,9 @@
       "disposition": "REVIEW_REQUIRED"
     },
     {
-      "path": "Makefile",
-      "blob": "2449a1110595ba5f673ddff4924d8acd91bbd86b",
-      "bytes": 3178,
-      "group": "integration-reference",
-      "disposition": "REVIEW_REQUIRED"
-    },
-    {
       "path": "dev/BOOTSTRAP.md",
       "blob": "4b9f331d09e5805b9f601b971ee8988bdc7cfb1a",
       "bytes": 459,
-      "group": "other-dev",
-      "disposition": "REVIEW_REQUIRED"
-    },
-    {
-      "path": "dev/INDEX.md",
-      "blob": "9e9153460131afd7de9f38e8bbaa1ee785f128b7",
-      "bytes": 9056,
-      "group": "other-dev",
-      "disposition": "REVIEW_REQUIRED"
-    },
-    {
-      "path": "dev/LEARNING_INBOX.md",
-      "blob": "e25269da2914aac40b17ff5b7c181cb561567550",
-      "bytes": 28300,
-      "group": "other-dev",
-      "disposition": "REVIEW_REQUIRED"
-    },
-    {
-      "path": "dev/README.md",
-      "blob": "637754547ec6a9b8fbaa4fc4c12d88b1fb2f8674",
-      "bytes": 17727,
       "group": "other-dev",
       "disposition": "REVIEW_REQUIRED"
     },
@@ -306,16 +278,16 @@
       "disposition": "REVIEW_REQUIRED"
     },
     {
-      "path": "dev/evals/README.md",
-      "blob": "a53d92fd9d4f4fda8f750d5c4e211659adb1b260",
-      "bytes": 2154,
+      "path": "dev/evals/cases.json",
+      "blob": "05333441849246d821619b3d57d754c82b4ceeef",
+      "bytes": 15645,
       "group": "other-dev",
       "disposition": "REVIEW_REQUIRED"
     },
     {
-      "path": "dev/evals/cases.json",
-      "blob": "05333441849246d821619b3d57d754c82b4ceeef",
-      "bytes": 15645,
+      "path": "dev/evals/README.md",
+      "blob": "a53d92fd9d4f4fda8f750d5c4e211659adb1b260",
+      "bytes": 2154,
       "group": "other-dev",
       "disposition": "REVIEW_REQUIRED"
     },
@@ -485,6 +457,20 @@
       "blob": "503548a85d4b7d19a0ef12deab019440dded4450",
       "bytes": 15018,
       "group": "harness",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/INDEX.md",
+      "blob": "9e9153460131afd7de9f38e8bbaa1ee785f128b7",
+      "bytes": 9056,
+      "group": "other-dev",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/LEARNING_INBOX.md",
+      "blob": "e25269da2914aac40b17ff5b7c181cb561567550",
+      "bytes": 28300,
+      "group": "other-dev",
       "disposition": "REVIEW_REQUIRED"
     },
     {
@@ -894,6 +880,13 @@
       "disposition": "REVIEW_REQUIRED"
     },
     {
+      "path": "dev/README.md",
+      "blob": "637754547ec6a9b8fbaa4fc4c12d88b1fb2f8674",
+      "bytes": 17727,
+      "group": "other-dev",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
       "path": "dev/skills/box-development/SKILL.md",
       "blob": "6354b67932bfd13754abbd4e142fc2eac58a29d3",
       "bytes": 1813,
@@ -957,9 +950,58 @@
       "disposition": "REVIEW_REQUIRED"
     },
     {
-      "path": "docs/INDEX.md",
-      "blob": "668fca650ed963bda7fc504c5fbe1de79a0ed0f4",
-      "bytes": 6817,
+      "path": "docs/decisions/P0_OPERATIONAL_POLICIES.md",
+      "blob": "9668aaeb3ce05a065369771c6dfefe6f99cc26e6",
+      "bytes": 5538,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/decisions/PRODUCT_BOUNDARY.md",
+      "blob": "fdca35fa5175928a71ddbd601c97423fe5cb3a76",
+      "bytes": 2380,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/design/AGENT_OPERATION_CONTINUITY.md",
+      "blob": "f786887d1fb49718abf8069ae27f5d4dd4f56cd6",
+      "bytes": 11494,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/design/MCP_TOOL_CONTRACTS.md",
+      "blob": "e7ab1d9c321cfd0b9f0240b6f84895acb0cdcd78",
+      "bytes": 64088,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/design/MCP_TOOLS.md",
+      "blob": "63d5a82a0ac30376ceb2b266109fad53b618431e",
+      "bytes": 27340,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/design/NESTING.md",
+      "blob": "344626b7b1bd834c8a542ddc78514a845cedadad",
+      "bytes": 5231,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/design/NETWORK.md",
+      "blob": "c6ca5cf08debd9b13b3d74d1580fd489944225b9",
+      "bytes": 4898,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/design/OPERATIONS.md",
+      "blob": "3f36af5af98966bbc2da071c42881bed5b77970b",
+      "bytes": 25506,
       "group": "integration-reference",
       "disposition": "REVIEW_REQUIRED"
     },
@@ -1223,6 +1265,13 @@
       "disposition": "REVIEW_REQUIRED"
     },
     {
+      "path": "docs/development/CI_RELEASE_EFFICIENCY_RELIABILITY_PLAN.md",
+      "blob": "34f203c409a3eb5df23640feac9d2a6af463b4ee",
+      "bytes": 165907,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
       "path": "docs/development/README.md",
       "blob": "6b3c21634f2cf88c7600a20761233daa7adb2113",
       "bytes": 7380,
@@ -1233,6 +1282,27 @@
       "path": "docs/development/TASK_CHECKPOINT_CONTRACT.md",
       "blob": "2d47b9eb964f9bedd9b49be882f6dfda3b1f1815",
       "bytes": 7405,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/getting-started/CONNECT_MCP.md",
+      "blob": "4627cdf99748d33ab5d988a872956d4d0acdb1fb",
+      "bytes": 16596,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/getting-started/MANUAL_INSTALL.md",
+      "blob": "2497c1f31ca379d65a9297ac7e1d4582de29e213",
+      "bytes": 30777,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/getting-started/USE_BOXWEAVE.md",
+      "blob": "b1f394cc2bcc972bdc1cc91972066a2dbc22ca8d",
+      "bytes": 17219,
       "group": "integration-reference",
       "disposition": "REVIEW_REQUIRED"
     },
@@ -1419,6 +1489,27 @@
       "disposition": "REVIEW_REQUIRED"
     },
     {
+      "path": "docs/history/development/BDH_V07_V2_PROGRESS.md",
+      "blob": "abb94a9e9b97662e5bb13b76d08e8ea41e29f700",
+      "bytes": 5179,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_V2_WORK_HISTORY/00000001.json",
+      "blob": "eca03e7d813f9d4d220d7603da46be45c40a6922",
+      "bytes": 833,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_V2_WORK_HISTORY/00000002.json",
+      "blob": "0c001f76ca2bcd0ff04b2a94a933a5d964a17451",
+      "bytes": 4836,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
       "path": "docs/history/development/BDH_V07_V2C_PROGRESS.md",
       "blob": "bca018bf119f5228355f38adfa1c0d92e97f8483",
       "bytes": 3138,
@@ -1440,23 +1531,23 @@
       "disposition": "REVIEW_REQUIRED"
     },
     {
-      "path": "docs/history/development/BDH_V07_V2_PROGRESS.md",
-      "blob": "abb94a9e9b97662e5bb13b76d08e8ea41e29f700",
-      "bytes": 5179,
+      "path": "docs/history/development/BDH_V07_V3_PROGRESS.md",
+      "blob": "eeb99b3f8ca5d511f614d6ff65702a00c3a16649",
+      "bytes": 6656,
       "group": "historical-doc",
       "disposition": "REVIEW_REQUIRED"
     },
     {
-      "path": "docs/history/development/BDH_V07_V2_WORK_HISTORY/00000001.json",
-      "blob": "eca03e7d813f9d4d220d7603da46be45c40a6922",
-      "bytes": 833,
+      "path": "docs/history/development/BDH_V07_V3_WORK_HISTORY/00000001.json",
+      "blob": "7321becfbea5fad9a631691c00772e4b6002a862",
+      "bytes": 842,
       "group": "historical-doc",
       "disposition": "REVIEW_REQUIRED"
     },
     {
-      "path": "docs/history/development/BDH_V07_V2_WORK_HISTORY/00000002.json",
-      "blob": "0c001f76ca2bcd0ff04b2a94a933a5d964a17451",
-      "bytes": 4836,
+      "path": "docs/history/development/BDH_V07_V3_WORK_HISTORY/00000002.json",
+      "blob": "0844fcfa298dc950119eaa654b98ae4d6acf79fd",
+      "bytes": 6188,
       "group": "historical-doc",
       "disposition": "REVIEW_REQUIRED"
     },
@@ -1517,27 +1608,6 @@
       "disposition": "REVIEW_REQUIRED"
     },
     {
-      "path": "docs/history/development/BDH_V07_V3_PROGRESS.md",
-      "blob": "eeb99b3f8ca5d511f614d6ff65702a00c3a16649",
-      "bytes": 6656,
-      "group": "historical-doc",
-      "disposition": "REVIEW_REQUIRED"
-    },
-    {
-      "path": "docs/history/development/BDH_V07_V3_WORK_HISTORY/00000001.json",
-      "blob": "7321becfbea5fad9a631691c00772e4b6002a862",
-      "bytes": 842,
-      "group": "historical-doc",
-      "disposition": "REVIEW_REQUIRED"
-    },
-    {
-      "path": "docs/history/development/BDH_V07_V3_WORK_HISTORY/00000002.json",
-      "blob": "0844fcfa298dc950119eaa654b98ae4d6acf79fd",
-      "bytes": 6188,
-      "group": "historical-doc",
-      "disposition": "REVIEW_REQUIRED"
-    },
-    {
       "path": "docs/history/development/BDH_V07_V4C_IMPLEMENTATION.md",
       "blob": "fcd816b4cc96b8a8df6fb2fe52f0aed1a735508e",
       "bytes": 10603,
@@ -1594,10 +1664,374 @@
       "disposition": "REVIEW_REQUIRED"
     },
     {
+      "path": "docs/history/development/BOX_RECONCILIATION_20261127/bdh-d37-local-commit-deltas.json",
+      "blob": "5359fd23dcc2780a8bc506ede6563dafb32a3c1d",
+      "bytes": 28422,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BOX_RECONCILIATION_20261127/p1-r2-checkpoint-local-commit-deltas.json",
+      "blob": "d10d1397502fca9a60fb9d97e6b835f48ef86346",
+      "bytes": 150036,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BOX_RECONCILIATION_20261127/README.md",
+      "blob": "dbe0710fe2a7096f3037ea8141963b5664eaea83",
+      "bytes": 3661,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BWDEV_DESIGN.md",
+      "blob": "bcf6050dc4e0ebd391f7a93f13cef04af240d9ac",
+      "bytes": 19841,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
       "path": "docs/history/development/CONSOLIDATION_ACCEPTANCE.md",
       "blob": "4e8442f533c19f2b28c1b64c818a98af75561abb",
       "bytes": 48543,
       "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P0_CLOSE_WORK_HISTORY/00000001.json",
+      "blob": "9d311ef32e9f824d7e3215e59b5ae1b8983e3202",
+      "bytes": 908,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P0_CLOSE_WORK_HISTORY/00000002.json",
+      "blob": "2389d5f4202e336958b0eeda4428584951b3021c",
+      "bytes": 4946,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P0_GO_WITNESSES.md",
+      "blob": "03c146027cf06e3d4fcac8868e5310c8ab603a67",
+      "bytes": 64251,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P0_SCRIPT_WITNESSES.md",
+      "blob": "5d3c581ac03994d9545310c23492beac595c874a",
+      "bytes": 44674,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P0_WITNESSES.md",
+      "blob": "2f8ee96bc23d62bc9636f53184e00c372f2870dc",
+      "bytes": 63305,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P0F_REHEARSAL.md",
+      "blob": "f3ce87b08ea0b3a7db3a0075b37b05d3c1399e78",
+      "bytes": 11282,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D14_CHECKPOINT.md",
+      "blob": "9029c1d8fe1a39bfb6818a6e113f813ac4c87e4a",
+      "bytes": 2762,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D15_CHECKPOINT.md",
+      "blob": "7fcbd0daa521ec8ccddeee856477d701d765fff3",
+      "bytes": 2365,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D15B_CHECKPOINT.md",
+      "blob": "4e5bec8ab1b4b4f960cdec0a9e5394e27be08433",
+      "bytes": 2080,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D16_CHECKPOINT.md",
+      "blob": "0cfaf5dc03c340679e7cc3e0a3291c327f0f4bb4",
+      "bytes": 1771,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D17_CHECKPOINT.md",
+      "blob": "648d6ced6f3c9997fbb7f2c8e73893bfbdd0d873",
+      "bytes": 1971,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D18_CHECKPOINT.md",
+      "blob": "81929d4a36e759a69730de46a72f78b16ded0666",
+      "bytes": 2073,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D19_CHECKPOINT.md",
+      "blob": "6b47ea8c8abfaefd53a21a97e15eb9ce7e1ac54a",
+      "bytes": 1030,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D20_CHECKPOINT.md",
+      "blob": "6bb29ddaa5092fcf055580098eef6dec7aad559b",
+      "bytes": 1030,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D21_CHECKPOINT.md",
+      "blob": "b98285cef012a711bef3c10344fa69476b120332",
+      "bytes": 1209,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D22_CHECKPOINT.md",
+      "blob": "c8092b139e8b9f149cd4f5a66f5d19f3b86d16e8",
+      "bytes": 1597,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D23_CHECKPOINT.md",
+      "blob": "a02d7d4adc866db5bbdb5108fff6e6ef839abf71",
+      "bytes": 1329,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D24_CHECKPOINT.md",
+      "blob": "3200e0ed49e5c1fc731d77b8bb54f19f46afd432",
+      "bytes": 1353,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D25_D26_CHECKPOINT.md",
+      "blob": "41ee611226b4895626b954fb73c9dae92852f337",
+      "bytes": 1608,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D27_D28_CHECKPOINT.md",
+      "blob": "d542033241f1cd099f75dc1c57aaf818db0d1e71",
+      "bytes": 1860,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D29_CHECKPOINT.md",
+      "blob": "9082e8444057757c05ae8cd2d171cd8d70d9bedc",
+      "bytes": 2218,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D30_CHECKPOINT.md",
+      "blob": "481b499d5dfc84eb462c56660ee87e6fb7028047",
+      "bytes": 1361,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D31_CHECKPOINT.md",
+      "blob": "a4008aa95862786b52301eec6b3368168280d0fe",
+      "bytes": 1092,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D32_CHECKPOINT.md",
+      "blob": "9b30ed1bedd97a2ac222fb7686277ef17dea1dc0",
+      "bytes": 1460,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D33_CHECKPOINT.md",
+      "blob": "7841605c65867eefb736d08e5f1439f32ca66824",
+      "bytes": 880,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D34_CHECKPOINT.md",
+      "blob": "c58f50e14b99f1c7ec4960b19cea378969bf1fd5",
+      "bytes": 1493,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D35_CHECKPOINT.md",
+      "blob": "68959af17bf6e92c196e718bdd35e49cd1989cc7",
+      "bytes": 802,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D36_CHECKPOINT.md",
+      "blob": "ddf52927f765a1587028babcc504ff97c3a4392f",
+      "bytes": 1220,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1A_WORK_HISTORY/00000001.json",
+      "blob": "85ad00f974b0b7929c2a98184e75e74b5702b3f5",
+      "bytes": 834,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1A_WORK_HISTORY/00000002.json",
+      "blob": "033e7a6141e3b5e69ab87e8e48fcc8ca2db04e30",
+      "bytes": 3342,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_06D12_CHECKPOINT.md",
+      "blob": "8f68f9305614a43c83c478d52f8dd46b0eb3d18e",
+      "bytes": 2051,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_ALTPOOL_CHECKPOINT.md",
+      "blob": "e39d845254ed22a2c2a8076d3bbd0873d150adef",
+      "bytes": 1351,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_GC_WORK_HISTORY/00000001.json",
+      "blob": "fc14d3ae76ccede805fc18ea2165f398e13f2250",
+      "bytes": 2094,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_GC_WORK_HISTORY/00000002.json",
+      "blob": "bb5142f75cadb7314c2bb4ebfaaa3f055063ea4f",
+      "bytes": 4885,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_GC_WORK_HISTORY/00000003.json",
+      "blob": "fca0a8e480355b9904de4b8d76e563326fd1db04",
+      "bytes": 8591,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_GC_WORK_HISTORY/00000004.json",
+      "blob": "7c16ea5fbd8f71445ebbd2c8256660c5a3f6cd60",
+      "bytes": 12295,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_LIFECYCLE_WORK_HISTORY/00000001.json",
+      "blob": "c24e89242534604a43af841fc24af4ff90422266",
+      "bytes": 839,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_LIFECYCLE_WORK_HISTORY/00000002.json",
+      "blob": "2cdb7796fdebf7a7586a5d0f6f5e7fa64c3a5466",
+      "bytes": 3821,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_LIFECYCLE_WORK_HISTORY/00000003.json",
+      "blob": "44d9b870246c6f0927b0c61811cf4faf2a5bb6cb",
+      "bytes": 4059,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_LIFECYCLE_WORK_HISTORY/00000004.json",
+      "blob": "0fbf4e8aeb70b2d8e30540291d595d5eaa7ed703",
+      "bytes": 7633,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_LIFECYCLE_WORK_HISTORY/00000005.json",
+      "blob": "890c2bf9216716c98e2d7a64c4029463c2e3b747",
+      "bytes": 8082,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_LIFECYCLE_WORK_HISTORY/00000006.json",
+      "blob": "7058b6bc8abf4a00d828a51e264a68952fefe13f",
+      "bytes": 12389,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_LIFECYCLE_WORK_HISTORY/00000007.json",
+      "blob": "ecb5d5b82d26db99cbfbdec4103b91c26c3b0235",
+      "bytes": 16609,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_LIFECYCLE_WORK_HISTORY/00000008.json",
+      "blob": "8f3ba3b9afd7b2abfa32d5cb2257296dad7d301f",
+      "bytes": 20950,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_LIFECYCLE_WORK_HISTORY/00000009.json",
+      "blob": "59e9e32d6518e994645fc23a0133531d59dc1126",
+      "bytes": 25336,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_SOURCE_WORK_HISTORY/00000001.json",
+      "blob": "a5e384bbc7bed900889cccc7b6106b19774ab03e",
+      "bytes": 843,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_SOURCE_WORK_HISTORY/00000002.json",
+      "blob": "8e08f65e29ae36e9e35b1dd9a7e8660ad0e26558",
+      "bytes": 3250,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_SOURCE_WORK_HISTORY/00000003.json",
+      "blob": "4a219fe4ed3b288bd7c451ffc9bb84b6459ec780",
+      "bytes": 4392,
+      "group": "indirect-historical-evidence",
       "disposition": "REVIEW_REQUIRED"
     },
     {
@@ -1622,10 +2056,87 @@
       "disposition": "REVIEW_REQUIRED"
     },
     {
+      "path": "docs/history/development/P3_CALLER_DISPOSITION.md",
+      "blob": "d262c1a87472d9e4f87f75700caad68afff645dc",
+      "bytes": 3689,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
       "path": "docs/history/development/P4_WORKFLOW_DISPOSITION.md",
       "blob": "e2434f5a096e3cbbbc36ef54b2e74ab5aa675850",
       "bytes": 5933,
       "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/PHASE_EXECUTION_PROTOCOL.md",
+      "blob": "163491cbff4e0e4ab1a93e7c6a4e9d7942ecbf2c",
+      "bytes": 584,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/PR188_H5_DELIVERY.md",
+      "blob": "e670b481e1b2a084fca71cf716ea0d63b086e381",
+      "bytes": 6515,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/RETIREMENT_INVENTORY.md",
+      "blob": "65e2bc825a4af91ea4b03eae31627cf805b09ecb",
+      "bytes": 33187,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/S3_FILE_TOOLS_PHASE1_CODE_CHECKPOINT_2026-11-15.md",
+      "blob": "3c4721d52b3bf558cbd568b1ffcd9044767d0c44",
+      "bytes": 5124,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/S5A_EXECUTION_CHECKPOINT_2026-11-20.md",
+      "blob": "df66d95424d41d0cc1e7b3c34d0b009e38c7e330",
+      "bytes": 11446,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/S5B_EXECUTION_CHECKPOINT_2026-11-20.md",
+      "blob": "b1df06a684b71986498d068bd33185614c2d54fe",
+      "bytes": 131019,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/verification/CONTINUITY_ACCEPTANCE.md",
+      "blob": "44cdf263f16478a676eb4ac2897a880186defbde",
+      "bytes": 15154,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/verification/S25_RC6_IMPLEMENTATION_CHECKPOINT_2026-11-15.md",
+      "blob": "d04db692f03ba5d73a5abdbe2dc06a827144c33e",
+      "bytes": 6411,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/INDEX.md",
+      "blob": "668fca650ed963bda7fc504c5fbe1de79a0ed0f4",
+      "bytes": 6817,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/process/DOCTOR_RECOVER.md",
+      "blob": "6ad46a063988e28a446ed68df9ee59abdc5e55ee",
+      "bytes": 27302,
+      "group": "integration-reference",
       "disposition": "REVIEW_REQUIRED"
     },
     {
@@ -1636,9 +2147,72 @@
       "disposition": "REVIEW_REQUIRED"
     },
     {
+      "path": "docs/process/RELEASE_OPERATIONS.md",
+      "blob": "0449088cda27afedf68cfd6124f1a6b2e55200bb",
+      "bytes": 31384,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/process/UNKNOWN_MANUAL_RECOVERY.md",
+      "blob": "eacbb79dee05bf09688b9212b3eaadc2386b2c31",
+      "bytes": 2699,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/process/VERSIONING.md",
+      "blob": "11ec8ccff10855adf6e6c3f15342fdfed22fb4cd",
+      "bytes": 10841,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/product/PRODUCT.md",
+      "blob": "4b0eb9aee9c13361cc10eff15c673e0164d2b989",
+      "bytes": 11364,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/STATUS.md",
+      "blob": "650c4f3893f65e76a2b88da7a4d4f552f739c935",
+      "bytes": 3172,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/verification/ACCEPTANCE.md",
+      "blob": "26e221e72841da97f70865d34756fe84dd9f2f9b",
+      "bytes": 5522,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/verification/MCP_AGENT_ACCEPTANCE.md",
+      "blob": "258028bdd5548d3d40c6dd192fc3a8103c94c669",
+      "bytes": 5115,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/verification/MCP_PYTHON_ACCEPTANCE.md",
+      "blob": "35b7d6f3d13f61b0a3e74f77aff705cc29b30f39",
+      "bytes": 7259,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
       "path": "internal/install/AGENTS.md",
       "blob": "5a9461d4dfad56ccaf12ba4d35551b3bcd1bca68",
       "bytes": 738,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "Makefile",
+      "blob": "2449a1110595ba5f673ddff4924d8acd91bbd86b",
+      "bytes": 3178,
       "group": "integration-reference",
       "disposition": "REVIEW_REQUIRED"
     },
@@ -1692,10 +2266,31 @@
       "disposition": "REVIEW_REQUIRED"
     },
     {
-      "path": "scripts/test_bwdev.py",
-      "blob": "9becbebae4e4d9be3fa3afbc5a22d197448fb0e0",
-      "bytes": 8919,
-      "group": "regression",
+      "path": "scripts/mcp_acceptance.py",
+      "blob": "4dfca35192846a17ba84ba9621f00def367b4a2a",
+      "bytes": 11203,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "scripts/mcp_testkit.py",
+      "blob": "0d0f7beee2069d9b276e2df97c1babdea8128f86",
+      "bytes": 28824,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "scripts/n2_installed_lifecycle.py",
+      "blob": "643193e3ad1ae92445d11536fa34021847446f2a",
+      "bytes": 6283,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "scripts/n2_installed_lifecycle.sh",
+      "blob": "2ba36da626da264023344598532c5e01e783bed1",
+      "bytes": 45490,
+      "group": "integration-reference",
       "disposition": "REVIEW_REQUIRED"
     },
     {
@@ -1769,10 +2364,24 @@
       "disposition": "REVIEW_REQUIRED"
     },
     {
+      "path": "scripts/test_bwdev.py",
+      "blob": "9becbebae4e4d9be3fa3afbc5a22d197448fb0e0",
+      "bytes": 8919,
+      "group": "regression",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
       "path": "scripts/test_doc_audit.py",
       "blob": "540b87876c4eb9b115386caf9bb0be29b6c58ca9",
       "bytes": 6330,
       "group": "regression",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "tests/mcp/README.md",
+      "blob": "6638cb8ca04a8f3dbfc5d6092ab99257fce6ded9",
+      "bytes": 17403,
+      "group": "integration-reference",
       "disposition": "REVIEW_REQUIRED"
     }
   ]
