@@ -7,7 +7,10 @@ from .common import HarnessError, repo_path
 
 LINK = re.compile(r"\[[^\]]+\]\(([^)\s]+)\)")
 TOKEN = re.compile(r"[a-z0-9]+")
-STOP = {"a", "an", "the", "and", "or", "to", "of", "for", "after", "in", "with", "from", "boxweave"}
+STOP = {"a", "an", "the", "and", "or", "to", "of", "for", "after", "in", "with", "from",
+        "boxweave", "what", "s", "is", "are", "be", "do", "does", "not", "my", "me",
+        "please", "how", "can", "you", "it", "this", "that", "good", "find", "explain",
+        "means", "want", "need", "needs", "use", "using", "execute"}
 
 
 def tokens(text):
@@ -169,6 +172,39 @@ ROUTES = (
 )
 
 
+# Compositional task concepts, not whole prompt templates. A route requires
+# the relevant engineering concepts together; isolated generic words do not
+# imply a task. Exact existing routes remain stable.
+CONCEPTS = (
+    ((r"\b(?:ci|workflow|pipeline|job|actions)\b|流水线|持续集成",
+      r"\b(?:fail\w*|red|nonzero|error\w*|log\w*)\b|失败|报错|挂了|变红"),
+     ("tool.ci-run-report", "skill.verification")),
+    ((r"\bbox(?:es)?\b|开发容器|容器",
+      r"\b(?:patch|file\w*|binary|artifact\w*|upload\w*|transfer\w*|copy|sync\w*)\b|补丁|文件|同步|传输"),
+     ("skill.box-development", "tool.native-transfer", "knowledge.mcp-contracts")),
+    ((r"\b(?:operation|receipt|acknowledg\w*|stderr|stdout)\b|回执|操作|输出",
+      r"\b(?:recover\w*|lost|unread|previous|original|resume)\b|找回|之前|重连|未读|恢复|中断|原始"),
+     ("knowledge.operations", "skill.task-resume")),
+    ((r"\b(?:worktree|workspace|session|handoff|agent)\b|工作区|会话|代理|任务",
+      r"\b(?:dirty|unfinished|interrupt\w*|resume|continue|lost)\b|脏|接着|接续|重连|中断|交接"),
+     ("skill.task-resume", "knowledge.checkpoint", "knowledge.operations")),
+    ((r"\b(?:go|compiler|toolchain)\b|编译器|工具链",
+      r"\b(?:version|mismatch|minimum|prerequisite\w*|old|require\w*)\b|版本|太旧|前置|要求|不符"),
+     ("skill.box-development", "knowledge.developer-start")),
+    ((r"\b(?:controller|install\w*|upgrade)\b|控制器|安装",
+      r"\b(?:upgrade|updat\w*|forward|existing)\b|更新|升级"),
+     ("knowledge.maintenance", "skill.box-development")),
+    ((r"\b(?:markdown|document\w*|readme)\b|文档",
+      r"\b(?:link\w*|anchor\w*|audit|broken)\b|链接|锚点"),
+     ("tool.doc-audit",)),
+    ((r"\bmcp\b", r"\b(?:parameter\w*|schema\w*|contract\w*|argument\w*)\b|参数|契约|模式"),
+     ("knowledge.mcp-contracts", "knowledge.mcp-connect")),
+    ((r"\b(?:stable|release|distribution)\b|正式版|稳定版",
+      r"\b(?:distribution|release|version|publish\w*|prepare)\b|发布|版本"),
+     ("knowledge.release", "knowledge.maintenance")),
+)
+
+
 def route_scores(query):
     normalized = unicodedata.normalize("NFKC", query).casefold()
     # Long/specific phrases win over shorter overlapping phrases.
@@ -180,6 +216,10 @@ def route_scores(query):
             weight = 100 + max(map(len, matches))
             for i, asset_id in enumerate(ids):
                 scores[asset_id] = max(scores.get(asset_id, 0), weight - 20 * i)
+    for patterns, ids in CONCEPTS:
+        if all(re.search(pattern, normalized) for pattern in patterns):
+            for i, asset_id in enumerate(ids):
+                scores[asset_id] = max(scores.get(asset_id, 0), 95 - 20 * i)
     return scores
 
 
@@ -191,7 +231,7 @@ def run(args, root):
         raise HarnessError("--compact is for targeted discovery, not --all audit")
     findings = []
     items = assets(root, None if args.all else findings)
-    words = tokens(args.query)
+    words = tokens(args.query) - {"bdh", "optimization"}
     boosts = route_scores(args.query)
     local = set()
     domains = domain_rules(root)
