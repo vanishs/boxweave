@@ -448,8 +448,10 @@ runtime. The inventory is read-only; ordinary manual scan does not enqueue
 AI work. Manual backfill/backfill_apply selects historical open external
 Issues (the latter requires global apply opt-in). Existing PR daily
 reconciliation remains the PR backlog path. Daily Issue work covers initial
-reports, missed deliveries and follow-ups; release context wins over ordinary
-work for a report linked to a verified stable release. Ordinary event-driven
+reports, missed deliveries and follow-ups; linked reports alternate ordinary
+and newest-relevant verified stable release contexts by UTC day and report
+number, never two jobs for the same target in one coordinator run. This
+prevents a permanent release link from starving ordinary reconciliation. Ordinary event-driven
 follow-ups remain independent. Discovery excludes owner and bots and checks
 live target state again; semantic receipts suppress prior attempts including
 silent decisions. Both PR and Issue matrices are serial and fail fast; daily
@@ -478,7 +480,18 @@ PR and closing-reference query bounds remain; this is plausible candidate
 discovery, not proof every issue is linked. Actual production external
 settlement and live write still require acceptance. Hosted read-only
 journal verification and deterministic fixtures added. P3 Quality Gate
-47636064756 was still pending at P4 start.
+47636064756 passed. Initial P4 CT gate 47636766913 passed 63 Python tests,
+18 existing runtime cases and the upstream release candidate fixture.
+Hosted readback matched all three recorded stable versions (v1.0.1,
+v1.0.2, v1.1.0) against current direct tags, notes and asset metadata.
+Follow-up isolates unavailable historical release verification and candidate
+scans with explicit DEGRADED warnings; other eligible ordinary reports
+continue, but individual release dispatch and pre-publication verification
+remain strict. It also binds the fresh candidate notes digest and recognizes
+matrix caller names when reconciling original effects. Latest exact-head
+gates pending. A failed PR assessment still conservatively stops the daily
+Issue inference lane; independent manual backfill and board maintenance
+remain available. No change to release orchestration or production flags.
 
 ## Historical evidence (chronological, not current instructions)
 

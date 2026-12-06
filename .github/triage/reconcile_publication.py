@@ -38,11 +38,21 @@ def load_intent(run_id, number, fetch=api, download=read_zip):
     lanes = {f"apply-issue / ct-assess-{number}": "issue",
              f"apply-pr / ct-assess-{number}": "pull_request",
              f"apply-maintenance-issue / ct-assess-{number}": "issue"}
-    jobs = [j for j in jobs if j.get("name") in lanes]
-    if len(jobs) != 1 or jobs[0].get("status") != "completed":
+    def lane(job):
+        name = job.get("name", "")
+        # Reusable workflow matrix callers include their matrix display values
+        # in the job name. Match only known apply lanes and the exact target.
+        caller, sep, target = name.partition(" / ")
+        if sep and target == f"ct-assess-{number}":
+            base = caller.split(" (", 1)[0]
+            return lanes.get(f"{base} / {target}")
+        return None
+
+    jobs = [(job, lane(job)) for job in jobs if lane(job) is not None]
+    if len(jobs) != 1 or jobs[0][0].get("status") != "completed":
         raise ValueError("no settled original publication job")
-    kind = lanes[jobs[0]["name"]]
-    steps = jobs[0].get("steps", [])
+    job, kind = jobs[0]
+    steps = job.get("steps", [])
     if len([s for s in steps if s.get("name") == "Persist sanitized publication intent" and s.get("conclusion") == "success"]) != 1:
         raise ValueError("original publication intent unavailable")
     listing = fetch(f"repos/{REPOSITORY}/actions/runs/{run_id}/artifacts?per_page=100")

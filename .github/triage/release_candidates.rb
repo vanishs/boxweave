@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'json'
+require 'digest'
 require File.join(File.expand_path(ARGV.fetch(0)), 'lib', 'released_fixes')
 
 # Keep upstream candidate strength / merged-PR and notes discovery. Filter the
@@ -18,7 +19,8 @@ class BoxWeaveReleasedFixes < ReleasedFixes
     release = api("repos/#{@repository}/releases/#{@verified.fetch('id')}")
     raise IOError, 'verified release changed during discovery' unless release['id'] == @verified['id'] &&
       release['tag_name'] == @tag && release['draft'] == false && release['prerelease'] == false &&
-      release['published_at'] == @verified['published_at']
+      release['published_at'] == @verified['published_at'] &&
+      Digest::SHA256.hexdigest(release.fetch('body')) == @verified.fetch('notes_sha256')
 
     candidates(release)
   end

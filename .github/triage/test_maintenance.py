@@ -1,9 +1,9 @@
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from gate import decide, eligible_open_issue
 from maintenance import inventory, plan_issue_work, mode, issues
-from stable_release import stable_rows
+from stable_release import stable_rows, observed_releases
 from test_gate import event, user
 
 ISSUE = {"number": 42, "state": "open", "user": user()}
@@ -34,6 +34,32 @@ class MaintenanceTest(unittest.TestCase):
                          Mock(side_effect=[[{"number": 42}], [{"number": 43}]]), 1))
         with self.assertRaises(ValueError):
             plan_issue_work([42], releases, Mock(return_value=[{"number": 999}]))
+
+    def test_degraded_release_never_partially_selects_invalid_candidates(self):
+        warnings = []
+        candidates = Mock(side_effect=[[{"number": 42}, {"number": 999}], [{"number": 43}]])
+        work = plan_issue_work([42, 43], [{"id": 9}, {"id": 8}], candidates, on_degraded=warnings.append)
+        self.assertEqual([{"number": 42, "release_id": 0}, {"number": 43, "release_id": 8}], work)
+        self.assertEqual(1, len(warnings))
+
+    def test_alternate_ordinary_and_release_without_duplicate_target(self):
+        for seed, expected in [(0, 9), (1, 0)]:
+            work = plan_issue_work([42], [{"id": 9}], Mock(return_value=[{"number": 42}]),
+                                   seed=seed, alternate=True)
+            self.assertEqual([{"number": 42, "release_id": expected}], work)
+
+    def test_release_metadata_failure_isolation(self):
+        warnings = []
+        rows = {9: {"release_id": 9}, 8: {"release_id": 8}}
+        good = {"id": 8, "published_at": "2026-12-04"}
+        with patch("stable_release.journal"), patch("stable_release.stable_rows", return_value=rows), \
+             patch("stable_release.verified_row", side_effect=[ValueError("stale"), good]):
+            self.assertEqual([good], observed_releases(on_degraded=warnings.append))
+        self.assertEqual(1, len(warnings))
+        with patch("stable_release.journal", side_effect=ValueError("unavailable")):
+            self.assertEqual([], observed_releases(on_degraded=warnings.append))
+            with self.assertRaises(ValueError):
+                observed_releases()
 
     def test_inventory_owner_and_pr_exclusion(self):
         rows = [ISSUE, {**ISSUE, "number": 43, "user": user("vanishs")},

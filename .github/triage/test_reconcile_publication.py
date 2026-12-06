@@ -40,6 +40,8 @@ class ReconciliationTest(unittest.TestCase):
                     {"id": "c" * 64, "operation": "addLabelsToLabelable",
                      "input": {"labelableId": "PR_42"}, "names": ["bug"]}]}
         result = load_intent(123, 42, Mock(side_effect=[run, jobs, artifacts]), Mock(return_value=metadata))
+        jobs["jobs"][0]["name"] = "apply-pr (42) / ct-assess-42"
+        self.assertEqual(metadata, load_intent(123, 42, Mock(side_effect=[run, jobs, artifacts]), Mock(return_value=metadata)))
         self.assertEqual(metadata, result)
         issue = {"number": 42, "pull_request": {"url": "metadata only"}, "node_id": "PR_42",
                  "user": {"type": "User", "login": "external"}, "labels": [{"name": "bug"}]}

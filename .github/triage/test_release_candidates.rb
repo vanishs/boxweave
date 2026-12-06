@@ -6,7 +6,8 @@ require_relative 'publication'
 class CandidateProbe < BoxWeaveReleasedFixes
   def initialize
     super({ 'id' => 9, 'tag' => 'v1.1.0', 'source' => 'b' * 40,
-            'base_source' => 'a' * 40, 'published_at' => '2026-12-06T00:00:00Z' },
+            'base_source' => 'a' * 40, 'published_at' => '2026-12-06T00:00:00Z',
+            'notes_sha256' => Digest::SHA256.hexdigest('Fixes #42 and #99') },
           [42, 43], { 'GITHUB_REPOSITORY' => 'vanishs/boxweave' })
   end
 

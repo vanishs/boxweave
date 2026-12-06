@@ -6,6 +6,7 @@ is checked against it. A mismatch is not a verified stable release.
 """
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -81,7 +82,7 @@ def verified_row(row, fetch=api):
     if not STABLE.fullmatch(base_tag) or not re.fullmatch(r"[0-9a-f]{40}", base_source):
         raise ValueError("invalid stable baseline")
     return {"id": rid, "tag": tag, "source": source, "published_at": published,
-            "base_tag": base_tag, "base_source": base_source}
+            "base_tag": base_tag, "base_source": base_source, "notes_sha256": value["notes_sha256"]}
 
 
 def verify_release(rid, fetch=api):
@@ -93,9 +94,31 @@ def verify_release(rid, fetch=api):
     return verified_row(row, fetch)
 
 
+READ_FAILURES = (ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.SubprocessError)
+
+
+def observed_releases(fetch=api, on_degraded=None):
+    """Strict by default. Only inventory may explicitly retain unrelated work."""
+    try:
+        rows = stable_rows(journal(fetch))
+    except READ_FAILURES:
+        if on_degraded is None:
+            raise
+        on_degraded("release journal unavailable; no release candidates authorized")
+        return []
+    verified = []
+    for rid, row in rows.items():
+        try:
+            verified.append(verified_row(row, fetch))
+        except READ_FAILURES:
+            if on_degraded is None:
+                raise
+            on_degraded(f"release {rid}: receipt/readback unavailable; skipped")
+    return sorted(verified, key=lambda value: (value["published_at"], value["id"]), reverse=True)
+
+
 def all_verified(fetch=api):
-    return sorted((verified_row(row, fetch) for row in stable_rows(journal(fetch)).values()),
-                  key=lambda value: (value["published_at"], value["id"]), reverse=True)
+    return observed_releases(fetch)
 
 
 if __name__ == "__main__":

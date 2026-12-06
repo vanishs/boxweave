@@ -14,7 +14,7 @@ from gate import REPOSITORY, allowed_author, trusted_context, paused
 from pr_discovery import discover, MAX_MATRIX, MAX_PAGES
 from receipts import api
 from work_identity import positive
-from stable_release import all_verified
+from stable_release import all_verified, observed_releases, READ_FAILURES
 
 
 def eligible_issue(row, number):
@@ -51,22 +51,38 @@ def rotated(items, seed):
     return items[offset:] + items[:offset]
 
 
-def plan_issue_work(numbers, releases, candidates=release_candidates, seed=0):
+def plan_issue_work(numbers, releases, candidates=release_candidates, seed=0, on_degraded=None,
+                    alternate=False):
     selected = {}
     allowed = set(numbers)
     # Releases are already verified and newest first. Each issue receives
     # at most one daily job: newest relevant stable release, otherwise
     # ordinary reconciliation. Direct events still handle ordinary updates.
     for release in releases:
-        found = candidates(release, numbers)
-        if not isinstance(found, list):
-            raise ValueError("invalid release candidates")
-        for row in found:
-            number = row.get("number")
-            if number not in allowed or not positive(number, 2147483647):
-                raise ValueError("release candidate outside eligible inventory")
+        try:
+            found = candidates(release, numbers)
+            if not isinstance(found, list):
+                raise ValueError("invalid release candidates")
+            eligible = set()
+            for row in found:
+                number = row.get("number")
+                if number not in allowed or not positive(number, 2147483647):
+                    raise ValueError("release candidate outside eligible inventory")
+                eligible.add(number)
+        except READ_FAILURES:
+            if on_degraded is None:
+                raise
+            on_degraded(f"release {release['id']}: candidate scan unavailable; skipped")
+            continue
+        for number in eligible:
             selected.setdefault(number, release["id"])
-    work = [{"number": number, "release_id": selected.get(number, 0)} for number in sorted(allowed)]
+    # Alternate the two semantic contexts for linked reports. Never schedule
+    # two jobs for the same report within one coordinator run, and do not
+    # starve ordinary reconciliation forever merely because a stable release
+    # once mentioned that report.
+    work = [{"number": number, "release_id": selected.get(number, 0)
+             if not alternate or (seed + number) % 2 == 0 else 0}
+            for number in sorted(allowed)]
     if len(work) > MAX_MATRIX:
         raise ValueError("Issue inventory exceeds GitHub matrix limit")
     return rotated(work, seed)
@@ -85,13 +101,13 @@ def mode(event, name, actor, ref, attempt, pause):
 
 
 def inventory(mode_name, seed, pr_loader=discover, issue_loader=issues, release_loader=all_verified,
-              candidates=release_candidates):
+              candidates=release_candidates, on_degraded=None, alternate=False):
     prs = pr_loader()
     numbers = issue_loader()
     if mode_name == "scan":
         return prs, numbers, [], []
     releases = release_loader() if mode_name == "daily" and numbers else []
-    work = plan_issue_work(numbers, releases, candidates, seed)
+    work = plan_issue_work(numbers, releases, candidates, seed, on_degraded, alternate)
     if len(prs) > MAX_MATRIX:
         raise ValueError("PR inventory exceeds GitHub matrix limit")
     return prs, numbers, rotated(prs, seed) if mode_name == "daily" else [], work
@@ -104,7 +120,11 @@ def main():
                   os.environ.get("BOXWEAVE_TRIAGE_PAUSED", ""))
     if action is None:
         raise ValueError("untrusted maintenance inventory")
-    prs, numbers, pr_work, issue_work = inventory(action, datetime.datetime.now(datetime.timezone.utc).date().toordinal())
+    warnings = []
+    prs, numbers, pr_work, issue_work = inventory(
+        action, datetime.datetime.now(datetime.timezone.utc).date().toordinal(),
+        release_loader=lambda: observed_releases(on_degraded=warnings.append),
+        on_degraded=warnings.append, alternate=action == "daily")
     with pathlib.Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
         output.write(f"targets={json.dumps(pr_work, separators=(',', ':'))}\n")
         output.write(f"issues={json.dumps(issue_work, separators=(',', ':'))}\n")
@@ -115,7 +135,11 @@ def main():
                       f"stable-release candidates: {sum(row['release_id'] != 0 for row in issue_work)}.\n\n")
         if action == "scan":
             summary.write(f"PRs: {prs}; Issues: {numbers}. Inventory only.\n")
-    print(f"CT_MAINTENANCE=PASS mode={action} prs={len(pr_work)} issues={len(issue_work)}")
+        for warning in warnings:
+            summary.write(f"- Release discovery degraded: {warning}. Ordinary inventory remains available.\n")
+    for warning in warnings:
+        print(f"::warning::CT release discovery degraded: {warning}")
+    print(f"CT_MAINTENANCE={'DEGRADED' if warnings else 'PASS'} mode={action} prs={len(pr_work)} issues={len(issue_work)}")
 
 
 if __name__ == "__main__":
