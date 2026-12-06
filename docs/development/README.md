@@ -71,4 +71,6 @@ Use [development workflow](AGENT_WORKFLOW.md) for iteration and [acceptance](../
 
 ## Optional and historical material
 
+The [v1 long-running reliability and capacity acceptance](V1_CAPACITY_SCALABILITY_P8_ACCEPTANCE.md) consolidates #216/#217 evidence and explicitly deferred architecture choices. It is a development record, not an additional acceptance workflow or a prerequisite for using BoxWeave.
+
 Use the [client-owned checkpoint](TASK_CHECKPOINT_CONTRACT.md) only when useful. Completed plans, probes and evidence are in the [historical archive](../history/README.md). A few exact-path fixtures and the release-controller recovery record remain here for existing code/test/provenance references; they are not routine guidance.

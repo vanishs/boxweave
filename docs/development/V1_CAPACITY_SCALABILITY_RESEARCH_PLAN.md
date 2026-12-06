@@ -1,8 +1,8 @@
 # BoxWeave v1 — product reliability, usability and long-running scalability
 
-Status: consolidated research plan in [#216](https://github.com/vanishs/boxweave/pull/216), incorporating [#217](https://github.com/vanishs/boxweave/pull/217). Baseline: v1 at `ad10f238268489fd817608833a860edefd76a3e3` (after #235); #215 has merged. P0 research handoff recorded below; remaining implementation-specific proofs are explicit in P1–P8. No implementation, new capacity promise or publication is authorized by this consolidation.
+Status: P0 research and the justified current-policy P1–P7 implementations completed in [#216](https://github.com/vanishs/boxweave/pull/216), incorporating [#217](https://github.com/vanishs/boxweave/pull/217). Baseline: v1 at `ad10f238268489fd817608833a860edefd76a3e3` (after #235); #215 has merged. The [P8 consolidated acceptance and remaining decisions](V1_CAPACITY_SCALABILITY_P8_ACCEPTANCE.md) records exact accepted code head, CI evidence, limitations and merge/release distinction. The research checkpoints below are historical, not open tasks. This does not authorize the deferred capacity/architecture proposals or publication.
 
-This is the single active plan for both former PRs. The [RC21 evidence and original R1–R6 findings](RC21_PRODUCT_FOLLOWUP_RESEARCH.md) retain the detailed sources, receipts, observed constraints, investigation alternatives and acceptance ideas. Its original phase sequence is historical, superseded by the implementation outline below. Read only the sections relevant to the task. Historical source observations must be rechecked on the current candidate.
+This is the consolidated plan and historical record for both former PRs. The [RC21 evidence and original R1–R6 findings](RC21_PRODUCT_FOLLOWUP_RESEARCH.md) retain the detailed sources, receipts, observed constraints, investigation alternatives and acceptance ideas. Its original phase sequence is historical, superseded by the implementation outline below. Read only the sections relevant to the task. Historical source observations must be rechecked on the current candidate.
 
 ## Goal
 
@@ -35,7 +35,7 @@ These are representative findings from the preliminary v1 source scan. P0 should
 | Artifact worker default | 2 minutes | Full digest I/O and resumable verification feasibility |
 | Artifact export worker default | 15 minutes | Progress, storage speed, cancellation and interrupted finalization |
 
-Sources: [artifact_ledger.go](../../internal/state/artifact_ledger.go), [artifact_export.go](../../internal/state/artifact_export.go), [artifact_worker.go](../../internal/state/artifact_worker.go), [file_transfer_stage_io.go](../../internal/state/file_transfer_stage_io.go), [file_transfer_reservation.go](../../internal/state/file_transfer_reservation.go), [file_transfer_copy.go](../../internal/native/file_transfer_copy.go), [artifact_tools.go](../../internal/control/artifact_tools.go). The earlier [environment plan](V1_ENVIRONMENT_VOLUME_OBSERVABILITY_PLAN.md) described the archive limits as provisional candidate limits, not measured native or physical quota limits.
+Sources: [artifact_ledger.go](../../internal/state/artifact_ledger.go), [artifact_export.go](../../internal/state/artifact_export.go), [artifact_worker.go](../../internal/state/artifact_worker.go), [file_transfer_stage_io.go](../../internal/state/file_transfer_stage_io.go), [file_transfer_reservation.go](../../internal/state/file_transfer_reservation.go), [file_transfer_copy.go](../../internal/native/file_transfer_copy.go), [artifact_tools.go](../../internal/control/artifact_tools.go). The earlier [environment plan](../history/development/V1_ENVIRONMENT_VOLUME_OBSERVABILITY_PLAN.md) described the archive limits as provisional candidate limits, not measured native or physical quota limits.
 
 The current 1 MiB upload / 128 KiB read sizes imply 2,097,152 upload chunks / 16,777,216 read pages for a 2 TiB object, without retries. Increasing only ArtifactMaxBytes cannot make this workload practical. Check how native same-layer operations bypass inline relay, how begin/chunk/commit journals grow, and where the existing separate file-transfer cap applies. Export reservations presently reserve conservative maximum bytes; do not multiply that value without examining admission/accounting.
 
@@ -196,7 +196,7 @@ Original `15270091bf969531cc28b4a3da2ee716`, exit zero, reviewed initial 72-entr
 - P3: RecoverPlanTTL=2 minutes, recoveryLinkLimit=5, operationGetMaxBatch=16 and output default page are separate read/review bounds. Retain by default unless incomplete/expired evidence demonstrably blocks safe next action.
 - P7: storage quota witness age 4 hours and slack 64 KiB are physical attestation parameters, not advertised capacity. Do not tune them simply because resource limits increase.
 
-P0 remains open: audit still needs literal limits and actual callers across schema/SQL/install/CLI, plus representative measured archive/transfer/profile and network/GC impact; installed native proof is not supplied by these source tests. P0 decisions are guidance rather than a mandatory new test or release gate.
+At that P0 checkpoint, the audit still needed literal limits and actual callers across schema/SQL/install/CLI, plus representative measured archive/transfer/profile and network/GC impact; installed native proof is not supplied by these source tests. P0 decisions are guidance rather than a mandatory new test or release gate.
 
 #### P0 bounded native transfer evidence and resource-policy audit
 
@@ -229,7 +229,7 @@ P0 research is sufficient to start implementation planning for P1: retain the pr
 - P5: collect same-host per-stage native backup/image/Promote profiles and read/digest continuation tests. Local gzip fixture is not native archive performance evidence.
 - P6/P7: verify scoped catalog behavior and resource-policy/configuration consumers in affected code before change; retain defaults absent demonstrated need. Complete version-matched SDK/API checks and unscanned literal/SQL/install/CLI paths when selecting each implementation, rather than claim an exhaustive P0 inventory.
 
-No product/config/schema/CI or publication change in P0. Research readiness is distinct from implementation or acceptance; all existing protections remain. The research guest is retained with exact checkout, prototype and logs for the next phase.
+No product/config/schema/CI or publication change in P0. Research readiness is distinct from implementation or acceptance; all existing protections remain. The research guest was retained with exact checkout, prototype and logs for the implementation phases.
 
 ## 3. Unified provisional implementation outline (after research)
 
@@ -238,15 +238,13 @@ These are candidate work groups, not commitments to change every limit or mandat
 | Phase | Candidate scope and inherited tasks | Useful verification |
 | --- | --- | --- |
 | P1 | Long-running reliability: R1 Exec output GC scope, diagnostic snapshots, maintenance/recovery history bounds and scalable evidence. | Exact original/sibling/other-Box GC, crash/review/recovery, retained bytes; larger synthetic ledgers, consistent native observations and no evidence loss. |
-| P2 | Network capacity and history: R2, H4B reclamation alternatives, direction/retired identity/policy history, allocator and revoke headroom. | Churn and bounded native packet/policy tests, safe identity/authorization separation, rollback and no stranded revocations; owner decision before changing reclaim policy. |
-
-P2 implementation evidence and the explicit reuse/checkpoint decision boundary: [P2 network capacity decision](V1_NETWORK_CAPACITY_P2_DECISION.md). P1 final quality and native acceptance passed on 4a8ff700. P2 safe current-policy optimization requires candidate CI; no new reuse or compaction is approved.
+| P2 | Network capacity and history: R2, H4B reclamation alternatives, direction/retired identity/policy history, allocator and revoke headroom. | Churn and bounded native packet/policy tests, safe identity/authorization separation, rollback and no stranded revocations; owner decision before changing reclaim policy. [P2 decision](V1_NETWORK_CAPACITY_P2_DECISION.md). |
 | P3 | MCP/CLI operation usability: R3 receipt normalization and R4 diagnostic/wait/progress/recovery, including Exec guest exit and live read-only observation. | Actual wire inventory and clients; zero/nonzero exit, timeout, unknown original effects, wait/resume/cancel, compatibility and privacy. |
 | P4 | Artifact and file-transfer capacity: storage-aware reservations, justified administrator limits, streaming/offsets, feasible range accounting and progress-aware timeouts. | Native transfer/export/import and digest roundtrips, arithmetic/boundary tests, recovery and bounded real resource costs. [P4 decision and measured evidence](V1_BULK_DATA_P4_DECISION.md). |
 | P5 | Image/Backup/archives and file/log observation: R6 measured archive/image stages, validation, large file/log paging/digest and Promote. | Comparable monotonic stage profiles, roundtrip hashes, bounded memory and disk, correct partial/full evidence and archive negatives. Coordinate P4 rather than duplicate transfer mechanisms. [P5 decision and evidence](V1_ARCHIVE_OBSERVATION_P5_DECISION.md). |
 | P6 | R5 local Image catalog discovery and cache usability. | Visibility and ownership, alias/fingerprint behavior, native availability, independent old-client compatibility; documentation or small change as evidence warrants. [P6 decision and evidence](V1_CATALOG_DISCOVERY_P6_DECISION.md). |
 | P7 | Box/Volume resource policy and configuration consistency where actual workloads justify it; schema, CLI/MCP and docs alignment. | Native project/backend capabilities and supported values, compatible defaults and actionable errors. [P7 decision and evidence](V1_RESOURCE_POLICY_P7_DECISION.md). |
-| P8 | Consolidated regression, optional #215 coverage, existing applicable source/native CI, public documentation and operational guidance. | Demonstrated gains, no weakened required oracles, exact source/installed evidence, limitations and separate release decision. |
+| P8 | Consolidated regression, optional #215 coverage, existing applicable source/native CI, public documentation and operational guidance. | Demonstrated gains, no weakened required oracles, exact source/installed evidence, limitations and separate release decision. [P8 consolidated acceptance](V1_CAPACITY_SCALABILITY_P8_ACCEPTANCE.md). |
 
 Original #216 P1/P2 map to unified P1/P2; old P3/P4 map to P4/P5; old P5 maps to P7; old P6 maps to P8. Original #217 R1–R6 map respectively to P1, P2, P3, P3, P6, P5. Its original P0–P6 implementation sequence is superseded, not an additional queue. This preserves all scopes without running duplicate network, GC, archive or transfer investigations.
 
