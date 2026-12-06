@@ -12,7 +12,17 @@ New distribution candidates include a seventh asset, `LICENSES.txt`, with the pr
 
 For the current production Unified route, use [v1 release orchestration](https://github.com/vanishs/boxweave/actions/workflows/v1-release-orchestration.yml), Run workflow, branch v1, and channel stable (default) or rc. Do not choose a routine version number or build/upload assets yourself. The workflow compares the prior stable and relevant RC catalog and reviewed semantic delta, proposes the numeric core/RC sequence, prepares an exact VERSION-only PR when required, and reserves original native-architecture candidates. Major transitions and unresolved behavior require review. See [versioning](VERSIONING.md).
 
-Leave the version review inputs at their automatic defaults for routine planning. The capture job reports the classification, exact stable/RC source, catalog changes and unresolved paths. If it reports an unresolved behavioral review, inspect the capture artifact and summary, then start a **new** protected v1 dispatch with the same channel and source, select `review_decision` (patch, minor, no-release, or major-or-unknown), enter `review_run_id` and `review_attempt` from that original automatic capture, and supply a concise `review_reason`. No hash copying or hand-built JSON is needed for this choice. Do not combine it with resume/retire/diagnose or the legacy review JSON. The controller verifies the original run, successful capture job and artifact bytes, exact source and current comparison; stale, expired or conflicting review stops. Reservation and VERSION conflicts require reconciliation, not a behavioral override. The legacy per-baseline `review_json` remains available for genuinely different reviewed semantics across baselines and compatibility during migration. Version review does not authorize publication.
+Leave both version decisions at `automatic` for routine planning. The capture job reports the classification, exact Stable and active RC sources, catalog changes and unresolved paths. If it requires behavioral review, inspect the original capture artifact and summary, then start a **new** protected v1 dispatch with the same channel and source:
+
+| Input | Meaning |
+| --- | --- |
+| `stable_review_decision` | Classification relative to the published Stable baseline: automatic, patch, minor, no-release, major-or-unknown. |
+| `rc_review_decision` | Classification relative to the active previous RC; leave automatic when no separate comparison exists. |
+| `stable_review_reason`, `rc_review_reason` | Concise reviewed rationale (evidence links allowed, no secrets) for each nonautomatic choice; leave the other reason empty. |
+| `review_run_id`, `review_attempt` | Exact original automatic capture run and attempt, not a later reviewed run. |
+| `review_capture_only` | Normally false. Set true with both decisions automatic and all other review/recovery inputs empty to obtain evidence without preparation or publication. Use this deliberate preflight before overriding an already resolved automatic comparison. |
+
+For example, a release may be Minor compared with the last Stable and Patch compared with its previous RC. Select those two decisions independently; the controller generates the source-keyed review records. No hand-built JSON or copied hashes are required. An unresolved comparison left automatic remains unresolved if applicable. An absent or exact-source RC comparison cannot be explicitly reviewed. Major/unknown stops the proposal for owner escalation. VERSION, tag and reservation conflicts require reconciliation, not a behavioral override. The controller verifies the original run, successful capture job, artifact digest and bytes, exact source/channel and comparison identities; a capture-only override additionally requires the original writer job to have been skipped. The authenticated preparation independently recomputes the plan against current inventory, reservations and complete tree delta. Drift, expiry, contradictory choices or invalid provenance stop. Do not combine explicit review or capture-only with resume/retire/diagnose. Version review does not authorize publication. Historical review records remain readable; the manual workflow `review_json` entrypoint is removed.
 
 The equivalent CLI invocation by an authorized repository operator is:
 
@@ -56,7 +66,7 @@ Use the run summary and exact original intent ID rather than treating every red 
 
 | Status | Operator action |
 | --- | --- |
-| CAPTURE_ONLY / VERSION_REVIEW_REQUIRED | Read the plan and capture; select an explicit version decision only for a justified unresolved comparison. |
+| CAPTURE_ONLY / VERSION_REVIEW_REQUIRED | Read the plan and original capture; select the applicable independent version decisions and reasons, or reconcile a nonbehavioral conflict. Capture-only preflight permits justified review of resolved comparisons without starting publication. |
 | NO_RELEASE | Stop; no new candidate or tag is required. |
 | PREPARATION_PENDING / ORIGINAL_RUN_ACTIVE | Inspect the original run, PR and check. Do not start competing work. |
 | ORIGINAL_INTENT_PENDING | Use the listed original intent and its recorded channel; diagnose before choosing a resume route. |
