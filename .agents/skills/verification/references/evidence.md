@@ -9,3 +9,19 @@ Read [quality gates](../../../../docs/process/QUALITY_GATES.md) and [acceptance]
 - Use the existing Go failure index to locate actual failing test names/packages when useful; inspect raw errors. The staged batch helper is useful only if ordinary Git delivery is unsuitable and exact clean source can be verified. Export failure does not retroactively fail prior local checks. Do not automatically invoke either candidate.
 
 L002/L003/L010/L011/L013/L015, H5 and existing regressions support these distinctions. Historical export/log byte reductions are scoped measurements, not end-to-end savings. Historical test conversion or retirement evidence is not authorization to remove current assertions.
+
+## Fast local iteration and whole-PR delivery
+
+A format scanner is not the same as Git's introduced-whitespace check. Use the actual local merge base of the requested PR/base (verify it against the authoritative base) and check all relevant layers:
+
+```sh
+git diff --check BASE_COMMIT HEAD
+git diff --cached --check
+git diff --check
+```
+
+Review new untracked files separately; these commands do not inspect them. Do not guess a base or label a dirty checkout a clean candidate. A historical #244 quality failure was a newly introduced blank line at EOF even though format and YAML had passed. The current full PR, not just the last docs commit, is the classifier input.
+
+Optional `python3 dev/bwdev --json verify plan` now exposes advisory direct whitespace commands and focused existing CI fixture choices for changed helper/test/workflow inputs. A documentation filename containing recovery is not by itself an installed recovery test change. Inspect available checks and run only relevant ones; `verify run CHECK FRESH_EVIDENCE_DIR` remains source-only with original exit/digest and nonempty discovery. Direct commands are equally valid.
+
+For broader scope use the existing exact-source `python3 scripts/ci_source_evidence.py plan --base BASE_SHA --head HEAD_SHA --stage pr`; its output is LOCAL_PLAN_ONLY, not an authorization to reuse hosted evidence. Recipe, source and environment binding belong to the hosted adapter; do not fabricate hosted inputs. Keep required integration checks intact even when a local plan is small.

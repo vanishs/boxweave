@@ -5,17 +5,11 @@ description: Diagnose a failing test or GitHub Actions CI job, select relevant s
 
 # Verification and CI recovery
 
-Use the exact repository, source SHA and original run/job/attempt when investigating CI. Read the actual failed step before selecting a reproducer. Prefer the smallest informative check, then the applicable integration/acceptance checks. Missing, skipped, pending or stale evidence is not PASS.
+Bind the task to the actual repository, PR/base/head, candidate or merge-result source and original run/job/attempt. Decide which assertion needs proof before running another check. Source, hosted, installed-native and release evidence remain distinct; missing, skipped, pending or stale required proof is not PASS.
 
-- For CI navigation, use [CI developer tools](../../../docs/development/CI_DEVELOPER_TOOLS.md) and existing `scripts/ci_run_report.py` (read-only; inspect help for the exact input). Use existing authorized GitHub tooling when simpler.
-- For local source checks, consult [quality gates](../../../docs/process/QUALITY_GATES.md) and the Makefile. `python3 dev/bwdev --json verify plan` is an optional advisory scope check.
-- For MCP acceptance, consult [the Python acceptance guide](../../../docs/verification/MCP_PYTHON_ACCEPTANCE.md). Source checks cannot substitute for installed/native or release evidence.
-- Record exact source and actual results; preserve original receipts and continue independent work during waits.
+- For failure navigation, first inspect the original job and failed step. Use the [CI recovery reference](references/ci-recovery.md) for the current exact-run reporter, private snapshots, partial reruns and read limits. Prefer an authorized direct connector for a small known job; reuse the original snapshot for repeated analysis.
+- For local checks, use [test and evidence selection](references/evidence.md), the [quality gates](../../../docs/process/QUALITY_GATES.md) and existing Make or Python commands. Check the whole PR diff for whitespace before publishing, not only the last commit. Optional `bwdev verify plan` recommends existing focused fixtures; it is advisory.
+- For native work, use [CI lanes and reuse](references/native-lanes.md) and the current acceptance contract. Do not turn a local candidate or one-lane result into full PR/native/release proof.
+- Record exact original evidence and actual inner test results, continue independent work during waits, and avoid redundant intermediate CI-triggering updates when useful local checks can be batched before delivery.
 
-This is the active skill. The prior version remains at its original path for historical compatibility; additional candidate tools and knowledge will be reconciled in the BDH modernization.
-
-## Candidate helpers
-
-The Go failure index and staged batch helper remain available for explicit use when useful. See `python3 dev/go_failure_index.py --help` and `python3 dev/staged_batch.py --help`. An export limitation is not a failure of a previously completed check; an index is not an acceptance oracle. Prefer ordinary Git and direct tests when simpler.
-
-Read only when relevant: [test and evidence selection](references/evidence.md) or [CI and asynchronous recovery](references/ci-recovery.md).
+The original Go failure index and staged batch helpers remain available for explicit use where useful; their output is navigation/delivery evidence, not acceptance. The previous skill body is retained for historical compatibility.

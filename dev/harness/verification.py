@@ -18,6 +18,38 @@ CHECKS = {
     "scope": ("python", "dev/harness/check_runner.py", "test_ci_change_scope.py"),
     "recovery-fixture": ("python", "dev/harness/check_runner.py", "test_pr177_installed_recovery.py"),
     "format": ("python", "scripts/check_format.py"),
+    "ci-report-fixture": ("python", "dev/harness/check_runner.py", "test_ci_run_report.py"),
+    "ci-metrics-fixture": ("python", "dev/harness/check_runner.py", "test_ci_read_metrics.py"),
+    "ci-source-fixture": ("python", "dev/harness/check_runner.py", "test_ci_source_evidence.py"),
+    "ci-native-build-fixture": ("python", "dev/harness/check_runner.py", "test_ci_native_build.py"),
+    "ci-native-development-fixture": ("python", "dev/harness/check_runner.py", "test_ci_native_development.py"),
+    "ci-native-perf-fixture": ("python", "dev/harness/check_runner.py", "test_ci_native_perf.py"),
+    "ci-s2-gate-fixture": ("python", "dev/harness/check_runner.py", "test_pr191_s2_ci_gate.py"),
+    "ci-s2-witness-fixture": ("python", "dev/harness/check_runner.py", "test_pr191_s2_witness_map.py"),
+}
+
+# Match actual source/test inputs, not generic words in document names.
+# These are optional local navigation hints, not hosted impact classification.
+CI_FIXTURE_INPUTS = {
+    "ci-report-fixture": {"scripts/ci_run_report.py", "scripts/ci_job_history.py",
+                          "scripts/ci_read_metrics.py", "scripts/ci_native_perf.py",
+                          "scripts/test_ci_run_report.py"},
+    "ci-metrics-fixture": {"scripts/ci_read_metrics.py", "scripts/test_ci_read_metrics.py"},
+    "ci-source-fixture": {"scripts/ci_source_evidence.py", "scripts/ci_source_checks.py",
+                          "scripts/test_ci_source_evidence.py", "Makefile",
+                          ".github/workflows/quality-gate.yml"},
+    "ci-native-build-fixture": {"scripts/ci_native_build.py", "scripts/test_ci_native_build.py",
+                                "scripts/ci_native_modes.json", "scripts/ci_native_modes.py"},
+    "ci-native-development-fixture": {"scripts/ci_native_modes.json", "scripts/ci_native_modes.py",
+                                      "scripts/test_ci_native_development.py",
+                                      ".github/workflows/v1-native-development.yml"},
+    "ci-native-perf-fixture": {"scripts/ci_native_perf.py", "scripts/test_ci_native_perf.py"},
+    "ci-s2-gate-fixture": {"scripts/pr191_s2_ci_gate.py", "scripts/pr191_s2_witness_map.json",
+                           "scripts/pr191_s2_witness_map.py", "scripts/test_pr191_s2_ci_gate.py",
+                           "scripts/ci_job_history.py", ".github/workflows/v1-s2-native.yml",
+                           ".github/workflows/v1-n2-installed-lifecycle.yml"},
+    "ci-s2-witness-fixture": {"scripts/pr191_s2_witness_map.py", "scripts/pr191_s2_witness_map.json",
+                              "scripts/test_pr191_s2_witness_map.py"},
 }
 
 
@@ -49,13 +81,26 @@ def plan(root):
     recommendations = ["scope", "format"]
     if paths is None or any(p.startswith(("dev/", ".agents/skills/", ".claude/skills/", "scripts/test_bwdev")) for p in paths):
         recommendations.append("bwdev")
-    if paths is None or any("recover" in p or "lifecycle" in p for p in paths):
+    if paths is None or any(p.startswith(("internal/", "cmd/", "scripts/", "tests/"))
+                            and ("recover" in p or "lifecycle" in p) for p in paths):
         recommendations.append("recovery-fixture")
+    if paths is not None:
+        changed = set(paths)
+        recommendations.extend(name for name, inputs in CI_FIXTURE_INPUTS.items()
+                               if changed.intersection(inputs))
     return {
         "status": "PLAN_ONLY", "source": source, "merge_base": base,
         "changed_paths": paths, "scope": "DOCS_ONLY_CANDIDATE" if docs else "FULL_OR_UNKNOWN",
         "recommended_local_checks": recommendations,
         "available_checks": sorted(CHECKS),
+        "whitespace_review": {
+            "committed": ["git", "diff", "--check", base, source["commit"]]
+            if base and source["commit"] else None,
+            "staged": ["git", "diff", "--cached", "--check"],
+            "unstaged": ["git", "diff", "--check"],
+            "note": "Run relevant commands directly; untracked files need separate review. "
+                    "A missing local base leaves committed review unknown.",
+        },
         "required_gate": "quality-gate on exact PR head; existing CI classifier is authoritative",
         "native_acceptance": "REVIEW_REQUIRED_BY_APPLICABLE_PRODUCT_CONTRACT",
         "note": "Never skips required CI, selects native effects, or authorizes a release. Local base can be stale.",

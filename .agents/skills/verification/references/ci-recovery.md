@@ -1,9 +1,29 @@
 # CI and asynchronous check recovery
 
-Use [CI developer tools](../../../../docs/development/CI_DEVELOPER_TOOLS.md) for exact current commands and [operations](../../../../docs/design/OPERATIONS.md) for durable receipts.
+Use [CI developer tools](../../../../docs/development/CI_DEVELOPER_TOOLS.md) and [operations](../../../../docs/design/OPERATIONS.md) as current authority.
 
-For GitHub Actions bind repository, PR/base/head, event, run, attempt, actual job/step. Superseded cancellation is not a test failure at the new head; missing or conditional jobs are not PASS. Distinguish candidate and merge-result identities. Prefer a bounded metadata read, then actual failing-job logs and targeted reproducer. Use current ci_run_report.py or authorized GitHub tools rather than inventing associations in an incomplete snapshot. Existing ci_source_evidence.py, ci_native_modes.py and ci_native_build.py handle source/native planning; development-only lanes and reused evidence cannot replace required full PR/native/release proof.
+## Diagnose the original before rerunning
 
-For Box checks preserve original operation/tracking identity. A read wait expiry is not cancellation or guest timeout. Advance independent useful work, then choose a bounded server-side wait or supported batch read when needed. Avoid unnecessary repeated polls. Read terminal output with verified stream offsets and bounded pages; missing/expired bytes are explicit. Separate durable state, guest exit, output availability and native postcondition. A wrapper exit zero does not prove inner checks passed: inspect each actual subprocess outcome or propagate failures.
+1. Read the actual PR head/base once. Bind the original event, run and attempt, then actual Job ID and first failed step. If looking at a prior revision, label it historical. A superseded cancellation is not a current failure. An aggregate success, pending run, conditional skip or an absent job is not a per-lane acceptance verdict.
+2. For one known job use the authorized connector to read the actual original job and log; for exact-run or cross-attempt analysis prefer the existing read-only reporter. Its complete counted inventories, alias validation and final association observation matter. A first-page-only connector response is insufficient for a complete census. Use the same authority, never switch credentials to bypass a refusal or rate limit.
+3. Inspect the actual failed-step log privately before selecting a small reproducer. A changed PR association is an exact-evidence rejection, not proof that native tests on the new revision failed. A historical green check is not permission to accept or rerun a newer revision.
 
-Resolve ambiguity using the [exact-original recovery route](../../../../docs/process/UNKNOWN_MANUAL_RECOVERY.md), never speculative replay. Historical L007/L012, polling and CI checkpoints support these patterns, not a universal polling interval or quota claim. A client call ceiling does not establish a product limit or permission to circumvent a restriction.
+The direct reporter can use an existing scoped token, or an explicitly selected public diagnostic for public data, never automatic fallback. Supply real values and a new private path:
+
+```sh
+python3 scripts/ci_run_report.py --source SOURCE_SHA --event pull_request --pr PR_NUMBER --base BASE_SHA --run-id RUN_ID --live --save-snapshot /tmp/original-ci.json --summary /tmp/original-ci.md
+```
+
+With no fresh reads needed, inspect the same private snapshot:
+
+```sh
+python3 scripts/ci_run_report.py --source SOURCE_SHA --event pull_request --pr PR_NUMBER --base BASE_SHA --snapshot /tmp/original-ci.json --summary /tmp/offline-ci.md
+```
+
+Use compact summary or targeted job fields; avoid reading the whole JSON into agent context for a single failure. The older bwdev ci interface remains a compact run-level observation, not a substitute for the exact job reporter. Use observe-log and ci_read_metrics.py with actual original run/job/attempt, private logs and sanitized counters. Unavailable metrics stay unknown. Partial log counters are not all-run traffic, execution minutes are not billing or queue time, and modeled readiness is not an observed scheduler event.
+
+## Box and CI continuation
+
+Preserve exact admitted Operation/tracking identity. A read wait expiry is not cancellation or a guest timeout. Advance independent useful work; then choose a bounded server-side wait or supported batch read for already-known originals. Read terminal output with verified stream offsets; unavailable bytes remain explicit. Separate durable state, guest exit, output availability and native postcondition. A wrapper exit zero does not prove its subprocesses passed.
+
+Resolve ambiguity by [exact-original recovery](../../../../docs/process/UNKNOWN_MANUAL_RECOVERY.md), never speculative replay. Do not cancel/rerun/merge/publish merely because a diagnostic suggests it. Preserve current required CI and release authority. Historical L007/L012 and [P4 CI witness](../../../../docs/development/BDH_P4_VERIFICATION.md) provide practical failure examples, not a universal polling interval or quota claim.
