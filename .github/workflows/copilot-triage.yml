@@ -45,8 +45,11 @@ jobs:
           persist-credentials: false
       - name: Test eligibility without AI or secrets
         run: python3 -m unittest discover -s .github/triage -p 'test_*.py' -v
-      - name: Check candidate patch syntax
-        run: ruby -c .github/triage/apply_candidate.rb
+      - name: Check candidate patch and native retry policy
+        run: |
+          ruby -c .github/triage/apply_candidate.rb
+          ruby -c .github/triage/run_preview.rb
+          ruby .github/triage/test_preview.rb
 
   discover-prs:
     if: >-
@@ -100,6 +103,7 @@ jobs:
       issues: read
       pull-requests: read
       discussions: read
+      actions: read
     concurrency:
       group: copilot-triage-${{ github.event.issue.number || github.event.pull_request.number || github.event.discussion.number || inputs.number }}
       cancel-in-progress: false
@@ -150,25 +154,48 @@ jobs:
           TRIAGE_STATE_DIR: ${{ runner.temp }}/copilot-triage-state
           TRIAGE_PREPARED_PATH: ${{ runner.temp }}/copilot-triage-prepared.json
         run: ruby ../triage-engine/lib/assessment.rb
-      - uses: actions/setup-node@v4
+      - name: Check persistent attempt receipts
+        id: receipt
         if: steps.report.outputs.eligible == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIAGE_KIND: ${{ steps.gate.outputs.kind }}
+          TRIAGE_NUMBER: ${{ steps.gate.outputs.number }}
+          TRIAGE_PREPARED_PATH: ${{ runner.temp }}/copilot-triage-prepared.json
+          TRIAGE_RECEIPT_DIR: ${{ runner.temp }}/copilot-triage-receipt
+        run: python3 subject/.github/triage/receipts.py
+      - uses: actions/setup-node@v4
+        if: steps.receipt.outputs.ready == 'true'
         with:
           node-version: '22'
       - name: Install validated native Copilot CLI
-        if: steps.report.outputs.eligible == 'true'
+        if: steps.receipt.outputs.ready == 'true'
         run: |
           npm install --global --no-audit --no-fund @github/copilot@1.0.115
           copilot --version
+      - name: Persist attempt reservation before inference
+        id: reservation
+        if: steps.receipt.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.receipt.outputs.name }}
+          path: ${{ runner.temp }}/copilot-triage-receipt/attempt.json
+          retention-days: 90
+          if-no-files-found: error
       - name: Preview decision without publishing
-        if: steps.report.outputs.eligible == 'true'
+        id: preview
+        if: steps.reservation.outcome == 'success' && steps.receipt.outputs.ready == 'true'
         working-directory: subject
         env:
           GH_TOKEN: ${{ github.token }}
           COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
           TRIAGE_KIND: ${{ steps.gate.outputs.kind }}
           TRIAGE_NUMBER: ${{ steps.gate.outputs.number }}
+          TRIAGE_ENGINE: copilot
           TRIAGE_MODEL: auto
           TRIAGE_REASONING_EFFORT: default
+          TRIAGE_FALLBACK_API_KEY: ''
+          TRIAGE_API_KEY: ''
           TRIAGE_DRY_RUN: 'true'
           TRIAGE_REVIEWS: 'off'
           TRIAGE_STATE_DIR: ${{ runner.temp }}/copilot-triage-state
@@ -176,4 +203,16 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$COPILOT_GITHUB_TOKEN" || { echo "Missing COPILOT_GITHUB_TOKEN"; exit 1; }
-          ruby ../triage-engine/lib/assessment.rb
+          ruby .github/triage/run_preview.rb ../triage-engine/lib/assessment.rb
+      - name: Record completed preview step
+        if: steps.preview.outcome == 'success' && steps.reservation.outcome == 'success'
+        run: |
+          printf '%s\n' 'Preview step completed; consult original metrics for decision outcome.' > "$RUNNER_TEMP/copilot-triage-receipt/completed.txt"
+      - name: Persist preview completion witness
+        if: steps.preview.outcome == 'success' && steps.reservation.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.receipt.outputs.name }}-completed
+          path: ${{ runner.temp }}/copilot-triage-receipt/completed.txt
+          retention-days: 90
+          if-no-files-found: error

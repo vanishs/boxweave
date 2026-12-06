@@ -137,3 +137,51 @@ listed; P2 must define head/review-change and reopen behavior. Investigate
 actual repository policy annotation if available. Hosted regression and
 production external/fork positive-path acceptance remain pending; do not
 mark P0 complete on the basis of inventory alone.
+
+## P0 implementation record — attempt receipts and retry policy
+
+Exact first-change validation [47629284660](https://github.com/vanishs/boxweave/actions/runs/47629284660)
+passed 17 credential-free tests and Ruby syntax; [quality gate 47629284669](https://github.com/vanishs/boxweave/actions/runs/47629284669)
+passed. Neither run is a production PR-event acceptance.
+
+Use immutable Actions artifacts as bounded, inspectable attempt witnesses
+([REST artifact listing](https://docs.github.com/en/rest/actions/artifacts)),
+not a write-capable shared cache. A digest of the exact prepared report
+(including PR head, reviews and comments; excluding runner-local state and
+the repository-wide label catalog) identifies an attempt across ingress
+types. The gate rechecks the prepared author and PR scope. The same target
+job concurrency group serializes existing entry points. A complete name
+lookup checks the producer's repository/head repository, v1 ref, workflow
+ID/path, event, first attempt, and SHA. Fork/PR/other-workflow artifacts
+cannot assert a receipt. No artifact content is downloaded or executed.
+A failed or incomplete receipt lookup stops before AI. Successful upload
+of a small metadata-only reservation is required before inference; any
+previous reservation blocks the same report snapshot even if the previous
+run failed or was interrupted. A separate completion witness records
+only that the preview step completed (not that a decision was published).
+Review the original run for outcome. No credentials, report text, prompts
+or model output in artifacts. No GitHub issue/PR write permissions.
+
+Tradeoffs: requested retention is 90 days, subject to repository policy,
+deletion and API visibility; this is bounded attempt deduplication, not
+an exactly-once permanent ledger or publication transaction. A reservation
+may survive a failure before inference starts. An owner must inspect the
+original run before authorizing recovery; do not automatically delete or
+replay receipts. A changed report produces a new digest. P1 must implement
+publication reconciliation and persistent conversation/mute state separately
+from attempt receipts. Scheduled scan still does not enqueue inference;
+connect only after positive-path receipt validation. Artifact API
+permissions, upload visibility and interruption behavior require hosted
+acceptance. No change to GitHub cache security policy.
+
+Native Auto preview now invokes upstream ask_copilot once per prepared
+attempt, without upstream automatic retries or fallback. This also stops
+on quota/provider errors without relying on an undocumented quota API,
+guessing the monthly allowance, or setting a daily credit cap. The existing
+per-session limit and timeout stay. No-decision/transient failures now
+require review rather than automatic retries; this is an intentional
+reliability/cost tradeoff and needs live model regression. Distinguishing
+confirmed monthly exhaustion from session limits, rate limits and generic
+failures across different reports remains open; do not claim the global
+account has exhausted credits on ambiguous errors. Use the pause setting
+if confirmed exhausted. No billing setting is modified.
