@@ -57,9 +57,11 @@ class InventoryTests(unittest.TestCase):
         with patch.object(client.opener, "open", return_value=response) as api:
             client.request("releases?per_page=100&page=1")
             self.assertEqual(api.call_args.args[0].get_header("Authorization"), "Bearer fixture-only")
-        with patch.object(p.urllib.request, "urlopen", return_value=response) as public:
+        with patch.object(client.opener, "open", return_value=response) as public:
             client.manifest("v1.0.0")
-            self.assertIsInstance(public.call_args.args[0], str)
+            self.assertEqual(public.call_args.args[0].full_url,
+                             "https://github.com/vanishs/boxweave/releases/download/v1.0.0/release.json")
+            self.assertIsNone(public.call_args.args[0].get_header("Authorization"))
 
     def test_paginated_and_bounded(self):
         client = p.Github()

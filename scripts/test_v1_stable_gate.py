@@ -48,8 +48,10 @@ class StableGateTests(unittest.TestCase):
         # Exercise this independently of the current repository core size.
         root = self.dir / "source"
         (root / "scripts").mkdir(parents=True)
-        for name in ("VERSION", "go.mod", "install.sh"):
+        for name in ("VERSION", "go.mod", "install.sh", "LICENSE"):
             (root / name).write_bytes((ROOT / name).read_bytes())
+        import shutil
+        shutil.copytree(ROOT / "release-licenses", root / "release-licenses")
         core = b"#" + b"x" * gate.MAX_JSON + b"\n"
         (root / "scripts/uninstall_core.py").write_bytes(core)
         wrapped = manifest.package_uninstaller(core)
@@ -71,6 +73,57 @@ class StableGateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "oversized JSON"):
             gate.obj(b'{"x":"' + b"x" * gate.MAX_JSON + b'"}')
         self.verify(root=root)
+
+    def test_license_asset_exact_source_and_historical_six_file_compatibility(self):
+        import shutil
+        from release_licenses import ASSET, SOURCE_DIR
+        bundle = self.assets / ASSET
+        manifest_path = self.assets / "release.json"
+        original_bundle = bundle.read_bytes()
+        original_manifest = manifest_path.read_bytes()
+        original_sums = (self.assets / "SHA256SUMS").read_bytes()
+
+        def sums():
+            (self.assets / "SHA256SUMS").write_text("".join(
+                gate.sha(f.read_bytes()) + "  " + f.name + "\n"
+                for f in sorted(self.assets.iterdir()) if f.name != "SHA256SUMS"))
+
+        # A forged replacement with internally consistent metadata cannot
+        # displace the independently reviewed exact-source license bytes.
+        altered = original_bundle + b"foreign notice\n"
+        bundle.write_bytes(altered)
+        m = json.loads(original_manifest)
+        m["license_bundle"].update(sha256=gate.sha(altered), size=len(altered))
+        manifest_path.write_text(json.dumps(m))
+        sums()
+        with self.assertRaisesRegex(ValueError, "license bundle source"):
+            self.verify()
+
+        # A historical source has no new inventory or asset; its six-file
+        # manifest remains verifiable, but those bytes fail for current source.
+        bundle.unlink()
+        del m["license_bundle"]
+        manifest_path.write_text(json.dumps(m))
+        sums()
+        with self.assertRaisesRegex(ValueError, "unexpected or missing"):
+            self.verify()
+        historical = self.dir / "historical"
+        (historical / "scripts").mkdir(parents=True)
+        for name in ("VERSION", "go.mod", "install.sh", "scripts/uninstall_core.py", "LICENSE"):
+            shutil.copyfile(ROOT / name, historical / name)
+        self.verify(root=historical)
+
+        # Neither incomplete license source nor a new asset under an old
+        # source can be silently accepted.
+        bundle.write_bytes(original_bundle)
+        manifest_path.write_bytes(original_manifest)
+        (self.assets / "SHA256SUMS").write_bytes(original_sums)
+        with self.assertRaisesRegex(ValueError, "unexpected or missing"):
+            self.verify(root=historical)
+        shutil.copytree(ROOT / SOURCE_DIR, historical / SOURCE_DIR)
+        (historical / SOURCE_DIR / "inventory.json").unlink()
+        with self.assertRaisesRegex(ValueError, "source inventory"):
+            self.verify(root=historical)
 
     def test_asset_byte_inventory_symlink_and_rc_refusal(self):
         files = list(self.assets.iterdir())
@@ -193,7 +246,7 @@ class StableGateTests(unittest.TestCase):
         self.assertEqual(ci.publish(ROOT, self.assets)["publication"], "PUBLISHED_EXACT_READBACK")
         self.assertTrue(state["tagged"])
         self.assertFalse(state["release"]["draft"])
-        self.assertEqual(sum(c[:2] == ("release", "upload") for c in state["calls"]), 6)
+        self.assertEqual(sum(c[:2] == ("release", "upload") for c in state["calls"]), 7)
         calls = state["calls"]
         state["calls"] = []
         self.assertEqual(ci.publish(ROOT, self.assets)["publication"], "PUBLISHED_EXACT_READBACK")

@@ -16,6 +16,8 @@ var (
 	ErrForwardPolicyDenied             = fmt.Errorf("FORWARD_EXTERNAL_POLICY_DENIED: effective host service policy does not permit this external bind: %w", ErrNativeUnsupported)
 	ErrForwardAddressUnverified        = fmt.Errorf("FORWARD_HOST_ADDRESS_UNVERIFIED: address not uniquely verified on an allowed active host interface: %w", ErrNativeUnsupported)
 	ErrIDMapReservationUnavailable     = fmt.Errorf("IDMAP_RESERVATION_UNAVAILABLE: persistent UID/GID reservation is not implemented: %w", ErrNativeUnsupported)
+	ErrRootDiskGrowthRequired          = fmt.Errorf("root disk resize requires verified smaller current size: %w", ErrNativeUnsupported)
+	ErrVolumeGrowthRequired            = fmt.Errorf("volume resize requires verified smaller current size: %w", ErrNativeUnsupported)
 	ErrPrivilegedBoxDenied             = fmt.Errorf("PRIVILEGED_BOX_DENIED: privileged guests are not supported by this confined runtime: %w", ErrNativeUnsupported)
 )
 
@@ -26,6 +28,10 @@ func CapabilityDenialClass(err error) string {
 		class string
 	}{
 		{ErrNetworkAddressCapacityExhausted, "NETWORK_ADDRESS_CAPACITY_EXHAUSTED"},
+		{ErrRootDiskGrowthRequired, "ROOT_DISK_GROWTH_REQUIRED"},
+		{ErrVolumeGrowthRequired, "VOLUME_GROWTH_REQUIRED"},
+		{ErrImageStageSpaceLow, "IMAGE_STAGE_SPACE_LOW"},
+		{ErrImageStageSpaceUnverified, "IMAGE_STAGE_SPACE_UNVERIFIED"},
 		{ErrProjectProxyDenied, "PROJECT_PROXY_DENIED"},
 		{ErrProjectSnapshotDenied, "PROJECT_SNAPSHOT_DENIED"},
 		{ErrProjectBackupDenied, "PROJECT_BACKUP_DENIED"},

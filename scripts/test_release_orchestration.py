@@ -1,3 +1,4 @@
+import json
 """Structural guard for preparation-only workflow, not live Actions proof."""
 from pathlib import Path
 import unittest
@@ -77,7 +78,15 @@ class PreparationWorkflowTests(unittest.TestCase):
         self.assertIn("needs.publish-prepared.result == 'success'",closeout)
         self.assertNotIn("release_publish_prepared.py",closeout)
         self.assertNotIn("overwrite: true",downstream)
-        self.assertIn("inputs.review_json", capture)
+        self.assertNotIn("inputs.review_json", text)
+        self.assertNotIn("REVIEW_JSON", text)
+        self.assertNotIn("--reviews", capture)
+        self.assertIn("inputs.stable_review_decision",capture)
+        self.assertIn("inputs.rc_review_decision",capture)
+        self.assertIn("inputs.review_capture_only",prepare)
+        self.assertIn("!inputs.review_capture_only",prepare)
+        self.assertIn("!inputs.review_capture_only",review)
+        self.assertIn("!inputs.review_capture_only",publication)
         self.assertIn("needs: validate-inputs",capture)
         self.assertIn("needs.validate-inputs.result == 'success'",publication)
 
@@ -107,15 +116,27 @@ class PreparationWorkflowTests(unittest.TestCase):
         validator=workflow.split("\n  validate-inputs:\n",1)[1].split("\n  capture:\n",1)[0]
         script=textwrap.dedent(validator.split("        run: |\n",1)[1])
         default={"RESUME":"","RESUME_PUBLICATION":"","RETIRE":"","DIAGNOSE":"",
-                 "REVIEW_DECISION":"automatic","REVIEW_RUN_ID":"","REVIEW_ATTEMPT":"1",
-                 "REVIEW_REASON":"","REVIEW_JSON":""}
+                 "STABLE_REVIEW_DECISION":"automatic","RC_REVIEW_DECISION":"automatic",
+                 "REVIEW_RUN_ID":"","REVIEW_ATTEMPT":"1","STABLE_REVIEW_REASON":"",
+                 "RC_REVIEW_REASON":"","REVIEW_CAPTURE_ONLY":"false"}
         for values,ok in (({},True),({"RESUME_PUBLICATION":"x"},True),({"DIAGNOSE":"x"},True),
                           ({"RETIRE":"x"},True),({"RESUME":"x"},True),
                           ({"RESUME":"x","RESUME_PUBLICATION":"x"},False),
-                          ({"RESUME_PUBLICATION":"x","REVIEW_DECISION":"patch"},False),
-                          ({"DIAGNOSE":"x","REVIEW_JSON":"{}"},False),
-                          ({"REVIEW_DECISION":"patch","REVIEW_JSON":"{}"},False),
-                          ({"REVIEW_DECISION":"patch","REVIEW_RUN_ID":"42","REVIEW_REASON":"reviewed"},True)):
+                          ({"RESUME_PUBLICATION":"x","STABLE_REVIEW_DECISION":"patch","STABLE_REVIEW_REASON":"x","REVIEW_RUN_ID":"42"},False),
+                          ({"DIAGNOSE":"x","REVIEW_CAPTURE_ONLY":"true"},False),
+                          ({"RETIRE":"x","REVIEW_CAPTURE_ONLY":"true"},False),
+                          ({"RESUME":"x","REVIEW_CAPTURE_ONLY":"true"},False),
+                          ({"REVIEW_CAPTURE_ONLY":"true"},True),
+                          ({"REVIEW_CAPTURE_ONLY":"true","STABLE_REVIEW_DECISION":"patch","STABLE_REVIEW_REASON":"reviewed","REVIEW_RUN_ID":"42"},False),
+                          ({"STABLE_REVIEW_DECISION":"patch","REVIEW_RUN_ID":"42","STABLE_REVIEW_REASON":"reviewed"},True),
+                          ({"RC_REVIEW_DECISION":"patch","REVIEW_RUN_ID":"42","RC_REVIEW_REASON":"reviewed"},True),
+                          ({"STABLE_REVIEW_DECISION":"minor","RC_REVIEW_DECISION":"patch","REVIEW_RUN_ID":"42",
+                            "STABLE_REVIEW_REASON":"stable","RC_REVIEW_REASON":"rc"},True),
+                          ({"STABLE_REVIEW_DECISION":"patch","REVIEW_RUN_ID":"42","RC_REVIEW_REASON":"wrong"},False),
+                          ({"STABLE_REVIEW_REASON":"stray"},False),
+                          ({"REVIEW_RUN_ID":"42"},False),
+                          ({"RC_REVIEW_DECISION":"major-or-unknown","REVIEW_RUN_ID":"42","RC_REVIEW_REASON":"reviewed"},True),
+                          ({"RC_REVIEW_DECISION":"patch","REVIEW_RUN_ID":"42","RC_REVIEW_REASON":"reviewed","REVIEW_ATTEMPT":"0"},False)):
             with self.subTest(values=values):
                 result=subprocess.run(["bash","-c",script],env={**os.environ,**default,**values},capture_output=True)
                 self.assertEqual(result.returncode==0,ok)
@@ -138,8 +159,8 @@ class PreparationWorkflowTests(unittest.TestCase):
         new=(root/".github/workflows/v1-release-orchestration.yml").read_text()
         old=(root/".github/workflows/v1-n2-installed-lifecycle.yml").read_text()
         n2=new.split("\n  prepared-n2:\n",1)[1].split("\n  prepared-s25:\n",1)[0]
-        self.assertEqual(re.search(r"^        mode: \[(.+)\]$",old,re.M)[1],
-                         re.search(r"^        mode: \[(.+)\]$",n2,re.M)[1])
+        self.assertEqual(json.loads(re.search(r"mode: .*?\|\| '(\[.*?\])'",old)[1]),
+                         re.search(r"^        mode: \[(.+)\]$",n2,re.M)[1].split(", "))
         for line in old.splitlines():
             if re.match(r"      (P1B_|P2_R3_|PR178_|PR182_)",line):
                 self.assertIn(line,n2)
@@ -147,6 +168,11 @@ class PreparationWorkflowTests(unittest.TestCase):
         self.assertIn("Require original S25 assertions",new)
         self.assertIn("scripts/release_acceptance.py --output",new)
         self.assertNotIn("go build",n2)
+        # Exact pinned checkout and seal, never live v1 equality during native work.
+        native=new.split("\n  prepared-n2:\n",1)[1].split("\n  publication-review:\n",1)[0]
+        self.assertNotIn("git/ref/heads/v1",native)
+        self.assertIn('test "$(git rev-parse HEAD)" = "$N2_EXACT_HEAD"',native)
+        self.assertIn('test "$(git rev-parse HEAD)" = "$P1B_S25_EXACT_HEAD"',native)
 
 
 if __name__ == "__main__":

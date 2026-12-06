@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/vanishs/boxweave/internal/native"
+	"github.com/vanishs/boxweave/internal/resourcepolicy"
 	"github.com/vanishs/boxweave/internal/state"
 )
 
@@ -68,6 +70,8 @@ func newToolFailure(tool string, err error) ToolFailure {
 		return failure("AUTHORIZATION_REQUIRED", "AUTHORIZATION", "UNVERIFIED", "Authenticate again. Inspect authorized original before any further effect.", noNext("AUTHENTICATE"))
 	case errors.Is(err, state.ErrConflict):
 		return failure("IDEMPOTENCY_CONFLICT", "CALLER_INPUT", "NOT_ADMITTED", "Key conflicts with original intent. Check authorized original; do not change keys to bypass it.", reconnectNext())
+	case errors.Is(err, state.ErrVolumeSizeInvalid):
+		return inputFieldFailure("size_gib", fmt.Sprintf("Volume size must be %d..%d GiB; resize requires growth.", resourcepolicy.MinVolumeGiB, resourcepolicy.MaxVolumeGiB))
 	case errors.Is(err, state.ErrInvalid):
 		return failure("INVALID_INPUT", "CALLER_INPUT", "UNVERIFIED", "Invalid admission or arguments; check schema and original if effect status is uncertain.", noNext("CORRECT_INPUT"))
 	case errors.Is(err, state.ErrScopedIdentityCapacity):
@@ -84,6 +88,12 @@ func newToolFailure(tool string, err error) ToolFailure {
 			code = "BOX_NOT_FOUND_OR_NOT_OWNED"
 		}
 		return failure(code, "AUTHORIZATION_OR_ABSENCE", "UNVERIFIED", "Resource not found or not owned; use authorized listing. No foreign identity is disclosed.", noNext("CHECK_AUTHORIZED_SCOPE"))
+	case errors.Is(err, state.ErrStageReservationCapacity):
+		return failure("STAGE_RESERVATION_CAPACITY", "CAPACITY", "NOT_ADMITTED", "Managed Artifact or file-stage reservation exhausted; inspect authorized storage capacity and settle or remove exact eligible resources. UNKNOWN holds are not free space.", statusNext())
+	case errors.Is(err, state.ErrStageSpaceLow):
+		return failure("STAGE_FILESYSTEM_SPACE_LOW", "CAPACITY", "NOT_ADMITTED", "Observed private staging filesystem lacks space for the requested allocation and safety margin. Inspect storage capacity; do not clear unknown stages.", statusNext())
+	case errors.Is(err, state.ErrStageSpaceUnverified):
+		return failure("STAGE_FILESYSTEM_UNVERIFIED", "NATIVE_PRECONDITION", "NOT_ADMITTED", "Private staging filesystem could not be safely observed. Inspect host status; local Doctor if unresolved.", statusNext())
 	case errors.Is(err, state.ErrResourceLocked):
 		code, msg := "RESOURCE_SCOPE_UNVERIFIED_OR_LOCKED", "Resource protection or scope evidence is incomplete. Inspect authorized activity; escalate only if evidence remains unresolved."
 		if tool == "box_peer_set" {
@@ -93,7 +103,7 @@ func newToolFailure(tool string, err error) ToolFailure {
 	}
 	if code := native.CapabilityDenialClass(err); code != "" {
 		category := "NATIVE_PRECONDITION"
-		if code == "NETWORK_ADDRESS_CAPACITY_EXHAUSTED" {
+		if code == "NETWORK_ADDRESS_CAPACITY_EXHAUSTED" || code == "IMAGE_STAGE_SPACE_LOW" {
 			category = "CAPACITY"
 		}
 		return failure(code, category, "UNVERIFIED", "Required safe capability or capacity unavailable; inspect host status and documented supported constraints.", statusNext())

@@ -241,3 +241,21 @@ func TestP3ReadPageAndPreviewCoverage(t *testing.T) {
 		t.Fatal("invalid UTF-8 accepted")
 	}
 }
+
+func TestP5ReadPageContinuationWireFields(t *testing.T) {
+	for _, tc := range []struct {
+		offset int64
+		next   any
+		reason string
+	}{
+		{0, int64(4), "paged_read"},
+		{native.MaxGuestFileOffset - 4, native.MaxGuestFileOffset, "paged_read"},
+		{native.MaxGuestFileOffset, nil, "offset_limit"},
+	} {
+		out := workflowMap{}
+		page := native.GuestFilePage{Data: []byte("data"), Size: native.MaxGuestFileOffset + 16, Offset: tc.offset}
+		if e := addReadPageFields(out, page, false); e != nil || out["complete"] != false || out["ended"] != false || out["next_offset"] != tc.next || out["incomplete_reason"] != tc.reason {
+			t.Fatal(out, e)
+		}
+	}
+}

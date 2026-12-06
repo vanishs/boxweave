@@ -124,7 +124,7 @@ func nativePeerFreshGuardRestore(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	p, _, err := scopedPeerBootCurrent(nativePeerFreshJournalDir, 0, r, initial, "")
+	p, _, err := scopedPeerBootCurrentContext(ctx, nativePeerFreshJournalDir, 0, r, initial, "")
 	if err != nil {
 		return err
 	}
@@ -152,7 +152,7 @@ func nativePeerFreshGuardCurrent(ctx context.Context, project, bridge string) (n
 	if r.Project != project || r.Bridge != bridge {
 		return r, errors.New("fresh guard scope changed")
 	}
-	current, _, err := scopedPeerBootCurrent(nativePeerFreshJournalDir, 0, r, p, "")
+	current, _, err := scopedPeerBootCurrentContext(ctx, nativePeerFreshJournalDir, 0, r, p, "")
 	if err != nil {
 		return r, err
 	}

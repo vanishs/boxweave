@@ -699,6 +699,9 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 	if err = validateArchiveChildAdmissionTx(ctx, tx, a); err != nil {
 		return Receipt{}, err
 	}
+	if err = s.checkStageAdmission(ctx, a); err != nil {
+		return Receipt{}, err
+	}
 	// An active peer grant, unknown network address fence or exposed proxy
 	// forbids lifecycle mutations that could recycle an authorized native IP.
 	// This is checked in the SAME transaction as per-Box/ACL admission locks.

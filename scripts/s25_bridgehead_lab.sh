@@ -49,7 +49,7 @@ P1B_S25_PARENT
      release_version="$(python3 scripts/pr191_s2_ci_gate.py --release-version)"
      python3 scripts/release_native_input.py --directory "${BW_RELEASE_ASSETS:?}" --seal "${BW_RELEASE_SEAL:?}"        --tag "v$release_version" --source "$(git rev-parse HEAD)" --destination "$work/staging/boxweave"
      ;;
-   *) CGO_ENABLED=1 go build -trimpath -ldflags "-X main.version=1.0.25-s25lab -X main.commit=$(git rev-parse HEAD)" -o "$work/staging/boxweave" ./cmd/boxweave
+   *) python3 scripts/ci_native_build.py build --profile s25 --source "$(git rev-parse HEAD)" --path "$work/staging/boxweave" --temp-root "$work/staging"
      ;;
  esac
  fi
@@ -65,11 +65,15 @@ fi
 # CI package selection: unrelated optional repository is not needed.
 # Required repository signatures and exact package checks are unchanged.
 sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" python3 scripts/pr191_ci_apt_sources.py
-sudo apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=2 update -qq
-sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl gpg python3 iproute2 nftables conntrack dnsmasq-base >/dev/null
+. scripts/pr191_ci_apt_stage.sh
+CI_APT_PREFIX=S25
+ci_apt_stage ubuntu-index 180 update -qq
+ci_apt_stage ubuntu-packages 300 install -y --no-install-recommends ca-certificates curl gpg python3 iproute2 nftables conntrack dnsmasq-base
 sudo install -d -m 0755 /etc/apt/keyrings
-curl -fsSL --max-time 35 https://pkgs.zabbly.com/key.asc -o "$work/staging/zabbly.asc"
+phase_started="$(date +%s)"
+curl -fsSL --connect-timeout 15 --max-time 35 https://pkgs.zabbly.com/key.asc -o "$work/staging/zabbly.asc"
 python3 scripts/pr191_ci_apt_sources.py verify-incus-key "$work/staging/zabbly.asc"
+echo "S25_STAGE_END=incus-signing-key elapsed_s=$(($(date +%s)-phase_started))"
 sudo install -m 0644 "$work/staging/zabbly.asc" /etc/apt/keyrings/s25-zabbly.asc
 sudo tee /etc/apt/sources.list.d/s25-zabbly.sources >/dev/null <<'S25_APT_SOURCE'
 Enabled: yes
@@ -80,12 +84,15 @@ Components: main
 Architectures: amd64
 Signed-By: /etc/apt/keyrings/s25-zabbly.asc
 S25_APT_SOURCE
-sudo apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=2 update -qq
+ci_apt_stage incus-index 180 update -qq
 pkg="$(python3 scripts/pr191_ci_apt_sources.py incus-package)"
 test -n "$pkg"
 if [ "${P1B_S25_SCOPED:-0}" = 1 ]; then
- sudo env P1B_S25_SCOPED=1 BW_S25_SETUP_LAYER=outer GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
+ phase_started="$(date +%s)"
+ ci_apt_config "$work/private/ci-apt.conf"
+ sudo timeout --kill-after=15s 720s env APT_CONFIG="$work/private/ci-apt.conf" P1B_S25_SCOPED=1 BW_S25_SETUP_LAYER=outer GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
    sh scripts/pr191_s25_scoped_setup.sh bootstrap /usr/local/bin/boxweave-s25-candidate "$candidate_sha" "$pkg" "$work/private"
+ echo "S25_STAGE_END=native-bootstrap elapsed_s=$(($(date +%s)-phase_started))"
 else
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "incus=$pkg" "incus-client=$pkg" "incus-base=$pkg" >/dev/null
 sudo systemctl start incus.service
@@ -104,7 +111,9 @@ if sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONF
  echo S25_FAIL_FOREIGN_PROJECT_ACCESS >&2; exit 83
 fi
 echo S25_LAB_FOREIGN_NATIVE_PROJECT_DENIED=PASS
+phase_started="$(date +%s)"
 sudo incus image copy images:ubuntu/24.04 local: --target-project "$project" --alias boxweave-ubuntu-24.04 >/dev/null
+echo "S25_STAGE_END=image-copy elapsed_s=$(($(date +%s)-phase_started))"
 if [ "${P1B_S25_SCOPED:-0}" = 1 ]; then
  # Reuse the exact image already acquired by the authorized disposable L0.
  # No new CONNECT hosts, parent socket, image server or production capability.

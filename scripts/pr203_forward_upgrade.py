@@ -43,6 +43,15 @@ def cli(command, project, *args, success=True):
     return p.stderr
 
 
+
+def wrapper(project, *args, success=True):
+    p = subprocess.run(["sh", "install.sh", "--project", project, *args], text=True,
+                       capture_output=True, timeout=620)
+    assert (p.returncode == 0) == success, (p.returncode, p.stderr, p.stdout)
+    rows = [json.loads(line) for line in p.stdout.splitlines() if line.startswith("{")]
+    return p.stdout, rows, p.stderr
+
+
 @contextmanager
 def held_native_shell(project, name):
     """A real, bounded interactive Exec outside BoxWeave's operation ledger."""
@@ -174,6 +183,15 @@ def main(project, source, first, candidate, target_sha):
         assert reviewed["ready"] and reviewed["transition"] == "FORWARD", reviewed
         assert reviewed["owned_boxes"] == 3 and reviewed["pending_originals"] == 0
         review = reviewed["review_sha256"]
+        wrapper_args = ["--local-binary", str(new), "--sha256", target_sha]
+        preview, rows, _ = wrapper(project, "--plan", *wrapper_args)
+        assert rows[-1] == reviewed, rows[-1]
+        assert "PLAN_ONLY:" in preview and not FENCE.exists() and not STAGED.exists()
+        host = next(line.split("=", 1)[1] for line in preview.splitlines() if line.startswith("host_machine_id_sha256="))
+        _, _, refusal = wrapper(project, "--apply", *wrapper_args, "--confirm-host-sha256", host,
+                                "--upgrade-review-sha256", "0"*64, success=False)
+        assert "UPGRADE_REVIEW_CHANGED_OR_BLOCKED" in refusal and not FENCE.exists()
+        print("UNIFIED_INSTALL_UPGRADE_PLAN_NEGATIVE=PASS", flush=True)
         noop = cli("upgrade-plan", project, "-source-binary", str(old), "-expect-sha256", first)
         assert noop["transition"] == "EXACT_NOOP" and noop["ready"]
         assert "UPGRADE_CANDIDATE_DIGEST" in cli("upgrade-plan", project, "-source-binary", str(new),
@@ -313,7 +331,13 @@ def main(project, source, first, candidate, target_sha):
             assert cli("upgrade-status", project) == observed
             assert exact_native(project, ids) == native and pid("incus.service") == incus_pid
             print("P2_FORWARD_POSTACTIVATION_INTERRUPTION=PASS", flush=True)
-            result = cli("upgrade-resume", project, *resume)
+            _, rows, _ = wrapper(project, "--upgrade-status")
+            assert rows[-1] == observed
+            completion, rows, _ = wrapper(project, "--upgrade-resume", "--confirm-host-sha256", host,
+                                          "--upgrade-review-sha256", review)
+            result = rows[-1]
+            assert "UPGRADE_COMPLETE:" in completion
+            print("UNIFIED_INSTALL_UPGRADE_ORIGINAL_RESUME=PASS", flush=True)
             assert result["phase"] == "COMPLETE" and result["review"]["review_sha256"] == review
             assert not FENCE.exists() and not STAGED.exists()
             assert hashlib.sha256(Path(BIN).read_bytes()).hexdigest() == target_sha
@@ -349,6 +373,14 @@ def main(project, source, first, candidate, target_sha):
                         "-project", project, "-id", token_receipt_id(receipt)],
                        check=True, stdout=subprocess.DEVNULL)
         print("P2_FORWARD_STATE_CONTINUITY=PASS", flush=True)
+        preview, rows, _ = wrapper(project, "--plan", *wrapper_args)
+        noop_review = rows[-1]
+        assert noop_review["transition"] == "EXACT_NOOP" and noop_review["ready"]
+        completion, rows, _ = wrapper(project, "--apply", *wrapper_args, "--confirm-host-sha256", host,
+                                      "--upgrade-review-sha256", noop_review["review_sha256"])
+        assert rows[-1]["phase"] == "EXACT_NOOP" and "UPGRADE_EXACT_NOOP:" in completion
+        assert not FENCE.exists() and not STAGED.exists() and exact_native(project, ids) == native
+        print("UNIFIED_INSTALL_UPGRADE_EXACT_NOOP=PASS", flush=True)
 
 
 if __name__ == "__main__":

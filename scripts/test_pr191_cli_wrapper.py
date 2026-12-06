@@ -21,25 +21,40 @@ class CurrentInstallCLIContract(unittest.TestCase):
             with self.assertRaises(SystemExit) as exit:
                 NS["main"]()
         self.assertEqual(exit.exception.code, 0)
-        for name in ("--upgrade", "--guided-fresh-plan", "--pool", "--network", "--acl"):
+        for name in ("--guided-fresh-plan", "--pool", "--network", "--acl"):
             self.assertNotIn(name, output.getvalue())
-        for name in ("--plan", "--apply", "--interactive", "--scoped-fresh-review-sha256"):
+        for name in ("--plan", "--apply", "--interactive", "--scoped-fresh-review-sha256",
+                     "--upgrade", "--fresh", "--upgrade-status", "--upgrade-resume",
+                     "--upgrade-review-sha256"):
             self.assertIn(name, output.getvalue())
 
     def test_obsolete_selectors_refuse_before_candidate_access(self):
-        for args, message in [
-            (["--upgrade"], "legacy installation and upgrade unsupported"),
+        selectors = [
             (["--guided-fresh-plan"], "legacy installation and upgrade unsupported"),
             (["--pool", "irrelevant"], "native scope is derived"),
             (["--network", "irrelevant"], "native scope is derived"),
             (["--acl", "irrelevant"], "native scope is derived"),
-        ]:
-            with self.subTest(args=args), patch.object(sys, "argv", ["install.sh", *args]):
-                with patch.dict(NS, {"refuse_scoped_existing": lambda: None}):
-                    with patch.object(NS["os"].path, "lexists", return_value=False):
-                        with patch.dict(NS, {"get_bytes": lambda *a: self.fail("candidate accessed")}):
-                            with self.assertRaisesRegex(NS["InstallError"], message):
-                                NS["main"]()
+        ]
+        # Invalid selectors are independent of privilege and candidate source.
+        for uid in (0, 1000):
+            for args, message in selectors:
+                for candidate in (["--version", "v1.1.0"],
+                                  ["--local-binary", "/unused/candidate", "--sha256", "a" * 64]):
+                    with self.subTest(uid=uid, args=args, candidate=candidate), \
+                            patch.object(sys, "argv", ["install.sh", *args, *candidate]), \
+                            patch.object(NS["os"], "geteuid", return_value=uid), \
+                            patch.dict(NS, {"get_bytes": lambda *a: self.fail("release accessed"),
+                                            "Path": lambda *a: self.fail("local path accessed")}):
+                        with self.assertRaisesRegex(NS["InstallError"], message):
+                            NS["main"]()
+
+    def test_valid_plan_still_requires_root(self):
+        with patch.object(sys, "argv", ["install.sh", "--plan", "--version", "v1.1.0"]), \
+                patch.object(NS["os"], "geteuid", return_value=1000), \
+                patch.dict(NS, {"get_bytes": lambda *a: self.fail("candidate accessed")}):
+            with self.assertRaisesRegex(NS["InstallError"], "local root required"):
+                NS["main"]()
+
 
 class DoctorPostflightTests(unittest.TestCase):
     def incomplete(self, mode="UNVERIFIED", reason="LOCAL_MCP_UNAVAILABLE", foreign=0):

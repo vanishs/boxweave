@@ -50,14 +50,16 @@ def workflow_context(env, root):
     return source, int(run_id), actor
 
 
-def capture_bundle(root, source, run_id, channel, reviews, *, read_token=None, attempt=1,
-                   review_choice="automatic", review_run="", review_attempt="1", review_reason="",actor=""):
-    from release_review_choice import validate_choice,load_original,reviews_from_packet
-    choice=validate_choice(review_choice,review_run,review_attempt,review_reason)
+def capture_bundle(root, source, run_id, channel, *, read_token=None, attempt=1,
+                   stable_choice="automatic", rc_choice="automatic", review_run="",
+                   review_attempt="1", stable_reason="", rc_reason="", capture_only=False, actor=""):
+    from release_review_choice import validate_choices,load_original,reviews_from_packet,selected_choices
+    choice=validate_choices(stable_choice,rc_choice,review_run,review_attempt,
+                            stable_reason,rc_reason,capture_only=capture_only)
     policy.require(type(attempt) is int and attempt>0,"invalid capture attempt")
     policy.require(choice is None or choice[0]!=run_id,"review must reference an earlier capture invocation")
-    policy.require(choice is None or not reviews,"cannot combine legacy review JSON and review choice")
     records = {}
+    reviews = {}
     api=planner.Github(read_token)
     original=None
     if choice is not None:
@@ -71,23 +73,31 @@ def capture_bundle(root, source, run_id, channel, reviews, *, read_token=None, a
             return captured[sha]
         unresolved=planner.plan(root,source,api,[],channel,{},public_audit=True,
                                 capture_source=existing,capture_record=records)
-        reviews=reviews_from_packet(prior["audit"],unresolved,review_choice,review_reason,origin,actor)
+        decisions=selected_choices(stable_choice,rc_choice,stable_reason,rc_reason)
+        preflight=prior.get("capture_only",False)
+        reviews=reviews_from_packet(prior["audit"],unresolved,decisions,origin,actor,capture_only=preflight)
         audit=planner.plan(root,source,api,[],channel,reviews,public_audit=True,
                            capture_source=existing,capture_record=records)
-        original={**origin,"decision":review_choice,"actor":actor}
+        original={**origin,"format":2,"decisions":decisions,"actor":actor,"capture_only":preflight}
     else:
         audit = planner.plan(root, source, api, [], channel, reviews,
                              public_audit=True, capture_record=records)
     return {"format": 1, "run_id": run_id,"attempt":attempt, "source": source, "channel": channel,
-            "captures": records, "audit": audit, "reviews": reviews,"review_origin":original}
+            "captures": records, "audit": audit, "reviews": reviews,"review_origin":original,
+            "capture_only":capture_only}
 
 
 def plan_from_bundle(root, source, run_id, channel, bundle, api, reservations):
     policy.require(bundle.get("format") == 1 and bundle.get("run_id") == run_id
                    and bundle.get("source") == source and bundle.get("channel") == channel,
                    "capture bundle invocation mismatch")
+    policy.require(bundle.get("capture_only",False) is False,"capture-only cannot enter protected preparation")
     captures = bundle.get("captures")
     policy.require(isinstance(captures, dict), "missing source capture bundle")
+    reviews=bundle.get("reviews",{})
+    origin=bundle.get("review_origin")
+    policy.require(isinstance(reviews,dict) and bool(reviews)==(origin is not None),
+                   "manual review records require retained verified comparison decisions")
 
     def existing_capture(_root, sha):
         policy.require(sha in captures, "authenticated baseline differs from capture; replan")
@@ -96,20 +106,10 @@ def plan_from_bundle(root, source, run_id, channel, bundle, api, reservations):
     # The public audit verdict is never used as authority. Re-evaluate using
     # actual draft-visible inventory, exact refs, manifests, path delta and reviews.
     result=planner.plan(root, source, api, reservations, channel,
-                        bundle.get("reviews"), capture_source=existing_capture)
-    if bundle.get("review_origin") is not None:
-        from release_review_choice import DECISIONS
-        origin=bundle["review_origin"]
-        policy.require(isinstance(origin,dict) and origin.get("decision") in DECISIONS
-                       and type(origin.get("run_id")) is int and origin["run_id"]>0
-                       and type(origin.get("attempt")) is int and origin["attempt"]>0
-                       and type(origin.get("artifact_id")) is int and origin["artifact_id"]>0
-                       and all(isinstance(origin.get(k),str) and policy.DIGEST.fullmatch(origin[k])
-                               for k in ("archive_sha256","packet_sha256"))
-                       and isinstance(origin.get("actor"),str) and origin["actor"],
-                       "invalid retained review origin")
-        policy.require(origin["run_id"]!=run_id and bool(bundle.get("reviews")),
-                       "review origin must identify an earlier capture")
+                        reviews, capture_source=existing_capture)
+    if origin is not None:
+        from release_review_choice import validate_origin
+        validate_origin(origin,reviews,bundle.get("audit",{}),result,run_id)
         result["review_origin"]=origin
     return result
 
@@ -162,7 +162,8 @@ def prepare(root, source, run_id, actor, channel, store, api, inventory_api,
         policy.require(row["plan"].get("channel", channel) == channel,
                        "resume channel does not match original intent")
     # Reconcile the original record after cancellation/lost replies. A completed
-    # source must still match current v1 before downstream handoff.
+    # source remains pinned; only verified independent v1 advancement may
+    # occur before downstream handoff.
     if resume_id and row["state"]=="BLOCKED" and row.get("reason")=="Required quality-gate failed":
         row=intent.recover_failed_check(store,api,row)
     deadline = time.monotonic() + wait_seconds
@@ -174,8 +175,8 @@ def prepare(root, source, run_id, actor, channel, store, api, inventory_api,
                 break
             time.sleep(min(15, max(0, deadline-time.monotonic())))
     if row["state"] == "SOURCE_READY":
-        policy.require(api.protected_head() == row["merged_source"],
-                       "prepared source no longer current; reconcile original")
+        from release_controller_recovery import independent_advance
+        independent_advance(root,row["merged_source"],api.protected_head())
     return {"state": row["state"], "intent_id": row["intent_id"],
             "revision": row["revision"], "source": row["source"],
             "prepared_source": row.get("merged_source"), "tag": row["plan"].get("tag"),
@@ -188,7 +189,6 @@ def main():
     p.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
     p.add_argument("--channel", choices=("stable", "rc"), default="stable")
     p.add_argument("--bundle", type=Path, required=True)
-    p.add_argument("--reviews", type=Path)
     p.add_argument("--resume", default="")
     args = p.parse_args()
     try:
@@ -205,13 +205,17 @@ def main():
                                and os.environ.get("GITHUB_WORKFLOW_REF") ==
                                "vanishs/boxweave/.github/workflows/v1-release-orchestration.yml@refs/heads/v1",
                                "read credential outside protected capture job")
-            reviews = bounded_json(args.reviews) if args.reviews else {}
-            bundle = capture_bundle(args.root, source, run_id, args.channel, reviews,
+            capture_only=os.environ.get("REVIEW_CAPTURE_ONLY","false")
+            policy.require(capture_only in ("true","false"),"invalid capture-only mode")
+            bundle = capture_bundle(args.root, source, run_id, args.channel,
                                     read_token=read_token,attempt=int(os.environ.get("GITHUB_RUN_ATTEMPT","1")),
-                                    review_choice=os.environ.get("REVIEW_DECISION","automatic"),
+                                    stable_choice=os.environ.get("STABLE_REVIEW_DECISION","automatic"),
+                                    rc_choice=os.environ.get("RC_REVIEW_DECISION","automatic"),
                                     review_run=os.environ.get("REVIEW_RUN_ID",""),
                                     review_attempt=os.environ.get("REVIEW_ATTEMPT","1"),
-                                    review_reason=os.environ.get("REVIEW_REASON",""),actor=actor)
+                                    stable_reason=os.environ.get("STABLE_REVIEW_REASON",""),
+                                    rc_reason=os.environ.get("RC_REVIEW_REASON",""),
+                                    capture_only=capture_only=="true",actor=actor)
             raw = policy.json_bytes(bundle)
             policy.require(len(raw) <= MAX_BUNDLE, "capture bundle too large")
             args.bundle.write_bytes(raw)
@@ -226,10 +230,27 @@ def main():
                     if audit.get("tag"):out.write("Proposed tag: "+audit["tag"]+"\n\n")
                     from release_review_choice import summary
                     out.write(summary(audit))
-                    if audit["advisory_status"]=="review":
-                        out.write(f"Review capture run {run_id}, attempt {bundle['attempt']}. Inspect the exact capture artifact and full comparison; choose a behavioral decision only if justified.\n\n")
+                    if bundle["capture_only"]:
+                        out.write("Capture-only: protected preparation and publication are disabled.\n\n")
+                    if bundle["review_origin"]:
+                        original=bundle["review_origin"]
+                        out.write(f"Reviewed original capture run {original['run_id']}, attempt {original['attempt']}. ")
+                        out.write("If further behavioral review is needed, reference that original automatic capture, not this reviewed run.\n\n")
+                    elif audit["advisory_status"]=="review" or bundle["capture_only"]:
+                        out.write(f"Original capture: review_run_id={run_id}, review_attempt={bundle['attempt']}.\n\n")
+                        from release_review_choice import behavioral_review_roles
+                        roles=behavioral_review_roles(audit)
+                        if roles:
+                            out.write("Unresolved comparisons: "+", ".join(roles)+". Select each justified classification independently.\n\n")
+                        elif audit["advisory_status"]=="review":
+                            out.write("No unresolved behavioral comparison: reconcile VERSION, tag or inventory conflicts instead of overriding classification.\n\n")
+                        else:
+                            out.write("Deliberate read-only preflight: an applicable resolved comparison can be reviewed using its own decision and reason.\n\n")
+                        out.write("Use a new dispatch with the same source/channel, stable_review_decision and/or rc_review_decision and corresponding reasons; leave other choices automatic. Never combine review with recovery routes.\n\n")
                     out.write("This capture is not release approval.\n")
             return 0
+        policy.require(os.environ.get("REVIEW_CAPTURE_ONLY","false")=="false",
+                       "capture-only cannot enter protected preparation")
         policy.require(os.environ.get("BOXWEAVE_RELEASE_ROUTE") == "unified"
                        and os.environ.get("BOXWEAVE_RELEASE_PREPARATION_ENABLED") == "true",
                        "remote preparation not enabled")
@@ -263,4 +284,7 @@ def main():
 
 
 if __name__ == "__main__":
+    import atexit
+    from ci_read_metrics import GLOBAL
+    atexit.register(GLOBAL.emit)
     raise SystemExit(main())

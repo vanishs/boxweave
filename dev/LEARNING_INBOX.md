@@ -48,7 +48,7 @@ for ordinary development.
 
 | ID | Observation / source | Disposition and next step |
 | --- | --- | --- |
-| BDH-L001 | [#188 H5](../docs/development/PR188_H5_DELIVERY.md): missing Git caused 13 Git-dependent errors; missing origin/v1 ref caused an earlier attempt to fail. | Candidate: environment preflight distinguishes Git/base-ref needs per test. Initial environment skill includes these checks; automation and fresh regression not yet verified. |
+| BDH-L001 | [#188 H5](../docs/history/development/PR188_H5_DELIVERY.md): missing Git caused 13 Git-dependent errors; missing origin/v1 ref caused an earlier attempt to fail. | Candidate: environment preflight distinguishes Git/base-ref needs per test. Initial environment skill includes these checks; automation and fresh regression not yet verified. |
 | BDH-L002 | Same H5 evidence: populated Box caused clean-state fixture failures; two external installer tests required a clean host. | Candidate: fixture capability tags and separate clean CI lane. Initial verification skill prevents treating fixture limits as PASS. Do not alter production admission. |
 | BDH-L003 | Same H5 evidence: prior CI was bound to H4B parent; H5 required exact-head candidate and independent CI, with merge-result distinct. | Candidate: deterministic SHA/evidence binding check. Initial verification skill records the distinction; automation/eval pending. |
 
@@ -97,32 +97,32 @@ The original historical report owns actual commands, IDs and results. These obse
 
 - [BDH-L014 revision 5](learning/BDH-L014/00000005.json) structures historical BDH-L005 (do not duplicate), links real U2 friction, records deferral and rediscovery, and attaches the bounded Box source-transfer Skill improvement. [Revision 6](learning/BDH-L014/00000006.json) reconciles documented #191 reuse; [revision 7](learning/BDH-L014/00000007.json) records a distinct actual #192 transfer reuse. Candidate remains pending review; inspect implementation instead of duplicating it. Neither observation establishes independent Agent efficacy or promotion.
 
-- [BDH-L014 revision 8](learning/BDH-L014/00000008.json): actual independent ordinary transfer investigation and manual pending handoff reconciled against the original Box evidence. [Feedback](../docs/development/BDH_V06_INDEPENDENT_TRANSFER_FEEDBACK.json) and [witness disposition](../docs/development/BDH_V06_RELIABLE_EVOLVE_PLAN.md#e4-independent-ordinary-task-witness-and-reconciliation-2026-11-25). Existing candidate remains open; assess a separate bounded manifest/resume helper after v0.6 acceptance, not an automatic promotion or duplicate capture. The prior independent Agent did not itself commit the structured record.
+- [BDH-L014 revision 8](learning/BDH-L014/00000008.json): actual independent ordinary transfer investigation and manual pending handoff reconciled against the original Box evidence. [Feedback](../docs/development/BDH_V06_INDEPENDENT_TRANSFER_FEEDBACK.json) and [witness disposition](../docs/history/development/BDH_V06_RELIABLE_EVOLVE_PLAN.md#e4-independent-ordinary-task-witness-and-reconciliation-2026-11-25). Existing candidate remains open; assess a separate bounded manifest/resume helper after v0.6 acceptance, not an automatic promotion or duplicate capture. The prior independent Agent did not itself commit the structured record.
 
-- [BDH-L014 revision 9](learning/BDH-L014/00000009.json): a second ordinary Agent autonomously began work, rediscovered and used the bounded transfer procedure, appended an exact observation in a separate inbox, and recorded a reconciled local HANDOFF. [Original report](https://github.com/vanishs/boxweave/pull/192#issuecomment-7157664834); [original work history](../docs/development/BDH_V06_RESUME_WORK_HISTORY/00000002.json) imported byte-for-byte. No promotion or complete helper. Actual transport failure and crash durability remain follow-up validation.
+- [BDH-L014 revision 9](learning/BDH-L014/00000009.json): a second ordinary Agent autonomously began work, rediscovered and used the bounded transfer procedure, appended an exact observation in a separate inbox, and recorded a reconciled local HANDOFF. [Original report](https://github.com/vanishs/boxweave/pull/192#issuecomment-7157664834); [original work history](../docs/history/development/BDH_V06_RESUME_WORK_HISTORY/00000002.json) imported byte-for-byte. No promotion or complete helper. Actual transport failure and crash durability remain follow-up validation.
 
-- [BDH-L012 revision 3](learning/BDH-L012/00000003.json): P0 closeout after #192 merge recorded actual exact-source CI and native gate separation; [work history](../docs/development/CONSOLIDATION_P0_CLOSE_WORK_HISTORY/00000002.json) reconciled by original local feedback operation. Reuse only, candidate remains open; no new implementation or promotion.
+- [BDH-L012 revision 3](learning/BDH-L012/00000003.json): P0 closeout after #192 merge recorded actual exact-source CI and native gate separation; [work history](../docs/history/development/CONSOLIDATION_P0_CLOSE_WORK_HISTORY/00000002.json) reconciled by original local feedback operation. Reuse only, candidate remains open; no new implementation or promotion.
 
-- [BDH-L014 revision 10](learning/BDH-L014/00000010.json): actual P1a edit admission refusal followed by verified exclusive script and short Exec; [work feedback](../docs/development/CONSOLIDATION_P1A_WORK_HISTORY/00000002.json) reconciled. Reuse, no new implementation or promotion.
+- [BDH-L014 revision 10](learning/BDH-L014/00000010.json): actual P1a edit admission refusal followed by verified exclusive script and short Exec; [work feedback](../docs/history/development/CONSOLIDATION_P1A_WORK_HISTORY/00000002.json) reconciled. Reuse, no new implementation or promotion.
 
-- [BDH-L014 revision 11](learning/BDH-L014/00000011.json): P1b proactive exclusive transfer and exact readback; [append-only corrected work feedback](../docs/development/CONSOLIDATION_P1B_SOURCE_WORK_HISTORY/00000003.json) reconciled. Reuse, no promotion.
+- [BDH-L014 revision 11](learning/BDH-L014/00000011.json): P1b proactive exclusive transfer and exact readback; [append-only corrected work feedback](../docs/history/development/CONSOLIDATION_P1B_SOURCE_WORK_HISTORY/00000003.json) reconciled. Reuse, no promotion.
 
-- [Bounded Operation observation candidate](../docs/development/BDH_OPERATION_POLLING_CHECKPOINT.md): actual P1 short-wait repetition and budget exhaustion; owner-authorized verification Skill refinement. Candidate, ordinary-task observation pending; no automatic promotion or proven savings.
+- [Bounded Operation observation candidate](../docs/history/development/BDH_OPERATION_POLLING_CHECKPOINT.md): actual P1 short-wait repetition and budget exhaustion; owner-authorized verification Skill refinement. Candidate, ordinary-task observation pending; no automatic promotion or proven savings.
 
-- [BDH-L012 revision 5](learning/BDH-L012/00000005.json): [consolidated CI observation](../docs/development/BDH_CI_OBSERVATION_CHECKPOINT.md), candidate refinement; independent benefit pending.
+- [BDH-L012 revision 5](learning/BDH-L012/00000005.json): [consolidated CI observation](../docs/history/development/BDH_CI_OBSERVATION_CHECKPOINT.md), candidate refinement; independent benefit pending.
 
-- [Early checkpoint candidate](../docs/development/BDH_EARLY_CHECKPOINT.md): actual P1 interruption and reuse; candidate refinement of existing resume Skill and template. Observe overhead and actual recovery; no proven benefit yet.
+- [Early checkpoint candidate](../docs/history/development/BDH_EARLY_CHECKPOINT.md): actual P1 interruption and reuse; candidate refinement of existing resume Skill and template. Observe overhead and actual recovery; no proven benefit yet.
 
-- [Finish Gate and compact resume candidate](../docs/development/BDH_FINISH_GATE_CHECKPOINT.md): owner-authorized bounded workflow refinement; regression and Eval evidence, independent review and real-task benefit pending.
+- [Finish Gate and compact resume candidate](../docs/history/development/BDH_FINISH_GATE_CHECKPOINT.md): owner-authorized bounded workflow refinement; regression and Eval evidence, independent review and real-task benefit pending.
 
-- [BDH-L015](learning/BDH-L015/00000001.json): [staged batch candidate](../docs/development/BDH_STAGED_BATCH_CHECKPOINT.md); actual D30 byte comparison, real-task reuse and independent review pending.
+- [BDH-L015](learning/BDH-L015/00000001.json): [staged batch candidate](../docs/history/development/BDH_STAGED_BATCH_CHECKPOINT.md); actual D30 byte comparison, real-task reuse and independent review pending.
 
 
 ## Improvement cycle continuity
 
 - Cycle 2026-11-26-01 (retrospective starting checkpoint): PR #191,
   evidence D24-D31; prior candidate [BDH-L015](learning/BDH-L015/00000001.json).
-  [Implementation](../docs/development/BDH_STAGED_BATCH_CHECKPOINT.md)
+  [Implementation](../docs/history/development/BDH_STAGED_BATCH_CHECKPOINT.md)
   and [actual reuse](https://github.com/vanishs/boxweave/pull/191#issuecomment-7206324169).
   Product head 93774b943be882fb15fddd93164a38f7231d1ed0. Local tests
   passed and actual staged delivery used the candidate; export reduction

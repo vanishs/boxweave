@@ -1,0 +1,54 @@
+name: v1 Native development (single lane; not acceptance)
+on:
+  workflow_dispatch:
+    inputs:
+      lane:
+        description: One exact PR N2 lane (see ci_native_modes.py list)
+        type: string
+        required: true
+      expected_source:
+        description: Exact 40-character SHA of selected unprotected topic branch
+        type: string
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      modes: ${{ steps.plan.outputs.modes }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Validate exact topic dispatch and select one lane
+        id: plan
+        run: python3 scripts/ci_native_modes.py development-plan
+  development-lane:
+    needs: plan
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/v1-n2-installed-lifecycle.yml
+    with:
+      modes: ${{ needs.plan.outputs.modes }}
+      development: true
+  development-result:
+    needs: [plan, development-lane]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require actual selected-lane success
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          LANE_RESULT: ${{ needs.development-lane.result }}
+          LANE_PASS: ${{ needs.development-lane.outputs.development_pass }}
+        run: |
+          test "$PLAN_RESULT" = success
+          test "$LANE_RESULT" = success
+          test "$LANE_PASS" = true
+          echo "Single development lane passed; no full PR or release acceptance."

@@ -1,4 +1,4 @@
-"""Current fresh installer and retained refusal/metadata tests; historical upgrade tests remain in Git."""
+"""Fresh and forward-upgrade wrapper contract tests (no host mutations)."""
 import io
 import json
 from pathlib import Path
@@ -6,6 +6,9 @@ import tempfile
 import unittest
 import sys
 import stat
+from types import SimpleNamespace
+from contextlib import redirect_stdout
+import subprocess
 from unittest.mock import patch, Mock
 
 SOURCE = Path(__file__).resolve().parents[1] / "install.sh"
@@ -165,6 +168,226 @@ class FreshInstallerTests(unittest.TestCase):
             p.chmod(0o644)
             with self.assertRaises(ERR):
                 NS["private_json"](p, p.stat().st_uid)
+
+class UpgradeInstallerTests(unittest.TestCase):
+    def args(self, **overrides):
+        return SimpleNamespace(**dict(dict(fresh=False, upgrade=False, scoped_peer_fresh=False,
+                                          scoped_fresh_review_sha256=None, upgrade_review_sha256=None,
+                                          project="user-1001", local_binary="/candidate", apply=False,
+                                          confirm_host_sha256=None, service_user="boxweave",
+                                          upgrade_status=False), **overrides))
+
+    def identities(self):
+        manifest = dict(binary_sha256=OLD, version="1.0.0", build_commit="1"*40)
+        target = dict(sha256=SHA, build=dict(version="1.1.0", commit="2"*40,
+                      forward_baseline=NS["FORWARD_BASELINE"], state_schema=8))
+        review = dict(schema=1, baseline=NS["FORWARD_BASELINE"], project="user-1001",
+                      ready=True, blockers=[], transition="FORWARD", review_sha256=PREV,
+                      source=dict(sha256=OLD, build=dict(version=manifest["version"],
+                                                        commit=manifest["build_commit"])), target=target)
+        return manifest, review
+
+    def path_fixture(self, folder):
+        root = Path(folder)
+        return dict(STATE_DIR=root/"state", INSTALLED_BINARY=root/"bin", INSTALLED_UNIT=root/"unit",
+                    FORWARD_RECEIPT=root/"receipt", FORWARD_STAGED=root/"staged",
+                    SCOPED_PATHS=(root/"scoped",))
+
+    def test_dispatch_clean_existing_and_ambiguous_evidence(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(NS, self.path_fixture(folder)):
+            mode = NS["installation_mode"]
+            self.assertEqual(mode(self.args()), "fresh")
+            with self.assertRaisesRegex(ERR, "UPGRADE_EXISTING"):
+                mode(self.args(upgrade=True))
+            NS["STATE_DIR"].mkdir()
+            with self.assertRaisesRegex(ERR, "incomplete"):
+                mode(self.args())
+            manifest = NS["STATE_DIR"]/"install-manifest.json"
+            manifest.write_text("{}")
+            self.assertEqual(mode(self.args()), "upgrade")
+            self.assertEqual(mode(self.args(upgrade=True)), "upgrade")
+            for args in (self.args(fresh=True), self.args(scoped_peer_fresh=True),
+                         self.args(scoped_fresh_review_sha256=SHA)):
+                with self.assertRaisesRegex(ERR, "fresh-only"):
+                    mode(args)
+            for key in ("FORWARD_RECEIPT", "FORWARD_STAGED"):
+                NS[key].symlink_to(Path(folder)/"missing")
+                with self.assertRaisesRegex(ERR, "FORWARD_UPGRADE_IN_PROGRESS"):
+                    mode(self.args())
+                NS[key].unlink()
+
+    def test_manifest_exact_identity_and_digest(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(NS, self.path_fixture(folder)):
+            manifest = dict(schema=2, scoped_peer_mode="SCOPED_PEER_FRESH_V2",
+                            forward_baseline=NS["FORWARD_BASELINE"], native_project="user-1001",
+                            service_user="boxweave", native_socket=NS["RESTRICTED_SOCKET"],
+                            binary_path=str(NS["INSTALLED_BINARY"]), state_dir=str(NS["STATE_DIR"]),
+                            restart_required=False, binary_sha256=SHA)
+            reader = Mock(return_value=(manifest, OLD))
+            with patch.dict(NS, {"private_json": reader, "root_binary_sha": Mock(return_value=SHA)}):
+                self.assertEqual(NS["compatible_manifest"](self.args(), 1001), manifest)
+                for key, value in (("schema", 1), ("scoped_peer_mode", "Legacy"),
+                                   ("forward_baseline", "old"), ("native_project", "user-9000"),
+                                   ("restart_required", True), ("native_socket", "/foreign"),
+                                   ("binary_path", "/foreign"), ("state_dir", "/foreign"),
+                                   ("binary_sha256", "bad")):
+                    with self.subTest(key=key):
+                        reader.return_value = (dict(manifest, **{key:value}), OLD)
+                        with self.assertRaisesRegex(ERR, "UNSUPPORTED_OR_INCOMPLETE"):
+                            NS["compatible_manifest"](self.args(), 1001)
+                reader.return_value = (manifest, OLD)
+                NS["root_binary_sha"].return_value = OLD
+                with self.assertRaisesRegex(ERR, "INSTALLED_BINARY_UNVERIFIED"):
+                    NS["compatible_manifest"](self.args(), 1001)
+
+    def test_upgrade_review_binds_exact_build_digest_project_and_readiness(self):
+        manifest, review = self.identities()
+        verify = NS["verify_upgrade_review"]
+        args = self.args(local_binary=None)
+        verify(review, args, manifest, SHA, "1.1.0", "2"*40)
+        for key, val in (("project", "user-9999"), ("ready", False), ("blockers", ["active"]),
+                         ("review_sha256", "bad"), ("transition", "DOWNGRADE"), ("baseline", "old"),
+                         ("target", dict(review["target"], sha256=OLD)),
+                         ("source", dict(review["source"], sha256=SHA))):
+            with self.subTest(key=key):
+                with self.assertRaisesRegex(ERR, "IDENTITY_OR_READINESS"):
+                    verify(dict(review, **{key:val}), args, manifest, SHA, "1.1.0", "2"*40)
+        for version, source in (("1.2.0", "2"*40), ("1.1.0", "3"*40)):
+            with self.assertRaises(ERR):
+                verify(review, args, manifest, SHA, version, source)
+
+    def test_plan_only_never_applies_and_cleans_temp_candidate(self):
+        manifest, review = self.identities()
+        runner = Mock(return_value=review)
+        with patch.dict(NS, {"upgrade_command": runner, "current_host_digest": Mock(return_value=OLD),
+                             "upgrade_postflight": Mock()}), redirect_stdout(io.StringIO()) as out:
+            NS["run_upgrade"](self.args(), b"candidate", "1.1.0", "2"*40, SHA, manifest, OLD, False)
+            runner.assert_called_once()
+            self.assertEqual(runner.call_args.args[2], "upgrade-plan")
+            self.assertFalse(runner.call_args.args[0].exists())
+            NS["upgrade_postflight"].assert_not_called()
+            self.assertIn("PLAN_ONLY:", out.getvalue())
+
+    def test_apply_exact_approval_and_candidate_only(self):
+        manifest, review = self.identities()
+        receipt = dict(phase="COMPLETE", review=review)
+        runner = Mock(side_effect=[review, receipt])
+        post = Mock()
+        args = self.args(apply=True, confirm_host_sha256=OLD, upgrade_review_sha256=PREV)
+        with patch.dict(NS, {"upgrade_command": runner, "current_host_digest": Mock(return_value=OLD),
+                             "root_binary_sha": Mock(return_value=SHA), "upgrade_postflight": post}), redirect_stdout(io.StringIO()):
+            NS["run_upgrade"](args, b"candidate", "1.1.0", "2"*40, SHA, manifest, OLD, False)
+            self.assertEqual([c.args[2] for c in runner.call_args_list], ["upgrade-plan", "upgrade-apply"])
+            self.assertEqual(runner.call_args.args[-3:], ("-upgrade-review-sha256", PREV, "-approve-local"))
+            post.assert_called_once_with(args, receipt, review)
+
+    def test_stale_approval_or_host_or_candidate_refuses_without_apply(self):
+        manifest, review = self.identities()
+        for args, host, candidate in (
+            (self.args(apply=True, confirm_host_sha256=OLD, upgrade_review_sha256=SHA), OLD, SHA),
+            (self.args(apply=True, confirm_host_sha256=OLD, upgrade_review_sha256=PREV), SHA, SHA),
+            (self.args(apply=True, confirm_host_sha256=OLD, upgrade_review_sha256=PREV), OLD, OLD),
+        ):
+            runner = Mock(return_value=review)
+            with patch.dict(NS, {"upgrade_command": runner, "current_host_digest": Mock(return_value=host),
+                                 "root_binary_sha": Mock(return_value=candidate)}), redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(ERR, "REVIEW_CHANGED_OR_BLOCKED"):
+                    NS["run_upgrade"](args, b"candidate", "1.1.0", "2"*40, SHA, manifest, OLD, False)
+                runner.assert_called_once()
+
+    def test_interactive_decline_or_missing_terminal_refuses(self):
+        manifest, review = self.identities()
+        for missing in (False, True):
+            runner = Mock(return_value=review)
+            terminal = Mock(side_effect=OSError("no tty") if missing else [io.StringIO("NO\n"), io.StringIO()])
+            with patch.dict(NS, {"upgrade_command": runner, "open": terminal}), redirect_stdout(io.StringIO()):
+                with self.assertRaises((ERR, OSError)):
+                    NS["run_upgrade"](self.args(), b"candidate", "1.1.0", "2"*40, SHA, manifest, OLD, True)
+                runner.assert_called_once()
+
+    def test_blocked_coordinator_json_and_exit_are_preserved(self):
+        p = subprocess.CompletedProcess([], 1, stdout='{"ready":false,"blockers":["ACTIVE"]}')
+        with patch("subprocess.run", return_value=p), redirect_stdout(io.StringIO()) as out:
+            with self.assertRaisesRegex(ERR, "COMMAND_REFUSED"):
+                NS["upgrade_command"](Path("/candidate"), self.args(), "upgrade-plan")
+            self.assertIn('"ACTIVE"', out.getvalue())
+
+    def test_original_status_never_downloads_or_mutates(self):
+        runner = Mock(return_value=dict(phase="IDLE"))
+        with tempfile.TemporaryDirectory() as folder, patch.dict(NS, self.path_fixture(folder)), patch.dict(NS, {
+                "upgrade_command": runner, "root_binary_sha": Mock(return_value=OLD)}), redirect_stdout(io.StringIO()):
+            NS["original_upgrade"](self.args(upgrade_status=True), OLD)
+            runner.assert_called_once()
+            self.assertEqual(runner.call_args.args[2], "upgrade-status")
+
+    def test_resume_exact_staged_original_and_refuses_missing_or_changed_candidate(self):
+        _, review = self.identities()
+        args = self.args(confirm_host_sha256=OLD, upgrade_review_sha256=PREV)
+        original = dict(phase="DRAINING", review=review)
+        result = dict(phase="COMPLETE", review=review)
+        with tempfile.TemporaryDirectory() as folder, patch.dict(NS, self.path_fixture(folder)):
+            runner = Mock(side_effect=[original, result])
+            post = Mock()
+            with patch.dict(NS, {"upgrade_command": runner, "root_binary_sha": Mock(side_effect=[OLD, SHA]),
+                                 "current_host_digest": Mock(return_value=OLD), "upgrade_postflight": post}), redirect_stdout(io.StringIO()):
+                NS["FORWARD_STAGED"].touch()
+                NS["original_upgrade"](args, OLD)
+                self.assertEqual(runner.call_args.args[0], NS["FORWARD_STAGED"])
+                self.assertEqual(runner.call_args.args[2:], ("upgrade-resume", "-upgrade-review-sha256", PREV, "-approve-local"))
+                post.assert_called_once_with(args, result, review)
+            for staged, digest in ((False, OLD), (True, OLD)):
+                if staged:
+                    NS["FORWARD_STAGED"].touch()
+                else:
+                    NS["FORWARD_STAGED"].unlink()
+                runner = Mock(return_value=original)
+                with patch.dict(NS, {"upgrade_command": runner, "root_binary_sha": Mock(return_value=digest),
+                                     "current_host_digest": Mock(return_value=OLD)}), redirect_stdout(io.StringIO()):
+                    with self.assertRaisesRegex(ERR, "CANDIDATE_MISSING|STAGED_CANDIDATE_UNVERIFIED"):
+                        NS["original_upgrade"](args, OLD)
+                    runner.assert_called_once()
+
+    def test_postflight_requires_complete_receipt_digest_runtime_and_doctor(self):
+        _, review = self.identities()
+        args = self.args()
+        status = dict(binary_sha256=SHA, version="1.1.0", build_commit="2"*40, native_project=args.project,
+                      service_user="boxweave", forward_baseline=NS["FORWARD_BASELINE"],
+                      scoped_peer_mode="SCOPED_PEER_FRESH_V2", service_active=True, restart_required=False)
+        doctor = dict(version="1.1.0", commit="2"*40, ready=True, mcp_ready=True, native=dict(ready=True))
+        with tempfile.TemporaryDirectory() as folder, patch.dict(NS, self.path_fixture(folder)), patch.dict(NS, {
+                "root_binary_sha": Mock(return_value=SHA), "command_json": Mock(return_value=status),
+                "doctor_postflight": Mock(return_value=doctor)}), redirect_stdout(io.StringIO()) as out:
+            post = NS["upgrade_postflight"]
+            post(args, dict(phase="COMPLETE", review=review), review)
+            self.assertIn("UPGRADE_COMPLETE", out.getvalue())
+            with self.assertRaisesRegex(ERR, "PHASE_UNVERIFIED"):
+                post(args, dict(phase="DRAINING", review=review), review)
+            NS["doctor_postflight"].return_value = dict(doctor, ready=False)
+            with self.assertRaisesRegex(ERR, "POSTFLIGHT_UNVERIFIED"):
+                post(args, dict(phase="COMPLETE", review=review), review)
+
+    def test_main_dispatch_rejects_mixed_approval_and_avoids_release_lookup_in_recovery(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(NS, self.path_fixture(folder)), patch.dict(NS, {
+                "current_host_digest": Mock(return_value=OLD), "select_release": Mock(),
+                "original_upgrade": Mock(), "compatible_manifest": Mock()}), patch("os.geteuid", return_value=0), patch("pwd.getpwnam", return_value=Mock(pw_uid=1001)):
+            NS["STATE_DIR"].mkdir()
+            (NS["STATE_DIR"]/"install-manifest.json").write_text("{}")
+            for argv in (
+                ["--apply", "--project", "user-1001", "--confirm-host-sha256", OLD],
+                ["--apply", "--project", "user-1001", "--confirm-host-sha256", OLD,
+                 "--scoped-fresh-review-sha256", SHA, "--upgrade-review-sha256", PREV],
+                ["--plan", "--upgrade-review-sha256", PREV],
+                ["--plan", "--public-origin", "https://example.org"],
+                ["--upgrade-status", "--version", "v1.1.0"],
+                ["--upgrade-resume", "--project", "user-1001", "--confirm-host-sha256", OLD],
+            ):
+                with patch.object(sys, "argv", ["install.sh", *argv]), self.assertRaises(ERR):
+                    NS["main"]()
+            with patch.object(sys, "argv", ["install.sh", "--upgrade-status"]):
+                NS["main"]()
+            NS["original_upgrade"].assert_called_once()
+            NS["select_release"].assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

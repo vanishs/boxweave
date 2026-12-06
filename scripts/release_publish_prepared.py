@@ -62,7 +62,7 @@ def bind_approval(approval,row,*,seal_sha256,acceptance_sha256):
 
 def exact_report(api,claim,root,directory,run_id,attempt,dispatch_source):
     from release_evidence_reuse import exact_report as recover
-    return recover(api,claim,root,directory,run_id,attempt,dispatch_source)
+    return recover(api,claim,root,directory,run_id,attempt,dispatch_source,allow_reconstruction=True)
 
 
 def run(store,publisher,actions,row,root,env,approval,*,native_proof=None):
@@ -89,14 +89,17 @@ def run(store,publisher,actions,row,root,env,approval,*,native_proof=None):
         from release_controller_recovery import candidate_data
         with candidate_data(root,row,publisher,actions,env) as (data,guard):
             publisher.controller_guard=guard
+            publisher.candidate_root=data
             return run_candidate(store,publisher,actions,row,data,env,approval,guard,native_proof=native_proof)
+    publisher.candidate_root=root
     return run_candidate(store,publisher,actions,row,root,env,approval,None,native_proof=native_proof)
 
 
 def run_candidate(store,publisher,actions,row,root,env,approval,guard,*,native_proof=None):
     claim=row["candidate_build"]
-    policy.require(policy.git(root,"rev-parse","HEAD").decode().strip()==claim["source"]
-                   and (guard is not None or publisher.protected_head()==claim["source"]),"prepared source changed")
+    policy.require(policy.git(root,"rev-parse","HEAD").decode().strip()==claim["source"],"prepared source changed")
+    if guard is None:
+        publisher.require_candidate_source(claim["source"])
     with tempfile.TemporaryDirectory(prefix="boxweave-publish-") as tmp:
         directory=Path(tmp)/"assets"
         if row["state"]=="SOURCE_READY":
@@ -207,6 +210,9 @@ def main():
 
 
 if __name__=="__main__":
+    import atexit
+    from ci_read_metrics import GLOBAL
+    atexit.register(GLOBAL.emit)
     try:
         main()
     except (ValueError,KeyError,TypeError,OSError,RuntimeError) as exc:

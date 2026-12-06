@@ -1278,6 +1278,9 @@ func main() {
 		}
 	}
 	check(shrinkState == "FAILED", "disk shrink was accepted or ambiguously dispatched: "+shrinkState)
+	shrinkFinal := child(call(ctx, admin, "operation_get", map[string]any{"operation_id": shrinkID}), "operation")
+	check(field(shrinkFinal, "error_class") == "ROOT_DISK_GROWTH_REQUIRED" && field(shrinkFinal, "native_operation_id") == "", "P7 root shrink predispatch class")
+
 	box = child(call(ctx, admin, "box_get", map[string]any{"box_id": uuid}), "box")
 	check(field(box, "root_disk_size") == "3GiB", "disk shrink changed native root device")
 	fmt.Println("S2_NATIVE_DISK_SHRINK_DENIED=PASS")
@@ -2008,6 +2011,21 @@ func verifyVolumeWorkflows() {
 	usage := detail(v, "usage")
 	check(field(usage, "usage_status") != "" && field(usage, "configured_size") != "", "P3 native usage status missing")
 	fmt.Println("PR204_P3_MCP_RESIZE=PASS", field(usage, "usage_status"))
+	shrinkArgs := map[string]any{"action": "resize", "volume_id": v, "size_gib": 1, "idempotency_key": "pr216-p7-volume-shrink"}
+	shrinkID := id(call(ctx, s, "volume_apply", shrinkArgs))
+	var shrink map[string]any
+	for i := 0; i < 30; i++ {
+		shrink = child(call(ctx, s, "operation_get", map[string]any{"operation_id": shrinkID, "wait_ms": 1000}), "operation")
+		if field(shrink, "state") == "FAILED" || field(shrink, "state") == "UNKNOWN" || field(shrink, "state") == "SUCCEEDED" {
+			break
+		}
+	}
+	check(field(shrink, "state") == "FAILED" && field(shrink, "error_class") == "VOLUME_GROWTH_REQUIRED" && field(shrink, "native_operation_id") == "", "P7 volume shrink predispatch refusal")
+	replay := call(ctx, s, "volume_apply", shrinkArgs)
+	check(id(replay) == shrinkID && replay["duplicate"] == true, "P7 refused original replay")
+	check(field(detail(v, "detail"), "configured_size") == field(usage, "configured_size"), "P7 volume shrink changed configured size")
+	fmt.Println("PR216_P7_VOLUME_GROWTH_POLICY=PASS")
+
 	copyID := id(mutate("volume_apply", "copy-data", map[string]any{"action": "copy", "volume_id": v, "name": "p3-copy"}, false))
 	check(copyID != v, "P3 copy reused identity")
 	check(field(detail(copyID, "detail"), "configured_size") == field(usage, "configured_size"), "P3 copy size mismatch")
@@ -2078,8 +2096,11 @@ func verifyArchiveWorkflows() {
 	defer s.Close()
 	mutate := func(tool, key string, args map[string]any, sync bool) map[string]any {
 		args["idempotency_key"] = "pr204-p4-mcp-" + key
+		started := time.Now()
 		first := call(ctx, s, tool, args)
+		admitted := time.Now()
 		final := wait(ctx, s, id(first))
+		terminal := time.Now()
 		if sync {
 			check(field(final, "native_operation_id") == "", "P4 sync fabricated native receipt")
 		} else {
@@ -2088,6 +2109,7 @@ func verifyArchiveWorkflows() {
 		replay := call(ctx, s, tool, args)
 		check(id(replay) == id(first) && replay["duplicate"] == true, "P4 replay mismatch")
 		fmt.Println("PR204_P4_MCP_ORIGINAL", tool, key, id(first), field(final, "native_operation_id"))
+		fmt.Printf("PR216_P5_MCP_STAGE key=%s admission_ms=%d terminal_read_ms=%d replay_ms=%d\n", key, admitted.Sub(started).Milliseconds(), terminal.Sub(admitted).Milliseconds(), time.Since(terminal).Milliseconds())
 		return final
 	}
 	box := field(mutate("box_create", "create", map[string]any{"name": "pr204-p4-mcp-a", "cpu": 1, "memory_mib": 512, "disk_gib": 10, "start": true, "internet": false, "boot.autostart": false}, false), "box_uuid")
@@ -2097,6 +2119,26 @@ func verifyArchiveWorkflows() {
 		check(exit == 0 && body == expected, "P4 root marker mismatch")
 	}
 	guest("first-write", "printf snapshot-root > /root/pr204-p4-marker; cat /root/pr204-p4-marker", "snapshot-root")
+	// A sparse owned fixture probes the existing 1 GiB seek ceiling without
+	// filling the native storage pool. Remove it before archive creation.
+	const largePath = "/root/pr216-p5-offset.bin"
+	guest("p5-offset-create", "set -eu; umask 077; truncate -s 1073807360 "+largePath+"; printf ABCDboundary | dd of="+largePath+" bs=1 seek=1073741820 conv=notrunc status=none; printf ready", "ready")
+	startPage := call(ctx, s, "box_file_read", map[string]any{"box_id": box, "path": largePath, "mode": "bytes", "offset": 1073741820, "length": 4})
+	check(startPage["next_offset"] == float64(1073741824) && startPage["ended"] == false && startPage["complete"] == false && field(startPage, "data_base64") == "QUJDRA==", "P5 legal continuation missing")
+	boundary := call(ctx, s, "box_file_read", map[string]any{"box_id": box, "path": largePath, "mode": "bytes", "offset": 1073741824, "length": 8})
+	check(boundary["next_offset"] == nil && boundary["ended"] == false && boundary["complete"] == false && field(boundary, "incomplete_reason") == "offset_limit" && field(boundary, "data_base64") == "Ym91bmRhcnk=", "P5 offset limit falsely advertises continuation or EOF")
+	legacy := call(ctx, s, "box_file_read", map[string]any{"box_id": box, "path": largePath, "offset": 1073741824, "length": 8})
+	check(legacy["next_offset"] == nil && legacy["ended"] == false && field(legacy, "incomplete_reason") == "offset_limit", "P5 legacy boundary")
+	digest := call(ctx, s, "box_file_read", map[string]any{"box_id": box, "path": largePath, "mode": "digest", "byte_budget": 33554432})
+	expected, exit := guestRead(ctx, s, box, "pr216-p5-prefix-check", "printf %s \"$(head -c 33554432 "+largePath+" | sha256sum | cut -d' ' -f1)\"")
+	check(exit == 0 && len(expected) == 64 && digest["complete"] == false && digest["covered_bytes"] == float64(33554432) && digest["sha256"] == nil && field(digest, "prefix_sha256") == expected, "P5 prefix coverage/digest")
+	log := child(call(ctx, s, "box_log_read", map[string]any{"box_id": box, "mode": "console", "limit": 128}), "log")
+	logData, logErr := base64.StdEncoding.DecodeString(field(log, "content_base64"))
+	logHash := sha256.Sum256(logData)
+	check(logErr == nil && field(log, "page_sha256") == fmt.Sprintf("%x", logHash) && field(log, "consistency") == "LIVE_MAY_ROTATE", "P5 log page digest")
+	guest("p5-offset-clean", "set -eu; rm -- "+largePath+"; test ! -e "+largePath+"; printf removed", "removed")
+	fmt.Println("PR216_P5_FILE_LOG_COVERAGE=PASS")
+
 	power("stop", "stop-before-snapshot")
 	snap := id(mutate("box_snapshot_apply", "snapshot-create", map[string]any{"box_id": box, "action": "create", "name": "p4-root"}, false))
 	view := call(ctx, s, "box_get", map[string]any{"box_id": box, "view": "snapshots"})
@@ -2155,6 +2197,19 @@ func verifyArchiveWorkflows() {
 	mutate("volume_apply", "volume-delete", map[string]any{"action": "delete", "volume_id": v}, true)
 	fmt.Println("PR204_P4_MCP_VOLUME_EXCLUSION=PASS")
 
+	// Read the same running executable identity and exact ledger
+	// reservations across the existing isolated archive workflow.
+	stageStatus := func() (map[string]any, string) {
+		status := call(ctx, s, "host_status", map[string]any{})
+		check(field(status, "stage_capacity_status") == "OBSERVED", "premerge stage ledger observation unavailable")
+		report := child(status, "stage_capacity")
+		artifact := child(report, "artifacts")
+		check(field(artifact, "scope") == "PROJECT" && field(artifact, "filesystem_status") == "OBSERVED", "premerge artifact stage observation")
+		check(field(child(report, "file_transfers"), "scope") == "CONTROLLER", "premerge transfer reservation scope")
+		check(len(field(status, "binary_sha256")) == 64, "premerge running executable digest missing")
+		return artifact, field(status, "binary_sha256")
+	}
+	prior, executable := stageStatus()
 	backup := id(mutate("box_backup_apply", "backup-create", map[string]any{"box_id": box, "action": "create", "name": "p4-portable"}, false))
 	artifact := id(mutate("box_backup_apply", "backup-export", map[string]any{"box_id": box, "action": "export", "backup_id": backup}, true))
 	mutate("box_backup_apply", "backup-delete", map[string]any{"box_id": box, "action": "delete", "backup_id": backup}, false)
@@ -2166,6 +2221,9 @@ func verifyArchiveWorkflows() {
 	size := int64(a["size"].(float64))
 	check(size > 0, "P4 archive empty")
 	check(size <= 2<<30, "P4 archive exceeds probe budget")
+	reserved, sameExecutable := stageStatus()
+	check(sameExecutable == executable && reserved["reserved_objects"] == prior["reserved_objects"].(float64)+1 && reserved["reserved_bytes"] == prior["reserved_bytes"].(float64)+float64(size), "premerge sealed archive reservation mismatch")
+
 	witness, err := os.CreateTemp("", "p4-archive-witness-*.tar.gz")
 	check(err == nil, "P4 witness spool")
 	defer os.Remove(witness.Name())
@@ -2173,7 +2231,10 @@ func verifyArchiveWorkflows() {
 
 	h := sha256.New()
 	var offset int64
+	pages := 0
+	pageStart := time.Now()
 	for {
+		pages++
 		page := child(call(ctx, s, "artifact_read", map[string]any{"mode": "read", "artifact_id": artifact, "offset": offset}), "range")
 		b, e := base64.StdEncoding.DecodeString(field(page, "content_base64"))
 		check(e == nil, "P4 base64 mismatch")
@@ -2192,6 +2253,8 @@ func verifyArchiveWorkflows() {
 	}
 	check(offset == size && fmt.Sprintf("%x", h.Sum(nil)) == field(a, "sha256"), "P4 archive digest mismatch")
 	fmt.Println("PR204_P4_MCP_BACKUP_EXPORT=PASS bytes", size)
+	fmt.Printf("PR216_P5_ARCHIVE_READBACK bytes=%d pages=%d elapsed_ms=%d\n", size, pages, time.Since(pageStart).Milliseconds())
+	scanStart := time.Now()
 	_, err = witness.Seek(0, io.SeekStart)
 	check(err == nil, "P4 witness rewind")
 	gz, err := gzip.NewReader(witness)
@@ -2227,6 +2290,7 @@ func verifyArchiveWorkflows() {
 	gz.Close()
 	fmt.Printf("PR204_P4_ARCHIVE_SHAPE metadata=%t root_uid=%d marker_uid=%d backslash_paths=%d\n", hasMetadata, rootUID, markerUID, pathBackslashes)
 	check(rootUID >= 0 && markerUID >= 0, "P4 witness root or marker missing")
+	fmt.Printf("PR216_P5_ARCHIVE_WITNESS_SCAN bytes=%d elapsed_ms=%d\n", size, time.Since(scanStart).Milliseconds())
 
 	imported := mutate("box_import", "import-new", map[string]any{"artifact_id": artifact, "name": "pr204-p4-imported", "cpu": 1, "memory_mib": 512, "disk_gib": 10, "start": true, "internet": false, "boot.autostart": false}, false)
 	importedBox := field(imported, "box_uuid")
@@ -2244,6 +2308,10 @@ func verifyArchiveWorkflows() {
 	check(len(imageRows) == 1 && field(imageRows[0].(map[string]any), "source_artifact_id") == artifact && imageRows[0].(map[string]any)["available"] == true, "P4 independent image import lineage")
 
 	mutate("artifact_apply", "artifact-delete", map[string]any{"action": "delete", "artifact_id": artifact}, true)
+	released, sameExecutable := stageStatus()
+	check(sameExecutable == executable && released["reserved_objects"] == prior["reserved_objects"] && released["reserved_bytes"] == prior["reserved_bytes"], "premerge exact reservation release mismatch")
+	fmt.Println("PR216_PREMERGE_STAGE_CAPACITY=PASS")
+
 	imageRows = call(ctx, s, "image_list", map[string]any{"mode": "detail", "image_id": image})["images"].([]any)
 	check(len(imageRows) == 1 && imageRows[0].(map[string]any)["available"] == true, "P4 image did not survive artifact deletion")
 	imageBox := field(mutate("box_create", "artifact-image-create", map[string]any{"image_id": image, "name": "pr204-p4-image-created", "cpu": 1, "memory_mib": 512, "disk_gib": 10, "start": true, "internet": false, "boot.autostart": false}, false), "box_uuid")

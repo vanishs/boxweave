@@ -44,15 +44,25 @@ func guestMetadataUnchanged(before, after os.FileInfo) bool {
 // Read exactly the observed prefix. No extra probe byte beyond the budget,
 // and no snapshot or fabricated whole-file digest.
 func digestGuestPrefix(reader io.Reader, size, limit int64) (GuestDigestObservation, error) {
+	return digestGuestPrefixContext(context.Background(), reader, size, limit)
+}
+
+func digestGuestPrefixContext(ctx context.Context, reader io.Reader, size, limit int64) (GuestDigestObservation, error) {
 	var out GuestDigestObservation
+	if e := ctx.Err(); e != nil {
+		return out, e
+	}
 	if size < 0 || limit < 0 || limit > MaxGuestScanBytes {
 		return out, ErrNativeUnsupported
 	}
 	wanted := min(size, limit)
 	h := sha256.New()
-	n, err := io.CopyBuffer(h, io.LimitReader(reader, wanted), make([]byte, guestStreamBuffer))
+	n, err := io.CopyBuffer(h, io.LimitReader(backupContextReader{ctx, reader}, wanted), make([]byte, guestStreamBuffer))
 	if err != nil {
 		return out, err
+	}
+	if e := ctx.Err(); e != nil {
+		return out, e
 	}
 	if n != wanted {
 		return out, ErrUnverified
@@ -86,7 +96,7 @@ func (r Reader) DigestGuestFile(ctx context.Context, name, uuid, p string, byteB
 	if err != nil {
 		return out, err
 	}
-	out, err = digestGuestPrefix(f, before.Size(), byteBudget)
+	out, err = digestGuestPrefixContext(ctx, f, before.Size(), byteBudget)
 	closeErr := f.Close()
 	if err != nil {
 		return GuestDigestObservation{}, err

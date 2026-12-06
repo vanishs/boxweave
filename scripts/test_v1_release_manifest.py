@@ -39,7 +39,8 @@ class ReleaseTests(unittest.TestCase):
         m = module.assemble(self.dir, "v1.0.0-rc.1", "a" * 40, self.installer)
         self.assertEqual(m["product"], "boxweave-v1")
         lines = (self.dir / "SHA256SUMS").read_text().splitlines()
-        self.assertEqual(len(lines), 5)
+        self.assertEqual(len(lines), 6)
+        self.assertEqual(m["license_bundle"]["sha256"], hashlib.sha256((self.dir / "LICENSES.txt").read_bytes()).hexdigest())
         output = subprocess.run(["sh", str(self.dir / "uninstall.sh"), "--help"],
                                 text=True, capture_output=True)
         self.assertEqual(output.returncode, 0, output.stderr)
@@ -51,6 +52,19 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(len(m["assets"]), 2)
         self.assertEqual(m["dependencies"]["go_toolchain"], "1.26.10")
         self.assertTrue(m["dependencies"]["incus_go_sdk"].startswith("v7."))
+
+    def test_release_packages_exact_unified_installer(self):
+        source = ROOT / "install.sh"
+        module.assemble(self.dir, "v1.0.0-rc.1", "a" * 40, source)
+        packaged = self.dir / "install.sh"
+        self.assertEqual(packaged.read_bytes(), source.read_bytes())
+        sums = dict((name, sha) for sha, name in
+                    (line.split("  ", 1) for line in (self.dir / "SHA256SUMS").read_text().splitlines()))
+        self.assertEqual(sums["install.sh"], hashlib.sha256(source.read_bytes()).hexdigest())
+        result = subprocess.run(["sh", str(packaged), "--help"], capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for option in ("--fresh", "--upgrade", "--upgrade-status", "--upgrade-resume", "--upgrade-review-sha256"):
+            self.assertIn(option, result.stdout)
 
     def test_current_release_wrapper_retires_legacy_dispatch(self):
         module.assemble(self.dir, "v1.0.0-rc.1", "a" * 40, self.installer)
@@ -153,7 +167,12 @@ class ReleaseTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/v1-release.yml").read_text()
         self.assertIn('"release/v1.*-rc.*"', workflow)
         self.assertIn("refs/heads/release/v1.", workflow)
-        self.assertNotIn("workflow_dispatch", workflow)
+        # The direct controlled RC trigger stays push-only. An explicit
+        # manual non-release distribution call originates in quality-gate.
+        trigger=workflow.split("\non:\n",1)[1].split("\npermissions:",1)[0]
+        self.assertNotIn("workflow_dispatch:", trigger)
+        self.assertIn("workflow_call:", trigger)
+        self.assertIn("github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/v1.')",workflow)
         self.assertIn("v1-prerelease-native-S2-isolated-runner", workflow)
         self.assertIn("v1-prerelease-nested-S2.5-isolated-runner", workflow)
         self.assertNotIn("\n  publish:\n",workflow)

@@ -22,7 +22,7 @@ func TestS5A1OperationDiagnosticDoesNotInferOutcome(t *testing.T) {
 	} {
 		t.Run(tc.state+"/"+tc.cause, func(t *testing.T) {
 			d := buildOperationDiagnostic(state.Receipt{Action: "box_exec", State: tc.state, ErrorClass: tc.cause, NativeOperationID: tc.native}, tc.waited)
-			if d.EvidenceSource != "SQLITE_DURABLE" || d.CauseDomain != tc.wantDomain || d.WaitOutcome != tc.wantWait || d.NativeReceipt != tc.wantNative || d.GuestExitCode != nil || d.GuestOutcome != "UNPROVED" || d.OutputMetadata != "UNPROVED" {
+			if d.EvidenceSource != "SQLITE_DURABLE" || d.CauseDomain != tc.wantDomain || d.WaitOutcome != tc.wantWait || d.NativeReceipt != tc.wantNative || d.GuestExitCode != nil || d.CommandSuccess != nil || d.GuestOutcome != "UNPROVED" || d.OutputMetadata != "UNPROVED" {
 				t.Fatalf("unsafe diagnostic inference: %+v", d)
 			}
 		})

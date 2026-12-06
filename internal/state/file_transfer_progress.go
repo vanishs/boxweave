@@ -166,7 +166,7 @@ func (s *Store) ReadTransferProgress(ctx context.Context, layer string, receipt 
 		out.BlockedReason = "TRANSFER_EXPIRED"
 	case p.Prefix == t.Total:
 		out.BlockedReason = "AWAITING_COMMIT"
-	case p.Attempts >= t.Attempts:
+	case !remainingRangesFit(t.Total-p.Prefix, t.Chunk, t.Attempts-p.Attempts):
 		out.BlockedReason = "RANGE_ATTEMPTS_EXHAUSTED"
 	default:
 		out.NextRange = &TransferRange{Offset: p.Prefix, Length: min(t.Chunk, t.Total-p.Prefix)}

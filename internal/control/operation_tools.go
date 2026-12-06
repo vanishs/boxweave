@@ -268,9 +268,7 @@ func (s *Service) registerOperationReadTools(server *mcp.Server) {
 				}
 				if single {
 					out.operationGetView = view
-					if len(in.Sections) > 0 {
-						out.OperationID = id
-					}
+					out.OperationID = id
 				}
 			}
 			if !single {

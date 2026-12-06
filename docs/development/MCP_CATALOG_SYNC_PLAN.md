@@ -1,6 +1,6 @@
 # MCP documentation synchronization — investigation and implementation plan
 
-Status: proposed work; P0 initial reconnaissance only. Base: v1 at `f45a0c30728ca175afd87c029a356112efd0b462`. No implementation or acceptance claim yet.
+Status: P0–P6 source implementation and local acceptance complete; hosted PR checks remain pending. Original planning base: v1 at `f45a0c30728ca175afd87c029a356112efd0b462`; implementation and baseline discovery: v1 at `95a230c58725eb91c950920d12a708d6b7283b42`. No release, installed-native or merge claim.
 
 ## Goal
 
@@ -50,3 +50,100 @@ Make the public MCP catalog and machine-readable reference reproducible from the
 This PR is separate from #233 (documentation reorganization) and #224 (CI/CD efficiency). Start from protected v1; rebase or reconcile the documentation changes against their actual merged heads before integration. Do not overwrite the other PRs' guidance or repeat their work. No new MCP tools, network exposure, runtime dependency, schema behavior change, release publication, or independent documentation framework is assumed. If P0 identifies a genuine API change, separate that proposal from documentation synchronization.
 
 After completion, retain the plan as historical engineering evidence, not required reading for unrelated development.
+
+
+## Implementation and source acceptance (2026-12-06)
+
+### P0 — investigation and choice
+
+Inspected registration in server.go and the domain-specific registration files,
+strict typed registration, SDK-derived object schemas, configureUXSchema and
+configureFileWorkflowSchema, the SQLite/loopback two-Actor fixture, release planner
+capture and canonical_catalog, source and behavior tests, the current docs and
+quality-gate change-scope logic. The existing source discovery is a better
+authority than parsing Go struct tags or descriptions: it includes the final SDK
+schema composition, output schemas and annotations. The old handwritten catalog
+duplicated both counts and tool descriptions; one handwritten Exec signature even
+listed the non-existent output_limit field.
+
+The existing exact-commit release capture succeeded twice on the selected v1
+source with Go 1.26.10: 37 tools, 37 input and output schemas, 37 annotations,
+one private guest-file resource template, no concrete resources, protocol
+2025-11-25. Complete snapshots were byte-identical (401,761 bytes in the
+pretty-printed evidence) at 9.58 and 9.68 seconds. The existing fixture negotiates
+and initializes, bounds HTTP responses and pagination, compares two distinct
+Actor captures, and does not invoke mutation handlers. No live Incus socket,
+external credentials, or new public endpoint is necessary.
+
+Compared two capture approaches in the development Box: the existing release
+detached-worktree capture proves an exact commit, but cannot see uncommitted
+development edits without a separate commit. A Go overlay of the same test-only
+fixture onto the current working tree produced identical raw discovery, with no
+tracked-file injection or Git worktree setup; initial overlay run 9.10 seconds,
+warm runs 1.68–1.75 seconds. Choose overlay for docs, retain the release planner's
+exact-source capture and canonical fingerprint. No second schema or discovery
+implementation, runtime exporter or production dependency.
+
+### P1–P5 — implementation
+
+- P1: reused the authenticated release probe through the Go overlay. Added
+  bounded, duplicate-safe JSON parsing, metadata validation, fail-closed
+  source-fixture collision and incomplete-output handling. Refactored the
+  existing paginator into a testable helper without changing its successful
+  output or release planner invocation. Credentials are generated locally by
+  the fixture, not taken from a workflow token or production ledger.
+- P2: generated a single marked region in MCP_TOOLS.md and exact
+  MCP_SCHEMA.json; the current JSON is 399,212 bytes. Preserve all tool metadata,
+  nested Schema keys and array order; sort only discovery collections and JSON
+  object keys. Omit fixture-specific build/version, timestamps and concrete
+  runtime resources; include protocol, tools and static templates (and prompts
+  if advertised). Use the SDK read-only hint literally, not as authorization.
+- P3: shared existing resource-policy descriptions; bound Exec and Artifact
+  descriptions to runtime constants and transfer max/defaults to the state
+  constants. Refactored Exec's validation/error descriptions without changing
+  existing values or behavior. Keep byte-vs-character, cross-field,
+  negotiated and environment-dependent limits in linked runtime contracts,
+  not a guessed parallel schema. No API expansion, new schema constraint or
+  new runtime capability.
+- P4: preserved v1's merged documentation organization and catalog prose,
+  linked exact schema from the contract and documentation index, repaired
+  stale Exec signature, removed duplicated static resource/Exec numbers, and
+  retained practical behavioral and historical semantics. README/AGENTS
+  need no new required reading. Installed discovery remains authoritative.
+- P5: make mcp-catalog and make mcp-catalog-check share one capture/render
+  implementation. Check is read-only and identifies changed output paths.
+  Existing quality-gate checks all full source changes and catalog-only
+  Markdown edits, while unrelated docs-only PRs keep the lightweight path.
+  No separate CI job, full native test per regeneration or automatic push.
+  Full gate selection remains conservative; JSON edits are not classified
+  as ordinary Markdown-only changes.
+
+### P6 — observed acceptance
+
+- Repeated actual captures and generation/check: identical output and exact
+  equality of all 37 discovered tool objects and the resource template.
+  Protected release canonical fingerprint before/after:
+  `ffaed3ec361b5f4ee42926b1c36fb7554419d196919e8f6abef06081eb42d4e5`;
+  compatibility differences empty. No release policy/planner/fingerprint
+  algorithm change.
+- Seven focused Python tests cover absent optional metadata, nested composition,
+  unknown SDK fields, array preservation, counts/descriptions/annotation/schema
+  drift, duplicate/malformed capture, missing fixture result, regions and
+  non-mutating check. Real shared paginator tests cover empty continuation,
+  ordered collection, missing collection, malformed/duplicate identities,
+  invalid/repeated/null cursors and 100-page exhaustion.
+- A temporary real Exec runtime constant change (256 to 257 KiB) made
+  make mcp-catalog-check fail and report both outputs (7.96 seconds after a
+  source edit), while both original file digests remained unchanged. Restore
+  then check PASS in 1.75 seconds. No experimental limit remains.
+- Independent authenticated handshake/inventory, authorization, Exec byte
+  validation/redaction/output, native byte bounds and resource policy tests
+  passed. Fifteen CI classifier, eight local-hook classifier and five
+  documentation audit regression tests passed. Repository format check
+  (2032 tracked files), YAML check (35 files), diff whitespace and selected
+  doc audit passed, with no findings on the selected current documents.
+- Full Go source regressions in internal/control, internal/native and internal/resourcepolicy passed (21.754 s, 3.371 s and 0.003 s). The existing release planner (13 tests) and version-policy (22 tests) regressions passed.
+- Source-only verification does not certify installed/native or physical
+  behavior. The current installed controllers are not matching this source
+  candidate; no upgrade or release was required for this documentation change.
+  Existing source/installed separation and normal hosted PR checks remain.

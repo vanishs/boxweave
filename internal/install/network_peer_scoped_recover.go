@@ -21,7 +21,7 @@ func nativeScopedPeerRecoverWithDriver(ctx context.Context, dir string, uid uint
 	if e != nil || !proof.RecoveryOnly {
 		return zero, errors.New("not an UNKNOWN scoped original")
 	}
-	current, last, e := scopedPeerBootCurrent(dir, uid, r, initial, "")
+	current, last, e := scopedPeerBootCurrentContext(ctx, dir, uid, r, initial, "")
 	if e != nil || last.OriginalID != proof.OriginalID || last.ProofSHA256 != state.ScopedPeerProofSHA256(proof) {
 		return zero, errors.New("UNKNOWN original has no complete published policy")
 	}
@@ -69,7 +69,7 @@ func nativeScopedPeerRecoverWithDriver(ctx context.Context, dir string, uid uint
 	if e != nil || !reflect.DeepEqual(again, proof) {
 		return zero, errors.New("UNKNOWN original changed")
 	}
-	final, latest, e := scopedPeerBootCurrent(dir, uid, r, initial, "")
+	final, latest, e := scopedPeerBootCurrentContext(ctx, dir, uid, r, initial, "")
 	if e != nil || final != current || !reflect.DeepEqual(last, latest) {
 		return zero, errors.New("recovery durable policy changed")
 	}

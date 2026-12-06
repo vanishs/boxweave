@@ -22,7 +22,7 @@ The `v7` component above identifies the currently reviewed Incus Go module path,
 - **SDKs are libraries:** BoxWeave links both SDKs into its Go program. Domain services handle policy, idempotency, ownership and post-state verification, not the MCP SDK.
 - **P0 Tracking and development:** Go `context.Context` and server-generated Tracking ID propagate through request/domain/journal/worker/SDK adapters/diagnostics. Native Incus guest file APIs and async Exec power the complete Agent editing/build/test/retest loop without a guest-installed Agent.
 - **No raw client pass-through:** exposed MCP schemas are narrow BoxWeave business operations. Do not publish arbitrary Incus API operations, reverse proxy settings, host path editing or host command execution.
-- **Permission boundary:** the Go MCP process is not trusted with unrestricted native root-equivalent host access merely because it imports an SDK. **First** use a non-root `incus`-only service user in its native confined Project with approved `restricted.*` settings; test native privilege denial and required ACL/proxy operations. Restricted TLS is fallback; a separate privileged helper is only justified after native paths fail.
+- **Permission boundary:** the Go MCP process is not trusted with unrestricted native root-equivalent host access merely because it imports an SDK. **First** use a non-root `incus`-only service user in its native confined Project with approved `restricted.*` settings; test native privilege denial and required ACL/proxy operations. Use the current confined runtime and bounded Root-helper contracts in [Incus integration](INCUS_INTEGRATION.md) and [network](NETWORK.md), not earlier alternative runtime proposals.
 - **Capability-first:** check actual API Extensions, network isolation, Incus Exec stream/exit behavior, storage support and recursive nesting; unsupported dependencies result in accurate structured errors rather than invented success.
 - **No extra management surface:** the host-local CLI exists only for host bootstrap and maintenance, and is not reachable as a public RPC endpoint.
 
@@ -30,7 +30,7 @@ For correct per-request MCP auth metadata, Project initial Profile/root disk, Br
 
 ## Current source pins
 
-At the RC19 tag, [go.mod](../../go.mod) declares Go 1.26.10, Incus Go SDK v7.7.0, MCP Go SDK v1.8.0 and go-sqlite3 v1.14.53. These are compiled source dependency pins, not a daemon-version whitelist. Prebuilt binary installation does not require Go.
+Use [go.mod](../../go.mod) for the actual checkout's Go and SDK versions. Compiled dependencies are not a daemon-version whitelist. Prebuilt binary installation does not require Go.
 
 ## Upstream source baseline (historical review)
 
@@ -44,13 +44,13 @@ Incus **v7.6.0** declares `go 1.26.9` in its released `go.mod`; MCP Go SDK **v1.
 
 Use MCP `auth.RequireBearerToken`, typed `mcp.AddTool`, built-in localhost Host/DNS-rebinding protection and default 4 MiB body limit rather than reimplementing them. Use Incus native confined `incus`-group service-user credentials rather than assuming a privileged helper. Match native HTTP errors with `api.StatusErrorMatch`. The [20/20 mapping](../history/research/SDK_TOOLS_NATIVE_MAPPING_2026-11-07.md) documents exact SDK methods and mismatched name traps.
 
-## Verification gates
+## Relevant SDK integration checks
 
 1. Pin reviewed compatible SDK module revisions and Go toolchain versions with reproducible dependency checks.
 2. Build and exercise a real authenticated MCP handshake and one typed read tool.
 3. Call a real Incus daemon using the official Go SDK and record the native version/extensions and tested operations.
 4. Demonstrate agentless Linux container guest-root Exec stdout/stderr/exit, canceled/unknown native Operation, typed peer policy/forward update and ownership denial.
-5. Repeat the integration at nested L1/L2 without relying on an outer privileged socket.
+5. For nesting assertions, repeat the relevant integration at supported depths without inheriting an outer privileged socket; see [nesting](NESTING.md).
 
 Record exact Go toolchain, official MCP/Incus SDK revisions and observed Incus daemon versions in the source-bound release/dependency manifest; explicitly invoked local install/upgrade automatically reconciles managed dependency versions. See [dependency lifecycle](../process/DEPENDENCY_LIFECYCLE.md).
 

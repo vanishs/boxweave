@@ -14,10 +14,10 @@ from harness.verification import CHECKS
 
 APPEND_DOCS = {
     "dev/LEARNING_INBOX.md",
-    "docs/development/CONSOLIDATION_PROGRESS.md",
-    "docs/development/CONSOLIDATION_ACCEPTANCE.md",
-    "docs/development/RETIREMENT_INVENTORY.md",
-    "docs/development/CONSOLIDATION_P1B_WITNESS_CROSSWALK.md",
+    "docs/history/development/CONSOLIDATION_PROGRESS.md",
+    "docs/history/development/CONSOLIDATION_ACCEPTANCE.md",
+    "docs/history/development/RETIREMENT_INVENTORY.md",
+    "docs/history/development/CONSOLIDATION_P1B_WITNESS_CROSSWALK.md",
 }
 MAX_EXPORT = 4 * 1024 * 1024
 

@@ -219,15 +219,45 @@ class Journal:
 
 
 def mutation_receipt(tool, value):
-    """The wire Cancel envelope names a separate cancel attempt, not its target."""
-    if tool == "operation_cancel" and "cancel_operation" in value:
-        cancel = value["cancel_operation"]
-        if not isinstance(cancel, dict):
-            raise ValueError("invalid cancel operation envelope")
-        if value.get("operation_id") not in (None, cancel.get("operation_id")):
-            raise ValueError("conflicting cancel operation identity")
-        return cancel
-    return value
+    """Normalize documented attempt envelopes, never the target or diagnosis."""
+    if not isinstance(value, dict):
+        raise ValueError("invalid mutation result")
+    attempt = None
+    target = None
+    if tool == "operation_cancel":
+        attempt = value.get("cancel_operation")
+        target = value.get("target_operation_id")
+    elif tool == "operation_recover":
+        recovery = value.get("recovery")
+        reviewed = value.get("reviewed_attempt")
+        if recovery is not None and reviewed is not None:
+            raise ValueError("ambiguous recovery operation envelope")
+        diagnosis = value.get("diagnosis", {})
+        if not isinstance(diagnosis, dict):
+            raise ValueError("invalid recovery diagnosis")
+        target = diagnosis.get("original_operation_id")
+        if recovery is not None:
+            if not isinstance(recovery, dict):
+                raise ValueError("invalid recovery envelope")
+            attempt = recovery.get("operation")
+            original = recovery.get("original_operation_id")
+            if target and original and target != original:
+                raise ValueError("conflicting recovery target")
+            target = original or target
+        elif reviewed is not None:
+            attempt = reviewed
+        else:
+            raise ValueError("mutation response lacks a recovery attempt")
+    else:
+        return value
+    if not isinstance(attempt, dict):
+        raise ValueError("invalid operation attempt envelope")
+    oid = attempt.get("operation_id")
+    if not isinstance(oid, str) or not OID.fullmatch(oid) or oid == target:
+        raise ValueError("invalid or non-distinct operation attempt")
+    if value.get("operation_id") not in (None, oid):
+        raise ValueError("conflicting operation attempt identity")
+    return attempt
 
 
 def summary_receipt(value):

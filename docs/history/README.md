@@ -2,13 +2,13 @@
 
 [Developer index](../INDEX.md) · [Current status](../STATUS.md) · [Current acceptance](../verification/ACCEPTANCE.md)
 
-This archive preserves original dated experiments, plans, decision evidence, release and acceptance records. Old PASS/PENDING/Draft wording refers to the original source and environment, never current deployment or approval. Original pre-refresh content and paths remain available at the [immutable source snapshot](https://github.com/vanishs/boxweave/tree/06d27434b11997e9254822c122483c9dacba12a3). Internal Markdown links are relocated; links to contemporaneous source outside the archive use the original snapshot.
+This archive preserves original dated experiments, plans, decision evidence, release and acceptance records. Old PASS/PENDING/Draft wording refers to the original source and environment, never current deployment or approval. Original pre-refresh content and paths remain available at the [immutable source snapshot](https://github.com/vanishs/boxweave/tree/06d27434b11997e9254822c122483c9dacba12a3). Internal Markdown links are relocated. Original paths, exact revisions, and raw historical evidence remain available through Git history; archived records are not routine development input.
 
 ## Categories
-- [Development plans, checkpoints and delivery](development/README.md) — 109 records.
-- [Native and source acceptance evidence](verification/README.md) — 119 records.
-- [Research and incident investigations](research/README.md) — 21 records.
-- [Dated owner and engineering decisions](decisions/README.md) — 7 records.
+- [Development plans, checkpoints and delivery](development/README.md).
+- [Native and source acceptance evidence](verification/README.md).
+- [Research and incident investigations](research/README.md).
+- [Dated owner and engineering decisions](decisions/README.md).
 
 ## Recent milestones
 - [Scoped Peer v2 delivery](development/V1_PR178_N5_DELIVERY_2026-11-23.md) and [Doctor/Recover delivery](development/V1_PR177_D5_DELIVERY_2026-11-24.md).
@@ -16,6 +16,8 @@ This archive preserves original dated experiments, plans, decision evidence, rel
 - [Old execution log](development/EXECUTION_LOG_PRE_RC14.md) and [phase cards](development/phases/README.md).
 
 ## Previous current-document versions
+
+The pre-BoxWeave-on-BoxWeave clarification versions of [nesting](https://github.com/vanishs/boxweave/blob/97ac0df0ddd6fce6f9236c92085a17a5074d90e1/docs/design/NESTING.md) and [dependency lifecycle](https://github.com/vanishs/boxweave/blob/97ac0df0ddd6fce6f9236c92085a17a5074d90e1/docs/process/DEPENDENCY_LIFECYCLE.md) retain the original phase-specific details and evidence. Current guides define layer-relative behavior.
 The following original files remain available in the immutable pre-refresh source, including long decision tables, old acceptance case matrices, installation recipes and superseded sections.
 - [.github/PULL_REQUEST_TEMPLATE.md](https://github.com/vanishs/boxweave/blob/06d27434b11997e9254822c122483c9dacba12a3/.github/PULL_REQUEST_TEMPLATE.md)
 - [AGENTS.md](https://github.com/vanishs/boxweave/blob/06d27434b11997e9254822c122483c9dacba12a3/AGENTS.md)

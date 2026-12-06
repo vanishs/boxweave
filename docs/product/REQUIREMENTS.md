@@ -5,10 +5,7 @@
 ## Current candidate interpretation
 
 Retain the original requirement IDs and approved design goals below.
-For current Schema 8, R-003/R-014 distinguish fresh installation,
-reviewed forward-only upgrades within the compatible forward-v2 lineage,
-and retirement/recovery from native dependency lifecycle. Version rollback
-and historical-schema migration are unsupported. R-007's conditional
+R-003/R-014 distinguish [installation and maintenance](../getting-started/MANUAL_INSTALL.md) from [native dependency lifecycle](../process/DEPENDENCY_LIFECYCLE.md). The current installation guide defines upgrade compatibility. R-007's conditional
 replace and delete remain unsupported absent safe native atomicity.
 The R-017 exclusions reflect the current owner-approved scope: embedded
 OAuth, bounded file search/transfer and owned images, root snapshots,
@@ -16,6 +13,7 @@ backups/import and volumes are included; general infrastructure
 orchestration is not. R-019/R-025 require the current controlled RC and
 separately signed stable workflow; automatic publication is not
 permission to bypass either gate.
+The [nesting contract](../design/NESTING.md) defines layer-relative host-local operations and capability-dependent parity (R-003/R-010/R-014/R-018/R-024). These requirements describe the product, not new Agent approval steps.
 See [current acceptance](../verification/ACCEPTANCE.md) and
 [versioning](../process/VERSIONING.md). This interpretation does not
 waive any retained acceptance requirement.
@@ -39,13 +37,13 @@ waive any retained acceptance requirement.
 | R-015 | Initial officially supported host/guest Ubuntu LTS; certify other Linux guest distributions incrementally with actual native tests; no universal image claim. |
 | R-016 | Correctly classify authorization/validation, native timeout, native error, observed Exec nonzero exit, postcondition uncertainty and retained UNKNOWN. No invented success. |
 | R-017 | Exclusions include general-purpose backup orchestration, multi-host, VMs, generalized identity providers, RBAC/per-Box token delegation, persistent background process manager, idle sleep/wake, unbounded file upload/text patch engine, Caddy and generalized ACL. See the current scope for approved bounded storage and file capabilities. |
-| R-018 | Black-box test every exposed MCP and local CLI leaf and negative boundary; test complete Agent edit/build/fix/retest loop and L0/L1/L2 where supported; independent verifier does not become customer runtime. |
-| R-019 | CI auto-publishes real verified new-version source build/artifact for `1.X.Y` on `v1`; does not deploy/upgrade hosts or publish docs-only pseudo-release. |
+| R-018 | Black-box test every exposed MCP and local CLI leaf and negative boundary; test complete Agent edit/build/fix/retest loop and independent nesting where supported; independent verifier does not become customer runtime. |
+| R-019 | Verified exact-source release through the [current protected release route](../process/RELEASE_OPERATIONS.md) and [version policy](../process/VERSIONING.md); publication does not deploy or upgrade hosts or create docs-only pseudo-releases. |
 | R-020 | No implicit access to privileged Incus socket or host admin API by remote MCP; use a technically enforced restricted native/host-local setup boundary. |
 | R-021 | A confirmed `box_delete` must clean and independently verify **all BoxWeave-owned dependent native port forwards and peer grants** under the exact Box UUID, with durable substeps and safe partial/UNKNOWN recovery; foreign resources must remain untouched. |
 | R-022 | Existing `operation_get` must provide bounded, sanitized per-phase native error/observed dependent state and next safe diagnosis; `host_status` identifies exact running product/build. No additional MCP host-log tool. |
 | R-023 | LAN service publishing requires an explicit reachable host LAN bind and independent probe from another LAN machine; guest-native service persistence and guest listener reachability are separate conditions. |
 | R-024 | Inner localhost-only MCP is tested by an authorized guest-local client inside the nested host; physical LAN access to an inner service requires independent, explicit per-layer native forwards, never automatic cross-layer management. |
-| R-025 | CI automatic formal publication of a real new-version bug fix is gated on original repro, exact candidate binary/source hashes, **independent real nested/native regression and negative acceptance before release**. Candidate may be installed in an isolated Box before formal publication; old host updates are always explicit. |
+| R-025 | Formal bug-fix publication requires applicable [quality/native acceptance](../verification/ACCEPTANCE.md), original repro and exact candidate provenance. Candidate testing may use an isolated Box; installed host updates remain explicit. |
 
 See [permanent boundary](../decisions/PRODUCT_BOUNDARY.md), [tool catalog](../design/MCP_TOOLS.md), [verification](../verification/ACCEPTANCE.md), [security](../design/SECURITY.md).

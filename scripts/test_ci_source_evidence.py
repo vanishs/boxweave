@@ -1,0 +1,473 @@
+"""Real Git input closures and synthetic authenticated Actions evidence."""
+from copy import deepcopy
+from contextlib import redirect_stdout
+import io
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+import zipfile
+
+import ci_source_evidence as ci
+import release_artifact_fetch as fetch
+
+ROOT = Path(__file__).resolve().parents[1]
+NOW = datetime.now(timezone.utc)
+ENV = "d" * 64
+
+
+def page(key, items):
+    return {"total_count": len(items), key: items}
+
+
+class GitInputs(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.git("init", "-q")
+        self.git("config", "user.name", "Fixture")
+        self.git("config", "user.email", "fixture@example.invalid")
+        for path, value in (("VERSION", "1.0.0\n"), ("V1_PUBLISHED_RELEASE", "UNPUBLISHED\n"),
+                            ("scripts/check.sh", "echo ok\n"), ("fixture.yml", "a: b\n"),
+                            ("go.mod", "module example.invalid/fixture\n"),
+                            (".gitignore", "*.ignored\n__pycache__/\n")):
+            self.write(path, value)
+        self.base = self.commit("base")
+        # The synthetic DAG deliberately supplies a reviewed fixture recipe.
+        # Production pins are separately checked against the actual checkout.
+        patcher = patch.object(ci, "reviewed_groups", return_value=set(ci.GROUPS))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def git(self, *args):
+        return subprocess.check_output(["git", *args], cwd=self.root, stderr=subprocess.DEVNULL, text=True).strip()
+
+    def write(self, path, data):
+        p = self.root / path
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(data)
+
+    def commit(self, message):
+        self.git("add", "-A")
+        self.git("commit", "--allow-empty", "-qm", message)
+        return self.git("rev-parse", "HEAD")
+
+    def plan(self, head, base=None, stage="protected"):
+        return ci.plan(self.root, base or self.base, head, stage)
+
+    def test_same_tree_different_commit(self):
+        head = self.commit("new commit same tree")
+        p = self.plan(head)
+        self.assertNotEqual(head, self.base)
+        self.assertTrue(p["same_tree"])
+        self.assertEqual(set(p["static"].values()), {"VERIFY_ORIGINAL"})
+        self.assertIn("go-race", p["execute_or_require_exact"])
+        self.assertIn("native-lanes", p["execute_or_require_exact"])
+        self.assertEqual(set(self.plan(head, stage="release")["static"].values()), {"REQUIRE_PROTECTED_QUALITY"})
+
+    def test_version_and_selector_only_narrow_static_closure(self):
+        self.write("VERSION", "1.0.1\n")
+        self.write("V1_PUBLISHED_RELEASE", "v1.0.0\n")
+        head = self.commit("metadata")
+        p = self.plan(head)
+        self.assertTrue(p["metadata_only"])
+        self.assertEqual({k for k, v in p["static"].items() if v == "VERIFY_ORIGINAL"}, {"yaml", "shell"})
+        self.assertIn("metadata-validation", p["execute_or_require_exact"])
+        self.assertIn("exact-release-assets", p["execute_or_require_exact"])
+
+    def test_source_fixture_workflow_toolchain_changes_execute(self):
+        for path in ("scripts/check.sh", "fixture.yml", "go.mod", ".github/workflows/test.yml", "README.md"):
+            with self.subTest(path=path):
+                self.git("checkout", "--detach", self.base)
+                self.write(path, "changed\n")
+                head = self.commit(path)
+                p = self.plan(head)
+                self.assertEqual(set(p["static"].values()), {"EXECUTE"})
+
+    def test_rename_delete_and_mode_change_do_not_narrow(self):
+        for operation in ("rename", "delete", "mode"):
+            with self.subTest(operation=operation):
+                self.git("checkout", "--detach", self.base)
+                if operation == "rename":
+                    (self.root / "VERSION").rename(self.root / "renamed")
+                elif operation == "delete":
+                    (self.root / "VERSION").unlink()
+                else:
+                    (self.root / "VERSION").chmod(0o755)
+                head = self.commit(operation)
+                p = self.plan(head)
+                self.assertFalse(p["metadata_only"])
+                self.assertEqual(set(p["static"].values()), {"EXECUTE"})
+
+    def test_dirty_ignored_missing_identity_and_nonregular(self):
+        head = self.commit("same")
+        self.write("temp.ignored", "ignored source input\n")
+        self.assertEqual(set(self.plan(head)["static"].values()), {"EXECUTE"})
+        (self.root / "temp.ignored").unlink()
+        self.write("__pycache__/fixture.pyc", "bytecode fixture")
+        self.assertTrue(self.plan(head)["clean_exact_checkout"])
+        self.write("VERSION", "dirty")
+        self.assertFalse(self.plan(head)["clean_exact_checkout"])
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.plan(head, base="a"*40)
+        self.git("checkout", "--", "VERSION")
+        (self.root / "link").symlink_to("VERSION")
+        head = self.commit("nonregular")
+        with self.assertRaises(ValueError):
+            self.plan(head)
+
+    def test_first_parent_and_no_older_fallback(self):
+        self.write("VERSION", "1.0.1\n")
+        pr = self.commit("pr")
+        tree = self.git("write-tree")
+        merge = self.git("commit-tree", tree, "-p", self.base, "-p", pr, "-m", "merge")
+        self.git("checkout", "--detach", merge)
+        self.assertEqual(ci.producer_candidates(self.root, merge, self.base), [(pr, "pull_request", self.base)])
+        with self.assertRaises(ValueError):
+            ci.producer_candidates(self.root, merge, pr)
+        self.assertEqual(ci.producer_candidates(self.root, pr, self.base), [(self.base, "push", None)])
+
+    def test_unreviewed_recipe_means_execute_not_failure(self):
+        head = self.commit("same")
+        with patch.object(ci, "reviewed_groups", return_value=set()):
+            p = self.plan(head)
+            self.assertEqual(set(p["static"].values()), {"EXECUTE"})
+            with self.assertRaisesRegex(ValueError, "unreviewed"):
+                ci.inputs(self.root, head, {})
+
+    def test_environment_and_tree_bound_fingerprints(self):
+        head = self.commit("same")
+        with patch.object(ci, "environment", return_value=ENV):
+            before = ci.inputs(self.root, head, {})
+            self.write("VERSION", "1.0.1\n")
+            changed = self.commit("version")
+            after = ci.inputs(self.root, changed, {})
+        self.assertEqual(before["groups"]["yaml"], after["groups"]["yaml"])
+        self.assertNotEqual(before["groups"]["vet"], after["groups"]["vet"])
+        self.assertNotEqual(before["groups"]["format"], after["groups"]["format"])
+        with patch.object(ci, "environment", return_value="e"*64):
+            different = ci.inputs(self.root, changed, {})
+        self.assertTrue(all(after["groups"][k] != different["groups"][k] for k in ci.GROUPS))
+
+
+class OriginalEvidence(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.source = "a"*40
+        self.base = "b"*40
+        self.tree = "c"*40
+        repo = {"id": ci.REPO_ID}
+        self.run = {"id": 11, "workflow_id": 42, "run_attempt": 1, "head_sha": self.source,
+                    "event": "pull_request", "path": ci.WORKFLOW, "head_branch": "topic",
+                    "repository": repo, "head_repository": repo, "status": "completed", "conclusion": "success",
+                    "pull_requests": [{"number": 224, "head": {"sha": self.source, "repo": repo},
+                                       "base": {"sha": self.base, "ref": "v1", "repo": repo}}]}
+        self.job = {"id": 12, "name": "quality-gate", "run_id": 11, "run_attempt": 1,
+                    "head_sha": self.source, "status": "completed", "conclusion": "success",
+                    "started_at": (NOW-timedelta(minutes=2)).isoformat(),
+                    "completed_at": (NOW-timedelta(seconds=10)).isoformat(),
+                    "steps": [{"name": name, "status": "completed", "conclusion": "success"}
+                              for name in ("Verify exact candidate source", ci.RECORD_STEP, ci.UPLOAD_STEP, *ci.GROUPS.values())]}
+        self.receipt = {"format": 1, "source": self.source, "tree": self.tree, "environment": ENV,
+                        "groups": {k: ci.digest(k) for k in ci.GROUPS}, "executed": list(ci.GROUPS),
+                        "run_id": 11, "attempt": 1, "repository_id": ci.REPO_ID}
+        self.meta = {"id": 13, "name": "static-source-evidence-11-1",
+                     "expired": False, "expires_at": (NOW+timedelta(days=7)).isoformat(),
+                     "created_at": (NOW-timedelta(minutes=1)).isoformat(),
+                     "workflow_run": {"id": 11, "head_sha": self.source,
+                                      "repository_id": ci.REPO_ID, "head_repository_id": ci.REPO_ID}}
+        self.archive = self.root / "fixture.zip"
+        self.seal()
+        self.query = ("actions/workflows/quality-gate.yml/runs?event=pull_request&head_sha="
+                      + self.source + "&per_page=100")
+        self.api = Mock()
+        self.data = {self.query: page("workflow_runs", [self.run]),
+                     "actions/runs/11": self.run,
+                     "actions/runs/11/attempts/1/jobs?per_page=100": page("jobs", [self.job]),
+                     "actions/runs/11/artifacts?per_page=100": page("artifacts", [self.meta]),
+                     "actions/artifacts/13": self.meta}
+        self.api.get.side_effect = lambda path: deepcopy(self.data[path])
+        self.api.archive.side_effect = lambda aid, dest: dest.write_bytes(self.archive.read_bytes())
+
+    def seal(self):
+        with zipfile.ZipFile(self.archive, "w") as z:
+            z.writestr("static-source.json", json.dumps(self.receipt))
+        raw = self.archive.read_bytes()
+        self.meta.update(digest="sha256:"+hashlib.sha256(raw).hexdigest(), size_in_bytes=len(raw))
+
+    def read(self):
+        run = ci.producer_run(self.api, self.source, "pull_request", self.base)
+        return ci.read_original(self.api, run, NOW)
+
+    def verify(self, expected=None, eligible=None):
+        record, job, identity = self.read()
+        return ci.verify_receipt(record, job, identity, expected or self.receipt,
+                                 eligible or {k: "VERIFY_ORIGINAL" for k in ci.GROUPS})
+
+    def test_verified_original_and_scope_limit(self):
+        result = self.verify()
+        self.assertEqual(set(result), set(ci.GROUPS))
+        self.assertEqual(result["vet"]["artifact_id"], 13)
+        self.assertNotIn("go-race", result)
+        self.assertEqual(self.api.archive.call_args.args[0], 13)
+
+    def test_stale_base_foreign_repo_pending_failure_rerun_duplicate(self):
+        cases = (("head_repository", {"id": 999}), ("repository", {"id": 999}),
+                 ("run_attempt", 2), ("status", "in_progress"), ("conclusion", "failure"),
+                 ("path", ".github/workflows/foreign.yml"))
+        for key, value in cases:
+            with self.subTest(key=key):
+                old = self.run[key]
+                self.run[key] = value
+                with self.assertRaises(ValueError):
+                    self.read()
+                self.run[key] = old
+        with self.assertRaises(ValueError):
+            ci.producer_run(self.api, self.source, "pull_request", "e"*40)
+        self.data[self.query] = page("workflow_runs", [self.run, {**self.run, "id": 999, "conclusion": "failure"}])
+        with self.assertRaises(ValueError):
+            self.read()
+        self.api.archive.assert_not_called()
+
+    def test_incomplete_inventory(self):
+        self.data[self.query] = {"total_count": 2, "workflow_runs": [self.run]}
+        with self.assertRaises(ValueError):
+            self.read()
+
+    def test_wrong_attempt_job_or_expired_or_drift(self):
+        self.job["run_attempt"] = 2
+        with self.assertRaises(ValueError):
+            self.read()
+        self.job["run_attempt"] = 1
+        self.meta["expired"] = True
+        with self.assertRaises(ValueError):
+            self.read()
+        self.meta["expired"] = False
+        self.data["actions/artifacts/13"] = {**self.meta, "digest": "sha256:"+"f"*64}
+        with self.assertRaises(ValueError):
+            self.read()
+        self.api.archive.assert_not_called()
+
+    def test_archive_tamper_and_latest_attempt_drift(self):
+        self.api.archive.side_effect = lambda aid, dest: dest.write_bytes(b"tampered")
+        with self.assertRaises(ValueError):
+            self.read()
+        self.api.archive.side_effect = lambda aid, dest: dest.write_bytes(self.archive.read_bytes())
+        self.data["actions/runs/11"] = {**self.run, "run_attempt": 2}
+        with self.assertRaises(ValueError):
+            self.read()
+
+    def test_changed_environment_group_and_unexecuted_not_reusable(self):
+        expected = deepcopy(self.receipt)
+        expected["environment"] = "e"*64
+        self.assertEqual(self.verify(expected), {})
+        expected = deepcopy(self.receipt)
+        expected["groups"]["vet"] = "f"*64
+        self.receipt["executed"].remove("format")
+        next(s for s in self.job["steps"] if s["name"] == ci.GROUPS["shell"])["conclusion"] = "skipped"
+        self.seal()
+        self.assertEqual(set(self.verify(expected)), {"yaml"})
+
+    def test_foreign_receipt_and_metadata_only_groups(self):
+        expected = deepcopy(self.receipt)
+        expected["tree"] = "e"*40
+        self.assertEqual(set(self.verify(expected)), {"yaml", "shell"})
+        self.receipt["source"] = "f"*40
+        self.seal()
+        with self.assertRaises(ValueError):
+            self.verify()
+
+    def test_actions_endpoint_is_exact_read_only(self):
+        api = fetch.Actions("fixture-token")
+        self.assertIn(self.query, api.request(self.query).full_url)
+        self.assertIn("&page=2", api.request(self.query + "&page=2").full_url)
+        for path in (self.query.replace("quality-gate", "other"),
+                     self.query.replace("pull_request", "workflow_dispatch"),
+                     self.query + "&unexpected=1", self.query + "&page=101"):
+            with self.assertRaises(ValueError):
+                api.request(path)
+
+
+class IntegratedReuse(unittest.TestCase):
+    setUp = GitInputs.setUp
+    git = GitInputs.git
+    write = GitInputs.write
+    commit = GitInputs.commit
+    plan = GitInputs.plan
+
+    def original(self, source, base, event="pull_request"):
+        original = OriginalEvidence()
+        original.setUp()
+        self.addCleanup(original.doCleanups)
+        original.source, original.base = source, base
+        original.run.update(head_sha=source, event=event, head_branch="topic" if event == "pull_request" else "v1",
+                            pull_requests=[{"number": 224,
+                                            "head": {"sha": source, "repo": {"id": ci.REPO_ID}},
+                                            "base": {"sha": base, "ref": "v1", "repo": {"id": ci.REPO_ID}}}]
+                            if event == "pull_request" else [])
+        original.job["head_sha"] = source
+        original.meta["workflow_run"]["head_sha"] = source
+        with patch.object(ci, "environment", return_value=ENV):
+            original.receipt.update(ci.inputs(self.root, source, {}))
+        original.seal()
+        original.query = ("actions/workflows/quality-gate.yml/runs?event=" + event
+                          + "&head_sha=" + source + "&per_page=100")
+        original.data[original.query] = page("workflow_runs", [original.run])
+        return original
+
+    def test_actual_merge_dag_accepts_only_verified_source_groups(self):
+        pr = self.commit("pr")
+        original = self.original(pr, self.base)
+        tree = self.git("write-tree")
+        merge = self.git("commit-tree", tree, "-p", self.base, "-p", pr, "-m", "merge")
+        self.git("checkout", "--detach", merge)
+        with patch.object(ci, "environment", return_value=ENV):
+            expected = ci.inputs(self.root, merge, {})
+        reused = ci.reuse(self.root, original.api, expected, self.base, NOW)
+        self.assertEqual(set(reused), set(ci.GROUPS))
+        self.assertEqual(reused["vet"]["source"], pr)
+        self.assertNotIn("go-race", reused)
+        # A second run appears after transport. No older success accepted.
+        normal_get = original.api.get.side_effect
+        count = 0
+        def changed(path):
+            nonlocal count
+            if path == original.query:
+                count += 1
+                if count == 2:
+                    return page("workflow_runs", [original.run, {**original.run, "id": 99, "conclusion": "failure"}])
+            return normal_get(path)
+        original.api.get.side_effect = changed
+        self.assertEqual(ci.reuse(self.root, original.api, expected, self.base, NOW), {})
+
+    def test_metadata_only_push_uses_only_narrow_static_scope(self):
+        original = self.original(self.base, None, "push")
+        self.write("V1_PUBLISHED_RELEASE", "v1.0.0\n")
+        source = self.commit("selector")
+        with patch.object(ci, "environment", return_value=ENV):
+            expected = ci.inputs(self.root, source, {})
+        reused = ci.reuse(self.root, original.api, expected, self.base, NOW)
+        self.assertEqual(set(reused), {"yaml", "shell"})
+        self.assertEqual(reused["shell"]["source"], self.base)
+
+    def test_current_base_metadata_pr_and_stale_base(self):
+        original = self.original(self.base, None, "push")
+        self.git("update-ref", "refs/remotes/origin/v1", self.base)
+        self.write("VERSION", "1.0.1\n")
+        source = self.commit("version")
+        with patch.object(ci, "environment", return_value=ENV):
+            expected = ci.inputs(self.root, source, {})
+        self.assertEqual(set(ci.reuse_metadata_pr(self.root, original.api, expected, self.base, NOW)),
+                         {"yaml", "shell"})
+        original.api.reset_mock()
+        self.git("update-ref", "refs/remotes/origin/v1", source)
+        self.assertEqual(ci.reuse_metadata_pr(self.root, original.api, expected, self.base, NOW), {})
+        original.api.get.assert_not_called()
+
+    def test_optional_read_budget_restores_signal_handler(self):
+        import signal
+        handler = signal.getsignal(signal.SIGALRM)
+        self.assertEqual(ci.bounded_read(lambda: {"yaml": "proof"}), {"yaml": "proof"})
+        self.assertEqual(signal.getsignal(signal.SIGALRM), handler)
+        self.assertEqual(signal.alarm(0), 0)
+        with self.assertRaises(ValueError):
+            ci.bounded_read(lambda: (_ for _ in ()).throw(ValueError("fixture")))
+        self.assertEqual(signal.getsignal(signal.SIGALRM), handler)
+
+    def test_changed_source_and_failed_newer_run_execute(self):
+        pr = self.commit("pr")
+        original = self.original(pr, self.base)
+        self.write("new.yml", "changed\n")
+        self.git("add", ".")
+        tree = self.git("write-tree")
+        merge = self.git("commit-tree", tree, "-p", self.base, "-p", pr, "-m", "different merge")
+        self.git("checkout", "--detach", merge)
+        with patch.object(ci, "environment", return_value=ENV):
+            expected = ci.inputs(self.root, merge, {})
+        self.assertEqual(ci.reuse(self.root, original.api, expected, self.base, NOW), {})
+        original.api.get.assert_not_called()
+
+    def test_no_local_authority_and_no_transitive_reuse_receipt(self):
+        source = self.commit("pr")
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp) / "proof"
+            output = Path(tmp) / "outputs"
+            env = {"GITHUB_OUTPUT": str(output), "GITHUB_RUN_ID": "11"}
+            ci.prepare(self.root, source, directory, env, None)
+            self.assertTrue(all(f"{key}_reused=false" in output.read_text() for key in ci.GROUPS))
+            self.assertFalse((directory / "inputs.json").exists())
+            with patch.object(ci, "hosted_context", return_value=("pull_request", {})), \
+                    patch.object(ci, "environment", return_value=ENV):
+                ci.prepare(self.root, source, Path(tmp) / "fixture", env, None)
+                env["EXECUTED_YAML"] = "success"
+                env["EXECUTED_SHELL"] = "skipped"
+                ci.record(self.root, source, Path(tmp) / "fixture", env)
+            receipt = json.loads((Path(tmp) / "fixture/static-source.json").read_text())
+            self.assertEqual(receipt["executed"], ["yaml"])
+
+
+class WorkflowContract(unittest.TestCase):
+    def test_reviewed_recipe_matches_current_tracked_files(self):
+        # This does NOT make pins a gate: a future recipe edit is allowed.
+        # Verify the decision when the reviewed recipe is present, including
+        # the exact current protected workflow. Unreviewed inputs execute.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files = {k: v[-1] if isinstance(v, tuple) else v for k, v in ci.REVIEWED_COMMON.items()}
+            for group in ci.REVIEWED_RECIPES.values():
+                files.update(group)
+            def git_fixture(root, *args):
+                return files[args[-1].split(":", 1)[1]].encode()
+            with patch.object(ci, "git", side_effect=git_fixture):
+                self.assertEqual(ci.reviewed_groups(root, "a"*40), set(ci.GROUPS))
+                files["scripts/check_yaml.go"] = "f"*40
+                self.assertEqual(ci.reviewed_groups(root, "a"*40), {"format", "shell", "vet"})
+                files["Makefile"] = "e"*40
+                self.assertEqual(ci.reviewed_groups(root, "a"*40), set())
+
+    def test_actual_reviewed_current_workflow_and_recipe_changes(self):
+        # Test actual tracked blobs, not merely synthetic matches.
+        source=ci.git(ROOT,"rev-parse","HEAD").decode().strip()
+        # An unreviewed future recipe must execute, not break this test.
+        def matches(files):
+            return all(ci.git(ROOT,"rev-parse",source+":"+path).decode().strip()
+                       in (expected if isinstance(expected,tuple) else (expected,))
+                       for path,expected in files.items())
+        expected={key for key,files in ci.REVIEWED_RECIPES.items()
+                  if matches(ci.REVIEWED_COMMON) and matches(files)}
+        self.assertEqual(ci.reviewed_groups(ROOT,source),expected)
+        files={k:v[-1] if isinstance(v,tuple) else v for k,v in ci.REVIEWED_COMMON.items()}
+        for group in ci.REVIEWED_RECIPES.values():
+            files.update(group)
+        with patch.object(ci,"git",side_effect=lambda root,*args:files[args[-1].split(":",1)[1]].encode()):
+            for blob in ci.REVIEWED_COMMON[ci.WORKFLOW]:
+                files[ci.WORKFLOW]=blob
+                self.assertEqual(ci.reviewed_groups(ROOT,source),set(ci.GROUPS))
+            files[ci.WORKFLOW]="f"*40
+            self.assertEqual(ci.reviewed_groups(ROOT,source),set())
+            output=io.StringIO()
+            with redirect_stdout(output):
+                ci.recipe_diagnostics(ROOT,source)
+            self.assertIn(ci.WORKFLOW,output.getvalue())
+            self.assertNotIn("f"*40,output.getvalue())
+
+    def test_optional_static_adapter_never_skips_other_assertions(self):
+        workflow = (ROOT / ci.WORKFLOW).read_text()
+        for name in ("ci-python", "ci-model", "ci-module", "ci-race", "ci-build"):
+            self.assertIn("if: steps.scope.outputs.full == 'true'\n        run: make " + name, workflow)
+        self.assertIn("steps.static_plan.outcome != 'success'", workflow)
+        self.assertIn("steps.static_record.outcome == 'success'", workflow)
+        self.assertIn("name: quality-gate", workflow)
+        self.assertIn("name: Complete offline Python regression (clean runner)", workflow)
+
+
+
+if __name__ == "__main__":
+    unittest.main()

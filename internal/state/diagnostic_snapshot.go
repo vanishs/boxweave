@@ -31,10 +31,10 @@ var (
 	ErrDiagnosticInvalid = errors.New("DIAGNOSTIC_DB_SCHEMA_OR_INTEGRITY_UNVERIFIED")
 )
 
-const diagnosticMaxBytes int64 = 32 << 20
+const diagnosticFallbackBytes int64 = 32 << 20
 const diagnosticLockBudget = 2 * time.Second
 
-// SQLite's pinned default Unix VFS (go-sqlite3 v1.14.52):
+// SQLite's pinned default Unix VFS (go-sqlite3 v1.14.53):
 // PENDING_BYTE, RESERVED_BYTE, SHARED_FIRST/SHARED_SIZE; WAL write,
 // checkpoint, recovery and deadman-switch offsets. OFD locks conflict
 // with SQLite's POSIX locks. This collector MUST run in a standalone
@@ -116,7 +116,7 @@ func diagnosticAbsent(dir *os.File, name string) bool {
 	return errors.Is(unix.Fstatat(int(dir.Fd()), name, &st, unix.AT_SYMLINK_NOFOLLOW), unix.ENOENT)
 }
 func diagnosticCopy(ctx context.Context, f *os.File, size int64, dst string) error {
-	if size < 0 || size > diagnosticMaxBytes {
+	if size < 0 {
 		return ErrDiagnosticBound
 	}
 	out, e := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
@@ -151,7 +151,7 @@ func diagnosticCopy(ctx context.Context, f *os.File, size int64, dst string) err
 // lock only, no writes); live capture requires the active WAL index and
 // shared locks excluding all writer/checkpoint/recovery locks. Unsupported,
 // busy, unsafe or oversized captures fail closed, not stale PASS.
-func captureDiagnosticDB(ctx context.Context, path, dst string) (string, int64, error) {
+func captureDiagnosticDB(ctx context.Context, path, dst string, maxBytes int64) (string, int64, error) {
 	if path == "" || !filepath.IsAbs(path) || filepath.Clean(path) != path || strings.ContainsAny(path, "?#\x00") {
 		return "", 0, ErrDiagnosticUnsafe
 	}
@@ -224,7 +224,7 @@ func captureDiagnosticDB(ctx context.Context, path, dst string) (string, int64, 
 		}
 		f.Close()
 	}
-	if dbst.Size <= 0 || dbst.Size > diagnosticMaxBytes || walst.Size < 0 || walst.Size > diagnosticMaxBytes-dbst.Size {
+	if dbst.Size <= 0 || dbst.Size > maxBytes || walst.Size < 0 || walst.Size > maxBytes-dbst.Size {
 		return "", 0, ErrDiagnosticBound
 	}
 	copyCtx, cancel := context.WithTimeout(ctx, diagnosticLockBudget)
@@ -287,7 +287,7 @@ func OpenDiagnosticSnapshot(ctx context.Context, path string) (*DiagnosticSnapsh
 		}
 	}()
 	dst := filepath.Join(dir, "ledger.sqlite")
-	mode, epoch, e := captureDiagnosticDB(ctx, path, dst)
+	mode, epoch, e := captureDiagnosticDB(ctx, path, dst, diagnosticCaptureBudget(fs))
 	if e != nil {
 		return nil, e
 	}

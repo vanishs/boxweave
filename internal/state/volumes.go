@@ -5,11 +5,16 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"github.com/vanishs/boxweave/internal/resourcepolicy"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
 )
+
+// Fresh volume size validation runs after exact replay in AdmitScoped.
+var ErrVolumeSizeInvalid = fmt.Errorf("invalid volume size: %w", ErrInvalid)
 
 // VolumeIntent is the canonical typed intent; the native name is derived
 // from the immutable original ID, never from a caller-selected host path.
@@ -250,7 +255,10 @@ func validateVolumeAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, cla
 		if !ValidVolumeName(in.Name) || a.ResourceKey != volumeNameClaim(in.Name) || in.BoxID != "" || in.Path != "" {
 			return ErrInvalid
 		}
-		if a.Action == "volume_create" && (in.VolumeID != "" || in.SizeGiB < 1 || in.SizeGiB > 2048) || a.Action == "volume_copy" && in.SizeGiB != 0 {
+		if a.Action == "volume_create" && !resourcepolicy.ValidVolume(in.SizeGiB) {
+			return ErrVolumeSizeInvalid
+		}
+		if a.Action == "volume_create" && in.VolumeID != "" || a.Action == "volume_copy" && in.SizeGiB != 0 {
 			return ErrInvalid
 		}
 		want = append(want, volumeNameClaim(in.Name))
@@ -302,7 +310,10 @@ func validateVolumeAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, cla
 			if v.Attachment != nil {
 				return ErrDependencyReview
 			}
-			if a.Action == "volume_resize" && (in.SizeGiB < 1 || in.SizeGiB > 2048) || a.Action != "volume_resize" && in.SizeGiB != 0 {
+			if a.Action == "volume_resize" && !resourcepolicy.ValidVolume(in.SizeGiB) {
+				return ErrVolumeSizeInvalid
+			}
+			if a.Action != "volume_resize" && in.SizeGiB != 0 {
 				return ErrInvalid
 			}
 		}

@@ -106,6 +106,36 @@ induce_loss() {
   kill "$proxy_pid" 2>/dev/null || :
   wait "$proxy_pid" 2>/dev/null || :
 }
+# Prove the reviewed original is protected while an independent original
+# on the SAME incarnation remains eligible. Restore exact old IDs for
+# subsequent ledger/audit and cleanup checks.
+check_independent_after_review() {
+  reviewed_original="$original"; reviewed_native="$native"
+  old_stderr_sha="$(sudo sha256sum "$spool/exec_$reviewed_native.stderr" | cut -d' ' -f1)"
+  gc "$1" > "$work/after-review.txt"
+  read_ids "$work/after-review.txt"
+  test "$original" != "$reviewed_original" && test "$native" != "$reviewed_native"
+  offline
+  gc age
+  gc sweep
+  for stream in stdout stderr; do sudo test ! -f "$spool/exec_$native.$stream"; done
+  online
+  gc check
+  sudo test ! -f "$spool/exec_$reviewed_native.stdout"
+  test "$(sudo sha256sum "$spool/exec_$reviewed_native.stderr" | cut -d' ' -f1)" = "$old_stderr_sha"
+  sudo python3 - "$db" "$reviewed_original" "$reviewed_native" <<'AFTERREVIEW'
+import sqlite3,sys
+db,original,native=sys.argv[1:]
+with sqlite3.connect("file:"+db+"?mode=ro",uri=True) as c:
+    assert c.execute("SELECT state,native_operation_id FROM operations WHERE id=?", (original,)).fetchall()==[("SUCCEEDED",native)]
+    assert c.execute("SELECT stream,state FROM exec_output_gc WHERE operation_id=? ORDER BY stream", (original,)).fetchall()==[("stdout","REVIEWED_RELEASED")]
+    events=[x[0] for x in c.execute("SELECT event FROM exec_output_gc_audit WHERE operation_id=? AND stream='stdout' ORDER BY seq", (original,))]
+    for event in ("BEFORE_DELETE","REVIEW_REQUIRED","REVIEWED_RELEASED"):
+        assert events.count(event)==1,(event,events)
+AFTERREVIEW
+  original="$reviewed_original"; native="$reviewed_native"
+  echo S2_GC_SAME_BOX_INDEPENDENT_ORIGINAL_EXPIRED_REVIEWED_SIBLING_UNCHANGED=PASS
+}
 induce_loss
 # Review only the exact SUCCEEDED Exec's GC receipt; no unknown lifecycle
 # original is released. Existing CLI verifies root reviewer and native absence.
@@ -114,6 +144,7 @@ online
 gc loss-check
 sudo test ! -f "$spool/exec_$native.stdout"
 sudo test -f "$spool/exec_$native.stderr"
+check_independent_after_review create-after-cli-review
 quota cleanup
 test -z "$(sudo incus list --all-projects -c n -f csv)"
 test "$runtime" = "$(sudo systemctl show boxweave-scoped-guard.service boxweave-scoped-lifecycle.service incus.service -p ActiveEnterTimestampMonotonic -p MainPID)"
@@ -131,9 +162,9 @@ with sqlite3.connect("file:"+db+"?mode=ro",uri=True) as c:
     assert not c.execute("SELECT id FROM operations WHERE state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')").fetchall()
 print("P1B_SCOPED_GC_FIXED_LEDGER_NATIVE_ABSENCE=PASS")
 CHECK
-# A separate Box incarnation is required: REVIEWED_RELEASED deliberately
-# keeps the whole previous Box's remaining streams out of automatic GC.
-# The original CLI witness is already deleted and independently audited.
+# Keep the independent MCP review fixture distinct from the already deleted
+# and audited CLI fixture. Reviewed release protects the original Exec,
+# not all other output on that Box.
 if test "${GITHUB_EVENT_NAME:-}" = pull_request; then
   cli_uuid="$uuid"; cli_original="$original"; cli_native="$native"
   work="$(mktemp -d -p /tmp bw-v1-s2-ghci.XXXXXX)"
@@ -173,6 +204,7 @@ with sqlite3.connect("file:"+db+"?mode=ro",uri=True) as c:
         assert events.count(e)==1,(e,events)
 print("S2_GC_INSTALLED_MCP_DURABLE_AUDIT_NO_REPLAY=PASS")
 MCPGC
+  check_independent_after_review create-after-mcp-review
   quota cleanup
   test -z "$(sudo incus list --all-projects -c n -f csv)"
   test "$runtime" = "$(sudo systemctl show boxweave-scoped-guard.service boxweave-scoped-lifecycle.service incus.service -p ActiveEnterTimestampMonotonic -p MainPID)"

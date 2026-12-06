@@ -49,6 +49,55 @@ class ReuseTests(TestCase):
         f=self.f
         return reuse.original_report(f.api,f.claim,21,1,fixture.DISPATCH)
 
+    def failed_summary(self):
+        f=self.f
+        # This recovery route is reserved for the original build invocation,
+        # not a different native run chosen by convenience.
+        f.claim["run_id"]=21
+        f.run["status"]="completed"
+        f.jobs[-1]["conclusion"]="failure"
+        if f.arts[-1]["name"].startswith("prepared-native-crosswalk-"):
+            f.arts.pop()
+        for i,lane in enumerate(n.required_lanes(),1):
+            f.receipts[lane]["seal_sha256"]=policy.fingerprint(f.seal)
+            f.add_receipt(lane,i)
+        f.api.archive.reset_mock()
+
+    def test_reconstruct_failed_summary_from_all_original_lane_archives(self):
+        self.failed_summary()
+        f=self.f
+        quality={"source":fixture.SOURCE,"app_id":15368,"check_id":1,"conclusion":"success"}
+        with patch.object(reuse.fetch,"acquire_prepared",return_value=f.seal) as acquire,patch.object(reuse.fetch,"quality_checks",return_value=[]),patch.object(a,"quality_check",return_value=quality):
+            result=reuse.exact_report(f.api,f.claim,fixture.fixture.ROOT,Path("unused"),21,1,fixture.DISPATCH,allow_reconstruction=True)
+        acquire.assert_called_once()
+        self.assertEqual(result["state"],"CANDIDATE_CORE_ACCEPTANCE_PASS")
+        self.assertFalse(result["publication_authorized"])
+        self.assertEqual(len(result["native"]["lanes"]),30)
+        self.assertEqual(f.api.archive.call_count,30)
+
+    def test_reconstruction_refuses_unsettled_run_and_retained_failed_report(self):
+        f=self.f
+        f.claim["run_id"]=21
+        f.run["status"]="completed"
+        f.jobs[-1]["conclusion"]="failure"
+        with self.assertRaisesRegex(ValueError,"artifact exists"):
+            reuse.original_report(f.api,f.claim,21,1,fixture.DISPATCH,allow_reconstruction=True)
+        self.failed_summary()
+        f.run["status"]="in_progress"
+        with self.assertRaisesRegex(ValueError,"invocation not established"):
+            reuse.original_report(f.api,f.claim,21,1,fixture.DISPATCH,allow_reconstruction=True)
+
+    def test_reconstruction_refuses_bad_original_lane_and_missing_success_report(self):
+        self.failed_summary()
+        f=self.f
+        f.arts[0]["expired"]=True
+        with patch.object(reuse.fetch,"acquire_prepared",return_value=f.seal):
+            with self.assertRaisesRegex(ValueError,"expired"):
+                reuse.exact_report(f.api,f.claim,fixture.fixture.ROOT,Path("unused"),21,1,fixture.DISPATCH,allow_reconstruction=True)
+        f.jobs[-1]["conclusion"]="success"
+        with self.assertRaisesRegex(ValueError,"missing or ambiguous original crosswalk artifact"):
+            reuse.original_report(f.api,f.claim,21,1,fixture.DISPATCH,allow_reconstruction=True)
+
     def test_original_report_and_30_producer_readbacks_one_download(self):
         f=self.f
         retained=self.recover()

@@ -1,4 +1,7 @@
-.PHONY: fmt fmt-check lint test test-race test-mcp-python test-uninstall test-stable-gate test-bwdev verify hooks
+.PHONY: fmt fmt-check lint test test-race test-mcp-python test-uninstall test-stable-gate test-bwdev verify hooks \
+	ci-format ci-yaml ci-shell ci-python ci-model ci-module ci-vet ci-race ci-build \
+	ci-s1-common ci-s1-cgo ci-s1-smoke ci-s1-mcp ci-distribution-probes \
+	mcp-catalog mcp-catalog-check
 
 GO ?= go
 PYTHON ?= python3
@@ -6,13 +9,10 @@ PYTHON ?= python3
 fmt:
 	$(GO) fmt ./...
 
-fmt-check:
-	$(PYTHON) scripts/check_format.py
-	$(GO) run scripts/check_yaml.go
+fmt-check: ci-format ci-yaml
 	$(GO) mod tidy -diff
 
-lint: fmt-check
-	$(GO) vet ./...
+lint: fmt-check ci-vet
 	$(GO) mod verify
 
 test:
@@ -40,6 +40,64 @@ verify: lint test-race test-mcp-python test-uninstall test-stable-gate test-bwde
 	$(PYTHON) scripts/test_pr191_s25_evidence_check.py
 	$(PYTHON) scripts/test_pr191_s2_witness_map.py
 	$(PYTHON) scripts/test_pr191_ci_apt_sources.py
+
+# Canonical source check groups: also callable directly in a normal checkout.
+# Optional diagnosis/build commands: docs/development/CI_DEVELOPER_TOOLS.md
+# Scope classification, source binding and hosted dependencies stay in CI.
+mcp-catalog:
+	$(PYTHON) scripts/mcp_catalog_docs.py --go "$(GO)"
+
+mcp-catalog-check:
+	$(PYTHON) scripts/mcp_catalog_docs.py --check --go "$(GO)"
+
+ci-format:
+	$(PYTHON) scripts/check_format.py
+
+ci-yaml:
+	$(GO) run scripts/check_yaml.go
+
+ci-shell:
+	$(PYTHON) scripts/ci_source_checks.py shell
+
+ci-python:
+	$(PYTHON) -m unittest discover -s scripts -p 'test_*.py' -q
+	$(PYTHON) scripts/pr188_h3a_oauth.py
+
+ci-model:
+	BOXWEAVE_N4_PERF_FIXTURE=n4-1024-local-only $(GO) test -count=1 -v ./internal/state -run '^TestN4ProjectCapacityAndNetworkAudit1024LocalBudget$$'
+	BOXWEAVE_N4_PERF_FIXTURE=n4-1024-local-only $(GO) test -count=1 -v ./internal/native -run '^Test(N3NativeProject1024ObjectsAnd1025FailureNoPartial|N3NativeSnapshotFullNetworkLeaseRaceIsFailClosed)$$'
+
+ci-module:
+	$(GO) mod verify
+	$(GO) mod tidy -diff
+
+ci-vet:
+	$(GO) vet ./...
+
+ci-race: test-race
+	CGO_ENABLED=1 $(GO) test -tags=s1lab -count=1 ./internal/install
+
+ci-build:
+	CGO_ENABLED=1 $(GO) build ./...
+
+# Standalone/changed-merge fallback: retain original S1 source assertions.
+ci-s1-common:
+	$(GO) mod verify
+	$(GO) build ./...
+	$(GO) test -race -count=1 ./...
+	out=$$(gofmt -l cmd internal) && test -z "$$out"
+
+ci-s1-cgo:
+	GO="$(GO)" bash scripts/ci_s1_source.sh cgo
+
+ci-s1-smoke:
+	GO="$(GO)" bash scripts/ci_s1_source.sh smoke
+
+ci-s1-mcp:
+	$(GO) test -count=1 -v ./internal/control -run '^(TestHTTPAuthorizationHostOriginAndRevocation|TestOfficialMCPHandshakeAndS2ReadTools|TestBH019DottedMCPFieldsAndAgentHelp)$$'
+
+ci-distribution-probes:
+	GO="$(GO)" PYTHON="$(PYTHON)" bash scripts/ci_distribution_probes.sh
 
 hooks:
 	sh scripts/install-hooks.sh

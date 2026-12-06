@@ -5,6 +5,7 @@ set -eu
 # Retain historical fixture bodies for the P4 caller/source inventory.
 test "${PR178_SCOPED_N2:-0}" = 1
 test "${PR188_OFFLINE_RETIREMENT:-0}" = 0
+python3 scripts/ci_native_modes.py verify-env >/dev/null
 test "${GITHUB_ACTIONS:-}" = true
 test "${RUNNER_ENVIRONMENT:-}" = github-hosted
 case "${GITHUB_JOB:-}" in
@@ -53,12 +54,17 @@ case "${GITHUB_REF:-}" in
 esac
 # A controlled release must use the original packaged candidate. Only the
 # separate negative/upgrade witness and ordinary PR regression may build.
+build_started="$(date +%s)"
 if test -n "$release_version"; then
-  python3 scripts/release_native_input.py --directory "${BW_RELEASE_ASSETS:?}" --seal "${BW_RELEASE_SEAL:?}"     --tag "v$release_version" --source "$commit" --destination "$work/candidate-a"
+  python3 scripts/release_native_input.py --directory "${BW_RELEASE_ASSETS:?}" --seal "${BW_RELEASE_SEAL:?}" --tag "v$release_version" --source "$commit" --destination "$work/candidate-a"
+  python3 scripts/ci_native_build.py build --profile n2-b --source "$commit" --path "$work/candidate-b" --temp-root "$work"
 else
-  CGO_ENABLED=1 go build -trimpath -buildvcs=false -ldflags "-X main.version=1.0.0-dev.n2-a -X main.commit=$commit -buildid=" -o "$work/candidate-a" ./cmd/boxweave
+  # PR development: only the expensive N3 test binary is shared.
+  python3 scripts/ci_native_build.py build --profile n2-a --source "$commit" --path "$work/candidate-a" --temp-root "$work"
+  python3 scripts/ci_native_build.py build --profile n2-b --source "$commit" --path "$work/candidate-b" --temp-root "$work"
+  echo N2_CANDIDATE_BUILD_SOURCE=LOCAL
 fi
-CGO_ENABLED=1 go build -trimpath -buildvcs=false -ldflags "-X main.version=1.0.0-dev.n2-b -X main.commit=$commit -buildid=" -o "$work/candidate-b" ./cmd/boxweave
+echo "N2_STAGE_END=candidate-build elapsed_s=$(($(date +%s)-build_started))"
 first="$(sha256sum "$work/candidate-a" | cut -d' ' -f1)"
 next="$(sha256sum "$work/candidate-b" | cut -d' ' -f1)"
 test "$first" != "$next"
@@ -74,35 +80,51 @@ ci_apt_stage ubuntu-index 180 update
 ci_apt_stage ubuntu-packages 300 install -y --no-install-recommends ca-certificates curl gpg dnsmasq-base conntrack nftables iproute2
 # N3 guard prerequisite, not final installed Peer acceptance.
 if test "${PR178_SCOPED_N2:-0}" = 1; then
-  CGO_ENABLED=1 go test -c -o "$work/n3-direction.test" ./internal/install
+  phase_started="$(date +%s)"
+  # Verify original bytes and actual loader compatibility again after apt,
+  # immediately before execution. Never retry a failing native test locally.
+  if test -z "$release_version" && test -n "${BW_PR_NATIVE_BUILD:-}" &&
+     test -d "$BW_PR_NATIVE_BUILD" &&
+     python3 scripts/ci_native_build.py verify --source "$commit" --path "$BW_PR_NATIVE_BUILD" --temp-root "$work"; then
+    cp "$BW_PR_NATIVE_BUILD/install-tests" "$work/n3-direction.test"
+    chmod 0700 "$work/n3-direction.test"
+    echo N2_N3_BUILD_SOURCE=VERIFIED_SAME_RUN
+  else
+    CGO_ENABLED=1 go test -c -o "$work/n3-direction.test" ./internal/install
+    echo N2_N3_BUILD_SOURCE=LOCAL
+  fi
   for attempt in 1 2 3; do
     sudo unshare --net -- env BOXWEAVE_PR178_DIRECTION_NETNS=isolated-v1 "$work/n3-direction.test" -test.run '^TestPR178N3NativeDirectionGuard$' -test.v
   done
+  echo "N2_STAGE_END=n3-direction elapsed_s=$(($(date +%s)-phase_started))"
   echo PR178_N3_GUARD_PREREQUISITE=PASS
 fi
+phase_started="$(date +%s)"
 echo "N2_STAGE_BEGIN=incus-signing-key"
 curl -fsSL --connect-timeout 15 --max-time 35 https://pkgs.zabbly.com/key.asc -o "$work/key.asc"
 python3 scripts/pr191_ci_apt_sources.py verify-incus-key "$work/key.asc"
-echo "N2_STAGE_END=incus-signing-key"
+echo "N2_STAGE_END=incus-signing-key elapsed_s=$(($(date +%s)-phase_started))"
 sudo install -m 0644 "$work/key.asc" /etc/apt/keyrings/bw-n2-install.asc
 echo 'deb [arch=amd64 signed-by=/etc/apt/keyrings/bw-n2-install.asc] https://pkgs.zabbly.com/incus/stable noble main' | sudo tee /etc/apt/sources.list.d/bw-n2-install.list >/dev/null
 ci_apt_stage incus-index 180 update
 pkg="$(python3 scripts/pr191_ci_apt_sources.py incus-package)"
 test -n "$pkg"
 ci_apt_config "$work/ci-apt.conf"
+phase_started="$(date +%s)"
 echo "N2_STAGE_BEGIN=native-plan"
 sudo timeout --kill-after=15s 120s env DEBIAN_FRONTEND=noninteractive APT_CONFIG="$work/ci-apt.conf" "$work/candidate-a" native-plan -incus-package-version "$pkg" > "$work/bootstrap-plan.json"
-echo "N2_STAGE_END=native-plan"
+echo "N2_STAGE_END=native-plan elapsed_s=$(($(date +%s)-phase_started))"
 digest="$(python3 -c 'import json,sys;x=json.load(open(sys.argv[1]));assert x["mode"]=="fresh-install-proposed";print(x["plan_sha256"])' "$work/bootstrap-plan.json")"
 # The actual product installer must still perform the reviewed package plan.
 # Use runner-only APT configuration, not a modification to the product.
+phase_started="$(date +%s)"
 echo "N2_STAGE_BEGIN=native-bootstrap"
 sudo timeout --kill-after=15s 600s env DEBIAN_FRONTEND=noninteractive APT_CONFIG="$work/ci-apt.conf" "$work/candidate-a" native-bootstrap -incus-package-version "$pkg" -native-plan-sha256 "$digest" -approve-native-bootstrap > "$work/bootstrap-apply.json" || {
   rc=$?
   echo "N2_STAGE_FAILED=native-bootstrap rc=$rc" >&2
   exit "$rc"
 }
-echo "N2_STAGE_END=native-bootstrap"
+echo "N2_STAGE_END=native-bootstrap elapsed_s=$(($(date +%s)-phase_started))"
 python3 - "$work/bootstrap-apply.json" <<'PY'
 import ipaddress,json,sys
 x=json.load(open(sys.argv[1]))
@@ -117,9 +139,11 @@ bridge="incusbr-$uid"
 test "$(sudo incus project get "$project" restricted)" = true
 test -z "$(sudo incus list --all-projects -c n -f csv)"
 if test "${P1B_S2_NOQUOTA:-0}" = 1; then
+  phase_started="$(date +%s)"
   test "${P1B_S2_PHYSICAL_QUOTA:-0}" = 0
   test "${P1B_S2_ALTPOOL:-0}" = 0
   . scripts/pr191_scoped_noquota_lab.sh
+  echo "N2_STAGE_END=noquota-pool elapsed_s=$(($(date +%s)-phase_started))"
 fi
 if test "${P1B_S2_PHYSICAL_QUOTA:-0}" = 1 || test "${P1B_S2_ALTPOOL:-0}" = 1; then
   test "${PR178_SCOPED_N2:-0}" = 1
@@ -158,6 +182,7 @@ if test "${PR178_SCOPED_N2:-0}" = 1; then
     test -z "$(sudo incus list --all-projects -c n -f csv)"
     echo P1B_SCOPED_LEGACY_FRESH_PLAN_REFUSED_NO_EFFECT=PASS
   fi
+  phase_started="$(date +%s)"
   sudo sh install.sh --plan --scoped-peer-fresh --local-binary "$work/candidate-a" --sha256 "$first" > "$work/scoped-plan.txt"
   grep -Eq '^scoped_fresh_review_sha256=[a-f0-9]{64}$' "$work/scoped-plan.txt"
   grep -Fxq "project=$project" "$work/scoped-plan.txt"
@@ -195,14 +220,22 @@ CHECK
     exit 1
   fi
   grep -Fq "scoped v2 retirement requires" "$work/scoped-uninstall.log"
-  if sudo sh install.sh --plan --upgrade --local-binary "$work/candidate-b" --sha256 "$next" > "$work/scoped-upgrade.log" 2>&1; then
-    echo "scoped wrapper upgrade unexpectedly accepted" >&2
+  # The unified wrapper supports reviewed forward upgrades. Keep the
+  # historical negative witness for legacy and fresh-only entrypoints.
+  if sudo sh install.sh --plan --guided-fresh-plan --local-binary "$work/candidate-b" --sha256 "$next" > "$work/scoped-legacy.log" 2>&1; then
+    echo "scoped legacy wrapper unexpectedly accepted" >&2
     exit 1
   fi
-  grep -Fq "scoped installation evidence exists" "$work/scoped-upgrade.log"
+  grep -Fq "legacy installation and upgrade unsupported" "$work/scoped-legacy.log"
+  if sudo sh install.sh --plan --fresh --local-binary "$work/candidate-b" --sha256 "$next" > "$work/scoped-upgrade.log" 2>&1; then
+    echo "scoped fresh-only wrapper unexpectedly accepted existing install" >&2
+    exit 1
+  fi
+  grep -Fq "existing installation; fresh-only request refused" "$work/scoped-upgrade.log"
   sudo systemctl is-active --quiet boxweave.service boxweave-scoped-guard.service boxweave-scoped-lifecycle.service
   test ! -e /var/lib/boxweave-installer-backup
   echo INSTALL_SCOPED_WRAPPERS_REFUSE_LEGACY=PASS
+  echo "N2_STAGE_END=scoped-install elapsed_s=$(($(date +%s)-phase_started))"
   echo PR178_N2_FRESH_ONLY=PASS
 else
   sudo incus project show "$project" > "$work/guided-project-before"
@@ -244,7 +277,9 @@ sudo runuser -u boxweave -- "$installed" oauth-status -project "$project" > "$wo
 cmp "$work/h3a-before.json" "$work/h3a-after.json"
 test "$(sudo systemctl show boxweave.service -p MainPID --value)" = "$h3a_pid"
 echo PR188_H3A_INSTALLED_NO_EFFECT=PASS
+phase_started="$(date +%s)"
 sudo incus image copy images:ubuntu/24.04 local: --target-project "$project" --alias boxweave-ubuntu-24.04 >/dev/null
+echo "N2_STAGE_END=image-copy elapsed_s=$(($(date +%s)-phase_started))"
 # D1 exact-head installed read-only observations before workload admission.
 d1_pid="$(sudo systemctl show boxweave.service -p MainPID --value)"
 for actor in root boxweave; do
@@ -331,9 +366,13 @@ sudo systemctl start boxweave.service
 sudo systemctl is-active --quiet boxweave.service
 
 
+phase_started="$(date +%s)"
 (umask 077; sudo runuser -u boxweave -- "$installed" token-create -project "$project" -ttl 30m > "$work/actor.receipt")
 sudo python3 scripts/pr188_h3b_installed.py "$project" "$work/actor.receipt" "${PR178_SCOPED_N2:-0}"
 sudo python3 scripts/pr188_h4a_installed.py "$project" "$work/actor.receipt" "${PR178_SCOPED_N2:-0}"
+echo "N2_STAGE_END=common-installed-fixtures elapsed_s=$(($(date +%s)-phase_started))"
+lane_started="$(date +%s)"
+trap 'lane_rc=$?; echo "N2_STAGE_END=lane-specific elapsed_s=$(($(date +%s)-lane_started)) rc=$lane_rc"; exit "$lane_rc"' EXIT
 case "${PR211_SUITE:-}" in
   local|mcp|automatic)
     test -z "$release_version"

@@ -74,8 +74,25 @@ func TestS2MCPDurableOperationReadAndActorIsolation(t *testing.T) {
 	if !strings.Contains(string(encoded), "\"evidence_source\":\"SQLITE_DURABLE\"") || !strings.Contains(string(encoded), "\"wait_outcome\":\"SNAPSHOT\"") {
 		t.Fatalf("operation_get missing diagnostic: %s", encoded)
 	}
+	var observed operationGetResult
+	if err = json.Unmarshal(encoded, &observed); err != nil || observed.OperationID != receipt.ID || observed.Operation == nil || observed.Operation.ID != receipt.ID || observed.Diagnostic == nil || observed.Diagnostic.NextAction.OperationID != receipt.ID || observed.Diagnostic.NextAction.WaitMS != 1000 {
+		t.Fatalf("single read locator/wait hint: %s %v", encoded, err)
+	}
 	if !strings.Contains(string(encoded), receipt.ID) || !strings.Contains(string(encoded), receipt.TrackingID) {
 		t.Fatalf("MCP operation_get lost original IDs: %s", encoded)
+	}
+	waited, e := session.CallTool(ctx, &mcp.CallToolParams{Name: "operation_get", Arguments: map[string]any{"operation_id": receipt.ID, "wait_ms": 10, "sections": []string{"diagnostic"}}})
+	if e != nil || waited.IsError {
+		t.Fatal("wait failed", e)
+	}
+	w := b4MCPData(t, waited, e)
+	d := w["diagnostic"].(map[string]any)
+	if w["operation_id"] != receipt.ID || d["wait_outcome"] != "WAIT_BUDGET_EXPIRED" || d["status_class"] != "IN_PROGRESS" || d["next_action"].(map[string]any)["operation_id"] != receipt.ID {
+		t.Fatal("wait budget conflated with operation timeout", w)
+	}
+	still, e := st.Get(ctx, receipt.ID)
+	if e != nil || still.State != "ADMITTED" {
+		t.Fatal("read wait changed original", still, e)
 	}
 	got, err = session.CallTool(ctx, &mcp.CallToolParams{
 		Name: "operation_list", Arguments: map[string]any{"work_ref": "acceptance/session-1", "limit": 1},
@@ -197,13 +214,14 @@ func TestS2MCPQueuedCancelOriginalReceiptNeverIssuesNativeID(t *testing.T) {
 		t.Fatal(err)
 	}
 	var receipt struct {
+		OperationID       string        `json:"operation_id"`
 		CancelOperation   state.Receipt `json:"cancel_operation"`
 		TargetOperationID string        `json:"target_operation_id"`
 	}
 	if err = json.Unmarshal(body, &receipt); err != nil {
 		t.Fatal(err)
 	}
-	if receipt.CancelOperation.ID == "" || receipt.CancelOperation.ID == target.ID || receipt.TargetOperationID != target.ID {
+	if receipt.CancelOperation.ID == "" || receipt.CancelOperation.ID == target.ID || receipt.TargetOperationID != target.ID || receipt.OperationID != receipt.CancelOperation.ID {
 		t.Fatalf("fake/non-distinct cancel receipt: %+v", receipt)
 	}
 	deadline := time.Now().Add(2 * time.Second)
@@ -230,12 +248,13 @@ func TestS2MCPQueuedCancelOriginalReceiptNeverIssuesNativeID(t *testing.T) {
 		t.Fatal(err)
 	}
 	var duplicate struct {
+		OperationID     string        `json:"operation_id"`
 		CancelOperation state.Receipt `json:"cancel_operation"`
 	}
 	if err = json.Unmarshal(bytes, &duplicate); err != nil {
 		t.Fatal(err)
 	}
-	if duplicate.CancelOperation.ID != receipt.CancelOperation.ID || !duplicate.CancelOperation.Duplicate {
+	if duplicate.CancelOperation.ID != receipt.CancelOperation.ID || duplicate.OperationID != receipt.OperationID || !duplicate.CancelOperation.Duplicate {
 		t.Fatalf("cancellation double dispatch or new receipt: original=%+v replay=%+v",
 			receipt.CancelOperation, duplicate.CancelOperation)
 	}

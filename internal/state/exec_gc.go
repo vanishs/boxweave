@@ -27,9 +27,8 @@ type ExecGCIntent struct {
 }
 
 // ExecGCCandidates is bounded. UNKNOWN and in-flight effects never qualify.
-// Any stream with a prior DELETE_SENT/REVIEW_REQUIRED/EXPIRED receipt is omitted
-// forever from automatic dispatch; only a separately reviewed local recovery
-// can resolve an uncertain native deletion.
+// A journaled stream is never dispatched again. Unresolved deletions fence
+// the Box; reviewed releases retain protection of the original native Exec.
 func (s *Store) ExecGCCandidates(ctx context.Context, now time.Time, limit int) ([]string, error) {
 	if limit < 1 || limit > 32 {
 		return nil, ErrInvalid
@@ -40,7 +39,7 @@ func (s *Store) ExecGCCandidates(ctx context.Context, now time.Time, limit int) 
 		"WHERE o.action='box_exec' AND o.state='SUCCEEDED' AND o.native_operation_id<>'' "+
 		"AND e.exit_code IS NOT NULL AND e.observed_at>0 AND e.observed_at<=? AND b.state='OWNED' "+
 		"AND NOT EXISTS (SELECT 1 FROM exec_output_gc blocked WHERE blocked.project=o.layer AND blocked.box_uuid=o.box_uuid "+
-		"AND blocked.state IN ('DELETE_SENT','REVIEW_REQUIRED','REVIEWED_RELEASED')) "+
+		"AND (blocked.state IN ('DELETE_SENT','REVIEW_REQUIRED') OR (blocked.state='REVIEWED_RELEASED' AND (blocked.operation_id=o.id OR blocked.native_operation_id=o.native_operation_id)))) "+
 		"AND NOT EXISTS (SELECT 1 FROM operations pending WHERE pending.layer=o.layer "+
 		"AND pending.box_uuid=o.box_uuid AND pending.incarnation=o.incarnation "+
 		"AND pending.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') "+
@@ -140,12 +139,14 @@ func (s *Store) PrepareExecGC(ctx context.Context, opID, stream string, now time
 	if present != 0 {
 		return ExecGCIntent{}, ErrState
 	}
-	// A partial/ambiguous prior deletion on ANY stream of this Box holds
-	// the entire native incarnation: never silently delete its other stream.
+	// An unresolved DELETE holds the whole Box. After explicit review releases
+	// that claim, protect both streams of the original (including any receipt
+	// referencing the same native operation), not unrelated Exec output.
 	var gcBusy int
 	err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM exec_output_gc WHERE project=? "+
-		"AND box_uuid=? AND state IN ('DELETE_SENT','REVIEW_REQUIRED','REVIEWED_RELEASED')",
-		out.Project, out.BoxUUID).Scan(&gcBusy)
+		"AND box_uuid=? AND (state IN ('DELETE_SENT','REVIEW_REQUIRED') OR "+
+		"(state='REVIEWED_RELEASED' AND (operation_id=? OR native_operation_id=?)))",
+		out.Project, out.BoxUUID, opID, out.NativeOperationID).Scan(&gcBusy)
 	if err != nil {
 		return ExecGCIntent{}, err
 	}

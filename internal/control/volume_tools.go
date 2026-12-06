@@ -8,6 +8,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/vanishs/boxweave/internal/native"
+	"github.com/vanishs/boxweave/internal/resourcepolicy"
 	"github.com/vanishs/boxweave/internal/state"
 )
 
@@ -196,7 +197,7 @@ func (s *Service) applyVolume(ctx context.Context, req *mcp.CallToolRequest, in 
 		return nil, state.Receipt{}, state.ErrInvalid
 	}
 	if in.Action == "create" && in.SizeGiB == 0 {
-		in.SizeGiB = 1
+		in.SizeGiB = resourcepolicy.DefaultVolumeGiB
 	}
 	if in.ReadOnly != nil && in.Action != "attach" || in.Action == "attach" && !native.SafeVolumeMountPath(in.Path) {
 		return nil, state.Receipt{}, state.ErrInvalid

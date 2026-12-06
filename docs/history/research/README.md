@@ -24,3 +24,7 @@ Archived records describe their original checkpoint, including unresolved or sup
 - [SDK GAP CLOSURE 2026-11-07](SDK_GAP_CLOSURE_2026-11-07.md)
 - [SDK TOOLS NATIVE MAPPING 2026-11-07](SDK_TOOLS_NATIVE_MAPPING_2026-11-07.md)
 - [V1 S5 CLOSEOUT ENGINEERING REVIEW 2026-11-20](V1_S5_CLOSEOUT_ENGINEERING_REVIEW_2026-11-20.md)
+
+## Later archived records (PR #233)
+
+- [REFERENCES](REFERENCES.md)

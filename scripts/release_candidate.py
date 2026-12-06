@@ -16,6 +16,7 @@ import zipfile
 import release_version_plan as policy
 from v1_stable_gate import verify_candidate_assets, read_regular, obj
 from v1_release_manifest import MACHINES, MAX_SCRIPT_ASSET_BYTES
+from release_licenses import ASSET as LICENSE_ASSET, MAX_LICENSE, load_source
 
 MAX_BINARY = 100 * 1024 * 1024
 MAX_METADATA = 256 * 1024
@@ -46,18 +47,32 @@ def file_hash(path, limit):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def candidate_files(tag):
+def candidate_files(tag, *, licenses=False):
     policy.parse_tag(tag)
     names = {f"boxweave-{tag}-linux-{a}": MAX_BINARY for a in MACHINES}
     names.update({"install.sh": MAX_SCRIPT_ASSET_BYTES, "uninstall.sh": MAX_SCRIPT_ASSET_BYTES,
                   "release.json": MAX_METADATA, "SHA256SUMS": MAX_METADATA})
+    if licenses:
+        names[LICENSE_ASSET] = MAX_LICENSE
+    return names
+
+
+def source_candidate_files(tag, root):
+    return candidate_files(tag, licenses=load_source(root) is not None)
+
+
+def candidate_inventory(tag, entries):
+    # Historical six-file capsules remain immutable. Only an exact-source
+    # asset verification may admit a new seven-file candidate.
+    names = candidate_files(tag, licenses=LICENSE_ASSET in entries)
+    policy.require(set(entries) == set(names), "incorrect release asset set")
     return names
 
 
 def asset_identity(directory, tag, source, root):
     manifest_sha, sums_sha = verify_candidate_assets(directory, tag, source, root)
     files = {name: {"sha256": file_hash(directory/name, limit), "size": (directory/name).stat().st_size}
-             for name, limit in sorted(candidate_files(tag).items())}
+             for name, limit in sorted(source_candidate_files(tag, root).items())}
     return {"tag": tag, "source": source, "manifest_sha256": manifest_sha,
             "checksums_sha256": sums_sha, "files": files}
 
@@ -138,7 +153,7 @@ def verify_archive(path, identity, assets):
     policy.require(path.lstat().st_size == identity["archive_size"]
                    and file_hash(path, MAX_ARCHIVE) == identity["archive_sha256"],
                    "original artifact archive mismatch")
-    names = candidate_files(assets["tag"])
+    names = candidate_inventory(assets["tag"], assets["files"])
     with zipfile.ZipFile(path) as z:
         entries = z.infolist()
         policy.require(len(entries) == len(names) and {e.filename for e in entries} == set(names),

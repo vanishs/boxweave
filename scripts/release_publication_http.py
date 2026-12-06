@@ -13,6 +13,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from ci_read_metrics import GLOBAL, opened, request_class
 
 import release_candidate as candidate
 import release_publication as publication
@@ -37,13 +38,20 @@ class HttpFailure(RuntimeError):
 
 
 class HTTP:
-    def __init__(self, token=None):
+    def __init__(self, token=None, *, metrics=None):
         policy.require(token is None or (isinstance(token,str) and token and not any(c.isspace() for c in token)),
                        "invalid publication credential")
         self.token=token
+        self.metrics=metrics if metrics is not None else GLOBAL
         self.opener=urllib.request.build_opener(NoRedirect)
 
     def _read(self, url, method, payload, auth, limit, accept, redirect, content_type):
+        category=("publication-effect" if method!="GET" else
+                  ("publication-asset" if auth else "public-asset") if redirect else "publication-metadata")
+        with self.metrics.logical(category,"authenticated" if auth else "anonymous"):
+            return self._transport(url,method,payload,auth,limit,accept,redirect,content_type,category)
+
+    def _transport(self, url, method, payload, auth, limit, accept, redirect, content_type, category):
         headers={"Accept":accept,"User-Agent":"boxweave-release-publication","X-GitHub-Api-Version":"2022-11-28"}
         if auth:
             policy.require(bool(self.token),"write/read credential unavailable")
@@ -59,7 +67,8 @@ class HTTP:
             deadline=time.monotonic()+180
             while hops<4:
                 try:
-                    with self.opener.open(req,timeout=120) as response:
+                    observed_auth=request_class(req) if hops else ("authenticated" if auth else "anonymous")
+                    with opened(self.opener,req,self.metrics,category,observed_auth,timeout=120) as response:
                         raw=response.read(limit+1)
                     policy.require(len(raw)<=limit,"release response exceeds bound")
                     return raw
@@ -91,11 +100,13 @@ class HTTP:
                                 and delay<=deadline-time.monotonic()):
                             retries+=1
                             print("RELEASE_READ_RATE_LIMIT_WAIT",delay,flush=True)
+                            self.metrics.wait(category,observed_auth,delay)
                             time.sleep(delay)
                             continue
                     if (status in (500,502,503,504) and method=="GET" and
                             urllib.parse.urlsplit(req.full_url).hostname=="api.github.com" and
                             retries<2 and 2**retries<=deadline-time.monotonic()):
+                        self.metrics.wait(category,observed_auth,2**retries)
                         time.sleep(2**retries)
                         retries+=1
                         continue
@@ -111,6 +122,7 @@ class HTTP:
                 except (urllib.error.URLError, TimeoutError, OSError, http.client.IncompleteRead, http.client.RemoteDisconnected):
                     if (method=="GET" and urllib.parse.urlsplit(req.full_url).hostname=="api.github.com" and
                             retries<2 and 2**retries<=deadline-time.monotonic()):
+                        self.metrics.wait(category,observed_auth,2**retries)
                         time.sleep(2**retries)
                         retries+=1
                         continue
@@ -149,7 +161,7 @@ class HTTP:
 
     def public_asset(self,tag,name):
         policy.parse_tag(tag)
-        limit=candidate.candidate_files(tag).get(name)
+        limit=candidate.candidate_files(tag,licenses=True).get(name)
         policy.require(limit is not None,"unexpected public asset")
         url=f"https://github.com/{REPO}/releases/download/{tag}/{name}"
         return self._read(url,"GET",None,False,limit,"application/octet-stream",True,"application/octet-stream")
@@ -196,6 +208,7 @@ class Publisher:
         self.verify_candidate=verify_candidate
         self.installation_proof=installation_proof
         self.controller_guard=None
+        self.candidate_root=None
         self.native_authorization=None
 
     def require_authorized(self,approval):
@@ -243,14 +256,22 @@ class Publisher:
     def read_tag(self,tag): return self._tag(tag,False)
     def public_tag(self,tag): return self._tag(tag,True)
 
+    def authenticated_latest_id(self):
+        """Effect precondition: stable Latest from the scoped authenticated API."""
+        latest=self.http.json("releases/latest")
+        policy.require(candidate.positive(latest.get("id")) and latest.get("draft") is False
+                       and latest.get("prerelease") is False,
+                       "authenticated stable Latest unverified")
+        return latest["id"]
+
     def latest_id(self):
-        auth=self.http.json("releases/latest")
+        """Independent public Latest comparison after visibility, not a draft guard."""
+        auth=self.authenticated_latest_id()
         pub=self.http.json("releases/latest",public=True)
-        policy.require(candidate.positive(pub.get("id")) and candidate.positive(auth.get("id"))
-                       and pub.get("draft") is False and pub.get("prerelease") is False,
-                       "Latest readback disagreement")
-        if pub["id"]!=auth["id"]:
-            raise publication.LatestDisagreement(auth["id"],pub["id"])
+        policy.require(candidate.positive(pub.get("id")) and pub.get("draft") is False
+                       and pub.get("prerelease") is False,"Latest readback disagreement")
+        if pub["id"]!=auth:
+            raise publication.LatestDisagreement(auth,pub["id"])
         return pub["id"]
 
     def public_release(self,tag):
@@ -265,11 +286,20 @@ class Publisher:
     def public_bytes(self,tag,name): return self.http.public_asset(tag,name)
     def asset_bytes(self,aid): return self.http.asset(aid,candidate.MAX_BINARY)
 
+    def require_candidate_source(self,source):
+        live=self.protected_head()
+        if self.candidate_root is None:
+            policy.require(live==source,"protected source changed")
+        else:
+            from release_controller_recovery import head,independent_advance
+            policy.require(head(self.candidate_root)==source,"pinned candidate checkout changed")
+            independent_advance(self.candidate_root,source,live)
+
     def require_effect_source(self,source):
         if self.native_authorization is not None:
             self.native_authorization()
         if self.controller_guard is None:
-            policy.require(self.protected_head()==source,"protected source changed")
+            self.require_candidate_source(source)
         else:
             self.controller_guard.before_effect(source)
 
@@ -303,7 +333,7 @@ class Publisher:
         else:
             self.controller_guard.check(value["source"])
         policy.require(self.read_tag(value["tag"])==value["source"]
-                       and self.latest_id()==value["previous_latest_id"],"draft mutation precondition changed")
+                       and self.authenticated_latest_id()==value["previous_latest_id"],"draft mutation precondition changed")
         return publication.inventory(self.http.json("releases/"+str(rid)),value,draft=True,known_id=rid,
                                      tag_source=self.read_tag(value["tag"]))
 

@@ -11,6 +11,8 @@ from pathlib import Path
 import re
 import struct
 
+from release_licenses import ASSET as LICENSE_ASSET, load_source
+
 TAG = re.compile(r"^v1\.[0-9]+\.[0-9]+(?:-rc\.[1-9][0-9]*)?$")
 SHA = re.compile(r"^[0-9a-f]{40}$")
 MACHINES = {"amd64": 62, "arm64": 183}
@@ -51,6 +53,8 @@ def package_uninstaller(core):
 
 
 def assemble(directory, tag, source, installer):
+    root = Path(__file__).resolve().parent.parent
+    _, license_bundle = load_source(root, required=True)
     if not TAG.fullmatch(tag) or not SHA.fullmatch(source):
         raise ValueError("invalid v1 release tag or source SHA")
     if not installer.is_file():
@@ -69,12 +73,12 @@ def assemble(directory, tag, source, installer):
         assets[name] = {"sha256": sha256(data), "size": len(data), "goarch": arch}
         files[name] = data
     files["install.sh"] = installer.read_bytes()
-    core = Path(__file__).resolve().parent / "uninstall_core.py"
+    core = root / "scripts/uninstall_core.py"
     files["uninstall.sh"] = package_uninstaller(core.read_bytes())
     for name in ("install.sh", "uninstall.sh"):
         if not 0 < len(files[name]) <= MAX_SCRIPT_ASSET_BYTES:
             raise ValueError("invalid script asset size: " + name)
-    go_mod = Path("go.mod").read_text(encoding="utf-8")
+    go_mod = (root / "go.mod").read_text(encoding="utf-8")
     def pinned(expression):
         match = re.search(expression, go_mod, re.MULTILINE)
         if match is None:
@@ -87,6 +91,7 @@ def assemble(directory, tag, source, installer):
         "incus_go_sdk": pinned(r"^[ \t]*github\.com/lxc/incus/v7 (v[0-9.]+)$"),
         "sqlite_cgo": pinned(r"^[ \t]*github\.com/mattn/go-sqlite3 (v[0-9.]+)$"),
     }
+    files[LICENSE_ASSET] = license_bundle
     manifest = {
         "format": 1,
         "product": "boxweave-v1",
@@ -98,6 +103,8 @@ def assemble(directory, tag, source, installer):
         "dependencies": dependencies,
         "native_incus_runtime": "must be independently checked on the target host",
         "assets": assets,
+        "license_bundle": {"name": LICENSE_ASSET, "sha256": sha256(license_bundle),
+                           "size": len(license_bundle)},
     }
     manifest_bytes = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode()
     files["release.json"] = manifest_bytes
@@ -106,6 +113,7 @@ def assemble(directory, tag, source, installer):
     (directory / "SHA256SUMS").write_bytes(sums)
     (directory / "install.sh").write_bytes(files["install.sh"])
     (directory / "uninstall.sh").write_bytes(files["uninstall.sh"])
+    (directory / LICENSE_ASSET).write_bytes(license_bundle)
     return manifest
 
 

@@ -2,7 +2,9 @@ package native
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"io"
 	"slices"
 	"strings"
@@ -31,6 +33,7 @@ type BoxLogPage struct {
 	Coverage       string    `json:"coverage"`
 	Consistency    string    `json:"consistency"`
 	ObservedAt     time.Time `json:"observed_at"`
+	PageSHA256     string    `json:"page_sha256,omitempty"`
 }
 
 type instanceLogReader interface {
@@ -81,6 +84,8 @@ func (r Reader) ReadExactBoxLog(ctx context.Context, name, uuid, mode, logName s
 	if !safeName.MatchString(name) || uuid == "" {
 		return BoxLogPage{}, ErrNotOwned
 	}
+	ctx, cancel := context.WithTimeout(ctx, guestFileSessionTimeout)
+	defer cancel()
 	c, err := r.confined(ctx)
 	if err != nil {
 		return BoxLogPage{}, err
@@ -147,7 +152,7 @@ func readExactBoxLog(ctx context.Context, c instanceLogReader, project, name, uu
 		if stream == nil {
 			return BoxLogPage{}, ErrUnverified
 		}
-		data, eof, err := readLogBytes(stream, offset, limit)
+		data, eof, err := readLogBytes(ctx, stream, offset, limit)
 		closeErr := stream.Close()
 		if err != nil {
 			return BoxLogPage{}, err
@@ -156,6 +161,8 @@ func readExactBoxLog(ctx context.Context, c instanceLogReader, project, name, uu
 			return BoxLogPage{}, closeErr
 		}
 		out.ContentBase64 = base64.StdEncoding.EncodeToString(data)
+		sum := sha256.Sum256(data)
+		out.PageSHA256 = hex.EncodeToString(sum[:])
 		out.Bytes = len(data)
 		out.NextOffset = offset + int64(len(data))
 		out.EOF = eof
@@ -165,6 +172,9 @@ func readExactBoxLog(ctx context.Context, c instanceLogReader, project, name, uu
 	}
 	// No native response is exposed after a failed post-read identity check.
 	if err := verifyLogIdentity(c, project, name, uuid); err != nil {
+		return BoxLogPage{}, err
+	}
+	if err := ctx.Err(); err != nil {
 		return BoxLogPage{}, err
 	}
 	out.ObservedAt = time.Now().UTC()
@@ -179,10 +189,17 @@ func readExactBoxLog(ctx context.Context, c instanceLogReader, project, name, uu
 	return out, nil
 }
 
-func readLogBytes(r io.Reader, offset int64, limit int) ([]byte, bool, error) {
+func readLogBytes(ctx context.Context, r io.Reader, offset int64, limit int) ([]byte, bool, error) {
+	if e := ctx.Err(); e != nil {
+		return nil, false, e
+	}
+	r = backupContextReader{ctx, r}
 	if offset > 0 {
 		if _, err := io.CopyN(io.Discard, r, offset); err != nil {
 			if err == io.EOF {
+				if e := ctx.Err(); e != nil {
+					return nil, false, e
+				}
 				return nil, true, nil
 			}
 			return nil, false, err
@@ -191,6 +208,9 @@ func readLogBytes(r io.Reader, offset int64, limit int) ([]byte, bool, error) {
 	data, err := io.ReadAll(io.LimitReader(r, int64(limit)+1))
 	if err != nil {
 		return nil, false, err
+	}
+	if e := ctx.Err(); e != nil {
+		return nil, false, e
 	}
 	if len(data) > limit {
 		return data[:limit], false, nil
