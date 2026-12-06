@@ -1,6 +1,6 @@
 # BDH skill-native architecture: adaptive implementation plan
 
-Status: P10 feasible local evaluation and P6-R2 correction complete (R12); independent Agent/client comparison unavailable and outstanding. P11 integration review next; no final acceptance yet.
+Status: P11 implementation and local integrated review complete (R13); final-head hosted acceptance pending; P10 independent Agent/client evidence outstanding. Not final merge signoff.
 This is the plan for this explicitly requested BDH modernization PR, not a new repository-wide mandatory workflow. Follow current AGENTS.md and product contracts. P0 must verify the baseline and revise this document before dependent implementation.
 
 ## Owner direction and invariants
@@ -281,3 +281,15 @@ Next: P10. P9 completed for local retention, isolation and compatibility scope; 
 | P11 | Proceed with independent final integration investigation, exact current PR source and applicable hosted/native acceptance. Recheck P6-R2 and all affected source/retention/link/default-isolation evidence, distinguish historical failures and current jobs, preserve existing required checks. Explicitly present remaining P10 real-client evidence gap in merge-readiness assessment; no silent waiver, bypass, merge or release without actual owner scope and applicable proof. |
 
 P10 feasible local work complete. Next P11 independent work; independent Agent trial remains open and is not a passed phase criterion. Owner invariants unchanged.
+
+### R13 — P11 integrated review and delivery boundary
+
+[P11 integrated review](BDH_P11_FINAL_REVIEW.md): reviewed P0–P10 and old skill/helper knowledge; absorb optional-wrapper recovery, exact Git manifest/delivery distinctions, original Go log navigation and resource-aware early handoff without reviving retired protocols. Correct P10's two observed ambiguous queries and mixed-task navigation, scope timeout handling, doc-audit fixture routing, and persistent original-asset regression. No concrete P7 reporter-field mismatch found; preserve existing signal design. Retain original eval guidance and incoming P10 context/scope/verification blobs. Exact tested implementation 7034e29f410665c013b3af5c8e6efcb4d9871f54: 219 BDH (six added), 125 CI tooling, 49 S2 evidence/DAG, 24 Eval, six doc-audit tests, 104-document audit (zero findings), format and whitespace passed. Explicit doc-audit fixture actual local record matched. Complete v1 comparison: 2032 original tracked blobs, no original path deleted, all 13 changed originals retained with exact mode/blob, 340/340 inventoried originals/destinations. All previously retained snapshots and old helper/history implementations preserved. Candidate validated before advancing PR to avoid additional intermediate CI triggers. One blocked combined tool request was not replayed; actual separate checks recorded. No product, CI policy or protected guidance change.
+
+| Remaining acceptance | R13 disposition |
+| --- | --- |
+| P11 exact-head hosted integration | Pending until the actual final PR revision's applicable checks complete; inspect original failure if any. Do not substitute old-head success, skip required checks or invent native proof. |
+| P10 independent client/Agent comparison | Outstanding and unavailable in the tested environment; no silent waiver. Independent activation, intent and end-to-end utility remain unmeasured. |
+| Merge/release | Not performed. Recheck exact PR/base, final required evidence and owner's scope before merge. Publication remains separate. |
+
+Local implementation and correction scope P0–P11 complete; independent external acceptance above remains open. Preserve this distinction and reopen only concrete material defects. No additional daily BDH requirement.
