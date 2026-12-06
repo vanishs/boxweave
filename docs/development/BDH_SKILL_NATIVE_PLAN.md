@@ -1,6 +1,6 @@
 # BDH skill-native architecture: adaptive implementation plan
 
-Status: P1 implementation and repository-local verification complete (R3); P2 next. Hosted integration and independent client experiments remain pending. Baseline v1: `e17381e4b21fde0116210bcb7b6bd02aa575de82`.
+Status: P2 implementation and repository-local validation complete (R4); P3 next. Hosted integration and independent client trials remain pending.
 This is the plan for this explicitly requested BDH modernization PR, not a new repository-wide mandatory workflow. Follow current AGENTS.md and product contracts. P0 must verify the baseline and revise this document before dependent implementation.
 
 ## Owner direction and invariants
@@ -150,3 +150,22 @@ P1/P3/P5 must capture applicable task baseline before changing the corresponding
 | P11 | Current-head integration, required CI and final correction/revalidation. |
 
 P1 locally complete. P2 next; if later evidence invalidates P1, insert P1-R2 before dependent work. Owner invariants remain unchanged.
+
+
+### R4 — P2 boundary and completed P2-R1 retention correction
+
+See [P2 knowledge reconciliation](BDH_P2_KNOWLEDGE_RECONCILIATION.md) and [asset dispositions](BDH_P2_ASSET_DISPOSITION.json). Six relevant reference documents, all 57 learning and 34 episode revisions examined via deltas/state, 340 original blob/destination checks passed. P1-R1 remains covered. P2-R1 archived the missing original index/README blobs, closing the five modified-original retention map. Local source 242bd4ac35497d02db57c759c708618413e5a5a0: 169 regression tests, 24 Eval, 5 doc-audit tests, format and 11-document focused audit passed. No historical candidate promotion, no product, workflow or protected guidance change. Historical product evidence is classified, not re-certified. Hosted integration and independent live-client activation are not claimed.
+
+| Phase | R4 adjustment |
+| --- | --- |
+| P3 | Start from current native box_file_transfer support and real installed discovery; compare ordinary Git, native transfer and only a justified legacy candidate on equivalent tasks. Legacy transfer planner is explicit, not default. Retain old correctness checks, never reimplement native transfer just to preserve a BDH architecture. Include exact file modes and whole-byte verification; match prerequisites, reuse a Box and verify original effects. |
+| P4 | Use existing ci_run_report, source/native planning and exact original evidence. L012 drift is preserved historical evidence, not a new gate. Check bounded reads and nonempty test oracles, no CI-policy changes. |
+| P5 | Practical Git/PR/receipt handoffs first; test actual phase identity, independent work and unread output. Keep task history optional. |
+| P6 | Improve Chinese and relevant ranking, context size and missing asset behavior; preserve explicit transfer/maintenance and stable IDs. Use six on-demand references rather than loading original history. |
+| P7 | Capture only reusable evidence-bound signals; distinguish product/client/tool friction; preserve original observations and negative results. No mandatory ledger or full archive scan. |
+| P8 | Explicit maintenance uses scope review and actual benefit evidence, not inherited old candidate authority. L014 REOPENs and stale attachments stay historical, no automatic hash updates or new episodes. |
+| P9 | Revalidate all retained blobs and inactive discovery/import; extend map as new indirect assets appear. Revisit any incomplete knowledge extraction with concrete evidence, not mechanical historical rewrite. |
+| P10 | Matched independent agent trials where available; keep helper correctness separate from client activation and real utility. |
+| P11 | Recheck all phase corrections, exact-head CI and applicable acceptance. |
+
+Next: P3. P2-R1 completed, later corrections reopen the owning phase and revalidate affected downstream work. Owner invariants unchanged.
