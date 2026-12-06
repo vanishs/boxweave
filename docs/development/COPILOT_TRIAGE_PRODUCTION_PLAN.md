@@ -520,7 +520,27 @@ for every verification, including Issues. Configured labels must exist
 before apply (all four currently exist in BoxWeave); no label creation in
 the read-only job. Actual hosted multi-job apply remains a rollout gap.
 
-P4.5.3–P4.5.5 further efficiency and integrated acceptance pending.
+P4.5.3: a best-effort 120-second read-only prefilter uses the exact patched
+upstream report query and shared work identity. Only a completely successful
+original preview or apply (including confirmed state witness) is removed
+from the scheduled matrix; uncertain work and commands reach the locked
+target preparation. A read failure falls back to the original path rather
+than dropping work. A PR publisher-only failure no longer blocks Issue
+inference; model, unknown and setup failures remain fail-closed.
+
+P4.5.4: cache numeric release candidate associations by source delta, verified
+notes digest and release ID in a trusted scheduled metadata-only index.
+Every stable receipt is still freshly verified; cache refreshes after seven
+days because associated PR bodies can change. Only current eligible open
+reports are selected, and release proof is rechecked before fixed closure,
+including ordinary assessment. Cache corruption/missing/expiry only loses
+optimization. No permanent task database. The board rechecks current CI
+state before archiving and preserves manually modified reserved CI drafts.
+Closed issue readback is permitted solely to verify a publisher's actual
+closure, and scheduled replies respect the upstream consecutive reply cap.
+Apply raw decision/reply text is suppressed in public logs; preview remains
+inspectable. Exact-head acceptance pending.
+
 
 ## Historical evidence (chronological, not current instructions)
 

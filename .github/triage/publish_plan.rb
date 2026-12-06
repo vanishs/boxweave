@@ -20,9 +20,17 @@ class BoxWeavePublisher < IssueAssessment
       raise BoxWeavePublication::Error, 'publication label is no longer allowed'
     end
     @boxweave_expected_pr_head = plan.fetch('item').fetch('headRefOid') if plan['kind'] == 'pull_request'
+    @boxweave_publication_readback = true
     @tool_ledger = plan.fetch('ledger')
     @runner = BoxWeavePublication::Runner.new(plan, read: -> { read_report.first },
-      send: ->(operation, input) { mutate(operation, **input.transform_keys(&:to_sym)) },
+      send: lambda { |operation, input|
+        decision = plan.fetch('decision')
+        if operation == 'closeIssue' && decision['close_as'] == 'fixed' &&
+           !BoxWeavePublication.verified_fixed_release?(decision, @tool_ledger, verify: BoxWeavePublication.method(:read_verified_release))
+          raise BoxWeavePublication::Error, 'verified stable receipt changed before closure'
+        end
+        mutate(operation, **input.transform_keys(&:to_sym))
+      },
       evidence: -> { verify_evidence(plan.fetch('decision')) })
     @runner.execute
   end

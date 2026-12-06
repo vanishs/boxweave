@@ -83,7 +83,7 @@ def run_artifacts(run_id, fetch=api):
 
 def artifact_listing(name, fetch=api):
     # Exact name is generated exclusively from validated kind/number/digest.
-    if not re.fullmatch(r"ct-(?:attempt-v2-(?:issue|pull_request|discussion)-[1-9][0-9]*-[0-9a-f]{64}|(?:plan-v1|envelope-v1)-(?:issue|pull_request|discussion)-[1-9][0-9]*-[0-9a-f]{64}-[1-9][0-9]*|conversation-v1-(?:issue|pull_request|discussion)-[1-9][0-9]*-[0-9a-f]{64})", name):
+    if not re.fullmatch(r"ct-(?:release-index-v1|attempt-v2-(?:issue|pull_request|discussion)-[1-9][0-9]*-[0-9a-f]{64}|(?:plan-v1|envelope-v1)-(?:issue|pull_request|discussion)-[1-9][0-9]*-[0-9a-f]{64}-[1-9][0-9]*|conversation-v1-(?:issue|pull_request|discussion)-[1-9][0-9]*-[0-9a-f]{64})", name):
         raise ValueError("invalid artifact name")
     artifacts = complete_inventory(f"repos/{REPOSITORY}/actions/artifacts?name={name}", "artifacts", fetch)
     for artifact in artifacts:
@@ -203,6 +203,46 @@ def original_status(run_id, number, fetch=api, *, name=None, mode=None, download
                 and result.get("failure_kind") in {"quota_denied", "rate_limited", "authentication"}):
             return "denied_predecision"
     return "unknown"
+
+
+def settled_work(kind, number, snapshot, mode, purpose="ordinary", context_id=0, fetch=api):
+    report = snapshot["report"][0]
+    comments = report["comments"]
+    if comments.get("pageInfo", {}).get("hasPreviousPage") is not False:
+        return False
+    # A command may require state persistence even if the revision is the
+    # same. Leave such targets to the full preparation path.
+    if any(str(comment.get("body", "")).strip().casefold().startswith("/triage")
+           for comment in comments["nodes"]):
+        return False
+    identity = work_identity(kind, number, snapshot, mode, purpose, context_id)
+    name = artifact_name(kind, number, identity["work_sha256"])
+    runs = prior_attempts(name, fetch)
+    if not runs:
+        return False
+    run_id = runs[-1]
+    run = fetch(f"repos/{REPOSITORY}/actions/runs/{run_id}/attempts/1")
+    if not trusted_run(run, run_id) or run.get("status") != "completed":
+        return False
+    jobs = original_jobs(run_id, fetch)
+    assessments = [job for job in jobs if job.get("name", "").split(" / ")[-1] == f"ct-assess-{number}"]
+    if len(assessments) != 1:
+        return False
+    def passed(job, steps):
+        return (job.get("status") == "completed" and job.get("conclusion") == "success"
+                and all(sum(step.get("name") == name and step.get("conclusion") == "success"
+                            for step in job.get("steps", [])) == 1 for name in steps))
+    target = assessments[0]
+    if not passed(target, ["Persist attempt reservation before inference", "Preview decision without publishing",
+                           "Persist sanitized outcome witness"]):
+        return False
+    if mode == "preview":
+        return True
+    state_steps = ["Persist publication outcome", "Persist conversation state", "Confirm conversation state visibility"]
+    publishers = [job for job in jobs if job.get("name", "").split(" / ")[-1] == f"ct-publish-{number}"]
+    # New two-job contract. Old single-job receipts remain valid for dedup in
+    # reserve, but do not provide the early-skip optimization.
+    return len(publishers) == 1 and passed(publishers[0], state_steps)
 
 
 def reserve(kind, number, snapshot, run_id, output_dir, fetch=api, *,

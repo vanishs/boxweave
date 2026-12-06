@@ -55,7 +55,8 @@ class BoxWeaveReleasedFixes < ReleasedFixes
   end
 
   def open_issues(numbers)
-    (numbers & @eligible_numbers).map { |number| { 'number' => number, 'state' => 'OPEN' } }
+    selected = @eligible_numbers.nil? ? numbers : numbers & @eligible_numbers
+    selected.map { |number| { 'number' => number, 'state' => 'OPEN' } }
   end
 
   def settled?(_issue, _published) = false

@@ -288,8 +288,28 @@ class BoxWeaveBoardSweep < BoardSweep
         end
       end
     elsif card
+      # A human who moved the reserved draft out of Do, changed its
+      # priority, or replaced its next step has taken ownership.
+      return if card.dig('status', 'name').to_s != '' && card.dig('status', 'name') != @board.column_name('do')
+      return if card.dig('priority', 'name').to_s != '' && card.dig('priority', 'name') != 'Urgent'
+      next_step = card.dig('next', 'text').to_s
+      return if !next_step.empty? && next_step != 'CT: Inspect the current v1 core Quality Gate'
+
+      fresh = fresh_ci_health
+      return unless fresh['state'] == 'green' && fresh['head'] == head && fresh['run_id'] == @health['run_id']
+      return unless @board.managed_drafts == [card]
+
       report('CT CI: current exact push passed; archive maintenance card')
       @board.archive(card.fetch('id')) unless dry_run?
     end
+  end
+
+  def fresh_ci_health
+    script = 'import sys,json; sys.path.insert(0,".github/triage"); from ci_health import observe; print(json.dumps(observe()))'
+    output, _error, status = Open3.capture3({ 'GH_TOKEN' => @environment.fetch('GH_TOKEN'), 'TRIAGE_PROJECT_TOKEN' => nil },
+                                           'timeout', '45s', 'python3', '-c', script)
+    status.success? ? JSON.parse(output) : {}
+  rescue JSON::ParserError, SystemCallError
+    {}
   end
 end

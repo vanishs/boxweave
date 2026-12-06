@@ -73,7 +73,7 @@ module BoxWeaveTargetGuard
            author && author['__typename'] == 'User' && author['login'].is_a?(String) &&
            !author['login'].empty? && author['login'].downcase != 'vanishs' &&
            !author['login'].downcase.end_with?('[bot]') &&
-           item['closed'] == false &&
+           (item['closed'] == false || (@boxweave_publication_readback && @kind == 'issue' && item['closed'] == true)) &&
            (!pull_request? || (item['baseRefName'] == 'v1' && item['isDraft'] == false))
       raise IssueAssessment::Skipped, 'live report no longer eligible'
     end

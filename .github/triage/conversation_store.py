@@ -60,16 +60,16 @@ def validate_state(value, scope, run_id):
     return {"version": 1, "replies": [], **state}
 
 
-def read_zip(artifact_id, filename="state.json"):
+def read_zip(artifact_id, filename="state.json", max_bytes=MAX_BYTES):
     if not positive(artifact_id):
         raise ValueError("invalid artifact ID")
     data = subprocess.check_output(["gh", "api", f"repos/{REPOSITORY}/actions/artifacts/{artifact_id}/zip"],
                                    stderr=subprocess.DEVNULL, timeout=20)
-    if len(data) > MAX_BYTES:
+    if len(data) > max_bytes:
         raise ValueError("conversation archive too large")
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         entries = archive.infolist()
-        if len(entries) != 1 or entries[0].filename != filename or entries[0].file_size > MAX_BYTES:
+        if len(entries) != 1 or entries[0].filename != filename or entries[0].file_size > max_bytes:
             raise ValueError("unexpected conversation archive")
         return json.loads(archive.read(entries[0]))
 

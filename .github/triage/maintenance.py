@@ -15,6 +15,8 @@ from pr_discovery import discover, MAX_MATRIX, MAX_PAGES
 from receipts import api
 from work_identity import positive
 from stable_release import all_verified, observed_releases, READ_FAILURES
+from prefilter import filter_work
+from release_index import Index, restore as restore_index, FAILURES as INDEX_FAILURES
 
 
 def eligible_issue(row, number):
@@ -121,10 +123,26 @@ def main():
     if action is None:
         raise ValueError("untrusted maintenance inventory")
     warnings = []
+    index = Index()
+    if action == "daily":
+        try:
+            index.entries = restore_index(index.now)
+        except INDEX_FAILURES:
+            warnings.append("retained candidate index unavailable; rebuilding")
     prs, numbers, pr_work, issue_work = inventory(
         action, datetime.datetime.now(datetime.timezone.utc).date().toordinal(),
         release_loader=lambda: observed_releases(on_degraded=warnings.append),
+        candidates=lambda release, eligible: index.candidates(release, eligible, release_candidates),
         on_degraded=warnings.append, alternate=action == "daily")
+    skipped, prefilter_degraded = 0, 0
+    if action == "daily":
+        pr_work, issue_work, skipped, prefilter_degraded = filter_work(
+            pr_work, issue_work, os.environ.get("BOXWEAVE_TRIAGE_APPLY_ENABLED") == "true",
+            os.environ.get("BOXWEAVE_TRIAGE_PRS_ENABLED") == "true")
+        path = os.environ.get("TRIAGE_RELEASE_INDEX_PATH")
+        if path and index.save(path, int(os.environ["GITHUB_RUN_ID"])):
+            with pathlib.Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
+                output.write("index_ready=true\n")
     with pathlib.Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
         output.write(f"targets={json.dumps(pr_work, separators=(',', ':'))}\n")
         output.write(f"issues={json.dumps(issue_work, separators=(',', ':'))}\n")
@@ -133,6 +151,8 @@ def main():
         summary.write(f"Eligible external PRs: {len(prs)}; Issues: {len(numbers)}.\n\n")
         summary.write(f"Scheduled PR work: {len(pr_work)}; Issue work: {len(issue_work)}; "
                       f"stable-release candidates: {sum(row['release_id'] != 0 for row in issue_work)}.\n\n")
+        summary.write(f"Early settled skip: {skipped}; prefilter unavailable: {prefilter_degraded}; "
+                      f"release candidate index hits/misses: {index.hits}/{index.misses}.\n\n")
         if action == "scan":
             summary.write(f"PRs: {prs}; Issues: {numbers}. Inventory only.\n")
         for warning in warnings:

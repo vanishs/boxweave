@@ -242,6 +242,7 @@ jobs:
       contents: read
       pull-requests: read
       issues: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -262,9 +263,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BOXWEAVE_TRIAGE_PAUSED: ${{ vars.BOXWEAVE_TRIAGE_PAUSED }}
           TRIAGE_ENGINE_PATH: ${{ github.workspace }}/ct-maintenance-engine
+          TRIAGE_RELEASE_INDEX_PATH: ${{ runner.temp }}/release-index.json
+          BOXWEAVE_TRIAGE_APPLY_ENABLED: ${{ vars.BOXWEAVE_TRIAGE_APPLY_ENABLED }}
+          BOXWEAVE_TRIAGE_PRS_ENABLED: ${{ vars.BOXWEAVE_TRIAGE_PRS_ENABLED }}
         run: |
           test "$(git -C ct-maintenance-engine rev-parse HEAD)" = da40025ec5ef48aecd6080893734b526a24e8850
+          (
+            cd ct-maintenance-engine
+            ruby ../.github/triage/apply_identity.rb
+            ruby ../.github/triage/apply_pr_fields.rb
+          )
           python3 .github/triage/maintenance.py
+      - name: Persist numeric release candidate index
+        if: steps.inventory.outputs.index_ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ct-release-index-v1
+          path: ${{ runner.temp }}/release-index.json
+          retention-days: 14
+          if-no-files-found: error
 
   assess:
     needs: [discover-prs]
@@ -423,8 +440,35 @@ jobs:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
       TRIAGE_PLAN_KEY: ${{ secrets.TRIAGE_PLAN_KEY }}
 
-  preview-maintenance-issue:
+  maintenance-batch-gate:
     needs: [discover-prs, assess, apply-pr]
+    if: >-
+      always() && !cancelled() && github.repository == 'vanishs/boxweave' &&
+      github.repository_id == '1428014084' && github.ref == 'refs/heads/v1' && github.run_attempt == 1 &&
+      needs.discover-prs.result == 'success' &&
+      needs.discover-prs.outputs.issues != '' && needs.discover-prs.outputs.issues != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      proceed: ${{ steps.classify.outputs.continue }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Classify completed PR lane before Issue inference
+        id: classify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CT_PREVIEW_RESULT: ${{ needs.assess.result }}
+          CT_PR_RESULT: ${{ needs.apply-pr.result }}
+        run: python3 .github/triage/batch_gate.py
+
+  preview-maintenance-issue:
+    needs: [discover-prs, assess, apply-pr, maintenance-batch-gate]
     if: >-
       always() && !cancelled() &&
       github.repository == 'vanishs/boxweave' &&
@@ -434,8 +478,7 @@ jobs:
       (vars.BOXWEAVE_TRIAGE_PAUSED == '' || vars.BOXWEAVE_TRIAGE_PAUSED == 'false') &&
       needs.discover-prs.result == 'success' &&
       needs.discover-prs.outputs.issues != '' && needs.discover-prs.outputs.issues != '[]' &&
-      (needs.assess.result == 'success' || needs.assess.result == 'skipped') &&
-      (needs.apply-pr.result == 'success' || needs.apply-pr.result == 'skipped') &&
+      needs.maintenance-batch-gate.result == 'success' && needs.maintenance-batch-gate.outputs.proceed == 'true' &&
       ((github.event_name == 'schedule' && vars.BOXWEAVE_TRIAGE_APPLY_ENABLED != 'true') ||
        (github.event_name == 'workflow_dispatch' && github.actor == 'vanishs' && inputs.kind == 'backfill'))
     strategy:
@@ -464,7 +507,7 @@ jobs:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
 
   apply-maintenance-issue:
-    needs: [discover-prs, assess, apply-pr]
+    needs: [discover-prs, assess, apply-pr, maintenance-batch-gate]
     if: >-
       always() && !cancelled() &&
       github.repository == 'vanishs/boxweave' &&
@@ -474,8 +517,7 @@ jobs:
       (vars.BOXWEAVE_TRIAGE_PAUSED == '' || vars.BOXWEAVE_TRIAGE_PAUSED == 'false') &&
       needs.discover-prs.result == 'success' &&
       needs.discover-prs.outputs.issues != '' && needs.discover-prs.outputs.issues != '[]' &&
-      (needs.assess.result == 'success' || needs.assess.result == 'skipped') &&
-      (needs.apply-pr.result == 'success' || needs.apply-pr.result == 'skipped') &&
+      needs.maintenance-batch-gate.result == 'success' && needs.maintenance-batch-gate.outputs.proceed == 'true' &&
       vars.BOXWEAVE_TRIAGE_APPLY_ENABLED == 'true' &&
       (github.event_name == 'schedule' ||
        (github.event_name == 'workflow_dispatch' && github.actor == 'vanishs' && inputs.kind == 'backfill_apply'))

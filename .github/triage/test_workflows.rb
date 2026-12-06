@@ -59,4 +59,7 @@ raise 'maintenance issue write boundary changed' unless maintenance['permissions
 raise 'release write credential leaked' if maintenance.to_s.include?('BOXWEAVE_RELEASE_APP') || jobs['discover-prs'].to_s.include?('COPILOT_GITHUB_TOKEN')
 raise 'manual inventory accidentally calls model' unless jobs['assess']['if'].include?("inputs.kind != 'backfill'")
 raise 'release readback missing' unless publish_names.include?('Recheck stable release before publishing')
+raise 'maintenance batch classifier missing' unless jobs['apply-maintenance-issue']['needs'].include?('maintenance-batch-gate') &&
+  jobs['preview-maintenance-issue']['needs'].include?('maintenance-batch-gate')
+raise 'maintenance index authority is not read-only' if jobs['discover-prs']['permissions'].value?('write')
 puts 'Shared CT workflow wiring and permission boundaries PASS'

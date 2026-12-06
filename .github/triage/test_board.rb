@@ -24,7 +24,8 @@ class BoardProbe
     @cards = []
     @writes = []
   end
-  def managed_drafts = @cards
+  def managed_drafts = Marshal.load(Marshal.dump(@cards))
+  def column_name(_key) = 'Do'
   def add_draft(title, **fields)
     @writes << ['add', title, fields]
     @cards << { 'id' => 'CI_fixture', 'content' => { 'title' => title, 'body' => fields[:body] },
@@ -50,7 +51,7 @@ class BoardProbe
 end
 
 class SweepProbe < BoxWeaveBoardSweep
-  attr_accessor :health, :head
+  attr_accessor :health, :head, :fresh
   attr_reader :board
   def initialize(dry = false)
     @environment = { 'TRIAGE_DRY_RUN' => dry ? 'true' : 'false' }
@@ -72,6 +73,7 @@ class SweepProbe < BoxWeaveBoardSweep
   end
   private
   def read_repository(_path) = { 'commit' => { 'sha' => @head } }
+  def fresh_ci_health = @fresh || @health
   def report(_message); end
 end
 sweep = SweepProbe.new
@@ -86,6 +88,10 @@ sweep.head = 'b' * 40
 sweep.watch('green')
 assert(sweep.board.writes.length == 1, 'stale recovery archived')
 sweep.head = 'a' * 40
+sweep.fresh = { 'state' => 'pending', 'head' => sweep.head }
+sweep.watch('green')
+assert(sweep.board.writes.length == 1, 'same-head pending rerun archived')
+sweep.fresh = nil
 sweep.watch('green')
 assert(sweep.board.writes.map(&:first) == %w[add archive], 'confirmed recovery did not archive')
 dry = SweepProbe.new(true)
@@ -106,6 +112,8 @@ repair.watch('failed')
 repair.watch('failed')
 assert(repair.board.writes.map(&:first) == %w[priority next], 'partial CI card not repaired idempotently')
 assert(repair.board.cards.first.dig('status', 'name') == 'Manually placed', 'CI manual column overwritten')
+repair.watch('green')
+assert(repair.board.writes.map(&:first) == %w[priority next], 'manually moved CI card archived')
 head = 'a' * 40
 pull = { 'headRefOid' => head, 'mergeable' => 'MERGEABLE', 'reviewDecision' => 'APPROVED',
          'reviews' => { 'nodes' => [{ 'state' => 'APPROVED', 'author' => { '__typename' => 'User' },
