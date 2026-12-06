@@ -18,6 +18,10 @@ Start with [Develop BoxWeave](../docs/development/README.md) for source, environ
 
 Learning histories and structured work protocols are optional historical assets. Use them only when useful or requested; they do not require starting a new improvement task. Ordinary local failures are diagnostic facts, not new product constraints.
 
+## Lightweight feedback (optional)
+
+Reuse an existing PR, CI, Operation or source result when it exposes a material reusable improvement or correction. No feedback step is required for ordinary tasks. See [evidence-based maintenance](../.agents/skills/bdh-optimize/references/evidence-and-candidates.md#selected-evidence-projection) for an optional read-only `bwdev signal` projection and its limitations. It does not scan or write the legacy learning store.
+
 ## Material feedback protocol (v0.6 candidate)
 
 This is an opt-in legacy structured work protocol. Its existing validation

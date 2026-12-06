@@ -20,6 +20,7 @@ COMMANDS = {
     "task": ("tasks", None, "Track a task DAG with local revision checks"),
     "checkpoint": ("checkpoint", None, "Capture or review a client-owned checkpoint"),
     "scope": ("scope", None, "Read-only review of an explicitly bounded BDH change"),
+    "signal": ("signals", None, "Project selected evidence into bounded optional feedback"),
 }
 
 
