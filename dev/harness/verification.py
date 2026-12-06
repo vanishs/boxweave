@@ -63,18 +63,23 @@ def changed_paths(root):
     base = git(root, "merge-base", "HEAD", "refs/remotes/origin/v1")
     if not base:
         return None, None
+    paths = paths_from(root, base)
+    return (base, paths) if paths is not None else (None, None)
+
+
+def paths_from(root, base, head="HEAD"):
     results = [
-        git(root, "diff", "--no-renames", "--name-only", "-z", base, "HEAD", "--"),
+        git(root, "diff", "--no-renames", "--name-only", "-z", base, head, "--"),
         git(root, "diff", "--cached", "--no-renames", "--name-only", "-z", "HEAD", "--"),
         git(root, "diff", "--no-renames", "--name-only", "-z", "--"),
         git(root, "ls-files", "--others", "--exclude-standard", "-z"),
     ]
     if any(result is None for result in results):
-        return None, None
-    return base, sorted({path for result in results for path in result.split("\x00") if path})
+        return None
+    return sorted({path for result in results for path in result.split("\x00") if path})
 
 
-def plan(root):
+def plan(root, since=None):
     source = observe(root)
     base, paths = changed_paths(root)
     docs = False
@@ -84,6 +89,10 @@ def plan(root):
             docs = bool(classify(paths))
         except (OSError, KeyError, TypeError, ValueError, SyntaxError):
             pass
+    return build_plan(root, source, base, paths, docs, since)
+
+
+def recommended_checks(paths):
     recommendations = ["scope", "format"]
     if paths is None or any(p.startswith(("dev/", ".agents/skills/", ".claude/skills/", "scripts/test_bwdev")) for p in paths):
         recommendations.append("bwdev")
@@ -96,10 +105,14 @@ def plan(root):
             recommendations.append("doc-audit-fixture")
         recommendations.extend(name for name, inputs in CI_FIXTURE_INPUTS.items()
                                if changed.intersection(inputs))
-    return {
+    return recommendations
+
+
+def build_plan(root, source, base, paths, docs, since):
+    result = {
         "status": "PLAN_ONLY", "source": source, "merge_base": base,
         "changed_paths": paths, "scope": "DOCS_ONLY_CANDIDATE" if docs else "FULL_OR_UNKNOWN",
-        "recommended_local_checks": recommendations,
+        "recommended_local_checks": recommended_checks(paths),
         "available_checks": sorted(CHECKS),
         "whitespace_review": {
             "committed": ["git", "diff", "--check", base, source["commit"]]
@@ -112,6 +125,34 @@ def plan(root):
         "required_gate": "quality-gate on exact PR head; existing CI classifier is authoritative",
         "native_acceptance": "REVIEW_REQUIRED_BY_APPLICABLE_PRODUCT_CONTRACT",
         "note": "Never skips required CI, selects native effects, or authorizes a release. Local base can be stale.",
+    }
+    if since is not None:
+        result["local_iteration"] = iteration_plan(root, source, base, paths, since)
+    return result
+
+
+def iteration_plan(root, source, base, full_paths, since):
+    """A narrower local hint, never a substitute for full-PR verification."""
+    if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", since):
+        raise HarnessError("Use an exact iteration starting commit SHA")
+    head = source["commit"]
+    if not base or full_paths is None or not head or source["worktree"] == "unknown":
+        raise HarnessError("Cannot establish full PR scope for iteration review")
+    if git(root, "rev-parse", "--verify", since + "^{commit}") != since:
+        raise HarnessError("Iteration starting commit unavailable")
+    if (git(root, "merge-base", "--is-ancestor", base, since) is None
+            or git(root, "merge-base", "--is-ancestor", since, head) is None):
+        raise HarnessError("Iteration start must be between the observed merge base and HEAD")
+    paths = paths_from(root, since, head)
+    if paths is None or git(root, "rev-parse", "--verify", "HEAD") != head:
+        raise HarnessError("Iteration source observation unavailable or changed")
+    return {
+        "since": since, "head": head, "changed_paths": paths,
+        "recommended_local_checks": recommended_checks(paths),
+        "note": "Local iteration hints only, including staged, unstaged and untracked paths. "
+                "Caller must establish any prior evidence independently. "
+                "Full PR recommendations, classification and required gates are unchanged. "
+                "Net diff, not a history or concurrency audit.",
     }
 
 
@@ -222,7 +263,8 @@ def inspect(root, directory):
 
 def register(parser):
     sub = parser.add_subparsers(dest="action", required=True)
-    sub.add_parser("plan")
+    plan_parser = sub.add_parser("plan")
+    plan_parser.add_argument("--since", help="Also show local iteration hints since an exact ancestor SHA")
     run = sub.add_parser("run", help="Run one explicitly registered source-only check")
     run.add_argument("check", choices=sorted(CHECKS))
     run.add_argument("directory", help="Fresh local evidence directory")
@@ -233,7 +275,7 @@ def register(parser):
 
 def run(args, root):
     if args.action == "plan":
-        return plan(root), 0
+        return plan(root, getattr(args, "since", None)), 0
     if args.action == "run":
         return execute(root, args.check, args.directory, args.timeout, args.retain_log)
     return inspect(root, args.directory)

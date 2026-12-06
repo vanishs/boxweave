@@ -39,3 +39,5 @@ Examples from this modernization:
 - P8 scope review itself can detect drift between a planned change and the actual candidate. A protected path or retired implementation must not be included in routine optimization. For a real compatibility defect with separate authorization, use the ordinary topic PR route and preserve existing history.
 
 Outcome can be concise in the existing PR/handoff: actual request and source, selected evidence, disposition and reason, changed files or none, exact verified results, unresolved benefit/limitations and next useful action. No new mandatory record format or recurring optimization cycle. Never merge, publish or self-dispatch because a diagnostic or skill suggests it.
+
+For an optimization on an existing PR with already observed prior results, choose relevant local checks from the current bounded delta. The optional `verify plan --since START_SHA` provides separate iteration hints while keeping the full PR classification. It does not automatically reuse acceptance or skip required checks; direct checks are sufficient when their scope is already known.
