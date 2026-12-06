@@ -1,6 +1,6 @@
 # Unified install and forward-upgrade entrypoint
 
-Status: proposed implementation and acceptance plan; no runtime changes yet.
+Status: implementation complete; targeted real amd64 L1 acceptance passed; exact-head hosted quality/native acceptance remains required.
 Base: `9a1096b0737b0d6101258b83871ea629de4e5a44` (v1.1.0-rc.1).
 Owner request: make the release's install.sh the normal entrypoint for both installation and supported upgrade.
 
@@ -55,3 +55,27 @@ Expose one understandable entrypoint for fresh install and eligible forward upgr
 - Existing state, guest runtime, credentials, network/volume claims and unresolved evidence survive as applicable; failed and interrupted operations are recoverable via the original transaction.
 - Existing fresh installation and automation remain compatible; explicit refusal for unknown/legacy/mixed states and unsupported target.
 - Focused tests and applicable native acceptance pass; docs and release assets match shipped behavior.
+
+
+## Implementation and evidence (2026-12-05)
+
+P0: the existing Go forward coordinator is the authority; its review digest binds installed/candidate identities and native evidence, not the temporary candidate pathname. Exact no-op is supported; unverified lineage, original receipts, protection drift and unsettled operations remain refusals. The candidate CLI is used for new review/apply; the protected original staged candidate is used for resume. The stable selector remains independent of the wrapper's downloaded tag; pin the release explicitly.
+
+P1–P3: implemented shared verified acquisition, clean/existing/ambiguous dispatch, explicit fresh/upgrade assertions, separate host and review approvals, original status/resume without candidate downloads, and postflight validation. No Go/MCP contract changes, automatic rollback, OAuth mutation or new trust boundary.
+
+P4: targeted evidence (all operation IDs refer to the outer L0 receipts; inspect guest exit as well as receipt state):
+
+| Scenario | Script source | Receipt/result |
+| --- | --- | --- |
+| Empty existing L1; release-selected upgrade | b7f1eaa | bbdd0a9b79a8d1e75a38f1af4a38fd14, exit 0 |
+| Populated L1; local verified candidate; running and stopped Boxes retained | b7f1eaa | 4a417e95b358813992fa14695c0746a7, exit 0 |
+| Interactive decline and exact same-version no-op | 24a93aa | 7a656965ac3f434a7cfd4f4a804a607b, exit 0 |
+| Actual interrupted DRAINING transaction; new plan and wrong review refuse; exact original resumes | 24a93aa | 8912cafd084683a6d7f321a893e3b1b1, exit 0 |
+| Fresh Incus 7.7 bootstrap, reviewed fresh install and stale approval refusal | 24a93aa | 2810a67506c629d7e0b017f2f8915a20 and c963e2e640be58c18d85f8f1dbae5a41, exit 0 |
+| Authenticated MCP after fresh install and smoke credential revocation | 24a93aa | d54b395f99ab3b1faa433d277c413000, exit 0 |
+
+Both positive upgrades retained the exact native boot/runtime/structure evidence and Incus PID, and the same authenticated MCP credential worked before and after. Populated lab retained the two exact Box identities and running/stopped states; boot-power comparison was already false before upgrade and unchanged after. A separate historical lab correctly blocked plan due to protection/runtime drift and unsettled work (245826793803b3581530ee39e99bf747); no repair or apply was attempted. A disposable fresh lab is retained for inspection. Active L0 and test1/test2/test3 controllers were not modified. All native targets used the published RC.1 binary, SHA256 b4eb5d7fd567772c0522c965ec4746c7c6f5f4c491e546e4fd48e6f6e42c5a61; wrapper code on the final branch is byte-identical to 24a93aa.
+
+The 21 wrapper and 24 distribution-manifest tests passed on 24a93aa. Full offline regression initially exposed two historical tests treating --upgrade as obsolete; updated their contract assertions and preserved the other legacy refusal checks. The historical N2 wrapper negative fixture also assumed all upgrades were refused; it now proves legacy and explicit fresh-only refusal, while the forward-upgrade fixture exercises wrapper review, stale rejection, original recovery and exact no-op. Required exact-head hosted quality and N2/S2 results are not yet signed off. Direct labs did not independently exercise populated volumes/images, WAN, physical quotas, arm64 native, stable-selector download, interactive positive forward transition or every postactivation fault; existing and extended hosted fixtures remain necessary. Do not equate target-binary build success with these results.
+
+P5: README, quick start, manual installation, usage, Doctor/Recover and development skill updated; packaging regression verifies exact source wrapper inclusion and checksum. No VERSION change, release publication, or protected-branch merge. Expected Patch subject to actual version review; installer behavior is a distributed change. Merge only after final exact-head gates pass.

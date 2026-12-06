@@ -220,11 +220,18 @@ CHECK
     exit 1
   fi
   grep -Fq "scoped v2 retirement requires" "$work/scoped-uninstall.log"
-  if sudo sh install.sh --plan --upgrade --local-binary "$work/candidate-b" --sha256 "$next" > "$work/scoped-upgrade.log" 2>&1; then
-    echo "scoped wrapper upgrade unexpectedly accepted" >&2
+  # The unified wrapper supports reviewed forward upgrades. Keep the
+  # historical negative witness for legacy and fresh-only entrypoints.
+  if sudo sh install.sh --plan --guided-fresh-plan --local-binary "$work/candidate-b" --sha256 "$next" > "$work/scoped-legacy.log" 2>&1; then
+    echo "scoped legacy wrapper unexpectedly accepted" >&2
     exit 1
   fi
-  grep -Fq "scoped installation evidence exists" "$work/scoped-upgrade.log"
+  grep -Fq "legacy installation and upgrade unsupported" "$work/scoped-legacy.log"
+  if sudo sh install.sh --plan --fresh --local-binary "$work/candidate-b" --sha256 "$next" > "$work/scoped-upgrade.log" 2>&1; then
+    echo "scoped fresh-only wrapper unexpectedly accepted existing install" >&2
+    exit 1
+  fi
+  grep -Fq "existing installation; fresh-only request refused" "$work/scoped-upgrade.log"
   sudo systemctl is-active --quiet boxweave.service boxweave-scoped-guard.service boxweave-scoped-lifecycle.service
   test ! -e /var/lib/boxweave-installer-backup
   echo INSTALL_SCOPED_WRAPPERS_REFUSE_LEGACY=PASS
