@@ -114,6 +114,28 @@ class DocAuditTests(unittest.TestCase):
         self.assertEqual(len(result["unavailable_fact_sources"]), 1)
         self.assertFalse(result["findings"])
 
+    def test_retained_skills_and_archives_are_historical_but_explicitly_readable(self):
+        retained = ["dev/skills/box-development/SKILL.md", "dev/skills/task-resume/SKILL.md",
+                    "dev/skills/verification/SKILL.md", "dev/skills/continuous-learning/SKILL.md",
+                    "dev/skills/harness-improver/SKILL.md", "dev/legacy/p9/README.md"]
+        for path in retained:
+            self.put(path, "# Original\n[old link](missing.md)\n")
+        self.put(".agents/skills/verification/SKILL.md", "# Canonical\n")
+        original = doc_audit.read
+        observed = []
+        def read(root, path):
+            observed.append(path)
+            return original(root, path)
+        with patch.object(doc_audit, "read", side_effect=read):
+            current = self.run_audit()
+        self.assertEqual(current["documents_checked"], 1)
+        self.assertFalse(current["findings"])
+        self.assertTrue(set(retained).isdisjoint(observed))
+        for path in retained:
+            result = self.run_audit(path)
+            self.assertEqual(result["documents_checked"], 1)
+            self.assertEqual([x["kind"] for x in result["findings"]], ["missing_path"])
+
     def test_invalid_scope_exit_two_and_no_mutation(self):
         self.put("README.md", "[broken](absent.md)\n")
         before = (self.root / "README.md").read_bytes()
