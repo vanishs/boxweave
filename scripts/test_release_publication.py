@@ -48,7 +48,8 @@ class API:
         policy.require(not getattr(self,"bad_candidate",False),"original candidate not verified")
 
     def protected_head(self): return self.head
-    def latest_id(self): return self.latest
+    def authenticated_latest_id(self): return self.latest
+    def latest_id(self): return self.authenticated_latest_id()
     def find_release(self,tag): return copy.deepcopy(self.release)
     def read_tag(self,tag): return self.tag
 
@@ -165,6 +166,31 @@ class PublicationTests(unittest.TestCase):
     def reload(self):
         self.store=RemoteStore(self.store.http)
         self.row=self.store.get(self.row["intent_id"])
+
+    def test_anonymous_limit_does_not_block_previsibility_and_readback_recovers(self):
+        # A public observation failure after PATCH must not grant PUBLISHED
+        # or repeat any original mutation. All earlier guards use auth.
+        with patch.object(self.api,"latest_id",side_effect=ConnectionError("anonymous limit")) as public:
+            self.begin()
+            self.until("VISIBILITY_PENDING")
+            public.assert_not_called()
+            with self.assertRaisesRegex(ConnectionError,"anonymous limit"):
+                self.step()
+            self.assertEqual(public.call_count,1)
+        self.reload()
+        self.assertEqual(self.row["publication_stage"],"VISIBILITY_PENDING")
+        self.assertFalse(self.api.release["draft"])
+        calls=list(self.api.calls)
+        self.step()
+        self.assertEqual(self.row["state"],"PUBLISHED")
+        self.assertEqual(self.api.calls,calls)
+
+    def test_authenticated_latest_drift_still_blocks_effects(self):
+        self.begin()
+        self.api.latest=99
+        with self.assertRaisesRegex(ValueError,"stable Latest changed before visibility"):
+            self.step()
+        self.assertEqual(self.api.calls,[])
 
     def test_rc_notes_and_exact_public_readback(self):
         self.begin()

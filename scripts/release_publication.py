@@ -133,7 +133,7 @@ def begin(store, api, row, report, pull_requests, approval, directory, root, *, 
         guard.check(a["source"])
     policy.require(api.find_release(a["tag"]) is None and api.read_tag(a["tag"]) is None,
                    "foreign pre-existing tag or release; do not adopt")
-    value=capsule(row,report,pull_requests,approval,api.latest_id())
+    value=capsule(row,report,pull_requests,approval,api.authenticated_latest_id())
     facts=guard.facts(row,approval) if guard is not None else {}
     return intents.transition(store,row,"PUBLISHING",publication=value,
                               publication_sha256=policy.fingerprint(value),
@@ -278,7 +278,7 @@ def advance(store, api, row, directory, root, approval, *, guard=None):
                    "publication source checkout mismatch")
     actual=candidate.asset_identity(directory,tag,source,root)
     policy.require(actual["files"]==value["files"],"accepted asset bytes changed")
-    policy.require(api.latest_id()==value["previous_latest_id"],"stable Latest changed before visibility")
+    policy.require(api.authenticated_latest_id()==value["previous_latest_id"],"stable Latest changed before visibility")
     ref=api.read_tag(tag)
     if stage=="TAG_PENDING":
         policy.require(release is None,"unexpected release before draft intent")
@@ -331,7 +331,7 @@ def advance(store, api, row, directory, root, approval, *, guard=None):
     if guard is not None:
         guard.before_effect(source)
     policy.require((guard is not None or api.protected_head()==source) and api.read_tag(tag)==source
-                   and api.latest_id()==value["previous_latest_id"],
+                   and api.authenticated_latest_id()==value["previous_latest_id"],
                    "protected source or tag changed before visibility")
     api.publish_draft(row["release_id"],make_latest=not value["prerelease"])
     return reconcile(store,api,row)

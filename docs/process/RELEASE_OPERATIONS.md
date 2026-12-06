@@ -44,6 +44,12 @@ Use a fresh protected dispatch at attempt 1 for publication and recovery because
 
 GitHub reference: [deployment environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments), [reviewing deployments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/review-deployments), [approval history API](https://docs.github.com/en/rest/actions/workflow-runs#get-the-review-history-for-a-workflow-run), [environment read API](https://docs.github.com/en/rest/deployments/environments#get-an-environment).
 
+## Authenticated preconditions and public verification
+
+Use the existing scoped publication App token for authoritative pre-effect metadata reads, including stable Latest checks when reserving the original publication, advancing the tag/draft/upload stages, and verifying the immediate visibility preconditions. The authenticated Latest must be a non-draft, non-prerelease release with a positive ID; changed or unavailable authenticated state blocks effects. Do not fall back to anonymous reads on credential failure. No PAT or new App permission is required.
+
+After visibility, retain independent anonymous release/tag/Latest checks and public download/hash verification. An authenticated observation or a signed private asset download alone is not evidence of public visibility. Read-only public diagnostics remain anonymous where their purpose is to observe public access. Rate limits on that final verification can still interrupt reconciliation: preserve the original journal, candidate and public effects, use the exact resume_publication route, and never re-upload or publish just because the public read failed. The publisher records PUBLISHED only after the required independent public proof. Existing release Environment approvals and version review policy are unchanged.
+
 ## Results and recovery
 
 Use the run summary and exact original intent ID rather than treating every red job as a failed release. These statuses are operator guidance, not new journal states or authorization.

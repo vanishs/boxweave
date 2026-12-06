@@ -255,14 +255,22 @@ class Publisher:
     def read_tag(self,tag): return self._tag(tag,False)
     def public_tag(self,tag): return self._tag(tag,True)
 
+    def authenticated_latest_id(self):
+        """Effect precondition: stable Latest from the scoped authenticated API."""
+        latest=self.http.json("releases/latest")
+        policy.require(candidate.positive(latest.get("id")) and latest.get("draft") is False
+                       and latest.get("prerelease") is False,
+                       "authenticated stable Latest unverified")
+        return latest["id"]
+
     def latest_id(self):
-        auth=self.http.json("releases/latest")
+        """Independent public Latest comparison after visibility, not a draft guard."""
+        auth=self.authenticated_latest_id()
         pub=self.http.json("releases/latest",public=True)
-        policy.require(candidate.positive(pub.get("id")) and candidate.positive(auth.get("id"))
-                       and pub.get("draft") is False and pub.get("prerelease") is False,
-                       "Latest readback disagreement")
-        if pub["id"]!=auth["id"]:
-            raise publication.LatestDisagreement(auth["id"],pub["id"])
+        policy.require(candidate.positive(pub.get("id")) and pub.get("draft") is False
+                       and pub.get("prerelease") is False,"Latest readback disagreement")
+        if pub["id"]!=auth:
+            raise publication.LatestDisagreement(auth,pub["id"])
         return pub["id"]
 
     def public_release(self,tag):
@@ -315,7 +323,7 @@ class Publisher:
         else:
             self.controller_guard.check(value["source"])
         policy.require(self.read_tag(value["tag"])==value["source"]
-                       and self.latest_id()==value["previous_latest_id"],"draft mutation precondition changed")
+                       and self.authenticated_latest_id()==value["previous_latest_id"],"draft mutation precondition changed")
         return publication.inventory(self.http.json("releases/"+str(rid)),value,draft=True,known_id=rid,
                                      tag_source=self.read_tag(value["tag"]))
 
