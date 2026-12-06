@@ -1,6 +1,6 @@
 # BDH P4 — practical verification and current CI integration
 
-Status: implementation prepared; final local verification pending. Incoming source 50975e7653534dc807ab20adf6acc823109048a4, base e17381e4b21fde0116210bcb7b6bd02aa575de82. Existing CI and product policy are unchanged.
+Status: P4 implementation and local validation complete after P4-R2; hosted integration and independent Agent trials pending. Incoming source 50975e7653534dc807ab20adf6acc823109048a4, base e17381e4b21fde0116210bcb7b6bd02aa575de82. Existing CI and product policy are unchanged.
 
 ## Real original-run investigation
 
@@ -27,3 +27,22 @@ Use the new verification references and existing CI helpers. P5 should distingui
 ## P4-R2 — immediate correction
 
 First implementation 0c6153fde2e9622ac5a8c45dbf80910f513ca23c, original validation Operation a916a5e3ad251eec4046ea47821b547f: guest exit zero, both streams consumed, 176 BDH, 125 CI and 35 S2 regression tests passed. Local CI fixture run/inspect was bound to the exact clean head; historical offline replay retained the failed Job and LIVE_HEAD_CHANGED. However, the focused doc audit reported two missing candidate-helpers anchors from the rewritten verification skill. Restore the original heading, not duplicate skill bodies. Also add the direct ci_source_checks and ci_candidate_build test registrations and routing cases so the advisory plan does not omit their own fixture families. Revalidate before P4 signoff. The doc-audit command exit zero alone is not evidence of zero findings.
+
+## Final P4 acceptance
+
+Exact corrected source ada5d3bd387eddae2aec88ed63afef57b5c1f6e4. Original L0 Operation 2835c7b69d327edb4e5de4d86d907316 reached terminal guest exit zero, both streams consumed; individual commands and independent assertions passed. The final local plan has 14 available checks (four original, ten new optional fixture registrations), recommends scope/format/bwdev for this PR instead of the unrelated recovery fixture, and exposes the actual committed/staged/unstaged whitespace commands. First implementation's registered ci-report-fixture run and inspect returned local PASS and LOCAL_RECORD_MATCH; this evidence is bound to that original source, not a new proof at the corrected head. The corrected head reran the complete fixture families.
+
+| Check | Result | Wall seconds |
+| --- | --- | ---: |
+| Exact whole-PR diff whitespace | PASS | 0.008 |
+| BDH regression (includes seven new P4 cases) | 176/176 PASS | 39.853 |
+| CI tooling regression | 125/125 PASS | 4.269 |
+| S2 CI gate fixtures | 20/20 PASS | 0.171 |
+| S2 witness map fixtures | 15/15 PASS | 0.227 |
+| Deterministic Eval | 24/24 PASS | 1.034 |
+| Doc audit tests | 5/5 PASS | 0.225 |
+| Format | PASS, 2069 selected files | 2.350 |
+| Focused document audit | 7 documents, zero findings | 0.172 |
+| Baseline blob retention/protected diff | 340/340 PASS; protected paths unchanged | not separately measured |
+
+334 baseline blobs remain at original paths, six exact original snapshots are retained under legacy; the additional intermediate verification snapshot is not counted as a baseline entry. Current CI developer guidance changed only its outdated skill link. P4-R1 (locator and retention) and P4-R2 (anchor and missing fixture routing) are complete. Hosted quality was queued, distribution scope pending, native build and S25 in progress on the tested corrected head when observed. Final integration remains pending. Local acceptance is not current native or release proof. No native dispatch, workflow modification or merge performed.

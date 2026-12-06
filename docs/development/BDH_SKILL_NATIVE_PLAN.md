@@ -1,6 +1,6 @@
 # BDH skill-native architecture: adaptive implementation plan
 
-Status: P3 implementation and repository-local validation complete (R5); P4 next. Hosted integration and independent client trials remain pending.
+Status: P4 implementation and repository-local validation complete (R6); P5 next. Hosted integration and independent client trials remain pending.
 This is the plan for this explicitly requested BDH modernization PR, not a new repository-wide mandatory workflow. Follow current AGENTS.md and product contracts. P0 must verify the baseline and revise this document before dependent implementation.
 
 ## Owner direction and invariants
@@ -187,3 +187,20 @@ Next: P3. P2-R1 completed, later corrections reopen the owning phase and revalid
 | P11 | Final current-head integration and any correction slices. Revalidate every affected claim; pending CI remains pending. |
 
 Next: P4. No open P3 corrective blocker within the source/transfer scope; if later results invalidate route selection or the practical environment guidance, reopen P3 before dependent work. Current native install/build evidence gap is explicit and should only be exercised when the assertion needs it.
+
+
+### R6 — P4 phase boundary and corrections
+
+[P4 verification evidence](BDH_P4_VERIFICATION.md) records actual historic quality EOF failure and original native crosswalk head-association rejection, direct reporter's 35 original jobs/3 HTTP reads, private offline replay and exact current source planner. Corrected source ada5d3bd387eddae2aec88ed63afef57b5c1f6e4: 176 BDH, 125 CI tooling, 20 S2 CI gate, 15 witness map, 24 Eval and 5 doc-audit tests passed; seven documents audited with zero findings and 340/340 original blobs verified. Ten new optional existing test-family routes, no additional required gate. P4-R1 corrected a current CI guide's stale skill locator with original blob preserved; P4-R2 restored two historical anchor links and completed fixture recommendations. CI policy/workflows, protected guidance and product source unchanged. Hosted checks still pending/in progress.
+
+| Phase | R6 adjustment |
+| --- | --- |
+| P5 | Recover actual PR/head, exact run/job/attempt, original Box transfer/operation and unread output; distinguish old cancelled or association-rejected runs from current failure. Test a practical continuation/handoff with independent ready work. Prefer existing Git/PR/receipt evidence, no second task controller. |
+| P6 | Compact relevant bilingual discovery and context, including native transfer and exact CI diagnostic routes; avoid loading entire large reports, retain original snapshots and use bounded summaries. Consider version-aware prerequisite advice; measure actual use. |
+| P7 | Use bounded actual original evidence (EOF failure, head drift, local versus hosted, read counters, transfer results). Keep negative outcomes; no routine mandatory learning record or raw log publication. |
+| P8 | Explicit evidence-driven BDH maintenance with scoped review. Do not interpret historical failure, run cancellation or an optional planner as authority to alter CI, rerun or publish. |
+| P9 | Revalidate all original bytes, new P4 archives, active locators/anchors, default imports/discovery/dispatch. Check that existing links do not redirect ordinary work to retired skills. |
+| P10 | Independent matched agent/client trials where available; compare direct connector vs reporter and cached snapshot only at equivalent diagnostic scope, account for capture/overhead; no claim of universal savings. |
+| P11 | Verify exact final PR head and applicable hosted/native checks. Group coherent validated changes before push where practical to limit superseded CI; retain original failed evidence. Investigate any genuine remaining gate failure before merge, no weakening of required proof. |
+
+Next: P5. P4 local acceptance complete. Any material later failure reopens the affected phase. Owner invariants unchanged.
