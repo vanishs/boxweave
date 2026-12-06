@@ -57,7 +57,8 @@ def run(args, root):
         tools[name] = {"status": "AVAILABLE" if shutil.which(name) else "MISSING", "version": None}
     source = observe(root)
     required = set(args.require) | {"git"}
-    compatibility = go_compatibility(root, tools["go"].get("version"))
+    compatibility = go_compatibility(root, tools["go"].get("version")
+                                     if tools["go"]["status"] == "AVAILABLE" else None)
     blockers = sorted(name for name in required if name not in ("base", "go-compatible")
                       and tools[name]["status"] != "AVAILABLE")
     if "go-compatible" in required and compatibility["status"] != "COMPATIBLE_MINIMUM":

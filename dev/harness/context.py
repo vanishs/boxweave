@@ -14,7 +14,6 @@ def tokens(text):
     return set(TOKEN.findall(unicodedata.normalize("NFKC", text).casefold())) - STOP
 
 
-
 def domain_rules(root):
     from .records import read_json
     data = read_json(repo_path(root, "dev/context_domains.json"))
@@ -50,15 +49,19 @@ def assets(root, findings=None):
                                  "reason": "MISSING_ASSET"})
                 continue
             paths.append(path.relative_to(root.resolve()).as_posix())
-        if not paths and findings is None:
-            raise HarnessError(f"No local reference: {asset_id}")
+        if not paths:
+            if findings is None:
+                raise HarnessError(f"No local reference: {asset_id}")
+            if not any(row["id"] == asset_id for row in findings):
+                findings.append({"id": asset_id, "path": None, "reason": "NO_LOCAL_REFERENCE"})
         items[asset_id] = {"id": asset_id, "summary": summary, "paths": paths, "status": state}
     if not items:
         raise HarnessError("No assets in dev/INDEX.md")
     canonical = {item["id"]: p for item in items.values() for p in item["paths"]
                  if p.startswith(".agents/skills/") and p.endswith("/SKILL.md")}
     unavailable = {row["id"] for row in (findings or [])
-                   if row["path"].startswith(".agents/skills/") and row["path"].endswith("/SKILL.md")}
+                   if row["path"] and row["path"].startswith(".agents/skills/")
+                   and row["path"].endswith("/SKILL.md")}
     for directory in (".agents/skills", "dev/skills"):
         for skill in sorted((root / directory).glob("*/SKILL.md")):
             if not skill.resolve().is_relative_to(root.resolve()):
