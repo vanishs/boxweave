@@ -1,0 +1,287 @@
+"""Discover canonical assets from the index and skill metadata."""
+import re
+import unicodedata
+from pathlib import Path
+
+from .common import HarnessError, repo_path
+
+LINK = re.compile(r"\[[^\]]+\]\(([^)\s]+)\)")
+TOKEN = re.compile(r"[a-z0-9]+")
+STOP = {"a", "an", "the", "and", "or", "to", "of", "for", "after", "in", "with", "from",
+        "boxweave", "what", "s", "is", "are", "be", "do", "does", "not", "my", "me",
+        "please", "how", "can", "you", "it", "this", "that", "good", "find", "explain",
+        "means", "want", "need", "needs", "use", "using", "execute"}
+
+
+def tokens(text):
+    return set(TOKEN.findall(unicodedata.normalize("NFKC", text).casefold())) - STOP
+
+
+def domain_rules(root):
+    from .records import read_json
+    data = read_json(repo_path(root, "dev/context_domains.json"))
+    if not isinstance(data, dict) or data.get("schema_version") != 1 or not isinstance(data.get("domains"), dict):
+        raise HarnessError("Invalid context domains")
+    domains = data["domains"]
+    for path, words in domains.items():
+        if not isinstance(words, str) or repo_path(root, path).relative_to(root.resolve()).as_posix() != path:
+            raise HarnessError("Invalid context domain")
+    return domains
+
+
+def assets(root, findings=None):
+    items = {}
+    for line in repo_path(root, "dev/INDEX.md").read_text(encoding="utf-8").splitlines():
+        if not line.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip("|").split("|")]
+        if len(cells) != 4 or not re.fullmatch(r"[a-z][a-z0-9-]*(\.[a-z0-9-]+)+", cells[0]):
+            continue
+        asset_id, summary, links, state = cells
+        if asset_id in items:
+            raise HarnessError(f"Duplicate asset ID: {asset_id}")
+        paths = []
+        for href in LINK.findall(links):
+            if "://" in href or href.startswith("#"):
+                continue
+            path = repo_path(root, "dev/" + href.split("#")[0])
+            if not path.is_file():
+                if findings is None:
+                    raise HarnessError(f"Missing asset: {asset_id}: {href}")
+                findings.append({"id": asset_id, "path": path.relative_to(root.resolve()).as_posix(),
+                                 "reason": "MISSING_ASSET"})
+                continue
+            paths.append(path.relative_to(root.resolve()).as_posix())
+        if not paths:
+            if findings is None:
+                raise HarnessError(f"No local reference: {asset_id}")
+            if not any(row["id"] == asset_id for row in findings):
+                findings.append({"id": asset_id, "path": None, "reason": "NO_LOCAL_REFERENCE"})
+        items[asset_id] = {"id": asset_id, "summary": summary, "paths": paths, "status": state}
+    if not items:
+        raise HarnessError("No assets in dev/INDEX.md")
+    canonical = {item["id"]: p for item in items.values() for p in item["paths"]
+                 if p.startswith(".agents/skills/") and p.endswith("/SKILL.md")}
+    unavailable = {row["id"] for row in (findings or [])
+                   if row["path"] and row["path"].startswith(".agents/skills/")
+                   and row["path"].endswith("/SKILL.md")}
+    for directory in (".agents/skills", "dev/skills"):
+        for skill in sorted((root / directory).glob("*/SKILL.md")):
+            if not skill.resolve().is_relative_to(root.resolve()):
+                raise HarnessError("Skill path leaves repository")
+            asset_id = "skill." + skill.parent.name
+            path = skill.relative_to(root).as_posix()
+            # The original body is retained at its original path for explicit
+            # historical consumers, but is not loaded during normal discovery.
+            if directory == "dev/skills" and asset_id in unavailable:
+                continue
+            if directory == "dev/skills" and asset_id in canonical:
+                if path not in items[asset_id]["paths"]:
+                    raise HarnessError(f"Unregistered legacy alias: {asset_id}")
+                continue
+            if directory == "dev/skills" and asset_id in items:
+                if items[asset_id]["status"].lower() == "deprecated":
+                    continue
+            name, description = skill_header(skill)
+            if name != skill.parent.name:
+                raise HarnessError(f"Invalid skill header: {skill.parent.name}")
+            asset_id = "skill." + name
+            path = skill.relative_to(root).as_posix()
+            if directory == ".agents/skills":
+                canonical[asset_id] = path
+            if asset_id in items:
+                if path not in items[asset_id]["paths"]:
+                    raise HarnessError(f"Skill index mismatch: {asset_id}")
+            else:
+                items[asset_id] = {"id": asset_id, "summary": description, "paths": [path],
+                                   "status": "Candidate"}
+            if asset_id not in canonical or canonical[asset_id] == path:
+                items[asset_id]["description"] = description
+            if asset_id in canonical:
+                items[asset_id]["canonical_path"] = canonical[asset_id]
+    return [item for item in items.values() if item["paths"] and item["id"] not in unavailable]
+
+
+def skill_header(skill):
+    """Read only the small metadata block; support simple scalar/folded metadata.
+
+    This is intentionally a bounded subset, not a general YAML implementation.
+    Unsupported name/description syntax is diagnosed rather than guessed.
+    """
+    fields = {}
+    with skill.open(encoding="utf-8") as stream:
+        if stream.readline(8193).strip() != "---":
+            raise HarnessError(f"Invalid skill header: {skill.parent.name}")
+        current = None
+        for _ in range(64):
+            line = stream.readline(8193)
+            if not line or len(line) > 8192:
+                break
+            if line.strip() == "---" and not line[0].isspace():
+                name, desc = fields.get("name", ""), fields.get("description", "")
+                if re.fullmatch(r"[a-z0-9-]+", name) and desc:
+                    return name, desc
+                break
+            if line.startswith((" ", "\t")):
+                if current == "description" and fields.get(current) is not None:
+                    fields[current] = (fields[current] + " " + line.strip()).strip()
+                continue
+            match = re.match(r"([a-zA-Z][a-zA-Z0-9_-]*):\s*(.*?)\s*$", line)
+            if not match:
+                current = None
+                continue
+            current, value = match.groups()
+            if current not in ("name", "description"):
+                continue
+            if current in fields:
+                raise HarnessError(f"Duplicate skill metadata: {current}")
+            if value in (">", ">-", ">+", "|", "|-", "|+"):
+                fields[current] = ""
+            else:
+                if value.startswith(('"', "'")):
+                    if len(value) < 2 or value[-1] != value[0]:
+                        raise HarnessError(f"Unsupported skill scalar: {current}")
+                    value = value[1:-1]
+                if value.startswith(("[", "{", "&", "*", "!")):
+                    raise HarnessError(f"Unsupported skill scalar: {current}")
+                fields[current] = value
+    raise HarnessError(f"Invalid or unsupported skill header: {skill.parent.name}")
+
+
+def register(parser):
+    parser.add_argument("--path", action="append", default=[])
+    parser.add_argument("--query", default="")
+    parser.add_argument("--limit", type=int, default=8)
+    parser.add_argument("--all", action="store_true")
+    parser.add_argument("--compact", action="store_true", help="Return bounded asset IDs and paths")
+
+
+# Task-oriented bilingual phrases. The index remains the single source of paths.
+# A phrase boost is a navigation hint, not permission or automatic skill execution.
+ROUTES = (
+    (("ci failure", "failed ci", "测试失败", "ci失败", "持续集成失败"), ("skill.verification", "tool.ci-run-report", "tool.ci-native-inputs")),
+    (("ci失败日志", "ci日志", "ci log", "job log", "失败的job", "失败步骤", "run report"), ("tool.ci-run-report", "skill.verification")),
+    (("source transfer", "file upload", "源码传输", "文件上传", "断点续传", "文件复制", "原生传输", "文件传输"), ("skill.box-development", "tool.native-transfer", "knowledge.mcp-contracts")),
+    (("resume task", "task resume", "task handoff", "interrupted task", "任务中断", "继续开发", "任务接续", "跨会话", "交接任务"), ("skill.task-resume", "knowledge.checkpoint", "knowledge.operations")),
+    (("operation output", "原始operation", "操作输出", "原始操作", "操作恢复", "resource_busy", "unknown operation"), ("knowledge.operations", "skill.task-resume")),
+    (("upgrade install", "install upgrade", "安装升级", "升级安装", "升级失败", "安装失败"), ("knowledge.maintenance", "skill.box-development", "module.install")),
+    (("mcp file contract", "mcp文件合同", "mcp文件契约", "mcp工具参数"), ("knowledge.mcp-contracts", "tool.native-transfer")),
+    (("documentation audit", "文档审计", "文档链接检查"), ("tool.doc-audit",)),
+    (("release version", "版本发布", "发布版本"), ("knowledge.release",)),
+    (("go version", "go版本", "工具链版本", "开发环境"), ("skill.box-development", "knowledge.developer-start")),
+)
+
+
+# Compositional task concepts, not whole prompt templates. A route requires
+# the relevant engineering concepts together; isolated generic words do not
+# imply a task. Exact existing routes remain stable.
+CONCEPTS = (
+    ((r"\b(?:ci|workflow|pipeline|job|actions)\b|流水线|持续集成",
+      r"\b(?:fail\w*|red|nonzero|error\w*|log\w*)\b|失败|报错|挂了|变红"),
+     ("tool.ci-run-report", "skill.verification")),
+    ((r"\bbox(?:es)?\b|开发容器|容器",
+      r"\b(?:patch|file\w*|binary|artifact\w*|upload\w*|transfer\w*|copy|sync\w*)\b|补丁|文件|同步|传输"),
+     ("skill.box-development", "tool.native-transfer", "knowledge.mcp-contracts")),
+    ((r"\b(?:operation|receipt|acknowledg\w*|stderr|stdout)\b|回执|操作|输出",
+      r"\b(?:recover\w*|lost|unread|previous|original|resume)\b|找回|之前|重连|未读|恢复|中断|原始"),
+     ("knowledge.operations", "skill.task-resume")),
+    ((r"\b(?:worktree|workspace|session|handoff|agent)\b|工作区|会话|代理|任务",
+      r"\b(?:dirty|unfinished|interrupt\w*|resume|continue|lost)\b|脏|接着|接续|重连|中断|交接"),
+     ("skill.task-resume", "knowledge.checkpoint", "knowledge.operations")),
+    ((r"\b(?:go|compiler|toolchain)\b|编译器|工具链",
+      r"\b(?:version|mismatch|minimum|prerequisite\w*|old|require\w*)\b|版本|太旧|前置|要求|不符"),
+     ("skill.box-development", "knowledge.developer-start")),
+    ((r"\b(?:controller|install\w*|upgrade)\b|控制器|安装",
+      r"\b(?:upgrade|updat\w*|forward|existing)\b|更新|升级"),
+     ("knowledge.maintenance", "skill.box-development")),
+    ((r"\b(?:markdown|document\w*|readme)\b|文档",
+      r"\b(?:link\w*|anchor\w*|audit|broken)\b|链接|锚点"),
+     ("tool.doc-audit",)),
+    ((r"\bmcp\b", r"\b(?:parameter\w*|schema\w*|contract\w*|argument\w*)\b|参数|契约|模式"),
+     ("knowledge.mcp-contracts", "knowledge.mcp-connect")),
+    ((r"\b(?:stable|release|distribution)\b|正式版|稳定版",
+      r"\b(?:distribution|release|version|publish\w*|prepare)\b|发布|版本"),
+     ("knowledge.release", "knowledge.maintenance")),
+)
+
+
+def route_scores(query):
+    normalized = unicodedata.normalize("NFKC", query).casefold()
+    # Long/specific phrases win over shorter overlapping phrases.
+    scores = {}
+    for phrases, ids in ROUTES:
+        matches = [p for p in phrases if (p in normalized if any(ord(x) > 127 for x in p)
+                   else re.search(r"(?<![a-z0-9])" + re.escape(p) + r"(?![a-z0-9])", normalized))]
+        if matches:
+            weight = 100 + max(map(len, matches))
+            for i, asset_id in enumerate(ids):
+                scores[asset_id] = max(scores.get(asset_id, 0), weight - 20 * i)
+    for patterns, ids in CONCEPTS:
+        if all(re.search(pattern, normalized) for pattern in patterns):
+            for i, asset_id in enumerate(ids):
+                scores[asset_id] = max(scores.get(asset_id, 0), 95 - 20 * i)
+    return scores
+
+
+def run(args, root):
+    if not 1 <= args.limit <= 50:
+        raise HarnessError("limit must be in 1..50")
+    compact = getattr(args, "compact", False)
+    if args.all and compact:
+        raise HarnessError("--compact is for targeted discovery, not --all audit")
+    findings = []
+    items = assets(root, None if args.all else findings)
+    words = tokens(args.query) - {"bdh", "optimization"}
+    boosts = route_scores(args.query)
+    local = set()
+    domains = domain_rules(root)
+    for path in args.path:
+        candidate = repo_path(root, path)
+        rel = candidate.relative_to(root.resolve()).as_posix()
+        words.update(TOKEN.findall(rel.lower()))
+        for prefix, domain in domains.items():
+            if rel == prefix or rel.startswith(prefix + "/"):
+                words.update(TOKEN.findall(domain))
+        directory = candidate if candidate.is_dir() else candidate.parent
+        while directory != root.resolve():
+            guide = directory / "AGENTS.md"
+            if guide.is_file() and guide.resolve().is_relative_to(root.resolve()):
+                local.add(guide.relative_to(root.resolve()).as_posix())
+            directory = directory.parent
+    # Follow the indexed targets linked from matching module guides only.
+    # Do not recursively load the whole repository or follow external URLs.
+    related = set()
+    for guide in local:
+        for href in LINK.findall((root / guide).read_text(encoding="utf-8")):
+            if "://" in href or href.startswith("#"):
+                continue
+            target = repo_path(root, str(Path(guide).parent / href.split("#")[0]))
+            related.add(target.relative_to(root.resolve()).as_posix())
+    ranked = []
+    explicit_optimize = args.query.strip().casefold() in ("bdh优化", "bdh optimization")
+    for item in items:
+        if item["status"].lower() in ("stale", "deprecated", "rejected"):
+            continue
+        active_paths = [item["canonical_path"]] if "canonical_path" in item else item["paths"]
+        if item["status"].lower() == "explicit":
+            if explicit_optimize and item["id"] == "skill.bdh-optimize":
+                ranked.append((100, dict(item, paths=active_paths)))
+            continue
+        search = " ".join([item["id"], item["summary"], item.get("description", ""), *active_paths])
+        score = len(words.intersection(tokens(search)))
+        score += boosts.get(item["id"], 0)
+        score += 10 * len(local.intersection(item["paths"]))
+        score += 5 * len(related.intersection(item["paths"]))
+        if score and item["id"] != "rules.entry":
+            ranked.append((score, dict(item, paths=active_paths)))
+    ranked.sort(key=lambda row: (-row[0], row[1]["id"]))
+    selected = items if args.all else [item for _, item in ranked[:args.limit]]
+    if compact:
+        selected = [{key: item[key] for key in ("id", "paths", "status")} for item in selected]
+    return {
+        "status": "REVIEW_REQUIRED" if findings else "OBSERVED", "required": ["AGENTS.md"],
+        "local_guides": sorted(local),
+        "assets": selected,
+        **({"findings": findings} if findings else {}),
+        "note": "Recommendations only; an exact optimization query locates a skill, not authorization to edit. Required identifies stable repository boundaries, not a mandatory read/startup sequence.",
+    }, int(bool(findings))

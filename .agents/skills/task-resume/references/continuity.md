@@ -18,6 +18,8 @@ Separate waiting dependencies from genuinely independent ready actions. Check ac
 
 ## Small handoff
 
+If an actual interruption, observed client call limit or resource limit threatens retained work, preserve the smallest useful Git/PR/handoff before exhausting that resource: exact source, original IDs, pending outputs and next independent action. A client call ceiling is not a BoxWeave payload limit or an inferred quota; do not interrupt every normal task to checkpoint. An explicit handoff is enough, and a later reviewer must reobserve original evidence.
+
 Record only what the receiving client needs, for example:
 
 | Field | Useful content |

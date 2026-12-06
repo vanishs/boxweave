@@ -199,8 +199,8 @@ CONCEPTS = (
      ("tool.doc-audit",)),
     ((r"\bmcp\b", r"\b(?:parameter\w*|schema\w*|contract\w*|argument\w*)\b|参数|契约|模式"),
      ("knowledge.mcp-contracts", "knowledge.mcp-connect")),
-    ((r"\b(?:stable|release|distribution)\b|正式版|稳定版",
-      r"\b(?:distribution|release|version|publish\w*|prepare)\b|发布|版本"),
+    ((r"\b(?:stable|distribution|version|build|candidate|package)\b|正式版|稳定版",
+      r"\b(?:release|publish\w*|prepare)\b|发布"),
      ("knowledge.release", "knowledge.maintenance")),
 )
 
@@ -233,6 +233,10 @@ def run(args, root):
     items = assets(root, None if args.all else findings)
     words = tokens(args.query) - {"bdh", "optimization"}
     boosts = route_scores(args.query)
+    # Ambiguous cross-domain words need engineering context for multiword
+    # free-text lookup. Keep deliberate single-term and path-scoped discovery.
+    if not boosts and not args.path and len(words) > 1:
+        words -= {"job", "release"}
     local = set()
     domains = domain_rules(root)
     for path in args.path:

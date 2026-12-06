@@ -25,3 +25,11 @@ Review new untracked files separately; these commands do not inspect them. Do no
 Optional `python3 dev/bwdev --json verify plan` now exposes advisory direct whitespace commands and focused existing CI fixture choices for changed helper/test/workflow inputs. A documentation filename containing recovery is not by itself an installed recovery test change. Inspect available checks and run only relevant ones; `verify run CHECK FRESH_EVIDENCE_DIR` remains source-only with original exit/digest and nonempty discovery. Direct commands are equally valid.
 
 For broader scope use the existing exact-source `python3 scripts/ci_source_evidence.py plan --base BASE_SHA --head HEAD_SHA --stage pr`; its output is LOCAL_PLAN_ONLY, not an authorization to reuse hosted evidence. Recipe, source and environment binding belong to the hosted adapter; do not fabricate hosted inputs. Keep required integration checks intact even when a local plan is small.
+
+## Retained helpers: use only for a concrete gap
+
+If ordinary Git delivery is unsuitable, the existing `python3 dev/staged_batch.py --parent PARENT --tree TREE --manifest-only` compares immutable Git objects without executing tests or changing checkout. Use the actual parent/tree and separately verify the destination. For a clean committed local candidate the existing --committed-head mode binds the exact commit; review --help before executing its explicitly selected checks. A framed export exit 3 denotes a delivery limitation, not a failed previous local check. Do not rerun a passing test merely to recover its delivery; recover the original evidence and use a supported export or ordinary Git instead.
+
+When an already captured Go test log is too large, `python3 dev/go_failure_index.py LOG` is an optional navigation aid. Inspect the original failing test/package and actual error; missing names or zero failures in an index are not proof of a nonempty passing execution. Prefer the current CI reporter for exact job diagnosis. Neither helper is a default recommendation or a substitute for acceptance.
+
+The existing `verify plan` also selects the registered doc-audit-fixture for actual changes to the documentation auditor or its tests. Use direct doc audit for relevant document changes; inspect findings even on exit zero. No additional required gate.

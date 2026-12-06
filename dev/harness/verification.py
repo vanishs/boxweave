@@ -18,6 +18,7 @@ CHECKS = {
     "scope": ("python", "dev/harness/check_runner.py", "test_ci_change_scope.py"),
     "recovery-fixture": ("python", "dev/harness/check_runner.py", "test_pr177_installed_recovery.py"),
     "format": ("python", "scripts/check_format.py"),
+    "doc-audit-fixture": ("python", "dev/harness/check_runner.py", "test_doc_audit.py"),
     "ci-report-fixture": ("python", "dev/harness/check_runner.py", "test_ci_run_report.py"),
     "ci-metrics-fixture": ("python", "dev/harness/check_runner.py", "test_ci_read_metrics.py"),
     "ci-source-fixture": ("python", "dev/harness/check_runner.py", "test_ci_source_evidence.py"),
@@ -91,6 +92,8 @@ def plan(root):
         recommendations.append("recovery-fixture")
     if paths is not None:
         changed = set(paths)
+        if changed.intersection({"dev/doc_audit.py", "scripts/test_doc_audit.py"}):
+            recommendations.append("doc-audit-fixture")
         recommendations.extend(name for name, inputs in CI_FIXTURE_INPUTS.items()
                                if changed.intersection(inputs))
     return {

@@ -39,8 +39,11 @@ def allowed_path(path):
 
 
 def git(root, *args):
-    result = subprocess.run(["git", "-C", str(root), *args], capture_output=True,
-                            timeout=15, check=False, env=dict(os.environ, GIT_OPTIONAL_LOCKS="0"))
+    try:
+        result = subprocess.run(["git", "-C", str(root), *args], capture_output=True,
+                                timeout=15, check=False, env=dict(os.environ, GIT_OPTIONAL_LOCKS="0"))
+    except subprocess.TimeoutExpired as exc:
+        raise HarnessError("Git scope observation timed out; scope remains unknown") from exc
     if result.returncode:
         raise HarnessError("Cannot establish Git change scope: " + args[0])
     return result.stdout
