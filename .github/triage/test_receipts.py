@@ -7,7 +7,7 @@ from unittest.mock import Mock
 
 from gate import REPOSITORY_ID
 from receipts import (WORKFLOW_ID, WORKFLOW_PATH, artifact_name, fingerprint,
-                      prior_attempt, reserve)
+                      prior_attempt, read_uploaded, reserve)
 
 
 def snapshot():
@@ -97,6 +97,33 @@ class ReceiptTest(unittest.TestCase):
                        self.listing({**self.artifact, "name": "other"})]:
             with self.assertRaises(ValueError):
                 prior_attempt(self.name, Mock(return_value=result))
+
+    def test_uploaded_receipt_visibility_and_provenance(self):
+        entry = {**self.artifact, "id": 789}
+        sleeper = Mock()
+        fetch = Mock(side_effect=[self.listing(), self.listing(entry), origin()])
+        self.assertEqual(origin(), read_uploaded(self.name, 789, 123, fetch=fetch, sleep=sleeper))
+        sleeper.assert_called_once_with(2)
+        self.assertTrue(fetch.call_args.args[0].endswith("/actions/runs/123/attempts/1"))
+
+    def test_uploaded_receipt_missing_or_mismatched_blocks(self):
+        entry = {**self.artifact, "id": 789}
+        sleeper = Mock()
+        fetch = Mock(return_value=self.listing())
+        with self.assertRaises(ValueError):
+            read_uploaded(self.name, 789, 123, fetch=fetch, sleep=sleeper)
+        self.assertEqual(4, fetch.call_count)
+        self.assertEqual(3, sleeper.call_count)
+        for patch in [{"id": 124}, {"head_sha": "e" * 40}, {"run_attempt": 2},
+                      {"head_branch": "other"}, {"repository": {"id": 1}}]:
+            fetch = Mock(side_effect=[self.listing(entry), {**origin(), **patch}])
+            with self.assertRaises(ValueError):
+                read_uploaded(self.name, 789, 123, fetch=fetch, sleep=Mock())
+
+    def test_invalid_expiration_is_not_treated_as_missing(self):
+        for value in [None, "false", 0]:
+            with self.assertRaises(ValueError):
+                prior_attempt(self.name, Mock(return_value=self.listing({**self.artifact, "expired": value})))
 
     def test_reserve_only_after_complete_lookup(self):
         with tempfile.TemporaryDirectory() as root:

@@ -51,6 +51,42 @@ jobs:
           ruby -c .github/triage/run_preview.rb
           ruby .github/triage/test_preview.rb
 
+  receipt-transport-test:
+    # No Copilot token, no report writes and no trusted receipt creation.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.repository == 'vanishs/boxweave' &&
+      github.repository_id == '1428014084' &&
+      github.event.pull_request.head.repo.id == github.repository_id &&
+      github.actor == 'vanishs'
+    needs: [validate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare isolated synthetic receipt
+        id: probe
+        run: python3 .github/triage/check_upload.py prepare-probe
+      - name: Upload synthetic receipt
+        id: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.probe.outputs.name }}
+          path: ${{ runner.temp }}/ct-transport-probe.json
+          retention-days: 1
+          if-no-files-found: error
+      - name: Verify real API visibility and reject PR-origin receipt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIAGE_RECEIPT_NAME: ${{ steps.probe.outputs.name }}
+          TRIAGE_ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+        run: python3 .github/triage/check_upload.py verify-probe
+
   discover-prs:
     if: >-
       github.repository == 'vanishs/boxweave' &&
@@ -194,9 +230,17 @@ jobs:
           path: ${{ runner.temp }}/copilot-triage-receipt/attempt.json
           retention-days: 90
           if-no-files-found: error
+      - name: Confirm reservation is visible before spending credits
+        id: visible
+        if: steps.reservation.outcome == 'success' && steps.receipt.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIAGE_RECEIPT_NAME: ${{ steps.receipt.outputs.name }}
+          TRIAGE_ARTIFACT_ID: ${{ steps.reservation.outputs.artifact-id }}
+        run: python3 subject/.github/triage/check_upload.py verify
       - name: Preview decision without publishing
         id: preview
-        if: steps.reservation.outcome == 'success' && steps.receipt.outputs.ready == 'true'
+        if: steps.visible.outcome == 'success' && steps.receipt.outputs.ready == 'true'
         working-directory: subject
         env:
           GH_TOKEN: ${{ github.token }}

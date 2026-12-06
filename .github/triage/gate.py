@@ -88,6 +88,10 @@ def decide(event_name, event, actor, ref, attempt, lookup=lookup_author,
         kind, number = inputs.get("kind"), inputs.get("number")
         if kind not in KINDS or not isinstance(number, str) or not number.isascii() or not number.isdecimal():
             return None, "invalid manual target"
+        # The same canonical number must be used in job concurrency and
+        # receipt identity (e.g. "042" must not bypass PR #42's lock).
+        if len(number) > 10 or number.startswith("0"):
+            return None, "noncanonical manual number"
         number = int(number)
         if not 0 < number <= 2147483647:
             return None, "invalid manual number"

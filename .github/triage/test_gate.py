@@ -135,7 +135,8 @@ class GateTest(unittest.TestCase):
                     live_pr.assert_not_called()
 
     def test_invalid_manual_inputs(self):
-        for kind, number in [("issue", "0"), ("issue", "-1"), ("issue", "1\n2"),
+        for kind, number in [("issue", "0"), ("issue", "042"), ("issue", "0" * 5000),
+                             ("issue", "-1"), ("issue", "1\n2"),
                              ("issue", "１２"), ("issue", "2147483648"), ("other", "42")]:
             self.assertIsNone(self.check("workflow_dispatch", event(
                 None, inputs={"kind": kind, "number": number}), actor="vanishs"))

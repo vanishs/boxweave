@@ -10,6 +10,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import time
 
 from gate import KINDS, REPOSITORY, REPOSITORY_ID, allowed_author
 
@@ -59,7 +60,7 @@ def trusted_run(run, run_id):
             and (run.get("head_repository") or {}).get("id") == REPOSITORY_ID)
 
 
-def prior_attempt(name, fetch=api):
+def artifact_listing(name, fetch=api):
     # Exact name is generated exclusively from validated kind/number/digest.
     if not re.fullmatch(r"ct-attempt-v1-(issue|pull_request|discussion)-[1-9][0-9]*-[0-9a-f]{64}", name):
         raise ValueError("invalid artifact name")
@@ -70,9 +71,45 @@ def prior_attempt(name, fetch=api):
             or count != len(artifacts) or count > MAX_ARTIFACTS):
         raise ValueError("receipt inventory unavailable or incomplete")
     for artifact in artifacts:
-        if artifact.get("name") != name:
-            raise ValueError("receipt listing name mismatch")
-        if artifact.get("expired") is True:
+        if artifact.get("name") != name or type(artifact.get("expired")) is not bool:
+            raise ValueError("invalid receipt listing entry")
+    return artifacts
+
+
+def read_uploaded(name, artifact_id, run_id, attempt=1, fetch=api, sleep=time.sleep):
+    """Confirm the upload is observable through the same API used by later runs.
+
+    The bounded polling covers metadata propagation, never retries a model.
+    Returns the actual producer record; the caller must apply its trust rule.
+    """
+    if any(type(value) is not int or value <= 0 for value in (artifact_id, run_id, attempt)):
+        raise ValueError("invalid upload identity")
+    for index in range(4):
+        matches = [entry for entry in artifact_listing(name, fetch)
+                   if entry.get("id") == artifact_id]
+        if matches:
+            if len(matches) != 1 or matches[0]["expired"]:
+                raise ValueError("ambiguous or expired uploaded receipt")
+            origin = matches[0].get("workflow_run") or {}
+            run = fetch(f"repos/{REPOSITORY}/actions/runs/{run_id}/attempts/{attempt}")
+            if (origin.get("id") != run_id or run.get("id") != run_id
+                    or run.get("run_attempt") != attempt
+                    or origin.get("repository_id") != REPOSITORY_ID
+                    or (run.get("repository") or {}).get("id") != REPOSITORY_ID
+                    or origin.get("head_repository_id") != (run.get("head_repository") or {}).get("id")
+                    or origin.get("head_branch") != run.get("head_branch")
+                    or origin.get("head_sha") != run.get("head_sha")
+                    or not re.fullmatch(r"[0-9a-f]{40}", run.get("head_sha", ""))):
+                raise ValueError("uploaded receipt provenance mismatch")
+            return run
+        if index < 3:
+            sleep(2)
+    raise ValueError("uploaded receipt not visible; inference refused")
+
+
+def prior_attempt(name, fetch=api):
+    for artifact in artifact_listing(name, fetch):
+        if artifact["expired"]:
             continue
         origin = artifact.get("workflow_run") or {}
         if (origin.get("repository_id") != REPOSITORY_ID
