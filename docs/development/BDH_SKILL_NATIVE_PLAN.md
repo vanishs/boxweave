@@ -1,6 +1,6 @@
 # BDH skill-native architecture: adaptive implementation plan
 
-Status: P9 implementation and repository-local audit complete (R11); P10 next. Hosted integration and independent client trials remain pending.
+Status: P10 feasible local evaluation and P6-R2 correction complete (R12); independent Agent/client comparison unavailable and outstanding. P11 integration review next; no final acceptance yet.
 This is the plan for this explicitly requested BDH modernization PR, not a new repository-wide mandatory workflow. Follow current AGENTS.md and product contracts. P0 must verify the baseline and revise this document before dependent implementation.
 
 ## Owner direction and invariants
@@ -270,3 +270,14 @@ Next: P9. P8 locally complete; no automatic optimization or change to owner inva
 | P11 | Revalidate exact final source and all affected corrections, preserved complete v1 tree/modes, current docs and required hosted/native evidence. Do not equate historical audit REVIEW_REQUIRED with a new gate or rewrite its evidence. Distinguish superseded and current checks; merge only on actual applicable proof and owner scope. |
 
 Next: P10. P9 completed for local retention, isolation and compatibility scope; independent native discovery remains unproved. Owner invariants unchanged.
+
+### R12 — P10 local evaluation and material P6-R2 correction
+
+[P10 comparative evidence](BDH_P10_EVALUATION.md): first new 24-query corpus (23 common scenarios) showed only 9/23 to 9/23 first and 11/23 to 12/23 top-three from original v1 to P9. P6-R2 fixes compositional bilingual concepts and generic-token noise, retains P9 code, original adverse rows and new regression. Corrected H 24/24; fresh J 12/12 versus P9 4/12 first and 7/12 top-three. H is now a regression set, J selected by same evaluator after change and not blind. Six stress probes retained two unrelated false positives: navigation is not a general intent classifier. Four actual target-file oracles: v1/P9 2/4, corrected 4/4, direct known-path 4/4 with lower overhead. Offline exact CI snapshot preserves historical failure in both versions; P3/P5 fixture hashes rechecked. Exact code cd355b19470286238a22f20fe2f114e10c880b32: 213 regression tests, 24 Eval, six doc-audit tests, 103 current documents with zero findings, format/whitespace and 340/340 original assets passed. Complete v1 tree retention unchanged (12 modified originals archived, none deleted). No independent authenticated model runner available; real skill activation, actual intent and unassisted/old/new Agent comparisons remain UNAVAILABLE/NOT_MEASURED. Do not claim P10 Agent signoff or automatically relax its acceptance.
+
+| Remaining work | R12 decision |
+| --- | --- |
+| P10 independent comparison | Open evidence gap. If an authorized real client becomes available, use frozen T1–T8 and comparable source/tool/model budgets, independent acceptance and full overhead; do not tune on evaluation outcomes. No invented results or requirement for daily users to run BDH. |
+| P11 | Proceed with independent final integration investigation, exact current PR source and applicable hosted/native acceptance. Recheck P6-R2 and all affected source/retention/link/default-isolation evidence, distinguish historical failures and current jobs, preserve existing required checks. Explicitly present remaining P10 real-client evidence gap in merge-readiness assessment; no silent waiver, bypass, merge or release without actual owner scope and applicable proof. |
+
+P10 feasible local work complete. Next P11 independent work; independent Agent trial remains open and is not a passed phase criterion. Owner invariants unchanged.
