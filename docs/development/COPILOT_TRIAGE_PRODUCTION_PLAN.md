@@ -395,9 +395,13 @@ P2.3 extends shared Python and exact-pinned Ruby tests for fork metadata,
 gating, revision deduplication, stale evidence/heads, check state and
 operation restrictions. Real external/fork PR and live revised Auto
 evidence remain unavailable; no fabricated contributor or paid review.
-Cross-run read-only publication reconciliation is currently Issue-only;
-extend it to PR intent in the next hardening pass before signing off
-P2. Exact-head hosted gates pending.
+Cross-run read-only publication reconciliation now accepts the original
+Issue or PR apply lane and validates its retained intent against the live
+report type and genuine reply marker. No replay or claim of effect
+attribution, and no PR closure operation. A workflow structure test
+asserts the exact caller lanes, minimum PR permissions and ordered
+publication steps so helper-only tests cannot mask a missing ingress.
+Exact-head hosted gates pending.
 
 ## Historical evidence (chronological, not current instructions)
 

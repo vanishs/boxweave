@@ -1,0 +1,39 @@
+# frozen_string_literal: true
+
+require 'yaml'
+
+# Assert wiring, not just the existence of helper files. No runtime or secret.
+root = File.expand_path('..', __dir__)
+main = YAML.safe_load_file(File.join(root, 'workflows', 'copilot-triage.yml'))
+shared = YAML.safe_load_file(File.join(root, 'workflows', 'copilot-triage-assess.yml'))
+jobs = main.fetch('jobs')
+required = %w[validate receipt-transport-test discover-prs assess apply-issue apply-pr apply-discussion reconcile-publication]
+raise 'missing workflow lane' unless (required - jobs.keys).empty?
+
+%w[assess apply-issue apply-pr apply-discussion].each do |name|
+  raise "duplicate runtime for #{name}" unless jobs[name]['uses'] == './.github/workflows/copilot-triage-assess.yml'
+end
+pr = jobs.fetch('apply-pr')
+raise 'PR writes not independently gated' unless pr['if'].include?("vars.BOXWEAVE_TRIAGE_PRS_ENABLED == 'true'") &&
+  pr['if'].include?("vars.BOXWEAVE_TRIAGE_APPLY_ENABLED == 'true'") && pr['if'].include?("github.event_name == 'schedule'")
+raise 'PR authority broader than intended' unless pr['permissions']['pull-requests'] == 'write' &&
+  pr['permissions'].select { |_, value| value == 'write' }.keys == ['pull-requests']
+raise 'preview has write authority' if jobs['assess']['permissions'].value?('write')
+raise 'unsafe PR target event' if (main['on'] || main[true]).key?('pull_request_target')
+target = shared.fetch('jobs').fetch('target')
+steps = target.fetch('steps')
+names = steps.filter_map { |step| step['name'] }
+sequence = ['Resolve eligible report before AI setup', 'Prepare report without Copilot credentials',
+            'Check persistent attempt receipts', 'Persist attempt reservation before inference',
+            'Confirm reservation is visible before spending credits', 'Preview decision without publishing',
+            'Persist sanitized publication intent', 'Confirm publication intent visibility',
+            'Apply validated plan without Copilot credentials', 'Persist publication outcome', 'Persist conversation state',
+            'Confirm conversation state visibility']
+indices = sequence.map { |name| names.index(name) || raise("missing runtime step: #{name}") }
+raise 'runtime order changed' unless indices == indices.sort && indices.uniq.length == indices.length
+publisher = steps.find { |step| step['id'] == 'publish' }
+raise 'publisher receives Copilot credentials' if publisher.fetch('env').key?('COPILOT_GITHUB_TOKEN')
+raise 'PR publisher gate missing' unless publisher.fetch('env').key?('BOXWEAVE_TRIAGE_PRS_ENABLED')
+checkout = steps.find { |step| step['name'] == 'Checkout trusted BoxWeave policy and evidence' }
+raise 'untrusted checkout ref' unless checkout.dig('with', 'ref') == '${{ github.sha }}'
+puts 'Shared CT workflow wiring and permission boundaries PASS'

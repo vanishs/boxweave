@@ -35,9 +35,12 @@ def load_intent(run_id, number, fetch=api, download=read_zip):
     jobs = job_response["jobs"]
     if job_response["total_count"] != len(jobs):
         raise ValueError("original job inventory incomplete")
-    jobs = [j for j in jobs if j.get("name") == f"apply-issue / ct-assess-{number}"]
+    lanes = {f"apply-issue / ct-assess-{number}": "issue",
+             f"apply-pr / ct-assess-{number}": "pull_request"}
+    jobs = [j for j in jobs if j.get("name") in lanes]
     if len(jobs) != 1 or jobs[0].get("status") != "completed":
-        raise ValueError("no settled original Issue publication job")
+        raise ValueError("no settled original publication job")
+    kind = lanes[jobs[0]["name"]]
     steps = jobs[0].get("steps", [])
     if len([s for s in steps if s.get("name") == "Persist sanitized publication intent" and s.get("conclusion") == "success"]) != 1:
         raise ValueError("original publication intent unavailable")
@@ -45,7 +48,7 @@ def load_intent(run_id, number, fetch=api, download=read_zip):
     artifacts = listing["artifacts"]
     if listing["total_count"] != len(artifacts):
         raise ValueError("original artifact inventory incomplete")
-    pattern = re.compile(rf"ct-plan-v1-issue-{number}-([0-9a-f]{{64}})-{run_id}")
+    pattern = re.compile(rf"ct-plan-v1-{kind}-{number}-([0-9a-f]{{64}})-{run_id}")
     candidates = [a for a in artifacts if pattern.fullmatch(a.get("name", "")) and a.get("expired") is False]
     if len(candidates) != 1:
         raise ValueError("original publication intent not uniquely retained")
@@ -54,7 +57,7 @@ def load_intent(run_id, number, fetch=api, download=read_zip):
         raise ValueError("invalid publication intent artifact")
     metadata = download(artifact["id"], "plan.json")
     if (not isinstance(metadata, dict) or set(metadata) != {"schema", "kind", "number", "work_sha256", "run_id", "plan_sha256", "effects"}
-            or metadata["schema"] != 1 or metadata["kind"] != "issue" or metadata["number"] != number
+            or metadata["schema"] != 1 or metadata["kind"] != kind or metadata["number"] != number
             or metadata["run_id"] != run_id or metadata["work_sha256"] != pattern.fullmatch(artifact["name"]).group(1)
             or not HASH.fullmatch(metadata["plan_sha256"])):
         raise ValueError("original publication intent identity mismatch")
@@ -62,7 +65,10 @@ def load_intent(run_id, number, fetch=api, download=read_zip):
 
 
 def inspect_effects(plan, issue, comments):
-    if (issue.get("number") != plan["number"] or issue.get("pull_request") or not allowed_author(issue.get("user"))
+    kind = plan.get("kind", "issue")
+    if (kind not in {"issue", "pull_request"} or issue.get("number") != plan["number"]
+            or bool(issue.get("pull_request")) != (kind == "pull_request")
+            or not allowed_author(issue.get("user"))
             or not isinstance(issue.get("node_id"), str) or not issue["node_id"]):
         raise ValueError("current report not eligible for reconciliation")
     effects = plan["effects"]
@@ -78,8 +84,9 @@ def inspect_effects(plan, issue, comments):
         ids.add(identity)
         target_key = {"addLabelsToLabelable": "labelableId", "removeLabelsFromLabelable": "labelableId",
                       "addComment": "subjectId", "closeIssue": "issueId"}.get(operation)
-        if not target_key or payload.get(target_key) != issue["node_id"]:
-            raise ValueError("effect is outside original issue")
+        if (not target_key or payload.get(target_key) != issue["node_id"]
+                or (kind == "pull_request" and operation == "closeIssue")):
+            raise ValueError("effect is outside original report or operation policy")
         if operation in {"addLabelsToLabelable", "removeLabelsFromLabelable"}:
             names = effect.get("names")
             if not isinstance(names, list) or not names or not all(isinstance(name, str) for name in names):
@@ -127,17 +134,19 @@ def main():
     plan = load_intent(run_id, number)
     route = f"repos/{REPOSITORY}/issues/{number}"
     issue = api(route)
-    if issue.get("number") != number or issue.get("pull_request") or not allowed_author(issue.get("user")):
+    if (issue.get("number") != number
+            or bool(issue.get("pull_request")) != (plan["kind"] == "pull_request")
+            or not allowed_author(issue.get("user"))):
         raise ValueError("excluded or unavailable live target")
     comments = inventory(route + "/comments") if any(e["operation"] == "addComment" for e in plan["effects"]) else []
     results = inspect_effects(plan, issue, comments)
-    report = {"original_run": run_id, "number": number, "effects": results,
+    report = {"original_run": run_id, "kind": plan["kind"], "number": number, "effects": results,
               "status": "desired_effects_observed" if all(e["observed"] for e in results) else "needs_review",
               "replayed": False, "attribution_proven": False}
     print(json.dumps(report))
     with pathlib.Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as summary:
         summary.write("## Read-only original publication reconciliation\n\n")
-        summary.write(f"Issue #{number}; original run {run_id}; {report['status']}.\n\n")
+        summary.write(f"{plan['kind']} #{number}; original run {run_id}; {report['status']}.\n\n")
         for effect in results:
             summary.write(f"- {effect['operation']}: {'observed' if effect['observed'] else 'not confirmed'}\n")
         summary.write("\nNo model, replay, or mutation. Live desired state is not proof of attribution.\n")
