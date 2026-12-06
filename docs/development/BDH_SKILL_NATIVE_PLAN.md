@@ -1,6 +1,6 @@
 # BDH skill-native architecture: adaptive implementation plan
 
-Status: P0 bounded research baseline complete (R2); P1 next. Independent client experiments remain pending. Baseline v1: `e17381e4b21fde0116210bcb7b6bd02aa575de82`.
+Status: P1 implementation and repository-local verification complete (R3); P2 next. Hosted integration and independent client experiments remain pending. Baseline v1: `e17381e4b21fde0116210bcb7b6bd02aa575de82`.
 This is the plan for this explicitly requested BDH modernization PR, not a new repository-wide mandatory workflow. Follow current AGENTS.md and product contracts. P0 must verify the baseline and revise this document before dependent implementation.
 
 ## Owner direction and invariants
@@ -130,3 +130,23 @@ Revised sequence and dependency decisions:
 | P11 | Revalidate every corrected downstream claim, applicable CI and source/native evidence; preserve unresolved limitations. No merge-readiness claim based solely on P0 tests. |
 
 P1/P3/P5 must capture applicable task baseline before changing the corresponding capability. At each phase boundary update this table or supersede it with a traceable decision, and name/perform corrective slices before dependent work. P0 has not modified runtime, workflows, AGENTS.md or BOOTSTRAP.md. Next actionable phase: P1 vertical slice; retain the original Box checkout for baseline comparison.
+
+
+### R3 — P1 boundary and completed P1-R1 correction
+
+[Implementation and local acceptance](BDH_P1_IMPLEMENTATION.md) records exact source, original receipts, preserved blobs, measurements and the nested-parser regression corrected before continuing. Final code 9d126898920db08c7a4db595a860a6ecc30c51b3: 169/169 regression tests, 24/24 Eval, 5/5 doc audit tests and format pass. No protected guidance/product/workflow changes. Hosted CI and real client activation not yet accepted.
+
+| Phase | R3 adjustment |
+| --- | --- |
+| P2 | Reconcile 340-path census plus P1 archive map; extract validated knowledge into canonical .agents skill bodies/references, retaining old bodies and records. No duplicate Claude procedures or automatic promotion. |
+| P3 | Expand box-development shell; capture matched real Box-first baseline before transfer/helper changes. Prefer ordinary Git/current MCP and actual receipts. |
+| P4 | Expand verification using current CI tools, no new mandatory workflow or unauthorized CI changes. |
+| P5 | Expand task-resume with real handoff tests; keep explicit legacy routes and no mandatory ledger. |
+| P6 | Repair Chinese retrieval, relevance (CI third result regressed), larger output, metadata flexibility and missing assets. Preserve exact maintenance lookup and stable aliases; measure rather than assume savings. |
+| P7 | Minimal evidence-bound feedback without restoring default learning imports. |
+| P8 | Connect explicit owner intent, active scope review and evidence-driven optimization; preserve historical validator/readability. Test positive and negative routing. |
+| P9 | Recheck retained originals, references, inactive default imports/discovery/dispatch; fix any P2 omissions. |
+| P10 | Independent matched real client/Agent trials; native discovery and plain-language/explicit activation remain unproved. Record unavailable environments, use direct fallback. |
+| P11 | Current-head integration, required CI and final correction/revalidation. |
+
+P1 locally complete. P2 next; if later evidence invalidates P1, insert P1-R2 before dependent work. Owner invariants remain unchanged.
