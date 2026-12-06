@@ -403,6 +403,38 @@ asserts the exact caller lanes, minimum PR permissions and ordered
 publication steps so helper-only tests cannot mask a missing ingress.
 Exact-head hosted gates pending.
 
+## P3 board and CI watcher candidate
+
+P3.1 setup and operating instructions: [COPILOT_TRIAGE_BOARD_SETUP.md](COPILOT_TRIAGE_BOARD_SETUP.md).
+A separate owner-created project, URL variable and project-only classic PAT
+are prerequisites; no token requested in chat. Apply requires explicit
+BOARD_ENABLED; manual board preview remains dry-run. The existing daily
+coordinator hosts this independent job; no additional schedule or model.
+
+P3.2 reuses pinned BoardSweep, BoardRules, ProjectBoard, preserving existing
+option IDs and unmarked/manual cards. Add missing columns/fields/view,
+set deterministic priority/next-step for new managed cards, filter open and
+closed author identities and re-read current target before mutation.
+A CT Next step marker and timestamps distinguish managed cards from
+manual placements; this cannot provide an atomic compare-and-set against
+simultaneous human changes. Closed scan retains upstream bounded history.
+No judgement dispatch, paid review refresh, human review request or
+repository write token in this lane. The common P2 lane handles assessment.
+PR Sign off requires explicit complete current-head green checks and human
+approval; unknown/pending does not imply merge readiness. Project-wide
+field setup is opt-in and intended for a dedicated empty project.
+
+P3.3 exact-head workflow inventory independently observes the current v1
+push core quality-gate job (workflow ID 411809115). Branch-protection
+contexts were inaccessible (403), so do not claim full protection status.
+Reuse upstream draft/archival operations for a unique namespaced maintenance
+card; fail closed on title conflict or duplicate card; do not archive for
+unknown/pending/stale head/other failures. No public issue creation.
+Real current v1 push 47628399943 was observed successful during research.
+The actual configured Project GraphQL schema, write effects, and live
+positive external report remain rollout gaps. Credential-free CI health,
+board ownership/lifecycle and workflow wiring fixtures are added.
+
 ## Historical evidence (chronological, not current instructions)
 
 The following sections record what previous P0 changes actually implemented

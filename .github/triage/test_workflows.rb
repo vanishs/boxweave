@@ -7,7 +7,7 @@ root = File.expand_path('..', __dir__)
 main = YAML.safe_load_file(File.join(root, 'workflows', 'copilot-triage.yml'))
 shared = YAML.safe_load_file(File.join(root, 'workflows', 'copilot-triage-assess.yml'))
 jobs = main.fetch('jobs')
-required = %w[validate receipt-transport-test discover-prs assess apply-issue apply-pr apply-discussion reconcile-publication]
+required = %w[validate receipt-transport-test discover-prs assess apply-issue apply-pr apply-discussion reconcile-publication board-maintenance]
 raise 'missing workflow lane' unless (required - jobs.keys).empty?
 
 %w[assess apply-issue apply-pr apply-discussion].each do |name|
@@ -36,4 +36,9 @@ raise 'publisher receives Copilot credentials' if publisher.fetch('env').key?('C
 raise 'PR publisher gate missing' unless publisher.fetch('env').key?('BOXWEAVE_TRIAGE_PRS_ENABLED')
 checkout = steps.find { |step| step['name'] == 'Checkout trusted BoxWeave policy and evidence' }
 raise 'untrusted checkout ref' unless checkout.dig('with', 'ref') == '${{ github.sha }}'
+board = jobs.fetch('board-maintenance')
+raise 'board repository write authority' if board['permissions'].value?('write')
+raise 'board has a Copilot secret' if board.to_s.include?('COPILOT_GITHUB_TOKEN')
+raise 'board not guarded' unless board['if'].include?("github.ref == 'refs/heads/v1'") &&
+  board['if'].include?('BOXWEAVE_TRIAGE_PAUSED')
 puts 'Shared CT workflow wiring and permission boundaries PASS'

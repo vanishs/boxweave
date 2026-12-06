@@ -17,7 +17,7 @@ on:
       kind:
         description: Report type (read-only preview)
         type: choice
-        options: [issue, pull_request, discussion, scan, reconcile]
+        options: [issue, pull_request, discussion, scan, reconcile, board, board_apply]
         required: true
       number:
         description: Report number (not needed for scan; excluded authors cannot be previewed)
@@ -81,6 +81,7 @@ jobs:
           ruby .github/triage/test_publication.rb ct-runtime-test/lib/assessment.rb
           ruby .github/triage/test_pr_runtime.rb ct-runtime-test/lib/assessment.rb
           ruby .github/triage/test_workflows.rb
+          ruby .github/triage/test_board.rb ct-runtime-test
 
   receipt-transport-test:
     # No Copilot token, no report writes and no trusted receipt creation.
@@ -134,6 +135,76 @@ jobs:
           TRIAGE_ARTIFACT_ID: ${{ steps.state-artifact.outputs.artifact-id }}
         run: python3 .github/triage/check_state_upload.py verify
 
+  board-maintenance:
+    if: >-
+      github.repository == 'vanishs/boxweave' &&
+      github.repository_id == '1428014084' &&
+      github.ref == 'refs/heads/v1' &&
+      github.run_attempt == 1 &&
+      (vars.BOXWEAVE_TRIAGE_PAUSED == '' || vars.BOXWEAVE_TRIAGE_PAUSED == 'false') &&
+      (github.event_name == 'schedule' ||
+       (github.event_name == 'workflow_dispatch' && github.actor == 'vanishs' &&
+        (inputs.kind == 'board' || inputs.kind == 'board_apply')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: copilot-triage-board
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      issues: read
+      pull-requests: read
+      checks: read
+      statuses: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Read exact v1 core gate without AI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BOXWEAVE_TRIAGE_PAUSED: ${{ vars.BOXWEAVE_TRIAGE_PAUSED }}
+          TRIAGE_CI_HEALTH_PATH: ${{ runner.temp }}/ct-ci-health.json
+        run: python3 .github/triage/ci_health.py
+      - name: Check project configuration
+        id: config
+        env:
+          PROJECT_URL: ${{ vars.BOXWEAVE_TRIAGE_PROJECT_URL }}
+          PROJECT_TOKEN: ${{ secrets.TRIAGE_PROJECT_TOKEN }}
+        run: |
+          if [ -n "$PROJECT_URL" ] && [ -n "$PROJECT_TOKEN" ]; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'ready=false' >> "$GITHUB_OUTPUT"
+            echo 'CT_BOARD=SKIP (project URL or credential missing)'
+          fi
+      - uses: actions/checkout@v4
+        if: steps.config.outputs.ready == 'true'
+        with:
+          repository: crmne/copilot-triage
+          ref: da40025ec5ef48aecd6080893734b526a24e8850
+          path: ct-board-engine
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        if: steps.config.outputs.ready == 'true'
+        with:
+          ruby-version: '4.0'
+      - name: Run deterministic board maintenance without Copilot
+        if: steps.config.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIAGE_PROJECT_TOKEN: ${{ secrets.TRIAGE_PROJECT_TOKEN }}
+          BOXWEAVE_TRIAGE_PROJECT_URL: ${{ vars.BOXWEAVE_TRIAGE_PROJECT_URL }}
+          BOXWEAVE_TRIAGE_BOARD_ENABLED: ${{ vars.BOXWEAVE_TRIAGE_BOARD_ENABLED }}
+          BOXWEAVE_TRIAGE_PAUSED: ${{ vars.BOXWEAVE_TRIAGE_PAUSED }}
+          TRIAGE_CI_HEALTH_PATH: ${{ runner.temp }}/ct-ci-health.json
+          TRIAGE_DRY_RUN: ${{ ((github.event_name == 'schedule' || inputs.kind == 'board_apply') && vars.BOXWEAVE_TRIAGE_BOARD_ENABLED == 'true') && 'false' || 'true' }}
+        run: |
+          test "$(git -C ct-board-engine rev-parse HEAD)" = da40025ec5ef48aecd6080893734b526a24e8850
+          ruby .github/triage/board_runtime.rb ct-board-engine
+
   discover-prs:
     if: >-
       github.repository == 'vanishs/boxweave' &&
@@ -181,7 +252,7 @@ jobs:
           (github.event_name == 'discussion' || github.event_name == 'discussion_comment')))) &&
       ((github.event_name == 'schedule' && needs.discover-prs.result == 'success' &&
         needs.discover-prs.outputs.targets != '' && needs.discover-prs.outputs.targets != '[]') ||
-       (github.event_name == 'workflow_dispatch' && github.actor == 'vanishs' && inputs.kind != 'scan' && inputs.kind != 'reconcile') ||
+       (github.event_name == 'workflow_dispatch' && github.actor == 'vanishs' && inputs.kind != 'scan' && inputs.kind != 'reconcile' && inputs.kind != 'board' && inputs.kind != 'board_apply') ||
        ((github.event_name == 'issues' || github.event_name == 'discussion' ||
          github.event_name == 'issue_comment' || github.event_name == 'discussion_comment') &&
         github.actor != 'vanishs' &&
