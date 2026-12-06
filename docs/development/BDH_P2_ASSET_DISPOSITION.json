@@ -341,7 +341,7 @@
     {"path":"scripts/test_bwdev_work.py","blob":"a3082b44aefa23cb7a351454b1f594955be6c995","retained_path":"scripts/test_bwdev_work.py","disposition":"retained-regression","destinations":["scripts/test_bwdev_work.py"],"rationale":"Retain original test coverage."},
     {"path":"scripts/test_bwdev_workflow.py","blob":"086fb2cb3e459547e00b508b32f8dded579ab5f4","retained_path":"scripts/test_bwdev_workflow.py","disposition":"retained-regression","destinations":["scripts/test_bwdev_workflow.py"],"rationale":"Retain original test coverage."},
     {"path":"scripts/test_bwdev.py","blob":"9becbebae4e4d9be3fa3afbc5a22d197448fb0e0","retained_path":"scripts/test_bwdev.py","disposition":"retained-regression","destinations":["scripts/test_bwdev.py"],"rationale":"Retain original test coverage."},
-    {"path":"scripts/test_doc_audit.py","blob":"540b87876c4eb9b115386caf9bb0be29b6c58ca9","retained_path":"scripts/test_doc_audit.py","disposition":"retained-regression","destinations":["scripts/test_doc_audit.py"],"rationale":"Retain original test coverage."},
+    {"path":"scripts/test_doc_audit.py","blob":"540b87876c4eb9b115386caf9bb0be29b6c58ca9","retained_path":"dev/legacy/p9/test_doc_audit.py","disposition":"retained-regression","destinations":["scripts/test_doc_audit.py"],"rationale":"Original regression file retained; current suite adds historical-scope coverage without deleting old tests."},
     {"path":"tests/mcp/README.md","blob":"6638cb8ca04a8f3dbfc5d6092ab99257fce6ded9","retained_path":"tests/mcp/README.md","disposition":"read-only-authority-or-integration","destinations":["tests/mcp/README.md"],"rationale":"Relevant current contract, fixture or CI input; not migrated."}
   ]
 }
