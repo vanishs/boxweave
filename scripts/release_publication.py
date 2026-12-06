@@ -98,13 +98,13 @@ def validate_capsule(row):
                    and policy.fingerprint(value)==row["publication_sha256"]
                    and policy.fingerprint(value["approval"])==value["approval_sha256"],"publication intent changed")
     _,rc=policy.parse_tag(value["tag"])
+    limits=candidate.candidate_inventory(value["tag"],value["files"])
     policy.require(value["prerelease"] is bool(rc)
-                   and set(value["files"])==set(candidate.candidate_files(value["tag"]))
                    and candidate.positive(value["original_artifact_id"])
                    and value["files"]["release.json"]["sha256"]==value["manifest_sha256"]
                    and value["files"]["SHA256SUMS"]["sha256"]==value["checksums_sha256"],
                    "publication asset identity mismatch")
-    for name,limit in candidate.candidate_files(value["tag"]).items():
+    for name,limit in limits.items():
         entry=value["files"][name]
         policy.require(candidate.positive(entry["size"]) and entry["size"]<=limit
                        and policy.DIGEST.fullmatch(entry["sha256"]),"invalid publication asset identity")

@@ -22,7 +22,7 @@ def page(key, values):
 
 class AcquisitionTests(unittest.TestCase):
     def setUp(self):
-        # Reuse the existing exact six-file and original metadata fixture.
+        # Reuse the existing exact seven-file and original metadata fixture.
         self.fixture = fixture.CandidateTests()
         self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
