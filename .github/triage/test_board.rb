@@ -27,7 +27,21 @@ class BoardProbe
   def managed_drafts = @cards
   def add_draft(title, **fields)
     @writes << ['add', title, fields]
-    @cards << { 'id' => 'CI_fixture', 'content' => { 'title' => title, 'body' => fields[:body] } }
+    @cards << { 'id' => 'CI_fixture', 'content' => { 'title' => title, 'body' => fields[:body] },
+                'status' => { 'name' => 'Do' }, 'priority' => { 'name' => 'Urgent' },
+                'next' => { 'text' => fields[:next_step] } }
+  end
+  def set_column(id, column)
+    @writes << ['column', id, column]
+    @cards.first['status'] = { 'name' => column }
+  end
+  def set_priority(id, priority)
+    @writes << ['priority', id, priority]
+    @cards.first['priority'] = { 'name' => priority }
+  end
+  def set_next_step(id, text)
+    @writes << ['next', id, text]
+    @cards.first['next'] = { 'text' => text }
   end
   def archive(id)
     @writes << ['archive', id]
@@ -49,6 +63,8 @@ class SweepProbe < BoxWeaveBoardSweep
     @health['state'] = state
     watch_default_branch
   end
+  def ready(node) = signoff_ready?(node)
+  def query(connection) = open_query(connection)
   def no_review
     judge({}, nil)
     refresh_copilot_review({})
@@ -82,4 +98,26 @@ begin
 rescue ProjectBoard::Error
   assert(sweep.board.writes.length == 2, 'manual draft changed')
 end
-puts 'P3 board ownership, model-free CI lifecycle and dry-run fixtures PASS'
+repair = SweepProbe.new
+repair.board.cards = [{ 'id' => 'partial', 'content' => {
+  'title' => BoxWeaveBoardPolicy::CI_TITLE, 'body' => BoxWeaveBoardPolicy::CI_BODY },
+  'status' => { 'name' => 'Manually placed' } }]
+repair.watch('failed')
+repair.watch('failed')
+assert(repair.board.writes.map(&:first) == %w[priority next], 'partial CI card not repaired idempotently')
+assert(repair.board.cards.first.dig('status', 'name') == 'Manually placed', 'CI manual column overwritten')
+head = 'a' * 40
+pull = { 'headRefOid' => head, 'mergeable' => 'MERGEABLE', 'reviewDecision' => 'APPROVED',
+         'reviews' => { 'nodes' => [{ 'state' => 'APPROVED', 'author' => { '__typename' => 'User' },
+                                     'commit' => { 'oid' => head } }] },
+         'commits' => { 'nodes' => [{ 'commit' => { 'oid' => head, 'statusCheckRollup' => {
+           'state' => 'SUCCESS', 'contexts' => { 'pageInfo' => { 'hasNextPage' => false },
+                                                'nodes' => [{ 'conclusion' => 'SUCCESS' }] } } } }] } }
+assert(repair.ready(pull), 'verified human approval rejected')
+assert(!repair.ready(pull.merge('reviews' => { 'nodes' => [] })), 'missing human approval accepted')
+assert(!repair.ready(pull.merge('commits' => { 'nodes' => [] })), 'missing checks accepted')
+assert(!repair.ready(pull.merge('mergeable' => 'UNKNOWN')), 'unknown mergeability accepted')
+assert(repair.query('pullRequests').include?('author { __typename login } state body submittedAt'), 'review actor type missing')
+assert(repair.query('pullRequests').include?('baseRefName isDraft'), 'PR target scope missing')
+assert(repair.query('issues').include?('pageInfo { hasNextPage }'), 'membership pagination guard missing')
+puts 'P3 board ownership, model-free CI lifecycle, partial creation recovery, sign-off and dry-run fixtures PASS'

@@ -36,7 +36,8 @@ repository settings are changed by this PR.
   Urgent for the CI draft. Next step is deterministic. Done retains finished
   managed cards for seven days. Existing options are preserved, not renamed
   or deleted. Existing unmarked cards and newer human status edits are
-  left alone. A CT-owned card has a Next step beginning with `CT: `;
+  left alone; existing managed cards are re-read immediately before a move
+  or archive. A CT-owned card has a Next step beginning with `CT: `;
   remove that prefix or move it manually to stop automated placement.
 - Excluded authors/bots are filtered before placement, dismissal and closed
   work archival. The live repository identity is checked before mutation.
@@ -49,7 +50,9 @@ repository settings are changed by this PR.
   failure creates one namespaced urgent draft; an exact current successful
   push with a successful core gate archives it. Pending, canceled, unknown,
   stale head or unrelated workflow/distribution failure does not confirm
-  recovery. Other distribution/native failures need their own investigation.
+  recovery. If a previous CI card creation stopped before setting fields,
+  the next sweep fills only missing fields. Other distribution/native
+  failures need their own investigation.
   No public maintenance issue spam. The observed health is included in
   Actions summary even without a project. The branch-protection context
   list was not readable via the current integration; this is a core-source

@@ -6,6 +6,22 @@ class BoxWeaveProjectBoard < ProjectBoard
     set_option(item_id, PRIORITY_FIELD, PRIORITIES.fetch(priority))
   end
 
+  def card_snapshot(item_id)
+    query = <<~GRAPHQL
+      query($id: ID!) {
+        node(id: $id) { ... on ProjectV2Item {
+          id isArchived project { id }
+          status: fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name updatedAt } }
+          next: fieldValueByName(name: "Next step") { ... on ProjectV2ItemFieldTextValue { text updatedAt } }
+        } }
+      }
+    GRAPHQL
+    item = graphql(query, id: item_id).dig('data', 'node')
+    raise Error, 'card identity unavailable' unless item && item['id'] == item_id && item.dig('project', 'id') == id
+
+    item
+  end
+
   def managed_drafts
     cursor = nil
     found = []
@@ -14,7 +30,12 @@ class BoxWeaveProjectBoard < ProjectBoard
         query($id: ID!, $after: String) {
           node(id: $id) { ... on ProjectV2 { items(first: 100, after: $after) {
             pageInfo { hasNextPage endCursor }
-            nodes { id isArchived content { ... on DraftIssue { title body } } }
+            nodes {
+              id isArchived content { ... on DraftIssue { title body } }
+              status: fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
+              priority: fieldValueByName(name: "Priority") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
+              next: fieldValueByName(name: "Next step") { ... on ProjectV2ItemFieldTextValue { text } }
+            }
           } } }
         }
       GRAPHQL
@@ -79,6 +100,7 @@ class BoxWeaveBoardSweep < BoardSweep
     query.sub('isDraft mergeable reviewDecision', 'baseRefName isDraft mergeable reviewDecision')
          .sub('commit { committedDate', 'commit { oid committedDate')
          .sub('contexts(first: 100) { nodes', 'contexts(first: 100) { pageInfo { hasNextPage } nodes')
+         .sub('author { login } state body submittedAt commit { oid }', 'author { __typename login } state body submittedAt commit { oid }')
   end
 
   def board_item(node)
@@ -111,6 +133,26 @@ class BoxWeaveBoardSweep < BoardSweep
 
     item.dig('base', 'repo', 'id') == 1_428_014_084 && item.dig('base', 'ref') == 'v1' &&
       (closed || (item['draft'] == false && item.dig('head', 'sha') == node['headRefOid']))
+  end
+
+  def unchanged_managed?(item)
+    current = @board.card_snapshot(item.fetch('id'))
+    BoxWeaveBoardPolicy.managed?(current) &&
+      %w[id isArchived status next].all? { |key| current[key] == item[key] }
+  end
+
+  def signoff_ready?(node)
+    commit = node.dig('commits', 'nodes', 0, 'commit') || {}
+    rollup = commit['statusCheckRollup']
+    checks = rollup&.dig('contexts', 'nodes')
+    node['mergeable'] == 'MERGEABLE' && node['reviewDecision'] == 'APPROVED' &&
+      commit['oid'] == node['headRefOid'] && rollup && rollup['state'] == 'SUCCESS' &&
+      rollup.dig('contexts', 'pageInfo', 'hasNextPage') == false &&
+      checks.is_a?(Array) && !checks.empty? &&
+      checks.all? { |check| (check['conclusion'] || check['state']) == 'SUCCESS' } &&
+      node.dig('reviews', 'nodes').to_a.any? { |review|
+        review['state'] == 'APPROVED' && review.dig('author', '__typename') == 'User' &&
+          review.dig('commit', 'oid') == node['headRefOid'] }
   end
 
   def sweep(connection, node)
@@ -148,7 +190,9 @@ class BoxWeaveBoardSweep < BoardSweep
 
   def move(node, item, current, column, pull)
     return unless column && @changes < MAX_CHANGES
+    return if pull && column == 'sign_off' && !signoff_ready?(node)
     return unless live_eligible?(node, pull)
+    return if item && !unchanged_managed?(item)
 
     report("##{node.fetch('number')}: #{current || 'new'} -> #{@board.column_name(column)}")
     @changes += 1
@@ -160,19 +204,25 @@ class BoxWeaveBoardSweep < BoardSweep
 
     @board.set_column(target.fetch('id'), column)
     @board.set_priority(target.fetch('id'), BoardRules.bug?(node) ? 'high' : 'normal') if item.nil?
-    reason = BoardRules.reason(node, column, pull: pull) || 'Review the current report'
+    reason = if pull && column == 'sign_off'
+               'Human approval and observed checks: verify required merge conditions'
+             else
+               BoardRules.reason(node, column, pull: pull) || 'Review the current report'
+             end
     @board.set_next_step(target.fetch('id'), BoxWeaveBoardPolicy::PREFIX + reason[0, 140])
   end
 
   def dismiss(node, item)
-    return unless BoxWeaveBoardPolicy.managed?(item) && live_eligible?(node, node.key?('headRefOid'))
+    return unless @changes < MAX_CHANGES && BoxWeaveBoardPolicy.managed?(item) &&
+      live_eligible?(node, node.key?('headRefOid')) && unchanged_managed?(item)
 
+    @changes += 1 unless item['isArchived']
     super
   end
 
   def finish_work
     owner, name = @repository.split('/', 2)
-    card = 'nodes { id number author { __typename login } projectItems(first: 20, includeArchived: false) { pageInfo { hasNextPage } nodes { id project { id } status: fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name updatedAt } } next: fieldValueByName(name: "Next step") { ... on ProjectV2ItemFieldTextValue { text updatedAt } } } } }'
+    card = 'nodes { id number author { __typename login } projectItems(first: 20, includeArchived: false) { pageInfo { hasNextPage } nodes { id isArchived project { id } status: fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name updatedAt } } next: fieldValueByName(name: "Next step") { ... on ProjectV2ItemFieldTextValue { text updatedAt } } } } }'
     query = <<~GRAPHQL
       query($owner: String!, $name: String!) {
         repository(owner: $owner, name: $name) {
@@ -189,7 +239,7 @@ class BoxWeaveBoardSweep < BoardSweep
 
         item = board_item(node)
         next unless BoxWeaveBoardPolicy.managed?(item)
-        next unless live_eligible?(node, connection == 'pullRequests', closed: true)
+        next unless live_eligible?(node, connection == 'pullRequests', closed: true) && unchanged_managed?(item)
 
         status = item.fetch('status')
         if @board.column_key(status['name']) != 'done'
@@ -229,6 +279,13 @@ class BoxWeaveBoardSweep < BoardSweep
         end
       else
         report('CT CI: existing maintenance card retained')
+        # Repair missing fields after an interrupted creation, without
+        # replacing existing human-selected values.
+        unless dry_run?
+          @board.set_column(card.fetch('id'), 'do') if card.dig('status', 'name').to_s.empty?
+          @board.set_priority(card.fetch('id'), 'urgent') if card.dig('priority', 'name').to_s.empty?
+          @board.set_next_step(card.fetch('id'), 'CT: Inspect the current v1 core Quality Gate') if card.dig('next', 'text').to_s.empty?
+        end
       end
     elsif card
       report('CT CI: current exact push passed; archive maintenance card')

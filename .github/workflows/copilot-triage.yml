@@ -134,6 +134,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TRIAGE_ARTIFACT_ID: ${{ steps.state-artifact.outputs.artifact-id }}
         run: python3 .github/triage/check_state_upload.py verify
+      - name: Verify real current-head CI read without project or AI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -c 'import sys,json; sys.path.insert(0,".github/triage"); from ci_health import observe; result=observe(); assert result["schema"] == 1 and result["head"]; print("CT_CI_HOSTED_READ=PASS "+json.dumps(result))'
 
   board-maintenance:
     if: >-

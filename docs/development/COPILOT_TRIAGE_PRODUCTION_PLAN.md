@@ -431,6 +431,12 @@ Reuse upstream draft/archival operations for a unique namespaced maintenance
 card; fail closed on title conflict or duplicate card; do not archive for
 unknown/pending/stale head/other failures. No public issue creation.
 Real current v1 push 47628399943 was observed successful during research.
+P2 exact-head Quality Gate 47635088448 passed. P3 first candidate validate
+job 146038642390 passed 57 Python tests, the 18 existing runtime cases and
+all shared publisher, PR, workflow and initial board fixtures. Follow-up
+adds current-card re-read, strict final Sign off guard, review actor query,
+missing-only CI draft field recovery and real hosted current-head read.
+Final exact-head validation is pending.
 The actual configured Project GraphQL schema, write effects, and live
 positive external report remain rollout gaps. Credential-free CI health,
 board ownership/lifecycle and workflow wiring fixtures are added.
