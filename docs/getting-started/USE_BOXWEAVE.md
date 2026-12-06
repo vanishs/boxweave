@@ -8,7 +8,7 @@ BoxWeave gives an authorized MCP client infrastructure tools, not a preprogramme
 
 This guide is for running your workloads and developing your own software in Boxes. You do not need to know BoxWeave's internal source or development harness. If you intend to change BoxWeave itself, use the [developer guide](../development/README.md).
 
-Starting from an empty host? Follow the [quick start](QUICK_START.md). If already installed, use the [shared MCP connection guide](CONNECT_MCP.md) to connect with local/private Bearer or remote HTTPS/OAuth, verify authorization, discover tools and manage credentials. After an upgrade, follow [client refresh](../process/VERSIONING.md#mcp-client-refresh-after-upgrade).
+Starting from an empty host? Follow the [quick start](QUICK_START.md). If already installed, use the [shared MCP connection guide](CONNECT_MCP.md) to connect with local/private Bearer or remote HTTPS/OAuth, verify authorization, discover tools and manage credentials. To update the controller, follow the [verified installer upgrade route](MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline). After an upgrade, follow [client refresh](../process/VERSIONING.md#mcp-client-refresh-after-upgrade).
 
 Tell the Agent the intended tasks and which resources it may manage. Ask it to retain a useful workspace or clean up disposable resources as appropriate. Installed tool discovery is authoritative; do not depend on memorizing parameters.
 

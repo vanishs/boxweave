@@ -742,6 +742,39 @@ def main():
     args = parser.parse_args()
     if args.guided_fresh_plan:
         raise InstallError("scoped fresh only: legacy installation and upgrade unsupported")
+    # Pure input checks must remain deterministic even on a nonroot or
+    # unprepared host. No remote release lookup or execution happens here.
+    if args.apply and not (SHA_RE.fullmatch(args.scoped_fresh_review_sha256 or "")
+                           or SHA_RE.fullmatch(args.upgrade_review_sha256 or "")):
+        raise InstallError("--apply requires exact --scoped-fresh-review-sha256 or --upgrade-review-sha256")
+    if args.scoped_fresh_review_sha256 and args.upgrade_review_sha256:
+        raise InstallError("fresh and upgrade review digests are mutually exclusive")
+    if (args.upgrade_status or args.upgrade_resume) and any((args.version, args.local_binary, args.sha256,
+                args.fresh, args.upgrade, args.scoped_peer_fresh, args.scoped_fresh_review_sha256, args.public_origin)):
+        raise InstallError("original upgrade status/resume does not select a new candidate or fresh options")
+    if args.version:
+        checked_tag(args.version)
+    if args.version and args.local_binary:
+        raise InstallError("--version and --local-binary are mutually exclusive")
+    if args.local_binary:
+        if not args.sha256 or not SHA_RE.fullmatch(args.sha256):
+            raise InstallError("local candidate requires exact --sha256")
+        binary_path = Path(args.local_binary)
+        if not binary_path.is_absolute():
+            raise InstallError("--local-binary must be an absolute regular file; pass the full path to the actual candidate binary, not a relative path")
+        if not binary_path.is_file() or binary_path.is_symlink():
+            raise InstallError("--local-binary must be an absolute regular file; the candidate must exist and must not be a symlink")
+        if binary_path.stat().st_size > MAX_BINARY:
+            raise InstallError("local binary too large")
+        binary = binary_path.read_bytes()
+        sha = digest(binary)
+        if sha != args.sha256:
+            raise InstallError("local candidate SHA256 mismatch")
+        version = "(local exact binary; verify build-info on apply)"
+        source = "(read from binary build-info during apply)"
+    elif args.sha256:
+        raise InstallError("--sha256 is only for --local-binary")
+
     if os.geteuid() != 0:
         raise InstallError("local root required for native review")
     if os.path.lexists("/var/lib/boxweave-offline-retirement-v1.json"):
@@ -780,9 +813,6 @@ def main():
         if audit.get("status") != "COMPLETE":
             raise InstallError("UNINSTALL_AUDIT_STARTED_OR_UNVERIFIED: preserve original audit; inspect matching uninstall --resume-plan")
     if args.upgrade_status or args.upgrade_resume:
-        if any((args.version, args.local_binary, args.sha256, args.fresh, args.upgrade,
-                args.scoped_peer_fresh, args.scoped_fresh_review_sha256, args.public_origin)):
-            raise InstallError("original upgrade status/resume does not select a new candidate or fresh options")
         if args.upgrade_resume and (not SHA_RE.fullmatch(args.upgrade_review_sha256 or "")
                                     or args.confirm_host_sha256 != host_digest):
             raise InstallError("upgrade resume requires exact host and original review digests")
@@ -796,32 +826,13 @@ def main():
             raise InstallError("upgrade apply requires exact host and upgrade review digests")
         manifest = compatible_manifest(args, uid)
     else:
-        if args.apply and not SHA_RE.fullmatch(args.scoped_fresh_review_sha256 or ""):
-            raise InstallError("scoped --apply requires exact --scoped-fresh-review-sha256")
+        if args.apply and (not SHA_RE.fullmatch(args.scoped_fresh_review_sha256 or "")
+                           or args.confirm_host_sha256 != host_digest):
+            raise InstallError("scoped --apply requires exact --scoped-fresh-review-sha256 and host digest")
         if args.public_origin and not guided:
             raise InstallError("OAuth options require interactive fresh install")
 
-    if args.version and args.local_binary:
-        raise InstallError("--version and --local-binary are mutually exclusive")
-    if args.local_binary:
-        if not args.sha256 or not SHA_RE.fullmatch(args.sha256):
-            raise InstallError("local candidate requires exact --sha256")
-        binary_path = Path(args.local_binary)
-        if not binary_path.is_absolute():
-            raise InstallError("--local-binary must be an absolute regular file; pass the full path to the actual candidate binary, not a relative path")
-        if not binary_path.is_file() or binary_path.is_symlink():
-            raise InstallError("--local-binary must be an absolute regular file; the candidate must exist and must not be a symlink")
-        if binary_path.stat().st_size > MAX_BINARY:
-            raise InstallError("local binary too large")
-        binary = binary_path.read_bytes()
-        sha = digest(binary)
-        if sha != args.sha256:
-            raise InstallError("local candidate SHA256 mismatch")
-        version = "(local exact binary; verify build-info on apply)"
-        source = "(read from binary build-info during apply)"
-    else:
-        if args.sha256:
-            raise InstallError("--sha256 is only for --local-binary")
+    if not args.local_binary:
         tag = args.version
         if not tag:
             tag = get_bytes(POINTER_URL, 128).decode("ascii").strip()

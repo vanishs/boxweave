@@ -15,7 +15,7 @@ Start with `host_status` and the original Operation in MCP when the controller i
 | Remote reviewed attempt with unavailable/revoked Actor | Local stopped-controller recover --reviewed-resolve with the reviewed-attempt ID. An authorized live Actor can resume its own exact reviewed request. |
 | Partial fresh installation with original intent | Local recover --install-stage; use the verified rescue executable if the installed one is unavailable. |
 | Staged but not activated | Local install-status and install-activate after verified Stage. |
-| Interrupted forward upgrade | Local upgrade-status, exact upgrade-resume or eligible pre-activation cancellation. |
+| Interrupted forward upgrade | Matching unified install.sh --upgrade-status / --upgrade-resume; exact original CLI recovery or eligible pre-activation cancellation when required. |
 | Interrupted retirement | Matching uninstaller --scoped --resume-plan/--resume; eligible pre-admission drain cancellation below. |
 | Missing native dependencies or unsupported evidence | Diagnose the actual package/service/identity problem with native-plan and the matching installation guide. Use a supported original recovery path if one exists. |
 
@@ -228,6 +228,8 @@ For historical install preparation, use the exact newer candidate's root-local `
 
 
 ### Upgrade interruption before candidate publication
+
+Start with the matching verified unified installer: `sudo sh install.sh --upgrade-status`. For a verified original with a protected staged candidate, resume using `--upgrade-resume --project PROJECT --confirm-host-sha256 HOST_REVIEW --upgrade-review-sha256 ORIGINAL_REVIEW`. The status prints the local host digest; use the original review from the exact transaction. This path performs no release lookup or restaging. If the installed executable is unavailable or the original candidate is missing/unverified, preserve the evidence and use the appropriate exact original CLI procedure below. Never substitute a new target or run a fresh install.
 
 The newer coordinator persists the exact approved DRAINING receipt before publishing the candidate. If `upgrade-status` reports `staged_candidate=MISSING` and `recovery_hint=RESUME_WITH_EXACT_ORIGINAL_CANDIDATE_OR_CANCEL`, no replacement of the installed source has been authorized by this checkpoint. Keep the original review. Use the exact original target bytes and SHA256, not a newly downloaded different build:
 

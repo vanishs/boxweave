@@ -1,8 +1,8 @@
 # Install BoxWeave
 
-For a new deployment, start with the [quick start](QUICK_START.md). This page is the detailed operator reference: host preparation, verified fresh installation, OAuth, and maintenance. The [current stable record](../../CURRENT_STABLE_RELEASE.md) identifies the verified stable release and exact assets. Use the documentation, wrapper and binary from the exact matching release. See [current status](../STATUS.md).
+For a new deployment, start with the [quick start](QUICK_START.md). This page is the detailed operator reference: host preparation, verified installation, forward upgrade, OAuth, and maintenance. The [current stable record](../../CURRENT_STABLE_RELEASE.md) identifies the verified stable release and exact assets. Use the documentation, wrapper and binary from the exact matching release. See [current status](../STATUS.md).
 
-**Already running BoxWeave?** Go directly to [existing installations](#existing-installations) or [forward-only upgrade](#forward-only-controller-upgrade-new-baseline), not the fresh installer.
+**Already running BoxWeave?** Use the [forward-only upgrade](#forward-only-controller-upgrade-new-baseline) instructions with the matching verified unified installer. Do not attempt fresh installation on an existing controller. Historical release scripts remain fresh-only.
 
 ## 1. Prepare the Host
 
@@ -181,13 +181,14 @@ See the shared [MCP connection guide](CONNECT_MCP.md) for local/private Bearer, 
 
 ## Existing installations
 
-Do not use the fresh installer on any existing or incompletely retired
-controller. Preserve original manifests, receipts and journals. Historical
+The unified installer reviews forward upgrades only on eligible existing
+controllers; use `--fresh` to assert a clean host. An incomplete installation,
+retirement or upgrade is never a fresh-install fallback. Preserve original manifests, receipts and journals. Historical
 Legacy installations require the exact matching historical artifact and
 [upgrade contract](../history/development/V1_GUIDED_UPGRADE_2026-11-21.md)
 or [retirement contract](../history/development/V1_UNINSTALL_SH_OPERATOR_CONTRACT_2026-11-19.md);
 neither is a current Scoped upgrade or repair path.
-The current wrapper refuses non-Scoped plan/apply/full/resume actions
+The current uninstaller refuses non-Scoped plan/apply/full/resume actions
 before Host observation. An older interrupted retirement must keep its
 original evidence and use its exact matching historical artifact. Completed
 historical archive validation and separately reviewed purge remain supported;
@@ -330,14 +331,49 @@ profile, bridge, ACL and inventory checks. Unrelated drift is not accepted.
 This observation-only compatibility does not change retirement approval.
 
 
-The new clean-install lineage is `scoped-v2-schema8-forward-v2`. Older prereleases, including the earlier unpublished forward-v1 lineage with Schema 8, are not valid upgrade sources. An existing incomplete original must be preserved, not converted or reset. No version downgrade, rollback or historical schema migration is provided. Use a reviewed root-owned regular candidate file and its independently verified SHA256. Do not use the fresh install wrapper to upgrade an existing controller.
+The new clean-install lineage is `scoped-v2-schema8-forward-v2`. Older prereleases, including the earlier unpublished forward-v1 lineage with Schema 8, are not valid upgrade sources. An existing incomplete original must be preserved, not converted or reset. No version downgrade, rollback or historical schema migration is provided. Use the exact verified unified installer from the target Release (older immutable wrappers are fresh-only). The normal path delegates to the same Go forward coordinator; no fresh installation, Incus reinitialization, guest restart, OAuth reconfiguration or credential replacement is authorized.
+
+#### Normal upgrade with install.sh
+
+Download and verify the target release's `install.sh` as shown in the [quick start](QUICK_START.md#1-download-and-verify). The version argument explicitly selects the target, including a published RC. A matching unified wrapper without a version argument follows the stable selector.
+
+```sh
+sudo sh install.sh --upgrade --plan --version "$RELEASE"
+sudo sh install.sh --upgrade --interactive --version "$RELEASE"
+```
+
+The plan is read-only with temporary verified candidate acquisition. The wrapper prints the source/target, review digest, blockers and Project. Review them before entering the displayed terminal confirmation; no approval is inferred. An eligible exact same build is a verified no-op. A downgrade, equal-version different build, unknown lineage, incomplete original or conflicting flags refuse.
+
+For automation without a trusted interactive terminal, preserve the exact host and upgrade review digests printed by the plan:
+
+```sh
+PROJECT="user-$(id -u boxweave)"
+HOST_REVIEW=REPLACE_WITH_REVIEWED_HOST_MACHINE_ID_SHA256
+UPGRADE_REVIEW=REPLACE_WITH_REVIEWED_UPGRADE_REVIEW_SHA256
+sudo sh install.sh --upgrade --apply --version "$RELEASE" --project "$PROJECT" \
+  --confirm-host-sha256 "$HOST_REVIEW" --upgrade-review-sha256 "$UPGRADE_REVIEW"
+```
+
+Use the same verified release or the same approved local candidate (`--local-binary /absolute/path --sha256 SHA256` instead of `--version`). Fresh approval digests and OAuth options cannot authorize upgrade. After `UPGRADE_COMPLETE` (or `UPGRADE_EXACT_NOOP`), check the actual authenticated client and rediscover its tools when needed. Local Doctor is not proof of remote authorization.
+
+If interrupted, the same wrapper has a no-download original-transaction route:
+
+```sh
+sudo sh install.sh --upgrade-status
+sudo sh install.sh --upgrade-resume --project "$PROJECT" \
+  --confirm-host-sha256 "$HOST_REVIEW" --upgrade-review-sha256 "$UPGRADE_REVIEW"
+```
+
+Resume requires the exact original review and protected staged candidate (or the exact installed target in finalization). Do not pass a new version/local binary on resume. For missing stage bytes, unavailable original executable or unresolved original evidence, use the [exact original CLI recovery procedure](../process/DOCTOR_RECOVER.md#upgrade-interruption-before-candidate-publication). Never retry a new install or erase the original. The wrapper does not automate pre-activation cancellation.
+
+#### Advanced local CLI
 
 For an eligible existing controller, download the exact matching architecture binary and SHA256SUMS, verify both against the release record, and stage the binary as a reviewed root-owned regular file. Set CANDIDATE to that absolute path, SHA256 to its independently verified digest, PROJECT to the actual confined Project and REVIEW to the exact review SHA printed by the plan. The corresponding operator commands are:
 
 ```sh
-sudo /usr/local/bin/boxweave upgrade-plan -project "$PROJECT" -source-binary "$CANDIDATE" -expect-sha256 "$SHA256"
+sudo "$CANDIDATE" upgrade-plan -project "$PROJECT" -source-binary "$CANDIDATE" -expect-sha256 "$SHA256"
 # Inspect the plan and all blockers; set REVIEW only from this exact reviewed plan.
-sudo /usr/local/bin/boxweave upgrade-apply -project "$PROJECT" -source-binary "$CANDIDATE" -expect-sha256 "$SHA256" -upgrade-review-sha256 "$REVIEW" -approve-local
+sudo "$CANDIDATE" upgrade-apply -project "$PROJECT" -source-binary "$CANDIDATE" -expect-sha256 "$SHA256" -upgrade-review-sha256 "$REVIEW" -approve-local
 sudo /usr/local/bin/boxweave upgrade-status -project "$PROJECT"
 /usr/local/bin/boxweave build-info
 sha256sum /usr/local/bin/boxweave

@@ -2,7 +2,7 @@
 
 [Back to README](../../README.md) · [Product overview](../product/PRODUCT.md) · [Detailed installation](MANUAL_INSTALL.md) · [Usage guide](USE_BOXWEAVE.md)
 
-Use the verified release in the [current stable record](../../CURRENT_STABLE_RELEASE.md). The default installer follows the [stable selector](../../V1_PUBLISHED_RELEASE), independently of the explicit tag used here. It assumes you control an approved Linux host (which may be an independent [nested Box](../design/NESTING.md)) and have a compatible initialized Incus daemon. Existing controllers must use the matching maintenance procedure, not fresh installation.
+Use the verified release in the [current stable record](../../CURRENT_STABLE_RELEASE.md). The default installer follows the [stable selector](../../V1_PUBLISHED_RELEASE), independently of the explicit tag used here. It assumes you control an approved Linux host (which may be an independent [nested Box](../design/NESTING.md)) and have a compatible initialized Incus daemon. With a release containing the unified installer, the same verified script detects eligible existing controllers and reviews a forward upgrade; see [upgrade details](MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline). Older release wrappers remain fresh-only.
 
 Before the following steps, complete [host preparation](MANUAL_INSTALL.md#1-prepare-the-host), including the dedicated restricted service account, even if Incus is already installed. Skip new-daemon initialization on an existing host.
 
@@ -22,7 +22,7 @@ sha256sum --ignore-missing -c SHA256SUMS
 
 Proceed only if the checksum check reports install.sh OK. Release checksums check integrity against the published manifest; they are not an independent signature. Do not pipe a remote installer directly into a root shell.
 
-## 2. Preview and install
+## 2. Preview and install or upgrade
 
 With the verified installer and RELEASE set:
 
@@ -31,7 +31,7 @@ sudo sh install.sh --plan --version "$RELEASE"
 sudo sh install.sh --interactive --version "$RELEASE"
 ```
 
-Read the actual plan before approving changes; missing or conflicting prerequisites must be resolved rather than bypassed. The guided installer can also configure optional OAuth. See [reviewed fresh installation](MANUAL_INSTALL.md#3-reviewed-fresh-installation) for the native scope and local candidates.
+Read the actual plan before approving changes; missing or conflicting prerequisites must be resolved rather than bypassed. The unified installer selects fresh installation or eligible forward upgrade from local evidence. Use `--fresh` or `--upgrade` to assert the intended path. It refuses unknown or interrupted installations rather than starting over. Pin `--version "$RELEASE"` to use the downloaded release; omitting it follows the current stable selector, not necessarily the version of the downloaded script. Optional OAuth configuration is offered only for a fresh interactive installation; upgrade retains existing credentials. See [reviewed fresh installation](MANUAL_INSTALL.md#3-reviewed-fresh-installation), [forward upgrade](MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline) and [original recovery](../process/DOCTOR_RECOVER.md#upgrade-interruption-before-candidate-publication).
 
 ## 3. Connect a client
 
