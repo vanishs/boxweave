@@ -92,7 +92,8 @@ def project(kind, data, source, ref):
         compatibility = mapping(data.get("go_compatibility"))
         facts = {"status": choice(data.get("status"), ("OBSERVED", "BLOCKED")),
                  "go": choice(compatibility.get("status"), ("UNKNOWN", "BELOW_MINIMUM", "COMPATIBLE_MINIMUM")),
-                 "blocker_count": len(sequence(data.get("blockers")))}
+                 "blocker_count": len(sequence(data.get("blockers"))),
+                 "worktree": enum_or_unknown(data["source"].get("worktree"), ("clean", "dirty", "unknown"))}
         for key in ("installed", "required"):
             value = compatibility.get(key)
             facts[key] = value if isinstance(value, str) and VERSION.fullmatch(value) else None
@@ -134,6 +135,11 @@ def project(kind, data, source, ref):
                      "EXACT_CURRENT_ASSOCIATION", "UNVERIFIED", "PR_NOT_BOUND", "NOT_PR")),
                  "original_execution_count": len(jobs),
                  "failed_execution_count": sum(mapping(job).get("state") == "FAIL" for job in jobs)}
+        # Supplied observation totals are not all-run traffic. Missing is null.
+        reads = mapping(row.get("supplied_read_totals", {}))
+        for key in ("http_attempts", "response_bytes", "signed_download_bytes", "legacy_commands"):
+            value = reads.get(key)
+            facts["supplied_" + key] = number(value) if value is not None else None
     elif kind == "operation":
         op = mapping(data.get("operation"))
         require(op.get("operation_id") == ref and re.fullmatch(r"[0-9a-f]{30,64}", ref),
@@ -153,7 +159,10 @@ def project(kind, data, source, ref):
                          chunk_bytes=number(progress.get("chunk_bytes")),
                          transfer_state=enum_or_unknown(progress.get("state"),
                              ("OPEN", "COMMITTED", "ABORTED", "EXPIRED", "UNKNOWN")),
-                         stage_released=progress.get("stage_released") is True)
+                         stage_released=progress.get("stage_released")
+                         if type(progress.get("stage_released")) is bool else None,
+                         snapshot_matches_operation=progress.get("snapshot_matches_operation")
+                         if type(progress.get("snapshot_matches_operation")) is bool else None)
     elif kind == "note":
         # A human/agent classifies an actual correction or observation in an
         # existing PR/handoff; this is an explicit claim, not a new ledger.

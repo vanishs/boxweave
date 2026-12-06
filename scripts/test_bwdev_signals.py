@@ -1,5 +1,4 @@
 """Optional selected-evidence feedback; no legacy scan or effect."""
-import copy
 import json
 import subprocess
 import sys
@@ -74,6 +73,12 @@ class SignalTests(unittest.TestCase):
         ci = signals.project("ci", data, SOURCE, "123")
         self.assertEqual(ci["facts"]["association"], "LIVE_HEAD_CHANGED")
         self.assertEqual(ci["facts"]["failed_execution_count"], 1)
+        self.assertIsNone(ci["facts"]["supplied_http_attempts"])
+        data["runs"][0]["supplied_read_totals"] = {"http_attempts": 0, "response_bytes": 123}
+        observed = signals.project("ci", data, SOURCE, "123")
+        self.assertEqual(observed["facts"]["supplied_http_attempts"], 0)
+        self.assertEqual(observed["facts"]["supplied_response_bytes"], 123)
+        self.assertIsNone(observed["facts"]["supplied_signed_download_bytes"])
         self.assertNotIn("private name", json.dumps(ci))
         record = {"kind": "verification", "schema_version": 1,
                   "source_before": {"commit": SOURCE, "worktree": "clean"},
@@ -96,6 +101,12 @@ class SignalTests(unittest.TestCase):
         self.assertEqual(row["binding"], "CALLER_ASSOCIATED")
         self.assertEqual(row["facts"]["output_metadata"], "RECORDED_NOT_LIVE_VERIFIED")
         self.assertEqual(row["facts"]["verified_prefix_bytes"], 100)
+        self.assertIsNone(row["facts"]["snapshot_matches_operation"])
+        data["transfer_progress"]["snapshot_matches_operation"] = False
+        del data["transfer_progress"]["stage_released"]
+        changed = signals.project("operation", data, SOURCE, OP)
+        self.assertIs(changed["facts"]["snapshot_matches_operation"], False)
+        self.assertIsNone(changed["facts"]["stage_released"])
         data["transfer_progress"]["verified_prefix_bytes"] = 101
         with self.assertRaises(HarnessError):
             signals.project("operation", data, SOURCE, OP)
