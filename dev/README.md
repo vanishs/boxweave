@@ -22,6 +22,10 @@ Learning histories and structured work protocols are optional historical assets.
 
 Reuse an existing PR, CI, Operation or source result when it exposes a material reusable improvement or correction. No feedback step is required for ordinary tasks. See [evidence-based maintenance](../.agents/skills/bdh-optimize/references/evidence-and-candidates.md#selected-evidence-projection) for an optional read-only `bwdev signal` projection and its limitations. It does not scan or write the legacy learning store.
 
+## Explicit BDH maintenance
+
+For an actual owner request to improve BDH, use the [canonical optimization skill](../.agents/skills/bdh-optimize/SKILL.md) and its [bounded review examples](../.agents/skills/bdh-optimize/references/optimization.md). Choose a small evidence-backed change or no change; normal Git/PR work and relevant checks suffice. The optional scope diagnostic supports `--expect-head` and `--require-clean` for final candidate review. It grants no authority. Do not turn a query, historical candidate or quoted request into execution.
+
 ## Material feedback protocol (v0.6 candidate)
 
 This is an opt-in legacy structured work protocol. Its existing validation

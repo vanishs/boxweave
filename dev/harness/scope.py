@@ -10,7 +10,14 @@ from .common import HarnessError
 FIXED = {
     "dev/INDEX.md", "dev/README.md", "dev/bwdev", "dev/context_domains.json",
     "dev/profiles.json", "dev/doc_audit.py", "dev/go_failure_index.py",
-    "dev/staged_batch.py", "dev/transfer_plan.py",
+    "dev/staged_batch.py",
+}
+# Retired implementations remain explicitly accessible, not routine optimization
+# targets. A separate authorized compatibility repair can use normal Git review.
+RETAINED_IMPLEMENTATIONS = {
+    "dev/transfer_plan.py", "dev/harness/episodes.py", "dev/harness/evolution.py",
+    "dev/harness/feedback.py", "dev/harness/learning.py", "dev/harness/work.py",
+    "dev/harness/workflow.py",
 }
 ACTIVE = re.compile(
     r"(?:\.agents/skills/[a-z0-9-]+/(?:SKILL\.md|(?:references|scripts)/[A-Za-z0-9_./-]+)"
@@ -28,12 +35,12 @@ def allowed_path(path):
     if any(part in ("", ".", "..") or part.casefold() in (".git", "agents.md", "bootstrap.md")
            for part in parts):
         return False
-    return path in FIXED or ACTIVE.fullmatch(path) is not None
+    return path not in RETAINED_IMPLEMENTATIONS and (path in FIXED or ACTIVE.fullmatch(path) is not None)
 
 
 def git(root, *args):
     result = subprocess.run(["git", "-C", str(root), *args], capture_output=True,
-                            timeout=15, check=False)
+                            timeout=15, check=False, env=dict(os.environ, GIT_OPTIONAL_LOCKS="0"))
     if result.returncode:
         raise HarnessError("Cannot establish Git change scope: " + args[0])
     return result.stdout
@@ -67,10 +74,12 @@ def regular_path(root, path):
     return False
 
 
-def review(root, base, allowed):
+def review(root, base, allowed, *, expect_head=None, require_clean=False):
     root = root.resolve()
     if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", base):
         raise HarnessError("Use an exact starting commit SHA")
+    if expect_head is not None and not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", expect_head):
+        raise HarnessError("Use an exact expected head SHA")
     if not allowed or len(allowed) > 64 or len(set(allowed)) != len(allowed):
         raise HarnessError("Enumerate 1..64 unique intended files")
     if any(not allowed_path(path) for path in allowed):
@@ -79,6 +88,8 @@ def review(root, base, allowed):
         raise HarnessError("Scope review requires the repository root")
     git(root, "merge-base", "--is-ancestor", base, "HEAD")
     head = git(root, "rev-parse", "HEAD").decode().strip()
+    if expect_head is not None and head != expect_head:
+        raise HarnessError("Current head differs from expected reviewed source")
     commits = git(root, "rev-list", "--max-count=129", base + "..HEAD").splitlines()
     if len(commits) > 128:
         raise HarnessError("Scope review exceeds 128 commits; use a bounded original start")
@@ -105,8 +116,15 @@ def review(root, base, allowed):
                  or not allowed_path(path) else "NON_REGULAR_OR_ALIAS"}
                 for path, regular in sorted(changes.items())
                 if path not in allowed or not allowed_path(path) or not regular]
+    worktree = "dirty" if git(root, "status", "--porcelain=v1", "-z", "--untracked-files=normal") else "clean"
+    if git(root, "rev-parse", "HEAD").decode().strip() != head:
+        raise HarnessError("Head changed during scope observation; review actual source")
+    if require_clean and worktree != "clean":
+        raise HarnessError("Final scope review requires a clean worktree")
     return {"status": "REVIEW_REQUIRED" if findings else "SCOPE_MATCH",
-            "base": base, "head": head, "changed_paths": sorted(changes),
+            "base": base, "head": head, "declared_paths": sorted(allowed), "worktree": worktree,
+            "changed_paths": sorted(changes),
+            "change_disposition": "CHANGES_OBSERVED" if changes else "NO_VISIBLE_CHANGES",
             "findings": findings,
             "note": "Read-only Git-visible diagnostic at this observation; not permission, "
                     "a lock, ignored-file audit, security boundary or acceptance proof."}, bool(findings)
@@ -115,8 +133,12 @@ def review(root, base, allowed):
 def register(parser):
     parser.add_argument("--base", required=True)
     parser.add_argument("--allow", action="append", required=True)
+    parser.add_argument("--expect-head", help="Check the exact reviewed candidate SHA")
+    parser.add_argument("--require-clean", action="store_true", help="Require a clean delivery worktree")
 
 
 def run(args, root):
-    data, failed = review(root, args.base, args.allow)
+    data, failed = review(root, args.base, args.allow,
+                          expect_head=getattr(args, "expect_head", None),
+                          require_clean=getattr(args, "require_clean", False))
     return data, int(failed)
