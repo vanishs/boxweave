@@ -7,12 +7,14 @@ from unittest.mock import Mock
 
 from gate import REPOSITORY_ID
 from receipts import (WORKFLOW_ID, WORKFLOW_PATH, artifact_name, fingerprint,
-                      prior_attempt, read_uploaded, reserve)
+                      prior_attempt, read_uploaded, reserve, original_status)
+from work_identity import work_identity, effect_identity
 
 
 def snapshot():
     return {"report": [{"author": {"login": "contributor", "__typename": "User"},
-                        "closed": False, "title": "Report", "body": "Evidence",
+                        "number": 42, "id": "I_fixture", "closed": False, "title": "Report",
+                        "body": "Evidence", "reopenHistory": {"nodes": []},
                         "comments": {"nodes": []}}, []], "started": 1, "state": {}}
 
 
@@ -42,11 +44,66 @@ class ReceiptTest(unittest.TestCase):
         data["report"][1] = [{"name": "unrelated label"}]
         self.assertEqual(self.digest, fingerprint("issue", 42, data))
         for field, value in [("title", "Different"), ("body", "Changed"),
-                             ("comments", {"nodes": [{"id": "new"}]})]:
+                             ("comments", {"nodes": [{"id": "new", "body": "details",
+                                                        "author": {"login": "contributor", "__typename": "User"}}]})]:
             changed = snapshot()
             changed["report"][0][field] = value
             self.assertNotEqual(self.digest, fingerprint("issue", 42, changed))
-        self.assertNotEqual(self.digest, fingerprint("issue", 43, snapshot()))
+        with self.assertRaises(ValueError):
+            fingerprint("issue", 43, snapshot())
+
+    def test_semantic_revision_ignores_bot_owner_labels_and_churn(self):
+        data = snapshot()
+        report = data["report"][0]
+        report["labels"] = {"nodes": [{"name": "bug"}]}
+        report["mergeable"] = "UNKNOWN"
+        report["comments"]["nodes"] = [
+            {"id": "bot", "body": "CT response", "author": {"login": "github-actions[bot]", "__typename": "Bot"}},
+            {"id": "owner", "body": "Owner note", "author": {"login": "vanishs", "__typename": "User"}},
+            {"id": "command", "body": "/triage reassess", "author": {"login": "contributor", "__typename": "User"}},
+        ]
+        self.assertEqual(self.digest, fingerprint("issue", 42, data))
+        report["reopenHistory"]["nodes"] = [{"id": "RE_first"}]
+        first = fingerprint("issue", 42, data)
+        self.assertNotEqual(self.digest, first)
+        report["reopenHistory"]["nodes"] = [{"id": "RE_second"}]
+        self.assertNotEqual(first, fingerprint("issue", 42, data))
+
+    def test_context_and_effect_separation(self):
+        data = snapshot()
+        variants = [work_identity("issue", 42, data),
+                    work_identity("issue", 42, data, "apply"),
+                    work_identity("issue", 42, data, "apply", "release", 999),
+                    work_identity("issue", 42, data, "apply", "release", 1000),
+                    work_identity("issue", 42, data, "preview", "reassess", 555)]
+        self.assertEqual(5, len({entry["work_sha256"] for entry in variants}))
+        self.assertEqual(1, len({entry["revision_sha256"] for entry in variants}))
+        work = variants[1]["work_sha256"]
+        self.assertNotEqual(effect_identity(work, "label", "bug"), effect_identity(work, "comment", "bug"))
+        for mode, purpose, context_id in [("bad", "ordinary", 0), ("apply", "ordinary", 1),
+                                           ("apply", "release", 0), ("preview", "reassess", True)]:
+            with self.assertRaises(ValueError):
+                work_identity("issue", 42, data, mode, purpose, context_id)
+
+    def test_current_pr_review_change_not_ci_churn(self):
+        data = snapshot()
+        report = data["report"][0]
+        report.update({"isDraft": False, "baseRefName": "v1", "headRefOid": "b" * 40})
+        first = fingerprint("pull_request", 42, data)
+        report.update({"mergeable": "CONFLICTING", "reviewDecision": "REVIEW_REQUIRED",
+                       "reviewRequests": {"nodes": [{"requestedReviewer": {"login": "x"}}]}})
+        self.assertEqual(first, fingerprint("pull_request", 42, data))
+        report["findings"] = {"nodes": [{"author": {"login": "coderabbitai[bot]"},
+                                       "state": "CHANGES_REQUESTED", "body": "finding",
+                                       "submittedAt": "2026-12-06T00:00:00Z",
+                                       "commit": {"oid": "b" * 40}, "comments": {"nodes": []}}]}
+        self.assertNotEqual(first, fingerprint("pull_request", 42, data))
+
+    def test_incomplete_human_history_fails_closed(self):
+        data = snapshot()
+        data["report"][0]["comments"]["pageInfo"] = {"hasPreviousPage": True}
+        with self.assertRaises(ValueError):
+            fingerprint("issue", 42, data)
 
     def test_prepared_owner_closed_or_bad_pr_rejected(self):
         for patch in [{"author": {"login": "vanishs", "__typename": "User"}},
@@ -124,6 +181,37 @@ class ReceiptTest(unittest.TestCase):
         for value in [None, "false", 0]:
             with self.assertRaises(ValueError):
                 prior_attempt(self.name, Mock(return_value=self.listing({**self.artifact, "expired": value})))
+
+    def job_result(self, preview="skipped", job_status="completed", run_status="completed"):
+        run = {**origin(), "status": run_status}
+        job = {"name": "ct-assess-42", "status": job_status, "steps": [
+            {"name": "Persist attempt reservation before inference", "conclusion": "success"},
+            {"name": "Preview decision without publishing", "status": "completed", "conclusion": preview}]}
+        return run, {"total_count": 1, "jobs": [job]}
+
+    def test_original_status_does_not_equate_step_success_with_publication(self):
+        for preview, expected in [("skipped", "reserved_not_started"), ("success", "completed_step"),
+                                  ("failure", "unknown"), ("cancelled", "unknown")]:
+            self.assertEqual(expected, original_status(123, 42, Mock(side_effect=self.job_result(preview))))
+        self.assertEqual("started", original_status(123, 42, Mock(side_effect=self.job_result(
+            None, "in_progress", "in_progress"))))
+
+    def test_recovery_only_when_original_never_started(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root)
+            for preview in ["failure", "success", "cancelled"]:
+                fetch = Mock(side_effect=[self.listing(self.artifact), origin(), *self.job_result(preview)])
+                with self.assertRaises(ValueError):
+                    reserve("issue", 42, snapshot(), 456, path, fetch, recover_run=123)
+                self.assertFalse((path / "attempt.json").exists())
+            fetch = Mock(side_effect=[self.listing(self.artifact), origin(), *self.job_result()])
+            name, old = reserve("issue", 42, snapshot(), 456, path, fetch, recover_run=123)
+            self.assertEqual(self.name, name)
+            self.assertIsNone(old)
+            self.assertIn('"prior_runs": [123]', (path / "attempt.json").read_text())
+            with self.assertRaises(ValueError):
+                reserve("issue", 42, snapshot(), 456, path,
+                        Mock(side_effect=[self.listing(self.artifact), origin()]), recover_run=124)
 
     def test_reserve_only_after_complete_lookup(self):
         with tempfile.TemporaryDirectory() as root:

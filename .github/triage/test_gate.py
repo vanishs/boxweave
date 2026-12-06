@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import Mock
 
-from gate import decide, REPOSITORY, REPOSITORY_ID
+from gate import decide, ingress_context, REPOSITORY, REPOSITORY_ID
 
 
 def user(login="contributor", role="User"):
@@ -149,6 +149,20 @@ class GateTest(unittest.TestCase):
         self.assertIsNone(self.check("issues", payload))
         self.assertIsNone(self.check("workflow_dispatch", event(
             None, inputs={"kind": "issue", "number": "42"})))
+
+    def test_ingress_context_is_canonical_and_owner_recovery_only(self):
+        self.assertEqual(("ordinary", 0, 0), ingress_context("schedule", event(None), "vanishs"))
+        payload = event("created", comment={"id": 123, "body": "/triage reassess"})
+        self.assertEqual(("reassess", 123, 0), ingress_context("issue_comment", payload, "contributor"))
+        with self.assertRaises(ValueError):
+            ingress_context("issue_comment", event("created", comment={"id": "123", "body": "/triage"}), "contributor")
+        for value in ["0123", "-1", "1\n2", "１２", "0", "9223372036854775808"]:
+            with self.assertRaises(ValueError):
+                ingress_context("workflow_dispatch", event(None, inputs={"recover_run": value}), "vanishs")
+        manual = event(None, inputs={"recover_run": "123"})
+        self.assertEqual(("ordinary", 0, 123), ingress_context("workflow_dispatch", manual, "vanishs"))
+        with self.assertRaises(ValueError):
+            ingress_context("workflow_dispatch", manual, "contributor")
 
     def test_lookup_failure_is_not_eligible(self):
         lookup = Mock(side_effect=ValueError("unavailable"))

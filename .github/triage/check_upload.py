@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 import sys
 
-from receipts import (artifact_name, prior_attempt, read_uploaded, trusted_run,
+from receipts import (artifact_name, prior_attempt, prior_attempts, read_uploaded, trusted_run,
                       WORKFLOW_ID, WORKFLOW_PATH)
 
 
@@ -25,7 +25,7 @@ def main():
         digest = hashlib.sha256(f"hosted-transport-probe:{run_id}:{attempt}".encode()).hexdigest()
         name = artifact_name("issue", 2147483647, digest)
         path = Path(os.environ["RUNNER_TEMP"]) / "ct-transport-probe.json"
-        path.write_text(json.dumps({"schema": 1, "probe": True, "run_id": run_id,
+        path.write_text(json.dumps({"schema": 2, "probe": True, "run_id": run_id,
                                     "run_attempt": attempt}) + "\n", encoding="utf-8")
         with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
             output.write(f"name={name}\n")
@@ -38,7 +38,10 @@ def main():
     if mode == "verify":
         if attempt != 1 or not trusted_run(run, run_id):
             raise ValueError("production reservation is not from the trusted assessment run")
-        if prior_attempt(name) != run_id:
+        prior = json.loads(os.environ.get("TRIAGE_PRIOR_RUNS", "[]"))
+        if (not isinstance(prior, list) or any(type(value) is not int or value <= 0 for value in prior)
+                or len(set(prior)) != len(prior) or run_id in prior
+                or prior_attempts(name) != sorted(prior + [run_id])):
             raise ValueError("current reservation not recognized; possible competing attempt")
         print("TRIAGE_RECEIPT=VISIBLE (trusted reservation confirmed by REST)")
         return

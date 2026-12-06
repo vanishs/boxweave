@@ -23,6 +23,10 @@ on:
         description: Report number (not needed for scan; excluded authors cannot be previewed)
         type: string
         required: false
+      recover_run:
+        description: Original run ID for a definitively not-started ordinary preview (optional)
+        type: string
+        required: false
   pull_request:
     branches: [v1]
     paths:
@@ -48,8 +52,29 @@ jobs:
       - name: Check candidate patch and native retry policy
         run: |
           ruby -c .github/triage/apply_candidate.rb
+          ruby -c .github/triage/apply_identity.rb
           ruby -c .github/triage/run_preview.rb
           ruby .github/triage/test_preview.rb
+      - name: Checkout pinned upstream for credential-free runtime regression
+        uses: actions/checkout@v4
+        with:
+          repository: crmne/copilot-triage
+          ref: da40025ec5ef48aecd6080893734b526a24e8850
+          path: ct-runtime-test
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
+      - name: Verify pinned query extension and exercise actual runtime with fake CLI
+        run: |
+          (
+            cd ct-runtime-test
+            ruby ../.github/triage/apply_candidate.rb
+            ruby ../.github/triage/apply_identity.rb
+            ruby -c lib/assessment.rb
+            git diff --check
+          )
+          ruby .github/triage/test_runtime.rb ct-runtime-test/lib/assessment.rb
 
   receipt-transport-test:
     # No Copilot token, no report writes and no trusted receipt creation.
@@ -143,6 +168,7 @@ jobs:
       max-parallel: 1
       matrix:
         scheduled_number: ${{ fromJSON(github.event_name == 'schedule' && needs.discover-prs.outputs.targets || '[0]') }}
+    name: ct-assess-${{ matrix.scheduled_number || github.event.issue.number || github.event.discussion.number || inputs.number }}
     runs-on: ubuntu-24.04
     timeout-minutes: 7
     permissions:
@@ -187,6 +213,8 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = da40025ec5ef48aecd6080893734b526a24e8850
           ruby ../subject/.github/triage/apply_candidate.rb
+          ruby ../subject/.github/triage/apply_identity.rb
+          ruby -c lib/assessment.rb
           git diff --check
       - name: Prepare report without Copilot credentials
         id: report
@@ -211,6 +239,9 @@ jobs:
           TRIAGE_NUMBER: ${{ steps.gate.outputs.number }}
           TRIAGE_PREPARED_PATH: ${{ runner.temp }}/copilot-triage-prepared.json
           TRIAGE_RECEIPT_DIR: ${{ runner.temp }}/copilot-triage-receipt
+          TRIAGE_PURPOSE: ${{ steps.gate.outputs.purpose }}
+          TRIAGE_CONTEXT_ID: ${{ steps.gate.outputs.context_id }}
+          TRIAGE_RECOVER_RUN: ${{ steps.gate.outputs.recover_run }}
         run: python3 subject/.github/triage/receipts.py
       - uses: actions/setup-node@v4
         if: steps.receipt.outputs.ready == 'true'
@@ -237,6 +268,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TRIAGE_RECEIPT_NAME: ${{ steps.receipt.outputs.name }}
           TRIAGE_ARTIFACT_ID: ${{ steps.reservation.outputs.artifact-id }}
+          TRIAGE_PRIOR_RUNS: ${{ steps.receipt.outputs.prior_runs }}
         run: python3 subject/.github/triage/check_upload.py verify
       - name: Preview decision without publishing
         id: preview
@@ -256,19 +288,16 @@ jobs:
           TRIAGE_REVIEWS: 'off'
           TRIAGE_STATE_DIR: ${{ runner.temp }}/copilot-triage-state
           TRIAGE_PREPARED_PATH: ${{ runner.temp }}/copilot-triage-prepared.json
+          TRIAGE_OUTCOME_PATH: ${{ runner.temp }}/copilot-triage-receipt/outcome.json
         run: |
           set -euo pipefail
           test -n "$COPILOT_GITHUB_TOKEN" || { echo "Missing COPILOT_GITHUB_TOKEN"; exit 1; }
           ruby .github/triage/run_preview.rb ../triage-engine/lib/assessment.rb
-      - name: Record completed preview step
-        if: steps.preview.outcome == 'success' && steps.reservation.outcome == 'success'
-        run: |
-          printf '%s\n' 'Preview step completed; consult original metrics for decision outcome.' > "$RUNNER_TEMP/copilot-triage-receipt/completed.txt"
-      - name: Persist preview completion witness
-        if: steps.preview.outcome == 'success' && steps.reservation.outcome == 'success'
+      - name: Persist sanitized outcome witness
+        if: always() && !cancelled() && steps.visible.outcome == 'success' && (steps.preview.outcome == 'success' || steps.preview.outcome == 'failure')
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ steps.receipt.outputs.name }}-completed
-          path: ${{ runner.temp }}/copilot-triage-receipt/completed.txt
+          name: ${{ steps.receipt.outputs.name }}-outcome-${{ github.run_id }}
+          path: ${{ runner.temp }}/copilot-triage-receipt/outcome.json
           retention-days: 90
           if-no-files-found: error

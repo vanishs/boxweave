@@ -128,6 +128,26 @@ def decide(event_name, event, actor, ref, attempt, lookup=lookup_author,
     return (kind, number), "eligible automatic target"
 
 
+def ingress_context(event_name, event, actor):
+    """Context is derived from a trusted eligible event, never report prose."""
+    if event_name in {"issue_comment", "discussion_comment"}:
+        comment = event.get("comment") or {}
+        number = comment.get("id")
+        if (type(number) is not int or not 0 < number <= 9223372036854775807
+                or comment.get("body", "").strip().casefold() not in COMMANDS):
+            raise ValueError("invalid explicit reassessment identity")
+        return "reassess", number, 0
+    if event_name == "workflow_dispatch":
+        raw = (event.get("inputs") or {}).get("recover_run") or ""
+        if raw:
+            if (actor.casefold() != "vanishs" or not isinstance(raw, str)
+                    or len(raw) > 19 or not raw.isascii() or not raw.isdecimal()
+                    or raw.startswith("0") or not 0 < int(raw) <= 9223372036854775807):
+                raise ValueError("invalid recovery run identity")
+            return "ordinary", 0, int(raw)
+    return "ordinary", 0, 0
+
+
 def main():
     try:
         event = json.loads(pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
@@ -135,6 +155,7 @@ def main():
                                 os.environ["GITHUB_REF"], os.environ["GITHUB_RUN_ATTEMPT"],
                                 pause=os.environ.get("BOXWEAVE_TRIAGE_PAUSED", ""),
                                 scheduled_number=int(os.environ.get("TRIAGE_SCHEDULED_NUMBER", "0")))
+        context = ingress_context(os.environ["GITHUB_EVENT_NAME"], event, os.environ["GITHUB_ACTOR"]) if target else None
     except (KeyError, TypeError, ValueError, AttributeError, OSError, subprocess.SubprocessError):
         print("TRIAGE_GATE=ERROR (unable to establish eligibility)", file=sys.stderr)
         return 1
@@ -143,6 +164,8 @@ def main():
         output.write(f"eligible={'true' if target else 'false'}\n")
         if target:
             output.write(f"kind={target[0]}\nnumber={target[1]}\n")
+            purpose, context_id, recover_run = context
+            output.write(f"purpose={purpose}\ncontext_id={context_id}\nrecover_run={recover_run}\n")
     return 0
 
 

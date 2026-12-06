@@ -1,16 +1,66 @@
 # frozen_string_literal: true
 
+require 'json'
+
 # Limit retries, not allowance. Never select a paid fallback or call a billing API.
-# Keep the upstream validation, evidence, publishing and metrics code unchanged.
+# Keep upstream evidence validation and preview semantics unchanged.
 module NativeAutoSingleAttempt
+  ERROR_KINDS = {
+    'quota_exceeded' => 'quota_denied', 'billing_quota_exceeded' => 'quota_denied',
+    'monthly_quota_exceeded' => 'quota_denied', 'rate_limit' => 'rate_limited',
+    'rate_limit_exceeded' => 'rate_limited', 'authentication_error' => 'authentication',
+    'unauthorized' => 'authentication', 'session_limit_exceeded' => 'session_limit',
+    'provider_error' => 'provider_failure'
+  }.freeze
+
+  # This is diagnostic only: a quota code does not prove monthly account exhaustion.
+  def boxweave_metrics
+    outcome = case @outcome
+              when 'reply', 'silent', 'quiet', 'duplicate_closed', 'closed_out_of_scope',
+                   'moved_to_issue', /\Aclosed_as_/ then 'decision_validated'
+              when 'skipped' then 'skipped'
+              when 'error' then 'failed'
+              else 'unknown'
+              end
+    reason = if outcome == 'failed'
+               if @boxweave_error_kind
+                 @boxweave_error_kind
+               elsif @model_failure_reason.to_s.start_with?('Copilot unavailable (exit 124;')
+                 'timeout'
+               elsif @model_failure_reason == 'the model finished without calling submit_decision'
+                 'no_decision'
+               else
+                 'unclassified_failure'
+               end
+             end
+    calls = @boxweave_invocations.to_i
+    usage = @usage || []
+    input, output = calls.zero? ? [0, 0] : (usage.any? ? usage.transpose.map(&:sum) : [nil, nil])
+    { schema: 2, status: outcome, failure_kind: reason, mode: 'preview', published: false,
+      cli_invocations: calls, model_calls: @model_calls.to_i,
+      input_tokens: input, output_tokens: output, billed_credits: nil }
+  end
+
   private
 
   def ask_model(prompt)
+    @boxweave_invocations = @boxweave_invocations.to_i + 1
     ask_copilot(prompt)
   end
 
   def ask_again(_prompt, _bytes)
     nil
+  end
+
+  def copilot_events(output)
+    events = super
+    events.each do |event|
+      next unless event['type'] == 'session.error' && event['data'].is_a?(Hash)
+
+      code = event['data']['errorType'] || event['data']['code']
+      @boxweave_error_kind ||= ERROR_KINDS[code] if code.is_a?(String)
+    end
+    events
   end
 end
 
@@ -24,10 +74,16 @@ def run_native_preview(engine_path, environment = ENV)
     abort 'Native Auto preview policy refused; no model started.'
   end
 
+  # Never let upstream fall back to a fresh report without a reserved identity.
+  abort 'Prepared report missing; no model started.' unless File.file?(environment.fetch('TRIAGE_PREPARED_PATH'))
   require File.expand_path(engine_path)
   IssueAssessment.prepend(NativeAutoSingleAttempt)
   assessment = IssueAssessment.new
   assessment.run
+  result = assessment.boxweave_metrics
+  path = environment.fetch('TRIAGE_OUTCOME_PATH')
+  File.write(path, JSON.generate(result) + "\n", perm: 0o600)
+  puts "CT_OUTCOME=#{result[:status]} failure=#{result[:failure_kind] || 'none'} invocations=#{result[:cli_invocations]}"
   exit(assessment.failed? ? 1 : 0)
 end
 

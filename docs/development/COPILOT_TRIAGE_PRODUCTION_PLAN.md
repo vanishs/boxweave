@@ -1,6 +1,6 @@
 # Copilot Triage production stewardship integration
 
-Status: revised execution plan for #242; P0 implementation in progress.
+Status: P0 final foundation implementation submitted for acceptance; P1–P5 pending.
 Source baseline: `84fa632b91f1fda6ae35f03de5ed816d3f4bce21` (v1 after #238).
 Review baseline: `42f118673a5e4b4a43ef5c6adb5939f7477919c8` (four P0 implementation changes).
 Runtime: pinned [Copilot Triage v0.20.1](https://github.com/crmne/copilot-triage/tree/da40025ec5ef48aecd6080893734b526a24e8850), native Auto CLI 1.0.115; retain the two accepted prompt fixes.
@@ -244,6 +244,56 @@ transport probe is not a trusted positive external report.
   valid decision and proof of an actual external effect. Test fault
   recovery without forcing real provider exhaustion. Any further change
   to write authority or owner exclusions requires explicit reviewed scope.
+
+## P0 final implementation and acceptance candidate
+
+The previous fourth Quality Gate [47631402439](https://github.com/vanishs/boxweave/actions/runs/47631402439)
+passed, as did its 31-test CT gate and hosted transport test. This coherent
+change implements P0.1–P0.3; P0.4 exact-head validation is pending.
+
+- Work identity schema 2 binds a validated target, latest eligible human
+  contribution, stable report content, reopen event identity (queried from
+  pinned engine), discussion thread, PR head and substantive current-head
+  reviews. Bot/owner comments, explicit command comments, labels and volatile
+  CI/mergeability do not change ordinary work. The bounded comment window
+  refuses unknown prior human history. Earlier edited comments that are not
+  the latest eligible contribution are not automatically detected; explicit
+  reassessment remains available. Reassessment binds the trusted event
+  comment ID. Preview/apply/release contexts and individual effect identities
+  are separate. Only preview is wired; future apply/release contexts must
+  receive verified authority from P1/P4. Routine board/CI work is not inference.
+- Receipt names move to v2. The earlier candidate v1 receipt format was never
+  deployed by this PR, so no existing production v1 receipt migration is
+  asserted. Artifacts remain finite-retention attempt witnesses, not an
+  authoritative permanent conversation or publication database.
+- Maintainer-only workflow_dispatch recover_run is an explicit original run
+  ID for an ordinary preview of the same current semantic identity.
+  Reservation matching and original attempt/job/step evidence must establish
+  all previous attempts completed without starting the preview step.
+  Ambiguous, active, canceled-after-start, successful or different-snapshot
+  attempts are not automatically replayed or deleted. New reservation
+  visibility confirms the complete prior/current producer set. The owner
+  may inspect Actions logs before choosing recovery; no report writes.
+- Single native Auto call preserved; process fixtures exercise quota denial,
+  rate limit, authentication/provider error, session limit, timeout,
+  no-decision, cancellation and unknown failures. Classification uses
+  allowlisted structured diagnostic codes (not arbitrary message prose);
+  actual provider code coverage and account-wide exhaustion are unverified.
+  Unknown failure remains unknown in billing terms; no daily limit or
+  fallback. The same scheduled batch stops on failure. Individual events
+  remain independent; global pause is available.
+- Sanitized outcome witness has a version, status, failure category, mode,
+  publication=false, CLI invocations, model turns, optional input/output
+  token counters and billed_credits=null. Missing outcome after interruption
+  remains unknown, not a valid decision or evidence of publication.
+  P1 must implement safe live effect reconciliation and durable conversation
+  persistence; no production write authority enabled here.
+
+P0.4 acceptance must check exact-head unit and fake-CLI runtime tests,
+hosted artifact transport, and applicable Quality Gate. Live external
+Issue/fork PR, actual trusted production receipt, actual provider exhaustion,
+and owner billing settings are explicit production gaps, not reasons to
+spend real credits or to invent a contributor. No production readiness claim.
 
 ## Historical evidence (chronological, not current instructions)
 
