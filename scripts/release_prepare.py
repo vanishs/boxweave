@@ -162,7 +162,8 @@ def prepare(root, source, run_id, actor, channel, store, api, inventory_api,
         policy.require(row["plan"].get("channel", channel) == channel,
                        "resume channel does not match original intent")
     # Reconcile the original record after cancellation/lost replies. A completed
-    # source must still match current v1 before downstream handoff.
+    # source remains pinned; only verified independent v1 advancement may
+    # occur before downstream handoff.
     if resume_id and row["state"]=="BLOCKED" and row.get("reason")=="Required quality-gate failed":
         row=intent.recover_failed_check(store,api,row)
     deadline = time.monotonic() + wait_seconds
@@ -174,8 +175,8 @@ def prepare(root, source, run_id, actor, channel, store, api, inventory_api,
                 break
             time.sleep(min(15, max(0, deadline-time.monotonic())))
     if row["state"] == "SOURCE_READY":
-        policy.require(api.protected_head() == row["merged_source"],
-                       "prepared source no longer current; reconcile original")
+        from release_controller_recovery import independent_advance
+        independent_advance(root,row["merged_source"],api.protected_head())
     return {"state": row["state"], "intent_id": row["intent_id"],
             "revision": row["revision"], "source": row["source"],
             "prepared_source": row.get("merged_source"), "tag": row["plan"].get("tag"),

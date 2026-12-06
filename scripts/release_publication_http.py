@@ -208,6 +208,7 @@ class Publisher:
         self.verify_candidate=verify_candidate
         self.installation_proof=installation_proof
         self.controller_guard=None
+        self.candidate_root=None
         self.native_authorization=None
 
     def require_authorized(self,approval):
@@ -285,11 +286,20 @@ class Publisher:
     def public_bytes(self,tag,name): return self.http.public_asset(tag,name)
     def asset_bytes(self,aid): return self.http.asset(aid,candidate.MAX_BINARY)
 
+    def require_candidate_source(self,source):
+        live=self.protected_head()
+        if self.candidate_root is None:
+            policy.require(live==source,"protected source changed")
+        else:
+            from release_controller_recovery import head,independent_advance
+            policy.require(head(self.candidate_root)==source,"pinned candidate checkout changed")
+            independent_advance(self.candidate_root,source,live)
+
     def require_effect_source(self,source):
         if self.native_authorization is not None:
             self.native_authorization()
         if self.controller_guard is None:
-            policy.require(self.protected_head()==source,"protected source changed")
+            self.require_candidate_source(source)
         else:
             self.controller_guard.before_effect(source)
 

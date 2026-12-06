@@ -19,10 +19,31 @@ from release_plan import load_json
 MAX_REPORT=2*1024*1024
 
 
-def original_report(api,claim,run_id,attempt,dispatch_source):
+def original_report(api,claim,run_id,attempt,dispatch_source,*,allow_reconstruction=False):
     prefix=f"actions/runs/{run_id}/attempts/{attempt}"
     jobs=fetch.inventory(api, prefix+"/jobs?per_page=100", "jobs")
     matching=[j for j in jobs if j.get("name")=="prepared-exact-native-crosswalk"]
+    if allow_reconstruction and (run_id,attempt,dispatch_source)==(claim.get("run_id"),claim.get("attempt"),claim.get("dispatch_source")):
+        # Only a settled original invocation with a failed/cancelled summary
+        # and no retained report may be reconstructed. A successful but
+        # missing/corrupt report, ambiguous metadata or expired producer is
+        # not silently replaced by a convenient PASS.
+        if len(matching)==1 and matching[0].get("status")=="completed" and matching[0].get("conclusion") in ("failure","cancelled","skipped"):
+            job=matching[0]
+            run=api.get(prefix)
+            policy.require(job.get("run_id")==run_id and job.get("run_attempt")==attempt
+                           and job.get("head_sha")==dispatch_source and candidate.positive(job.get("id"))
+                           and run.get("id")==run_id and run.get("run_attempt")==attempt
+                           and run.get("head_sha")==dispatch_source and run.get("status")=="completed"
+                           and run.get("event")=="workflow_dispatch" and run.get("head_branch")=="v1"
+                           and run.get("path","").split("@",1)[0]==native.WORKFLOW
+                           and run.get("repository",{}).get("id")==candidate.REPO_ID
+                           and run.get("head_repository",{}).get("id")==candidate.REPO_ID,
+                           "original failed crosswalk invocation not established")
+            arts=fetch.inventory(api,f"actions/runs/{run_id}/artifacts?per_page=100","artifacts")
+            policy.require(not any(a.get("name")==f"prepared-native-crosswalk-{run_id}-{attempt}" for a in arts),
+                           "original crosswalk artifact exists; investigate original report")
+            return None
     policy.require(len(matching)==1 and matching[0].get("status")=="completed"
                    and matching[0].get("conclusion")=="success"
                    and matching[0].get("run_id")==run_id
@@ -60,10 +81,15 @@ def original_report(api,claim,run_id,attempt,dispatch_source):
     return report
 
 
-def exact_report(api,claim,root,directory,run_id,attempt,dispatch_source):
-    retained=original_report(api,claim,run_id,attempt,dispatch_source)
+def exact_report(api,claim,root,directory,run_id,attempt,dispatch_source,*,allow_reconstruction=False):
+    retained=original_report(api,claim,run_id,attempt,dispatch_source,allow_reconstruction=allow_reconstruction)
     seal=fetch.acquire_prepared(api,claim,root,directory)
-    policy.require(seal==retained["candidate"],"original crosswalk candidate seal differs")
-    crosswalk=native.collect(api,claim,seal,run_id,attempt,dispatch_source,cached=retained["native"])
+    if retained is not None:
+        policy.require(seal==retained["candidate"],"original crosswalk candidate seal differs")
+    crosswalk=native.collect(api,claim,seal,run_id,attempt,dispatch_source,
+                             cached=retained["native"] if retained is not None else None)
     checks=fetch.quality_checks(api,claim["source"])
-    return accept.report(claim,seal,crosswalk,accept.quality_check(checks,claim["source"]))
+    result=accept.report(claim,seal,crosswalk,accept.quality_check(checks,claim["source"]))
+    if retained is None:
+        print("ORIGINAL_NATIVE_CROSSWALK_RECONSTRUCTED: exact retained producers reverified; no new build or native run")
+    return result

@@ -52,6 +52,8 @@ class API:
         policy.require(not getattr(self,"bad_candidate",False),"original candidate not verified")
 
     def protected_head(self): return self.head
+    def require_candidate_source(self,source):
+        policy.require(self.head==source,"protected v1 advanced")
     def authenticated_latest_id(self): return self.latest
     def latest_id(self): return self.authenticated_latest_id()
     def find_release(self,tag): return copy.deepcopy(self.release)

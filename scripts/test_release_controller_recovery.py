@@ -55,6 +55,36 @@ class GitCompatibilityTests(unittest.TestCase):
                 with self.assertRaises(ValueError):guard.check(self.source)
             self.assertFalse(data.exists())
 
+    def test_independent_v1_advance_with_pinned_controller(self):
+        # Reproduce the actual unrelated triage merge plus future runtime Go work.
+        (self.root/".github/workflows").mkdir(parents=True)
+        (self.root/".github/workflows/copilot-triage.yml").write_text("name: fixture\n")
+        (self.root/"internal/control").mkdir(parents=True)
+        (self.root/"internal/control/box.go").write_text("package control\n")
+        git(self.root,"add",".");git(self.root,"commit","-qm","independent development")
+        live=git(self.root,"rev-parse","HEAD")
+        git(self.root,"checkout","-q","--detach",self.controller)
+        self.api.protected_head.return_value=live
+        r.independent_advance(self.root,self.controller,live)
+        self.assertEqual(git(self.root,"rev-parse","HEAD"),self.controller)
+        self.assertEqual(r.verify_resume_controller(self.root,self.api,self.env),self.controller)
+        p=http.Publisher(Mock(),None,None)
+        p.candidate_root=self.root
+        p.protected_head=Mock(return_value=live)
+        p.require_candidate_source(self.controller)
+        with patch("release_artifact_fetch.quality_checks",return_value=[]),patch("release_acceptance.quality_check",return_value=self.quality):
+            with self.data() as (data,guard):
+                guard.check(self.source)
+                self.assertEqual(git(data,"rev-parse","HEAD"),self.source)
+        # Changing the running controller itself needs a fresh protected
+        # dispatch; the old invocation is not allowed to publish.
+        with self.assertRaisesRegex(ValueError,"controller or other protected inputs changed"):
+            r.independent_advance(self.root,self.source,live)
+        # A current controller can explicitly recover the exact old data
+        # through the compatibility delta, preserving all original paths.
+        self.assertEqual({x["path"] for x in r.delta(self.root,self.source,live)},
+                         {".github/workflows/copilot-triage.yml","internal/control/box.go","scripts/release_plan.py"})
+
     def test_product_delta_and_mode_refused(self):
         (self.root/"VERSION").write_text("1.0.2\n")
         git(self.root,"commit","-qam","product delta")

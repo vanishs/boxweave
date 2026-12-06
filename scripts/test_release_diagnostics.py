@@ -120,6 +120,17 @@ class ObservationTests(unittest.TestCase):
         self.arts.pop(0)
         self.assertEqual(self.status()[0],"ORIGINAL_ARTIFACT_NOT_OBSERVED")
 
+    def test_failed_crosswalk_diagnostic_is_possible_not_pass(self):
+        self.jobs[0]["conclusion"]="failure"
+        self.arts.pop()
+        status,action,obs=self.status()
+        self.assertEqual(status,"ORIGINAL_CROSSWALK_RECONSTRUCTION_POSSIBLE")
+        self.assertIn("resume_publication",action)
+        self.assertFalse(obs["archive_bytes_verified"])
+        self.assertFalse(obs["authorization_verified"])
+        self.arts[0]["expired"]=True
+        self.assertEqual(self.status()[0],"ORIGINAL_EVIDENCE_EXPIRED")
+
     def test_pending_environment_and_attempt_drift(self):
         self.current["status"]="in_progress"
         self.pending=[{"environment":{"name":"boxweave-release-publication","id":1}}]

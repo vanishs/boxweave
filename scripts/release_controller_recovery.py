@@ -1,8 +1,9 @@
-"""Protected controller-only migration of an immutable prepared candidate.
+"""Protected pinned controller and migration of an immutable prepared candidate.
 
-Only the current protected controller executes. The old checkout supplies data
-to the existing verifiers, never executable code. The explicit file closure is
-reviewed with this controller; unknown paths/modes fail closed.
+A protected executing controller may survive a verified independent descendant
+advance. A fresh compatible controller uses the old checkout only as immutable
+data. Unknown paths/modes fail closed; approval and producer identity stay bound
+to the original candidate.
 """
 from contextlib import contextmanager
 from pathlib import Path
@@ -55,6 +56,54 @@ def clean(root):
     policy.require(not policy.git(root,"status","--porcelain","--untracked-files=all"),
                    "controller or candidate checkout dirty")
 
+# These paths cannot change the already checked-out publication controller or
+# candidate data. Unknown release inputs and mode changes still fail closed.
+INDEPENDENT_PATHS = frozenset({
+    ".github/triage.yml", ".github/triage/apply_candidate.rb",
+    ".github/triage/gate.py", ".github/triage/test_gate.py",
+    ".github/workflows/copilot-triage.yml",
+    "docs/development/COPILOT_TRIAGE.md", "docs/development/README.md",
+})
+
+
+def independent_path(path):
+    return (path in INDEPENDENT_PATHS or
+            (path.startswith(("internal/", "cmd/boxweave/")) and path.endswith(".go")
+             and all(part not in ("", ".", "..") for part in path.split("/"))))
+
+
+def compatible_path(path):
+    return path in CONTROLLER_PATHS or independent_path(path)
+
+
+def ensure_commit(root,sha):
+    policy.require(isinstance(sha,str) and policy.SHA.fullmatch(sha),"invalid protected head")
+    args=["git","-C",str(root)]
+    if subprocess.run([*args,"cat-file","-e",sha+"^{commit}"],capture_output=True,timeout=30).returncode:
+        # Authenticated branch metadata selects the exact public Git object.
+        # Fetch no refs/tags into the release namespace; never move HEAD.
+        from release_plan import REMOTE
+        try:
+            subprocess.run([*args,"-c","credential.helper=","-c","core.hooksPath=/dev/null",
+                            "fetch","--quiet","--no-tags","--no-write-fetch-head",REMOTE,sha],
+                           check=True,timeout=120,capture_output=True)
+        except (OSError,subprocess.SubprocessError):
+            raise ValueError("protected commit unavailable") from None
+    policy.require(policy.git(root,"rev-parse",sha+"^{commit}").decode().strip()==sha,
+                   "protected commit unavailable")
+
+
+def independent_advance(root,source,live):
+    """An executing pinned controller may outlive unrelated v1 development."""
+    if source==live:
+        return
+    ensure_commit(root,source)
+    ensure_commit(root,live)
+    changes=delta(root,source,live)
+    policy.require(all(independent_path(row["path"]) for row in changes),
+                   "release controller or other protected inputs changed; use fresh reviewed resume")
+
+
 def delta(root,source,controller):
     policy.require(all(isinstance(x,str) and policy.SHA.fullmatch(x) for x in (source,controller)),
                    "invalid controller source identity")
@@ -68,13 +117,13 @@ def delta(root,source,controller):
     for i in range(0,len(fields)-1,2):
         meta=fields[i].decode("ascii").split()
         path=fields[i+1].decode("utf-8")
-        policy.require(len(meta)==5 and path in CONTROLLER_PATHS
+        policy.require(len(meta)==5 and compatible_path(path)
                        and meta[0] in (":000000",":100644") and meta[1]=="100644"
                        and meta[4] in ("A","M"),
                        "unreviewed controller delta: "+path)
         result.append({"path":path,"old_mode":meta[0][1:],"new_mode":meta[1],
                        "old_blob":meta[2],"new_blob":meta[3],"status":meta[4]})
-    policy.require(len(result)<=len(CONTROLLER_PATHS) and len({x["path"] for x in result})==len(result),
+    policy.require(len(result)<=10000 and len({x["path"] for x in result})==len(result),
                    "controller delta exceeds bound")
     return result
 
@@ -97,8 +146,7 @@ class Guard:
                        and head(self.source_root)==source,
                        "controller or candidate checkout changed")
         clean(self.root);clean(self.source_root)
-        policy.require(self.api.protected_head()==self.controller,
-                       "protected controller or candidate source changed")
+        independent_advance(self.root,self.controller,self.api.protected_head())
 
     def receipt(self,row,approval):
         self.check(row["merged_source"])
@@ -150,9 +198,10 @@ def verify_resume_controller(root,api,env):
     """The resume runner must execute the current protected workflow revision."""
     controller=env.get("GITHUB_SHA","")
     policy.require(isinstance(controller,str) and policy.SHA.fullmatch(controller) and env.get("GITHUB_WORKFLOW_SHA")==controller
-                   and head(root)==controller and api.protected_head()==controller,
+                   and head(root)==controller,
                    "resume requires current protected controller dispatch")
     clean(root)
+    independent_advance(root,controller,api.protected_head())
     return controller
 
 @contextmanager
@@ -197,7 +246,7 @@ def validate_receipt(row,receipt):
                    and isinstance(receipt["delta_sha256"],str) and policy.DIGEST.fullmatch(receipt["delta_sha256"])
                    and isinstance(receipt["changed_paths"],list)
                    and len(receipt["changed_paths"])==len(set(receipt["changed_paths"]))
-                   and all(isinstance(x,str) and x in CONTROLLER_PATHS for x in receipt["changed_paths"])
+                   and all(isinstance(x,str) and compatible_path(x) for x in receipt["changed_paths"])
                    and all(type(receipt[k]) is int and receipt[k]>0 for k in ("run_id","attempt")),
                    "invalid controller migration proof")
     quality=receipt["controller_quality"]

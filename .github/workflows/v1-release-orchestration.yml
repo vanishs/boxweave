@@ -406,7 +406,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/v1" --jq .object.sha)" = "$N2_EXACT_HEAD"
+          test "$(git rev-parse HEAD)" = "$N2_EXACT_HEAD"
+          python3 scripts/release_native_input.py --prepared-tag >/dev/null
           python3 scripts/release_artifact_fetch.py --prepared --directory "$BW_RELEASE_ASSETS" --seal "$BW_RELEASE_SEAL"
       - name: Exact-head native bootstrap, Scoped install, recovery and retirement
         shell: bash
@@ -462,7 +463,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/v1" --jq .object.sha)" = "$P1B_S25_EXACT_HEAD"
+          test "$(git rev-parse HEAD)" = "$P1B_S25_EXACT_HEAD"
+          python3 scripts/release_native_input.py --prepared-tag >/dev/null
           python3 scripts/release_artifact_fetch.py --prepared --directory "$BW_RELEASE_ASSETS" --seal "$BW_RELEASE_SEAL"
       - name: Real nested independent Agent/Incus verifier
         shell: bash

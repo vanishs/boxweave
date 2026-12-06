@@ -148,6 +148,11 @@ class PreparationWorkflowTests(unittest.TestCase):
         self.assertIn("Require original S25 assertions",new)
         self.assertIn("scripts/release_acceptance.py --output",new)
         self.assertNotIn("go build",n2)
+        # Exact pinned checkout and seal, never live v1 equality during native work.
+        native=new.split("\n  prepared-n2:\n",1)[1].split("\n  publication-review:\n",1)[0]
+        self.assertNotIn("git/ref/heads/v1",native)
+        self.assertIn('test "$(git rev-parse HEAD)" = "$N2_EXACT_HEAD"',native)
+        self.assertIn('test "$(git rev-parse HEAD)" = "$P1B_S25_EXACT_HEAD"',native)
 
 
 if __name__ == "__main__":
