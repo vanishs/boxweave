@@ -34,6 +34,9 @@ STATE_DIR = Path("/var/lib/boxweave")
 INSTALLED_BINARY = Path("/usr/local/bin/boxweave")
 INSTALLED_UNIT = Path("/etc/systemd/system/boxweave.service")
 BACKUP_DIR = Path("/var/lib/boxweave-installer-backup")
+FORWARD_RECEIPT = Path("/var/lib/boxweave-forward-upgrade-v1.json")
+FORWARD_STAGED = Path("/var/lib/boxweave-forward-candidate-v1")
+FORWARD_BASELINE = "scoped-v2-schema8-forward-v2"
 RESTRICTED_SOCKET = "/var/lib/incus/unix.socket.user"
 SCOPED_PATHS = (
     Path("/var/lib/boxweave-purge-v1.json"),
@@ -509,19 +512,225 @@ def optional_oauth(identity, args):
         raise SystemExit(result)
 
 
+def path_present(path):
+    # Unlike exists(), refuse dangling symlinks and propagate unreadable state.
+    try:
+        path.lstat()
+        return True
+    except FileNotFoundError:
+        return False
+
+
+def root_binary_sha(path):
+    # Never follow a link or execute a writable/untrusted installed/staged file.
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+        info = os.fstat(f.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_nlink != 1
+                or info.st_mode & 0o022 or not info.st_mode & 0o100):
+            raise InstallError("UPGRADE_UNTRUSTED_BINARY: " + str(path))
+        data = f.read(MAX_BINARY + 1)
+    if not data or len(data) > MAX_BINARY:
+        raise InstallError("UPGRADE_BINARY_SIZE_UNVERIFIED")
+    return digest(data)
+
+
+def installation_mode(args):
+    if path_present(FORWARD_RECEIPT) or path_present(FORWARD_STAGED):
+        raise InstallError("FORWARD_UPGRADE_IN_PROGRESS_OR_STAGE_PRESENT: "
+                           "preserve original evidence; use --upgrade-status and review --upgrade-resume")
+    if path_present(STATE_DIR / "install-manifest.json"):
+        if args.fresh or args.scoped_peer_fresh or args.scoped_fresh_review_sha256:
+            raise InstallError("existing installation; fresh-only request refused")
+        return "upgrade"
+    # Keep the complete existing fresh refusal contract; never fall back
+    # to fresh installation on ambiguous evidence.
+    refuse_scoped_existing()
+    if any(path_present(p) for p in (STATE_DIR, INSTALLED_BINARY, INSTALLED_UNIT)):
+        raise InstallError("existing or incomplete installation evidence; inspect install-status and doctor")
+    if args.upgrade or args.upgrade_review_sha256:
+        raise InstallError("UPGRADE_EXISTING_INSTALLATION_REQUIRED")
+    return "fresh"
+
+
+def compatible_manifest(args, uid):
+    manifest, _ = private_json(STATE_DIR / "install-manifest.json", uid)
+    if (manifest.get("schema") != 2 or manifest.get("scoped_peer_mode") != "SCOPED_PEER_FRESH_V2"
+            or manifest.get("forward_baseline") != FORWARD_BASELINE
+            or manifest.get("native_project") != args.project
+            or manifest.get("service_user") != "boxweave"
+            or manifest.get("native_socket") != RESTRICTED_SOCKET
+            or manifest.get("binary_path") != str(INSTALLED_BINARY)
+            or manifest.get("state_dir") != str(STATE_DIR)
+            or manifest.get("restart_required") is not False
+            or not SHA_RE.fullmatch(str(manifest.get("binary_sha256", "")))):
+        raise InstallError("UPGRADE_UNSUPPORTED_OR_INCOMPLETE_INSTALLATION: preserve original; inspect install-status")
+    if root_binary_sha(INSTALLED_BINARY) != manifest["binary_sha256"]:
+        raise InstallError("UPGRADE_INSTALLED_BINARY_UNVERIFIED")
+    return manifest
+
+
+def upgrade_command(binary, args, command, *extra):
+    # Go owns all upgrade/receipt validation and mutations. A blocked plan
+    # can return JSON with nonzero exit; preserve it for the operator.
+    argv = [str(binary), command, "-project", args.project, *extra]
+    try:
+        proc = subprocess.run(argv, text=True, stdout=subprocess.PIPE, timeout=600, check=False)
+    except (OSError, subprocess.SubprocessError, KeyboardInterrupt) as exc:
+        raise InstallError("UPGRADE_COMMAND_UNVERIFIED: inspect --upgrade-status; preserve original") from exc
+    try:
+        value = json.loads(proc.stdout)
+        if not isinstance(value, dict):
+            raise ValueError("expected JSON object")
+    except (ValueError, TypeError) as exc:
+        raise InstallError("UPGRADE_COMMAND_REFUSED_OR_UNVERIFIED: see diagnostic above; inspect --upgrade-status") from exc
+    print(json.dumps(value, sort_keys=True), flush=True)
+    if proc.returncode:
+        raise InstallError("UPGRADE_COMMAND_REFUSED_OR_UNVERIFIED: see review/blockers; inspect --upgrade-status")
+    return value
+
+
+def verify_upgrade_review(review, args, manifest, sha, version, source):
+    target = review["target"]
+    build = target["build"]
+    old = review["source"]
+    if (review.get("schema") != 1 or review.get("baseline") != FORWARD_BASELINE
+            or review.get("project") != args.project
+            or not SHA_RE.fullmatch(str(review.get("review_sha256", "")))
+            or review.get("ready") is not True or review.get("blockers") != []
+            or review.get("transition") not in ("FORWARD", "EXACT_NOOP")
+            or old.get("sha256") != manifest["binary_sha256"]
+            or old["build"].get("version") != manifest["version"]
+            or old["build"].get("commit") != manifest["build_commit"]
+            or target.get("sha256") != sha
+            or build.get("forward_baseline") != FORWARD_BASELINE or build.get("state_schema") != 8
+            or not COMMIT_RE.fullmatch(str(build.get("commit", "")))
+            or not isinstance(build.get("version"), str)
+            or (not args.local_binary and (build["version"] != version or build["commit"] != source))):
+        raise InstallError("UPGRADE_REVIEW_IDENTITY_OR_READINESS_UNVERIFIED")
+
+
+def upgrade_postflight(args, receipt, review):
+    if (receipt.get("phase") not in ("COMPLETE", "EXACT_NOOP")
+            or receipt.get("review", {}).get("review_sha256") != review["review_sha256"]
+            or receipt.get("review", {}).get("target") != review["target"]
+            or receipt.get("review", {}).get("project") != args.project):
+        raise InstallError("UPGRADE_PHASE_UNVERIFIED: inspect --upgrade-status; do not retry blindly")
+    if (receipt["phase"] == "EXACT_NOOP") != (review["transition"] == "EXACT_NOOP"):
+        raise InstallError("UPGRADE_TRANSITION_UNVERIFIED")
+    target = review["target"]
+    build = target["build"]
+    try:
+        if path_present(FORWARD_RECEIPT) or path_present(FORWARD_STAGED):
+            raise InstallError("original upgrade finalization still present")
+        if root_binary_sha(INSTALLED_BINARY) != target["sha256"]:
+            raise InstallError("installed digest mismatch")
+        status = command_json([str(INSTALLED_BINARY), "install-status", "-project", args.project])
+        if (status.get("binary_sha256") != target["sha256"] or status.get("version") != build["version"]
+                or status.get("build_commit") != build["commit"] or status.get("native_project") != args.project
+                or status.get("service_user") != "boxweave" or status.get("forward_baseline") != FORWARD_BASELINE
+                or status.get("scoped_peer_mode") != "SCOPED_PEER_FRESH_V2"
+                or status.get("service_active") is not True or status.get("restart_required") is not False):
+            raise InstallError("installed manifest or runtime mismatch")
+        doctor = doctor_postflight(service_command(args, INSTALLED_BINARY, "doctor", "-project", args.project))
+        if (doctor.get("version") != build["version"] or doctor.get("commit") != build["commit"]
+                or not (doctor.get("ready") and doctor.get("mcp_ready") and doctor.get("native", {}).get("ready"))):
+            raise InstallError("restricted Doctor readiness mismatch")
+    except (OSError, ValueError, KeyError, InstallError, subprocess.SubprocessError) as exc:
+        raise InstallError("UPGRADE_POSTFLIGHT_UNVERIFIED: inspect installed status and Doctor; do not reinstall") from exc
+    print("UPGRADE_" + receipt["phase"] + ": installed identity and local Doctor verified; "
+          "verify authenticated MCP client and refresh tools if the contract changed", flush=True)
+
+
+def run_upgrade(args, binary, version, source, sha, manifest, host_digest, guided):
+    print("operation=forward upgrade")
+    print("host_machine_id_sha256=" + host_digest)
+    print("project=" + args.project)
+    print("binary_sha256=" + sha, flush=True)
+    with tempfile.TemporaryDirectory(prefix="boxweave-v1-upgrade-") as folder:
+        candidate = Path(folder) / "boxweave"
+        candidate.write_bytes(binary)
+        candidate.chmod(0o500)
+        # Execute the verified target coordinator, including support for
+        # target-only recovery-aware reviews. Go independently probes bytes.
+        common = ("-source-binary", str(candidate), "-expect-sha256", sha)
+        review = upgrade_command(candidate, args, "upgrade-plan", *common)
+        verify_upgrade_review(review, args, manifest, sha, version, source)
+        reviewed = review["review_sha256"]
+        print("upgrade_review_sha256=" + reviewed, flush=True)
+        if not guided and not args.apply:
+            if current_host_digest() != host_digest:
+                raise InstallError("Host changed during upgrade review")
+            print("PLAN_ONLY: no persistent host changes; use --interactive or --apply with exact "
+                  "--project, --confirm-host-sha256 and --upgrade-review-sha256")
+            return
+        if guided:
+            confirmation = "UPGRADE " + args.project + " TO " + review["target"]["build"]["version"]
+            with open("/dev/tty", "r") as inp, open("/dev/tty", "w") as out:
+                out.write("Type " + confirmation + " to approve this exact plan: ")
+                out.flush()
+                if inp.readline().strip() != confirmation:
+                    raise InstallError("OPERATOR_APPROVAL_REQUIRED: upgrade not approved; no installation changes")
+        elif args.confirm_host_sha256 != host_digest or args.upgrade_review_sha256 != reviewed:
+            raise InstallError("UPGRADE_REVIEW_CHANGED_OR_BLOCKED: host or review digest mismatch")
+        if current_host_digest() != host_digest or root_binary_sha(candidate) != sha:
+            raise InstallError("UPGRADE_REVIEW_CHANGED_OR_BLOCKED: host or candidate changed")
+        # Go re-reviews and fences writers, then persists the exact original.
+        receipt = upgrade_command(candidate, args, "upgrade-apply", *common,
+                                  "-upgrade-review-sha256", reviewed, "-approve-local")
+        upgrade_postflight(args, receipt, review)
+
+
+def original_upgrade(args, host_digest):
+    # No release lookup, restaging or candidate download in recovery mode.
+    installed_sha = root_binary_sha(INSTALLED_BINARY)
+    print("host_machine_id_sha256=" + host_digest, flush=True)
+    status = upgrade_command(INSTALLED_BINARY, args, "upgrade-status")
+    if args.upgrade_status:
+        if status.get("phase") == "IDLE" and path_present(FORWARD_STAGED):
+            raise InstallError("UPGRADE_ORPHAN_STAGE: preserve original candidate; local review required")
+        return
+    review = status.get("review", {})
+    reviewed = review.get("review_sha256")
+    if (status.get("phase") not in ("DRAINING", "SEALED", "ACTIVATING", "STARTING", "COMPLETE")
+            or review.get("project") != args.project
+            or reviewed != args.upgrade_review_sha256 or args.confirm_host_sha256 != host_digest
+            or current_host_digest() != host_digest):
+        raise InstallError("UPGRADE_EXACT_ORIGINAL_REVIEW_REQUIRED")
+    target_sha = review["target"]["sha256"]
+    if installed_sha not in (review["source"]["sha256"], target_sha):
+        raise InstallError("UPGRADE_INVOKING_EXECUTABLE_NOT_ORIGINAL")
+    if path_present(FORWARD_STAGED):
+        if root_binary_sha(FORWARD_STAGED) != target_sha:
+            raise InstallError("UPGRADE_ORIGINAL_STAGED_CANDIDATE_UNVERIFIED")
+        coordinator = FORWARD_STAGED
+    elif status["phase"] == "COMPLETE" and installed_sha == target_sha:
+        coordinator = INSTALLED_BINARY
+    else:
+        raise InstallError("UPGRADE_ORIGINAL_CANDIDATE_MISSING: use the exact original CLI recovery "
+                           "procedure in DOCTOR_RECOVER.md; never substitute a different target")
+    receipt = upgrade_command(coordinator, args, "upgrade-resume",
+                              "-upgrade-review-sha256", reviewed, "-approve-local")
+    upgrade_postflight(args, receipt, review)
+
+
 def main():
-    parser = argparse.ArgumentParser(description="BoxWeave v1 verified external install coordinator")
+    parser = argparse.ArgumentParser(description="BoxWeave v1 verified install and forward-upgrade coordinator")
     parser.add_argument("--version", help="exact immutable v1.X.Y or v1.X.Y-rc.N Release")
     parser.add_argument("--local-binary", help="approved absolute path to pre-release candidate")
     parser.add_argument("--sha256", help="required 64-hex SHA256 for local candidate")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--interactive", action="store_true", help="review and fresh install in one terminal")
+    mode.add_argument("--interactive", action="store_true", help="review and approve installation or upgrade in one terminal")
     mode.add_argument("--plan", action="store_true", help="read-only plan (default)")
     mode.add_argument("--apply", action="store_true", help="apply on exact approved host")
+    mode.add_argument("--upgrade-status", action="store_true", help="inspect the original local upgrade transaction")
+    mode.add_argument("--upgrade-resume", action="store_true", help="resume exact reviewed original using its protected staged candidate")
     parser.add_argument("--guided-fresh-plan", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--scoped-peer-fresh", action="store_true", help="optional assertion of the sole fresh Scoped contract; no legacy migration")
     parser.add_argument("--scoped-fresh-review-sha256", help="exact root-local native-scoped-fresh-plan review digest for --apply")
-    parser.add_argument("--upgrade", action="store_true", help=argparse.SUPPRESS)
+    intent = parser.add_mutually_exclusive_group()
+    intent.add_argument("--upgrade", action="store_true", help="require an eligible existing installation")
+    intent.add_argument("--fresh", action="store_true", help="require a clean host; never upgrade")
+    parser.add_argument("--upgrade-review-sha256", help="exact reviewed upgrade digest for --apply or --upgrade-resume")
     parser.add_argument("--project", help="pre-provisioned restricted native Incus Project")
     parser.add_argument("--pool", help=argparse.SUPPRESS)
     parser.add_argument("--network", help=argparse.SUPPRESS)
@@ -531,30 +740,67 @@ def main():
     parser.add_argument("--incus-socket", default="/var/lib/incus/unix.socket.user")
     parser.add_argument("--confirm-host-sha256", help="exact SHA256 of /etc/machine-id printed by --plan")
     args = parser.parse_args()
+    if args.guided_fresh_plan:
+        raise InstallError("scoped fresh only: legacy installation and upgrade unsupported")
+    if os.geteuid() != 0:
+        raise InstallError("local root required for native review")
     if os.path.lexists("/var/lib/boxweave-offline-retirement-v1.json"):
         raise InstallError("OFFLINE_RETIREMENT_IN_PROGRESS: preserve original local retirement receipt")
-    refuse_scoped_existing()
-    if args.guided_fresh_plan or args.upgrade:
-        raise InstallError("scoped fresh only: legacy installation and upgrade unsupported")
-    if args.scoped_fresh_review_sha256 and not args.apply:
-        raise InstallError("scoped review digest requires explicit --apply")
-    if args.apply and not SHA_RE.fullmatch(args.scoped_fresh_review_sha256 or ""):
-        raise InstallError("scoped --apply requires exact --scoped-fresh-review-sha256")
     if any((args.pool, args.network, args.acl)):
-        raise InstallError("scoped fresh native scope is derived, never caller-selected")
-    guided = args.interactive or (not args.plan and not args.apply and
-                                 os.geteuid() == 0 and sys.stdout.isatty())
-    if (guided or args.plan) and args.confirm_host_sha256:
-        raise InstallError("interactive or plan-only mode does not accept supplied approval")
-    if args.public_origin and not guided:
-        raise InstallError("OAuth options require interactive fresh install")
-
+        raise InstallError("scoped native scope is derived, never caller-selected")
     if platform.system() != "Linux":
         raise InstallError("Linux required")
     arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine())
     if not arch:
         raise InstallError("only Linux amd64/arm64 supported")
+    if args.service_user != "boxweave" or args.incus_socket != RESTRICTED_SOCKET:
+        raise InstallError("exact dedicated restricted identity and socket required")
+    guided = args.interactive or (not any((args.plan, args.apply, args.upgrade_status, args.upgrade_resume))
+                                 and sys.stdout.isatty())
+    if (args.apply or args.upgrade_resume) and not args.project:
+        raise InstallError("explicit apply/resume requires --project")
+    if args.confirm_host_sha256 and not (args.apply or args.upgrade_resume):
+        raise InstallError("plan or interactive mode does not accept supplied approval")
+    if args.upgrade_review_sha256 and not (args.apply or args.upgrade_resume):
+        raise InstallError("upgrade review digest requires explicit --apply or --upgrade-resume")
+    if args.scoped_fresh_review_sha256 and not args.apply:
+        raise InstallError("scoped review digest requires explicit --apply")
+    try:
+        uid = pwd.getpwnam(args.service_user).pw_uid
+    except KeyError as exc:
+        raise InstallError("INSTALL_MISSING_SERVICE_IDENTITY: prepare the dedicated restricted Incus user "
+                           "using the installation guide; no installation changes") from exc
+    args.project = args.project or ("user-" + str(uid))
+    if uid == 0 or args.project != "user-" + str(uid):
+        raise InstallError("exact dedicated restricted identity/Project required")
     host_digest = current_host_digest()
+    previous = Path("/var/lib/boxweave-uninstall-v1-audit.json")
+    if path_present(previous):
+        audit, _ = private_json(previous, 0)
+        if audit.get("status") != "COMPLETE":
+            raise InstallError("UNINSTALL_AUDIT_STARTED_OR_UNVERIFIED: preserve original audit; inspect matching uninstall --resume-plan")
+    if args.upgrade_status or args.upgrade_resume:
+        if any((args.version, args.local_binary, args.sha256, args.fresh, args.upgrade,
+                args.scoped_peer_fresh, args.scoped_fresh_review_sha256, args.public_origin)):
+            raise InstallError("original upgrade status/resume does not select a new candidate or fresh options")
+        if args.upgrade_resume and (not SHA_RE.fullmatch(args.upgrade_review_sha256 or "")
+                                    or args.confirm_host_sha256 != host_digest):
+            raise InstallError("upgrade resume requires exact host and original review digests")
+        return original_upgrade(args, host_digest)
+    operation = installation_mode(args)
+    if operation == "upgrade":
+        if args.public_origin or args.scoped_peer_fresh or args.scoped_fresh_review_sha256:
+            raise InstallError("fresh/OAuth options are not supported during upgrade")
+        if args.apply and (not SHA_RE.fullmatch(args.upgrade_review_sha256 or "")
+                           or args.confirm_host_sha256 != host_digest):
+            raise InstallError("upgrade apply requires exact host and upgrade review digests")
+        manifest = compatible_manifest(args, uid)
+    else:
+        if args.apply and not SHA_RE.fullmatch(args.scoped_fresh_review_sha256 or ""):
+            raise InstallError("scoped --apply requires exact --scoped-fresh-review-sha256")
+        if args.public_origin and not guided:
+            raise InstallError("OAuth options require interactive fresh install")
+
     if args.version and args.local_binary:
         raise InstallError("--version and --local-binary are mutually exclusive")
     if args.local_binary:
@@ -586,33 +832,17 @@ def main():
         checked_tag(tag)
         binary, version, source, sha = select_release(tag, arch)
 
-    if not args.service_user or not PROJECT_RE.fullmatch(args.service_user):
-        raise InstallError("invalid service identity")
-    if os.geteuid() != 0:
-        raise InstallError("scoped native review requires local root")
-    if args.incus_socket != RESTRICTED_SOCKET:
-        raise InstallError("fresh review requires the canonical restricted socket")
-    if args.apply and args.project is None:
-        raise InstallError("scoped --apply requires explicit --project")
-    try:
-        uid = pwd.getpwnam(args.service_user).pw_uid
-    except KeyError as exc:
-        raise InstallError("INSTALL_MISSING_SERVICE_IDENTITY: prepare the dedicated restricted Incus user "
-                           "using the installation guide; no installation changes") from exc
-    args.project = args.project or ("user-" + str(uid))
-    if uid == 0 or args.service_user != "boxweave" or args.project != "user-" + str(uid):
-        raise InstallError("fresh install requires exact dedicated restricted identity/Project")
-    if args.project is not None and not PROJECT_RE.fullmatch(args.project):
-        raise InstallError("invalid project name")
+    if operation == "upgrade":
+        return run_upgrade(args, binary, version, source, sha, manifest, host_digest, guided)
+
     sock = Path(args.incus_socket)
     if not sock.is_absolute() or ".." in sock.parts or not str(sock).startswith("/var/lib/incus/"):
         raise InstallError("restricted Incus socket must be an approved absolute path")
-    previous = Path("/var/lib/boxweave-uninstall-v1-audit.json")
-    if os.path.lexists(previous):
-        audit, _ = private_json(previous, 0)
-        if audit.get("status") != "COMPLETE":
-            raise InstallError("UNINSTALL_AUDIT_STARTED_OR_UNVERIFIED: preserve original audit; inspect matching uninstall --resume-plan, not a fresh install")
-    if os.path.lexists(STATE_DIR / "install-manifest.json"):
+    # Recheck after candidate acquisition; never adopt a concurrent install.
+    refuse_scoped_existing()
+    if path_present(FORWARD_RECEIPT) or path_present(FORWARD_STAGED):
+        raise InstallError("original upgrade evidence exists; refuse fresh installation")
+    if path_present(STATE_DIR / "install-manifest.json"):
         raise InstallError("existing installation; scoped fresh only, no adoption")
 
     print("BoxWeave v1 external distribution plan")
