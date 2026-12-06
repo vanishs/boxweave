@@ -42,7 +42,10 @@ and origin/v1. A missing optional dependency is not a global blocker.
 Use `checkpoint capture` and `checkpoint check` with the
 [template and example](templates/CHECKPOINT.md); persist the local checkpoint
 through an authorized remote branch or PR. The commands do not claim native
-readiness, automatically resume work, or replace existing gates.
+readiness, automatically resume work, or replace existing gates. For an explicit
+checkpoint review, use `checkpoint check FILE --expect-work-ref ACTIVE_REF
+--expect-repository OWNER/REPO` with identities obtained from the current task,
+not copied from the checkpoint. See [task continuation](../.agents/skills/task-resume/references/continuity.md).
 
 Run focused tests with `python3 dev/harness/check_runner.py 'test_bwdev*.py'` (or make test-bwdev).
 Run the applicable checks at the relevant integration/acceptance boundary; ordinary local iterations can use focused tests.
@@ -81,7 +84,7 @@ For multi-slice phases, reuse the projection returned by task transitions
 or run `task next` when a useful status projection is needed. The additive `continuation` projection lists WORKING
 and ready PENDING actions, blockers and waiting dependencies:
 CONTINUE, REVIEW_BLOCKERS, or REVIEW_EXIT. A successful read is not
-permission to stop. See [phase-wide continuation](skills/task-resume/SKILL.md#phase-wide-continuation-candidate).
+permission to stop. See [phase-wide continuation](../.agents/skills/task-resume/references/continuity.md#continue-independent-work).
 
 Task states are PENDING, WORKING, BLOCKED and RECORDED. RECORDED only records a claimed result and reference, never product acceptance. Publish each revision exclusively; reconcile divergent copies through Git/PR. No distributed claims, automatic native replay, remote sync or proof of evidence authenticity.
 

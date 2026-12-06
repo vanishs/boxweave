@@ -5,13 +5,11 @@ description: Continue or resume interrupted BoxWeave development, recover a hand
 
 # Task resume
 
-Recover the actual requested phase, PR/head, dirty or retained work, and original CI/Operation identities from existing evidence. Use the [operation contract](../../../docs/design/OPERATIONS.md) and [development workflow](../../../docs/development/AGENT_WORKFLOW.md) when relevant.
+Recover the requested outcome and phase from the current owner request. Reuse the actual Git/PR and original native/CI receipts before creating new records. A historical task, stale plan or caller label is not authority.
 
-- Reconcile an uncertain original before dependent mutations; never replay it from a guessed result. Continue independent ready work.
-- Distinguish what is verified, pending, blocked or not started. Follow the current requested plan rather than historical queues.
-- Save material work with Git, a PR or a concise handoff including exact evidence and the next useful action.
-- Use existing checkpoints or the task DAG only if they resolve a real coordination problem. No additional record is required solely to use this skill.
+- Recheck exact repository, PR/head/base, workspace and retained dirty work. Inspect original Operation and CI run/job/attempt; use the [continuity reference](references/continuity.md) for reconnect, pending outputs, changed heads and concise handoff.
+- Resolve uncertain originals before dependent effects. Continue useful independent work when its resources are available; a refused admission is not a queued operation.
+- Save material work in Git, PR or a small handoff with verified results, unresolved originals and the next safe action. Pending, unreviewed or unavailable evidence is not PASS.
+- For an existing optional checkpoint or task history, use the independently expected work_ref and repository, check actual revision and reobserve evidence. No new history, scheduler or learning record is required for ordinary continuation.
 
-Keep product acceptance independent of local task state. Original task/checkpoint protocols remain explicitly available; their presence is not a requirement to run them.
-
-Read only when relevant: [continuity without a second controller](references/continuity.md).
+Keep local task claims separate from product acceptance. See [operation contract](../../../docs/design/OPERATIONS.md) and [development workflow](../../../docs/development/AGENT_WORKFLOW.md) as needed.

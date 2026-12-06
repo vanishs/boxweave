@@ -81,6 +81,8 @@ def register(parser):
     sub = parser.add_subparsers(dest="action", required=True)
     check = sub.add_parser("check", help="Validate and compare a saved checkpoint")
     check.add_argument("file")
+    check.add_argument("--expect-work-ref", help="Require the current requested task identity")
+    check.add_argument("--expect-repository", help="Require the current requested repository identity")
     capture = sub.add_parser("capture", help="Create a new checkpoint (never overwrite)")
     capture.add_argument("file")
     for key in ("--work-ref", "--attempt-ref", "--objective", "--stage",
@@ -121,6 +123,13 @@ def run(args, root):
         return {"status": "CAPTURED", "file": str(args.file),
                 "note": "Local file only. Save in authorized durable storage; no native/CI proof."}, 0
     data = read_checkpoint(args.file)
+    # Compare against independently supplied scope before displaying an old action.
+    expected_ref = getattr(args, "expect_work_ref", None)
+    expected_repo = getattr(args, "expect_repository", None)
+    if expected_ref is not None and data["work_ref"] != expected_ref:
+        raise HarnessError("Checkpoint work_ref differs from active scope")
+    if expected_repo is not None and data["source"]["repository"] != expected_repo:
+        raise HarnessError("Checkpoint repository differs from active scope")
     issues = []
     if live["commit"] != data["source"]["commit"]:
         issues.append("source SHA differs or unavailable")
