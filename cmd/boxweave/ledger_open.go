@@ -56,15 +56,20 @@ func missingLedgerError(err error) error {
 }
 
 func openCommandLedger(command, path, project, socket string) (*state.Store, error) {
-	installed := path == installedLedgerPath
+	return openCommandLedgerAt(command, path, path == installedLedgerPath, func() bool {
+		m, err := install.ReadManifest(install.Plan{User: "boxweave", StateDir: "/var/lib/boxweave", BinaryPath: "/usr/local/bin/boxweave", Project: project, Socket: socket})
+		return err == nil && m.PendingFreshActivation()
+	})
+}
+
+func openCommandLedgerAt(command, path string, installed bool, pendingFreshActivation func() bool) (*state.Store, error) {
 	staged := false
 	if installed && command == "status" {
 		// Status is the original root-approved Activate preflight. Preserve
-		// first-stage compatibility only when the exact manifest still
-		// requires activation and no prior ledger witness remains.
+		// first-stage compatibility only with the pending fresh manifest
+		// and no retained ledger witness.
 		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) && noPriorLedgerEvidence(path) {
-			m, err := install.ReadManifest(install.Plan{User: "boxweave", StateDir: "/var/lib/boxweave", BinaryPath: "/usr/local/bin/boxweave", Project: project, Socket: socket})
-			staged = err == nil && m.RestartRequired && m.ScopedPeerMode != ""
+			staged = pendingFreshActivation()
 		}
 	}
 	if commandAllowsFreshLedger(command, installed, staged) {

@@ -53,6 +53,14 @@ type Manifest struct {
 	RetirementNativeReviewSHA string `json:"retirement_native_review_sha256,omitempty"`
 }
 
+// PendingFreshActivation describes the first-stage compatibility exception,
+// not proof of historical absence or permission to restore a lost ledger.
+func (m Manifest) PendingFreshActivation() bool {
+	return m.ScopedPeerMode == nativePeerFreshMode && m.RestartRequired && !m.ServiceActive &&
+		m.RetirementUnitSHA256 == "" && m.RetirementBridge == "" &&
+		m.RetirementACL == "" && m.RetirementNativeReviewSHA == ""
+}
+
 const manifestSchema = 2
 
 var safeValue = regexp.MustCompile(`^[a-zA-Z0-9_./-]+$`)
