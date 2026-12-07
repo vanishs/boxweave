@@ -115,7 +115,9 @@ func run() error {
 	project := f.String("project", "", "installer-verified confined project; mandatory for native reads")
 	listener := f.String("listen", "127.0.0.1:18650", "loopback management HTTP listen address")
 	ttl := f.Duration("ttl", 30*24*time.Hour, "token validity")
-	tokenID := f.String("id", "", "exact local credential or OAuth grant ID")
+	tokenID := f.String("id", "", "exact local credential, OAuth grant or client ID")
+	credentialLimit := f.Int("limit", 0, "credential page size (1..100; default 100, legacy grant list without flags)")
+	credentialAfter := f.String("after", "", "continue credential inventory after exact next_after ID")
 	publicOrigin := f.String("public-origin", "", "exact operator-reviewed public HTTPS origin (without /mcp)")
 	generateOAuth := f.Bool("generate", false, "generate random OAuth approval password into a new protected file")
 	outputFile := f.String("output-file", "", "absolute path for new OAuth approval secret (0600, exclusive create)")
@@ -640,7 +642,23 @@ func run() error {
 				return err
 			}
 			return json.NewEncoder(os.Stdout).Encode(v)
+		case "oauth-list-clients":
+			limit := *credentialLimit
+			if limit == 0 { limit = 100 }
+			page, err := s.ListOAuthClientsPage(ctx, limit, *credentialAfter)
+			if err != nil { return err }
+			return json.NewEncoder(os.Stdout).Encode(page)
+		case "oauth-remove-unused-client":
+			if *tokenID == "" || !*approveLocal { return errors.New("exact client -id and -approve-local required") }
+			return s.RemoveUnusedOAuthClient(ctx, *tokenID)
 		case "oauth-list-grants":
+			if *credentialLimit != 0 || *credentialAfter != "" {
+				limit := *credentialLimit
+				if limit == 0 { limit = 100 }
+				page, err := s.ListOAuthGrantsPage(ctx, limit, *credentialAfter)
+				if err != nil { return err }
+				return json.NewEncoder(os.Stdout).Encode(page)
+			}
 			grants, err := s.ListOAuthGrants(ctx)
 			if err != nil {
 				return err
@@ -670,6 +688,13 @@ func run() error {
 			return err
 		}
 		return nil
+	case "token-list":
+		if os.Geteuid() == 0 { return errors.New("token inventory must use the dedicated local service identity") }
+		limit := *credentialLimit
+		if limit == 0 { limit = 100 }
+		page, err := s.ListBearerPage(ctx, limit, *credentialAfter)
+		if err != nil { return err }
+		return json.NewEncoder(os.Stdout).Encode(page)
 	case "token-create":
 		if os.Geteuid() == 0 {
 			return errors.New("token creation must use the dedicated local service identity")
