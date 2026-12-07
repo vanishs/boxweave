@@ -570,7 +570,7 @@ func run() error {
 		}
 		defer locked.Close()
 	}
-	s, err := state.Open(*db)
+	s, err := openCommandLedger(command, *db, *project, *socket)
 	if err != nil {
 		return err
 	}
