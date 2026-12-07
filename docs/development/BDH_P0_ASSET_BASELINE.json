@@ -1,0 +1,2388 @@
+{
+  "schema_version": 1,
+  "source_sha": "e17381e4b21fde0116210bcb7b6bd02aa575de82",
+  "scope": "P0 R2 path/hash census: initial selectors plus exact tracked local link targets from BDH source records, historical filename scan, and additional current CI plan caller. Review boundary is explicit; this is not a claim of exhaustive semantic/transitive relevance. P2 must extend the map when further evidence appears.",
+  "tree_truncated": false,
+  "assets": [
+    {
+      "path": ".github/workflows/copilot-triage-assess.yml",
+      "blob": "01f1efa2a764c1f4e3fdd0e1c73c204556c95604",
+      "bytes": 19824,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": ".github/workflows/copilot-triage.yml",
+      "blob": "af00adfe06320cdbf826264f6366e5ff0e18356a",
+      "bytes": 26144,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": ".github/workflows/quality-gate.yml",
+      "blob": "ebacbce33c7642ecd1ba364954efbcb7b1e07ba4",
+      "bytes": 7945,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": ".github/workflows/v1-forward-install-policy.yml",
+      "blob": "59c3bc311e69448b706005b4743a92c653894080",
+      "bytes": 3248,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": ".github/workflows/v1-n2-installed-lifecycle.yml",
+      "blob": "13246b1a5c974f6ee86416c9c5a8545e8d5bd8b4",
+      "bytes": 13183,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": ".github/workflows/v1-native-development.yml",
+      "blob": "b94ee2eadf4ea6cea79b1f7c7ec8b05f1076b144",
+      "bytes": 1642,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": ".github/workflows/v1-pr191-s25-scoped.yml",
+      "blob": "2aa8d701cb6f00dda2ad6c8832ec30146d42d1ff",
+      "bytes": 3083,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": ".github/workflows/v1-production-app-preflight.yml",
+      "blob": "d280a88cbefc6a054ac187c110282c5a38df389d",
+      "bytes": 3437,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": ".github/workflows/v1-release-orchestration.yml",
+      "blob": "d5f35c1f1102c1e8bd3f19f705736175f28a0114",
+      "bytes": 34745,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": ".github/workflows/v1-release-request.yml",
+      "blob": "55b82070979fb8425d7d7748d751054201949657",
+      "bytes": 1319,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": ".github/workflows/v1-release.yml",
+      "blob": "7f8664c69277526fff45f14aad6725537dd75def",
+      "bytes": 15618,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": ".github/workflows/v1-s1-a071-block-disk.yml",
+      "blob": "8140636b210c030d33ec57d615e9a48fc1e6706a",
+      "bytes": 649,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": ".github/workflows/v1-s1-check.yml",
+      "blob": "1fe3944741a8774941ce57c95316c94da3f9b077",
+      "bytes": 1441,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": ".github/workflows/v1-s2-native.yml",
+      "blob": "65a9ef06d73b094fd5f597e51bb2f6c1bb668dd6",
+      "bytes": 8091,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": ".github/workflows/v1-s25-bh018-native.yml",
+      "blob": "d4ef7991f11102acd421d27e09a2d59e8323458b",
+      "bytes": 6605,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": ".github/workflows/v1-s3-file-installed.yml",
+      "blob": "199daa982fcac5a8e99c28ccd101cc735bb0a001",
+      "bytes": 3720,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": ".github/workflows/v1-s3-file-native.yml",
+      "blob": "4fe16aaf4ab3fe0dd2c167a80f3a7997478bde3f",
+      "bytes": 6328,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": ".github/workflows/v1-s4-a-installed.yml",
+      "blob": "a21859016703aa0355370cd8fa7579f5ad35ef89",
+      "bytes": 7028,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": ".github/workflows/v1-s4-b1-native.yml",
+      "blob": "985d8fda52ef69137cad5acd3ed260a4c62feb05",
+      "bytes": 18034,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": ".github/workflows/v1-s4-b2-bridge-ownership-native.yml",
+      "blob": "ac8e85098043ddaca66a26efa78fffdacf8ae4a5",
+      "bytes": 6270,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": ".github/workflows/v1-s4-b2-controller-root-installed.yml",
+      "blob": "2d2cfc6b0ef8ecf9fba76a99a8bcf27d08fd0adb",
+      "bytes": 31712,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": ".github/workflows/v1-s4-b2-dedicated-native.yml",
+      "blob": "539385ea3b1cd574ed59de5069894a0d3d0fdd11",
+      "bytes": 11177,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": ".github/workflows/v1-s4-b2-quiescent-native.yml",
+      "blob": "f5b26a82f1472254c7b171bbfc797d63f85165df",
+      "bytes": 40693,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": ".github/workflows/v1-s4-b3-final-closure-native.yml",
+      "blob": "04cfda7483c5a616e985f96612b3fd1df75fcfd7",
+      "bytes": 46680,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": ".github/workflows/v1-s4-b3-final-gates-native.yml",
+      "blob": "7b3a03991fc8d17da1860415f06251beece3b954",
+      "bytes": 49145,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": ".github/workflows/v1-s4-b3-foreign-revoke-native.yml",
+      "blob": "5d7cd1c20a4e0c3c9d3cb4bbd80efe1d720104c9",
+      "bytes": 48900,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": ".github/workflows/v1-s4-b3-grant-native.yml",
+      "blob": "bd902fc611732a2a4d36bec4fe10344130ac100b",
+      "bytes": 47241,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": ".github/workflows/v1-s4-b3-stale-etag-native.yml",
+      "blob": "e49d43a89e35d495c7b59de18cf56370ae4ad61d",
+      "bytes": 40120,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": ".github/workflows/v1-s4-b4-forward-native.yml",
+      "blob": "cf4952ab38a8ff1048a32f180429a37241ba24d6",
+      "bytes": 16096,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": ".github/workflows/v1-s5a1-installed.yml",
+      "blob": "c4cae230fbf96887a3209ecbdec2f18c3f911427",
+      "bytes": 1965,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": ".github/workflows/v1-s5a2-installed.yml",
+      "blob": "25ebbe702b440ad12afd2e040a2d62f2a3867177",
+      "bytes": 1975,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": ".github/workflows/v1-s5b-peer-production.yml",
+      "blob": "b617a84c187458927b5ceffd12246aae98ac3131",
+      "bytes": 1699,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": ".github/workflows/v1-stable-release.yml",
+      "blob": "b142beb57152e853901a72d9e77b206442523d08",
+      "bytes": 4013,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": ".github/workflows/v1-unknown-create-repair.yml",
+      "blob": "5cbdf716ec3093bd87c892ef78d95558b6f40845",
+      "bytes": 1197,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "AGENTS.md",
+      "blob": "e524d518830382b7fb28ce00ea356b5538bd03dc",
+      "bytes": 2926,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/BOOTSTRAP.md",
+      "blob": "4b9f331d09e5805b9f601b971ee8988bdc7cfb1a",
+      "bytes": 459,
+      "group": "other-dev",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/bwdev",
+      "blob": "6e71fc15217891cefbef2b92241b4039e29cca2d",
+      "bytes": 191,
+      "group": "other-dev",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/context_domains.json",
+      "blob": "a7964c6760fed6840ec1947095cc0f05cc854272",
+      "bytes": 576,
+      "group": "other-dev",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/doc_audit.py",
+      "blob": "946e9a2126b787fcedbb673acf5aee8de27f27ec",
+      "bytes": 10933,
+      "group": "other-dev",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/evals/cases.json",
+      "blob": "05333441849246d821619b3d57d754c82b4ceeef",
+      "bytes": 15645,
+      "group": "other-dev",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/evals/README.md",
+      "blob": "a53d92fd9d4f4fda8f750d5c4e211659adb1b260",
+      "bytes": 2154,
+      "group": "other-dev",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/examples/BOOTSTRAP_WALKTHROUGH.md",
+      "blob": "583dfa657824d6b18f9e8243c5a11f8ed36698c0",
+      "bytes": 456,
+      "group": "other-dev",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/examples/REMOTE_ENTRY.md",
+      "blob": "c9cd6708bac1504c07441a8da27f8852e1bb2a9d",
+      "bytes": 486,
+      "group": "other-dev",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/examples/TASK_SPEC.json",
+      "blob": "93d39fcd9932f2449f7451293f6429a080523b3a",
+      "bytes": 260,
+      "group": "other-dev",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/examples/WORK_ENVELOPE.json",
+      "blob": "ab07772ab0f276263b8b4323e699b0ff5ff389c6",
+      "bytes": 647,
+      "group": "other-dev",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/go_failure_index.py",
+      "blob": "d80e44adb504a4e0dd831556bef0234fd5d6f260",
+      "bytes": 7272,
+      "group": "other-dev",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/harness/__init__.py",
+      "blob": "4bfeda09d22af1122d8a677ce8946e0fe3006433",
+      "bytes": 58,
+      "group": "harness",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/harness/check_runner.py",
+      "blob": "032a50956ec3b8b8ea55e9721d602262227489d8",
+      "bytes": 639,
+      "group": "harness",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/harness/checkpoint.py",
+      "blob": "02dd5e2c55f96c72aa03fa1d700eba3189fdb698",
+      "bytes": 6920,
+      "group": "harness",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/harness/ci.py",
+      "blob": "032a37e4a0373ec263037695152714c959d1e03f",
+      "bytes": 8121,
+      "group": "harness",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/harness/cli.py",
+      "blob": "94debfe461a0f1f0d4a823e7e4cf45221226a62f",
+      "bytes": 1917,
+      "group": "harness",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/harness/common.py",
+      "blob": "47079de74f5ed6379c91622f475f92b41b813635",
+      "bytes": 2755,
+      "group": "harness",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/harness/context.py",
+      "blob": "967b595f63e4a96ef77e4483f6c02f13939335f2",
+      "bytes": 5583,
+      "group": "harness",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/harness/environment.py",
+      "blob": "fb90b813e24615e2d5c60acb10f2e3967e0a5266",
+      "bytes": 2087,
+      "group": "harness",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/harness/episodes.py",
+      "blob": "d1721f62728ed55543e0b46bbdb4f58321df7943",
+      "bytes": 26125,
+      "group": "harness",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/harness/evaluation.py",
+      "blob": "b831c93e9ef5dd655a07b413dfff19ef340fd72c",
+      "bytes": 4116,
+      "group": "harness",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/harness/evolution.py",
+      "blob": "b44e009e6c84b0865a96d47226f3c7cfa6b22325",
+      "bytes": 22542,
+      "group": "harness",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/harness/feedback.py",
+      "blob": "9e83022a4eb35d856a2b0652ecd1b594d4367089",
+      "bytes": 20169,
+      "group": "harness",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/harness/learning.py",
+      "blob": "ebbf0c17cd2ae101b640795d5346dba982d48f1a",
+      "bytes": 30263,
+      "group": "harness",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/harness/profiles.py",
+      "blob": "3277834ee8cbdd237c8bdbdda95701eaf165957a",
+      "bytes": 1457,
+      "group": "harness",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/harness/records.py",
+      "blob": "d4aff064852c0005ec2258c346b8d372a6f8fc6a",
+      "bytes": 2879,
+      "group": "harness",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/harness/tasks.py",
+      "blob": "e5f83ebde5da3cc914dfdf0fb00e885c76b806ff",
+      "bytes": 9699,
+      "group": "harness",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/harness/verification.py",
+      "blob": "854e9450ebbbce2a4b9f582f482bfe4d370ba92a",
+      "bytes": 8604,
+      "group": "harness",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/harness/work.py",
+      "blob": "5f35d8f2232efd7a5eb431e56b9714c389ead007",
+      "bytes": 22182,
+      "group": "harness",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/harness/workflow.py",
+      "blob": "503548a85d4b7d19a0ef12deab019440dded4450",
+      "bytes": 15018,
+      "group": "harness",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/INDEX.md",
+      "blob": "9e9153460131afd7de9f38e8bbaa1ee785f128b7",
+      "bytes": 9056,
+      "group": "other-dev",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/LEARNING_INBOX.md",
+      "blob": "e25269da2914aac40b17ff5b7c181cb561567550",
+      "bytes": 28300,
+      "group": "other-dev",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L012/00000001.json",
+      "blob": "74ee5de104827a1ccf1b42e9a90059f04e9f20be",
+      "bytes": 837,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L012/00000002.json",
+      "blob": "2153df9785c6526a4b5cae4fcbe088decf9cf16c",
+      "bytes": 1468,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L012/00000003.json",
+      "blob": "64ad66ed9eb201278f91facd27f873b0243b3740",
+      "bytes": 2086,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L012/00000004.json",
+      "blob": "ba2c24fc62d8465bed4d28b58ff4b805abdabcda",
+      "bytes": 2573,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L012/00000005.json",
+      "blob": "8d3a5931417d2c9ce0fe3dd0ecaf6538394185ef",
+      "bytes": 2522,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L013/00000001.json",
+      "blob": "3109963d29067aa87e29828770f41664bb19c57c",
+      "bytes": 878,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L013/00000002.json",
+      "blob": "cc712bc832c86d79345386a4bca1307df1c2fd53",
+      "bytes": 1376,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000001.json",
+      "blob": "814def9b3a9c3738e8b0f8df84542e005140e2a9",
+      "bytes": 1066,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000002.json",
+      "blob": "99a6261508176e810e59c674ad2e50f2bf7ce57f",
+      "bytes": 1305,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000003.json",
+      "blob": "bd99b4e133a2d1bb861e0306449e5b63a4e26602",
+      "bytes": 1681,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000004.json",
+      "blob": "6f0bd93ad928d430f597e79beffaf298027e0632",
+      "bytes": 1792,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000005.json",
+      "blob": "e7b504aac8521c8d3b7b26533b5af5d7b2fb9d8b",
+      "bytes": 2440,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000006.json",
+      "blob": "73a0873947cef15771f4f76b9ea7eed84c813dd1",
+      "bytes": 2922,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000007.json",
+      "blob": "340667e3c855d4c12577a6fccea4d88cdbaf21c5",
+      "bytes": 3530,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000008.json",
+      "blob": "d17b4390efc706337d72e88596ef0c95b5838f6e",
+      "bytes": 4310,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000009.json",
+      "blob": "a789d6b31e9d860413367f8b5cb397e47167558a",
+      "bytes": 5085,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000010.json",
+      "blob": "0fdd74cece52b42e42f1afdf27622b610bd9541a",
+      "bytes": 5490,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000011.json",
+      "blob": "296dfa21cc9a1ccd62d702e1a2c2d148942ef41d",
+      "bytes": 5913,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000012.json",
+      "blob": "6ae959e74912cef603258c5f488600eabe93e714",
+      "bytes": 6608,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000013.json",
+      "blob": "8c7e9fce948509abe7f8af1773a5e4cb4c411b00",
+      "bytes": 7839,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000014.json",
+      "blob": "4a16254133d879814d5175e7674a506280c30493",
+      "bytes": 9244,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000015.json",
+      "blob": "71752e10b1edef0cb4cccb6b3c9f08085046758e",
+      "bytes": 12823,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000016.json",
+      "blob": "00bc023562ce3a01ca6500d9c23819447860f3eb",
+      "bytes": 13992,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000017.json",
+      "blob": "6131853ba0ab44cba477db8cf08af8c1859be523",
+      "bytes": 14726,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000018.json",
+      "blob": "c4b14da21be23c17837159632467dc0913382667",
+      "bytes": 14932,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000019.json",
+      "blob": "eafab0850d1fb20a55c30afa262866edd7227d99",
+      "bytes": 16376,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000020.json",
+      "blob": "29ecdade583204624c9297de62c883fe40e52ba7",
+      "bytes": 17277,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000021.json",
+      "blob": "5a0b4c4c1abf7c061b5338af934c9262a869151e",
+      "bytes": 17233,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000022.json",
+      "blob": "e592cbdfcce9e0b84c8d74eadebdf12c4d509324",
+      "bytes": 18546,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000023.json",
+      "blob": "d4b9f14efa1977470580d45cc887281170f720d3",
+      "bytes": 19292,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000024.json",
+      "blob": "29098c1c95a6a3adcfd046498a4f9608ef3d9ed9",
+      "bytes": 20108,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000025.json",
+      "blob": "01be98c8602aa121d5efaba2438370ac8ef41b14",
+      "bytes": 21158,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000026.json",
+      "blob": "15fd8767c970b8d9ab0936368403a495b42101f6",
+      "bytes": 22323,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000027.json",
+      "blob": "832083324786fd59e0984ca81bb7c438fdae66d7",
+      "bytes": 23022,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000028.json",
+      "blob": "8a9a0e53fb69dfcea61aea916d45ed3763606f1a",
+      "bytes": 27341,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000029.json",
+      "blob": "0c286067f9ce7197d34b161940e2a66e9a6d9b4f",
+      "bytes": 27523,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000030.json",
+      "blob": "709d9911c7ec3954718eeec6a84d9b905dd5eb02",
+      "bytes": 28709,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000031.json",
+      "blob": "71ca82663c27bf49164245a110f5b7ba701ce306",
+      "bytes": 29689,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000032.json",
+      "blob": "4b82ef56f8c91b936a8d0290b35573f8f3d56294",
+      "bytes": 29707,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000033.json",
+      "blob": "dcfb30b394d722ec322029707a8907f089deea76",
+      "bytes": 30920,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000034.json",
+      "blob": "348643dc98eea8e6f4206643d4a159ebfed4874a",
+      "bytes": 32167,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000035.json",
+      "blob": "67a34ffcd77f18c41b7bb44a534944bcd0b0bac2",
+      "bytes": 33144,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000036.json",
+      "blob": "86919ccb007cc0cefeb121dc21388277092ccc7a",
+      "bytes": 34108,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000037.json",
+      "blob": "4f2e767aec2defce42354aa52118ca696f74a600",
+      "bytes": 35155,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000038.json",
+      "blob": "cb1edcc2131cdd8f0128d1f231f0701379cc3499",
+      "bytes": 35925,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000039.json",
+      "blob": "bce5fe1214781985d39d5e5281511efda49dfe04",
+      "bytes": 36927,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000040.json",
+      "blob": "db0e3081ffb3467b884dd22a30560e3e35965579",
+      "bytes": 37240,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000041.json",
+      "blob": "5a745973f861cb52627b0bbbe6f6c77c1e387b20",
+      "bytes": 37916,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000042.json",
+      "blob": "8a2e6d5882bb5ec39cd7ba39dd7eece3551d11e1",
+      "bytes": 38875,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000043.json",
+      "blob": "c2fed45e67e4cc68d7ba619ecb1ee77e9ec9f755",
+      "bytes": 39749,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000044.json",
+      "blob": "86368a467388637d4996a3d3daf71c75246f8a04",
+      "bytes": 40672,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000045.json",
+      "blob": "625e1da27f9d7713690eb09b7d8bcf502f43f64a",
+      "bytes": 41483,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000046.json",
+      "blob": "16c664a66c0299976b81726fcec0456bebb61325",
+      "bytes": 42025,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000047.json",
+      "blob": "0ee2663f167d96375effe0100e30e9fc863b4921",
+      "bytes": 42656,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L014/00000048.json",
+      "blob": "7766d986d3595aed4d1edaca0fb40c4615b5f409",
+      "bytes": 43296,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L015/00000001.json",
+      "blob": "99783e25f2af06e5d1b8ff1e7415ba3728a2c2ac",
+      "bytes": 1018,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/learning/BDH-L015/00000002.json",
+      "blob": "9a55388a1bec3f8890d5e2f863db6100ab8e6b8e",
+      "bytes": 1550,
+      "group": "learning-record",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/profiles.json",
+      "blob": "994b93a4b2daa3d487905ba2f5fbd253421d4611",
+      "bytes": 635,
+      "group": "other-dev",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/README.md",
+      "blob": "637754547ec6a9b8fbaa4fc4c12d88b1fb2f8674",
+      "bytes": 17727,
+      "group": "other-dev",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/skills/box-development/SKILL.md",
+      "blob": "6354b67932bfd13754abbd4e142fc2eac58a29d3",
+      "bytes": 1813,
+      "group": "skill",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/skills/continuous-learning/SKILL.md",
+      "blob": "c20f7f4067aab2e21d26779c59e3acad9092a5c0",
+      "bytes": 521,
+      "group": "skill",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/skills/harness-improver/SKILL.md",
+      "blob": "88c7b176941960ad6b22c4521ea577597f9b78a2",
+      "bytes": 536,
+      "group": "skill",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/skills/task-resume/SKILL.md",
+      "blob": "c370ab83b3e767be105649330b585b1090868221",
+      "bytes": 770,
+      "group": "skill",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/skills/verification/SKILL.md",
+      "blob": "33935fce6a26b3ef16396013a6ae65b6691db209",
+      "bytes": 2364,
+      "group": "skill",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/staged_batch.py",
+      "blob": "daf12ce5ce04cdb4e02f295b312ada5f17ef72b5",
+      "bytes": 16702,
+      "group": "other-dev",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/templates/CHECKPOINT.md",
+      "blob": "8608e0b6eb6dd2b99184517c62df931f843aad01",
+      "bytes": 2683,
+      "group": "other-dev",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/templates/TASK.md",
+      "blob": "3a3e4dc056d42214a3473994feca04782a984314",
+      "bytes": 659,
+      "group": "other-dev",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "dev/transfer_plan.py",
+      "blob": "6073b38c5f17c5a6c99f195283c5cb50903a8b7f",
+      "bytes": 35359,
+      "group": "other-dev",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/decisions/P0_OPERATIONAL_POLICIES.md",
+      "blob": "9668aaeb3ce05a065369771c6dfefe6f99cc26e6",
+      "bytes": 5538,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/decisions/PRODUCT_BOUNDARY.md",
+      "blob": "fdca35fa5175928a71ddbd601c97423fe5cb3a76",
+      "bytes": 2380,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/design/AGENT_OPERATION_CONTINUITY.md",
+      "blob": "f786887d1fb49718abf8069ae27f5d4dd4f56cd6",
+      "bytes": 11494,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/design/MCP_TOOL_CONTRACTS.md",
+      "blob": "e7ab1d9c321cfd0b9f0240b6f84895acb0cdcd78",
+      "bytes": 64088,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/design/MCP_TOOLS.md",
+      "blob": "63d5a82a0ac30376ceb2b266109fad53b618431e",
+      "bytes": 27340,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/design/NESTING.md",
+      "blob": "344626b7b1bd834c8a542ddc78514a845cedadad",
+      "bytes": 5231,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/design/NETWORK.md",
+      "blob": "c6ca5cf08debd9b13b3d74d1580fd489944225b9",
+      "bytes": 4898,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/design/OPERATIONS.md",
+      "blob": "3f36af5af98966bbc2da071c42881bed5b77970b",
+      "bytes": 25506,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/AGENT_WORKFLOW.md",
+      "blob": "84361ec219d1b8de3398b673036bc0dc2f87d8ae",
+      "bytes": 1900,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V06_INDEPENDENT_TRANSFER_FEEDBACK.json",
+      "blob": "fe9dca94c531594d5d1b25bb5a3288678767250c",
+      "bytes": 3636,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-343f1501118ad8d8c3dfe6615c718dc0/00000001.json",
+      "blob": "74c5cf18dd99a1cd740ec855765b89c80b683765",
+      "bytes": 5485,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-343f1501118ad8d8c3dfe6615c718dc0/00000002.json",
+      "blob": "c4904be7f9abffa88c8cd0284f942f7f2471c4a5",
+      "bytes": 6999,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-343f1501118ad8d8c3dfe6615c718dc0/00000003.json",
+      "blob": "7a91d4fd54aec95413c8c3605685539067156d3d",
+      "bytes": 8533,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-343f1501118ad8d8c3dfe6615c718dc0/00000004.json",
+      "blob": "12e2b4c29a6d6858e400318d37bc89cc2f54136a",
+      "bytes": 9976,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-343f1501118ad8d8c3dfe6615c718dc0/00000005.json",
+      "blob": "a7c4ba70dadbdea8a0f54d65a6b051a498e66086",
+      "bytes": 11346,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-343f1501118ad8d8c3dfe6615c718dc0/00000006.json",
+      "blob": "27bba31aaebcf3a06b7a18b9468d803528cd62ca",
+      "bytes": 12914,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-343f1501118ad8d8c3dfe6615c718dc0/00000007.json",
+      "blob": "24959ac00c0efe1b2854777faa02a414f10051df",
+      "bytes": 12327,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-343f1501118ad8d8c3dfe6615c718dc0/00000008.json",
+      "blob": "0b9bccb5c8abd792e3e024a02f0df313f6750a09",
+      "bytes": 13801,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-343f1501118ad8d8c3dfe6615c718dc0/00000009.json",
+      "blob": "d9043f0dc0224183a73002d46f6d3b1c88bd87b1",
+      "bytes": 15335,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-343f1501118ad8d8c3dfe6615c718dc0/00000010.json",
+      "blob": "5e03f0f049c85c5923b081f75eb7023c8343518d",
+      "bytes": 16749,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-343f1501118ad8d8c3dfe6615c718dc0/00000011.json",
+      "blob": "4385af075e9dd0f2def8d970e005c98b579a9da9",
+      "bytes": 18053,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-343f1501118ad8d8c3dfe6615c718dc0/00000012.json",
+      "blob": "897f806fd87519b87e7ffffc26e1101c98ffb999",
+      "bytes": 19602,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-343f1501118ad8d8c3dfe6615c718dc0/00000013.json",
+      "blob": "4abc35d1de1d901d4ed1362448c93d71f5e6dd68",
+      "bytes": 20848,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-343f1501118ad8d8c3dfe6615c718dc0/00000014.json",
+      "blob": "30de6cc69597196c85d3283bde0484c18998e47b",
+      "bytes": 22423,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-343f1501118ad8d8c3dfe6615c718dc0/00000015.json",
+      "blob": "dc03871144b4de04f73e1d697b6ee8ad7e2d9edb",
+      "bytes": 24138,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-343f1501118ad8d8c3dfe6615c718dc0/00000016.json",
+      "blob": "e929757c16cf014986a483cf82ed4e31b0019aa1",
+      "bytes": 25696,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-343f1501118ad8d8c3dfe6615c718dc0/00000017.json",
+      "blob": "0c6cdcc10e64c9e36ca00f91102386ddcc3e301c",
+      "bytes": 26908,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-95bcd576f35ed13260a24bbdee9cdd33/00000001.json",
+      "blob": "863319e94bb4007ccce769296d4e340810a38ee0",
+      "bytes": 6333,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-95bcd576f35ed13260a24bbdee9cdd33/00000002.json",
+      "blob": "aee256cda7a537e199bd1977fb759c39fe47eeee",
+      "bytes": 7776,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-95bcd576f35ed13260a24bbdee9cdd33/00000003.json",
+      "blob": "3e90fa90d71eb57d7d68d9f6dc8f898d7a426fdc",
+      "bytes": 9646,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-95bcd576f35ed13260a24bbdee9cdd33/00000004.json",
+      "blob": "fae225de904660f58bab3db1911ddb8245a3f673",
+      "bytes": 11151,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-95bcd576f35ed13260a24bbdee9cdd33/00000005.json",
+      "blob": "ed37594a4dabcd697aacdc4b13844e694932e649",
+      "bytes": 12935,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-95bcd576f35ed13260a24bbdee9cdd33/00000006.json",
+      "blob": "d8003b4f3e0fdfdf960b330ac2d1beed7af68c7e",
+      "bytes": 14461,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-95bcd576f35ed13260a24bbdee9cdd33/00000007.json",
+      "blob": "1d8072c509a52d4c150b8dc9e12e74d43da57ada",
+      "bytes": 13517,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-95bcd576f35ed13260a24bbdee9cdd33/00000008.json",
+      "blob": "1f0bf9c07d27e06aee4bea551140a887e206a5de",
+      "bytes": 14945,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-95bcd576f35ed13260a24bbdee9cdd33/00000009.json",
+      "blob": "15a9439e1c8238493d450db01a45a31d7fe0b2c8",
+      "bytes": 16818,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-95bcd576f35ed13260a24bbdee9cdd33/00000010.json",
+      "blob": "966ab73d8c07f31611aa230db552d7453f84d0fc",
+      "bytes": 18262,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-95bcd576f35ed13260a24bbdee9cdd33/00000011.json",
+      "blob": "b261a9ff246c3ae1a58d1ef4a93581e5cecee619",
+      "bytes": 19977,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-95bcd576f35ed13260a24bbdee9cdd33/00000012.json",
+      "blob": "feb15197492bbd8590135cb34fb1cf688592f4c3",
+      "bytes": 21584,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-95bcd576f35ed13260a24bbdee9cdd33/00000013.json",
+      "blob": "d79ccbe5f4475ad6d9e889d07af6db3a5ca23368",
+      "bytes": 22794,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-95bcd576f35ed13260a24bbdee9cdd33/00000014.json",
+      "blob": "947f79137bcf5e833f5e4db8562f89a19fe97d50",
+      "bytes": 24282,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-95bcd576f35ed13260a24bbdee9cdd33/00000015.json",
+      "blob": "7c3d42ebe53ca784c78aa7149ced1c29583bdc47",
+      "bytes": 26128,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-95bcd576f35ed13260a24bbdee9cdd33/00000016.json",
+      "blob": "bb35d30c5e8bda1b9e1907439976685984984e9b",
+      "bytes": 27559,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/BDH_V07_EPISODES/BDH-E-95bcd576f35ed13260a24bbdee9cdd33/00000017.json",
+      "blob": "275256c83f5043f426202d35404bb76824515a19",
+      "bytes": 28756,
+      "group": "bdh-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/CI_DEVELOPER_TOOLS.md",
+      "blob": "856d1af9c78a3b6e3bac29d2137db9362f1b3097",
+      "bytes": 20664,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/CI_RELEASE_EFFICIENCY_RELIABILITY_PLAN.md",
+      "blob": "34f203c409a3eb5df23640feac9d2a6af463b4ee",
+      "bytes": 165907,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/README.md",
+      "blob": "6b3c21634f2cf88c7600a20761233daa7adb2113",
+      "bytes": 7380,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/development/TASK_CHECKPOINT_CONTRACT.md",
+      "blob": "2d47b9eb964f9bedd9b49be882f6dfda3b1f1815",
+      "bytes": 7405,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/getting-started/CONNECT_MCP.md",
+      "blob": "4627cdf99748d33ab5d988a872956d4d0acdb1fb",
+      "bytes": 16596,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/getting-started/MANUAL_INSTALL.md",
+      "blob": "2497c1f31ca379d65a9297ac7e1d4582de29e213",
+      "bytes": 30777,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/getting-started/USE_BOXWEAVE.md",
+      "blob": "b1f394cc2bcc972bdc1cc91972066a2dbc22ca8d",
+      "bytes": 17219,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_AGENT_AGNOSTIC_EVOLUTION.md",
+      "blob": "8e3d053b320e899a327360bb90a370be3bbbb8f1",
+      "bytes": 13219,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_CI_OBSERVATION_CHECKPOINT.md",
+      "blob": "16d2983ebe71ea9bf6d7a7d72d4e8e80149ddacf",
+      "bytes": 1255,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_DEVELOPMENT_PLAN.md",
+      "blob": "52540f251bff484bcc1f1bd788589044307096b5",
+      "bytes": 42092,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_DUAL_LOOP_ACCEPTANCE.md",
+      "blob": "effaccec1fe401417b9af8edc3c2809199d57abd",
+      "bytes": 3756,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_DUAL_LOOP_DELIVERY_PLAN.md",
+      "blob": "d2fe422f6d9f1835066fa17e53e41d7d3f7ddca2",
+      "bytes": 18536,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_EARLY_CHECKPOINT.md",
+      "blob": "d3ec5e030b5a060d7763828ff8d670a1f6cf7fb5",
+      "bytes": 1558,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_FINISH_GATE_CHECKPOINT.md",
+      "blob": "40825c5e62cd07ae3089de14d90268300a6b780e",
+      "bytes": 1692,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_OPERATION_POLLING_CHECKPOINT.md",
+      "blob": "f48883e9721502b37bf610a570d1acc1f9e66b84",
+      "bytes": 2343,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_R0_REUSE_RESEARCH.md",
+      "blob": "81da422756351f0fbfcef14e5da98c4afc94307c",
+      "bytes": 15146,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_R1_BASELINE.md",
+      "blob": "8eb796ec5dd2c29d44174bfcf57a9ead3bc0b2ff",
+      "bytes": 61896,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_R5_WITNESS.md",
+      "blob": "1a86231ae85b49e25455e143bca0e0ff2c8c16a8",
+      "bytes": 10147,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_STAGED_BATCH_CHECKPOINT.md",
+      "blob": "5e3fb13d3a7f5ae860e3b3762cc247366fb0136a",
+      "bytes": 2516,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V06_CONTINUATION_FEEDBACK.json",
+      "blob": "41a91e6f560baad816d86764cd88a160c7a4d8d9",
+      "bytes": 2105,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V06_PR191_FEEDBACK.json",
+      "blob": "5bb361b5c796b59e9c1d06596a90bd8400a8446f",
+      "bytes": 1731,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V06_RELIABLE_EVOLVE_PLAN.md",
+      "blob": "58dba16456f17ff186388aedfc3366a4824e2c83",
+      "bytes": 16656,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V06_RESUME_WORK_HISTORY/00000001.json",
+      "blob": "238f4ca48a0dc240e3f53ba4ed835ffb88040f06",
+      "bytes": 862,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V06_RESUME_WORK_HISTORY/00000002.json",
+      "blob": "dc9a7b09c22a1ce82a997020ca5ca4b7840dc8c5",
+      "bytes": 3337,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_FIRST_EPISODE.md",
+      "blob": "49fc23366285c25630327ff6a2118922842b8be4",
+      "bytes": 2167,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_IMPROVEMENT_RESEARCH.md",
+      "blob": "2276adc73be63298c1e2a7ff2842321c22906b9a",
+      "bytes": 9932,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_PROACTIVE_IMPROVEMENT_PLAN.md",
+      "blob": "0eafc81143a56f87d38e894b53f3a4f43dc40b82",
+      "bytes": 20295,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_V0_BASELINE.md",
+      "blob": "6d6b530e9d1f665c6661f9307ae6e324a8beb89e",
+      "bytes": 6457,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_V0_WORK_HISTORY/00000001.json",
+      "blob": "cc009423053c910abf648fdd7bb62907a34c7786",
+      "bytes": 823,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_V0_WORK_HISTORY/00000002.json",
+      "blob": "ffdb0742897c080b077eab722bb4ea03bf05c3fe",
+      "bytes": 5298,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_V1A_PROGRESS.md",
+      "blob": "bf9e19858f4b65b0466558c65f0254019cbcb6bd",
+      "bytes": 4856,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_V1A_WORK_HISTORY/00000001.json",
+      "blob": "fe792487ef514acc871cfe814351e6e05d3f63ca",
+      "bytes": 792,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_V1A_WORK_HISTORY/00000002.json",
+      "blob": "8ad0ac132e74251e278b0f00f2db152760339e9a",
+      "bytes": 5479,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_V2_PROGRESS.md",
+      "blob": "abb94a9e9b97662e5bb13b76d08e8ea41e29f700",
+      "bytes": 5179,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_V2_WORK_HISTORY/00000001.json",
+      "blob": "eca03e7d813f9d4d220d7603da46be45c40a6922",
+      "bytes": 833,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_V2_WORK_HISTORY/00000002.json",
+      "blob": "0c001f76ca2bcd0ff04b2a94a933a5d964a17451",
+      "bytes": 4836,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_V2C_PROGRESS.md",
+      "blob": "bca018bf119f5228355f38adfa1c0d92e97f8483",
+      "bytes": 3138,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_V2C_WORK_HISTORY/00000001.json",
+      "blob": "6cff2a8ae26272f49572115088a14403bb7f494e",
+      "bytes": 772,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_V2C_WORK_HISTORY/00000002.json",
+      "blob": "47ccdbc4c055c12d512d97ba05aa5b516b8cbd91",
+      "bytes": 3465,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_V3_PROGRESS.md",
+      "blob": "eeb99b3f8ca5d511f614d6ff65702a00c3a16649",
+      "bytes": 6656,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_V3_WORK_HISTORY/00000001.json",
+      "blob": "7321becfbea5fad9a631691c00772e4b6002a862",
+      "bytes": 842,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_V3_WORK_HISTORY/00000002.json",
+      "blob": "0844fcfa298dc950119eaa654b98ae4d6acf79fd",
+      "bytes": 6188,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_V3C_REPAIR.md",
+      "blob": "ef3700e03b6465758fc65e4e9d6f2f2a27c0a5a6",
+      "bytes": 7388,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_V3C_REWORK_HISTORY/00000001.json",
+      "blob": "1785cb5fbd3a9b9c0a38dce8725a06ec6aec9c3b",
+      "bytes": 853,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_V3C_REWORK_HISTORY/00000002.json",
+      "blob": "69adeb2f3a54e5e933dcd7e63e41f7f1831fad28",
+      "bytes": 5085,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_V3C_REWORK_HISTORY/00000003.json",
+      "blob": "1e96c3756e1bf8238f96c5b313cda651de1dace4",
+      "bytes": 6441,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_V3D_V4_TRIAL.md",
+      "blob": "1a0cdd9da6882d63cd28b9aeb0dbb5a1127322d3",
+      "bytes": 11329,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_V3D_WORK_HISTORY/00000001.json",
+      "blob": "df4dc20040f454b61d8eed863ca7353854bfb998",
+      "bytes": 848,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_V3D_WORK_HISTORY/00000002.json",
+      "blob": "7c5d7abfcdc0689a2c774ab38d160fdc1267969e",
+      "bytes": 3223,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_V3D_WORK_HISTORY/00000003.json",
+      "blob": "c8dde2212c61a1e70844f2af9807730e1ed35a0c",
+      "bytes": 3466,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_V4C_IMPLEMENTATION.md",
+      "blob": "fcd816b4cc96b8a8df6fb2fe52f0aed1a735508e",
+      "bytes": 10603,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_V4C_REPAIR.md",
+      "blob": "3e2c711123d4fb123c8cc5c04cd35d36933a089b",
+      "bytes": 2841,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_V4C_START.md",
+      "blob": "1e54be8d927d67ba98396c3fc83f42e750726b3d",
+      "bytes": 11473,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_V4C_WORK_HISTORY/00000001.json",
+      "blob": "4980cda66babf3d897f66aaa4b2f6ebc0abab959",
+      "bytes": 860,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_V4C_WORK_HISTORY/00000002.json",
+      "blob": "1478989a351652d1ed07b9b453f5fbe2ff68fb01",
+      "bytes": 4411,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_V4D_TRIAL.md",
+      "blob": "b4ebe29099cacd422791a7b2408bcd2bc873d2da",
+      "bytes": 5210,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_V4E_ADAPTATION.md",
+      "blob": "8cde6565b41da5fb167c2e11278cc04c4f741448",
+      "bytes": 8792,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BDH_V07_V4E_REUSE_INVESTIGATION.md",
+      "blob": "040f3626be04bec89d57d894c6e9116e9e9c5294",
+      "bytes": 3266,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BOX_RECONCILIATION_20261127/bdh-d37-local-commit-deltas.json",
+      "blob": "5359fd23dcc2780a8bc506ede6563dafb32a3c1d",
+      "bytes": 28422,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BOX_RECONCILIATION_20261127/p1-r2-checkpoint-local-commit-deltas.json",
+      "blob": "d10d1397502fca9a60fb9d97e6b835f48ef86346",
+      "bytes": 150036,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BOX_RECONCILIATION_20261127/README.md",
+      "blob": "dbe0710fe2a7096f3037ea8141963b5664eaea83",
+      "bytes": 3661,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/BWDEV_DESIGN.md",
+      "blob": "bcf6050dc4e0ebd391f7a93f13cef04af240d9ac",
+      "bytes": 19841,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_ACCEPTANCE.md",
+      "blob": "4e8442f533c19f2b28c1b64c818a98af75561abb",
+      "bytes": 48543,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P0_CLOSE_WORK_HISTORY/00000001.json",
+      "blob": "9d311ef32e9f824d7e3215e59b5ae1b8983e3202",
+      "bytes": 908,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P0_CLOSE_WORK_HISTORY/00000002.json",
+      "blob": "2389d5f4202e336958b0eeda4428584951b3021c",
+      "bytes": 4946,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P0_GO_WITNESSES.md",
+      "blob": "03c146027cf06e3d4fcac8868e5310c8ab603a67",
+      "bytes": 64251,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P0_SCRIPT_WITNESSES.md",
+      "blob": "5d3c581ac03994d9545310c23492beac595c874a",
+      "bytes": 44674,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P0_WITNESSES.md",
+      "blob": "2f8ee96bc23d62bc9636f53184e00c372f2870dc",
+      "bytes": 63305,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P0F_REHEARSAL.md",
+      "blob": "f3ce87b08ea0b3a7db3a0075b37b05d3c1399e78",
+      "bytes": 11282,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D14_CHECKPOINT.md",
+      "blob": "9029c1d8fe1a39bfb6818a6e113f813ac4c87e4a",
+      "bytes": 2762,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D15_CHECKPOINT.md",
+      "blob": "7fcbd0daa521ec8ccddeee856477d701d765fff3",
+      "bytes": 2365,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D15B_CHECKPOINT.md",
+      "blob": "4e5bec8ab1b4b4f960cdec0a9e5394e27be08433",
+      "bytes": 2080,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D16_CHECKPOINT.md",
+      "blob": "0cfaf5dc03c340679e7cc3e0a3291c327f0f4bb4",
+      "bytes": 1771,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D17_CHECKPOINT.md",
+      "blob": "648d6ced6f3c9997fbb7f2c8e73893bfbdd0d873",
+      "bytes": 1971,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D18_CHECKPOINT.md",
+      "blob": "81929d4a36e759a69730de46a72f78b16ded0666",
+      "bytes": 2073,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D19_CHECKPOINT.md",
+      "blob": "6b47ea8c8abfaefd53a21a97e15eb9ce7e1ac54a",
+      "bytes": 1030,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D20_CHECKPOINT.md",
+      "blob": "6bb29ddaa5092fcf055580098eef6dec7aad559b",
+      "bytes": 1030,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D21_CHECKPOINT.md",
+      "blob": "b98285cef012a711bef3c10344fa69476b120332",
+      "bytes": 1209,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D22_CHECKPOINT.md",
+      "blob": "c8092b139e8b9f149cd4f5a66f5d19f3b86d16e8",
+      "bytes": 1597,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D23_CHECKPOINT.md",
+      "blob": "a02d7d4adc866db5bbdb5108fff6e6ef839abf71",
+      "bytes": 1329,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D24_CHECKPOINT.md",
+      "blob": "3200e0ed49e5c1fc731d77b8bb54f19f46afd432",
+      "bytes": 1353,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D25_D26_CHECKPOINT.md",
+      "blob": "41ee611226b4895626b954fb73c9dae92852f337",
+      "bytes": 1608,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D27_D28_CHECKPOINT.md",
+      "blob": "d542033241f1cd099f75dc1c57aaf818db0d1e71",
+      "bytes": 1860,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D29_CHECKPOINT.md",
+      "blob": "9082e8444057757c05ae8cd2d171cd8d70d9bedc",
+      "bytes": 2218,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D30_CHECKPOINT.md",
+      "blob": "481b499d5dfc84eb462c56660ee87e6fb7028047",
+      "bytes": 1361,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D31_CHECKPOINT.md",
+      "blob": "a4008aa95862786b52301eec6b3368168280d0fe",
+      "bytes": 1092,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D32_CHECKPOINT.md",
+      "blob": "9b30ed1bedd97a2ac222fb7686277ef17dea1dc0",
+      "bytes": 1460,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D33_CHECKPOINT.md",
+      "blob": "7841605c65867eefb736d08e5f1439f32ca66824",
+      "bytes": 880,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D34_CHECKPOINT.md",
+      "blob": "c58f50e14b99f1c7ec4960b19cea378969bf1fd5",
+      "bytes": 1493,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D35_CHECKPOINT.md",
+      "blob": "68959af17bf6e92c196e718bdd35e49cd1989cc7",
+      "bytes": 802,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1_06D36_CHECKPOINT.md",
+      "blob": "ddf52927f765a1587028babcc504ff97c3a4392f",
+      "bytes": 1220,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1A_WORK_HISTORY/00000001.json",
+      "blob": "85ad00f974b0b7929c2a98184e75e74b5702b3f5",
+      "bytes": 834,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1A_WORK_HISTORY/00000002.json",
+      "blob": "033e7a6141e3b5e69ab87e8e48fcc8ca2db04e30",
+      "bytes": 3342,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_06D12_CHECKPOINT.md",
+      "blob": "8f68f9305614a43c83c478d52f8dd46b0eb3d18e",
+      "bytes": 2051,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_ALTPOOL_CHECKPOINT.md",
+      "blob": "e39d845254ed22a2c2a8076d3bbd0873d150adef",
+      "bytes": 1351,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_GC_WORK_HISTORY/00000001.json",
+      "blob": "fc14d3ae76ccede805fc18ea2165f398e13f2250",
+      "bytes": 2094,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_GC_WORK_HISTORY/00000002.json",
+      "blob": "bb5142f75cadb7314c2bb4ebfaaa3f055063ea4f",
+      "bytes": 4885,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_GC_WORK_HISTORY/00000003.json",
+      "blob": "fca0a8e480355b9904de4b8d76e563326fd1db04",
+      "bytes": 8591,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_GC_WORK_HISTORY/00000004.json",
+      "blob": "7c16ea5fbd8f71445ebbd2c8256660c5a3f6cd60",
+      "bytes": 12295,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_LIFECYCLE_WORK_HISTORY/00000001.json",
+      "blob": "c24e89242534604a43af841fc24af4ff90422266",
+      "bytes": 839,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_LIFECYCLE_WORK_HISTORY/00000002.json",
+      "blob": "2cdb7796fdebf7a7586a5d0f6f5e7fa64c3a5466",
+      "bytes": 3821,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_LIFECYCLE_WORK_HISTORY/00000003.json",
+      "blob": "44d9b870246c6f0927b0c61811cf4faf2a5bb6cb",
+      "bytes": 4059,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_LIFECYCLE_WORK_HISTORY/00000004.json",
+      "blob": "0fbf4e8aeb70b2d8e30540291d595d5eaa7ed703",
+      "bytes": 7633,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_LIFECYCLE_WORK_HISTORY/00000005.json",
+      "blob": "890c2bf9216716c98e2d7a64c4029463c2e3b747",
+      "bytes": 8082,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_LIFECYCLE_WORK_HISTORY/00000006.json",
+      "blob": "7058b6bc8abf4a00d828a51e264a68952fefe13f",
+      "bytes": 12389,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_LIFECYCLE_WORK_HISTORY/00000007.json",
+      "blob": "ecb5d5b82d26db99cbfbdec4103b91c26c3b0235",
+      "bytes": 16609,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_LIFECYCLE_WORK_HISTORY/00000008.json",
+      "blob": "8f3ba3b9afd7b2abfa32d5cb2257296dad7d301f",
+      "bytes": 20950,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_LIFECYCLE_WORK_HISTORY/00000009.json",
+      "blob": "59e9e32d6518e994645fc23a0133531d59dc1126",
+      "bytes": 25336,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_SOURCE_WORK_HISTORY/00000001.json",
+      "blob": "a5e384bbc7bed900889cccc7b6106b19774ab03e",
+      "bytes": 843,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_SOURCE_WORK_HISTORY/00000002.json",
+      "blob": "8e08f65e29ae36e9e35b1dd9a7e8660ad0e26558",
+      "bytes": 3250,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_P1B_SOURCE_WORK_HISTORY/00000003.json",
+      "blob": "4a219fe4ed3b288bd7c451ffc9bb84b6459ec780",
+      "bytes": 4392,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_PLAN.md",
+      "blob": "1abfdc3419419d3049f3e5eff3a9a9a9c9dd69b0",
+      "bytes": 29851,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/CONSOLIDATION_PROGRESS.md",
+      "blob": "62250f02d699386d48e02c79cc0ada4480f9816c",
+      "bytes": 232274,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/DEVELOPMENT_HARNESS.md",
+      "blob": "05605cf91f72c8d726a2fe3b704432825fe70fe7",
+      "bytes": 18627,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/P3_CALLER_DISPOSITION.md",
+      "blob": "d262c1a87472d9e4f87f75700caad68afff645dc",
+      "bytes": 3689,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/P4_WORKFLOW_DISPOSITION.md",
+      "blob": "e2434f5a096e3cbbbc36ef54b2e74ab5aa675850",
+      "bytes": 5933,
+      "group": "historical-doc",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/PHASE_EXECUTION_PROTOCOL.md",
+      "blob": "163491cbff4e0e4ab1a93e7c6a4e9d7942ecbf2c",
+      "bytes": 584,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/PR188_H5_DELIVERY.md",
+      "blob": "e670b481e1b2a084fca71cf716ea0d63b086e381",
+      "bytes": 6515,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/RETIREMENT_INVENTORY.md",
+      "blob": "65e2bc825a4af91ea4b03eae31627cf805b09ecb",
+      "bytes": 33187,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/S3_FILE_TOOLS_PHASE1_CODE_CHECKPOINT_2026-11-15.md",
+      "blob": "3c4721d52b3bf558cbd568b1ffcd9044767d0c44",
+      "bytes": 5124,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/S5A_EXECUTION_CHECKPOINT_2026-11-20.md",
+      "blob": "df66d95424d41d0cc1e7b3c34d0b009e38c7e330",
+      "bytes": 11446,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/development/S5B_EXECUTION_CHECKPOINT_2026-11-20.md",
+      "blob": "b1df06a684b71986498d068bd33185614c2d54fe",
+      "bytes": 131019,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/verification/CONTINUITY_ACCEPTANCE.md",
+      "blob": "44cdf263f16478a676eb4ac2897a880186defbde",
+      "bytes": 15154,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/history/verification/S25_RC6_IMPLEMENTATION_CHECKPOINT_2026-11-15.md",
+      "blob": "d04db692f03ba5d73a5abdbe2dc06a827144c33e",
+      "bytes": 6411,
+      "group": "indirect-historical-evidence",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/INDEX.md",
+      "blob": "668fca650ed963bda7fc504c5fbe1de79a0ed0f4",
+      "bytes": 6817,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/process/DOCTOR_RECOVER.md",
+      "blob": "6ad46a063988e28a446ed68df9ee59abdc5e55ee",
+      "bytes": 27302,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/process/QUALITY_GATES.md",
+      "blob": "a947686b55e8ea99a0d9c972b26fa728dfcebb3b",
+      "bytes": 7208,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/process/RELEASE_OPERATIONS.md",
+      "blob": "0449088cda27afedf68cfd6124f1a6b2e55200bb",
+      "bytes": 31384,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/process/UNKNOWN_MANUAL_RECOVERY.md",
+      "blob": "eacbb79dee05bf09688b9212b3eaadc2386b2c31",
+      "bytes": 2699,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/process/VERSIONING.md",
+      "blob": "11ec8ccff10855adf6e6c3f15342fdfed22fb4cd",
+      "bytes": 10841,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/product/PRODUCT.md",
+      "blob": "4b0eb9aee9c13361cc10eff15c673e0164d2b989",
+      "bytes": 11364,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/STATUS.md",
+      "blob": "650c4f3893f65e76a2b88da7a4d4f552f739c935",
+      "bytes": 3172,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/verification/ACCEPTANCE.md",
+      "blob": "26e221e72841da97f70865d34756fe84dd9f2f9b",
+      "bytes": 5522,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/verification/MCP_AGENT_ACCEPTANCE.md",
+      "blob": "258028bdd5548d3d40c6dd192fc3a8103c94c669",
+      "bytes": 5115,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "docs/verification/MCP_PYTHON_ACCEPTANCE.md",
+      "blob": "35b7d6f3d13f61b0a3e74f77aff705cc29b30f39",
+      "bytes": 7259,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "internal/install/AGENTS.md",
+      "blob": "5a9461d4dfad56ccaf12ba4d35551b3bcd1bca68",
+      "bytes": 738,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "Makefile",
+      "blob": "2449a1110595ba5f673ddff4924d8acd91bbd86b",
+      "bytes": 3178,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "scripts/ci_change_scope.py",
+      "blob": "cde357e6bb4bebd2c1deac6b6e540ba651ddcff8",
+      "bytes": 2799,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "scripts/ci_native_build.py",
+      "blob": "b01691949f7704956fe4d166144452dd4458e423",
+      "bytes": 27770,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "scripts/ci_native_modes.json",
+      "blob": "0411edbfee46d38a33d7d3c98a690e989ff97c9b",
+      "bytes": 3657,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "scripts/ci_native_modes.py",
+      "blob": "7e48ed9088eb0bd2c1d43731217c6c2a0ecb003f",
+      "bytes": 5758,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "scripts/ci_native_perf.py",
+      "blob": "b68f70dcc68c6abcb13469235e0e21980c559d92",
+      "bytes": 12460,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "scripts/ci_read_metrics.py",
+      "blob": "fccdeeae18fd183431d57c768784b9fac50fbba1",
+      "bytes": 9136,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "scripts/ci_run_report.py",
+      "blob": "c8eb4563f9e2f9ceaaefc21f518fb31a4c328e9f",
+      "bytes": 43727,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "scripts/mcp_acceptance.py",
+      "blob": "4dfca35192846a17ba84ba9621f00def367b4a2a",
+      "bytes": 11203,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "scripts/mcp_testkit.py",
+      "blob": "0d0f7beee2069d9b276e2df97c1babdea8128f86",
+      "bytes": 28824,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "scripts/n2_installed_lifecycle.py",
+      "blob": "643193e3ad1ae92445d11536fa34021847446f2a",
+      "bytes": 6283,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "scripts/n2_installed_lifecycle.sh",
+      "blob": "2ba36da626da264023344598532c5e01e783bed1",
+      "bytes": 45490,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "scripts/test_bwdev_evolution.py",
+      "blob": "3e2be66de2bc68f7373c8d1a3e792e4128d37466",
+      "bytes": 46544,
+      "group": "regression",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "scripts/test_bwdev_feedback.py",
+      "blob": "0565fad1e0c7f28ad320a013aef01a91d9250791",
+      "bytes": 33293,
+      "group": "regression",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "scripts/test_bwdev_go_failure_index.py",
+      "blob": "423dad4c1f0e1b5b6603531fa62e298c1e1e03d3",
+      "bytes": 4951,
+      "group": "regression",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "scripts/test_bwdev_learning.py",
+      "blob": "83b03849e401684d678ff083dc6b12b2421d2dcb",
+      "bytes": 9948,
+      "group": "regression",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "scripts/test_bwdev_staged_batch.py",
+      "blob": "0bee4a125c2a3fccb1e5b63d09a6d6d161a4a2f3",
+      "bytes": 18531,
+      "group": "regression",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "scripts/test_bwdev_tasks.py",
+      "blob": "a789ed1a049f8648bf7d9ebc6a3fd91cdc45db44",
+      "bytes": 8250,
+      "group": "regression",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "scripts/test_bwdev_transfer_plan.py",
+      "blob": "bd2212252c51390726dd9093aa93fb30112309cb",
+      "bytes": 22815,
+      "group": "regression",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "scripts/test_bwdev_verification.py",
+      "blob": "193607a52fd9f4303ffc277d8ef835fefd8f9614",
+      "bytes": 5561,
+      "group": "regression",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "scripts/test_bwdev_work.py",
+      "blob": "a3082b44aefa23cb7a351454b1f594955be6c995",
+      "bytes": 11908,
+      "group": "regression",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "scripts/test_bwdev_workflow.py",
+      "blob": "086fb2cb3e459547e00b508b32f8dded579ab5f4",
+      "bytes": 21351,
+      "group": "regression",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "scripts/test_bwdev.py",
+      "blob": "9becbebae4e4d9be3fa3afbc5a22d197448fb0e0",
+      "bytes": 8919,
+      "group": "regression",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "scripts/test_doc_audit.py",
+      "blob": "540b87876c4eb9b115386caf9bb0be29b6c58ca9",
+      "bytes": 6330,
+      "group": "regression",
+      "disposition": "REVIEW_REQUIRED"
+    },
+    {
+      "path": "tests/mcp/README.md",
+      "blob": "6638cb8ca04a8f3dbfc5d6092ab99257fce6ded9",
+      "bytes": 17403,
+      "group": "integration-reference",
+      "disposition": "REVIEW_REQUIRED"
+    }
+  ]
+}

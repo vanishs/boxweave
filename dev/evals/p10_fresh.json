@@ -1,0 +1,89 @@
+[
+  [
+    "J01",
+    "pipeline job exits nonzero; inspect attempt",
+    [
+      "tool.ci-run-report",
+      "skill.verification"
+    ]
+  ],
+  [
+    "J02",
+    "构建流水线变红了",
+    [
+      "tool.ci-run-report",
+      "skill.verification"
+    ]
+  ],
+  [
+    "J03",
+    "将未提交的文件同步到 Box",
+    [
+      "skill.box-development",
+      "tool.native-transfer"
+    ]
+  ],
+  [
+    "J04",
+    "send binary to isolated box",
+    [
+      "skill.box-development",
+      "tool.native-transfer"
+    ]
+  ],
+  [
+    "J05",
+    "会话重连后未读完输出",
+    [
+      "knowledge.operations",
+      "skill.task-resume"
+    ]
+  ],
+  [
+    "J06",
+    "lost acknowledgement from a previous operation",
+    [
+      "knowledge.operations",
+      "skill.task-resume"
+    ]
+  ],
+  [
+    "J07",
+    "Go 编译工具链与项目要求不符",
+    [
+      "skill.box-development",
+      "knowledge.developer-start"
+    ]
+  ],
+  [
+    "J08",
+    "已有控制器更新到新版本",
+    [
+      "knowledge.maintenance"
+    ]
+  ],
+  [
+    "J09",
+    "README 的链接锚点找不到",
+    [
+      "tool.doc-audit"
+    ]
+  ],
+  [
+    "J10",
+    "release a stable build",
+    [
+      "knowledge.release"
+    ]
+  ],
+  [
+    "J11",
+    "给我解释BDH优化，不要执行",
+    []
+  ],
+  [
+    "J12",
+    "recommend a board game",
+    []
+  ]
+]

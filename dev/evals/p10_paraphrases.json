@@ -1,0 +1,187 @@
+[
+  [
+    "H01",
+    "My workflow is red; find the failing step",
+    [
+      "tool.ci-run-report",
+      "skill.verification"
+    ]
+  ],
+  [
+    "H02",
+    "流水线挂了，定位具体失败步骤",
+    [
+      "tool.ci-run-report",
+      "skill.verification"
+    ]
+  ],
+  [
+    "H03",
+    "原来的 job 报错，想看失败日志",
+    [
+      "tool.ci-run-report",
+      "skill.verification"
+    ]
+  ],
+  [
+    "H04",
+    "move a large patch into an existing Box",
+    [
+      "skill.box-development",
+      "knowledge.mcp-contracts",
+      "tool.native-transfer"
+    ]
+  ],
+  [
+    "H05",
+    "把本地补丁送进开发容器",
+    [
+      "skill.box-development",
+      "knowledge.mcp-contracts",
+      "tool.native-transfer"
+    ]
+  ],
+  [
+    "H06",
+    "copy an artifact between owned boxes",
+    [
+      "skill.box-development",
+      "knowledge.mcp-contracts",
+      "tool.native-transfer"
+    ]
+  ],
+  [
+    "H07",
+    "连接断了，找回之前的回执",
+    [
+      "knowledge.operations",
+      "skill.task-resume"
+    ]
+  ],
+  [
+    "H08",
+    "pick up unfinished work in another session",
+    [
+      "skill.task-resume",
+      "knowledge.checkpoint"
+    ]
+  ],
+  [
+    "H09",
+    "前一个代理留下脏工作区，接着做",
+    [
+      "skill.task-resume",
+      "knowledge.checkpoint"
+    ]
+  ],
+  [
+    "H10",
+    "recover unread stderr from an existing Operation",
+    [
+      "knowledge.operations",
+      "skill.task-resume"
+    ]
+  ],
+  [
+    "H11",
+    "编译器版本太旧，如何验证前置条件",
+    [
+      "skill.box-development",
+      "knowledge.developer-start",
+      "knowledge.profiles"
+    ]
+  ],
+  [
+    "H12",
+    "toolchain mismatch before building a candidate",
+    [
+      "skill.box-development",
+      "knowledge.developer-start",
+      "knowledge.profiles"
+    ]
+  ],
+  [
+    "H13",
+    "控制器已有安装，怎样安全更新",
+    [
+      "knowledge.maintenance",
+      "skill.box-development"
+    ]
+  ],
+  [
+    "H14",
+    "existing controller needs a forward upgrade",
+    [
+      "knowledge.maintenance"
+    ]
+  ],
+  [
+    "H15",
+    "文档里的相对链接坏了",
+    [
+      "tool.doc-audit"
+    ]
+  ],
+  [
+    "H16",
+    "broken Markdown link anchors",
+    [
+      "tool.doc-audit"
+    ]
+  ],
+  [
+    "H17",
+    "当前 MCP 参数与客户端显示不一致",
+    [
+      "knowledge.mcp-contracts",
+      "knowledge.mcp-connect"
+    ]
+  ],
+  [
+    "H18",
+    "prepare the next stable distribution",
+    [
+      "knowledge.release",
+      "knowledge.maintenance"
+    ]
+  ],
+  [
+    "H19",
+    "任务接续时 CI 失败，需要查原始记录",
+    [
+      "skill.task-resume",
+      "skill.verification",
+      "tool.ci-run-report"
+    ]
+  ],
+  [
+    "H20",
+    "What's a good soup recipe?",
+    []
+  ],
+  [
+    "H21",
+    "周末去哪里玩",
+    []
+  ],
+  [
+    "H22",
+    "Explain what BDH optimization means; do not execute",
+    []
+  ],
+  [
+    "H23",
+    "不要做BDH优化，先查CI失败日志",
+    [
+      "tool.ci-run-report",
+      "skill.verification"
+    ]
+  ],
+  [
+    "H24",
+    "BDH optimization",
+    [
+      "skill.bdh-optimize"
+    ]
+  ]
+]

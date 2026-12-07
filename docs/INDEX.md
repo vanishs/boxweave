@@ -42,7 +42,7 @@ Choose the row matching the requested change. Start from the relevant source or 
 | CI failure or test design | Original failing job/log, [Makefile](../Makefile), [scripts](../scripts) | [Quality gates](process/QUALITY_GATES.md), [acceptance](verification/ACCEPTANCE.md) |
 | Installed MCP coverage | [Scenario reference](../tests/mcp/README.md) | [Agent guide](verification/MCP_AGENT_ACCEPTANCE.md), [Python guide](verification/MCP_PYTHON_ACCEPTANCE.md) |
 | Release or version preparation | [Workflow files](../.github/workflows), actual release record | [Versioning](process/VERSIONING.md), [release operations](process/RELEASE_OPERATIONS.md), [closeout](process/RELEASE_CLOSEOUT.md) |
-| Resume interrupted work | Git/PR, original Operation IDs and actual results | [Optional resume skill](../dev/skills/task-resume/SKILL.md) |
+| Resume interrupted work | Git/PR, original Operation IDs and actual results | [Optional resume skill](../.agents/skills/task-resume/SKILL.md) |
 | Documentation change | Affected document and canonical fact source above | [Optional documentation audit](../dev/README.md#documentation-audit) |
 | Find a tool or skill | [Toolbox](../dev/README.md), [asset registry](../dev/INDEX.md) | Use only a relevant asset |
 | Historical investigation | [Archive](history/README.md) | Exact original revision and evidence |

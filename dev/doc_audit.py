@@ -15,6 +15,9 @@ ROOT = Path(__file__).resolve().parents[1]
 MARKDOWN = {".md", ".mdx"}
 HISTORICAL = {
     "dev/LEARNING_INBOX.md",
+    "dev/skills/box-development/SKILL.md",
+    "dev/skills/task-resume/SKILL.md",
+    "dev/skills/verification/SKILL.md",
     "dev/skills/continuous-learning/SKILL.md",
     "dev/skills/harness-improver/SKILL.md",
     "docs/development/RELEASE_CONTROLLER_CORRECTNESS_RECOVERY_PLAN.md",
@@ -39,7 +42,7 @@ CLAIMS = {
 
 
 def historical(path):
-    return path.startswith("docs/history/") or path in HISTORICAL
+    return path.startswith(("docs/history/", "dev/legacy/")) or path in HISTORICAL
 
 
 def markdown(path):

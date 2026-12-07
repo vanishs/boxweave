@@ -32,3 +32,5 @@ remains independent. No comparative Agent benchmark, external adapter
 integration score or productivity gain is claimed yet.
 
 Dual-loop cases additionally cover deferred relevance and no-checkout handoff versus false completion. These are deterministic behavior fixtures, not independent Agent activation tests.
+
+P10's [observed query comparison](../../docs/development/BDH_P10_EVALUATION.md) supplies separate development and post-correction corpora, all measured rows, adverse stress cases and a known-path lower bound. These are deterministic navigation measurements, not independent Agent runs. P11 adds focused ambiguity controls and original-asset regression coverage. If a direct path is already known, prefer it over a lookup; if a client lacks native skill discovery, open the canonical skill directly. No mandatory evaluation for ordinary tasks.

@@ -1,0 +1,1796 @@
+{
+  "schema_version": 1,
+  "description": "Observed sanitized query rows; H corpus became development regression after P6-R2. J is not a blind independent-model test.",
+  "v1": "e17381e4b21fde0116210bcb7b6bd02aa575de82",
+  "p9": "a73ea8a06adb886778138f9199ffe614eceaa05e",
+  "corrected": "cd355b19470286238a22f20fe2f114e10c880b32",
+  "initial": [
+    {
+      "lane": "v1",
+      "id": "H01",
+      "ids": [
+        "knowledge.index",
+        "knowledge.product-overview",
+        "knowledge.workflow"
+      ],
+      "top1": false,
+      "top3": false,
+      "bytes": 932,
+      "ms": 79.9
+    },
+    {
+      "lane": "v1",
+      "id": "H02",
+      "ids": [],
+      "top1": false,
+      "top3": false,
+      "bytes": 310,
+      "ms": 80.4
+    },
+    {
+      "lane": "v1",
+      "id": "H03",
+      "ids": [
+        "tool.ci-run-report"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 603,
+      "ms": 80
+    },
+    {
+      "lane": "v1",
+      "id": "H04",
+      "ids": [
+        "skill.box-development",
+        "knowledge.profiles",
+        "skill.task-resume"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 1168,
+      "ms": 79.9
+    },
+    {
+      "lane": "v1",
+      "id": "H05",
+      "ids": [],
+      "top1": false,
+      "top3": false,
+      "bytes": 310,
+      "ms": 81.3
+    },
+    {
+      "lane": "v1",
+      "id": "H06",
+      "ids": [
+        "skill.box-development",
+        "skill.task-resume",
+        "skill.verification"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 1228,
+      "ms": 80.2
+    },
+    {
+      "lane": "v1",
+      "id": "H07",
+      "ids": [],
+      "top1": false,
+      "top3": false,
+      "bytes": 310,
+      "ms": 80.1
+    },
+    {
+      "lane": "v1",
+      "id": "H08",
+      "ids": [
+        "skill.task-resume",
+        "template.work"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 805,
+      "ms": 79.4
+    },
+    {
+      "lane": "v1",
+      "id": "H09",
+      "ids": [],
+      "top1": false,
+      "top3": false,
+      "bytes": 310,
+      "ms": 80.2
+    },
+    {
+      "lane": "v1",
+      "id": "H10",
+      "ids": [
+        "knowledge.maintenance",
+        "knowledge.operations",
+        "skill.box-development"
+      ],
+      "top1": false,
+      "top3": true,
+      "bytes": 1134,
+      "ms": 79.7
+    },
+    {
+      "lane": "v1",
+      "id": "H11",
+      "ids": [],
+      "top1": false,
+      "top3": false,
+      "bytes": 310,
+      "ms": 81.4
+    },
+    {
+      "lane": "v1",
+      "id": "H12",
+      "ids": [
+        "knowledge.developer-start",
+        "knowledge.release",
+        "tool.mcp-testkit"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 960,
+      "ms": 79.4
+    },
+    {
+      "lane": "v1",
+      "id": "H13",
+      "ids": [],
+      "top1": false,
+      "top3": false,
+      "bytes": 310,
+      "ms": 79.3
+    },
+    {
+      "lane": "v1",
+      "id": "H14",
+      "ids": [
+        "knowledge.network",
+        "tool.go-failure-index"
+      ],
+      "top1": false,
+      "top3": false,
+      "bytes": 818,
+      "ms": 79.5
+    },
+    {
+      "lane": "v1",
+      "id": "H15",
+      "ids": [],
+      "top1": false,
+      "top3": false,
+      "bytes": 310,
+      "ms": 80.3
+    },
+    {
+      "lane": "v1",
+      "id": "H16",
+      "ids": [
+        "tool.doc-audit"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 518,
+      "ms": 79.7
+    },
+    {
+      "lane": "v1",
+      "id": "H17",
+      "ids": [
+        "knowledge.index",
+        "knowledge.mcp-connect",
+        "knowledge.mcp-contracts"
+      ],
+      "top1": false,
+      "top3": true,
+      "bytes": 974,
+      "ms": 82.2
+    },
+    {
+      "lane": "v1",
+      "id": "H18",
+      "ids": [
+        "tool.installed-lifecycle"
+      ],
+      "top1": false,
+      "top3": false,
+      "bytes": 588,
+      "ms": 80.5
+    },
+    {
+      "lane": "v1",
+      "id": "H19",
+      "ids": [
+        "skill.verification",
+        "tool.ci-native-inputs",
+        "tool.ci-read-metrics"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 1178,
+      "ms": 80.4
+    },
+    {
+      "lane": "v1",
+      "id": "H20",
+      "ids": [
+        "knowledge.product-overview"
+      ],
+      "top1": false,
+      "top3": false,
+      "bytes": 552,
+      "ms": 81.6
+    },
+    {
+      "lane": "v1",
+      "id": "H21",
+      "ids": [],
+      "top1": true,
+      "top3": true,
+      "bytes": 310,
+      "ms": 81.3
+    },
+    {
+      "lane": "v1",
+      "id": "H22",
+      "ids": [
+        "knowledge.product-overview",
+        "verification.acceptance"
+      ],
+      "top1": false,
+      "top3": false,
+      "bytes": 771,
+      "ms": 79.9
+    },
+    {
+      "lane": "v1",
+      "id": "H23",
+      "ids": [
+        "skill.verification",
+        "tool.ci-native-inputs",
+        "tool.ci-read-metrics"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 1178,
+      "ms": 80.4
+    },
+    {
+      "lane": "v1",
+      "id": "H24",
+      "ids": [],
+      "top1": false,
+      "top3": false,
+      "bytes": 310,
+      "ms": 80.9
+    },
+    {
+      "lane": "p9",
+      "id": "H01",
+      "ids": [
+        "knowledge.index",
+        "knowledge.product-overview",
+        "knowledge.workflow"
+      ],
+      "top1": false,
+      "top3": false,
+      "bytes": 920,
+      "ms": 69.9
+    },
+    {
+      "lane": "p9",
+      "id": "H02",
+      "ids": [
+        "tool.ci-run-report",
+        "skill.verification"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 1014,
+      "ms": 70.4
+    },
+    {
+      "lane": "p9",
+      "id": "H03",
+      "ids": [
+        "skill.verification",
+        "tool.ci-run-report"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 1014,
+      "ms": 70.3
+    },
+    {
+      "lane": "p9",
+      "id": "H04",
+      "ids": [
+        "knowledge.profiles",
+        "skill.box-development",
+        "tool.native-transfer"
+      ],
+      "top1": false,
+      "top3": true,
+      "bytes": 1332,
+      "ms": 70.5
+    },
+    {
+      "lane": "p9",
+      "id": "H05",
+      "ids": [],
+      "top1": false,
+      "top3": false,
+      "bytes": 298,
+      "ms": 70.6
+    },
+    {
+      "lane": "p9",
+      "id": "H06",
+      "ids": [
+        "tool.native-transfer",
+        "skill.box-development"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 1100,
+      "ms": 69.3
+    },
+    {
+      "lane": "p9",
+      "id": "H07",
+      "ids": [],
+      "top1": false,
+      "top3": false,
+      "bytes": 298,
+      "ms": 70.9
+    },
+    {
+      "lane": "p9",
+      "id": "H08",
+      "ids": [
+        "skill.task-resume",
+        "template.work"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 954,
+      "ms": 69.9
+    },
+    {
+      "lane": "p9",
+      "id": "H09",
+      "ids": [],
+      "top1": false,
+      "top3": false,
+      "bytes": 298,
+      "ms": 72.4
+    },
+    {
+      "lane": "p9",
+      "id": "H10",
+      "ids": [
+        "knowledge.maintenance",
+        "knowledge.operations",
+        "skill.task-resume"
+      ],
+      "top1": false,
+      "top3": true,
+      "bytes": 1237,
+      "ms": 70.3
+    },
+    {
+      "lane": "p9",
+      "id": "H11",
+      "ids": [],
+      "top1": false,
+      "top3": false,
+      "bytes": 298,
+      "ms": 70.7
+    },
+    {
+      "lane": "p9",
+      "id": "H12",
+      "ids": [
+        "knowledge.developer-start",
+        "knowledge.release",
+        "tool.mcp-testkit"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 948,
+      "ms": 70.9
+    },
+    {
+      "lane": "p9",
+      "id": "H13",
+      "ids": [],
+      "top1": false,
+      "top3": false,
+      "bytes": 298,
+      "ms": 71.6
+    },
+    {
+      "lane": "p9",
+      "id": "H14",
+      "ids": [
+        "skill.box-development",
+        "knowledge.network"
+      ],
+      "top1": false,
+      "top3": false,
+      "bytes": 967,
+      "ms": 70.3
+    },
+    {
+      "lane": "p9",
+      "id": "H15",
+      "ids": [],
+      "top1": false,
+      "top3": false,
+      "bytes": 298,
+      "ms": 71.4
+    },
+    {
+      "lane": "p9",
+      "id": "H16",
+      "ids": [
+        "tool.doc-audit"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 506,
+      "ms": 70
+    },
+    {
+      "lane": "p9",
+      "id": "H17",
+      "ids": [
+        "knowledge.index",
+        "knowledge.mcp-connect",
+        "knowledge.mcp-contracts"
+      ],
+      "top1": false,
+      "top3": true,
+      "bytes": 962,
+      "ms": 71.4
+    },
+    {
+      "lane": "p9",
+      "id": "H18",
+      "ids": [],
+      "top1": false,
+      "top3": false,
+      "bytes": 298,
+      "ms": 70.8
+    },
+    {
+      "lane": "p9",
+      "id": "H19",
+      "ids": [
+        "skill.task-resume",
+        "knowledge.checkpoint",
+        "knowledge.operations"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 1187,
+      "ms": 70.7
+    },
+    {
+      "lane": "p9",
+      "id": "H20",
+      "ids": [
+        "knowledge.product-overview"
+      ],
+      "top1": false,
+      "top3": false,
+      "bytes": 540,
+      "ms": 70.4
+    },
+    {
+      "lane": "p9",
+      "id": "H21",
+      "ids": [],
+      "top1": true,
+      "top3": true,
+      "bytes": 298,
+      "ms": 69.5
+    },
+    {
+      "lane": "p9",
+      "id": "H22",
+      "ids": [
+        "knowledge.product-overview",
+        "verification.acceptance"
+      ],
+      "top1": false,
+      "top3": false,
+      "bytes": 759,
+      "ms": 69.7
+    },
+    {
+      "lane": "p9",
+      "id": "H23",
+      "ids": [
+        "tool.ci-run-report",
+        "skill.verification",
+        "tool.ci-native-inputs"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 1332,
+      "ms": 69.6
+    },
+    {
+      "lane": "p9",
+      "id": "H24",
+      "ids": [
+        "skill.bdh-optimize"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 794,
+      "ms": 72.6
+    },
+    {
+      "lane": "p9compact",
+      "id": "H01",
+      "ids": [
+        "knowledge.index",
+        "knowledge.product-overview",
+        "knowledge.workflow"
+      ],
+      "top1": false,
+      "top3": false,
+      "bytes": 708,
+      "ms": 69.6
+    },
+    {
+      "lane": "p9compact",
+      "id": "H02",
+      "ids": [
+        "tool.ci-run-report",
+        "skill.verification"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 631,
+      "ms": 70.1
+    },
+    {
+      "lane": "p9compact",
+      "id": "H03",
+      "ids": [
+        "skill.verification",
+        "tool.ci-run-report"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 631,
+      "ms": 69.5
+    },
+    {
+      "lane": "p9compact",
+      "id": "H04",
+      "ids": [
+        "knowledge.profiles",
+        "skill.box-development",
+        "tool.native-transfer"
+      ],
+      "top1": false,
+      "top3": true,
+      "bytes": 848,
+      "ms": 72
+    },
+    {
+      "lane": "p9compact",
+      "id": "H05",
+      "ids": [],
+      "top1": false,
+      "top3": false,
+      "bytes": 298,
+      "ms": 69
+    },
+    {
+      "lane": "p9compact",
+      "id": "H06",
+      "ids": [
+        "tool.native-transfer",
+        "skill.box-development"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 670,
+      "ms": 70.1
+    },
+    {
+      "lane": "p9compact",
+      "id": "H07",
+      "ids": [],
+      "top1": false,
+      "top3": false,
+      "bytes": 298,
+      "ms": 70
+    },
+    {
+      "lane": "p9compact",
+      "id": "H08",
+      "ids": [
+        "skill.task-resume",
+        "template.work"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 580,
+      "ms": 69.7
+    },
+    {
+      "lane": "p9compact",
+      "id": "H09",
+      "ids": [],
+      "top1": false,
+      "top3": false,
+      "bytes": 298,
+      "ms": 69.9
+    },
+    {
+      "lane": "p9compact",
+      "id": "H10",
+      "ids": [
+        "knowledge.maintenance",
+        "knowledge.operations",
+        "skill.task-resume"
+      ],
+      "top1": false,
+      "top3": true,
+      "bytes": 827,
+      "ms": 69.1
+    },
+    {
+      "lane": "p9compact",
+      "id": "H11",
+      "ids": [],
+      "top1": false,
+      "top3": false,
+      "bytes": 298,
+      "ms": 70
+    },
+    {
+      "lane": "p9compact",
+      "id": "H12",
+      "ids": [
+        "knowledge.developer-start",
+        "knowledge.release",
+        "tool.mcp-testkit"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 757,
+      "ms": 69.7
+    },
+    {
+      "lane": "p9compact",
+      "id": "H13",
+      "ids": [],
+      "top1": false,
+      "top3": false,
+      "bytes": 298,
+      "ms": 72.7
+    },
+    {
+      "lane": "p9compact",
+      "id": "H14",
+      "ids": [
+        "skill.box-development",
+        "knowledge.network"
+      ],
+      "top1": false,
+      "top3": false,
+      "bytes": 584,
+      "ms": 70.1
+    },
+    {
+      "lane": "p9compact",
+      "id": "H15",
+      "ids": [],
+      "top1": false,
+      "top3": false,
+      "bytes": 298,
+      "ms": 70.6
+    },
+    {
+      "lane": "p9compact",
+      "id": "H16",
+      "ids": [
+        "tool.doc-audit"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 423,
+      "ms": 70
+    },
+    {
+      "lane": "p9compact",
+      "id": "H17",
+      "ids": [
+        "knowledge.index",
+        "knowledge.mcp-connect",
+        "knowledge.mcp-contracts"
+      ],
+      "top1": false,
+      "top3": true,
+      "bytes": 755,
+      "ms": 72.4
+    },
+    {
+      "lane": "p9compact",
+      "id": "H18",
+      "ids": [],
+      "top1": false,
+      "top3": false,
+      "bytes": 298,
+      "ms": 70.7
+    },
+    {
+      "lane": "p9compact",
+      "id": "H19",
+      "ids": [
+        "skill.task-resume",
+        "knowledge.checkpoint",
+        "knowledge.operations"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 790,
+      "ms": 70.9
+    },
+    {
+      "lane": "p9compact",
+      "id": "H20",
+      "ids": [
+        "knowledge.product-overview"
+      ],
+      "top1": false,
+      "top3": false,
+      "bytes": 442,
+      "ms": 70
+    },
+    {
+      "lane": "p9compact",
+      "id": "H21",
+      "ids": [],
+      "top1": true,
+      "top3": true,
+      "bytes": 298,
+      "ms": 70.7
+    },
+    {
+      "lane": "p9compact",
+      "id": "H22",
+      "ids": [
+        "knowledge.product-overview",
+        "verification.acceptance"
+      ],
+      "top1": false,
+      "top3": false,
+      "bytes": 589,
+      "ms": 70.2
+    },
+    {
+      "lane": "p9compact",
+      "id": "H23",
+      "ids": [
+        "tool.ci-run-report",
+        "skill.verification",
+        "tool.ci-native-inputs"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 859,
+      "ms": 70.9
+    },
+    {
+      "lane": "p9compact",
+      "id": "H24",
+      "ids": [
+        "skill.bdh-optimize"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 447,
+      "ms": 69.8
+    }
+  ],
+  "correction": [
+    {
+      "lane": "v1fresh",
+      "id": "J01",
+      "ids": [
+        "tool.ci-run-report"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 603,
+      "ms": 86.1
+    },
+    {
+      "lane": "v1fresh",
+      "id": "J02",
+      "ids": [],
+      "top1": false,
+      "top3": false,
+      "bytes": 310,
+      "ms": 84.5
+    },
+    {
+      "lane": "v1fresh",
+      "id": "J03",
+      "ids": [
+        "knowledge.profiles",
+        "skill.box-development",
+        "tool.transfer-plan"
+      ],
+      "top1": false,
+      "top3": true,
+      "bytes": 1222,
+      "ms": 87.2
+    },
+    {
+      "lane": "v1fresh",
+      "id": "J04",
+      "ids": [
+        "knowledge.profiles",
+        "skill.box-development",
+        "tool.transfer-plan"
+      ],
+      "top1": false,
+      "top3": true,
+      "bytes": 1222,
+      "ms": 80
+    },
+    {
+      "lane": "v1fresh",
+      "id": "J05",
+      "ids": [],
+      "top1": false,
+      "top3": false,
+      "bytes": 310,
+      "ms": 81.9
+    },
+    {
+      "lane": "v1fresh",
+      "id": "J06",
+      "ids": [
+        "knowledge.operations",
+        "skill.task-resume"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 840,
+      "ms": 80.7
+    },
+    {
+      "lane": "v1fresh",
+      "id": "J07",
+      "ids": [
+        "tool.go-failure-index",
+        "tool.make"
+      ],
+      "top1": false,
+      "top3": false,
+      "bytes": 788,
+      "ms": 80.5
+    },
+    {
+      "lane": "v1fresh",
+      "id": "J08",
+      "ids": [],
+      "top1": false,
+      "top3": false,
+      "bytes": 310,
+      "ms": 80.3
+    },
+    {
+      "lane": "v1fresh",
+      "id": "J09",
+      "ids": [
+        "knowledge.developer-start",
+        "tool.bwdev",
+        "tool.mcp-acceptance"
+      ],
+      "top1": false,
+      "top3": false,
+      "bytes": 1089,
+      "ms": 80.2
+    },
+    {
+      "lane": "v1fresh",
+      "id": "J10",
+      "ids": [
+        "knowledge.developer-start",
+        "knowledge.release",
+        "tool.ci-native-inputs"
+      ],
+      "top1": false,
+      "top3": true,
+      "bytes": 1102,
+      "ms": 80.1
+    },
+    {
+      "lane": "v1fresh",
+      "id": "J11",
+      "ids": [],
+      "top1": true,
+      "top3": true,
+      "bytes": 310,
+      "ms": 80.6
+    },
+    {
+      "lane": "v1fresh",
+      "id": "J12",
+      "ids": [],
+      "top1": true,
+      "top3": true,
+      "bytes": 310,
+      "ms": 80.5
+    },
+    {
+      "lane": "p9fresh",
+      "id": "J01",
+      "ids": [
+        "skill.verification",
+        "tool.ci-run-report"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 631,
+      "ms": 78.5
+    },
+    {
+      "lane": "p9fresh",
+      "id": "J02",
+      "ids": [],
+      "top1": false,
+      "top3": false,
+      "bytes": 298,
+      "ms": 78.5
+    },
+    {
+      "lane": "p9fresh",
+      "id": "J03",
+      "ids": [
+        "knowledge.profiles",
+        "skill.box-development",
+        "tool.native-transfer"
+      ],
+      "top1": false,
+      "top3": true,
+      "bytes": 848,
+      "ms": 79.1
+    },
+    {
+      "lane": "p9fresh",
+      "id": "J04",
+      "ids": [
+        "knowledge.profiles",
+        "skill.box-development",
+        "tool.native-transfer"
+      ],
+      "top1": false,
+      "top3": true,
+      "bytes": 848,
+      "ms": 81.7
+    },
+    {
+      "lane": "p9fresh",
+      "id": "J05",
+      "ids": [],
+      "top1": false,
+      "top3": false,
+      "bytes": 298,
+      "ms": 78.9
+    },
+    {
+      "lane": "p9fresh",
+      "id": "J06",
+      "ids": [
+        "knowledge.operations",
+        "skill.task-resume"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 633,
+      "ms": 80
+    },
+    {
+      "lane": "p9fresh",
+      "id": "J07",
+      "ids": [
+        "tool.make"
+      ],
+      "top1": false,
+      "top3": false,
+      "bytes": 410,
+      "ms": 79.6
+    },
+    {
+      "lane": "p9fresh",
+      "id": "J08",
+      "ids": [],
+      "top1": false,
+      "top3": false,
+      "bytes": 298,
+      "ms": 79
+    },
+    {
+      "lane": "p9fresh",
+      "id": "J09",
+      "ids": [
+        "knowledge.developer-start",
+        "tool.bwdev",
+        "tool.mcp-acceptance"
+      ],
+      "top1": false,
+      "top3": false,
+      "bytes": 856,
+      "ms": 79.4
+    },
+    {
+      "lane": "p9fresh",
+      "id": "J10",
+      "ids": [
+        "knowledge.developer-start",
+        "knowledge.release",
+        "skill.box-development"
+      ],
+      "top1": false,
+      "top3": true,
+      "bytes": 778,
+      "ms": 81.5
+    },
+    {
+      "lane": "p9fresh",
+      "id": "J11",
+      "ids": [],
+      "top1": true,
+      "top3": true,
+      "bytes": 298,
+      "ms": 79.4
+    },
+    {
+      "lane": "p9fresh",
+      "id": "J12",
+      "ids": [],
+      "top1": true,
+      "top3": true,
+      "bytes": 298,
+      "ms": 81
+    },
+    {
+      "lane": "corrected",
+      "id": "H01",
+      "ids": [
+        "tool.ci-run-report",
+        "skill.verification",
+        "knowledge.workflow"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 1209,
+      "ms": 77.1
+    },
+    {
+      "lane": "corrected",
+      "id": "H02",
+      "ids": [
+        "tool.ci-run-report",
+        "skill.verification"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 1014,
+      "ms": 77.3
+    },
+    {
+      "lane": "corrected",
+      "id": "H03",
+      "ids": [
+        "tool.ci-run-report",
+        "skill.verification"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 1014,
+      "ms": 76.7
+    },
+    {
+      "lane": "corrected",
+      "id": "H04",
+      "ids": [
+        "skill.box-development",
+        "tool.native-transfer",
+        "knowledge.mcp-contracts"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 1342,
+      "ms": 77.7
+    },
+    {
+      "lane": "corrected",
+      "id": "H05",
+      "ids": [
+        "skill.box-development",
+        "tool.native-transfer",
+        "knowledge.mcp-contracts"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 1342,
+      "ms": 76.8
+    },
+    {
+      "lane": "corrected",
+      "id": "H06",
+      "ids": [
+        "skill.box-development",
+        "tool.native-transfer",
+        "knowledge.mcp-contracts"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 1342,
+      "ms": 77
+    },
+    {
+      "lane": "corrected",
+      "id": "H07",
+      "ids": [
+        "knowledge.operations",
+        "skill.task-resume"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 989,
+      "ms": 77.1
+    },
+    {
+      "lane": "corrected",
+      "id": "H08",
+      "ids": [
+        "skill.task-resume",
+        "knowledge.checkpoint",
+        "knowledge.operations"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 1187,
+      "ms": 76.8
+    },
+    {
+      "lane": "corrected",
+      "id": "H09",
+      "ids": [
+        "skill.task-resume",
+        "knowledge.checkpoint",
+        "knowledge.operations"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 1187,
+      "ms": 77
+    },
+    {
+      "lane": "corrected",
+      "id": "H10",
+      "ids": [
+        "knowledge.operations",
+        "skill.task-resume",
+        "knowledge.maintenance"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 1237,
+      "ms": 77.4
+    },
+    {
+      "lane": "corrected",
+      "id": "H11",
+      "ids": [
+        "skill.box-development",
+        "knowledge.developer-start"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 1014,
+      "ms": 76.9
+    },
+    {
+      "lane": "corrected",
+      "id": "H12",
+      "ids": [
+        "skill.box-development",
+        "knowledge.developer-start",
+        "knowledge.release"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 1254,
+      "ms": 77.2
+    },
+    {
+      "lane": "corrected",
+      "id": "H13",
+      "ids": [
+        "knowledge.maintenance",
+        "skill.box-development"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 1030,
+      "ms": 77.7
+    },
+    {
+      "lane": "corrected",
+      "id": "H14",
+      "ids": [
+        "knowledge.maintenance",
+        "skill.box-development",
+        "knowledge.network"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 1215,
+      "ms": 76.4
+    },
+    {
+      "lane": "corrected",
+      "id": "H15",
+      "ids": [
+        "tool.doc-audit"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 506,
+      "ms": 77.3
+    },
+    {
+      "lane": "corrected",
+      "id": "H16",
+      "ids": [
+        "tool.doc-audit"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 506,
+      "ms": 77.1
+    },
+    {
+      "lane": "corrected",
+      "id": "H17",
+      "ids": [
+        "knowledge.mcp-contracts",
+        "knowledge.mcp-connect",
+        "knowledge.index"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 962,
+      "ms": 77
+    },
+    {
+      "lane": "corrected",
+      "id": "H18",
+      "ids": [
+        "knowledge.release",
+        "knowledge.maintenance"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 788,
+      "ms": 77.3
+    },
+    {
+      "lane": "corrected",
+      "id": "H19",
+      "ids": [
+        "skill.task-resume",
+        "tool.ci-run-report",
+        "knowledge.checkpoint"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 1241,
+      "ms": 78.1
+    },
+    {
+      "lane": "corrected",
+      "id": "H20",
+      "ids": [],
+      "top1": true,
+      "top3": true,
+      "bytes": 298,
+      "ms": 76.8
+    },
+    {
+      "lane": "corrected",
+      "id": "H21",
+      "ids": [],
+      "top1": true,
+      "top3": true,
+      "bytes": 298,
+      "ms": 79.5
+    },
+    {
+      "lane": "corrected",
+      "id": "H22",
+      "ids": [],
+      "top1": true,
+      "top3": true,
+      "bytes": 298,
+      "ms": 77.3
+    },
+    {
+      "lane": "corrected",
+      "id": "H23",
+      "ids": [
+        "tool.ci-run-report",
+        "skill.verification",
+        "tool.ci-native-inputs"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 1332,
+      "ms": 79.6
+    },
+    {
+      "lane": "corrected",
+      "id": "H24",
+      "ids": [
+        "skill.bdh-optimize"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 794,
+      "ms": 77.7
+    },
+    {
+      "lane": "correctedcompact",
+      "id": "H01",
+      "ids": [
+        "tool.ci-run-report",
+        "skill.verification",
+        "knowledge.workflow"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 776,
+      "ms": 78
+    },
+    {
+      "lane": "correctedcompact",
+      "id": "H02",
+      "ids": [
+        "tool.ci-run-report",
+        "skill.verification"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 631,
+      "ms": 77.7
+    },
+    {
+      "lane": "correctedcompact",
+      "id": "H03",
+      "ids": [
+        "tool.ci-run-report",
+        "skill.verification"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 631,
+      "ms": 76.2
+    },
+    {
+      "lane": "correctedcompact",
+      "id": "H04",
+      "ids": [
+        "skill.box-development",
+        "tool.native-transfer",
+        "knowledge.mcp-contracts"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 855,
+      "ms": 76.8
+    },
+    {
+      "lane": "correctedcompact",
+      "id": "H05",
+      "ids": [
+        "skill.box-development",
+        "tool.native-transfer",
+        "knowledge.mcp-contracts"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 855,
+      "ms": 79.3
+    },
+    {
+      "lane": "correctedcompact",
+      "id": "H06",
+      "ids": [
+        "skill.box-development",
+        "tool.native-transfer",
+        "knowledge.mcp-contracts"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 855,
+      "ms": 76.9
+    },
+    {
+      "lane": "correctedcompact",
+      "id": "H07",
+      "ids": [
+        "knowledge.operations",
+        "skill.task-resume"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 633,
+      "ms": 77.1
+    },
+    {
+      "lane": "correctedcompact",
+      "id": "H08",
+      "ids": [
+        "skill.task-resume",
+        "knowledge.checkpoint",
+        "knowledge.operations"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 790,
+      "ms": 76.1
+    },
+    {
+      "lane": "correctedcompact",
+      "id": "H09",
+      "ids": [
+        "skill.task-resume",
+        "knowledge.checkpoint",
+        "knowledge.operations"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 790,
+      "ms": 77.4
+    },
+    {
+      "lane": "correctedcompact",
+      "id": "H10",
+      "ids": [
+        "knowledge.operations",
+        "skill.task-resume",
+        "knowledge.maintenance"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 827,
+      "ms": 75.9
+    },
+    {
+      "lane": "correctedcompact",
+      "id": "H11",
+      "ids": [
+        "skill.box-development",
+        "knowledge.developer-start"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 596,
+      "ms": 79.8
+    },
+    {
+      "lane": "correctedcompact",
+      "id": "H12",
+      "ids": [
+        "skill.box-development",
+        "knowledge.developer-start",
+        "knowledge.release"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 778,
+      "ms": 77
+    },
+    {
+      "lane": "correctedcompact",
+      "id": "H13",
+      "ids": [
+        "knowledge.maintenance",
+        "skill.box-development"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 646,
+      "ms": 78.4
+    },
+    {
+      "lane": "correctedcompact",
+      "id": "H14",
+      "ids": [
+        "knowledge.maintenance",
+        "skill.box-development",
+        "knowledge.network"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 778,
+      "ms": 76.3
+    },
+    {
+      "lane": "correctedcompact",
+      "id": "H15",
+      "ids": [
+        "tool.doc-audit"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 423,
+      "ms": 79.1
+    },
+    {
+      "lane": "correctedcompact",
+      "id": "H16",
+      "ids": [
+        "tool.doc-audit"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 423,
+      "ms": 76.8
+    },
+    {
+      "lane": "correctedcompact",
+      "id": "H17",
+      "ids": [
+        "knowledge.mcp-contracts",
+        "knowledge.mcp-connect",
+        "knowledge.index"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 755,
+      "ms": 78.5
+    },
+    {
+      "lane": "correctedcompact",
+      "id": "H18",
+      "ids": [
+        "knowledge.release",
+        "knowledge.maintenance"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 676,
+      "ms": 77.1
+    },
+    {
+      "lane": "correctedcompact",
+      "id": "H19",
+      "ids": [
+        "skill.task-resume",
+        "tool.ci-run-report",
+        "knowledge.checkpoint"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 786,
+      "ms": 77.3
+    },
+    {
+      "lane": "correctedcompact",
+      "id": "H20",
+      "ids": [],
+      "top1": true,
+      "top3": true,
+      "bytes": 298,
+      "ms": 76.3
+    },
+    {
+      "lane": "correctedcompact",
+      "id": "H21",
+      "ids": [],
+      "top1": true,
+      "top3": true,
+      "bytes": 298,
+      "ms": 77
+    },
+    {
+      "lane": "correctedcompact",
+      "id": "H22",
+      "ids": [],
+      "top1": true,
+      "top3": true,
+      "bytes": 298,
+      "ms": 77
+    },
+    {
+      "lane": "correctedcompact",
+      "id": "H23",
+      "ids": [
+        "tool.ci-run-report",
+        "skill.verification",
+        "tool.ci-native-inputs"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 859,
+      "ms": 77.1
+    },
+    {
+      "lane": "correctedcompact",
+      "id": "H24",
+      "ids": [
+        "skill.bdh-optimize"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 447,
+      "ms": 76.2
+    },
+    {
+      "lane": "correctedfresh",
+      "id": "J01",
+      "ids": [
+        "tool.ci-run-report",
+        "skill.verification"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 631,
+      "ms": 77.4
+    },
+    {
+      "lane": "correctedfresh",
+      "id": "J02",
+      "ids": [
+        "tool.ci-run-report",
+        "skill.verification"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 631,
+      "ms": 76
+    },
+    {
+      "lane": "correctedfresh",
+      "id": "J03",
+      "ids": [
+        "skill.box-development",
+        "tool.native-transfer",
+        "knowledge.mcp-contracts"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 855,
+      "ms": 76.2
+    },
+    {
+      "lane": "correctedfresh",
+      "id": "J04",
+      "ids": [
+        "skill.box-development",
+        "tool.native-transfer",
+        "knowledge.mcp-contracts"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 855,
+      "ms": 75.9
+    },
+    {
+      "lane": "correctedfresh",
+      "id": "J05",
+      "ids": [
+        "knowledge.operations",
+        "skill.task-resume",
+        "knowledge.checkpoint"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 790,
+      "ms": 77.1
+    },
+    {
+      "lane": "correctedfresh",
+      "id": "J06",
+      "ids": [
+        "knowledge.operations",
+        "skill.task-resume"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 633,
+      "ms": 75.9
+    },
+    {
+      "lane": "correctedfresh",
+      "id": "J07",
+      "ids": [
+        "skill.box-development",
+        "knowledge.developer-start",
+        "tool.make"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 706,
+      "ms": 76.9
+    },
+    {
+      "lane": "correctedfresh",
+      "id": "J08",
+      "ids": [
+        "knowledge.maintenance",
+        "skill.box-development"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 646,
+      "ms": 76.9
+    },
+    {
+      "lane": "correctedfresh",
+      "id": "J09",
+      "ids": [
+        "tool.doc-audit",
+        "knowledge.developer-start",
+        "tool.bwdev"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 704,
+      "ms": 77.5
+    },
+    {
+      "lane": "correctedfresh",
+      "id": "J10",
+      "ids": [
+        "knowledge.release",
+        "knowledge.maintenance",
+        "knowledge.developer-start"
+      ],
+      "top1": true,
+      "top3": true,
+      "bytes": 820,
+      "ms": 76.9
+    },
+    {
+      "lane": "correctedfresh",
+      "id": "J11",
+      "ids": [],
+      "top1": true,
+      "top3": true,
+      "bytes": 298,
+      "ms": 77.8
+    },
+    {
+      "lane": "correctedfresh",
+      "id": "J12",
+      "ids": [],
+      "top1": true,
+      "top3": true,
+      "bytes": 298,
+      "ms": 77.1
+    }
+  ]
+}
