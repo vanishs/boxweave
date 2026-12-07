@@ -53,6 +53,7 @@ type InstanceAction struct {
 }
 
 type InstanceChanges struct {
+	GPUDevices *[]GPUSelection `json:",omitempty"`
 	Description *string `json:",omitempty"`
 	CPU         *int
 	MemoryMiB   *int64
@@ -65,17 +66,19 @@ type InstanceChanges struct {
 // InstanceChangesMatch is the shared typed Update postcondition. Recovery
 // may use it only with the original durable intent and exact native receipt.
 func InstanceChangesMatch(c InstanceChanges, actual BoxState) bool {
-	if c.Description == nil && c.CPU == nil && c.MemoryMiB == nil && c.DiskGiB == nil && c.Nesting == nil && c.Internet == nil && c.Options.IsZero() {
+	if c.GPUDevices == nil && c.Description == nil && c.CPU == nil && c.MemoryMiB == nil && c.DiskGiB == nil && c.Nesting == nil && c.Internet == nil && c.Options.IsZero() {
 		return false
 	}
 	return !(c.Description != nil && actual.Description != *c.Description || c.CPU != nil && actual.CPU != fmt.Sprint(*c.CPU) ||
 		c.MemoryMiB != nil && actual.Memory != fmt.Sprintf("%dMiB", *c.MemoryMiB) ||
 		c.DiskGiB != nil && actual.RootDiskSize != fmt.Sprintf("%dGiB", *c.DiskGiB) ||
 		c.Nesting != nil && actual.Nesting != *c.Nesting ||
-		c.Internet != nil && actual.Internet != *c.Internet) && c.Options.Matches(actual.NativeOptions)
+		c.Internet != nil && actual.Internet != *c.Internet) && c.Options.Matches(actual.NativeOptions) && gpuChangesMatch(c.GPUDevices, actual)
 }
 
 type BoxState struct {
+	GPUDevices []GPUSelection `json:"gpu_devices,omitempty"`
+	GPUConfigState string `json:"gpu_config_state,omitempty"`
 	Type             string            `json:"type,omitempty"`
 	Ephemeral        *bool             `json:"ephemeral,omitempty"`
 	Stateful         *bool             `json:"stateful,omitempty"`
@@ -172,6 +175,9 @@ func nicPrivate(devices api.DevicesMap) bool {
 // Instance-owned NICs use nicPrivate instead, and may explicitly allow
 // egress only after a reviewed box_create(internet=true) or box_update.
 func nicProfilePrivate(devices api.DevicesMap) bool {
+	for _, d := range devices {
+		if d["type"] == "gpu" { return false }
+	}
 	if !nicPrivate(devices) {
 		return false
 	}
@@ -307,6 +313,12 @@ func observedBoxState(project, name, uuid string, inst *api.Instance) BoxState {
 	out.Nesting = inst.ExpandedConfig["security.nesting"] == "true"
 	out.NativeOptions = observedNativeOptions(inst.ExpandedConfig)
 	observeBoxEffectiveDevices(&out, inst.ExpandedDevices)
+	if gpus, ok := observedGPU(inst); !ok {
+		out.GPUConfigState = "UNVERIFIED"
+	} else if len(gpus) != 0 {
+		out.GPUDevices = gpus
+		out.GPUConfigState = "CONFIGURED"
+	}
 	return out
 }
 
@@ -577,6 +589,9 @@ func (r Reader) SetPowerWithTimeout(ctx context.Context, name, uuid, action stri
 	if action != "stop" && !nicPrivate(fresh.ExpandedDevices) {
 		return "", ErrUnsafeNetwork
 	}
+	if action != "stop" {
+		if err := checkGPUStart(c, r.Project, fresh); err != nil { return "", err }
+	}
 	op, err := c.UpdateInstanceState(name, api.InstanceStatePut{Action: action, Timeout: timeout}, "")
 	if err != nil {
 		return "", err
@@ -728,6 +743,7 @@ func (r Reader) UpdateBox(ctx context.Context, name, uuid string, changes Instan
 		devices[key]["size"] = fmt.Sprintf("%dGiB", *changes.DiskGiB)
 		w.Devices = devices
 	}
+	if err := applyGPUChange(c, r.Project, inst, &w, changes.GPUDevices); err != nil { return "", err }
 	op, err := c.UpdateInstance(name, w, etag)
 	if err != nil {
 		return "", err

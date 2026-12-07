@@ -27,6 +27,11 @@ func CapabilityDenialClass(err error) string {
 		err   error
 		class string
 	}{
+		{ErrGPUInvalid, "GPU_INVALID_SELECTION"},
+		{ErrGPUUnavailable, "GPU_INVENTORY_UNVERIFIED"},
+		{ErrGPUDenied, "PROJECT_GPU_DENIED"},
+		{ErrGPUStopped, "GPU_REQUIRES_STOPPED"},
+		{ErrGPUDrift, "GPU_CONFIG_UNVERIFIED"},
 		{ErrNetworkAddressCapacityExhausted, "NETWORK_ADDRESS_CAPACITY_EXHAUSTED"},
 		{ErrRootDiskGrowthRequired, "ROOT_DISK_GROWTH_REQUIRED"},
 		{ErrVolumeGrowthRequired, "VOLUME_GROWTH_REQUIRED"},

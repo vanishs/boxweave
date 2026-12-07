@@ -167,6 +167,8 @@ func TestForwardRecordedProjectCapabilityEvolution(t *testing.T) {
 			t.Fatal("current preparation refused")
 		}
 		old := nativePrepareProject(before)
+		old.Config["restricted.devices.gpu"] = "block"
+		if !forwardRecordedProjectValid(before, old) { t.Fatal("exact GPU-block predecessor refused") }
 		for _, key := range []string{"restricted.snapshots", "restricted.backups"} {
 			if v, ok := before.Config[key]; ok {
 				old.Config[key] = v
@@ -182,7 +184,7 @@ func TestForwardRecordedProjectCapabilityEvolution(t *testing.T) {
 			t.Fatal("partial capability history accepted")
 		}
 		old.Config["restricted.backups"] = "allow"
-		old.Config["restricted.devices.gpu"] = "allow"
+		old.Config["restricted.devices.pci"] = "allow"
 		if forwardRecordedProjectValid(before, old) {
 			t.Fatal("unrelated capability drift accepted")
 		}

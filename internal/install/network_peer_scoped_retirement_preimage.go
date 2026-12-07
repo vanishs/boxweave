@@ -82,8 +82,8 @@ func scopedRetirementPreimageRead(r nativePeerFreshJournalRecord) (scopedRetirem
 
 // Compatible maintenance may observe the original preparation contract
 // before snapshots/backups became mandatory capabilities in RC18. Only the
-// exact historical transform (both keys preserved from BeforeProject) or the
-// current transform is valid. The original on-disk record stays immutable;
+// exact historical transforms (GPU blocked; optionally both snapshot/backup
+// keys preserved from BeforeProject) or the current transform are valid. The original on-disk record stays immutable;
 // forward and retirement observers separately require the full current Project policy.
 // New preimage writes and fresh Stage recovery still use the strict current transform.
 func forwardRecordedProjectValid(before, after api.ProjectPut) bool {
@@ -91,6 +91,8 @@ func forwardRecordedProjectValid(before, after api.ProjectPut) bool {
 	if reflect.DeepEqual(after, current) {
 		return true
 	}
+	current.Config["restricted.devices.gpu"] = "block"
+	if reflect.DeepEqual(after, current) { return true }
 	for _, key := range []string{"restricted.snapshots", "restricted.backups"} {
 		if value, ok := before.Config[key]; ok {
 			current.Config[key] = value

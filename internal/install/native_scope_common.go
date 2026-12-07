@@ -46,7 +46,7 @@ func scopedProjectCapabilities() api.ConfigMap {
 		"restricted.snapshots":          "allow",
 		"restricted.backups":            "allow",
 		"restricted.devices.disk":       "managed",
-		"restricted.devices.gpu":        "block",
+		"restricted.devices.gpu":        "allow",
 	}
 }
 
