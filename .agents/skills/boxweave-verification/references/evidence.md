@@ -8,6 +8,8 @@ Read [quality gates](../../../../docs/process/QUALITY_GATES.md) and [acceptance]
 - Use existing Make targets and optional bwdev verify plan/registered checks. A local evidence record with an exit and digest is not a remote/native acceptance oracle.
 - Use the existing Go failure index to locate actual failing test names/packages when useful; inspect raw errors. The staged batch helper is useful only if ordinary Git delivery is unsuitable and exact clean source can be verified. Export failure does not retroactively fail prior local checks. Do not automatically invoke either candidate.
 
+When changing observable CLI or runtime semantics (especially implicit initialization, defaults or refusal behavior), search for the affected command/symbol in existing installer wrappers, shared CI setup and acceptance fixtures as well as direct unit tests. Test the old supported caller path and the intended negative case; if a fixture depended on an intentionally removed side effect, explicitly establish its prerequisites while retaining the original assertions. An unchanged tool count or schema does not establish behavioral compatibility. #247's missing-ledger guard passed focused Go tests but exposed the shared H3A temporary-ledger setup in N2; the corrected fixture asserts refusal/no creation before explicit initialization. See the [actual original failure and correction](https://github.com/vanishs/boxweave/pull/247#issuecomment-7481504490).
+
 L002/L003/L010/L011/L013/L015, H5 and existing regressions support these distinctions. Historical export/log byte reductions are scoped measurements, not end-to-end savings. Historical test conversion or retirement evidence is not authorization to remove current assertions.
 
 ## Fast local iteration and whole-PR delivery
@@ -21,6 +23,8 @@ git diff --check
 ```
 
 Review new untracked files separately; these commands do not inspect them. Do not guess a base or label a dirty checkout a clean candidate. A historical #244 quality failure was a newly introduced blank line at EOF even though format and YAML had passed. The current full PR, not just the last docs commit, is the classifier input.
+
+If an exact comparison exits 128 (for example, a missing revision), check `git cat-file -e "${BASE_SHA}^{commit}"`, the corresponding head object, and `git rev-parse --is-shallow-repository`. Even when both objects exist, shallow history may conceal the true merge base. In an authorized shallow checkout, fetch the known source/base refs and deepen the relevant history only as needed; recheck the original SHAs, merge base and ancestry before retrying the same comparison. Keep HEAD and local edits intact. Do not substitute HEAD~1, the latest moving base, or an empty diff for missing evidence. If the exact history cannot be obtained, report the comparison as unverified; independent checks may still run.
 
 Optional `python3 dev/bwdev --json verify plan` now exposes advisory direct whitespace commands and focused existing CI fixture choices for changed helper/test/workflow inputs. A documentation filename containing recovery is not by itself an installed recovery test change. Inspect available checks and run only relevant ones; `verify run CHECK FRESH_EVIDENCE_DIR` remains source-only with original exit/digest and nonempty discovery. Direct commands are equally valid.
 
