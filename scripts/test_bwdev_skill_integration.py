@@ -68,6 +68,28 @@ class SkillIntegrationTests(unittest.TestCase):
                 self.assertIn(rel, (ROOT / f".claude/skills/{name}/SKILL.md").read_text())
                 self.assertEqual(row["paths"].count(rel), 1)
 
+    def test_current_skill_description_plain_scalar_is_portable(self):
+        # The optional locator reads a small metadata subset, not full YAML.
+        # Keep current single-line metadata valid for independent YAML parsers.
+        for directory in (".agents/skills", ".claude/skills"):
+            for path in (ROOT / directory).glob("*/SKILL.md"):
+                with self.subTest(path=path.relative_to(ROOT)):
+                    header = path.read_text(encoding="utf-8").split("---", 2)[1]
+                    raw = next(line[len("description: "):] for line in header.splitlines()
+                               if line.startswith("description: "))
+                    name, desc = context.skill_header(path)
+                    self.assertEqual(name, path.parent.name)
+                    self.assertTrue(1 <= len(desc) <= 1024)
+                    if raw.startswith('"'):
+                        import json
+                        self.assertEqual(json.loads(raw), desc)
+                    elif raw.startswith("'"):
+                        self.assertTrue(raw.endswith("'"))
+                        self.assertEqual(raw[1:-1].replace("''", "'"), desc)
+                    else:
+                        self.assertNotIn(": ", raw)
+                        self.assertNotIn(" #", raw)
+
     def test_existing_direct_and_mixed_routes(self):
         for query, first in (
             ("CI failure", "skill.verification"),

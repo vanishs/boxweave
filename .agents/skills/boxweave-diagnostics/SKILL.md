@@ -1,6 +1,6 @@
 ---
 name: boxweave-diagnostics
-description: Diagnose live BoxWeave controller or owned Box problems: readiness, operations, guest execution, capacity, storage, networking, connection or version mismatch; inspect before supported repair.
+description: "Diagnose live BoxWeave controller or owned Box problems: readiness, operations, guest execution, capacity, storage, networking, connection or version mismatch; inspect before supported repair."
 ---
 
 # Diagnose BoxWeave

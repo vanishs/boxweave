@@ -1,6 +1,6 @@
 ---
 name: mcp-development
-description: Develop or review BoxWeave's public MCP interfaces: registered tools, schemas, compatibility, typed errors, bounded results, generated documentation and affected client tests.
+description: "Develop or review BoxWeave's public MCP interfaces: registered tools, schemas, compatibility, typed errors, bounded results, generated documentation and affected client tests."
 ---
 
 # Develop BoxWeave MCP interfaces
