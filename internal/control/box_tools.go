@@ -116,8 +116,8 @@ type stopBoxInput struct {
 }
 
 type updateBoxInput struct {
-	GPUDevices *[]native.GPUSelection `json:"gpu_devices,omitempty" jsonschema:"Omit to preserve GPU; empty list removes; one exact PCI GPU selection from host_status attaches it to a stopped Box. GPU is shared, not reserved."`
-	Description *string `json:"description,omitempty" jsonschema:"Optional Box description; up to 512 UTF-8 bytes. Empty clears the description."`
+	GPUDevices  *[]native.GPUSelection `json:"gpu_devices,omitempty" jsonschema:"Omit to preserve GPU; empty list removes; one exact PCI GPU selection from host_status attaches it to a stopped Box. GPU is shared, not reserved."`
+	Description *string                `json:"description,omitempty" jsonschema:"Optional Box description; up to 512 UTF-8 bytes. Empty clears the description."`
 	native.InstanceOptions
 	BoxID          string `json:"box_id"`
 	IdempotencyKey string `json:"idempotency_key"`

@@ -168,7 +168,9 @@ func TestForwardRecordedProjectCapabilityEvolution(t *testing.T) {
 		}
 		old := nativePrepareProject(before)
 		old.Config["restricted.devices.gpu"] = "block"
-		if !forwardRecordedProjectValid(before, old) { t.Fatal("exact GPU-block predecessor refused") }
+		if !forwardRecordedProjectValid(before, old) {
+			t.Fatal("exact GPU-block predecessor refused")
+		}
 		for _, key := range []string{"restricted.snapshots", "restricted.backups"} {
 			if v, ok := before.Config[key]; ok {
 				old.Config[key] = v

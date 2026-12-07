@@ -53,8 +53,8 @@ type InstanceAction struct {
 }
 
 type InstanceChanges struct {
-	GPUDevices *[]GPUSelection `json:",omitempty"`
-	Description *string `json:",omitempty"`
+	GPUDevices  *[]GPUSelection `json:",omitempty"`
+	Description *string         `json:",omitempty"`
 	CPU         *int
 	MemoryMiB   *int64
 	DiskGiB     *int64
@@ -77,8 +77,8 @@ func InstanceChangesMatch(c InstanceChanges, actual BoxState) bool {
 }
 
 type BoxState struct {
-	GPUDevices []GPUSelection `json:"gpu_devices,omitempty"`
-	GPUConfigState string `json:"gpu_config_state,omitempty"`
+	GPUDevices       []GPUSelection    `json:"gpu_devices,omitempty"`
+	GPUConfigState   string            `json:"gpu_config_state,omitempty"`
 	Type             string            `json:"type,omitempty"`
 	Ephemeral        *bool             `json:"ephemeral,omitempty"`
 	Stateful         *bool             `json:"stateful,omitempty"`
@@ -176,7 +176,9 @@ func nicPrivate(devices api.DevicesMap) bool {
 // egress only after a reviewed box_create(internet=true) or box_update.
 func nicProfilePrivate(devices api.DevicesMap) bool {
 	for _, d := range devices {
-		if d["type"] == "gpu" { return false }
+		if d["type"] == "gpu" {
+			return false
+		}
 	}
 	if !nicPrivate(devices) {
 		return false
@@ -590,7 +592,9 @@ func (r Reader) SetPowerWithTimeout(ctx context.Context, name, uuid, action stri
 		return "", ErrUnsafeNetwork
 	}
 	if action != "stop" {
-		if err := checkGPUStart(c, r.Project, fresh); err != nil { return "", err }
+		if err := checkGPUStart(c, r.Project, fresh); err != nil {
+			return "", err
+		}
 	}
 	op, err := c.UpdateInstanceState(name, api.InstanceStatePut{Action: action, Timeout: timeout}, "")
 	if err != nil {
@@ -743,7 +747,9 @@ func (r Reader) UpdateBox(ctx context.Context, name, uuid string, changes Instan
 		devices[key]["size"] = fmt.Sprintf("%dGiB", *changes.DiskGiB)
 		w.Devices = devices
 	}
-	if err := applyGPUChange(c, r.Project, inst, &w, changes.GPUDevices); err != nil { return "", err }
+	if err := applyGPUChange(c, r.Project, inst, &w, changes.GPUDevices); err != nil {
+		return "", err
+	}
 	op, err := c.UpdateInstance(name, w, etag)
 	if err != nil {
 		return "", err

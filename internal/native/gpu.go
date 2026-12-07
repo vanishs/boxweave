@@ -17,21 +17,21 @@ import (
 // per Box. A card may be configured in many owned Boxes. This is native
 // physical-device access, not an exclusive reservation or render-only grant.
 type GPUSelection struct {
-	PCI string `json:"pci" jsonschema:"Exact full PCI address from host_status.gpu_inventory."`
-	VendorID string `json:"vendor_id" jsonschema:"Exact four-digit lowercase PCI vendor ID."`
+	PCI       string `json:"pci" jsonschema:"Exact full PCI address from host_status.gpu_inventory."`
+	VendorID  string `json:"vendor_id" jsonschema:"Exact four-digit lowercase PCI vendor ID."`
 	ProductID string `json:"product_id" jsonschema:"Exact four-digit lowercase PCI product ID."`
 }
 
 type GPUCard struct {
 	GPUSelection
-	Vendor string `json:"vendor,omitempty"`
-	Product string `json:"product,omitempty"`
-	Driver string `json:"driver,omitempty"`
-	RenderNode bool `json:"render_node"`
+	Vendor     string `json:"vendor,omitempty"`
+	Product    string `json:"product,omitempty"`
+	Driver     string `json:"driver,omitempty"`
+	RenderNode bool   `json:"render_node"`
 }
 
 type GPUInventory struct {
-	State string `json:"state"`
+	State string    `json:"state"`
 	Cards []GPUCard `json:"cards"`
 }
 
@@ -39,13 +39,13 @@ const gpuDeviceName = "bw-gpu0"
 const gpuIntentKey = "user.boxweave.gpu"
 
 var (
-	gpuPCI = regexp.MustCompile("^[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\\.[0-7]$")
-	gpuPCIID = regexp.MustCompile("^[0-9a-f]{4}$")
-	ErrGPUInvalid = fmt.Errorf("GPU_INVALID_SELECTION: exact PCI, vendor and product required; at most one GPU in this candidate: %w", ErrNativeUnsupported)
+	gpuPCI            = regexp.MustCompile("^[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\\.[0-7]$")
+	gpuPCIID          = regexp.MustCompile("^[0-9a-f]{4}$")
+	ErrGPUInvalid     = fmt.Errorf("GPU_INVALID_SELECTION: exact PCI, vendor and product required; at most one GPU in this candidate: %w", ErrNativeUnsupported)
 	ErrGPUUnavailable = fmt.Errorf("GPU_INVENTORY_UNVERIFIED: requested GPU is not uniquely available: %w", ErrNativeUnsupported)
-	ErrGPUDenied = fmt.Errorf("PROJECT_GPU_DENIED: native Project GPU permission is not enabled: %w", ErrNativeUnsupported)
-	ErrGPUStopped = fmt.Errorf("GPU_REQUIRES_STOPPED: stop the Box before changing its GPU: %w", ErrNativeUnsupported)
-	ErrGPUDrift = fmt.Errorf("GPU_CONFIG_UNVERIFIED: native GPU configuration is not an exact managed attachment: %w", ErrNativeUnsupported)
+	ErrGPUDenied      = fmt.Errorf("PROJECT_GPU_DENIED: native Project GPU permission is not enabled: %w", ErrNativeUnsupported)
+	ErrGPUStopped     = fmt.Errorf("GPU_REQUIRES_STOPPED: stop the Box before changing its GPU: %w", ErrNativeUnsupported)
+	ErrGPUDrift       = fmt.Errorf("GPU_CONFIG_UNVERIFIED: native GPU configuration is not an exact managed attachment: %w", ErrNativeUnsupported)
 )
 
 func (g GPUSelection) valid() bool {
@@ -57,7 +57,7 @@ func (g GPUSelection) marker() string {
 }
 
 func (g GPUSelection) device() map[string]string {
-	return map[string]string{"type":"gpu", "gputype":"physical", "pci":g.PCI, "vendorid":g.VendorID, "productid":g.ProductID}
+	return map[string]string{"type": "gpu", "gputype": "physical", "pci": g.PCI, "vendorid": g.VendorID, "productid": g.ProductID}
 }
 
 func ValidateGPUSelection(v *[]GPUSelection) error {
@@ -71,7 +71,7 @@ func ValidateGPUSelection(v *[]GPUSelection) error {
 }
 
 func cardSelection(c api.ResourcesGPUCard) GPUSelection {
-	return GPUSelection{PCI:c.PCIAddress, VendorID:c.VendorID, ProductID:c.ProductID}
+	return GPUSelection{PCI: c.PCIAddress, VendorID: c.VendorID, ProductID: c.ProductID}
 }
 
 // Require one unique matching inventory identity; never select by DRM index
@@ -100,7 +100,7 @@ func gpuCards(c incus.InstanceServer) ([]api.ResourcesGPUCard, error) {
 
 // Only projected GPU metadata crosses MCP; no raw server hardware inventory.
 func (r Reader) ReadGPUInventory(ctx context.Context) GPUInventory {
-	out := GPUInventory{State:"UNAVAILABLE", Cards:[]GPUCard{}}
+	out := GPUInventory{State: "UNAVAILABLE", Cards: []GPUCard{}}
 	c, err := r.confined(ctx)
 	if err != nil {
 		return out
@@ -123,9 +123,9 @@ func (r Reader) ReadGPUInventory(ctx context.Context) GPUInventory {
 		if !g.valid() || !matchGPU(cards, g) {
 			continue
 		}
-		out.Cards = append(out.Cards, GPUCard{GPUSelection:g, Vendor:card.Vendor, Product:card.Product, Driver:card.Driver, RenderNode:true})
+		out.Cards = append(out.Cards, GPUCard{GPUSelection: g, Vendor: card.Vendor, Product: card.Product, Driver: card.Driver, RenderNode: true})
 	}
-	slices.SortFunc(out.Cards, func(a,b GPUCard) int { return strings.Compare(a.PCI,b.PCI) })
+	slices.SortFunc(out.Cards, func(a, b GPUCard) int { return strings.Compare(a.PCI, b.PCI) })
 	if len(out.Cards) > 32 {
 		out.Cards = out.Cards[:32]
 		out.State = "PARTIAL"
@@ -145,21 +145,21 @@ func observedGPU(inst *api.Instance) ([]GPUSelection, bool) {
 		if d["type"] != "gpu" && name != gpuDeviceName {
 			continue
 		}
-		g := GPUSelection{PCI:d["pci"], VendorID:d["vendorid"], ProductID:d["productid"]}
-		if name != gpuDeviceName || !g.valid() || !maps.Equal(d,g.device()) || !maps.Equal(inst.Devices[name],d) || inst.Config[gpuIntentKey] != g.marker() || inst.ExpandedConfig[gpuIntentKey] != g.marker() {
+		g := GPUSelection{PCI: d["pci"], VendorID: d["vendorid"], ProductID: d["productid"]}
+		if name != gpuDeviceName || !g.valid() || !maps.Equal(d, g.device()) || !maps.Equal(inst.Devices[name], d) || inst.Config[gpuIntentKey] != g.marker() || inst.ExpandedConfig[gpuIntentKey] != g.marker() {
 			return nil, false
 		}
-		out = append(out,g)
+		out = append(out, g)
 	}
-	for name,d := range inst.Devices {
-		if (d["type"] == "gpu" || name == gpuDeviceName) && !maps.Equal(d,inst.ExpandedDevices[name]) {
+	for name, d := range inst.Devices {
+		if (d["type"] == "gpu" || name == gpuDeviceName) && !maps.Equal(d, inst.ExpandedDevices[name]) {
 			return nil, false
 		}
 	}
 	if len(out) == 0 && (inst.Config[gpuIntentKey] != "" || inst.ExpandedConfig[gpuIntentKey] != "") {
 		return nil, false
 	}
-	return out,true
+	return out, true
 }
 
 func verifyGPUAvailability(c incus.InstanceServer, project string, want GPUSelection) error {
@@ -171,7 +171,7 @@ func verifyGPUAvailability(c incus.InstanceServer, project string, want GPUSelec
 		return ErrGPUDenied
 	}
 	cards, err := gpuCards(c)
-	if err != nil || !matchGPU(cards,want) {
+	if err != nil || !matchGPU(cards, want) {
 		return ErrGPUUnavailable
 	}
 	return nil
@@ -193,16 +193,16 @@ func applyGPUChange(c incus.InstanceServer, project string, inst *api.Instance, 
 		return ErrGPUDrift
 	}
 	if len(*want) == 1 {
-		if err := verifyGPUAvailability(c,project,(*want)[0]); err != nil {
+		if err := verifyGPUAvailability(c, project, (*want)[0]); err != nil {
 			return err
 		}
 	}
 	devices := api.DevicesMap{}
-	for k,d := range w.Devices {
+	for k, d := range w.Devices {
 		devices[k] = maps.Clone(d)
 	}
-	delete(devices,gpuDeviceName)
-	delete(w.Config,gpuIntentKey)
+	delete(devices, gpuDeviceName)
+	delete(w.Config, gpuIntentKey)
 	if len(*want) == 1 {
 		g := (*want)[0]
 		devices[gpuDeviceName] = g.device()
@@ -223,9 +223,9 @@ func checkGPUStart(c incus.InstanceServer, project string, inst *api.Instance) e
 	if len(gpus) != 1 {
 		return errors.New("GPU configuration not verified")
 	}
-	return verifyGPUAvailability(c,project,gpus[0])
+	return verifyGPUAvailability(c, project, gpus[0])
 }
 
 func gpuChangesMatch(want *[]GPUSelection, actual BoxState) bool {
-	return want == nil || actual.GPUConfigState != "UNVERIFIED" && slices.Equal(*want,actual.GPUDevices)
+	return want == nil || actual.GPUConfigState != "UNVERIFIED" && slices.Equal(*want, actual.GPUDevices)
 }

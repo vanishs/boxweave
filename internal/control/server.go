@@ -78,7 +78,7 @@ type Service struct {
 }
 
 type HostStatus struct {
-	GPUInventory *native.GPUInventory `json:"gpu_inventory,omitempty"`
+	GPUInventory            *native.GPUInventory          `json:"gpu_inventory,omitempty"`
 	StageCapacityStatus     string                        `json:"stage_capacity_status"`
 	StageCapacity           *state.StageCapacityReport    `json:"stage_capacity,omitempty"`
 	TrackingID              string                        `json:"tracking_id"`

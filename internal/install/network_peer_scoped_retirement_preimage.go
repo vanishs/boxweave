@@ -92,7 +92,9 @@ func forwardRecordedProjectValid(before, after api.ProjectPut) bool {
 		return true
 	}
 	current.Config["restricted.devices.gpu"] = "block"
-	if reflect.DeepEqual(after, current) { return true }
+	if reflect.DeepEqual(after, current) {
+		return true
+	}
 	for _, key := range []string{"restricted.snapshots", "restricted.backups"} {
 		if value, ok := before.Config[key]; ok {
 			current.Config[key] = value
