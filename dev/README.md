@@ -4,7 +4,7 @@ This is an optional CLI reference for the development harness, not an entry requ
 
 ## Skill-native entry
 
-The canonical daily skills are [Box development](../.agents/skills/box-development/SKILL.md), [verification](../.agents/skills/verification/SKILL.md) and [task resume](../.agents/skills/task-resume/SKILL.md). The [explicit BDH optimization entry](../.agents/skills/bdh-optimize/SKILL.md) is only for an owner request. Clients with repository skill discovery can select them when relevant; a GitHub/MCP-only agent can open the same links directly. Claude locators delegate to the canonical files. Real client activation depends on the client and permissions. The legacy skill bodies remain at their original paths for history, not as additional default instructions.
+Select only relevant canonical skills: [Box development](../.agents/skills/box-development/SKILL.md), [MCP development](../.agents/skills/mcp-development/SKILL.md), [verification](../.agents/skills/verification/SKILL.md), [CI optimization](../.agents/skills/ci-optimization/SKILL.md) and [task resume](../.agents/skills/task-resume/SKILL.md) for repository work. For ordinary product workloads and live runtime symptoms, see the [two independently portable product skills](../docs/getting-started/AGENT_SKILLS.md). The [explicit BDH optimization entry](../.agents/skills/bdh-optimize/SKILL.md) is only for an owner request. Clients with repository skill discovery can select them when relevant; a GitHub/MCP-only agent can open the same links directly. Claude locators delegate to the canonical files. Real client activation depends on the client and permissions. The legacy skill bodies remain at their original paths for history, not as additional default instructions.
 
 ## Universal entry
 
@@ -46,7 +46,7 @@ python3 dev/bwdev --json context --query "CI failure" --limit 3
 ```
 
 Use `doctor --require go-compatible --require base` when a task needs the current local Go minimum and origin/v1. `--require go` still checks presence only. The local minimum check neither downloads a toolchain nor proves native readiness. A missing optional dependency is not a global blocker.
-For targeted bilingual discovery, use `context --query '测试失败' --limit 3 --compact` or the detailed default. `--all` remains strict; a targeted query reports missing references and returns valid remaining assets with REVIEW_REQUIRED. Do not interpret partial discovery as complete inventory.
+For targeted bilingual discovery, use `context --query '测试失败' --limit 3 --compact` or the detailed default. `--all` remains strict; a targeted query reports missing references and returns valid remaining assets with REVIEW_REQUIRED. Do not interpret partial discovery as complete inventory. Query-only discovery assumes the current BoxWeave context unless the query explicitly points elsewhere; it is not general intent detection. Prefer known paths or explicit `--path` when the scope is already known. An empty result is valid; do not use BoxWeave recommendations for an unrelated project merely because a generic technical term matches.
 Use `checkpoint capture` and `checkpoint check` with the
 [template and example](templates/CHECKPOINT.md); persist the local checkpoint
 through an authorized remote branch or PR. The commands do not claim native

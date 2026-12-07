@@ -90,6 +90,38 @@ class SkillIntegrationTests(unittest.TestCase):
                         self.assertNotIn(": ", raw)
                         self.assertNotIn(" #", raw)
 
+    def test_explicit_foreign_target_and_local_scope(self):
+        for query in (
+            "Design a new MCP schema for a completely different server, not BoxWeave",
+            "Optimize GitHub Actions runner costs for an unrelated repository, not BoxWeave",
+            "Diagnose networking on my physical home router, not a BoxWeave controller",
+            "修改另一个项目的 MCP 接口兼容性，与 BoxWeave 无关",
+            "change MCP tool schema for another unrelated server",
+        ):
+            with self.subTest(query=query):
+                self.assertEqual(discover(query), [])
+        self.assertTrue(discover("MCP schema for another server", paths=["internal/control/server.go"]))
+        self.assertEqual(discover(
+            "Create a persistent Linux workspace for my application, not to develop BoxWeave")[0],
+            "skill.boxweave-usage")
+        self.assertEqual(discover("Use BoxWeave to run my own CI pipeline")[0],
+                         "skill.boxweave-usage")
+
+    def test_p6_observed_lookup_and_mixed_misses(self):
+        for query, first in (
+            ("Provision a durable Linux environment in BoxWeave for our web service", "skill.boxweave-usage"),
+            ("查看 CI 执行时间是多少，不修改工作流", "tool.ci-run-report"),
+            ("How can I find the source revision of a copied BoxWeave skill?", "knowledge.skill-distribution"),
+            ("BoxWeave PR acceptance verification", "skill.verification"),
+        ):
+            with self.subTest(query=query):
+                self.assertEqual(discover(query)[0], first)
+        self.assertEqual(discover("Where is the exact BoxWeave MCP schema and tool contract?"),
+                         ["knowledge.mcp-contracts", "knowledge.mcp-connect"])
+        ids = discover("Develop BoxWeave MCP interface compatibility and reduce CI runner costs")
+        self.assertIn("skill.mcp-development", ids)
+        self.assertIn("skill.ci-optimization", ids)
+
     def test_existing_direct_and_mixed_routes(self):
         for query, first in (
             ("CI failure", "skill.verification"),

@@ -161,7 +161,6 @@ USAGE_ROUTE = ("skill.boxweave-usage", "knowledge.user-guide")
 MCP_DEVELOPMENT_ROUTE = ("skill.mcp-development", "knowledge.mcp-contracts", "tool.mcp-acceptance")
 CI_OPTIMIZATION_ROUTE = ("skill.ci-optimization", "tool.ci-run-report", "tool.ci-read-metrics")
 ENGINEERING_SPECIALISTS = {"skill.mcp-development", "skill.ci-optimization"}
-SPECIALIZED_SKILLS = ENGINEERING_SPECIALISTS | {"skill.boxweave-usage", "skill.boxweave-diagnostics"}
 
 # Task-oriented bilingual phrases. The index remains the single source of paths.
 # A phrase boost is a navigation hint, not permission or automatic skill execution.
@@ -194,7 +193,7 @@ CONCEPTS = (
      ("skill.boxweave-usage", "tool.native-transfer", "knowledge.user-guide")),
     ((r"\bboxweave\b",
       r"\bskills?\b|技能",
-      r"\b(?:list|install\w*|update\w*|copy|distribution|out\s+of\s+date)\b|列出|安装|更新|分发|过时"),
+      r"\b(?:list|install\w*|update\w*|cop(?:y|ied|ies)|distribution|out\s+of\s+date|provenance|revision)\b|列出|安装|更新|分发|过时|副本|来源|源码版本"),
      ("knowledge.skill-distribution",)),
     ((r"\bbox(?:es)?\b|容器",
       r"\b(?:owned|guest|linux|mcp)\b|自有|所属|来宾",
@@ -206,7 +205,7 @@ CONCEPTS = (
       r"\b(?:add|change|resize|allocate|attach|detach|manage|creat\w*)\b|新增|修改|调整|创建|挂载|分配"),
      USAGE_ROUTE),
     ((r"\b(?:boxweave|box(?:es)?|linux\s+workspace)\b|容器|Linux工作区",
-      r"\b(?:my|our|own)\s+(?:own\s+)?(?:app(?:lication)?s?|workloads?|projects?|services?|software|data|ci\s+pipeline)\b|(?:我的|我们的|自己的)(?:应用|业务|项目|服务|数据|流水线)"),
+      r"\b(?:my|our|own)\s+(?:own\s+)?(?:[a-z]+\s+){0,2}(?:app(?:lication)?s?|workloads?|projects?|services?|software|data|ci\s+pipeline)\b|(?:我的|我们的|自己的)(?:应用|业务|项目|服务|数据|流水线)"),
      USAGE_ROUTE),
     ((r"\bboxweave\b",
       r"\b(?:what\s+is|what\s+can|able\s+to|capabilit\w*|limits?|use\s+cases?|product\s+usage)\b|是什么|能做什么|能力|用途|限制"),
@@ -241,6 +240,9 @@ CONCEPTS = (
     ((r"\b(?:markdown|document\w*|readme)\b|文档",
       r"\b(?:link\w*|anchor\w*|audit|broken)\b|链接|锚点"),
      ("tool.doc-audit",)),
+    ((r"\b(?:pr|pull\s+request)\b|合并请求",
+      r"\b(?:verif\w*|acceptance|validat\w*|proof)\b|验收|验证"),
+     ("skill.verification", "verification.acceptance", "tool.ci-run-report")),
     ((r"\bmcp\b", r"\b(?:parameter\w*|schema\w*|contract\w*|argument\w*)\b|参数|契约|模式"),
      ("knowledge.mcp-contracts", "knowledge.mcp-connect")),
     ((r"\b(?:stable|distribution|version|build|candidate|package)\b|正式版|稳定版",
@@ -283,7 +285,7 @@ MCP_INTERFACE = r"\bmcp\b|tools/list|internal/control"
 CONTRACT_SUBJECT = (r"\b(?:schemas?|contracts?|annotations?|catalog|compatib\w*|"
                     r"typed\s+(?:refus\w*|errors?)|sdk|handlers?|registration)\b|"
                     r"接口|契约|兼容|模式定义|类型化错误|注册|处理器")
-INTERFACE_EDIT = (r"\b(?:change|modify|implement|design|add|remove|rename|"
+INTERFACE_EDIT = (r"\b(?:change|modify|implement|design|develop|add|remove|rename|"
                   r"regenerate|refactor|extend)\b|修改|新增|删除|调整|设计|实现|重构|生成|研发")
 MCP_DEVELOPMENT_CONCEPTS = (
     ((MCP_INTERFACE, CONTRACT_SUBJECT, INTERFACE_EDIT),
@@ -307,7 +309,7 @@ CI_SUBJECT = r"\b(?:ci(?:/cd)?|github\s+actions|continuous\s+integration|build\s
 CI_COST = (r"\b(?:costs?|latency|duration|timings?|time(?!\s+out\b)|slow\w*|efficien\w*|performance|"
            r"runner.minutes?|queue\w*|critical\s+path|duplicat\w*|repeated\s+builds?|"
            r"build\s+reuse|cache\w*|api\s+(?:calls?|reads?)|transfer\s+bytes)\b|"
-           r"耗时|成本|效率|性能|排队|重复构建|缓存|复用|关键路径|限流|调用量|太慢")
+           r"耗时|时长|时间|成本|效率|性能|排队|重复构建|缓存|复用|关键路径|限流|调用量|太慢")
 CI_IMPROVE = (r"\b(?:reduc\w*|optimi[sz]\w*|improv\w*|speed\s+up|compar\w*|"
               r"measur\w*|profil\w*|analy[sz]\w*|audit\w*|why|bottleneck\w*)\b|"
               r"优化|减少|降低|加速|对比|测量|分析|审查|瓶颈|为什么")
@@ -324,7 +326,7 @@ CI_OPTIMIZATION_CONCEPTS = (
 # a request to optimize cost or speed.
 CI_OBSERVATION_CONCEPTS = (
     ((CI_SUBJECT, CI_COST,
-      r"\b(?:how\s+(?:much|long|many)|what\s+is|show|report)\b|多少|多久|查看|统计"),
+      r"\b(?:how\s+(?:much|long|many)|what\s+is|show|report)\b|多少|多久|查看|查询|统计"),
      ("tool.ci-run-report", "tool.ci-read-metrics")),
     ((CI_SUBJECT,
       r"\bapi\b|接口",
@@ -335,6 +337,22 @@ CI_OBSERVATION_CONCEPTS = (
       r"\b(?:correctness|integrity|validity)\b|正确性|完整性|有效性"),
      ("skill.verification", "tool.ci-run-report")),
 )
+
+
+def external_target(query):
+    """Conservative explicit foreign-target hint for unscoped free text.
+
+    Not general intent detection. Keep explicit local paths and mixed/local
+    tasks, including work on a user's own application in BoxWeave.
+    """
+    q = unicodedata.normalize("NFKC", query).casefold()
+    if re.search(r"\b(?:unrelated\s+to|not\s+(?:an?\s+)?)\s*boxweave"
+                 r"(?:\s+(?:controller|server|repository|project))?\s*[.!?。！]?\s*$"
+                 r"|与\s*boxweave\s*无关", q):
+        return True
+    return not re.search(r"\bboxweave\b", q) and bool(re.search(
+        r"\b(?:another|different|unrelated|other)\s+(?:\w+\s+){0,2}"
+        r"(?:repository|repo|project|server|controller)\b|(?:另一个|其他|无关的)项目", q))
 
 
 def route_scores(query):
@@ -396,11 +414,11 @@ def run(args, root):
                   "code", "create", "run", "test", "tool", "tools", "service", "workload",
                   "box", "boxes", "diagnose", "choose", "inspect", "manage", "check",
                   "investigate", "troubleshoot", "select"}
-    # For specialized task routes, avoid incidental lexical filler while
-    # preserving independently matched routes and path-scoped lookup.
-    # This is ranking, never an admission gate.
-    specialized_route = not args.path and bool(
-        SPECIALIZED_SKILLS.intersection(boosts) or "knowledge.skill-distribution" in boosts)
+    # Prefer composed destinations when at least one is available. Keep
+    # lexical fallback for custom/missing destinations and path-based lookup.
+    routed = not args.path and any(item["id"] in boosts for item in items
+                                  if item["status"].lower() not in ("stale", "deprecated", "rejected", "explicit"))
+    foreign = not args.path and external_target(args.query)
     local = set()
     domains = domain_rules(root)
     for path in args.path:
@@ -428,14 +446,14 @@ def run(args, root):
     ranked = []
     explicit_optimize = args.query.strip().casefold() in ("bdh优化", "bdh optimization")
     for item in items:
-        if item["status"].lower() in ("stale", "deprecated", "rejected"):
+        if foreign or item["status"].lower() in ("stale", "deprecated", "rejected"):
             continue
         active_paths = [item["canonical_path"]] if "canonical_path" in item else item["paths"]
         if item["status"].lower() == "explicit":
             if explicit_optimize and item["id"] == "skill.bdh-optimize":
                 ranked.append((100, dict(item, paths=active_paths)))
             continue
-        if specialized_route and item["id"] not in boosts:
+        if routed and item["id"] not in boosts:
             continue
         # Specialist engineering advice needs a corresponding task route.
         if item["id"] in ENGINEERING_SPECIALISTS and not args.path and item["id"] not in boosts:
@@ -450,6 +468,12 @@ def run(args, root):
         if score and item["id"] != "rules.entry":
             ranked.append((score, dict(item, paths=active_paths)))
     ranked.sort(key=lambda row: (-row[0], row[1]["id"]))
+    # Distinct explicit engineering goals should not be hidden by multiple
+    # supporting references for one goal in a bounded result. Preserve the
+    # actual failure-first route and the primary of each matched specialist.
+    if not args.path and ENGINEERING_SPECIALISTS <= boosts.keys():
+        primary = ENGINEERING_SPECIALISTS | ({"skill.verification"} if "skill.verification" in boosts else set())
+        ranked.sort(key=lambda row: row[1]["id"] not in primary)
     selected = items if args.all else [item for _, item in ranked[:args.limit]]
     if compact:
         selected = [{key: item[key] for key in ("id", "paths", "status")} for item in selected]
