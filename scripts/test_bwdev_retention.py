@@ -59,9 +59,9 @@ class RetentionTests(unittest.TestCase):
     def test_current_entry_points_link_canonical_resume(self):
         docs = (ROOT / "docs/INDEX.md").read_text()
         template = (ROOT / "dev/templates/CHECKPOINT.md").read_text()
-        self.assertIn("../.agents/skills/task-resume/SKILL.md", docs)
+        self.assertIn("../.agents/skills/boxweave-task-resume/SKILL.md", docs)
         self.assertNotIn("../dev/skills/task-resume/SKILL.md", docs)
-        self.assertIn("../../.agents/skills/task-resume/references/continuity.md", template)
+        self.assertIn("../../.agents/skills/boxweave-task-resume/references/continuity.md", template)
         self.assertNotIn("../skills/task-resume/SKILL.md", template)
 
     def test_legacy_help_remains_explicit(self):

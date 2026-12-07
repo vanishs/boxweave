@@ -120,7 +120,7 @@ class DocAuditTests(unittest.TestCase):
                     "dev/skills/harness-improver/SKILL.md", "dev/legacy/p9/README.md"]
         for path in retained:
             self.put(path, "# Original\n[old link](missing.md)\n")
-        self.put(".agents/skills/verification/SKILL.md", "# Canonical\n")
+        self.put(".agents/skills/boxweave-verification/SKILL.md", "# Canonical\n")
         original = doc_audit.read
         observed = []
         def read(root, path):

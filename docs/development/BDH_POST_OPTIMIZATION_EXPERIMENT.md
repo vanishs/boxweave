@@ -8,7 +8,7 @@ Follow-up to merged [PR #244](https://github.com/vanishs/boxweave/pull/244). Use
 
 - Record the actual v1 starting SHA and the relevant current skill/tool, not a historical plan's assumptions.
 - Select the actual owner-requested run; preserve its original outcome, evidence, candidate diff and limitations, including no-change or failed outcomes. If it runs in another conversation, use the original PR/commit and a concise sanitized handoff; do not invent missing observations.
-- Keep the first run's ordinary behavior intact. Do not inject a preferred answer, add a compulsory reporting step, or use this experiment plan as a substitute for the canonical [optimization skill](../../.agents/skills/bdh-optimize/SKILL.md).
+- Keep the first run's ordinary behavior intact. Do not inject a preferred answer, add a compulsory reporting step, or use this experiment plan as a substitute for the canonical [optimization skill](../../.agents/skills/boxweave-bdh-optimization/SKILL.md).
 - Prefer the existing PR branch for experimental changes when practical; otherwise review the separately identified candidate without replaying its effects.
 
 ## P1 — Review the actual optimization

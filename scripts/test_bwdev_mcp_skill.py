@@ -63,10 +63,10 @@ class MCPDevelopmentSkillTests(unittest.TestCase):
                 self.assertNotIn("skill.mcp-development", ids)
 
     def test_canonical_developer_references_and_locator(self):
-        name = "mcp-development"
+        name = "boxweave-mcp-development"
         folder = ROOT / ".agents/skills" / name
         path = (folder / "SKILL.md").relative_to(ROOT).as_posix()
-        rows = [row for row in context.assets(ROOT) if row["id"] == "skill." + name]
+        rows = [row for row in context.assets(ROOT) if row["id"] == context.skill_asset_id(name)]
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["canonical_path"], path)
         self.assertEqual(rows[0]["paths"], [path])

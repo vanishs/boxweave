@@ -13,6 +13,31 @@ STOP = {"a", "an", "the", "and", "or", "to", "of", "for", "after", "in", "with",
         "means", "want", "need", "needs", "use", "using", "execute"}
 
 
+# Client-facing names changed in P7.1; evidence IDs deliberately stay stable.
+# Historical dev/skills paths retain their original bodies and names.
+SKILL_RENAMES = {
+    "box-development": "boxweave-dev-environment",
+    "mcp-development": "boxweave-mcp-development",
+    "verification": "boxweave-verification",
+    "ci-optimization": "boxweave-ci-optimization",
+    "task-resume": "boxweave-task-resume",
+    "bdh-optimize": "boxweave-bdh-optimization",
+}
+SKILL_STABLE_IDS = {new: "skill." + old for old, new in SKILL_RENAMES.items()}
+
+
+def skill_asset_id(name):
+    return SKILL_STABLE_IDS.get(name, "skill." + name)
+
+
+def current_skill_path(path):
+    """Resolve renamed canonical/Claude paths, not historical dev/skills."""
+    parts = path.split("/")
+    if len(parts) >= 3 and parts[:2] in ([".agents", "skills"], [".claude", "skills"]):
+        parts[2] = SKILL_RENAMES.get(parts[2], parts[2])
+    return "/".join(parts)
+
+
 def tokens(text):
     return set(TOKEN.findall(unicodedata.normalize("NFKC", text).casefold())) - STOP
 
@@ -69,7 +94,7 @@ def assets(root, findings=None):
         for skill in sorted((root / directory).glob("*/SKILL.md")):
             if not skill.resolve().is_relative_to(root.resolve()):
                 raise HarnessError("Skill path leaves repository")
-            asset_id = "skill." + skill.parent.name
+            asset_id = skill_asset_id(skill.parent.name)
             path = skill.relative_to(root).as_posix()
             # The original body is retained at its original path for explicit
             # historical consumers, but is not loaded during normal discovery.
@@ -85,9 +110,11 @@ def assets(root, findings=None):
             name, description = skill_header(skill)
             if name != skill.parent.name:
                 raise HarnessError(f"Invalid skill header: {skill.parent.name}")
-            asset_id = "skill." + name
+            asset_id = skill_asset_id(name)
             path = skill.relative_to(root).as_posix()
             if directory == ".agents/skills":
+                if name in SKILL_RENAMES:
+                    raise HarnessError(f"Obsolete canonical skill name: {name}")
                 canonical[asset_id] = path
             if asset_id in items:
                 if path not in items[asset_id]["paths"]:
@@ -390,6 +417,13 @@ def route_scores(query):
     # optimization as permission to weaken or rerun the check.
     if "skill.ci-optimization" in scores and "skill.verification" in scores:
         scores["skill.verification"] = max(scores["skill.verification"], 150)
+    # An exact old/current client name is a compatibility lookup, never an
+    # authorization. Keep the optimizer's existing explicit-only trigger.
+    exact = unicodedata.normalize("NFKC", query).strip().casefold()
+    if exact in SKILL_RENAMES or exact in SKILL_STABLE_IDS:
+        asset_id = skill_asset_id(exact)
+        if asset_id != "skill.bdh-optimize":
+            scores[asset_id] = max(scores.get(asset_id, 0), 160)
     return scores
 
 
@@ -422,7 +456,8 @@ def run(args, root):
     local = set()
     domains = domain_rules(root)
     for path in args.path:
-        candidate = repo_path(root, path)
+        requested = repo_path(root, path).relative_to(root.resolve()).as_posix()
+        candidate = repo_path(root, current_skill_path(requested))
         rel = candidate.relative_to(root.resolve()).as_posix()
         words.update(TOKEN.findall(rel.lower()))
         for prefix, domain in domains.items():

@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT / "dev"))
 from harness import context, scope, evolution
 from harness.common import HarnessError
 
-SKILL = ".agents/skills/bdh-optimize/SKILL.md"
+SKILL = ".agents/skills/boxweave-bdh-optimization/SKILL.md"
 
 
 class OptimizeTests(unittest.TestCase):
@@ -53,12 +53,12 @@ class OptimizeTests(unittest.TestCase):
 
     def test_current_scope_allows_canonical_and_protects_retired_assets(self):
         self.assertTrue(scope.allowed_path(SKILL))
-        self.assertTrue(scope.allowed_path(".agents/skills/bdh-optimize/references/optimization.md"))
+        self.assertTrue(scope.allowed_path(".agents/skills/boxweave-bdh-optimization/references/optimization.md"))
         self.assertTrue(scope.allowed_path("dev/harness/signals.py"))
         for path in (*scope.RETAINED_IMPLEMENTATIONS, "AGENTS.md", "dev/BOOTSTRAP.md",
                      "dev/legacy/p1/cli.py", "dev/learning/BDH-L012/00000001.json",
                      ".github/workflows/quality-gate.yml", "internal/install/stage.go",
-                     ".agents/skills/bdh-optimize/references/AGENTS.md"):
+                     ".agents/skills/boxweave-bdh-optimization/references/AGENTS.md"):
             with self.subTest(path=path):
                 self.assertFalse(scope.allowed_path(path))
                 with self.assertRaises(HarnessError):

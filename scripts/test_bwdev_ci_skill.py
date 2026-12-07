@@ -17,7 +17,7 @@ class CiSkillTests(unittest.TestCase):
             return verification.plan(ROOT)
 
     def test_document_name_is_not_native_recovery_change(self):
-        result = self.plan([".agents/skills/verification/references/ci-recovery.md"])
+        result = self.plan([".agents/skills/boxweave-verification/references/ci-recovery.md"])
         self.assertIn("bwdev", result["recommended_local_checks"])
         self.assertNotIn("recovery-fixture", result["recommended_local_checks"])
         self.assertFalse(any(x.startswith("ci-") for x in result["recommended_local_checks"]))
@@ -57,7 +57,7 @@ class CiSkillTests(unittest.TestCase):
                 self.assertIn("ci-s2-dag-fixture", result["recommended_local_checks"])
                 self.assertEqual(result["status"], "PLAN_ONLY")
         for path in ("docs/development/S2_DAG.md", "scripts/unrelated_dag.py",
-                     ".agents/skills/verification/references/native-lanes.md"):
+                     ".agents/skills/boxweave-verification/references/native-lanes.md"):
             with self.subTest(path=path):
                 self.assertNotIn("ci-s2-dag-fixture", self.plan([path])["recommended_local_checks"])
         self.assertEqual(verification.CHECKS["ci-s2-dag-fixture"],

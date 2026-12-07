@@ -35,3 +35,22 @@ The folder is the portable unit. Do not install multiple same-name copies withou
 | Other MCP-only clients | Use the matching tool definitions and [product documentation](../INDEX.md). A skill loader is optional. |
 
 Client behavior and availability vary; these documentation links are not proof that a particular installation supports discovery or refresh. To update a copied Skill, review the new immutable source, replace the intended copy using the supported client route, and verify the selected name/source. Keep the installed controller version separate. No automatic update, MCP Skills extension, new authentication or product upgrade is required for this manual workflow.
+
+## Canonical names and stable identities
+
+All eight current client-facing Skill names use the boxweave- namespace. The folder name and YAML name match in both canonical and same-checkout Claude directories. The optional development registry continues to use its existing stable evidence IDs so original observations, PR references and frozen evaluations remain comparable.
+
+| Previous client name | Current canonical name | Stable evidence ID |
+| --- | --- | --- |
+| boxweave-usage | boxweave-usage | skill.boxweave-usage |
+| boxweave-diagnostics | boxweave-diagnostics | skill.boxweave-diagnostics |
+| box-development | boxweave-dev-environment | skill.box-development |
+| mcp-development | boxweave-mcp-development | skill.mcp-development |
+| verification | boxweave-verification | skill.verification |
+| ci-optimization | boxweave-ci-optimization | skill.ci-optimization |
+| task-resume | boxweave-task-resume | skill.task-resume |
+| bdh-optimize | boxweave-bdh-optimization | skill.bdh-optimize |
+
+Use the new names in client invocation and installation. The old developer Skill directories are not second discoverable entries; retained dev/skills history is unchanged. The optional locator accepts exact old/current non-optimizer names and renamed path hints, returning current canonical paths with stable IDs. The explicit owner trigger BDH优化 / BDH optimization is unchanged; a name, lookup or mention is not authority to optimize. If a previously installed or cached copy uses an old name, replace only that copy through the client's supported route and verify discovery; do not install both names or automatically upgrade a controller.
+
+Original paths in frozen reports and records describe their historical source. For the pre-rename candidate, see [exact original checkout](https://github.com/vanishs/boxweave/tree/f02e14bc2c97d345bba1258c197da22f2788f9bf/.agents/skills). Use the table above and the [current asset index](../../dev/INDEX.md) to locate current guidance. The two portable product packages keep their existing names and content.

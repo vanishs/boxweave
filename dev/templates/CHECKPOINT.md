@@ -49,4 +49,4 @@ and `--operation-id ORIGINAL_ID` for each relevant operation. Capture records
 observed Git state, not the uncommitted changes themselves. Check exit 1
 means review required, not failed native operation. Independently read relevant original Operations and exact Box/remote state before dependent mutations.
 
-If an actual interruption or resource limit requires a handoff, follow the [current continuity guidance](../../.agents/skills/task-resume/references/continuity.md). In the existing notes/links record observed call count or estimate and scope, actual persistence location, any unsaved bytes, and next safe action. Do not invent remaining quota.
+If an actual interruption or resource limit requires a handoff, follow the [current continuity guidance](../../.agents/skills/boxweave-task-resume/references/continuity.md). In the existing notes/links record observed call count or estimate and scope, actual persistence location, any unsaved bytes, and next safe action. Do not invent remaining quota.

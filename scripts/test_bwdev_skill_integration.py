@@ -58,15 +58,50 @@ class SkillIntegrationTests(unittest.TestCase):
         rows = {a["id"]: a for a in context.assets(ROOT)}
         skills = sorted((ROOT / ".agents/skills").glob("*/SKILL.md"))
         self.assertTrue(skills)
+        self.assertEqual({p.parent.name for p in skills},
+                         {p.parent.name for p in (ROOT / ".claude/skills").glob("*/SKILL.md")})
+        self.assertEqual(len(skills), len({context.skill_asset_id(p.parent.name) for p in skills}))
+        self.assertTrue(all(p.parent.name.startswith("boxweave-") for p in skills))
         for path in skills:
             name = path.parent.name
             rel = path.relative_to(ROOT).as_posix()
             with self.subTest(skill=name):
-                row = rows["skill." + name]
+                row = rows[context.skill_asset_id(name)]
                 self.assertEqual(row["canonical_path"], rel)
                 self.assertEqual(context.skill_header(path)[0], name)
                 self.assertIn(rel, (ROOT / f".claude/skills/{name}/SKILL.md").read_text())
                 self.assertEqual(row["paths"].count(rel), 1)
+
+    def test_renamed_client_names_preserve_stable_ids_and_old_path_lookup(self):
+        rows = {a["id"]: a for a in context.assets(ROOT)}
+        expected = {
+            "box-development": "boxweave-dev-environment",
+            "mcp-development": "boxweave-mcp-development",
+            "verification": "boxweave-verification",
+            "ci-optimization": "boxweave-ci-optimization",
+            "task-resume": "boxweave-task-resume",
+            "bdh-optimize": "boxweave-bdh-optimization",
+        }
+        self.assertEqual(context.SKILL_RENAMES, expected)
+        for old, new in expected.items():
+            with self.subTest(old=old, new=new):
+                self.assertEqual(context.skill_asset_id(new), "skill." + old)
+                old_path = f".agents/skills/{old}/SKILL.md"
+                new_path = f".agents/skills/{new}/SKILL.md"
+                self.assertEqual(rows["skill." + old]["canonical_path"], new_path)
+                self.assertFalse((ROOT / old_path).exists())
+                self.assertFalse((ROOT / f".claude/skills/{old}/SKILL.md").exists())
+                self.assertEqual(context.current_skill_path(old_path), new_path)
+                self.assertEqual(context.current_skill_path(f"dev/skills/{old}/SKILL.md"),
+                                 f"dev/skills/{old}/SKILL.md")
+                self.assertEqual(discover("", paths=[old_path]), discover("", paths=[new_path]))
+                if old != "bdh-optimize":
+                    self.assertEqual(discover(old)[0], "skill." + old)
+                    self.assertEqual(discover(new)[0], "skill." + old)
+                else:
+                    for query in (old, new, "explain " + new):
+                        self.assertNotIn("skill.bdh-optimize", discover(query))
+        self.assertEqual(discover("BDH优化"), ["skill.bdh-optimize"])
 
     def test_current_skill_description_plain_scalar_is_portable(self):
         # The optional locator reads a small metadata subset, not full YAML.
