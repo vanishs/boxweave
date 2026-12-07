@@ -22,7 +22,10 @@ class RetentionTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertTrue(result["assets"])
         paths = [call.args[0].relative_to(ROOT).as_posix() for call in read.call_args_list]
-        self.assertEqual(len(paths), 4)
+        expected = {p.relative_to(ROOT).as_posix()
+                    for p in (ROOT / ".agents/skills").glob("*/SKILL.md")}
+        self.assertTrue(expected)
+        self.assertCountEqual(paths, expected)
         self.assertTrue(all(path.startswith(".agents/skills/") for path in paths))
 
     def test_explicit_candidates_not_normal_recommendations(self):
@@ -56,9 +59,9 @@ class RetentionTests(unittest.TestCase):
     def test_current_entry_points_link_canonical_resume(self):
         docs = (ROOT / "docs/INDEX.md").read_text()
         template = (ROOT / "dev/templates/CHECKPOINT.md").read_text()
-        self.assertIn("../.agents/skills/task-resume/SKILL.md", docs)
+        self.assertIn("../.agents/skills/boxweave-task-resume/SKILL.md", docs)
         self.assertNotIn("../dev/skills/task-resume/SKILL.md", docs)
-        self.assertIn("../../.agents/skills/task-resume/references/continuity.md", template)
+        self.assertIn("../../.agents/skills/boxweave-task-resume/references/continuity.md", template)
         self.assertNotIn("../skills/task-resume/SKILL.md", template)
 
     def test_legacy_help_remains_explicit(self):

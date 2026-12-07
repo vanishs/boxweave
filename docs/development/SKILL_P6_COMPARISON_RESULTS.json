@@ -1,0 +1,1106 @@
+{
+  "schema_version": 1,
+  "description": "Parsed from original completed deterministic locator comparison stdout; not independent Agent outcomes, raw HTTP, model context, or token measurements. Frozen corpus includes author-defined navigation relevance rubric. All rows retained, including adverse results. P5 metadata-only correction is independently checked for identical compact results.",
+  "frozen_corpus_commit": "4bd2c30bb5000172246dc458f97104b1009a125f",
+  "corpus_sha256": "358177afe072952d6922625c0f7fac2ea2726050539ea9c9013049e4bda11bc7",
+  "baseline": "7b0fe35d36e439ad32eaffa10489e354730a782e",
+  "candidate": "9a3763b5ca14940d2ef2d29542c08df774dfcfe4",
+  "original_operation_id": "05fe32f0293fe9e11c23417fa0d32018",
+  "summary": {
+    "p0": {
+      "groups": {
+        "ci-cost": {
+          "n": 3,
+          "first_ok": 1,
+          "any_primary": 1,
+          "extras": 3,
+          "bytes": 1948
+        },
+        "diagnostics": {
+          "n": 4,
+          "first_ok": 2,
+          "any_primary": 2,
+          "extras": 1,
+          "bytes": 1669
+        },
+        "existing": {
+          "n": 4,
+          "first_ok": 4,
+          "any_primary": 4,
+          "extras": 0,
+          "bytes": 2692
+        },
+        "external": {
+          "n": 4,
+          "first_ok": 0,
+          "any_primary": 0,
+          "extras": 10,
+          "bytes": 2769
+        },
+        "lookup": {
+          "n": 6,
+          "first_ok": 2,
+          "any_primary": 3,
+          "extras": 11,
+          "bytes": 4744
+        },
+        "mcp": {
+          "n": 3,
+          "first_ok": 2,
+          "any_primary": 3,
+          "extras": 4,
+          "bytes": 2573
+        },
+        "mixed": {
+          "n": 4,
+          "first_ok": 2,
+          "any_primary": 3,
+          "extras": 5,
+          "bytes": 3062
+        },
+        "none": {
+          "n": 6,
+          "first_ok": 3,
+          "any_primary": 3,
+          "extras": 4,
+          "bytes": 2375
+        },
+        "usage": {
+          "n": 4,
+          "first_ok": 0,
+          "any_primary": 0,
+          "extras": 6,
+          "bytes": 2132
+        }
+      },
+      "first_ok": 16,
+      "any_primary": 19,
+      "extra": 44,
+      "assets": 76,
+      "bytes": 23964,
+      "seconds": 3.107014,
+      "skills": [
+        {
+          "name": "bdh-optimize",
+          "body": 2579,
+          "description": 202,
+          "references": 12559
+        },
+        {
+          "name": "box-development",
+          "body": 1910,
+          "description": 180,
+          "references": 11162
+        },
+        {
+          "name": "task-resume",
+          "body": 1545,
+          "description": 168,
+          "references": 5750
+        },
+        {
+          "name": "verification",
+          "body": 1931,
+          "description": 144,
+          "references": 12357
+        }
+      ],
+      "context_bytes": 16018
+    },
+    "p5": {
+      "groups": {
+        "ci-cost": {
+          "n": 3,
+          "first_ok": 3,
+          "any_primary": 3,
+          "extras": 0,
+          "bytes": 2478
+        },
+        "diagnostics": {
+          "n": 4,
+          "first_ok": 4,
+          "any_primary": 4,
+          "extras": 0,
+          "bytes": 2881
+        },
+        "existing": {
+          "n": 4,
+          "first_ok": 4,
+          "any_primary": 4,
+          "extras": 0,
+          "bytes": 2692
+        },
+        "external": {
+          "n": 4,
+          "first_ok": 0,
+          "any_primary": 0,
+          "extras": 12,
+          "bytes": 3396
+        },
+        "lookup": {
+          "n": 6,
+          "first_ok": 3,
+          "any_primary": 4,
+          "extras": 8,
+          "bytes": 4566
+        },
+        "mcp": {
+          "n": 3,
+          "first_ok": 3,
+          "any_primary": 3,
+          "extras": 0,
+          "bytes": 2461
+        },
+        "mixed": {
+          "n": 4,
+          "first_ok": 4,
+          "any_primary": 4,
+          "extras": 0,
+          "bytes": 3223
+        },
+        "none": {
+          "n": 6,
+          "first_ok": 6,
+          "any_primary": 6,
+          "extras": 0,
+          "bytes": 1788
+        },
+        "usage": {
+          "n": 4,
+          "first_ok": 3,
+          "any_primary": 3,
+          "extras": 3,
+          "bytes": 2571
+        }
+      },
+      "first_ok": 30,
+      "any_primary": 31,
+      "extra": 23,
+      "assets": 85,
+      "bytes": 26056,
+      "seconds": 3.413652,
+      "skills": [
+        {
+          "name": "bdh-optimize",
+          "body": 2579,
+          "description": 202,
+          "references": 12915
+        },
+        {
+          "name": "box-development",
+          "body": 1913,
+          "description": 193,
+          "references": 11162
+        },
+        {
+          "name": "boxweave-diagnostics",
+          "body": 1980,
+          "description": 205,
+          "references": 6803
+        },
+        {
+          "name": "boxweave-usage",
+          "body": 2283,
+          "description": 184,
+          "references": 7007
+        },
+        {
+          "name": "ci-optimization",
+          "body": 1844,
+          "description": 202,
+          "references": 7007
+        },
+        {
+          "name": "mcp-development",
+          "body": 2002,
+          "description": 188,
+          "references": 7975
+        },
+        {
+          "name": "task-resume",
+          "body": 1545,
+          "description": 168,
+          "references": 5750
+        },
+        {
+          "name": "verification",
+          "body": 1931,
+          "description": 144,
+          "references": 12357
+        }
+      ],
+      "context_bytes": 27347
+    }
+  },
+  "rows": [
+    {
+      "id": "U01",
+      "p0": [
+        "skill.box-development",
+        "knowledge.developer-start",
+        "knowledge.profiles"
+      ],
+      "p5": [
+        "skill.box-development",
+        "knowledge.developer-start",
+        "knowledge.profiles"
+      ],
+      "first": [
+        false,
+        false
+      ],
+      "extra": [
+        3,
+        3
+      ],
+      "bytes": [
+        774,
+        774
+      ]
+    },
+    {
+      "id": "U02",
+      "p0": [],
+      "p5": [
+        "skill.boxweave-usage",
+        "knowledge.user-guide"
+      ],
+      "first": [
+        false,
+        true
+      ],
+      "extra": [
+        0,
+        0
+      ],
+      "bytes": [
+        298,
+        599
+      ]
+    },
+    {
+      "id": "U03",
+      "p0": [
+        "knowledge.nesting",
+        "knowledge.profiles",
+        "skill.box-development"
+      ],
+      "p5": [
+        "skill.boxweave-usage",
+        "knowledge.user-guide"
+      ],
+      "first": [
+        false,
+        true
+      ],
+      "extra": [
+        3,
+        0
+      ],
+      "bytes": [
+        762,
+        599
+      ]
+    },
+    {
+      "id": "U04",
+      "p0": [],
+      "p5": [
+        "skill.boxweave-usage",
+        "knowledge.user-guide"
+      ],
+      "first": [
+        false,
+        true
+      ],
+      "extra": [
+        0,
+        0
+      ],
+      "bytes": [
+        298,
+        599
+      ]
+    },
+    {
+      "id": "D01",
+      "p0": [
+        "knowledge.operations",
+        "skill.box-development"
+      ],
+      "p5": [
+        "skill.boxweave-diagnostics",
+        "knowledge.operations"
+      ],
+      "first": [
+        true,
+        true
+      ],
+      "extra": [
+        1,
+        0
+      ],
+      "bytes": [
+        641,
+        651
+      ]
+    },
+    {
+      "id": "D02",
+      "p0": [
+        "knowledge.network"
+      ],
+      "p5": [
+        "skill.boxweave-diagnostics",
+        "knowledge.network",
+        "knowledge.operations"
+      ],
+      "first": [
+        true,
+        true
+      ],
+      "extra": [
+        0,
+        0
+      ],
+      "bytes": [
+        432,
+        783
+      ]
+    },
+    {
+      "id": "D03",
+      "p0": [],
+      "p5": [
+        "skill.boxweave-diagnostics",
+        "knowledge.operations"
+      ],
+      "first": [
+        false,
+        true
+      ],
+      "extra": [
+        0,
+        0
+      ],
+      "bytes": [
+        298,
+        651
+      ]
+    },
+    {
+      "id": "D04",
+      "p0": [],
+      "p5": [
+        "skill.boxweave-diagnostics",
+        "knowledge.mcp-contracts",
+        "knowledge.mcp-connect"
+      ],
+      "first": [
+        false,
+        true
+      ],
+      "extra": [
+        0,
+        0
+      ],
+      "bytes": [
+        298,
+        796
+      ]
+    },
+    {
+      "id": "M01",
+      "p0": [
+        "knowledge.mcp-contracts",
+        "knowledge.mcp-connect",
+        "tool.mcp-acceptance"
+      ],
+      "p5": [
+        "skill.mcp-development",
+        "knowledge.mcp-contracts",
+        "tool.mcp-acceptance"
+      ],
+      "first": [
+        true,
+        true
+      ],
+      "extra": [
+        1,
+        0
+      ],
+      "bytes": [
+        909,
+        912
+      ]
+    },
+    {
+      "id": "M02",
+      "p0": [
+        "knowledge.index",
+        "knowledge.mcp-connect",
+        "knowledge.mcp-contracts"
+      ],
+      "p5": [
+        "skill.mcp-development",
+        "knowledge.mcp-contracts"
+      ],
+      "first": [
+        false,
+        true
+      ],
+      "extra": [
+        2,
+        0
+      ],
+      "bytes": [
+        755,
+        637
+      ]
+    },
+    {
+      "id": "M03",
+      "p0": [
+        "knowledge.mcp-contracts",
+        "knowledge.mcp-connect",
+        "tool.mcp-acceptance"
+      ],
+      "p5": [
+        "skill.mcp-development",
+        "knowledge.mcp-contracts",
+        "tool.mcp-acceptance"
+      ],
+      "first": [
+        true,
+        true
+      ],
+      "extra": [
+        1,
+        0
+      ],
+      "bytes": [
+        909,
+        912
+      ]
+    },
+    {
+      "id": "C01",
+      "p0": [
+        "skill.box-development",
+        "tool.ci-native-inputs",
+        "knowledge.developer-start"
+      ],
+      "p5": [
+        "skill.ci-optimization",
+        "tool.ci-run-report",
+        "tool.ci-read-metrics"
+      ],
+      "first": [
+        false,
+        true
+      ],
+      "extra": [
+        2,
+        0
+      ],
+      "bytes": [
+        824,
+        826
+      ]
+    },
+    {
+      "id": "C02",
+      "p0": [],
+      "p5": [
+        "skill.ci-optimization",
+        "tool.ci-run-report",
+        "tool.ci-read-metrics"
+      ],
+      "first": [
+        false,
+        true
+      ],
+      "extra": [
+        0,
+        0
+      ],
+      "bytes": [
+        298,
+        826
+      ]
+    },
+    {
+      "id": "C03",
+      "p0": [
+        "skill.verification",
+        "skill.box-development",
+        "tool.ci-native-inputs"
+      ],
+      "p5": [
+        "skill.ci-optimization",
+        "tool.ci-run-report",
+        "tool.ci-read-metrics"
+      ],
+      "first": [
+        true,
+        true
+      ],
+      "extra": [
+        1,
+        0
+      ],
+      "bytes": [
+        826,
+        826
+      ]
+    },
+    {
+      "id": "E01",
+      "p0": [
+        "tool.ci-run-report",
+        "skill.verification"
+      ],
+      "p5": [
+        "tool.ci-run-report",
+        "skill.verification"
+      ],
+      "first": [
+        true,
+        true
+      ],
+      "extra": [
+        0,
+        0
+      ],
+      "bytes": [
+        631,
+        631
+      ]
+    },
+    {
+      "id": "E02",
+      "p0": [
+        "skill.box-development",
+        "knowledge.developer-start",
+        "tool.ci-native-inputs"
+      ],
+      "p5": [
+        "skill.box-development",
+        "knowledge.developer-start",
+        "tool.ci-native-inputs"
+      ],
+      "first": [
+        true,
+        true
+      ],
+      "extra": [
+        0,
+        0
+      ],
+      "bytes": [
+        824,
+        824
+      ]
+    },
+    {
+      "id": "E03",
+      "p0": [
+        "skill.task-resume",
+        "knowledge.checkpoint",
+        "knowledge.operations"
+      ],
+      "p5": [
+        "skill.task-resume",
+        "knowledge.checkpoint",
+        "knowledge.operations"
+      ],
+      "first": [
+        true,
+        true
+      ],
+      "extra": [
+        0,
+        0
+      ],
+      "bytes": [
+        790,
+        790
+      ]
+    },
+    {
+      "id": "E04",
+      "p0": [
+        "skill.bdh-optimize"
+      ],
+      "p5": [
+        "skill.bdh-optimize"
+      ],
+      "first": [
+        true,
+        true
+      ],
+      "extra": [
+        0,
+        0
+      ],
+      "bytes": [
+        447,
+        447
+      ]
+    },
+    {
+      "id": "A01",
+      "p0": [
+        "tool.ci-run-report",
+        "skill.verification",
+        "skill.task-resume"
+      ],
+      "p5": [
+        "skill.verification",
+        "skill.ci-optimization",
+        "tool.ci-run-report"
+      ],
+      "first": [
+        true,
+        true
+      ],
+      "extra": [
+        1,
+        0
+      ],
+      "bytes": [
+        775,
+        783
+      ]
+    },
+    {
+      "id": "A02",
+      "p0": [
+        "knowledge.operations",
+        "skill.task-resume",
+        "tool.ci-run-report"
+      ],
+      "p5": [
+        "knowledge.operations",
+        "skill.task-resume",
+        "tool.ci-run-report"
+      ],
+      "first": [
+        true,
+        true
+      ],
+      "extra": [
+        0,
+        0
+      ],
+      "bytes": [
+        818,
+        818
+      ]
+    },
+    {
+      "id": "A03",
+      "p0": [
+        "knowledge.index",
+        "knowledge.mcp-connect",
+        "knowledge.mcp-contracts"
+      ],
+      "p5": [
+        "skill.boxweave-diagnostics",
+        "knowledge.mcp-contracts",
+        "knowledge.mcp-connect"
+      ],
+      "first": [
+        false,
+        true
+      ],
+      "extra": [
+        1,
+        0
+      ],
+      "bytes": [
+        755,
+        796
+      ]
+    },
+    {
+      "id": "A04",
+      "p0": [
+        "knowledge.developer-start",
+        "knowledge.index",
+        "knowledge.mcp-connect"
+      ],
+      "p5": [
+        "skill.ci-optimization",
+        "tool.ci-run-report",
+        "tool.ci-read-metrics"
+      ],
+      "first": [
+        false,
+        true
+      ],
+      "extra": [
+        3,
+        0
+      ],
+      "bytes": [
+        714,
+        826
+      ]
+    },
+    {
+      "id": "L01",
+      "p0": [
+        "knowledge.mcp-contracts",
+        "knowledge.mcp-connect",
+        "tool.ci-native-inputs"
+      ],
+      "p5": [
+        "knowledge.mcp-contracts",
+        "knowledge.mcp-connect",
+        "tool.ci-native-inputs"
+      ],
+      "first": [
+        true,
+        true
+      ],
+      "extra": [
+        1,
+        1
+      ],
+      "bytes": [
+        862,
+        862
+      ]
+    },
+    {
+      "id": "L02",
+      "p0": [
+        "skill.task-resume",
+        "skill.verification",
+        "tool.ci-native-inputs"
+      ],
+      "p5": [
+        "skill.task-resume",
+        "skill.verification",
+        "tool.ci-native-inputs"
+      ],
+      "first": [
+        false,
+        false
+      ],
+      "extra": [
+        3,
+        3
+      ],
+      "bytes": [
+        818,
+        818
+      ]
+    },
+    {
+      "id": "L03",
+      "p0": [
+        "knowledge.profiles",
+        "knowledge.maintenance",
+        "knowledge.mcp-connect"
+      ],
+      "p5": [
+        "knowledge.skill-distribution"
+      ],
+      "first": [
+        false,
+        true
+      ],
+      "extra": [
+        3,
+        0
+      ],
+      "bytes": [
+        821,
+        481
+      ]
+    },
+    {
+      "id": "L04",
+      "p0": [
+        "skill.box-development",
+        "skill.verification",
+        "knowledge.developer-start"
+      ],
+      "p5": [
+        "skill.box-development",
+        "skill.verification",
+        "knowledge.developer-start"
+      ],
+      "first": [
+        false,
+        false
+      ],
+      "extra": [
+        3,
+        3
+      ],
+      "bytes": [
+        742,
+        742
+      ]
+    },
+    {
+      "id": "L05",
+      "p0": [
+        "knowledge.operations",
+        "skill.task-resume"
+      ],
+      "p5": [
+        "knowledge.operations",
+        "skill.task-resume",
+        "skill.boxweave-diagnostics"
+      ],
+      "first": [
+        true,
+        true
+      ],
+      "extra": [
+        0,
+        0
+      ],
+      "bytes": [
+        633,
+        795
+      ]
+    },
+    {
+      "id": "L06",
+      "p0": [
+        "tool.mcp-acceptance",
+        "verification.acceptance",
+        "skill.verification"
+      ],
+      "p5": [
+        "tool.mcp-acceptance",
+        "verification.acceptance",
+        "skill.verification"
+      ],
+      "first": [
+        false,
+        false
+      ],
+      "extra": [
+        1,
+        1
+      ],
+      "bytes": [
+        868,
+        868
+      ]
+    },
+    {
+      "id": "N01",
+      "p0": [
+        "verification.eval"
+      ],
+      "p5": [],
+      "first": [
+        false,
+        true
+      ],
+      "extra": [
+        1,
+        0
+      ],
+      "bytes": [
+        460,
+        298
+      ]
+    },
+    {
+      "id": "N02",
+      "p0": [
+        "knowledge.user-guide"
+      ],
+      "p5": [],
+      "first": [
+        false,
+        true
+      ],
+      "extra": [
+        1,
+        0
+      ],
+      "bytes": [
+        449,
+        298
+      ]
+    },
+    {
+      "id": "N03",
+      "p0": [],
+      "p5": [],
+      "first": [
+        true,
+        true
+      ],
+      "extra": [
+        0,
+        0
+      ],
+      "bytes": [
+        298,
+        298
+      ]
+    },
+    {
+      "id": "N04",
+      "p0": [],
+      "p5": [],
+      "first": [
+        true,
+        true
+      ],
+      "extra": [
+        0,
+        0
+      ],
+      "bytes": [
+        298,
+        298
+      ]
+    },
+    {
+      "id": "N05",
+      "p0": [],
+      "p5": [],
+      "first": [
+        true,
+        true
+      ],
+      "extra": [
+        0,
+        0
+      ],
+      "bytes": [
+        298,
+        298
+      ]
+    },
+    {
+      "id": "N06",
+      "p0": [
+        "knowledge.user-guide",
+        "tool.doc-audit"
+      ],
+      "p5": [],
+      "first": [
+        false,
+        true
+      ],
+      "extra": [
+        2,
+        0
+      ],
+      "bytes": [
+        572,
+        298
+      ]
+    },
+    {
+      "id": "X01",
+      "p0": [
+        "knowledge.mcp-contracts",
+        "knowledge.mcp-connect",
+        "tool.native-transfer"
+      ],
+      "p5": [
+        "skill.mcp-development",
+        "knowledge.mcp-contracts",
+        "tool.mcp-acceptance"
+      ],
+      "first": [
+        false,
+        false
+      ],
+      "extra": [
+        3,
+        3
+      ],
+      "bytes": [
+        852,
+        912
+      ]
+    },
+    {
+      "id": "X02",
+      "p0": [
+        "skill.verification"
+      ],
+      "p5": [
+        "skill.ci-optimization",
+        "tool.ci-run-report",
+        "tool.ci-read-metrics"
+      ],
+      "first": [
+        false,
+        false
+      ],
+      "extra": [
+        1,
+        3
+      ],
+      "bytes": [
+        446,
+        826
+      ]
+    },
+    {
+      "id": "X03",
+      "p0": [
+        "skill.box-development",
+        "knowledge.nesting",
+        "knowledge.network"
+      ],
+      "p5": [
+        "skill.boxweave-diagnostics",
+        "skill.box-development",
+        "knowledge.nesting"
+      ],
+      "first": [
+        false,
+        false
+      ],
+      "extra": [
+        3,
+        3
+      ],
+      "bytes": [
+        716,
+        746
+      ]
+    },
+    {
+      "id": "X04",
+      "p0": [
+        "knowledge.index",
+        "knowledge.mcp-connect",
+        "knowledge.mcp-contracts"
+      ],
+      "p5": [
+        "skill.mcp-development",
+        "knowledge.mcp-contracts",
+        "tool.mcp-acceptance"
+      ],
+      "first": [
+        false,
+        false
+      ],
+      "extra": [
+        3,
+        3
+      ],
+      "bytes": [
+        755,
+        912
+      ]
+    }
+  ]
+}

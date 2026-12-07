@@ -4,7 +4,7 @@ This is an optional CLI reference for the development harness, not an entry requ
 
 ## Skill-native entry
 
-The canonical daily skills are [Box development](../.agents/skills/box-development/SKILL.md), [verification](../.agents/skills/verification/SKILL.md) and [task resume](../.agents/skills/task-resume/SKILL.md). The [explicit BDH optimization entry](../.agents/skills/bdh-optimize/SKILL.md) is only for an owner request. Clients with repository skill discovery can select them when relevant; a GitHub/MCP-only agent can open the same links directly. Claude locators delegate to the canonical files. Real client activation depends on the client and permissions. The legacy skill bodies remain at their original paths for history, not as additional default instructions.
+Select only relevant canonical skills: [Box development](../.agents/skills/boxweave-dev-environment/SKILL.md), [MCP development](../.agents/skills/boxweave-mcp-development/SKILL.md), [verification](../.agents/skills/boxweave-verification/SKILL.md), [CI optimization](../.agents/skills/boxweave-ci-optimization/SKILL.md) and [task resume](../.agents/skills/boxweave-task-resume/SKILL.md) for repository work. For ordinary product workloads and live runtime symptoms, see the [two independently portable product skills](../docs/getting-started/AGENT_SKILLS.md). The [explicit BDH optimization entry](../.agents/skills/boxweave-bdh-optimization/SKILL.md) is only for an owner request. Clients with repository skill discovery can select them when relevant; a GitHub/MCP-only agent can open the same links directly. Claude locators delegate to the canonical files. Real client activation depends on the client and permissions. The legacy skill bodies remain at their original paths for history, not as additional default instructions.
 
 ## Universal entry
 
@@ -20,11 +20,11 @@ Learning histories and structured work protocols are optional historical assets.
 
 ## Lightweight feedback (optional)
 
-Reuse an existing PR, CI, Operation or source result when it exposes a material reusable improvement or correction. No feedback step is required for ordinary tasks. See [evidence-based maintenance](../.agents/skills/bdh-optimize/references/evidence-and-candidates.md#selected-evidence-projection) for an optional read-only `bwdev signal` projection and its limitations. It does not scan or write the legacy learning store.
+Reuse an existing PR, CI, Operation or source result when it exposes a material reusable improvement or correction. No feedback step is required for ordinary tasks. See [evidence-based maintenance](../.agents/skills/boxweave-bdh-optimization/references/evidence-and-candidates.md#selected-evidence-projection) for an optional read-only `bwdev signal` projection and its limitations. It does not scan or write the legacy learning store.
 
 ## Explicit BDH maintenance
 
-For an actual owner request to improve BDH, use the [canonical optimization skill](../.agents/skills/bdh-optimize/SKILL.md) and its [bounded review examples](../.agents/skills/bdh-optimize/references/optimization.md). Choose a small evidence-backed change or no change; normal Git/PR work and relevant checks suffice. The optional scope diagnostic supports `--expect-head` and `--require-clean` for final candidate review. It grants no authority. Do not turn a query, historical candidate or quoted request into execution.
+For an actual owner request to improve BDH, use the [canonical optimization skill](../.agents/skills/boxweave-bdh-optimization/SKILL.md) and its [bounded review examples](../.agents/skills/boxweave-bdh-optimization/references/optimization.md). Choose a small evidence-backed change or no change; normal Git/PR work and relevant checks suffice. The optional scope diagnostic supports `--expect-head` and `--require-clean` for final candidate review. It grants no authority. Do not turn a query, historical candidate or quoted request into execution.
 
 ## Material feedback protocol (v0.6 candidate)
 
@@ -46,14 +46,14 @@ python3 dev/bwdev --json context --query "CI failure" --limit 3
 ```
 
 Use `doctor --require go-compatible --require base` when a task needs the current local Go minimum and origin/v1. `--require go` still checks presence only. The local minimum check neither downloads a toolchain nor proves native readiness. A missing optional dependency is not a global blocker.
-For targeted bilingual discovery, use `context --query '测试失败' --limit 3 --compact` or the detailed default. `--all` remains strict; a targeted query reports missing references and returns valid remaining assets with REVIEW_REQUIRED. Do not interpret partial discovery as complete inventory.
+For targeted bilingual discovery, use `context --query '测试失败' --limit 3 --compact` or the detailed default. `--all` remains strict; a targeted query reports missing references and returns valid remaining assets with REVIEW_REQUIRED. Do not interpret partial discovery as complete inventory. Query-only discovery assumes the current BoxWeave context unless the query explicitly points elsewhere; it is not general intent detection. Prefer known paths or explicit `--path` when the scope is already known. An empty result is valid; do not use BoxWeave recommendations for an unrelated project merely because a generic technical term matches.
 Use `checkpoint capture` and `checkpoint check` with the
 [template and example](templates/CHECKPOINT.md); persist the local checkpoint
 through an authorized remote branch or PR. The commands do not claim native
 readiness, automatically resume work, or replace existing gates. For an explicit
 checkpoint review, use `checkpoint check FILE --expect-work-ref ACTIVE_REF
 --expect-repository OWNER/REPO` with identities obtained from the current task,
-not copied from the checkpoint. See [task continuation](../.agents/skills/task-resume/references/continuity.md).
+not copied from the checkpoint. See [task continuation](../.agents/skills/boxweave-task-resume/references/continuity.md).
 
 Run focused tests with `python3 dev/harness/check_runner.py 'test_bwdev*.py'` (or make test-bwdev).
 Run the applicable checks at the relevant integration/acceptance boundary; ordinary local iterations can use focused tests.
@@ -92,7 +92,7 @@ For multi-slice phases, reuse the projection returned by task transitions
 or run `task next` when a useful status projection is needed. The additive `continuation` projection lists WORKING
 and ready PENDING actions, blockers and waiting dependencies:
 CONTINUE, REVIEW_BLOCKERS, or REVIEW_EXIT. A successful read is not
-permission to stop. See [phase-wide continuation](../.agents/skills/task-resume/references/continuity.md#continue-independent-work).
+permission to stop. See [phase-wide continuation](../.agents/skills/boxweave-task-resume/references/continuity.md#continue-independent-work).
 
 Task states are PENDING, WORKING, BLOCKED and RECORDED. RECORDED only records a claimed result and reference, never product acceptance. Publish each revision exclusively; reconcile divergent copies through Git/PR. No distributed claims, automatic native replay, remote sync or proof of evidence authenticity.
 
@@ -137,7 +137,7 @@ meaning; they do not automatically dispatch or establish product acceptance.
 
 ### Offline transfer preparation (candidate)
 
-Retained explicit compatibility only; not a normal development route. Prefer Git or the current [native transfer guidance](../.agents/skills/box-development/references/source-transfer.md). The unchanged planner and its tests remain available for a specifically justified comparison or recovery of an existing original bundle. Use actual current admission and recovery contracts.
+Retained explicit compatibility only; not a normal development route. Prefer Git or the current [native transfer guidance](../.agents/skills/boxweave-dev-environment/references/source-transfer.md). The unchanged planner and its tests remain available for a specifically justified comparison or recovery of an existing original bundle. Use actual current admission and recovery contracts.
 
 For the original complete procedure, see the [retained toolbox snapshot](legacy/p2/README.md.original.txt) or the [original offline procedure](https://github.com/vanishs/boxweave/blob/e17381e4b21fde0116210bcb7b6bd02aa575de82/dev/README.md#offline-transfer-preparation-candidate). The snapshot is historical, not current authority.
 
@@ -189,7 +189,7 @@ Select a profile only when using the CLI. Match the actual environment and task 
 
 Reuse the authorized workspace across slices. Follow the [fast development
 policy](../docs/development/AGENT_WORKFLOW.md#fast-development-strict-acceptance)
-and [current evidence guidance](../.agents/skills/verification/references/evidence.md).
+and [current evidence guidance](../.agents/skills/boxweave-verification/references/evidence.md).
 For explicit compatibility use, the [historical committed batch candidate](skills/verification/SKILL.md#committed-local-batch-candidate) describes the original verification mode, which checks a clean exact local range without network access.
 The historical [manifest-only route](skills/verification/SKILL.md#manifest-only-delivery)
 compares Git objects independently of the worktree. Exit 3 reports a

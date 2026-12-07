@@ -21,9 +21,9 @@ Historical counts and versions in dated plans, tests and reports remain valid ev
 | Install and create a first Box | [Quick start](getting-started/QUICK_START.md) |
 | Prepare a new host or install a controller | [Detailed installation](getting-started/MANUAL_INSTALL.md) |
 | Connect locally, privately or through HTTPS; OAuth | [MCP connection guide](getting-started/CONNECT_MCP.md) |
-| First Box, build/test, persistent storage, network and interrupted work | [Usage guide and examples](getting-started/USE_BOXWEAVE.md) |
+| First Box, build/test, persistent storage, network and interrupted work | [Usage guide and examples](getting-started/USE_BOXWEAVE.md), [optional product Skills](getting-started/AGENT_SKILLS.md) |
 | Upgrade or retire a controller | [Existing installations](getting-started/MANUAL_INSTALL.md#existing-installations) |
-| Diagnose or recover interrupted work | [Doctor/Recover](process/DOCTOR_RECOVER.md), [UNKNOWN recovery](process/UNKNOWN_MANUAL_RECOVERY.md) |
+| Diagnose or recover interrupted work | [Doctor/Recover](process/DOCTOR_RECOVER.md), [UNKNOWN recovery](process/UNKNOWN_MANUAL_RECOVERY.md), [optional diagnostic Skill](getting-started/AGENT_SKILLS.md) |
 | Check release availability or version changes | [Current stable distribution](../CURRENT_STABLE_RELEASE.md), [Status](STATUS.md), [Releases](https://github.com/vanishs/boxweave/releases), [versioning and client refresh](process/VERSIONING.md) |
 | Test an installed controller | [Python acceptance](verification/MCP_PYTHON_ACCEPTANCE.md), [Agent acceptance](verification/MCP_AGENT_ACCEPTANCE.md) |
 | Understand terminology | [Glossary](GLOSSARY.md) |
@@ -35,14 +35,15 @@ Choose the row matching the requested change. Start from the relevant source or 
 | Task | Source / entry point | Relevant reference |
 | --- | --- | --- |
 | Ordinary code change | [Develop BoxWeave](development/README.md), affected package/tests | [Workflow](development/AGENT_WORKFLOW.md), [quality gates](process/QUALITY_GATES.md) |
-| MCP tool, schema or client behavior | [Control](../internal/control), installed tools/list | [Catalog](design/MCP_TOOLS.md), [exact JSON](design/MCP_SCHEMA.json), [contracts](design/MCP_TOOL_CONTRACTS.md), [binding](design/MCP_BINDING.md) |
+| MCP tool, schema or client behavior | [Control](../internal/control), installed tools/list | [Catalog](design/MCP_TOOLS.md), [exact JSON](design/MCP_SCHEMA.json), [contracts](design/MCP_TOOL_CONTRACTS.md), [binding](design/MCP_BINDING.md), [optional MCP development skill](../.agents/skills/boxweave-mcp-development/SKILL.md) |
 | Original Operation, UNKNOWN or retry | [State](../internal/state), [recovery](../internal/recovery) | [Operations](design/OPERATIONS.md), [UNKNOWN recovery](process/UNKNOWN_MANUAL_RECOVERY.md) |
 | Native Box, file, network or nested behavior | [Native adapter](../internal/native), affected tests | [Contracts](design/MCP_TOOL_CONTRACTS.md), [network](design/NETWORK.md), [BoxWeave-on-BoxWeave](design/NESTING.md) as applicable |
 | Install, upgrade, Doctor/Recover | [Installer guide](../internal/install/AGENTS.md), [diagnostics](../internal/diagnostic) | [Installation](getting-started/MANUAL_INSTALL.md), [Doctor/Recover](process/DOCTOR_RECOVER.md) |
 | CI failure or test design | Original failing job/log, [Makefile](../Makefile), [scripts](../scripts) | [Quality gates](process/QUALITY_GATES.md), [acceptance](verification/ACCEPTANCE.md) |
+| CI efficiency or scheduling | Exact original run/attempt and [developer tools](development/CI_DEVELOPER_TOOLS.md) | [Optional CI optimization skill](../.agents/skills/boxweave-ci-optimization/SKILL.md) |
 | Installed MCP coverage | [Scenario reference](../tests/mcp/README.md) | [Agent guide](verification/MCP_AGENT_ACCEPTANCE.md), [Python guide](verification/MCP_PYTHON_ACCEPTANCE.md) |
 | Release or version preparation | [Workflow files](../.github/workflows), actual release record | [Versioning](process/VERSIONING.md), [release operations](process/RELEASE_OPERATIONS.md), [closeout](process/RELEASE_CLOSEOUT.md) |
-| Resume interrupted work | Git/PR, original Operation IDs and actual results | [Optional resume skill](../.agents/skills/task-resume/SKILL.md) |
+| Resume interrupted work | Git/PR, original Operation IDs and actual results | [Optional resume skill](../.agents/skills/boxweave-task-resume/SKILL.md) |
 | Documentation change | Affected document and canonical fact source above | [Optional documentation audit](../dev/README.md#documentation-audit) |
 | Find a tool or skill | [Toolbox](../dev/README.md), [asset registry](../dev/INDEX.md) | Use only a relevant asset |
 | Historical investigation | [Archive](history/README.md) | Exact original revision and evidence |

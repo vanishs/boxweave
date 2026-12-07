@@ -1,0 +1,15 @@
+---
+name: boxweave-diagnostics
+description: "Diagnose live BoxWeave controller or owned Box problems: readiness, operations, guest execution, capacity, storage, networking, connection or version mismatch; inspect before supported repair."
+---
+
+# Diagnose BoxWeave
+
+Use for a runtime symptom, not ordinary workload setup, repository development, CI failure analysis or merely continuing a task. Diagnose the reported failure before changing anything; investigation alone is not authority to repair.
+
+- Bind the affected controller and exact owned resource or original Operation. Reuse current observations. Select the relevant read-only evidence in [symptom routes](references/symptoms.md); distinguish a partial, historical or ledger-only observation from live verified state. Inspect the first failing layer, not every possible layer.
+- For pending or uncertain effects, read the original receipt and actual guest outcome/output when relevant. A read timeout is not cancellation; UNKNOWN is uncertainty about an effect, not a resource state. Do not replay, release claims or start a competing effect merely to make progress.
+- For a material mismatch, distinguish version, client cache, unknown/optional observation and actual refusal using [scope and recovery](references/scope-and-recovery.md). Reuse known build and discovery; no routine version scan.
+- Identify the proved cause or smallest remaining uncertainty. Offer a supported remedy only within the owner's actual authority and installed review requirements; verify its independent postcondition and retain original evidence. If no repair is required or possible, say so. Continue useful independent work.
+
+This standalone skill does not require another skill, repository checkout, private host access or developer harness. When changing ordinary workload choices rather than diagnosing a symptom, use the product usage guidance if available. Optional existing-note tag: `skill.boxweave-diagnostics` + material evidence.

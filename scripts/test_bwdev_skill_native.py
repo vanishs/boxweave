@@ -17,7 +17,7 @@ class SkillNativeTests(unittest.TestCase):
     def test_verification_has_one_active_path_and_old_identity(self):
         rows = context.assets(ROOT)
         row = next(item for item in rows if item["id"] == "skill.verification")
-        self.assertEqual(row["canonical_path"], ".agents/skills/verification/SKILL.md")
+        self.assertEqual(row["canonical_path"], ".agents/skills/boxweave-verification/SKILL.md")
         self.assertIn("dev/skills/verification/SKILL.md", row["paths"])
         out, code = context.run(argparse.Namespace(
             path=[], query="CI failure", limit=3, all=False), ROOT)
@@ -51,9 +51,10 @@ class SkillNativeTests(unittest.TestCase):
         self.assertEqual(out["assets"], [])
 
     def test_all_daily_skills_and_explicit_optimization(self):
-        for name in ("verification", "box-development", "task-resume", "bdh-optimize"):
+        for name in ("boxweave-verification", "boxweave-dev-environment", "boxweave-task-resume",
+                     "boxweave-bdh-optimization"):
             path = f".agents/skills/{name}/SKILL.md"
-            row = next(item for item in context.assets(ROOT) if item["id"] == "skill." + name)
+            row = next(item for item in context.assets(ROOT) if item["id"] == context.skill_asset_id(name))
             self.assertEqual(row["canonical_path"], path)
             self.assertTrue((ROOT / path).is_file())
             self.assertIn(path, (ROOT / f".claude/skills/{name}/SKILL.md").read_text())
@@ -86,13 +87,13 @@ class SkillNativeTests(unittest.TestCase):
 
     def test_scope_rejects_protected_and_outside_paths(self):
         for path in ("AGENTS.md", "dev/BOOTSTRAP.md", "internal/install/AGENTS.md",
-                     ".agents/skills/verification/references/AGENTS.md",
+                     ".agents/skills/boxweave-verification/references/AGENTS.md",
                      "docs/design/SECURITY.md", ".github/workflows/quality-gate.yml",
                      "dev/learning/BDH-L012/00000001.json", "dev/legacy/p1/cli.py",
-                     ".agents/skills/verification/../AGENTS.md"):
+                     ".agents/skills/boxweave-verification/../AGENTS.md"):
             with self.subTest(path=path):
                 self.assertFalse(scope.allowed_path(path))
-        self.assertTrue(scope.allowed_path(".agents/skills/verification/SKILL.md"))
+        self.assertTrue(scope.allowed_path(".agents/skills/boxweave-verification/SKILL.md"))
 
     def test_scope_includes_staged_unstaged_untracked_and_committed_revert(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -102,7 +103,7 @@ class SkillNativeTests(unittest.TestCase):
             git("init", "-q")
             git("config", "user.name", "Fixture")
             git("config", "user.email", "fixture@example.invalid")
-            skill = ".agents/skills/verification/SKILL.md"
+            skill = ".agents/skills/boxweave-verification/SKILL.md"
             (root / skill).parent.mkdir(parents=True)
             (root / skill).write_text("original")
             (root / "AGENTS.md").write_text("protected")
@@ -138,7 +139,7 @@ class SkillNativeTests(unittest.TestCase):
             git("init", "-q")
             git("config", "user.name", "Fixture")
             git("config", "user.email", "fixture@example.invalid")
-            skill = ".agents/skills/verification/SKILL.md"
+            skill = ".agents/skills/boxweave-verification/SKILL.md"
             (root / skill).parent.mkdir(parents=True)
             (root / skill).write_text("original")
             git("add", ".")

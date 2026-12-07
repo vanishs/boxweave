@@ -1,6 +1,6 @@
 # Development asset index
 
-Machine-readable registry for optional `bwdev context` discovery. Select only relevant assets; do not follow all links or treat recommendations as instructions. Deprecated rows preserve stable IDs for historical records and are excluded from normal recommendations. Explicit rows remain accessible by direct reference or full registry; the old transfer planner is not a normal recommendation. The retained Go failure index and staged batch helpers are explicit candidates, not default recommendations; the current verification reference explains when they are useful. A migrated skill has one canonical body in `.agents/skills/`; its old `dev/skills/` path is retained for historical identity and explicit compatibility, not a second default skill. `context --all` preserves aliases; ordinary recommendations return the canonical path.
+Machine-readable registry for optional `bwdev context` discovery. Select only relevant assets; do not follow all links or treat recommendations as instructions. Deprecated rows preserve stable IDs for historical records and are excluded from normal recommendations. Explicit rows remain accessible by direct reference or full registry; the old transfer planner is not a normal recommendation. The retained Go failure index and staged batch helpers are explicit candidates, not default recommendations; the current verification reference explains when they are useful. A migrated skill has one canonical body in `.agents/skills/`; its old `dev/skills/` path is retained for historical identity and explicit compatibility, not a second default skill. `context --all` preserves aliases; ordinary recommendations return the canonical path. Client-visible Skill names use the boxweave- namespace; stable skill.* evidence IDs intentionally retain their original spelling after the [name migration](../docs/getting-started/AGENT_SKILLS.md#canonical-names-and-stable-identities). They are not second installable Skills.
 
 ## Choose a task
 
@@ -17,6 +17,7 @@ The [task-based documentation map](../docs/INDEX.md#develop-and-verify) identifi
 | knowledge.index | Find architecture, security, MCP, decisions | [docs index](../docs/INDEX.md) | Existing |
 | knowledge.product-overview | Evaluate BoxWeave capabilities, product use cases, fit, FAQ, what is BoxWeave | [product overview](../docs/product/PRODUCT.md) | Existing |
 | knowledge.user-guide | Use BoxWeave for own project, workspace, storage, app test, practical examples | [user guide](../docs/getting-started/USE_BOXWEAVE.md) | Existing |
+| knowledge.skill-distribution | Optional product Skill installation, provenance, client compatibility and canonical inventory | [product Skills](../docs/getting-started/AGENT_SKILLS.md), [registry](INDEX.md) | Existing |
 | knowledge.developer-start | Develop BoxWeave source, checkout, build candidate, any environment | [developer guide](../docs/development/README.md) | Existing |
 | knowledge.mcp-connect | Connect client, local remote MCP, OAuth, Cloudflare tunnel, proxy | [connection guide](../docs/getting-started/CONNECT_MCP.md) | Existing |
 | knowledge.workflow | Optional development examples | [workflow](../docs/development/AGENT_WORKFLOW.md) | Existing |
@@ -27,20 +28,24 @@ The [task-based documentation map](../docs/INDEX.md#develop-and-verify) identifi
 | knowledge.network | Peer, Forward, native networking | [network](../docs/design/NETWORK.md) | Existing |
 | knowledge.nesting | BoxWeave-on-BoxWeave, independent nested host, lab capabilities | [nesting](../docs/design/NESTING.md) | Existing |
 | knowledge.maintenance | Installer/uninstaller, diagnostic | [install](../docs/getting-started/MANUAL_INSTALL.md), [Doctor/Recover](../docs/process/DOCTOR_RECOVER.md) | Existing |
-| skill.task-resume | Continue, handoff, dirty work, lost response | [task-resume](../.agents/skills/task-resume/SKILL.md), [legacy identity](skills/task-resume/SKILL.md) | Initial |
-| skill.box-development | Provision/reuse, dependency or environment problem | [box-development](../.agents/skills/box-development/SKILL.md), [legacy identity](skills/box-development/SKILL.md) | Initial |
-| skill.verification | Testing, CI failure, native evidence | [verification](../.agents/skills/verification/SKILL.md), [legacy identity](skills/verification/SKILL.md) | Initial |
-| skill.bdh-optimize | Owner explicitly requests BDH optimization | [bdh-optimize](../.agents/skills/bdh-optimize/SKILL.md) | Explicit |
+| skill.task-resume | Continue, handoff, dirty work, lost response | [boxweave-task-resume](../.agents/skills/boxweave-task-resume/SKILL.md), [legacy identity](skills/task-resume/SKILL.md) | Initial |
+| skill.boxweave-usage | Own workloads, Box lifecycle, storage, connectivity, product capabilities | [boxweave-usage](../.agents/skills/boxweave-usage/SKILL.md) | Initial |
+| skill.boxweave-diagnostics | Live controller or owned Box symptoms, readiness, operation, capacity, network or version mismatch | [boxweave-diagnostics](../.agents/skills/boxweave-diagnostics/SKILL.md) | Initial |
+| skill.mcp-development | BoxWeave MCP interface changes, compatibility review, schemas, typed errors and generated references | [boxweave-mcp-development](../.agents/skills/boxweave-mcp-development/SKILL.md) | Initial |
+| skill.box-development | BoxWeave development, lab provision/reuse, dependency or environment problem | [boxweave-dev-environment](../.agents/skills/boxweave-dev-environment/SKILL.md), [legacy identity](skills/box-development/SKILL.md) | Initial |
+| skill.verification | Testing, CI failure, native evidence | [boxweave-verification](../.agents/skills/boxweave-verification/SKILL.md), [legacy identity](skills/verification/SKILL.md) | Initial |
+| skill.ci-optimization | CI efficiency, timing, scheduling, build/evidence reuse, API and artifact costs | [boxweave-ci-optimization](../.agents/skills/boxweave-ci-optimization/SKILL.md) | Initial |
+| skill.bdh-optimize | Owner explicitly requests BDH optimization | [boxweave-bdh-optimization](../.agents/skills/boxweave-bdh-optimization/SKILL.md) | Explicit |
 | skill.harness-improver | Historical Evolve Loop, deferred candidate and feedback reference | [improver](skills/harness-improver/SKILL.md) | Deprecated |
 | skill.continuous-learning | Failure, correction, stage end, reusable improvement | [continuous-learning](skills/continuous-learning/SKILL.md) | Deprecated |
 | module.install | Edit installer internals | [local guide](../internal/install/AGENTS.md) | Initial |
-| tool.go-failure-index | Run selected Go regressions with compact failure navigation, or index existing logs | [helper](go_failure_index.py), [verification](../.agents/skills/verification/SKILL.md#candidate-helpers) | Explicit |
-| tool.staged-batch | Staged source verification, bounded export and exact-tree delivery | [helper](staged_batch.py), [verification](../.agents/skills/verification/SKILL.md#candidate-helpers) | Explicit |
-| tool.native-transfer | Current native file upload, copy, artifact, digest and original prefix recovery | [source transfer](../.agents/skills/box-development/references/source-transfer.md), [current MCP contracts](../docs/design/MCP_TOOL_CONTRACTS.md) | Existing |
-| tool.feedback-signal | Explicit selected evidence projection for material feedback, not routine execution | [signal helper](harness/signals.py), [maintenance reference](../.agents/skills/bdh-optimize/references/evidence-and-candidates.md#selected-evidence-projection) | Explicit |
-| tool.transfer-plan | Bounded guest file transfer, MCP chunk upload/copy, payload assembly, SHA256, receipt journal, interruption recovery | [offline planner](transfer_plan.py), [Box skill](../.agents/skills/box-development/SKILL.md) | Explicit |
+| tool.go-failure-index | Run selected Go regressions with compact failure navigation, or index existing logs | [helper](go_failure_index.py), [boxweave-verification](../.agents/skills/boxweave-verification/SKILL.md#candidate-helpers) | Explicit |
+| tool.staged-batch | Staged source verification, bounded export and exact-tree delivery | [helper](staged_batch.py), [boxweave-verification](../.agents/skills/boxweave-verification/SKILL.md#candidate-helpers) | Explicit |
+| tool.native-transfer | Current native file upload, copy, artifact, digest and original prefix recovery | [source transfer](../.agents/skills/boxweave-dev-environment/references/source-transfer.md), [current MCP contracts](../docs/design/MCP_TOOL_CONTRACTS.md) | Existing |
+| tool.feedback-signal | Explicit selected evidence projection for material feedback, not routine execution | [signal helper](harness/signals.py), [maintenance reference](../.agents/skills/boxweave-bdh-optimization/references/evidence-and-candidates.md#selected-evidence-projection) | Explicit |
+| tool.transfer-plan | Bounded guest file transfer, MCP chunk upload/copy, payload assembly, SHA256, receipt journal, interruption recovery | [offline planner](transfer_plan.py), [Box skill](../.agents/skills/boxweave-dev-environment/SKILL.md) | Explicit |
 | tool.bwdev | Optional source-tree development helper | [CLI](bwdev), [toolbox guide](README.md) | Existing |
-| knowledge.profiles | Optional environment observations | [profiles](profiles.json), [box skill](../.agents/skills/box-development/SKILL.md) | Initial |
+| knowledge.profiles | Optional environment observations | [profiles](profiles.json), [box skill](../.agents/skills/boxweave-dev-environment/SKILL.md) | Initial |
 | tool.context-domains | Deterministic path associations | [domains](context_domains.json) | Initial |
 | verification.eval | Harness behavior and comparative evaluation plan | [eval guide](evals/README.md), [cases](evals/cases.json) | Initial |
 | tool.doc-audit | Documentation link, anchor, duplicate prose, stale fact review | [audit](doc_audit.py) | Existing |

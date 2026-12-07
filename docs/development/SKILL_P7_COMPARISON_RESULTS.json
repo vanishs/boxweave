@@ -1,0 +1,1418 @@
+{
+  "schema_version": 1,
+  "description": "P7 author-frozen navigation comparison and historical P6 development regression; not an independent Agent benchmark. First candidate had two existing test failures. Final correction preserves the fresh result, including adverse observations. All rows retained.",
+  "baseline": "81946e32714fa262921868e59741438e5320530a",
+  "first_candidate": "db0209e05d2aab9745fe233031b1b181bb2192dd",
+  "final_implementation": "c4b478a0e18f8ea092d5920673b001f37ee22db4",
+  "frozen_corpus_commit": "7c1de28f1777f510b6a7ee5796f230c225f60d3e",
+  "p7_corpus_sha256": "8516fc392371475bd7f8a11ded5264ffa6dab080894ff67e82dc04648c8fe5cb",
+  "p6_corpus_sha256": "358177afe072952d6922625c0f7fac2ea2726050539ea9c9013049e4bda11bc7",
+  "original_operations": {
+    "first": "e2638b33fdfce07fe3acbb35c2b61873",
+    "final": "175175326981c8f6df0f551739598f8e"
+  },
+  "summary": {
+    "before": {
+      "n": 24,
+      "first_ok": 15,
+      "any_primary": 17,
+      "extra": 29,
+      "bytes": 16853,
+      "coverage_miss": [
+        "F06"
+      ],
+      "seconds": 2.104625
+    },
+    "after": {
+      "n": 24,
+      "first_ok": 22,
+      "any_primary": 23,
+      "extra": 5,
+      "bytes": 13969,
+      "coverage_miss": [
+        "F06"
+      ],
+      "seconds": 2.127216
+    },
+    "p6_final": {
+      "n": 38,
+      "first_ok": 38,
+      "any_primary": 38,
+      "extras": 0,
+      "bytes": 22755,
+      "coverage_miss": []
+    },
+    "p7_final": {
+      "n": 24,
+      "first_ok": 22,
+      "any_primary": 23,
+      "extras": 5,
+      "bytes": 13969,
+      "coverage_miss": [
+        "F06"
+      ]
+    }
+  },
+  "fresh_comparison": [
+    {
+      "id": "F01",
+      "before": [
+        "knowledge.nesting",
+        "knowledge.profiles",
+        "module.install"
+      ],
+      "after": [
+        "skill.boxweave-usage",
+        "knowledge.user-guide"
+      ],
+      "first": [
+        false,
+        true
+      ],
+      "extra": [
+        3,
+        0
+      ],
+      "bytes": [
+        742,
+        599
+      ],
+      "coverage": [
+        true,
+        true
+      ]
+    },
+    {
+      "id": "F02",
+      "before": [
+        "skill.boxweave-usage",
+        "knowledge.user-guide"
+      ],
+      "after": [
+        "skill.boxweave-usage",
+        "knowledge.user-guide"
+      ],
+      "first": [
+        true,
+        true
+      ],
+      "extra": [
+        0,
+        0
+      ],
+      "bytes": [
+        599,
+        599
+      ],
+      "coverage": [
+        true,
+        true
+      ]
+    },
+    {
+      "id": "F03",
+      "before": [
+        "skill.boxweave-usage",
+        "knowledge.user-guide"
+      ],
+      "after": [
+        "skill.boxweave-usage",
+        "knowledge.user-guide"
+      ],
+      "first": [
+        true,
+        true
+      ],
+      "extra": [
+        0,
+        0
+      ],
+      "bytes": [
+        599,
+        599
+      ],
+      "coverage": [
+        true,
+        true
+      ]
+    },
+    {
+      "id": "F04",
+      "before": [
+        "skill.boxweave-diagnostics",
+        "knowledge.operations"
+      ],
+      "after": [
+        "skill.boxweave-diagnostics",
+        "knowledge.operations"
+      ],
+      "first": [
+        true,
+        true
+      ],
+      "extra": [
+        0,
+        0
+      ],
+      "bytes": [
+        651,
+        651
+      ],
+      "coverage": [
+        true,
+        true
+      ]
+    },
+    {
+      "id": "F05",
+      "before": [
+        "tool.installed-lifecycle",
+        "knowledge.mcp-contracts",
+        "knowledge.nesting"
+      ],
+      "after": [
+        "tool.installed-lifecycle",
+        "knowledge.mcp-contracts",
+        "knowledge.nesting"
+      ],
+      "first": [
+        false,
+        false
+      ],
+      "extra": [
+        2,
+        2
+      ],
+      "bytes": [
+        812,
+        812
+      ],
+      "coverage": [
+        true,
+        true
+      ]
+    },
+    {
+      "id": "F06",
+      "before": [
+        "skill.mcp-development",
+        "knowledge.mcp-contracts",
+        "knowledge.mcp-connect"
+      ],
+      "after": [
+        "skill.mcp-development",
+        "knowledge.mcp-contracts",
+        "tool.mcp-acceptance"
+      ],
+      "first": [
+        true,
+        true
+      ],
+      "extra": [
+        1,
+        0
+      ],
+      "bytes": [
+        786,
+        912
+      ],
+      "coverage": [
+        false,
+        false
+      ]
+    },
+    {
+      "id": "F07",
+      "before": [
+        "skill.verification",
+        "skill.ci-optimization",
+        "tool.ci-run-report"
+      ],
+      "after": [
+        "skill.verification",
+        "skill.ci-optimization",
+        "tool.ci-run-report"
+      ],
+      "first": [
+        true,
+        true
+      ],
+      "extra": [
+        0,
+        0
+      ],
+      "bytes": [
+        783,
+        783
+      ],
+      "coverage": [
+        true,
+        true
+      ]
+    },
+    {
+      "id": "F08",
+      "before": [
+        "knowledge.operations",
+        "tool.ci-run-report",
+        "skill.task-resume"
+      ],
+      "after": [
+        "knowledge.operations",
+        "tool.ci-run-report",
+        "skill.task-resume"
+      ],
+      "first": [
+        true,
+        true
+      ],
+      "extra": [
+        0,
+        0
+      ],
+      "bytes": [
+        818,
+        818
+      ],
+      "coverage": [
+        true,
+        true
+      ]
+    },
+    {
+      "id": "F09",
+      "before": [
+        "knowledge.mcp-contracts",
+        "knowledge.mcp-connect",
+        "knowledge.index"
+      ],
+      "after": [
+        "knowledge.mcp-contracts",
+        "knowledge.mcp-connect"
+      ],
+      "first": [
+        true,
+        true
+      ],
+      "extra": [
+        1,
+        0
+      ],
+      "bytes": [
+        755,
+        634
+      ],
+      "coverage": [
+        true,
+        true
+      ]
+    },
+    {
+      "id": "F10",
+      "before": [
+        "knowledge.profiles",
+        "knowledge.skill-distribution",
+        "skill.box-development"
+      ],
+      "after": [
+        "knowledge.skill-distribution"
+      ],
+      "first": [
+        false,
+        true
+      ],
+      "extra": [
+        2,
+        0
+      ],
+      "bytes": [
+        811,
+        481
+      ],
+      "coverage": [
+        true,
+        true
+      ]
+    },
+    {
+      "id": "F11",
+      "before": [
+        "skill.task-resume",
+        "skill.verification",
+        "tool.ci-native-inputs"
+      ],
+      "after": [
+        "tool.ci-run-report",
+        "tool.ci-read-metrics"
+      ],
+      "first": [
+        false,
+        true
+      ],
+      "extra": [
+        3,
+        0
+      ],
+      "bytes": [
+        818,
+        674
+      ],
+      "coverage": [
+        true,
+        true
+      ]
+    },
+    {
+      "id": "F12",
+      "before": [
+        "skill.verification",
+        "tool.doc-audit",
+        "tool.mcp-acceptance"
+      ],
+      "after": [
+        "skill.verification",
+        "verification.acceptance",
+        "tool.ci-run-report"
+      ],
+      "first": [
+        true,
+        true
+      ],
+      "extra": [
+        2,
+        0
+      ],
+      "bytes": [
+        844,
+        778
+      ],
+      "coverage": [
+        true,
+        true
+      ]
+    },
+    {
+      "id": "F13",
+      "before": [
+        "knowledge.operations",
+        "skill.task-resume",
+        "skill.boxweave-diagnostics"
+      ],
+      "after": [
+        "knowledge.operations",
+        "skill.task-resume"
+      ],
+      "first": [
+        true,
+        true
+      ],
+      "extra": [
+        1,
+        0
+      ],
+      "bytes": [
+        795,
+        633
+      ],
+      "coverage": [
+        true,
+        true
+      ]
+    },
+    {
+      "id": "F14",
+      "before": [
+        "skill.task-resume",
+        "skill.verification",
+        "tool.ci-native-inputs"
+      ],
+      "after": [],
+      "first": [
+        false,
+        true
+      ],
+      "extra": [
+        3,
+        0
+      ],
+      "bytes": [
+        818,
+        298
+      ],
+      "coverage": [
+        true,
+        true
+      ]
+    },
+    {
+      "id": "F15",
+      "before": [
+        "skill.mcp-development",
+        "knowledge.mcp-contracts",
+        "tool.mcp-acceptance"
+      ],
+      "after": [],
+      "first": [
+        false,
+        true
+      ],
+      "extra": [
+        3,
+        0
+      ],
+      "bytes": [
+        912,
+        298
+      ],
+      "coverage": [
+        true,
+        true
+      ]
+    },
+    {
+      "id": "F16",
+      "before": [
+        "skill.task-resume",
+        "skill.verification",
+        "tool.ci-native-inputs"
+      ],
+      "after": [
+        "skill.task-resume",
+        "skill.verification",
+        "tool.ci-native-inputs"
+      ],
+      "first": [
+        false,
+        false
+      ],
+      "extra": [
+        3,
+        3
+      ],
+      "bytes": [
+        818,
+        818
+      ],
+      "coverage": [
+        true,
+        true
+      ]
+    },
+    {
+      "id": "F17",
+      "before": [
+        "skill.boxweave-diagnostics",
+        "knowledge.network"
+      ],
+      "after": [],
+      "first": [
+        false,
+        true
+      ],
+      "extra": [
+        2,
+        0
+      ],
+      "bytes": [
+        594,
+        298
+      ],
+      "coverage": [
+        true,
+        true
+      ]
+    },
+    {
+      "id": "F18",
+      "before": [
+        "skill.mcp-development",
+        "knowledge.mcp-contracts",
+        "tool.mcp-acceptance"
+      ],
+      "after": [],
+      "first": [
+        false,
+        true
+      ],
+      "extra": [
+        3,
+        0
+      ],
+      "bytes": [
+        912,
+        298
+      ],
+      "coverage": [
+        true,
+        true
+      ]
+    },
+    {
+      "id": "F19",
+      "before": [],
+      "after": [],
+      "first": [
+        true,
+        true
+      ],
+      "extra": [
+        0,
+        0
+      ],
+      "bytes": [
+        298,
+        298
+      ],
+      "coverage": [
+        true,
+        true
+      ]
+    },
+    {
+      "id": "F20",
+      "before": [],
+      "after": [],
+      "first": [
+        true,
+        true
+      ],
+      "extra": [
+        0,
+        0
+      ],
+      "bytes": [
+        298,
+        298
+      ],
+      "coverage": [
+        true,
+        true
+      ]
+    },
+    {
+      "id": "F21",
+      "before": [],
+      "after": [],
+      "first": [
+        true,
+        true
+      ],
+      "extra": [
+        0,
+        0
+      ],
+      "bytes": [
+        298,
+        298
+      ],
+      "coverage": [
+        true,
+        true
+      ]
+    },
+    {
+      "id": "F22",
+      "before": [
+        "skill.box-development",
+        "tool.native-transfer",
+        "knowledge.mcp-contracts"
+      ],
+      "after": [
+        "skill.box-development",
+        "tool.native-transfer",
+        "knowledge.mcp-contracts"
+      ],
+      "first": [
+        true,
+        true
+      ],
+      "extra": [
+        0,
+        0
+      ],
+      "bytes": [
+        855,
+        855
+      ],
+      "coverage": [
+        true,
+        true
+      ]
+    },
+    {
+      "id": "F23",
+      "before": [
+        "skill.bdh-optimize"
+      ],
+      "after": [
+        "skill.bdh-optimize"
+      ],
+      "first": [
+        true,
+        true
+      ],
+      "extra": [
+        0,
+        0
+      ],
+      "bytes": [
+        447,
+        447
+      ],
+      "coverage": [
+        true,
+        true
+      ]
+    },
+    {
+      "id": "F24",
+      "before": [
+        "skill.task-resume",
+        "knowledge.checkpoint",
+        "knowledge.operations"
+      ],
+      "after": [
+        "skill.task-resume",
+        "knowledge.checkpoint",
+        "knowledge.operations"
+      ],
+      "first": [
+        true,
+        true
+      ],
+      "extra": [
+        0,
+        0
+      ],
+      "bytes": [
+        790,
+        790
+      ],
+      "coverage": [
+        true,
+        true
+      ]
+    }
+  ],
+  "p7_final_rows": [
+    {
+      "id": "F01",
+      "assets": [
+        "skill.boxweave-usage",
+        "knowledge.user-guide"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 599,
+      "coverage": true
+    },
+    {
+      "id": "F02",
+      "assets": [
+        "skill.boxweave-usage",
+        "knowledge.user-guide"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 599,
+      "coverage": true
+    },
+    {
+      "id": "F03",
+      "assets": [
+        "skill.boxweave-usage",
+        "knowledge.user-guide"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 599,
+      "coverage": true
+    },
+    {
+      "id": "F04",
+      "assets": [
+        "skill.boxweave-diagnostics",
+        "knowledge.operations"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 651,
+      "coverage": true
+    },
+    {
+      "id": "F05",
+      "assets": [
+        "tool.installed-lifecycle",
+        "knowledge.mcp-contracts",
+        "knowledge.nesting"
+      ],
+      "first_ok": false,
+      "any_primary": true,
+      "extra": [
+        "tool.installed-lifecycle",
+        "knowledge.nesting"
+      ],
+      "bytes": 812,
+      "coverage": true
+    },
+    {
+      "id": "F06",
+      "assets": [
+        "skill.mcp-development",
+        "knowledge.mcp-contracts",
+        "tool.mcp-acceptance"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 912,
+      "coverage": false
+    },
+    {
+      "id": "F07",
+      "assets": [
+        "skill.verification",
+        "skill.ci-optimization",
+        "tool.ci-run-report"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 783,
+      "coverage": true
+    },
+    {
+      "id": "F08",
+      "assets": [
+        "knowledge.operations",
+        "tool.ci-run-report",
+        "skill.task-resume"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 818,
+      "coverage": true
+    },
+    {
+      "id": "F09",
+      "assets": [
+        "knowledge.mcp-contracts",
+        "knowledge.mcp-connect"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 634,
+      "coverage": true
+    },
+    {
+      "id": "F10",
+      "assets": [
+        "knowledge.skill-distribution"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 481,
+      "coverage": true
+    },
+    {
+      "id": "F11",
+      "assets": [
+        "tool.ci-run-report",
+        "tool.ci-read-metrics"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 674,
+      "coverage": true
+    },
+    {
+      "id": "F12",
+      "assets": [
+        "skill.verification",
+        "verification.acceptance",
+        "tool.ci-run-report"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 778,
+      "coverage": true
+    },
+    {
+      "id": "F13",
+      "assets": [
+        "knowledge.operations",
+        "skill.task-resume"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 633,
+      "coverage": true
+    },
+    {
+      "id": "F14",
+      "assets": [],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 298,
+      "coverage": true
+    },
+    {
+      "id": "F15",
+      "assets": [],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 298,
+      "coverage": true
+    },
+    {
+      "id": "F16",
+      "assets": [
+        "skill.task-resume",
+        "skill.verification",
+        "tool.ci-native-inputs"
+      ],
+      "first_ok": false,
+      "any_primary": false,
+      "extra": [
+        "skill.task-resume",
+        "skill.verification",
+        "tool.ci-native-inputs"
+      ],
+      "bytes": 818,
+      "coverage": true
+    },
+    {
+      "id": "F17",
+      "assets": [],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 298,
+      "coverage": true
+    },
+    {
+      "id": "F18",
+      "assets": [],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 298,
+      "coverage": true
+    },
+    {
+      "id": "F19",
+      "assets": [],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 298,
+      "coverage": true
+    },
+    {
+      "id": "F20",
+      "assets": [],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 298,
+      "coverage": true
+    },
+    {
+      "id": "F21",
+      "assets": [],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 298,
+      "coverage": true
+    },
+    {
+      "id": "F22",
+      "assets": [
+        "skill.box-development",
+        "tool.native-transfer",
+        "knowledge.mcp-contracts"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 855,
+      "coverage": true
+    },
+    {
+      "id": "F23",
+      "assets": [
+        "skill.bdh-optimize"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 447,
+      "coverage": true
+    },
+    {
+      "id": "F24",
+      "assets": [
+        "skill.task-resume",
+        "knowledge.checkpoint",
+        "knowledge.operations"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 790,
+      "coverage": true
+    }
+  ],
+  "p6_development_regression": [
+    {
+      "id": "U01",
+      "assets": [
+        "skill.boxweave-usage",
+        "knowledge.user-guide"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 599,
+      "coverage": true
+    },
+    {
+      "id": "U02",
+      "assets": [
+        "skill.boxweave-usage",
+        "knowledge.user-guide"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 599,
+      "coverage": true
+    },
+    {
+      "id": "U03",
+      "assets": [
+        "skill.boxweave-usage",
+        "knowledge.user-guide"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 599,
+      "coverage": true
+    },
+    {
+      "id": "U04",
+      "assets": [
+        "skill.boxweave-usage",
+        "knowledge.user-guide"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 599,
+      "coverage": true
+    },
+    {
+      "id": "D01",
+      "assets": [
+        "skill.boxweave-diagnostics",
+        "knowledge.operations"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 651,
+      "coverage": true
+    },
+    {
+      "id": "D02",
+      "assets": [
+        "skill.boxweave-diagnostics",
+        "knowledge.network",
+        "knowledge.operations"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 783,
+      "coverage": true
+    },
+    {
+      "id": "D03",
+      "assets": [
+        "skill.boxweave-diagnostics",
+        "knowledge.operations"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 651,
+      "coverage": true
+    },
+    {
+      "id": "D04",
+      "assets": [
+        "skill.boxweave-diagnostics",
+        "knowledge.mcp-contracts",
+        "knowledge.mcp-connect"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 796,
+      "coverage": true
+    },
+    {
+      "id": "M01",
+      "assets": [
+        "skill.mcp-development",
+        "knowledge.mcp-contracts",
+        "tool.mcp-acceptance"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 912,
+      "coverage": true
+    },
+    {
+      "id": "M02",
+      "assets": [
+        "skill.mcp-development",
+        "knowledge.mcp-contracts"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 637,
+      "coverage": true
+    },
+    {
+      "id": "M03",
+      "assets": [
+        "skill.mcp-development",
+        "knowledge.mcp-contracts",
+        "tool.mcp-acceptance"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 912,
+      "coverage": true
+    },
+    {
+      "id": "C01",
+      "assets": [
+        "skill.ci-optimization",
+        "tool.ci-run-report",
+        "tool.ci-read-metrics"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 826,
+      "coverage": true
+    },
+    {
+      "id": "C02",
+      "assets": [
+        "skill.ci-optimization",
+        "tool.ci-run-report",
+        "tool.ci-read-metrics"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 826,
+      "coverage": true
+    },
+    {
+      "id": "C03",
+      "assets": [
+        "skill.ci-optimization",
+        "tool.ci-run-report",
+        "tool.ci-read-metrics"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 826,
+      "coverage": true
+    },
+    {
+      "id": "E01",
+      "assets": [
+        "tool.ci-run-report",
+        "skill.verification"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 631,
+      "coverage": true
+    },
+    {
+      "id": "E02",
+      "assets": [
+        "skill.box-development",
+        "knowledge.developer-start",
+        "tool.ci-native-inputs"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 824,
+      "coverage": true
+    },
+    {
+      "id": "E03",
+      "assets": [
+        "skill.task-resume",
+        "knowledge.checkpoint",
+        "knowledge.operations"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 790,
+      "coverage": true
+    },
+    {
+      "id": "E04",
+      "assets": [
+        "skill.bdh-optimize"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 447,
+      "coverage": true
+    },
+    {
+      "id": "A01",
+      "assets": [
+        "skill.verification",
+        "skill.ci-optimization",
+        "tool.ci-run-report"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 783,
+      "coverage": true
+    },
+    {
+      "id": "A02",
+      "assets": [
+        "knowledge.operations",
+        "skill.task-resume",
+        "tool.ci-run-report"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 818,
+      "coverage": true
+    },
+    {
+      "id": "A03",
+      "assets": [
+        "skill.boxweave-diagnostics",
+        "knowledge.mcp-contracts",
+        "knowledge.mcp-connect"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 796,
+      "coverage": true
+    },
+    {
+      "id": "A04",
+      "assets": [
+        "skill.mcp-development",
+        "skill.ci-optimization",
+        "knowledge.mcp-contracts"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 789,
+      "coverage": true
+    },
+    {
+      "id": "L01",
+      "assets": [
+        "knowledge.mcp-contracts",
+        "knowledge.mcp-connect"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 634,
+      "coverage": true
+    },
+    {
+      "id": "L02",
+      "assets": [
+        "tool.ci-run-report",
+        "tool.ci-read-metrics"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 674,
+      "coverage": true
+    },
+    {
+      "id": "L03",
+      "assets": [
+        "knowledge.skill-distribution"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 481,
+      "coverage": true
+    },
+    {
+      "id": "L04",
+      "assets": [
+        "knowledge.skill-distribution"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 481,
+      "coverage": true
+    },
+    {
+      "id": "L05",
+      "assets": [
+        "knowledge.operations",
+        "skill.task-resume"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 633,
+      "coverage": true
+    },
+    {
+      "id": "L06",
+      "assets": [
+        "skill.verification",
+        "verification.acceptance",
+        "tool.ci-run-report"
+      ],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 778,
+      "coverage": true
+    },
+    {
+      "id": "N01",
+      "assets": [],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 298,
+      "coverage": true
+    },
+    {
+      "id": "N02",
+      "assets": [],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 298,
+      "coverage": true
+    },
+    {
+      "id": "N03",
+      "assets": [],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 298,
+      "coverage": true
+    },
+    {
+      "id": "N04",
+      "assets": [],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 298,
+      "coverage": true
+    },
+    {
+      "id": "N05",
+      "assets": [],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 298,
+      "coverage": true
+    },
+    {
+      "id": "N06",
+      "assets": [],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 298,
+      "coverage": true
+    },
+    {
+      "id": "X01",
+      "assets": [],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 298,
+      "coverage": true
+    },
+    {
+      "id": "X02",
+      "assets": [],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 298,
+      "coverage": true
+    },
+    {
+      "id": "X03",
+      "assets": [],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 298,
+      "coverage": true
+    },
+    {
+      "id": "X04",
+      "assets": [],
+      "first_ok": true,
+      "any_primary": true,
+      "extra": [],
+      "bytes": 298,
+      "coverage": true
+    }
+  ]
+}

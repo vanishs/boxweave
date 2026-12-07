@@ -54,7 +54,7 @@ class FinalReviewTests(unittest.TestCase):
 
     def test_doc_audit_fixture_selects_actual_source_change_only(self):
         for path, expected in (("dev/doc_audit.py", True), ("scripts/test_doc_audit.py", True),
-                               (".agents/skills/verification/references/evidence.md", False)):
+                               (".agents/skills/boxweave-verification/references/evidence.md", False)):
             with self.subTest(path=path):
                 with patch.object(verification, "changed_paths", return_value=("a" * 40, [path])):
                     result = verification.plan(ROOT)
@@ -92,7 +92,8 @@ class FinalReviewTests(unittest.TestCase):
                 self.assertEqual(index[target][1], row["blob"])
                 self.assertTrue((ROOT / target).is_file())
                 for destination in row["destinations"]:
-                    self.assertTrue((ROOT / destination).exists(), destination)
+                    current = context.current_skill_path(destination)
+                    self.assertTrue((ROOT / current).exists(), (destination, current))
 
 
 if __name__ == "__main__":

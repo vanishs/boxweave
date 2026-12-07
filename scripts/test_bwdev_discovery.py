@@ -88,7 +88,7 @@ class DiscoveryTests(unittest.TestCase):
             (root / "dev/skills/verification/SKILL.md").write_text(
                 "---\nname: verification\ndescription: old CI failure\n---\n")
             (root / "dev/INDEX.md").write_text(
-                "| skill.verification | CI failure | [new](../.agents/skills/verification/SKILL.md), [old](skills/verification/SKILL.md) | Initial |\n")
+                "| skill.verification | CI failure | [new](../.agents/skills/boxweave-verification/SKILL.md), [old](skills/verification/SKILL.md) | Initial |\n")
             (root / "dev/context_domains.json").write_text('{"schema_version":1,"domains":{}}')
             result, code = query("CI failure", root)
             self.assertEqual(code, 1)

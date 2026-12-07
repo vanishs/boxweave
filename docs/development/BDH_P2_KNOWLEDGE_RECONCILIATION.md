@@ -6,12 +6,12 @@ Status: P2 implementation and local validation complete; hosted integration and 
 
 | Topic | Current destination | Original evidence and decision |
 | --- | --- | --- |
-| Environment and prerequisites | [environment](../../.agents/skills/box-development/references/environment.md) | L001/L002/L006, H5 and P0 missing utility. Check actual prerequisites, reuse isolated checkout; no mandatory profile. |
-| Source transfer integrity | [source transfer](../../.agents/skills/box-development/references/source-transfer.md) | L005/L014, current native transfer contract, exact receipts, bytes and modes. Legacy planner explicit only. |
-| Test/evidence correctness | [evidence](../../.agents/skills/verification/references/evidence.md) | L002/L003/L010/L011/L013/L015; nonempty runner, source identity, original assertions and optional candidate tools. |
-| CI and operation observation | [CI recovery](../../.agents/skills/verification/references/ci-recovery.md) | L007/L012, CI/polling checkpoints; current CI tools, bounded original reads, no guessed quota. |
-| Continuation and handoff | [continuity](../../.agents/skills/task-resume/references/continuity.md) | L008/L009, early checkpoint, phase and finish history; Git/PR/receipt first, ledger explicit. |
-| Feedback/evolution | [evidence-based maintenance](../../.agents/skills/bdh-optimize/references/evidence-and-candidates.md) | L012–L015, two REOPENs and agent-agnostic improvement research; evidence over mandatory cycle. |
+| Environment and prerequisites | [environment](../../.agents/skills/boxweave-dev-environment/references/environment.md) | L001/L002/L006, H5 and P0 missing utility. Check actual prerequisites, reuse isolated checkout; no mandatory profile. |
+| Source transfer integrity | [source transfer](../../.agents/skills/boxweave-dev-environment/references/source-transfer.md) | L005/L014, current native transfer contract, exact receipts, bytes and modes. Legacy planner explicit only. |
+| Test/evidence correctness | [evidence](../../.agents/skills/boxweave-verification/references/evidence.md) | L002/L003/L010/L011/L013/L015; nonempty runner, source identity, original assertions and optional candidate tools. |
+| CI and operation observation | [CI recovery](../../.agents/skills/boxweave-verification/references/ci-recovery.md) | L007/L012, CI/polling checkpoints; current CI tools, bounded original reads, no guessed quota. |
+| Continuation and handoff | [continuity](../../.agents/skills/boxweave-task-resume/references/continuity.md) | L008/L009, early checkpoint, phase and finish history; Git/PR/receipt first, ledger explicit. |
+| Feedback/evolution | [evidence-based maintenance](../../.agents/skills/boxweave-bdh-optimization/references/evidence-and-candidates.md) | L012–L015, two REOPENs and agent-agnostic improvement research; evidence over mandatory cycle. |
 
 Six on-demand references under four canonical skills. Daily entries remain concise. No duplicate client procedures, new executor, learning writes, or new runtime loop.
 
