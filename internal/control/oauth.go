@@ -38,6 +38,11 @@ func oauthJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 func oauthError(w http.ResponseWriter, err error) {
+	if errors.Is(err, state.ErrOAuthClientCapacity) {
+		// This is a retained inventory bound, not a retry-after window.
+		oauthJSON(w, http.StatusTooManyRequests, map[string]string{"error": "temporarily_unavailable", "error_description": "Client registration capacity reached; contact the controller operator."})
+		return
+	}
 	if errors.Is(err, state.ErrOAuthRateLimited) {
 		w.Header().Set("Retry-After", "60")
 		oauthJSON(w, http.StatusTooManyRequests, map[string]string{"error": "temporarily_unavailable"})

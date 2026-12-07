@@ -174,11 +174,25 @@ Stop a temporary tunnel or remove the exact authorized route when no longer need
 
 ```sh
 # Replace IDs with the exact records you intend to revoke.
+sudo runuser -u boxweave -- /usr/local/bin/boxweave token-list -project "$PROJECT"
 sudo runuser -u boxweave -- /usr/local/bin/boxweave token-revoke -project "$PROJECT" -id TOKEN_ID
-sudo runuser -u boxweave -- /usr/local/bin/boxweave oauth-list-grants -project "$PROJECT"
+sudo runuser -u boxweave -- /usr/local/bin/boxweave oauth-list-grants -project "$PROJECT" -limit 100
 sudo runuser -u boxweave -- /usr/local/bin/boxweave oauth-revoke-grant -project "$PROJECT" -id GRANT_ID
 # Optional: disable OAuth when no OAuth clients need it.
 sudo runuser -u boxweave -- /usr/local/bin/boxweave oauth-disable -project "$PROJECT"
 ```
 
 Closing a tunnel or disabling OAuth is not a substitute for revoking an individual credential where needed. Revocation does not undo an admitted operation; use the original Operation receipt for recovery. Do not expose the native Incus socket, outer-layer credentials or unauthenticated management. See [security](../design/SECURITY.md) and [MCP binding contract](../design/MCP_BINDING.md).
+
+### Local credential inventory and unused client registrations
+
+On releases containing the paged credential inventory, `token-list` lists ordinary Bearer records, `oauth-list-clients` lists registered client IDs and reference counts, and `oauth-list-grants -limit 100` lists grant IDs and actual access/refresh validity at the observation time. Each page has at most 100 items; pass the returned `next_after` with `-after` to continue (keep the same command and limit). Inventory is ordered by ID and may change between pages. No raw tokens, credential digests or approval secrets are returned. The no-flag legacy `oauth-list-grants` remains a newest-100 array with historical epoch/revocation-based Active semantics; use the new page mode for complete inventory and validity.
+
+A registered client is not an authorized grant. `oauth-list-clients` reports the current registration capacity and whether the exact client has retained grants or live consent/code references. If an abandoned registration is unused and you intend to remove it, review its exact ID locally, then use:
+
+```sh
+sudo runuser -u boxweave -- /usr/local/bin/boxweave oauth-list-clients -project "$PROJECT"
+sudo runuser -u boxweave -- /usr/local/bin/boxweave oauth-remove-unused-client -project "$PROJECT" -id CLIENT_ID -approve-local
+```
+
+The removal transaction rechecks references. Any retained grant (even revoked/expired) or live authorization flow blocks removal. Only expired pending/code records for the selected unused client may be removed with it. A removed registration cannot authorize a new flow; the client must register again. This is not credential revocation or history deletion. At the 200-registration bound, a capacity refusal differs from a transient rate limit; inspect the local inventory rather than repeatedly retrying. Do not edit SQLite to reclaim grant-associated registrations. DCR remains supported; CIMD is not advertised or implemented by this change.

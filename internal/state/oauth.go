@@ -200,14 +200,20 @@ func (s *Store) rateOAuth(ctx context.Context, kind string, limit int) error {
 	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM oauth_attempts WHERE kind=? AND at>=?", kind, now-60).Scan(&n); err != nil {
 		return err
 	}
+	// Refused attempts must not extend the admission window or amplify
+	// retained SQLite writes. The first limit attempts are still counted,
+	// including failed validation or consent; a refusal never grants work.
+	if n >= limit {
+		if err = tx.Commit(); err != nil {
+			return err
+		}
+		return ErrOAuthRateLimited
+	}
 	if _, err = tx.ExecContext(ctx, "INSERT INTO oauth_attempts(at,kind) VALUES(?,?)", now, kind); err != nil {
 		return err
 	}
 	if err = tx.Commit(); err != nil {
 		return err
-	}
-	if n >= limit {
-		return ErrOAuthRateLimited
 	}
 	return nil
 }
@@ -514,7 +520,7 @@ func (s *Store) RefreshOAuth(ctx context.Context, old, client, resource string) 
 		return OAuthPair{}, ErrOAuthInvalid
 	}
 	// Every successor is committed together with revocation of the prior access.
-	if _, err = tx.ExecContext(ctx, "UPDATE credentials SET revoked=1 WHERE id IN (SELECT token_id FROM oauth_access WHERE grant_id=?)", grant); err != nil {
+	if _, err = tx.ExecContext(ctx, "UPDATE credentials SET revoked=1 WHERE revoked=0 AND id IN (SELECT token_id FROM oauth_access WHERE grant_id=?)", grant); err != nil {
 		return OAuthPair{}, err
 	}
 	pair, err := s.issueOAuthPairTx(ctx, tx, client, resource, current, grant)

@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"strings"
 	"time"
 )
@@ -198,6 +199,8 @@ func (s *Store) ListBearerPage(ctx context.Context, limit int, after string) (Cr
 // A removed unused registration must have no grant, pending live consent or
 // live authorization code. Expired flow records for that exact client can be
 // removed in the same transaction. No credential or grant history is deleted.
+var ErrOAuthClientInUse = errors.New("OAuth client has retained grants or live authorization flows; removal refused")
+
 func (s *Store) RemoveUnusedOAuthClient(ctx context.Context,id string) error {
 	if !validOAuthClientID(id) {
 		return ErrOAuthInvalid
@@ -224,7 +227,7 @@ func (s *Store) RemoveUnusedOAuthClient(ctx context.Context,id string) error {
 		err:=tx.QueryRowContext(ctx,"SELECT 1 FROM oauth_clients WHERE id=?",id).Scan(&exists)
 		if err==sql.ErrNoRows{return ErrNotFound}
 		if err!=nil{return err}
-		return ErrConflict
+		return ErrOAuthClientInUse
 	}
 	return tx.Commit()
 }
