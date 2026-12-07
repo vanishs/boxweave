@@ -35,7 +35,7 @@ Report what should be retained or discarded, what BDH itself gained, comparative
 
 ## Current state
 
-P0 complete. The actual owner-requested run and its original provisional conclusion are preserved in the [P0 comment](https://github.com/vanishs/boxweave/pull/245#issuecomment-7468975671). P1 review complete below. P2 candidate implementation is in this PR; P3 comparative verification remains pending. No merge or independent Agent productivity gain is claimed.
+P0 complete. The actual owner-requested run and its original provisional conclusion are preserved in the [P0 comment](https://github.com/vanishs/boxweave/pull/245#issuecomment-7468975671). P1 review complete below. P2 and P2-R1 candidate implementation is in this PR; P3 feasible source/connector verification is complete below, with independent Agent efficacy still unmeasured. No merge or independent Agent productivity gain is claimed.
 
 ## P1 findings and disposition
 
@@ -120,3 +120,53 @@ Retain direct PR metadata and explicit merge-state correction; its root is conne
 Use the existing evaluation approach described in [Testing Agent Skills Systematically with Evals](https://developers.openai.com/blog/eval-skills) and [agent evaluation best practices](https://developers.openai.com/api/docs/guides/evaluation-best-practices), not a second framework. The real evidence above already exercises exact retrieval, duplicate references, historic positive no-change cases, incomplete indexing and unknown denominator. Freeze these additional negative controls for P3; do not present them as observed independent runs: known PR should use direct metadata; genuinely unknown PR may require typed search; open PR with merge SHA must not imply merged; asset mention/read without activation event must not count as use; masked event identity must not be guessed; stale historical lesson must be checked against current source; no useful candidate must result in no change; ordinary unrelated work must not trigger BDH; conflicting same-incident observations remain visible, not counted as separate incidents. Compare equivalent verified outcomes and scoped costs with original guidance; report remaining independent activation/utility gaps. Use actual evidence or deterministic checks as appropriate, never fabricate independent Agent trials.
 
 R1a–d research and scoped guidance corrections complete; actual independent Agent trials, hosted checks on the R1 candidate, and integrated P3 acceptance remain pending. No change to runtime code, CI rules, protected guidance, signal helper or ordinary task requirements.
+
+## P3 — scoped comparative verification
+
+Tested original v1 `ea1bea344415590ca1f8004043f0a00f173a5bf9` and exact P2-R1 candidate `b28ec93c504009ade02d9d454c1cc699268305de`. The candidate's [required quality workflow](https://github.com/vanishs/boxweave/actions/runs/47739076689) completed successfully. GitHub full comparison showed five commits ahead, zero behind, and seven Markdown paths only; no product, CI, protected guidance, signal implementation or eval oracle changes. A later report-only commit is not the tested candidate and needs its own applicable hosted check.
+
+### Actual execution
+
+Reused the existing owned research Box `d5a72ae4-7654-426b-a4de-edb5728ce788`, with a separate private temporary checkout `/tmp/bdh-pr245-p3.8eCaoX/repo` and shallow exact-source fetches. No modification of another workspace or controller. Original Operations, independently read guest exit zero and complete stdout/stderr:
+
+| Check | Original Operation | Actual result |
+| --- | --- | --- |
+| Exact clean baseline and candidate `bwdev --json eval` | `0aa04b2bec8f59eb6cbf40783bc2363d` | 24/24 each, PASS |
+| Compare original eval reports and measure committed skill file bytes | `f799d2c52a47e5e7177e1e138889a564` | Full parsed reports identical; 24 cases each |
+| Four direct context probes and seven focused unittest modules on candidate | `ea282c8ff1296ff88685ca2ad5a31b52` | 4 query outputs inspected; 50/50 tests PASS |
+
+Focused modules: signals 8, skill_native 10, optimize 7, paraphrases 1 (parameterized), discovery 9, resume_skill 7, ci_skill 8. Signal tests exercise duplicate projections, conflicting observations, wrong source/reference rejection and non-promotion of uncertain evidence. Optimization tests cover locator vs authorization, protected scope, no-change vs dirty candidate and stale head. The existing tests are not altered or counted as new independent Agent trials; the baseline and candidate eval runs are two executions of the same 24 cases, not 48 distinct cases.
+
+Actual context controls: exact owner phrase BDH优化 returned only skill.bdh-optimize as an Explicit locator (no permission or effect); explanation-only and unrelated family calendar returned no asset; ordinary dirty-workspace/original-Operation continuation returned task-resume, operations and checkpoint, without the optimization skill. This checks lookup output, not external client activation.
+
+### Connector outcomes and count controls
+
+| Selected observation | Actual result and decision |
+| --- | --- |
+| Known #245 direct metadata | 1 logical call, 1817 serialized response bytes; exact head/base, open, merged=false despite populated merge SHA |
+| Controlled title discovery for historical improvement PR | 1 typed PR search + 1 direct metadata read, 23753 serialized bytes combined; #193 found, exact identity and merged=true confirmed |
+| Known historical comment recovery | Reuse R1 measured equivalent three-original result: 65711 bytes direct vs 961073 bytes full timelines, 3 logical calls each (93.16% less serialized response volume) |
+| Re-read all four frozen P2-R1 comments by exact ID | 4 logical calls, 75514 serialized bytes, original refs and content matched; 3 distinct selected observations, 2 caller-reported historical helpful/no-change cases and 1 current retrieval-friction incident |
+| Duplicate/ambiguity | Pilot refers to original P0 comment; count once. The two Operations reported for one controlled interruption do not imply two skill uses. Affected asset is not causal proof. |
+| Incomplete/masked or unobserved activation data | Native activation count, eligible denominator, overall incidence frequency and success rate remain unknown. No new telemetry, trace collection or private session access. |
+
+The title discovery task is a controlled known-oracle probe, not an independently blinded unknown-PR Agent trial. Search indexing completeness remains unknown. The counts above are for selected observations, not a global usage census. All byte numbers are scoped UTF-8 JSON serialization measured in the orchestration caller; not raw HTTP, token or end-to-end cost. No fresh full-timeline fetch was needed for the R1 comparison.
+
+### Cost and no-change review
+
+| Active asset | Original bytes | Candidate bytes | Delta |
+| --- | ---: | ---: | ---: |
+| task-resume SKILL.md | 1476 | 1564 | +88 |
+| verification SKILL.md | 1861 | 1950 | +89 |
+| box-development SKILL.md | 1836 | 1932 | +96 |
+| bdh-optimize SKILL.md | 2473 | 2738 | +265 |
+| task-resume continuity reference | 5759 | 5750 | -9 |
+| optional optimization evidence reference | 4664 | 8382 | +3718 |
+
+The three ordinary skill bodies total 5173 -> 5446 bytes (+273, about 5.28%); their brief optional hints are not a new call, required report or telemetry action. The optional evidence reference grows by about 79.72% and only needs to be read when explicitly relevant to optimization. This is a real marginal reading cost, not zero overhead. Do not assume every skill is loaded together or subtract document bytes from connector JSON bytes to claim a net token gain. Further condensation or removal of low-value guidance is a P4 review candidate if it can preserve the useful distinctions. No new automatic index, counter or script is justified by this small selected corpus.
+
+The historical no-change cases show useful guidance with no patch needed; P3 also chooses no active-asset change after the targeted checks, rather than manufacturing a patch. P3 only records verification. Current applicability of historical observations is not established by re-reading comments; use current source and relevant new outcomes before treating them as present-version effectiveness evidence. Read-only intent, missing denominator, masked identity, severe single incident versus frequent minor friction, contradictory/stale evidence and no useful candidate were reviewed against the exact current guidance. These are source/decision-rule reviews plus the focused executable cases above, not a claim that a fresh model independently followed every instruction. No global activation or productivity score, causal speedup, token reduction or independent Agent PASS.
+
+### P3 disposition and P4 handoff
+
+Feasible exact-source, connector and regression verification complete; independent comparative Agent/client evaluation remains UNAVAILABLE/NOT_MEASURED in the current tool inventory. Local DNS could not resolve GitHub, so the authorized existing isolated research Box was used instead; no further setup was needed. Independent activation, complete session/skill counters, actual user interventions and end-to-end task utility are unresolved. Preserve these limitations in P4 rather than waiving or inventing evidence. Reuse the tested candidate and original results for final review, and verify the latest report-only head's applicable CI separately. No merge or publication authorized by this result.
