@@ -183,6 +183,11 @@ CONCEPTS = (
       r"\b(?:owned|guest|linux|mcp)\b|自有|所属|来宾",
       r"\b(?:list|create|reuse|inspect|manage|start|stop)\b|创建|列出|复用|管理|查看|启动|停止"),
      ("skill.boxweave-usage", "knowledge.user-guide")),
+    ((r"\bbox(?:es)?\b|容器",
+      r"\b(?:my|our|own|owned)\b|我的|我们的|自有|自己的",
+      r"\b(?:volumes?|memory|cpu|disk|storage|snapshots?|backups?)\b|独立卷|内存|磁盘|存储|快照|备份",
+      r"\b(?:add|change|resize|allocate|attach|detach|manage|creat\w*)\b|新增|修改|调整|创建|挂载|分配"),
+     ("skill.boxweave-usage", "knowledge.user-guide")),
     ((r"\b(?:boxweave|box(?:es)?|linux\s+workspace)\b|容器|Linux工作区",
       r"\b(?:my|our|own)\s+(?:app(?:lication)?s?|workloads?|projects?|services?|software|data)\b|(?:我的|我们的|自己的)(?:应用|业务|项目|服务|数据)"),
      ("skill.boxweave-usage", "knowledge.user-guide")),
@@ -256,13 +261,21 @@ DIAGNOSTIC_CONCEPTS = (
 # Contract engineering needs explicit development or compatibility-review
 # intent. Ordinary schema lookup and live cache mismatch are not development.
 MCP_INTERFACE = r"\bmcp\b|tools/list|internal/control"
-CONTRACT_SUBJECT = (r"\b(?:tools?|schemas?|contracts?|parameters?|arguments?|responses?|"
-                    r"annotations?|catalog|compatib\w*|refus\w*|errors?|sdk)\b|"
-                    r"接口|工具|参数|契约|模式|返回|错误|拒绝|兼容|目录")
+# A schema/contract or implementation target is stronger than the mere
+# presence of "tool" or "parameter" in a user's resource operation.
+CONTRACT_SUBJECT = (r"\b(?:schemas?|contracts?|annotations?|catalog|compatib\w*|"
+                    r"typed\s+(?:refus\w*|errors?)|sdk|handlers?|registration)\b|"
+                    r"接口|契约|兼容|模式定义|类型化错误|注册|处理器")
+INTERFACE_EDIT = (r"\b(?:change|modify|implement|design|add|remove|rename|"
+                  r"regenerate|refactor|extend)\b|修改|新增|删除|调整|设计|实现|重构|生成|研发")
 MCP_DEVELOPMENT_CONCEPTS = (
-    ((MCP_INTERFACE, CONTRACT_SUBJECT,
-      r"\b(?:chang\w*|modif\w*|implement\w*|design\w*|add\w*|remov\w*|renam\w*|"
-      r"regenerat\w*|refactor\w*|extend\w*)\b|修改|新增|删除|调整|设计|实现|重构|生成|研发"),
+    ((MCP_INTERFACE, CONTRACT_SUBJECT, INTERFACE_EDIT),
+     ("skill.mcp-development", "knowledge.mcp-contracts", "tool.mcp-acceptance")),
+    ((MCP_INTERFACE,
+      r"\b(?:tools?|parameters?|arguments?|responses?)\b|工具|参数|返回",
+      r"\b(?:new\s+(?:tool|field|parameter|argument|mode)|optional\s+field|"
+      r"registered\s+tool|public\s+api)\b|新(?:工具|字段|参数|模式)|可选字段|公开接口",
+      INTERFACE_EDIT),
      ("skill.mcp-development", "knowledge.mcp-contracts", "tool.mcp-acceptance")),
     ((MCP_INTERFACE,
       r"\b(?:review\w*|assess\w*|compar\w*|evaluat\w*)\b|审查|评估|对比",

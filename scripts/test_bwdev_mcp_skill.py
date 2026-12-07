@@ -26,6 +26,9 @@ class MCPDevelopmentSkillTests(unittest.TestCase):
             "BoxWeave MCP change response schema to reduce output bytes",
             "Design an MCP typed error contract for BoxWeave",
             "评估 BoxWeave MCP 接口兼容性",
+            "Modify the BoxWeave MCP tool input schema",
+            "Change MCP tool parameters to support a new optional field",
+            "修改 BoxWeave MCP 接口参数兼容性",
             "mcp-development",
         ):
             with self.subTest(query=query):
@@ -45,6 +48,11 @@ class MCPDevelopmentSkillTests(unittest.TestCase):
             ("BDH优化", "skill.bdh-optimize"),
             ("Change a database schema for my application", None),
             ("Plan a family calendar", None),
+            ("Add a volume to my owned Box through MCP tools", "skill.boxweave-usage"),
+            ("Change the MCP parameters for my Box to allocate more memory", "skill.boxweave-usage"),
+            ("使用 MCP 工具新增我的 Box 独立卷", "skill.boxweave-usage"),
+            ("BoxWeave MCP client schema changed after upgrade", None),
+            ("What changed in the BoxWeave MCP schema?", "knowledge.mcp-contracts"),
         )
         for query, first in cases:
             with self.subTest(query=query):
