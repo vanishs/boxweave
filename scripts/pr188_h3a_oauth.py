@@ -137,6 +137,16 @@ def real_cli(binary, project):
         def state():
             with sqlite3.connect("file:"+db+"?mode=ro", uri=True) as conn:
                 return conn.execute("SELECT public_origin,password_hash,epoch FROM oauth_config WHERE id=1").fetchone()
+        # The fixture owns this new temporary database. Initialize it explicitly
+        # through the supported developer status path; an OAuth inventory
+        # command must not create missing controller state.
+        assert not Path(db).exists()
+        missing = cli("oauth-status", check=False)
+        assert missing.returncode != 0
+        assert "CONTROLLER_LEDGER_MISSING" in missing.stderr
+        assert not Path(db).exists()
+        cli("status")
+        assert Path(db).is_file()
         assert status() == dict(Origin="", Enabled=False, PasswordConfigured=False)
         private = str(Path(d)/"approval")
         cli("oauth-setup", "-generate", "-output-file", private)

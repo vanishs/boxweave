@@ -35,3 +35,10 @@ Confirmed against the released v1.1.0 CLI contract that token-list, oauth-list-c
 - Final integrated exact-head CI, installed/native checks and merge review remain P6; P5 is not yet a blanket PASS.
 
 Retain original receipts; no duplicate test after uncertain or blocked effects. No merge or publication.
+
+
+## P5 CI compatibility follow-up
+
+Exact head `5b61f4824f23be46aa34d7616c1c67c75392fbd8`: quality-gate job 146537462092 reported four format failures in the plan (one trailing space and three tabs in retained Go test output). Native workflow 47792351613 had 32 failed N2 matrix jobs and the S2 aggregate failure; sampled mapped scoped job 146537732661 and independent noquota job 146537731466 both stopped at the first `oauth-status` against an intentionally nonexistent private H3A fixture ledger. S2 aggregate reported N2 failure and S2.5 success. This is consistent with P3's intentional existing-only inventory change, not evidence that all downstream native cases failed independently.
+
+Update the existing H3A test fixture to assert missing-ledger refusal/no creation first, then explicitly initialize its private alternate database using the supported developer `status` command before its original assertions. This changes test setup only, retains all preexisting authorization assertions, and does not weaken installed-path refusal. Normalize the plan's Markdown whitespace. Do not treat these fixes as a completed CI rerun or installed OAuth acceptance. The previously blocked installed OAuth execution is not retried or replaced by this fixture repair.

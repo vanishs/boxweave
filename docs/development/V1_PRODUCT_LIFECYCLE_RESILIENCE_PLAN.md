@@ -78,7 +78,7 @@ After each phase: record exact base/head, observations, original receipts (or re
 
 ## Initial phase status
 
-P0: research complete. P1: implementation and focused acceptance complete (see outcome below); full suite had one diagnostic snapshot failure; isolated baseline and candidate reruns PASS. P2: native feasibility and reusable probe complete; product integration deferred. P3: state protection fix and focused acceptance complete; disaster restore deferred. P4: query optimization and focused acceptance complete. P5: in progress; exact-candidate installation, local Bearer, CLI and source HTTP/SDK cases passed; remaining cases pending. P6: NOT STARTED. This planning and research record is not a code fix, integrated test PASS or permission to modify production. 
+P0: research complete. P1: implementation and focused acceptance complete (see outcome below); full suite had one diagnostic snapshot failure; isolated baseline and candidate reruns PASS. P2: native feasibility and reusable probe complete; product integration deferred. P3: state protection fix and focused acceptance complete; disaster restore deferred. P4: query optimization and focused acceptance complete. P5: in progress; exact-candidate installation, local Bearer, CLI and source HTTP/SDK cases passed; remaining cases pending. P6: NOT STARTED. This planning and research record is not a code fix, integrated test PASS or permission to modify production.
 
 
 ## P0 outcome — 2026-12-06 Pacific
@@ -131,9 +131,9 @@ bdd824bfeea1884c96b8e3e0cb3d8636bd54db91
 --- FAIL: TestP1DiagnosticLargeLiveAndCold (1.20s)
     diagnostic_snapshot_test.go:445: capture SQLITE_WAL_LOCKED_COPY, source bytes=93144968: DIAGNOSTIC_DB_CAPTURE_LIMIT
 FAIL
-FAIL	github.com/vanishs/boxweave/internal/state	173.591s
-ok  	github.com/vanishs/boxweave/internal/control	23.059s
-ok  	github.com/vanishs/boxweave/cmd/boxweave	1.440s
+FAIL    github.com/vanishs/boxweave/internal/state    173.591s
+ok      github.com/vanishs/boxweave/internal/control    23.059s
+ok      github.com/vanishs/boxweave/cmd/boxweave    1.440s
 FAIL
 
 Preparing worktree (detached HEAD bdd824b)
@@ -172,3 +172,10 @@ See [P4 decision, measurements and reproducible witness](V1_LONG_LIVED_STATE_P4_
 ## P5 interim outcome — first-use and client compatibility
 
 See [P5 installed and client evidence](V1_FIRST_USE_P5_ACCEPTANCE.md). Verified v1.1.0 and candidate install previews, actual candidate fresh installation and activation, 37-tool authenticated loopback discovery, local Bearer inventory/revocation/reconnection across service restart, private alternate-DB CLI checks and source HTTP/official SDK OAuth regressions. Corrected the connection guide to distinguish commands present in Stable v1.1.0 from the new candidate inventory. Installed OAuth workflow did not complete; the initial fixture failed at secret setup and a subsequent attempt was blocked by platform safety checks, with no retry. Actual vendor client sessions, fresh guest lifecycle, installed missing-ledger startup and eligible upgrade remain unverified. Keep P5 open; preserve the isolated lab and exact receipts. Do not count SDK evidence as vendor client acceptance or proceed to P6 as if P5 were fully passed.
+
+
+## P5 CI compatibility follow-up
+
+Exact head `5b61f4824f23be46aa34d7616c1c67c75392fbd8`: quality-gate job 146537462092 reported four format failures in the plan (one trailing space and three tabs in retained Go test output). Native workflow 47792351613 had 32 failed N2 matrix jobs and the S2 aggregate failure; sampled mapped scoped job 146537732661 and independent noquota job 146537731466 both stopped at the first `oauth-status` against an intentionally nonexistent private H3A fixture ledger. S2 aggregate reported N2 failure and S2.5 success. This is consistent with P3's intentional existing-only inventory change, not evidence that all downstream native cases failed independently.
+
+Update the existing H3A test fixture to assert missing-ledger refusal/no creation first, then explicitly initialize its private alternate database using the supported developer `status` command before its original assertions. This changes test setup only, retains all preexisting authorization assertions, and does not weaken installed-path refusal. Normalize the plan's Markdown whitespace. Do not treat these fixes as a completed CI rerun or installed OAuth acceptance. The previously blocked installed OAuth execution is not retried or replaced by this fixture repair.
