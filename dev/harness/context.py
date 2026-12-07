@@ -159,6 +159,7 @@ def register(parser):
 # Task-oriented bilingual phrases. The index remains the single source of paths.
 # A phrase boost is a navigation hint, not permission or automatic skill execution.
 ROUTES = (
+    (("ci-optimization", "ci optimization", "ci效率优化", "ci性能优化"), ("skill.ci-optimization", "tool.ci-run-report", "tool.ci-read-metrics")),
     (("mcp-development", "mcp development", "mcp接口研发", "mcp工具研发"), ("skill.mcp-development", "knowledge.mcp-contracts", "tool.mcp-acceptance")),
     (("boxweave-diagnostics", "boxweave diagnostics", "boxweave 故障诊断", "boxweave故障诊断"), ("skill.boxweave-diagnostics", "knowledge.maintenance", "knowledge.operations")),
     (("boxweave-usage", "boxweave usage", "boxweave 使用指南", "boxweave使用指南"), ("skill.boxweave-usage", "knowledge.user-guide", "knowledge.product-overview")),
@@ -284,6 +285,22 @@ MCP_DEVELOPMENT_CONCEPTS = (
 )
 
 
+# CI efficiency requires an actual CI subject and a measurable optimization
+# goal, not general workflow advice or a generic request to fix a failed job.
+CI_SUBJECT = r"\b(?:ci(?:/cd)?|github\s+actions|continuous\s+integration|build\s+pipeline)\b|持续集成|构建流水线|CI/CD".lower()
+CI_COST = (r"\b(?:costs?|latency|duration|timings?|time|slow\w*|efficien\w*|performance|"
+           r"runner.minutes?|queue\w*|critical\s+path|duplicat\w*|repeated\s+builds?|"
+           r"build\s+reuse|cache\w*|api\s+(?:calls?|reads?)|transfer\s+bytes)\b|"
+           r"耗时|成本|效率|性能|排队|重复构建|缓存|复用|关键路径|限流|调用量|太慢")
+CI_IMPROVE = (r"\b(?:reduc\w*|optimi[sz]\w*|improv\w*|speed\s+up|compar\w*|"
+              r"measur\w*|profil\w*|analy[sz]\w*|audit\w*|why|bottleneck\w*)\b|"
+              r"优化|减少|降低|加速|对比|测量|分析|审查|瓶颈|为什么")
+CI_OPTIMIZATION_CONCEPTS = (
+    ((CI_SUBJECT, CI_COST, CI_IMPROVE),
+     ("skill.ci-optimization", "tool.ci-run-report", "tool.ci-read-metrics")),
+)
+
+
 def route_scores(query):
     normalized = unicodedata.normalize("NFKC", query).casefold()
     # Long/specific phrases win over shorter overlapping phrases.
@@ -296,11 +313,16 @@ def route_scores(query):
             for i, asset_id in enumerate(ids):
                 scores[asset_id] = max(scores.get(asset_id, 0), weight - 20 * i)
     for priority, concepts in ((95, CONCEPTS), (120, DIAGNOSTIC_CONCEPTS),
-                               (140, MCP_DEVELOPMENT_CONCEPTS)):
+                               (140, MCP_DEVELOPMENT_CONCEPTS), (130, CI_OPTIMIZATION_CONCEPTS)):
         for patterns, ids in concepts:
             if all(re.search(pattern, normalized) for pattern in patterns):
                 for i, asset_id in enumerate(ids):
                     scores[asset_id] = max(scores.get(asset_id, 0), priority - 20 * i)
+    # Mixed correctness/cost requests retain both. Inspect the actual failure
+    # first when an independent failure route is present, without treating
+    # optimization as permission to weaken or rerun the check.
+    if "skill.ci-optimization" in scores and "skill.verification" in scores:
+        scores["skill.verification"] = max(scores["skill.verification"], 150)
     return scores
 
 
@@ -329,7 +351,8 @@ def run(args, root):
     # This is ranking, never an admission gate.
     specialized_route = not args.path and any(
         boosts.get(asset_id) for asset_id in (
-            "skill.boxweave-usage", "skill.boxweave-diagnostics", "skill.mcp-development"))
+            "skill.boxweave-usage", "skill.boxweave-diagnostics", "skill.mcp-development",
+            "skill.ci-optimization"))
     local = set()
     domains = domain_rules(root)
     for path in args.path:
@@ -366,8 +389,9 @@ def run(args, root):
             continue
         if specialized_route and item["id"] not in boosts:
             continue
-        # An ordinary schema/parameter lookup is not interface engineering.
-        if item["id"] == "skill.mcp-development" and not args.path and item["id"] not in boosts:
+        # Specialist engineering advice needs a corresponding task route.
+        if (item["id"] in ("skill.mcp-development", "skill.ci-optimization")
+                and not args.path and item["id"] not in boosts):
             continue
         search = " ".join([item["id"], item["summary"], item.get("description", ""), *active_paths])
         score = len(words.intersection(tokens(search)))

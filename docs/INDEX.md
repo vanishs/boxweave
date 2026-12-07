@@ -40,6 +40,7 @@ Choose the row matching the requested change. Start from the relevant source or 
 | Native Box, file, network or nested behavior | [Native adapter](../internal/native), affected tests | [Contracts](design/MCP_TOOL_CONTRACTS.md), [network](design/NETWORK.md), [BoxWeave-on-BoxWeave](design/NESTING.md) as applicable |
 | Install, upgrade, Doctor/Recover | [Installer guide](../internal/install/AGENTS.md), [diagnostics](../internal/diagnostic) | [Installation](getting-started/MANUAL_INSTALL.md), [Doctor/Recover](process/DOCTOR_RECOVER.md) |
 | CI failure or test design | Original failing job/log, [Makefile](../Makefile), [scripts](../scripts) | [Quality gates](process/QUALITY_GATES.md), [acceptance](verification/ACCEPTANCE.md) |
+| CI efficiency or scheduling | Exact original run/attempt and [developer tools](development/CI_DEVELOPER_TOOLS.md) | [Optional CI optimization skill](../.agents/skills/ci-optimization/SKILL.md) |
 | Installed MCP coverage | [Scenario reference](../tests/mcp/README.md) | [Agent guide](verification/MCP_AGENT_ACCEPTANCE.md), [Python guide](verification/MCP_PYTHON_ACCEPTANCE.md) |
 | Release or version preparation | [Workflow files](../.github/workflows), actual release record | [Versioning](process/VERSIONING.md), [release operations](process/RELEASE_OPERATIONS.md), [closeout](process/RELEASE_CLOSEOUT.md) |
 | Resume interrupted work | Git/PR, original Operation IDs and actual results | [Optional resume skill](../.agents/skills/task-resume/SKILL.md) |

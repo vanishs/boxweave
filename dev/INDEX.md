@@ -33,6 +33,7 @@ The [task-based documentation map](../docs/INDEX.md#develop-and-verify) identifi
 | skill.mcp-development | BoxWeave MCP interface changes, compatibility review, schemas, typed errors and generated references | [mcp-development](../.agents/skills/mcp-development/SKILL.md) | Initial |
 | skill.box-development | BoxWeave development, lab provision/reuse, dependency or environment problem | [box-development](../.agents/skills/box-development/SKILL.md), [legacy identity](skills/box-development/SKILL.md) | Initial |
 | skill.verification | Testing, CI failure, native evidence | [verification](../.agents/skills/verification/SKILL.md), [legacy identity](skills/verification/SKILL.md) | Initial |
+| skill.ci-optimization | CI efficiency, timing, scheduling, build/evidence reuse, API and artifact costs | [ci-optimization](../.agents/skills/ci-optimization/SKILL.md) | Initial |
 | skill.bdh-optimize | Owner explicitly requests BDH optimization | [bdh-optimize](../.agents/skills/bdh-optimize/SKILL.md) | Explicit |
 | skill.harness-improver | Historical Evolve Loop, deferred candidate and feedback reference | [improver](skills/harness-improver/SKILL.md) | Deprecated |
 | skill.continuous-learning | Failure, correction, stage end, reusable improvement | [continuous-learning](skills/continuous-learning/SKILL.md) | Deprecated |
