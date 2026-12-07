@@ -33,11 +33,35 @@ class CiSkillTests(unittest.TestCase):
             ("scripts/ci_candidate_build.py", {"ci-candidate-build-fixture"}),
             ("scripts/ci_native_modes.json", {"ci-native-build-fixture", "ci-native-development-fixture"}),
             ("scripts/ci_native_perf.py", {"ci-report-fixture", "ci-native-perf-fixture"}),
-            ("scripts/pr191_s2_witness_map.json", {"ci-s2-gate-fixture", "ci-s2-witness-fixture"}),
+            ("scripts/pr191_s2_witness_map.json", {"ci-s2-gate-fixture", "ci-s2-witness-fixture", "ci-s2-dag-fixture"}),
         ):
             with self.subTest(path=path):
                 result = self.plan([path])
                 self.assertEqual({x for x in result["recommended_local_checks"] if x.startswith("ci-")}, expected)
+
+    def test_s2_dag_follows_actual_fixture_inputs(self):
+        # Independent expected input list, not iteration over the registry itself.
+        for path in (
+            "scripts/test_pr191_s2_dag.py", "scripts/pr191_s2_ci_gate.py",
+            "scripts/pr191_s2_witness_map.py", "scripts/pr191_s2_witness_map.json",
+            "scripts/test_pr191_s2_witness_map.py", "scripts/pr191_n2_evidence_identity.py",
+            "scripts/s2_p3_evidence_audit.py", "scripts/s2_p3_scoped_acceptance.json",
+            "scripts/ci_job_history.py", "scripts/release_candidate.py",
+            "scripts/release_artifact_fetch.py", ".github/workflows/v1-s2-native.yml",
+            ".github/workflows/v1-n2-installed-lifecycle.yml",
+            ".github/workflows/v1-pr191-s25-scoped.yml",
+        ):
+            with self.subTest(path=path):
+                self.assertTrue((ROOT / path).is_file(), path)
+                result = self.plan([path])
+                self.assertIn("ci-s2-dag-fixture", result["recommended_local_checks"])
+                self.assertEqual(result["status"], "PLAN_ONLY")
+        for path in ("docs/development/S2_DAG.md", "scripts/unrelated_dag.py",
+                     ".agents/skills/verification/references/native-lanes.md"):
+            with self.subTest(path=path):
+                self.assertNotIn("ci-s2-dag-fixture", self.plan([path])["recommended_local_checks"])
+        self.assertEqual(verification.CHECKS["ci-s2-dag-fixture"],
+                         ("python", "dev/harness/check_runner.py", "test_pr191_s2_dag.py"))
 
     def test_unknown_scope_stays_conservative(self):
         result = self.plan(None)

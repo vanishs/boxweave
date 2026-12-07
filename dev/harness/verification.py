@@ -29,6 +29,7 @@ CHECKS = {
     "ci-native-perf-fixture": ("python", "dev/harness/check_runner.py", "test_ci_native_perf.py"),
     "ci-s2-gate-fixture": ("python", "dev/harness/check_runner.py", "test_pr191_s2_ci_gate.py"),
     "ci-s2-witness-fixture": ("python", "dev/harness/check_runner.py", "test_pr191_s2_witness_map.py"),
+    "ci-s2-dag-fixture": ("python", "dev/harness/check_runner.py", "test_pr191_s2_dag.py"),
 }
 
 # Match actual source/test inputs, not generic words in document names.
@@ -56,6 +57,16 @@ CI_FIXTURE_INPUTS = {
                            ".github/workflows/v1-n2-installed-lifecycle.yml"},
     "ci-s2-witness-fixture": {"scripts/pr191_s2_witness_map.py", "scripts/pr191_s2_witness_map.json",
                               "scripts/test_pr191_s2_witness_map.py"},
+    # The DAG fixture exercises original execution selection and artifact identity
+    # with synthetic Actions transport and the actual caller/producer partition.
+    "ci-s2-dag-fixture": {"scripts/test_pr191_s2_dag.py", "scripts/pr191_s2_ci_gate.py",
+                          "scripts/pr191_s2_witness_map.py", "scripts/pr191_s2_witness_map.json",
+                          "scripts/test_pr191_s2_witness_map.py", "scripts/pr191_n2_evidence_identity.py",
+                          "scripts/s2_p3_evidence_audit.py", "scripts/s2_p3_scoped_acceptance.json",
+                          "scripts/ci_job_history.py", "scripts/release_candidate.py",
+                          "scripts/release_artifact_fetch.py", ".github/workflows/v1-s2-native.yml",
+                          ".github/workflows/v1-n2-installed-lifecycle.yml",
+                          ".github/workflows/v1-pr191-s25-scoped.yml"},
 }
 
 
