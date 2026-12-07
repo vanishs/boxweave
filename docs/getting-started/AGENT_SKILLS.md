@@ -21,3 +21,17 @@ git archive --format=zip --output=boxweave-diagnostics.zip SOURCE_SHA .agents/sk
 ```
 
 Substitute a verified source SHA; extract the named directory for the desired skill. This is manual packaging, not automatic installation, a separately published release artifact or an update service. The skill source revision and controller version are independent. Use actual installed discovery and matching contracts when they disagree. Connecting MCP alone does not install Skills; if the client does not support them, use the ordinary tools and matching documentation. No new credentials or controller upgrade is required merely to replace guidance.
+
+## Choose a client route
+
+The folder is the portable unit. Do not install multiple same-name copies without knowing which one the client selects. Prefer the canonical folder over a same-checkout locator. Check the client's own discovery list or supported direct invocation after import; seeing a file on disk is not native activation. Developer Skills use repository-relative implementation links and are not part of these standalone product packages.
+
+| Client | Documented route (not a tested client integration) |
+| --- | --- |
+| Codex | Use its supported project or user skill directory; see [Build skills](https://learn.chatgpt.com/docs/build-skills). Repository development can use the canonical .agents/skills folders. |
+| Claude Code | Use the complete selected folder in the supported project or personal skills location; see [Claude Code Skills](https://code.claude.com/docs/en/skills). Repository compatibility locators are not portable copies. |
+| Gemini CLI | Use its supported local-folder installation or skill directory; see [Agent Skills](https://geminicli.com/docs/cli/skills/). Preserve the normal consent and scope checks. |
+| ChatGPT | Use the supported skill upload/import only when the [Skills feature](https://help.openai.com/en/articles/20001066-skills-in-chatgpt) is available for the workspace and surface. Do not assume ordinary file upload installs a Skill. |
+| Other MCP-only clients | Use the matching tool definitions and [product documentation](../INDEX.md). A skill loader is optional. |
+
+Client behavior and availability vary; these documentation links are not proof that a particular installation supports discovery or refresh. To update a copied Skill, review the new immutable source, replace the intended copy using the supported client route, and verify the selected name/source. Keep the installed controller version separate. No automatic update, MCP Skills extension, new authentication or product upgrade is required for this manual workflow.

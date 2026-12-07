@@ -156,11 +156,18 @@ def register(parser):
     parser.add_argument("--compact", action="store_true", help="Return bounded asset IDs and paths")
 
 
+# Shared destinations for task-oriented bilingual phrases and concepts.
+USAGE_ROUTE = ("skill.boxweave-usage", "knowledge.user-guide")
+MCP_DEVELOPMENT_ROUTE = ("skill.mcp-development", "knowledge.mcp-contracts", "tool.mcp-acceptance")
+CI_OPTIMIZATION_ROUTE = ("skill.ci-optimization", "tool.ci-run-report", "tool.ci-read-metrics")
+ENGINEERING_SPECIALISTS = {"skill.mcp-development", "skill.ci-optimization"}
+SPECIALIZED_SKILLS = ENGINEERING_SPECIALISTS | {"skill.boxweave-usage", "skill.boxweave-diagnostics"}
+
 # Task-oriented bilingual phrases. The index remains the single source of paths.
 # A phrase boost is a navigation hint, not permission or automatic skill execution.
 ROUTES = (
-    (("ci-optimization", "ci optimization", "ci/cd optimization", "ci优化", "ci 优化", "ci/cd优化", "ci/cd 优化", "ci效率优化", "ci性能优化"), ("skill.ci-optimization", "tool.ci-run-report", "tool.ci-read-metrics")),
-    (("mcp-development", "mcp development", "mcp接口研发", "mcp工具研发"), ("skill.mcp-development", "knowledge.mcp-contracts", "tool.mcp-acceptance")),
+    (("ci-optimization", "ci optimization", "ci/cd optimization", "ci优化", "ci 优化", "ci/cd优化", "ci/cd 优化", "ci效率优化", "ci性能优化"), CI_OPTIMIZATION_ROUTE),
+    (("mcp-development", "mcp development", "mcp接口研发", "mcp工具研发"), MCP_DEVELOPMENT_ROUTE),
     (("boxweave-diagnostics", "boxweave diagnostics", "boxweave 故障诊断", "boxweave故障诊断"), ("skill.boxweave-diagnostics", "knowledge.maintenance", "knowledge.operations")),
     (("boxweave-usage", "boxweave usage", "boxweave 使用指南", "boxweave使用指南"), ("skill.boxweave-usage", "knowledge.user-guide", "knowledge.product-overview")),
     (("ci failure", "failed ci", "测试失败", "ci失败", "持续集成失败"), ("skill.verification", "tool.ci-run-report", "tool.ci-native-inputs")),
@@ -181,29 +188,38 @@ ROUTES = (
 # imply a task. Exact existing routes remain stable.
 CONCEPTS = (
     ((r"\bbox(?:es)?\b|容器",
+      r"\b(?:my|our|own|owned)\b|我的|我们的|自有|自己的",
+      r"\b(?:app(?:lication)?s?|workloads?|data)\b|应用|业务|数据",
+      r"\b(?:files?|upload\w*|transfer\w*|copy)\b|文件|上传|传输|复制"),
+     ("skill.boxweave-usage", "tool.native-transfer", "knowledge.user-guide")),
+    ((r"\bboxweave\b",
+      r"\bskills?\b|技能",
+      r"\b(?:list|install\w*|update\w*|copy|distribution|out\s+of\s+date)\b|列出|安装|更新|分发|过时"),
+     ("knowledge.skill-distribution",)),
+    ((r"\bbox(?:es)?\b|容器",
       r"\b(?:owned|guest|linux|mcp)\b|自有|所属|来宾",
       r"\b(?:list|create|reuse|inspect|manage|start|stop)\b|创建|列出|复用|管理|查看|启动|停止"),
-     ("skill.boxweave-usage", "knowledge.user-guide")),
+     USAGE_ROUTE),
     ((r"\bbox(?:es)?\b|容器",
       r"\b(?:my|our|own|owned)\b|我的|我们的|自有|自己的",
       r"\b(?:volumes?|memory|cpu|disk|storage|snapshots?|backups?)\b|独立卷|内存|磁盘|存储|快照|备份",
       r"\b(?:add|change|resize|allocate|attach|detach|manage|creat\w*)\b|新增|修改|调整|创建|挂载|分配"),
-     ("skill.boxweave-usage", "knowledge.user-guide")),
+     USAGE_ROUTE),
     ((r"\b(?:boxweave|box(?:es)?|linux\s+workspace)\b|容器|Linux工作区",
-      r"\b(?:my|our|own)\s+(?:app(?:lication)?s?|workloads?|projects?|services?|software|data)\b|(?:我的|我们的|自己的)(?:应用|业务|项目|服务|数据)"),
-     ("skill.boxweave-usage", "knowledge.user-guide")),
+      r"\b(?:my|our|own)\s+(?:own\s+)?(?:app(?:lication)?s?|workloads?|projects?|services?|software|data|ci\s+pipeline)\b|(?:我的|我们的|自己的)(?:应用|业务|项目|服务|数据|流水线)"),
+     USAGE_ROUTE),
     ((r"\bboxweave\b",
-      r"\b(?:what\s+is|what\s+can|able\s+to|capabilit\w*|limits?|use\s+cases?)\b|是什么|能做什么|能力|用途|限制"),
+      r"\b(?:what\s+is|what\s+can|able\s+to|capabilit\w*|limits?|use\s+cases?|product\s+usage)\b|是什么|能做什么|能力|用途|限制"),
      ("skill.boxweave-usage", "knowledge.product-overview", "knowledge.user-guide")),
     ((r"\b(?:boxweave|box(?:es)?)\b|容器",
       r"\b(?:volumes?|snapshots?|backups?|clon\w*)\b|独立卷|快照|备份|克隆",
       r"\b(?:choos\w*|protect\w*|preserv\w*|restor\w*|data)\b|选择|保护|保留|恢复|数据"),
-     ("skill.boxweave-usage", "knowledge.user-guide")),
+     USAGE_ROUTE),
     ((r"\bvolumes?\b|独立卷",
       r"\bsnapshots?\b|快照",
       r"\bbackups?\b|备份",
       r"\b(?:choos\w*|protect\w*|preserv\w*|restor\w*|data)\b|选择|保护|保留|恢复|数据"),
-     ("skill.boxweave-usage", "knowledge.user-guide")),
+     USAGE_ROUTE),
     ((r"\b(?:ci|workflow|pipeline|job|actions)\b|流水线|持续集成",
       r"\b(?:fail\w*|red|nonzero|error\w*|log\w*|timed\s+out|time\s+out|timeout\w*)\b|失败|报错|挂了|变红|超时"),
      ("tool.ci-run-report", "skill.verification")),
@@ -239,15 +255,15 @@ CONCEPTS = (
 PRODUCT_TARGET = r"\b(?:boxweave|box(?:es)?|controller)\b|容器|控制器"
 LIVE_SYMPTOM = (r"\b(?:unreachable|not\s+(?:ready|reachable|working|listening)|"
                 r"cannot\s+(?:be\s+)?(?:reach\w*|connect\w*|start\w*|read\w*|access\w*)|"
-                r"refus\w*|mismatch\w*|missing|stale|unknown|stuck|unavailable|"
+                r"refus\w*|mismatch\w*|missing|stale|unknown|stuck|unavailable|fail\w*|"
                 r"diagnos\w*|investigat\w*|troubleshoot\w*)\b|"
-                r"未就绪|无法|连不上|不通|拒绝|异常|故障|不一致|缺失|未知|卡住|诊断|排查|调查")
+                r"未就绪|无法|连不上|不通|拒绝|异常|故障|不一致|缺失|未知|卡住|诊断|排查|调查|失败")
 DIAGNOSTIC_CONCEPTS = (
     ((PRODUCT_TARGET, LIVE_SYMPTOM,
       r"\b(?:port\s+forward\w*|peer\w*|network|connectiv\w*|listener\w*)\b|端口转发|网络|连通|连接|监听"),
      ("skill.boxweave-diagnostics", "knowledge.network")),
     ((PRODUCT_TARGET, LIVE_SYMPTOM,
-      r"\b(?:readiness|ready|capacity|quota|storage|volumes?|staging|stage_capacity|guest|operation|exec|service|file\w*)\b|就绪|容量|配额|存储|独立卷|资源|操作|传输|服务"),
+      r"\b(?:readiness|ready|capacity|quota|storage|volumes?|staging|stage_capacity|guest|operation|exec|service|file\w*)\b|就绪|容量|配额|存储|独立卷|资源|操作|传输|服务|文件|上传"),
      ("skill.boxweave-diagnostics", "knowledge.operations")),
     ((PRODUCT_TARGET,
       r"\b(?:doctor|recover|host_status)\b|健康检查|安装诊断",
@@ -271,13 +287,13 @@ INTERFACE_EDIT = (r"\b(?:change|modify|implement|design|add|remove|rename|"
                   r"regenerate|refactor|extend)\b|修改|新增|删除|调整|设计|实现|重构|生成|研发")
 MCP_DEVELOPMENT_CONCEPTS = (
     ((MCP_INTERFACE, CONTRACT_SUBJECT, INTERFACE_EDIT),
-     ("skill.mcp-development", "knowledge.mcp-contracts", "tool.mcp-acceptance")),
+     MCP_DEVELOPMENT_ROUTE),
     ((MCP_INTERFACE,
       r"\b(?:tools?|parameters?|arguments?|responses?)\b|工具|参数|返回",
       r"\b(?:new\s+(?:tool|field|parameter|argument|mode)|optional\s+field|"
       r"registered\s+tool|public\s+api)\b|新(?:工具|字段|参数|模式)|可选字段|公开接口",
       INTERFACE_EDIT),
-     ("skill.mcp-development", "knowledge.mcp-contracts", "tool.mcp-acceptance")),
+     MCP_DEVELOPMENT_ROUTE),
     ((MCP_INTERFACE,
       r"\b(?:review\w*|assess\w*|compar\w*|evaluat\w*)\b|审查|评估|对比",
       r"\b(?:compatib\w*|breaking\s+changes?|contract\s+delta)\b|兼容性|契约变化|破坏性变更"),
@@ -297,10 +313,10 @@ CI_IMPROVE = (r"\b(?:reduc\w*|optimi[sz]\w*|improv\w*|speed\s+up|compar\w*|"
               r"优化|减少|降低|加速|对比|测量|分析|审查|瓶颈|为什么")
 CI_OPTIMIZATION_CONCEPTS = (
     ((CI_SUBJECT, CI_COST, CI_IMPROVE),
-     ("skill.ci-optimization", "tool.ci-run-report", "tool.ci-read-metrics")),
+     CI_OPTIMIZATION_ROUTE),
     ((CI_SUBJECT,
       r"\b(?:slow|too\s+long|taking\s+forever)\b|太慢|耗时过长|排队过久"),
-     ("skill.ci-optimization", "tool.ci-run-report", "tool.ci-read-metrics")),
+     CI_OPTIMIZATION_ROUTE),
 )
 
 # A direct metric query needs the existing observation tool, not another
@@ -323,6 +339,9 @@ CI_OBSERVATION_CONCEPTS = (
 
 def route_scores(query):
     normalized = unicodedata.normalize("NFKC", query).casefold()
+    # The optimizer has an independent explicit-only lookup below; its name
+    # is not evidence of a CI optimization goal in an explanatory question.
+    normalized = re.sub(r"\bbdh\s+optimization\b|bdh优化", "", normalized)
     # Long/specific phrases win over shorter overlapping phrases.
     scores = {}
     for phrases, ids in ROUTES:
@@ -339,6 +358,15 @@ def route_scores(query):
             if all(re.search(pattern, normalized) for pattern in patterns):
                 for i, asset_id in enumerate(ids):
                     scores[asset_id] = max(scores.get(asset_id, 0), priority - 20 * i)
+    # Product workload transfer is not development of BoxWeave. Retain the
+    # useful transfer/contract paths; source/development intent still keeps
+    # its independent route. This is not a restriction on actual tools.
+    if ("skill.boxweave-usage" in scores or "skill.boxweave-diagnostics" in scores):
+        if not re.search(r"\b(?:source|patch|develop\w*|build\w*)\b|源码|补丁|开发|构建",
+                         normalized):
+            scores.pop("skill.box-development", None)
+        if "skill.boxweave-usage" in scores and "tool.native-transfer" in scores:
+            scores["skill.boxweave-usage"] = max(scores["skill.boxweave-usage"], 115)
     # Mixed correctness/cost requests retain both. Inspect the actual failure
     # first when an independent failure route is present, without treating
     # optimization as permission to weaken or rerun the check.
@@ -359,9 +387,10 @@ def run(args, root):
     boosts = route_scores(args.query)
     # Generic planning and programming terms alone do not identify a product
     # task. Preserve deliberate single-term, path-scoped and explicit product
-    # lookup; prefer existing paired concepts for ambiguous free text.
-    if (not boosts and not args.path and len(words) > 1
-            and not re.search(r"\bboxweave\b", unicodedata.normalize("NFKC", args.query).casefold())):
+    # lookup. An unboosted free-text query needs corroborating lexical evidence.
+    weak_free_text = (not boosts and not args.path and len(words) > 1
+                      and not re.search(r"\bboxweave\b", unicodedata.normalize("NFKC", args.query).casefold()))
+    if weak_free_text:
         words -= {"job", "release", "plan", "project", "python", "function", "optimize",
                   "application", "app", "software", "data", "development", "workspace",
                   "code", "create", "run", "test", "tool", "tools", "service", "workload",
@@ -370,10 +399,8 @@ def run(args, root):
     # For specialized task routes, avoid incidental lexical filler while
     # preserving independently matched routes and path-scoped lookup.
     # This is ranking, never an admission gate.
-    specialized_route = not args.path and any(
-        boosts.get(asset_id) for asset_id in (
-            "skill.boxweave-usage", "skill.boxweave-diagnostics", "skill.mcp-development",
-            "skill.ci-optimization"))
+    specialized_route = not args.path and bool(
+        SPECIALIZED_SKILLS.intersection(boosts) or "knowledge.skill-distribution" in boosts)
     local = set()
     domains = domain_rules(root)
     for path in args.path:
@@ -411,11 +438,12 @@ def run(args, root):
         if specialized_route and item["id"] not in boosts:
             continue
         # Specialist engineering advice needs a corresponding task route.
-        if (item["id"] in ("skill.mcp-development", "skill.ci-optimization")
-                and not args.path and item["id"] not in boosts):
+        if item["id"] in ENGINEERING_SPECIALISTS and not args.path and item["id"] not in boosts:
             continue
         search = " ".join([item["id"], item["summary"], item.get("description", ""), *active_paths])
         score = len(words.intersection(tokens(search)))
+        if weak_free_text and score < 2:
+            continue
         score += boosts.get(item["id"], 0)
         score += 10 * len(local.intersection(item["paths"]))
         score += 5 * len(related.intersection(item["paths"]))

@@ -16,4 +16,4 @@ Optional existing-note tag: `skill.box-development` + material evidence.
 
 The old transfer planner remains available for explicit reviewed use, not a default transfer workflow. The previous skill body and original evidence are retained at their historical paths.
 
-Read only when relevant: [environment and prerequisite recovery](references/environment.md) or [source transfer and receipt integrity](references/source-transfer.md).
+Read only when relevant: [environment and prerequisite recovery](references/environment.md).
