@@ -159,7 +159,7 @@ def register(parser):
 # Task-oriented bilingual phrases. The index remains the single source of paths.
 # A phrase boost is a navigation hint, not permission or automatic skill execution.
 ROUTES = (
-    (("ci-optimization", "ci optimization", "ci效率优化", "ci性能优化"), ("skill.ci-optimization", "tool.ci-run-report", "tool.ci-read-metrics")),
+    (("ci-optimization", "ci optimization", "ci/cd optimization", "ci优化", "ci 优化", "ci/cd优化", "ci/cd 优化", "ci效率优化", "ci性能优化"), ("skill.ci-optimization", "tool.ci-run-report", "tool.ci-read-metrics")),
     (("mcp-development", "mcp development", "mcp接口研发", "mcp工具研发"), ("skill.mcp-development", "knowledge.mcp-contracts", "tool.mcp-acceptance")),
     (("boxweave-diagnostics", "boxweave diagnostics", "boxweave 故障诊断", "boxweave故障诊断"), ("skill.boxweave-diagnostics", "knowledge.maintenance", "knowledge.operations")),
     (("boxweave-usage", "boxweave usage", "boxweave 使用指南", "boxweave使用指南"), ("skill.boxweave-usage", "knowledge.user-guide", "knowledge.product-overview")),
@@ -205,7 +205,7 @@ CONCEPTS = (
       r"\b(?:choos\w*|protect\w*|preserv\w*|restor\w*|data)\b|选择|保护|保留|恢复|数据"),
      ("skill.boxweave-usage", "knowledge.user-guide")),
     ((r"\b(?:ci|workflow|pipeline|job|actions)\b|流水线|持续集成",
-      r"\b(?:fail\w*|red|nonzero|error\w*|log\w*)\b|失败|报错|挂了|变红"),
+      r"\b(?:fail\w*|red|nonzero|error\w*|log\w*|timed\s+out|time\s+out|timeout\w*)\b|失败|报错|挂了|变红|超时"),
      ("tool.ci-run-report", "skill.verification")),
     ((r"\bbox(?:es)?\b|开发容器|容器",
       r"\b(?:patch|file\w*|binary|artifact\w*|upload\w*|transfer\w*|copy|sync\w*)\b|补丁|文件|同步|传输"),
@@ -287,8 +287,8 @@ MCP_DEVELOPMENT_CONCEPTS = (
 
 # CI efficiency requires an actual CI subject and a measurable optimization
 # goal, not general workflow advice or a generic request to fix a failed job.
-CI_SUBJECT = r"\b(?:ci(?:/cd)?|github\s+actions|continuous\s+integration|build\s+pipeline)\b|持续集成|构建流水线|CI/CD".lower()
-CI_COST = (r"\b(?:costs?|latency|duration|timings?|time|slow\w*|efficien\w*|performance|"
+CI_SUBJECT = r"\b(?:ci(?:/cd)?|github\s+actions|continuous\s+integration|build\s+pipeline)\b|持续集成|构建流水线"
+CI_COST = (r"\b(?:costs?|latency|duration|timings?|time(?!\s+out\b)|slow\w*|efficien\w*|performance|"
            r"runner.minutes?|queue\w*|critical\s+path|duplicat\w*|repeated\s+builds?|"
            r"build\s+reuse|cache\w*|api\s+(?:calls?|reads?)|transfer\s+bytes)\b|"
            r"耗时|成本|效率|性能|排队|重复构建|缓存|复用|关键路径|限流|调用量|太慢")
@@ -298,6 +298,26 @@ CI_IMPROVE = (r"\b(?:reduc\w*|optimi[sz]\w*|improv\w*|speed\s+up|compar\w*|"
 CI_OPTIMIZATION_CONCEPTS = (
     ((CI_SUBJECT, CI_COST, CI_IMPROVE),
      ("skill.ci-optimization", "tool.ci-run-report", "tool.ci-read-metrics")),
+    ((CI_SUBJECT,
+      r"\b(?:slow|too\s+long|taking\s+forever)\b|太慢|耗时过长|排队过久"),
+     ("skill.ci-optimization", "tool.ci-run-report", "tool.ci-read-metrics")),
+)
+
+# A direct metric query needs the existing observation tool, not another
+# skill. Rate-limit observations and cache correctness are separate from
+# a request to optimize cost or speed.
+CI_OBSERVATION_CONCEPTS = (
+    ((CI_SUBJECT, CI_COST,
+      r"\b(?:how\s+(?:much|long|many)|what\s+is|show|report)\b|多少|多久|查看|统计"),
+     ("tool.ci-run-report", "tool.ci-read-metrics")),
+    ((CI_SUBJECT,
+      r"\bapi\b|接口",
+      r"\b(?:rate\s+limit\w*|throttl\w*)\b|限流"),
+     ("tool.ci-run-report", "tool.ci-read-metrics")),
+    ((CI_SUBJECT,
+      r"\b(?:cache\w*|reuse)\b|缓存|复用",
+      r"\b(?:correctness|integrity|validity)\b|正确性|完整性|有效性"),
+     ("skill.verification", "tool.ci-run-report")),
 )
 
 
@@ -313,7 +333,8 @@ def route_scores(query):
             for i, asset_id in enumerate(ids):
                 scores[asset_id] = max(scores.get(asset_id, 0), weight - 20 * i)
     for priority, concepts in ((95, CONCEPTS), (120, DIAGNOSTIC_CONCEPTS),
-                               (140, MCP_DEVELOPMENT_CONCEPTS), (130, CI_OPTIMIZATION_CONCEPTS)):
+                               (140, MCP_DEVELOPMENT_CONCEPTS), (130, CI_OPTIMIZATION_CONCEPTS),
+                               (110, CI_OBSERVATION_CONCEPTS)):
         for patterns, ids in concepts:
             if all(re.search(pattern, normalized) for pattern in patterns):
                 for i, asset_id in enumerate(ids):

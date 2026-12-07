@@ -27,6 +27,8 @@ class CIOptimizationSkillTests(unittest.TestCase):
             "分析持续集成的排队瓶颈",
             "Why is the build pipeline so slow?",
             "CI optimization",
+            "CI/CD 优化",
+            "CI 太慢",
         ):
             with self.subTest(query=query):
                 ids = discover(query)
@@ -37,6 +39,9 @@ class CIOptimizationSkillTests(unittest.TestCase):
         for query in (
             "Diagnose CI failure and first failed job step",
             "Inspect a failed CI job log",
+            "Why did the CI job time out?",
+            "CI failure due to cache miss",
+            "Optimize a Python function that runs in CI",
             "Run required CI checks",
             "Optimize a Python function in an unrelated project",
             "Improve a personal workflow's efficiency",
@@ -56,7 +61,23 @@ class CIOptimizationSkillTests(unittest.TestCase):
                 self.assertIn("skill.ci-optimization", ids)
                 self.assertIn("tool.ci-run-report", ids)
         self.assertEqual(discover("CI failure")[0], "skill.verification")
+        self.assertIn(discover("Why did the CI job time out?")[0],
+                      ("skill.verification", "tool.ci-run-report"))
         self.assertEqual(discover("BDH优化"), ["skill.bdh-optimize"])
+
+    def test_direct_observation_is_not_a_new_optimization_task(self):
+        for query, first in (
+            ("How much time did CI take?", "tool.ci-run-report"),
+            ("What is the CI critical path?", "tool.ci-run-report"),
+            ("GitHub Actions API rate limit", "tool.ci-run-report"),
+            ("Review CI cache correctness", "skill.verification"),
+        ):
+            with self.subTest(query=query):
+                ids = discover(query)
+                self.assertEqual(ids[0], first, ids)
+                self.assertNotIn("skill.ci-optimization", ids)
+        ids = discover("Explain CI optimization without making changes")
+        self.assertEqual(ids[0], "skill.ci-optimization", ids)
 
     def test_canonical_identity_and_references(self):
         name = "ci-optimization"
