@@ -35,7 +35,7 @@ Report what should be retained or discarded, what BDH itself gained, comparative
 
 ## Current state
 
-P0 complete. The actual owner-requested run and its original provisional conclusion are preserved in the [P0 comment](https://github.com/vanishs/boxweave/pull/245#issuecomment-7468975671). P1 review complete below. P2 and P2-R1 candidate implementation is in this PR; P3 feasible source/connector verification is complete below, with independent Agent efficacy still unmeasured. No merge or independent Agent productivity gain is claimed.
+P0 complete. The actual owner-requested run and its original provisional conclusion are preserved in the [P0 comment](https://github.com/vanishs/boxweave/pull/245#issuecomment-7468975671). P1 review complete below. P2/P2-R1 implementation and P3 scoped verification are recorded below; P4 final condensation and disposition follow. Independent Agent efficacy remains unmeasured. No merge or independent Agent productivity gain is claimed.
 
 ## P1 findings and disposition
 
@@ -169,4 +169,21 @@ The historical no-change cases show useful guidance with no patch needed; P3 als
 
 ### P3 disposition and P4 handoff
 
-Feasible exact-source, connector and regression verification complete; independent comparative Agent/client evaluation remains UNAVAILABLE/NOT_MEASURED in the current tool inventory. Local DNS could not resolve GitHub, so the authorized existing isolated research Box was used instead; no further setup was needed. Independent activation, complete session/skill counters, actual user interventions and end-to-end task utility are unresolved. Preserve these limitations in P4 rather than waiving or inventing evidence. Reuse the tested candidate and original results for final review, and verify the latest report-only head's applicable CI separately. No merge or publication authorized by this result.
+Feasible exact-source, connector and regression verification complete; independent comparative Agent/client evaluation remains UNAVAILABLE/NOT_MEASURED in the current tool inventory. The recorded executions used the authorized existing isolated research Box; no new Box or controller setup was needed. Independent activation, complete session/skill counters, actual user interventions and end-to-end task utility are unresolved. Preserve these limitations in P4 rather than waiving or inventing evidence. Reuse the tested candidate and original results for final review, and verify the latest report-only head's applicable CI separately. No merge or publication authorized by this result.
+
+## P4 — final condensation and merge review
+
+Starting head `e02e4bab5acdedc1bdae582a5da8932f0ed1b37f`; P3 report-only [quality workflow 47739782774](https://github.com/vanishs/boxweave/actions/runs/47739782774) completed successfully. Full pre-P4 comparison: seven Markdown files, six commits ahead and zero behind v1. Live ruleset 26842628 remains active (strict quality-gate, PR and resolved review threads, no bypass actors); review thread list empty at inspection. No settings changes. P3's unsupported local-DNS explanation was removed from the current narrative; the original committed history and actual Box receipts remain intact.
+
+Retain P0's direct PR lookup and explicit merge status correction, P2 selective evidence/capture, R1 narrow retrieval, optional native-counter reuse and no-change/retirement choices. Condense repeated prose rather than add new mechanisms. The daily Skills retain only brief optional existing-note tags using stable IDs; detailed feedback guidance is opt-in. The optimizer and optional evidence reference are shortened without dropping source diversity, original identity, deduplication, conflicting outcomes, incomplete denominators, client-event distinctions, privacy, cost, negative cases or protected scope. Existing signal implementation and its original projection contract remain unchanged. Provider-specific research and measured evidence remain in the prior sections and PR history, not a compulsory client integration.
+
+| Guidance | Original v1 bytes | P3 bytes | P4 candidate bytes |
+| --- | ---: | ---: | ---: |
+| Three daily skill bodies | 5173 | 5446 | 5386 |
+| Optimization skill | 2473 | 2738 | 2579 |
+| Optional optimization evidence reference | 4664 | 8382 | 6200 |
+| Continuity reference | 5759 | 5750 | 5750 |
+
+The optional reference is 26.03% smaller than the P3 candidate; file size is not runtime token cost. Retain original P3 real retrieval comparison (93.16% smaller serialized results for three known comments at the same three logical calls) at its demonstrated scope only. No new runtime, script, reporting requirement, counter, telemetry, scheduler, automatic promotion or CI gate. The small daily text cost remains; no measured end-to-end productivity/activation gain. No full-history rescan or universal usage denominator is available.
+
+Final disposition: suitable as a bounded documentation/knowledge improvement **if** the final exact-source checks and required current-head CI pass. No product/native/release behavior changed. Independent Agent comparison, global use frequency and actual token/time savings remain unmeasured; do not waive an owner-required independent trial or claim a general effectiveness PASS. Record exact final verification in the PR conversation, without another report-only CI-triggering commit. Leave merge to separate owner authorization and actual protection. No merge, release or self-dispatched follow-up.
