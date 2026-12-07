@@ -1,6 +1,6 @@
 # v1 product lifecycle resilience — adaptive development plan
 
-Status: **draft, P0 complete; P1 implementation and focused acceptance complete; one full-suite snapshot test passed in isolated baseline/candidate reruns; P2 native feasibility accepted; product integration deferred; P3 state protection and focused tests complete; disaster restore deferred; P4 query optimization and focused acceptance complete; P5–P6 pending**. Base: `160cc2b848eed35b50820f8113818123d6c41cea` (protected v1, #246 merged). Owner requested this follow-up after the product review on 2026-12-06 Pacific. This PR is not a release request.
+Status: **draft, P0 complete; P1 implementation and focused acceptance complete; one full-suite snapshot test passed in isolated baseline/candidate reruns; P2 native feasibility accepted; product integration deferred; P3 state protection and focused tests complete; disaster restore deferred; P4 query optimization and focused acceptance complete; P5 partial installed/CLI acceptance recorded; remaining client and installed cases pending; P6 pending**. Base: `160cc2b848eed35b50820f8113818123d6c41cea` (protected v1, #246 merged). Owner requested this follow-up after the product review on 2026-12-06 Pacific. This PR is not a release request.
 
 ## Goal and scope
 
@@ -78,7 +78,7 @@ After each phase: record exact base/head, observations, original receipts (or re
 
 ## Initial phase status
 
-P0: research complete. P1: implementation and focused acceptance complete (see outcome below); full suite had one diagnostic snapshot failure; isolated baseline and candidate reruns PASS. P2: native feasibility and reusable probe complete; product integration deferred. P3: state protection fix and focused acceptance complete; disaster restore deferred. P4: query optimization and focused acceptance complete. P5–P6: NOT STARTED. This planning and research record is not a code fix, integrated test PASS or permission to modify production. 
+P0: research complete. P1: implementation and focused acceptance complete (see outcome below); full suite had one diagnostic snapshot failure; isolated baseline and candidate reruns PASS. P2: native feasibility and reusable probe complete; product integration deferred. P3: state protection fix and focused acceptance complete; disaster restore deferred. P4: query optimization and focused acceptance complete. P5: in progress; exact-candidate installation, local Bearer, CLI and source HTTP/SDK cases passed; remaining cases pending. P6: NOT STARTED. This planning and research record is not a code fix, integrated test PASS or permission to modify production. 
 
 
 ## P0 outcome — 2026-12-06 Pacific
@@ -168,3 +168,7 @@ See [P3 decision and exact receipts](V1_CONTROLLER_DISASTER_RECOVERY_P3_DECISION
 ## P4 outcome — long-lived state performance
 
 See [P4 decision, measurements and reproducible witness](V1_LONG_LIVED_STATE_P4_DECISION.md). Measured the P1 client inventory's repeated history scans; replaced correlated per-client counts with page-scoped grouped counts in the same read transaction, without Schema 8 changes. Exact baseline/candidate Store comparison at 100,000 synthetic grants and 100-item page: 1307.704 ms to 47.675 ms median (27.4x); small one-item pages have sub-millisecond absolute overhead at smaller histories. Paging, counts, eligibility and retained history are unchanged. Focused State/Control/CLI tests passed. No general operation-ledger performance claim or new retention/compaction protocol. P5 must cover the new local inventory and first-use workflows, installed ledger initialization/restart/refusal and real authorized clients where available. P6 remains the full applicable exact-candidate acceptance; P1's prior isolated diagnostic retry is not a full-suite PASS. No new release or merge authorization.
+
+## P5 interim outcome — first-use and client compatibility
+
+See [P5 installed and client evidence](V1_FIRST_USE_P5_ACCEPTANCE.md). Verified v1.1.0 and candidate install previews, actual candidate fresh installation and activation, 37-tool authenticated loopback discovery, local Bearer inventory/revocation/reconnection across service restart, private alternate-DB CLI checks and source HTTP/official SDK OAuth regressions. Corrected the connection guide to distinguish commands present in Stable v1.1.0 from the new candidate inventory. Installed OAuth workflow did not complete; the initial fixture failed at secret setup and a subsequent attempt was blocked by platform safety checks, with no retry. Actual vendor client sessions, fresh guest lifecycle, installed missing-ledger startup and eligible upgrade remain unverified. Keep P5 open; preserve the isolated lab and exact receipts. Do not count SDK evidence as vendor client acceptance or proceed to P6 as if P5 were fully passed.
