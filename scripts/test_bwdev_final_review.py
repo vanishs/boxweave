@@ -74,6 +74,7 @@ class FinalReviewTests(unittest.TestCase):
         self.assertEqual(len(baseline["assets"]), len(original))
         self.assertEqual(len(mapping["assets"]), len(retained))
         self.assertEqual({p: r["blob"] for p, r in retained.items()}, original)
+        self.assertEqual(mapping["source_sha"], baseline["source_sha"])
         data = subprocess.check_output(["git", "-C", str(ROOT), "ls-files", "--stage", "-z"])
         index = {}
         for record in data.split(b"\0"):
@@ -89,7 +90,17 @@ class FinalReviewTests(unittest.TestCase):
                 self.assertIn(path, index)
                 self.assertIn(target, index)
                 self.assertIn(index[target][0], ("100644", "100755"))
-                self.assertEqual(index[target][1], row["blob"])
+                # In-place authorities were not migrated by BDH. They are
+                # live inputs, not immutable archives. The frozen census
+                # preserves their original blob identity at its source commit.
+                # Explicitly retained copies and historical assets remain
+                # byte-exact, including relocated authority originals.
+                live_authority = (
+                    row["disposition"] == "read-only-authority-or-integration"
+                    and target == path and path in row["destinations"]
+                )
+                if not live_authority:
+                    self.assertEqual(index[target][1], row["blob"])
                 self.assertTrue((ROOT / target).is_file())
                 for destination in row["destinations"]:
                     current = context.current_skill_path(destination)

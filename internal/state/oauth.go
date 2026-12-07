@@ -26,6 +26,10 @@ import (
 
 var ErrOAuthInvalid = errors.New("invalid OAuth credential or request")
 var ErrOAuthRateLimited = errors.New("OAuth request rate limit")
+var ErrOAuthClientCapacity = errors.New("OAuth client registration capacity reached")
+
+const OAuthClientLimit = 200
+
 var oauthPKCE = regexp.MustCompile("^[A-Za-z0-9_-]{43}$")
 var oauthVerifier = regexp.MustCompile("^[A-Za-z0-9._~-]{43,128}$")
 
@@ -197,14 +201,20 @@ func (s *Store) rateOAuth(ctx context.Context, kind string, limit int) error {
 	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM oauth_attempts WHERE kind=? AND at>=?", kind, now-60).Scan(&n); err != nil {
 		return err
 	}
+	// Refused attempts must not extend the admission window or amplify
+	// retained SQLite writes. The first limit attempts are still counted,
+	// including failed validation or consent; a refusal never grants work.
+	if n >= limit {
+		if err = tx.Commit(); err != nil {
+			return err
+		}
+		return ErrOAuthRateLimited
+	}
 	if _, err = tx.ExecContext(ctx, "INSERT INTO oauth_attempts(at,kind) VALUES(?,?)", now, kind); err != nil {
 		return err
 	}
 	if err = tx.Commit(); err != nil {
 		return err
-	}
-	if n >= limit {
-		return ErrOAuthRateLimited
 	}
 	return nil
 }
@@ -222,20 +232,26 @@ func (s *Store) RegisterOAuthClient(ctx context.Context, name string, redirects 
 		}
 		seen[v] = true
 	}
-	var count int
-	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM oauth_clients").Scan(&count); err != nil {
-		return "", err
-	}
-	if count >= 200 {
-		return "", ErrOAuthRateLimited
-	}
 	id, err := newOAuthSecret("bwc_")
 	if err != nil {
 		return "", err
 	}
 	data, _ := json.Marshal(redirects)
-	_, err = s.db.ExecContext(ctx, "INSERT INTO oauth_clients(id,name,redirects,created_at) VALUES(?,?,?,?)", id, name, string(data), time.Now().Unix())
-	return id, err
+	// One SQLite write statement serializes capacity admission across both
+	// goroutines and independent local Store handles.
+	res, err := s.db.ExecContext(ctx, `INSERT INTO oauth_clients(id,name,redirects,created_at)
+		SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM oauth_clients) < ?`, id, name, string(data), time.Now().Unix(), OAuthClientLimit)
+	if err != nil {
+		return "", err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return "", err
+	}
+	if n != 1 {
+		return "", ErrOAuthClientCapacity
+	}
+	return id, nil
 }
 func (s *Store) oauthClient(ctx context.Context, id, redirect string) (string, error) {
 	var name, raw string
@@ -505,7 +521,7 @@ func (s *Store) RefreshOAuth(ctx context.Context, old, client, resource string) 
 		return OAuthPair{}, ErrOAuthInvalid
 	}
 	// Every successor is committed together with revocation of the prior access.
-	if _, err = tx.ExecContext(ctx, "UPDATE credentials SET revoked=1 WHERE id IN (SELECT token_id FROM oauth_access WHERE grant_id=?)", grant); err != nil {
+	if _, err = tx.ExecContext(ctx, "UPDATE credentials SET revoked=1 WHERE revoked=0 AND id IN (SELECT token_id FROM oauth_access WHERE grant_id=?)", grant); err != nil {
 		return OAuthPair{}, err
 	}
 	pair, err := s.issueOAuthPairTx(ctx, tx, client, resource, current, grant)

@@ -17,9 +17,24 @@ Start with `host_status` and the original Operation in MCP when the controller i
 | Staged but not activated | Local install-status and install-activate after verified Stage. |
 | Interrupted forward upgrade | Matching unified install.sh --upgrade-status / --upgrade-resume; exact original CLI recovery or eligible pre-activation cancellation when required. |
 | Interrupted retirement | Matching uninstaller --scoped --resume-plan/--resume; eligible pre-admission drain cancellation below. |
+| Missing or damaged controller ledger | Preserve all original state; use local Doctor and the state-loss guidance below. No automatic restore or fresh install. |
 | Missing native dependencies or unsupported evidence | Diagnose the actual package/service/identity problem with native-plan and the matching installation guide. Use a supported original recovery path if one exists. |
 
 The CLI and MCP share scoped user-level recovery where implemented; neither needs a new project-document approval layer. Root-local lifecycle repair is separate because it may run before or without the controller. Local means the target controller's own host, including an authorized containing Box; it does not require physical-parent access. Review/apply checks are product requirements, not repeated approval of ordinary authorized development steps.
+
+## Controller state loss or disaster recovery
+
+A missing, corrupt or historical controller database is not an empty installation. The controller ledger contains durable ownership, exact operation/Actor history, revocation and network identity evidence. A structurally valid older SQLite file can omit later Operations and make already-revoked credentials appear valid. Restoring guest data or Incus storage alone does not reconstruct this authority.
+
+For a suspected state-loss incident:
+
+1. Preserve the current originals, including SQLite main/WAL/SHM if present, installation manifest, file/Artifact/Exec staging, protected Root journals and lifecycle receipts/fences, and matching Incus database/storage evidence. Keep any copies private and access-controlled; do not put ledger contents or credentials in issue reports.
+2. Use the matching verified executable's local `build-info` and `doctor --summary` / `doctor --maintenance --summary` as appropriate. Record typed findings and exact original IDs; distinguish unverified or unavailable evidence from absence. If operationally appropriate, isolate the affected controller through its authorized local operator; do not stop unrelated native services merely to make a diagnostic pass.
+3. Use only an existing reviewed recovery leaf that matches the original verified evidence. If essential state is missing, stale or inconsistent, preserve it for host-local recovery review. Do not initialize over the loss, remove lock/sidecar evidence, edit SQLite, restore an older ledger into service, adopt existing native resources, or re-run fresh installation as a repair.
+
+On builds with the missing-ledger protection, normal installed serve and credential management require the existing canonical ledger. Inventory and revocation commands do not create a ledger even with an explicit alternative path. `CONTROLLER_LEDGER_MISSING` means preserve original evidence rather than retry initialization. The first staged installation's status preflight retains a narrow initialization exception for a matching pending fresh manifest with no surviving ledger/lock/staging evidence; it is not disaster recovery or proof of history absence. Explicit alternate developer DB initialization remains supported. Status is not a strict read-only diagnostic; use Doctor.
+
+BoxWeave does not currently provide a general controller backup/restore protocol. A consistent SQLite snapshot, a diagnostic copy, a reviewed retirement archive and a portable Box root backup have different purposes. For host-level backup planning, account for the native database and all separately stored data, protected controller/Root state and exact build/identity; any eventual restore must independently establish freshness and safe authorization before returning to service. A backup checksum or successful database open alone is insufficient. See [P3 evidence and design boundary](../development/V1_CONTROLLER_DISASTER_RECOVERY_P3_DECISION.md).
 
 ## Current Scoped observations
 
