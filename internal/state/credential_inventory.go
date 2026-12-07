@@ -82,11 +82,20 @@ func (s *Store) ListOAuthClientsPage(ctx context.Context, limit int, after strin
 	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM oauth_clients").Scan(&p.RegisteredTotal); err != nil {
 		return OAuthClientPage{}, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT c.id,c.name,c.created_at,
-		(SELECT COUNT(*) FROM oauth_grants g WHERE g.client_id=c.id),
-		(SELECT COUNT(*) FROM oauth_pending q WHERE q.client_id=c.id AND q.expires_at>?),
-		(SELECT COUNT(*) FROM oauth_codes q WHERE q.client_id=c.id AND q.expires_at>?)
-		FROM oauth_clients c WHERE c.id>? ORDER BY c.id LIMIT ?`, p.ObservedAt, p.ObservedAt, after, limit+1)
+	// Aggregate only the selected page (including its lookahead). Schema 8
+	// has no client_id grant index; per-client counts repeatedly scan the
+	// entire retained history. Group once without changing history or schema.
+	rows, err := tx.QueryContext(ctx, `WITH page AS MATERIALIZED (
+		SELECT id,name,created_at FROM oauth_clients WHERE id>? ORDER BY id LIMIT ?
+	), grants AS (
+		SELECT client_id,COUNT(*) AS n FROM oauth_grants WHERE client_id IN (SELECT id FROM page) GROUP BY client_id
+	), pending AS (
+		SELECT client_id,COUNT(*) AS n FROM oauth_pending WHERE expires_at>? AND client_id IN (SELECT id FROM page) GROUP BY client_id
+	), codes AS (
+		SELECT client_id,COUNT(*) AS n FROM oauth_codes WHERE expires_at>? AND client_id IN (SELECT id FROM page) GROUP BY client_id
+	)
+	SELECT p.id,p.name,p.created_at,COALESCE(g.n,0),COALESCE(q.n,0),COALESCE(c.n,0)
+	FROM page p LEFT JOIN grants g ON g.client_id=p.id LEFT JOIN pending q ON q.client_id=p.id LEFT JOIN codes c ON c.client_id=p.id ORDER BY p.id`, after, limit+1, p.ObservedAt, p.ObservedAt)
 	if err != nil {
 		return OAuthClientPage{}, err
 	}
