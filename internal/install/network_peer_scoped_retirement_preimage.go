@@ -80,29 +80,34 @@ func scopedRetirementPreimageRead(r nativePeerFreshJournalRecord) (scopedRetirem
 	return scopedForwardPreimageRead(r)
 }
 
-// Compatible maintenance may observe the original preparation contract
-// before snapshots/backups became mandatory capabilities in RC18. Only the
-// exact historical transforms (GPU blocked; optionally both snapshot/backup
-// keys preserved from BeforeProject) or the current transform are valid. The original on-disk record stays immutable;
-// forward and retirement observers separately require the full current Project policy.
-// New preimage writes and fresh Stage recovery still use the strict current transform.
-func forwardRecordedProjectValid(before, after api.ProjectPut) bool {
+// Exact released preparation stages in chronological order. Construct each
+// from the immutable original, not from the live Project: later capability
+// additions must not legitimize arbitrary drift or partially applied policy.
+func recordedProjectPolicyStages(before api.ProjectPut) []api.ProjectPut {
 	current := nativePrepareProject(before)
-	if reflect.DeepEqual(after, current) {
-		return true
-	}
-	current.Config["restricted.devices.gpu"] = "block"
-	if reflect.DeepEqual(after, current) {
-		return true
-	}
+	gpuBlocked := nativePrepareProject(before)
+	gpuBlocked.Config["restricted.devices.gpu"] = "block"
+	preRC18 := nativePrepareProject(before)
+	preRC18.Config["restricted.devices.gpu"] = "block"
 	for _, key := range []string{"restricted.snapshots", "restricted.backups"} {
 		if value, ok := before.Config[key]; ok {
-			current.Config[key] = value
+			preRC18.Config[key] = value
 		} else {
-			delete(current.Config, key)
+			delete(preRC18.Config, key)
 		}
 	}
-	return reflect.DeepEqual(after, current)
+	return []api.ProjectPut{preRC18, gpuBlocked, current}
+}
+
+// The immutable original preparation may match any exact released stage.
+// Fresh writes and forward/retirement live policy still require current.
+func forwardRecordedProjectValid(before, after api.ProjectPut) bool {
+	for _, stage := range recordedProjectPolicyStages(before) {
+		if reflect.DeepEqual(after, stage) {
+			return true
+		}
+	}
+	return false
 }
 
 func scopedHistoricalPreimageValid(p scopedRetirementPreimage, original nativePeerFreshJournalRecord) bool {
