@@ -159,6 +159,7 @@ def register(parser):
 # Task-oriented bilingual phrases. The index remains the single source of paths.
 # A phrase boost is a navigation hint, not permission or automatic skill execution.
 ROUTES = (
+    (("boxweave-usage", "boxweave usage", "boxweave 使用指南", "boxweave使用指南"), ("skill.boxweave-usage", "knowledge.user-guide", "knowledge.product-overview")),
     (("ci failure", "failed ci", "测试失败", "ci失败", "持续集成失败"), ("skill.verification", "tool.ci-run-report", "tool.ci-native-inputs")),
     (("ci失败日志", "ci日志", "ci log", "job log", "失败的job", "失败步骤", "run report"), ("tool.ci-run-report", "skill.verification")),
     (("source transfer", "file upload", "源码传输", "文件上传", "断点续传", "文件复制", "原生传输", "文件传输"), ("skill.box-development", "tool.native-transfer", "knowledge.mcp-contracts")),
@@ -176,6 +177,20 @@ ROUTES = (
 # the relevant engineering concepts together; isolated generic words do not
 # imply a task. Exact existing routes remain stable.
 CONCEPTS = (
+    ((r"\b(?:boxweave|boxes?|linux\s+workspace)\b|容器|Linux工作区",
+      r"\b(?:my|our|own)\s+(?:app(?:lication)?s?|workloads?|projects?|services?|software|data)\b|(?:我的|我们的|自己的)(?:应用|业务|项目|服务|数据)"),
+     ("skill.boxweave-usage", "knowledge.user-guide")),
+    ((r"\bboxweave\b",
+      r"\b(?:what\s+is|what\s+can|able\s+to|capabilit\w*|limits?|use\s+cases?)\b|是什么|能做什么|能力|用途|限制"),
+     ("skill.boxweave-usage", "knowledge.product-overview", "knowledge.user-guide")),
+    ((r"\b(?:boxweave|boxes?)\b|容器",
+      r"\b(?:volumes?|snapshots?|backups?|clon\w*)\b|独立卷|快照|备份|克隆",
+      r"\b(?:choos\w*|protect\w*|preserv\w*|restor\w*|data)\b|选择|保护|保留|恢复|数据"),
+     ("skill.boxweave-usage", "knowledge.user-guide")),
+    ((r"\b(?:volumes?|snapshots?)\b|独立卷|快照",
+      r"\bbackups?\b|备份",
+      r"\b(?:choos\w*|protect\w*|preserv\w*|restor\w*|data)\b|选择|保护|保留|恢复|数据"),
+     ("skill.boxweave-usage", "knowledge.user-guide")),
     ((r"\b(?:ci|workflow|pipeline|job|actions)\b|流水线|持续集成",
       r"\b(?:fail\w*|red|nonzero|error\w*|log\w*)\b|失败|报错|挂了|变红"),
      ("tool.ci-run-report", "skill.verification")),
@@ -233,10 +248,14 @@ def run(args, root):
     items = assets(root, None if args.all else findings)
     words = tokens(args.query) - {"bdh", "optimization"}
     boosts = route_scores(args.query)
-    # Ambiguous cross-domain words need engineering context for multiword
-    # free-text lookup. Keep deliberate single-term and path-scoped discovery.
-    if not boosts and not args.path and len(words) > 1:
-        words -= {"job", "release"}
+    # Generic planning and programming terms alone do not identify a product
+    # task. Preserve deliberate single-term, path-scoped and explicit product
+    # lookup; prefer existing paired concepts for ambiguous free text.
+    if (not boosts and not args.path and len(words) > 1
+            and not re.search(r"\bboxweave\b", unicodedata.normalize("NFKC", args.query).casefold())):
+        words -= {"job", "release", "plan", "project", "python", "function", "optimize",
+                  "application", "app", "software", "data", "development", "workspace",
+                  "code", "create", "run", "test", "tool", "tools", "service", "workload"}
     local = set()
     domains = domain_rules(root)
     for path in args.path:

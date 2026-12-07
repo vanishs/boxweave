@@ -12,6 +12,14 @@ Starting from an empty host? Follow the [quick start](QUICK_START.md). If alread
 
 Tell the Agent the intended tasks and which resources it may manage. Ask it to retain a useful workspace or clean up disposable resources as appropriate. Installed tool discovery is authoritative; do not depend on memorizing parameters.
 
+## Optional product Skill
+
+Clients with Agent Skills support can use the [canonical boxweave-usage skill](../../.agents/skills/boxweave-usage/SKILL.md). It is optional decision guidance for your own workloads, not a requirement for the MCP connection. Clients without skill loading can continue using the installed tools and this guide.
+
+For use outside a BoxWeave checkout, choose a trusted immutable source commit (or verified release source) from the [repository](https://github.com/vanishs/boxweave), download that source archive, and extract the complete `.agents/skills/boxweave-usage/` directory, including its references. Use your client's supported Skill installation/import location. The same canonical folder works inside and outside the repository; do not install the same-checkout Claude locator as a standalone skill. Record the source commit alongside the installed copy or retain the source archive and its digest. With an existing Git checkout, an optional smaller archive can be made with `git archive --format=zip --output=boxweave-usage.zip SOURCE_SHA .agents/skills/boxweave-usage`; extract the named folder. This is manual packaging, not a separately published release artifact or automatic update service.
+
+The skill version/source and installed controller version are independent. Check actual tool discovery and matching contracts when they disagree. A client may not support native Skills or remote discovery; connecting MCP alone does not install the skill. No developer harness is needed for ordinary use.
+
 ## Your first useful task
 
 A Box is a Linux workspace you can retain across sessions. You can use one Box for a small project or several Boxes for different roles. You don't have to pre-install the project's compiler, database or other dependencies on the physical host.
