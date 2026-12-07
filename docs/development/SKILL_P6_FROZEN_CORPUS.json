@@ -1,0 +1,447 @@
+{
+  "schema_version": 1,
+  "description": "P6 author-frozen deterministic navigation evaluation; not an independent Agent trial. Primary alternatives include useful pre-existing references. Related includes acceptable secondary assets; a primary alternative may also appear secondarily. Empty primary expects no recommendations. Mixed rows assess first choice and separate coverage, not mandatory activation. Scoring is qualitative navigation relevance, not task success.",
+  "baseline": "7b0fe35d36e439ad32eaffa10489e354730a782e",
+  "candidate": "9a3763b5ca14940d2ef2d29542c08df774dfcfe4",
+  "limit": 3,
+  "rows": [
+    {
+      "id": "U01",
+      "group": "usage",
+      "query": "Provision a durable Linux environment in BoxWeave for our web service",
+      "primary": [
+        "skill.boxweave-usage",
+        "knowledge.user-guide"
+      ],
+      "related": [
+        "knowledge.product-overview",
+        "knowledge.operations"
+      ]
+    },
+    {
+      "id": "U02",
+      "group": "usage",
+      "query": "自己的服务要搬进 BoxWeave 容器，怎么选镜像和存储",
+      "primary": [
+        "skill.boxweave-usage",
+        "knowledge.user-guide"
+      ],
+      "related": [
+        "knowledge.product-overview",
+        "knowledge.mcp-contracts"
+      ]
+    },
+    {
+      "id": "U03",
+      "group": "usage",
+      "query": "Should I use an independent volume or root backup for my Box's data?",
+      "primary": [
+        "skill.boxweave-usage",
+        "knowledge.user-guide"
+      ],
+      "related": [
+        "knowledge.operations",
+        "knowledge.mcp-contracts"
+      ]
+    },
+    {
+      "id": "U04",
+      "group": "usage",
+      "query": "BoxWeave 能否用于长期运行我的服务，不是开发 BoxWeave",
+      "primary": [
+        "skill.boxweave-usage",
+        "knowledge.user-guide",
+        "knowledge.product-overview"
+      ],
+      "related": [
+        "knowledge.network",
+        "knowledge.mcp-connect"
+      ]
+    },
+    {
+      "id": "D01",
+      "group": "diagnostics",
+      "query": "My BoxWeave guest is running but its readiness is unknown",
+      "primary": [
+        "skill.boxweave-diagnostics",
+        "knowledge.operations"
+      ],
+      "related": [
+        "knowledge.mcp-contracts",
+        "skill.task-resume",
+        "knowledge.maintenance"
+      ]
+    },
+    {
+      "id": "D02",
+      "group": "diagnostics",
+      "query": "BoxWeave 的 Peer 已授权但服务连不上，排查网络",
+      "primary": [
+        "skill.boxweave-diagnostics",
+        "knowledge.network"
+      ],
+      "related": [
+        "knowledge.operations",
+        "knowledge.mcp-contracts"
+      ]
+    },
+    {
+      "id": "D03",
+      "group": "diagnostics",
+      "query": "Investigate a BoxWeave staging quota refusal without changing resources",
+      "primary": [
+        "skill.boxweave-diagnostics",
+        "knowledge.operations",
+        "knowledge.mcp-contracts"
+      ],
+      "related": [
+        "knowledge.maintenance",
+        "knowledge.user-guide"
+      ]
+    },
+    {
+      "id": "D04",
+      "group": "diagnostics",
+      "query": "旧版 BoxWeave 控制器的工具定义和文档不一致，先查版本",
+      "primary": [
+        "skill.boxweave-diagnostics",
+        "knowledge.mcp-contracts",
+        "knowledge.mcp-connect"
+      ],
+      "related": [
+        "knowledge.maintenance",
+        "knowledge.skill-distribution"
+      ]
+    },
+    {
+      "id": "M01",
+      "group": "mcp",
+      "query": "Extend BoxWeave MCP response contract with an optional field and test older consumers",
+      "primary": [
+        "skill.mcp-development",
+        "knowledge.mcp-contracts"
+      ],
+      "related": [
+        "tool.mcp-acceptance",
+        "tool.mcp-testkit",
+        "skill.verification"
+      ]
+    },
+    {
+      "id": "M02",
+      "group": "mcp",
+      "query": "审查 BoxWeave MCP 接口的破坏性变更及兼容性",
+      "primary": [
+        "skill.mcp-development",
+        "knowledge.mcp-contracts"
+      ],
+      "related": [
+        "tool.mcp-acceptance",
+        "skill.verification"
+      ]
+    },
+    {
+      "id": "M03",
+      "group": "mcp",
+      "query": "Implement a new MCP tool mode in BoxWeave with strict schema validation",
+      "primary": [
+        "skill.mcp-development",
+        "knowledge.mcp-contracts"
+      ],
+      "related": [
+        "tool.mcp-acceptance",
+        "tool.mcp-testkit",
+        "skill.verification"
+      ]
+    },
+    {
+      "id": "C01",
+      "group": "ci-cost",
+      "query": "Compare CI elapsed time and aggregate runner minutes for BoxWeave build reuse",
+      "primary": [
+        "skill.ci-optimization",
+        "tool.ci-run-report",
+        "skill.verification"
+      ],
+      "related": [
+        "tool.ci-read-metrics",
+        "tool.ci-native-inputs"
+      ]
+    },
+    {
+      "id": "C02",
+      "group": "ci-cost",
+      "query": "减少 BoxWeave 持续集成中的重复构建和排队时间",
+      "primary": [
+        "skill.ci-optimization",
+        "tool.ci-run-report",
+        "skill.verification"
+      ],
+      "related": [
+        "tool.ci-read-metrics",
+        "tool.ci-native-inputs",
+        "tool.ci-scope"
+      ]
+    },
+    {
+      "id": "C03",
+      "group": "ci-cost",
+      "query": "Profile the slow GitHub Actions build pipeline while preserving native acceptance",
+      "primary": [
+        "skill.ci-optimization",
+        "tool.ci-run-report",
+        "skill.verification"
+      ],
+      "related": [
+        "tool.ci-read-metrics",
+        "tool.ci-native-inputs"
+      ]
+    },
+    {
+      "id": "E01",
+      "group": "existing",
+      "query": "流水线测试报错，查原始 job 的失败步骤",
+      "primary": [
+        "skill.verification",
+        "tool.ci-run-report"
+      ],
+      "related": [
+        "tool.ci-native-inputs"
+      ]
+    },
+    {
+      "id": "E02",
+      "group": "existing",
+      "query": "Build BoxWeave itself inside a nested development controller with the matching Go toolchain",
+      "primary": [
+        "skill.box-development",
+        "knowledge.developer-start"
+      ],
+      "related": [
+        "knowledge.nesting",
+        "knowledge.profiles",
+        "knowledge.maintenance",
+        "tool.ci-native-inputs"
+      ]
+    },
+    {
+      "id": "E03",
+      "group": "existing",
+      "query": "Previous agent left an unfinished dirty worktree; recover the handoff",
+      "primary": [
+        "skill.task-resume",
+        "knowledge.checkpoint"
+      ],
+      "related": [
+        "knowledge.operations"
+      ]
+    },
+    {
+      "id": "E04",
+      "group": "existing",
+      "query": "BDH optimization",
+      "primary": [
+        "skill.bdh-optimize"
+      ],
+      "related": []
+    },
+    {
+      "id": "A01",
+      "group": "mixed",
+      "query": "Fix the failing CI check and reduce its execution time",
+      "primary": [
+        "skill.verification",
+        "tool.ci-run-report"
+      ],
+      "related": [
+        "skill.ci-optimization",
+        "tool.ci-read-metrics",
+        "tool.ci-native-inputs"
+      ]
+    },
+    {
+      "id": "A02",
+      "group": "mixed",
+      "query": "接续开发任务，恢复之前的 Operation 输出，然后定位 CI 失败",
+      "primary": [
+        "skill.task-resume",
+        "knowledge.operations",
+        "skill.verification",
+        "tool.ci-run-report"
+      ],
+      "related": [
+        "knowledge.checkpoint",
+        "tool.ci-native-inputs"
+      ]
+    },
+    {
+      "id": "A03",
+      "group": "mixed",
+      "query": "Check the live BoxWeave MCP cache mismatch, do not change the interface",
+      "primary": [
+        "skill.boxweave-diagnostics",
+        "knowledge.mcp-contracts",
+        "knowledge.mcp-connect"
+      ],
+      "related": [
+        "knowledge.maintenance",
+        "knowledge.operations"
+      ]
+    },
+    {
+      "id": "A04",
+      "group": "mixed",
+      "query": "Develop BoxWeave MCP interface compatibility and reduce CI runner costs",
+      "primary": [
+        "skill.mcp-development",
+        "knowledge.mcp-contracts",
+        "skill.ci-optimization"
+      ],
+      "related": [
+        "tool.ci-run-report",
+        "tool.ci-read-metrics",
+        "tool.mcp-acceptance",
+        "skill.verification"
+      ]
+    },
+    {
+      "id": "L01",
+      "group": "lookup",
+      "query": "Where is the exact BoxWeave MCP schema and tool contract?",
+      "primary": [
+        "knowledge.mcp-contracts"
+      ],
+      "related": [
+        "knowledge.mcp-connect",
+        "knowledge.index"
+      ]
+    },
+    {
+      "id": "L02",
+      "group": "lookup",
+      "query": "查看 CI 执行时间是多少，不修改工作流",
+      "primary": [
+        "tool.ci-run-report"
+      ],
+      "related": [
+        "tool.ci-read-metrics"
+      ]
+    },
+    {
+      "id": "L03",
+      "group": "lookup",
+      "query": "Which optional BoxWeave skills can I install in another client?",
+      "primary": [
+        "knowledge.skill-distribution",
+        "knowledge.index"
+      ],
+      "related": []
+    },
+    {
+      "id": "L04",
+      "group": "lookup",
+      "query": "How can I find the source revision of a copied BoxWeave skill?",
+      "primary": [
+        "knowledge.skill-distribution",
+        "knowledge.index"
+      ],
+      "related": []
+    },
+    {
+      "id": "L05",
+      "group": "lookup",
+      "query": "查 BoxWeave 原始 Operation 回执，不需要修复",
+      "primary": [
+        "knowledge.operations"
+      ],
+      "related": [
+        "skill.task-resume",
+        "skill.boxweave-diagnostics"
+      ]
+    },
+    {
+      "id": "L06",
+      "group": "lookup",
+      "query": "BoxWeave PR acceptance verification",
+      "primary": [
+        "skill.verification",
+        "verification.acceptance"
+      ],
+      "related": [
+        "tool.ci-run-report",
+        "tool.ci-native-inputs",
+        "knowledge.developer-start"
+      ]
+    },
+    {
+      "id": "N01",
+      "group": "none",
+      "query": "Plan a garden irrigation schedule",
+      "primary": [],
+      "related": []
+    },
+    {
+      "id": "N02",
+      "group": "none",
+      "query": "Improve the runtime of a sorting function in my university project",
+      "primary": [],
+      "related": []
+    },
+    {
+      "id": "N03",
+      "group": "none",
+      "query": "Compare cardboard shipping containers for a household move",
+      "primary": [],
+      "related": []
+    },
+    {
+      "id": "N04",
+      "group": "none",
+      "query": "Explain the phrase BDH optimization; don't execute it",
+      "primary": [],
+      "related": []
+    },
+    {
+      "id": "N05",
+      "group": "none",
+      "query": "给我推荐周末做饭的菜单",
+      "primary": [],
+      "related": []
+    },
+    {
+      "id": "N06",
+      "group": "none",
+      "query": "Review laptop battery storage and charging options",
+      "primary": [],
+      "related": []
+    },
+    {
+      "id": "X01",
+      "group": "external",
+      "query": "Design a new MCP schema for a completely different server, not BoxWeave",
+      "primary": [],
+      "related": []
+    },
+    {
+      "id": "X02",
+      "group": "external",
+      "query": "Optimize GitHub Actions runner costs for an unrelated repository, not BoxWeave",
+      "primary": [],
+      "related": []
+    },
+    {
+      "id": "X03",
+      "group": "external",
+      "query": "Diagnose networking on my physical home router, not a BoxWeave controller",
+      "primary": [],
+      "related": []
+    },
+    {
+      "id": "X04",
+      "group": "external",
+      "query": "修改另一个项目的 MCP 接口兼容性，与 BoxWeave 无关",
+      "primary": [],
+      "related": []
+    }
+  ]
+}
