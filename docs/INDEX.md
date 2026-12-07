@@ -35,7 +35,7 @@ Choose the row matching the requested change. Start from the relevant source or 
 | Task | Source / entry point | Relevant reference |
 | --- | --- | --- |
 | Ordinary code change | [Develop BoxWeave](development/README.md), affected package/tests | [Workflow](development/AGENT_WORKFLOW.md), [quality gates](process/QUALITY_GATES.md) |
-| MCP tool, schema or client behavior | [Control](../internal/control), installed tools/list | [Catalog](design/MCP_TOOLS.md), [exact JSON](design/MCP_SCHEMA.json), [contracts](design/MCP_TOOL_CONTRACTS.md), [binding](design/MCP_BINDING.md) |
+| MCP tool, schema or client behavior | [Control](../internal/control), installed tools/list | [Catalog](design/MCP_TOOLS.md), [exact JSON](design/MCP_SCHEMA.json), [contracts](design/MCP_TOOL_CONTRACTS.md), [binding](design/MCP_BINDING.md), [optional MCP development skill](../.agents/skills/mcp-development/SKILL.md) |
 | Original Operation, UNKNOWN or retry | [State](../internal/state), [recovery](../internal/recovery) | [Operations](design/OPERATIONS.md), [UNKNOWN recovery](process/UNKNOWN_MANUAL_RECOVERY.md) |
 | Native Box, file, network or nested behavior | [Native adapter](../internal/native), affected tests | [Contracts](design/MCP_TOOL_CONTRACTS.md), [network](design/NETWORK.md), [BoxWeave-on-BoxWeave](design/NESTING.md) as applicable |
 | Install, upgrade, Doctor/Recover | [Installer guide](../internal/install/AGENTS.md), [diagnostics](../internal/diagnostic) | [Installation](getting-started/MANUAL_INSTALL.md), [Doctor/Recover](process/DOCTOR_RECOVER.md) |

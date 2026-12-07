@@ -159,6 +159,7 @@ def register(parser):
 # Task-oriented bilingual phrases. The index remains the single source of paths.
 # A phrase boost is a navigation hint, not permission or automatic skill execution.
 ROUTES = (
+    (("mcp-development", "mcp development", "mcp接口研发", "mcp工具研发"), ("skill.mcp-development", "knowledge.mcp-contracts", "tool.mcp-acceptance")),
     (("boxweave-diagnostics", "boxweave diagnostics", "boxweave 故障诊断", "boxweave故障诊断"), ("skill.boxweave-diagnostics", "knowledge.maintenance", "knowledge.operations")),
     (("boxweave-usage", "boxweave usage", "boxweave 使用指南", "boxweave使用指南"), ("skill.boxweave-usage", "knowledge.user-guide", "knowledge.product-overview")),
     (("ci failure", "failed ci", "测试失败", "ci失败", "持续集成失败"), ("skill.verification", "tool.ci-run-report", "tool.ci-native-inputs")),
@@ -252,6 +253,24 @@ DIAGNOSTIC_CONCEPTS = (
 )
 
 
+# Contract engineering needs explicit development or compatibility-review
+# intent. Ordinary schema lookup and live cache mismatch are not development.
+MCP_INTERFACE = r"\bmcp\b|tools/list|internal/control"
+CONTRACT_SUBJECT = (r"\b(?:tools?|schemas?|contracts?|parameters?|arguments?|responses?|"
+                    r"annotations?|catalog|compatib\w*|refus\w*|errors?|sdk)\b|"
+                    r"接口|工具|参数|契约|模式|返回|错误|拒绝|兼容|目录")
+MCP_DEVELOPMENT_CONCEPTS = (
+    ((MCP_INTERFACE, CONTRACT_SUBJECT,
+      r"\b(?:chang\w*|modif\w*|implement\w*|design\w*|add\w*|remov\w*|renam\w*|"
+      r"regenerat\w*|refactor\w*|extend\w*)\b|修改|新增|删除|调整|设计|实现|重构|生成|研发"),
+     ("skill.mcp-development", "knowledge.mcp-contracts", "tool.mcp-acceptance")),
+    ((MCP_INTERFACE,
+      r"\b(?:review\w*|assess\w*|compar\w*|evaluat\w*)\b|审查|评估|对比",
+      r"\b(?:compatib\w*|breaking\s+changes?|contract\s+delta)\b|兼容性|契约变化|破坏性变更"),
+     ("skill.mcp-development", "knowledge.mcp-contracts")),
+)
+
+
 def route_scores(query):
     normalized = unicodedata.normalize("NFKC", query).casefold()
     # Long/specific phrases win over shorter overlapping phrases.
@@ -263,7 +282,8 @@ def route_scores(query):
             weight = 100 + max(map(len, matches))
             for i, asset_id in enumerate(ids):
                 scores[asset_id] = max(scores.get(asset_id, 0), weight - 20 * i)
-    for priority, concepts in ((95, CONCEPTS), (120, DIAGNOSTIC_CONCEPTS)):
+    for priority, concepts in ((95, CONCEPTS), (120, DIAGNOSTIC_CONCEPTS),
+                               (140, MCP_DEVELOPMENT_CONCEPTS)):
         for patterns, ids in concepts:
             if all(re.search(pattern, normalized) for pattern in patterns):
                 for i, asset_id in enumerate(ids):
@@ -291,11 +311,12 @@ def run(args, root):
                   "code", "create", "run", "test", "tool", "tools", "service", "workload",
                   "box", "boxes", "diagnose", "choose", "inspect", "manage", "check",
                   "investigate", "troubleshoot", "select"}
-    # When a product task has a composed route, do not pad it with incidental
-    # lexical matches. Preserve all independently matched routes, explicit
-    # names and path-scoped lookup; this is ranking, never an admission gate.
-    product_route = not args.path and any(
-        boosts.get(asset_id) for asset_id in ("skill.boxweave-usage", "skill.boxweave-diagnostics"))
+    # For specialized task routes, avoid incidental lexical filler while
+    # preserving independently matched routes and path-scoped lookup.
+    # This is ranking, never an admission gate.
+    specialized_route = not args.path and any(
+        boosts.get(asset_id) for asset_id in (
+            "skill.boxweave-usage", "skill.boxweave-diagnostics", "skill.mcp-development"))
     local = set()
     domains = domain_rules(root)
     for path in args.path:
@@ -330,7 +351,10 @@ def run(args, root):
             if explicit_optimize and item["id"] == "skill.bdh-optimize":
                 ranked.append((100, dict(item, paths=active_paths)))
             continue
-        if product_route and item["id"] not in boosts:
+        if specialized_route and item["id"] not in boosts:
+            continue
+        # An ordinary schema/parameter lookup is not interface engineering.
+        if item["id"] == "skill.mcp-development" and not args.path and item["id"] not in boosts:
             continue
         search = " ".join([item["id"], item["summary"], item.get("description", ""), *active_paths])
         score = len(words.intersection(tokens(search)))
