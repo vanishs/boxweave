@@ -1,0 +1,269 @@
+{
+  "schema_version": 1,
+  "description": "P7 author-frozen fresh navigation probes; not a blind/independent Agent benchmark. First primary alternatives, related secondary IDs, optional required coverage for selected mixed rows. Exact P6 source before final corrective implementation. Preserve adverse outcomes and do not tune against these rows.",
+  "baseline": "81946e32714fa262921868e59741438e5320530a",
+  "limit": 3,
+  "rows": [
+    {
+      "id": "F01",
+      "group": "usage",
+      "query": "Host our internal web application on a persistent BoxWeave Box",
+      "primary": [
+        "skill.boxweave-usage",
+        "knowledge.user-guide"
+      ],
+      "related": [
+        "knowledge.product-overview",
+        "knowledge.operations"
+      ]
+    },
+    {
+      "id": "F02",
+      "group": "usage",
+      "query": "用 BoxWeave 给自己的业务服务准备运行环境，不是开发 BoxWeave 本身",
+      "primary": [
+        "skill.boxweave-usage",
+        "knowledge.user-guide"
+      ],
+      "related": [
+        "knowledge.product-overview"
+      ]
+    },
+    {
+      "id": "F03",
+      "group": "usage",
+      "query": "Use BoxWeave to connect my application to an external server",
+      "primary": [
+        "skill.boxweave-usage",
+        "knowledge.user-guide"
+      ],
+      "related": [
+        "knowledge.network",
+        "knowledge.mcp-connect"
+      ]
+    },
+    {
+      "id": "F04",
+      "group": "diagnostics",
+      "query": "BoxWeave 容器的存储容量未知，先诊断不要调整",
+      "primary": [
+        "skill.boxweave-diagnostics",
+        "knowledge.operations"
+      ],
+      "related": [
+        "knowledge.maintenance",
+        "knowledge.mcp-contracts"
+      ]
+    },
+    {
+      "id": "F05",
+      "group": "diagnostics",
+      "query": "Investigate a missing tool field on the currently installed BoxWeave controller",
+      "primary": [
+        "skill.boxweave-diagnostics",
+        "knowledge.mcp-contracts"
+      ],
+      "related": [
+        "knowledge.mcp-connect",
+        "knowledge.operations"
+      ]
+    },
+    {
+      "id": "F06",
+      "group": "mixed",
+      "query": "Develop MCP contract compatibility in BoxWeave and compare CI build durations",
+      "primary": [
+        "skill.mcp-development",
+        "skill.ci-optimization",
+        "knowledge.mcp-contracts"
+      ],
+      "related": [
+        "tool.ci-run-report",
+        "tool.mcp-acceptance",
+        "tool.ci-read-metrics"
+      ],
+      "coverage": [
+        "skill.mcp-development",
+        "skill.ci-optimization"
+      ]
+    },
+    {
+      "id": "F07",
+      "group": "mixed",
+      "query": "CI failure after editing a contract; reduce CI cost after diagnosis",
+      "primary": [
+        "skill.verification",
+        "tool.ci-run-report"
+      ],
+      "related": [
+        "skill.ci-optimization",
+        "tool.ci-read-metrics",
+        "tool.ci-native-inputs"
+      ],
+      "coverage": [
+        "skill.verification",
+        "skill.ci-optimization"
+      ]
+    },
+    {
+      "id": "F08",
+      "group": "mixed",
+      "query": "恢复之前的 Operation 回执并继续处理 CI 失败",
+      "primary": [
+        "knowledge.operations",
+        "skill.task-resume",
+        "skill.verification",
+        "tool.ci-run-report"
+      ],
+      "related": [
+        "knowledge.checkpoint",
+        "tool.ci-native-inputs"
+      ]
+    },
+    {
+      "id": "F09",
+      "group": "lookup",
+      "query": "Locate BoxWeave's MCP parameter schema",
+      "primary": [
+        "knowledge.mcp-contracts"
+      ],
+      "related": [
+        "knowledge.mcp-connect"
+      ]
+    },
+    {
+      "id": "F10",
+      "group": "lookup",
+      "query": "BoxWeave 的 Skill 副本来自哪个源码版本",
+      "primary": [
+        "knowledge.skill-distribution",
+        "knowledge.index"
+      ],
+      "related": []
+    },
+    {
+      "id": "F11",
+      "group": "lookup",
+      "query": "查询 CI 运行时长和实际耗时",
+      "primary": [
+        "tool.ci-run-report"
+      ],
+      "related": [
+        "tool.ci-read-metrics"
+      ]
+    },
+    {
+      "id": "F12",
+      "group": "lookup",
+      "query": "Review verification evidence for a BoxWeave pull request",
+      "primary": [
+        "skill.verification",
+        "verification.acceptance"
+      ],
+      "related": [
+        "tool.ci-run-report",
+        "tool.ci-native-inputs"
+      ]
+    },
+    {
+      "id": "F13",
+      "group": "lookup",
+      "query": "Find the original Operation output, do not replay",
+      "primary": [
+        "knowledge.operations"
+      ],
+      "related": [
+        "skill.task-resume"
+      ]
+    },
+    {
+      "id": "F14",
+      "group": "external",
+      "query": "Optimize CI for a different repository, unrelated to BoxWeave",
+      "primary": [],
+      "related": []
+    },
+    {
+      "id": "F15",
+      "group": "external",
+      "query": "Implement MCP schema validation for another unrelated server",
+      "primary": [],
+      "related": []
+    },
+    {
+      "id": "F16",
+      "group": "external",
+      "query": "检查另一个项目的 CI 成本，不是 BoxWeave",
+      "primary": [],
+      "related": []
+    },
+    {
+      "id": "F17",
+      "group": "external",
+      "query": "排查家里的网络设备，与 BoxWeave 无关",
+      "primary": [],
+      "related": []
+    },
+    {
+      "id": "F18",
+      "group": "external",
+      "query": "Design an MCP contract for a different project",
+      "primary": [],
+      "related": []
+    },
+    {
+      "id": "F19",
+      "group": "none",
+      "query": "Find a good calendar for my homework",
+      "primary": [],
+      "related": []
+    },
+    {
+      "id": "F20",
+      "group": "none",
+      "query": "Review the nutritional content of my lunch",
+      "primary": [],
+      "related": []
+    },
+    {
+      "id": "F21",
+      "group": "none",
+      "query": "Explain what BDH optimization is, no execution",
+      "primary": [],
+      "related": []
+    },
+    {
+      "id": "F22",
+      "group": "existing",
+      "query": "Box source transfer and receipt integrity",
+      "primary": [
+        "skill.box-development",
+        "tool.native-transfer"
+      ],
+      "related": [
+        "knowledge.mcp-contracts"
+      ]
+    },
+    {
+      "id": "F23",
+      "group": "existing",
+      "query": "BDH优化",
+      "primary": [
+        "skill.bdh-optimize"
+      ],
+      "related": []
+    },
+    {
+      "id": "F24",
+      "group": "existing",
+      "query": "My unfinished dirty worktree needs a handoff",
+      "primary": [
+        "skill.task-resume",
+        "knowledge.checkpoint"
+      ],
+      "related": [
+        "knowledge.operations"
+      ]
+    }
+  ]
+}
