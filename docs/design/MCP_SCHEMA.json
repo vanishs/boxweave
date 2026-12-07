@@ -6188,6 +6188,38 @@
                   "boolean"
                 ]
               },
+              "gpu_config_state": {
+                "type": "string"
+              },
+              "gpu_devices": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "pci": {
+                      "description": "Exact full PCI address from host_status.gpu_inventory.",
+                      "type": "string"
+                    },
+                    "product_id": {
+                      "description": "Exact four-digit lowercase PCI product ID.",
+                      "type": "string"
+                    },
+                    "vendor_id": {
+                      "description": "Exact four-digit lowercase PCI vendor ID.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "pci",
+                    "vendor_id",
+                    "product_id"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
               "guest_ready": {
                 "type": [
                   "null",
@@ -6766,6 +6798,38 @@
                     "boolean"
                   ]
                 },
+                "gpu_config_state": {
+                  "type": "string"
+                },
+                "gpu_devices": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "pci": {
+                        "description": "Exact full PCI address from host_status.gpu_inventory.",
+                        "type": "string"
+                      },
+                      "product_id": {
+                        "description": "Exact four-digit lowercase PCI product ID.",
+                        "type": "string"
+                      },
+                      "vendor_id": {
+                        "description": "Exact four-digit lowercase PCI vendor ID.",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "pci",
+                      "vendor_id",
+                      "product_id"
+                    ],
+                    "type": "object"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
                 "guest_ready": {
                   "type": [
                     "null",
@@ -6870,6 +6934,38 @@
                       "type": [
                         "null",
                         "boolean"
+                      ]
+                    },
+                    "gpu_config_state": {
+                      "type": "string"
+                    },
+                    "gpu_devices": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "pci": {
+                            "description": "Exact full PCI address from host_status.gpu_inventory.",
+                            "type": "string"
+                          },
+                          "product_id": {
+                            "description": "Exact four-digit lowercase PCI product ID.",
+                            "type": "string"
+                          },
+                          "vendor_id": {
+                            "description": "Exact four-digit lowercase PCI vendor ID.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "pci",
+                          "vendor_id",
+                          "product_id"
+                        ],
+                        "type": "object"
+                      },
+                      "type": [
+                        "null",
+                        "array"
                       ]
                     },
                     "guest_ready": {
@@ -8064,7 +8160,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Patch exact owned Box by presence-aware typed dotted Incus options; explicit false differs from omission. CPU 1..64, memory_mib 128..262144 and disk_gib 2..2048 (grow only); invalid bounds are rejected before admission unless an original key is replayed. Mapping, AppArmor, and interception changes require safe stopped-instance capability; never permit privileged or raw config fallbacks. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Patch exact owned Box by presence-aware typed dotted Incus options; explicit false differs from omission. CPU 1..64, memory_mib 128..262144 and disk_gib 2..2048 (grow only); invalid bounds are rejected before admission unless an original key is replayed. GPU changes require stopped Box, explicit exact PCI selection or empty list for removal. Mapping, AppArmor, and interception changes require safe stopped-instance capability; never permit privileged or raw config fallbacks. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -8128,6 +8224,36 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "gpu_devices": {
+            "description": "Omit to preserve GPU; empty list removes; one exact PCI GPU selection from host_status attaches it to a stopped Box. GPU is shared, not reserved.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "pci": {
+                  "description": "Exact full PCI address from host_status.gpu_inventory.",
+                  "type": "string"
+                },
+                "product_id": {
+                  "description": "Exact four-digit lowercase PCI product ID.",
+                  "type": "string"
+                },
+                "vendor_id": {
+                  "description": "Exact four-digit lowercase PCI vendor ID.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "pci",
+                "vendor_id",
+                "product_id"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
             ]
           },
           "idempotency_key": {
@@ -8635,7 +8761,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Read the authenticated BoxWeave build, schema, confined Incus project and readiness; attention shows bounded same-Project SQLite blockers/dependencies; project_capacity counts owned and unresolved Create slots, not native address/storage availability or permission to dispatch; address_capacity reports IPv4 snapshot upper bound and durable/native-only holds; scoped identity, direction and grant-history budgets warn before exhaustion; stage_capacity_status reports whether the ledger observation completed; stage_capacity reports separate Artifact Project and controller file-stage reservations and observed filesystem availability (not quota proof); no allocation guarantee; no foreign inventory.",
+      "description": "Read the authenticated BoxWeave build, schema, confined Incus project and readiness; attention shows bounded same-Project SQLite blockers/dependencies; project_capacity counts owned and unresolved Create slots, not native address/storage availability or permission to dispatch; address_capacity reports IPv4 snapshot upper bound and durable/native-only holds; scoped identity, direction and grant-history budgets warn before exhaustion; stage_capacity_status reports whether the ledger observation completed; stage_capacity reports separate Artifact Project and controller file-stage reservations and observed filesystem availability (not quota proof); no allocation guarantee; no foreign Box inventory. gpu_inventory projects current eligible PCI GPUs, not workload or exclusive availability proof.",
       "inputSchema": {
         "additionalProperties": false,
         "type": "object"
@@ -8881,6 +9007,64 @@
           },
           "go_version": {
             "type": "string"
+          },
+          "gpu_inventory": {
+            "additionalProperties": false,
+            "properties": {
+              "cards": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "driver": {
+                      "type": "string"
+                    },
+                    "pci": {
+                      "description": "Exact full PCI address from host_status.gpu_inventory.",
+                      "type": "string"
+                    },
+                    "product": {
+                      "type": "string"
+                    },
+                    "product_id": {
+                      "description": "Exact four-digit lowercase PCI product ID.",
+                      "type": "string"
+                    },
+                    "render_node": {
+                      "type": "boolean"
+                    },
+                    "vendor": {
+                      "type": "string"
+                    },
+                    "vendor_id": {
+                      "description": "Exact four-digit lowercase PCI vendor ID.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "pci",
+                    "vendor_id",
+                    "product_id",
+                    "render_node"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "state": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "state",
+              "cards"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
           },
           "mcp_ready": {
             "type": "boolean"
