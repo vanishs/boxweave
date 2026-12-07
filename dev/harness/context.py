@@ -182,13 +182,13 @@ CONCEPTS = (
       r"\b(?:owned|guest|linux|mcp)\b|自有|所属|来宾",
       r"\b(?:list|create|reuse|inspect|manage|start|stop)\b|创建|列出|复用|管理|查看|启动|停止"),
      ("skill.boxweave-usage", "knowledge.user-guide")),
-    ((r"\b(?:boxweave|boxes?|linux\s+workspace)\b|容器|Linux工作区",
+    ((r"\b(?:boxweave|box(?:es)?|linux\s+workspace)\b|容器|Linux工作区",
       r"\b(?:my|our|own)\s+(?:app(?:lication)?s?|workloads?|projects?|services?|software|data)\b|(?:我的|我们的|自己的)(?:应用|业务|项目|服务|数据)"),
      ("skill.boxweave-usage", "knowledge.user-guide")),
     ((r"\bboxweave\b",
       r"\b(?:what\s+is|what\s+can|able\s+to|capabilit\w*|limits?|use\s+cases?)\b|是什么|能做什么|能力|用途|限制"),
      ("skill.boxweave-usage", "knowledge.product-overview", "knowledge.user-guide")),
-    ((r"\b(?:boxweave|boxes?)\b|容器",
+    ((r"\b(?:boxweave|box(?:es)?)\b|容器",
       r"\b(?:volumes?|snapshots?|backups?|clon\w*)\b|独立卷|快照|备份|克隆",
       r"\b(?:choos\w*|protect\w*|preserv\w*|restor\w*|data)\b|选择|保护|保留|恢复|数据"),
      ("skill.boxweave-usage", "knowledge.user-guide")),
@@ -229,7 +229,7 @@ CONCEPTS = (
 # A live infrastructure symptom is distinct from a CI/test failure, ordinary
 # transfer, or a request to recover a receipt. Require product context and a
 # relevant symptom/diagnostic subject together, not the word "box" alone.
-PRODUCT_TARGET = r"\b(?:boxweave|boxes?|controller)\b|容器|控制器"
+PRODUCT_TARGET = r"\b(?:boxweave|box(?:es)?|controller)\b|容器|控制器"
 LIVE_SYMPTOM = (r"\b(?:unreachable|not\s+(?:ready|reachable|working|listening)|"
                 r"cannot\s+(?:be\s+)?(?:reach\w*|connect\w*|start\w*|read\w*|access\w*)|"
                 r"refus\w*|mismatch\w*|missing|stale|unknown|stuck|unavailable|"
@@ -289,7 +289,8 @@ def run(args, root):
         words -= {"job", "release", "plan", "project", "python", "function", "optimize",
                   "application", "app", "software", "data", "development", "workspace",
                   "code", "create", "run", "test", "tool", "tools", "service", "workload",
-                  "box", "boxes"}
+                  "box", "boxes", "diagnose", "choose", "inspect", "manage", "check",
+                  "investigate", "troubleshoot", "select"}
     # When a product task has a composed route, do not pad it with incidental
     # lexical matches. Preserve all independently matched routes, explicit
     # names and path-scoped lookup; this is ranking, never an admission gate.

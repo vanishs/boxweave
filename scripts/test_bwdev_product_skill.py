@@ -75,6 +75,15 @@ class ProductSkillTests(unittest.TestCase):
         self.assertEqual([a["id"] for a in result["assets"]],
                          ["skill.boxweave-usage", "knowledge.user-guide"])
 
+    def test_network_diagnostic_is_a_composed_route(self):
+        query = "Diagnose why my running Box application cannot be reached through an owned port forward"
+        self.assertIn("skill.boxweave-diagnostics", context.route_scores(query))
+        result, code = context.run(argparse.Namespace(
+            path=[], query=query, limit=8, all=False, compact=True), ROOT)
+        self.assertEqual(code, 0)
+        self.assertEqual([a["id"] for a in result["assets"]],
+                         ["skill.boxweave-diagnostics", "knowledge.network"])
+
     def test_canonical_identity_and_portable_references(self):
         for name in ("boxweave-usage", "boxweave-diagnostics"):
             with self.subTest(skill=name):
