@@ -8,11 +8,23 @@ Select a bounded useful change within actual owner authority. Prefer fixing a sk
 
 Compare equivalent verified outcomes first, then calls (including nested calls), output bytes, time, interventions, rework and tokens where observable. Include setup/evidence costs and negative cases. Helper correctness is not independent Agent usefulness. Reopen or leave dormant when evidence is worse or incomparable; no automatic episode creation.
 
-L012/L014 have implementation drift; preserve hashes and review current destinations rather than relabeling old evidence. L013 nonempty-test invariant stays implemented; L015 stays an explicit candidate. L014's two REOPENs remain intact. No historical candidate is an active assignment. The lightweight feedback route below is available; P8 will refine the explicitly authorized optimization workflow, not revive a mandatory cycle.
+L012/L014 have implementation drift; preserve hashes and review current destinations rather than relabeling old evidence. L013 nonempty-test invariant stays implemented; L015 stays an explicit candidate. L014's two REOPENs remain intact. No historical candidate is an active assignment.
+
+## Selective capture and retrieval
+
+Keep useful observations in the appropriate existing PR, issue, handoff or authorized local/client record. When already writing one, an optional short marker such as `BDH feedback: skill.task-resume` makes material friction or benefit discoverable. Use the active asset ID where known; include the original event reference, source revision when known, outcome and limitation in the same note. Ordinary prose and existing receipts remain valid. Skip routine successes without material information; no per-use report, extra call, separate commit, background collector or required format. Never copy private conversation or raw logs into a shared note. Affected asset does not imply it was used or caused the problem.
+
+During explicit optimization, start with known current observations and direct evidence references. If their value is insufficient or the owner asks for broader review, selectively consult relevant prior PRs, failures/rework, user corrections, current skill/tool interactions and external practices when relevant. Use the available client's repository/comment search (for example a PR search scoped to this repository with `in:comments "BDH feedback" "skill.task-resume"`), local search or original links. Search hits are leads: verify original evidence and current asset relevance. Indexing, permissions, old untagged records and client coverage can be incomplete; direct known references take precedence. Do not scan every conversation, PR or asset. Broaden only for a specific unresolved question or a materially better candidate.
+
+### Counts on demand
+
+For selected evidence, group by affected asset and category, and deduplicate by the original incident or invocation identity, not the number of comments, reproductions or reports. Multiple outcomes may describe one incident; do not add category counts as if independent. Keep observed use, friction, benefit and correction separate; only count actual observed uses, never retrievals, recommendations or mentions as executions. If an existing tool or authorized client already provides invocation counts, preserve its scope and denominator. No additional instrumentation is assumed. Unbound or ambiguous observations remain qualitative; do not invent identities.
+
+Report the selected scope and distinct observed counts (or unknown), not global frequency or success rate unless coverage and denominator are actually available. Missing search results do not establish zero incidents. Consider impact, severity, freshness, confidence and expected net benefit alongside recurrence; a serious single incident may outweigh frequent minor issues. Stop collecting when further evidence is unlikely to change the decision. Count from the existing selected records directly; use the projection below only when it reduces real effort.
 
 ## Selected evidence projection
 
-Most observations need only one sentence in an existing PR/handoff: actual evidence reference and source, observed friction or helpful result, scope/limitations, and a possible next check. Skip recording if nothing material was learned. This is not a new per-task report, queue or persistence requirement. Product defects and platform/client constraints stay in their proper issue/contract context, not automatic BDH changes.
+The existing helper is for explicitly selected structured reports; it is neither a collector nor an asset-usage counter. Product defects and platform/client constraints stay in their proper issue/contract context, not automatic BDH changes.
 
 If existing structured results are large or duplicated, optionally project up to eight selected local JSON reports:
 

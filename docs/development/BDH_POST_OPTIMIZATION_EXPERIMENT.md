@@ -35,7 +35,7 @@ Report what should be retained or discarded, what BDH itself gained, comparative
 
 ## Current state
 
-P0 complete. The actual owner-requested run and its original provisional conclusion are preserved in the [P0 comment](https://github.com/vanishs/boxweave/pull/245#issuecomment-7468975671). P1 review complete below. P2 implementation and P3 comparative verification have not started. No merge or independent Agent productivity gain is claimed.
+P0 complete. The actual owner-requested run and its original provisional conclusion are preserved in the [P0 comment](https://github.com/vanishs/boxweave/pull/245#issuecomment-7468975671). P1 review complete below. P2 candidate implementation is in this PR; P3 comparative verification remains pending. No merge or independent Agent productivity gain is claimed.
 
 ## P1 findings and disposition
 
@@ -61,3 +61,20 @@ For a known PR the observed direct route needed one metadata call; search then d
 The primary optimizer weakness was not a missing capability but insufficiently bounded evidence selection: broad reading preceded selection of an already observable small friction. P2 should first compress the original candidate, then consider a minimal revision to the active bdh-optimize skill's Understand/Choose guidance: prioritize a concrete current observation, known exact references and narrowly relevant assets; stop expanding the search once evidence supports a useful bounded disposition; accept no change when none is justified. Existing direct-source, safety and verification obligations still apply. Do not add fixed budgets, thresholds, mandatory reports, tooling or an automatic cycle.
 
 P3 should compare equivalent outcomes, not merely fewer reads: use known-PR lookup, genuinely unknown-PR discovery, explicit merge-state checks and a no-action/no-useful-candidate case. Reuse original P0 evidence and identify the exact revised source. Count actual logical calls and available returned bytes within a declared scope; mark missing costs unknown. Separate direct connector behavior and guidance review from independent Agent execution. No need to rerun broad historical benchmarks unless an actual changed behavior requires them.
+
+## P2 — revised architecture and implementation
+
+The owner emphasized both source diversity and low-cost feedback/retrieval/frequency, without returning to a burdensome BDH. Review [source diversity](https://github.com/vanishs/boxweave/pull/245#issuecomment-7469091143) and [capture direction](https://github.com/vanishs/boxweave/pull/245#issuecomment-7469140043). Distributed knowledge is not a defect. The actual P0 candidate was one connector-friction cluster, not three independent events. No global source proportions were measured.
+
+| Option | Decision and reason |
+| --- | --- |
+| Unchanged optional prose | Retain for valid untagged evidence, but weak discoverability for later review. |
+| Existing PR/handoff plus optional asset marker | Select. Adds only short text when a useful note is already being written; ordinary successful work needs no additional call, write or lookup. |
+| Existing signal projection | Retain unchanged for selected structured reports. Source inspection shows a maximum of eight explicit files, controlled three-field notes, no asset usage census, no persistence or search. Creating files just to record every use would add avoidable cost. |
+| Central index, mandatory usage log, per-use hook, scheduler or telemetry | Defer. There is no demonstrated complete client observation or high-volume retrieval bottleneck; collection and maintenance would exceed the proven need. |
+
+The P1 paragraph is compressed from 458 to 247 inserted ASCII bytes (46.1% reduction). The ordinary Skills only offer a short optional tag inside already useful documentation. The active optimizer prioritizes current evidence and known references, permits selective lookup of historical observations, corrections, asset defects and external practices if useful, and stops searching when a bounded decision is justified. The optional evidence reference defines on-demand deduplicated counts, affected asset vs observed use, no assumed denominator, and impact/cost alongside frequency. No new script, command, file format, service, required workflow or historical migration. Existing signals.py, protected guidance, product and CI rules remain unchanged.
+
+Actual retrieval witness: PR comment search for the original P0 heading returned #245, and the original comment was read directly. Search for RETRIEVAL_MISS initially returned no results. The [P2 pilot marker](https://github.com/vanishs/boxweave/pull/245#issuecomment-7469184659) points to the same P0 incident, not a new one. An immediate asset-marker search returned historical #192/#193 but not #245; indexing completeness, delay or query behavior is unresolved. Search is a discovery hint, not a reliable census; direct known links remain authoritative. In the selected pilot there is one distinct observed retrieval-friction incident for the affected asset; repeated descriptions and three knowledge changes do not increase its count. Actual skill-use denominator, helpful rate, overall recording coverage and independent Agent benefit are unknown.
+
+P3 should test targeted retrieval and direct fallback, duplicate incident references, ambiguous identity and incomplete coverage, actual observed usage vs mentions, adverse and no-change cases, and the known/unknown PR routes. Compare the revised guidance with the original for equivalent outcomes and measured overhead where available. No routine capture, broad historical scan or new telemetry is required to run those checks. If the marker cannot reliably improve discovery, keep plain prose/direct evidence and revise or drop it rather than adding an index by default. Consider a small aggregation helper only if real selected-record volume makes direct counting inefficient.
