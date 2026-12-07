@@ -50,7 +50,7 @@ func TestP3PriorLedgerEvidence(t *testing.T) {
 		if noPriorLedgerEvidence(path) {
 			t.Fatalf("ignored %s", suffix)
 		}
-		if err := os.Remove(path+suffix); err != nil {
+		if err := os.Remove(path + suffix); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -101,7 +101,7 @@ func TestP3InstalledLedgerOpenBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	refuse("status", pending)
-	if err := os.Remove(path+".serve.lock"); err != nil {
+	if err := os.Remove(path + ".serve.lock"); err != nil {
 		t.Fatal(err)
 	}
 	s, err := openCommandLedgerAt("status", path, true, pending)

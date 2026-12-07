@@ -1,6 +1,6 @@
 # v1 product lifecycle resilience — adaptive development plan
 
-Status: **draft, P0 complete; P1 implementation and focused acceptance complete; one full-suite snapshot test passed in isolated baseline/candidate reruns; P2 native feasibility accepted; product integration deferred; P3–P6 pending**. Base: `160cc2b848eed35b50820f8113818123d6c41cea` (protected v1, #246 merged). Owner requested this follow-up after the product review on 2026-12-06 Pacific. This PR is not a release request.
+Status: **draft, P0 complete; P1 implementation and focused acceptance complete; one full-suite snapshot test passed in isolated baseline/candidate reruns; P2 native feasibility accepted; product integration deferred; P3 state protection and focused tests complete; disaster restore deferred; P4–P6 pending**. Base: `160cc2b848eed35b50820f8113818123d6c41cea` (protected v1, #246 merged). Owner requested this follow-up after the product review on 2026-12-06 Pacific. This PR is not a release request.
 
 ## Goal and scope
 
@@ -78,7 +78,7 @@ After each phase: record exact base/head, observations, original receipts (or re
 
 ## Initial phase status
 
-P0: research complete. P1: implementation and focused acceptance complete (see outcome below); full suite had one diagnostic snapshot failure; isolated baseline and candidate reruns PASS. P2: native feasibility and reusable probe complete; product integration deferred. P3–P6: NOT STARTED. This planning and research record is not a code fix, integrated test PASS or permission to modify production. 
+P0: research complete. P1: implementation and focused acceptance complete (see outcome below); full suite had one diagnostic snapshot failure; isolated baseline and candidate reruns PASS. P2: native feasibility and reusable probe complete; product integration deferred. P3: state protection fix and focused acceptance complete; disaster restore deferred. P4–P6: NOT STARTED. This planning and research record is not a code fix, integrated test PASS or permission to modify production. 
 
 
 ## P0 outcome — 2026-12-06 Pacific
@@ -160,3 +160,7 @@ Original full-package run `443dc8d3de37ebc501617b24f610580f` exited 1: only repo
 ## P2 outcome — native Volume portability
 
 See [P2 decision and exact native receipts](V1_VOLUME_PORTABILITY_P2_DECISION.md). The native proof and reusable disposable lab fixture passed, including restricted cross-Project transfer, identity regeneration, file bytes/UID/GID/mode, snapshot exclusion, duplicate-name refusal and cleanup. Raw import inherits source ownership and creation time. Previously attached/idmap-shifted volumes, complete safe metadata/archive validation, durable native/Artifact integration and cross-backend/installed candidate acceptance remain unproved. No new public action/kind or runtime code was added. P2 product delivery is deferred under its existing decision gate; P3 can proceed independently. Keep P1 and #216 decisions unchanged.
+
+## P3 outcome — controller state protection and disaster recovery
+
+See [P3 decision and exact receipts](V1_CONTROLLER_DISASTER_RECOVERY_P3_DECISION.md). Confirmed through actual Store fixtures that a valid older ledger can omit newer originals and preserve obsolete credential validity. Fixed create-capable opening of normal installed ledger and inventory/revocation commands, preserving the bounded first staged status preflight and explicit development DB compatibility. Focused state/CLI/install tests PASS; fresh installed activation and exact candidate CI remain pending. Updated Doctor/Recover operator guidance. No new restore mechanism, schema migration, MCP or CLI command. P4 only measures remaining demonstrated growth/cost; P5 includes fresh activation/restart and missing-ledger refusal as well as actual credential workflows. Preserve all P1/P2 and #216 decisions.
