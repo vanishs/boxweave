@@ -1,6 +1,6 @@
 # v1 product lifecycle resilience — adaptive development plan
 
-Status: **draft, P0 complete; P1 implementation and focused acceptance complete; one full-suite snapshot test passed in isolated baseline/candidate reruns; P2 native feasibility accepted; product integration deferred; P3 state protection and focused tests complete; disaster restore deferred; P4–P6 pending**. Base: `160cc2b848eed35b50820f8113818123d6c41cea` (protected v1, #246 merged). Owner requested this follow-up after the product review on 2026-12-06 Pacific. This PR is not a release request.
+Status: **draft, P0 complete; P1 implementation and focused acceptance complete; one full-suite snapshot test passed in isolated baseline/candidate reruns; P2 native feasibility accepted; product integration deferred; P3 state protection and focused tests complete; disaster restore deferred; P4 query optimization and focused acceptance complete; P5–P6 pending**. Base: `160cc2b848eed35b50820f8113818123d6c41cea` (protected v1, #246 merged). Owner requested this follow-up after the product review on 2026-12-06 Pacific. This PR is not a release request.
 
 ## Goal and scope
 
@@ -78,7 +78,7 @@ After each phase: record exact base/head, observations, original receipts (or re
 
 ## Initial phase status
 
-P0: research complete. P1: implementation and focused acceptance complete (see outcome below); full suite had one diagnostic snapshot failure; isolated baseline and candidate reruns PASS. P2: native feasibility and reusable probe complete; product integration deferred. P3: state protection fix and focused acceptance complete; disaster restore deferred. P4–P6: NOT STARTED. This planning and research record is not a code fix, integrated test PASS or permission to modify production. 
+P0: research complete. P1: implementation and focused acceptance complete (see outcome below); full suite had one diagnostic snapshot failure; isolated baseline and candidate reruns PASS. P2: native feasibility and reusable probe complete; product integration deferred. P3: state protection fix and focused acceptance complete; disaster restore deferred. P4: query optimization and focused acceptance complete. P5–P6: NOT STARTED. This planning and research record is not a code fix, integrated test PASS or permission to modify production. 
 
 
 ## P0 outcome — 2026-12-06 Pacific
@@ -164,3 +164,7 @@ See [P2 decision and exact native receipts](V1_VOLUME_PORTABILITY_P2_DECISION.md
 ## P3 outcome — controller state protection and disaster recovery
 
 See [P3 decision and exact receipts](V1_CONTROLLER_DISASTER_RECOVERY_P3_DECISION.md). Confirmed through actual Store fixtures that a valid older ledger can omit newer originals and preserve obsolete credential validity. Fixed create-capable opening of normal installed ledger and inventory/revocation commands, preserving the bounded first staged status preflight and explicit development DB compatibility. Focused state/CLI/install tests PASS; fresh installed activation and exact candidate CI remain pending. Updated Doctor/Recover operator guidance. No new restore mechanism, schema migration, MCP or CLI command. P4 only measures remaining demonstrated growth/cost; P5 includes fresh activation/restart and missing-ledger refusal as well as actual credential workflows. Preserve all P1/P2 and #216 decisions.
+
+## P4 outcome — long-lived state performance
+
+See [P4 decision, measurements and reproducible witness](V1_LONG_LIVED_STATE_P4_DECISION.md). Measured the P1 client inventory's repeated history scans; replaced correlated per-client counts with page-scoped grouped counts in the same read transaction, without Schema 8 changes. Exact baseline/candidate Store comparison at 100,000 synthetic grants and 100-item page: 1307.704 ms to 47.675 ms median (27.4x); small one-item pages have sub-millisecond absolute overhead at smaller histories. Paging, counts, eligibility and retained history are unchanged. Focused State/Control/CLI tests passed. No general operation-ledger performance claim or new retention/compaction protocol. P5 must cover the new local inventory and first-use workflows, installed ledger initialization/restart/refusal and real authorized clients where available. P6 remains the full applicable exact-candidate acceptance; P1's prior isolated diagnostic retry is not a full-suite PASS. No new release or merge authorization.
