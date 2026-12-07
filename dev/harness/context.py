@@ -159,6 +159,7 @@ def register(parser):
 # Task-oriented bilingual phrases. The index remains the single source of paths.
 # A phrase boost is a navigation hint, not permission or automatic skill execution.
 ROUTES = (
+    (("boxweave-diagnostics", "boxweave diagnostics", "boxweave 故障诊断", "boxweave故障诊断"), ("skill.boxweave-diagnostics", "knowledge.maintenance", "knowledge.operations")),
     (("boxweave-usage", "boxweave usage", "boxweave 使用指南", "boxweave使用指南"), ("skill.boxweave-usage", "knowledge.user-guide", "knowledge.product-overview")),
     (("ci failure", "failed ci", "测试失败", "ci失败", "持续集成失败"), ("skill.verification", "tool.ci-run-report", "tool.ci-native-inputs")),
     (("ci失败日志", "ci日志", "ci log", "job log", "失败的job", "失败步骤", "run report"), ("tool.ci-run-report", "skill.verification")),
@@ -177,6 +178,10 @@ ROUTES = (
 # the relevant engineering concepts together; isolated generic words do not
 # imply a task. Exact existing routes remain stable.
 CONCEPTS = (
+    ((r"\bbox(?:es)?\b|容器",
+      r"\b(?:owned|guest|linux|mcp)\b|自有|所属|来宾",
+      r"\b(?:list|create|reuse|inspect|manage|start|stop)\b|创建|列出|复用|管理|查看|启动|停止"),
+     ("skill.boxweave-usage", "knowledge.user-guide")),
     ((r"\b(?:boxweave|boxes?|linux\s+workspace)\b|容器|Linux工作区",
       r"\b(?:my|our|own)\s+(?:app(?:lication)?s?|workloads?|projects?|services?|software|data)\b|(?:我的|我们的|自己的)(?:应用|业务|项目|服务|数据)"),
      ("skill.boxweave-usage", "knowledge.user-guide")),
@@ -187,7 +192,8 @@ CONCEPTS = (
       r"\b(?:volumes?|snapshots?|backups?|clon\w*)\b|独立卷|快照|备份|克隆",
       r"\b(?:choos\w*|protect\w*|preserv\w*|restor\w*|data)\b|选择|保护|保留|恢复|数据"),
      ("skill.boxweave-usage", "knowledge.user-guide")),
-    ((r"\b(?:volumes?|snapshots?)\b|独立卷|快照",
+    ((r"\bvolumes?\b|独立卷",
+      r"\bsnapshots?\b|快照",
       r"\bbackups?\b|备份",
       r"\b(?:choos\w*|protect\w*|preserv\w*|restor\w*|data)\b|选择|保护|保留|恢复|数据"),
      ("skill.boxweave-usage", "knowledge.user-guide")),
@@ -220,6 +226,32 @@ CONCEPTS = (
 )
 
 
+# A live infrastructure symptom is distinct from a CI/test failure, ordinary
+# transfer, or a request to recover a receipt. Require product context and a
+# relevant symptom/diagnostic subject together, not the word "box" alone.
+PRODUCT_TARGET = r"\b(?:boxweave|boxes?|controller)\b|容器|控制器"
+LIVE_SYMPTOM = (r"\b(?:unreachable|not\s+(?:ready|reachable|working|listening)|"
+                r"cannot\s+(?:be\s+)?(?:reach\w*|connect\w*|start\w*|read\w*|access\w*)|"
+                r"refus\w*|mismatch\w*|missing|stale|unknown|stuck|unavailable|"
+                r"diagnos\w*|investigat\w*|troubleshoot\w*)\b|"
+                r"未就绪|无法|连不上|不通|拒绝|异常|故障|不一致|缺失|未知|卡住|诊断|排查|调查")
+DIAGNOSTIC_CONCEPTS = (
+    ((PRODUCT_TARGET, LIVE_SYMPTOM,
+      r"\b(?:port\s+forward\w*|peer\w*|network|connectiv\w*|listener\w*)\b|端口转发|网络|连通|连接|监听"),
+     ("skill.boxweave-diagnostics", "knowledge.network")),
+    ((PRODUCT_TARGET, LIVE_SYMPTOM,
+      r"\b(?:readiness|ready|capacity|quota|storage|volumes?|staging|stage_capacity|guest|operation|exec|service|file\w*)\b|就绪|容量|配额|存储|独立卷|资源|操作|传输|服务"),
+     ("skill.boxweave-diagnostics", "knowledge.operations")),
+    ((PRODUCT_TARGET,
+      r"\b(?:doctor|recover|host_status)\b|健康检查|安装诊断",
+      r"\b(?:health|investigat\w*|diagnos\w*|inspect\w*|check\w*)\b|健康|诊断|调查|检查"),
+     ("skill.boxweave-diagnostics", "knowledge.maintenance")),
+    ((PRODUCT_TARGET, LIVE_SYMPTOM,
+      r"\b(?:schema\w*|cache\w*|catalog|version|host_status|tools/list)\b|缓存|版本|接口|工具定义|参数"),
+     ("skill.boxweave-diagnostics", "knowledge.mcp-contracts", "knowledge.mcp-connect")),
+)
+
+
 def route_scores(query):
     normalized = unicodedata.normalize("NFKC", query).casefold()
     # Long/specific phrases win over shorter overlapping phrases.
@@ -231,10 +263,11 @@ def route_scores(query):
             weight = 100 + max(map(len, matches))
             for i, asset_id in enumerate(ids):
                 scores[asset_id] = max(scores.get(asset_id, 0), weight - 20 * i)
-    for patterns, ids in CONCEPTS:
-        if all(re.search(pattern, normalized) for pattern in patterns):
-            for i, asset_id in enumerate(ids):
-                scores[asset_id] = max(scores.get(asset_id, 0), 95 - 20 * i)
+    for priority, concepts in ((95, CONCEPTS), (120, DIAGNOSTIC_CONCEPTS)):
+        for patterns, ids in concepts:
+            if all(re.search(pattern, normalized) for pattern in patterns):
+                for i, asset_id in enumerate(ids):
+                    scores[asset_id] = max(scores.get(asset_id, 0), priority - 20 * i)
     return scores
 
 
@@ -255,7 +288,13 @@ def run(args, root):
             and not re.search(r"\bboxweave\b", unicodedata.normalize("NFKC", args.query).casefold())):
         words -= {"job", "release", "plan", "project", "python", "function", "optimize",
                   "application", "app", "software", "data", "development", "workspace",
-                  "code", "create", "run", "test", "tool", "tools", "service", "workload"}
+                  "code", "create", "run", "test", "tool", "tools", "service", "workload",
+                  "box", "boxes"}
+    # When a product task has a composed route, do not pad it with incidental
+    # lexical matches. Preserve all independently matched routes, explicit
+    # names and path-scoped lookup; this is ranking, never an admission gate.
+    product_route = not args.path and any(
+        boosts.get(asset_id) for asset_id in ("skill.boxweave-usage", "skill.boxweave-diagnostics"))
     local = set()
     domains = domain_rules(root)
     for path in args.path:
@@ -289,6 +328,8 @@ def run(args, root):
         if item["status"].lower() == "explicit":
             if explicit_optimize and item["id"] == "skill.bdh-optimize":
                 ranked.append((100, dict(item, paths=active_paths)))
+            continue
+        if product_route and item["id"] not in boosts:
             continue
         search = " ".join([item["id"], item["summary"], item.get("description", ""), *active_paths])
         score = len(words.intersection(tokens(search)))

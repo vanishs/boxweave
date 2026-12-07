@@ -21,9 +21,9 @@ Historical counts and versions in dated plans, tests and reports remain valid ev
 | Install and create a first Box | [Quick start](getting-started/QUICK_START.md) |
 | Prepare a new host or install a controller | [Detailed installation](getting-started/MANUAL_INSTALL.md) |
 | Connect locally, privately or through HTTPS; OAuth | [MCP connection guide](getting-started/CONNECT_MCP.md) |
-| First Box, build/test, persistent storage, network and interrupted work | [Usage guide and examples](getting-started/USE_BOXWEAVE.md), [optional product Skill](getting-started/USE_BOXWEAVE.md#optional-product-skill) |
+| First Box, build/test, persistent storage, network and interrupted work | [Usage guide and examples](getting-started/USE_BOXWEAVE.md), [optional product Skills](getting-started/AGENT_SKILLS.md) |
 | Upgrade or retire a controller | [Existing installations](getting-started/MANUAL_INSTALL.md#existing-installations) |
-| Diagnose or recover interrupted work | [Doctor/Recover](process/DOCTOR_RECOVER.md), [UNKNOWN recovery](process/UNKNOWN_MANUAL_RECOVERY.md) |
+| Diagnose or recover interrupted work | [Doctor/Recover](process/DOCTOR_RECOVER.md), [UNKNOWN recovery](process/UNKNOWN_MANUAL_RECOVERY.md), [optional diagnostic Skill](getting-started/AGENT_SKILLS.md) |
 | Check release availability or version changes | [Current stable distribution](../CURRENT_STABLE_RELEASE.md), [Status](STATUS.md), [Releases](https://github.com/vanishs/boxweave/releases), [versioning and client refresh](process/VERSIONING.md) |
 | Test an installed controller | [Python acceptance](verification/MCP_PYTHON_ACCEPTANCE.md), [Agent acceptance](verification/MCP_AGENT_ACCEPTANCE.md) |
 | Understand terminology | [Glossary](GLOSSARY.md) |

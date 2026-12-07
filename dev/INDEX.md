@@ -29,6 +29,7 @@ The [task-based documentation map](../docs/INDEX.md#develop-and-verify) identifi
 | knowledge.maintenance | Installer/uninstaller, diagnostic | [install](../docs/getting-started/MANUAL_INSTALL.md), [Doctor/Recover](../docs/process/DOCTOR_RECOVER.md) | Existing |
 | skill.task-resume | Continue, handoff, dirty work, lost response | [task-resume](../.agents/skills/task-resume/SKILL.md), [legacy identity](skills/task-resume/SKILL.md) | Initial |
 | skill.boxweave-usage | Own workloads, Box lifecycle, storage, connectivity, product capabilities | [boxweave-usage](../.agents/skills/boxweave-usage/SKILL.md) | Initial |
+| skill.boxweave-diagnostics | Live controller or owned Box symptoms, readiness, operation, capacity, network or version mismatch | [boxweave-diagnostics](../.agents/skills/boxweave-diagnostics/SKILL.md) | Initial |
 | skill.box-development | BoxWeave development, lab provision/reuse, dependency or environment problem | [box-development](../.agents/skills/box-development/SKILL.md), [legacy identity](skills/box-development/SKILL.md) | Initial |
 | skill.verification | Testing, CI failure, native evidence | [verification](../.agents/skills/verification/SKILL.md), [legacy identity](skills/verification/SKILL.md) | Initial |
 | skill.bdh-optimize | Owner explicitly requests BDH optimization | [bdh-optimize](../.agents/skills/bdh-optimize/SKILL.md) | Explicit |

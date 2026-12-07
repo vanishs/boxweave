@@ -22,7 +22,10 @@ class RetentionTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertTrue(result["assets"])
         paths = [call.args[0].relative_to(ROOT).as_posix() for call in read.call_args_list]
-        self.assertEqual(len(paths), 4)
+        expected = {p.relative_to(ROOT).as_posix()
+                    for p in (ROOT / ".agents/skills").glob("*/SKILL.md")}
+        self.assertTrue(expected)
+        self.assertCountEqual(paths, expected)
         self.assertTrue(all(path.startswith(".agents/skills/") for path in paths))
 
     def test_explicit_candidates_not_normal_recommendations(self):
