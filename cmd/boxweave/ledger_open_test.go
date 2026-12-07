@@ -43,7 +43,7 @@ func TestP3PriorLedgerEvidence(t *testing.T) {
 	if !noPriorLedgerEvidence(path) {
 		t.Fatal("empty fixture has prior evidence")
 	}
-	for _, suffix := range []string{".serve.lock", "-wal", "-shm", "-journal", ".exec-archive"} {
+	for _, suffix := range []string{".serve.lock", "-wal", "-shm", "-journal", ".exec-archive", ".artifact-stage", ".file-stage"} {
 		if err := os.WriteFile(path+suffix, []byte("fixture"), 0600); err != nil {
 			t.Fatal(err)
 		}

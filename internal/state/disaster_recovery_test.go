@@ -44,7 +44,7 @@ func TestP3HistoricalLedgerIsNotRecoveryAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer live.Close()
-	a := Admission{Layer: "L0", ActorID: token.ID, TokenID: token.ID, Key: "fixture-late-operation-01", Action: "test-no-native-effect", SafeIntent: []byte("{}")}
+	a := Admission{Layer: "L0", ActorID: token.ID, TokenID: token.ID, Key: "fixture-late-operation-01", Action: "test-no-native-effect", SafeIntent: []byte("{}"), RequestID: "fixture-late-request"}
 	receipt, err := live.AdmitScoped(ctx, a)
 	if err != nil {
 		t.Fatal(err)

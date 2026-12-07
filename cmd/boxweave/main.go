@@ -564,6 +564,9 @@ func run() error {
 	}
 	// Hold the serve inode lock before opening SQLite or running recovery.
 	if command == "serve" {
+		if err := requireInstalledServeLedger(*db); err != nil {
+			return err
+		}
 		locked, err := acquireServeLock(*db)
 		if err != nil {
 			return err
