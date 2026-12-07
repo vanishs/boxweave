@@ -26,6 +26,9 @@ import (
 
 var ErrOAuthInvalid = errors.New("invalid OAuth credential or request")
 var ErrOAuthRateLimited = errors.New("OAuth request rate limit")
+var ErrOAuthClientCapacity = errors.New("OAuth client registration capacity reached")
+
+const OAuthClientLimit = 200
 var oauthPKCE = regexp.MustCompile("^[A-Za-z0-9_-]{43}$")
 var oauthVerifier = regexp.MustCompile("^[A-Za-z0-9._~-]{43,128}$")
 
@@ -222,20 +225,26 @@ func (s *Store) RegisterOAuthClient(ctx context.Context, name string, redirects 
 		}
 		seen[v] = true
 	}
-	var count int
-	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM oauth_clients").Scan(&count); err != nil {
-		return "", err
-	}
-	if count >= 200 {
-		return "", ErrOAuthRateLimited
-	}
 	id, err := newOAuthSecret("bwc_")
 	if err != nil {
 		return "", err
 	}
 	data, _ := json.Marshal(redirects)
-	_, err = s.db.ExecContext(ctx, "INSERT INTO oauth_clients(id,name,redirects,created_at) VALUES(?,?,?,?)", id, name, string(data), time.Now().Unix())
-	return id, err
+	// One SQLite write statement serializes capacity admission across both
+	// goroutines and independent local Store handles.
+	res, err := s.db.ExecContext(ctx, `INSERT INTO oauth_clients(id,name,redirects,created_at)
+		SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM oauth_clients) < ?`, id, name, string(data), time.Now().Unix(), OAuthClientLimit)
+	if err != nil {
+		return "", err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return "", err
+	}
+	if n != 1 {
+		return "", ErrOAuthClientCapacity
+	}
+	return id, nil
 }
 func (s *Store) oauthClient(ctx context.Context, id, redirect string) (string, error) {
 	var name, raw string
