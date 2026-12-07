@@ -1,6 +1,6 @@
 # v1 product lifecycle resilience — adaptive development plan
 
-Status: **draft, P0 research complete; P1–P6 pending**. Base: `160cc2b848eed35b50820f8113818123d6c41cea` (protected v1, #246 merged). Owner requested this follow-up after the product review on 2026-12-06 Pacific. This PR is not a release request.
+Status: **draft, P0 complete; P1 implementation and focused regression complete; full-package regression pending or requires investigation; P2–P6 pending**. Base: `160cc2b848eed35b50820f8113818123d6c41cea` (protected v1, #246 merged). Owner requested this follow-up after the product review on 2026-12-06 Pacific. This PR is not a release request.
 
 ## Goal and scope
 
@@ -78,7 +78,7 @@ After each phase: record exact base/head, observations, original receipts (or re
 
 ## Initial phase status
 
-P0: research complete (see outcome below). P1–P6: NOT STARTED. This planning and research record is not a code fix, integrated test PASS or permission to modify production. 
+P0: research complete. P1: implementation and focused acceptance complete (see outcome below); full affected package regression not yet accepted. P2–P6: NOT STARTED. This planning and research record is not a code fix, integrated test PASS or permission to modify production. 
 
 
 ## P0 outcome — 2026-12-06 Pacific
@@ -107,3 +107,48 @@ P0: research complete (see outcome below). P1–P6: NOT STARTED. This planning a
 - P2: native portable volume feasibility first; approve only the proven product subset. P3: state-protection/recovery research first, no automatic restore. P4: remaining proven long-run costs after P1/P3 only. P5: first-use tests on actual matching clients, then targeted fixes. P6: integrated exact-candidate acceptance. Preserve #216 deferred decisions.
 
 P0 status: **research complete; source-backed findings and actual Store reproduction recorded; concurrent overflow and public HTTP/client acceptance remain unproven.** No product code/schema changes or CI claim. The retained development guest is for P1 reuse; consult its exact original receipts before using or cleaning it. No release requested.
+
+## P1 outcome — credential lifecycle
+
+Product candidate `bdd824bfeea1884c96b8e3e0cb3d8636bd54db91`; same P0 isolated guest and exact v1 base. Schema 8 unchanged, no public MCP tool addition, no release or production installation.
+
+| Phase | Result |
+| --- | --- |
+| P1.1 | Atomic INSERT SELECT under the existing 200-client cap; distinct capacity error, no new schema. Two Store handles, 12 concurrent contenders, one accepted and 11 refused, repeated 5 times PASS. |
+| P1.2 | Host-local token-list, oauth-list-clients, paged oauth-list-grants (-limit/-after), bounded 100-item pages with explicit as-of time and access/refresh/revocation/expiry state. Legacy grant list shape and semantics retained for compatibility. |
+| P1.3 | Exact approved unused-client removal, transactionally refuses any retained grant or live consent/code. Expired flow records for that client may be removed atomically. Demonstrated reclaiming one slot at capacity and registering again. Capacity refusal is distinct from a temporary rate window; no Retry-After on capacity. |
+| P1.4 | Refused rate attempts no longer create retained rows or extend the rate window, and refresh updates only unrevoked access rows. All historical identity and refresh tombstones remain. |
+| P1.5 | Reviewed CIMD; defer implementation, retain DCR. |
+| P1.6 | Focused regression PASS; full affected-package regression not yet accepted. |
+
+### Verified evidence
+
+- P1.1 original `d6c459a422c4e14c6d446a9d148bc890`, source `4376911ee8aad8177b04dd22ae085db958d3e255`, five concurrent tests passed (6.777s). This is positive candidate evidence, not a claim the old race was reproduced.
+- P1.2 compile/CLI contract original `a677077e57834b90bc84e11c75c32bfd`, source `185a3936690d3ab1f7c673ce08279a59857eb012`, exit zero.
+- P1.2–P1.4 new inventory, capacity, rate and refresh tests and existing OAuth/CLI contract regressions: original `33c4f34fb436392f6ecd1746a9662410`, source `f1c88eb475656a5d7b2d9da0e7882e3a4d2c8a54` plus gofmt, exit zero (state 10.873s, control 5.216s, CLI 1.214s). Exact formatting changes committed as `bdd824bfeea1884c96b8e3e0cb3d8636bd54db91`. New tests demonstrate 102 grants traversed, Bearer-only inventory, actual validity, exact client removal and old refresh replay revoking the successor after optimization.
+- Full candidate attempt `dc973346d77fa4a0ec3e47cc502bec3b` refused checkout due to the previously formatted local changes; no Go test ran. New original `443dc8d3de37ebc501617b24f610580f` uses an independent exact-candidate worktree and preserves earlier work. Observed terminal SUCCEEDED, guest exit 1. Output: HEAD is now at bdd824b style: format verified OAuth lifecycle implementation
+bdd824bfeea1884c96b8e3e0cb3d8636bd54db91
+--- FAIL: TestP1DiagnosticLargeLiveAndCold (1.20s)
+    diagnostic_snapshot_test.go:445: capture SQLITE_WAL_LOCKED_COPY, source bytes=93144968: DIAGNOSTIC_DB_CAPTURE_LIMIT
+FAIL
+FAIL	github.com/vanishs/boxweave/internal/state	173.591s
+ok  	github.com/vanishs/boxweave/internal/control	23.059s
+ok  	github.com/vanishs/boxweave/cmd/boxweave	1.440s
+FAIL
+
+Preparing worktree (detached HEAD bdd824b)
+
+- Local synthetic SQL-only comparison (SQLite 3.46.1, in-memory DB, schema-equivalent credentials/oauth_access and grant index): 100/1000/10000 access rows for one grant, all but newest revoked; 21 alternating old/new updates, rolling back each time. Matched rows 100/1000/10000 to 1/1/1; median ms old/new 0.0513/0.0379, 0.6090/0.4335, 8.8430/6.6100. This is not full OAuth latency or disk-write measurement; the historical scan remains. Trigger-based Go test rejects rewriting revoked records and proves successor/Actor/replay invariants. Rate test makes 20 local attempts at a limit of 5 and retains exactly 5, not 20. No public stress test.
+
+### Compatibility and unresolved decisions
+
+The new CLI commands and optional page mode are additive; old grant listing remains intentionally capped/newest-first. New pages are moving local observations, not atomic cross-page snapshots; no raw credentials or digests. Exact IDs and explicit local approval are required for removal. The 200-client cap remains, and registrations with any historical grant cannot be removed under schema 8. Full historical lifecycle reclamation requires a separate approved design preserving Actor/replay identity. No automatic cleanup of grants or token history. The rate window counts admitted attempts (including failed validation/consent), not repeated refusals. HTTP registration stays 429 for both conditions with distinct capacity explanation, without falsely suggesting timed recovery. No change to grant scope, PKCE, replay or revocation. No new MCP schema, and CLI-only changes are normally Patch-class; final release planner must review the OAuth response behavior as part of the full release delta.
+
+CIMD decision: [MCP 2026-07-28 specification announcement](https://blog.modelcontextprotocol.io/posts/2026-07-28/), [OpenAI plugin authentication](https://developers.openai.com/plugins/build/auth) and [IETF CIMD draft-03](https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/03/) checked. DCR deprecated with a minimum twelve-month window, current ChatGPT supports DCR fallback when configured; CIMD needs validated metadata identity/changes, outbound retrieval controls and actual supported client evidence. Do not advertise it or implement a generic remote fetch path. Reassess after P5 actual clients and a separately approved security design if justified. No current client end-to-end acceptance claim.
+
+### Reassessed subsequent work
+
+- P2: first demonstrate native detached owned filesystem volume-only portable export and import in a disposable compatible environment, evaluate exact identity/config normalization and validation of data and metadata, then decide an approved narrow public interface. No generic arbitrary native archive import, remote source, larger limits, new data plane, or automatic mount. If the import proof fails, defer import rather than weaken existing ownership rules.
+- P3: state inventory and consistency/recovery refusal evidence before any restore design; keep credential history invariants above intact. P4: measure remaining historical growth, inventory cost and diagnostics only when evidence warrants it; do not duplicate P1. No schema migration assumed. P5: actual client/CLI workflow evidence, including new inventory, reauthorization and DCR compatibility; no unsupported CIMD promise. P6: exact final source and applicable installed/native CI evidence. No BDH or #216 scope reopening.
+
+P1 implementation and focused tests complete; full affected-package acceptance remains unverified; recover original 443dc8d3de37ebc501617b24f610580f before claiming it passed. No merge or publication.
