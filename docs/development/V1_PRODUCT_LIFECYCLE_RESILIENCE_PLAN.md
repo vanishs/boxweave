@@ -1,6 +1,6 @@
 # v1 product lifecycle resilience — adaptive development plan
 
-Status: **draft, P0 complete; P1 implementation and focused regression complete; full-package regression pending or requires investigation; P2–P6 pending**. Base: `160cc2b848eed35b50820f8113818123d6c41cea` (protected v1, #246 merged). Owner requested this follow-up after the product review on 2026-12-06 Pacific. This PR is not a release request.
+Status: **draft, P0 complete; P1 implementation and focused acceptance complete; one full-suite snapshot test passed in isolated baseline/candidate reruns; P2–P6 pending**. Base: `160cc2b848eed35b50820f8113818123d6c41cea` (protected v1, #246 merged). Owner requested this follow-up after the product review on 2026-12-06 Pacific. This PR is not a release request.
 
 ## Goal and scope
 
@@ -78,7 +78,7 @@ After each phase: record exact base/head, observations, original receipts (or re
 
 ## Initial phase status
 
-P0: research complete. P1: implementation and focused acceptance complete (see outcome below); full affected package regression not yet accepted. P2–P6: NOT STARTED. This planning and research record is not a code fix, integrated test PASS or permission to modify production. 
+P0: research complete. P1: implementation and focused acceptance complete (see outcome below); full suite had one diagnostic snapshot failure; isolated baseline and candidate reruns PASS. P2–P6: NOT STARTED. This planning and research record is not a code fix, integrated test PASS or permission to modify production. 
 
 
 ## P0 outcome — 2026-12-06 Pacific
@@ -119,7 +119,7 @@ Product candidate `bdd824bfeea1884c96b8e3e0cb3d8636bd54db91`; same P0 isolated g
 | P1.3 | Exact approved unused-client removal, transactionally refuses any retained grant or live consent/code. Expired flow records for that client may be removed atomically. Demonstrated reclaiming one slot at capacity and registering again. Capacity refusal is distinct from a temporary rate window; no Retry-After on capacity. |
 | P1.4 | Refused rate attempts no longer create retained rows or extend the rate window, and refresh updates only unrevoked access rows. All historical identity and refresh tombstones remain. |
 | P1.5 | Reviewed CIMD; defer implementation, retain DCR. |
-| P1.6 | Focused regression PASS; full affected-package regression not yet accepted. |
+| P1.6 | Focused regression PASS; control/CLI full packages PASS; state full suite had one snapshot-bound refusal, isolated baseline/candidate reruns PASS. |
 
 ### Verified evidence
 
@@ -151,4 +151,8 @@ CIMD decision: [MCP 2026-07-28 specification announcement](https://blog.modelcon
 - P2: first demonstrate native detached owned filesystem volume-only portable export and import in a disposable compatible environment, evaluate exact identity/config normalization and validation of data and metadata, then decide an approved narrow public interface. No generic arbitrary native archive import, remote source, larger limits, new data plane, or automatic mount. If the import proof fails, defer import rather than weaken existing ownership rules.
 - P3: state inventory and consistency/recovery refusal evidence before any restore design; keep credential history invariants above intact. P4: measure remaining historical growth, inventory cost and diagnostics only when evidence warrants it; do not duplicate P1. No schema migration assumed. P5: actual client/CLI workflow evidence, including new inventory, reauthorization and DCR compatibility; no unsupported CIMD promise. P6: exact final source and applicable installed/native CI evidence. No BDH or #216 scope reopening.
 
-P1 implementation and focused tests complete; full affected-package acceptance remains unverified; recover original 443dc8d3de37ebc501617b24f610580f before claiming it passed. No merge or publication.
+P1 implementation and focused acceptance complete. Full state suite is not a single clean PASS; the only reported failure passed isolated baseline and candidate reruns. Require normal exact-head CI before merge. No merge or publication.
+
+### P1.6 diagnostic follow-up
+
+Original full-package run `443dc8d3de37ebc501617b24f610580f` exited 1: only reported state failure was `TestP1DiagnosticLargeLiveAndCold` (`DIAGNOSTIC_DB_CAPTURE_LIMIT`, 93,144,968 source bytes); control and CLI packages passed. The resource-aware diagnostic code and test were not changed by P1. Exact baseline `160cc2b848eed35b50820f8113818123d6c41cea` and exact candidate `bdd824bfeea1884c96b8e3e0cb3d8636bd54db91` ran the failing test independently in the same isolated guest, original `58531d13dacdb0907aef3dc733e52467`, guest exit zero. Both PASS (3.13s and 3.12s respectively); `/dev/shm` available 7.6 GiB, cgroup memory limit 2 GiB, current 1,411,084,288 bytes at pretest observation. This supports a transient resource-bound refusal, not proof of its exact cause or a clean full-suite rerun. No weakening of diagnostic limits or tests. P2 may proceed; retain full-suite and rerun receipts and require final CI.
