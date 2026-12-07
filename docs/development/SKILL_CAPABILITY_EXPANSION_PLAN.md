@@ -104,7 +104,7 @@ Important new upstream finding: [SEP-2640](https://github.com/modelcontextprotoc
 | P4 | Implemented independent CI efficiency candidate after original historical timing comparison, corrected ambiguous failure/measurement routes, and passed full local regression below. Keep provisional until cross-skill value and outcome evaluation. |
 | P5 | Integrated eight provisional skills, corrected cross-skill navigation, clarified stale-copy versus canonical drift, condensed portable guidance and documented client-specific import. Corrected candidate full offline regression PASS below. Remaining scope ambiguity and independent client outcomes are explicit P6/P7 questions. |
 | P6 | Completed frozen 38-query P0/P5 comparison, actual mixed-build/read-only outcome witnesses, package and parser audit; corrected two invalid YAML headers and passed complete local regression. Independent client/Agent trial unavailable; all adverse rows and cost evidence retained. |
-| P7 | Final condensation and delivery review: prioritize the demonstrated external-target scope failures, product usage miss, direct knowledge/metric lookup misses, mixed goal coverage and secondary noise. Prefer simpler general routing or an explicit scope/known-path fallback to phrase-specific allow/denylists; measure regression and complexity tradeoffs. Retain the P6 corpus/results untouched and separately freeze fresh cases before testing any further tuned navigation. Recheck all canonical/Claude YAML metadata, portable archives, historical retention, exact candidate and applicable hosted checks. Keep eight skills only if their distinct guidance justifies the overhead; do not claim measured Agent productivity or actual client activation. No merge without owner authorization. |
+| P7 | Completed final scoped navigation repair, independent metadata/parser and archive checks, fresh 24-query comparison and complete offline regression. Retain measured remaining navigation errors and increased locator complexity; final hosted checks required. Eight optional canonical skills retained; independent Agent effects not measured. |
 
 Each phase may change the order or merge/split/defer candidates; before taking dependent action, correct material earlier mistakes and reverify affected behavior. Track what was actually changed and why in this plan/PR. Do not create a compulsory development ritual. The first target is two product-facing candidates plus existing four; the developer-specific candidates follow only with demonstrated differentiation. Eight remains a hypothesis. No implementation, package publication, telemetry, product/API or protected guidance changes were made in P0; independent Agent and client-native distribution tests are unresolved.
 
@@ -470,3 +470,43 @@ Candidate correction: conservative explicit foreign-target hint for query-only d
 The original candidate `db0209e05d2aab9745fe233031b1b181bb2192dd` completed in Operation `e2638b33fdfce07fe3acbb35c2b61873`, terminal SUCCEEDED but actual guest exit 1, complete stdout and stderr. Format 2136 files and existing eval 24/24 passed; two existing focused assertions failed: ordinary workload matching consumed the resource phrase "my running Box application" during a live network diagnosis, and an acceptance constraint in a CI performance request was misinterpreted as an independent PR verification goal. Restrict workload modifiers from consuming a Box resource and require a verification-oriented subject rather than bare English "acceptance" for the new PR lookup. Preserve the original tests, including exact network route and CI efficiency first. Do not suppress failures by changing acceptance expectations.
 
 Original P7 candidate obtained P6 corpus first 38/38, extras zero, 22755 compact bytes (development regression after tuning). Fresh P7 comparison, frozen SHA-256 `8516fc392371475bd7f8a11ded5264ffa6dab080894ff67e82dc04648c8fe5cb`: acceptable first 15/24 -> 22/24, any primary 17/24 -> 23/24, extra IDs 29 -> 5, compact bytes 16853 -> 13969. F05/F16 miss first and F06 misses both-goal coverage. Preserve these observations: do not tune to the fresh prompts or claim complete general scope detection. Correct the historical regressions above and re-run both corpora and all relevant checks. P6 hosted quality 47756013976 and native 47756013956 both completed success on P6, not proof for P7. The candidate is still unpublished to the PR branch.
+
+### P7-R1 final verification and delivery decision
+
+Exact tested implementation `c4b478a0e18f8ea092d5920673b001f37ee22db4`, tree `998850ea2433a2ede7bd21fad87924d489aaaec0`. Original Operation `175175326981c8f6df0f551739598f8e` on the retained owned L0 research Box, isolated worktree /tmp/boxweave-pr246-p6.tEW2rN/p7-r1, terminal SUCCEEDED with guest exit zero, both original streams complete, no truncation, exact clean checkout before/after. The earlier P7 operation remains a failed inner result; no replay was used to recover either receipt. Full P6 hosted evidence: quality run [47756013976](https://github.com/vanishs/boxweave/actions/runs/47756013976), quality-gate job 146419433263 success (9 executed successful jobs, 8 skipped); native run [47756013956](https://github.com/vanishs/boxweave/actions/runs/47756013956), 35/35 success. Both exact P6 head, not P7 acceptance.
+
+| Check | Result |
+| --- | --- |
+| Full PR whitespace and format | PASS, 2136 selected tracked files |
+| Focused product, CI and integration tests | 17/17 PASS (5 + 4 + 8) |
+| Existing deterministic eval | 24/24 PASS |
+| Complete offline Python | 1122/1122 PASS, 111.212s, no skips reported |
+| Actual PyYAML 6.0.1 metadata parse | 16/16 PASS; same parsed name/description as bounded locator |
+| Selected documentation audit | 37 documents, zero findings |
+| Original historical retention and prior regression tests | Included in complete Python PASS; original P6 corpus and result blobs unchanged |
+| Independent product package closure | Both exact source archives extracted and checked without checkout, docs, dev or second skill |
+
+Usage ZIP 5619 bytes, SHA-256 5f3b58e50950c4d305613d5f8a72ab4b313f8180f6de924ec99483aa56853bfd; diagnostics ZIP 5528 bytes, SHA-256 e00d98788a28ff31aeaa19311086ffef1b9bf9d3b22207eb599994aec4e0664e. Archive comments match exact implementation; extracted file bytes, local reference closure, and actual YAML checked. These are private scratch verification artifacts, not published releases or actual client installations. Skill folders are unchanged from the P6 metadata-fixed implementation.
+
+### Final navigation and cost assessment
+
+See [complete P7 observations](SKILL_P7_COMPARISON_RESULTS.json), parsed from the original failed candidate comparison and the successful corrected run; the P6 and P7 frozen corpus identities and original P6 results remain intact. All results use the same compact limit of three, predefined author rubric. P7 corrections target known P6 and historical failures; the fresh P7 rows were fixed before tuning. The R1 correction changes neither fresh output IDs nor compact byte lengths.
+
+| Comparison | Before | Final |
+| --- | ---: | ---: |
+| P6 corpus acceptable first/empty (known development cases now) | 30/38 | 38/38 |
+| P6 corpus extras | 23 | 0 |
+| P6 compact output bytes | 26056 | 22755 |
+| Fresh P7 acceptable first/empty | 15/24 | 22/24 |
+| Fresh P7 acceptable primary anywhere/empty | 17/24 | 23/24 |
+| Fresh P7 extras | 29 | 5 |
+| Fresh P7 compact output bytes | 16853 | 13969 |
+| Fresh P7 explicit mixed coverage | 1/2 | 1/2 |
+
+P6 output reduction 12.67% and fresh P7 output reduction 17.11% relative to P6 implementation. Original 18-query P0 corpus retains every primary result; one A1 incidental knowledge.profiles secondary removed, compact output 12075 -> 11897 bytes. P6's 38/38 is in-sample development regression, not generalization. Fresh F05 still has wrong first and two extras for a live missing tool field; F16 Chinese explicitly external-target request is missed (three wrong IDs); F06 retains the correct MCP first but omits the CI cost goal. Four of five fresh foreign-target controls return empty. A scope hint can also miss or overexclude ambiguous goals; use known local paths, explicit scope or no locator, not this heuristic as authorization. Do not tune further to these fresh rows or claim full scope/intent recognition. The optional locator source grows 27347 -> 28902 bytes (+1555, 5.69% relative to P6, +80.43% relative to original 16018 bytes). General composed-result selection reduces incidental output, but code size did not shrink; this complexity is a maintenance cost. No measured model Token, latency or productivity improvement. No new service, general classifier or mandatory router. Further refinement should be based on real ordinary usage evidence and independently frozen cases rather than accumulating phrase-specific rules.
+
+### Close the development sequence
+
+Retain eight optional canonical skill identities, two independent portable product folders and six repository-oriented developer/assistant skills. This is a bounded initial architecture choice based on distinct source guidance and comparative navigation, not a demonstrated optimum. Existing source, contract, verification, operation evidence, product authorization, original historical asset mapping and BDH explicit-only activation remain authoritative. No additional Skill, product runtime/API, CI workflow, release policy, original acceptance oracle, automatic update or background learning introduced. Updated toolbox entry now links the expanded skills and distinguishes query scope from direct paths. Product users may continue with MCP only. The independent client trial remains unavailable as documented in P6; actual client-native activation, real task success, productivity, model context and billing are not measured. Retain P7 adverse outcomes as evidence, not automatic follow-up tasks.
+
+P0–P7 scoped development and local verification complete. Final evidence-only commit must preserve exact tested implementation and receive applicable hosted checks. PR remains draft until the owner requests final readiness/merge; no merge or publication is authorized by this stage. If hosted checks fail, inspect the exact failed job before changing source. No automatic new development phase.
