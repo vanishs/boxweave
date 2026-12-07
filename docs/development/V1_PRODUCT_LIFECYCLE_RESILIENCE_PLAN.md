@@ -1,6 +1,6 @@
 # v1 product lifecycle resilience — adaptive development plan
 
-Status: **draft, P0 complete; P1 implementation and focused acceptance complete; one full-suite snapshot test passed in isolated baseline/candidate reruns; P2–P6 pending**. Base: `160cc2b848eed35b50820f8113818123d6c41cea` (protected v1, #246 merged). Owner requested this follow-up after the product review on 2026-12-06 Pacific. This PR is not a release request.
+Status: **draft, P0 complete; P1 implementation and focused acceptance complete; one full-suite snapshot test passed in isolated baseline/candidate reruns; P2 native feasibility accepted; product integration deferred; P3–P6 pending**. Base: `160cc2b848eed35b50820f8113818123d6c41cea` (protected v1, #246 merged). Owner requested this follow-up after the product review on 2026-12-06 Pacific. This PR is not a release request.
 
 ## Goal and scope
 
@@ -78,7 +78,7 @@ After each phase: record exact base/head, observations, original receipts (or re
 
 ## Initial phase status
 
-P0: research complete. P1: implementation and focused acceptance complete (see outcome below); full suite had one diagnostic snapshot failure; isolated baseline and candidate reruns PASS. P2–P6: NOT STARTED. This planning and research record is not a code fix, integrated test PASS or permission to modify production. 
+P0: research complete. P1: implementation and focused acceptance complete (see outcome below); full suite had one diagnostic snapshot failure; isolated baseline and candidate reruns PASS. P2: native feasibility and reusable probe complete; product integration deferred. P3–P6: NOT STARTED. This planning and research record is not a code fix, integrated test PASS or permission to modify production. 
 
 
 ## P0 outcome — 2026-12-06 Pacific
@@ -156,3 +156,7 @@ P1 implementation and focused acceptance complete. Full state suite is not a sin
 ### P1.6 diagnostic follow-up
 
 Original full-package run `443dc8d3de37ebc501617b24f610580f` exited 1: only reported state failure was `TestP1DiagnosticLargeLiveAndCold` (`DIAGNOSTIC_DB_CAPTURE_LIMIT`, 93,144,968 source bytes); control and CLI packages passed. The resource-aware diagnostic code and test were not changed by P1. Exact baseline `160cc2b848eed35b50820f8113818123d6c41cea` and exact candidate `bdd824bfeea1884c96b8e3e0cb3d8636bd54db91` ran the failing test independently in the same isolated guest, original `58531d13dacdb0907aef3dc733e52467`, guest exit zero. Both PASS (3.13s and 3.12s respectively); `/dev/shm` available 7.6 GiB, cgroup memory limit 2 GiB, current 1,411,084,288 bytes at pretest observation. This supports a transient resource-bound refusal, not proof of its exact cause or a clean full-suite rerun. No weakening of diagnostic limits or tests. P2 may proceed; retain full-suite and rerun receipts and require final CI.
+
+## P2 outcome — native Volume portability
+
+See [P2 decision and exact native receipts](V1_VOLUME_PORTABILITY_P2_DECISION.md). The native proof and reusable disposable lab fixture passed, including restricted cross-Project transfer, identity regeneration, file bytes/UID/GID/mode, snapshot exclusion, duplicate-name refusal and cleanup. Raw import inherits source ownership and creation time. Previously attached/idmap-shifted volumes, complete safe metadata/archive validation, durable native/Artifact integration and cross-backend/installed candidate acceptance remain unproved. No new public action/kind or runtime code was added. P2 product delivery is deferred under its existing decision gate; P3 can proceed independently. Keep P1 and #216 decisions unchanged.
