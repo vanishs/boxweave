@@ -29,6 +29,7 @@ var ErrOAuthRateLimited = errors.New("OAuth request rate limit")
 var ErrOAuthClientCapacity = errors.New("OAuth client registration capacity reached")
 
 const OAuthClientLimit = 200
+
 var oauthPKCE = regexp.MustCompile("^[A-Za-z0-9_-]{43}$")
 var oauthVerifier = regexp.MustCompile("^[A-Za-z0-9._~-]{43,128}$")
 

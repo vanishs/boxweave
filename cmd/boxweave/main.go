@@ -644,19 +644,29 @@ func run() error {
 			return json.NewEncoder(os.Stdout).Encode(v)
 		case "oauth-list-clients":
 			limit := *credentialLimit
-			if limit == 0 { limit = 100 }
+			if limit == 0 {
+				limit = 100
+			}
 			page, err := s.ListOAuthClientsPage(ctx, limit, *credentialAfter)
-			if err != nil { return err }
+			if err != nil {
+				return err
+			}
 			return json.NewEncoder(os.Stdout).Encode(page)
 		case "oauth-remove-unused-client":
-			if *tokenID == "" || !*approveLocal { return errors.New("exact client -id and -approve-local required") }
+			if *tokenID == "" || !*approveLocal {
+				return errors.New("exact client -id and -approve-local required")
+			}
 			return s.RemoveUnusedOAuthClient(ctx, *tokenID)
 		case "oauth-list-grants":
 			if *credentialLimit != 0 || *credentialAfter != "" {
 				limit := *credentialLimit
-				if limit == 0 { limit = 100 }
+				if limit == 0 {
+					limit = 100
+				}
 				page, err := s.ListOAuthGrantsPage(ctx, limit, *credentialAfter)
-				if err != nil { return err }
+				if err != nil {
+					return err
+				}
 				return json.NewEncoder(os.Stdout).Encode(page)
 			}
 			grants, err := s.ListOAuthGrants(ctx)
@@ -689,11 +699,17 @@ func run() error {
 		}
 		return nil
 	case "token-list":
-		if os.Geteuid() == 0 { return errors.New("token inventory must use the dedicated local service identity") }
+		if os.Geteuid() == 0 {
+			return errors.New("token inventory must use the dedicated local service identity")
+		}
 		limit := *credentialLimit
-		if limit == 0 { limit = 100 }
+		if limit == 0 {
+			limit = 100
+		}
 		page, err := s.ListBearerPage(ctx, limit, *credentialAfter)
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		return json.NewEncoder(os.Stdout).Encode(page)
 	case "token-create":
 		if os.Geteuid() == 0 {
