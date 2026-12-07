@@ -78,6 +78,12 @@ class SkillIntegrationTests(unittest.TestCase):
                 self.assertEqual(discover(query)[0], first)
         self.assertIn("skill.ci-optimization", discover(
             "Change the BoxWeave MCP response schema and optimize CI cost"))
+        # A failed CI after an interface edit is not itself a live
+        # controller/schema mismatch. Generic failure must not add that route.
+        ids = discover("CI failure after changing the BoxWeave MCP schema", limit=8)
+        self.assertEqual(ids[0], "skill.verification", ids)
+        self.assertNotIn("skill.boxweave-diagnostics", ids)
+        self.assertIn("knowledge.mcp-contracts", ids)
         self.assertTrue(discover("MCP"))
         self.assertTrue(discover("", paths=["internal/control/server.go"]))
 

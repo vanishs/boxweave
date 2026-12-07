@@ -255,9 +255,9 @@ CONCEPTS = (
 PRODUCT_TARGET = r"\b(?:boxweave|box(?:es)?|controller)\b|容器|控制器"
 LIVE_SYMPTOM = (r"\b(?:unreachable|not\s+(?:ready|reachable|working|listening)|"
                 r"cannot\s+(?:be\s+)?(?:reach\w*|connect\w*|start\w*|read\w*|access\w*)|"
-                r"refus\w*|mismatch\w*|missing|stale|unknown|stuck|unavailable|fail\w*|"
+                r"refus\w*|mismatch\w*|missing|stale|unknown|stuck|unavailable|"
                 r"diagnos\w*|investigat\w*|troubleshoot\w*)\b|"
-                r"未就绪|无法|连不上|不通|拒绝|异常|故障|不一致|缺失|未知|卡住|诊断|排查|调查|失败")
+                r"未就绪|无法|连不上|不通|拒绝|异常|故障|不一致|缺失|未知|卡住|诊断|排查|调查")
 DIAGNOSTIC_CONCEPTS = (
     ((PRODUCT_TARGET, LIVE_SYMPTOM,
       r"\b(?:port\s+forward\w*|peer\w*|network|connectiv\w*|listener\w*)\b|端口转发|网络|连通|连接|监听"),
