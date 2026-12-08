@@ -163,12 +163,52 @@ func localArtifactSourceMatches(root *os.Root, id string, src *os.File, a Artifa
 	return nil
 }
 
-func localArtifactEntryMatches(dir *os.File, name string, want unix.Stat_t) bool {
+func localArtifactEntryIdentity(dir *os.File, name string, want unix.Stat_t) (unix.Stat_t, bool) {
 	var got unix.Stat_t
 	err := unix.Fstatat(int(dir.Fd()), name, &got, unix.AT_SYMLINK_NOFOLLOW)
-	return err == nil && got.Dev == want.Dev && got.Ino == want.Ino &&
-		got.Mode&unix.S_IFMT == unix.S_IFREG && got.Mode&07777 == 0600 &&
-		got.Nlink == 1 && got.Uid == uint32(os.Geteuid())
+	return got, err == nil && got.Dev == want.Dev && got.Ino == want.Ino &&
+		got.Mode&unix.S_IFMT == unix.S_IFREG && got.Nlink == 1 && got.Uid == uint32(os.Geteuid())
+}
+
+func localArtifactEntryMatches(dir *os.File, name string, want unix.Stat_t) bool {
+	got, ok := localArtifactEntryIdentity(dir, name, want)
+	return ok && got.Mode&07777 == 0600
+}
+
+func copyLocalArtifactBytes(ctx context.Context, dst io.Writer, src io.Reader, r LocalArtifactReview) error {
+	h := sha256.New()
+	buf := make([]byte, 128<<10)
+	for remaining := r.Size; remaining > 0; {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		n, err := io.ReadFull(src, buf[:min(int64(len(buf)), remaining)])
+		if err != nil {
+			return err
+		}
+		if nWritten, err := dst.Write(buf[:n]); err != nil || nWritten != n {
+			return errors.Join(io.ErrShortWrite, err)
+		}
+		_, _ = h.Write(buf[:n])
+		remaining -= int64(n)
+	}
+	var extra [1]byte
+	if n, err := src.Read(extra[:]); n != 0 || err != io.EOF || hex.EncodeToString(h.Sum(nil)) != r.SHA256 {
+		return ErrState
+	}
+	return ctx.Err()
+}
+
+// A successful rename is a publication, even if a later sync or verification
+// fails. The caller must not remove the destination or silently replay.
+func publishLocalArtifact(dir *os.File, temp, name string, stage unix.Stat_t, verify func() error) (bool, error) {
+	if err := unix.Renameat2(int(dir.Fd()), temp, int(dir.Fd()), name, unix.RENAME_NOREPLACE); err != nil {
+		return false, err
+	}
+	if err := dir.Sync(); err != nil || !localArtifactEntryMatches(dir, name, stage) || verify() != nil {
+		return true, ErrLocalArtifactUnconfirmed
+	}
+	return true, nil
 }
 
 // Fixture parameters are internal only, never command or network selectors.
@@ -252,7 +292,7 @@ func exportLocalArtifact(ctx context.Context, ledger, destination string, parent
 	published := false
 	defer func() {
 		if !published {
-			if localArtifactEntryMatches(dir, temp, stage) {
+			if _, same := localArtifactEntryIdentity(dir, temp, stage); same {
 				err = errors.Join(err, unix.Unlinkat(int(dir.Fd()), temp, 0))
 			}
 		}
@@ -260,25 +300,8 @@ func exportLocalArtifact(ctx context.Context, ledger, destination string, parent
 	if err = f.Chmod(0600); err != nil {
 		return out, err
 	}
-	h := sha256.New()
-	buf := make([]byte, 128<<10)
-	for remaining := r.Size; remaining > 0; {
-		if err = ctx.Err(); err != nil {
-			return out, err
-		}
-		n, e := io.ReadFull(src, buf[:min(int64(len(buf)), remaining)])
-		if e != nil {
-			return out, e
-		}
-		if nWritten, e := f.Write(buf[:n]); e != nil || nWritten != n {
-			return out, errors.Join(io.ErrShortWrite, e)
-		}
-		_, _ = h.Write(buf[:n])
-		remaining -= int64(n)
-	}
-	var extra [1]byte
-	if n, e := src.Read(extra[:]); n != 0 || e != io.EOF || hex.EncodeToString(h.Sum(nil)) != r.SHA256 {
-		return out, ErrState
+	if err = copyLocalArtifactBytes(ctx, f, src, r); err != nil {
+		return out, err
 	}
 	if err = f.Sync(); err != nil {
 		return out, err
@@ -317,12 +340,16 @@ func exportLocalArtifact(ctx context.Context, ledger, destination string, parent
 		return out, ErrState
 	}
 	// No overwrite fallback; the pinned directory is the only target.
-	if err = unix.Renameat2(int(dir.Fd()), temp, int(dir.Fd()), name, unix.RENAME_NOREPLACE); err != nil {
+	published, err = publishLocalArtifact(dir, temp, name, stage, func() error {
+		if err := checkLocalDeliveryDirectory(destination, parentUID, dir); err != nil {
+			return err
+		}
+		return ctx.Err()
+	})
+	if err != nil {
 		return out, err
 	}
-	published = true
-	if err = dir.Sync(); err != nil || checkLocalDeliveryDirectory(destination, parentUID, dir) != nil ||
-		!localArtifactEntryMatches(dir, name, stage) || ctx.Err() != nil {
+	if err = f.Close(); err != nil {
 		return out, ErrLocalArtifactUnconfirmed
 	}
 	return LocalArtifactCopy{

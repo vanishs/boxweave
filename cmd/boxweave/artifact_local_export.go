@@ -30,9 +30,6 @@ func runLocalArtifactExport(review state.LocalArtifactReview, dir string, approv
 		}
 		return install.VerifyLocalArtifactExportIdentity(review.Project, version, commit)
 	}
-	if err := check(); err != nil {
-		return err
-	}
 	result, err := state.ExportLocalArtifact(ctx, review, check)
 	if errors.Is(err, state.ErrLocalArtifactUnconfirmed) {
 		return err

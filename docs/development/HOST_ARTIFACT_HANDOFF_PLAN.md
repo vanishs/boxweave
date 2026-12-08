@@ -524,3 +524,13 @@ execution before claiming PASS. Remaining explicit fault proof includes
 postpublication failure, ENOSPC, replaced source/stage and actual
 installed fences/UID checks. No claim of completed P7 acceptance or
 new installed evidence until checks run.
+
+P7 source review: separate bounded copy and publication helpers to verify
+short reads, digest mismatch, injected disk-full write and unconfirmed
+publication. Extend synthetic fixtures for missing/non-file/unsealed and
+pending/UNKNOWN/removed Artifact state, exact inode replacement and
+read-only connection reopen, including a negative write assertion and
+preserved audit guard. These tests do not establish actual disk exhaustion
+or installed lifecycle behavior. Keep the normal no-fresh-ledger
+command rule defensively aligned. The copy context starts in the CLI;
+installation identity is checked before access and before publication.
