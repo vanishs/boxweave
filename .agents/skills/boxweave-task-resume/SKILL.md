@@ -12,4 +12,4 @@ Recover the requested outcome and phase from the current owner request. Reuse th
 - Save material work in Git, PR or a small handoff with verified results, unresolved originals and the next safe action. Pending, unreviewed or unavailable evidence is not PASS. Optional existing-note tag: `skill.task-resume` + material evidence.
 - For an existing optional checkpoint or task history, use the independently expected work_ref and repository, check actual revision and reobserve evidence. No new history, scheduler or learning record is required for ordinary continuation.
 
-Keep local task claims separate from product acceptance. See [operation contract](../../../docs/design/OPERATIONS.md) and [development workflow](../../../docs/development/AGENT_WORKFLOW.md) as needed.
+Keep local task claims separate from product acceptance. See [operation contract](../../../docs/design/OPERATIONS.md) and [continuation guidance](../../../docs/development/AGENT_WORKFLOW.md#continue-without-owner-prompts) as needed.
