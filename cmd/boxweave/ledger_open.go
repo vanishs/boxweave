@@ -16,7 +16,7 @@ const installedLedgerPath = "/var/lib/boxweave/ledger.sqlite"
 // The installer still uses status to initialize its first staged ledger.
 func commandAllowsFreshLedger(command string, installed, staged bool) bool {
 	switch command {
-	case "token-list", "token-revoke", "oauth-status", "oauth-list-grants",
+	case "artifact-export-local", "token-list", "token-revoke", "oauth-status", "oauth-list-grants",
 		"oauth-list-clients", "oauth-revoke-grant", "oauth-remove-unused-client", "oauth-disable":
 		return false
 	}

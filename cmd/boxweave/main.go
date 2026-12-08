@@ -154,6 +154,11 @@ func run() error {
 	recoveryReason := f.String("reason", "", "documented review reason")
 	recoveryAcknowledge := f.Bool("acknowledge-uncertain-native", false, "explicit acknowledgement that native effect may still be in flight")
 
+	artifactID := f.String("artifact-id", "", "reviewed sealed file Artifact ID")
+	artifactSize := f.Int64("size", -1, "reviewed file byte count, including explicit zero")
+	artifactSHA := f.String("sha256", "", "reviewed sealed file SHA-256")
+	artifactDir := f.String("output-dir", "", "fixed private local delivery directory")
+	approveExport := f.Bool("approve-export", false, "explicit local operator approval of this exact file copy")
 	maintenance := f.Bool("maintenance", false, "doctor: root-local read-only maintenance evidence")
 	summary := f.Bool("summary", false, "doctor: concise operator summary on stderr; JSON unchanged")
 	f = commandFlagSet(f, spec)
@@ -162,6 +167,10 @@ func run() error {
 	}
 	if f.NArg() != 0 {
 		return errors.New("unexpected arguments")
+	}
+	if command == "artifact-export-local" {
+		return runLocalArtifactExport(state.LocalArtifactReview{Project: *project, ArtifactID: *artifactID,
+			Size: *artifactSize, SHA256: *artifactSHA}, *artifactDir, *approveExport)
 	}
 	if *retirementCold && command != "native-scoped-retirement-plan" && command != "native-scoped-retirement-resume-plan" &&
 		command != "native-scoped-retirement-restore" && command != "native-scoped-retirement-guard" {
