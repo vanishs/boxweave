@@ -19,6 +19,7 @@ var (
 	ErrRootDiskGrowthRequired          = fmt.Errorf("root disk resize requires verified smaller current size: %w", ErrNativeUnsupported)
 	ErrVolumeGrowthRequired            = fmt.Errorf("volume resize requires verified smaller current size: %w", ErrNativeUnsupported)
 	ErrPrivilegedBoxDenied             = fmt.Errorf("PRIVILEGED_BOX_DENIED: privileged guests are not supported by this confined runtime: %w", ErrNativeUnsupported)
+	ErrRebuildSnapshotsPresent         = fmt.Errorf("REBUILD_SNAPSHOTS_PRESENT: rebuild conflicts with existing snapshots: %w", ErrNativeDependents)
 )
 
 // CapabilityDenialClass maps only known pre-dispatch failures to durable diagnostics.
@@ -45,6 +46,7 @@ func CapabilityDenialClass(err error) string {
 		{ErrForwardAddressUnverified, "FORWARD_HOST_ADDRESS_UNVERIFIED"},
 		{ErrIDMapReservationUnavailable, "IDMAP_RESERVATION_UNAVAILABLE"},
 		{ErrPrivilegedBoxDenied, "PRIVILEGED_BOX_DENIED"},
+		{ErrRebuildSnapshotsPresent, "REBUILD_SNAPSHOTS_PRESENT"},
 	} {
 		if errors.Is(err, v.err) {
 			return v.class

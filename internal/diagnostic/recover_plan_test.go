@@ -129,3 +129,25 @@ func TestP3R3LegacyPlanAndUnsupportedLeafRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestPR255ExpiredPowerReviewHasNoSupportedApply(t *testing.T) {
+	r, i, o, w := d3Fixture()
+	now := time.Now()
+	w.Kind = state.RecoveryApproval
+	w.Reason = "ORIGINAL_NATIVE_RECEIPT_UNAVAILABLE"
+	w.ProofSHA256 = ""
+	for _, action := range []string{"box_start", "box_stop", "box_restart"} {
+		t.Run(action, func(t *testing.T) {
+			o.Target.Action = action
+			p := NewRecoverPlan(r, i.ID, 0, now)
+			if !p.SetOriginal(o) {
+				t.Fatal(p)
+			}
+			p.SetWitness(w)
+			if p.Route != "LOCAL_REVIEW_NO_SUPPORTED_APPLY" || p.Status != "OPERATOR_REVIEW_REQUIRED" ||
+				p.CanRepair || p.ApplyAvailable || p.Leaf != "NONE" || p.ReviewSHA256 != "" || p.ReviewMatches(now) {
+				t.Fatal("expired power receipt acquired approval authority", p)
+			}
+		})
+	}
+}

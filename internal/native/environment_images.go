@@ -430,7 +430,7 @@ func (r Reader) RebuildExactBoxFromImage(ctx context.Context, name, uuid, policy
 	}
 	if len(snapshots) != 0 {
 		// Native storage DeleteInstance refuses when volume snapshots exist.
-		return "", fmt.Errorf("rebuild conflicts with existing snapshots: %w", ErrNativeDependents)
+		return "", ErrRebuildSnapshotsPresent
 	}
 	image, err := resolvePinnedImage(c, r.Project, choice)
 	if err != nil {

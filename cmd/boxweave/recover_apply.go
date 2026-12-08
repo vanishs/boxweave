@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/user"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/vanishs/boxweave/internal/native"
 	"github.com/vanishs/boxweave/internal/recovery"
 	"github.com/vanishs/boxweave/internal/state"
+	"golang.org/x/term"
 )
 
 const reviewedInputMax = 65536
@@ -68,6 +70,40 @@ func fixedRecoveryArgs(project string) doctorArgs {
 	return doctorArgs{DB: "/var/lib/boxweave/ledger.sqlite", Socket: "/var/lib/incus/unix.socket.user", Project: project, ServiceUser: "boxweave"}
 }
 
+// Validate explicit local intent before reading any plan input. These checks
+// improve CLI errors only; validReviewedEnvelope and the existing worker
+// still validate the full approval, actor, scope, digest and fresh evidence.
+func reviewedApplyArgumentError(apply, approved, root bool, extra int, issue, project, confirm, reviewer, key string) error {
+	switch {
+	case !apply:
+		return errors.New("RECOVERY_INPUT_REQUIRED: --apply")
+	case !root:
+		return errors.New("LOCAL_ROOT_REQUIRED: reviewed recovery requires local root")
+	case !approved:
+		return errors.New("OPERATOR_APPROVAL_REQUIRED: --approve-local")
+	case extra != 0:
+		return errors.New("RECOVERY_INPUT_INVALID: unexpected positional arguments")
+	case !diagnostic.ValidIssueID(issue):
+		return errors.New("RECOVERY_INPUT_INVALID: --issue requires the exact Doctor issue ID")
+	case !state.SafeDiagnosticProject(project):
+		return errors.New("RECOVERY_INPUT_INVALID: --project requires the exact installed Project")
+	case len(confirm) != 64 || strings.Trim(confirm, "0123456789abcdef") != "":
+		return errors.New("RECOVERY_INPUT_INVALID: --confirm-review-sha256 requires the exact review digest")
+	case reviewer == "":
+		return errors.New("RECOVERY_INPUT_REQUIRED: --reviewer")
+	case key == "":
+		return errors.New("RECOVERY_INPUT_REQUIRED: --recovery-key")
+	}
+	return nil
+}
+
+func reviewedPlanInputError(interactive bool) error {
+	if interactive {
+		return errors.New("RECOVERY_PLAN_INPUT_REQUIRED: redirect the exact saved JSON plan to stdin, or use recover --guided for local terminal review")
+	}
+	return nil
+}
+
 func recoverApplyCLI(args []string) error {
 	f := flag.NewFlagSet("recover --apply", flag.ContinueOnError)
 	apply := f.Bool("apply", false, "execute one root-reviewed recovery plan read from stdin")
@@ -80,12 +116,15 @@ func recoverApplyCLI(args []string) error {
 	if e := f.Parse(args); e != nil {
 		return e
 	}
-	if !*apply || !*approved || os.Geteuid() != 0 || f.NArg() != 0 || !diagnostic.ValidIssueID(*issue) || !state.SafeDiagnosticProject(*project) || *confirm == "" || *reviewer == "" || *key == "" {
-		return errors.New("apply requires root, --approve-local, exact issue/project, review digest, reviewer and separate recovery key")
+	if e := reviewedApplyArgumentError(*apply, *approved, os.Geteuid() == 0, f.NArg(), *issue, *project, *confirm, *reviewer, *key); e != nil {
+		return e
+	}
+	if e := reviewedPlanInputError(term.IsTerminal(int(os.Stdin.Fd()))); e != nil {
+		return e
 	}
 	var p diagnostic.RecoverPlan
 	if e := decodeReviewedInput(os.Stdin, &p); e != nil {
-		return e
+		return errors.New("RECOVERY_PLAN_INPUT_INVALID: expected one bounded exact JSON review plan on stdin")
 	}
 	q := reviewedApplyRequest{Plan: p, Reviewer: *reviewer, Key: *key}
 	if p.IssueID != *issue || p.Scope != *project || p.ReviewSHA256 != *confirm || !validReviewedEnvelope(q) {

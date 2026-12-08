@@ -422,3 +422,7 @@ groups confirmed claims by owned Box incarnation and retains two exact
 instance observations and exact local/expanded device comparison.
 Native_verified remains configuration evidence, not packet proof.
 Final token recheck remains independent. C11 preserved the existing catalog and ledger schema.
+
+### Current recovery navigation and typed preflight diagnostics
+
+On full operation_get, the original receipt's next_action reflects its durable historical state. Use the current diagnostic and recovery navigation when the snapshot matches; a reviewed-released original can still be UNKNOWN and direct the reader to evidence rather than further approval. An unmatched/unavailable snapshot requests another exact read. The original receipt and idempotency are not changed by these projections. GPU capability/selection/state refusals, explicit Project capability refusals and REBUILD_SNAPSHOTS_PRESENT classify as ADMISSION_PRECONDITION in the existing durable diagnostic. The last is a verified pre-dispatch snapshot dependency, not a native rebuild outcome or authorization to remove snapshots. The generic safe native preflight refusal remains conservative; no raw native message is exposed.

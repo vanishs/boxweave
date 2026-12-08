@@ -246,6 +246,15 @@ func (p *RecoverPlan) SetWitness(w recovery.PlanWitness) {
 		p.Status = "OPERATOR_REVIEW_REQUIRED"
 		p.Reason = w.Reason
 		p.Authority = "LOCAL_ROOT_REVIEW"
+		if w.Reason == "ORIGINAL_NATIVE_RECEIPT_UNAVAILABLE" {
+			switch p.OriginalAction {
+			case "box_start", "box_stop", "box_restart":
+				// Current power is not evidence of the historical effect.
+				// The existing expired Update leaf does not cover power.
+				p.Route = "LOCAL_REVIEW_NO_SUPPORTED_APPLY"
+				p.Preconditions = []string{"ORIGINAL_NATIVE_TERMINAL_EVIDENCE_REQUIRED"}
+			}
+		}
 		return
 	}
 	if !validSHA(w.ProofSHA256) {

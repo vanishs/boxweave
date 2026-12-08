@@ -22,6 +22,17 @@ func TestGPUFailureClassificationConsistent(t *testing.T) {
 		{native.ErrGPUStopped, "GPU_REQUIRES_STOPPED"},
 		{native.ErrGPUDrift, "GPU_CONFIG_UNVERIFIED"},
 		{native.ErrGPUDetachRequired, "GPU_DETACH_REQUIRED"},
+		{native.ErrRebuildSnapshotsPresent, "REBUILD_SNAPSHOTS_PRESENT"},
+		{native.ErrProjectSnapshotDenied, "PROJECT_SNAPSHOT_DENIED"},
+		{native.ErrProjectBackupDenied, "PROJECT_BACKUP_DENIED"},
+		{native.ErrProjectProxyDenied, "PROJECT_PROXY_DENIED"},
+		{native.ErrProjectNestingDenied, "PROJECT_NESTING_DENIED"},
+		{native.ErrProjectInterceptionDenied, "PROJECT_INTERCEPTION_DENIED"},
+		{native.ErrProjectLowlevelDenied, "PROJECT_LOWLEVEL_DENIED"},
+		{native.ErrForwardPolicyDenied, "FORWARD_EXTERNAL_POLICY_DENIED"},
+		{native.ErrForwardAddressUnverified, "FORWARD_HOST_ADDRESS_UNVERIFIED"},
+		{native.ErrIDMapReservationUnavailable, "IDMAP_RESERVATION_UNAVAILABLE"},
+		{native.ErrPrivilegedBoxDenied, "PRIVILEGED_BOX_DENIED"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			err := fmt.Errorf("native preflight: %w", tc.err)
@@ -34,6 +45,9 @@ func TestGPUFailureClassificationConsistent(t *testing.T) {
 			}
 			if got := newToolFailure("box_update", err); got.Code != tc.want || got.Admission != "UNVERIFIED" {
 				t.Fatalf("direct tool failure %+v, want %q without assuming admission", got, tc.want)
+			}
+			if got := state.OperationCause(state.Receipt{State: "FAILED", ErrorClass: tc.want}); got != "ADMISSION_PRECONDITION" {
+				t.Fatalf("durable diagnostic %q, want ADMISSION_PRECONDITION", got)
 			}
 		})
 	}
