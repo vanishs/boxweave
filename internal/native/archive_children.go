@@ -199,6 +199,9 @@ func (r Reader) ApplyArchiveChild(ctx context.Context, box, uuid, action string,
 	var op incus.Operation
 	switch action {
 	case "create":
+		if _, ok := observedGPU(inst); !ok {
+			return "", ErrGPUDrift
+		}
 		if a.CreatedAt != "" || !archiveRootOnly(inst) {
 			return "", ErrNativeUnsupported
 		}
@@ -242,6 +245,9 @@ func (r Reader) ApplyArchiveChild(ctx context.Context, box, uuid, action string,
 				op, e = c.DeleteInstanceBackup(box, a.name())
 			}
 		} else {
+			if err := CheckGPUFree(inst); err != nil {
+				return "", err
+			}
 			if a.Kind != "snapshot" || !archiveRootOnly(inst) || !c.HasExtension("instance_snapshot_disk_only_restore") || policy == "" || rebuildPolicyDigest(inst) != policy {
 				return "", ErrNativeUnsupported
 			}
@@ -269,6 +275,9 @@ func (r Reader) PrepareSnapshotRestore(ctx context.Context, box, uuid string) (s
 	_, inst, _, e := r.confinedExactBox(ctx, box, uuid)
 	if e != nil {
 		return "", e
+	}
+	if err := CheckGPUFree(inst); err != nil {
+		return "", err
 	}
 	if !archiveRootOnly(inst) {
 		return "", ErrNativeUnsupported

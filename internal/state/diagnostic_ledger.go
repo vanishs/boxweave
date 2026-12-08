@@ -165,12 +165,19 @@ func readDiagnosticLedgerTx(ctx context.Context, tx *sql.Tx, project, mode, brid
 	out := DiagnosticLedger{Active: []DiagnosticOperation{}, HistorySample: []DiagnosticOperation{}, GuestExecNonzeroSample: []DiagnosticOperation{}}
 	var e error
 	// Reuse the Activity SQL without cursor secrets or fake actor identity.
-	q := ActivityQuery{Layer: project, View: "issues", Limit: 50}
+	// Healthy address-fence dependencies must not consume the Doctor's
+	// bounded current-issue page. Keep historical evidence separate.
+	q := ActivityQuery{Layer: project, View: "issues", Limit: 50, BlockersOnly: true}
 	var cursor activityCursor
 	if e = tx.QueryRowContext(ctx, "SELECT coalesce(max(rowid),0) FROM operations WHERE layer=?", project).Scan(&cursor.MaxRowID); e != nil {
 		return out, e
 	}
 	if e = readActivityIssuesAt(ctx, tx, q, &out.Activity, cursor, nil); e != nil {
+		return out, e
+	}
+	// Blocker-only MCP queries intentionally skip history. Doctor still
+	// needs its separately bounded historical sample in the same snapshot.
+	if e = readActivityHistory(ctx, tx, q, cursor.MaxRowID, &out.Activity); e != nil {
 		return out, e
 	}
 	if e = tx.QueryRowContext(ctx, `SELECT count(*),coalesce(sum(o.state='FAILED'),0),

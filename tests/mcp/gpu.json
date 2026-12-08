@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "scenarios": [
+    {
+      "id": "gpu-less-lifecycle",
+      "path": "scenarios/gpu-less-lifecycle.json",
+      "tags": [
+        "native",
+        "gpu",
+        "gpu-less"
+      ]
+    },
+    {
+      "id": "gpu-shared-configuration",
+      "path": "scenarios/gpu-shared-configuration.json",
+      "tags": [
+        "native",
+        "gpu",
+        "hardware-config-only"
+      ]
+    }
+  ]
+}

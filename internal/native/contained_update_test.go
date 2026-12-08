@@ -1,0 +1,88 @@
+package native
+
+import (
+	"errors"
+	"net/http"
+	"testing"
+
+	incus "github.com/lxc/incus/v7/client"
+	"github.com/lxc/incus/v7/shared/api"
+)
+
+type containedUpdateFake struct {
+	incus.InstanceServer
+	a, b           *api.Instance
+	op             *api.Operation
+	opErr, listErr error
+	ops            []api.Operation
+	reads          int
+	driftTag       bool
+}
+
+func (f *containedUpdateFake) GetOperation(string) (*api.Operation, string, error) {
+	return f.op, "", f.opErr
+}
+func (f *containedUpdateFake) GetOperations() ([]api.Operation, error) { return f.ops, f.listErr }
+func (f *containedUpdateFake) GetInstance(string) (*api.Instance, string, error) {
+	f.reads++
+	if f.reads == 2 {
+		if f.driftTag {
+			return f.b, "different", nil
+		}
+		return f.b, "tag", nil
+	}
+	return f.a, "tag", nil
+}
+
+func TestContainedUpdateNativeProof(t *testing.T) {
+	for _, fault := range []string{"exact", "live-receipt", "active", "unavailable", "list-error", "too-many", "uuid-drift", "etag-drift", "config-drift", "running", "gpu-configured", "marker-drift", "nic-drift"} {
+		t.Run(fault, func(t *testing.T) {
+			fixture, boxes := peerACLFixture()
+			b := boxes[0]
+			inst := fixture.instances[b.Name]
+			inst.Status = "Stopped"
+			inst.Type = "container"
+			again := *inst
+			f := &containedUpdateFake{a: inst, b: &again, opErr: api.StatusErrorf(http.StatusNotFound, "expired")}
+			switch fault {
+			case "live-receipt":
+				f.opErr = nil
+				f.op = &api.Operation{StatusCode: api.Success}
+			case "active":
+				f.ops = []api.Operation{{StatusCode: api.Running}}
+			case "unavailable":
+				f.opErr = errors.New("unavailable")
+			case "list-error":
+				f.listErr = errors.New("unavailable")
+			case "too-many":
+				f.ops = make([]api.Operation, 8193)
+			case "uuid-drift":
+				again.Config = api.ConfigMap{"volatile.uuid": "other"}
+			case "etag-drift":
+				f.driftTag = true
+			case "config-drift":
+				again.Description = "changed"
+			case "running":
+				inst.Status = "Running"
+			case "gpu-configured":
+				g := GPUSelection{PCI: "0000:00:02.0", VendorID: "8086", ProductID: "1912"}
+				inst.Config[gpuIntentKey] = g.marker()
+				inst.ExpandedConfig = api.ConfigMap{gpuIntentKey: g.marker()}
+				inst.Devices[gpuDeviceName] = g.device()
+				inst.ExpandedDevices[gpuDeviceName] = g.device()
+			case "marker-drift":
+				inst.Config[gpuIntentKey] = "unexpected"
+			case "nic-drift":
+				inst.ExpandedDevices["eth0"]["ipv4.address"] = "10.42.83.99"
+			}
+			got, e := observeContainedUpdate(t.Context(), f, "user-1001", b.Name, b.UUID, "old-native", "bwbr0", "bw-s4b2-native", b.MAC, b.IPv4, b.IPv6)
+			if fault == "exact" {
+				if e != nil || len(got) != 64 || f.reads != 2 {
+					t.Fatal(got, e, f.reads)
+				}
+			} else if e == nil || got != "" {
+				t.Fatal("unproved containment accepted", got, e)
+			}
+		})
+	}
+}

@@ -70,6 +70,9 @@ func nativeScopedCreateShapeCheck(inst *api.Instance, p state.ScopedCreateOrigin
 		inst.ExpandedConfig["security.privileged"] == "true" || len(inst.ExpandedDevices) != 2 {
 		return errors.New("scoped native Create identity or stopped/boot preimage changed")
 	}
+	if err := native.CheckGPUFree(inst); err != nil {
+		return err
+	}
 	b := p.Quarantine
 	if err := native.ValidatePeerACLBox(inst, p.Intent.Project, b.Bridge, acl, native.PeerACLBox{Name: p.Intent.Name, UUID: inst.Config["volatile.uuid"], MAC: b.MAC, IPv4: b.IPv4, IPv6: b.IPv6}, false); err != nil {
 		return err

@@ -121,3 +121,30 @@ func TestScopedDegradedBootRequiresAllProofsAndNoRetry(t *testing.T) {
 		})
 	}
 }
+
+func TestP4ForwardWitnessRetainsGPUConfiguration(t *testing.T) {
+	fixture := func() api.Instance {
+		return api.Instance{
+			InstancePut: api.InstancePut{
+				Config:  api.ConfigMap{"user.boxweave.gpu": "0000:00:02.0/8086/1912"},
+				Devices: api.DevicesMap{"bw-gpu0": {"type": "gpu", "gputype": "physical", "pci": "0000:00:02.0"}},
+			},
+			ExpandedConfig:  api.ConfigMap{"user.boxweave.gpu": "0000:00:02.0/8086/1912"},
+			ExpandedDevices: api.DevicesMap{"bw-gpu0": {"type": "gpu", "gputype": "physical", "pci": "0000:00:02.0"}},
+		}
+	}
+	before := forwardStructuralInstance(fixture())
+	for _, change := range []func(*api.Instance){
+		func(i *api.Instance) { delete(i.Config, "user.boxweave.gpu") },
+		func(i *api.Instance) { delete(i.ExpandedConfig, "user.boxweave.gpu") },
+		func(i *api.Instance) { delete(i.Devices, "bw-gpu0") },
+		func(i *api.Instance) { delete(i.ExpandedDevices, "bw-gpu0") },
+		func(i *api.Instance) { i.ExpandedDevices["bw-gpu0"]["pci"] = "0000:00:03.0" },
+	} {
+		i := fixture()
+		change(&i)
+		if reflect.DeepEqual(before, forwardStructuralInstance(i)) {
+			t.Fatal("GPU drift ignored by upgrade witness")
+		}
+	}
+}

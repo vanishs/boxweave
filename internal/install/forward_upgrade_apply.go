@@ -67,7 +67,7 @@ func forwardOriginal(p Plan, r ForwardUpgradeReceipt, reviewed string) error {
 	}
 	self, err := sha("/proc/self/exe")
 	if err != nil || self != r.Review.Source.SHA256 && self != r.Review.Target.SHA256 ||
-		r.Review.RetainedCreateID != "" && self != r.Review.Target.SHA256 {
+		(r.Review.RetainedCreateID != "" || r.Review.RetainedUpdateID != "") && self != r.Review.Target.SHA256 {
 		return errors.New("UPGRADE_INVOKING_EXECUTABLE_NOT_ORIGINAL")
 	}
 	return nil
@@ -387,7 +387,7 @@ func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) erro
 				}
 			}
 			// HTTP/retention requests drained; no active original, except
-			// an explicitly reviewed, proved-absent UNKNOWN Create.
+			// an explicitly reviewed, independently contained UNKNOWN original.
 			// Stop only the owned controller and Root helper.
 			if e = forwardSystemctl(ctx, "stop", serviceName, scopedLifecycleUnitName); e != nil {
 				return e

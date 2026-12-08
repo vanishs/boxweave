@@ -23,6 +23,9 @@ var (
 
 // CapabilityDenialClass maps only known pre-dispatch failures to durable diagnostics.
 func CapabilityDenialClass(err error) string {
+	if class := GPUDenialClass(err); class != "" {
+		return class
+	}
 	for _, v := range []struct {
 		err   error
 		class string

@@ -78,7 +78,7 @@ func scanRecoveryLink(row interface{ Scan(...any) error }) (RecoveryLink, bool, 
 		}
 	}
 	d, r, ok := strings.Cut(detail, ":")
-	if !ok || !validRecoveryDetail(d, r) || (v.State == "SUCCEEDED") != (d == "SETTLED" || d == "IDENTITY_BOUND" || d == "DISCARDED" || d == "GC_RELEASED") || (v.State != "SUCCEEDED" && v.State != "FAILED") {
+	if !ok || !validRecoveryDetail(d, r) || (v.State == "SUCCEEDED") != (d == "SETTLED" || d == "IDENTITY_BOUND" || d == "DISCARDED" || d == "GC_RELEASED" || d == "UPDATE_CLAIM_RELEASED") || (v.State != "SUCCEEDED" && v.State != "FAILED") {
 		return v, false, nil
 	}
 	if in.DiscardReview != "" {
@@ -96,6 +96,12 @@ func scanRecoveryLink(row interface{ Scan(...any) error }) (RecoveryLink, bool, 
 		v.ReviewSHA256 = in.GCReview
 	} else if d == "GC_RELEASED" {
 		return v, false, nil
+	}
+	if d == "UPDATE_CLAIM_RELEASED" {
+		if in.Review == "" || in.Stream != "" || in.GCReview != "" || in.DiscardReview != "" || r != ContainedUpdateReleaseReason {
+			return v, false, nil
+		}
+		v.ReviewSHA256 = in.Review
 	}
 	v.OriginalID, v.Stream, v.Disposition, v.Reason = in.Original, in.Stream, d, r
 	return v, true, nil

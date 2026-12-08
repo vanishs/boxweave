@@ -54,7 +54,7 @@ func TestS25NativePrepareProfileContainsOnlySafeDevices(t *testing.T) {
 	}
 }
 
-func TestS25NativePrepareProjectOnlyWidensReviewedNestingAndProxy(t *testing.T) {
+func TestS25NativePrepareProjectOnlyWidensReviewedCapabilities(t *testing.T) {
 	before := api.ProjectPut{Description: "restricted", Config: api.ConfigMap{"restricted": "true", "features.images": "true", "restricted.containers.lowlevel": "block", "restricted.containers.interception": "block"}}
 	after := nativePrepareProject(before)
 	if before.Config["restricted.containers.nesting"] != "" || before.Config["restricted.devices.proxy"] != "" {
@@ -62,7 +62,7 @@ func TestS25NativePrepareProjectOnlyWidensReviewedNestingAndProxy(t *testing.T) 
 	}
 	if after.Config["restricted.containers.nesting"] != "allow" || after.Config["restricted"] != "true" ||
 		after.Config["features.images"] != "true" || after.Config["restricted.devices.disk"] != "managed" ||
-		after.Config["restricted.devices.gpu"] != "block" ||
+		after.Config["restricted.devices.gpu"] != "allow" ||
 		after.Config["restricted.devices.proxy"] != "allow" ||
 		after.Config["restricted.snapshots"] != "allow" || after.Config["restricted.backups"] != "allow" ||
 		after.Config["restricted.containers.lowlevel"] != "block" ||
