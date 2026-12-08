@@ -1,0 +1,642 @@
+{
+  "schema_version": 1,
+  "id": "gpu-shared-configuration",
+  "inputs": [
+    "pci",
+    "vendor_id",
+    "product_id"
+  ],
+  "tags": [
+    "native",
+    "gpu",
+    "hardware-config-only"
+  ],
+  "steps": [
+    {
+      "id": "selected-card",
+      "tool": "host_status",
+      "args": {},
+      "assert": [
+        {
+          "path": "/ready",
+          "equals": true
+        },
+        {
+          "path": "/mcp_ready",
+          "equals": true
+        },
+        {
+          "path": "/native/project_permissions/restricted.devices.gpu",
+          "equals": "allow"
+        },
+        {
+          "path": "/gpu_inventory/state",
+          "equals": "OBSERVED"
+        },
+        {
+          "path": "/gpu_inventory/cards/0/pci",
+          "equals": "${pci}"
+        },
+        {
+          "path": "/gpu_inventory/cards/0/vendor_id",
+          "equals": "${vendor_id}"
+        },
+        {
+          "path": "/gpu_inventory/cards/0/product_id",
+          "equals": "${product_id}"
+        },
+        {
+          "path": "/gpu_inventory/cards/0/render_node",
+          "equals": true
+        }
+      ],
+      "coverage": [
+        "gpu-selected-card"
+      ],
+      "capture": {
+        "commit": "/commit",
+        "project": "/native/project",
+        "owned": "/project_capacity/owned"
+      }
+    },
+    {
+      "id": "create-a",
+      "tool": "box_create",
+      "args": {
+        "name": "${run_id}-a",
+        "cpu": 1,
+        "memory_mib": 512,
+        "disk_gib": 4,
+        "internet": false,
+        "start": false,
+        "idempotency_key": "${run_id}-create-a",
+        "work_ref": "${run_id}"
+      },
+      "assert": [
+        {
+          "path": "/operation/state",
+          "equals": "SUCCEEDED"
+        }
+      ],
+      "coverage": [
+        "gpu-create-a"
+      ],
+      "wait": {
+        "state": "SUCCEEDED",
+        "timeout_seconds": 180
+      },
+      "capture": {
+        "box_a": "/operation/box_id"
+      }
+    },
+    {
+      "id": "a-new-none",
+      "tool": "box_get",
+      "args": {
+        "box_id": "${box_a}"
+      },
+      "assert": [
+        {
+          "path": "/box/box_id",
+          "equals": "${box_a}"
+        },
+        {
+          "path": "/box/native_state",
+          "equals": "Stopped"
+        },
+        {
+          "path": "/box/gpu_config_state",
+          "equals": "NONE"
+        },
+        {
+          "path": "/box/gpu_devices",
+          "exists": false
+        }
+      ],
+      "coverage": [
+        "gpu-a-new-none"
+      ]
+    },
+    {
+      "id": "create-b",
+      "tool": "box_create",
+      "args": {
+        "name": "${run_id}-b",
+        "cpu": 1,
+        "memory_mib": 512,
+        "disk_gib": 4,
+        "internet": false,
+        "start": false,
+        "idempotency_key": "${run_id}-create-b",
+        "work_ref": "${run_id}"
+      },
+      "assert": [
+        {
+          "path": "/operation/state",
+          "equals": "SUCCEEDED"
+        }
+      ],
+      "coverage": [
+        "gpu-create-b"
+      ],
+      "wait": {
+        "state": "SUCCEEDED",
+        "timeout_seconds": 180
+      },
+      "capture": {
+        "box_b": "/operation/box_id"
+      }
+    },
+    {
+      "id": "b-new-none",
+      "tool": "box_get",
+      "args": {
+        "box_id": "${box_b}"
+      },
+      "assert": [
+        {
+          "path": "/box/box_id",
+          "equals": "${box_b}"
+        },
+        {
+          "path": "/box/native_state",
+          "equals": "Stopped"
+        },
+        {
+          "path": "/box/gpu_config_state",
+          "equals": "NONE"
+        },
+        {
+          "path": "/box/gpu_devices",
+          "exists": false
+        }
+      ],
+      "coverage": [
+        "gpu-b-new-none"
+      ]
+    },
+    {
+      "id": "attach-a",
+      "tool": "box_update",
+      "args": {
+        "box_id": "${box_a}",
+        "gpu_devices": [
+          {
+            "pci": "${pci}",
+            "vendor_id": "${vendor_id}",
+            "product_id": "${product_id}"
+          }
+        ],
+        "idempotency_key": "${run_id}-attach-a",
+        "work_ref": "${run_id}"
+      },
+      "assert": [
+        {
+          "path": "/operation/state",
+          "equals": "SUCCEEDED"
+        }
+      ],
+      "coverage": [
+        "gpu-attach-a"
+      ],
+      "wait": {
+        "state": "SUCCEEDED",
+        "timeout_seconds": 180
+      }
+    },
+    {
+      "id": "a-configured",
+      "tool": "box_get",
+      "args": {
+        "box_id": "${box_a}"
+      },
+      "assert": [
+        {
+          "path": "/box/box_id",
+          "equals": "${box_a}"
+        },
+        {
+          "path": "/box/native_state",
+          "equals": "Stopped"
+        },
+        {
+          "path": "/box/gpu_config_state",
+          "equals": "CONFIGURED"
+        },
+        {
+          "path": "/box/gpu_devices",
+          "equals": [
+            {
+              "pci": "${pci}",
+              "vendor_id": "${vendor_id}",
+              "product_id": "${product_id}"
+            }
+          ]
+        }
+      ],
+      "coverage": [
+        "gpu-a-configured"
+      ]
+    },
+    {
+      "id": "attach-b",
+      "tool": "box_update",
+      "args": {
+        "box_id": "${box_b}",
+        "gpu_devices": [
+          {
+            "pci": "${pci}",
+            "vendor_id": "${vendor_id}",
+            "product_id": "${product_id}"
+          }
+        ],
+        "idempotency_key": "${run_id}-attach-b",
+        "work_ref": "${run_id}"
+      },
+      "assert": [
+        {
+          "path": "/operation/state",
+          "equals": "SUCCEEDED"
+        }
+      ],
+      "coverage": [
+        "gpu-attach-b"
+      ],
+      "wait": {
+        "state": "SUCCEEDED",
+        "timeout_seconds": 180
+      }
+    },
+    {
+      "id": "b-configured",
+      "tool": "box_get",
+      "args": {
+        "box_id": "${box_b}"
+      },
+      "assert": [
+        {
+          "path": "/box/box_id",
+          "equals": "${box_b}"
+        },
+        {
+          "path": "/box/native_state",
+          "equals": "Stopped"
+        },
+        {
+          "path": "/box/gpu_config_state",
+          "equals": "CONFIGURED"
+        },
+        {
+          "path": "/box/gpu_devices",
+          "equals": [
+            {
+              "pci": "${pci}",
+              "vendor_id": "${vendor_id}",
+              "product_id": "${product_id}"
+            }
+          ]
+        }
+      ],
+      "coverage": [
+        "gpu-b-configured"
+      ]
+    },
+    {
+      "id": "a-still-configured",
+      "tool": "box_get",
+      "args": {
+        "box_id": "${box_a}"
+      },
+      "assert": [
+        {
+          "path": "/box/box_id",
+          "equals": "${box_a}"
+        },
+        {
+          "path": "/box/native_state",
+          "equals": "Stopped"
+        },
+        {
+          "path": "/box/gpu_config_state",
+          "equals": "CONFIGURED"
+        },
+        {
+          "path": "/box/gpu_devices",
+          "equals": [
+            {
+              "pci": "${pci}",
+              "vendor_id": "${vendor_id}",
+              "product_id": "${product_id}"
+            }
+          ]
+        }
+      ],
+      "coverage": [
+        "gpu-a-still-configured"
+      ]
+    },
+    {
+      "id": "omit-gpu",
+      "tool": "box_update",
+      "args": {
+        "box_id": "${box_a}",
+        "description": "GPU omission preserves assignment",
+        "idempotency_key": "${run_id}-omit-gpu",
+        "work_ref": "${run_id}"
+      },
+      "assert": [
+        {
+          "path": "/operation/state",
+          "equals": "SUCCEEDED"
+        }
+      ],
+      "coverage": [
+        "gpu-omit-gpu"
+      ],
+      "wait": {
+        "state": "SUCCEEDED",
+        "timeout_seconds": 180
+      }
+    },
+    {
+      "id": "omission-preserved",
+      "tool": "box_get",
+      "args": {
+        "box_id": "${box_a}"
+      },
+      "assert": [
+        {
+          "path": "/box/box_id",
+          "equals": "${box_a}"
+        },
+        {
+          "path": "/box/native_state",
+          "equals": "Stopped"
+        },
+        {
+          "path": "/box/gpu_config_state",
+          "equals": "CONFIGURED"
+        },
+        {
+          "path": "/box/gpu_devices",
+          "equals": [
+            {
+              "pci": "${pci}",
+              "vendor_id": "${vendor_id}",
+              "product_id": "${product_id}"
+            }
+          ]
+        }
+      ],
+      "coverage": [
+        "gpu-omission-preserved"
+      ]
+    },
+    {
+      "id": "list-configured",
+      "tool": "box_list",
+      "args": {
+        "box_ids": [
+          "${box_a}"
+        ]
+      },
+      "assert": [
+        {
+          "path": "/boxes/0/box_id",
+          "equals": "${box_a}"
+        },
+        {
+          "path": "/boxes/0/gpu_config_state",
+          "equals": "CONFIGURED"
+        },
+        {
+          "path": "/boxes/0/gpu_devices",
+          "equals": [
+            {
+              "pci": "${pci}",
+              "vendor_id": "${vendor_id}",
+              "product_id": "${product_id}"
+            }
+          ]
+        }
+      ],
+      "coverage": [
+        "gpu-list-configured"
+      ]
+    },
+    {
+      "id": "detach-a",
+      "tool": "box_update",
+      "args": {
+        "box_id": "${box_a}",
+        "gpu_devices": [],
+        "idempotency_key": "${run_id}-detach-a",
+        "work_ref": "${run_id}"
+      },
+      "assert": [
+        {
+          "path": "/operation/state",
+          "equals": "SUCCEEDED"
+        }
+      ],
+      "coverage": [
+        "gpu-detach-a"
+      ],
+      "wait": {
+        "state": "SUCCEEDED",
+        "timeout_seconds": 180
+      }
+    },
+    {
+      "id": "a-detached",
+      "tool": "box_get",
+      "args": {
+        "box_id": "${box_a}"
+      },
+      "assert": [
+        {
+          "path": "/box/box_id",
+          "equals": "${box_a}"
+        },
+        {
+          "path": "/box/native_state",
+          "equals": "Stopped"
+        },
+        {
+          "path": "/box/gpu_config_state",
+          "equals": "NONE"
+        },
+        {
+          "path": "/box/gpu_devices",
+          "exists": false
+        }
+      ],
+      "coverage": [
+        "gpu-a-detached"
+      ]
+    },
+    {
+      "id": "b-independent",
+      "tool": "box_get",
+      "args": {
+        "box_id": "${box_b}"
+      },
+      "assert": [
+        {
+          "path": "/box/box_id",
+          "equals": "${box_b}"
+        },
+        {
+          "path": "/box/native_state",
+          "equals": "Stopped"
+        },
+        {
+          "path": "/box/gpu_config_state",
+          "equals": "CONFIGURED"
+        },
+        {
+          "path": "/box/gpu_devices",
+          "equals": [
+            {
+              "pci": "${pci}",
+              "vendor_id": "${vendor_id}",
+              "product_id": "${product_id}"
+            }
+          ]
+        }
+      ],
+      "coverage": [
+        "gpu-b-independent"
+      ]
+    },
+    {
+      "id": "detach-b",
+      "tool": "box_update",
+      "args": {
+        "box_id": "${box_b}",
+        "gpu_devices": [],
+        "idempotency_key": "${run_id}-detach-b",
+        "work_ref": "${run_id}"
+      },
+      "assert": [
+        {
+          "path": "/operation/state",
+          "equals": "SUCCEEDED"
+        }
+      ],
+      "coverage": [
+        "gpu-detach-b"
+      ],
+      "wait": {
+        "state": "SUCCEEDED",
+        "timeout_seconds": 180
+      }
+    },
+    {
+      "id": "b-detached",
+      "tool": "box_get",
+      "args": {
+        "box_id": "${box_b}"
+      },
+      "assert": [
+        {
+          "path": "/box/box_id",
+          "equals": "${box_b}"
+        },
+        {
+          "path": "/box/native_state",
+          "equals": "Stopped"
+        },
+        {
+          "path": "/box/gpu_config_state",
+          "equals": "NONE"
+        },
+        {
+          "path": "/box/gpu_devices",
+          "exists": false
+        }
+      ],
+      "coverage": [
+        "gpu-b-detached"
+      ]
+    },
+    {
+      "id": "delete-a",
+      "tool": "box_delete",
+      "args": {
+        "box_id": "${box_a}",
+        "idempotency_key": "${run_id}-delete-a",
+        "work_ref": "${run_id}"
+      },
+      "assert": [
+        {
+          "path": "/operation/state",
+          "equals": "SUCCEEDED"
+        }
+      ],
+      "coverage": [
+        "gpu-delete-a"
+      ],
+      "wait": {
+        "state": "SUCCEEDED",
+        "timeout_seconds": 180
+      }
+    },
+    {
+      "id": "delete-b",
+      "tool": "box_delete",
+      "args": {
+        "box_id": "${box_b}",
+        "idempotency_key": "${run_id}-delete-b",
+        "work_ref": "${run_id}"
+      },
+      "assert": [
+        {
+          "path": "/operation/state",
+          "equals": "SUCCEEDED"
+        }
+      ],
+      "coverage": [
+        "gpu-delete-b"
+      ],
+      "wait": {
+        "state": "SUCCEEDED",
+        "timeout_seconds": 180
+      }
+    },
+    {
+      "id": "shared-cleanup",
+      "tool": "host_status",
+      "args": {},
+      "assert": [
+        {
+          "path": "/ready",
+          "equals": true
+        },
+        {
+          "path": "/mcp_ready",
+          "equals": true
+        },
+        {
+          "path": "/native/project_permissions/restricted.devices.gpu",
+          "equals": "allow"
+        },
+        {
+          "path": "/commit",
+          "equals": "${commit}"
+        },
+        {
+          "path": "/native/project",
+          "equals": "${project}"
+        },
+        {
+          "path": "/project_capacity/owned",
+          "equals": "${owned}"
+        }
+      ],
+      "coverage": [
+        "gpu-shared-cleanup"
+      ]
+    }
+  ]
+}

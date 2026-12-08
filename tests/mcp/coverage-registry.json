@@ -463,6 +463,61 @@
       "witness_steps": [
         "snapshot-expiry#expiry-readback"
       ]
+    },
+    {
+      "id": "gpu-inventory-no-card-observed",
+      "witness_steps": [
+        "gpu-less-lifecycle#empty-inventory"
+      ]
+    },
+    {
+      "id": "gpu-no-card-dispatch-denial",
+      "witness_steps": [
+        "gpu-less-lifecycle#missing-card"
+      ]
+    },
+    {
+      "id": "gpu-running-change-denial",
+      "witness_steps": [
+        "gpu-less-lifecycle#running-detach-denied"
+      ]
+    },
+    {
+      "id": "gpu-free-new-box",
+      "witness_steps": [
+        "gpu-less-lifecycle#new-none",
+        "gpu-shared-configuration#a-new-none"
+      ]
+    },
+    {
+      "id": "gpu-shared-configuration",
+      "witness_steps": [
+        "gpu-shared-configuration#a-still-configured"
+      ]
+    },
+    {
+      "id": "gpu-omitted-preserves",
+      "witness_steps": [
+        "gpu-shared-configuration#omission-preserved"
+      ]
+    },
+    {
+      "id": "gpu-detach-sibling-unchanged",
+      "witness_steps": [
+        "gpu-shared-configuration#b-independent"
+      ]
+    },
+    {
+      "id": "gpu-physical-hardware-workload",
+      "witness_steps": []
+    },
+    {
+      "id": "gpu-nested-physical-workload",
+      "witness_steps": []
+    },
+    {
+      "id": "gpu-configured-forward-upgrade",
+      "witness_steps": []
     }
   ]
 }

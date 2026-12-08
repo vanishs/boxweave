@@ -147,3 +147,21 @@ For release preparation, verify the exact final source and candidate identity, t
 ## P7 supplemental coverage and audit
 
 [p7.json](p7.json) adds inventory-readonly (no fixture), artifact-staging-lifecycle (self-contained), fixture-observations (box UUID supplied by the automated setup), and snapshot-expiry (shared Box UUID and a future whole-second UTC expiry; the one-command entry generates the expiry automatically). The inventory case does not mutate resources. The artifact case uses only synthetic bytes and does not import them as an archive. The fixture case observes standard directory metadata, detail/metrics and bounded console, and creates/deletes its own independent volume. Run them individually through the one-command affected selector; full now includes them. The [coverage registry](coverage-registry.json) documents the finite selector/boundary denominator. Use `python3 scripts/mcp_coverage.py` for an offline plan and `--batch-dir PATH_TO_RUN/suite/cases` with matching selection for an actual report recount. See the [coverage and stable-release gap audit](../../docs/history/verification/MCP_RELEASE_COVERAGE_AUDIT.md) for exact evidence and limits.
+
+## Shared GPU candidate (opt-in)
+
+Use [gpu.json](gpu.json) only on a matching, authorized, disposable installed controller. Select **one** case: `gpu-less-lifecycle` requires an observed empty hardware inventory and uses a synthetic unavailable PCI selection for a typed negative. `gpu-shared-configuration` requires an observed eligible card; supply the exact PCI/vendor/product identity of the first returned card after operator review. It creates two stopped Boxes, verifies simultaneous configuration, omitted-field preservation, bounded list projection and independent detach, then removes both. It never starts GPU-configured guests or claims physical execution. Both cases record original receipts and fail closed on unexpected states. Use a fresh output directory; do not rerun an uncertain original. Do not use the retained incident fixtures.
+
+```sh
+python3 scripts/mcp_lab.py list tests/mcp/gpu.json
+python3 scripts/mcp_lab.py validate tests/mcp/scenarios/gpu-less-lifecycle.json
+python3 scripts/mcp_lab.py validate tests/mcp/scenarios/gpu-shared-configuration.json
+printf '%s\n' '{"gpu-less-lifecycle":{}}' > gpu-inputs.json
+python3 scripts/mcp_lab.py --allow-mutations --ack-disposable \
+  run-many tests/mcp/gpu.json --case gpu-less-lifecycle \
+  --inputs gpu-inputs.json --output-dir gpu-run
+```
+
+For the shared configuration case, use an input map keyed by `gpu-shared-configuration` containing `pci`, `vendor_id`, and `product_id` strings copied from the reviewed live inventory, and select that case explicitly. An unavailable, partial or nonmatching inventory is not an empty-inventory PASS; a missing prerequisite means the selected case is not applicable. Keep the cases out of the ordinary full profile. The existing Forward fresh installed CI reuses its CPU-only fixture for GPU-free create, running-change denial, stopped empty-set and (only on observed empty inventory) no-card refusal; no new hardware runner or workflow is required.
+
+For physical execution and installed upgrade, use separately authorized hardware evidence (original operation plus actual guest exit/output and independently observed config). See [P5/P6 ledger](../../docs/development/GPU_SUPPORT_PLAN.md). Manifest or source-test PASS alone is not physical, nested, vendor, nonroot or release acceptance.

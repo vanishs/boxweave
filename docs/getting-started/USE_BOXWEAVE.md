@@ -73,6 +73,16 @@ A clone has a fresh Box identity and network policy. Root snapshots and backups 
 
 Choose CPU count (1–64), memory_mib (128–262144 MiB) and disk_gib (2–2048 GiB). Defaults for a new Box are 1 CPU, 1024 MiB and 10 GiB. Independent Volumes accept 1–2048 GiB and default to 1 GiB. These are product input bounds, not a promise that your controller or native storage can provide the maximum. CPU count is not an exclusive physical-core reservation; Project aggregate quotas and backend support still apply. Inspect host_status for scoped capacity and storage witness, and box_get or volume_list for configured dimensions and observed usage. On resize, keep omitted fields unchanged; root disks and detached Volumes can only grow. If an original fails with a growth refusal, inspect its exact receipt and the current size before choosing a genuinely larger target. No automatic shrinking or cleanup. For aggregate Project quota changes, consult the authorized native operator; do not change controller/host settings merely because an input fits the public range.
 
+### Use a shared GPU (matching GPU-capable build)
+
+Discover `host_status.gpu_inventory` and the installed `box_update` schema. CPU-only Boxes require no GPU. Choose one eligible card from the current controller's inventory; its full lowercase PCI address, four-digit vendor ID and four-digit product ID must match. GPU inventory is layer-local observation, not a workload guarantee.
+
+Create or identify the exact owned Box, stop it, then use `box_update` with `gpu_devices` containing one object with `pci`, `vendor_id` and `product_id` copied from the live card. Omit the field to preserve assignment; an explicit empty array detaches the verified managed GPU. Retain the original idempotency key, follow the Operation to its terminal state, and independently read `box_get.gpu_config_state` and `gpu_devices`. `CONFIGURED` is configuration evidence only. Start the Box and verify actual guest device access and the intended hardware workload, including guest exit and no software fallback. Guest driver/userspace and permission support vary; no host driver installation or permission widening is performed by BoxWeave.
+
+Multiple owned Boxes can explicitly share a card; there is no exclusive reservation, GPU quota or guaranteed workload isolation. No create-time assignment, hotplug or multi-card support in this candidate. Clone, Import and image-based Create are GPU-free even when their root data came from a GPU-enabled source. Stop and detach before snapshot restore or rebuild; explicitly reselect after the operation. Stop and owned Delete do not depend on continued GPU presence. Do not retry an UNKNOWN or adopt unmanaged/inherited device drift.
+
+The scoped physical evidence is Intel HD Graphics 530 (i915, VA-API) on Incus 7.7, including sharing and supported configured-GPU forward upgrade. AMD/NVIDIA, nonroot access and nested L2 execution remain unverified. See [security](../design/SECURITY.md), [GPU contract](../design/MCP_TOOL_CONTRACTS.md#shared-gpu-candidate), and the [acceptance record](../development/GPU_SUPPORT_PLAN.md). Use the matching installed release's actual contract, not these candidate instructions on an older build.
+
 ### Choose the right storage primitive
 
 | Want to… | Typical choice |
