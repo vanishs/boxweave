@@ -124,6 +124,11 @@ func (c *networkAuditConnector) Connect(ctx context.Context) (driver.Conn, error
 // It never creates directories/DBs or performs writable WAL initialization.
 // This root-audit reader grants no ability to admit or mutate state.
 func OpenNetworkAuditReadOnly(path string) (*Store, error) {
+	return openProtectedReadOnly(path)
+}
+
+// Share the protected metadata connection, never root-audit authority.
+func openProtectedReadOnly(path string) (*Store, error) {
 	parent, file, err := inspectNetworkAuditIdentity(path)
 	if err != nil {
 		return nil, err
