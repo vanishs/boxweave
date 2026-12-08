@@ -16,7 +16,7 @@ For CI bind repository, PR, exact head/base, event, run, attempt, actual job and
 
 ## Continue independent work
 
-Separate waiting dependencies from genuinely independent ready actions. Check actual resource admission: two logically independent operations may contend for the same Box. RESOURCE_BUSY/NOT_ADMITTED means no new operation was admitted; inspect the identified original before submitting the refused request. Do not switch transport or invent a new key to bypass it. Independent Git/PR/CI analysis or local source review can proceed while an original is active. Stop only at the requested boundary or when no useful authorized work remains; explain real blockers. A progress report or a passing substep is not completion of the requested scope. If the next report would say no owner action is needed, continue the available work in the same turn; use bounded original observation and the [continuation guidance](../../../../docs/development/AGENT_WORKFLOW.md#continue-without-owner-prompts) for genuine stopping conditions.
+Separate waiting dependencies from genuinely independent ready actions. Check actual resource admission: two logically independent operations may contend for the same Box. RESOURCE_BUSY/NOT_ADMITTED means no new operation was admitted; inspect the identified original before submitting the refused request. Do not switch transport or invent a new key to bypass it. Independent Git/PR/CI analysis or local source review can proceed while an original is active. Stop only at the requested boundary or when no useful authorized work remains; explain real blockers. A progress report or a passing substep is not completion of the requested scope.
 
 ## Small handoff
 
