@@ -404,3 +404,72 @@ func TestS2InFlightMCPReadRechecksCredentialBeforePrivateResponse(t *testing.T) 
 		})
 	}
 }
+
+func TestMCPVerificationObservationKeepsOriginalReceipt(t *testing.T) {
+	store, server, admin, viewer := fixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	actor, err := store.VerifyToken(ctx, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original, err := store.AdmitScoped(ctx, state.Admission{
+		Layer: testScopedProject, ActorID: actor.ID, TokenID: actor.ID,
+		Key: "mcp-verification-observation-01", RequestID: "diagnostic-original",
+		Action: "box_update", ResourceKey: "box:diagnostic",
+		BoxUUID: "fixture-uuid", Incarnation: "fixture-uuid",
+		SafeIntent: []byte(`{"box_id":"fixture-uuid","cpu":2}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker := state.Worker{Store: store}
+	worker.Execute(original.ID, func(context.Context) (string, error) {
+		return "original-native-id", nil
+	}, func(context.Context) error {
+		return state.VerificationObservation{Reason: "VERIFY_NATIVE_TERMINAL_FAILURE"}
+	})
+	client := mcp.NewClient(&mcp.Implementation{Name: "diagnostic-observation-test", Version: "1"}, nil)
+	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{
+		Endpoint:             server.URL + "/mcp",
+		HTTPClient:           &http.Client{Transport: bearerTransport{base: http.DefaultTransport, token: viewer}},
+		DisableStandaloneSSE: true, MaxRetries: -1,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	out, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name: "operation_get", Arguments: map[string]any{"operation_id": original.ID},
+	})
+	if err != nil || out == nil || out.IsError {
+		t.Fatalf("same-layer diagnostic read: %+v %v", out, err)
+	}
+	raw, err := json.Marshal(out.StructuredContent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var view operationGetResult
+	if err = json.Unmarshal(raw, &view); err != nil || view.Operation == nil || view.Diagnostic == nil {
+		t.Fatalf("missing diagnostic receipt: %s %v", raw, err)
+	}
+	if view.Operation.ID != original.ID || view.Operation.TrackingID != original.TrackingID ||
+		view.Operation.State != "UNKNOWN" || view.Operation.ErrorClass != "POSTCONDITION_UNVERIFIED" ||
+		view.Operation.NativeOperationID != "original-native-id" || view.Diagnostic.CauseDomain != "NATIVE_TERMINAL_FAILURE" {
+		t.Fatalf("wrong diagnostic or original receipt: %s", raw)
+	}
+	evidence, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name: "box_activity_get", Arguments: map[string]any{"view": "evidence", "operation_id": original.ID},
+	})
+	if err != nil || evidence == nil || evidence.IsError {
+		t.Fatalf("diagnostic evidence read: %+v %v", evidence, err)
+	}
+	raw, err = json.Marshal(evidence.StructuredContent)
+	if err != nil || !strings.Contains(string(raw), `"safe_detail":"VERIFY_NATIVE_TERMINAL_FAILURE"`) {
+		t.Fatalf("original event reason not exposed: %s %v", raw, err)
+	}
+	unchanged, err := store.Get(ctx, original.ID)
+	if err != nil || unchanged.State != "UNKNOWN" || unchanged.ErrorClass != "POSTCONDITION_UNVERIFIED" {
+		t.Fatalf("diagnostic reads modified original: %+v %v", unchanged, err)
+	}
+}
