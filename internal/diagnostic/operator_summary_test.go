@@ -2,6 +2,7 @@ package diagnostic
 
 import (
 	"github.com/vanishs/boxweave/internal/install"
+	"github.com/vanishs/boxweave/internal/state"
 	"strings"
 	"testing"
 	"time"
@@ -86,5 +87,31 @@ func TestPR211ControllerProtectionSummaryNavigation(t *testing.T) {
 				t.Fatal("summary must not prescribe an unreviewed mutation", got)
 			}
 		})
+	}
+}
+
+func TestPR255OAuthSummarySeparatesConfigurationFromConnection(t *testing.T) {
+	for _, tc := range []struct {
+		auth state.DiagnosticOAuth
+		want string
+	}{
+		{state.DiagnosticOAuth{}, "OAuth is not configured"},
+		{state.DiagnosticOAuth{OriginConfigured: true}, "approval password is missing"},
+		{state.DiagnosticOAuth{PasswordConfigured: true}, "origin is missing"},
+		{state.DiagnosticOAuth{OriginConfigured: true, PasswordConfigured: true, Enabled: true}, "not an authenticated connection test"},
+	} {
+		r := NewReport("user-1001")
+		r.ClassifyLedger(state.DiagnosticLedger{OAuth: tc.auth})
+		got := strings.Join(Summarize(r, 0).Next, "\n")
+		if !strings.Contains(got, tc.want) {
+			t.Fatal(got)
+		}
+		if r.OAuth.Reason != "CONFIG_ONLY_AUTHENTICATED_FLOW_NOT_CHECKED" {
+			t.Fatal(r.OAuth)
+		}
+	}
+	r := NewReport("user-1001")
+	if strings.Contains(strings.Join(Summarize(r, 0).Next, "\n"), "OAuth is not configured") {
+		t.Fatal("unobserved configuration must not be described as absent")
 	}
 }

@@ -165,8 +165,11 @@ The anonymous MCP response should be 401, and OAuth metadata should identify the
 | Remote DNS, TLS, 502/503 or timeout | Actual hostname, connector/proxy health, target host namespace and local listener |
 | MCP 404/405 or discovery fails | Full /mcp URL, supported method/transport, whole-origin routing |
 | OAuth metadata/redirect/approval fails | Exact issuer origin, HTTPS certificate, Host/Origin, client callback and supported OAuth flow |
+| Local Doctor or install reports ready but public OAuth metadata returns 403 | Inspect local oauth-status: origin and approval password are independent prerequisites. Check the exact intended public Host and Origin; a configured origin alone does not enable OAuth. Retain existing protection and credentials. |
 | Authorization denied | Credential expiry/revocation, correct controller, actual client policy; reauthorize only if appropriate |
 | After upgrade, stale tools | [Client refresh](../process/VERSIONING.md#mcp-client-refresh-after-upgrade) and actual discovery |
+
+Doctor's OAuth observation is configuration-only. Even when both prerequisites are present, verify the actual endpoint and the intended client's authenticated read separately. A rejected client dispatch without an ingress/Operation receipt is not evidence of failed BoxWeave authentication.
 
 ## End or change access
 

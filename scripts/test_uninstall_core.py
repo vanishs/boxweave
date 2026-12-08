@@ -1186,6 +1186,18 @@ class FakeHost(unittest.TestCase):
         self.assertFalse(u.SCOPED_FENCE.exists())
         self.assertFalse(u.PURGE_FENCE.exists())
 
+    def test_pr255_purge_snapshot_binds_exact_remaining_paths(self):
+        project = "user-1001"
+        paths = [str(u.RETIRED / name) for name in ("a", "b")]
+        receipt = {"review_sha256": "a" * 64, "plan": {"files": {path: {"size": 1} for path in paths}, "directories": {}}}
+        with mock.patch.object(u.os.path, "lexists", side_effect=lambda path: str(path) == paths[0]):
+            first, evidence = u.purge_review_view(project, receipt)
+        with mock.patch.object(u.os.path, "lexists", side_effect=lambda path: str(path) == paths[1]):
+            second, changed = u.purge_review_view(project, receipt)
+        self.assertEqual(first, second)
+        self.assertNotEqual(u.lifecycle_review_view(project, "purge", first, evidence)["snapshot_sha256"],
+                            u.lifecycle_review_view(project, "purge", second, changed)["snapshot_sha256"])
+
     def test_pr255_snapshot_flag_rejects_other_actions(self):
         for argv in (["--apply", "--scoped"], ["--maintenance-plan", "--retention", "retain"],
                      ["--cancel-drain", "--scoped"], ["--purge-plan", "--project", "user-1001", "--expect-snapshot-sha256", "bad"]):
