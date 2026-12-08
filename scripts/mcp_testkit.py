@@ -39,6 +39,14 @@ class MCPTransportError(MCPError):
     pass
 
 
+class MCPHTTPError(MCPTransportError):
+    """Observed HTTP refusal; the private response body is never retained."""
+
+    def __init__(self, status: int):
+        self.status = status
+        super().__init__(f"MCP HTTP {status} (body redacted)")
+
+
 class MCPProtocolError(MCPError):
     pass
 
@@ -65,6 +73,12 @@ def _admission_diagnostic(result: Mapping[str, Any]) -> dict[str, Any]:
     except ValueError:
         return {}
     action = body.get("next_action")
+    if (body.get("code") in ("RESOURCE_NOT_FOUND_OR_NOT_OWNED", "BOX_NOT_FOUND_OR_NOT_OWNED")
+            and body.get("category") == "AUTHORIZATION_OR_ABSENCE"
+            and body.get("admission") == "UNVERIFIED"
+            and isinstance(action, dict) and action.get("kind") == "CHECK_AUTHORIZED_SCOPE"):
+        return {"code": body["code"], "category": "AUTHORIZATION_OR_ABSENCE",
+                "admission": "UNVERIFIED", "next_action": {"kind": "CHECK_AUTHORIZED_SCOPE"}}
     if (body.get("code"), body.get("category"), body.get("admission")) in (
         ("IDEMPOTENCY_CONFLICT", "CALLER_INPUT", "NOT_ADMITTED"),
         ("FILE_TEXT_INVALID", "CALLER_INPUT", "NOT_ADMITTED"),
@@ -260,7 +274,7 @@ class LoopbackMCP:
             if res.status not in (200, 202, 204):
                 # Deliberately omit private body, token and credentials from
                 # failure messages and report output.
-                raise MCPTransportError(f"MCP HTTP {res.status} (body redacted)")
+                raise MCPHTTPError(res.status)
             return res.status, content_type, data
         except (TimeoutError, OSError, http.client.HTTPException) as exc:
             raise MCPTransportError("local MCP transport failed (details redacted)") from exc

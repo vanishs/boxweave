@@ -34,3 +34,15 @@ Acceptance: an authorized client can understand a representative admitted-but-un
 ## P0 implementation sequence (2026-12-08)
 
 Reconciled base: `ba6861c0377e626b64ba51221f2a0003a247fb8f` (#249 and #257 merged; #256 planning-only at review). The [P0 investigation](https://github.com/vanishs/boxweave/pull/255#issuecomment-7520148186) supplies historical installed controls. Preserve the original compatibility error class; record a fixed verification observation in the existing UNKNOWN event atomically. Use existing diagnostic cause_domain and activity evidence rather than changing schema v8 or generated MCP schema. Initial coverage: native terminal observation, exact ID, power/update verification, lifecycle pin, forward readback and Delete terminal; the existing typed Create/Exec/Delete reasons remain intact. Add focused state and control regression cases. Next: complete source checks and client handoff classification, then exact installed verification in an independent fixture; do not mark P0 accepted on source evidence alone.
+
+### P0 client/local diagnostic changes
+
+Classify the existing Python loopback client's missing configuration,
+HTTP response (including 401 and 403 separately), transport, protocol,
+non-enumerating scope refusal, evidence mismatch and local publication
+outcomes. The local Go export reports a fixed diagnostic phase while
+preserving its existing checks and local-only authority. Keep the
+receipt's exit status separate from verified file delivery. Synthetic
+client and local-state regression cases cover refusal redaction and
+existing destination preservation. No credential lifecycle, alternative
+authority, or platform policy change is part of this work.

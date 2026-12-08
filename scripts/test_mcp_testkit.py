@@ -284,6 +284,21 @@ class LoopbackSuite(unittest.TestCase):
         mismatched["_meta"] = {"io.boxweave.error": {}}
         self.assertEqual(_admission_diagnostic(mismatched), {})
 
+    def test_scope_refusal_remains_non_enumerating(self):
+        for code in ("RESOURCE_NOT_FOUND_OR_NOT_OWNED", "BOX_NOT_FOUND_OR_NOT_OWNED"):
+            body = {"code": code, "category": "AUTHORIZATION_OR_ABSENCE",
+                    "admission": "UNVERIFIED", "message": "private-test-canary",
+                    "next_action": {"kind": "CHECK_AUTHORIZED_SCOPE",
+                                    "operation_id": "private-test-canary"}}
+            wire = {"content": [{"type": "text", "text": json.dumps(body)}],
+                    "_meta": {"io.boxweave.error": body}}
+            self.assertEqual(_admission_diagnostic(wire),
+                             {"code": code, "category": "AUTHORIZATION_OR_ABSENCE",
+                              "admission": "UNVERIFIED",
+                              "next_action": {"kind": "CHECK_AUTHORIZED_SCOPE"}})
+            wire["_meta"] = {"io.boxweave.error": {}}
+            self.assertEqual(_admission_diagnostic(wire), {})
+
     def test_token_receipt_id_excludes_expiry_and_secret(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "receipt"
