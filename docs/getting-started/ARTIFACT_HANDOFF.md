@@ -43,3 +43,31 @@ not confirmed. Independently verify any existing file; retry into a fresh
 private directory rather than overwrite or assume a partial file is
 usable. The operator may remove their own reviewed partial files. The
 utility does not delete remote Artifacts or change their retention.
+
+## Native local export candidate
+
+The installed binary's local-only artifact-export-local command provides
+an alternative for an independently authorized local operator using the
+existing nonroot BoxWeave service identity. It requires the exact
+installed binary and current manifest, the reviewed Project/Artifact ID,
+size and SHA-256, explicit local approval, and the existing fixed private
+delivery directory /var/lib/boxweave-delivery owned by that identity
+(mode 0700). The local administrator provisions this directory separately;
+the command does not create it, change ownership or install anything.
+It refuses mount aliases at the destination, root, and arbitrary
+destination/ledger overrides. This directory is outside controller state
+and is not automatically cleaned by Artifact deletion or retirement.
+
+The data path is a read-only existing-ledger observation plus exact
+private sealed inode read and an exclusive, independently verified local
+publication. No public MCP tool or new remote permissions are added.
+The success receipt is VERIFIED_COPY with method native_local; it is
+not a durable controller Operation. A concurrent deletion observed
+before the final check is refused; a deletion after that observation
+cannot retroactively revoke already copied bytes. A crash or
+unconfirmed publication needs local inspection, not automatic replay.
+The Python client remains the route for an independently authorized
+recipient with a different UID or machine.
+
+Native installed acceptance and comparative measurements are tracked in
+[the rolling plan](../development/HOST_ARTIFACT_HANDOFF_PLAN.md).

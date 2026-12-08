@@ -493,3 +493,34 @@ the product boundary or implementing the command. P6 design complete;
 implementation remains gated on that decision. No source/runtime
 changes, privilege changes, live data access or new runtime proof in
 this phase.
+
+### P7 — implementation checkpoint (2026-12-08)
+
+The owner's instruction to start and complete P7 following the explicit
+P6 scope-review request authorizes the narrowly described local CLI
+addition only. Retain both tracks. Refine the local candidate further:
+one existing, independently administrator-provisioned private delivery
+directory at /var/lib/boxweave-delivery, not an arbitrary path or
+service-managed inbox. Refuse root, require the matching installed
+nonroot UID and manifest, use normal local command gates and a fixed
+120-second copy context. No installer provisioning, privilege helper,
+new RPC, listener, credential or state schema. A copy in this directory
+is operator-owned data outside the managed retirement inventory.
+
+Source implementation in internal/state/artifact_local_export.go reuses
+the protected metadata connection through a narrow private composition,
+leaves the audit guard unchanged, reads coherent short metadata
+transactions and a pinned sealed regular inode, refuses pending deletes,
+checks exact SHA-256 and independent local readback, and uses Linux
+renameat2 NOREPLACE on a pinned directory. Fail closed on unsupported
+openat2/renameat2 or unsafe destination. The command only selects the
+fixed installed identity. The Python client is unchanged.
+
+Focused tests cover synthetic ordinary/empty files, exact review
+mismatches, absent ledger, tampering, pending delete, cancellation,
+unsafe/symlink destinations, competing target and renamed directory.
+Manifest and parser negatives are also supplied. They require real
+execution before claiming PASS. Remaining explicit fault proof includes
+postpublication failure, ENOSPC, replaced source/stage and actual
+installed fences/UID checks. No claim of completed P7 acceptance or
+new installed evidence until checks run.

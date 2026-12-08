@@ -20,6 +20,7 @@ const (
 var cliCommands = map[string]cliCommand{
 	"serve":                                {"service", ledgerFlags + " listen scoped-peer-fresh"},
 	"status":                               {"operator", ledgerFlags},
+	"artifact-export-local":                {"operator", "project artifact-id size sha256 output-dir approve-export"},
 	"doctor":                               {"operator", ledgerFlags + " service-user maintenance summary"},
 	"recover":                              {"operator", ledgerFlags + " service-user approve-local action stream recovery-key operation reviewer challenge confirm-uuid reason acknowledge-uncertain-native"},
 	"token-create":                         {"operator", ledgerFlags + " ttl"},
