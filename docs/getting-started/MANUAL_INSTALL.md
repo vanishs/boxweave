@@ -215,6 +215,8 @@ sudo sh uninstall.sh --scoped --full
 
 Interactive retirement reviews default to a compact summary; use the same read-only plan with `--details` for the full exact JSON, or `--summary` for compact redirected output. Redirected output retains full JSON by default. Review the exact plan and enter the displayed confirmation only if you intend to retire this controller. The controller and its scoped Root lifecycle service stop, original evidence is archived privately, the original native Project/Profile is restored, the owned quarantine ACL and exact guard are removed, and the owned controller files are retired. Incus, its bridge and unrelated native resources are retained. Never delete the original journal or bypass the guard manually.
 
+On candidates containing #255, full and resume plans (including offline variants) expose an additive `snapshot_sha256` and `snapshot_action` binding the exact current local review, host and Project. A machine can compare a previously observed digest with the same read-only plan using `--expect-snapshot-sha256` and explicit `--project`; a mismatch refuses and prints the current review. The matching terminal action accepts the same optional freshness check before asking for independent local approval. It is not approval, an access token or a substitute for the terminal. The original immutable review digest and durable receipt are unchanged. Resume requires the current snapshot, not the original plan's digest. Missing terminal is reported as OPERATOR_TERMINAL_REQUIRED, not a failed native retirement. Historical wrappers may not advertise these fields/flag.
+
 If interrupted, inspect the exact original audit and use `--scoped --resume-plan` then `--scoped --resume` instead of starting a new retirement. An unverifiable phase refuses and preserves the original evidence. No old scoped preimage reconstruction or migration is provided. Installed acceptance passed in [PR #182](https://github.com/vanishs/boxweave/pull/182).
 
 ### Completely erase retired controller data before a fresh install
@@ -225,6 +227,8 @@ A successful full retirement removes active controller state and owned Boxes, bu
 sudo sh uninstall.sh --purge-plan
 sudo sh uninstall.sh --purge
 ```
+
+On the same #255 candidates, the separate purge snapshot binds the exact original receipt and remaining path set, including whether a durable purge fence exists. A prior retirement/resume snapshot cannot approve or match purge, and a changed purge prefix requires a fresh review. The optional snapshot check does not replace the distinct terminal erasure confirmation.
 
 The erasure plan (full inventory with `--details`) lists only recognized, reviewed completed retirement archives, closed native preparation journals and the completed audit. It refuses active or unverified native/controller artifacts, nonempty owned Project inventory, unknown archive entries, symlinks and incomplete retirements. If interrupted, repeat the read-only purge plan and approve the same original purge; installation is blocked while the durable purge receipt survives. Do not treat a purge as a way to release outstanding operations or to bypass an installation safety check. It is ordinary file removal, not a guarantee of forensic erasure of disks, snapshots or independent backups.
 

@@ -2286,7 +2286,8 @@ def scoped_continue(record):
 def review_summary(review):
     # Presentation only. Full review, digest and approval checks are unchanged.
     keys = ("ready", "mode", "status", "phase", "project", "scope",
-            "review_sha256", "host_machine_id_sha256", "retention", "irreversible",
+            "review_sha256", "host_machine_id_sha256", "snapshot_sha256", "snapshot_action",
+            "retention", "irreversible",
             "actions", "retained", "blockers", "blocker", "archive",
             "remaining", "remaining_files", "remaining_directories", "erasure_kind")
     summary = {key: review[key] for key in keys if key in review}
@@ -2314,6 +2315,40 @@ def emit_review(args, review):
     print(json.dumps(review_summary(review) if compact else review, indent=2, sort_keys=True), flush=True)
 
 
+def lifecycle_review_view(project, action, snapshot, evidence=None):
+    """Bind the complete current review, not just the original approval hash.
+
+    A snapshot digest is an observation/freshness check, never authorization.
+    Do not persist this wrapper in an existing durable receipt.
+    """
+    host = machine_sha()
+    digest = sha(b"boxweave-local-lifecycle-snapshot-v1\n" + canonical({
+        "host": host, "project": project, "action": action, "snapshot": snapshot,
+        "evidence": evidence}))
+    return {**snapshot, "host_machine_id_sha256": host,
+            "snapshot_action": action, "snapshot_sha256": digest}
+
+
+def emit_lifecycle_review(args, project, action, snapshot, evidence=None):
+    view = lifecycle_review_view(project, action, snapshot, evidence)
+    emit_review(args, view)
+    expected = getattr(args, "expect_snapshot_sha256", None)
+    if expected is not None and expected != view["snapshot_sha256"]:
+        raise UninstallError("LIFECYCLE_REVIEW_CHANGED: inspect the current read-only plan; no approval or effects")
+    return view
+
+
+def lifecycle_terminal_approval(prompt, message):
+    try:
+        with open("/dev/tty", "r") as inp, open("/dev/tty", "w") as out:
+            out.write("Type " + prompt + " " + message + ": ")
+            out.flush()
+            if inp.readline().strip() != prompt:
+                raise UninstallError("OPERATOR_APPROVAL_REQUIRED: exact lifecycle review not approved")
+    except OSError as exc:
+        raise UninstallError("OPERATOR_TERMINAL_REQUIRED: review on a trusted local terminal; no approval or effects") from exc
+
+
 def scoped_main(args, offline=False):
     if os.geteuid() != 0 or sys.platform != "linux":
         raise UninstallError("scoped retirement requires local Linux root")
@@ -2335,7 +2370,7 @@ def scoped_main(args, offline=False):
             if args.retirement_archive or os.path.lexists(SCOPED_FENCE):
                 raise UninstallError("unrecognized drain handoff evidence")
             snapshot = scoped_drain_resume_preview(project, offline=offline)
-            emit_review(args, snapshot)
+            emit_lifecycle_review(args, project, "offline-resume" if offline else "resume", snapshot)
             if args.resume_plan:
                 return 0 if snapshot["ready"] else 2
             result = scoped_drain_approve(project, snapshot, resume=True, offline=offline)
@@ -2353,7 +2388,7 @@ def scoped_main(args, offline=False):
                 b == "DRAIN_UNSETTLED_ORIGINALS" or b.startswith("ORIGINAL_UNKNOWN:")
                 for b in snapshot["blockers"])
             if not exceptional:
-                emit_review(args, snapshot)
+                emit_lifecycle_review(args, project, "offline-full" if offline else "full", snapshot)
                 if args.plan:
                     return 0 if snapshot["ready"] else 2
                 result = scoped_drain_approve(project, snapshot, offline=offline)
@@ -2361,7 +2396,7 @@ def scoped_main(args, offline=False):
                 return 0
     if args.resume_plan or args.resume:
         snapshot = scoped_resume_plan(project, args.retirement_archive, offline=offline)
-        emit_review(args, snapshot)
+        emit_lifecycle_review(args, project, "offline-resume" if offline else "resume", snapshot)
         if args.resume_plan:
             return 0
         prompt = ("RESUME SCOPED OFFLINE " if snapshot.get("offline_entry") is True else "RESUME SCOPED ") + project
@@ -2369,17 +2404,13 @@ def scoped_main(args, offline=False):
         if not (args.plan or args.full) or args.retirement_archive:
             raise UninstallError("use --scoped --plan or --scoped --full")
         snapshot = scoped_plan(project, offline=offline, **({"exceptional": True} if exceptional else {}))
-        emit_review(args, snapshot)
+        emit_lifecycle_review(args, project, "offline-full" if offline else "full", snapshot)
         if args.plan:
             return 0 if snapshot["ready"] else 2
         if not snapshot["ready"]:
             raise UninstallError("scoped retirement blocked; complete original MCP operations first")
         prompt = ("REMOVE SCOPED OFFLINE " if offline else "REMOVE SCOPED ") + project
-    with open("/dev/tty", "r") as inp, open("/dev/tty", "w") as out:
-        out.write("Type " + prompt + " to approve the exact scoped retirement: ")
-        out.flush()
-        if inp.readline().strip() != prompt:
-            raise UninstallError("OPERATOR_APPROVAL_REQUIRED: scoped retirement not approved")
+    lifecycle_terminal_approval(prompt, "to approve the exact scoped retirement")
     with scoped_lock(SCOPED_LOCK):
         if args.resume:
             if scoped_resume_plan(project, args.retirement_archive, offline=offline) != snapshot:
@@ -2843,6 +2874,24 @@ def purge_execute(receipt):
     scoped_sync_dir(PURGE_FENCE.parent)
 
 
+def purge_review_view(project, receipt):
+    plan = receipt["plan"]
+    remaining_files = sorted(path for path in plan["files"] if os.path.lexists(path))
+    remaining_dirs = sorted(path for path in plan["directories"] if os.path.lexists(path))
+    view = {"ready": True, "project": project, "review_sha256": receipt["review_sha256"],
+            "files": sorted(plan["files"]), "directories": sorted(plan["directories"]),
+            "reviewed_bytes": sum(proof["size"] for proof in plan["files"].values()),
+            "retained": ["Incus, dedicated OS identity, original native Project/bridge, image cache, external tunnel"],
+            "irreversible": True, "retention": "erase",
+            "remaining_files": len(remaining_files), "remaining_directories": len(remaining_dirs),
+            "erasure_kind": "EXACT_FILE_UNLINK_NOT_STORAGE_SANITIZATION"}
+    # Include exact remaining paths, not just counts, without emitting private
+    # fingerprints. Old receipt formats retain their existing validation.
+    evidence = {"receipt": receipt, "remaining_files": remaining_files,
+                "remaining_directories": remaining_dirs, "fenced": os.path.lexists(PURGE_FENCE)}
+    return view, evidence
+
+
 def purge_main(args):
     if os.geteuid() != 0 or sys.platform != "linux":
         raise UninstallError("purge requires original local Linux root")
@@ -2853,25 +2902,15 @@ def purge_main(args):
             args.native_prepare_sha256, args.confirm_host_sha256, args.confirm_review_sha256)):
         raise UninstallError("purge is a separate completed-retirement action")
     receipt = purge_review(project)
-    plan = receipt["plan"]
-    emit_review(args, {"ready": True, "project": project, "review_sha256": receipt["review_sha256"],
-                      "files": sorted(plan["files"]), "directories": sorted(plan["directories"]),
-                      "reviewed_bytes": sum(proof["size"] for proof in plan["files"].values()),
-                      "retained": ["Incus, dedicated OS identity, original native Project/bridge, image cache, external tunnel"],
-                      "irreversible": True, "retention": "erase",
-                      "remaining_files": sum(os.path.lexists(x) for x in plan["files"]),
-                      "remaining_directories": sum(os.path.lexists(x) for x in plan["directories"]),
-                      "erasure_kind": "EXACT_FILE_UNLINK_NOT_STORAGE_SANITIZATION"})
+    view, evidence = purge_review_view(project, receipt)
+    emit_lifecycle_review(args, project, "purge", view, evidence)
     if args.purge_plan:
         return 0
     prompt = "PURGE " + project
-    with open("/dev/tty", "r") as inp, open("/dev/tty", "w") as out:
-        out.write("Type " + prompt + " to permanently erase the reviewed retirement data: ")
-        out.flush()
-        if inp.readline().strip() != prompt:
-            raise UninstallError("OPERATOR_APPROVAL_REQUIRED: purge not approved")
+    lifecycle_terminal_approval(prompt, "to permanently erase the reviewed retirement data")
     with scoped_lock(SCOPED_LOCK), scoped_lock(MAINTENANCE_LOCK):
-        if purge_review(project) != receipt:
+        fresh = purge_review(project)
+        if fresh != receipt or purge_review_view(project, fresh) != (view, evidence):
             raise UninstallError("purge review changed after approval")
         if not os.path.lexists(PURGE_FENCE):
             scoped_write_json(PURGE_FENCE, receipt)
@@ -3973,11 +4012,7 @@ def scoped_drain_approve(project, snapshot, resume=False, offline=False):
     if offline or snapshot.get("offline_entry") is True:
         prompt += "OFFLINE "
     prompt += project
-    with open("/dev/tty", "r") as inp, open("/dev/tty", "w") as out:
-        out.write("Type " + prompt + " to approve the exact scoped retirement: ")
-        out.flush()
-        if inp.readline().strip() != prompt:
-            raise UninstallError("OPERATOR_APPROVAL_REQUIRED")
+    lifecycle_terminal_approval(prompt, "to approve the exact scoped retirement")
     with scoped_lock(SCOPED_LOCK):
         with scoped_lock(MAINTENANCE_LOCK):
             fresh = (scoped_drain_resume_preview(project, offline=offline) if resume else
@@ -4562,7 +4597,14 @@ def main(argv=None):
     parser.add_argument("--observer-binary", help="root-local alternate maintenance observer")
     parser.add_argument("--observer-sha256", help="exact SHA256 of alternate observer")
     parser.add_argument("--confirm-preview-sha256", help="maintenance recheck only; never an apply digest")
+    parser.add_argument("--expect-snapshot-sha256", help="exact current local lifecycle review snapshot; never approval")
     args = parser.parse_args(argv)
+    if args.expect_snapshot_sha256 is not None:
+        if (not VALID_SHA.fullmatch(args.expect_snapshot_sha256) or not args.project or not (
+                (args.scoped and (args.plan or args.full or args.resume_plan or args.resume)) or
+                args.offline_plan or args.offline_full or args.offline_resume_plan or args.offline_resume or
+                args.purge_plan or args.purge)):
+            parser.error("snapshot check requires a valid SHA256, explicit Project and exact supported retirement/purge action")
     def check_forward():
         if os.path.lexists(FORWARD_UPGRADE_FENCE):
             raise UninstallError("FORWARD_UPGRADE_IN_PROGRESS: review the original upgrade receipt")
