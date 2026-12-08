@@ -119,7 +119,7 @@ func TestPR255GuidedSummaryPreservesExactApproval(t *testing.T) {
 	if err := writeGuidedReviewSummary(&out, p); err != nil || !strings.Contains(out.String(), "No supported apply") {
 		t.Fatal(out.String(), err)
 	}
-	for _, v := range []string{"", "yes\n", "RECOVER "+strings.Repeat("f", 64)+"\n", "RECOVER "+sha} {
+	for _, v := range []string{"", "yes\n", "RECOVER " + strings.Repeat("f", 64) + "\n", "RECOVER " + sha} {
 		if readGuidedApproval(strings.NewReader(v), sha) == nil {
 			t.Fatal("ambiguous or incomplete approval accepted")
 		}
