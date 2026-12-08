@@ -2,6 +2,7 @@
 
 Read [quality gates](../../../../docs/process/QUALITY_GATES.md) and [acceptance](../../../../docs/verification/ACCEPTANCE.md) for applicable requirements.
 
+- Match the command to its actual guest shell: `sh -lc` is not Bash. Use explicit paths rather than Bash-only brace expansion under `sh`, or select a verified available interpreter when its features are needed. A failure before test invocation is a setup failure, not a test result; correct that command and read the new original exit/output.
 - Choose the smallest informative check, then applicable integration checks. A passing command with zero tests is not a passing regression. Existing nonempty runner: `python3 dev/harness/check_runner.py 'test_bwdev*.py'`. For Go filters confirm the intended tests actually ran.
 - Bind each result to source/environment and actual exit. Dirty-source success is useful development evidence, not a clean candidate result. Inspect committed, staged and unstaged changes separately; a worktree revert can conceal a staged edit. Verify exact tree, blob bytes and executable mode on delivery.
 - Reuse evidence only at its proven scope and under current policy. Source, hosted, installed-native, physical/external and release proofs are distinct; pending, skipped, missing, stale or failed required results are not PASS.
