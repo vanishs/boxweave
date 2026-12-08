@@ -175,6 +175,11 @@ func readDiagnosticLedgerTx(ctx context.Context, tx *sql.Tx, project, mode, brid
 	if e = readActivityIssuesAt(ctx, tx, q, &out.Activity, cursor, nil); e != nil {
 		return out, e
 	}
+	// Blocker-only MCP queries intentionally skip history. Doctor still
+	// needs its separately bounded historical sample in the same snapshot.
+	if e = readActivityHistory(ctx, tx, q, cursor.MaxRowID, &out.Activity); e != nil {
+		return out, e
+	}
 	if e = tx.QueryRowContext(ctx, `SELECT count(*),coalesce(sum(o.state='FAILED'),0),
  coalesce(sum(o.state='UNKNOWN' AND o.action NOT IN ('box_peer_set','port_forward_create','port_forward_delete') AND NOT EXISTS(SELECT 1 FROM operation_resource_claims c WHERE c.operation_id=o.id AND c.layer=o.layer AND c.resource_key='delete-project:'||o.layer) AND EXISTS(SELECT 1 FROM recovery_audit a WHERE a.operation_id=o.id AND a.decision='RELEASED')),0),
  coalesce(sum(o.state='SUCCEEDED' AND EXISTS(SELECT 1 FROM recovery_audit a WHERE a.operation_id=o.id AND a.decision='RECOVERY_SETTLED')),0)
