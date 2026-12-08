@@ -17,6 +17,7 @@ from mcp_testkit import LoopbackMCP, MCPError
 
 MAX_FILE = 128 << 20
 MAX_PAGE = 128 << 10
+MAX_PAGES = 4096
 
 
 class HandoffError(RuntimeError):
@@ -107,11 +108,14 @@ def handoff(client, *, project: str, artifact_id: str, size: int, digest: str,
         raise HandoffError("invalid reviewed Project, Artifact ID, size or SHA-256")
     check_project(client, project)
     page_limit = inspect_artifact(client, artifact_id, size, digest)
+    if (size + page_limit - 1) // page_limit > MAX_PAGES:
+        raise HandoffError("reviewed file exceeds bounded read-page budget")
     directory = Path(directory)
     fd = open_private_directory(directory)
     name = artifact_id + ".bin"
     stage = "." + artifact_id + "." + secrets.token_hex(16) + ".partial"
     created = False
+    stage_identity = None
     published = False
     try:
         try:
@@ -124,6 +128,7 @@ def handoff(client, *, project: str, artifact_id: str, size: int, digest: str,
                       0o600, dir_fd=fd)
         created = True
         with os.fdopen(raw, "w+b") as output:
+            stage_identity = os.fstat(output.fileno())
             os.fchmod(output.fileno(), 0o600)
             offset = 0
             whole = hashlib.sha256()
@@ -169,8 +174,16 @@ def handoff(client, *, project: str, artifact_id: str, size: int, digest: str,
         raise
     finally:
         try:
-            if created:
-                os.unlink(stage, dir_fd=fd)
+            if created and stage_identity is not None:
+                try:
+                    current = os.stat(stage, dir_fd=fd, follow_symlinks=False)
+                except FileNotFoundError:
+                    pass
+                else:
+                    if os.path.samestat(stage_identity, current):
+                        os.unlink(stage, dir_fd=fd)
+                    else:
+                        raise HandoffError("local stage identity changed; replacement left untouched")
         finally:
             os.close(fd)
 

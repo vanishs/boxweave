@@ -2,14 +2,17 @@
 """Local publication and protocol-contract regressions for Artifact handoff."""
 import base64
 import hashlib
+import json
 import os
 from pathlib import Path
 import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 import unittest
 
 from artifact_handoff import HandoffError, handoff
-from mcp_testkit import MCPToolError
+from mcp_testkit import LoopbackMCP, MCPToolError
 
 ID = "a" * 32
 PROJECT = "user-1001"
@@ -134,6 +137,27 @@ class HandoffTests(unittest.TestCase):
             self.run_copy(Client(self.data), directory=alias)
         self.assertEqual(list(real.iterdir()), [])
 
+    def test_page_budget_and_stage_identity(self):
+        with self.assertRaises(HandoffError):
+            self.run_copy(Client(b"a" * 4097, page=1))
+        self.assertEqual(list(self.directory.iterdir()), [])
+        client = Client(self.data)
+        call = client.call
+
+        def replaced(name, args):
+            result = call(name, args)
+            if args["mode"] == "detail" and client.details == 2:
+                stage = next(self.directory.glob("*.partial"))
+                stage.rename(self.directory / "original-stage")
+                stage.write_bytes(b"replacement")
+            return result
+
+        client.call = replaced
+        with self.assertRaises(HandoffError):
+            self.run_copy(client)
+        self.assertFalse((self.directory / (ID + ".bin")).exists())
+        self.assertEqual(next(self.directory.glob("*.partial")).read_bytes(), b"replacement")
+
     def test_concurrent_destination_creation(self):
         client = Client(self.data)
         call = client.call
@@ -149,6 +173,68 @@ class HandoffTests(unittest.TestCase):
             self.run_copy(client)
         self.assertEqual((self.directory / (ID + ".bin")).read_bytes(), b"other")
         self.assertEqual(len(list(self.directory.iterdir())), 1)
+
+
+class WireHandoffTests(unittest.TestCase):
+    def test_authenticated_loopback_read_only_roundtrip(self):
+        payload = b"synthetic-artifact" * 8193
+        source = Client(payload, page=128 << 10)
+        calls = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_POST(self):
+                request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if self.headers.get("Authorization") != "Bearer synthetic-test-token":
+                    self.send_error(401)
+                    return
+                method = request["method"]
+                if method == "notifications/initialized":
+                    self.send_response(202)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                if method == "initialize":
+                    result = {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}},
+                              "serverInfo": {"name": "fixture", "version": "test"}}
+                elif method == "tools/list":
+                    result = {"tools": [{"name": name, "annotations": {"readOnlyHint": True}}
+                                        for name in ("host_status", "artifact_read")]}
+                elif method == "tools/call":
+                    name = request["params"]["name"]
+                    calls.append(name)
+                    if name == "host_status":
+                        body = source.host_status()
+                    else:
+                        body = source.call(name, request["params"]["arguments"]).structured
+                    result = {"structuredContent": body, "content": []}
+                else:
+                    self.send_error(400)
+                    return
+                data = json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": result}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                endpoint = f"http://127.0.0.1:{server.server_port}/mcp"
+                with tempfile.TemporaryDirectory() as folder:
+                    with LoopbackMCP(endpoint, token="synthetic-test-token") as client:
+                        receipt = handoff(client, project=PROJECT, artifact_id=ID,
+                                          size=len(payload), digest=source.digest, directory=Path(folder))
+                    self.assertEqual(Path(receipt["path"]).read_bytes(), payload)
+                self.assertEqual(set(calls), {"host_status", "artifact_read"})
+                self.assertGreater(len(calls), 5)
+            finally:
+                server.shutdown()
+                thread.join()
 
 
 if __name__ == "__main__":

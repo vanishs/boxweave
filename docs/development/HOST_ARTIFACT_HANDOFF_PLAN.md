@@ -95,3 +95,34 @@ independence and revoked/foreign refusals). P4 document usage, verify
 compatibility and actual CI. Source-only checks are not installed evidence.
 
 See [operator handoff guide](../getting-started/ARTIFACT_HANDOFF.md).
+
+## P2 implementation and P3/P4 evidence
+
+P2 implementation is in scripts/artifact_handoff.py and
+scripts/test_artifact_handoff.py. The first focused exact-source check used
+ab20f231da68fd5c12783c55f3487b5a4cd2da12 in the independent retained PR247
+first-use lab (Python 3.12.3). Original 6178c2026ac0a73baf150d1a3a0d7be8
+ran all seven new tests successfully but the existing client regression
+had one missing transferred dependency (mcp_lab.py). After adding the
+missing existing client modules, original
+a3bf5ad513a33716d935b777ce168d66 exited zero: 27/27 tests passed (seven
+new, twenty existing). Subsequent review adds bounded page count, exact
+temporary inode cleanup, a wire-level synthetic loopback test and guide
+navigation; rebind focused test evidence to the updated source.
+
+Installed P3: read-only inventory original ca44c4afe25288b037ff387262d7b306
+confirmed Python and active controller/native services in that isolated
+lab. The attempted actual installed end-to-end dispatch was rejected by a
+client platform safety check before an Operation ID was returned; exact
+trigger and server ingress are unknown. No installed copy, credential
+issuance/revocation, source deletion or remote cleanup success is claimed.
+Do not retry that rejected dispatch through an alternate path. Existing
+source-only and synthetic HTTP evidence cannot establish installed
+acceptance. A separately authorized operator may exercise the documented
+ordinary user workflow in a disposable lab. Preserve unrelated and
+retained resources.
+
+P4: no controller, schema, catalog, installer or service changes; source
+checkout dependency and lack of automatic installation are deliberate.
+No release or merge approval implied. Required exact-head hosted quality
+and actual installed P3 remain open.
