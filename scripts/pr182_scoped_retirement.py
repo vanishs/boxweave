@@ -183,12 +183,18 @@ def main(project, receipt, candidate=None, digest=None):
     assert record["phase"] == "NATIVE_RESTORED" and u.SCOPED_FENCE.exists()
     archive = Path(record["archive"])
     assert (archive / "scoped-journal" / "retirement-preimage.json").is_file()
+    # All observations after archive, including native restore and repeated
+    # resume plans, must preserve the exact original files and sidecars.
+    _, cleanup = u.scoped_archive_proof(record)
+    assert u.scoped_state_files(record["scoped_plan"]) == cleanup["state_files"]
     resume = json.loads(run("sh", "uninstall.sh", "--scoped", "--resume-plan", "--project", project))
     assert resume["phase"] == "NATIVE_RESTORED" and resume["review_sha256"] == record["review_sha256"]
     assert resume["snapshot_action"] == "resume" and resume["snapshot_sha256"] != plan["snapshot_sha256"]
     checked = json.loads(run("sh", "uninstall.sh", "--scoped", "--resume-plan", "--project", project,
                              "--expect-snapshot-sha256", resume["snapshot_sha256"]))
     assert checked["snapshot_sha256"] == resume["snapshot_sha256"] and u.scoped_audit(project) == record
+    assert u.scoped_state_files(record["scoped_plan"]) == cleanup["state_files"]
+    print("PR255_ARCHIVED_SQLITE_BYTES_UNCHANGED=PASS", flush=True)
     print("PR255_LIFECYCLE_RESUME_SNAPSHOT=PASS", flush=True)
     tty_run(["sh", "uninstall.sh", "--scoped", "--resume", "--project", project],
             [(("Type RESUME SCOPED " + project).encode(), "RESUME SCOPED " + project)])

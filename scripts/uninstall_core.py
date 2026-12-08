@@ -2248,8 +2248,12 @@ def scoped_continue(record):
         lockplan["state_files"] = []
     with hold_stopped_serve_lock(lockplan):
         if record["phase"] != "CLEANUP_STARTED":
+            for unit in (UNIT.name, SCOPED_LIFECYCLE_UNIT.name):
+                scoped_inactive(unit)
+            # The exact DB/WAL/SHM bytes are already archived. Read SQLite
+            # only on a private cold copy, even for normal retirement.
             if scoped_tree(SCOPED_JOURNAL) != plan["scoped_journal"] or inspect_sqlite(STATE / "ledger.sqlite", guided=True, scoped=True,
-                                    cold=plan.get("offline_entry") is True) != plan["sqlite"]:
+                                    cold=True) != plan["sqlite"]:
                 raise UninstallError("original scoped journal or ledger changed after archive")
             if file_fingerprint(BINARY) != plan["binary"] or file_fingerprint(UNIT) != plan["unit"]:
                 raise UninstallError("original scoped installed identity changed after archive")

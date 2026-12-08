@@ -199,9 +199,11 @@ func scopedRetirementNativeRead(ctx context.Context, project string, resume bool
 	return scopedRetirementNativeReadMode(ctx, project, resume, "", false)
 }
 
-// Cold capture is required only for the explicit offline contract. The
-// normal drain uses its original live read-only audit through handoff;
-// a stopped controller alone does not prove cold source sidecar identity.
+// The normal pre-archive review retains its live read-only audit. Once
+// archived, even a read-only SQLite connection can change the original
+// WAL index (SHM). Require an exclusive private copy for every resume
+// observation, including ordinary retirement. The capture mechanism is
+// distinct from the explicit offline approval/digest domain.
 func scopedSettledRetirementLedger(ctx context.Context, project, bridge string, cold bool) (state.ScopedNetworkAuditLedger, error) {
 	var zero state.ScopedNetworkAuditLedger
 	if cold {
@@ -277,7 +279,7 @@ func scopedRetirementNativeReadMode(ctx context.Context, project string, resume 
 		}
 		ledger = l.Inventory
 	} else {
-		ledger, err = scopedSettledRetirementLedger(ctx, r.Project, r.Bridge, cold)
+		ledger, err = scopedSettledRetirementLedger(ctx, r.Project, r.Bridge, cold || resume)
 		if err != nil {
 			return zero, errors.New("SCOPED_RETIREMENT_LIVE_OR_UNSETTLED: clean up through MCP first; preserve original claims")
 		}
