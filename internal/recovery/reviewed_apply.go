@@ -23,7 +23,7 @@ func (s Service) ReconcileReviewed(ctx context.Context, r state.RecoveryRequest,
 	if !errors.Is(e, state.ErrNotFound) {
 		return zero, e
 	}
-	if r.Review.Mode != "SCOPED_V2" || r.Review.Leaf != "MCP_SETTLE_ORIGINAL_NO_REPLAY" {
+	if r.Review.Mode != "SCOPED_V2" || r.Review.Leaf != "MCP_SETTLE_ORIGINAL_NO_REPLAY" && r.Review.Leaf != state.ReviewedUpdateReleaseLeaf {
 		return zero, state.ErrInvalid
 	}
 	if time.Now().UnixNano() >= r.Review.ExpiresNS {
@@ -33,7 +33,7 @@ func (s Service) ReconcileReviewed(ctx context.Context, r state.RecoveryRequest,
 	if e != nil || l.ForeignRows != 0 || o.Digest != r.Review.OriginalSHA256 || l.ObservationDigest() != r.Review.LedgerSHA256 {
 		return zero, fmt.Errorf("reviewed recovery: original or ledger evidence changed: %w", state.ErrConflict)
 	}
-	_, proof := s.observe(ctx, o.Target, "")
+	_, proof := s.observeLocalReviewed(ctx, o.Target)
 	if ctx.Err() != nil {
 		return zero, ctx.Err()
 	}

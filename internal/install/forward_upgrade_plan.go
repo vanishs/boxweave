@@ -240,7 +240,8 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 		if readErr != nil || closeErr != nil || ledger.ForeignRows != 0 || ledger.OrphanBindings != 0 || ledger.OrphanFences != 0 {
 			r.Blockers = append(r.Blockers, "UPGRADE_LEDGER_SCOPE_UNVERIFIED")
 		} else {
-			r.OwnedBoxes, r.Pending = len(ledger.Boxes), len(ledger.Originals)
+			blockingOriginals := forwardBlockingOriginals(ledger)
+			r.OwnedBoxes, r.Pending = len(ledger.Boxes), len(blockingOriginals)
 			if r.Transition == "FORWARD" && (len(ledger.LegacyPending) != 0 || len(ledger.LegacyCompactions) != 0) {
 				r.Blockers = append(r.Blockers, "UPGRADE_LEGACY_PERSISTENT_WORK_UNSETTLED")
 			}
@@ -249,7 +250,7 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 				// receipt. Never let an older binary execute this exception.
 				self, e := sha("/proc/self/exe")
 				if r.Transition == "FORWARD" && len(r.Blockers) == 0 && e == nil && self == r.Target.SHA256 {
-					id := ledger.Originals[0].ID
+					id := blockingOriginals[0].ID
 					switch {
 					case forwardRetainableCreate(ledger, id):
 						proof, _, e := forwardReadAbsentCreate(ctx, p, id)

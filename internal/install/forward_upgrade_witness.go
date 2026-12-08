@@ -67,7 +67,20 @@ func forwardLedger(ctx context.Context, p Plan, cold bool, review ForwardUpgrade
 // No broad UNKNOWN exception: the existing discard proof supports a single
 // protected, acknowledged, plain pre-lifecycle Create. All other originals
 // remain blockers, including an in-flight reviewed recovery.
+// Keep reviewed releases visible in the complete ledger and native witness;
+// this projection selects only work that still blocks replacement.
+func forwardBlockingOriginals(l state.MaintenanceLedger) []state.MaintenanceOriginal {
+	out := []state.MaintenanceOriginal{}
+	for _, o := range l.Originals {
+		if o.ReviewedContainedUpdate && o.State == "UNKNOWN" && o.Action == "box_update" && o.ClaimProtection == "REVIEWED_RELEASED" && o.Claims == 1 && o.NativeReceipt {
+			continue
+		}
+		out = append(out, o)
+	}
+	return out
+}
 func forwardRetainableCreate(l state.MaintenanceLedger, id string) bool {
+	l.Originals = forwardBlockingOriginals(l)
 	if id == "" {
 		return len(l.Originals) == 0
 	}

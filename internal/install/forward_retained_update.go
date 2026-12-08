@@ -16,6 +16,7 @@ import (
 // supported initially; the entire native inventory is still independently
 // verified by forwardNative. This never asserts the Update failed or succeeded.
 func forwardRetainableUpdate(l state.MaintenanceLedger, id string) bool {
+	l.Originals = forwardBlockingOriginals(l)
 	if len(l.Originals) != 1 || !scopedLifecycleID.MatchString(id) {
 		return false
 	}
@@ -33,21 +34,9 @@ func forwardRetainableUpdate(l state.MaintenanceLedger, id string) bool {
 }
 
 func forwardRetainedUpdateInstance(inst *api.Instance, t state.RecoveryTarget) bool {
-	if inst == nil || inst.Name != t.Name || inst.Project != t.Layer || inst.Type != "container" ||
-		inst.Status != "Stopped" || inst.Config["volatile.uuid"] != t.UUID ||
-		inst.Config["user.boxweave.gpu"] != "" || inst.ExpandedConfig["user.boxweave.gpu"] != "" {
-		return false
-	}
-	for _, devices := range []api.DevicesMap{inst.Devices, inst.ExpandedDevices} {
-		for name, d := range devices {
-			if name == "bw-gpu0" || d["type"] == "gpu" {
-				return false
-			}
-		}
-	}
 	p := t.LifecycleBinding
-	return native.ValidatePeerACLBox(inst, t.Layer, p.Bridge, p.ACL,
-		native.PeerACLBox{Name: t.Name, UUID: t.UUID, MAC: p.MAC, IPv4: p.IPv4, IPv6: p.IPv6}, false) == nil
+	return native.ContainedStoppedUpdateInstance(inst, t.Layer, t.Name, t.UUID, p.Bridge, p.ACL, p.MAC, p.IPv4, p.IPv6)
+
 }
 
 func forwardReadRetainedUpdate(ctx context.Context, p Plan, s *state.DiagnosticSnapshot, id string) (string, string, error) {

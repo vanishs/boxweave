@@ -27,7 +27,7 @@ func forwardPersistentBlockers(ctx context.Context, tx *sql.Tx, retainedID strin
 		domain, query string
 		args          []any
 	}{
-		{"operations", "SELECT count(*) FROM operations WHERE state NOT IN ('SUCCEEDED','FAILED','CANCELLED') AND NOT (action='box_wait_ready' AND state='TIMED_OUT') AND id<>?", []any{retainedID}},
+		{"operations", "SELECT count(*) FROM operations o WHERE o.state NOT IN ('SUCCEEDED','FAILED','CANCELLED') AND NOT (o.action='box_wait_ready' AND o.state='TIMED_OUT') AND o.id<>? AND NOT (" + reviewedContainedUpdateReleasedSQL + ")", []any{retainedID}},
 		{"claim_lineage", "SELECT count(*) FROM operation_resource_claims c LEFT JOIN operations o ON o.id=c.operation_id WHERE o.id IS NULL OR c.layer!=o.layer", nil},
 		{"file_transfers", "SELECT count(*) FROM file_transfers WHERE state IN ('RESERVED','FINALIZING','UNKNOWN')", nil},
 		{"file_transfer_ranges", "SELECT count(*) FROM file_transfer_ranges WHERE state='PENDING'", nil},
