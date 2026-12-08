@@ -6,6 +6,8 @@ Follow the owner's scope and sequence. Use current source, actual tool contracts
 
 Make the smallest useful change and run relevant checks. Reuse valid evidence; perform applicable integration and required acceptance before claiming completion. Continue independent work during waits, diagnose actual failures, and save material work in Git/PR or a useful handoff. Report limitations and unresolved effects. No mandatory bootstrap, BDH, checkpoint, learning cycle, repository tour or per-commit full CI.
 
+Continue the authorized task through intermediate results and pending work without asking for another "continue". If work remains and no owner action is needed, keep executing useful steps in the current turn, including bounded checks of pending originals. Finish only at the requested outcome/boundary, a real need for owner input, or an actual limit with no further useful authorized action. See [continuation guidance](docs/development/AGENT_WORKFLOW.md#continue-without-owner-prompts).
+
 ## Development autonomy
 
 BoxWeave-on-BoxWeave is preferred where useful, not required. A host is relative to its controller: an inner host can be an ordinary owned Box of the outer layer. Choose any suitable environment; see [developer guide](docs/development/README.md).
