@@ -79,6 +79,7 @@ def read_page(client, artifact_id: str, offset: int, length: int, size: int) -> 
         "mode": "read", "artifact_id": artifact_id, "offset": offset, "length": length,
     }).structured
     page = response.get("range")
+    length = min(length, size - offset)
     end = offset + length
     if (not isinstance(page, dict) or page.get("artifact_id") != artifact_id
             or type(page.get("offset")) is not int or page["offset"] != offset
@@ -126,6 +127,9 @@ def handoff(client, *, project: str, artifact_id: str, size: int, digest: str,
             os.fchmod(output.fileno(), 0o600)
             offset = 0
             whole = hashlib.sha256()
+            if size == 0:
+                # Empty Artifacts must also pass the server's sealed inode read.
+                read_page(client, artifact_id, 0, 1, 0)
             while offset < size:
                 length = min(page_limit, size - offset)
                 data = read_page(client, artifact_id, offset, length, size)

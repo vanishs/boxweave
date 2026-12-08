@@ -91,8 +91,10 @@ class HandoffTests(unittest.TestCase):
         self.assertEqual(destination.read_bytes(), self.data)
 
     def test_empty_file(self):
-        result = self.run_copy(Client(b""))
+        client = Client(b"")
+        result = self.run_copy(client)
         self.assertEqual(Path(result["path"]).read_bytes(), b"")
+        self.assertTrue(any(call["mode"] == "read" for call in client.calls))
 
     def test_bad_remote_evidence_or_interruption_leaves_no_file(self):
         for fault in ("project", "unsealed", "archive", "changed", "range", "offset",
