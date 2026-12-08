@@ -63,7 +63,7 @@
       "id": "create-a",
       "tool": "box_create",
       "args": {
-        "name": "${run_id}-a",
+        "name": "${run_box_prefix}-a",
         "cpu": 1,
         "memory_mib": 512,
         "disk_gib": 4,
@@ -121,7 +121,7 @@
       "id": "create-b",
       "tool": "box_create",
       "args": {
-        "name": "${run_id}-b",
+        "name": "${run_box_prefix}-b",
         "cpu": 1,
         "memory_mib": 512,
         "disk_gib": 4,

@@ -55,7 +55,7 @@
       "id": "create-a",
       "tool": "box_create",
       "args": {
-        "name": "${run_id}-a",
+        "name": "${run_box_prefix}-a",
         "cpu": 1,
         "memory_mib": 512,
         "disk_gib": 4,
