@@ -117,3 +117,19 @@ func diagnosticMemoryValue(path string) (int64, bool) {
 	n, e := strconv.ParseInt(s, 10, 64)
 	return n, e == nil && n >= 0
 }
+
+// A stopped-retirement copy is disk-backed and has a separate bound.
+// Reserve at least three quarters of currently available filesystem space
+// for WAL reconstruction, concurrent users and the retained archive.
+const retirementCaptureMaxBytes int64 = 1 << 30
+
+func retirementCaptureBudget(fs unix.Statfs_t) int64 {
+	if fs.Bsize <= 0 {
+		return 0
+	}
+	free := int64(math.MaxInt64)
+	if fs.Bavail <= uint64(math.MaxInt64)/uint64(fs.Bsize) {
+		free = int64(fs.Bavail) * fs.Bsize
+	}
+	return min(retirementCaptureMaxBytes, free/4)
+}

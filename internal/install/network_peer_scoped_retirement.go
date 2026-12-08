@@ -210,7 +210,7 @@ func scopedSettledRetirementLedger(ctx context.Context, project, bridge string, 
 		if err := scopedRetirementInactive(ctx, "boxweave.service"); err != nil {
 			return zero, err
 		}
-		snap, err := state.OpenDiagnosticSnapshot(ctx, nativePeerRootInstalledDB)
+		snap, err := state.OpenRetirementColdSnapshot(ctx, nativePeerRootInstalledDB)
 		if err != nil {
 			return zero, err
 		}

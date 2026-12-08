@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+from contextlib import closing
 import subprocess
 
 from mcp_testkit import LoopbackMCP, MCPToolError, token_receipt_id
@@ -95,7 +96,7 @@ def second_install(project, first_receipt, candidate, digest, old_ids, incus_pid
              (b"Configure a new OAuth approval password?","N")])
     x=json.loads(subprocess.check_output([BIN,"install-status","-project",project],text=True))
     assert x["binary_sha256"]==digest and x["service_active"] and not x["restart_required"]
-    with sqlite3.connect(DB,uri=True) as db:
+    with closing(sqlite3.connect(DB, uri=True)) as db:
         for table in ("owned_boxes","operations","peer_grants","forward_claims",
                       "network_bindings","network_address_fences"):
             assert db.execute("SELECT count(*) FROM "+table).fetchone()[0]==0,table

@@ -16,6 +16,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 STATE = Path("/var/lib/boxweave")
 UNIT = Path("/etc/systemd/system/boxweave.service")
@@ -203,7 +204,26 @@ def machine_sha():
     return sha(mid.encode())
 
 
-def cold_sqlite_files(dbpath):
+# Retirement capture is a bounded, private disk copy, not a general Doctor
+# snapshot. Allow larger retained ledgers without consuming tmpfs headroom.
+RETIREMENT_CAPTURE_PARENT = Path("/var/tmp")
+RETIREMENT_CAPTURE_MAX = 1024 * 1024 * 1024
+RETIREMENT_COPY_SECONDS = 30
+
+
+def retirement_capture_budget():
+    parent = RETIREMENT_CAPTURE_PARENT
+    st = parent.lstat()
+    if (not stat.S_ISDIR(st.st_mode) or st.st_uid != 0 or
+            not st.st_mode & stat.S_ISVTX or parent.resolve() != parent):
+        raise UninstallError("OFFLINE_SQLITE_PRIVATE_CAPTURE_DIRECTORY_UNVERIFIED")
+    fs = os.statvfs(parent)
+    return min(RETIREMENT_CAPTURE_MAX, max(0, fs.f_bavail * fs.f_frsize // 4))
+
+
+def cold_sqlite_files(dbpath, max_bytes=None):
+    if max_bytes is None:
+        max_bytes = retirement_capture_budget()
     dbpath = Path(dbpath)
     owner = dbpath.parent.lstat()
     if (not dbpath.is_absolute() or dbpath.parent.resolve() != dbpath.parent or
@@ -213,12 +233,13 @@ def cold_sqlite_files(dbpath):
     total = 0
     for suffix in ("", "-wal", "-shm", "-journal"):
         path = Path(str(dbpath) + suffix)
-        info = checked_file(path, "file", 32 * 1024 * 1024)
+        info = checked_file(path, "file")
         if info is not None:
             total += info.st_size
-            if (total > 32 * 1024 * 1024 or info.st_nlink != 1 or
-                    info.st_uid != owner.st_uid or info.st_dev != owner.st_dev or
-                    info.st_mode & 0o077):
+            if total > max_bytes:
+                raise UninstallError("OFFLINE_SQLITE_CAPTURE_LIMIT")
+            if (info.st_nlink != 1 or info.st_uid != owner.st_uid or
+                    info.st_dev != owner.st_dev or info.st_mode & 0o077):
                 raise UninstallError("OFFLINE_SQLITE_SOURCE_IDENTITY_OR_BOUND_UNVERIFIED")
         files[suffix] = file_fingerprint(path)
     return files
@@ -229,7 +250,8 @@ def cold_sqlite_copy(dbpath):
     # Same SQLite Unix VFS cold exclusive DB range as diagnostic_snapshot.go.
     # Never open SQLite on the source, truncate its WAL, or discard evidence.
     dbpath = Path(dbpath)
-    before = cold_sqlite_files(dbpath)
+    budget = retirement_capture_budget()
+    before = cold_sqlite_files(dbpath, budget)
     if before[""] is None or before["-journal"] is not None:
         raise UninstallError("OFFLINE_SQLITE_ROLLBACK_JOURNAL_OR_DB_UNVERIFIED")
     owner = dbpath.parent.lstat()
@@ -250,14 +272,15 @@ def cold_sqlite_copy(dbpath):
                     st.st_mode & 0o077 or (st.st_dev, st.st_ino, st.st_size) !=
                     (proof["device"], proof["inode"], proof["size"])):
                 raise UninstallError("OFFLINE_SQLITE_SOURCE_IDENTITY_UNVERIFIED")
-        if sum(x["size"] for x in before.values() if x) > 32 * 1024 * 1024:
+        if sum(x["size"] for x in before.values() if x) > budget:
             raise UninstallError("OFFLINE_SQLITE_CAPTURE_LIMIT")
         try:
             fcntl.lockf(fds[""], fcntl.LOCK_EX | fcntl.LOCK_NB, 512, 0x40000000)
         except OSError as exc:
             raise UninstallError("OFFLINE_SQLITE_SOURCE_BUSY") from exc
-        with tempfile.TemporaryDirectory(prefix="boxweave-offline-sqlite-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="boxweave-offline-sqlite-", dir=RETIREMENT_CAPTURE_PARENT) as tmp:
             dst = Path(tmp) / "ledger.sqlite"
+            deadline = time.monotonic() + RETIREMENT_COPY_SECONDS
             for suffix, fd in fds.items():
                 st = os.fstat(fd)
                 h = hashlib.sha256()
@@ -268,6 +291,8 @@ def cold_sqlite_copy(dbpath):
                     os.fchmod(out.fileno(), 0o600)
                     remaining = before[suffix]["size"]
                     while remaining:
+                        if time.monotonic() >= deadline:
+                            raise UninstallError("OFFLINE_SQLITE_CAPTURE_LIMIT")
                         chunk = os.read(fd, min(remaining, 1024 * 1024))
                         if not chunk:
                             raise UninstallError("OFFLINE_SQLITE_EPOCH_CHANGED")
@@ -289,7 +314,7 @@ def cold_sqlite_copy(dbpath):
     finally:
         for fd in fds.values():
             os.close(fd)
-    if cold_sqlite_files(dbpath) != before:
+    if cold_sqlite_files(dbpath, budget) != before:
         raise UninstallError("OFFLINE_SQLITE_EPOCH_CHANGED")
 
 
@@ -1841,8 +1866,8 @@ def scoped_state_files(plan):
     return files
 
 
-def scoped_verify_original(plan):
-    if plan.get("offline_entry") is True:
+def scoped_verify_original(plan, stopped=False):
+    if stopped or plan.get("offline_entry") is True:
         scoped_inactive(UNIT.name)
     if file_fingerprint(BINARY) != plan["binary"] or file_fingerprint(UNIT) != plan["unit"]:
         raise UninstallError("original scoped executable/unit drift")
@@ -1850,7 +1875,7 @@ def scoped_verify_original(plan):
     if scoped_units(allow_empty_lxc=bool(plan.get("scoped_effective_reviews"))) != plan["scoped_units"] or scoped_tree(SCOPED_JOURNAL) != plan["scoped_journal"]:
         raise UninstallError("original scoped Root journal or unit drift")
     if inspect_sqlite(STATE / "ledger.sqlite", guided=True, scoped=True,
-                      cold=plan.get("offline_entry") is True) != plan["sqlite"] or (plan["sqlite"]["blockers"] and not plan.get("offline_archive")):
+                      cold=stopped or plan.get("offline_entry") is True) != plan["sqlite"] or (plan["sqlite"]["blockers"] and not plan.get("offline_archive")):
         raise UninstallError("original scoped ledger changed; preserve protected work")
     consumers = native_instances(plan["project"], guided=True)
     if consumers != (plan["incus_instances"] if plan.get("offline_archive") else []):
@@ -1885,7 +1910,7 @@ def scoped_archive(record):
     if os.path.lexists(SCOPED_SOCKET):
         raise UninstallError("scoped lifecycle socket remains after stop")
     with hold_stopped_serve_lock(plan):
-        scoped_verify_original(plan)
+        scoped_verify_original(plan, stopped=True)
         cleanup = {"state_files": scoped_state_files(plan), "exec_archive": plan["exec_archive"]}
         actual = {**plan, **cleanup}
         archive = Path(archive_controller(actual, reviewed_plan=plan))

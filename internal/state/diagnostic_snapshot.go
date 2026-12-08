@@ -152,6 +152,10 @@ func diagnosticCopy(ctx context.Context, f *os.File, size int64, dst string) err
 // shared locks excluding all writer/checkpoint/recovery locks. Unsupported,
 // busy, unsafe or oversized captures fail closed, not stale PASS.
 func captureDiagnosticDB(ctx context.Context, path, dst string, maxBytes int64) (string, int64, error) {
+	return captureDiagnosticDBMode(ctx, path, dst, maxBytes, false, diagnosticLockBudget)
+}
+
+func captureDiagnosticDBMode(ctx context.Context, path, dst string, maxBytes int64, coldOnly bool, copyBudget time.Duration) (string, int64, error) {
 	if path == "" || !filepath.IsAbs(path) || filepath.Clean(path) != path || strings.ContainsAny(path, "?#\x00") {
 		return "", 0, ErrDiagnosticUnsafe
 	}
@@ -177,6 +181,9 @@ func captureDiagnosticDB(ctx context.Context, path, dst string, maxBytes int64) 
 		if diagnosticLock(rw, unix.F_WRLCK, diagnosticDBLock, diagnosticDBLockLen) == nil {
 			mode = "SQLITE_EXCLUSIVE_COLD_COPY"
 		}
+	}
+	if coldOnly && mode != "SQLITE_EXCLUSIVE_COLD_COPY" {
+		return "", 0, ErrDiagnosticBusy
 	}
 	var shm *os.File
 	var shmst unix.Stat_t
@@ -227,7 +234,7 @@ func captureDiagnosticDB(ctx context.Context, path, dst string, maxBytes int64) 
 	if dbst.Size <= 0 || dbst.Size > maxBytes || walst.Size < 0 || walst.Size > maxBytes-dbst.Size {
 		return "", 0, ErrDiagnosticBound
 	}
-	copyCtx, cancel := context.WithTimeout(ctx, diagnosticLockBudget)
+	copyCtx, cancel := context.WithTimeout(ctx, copyBudget)
 	defer cancel()
 	epoch := time.Now().UnixNano()
 	if e = diagnosticCopy(copyCtx, db, dbst.Size, dst); e != nil {
@@ -276,7 +283,38 @@ func OpenDiagnosticSnapshot(ctx context.Context, path string) (*DiagnosticSnapsh
 	if e != nil || !st.IsDir() || st.Mode()&os.ModeSticky == 0 || unix.Statfs("/dev/shm", &fs) != nil || uint64(fs.Type) != 0x01021994 {
 		return nil, ErrDiagnosticUnsafe
 	}
-	dir, e := os.MkdirTemp("/dev/shm", "boxweave-doctor-")
+	return openCapturedDiagnosticSnapshot(ctx, path, "/dev/shm", "boxweave-doctor-", diagnosticCaptureBudget(fs), false, diagnosticLockBudget)
+}
+
+// OpenRetirementColdSnapshot is a bounded private disk capture for stopped
+// retirement originals. It never uses the live WAL fallback. No new
+// authorization follows from the snapshot, and ordinary Doctor still uses
+// its original volatile, memory-aware capture budget.
+func OpenRetirementColdSnapshot(ctx context.Context, path string) (*DiagnosticSnapshot, error) {
+	const parent = "/var/tmp"
+	var fs unix.Statfs_t
+	st, err := os.Lstat(parent)
+	if err != nil || !st.IsDir() || st.Mode()&os.ModeSticky == 0 {
+		return nil, ErrDiagnosticUnsafe
+	}
+	fd, err := unix.Open(parent, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, ErrDiagnosticUnsafe
+	}
+	defer unix.Close(fd)
+	var info unix.Stat_t
+	if unix.Fstat(fd, &info) != nil || info.Uid != 0 || info.Mode&unix.S_ISVTX == 0 ||
+		!diagnosticLocalFS(fd) || unix.Fstatfs(fd, &fs) != nil {
+		return nil, ErrDiagnosticUnsafe
+	}
+	return openCapturedDiagnosticSnapshot(ctx, path, parent, "boxweave-retirement-", retirementCaptureBudget(fs), true, 10*time.Second)
+}
+
+func openCapturedDiagnosticSnapshot(ctx context.Context, path, parent, prefix string, budget int64, coldOnly bool, copyBudget time.Duration) (*DiagnosticSnapshot, error) {
+	if ctx.Err() != nil || budget <= 0 {
+		return nil, ErrDiagnosticBound
+	}
+	dir, e := os.MkdirTemp(parent, prefix)
 	if e != nil {
 		return nil, ErrDiagnosticBound
 	}
@@ -287,7 +325,7 @@ func OpenDiagnosticSnapshot(ctx context.Context, path string) (*DiagnosticSnapsh
 		}
 	}()
 	dst := filepath.Join(dir, "ledger.sqlite")
-	mode, epoch, e := captureDiagnosticDB(ctx, path, dst, diagnosticCaptureBudget(fs))
+	mode, epoch, e := captureDiagnosticDBMode(ctx, path, dst, budget, coldOnly, copyBudget)
 	if e != nil {
 		return nil, e
 	}

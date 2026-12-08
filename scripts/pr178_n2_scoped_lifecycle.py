@@ -2,6 +2,7 @@
 """Installed scoped N2 acceptance; run only inside a disposable clean lab."""
 import json
 import sqlite3
+from contextlib import closing
 import subprocess
 import sys
 
@@ -18,7 +19,7 @@ def incus(*args):
 
 
 def binding(uuid):
-    with sqlite3.connect(DB, uri=True) as db:
+    with closing(sqlite3.connect(DB, uri=True)) as db:
         db.row_factory = sqlite3.Row
         row = db.execute("SELECT * FROM network_bindings WHERE box_uuid=?", (uuid,)).fetchone()
         assert row is not None, uuid

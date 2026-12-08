@@ -452,3 +452,56 @@ func TestP1DiagnosticLargeLiveAndCold(t *testing.T) {
 	}
 	check("SQLITE_EXCLUSIVE_COLD_COPY")
 }
+
+func TestPR255RetirementColdCaptureLargeAndBusy(t *testing.T) {
+	ctx := context.Background()
+	var fs unix.Statfs_t
+	if err := unix.Statfs("/var/tmp", &fs); err != nil {
+		t.Fatal(err)
+	}
+	if retirementCaptureBudget(fs) < 64<<20 {
+		t.Skip("insufficient retirement capture disk headroom")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "ledger.sqlite")
+	w := d1Start(t, path)
+	w.send(t, "grow")
+	w.expect(t, "D1_GROWN")
+	if snap, err := OpenRetirementColdSnapshot(ctx, path); !errors.Is(err, ErrDiagnosticBusy) {
+		if snap != nil {
+			snap.Close()
+		}
+		t.Fatal("retirement must refuse a live source", err)
+	}
+	w.send(t, "exit")
+	if err := w.cmd.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	before := d1StreamWitness(t, dir)
+	if before["ledger.sqlite"].size+before["ledger.sqlite-wal"].size <= diagnosticFallbackBytes {
+		t.Fatal("fixture below former cap")
+	}
+	snap, err := OpenRetirementColdSnapshot(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows int
+	if err = snap.store.db.QueryRow("SELECT count(*) FROM oauth_attempts WHERE at=3").Scan(&rows); err != nil || rows != 10000 {
+		snap.Close()
+		t.Fatal(rows, err)
+	}
+	if snap.Capture != "SQLITE_EXCLUSIVE_COLD_COPY" {
+		snap.Close()
+		t.Fatal(snap.Capture)
+	}
+	private := snap.dir
+	if err = snap.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = os.Stat(private); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("private capture retained", err)
+	}
+	if !reflect.DeepEqual(before, d1StreamWitness(t, dir)) {
+		t.Fatal("retirement source changed")
+	}
+}
