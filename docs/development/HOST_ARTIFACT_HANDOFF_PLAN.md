@@ -191,3 +191,128 @@ the exact Track A proof where inputs remain unchanged; measure new claims
 separately. Keep #255 diagnostic work and #256 metadata work independent.
 No native implementation or comparison result is claimed at this planning
 checkpoint.
+
+
+### P5 — architecture investigation and selection (2026-12-08)
+
+Source reviewed at 007d20892e0d4c53665683f8f856f51a1c5b7a0a.
+Track A implementation and installed evidence remain unchanged.
+This is a source/design result, not a new native implementation.
+
+**Existing data plane and gaps**
+
+- [Artifact MCP handler](../../internal/control/artifact_tools.go):
+  authenticated Project-scoped list/detail/read; read is bounded at
+  128 KiB of raw bytes per call and serializes base64 in the MCP response.
+  A final token check is performed by
+  [privateReadReply](../../internal/control/private_read.go).
+  Export from an owned regular guest file is an existing durable mutation,
+  limited to 128 MiB. No recipient Host destination is admitted.
+- [Artifact ledger](../../internal/state/artifact_ledger.go) reconstructs
+  exact sealed metadata from original successful evidence and subsequent
+  operations, with independent lifetime and resource accounting.
+  [Artifact worker](../../internal/state/artifact_worker.go) checks the
+  sealed state, exact stage identity and size for ReadArtifactRange;
+  its artifact lock is scoped to a Store instance, not a cross-process
+  lease. OpenArtifactForImport and openArtifactForFileTransfer are bound
+  to existing exact DISPATCHING originals and durable resource claims.
+  They are not generic export or local-operator authorization functions.
+- [Existing native transfer](../../internal/control/file_transfer_tools.go)
+  already delivers an exact sealed file Artifact into an owned Box via
+  from_artifact and original resource claims. Same-Project Box-to-Box
+  delivery needs no new API. Guest publication is exclusive but does not
+  promise atomic visibility or native fsync. A Host is not an owned
+  guest of its own controller; this mode cannot target the Host.
+- [Private stage primitives](../../internal/state/file_transfer_stage.go)
+  and [stage verification](../../internal/state/file_transfer_stage_io.go)
+  pin and verify confined regular inodes and hashes. They are intended
+  for controller-derived private stage paths; do not expose those paths
+  or repurpose the import claim. The read and publication concerns must
+  remain separate.
+- [CLI dispatch](../../cmd/boxweave/main.go),
+  [command inventory](../../cmd/boxweave/cli_contract.go) and
+  [ledger opening](../../cmd/boxweave/ledger_open.go) already have
+  installation/retirement/upgrade fences and explicit operator commands.
+  [Store opening](../../internal/state/store.go) uses mode=rw for
+  OpenExistingRecovery and performs initialization/validation; it is
+  not a read-only export snapshot. A second Store does not inherit the
+  live service's in-memory artifact lock. Reusing this opener and
+  assuming same-process deletion serialization would be unsafe.
+- [Track A](../../scripts/artifact_handoff.py) uses a local process with an
+  independently authorized Bearer credential. Bytes and credentials are
+  not inherently visible to a model just because the client is Python.
+  The original refused bundled automated test is not evidence that the
+  downloader was refused. Keep platform reports separate (#255).
+
+**Alternatives**
+
+| Candidate | Benefits | Limits / disposition |
+| --- | --- | --- |
+| A: retain Python | Already verified; no server changes, same authority as current MCP reads | Requires matching checkout/Python and paged JSON/base64; retain |
+| B1: packaged Go recipient pull over existing MCP | No Python/checkout; ordinary recipient-selected local directory; no new service privilege or server API; official Go MCP SDK already a dependency | Same 128 KiB paging and authentication; not a controller-side data-plane optimization; fallback if B2 is disproportionate |
+| B2: native Host-local sealed-file export | Native byte copy from existing verified private Artifact data to an explicitly authorized local recipient; removes MCP JSON/base64 from that local data path; no remote Host-write capability | Requires a narrow reviewed local command/authority contract, read-only existing-ledger view or equivalently safe service-side read, bounded lifetime/concurrency and secure publication; preferred design to review in P6 |
+| New remote MCP Host destination or implicit parent-layer forwarding | More automated remote dispatch | Violates current boundary, grants a new Host consequence to a management Actor; rejected in this plan |
+| New network download service or arbitrary outbound push | Potential streaming performance | Additional transport, endpoint, authentication, destination and network policy surface; not justified for first delivery candidate; defer |
+| Existing same-layer from_artifact | Native server-side byte transfer and durable original | Already supported for owned guest destination; not a Host export and not an A/B substitute |
+
+**P5 decision:** keep A intact and advance B2 as the preferred **local
+operator-authorized** native design, not an MCP-accessible Host file
+operation. A local operator selects the intended installed controller and
+the recipient directory and explicitly reviews exact Artifact ID, kind,
+size and SHA-256. The product must never acquire additional authority
+on behalf of a remote Actor. The destination must be confined to the
+authorized local recipient's own private directory, with no arbitrary
+privileged writes or change to the private Store's permissions. No
+cross-Layer credential inheritance, auto-dispatch, auto-execution,
+automatic cleanup, installation, or root/sudo passthrough. Retain
+sealed source independence and file-kind 0..128 MiB for the comparison.
+No new public MCP method, listener, storage schema, or remote approval
+shortcut is proposed.
+
+This design is conditional on P6 proving a safe local authorization and
+data access contract. The permanent scope currently enumerates limited
+local CLI functions. Document the exact proposed narrow local-only
+addition and get explicit owner review before changing that scope.
+Do not silently widen the CLI, duplicate a controller writer, open a
+new ledger, disable a maintenance fence, assume an interprocess lock,
+or ask for root just to make delivery possible. If P6 cannot prove the
+direct-copy boundary without additional privileged paths or a parallel
+storage subsystem, choose B1 (native packaged recipient client) and
+state the narrower benefit; do not implement B2 regardless of cost.
+
+**Refined P6–P9 gates**
+
+- P6: establish the local invocation principal, exact installed identity
+  and destination owner; prove no general Host file authority. Select
+  the read-only view/concurrency contract, maintenance/retirement
+  interaction, post-copy metadata and inode observations, cancellation,
+  final publication/receipt and no-clobber semantics. Resolve service
+  user vs recipient ownership without widening permissions. Distinguish
+  local copy proof from durable server Operation, and define truthful
+  behavior if publication occurred but completion is uncertain. Obtain
+  required owner scope review before implementing.
+- P7: implement only the approved design, reusing existing file and
+  digest primitives where their contracts fit. Keep Python and its tests.
+  Unit and integration cases must cover wrong controller/Project/ID/hash,
+  non-file/unsealed/deleted objects, empty files, concurrent removal,
+  unsafe directory and competing destination, interruption and no
+  change to private source or unrelated Host data.
+- P8: test equivalent synthetic inputs and operator-approved recipients
+  under the same independently authorized fixture. Compare correctness,
+  local CPU/time, peak memory, MCP requests and encoded payload bytes,
+  operator steps, resulting filesystem effects and evidence quality.
+  For the existing 128 KiB page budget, 524544 bytes need five data
+  reads and 38 MiB needs 304; these are calculated lower-bound page
+  counts, not measured durations. Zero-byte A still checks one page.
+  A true local B2 path has zero MCP data pages by design, not yet
+  demonstrated. B1 would retain the page count. Do not test for or
+  optimize admission against a platform refusal, or replay a refused
+  call. Separate any such observation from product correctness.
+- P9: decide whether the actual native advantage justifies the extra
+  supported interface, update docs and compatibility tests, preserve
+  Track A and the original P0–P4 evidence, integrate current v1 and
+  satisfy all relevant checks.
+
+P5 complete: source inspection, architecture trade-off and conditional
+selection. P6 remains open; no product code, permissions, installed
+state or platform configuration changed. No new runtime test claimed.
