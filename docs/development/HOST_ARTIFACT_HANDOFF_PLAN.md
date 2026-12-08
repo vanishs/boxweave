@@ -126,3 +126,68 @@ P4: no controller, schema, catalog, installer or service changes; source
 checkout dependency and lack of automatic installation are deliberate.
 No release or merge approval implied. Required exact-head hosted quality
 and actual installed P3 remain open.
+
+
+## Second track — native operator-authorized delivery (owner decision, 2026-12-08)
+
+Keep the Python implementation and its acceptance evidence as Track A. Do
+not merge yet. The owner requests a second native implementation and a
+controlled functional comparison. The motivation is data minimization,
+fewer client dependencies, and verifiable transfer semantics, not avoidance
+of client safety enforcement. The earlier bundled agent dispatch refusal
+has no established cause; see #255 comment 7512665150. No claim that a
+native feature will change platform admission. Never replay, disguise or
+reroute a refused request to get a different safety outcome.
+
+Track B design is not yet selected. The permanent product boundary forbids
+MCP-granted Host file authority and implicit parent/child credentials.
+Investigate native operator-local export and an independently authorized
+recipient-side transfer interface before proposing any scope exception.
+An arbitrary Host destination supplied by a remote Actor is not an
+acceptable default. A local operator must control the destination and
+authorize exact artifact identity, size and digest; no credential exposure,
+automatic execution, installation, arbitrary file access or inherited
+cross-Layer authority. If a new remote-facing contract is necessary,
+document the exact authority change and obtain explicit owner review
+before implementation. Do not silently broaden existing management tokens.
+
+### Rolling second-track plan
+
+- P5 — source and boundary investigation: inventory existing Artifact
+  readers, file transfer, local CLI, authentication, ownership, storage
+  and Operation contracts; compare a native local export, authorized
+  recipient pull and no-change alternatives. Distinguish data transport
+  from management intent and local operator approval. Select the smallest
+  useful compatible design, or identify the genuine boundary blocker.
+- P6 — contract and threat model: exact identity and destination authority,
+  bounded file kinds/size, safe filesystem publication, no-clobber,
+  interruption/revocation behavior, audit and truthful receipts. Keep
+  data and credentials out of model-visible transcripts where unnecessary,
+  without concealing material actions or altering safety enforcement.
+  Review any proposed product-boundary exception separately.
+- P7 — implementation and focused regression tests: reuse existing
+  authenticated Artifact access and native primitives; retain Track A
+  unchanged. No new privileges or general-purpose host administration.
+  Test denied destinations, identity mismatch, missing/unsealed object,
+  resource bounds, interruption, concurrent publication and authorization.
+- P8 — independent installed acceptance and A/B comparison: use synthetic
+  regular and empty files in separately authorized disposable fixtures;
+  compare integrity, permissions, no-overwrite, source deletion
+  independence, elapsed time, RPC count, bytes exposed to each client,
+  operator effort, resource cleanup and auditability. Include a larger
+  file within existing limits if practical. Use the same reviewed input
+  and equivalent authority, document differing environments and paths.
+  No real secrets needed. Platform refusal is a distinct stop/report
+  outcome, not an experimental variable to optimize or a failed product
+  assertion to circumvent. Do not retry previously refused calls.
+- P9 — final review: compare engineering value, maintenance burden and
+  security guarantees, decide supported roles of both implementations,
+  update operator docs and compatibility evidence, sync with v1 and run
+  required checks. Merge only after owner-approved scope and acceptance.
+
+Reassess the remaining phases after each investigation or implementation
+checkpoint; repair earlier assumptions when evidence requires it. Reuse
+the exact Track A proof where inputs remain unchanged; measure new claims
+separately. Keep #255 diagnostic work and #256 metadata work independent.
+No native implementation or comparison result is claimed at this planning
+checkpoint.
