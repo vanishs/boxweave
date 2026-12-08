@@ -217,3 +217,38 @@ func TestDoctorPrioritizesUnknownOverHealthyAddressFences(t *testing.T) {
 		t.Fatal("current UNKNOWN hidden by healthy dependencies", l.Active, l.Activity.Issues)
 	}
 }
+
+func TestDoctorVerificationObservationMatchesDurableMCPRead(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name, reason, want string
+	}{
+		{"typed", "VERIFY_CREATE_ROOT_CALL_UNVERIFIED", "ROOT_OUTCOME_UNVERIFIED"},
+		{"legacy", "", "POSTCONDITION"},
+		{"unrecognized", "private-test-canary", "POSTCONDITION"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, original, in, _ := p1CreateFixture(t, true)
+			if err := s.unknownWithVerification(ctx, original.ID, "VERIFYING", "POSTCONDITION_UNVERIFIED", VerificationObservation{Reason: tc.reason}); err != nil {
+				t.Fatal(err)
+			}
+			r, err := s.Get(ctx, original.ID)
+			if err != nil || r.ErrorClass != "POSTCONDITION_UNVERIFIED" {
+				t.Fatal(r, err)
+			}
+			mcpCause := s.ReadVerificationCause(ctx, in.Project, r)
+			if mcpCause == "" {
+				mcpCause = OperationCause(r)
+			}
+			report, err := (&DiagnosticSnapshot{store: s}).ReadLedger(ctx, in.Project, "UNVERIFIED", "")
+			if err != nil || len(report.Active) != 1 || report.Active[0].ID != original.ID ||
+				report.Active[0].Cause != tc.want || report.Active[0].Cause != mcpCause {
+				t.Fatal("Doctor and original MCP cause differ", report.Active, mcpCause, err)
+			}
+			raw, err := json.Marshal(report)
+			if err != nil || strings.Contains(string(raw), "private-test-canary") {
+				t.Fatal("private detail leaked", err)
+			}
+		})
+	}
+}

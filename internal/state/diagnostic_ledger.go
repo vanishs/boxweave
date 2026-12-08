@@ -161,6 +161,22 @@ func (s *DiagnosticSnapshot) ReadLedger(ctx context.Context, project, mode, brid
 	}
 	return out, tx.Commit()
 }
+// Read the same bounded durable observation as operation_get, within the
+// Doctor's own authorized SQLite snapshot. Never classify later native state
+// as evidence of the original verification failure.
+const diagnosticVerificationDetailSQL = `CASE WHEN operations.state='UNKNOWN' THEN
+ coalesce((SELECT e.safe_detail FROM operation_events e WHERE e.operation_id=operations.id
+ AND e.state='UNKNOWN' ORDER BY e.seq DESC LIMIT 1),'') ELSE '' END`
+
+func diagnosticLedgerCause(r Receipt, detail string) string {
+	if r.State == "UNKNOWN" {
+		if cause := verificationCause(detail); cause != "" {
+			return cause
+		}
+	}
+	return OperationCause(r)
+}
+
 func readDiagnosticLedgerTx(ctx context.Context, tx *sql.Tx, project, mode, bridge string) (DiagnosticLedger, error) {
 	out := DiagnosticLedger{Active: []DiagnosticOperation{}, HistorySample: []DiagnosticOperation{}, GuestExecNonzeroSample: []DiagnosticOperation{}}
 	var e error
@@ -192,14 +208,14 @@ func readDiagnosticLedgerTx(ctx context.Context, tx *sql.Tx, project, mode, brid
 	if e = tx.QueryRowContext(ctx, "SELECT count(*) FROM operations WHERE layer=? AND state IN "+live+retained, project).Scan(&out.ActiveCount); e != nil {
 		return out, e
 	}
-	rows, e := tx.QueryContext(ctx, "SELECT id,action,state,error_class,native_operation_id FROM operations WHERE layer=? AND state IN "+live+retained+" ORDER BY created_at,id LIMIT 51", project)
+	rows, e := tx.QueryContext(ctx, "SELECT id,action,state,error_class,native_operation_id,"+diagnosticVerificationDetailSQL+" FROM operations WHERE layer=? AND state IN "+live+retained+" ORDER BY created_at,id LIMIT 51", project)
 	if e != nil {
 		return out, e
 	}
 	for rows.Next() {
 		var d DiagnosticOperation
-		var rawAction, rawError, native string
-		if e = rows.Scan(&d.ID, &rawAction, &d.State, &rawError, &native); e != nil {
+		var rawAction, rawError, native, detail string
+		if e = rows.Scan(&d.ID, &rawAction, &d.State, &rawError, &native, &detail); e != nil {
 			break
 		}
 		if len(out.Active) == 50 {
@@ -211,7 +227,7 @@ func readDiagnosticLedgerTx(ctx context.Context, tx *sql.Tx, project, mode, brid
 			break
 		}
 		d.Action = diagnosticAction(rawAction)
-		d.Cause = OperationCause(Receipt{Action: d.Action, State: d.State, ErrorClass: rawError})
+		d.Cause = diagnosticLedgerCause(Receipt{Action: d.Action, State: d.State, ErrorClass: rawError}, detail)
 		d.NativeReceipt = native != ""
 		d.GuestOutcome = "NOT_APPLICABLE"
 		d.OutputMetadata = "NOT_APPLICABLE"
@@ -264,13 +280,13 @@ func readDiagnosticLedgerTx(ctx context.Context, tx *sql.Tx, project, mode, brid
 			return out, ErrResourceLocked
 		}
 		var d DiagnosticOperation
-		var action, rawError, native string
+		var action, rawError, native, detail string
 		d.ID = h.OperationID
-		if e = tx.QueryRowContext(ctx, "SELECT action,state,error_class,native_operation_id FROM operations WHERE layer=? AND id=?", project, h.OperationID).Scan(&action, &d.State, &rawError, &native); e != nil {
+		if e = tx.QueryRowContext(ctx, "SELECT action,state,error_class,native_operation_id,"+diagnosticVerificationDetailSQL+" FROM operations WHERE layer=? AND id=?", project, h.OperationID).Scan(&action, &d.State, &rawError, &native, &detail); e != nil {
 			return out, e
 		}
 		d.Action = diagnosticAction(action)
-		d.Cause = OperationCause(Receipt{Action: d.Action, State: d.State, ErrorClass: rawError})
+		d.Cause = diagnosticLedgerCause(Receipt{Action: d.Action, State: d.State, ErrorClass: rawError}, detail)
 		d.NativeReceipt = native != ""
 		d.GuestOutcome = "NOT_APPLICABLE"
 		d.OutputMetadata = "NOT_APPLICABLE"
