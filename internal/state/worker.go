@@ -78,8 +78,8 @@ func (w Worker) Execute(operationID string, effect NativeEffect, verify VerifyEf
 			_ = w.Store.Unknown(context.Background(), operationID, "VERIFYING", "VOLUME_SYNC_ACK_UNVERIFIED")
 			return
 		}
-		if verify(ctx) != nil {
-			_ = w.Store.Unknown(context.Background(), operationID, "VERIFYING", "VOLUME_SYNC_POSTCONDITION_UNVERIFIED")
+		if err := verify(ctx); err != nil {
+			_ = w.Store.unknownWithVerification(context.Background(), operationID, "VERIFYING", "VOLUME_SYNC_POSTCONDITION_UNVERIFIED", err)
 			return
 		}
 		if w.Store.Verified(context.Background(), operationID) != nil {
@@ -103,11 +103,11 @@ func (w Worker) Execute(operationID string, effect NativeEffect, verify VerifyEf
 			return
 		}
 		if errors.Is(err, ErrNoNativeChange) {
-			if verify(ctx) == nil {
+			if err := verify(ctx); err == nil {
 				_ = w.Store.CompleteWithoutNative(context.Background(), operationID)
 			} else {
-				_ = w.Store.Unknown(context.Background(), operationID,
-					"DISPATCHING", "NOOP_POSTCONDITION_UNVERIFIED")
+				_ = w.Store.unknownWithVerification(context.Background(), operationID,
+					"DISPATCHING", "NOOP_POSTCONDITION_UNVERIFIED", err)
 			}
 			return
 		}
@@ -198,7 +198,7 @@ func (w Worker) Execute(operationID string, effect NativeEffect, verify VerifyEf
 				reason = uncertain.Class
 			}
 		}
-		_ = w.Store.Unknown(context.Background(), operationID, "VERIFYING", reason)
+		_ = w.Store.unknownWithVerification(context.Background(), operationID, "VERIFYING", reason, err)
 		return
 	}
 	if err = w.Store.Verified(context.Background(), operationID); err != nil {

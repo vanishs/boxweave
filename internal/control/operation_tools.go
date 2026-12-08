@@ -161,6 +161,13 @@ func (s *Service) operationGetView(ctx context.Context, principal RequestPrincip
 	}
 	if in.wants("diagnostic") || in.wants("recovery") {
 		diagnostic := s.readOperationDiagnostic(ctx, result, in.WaitMS > 0)
+		if in.wants("diagnostic") && result.State == "UNKNOWN" {
+			detailCtx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+			if cause := s.Store.ReadVerificationCause(detailCtx, principal.Layer, result); cause != "" {
+				diagnostic.CauseDomain = cause
+			}
+			cancel()
+		}
 		navCtx, cancel := context.WithTimeout(ctx, 750*time.Millisecond)
 		navigation, navErr := s.Store.ReadRecoveryNavigation(navCtx, principal.Layer, result.ID)
 		cancel()

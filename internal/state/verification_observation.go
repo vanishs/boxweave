@@ -1,0 +1,71 @@
+package state
+
+import (
+	"context"
+	"errors"
+)
+
+// VerificationObservation records a bounded observation at verification time.
+// It never proves absence of effects, grants recovery authority, or changes the
+// original compatibility error class. Cause is not persisted or serialized.
+type VerificationObservation struct {
+	Reason string
+	Cause  error
+}
+
+func (e VerificationObservation) Error() string {
+	if verificationCause(e.Reason) != "" {
+		return e.Reason
+	}
+	return "POSTCONDITION_UNVERIFIED"
+}
+
+func (e VerificationObservation) Unwrap() error { return e.Cause }
+
+func verificationCause(reason string) string {
+	switch reason {
+	case "VERIFY_NATIVE_TERMINAL_FAILURE":
+		return "NATIVE_TERMINAL_FAILURE"
+	case "VERIFY_NATIVE_TERMINAL_NON_SUCCESS":
+		return "NATIVE_TERMINAL_NON_SUCCESS"
+	case "VERIFY_NATIVE_RECEIPT_UNAVAILABLE", "VERIFY_NATIVE_READ_UNVERIFIED", "VERIFY_NATIVE_OBSERVATION_INTERRUPTED":
+		return "NATIVE_OBSERVATION"
+	case "VERIFY_NATIVE_IDENTITY_UNVERIFIED":
+		return "NATIVE_IDENTITY"
+	case "VERIFY_LIFECYCLE_LEDGER_UNVERIFIED":
+		return "LIFECYCLE_LEDGER"
+	case "VERIFY_LIFECYCLE_NATIVE_UNVERIFIED":
+		return "LIFECYCLE_NATIVE"
+	case "VERIFY_REQUESTED_POSTSTATE_MISMATCH", "VERIFY_RESOURCE_POSTREAD_UNVERIFIED", "VERIFY_RESTART_PROOF_UNVERIFIED", "VERIFY_FORWARD_POSTSTATE_UNVERIFIED":
+		return "POSTCONDITION"
+	case "VERIFY_FORWARD_FINAL_DURABILITY_UNVERIFIED":
+		return "SQLITE_DURABILITY"
+	}
+	return ""
+}
+
+func (s *Store) unknownWithVerification(ctx context.Context, id, from, class string, err error) error {
+	var observation VerificationObservation
+	if errors.As(err, &observation) && verificationCause(observation.Reason) != "" {
+		return s.transitionWithDetail(ctx, id, from, "UNKNOWN", "", class, observation.Reason)
+	}
+	return s.Unknown(ctx, id, from, class)
+}
+
+// ReadVerificationCause projects only an allowlisted original event on the
+// same authorized Project and exact UNKNOWN receipt snapshot. A missing,
+// changed, historical or unreadable event yields no more specific cause.
+func (s *Store) ReadVerificationCause(ctx context.Context, layer string, r Receipt) string {
+	if layer == "" || r.ID == "" || r.State != "UNKNOWN" {
+		return ""
+	}
+	var detail string
+	err := s.db.QueryRowContext(ctx, `SELECT e.safe_detail FROM operation_events e
+ JOIN operations o ON o.id=e.operation_id
+ WHERE o.id=? AND o.layer=? AND o.state='UNKNOWN' AND o.updated_at=?
+ AND e.state='UNKNOWN' ORDER BY e.seq DESC LIMIT 1`, r.ID, layer, r.UpdatedAt).Scan(&detail)
+	if err != nil {
+		return ""
+	}
+	return verificationCause(detail)
+}

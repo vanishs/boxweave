@@ -27,6 +27,7 @@ func TestHistoricalRetirementPreimageExactTransform(t *testing.T) {
 	if !scopedRetirementPreimageValid(p, r) || !scopedHistoricalPreimageValid(p, r) {
 		t.Fatal("current preimage refused")
 	}
+	p.AfterProject.Config["restricted.devices.gpu"] = "block"
 	delete(p.AfterProject.Config, "restricted.snapshots")
 	delete(p.AfterProject.Config, "restricted.backups")
 	if scopedRetirementPreimageValid(p, r) || !scopedHistoricalPreimageValid(p, r) {

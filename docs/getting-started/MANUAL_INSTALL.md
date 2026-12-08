@@ -66,6 +66,12 @@ sudo incus network show "incusbr-$(id -u boxweave)"
 
 Do not add this user to incus-admin or sudo, or use the privileged Incus socket. The first confined Incus command normally provisions the dedicated per-user Project and bridge. Verify the actual native setup. If the Project, root pool/profile or exclusive per-user bridge is missing, resolve the native multi-user prerequisites using the matching Incus package documentation and actual fresh-plan output. The current installer derives its exact scope; do not use a foreign bridge or widen the service account privileges to make the plan pass. Never adopt unrelated resources or reuse an unknown BoxWeave ledger.
 
+### GPU permission in a GPU-capable build
+
+The matching GPU-capable installer prepares the dedicated restricted Project with `restricted.devices.gpu=allow` while keeping the default profile and new Boxes GPU-free. No GPU hardware, host driver installation or per-card allowlist is required for CPU-only use. This is a Project-wide native GPU permission, not a per-card confinement boundary; review the increased authority before approving the matching installation or forward plan. The controller remains nonroot and confined to the per-user socket; unrelated permissions remain unchanged.
+
+For an older GPU-block installation, use only the matching supported historical preparation/forward review path reported by the installer; exact recognized predecessor states may be migrated. Do not hand-edit the Project, force an unsupported lineage, reinstall over existing state, or widen native device permissions. Inspect the reviewed plan, exact candidate and digest, post-upgrade Doctor and authenticated `host_status.native.project_permissions` and GPU inventory. Configured GPU continuity is distinct from guest workload or reboot evidence. See [security](../design/SECURITY.md) and [GPU usage](USE_BOXWEAVE.md#use-a-shared-gpu-matching-gpu-capable-build).
+
 ## 2. Download verified installer
 
 Use the [current network contract](../design/NETWORK.md) and the [upgrade

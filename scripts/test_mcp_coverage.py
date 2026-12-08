@@ -6,6 +6,7 @@ from mcp_coverage import audit, selector
 from mcp_suite import digest, read_json
 from mcp_suite_profiles import cases_for
 from mcp_coverage import REGISTRY
+from mcp_suite_batch import select_cases
 
 
 class CoverageTests(unittest.TestCase):
@@ -19,9 +20,22 @@ class CoverageTests(unittest.TestCase):
         self.assertEqual(result["assertions"]["planned"], 579)
         self.assertIsNone(result["primary_selectors_expected_outcome"]["passed"])
         self.assertIn("operation_cancel:default", result["primary_selectors_expected_outcome"]["not_planned"])
-        refs = {c["id"] + "#" + s["id"] for c in cases for s in c["steps"]}
+        optional_gpu = select_cases(REGISTRY.parent / "gpu.json")
+        refs = {c["id"] + "#" + s["id"] for c in cases + optional_gpu for s in c["steps"]}
         for row in read_json(REGISTRY)["boundaries"]:
             self.assertTrue(set(row["witness_steps"]) <= refs, row["id"])
+
+    def test_gpu_manifest_is_opt_in_and_evidence_bounded(self):
+        cases = select_cases(REGISTRY.parent / "gpu.json")
+        self.assertEqual([c["id"] for c in cases], ["gpu-less-lifecycle", "gpu-shared-configuration"])
+        self.assertFalse(set(c["id"] for c in cases) & set(c["id"] for c in cases_for("full")))
+        result = audit(cases, {})
+        self.assertEqual(result["unmapped_selectors"], [])
+        self.assertEqual(result["steps"]["passed"], 0)
+        self.assertEqual(result["case_verdict_counts"], {"NOT_REPORTED": 2})
+        self.assertIn("gpu-physical-hardware-workload", result["selected_boundaries"]["not_planned"])
+        self.assertIn("gpu-nested-physical-workload", result["selected_boundaries"]["not_planned"])
+        self.assertIn("gpu-configured-forward-upgrade", result["selected_boundaries"]["not_planned"])
 
     def test_readonly_and_missing_reports(self):
         cases = cases_for("affected", case_ids=["inventory-readonly"])

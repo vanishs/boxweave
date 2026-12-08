@@ -13,7 +13,7 @@ func TestP3R1CommandContract(t *testing.T) {
 	original := os.Args
 	t.Cleanup(func() { os.Args = original })
 	// Help must not dispatch any retained command or private worker.
-	if len(cliCommands) != 53 {
+	if len(cliCommands) != 54 {
 		t.Fatalf("active generic command inventory: %d", len(cliCommands))
 	}
 	for command := range cliCommands {
@@ -47,6 +47,9 @@ func TestP3R1CommandContract(t *testing.T) {
 		{[]string{"native-peer-purge-plan", "--db", db}, "unsupported command"},
 		{[]string{"native-peer-root-unit-stage", "--help"}, "unsupported command"},
 		{[]string{"status", "-db", db, "-approve-local"}, "flag provided but not defined"},
+		{[]string{"artifact-export-local", "-db", db}, "flag provided but not defined"},
+		{[]string{"artifact-export-local", "-project", "user-1001"}, "LOCAL_ARTIFACT_REVIEW_REQUIRED"},
+		{[]string{"artifact-export-local", "-approve-export", "-output-dir", db}, "LOCAL_ARTIFACT_REVIEW_REQUIRED"},
 		{[]string{"serve", "-db", db, "-scoped-peer-fresh=false"}, "legacy controller mode unsupported"},
 		{[]string{"build-info", "-db", db}, "flag provided but not defined"},
 		{[]string{"native-scoped-offline-review", "-approve-local"}, "flag provided but not defined"},

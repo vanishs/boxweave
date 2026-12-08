@@ -254,6 +254,12 @@ func (p *RecoverPlan) SetWitness(w recovery.PlanWitness) {
 	}
 	// Explicit supported leaves; no arbitrary command or generic release.
 	switch w.Kind {
+	case state.RecoveryReleaseUpdate:
+		if p.OriginalAction != "box_update" || p.OriginalState != "UNKNOWN" {
+			p.Block("UNSUPPORTED_RECOVERY_LEAF")
+			return
+		}
+		p.Leaf = state.ReviewedUpdateReleaseLeaf
 	case state.RecoverySettle:
 		switch p.OriginalAction {
 		case "box_start", "box_restart", "box_stop", "box_update", "box_exec", "box_peer_set", "port_forward_create", "port_forward_delete":
@@ -274,6 +280,13 @@ func (p *RecoverPlan) SetWitness(w recovery.PlanWitness) {
 	p.Effects = []string{"ONLY_ORIGINAL_LEDGER_RECONCILIATION_VIA_EXISTING_RECOVERY"}
 	p.Preconditions = []string{"FRESH_ORIGINAL_AND_NATIVE_PROOF_REQUIRED", "AUTHENTICATED_MCP_AUTHORITY_REQUIRED", "SEPARATE_RECOVERY_IDEMPOTENCY_KEY_REQUIRED", "EXPLICIT_LOCAL_ROOT_APPROVAL_REQUIRED_FOR_CLI_APPLY"}
 	p.Postconditions = []string{"ORIGINAL_REOBSERVED", "EXACT_DURABLE_RECOVERY_RECEIPT", "NO_NATIVE_REPLAY", "UNRELATED_PROTECTION_UNCHANGED"}
+	if p.Leaf == state.ReviewedUpdateReleaseLeaf {
+		p.Route = "LOCAL_ROOT_REVIEWED_CONTAINED_UPDATE_RELEASE"
+		p.Authority = "LOCAL_ROOT_REVIEW"
+		p.Effects = []string{"RELEASE_ONLY_EXACT_ORIGINAL_BOX_CLAIM", "PRESERVE_ORIGINAL_UNKNOWN_AND_IDEMPOTENCY", "RECORD_SEPARATE_RECOVERY_AND_AUDIT"}
+		p.Preconditions = []string{"EXACT_TYPED_CONTAINED_UPDATE", "EXPIRED_ORIGINAL_NATIVE_RECEIPT_AND_IDLE_PROJECT", "STOPPED_PINNED_GPU_FREE_NATIVE_BOX", "FRESH_ORIGINAL_AND_NATIVE_PROOF_REQUIRED", "EXPLICIT_LOCAL_ROOT_APPROVAL_REQUIRED_FOR_CLI_APPLY"}
+		p.Postconditions = []string{"ORIGINAL_REMAINS_UNKNOWN", "EXACT_DURABLE_RECOVERY_RECEIPT", "CLAIM_REVIEWED_RELEASED", "NO_NATIVE_REPLAY", "UNRELATED_PROTECTION_UNCHANGED"}
+	}
 	p.ExpiresNS = p.IssuedNS + RecoverPlanTTL.Nanoseconds()
 	// Digest includes version, exact issue, installation, actor scope,
 	// original revision and proof, bounded resources, leaf and review window.
@@ -293,7 +306,7 @@ func (p RecoverPlan) reviewDigest() string {
 // ReviewMatches is pure structural verification for future D4. It does
 // NOT verify current native state or authorize a caller.
 func (p RecoverPlan) ReviewMatches(now time.Time) bool {
-	return p.Version == RecoverPlanVersion && p.Mode == "SCOPED_V2" && p.Leaf == "MCP_SETTLE_ORIGINAL_NO_REPLAY" && p.Status == "REVIEW_READY" && p.CanRepair && p.ApplyAvailable == (p.ObserverUID == 0) && !p.NativeRetried && p.IssuedNS <= now.UnixNano() && now.UnixNano() < p.ExpiresNS && p.ExpiresNS == p.IssuedNS+RecoverPlanTTL.Nanoseconds() && validSHA(p.ReviewSHA256) && p.ReviewSHA256 == p.reviewDigest()
+	return p.Version == RecoverPlanVersion && p.Mode == "SCOPED_V2" && (p.Leaf == "MCP_SETTLE_ORIGINAL_NO_REPLAY" || p.Leaf == state.ReviewedUpdateReleaseLeaf) && p.Status == "REVIEW_READY" && p.CanRepair && p.ApplyAvailable == (p.ObserverUID == 0) && !p.NativeRetried && p.IssuedNS <= now.UnixNano() && now.UnixNano() < p.ExpiresNS && p.ExpiresNS == p.IssuedNS+RecoverPlanTTL.Nanoseconds() && validSHA(p.ReviewSHA256) && p.ReviewSHA256 == p.reviewDigest()
 }
 
 // MatchesFresh compares all semantic review fields; only observation time

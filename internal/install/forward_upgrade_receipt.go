@@ -62,6 +62,11 @@ func validateForwardReceipt(r ForwardUpgradeReceipt) error {
 			!validRetirementReviewSHA(r.Review.RetainedCreateSHA) || r.Review.Pending != 1) {
 		return errors.New("UPGRADE_RECEIPT_RETAINED_CREATE_INVALID")
 	}
+	if (r.Review.RetainedUpdateID == "") != (r.Review.RetainedUpdateSHA == "") ||
+		r.Review.RetainedUpdateID != "" && (!scopedLifecycleID.MatchString(r.Review.RetainedUpdateID) ||
+			!validRetirementReviewSHA(r.Review.RetainedUpdateSHA) || r.Review.Pending != 1 || r.Review.RetainedCreateID != "") {
+		return errors.New("UPGRADE_RECEIPT_RETAINED_UPDATE_INVALID")
+	}
 	if r.NativeBefore != nil && !r.NativeBefore.valid() {
 		return errors.New("UPGRADE_RECEIPT_NATIVE_WITNESS_INVALID")
 	}

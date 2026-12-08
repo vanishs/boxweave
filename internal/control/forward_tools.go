@@ -204,10 +204,10 @@ func (s *Service) registerForwardTools(server *mcp.Server) {
 				return err
 			}
 			if err := s.Native.ObserveOwnedForward(ctx, box.Name, box.UUID, spec, true); err != nil {
-				return err
+				return state.VerificationObservation{Reason: "VERIFY_FORWARD_POSTSTATE_UNVERIFIED", Cause: err}
 			}
 			if err := s.Store.FinalizeVerifiedForward(ctx, r.ID, true); err != nil {
-				return state.VerificationUncertain{Class: "FORWARD_CREATE_FINAL_DURABILITY_UNVERIFIED"}
+				return state.VerificationObservation{Reason: "VERIFY_FORWARD_FINAL_DURABILITY_UNVERIFIED", Cause: err}
 			}
 			return state.ErrVerifiedForwardCommitted
 		}
@@ -292,10 +292,10 @@ func (s *Service) operateForwardDelete(ctx context.Context, req *mcp.CallToolReq
 			return err
 		}
 		if err := s.Native.ObserveOwnedForward(ctx, box.Name, box.UUID, spec, false); err != nil {
-			return err
+			return state.VerificationObservation{Reason: "VERIFY_FORWARD_POSTSTATE_UNVERIFIED", Cause: err}
 		}
 		if err := s.Store.FinalizeVerifiedForward(ctx, r.ID, false); err != nil {
-			return state.VerificationUncertain{Class: "FORWARD_DELETE_FINAL_DURABILITY_UNVERIFIED"}
+			return state.VerificationObservation{Reason: "VERIFY_FORWARD_FINAL_DURABILITY_UNVERIFIED", Cause: err}
 		}
 		return state.ErrVerifiedForwardCommitted
 	}
