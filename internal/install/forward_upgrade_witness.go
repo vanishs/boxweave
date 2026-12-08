@@ -36,7 +36,11 @@ func forwardLedger(ctx context.Context, p Plan, cold bool, review ForwardUpgrade
 	l, err := s.ReadScopedMaintenanceLedger(ctx, p.Project)
 	// Claims are durable history, not a count of live locks. The exact
 	// original states and claim lineage are verified by ForwardUpgradeDigest.
-	if err != nil || !forwardRetainableCreate(l, review.RetainedCreateID) || l.ForeignRows != 0 ||
+	retainable := forwardRetainableCreate(l, review.RetainedCreateID)
+	if review.RetainedUpdateID != "" {
+		retainable = review.RetainedCreateID == "" && forwardRetainableUpdate(l, review.RetainedUpdateID)
+	}
+	if err != nil || !retainable || l.ForeignRows != 0 ||
 		l.OrphanBindings != 0 || l.OrphanFences != 0 || len(l.LegacyPending) != 0 || len(l.LegacyCompactions) != 0 {
 		return zero, "", errors.New("UPGRADE_LEDGER_UNSETTLED_OR_SCOPE_UNVERIFIED")
 	}
@@ -46,6 +50,14 @@ func forwardLedger(ctx context.Context, p Plan, cold bool, review ForwardUpgrade
 			return zero, "", errors.New("UPGRADE_RETAINED_CREATE_EVIDENCE_CHANGED_OR_UNVERIFIED")
 		}
 		digest, e := s.ForwardUpgradeDigestRetainingCreate(ctx, p.Project, bridge, review.RetainedCreateID, proof)
+		return l, digest, e
+	}
+	if review.RetainedUpdateID != "" {
+		proof, original, e := forwardReadRetainedUpdate(ctx, p, s, review.RetainedUpdateID)
+		if e != nil || proof != review.RetainedUpdateSHA {
+			return zero, "", errors.New("UPGRADE_RETAINED_UPDATE_EVIDENCE_CHANGED_OR_UNVERIFIED")
+		}
+		digest, e := s.ForwardUpgradeDigestRetainingUpdate(ctx, p.Project, review.RetainedUpdateID, original)
 		return l, digest, e
 	}
 	digest, err := s.ForwardUpgradeDigest(ctx)

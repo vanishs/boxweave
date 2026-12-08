@@ -42,6 +42,8 @@ type ForwardUpgradeReview struct {
 	PersistentBlockers []state.ForwardPersistentBlocker `json:"persistent_blockers,omitempty"`
 	RetainedCreateID   string                           `json:"retained_create_id,omitempty"`
 	RetainedCreateSHA  string                           `json:"retained_create_sha256,omitempty"`
+	RetainedUpdateID   string                           `json:"retained_update_id,omitempty"`
+	RetainedUpdateSHA  string                           `json:"retained_update_sha256,omitempty"`
 }
 
 func forwardUpgradeTransition(from, to ForwardUpgradeIdentity) (string, error) {
@@ -129,6 +131,11 @@ func writeForwardCandidate(path string, raw []byte) error {
 func forwardReviewDigest(r ForwardUpgradeReview) string {
 	// Bind exact installed identity and target, not a changing count or a
 	// transient observation. The execution phase must re-observe quiescence.
+	if r.RetainedUpdateID != "" || r.RetainedUpdateSHA != "" {
+		return nativePrepareStateDigest("boxweave-forward-review-retained-update-v1", r.Schema, r.Baseline,
+			r.HostSHA256, r.Project, r.Source, r.Target, r.UnitSHA256, r.ManifestSHA, r.Transition,
+			r.UnitOverlaySHA256, r.RetainedUpdateID, r.RetainedUpdateSHA)
+	}
 	if r.RetainedCreateID != "" || r.RetainedCreateSHA != "" {
 		return nativePrepareStateDigest("boxweave-forward-review-retained-create-v1", r.Schema, r.Baseline,
 			r.HostSHA256, r.Project, r.Source, r.Target, r.UnitSHA256, r.ManifestSHA, r.Transition,
@@ -241,12 +248,31 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 				// Only the exact new target coordinator understands this
 				// receipt. Never let an older binary execute this exception.
 				self, e := sha("/proc/self/exe")
-				if r.Transition == "FORWARD" && len(r.Blockers) == 0 && e == nil && self == r.Target.SHA256 &&
-					forwardRetainableCreate(ledger, ledger.Originals[0].ID) {
+				if r.Transition == "FORWARD" && len(r.Blockers) == 0 && e == nil && self == r.Target.SHA256 {
 					id := ledger.Originals[0].ID
-					proof, _, e := forwardReadAbsentCreate(ctx, p, id)
-					if e == nil {
-						r.RetainedCreateID, r.RetainedCreateSHA = id, proof
+					switch {
+					case forwardRetainableCreate(ledger, id):
+						proof, _, e := forwardReadAbsentCreate(ctx, p, id)
+						if e == nil {
+							r.RetainedCreateID, r.RetainedCreateSHA = id, proof
+						} else {
+							r.Blockers = append(r.Blockers, e.Error())
+						}
+					case forwardRetainableUpdate(ledger, id):
+						s, e := state.OpenDiagnosticSnapshot(ctx, filepath.Join(p.StateDir, "ledger.sqlite"))
+						if e != nil {
+							r.Blockers = append(r.Blockers, "UPGRADE_RETAINED_UPDATE_CAPTURE_UNVERIFIED")
+						} else {
+							proof, _, e := forwardReadRetainedUpdate(ctx, p, s, id)
+							ce := s.Close()
+							if e == nil && ce == nil {
+								r.RetainedUpdateID, r.RetainedUpdateSHA = id, proof
+							} else {
+								r.Blockers = append(r.Blockers, "UPGRADE_RETAINED_UPDATE_CONTAINMENT_UNVERIFIED")
+							}
+						}
+					}
+					if r.RetainedCreateID != "" || r.RetainedUpdateID != "" {
 						l, _, e := forwardLedger(ctx, p, false, r)
 						if e == nil {
 							_, e = forwardNative(ctx, p, l)
@@ -256,12 +282,10 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 						} else if len(r.PersistentBlockers) == 1 && r.PersistentBlockers[0].Domain == "operations" && r.PersistentBlockers[0].Count == 1 {
 							r.PersistentBlockers = nil
 						}
-					} else {
-						r.Blockers = append(r.Blockers, e.Error())
 					}
 				}
-				if r.RetainedCreateID == "" {
-					r.Blockers = append(r.Blockers, "UPGRADE_UNSETTLED_ORIGINALS: reconcile without replay; for a provably absent pre-lifecycle Create, review using the exact target binary")
+				if r.RetainedCreateID == "" && r.RetainedUpdateID == "" {
+					r.Blockers = append(r.Blockers, "UPGRADE_UNSETTLED_ORIGINALS: reconcile without replay; only exact reviewed retained-original routes are supported")
 				}
 			}
 		}
@@ -281,7 +305,7 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 		if _, err := forwardFiles(ctx, p); err != nil {
 			r.Blockers = append(r.Blockers, "UPGRADE_EXTERNAL_STATE_UNVERIFIED")
 		}
-		if len(r.Blockers) == 0 && r.RetainedCreateID == "" {
+		if len(r.Blockers) == 0 && r.RetainedCreateID == "" && r.RetainedUpdateID == "" {
 			l, _, e := forwardLedger(ctx, p, false, r)
 			if e == nil {
 				_, e = forwardNative(ctx, p, l)

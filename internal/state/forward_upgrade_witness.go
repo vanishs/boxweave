@@ -68,7 +68,7 @@ func (s *DiagnosticSnapshot) ReviewForwardPersistentWork(ctx context.Context) ([
 // Refuse unsettled local cleanup in addition to business originals. The
 // live database is not opened or modified by this method.
 func (s *DiagnosticSnapshot) ForwardUpgradeDigest(ctx context.Context) (string, error) {
-	return s.forwardUpgradeDigest(ctx, "", "", "", "")
+	return s.forwardUpgradeDigest(ctx, "", "", "", "", false)
 }
 
 // ForwardUpgradeDigestRetainingCreate binds the exact protected pre-lifecycle
@@ -78,10 +78,20 @@ func (s *DiagnosticSnapshot) ForwardUpgradeDigestRetainingCreate(ctx context.Con
 	if !validHexID(id) || !scopedPeerSHA(originalSHA) {
 		return "", ErrInvalid
 	}
-	return s.forwardUpgradeDigest(ctx, project, bridge, id, originalSHA)
+	return s.forwardUpgradeDigest(ctx, project, bridge, id, originalSHA, false)
 }
 
-func (s *DiagnosticSnapshot) forwardUpgradeDigest(ctx context.Context, project, bridge, retainedID, originalSHA string) (string, error) {
+// ForwardUpgradeDigestRetainingUpdate preserves the exact unresolved Update
+// and its claims in the complete logical witness. It does not settle the
+// original or authorize any future native effect.
+func (s *DiagnosticSnapshot) ForwardUpgradeDigestRetainingUpdate(ctx context.Context, project, id, originalSHA string) (string, error) {
+	if !validHexID(id) || !scopedPeerSHA(originalSHA) {
+		return "", ErrInvalid
+	}
+	return s.forwardUpgradeDigest(ctx, project, "", id, originalSHA, true)
+}
+
+func (s *DiagnosticSnapshot) forwardUpgradeDigest(ctx context.Context, project, bridge, retainedID, originalSHA string, retainedUpdate bool) (string, error) {
 	tx, err := s.store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return "", err
@@ -107,9 +117,16 @@ func (s *DiagnosticSnapshot) forwardUpgradeDigest(ctx context.Context, project, 
 		return "", ErrDiagnosticInvalid
 	}
 	if retainedID != "" {
-		proof, e := readDiscardCreateTx(ctx, tx, project, bridge, retainedID, "")
-		if e != nil || proof.OriginalSHA256 != originalSHA {
-			return "", fmt.Errorf("UPGRADE_RETAINED_CREATE_LEDGER_UNVERIFIED")
+		if retainedUpdate {
+			proof, e := readForwardRetainedUpdateTx(ctx, tx, project, retainedID)
+			if e != nil || proof.Digest != originalSHA {
+				return "", fmt.Errorf("UPGRADE_RETAINED_UPDATE_LEDGER_UNVERIFIED")
+			}
+		} else {
+			proof, e := readDiscardCreateTx(ctx, tx, project, bridge, retainedID, "")
+			if e != nil || proof.OriginalSHA256 != originalSHA {
+				return "", fmt.Errorf("UPGRADE_RETAINED_CREATE_LEDGER_UNVERIFIED")
+			}
 		}
 	}
 	blockers, err := forwardPersistentBlockers(ctx, tx, retainedID)
