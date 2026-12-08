@@ -12,7 +12,7 @@ import (
 // A6: exercise the same protected ledger reader used by Root, then the
 // atomic finalizer. Native witnesses here are synthetic, not installed proof.
 func TestA6ScopedCreateAfterReviewedUpdate(t *testing.T) {
-	for _, mode := range []string{"normal", "completed-recovery", "legacy-release", "unreleased", "damaged-receipt", "other-live"} {
+	for _, mode := range []string{"normal", "completed-recovery", "discard-review", "discard-legacy-release", "legacy-release", "unreleased", "damaged-receipt", "other-live"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
 			s, box, a, old, target, proof := containedUnknownUpdateFixture(t)
@@ -44,7 +44,7 @@ func TestA6ScopedCreateAfterReviewedUpdate(t *testing.T) {
 			// Deliberate corruption of a private test ledger after admission
 			// models drift before Root verification. No installed DB is edited.
 			switch mode {
-			case "legacy-release":
+			case "legacy-release", "discard-legacy-release":
 				_, err = s.db.Exec("DELETE FROM recovery_audit WHERE operation_id=? AND decision='RECOVERY_UPDATE_CLAIM_RELEASED'", old.ID)
 			case "unreleased":
 				_, err = s.db.Exec("DELETE FROM recovery_audit WHERE operation_id=?", old.ID)
@@ -65,6 +65,25 @@ func TestA6ScopedCreateAfterReviewedUpdate(t *testing.T) {
 			final.ACL, err = peerscope.ACLName(box.Project, p1Bridge, p1UUID)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if mode == "discard-review" || mode == "discard-legacy-release" {
+				if err = s.Unknown(ctx, create.ID, "VERIFYING", "POSTCONDITION_UNVERIFIED"); err != nil {
+					t.Fatal(err)
+				}
+				d, e := ro.ReadRootDiscardCreate(ctx, box.Project, p1Bridge, create.ID, p1UUID)
+				if mode == "discard-legacy-release" {
+					if !errors.Is(e, ErrResourceLocked) {
+						t.Fatal("legacy history passed discard review", d, e)
+					}
+				} else if e != nil || d.Original.Quarantine != pin || d.Original.NativeID != "a6-native-create" {
+					t.Fatal("discard ledger proof", d, e)
+				}
+				p1AssertOriginal(t, s, create.ID, "UNKNOWN", "a6-native-create")
+				p1AssertOriginal(t, s, old.ID, "UNKNOWN", rNative)
+				if _, e = s.OwnedBox(ctx, box.Project, p1UUID); !errors.Is(e, ErrNotFound) {
+					t.Fatal("discard observation invented ownership", e)
+				}
+				return
 			}
 			if mode == "completed-recovery" {
 				if err = s.Unknown(ctx, create.ID, "VERIFYING", "FINAL_COMMIT_LOST"); err != nil {
