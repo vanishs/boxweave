@@ -19,6 +19,12 @@ func TestGPUSelectionAndReadback(t *testing.T) {
 	if !matchGPU(cards, g) || matchGPU(append(cards, cards[0]), g) {
 		t.Fatal("GPU uniqueness not enforced")
 	}
+	// Incus v7.7 gpuPhysical.validateConfig rejects pci together with
+	// vendorid/productid/id. Assert the wire shape independently of device().
+	dev := g.device()
+	if len(dev) != 3 || dev["type"] != "gpu" || dev["gputype"] != "physical" || dev["pci"] != g.PCI {
+		t.Fatalf("unexpected native selector: %v", dev)
+	}
 	i := &api.Instance{}
 	i.Config = api.ConfigMap{gpuIntentKey: g.marker()}
 	i.ExpandedConfig = api.ConfigMap{gpuIntentKey: g.marker()}
@@ -28,6 +34,21 @@ func TestGPUSelectionAndReadback(t *testing.T) {
 	if !ok || len(got) != 1 || got[0] != g {
 		t.Fatal("exact attachment not observed")
 	}
+	i.ExpandedDevices[gpuDeviceName]["vendorid"] = g.VendorID
+	if _, ok := observedGPU(i); ok {
+		t.Fatal("conflicting selector accepted")
+	}
+	i.ExpandedDevices[gpuDeviceName] = g.device()
+	i.ExpandedConfig[gpuIntentKey] = "0000:00:03.0/8086/1912"
+	if _, ok := observedGPU(i); ok {
+		t.Fatal("expanded marker drift accepted")
+	}
+	i.ExpandedConfig[gpuIntentKey] = g.marker()
+	i.Config[gpuIntentKey] = "0000:00:03.0/8086/1912"
+	if _, ok := observedGPU(i); ok {
+		t.Fatal("local marker drift accepted")
+	}
+	i.Config[gpuIntentKey] = g.marker()
 	i.Devices = nil
 	if _, ok := observedGPU(i); ok {
 		t.Fatal("inherited GPU accepted")

@@ -57,7 +57,9 @@ func (g GPUSelection) marker() string {
 }
 
 func (g GPUSelection) device() map[string]string {
-	return map[string]string{"type": "gpu", "gputype": "physical", "pci": g.PCI, "vendorid": g.VendorID, "productid": g.ProductID}
+	// Incus physical GPU validation makes pci mutually exclusive with id,
+	// vendorid and productid. The complete checked identity is in the marker.
+	return map[string]string{"type": "gpu", "gputype": "physical", "pci": g.PCI}
 }
 
 func ValidateGPUSelection(v *[]GPUSelection) error {
@@ -145,7 +147,11 @@ func observedGPU(inst *api.Instance) ([]GPUSelection, bool) {
 		if d["type"] != "gpu" && name != gpuDeviceName {
 			continue
 		}
-		g := GPUSelection{PCI: d["pci"], VendorID: d["vendorid"], ProductID: d["productid"]}
+		parts := strings.Split(inst.Config[gpuIntentKey], "/")
+		if len(parts) != 3 {
+			return nil, false
+		}
+		g := GPUSelection{PCI: parts[0], VendorID: parts[1], ProductID: parts[2]}
 		if name != gpuDeviceName || !g.valid() || !maps.Equal(d, g.device()) || !maps.Equal(inst.Devices[name], d) || inst.Config[gpuIntentKey] != g.marker() || inst.ExpandedConfig[gpuIntentKey] != g.marker() {
 			return nil, false
 		}
