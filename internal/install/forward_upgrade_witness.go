@@ -275,19 +275,19 @@ func forwardOperationInventoryError(ops []api.Operation) error {
 
 // Review is advisory; do not start Incus through socket activation. Use only
 // the exact already-verified Project. The fenced native witness remains final.
-func forwardReviewNativeOperations(ctx context.Context, p Plan) error {
+func forwardReviewNativeOperations(ctx context.Context, p Plan) (*ForwardNativeOperationSummary, error) {
 	if diagnosticUnitState(diagnosticSystemd(ctx, "incus.service", "LoadState", "ActiveState")) != "ACTIVE" {
-		return errors.New("UPGRADE_NATIVE_OPERATION_INVENTORY_UNVERIFIED")
+		return nil, errors.New("UPGRADE_NATIVE_OPERATION_INVENTORY_UNVERIFIED")
 	}
 	c, err := prepareClient(ctx)
 	if err != nil {
-		return errors.New("UPGRADE_NATIVE_OPERATION_INVENTORY_UNVERIFIED")
+		return nil, errors.New("UPGRADE_NATIVE_OPERATION_INVENTORY_UNVERIFIED")
 	}
 	ops, err := c.UseProject(p.Project).GetOperations()
 	if err != nil {
-		return errors.New("UPGRADE_NATIVE_OPERATION_INVENTORY_UNVERIFIED")
+		return nil, errors.New("UPGRADE_NATIVE_OPERATION_INVENTORY_UNVERIFIED")
 	}
-	return forwardOperationInventoryError(ops)
+	return forwardNativeOperationSummary(ops, p.Project), forwardOperationInventoryError(ops)
 }
 
 func forwardNativeObservationError(n MaintenanceNative, owned int) error {

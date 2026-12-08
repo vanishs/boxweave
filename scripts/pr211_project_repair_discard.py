@@ -575,10 +575,21 @@ def activate_fault_fixture(c, project, candidate, sha, retain_create=False):
             assert any("UPGRADE_UNSETTLED_ORIGINALS" in v for v in json.loads(blocked.stdout)["blockers"])
             # Even the new coordinator must refuse a present native instance.
             coordinator = str(target)
-            blocked = command(coordinator, "upgrade-plan", *args, "-project", project, ok=False)
-            assert not json.loads(blocked.stdout)["ready"]
-            assert not Path("/var/lib/boxweave-forward-upgrade-v1.json").exists()
-            assert upgrade_original_evidence(oid) == saved
+            before_native = native(project, name)
+            for _ in range(2):
+                blocked = command(coordinator, "upgrade-plan", *args, "-project", project, ok=False)
+                refusal = json.loads(blocked.stdout)
+                assert not refusal["ready"] and refusal["pending_originals"] == 1, refusal
+                assert "UPGRADE_RETAINED_CREATE_NATIVE_PRESENT" in refusal["blockers"], refusal
+                assert not refusal.get("retained_create_id") and not refusal.get("retained_create_sha256")
+                assert not Path("/var/lib/boxweave-forward-upgrade-v1.json").exists()
+                assert upgrade_original_evidence(oid) == saved
+                observed = native(project, name)
+                for key in ("status", "config", "devices"):
+                    assert observed[key] == before_native[key], key
+            assert before_native["config"]["user.boxweave.create_operation"] == oid
+            assert before_native["status"] == "Stopped"
+            print("PR255_FORWARD_PRESENT_CREATE_REFUSAL=PASS", oid, flush=True)
             # Test-only native removal of the exact disposable quarantine.
             # The real product never deletes as part of forward activation.
             command("incus", "delete", name, "--project", project)
