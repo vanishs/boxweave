@@ -175,8 +175,8 @@ func nicPrivate(devices api.DevicesMap) bool {
 // Instance-owned NICs use nicPrivate instead, and may explicitly allow
 // egress only after a reviewed box_create(internet=true) or box_update.
 func nicProfilePrivate(devices api.DevicesMap) bool {
-	for _, d := range devices {
-		if d["type"] == "gpu" {
+	for name, d := range devices {
+		if d["type"] == "gpu" || name == gpuDeviceName {
 			return false
 		}
 	}
@@ -427,6 +427,12 @@ func (r Reader) create(ctx context.Context, a InstanceAction, reserve ReserveCre
 	p, _, err := c.GetProfile("default")
 	if err != nil {
 		return "", err
+	}
+	if !nicProfilePrivate(p.Devices) {
+		return "", ErrUnsafeNetwork
+	}
+	if p.Config[gpuIntentKey] != "" {
+		return "", ErrGPUDrift
 	}
 	rootKey := ""
 	for name, d := range p.Devices {

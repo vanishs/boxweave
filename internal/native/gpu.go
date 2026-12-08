@@ -53,6 +53,7 @@ var (
 	ErrGPUDeviceUnverified = fmt.Errorf("GPU_RENDER_DEVICE_UNVERIFIED: requested render character device cannot be verified: %w", ErrGPUUnavailable)
 	ErrGPUDenied           = fmt.Errorf("PROJECT_GPU_DENIED: native Project GPU permission is not enabled: %w", ErrNativeUnsupported)
 	ErrGPUStopped          = fmt.Errorf("GPU_REQUIRES_STOPPED: stop the Box before changing its GPU: %w", ErrNativeUnsupported)
+	ErrGPUDetachRequired   = fmt.Errorf("GPU_DETACH_REQUIRED: detach the managed GPU before snapshot restore or rebuild: %w", ErrNativeUnsupported)
 	ErrGPUDrift            = fmt.Errorf("GPU_CONFIG_UNVERIFIED: native GPU configuration is not an exact managed attachment: %w", ErrNativeUnsupported)
 )
 
@@ -240,6 +241,19 @@ func observedGPU(inst *api.Instance) ([]GPUSelection, bool) {
 	return out, true
 }
 
+// CheckGPUFree verifies both local and expanded state, including orphaned
+// markers. A new Box must never inherit a source or profile GPU grant.
+func CheckGPUFree(inst *api.Instance) error {
+	gpus, ok := observedGPU(inst)
+	if !ok {
+		return ErrGPUDrift
+	}
+	if len(gpus) != 0 {
+		return ErrGPUDetachRequired
+	}
+	return nil
+}
+
 func verifyGPUAvailability(c incus.InstanceServer, project string, want GPUSelection) error {
 	p, _, err := c.GetProject(project)
 	if err != nil || p == nil || p.Name != project || p.Config["restricted"] != "true" {
@@ -327,6 +341,7 @@ func GPUDenialClass(err error) string {
 		{ErrGPUDenied, "PROJECT_GPU_DENIED"},
 		{ErrGPUStopped, "GPU_REQUIRES_STOPPED"},
 		{ErrGPUDrift, "GPU_CONFIG_UNVERIFIED"},
+		{ErrGPUDetachRequired, "GPU_DETACH_REQUIRED"},
 		{ErrGPUInvalid, "GPU_INVALID_SELECTION"},
 	} {
 		if errors.Is(err, v.err) {

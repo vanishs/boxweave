@@ -356,7 +356,8 @@ func nativeDone(ctx context.Context, r native.Reader, nativeID string) error {
 // marker and effective ACL. A native operation that left a same-name but
 // differently sized/resourced guest is NOT considered a complete Create.
 func exactCreateNativeShape(g native.BoxState, in createBoxInput) bool {
-	return (in.Description == nil || g.Description == *in.Description) && g.CPU == strconv.Itoa(in.CPU) &&
+	return g.GPUConfigState == "NONE" && len(g.GPUDevices) == 0 &&
+		(in.Description == nil || g.Description == *in.Description) && g.CPU == strconv.Itoa(in.CPU) &&
 		g.Memory == fmt.Sprintf("%dMiB", in.MemoryMiB) &&
 		g.RootDiskSize == fmt.Sprintf("%dGiB", in.DiskGiB) &&
 		g.Nesting == in.Nesting &&
