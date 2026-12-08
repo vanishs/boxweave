@@ -4,7 +4,7 @@
 
 Follow the owner's scope and sequence. Use current source, actual tool contracts and observed results; confirm the target and revision/resource identity. Historical records are evidence, not active tasks.
 
-Make the smallest useful change and run relevant checks. Reuse valid evidence; perform applicable integration and required acceptance before claiming completion. Continue independent work during waits, diagnose actual failures, and save material work in Git/PR or a useful handoff. Report limitations and unresolved effects. No mandatory bootstrap, BDH, checkpoint, learning cycle, repository tour or per-commit full CI.
+Make the smallest useful change and run relevant checks. Reuse valid evidence; perform applicable integration and required acceptance before claiming completion. [Continue authorized work](docs/development/AGENT_WORKFLOW.md#continue-without-owner-prompts) until completion or a genuine blocker, diagnose actual failures, and save material work in Git/PR or a useful handoff. Report limitations and unresolved effects. No mandatory bootstrap, BDH, checkpoint, learning cycle, repository tour or per-commit full CI.
 
 ## Development autonomy
 
