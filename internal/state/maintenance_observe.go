@@ -49,10 +49,11 @@ type MaintenanceRetiredBox struct {
 	DeleteOriginal string `json:"delete_original"`
 }
 type MaintenanceOriginal struct {
-	RetirementScope string `json:"retirement_scope,omitempty"`
-	BoxUUID         string `json:"box_uuid,omitempty"`
-	Incarnation     string `json:"incarnation,omitempty"`
-	ClaimProtection string `json:"claim_protection"`
+	ReviewedContainedUpdate bool   `json:"reviewed_contained_update,omitempty"`
+	RetirementScope         string `json:"retirement_scope,omitempty"`
+	BoxUUID                 string `json:"box_uuid,omitempty"`
+	Incarnation             string `json:"incarnation,omitempty"`
+	ClaimProtection         string `json:"claim_protection"`
 
 	ID            string `json:"id"`
 	Action        string `json:"action"`
@@ -235,14 +236,14 @@ func readMaintenanceLedgerBudget(ctx context.Context, tx *sql.Tx, project, exclu
  WHEN o.action NOT IN ('box_peer_set','port_forward_create','port_forward_delete') AND
  NOT EXISTS(SELECT 1 FROM operation_resource_claims c WHERE c.operation_id=o.id AND c.layer=o.layer AND c.resource_key='delete-project:'||o.layer) AND
  EXISTS(SELECT 1 FROM recovery_audit a WHERE a.operation_id=o.id AND a.decision='RELEASED') THEN 'REVIEWED_RELEASED'
- ELSE 'RETAINED' END
+ ELSE 'RETAINED' END, CASE WHEN `+reviewedContainedUpdateReleasedSQL+` THEN 1 ELSE 0 END
  FROM operations o WHERE o.layer=? AND o.id<>? AND (o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN','OBSERVING') ) ORDER BY o.id`, project, exclusion)
 	if e != nil {
 		return zero, e
 	}
 	for rows.Next() {
 		var v MaintenanceOriginal
-		if e = rows.Scan(&v.ID, &v.Action, &v.State, &v.BoxUUID, &v.Incarnation, &v.NativeReceipt, &v.Claims, &v.ClaimProtection); e != nil {
+		if e = rows.Scan(&v.ID, &v.Action, &v.State, &v.BoxUUID, &v.Incarnation, &v.NativeReceipt, &v.Claims, &v.ClaimProtection, &v.ReviewedContainedUpdate); e != nil {
 			break
 		}
 		if !validHexID(v.ID) {

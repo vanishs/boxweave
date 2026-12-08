@@ -3,11 +3,13 @@ package state
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/vanishs/boxweave/internal/networklimits"
+	"github.com/vanishs/boxweave/internal/peerscope"
 )
 
 func TestPR177D2ScopedRetiredAndLegacyRoutes(t *testing.T) {
@@ -154,5 +156,64 @@ func TestP3R2DiagnosticDigestBindsCapacityAndScope(t *testing.T) {
 	d.ScopedIdentityCapacity = nil
 	if d.ObservationDigest() == before {
 		t.Fatal("identity coverage not bound")
+	}
+}
+
+func TestDoctorPrioritizesUnknownOverHealthyAddressFences(t *testing.T) {
+	ctx := context.Background()
+	s, box, token := n3ScopedOwnedFixture(t)
+	// More than a page of healthy dual-stack dependencies, older than
+	// the UNKNOWN. Use normal scoped Create transactions.
+	for i := 0; i < 25; i++ {
+		name := fmt.Sprintf("doctor-page-%02d", i)
+		uuid := fmt.Sprintf("22222222-2222-4222-8222-%012d", i+1)
+		intent := ScopedCreateIntent{Schema: 2, Project: box.Project, Bridge: "incusbr-1001", Name: name, CPU: 1, MemoryMiB: 256, DiskGiB: 2, Options: json.RawMessage("{}")}
+		raw, _ := json.Marshal(intent)
+		o, err := s.AdmitScoped(ctx, Admission{Layer: box.Project, ActorID: token, TokenID: token, Key: "doctor-coverage-create-" + name, RequestID: name, Action: "box_create", ResourceKey: "box:" + name, SafeIntent: raw})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = s.Claim(ctx, o.ID); err != nil {
+			t.Fatal(err)
+		}
+		pin := VerifiedCreateBinding{"incusbr-1001", peerscope.QuarantineACL, fmt.Sprintf("02:16:3e:aa:bb:%02x", i+1), fmt.Sprintf("10.43.18.%d", i+50), fmt.Sprintf("fd43:18::%x", i+50)}
+		ok, err := s.StageCreateBinding(ctx, o.ID, box.Project, name, pin)
+		if err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		if err = s.NativeAck(ctx, o.ID, "native-"+name); err != nil {
+			t.Fatal(err)
+		}
+		pin.ACL, err = peerscope.ACLName(box.Project, "incusbr-1001", uuid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = s.FinalizeVerifiedScopedCreate(ctx, o.ID, box.Project, name, uuid, pin); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, err := json.Marshal(map[string]any{"box_id": box.UUID, "changes": map[string]any{"Description": "fixture"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, err := s.AdmitScoped(ctx, Admission{Layer: box.Project, ActorID: token, TokenID: token, Key: "doctor-coverage-update-unknown", RequestID: "update", Action: "box_update", ResourceKey: "box:" + box.Name, BoxUUID: box.UUID, Incarnation: box.Incarnation, SafeIntent: raw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Claim(ctx, o.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.NativeAck(ctx, o.ID, rNative); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Unknown(ctx, o.ID, "VERIFYING", "POSTCONDITION_UNVERIFIED"); err != nil {
+		t.Fatal(err)
+	}
+	l, err := (&DiagnosticSnapshot{store: s}).ReadLedger(ctx, box.Project, "SCOPED_V2", "incusbr-1001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.ActiveCount != 1 || len(l.Activity.Issues) != 1 || l.Activity.Issues[0].OperationID != o.ID || l.Activity.Issues[0].Disposition != "HOST_REVIEW_REQUIRED" {
+		t.Fatal("current UNKNOWN hidden by healthy dependencies", l.Active, l.Activity.Issues)
 	}
 }

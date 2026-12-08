@@ -116,7 +116,8 @@ type stopBoxInput struct {
 }
 
 type updateBoxInput struct {
-	Description *string `json:"description,omitempty" jsonschema:"Optional Box description; up to 512 UTF-8 bytes. Empty clears the description."`
+	GPUDevices  *[]native.GPUSelection `json:"gpu_devices,omitempty" jsonschema:"Omit to preserve GPU; empty list removes; one exact PCI GPU selection from host_status attaches it to a stopped Box. GPU is shared, not reserved."`
+	Description *string                `json:"description,omitempty" jsonschema:"Optional Box description; up to 512 UTF-8 bytes. Empty clears the description."`
 	native.InstanceOptions
 	BoxID          string `json:"box_id"`
 	IdempotencyKey string `json:"idempotency_key"`
@@ -352,7 +353,8 @@ func nativeDone(ctx context.Context, r native.Reader, nativeID string) error {
 // marker and effective ACL. A native operation that left a same-name but
 // differently sized/resourced guest is NOT considered a complete Create.
 func exactCreateNativeShape(g native.BoxState, in createBoxInput) bool {
-	return (in.Description == nil || g.Description == *in.Description) && g.CPU == strconv.Itoa(in.CPU) &&
+	return g.GPUConfigState == "NONE" && len(g.GPUDevices) == 0 &&
+		(in.Description == nil || g.Description == *in.Description) && g.CPU == strconv.Itoa(in.CPU) &&
 		g.Memory == fmt.Sprintf("%dMiB", in.MemoryMiB) &&
 		g.RootDiskSize == fmt.Sprintf("%dGiB", in.DiskGiB) &&
 		g.Nesting == in.Nesting &&
@@ -533,17 +535,17 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 		})
 
 	addStrictTool(server, &mcp.Tool{Name: "box_update",
-		Description: fmt.Sprintf("Patch exact owned Box by presence-aware typed dotted Incus options; explicit false differs from omission. CPU %d..%d, memory_mib %d..%d and disk_gib %d..%d (grow only); invalid bounds are rejected before admission unless an original key is replayed. Mapping, AppArmor, and interception changes require safe stopped-instance capability; never permit privileged or raw config fallbacks.", resourcepolicy.MinCPU, resourcepolicy.MaxCPU, resourcepolicy.MinMemoryMiB, resourcepolicy.MaxMemoryMiB, resourcepolicy.MinRootGiB, resourcepolicy.MaxRootGiB),
+		Description: fmt.Sprintf("Patch exact owned Box by presence-aware typed dotted Incus options; explicit false differs from omission. CPU %d..%d, memory_mib %d..%d and disk_gib %d..%d (grow only); invalid bounds are rejected before admission unless an original key is replayed. GPU changes require stopped Box, explicit exact PCI selection or empty list for removal. Mapping, AppArmor, and interception changes require safe stopped-instance capability; never permit privileged or raw config fallbacks.", resourcepolicy.MinCPU, resourcepolicy.MaxCPU, resourcepolicy.MinMemoryMiB, resourcepolicy.MaxMemoryMiB, resourcepolicy.MinRootGiB, resourcepolicy.MaxRootGiB),
 		Annotations: mutationAnnotations(true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in updateBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
 			if _, err := s.requestPrincipal(req); err != nil {
 				return nil, state.Receipt{}, err
 			}
-			if in.Description == nil && in.Internet == nil && in.CPU == nil && in.MemoryMiB == nil &&
+			if in.GPUDevices == nil && in.Description == nil && in.Internet == nil && in.CPU == nil && in.MemoryMiB == nil &&
 				in.DiskGiB == nil && in.Nesting == nil && in.InstanceOptions.IsZero() {
 				return nil, state.Receipt{}, native.ErrNativeUnsupported
 			}
-			changes := native.InstanceChanges{Description: in.Description, CPU: in.CPU, MemoryMiB: in.MemoryMiB, DiskGiB: in.DiskGiB,
+			changes := native.InstanceChanges{GPUDevices: in.GPUDevices, Description: in.Description, CPU: in.CPU, MemoryMiB: in.MemoryMiB, DiskGiB: in.DiskGiB,
 				Nesting: in.Nesting, Internet: in.Internet, Options: in.InstanceOptions}
 			intent := struct {
 				BoxID   string                 `json:"box_id"`
@@ -563,7 +565,7 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 			if field, reason := resourcepolicy.BoxInputIssue(in.CPU, in.MemoryMiB, in.DiskGiB); field != "" {
 				return nil, state.Receipt{}, inputFieldFailure(field, reason)
 			}
-			if in.InstanceOptions.ValidateTuning() != nil || in.Description != nil && len(*in.Description) > 512 {
+			if in.InstanceOptions.ValidateTuning() != nil || native.ValidateGPUSelection(in.GPUDevices) != nil || in.Description != nil && len(*in.Description) > 512 {
 				return nil, state.Receipt{}, state.ErrInvalid
 			}
 			box, err := s.readOwned(ctx, req, in.BoxID)

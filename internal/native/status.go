@@ -214,7 +214,7 @@ func (r Reader) readConfined(ctx context.Context) (Status, incus.InstanceServer)
 	// Share the exact admission guard with doctor/host_status so a
 	// misconfigured NIC is rejected before any mutation, not only at
 	// the later Create/Start call. This is not packet-level acceptance.
-	s.NICConfigured = nicProfilePrivate(profile.Devices)
+	s.NICConfigured = nicProfilePrivate(profile.Devices) && profile.Config[gpuIntentKey] == ""
 	if !s.NICConfigured {
 		s.ErrorClass = "DEFAULT_NIC_NOT_CONFIGURED"
 		return s, nil

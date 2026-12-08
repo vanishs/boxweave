@@ -36,7 +36,11 @@ func forwardLedger(ctx context.Context, p Plan, cold bool, review ForwardUpgrade
 	l, err := s.ReadScopedMaintenanceLedger(ctx, p.Project)
 	// Claims are durable history, not a count of live locks. The exact
 	// original states and claim lineage are verified by ForwardUpgradeDigest.
-	if err != nil || !forwardRetainableCreate(l, review.RetainedCreateID) || l.ForeignRows != 0 ||
+	retainable := forwardRetainableCreate(l, review.RetainedCreateID)
+	if review.RetainedUpdateID != "" {
+		retainable = review.RetainedCreateID == "" && forwardRetainableUpdate(l, review.RetainedUpdateID)
+	}
+	if err != nil || !retainable || l.ForeignRows != 0 ||
 		l.OrphanBindings != 0 || l.OrphanFences != 0 || len(l.LegacyPending) != 0 || len(l.LegacyCompactions) != 0 {
 		return zero, "", errors.New("UPGRADE_LEDGER_UNSETTLED_OR_SCOPE_UNVERIFIED")
 	}
@@ -48,6 +52,14 @@ func forwardLedger(ctx context.Context, p Plan, cold bool, review ForwardUpgrade
 		digest, e := s.ForwardUpgradeDigestRetainingCreate(ctx, p.Project, bridge, review.RetainedCreateID, proof)
 		return l, digest, e
 	}
+	if review.RetainedUpdateID != "" {
+		proof, original, e := forwardReadRetainedUpdate(ctx, p, s, review.RetainedUpdateID)
+		if e != nil || proof != review.RetainedUpdateSHA {
+			return zero, "", errors.New("UPGRADE_RETAINED_UPDATE_EVIDENCE_CHANGED_OR_UNVERIFIED")
+		}
+		digest, e := s.ForwardUpgradeDigestRetainingUpdate(ctx, p.Project, review.RetainedUpdateID, original)
+		return l, digest, e
+	}
 	digest, err := s.ForwardUpgradeDigest(ctx)
 	return l, digest, err
 }
@@ -55,7 +67,20 @@ func forwardLedger(ctx context.Context, p Plan, cold bool, review ForwardUpgrade
 // No broad UNKNOWN exception: the existing discard proof supports a single
 // protected, acknowledged, plain pre-lifecycle Create. All other originals
 // remain blockers, including an in-flight reviewed recovery.
+// Keep reviewed releases visible in the complete ledger and native witness;
+// this projection selects only work that still blocks replacement.
+func forwardBlockingOriginals(l state.MaintenanceLedger) []state.MaintenanceOriginal {
+	out := []state.MaintenanceOriginal{}
+	for _, o := range l.Originals {
+		if o.ReviewedContainedUpdate && o.State == "UNKNOWN" && o.Action == "box_update" && o.ClaimProtection == "REVIEWED_RELEASED" && o.Claims == 1 && o.NativeReceipt {
+			continue
+		}
+		out = append(out, o)
+	}
+	return out
+}
 func forwardRetainableCreate(l state.MaintenanceLedger, id string) bool {
+	l.Originals = forwardBlockingOriginals(l)
 	if id == "" {
 		return len(l.Originals) == 0
 	}
@@ -65,6 +90,22 @@ func forwardRetainableCreate(l state.MaintenanceLedger, id string) bool {
 	o := l.Originals[0]
 	return o.ID == id && o.Action == "box_create" && o.State == "UNKNOWN" &&
 		o.NativeReceipt && o.Claims > 0 && o.ClaimProtection == "RETAINED"
+}
+
+// Classify the native name lookup for the existing absent-only contract.
+// A matching present marker is diagnostic evidence, not verified ownership,
+// containment, or permission to retain a present instance during upgrade.
+func forwardRetainedCreateAbsenceError(inst *api.Instance, err error, original state.ScopedCreateOriginalProof) error {
+	if inst == nil && api.StatusErrorCheck(err, http.StatusNotFound) {
+		return nil
+	}
+	if err == nil && inst != nil && inst.Name == original.Intent.Name && inst.Project == original.Intent.Project {
+		if inst.Config["user.boxweave.create_operation"] == original.OriginalID {
+			return errors.New("UPGRADE_RETAINED_CREATE_NATIVE_PRESENT")
+		}
+		return errors.New("UPGRADE_RETAINED_CREATE_NATIVE_IDENTITY_UNVERIFIED")
+	}
+	return errors.New("UPGRADE_RETAINED_CREATE_ABSENCE_UNVERIFIED")
 }
 
 // Read-only counterpart of the absent branch of observeDiscardCreate.
@@ -104,7 +145,7 @@ func forwardReadAbsentCreate(ctx context.Context, p Plan, id string) (string, st
 	defer db.Close()
 	orig, err := db.ReadRootDiscardCreate(ctx, r.Project, r.Bridge, id, "")
 	if err != nil {
-		return block()
+		return "", "", errors.New("UPGRADE_RETAINED_CREATE_LEDGER_UNVERIFIED")
 	}
 	c, err := prepareClient(ctx)
 	if err != nil {
@@ -116,6 +157,10 @@ func forwardReadAbsentCreate(ctx context.Context, p Plan, id string) (string, st
 		return block()
 	}
 	name := orig.Original.Intent.Name
+	inst, _, err := own.GetInstance(name)
+	if e := forwardRetainedCreateAbsenceError(inst, err, orig.Original); e != nil {
+		return "", "", e
+	}
 	pf, _, nw, err := nativePeerFreshQuarantineRead(ctx, c, r, "")
 	if err != nil || nativeScopedLifecycleInventory(ctx, c, db, r, nw, "", "", "") != nil {
 		return block()
@@ -125,8 +170,9 @@ func forwardReadAbsentCreate(ctx context.Context, p Plan, id string) (string, st
 		return block()
 	}
 	for i := 0; i < 2; i++ {
-		if _, _, err = own.GetInstance(name); !api.StatusErrorCheck(err, http.StatusNotFound) {
-			return block()
+		inst, _, err = own.GetInstance(name)
+		if e := forwardRetainedCreateAbsenceError(inst, err, orig.Original); e != nil {
+			return "", "", e
 		}
 		if _, _, err = own.GetStoragePoolVolume(pool, "container", name); !api.StatusErrorCheck(err, http.StatusNotFound) {
 			return block()

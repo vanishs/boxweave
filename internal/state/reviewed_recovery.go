@@ -19,7 +19,7 @@ type ReviewedRecoveryBinding struct {
 }
 
 func (b ReviewedRecoveryBinding) valid() bool {
-	return scopedPeerSHA(b.ReviewSHA256) && scopedPeerSHA(b.OriginalSHA256) && scopedPeerSHA(b.LedgerSHA256) && scopedPeerSHA(b.WitnessSHA256) && (b.Mode == "LEGACY" || b.Mode == "SCOPED_V2") && (b.Leaf == "MCP_SETTLE_ORIGINAL_NO_REPLAY" || b.Leaf == "MCP_BIND_ORIGINAL_IDENTITY" || b.Leaf == "MCP_REPAIR_ORIGINAL_PIN_LEDGER") && b.ExpiresNS > 0
+	return scopedPeerSHA(b.ReviewSHA256) && scopedPeerSHA(b.OriginalSHA256) && scopedPeerSHA(b.LedgerSHA256) && scopedPeerSHA(b.WitnessSHA256) && (b.Mode == "LEGACY" || b.Mode == "SCOPED_V2") && (b.Leaf == "MCP_SETTLE_ORIGINAL_NO_REPLAY" || b.Leaf == "MCP_BIND_ORIGINAL_IDENTITY" || b.Leaf == "MCP_REPAIR_ORIGINAL_PIN_LEDGER" || b.Leaf == ReviewedUpdateReleaseLeaf) && b.ExpiresNS > 0
 }
 func reviewDigestOf(r RecoveryRequest) string {
 	if r.Review == nil {
@@ -47,6 +47,9 @@ func RecoveryWitnessDigest(t RecoveryTarget, p RecoveryProof) string {
 func reviewedRecoveryLeaf(t RecoveryTarget, p RecoveryProof, mode string) string {
 	if mode != "SCOPED_V2" || (t.Action == "box_peer_set" && !t.ScopedPeer) {
 		return ""
+	}
+	if p.Kind == RecoveryReleaseUpdate && t.Action == "box_update" {
+		return ReviewedUpdateReleaseLeaf
 	}
 	if p.Kind == RecoverySettle {
 		switch t.Action {

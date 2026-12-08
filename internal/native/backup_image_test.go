@@ -42,7 +42,7 @@ func backupTestTar(t *testing.T, entries []backupTestEntry) []byte {
 func TestBackupRootImageProjection(t *testing.T) {
 	ctx := context.Background()
 	base := []backupTestEntry{
-		{"backup/index.yaml", "type: container\noptimized: false\nconfig:\n  container:\n    architecture: x86_64\n    config:\n      user.secret: never-forward-this-metadata\n", "", tar.TypeReg},
+		{"backup/index.yaml", "type: container\noptimized: false\nconfig:\n  container:\n    architecture: x86_64\n    config:\n      user.secret: never-forward-this-metadata\n      user.boxweave.gpu: never-forward-this-metadata\n    devices:\n      bw-gpu0:\n        type: gpu\n        pci: 0000:00:02.0\n", "", tar.TypeReg},
 		{"backup/container/metadata.yaml", "properties:\n  user.secret: never-forward-this-metadata\n", "", tar.TypeReg},
 		{"backup/container/devices/", "", "", tar.TypeDir},
 		{"backup/container/state/", "", "", tar.TypeDir},
@@ -81,7 +81,7 @@ func TestBackupRootImageProjection(t *testing.T) {
 			t.Fatal(e)
 		}
 		seen[h.Name] = true
-		if bytes.Contains(raw, []byte("never-forward-this-metadata")) || (h.Name != "metadata.yaml" && !strings.HasPrefix(h.Name, "rootfs")) {
+		if bytes.Contains(raw, []byte("never-forward-this-metadata")) || bytes.Contains(raw, []byte("bw-gpu0")) || bytes.Contains(raw, []byte("user.boxweave.gpu")) || bytes.Contains(raw, []byte("0000:00:02.0")) || (h.Name != "metadata.yaml" && !strings.HasPrefix(h.Name, "rootfs")) {
 			t.Fatal("source policy metadata forwarded")
 		}
 		if h.Name == "rootfs/root/marker" && string(raw) != "root-data" {

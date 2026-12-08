@@ -38,6 +38,12 @@ The MCP service binds to its own loopback by default. An outer forward to a gues
 
 Physical LAN reachability of an inner service through native forwarding requires explicit per-layer forwarding where supported. Guest-local success alone does not prove external reachability. BoxWeave does not manage tunnels or a cross-layer routing protocol.
 
+## Layer-local GPU sharing (candidate)
+
+Each controller selects only a currently observed, eligible GPU in its own host namespace and attaches it to directly owned Boxes. A parent's card listing or explicit attachment is not automatically inherited by grandchildren. The same typed operation may be used at each layer where the native runtime actually supports it; metadata eligibility does not prove native Start or guest access. There is no hardcoded product depth limit or cross-layer orchestration, and no guarantee of arbitrary-depth GPU functionality. Linux user namespaces, driver, ancestor cgroups, mount/LSM and native runtime limitations still apply.
+
+The P5 Intel fixture demonstrated L0 workload and L0-to-L1 delegation, and L2 configuration; L2 Start/guest workload and inner configured-GPU upgrade remain unverified. Incus 7.7 source suggests a user-namespace native physical-device limitation, but the original failed Start receipt expired, so the historical cause is not established. Retain the original, avoid native replay and do not widen unix-char/device privileges or substitute a raw/admin path. No new nested admission restriction is introduced for this candidate. See [GPU contract](MCP_TOOL_CONTRACTS.md#shared-gpu-candidate) and [P5 record](../development/GPU_SUPPORT_PLAN.md).
+
 ## Development and acceptance use
 
 Use a suitable authorized nested or reused lab for affected lifecycle, Exec, file, network, authentication, durable recovery and installation tests. Successful native functional tests count at their demonstrated scope. Test physical reachability, quota, fresh-host behavior or stronger isolation separately when the assertion requires it. See [quality gates](../process/QUALITY_GATES.md) and [acceptance](../verification/ACCEPTANCE.md).

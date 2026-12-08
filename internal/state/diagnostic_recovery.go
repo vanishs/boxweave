@@ -177,6 +177,8 @@ func (s *DiagnosticSnapshot) CheckScopedPlanRecoveryProof(ctx context.Context, t
 		return ErrResourceLocked
 	}
 	switch {
+	case p.Kind == RecoveryReleaseUpdate:
+		e = checkContainedUpdateReleaseTx(ctx, tx, t, p)
 	case p.Kind == RecoveryRepairPin:
 		e = checkCreatePinRepairTx(ctx, tx, t, p)
 	case p.Kind == RecoverySettle && t.Action == "box_peer_set":

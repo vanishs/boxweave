@@ -29,6 +29,11 @@ def digest(value):
     return hashlib.sha256(canonical(value)).hexdigest()
 
 
+def run_box_prefix(run_id):
+    """Derive a bounded native Box-name prefix, independent of run ID syntax."""
+    return "bw-" + hashlib.sha256(run_id.encode("utf-8")).hexdigest()[:32]
+
+
 def unique_object(pairs):
     out = {}
     for key, value in pairs:
@@ -127,7 +132,7 @@ def validate(suite):
     variables, inputs = suite.get("variables", {}), suite.get("inputs", [])
     if not isinstance(variables, dict) or not isinstance(inputs, list):
         raise ValueError("invalid variables or inputs")
-    names = list(variables) + inputs + ["run_id"]
+    names = list(variables) + inputs + ["run_id", "run_box_prefix"]
     if not all(isinstance(n, str) and NAME.fullmatch(n) for n in names) or len(set(names)) != len(names):
         raise ValueError("invalid or duplicate variable name")
     tags = suite.get("tags", [])
@@ -297,7 +302,8 @@ def run(suite, client, *, inputs, run_id, journal, evidence_kind="LOOPBACK_MCP",
         raise ValueError("run_id must be 16..80 safe characters")
     if not isinstance(inputs, dict) or set(inputs) != set(suite.get("inputs", [])):
         raise ValueError("exact declared inputs required")
-    env = {**copy.deepcopy(suite.get("variables", {})), **copy.deepcopy(inputs), "run_id": run_id}
+    env = {**copy.deepcopy(suite.get("variables", {})), **copy.deepcopy(inputs),
+           "run_id": run_id, "run_box_prefix": run_box_prefix(run_id)}
     canonical(env)
     catalog = client.all_tools()
     required = {s["tool"] for s in suite["steps"]}

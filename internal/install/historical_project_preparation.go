@@ -13,10 +13,22 @@ import (
 // capabilities introduced after the original preparation. An arbitrary
 // drifted Project or an installation without a preimage is not migration.
 func historicalPreparationPolicy(pre scopedRetirementPreimage, actual api.ProjectPut) bool {
-	current := nativePrepareProject(pre.BeforeProject)
-	return forwardRecordedProjectValid(pre.BeforeProject, pre.AfterProject) &&
-		!reflect.DeepEqual(pre.AfterProject, current) &&
-		(reflect.DeepEqual(actual, pre.AfterProject) || reflect.DeepEqual(actual, current))
+	stages := recordedProjectPolicyStages(pre.BeforeProject)
+	// A current original needs no historical migration. An older original
+	// may already have traversed one or more exact intermediate releases.
+	if reflect.DeepEqual(pre.AfterProject, stages[len(stages)-1]) {
+		return false
+	}
+	originalSeen := false
+	for _, stage := range stages {
+		if reflect.DeepEqual(pre.AfterProject, stage) {
+			originalSeen = true
+		}
+		if originalSeen && reflect.DeepEqual(actual, stage) {
+			return true
+		}
+	}
+	return false
 }
 
 // Only a host-local stopped-controller upgrade coordinator may use this

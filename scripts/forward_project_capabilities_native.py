@@ -1,4 +1,4 @@
-"""One-use installed MCP HTTP proxy capability acceptance."""
+"""One-use installed MCP proxy and GPU-free capability acceptance."""
 import http.client
 import ipaddress
 import os
@@ -38,6 +38,8 @@ def status(m, mode, proxy="allow"):
     n = h["native"]
     assert n["project"] == project and n["project_permissions"]["restricted.devices.proxy"] == proxy, n
     assert n["external_forward_policy"] == mode, n
+    assert n["project_permissions"]["restricted.devices.gpu"] == "allow"
+    assert h["gpu_inventory"]["state"] in {"OBSERVED", "PARTIAL", "UNAVAILABLE"}
 
 def connect(mode, proxy="allow"):
     # Read-only connection establishment retry; never retry a mutation.
@@ -98,7 +100,14 @@ try:
                      disk_gib=2, start=True, internet=False)
     uuid = created["box_uuid"]
     assert command("sudo", "incus", "--project", project, "config", "get", name, "volatile.uuid") == uuid
+    initial = m.call("box_get", {"box_id": uuid}).structured["box"]
+    assert initial["gpu_config_state"] == "NONE" and not initial.get("gpu_devices")
     mutate(m, "box_wait_ready", "ready", box_id=uuid, checks=["running", "exec", "ipv4"], timeout_seconds=120)
+    running = mutate(m, "box_update", "gpu-running-empty", want="FAILED",
+                     box_id=uuid, gpu_devices=[])
+    assert running["error_class"] == "GPU_REQUIRES_STOPPED" and not running.get("native_operation_id")
+    assert m.call("box_get", {"box_id": uuid}).structured["box"]["gpu_config_state"] == "NONE"
+    print("GPU_FREE_CREATE_AND_RUNNING_CHANGE_DENIAL=PASS", flush=True)
     setup = mutate(m, "box_exec", "http", box_id=uuid, argv=["/bin/sh", "-ec",
         "install -d -m 755 /srv/bw-http; printf 'BoxWeave HTTP test OK\\n' > /srv/bw-http/index.html; "
         "systemd-run --unit=bw-http --property=User=nobody --property=NoNewPrivileges=yes "
@@ -153,6 +162,20 @@ try:
     status(m, "all")
     print("FORWARD_INSTALL_PROJECT_PROXY_DENIAL=PASS", flush=True)
     mutate(m, "box_stop", "stop", box_id=uuid)
+    inventory = m.host_status()["gpu_inventory"]
+    if inventory["state"] == "OBSERVED" and inventory["observed_card_count"] == 0:
+        assert inventory["eligible_card_count"] == 0 and inventory["cards"] == []
+        missing = mutate(m, "box_update", "gpu-no-card", want="FAILED", box_id=uuid,
+                         gpu_devices=[{"pci": "0000:00:00.0", "vendor_id": "ffff", "product_id": "ffff"}])
+        assert missing["error_class"] == "GPU_INVENTORY_UNVERIFIED" and not missing.get("native_operation_id")
+        print("GPU_NO_CARD_DISPATCH_DENIAL=PASS", flush=True)
+    else:
+        print("GPU_NO_CARD_DISPATCH_DENIAL=SKIP_INVENTORY_NOT_OBSERVED_EMPTY", flush=True)
+    mutate(m, "box_update", "gpu-empty", box_id=uuid, gpu_devices=[])
+    observed = m.call("box_get", {"box_id": uuid}).structured["box"]
+    assert observed["native_state"] == "Stopped" and observed["gpu_config_state"] == "NONE"
+    assert not observed.get("gpu_devices")
+    print("GPU_EMPTY_SET_AND_CPU_LIFECYCLE=PASS", flush=True)
     mutate(m, "box_delete", "delete", box_id=uuid)
     assert not command("sudo", "incus", "--project", project, "list", "-c", "n", "-f", "csv")
 finally:

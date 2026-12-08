@@ -127,6 +127,9 @@ func (r Reader) publishExactArchiveImage(ctx context.Context, name, uuid, public
 	if inst.Status != "Stopped" || inst.Type != "container" {
 		return "", ErrNativeUnsupported
 	}
+	if _, ok := observedGPU(inst); !ok {
+		return "", ErrGPUDrift
+	}
 	if err := privateImageProject(c, r.Project); err != nil {
 		return "", err
 	}
@@ -146,6 +149,9 @@ func (r Reader) publishExactArchiveImage(ctx context.Context, name, uuid, public
 	if fresh == nil || fresh.Config["volatile.uuid"] != uuid ||
 		(fresh.Project != "" && fresh.Project != r.Project) || freshETag != etag || fresh.Status != "Stopped" {
 		return "", ErrNotOwned
+	}
+	if _, ok := observedGPU(fresh); !ok {
+		return "", ErrGPUDrift
 	}
 	source := &api.ImagesPostSource{Type: "instance", Name: name}
 	if snapshot != nil {
@@ -388,6 +394,9 @@ func (r Reader) PrepareRebuild(ctx context.Context, name, uuid string) (string, 
 	if !nicPrivate(inst.ExpandedDevices) {
 		return "", ErrUnsafeNetwork
 	}
+	if err := CheckGPUFree(inst); err != nil {
+		return "", err
+	}
 	digest := rebuildPolicyDigest(inst)
 	if digest == "" {
 		return "", ErrUnverified
@@ -408,6 +417,9 @@ func (r Reader) RebuildExactBoxFromImage(ctx context.Context, name, uuid, policy
 	}
 	if !nicPrivate(inst.ExpandedDevices) {
 		return "", ErrUnsafeNetwork
+	}
+	if err := CheckGPUFree(inst); err != nil {
+		return "", err
 	}
 	if !imageFingerprintPattern.MatchString(policyDigest) || rebuildPolicyDigest(inst) != policyDigest {
 		return "", ErrNotOwned
@@ -436,6 +448,9 @@ func (r Reader) RebuildExactBoxFromImage(ctx context.Context, name, uuid, policy
 	if fresh == nil || fresh.Config["volatile.uuid"] != uuid || freshETag != etag ||
 		fresh.Status != "Stopped" || rebuildPolicyDigest(fresh) != policyDigest {
 		return "", ErrNotOwned
+	}
+	if err := CheckGPUFree(fresh); err != nil {
+		return "", err
 	}
 	op, err := c.RebuildInstance(name, api.InstanceRebuildPost{
 		Source: api.InstanceSource{Type: "image", Fingerprint: choice.Fingerprint},
