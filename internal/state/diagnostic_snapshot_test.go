@@ -463,6 +463,9 @@ func TestPR255RetirementColdCaptureLargeAndBusy(t *testing.T) {
 		t.Skip("insufficient retirement capture disk headroom")
 	}
 	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
 	path := filepath.Join(dir, "ledger.sqlite")
 	w := d1Start(t, path)
 	w.send(t, "grow")
