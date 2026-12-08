@@ -316,3 +316,180 @@ state the narrower benefit; do not implement B2 regardless of cost.
 P5 complete: source inspection, architecture trade-off and conditional
 selection. P6 remains open; no product code, permissions, installed
 state or platform configuration changed. No new runtime test claimed.
+
+
+### P6 — proposed native local export contract and security review (2026-12-08)
+
+Reviewed exact source 8849d7328a7bab5376e33c2a61cd3e858fa90a59.
+The following is a design contract awaiting the narrow owner scope review
+required by P5. It is not an authorization to perform an export, an
+implementation, or a new permission granted to an MCP Actor.
+
+**Decision.** Retain B2 as the native candidate, with one deliberately
+limited recipient: the existing local controller service account acting
+under an independently authorized local operator invocation. Use a
+synchronous Go CLI command in the existing binary (proposed name
+artifact-export-local). It exports one reviewed sealed regular-file
+Artifact to a dedicated, existing private delivery directory owned by
+that same account. An ordinary operator who needs a copy as their own
+UID, or a recipient on another host, continues to use Track A. No
+automatic ownership conversion, sudo/setuid helper, server-side arbitrary
+destination, new service, token grant, new public endpoint, or parent
+controller authority. A separate locally authorized file move is not part
+of the product contract. Do not add a privileged path just to eliminate
+this limitation.
+
+#### Local authority and identity
+
+- The local OS principal is the already-authorized dedicated nonroot
+  service identity, not an MCP principal. Refuse root execution and a
+  mismatched effective UID, foreign installation, unverified runtime
+  identity, or absent/mismatched installation metadata. Establish the
+  exact installed Project and ledger/binary lineage through the existing
+  local installation identity checks; no arbitrary ledger override in
+  the production command. A source-only fixture may inject the
+  dependencies in tests, not via a production privilege override.
+- Exact reviewed Project, 32-character lowercase hex Artifact ID,
+  decimal size (0..128 MiB), 64-character lowercase hex SHA-256 and
+  locally selected existing destination directory are required. File
+  kind is fixed; no archive handling. Explicit local approval of these
+  values is required. Project alone is not global host identity.
+  No remote session, work_ref, user-supplied review label, or chat
+  instruction is local OS authority. Do not issue or collect credentials.
+- Output authority is the invocation UID only. Require a dedicated
+  owner-only real directory outside controller state, install,
+  credential, system/service configuration and other managed paths.
+  Never create/chown directories, write to the Artifact Store, or
+  broaden permissions. Refuse unsafe ancestors, aliases, protected
+  directory overlap, and unsupported filesystem publication semantics.
+  A dedicated delivery directory is not a remotely writable inbox.
+  Final name is the exact Artifact ID plus .bin; source path and labels
+  cannot select filenames. P7 must prove directory identity and boundary
+  checks, including protected path aliases and mount/rename hazards;
+  fail closed if the required observation cannot be made. No general
+  Host write primitive or parent-owned resources are exposed.
+
+#### Read-only data access and concurrency
+
+P5 identified a writable Store opener as unsuitable. P6 found an
+existing stronger building block:
+[network_audit_read_only.go](../../internal/state/network_audit_read_only.go)
+pins the existing directory/DB identity with O_PATH, uses SQLite
+mode=ro and query_only, validates the exact schema, verifies connection
+reopens and drops idle physical connections. It does not initialize a
+ledger. However, the existing network-audit Store deliberately has
+auditReadOnly=true and no Artifact stage access; artifact_worker.go's
+openArtifactDirectory refuses it. Do not unset that guard, reuse a root
+network-audit privilege, or hand a general-purpose Store/DB interface
+to the export command.
+
+Factor only the applicable protected read-only DB identity/connector
+primitives into a narrow Artifact metadata reader (or equivalent
+unexported composition), keeping the existing audit contract and
+regressions intact. Reuse readArtifact with an existing read-only
+transaction for a coherent short-lived metadata observation, never
+duplicate its SQL/ledger reconstruction. Derive the stage location
+only from the verified installed ledger, then use the existing
+private-directory and regular-inode checks and bounded hash/read
+primitives. No caller-selected source path, SQL, direct stage access,
+schema migration, recovery, WAL initialization by a writable opener,
+or new durable resource claim. A read-only SQLite connection may still
+require native WAL/SHM coordination; it is not an immutable disk
+snapshot. Do not force immutable=1 or copy an active ledger as a
+workaround. If read-only opening, schema validation or WAL coordination
+fails, refuse.
+
+Use fresh short metadata transactions before copy and before
+publication. Require exact Project/ID/kind/size/hash, verified byte
+count, sealed state and expected device/inode. For file-kind exports,
+refuse any Final pending/uncertain deletion and pending range, even
+if the state field remains SEALED. The source confirms readArtifact
+can report SEALED and Final simultaneously for an admitted delete.
+Open only the exact existing private regular inode read-only and pin
+the descriptor while reading. Recheck its type, identity, size and
+stage directory/entry identity; do not rely on a Store-local mutex
+across processes. Read exact bytes in bounded chunks and require EOF
+at the reviewed size, compare the whole SHA-256, then verify the staged
+recipient copy independently. Empty file still requires actual inode
+and zero-byte hash validation. No source mutation.
+
+The existing [forward command gate](../../internal/install/forward_upgrade_gate.go)
+holds a shared lifetime lock and enforces the activation fence. Use
+the normal command and applicable maintenance, drain, retirement and
+purge checks, including a fresh prepublication check. Do not create a
+second controller writer, acquire a bypass or assume that these
+checks serialize all Artifact deletes or all maintenance effects.
+If deletion/replacement/fence/identity change is observed before
+publication, refuse and clean only our stage. A deletion after the
+last authorized observation may race publication; the contract is a
+verified copy from the previously observed sealed object, not an
+atomic remote claim, a source retention promise, or guaranteed
+revocation of already-read bytes. Do not hold a long SQLite read
+transaction across filesystem I/O. If stronger guarantees prove
+necessary, stop and re-evaluate rather than silently add global
+locks, a new service or a durable write.
+
+#### Publication, bounds and receipt
+
+- Run in the invoking process with a bounded copy deadline and signal
+  cancellation. Proposed 120-second default with bounded explicit
+  upper limit to be confirmed in P7; check between chunks and before
+  publish. No claim that a blocked kernel I/O can be interrupted.
+  Bounded working memory; no archive extraction, execution, import,
+  install or network transfer.
+- Use a private same-directory exclusive temporary regular file,
+  0600 with no execute bit; pin directory and staged inode. Reject
+  existing destination including links and special objects. Hash
+  while copying, fsync, re-read exact size/hash from the same file.
+  Use an atomic no-replace filesystem publication primitive, sync
+  directory, and confirm published inode and path. No fallback to
+  overwrite or cross-device copy. Concurrent competing publication
+  must preserve the first file. Treat the same UID and trusted
+  operator/ancestors as the trust boundary, not hostile same-UID
+  isolation. No file may be advertised as verified solely from the
+  source hash or from a successful write call.
+- On failure before publish remove only the exact stage still owned
+  by the attempt; never delete an unexpected replacement, unrelated
+  file, or source Artifact. A crash may leave a private partial.
+  After publication, failure to prove completion is a distinct
+  unconfirmed outcome, not a rollback or a safe automatic retry.
+- JSON success receipt: VERIFIED_COPY, reviewed Project, Artifact ID,
+  exact size and SHA-256, local path and local-native delivery method.
+  Include a bounded observation timestamp and installed identity if
+  supportable; do not include content, tokens, raw ledger details or
+  stage paths. No synthetic Operation ID: this is a local copy
+  receipt, not a controller mutation, new durable journal, proof of
+  provenance, or installation approval. No auto-retry or auto-cleanup.
+
+#### P7 design work and acceptance gates
+
+| Area | Required positive and negative proof |
+| --- | --- |
+| Local identity | Matching existing installation/nonroot UID; refuse root, foreign/missing/mismatched identity and unsafe destination without effects |
+| Metadata and bytes | Ordinary, empty and multi-page-sized synthetic payloads; wrong ID/Project/hash/size, missing/unsealed/archive, tampered/replaced inode, pending/UNKNOWN/delete and malformed ledger refused |
+| Read-only data path | Existing pinned read-only connector behavior, exact schema, active WAL and connection reopen; no DML, no fresh DB, no new state/credential files; original audit guard stays intact |
+| Publication | 0600, exact independent readback, existing file/symlink/special, protected directory and alias, concurrent winner, interrupted copy, short read, ENOSPC, pre/postpublication failures and exact cleanup |
+| Lifecycle | Source Box deletion independence, concurrent Artifact deletion before final observation refused, honest last-observation race, upgrade/drain/retirement fence, no change to source or unrelated Host files |
+| Compatibility | Existing MCP catalog unchanged, CLI inventory/help/parser/fences aligned, no new privileges or schema; Track A regression and applicable installed tests |
+
+P7 first implements/test-proves the narrow local reader and publisher,
+then CLI integration; review the actual authority and filesystem
+semantics before accepting it. If a safe dedicated-UID local export
+cannot be implemented without a privilege helper or broad new
+infrastructure, stop B2 and return to the existing-MCP Go recipient
+alternative. Do not claim zero MCP calls until B2 exists and is
+tested. P8 compares A and B using the same synthetic bytes and
+equivalent authorized recipients, records any UID/credential
+differences rather than pretending they are identical, and measures
+engineering behavior, not platform admission rates. A platform refusal
+is not a benchmark to optimize. Keep #255 incident reporting separate.
+
+**Scope decision requested for P7:** extend the enumerated host-local
+CLI scope by one narrowly typed, nonroot, operator-authorized export
+of a reviewed sealed file to an existing private directory owned by
+that invocation identity. No public MCP/Host file authority or
+privilege expansion. Record explicit owner approval before updating
+the product boundary or implementing the command. P6 design complete;
+implementation remains gated on that decision. No source/runtime
+changes, privilege changes, live data access or new runtime proof in
+this phase.
