@@ -161,6 +161,7 @@ func (s *DiagnosticSnapshot) ReadLedger(ctx context.Context, project, mode, brid
 	}
 	return out, tx.Commit()
 }
+
 // Read the same bounded durable observation as operation_get, within the
 // Doctor's own authorized SQLite snapshot. Never classify later native state
 // as evidence of the original verification failure.
