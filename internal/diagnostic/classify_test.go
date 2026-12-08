@@ -39,3 +39,14 @@ func TestPR177D2EvidenceClassesAndRedaction(t *testing.T) {
 		t.Fatal("external proof fabricated")
 	}
 }
+
+func TestDoctorBoundedCurrentIssuesNeverAllClear(t *testing.T) {
+	r := NewReport("user-1001")
+	r.ClassifyLedger(state.DiagnosticLedger{HoldsObserved: true, ActiveTruncated: true})
+	if len(r.Issues) != 1 || r.Issues[0].Code != "CURRENT_ISSUE_COVERAGE_BOUNDED" || r.Issues[0].Classification != "COVERAGE_LIMIT" {
+		t.Fatal(r.Issues)
+	}
+	if s := Summarize(r, 0); s.Status == "HEALTHY_OBSERVED" || s.CoverageLimits != 1 {
+		t.Fatal(s)
+	}
+}

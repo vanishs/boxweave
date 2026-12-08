@@ -165,7 +165,9 @@ func readDiagnosticLedgerTx(ctx context.Context, tx *sql.Tx, project, mode, brid
 	out := DiagnosticLedger{Active: []DiagnosticOperation{}, HistorySample: []DiagnosticOperation{}, GuestExecNonzeroSample: []DiagnosticOperation{}}
 	var e error
 	// Reuse the Activity SQL without cursor secrets or fake actor identity.
-	q := ActivityQuery{Layer: project, View: "issues", Limit: 50}
+	// Healthy address-fence dependencies must not consume the Doctor's
+	// bounded current-issue page. Keep historical evidence separate.
+	q := ActivityQuery{Layer: project, View: "issues", Limit: 50, BlockersOnly: true}
 	var cursor activityCursor
 	if e = tx.QueryRowContext(ctx, "SELECT coalesce(max(rowid),0) FROM operations WHERE layer=?", project).Scan(&cursor.MaxRowID); e != nil {
 		return out, e

@@ -74,6 +74,11 @@ func (r *Report) ClassifyLedger(l state.DiagnosticLedger) {
 	for _, a := range l.Activity.Issues {
 		r.classifyActivity(a, false)
 	}
+	// A bounded blocker page is not an all-clear, even when its sampled
+	// entries do not classify as current issues.
+	if l.Activity.Truncated || l.ActiveTruncated {
+		r.AddRoutedIssue("operations", "CURRENT_ISSUE_COVERAGE_BOUNDED", "ledger", "COVERAGE_LIMIT", "INSPECT_EVIDENCE")
+	}
 	for _, a := range l.Activity.History {
 		r.classifyActivity(a, true)
 	}
