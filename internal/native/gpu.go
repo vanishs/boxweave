@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/sys/unix"
+
 	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/shared/api"
 )
@@ -31,21 +33,27 @@ type GPUCard struct {
 }
 
 type GPUInventory struct {
-	State string    `json:"state"`
-	Cards []GPUCard `json:"cards"`
+	State              string         `json:"state"`
+	Cards              []GPUCard      `json:"cards"`
+	ObservedCardCount  int            `json:"observed_card_count"`
+	EligibleCardCount  int            `json:"eligible_card_count"`
+	ExcludedCardCounts map[string]int `json:"excluded_card_counts,omitempty"`
 }
 
 const gpuDeviceName = "bw-gpu0"
 const gpuIntentKey = "user.boxweave.gpu"
 
 var (
-	gpuPCI            = regexp.MustCompile("^[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\\.[0-7]$")
-	gpuPCIID          = regexp.MustCompile("^[0-9a-f]{4}$")
-	ErrGPUInvalid     = fmt.Errorf("GPU_INVALID_SELECTION: exact PCI, vendor and product required; at most one GPU in this candidate: %w", ErrNativeUnsupported)
-	ErrGPUUnavailable = fmt.Errorf("GPU_INVENTORY_UNVERIFIED: requested GPU is not uniquely available: %w", ErrNativeUnsupported)
-	ErrGPUDenied      = fmt.Errorf("PROJECT_GPU_DENIED: native Project GPU permission is not enabled: %w", ErrNativeUnsupported)
-	ErrGPUStopped     = fmt.Errorf("GPU_REQUIRES_STOPPED: stop the Box before changing its GPU: %w", ErrNativeUnsupported)
-	ErrGPUDrift       = fmt.Errorf("GPU_CONFIG_UNVERIFIED: native GPU configuration is not an exact managed attachment: %w", ErrNativeUnsupported)
+	gpuPCI                 = regexp.MustCompile("^[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\\.[0-7]$")
+	gpuRenderName          = regexp.MustCompile("^renderD[0-9]{1,10}$")
+	gpuPCIID               = regexp.MustCompile("^[0-9a-f]{4}$")
+	ErrGPUInvalid          = fmt.Errorf("GPU_INVALID_SELECTION: exact PCI, vendor and product required; at most one GPU in this candidate: %w", ErrNativeUnsupported)
+	ErrGPUUnavailable      = fmt.Errorf("GPU_INVENTORY_UNVERIFIED: requested GPU is not uniquely available: %w", ErrNativeUnsupported)
+	ErrGPUDeviceMissing    = fmt.Errorf("GPU_RENDER_DEVICE_MISSING: requested render character device is absent in this controller's host namespace: %w", ErrGPUUnavailable)
+	ErrGPUDeviceUnverified = fmt.Errorf("GPU_RENDER_DEVICE_UNVERIFIED: requested render character device cannot be verified: %w", ErrGPUUnavailable)
+	ErrGPUDenied           = fmt.Errorf("PROJECT_GPU_DENIED: native Project GPU permission is not enabled: %w", ErrNativeUnsupported)
+	ErrGPUStopped          = fmt.Errorf("GPU_REQUIRES_STOPPED: stop the Box before changing its GPU: %w", ErrNativeUnsupported)
+	ErrGPUDrift            = fmt.Errorf("GPU_CONFIG_UNVERIFIED: native GPU configuration is not an exact managed attachment: %w", ErrNativeUnsupported)
 )
 
 func (g GPUSelection) valid() bool {
@@ -76,20 +84,97 @@ func cardSelection(c api.ResourcesGPUCard) GPUSelection {
 	return GPUSelection{PCI: c.PCIAddress, VendorID: c.VendorID, ProductID: c.ProductID}
 }
 
-// Require one unique matching inventory identity; never select by DRM index
-// or fall back to wildcard/vendor-only matching.
-func matchGPU(cards []api.ResourcesGPUCard, want GPUSelection) bool {
-	n := 0
+// A resource report can include the parent host's sysfs GPU even when the
+// current nested host has no delegated device node. Inspect only the exact,
+// validated DRM render path and device number, without opening the device or
+// granting permissions. This is an observation, not an ioctl/workload proof.
+func renderDeviceReason(d *api.ResourcesGPUCardDRM, stat func(string, *unix.Stat_t) error) string {
+	if d == nil || !gpuRenderName.MatchString(d.RenderName) || d.RenderDevice == "" {
+		return "DRM_RENDER_UNOBSERVED"
+	}
+	var st unix.Stat_t
+	if err := stat("/dev/dri/"+d.RenderName, &st); err != nil {
+		if errors.Is(err, unix.ENOENT) || errors.Is(err, unix.ENOTDIR) {
+			return "RENDER_DEVICE_MISSING"
+		}
+		return "RENDER_DEVICE_UNVERIFIED"
+	}
+	if st.Mode&unix.S_IFMT != unix.S_IFCHR ||
+		fmt.Sprintf("%d:%d", unix.Major(uint64(st.Rdev)), unix.Minor(uint64(st.Rdev))) != d.RenderDevice {
+		return "RENDER_DEVICE_UNVERIFIED"
+	}
+	return ""
+}
+
+type gpuRenderProbe func(*api.ResourcesGPUCardDRM) string
+
+func localRenderReason(d *api.ResourcesGPUCardDRM) string {
+	return renderDeviceReason(d, unix.Lstat)
+}
+
+func gpuPCICounts(cards []api.ResourcesGPUCard) map[string]int {
+	counts := make(map[string]int, len(cards))
+	for _, c := range cards {
+		counts[c.PCIAddress]++
+	}
+	return counts
+}
+
+func gpuCardReason(c api.ResourcesGPUCard, counts map[string]int, probe gpuRenderProbe) string {
+	if !cardSelection(c).valid() {
+		return "PCI_IDENTITY_INVALID"
+	}
+	if counts[c.PCIAddress] != 1 {
+		return "PCI_AMBIGUOUS"
+	}
+	if c.Driver == "" {
+		return "DRIVER_UNOBSERVED"
+	}
+	return probe(c.DRM)
+}
+
+// Require one exact, unique selection and a locally observed render node.
+// Inventory and dispatch share the same predicate; no wildcard fallback.
+func matchGPU(cards []api.ResourcesGPUCard, want GPUSelection, probe gpuRenderProbe) error {
+	counts := gpuPCICounts(cards)
 	for _, c := range cards {
 		if c.PCIAddress != want.PCI {
 			continue
 		}
-		if cardSelection(c) != want || c.Driver == "" || c.DRM == nil || c.DRM.RenderName == "" || c.DRM.RenderDevice == "" {
-			return false
+		if cardSelection(c) != want {
+			return ErrGPUUnavailable
 		}
-		n++
+		switch gpuCardReason(c, counts, probe) {
+		case "":
+			return nil
+		case "RENDER_DEVICE_MISSING":
+			return ErrGPUDeviceMissing
+		case "RENDER_DEVICE_UNVERIFIED":
+			return ErrGPUDeviceUnverified
+		default:
+			return ErrGPUUnavailable
+		}
 	}
-	return n == 1
+	return ErrGPUUnavailable
+}
+
+func projectGPUInventory(cards []api.ResourcesGPUCard, probe gpuRenderProbe) GPUInventory {
+	out := GPUInventory{State: "OBSERVED", Cards: []GPUCard{}, ObservedCardCount: len(cards), ExcludedCardCounts: map[string]int{}}
+	counts := gpuPCICounts(cards)
+	for _, card := range cards {
+		if reason := gpuCardReason(card, counts, probe); reason != "" {
+			out.ExcludedCardCounts[reason]++
+			continue
+		}
+		out.Cards = append(out.Cards, GPUCard{GPUSelection: cardSelection(card), Vendor: card.Vendor, Product: card.Product, Driver: card.Driver, RenderNode: true})
+	}
+	slices.SortFunc(out.Cards, func(a, b GPUCard) int { return strings.Compare(a.PCI, b.PCI) })
+	out.EligibleCardCount = len(out.Cards)
+	if len(out.Cards) > 32 {
+		out.Cards = out.Cards[:32]
+		out.State = "PARTIAL"
+	}
+	return out
 }
 
 func gpuCards(c incus.InstanceServer) ([]api.ResourcesGPUCard, error) {
@@ -119,20 +204,7 @@ func (r Reader) ReadGPUInventory(ctx context.Context) GPUInventory {
 	if err != nil {
 		return out
 	}
-	out.State = "OBSERVED"
-	for _, card := range cards {
-		g := cardSelection(card)
-		if !g.valid() || !matchGPU(cards, g) {
-			continue
-		}
-		out.Cards = append(out.Cards, GPUCard{GPUSelection: g, Vendor: card.Vendor, Product: card.Product, Driver: card.Driver, RenderNode: true})
-	}
-	slices.SortFunc(out.Cards, func(a, b GPUCard) int { return strings.Compare(a.PCI, b.PCI) })
-	if len(out.Cards) > 32 {
-		out.Cards = out.Cards[:32]
-		out.State = "PARTIAL"
-	}
-	return out
+	return projectGPUInventory(cards, localRenderReason)
 }
 
 // A reserved name alone is not ownership evidence. Compare local/effective
@@ -177,10 +249,10 @@ func verifyGPUAvailability(c incus.InstanceServer, project string, want GPUSelec
 		return ErrGPUDenied
 	}
 	cards, err := gpuCards(c)
-	if err != nil || !matchGPU(cards, want) {
+	if err != nil {
 		return ErrGPUUnavailable
 	}
-	return nil
+	return matchGPU(cards, want, localRenderReason)
 }
 
 // Called after exact owned identity/ETag checks. Never mutate foreign or
@@ -233,5 +305,33 @@ func checkGPUStart(c incus.InstanceServer, project string, inst *api.Instance) e
 }
 
 func gpuChangesMatch(want *[]GPUSelection, actual BoxState) bool {
-	return want == nil || actual.GPUConfigState != "UNVERIFIED" && slices.Equal(*want, actual.GPUDevices)
+	if want == nil {
+		return true
+	}
+	if len(*want) == 0 {
+		return actual.GPUConfigState == "NONE" && len(actual.GPUDevices) == 0
+	}
+	return actual.GPUConfigState == "CONFIGURED" && slices.Equal(*want, actual.GPUDevices)
+}
+
+// GPUDenialClass preserves the actionable, bounded pre-dispatch reason in
+// the original operation receipt rather than flattening it to a generic denial.
+func GPUDenialClass(err error) string {
+	for _, v := range []struct {
+		err   error
+		class string
+	}{
+		{ErrGPUDeviceMissing, "GPU_RENDER_DEVICE_MISSING"},
+		{ErrGPUDeviceUnverified, "GPU_RENDER_DEVICE_UNVERIFIED"},
+		{ErrGPUUnavailable, "GPU_INVENTORY_UNVERIFIED"},
+		{ErrGPUDenied, "PROJECT_GPU_DENIED"},
+		{ErrGPUStopped, "GPU_REQUIRES_STOPPED"},
+		{ErrGPUDrift, "GPU_CONFIG_UNVERIFIED"},
+		{ErrGPUInvalid, "GPU_INVALID_SELECTION"},
+	} {
+		if errors.Is(err, v.err) {
+			return v.class
+		}
+	}
+	return ""
 }

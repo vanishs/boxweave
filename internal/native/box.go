@@ -320,6 +320,8 @@ func observedBoxState(project, name, uuid string, inst *api.Instance) BoxState {
 	} else if len(gpus) != 0 {
 		out.GPUDevices = gpus
 		out.GPUConfigState = "CONFIGURED"
+	} else {
+		out.GPUConfigState = "NONE"
 	}
 	return out
 }
