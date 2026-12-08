@@ -171,17 +171,17 @@ func TestLocalArtifactExportRejectsAndPreserves(t *testing.T) {
 				t.Fatal("expected prepublication refusal", err)
 			}
 			wantClass := map[string]string{
-				"wrong-project": "LOCAL_ARTIFACT_METADATA_UNVERIFIED",
-				"wrong-id": "LOCAL_ARTIFACT_METADATA_UNVERIFIED",
-				"wrong-size": "LOCAL_ARTIFACT_METADATA_UNVERIFIED",
-				"wrong-hash": "LOCAL_ARTIFACT_METADATA_UNVERIFIED",
-				"missing-ledger": "LOCAL_ARTIFACT_LEDGER_UNVERIFIED",
-				"unsafe-directory": "LOCAL_ARTIFACT_DESTINATION_UNVERIFIED",
+				"wrong-project":     "LOCAL_ARTIFACT_METADATA_UNVERIFIED",
+				"wrong-id":          "LOCAL_ARTIFACT_METADATA_UNVERIFIED",
+				"wrong-size":        "LOCAL_ARTIFACT_METADATA_UNVERIFIED",
+				"wrong-hash":        "LOCAL_ARTIFACT_METADATA_UNVERIFIED",
+				"missing-ledger":    "LOCAL_ARTIFACT_LEDGER_UNVERIFIED",
+				"unsafe-directory":  "LOCAL_ARTIFACT_DESTINATION_UNVERIFIED",
 				"symlink-directory": "LOCAL_ARTIFACT_DESTINATION_UNVERIFIED",
-				"symlink-target": "LOCAL_ARTIFACT_DESTINATION_EXISTS",
-				"special-target": "LOCAL_ARTIFACT_DESTINATION_EXISTS",
-				"competing-target": "LOCAL_ARTIFACT_DESTINATION_EXISTS",
-				"cancel": "LOCAL_ARTIFACT_INTERRUPTED",
+				"symlink-target":    "LOCAL_ARTIFACT_DESTINATION_EXISTS",
+				"special-target":    "LOCAL_ARTIFACT_DESTINATION_EXISTS",
+				"competing-target":  "LOCAL_ARTIFACT_DESTINATION_EXISTS",
+				"cancel":            "LOCAL_ARTIFACT_INTERRUPTED",
 			}[fault]
 			if wantClass != "" && LocalArtifactFailureClass(err) != wantClass {
 				t.Fatalf("wrong local diagnostic: %s, want %s", LocalArtifactFailureClass(err), wantClass)

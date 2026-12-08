@@ -46,3 +46,7 @@ receipt's exit status separate from verified file delivery. Synthetic
 client and local-state regression cases cover refusal redaction and
 existing destination preservation. No credential lifecycle, alternative
 authority, or platform policy change is part of this work.
+
+### P0 repeat-and-correct checkpoint
+
+Fresh source fixture on test1: `pr255-p0-source-check` (Create `7931fcc5908c04ba81b9fc2041908bb2`, ready `362d882316d05eb4e0b6e4b0bb0d1f45`). Controller is the previous installed build, not the PR candidate; tested exact Python source from `35d57b881d01843583c4c3a100a6e0932676a19c` with synthetic loopback fixtures as nonroot. First test invocation `219c661d3d42e29a9eab6cb4b771f0f4`: 31/32 passed, one missing fixture module. After transferring the required existing helper modules, `737f3d2acb87a7c96747ad2498448583` recorded guest exit 0, 32/32 tests passed, including real mock HTTP 401, success, scope and redaction. No live bearer authorization or actual controller handoff claimed. CI job 147588166891 on the previous commit failed on a gofmt mismatch in the new test map; this checkpoint corrects it. Further source review found scoped Create conflated Root call, Root receipt, child Start, final readback and final SQLite receipt. Classify those fixed observations independently while preserving the established original error class and existing recovery checks. Source and candidate installed acceptance remain separate.

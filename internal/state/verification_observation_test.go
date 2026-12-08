@@ -15,6 +15,10 @@ func TestVerificationObservationRetainsOriginalAndRedacts(t *testing.T) {
 		{"missing-receipt", "VERIFY_NATIVE_RECEIPT_UNAVAILABLE", "NATIVE_OBSERVATION"},
 		{"lifecycle-ledger", "VERIFY_LIFECYCLE_LEDGER_UNVERIFIED", "LIFECYCLE_LEDGER"},
 		{"poststate", "VERIFY_REQUESTED_POSTSTATE_MISMATCH", "POSTCONDITION"},
+		{"create-root-call", "VERIFY_CREATE_ROOT_CALL_UNVERIFIED", "ROOT_OUTCOME_UNVERIFIED"},
+		{"create-root-receipt", "VERIFY_CREATE_ROOT_RECEIPT_UNVERIFIED", "ROOT_OUTCOME_UNVERIFIED"},
+		{"create-child-start", "VERIFY_CREATE_START_TERMINAL_FAILURE", "NATIVE_TERMINAL_FAILURE"},
+		{"create-final-durability", "VERIFY_CREATE_FINAL_DURABILITY_UNVERIFIED", "SQLITE_DURABILITY"},
 		{"untrusted-detail", "private-test-canary", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

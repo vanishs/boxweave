@@ -137,44 +137,57 @@ func (s *Service) admitScopedCreate(ctx context.Context, req *mcp.CallToolReques
 		return id, preflightNative(e)
 	}
 	verify := func(ctx context.Context) error {
-		unknown := state.VerificationUncertain{Class: "SCOPED_CREATE_NATIVE_OR_ROOT_UNVERIFIED"}
+		// Keep the historical compatibility class (the worker previously
+		// recorded POSTCONDITION_UNVERIFIED). Only the bounded event detail
+		// is refined, never the existing recovery predicates.
+		unknown := func(reason string) error {
+			return state.VerificationObservation{Reason: reason}
+		}
 		op, e := s.Native.ObserveUntilFinal(ctx, nativeID)
 		if api.StatusErrorCheck(e, http.StatusNotFound) {
 			if e = s.Native.OriginalOperationInactive(ctx, nativeID); e != nil {
-				return unknown
+				return unknown("VERIFY_CREATE_ORIGINAL_INACTIVE_UNVERIFIED")
 			}
-		} else if e != nil || op == nil || op.StatusCode != api.Success {
-			return unknown
+		} else if e = nativeTerminalObservation(op, e, nativeID); e != nil {
+			return e
 		}
 		receipt, e := install.NativeScopedLifecycleCall(ctx, r.ID, "CREATE")
 		if e != nil {
-			return unknown
+			return unknown("VERIFY_CREATE_ROOT_CALL_UNVERIFIED")
 		}
 		acl, e := peerscope.ACLName(intent.Project, intent.Bridge, receipt.UUID)
 		if e != nil {
-			return unknown
+			return unknown("VERIFY_CREATE_ROOT_RECEIPT_UNVERIFIED")
 		}
 		reserved.ACL = acl
 		if receipt.Project != intent.Project || receipt.Name != in.Name || receipt.NativeID != nativeID || receipt.Binding != reserved || receipt.Start != start || receipt.Internet != internet || receipt.BootAutostart != intent.BootAutostart {
-			return unknown
+			return unknown("VERIFY_CREATE_ROOT_RECEIPT_UNVERIFIED")
 		}
 		if ownedImage != nil {
 			if e = s.Native.VerifyCreatedImage(ctx, in.Name, receipt.UUID, r.ID, *ownedImage); e != nil {
-				return unknown
+				return unknown("VERIFY_CREATE_IMAGE_UNVERIFIED")
 			}
 		}
 		if start {
 			id, e := s.Native.SetPower(ctx, in.Name, receipt.UUID, "start")
 			if e != nil {
-				return unknown
+				return unknown("VERIFY_CREATE_START_DISPATCH_UNVERIFIED")
 			}
 			op, e := s.Native.ObserveUntilFinal(ctx, id)
 			if api.StatusErrorCheck(e, http.StatusNotFound) {
 				if e = s.Native.OriginalOperationInactive(ctx, id); e != nil {
-					return unknown
+					return unknown("VERIFY_CREATE_START_RECEIPT_UNAVAILABLE")
 				}
-			} else if e != nil || op == nil || op.StatusCode != api.Success {
-				return unknown
+			} else if e = nativeTerminalObservation(op, e, id); e != nil {
+				// The Start is a child phase, not the stored original Create
+				// native ID. Do not misattribute its terminal status.
+				if op != nil && id != "" && op.ID == id && op.StatusCode.IsFinal() && op.StatusCode != api.Success {
+					if op.StatusCode == api.Failure {
+						return unknown("VERIFY_CREATE_START_TERMINAL_FAILURE")
+					}
+					return unknown("VERIFY_CREATE_START_TERMINAL_NON_SUCCESS")
+				}
+				return unknown("VERIFY_CREATE_START_OBSERVATION_UNVERIFIED")
 			}
 			deadline := time.Now().Add(10 * time.Second)
 			verified := false
@@ -186,31 +199,34 @@ func (s *Service) admitScopedCreate(ctx context.Context, req *mcp.CallToolReques
 				}
 				select {
 				case <-ctx.Done():
-					return unknown
+					return unknown("VERIFY_CREATE_START_BINDING_UNVERIFIED")
 				case <-time.After(350 * time.Millisecond):
 				}
 			}
 			if !verified {
-				return unknown
+				return unknown("VERIFY_CREATE_START_BINDING_UNVERIFIED")
 			}
 		}
 		for i := 0; i < 2; i++ {
 			got, e := s.Native.ObserveCreatedByOperation(ctx, in.Name, r.ID)
-			if e != nil || got.UUID != receipt.UUID || got.Internet != internet || !exactCreateNativeShape(got, in) || got.NativeOptions["boot.autostart"] != strconv.FormatBool(intent.BootAutostart) || start && got.NativeState != "Running" && got.NativeState != "Ready" || !start && got.NativeState != "Stopped" {
-				return unknown
+			if e != nil {
+				return unknown("VERIFY_RESOURCE_POSTREAD_UNVERIFIED")
+			}
+			if got.UUID != receipt.UUID || got.Internet != internet || !exactCreateNativeShape(got, in) || got.NativeOptions["boot.autostart"] != strconv.FormatBool(intent.BootAutostart) || start && got.NativeState != "Running" && got.NativeState != "Ready" || !start && got.NativeState != "Stopped" {
+				return unknown("VERIFY_REQUESTED_POSTSTATE_MISMATCH")
 			}
 			if ownedImage != nil {
 				if e = s.Native.VerifyCreatedImage(ctx, in.Name, receipt.UUID, r.ID, *ownedImage); e != nil {
-					return unknown
+					return unknown("VERIFY_CREATE_IMAGE_UNVERIFIED")
 				}
 			}
 			b := receipt.Binding
 			if e = s.Native.VerifyPinnedDeleteNIC(ctx, in.Name, receipt.UUID, b.Bridge, b.ACL, b.MAC, b.IPv4, b.IPv6); e != nil {
-				return unknown
+				return unknown("VERIFY_LIFECYCLE_NATIVE_UNVERIFIED")
 			}
 		}
 		if e = s.Store.FinalizeVerifiedScopedCreate(ctx, r.ID, intent.Project, in.Name, receipt.UUID, receipt.Binding); e != nil {
-			return unknown
+			return unknown("VERIFY_CREATE_FINAL_DURABILITY_UNVERIFIED")
 		}
 		return state.ErrVerifiedCreateCommitted
 	}

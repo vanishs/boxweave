@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"errors"
+	"net/http"
 	"testing"
 
 	"github.com/lxc/incus/v7/shared/api"
@@ -26,6 +27,7 @@ func TestNativeVerificationObservation(t *testing.T) {
 		{"nil", nil, nil, "VERIFY_NATIVE_IDENTITY_UNVERIFIED"},
 		{"active", op(api.Running, id), nil, "VERIFY_NATIVE_READ_UNVERIFIED"},
 		{"deadline", nil, context.DeadlineExceeded, "VERIFY_NATIVE_OBSERVATION_INTERRUPTED"},
+		{"missing", nil, api.StatusErrorf(http.StatusNotFound, "private-test-canary"), "VERIFY_NATIVE_RECEIPT_UNAVAILABLE"},
 		{"transport", nil, errors.New("private-test-canary"), "VERIFY_NATIVE_READ_UNVERIFIED"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
