@@ -1,6 +1,8 @@
 package install
 
 import (
+	"errors"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -193,5 +195,36 @@ func TestForwardRecordedProjectCapabilityEvolution(t *testing.T) {
 		if before.Config["restricted.snapshots"] == "allow" {
 			t.Fatal("historical preimage mutated")
 		}
+	}
+}
+
+func TestForwardRetainedCreateAbsenceClassification(t *testing.T) {
+	id := strings.Repeat("a", 32)
+	original := state.ScopedCreateOriginalProof{OriginalID: id, Intent: state.ScopedCreateIntent{Project: "user-1001", Name: "pending"}}
+	exact := &api.Instance{Name: "pending", Project: "user-1001", InstancePut: api.InstancePut{Config: api.ConfigMap{"user.boxweave.create_operation": id}}}
+	wrong := *exact
+	wrong.InstancePut.Config = api.ConfigMap{"user.boxweave.create_operation": "wrong"}
+	foreign := *exact
+	foreign.Project = "other"
+	for _, tc := range []struct {
+		name string
+		inst *api.Instance
+		err  error
+		want string
+	}{
+		{"absent", nil, api.StatusErrorf(http.StatusNotFound, "missing"), ""},
+		{"present", exact, nil, "UPGRADE_RETAINED_CREATE_NATIVE_PRESENT"},
+		{"wrong-marker", &wrong, nil, "UPGRADE_RETAINED_CREATE_NATIVE_IDENTITY_UNVERIFIED"},
+		{"foreign", &foreign, nil, "UPGRADE_RETAINED_CREATE_ABSENCE_UNVERIFIED"},
+		{"nil-success", nil, nil, "UPGRADE_RETAINED_CREATE_ABSENCE_UNVERIFIED"},
+		{"other-error", nil, errors.New("connection failed"), "UPGRADE_RETAINED_CREATE_ABSENCE_UNVERIFIED"},
+		{"contradictory", exact, api.StatusErrorf(http.StatusNotFound, "missing"), "UPGRADE_RETAINED_CREATE_ABSENCE_UNVERIFIED"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := forwardRetainedCreateAbsenceError(tc.inst, tc.err, original)
+			if tc.want == "" && got != nil || tc.want != "" && (got == nil || got.Error() != tc.want) {
+				t.Fatal(got, tc.want)
+			}
+		})
 	}
 }

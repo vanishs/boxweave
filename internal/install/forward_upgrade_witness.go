@@ -92,6 +92,22 @@ func forwardRetainableCreate(l state.MaintenanceLedger, id string) bool {
 		o.NativeReceipt && o.Claims > 0 && o.ClaimProtection == "RETAINED"
 }
 
+// Classify the native name lookup for the existing absent-only contract.
+// A matching present marker is diagnostic evidence, not verified ownership,
+// containment, or permission to retain a present instance during upgrade.
+func forwardRetainedCreateAbsenceError(inst *api.Instance, err error, original state.ScopedCreateOriginalProof) error {
+	if inst == nil && api.StatusErrorCheck(err, http.StatusNotFound) {
+		return nil
+	}
+	if err == nil && inst != nil && inst.Name == original.Intent.Name && inst.Project == original.Intent.Project {
+		if inst.Config["user.boxweave.create_operation"] == original.OriginalID {
+			return errors.New("UPGRADE_RETAINED_CREATE_NATIVE_PRESENT")
+		}
+		return errors.New("UPGRADE_RETAINED_CREATE_NATIVE_IDENTITY_UNVERIFIED")
+	}
+	return errors.New("UPGRADE_RETAINED_CREATE_ABSENCE_UNVERIFIED")
+}
+
 // Read-only counterpart of the absent branch of observeDiscardCreate.
 // The upgrade coordinator has its own exact source/target identity contract:
 // this does not weaken currentProjectRepairScope or authorize a repair.
@@ -129,7 +145,7 @@ func forwardReadAbsentCreate(ctx context.Context, p Plan, id string) (string, st
 	defer db.Close()
 	orig, err := db.ReadRootDiscardCreate(ctx, r.Project, r.Bridge, id, "")
 	if err != nil {
-		return block()
+		return "", "", errors.New("UPGRADE_RETAINED_CREATE_LEDGER_UNVERIFIED")
 	}
 	c, err := prepareClient(ctx)
 	if err != nil {
@@ -141,6 +157,10 @@ func forwardReadAbsentCreate(ctx context.Context, p Plan, id string) (string, st
 		return block()
 	}
 	name := orig.Original.Intent.Name
+	inst, _, err := own.GetInstance(name)
+	if e := forwardRetainedCreateAbsenceError(inst, err, orig.Original); e != nil {
+		return "", "", e
+	}
 	pf, _, nw, err := nativePeerFreshQuarantineRead(ctx, c, r, "")
 	if err != nil || nativeScopedLifecycleInventory(ctx, c, db, r, nw, "", "", "") != nil {
 		return block()
@@ -150,8 +170,9 @@ func forwardReadAbsentCreate(ctx context.Context, p Plan, id string) (string, st
 		return block()
 	}
 	for i := 0; i < 2; i++ {
-		if _, _, err = own.GetInstance(name); !api.StatusErrorCheck(err, http.StatusNotFound) {
-			return block()
+		inst, _, err = own.GetInstance(name)
+		if e := forwardRetainedCreateAbsenceError(inst, err, orig.Original); e != nil {
+			return "", "", e
 		}
 		if _, _, err = own.GetStoragePoolVolume(pool, "container", name); !api.StatusErrorCheck(err, http.StatusNotFound) {
 			return block()
