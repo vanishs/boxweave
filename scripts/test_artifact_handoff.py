@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""Local publication and protocol-contract regressions for Artifact handoff."""
+import base64
+import hashlib
+import os
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
+import unittest
+
+from artifact_handoff import HandoffError, handoff
+from mcp_testkit import MCPToolError
+
+ID = "a" * 32
+PROJECT = "user-1001"
+
+
+class Client:
+    def __init__(self, data, *, fault="", page=8):
+        self.data = data
+        self.digest = hashlib.sha256(data).hexdigest()
+        self.fault = fault
+        self.page = page
+        self.calls = []
+        self.details = 0
+
+    def host_status(self):
+        return {"native": {"project": "foreign" if self.fault == "project" else PROJECT}}
+
+    def call(self, name, args):
+        assert name == "artifact_read"
+        self.calls.append(args.copy())
+        if self.fault == "revoked":
+            raise MCPToolError("refused")
+        if args["mode"] == "detail":
+            self.details += 1
+            item = {"artifact_id": ID, "kind": "file", "state": "SEALED",
+                    "size": len(self.data), "sha256": self.digest, "verified_bytes": len(self.data)}
+            if self.fault == "unsealed":
+                item["state"] = "OPEN"
+            if self.fault == "archive":
+                item["kind"] = "image"
+            if self.fault == "changed" and self.details == 2:
+                item["sha256"] = "0" * 64
+            return SimpleNamespace(structured={"artifacts": [item], "max_read_chunk_bytes": self.page})
+        start = args["offset"]
+        data = self.data[start:start + args["length"]]
+        end = start + len(data)
+        if self.fault == "interrupt" and start:
+            raise KeyboardInterrupt
+        if self.fault == "deleted" and start:
+            raise MCPToolError("missing")
+        if self.fault == "whole":
+            data = bytes([data[0] ^ 1]) + data[1:]
+        result = {"artifact_id": ID, "offset": start, "next_offset": end,
+                  "eof": end == len(self.data), "sha256": hashlib.sha256(data).hexdigest(),
+                  "content_base64": base64.b64encode(data).decode("ascii")}
+        if self.fault == "range":
+            result["sha256"] = "0" * 64
+        if self.fault == "offset":
+            result["next_offset"] = start
+        if self.fault == "eof":
+            result["eof"] = not result["eof"]
+        return SimpleNamespace(structured={"range": result})
+
+
+class HandoffTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.directory = Path(self.tmp.name)
+        self.data = b"\x00artifact\xff" * 5
+
+    def run_copy(self, client, **overrides):
+        args = dict(project=PROJECT, artifact_id=ID, size=len(client.data),
+                    digest=client.digest, directory=self.directory)
+        args.update(overrides)
+        return handoff(client, **args)
+
+    def test_verified_multiple_pages_and_no_overwrite(self):
+        client = Client(self.data)
+        result = self.run_copy(client)
+        destination = self.directory / (ID + ".bin")
+        self.assertEqual(result["status"], "VERIFIED_COPY")
+        self.assertEqual(destination.read_bytes(), self.data)
+        self.assertEqual(destination.stat().st_mode & 0o777, 0o600)
+        self.assertGreater(len(client.calls), 3)
+        self.assertEqual(list(self.directory.iterdir()), [destination])
+        with self.assertRaises(HandoffError):
+            self.run_copy(client)
+        self.assertEqual(destination.read_bytes(), self.data)
+
+    def test_empty_file(self):
+        result = self.run_copy(Client(b""))
+        self.assertEqual(Path(result["path"]).read_bytes(), b"")
+
+    def test_bad_remote_evidence_or_interruption_leaves_no_file(self):
+        for fault in ("project", "unsealed", "archive", "changed", "range", "offset",
+                      "eof", "whole", "deleted", "revoked", "interrupt"):
+            with self.subTest(fault=fault):
+                with self.assertRaises((HandoffError, MCPToolError, KeyboardInterrupt)):
+                    self.run_copy(Client(self.data, fault=fault))
+                self.assertEqual(list(self.directory.iterdir()), [])
+
+    def test_expected_identity(self):
+        for invalid in ({"size": 1}, {"digest": "0" * 64}, {"artifact_id": "b" * 32},
+                        {"size": 129 << 20}):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(HandoffError):
+                    self.run_copy(Client(self.data), **invalid)
+        self.assertEqual(list(self.directory.iterdir()), [])
+
+    def test_existing_symlink_and_nonprivate_destination(self):
+        victim = self.directory / "victim"
+        victim.write_bytes(b"unchanged")
+        target = self.directory / (ID + ".bin")
+        target.symlink_to(victim)
+        with self.assertRaises(HandoffError):
+            self.run_copy(Client(self.data))
+        self.assertEqual(victim.read_bytes(), b"unchanged")
+        target.unlink()
+        self.directory.chmod(0o755)
+        with self.assertRaises(HandoffError):
+            self.run_copy(Client(self.data))
+
+    def test_symlink_directory(self):
+        real = self.directory / "real"
+        real.mkdir(mode=0o700)
+        alias = self.directory / "alias"
+        alias.symlink_to(real, target_is_directory=True)
+        with self.assertRaises(OSError):
+            self.run_copy(Client(self.data), directory=alias)
+        self.assertEqual(list(real.iterdir()), [])
+
+    def test_concurrent_destination_creation(self):
+        client = Client(self.data)
+        call = client.call
+
+        def competing(name, args):
+            result = call(name, args)
+            if args["mode"] == "detail" and client.details == 2:
+                (self.directory / (ID + ".bin")).write_bytes(b"other")
+            return result
+
+        client.call = competing
+        with self.assertRaises(FileExistsError):
+            self.run_copy(client)
+        self.assertEqual((self.directory / (ID + ".bin")).read_bytes(), b"other")
+        self.assertEqual(len(list(self.directory.iterdir())), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

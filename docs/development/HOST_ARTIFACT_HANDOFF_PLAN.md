@@ -43,3 +43,55 @@ Audit must distinguish artifact creation, operator review/claim, destination pub
 - P4: operator docs and usage guidance, contract/catalog consistency if affected, upgrade and retirement compatibility, exact-source acceptance, final review and decision. Revise subsequent stages when actual findings change the design; no public release implied.
 
 P0 must decide whether this is a local export convenience within the current maintenance boundary or requires a precise owner-approved product-scope amendment. Do not silently weaken the security invariant or modify AGENTS.md for routine implementation details. No code or runtime change in this initial design checkpoint.
+
+## P0/P1 decision — 2026-12-08
+
+Reviewed v1 at 5ccd7acf3339b281c1afa02affefba57743e646b: artifact_tools.go,
+artifact_worker.go, artifact_ledger.go, the product boundary, local connection
+guide, and existing scripts/mcp_testkit.py. The existing artifact_read
+already authenticates the Actor, confines the Layer, rejects unsealed data,
+checks the private inode/size and returns bounded 128 KiB pages with range
+digests. Direct Root access to the store would duplicate these boundaries.
+The manual #249 route required two Layer hops for three files and checksum
+verification at both hops. A 38 MiB file needs about 304 existing read calls;
+a local automated client removes the human/Agent byte relay, not the
+underlying page count or independent cross-Layer authorization.
+
+**Selected alternative:** optional operator-side Python utility, reusing the
+existing loopback-only, read-only MCP client and ordinary authorized Bearer
+credential. No server API, ledger, role, service, installer or private stage
+access changes. Python 3.10+ and a matching source checkout are required;
+it is not automatically installed. This is ordinary client-side download
+and does not require amending the permanent product boundary. Do not add a
+bundle or cross-Layer forwarding. No automatic credential issuance. Existing
+file-kind limit (128 MiB); archive kinds are deliberately excluded.
+
+- Exact operator-reviewed Project, Artifact ID, size and digest are required.
+  Project names may recur on different hosts: independently select the
+  intended local controller/SSH tunnel; Project is not global host identity.
+- Verify sealed file metadata, every range identity/offset/length/EOF/digest,
+  whole digest and local readback. Recheck Project and metadata before local
+  publication. No server-wide lock is assumed: a deletion/revocation after
+  the last authorized observation cannot revoke bytes already downloaded.
+- Operator selects an existing private owned absolute directory, with no
+  symlink components. Generated ID-based filename, 0600, exclusive temporary
+  file and atomic no-clobber hard-link publication; fsync bytes and directory.
+  No remote filename/path interpretation or execute bit. Directory identity
+  is rechecked; local operator is responsible for trusted ancestors.
+- No remote mutations, cleanup, credential or archive execution. Ordinary
+  failure before publication removes only this attempt's temporary file.
+  A killed process may leave a private .partial file. No automatic resume
+  or overwrites: inspect any existing output, then use a fresh private
+  directory for retry. If publication occurred but completion cannot be
+  confirmed, report that distinction rather than removing the published file.
+- JSON receipt confirms only the verified local copy, not build provenance,
+  installation approval or remote durable Operation. The operator retains
+  the receipt privately if needed. Source creation receipts remain unchanged.
+
+Adjusted plan: P0/P1 design selected; P2 optional script and focused tests;
+P3 run exact-source unit/mock checks and a real authenticated sealed-file
+download from an installed isolated controller (including source deletion
+independence and revoked/foreign refusals). P4 document usage, verify
+compatibility and actual CI. Source-only checks are not installed evidence.
+
+See [operator handoff guide](../getting-started/ARTIFACT_HANDOFF.md).
