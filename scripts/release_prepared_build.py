@@ -9,12 +9,15 @@ import argparse
 import os
 from pathlib import Path
 import subprocess
+import tempfile
+import time
 
 import release_build_claim as claims
 import release_artifact_fetch as fetch
 import release_version_plan as policy
 from release_plan import load_json
-from ci_candidate_build import build
+from ci_candidate_build import build, smoke
+import release_licenses
 from v1_release_manifest import assemble
 from v1_stable_gate import verify_candidate_assets
 
@@ -32,6 +35,45 @@ def refuse_existing(api,claim,arch):
     arts=fetch.inventory(api, f"actions/runs/{claim['run_id']}/artifacts?per_page=100", "artifacts")
     policy.require(not any(a.get("name")==claims.artifact_name(claim,arch) for a in arts),
                    "original artifact already exists; acquire instead of rebuilding")
+
+
+def build_or_adopt(api, claim, arch, binary, temp_root):
+    """Keep the original final build recipe as the universal fallback.
+
+    Exact RC.1 bytes can avoid compilation; Stable and later RC must still
+    link their own version/commit. Local native and license smoke always
+    run on adopted bytes, and the caller retains full Go regression for now.
+    """
+    from ci_source_evidence import bounded_read, FAILURES
+    from v1_release_manifest import validate_elf
+    started = time.monotonic()
+    if policy.parse_tag(claim["tag"])[1] == 1:
+        try:
+            with tempfile.TemporaryDirectory(prefix=".ordinary-arch-", dir=binary.parent) as tmp:
+                output = Path(tmp)/"input"
+                proof = bounded_read(lambda: fetch.acquire_protected_rc1_arch(api, claim, arch, output))
+                staged = output/binary.name
+                validate_elf(staged.read_bytes(), arch)
+                staged.chmod(0o700)
+                release_licenses.check_binary(Path.cwd(), staged, arch)
+                smoke(staged.resolve(strict=True), claim["tag"][1:], claim["source"], temp_root)
+                policy.require(fetch.candidate.file_hash(staged, fetch.candidate.MAX_BINARY) == proof["binary"]["sha256"],
+                               "adopted binary changed after verification")
+                policy.require(not binary.exists(), "reserved binary already exists")
+                staged.rename(binary)
+            print("PREPARED_BUILD_SOURCE=ADOPTED_EXACT_RC1"
+                  f" run_id={proof['run_id']} job_id={proof['job_id']} artifact_id={proof['artifact_id']}"
+                  f" sha256={proof['binary']['sha256']} bytes={proof['binary']['size']}"
+                  f" elapsed_s={time.monotonic()-started:.3f}", flush=True)
+            return
+        except FAILURES:
+            # Never overwrite a reserved output or retry an already sealed
+            # producer. Only an uncommitted optional acquisition can fall back.
+            policy.require(not binary.exists(), "reserved binary already exists")
+            print(f"PREPARED_BUILD_SOURCE=REBUILD_REQUIRED reason=EXACT_ORIGINAL_UNAVAILABLE elapsed_s={time.monotonic()-started:.3f}", flush=True)
+    else:
+        print("PREPARED_BUILD_SOURCE=REBUILD_REQUIRED reason=VERSION_MISMATCH", flush=True)
+    build(claim["tag"][1:], claim["source"], arch, binary, temp_root)
 
 
 def main():
@@ -54,12 +96,11 @@ def main():
             # Do not expose the API credential to Go or test subprocesses.
             os.environ.pop("GH_TOKEN",None)
             os.environ.pop("GITHUB_TOKEN",None)
-            build(claim["tag"][1:],claim["source"],a.arch,a.directory/name,
-                  Path(os.environ["RUNNER_TEMP"]).resolve())
+            build_or_adopt(api,claim,a.arch,a.directory/name,
+                           Path(os.environ["RUNNER_TEMP"]).resolve())
             subprocess.run(["go","test","-count=1","./..."],check=True)
         else:
             policy.require(a.arch is None,"package has no architecture option")
-            import tempfile
             with tempfile.TemporaryDirectory(prefix="boxweave-arch-inputs-") as tmp:
                 for arch in ("amd64","arm64"):
                     d=Path(tmp)/arch

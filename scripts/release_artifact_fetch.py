@@ -263,6 +263,47 @@ def acquire_arch(api,claim,arch,output):
     return read_arch(api,claim,arch,output,prepared_metadata(api,claim,arch))
 
 
+def acquire_protected_rc1_arch(api, claim, arch, output):
+    """Optional exact ordinary CI producer; never wait for a missing producer.
+
+    Ordinary protected CI builds VERSION-rc.1 with the exact protected SHA.
+    A Stable or later RC has a different binary identity. An adopted binary
+    is subsequently checked and retained by the new reserved release job;
+    this origin is not a replacement for its original sealed claim.
+    """
+    from release_build_claim import validate
+    from ci_source_evidence import producer_run, success_step
+    validate(claim)
+    policy.require(policy.parse_tag(claim["tag"])[1] == 1 and arch in ("amd64", "arm64"),
+                   "ordinary CI binary version or architecture does not match")
+    source = claim["source"]
+    run = producer_run(api, source, "push", None)
+    policy.require(run.get("workflow_id") == 411809115, "wrong ordinary CI producer workflow")
+    prefix = "actions/runs/" + positive_id(run["id"])
+    jobs = inventory(api, prefix + "/attempts/1/jobs?per_page=100", "jobs")
+    name = "distribution-build / v1-linux-" + arch + "-cgobuild"
+    matches = [job for job in jobs if job.get("name") == name]
+    policy.require(len(matches) == 1, "missing or ambiguous ordinary architecture producer")
+    job = matches[0]
+    policy.require(success_step(job, "Verify native target, source version, CGO and build exact candidate")
+                   and success_step(job, "Run actions/upload-artifact@v4"),
+                   "ordinary architecture producer steps not verified")
+    arts = inventory(api, prefix + "/artifacts?per_page=100", "artifacts")
+    matches = [a for a in arts if a.get("name") == "v1-linux-" + arch + "-candidate"]
+    policy.require(len(matches) == 1, "missing or ambiguous ordinary architecture artifact")
+    meta = api.get("actions/artifacts/" + positive_id(matches[0]["id"]))
+    policy.require(all(meta.get(k) == matches[0].get(k) for k in
+                       ("id", "name", "digest", "size_in_bytes", "created_at", "expires_at",
+                        "expired", "workflow_run")), "ordinary architecture metadata drift")
+    identity = candidate.archive_identity(meta, run, 1, job, source, datetime.now(timezone.utc),
+                                          max_archive=candidate.MAX_BINARY + 1024*1024)
+    proof = read_arch(api, claim, arch, output, identity)
+    # No older success after a new attempt, failure or ambiguous run.
+    policy.require(api.get(prefix) == run and producer_run(api, source, "push", None) == run,
+                   "ordinary architecture producer changed during acquisition")
+    return proof
+
+
 def acquire_prepared(api,claim,root,output,*,bound_digest=None):
     from release_build_claim import validate
     validate(claim)

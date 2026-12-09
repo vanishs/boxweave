@@ -103,6 +103,115 @@ class AcquisitionTests(unittest.TestCase):
             execute.assert_not_called()
 
 
+class OrdinaryProtectedArchTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.d = Path(self.temp.name)
+        self.claim = {"format": 1, "intent_id": "a"*64, "plan_sha256": "b"*64,
+                      "source": SOURCE, "dispatch_source": SOURCE, "tag": "v1.3.0-rc.1",
+                      "run_id": 999, "attempt": 1}
+        self.arch = "amd64"
+        self.name = "boxweave-v1.3.0-rc.1-linux-amd64"
+        import struct
+        data = bytearray(64)
+        data[:6] = b"\x7fELF\x02\x01"
+        struct.pack_into("<H", data, 18, 62)
+        self.binary = bytes(data)
+        self.archive = self.d/"ordinary.zip"
+        with zipfile.ZipFile(self.archive, "w") as z:
+            z.writestr(self.name, self.binary)
+        now = datetime.now(timezone.utc)
+        repo = {"id": c.REPO_ID}
+        self.run = {"id": 11, "run_attempt": 1, "head_sha": SOURCE, "repository": repo,
+                    "head_repository": repo, "workflow_id": 411809115, "event": "push",
+                    "path": ".github/workflows/quality-gate.yml", "head_branch": "v1",
+                    "status": "completed", "conclusion": "success"}
+        self.job = {"id": 12, "name": "distribution-build / v1-linux-amd64-cgobuild",
+                    "run_id": 11, "run_attempt": 1, "head_sha": SOURCE,
+                    "status": "completed", "conclusion": "success",
+                    "started_at": (now-timedelta(minutes=2)).isoformat(),
+                    "completed_at": (now-timedelta(seconds=10)).isoformat(),
+                    "steps": [{"name": name, "status": "completed", "conclusion": "success"}
+                              for name in ("Verify native target, source version, CGO and build exact candidate",
+                                           "Run actions/upload-artifact@v4")]}
+        self.meta = {"id": 13, "name": "v1-linux-amd64-candidate", "expired": False,
+                     "workflow_run": {"id": 11, "head_sha": SOURCE, "repository_id": c.REPO_ID,
+                                      "head_repository_id": c.REPO_ID},
+                     "created_at": (now-timedelta(minutes=1)).isoformat(),
+                     "expires_at": (now+timedelta(days=7)).isoformat(),
+                     "size_in_bytes": self.archive.stat().st_size,
+                     "digest": "sha256:"+c.sha(self.archive.read_bytes())}
+        query = "actions/workflows/quality-gate.yml/runs?event=push&head_sha="+SOURCE+"&per_page=100"
+        self.api = Mock()
+        self.api.get.side_effect = lambda path: copy.deepcopy({
+            query: page("workflow_runs", [self.run]), "actions/runs/11": self.run,
+            "actions/runs/11/attempts/1/jobs?per_page=100": page("jobs", [self.job]),
+            "actions/runs/11/artifacts?per_page=100": page("artifacts", [self.meta]),
+            "actions/artifacts/13": self.meta}[path])
+        self.api.archive.side_effect = lambda aid, dest: dest.write_bytes(self.archive.read_bytes())
+
+    def test_exact_producer_and_bytes(self):
+        output = self.d/"acquired"
+        proof = f.acquire_protected_rc1_arch(self.api, self.claim, self.arch, output)
+        self.assertEqual(proof["artifact_id"], 13)
+        self.assertEqual(proof["binary"], {"sha256": c.sha(self.binary), "size": len(self.binary)})
+        self.assertEqual((output/self.name).read_bytes(), self.binary)
+        self.api.archive.assert_called_once()
+
+    def test_other_tag_no_api_read(self):
+        for tag in ("v1.3.0", "v1.3.0-rc.2"):
+            with self.assertRaises(ValueError):
+                f.acquire_protected_rc1_arch(self.api, {**self.claim, "tag": tag}, self.arch, self.d/"x")
+        self.api.get.assert_not_called()
+
+    def test_wrong_or_unavailable_original_never_adopted(self):
+        for row, key, value in ((self.run, "run_attempt", 2), (self.run, "head_branch", "topic"),
+                                (self.run, "workflow_id", 999), (self.run, "status", "in_progress"),
+                                (self.job, "head_sha", "e"*40), (self.job, "conclusion", "failure"),
+                                (self.job, "steps", []), (self.meta, "expired", True),
+                                (self.meta, "name", "foreign-artifact")):
+            old = row[key]
+            row[key] = value
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                f.acquire_protected_rc1_arch(self.api, self.claim, self.arch, self.d/"x")
+            row[key] = old
+        self.api.archive.assert_not_called()
+        self.api.archive.side_effect = lambda aid, dest: dest.write_bytes(b"tampered")
+        with self.assertRaises(ValueError):
+            f.acquire_protected_rc1_arch(self.api, self.claim, self.arch, self.d/"x")
+
+    def test_latest_attempt_change_after_download(self):
+        def download(aid, dest):
+            dest.write_bytes(self.archive.read_bytes())
+            self.run["run_attempt"] = 2
+        self.api.archive.side_effect = download
+        with self.assertRaisesRegex(ValueError, "changed during acquisition"):
+            f.acquire_protected_rc1_arch(self.api, self.claim, self.arch, self.d/"x")
+
+    def test_prepared_build_adopts_or_rebuilds_without_changing_claim(self):
+        import release_prepared_build as prep
+        binary = self.d/self.name
+        with patch.object(prep.release_licenses, "check_binary") as licenses, \
+                patch.object(prep, "smoke") as smoke, patch.object(prep, "build") as build:
+            prep.build_or_adopt(self.api, self.claim, self.arch, binary, self.d)
+            self.assertEqual(binary.read_bytes(), self.binary)
+            self.assertTrue(binary.stat().st_mode & 0o100)
+            licenses.assert_called_once()
+            smoke.assert_called_once()
+            build.assert_not_called()
+            binary.unlink()
+            smoke.side_effect = ValueError("fixture invalid build-info")
+            prep.build_or_adopt(self.api, self.claim, self.arch, binary, self.d)
+            build.assert_called_once_with(self.claim["tag"][1:], SOURCE, self.arch, binary, self.d)
+            self.assertFalse(binary.exists())
+        self.api.reset_mock()
+        with patch.object(prep, "build") as build:
+            prep.build_or_adopt(self.api, {**self.claim, "tag": "v1.3.0"}, self.arch, binary, self.d)
+            build.assert_called_once()
+        self.api.get.assert_not_called()
+
+
 class InventoryTests(unittest.TestCase):
     def test_complete_inventory_includes_later_quality_gate(self):
         checks = [{"id": i} for i in range(1, 104)]
