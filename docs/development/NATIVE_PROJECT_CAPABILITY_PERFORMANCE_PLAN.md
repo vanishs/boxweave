@@ -72,6 +72,27 @@ Authenticated host_status read receipts: test1 `6e4ac36775e49496243d3b779df01405
 - Extend the existing GitHub-hosted disposable fresh-install lane, rather than adding a workflow: set three harmless explicit tuning preferences and an explicit interception block before installation, leave backup compression inherited, and compare MCP and root prerequisite observations to actual Incus configuration. The existing exact preimage retirement and repeat-stage checks now also cover those explicit preferences. Require a distinct success marker from the installed observation. This does not enable new defaults or alter any persistent development host.
 - Initial candidate runs [quality](https://github.com/vanishs/boxweave/actions/runs/48267383425), [installed policy](https://github.com/vanishs/boxweave/actions/runs/48267383346) and [native acceptance](https://github.com/vanishs/boxweave/actions/runs/48267383372) were not terminal at the time of inspection; do not reuse them as proof for the later test changes. Full repository regression, actual installed observations, and compatible upgrade/reviewed-repair evidence remain required before P1 closeout.
 
+### P1.4 — completed dedicated installed lifecycle evidence (2026-12-09)
+
+Exact tested source `f96e4aaf76d199080cfca5b1f17850d5e7e43c45`, local candidate version `1.2.1-dev.pr267` (development-only forward version), SHA256 `43e62ac3258b091bee9077d2c0d1c10d87bf178dc3a80ca5a84c2ae6d33762cf`. Stable source `b03327fe8e699ea3ef221b6d797b4ae695ff1ac2`, verified release binary SHA256 `7721f6ae5a7e9e5e2160beaad1c351b923a8018b63af207839ab7c34eb453cb4`. Dedicated L0-owned Box `bw-pr267-p14-lab`, UUID `3e9500f9-9c67-472f-a237-a9300a92371e`; Ubuntu 24.04.5, Go 1.26.10, independent signed Incus 7.7, dir pool, empty confined user-1001 Project. No outer host permission changes, no inner instance or hardware/quota acceptance claim. All cited Exec originals reached SUCCEEDED with actual guest exit 0.
+
+| Step | Original Exec | Actual observation |
+| --- | --- | --- |
+| Source | `07c1d9106f15fffb28f7ba53edead049` | Exact checkout, both internal/native and internal/install package suites pass, candidate build and digest verified. |
+| A1 preparation | `706c74b069e6d47ff61c15b58be440a8` | Signed Incus 7.7 installed and initialized, confined service account provisioned. |
+| A1 review | `3c61793f890c5473464cadefc4374ae1` | Five explicit preferences captured in original Project before Stable installation. |
+| A1/A2 | `58c242bbe82dc6370d2b88f3596f854d` | Stable installation active; exact build verified; all five preferences preserved. |
+| A3 review | `af723fc470d91c6e01c605e5184a6bab` | FORWARD ready, zero blockers, no pending originals. |
+| A3 apply | `b3ef46585dc78619fbfd1672ad246f5b` | COMPLETE; native before/after witness equal, Project/Profile bytes identical; Doctor HEALTHY_OBSERVED, all four tuning observations match. |
+| A4 review | `5ee2b25c459aaa4e1287385a84d206a9` | Deliberate snapshots block in empty fixture; DRIFT reports exactly one repairable setting. |
+| A4 apply | `0eda4ddb22284579b1ca2f3b18726e71` | Actual reviewed repair returns MATCH; entire Project equals pre-drift candidate; repeated review MATCH/no repairable keys. |
+| A5 | `0785f8c613a4e8472ba6595060595ffa`, `82d11462f45d732444afc26c0636ee40` | Repeated upgrade review/apply EXACT_NOOP; PID, manifest, binary and Project unchanged. |
+| A6 | `1ca8c3d339942b60ca1a158abebe3287` | Existing disposable lifecycle terminal test helper, exact reviewed normal retirement COMPLETE; binary absent, Incus active, original Project/Profile restored byte-for-byte. |
+
+Explicit baseline: interception block, both compression algorithms gzip, cache expiry 17, automatic update false. Original and restored SHA256: Project `358a36a69b895fd5adf71ddfa9e63b6b056daa023e38ba0f80c77ab31637550e`; Profile `142162dec40246b092da8eb7b61a29999cca9c8e7bd0cb981ef31c3ed6fc6871`. This proves real current-policy installation, forward upgrade, existing reviewed capability repair, no-op and retirement preservation, not a future default adoption or live nonempty workload migration. The lab is retained with controller retired and the original audit archive preserved.
+
+Independent hosted [installed policy run 48268162256](https://github.com/vanishs/boxweave/actions/runs/48268162256) passed all three jobs on exact merge result `a07c54f5d05d816e1a4168d635ff5a0b2cf1f15b`, including the new tuning marker and exact retirement. [Quality run 48268162259](https://github.com/vanishs/boxweave/actions/runs/48268162259) built both architectures but failed generated MCP schema drift. In the dedicated lab, `make mcp-catalog`, `git diff --check` and `make mcp-catalog-check` passed (original `871ada814e2829baaa0d6ec9b234d4f1`); only generated MCP_SCHEMA.json changes, 22 added lines, blob `5cc2ad18b9f0744d2abdd7d934bc708d724dcb21` confirmed by original `c050d154a327aef4b70b4d215d856f25`. Synchronize that exact generated blob. A1–A6 functional acceptance is complete; P1 quality closeout remains pending the corrected head's CI. No changes to default policy, no new MCP tool, no physical GPU or performance claims.
+
 ## Revised work plan
 
 - [x] P0 — Source audit, upstream v7.7.0 semantics, read-only installed baseline, design decisions and evidence gaps recorded. Actual effective config, 7.6 native behavior and performance are explicit follow-on gates, not assumed passes.
