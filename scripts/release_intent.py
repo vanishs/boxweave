@@ -281,7 +281,7 @@ def exact_merge(api, record, pr):
     return merge
 
 
-def advance(store, api, record):
+def advance(store, api, record, *, observe_wait=None):
     """Advance at most one durable stage. No replay of unobserved effects.
 
     API contracts: read_branch/read_pr return None only for authoritative absence.
@@ -339,6 +339,14 @@ def advance(store, api, record):
         if check == "failed":
             return transition(store, record, "BLOCKED", reason="Required quality-gate failed", blocked_from=state)
         if check != "passed" or pr.get("mergeable") is not True or pr.get("merge_state") != "clean":
+            if observe_wait is not None:
+                # Log fixed categories only, not arbitrary remote data or errors.
+                merge_state = pr.get("merge_state")
+                if merge_state not in ("clean", "blocked", "behind", "dirty", "draft", "has_hooks", "unstable", "unknown"):
+                    merge_state = "unknown"
+                observe_wait({"quality_gate": check,
+                              "mergeable": pr.get("mergeable") is True,
+                              "merge_state": merge_state})
             return record
         if state == "PR_READY":
             return transition(store, record, "MERGE_PENDING")
