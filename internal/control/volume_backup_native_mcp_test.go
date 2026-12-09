@@ -162,6 +162,7 @@ func TestPR268VolumeBackupNativeMCP(t *testing.T) {
 			t.Fatalf("wrong observed backup metadata: %+v", item)
 		}
 	}
+	testPR268NativeInterruptedStreams(t, ctx, r, clientNative, pool, volume, backup, fixture)
 	testPR268Portability(t, ctx, st, sess, clientNative, pool, volume, backup, fixture, call, mutate)
 	result, err := sess.CallTool(ctx, &mcp.CallToolParams{Name: "volume_apply", Arguments: map[string]any{
 		"action": "backup_delete", "volume_id": other, "backup_id": backup, "idempotency_key": "pr268-native-wrong-parent",
@@ -570,4 +571,114 @@ func testPR268VolumeCapacity(t *testing.T, c incus.InstanceServer, pool, project
 		t.Fatalf("non-usage mode triggered capacity observation: %+v", detail)
 	}
 	t.Logf("PR268_VOLUME_CAPACITY_MCP_PASS volume=%v pool=%v project=%v", row["usage"], p, d)
+}
+
+// interruptPR268Writer writes a real non-empty prefix to a private test file
+// and then terminates the native response. A short sink failure must never be
+// interpreted as a complete export. Cancel the native request as well.
+type interruptPR268Writer struct {
+	file    *os.File
+	cancel  context.CancelFunc
+	written int64
+}
+
+func (w *interruptPR268Writer) Seek(offset int64, whence int) (int64, error) {
+	return w.file.Seek(offset, whence)
+}
+
+func (w *interruptPR268Writer) Write(p []byte) (int, error) {
+	if w.written > 0 {
+		return 0, io.ErrUnexpectedEOF
+	}
+	if len(p) == 0 {
+		return 0, nil
+	}
+	n, err := w.file.Write(p[:min(len(p), 8)])
+	w.written += int64(n)
+	w.cancel()
+	if err != nil {
+		return n, err
+	}
+	return n, io.ErrUnexpectedEOF
+}
+
+func testPR268NativeInterruptedStreams(t *testing.T, ctx context.Context, r native.Reader, c incus.InstanceServer, pool, volume, backup, fixture string) {
+	t.Helper()
+	before, _, err := c.GetStoragePoolVolume(pool, "custom", "bw-vol-"+volume)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _, err := c.GetStorageVolumeBackup(pool, before.Name, "bw-volbackup-"+backup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := native.VolumeIdentity{ID: volume, Pool: pool, CreatedAt: before.CreatedAt.UTC().Format(time.RFC3339Nano)}
+	bid := native.VolumeBackupIdentity{ID: backup, CreatedAt: b.CreatedAt.UTC().Format(time.RFC3339Nano)}
+	for _, tc := range []struct {
+		name   string
+		export func(context.Context, *interruptPR268Writer) error
+	}{
+		{"direct", func(ctx context.Context, w *interruptPR268Writer) error {
+			_, err := r.ExportVolumeBackup(ctx, v, nil, w)
+			return err
+		}},
+		{"named", func(ctx context.Context, w *interruptPR268Writer) error {
+			_, err := r.ExportVolumeBackup(ctx, v, &bid, w)
+			return err
+		}},
+		{"file", func(ctx context.Context, w *interruptPR268Writer) error {
+			_, err := r.VolumeFiles(v).Export(ctx, "/fixture.txt", w)
+			return err
+		}},
+	} {
+		t.Run("interrupt-"+tc.name, func(t *testing.T) {
+			f, err := os.CreateTemp(t.TempDir(), "partial-")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			child, cancel := context.WithTimeout(ctx, 20*time.Second)
+			defer cancel()
+			w := &interruptPR268Writer{file: f, cancel: cancel}
+			err = tc.export(child, w)
+			if err == nil || w.written <= 0 || w.written > 8 || child.Err() != context.Canceled {
+				t.Fatalf("native stream interruption not observed: bytes=%d error=%v context=%v", w.written, err, child.Err())
+			}
+			info, err := f.Stat()
+			if err != nil || info.Size() != w.written {
+				t.Fatalf("partial sink evidence mismatch: %v", err)
+			}
+			t.Logf("PR268_NATIVE_INTERRUPTED_STREAM=%s bytes=%d", tc.name, w.written)
+		})
+	}
+	// A fresh request is an independent read, not replay of a failed mutation.
+	for _, b := range []*native.VolumeBackupIdentity{nil, &bid} {
+		f, err := os.CreateTemp(t.TempDir(), "complete-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, err := r.ExportVolumeBackup(ctx, v, b, f)
+		if err != nil || n <= 8 {
+			f.Close()
+			t.Fatalf("fresh native archive failed after interruption: %d %v", n, err)
+		}
+		err = native.ValidateVolumeBackup(ctx, f, before.Name)
+		closeErr := f.Close()
+		if err != nil || closeErr != nil {
+			t.Fatalf("fresh archive invalid: %v %v", err, closeErr)
+		}
+	}
+	var data bytes.Buffer
+	obs, err := r.VolumeFiles(v).Export(ctx, "/fixture.txt", &data)
+	if err != nil || data.String() != fixture || obs.SHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte(fixture))) {
+		t.Fatalf("fresh file read after interruption failed: %v", err)
+	}
+	after, _, err := c.GetStoragePoolVolume(pool, "custom", before.Name)
+	if err != nil || !reflect.DeepEqual(before.Config, after.Config) || !reflect.DeepEqual(before.UsedBy, after.UsedBy) || !before.CreatedAt.Equal(after.CreatedAt) {
+		t.Fatalf("source identity/config changed: %v", err)
+	}
+	if _, err := r.ObserveVolumeBackup(ctx, v, bid); err != nil {
+		t.Fatalf("source named backup not preserved: %v", err)
+	}
+	t.Log("PR268_NATIVE_INTERRUPTED_STREAMS_AND_FRESH_READS=PASS")
 }
