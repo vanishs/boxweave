@@ -35,7 +35,7 @@ Read the actual plan before approving changes; missing or conflicting prerequisi
 
 ## 3. Connect a client
 
-Use the shared [MCP connection guide](CONNECT_MCP.md). It walks through the default local Bearer connection, private connections without public exposure, temporary Cloudflare Quick Tunnel, named Tunnel, HTTPS proxies, OAuth configuration, and ChatGPT/Codex/Claude Code client setup. Choose the route that fits the actual client and network; no tunnel or OAuth is required for a local Bearer client.
+Use the shared [MCP connection guide](CONNECT_MCP.md). It walks through the default local Bearer connection, SSH local and relay forwarding, private VPN access, account-free Cloudflare Quick Tunnel, dashboard or CLI named Tunnel, HTTPS proxies, OAuth password and origin configuration, and ChatGPT/Codex/Claude Code client setup. Choose the route that fits the actual client and network; no tunnel or OAuth is required for a local Bearer client.
 
 Before creating a Box, verify [installation](MANUAL_INSTALL.md#4-verify-installation) and [authenticated connection](CONNECT_MCP.md#verify-the-connection).
 
