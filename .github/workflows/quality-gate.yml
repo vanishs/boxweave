@@ -47,7 +47,7 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$EXACT_HEAD"
           echo "H5_QUALITY_SOURCE=$EXACT_HEAD"
-      - name: Determine documentation-only vs full CI scope
+      - name: Determine verified lightweight vs full CI scope
         id: scope
         env:
           CI_EVENT_NAME: ${{ github.event_name }}
@@ -138,8 +138,15 @@ jobs:
           if-no-files-found: error
 
       - name: Documentation-only fast-path verdict
-        if: steps.scope.outputs.full == 'false'
+        if: steps.scope.outputs.reason == 'DOCS_ONLY'
         run: echo "CI_DOCS_ONLY_FAST_PATH=PASS (format, whitespace, classifier tests and catalog check when applicable)"
+      - name: Verified stable metadata closeout fast-path verdict
+        if: steps.scope.outputs.reason == 'STABLE_METADATA_CLOSEOUT'
+        env:
+          EXACT_BEFORE: ${{ github.event.before }}
+        run: |
+          git diff --check "$EXACT_BEFORE" HEAD
+          echo "CI_STABLE_METADATA_CLOSEOUT=PASS (exact journal receipt, tree, selector and format; not candidate acceptance)"
 
   # Same-run dependencies, not cross-workflow polling or historical reuse.
   # The original standalone RC and manual S1 routes keep their own checks.

@@ -268,9 +268,13 @@ class RealTreeChoiceTests(unittest.TestCase):
 
     def test_mixed_historical_equivalence_and_no_recapture(self):
         for channel,tag in (("stable","v1.1.0"),("rc","v1.1.0-rc.2")):
-            prior=self.capture(channel)
-            self.assertEqual(prior["audit"]["classification"],"review")
-            self.assertEqual(prior["audit"]["previous_rc_delta"]["kind"],"review")
+            automatic=self.capture(channel)
+            self.assertEqual(automatic["audit"]["classification"],"minor")
+            self.assertEqual(automatic["audit"]["previous_rc_delta"]["kind"],"patch")
+            self.assertEqual(self.authenticated(automatic)["tag"],tag)
+            with self.assertRaisesRegex(ValueError,"not an eligible automatic capture"):
+                self.review(automatic)
+            prior=self.capture(channel,capture_only=True)
             with patch.object(prep.planner,"capture",side_effect=AssertionError("unexpected catalog rebuild")):
                 bundle=self.review(prior)
                 result=self.authenticated(bundle)
@@ -281,15 +285,26 @@ class RealTreeChoiceTests(unittest.TestCase):
             self.assertEqual(bundle["reviews"][self.a]["reason"],"Stable reason")
             self.assertEqual(bundle["reviews"][self.b]["reason"],"RC reason")
 
+    def test_automatic_summary_and_source_bound_major_refusal(self):
+        prior=self.capture(capture_only=True)
+        summary=c.summary(prior["audit"])
+        self.assertIn("Classification: minor",summary)
+        self.assertIn("Classification: patch",summary)
+        self.assertIn("additional product-gate review remain separate",summary)
+        self.assertIn("internal/state/schema.go",summary)
+        result=self.authenticated(self.review(prior,stable="major-or-unknown",rc="automatic"))
+        self.assertEqual(result["status"],"review")
+        self.assertNotIn("version_pr",result)
+
     def test_partial_automatic_major_and_conflict(self):
-        prior=self.capture()
-        self.assertEqual(self.authenticated(self.review(prior,rc="automatic"))["status"],"review")
+        prior=self.capture(capture_only=True)
+        self.assertEqual(self.authenticated(self.review(prior,rc="automatic"))["status"],"proposed")
         self.assertEqual(self.authenticated(self.review(prior,rc="major-or-unknown"))["status"],"review")
         with self.assertRaises(ValueError):self.review(prior,stable="patch")
         with self.assertRaises(ValueError):self.review(prior,stable="no-release")
 
     def test_rc_no_release_and_exact_promotion(self):
-        self.assertEqual(self.authenticated(self.review(self.capture("rc"),rc="no-release"))["status"],"no_release")
+        self.assertEqual(self.authenticated(self.review(self.capture("rc",capture_only=True),rc="no-release"))["status"],"no_release")
         prior=self.capture(candidate=self.b,capture_only=True)
         self.assertEqual(prior["audit"]["advisory_status"],"proposed")
         with self.assertRaisesRegex(ValueError,"comparison is absent"):self.review(prior)
@@ -304,7 +319,7 @@ class RealTreeChoiceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"packet changed"):self.review(prior)
 
     def test_review_map_and_delta_tampering(self):
-        bundle=self.review(self.capture())
+        bundle=self.review(self.capture(capture_only=True))
         for mutate in (lambda x:x["reviews"][self.a].update(reason="unbound"),
                        lambda x:x["reviews"][self.b].update(paths_sha256="0"*64),
                        lambda x:x["audit"]["decision_evidence"].update(delta_sha256="0"*64),
@@ -316,7 +331,7 @@ class RealTreeChoiceTests(unittest.TestCase):
 
     def test_no_rc_rejects_rc_review(self):
         self.releases=self.releases[:1]
-        prior=self.capture()
+        prior=self.capture(capture_only=True)
         with self.assertRaisesRegex(ValueError,"comparison is absent"):self.review(prior)
         self.assertEqual(self.authenticated(self.review(prior,rc="automatic"))["tag"],"v1.1.0")
 

@@ -2,12 +2,18 @@
 """Self-contained temporary-Git regression checks for the CI change-scope decision."""
 from __future__ import annotations
 
+import copy
+import json
 import os
+from contextlib import chdir
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+import ci_change_scope as scope
+from release_version_plan import fingerprint
 from ci_change_scope import docs_only
 
 CHECKER = Path(__file__).with_name("ci_change_scope.py")
@@ -116,6 +122,84 @@ class ChangeScopeTests(unittest.TestCase):
         self.write("README.md", "updated\n")
         self.commit("README.md")
         self.assertEqual(self.classify(ref="refs/heads/v1")["full"], "true")
+
+    def metadata_merge(self):
+        # Real Git objects; isolate receipt validation/rendering in this scope
+        # unit test. The release closeout suite tests those shared routines.
+        self.write("VERSION", "1.2.0\n")
+        self.write("V1_PUBLISHED_RELEASE", "v1.1.0\n")
+        self.write("CURRENT_STABLE_RELEASE.md", "previous\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "released source")
+        base = self.git("rev-parse", "HEAD")
+        self.git("tag", "v1.2.0", base)
+        self.git("checkout", "-qb", "metadata")
+        before = {"V1_PUBLISHED_RELEASE": "v1.1.0\n", "CURRENT_STABLE_RELEASE.md": "previous\n"}
+        files = {"V1_PUBLISHED_RELEASE": "v1.2.0\n", "CURRENT_STABLE_RELEASE.md": "published receipt\n"}
+        for name, content in files.items():
+            self.write(name, content)
+        self.git("add", ".")
+        self.git("commit", "-qm", "metadata")
+        branch = self.git("rev-parse", "HEAD")
+        self.git("checkout", "--detach", base)
+        self.git("merge", "--no-ff", "-qm", "metadata merge", branch)
+        head = self.git("rev-parse", "HEAD")
+        intent = "a" * 64
+        key = fingerprint({"intent": intent, "base": base, "generation": 1, "files": files})
+        spec = {"stage": "COMPLETE", "base": base, "branch_sha": branch,
+                "merged_source": head, "generation": 1, "files": files,
+                "before": before, "key": key, "branch": "release-intent/" + key}
+        row = {"intent_id": intent, "state": "PUBLISHED", "merged_source": base,
+               "plan": {"tag": "v1.2.0"}, "closeout": spec}
+        return base, head, row, files
+
+    def journal(self, row):
+        # Store a genuine local Git commit at the read-only journal ref.
+        self.git("checkout", "-q", "--orphan", "journal-fixture")
+        self.git("rm", "-qrf", ".")
+        self.write("journal.json", json.dumps({"format": 1, "intents": {row["intent_id"]: row}}))
+        self.git("add", "journal.json")
+        self.git("commit", "-qm", "journal")
+        self.git("update-ref", "refs/remotes/origin/release-intent-journal", self.git("rev-parse", "HEAD"))
+        self.git("checkout", "-q", "--detach", row["closeout"]["merged_source"])
+        self.git("branch", "-D", "journal-fixture")
+
+    def test_exact_stable_closeout_push_and_missing_or_wrong_receipt(self):
+        base, head, row, files = self.metadata_merge()
+        env = {"CI_EVENT_NAME": "push", "CI_REF": "refs/heads/v1", "CI_BEFORE_SHA": base}
+        with chdir(self.repo), patch.dict(os.environ, env), \
+                patch("release_intent.validate_intent", side_effect=lambda value: value), \
+                patch("release_closeout.render", return_value=files):
+            self.assertTrue(scope.classify()[0])  # absent journal
+            self.journal(row)
+            self.assertEqual(scope.classify(), (False, "STABLE_METADATA_CLOSEOUT", False))
+            pending = copy.deepcopy(row)
+            pending["closeout"]["stage"] = "MERGE_PENDING"
+            self.journal(pending)
+            self.assertEqual(scope.classify(), (False, "STABLE_METADATA_CLOSEOUT", False))
+            for field, value in (("branch_sha", "b"*40), ("base", "c"*40),
+                                 ("key", "d"*64), ("stage", "PR_PENDING"),
+                                 ("before", {}), ("files", {})):
+                bad = copy.deepcopy(row)
+                bad["closeout"][field] = value
+                self.journal(bad)
+                self.assertTrue(scope.classify()[0], field)
+            self.journal(row)
+            with patch("release_intent.validate_intent", side_effect=ValueError("invalid receipt")):
+                self.assertTrue(scope.classify()[0])
+            with patch("release_closeout.render", return_value={}):
+                self.assertTrue(scope.classify()[0])
+            with patch.dict(os.environ, {"CI_EVENT_NAME": "workflow_dispatch"}):
+                self.assertTrue(scope.classify()[0])
+            with patch.dict(os.environ, {"CI_BEFORE_SHA": self.base}):
+                self.assertTrue(scope.classify()[0])
+            # Unrelated push or manual merge cannot use the original receipt.
+            self.write("internal/product.go", "package internal\n")
+            self.commit("internal/product.go")
+            self.assertTrue(scope.classify()[0])
+            self.git("checkout", "--detach", head)
+            self.git("tag", "-d", "v1.2.0")
+            self.assertTrue(scope.classify()[0])
 
     def test_release_branch_runs_full_even_for_docs(self) -> None:
         self.write("README.md", "updated\n")
