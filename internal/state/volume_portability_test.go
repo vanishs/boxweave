@@ -121,4 +121,45 @@ func TestVolumePortabilityClaimsAndRecovery(t *testing.T) {
 	if _, err = s.Artifact(ctx, layer, a.ID); err != nil {
 		t.Fatal("import consumed source artifact", err)
 	}
+	fileExport, err := admit("volume_file_export", "file-export", volumeClaim(volume.ID), VolumeIntent{VolumeID: volume.ID, FilePath: "/fixture"})
+	must(err)
+	must(w.SubmitVolumeFileExport(fileExport.ID, func(_ context.Context, dst io.WriteSeeker) (int64, error) {
+		n, err := dst.Write(raw)
+		return int64(n), err
+	}))
+	waitTransferTest(t, s, fileExport.ID, "SUCCEEDED")
+	fa, err := s.Artifact(ctx, layer, fileExport.ID)
+	must(err)
+	if fa.Kind != "file" || fa.SourceVolumeID != volume.ID || fa.SourcePath != "/fixture" || fa.SHA256 != hashTransferBytes(raw) {
+		t.Fatal(fa)
+	}
+	fin := VolumeIntent{VolumeID: imp.ID, FilePath: "/imported", ImportArtifactID: fa.ID}
+	fileImport, err := admit("volume_file_import", "file-import", volumeClaim(imp.ID), fin, artifactClaim(fa.ID))
+	must(err)
+	if _, err = s.AdmitArtifact(ctx, base("busy-file-artifact-delete"), "artifact_delete", ArtifactIntent{ArtifactID: fa.ID}); err == nil {
+		t.Fatal("file import did not hold artifact claim")
+	}
+	must(s.Claim(ctx, fileImport.ID))
+	ff, meta, err := s.OpenVolumeFileArtifact(ctx, layer, fa.ID, fileImport.ID)
+	must(err)
+	got, err = io.ReadAll(ff)
+	must(err)
+	must(ff.Close())
+	if !bytes.Equal(got, raw) || meta.SHA256 != fa.SHA256 {
+		t.Fatal("wrong sealed file source")
+	}
+	must(s.RecordVolumeSyncAck(ctx, fileImport.ID))
+	must(s.Unknown(ctx, fileImport.ID, "VERIFYING", "TEST_LOST_ACK"))
+	fileTarget, err := s.ReadRecoveryTarget(ctx, layer, fileImport.ID)
+	must(err)
+	if !fileTarget.Volume.SyncAck || fileTarget.Volume.FileArtifactBytes != fa.Size || fileTarget.Volume.FileArtifactSHA256 != fa.SHA256 {
+		t.Fatal(fileTarget.Volume)
+	}
+	fileReq := RecoveryRequest{Layer: layer, ActorID: tok.ID, TokenID: tok.ID, OriginalID: fileImport.ID, Key: "volume-file-portability-recovery"}
+	fileProof := RecoveryProof{Kind: RecoverySettle, Reason: "VOLUME_TERMINAL_NO_REPLAY", Fingerprint: strings.Repeat("c", 64), Volume: fileTarget.Volume}
+	_, err = s.CommitScopedRecovery(ctx, fileReq, fileTarget, fileProof)
+	must(err)
+	if replay, err := admit("volume_file_import", "file-import", volumeClaim(imp.ID), fin, artifactClaim(fa.ID)); err != nil || !replay.Duplicate || replay.State != "SUCCEEDED" {
+		t.Fatal("file import replay mismatch", replay, err)
+	}
 }

@@ -119,7 +119,11 @@ func readVolumeRecoveryEvidence(ctx context.Context, q credentialRowQuery, t Rec
 		out.BackupCreatedAt = backup.CreatedAt
 	}
 	if t.Action == "volume_file_import" {
-		a, err := readArtifact(ctx, q, t.Layer, out.Intent.ImportArtifactID)
+		aq, ok := q.(artifactQuery)
+		if !ok {
+			return out, ErrResourceLocked
+		}
+		a, err := readArtifact(ctx, aq, t.Layer, out.Intent.ImportArtifactID)
 		if err != nil || a.Kind != "file" || a.State != "SEALED" || a.Size < 0 || a.Size > TransferMaxBytes {
 			return out, ErrResourceLocked
 		}

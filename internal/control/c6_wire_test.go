@@ -64,6 +64,8 @@ func TestC6StrictWireAdmission(t *testing.T) {
 		{"volume_list", map[string]any{"mode": "files", "volume_id": id, "file": map[string]any{"mode": "list", "path": "/"}}, "mode", "files"},
 		{"volume_apply", map[string]any{"action": "file_create", "volume_id": id, "file": map[string]any{"path": "/fixture", "content_text": "hello"}, "idempotency_key": key}, "action", "file_create"},
 		{"volume_apply", map[string]any{"action": "file_mkdir", "volume_id": id, "file": map[string]any{"path": "/dir"}, "idempotency_key": key}, "action", "file_mkdir"},
+		{"volume_apply", map[string]any{"action": "file_export", "volume_id": id, "file": map[string]any{"path": "/fixture"}, "idempotency_key": key}, "action", "file_export"},
+		{"volume_apply", map[string]any{"action": "file_import", "volume_id": id, "artifact_id": id, "file": map[string]any{"path": "/fixture"}, "idempotency_key": key}, "action", "file_import"},
 		{"volume_apply", map[string]any{"action": "export", "volume_id": id, "idempotency_key": key}, "action", "export"},
 		{"volume_apply", map[string]any{"action": "import", "name": "new", "artifact_id": id, "size_gib": 1, "idempotency_key": key}, "artifact_id", id},
 		{"box_start", map[string]any{"box_id": id, "idempotency_key": key, "mode": "restart"}, "mode", "restart"},

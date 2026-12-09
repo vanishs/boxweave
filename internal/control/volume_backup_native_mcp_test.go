@@ -1,6 +1,7 @@
 package control
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -99,6 +100,7 @@ func TestPR268VolumeBackupNativeMCP(t *testing.T) {
 	volume := mutate(map[string]any{"action": "create", "name": "pr268-native-mcp", "size_gib": 1, "idempotency_key": "pr268-native-volume-create"})
 	other := mutate(map[string]any{"action": "create", "name": "pr268-native-other", "size_gib": 1, "idempotency_key": "pr268-native-other-create"})
 	testPR268VolumeFiles(t, ctx, st, sess, other, call, mutate)
+	testPR268VolumeFileTransfer(t, sess, other, volume, call, mutate)
 	const fixture = "pr268 portable volume data\n"
 	// P3 file access is not part of this test; seed only our newly created
 	// fixture via the same scoped native account.
@@ -392,4 +394,65 @@ func testPR268VolumeFiles(t *testing.T, ctx context.Context, st *state.Store, se
 		}
 	}
 	t.Log("PR268_VOLUME_FILE_READ_CREATE_MCP_PASS")
+}
+
+
+func testPR268VolumeFileTransfer(t *testing.T, sess *mcp.ClientSession, source, destination string, call func(string, map[string]any) map[string]any, mutate func(map[string]any) string) {
+	t.Helper()
+	artifactMutate := func(args map[string]any) string {
+		t.Helper()
+		data := call("artifact_apply", args)
+		id := data["operation_id"].(string)
+		b4MCPWait(t, sess, id)
+		return id
+	}
+	// Larger than the inline file limit; use the existing staged upload.
+	payload := bytes.Repeat([]byte("pr268 synthetic transfer fixture\n"), 4096)
+	digest := fmt.Sprintf("%x", sha256.Sum256(payload))
+	uploaded := artifactMutate(map[string]any{"action": "begin", "kind": "file", "size": len(payload), "sha256": digest, "idempotency_key": "pr268-file-stage-begin"})
+	for i, offset := 0, 0; offset < len(payload); i++ {
+		end := min(offset+65536, len(payload))
+		chunk := payload[offset:end]
+		artifactMutate(map[string]any{"action": "chunk", "artifact_id": uploaded, "offset": offset, "size": len(chunk), "sha256": fmt.Sprintf("%x", sha256.Sum256(chunk)), "content_base64": base64.StdEncoding.EncodeToString(chunk), "idempotency_key": fmt.Sprintf("pr268-file-stage-chunk-%d", i)})
+		offset = end
+	}
+	artifactMutate(map[string]any{"action": "commit", "artifact_id": uploaded, "idempotency_key": "pr268-file-stage-seal"})
+	mutate(map[string]any{"action": "file_import", "volume_id": source, "artifact_id": uploaded, "file": map[string]any{"path": "/notes/large.txt"}, "idempotency_key": "pr268-file-stage-publish"})
+	export := mutate(map[string]any{"action": "file_export", "volume_id": source, "file": map[string]any{"path": "/notes/large.txt"}, "idempotency_key": "pr268-file-export-original"})
+	data := call("artifact_read", map[string]any{"mode": "detail", "artifact_id": export})
+	a := data["artifacts"].([]any)[0].(map[string]any)
+	if a["kind"] != "file" || a["state"] != "SEALED" || a["source_volume_id"] != source || a["source_path"] != "/notes/large.txt" || a["sha256"] != digest || a["size"] != float64(len(payload)) {
+		t.Fatalf("exported file artifact mismatch: %+v", a)
+	}
+	var downloaded bytes.Buffer
+	for offset := int64(0); ; {
+		data = call("artifact_read", map[string]any{"mode": "read", "artifact_id": export, "offset": offset, "length": 65536})
+		r := data["range"].(map[string]any)
+		raw, err := base64.StdEncoding.DecodeString(r["content_base64"].(string))
+		if err != nil || r["sha256"] != fmt.Sprintf("%x", sha256.Sum256(raw)) {
+			t.Fatalf("invalid range: %v", err)
+		}
+		downloaded.Write(raw)
+		if r["eof"] == true {
+			break
+		}
+		next := int64(r["next_offset"].(float64))
+		if next <= offset || next > int64(len(payload)) {
+			t.Fatal("invalid range continuation", next)
+		}
+		offset = next
+	}
+	if !bytes.Equal(downloaded.Bytes(), payload) {
+		t.Fatal("download bytes differ")
+	}
+	mutate(map[string]any{"action": "file_import", "volume_id": destination, "artifact_id": export, "file": map[string]any{"path": "/copied.txt"}, "idempotency_key": "pr268-file-cross-volume-copy"})
+	data = call("volume_list", map[string]any{"mode": "files", "volume_id": destination, "file": map[string]any{"mode": "digest", "path": "/copied.txt"}})
+	item := data["file"].(map[string]any)
+	if item["sha256"] != digest || item["complete"] != true {
+		t.Fatalf("cross-volume content mismatch: %+v", item)
+	}
+	for i, id := range []string{uploaded, export} {
+		artifactMutate(map[string]any{"action": "delete", "artifact_id": id, "idempotency_key": fmt.Sprintf("pr268-file-artifact-cleanup-%d", i)})
+	}
+	t.Logf("PR268_VOLUME_FILE_TRANSFER_MCP_PASS bytes=%d sha256=%s", len(payload), digest)
 }
