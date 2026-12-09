@@ -481,7 +481,7 @@ func run() error {
 	}
 	if command == "build-info" {
 		return json.NewEncoder(os.Stdout).Encode(install.BuildIdentity{
-			Version: version, Commit: commit, ForwardBaseline: install.ForwardBaseline, StateSchema: state.SchemaVersion,
+			Version: version, Commit: commit, ForwardBaseline: install.ForwardBaseline, StateSchema: state.SchemaVersion, ArtifactHostDelivery: true,
 		})
 	}
 	if command == "upgrade-plan" || command == "upgrade-apply" || command == "upgrade-resume" || command == "upgrade-status" || command == "upgrade-cancel-before-activation" {

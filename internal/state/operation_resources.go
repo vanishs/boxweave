@@ -2,8 +2,10 @@ package state
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type OperationResource struct {
@@ -70,6 +72,7 @@ var operationRelations = []relationSpec{
 	{"artifact", "affected", "artifact_commit", "artifact_id", false},
 	{"artifact", "affected", "artifact_abort", "artifact_id", false},
 	{"artifact", "affected", "artifact_delete", "artifact_id", false},
+	{"artifact", "source", "artifact_export_local", "artifact_id", false},
 	{"transfer", "affected", "box_file_transfer", "request.transfer_id", false},
 	{"artifact", "source", "box_file_transfer", "request.artifact_id", false},
 	{"forward", "affected", "port_forward_delete", "forward_id", false},
@@ -187,6 +190,16 @@ func decorateOperationResources(r *Receipt, raw []byte) {
 			}
 		} else {
 			add(rel.kind, value(rel.path), rel.role)
+		}
+	}
+	if r.Action == "artifact_export_local" && r.State == "SUCCEEDED" {
+		var in ArtifactIntent
+		if json.Unmarshal(raw, &in) == nil && in.valid(r.Action) {
+			name := in.DeliveryFilename
+			if name == "" {
+				name = in.ArtifactID + ".bin"
+			}
+			r.ArtifactDelivery = &ArtifactDeliveryReceipt{Status: "VERIFIED_COPY", Method: "native_local", ArtifactID: in.ArtifactID, Size: in.Size, SHA256: in.SHA256, Path: filepath.Join(LocalArtifactDeliveryDirectory, in.DeliverySubdir, name), ObservedAt: time.Unix(0, r.UpdatedAt).UTC().Format(time.RFC3339Nano)}
 		}
 	}
 	if r.Action == "box_file_transfer" {

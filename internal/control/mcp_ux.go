@@ -127,9 +127,9 @@ func configureUXSchema(name string, s *jsonschema.Schema) {
 		bounds("size", 0, float64(state.ArtifactMaxBytes))
 		bounds("chunk_bytes", 1, float64(state.ArtifactChunkBytes))
 		bounds("max_range_attempts", 1, state.ArtifactMaxRanges)
-		s.Properties["size"].Description = fmt.Sprintf("Begin: 1..%s (bytes); chunk: 1..%d bytes; other actions omit.", catalogByteUnit(state.ArtifactMaxBytes, 1<<30, "GiB"), state.ArtifactChunkBytes)
-		s.Properties["sha256"].Description = "Lowercase 64-hex SHA-256; begin and chunk require it."
-		s.Properties["artifact_id"].Description = "Required for chunk/commit/abort/delete; omit for begin."
+		s.Properties["size"].Description = fmt.Sprintf("Begin: 1..%s (bytes); chunk: 1..%d bytes; export_local: reviewed size 0..128 MiB; other actions omit.", catalogByteUnit(state.ArtifactMaxBytes, 1<<30, "GiB"), state.ArtifactChunkBytes)
+		s.Properties["sha256"].Description = "Lowercase 64-hex SHA-256; begin, chunk and export_local require it."
+		s.Properties["artifact_id"].Description = "Required for chunk/commit/abort/delete/export_local; omit for begin and from_file."
 		s.Properties["kind"].Description = "Begin only: instance_backup or image; from_file produces an opaque file artifact."
 		s.Properties["content_base64"].Description = "Chunk only: canonical base64 of declared bytes."
 		s.Required = nil
@@ -140,9 +140,13 @@ func configureUXSchema(name string, s *jsonschema.Schema) {
 			{"abort", "artifact_id idempotency_key", "work_ref agent_ref"},
 			{"delete", "artifact_id idempotency_key", "work_ref agent_ref"},
 			{"from_file", "source_box_id source_path idempotency_key", "work_ref agent_ref"},
+			{"export_local", "artifact_id size sha256 idempotency_key", "delivery_subdir delivery_filename work_ref agent_ref"},
 		} {
 			b := fileModeSchema(s, "", v.required, v.optional)
 			b.Properties["action"] = &jsonschema.Schema{Type: "string", Enum: []any{v.action}}
+			if v.action == "export_local" {
+				positiveFileField(b, "size", 0, float64(state.TransferMaxBytes))
+			}
 			b.Required = append(b.Required, "action")
 			s.OneOf = append(s.OneOf, b)
 		}

@@ -70,7 +70,7 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 		schema.Properties["mode"].Enum = []any{"list", "detail", "read"}
 	}
 	if tool.Name == "artifact_apply" {
-		schema.Properties["action"].Enum = []any{"begin", "chunk", "commit", "abort", "delete", "from_file"}
+		schema.Properties["action"].Enum = []any{"begin", "chunk", "commit", "abort", "delete", "from_file", "export_local"}
 	}
 	if tool.Name == "box_start" {
 		schema.Properties["mode"].Enum = []any{"start", "restart"}

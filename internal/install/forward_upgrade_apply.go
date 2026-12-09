@@ -67,7 +67,7 @@ func forwardOriginal(p Plan, r ForwardUpgradeReceipt, reviewed string) error {
 	}
 	self, err := sha("/proc/self/exe")
 	if err != nil || self != r.Review.Source.SHA256 && self != r.Review.Target.SHA256 ||
-		(r.Review.RetainedCreateID != "" || r.Review.RetainedUpdateID != "") && self != r.Review.Target.SHA256 {
+		(r.Review.RetainedCreateID != "" || r.Review.RetainedUpdateID != "" || r.Review.DeliveryUnitSHA256 != "") && self != r.Review.Target.SHA256 {
 		return errors.New("UPGRADE_INVOKING_EXECUTABLE_NOT_ORIGINAL")
 	}
 	return nil
@@ -187,14 +187,33 @@ func forwardArtifacts(p Plan, r ForwardUpgradeReceipt) (string, string, error) {
 		return "", "", errors.New("UPGRADE_ARTIFACT_DRIFT")
 	}
 	u, _, err := diagnosticReadFile(p.UnitPath, 0, false, 65536)
-	if err != nil || diagnosticHash(u) != r.Review.UnitSHA256 {
+	if err != nil {
+		return "", "", errors.New("UPGRADE_UNIT_DRIFT")
+	}
+	unitSHA := diagnosticHash(u)
+	var sourceFragment []byte
+	allowReload := false
+	if r.Review.DeliveryUnitSHA256 != "" {
+		if !deliveryUnitTransitionValid(p, r.Review) {
+			return "", "", errors.New("UPGRADE_UNIT_DRIFT")
+		}
+		if unitSHA == r.Review.DeliveryUnitSHA256 {
+			if r.Phase != "ACTIVATING" && r.Phase != "STARTING" && r.Phase != "COMPLETE" {
+				return "", "", errors.New("UPGRADE_UNIT_DRIFT")
+			}
+			sourceFragment = []byte(legacyDeliveryUnit(p))
+			allowReload = r.Phase == "ACTIVATING"
+		} else if unitSHA != r.Review.UnitSHA256 || b != r.Review.Source.SHA256 || m != r.Review.ManifestSHA || r.Phase == "STARTING" || r.Phase == "COMPLETE" {
+			return "", "", errors.New("UPGRADE_UNIT_DRIFT")
+		}
+	} else if unitSHA != r.Review.UnitSHA256 {
 		return "", "", errors.New("UPGRADE_UNIT_DRIFT")
 	}
 	if err = verifyScopedInstalled(r.SourceManifest); err != nil {
 		return "", "", err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	overlay, blockers := forwardEffectiveUnits(ctx, p)
+	overlay, blockers := forwardEffectiveUnitsSource(ctx, p, sourceFragment, allowReload)
 	cancel()
 	if len(blockers) != 0 || overlay != r.Review.UnitOverlaySHA256 {
 		return "", "", errors.New("UPGRADE_EFFECTIVE_UNIT_CHANGED")
@@ -428,6 +447,9 @@ func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) erro
 		if err = writeForwardReceipt(*r); err != nil {
 			return err
 		}
+		if err = activateDeliveryUnit(ctx, p, *r); err != nil {
+			return err
+		}
 		if b == r.Review.Source.SHA256 {
 			if err = forwardAtomicWrite(p.BinaryPath, candidate, 0755, 0, 0); err != nil {
 				return err
@@ -482,6 +504,14 @@ func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) erro
 			return errors.New("UPGRADE_PRESTART_NATIVE_CHANGED")
 		}
 		attempt = &n
+	}
+	if r.Review.Target.Build.ArtifactHostDelivery {
+		if err = installedDeliveryRoot(p, false); err != nil {
+			return err
+		}
+		if err = verifyDeliveryUnitLoaded(ctx, p); err != nil {
+			return err
+		}
 	}
 	if err = forwardSystemctl(ctx, "start", scopedLifecycleUnitName, serviceName); err != nil {
 		return err

@@ -25,6 +25,8 @@ type ArtifactIntent struct {
 	SHA256           string `json:"sha256,omitempty"`
 	SourceBoxID      string `json:"source_box_id,omitempty"`
 	SourcePath       string `json:"source_path,omitempty"`
+	DeliverySubdir   string `json:"delivery_subdir,omitempty"`
+	DeliveryFilename string `json:"delivery_filename,omitempty"`
 }
 type Artifact struct {
 	ChunkBytes        int64          `json:"chunk_bytes,omitempty"`
@@ -59,7 +61,7 @@ const artifactRemoveEvidence = "ARTIFACT_REMOVED"
 
 func IsArtifactAction(action string) bool {
 	switch action {
-	case "image_export", "artifact_from_file", "artifact_begin", "artifact_chunk", "artifact_commit", "artifact_abort", "artifact_delete":
+	case "image_export", "artifact_from_file", "artifact_begin", "artifact_chunk", "artifact_commit", "artifact_abort", "artifact_delete", "artifact_export_local":
 		return true
 	}
 	return false
@@ -75,6 +77,9 @@ func (i ArtifactIntent) plan() (int64, int64) {
 	return chunk, attempts
 }
 func (i ArtifactIntent) valid(action string) bool {
+	if action != "artifact_export_local" && (i.DeliverySubdir != "" || i.DeliveryFilename != "") {
+		return false
+	}
 	if action != "artifact_begin" && (i.ChunkBytes != 0 || i.MaxRangeAttempts != 0) {
 		return false
 	}
@@ -93,6 +98,8 @@ func (i ArtifactIntent) valid(action string) bool {
 		return i.ArtifactID == "" && (i.Kind == "instance_backup" || i.Kind == "image") && i.Size > 0 && i.Size <= ArtifactMaxBytes && i.Offset == 0 && validTransferHex(i.SHA256, 64)
 	case "artifact_chunk":
 		return validHexID(i.ArtifactID) && i.Kind == "" && i.Size > 0 && i.Size <= ArtifactChunkBytes && i.Offset >= 0 && i.Offset <= ArtifactMaxBytes-i.Size && validTransferHex(i.SHA256, 64)
+	case "artifact_export_local":
+		return validHexID(i.ArtifactID) && i.Kind == "" && i.Offset == 0 && i.Size >= 0 && i.Size <= TransferMaxBytes && validTransferHex(i.SHA256, 64) && validDeliveryTarget(i.DeliverySubdir, i.DeliveryFilename)
 	case "artifact_commit", "artifact_abort", "artifact_delete":
 		return validHexID(i.ArtifactID) && i.Kind == "" && i.Size == 0 && i.Offset == 0 && i.SHA256 == ""
 	}
@@ -287,6 +294,10 @@ func validateArtifactAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission) e
 		return e
 	}
 	switch a.Action {
+	case "artifact_export_local":
+		if !artifactMatchesLocalReview(obj, LocalArtifactReview{Project: a.Layer, ArtifactID: in.ArtifactID, Size: in.Size, SHA256: in.SHA256}) {
+			return ErrState
+		}
 	case "artifact_chunk":
 		if obj.State != "OPEN" || obj.attempts >= obj.maxAttempts || in.Size > obj.ChunkBytes || in.Offset != obj.VerifiedBytes || in.Size > obj.Size-obj.VerifiedBytes {
 			return ErrInvalid

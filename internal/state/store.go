@@ -145,29 +145,30 @@ type Admission struct {
 type Receipt struct {
 	// Public derived resource IDs are populated at the MCP response boundary;
 	// these are not separate persisted ledger fields.
-	CreatedAtNS       string              `json:"created_at_ns,omitempty"`
-	UpdatedAtNS       string              `json:"updated_at_ns,omitempty"`
-	Resources         []OperationResource `json:"resources,omitempty"`
-	BoxID             string              `json:"box_id,omitempty"`
-	ImageID           string              `json:"image_id,omitempty"`
-	VolumeID          string              `json:"volume_id,omitempty"`
-	SnapshotID        string              `json:"snapshot_id,omitempty"`
-	BackupID          string              `json:"backup_id,omitempty"`
-	ArtifactID        string              `json:"artifact_id,omitempty"`
-	ID                string              `json:"operation_id"`
-	TrackingID        string              `json:"tracking_id"`
-	State             string              `json:"state"`
-	NativeOperationID string              `json:"native_operation_id,omitempty"`
-	Duplicate         bool                `json:"duplicate,omitempty"`
-	WorkRef           string              `json:"work_ref,omitempty"`
-	AgentRef          string              `json:"agent_ref,omitempty"`
-	Action            string              `json:"action,omitempty"`
-	BoxUUID           string              `json:"box_uuid,omitempty"`
-	Incarnation       string              `json:"incarnation,omitempty"`
-	ErrorClass        string              `json:"error_class,omitempty"`
-	CreatedAt         int64               `json:"created_at,omitempty"`
-	UpdatedAt         int64               `json:"updated_at,omitempty"`
-	NextAction        NextAction          `json:"next_action"`
+	CreatedAtNS       string                   `json:"created_at_ns,omitempty"`
+	UpdatedAtNS       string                   `json:"updated_at_ns,omitempty"`
+	Resources         []OperationResource      `json:"resources,omitempty"`
+	BoxID             string                   `json:"box_id,omitempty"`
+	ImageID           string                   `json:"image_id,omitempty"`
+	VolumeID          string                   `json:"volume_id,omitempty"`
+	SnapshotID        string                   `json:"snapshot_id,omitempty"`
+	BackupID          string                   `json:"backup_id,omitempty"`
+	ArtifactID        string                   `json:"artifact_id,omitempty"`
+	ArtifactDelivery  *ArtifactDeliveryReceipt `json:"artifact_delivery,omitempty"`
+	ID                string                   `json:"operation_id"`
+	TrackingID        string                   `json:"tracking_id"`
+	State             string                   `json:"state"`
+	NativeOperationID string                   `json:"native_operation_id,omitempty"`
+	Duplicate         bool                     `json:"duplicate,omitempty"`
+	WorkRef           string                   `json:"work_ref,omitempty"`
+	AgentRef          string                   `json:"agent_ref,omitempty"`
+	Action            string                   `json:"action,omitempty"`
+	BoxUUID           string                   `json:"box_uuid,omitempty"`
+	Incarnation       string                   `json:"incarnation,omitempty"`
+	ErrorClass        string                   `json:"error_class,omitempty"`
+	CreatedAt         int64                    `json:"created_at,omitempty"`
+	UpdatedAt         int64                    `json:"updated_at,omitempty"`
+	NextAction        NextAction               `json:"next_action"`
 }
 
 func newID() (string, error) {

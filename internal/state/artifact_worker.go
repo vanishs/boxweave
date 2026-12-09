@@ -101,6 +101,10 @@ func (w Worker) executeArtifact(id, project, action string, in ArtifactIntent, d
 		artifactID = id
 	}
 	defer s.lockArtifact(artifactID)()
+	if action == "artifact_export_local" {
+		w.executeHostArtifactDelivery(ctx, id, project, in)
+		return
+	}
 	e := func() error {
 		root, e := s.openArtifactDirectory(action == "artifact_begin")
 		if e != nil {

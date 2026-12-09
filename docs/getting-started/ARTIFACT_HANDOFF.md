@@ -44,23 +44,25 @@ private directory rather than overwrite or assume a partial file is
 usable. The operator may remove their own reviewed partial files. The
 utility does not delete remote Artifacts or change their retention.
 
-## Native local export candidate
+## Native delivery to the controller Host
 
-The installed binary's local-only artifact-export-local command provides
+The installed binary's artifact-export-local command provides
 an alternative for an independently authorized local operator using the
 existing nonroot BoxWeave service identity. It requires the exact
 installed binary and current manifest, the reviewed Project/Artifact ID,
 size and SHA-256, explicit local approval, and the existing fixed private
 delivery directory /var/lib/boxweave-delivery owned by that identity
-(mode 0700). The local administrator provisions this directory separately;
-the command does not create it, change ownership or install anything.
+(mode 0700). Normal installation and supported forward upgrade provision
+this directory by default, verifying rather than replacing an existing
+compatible directory. The command does not create it, change ownership or
+install anything.
 It refuses mount aliases at the destination, root, and arbitrary
 destination/ledger overrides. This directory is outside controller state
 and is not automatically cleaned by Artifact deletion or retirement.
 
 The data path is a read-only existing-ledger observation plus exact
 private sealed inode read and an exclusive, independently verified local
-publication. No public MCP tool or new remote permissions are added.
+publication. The local CLI retains its independent authorization.
 The success receipt is VERIFIED_COPY with method native_local; it is
 not a durable controller Operation. A concurrent deletion observed
 before the final check is refused; a deletion after that observation
@@ -69,8 +71,31 @@ unconfirmed publication needs local inspection, not automatic replay.
 The Python client remains the route for an independently authorized
 recipient with a different UID or machine.
 
-Native installed acceptance and comparative measurements are tracked in
-[the rolling plan](../development/HOST_ARTIFACT_HANDOFF_PLAN.md).
+An authenticated Actor can also request artifact_apply with
+action=export_local, the exact artifact_id, reviewed size and sha256,
+and an idempotency_key. Optional delivery_subdir chooses an existing
+private relative directory (up to four components) and delivery_filename
+chooses a safe filename; omission retains ID.bin. The controller returns
+a durable Operation. Poll operation_get until terminal; only a SUCCEEDED
+receipt includes artifact_delivery with VERIFIED_COPY, path, exact
+size/hash and observation time. A replay returns the original, even if the
+operator subsequently moves the delivered file. A new key does not
+overwrite an existing file.
+
+Both native entries share the same copy and publication core, a
+cross-process directory lock, 1 GiB logical file capacity, 128 file limit
+and at most 32 private subdirectories. Existing outputs and crash partials
+count; free-space safety margin is additional, not a filesystem quota.
+The operator may organize or remove independently reviewed delivered
+files and should coordinate with any active deliveries. Neither entry
+creates arbitrary directories or cleans the recipient directory on
+Artifact deletion or controller retirement. The installed service's
+verified systemd self-bind of the fixed directory is supported; other
+mount aliases are refused. No general Host file API, extraction,
+execution or installation is added.
+
+See [the delivery plan](../development/MCP_ARTIFACT_HOST_DELIVERY_PLAN.md)
+for candidate evidence. The Python utility remains independent.
 
 ## Read failure diagnostics without guessing
 
@@ -83,7 +108,7 @@ metadata or digest mismatch, local I/O failure and an unconfirmed
 publication are separate outcomes. No raw HTTP body or credential is
 printed. The native CLI preserves `LOCAL_ARTIFACT_EXPORT_REFUSED` and
 reports a bounded installed-identity, ledger, metadata, source,
-destination, staging, copy/readback or publication phase. An existing
+destination, capacity, staging, copy/readback or publication phase. An existing
 output is never overwritten. Unconfirmed publication remains separate.
 These diagnostics do not grant authority or make independent credentials
 interchangeable. An external platform refusal without an original receipt

@@ -396,3 +396,18 @@ The local `boxweave upgrade-plan` command is read-only; pass the exact project, 
 A forward review reports active native operations even if no BoxWeave original is pending. For `UPGRADE_NATIVE_OPERATIONS_ACTIVE`, inspect `sudo incus operation list --project <reviewed-project>` and the exact operation with `incus operation show`. A disconnected interactive shell may still be running. Finish the session or, only after verifying its purpose and obtaining local authority, cancel that exact native operation. Do not automatically cancel sessions or expose operation metadata, environment or WebSocket credentials. If no upgrade receipt exists, obtain a fresh plan; if an original remains in DRAINING or a later phase, preserve it and use its reviewed `upgrade-resume` only after resolving the blocker. A successful plan is an observation, not a reservation; fenced checks still refuse new activity or unverified continuity.
 
 RC21-to-1.0.0 forward upgrade has passed on the exact accepted isolated amd64 L1 candidate ([original evidence](https://github.com/vanishs/boxweave/pull/170#issuecomment-7372673331)); do not infer universal host qualification. Unsettled originals, unstable or oversized diagnostic captures, unverified effective service overrides or changed native state can block. The current Guard dependency and ordinary upgrade availability are separate contracts. The candidate now distinguishes verified boot epochs from durable native structure. A different boot epoch can permit exact-original continuation only after independent identity, guard, ACL, Forward, ledger, external-state and expected boot-power verification. Same-boot runtime drift remains a refusal. COMPLETE reports both original and final native witnesses, so a reboot is not described as uninterrupted runtime. Consult the exact-source acceptance record for the scope of interruption verification. Preserve the original receipt and seek exact local diagnosis, not a downgrade. See the [integrated candidate evidence](../history/development/UNIVERSAL_DEPLOYMENT_LIFECYCLE_P3.md).
+
+
+### Private Artifact delivery directory
+
+Normal fresh activation and supported forward upgrade provision
+/var/lib/boxweave-delivery, mode 0700 and owned by the dedicated service
+identity. Existing compatible directories and their contents are
+preserved; conflicting ownership, modes or aliases are refused.
+A forward review from the exact legacy canonical controller unit includes
+delivery_unit_sha256 for the narrowly defined ReadWritePaths addition.
+The original upgrade fence, manifest, source unit and overlays remain
+verified; activation records the exact new unit digest before startup.
+Other unit changes are not authorized. Delivered data is intentionally
+outside controller retirement and purge inventory. See
+[Artifact handoff](ARTIFACT_HANDOFF.md).
