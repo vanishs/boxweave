@@ -94,6 +94,8 @@ The scoped physical evidence is Intel HD Graphics 530 (i915, VA-API) on Incus 7.
 | Move a root environment to another compatible controller | Export a supported backup or image to a sealed Artifact, transfer and import |
 | Keep application data separate from root changes | Use an independent volume and plan its own snapshots/copies/backup |
 
+For independent filesystem Volume portability on a matching build, detach the Volume before creating a backup, exporting or accessing its files. Use volume_apply backup_create/backup_delete and volume_list mode=backups for retained backups; use export with optional backup_id to seal a portable volume_backup Artifact. Import with artifact_id, a fresh name and explicit size_gib to create an independent Volume. Direct detached file access uses volume_list mode=files and volume_apply file_create/file_mkdir; use file_export/file_import with sealed file Artifacts for larger transfers. These do not create a helper Box or overwrite existing files. Attach only after file work settles. Usage mode separates configured size, native usage and shared pool/Project observations; it does not guarantee writable space. See the [Volume contracts](../design/MCP_TOOL_CONTRACTS.md#independent-volume-portability) for archive and transfer bounds.
+
 Do not treat a snapshot as a complete disaster-recovery strategy. Quiesce applications where needed for consistent data, keep copies appropriate to the failure you want to recover from, and verify restore/import eligibility. Volume operations have their own attachment and restore requirements. The [archive and storage contracts](../design/MCP_TOOL_CONTRACTS.md#root-snapshots-backups-import-and-independent-artifacts-p4) define exact behavior.
 
 ### Inspect files and move data
