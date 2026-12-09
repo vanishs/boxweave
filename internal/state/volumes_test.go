@@ -113,6 +113,15 @@ func TestP3VolumeLedgerLifecycleAndRecovery(t *testing.T) {
 	if len(filtered) != 0 || next != "" {
 		t.Fatal("foreign attachment exposed", filtered, next)
 	}
+	if _, unlock, err := s.BeginVolumeFileRead(ctx, layer, r.ID); !errors.Is(err, ErrDependencyReview) {
+		if unlock != nil {
+			unlock()
+		}
+		t.Fatal("attached volume file read accepted", err)
+	}
+	if _, err := admit("volume_file_create", "p3-file-create-attached", volumeClaim(r.ID), fileIntent); !errors.Is(err, ErrDependencyReview) {
+		t.Fatal("attached volume file mutation accepted", err)
+	}
 	if _, err := admit(volumeBackupCreate, "p1-backup-attached", volumeClaim(r.ID), VolumeIntent{VolumeID: r.ID}); !errors.Is(err, ErrDependencyReview) {
 		t.Fatal("attached backup creation accepted", err)
 	}

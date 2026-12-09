@@ -5,12 +5,14 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -101,6 +103,7 @@ func TestPR268VolumeBackupNativeMCP(t *testing.T) {
 	other := mutate(map[string]any{"action": "create", "name": "pr268-native-other", "size_gib": 1, "idempotency_key": "pr268-native-other-create"})
 	testPR268VolumeFiles(t, ctx, st, sess, other, call, mutate)
 	testPR268VolumeFileTransfer(t, sess, other, volume, call, mutate)
+	testPR268VolumeFileBoundary(t, ctx, st, sess, clientNative, pool, other, call)
 	const fixture = "pr268 portable volume data\n"
 	// P3 file access is not part of this test; seed only our newly created
 	// fixture via the same scoped native account.
@@ -454,4 +457,72 @@ func testPR268VolumeFileTransfer(t *testing.T, sess *mcp.ClientSession, source, 
 		artifactMutate(map[string]any{"action": "delete", "artifact_id": id, "idempotency_key": fmt.Sprintf("pr268-file-artifact-cleanup-%d", i)})
 	}
 	t.Logf("PR268_VOLUME_FILE_TRANSFER_MCP_PASS bytes=%d sha256=%s", len(payload), digest)
+}
+
+
+func testPR268VolumeFileBoundary(t *testing.T, ctx context.Context, st *state.Store, sess *mcp.ClientSession, c incus.InstanceServer, pool, volume string, call func(string, map[string]any) map[string]any) {
+	t.Helper()
+	name := "bw-vol-" + volume
+	before, _, err := c.GetStoragePoolVolume(pool, "custom", name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := c.GetStoragePoolVolumeFileSFTP(pool, "custom", name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = f.Symlink("readme.txt", "/notes/link.txt"); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	if err = f.Symlink("notes", "/linked-dir"); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	if err = f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	item := call("volume_list", map[string]any{"mode": "files", "volume_id": volume, "file": map[string]any{"mode": "stat", "path": "/notes/link.txt"}})["file"].(map[string]any)
+	if item["metadata"].(map[string]any)["type"] != "symlink" {
+		t.Fatal("symlink stat followed target", item)
+	}
+	for _, path := range []string{"/notes/link.txt", "/linked-dir/readme.txt"} {
+		result, err := sess.CallTool(ctx, &mcp.CallToolParams{Name: "volume_list", Arguments: map[string]any{"mode": "files", "volume_id": volume, "file": map[string]any{"mode": "read", "path": path}}})
+		if err == nil && (result == nil || !result.IsError) {
+			t.Fatal("symlink traversal accepted", path)
+		}
+	}
+	data := call("volume_apply", map[string]any{"action": "file_create", "volume_id": volume, "file": map[string]any{"path": "/linked-dir/new.txt", "content_text": "fixture"}, "idempotency_key": "pr268-file-symlink-refusal"})
+	id := data["operation_id"].(string)
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		op, err := st.Get(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if op.State == "FAILED" && op.ErrorClass == "SFTP_VOLUME_FILE_PREFLIGHT_DENIED" {
+			break
+		}
+		if op.State == "SUCCEEDED" || op.State == "UNKNOWN" || time.Now().After(deadline) {
+			t.Fatalf("symlink ancestor not cleanly refused: %+v", op)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	f, err = c.GetStoragePoolVolumeFileSFTP(pool, "custom", name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.Lstat("/notes/new.txt")
+	if !errors.Is(err, os.ErrNotExist) {
+		f.Close()
+		t.Fatal("unexpected target after refusal", err)
+	}
+	if err = f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	after, _, err := c.GetStoragePoolVolume(pool, "custom", name)
+	if err != nil || !reflect.DeepEqual(before.Config, after.Config) || !reflect.DeepEqual(before.UsedBy, after.UsedBy) {
+		t.Fatalf("file sessions altered volume config or attachment: %v", err)
+	}
+	t.Log("PR268_VOLUME_FILE_SYMLINK_CONFIG_BOUNDARY_PASS")
 }

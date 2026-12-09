@@ -37,6 +37,7 @@ type fileWalk struct {
 	depth, limit, covered int
 	skipped               int
 	bytes                 int64
+	scanned               int64
 	wire                  int
 	reason                string
 	rows                  []workflowMap
@@ -369,14 +370,14 @@ func searchFileWalk(w *fileWalk, engine native.FileEngine, in fileSearchInput, m
 		if m.Type != "file" {
 			return true
 		}
-		budget := native.MaxGuestScanBytes - w.bytes
+		budget := native.MaxGuestScanBytes - w.scanned
 		if budget <= 0 {
 			w.stop("byte_budget")
 			return false
 		}
 		badText := false
 		startRows, startLinks, startWire, startReturned := len(w.rows), len(w.links), w.wire, returned
-		_, covered, _, complete, reason, err := engine.VisitLines(w.ctx, full, budget, func(n int64, b []byte) bool {
+		_, covered, scanned, complete, reason, err := engine.VisitLines(w.ctx, full, budget, func(n int64, b []byte) bool {
 			if !utf8.Valid(b) {
 				badText = true
 				return false
@@ -403,6 +404,7 @@ func searchFileWalk(w *fileWalk, engine native.FileEngine, in fileSearchInput, m
 			return false
 		}
 		w.bytes += covered
+		w.scanned += scanned
 		if badText {
 			w.stop("invalid_utf8")
 			return false
