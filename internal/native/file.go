@@ -229,6 +229,10 @@ func (r Reader) guestSFTPWithTimeout(ctx context.Context, name, uuid string, lis
 	if err != nil {
 		return fail(err)
 	}
+	return finishFileSession(ctx, cancel, conn, closeConn, listWireLimit, verify)
+}
+
+func finishFileSession(ctx context.Context, cancel context.CancelFunc, conn io.ReadWriteCloser, closeConn func(), listWireLimit int64, verify func() error) (*sftp.Client, func(), *sftpReadBudget, func() error, error) {
 	var client *sftp.Client
 	var budget *sftpReadBudget
 	if listWireLimit > 0 {
@@ -238,7 +242,8 @@ func (r Reader) guestSFTPWithTimeout(ctx context.Context, name, uuid string, lis
 	}
 	if err != nil {
 		closeConn()
-		return fail(err)
+		cancel()
+		return nil, nil, nil, nil, err
 	}
 	var once sync.Once
 	cleanup := func() { once.Do(func() { closeConn(); _ = client.Close(); cancel() }) }
@@ -266,21 +271,60 @@ func (r Reader) verifyGuestFileBox(ctx context.Context, name, uuid string, initi
 	return ctx.Err()
 }
 
+// FileEngine shares the bounded SFTP operations between a Box rootfs and
+// an exact detached Volume. Callers cannot provide a raw socket or endpoint.
+type FileEngine struct {
+	open func(context.Context, int64, time.Duration) (*sftp.Client, func(), *sftpReadBudget, func() error, error)
+	volumeRoot bool
+}
+
+func (r Reader) BoxFiles(name, uuid string) FileEngine {
+	return FileEngine{open: func(ctx context.Context, limit int64, timeout time.Duration) (*sftp.Client, func(), *sftpReadBudget, func() error, error) {
+		return r.guestSFTPWithTimeout(ctx, name, uuid, limit, timeout)
+	}}
+}
+
+func (e FileEngine) safeBrowsePath(p string) bool {
+	return SafeGuestFilePath(p) || e.volumeRoot && p == "/"
+}
+
+func (e FileEngine) inspect(c guestLstatClient, p, typ string, missing bool) (os.FileInfo, error) {
+	if e.volumeRoot && p == "/" && !missing && (typ == "directory" || typ == "metadata") {
+		info, err := c.Lstat("/")
+		if err != nil {
+			return nil, err
+		}
+		if info == nil || !info.IsDir() {
+			return nil, ErrUnverified
+		}
+		return info, nil
+	}
+	return inspectGuestComponents(c, p, typ, missing)
+}
+
+func (e FileEngine) session(ctx context.Context, limit int64) (*sftp.Client, func(), *sftpReadBudget, func() error, error) {
+	return e.open(ctx, limit, guestFileSessionTimeout)
+}
+
 // ListGuestFiles is a bounded response with a bounded incoming SFTP stream.
 // The v1 client still buffers results up to the wire budget; the reply is
 // *not* a directory snapshot and lexical cursors may miss concurrent changes.
 func (r Reader) ListGuestFiles(ctx context.Context, name, uuid, p, after string, limit int) (GuestFileListing, error) {
+	return r.BoxFiles(name, uuid).List(ctx, p, after, limit)
+}
+
+func (engine FileEngine) List(ctx context.Context, p, after string, limit int) (GuestFileListing, error) {
 	ctx, cancel := context.WithTimeout(ctx, guestFileSessionTimeout)
 	defer cancel()
 	var out GuestFileListing
-	if !SafeGuestFilePath(p) || limit < 0 || limit > 50 || len(after) > 255 ||
+	if !engine.safeBrowsePath(p) || limit < 0 || limit > 50 || len(after) > 255 ||
 		strings.IndexAny(after, string([]byte{47, 92, 0, 10, 13})) >= 0 || after == "." || after == ".." {
 		return out, ErrNativeUnsupported
 	}
 	if limit == 0 {
 		limit = 20
 	}
-	infos, exhausted, err := r.readGuestDirectory(ctx, name, uuid, p)
+	infos, exhausted, err := engine.readDirectory(ctx, p)
 	if exhausted {
 		return out, ErrNativeUnsupported
 	}
@@ -310,6 +354,10 @@ func (r Reader) ListGuestFiles(ctx context.Context, name, uuid, p, after string,
 // ReadGuestFile gives a page SHA, never a fabricated full-file hash. Only
 // an unchanged stat before/after an entire bounded read permits WholeFile.
 func (r Reader) ReadGuestFile(ctx context.Context, name, uuid, p string, offset int64, length int) (GuestFilePage, error) {
+	return r.BoxFiles(name, uuid).Read(ctx, p, offset, length)
+}
+
+func (engine FileEngine) Read(ctx context.Context, p string, offset int64, length int) (GuestFilePage, error) {
 	ctx, cancel := context.WithTimeout(ctx, guestFileSessionTimeout)
 	defer cancel()
 	var out GuestFilePage
@@ -317,7 +365,7 @@ func (r Reader) ReadGuestFile(ctx context.Context, name, uuid, p string, offset 
 		length < 1 || length > MaxGuestFileBytes {
 		return out, ErrNativeUnsupported
 	}
-	c, closeClient, _, verify, err := r.guestSFTP(ctx, name, uuid, 0)
+	c, closeClient, _, verify, err := engine.session(ctx, 0)
 	if err != nil {
 		return out, err
 	}
@@ -395,12 +443,16 @@ func (r Reader) CreateGuestFile(ctx context.Context, name, uuid, p string, data 
 	return r.CreateGuestFileWithMode(ctx, name, uuid, p, data, nil)
 }
 func (r Reader) CreateGuestFileWithMode(ctx context.Context, name, uuid, p string, data []byte, mode *uint32) error {
+	return r.BoxFiles(name, uuid).Create(ctx, p, data, mode)
+}
+
+func (engine FileEngine) Create(ctx context.Context, p string, data []byte, mode *uint32) error {
 	ctx, cancel := context.WithTimeout(ctx, guestFileSessionTimeout)
 	defer cancel()
 	if !SafeGuestFilePath(p) || len(data) > MaxGuestFileBytes || (mode != nil && *mode > 0777) {
 		return ErrGuestFilePreDispatchDenied
 	}
-	c, closeClient, _, verify, err := r.guestSFTP(ctx, name, uuid, 0)
+	c, closeClient, _, verify, err := engine.session(ctx, 0)
 	if err != nil {
 		// No mutating file Open was issued. A failed setup is not UNKNOWN.
 		return ErrGuestFilePreDispatchDenied
