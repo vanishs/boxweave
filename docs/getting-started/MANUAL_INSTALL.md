@@ -212,7 +212,7 @@ An active service and anonymous HTTP 401 establish listener/denial, not authenti
 
 ## Connect a remote OAuth client
 
-See the shared [MCP connection guide](CONNECT_MCP.md) for local/private Bearer, Cloudflare Quick Tunnel, named Tunnel, HTTPS proxy, OAuth setup, client configuration and connection verification. It applies equally to physical and nested installations. OAuth is optional and can be configured after installation without reinstalling.
+See the shared [MCP connection guide](CONNECT_MCP.md) to select local Bearer, SSH forwarding, private VPN, account-free Cloudflare Quick Tunnel, dashboard-managed or CLI-managed named Tunnel, or an HTTPS reverse proxy. It applies equally to physical and nested installations. For OAuth, [check or set the password and configure the actual HTTPS origin](CONNECT_MCP.md#configure-oauth), then [register and verify the client](CONNECT_MCP.md#register-the-client). OAuth is optional and can be configured after installation without reinstalling. The transport runs separately from BoxWeave; a working controller does not prove that a cloud client can reach it.
 
 ## Existing installations
 
