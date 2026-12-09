@@ -93,10 +93,41 @@ Explicit baseline: interception block, both compression algorithms gzip, cache e
 
 Independent hosted [installed policy run 48268162256](https://github.com/vanishs/boxweave/actions/runs/48268162256) passed all three jobs on exact merge result `a07c54f5d05d816e1a4168d635ff5a0b2cf1f15b`, including the new tuning marker and exact retirement. [Quality run 48268162259](https://github.com/vanishs/boxweave/actions/runs/48268162259) built both architectures but failed generated MCP schema drift. In the dedicated lab, `make mcp-catalog`, `git diff --check` and `make mcp-catalog-check` passed (original `871ada814e2829baaa0d6ec9b234d4f1`); only generated MCP_SCHEMA.json changes, 22 added lines, blob `5cc2ad18b9f0744d2abdd7d934bc708d724dcb21` confirmed by original `c050d154a327aef4b70b4d215d856f25`. Synchronize that exact generated blob. A1–A6 functional acceptance is complete; P1 quality closeout remains pending the corrected head's CI. No changes to default policy, no new MCP tool, no physical GPU or performance claims.
 
+### P2 — installed workload and typed-option evidence (2026-12-09)
+
+P1 closed on exact head `87c2f11964cb03f86d6ccc90331fde488e4f318f`: [quality 48272178836](https://github.com/vanishs/boxweave/actions/runs/48272178836), [installed policy 48272178888](https://github.com/vanishs/boxweave/actions/runs/48272178888), and [S2 48272179109](https://github.com/vanishs/boxweave/actions/runs/48272179109) all succeeded.
+
+P2.1: tagged upstream [Incus 7.6](https://github.com/lxc/incus/blob/v7.6.0/internal/server/project/permissions.go) and [7.7](https://github.com/lxc/incus/blob/v7.7.0/internal/server/project/permissions.go) both require exact allow for enabled allowlisted interception options. Retain the existing typed per-instance opt-in and stop requirement; full is not a compatible superset. No production policy mutation.
+
+P2.2/P2.3: independent native Incus 7.7 in the retired P1 lab, UUID `3e9500f9-9c67-472f-a237-a9300a92371e`, separate restricted user-1002, account bw-p2-test (incus group only), unprivileged Ubuntu 24.04.5 nested container p2-docker. Docker 29.1.3, overlayfs, systemd, cgroup v2; Podman 4.9.3, overlay, systemd. All PASS rows have actual exit zero.
+
+| Original Exec | Condition and result |
+| --- | --- |
+| `c02d44044dfbe5c9d9310502afc68dd8` | Block refuses mknod opt-in; allow accepts mknod/setxattr, BPF and privilege not enabled; guest starts with AppArmor enforce. |
+| `40a18c5686a518956ca18e1890bb3adf` | Allow: Docker pulls and runs hello-world and Alpine. |
+| `b5f26ff7f7e4159a6a95c39e16898a70` | Allow cached run passes; block comparison started too early after restart, system bus unavailable, exit 1. |
+| `174f3665c1eada205d262680df5db41d` | Block after readiness: cached run passes with identical storage and cgroup drivers. |
+| `b641e47b5d66cc4bb9e869d2ee4ced51` | Block: no-cache legacy Docker build with cross-layer file removal, resulting image execution and content assertions PASS. |
+| `cd52a7a0910c41fab06b147d23ee97ec` | Block: fresh BusyBox 1.37 pull and run PASS, AppArmor enforce. |
+| `80828579818c1a50c950827c4b72f096` | Block: Podman fresh Alpine pull/run PASS. |
+| `b77f7ba66471175d2fe70e2cb953e47e` | Allow: same no-cache Docker layer build and content assertions, cached Podman run PASS; mknod/setxattr readback, AppArmor enforce. |
+| `737e8d42a9c5ab2cf4a74a5146ac7e03` | Initial negative test incorrectly expected list of empty foreign Project to error; exit 1. |
+| `8221a2fba63aead8ec7e42b19b70633d` | Follow-up: foreign list empty, only own Project visible, foreign Project config get denied, own instance visible, no parent sockets in guest, P1 retired Project exact unchanged. |
+
+This is same-guest A/B runtime evidence (not a fresh-install A/B or a full isolation proof). The native test Project retains its original native restricted-user profile; it is not the exact installed BoxWeave managed disk/ACL profile. No BPF interception was required or enabled in these workloads.
+
+P2.4/P2.5: existing L0 stable 1.2.0, Project interception unset, exact GPU Box `d436db3c-9287-4115-89d1-bcb4b201b180`, Intel Skylake HD Graphics 530 PCI 0000:00:02.0. Create, GPU Update and Start succeeded as recorded in the earlier PR comment. Fresh readiness `681d277da2449162e0603163c15d2385` succeeded. No change to L0 Project policy.
+
+- `09c7e7a434ebe218f908c877aa281b45` exit 0: renderD128 present, Intel iHD 24.1.0 VAAPI H.264 VLD reported, actual 45 synthetic frames decoded to VAAPI hardware frames, ordinary Docker 29.1.3 hello-world passed.
+- `e00f4a40f48faa0b28a0498d276f5157` exit 0: Frigate 0.16.4 image exact digest sha256:1f8dbaaa4c7c2855c2aef711842d13b0c20bfdc3f28ad88faf66aa1bc219b108; bundled FFmpeg n7.0.2 processed 45 synthetic H.264 frames with actual VAAPI output; mapped only renderD128, no privileged mode, network none.
+- `f85134ca893328712812aa7cab62d7f0` exit 0: full Frigate service, synthetic looping local MP4, preset-vaapi; API stats camera_fps 5.88 and process_fps 5.89, live FFmpeg process command verified VAAPI/renderD128. Privileged=false, network=none, no published ports, no real camera, object detection disabled. Test container cleaned up on exit. Bundled decoder test plus live process/stats evidence establishes this Intel workload's feasibility without enabling interception. No claim of AMD/NVIDIA, object detection acceleration, performance gain or arbitrary recursive GPU sharing.
+
+P2.6: add regression tests for exact permission, all four typed options, explicit disable, no implicit enablement, stopped update requirement and separation from other grants. Actual Go test `5818673e7fe3425fe7d38a63edbd1cce` exit 0; gofmt and focused tests pass; exact tested blob `9b03eaed29b806282966f594d5f32c4137edfddd`. Based on current evidence retain existing unset/block default and explicit host-reviewed allow; no demonstrated incremental benefit from globally materializing allow for tested workloads. Further adopted-default decision/installed product typed create/update regression and runtime 7.6 evidence remain open. No hardware for AMD/NVIDIA observed. Preserve both isolated labs for continuation and P2 review; do not treat source 7.6 verification as installed 7.6 acceptance.
+
 ## Revised work plan
 
 - [x] P0 — Source audit, upstream v7.7.0 semantics, read-only installed baseline, design decisions and evidence gaps recorded. Actual effective config, 7.6 native behavior and performance are explicit follow-on gates, not assumed passes.
-- [ ] P1 — Shared policy design and implementation for reviewed interception support and non-mandatory tuning; preserve exact historical preimages and operator values. Obtain effective Project/server config on clean test fixtures; test fresh install, existing upgrade, reviewed repair, repeat/no-op and unsupported settings. No premature zstd default changes.
+- [x] P1 — Shared policy design and implementation for reviewed interception support and non-mandatory tuning; preserve exact historical preimages and operator values. Obtain effective Project/server config on clean test fixtures; test fresh install, existing upgrade, reviewed repair, repeat/no-op and unsupported settings. No premature zstd default changes.
 - [ ] P2 — Validate unprivileged Docker/Podman compatibility and existing instance interception options with allow, alongside ownership and isolation regressions. Test Incus 7.6 and 7.7 where available. Validate existing shared GPU support and Frigate hardware decode where hardware is eligible; retain no implicit escalation and no unsupported fallback. Adopt default allow only with evidence.
 - [ ] P3 — Establish gzip baseline and compare native zstd CPU, elapsed time, archive bytes and restore correctness; determine whether bounded dual-format parsing and truthful image-format support are worth the cost. If justified, implement shared support with backward compatibility before changing either Project default; otherwise keep gzip. Cover image publish/clone/export/import, backup create/export/import and legacy artifacts. No new independent Volume product actions.
 - [ ] P4 — Verify actual cache behavior for remote alias and local fingerprint paths, expiry and refresh semantics, existing flags and operator overrides. Test 30-day retention on an isolated fixture; compare disk and download tradeoffs. Do not change auto-update if already adequate.
