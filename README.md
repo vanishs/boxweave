@@ -17,42 +17,43 @@ BoxWeave is an open-source [Model Context Protocol (MCP)](https://modelcontextpr
 [Get started](#get-started) · [Download a release](CURRENT_STABLE_RELEASE.md) · [Use cases](#real-world-use-cases) · [What you can do](#what-you-can-do) · [Learn more](docs/product/PRODUCT.md) · [Documentation](docs/INDEX.md)
 
 ```mermaid
+---
+config:
+  flowchart:
+    nodeSpacing: 18
+    rankSpacing: 26
+    curve: linear
+---
 flowchart TB
-    O["You / operator"] -->|"Authorize"| A["AI Agent / MCP client<br/>ChatGPT · Codex · Claude Code · Custom client"]
-    A -->|"Authenticated MCP"| T["Local HTTP · SSH / private proxy · HTTPS tunnel<br/>Bearer token or OAuth"]
-    U["Application client<br/>Browser · CLI · Service"]
+    O["Operator<br/>Install · Upgrade · Credentials"]:::client
+    A["AI Agent / MCP client<br/>ChatGPT · Codex · Claude Code"]:::client
+    U["Application client<br/>Browser · CLI · Service"]:::client
     subgraph H["Your self-hosted Linux host"]
-        direction TB
-        L["Local operator CLI<br/>Install · Upgrade · Credentials · Recovery"]
-        M["BoxWeave controller<br/>Authenticated tools · Ownership · Durable operations"]
-        F["Optional host port forward<br/>TCP / UDP · Loopback by default"]
-        X["Sealed Artifacts<br/>Portable data and delivery"]
-        I["Incus<br/>Native compute · Storage · Network"]
-        subgraph P["Restricted Incus Project — owned resources"]
-            direction TB
-            W["Workspace Box<br/>Shell · Files · Toolchains"]
-            WEB["Web Box<br/>Frontend · App preview"]
-            API["API Box<br/>Backend · Dependencies"]
-            DB["Database Box<br/>Database service"]
-            R["Images · Snapshots · Backups<br/>Reuse and preserve root data"]
-            V["Independent Volume<br/>Separate data lifecycle"]
-            WEB -.->|"Explicit Peer grant"| API
-            API -.->|"Explicit Peer grant"| DB
-            V ---|"Example attachment"| DB
+        M["BoxWeave controller<br/>Ownership · Tools · Operations"]:::controller
+        F["Host port forward<br/>Optional TCP / UDP"]:::forward
+        X["Sealed Artifacts<br/>Transfer · Delivery"]:::data
+        subgraph P["Restricted Incus Project"]
+            W["Workspace Box<br/>Shell · Files · Toolchains"]:::workspace
+            S["Connected service Boxes<br/>Web → API → Database"]:::workspace
+            D["Reusable resources<br/>Images · Snapshots · Backups<br/>Independent Volumes"]:::data
         end
-        I --> W & WEB & API & DB
-        I --> R & V
-        M -->|"Managed operations"| I
-        M -->|"Artifact management"| X
-        F -->|"Application traffic"| WEB
+        M --> W & S & D
+        M --> X
+        F -->|"Web service"| S
     end
-    T -->|"Loopback MCP listener"| M
-    O -->|"Local administration"| L
-    L --> M
-    U -->|"Optional application access"| F
+    O -->|"Local CLI"| M
+    A -->|"MCP · Bearer / OAuth"| M
+    U -->|"App traffic"| F
+    classDef client fill:#eaf1ff,stroke:#91a8ce,color:#243953
+    classDef controller fill:#17365a,stroke:#17365a,color:#ffffff,stroke-width:2px
+    classDef workspace fill:#e8f6f2,stroke:#70aa9e,color:#184d45
+    classDef data fill:#f0f3f8,stroke:#9bafc7,color:#334b68
+    classDef forward fill:#fff1df,stroke:#d4a36c,color:#744717
+    style H fill:none,stroke:#8ca0b8,stroke-width:1.5px
+    style P fill:none,stroke:#70aa9e,stroke-dasharray:5 4
 ```
 
-One controller can manage one general-purpose workspace or multiple connected Boxes. Dashed arrows are explicitly granted directional Peer access; application traffic is separate from MCP. The local operator path is not exposed as a general host shell.
+The agent connects via local HTTP, SSH/private forwarding or HTTPS, with the MCP listener bound to loopback by default. BoxWeave manages one or many Boxes through Incus. Web → API → Database illustrates explicitly granted directional Peer access, not the default network policy. Application traffic and local operator administration are separate from MCP.
 
 ## Why BoxWeave?
 
