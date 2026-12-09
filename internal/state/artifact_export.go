@@ -199,7 +199,7 @@ func (w Worker) executeArtifactExport(id, action string, limit int64, effect Bac
 		if e != nil {
 			return e
 		}
-		// A read-only image export has no native mutation. If validation
+		// These read-only exports have no persistent native mutation. If validation
 		// fails before settlement, remove only our exact private stage.
 		// A failed or uncertain database commit is not a cleanup warrant.
 		settling := false
@@ -281,7 +281,14 @@ func (w Worker) executeArtifactExport(id, action string, limit int64, effect Bac
 			return e
 		}
 		settling = true
-		return s.finishArtifact(ctx, id, action, artifactExportEvidence+string(raw))
+		e = s.finishArtifact(ctx, id, action, artifactExportEvidence+string(raw))
+		// An explicit credential refusal precedes any settlement write.
+		// Permit exact stage discard for the existing read-only Volume
+		// cleanup paths, but keep ambiguous commit errors fail-closed.
+		if errors.Is(e, ErrRevoked) {
+			settling = false
+		}
+		return e
 	}()
 	if e != nil {
 		_ = s.Unknown(context.Background(), id, "DISPATCHING", artifactFailureClass(ctx, e, true))

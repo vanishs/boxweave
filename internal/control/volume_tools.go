@@ -350,6 +350,9 @@ func (s *Service) applyVolume(ctx context.Context, req *mcp.CallToolRequest, in 
 	if in.Action == "export" {
 		if !r.Duplicate {
 			err = s.worker().SubmitVolumeExport(r.ID, func(ctx context.Context, writer io.WriteSeeker) (int64, error) {
+				if err := s.Store.RequireActiveTokenID(ctx, principal.TokenID); err != nil {
+					return 0, err
+				}
 				v, err := s.Store.OwnedVolume(ctx, principal.Layer, in.VolumeID)
 				if err != nil {
 					return 0, err

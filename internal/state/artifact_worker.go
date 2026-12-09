@@ -202,6 +202,25 @@ func (s *Store) finishArtifact(ctx context.Context, id, action, evidence string)
 		return e
 	}
 	defer tx.Rollback()
+	// File and Volume exports publish private data into the Project's
+	// Artifact namespace. Recheck the original actor/credential in the
+	// same transaction as sealing, including after archive validation.
+	// Do not change the settlement contract of already dispatched native
+	// mutations or unrelated archive types.
+	if action == "artifact_from_file" || action == "volume_file_export" || action == "volume_export" {
+		var actor, token string
+		if e = tx.QueryRowContext(ctx, "SELECT actor_id,token_id FROM operations WHERE id=? AND action=? AND state='DISPATCHING'", id, action).Scan(&actor, &token); e != nil {
+			return e
+		}
+		active, err := activeCredentialForActor(ctx, tx, actor, token)
+		if err != nil {
+			return err
+		}
+		if !active {
+			// No settlement write has occurred.
+			return ErrRevoked
+		}
+	}
 	now := time.Now().UnixNano()
 	r, e := tx.ExecContext(ctx, "UPDATE operations SET state='SUCCEEDED',error_class='',updated_at=? WHERE id=? AND action=? AND state='DISPATCHING' AND native_operation_id=''", now, id, action)
 	if e != nil {

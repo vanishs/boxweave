@@ -125,7 +125,7 @@ func readArtifact(ctx context.Context, q artifactQuery, project, id string) (Art
 	e := q.QueryRowContext(ctx, `SELECT o.safe_intent,e.safe_detail,o.action,
  (SELECT count(*) FROM operation_events x WHERE x.operation_id=o.id AND x.state='SUCCEEDED')
  FROM operations o JOIN operation_events e ON e.operation_id=o.id
- WHERE o.layer=? AND o.id=? AND o.action IN ('artifact_begin','backup_export','artifact_from_file','image_export','volume_export','volume_file_export','volume_file_export') AND o.state='SUCCEEDED'
+ WHERE o.layer=? AND o.id=? AND o.action IN ('artifact_begin','backup_export','artifact_from_file','image_export','volume_export','volume_file_export') AND o.state='SUCCEEDED'
  AND o.native_operation_id='' AND e.state='SUCCEEDED' AND ((o.action='artifact_begin' AND substr(e.safe_detail,1,15)='ARTIFACT_STAGE:') OR (o.action IN ('backup_export','artifact_from_file','image_export','volume_export','volume_file_export') AND substr(e.safe_detail,1,16)='ARTIFACT_EXPORT:'))`, project, id).Scan(&raw, &evidence, &originalAction, &count)
 	if errors.Is(e, sql.ErrNoRows) {
 		return a, ErrNotFound
@@ -363,7 +363,7 @@ func (s *Store) ListArtifacts(ctx context.Context, project, after string, limit 
 	if limit == 0 {
 		limit = 20
 	}
-	rows, e := s.db.QueryContext(ctx, `SELECT o.id FROM operations o WHERE o.layer=? AND o.action IN ('artifact_begin','backup_export','artifact_from_file','image_export','volume_export','volume_file_export','volume_file_export')
+	rows, e := s.db.QueryContext(ctx, `SELECT o.id FROM operations o WHERE o.layer=? AND o.action IN ('artifact_begin','backup_export','artifact_from_file','image_export','volume_export','volume_file_export')
  AND o.state='SUCCEEDED' AND o.id>? AND NOT EXISTS(SELECT 1 FROM operations d WHERE d.layer=o.layer AND d.resource_key='artifact:'||o.id
  AND d.action IN ('artifact_abort','artifact_delete') AND d.state='SUCCEEDED') ORDER BY o.id LIMIT ?`, project, after, limit+1)
 	if e != nil {
