@@ -299,7 +299,12 @@ def acquire_protected_rc1_arch(api, claim, arch, output):
                                           max_archive=candidate.MAX_BINARY + 1024*1024)
     proof = read_arch(api, claim, arch, output, identity)
     # No older success after a new attempt, failure or ambiguous run.
-    policy.require(api.get(prefix) == run and producer_run(api, source, "push", None) == run,
+    current = api.get(prefix)
+    for key in ("id", "run_attempt", "head_sha", "status", "conclusion", "workflow_id",
+                "event", "path", "head_branch", "repository", "head_repository"):
+        policy.require(current.get(key) == run.get(key),
+                       "ordinary architecture producer changed during acquisition")
+    policy.require(producer_run(api, source, "push", None) == run,
                    "ordinary architecture producer changed during acquisition")
     return proof
 
