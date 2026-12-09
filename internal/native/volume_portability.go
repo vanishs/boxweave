@@ -105,7 +105,7 @@ func newVolumeImportIndex(target VolumeIdentity, project, backend string, size i
 }
 
 type boundedVolumeImportWriter struct {
-	w io.Writer
+	w         io.Writer
 	remaining int64
 }
 

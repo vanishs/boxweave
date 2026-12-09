@@ -15,7 +15,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Stage a portable image or instance_backup (action=begin/chunk/commit/abort/delete), or export an owned guest regular file (from_file, source_box_id and source_path). Begin declares kind, size, sha256 and optional chunk_bytes/max_range_attempts; poll operation_get for artifact_id (OPEN, not sealed). Chunk requires the next offset, size, sha256 and content_base64. Commit verifies the full digest. Abort removes open staging; delete removes sealed bytes. Export an exact sealed file to the fixed private Host delivery directory using action=export_local, artifact_id, size, sha256, optional delivery_subdir (existing private relative directory) and delivery_filename (default ID.bin). No overwrite. Poll operation_get for the verified delivery receipt. Use artifact_read for limits and status. Seal is not archive-format validation or import. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Stage a portable image, instance_backup or volume_backup (action=begin/chunk/commit/abort/delete), or export an owned guest regular file (from_file, source_box_id and source_path). Begin declares kind, size, sha256 and optional chunk_bytes/max_range_attempts; poll operation_get for artifact_id (OPEN, not sealed). Chunk requires the next offset, size, sha256 and content_base64. Commit verifies the full digest. Abort removes open staging; delete removes sealed bytes. Export an exact sealed file or exported volume_backup (up to 128 MiB) to the fixed private Host delivery directory using action=export_local, artifact_id, size, sha256, optional delivery_subdir (existing private relative directory) and delivery_filename (default ID.bin). No overwrite. Poll operation_get for the verified delivery receipt. Use artifact_read for limits and status. Seal is not archive-format validation or import. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
       "inputSchema": {
         "additionalProperties": false,
         "oneOf": [
@@ -43,7 +43,7 @@
                 "type": "string"
               },
               "kind": {
-                "description": "Begin only: instance_backup or image; from_file produces an opaque file artifact.",
+                "description": "Begin only: instance_backup, image or volume_backup; from_file produces an opaque file artifact.",
                 "type": "string"
               },
               "max_range_attempts": {
@@ -359,7 +359,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "Begin only: instance_backup or image; from_file produces an opaque file artifact.",
+            "description": "Begin only: instance_backup, image or volume_backup; from_file produces an opaque file artifact.",
             "type": "string"
           },
           "max_range_attempts": {
@@ -583,7 +583,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "List, inspect or read a managed Artifact (mode=list/detail/read): portable image, instance backup or exported regular file. Only sealed Artifacts expose data. Read returns up to 131072 bytes as inline base64 with range digest, next_offset and eof, not an attachment. Independent of Box lifetime; declared archive kind is not format proof.",
+      "description": "List, inspect or read a managed Artifact (mode=list/detail/read): portable image, instance backup, volume backup or exported regular file. Only sealed Artifacts expose data. Read returns up to 131072 bytes as inline base64 with range digest, next_offset and eof, not an attachment. Independent of Box lifetime; declared archive kind is not format proof.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -728,6 +728,9 @@
                   "type": "string"
                 },
                 "source_path": {
+                  "type": "string"
+                },
+                "source_volume_id": {
                   "type": "string"
                 },
                 "state": {
@@ -14157,7 +14160,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Manage independent filesystem volumes: create(name,size_gib, default 1), copy(volume_id,name,optional description), resize(volume_id,size_gib, grow only), update(volume_id,description), attach(volume_id,box_id,path,optional readonly), detach(volume_id,box_id), delete(volume_id). One attachment at a time; copy/resize/update/delete and snapshot actions require a detached volume. Poll operation_get; verified create/copy receipts include volume_id. Synchronous Incus responses have no native_operation_id. Box deletion retains independent volume data. Snapshot actions: snapshot_create(volume_id), snapshot_restore/snapshot_delete(volume_id,snapshot_id), snapshot_update(volume_id,snapshot_id,description and/or expires_at). Verified snapshot_create identifies the managed snapshot in resources. Snapshot create accepts expires_at. Backup actions: backup_create(volume_id, optional expires_at), backup_delete(volume_id,backup_id), detached portable volume-only backups. Verified backup_create identifies volume_backup in resources. Existing native backups must be removed before volume deletion. No host-path mount. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Manage independent filesystem volumes: create(name,size_gib, default 1), copy(volume_id,name,optional description), resize(volume_id,size_gib, grow only), update(volume_id,description), attach(volume_id,box_id,path,optional readonly), detach(volume_id,box_id), delete(volume_id). One attachment at a time; copy/resize/update/delete, export, backup and snapshot actions require a detached volume. Poll operation_get; verified create/copy/import receipts include volume_id. Synchronous Incus responses have no native_operation_id. Box deletion retains independent volume data. Snapshot actions: snapshot_create(volume_id), snapshot_restore/snapshot_delete(volume_id,snapshot_id), snapshot_update(volume_id,snapshot_id,description and/or expires_at). Verified snapshot_create identifies the managed snapshot in resources. Snapshot create accepts expires_at. Backup actions: backup_create(volume_id, optional expires_at), backup_delete(volume_id,backup_id), detached portable volume-only backups. Verified backup_create identifies volume_backup in resources. Export(volume_id, optional backup_id) seals a validated portable volume_backup Artifact; omission streams directly without a named backup. Import(name,artifact_id,size_gib,optional description) creates a fresh independent Volume from a sealed portable archive. Existing native backups must be removed before volume deletion. No host-path mount. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -14175,15 +14178,21 @@
               "snapshot_delete",
               "snapshot_update",
               "backup_create",
-              "backup_delete"
+              "backup_delete",
+              "export",
+              "import"
             ],
             "type": "string"
           },
           "agent_ref": {
             "type": "string"
           },
+          "artifact_id": {
+            "description": "Import only: exact sealed volume_backup Artifact ID.",
+            "type": "string"
+          },
           "backup_id": {
-            "description": "Managed backup ID for backup_delete; requires exact parent volume_id.",
+            "description": "Managed backup ID for backup_delete or optional named export; requires exact parent volume_id.",
             "type": "string"
           },
           "box_id": {
@@ -14208,7 +14217,7 @@
             "type": "string"
           },
           "name": {
-            "description": "create/copy: name of new volume.",
+            "description": "create/copy/import: name of new volume.",
             "type": "string"
           },
           "path": {
@@ -14223,7 +14232,7 @@
             ]
           },
           "size_gib": {
-            "description": "create: 1..2048 GiB, omitted or 0 defaults to 1; resize: required larger size in the same range, grow only.",
+            "description": "create: 1..2048 GiB, omitted or 0 defaults to 1; resize: required larger size in the same range, grow only; import: explicit size in the same range.",
             "type": "integer"
           },
           "snapshot_id": {
@@ -14231,7 +14240,7 @@
             "type": "string"
           },
           "volume_id": {
-            "description": "Required for every action except create; exact owned parent Volume ID.",
+            "description": "Required for every action except create/import; exact owned parent Volume ID.",
             "type": "string"
           },
           "work_ref": {

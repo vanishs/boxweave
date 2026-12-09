@@ -19,17 +19,17 @@ var ErrVolumeSizeInvalid = fmt.Errorf("invalid volume size: %w", ErrInvalid)
 // VolumeIntent is the canonical typed intent; the native name is derived
 // from the immutable original ID, never from a caller-selected host path.
 type VolumeIntent struct {
-	Description *string `json:"description,omitempty"`
-	ExpiresAt   string  `json:"expires_at,omitempty"`
-	Name        string  `json:"name,omitempty"`
-	VolumeID    string  `json:"volume_id,omitempty"`
-	BoxID       string  `json:"box_id,omitempty"`
-	Path        string  `json:"path,omitempty"`
-	SizeGiB     int64   `json:"size_gib,omitempty"`
-	ReadOnly    bool    `json:"readonly,omitempty"`
-	SnapshotID  string  `json:"snapshot_id,omitempty"`
-	BackupID    string  `json:"backup_id,omitempty"`
-	ImportArtifactID string `json:"import_artifact_id,omitempty"`
+	Description      *string `json:"description,omitempty"`
+	ExpiresAt        string  `json:"expires_at,omitempty"`
+	Name             string  `json:"name,omitempty"`
+	VolumeID         string  `json:"volume_id,omitempty"`
+	BoxID            string  `json:"box_id,omitempty"`
+	Path             string  `json:"path,omitempty"`
+	SizeGiB          int64   `json:"size_gib,omitempty"`
+	ReadOnly         bool    `json:"readonly,omitempty"`
+	SnapshotID       string  `json:"snapshot_id,omitempty"`
+	BackupID         string  `json:"backup_id,omitempty"`
+	ImportArtifactID string  `json:"import_artifact_id,omitempty"`
 }
 
 type VolumeAttachment struct {
