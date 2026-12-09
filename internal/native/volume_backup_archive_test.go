@@ -7,6 +7,10 @@ import (
 	"context"
 	"io"
 	"testing"
+	"time"
+
+	"github.com/klauspost/compress/zstd"
+	"go.yaml.in/yaml/v4"
 )
 
 const volumeIndexFixture = "name: example\ntype: custom\noptimized: false\nconfig:\n  volume:\n    name: example\n    type: custom\n    content_type: filesystem\n"
@@ -82,5 +86,59 @@ func TestVolumePortableArchive(t *testing.T) {
 		if err := ValidateVolumeBackup(ctx, bytes.NewReader(raw), ""); err == nil {
 			t.Fatalf("accepted unsafe fixture %+v", h)
 		}
+	}
+}
+
+func TestVolumeZstdAndNormalizedMetadata(t *testing.T) {
+	ctx := context.Background()
+	metadata := volumeIndexFixture + "    config:\n      user.boxweave.volume: old-owner\n      size: 500GiB\n      migration.follow_instance: true\n"
+	raw := volumeArchiveFixture(t, metadata, nil, false)
+	var compressed bytes.Buffer
+	z, err := zstd.NewWriter(&compressed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = z.Write(raw); err != nil {
+		t.Fatal(err)
+	}
+	if err = z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err = ValidateVolumeBackup(ctx, bytes.NewReader(compressed.Bytes()), "example"); err != nil {
+		t.Fatal(err)
+	}
+	if err = ValidateVolumeBackup(ctx, bytes.NewReader(compressed.Bytes()[:compressed.Len()-4]), "example"); err == nil {
+		t.Fatal("truncated zstd accepted")
+	}
+	target := VolumeIdentity{ID: "0123456789abcdef0123456789abcdef", Pool: "default"}
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	index, err := newVolumeImportIndex(target, "user-1001", "dir", 2, nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var projected bytes.Buffer
+	tw := tar.NewWriter(&projected)
+	if _, err = scanVolumeBackup(ctx, bytes.NewReader(raw), "", tw, index); err != nil {
+		t.Fatal(err)
+	}
+	if err = tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	tr := tar.NewReader(&projected)
+	h, err := tr.Next()
+	if err != nil || h.Name != "backup/index.yaml" {
+		t.Fatal(h, err)
+	}
+	got, err := io.ReadAll(tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out volumeImportIndex
+	if err = yaml.Unmarshal(got, &out); err != nil {
+		t.Fatal(err)
+	}
+	v := out.Config.Volume
+	if out.Name != volumeNativeName(target.ID) || v.Config[managedVolumeKey] != target.ID || v.Config["size"] != "2GiB" || len(v.Config) != 2 || !v.CreatedAt.Equal(now) || v.Project != "user-1001" || v.Type != "custom" || v.ContentType != "filesystem" {
+		t.Fatalf("source metadata survived normalization: %+v", out)
 	}
 }

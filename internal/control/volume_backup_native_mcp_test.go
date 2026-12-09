@@ -4,8 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
-	"io"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -203,7 +203,6 @@ func TestPR268VolumeBackupNativeMCP(t *testing.T) {
 	mutate(map[string]any{"action": "delete", "volume_id": other, "idempotency_key": "pr268-native-other-delete"})
 	t.Log("PR268_VOLUME_BACKUP_NATIVE_MCP_PASS")
 }
-
 
 func testPR268Portability(t *testing.T, ctx context.Context, st *state.Store, sess *mcp.ClientSession, c incus.InstanceServer, pool, volume, backup, fixture string, call func(string, map[string]any) map[string]any, mutate func(map[string]any) string) {
 	t.Helper()

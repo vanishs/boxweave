@@ -10,6 +10,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/klauspost/compress/zstd"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -32,7 +33,7 @@ type volumeBackupIndex struct {
 }
 
 // Inspect the complete portable Volume archive, never extract it into the
-// controller filesystem. The initial portable subset supports gzip and plain
+// controller filesystem. The initial portable subset supports gzip, zstd and plain
 // tar, regular files, directories, relative in-volume symlinks and hardlinks.
 // Unsupported metadata or entry types fail explicitly rather than lose data.
 func ValidateVolumeBackup(ctx context.Context, input io.ReadSeeker, expectedName string) error {
@@ -59,7 +60,7 @@ func scanVolumeBackup(ctx context.Context, input io.ReadSeeker, expectedName str
 		return 0, err
 	}
 	buffered := bufio.NewReader(backupContextReader{ctx, input})
-	magic, err := buffered.Peek(2)
+	magic, err := buffered.Peek(4)
 	if err != nil {
 		return 0, archiveFormatError("VOLUME_ARCHIVE_FORMAT")
 	}
@@ -71,6 +72,13 @@ func scanVolumeBackup(ctx context.Context, input io.ReadSeeker, expectedName str
 		}
 		defer z.Close()
 		z.Multistream(false)
+		expanded = z
+	} else if magic[0] == 0x28 && magic[1] == 0xb5 && magic[2] == 0x2f && magic[3] == 0xfd {
+		z, err := zstd.NewReader(buffered, zstd.WithDecoderMaxMemory(64<<20), zstd.WithDecoderConcurrency(1))
+		if err != nil {
+			return 0, archiveFormatError("VOLUME_ARCHIVE_COMPRESSION")
+		}
+		defer z.Close()
 		expanded = z
 	}
 	limited := &io.LimitedReader{R: expanded, N: backupExpandedLimit + 1}
