@@ -39,8 +39,8 @@ def run(project, receipt, image, attachment):
     def connect():
         return LoopbackMCP(token=credential, allow_mutations=True, timeout=60)
 
-    def call(c, name, **args):
-        return c.call(name, args).structured
+    def call(c, tool, **args):
+        return c.call(tool, args).structured
 
     def mutate(c, tool, key, **args):
         original = call(c, tool, idempotency_key=prefix + "-" + key, **args)
