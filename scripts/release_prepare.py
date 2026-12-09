@@ -23,6 +23,8 @@ from release_intent_http import Transport, RequestFailed
 from release_intent_remote_store import RemoteStore
 
 MAX_BUNDLE = 64 * 1024 * 1024
+PREPARATION_WAIT_SECONDS = 1800
+PREPARATION_POLL_SECONDS = 30
 TERMINAL = {"SOURCE_READY", "NO_RELEASE", "BLOCKED", "PUBLISHING", "PUBLISHED", "RETIRED"}
 
 
@@ -142,7 +144,7 @@ def original(store, run_id, resume_id, channel):
 
 
 def prepare(root, source, run_id, actor, channel, store, api, inventory_api,
-            bundle=None, resume_id=None, wait_seconds=900):
+            bundle=None, resume_id=None, wait_seconds=PREPARATION_WAIT_SECONDS):
     row = original(store, run_id, resume_id, channel)
     if row is None:
         policy.require(bundle is not None, "missing read-only capture bundle")
@@ -173,7 +175,7 @@ def prepare(root, source, run_id, actor, channel, store, api, inventory_api,
         if row["revision"] == previous:
             if time.monotonic() >= deadline:
                 break
-            time.sleep(min(15, max(0, deadline-time.monotonic())))
+            time.sleep(min(PREPARATION_POLL_SECONDS, max(0, deadline-time.monotonic())))
     if row["state"] == "SOURCE_READY":
         from release_controller_recovery import independent_advance
         independent_advance(root,row["merged_source"],api.protected_head())
