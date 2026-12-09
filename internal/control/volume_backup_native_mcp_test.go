@@ -409,7 +409,7 @@ func testPR268VolumeFileTransfer(t *testing.T, sess *mcp.ClientSession, source, 
 	// Larger than the inline file limit; use the existing staged upload.
 	payload := bytes.Repeat([]byte("pr268 synthetic transfer fixture\n"), 4096)
 	digest := fmt.Sprintf("%x", sha256.Sum256(payload))
-	uploaded := artifactMutate(map[string]any{"action": "begin", "kind": "file", "size": len(payload), "sha256": digest, "idempotency_key": "pr268-file-stage-begin"})
+	uploaded := artifactMutate(map[string]any{"action": "begin", "kind": "file", "size": len(payload), "sha256": digest, "chunk_bytes": 65536, "idempotency_key": "pr268-file-stage-begin"})
 	for i, offset := 0, 0; offset < len(payload); i++ {
 		end := min(offset+65536, len(payload))
 		chunk := payload[offset:end]
