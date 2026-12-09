@@ -34,13 +34,12 @@ type Status struct {
 	NICConfigured         bool              `json:"default_nic_configured"`
 	ImageReady            bool              `json:"default_image_local_ready"`
 	ProjectPermissions    map[string]string `json:"project_permissions,omitempty"`
-
-	ProjectTuning map[string]ProjectTuningValue `json:"project_tuning,omitempty"`
-
 	ExternalForwardPolicy string            `json:"external_forward_policy"`
 	APIExtensions         map[string]bool   `json:"required_extensions"`
 	OptionalAPIExtensions map[string]bool   `json:"optional_extensions,omitempty"`
 	ErrorClass            string            `json:"error_class,omitempty"`
+
+	ProjectTuning map[string]ProjectTuningValue `json:"project_tuning,omitempty"`
 }
 
 type Reader struct {

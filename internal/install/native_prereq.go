@@ -36,15 +36,14 @@ type NativePrereqReport struct {
 	ImageFingerprint       string              `json:"approved_image_fingerprint,omitempty"`
 	NativeStateSHA256      string              `json:"native_state_sha256"`
 	ProjectPermissions     map[string]string   `json:"project_permissions,omitempty"`
-
-	ProjectTuning map[string]native.ProjectTuningValue `json:"project_tuning,omitempty"`
-
 	Checks                 []NativePrereqCheck `json:"checks"`
 	ConfigReady            bool                `json:"config_ready"`
 	ReviewSHA256           string              `json:"review_sha256"`
 	PacketWitnessRequired  bool                `json:"packet_witness_required"`
 	QuotaMountPrecondition bool                `json:"selected_storage_quota_mount_precondition"`
 	Warnings               []string            `json:"warnings,omitempty"`
+
+	ProjectTuning map[string]native.ProjectTuningValue `json:"project_tuning,omitempty"`
 }
 
 func prereqRecord(r *NativePrereqReport, id string, ok bool, detail string) {
