@@ -89,7 +89,7 @@ func readVolumeRecoveryEvidence(ctx context.Context, q credentialRowQuery, t Rec
 		out.DescriptionValue = *out.Intent.Description
 		out.Intent.Description = nil
 	}
-	if t.Action != "volume_create" {
+	if t.Action != "volume_create" && t.Action != "volume_import" {
 		v, err := readOwnedVolume(ctx, q, t.Layer, out.Intent.VolumeID)
 		if errors.Is(err, ErrNotFound) {
 			return VolumeRecoveryEvidence{}, nil
@@ -152,14 +152,14 @@ func finishVolumeRecoveryTx(ctx context.Context, tx *sql.Tx, t RecoveryTarget, p
 		return ErrResourceLocked
 	}
 	var expected []string
-	newVolume := t.Action == "volume_create" || t.Action == "volume_copy"
+	newVolume := t.Action == "volume_create" || t.Action == "volume_copy" || t.Action == "volume_import"
 	if newVolume {
 		if !ValidVolumeName(e.Intent.Name) || t.Resource != volumeNameClaim(e.Intent.Name) || !ValidVolumeName(e.TargetPool) {
 			return ErrResourceLocked
 		}
 		expected = append(expected, t.Resource)
 	}
-	if t.Action != "volume_create" {
+	if t.Action != "volume_create" && t.Action != "volume_import" {
 		if !validHexID(e.Intent.VolumeID) || !ValidVolumeName(e.Pool) || e.CreatedAt == "" {
 			return ErrResourceLocked
 		}
@@ -167,6 +167,13 @@ func finishVolumeRecoveryTx(ctx context.Context, tx *sql.Tx, t RecoveryTarget, p
 		if !newVolume && t.Resource != volumeClaim(e.Intent.VolumeID) {
 			return ErrResourceLocked
 		}
+	}
+	if t.Action == "volume_import" {
+		artifact, err := readArtifact(ctx, tx, t.Layer, e.Intent.ImportArtifactID)
+		if err != nil || artifact.Kind != "volume_backup" || artifact.State != "SEALED" {
+			return ErrResourceLocked
+		}
+		expected = append(expected, artifactClaim(e.Intent.ImportArtifactID))
 	}
 	if t.Action == "volume_attach" || t.Action == "volume_detach" {
 		if t.OwnedState != "OWNED" || t.UUID != t.Incarnation || t.UUID != e.Intent.BoxID || !validImageFingerprint(e.Policy) ||

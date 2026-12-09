@@ -108,9 +108,9 @@ func configureUXSchema(name string, s *jsonschema.Schema) {
 		s.Properties["image_id"].Description = "export, delete or alias: required owned image ID."
 		s.Properties["alias"].Description = "alias: required; empty string clears."
 	case "volume_apply":
-		s.Properties["volume_id"].Description = "Required for every action except create; exact owned parent Volume ID."
-		s.Properties["name"].Description = "create/copy: name of new volume."
-		s.Properties["size_gib"].Description = fmt.Sprintf("create: %d..%d GiB, omitted or 0 defaults to %d; resize: required larger size in the same range, grow only.", resourcepolicy.MinVolumeGiB, resourcepolicy.MaxVolumeGiB, resourcepolicy.DefaultVolumeGiB)
+		s.Properties["volume_id"].Description = "Required for every action except create/import; exact owned parent Volume ID."
+		s.Properties["name"].Description = "create/copy/import: name of new volume."
+		s.Properties["size_gib"].Description = fmt.Sprintf("create: %d..%d GiB, omitted or 0 defaults to %d; resize: required larger size in the same range, grow only; import: explicit size in the same range.", resourcepolicy.MinVolumeGiB, resourcepolicy.MaxVolumeGiB, resourcepolicy.DefaultVolumeGiB)
 		s.Properties["box_id"].Description = "attach/detach: exact target Box UUID."
 		s.Properties["path"].Description = "attach: absolute guest mount path."
 	case "box_snapshot_apply", "box_backup_apply":
@@ -130,7 +130,7 @@ func configureUXSchema(name string, s *jsonschema.Schema) {
 		s.Properties["size"].Description = fmt.Sprintf("Begin: 1..%s (bytes); chunk: 1..%d bytes; export_local: reviewed size 0..128 MiB; other actions omit.", catalogByteUnit(state.ArtifactMaxBytes, 1<<30, "GiB"), state.ArtifactChunkBytes)
 		s.Properties["sha256"].Description = "Lowercase 64-hex SHA-256; begin, chunk and export_local require it."
 		s.Properties["artifact_id"].Description = "Required for chunk/commit/abort/delete/export_local; omit for begin and from_file."
-		s.Properties["kind"].Description = "Begin only: instance_backup or image; from_file produces an opaque file artifact."
+		s.Properties["kind"].Description = "Begin only: instance_backup, image or volume_backup; from_file produces an opaque file artifact."
 		s.Properties["content_base64"].Description = "Chunk only: canonical base64 of declared bytes."
 		s.Required = nil
 		for _, v := range []struct{ action, required, optional string }{
@@ -199,13 +199,13 @@ func withResourceIDs(r state.Receipt) state.Receipt {
 		}
 	case "image_publish", "image_import", "image_promote":
 		r.ImageID = r.ID
-	case "volume_create", "volume_copy":
+	case "volume_create", "volume_copy", "volume_import":
 		r.VolumeID = r.ID
 	case "snapshot_create", "volume_snapshot_create":
 		r.SnapshotID = r.ID
 	case "backup_create", "volume_backup_create":
 		r.BackupID = r.ID
-	case "backup_export", "artifact_begin", "artifact_from_file", "image_export":
+	case "backup_export", "artifact_begin", "artifact_from_file", "image_export", "volume_export":
 		r.ArtifactID = r.ID
 	}
 	return r

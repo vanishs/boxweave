@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"time"
 
@@ -56,7 +57,8 @@ type volumeApplyInput struct {
 	BoxID      string `json:"box_id,omitempty"`
 	Path       string `json:"path,omitempty"`
 	SizeGiB    int64  `json:"size_gib,omitempty"`
-	BackupID   string `json:"backup_id,omitempty" jsonschema:"Managed backup ID for backup_delete; requires exact parent volume_id."`
+	ArtifactID string `json:"artifact_id,omitempty" jsonschema:"Import only: exact sealed volume_backup Artifact ID."`
+	BackupID   string `json:"backup_id,omitempty" jsonschema:"Managed backup ID for backup_delete or optional named export; requires exact parent volume_id."`
 	SnapshotID string `json:"snapshot_id,omitempty" jsonschema:"Managed snapshot ID for snapshot_restore, snapshot_delete or snapshot_update. Requires the exact parent volume_id."`
 	ReadOnly   *bool  `json:"readonly,omitempty" jsonschema:"Attach only. Mount the volume read-only; omitted or false keeps the existing writable behavior."`
 }
@@ -74,7 +76,7 @@ func nativeVolumeAttachment(v *state.VolumeAttachment) *native.VolumeAttachment 
 
 func (s *Service) registerVolumeTools(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{Name: "volume_list", Description: "List independently owned custom filesystem volumes (mode=list, optional box_id attachment filter), or inspect one volume_id (detail, attachments, usage). Mode=snapshots or backups lists managed snapshots or backups for one volume_id with cursor/limit; backups accepts backup_id for exact detail. Uses exact native identity and attachment observation, not host paths. Configured size is not proof of enforced quota.", Annotations: readToolAnnotations()}, s.listVolumes)
-	addStrictTool(server, &mcp.Tool{Name: "volume_apply", Description: "Manage independent filesystem volumes: create(name,size_gib, default 1), copy(volume_id,name,optional description), resize(volume_id,size_gib, grow only), update(volume_id,description), attach(volume_id,box_id,path,optional readonly), detach(volume_id,box_id), delete(volume_id). One attachment at a time; copy/resize/update/delete and snapshot actions require a detached volume. Poll operation_get; verified create/copy receipts include volume_id. Synchronous Incus responses have no native_operation_id. Box deletion retains independent volume data. Snapshot actions: snapshot_create(volume_id), snapshot_restore/snapshot_delete(volume_id,snapshot_id), snapshot_update(volume_id,snapshot_id,description and/or expires_at). Verified snapshot_create identifies the managed snapshot in resources. Snapshot create accepts expires_at. Backup actions: backup_create(volume_id, optional expires_at), backup_delete(volume_id,backup_id), detached portable volume-only backups. Verified backup_create identifies volume_backup in resources. Existing native backups must be removed before volume deletion. No host-path mount.", Annotations: mutationAnnotations(true)}, s.applyVolume)
+	addStrictTool(server, &mcp.Tool{Name: "volume_apply", Description: "Manage independent filesystem volumes: create(name,size_gib, default 1), copy(volume_id,name,optional description), resize(volume_id,size_gib, grow only), update(volume_id,description), attach(volume_id,box_id,path,optional readonly), detach(volume_id,box_id), delete(volume_id). One attachment at a time; copy/resize/update/delete, export, backup and snapshot actions require a detached volume. Poll operation_get; verified create/copy/import receipts include volume_id. Synchronous Incus responses have no native_operation_id. Box deletion retains independent volume data. Snapshot actions: snapshot_create(volume_id), snapshot_restore/snapshot_delete(volume_id,snapshot_id), snapshot_update(volume_id,snapshot_id,description and/or expires_at). Verified snapshot_create identifies the managed snapshot in resources. Snapshot create accepts expires_at. Backup actions: backup_create(volume_id, optional expires_at), backup_delete(volume_id,backup_id), detached portable volume-only backups. Verified backup_create identifies volume_backup in resources. Export(volume_id, optional backup_id) seals a validated portable volume_backup Artifact; omission streams directly without a named backup. Import(name,artifact_id,size_gib,optional description) creates a fresh independent Volume from a sealed portable archive. Existing native backups must be removed before volume deletion. No host-path mount.", Annotations: mutationAnnotations(true)}, s.applyVolume)
 }
 
 func (s *Service) listVolumes(ctx context.Context, req *mcp.CallToolRequest, in volumeListInput) (*mcp.CallToolResult, volumeListResult, error) {
@@ -256,7 +258,7 @@ func (s *Service) applyVolume(ctx context.Context, req *mcp.CallToolRequest, in 
 	if err != nil {
 		return nil, state.Receipt{}, err
 	}
-	if !state.IsVolumeAction("volume_"+in.Action) || in.Description != nil && (len(*in.Description) > 512 || in.Action != "create" && in.Action != "copy" && in.Action != "update" && in.Action != "snapshot_update") {
+	if !state.IsVolumeAction("volume_"+in.Action) || in.Description != nil && (len(*in.Description) > 512 || in.Action != "create" && in.Action != "copy" && in.Action != "import" && in.Action != "update" && in.Action != "snapshot_update") {
 		return nil, state.Receipt{}, state.ErrInvalid
 	}
 	if in.Action == "create" && in.SizeGiB == 0 {
@@ -275,17 +277,20 @@ func (s *Service) applyVolume(ctx context.Context, req *mcp.CallToolRequest, in 
 		in.ExpiresAt = t.Format(time.RFC3339)
 		expiry = &t
 	}
-	intent := state.VolumeIntent{Description: in.Description, ExpiresAt: in.ExpiresAt, Name: in.Name, VolumeID: in.VolumeID, BoxID: in.BoxID, Path: in.Path, SizeGiB: in.SizeGiB, SnapshotID: in.SnapshotID, BackupID: in.BackupID, ReadOnly: in.ReadOnly != nil && *in.ReadOnly}
+	intent := state.VolumeIntent{Description: in.Description, ExpiresAt: in.ExpiresAt, Name: in.Name, VolumeID: in.VolumeID, BoxID: in.BoxID, Path: in.Path, SizeGiB: in.SizeGiB, SnapshotID: in.SnapshotID, BackupID: in.BackupID, ImportArtifactID: in.ArtifactID, ReadOnly: in.ReadOnly != nil && *in.ReadOnly}
 	resource := "volume:" + in.VolumeID
 	var claims []string
 	var box state.OwnedBox
-	if in.Action == "create" || in.Action == "copy" {
+	if in.Action == "create" || in.Action == "copy" || in.Action == "import" {
 		if !state.ValidVolumeName(in.Name) {
 			return nil, state.Receipt{}, state.ErrInvalid
 		}
 		resource = "volume-name:" + in.Name
 		if in.Action == "copy" {
 			claims = append(claims, "volume:"+in.VolumeID)
+		}
+		if in.Action == "import" {
+			claims = append(claims, "artifact:"+in.ArtifactID)
 		}
 	}
 	if in.Action == "attach" || in.Action == "detach" {
@@ -298,6 +303,28 @@ func (s *Service) applyVolume(ctx context.Context, req *mcp.CallToolRequest, in 
 	r, err := s.admitEnvironment(ctx, req, "volume_"+in.Action, in.IdempotencyKey, in.BoxID, resource, in.WorkRef, in.AgentRef, intent, claims)
 	if err != nil {
 		return nil, r, err
+	}
+	if in.Action == "export" {
+		if !r.Duplicate {
+			err = s.worker().SubmitVolumeExport(r.ID, func(ctx context.Context, writer io.WriteSeeker) (int64, error) {
+				v, err := s.Store.OwnedVolume(ctx, principal.Layer, in.VolumeID)
+				if err != nil {
+					return 0, err
+				}
+				var b *native.VolumeBackupIdentity
+				if in.BackupID != "" {
+					owned, err := s.Store.OwnedVolumeBackup(ctx, principal.Layer, v.ID, in.BackupID)
+					if err != nil {
+						return 0, err
+					}
+					b = &native.VolumeBackupIdentity{ID: owned.ID, CreatedAt: owned.CreatedAt}
+				}
+				return s.Native.ExportVolumeBackup(ctx, volumeIdentity(v), b, writer)
+			}, func(ctx context.Context, f io.ReadSeeker) error {
+				return native.ValidateVolumeBackup(ctx, f, "bw-vol-"+in.VolumeID)
+			})
+		}
+		return &mcp.CallToolResult{}, r, err
 	}
 	var target, source native.VolumeIdentity
 	var prior *native.VolumeAttachment
@@ -313,7 +340,7 @@ func (s *Service) applyVolume(ctx context.Context, req *mcp.CallToolRequest, in 
 		return "", state.ErrVolumeSyncAck
 	}
 	effect := func(ctx context.Context) (string, error) {
-		if in.Action != "create" {
+		if in.Action != "create" && in.Action != "import" {
 			v, e := s.Store.OwnedVolume(ctx, principal.Layer, in.VolumeID)
 			if e != nil {
 				return "", state.PreDispatchError{Class: "OWNED_VOLUME_UNVERIFIED"}
@@ -321,6 +348,23 @@ func (s *Service) applyVolume(ctx context.Context, req *mcp.CallToolRequest, in 
 			source, prior = volumeIdentity(v), nativeVolumeAttachment(v.Attachment)
 		}
 		switch in.Action {
+		case "import":
+			pool, e := s.Native.VolumePool(ctx)
+			if e != nil {
+				return "", preflightNative(e)
+			}
+			target = native.VolumeIdentity{ID: r.ID, Pool: pool}
+			f, e := s.Store.OpenVolumeArtifactForImport(ctx, principal.Layer, in.ArtifactID, r.ID)
+			if e != nil {
+				return "", state.PreDispatchError{Class: "IMPORT_ARTIFACT_UNVERIFIED"}
+			}
+			defer f.Close()
+			if e = s.Store.RecordVolumePreparation(ctx, r.ID, pool); e != nil {
+				return "", state.PreDispatchError{Class: "VOLUME_PREPARATION_UNVERIFIED"}
+			}
+			id, e := s.Native.ImportVolumeBackup(ctx, target, f, in.SizeGiB, in.Description, state.ArtifactMaxBytes)
+			nativeID = id
+			return id, preflightNative(e)
 		case "create", "copy":
 			pool := source.Pool
 			if in.Action == "create" {
@@ -426,6 +470,12 @@ func (s *Service) applyVolume(ctx context.Context, req *mcp.CallToolRequest, in 
 	}
 	verify := func(ctx context.Context) error {
 		switch in.Action {
+		case "import":
+			created, e := s.Native.VerifyImportedVolume(ctx, target, nativeID, in.SizeGiB, in.Description)
+			if e != nil {
+				return e
+			}
+			return s.Store.RecordVolumeIdentity(ctx, r.ID, nativeID, state.VolumeIdentityEvidence{Pool: target.Pool, CreatedAt: created})
 		case "create", "copy":
 			var created string
 			var e error

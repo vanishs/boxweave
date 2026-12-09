@@ -32,6 +32,22 @@ func (s Service) observeVolumeRecovery(ctx context.Context, t state.RecoveryTarg
 	source := native.VolumeIdentity{ID: e.Intent.VolumeID, Pool: e.Pool, CreatedAt: e.CreatedAt}
 	createdAt := ""
 	switch t.Action {
+	case "volume_import":
+		verifier, ok := s.Native.(interface {
+			VerifyImportedVolume(context.Context, native.VolumeIdentity, string, int64, *string) (string, error)
+		})
+		if !ok || e.TargetPool == "" {
+			return block()
+		}
+		var desc *string
+		if e.DescriptionPresent {
+			desc = &e.DescriptionValue
+		}
+		at, err := verifier.VerifyImportedVolume(ctx, native.VolumeIdentity{ID: t.ID, Pool: e.TargetPool}, t.NativeID, e.Intent.SizeGiB, desc)
+		if err != nil || at == "" {
+			return block()
+		}
+		createdAt = at
 	case "volume_create", "volume_copy":
 		if e.TargetPool == "" {
 			return block()

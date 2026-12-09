@@ -13,7 +13,7 @@ func TestC6StrictWireAdmission(t *testing.T) {
 	defer cancel()
 	server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
 	addStrictTool(server, &mcp.Tool{Name: "volume_apply"}, func(_ context.Context, _ *mcp.CallToolRequest, in volumeApplyInput) (*mcp.CallToolResult, map[string]any, error) {
-		return nil, map[string]any{"action": in.Action, "snapshot_id": in.SnapshotID, "backup_id": in.BackupID, "readonly": in.ReadOnly, "expires_at": in.ExpiresAt, "description": in.Description}, nil
+		return nil, map[string]any{"action": in.Action, "snapshot_id": in.SnapshotID, "backup_id": in.BackupID, "artifact_id": in.ArtifactID, "readonly": in.ReadOnly, "expires_at": in.ExpiresAt, "description": in.Description}, nil
 	})
 	addStrictTool(server, &mcp.Tool{Name: "box_snapshot_apply"}, func(_ context.Context, _ *mcp.CallToolRequest, in snapshotApplyInput) (*mcp.CallToolResult, map[string]any, error) {
 		return nil, map[string]any{"expires_at": in.ExpiresAt}, nil
@@ -61,6 +61,8 @@ func TestC6StrictWireAdmission(t *testing.T) {
 		{"volume_apply", map[string]any{"action": "backup_delete", "volume_id": id, "backup_id": id, "idempotency_key": key}, "backup_id", id},
 		{"volume_list", map[string]any{"mode": "backups", "volume_id": id}, "mode", "backups"},
 		{"volume_list", map[string]any{"mode": "backups", "volume_id": id, "backup_id": id}, "backup_id", id},
+		{"volume_apply", map[string]any{"action": "export", "volume_id": id, "idempotency_key": key}, "action", "export"},
+		{"volume_apply", map[string]any{"action": "import", "name": "new", "artifact_id": id, "size_gib": 1, "idempotency_key": key}, "artifact_id", id},
 		{"box_start", map[string]any{"box_id": id, "idempotency_key": key, "mode": "restart"}, "mode", "restart"},
 		{"box_start", map[string]any{"box_id": id, "idempotency_key": key}, "mode", nil},
 	} {
