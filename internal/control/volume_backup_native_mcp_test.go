@@ -2,6 +2,9 @@ package control
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"io"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -10,7 +13,10 @@ import (
 	"testing"
 	"time"
 
+	incus "github.com/lxc/incus/v7/client"
+	"github.com/lxc/incus/v7/shared/api"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/pkg/sftp"
 	"github.com/vanishs/boxweave/internal/native"
 	"github.com/vanishs/boxweave/internal/state"
 )
@@ -29,9 +35,15 @@ func TestPR268VolumeBackupNativeMCP(t *testing.T) {
 	defer cancel()
 	project := fmt.Sprintf("user-%d", os.Getuid())
 	r := native.Reader{Socket: "/var/lib/incus/unix.socket.user", Project: project}
-	if _, err := r.VolumePool(ctx); err != nil {
+	pool, err := r.VolumePool(ctx)
+	if err != nil {
 		t.Fatal(err)
 	}
+	clientNative, err := incus.ConnectIncusUnixWithContext(ctx, r.Socket, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientNative = clientNative.UseProject(project)
 	dir, err := os.MkdirTemp("", "pr268-volume-ledger-")
 	if err != nil {
 		t.Fatal(err)
@@ -86,6 +98,38 @@ func TestPR268VolumeBackupNativeMCP(t *testing.T) {
 	}
 	volume := mutate(map[string]any{"action": "create", "name": "pr268-native-mcp", "size_gib": 1, "idempotency_key": "pr268-native-volume-create"})
 	other := mutate(map[string]any{"action": "create", "name": "pr268-native-other", "size_gib": 1, "idempotency_key": "pr268-native-other-create"})
+	const fixture = "pr268 portable volume data\n"
+	// P3 file access is not part of this test; seed only our newly created
+	// fixture via the same scoped native account.
+	fs, err := clientNative.GetStoragePoolVolumeFileSFTP(pool, "custom", "bw-vol-"+volume)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := fs.Create("/fixture.txt")
+	if err != nil {
+		fs.Close()
+		t.Fatal(err)
+	}
+	if _, err = io.WriteString(file, fixture); err != nil {
+		file.Close()
+		fs.Close()
+		t.Fatal(err)
+	}
+	if err = file.Close(); err != nil {
+		fs.Close()
+		t.Fatal(err)
+	}
+	if err = fs.Chown("/fixture.txt", 1234, 1234); err != nil {
+		fs.Close()
+		t.Fatal(err)
+	}
+	if err = fs.Chmod("/fixture.txt", 0640); err != nil {
+		fs.Close()
+		t.Fatal(err)
+	}
+	if err = fs.Close(); err != nil {
+		t.Fatal(err)
+	}
 	expiry := time.Now().UTC().Add(24 * time.Hour).Truncate(time.Second).Format(time.RFC3339)
 	create := map[string]any{"action": "backup_create", "volume_id": volume, "expires_at": expiry, "idempotency_key": "pr268-native-backup-create"}
 	backup := mutate(create)
@@ -111,6 +155,7 @@ func TestPR268VolumeBackupNativeMCP(t *testing.T) {
 			t.Fatalf("wrong observed backup metadata: %+v", item)
 		}
 	}
+	testPR268Portability(t, ctx, st, sess, clientNative, pool, volume, backup, fixture, call, mutate)
 	result, err := sess.CallTool(ctx, &mcp.CallToolParams{Name: "volume_apply", Arguments: map[string]any{
 		"action": "backup_delete", "volume_id": other, "backup_id": backup, "idempotency_key": "pr268-native-wrong-parent",
 	}})
@@ -157,4 +202,124 @@ func TestPR268VolumeBackupNativeMCP(t *testing.T) {
 	mutate(map[string]any{"action": "delete", "volume_id": volume, "idempotency_key": "pr268-native-volume-delete"})
 	mutate(map[string]any{"action": "delete", "volume_id": other, "idempotency_key": "pr268-native-other-delete"})
 	t.Log("PR268_VOLUME_BACKUP_NATIVE_MCP_PASS")
+}
+
+
+func testPR268Portability(t *testing.T, ctx context.Context, st *state.Store, sess *mcp.ClientSession, c incus.InstanceServer, pool, volume, backup, fixture string, call func(string, map[string]any) map[string]any, mutate func(map[string]any) string) {
+	t.Helper()
+	artifactMutate := func(args map[string]any) string {
+		t.Helper()
+		data := call("artifact_apply", args)
+		id, ok := data["operation_id"].(string)
+		if !ok || len(id) != 32 {
+			t.Fatalf("missing Artifact original: %+v", data)
+		}
+		b4MCPWait(t, sess, id)
+		return id
+	}
+	checkData := func(id string) {
+		t.Helper()
+		fs, err := c.GetStoragePoolVolumeFileSFTP(pool, "custom", "bw-vol-"+id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer fs.Close()
+		f, err := fs.Open("/fixture.txt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		raw, err := io.ReadAll(io.LimitReader(f, 1024))
+		if err != nil || string(raw) != fixture {
+			t.Fatalf("wrong restored data: %v", err)
+		}
+		info, err := f.Stat()
+		if err != nil {
+			t.Fatal(err)
+		}
+		stat, ok := info.Sys().(*sftp.FileStat)
+		if !ok || stat.UID != 1234 || stat.GID != 1234 || info.Mode().Perm() != 0640 {
+			t.Fatalf("wrong restored file metadata: %v %+v", info.Mode(), info.Sys())
+		}
+	}
+	readArtifact := func(id, sourceBackup string) []byte {
+		t.Helper()
+		data := call("artifact_read", map[string]any{"mode": "detail", "artifact_id": id})
+		items, ok := data["artifacts"].([]any)
+		if !ok || len(items) != 1 {
+			t.Fatalf("exported Artifact missing: %+v", data)
+		}
+		a := items[0].(map[string]any)
+		if a["kind"] != "volume_backup" || a["state"] != "SEALED" || a["source_volume_id"] != volume || (sourceBackup != "" && a["source_backup_id"] != sourceBackup) || (sourceBackup == "" && a["source_backup_id"] != nil) {
+			t.Fatalf("wrong Artifact provenance: %+v", a)
+		}
+		data = call("artifact_read", map[string]any{"mode": "read", "artifact_id": id})
+		r := data["range"].(map[string]any)
+		raw, err := base64.StdEncoding.DecodeString(r["content_base64"].(string))
+		if err != nil || r["eof"] != true || a["sha256"] != fmt.Sprintf("%x", sha256.Sum256(raw)) || a["size"] != float64(len(raw)) {
+			t.Fatalf("Artifact byte verification failed: %v", err)
+		}
+		t.Logf("Volume Artifact %s size=%d sha256=%x", id, len(raw), sha256.Sum256(raw))
+		return raw
+	}
+	upload := func(raw []byte, label string) string {
+		t.Helper()
+		digest := fmt.Sprintf("%x", sha256.Sum256(raw))
+		id := artifactMutate(map[string]any{"action": "begin", "kind": "volume_backup", "size": len(raw), "sha256": digest, "idempotency_key": "pr268-upload-begin-" + label})
+		artifactMutate(map[string]any{"action": "chunk", "artifact_id": id, "offset": 0, "size": len(raw), "sha256": digest, "content_base64": base64.StdEncoding.EncodeToString(raw), "idempotency_key": "pr268-upload-chunk-" + label})
+		artifactMutate(map[string]any{"action": "commit", "artifact_id": id, "idempotency_key": "pr268-upload-commit-" + label})
+		return id
+	}
+	snapshot := mutate(map[string]any{"action": "snapshot_create", "volume_id": volume, "idempotency_key": "pr268-portable-source-snapshot"})
+	direct := mutate(map[string]any{"action": "export", "volume_id": volume, "idempotency_key": "pr268-portable-direct-export"})
+	raw := readArtifact(direct, "")
+	named := mutate(map[string]any{"action": "export", "volume_id": volume, "backup_id": backup, "idempotency_key": "pr268-portable-named-export"})
+	readArtifact(named, backup)
+	uploaded := upload(raw, "direct")
+	for _, tc := range []struct {
+		name, artifact string
+	}{
+		{"named", named},
+		{"uploaded", uploaded},
+	} {
+		id := mutate(map[string]any{"action": "import", "name": "pr268-restore-" + tc.name, "artifact_id": tc.artifact, "size_gib": 2, "description": "fresh import", "idempotency_key": "pr268-import-" + tc.name})
+		if id == volume {
+			t.Fatal("import adopted source")
+		}
+		v, _, err := c.GetStoragePoolVolume(pool, "custom", "bw-vol-"+id)
+		if err != nil || v.Config["user.boxweave.volume"] != id || v.Config["size"] != "2GiB" || v.Description != "fresh import" || len(v.UsedBy) != 0 {
+			t.Fatalf("new Volume metadata mismatch: %v %+v", err, v)
+		}
+		checkData(id)
+		mutate(map[string]any{"action": "delete", "volume_id": id, "idempotency_key": "pr268-delete-import-" + tc.name})
+	}
+	checkData(volume)
+	if _, _, err := c.GetStoragePoolVolumeSnapshot(pool, "custom", "bw-vol-"+volume, "bw-volsnap-"+snapshot); err != nil {
+		t.Fatalf("source snapshot not preserved: %v", err)
+	}
+	mutate(map[string]any{"action": "snapshot_delete", "volume_id": volume, "snapshot_id": snapshot, "idempotency_key": "pr268-portable-snapshot-delete"})
+	bad := upload([]byte("not a valid Volume archive"), "invalid")
+	out := call("volume_apply", map[string]any{"action": "import", "name": "pr268-invalid-archive", "artifact_id": bad, "size_gib": 1, "idempotency_key": "pr268-invalid-archive-import"})
+	id := out["operation_id"].(string)
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		op, err := st.Get(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if op.State == "FAILED" && op.NativeOperationID == "" {
+			break
+		}
+		if op.State == "SUCCEEDED" || op.State == "UNKNOWN" || time.Now().After(deadline) {
+			t.Fatalf("invalid archive not cleanly refused: %+v", op)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if _, _, err := c.GetStoragePoolVolume(pool, "custom", "bw-vol-"+id); !api.StatusErrorCheck(err, http.StatusNotFound) {
+		t.Fatalf("invalid import created a native target or absence unverified: %v", err)
+	}
+	for i, artifact := range []string{bad, uploaded, named, direct} {
+		artifactMutate(map[string]any{"action": "delete", "artifact_id": artifact, "idempotency_key": fmt.Sprintf("pr268-portable-delete-artifact-%d", i)})
+	}
+	t.Log("PR268_VOLUME_PORTABILITY_NATIVE_MCP_PASS")
 }
