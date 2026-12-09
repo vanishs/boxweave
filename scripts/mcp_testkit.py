@@ -126,8 +126,8 @@ def _loopback_endpoint(endpoint: str) -> tuple[str, int, str, str]:
     host = parsed.hostname or ""
     try:
         port = parsed.port
-    except ValueError as exc:
-        raise ValueError("invalid explicit MCP loopback port") from exc
+    except ValueError:
+        raise ValueError("invalid explicit MCP loopback port") from None
     if port is None or not (1 <= port <= 65535):
         raise ValueError("explicit loopback port required")
     if host == "localhost":
@@ -137,8 +137,8 @@ def _loopback_endpoint(endpoint: str) -> tuple[str, int, str, str]:
     else:
         try:
             ip = ipaddress.ip_address(host)
-        except ValueError as exc:
-            raise ValueError("MCP target must be a numeric loopback IP or localhost") from exc
+        except ValueError:
+            raise ValueError("MCP target must be a numeric loopback IP or localhost") from None
         if host not in ("127.0.0.1", "::1") or not ip.is_loopback:
             raise ValueError("remote and noncanonical loopback MCP targets are forbidden")
         dial_host = host
@@ -185,8 +185,8 @@ def _limit_json(data: bytes, *, max_bytes: int) -> Any:
         raise MCPProtocolError("missing or oversized JSON-RPC response")
     try:
         return json.loads(data)
-    except (ValueError, UnicodeDecodeError) as exc:
-        raise MCPProtocolError("invalid JSON-RPC response") from exc
+    except (ValueError, UnicodeDecodeError):
+        raise MCPProtocolError("invalid JSON-RPC response") from None
 
 
 @dataclass(frozen=True)
@@ -276,8 +276,9 @@ class LoopbackMCP:
                 # failure messages and report output.
                 raise MCPHTTPError(res.status)
             return res.status, content_type, data
-        except (TimeoutError, OSError, http.client.HTTPException) as exc:
-            raise MCPTransportError("local MCP transport failed (details redacted)") from exc
+        except (TimeoutError, OSError, http.client.HTTPException):
+            # Default tracebacks must not expose raw status lines or transport data.
+            raise MCPTransportError("local MCP transport failed (details redacted)") from None
         finally:
             connection.close()
 
@@ -409,8 +410,8 @@ class LoopbackMCP:
             if isinstance(content, list) and len(content) == 1 and isinstance(content[0], dict) and content[0].get("type") == "text":
                 try:
                     structured = json.loads(content[0]["text"])
-                except (ValueError, KeyError, TypeError) as exc:
-                    raise MCPProtocolError("tool returned non-JSON legacy TextContent") from exc
+                except (ValueError, KeyError, TypeError):
+                    raise MCPProtocolError("tool returned non-JSON legacy TextContent") from None
         if not isinstance(structured, dict) or not isinstance(content, list):
             raise MCPProtocolError("tool did not return structured or compatible JSON text result")
         return ToolReply(name, structured, content, result)
