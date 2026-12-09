@@ -396,7 +396,6 @@ func testPR268VolumeFiles(t *testing.T, ctx context.Context, st *state.Store, se
 	t.Log("PR268_VOLUME_FILE_READ_CREATE_MCP_PASS")
 }
 
-
 func testPR268VolumeFileTransfer(t *testing.T, sess *mcp.ClientSession, source, destination string, call func(string, map[string]any) map[string]any, mutate func(map[string]any) string) {
 	t.Helper()
 	artifactMutate := func(args map[string]any) string {
