@@ -196,15 +196,24 @@ def token_from_file(path: str | Path) -> str:
     return _safe_token(_private_credential_text(path).strip())
 
 
-def token_receipt_id(path: str | Path) -> str:
-    """Read only the exact ID from a private token-create receipt."""
+def _token_receipt_fields(path: str | Path) -> tuple[str, str]:
     lines = _private_credential_text(path).splitlines()
     if len(lines) != 2 or not lines[1].startswith("token="):
         raise ValueError("invalid token-create receipt")
     match = re.fullmatch(r"id=([0-9a-f]{32}) expires=\S+", lines[0])
     if not match:
         raise ValueError("invalid token-create receipt")
-    return match[1]
+    return match[1], lines[1][6:]
+
+
+def token_receipt_id(path: str | Path) -> str:
+    """Return only the exact ID from a private token-create receipt."""
+    return _token_receipt_fields(path)[0]
+
+
+def token_from_receipt(path: str | Path) -> str:
+    """Read a credential for the existing authorized local acceptance client."""
+    return _safe_token(_token_receipt_fields(path)[1])
 
 
 def _limit_json(data: bytes, *, max_bytes: int) -> Any:

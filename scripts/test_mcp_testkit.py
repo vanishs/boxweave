@@ -16,7 +16,7 @@ from unittest.mock import patch
 
 from mcp_testkit import (LoopbackMCP, FaultInjectingMCP, MCPProtocolError,
                          MCPTransportError, MCPToolError, MCPUnsafeMutation,
-                         ProbeReport, token_from_env, token_from_file, token_receipt_id,
+                         ProbeReport, token_from_env, token_from_file, token_receipt_id, token_from_receipt,
                          _admission_diagnostic, _limit_json)
 
 
@@ -382,6 +382,21 @@ class LoopbackSuite(unittest.TestCase):
             with self.assertRaises(ValueError):
                 token_receipt_id(p)
 
+    def test_installed_receipt_reader_reuses_private_validation(self):
+        from n2_installed_lifecycle import token
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "receipt"
+            header = "id=" + "a"*32 + " expires=2026-11-30T05:20:00Z\n"
+            p.write_text(header + "token=synthetic-fixture\n")
+            p.chmod(0o600)
+            self.assertEqual(token(p), "synthetic-fixture")
+            for contents in (header + "token=\n", header + "token=private-canary\nextra=1\n",
+                             "id=bad expires=now\ntoken=private-canary\n"):
+                p.write_text(contents)
+                with self.assertRaises(ValueError) as error:
+                    token(p)
+                self.assertNotIn("private-canary", str(error.exception))
+
     def test_legacy_text_fallback_is_not_arbitrary_text(self):
         with self.client() as c:
             self.assertEqual(c.call("legacy_text").structured["answer"],123)
@@ -422,6 +437,9 @@ class LoopbackSuite(unittest.TestCase):
                 (token_receipt_id,
                  b"id=" + b"a"*32 + b" expires=2026-11-30T05:20:00Z\ntoken=synthetic-fixture\n",
                  "a"*32),
+                (token_from_receipt,
+                 b"id=" + b"a"*32 + b" expires=2026-11-30T05:20:00Z\ntoken=synthetic-fixture\n",
+                 "synthetic-fixture"),
             ):
                 with self.subTest(reader=reader.__name__):
                     path = root / reader.__name__
