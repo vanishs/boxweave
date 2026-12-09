@@ -34,6 +34,9 @@ type Status struct {
 	NICConfigured         bool              `json:"default_nic_configured"`
 	ImageReady            bool              `json:"default_image_local_ready"`
 	ProjectPermissions    map[string]string `json:"project_permissions,omitempty"`
+
+	ProjectTuning map[string]ProjectTuningValue `json:"project_tuning,omitempty"`
+
 	ExternalForwardPolicy string            `json:"external_forward_policy"`
 	APIExtensions         map[string]bool   `json:"required_extensions"`
 	OptionalAPIExtensions map[string]bool   `json:"optional_extensions,omitempty"`
@@ -139,6 +142,7 @@ func (r Reader) readConfined(ctx context.Context) (Status, incus.InstanceServer)
 	s.projectConfig = project.Config
 	s.projectObject = project
 	s.ProjectPermissions = ProjectPermissions(project.Config)
+	s.ProjectTuning = ObserveProjectTuning(project.Config, nil)
 	if requireProjectProxy(project.Config) != nil {
 		s.Warnings = append(s.Warnings, "PROJECT_PROXY_DENIED: native Project proxy permission is not enabled; Forward creation requires separate host review.")
 	}

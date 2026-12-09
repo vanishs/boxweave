@@ -38,8 +38,9 @@ func nativePrepareProfile(t NativePrepareTarget, original api.ProfilePut) api.Pr
 	return p
 }
 
-// scopedProjectCapabilities is the single current policy for prepared capabilities.
-func scopedProjectCapabilities() api.ConfigMap {
+// scopedProjectCapabilitiesV120 is the immutable preparation policy through v1.2.0.
+// Historical records must never be reconstructed from later policy defaults.
+func scopedProjectCapabilitiesV120() api.ConfigMap {
 	return api.ConfigMap{
 		"restricted.containers.nesting": "allow",
 		"restricted.devices.proxy":      "allow",
@@ -50,17 +51,29 @@ func scopedProjectCapabilities() api.ConfigMap {
 	}
 }
 
+// scopedProjectCapabilities is the current required capability policy.
+// Performance preferences are not required capabilities.
+func scopedProjectCapabilities() api.ConfigMap {
+	return scopedProjectCapabilitiesV120()
+}
+
 func scopedProjectScope(bridge string) api.ConfigMap {
 	return api.ConfigMap{"restricted": "true", "features.networks": "false", "restricted.networks.access": bridge}
 }
 
 func nativePrepareProject(original api.ProjectPut) api.ProjectPut {
+	return projectWithCapabilities(original, scopedProjectCapabilities())
+}
+
+// projectWithCapabilities copies the exact original; unrelated values and
+// optional operator preferences are neither normalized nor overwritten.
+func projectWithCapabilities(original api.ProjectPut, capabilities api.ConfigMap) api.ProjectPut {
 	p := original
 	p.Config = api.ConfigMap{}
 	for k, v := range original.Config {
 		p.Config[k] = v
 	}
-	for k, v := range scopedProjectCapabilities() {
+	for k, v := range capabilities {
 		p.Config[k] = v
 	}
 	return p

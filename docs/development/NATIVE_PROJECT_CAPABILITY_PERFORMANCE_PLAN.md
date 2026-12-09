@@ -59,6 +59,13 @@ Tagged [remote Create](https://github.com/lxc/incus/blob/v7.7.0/cmd/incusd/insta
 
 Authenticated host_status read receipts: test1 `6e4ac36775e49496243d3b779df01405`; test3 `3abd7d2b0705ec5d7bfb9166c9620cb6`. Both report nesting/GPU/backup/snapshot allow and image_compression_algorithm extension. Neither response reports the four tuning settings or effective daemon overrides; those values remain unobserved on actual hosts. No mutations, recovery, upgrades or GPU workloads were attempted on these existing fixtures. Use a clean authorized fixture for experiments; do not disturb retained originals.
 
+## P1 progress — policy foundation (source candidate)
+
+- P1.1: expose four bounded performance observations separately from permissions through the existing native status/Doctor and root prerequisite paths. Explicit Project override takes precedence; the root prerequisite may report an explicitly observed server override; absent server values are not guessed. Unknown values are not echoed. No configuration mutation or readiness change.
+- P1.2: freeze the v1.2.0 historical capability map; share the copy-and-apply helper with current preparation without deriving old stages from future defaults. Regression fixtures cover exact original records, explicit operator preferences, no-op reapplication and refusal of unrecorded changes. This is not a relaxation of full lifecycle comparisons.
+- P1.3 (pending): decide and implement a reviewed, versioned transition for justified new defaults, including current/live policy and retirement handling. No automatic interception permission widening, zstd switch or cache retention change in this foundation commit. Existing explicit preferences are preserved during preparation/repair; post-install out-of-band changes still need the existing lifecycle review. Do not treat them as automatically authorized drift.
+- P1.4 (pending): compile and run repository regressions; obtain effective values and verify fresh, existing and no-op paths on an authorized clean fixture. P2–P4 remain the actual workload/default adoption gates.
+
 ## Revised work plan
 
 - [x] P0 — Source audit, upstream v7.7.0 semantics, read-only installed baseline, design decisions and evidence gaps recorded. Actual effective config, 7.6 native behavior and performance are explicit follow-on gates, not assumed passes.

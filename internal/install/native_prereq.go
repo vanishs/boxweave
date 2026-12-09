@@ -36,6 +36,9 @@ type NativePrereqReport struct {
 	ImageFingerprint       string              `json:"approved_image_fingerprint,omitempty"`
 	NativeStateSHA256      string              `json:"native_state_sha256"`
 	ProjectPermissions     map[string]string   `json:"project_permissions,omitempty"`
+
+	ProjectTuning map[string]native.ProjectTuningValue `json:"project_tuning,omitempty"`
+
 	Checks                 []NativePrereqCheck `json:"checks"`
 	ConfigReady            bool                `json:"config_ready"`
 	ReviewSHA256           string              `json:"review_sha256"`
@@ -234,8 +237,12 @@ func NativePrerequisites(ctx context.Context, project string) (NativePrereqRepor
 		return finish(), nil
 	}
 	server, serverTag, err := c.GetServer()
+	var serverConfig map[string]string
 	if err == nil {
 		observe("server", server, serverTag)
+		if server != nil {
+			serverConfig = server.Config
+		}
 	}
 	extensions := err == nil && server != nil
 	if extensions {
@@ -256,6 +263,7 @@ func NativePrerequisites(ctx context.Context, project string) (NativePrereqRepor
 	if err == nil && p != nil {
 		observe("project", p, projectTag)
 		r.ProjectPermissions = native.ProjectPermissions(p.Config)
+		r.ProjectTuning = native.ObserveProjectTuning(p.Config, serverConfig)
 		if p.Config["restricted.snapshots"] != "allow" {
 			r.Warnings = append(r.Warnings, "PROJECT_SNAPSHOT_DENIED: snapshot unavailable until the host operator approves the owned Project capability.")
 		}
