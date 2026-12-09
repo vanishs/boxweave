@@ -70,7 +70,8 @@ func TestProjectPreparationVersionedDefaultsExactStage(t *testing.T) {
 		capabilities: scopedProjectCapabilitiesV120(),
 		defaults:     api.ConfigMap{"images.remote_cache_expiry": "30"},
 	}
-	released := recordedProjectPolicyStages(original)
+	releasedPolicy := projectPreparationPolicy{capabilities: scopedProjectCapabilitiesV120()}
+	released := recordedProjectPolicyStagesFor(original, releasedPolicy)
 	stages := recordedProjectPolicyStagesFor(original, policy)
 	if len(released) != 3 || len(stages) != 4 || !reflect.DeepEqual(released, stages[:3]) {
 		t.Fatal("new defaults changed historical stages", stages)
@@ -92,7 +93,7 @@ func TestProjectPreparationVersionedDefaultsExactStage(t *testing.T) {
 			t.Fatal("explicit preference was changed", history)
 		}
 	}
-	if !reflect.DeepEqual(released, recordedProjectPolicyStages(original)) {
+	if !reflect.DeepEqual(released, recordedProjectPolicyStagesFor(original, releasedPolicy)) {
 		t.Fatal("history mutated by candidate evaluation")
 	}
 }

@@ -17,13 +17,15 @@ import (
 func TestPR211ProjectPolicySharedAndMinimal(t *testing.T) {
 	base := api.ProjectPut{Description: "unchanged", Config: scopedProjectScope("incusbr-1001")}
 	base.Config["user.unrelated"] = "keep"
+	base.Config["backups.compression_algorithm"] = "gzip"
+	base.Config["images.compression_algorithm"] = "gzip"
 	for k, v := range scopedProjectCapabilities() {
 		base.Config[k] = v
 	}
 	delete(base.Config, "restricted.snapshots")
 	delete(base.Config, "restricted.backups")
 	settings, drift, unsafe := projectPolicySettings(base.Config, "incusbr-1001")
-	if !drift || unsafe || len(settings) != 9 {
+	if !drift || unsafe || len(settings) != 11 {
 		t.Fatal(settings, drift, unsafe)
 	}
 	count := 0

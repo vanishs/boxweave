@@ -47,26 +47,18 @@ def check_project_tuning(m):
     # Independently inspect the actual Project, not the controller's claim.
     config = json.loads(command("sudo", "incus", "query", "/1.0/projects/" + project))["config"]
     explicit = {
-        "images.compression_algorithm": "gzip",
+        "backups.compression_algorithm": "zstd",
+        "images.compression_algorithm": "zstd",
         "images.remote_cache_expiry": "17",
         "images.auto_update_cached": "false",
     }
-    inherited = "backups.compression_algorithm"
     assert all(config.get(key) == value for key, value in explicit.items())
-    assert not config.get(inherited)
     assert config.get("restricted.containers.interception") == "block"
     native = m.host_status()["native"]
     assert native["project_permissions"]["restricted.containers.interception"] == "block"
     expected = {key: {"configured": value, "effective": value, "source": "project"}
                 for key, value in explicit.items()}
-    expected[inherited] = {"configured": "inherit", "source": "unobserved"}
     assert native["project_tuning"] == expected, native["project_tuning"]
-    # Root-local observation may see a server override that the confined
-    # MCP service intentionally does not read. Never print server config.
-    raw = json.loads(command("sudo", "incus", "query", "/1.0"))["config"].get(inherited, "")
-    if raw:
-        assert raw in {"bzip2", "gzip", "lz4", "lzma", "xz", "zstd", "none"}
-        expected[inherited] = {"configured": "inherit", "effective": raw, "source": "server"}
     root = json.loads(command("sudo", "/usr/local/bin/boxweave", "native-prereq-plan", "-project", project))
     assert root["project_permissions"]["restricted.containers.interception"] == "block"
     assert root["project_tuning"] == expected, root["project_tuning"]

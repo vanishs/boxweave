@@ -20,7 +20,7 @@ def check_project_compression(m, mutate, command, project, source, marker):
 
     before = project_config()
     prior = {key: before["config"].get(key, "") for key in (backup_key, image_key)}
-    assert prior == {backup_key: "", image_key: "gzip"}, prior
+    assert prior == {backup_key: "zstd", image_key: "zstd"}, prior
     assert m.call("box_get", {"box_id": source}).structured["box"]["native_state"] == "Stopped"
     rows = []
     path = "/srv/bw-http/index.html"
@@ -82,14 +82,13 @@ def check_project_compression(m, mutate, command, project, source, marker):
     def delete_artifact(alg, stage, artifact_id):
         step(alg, stage, "artifact_apply", action="delete", artifact_id=artifact_id)
 
-    for alg in ("gzip", "zstd"):
-        # First exercise the historical unset backup preference. Second
-        # exercise the exact explicit opt-in. Both image requests are typed.
-        if alg == "zstd":
-            command("sudo", "incus", "project", "set", project, backup_key+"=zstd")
-            command("sudo", "incus", "project", "set", project, image_key+"=zstd")
-        expected_backup = "" if alg == "gzip" else "zstd"
-        assert command("sudo", "incus", "project", "get", project, backup_key) == expected_backup
+    for alg in ("zstd", "gzip"):
+        # First exercise both actual installed defaults (no overrides).
+        # Then verify explicit gzip compatibility on the same fixture.
+        if alg == "gzip":
+            command("sudo", "incus", "project", "set", project, backup_key+"=gzip")
+            command("sudo", "incus", "project", "set", project, image_key+"=gzip")
+        assert command("sudo", "incus", "project", "get", project, backup_key) == alg
         assert command("sudo", "incus", "project", "get", project, image_key) == alg
 
         backup = step(alg, "backup-create", "box_backup_apply", action="create", box_id=source)["backup_id"]
@@ -104,8 +103,9 @@ def check_project_compression(m, mutate, command, project, source, marker):
         delete_image(alg, "restore-image-delete", restored["operation_id"])
         delete_artifact(alg, "backup-artifact-delete", exported)
 
+        publication = {"compression_algorithm": "gzip"} if alg == "gzip" else {}
         image = step(alg, "image-publish", "image_apply", action="publish",
-                     source_box_id=source, compression_algorithm=alg)["image_id"]
+                     source_box_id=source, **publication)["image_id"]
         fp = image_detail(image)["fingerprint"]
         exported = step(alg, "image-export", "image_apply", action="export", image_id=image)["artifact_id"]
         artifact(alg, "image", exported, image, fp)
@@ -139,11 +139,11 @@ def check_project_compression(m, mutate, command, project, source, marker):
     # Restore exact pre-test preferences before the existing retirement check.
     # On an unresolved original, stop above; do not compensate blindly.
     expected = json.loads(json.dumps(before))
-    expected["config"].update({backup_key: "zstd", image_key: "zstd"})
+    expected["config"].update({backup_key: "gzip", image_key: "gzip"})
     assert project_config() == expected, "unexpected native Project change"
-    # Incus unset writes an empty compressor value, which its validator
-    # rejects. The normal full Project edit omits the previously absent key.
+    # Restore the exact installed Project, including both default values.
     subprocess.run(["sudo", "incus", "project", "edit", project],
                    input=json.dumps(before), text=True, check=True, timeout=30)
     assert project_config() == before, "exact native Project not restored"
     print("PROJECT_COMPRESSION_INSTALLED_LIFECYCLE=PASS", flush=True)
+    print("PROJECT_COMPRESSION_MATERIALIZED_DEFAULTS=PASS", flush=True)

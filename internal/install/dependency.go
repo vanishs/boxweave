@@ -94,7 +94,7 @@ func nativePlan(packageVersion string) (NativeBootstrapReport, error) {
 	}
 	p.Packages = names
 	args := append([]string{"-s", "--no-install-recommends", "install"}, nativePackageArgs(names, packageVersion)...)
-	args = append(args, "dnsmasq-base", "conntrack", "nftables", "iproute2")
+	args = append(args, "dnsmasq-base", "conntrack", "nftables", "iproute2", "zstd")
 	out, err := exec.Command("apt-get", args...).CombinedOutput()
 	if err != nil {
 		return p, fmt.Errorf("signed native apt simulation failed: %w", err)
@@ -164,7 +164,7 @@ func NativeDependencyBootstrap(version, approvedDigest string, approved bool) (N
 		return p, errors.New("approved apt plan SHA differs from current simulation")
 	}
 	args := append([]string{"install", "-y", "--no-install-recommends"}, nativePackageArgs(p.Packages, version)...)
-	args = append(args, "dnsmasq-base", "conntrack", "nftables", "iproute2")
+	args = append(args, "dnsmasq-base", "conntrack", "nftables", "iproute2", "zstd")
 	if err := runLocal("apt-get", args...); err != nil {
 		return p, fmt.Errorf("partial apt install: stop, inspect, never blindly retry: %w", err)
 	}

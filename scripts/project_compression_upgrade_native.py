@@ -1,0 +1,144 @@
+"""Disposable hosted stable-to-candidate compression policy migration.
+
+Only the existing reviewed installation, historical preparation, forward
+upgrade and retirement entrypoints may change native state.
+"""
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+from n2_installed_lifecycle import tty_run
+
+assert os.environ.get("GITHUB_ACTIONS") == "true"
+assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+assert os.environ.get("GITHUB_REPOSITORY") == "vanishs/boxweave"
+assert os.environ.get("FORWARD_INSTALL_MODE") == "compression-upgrade"
+assert os.geteuid() != 0
+work, project, target_sha = sys.argv[1:]
+work = Path(work)
+assert str(work).startswith("/tmp/bw-forward-install.")
+assert re.fullmatch(r"user-[0-9]+", project)
+assert re.fullmatch(r"[0-9a-f]{64}", target_sha)
+candidate = str(work / "candidate")
+stable = str(work / "stable")
+installed = "/usr/local/bin/boxweave"
+stable_sha = "7721f6ae5a7e9e5e2160beaad1c351b923a8018b63af207839ab7c34eb453cb4"
+backup_key = "backups.compression_algorithm"
+image_key = "images.compression_algorithm"
+
+
+def run(*args, timeout=90):
+    return subprocess.check_output(["sudo", *args], text=True, timeout=timeout).strip()
+
+
+def cli(binary, *args):
+    return json.loads(run(binary, *args, timeout=320))
+
+
+def native():
+    pr = json.loads(run("incus", "query", "/1.0/projects/"+project))
+    pf = json.loads(run("incus", "query", "/1.0/profiles/default?project="+project))
+    return {"project": {k: pr[k] for k in ("config", "description")},
+            "profile": {k: pf[k] for k in ("config", "description", "devices")}}
+
+
+def copy(value):
+    return json.loads(json.dumps(value))
+
+
+def sha(path):
+    return run("sha256sum", path).split()[0]
+
+
+def pid(unit):
+    value = int(run("systemctl", "show", unit, "-p", "MainPID", "--value"))
+    assert value > 1
+    return value
+
+
+assert sha(stable) == stable_sha and sha(candidate) == target_sha
+assert not Path(installed).exists()
+assert run("incus", "list", "--all-projects", "--format", "csv", "-c", "n") == ""
+assert run("incus", "project", "get", project, "restricted") == "true"
+assert backup_key not in native()["project"]["config"]
+run("incus", "project", "set", project, image_key+"=gzip",
+    "images.remote_cache_expiry=17", "images.auto_update_cached=false",
+    "restricted.containers.interception=block")
+before = native()
+assert backup_key not in before["project"]["config"]
+assert before["project"]["config"][image_key] == "gzip"
+
+tty_run(["sudo", "sh", str(work / "stable-install.sh"), "--interactive",
+         "--scoped-peer-fresh", "--project", project, "--local-binary", stable,
+         "--sha256", stable_sha],
+        [(b"to approve this exact plan:", "INSTALL SCOPED "+project),
+         (b"Configure a new OAuth approval password?", "N")])
+assert sha(installed) == stable_sha
+assert cli(installed, "build-info")["version"] == "1.2.0"
+run("systemctl", "is-active", "boxweave.service", "boxweave-scoped-guard.service",
+    "boxweave-scoped-lifecycle.service")
+old = native()
+assert backup_key not in old["project"]["config"]
+for key in (image_key, "images.remote_cache_expiry", "images.auto_update_cached",
+            "restricted.containers.interception"):
+    assert old["project"]["config"][key] == before["project"]["config"][key]
+guard_epoch = run("systemctl", "show", "boxweave-scoped-guard.service", "-p", "ActiveEnterTimestampMonotonic", "--value")
+incus_pid = pid("incus.service")
+
+# This is the existing supported stopped-controller, root-reviewed historical
+# preparation, with an exact candidate and immutable original preimage.
+run("systemctl", "stop", "boxweave.service")
+common = ["-project", project, "-source-binary", candidate, "-expect-sha256", target_sha]
+repair = ["recover", "--project-repair", "--prepare-upgrade"]
+plan = cli(candidate, *repair, "--plan", *common)
+print("PROJECT_COMPRESSION_HISTORICAL_REVIEW="+json.dumps(plan, sort_keys=True), flush=True)
+assert plan["project"] == project and plan["state"] == "DRIFT" and plan["repairable"], plan
+changes = [row for row in plan["settings"] if row["repairable"]]
+assert len(changes) == 1 and changes[0]["key"] == backup_key
+assert not changes[0]["present"] and changes[0]["expected"] == "zstd"
+assert re.fullmatch(r"[a-f0-9]{64}", plan["review_sha256"])
+assert native() == old
+result = cli(candidate, *repair, "--apply", *common, "--approve-local",
+             "--confirm-review-sha256", plan["review_sha256"])
+assert result["state"] == "MATCH", result
+expected = copy(old)
+expected["project"]["config"][backup_key] = "zstd"
+assert native() == expected
+assert cli(candidate, *repair, "--plan", *common)["state"] == "MATCH"
+
+run("systemctl", "start", "boxweave.service")
+review = cli(candidate, "upgrade-plan", *common)
+print("PROJECT_COMPRESSION_FORWARD_REVIEW="+json.dumps(review, sort_keys=True), flush=True)
+assert review["ready"] and review["transition"] == "FORWARD"
+assert review["owned_boxes"] == 0 and review["pending_originals"] == 0
+result = cli(candidate, "upgrade-apply", *common, "-upgrade-review-sha256",
+             review["review_sha256"], "-approve-local")
+assert result["phase"] == "COMPLETE", result
+assert sha(installed) == target_sha and native() == expected
+assert run("systemctl", "show", "boxweave-scoped-guard.service", "-p", "ActiveEnterTimestampMonotonic", "--value") == guard_epoch
+assert pid("incus.service") == incus_pid
+assert "HEALTHY_OBSERVED" in json.dumps(cli(installed, "doctor", "--summary"))
+assert cli(installed, "recover", "--project-repair", "--plan",
+           "-project", project)["state"] == "MATCH"
+before_pid = pid("boxweave.service")
+manifest_sha = sha("/var/lib/boxweave/install-manifest.json")
+noop = cli(candidate, "upgrade-plan", *common)
+assert noop["ready"] and noop["transition"] == "EXACT_NOOP"
+result = cli(candidate, "upgrade-apply", *common, "-upgrade-review-sha256",
+             noop["review_sha256"], "-approve-local")
+assert result["phase"] == "EXACT_NOOP", result
+assert native() == expected and pid("boxweave.service") == before_pid
+assert sha("/var/lib/boxweave/install-manifest.json") == manifest_sha
+print("PROJECT_COMPRESSION_HISTORICAL_UPGRADE=PASS", flush=True)
+
+retire = json.loads(run("sh", "uninstall.sh", "--scoped", "--plan", "--project", project))
+assert retire["ready"] and retire["mode"] == "SCOPED_PEER_FRESH_V2", retire
+tty_run(["sudo", "sh", "uninstall.sh", "--scoped", "--full", "--project", project],
+        [(("Type REMOVE SCOPED "+project).encode(), "REMOVE SCOPED "+project)])
+assert native() == before and not Path(installed).exists()
+assert run("systemctl", "is-active", "incus.service") == "active"
+assert run("incus", "list", "--all-projects", "--format", "csv", "-c", "n") == ""
+print("PROJECT_COMPRESSION_HISTORICAL_RETIREMENT=PASS", flush=True)

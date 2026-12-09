@@ -168,7 +168,7 @@ func TestForwardRecordedProjectCapabilityEvolution(t *testing.T) {
 		if !forwardRecordedProjectValid(before, current) {
 			t.Fatal("current preparation refused")
 		}
-		old := nativePrepareProject(before)
+		old := projectWithCapabilities(before, scopedProjectCapabilitiesV120())
 		old.Config["restricted.devices.gpu"] = "block"
 		if !forwardRecordedProjectValid(before, old) {
 			t.Fatal("exact GPU-block predecessor refused")

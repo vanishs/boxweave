@@ -70,9 +70,15 @@ type projectPreparationPolicy struct {
 }
 
 func currentProjectPreparationPolicy() projectPreparationPolicy {
-	// P2–P4 decide whether candidate settings merit materialization. Until
-	// then preserve native inheritance and all explicit operator settings.
-	return projectPreparationPolicy{capabilities: scopedProjectCapabilities()}
+	// Materialize only absent preferences. Explicit operator choices and
+	// the original native preimage remain authoritative.
+	return projectPreparationPolicy{
+		capabilities: scopedProjectCapabilities(),
+		defaults: api.ConfigMap{
+			"backups.compression_algorithm": "zstd",
+			"images.compression_algorithm":  "zstd",
+		},
+	}
 }
 
 func (policy projectPreparationPolicy) prepare(original api.ProjectPut) api.ProjectPut {

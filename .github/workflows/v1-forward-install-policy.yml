@@ -24,6 +24,7 @@ on:
       - scripts/test_pr191_ci_apt_sources.py
       - scripts/forward_project_capabilities_native.py
       - scripts/project_compression_native.py
+      - scripts/project_compression_upgrade_native.py
       - .github/workflows/v1-forward-install-policy.yml
   workflow_dispatch:
 permissions:
@@ -36,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [fresh, legacy-unset, legacy-exact]
+        mode: [fresh, compression-upgrade, legacy-unset, legacy-exact]
     env:
       RUNNER_ENVIRONMENT: github-hosted
       FORWARD_INSTALL_MODE: ${{ matrix.mode }}
@@ -67,10 +68,14 @@ jobs:
             grep -Fxq PROJECT_COMPRESSION_GZIP_ROUNDTRIP=PASS "$RUNNER_TEMP/forward-install.log"
             grep -Fxq PROJECT_COMPRESSION_ZSTD_ROUNDTRIP=PASS "$RUNNER_TEMP/forward-install.log"
             grep -Fxq PROJECT_COMPRESSION_INSTALLED_LIFECYCLE=PASS "$RUNNER_TEMP/forward-install.log"
+            grep -Fxq PROJECT_COMPRESSION_MATERIALIZED_DEFAULTS=PASS "$RUNNER_TEMP/forward-install.log"
             grep -Fxq FORWARD_INSTALL_EXTERNAL_POLICY_DENIAL=PASS "$RUNNER_TEMP/forward-install.log"
             grep -Fxq FORWARD_INSTALL_WILDCARD_HTTP_PACKET=PASS "$RUNNER_TEMP/forward-install.log"
             grep -Fxq FORWARD_INSTALL_PROJECT_PROXY_DENIAL=PASS "$RUNNER_TEMP/forward-install.log"
             grep -Fxq FORWARD_INSTALL_SCOPED_RETIREMENT_EXACT_NATIVE_PREIMAGE=PASS "$RUNNER_TEMP/forward-install.log"
+          elif test "$FORWARD_INSTALL_MODE" = compression-upgrade; then
+            grep -Fxq PROJECT_COMPRESSION_HISTORICAL_UPGRADE=PASS "$RUNNER_TEMP/forward-install.log"
+            grep -Fxq PROJECT_COMPRESSION_HISTORICAL_RETIREMENT=PASS "$RUNNER_TEMP/forward-install.log"
           else
             grep -Fxq "FORWARD_INSTALL_INCOMPATIBLE_SCHEMA_PRESERVED=$FORWARD_INSTALL_MODE PASS" "$RUNNER_TEMP/forward-install.log"
           fi

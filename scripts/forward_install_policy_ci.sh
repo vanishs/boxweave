@@ -14,14 +14,19 @@ test ! -e /usr/local/bin/boxweave
 test ! -e /etc/systemd/system/boxweave.service
 test ! -e /etc/systemd/system/boxweave.service.d
 ! id boxweave >/dev/null 2>&1
-case "${FORWARD_INSTALL_MODE:-}" in fresh|legacy-unset|legacy-exact) ;; *) exit 81;; esac
+case "${FORWARD_INSTALL_MODE:-}" in fresh|compression-upgrade|legacy-unset|legacy-exact) ;; *) exit 81;; esac
 work="$(mktemp -d -p /tmp bw-forward-install.XXXXXX)"
 chmod 0755 "$work"
 echo "FORWARD_INSTALL_SOURCE=$(git rev-parse HEAD) MODE=$FORWARD_INSTALL_MODE"
-CGO_ENABLED=1 go build -trimpath -buildvcs=false -ldflags "-X main.version=1.0.0-dev.forward-install -X main.commit=$(git rev-parse HEAD) -buildid=" -o "$work/candidate" ./cmd/boxweave
+CGO_ENABLED=1 go build -trimpath -buildvcs=false -ldflags "-X main.version=1.2.1-dev.forward-install -X main.commit=$(git rev-parse HEAD) -buildid=" -o "$work/candidate" ./cmd/boxweave
 candidate_sha="$(sha256sum "$work/candidate" | cut -d' ' -f1)"
 echo "FORWARD_INSTALL_CANDIDATE_SHA256=$candidate_sha"
-if [ "$FORWARD_INSTALL_MODE" != fresh ]; then
+if [ "$FORWARD_INSTALL_MODE" = compression-upgrade ]; then
+  curl -fsSL --max-time 120 https://github.com/vanishs/boxweave/releases/download/v1.2.0/boxweave-v1.2.0-linux-amd64 -o "$work/stable"
+  curl -fsSL --max-time 60 https://github.com/vanishs/boxweave/releases/download/v1.2.0/install.sh -o "$work/stable-install.sh"
+  printf '%s  %s\n' 7721f6ae5a7e9e5e2160beaad1c351b923a8018b63af207839ab7c34eb453cb4 "$work/stable" cc9a6e3703eb2bed397a1d56af58e20390c35f42678d669f57430487d9b7e5c6 "$work/stable-install.sh" | sha256sum -c -
+  chmod 0755 "$work/stable"
+elif [ "$FORWARD_INSTALL_MODE" != fresh ]; then
   # Independently pinned RC10 amd64 published bytes, with the old unit template.
   curl -fsSL --max-time 120 https://github.com/vanishs/boxweave/releases/download/v1.0.0-rc.10/boxweave-v1.0.0-rc.10-linux-amd64 -o "$work/legacy"
   printf '%s  %s\n' f67e769dbfeade39023f655b0a182993bf2459f645d182e52d04bba85093bfa6 "$work/legacy" | sha256sum -c -
@@ -29,7 +34,7 @@ if [ "$FORWARD_INSTALL_MODE" != fresh ]; then
 fi
 sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" python3 scripts/pr191_ci_apt_sources.py
 sudo apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=2 update -qq
-sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl gpg dnsmasq-base conntrack nftables iproute2 >/dev/null
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl gpg dnsmasq-base conntrack nftables iproute2 zstd >/dev/null
 curl -fsSL --max-time 35 https://pkgs.zabbly.com/key.asc -o "$work/key.asc"
 python3 scripts/pr191_ci_apt_sources.py verify-incus-key "$work/key.asc"
 sudo install -m 0644 "$work/key.asc" /etc/apt/keyrings/bw-forward-install.asc
@@ -90,10 +95,10 @@ unit_hash() { sudo sha256sum "$unit" | cut -d' ' -f1; }
 manifest_unit() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["unit_sha256"])' "$1"; }
 if [ "$FORWARD_INSTALL_MODE" = fresh ]; then
   case "$proxy_before" in ""|block) ;; *) exit 84;; esac
-  # Exercise preservation of operator preferences on this disposable VM.
-  # Leave backup compression inherited and do not widen interception.
+  # Both compression keys are absent in the original Project. Other explicit
+  # operator preferences remain authoritative.
   test -z "$(sudo incus project get "$project" backups.compression_algorithm)"
-  sudo incus project set "$project" images.compression_algorithm=gzip
+  test -z "$(sudo incus project get "$project" images.compression_algorithm)"
   sudo incus project set "$project" images.remote_cache_expiry=17
   sudo incus project set "$project" images.auto_update_cached=false
   sudo incus project set "$project" restricted.containers.interception=block
@@ -186,6 +191,8 @@ PYRETIRE
   test ! -e "$installed"
   sudo systemctl is-active --quiet incus.service
   echo FORWARD_INSTALL_SCOPED_RETIREMENT_EXACT_NATIVE_PREIMAGE=PASS
+elif [ "$FORWARD_INSTALL_MODE" = compression-upgrade ]; then
+  python3 scripts/project_compression_upgrade_native.py "$work" "$project" "$candidate_sha"
 else
   old_sha="$(sha256sum "$work/legacy" | cut -d' ' -f1)"
   sudo "$work/legacy" install-stage -project "$project" -source-binary "$work/legacy" -expect-sha256 "$old_sha" -approve-stage > "$work/stage.json"
@@ -223,8 +230,8 @@ else
   policy "$want"
   echo "FORWARD_INSTALL_INCOMPATIBLE_SCHEMA_PRESERVED=$FORWARD_INSTALL_MODE PASS"
 fi
-if [ "$FORWARD_INSTALL_MODE" != fresh ]; then
-  sudo systemctl stop boxweave.service
-fi
+case "$FORWARD_INSTALL_MODE" in
+  legacy-unset|legacy-exact) sudo systemctl stop boxweave.service ;;
+esac
 test -z "$(sudo incus list --all-projects --format csv -c n)"
 echo FORWARD_INSTALL_DISPOSABLE_SCOPE_PASS

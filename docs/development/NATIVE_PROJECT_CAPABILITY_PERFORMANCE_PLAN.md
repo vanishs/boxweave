@@ -217,6 +217,34 @@ Full exact-source Go regression original `d909c822318ab3edbc7947952dd755bb`: nat
 
 P3.5 owner-approved decision: both Project compression defaults zstd when absent; preserve explicit preferences (including gzip), retain historical gzip read and exact export formats, never rewrite existing artifacts. Prepare an exact versioned migration/retirement witness and verify fresh install, reviewed historical preparation, upgrade, no-op and retirement before closure. Do not treat the two runtime PASS markers alone as completed P3.4 cleanup. No default materialization in this correction.
 
+### P3.4 final installed acceptance — 2026-12-09
+
+Corrected head `49a3cd8dc77424893ba4eecc7c3de42b72966cc8`, [installed run 48343751242](https://github.com/vanishs/boxweave/actions/runs/48343751242) succeeded in all three lanes. Fresh job [148445032009](https://github.com/vanishs/boxweave/actions/runs/48343751242/job/148445032009) emitted all genuine gzip/zstd round-trip, installed lifecycle, and exact native retirement preimage markers. Both archive formats completed backup restore and boot, image publish/export/import/boot, clone and retained-image export with verified bytes, exact fingerprints, and synthetic marker SHA-256. Final full native Project and Profile were restored exactly. P3.4 functional acceptance complete.
+
+Single paired product sample (wall time includes operation polling; busy CPU is aggregate VM time, not isolated compressor CPU). Values in seconds unless bytes indicated:
+
+| Stage | gzip wall | zstd wall | gzip busy CPU | zstd busy CPU |
+| --- | ---: | ---: | ---: | ---: |
+| Backup create | 8.053 | 2.521 | 17.75 | 4.33 |
+| Backup export | 1.511 | 1.510 | 0.78 | 0.71 |
+| Backup import | 17.090 | 13.571 | 27.81 | 23.50 |
+| Image publish | 8.045 | 3.019 | 18.16 | 4.92 |
+| Image export | 6.533 | 2.517 | 5.81 | 1.94 |
+| Image import | 13.063 | 9.049 | 21.52 | 16.54 |
+| Clone | 12.077 | 6.544 | 25.00 | 10.29 |
+
+Backup bytes 186482741 vs 172769181 (7.35% smaller). Published image bytes 186472455 vs 172774464. Exact originals and full digests appear in PROJECT_COMPRESSION_METRIC log rows. This is a product-level comparison on one hosted fixture; native P3.1 medians are separate. No universal speed guarantee.
+
+### P3.5 — owner-approved absent-only defaults, candidate implementation
+
+Prepare both absent compression preferences as zstd through the existing reviewed Project preparation policy. Preserve every explicitly present value, including gzip and unsupported native choices; managed backup retains its historical gzip fallback for non-zstd settings. No implicit recompression, database migration, extra MCP tool, or permission expansion. Private root projection still produces gzip. Exact historical v1.2.0 witnesses remain based on the released capability map, not current preparation. Missing defaults are included in the reviewed preparation target (not a new security permission); partial historical transforms are refused. P4 must preserve this exact compression stage independently before adding another default.
+
+Fresh reviewed package simulation/apply includes zstd (Incus 7.7 package Depends in the lab did not include the external zstd executable, original `e989233bca5a9c660a351bc53da31ab0` and `f6650614bb71b441238b83e6b904645a`); manual/existing daemon setup requires the administrator to ensure that executable is available. No automatic shared daemon or host package change on reuse.
+
+Fresh hosted fixture now starts with both keys absent and tests both materialized zstd defaults through actual Backup, Image (omitted publication option) and Clone, then explicit gzip on the same fixture, restoring its exact installed Project before normal retirement. Add one independent disposable compression-upgrade lane to the existing workflow: pinned verified v1.2.0 install with explicit image gzip and absent backup, reviewed stopped-controller historical preparation for exactly the absent backup value, actual forward upgrade to the candidate, unchanged Incus/Guard, Doctor and exact-noop, and exact original Project/Profile retirement. Use existing supported reviewed paths; do not modify immutable records or relax scope checks. Actual historical and fresh-default acceptance markers remain required before P3 closes.
+
+Dedicated worktree based on `49a3cd8dc77424893ba4eecc7c3de42b72966cc8`: complete install suite, gofmt, shell/Python syntax and diff check passed in original `68c463a876d701c11ac229325d7c30a2` (19.244s install suite, guest exit zero). Candidate exact tested blobs collected in `160393ba0167595b2a069c451397a019`. New installed lane has not run yet; final CI and installed acceptance are not claimed. No production deployment.
+
 ## Revised work plan
 
 - [x] P0 — Source audit, upstream v7.7.0 semantics, read-only installed baseline, design decisions and evidence gaps recorded. Actual effective config, 7.6 native behavior and performance are explicit follow-on gates, not assumed passes.
@@ -229,4 +257,4 @@ P3.5 owner-approved decision: both Project compression defaults zstd when absent
 
 ## Evidence boundary
 
-P0 was a research/design closeout. P1 and P2 now have the installed lifecycle and workload evidence recorded above. P3.1 demonstrates native gzip/zstd performance and round-trip evidence for the tested fixture. BoxWeave zstd product support and product-level performance remain unproved; compression and cache default decisions remain gated by P3–P4.
+P0 was a research/design closeout. P1 and P2 now have the installed lifecycle and workload evidence recorded above. P3.1 demonstrates native gzip/zstd performance and round-trip evidence for the tested fixture. P3.4 verified actual BoxWeave dual-format lifecycle and measured product-level performance. P3.5 adopts the owner-approved candidate defaults, pending installed acceptance; cache decisions remain gated by P4.

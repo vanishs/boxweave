@@ -10,13 +10,14 @@ import (
 func TestHistoricalPreparationPolicyExactOnly(t *testing.T) {
 	before := api.ProjectPut{Description: "original", Config: api.ConfigMap{"restricted": "true", "features.networks": "false", "restricted.networks.access": "incusbr-1001"}}
 	current := nativePrepareProject(before)
-	middle := nativePrepareProject(before)
+	released := projectWithCapabilities(before, scopedProjectCapabilitiesV120())
+	middle := projectWithCapabilities(before, scopedProjectCapabilitiesV120())
 	middle.Config["restricted.devices.gpu"] = "block"
-	old := nativePrepareProject(before)
+	old := projectWithCapabilities(before, scopedProjectCapabilitiesV120())
 	old.Config["restricted.devices.gpu"] = "block"
 	delete(old.Config, "restricted.snapshots")
 	delete(old.Config, "restricted.backups")
-	stages := []api.ProjectPut{old, middle, current}
+	stages := []api.ProjectPut{old, middle, released, current}
 	for i, recorded := range stages {
 		p := scopedRetirementPreimage{BeforeProject: before, AfterProject: recorded}
 		for j, actual := range stages {
