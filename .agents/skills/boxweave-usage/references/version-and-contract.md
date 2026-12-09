@@ -17,6 +17,8 @@ In a checkout use the matching source's documentation. Without one, use the offi
 | Capabilities, examples and setup | `docs/product/PRODUCT.md`, `docs/getting-started/USE_BOXWEAVE.md`, `docs/getting-started/CONNECT_MCP.md` |
 | Tool inventory and precise behavior | `docs/design/MCP_TOOLS.md`, `docs/design/MCP_SCHEMA.json` if present, `docs/design/MCP_TOOL_CONTRACTS.md` |
 | Original effects, permissions and network | `docs/design/OPERATIONS.md`, `docs/design/SECURITY.md`, `docs/design/NETWORK.md` |
+| Independent Volume backup, portability and direct files | `docs/design/MCP_TOOL_CONTRACTS.md#independent-volume-portability` |
+| Sealed Artifact delivery to Host or independent recipient | `docs/getting-started/ARTIFACT_HANDOFF.md` |
 | Controller maintenance and client refresh | `docs/process/DOCTOR_RECOVER.md`, `docs/getting-started/MANUAL_INSTALL.md`, `docs/process/VERSIONING.md` |
 
 Older sources may not have a generated schema file; use actual available discovery and older applicable contracts. An absent documentation file does not establish absence of the capability. If offline, the skill and its local references support familiar tasks with the available actual tool definitions; for unsupported or unverified semantics, report the limitation rather than guessing.
