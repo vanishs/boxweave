@@ -245,6 +245,10 @@ Fresh hosted fixture now starts with both keys absent and tests both materialize
 
 Dedicated worktree based on `49a3cd8dc77424893ba4eecc7c3de42b72966cc8`: complete install suite, gofmt, shell/Python syntax and diff check passed in original `68c463a876d701c11ac229325d7c30a2` (19.244s install suite, guest exit zero). Candidate exact tested blobs collected in `160393ba0167595b2a069c451397a019`. New installed lane has not run yet; final CI and installed acceptance are not claimed. No production deployment.
 
+### P3.5 historical fixture candidate identity correction
+
+Hosted [compression-upgrade job 148454633165](https://github.com/vanishs/boxweave/actions/runs/48346419727/job/148454633165) on merge source `8fd28caad5641c6b0f30a194573a55e2335396b7` successfully installed the pinned v1.2.0 source. Historical preparation returned UNVERIFIED / PROJECT_REPAIR_HISTORICAL_CANDIDATE_UNVERIFIED before any Project repair. The fixture passed the ordinary runner-owned build output to forwardCandidate, which requires a root-owned regular source file with safe mode and single link. Follow the existing pr203 forward-upgrade fixture's root-owned immutable candidate staging pattern, independently verify the exact digest and ownership/mode, and retain the normal review and approval checks. No product check is relaxed. This correction is test-only; actual historical completion and fresh-default acceptance must still be observed.
+
 ## Revised work plan
 
 - [x] P0 — Source audit, upstream v7.7.0 semantics, read-only installed baseline, design decisions and evidence gaps recorded. Actual effective config, 7.6 native behavior and performance are explicit follow-on gates, not assumed passes.

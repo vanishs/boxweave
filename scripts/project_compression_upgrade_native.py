@@ -60,6 +60,15 @@ def pid(unit):
 
 
 assert sha(stable) == stable_sha and sha(candidate) == target_sha
+# Forward review requires a root-owned regular candidate. Build output in
+# the runner's directory is intentionally not an acceptable upgrade source.
+# Stage the same reviewed bytes in a separate root-owned directory.
+protected = Path(run("mktemp", "-d", "/tmp/bw-compression-upgrade.XXXXXX"))
+run("chmod", "0755", str(protected))
+run("install", "-o", "root", "-g", "root", "-m", "0555", candidate, str(protected / "candidate"))
+candidate = str(protected / "candidate")
+assert sha(candidate) == target_sha
+assert run("stat", "-c", "%u:%g:%a:%h", candidate) == "0:0:555:1"
 assert not Path(installed).exists()
 assert run("incus", "list", "--all-projects", "--format", "csv", "-c", "n") == ""
 assert run("incus", "project", "get", project, "restricted") == "true"
@@ -141,4 +150,6 @@ tty_run(["sudo", "sh", "uninstall.sh", "--scoped", "--full", "--project", projec
 assert native() == before and not Path(installed).exists()
 assert run("systemctl", "is-active", "incus.service") == "active"
 assert run("incus", "list", "--all-projects", "--format", "csv", "-c", "n") == ""
+run("rm", "--", candidate)
+run("rmdir", str(protected))
 print("PROJECT_COMPRESSION_HISTORICAL_RETIREMENT=PASS", flush=True)
