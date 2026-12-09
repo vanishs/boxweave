@@ -29,15 +29,16 @@ type VolumeAttachment struct {
 }
 
 type VolumeObservation struct {
-	Type                string                       `json:"type,omitempty"`
-	ConfiguredSizeBytes *int64                       `json:"configured_size_bytes,omitempty"`
-	AttachmentState     string                       `json:"attachment_state,omitempty"`
-	Description         *string                      `json:"description,omitempty"`
-	ContentType         string                       `json:"content_type,omitempty"`
-	Size                string                       `json:"configured_size,omitempty"`
-	Usage               *api.StorageVolumeStateUsage `json:"usage,omitempty"`
-	UsageStatus         string                       `json:"usage_status"`
-	Available           bool                         `json:"available"`
+	Type                string                     `json:"type,omitempty"`
+	ConfiguredSizeBytes *int64                     `json:"configured_size_bytes,omitempty"`
+	AttachmentState     string                     `json:"attachment_state,omitempty"`
+	Description         *string                    `json:"description,omitempty"`
+	ContentType         string                     `json:"content_type,omitempty"`
+	Size                string                     `json:"configured_size,omitempty"`
+	Usage               *VolumeUsageCounters       `json:"usage,omitempty"`
+	Capacity            *VolumeCapacityObservation `json:"capacity,omitempty"`
+	UsageStatus         string                     `json:"usage_status"`
+	Available           bool                       `json:"available"`
 }
 
 func volumeNativeName(id string) string { return "bw-vol-" + id }
@@ -199,12 +200,18 @@ func observedVolume(c incus.InstanceServer, project string, v *api.StorageVolume
 		out.AttachmentState = "attached"
 	}
 	if usage {
-		out.UsageStatus = "unavailable"
-		if c.HasExtension("storage_volume_state") {
-			s, e := c.GetStoragePoolVolumeState(identity.Pool, "custom", v.Name)
-			if e == nil && s != nil && s.Usage != nil {
-				out.Usage, out.UsageStatus = s.Usage, "native_reported"
-			}
+		out.Usage, out.UsageStatus, out.Capacity = readVolumeCapacity(c, project, identity)
+		// Optional counters are not ownership evidence. Recheck exact native
+		// identity, configuration and attachment before returning the sample.
+		current, _, err := exactVolume(c, project, identity)
+		if err != nil {
+			return VolumeObservation{AttachmentState: "unverified"}, err
+		}
+		if current.CreatedAt != v.CreatedAt || !maps.Equal(current.Config, v.Config) || current.Description != v.Description {
+			return VolumeObservation{AttachmentState: "unverified"}, ErrUnverified
+		}
+		if err := volumeAttachmentMatches(c, project, current, identity, expected); err != nil {
+			return VolumeObservation{AttachmentState: "unverified"}, err
 		}
 	}
 	return out, nil
@@ -463,6 +470,17 @@ func (r Reader) DeleteVolume(ctx context.Context, identity VolumeIdentity) error
 	}
 	if len(snapshots) != 0 {
 		return ErrNativeDependents
+	}
+	// Refuse implicit deletion of existing native backups, including backups
+	// not present in the managed ledger.
+	if c.HasExtension("custom_volume_backup") {
+		backups, err := c.GetStorageVolumeBackupNames(identity.Pool, v.Name)
+		if err != nil {
+			return err
+		}
+		if len(backups) != 0 {
+			return ErrNativeDependents
+		}
 	}
 	return c.DeleteStoragePoolVolume(identity.Pool, "custom", v.Name)
 }

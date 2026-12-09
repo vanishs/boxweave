@@ -13,12 +13,16 @@ import (
 // stops observation without claiming EOF. Covered bytes include line endings;
 // scanned bytes also include buffered read-ahead and debit aggregate budgets.
 func (r Reader) VisitGuestLines(ctx context.Context, name, uuid, p string, budget int64, visit func(int64, []byte) bool) (meta GuestFileMetadata, covered, scanned int64, complete bool, reason string, err error) {
+	return r.BoxFiles(name, uuid).VisitLines(ctx, p, budget, visit)
+}
+
+func (engine FileEngine) VisitLines(ctx context.Context, p string, budget int64, visit func(int64, []byte) bool) (meta GuestFileMetadata, covered, scanned int64, complete bool, reason string, err error) {
 	if !SafeGuestFilePath(p) || budget < 0 || budget > MaxGuestScanBytes || visit == nil {
 		return meta, 0, 0, false, "", ErrNativeUnsupported
 	}
 	ctx, cancel := context.WithTimeout(ctx, guestFileSessionTimeout)
 	defer cancel()
-	c, cleanup, _, verify, e := r.guestSFTP(ctx, name, uuid, 0)
+	c, cleanup, _, verify, e := engine.session(ctx, 0)
 	if e != nil {
 		return meta, 0, 0, false, "", e
 	}
@@ -94,12 +98,16 @@ func (r Reader) VisitGuestLines(ctx context.Context, name, uuid, p string, budge
 // MkdirGuestFile issues one native mkdir, never MkdirAll. An observed existing
 // target or failed preflight is no effect; an uncertain response remains unknown.
 func (r Reader) MkdirGuestFile(ctx context.Context, name, uuid, p string) error {
+	return r.BoxFiles(name, uuid).Mkdir(ctx, p)
+}
+
+func (engine FileEngine) Mkdir(ctx context.Context, p string) error {
 	ctx, cancel := context.WithTimeout(ctx, guestFileSessionTimeout)
 	defer cancel()
 	if !SafeGuestFilePath(p) {
 		return ErrGuestFilePreDispatchDenied
 	}
-	c, cleanup, _, verify, err := r.guestSFTP(ctx, name, uuid, 0)
+	c, cleanup, _, verify, err := engine.session(ctx, 0)
 	if err != nil {
 		return ErrGuestFilePreDispatchDenied
 	}

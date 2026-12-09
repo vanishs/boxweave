@@ -30,12 +30,14 @@ type fileSearchInput struct {
 	MaxSize              *int64   `json:"max_size,omitempty"`
 }
 type fileWalk struct {
+	engine                *native.FileEngine
 	q                     fileWorkflowScope
 	ctx                   context.Context
 	root                  string
 	depth, limit, covered int
 	skipped               int
 	bytes                 int64
+	scanned               int64
 	wire                  int
 	reason                string
 	rows                  []workflowMap
@@ -56,7 +58,12 @@ func (w *fileWalk) walk(dir string, depth int, visit func(string, string, native
 		w.stop("entry_budget")
 		return false
 	}
-	obs, e := w.q.svc.Native.ScanGuestDirectory(w.ctx, w.q.box.Name, w.q.box.UUID, dir, native.MaxGuestFileEntries-w.covered)
+	engine := w.engine
+	if engine == nil {
+		boxEngine := w.q.svc.Native.BoxFiles(w.q.box.Name, w.q.box.UUID)
+		engine = &boxEngine
+	}
+	obs, e := engine.ScanDirectory(w.ctx, dir, native.MaxGuestFileEntries-w.covered)
 	if e != nil {
 		w.stop("directory_unavailable")
 		return false
@@ -66,12 +73,12 @@ func (w *fileWalk) walk(dir string, depth int, visit func(string, string, native
 		w.stop(obs.IncompleteReason)
 	}
 	for _, m := range obs.Entries {
-		full := dir + "/" + m.Name
+		full := strings.TrimSuffix(dir, "/") + "/" + m.Name
 		if !validWorkflowPath(full) {
 			w.stop("invalid_path")
 			continue
 		}
-		rel := strings.TrimPrefix(full, w.root+"/")
+		rel := strings.TrimPrefix(full, strings.TrimSuffix(w.root, "/")+"/")
 		if !visit(full, rel, m) {
 			return false
 		}
@@ -335,6 +342,19 @@ func (s *Service) searchFile(ctx context.Context, req *mcp.CallToolRequest, in f
 		l = 20
 	}
 	w := fileWalk{q: q, ctx: ctx, root: in.Path, depth: d, limit: l, rows: []workflowMap{}}
+	engine := s.Native.BoxFiles(q.box.Name, q.box.UUID)
+	searchFileWalk(&w, engine, in, match, q.link)
+	w.finish(out, "matches")
+	verifyCtx, stop := context.WithTimeout(parent, 5*time.Second)
+	defer stop()
+	if e = q.verify(verifyCtx); e != nil {
+		return nil, nil, e
+	}
+	return workflowReply(verifyCtx, s, req, p, out, requestedFileResourceLinks(in.IncludeResourceLinks, w.links))
+}
+
+// The traversal, filtering and bounded text search are shared by Box and Volume.
+func searchFileWalk(w *fileWalk, engine native.FileEngine, in fileSearchInput, match func(string) bool, link func(string, native.GuestFileMetadata) *mcp.ResourceLink) {
 	returned := 0
 	w.walk(in.Path, 1, func(full, rel string, m native.GuestFileMetadata) bool {
 		if !in.matchesFilters(rel, m) || (in.Mode != "filename" && m.Type != "file") {
@@ -343,21 +363,21 @@ func (s *Service) searchFile(ctx context.Context, req *mcp.CallToolRequest, in f
 		}
 		if in.Mode == "filename" {
 			if match(m.Name) {
-				return w.appendRow(workflowMap{"path": rel, "metadata": metadataMap(m)}, q.link(full, m))
+				return w.appendRow(workflowMap{"path": rel, "metadata": metadataMap(m)}, link(full, m))
 			}
 			return true
 		}
 		if m.Type != "file" {
 			return true
 		}
-		budget := native.MaxGuestScanBytes - w.bytes
+		budget := native.MaxGuestScanBytes - w.scanned
 		if budget <= 0 {
 			w.stop("byte_budget")
 			return false
 		}
 		badText := false
 		startRows, startLinks, startWire, startReturned := len(w.rows), len(w.links), w.wire, returned
-		_, covered, _, complete, reason, err := s.Native.VisitGuestLines(ctx, q.box.Name, q.box.UUID, full, budget, func(n int64, b []byte) bool {
+		_, covered, scanned, complete, reason, err := engine.VisitLines(w.ctx, full, budget, func(n int64, b []byte) bool {
 			if !utf8.Valid(b) {
 				badText = true
 				return false
@@ -369,7 +389,7 @@ func (s *Service) searchFile(ctx context.Context, req *mcp.CallToolRequest, in f
 				w.stop("result_byte_budget")
 				return false
 			}
-			if !w.appendRow(workflowMap{"path": rel, "line": n, "text": string(b)}, q.link(full, m)) {
+			if !w.appendRow(workflowMap{"path": rel, "line": n, "text": string(b)}, link(full, m)) {
 				return false
 			}
 			returned += len(b)
@@ -384,6 +404,7 @@ func (s *Service) searchFile(ctx context.Context, req *mcp.CallToolRequest, in f
 			return false
 		}
 		w.bytes += covered
+		w.scanned += scanned
 		if badText {
 			w.stop("invalid_utf8")
 			return false
@@ -394,11 +415,4 @@ func (s *Service) searchFile(ctx context.Context, req *mcp.CallToolRequest, in f
 		}
 		return true
 	})
-	w.finish(out, "matches")
-	verifyCtx, stop := context.WithTimeout(parent, 5*time.Second)
-	defer stop()
-	if e = q.verify(verifyCtx); e != nil {
-		return nil, nil, e
-	}
-	return workflowReply(verifyCtx, s, req, p, out, requestedFileResourceLinks(in.IncludeResourceLinks, w.links))
 }

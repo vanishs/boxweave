@@ -19,15 +19,21 @@ var ErrVolumeSizeInvalid = fmt.Errorf("invalid volume size: %w", ErrInvalid)
 // VolumeIntent is the canonical typed intent; the native name is derived
 // from the immutable original ID, never from a caller-selected host path.
 type VolumeIntent struct {
-	Description *string `json:"description,omitempty"`
-	ExpiresAt   string  `json:"expires_at,omitempty"`
-	Name        string  `json:"name,omitempty"`
-	VolumeID    string  `json:"volume_id,omitempty"`
-	BoxID       string  `json:"box_id,omitempty"`
-	Path        string  `json:"path,omitempty"`
-	SizeGiB     int64   `json:"size_gib,omitempty"`
-	ReadOnly    bool    `json:"readonly,omitempty"`
-	SnapshotID  string  `json:"snapshot_id,omitempty"`
+	Description      *string `json:"description,omitempty"`
+	ExpiresAt        string  `json:"expires_at,omitempty"`
+	Name             string  `json:"name,omitempty"`
+	VolumeID         string  `json:"volume_id,omitempty"`
+	BoxID            string  `json:"box_id,omitempty"`
+	Path             string  `json:"path,omitempty"`
+	SizeGiB          int64   `json:"size_gib,omitempty"`
+	ReadOnly         bool    `json:"readonly,omitempty"`
+	SnapshotID       string  `json:"snapshot_id,omitempty"`
+	BackupID         string  `json:"backup_id,omitempty"`
+	ImportArtifactID string  `json:"import_artifact_id,omitempty"`
+	FilePath         string  `json:"file_path,omitempty"`
+	FileBytes        int64   `json:"file_bytes,omitempty"`
+	FileSHA256       string  `json:"file_sha256,omitempty"`
+	FilePermissions  int     `json:"file_permissions_plus_one,omitempty"`
 }
 
 type VolumeAttachment struct {
@@ -59,14 +65,14 @@ func volumeNameClaim(name string) string { return "volume-name:" + name }
 
 func IsVolumeAction(action string) bool {
 	switch action {
-	case "volume_create", "volume_copy", "volume_resize", "volume_update", "volume_snapshot_update", "volume_attach", "volume_detach", "volume_delete", volumeSnapshotCreate, "volume_snapshot_delete", "volume_snapshot_restore":
+	case "volume_create", "volume_copy", "volume_resize", "volume_update", "volume_snapshot_update", "volume_attach", "volume_detach", "volume_delete", volumeSnapshotCreate, "volume_snapshot_delete", "volume_snapshot_restore", volumeBackupCreate, "volume_backup_delete", "volume_export", "volume_import", "volume_file_create", "volume_file_mkdir", "volume_file_export", "volume_file_import":
 		return true
 	}
 	return false
 }
 
 func synchronousVolumeAction(action string) bool {
-	return action == "volume_create" || action == "volume_resize" || action == "volume_update" || action == "volume_snapshot_update" || action == "volume_delete" || action == "volume_snapshot_restore"
+	return action == "volume_create" || action == "volume_resize" || action == "volume_update" || action == "volume_snapshot_update" || action == "volume_delete" || action == "volume_snapshot_restore" || action == "volume_file_create" || action == "volume_file_mkdir" || action == "volume_file_import"
 }
 
 const volumeCreatedPrefix = "VOL_CREATED:"
@@ -75,8 +81,8 @@ const volumeSyncAck = "VOL_NATIVE_SYNC_ACK"
 
 const ownedVolumeSelect = `SELECT o.id,o.layer,json_extract(o.safe_intent,'$.name'),e.safe_detail
  FROM operations o JOIN operation_events e ON e.operation_id=o.id
- WHERE o.action IN ('volume_create','volume_copy') AND o.state='SUCCEEDED'
- AND ((o.action='volume_create' AND o.native_operation_id='' AND EXISTS(SELECT 1 FROM operation_events a WHERE a.operation_id=o.id AND a.state='VERIFYING' AND a.safe_detail='VOL_NATIVE_SYNC_ACK')) OR (o.action='volume_copy' AND length(o.native_operation_id)=36))
+ WHERE o.action IN ('volume_create','volume_copy','volume_import') AND o.state='SUCCEEDED'
+ AND ((o.action='volume_create' AND o.native_operation_id='' AND EXISTS(SELECT 1 FROM operation_events a WHERE a.operation_id=o.id AND a.state='VERIFYING' AND a.safe_detail='VOL_NATIVE_SYNC_ACK')) OR (o.action IN ('volume_copy','volume_import') AND length(o.native_operation_id)=36))
  AND json_valid(o.safe_intent) AND e.state='VERIFYING' AND substr(e.safe_detail,1,12)='VOL_CREATED:'
  AND NOT EXISTS(SELECT 1 FROM operations d WHERE d.layer=o.layer AND d.action='volume_delete'
  AND d.state='SUCCEEDED' AND d.resource_key='volume:'||o.id AND json_valid(d.safe_intent)
@@ -230,6 +236,21 @@ func validateVolumeAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, cla
 	if json.Unmarshal(a.SafeIntent, &in) != nil || in.ReadOnly && a.Action != "volume_attach" {
 		return ErrInvalid
 	}
+	switch a.Action {
+	case "volume_file_create":
+		if !validTransferRef(TransferRef{in.VolumeID, in.FilePath}) || in.FileBytes < 0 || in.FileBytes > 64<<10 ||
+			!validTransferHex(in.FileSHA256, 64) || in.FilePermissions < 0 || in.FilePermissions > 512 {
+			return ErrInvalid
+		}
+	case "volume_file_mkdir", "volume_file_export", "volume_file_import":
+		if !validTransferRef(TransferRef{in.VolumeID, in.FilePath}) || in.FileBytes != 0 || in.FileSHA256 != "" || in.FilePermissions != 0 {
+			return ErrInvalid
+		}
+	default:
+		if in.FilePath != "" || in.FileBytes != 0 || in.FileSHA256 != "" || in.FilePermissions != 0 {
+			return ErrInvalid
+		}
+	}
 	if a.Action == "volume_snapshot_delete" || a.Action == "volume_snapshot_restore" || a.Action == "volume_snapshot_update" {
 		if !validHexID(in.SnapshotID) {
 			return ErrInvalid
@@ -237,8 +258,42 @@ func validateVolumeAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, cla
 	} else if in.SnapshotID != "" {
 		return ErrInvalid
 	}
+	if a.Action == "volume_backup_delete" {
+		if !validHexID(in.BackupID) {
+			return ErrInvalid
+		}
+	} else if in.BackupID != "" && (a.Action != "volume_export" || !validHexID(in.BackupID)) {
+		return ErrInvalid
+	}
 	want := []string{}
-	isNew := a.Action == "volume_create" || a.Action == "volume_copy"
+	isNew := a.Action == "volume_create" || a.Action == "volume_copy" || a.Action == "volume_import"
+	if a.Action == "volume_import" {
+		if !validHexID(in.ImportArtifactID) || in.VolumeID != "" || !resourcepolicy.ValidVolume(in.SizeGiB) {
+			return ErrInvalid
+		}
+		artifact, err := readArtifact(ctx, tx, a.Layer, in.ImportArtifactID)
+		if err != nil {
+			return err
+		}
+		if artifact.Kind != "volume_backup" || artifact.State != "SEALED" {
+			return ErrState
+		}
+		want = append(want, artifactClaim(in.ImportArtifactID))
+	} else if a.Action == "volume_file_import" {
+		if !validHexID(in.ImportArtifactID) {
+			return ErrInvalid
+		}
+		artifact, err := readArtifact(ctx, tx, a.Layer, in.ImportArtifactID)
+		if err != nil {
+			return err
+		}
+		if artifact.Kind != "file" || artifact.State != "SEALED" || artifact.Size < 0 || artifact.Size > TransferMaxBytes {
+			return ErrState
+		}
+		want = append(want, artifactClaim(in.ImportArtifactID))
+	} else if in.ImportArtifactID != "" {
+		return ErrInvalid
+	}
 	if in.Description != nil && ((!isNew && a.Action != "volume_update" && a.Action != "volume_snapshot_update") || len(*in.Description) > 512) {
 		return ErrInvalid
 	}
@@ -247,7 +302,7 @@ func validateVolumeAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, cla
 	}
 	if in.ExpiresAt != "" {
 		t, err := time.Parse(time.RFC3339, in.ExpiresAt)
-		if err != nil || t.IsZero() || t.UTC().Format(time.RFC3339) != in.ExpiresAt || (a.Action != volumeSnapshotCreate && a.Action != "volume_snapshot_update") {
+		if err != nil || t.IsZero() || t.UTC().Format(time.RFC3339) != in.ExpiresAt || (a.Action != volumeSnapshotCreate && a.Action != "volume_snapshot_update" && a.Action != volumeBackupCreate) {
 			return ErrInvalid
 		}
 	}
@@ -273,13 +328,18 @@ func validateVolumeAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, cla
 	} else if in.Name != "" {
 		return ErrInvalid
 	}
-	if a.Action != "volume_create" {
+	if a.Action != "volume_create" && a.Action != "volume_import" {
 		v, err := readOwnedVolume(ctx, tx, a.Layer, in.VolumeID)
 		if err != nil {
 			return err
 		}
 		if in.SnapshotID != "" {
 			if _, err := readVolumeSnapshot(ctx, tx, a.Layer, v.ID, in.SnapshotID); err != nil {
+				return err
+			}
+		}
+		if in.BackupID != "" {
+			if _, err := readVolumeBackup(ctx, tx, a.Layer, v.ID, in.BackupID); err != nil {
 				return err
 			}
 		}
@@ -325,6 +385,12 @@ func validateVolumeAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, cla
 	if !slices.Equal(want, claims) {
 		return ErrInvalid
 	}
+	if a.Action == "volume_export" {
+		return reserveArtifactBytes(ctx, tx, a.Layer, ArtifactMaxBytes)
+	}
+	if a.Action == "volume_file_export" {
+		return reserveArtifactBytes(ctx, tx, a.Layer, TransferMaxBytes)
+	}
 	return nil
 }
 
@@ -367,7 +433,7 @@ func (s *Store) RecordVolumePreparation(ctx context.Context, id, pool string) er
 	}
 	defer tx.Rollback()
 	var n int
-	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM operations WHERE id=? AND action IN ('volume_create','volume_copy') AND state='DISPATCHING' AND native_operation_id=''", id).Scan(&n); err != nil || n != 1 {
+	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM operations WHERE id=? AND action IN ('volume_create','volume_copy','volume_import') AND state='DISPATCHING' AND native_operation_id=''", id).Scan(&n); err != nil || n != 1 {
 		return ErrState
 	}
 	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM operation_events WHERE operation_id=? AND substr(safe_detail,1,13)='VOL_PREPARED:'", id).Scan(&n); err != nil || n != 0 {
@@ -393,10 +459,10 @@ func (s *Store) RecordVolumeIdentity(ctx context.Context, id, nativeID string, e
 	}
 	defer tx.Rollback()
 	var action, stored string
-	if err = tx.QueryRowContext(ctx, "SELECT action,native_operation_id FROM operations WHERE id=? AND action IN ('volume_create','volume_copy') AND state='VERIFYING'", id).Scan(&action, &stored); err != nil {
+	if err = tx.QueryRowContext(ctx, "SELECT action,native_operation_id FROM operations WHERE id=? AND action IN ('volume_create','volume_copy','volume_import') AND state='VERIFYING'", id).Scan(&action, &stored); err != nil {
 		return err
 	}
-	if stored != nativeID || (action == "volume_copy" && !validEnvironmentNativeID(nativeID)) || (action == "volume_create" && nativeID != "") {
+	if stored != nativeID || ((action == "volume_copy" || action == "volume_import") && !validEnvironmentNativeID(nativeID)) || (action == "volume_create" && nativeID != "") {
 		return ErrState
 	}
 	var n int

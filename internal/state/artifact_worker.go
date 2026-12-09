@@ -202,6 +202,25 @@ func (s *Store) finishArtifact(ctx context.Context, id, action, evidence string)
 		return e
 	}
 	defer tx.Rollback()
+	// File and Volume exports publish private data into the Project's
+	// Artifact namespace. Recheck the original actor/credential in the
+	// same transaction as sealing, including after archive validation.
+	// Do not change the settlement contract of already dispatched native
+	// mutations or unrelated archive types.
+	if action == "artifact_from_file" || action == "volume_file_export" || action == "volume_export" {
+		var actor, token string
+		if e = tx.QueryRowContext(ctx, "SELECT actor_id,token_id FROM operations WHERE id=? AND action=? AND state='DISPATCHING'", id, action).Scan(&actor, &token); e != nil {
+			return e
+		}
+		active, err := activeCredentialForActor(ctx, tx, actor, token)
+		if err != nil {
+			return err
+		}
+		if !active {
+			// No settlement write has occurred.
+			return ErrRevoked
+		}
+	}
 	now := time.Now().UnixNano()
 	r, e := tx.ExecContext(ctx, "UPDATE operations SET state='SUCCEEDED',error_class='',updated_at=? WHERE id=? AND action=? AND state='DISPATCHING' AND native_operation_id=''", now, id, action)
 	if e != nil {
@@ -277,14 +296,22 @@ func (s *Store) ReadArtifactRange(ctx context.Context, project, id string, offse
 // OpenArtifactForImport pins the fully verified sealed inode for the
 // original consumer. Its durable claim excludes deletion until settlement.
 func (s *Store) OpenArtifactForImport(ctx context.Context, project, id, original string) (*os.File, error) {
+	return s.openArtifactForImport(ctx, project, id, original, false)
+}
+
+func (s *Store) OpenVolumeArtifactForImport(ctx context.Context, project, id, original string) (*os.File, error) {
+	return s.openArtifactForImport(ctx, project, id, original, true)
+}
+
+func (s *Store) openArtifactForImport(ctx context.Context, project, id, original string, volume bool) (*os.File, error) {
 	if !validHexID(id) || !validHexID(original) {
 		return nil, ErrInvalid
 	}
 	defer s.lockArtifact(id)()
 	var count int
 	e := s.db.QueryRowContext(ctx, `SELECT count(*) FROM operations o JOIN operation_resource_claims c ON c.operation_id=o.id
- WHERE o.id=? AND o.layer=? AND o.action IN ('box_create','image_import') AND o.state='DISPATCHING' AND o.native_operation_id=''
- AND c.layer=o.layer AND c.resource_key=? AND json_extract(o.safe_intent,'$.import_artifact_id')=?`, original, project, artifactClaim(id), id).Scan(&count)
+ WHERE o.id=? AND o.layer=? AND ((?=0 AND o.action IN ('box_create','image_import')) OR (?=1 AND o.action='volume_import')) AND o.state='DISPATCHING' AND o.native_operation_id=''
+ AND c.layer=o.layer AND c.resource_key=? AND json_extract(o.safe_intent,'$.import_artifact_id')=?`, original, project, volume, volume, artifactClaim(id), id).Scan(&count)
 	if e != nil || count != 1 {
 		return nil, ErrResourceLocked
 	}
@@ -292,7 +319,7 @@ func (s *Store) OpenArtifactForImport(ctx context.Context, project, id, original
 	if e != nil {
 		return nil, e
 	}
-	if a.State != "SEALED" || (a.Kind != "instance_backup" && a.Kind != "image") {
+	if a.State != "SEALED" || volume && a.Kind != "volume_backup" || !volume && a.Kind != "instance_backup" && a.Kind != "image" {
 		return nil, ErrState
 	}
 	root, e := s.openArtifactDirectory(false)
@@ -306,6 +333,14 @@ func (s *Store) OpenArtifactForImport(ctx context.Context, project, id, original
 // Pin a sealed opaque file under the original's artifact and Box claims.
 // Neither an archive type nor a guessed stage path authorizes publication.
 func (s *Store) openArtifactForFileTransfer(ctx context.Context, project, id, original string) (*os.File, Artifact, error) {
+	return s.openPinnedFileArtifact(ctx, project, id, original, false)
+}
+
+func (s *Store) OpenVolumeFileArtifact(ctx context.Context, project, id, original string) (*os.File, Artifact, error) {
+	return s.openPinnedFileArtifact(ctx, project, id, original, true)
+}
+
+func (s *Store) openPinnedFileArtifact(ctx context.Context, project, id, original string, volume bool) (*os.File, Artifact, error) {
 	var zero Artifact
 	if !validHexID(id) || !validHexID(original) {
 		return nil, zero, ErrInvalid
@@ -313,8 +348,9 @@ func (s *Store) openArtifactForFileTransfer(ctx context.Context, project, id, or
 	defer s.lockArtifact(id)()
 	var count int
 	e := s.db.QueryRowContext(ctx, `SELECT count(*) FROM operations o JOIN operation_resource_claims c ON c.operation_id=o.id
- WHERE o.id=? AND o.layer=? AND o.action='box_file_transfer' AND o.state='DISPATCHING' AND o.native_operation_id=''
- AND c.layer=o.layer AND c.resource_key=? AND json_extract(o.safe_intent,'$.request.mode')='from_artifact' AND json_extract(o.safe_intent,'$.request.artifact_id')=?`, original, project, artifactClaim(id), id).Scan(&count)
+ WHERE o.id=? AND o.layer=? AND o.state='DISPATCHING' AND o.native_operation_id=''
+ AND c.layer=o.layer AND c.resource_key=? AND ((?=0 AND o.action='box_file_transfer' AND json_extract(o.safe_intent,'$.request.mode')='from_artifact' AND json_extract(o.safe_intent,'$.request.artifact_id')=?) OR
+ (?=1 AND o.action='volume_file_import' AND json_extract(o.safe_intent,'$.import_artifact_id')=?))`, original, project, artifactClaim(id), volume, id, volume, id).Scan(&count)
 	if e != nil || count != 1 {
 		return nil, zero, ErrResourceLocked
 	}

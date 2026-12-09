@@ -74,13 +74,17 @@ func digestGuestPrefixContext(ctx context.Context, reader io.Reader, size, limit
 }
 
 func (r Reader) DigestGuestFile(ctx context.Context, name, uuid, p string, byteBudget int64) (GuestDigestObservation, error) {
+	return r.BoxFiles(name, uuid).Digest(ctx, p, byteBudget)
+}
+
+func (engine FileEngine) Digest(ctx context.Context, p string, byteBudget int64) (GuestDigestObservation, error) {
 	var out GuestDigestObservation
 	if !SafeGuestFilePath(p) || byteBudget < 0 || byteBudget > MaxGuestScanBytes {
 		return out, ErrNativeUnsupported
 	}
 	ctx, cancel := context.WithTimeout(ctx, guestFileSessionTimeout)
 	defer cancel()
-	c, cleanup, _, verify, err := r.guestSFTP(ctx, name, uuid, 0)
+	c, cleanup, _, verify, err := engine.session(ctx, 0)
 	if err != nil {
 		return out, err
 	}
@@ -118,18 +122,22 @@ func (r Reader) DigestGuestFile(ctx context.Context, name, uuid, p string, byteB
 // StatGuestFile observes metadata without following the final symlink or
 // opening a special object. Its result does not authorize a subsequent read.
 func (r Reader) StatGuestFile(ctx context.Context, name, uuid, p string) (GuestFileMetadata, error) {
+	return r.BoxFiles(name, uuid).Stat(ctx, p)
+}
+
+func (engine FileEngine) Stat(ctx context.Context, p string) (GuestFileMetadata, error) {
 	var out GuestFileMetadata
-	if !SafeGuestFilePath(p) {
+	if !engine.safeBrowsePath(p) {
 		return out, ErrNativeUnsupported
 	}
 	ctx, cancel := context.WithTimeout(ctx, guestFileSessionTimeout)
 	defer cancel()
-	c, cleanup, _, verify, err := r.guestSFTP(ctx, name, uuid, 0)
+	c, cleanup, _, verify, err := engine.session(ctx, 0)
 	if err != nil {
 		return out, err
 	}
 	defer cleanup()
-	info, err := inspectGuestComponents(c, p, "metadata", false)
+	info, err := engine.inspect(c, p, "metadata", false)
 	if err != nil {
 		return out, err
 	}

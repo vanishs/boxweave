@@ -52,13 +52,17 @@ func observeGuestDirectory(infos []os.FileInfo, limit int, wireExhausted bool) G
 // A bounded observation; no snapshot or stable continuation is implied.
 // The legacy adapter refuses incomplete observations.
 func (r Reader) ScanGuestDirectory(ctx context.Context, name, uuid, p string, entryBudget int) (GuestDirectoryObservation, error) {
+	return r.BoxFiles(name, uuid).ScanDirectory(ctx, p, entryBudget)
+}
+
+func (engine FileEngine) ScanDirectory(ctx context.Context, p string, entryBudget int) (GuestDirectoryObservation, error) {
 	var out GuestDirectoryObservation
-	if !SafeGuestFilePath(p) || entryBudget < 1 || entryBudget > MaxGuestFileEntries {
+	if !engine.safeBrowsePath(p) || entryBudget < 1 || entryBudget > MaxGuestFileEntries {
 		return out, ErrNativeUnsupported
 	}
 	ctx, cancel := context.WithTimeout(ctx, guestFileSessionTimeout)
 	defer cancel()
-	infos, exhausted, err := r.readGuestDirectory(ctx, name, uuid, p)
+	infos, exhausted, err := engine.readDirectory(ctx, p)
 	if err != nil && !exhausted {
 		return out, err
 	}
@@ -66,12 +70,16 @@ func (r Reader) ScanGuestDirectory(ctx context.Context, name, uuid, p string, en
 }
 
 func (r Reader) readGuestDirectory(ctx context.Context, name, uuid, p string) ([]os.FileInfo, bool, error) {
-	c, cleanup, budget, verify, err := r.guestSFTP(ctx, name, uuid, MaxGuestFileListWireBytes)
+	return r.BoxFiles(name, uuid).readDirectory(ctx, p)
+}
+
+func (engine FileEngine) readDirectory(ctx context.Context, p string) ([]os.FileInfo, bool, error) {
+	c, cleanup, budget, verify, err := engine.session(ctx, MaxGuestFileListWireBytes)
 	if err != nil {
 		return nil, false, err
 	}
 	defer cleanup()
-	if err = verifyGuestComponents(c, p, "directory", false); err != nil {
+	if _, err = engine.inspect(c, p, "directory", false); err != nil {
 		return nil, false, err
 	}
 	infos, readErr := c.ReadDirContext(ctx, p)
