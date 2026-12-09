@@ -188,7 +188,7 @@ func TestP3VolumeLedgerLifecycleAndRecovery(t *testing.T) {
 	if _, err = s.OwnedVolumeBackup(ctx, "foreign", r.ID, backup.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatal("foreign backup visible", err)
 	}
-	if _, err = admit("volume_backup_delete", "p1-wrong-parent", volumeClaim(copy.ID), VolumeIntent{VolumeID: copy.ID, BackupID: backup.ID}); !errors.Is(err, ErrNotFound) {
+	if _, err = admit("volume_backup_delete", "p1-wrong-parent-backup", volumeClaim(copy.ID), VolumeIntent{VolumeID: copy.ID, BackupID: backup.ID}); !errors.Is(err, ErrNotFound) {
 		t.Fatal("wrong parent backup delete admitted", err)
 	}
 	deleteBackup, err := admit("volume_backup_delete", "p1-delete-backup", volumeClaim(r.ID), VolumeIntent{VolumeID: r.ID, BackupID: backup.ID})
