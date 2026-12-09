@@ -235,7 +235,7 @@ The [historical detailed RC3–RC13 guide](https://github.com/vanishs/boxweave/b
 
 ### Scoped retirement (requires #182)
 
-Use the matching verified release/candidate wrapper and installed binary. Stop/delete all owned Boxes and revoke Peer/Forward claims through normal MCP operations first; settle outstanding originals using the supported recovery workflow. The original #182 retirement plan refuses live or unsettled work. The #188 candidate can instead review a complete exact owned drain (normal Peer/Forward, stop and Delete originals) before retirement; it refuses UNKNOWN, incomplete or foreign native inventory and missing original Project/Profile preimage. Review all destructive effects and preserve required backups first.
+Use the matching verified release/candidate wrapper and installed binary. Stop/delete all owned Boxes and revoke Peer/Forward claims through normal MCP operations first; settle outstanding originals using the supported recovery workflow. Current matching builds can review a complete exact owned drain (normal Peer/Forward, stop and Delete originals) before retirement; it refuses UNKNOWN, incomplete or foreign native inventory and missing original Project/Profile preimage. Review all destructive effects and preserve required backups first.
 
 ```sh
 sudo sh uninstall.sh --scoped --plan
@@ -244,9 +244,9 @@ sudo sh uninstall.sh --scoped --full
 
 Interactive retirement reviews default to a compact summary; use the same read-only plan with `--details` for the full exact JSON, or `--summary` for compact redirected output. Redirected output retains full JSON by default. Review the exact plan and enter the displayed confirmation only if you intend to retire this controller. The controller and its scoped Root lifecycle service stop, original evidence is archived privately, the original native Project/Profile is restored, the owned quarantine ACL and exact guard are removed, and the owned controller files are retired. Incus, its bridge and unrelated native resources are retained. Never delete the original journal or bypass the guard manually.
 
-On candidates containing #255, full and resume plans (including offline variants) expose an additive `snapshot_sha256` and `snapshot_action` binding the exact current local review, host and Project. A machine can compare a previously observed digest with the same read-only plan using `--expect-snapshot-sha256` and explicit `--project`; a mismatch refuses and prints the current review. The matching terminal action accepts the same optional freshness check before asking for independent local approval. The snapshot check alone is not approval or an access token. The original immutable review digest and durable receipt are unchanged. Resume requires the current snapshot, not the original plan's digest. Missing terminal is reported as OPERATOR_TERMINAL_REQUIRED, not a failed native retirement. Historical wrappers may not advertise these fields/flag.
+On v1.2.0 and matching later builds containing #255, full and resume plans (including offline variants) expose an additive `snapshot_sha256` and `snapshot_action` binding the exact current local review, host and Project. A machine can compare a previously observed digest with the same read-only plan using `--expect-snapshot-sha256` and explicit `--project`; a mismatch refuses and prints the current review. The matching terminal action accepts the same optional freshness check before asking for independent local approval. The snapshot check alone is not approval or an access token. The original immutable review digest and durable receipt are unchanged. Resume requires the current snapshot, not the original plan's digest. Missing terminal is reported as OPERATOR_TERMINAL_REQUIRED, not a failed native retirement. Historical wrappers may not advertise these fields/flag.
 
-For authorized local automation, the matching candidate also accepts explicit
+For authorized local automation, the matching wrapper also accepts explicit
 noninteractive approval for full retirement and resume. Obtain the full
 read-only plan for the exact action and explicit Project. Review the effects,
 require `ready: true`, and use all three exact digests from that plan:
@@ -268,7 +268,7 @@ fences, durable receipts, archive and native postconditions apply to both.
 Purge and drain cancellation retain their separate terminal approval; this
 option is not accepted for either. No approval is implied by a successful plan.
 
-Stopped-retirement ledger verification on candidates containing #255 uses an exclusive, private disk-backed snapshot, not a direct SQLite read of the archived original. The capture budget is at most 1 GiB and one quarter of currently available /var/tmp filesystem space; actual identity, locking, schema, integrity and copy deadlines still apply. A busy source refuses rather than treating an active reader as permission to discard or change sidecars. Close legitimate local readers through their normal lifecycle and inspect the original again. Temporary copies contain private controller data, are created in a private directory and removed on normal completion; retain protected evidence and inspect interrupted local maintenance before any manual cleanup. The ordinary Doctor memory-aware capture is separate.
+Stopped-retirement ledger verification on builds containing #255 uses an exclusive, private disk-backed snapshot, not a direct SQLite read of the archived original. The capture budget is at most 1 GiB and one quarter of currently available /var/tmp filesystem space; actual identity, locking, schema, integrity and copy deadlines still apply. A busy source refuses rather than treating an active reader as permission to discard or change sidecars. Close legitimate local readers through their normal lifecycle and inspect the original again. Temporary copies contain private controller data, are created in a private directory and removed on normal completion; retain protected evidence and inspect interrupted local maintenance before any manual cleanup. The ordinary Doctor memory-aware capture is separate.
 
 If interrupted, inspect the exact original audit and use `--scoped --resume-plan` then `--scoped --resume` instead of starting a new retirement. An unverifiable phase refuses and preserves the original evidence. No old scoped preimage reconstruction or migration is provided. Installed acceptance passed in [PR #182](https://github.com/vanishs/boxweave/pull/182).
 
@@ -281,7 +281,7 @@ sudo sh uninstall.sh --purge-plan
 sudo sh uninstall.sh --purge
 ```
 
-On the same #255 candidates, the separate purge snapshot binds the exact original receipt and remaining path set, including whether a durable purge fence exists. A prior retirement/resume snapshot cannot approve or match purge, and a changed purge prefix requires a fresh review. The optional snapshot check does not replace the distinct terminal erasure confirmation.
+On the same builds containing #255, the separate purge snapshot binds the exact original receipt and remaining path set, including whether a durable purge fence exists. A prior retirement/resume snapshot cannot approve or match purge, and a changed purge prefix requires a fresh review. The optional snapshot check does not replace the distinct terminal erasure confirmation.
 
 The erasure plan (full inventory with `--details`) lists only recognized, reviewed completed retirement archives, closed native preparation journals and the completed audit. It refuses active or unverified native/controller artifacts, nonempty owned Project inventory, unknown archive entries, symlinks and incomplete retirements. If interrupted, repeat the read-only purge plan and approve the same original purge; installation is blocked while the durable purge receipt survives. Do not treat a purge as a way to release outstanding operations or to bypass an installation safety check. It is ordinary file removal, not a guarantee of forensic erasure of disks, snapshots or independent backups.
 
@@ -290,7 +290,7 @@ For RC13, obtain the matching verified RC13 uninstaller for the original legacy 
 ### Current #191 candidate: maintenance preview and exceptional offline retirement
 
 The unified observation-side preview is separate from executable approval.
-For the matching verified candidate wrapper and local installed scope:
+For the matching verified wrapper and local installed scope:
 
 ```sh
 sudo boxweave doctor --maintenance --summary
@@ -303,7 +303,7 @@ shown by the matching wrapper to check freshness. It is not a full-retirement
 approval. Normal Scoped retirement uses its own full plan and confirmation.
 
 The historical stopped Legacy route is not the current Scoped contract.
-Current Scoped builds containing the #191 implementation have separate offline plan/full and original resume
+Scoped builds containing the #191 implementation have separate offline plan/full and original resume
 plan/resume actions for a stopped Scoped installation. Exact reviewed
 scope, original evidence, retained claims and native preimage are required;
 active, foreign, incomplete or unverified installations refuse. Normal
