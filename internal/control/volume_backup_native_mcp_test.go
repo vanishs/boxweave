@@ -459,7 +459,6 @@ func testPR268VolumeFileTransfer(t *testing.T, sess *mcp.ClientSession, source, 
 	t.Logf("PR268_VOLUME_FILE_TRANSFER_MCP_PASS bytes=%d sha256=%s", len(payload), digest)
 }
 
-
 func testPR268VolumeFileBoundary(t *testing.T, ctx context.Context, st *state.Store, sess *mcp.ClientSession, c incus.InstanceServer, pool, volume string, call func(string, map[string]any) map[string]any) {
 	t.Helper()
 	name := "bw-vol-" + volume
