@@ -58,7 +58,9 @@ class DiscoveryTests(unittest.TestCase):
     def test_artifact_handoff_navigation(self):
         for text in ("artifact host delivery", "MCP artifact handoff",
                      "artifact-export-local", "artifact_apply export_local",
-                     "Artifact 主机交付", "产物交付到主机"):
+                     "Artifact 主机交付", "产物交付到主机",
+                     "MCP artifact_read download", "Artifact下载到本地",
+                     "独立接收方下载产物", "sealed Artifact to local recipient"):
             with self.subTest(text=text):
                 result, code = query(text)
                 self.assertEqual(code, 0)
@@ -69,6 +71,21 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(query("artifact handoff for another repository")[0]["assets"], [])
         self.assertEqual(query("Box source transfer")[0]["assets"][0]["id"],
                          "skill.box-development")
+
+    def test_independent_volume_navigation(self):
+        for text in ("volume_list files", "volume_list mode=backups",
+                     "volume_apply file_export", "volume_apply backup_create",
+                     "volume_backup export", "BoxWeave independent volume backup",
+                     "detached volume file access", "独立卷文件读取", "独立卷备份导出"):
+            with self.subTest(text=text):
+                result, code = query(text)
+                self.assertEqual(code, 0)
+                self.assertEqual([a["id"] for a in result["assets"]],
+                                 ["skill.boxweave-usage", "knowledge.mcp-contracts",
+                                  "knowledge.user-guide"])
+        for text in ("independent volume backup for another repository",
+                     "artifact download for another repository"):
+            self.assertEqual(query(text)[0]["assets"], [])
 
     def test_compact_keeps_order_and_paths(self):
         full = query("CI failure")[0]
