@@ -122,7 +122,7 @@ See the [remotely managed tunnel guide](https://developers.cloudflare.com/cloudf
 
 ### Named tunnel — authenticated CLI (locally managed)
 
-For a dedicated locally managed tunnel, use the following commands as the operator account that will manage cloudflared. The browser login may be completed on another trusted machine if the controller is headless. The resulting certificate authorizes account-level tunnel administration; keep it private.
+For a dedicated locally managed tunnel, use the following commands as the operator account that will manage cloudflared. These examples use the cloudflared CLI; Cloudflare also documents its newer cf CLI as an alternative. The browser login may be completed on another trusted machine if the controller is headless. The resulting certificate authorizes account-level tunnel administration; keep it private.
 
 ```sh
 cloudflared tunnel login
@@ -146,6 +146,7 @@ Set the route, validate the configuration and start the connector. The example a
 ```sh
 cloudflared tunnel route dns boxweave bw.example.com
 cloudflared tunnel --config "$HOME/.cloudflared/boxweave.yml" ingress validate
+cloudflared tunnel --config "$HOME/.cloudflared/boxweave.yml" ingress rule https://bw.example.com
 cloudflared tunnel --config "$HOME/.cloudflared/boxweave.yml" run boxweave
 ```
 
@@ -268,7 +269,7 @@ Doctor's OAuth observation is configuration-only. Even when both prerequisites a
 
 ## End or change access
 
-Stop a temporary tunnel or remove the exact authorized route when no longer needed. Remove the client connection. On the controller host, revoke the exact token or OAuth grant when its access should end. Check the installed command's help first: Stable v1.1.0 supports exact token revocation and the legacy OAuth grant list, but not the newer paged credential inventory. The following commands work with that baseline:
+Stop a temporary tunnel or remove the exact authorized route when no longer needed. Remove the client connection. On the controller host, revoke the exact token or OAuth grant when its access should end. Check the installed command's help first: Stable v1.2.0 includes exact token revocation and paged credential inventory. The following basic revocation commands also work on v1.1.0:
 
 ```sh
 # Replace IDs with the exact records you intend to revoke.
@@ -283,7 +284,7 @@ Closing a tunnel or disabling OAuth is not a substitute for revoking an individu
 
 ### Local credential inventory and unused client registrations
 
-The newer paged inventory is not available in Stable v1.1.0. Use the following only on a build whose command help advertises these commands and flags:
+The paged inventory is available starting with v1.2.0; v1.1.0 has only the legacy grant list. Check the installed command help if using an older build:
 
 ```sh
 sudo runuser -u boxweave -- /usr/local/bin/boxweave token-list -project "$PROJECT"
