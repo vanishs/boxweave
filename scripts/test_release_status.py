@@ -73,6 +73,14 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(result["status"],status)
             self.assertEqual(result["intent_id"],"b"*64)
 
+    def test_pre_native_failure_reports_configuration_and_original_identity(self):
+        result=s.failure(ValueError("native publication requires required reviewers"),
+                         "pre-native-publication-preflight",{"BW_INTENT_ID":"a"*64})
+        self.assertEqual(result["status"],"AUTHORIZATION_REJECTED")
+        self.assertEqual(result["intent_id"],"a"*64)
+        self.assertIn("required-reviewer",result["reason"])
+        self.assertIn("resume the original intent",result["next_action"])
+
     def test_pending_summary_names_exact_continuation(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/"summary.md"

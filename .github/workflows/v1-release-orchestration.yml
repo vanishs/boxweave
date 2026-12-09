@@ -339,6 +339,7 @@ jobs:
         if: inputs.channel == 'stable' && vars.BOXWEAVE_RELEASE_PUBLICATION_ENABLED == 'true'
         env:
           ACTIONS_READ_TOKEN: ${{ github.token }}
+          BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
         run: |
           PYTHONPATH=scripts python3 - <<'PY'
           import os

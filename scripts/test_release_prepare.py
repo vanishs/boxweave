@@ -76,6 +76,29 @@ class PreparationTests(unittest.TestCase):
         self.assertEqual(result2["state"], "SOURCE_READY")
         self.assertEqual(api.calls, ["branch", "pr", "merge"])
 
+    def test_merge_pending_handoff_preserves_original(self):
+        store, api = RemoteStore(GitFixture()), Api()
+        with patch.object(p, "plan_from_bundle", return_value=plan()):
+            result = p.prepare(Path("."), A, 1, "fixture", "stable", store, api, Mock(), {},
+                               wait_seconds=0)
+        key = result["intent_id"]
+        api.checks = [good_check()]
+        row = intent.advance(store, api, store.get(key))
+        self.assertEqual(row["state"], "MERGE_PENDING")
+        api.pr["merge_state"] = "unstable"
+        waiting = p.prepare(Path("."), A, 2, "fixture", "stable", store, api, Mock(),
+                            resume_id=key, wait_seconds=0)
+        self.assertEqual(waiting["state"], "MERGE_PENDING")
+        self.assertEqual(waiting["wait_observation"]["merge_state"], "unstable")
+        self.assertEqual(api.calls, ["branch", "pr"])
+        self.assertNotIn("candidate_build", store.get(key))
+        api.pr["merge_state"] = "clean"
+        ready = p.prepare(Path("."), A, 3, "fixture", "stable", store, api, Mock(),
+                          resume_id=key, wait_seconds=0)
+        self.assertEqual(ready["state"], "SOURCE_READY")
+        self.assertEqual(ready["intent_id"], key)
+        self.assertEqual(api.calls, ["branch", "pr", "merge"])
+
     def test_delayed_success_within_budget(self):
         store, api = RemoteStore(GitFixture()), Api()
         clock = [0]

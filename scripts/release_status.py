@@ -52,6 +52,12 @@ REASONS={
     "another intent is pending; resume its original identity":("ORIGINAL_INTENT_PENDING","Another durable intent must be reconciled first."),
     "review packet changed; obtain current capture":("VALIDATION_FAILED","The version review comparison changed; capture current evidence."),
     "publication environment protection unavailable":("AUTHORIZATION_REJECTED","Environment reviewer protection could not be established."),
+    "publication environment identity missing":("AUTHORIZATION_REJECTED","The configured publication Environment identity is missing."),
+    "publication environment must restrict deployment to protected branches":("AUTHORIZATION_REJECTED","The publication Environment must restrict deployment to protected branches."),
+    "native publication requires required reviewers":("AUTHORIZATION_REJECTED","The Stable publication Environment must have a required-reviewer rule."),
+    "invalid publication reviewer configuration":("AUTHORIZATION_REJECTED","The publication reviewer configuration is invalid."),
+    "native publication requires explicit user reviewers":("AUTHORIZATION_REJECTED","The required-reviewer rule must identify explicit supported user reviewers."),
+    "duplicate publication reviewers":("AUTHORIZATION_REJECTED","The required-reviewer rule contains duplicate reviewers."),
 }
 ACTIONS={
     "AUTHORIZATION_REJECTED":"Review authorization for this exact original intent. Do not replace its approval or infer PASS from environment admission.",
@@ -132,6 +138,8 @@ def failure(exc,stage,env=None,*,identity=None):
         category,reason="VALIDATION_FAILED","A validation check rejected the request. No authorization or success is implied."
     result={"scope":"OPERATOR_GUIDANCE_NOT_VERIFICATION","stage":stage,"status":category,
             "reason":reason,"next_action":ACTIONS[category],**env_identity(env)}
+    if stage=="pre-native-publication-preflight":
+        result["next_action"]="Inspect the Stable publication Environment and read authorization. After the original run settles and the configuration is corrected, resume the original intent; do not create a competing release or rebuild its reserved candidate."
     if type(status) is int and 100<=status<=599:
         result["http_status"]=status
     if identity:
