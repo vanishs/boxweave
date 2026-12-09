@@ -263,6 +263,26 @@ def acquire_arch(api,claim,arch,output):
     return read_arch(api,claim,arch,output,prepared_metadata(api,claim,arch))
 
 
+def acquire_arch_pair(api, claim, output):
+    """Package both original architectures from one complete census.
+
+    Read both identities before any archive, keep the same independent
+    metadata/byte verification as acquire_arch, and reject identity reuse.
+    """
+    snapshot = prepared_snapshot(api, claim)
+    identities = {arch: prepared_identity(api, claim, snapshot, arch)
+                  for arch in ("amd64", "arm64")}
+    for key in ("artifact_id", "job_id"):
+        policy.require(len({o[key] for o in identities.values()}) == 2,
+                       "reused architecture producer identity")
+    proofs = {arch: read_arch(api, claim, arch, output/arch, identities[arch])
+              for arch in ("amd64", "arm64")}
+    now = datetime.now(timezone.utc)
+    policy.require(all(candidate.timestamp(o["expires_at"]) > now for o in proofs.values()),
+                   "original architecture artifact expired during acquisition")
+    return proofs
+
+
 def acquire_protected_rc1_arch(api, claim, arch, output):
     """Optional exact ordinary CI producer; never wait for a missing producer.
 

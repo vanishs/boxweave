@@ -94,6 +94,34 @@ class PreparedArtifactTests(unittest.TestCase):
         self.assertEqual(self.api.archive.call_args.args[0],203)
         print("P5_PREPARED_COUNTS baseline_get=12 optimized_get=6 full_zip=3 bound_zip=1")
 
+    def test_package_architecture_pair_shares_one_inventory(self):
+        root=self.x.d/"package-input"
+        root.mkdir()
+        old={arch:f.acquire_arch(self.api,self.claim,arch,root/arch)
+             for arch in ("amd64","arm64")}
+        self.assertEqual(self.api.get.call_count,8)
+        self.assertEqual(self.api.archive.call_count,2)
+        self.api.reset_mock()
+        output=self.x.d/"shared-input"
+        output.mkdir()
+        actual=f.acquire_arch_pair(self.api,self.claim,output)
+        self.assertEqual(actual,old)
+        self.assertEqual(self.api.get.call_count,5)
+        self.assertEqual(self.api.archive.call_count,2)
+        print("P2_PACKAGE_PAIR_COUNTS baseline_get=8 optimized_get=5 zip=2")
+
+    def test_package_pair_rejects_missing_or_duplicate_before_zip(self):
+        root=self.x.d/"invalid-package"
+        root.mkdir()
+        self.artifacts[1]["id"]=self.artifacts[0]["id"]
+        with self.assertRaises(ValueError):
+            f.acquire_arch_pair(self.api,self.claim,root)
+        self.api.archive.assert_not_called()
+        self.artifacts.pop(1)
+        with self.assertRaises(ValueError):
+            f.acquire_arch_pair(self.api,self.claim,root)
+        self.api.archive.assert_not_called()
+
     def test_multipage_shared_census_and_drift(self):
         # Simulate a large original run: two complete page scans for each
         # multi-page collection, not three repeated censuses per architecture.

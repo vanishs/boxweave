@@ -102,9 +102,9 @@ def main():
         else:
             policy.require(a.arch is None,"package has no architecture option")
             with tempfile.TemporaryDirectory(prefix="boxweave-arch-inputs-") as tmp:
-                for arch in ("amd64","arm64"):
+                origins=fetch.acquire_arch_pair(api,claim,Path(tmp))
+                for arch, original in origins.items():
                     d=Path(tmp)/arch
-                    original=fetch.acquire_arch(api,claim,arch,d)
                     name=f"boxweave-{claim['tag']}-linux-{arch}"
                     (a.directory/name).write_bytes((d/name).read_bytes())
                     policy.require(fetch.candidate.file_hash(a.directory/name,fetch.candidate.MAX_BINARY)

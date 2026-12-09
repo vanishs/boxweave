@@ -338,12 +338,25 @@ class CommittedRoutes(unittest.TestCase):
         self.assertNotIn("distribution-build / v1-linux-amd64-cgobuild",historical)
         self.assertEqual(r["expected_workflows"][ci.DAG],"EXPECTED")
         self.assertEqual(r["expected_workflows"][ci.FORWARD],"EXPECTED")
-        self.assertEqual(len(r["native_jobs"]),35)
+        self.assertEqual(len(r["native_jobs"]),36)
+        self.assertEqual(r["native_jobs"]["release-version-scope"],"OPTIONAL")
+        self.assertEqual(ci.observed_dependencies(ci.DAG,r,"native-build",{}),["release-version-scope"])
+        self.assertEqual(ci.observed_dependencies(ci.DAG,r,"s2-native-blackbox",{})[0],"release-version-scope")
         self.assertEqual(sum(v=="REQUIRED" for v in ci.expected_jobs(ci.DAG,r,"pull_request",True).values()),34)
         self.assertEqual(sum(v=="SKIP_BY_SCOPE" for v in ci.expected_jobs(ci.DAG,r,"pull_request",False).values()),34)
         # Uncommitted changes must not change the historical route.
         (self.root/ci.DAG).write_text("dirty\n")
         self.assertEqual(ci.routes(self.root,source,"pull_request",self.base),r)
+
+    def test_version_delta_scope_is_conditional_not_native_pass(self):
+        source=self.change("VERSION")
+        route=ci.routes(self.root,source,"pull_request",self.base)
+        self.assertTrue(route["conditional_native_scope"])
+        jobs=ci.expected_jobs(ci.DAG,route,"pull_request",True)
+        self.assertEqual(jobs["release-version-scope"],"OPTIONAL")
+        self.assertEqual(jobs["s2-native-blackbox"],"CONDITIONAL")
+        self.assertEqual(sum(v=="REQUIRED" for v in jobs.values()),0)
+        self.assertEqual(ci.expected_jobs(ci.QUALITY,route,"pull_request",True)["quality-gate"],"REQUIRED")
 
     def test_pr_push_rc_manual_and_historical_entrypoints(self):
         for ref,expected in (("v1",{ci.QUALITY:"EXPECTED"}),
