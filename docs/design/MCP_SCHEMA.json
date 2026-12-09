@@ -1870,7 +1870,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Create, export or delete an owned portable gzip root-only instance backup of a stopped Box. No snapshots or independent volume data. Poll operation_get; verified create receipts include backup_id and export receipts include independent sealed artifact_id; name is a display label. View=backups on box_get lists managed backups. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Create, export or delete an owned portable gzip root-only instance backup (zstd when explicitly configured in the Project) of a stopped Box. No snapshots or independent volume data. Poll operation_get; verified create receipts include backup_id and export receipts include independent sealed artifact_id; name is a display label. View=backups on box_get lists managed backups. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -6801,7 +6801,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Import a sealed portable instance_backup, unified gzip image, or verified native split image artifact as a new independent Box, by projecting only its root filesystem into a private image and using the ordinary scoped create workflow. Old instance configuration, native devices, snapshots, network grants and independent volume data are not imported. Guest root filesystem contents may include credentials and file metadata. New Box resource and network defaults; Internet defaults false. Intermediate owned image remains under the original operation_id. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Import a sealed portable instance_backup, unified gzip/zstd image, or verified native split image artifact as a new independent Box, by projecting only its root filesystem into a private image and using the ordinary scoped create workflow. Old instance configuration, native devices, snapshots, network grants and independent volume data are not imported. Guest root filesystem contents may include credentials and file metadata. New Box resource and network defaults; Internet defaults false. Intermediate owned image remains under the original operation_id. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -9882,6 +9882,28 @@
                 },
                 "type": "object"
               },
+              "project_tuning": {
+                "additionalProperties": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "configured": {
+                      "type": "string"
+                    },
+                    "effective": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "configured",
+                    "source"
+                  ],
+                  "type": "object"
+                },
+                "type": "object"
+              },
               "ready": {
                 "type": "boolean"
               },
@@ -10251,7 +10273,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Publish an exact stopped Box root filesystem or owned snapshot privately (source_box_id, optional snapshot_id), import a sealed portable image or root-only instance backup artifact (action=import, artifact_id), promote a pinned local catalog image (action=promote, catalog_alias, source_fingerprint), export an owned native unified gzip or split SquashFS image to a sealed artifact (action=export, image_id), delete an owned image (image_id), or set/clear a controller-local alias (action=alias, image_id, alias; empty alias clears). Poll operation_get; verified publish/import/promote receipts include image_id. Image contents may include guest credentials. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Publish an exact stopped Box root filesystem or owned snapshot privately (source_box_id, optional snapshot_id), import a sealed portable image or root-only instance backup artifact (action=import, artifact_id), promote a pinned local catalog image (action=promote, catalog_alias, source_fingerprint), export an owned native unified gzip/zstd or split SquashFS image to a sealed artifact (action=export, image_id), delete an owned image (image_id), or set/clear a controller-local alias (action=alias, image_id, alias; empty alias clears). Poll operation_get; verified publish/import/promote receipts include image_id. Image contents may include guest credentials. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -10285,7 +10307,7 @@
             "type": "string"
           },
           "compression_algorithm": {
-            "description": "Publish only: gzip, or omit for native default.",
+            "description": "Publish only: gzip or zstd, or omit for native default.",
             "type": "string"
           },
           "description": {

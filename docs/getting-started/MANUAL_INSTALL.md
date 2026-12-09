@@ -72,6 +72,35 @@ The matching GPU-capable installer prepares the dedicated restricted Project wit
 
 For an older GPU-block installation, use only the matching supported historical preparation/forward review path reported by the installer; exact recognized predecessor states may be migrated. Do not hand-edit the Project, force an unsupported lineage, reinstall over existing state, or widen native device permissions. Inspect the reviewed plan, exact candidate and digest, post-upgrade Doctor and authenticated `host_status.native.project_permissions` and GPU inventory. Configured GPU continuity is distinct from guest workload or reboot evidence. See [security](../design/SECURITY.md) and [GPU usage](USE_BOXWEAVE.md#use-a-shared-gpu-matching-gpu-capable-build).
 
+### Project interception default
+
+Reviewed restricted Project preparation fills an absent
+`restricted.containers.interception` with `allow`. Explicit operator values,
+including `block`, are preserved. Individual supported syscall interception
+options remain opt-in, with existing native preflight, stopped-update and
+BPF dependency checks. Project permission alone enables no instance option.
+For an existing installation use the supported reviewed historical preparation
+and forward-upgrade path; the immutable original native Project is retained
+for exact retirement.
+
+### Compression defaults in a zstd-capable build
+
+The reviewed restricted Project preparation sets absent
+`backups.compression_algorithm` and `images.compression_algorithm` to `zstd`.
+Existing explicit choices, including gzip, are preserved. A supported Ubuntu
+fresh native bootstrap includes the zstd executable; when preparing an
+existing or manually installed Incus host, verify that the native daemon can
+use zstd (install the distribution's `zstd` package under the administrator's
+normal authorization if needed). No shared daemon upgrade is implied.
+
+For a recognized earlier Project preparation, use the matching exact
+[reviewed historical preparation](../process/DOCTOR_RECOVER.md) before the
+normal forward upgrade when required. Do not overwrite the recorded original
+Project or hand-edit it to satisfy an upgrade witness. Existing archives are
+not recompressed. Older clients and older controllers must not be assumed
+to support newly emitted `incus_unified_zstd` artifacts; forward-only upgrade
+still applies. Exact private root projection continues to produce gzip.
+
 ## 2. Download verified installer
 
 Use the [current network contract](../design/NETWORK.md) and the [upgrade

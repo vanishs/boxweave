@@ -20,11 +20,12 @@ import (
 )
 
 const (
-	ImageFormatUnified = "incus_unified_gzip"
-	ImageFormatSplit   = "incus_split_squashfs_v1"
-	splitMagic         = "BWISPL1\n"
-	splitHeaderSize    = 40
-	splitMetaMax       = 16 << 20
+	ImageFormatUnified     = "incus_unified_gzip"
+	ImageFormatUnifiedZstd = "incus_unified_zstd"
+	ImageFormatSplit       = "incus_split_squashfs_v1"
+	splitMagic             = "BWISPL1\n"
+	splitHeaderSize        = 40
+	splitMetaMax           = 16 << 20
 )
 
 func canonicalImageArchitecture(raw string) (string, error) {

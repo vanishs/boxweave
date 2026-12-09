@@ -31,12 +31,17 @@ func archiveNameMatches(actual, box, name string) bool {
 	return actual == name || actual == box+"/"+name
 }
 func archiveCapability(c incus.InstanceServer, project, kind string) error {
+	_, err := archiveProjectConfig(c, project, kind)
+	return err
+}
+
+func archiveProjectConfig(c incus.InstanceServer, project, kind string) (api.ConfigMap, error) {
 	p, _, e := c.GetProject(project)
 	if e != nil {
-		return e
+		return nil, e
 	}
 	if p == nil || p.Name != project {
-		return ErrNotOwned
+		return nil, ErrNotOwned
 	}
 	key := "restricted.snapshots"
 	if kind == "backup" {
@@ -44,12 +49,22 @@ func archiveCapability(c incus.InstanceServer, project, kind string) error {
 	}
 	if p.Config["restricted"] == "true" && p.Config[key] != "allow" {
 		if kind == "backup" {
-			return ErrProjectBackupDenied
+			return nil, ErrProjectBackupDenied
 		}
-		return ErrProjectSnapshotDenied
+		return nil, ErrProjectSnapshotDenied
 	}
-	return nil
+	return p.Config, nil
 }
+
+// Only the exact reviewed Project zstd preference changes the historical
+// portable gzip backup choice. Never pass native arbitrary compressor strings.
+func managedBackupCompression(config map[string]string) string {
+	if config["backups.compression_algorithm"] == "zstd" {
+		return "zstd"
+	}
+	return "gzip"
+}
+
 func archiveRootOnly(inst *api.Instance) bool {
 	if inst == nil || inst.Type != "container" || inst.Status != "Stopped" || inst.Stateful || !nicPrivate(inst.ExpandedDevices) {
 		return false
@@ -193,7 +208,8 @@ func (r Reader) ApplyArchiveChild(ctx context.Context, box, uuid, action string,
 	if e != nil {
 		return "", e
 	}
-	if e = archiveCapability(c, r.Project, a.Kind); e != nil {
+	config, e := archiveProjectConfig(c, r.Project, a.Kind)
+	if e != nil {
 		return "", e
 	}
 	var op incus.Operation
@@ -211,7 +227,7 @@ func (r Reader) ApplyArchiveChild(ctx context.Context, box, uuid, action string,
 		if a.Kind == "snapshot" {
 			op, e = c.CreateInstanceSnapshot(box, api.InstanceSnapshotsPost{Name: a.name(), Stateful: false, ExpiresAt: expires})
 		} else {
-			in := api.InstanceBackupsPost{Name: a.name(), InstanceOnly: true, RootOnly: true, OptimizedStorage: false, CompressionAlgorithm: "gzip"}
+			in := api.InstanceBackupsPost{Name: a.name(), InstanceOnly: true, RootOnly: true, OptimizedStorage: false, CompressionAlgorithm: managedBackupCompression(config)}
 			if expires != nil {
 				in.ExpiresAt = *expires
 			}

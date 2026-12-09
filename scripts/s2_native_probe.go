@@ -22,6 +22,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/klauspost/compress/zstd"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -2222,7 +2223,7 @@ func verifyArchiveWorkflows() {
 	reserved, sameExecutable := stageStatus()
 	check(sameExecutable == executable && reserved["reserved_objects"] == prior["reserved_objects"].(float64)+1 && reserved["reserved_bytes"] == prior["reserved_bytes"].(float64)+float64(size), "premerge sealed archive reservation mismatch")
 
-	witness, err := os.CreateTemp("", "p4-archive-witness-*.tar.gz")
+	witness, err := os.CreateTemp("", "p4-archive-witness-*.tar")
 	check(err == nil, "P4 witness spool")
 	defer os.Remove(witness.Name())
 	defer witness.Close()
@@ -2255,9 +2256,27 @@ func verifyArchiveWorkflows() {
 	scanStart := time.Now()
 	_, err = witness.Seek(0, io.SeekStart)
 	check(err == nil, "P4 witness rewind")
-	gz, err := gzip.NewReader(witness)
-	check(err == nil, "P4 witness gzip")
-	tr := tar.NewReader(io.LimitReader(gz, 16<<30))
+	// Inspect exact sealed bytes independently of the product reader.
+	var magic [4]byte
+	_, err = io.ReadFull(witness, magic[:])
+	check(err == nil, "P4 witness compression header")
+	_, err = witness.Seek(0, io.SeekStart)
+	check(err == nil, "P4 witness compression rewind")
+	var archive io.Reader
+	var closeArchive func()
+	switch {
+	case magic == [4]byte{0x28, 0xb5, 0x2f, 0xfd}:
+		z, e := zstd.NewReader(witness, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxWindow(64<<20), zstd.WithDecoderMaxMemory(64<<20))
+		check(e == nil, "P4 witness zstd")
+		archive, closeArchive = z, z.Close
+	case magic[0] == 0x1f && magic[1] == 0x8b:
+		gz, e := gzip.NewReader(witness)
+		check(e == nil, "P4 witness gzip")
+		archive, closeArchive = gz, func() { _ = gz.Close() }
+	default:
+		check(false, "P4 witness unsupported compression")
+	}
+	tr := tar.NewReader(io.LimitReader(archive, 16<<30))
 	rootUID, markerUID := -1, -1
 	hasMetadata := false
 	pathBackslashes := 0
@@ -2285,7 +2304,7 @@ func verifyArchiveWorkflows() {
 			markerUID = header.Uid
 		}
 	}
-	gz.Close()
+	closeArchive()
 	fmt.Printf("PR204_P4_ARCHIVE_SHAPE metadata=%t root_uid=%d marker_uid=%d backslash_paths=%d\n", hasMetadata, rootUID, markerUID, pathBackslashes)
 	check(rootUID >= 0 && markerUID >= 0, "P4 witness root or marker missing")
 	fmt.Printf("PR216_P5_ARCHIVE_WITNESS_SCAN bytes=%d elapsed_ms=%d\n", size, time.Since(scanStart).Milliseconds())

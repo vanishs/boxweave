@@ -2,7 +2,6 @@ package native
 
 import (
 	"archive/tar"
-	"bufio"
 	"compress/gzip"
 	"context"
 	"encoding/json"
@@ -38,6 +37,7 @@ type backupIndexShape struct {
 }
 type backupScan struct {
 	architecture string
+	compression  string
 	ownership    *backupOwnership
 }
 
@@ -72,7 +72,7 @@ func (r backupContextReader) Read(b []byte) (int, error) {
 }
 
 // Never extract a backup into a controller filesystem. Inspect the complete
-// gzip/tar and project only the rootfs into an ordinary private Incus image.
+// supported compressed tar and project only the rootfs into an ordinary private Incus image.
 // None of the old instance config, profiles, device definitions or identity
 // is forwarded to the image importer.
 func scanBackupRoot(ctx context.Context, input io.ReadSeeker, output *tar.Writer, expected string) (backupScan, error) {
@@ -120,16 +120,12 @@ func scanPortableRootPass(ctx context.Context, input io.ReadSeeker, output *tar.
 	} else if kind != "instance_backup" {
 		return result, archiveFormatError("ARCHIVE_KIND")
 	}
-	if _, e := input.Seek(0, io.SeekStart); e != nil {
+	buffered, z, closeArchive, compression, e := openPortableArchive(ctx, input)
+	if e != nil {
 		return result, e
 	}
-	buffered := bufio.NewReader(backupContextReader{ctx, input})
-	z, e := gzip.NewReader(buffered)
-	if e != nil {
-		return result, archiveFormatError("ARCHIVE_GZIP")
-	}
-	defer z.Close()
-	z.Multistream(false)
+	defer closeArchive()
+	result.compression = compression
 	limited := &io.LimitedReader{R: z, N: backupExpandedLimit + 1}
 	tr := tar.NewReader(limited)
 	seen := map[string]byte{}
@@ -350,7 +346,7 @@ func scanPortableRootPass(ctx context.Context, input io.ReadSeeker, output *tar.
 			return result, archiveFormatError("ARCHIVE_LINK_GRAPH")
 		}
 	}
-	// Consume the gzip trailer and reject extra data beyond the tar terminator.
+	// Consume the compression trailer and reject extra data beyond the tar terminator.
 	var tail [32768]byte
 	for {
 		if e = ctx.Err(); e != nil {
@@ -392,7 +388,7 @@ func scanPortableRootPass(ctx context.Context, input io.ReadSeeker, output *tar.
 		}
 		result.ownership = mapping
 	}
-	if prior != nil && (result.architecture != prior.architecture || !equalBackupOwnership(result.ownership, prior.ownership)) {
+	if prior != nil && (result.architecture != prior.architecture || result.compression != prior.compression || !equalBackupOwnership(result.ownership, prior.ownership)) {
 		return result, archiveFormatError("ARCHIVE_IDMAP")
 	}
 	return result, nil

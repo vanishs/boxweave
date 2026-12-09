@@ -38,6 +38,8 @@ type Status struct {
 	APIExtensions         map[string]bool   `json:"required_extensions"`
 	OptionalAPIExtensions map[string]bool   `json:"optional_extensions,omitempty"`
 	ErrorClass            string            `json:"error_class,omitempty"`
+
+	ProjectTuning map[string]ProjectTuningValue `json:"project_tuning,omitempty"`
 }
 
 type Reader struct {
@@ -139,6 +141,7 @@ func (r Reader) readConfined(ctx context.Context) (Status, incus.InstanceServer)
 	s.projectConfig = project.Config
 	s.projectObject = project
 	s.ProjectPermissions = ProjectPermissions(project.Config)
+	s.ProjectTuning = ObserveProjectTuning(project.Config, nil)
 	if requireProjectProxy(project.Config) != nil {
 		s.Warnings = append(s.Warnings, "PROJECT_PROXY_DENIED: native Project proxy permission is not enabled; Forward creation requires separate host review.")
 	}

@@ -217,7 +217,7 @@ func validateEnvironmentAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission
 			ExpiresAt            *time.Time `json:"expires_at"`
 			CompressionAlgorithm string     `json:"compression_algorithm"`
 		}
-		if json.Unmarshal(a.SafeIntent, &o) != nil || o.Description != nil && len(*o.Description) > 512 || o.ExpiresAt != nil && (!o.ExpiresAt.After(time.Unix(0, 0)) || o.ExpiresAt.Nanosecond() != 0) || o.CompressionAlgorithm != "" && o.CompressionAlgorithm != "gzip" {
+		if json.Unmarshal(a.SafeIntent, &o) != nil || o.Description != nil && len(*o.Description) > 512 || o.ExpiresAt != nil && (!o.ExpiresAt.After(time.Unix(0, 0)) || o.ExpiresAt.Nanosecond() != 0) || o.CompressionAlgorithm != "" && o.CompressionAlgorithm != "gzip" && o.CompressionAlgorithm != "zstd" {
 			return ErrInvalid
 		}
 	}

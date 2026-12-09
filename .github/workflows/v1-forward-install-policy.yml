@@ -23,6 +23,8 @@ on:
       - scripts/pr191_ci_apt_sources.py
       - scripts/test_pr191_ci_apt_sources.py
       - scripts/forward_project_capabilities_native.py
+      - scripts/project_compression_native.py
+      - scripts/project_compression_upgrade_native.py
       - .github/workflows/v1-forward-install-policy.yml
   workflow_dispatch:
 permissions:
@@ -35,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [fresh, legacy-unset, legacy-exact]
+        mode: [fresh, compression-upgrade, interception-upgrade, legacy-unset, legacy-exact]
     env:
       RUNNER_ENVIRONMENT: github-hosted
       FORWARD_INSTALL_MODE: ${{ matrix.mode }}
@@ -61,10 +63,25 @@ jobs:
             grep -Fxq FORWARD_INSTALL_SCOPED_STALE_REVIEW_REFUSED_NO_EFFECT=PASS "$RUNNER_TEMP/forward-install.log"
             grep -Fxq FORWARD_INSTALL_FRESH_EXPLICIT_EMPTY_OVERRIDE_AND_REPEAT_STAGE_REFUSED_NO_EFFECT=PASS "$RUNNER_TEMP/forward-install.log"
             grep -Fxq FORWARD_INSTALL_REVIEWED_NATIVE_PROXY_GRANT=PASS "$RUNNER_TEMP/forward-install.log"
+            grep -Fxq PROJECT_TUNING_INSTALLED_OBSERVATION_AND_PRESERVATION=PASS "$RUNNER_TEMP/forward-install.log"
+            grep -Fxq PROJECT_INTERCEPTION_DEFAULT_ALLOW_NO_IMPLICIT_OPTIONS=PASS "$RUNNER_TEMP/forward-install.log"
+            grep -Fxq PROJECT_INTERCEPTION_INSTALLED_CREATE_UPDATE=PASS "$RUNNER_TEMP/forward-install.log"
+            grep -Fxq PROJECT_COMPRESSION_GZIP_ROUNDTRIP=PASS "$RUNNER_TEMP/forward-install.log"
+            grep -Fxq PROJECT_COMPRESSION_ZSTD_ROUNDTRIP=PASS "$RUNNER_TEMP/forward-install.log"
+            grep -Fxq PROJECT_COMPRESSION_INSTALLED_LIFECYCLE=PASS "$RUNNER_TEMP/forward-install.log"
+            grep -Fxq PROJECT_COMPRESSION_MATERIALIZED_DEFAULTS=PASS "$RUNNER_TEMP/forward-install.log"
             grep -Fxq FORWARD_INSTALL_EXTERNAL_POLICY_DENIAL=PASS "$RUNNER_TEMP/forward-install.log"
             grep -Fxq FORWARD_INSTALL_WILDCARD_HTTP_PACKET=PASS "$RUNNER_TEMP/forward-install.log"
             grep -Fxq FORWARD_INSTALL_PROJECT_PROXY_DENIAL=PASS "$RUNNER_TEMP/forward-install.log"
             grep -Fxq FORWARD_INSTALL_SCOPED_RETIREMENT_EXACT_NATIVE_PREIMAGE=PASS "$RUNNER_TEMP/forward-install.log"
+          elif test "$FORWARD_INSTALL_MODE" = compression-upgrade || test "$FORWARD_INSTALL_MODE" = interception-upgrade; then
+            grep -Fxq PROJECT_COMPRESSION_HISTORICAL_UPGRADE=PASS "$RUNNER_TEMP/forward-install.log"
+            grep -Fxq PROJECT_COMPRESSION_HISTORICAL_RETIREMENT=PASS "$RUNNER_TEMP/forward-install.log"
+            if test "$FORWARD_INSTALL_MODE" = interception-upgrade; then
+              grep -Fxq PROJECT_INTERCEPTION_HISTORICAL_DEFAULT=PASS "$RUNNER_TEMP/forward-install.log"
+            else
+              grep -Fxq PROJECT_INTERCEPTION_HISTORICAL_EXPLICIT_BLOCK=PASS "$RUNNER_TEMP/forward-install.log"
+            fi
           else
             grep -Fxq "FORWARD_INSTALL_INCOMPATIBLE_SCHEMA_PRESERVED=$FORWARD_INSTALL_MODE PASS" "$RUNNER_TEMP/forward-install.log"
           fi

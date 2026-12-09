@@ -38,8 +38,9 @@ func nativePrepareProfile(t NativePrepareTarget, original api.ProfilePut) api.Pr
 	return p
 }
 
-// scopedProjectCapabilities is the single current policy for prepared capabilities.
-func scopedProjectCapabilities() api.ConfigMap {
+// scopedProjectCapabilitiesV120 is the immutable preparation policy through v1.2.0.
+// Historical records must never be reconstructed from later policy defaults.
+func scopedProjectCapabilitiesV120() api.ConfigMap {
 	return api.ConfigMap{
 		"restricted.containers.nesting": "allow",
 		"restricted.devices.proxy":      "allow",
@@ -50,17 +51,69 @@ func scopedProjectCapabilities() api.ConfigMap {
 	}
 }
 
+// scopedProjectCapabilities is the current required capability policy.
+// Performance preferences are not required capabilities.
+func scopedProjectCapabilities() api.ConfigMap {
+	return scopedProjectCapabilitiesV120()
+}
+
 func scopedProjectScope(bridge string) api.ConfigMap {
 	return api.ConfigMap{"restricted": "true", "features.networks": "false", "restricted.networks.access": bridge}
 }
 
+// projectPreparationPolicy is code-owned, never a caller-supplied config map.
+// Required capabilities and reviewed absent-only defaults have different
+// semantics. A later release must freeze each adopted stage before changing it.
+type projectPreparationPolicy struct {
+	capabilities api.ConfigMap
+	defaults     api.ConfigMap
+}
+
+// compressionOnlyProjectPreparationPolicy freezes the tested P3 candidate
+// independently of later optional defaults.
+func compressionOnlyProjectPreparationPolicy() projectPreparationPolicy {
+	return projectPreparationPolicy{
+		capabilities: scopedProjectCapabilitiesV120(),
+		defaults: api.ConfigMap{
+			"backups.compression_algorithm": "zstd",
+			"images.compression_algorithm":  "zstd",
+		},
+	}
+}
+
+func currentProjectPreparationPolicy() projectPreparationPolicy {
+	// Materialize only absent preferences. Explicit operator choices and
+	// the original native preimage remain authoritative. Project permission
+	// does not enable any individual instance interception option.
+	policy := compressionOnlyProjectPreparationPolicy()
+	policy.capabilities = scopedProjectCapabilities()
+	policy.defaults["restricted.containers.interception"] = "allow"
+	return policy
+}
+
+func (policy projectPreparationPolicy) prepare(original api.ProjectPut) api.ProjectPut {
+	p := projectWithCapabilities(original, policy.capabilities)
+	for key, value := range policy.defaults {
+		if _, present := p.Config[key]; !present {
+			p.Config[key] = value
+		}
+	}
+	return p
+}
+
 func nativePrepareProject(original api.ProjectPut) api.ProjectPut {
+	return currentProjectPreparationPolicy().prepare(original)
+}
+
+// projectWithCapabilities copies the exact original; unrelated values and
+// optional operator preferences are neither normalized nor overwritten.
+func projectWithCapabilities(original api.ProjectPut, capabilities api.ConfigMap) api.ProjectPut {
 	p := original
 	p.Config = api.ConfigMap{}
 	for k, v := range original.Config {
 		p.Config[k] = v
 	}
-	for k, v := range scopedProjectCapabilities() {
+	for k, v := range capabilities {
 		p.Config[k] = v
 	}
 	return p

@@ -307,7 +307,7 @@ func ObserveMaintenanceInstallation(ctx context.Context, p Plan, db, selfSHA, co
 		}
 		if rec.BeforeProject.Config["restricted"] != "true" || rec.BeforeProject.Config["features.networks"] != "false" || rec.BeforeProject.Config["restricted.networks.access"] != rec.Plan.Target.Network ||
 			!safePrereqName.MatchString(rec.Plan.Target.Pool) || nativePrepareProfileEligible(rec.BeforeProfile.Devices, rec.Plan.Target) != nil ||
-			!reflect.DeepEqual(rec.AfterProject, nativePrepareProject(rec.BeforeProject)) || !reflect.DeepEqual(rec.AfterProfile, nativePrepareProfile(rec.Plan.Target, rec.BeforeProfile)) || rec.ACL.Name != rec.Plan.Target.ACL {
+			!forwardRecordedProjectValid(rec.BeforeProject, rec.AfterProject) || !reflect.DeepEqual(rec.AfterProfile, nativePrepareProfile(rec.Plan.Target, rec.BeforeProfile)) || rec.ACL.Name != rec.Plan.Target.ACL {
 			o.Preparation = me("UNVERIFIED", "LEGACY_PREIMAGE_SHAPE_UNVERIFIED")
 			return o
 		}
