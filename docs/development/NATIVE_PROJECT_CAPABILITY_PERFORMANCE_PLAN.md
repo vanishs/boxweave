@@ -136,6 +136,57 @@ P2 decision: **retain the current default (native inheritance/unset or explicit 
 
 Synchronization: the tested merge-result commit `7e26c7607c74ecd017bd08b02653fd7eb67a95ce` contains both the previous PR head and current v1 `717eadf04ee96b07d342848f7b00c469f306d7e4` (comparison against each showed zero behind). The one incoming v1 commit changed 13 files with no overlap with the PR's 16 changed files. Adopt that exact already-tested merged history on the topic branch, then record this documentation-only closeout. No force push, no merge of #267 into v1. The resulting new head still needs its normal CI verification; prior evidence belongs to the exact tested merge result.
 
+### P3.1 — native compression benchmark and round-trip evidence (2026-12-09)
+
+Exact starting PR head `6cbb73a3076ec918b40dff1b62041f93e2180985`: all three CI runs (48309358752, 48309358893, 48309359010) succeeded. No product code or default change in this benchmark.
+
+Dedicated inner native Project user-1003 (bw-p3-test, incus group only) inside L0 Box `3e9500f9-9c67-472f-a237-a9300a92371e`; Incus 7.7, Ubuntu 24.04.5, dir pool, 4 CPU / 8 GiB outer Box, source instance stopped. Native gzip 1.12 and zstd 1.5.5, no pigz installed. Incus [v7.7.0 compressFile](https://github.com/lxc/incus/blob/v7.7.0/cmd/incusd/images.go) prefers pigz if available, so these results are specific to this actual gzip path, not a universal guarantee. Source image transferred offline with exact fingerprint `c3fc9450f19775c3119fac9b78880d93b1651db187c77d56c0026f19d1e8a6bd`. Synthetic dataset: deterministic 32 MiB pseudorandom bytes (seed 267) and 32768 repetitive log records (~37 MiB), plus real Ubuntu root filesystem. Expected hashes `3b2814861e350041ec7cd2b0a0fabb56d46d505fdfee3699f8a4af72b5f4c814` and `b84948479458f525cda600dec3b50a240970d5b2336c961169b4f2a9c361fdb2`. No real user data. No changes to the outer host, existing P1 retired Project or P2 permission policy.
+
+Backup benchmark: stopped instance, native nonoptimized root-only instance-only export, explicit gzip or zstd, three repetitions in alternating order (gzip/zstd, zstd/gzip, gzip/zstd), native default compressor levels, no OS cache flushing. Time is monotonic wall time; CPU delta is aggregate outer Box cgroup usage including daemon and incidental guest activity, not isolated per-compressor CPU. CLI decode-to-null uses the corresponding installed executable; not a measurement of the BoxWeave Go parser.
+
+| Metric | gzip | zstd | Interpretation |
+| --- | ---: | ---: | --- |
+| Export median wall seconds | 36.749 | 18.520 | 49.6% lower |
+| Export median Box CPU seconds | 48.268 | 25.118 | 48.0% lower |
+| Export median bytes | 220228639 | 207756172 | 5.7% smaller |
+| Decode-to-null median wall seconds | 4.170 | 0.825 | 80.2% lower |
+| Decode-to-null median Box CPU seconds | 4.169 | 0.933 | 77.6% lower |
+| Native import wall seconds (one each) | 6.097 | 2.711 | 55.5% lower |
+| Native import Box CPU seconds (one each) | 8.984 | 5.154 | 42.6% lower |
+
+All export round wall seconds gzip 36.749 / 44.432 / 36.707; zstd 18.520 / 19.286 / 18.456. Both restored native instances had the two expected SHA-256 file values, checked by stopped-instance native file pull. The first restored gzip instance could not start because Incus retained a source NIC MAC that was already defined. This is an identity conflict, not compression corruption; no network check was disabled. Do not conflate raw native backup import with BoxWeave's portable root projection/new identity. Native backup restore data is verified, native backup boot is not.
+
+Unified Image benchmark: one pair on the same stopped source, explicit unified publish, exact export bytes SHA-256 equal native fingerprint, delete only the test publication, reimport exact file, init a new native instance, start, verify both file digests inside the booted clone, stop/delete test clone. Both passed.
+
+| Metric | gzip | zstd |
+| --- | ---: | ---: |
+| Publish seconds | 37.327 | 18.578 |
+| Publish Box CPU seconds | 48.639 | 25.363 |
+| Unified bytes | 220212089 | 207764751 |
+| Export seconds | 0.864 | 0.803 |
+| Reimport seconds | 0.908 | 0.921 |
+| Clone init seconds | 5.824 | 2.652 |
+
+Unified fingerprints: gzip `3b5546950f4bb4d5a5d1df645e83ee93e9e0e57e41753cd26fe362a223793a07`; zstd `9d99262037677e69cfa624cbf50d9b820a4ddaf9fd3a4462131dddc2063f21fb`. Actual magic 1f8b0800 vs 28b52ffd. Image timings are single samples, not repeated medians. No image transfer-speed claim (local import/export and same lab only).
+
+Original operation evidence:
+- `cb9187861f6b6c54bcec2812c4c3b139`, `af3168410300e82676fc96726cfc2dd5`: preflight and first synthetic source setup PASS.
+- `df94afd6ec21db0a899553d92c71eafa`: initial backup refused because P2 Project lacks backups permission; exit 1. `3e97745fdbc00726e7c2b828a46ee22c`: separate P3 Project provisioned with explicit backups/snapshots capability, direct local cross-Project copy needs source network listener and refused; exit 1. `e26b358a1d5cd54344748c16689e4944`: exact split image exported, no network listener change.
+- `b507d26695b7fc5ac5a61a27dfb3e048`: offline exact source import, initial gzip export/decode/native import exit 0 individually; guest script exit 1 on duplicate-MAC start refusal. `df9270388abb92ed28715bc9fa76cfbe`: stopped gzip restore hash verification PASS, exact test restore deleted.
+- `aa37bb44dfef64058456471ef48abd7b`: remaining five backup exports and decodes, zstd native import and stopped file hashes, final medians, actual exit 0; P3_NATIVE_BACKUP_BENCHMARK=PASS.
+- `71deafda93a92dd3e7192fa045324799`: gzip image publish/export/import/init all exit 0; script exit 1 from misplaced CLI --project after exec's argument separator (not failed clone start). `d0289e8b8b43a404f5aabf11984251bb`: existing gzip clone file check, zstd full image round-trip and clone hash checks PASS, actual exit 0; P3_NATIVE_IMAGE_BENCHMARK=PASS.
+
+Retain `/root/pr267-p3` in the isolated lab: first-round gzip/zstd backups, actual unified image files, expected hashes and JSONL measurements; the two image publications and stopped source remain for product regression. Restore and clone test instances were removed after checks. Initial P2-Project P3 source was removed only after equivalent source verification in the dedicated Project.
+
+### P3.2–P3.5 implementation gates
+
+Measured results justify implementing zstd support, but not immediately switching Project defaults. The current backup writer explicitly chooses gzip; archive import/portable projection is gzip-only and unified image export labels bytes incus_unified_gzip. Existing dependency github.com/klauspost/compress v1.20.5 already provides a streaming decoder, header decoding, concurrency, memory and window limits. It accepts more than one frame by default; a bounded decoder alone does not preserve the existing exact single-stream/trailer policy.
+
+- P3.2: shared bounded compression detection and reader for root backup/unified image; keep existing tar path/root validation and expanded/logical/entry limits. Require exact supported frame extent (reject trailing, concatenated, skippable, dictionary-dependent, truncated and unsupported content), cap window/memory and concurrency, honor cancellation. Use existing library for actual decompression/checksum; do not extract untrusted archives or trust filename. Test real retained Incus files and adversarial malformed/oversize fixtures. Keep gzip strict and backward compatible.
+- P3.3: truthful independent unified zstd image format, exact compressed fingerprint and state/provenance validation; preserve existing gzip/split formats. Audit publication options, durable intent, export/import and portable projection paths. Prefer shared implementation, no silent transcode or format mislabel. Explicit supported choices remain compatible; generated MCP schema/docs and client acceptance updated as required.
+- P3.4: actual installed product backup/image lifecycle (publish/clone/export/import/restore) for both formats and old gzip artifacts; compare product-level elapsed/CPU and bytes with native baseline. Check downgrade/older-client implications before emitting a new default format; no Volume scope expansion.
+- P3.5: choose defaults only after P3.2–P3.4 pass. Separate backup vs image decisions if required; preserve explicit administrator settings and exact historical upgrade/uninstall preimages. Do not make optional performance preferences required security capability drift. No default change in P3.1.
+
 ## Revised work plan
 
 - [x] P0 — Source audit, upstream v7.7.0 semantics, read-only installed baseline, design decisions and evidence gaps recorded. Actual effective config, 7.6 native behavior and performance are explicit follow-on gates, not assumed passes.
@@ -148,4 +199,4 @@ Synchronization: the tested merge-result commit `7e26c7607c74ecd017bd08b02653fd7
 
 ## Evidence boundary
 
-P0 was a research/design closeout. P1 and P2 now have the installed lifecycle and workload evidence recorded above. No measured performance gain or native zstd product support has yet been demonstrated; compression and cache default decisions remain gated by P3–P4.
+P0 was a research/design closeout. P1 and P2 now have the installed lifecycle and workload evidence recorded above. P3.1 demonstrates native gzip/zstd performance and round-trip evidence for the tested fixture. BoxWeave zstd product support and product-level performance remain unproved; compression and cache default decisions remain gated by P3–P4.
