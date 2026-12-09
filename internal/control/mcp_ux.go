@@ -203,7 +203,7 @@ func withResourceIDs(r state.Receipt) state.Receipt {
 		r.VolumeID = r.ID
 	case "snapshot_create", "volume_snapshot_create":
 		r.SnapshotID = r.ID
-	case "backup_create":
+	case "backup_create", "volume_backup_create":
 		r.BackupID = r.ID
 	case "backup_export", "artifact_begin", "artifact_from_file", "image_export":
 		r.ArtifactID = r.ID

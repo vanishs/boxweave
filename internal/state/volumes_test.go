@@ -165,6 +165,40 @@ func TestP3VolumeLedgerLifecycleAndRecovery(t *testing.T) {
 	if _, err = s.OwnedVolumeSnapshot(ctx, layer, r.ID, snapshot.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatal("deleted snapshot visible", err)
 	}
+	backup, err := admit(volumeBackupCreate, "p1-create-backup", volumeClaim(r.ID), VolumeIntent{VolumeID: r.ID})
+	must(err)
+	must(s.Claim(ctx, backup.ID))
+	must(s.NativeAck(ctx, backup.ID, rNative))
+	must(s.RecordVolumeBackupIdentity(ctx, backup.ID, rNative, created))
+	if _, err = s.OwnedVolumeBackup(ctx, layer, r.ID, backup.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatal("unsettled backup visible", err)
+	}
+	must(s.Unknown(ctx, backup.ID, "VERIFYING", "TEST_LOST_ACK"))
+	backupTarget, err := s.ReadRecoveryTarget(ctx, layer, backup.ID)
+	must(err)
+	backupRequest := RecoveryRequest{Layer: layer, ActorID: tok.ID, TokenID: tok.ID, OriginalID: backup.ID, Key: "p1-backup-recovery"}
+	backupProof := RecoveryProof{Kind: RecoverySettle, Reason: "VOLUME_TERMINAL_NO_REPLAY", Fingerprint: strings.Repeat("e", 64), NativeID: rNative, Volume: backupTarget.Volume, VolumeCreatedAt: created}
+	_, err = s.CommitScopedRecovery(ctx, backupRequest, backupTarget, backupProof)
+	must(err)
+	backups, cursor, err := s.ListOwnedVolumeBackups(ctx, layer, r.ID, "", 1)
+	must(err)
+	if len(backups) != 1 || backups[0].ID != backup.ID || backups[0].CreatedAt != created || cursor != "" {
+		t.Fatal(backups, cursor)
+	}
+	if _, err = s.OwnedVolumeBackup(ctx, "foreign", r.ID, backup.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatal("foreign backup visible", err)
+	}
+	if _, err = admit("volume_backup_delete", "p1-wrong-parent", volumeClaim(copy.ID), VolumeIntent{VolumeID: copy.ID, BackupID: backup.ID}); !errors.Is(err, ErrNotFound) {
+		t.Fatal("wrong parent backup delete admitted", err)
+	}
+	deleteBackup, err := admit("volume_backup_delete", "p1-delete-backup", volumeClaim(r.ID), VolumeIntent{VolumeID: r.ID, BackupID: backup.ID})
+	must(err)
+	must(s.Claim(ctx, deleteBackup.ID))
+	must(s.NativeAck(ctx, deleteBackup.ID, rNative))
+	must(s.Verified(ctx, deleteBackup.ID))
+	if _, err = s.OwnedVolumeBackup(ctx, layer, r.ID, backup.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatal("deleted backup visible", err)
+	}
 	list, next, err := s.ListOwnedVolumes(ctx, layer, "", 1)
 	must(err)
 	if len(list) != 1 || next == "" {

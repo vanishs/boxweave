@@ -245,3 +245,36 @@ func (s *BoxObservationSession) VerifiedForwards(name, uuid string, specs []Forw
 	}
 	return s.ForwardPresence(name, uuid, specs)
 }
+
+// VolumeBackupSamples uses the request-local scoped connection and brackets
+// child reads with exact parent/attachment observations.
+type VolumeBackupSample struct {
+	Observation VolumeBackupObservation
+	Err         error
+}
+
+func (s *BoxObservationSession) VolumeBackupSamples(v VolumeIdentity, expected *VolumeAttachment, backups []VolumeBackupIdentity) ([]VolumeBackupSample, error) {
+	if v.CreatedAt == "" {
+		return nil, ErrNotOwned
+	}
+	if !s.client.HasExtension("custom_volume_backup") {
+		return nil, ErrNativeUnsupported
+	}
+	if _, err := s.Volume(v, expected, false); err != nil {
+		return nil, err
+	}
+	out := make([]VolumeBackupSample, len(backups))
+	for i, backup := range backups {
+		if backup.CreatedAt == "" {
+			out[i].Err = ErrNotOwned
+			continue
+		}
+		out[i].Observation, out[i].Err = readExactVolumeBackup(s.client, v, backup)
+	}
+	if len(backups) > 0 {
+		if _, err := s.Volume(v, expected, false); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}

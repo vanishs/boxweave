@@ -40,7 +40,7 @@ func TestVolumeBackupTaskExactResources(t *testing.T) {
 		Description: "Creating custom volume backup",
 		Resources: map[string][]string{
 			"storage_volumes": {path + "?project=user-1001"},
-			"backups": {path + "/backups/" + backup.name() + "?project=user-1001"},
+			"backups":         {path + "/backups/" + backup.name() + "?project=user-1001"},
 		},
 	}
 	if !verifiedVolumeBackupTask(op, op.ID, "user-1001", volume, backup, "create") {
