@@ -207,6 +207,16 @@ Extend the existing disposable fresh-install hosted lane using its existing clie
 
 New PASS markers must be observed in the actual hosted job. No default change or P3.4/P3.5 completion claim yet.
 
+### P3.4 installed results and acceptance corrections
+
+Hosted fresh job [148438364952](https://github.com/vanishs/boxweave/actions/runs/48341902392/job/148438364952), head `b26086b0c74b42b4dd380082eef873f6b80e4b60`, recorded both actual `PROJECT_COMPRESSION_GZIP_ROUNDTRIP=PASS` and `PROJECT_COMPRESSION_ZSTD_ROUNDTRIP=PASS`. Backup create/export/import/start/file SHA-256/cleanup, image publication/exact magic and fingerprint/export/import/start/file SHA-256/cleanup, and clone with native Project preference/retained image export/cleanup all completed for both formats. Examples: gzip backup import `a1b1d62e3313f841506a061c3571078a`, zstd backup import `3ff87dfd948843c7b75b6a3abc9f601c`, gzip image export `bdb5a06a8b1acf74df10f723fed21303`, zstd image export `22a430fe1eea17a2f2b78fa98e6e2711`, gzip clone `220fdc557d732020d5ad2b18a8db09b4`, zstd clone `3294315c9d8754be18f13158d322ccca`. The job failed AFTER those markers: Incus CLI project unset supplied an invalid empty compressor. No final lifecycle or retirement marker, and metric rows had not yet been emitted. Do not claim full P3.4 closeout.
+
+Independent native fixture original `0aab278878748e876de01b5f0d92fa09` exit zero, actual `P3_NATIVE_EXACT_PROJECT_RESTORE=PASS`: full normal Project edit restores both previously absent compression keys and all other writable fields exactly. Use that same path in hosted acceptance, with exact expected live Project comparison before restoring the pre-test configuration. Emit measurement rows before each roundtrip marker.
+
+Full exact-source Go regression original `d909c822318ab3edbc7947952dd755bb`: native, control, install and MCP catalog passed; state failed only the empty algorithm subtest on "table schema_version already exists". Empty Go subtest name becomes #00, which can collide with SQLite URI fragment semantics in test paths. Use explicit inherit name, no product ledger change. Original `abd6042302a53e656365f702393301c2` passed focused tests three times; corrected source blob `0beb81f02e94965fb34a90068dcbc03a051e9df9`. Python compile and diff check PASS in original `7b3bbf686200d236a498a6d076864f94`; corrected harness blob `340d8cf9435cf4a456782c801c492d5d50b008ef`.
+
+P3.5 owner-approved decision: both Project compression defaults zstd when absent; preserve explicit preferences (including gzip), retain historical gzip read and exact export formats, never rewrite existing artifacts. Prepare an exact versioned migration/retirement witness and verify fresh install, reviewed historical preparation, upgrade, no-op and retirement before closure. Do not treat the two runtime PASS markers alone as completed P3.4 cleanup. No default materialization in this correction.
+
 ## Revised work plan
 
 - [x] P0 — Source audit, upstream v7.7.0 semantics, read-only installed baseline, design decisions and evidence gaps recorded. Actual effective config, 7.6 native behavior and performance are explicit follow-on gates, not assumed passes.

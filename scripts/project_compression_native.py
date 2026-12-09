@@ -7,14 +7,19 @@ import base64
 import hashlib
 import json
 import os
+import subprocess
 import time
 
 
 def check_project_compression(m, mutate, command, project, source, marker):
     backup_key = "backups.compression_algorithm"
     image_key = "images.compression_algorithm"
-    prior = {k: command("sudo", "incus", "project", "get", project, k)
-             for k in (backup_key, image_key)}
+    def project_config():
+        observed = json.loads(command("sudo", "incus", "query", "/1.0/projects/"+project))
+        return {key: observed[key] for key in ("config", "description")}
+
+    before = project_config()
+    prior = {key: before["config"].get(key, "") for key in (backup_key, image_key)}
     assert prior == {backup_key: "", image_key: "gzip"}, prior
     assert m.call("box_get", {"box_id": source}).structured["box"]["native_state"] == "Stopped"
     rows = []
@@ -126,14 +131,19 @@ def check_project_compression(m, mutate, command, project, source, marker):
         artifact(alg, "image", exported, clone_image, fp)
         delete_artifact(alg, "clone-artifact-delete", exported)
         delete_image(alg, "clone-image-delete", clone_image)
+        for row in rows:
+            if row["algorithm"] == alg:
+                print("PROJECT_COMPRESSION_METRIC=" + json.dumps(row, sort_keys=True), flush=True)
         print("PROJECT_COMPRESSION_" + alg.upper() + "_ROUNDTRIP=PASS", flush=True)
 
     # Restore exact pre-test preferences before the existing retirement check.
     # On an unresolved original, stop above; do not compensate blindly.
-    command("sudo", "incus", "project", "unset", project, backup_key)
-    command("sudo", "incus", "project", "set", project, image_key+"="+prior[image_key])
-    for key, value in prior.items():
-        assert command("sudo", "incus", "project", "get", project, key) == value
-    for row in rows:
-        print("PROJECT_COMPRESSION_METRIC=" + json.dumps(row, sort_keys=True), flush=True)
+    expected = json.loads(json.dumps(before))
+    expected["config"].update({backup_key: "zstd", image_key: "zstd"})
+    assert project_config() == expected, "unexpected native Project change"
+    # Incus unset writes an empty compressor value, which its validator
+    # rejects. The normal full Project edit omits the previously absent key.
+    subprocess.run(["sudo", "incus", "project", "edit", project],
+                   input=json.dumps(before), text=True, check=True, timeout=30)
+    assert project_config() == before, "exact native Project not restored"
     print("PROJECT_COMPRESSION_INSTALLED_LIFECYCLE=PASS", flush=True)

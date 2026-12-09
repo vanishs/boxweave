@@ -36,7 +36,11 @@ func TestImagePublicationCompressionAdmission(t *testing.T) {
 	}{
 		{"", true}, {"gzip", true}, {"zstd", true}, {"xz", false}, {"zstd -19", false},
 	} {
-		t.Run(tc.algorithm, func(t *testing.T) {
+		name := tc.algorithm
+		if name == "" {
+			name = "inherit"
+		}
+		t.Run(name, func(t *testing.T) {
 			s := newStore(t)
 			_, tok, err := s.IssueToken(ctx, time.Hour)
 			if err != nil {
