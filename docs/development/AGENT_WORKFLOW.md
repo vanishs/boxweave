@@ -24,6 +24,8 @@ Distinguish a repository convention, a current product contract, a native capabi
 
 Use [development autonomy](../../AGENTS.md#development-autonomy) and [nesting](../design/NESTING.md). A lab Box can be the full host for an independent controller at any supported depth. Choose the environment based on actual test needs, not its layer number; use a fresh host only when the assertion requires it.
 
+For ordinary installed-client testing, use the [Python acceptance and task-bounded credential guidance](../verification/MCP_PYTHON_ACCEPTANCE.md#task-bounded-credential-lifetime) when relevant. Bind the independent client to its authorized controller, keep its credential valid for the complete authorized test (including asynchronous terminal and readback evidence), and finalize only the task-owned credential. Report client configuration failures, actual platform refusals and controller/native failures separately. These principles also apply to supported external clients; platform-specific capabilities and refusal reasons require their own evidence. No mandatory local credential issuance, shared credentials, or alternate path for a refused effect.
+
 ## Version, publication and handoff
 
 Use [quality gates](../process/QUALITY_GATES.md), [versioning](../process/VERSIONING.md) and [release operations](../process/RELEASE_OPERATIONS.md) for the corresponding work. Report actual changes, evidence, limitations and unresolved effects. A release is a separately authorized effect, not the default end of a development task.
