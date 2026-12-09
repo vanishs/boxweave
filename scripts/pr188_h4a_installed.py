@@ -3,6 +3,7 @@
 import json
 import os
 import sqlite3
+from contextlib import closing
 import sys
 
 from mcp_testkit import LoopbackMCP
@@ -22,7 +23,7 @@ def rejected(c, name, args, code):
     return f
 
 def count(work):
-    with sqlite3.connect(DB, uri=True) as db:
+    with closing(sqlite3.connect(DB, uri=True)) as db:
         return db.execute("SELECT count(*) FROM operations WHERE work_ref=?", (work,)).fetchone()[0]
 
 def preflight(project, receipt, scoped):

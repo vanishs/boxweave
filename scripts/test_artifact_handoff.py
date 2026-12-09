@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Local publication and protocol-contract regressions for Artifact handoff."""
 import base64
+from contextlib import redirect_stderr
 import hashlib
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -10,9 +12,11 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
-from artifact_handoff import HandoffError, handoff
-from mcp_testkit import LoopbackMCP, MCPToolError
+from artifact_handoff import HandoffError, handoff, main
+from mcp_testkit import (LoopbackMCP, MCPHTTPError, MCPProtocolError,
+                         MCPToolError, MCPTransportError)
 
 ID = "a" * 32
 PROJECT = "user-1001"
@@ -91,6 +95,28 @@ class HandoffTests(unittest.TestCase):
         self.assertEqual(list(self.directory.iterdir()), [destination])
         with self.assertRaises(HandoffError):
             self.run_copy(client)
+        self.assertEqual(destination.read_bytes(), self.data)
+
+    def test_postpublication_cleanup_failure_preserves_uncertainty(self):
+        client = Client(self.data)
+        original_unlink = os.unlink
+
+        def fail_cleanup(path, *args, **kwargs):
+            if isinstance(path, str) and path.endswith(".partial") and kwargs.get("dir_fd") is not None:
+                raise OSError("synthetic local cleanup failure")
+            return original_unlink(path, *args, **kwargs)
+
+        with patch("artifact_handoff.os.unlink", side_effect=fail_cleanup):
+            with self.assertRaises(HandoffError) as error:
+                self.run_copy(client)
+        self.assertEqual(error.exception.code, "HANDOFF_PUBLICATION_UNCONFIRMED")
+        destination = self.directory / (ID + ".bin")
+        self.assertEqual(destination.read_bytes(), self.data)
+        self.assertEqual(destination.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(len(list(self.directory.glob("*.partial"))), 1)
+        with self.assertRaises(HandoffError) as error:
+            self.run_copy(client)
+        self.assertEqual(error.exception.code, "HANDOFF_DESTINATION_EXISTS")
         self.assertEqual(destination.read_bytes(), self.data)
 
     def test_empty_file(self):
@@ -175,6 +201,43 @@ class HandoffTests(unittest.TestCase):
         self.assertEqual(len(list(self.directory.iterdir())), 1)
 
 
+class HandoffCLIDiagnosticsTests(unittest.TestCase):
+    def test_missing_config_stops_before_client_construction(self):
+        with tempfile.TemporaryDirectory() as folder:
+            argv = ["--project", PROJECT, "--artifact-id", ID, "--size", "0",
+                    "--sha256", "0" * 64, "--output-dir", folder]
+            stderr = StringIO()
+            with patch.dict(os.environ, {"BOXWEAVE_MCP_TOKEN": ""}), \
+                    patch("artifact_handoff.LoopbackMCP") as client, redirect_stderr(stderr):
+                self.assertEqual(main(argv), 1)
+                client.assert_not_called()
+            self.assertIn("HANDOFF_CLIENT_CREDENTIAL_MISSING", stderr.getvalue())
+            self.assertEqual(list(Path(folder).iterdir()), [])
+
+    def test_classifies_client_failures_without_raw_details(self):
+        for error, code in (
+                (MCPHTTPError(401), "HANDOFF_HTTP_UNAUTHORIZED"),
+                (MCPHTTPError(403), "HANDOFF_HTTP_FORBIDDEN"),
+                (MCPTransportError("private-test-canary"), "HANDOFF_TRANSPORT_UNVERIFIED"),
+                (MCPProtocolError("private-test-canary"), "HANDOFF_PROTOCOL_UNVERIFIED"),
+                (MCPToolError("private-test-canary"), "HANDOFF_MCP_TOOL_REFUSED"),
+                (OSError("private-test-canary"), "HANDOFF_LOCAL_IO_UNVERIFIED"),
+                (FileExistsError("private-test-canary"), "HANDOFF_DESTINATION_EXISTS"),
+        ):
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as folder:
+                argv = ["--project", PROJECT, "--artifact-id", ID, "--size", "0",
+                        "--sha256", "0" * 64, "--output-dir", folder]
+                stderr = StringIO()
+                with patch.dict(os.environ, {"BOXWEAVE_MCP_TOKEN": "synthetic-test-token"}), \
+                        patch("artifact_handoff.LoopbackMCP") as client, redirect_stderr(stderr):
+                    client.return_value.__enter__.side_effect = error
+                    self.assertEqual(main(argv), 1)
+                self.assertIn(code, stderr.getvalue())
+                self.assertNotIn("private-test-canary", stderr.getvalue())
+                self.assertNotIn("synthetic-test-token", stderr.getvalue())
+                self.assertEqual(list(Path(folder).iterdir()), [])
+
+
 class WireHandoffTests(unittest.TestCase):
     def test_authenticated_loopback_read_only_roundtrip(self):
         payload = b"synthetic-artifact" * 8193
@@ -225,6 +288,11 @@ class WireHandoffTests(unittest.TestCase):
             thread.start()
             try:
                 endpoint = f"http://127.0.0.1:{server.server_port}/mcp"
+                with self.assertRaises(MCPHTTPError) as refused:
+                    with LoopbackMCP(endpoint, token="synthetic-wrong-token"):
+                        self.fail("unauthorized fixture connected")
+                self.assertEqual(refused.exception.status, 401)
+                self.assertNotIn("synthetic-wrong-token", str(refused.exception))
                 with tempfile.TemporaryDirectory() as folder:
                     with LoopbackMCP(endpoint, token="synthetic-test-token") as client:
                         receipt = handoff(client, project=PROJECT, artifact_id=ID,

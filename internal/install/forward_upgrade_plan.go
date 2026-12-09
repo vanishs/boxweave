@@ -44,6 +44,9 @@ type ForwardUpgradeReview struct {
 	RetainedCreateSHA  string                           `json:"retained_create_sha256,omitempty"`
 	RetainedUpdateID   string                           `json:"retained_update_id,omitempty"`
 	RetainedUpdateSHA  string                           `json:"retained_update_sha256,omitempty"`
+
+	// Advisory only; omitted for an idle inventory and not part of the approval digest.
+	NativeOperations *ForwardNativeOperationSummary `json:"native_operations,omitempty"`
 }
 
 func forwardUpgradeTransition(from, to ForwardUpgradeIdentity) (string, error) {
@@ -298,8 +301,10 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 	// an interactive Incus terminal). Observe them before creating a fence;
 	// the executor must still independently verify quiescence after fencing.
 	if r.Transition == "FORWARD" {
-		if err := forwardReviewNativeOperations(ctx, p); err != nil {
-			r.Blockers = append(r.Blockers, err.Error())
+		var nativeErr error
+		r.NativeOperations, nativeErr = forwardReviewNativeOperations(ctx, p)
+		if nativeErr != nil {
+			r.Blockers = append(r.Blockers, nativeErr.Error())
 		}
 	}
 	if r.Transition == "FORWARD" {

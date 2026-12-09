@@ -1156,6 +1156,58 @@ class FakeHost(unittest.TestCase):
                     u.scoped_write_json(u.PURGE_FENCE, receipt)
             self.assertEqual(u.read_json(u.PURGE_FENCE, u.PURGE_RECEIPT_CAP), receipt)
 
+    def test_pr255_lifecycle_snapshot_freshness_not_approval(self):
+        project = "user-1001"
+        snapshot = {"ready": True, "project": project, "review_sha256": "a" * 64,
+                    "receipt_sha256": "b" * 64, "remaining": 3}
+        with mock.patch.object(u, "machine_sha", return_value="c" * 64):
+            first = u.lifecycle_review_view(project, "resume", snapshot)
+            self.assertEqual(first, u.lifecycle_review_view(project, "resume", dict(snapshot)))
+            self.assertEqual(snapshot["review_sha256"], first["review_sha256"])
+            self.assertNotIn("snapshot_sha256", snapshot)
+            for action, view in (("offline-resume", snapshot), ("purge", snapshot),
+                                 ("resume", {**snapshot, "remaining": 2}),
+                                 ("resume", {**snapshot, "receipt_sha256": "d" * 64})):
+                self.assertNotEqual(first["snapshot_sha256"],
+                                    u.lifecycle_review_view(project, action, view)["snapshot_sha256"])
+            self.assertNotEqual(first["snapshot_sha256"],
+                                u.lifecycle_review_view("user-1002", "resume", snapshot)["snapshot_sha256"])
+            args = types.SimpleNamespace(summary=True, details=False, expect_snapshot_sha256=first["snapshot_sha256"])
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                u.emit_lifecycle_review(args, project, "resume", snapshot)
+            self.assertEqual(json.loads(out.getvalue())["snapshot_sha256"], first["snapshot_sha256"])
+            with contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(u.UninstallError, "LIFECYCLE_REVIEW_CHANGED"):
+                u.emit_lifecycle_review(args, project, "resume", {**snapshot, "remaining": 2})
+            with mock.patch("builtins.open", side_effect=OSError("no tty")), \
+                    self.assertRaisesRegex(u.UninstallError, "OPERATOR_TERMINAL_REQUIRED"):
+                u.lifecycle_terminal_approval("REMOVE SCOPED " + project, "to approve")
+        with mock.patch.object(u, "machine_sha", return_value="e" * 64):
+            self.assertNotEqual(first["snapshot_sha256"], u.lifecycle_review_view(project, "resume", snapshot)["snapshot_sha256"])
+        self.assertFalse(u.SCOPED_FENCE.exists())
+        self.assertFalse(u.PURGE_FENCE.exists())
+
+    def test_pr255_purge_snapshot_binds_exact_remaining_paths(self):
+        project = "user-1001"
+        paths = [str(u.RETIRED / name) for name in ("a", "b")]
+        receipt = {"review_sha256": "a" * 64, "plan": {"files": {path: {"size": 1} for path in paths}, "directories": {}}}
+        with mock.patch.object(u.os.path, "lexists", side_effect=lambda path: str(path) == paths[0]):
+            first, evidence = u.purge_review_view(project, receipt)
+        with mock.patch.object(u.os.path, "lexists", side_effect=lambda path: str(path) == paths[1]):
+            second, changed = u.purge_review_view(project, receipt)
+        self.assertEqual(first, second)
+        self.assertNotEqual(u.lifecycle_review_view(project, "purge", first, evidence)["snapshot_sha256"],
+                            u.lifecycle_review_view(project, "purge", second, changed)["snapshot_sha256"])
+
+    def test_pr255_snapshot_flag_rejects_other_actions(self):
+        for argv in (["--apply", "--scoped"], ["--maintenance-plan", "--retention", "retain"],
+                     ["--cancel-drain", "--scoped"], ["--purge-plan", "--project", "user-1001", "--expect-snapshot-sha256", "bad"]):
+            if "--expect-snapshot-sha256" not in argv:
+                argv += ["--project", "user-1001", "--expect-snapshot-sha256", "a" * 64]
+            with self.subTest(argv=argv), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                u.main(argv)
+        self.assertFalse(u.SCOPED_FENCE.exists())
+        self.assertFalse(u.PURGE_FENCE.exists())
+
     def test_review_summary_preserves_blockers_and_full_redirected_details(self):
         review = {"ready": False, "project": "user-1001", "review_sha256": "a" * 64,
                   "blockers": ["original unavailable"], "files": ["file-%d" % i for i in range(6000)],

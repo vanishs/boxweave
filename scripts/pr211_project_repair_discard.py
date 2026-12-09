@@ -257,6 +257,35 @@ def scenario(c, project, suffix, absent, remote_apply=False, offline=False, loca
     d = json.loads(doctor.stdout)["diagnostic"]
     assert d["project_policy"]["state"] == "DRIFT", d["project_policy"]
     assert any(x["code"] == "CURRENT_PROJECT_POLICY_DRIFT" for x in d["issues"])
+    # PR255: the existing real Root refusal must carry the original bounded
+    # reason, not just the broad compatibility error class. Cross-check the
+    # exact ledger event, single and batch MCP reads, and local Doctor before
+    # any repair. This adds only read assertions to the disposable fixture.
+    assert original["error_class"] == "POSTCONDITION_UNVERIFIED", original
+    expected = "VERIFY_CREATE_ROOT_CALL_UNVERIFIED"
+    assert rows("SELECT safe_detail FROM operation_events WHERE operation_id=? AND state='UNKNOWN'",
+                (oid,)) == [(expected,)]
+    view = c.call("operation_get", {"operation_id": oid}).structured
+    assert view["operation"]["operation_id"] == oid
+    assert view["operation"]["tracking_id"] == rec["tracking_id"]
+    assert view["operation"]["native_operation_id"] == original["native_operation_id"]
+    assert view["diagnostic"]["cause_domain"] == "ROOT_OUTCOME_UNVERIFIED", view["diagnostic"]
+    assert view["diagnostic"]["evidence_source"] == "SQLITE_DURABLE"
+    assert view["recovery_navigation"]["claim_protection"] == "RETAINED", view["recovery_navigation"]
+    batch = c.call("operation_get", {"operation_ids": [oid],
+                                   "sections": ["diagnostic"]}).structured["items"]
+    assert len(batch) == 1 and batch[0]["operation_id"] == oid and batch[0]["status"] == "FOUND"
+    assert batch[0]["result"]["diagnostic"]["cause_domain"] == "ROOT_OUTCOME_UNVERIFIED"
+    evidence = c.activity("evidence", operation_id=oid)["evidence"]
+    assert evidence["original"]["operation_id"] == oid
+    assert [event["safe_detail"] for event in evidence["events"]
+            if event["state"] == "UNKNOWN"] == [expected]
+    active = [entry for entry in d["ledger"]["active_operations"] if entry["original_id"] == oid]
+    assert len(active) == 1 and active[0]["cause_domain"] == "ROOT_OUTCOME_UNVERIFIED", active
+    assert c.operation_get(oid) == original
+    assert rows("SELECT layer,resource_key FROM operation_resource_claims WHERE operation_id=? ORDER BY resource_key",
+                (oid,)) == claims
+    print("PR255_INSTALLED_ROOT_DIAGNOSTIC_CROSS_SURFACE=PASS", suffix, oid, flush=True)
     if offline:
         c.close()
         command("systemctl", "stop", "boxweave.service")
@@ -546,10 +575,21 @@ def activate_fault_fixture(c, project, candidate, sha, retain_create=False):
             assert any("UPGRADE_UNSETTLED_ORIGINALS" in v for v in json.loads(blocked.stdout)["blockers"])
             # Even the new coordinator must refuse a present native instance.
             coordinator = str(target)
-            blocked = command(coordinator, "upgrade-plan", *args, "-project", project, ok=False)
-            assert not json.loads(blocked.stdout)["ready"]
-            assert not Path("/var/lib/boxweave-forward-upgrade-v1.json").exists()
-            assert upgrade_original_evidence(oid) == saved
+            before_native = native(project, name)
+            for _ in range(2):
+                blocked = command(coordinator, "upgrade-plan", *args, "-project", project, ok=False)
+                refusal = json.loads(blocked.stdout)
+                assert not refusal["ready"] and refusal["pending_originals"] == 1, refusal
+                assert "UPGRADE_RETAINED_CREATE_NATIVE_PRESENT" in refusal["blockers"], refusal
+                assert not refusal.get("retained_create_id") and not refusal.get("retained_create_sha256")
+                assert not Path("/var/lib/boxweave-forward-upgrade-v1.json").exists()
+                assert upgrade_original_evidence(oid) == saved
+                observed = native(project, name)
+                for key in ("status", "config", "devices"):
+                    assert observed[key] == before_native[key], key
+            assert before_native["config"]["user.boxweave.create_operation"] == oid
+            assert before_native["status"] == "Stopped"
+            print("PR255_FORWARD_PRESENT_CREATE_REFUSAL=PASS", oid, flush=True)
             # Test-only native removal of the exact disposable quarantine.
             # The real product never deletes as part of forward activation.
             command("incus", "delete", name, "--project", project)

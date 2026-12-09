@@ -14,6 +14,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import time
 from typing import Any, Callable, Iterator, Mapping
 from urllib.parse import urlsplit
@@ -37,6 +38,14 @@ class MCPError(RuntimeError):
 
 class MCPTransportError(MCPError):
     pass
+
+
+class MCPHTTPError(MCPTransportError):
+    """Observed HTTP refusal; the private response body is never retained."""
+
+    def __init__(self, status: int):
+        self.status = status
+        super().__init__(f"MCP HTTP {status} (body redacted)")
 
 
 class MCPProtocolError(MCPError):
@@ -65,6 +74,12 @@ def _admission_diagnostic(result: Mapping[str, Any]) -> dict[str, Any]:
     except ValueError:
         return {}
     action = body.get("next_action")
+    if (body.get("code") in ("RESOURCE_NOT_FOUND_OR_NOT_OWNED", "BOX_NOT_FOUND_OR_NOT_OWNED")
+            and body.get("category") == "AUTHORIZATION_OR_ABSENCE"
+            and body.get("admission") == "UNVERIFIED"
+            and isinstance(action, dict) and action.get("kind") == "CHECK_AUTHORIZED_SCOPE"):
+        return {"code": body["code"], "category": "AUTHORIZATION_OR_ABSENCE",
+                "admission": "UNVERIFIED", "next_action": {"kind": "CHECK_AUTHORIZED_SCOPE"}}
     if (body.get("code"), body.get("category"), body.get("admission")) in (
         ("IDEMPOTENCY_CONFLICT", "CALLER_INPUT", "NOT_ADMITTED"),
         ("FILE_TEXT_INVALID", "CALLER_INPUT", "NOT_ADMITTED"),
@@ -112,8 +127,8 @@ def _loopback_endpoint(endpoint: str) -> tuple[str, int, str, str]:
     host = parsed.hostname or ""
     try:
         port = parsed.port
-    except ValueError as exc:
-        raise ValueError("invalid explicit MCP loopback port") from exc
+    except ValueError:
+        raise ValueError("invalid explicit MCP loopback port") from None
     if port is None or not (1 <= port <= 65535):
         raise ValueError("explicit loopback port required")
     if host == "localhost":
@@ -123,8 +138,8 @@ def _loopback_endpoint(endpoint: str) -> tuple[str, int, str, str]:
     else:
         try:
             ip = ipaddress.ip_address(host)
-        except ValueError as exc:
-            raise ValueError("MCP target must be a numeric loopback IP or localhost") from exc
+        except ValueError:
+            raise ValueError("MCP target must be a numeric loopback IP or localhost") from None
         if host not in ("127.0.0.1", "::1") or not ip.is_loopback:
             raise ValueError("remote and noncanonical loopback MCP targets are forbidden")
         dial_host = host
@@ -144,26 +159,61 @@ def token_from_env(name: str = "BOXWEAVE_MCP_TOKEN") -> str:
     return _safe_token(os.environ.get(name, ""))
 
 
+PRIVATE_CREDENTIAL_FILE_MAX_BYTES = 64 * 1024
+
+
+def _private_credential_text(path: str | Path) -> str:
+    """Read one bounded private regular file from a trusted local directory."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+        try:
+            before = os.fstat(fd)
+            uid = os.geteuid()
+            # Preserve existing explicitly authorized local root-operated CI
+            # readers of runner-owned private receipts; nonroot must own the file.
+            if (not stat.S_ISREG(before.st_mode) or (uid != 0 and before.st_uid != uid)
+                    or before.st_mode & 0o077
+                    or not 0 < before.st_size <= PRIVATE_CREDENTIAL_FILE_MAX_BYTES):
+                raise ValueError("invalid private credential file")
+            with os.fdopen(fd, "rb", closefd=False) as stream:
+                data = stream.read(PRIVATE_CREDENTIAL_FILE_MAX_BYTES + 1)
+            after = os.fstat(fd)
+
+            def fingerprint(st):
+                return (st.st_dev, st.st_ino, st.st_mode, st.st_uid, st.st_size,
+                        st.st_mtime_ns, st.st_ctime_ns)
+
+            if len(data) != before.st_size or fingerprint(before) != fingerprint(after):
+                raise ValueError("invalid private credential file")
+            return data.decode("utf-8")
+        finally:
+            os.close(fd)
+    except (OSError, UnicodeError, ValueError):
+        raise ValueError("invalid private credential file") from None
+
+
 def token_from_file(path: str | Path) -> str:
-    file = Path(path)
-    st = file.stat()
-    if not file.is_file() or (st.st_mode & 0o077):
-        raise ValueError("token file must be a regular owner-only file (chmod 600)")
-    return _safe_token(file.read_text(encoding="utf-8").strip())
+    return _safe_token(_private_credential_text(path).strip())
 
 
-def token_receipt_id(path: str | Path) -> str:
-    """Read only the exact ID from a private token-create receipt."""
-    file = Path(path)
-    if not file.is_file() or file.stat().st_mode & 0o077:
-        raise ValueError("token receipt must be a regular owner-only file (chmod 600)")
-    lines = file.read_text(encoding="utf-8").splitlines()
+def _token_receipt_fields(path: str | Path) -> tuple[str, str]:
+    lines = _private_credential_text(path).splitlines()
     if len(lines) != 2 or not lines[1].startswith("token="):
         raise ValueError("invalid token-create receipt")
     match = re.fullmatch(r"id=([0-9a-f]{32}) expires=\S+", lines[0])
     if not match:
         raise ValueError("invalid token-create receipt")
-    return match[1]
+    return match[1], lines[1][6:]
+
+
+def token_receipt_id(path: str | Path) -> str:
+    """Return only the exact ID from a private token-create receipt."""
+    return _token_receipt_fields(path)[0]
+
+
+def token_from_receipt(path: str | Path) -> str:
+    """Read a credential for the existing authorized local acceptance client."""
+    return _safe_token(_token_receipt_fields(path)[1])
 
 
 def _limit_json(data: bytes, *, max_bytes: int) -> Any:
@@ -171,8 +221,8 @@ def _limit_json(data: bytes, *, max_bytes: int) -> Any:
         raise MCPProtocolError("missing or oversized JSON-RPC response")
     try:
         return json.loads(data)
-    except (ValueError, UnicodeDecodeError) as exc:
-        raise MCPProtocolError("invalid JSON-RPC response") from exc
+    except (ValueError, UnicodeDecodeError):
+        raise MCPProtocolError("invalid JSON-RPC response") from None
 
 
 @dataclass(frozen=True)
@@ -260,10 +310,11 @@ class LoopbackMCP:
             if res.status not in (200, 202, 204):
                 # Deliberately omit private body, token and credentials from
                 # failure messages and report output.
-                raise MCPTransportError(f"MCP HTTP {res.status} (body redacted)")
+                raise MCPHTTPError(res.status)
             return res.status, content_type, data
-        except (TimeoutError, OSError, http.client.HTTPException) as exc:
-            raise MCPTransportError("local MCP transport failed (details redacted)") from exc
+        except (TimeoutError, OSError, http.client.HTTPException):
+            # Default tracebacks must not expose raw status lines or transport data.
+            raise MCPTransportError("local MCP transport failed (details redacted)") from None
         finally:
             connection.close()
 
@@ -305,7 +356,9 @@ class LoopbackMCP:
             raise MCPProtocolError("invalid JSON-RPC version")
         if "error" in decoded:
             err = decoded["error"]
-            code = err.get("code", "unknown") if isinstance(err, dict) else "unknown"
+            # Only display bounded integer error codes, never arbitrary response data.
+            raw_code = err.get("code") if isinstance(err, dict) else None
+            code = raw_code if type(raw_code) is int and -(2**31) <= raw_code < 2**31 else "unknown"
             raise MCPProtocolError(f"MCP JSON-RPC rejected request (code={code})")
         result = decoded.get("result")
         if not isinstance(result, dict):
@@ -393,8 +446,8 @@ class LoopbackMCP:
             if isinstance(content, list) and len(content) == 1 and isinstance(content[0], dict) and content[0].get("type") == "text":
                 try:
                     structured = json.loads(content[0]["text"])
-                except (ValueError, KeyError, TypeError) as exc:
-                    raise MCPProtocolError("tool returned non-JSON legacy TextContent") from exc
+                except (ValueError, KeyError, TypeError):
+                    raise MCPProtocolError("tool returned non-JSON legacy TextContent") from None
         if not isinstance(structured, dict) or not isinstance(content, list):
             raise MCPProtocolError("tool did not return structured or compatible JSON text result")
         return ToolReply(name, structured, content, result)

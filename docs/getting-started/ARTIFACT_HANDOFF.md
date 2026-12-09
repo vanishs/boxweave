@@ -71,3 +71,20 @@ recipient with a different UID or machine.
 
 Native installed acceptance and comparative measurements are tracked in
 [the rolling plan](../development/HOST_ARTIFACT_HANDOFF_PLAN.md).
+
+## Read failure diagnostics without guessing
+
+The Python utility reports fixed `HANDOFF_*` categories. Missing local
+credential configuration is detected before connecting; HTTP 401/403 are
+observed HTTP responses (403 alone does not distinguish Host policy from
+scope), not missing configuration. Transport and protocol failures do not
+establish server admission or absence. A scoped MCP refusal, reviewed
+metadata or digest mismatch, local I/O failure and an unconfirmed
+publication are separate outcomes. No raw HTTP body or credential is
+printed. The native CLI preserves `LOCAL_ARTIFACT_EXPORT_REFUSED` and
+reports a bounded installed-identity, ledger, metadata, source,
+destination, staging, copy/readback or publication phase. An existing
+output is never overwritten. Unconfirmed publication remains separate.
+These diagnostics do not grant authority or make independent credentials
+interchangeable. An external platform refusal without an original receipt
+is not a server diagnosis; stop that action and report the observed facts.

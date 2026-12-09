@@ -2268,7 +2268,7 @@
       "annotations": {
         "destructiveHint": true,
         "idempotentHint": false,
-        "openWorldHint": false,
+        "openWorldHint": true,
         "readOnlyHint": false
       },
       "description": "Create one owned container with typed Incus/LXC options. Choose at most one source: image (supported local or official catalog choice), image_id (owned Image), or artifact_id (sealed portable archive); omission uses the default image. Defaults: 1 CPU, 1024 MiB, 10 GiB, start=true; internet=true for ordinary image creation, false for archive import. Poll operation_get for the created Box ID; use box_wait_ready for guest readiness. Never disable host AppArmor; nested Incus requires independently verified Project/AppArmor/UID/GID constraints. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
@@ -2822,7 +2822,7 @@
       "annotations": {
         "destructiveHint": true,
         "idempotentHint": false,
-        "openWorldHint": false,
+        "openWorldHint": true,
         "readOnlyHint": false
       },
       "description": "Execute argv asynchronously INSIDE an exact owned guest, default UID/GID 0. 1..64 args, 64 KiB per arg, 256 KiB total argv; timeout_ms=0 or 1000..900000. For larger scripts upload a file. Poll operation_get for exit evidence; operation_output_get(stream=stdout/stderr/both, format=text) reads output; follow raw-byte next_offset per stream. Operation SUCCEEDED is not proof of guest exit 0. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
@@ -7787,12 +7787,12 @@
     },
     {
       "annotations": {
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Start one exact owned Box with verified private network preconditions; mode=restart explicitly restarts a running Box. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Start one exact owned Box with verified private network preconditions; mode=restart explicitly restarts a running Box and interrupts running workloads. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -7973,12 +7973,12 @@
     },
     {
       "annotations": {
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Gracefully stop one exact owned running Box; timeout_seconds is 1..600 (default 30), distinct from boot.host_shutdown_timeout. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Gracefully stop one exact owned running Box; timeout_seconds is 1..600 (default 30), distinct from boot.host_shutdown_timeout. Stops running workloads. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -11948,12 +11948,12 @@
     },
     {
       "annotations": {
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Inspect an exact authorized original Operation. Scoped Create/Delete require the durable original native ID, completed Root lifecycle journal and independent final poststate; incomplete effects remain UNKNOWN. Pinned lifecycle recovery verifies the exact durable NIC tuple. Scoped Peer requires the completed original Root journal and independent policy proof. Forward recovery requires exact original native success and dependency proof. mode=inspect is read-only; mode=reconcile requires its own idempotency_key and returns a separate durable recovery receipt. Historical unsupported originals remain review-only. Optional stream inspects original Exec GC. gc_release_plan is read-only and binds exact stream, Actor and native observation; gc_release_apply with the same review_sha256 and its own idempotency_key explicitly approves releasing only this GC claim despite uncertain original DELETE. Never retries DELETE or infers expiry; returns a durable recovery receipt. mode=project_repair_plan (operation_id empty) and mode=discard_create_plan inspect exact installed policy or an abandoned Create through the authenticated Root observer, with no approval or mutation. mode=project_repair_apply (operation_id empty) applies only the exact reviewed installed policy capabilities with review_sha256 and its own idempotency_key; returns a durable reviewed_attempt. mode=discard_create_apply explicitly authorizes abandonment of the exact reviewed Create with review_sha256 and its own idempotency_key; returns a durable reviewed_attempt, not completion. Repeat the identical reviewed request after UNKNOWN to resume observation/settlement, not native replay. Mutating modes return operation_id for the separate recovery/review attempt; inspect and plan do not admit an Operation. No original replay, adoption or blanket unlock. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Inspect an exact authorized original Operation. Scoped Create/Delete require the durable original native ID, completed Root lifecycle journal and independent final poststate; incomplete effects remain UNKNOWN. Pinned lifecycle recovery verifies the exact durable NIC tuple. Scoped Peer requires the completed original Root journal and independent policy proof. Forward recovery requires exact original native success and dependency proof. mode=inspect is read-only; mode=reconcile requires its own idempotency_key and returns a separate durable recovery receipt. Historical unsupported originals remain review-only. Optional stream inspects original Exec GC. gc_release_plan is read-only and binds exact stream, Actor and native observation; gc_release_apply with the same review_sha256 and its own idempotency_key explicitly approves releasing only this GC claim despite uncertain original DELETE. Never retries DELETE or infers expiry; returns a durable recovery receipt. mode=project_repair_plan (operation_id empty) and mode=discard_create_plan inspect exact installed policy or an abandoned Create through the authenticated Root observer, with no approval or mutation. mode=project_repair_apply (operation_id empty) applies only the exact reviewed installed policy capabilities with review_sha256 and its own idempotency_key; returns a durable reviewed_attempt. mode=discard_create_apply explicitly authorizes abandonment of the exact reviewed Create, including possible deletion of its verified stopped quarantine, with review_sha256 and its own idempotency_key; returns a durable reviewed_attempt, not completion. Repeat the identical reviewed request after UNKNOWN to resume observation/settlement, not native replay. Mutating modes return operation_id for the separate recovery/review attempt; inspect and plan do not admit an Operation. No original replay, adoption or blanket unlock. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {

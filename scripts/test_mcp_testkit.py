@@ -2,20 +2,22 @@
 """Mock loopback wire-level regression suite; no Incus, OAuth or external server."""
 from __future__ import annotations
 
+import http.client
 import json
 import os
 from pathlib import Path
 import socket
 import tempfile
 import threading
+import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import unittest
 from unittest.mock import patch
 
 from mcp_testkit import (LoopbackMCP, FaultInjectingMCP, MCPProtocolError,
                          MCPTransportError, MCPToolError, MCPUnsafeMutation,
-                         ProbeReport, token_from_env, token_from_file, token_receipt_id,
-                         _admission_diagnostic)
+                         ProbeReport, token_from_env, token_from_file, token_receipt_id, token_from_receipt,
+                         _admission_diagnostic, _limit_json)
 
 
 class MockMCPHandler(BaseHTTPRequestHandler):
@@ -23,6 +25,7 @@ class MockMCPHandler(BaseHTTPRequestHandler):
     calls = []
     unsafe_calls = 0
     mode = "normal"
+    rpc_error = None
     lock = threading.Lock()
 
     def log_message(self, fmt, *args):  # no output containing sensitive values
@@ -45,6 +48,9 @@ class MockMCPHandler(BaseHTTPRequestHandler):
         if self.mode == "invalid-json":
             return self.respond(200, "not-json", raw=True)
         method, params = payload.get("method"), payload.get("params") or {}
+        if self.mode == "rpc-error" and method == "tools/call":
+            return self.respond(200, {"jsonrpc": "2.0", "id": payload.get("id"),
+                                      "error": self.rpc_error})
         if method == "notifications/initialized":
             return self.respond(202, None)
         if method == "initialize":
@@ -148,6 +154,7 @@ class LoopbackSuite(unittest.TestCase):
         MockMCPHandler.calls = []
         MockMCPHandler.unsafe_calls = 0
         MockMCPHandler.mode = "normal"
+        MockMCPHandler.rpc_error = None
 
     def client(self, cls=LoopbackMCP):
         return cls(f"http://127.0.0.1:{self.port}/mcp", token="test_secret_never_log")
@@ -238,6 +245,68 @@ class LoopbackSuite(unittest.TestCase):
                     c.host_status()
                 MockMCPHandler.mode = "normal"
 
+    def test_jsonrpc_error_code_is_bounded_and_redacted(self):
+        marker = "synthetic-private-marker"
+        cases = [
+            ({"code": -32602, "message": marker}, "-32602"),
+            ({"code": marker}, "unknown"),
+            ({"code": {"value": marker}}, "unknown"),
+            ({"code": [marker]}, "unknown"),
+            ({"code": True}, "unknown"),
+            ({"code": 2**40}, "unknown"),
+            ({"code": None}, "unknown"),
+            (marker, "unknown"),
+            ({}, "unknown"),
+            ({"code": -(2**31)}, str(-(2**31))),
+            ({"code": 2**31 - 1}, str(2**31 - 1)),
+            ({"code": -(2**31) - 1}, "unknown"),
+        ]
+        with self.client() as c:
+            for index, (error, expected) in enumerate(cases):
+                with self.subTest(case=index):
+                    MockMCPHandler.mode = "rpc-error"
+                    MockMCPHandler.rpc_error = error
+                    with self.assertRaises(MCPProtocolError) as cm:
+                        c.host_status()
+                    self.assertEqual(str(cm.exception),
+                                     f"MCP JSON-RPC rejected request (code={expected})")
+                    self.assertNotIn(marker, str(cm.exception))
+            MockMCPHandler.mode = "normal"
+            self.assertEqual(c.host_status()["schema_version"], 5)
+        self.assertEqual(MockMCPHandler.unsafe_calls, 0)
+
+    def test_private_exception_chains_are_not_rendered(self):
+        marker = "synthetic-private-marker"
+
+        def check(fn, error_type, message):
+            with self.assertRaises(error_type) as cm:
+                fn()
+            exc = cm.exception
+            self.assertEqual(str(exc), message)
+            self.assertIsNone(exc.__cause__)
+            self.assertNotIn(marker, "".join(traceback.format_exception(exc)))
+
+        check(lambda: LoopbackMCP(f"http://127.0.0.1:{marker}/mcp", token="fixture"),
+              ValueError, "invalid explicit MCP loopback port")
+        check(lambda: LoopbackMCP(f"http://{marker}:18650/mcp", token="fixture"),
+              ValueError, "MCP target must be a numeric loopback IP or localhost")
+        with self.client() as c:
+            c.all_tools()
+            with patch("http.client.HTTPConnection.getresponse",
+                       side_effect=http.client.BadStatusLine(marker)):
+                check(c.host_status, MCPTransportError,
+                      "local MCP transport failed (details redacted)")
+            with patch("mcp_testkit.json.loads", side_effect=ValueError(marker)):
+                check(lambda: _limit_json(b"{}", max_bytes=4096), MCPProtocolError,
+                      "invalid JSON-RPC response")
+            with patch.object(c, "_request", return_value={
+                    "content": [{"type": "text", "text": marker}]}):
+                with patch("mcp_testkit.json.loads", side_effect=ValueError(marker)):
+                    check(lambda: c.call("legacy_text"), MCPProtocolError,
+                          "tool returned non-JSON legacy TextContent")
+            self.assertEqual(c.host_status()["schema_version"], 5)
+        self.assertEqual(MockMCPHandler.unsafe_calls, 0)
+
     def test_sse_bounded_one_reply(self):
         with self.client() as c:
             MockMCPHandler.mode = "sse"
@@ -284,6 +353,21 @@ class LoopbackSuite(unittest.TestCase):
         mismatched["_meta"] = {"io.boxweave.error": {}}
         self.assertEqual(_admission_diagnostic(mismatched), {})
 
+    def test_scope_refusal_remains_non_enumerating(self):
+        for code in ("RESOURCE_NOT_FOUND_OR_NOT_OWNED", "BOX_NOT_FOUND_OR_NOT_OWNED"):
+            body = {"code": code, "category": "AUTHORIZATION_OR_ABSENCE",
+                    "admission": "UNVERIFIED", "message": "private-test-canary",
+                    "next_action": {"kind": "CHECK_AUTHORIZED_SCOPE",
+                                    "operation_id": "private-test-canary"}}
+            wire = {"content": [{"type": "text", "text": json.dumps(body)}],
+                    "_meta": {"io.boxweave.error": body}}
+            self.assertEqual(_admission_diagnostic(wire),
+                             {"code": code, "category": "AUTHORIZATION_OR_ABSENCE",
+                              "admission": "UNVERIFIED",
+                              "next_action": {"kind": "CHECK_AUTHORIZED_SCOPE"}})
+            wire["_meta"] = {"io.boxweave.error": {}}
+            self.assertEqual(_admission_diagnostic(wire), {})
+
     def test_token_receipt_id_excludes_expiry_and_secret(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "receipt"
@@ -297,6 +381,21 @@ class LoopbackSuite(unittest.TestCase):
             p.write_text("id=bad expires=now\ntoken=secret\n")
             with self.assertRaises(ValueError):
                 token_receipt_id(p)
+
+    def test_installed_receipt_reader_reuses_private_validation(self):
+        from n2_installed_lifecycle import token
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "receipt"
+            header = "id=" + "a"*32 + " expires=2026-11-30T05:20:00Z\n"
+            p.write_text(header + "token=synthetic-fixture\n")
+            p.chmod(0o600)
+            self.assertEqual(token(p), "synthetic-fixture")
+            for contents in (header + "token=\n", header + "token=private-canary\nextra=1\n",
+                             "id=bad expires=now\ntoken=private-canary\n"):
+                p.write_text(contents)
+                with self.assertRaises(ValueError) as error:
+                    token(p)
+                self.assertNotIn("private-canary", str(error.exception))
 
     def test_legacy_text_fallback_is_not_arbitrary_text(self):
         with self.client() as c:
@@ -329,6 +428,64 @@ class LoopbackSuite(unittest.TestCase):
             self.assertEqual(token_from_env(), "env_secret")
         with self.assertRaises(ValueError):
             token_from_env("BAD-NAME")
+
+    def test_private_credential_file_validation(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            for reader, contents, expected in (
+                (token_from_file, b"synthetic-fixture\n", "synthetic-fixture"),
+                (token_receipt_id,
+                 b"id=" + b"a"*32 + b" expires=2026-11-30T05:20:00Z\ntoken=synthetic-fixture\n",
+                 "a"*32),
+                (token_from_receipt,
+                 b"id=" + b"a"*32 + b" expires=2026-11-30T05:20:00Z\ntoken=synthetic-fixture\n",
+                 "synthetic-fixture"),
+            ):
+                with self.subTest(reader=reader.__name__):
+                    path = root / reader.__name__
+                    path.write_bytes(contents)
+                    path.chmod(0o600)
+                    self.assertEqual(reader(path), expected)
+                    path.chmod(0o400)
+                    self.assertEqual(reader(path), expected)
+                    path.chmod(0o644)
+                    with self.assertRaises(ValueError):
+                        reader(path)
+                    path.chmod(0o600)
+                    link = root / (reader.__name__ + "-link")
+                    link.symlink_to(path)
+                    with self.assertRaises(ValueError):
+                        reader(link)
+                    fifo = root / (reader.__name__ + "-fifo")
+                    os.mkfifo(fifo, 0o600)
+                    for invalid in (fifo, root, root / "missing"):
+                        with self.assertRaises(ValueError):
+                            reader(invalid)
+                    for invalid_data in (b"", b"\xff", b"x" * (64 * 1024 + 1)):
+                        path.write_bytes(invalid_data)
+                        with self.assertRaises(ValueError):
+                            reader(path)
+                    path.write_bytes(contents)
+                    with patch("os.geteuid", return_value=path.stat().st_uid + 1):
+                        with self.assertRaises(ValueError):
+                            reader(path)
+                    # Existing local root-operated CI can read a runner-owned
+                    # private file; simulate identity without changing OS permissions.
+                    with patch("os.geteuid", return_value=0):
+                        self.assertEqual(reader(path), expected)
+                    original = os.fstat
+                    calls = 0
+
+                    def changed(fd):
+                        nonlocal calls
+                        calls += 1
+                        if calls == 2:
+                            path.write_bytes(contents + b"x")
+                        return original(fd)
+
+                    with patch("os.fstat", side_effect=changed):
+                        with self.assertRaises(ValueError):
+                            reader(path)
 
     def test_report_excludes_arbitrary_secret_details(self):
         report = ProbeReport("local-mcp-probe")

@@ -20,6 +20,8 @@ Separate waiting dependencies from genuinely independent ready actions. Check ac
 
 Before running an independent check, identify the unresolved assertion it can establish or the specific changed input/risk that warrants rechecking prior evidence. Do not repeatedly rerun already-passing prerequisites merely because a dependent acceptance step is blocked; report the remaining dependency and evidence class instead. If the owner explicitly moves an acceptance obligation to a later phase or separate PR, retain its original assertion, required evidence and dependency there; distinguish a bounded development exit from acceptance PASS.
 
+For intermittent independent-client calls, choose a supported task-appropriate credential lifetime; preserve only nonsecret ownership, expiry, target and original references at handoff. See [credential lifecycle](../../../../docs/verification/MCP_PYTHON_ACCEPTANCE.md#task-bounded-credential-lifetime).
+
 ## Report an execution blocker that someone can act on
 
 For a material refusal, missing result or interrupted acceptance, do not collapse distinct failures into “platform restriction”, “tool blocked” or “missing receipt”. In the existing user report or PR/handoff, record the attempted action and exact target/layer/source as relevant, where the failure was actually observed, the redacted original error/code, known admission/effect/receipt state, the smallest remaining uncertainty, and the next supported action and responsible party. Unknown is a valid answer; do not infer a hidden safety rule, quota, transport failure, permission or native outcome from generic wording. Do not imply that the MCP server received a call when no server-side evidence establishes that.
@@ -27,7 +29,7 @@ For a material refusal, missing result or interrupted acceptance, do not collaps
 | Observed boundary | Appropriate next step |
 | --- | --- |
 | Agent did not attempt the call | Say so; distinguish its own judgment from a returned tool error. Explain the supported scope and any actual unmet prerequisite. |
-| Client/platform rejected the call (e.g. explicit safety message) | Quote the nonsecret returned error; label precise trigger and server delivery unknown unless evidenced. Reconcile possible original effects through authorized observations; do not route the refused effect through another transport, credentials, script or the owner. For suspected false positives, use the client's supported feedback/support route. |
+| Client/platform rejected the call (e.g. explicit safety message) | Quote the nonsecret returned error; label precise trigger and server delivery unknown unless evidenced. Reconcile possible original effects through authorized observations; see [current capability and refusal guidance](../../../../docs/development/AGENT_WORKFLOW.md#separate-restrictions-from-evidence-gaps). For suspected false positives, use the client's supported feedback/support route. |
 | Connector/transport/authentication failure | Report the actual returned error, not an assumed product refusal; use supported connection/permission diagnostics, then reconcile any uncertain original. |
 | BoxWeave admission or business protection | Preserve typed error and original/blocking Operation ID when returned; follow the matching installed contract and supported recovery/approval path. |
 | Native or guest execution / postcondition failure | Distinguish admitted Operation, native receipt, guest exit, postcondition and resource observations; preserve the original and investigate the first evidenced failing layer. |

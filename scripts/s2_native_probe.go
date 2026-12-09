@@ -486,15 +486,13 @@ func verifyToolCatalog(ctx context.Context, admin *mcp.ClientSession) {
 			"operation_output_get": true, "box_file_list": true,
 			"box_file_read": true, "box_file_search": true, "port_forward_list": true,
 		}[t.Name]
+		destructive := !read && t.Name != "box_wait_ready"
+		openWorld := t.Name == "box_create" || t.Name == "box_exec"
 		check(t.Annotations != nil && t.Annotations.ReadOnlyHint == read &&
 			t.Annotations.IdempotentHint == read &&
-			t.Annotations.OpenWorldHint != nil && !*t.Annotations.OpenWorldHint &&
-			t.Annotations.DestructiveHint != nil,
-			"actual advertised MCP annotations do not match tool mutation/reader contract: "+t.Name)
-		if read {
-			check(!*t.Annotations.DestructiveHint,
-				"read-only MCP Tool advertised destructive action: "+t.Name)
-		}
+			t.Annotations.OpenWorldHint != nil && *t.Annotations.OpenWorldHint == openWorld &&
+			t.Annotations.DestructiveHint != nil && *t.Annotations.DestructiveHint == destructive,
+			"actual advertised MCP annotations do not match tool effect contract: "+t.Name)
 	}
 	fmt.Println("S2_NATIVE_MCP_DISCOVERY_24_OF_24=PASS")
 	fmt.Println("S2_NATIVE_MCP_TOOL_ANNOTATIONS_ACTUALLY_ADVERTISED=PASS")

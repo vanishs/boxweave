@@ -78,7 +78,7 @@ def held_native_shell(project, name):
             time.sleep(0.1)
         else:
             raise AssertionError("interactive fixture was not observed")
-        yield lambda: p.poll() is None and operation in active()
+        yield (lambda: p.poll() is None and operation in active()), operation
         assert p.poll() is None and operation in active(), "upgrade canceled the interactive fixture"
     finally:
         # Close only our own session naturally; never cancel arbitrary native operations.
@@ -204,7 +204,7 @@ def main(project, source, first, candidate, target_sha):
         plan_args = ["-source-binary", str(new), "-expect-sha256", target_sha]
         apply_args = [*plan_args, "-upgrade-review-sha256", review, "-approve-local"]
         resume = ["-upgrade-review-sha256", review, "-approve-local"]
-        with held_native_shell(project, "scoped-retirement-live") as shell_alive:
+        with held_native_shell(project, "scoped-retirement-live") as (shell_alive, native_id):
             blocked = subprocess.run([BIN, "upgrade-plan", "-project", project, *plan_args],
                                      capture_output=True, text=True, timeout=320)
             assert blocked.returncode != 0, blocked.stdout
@@ -212,6 +212,16 @@ def main(project, source, first, candidate, target_sha):
             assert not observation["ready"] and observation["pending_originals"] == 0, observation
             assert observation["review_sha256"] == review
             assert any("UPGRADE_NATIVE_OPERATIONS_ACTIVE: count=1" in x for x in observation["blockers"]), observation
+            summary = observation["native_operations"]
+            assert summary["active_count"] == 1 and not summary["sample_truncated"]
+            assert summary["scope_verified_count"] + summary["scope_or_identity_unverified_count"] == 1
+            assert len(summary["sample"]) == summary["scope_verified_count"]
+            if summary["sample"]:
+                entry = summary["sample"][0]
+                assert entry["native_operation_id"] == native_id and entry["class"] == "websocket"
+                assert entry["status_code"] == 103 and isinstance(entry["may_cancel"], bool)
+                assert set(entry) == {"native_operation_id", "class", "status_code", "may_cancel"}
+            print("PR255_NATIVE_OPERATION_SUMMARY=PASS", summary["scope_verified_count"], flush=True)
             refusal = cli("upgrade-apply", project, *apply_args, success=False)
             assert "UPGRADE_NATIVE_OPERATIONS_ACTIVE: count=1" in refusal, refusal
             assert not FENCE.exists() and not STAGED.exists() and shell_alive()
@@ -234,7 +244,7 @@ def main(project, source, first, candidate, target_sha):
                 assert hashlib.sha256(STAGED.read_bytes()).hexdigest() == target_sha
                 original_receipt = cli("upgrade-status", project)
                 assert original_receipt["phase"] == "DRAINING" and "native_before" not in original_receipt
-                with held_native_shell(project, "scoped-retirement-live") as shell_alive:
+                with held_native_shell(project, "scoped-retirement-live") as (shell_alive, native_id):
                     fcntl.lockf(lock, fcntl.LOCK_UN, 1, 0, os.SEEK_SET)
                     _, stderr = p.communicate(timeout=90)
                     assert p.returncode != 0 and "UPGRADE_NATIVE_OPERATIONS_ACTIVE: count=1" in stderr, stderr

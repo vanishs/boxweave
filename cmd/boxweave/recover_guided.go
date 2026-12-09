@@ -44,6 +44,9 @@ func recoverGuidedCLI(args []string) error {
 	if e = enc.Encode(p); e != nil {
 		return e
 	}
+	if e = writeGuidedReviewSummary(os.Stderr, p); e != nil {
+		return e
+	}
 	if p.Status != "REVIEW_READY" || !p.ApplyAvailable {
 		// Still return stable machine JSON for blocked, absent and historical
 		// cases. No terminal, no maintenance lock, no effect.
@@ -53,7 +56,7 @@ func recoverGuidedCLI(args []string) error {
 		if p.Status == "HISTORICAL" || p.Status == "NOT_REQUIRED" {
 			return nil
 		}
-		return errors.New("recovery blocked: inspect plan route and preconditions")
+		return errors.New("RECOVERY_NOT_APPLICABLE: no supported apply for this plan; inspect the reported reason and route")
 	}
 	if *key == "" {
 		*key = "guided-" + p.ReviewSHA256
@@ -73,6 +76,28 @@ func recoverGuidedCLI(args []string) error {
 	}
 	// Apply independently checks expiry and re-observes every witness.
 	return applyReviewedEnvelope(q)
+}
+
+// Keep the exact JSON envelope and full digest approval. The compact
+// summary makes the same approved effect and authority readable without
+// replacing the evidence or silently selecting a recovery.
+func writeGuidedReviewSummary(w io.Writer, p diagnostic.RecoverPlan) error {
+	var b strings.Builder
+	fmt.Fprintf(&b, "\nRecovery review: %s / %s\nProject: %s; issue: %s\n", p.Status, p.Reason, p.Scope, p.IssueID)
+	if p.OriginalID != "" {
+		fmt.Fprintf(&b, "Original: %s (%s, %s); recorded claims: %d\n", p.OriginalID, p.OriginalAction, p.OriginalState, p.ClaimCount)
+	}
+	fmt.Fprintf(&b, "Route: %s; authority: %s\n", p.Route, p.Authority)
+	if p.Status == "REVIEW_READY" && p.ApplyAvailable {
+		fmt.Fprintf(&b, "Reviewed effects: %s\nRequired checks: %s\nPostconditions: %s\nReview expires: %s\n",
+			strings.Join(p.Effects, ", "), strings.Join(p.Preconditions, ", "), strings.Join(p.Postconditions, ", "),
+			time.Unix(0, p.ExpiresNS).UTC().Format(time.RFC3339))
+		fmt.Fprintln(&b, "The exact original review and explicit terminal approval are required; no original native replay.")
+	} else {
+		fmt.Fprintf(&b, "No supported apply for this plan. Blocking checks: %s\n", strings.Join(p.Preconditions, ", "))
+	}
+	_, e := io.WriteString(w, b.String())
+	return e
 }
 
 func readGuidedApproval(r io.Reader, sha string) error {

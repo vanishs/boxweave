@@ -858,6 +858,12 @@ func (s *Store) Get(ctx context.Context, id string) (Receipt, error) {
 	return r, err
 }
 func (s *Store) transition(ctx context.Context, id, expected, next, nativeID, errClass string) error {
+	return s.transitionWithDetail(ctx, id, expected, next, nativeID, errClass, errClass)
+}
+
+// The detail is committed in the same transaction as the original outcome.
+// A diagnostic detail must not alter the error class used by recovery policy.
+func (s *Store) transitionWithDetail(ctx context.Context, id, expected, next, nativeID, errClass, safeDetail string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -890,7 +896,7 @@ func (s *Store) transition(ctx context.Context, id, expected, next, nativeID, er
 			}
 		}
 	}
-	if _, err = tx.ExecContext(ctx, "INSERT INTO operation_events(operation_id,at,state,safe_detail) VALUES (?,?,?,?)", id, time.Now().UnixNano(), next, errClass); err != nil {
+	if _, err = tx.ExecContext(ctx, "INSERT INTO operation_events(operation_id,at,state,safe_detail) VALUES (?,?,?,?)", id, time.Now().UnixNano(), next, safeDetail); err != nil {
 		return err
 	}
 	return tx.Commit()

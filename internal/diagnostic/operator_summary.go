@@ -76,6 +76,19 @@ func Summarize(r Report, uid int) *OperatorSummary {
 			}
 		}
 	}
+	if r.OAuth.State == "OBSERVED" && r.Ledger != nil {
+		auth := r.Ledger.OAuth
+		switch {
+		case auth.Enabled:
+			o.Next = append(o.Next, "OAuth configuration is enabled, not an authenticated connection test. Verify metadata and a read in the intended client.")
+		case auth.OriginConfigured && !auth.PasswordConfigured:
+			o.Next = append(o.Next, "OAuth origin is configured but approval password is missing. Review local oauth-status and the connection guide; do not assume public metadata is available.")
+		case auth.PasswordConfigured && !auth.OriginConfigured:
+			o.Next = append(o.Next, "OAuth approval password is configured but origin is missing. Review local oauth-status and the intended HTTPS endpoint.")
+		default:
+			o.Next = append(o.Next, "OAuth is not configured; this can be intentional for local Bearer clients. Remote OAuth readiness has not been checked.")
+		}
+	}
 	if o.PendingIssues > 0 {
 		o.Next = append(o.Next, "Pending work or deferred retirement is not itself a fault; inspect original claims and capacity.")
 	}

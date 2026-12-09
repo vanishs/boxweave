@@ -31,8 +31,8 @@ type operationRecoverResult struct {
 
 func (s *Service) registerRecoveryTool(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{Name: "operation_recover",
-		Description: "Inspect an exact authorized original Operation. Scoped Create/Delete require the durable original native ID, completed Root lifecycle journal and independent final poststate; incomplete effects remain UNKNOWN. Pinned lifecycle recovery verifies the exact durable NIC tuple. Scoped Peer requires the completed original Root journal and independent policy proof. Forward recovery requires exact original native success and dependency proof. mode=inspect is read-only; mode=reconcile requires its own idempotency_key and returns a separate durable recovery receipt. Historical unsupported originals remain review-only. Optional stream inspects original Exec GC. gc_release_plan is read-only and binds exact stream, Actor and native observation; gc_release_apply with the same review_sha256 and its own idempotency_key explicitly approves releasing only this GC claim despite uncertain original DELETE. Never retries DELETE or infers expiry; returns a durable recovery receipt. mode=project_repair_plan (operation_id empty) and mode=discard_create_plan inspect exact installed policy or an abandoned Create through the authenticated Root observer, with no approval or mutation. mode=project_repair_apply (operation_id empty) applies only the exact reviewed installed policy capabilities with review_sha256 and its own idempotency_key; returns a durable reviewed_attempt. mode=discard_create_apply explicitly authorizes abandonment of the exact reviewed Create with review_sha256 and its own idempotency_key; returns a durable reviewed_attempt, not completion. Repeat the identical reviewed request after UNKNOWN to resume observation/settlement, not native replay. Mutating modes return operation_id for the separate recovery/review attempt; inspect and plan do not admit an Operation. No original replay, adoption or blanket unlock.",
-		Annotations: mutationAnnotations(false)},
+		Description: "Inspect an exact authorized original Operation. Scoped Create/Delete require the durable original native ID, completed Root lifecycle journal and independent final poststate; incomplete effects remain UNKNOWN. Pinned lifecycle recovery verifies the exact durable NIC tuple. Scoped Peer requires the completed original Root journal and independent policy proof. Forward recovery requires exact original native success and dependency proof. mode=inspect is read-only; mode=reconcile requires its own idempotency_key and returns a separate durable recovery receipt. Historical unsupported originals remain review-only. Optional stream inspects original Exec GC. gc_release_plan is read-only and binds exact stream, Actor and native observation; gc_release_apply with the same review_sha256 and its own idempotency_key explicitly approves releasing only this GC claim despite uncertain original DELETE. Never retries DELETE or infers expiry; returns a durable recovery receipt. mode=project_repair_plan (operation_id empty) and mode=discard_create_plan inspect exact installed policy or an abandoned Create through the authenticated Root observer, with no approval or mutation. mode=project_repair_apply (operation_id empty) applies only the exact reviewed installed policy capabilities with review_sha256 and its own idempotency_key; returns a durable reviewed_attempt. mode=discard_create_apply explicitly authorizes abandonment of the exact reviewed Create, including possible deletion of its verified stopped quarantine, with review_sha256 and its own idempotency_key; returns a durable reviewed_attempt, not completion. Repeat the identical reviewed request after UNKNOWN to resume observation/settlement, not native replay. Mutating modes return operation_id for the separate recovery/review attempt; inspect and plan do not admit an Operation. No original replay, adoption or blanket unlock.",
+		Annotations: mutationAnnotations(true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in operationRecoverInput) (*mcp.CallToolResult, operationRecoverResult, error) {
 			principal, e := s.requestPrincipal(req)
 			if e != nil {
@@ -131,6 +131,7 @@ func (s *Service) registerRecoveryTool(server *mcp.Server) {
 					result.View.OriginalState = "UNKNOWN"
 					result.View.Reason = discard.Reason
 				}
+				result.NextAction = reviewedPlanNextAction(policy, discard)
 				return privateReadReply(ctx, s, principal.TokenID, result)
 			}
 			switch in.Mode {
@@ -170,6 +171,27 @@ func (s *Service) registerRecoveryTool(server *mcp.Server) {
 			}
 			return privateReadReply(ctx, s, principal.TokenID, result)
 		})
+}
+
+// A plan is observation, never approval. Route only a currently eligible
+// review to the corresponding explicit approval step.
+func reviewedPlanNextAction(policy *install.ProjectPolicyReview, discard *install.DiscardCreateReview) *state.NextAction {
+	next := state.NextAction{Kind: "LOCAL_REVIEW_REQUIRED"}
+	switch {
+	case policy != nil && discard == nil:
+		if policy.State == "MATCH" && policy.Reason == "" {
+			next.Kind = "NONE"
+		} else if policy.State == "DRIFT" && policy.Repairable && policy.ReviewSHA256 != "" {
+			next = state.NextAction{Kind: "REVIEW_APPROVAL_REQUIRED", Tool: "operation_recover", Mode: "project_repair_apply"}
+		}
+	case discard != nil && policy == nil:
+		if discard.State == "REVIEW_READY" && discard.ReviewSHA256 != "" {
+			next = state.NextAction{Kind: "REVIEW_APPROVAL_REQUIRED", Tool: "operation_recover", OperationID: discard.OriginalID, Mode: "discard_create_apply"}
+		} else if discard.OriginalID != "" {
+			next = state.NextAction{Kind: "READ_EVIDENCE", Tool: "box_activity_get", OperationID: discard.OriginalID, View: "evidence"}
+		}
+	}
+	return &next
 }
 
 // Recovery witnesses are mutually exclusive. A Scoped controller must not

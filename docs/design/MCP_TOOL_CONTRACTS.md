@@ -12,6 +12,20 @@ does not imply unrestricted input or a default; conditional modes may require
 fields that are absent from the top-level required list. The SDK read-only hint
 is not a permission decision. Consult installed discovery for the actual build.
 
+Tool-level hints conservatively describe all reachable modes, not the selected
+mode or the caller's authority. The fifteen read-only tools advertise
+read-only/idempotent and non-destructive hints. Mutating tools require the
+existing original-key contract; only the fixed readiness observation is
+advertised as non-destructive. In particular, restart/stop interrupt workloads
+and mixed recovery can delete a reviewed abandoned Create quarantine, even
+though inspect and the three plan modes are read-only. The open-world hint is
+true for Create (which may retrieve an official image) and arbitrary guest
+Exec (which may interact with external entities). Other tools address the
+controller's confined owned resources; the hint is not a promise that an
+existing workload cannot communicate over the network. These hints neither
+grant nor reduce authority or replace runtime admission, review and
+postcondition checks. See the [pinned MCP annotation definitions](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations).
+
 Static resource dimensions are sourced from the shared resource policy; the
 [Exec validator](../../internal/native/exec_input.go) also enforces byte budgets and
 cross-field constraints that JSON Schema cannot fully express. File transfer
@@ -134,6 +148,8 @@ Public result is `{tracking_id, activity:{source,scope,as_of_ns,coverage,truncat
 `operation_cancel` is a separately journaled and authorized cancellation request. Prove queued/undispatched cancellation transactionally; for active Exec attempt native stop only when supported and confirmed. Do not treat attempted cancellation as rollback or resolve UNKNOWN without evidence.
 
 **Operation receipt locator (P3).** Ordinary mutations return a flat `operation_id`. Cancellation additionally returns the same top-level locator as `cancel_operation.operation_id`, which identifies the cancellation attempt, never `target_operation_id`. Mutating recovery modes return the same locator as `recovery.operation.operation_id` (reconcile/GC release) or `reviewed_attempt.operation_id` (reviewed project repair/discard); inspect and plan do not return an admitted-attempt locator. A single `operation_get` always returns the queried `operation_id` at the top level as well as any selected receipt. Batch items retain their own identities. The legacy nested receipts, state, duplicate marker and evidence remain authoritative; conflicting identities must be refused. An admitted-result error can point to that exact attempt via `next_action.operation_id`; credentials are rechecked before any private error details are returned. Read-only waits do not change an original, and a pending receipt recommends a bounded 1000-ms read wait, not a new effect.
+
+For newly observed verification failures, the original UNKNOWN event may retain a fixed, redacted `VERIFY_*` reason in `box_activity_get(view=evidence)` event `safe_detail`. The existing `operation_get.diagnostic.cause_domain` may be refined using that same durable event and exact receipt snapshot (for example `NATIVE_TERMINAL_FAILURE`, `NATIVE_OBSERVATION`, `NATIVE_IDENTITY`, `LIFECYCLE_LEDGER`, or `LIFECYCLE_NATIVE`). This is historical observation, not fresh Incus state, proof of no effects, or recovery authority. Local Doctor's bounded ledger summary uses the same fixed cause classification on its own authorized SQLite snapshot. Legacy, stale or unavailable evidence retains the conservative original error-class classification. The original error class, state, claims and recovery checks are unchanged. A terminal native failure can still have partial effects and remain UNKNOWN; a missing receipt does not prove failure or expiry at execution time.
 
 The diagnostic adds optional `command_success`: true only for observed zero exit, false only for observed nonzero exit, omitted when unknown or not applicable. Operation state and guest exit remain independent. Output metadata is not a proof that bytes are currently accessible; use `operation_output_get` for verified pagination and explicit availability. A read wait budget expiry is not a guest command timeout. Running Exec still has no verified live-output path before terminal metadata; do not infer absence or use arbitrary native log paths. No live streaming/cancellation capability is added here.
 
@@ -420,3 +436,7 @@ groups confirmed claims by owned Box incarnation and retains two exact
 instance observations and exact local/expanded device comparison.
 Native_verified remains configuration evidence, not packet proof.
 Final token recheck remains independent. C11 preserved the existing catalog and ledger schema.
+
+### Current recovery navigation and typed preflight diagnostics
+
+On full operation_get, the original receipt's next_action reflects its durable historical state. Use the current diagnostic and recovery navigation when the snapshot matches; a reviewed-released original can still be UNKNOWN and direct the reader to evidence rather than further approval. An unmatched/unavailable snapshot requests another exact read. The original receipt and idempotency are not changed by these projections. GPU capability/selection/state refusals, explicit Project capability refusals and REBUILD_SNAPSHOTS_PRESENT classify as ADMISSION_PRECONDITION in the existing durable diagnostic. The last is a verified pre-dispatch snapshot dependency, not a native rebuild outcome or authorization to remove snapshots. The generic safe native preflight refusal remains conservative; no raw native message is exposed.

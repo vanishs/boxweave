@@ -142,3 +142,7 @@ See [minimal local recovery procedure](../process/UNKNOWN_MANUAL_RECOVERY.md) fo
 ## High-risk cases
 
 Repeated create after lost reply; start/forward/peer-set competing with delete; Box delete after partially removed forward; instance gone but stale local proxy-forward claim survives (future independent network-forward cleanup is conditional); duplicate original delete idempotency key; native port forward add interruption; Exec streaming interruption; deletion with reused name; partial forward apply; parent restart with child operation still running; native success but postcondition mismatch. See [fault simulation](../history/verification/FAILURE_DRIVEN_RELEASE_SCENARIOS.md).
+
+## Bounded verification observations
+
+Newly classified verification failures may record an allowlisted `VERIFY_*` event detail atomically with the UNKNOWN transition. The compatibility error class and recovery predicates remain unchanged. Existing `operation_get` refines its durable cause domain from the exact same-project receipt snapshot; `box_activity_get(view=evidence)` exposes the original event detail. Historical or missing evidence remains unclassified at that level. The observation never changes claims or establishes no-effect proof. Native status, receipt availability, resource readback, lifecycle evidence and SQLite durability are separate concerns; raw native error messages are not persisted by this projection.

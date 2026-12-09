@@ -116,6 +116,55 @@ func TestHTTPAuthorizationHostOriginAndRevocation(t *testing.T) {
 		t.Fatalf("revoked: HTTP %d", resp.StatusCode)
 	}
 }
+
+// Separate controllers can have identical build metadata and Project names.
+// Authorization remains local to the issuing store, not caller context labels.
+func TestPR255IndependentControllerCredentialAndExpiry(t *testing.T) {
+	st, first, firstToken, _ := fixture(t)
+	_, second, secondToken, _ := fixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	expired, issued, err := st.IssueToken(ctx, time.Nanosecond)
+	if err != nil {
+		t.Fatal("fixture issuance failed")
+	}
+	if time.Now().Before(issued.Expires) {
+		time.Sleep(time.Until(issued.Expires))
+	}
+	for _, tc := range []struct {
+		name, endpoint, token string
+		allowed               bool
+	}{
+		{"first-local", first.URL, firstToken, true},
+		{"second-local", second.URL, secondToken, true},
+		{"first-foreign", second.URL, firstToken, false},
+		{"second-foreign", first.URL, secondToken, false},
+		{"expired", first.URL, expired, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, tc.endpoint+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"independent-fixture","version":"1"}}}`))
+			if err != nil {
+				t.Fatal("fixture request construction failed")
+			}
+			req.Header.Set("Authorization", "Bearer "+tc.token)
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept", "application/json, text/event-stream")
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal("fixture transport failed")
+			}
+			defer resp.Body.Close()
+			want := http.StatusUnauthorized
+			if tc.allowed {
+				want = http.StatusOK
+			}
+			if resp.StatusCode != want {
+				t.Fatalf("HTTP %d, expected %d", resp.StatusCode, want)
+			}
+		})
+	}
+}
+
 func TestOfficialMCPHandshakeAndS2ReadTools(t *testing.T) {
 	_, ts, admin, viewer := fixture(t)
 	for _, tok := range []string{admin, viewer} {

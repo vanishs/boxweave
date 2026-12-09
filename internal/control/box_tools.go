@@ -144,7 +144,11 @@ type execBoxInput struct {
 }
 
 func mutationAnnotations(destructive bool) *mcp.ToolAnnotations {
-	openWorld := false
+	return effectAnnotations(destructive, false)
+}
+
+// effectAnnotations describes the entire reachable tool surface, not authority.
+func effectAnnotations(destructive, openWorld bool) *mcp.ToolAnnotations {
 	return &mcp.ToolAnnotations{ReadOnlyHint: false, IdempotentHint: false,
 		DestructiveHint: &destructive, OpenWorldHint: &openWorld}
 }
@@ -335,11 +339,33 @@ func (s *Service) readOwnedFor(ctx context.Context, principal RequestPrincipal, 
 
 func nativeDone(ctx context.Context, r native.Reader, nativeID string) error {
 	op, err := r.ObserveUntilFinal(ctx, nativeID)
+	return nativeTerminalObservation(op, err, nativeID)
+}
+
+// Record the observation, not an assertion that the effect did or did not
+// occur. Even a known native failure can leave a partial effect.
+func nativeTerminalObservation(op *api.Operation, err error, nativeID string) error {
 	if err != nil {
-		return err
+		reason := "VERIFY_NATIVE_READ_UNVERIFIED"
+		switch {
+		case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+			reason = "VERIFY_NATIVE_OBSERVATION_INTERRUPTED"
+		case api.StatusErrorCheck(err, http.StatusNotFound):
+			reason = "VERIFY_NATIVE_RECEIPT_UNAVAILABLE"
+		}
+		return state.VerificationObservation{Reason: reason, Cause: err}
+	}
+	if op == nil || nativeID == "" || op.ID != nativeID {
+		return state.VerificationObservation{Reason: "VERIFY_NATIVE_IDENTITY_UNVERIFIED", Cause: native.ErrUnverified}
+	}
+	if !op.StatusCode.IsFinal() {
+		return state.VerificationObservation{Reason: "VERIFY_NATIVE_READ_UNVERIFIED", Cause: native.ErrUnverified}
+	}
+	if op.StatusCode == api.Failure {
+		return state.VerificationObservation{Reason: "VERIFY_NATIVE_TERMINAL_FAILURE", Cause: native.ErrUnverified}
 	}
 	if op.StatusCode != api.Success {
-		return native.ErrUnverified
+		return state.VerificationObservation{Reason: "VERIFY_NATIVE_TERMINAL_NON_SUCCESS", Cause: native.ErrUnverified}
 	}
 	return nil
 }
@@ -449,17 +475,20 @@ func (s *Service) submitNative(r state.Receipt, effect state.NativeEffect, verif
 func (s *Service) verifyLifecyclePin(ctx context.Context, id string, box state.OwnedBox) error {
 	pin, err := s.Store.LifecyclePinnedNIC(ctx, id, box)
 	if err != nil {
-		return err
+		return state.VerificationObservation{Reason: "VERIFY_LIFECYCLE_LEDGER_UNVERIFIED", Cause: err}
 	}
 	if pin == nil {
 		return nil
 	}
-	return s.Native.VerifyPinnedDeleteNIC(ctx, box.Name, box.UUID, pin.Bridge, pin.ACL, pin.MAC, pin.IPv4, pin.IPv6)
+	if err := s.Native.VerifyPinnedDeleteNIC(ctx, box.Name, box.UUID, pin.Bridge, pin.ACL, pin.MAC, pin.IPv4, pin.IPv6); err != nil {
+		return state.VerificationObservation{Reason: "VERIFY_LIFECYCLE_NATIVE_UNVERIFIED", Cause: err}
+	}
+	return nil
 }
 func (s *Service) registerBoxTools(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{Name: "box_create",
 		Description: fmt.Sprintf("Create one owned container with typed Incus/LXC options. Choose at most one source: image (supported local or official catalog choice), image_id (owned Image), or artifact_id (sealed portable archive); omission uses the default image. Defaults: %d CPU, %d MiB, %d GiB, start=true; internet=true for ordinary image creation, false for archive import. Poll operation_get for the created Box ID; use box_wait_ready for guest readiness. Never disable host AppArmor; nested Incus requires independently verified Project/AppArmor/UID/GID constraints.", resourcepolicy.DefaultCPU, resourcepolicy.DefaultMemoryMiB, resourcepolicy.DefaultRootGiB),
-		Annotations: mutationAnnotations(true)},
+		Annotations: effectAnnotations(true, true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in createBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
 			return s.createEnvironmentBox(ctx, req, in, false)
 		})
@@ -515,7 +544,7 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 			return privateReadReply(ctx, s, principal.TokenID, getBoxResult{TrackingID: tracking, Box: status, Attention: attention})
 		})
 
-	addStrictTool(server, &mcp.Tool{Name: "box_start", Description: "Start one exact owned Box with verified private network preconditions; mode=restart explicitly restarts a running Box.", Annotations: mutationAnnotations(false)},
+	addStrictTool(server, &mcp.Tool{Name: "box_start", Description: "Start one exact owned Box with verified private network preconditions; mode=restart explicitly restarts a running Box and interrupts running workloads.", Annotations: mutationAnnotations(true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in startBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
 			action := "box_start"
 			if in.Mode != nil {
@@ -529,7 +558,7 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 			}
 			return s.operateBoxPower(ctx, req, in.operateBoxInput, action)
 		})
-	addStrictTool(server, &mcp.Tool{Name: "box_stop", Description: "Gracefully stop one exact owned running Box; timeout_seconds is 1..600 (default 30), distinct from boot.host_shutdown_timeout.", Annotations: mutationAnnotations(false)},
+	addStrictTool(server, &mcp.Tool{Name: "box_stop", Description: "Gracefully stop one exact owned running Box; timeout_seconds is 1..600 (default 30), distinct from boot.host_shutdown_timeout. Stops running workloads.", Annotations: mutationAnnotations(true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in stopBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
 			return s.operateBoxPowerTimeout(ctx, req, in.operateBoxInput, "box_stop", in.TimeoutSeconds)
 		})
@@ -595,10 +624,10 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 				}
 				actual, _, err := s.Native.GetExactBox(ctx, box.Name, box.UUID)
 				if err != nil {
-					return err
+					return state.VerificationObservation{Reason: "VERIFY_RESOURCE_POSTREAD_UNVERIFIED", Cause: err}
 				}
 				if !native.InstanceChangesMatch(changes, actual) {
-					return native.ErrUnverified
+					return state.VerificationObservation{Reason: "VERIFY_REQUESTED_POSTSTATE_MISMATCH", Cause: native.ErrUnverified}
 				}
 				return s.verifyLifecyclePin(ctx, r.ID, box)
 			}
@@ -613,7 +642,7 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 
 	addStrictTool(server, &mcp.Tool{Name: "box_exec",
 		Description: fmt.Sprintf("Execute argv asynchronously INSIDE an exact owned guest, default UID/GID 0. 1..%d args, %s per arg, %s total argv; timeout_ms=0 or %d..%d. For larger scripts upload a file. Poll operation_get for exit evidence; operation_output_get(stream=stdout/stderr/both, format=text) reads output; follow raw-byte next_offset per stream. Operation SUCCEEDED is not proof of guest exit 0.", native.MaxExecArgs, catalogByteUnit(native.MaxExecArgBytes, 1<<10, "KiB"), catalogByteUnit(native.MaxExecArgvBytes, 1<<10, "KiB"), native.MinExecTimeoutMS, native.MaxExecTimeoutMS),
-		Annotations: mutationAnnotations(true)},
+		Annotations: effectAnnotations(true, true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in execBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
 			if _, err := s.requestPrincipal(req); err != nil {
 				return nil, state.Receipt{}, err
@@ -775,8 +804,11 @@ func (s *Service) operateBoxPowerTimeout(ctx context.Context, req *mcp.CallToolR
 	verify := func(ctx context.Context) error {
 		if power == "restart" {
 			op, err := s.Native.ObserveUntilFinal(ctx, nativeID)
-			if err != nil || !native.VerifiedRestartOperation(op, nativeID, box.Project, box.Name) {
-				return native.ErrUnverified
+			if err := nativeTerminalObservation(op, err, nativeID); err != nil {
+				return err
+			}
+			if !native.VerifiedRestartOperation(op, nativeID, box.Project, box.Name) {
+				return state.VerificationObservation{Reason: "VERIFY_RESTART_PROOF_UNVERIFIED", Cause: native.ErrUnverified}
 			}
 		} else if nativeID != "" {
 			if err := nativeDone(ctx, s.Native, nativeID); err != nil {
@@ -785,10 +817,10 @@ func (s *Service) operateBoxPowerTimeout(ctx context.Context, req *mcp.CallToolR
 		}
 		current, _, err := s.Native.GetExactBox(ctx, box.Name, box.UUID)
 		if err != nil {
-			return err
+			return state.VerificationObservation{Reason: "VERIFY_RESOURCE_POSTREAD_UNVERIFIED", Cause: err}
 		}
 		if current.NativeState != want {
-			return native.ErrUnverified
+			return state.VerificationObservation{Reason: "VERIFY_REQUESTED_POSTSTATE_MISMATCH", Cause: native.ErrUnverified}
 		}
 		return s.verifyLifecyclePin(ctx, r.ID, box)
 	}
@@ -829,7 +861,7 @@ func (s *Service) operateBoxDelete(ctx context.Context, req *mcp.CallToolRequest
 	}
 	verify := func(ctx context.Context) error {
 		if err := nativeDone(ctx, s.Native, nativeID); err != nil {
-			return state.VerificationUncertain{Class: "SCOPED_DELETE_NATIVE_TERMINAL_UNVERIFIED"}
+			return errors.Join(state.VerificationUncertain{Class: "SCOPED_DELETE_NATIVE_TERMINAL_UNVERIFIED"}, err)
 		}
 		if err := s.Native.ConfirmDeleteAbsence(ctx, box.Name); err != nil {
 			return state.VerificationUncertain{Class: "SCOPED_DELETE_NATIVE_ABSENCE_UNVERIFIED"}

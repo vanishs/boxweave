@@ -42,6 +42,30 @@ type LocalArtifactCopy struct {
 
 var ErrLocalArtifactUnconfirmed = errors.New("local publication occurred; completion unconfirmed")
 
+// LocalArtifactFailureClass is a fixed phase classification for the local CLI.
+// Raw filesystem, native and ledger errors remain private.
+type localArtifactDiagnostic struct {
+	class string
+	cause error
+}
+
+func (e localArtifactDiagnostic) Error() string { return e.class }
+func (e localArtifactDiagnostic) Unwrap() error { return e.cause }
+
+func LocalArtifactFailureClass(err error) string {
+	if errors.Is(err, ErrLocalArtifactUnconfirmed) {
+		return "LOCAL_ARTIFACT_PUBLICATION_UNCONFIRMED"
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return "LOCAL_ARTIFACT_INTERRUPTED"
+	}
+	var detail localArtifactDiagnostic
+	if errors.As(err, &detail) {
+		return detail.class
+	}
+	return "LOCAL_ARTIFACT_EVIDENCE_UNVERIFIED"
+}
+
 func (r LocalArtifactReview) valid() bool {
 	return r.Project != "" && validHexID(r.ArtifactID) && r.Size >= 0 &&
 		r.Size <= TransferMaxBytes && validTransferHex(r.SHA256, 64)
@@ -53,12 +77,12 @@ func (r LocalArtifactReview) valid() bool {
 func ExportLocalArtifact(ctx context.Context, r LocalArtifactReview, check func() error) (LocalArtifactCopy, error) {
 	if os.Geteuid() == 0 || os.Getuid() != os.Geteuid() ||
 		r.Project != "user-"+strconv.Itoa(os.Geteuid()) || check == nil {
-		return LocalArtifactCopy{}, ErrInvalid
+		return LocalArtifactCopy{}, localArtifactDiagnostic{"LOCAL_ARTIFACT_INSTALLED_IDENTITY_UNVERIFIED", ErrInvalid}
 	}
 	for _, path := range []string{"/", "/var", "/var/lib"} {
 		info, err := os.Lstat(path)
 		if err != nil || !trustedDeliveryParent(info, 0) {
-			return LocalArtifactCopy{}, ErrState
+			return LocalArtifactCopy{}, localArtifactDiagnostic{"LOCAL_ARTIFACT_DESTINATION_UNVERIFIED", ErrState}
 		}
 	}
 	return exportLocalArtifact(ctx, localArtifactLedger, LocalArtifactDeliveryDirectory, 0, r, check)
@@ -213,15 +237,23 @@ func publishLocalArtifact(dir *os.File, temp, name string, stage unix.Stat_t, ve
 
 // Fixture parameters are internal only, never command or network selectors.
 func exportLocalArtifact(ctx context.Context, ledger, destination string, parentUID uint32, r LocalArtifactReview, check func() error) (out LocalArtifactCopy, err error) {
+	phase := "LOCAL_ARTIFACT_REVIEW_INVALID"
+	defer func() {
+		if err != nil && !errors.Is(err, ErrLocalArtifactUnconfirmed) {
+			err = localArtifactDiagnostic{phase, err}
+		}
+	}()
 	if !r.valid() || check == nil {
 		return out, ErrInvalid
 	}
 	if err = ctx.Err(); err != nil {
 		return out, err
 	}
+	phase = "LOCAL_ARTIFACT_INSTALLED_IDENTITY_UNVERIFIED"
 	if err = check(); err != nil {
 		return out, err
 	}
+	phase = "LOCAL_ARTIFACT_LEDGER_UNVERIFIED"
 	s, err := openProtectedReadOnly(ledger)
 	if err != nil {
 		return out, err
@@ -234,10 +266,12 @@ func exportLocalArtifact(ctx context.Context, ledger, destination string, parent
 			return out, ErrState
 		}
 	}
+	phase = "LOCAL_ARTIFACT_METADATA_UNVERIFIED"
 	a, err := localArtifactMetadata(ctx, s, r)
 	if err != nil {
 		return out, err
 	}
+	phase = "LOCAL_ARTIFACT_SOURCE_UNVERIFIED"
 	stagePath := ledger + ".artifact-stage"
 	root, err := openPrivateStageDirectory(stagePath, false)
 	if err != nil {
@@ -252,6 +286,7 @@ func exportLocalArtifact(ctx context.Context, ledger, destination string, parent
 	if err = localArtifactSourceMatches(root, a.ID, src, a); err != nil {
 		return out, err
 	}
+	phase = "LOCAL_ARTIFACT_DESTINATION_UNVERIFIED"
 	dir, err := openLocalDeliveryDirectory(destination, parentUID)
 	if err != nil {
 		return out, err
@@ -272,8 +307,12 @@ func exportLocalArtifact(ctx context.Context, ledger, destination string, parent
 	name := a.ID + ".bin"
 	var existing unix.Stat_t
 	if err = unix.Fstatat(int(dir.Fd()), name, &existing, unix.AT_SYMLINK_NOFOLLOW); !errors.Is(err, unix.ENOENT) {
+		if err == nil {
+			phase = "LOCAL_ARTIFACT_DESTINATION_EXISTS"
+		}
 		return out, ErrState
 	}
+	phase = "LOCAL_ARTIFACT_STAGE_UNVERIFIED"
 	var nonce [16]byte
 	if _, err = rand.Read(nonce[:]); err != nil {
 		return out, err
@@ -300,6 +339,7 @@ func exportLocalArtifact(ctx context.Context, ledger, destination string, parent
 	if err = f.Chmod(0600); err != nil {
 		return out, err
 	}
+	phase = "LOCAL_ARTIFACT_COPY_UNVERIFIED"
 	if err = copyLocalArtifactBytes(ctx, f, src, r); err != nil {
 		return out, err
 	}
@@ -309,6 +349,7 @@ func exportLocalArtifact(ctx context.Context, ledger, destination string, parent
 	if _, err = f.Seek(0, io.SeekStart); err != nil {
 		return out, err
 	}
+	phase = "LOCAL_ARTIFACT_READBACK_UNVERIFIED"
 	digest, err := hashPrivateStage(ctx, f, r.Size)
 	if err != nil || digest != r.SHA256 {
 		return out, ErrState
@@ -317,13 +358,16 @@ func exportLocalArtifact(ctx context.Context, ledger, destination string, parent
 	if err != nil || info.Size() != r.Size || !localArtifactEntryMatches(dir, temp, stage) {
 		return out, ErrState
 	}
+	phase = "LOCAL_ARTIFACT_INSTALLED_IDENTITY_UNVERIFIED"
 	if err = check(); err != nil {
 		return out, err
 	}
+	phase = "LOCAL_ARTIFACT_METADATA_UNVERIFIED"
 	last, err := localArtifactMetadata(ctx, s, r)
 	if err != nil || last.identity != a.identity {
 		return out, ErrState
 	}
+	phase = "LOCAL_ARTIFACT_SOURCE_UNVERIFIED"
 	current, err := openPrivateStageDirectory(stagePath, false)
 	if err != nil {
 		return out, err
@@ -333,13 +377,16 @@ func exportLocalArtifact(ctx context.Context, ledger, destination string, parent
 	if e != nil || !os.SameFile(srcDir, currentInfo) || localArtifactSourceMatches(root, a.ID, src, last) != nil {
 		return out, ErrState
 	}
+	phase = "LOCAL_ARTIFACT_DESTINATION_UNVERIFIED"
 	if err = checkLocalDeliveryDirectory(destination, parentUID, dir); err != nil {
 		return out, err
 	}
+	phase = "LOCAL_ARTIFACT_STAGE_UNVERIFIED"
 	if err = ctx.Err(); err != nil || !localArtifactEntryMatches(dir, temp, stage) {
 		return out, ErrState
 	}
 	// No overwrite fallback; the pinned directory is the only target.
+	phase = "LOCAL_ARTIFACT_PUBLICATION_REFUSED"
 	published, err = publishLocalArtifact(dir, temp, name, stage, func() error {
 		if err := checkLocalDeliveryDirectory(destination, parentUID, dir); err != nil {
 			return err
@@ -347,6 +394,9 @@ func exportLocalArtifact(ctx context.Context, ledger, destination string, parent
 		return ctx.Err()
 	})
 	if err != nil {
+		if !published && errors.Is(err, unix.EEXIST) {
+			phase = "LOCAL_ARTIFACT_DESTINATION_EXISTS"
+		}
 		return out, err
 	}
 	if err = f.Close(); err != nil {

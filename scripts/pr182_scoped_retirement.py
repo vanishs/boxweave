@@ -165,6 +165,14 @@ def main(project, receipt, candidate=None, digest=None):
     p, plan = check_plan(project)
     assert p.returncode == 0 and plan["ready"] and len(plan["capture"]["scope"]["retired"]) >= 3, (p.stderr, plan)
     assert plan["steps"] == unrelated["steps"] and plan["capture"]["scope"] == unrelated["capture"]["scope"]
+    assert plan["snapshot_action"] == "full" and u.VALID_SHA.fullmatch(plan["snapshot_sha256"])
+    check_args = ["sh", "uninstall.sh", "--scoped", "--plan", "--project", project, "--expect-snapshot-sha256"]
+    checked = json.loads(run(*check_args, plan["snapshot_sha256"]))
+    assert checked["snapshot_sha256"] == plan["snapshot_sha256"]
+    stale = subprocess.run([*check_args, "0" * 64], capture_output=True, text=True, timeout=120)
+    assert stale.returncode != 0 and "LIFECYCLE_REVIEW_CHANGED" in stale.stderr
+    assert pid("boxweave.service") == before and not u.AUDIT.exists() and not u.SCOPED_FENCE.exists()
+    print("PR255_LIFECYCLE_SNAPSHOT_READ_ONLY=PASS", flush=True)
     print("PR182_SCOPED_RETIRED_HISTORY=PASS", flush=True)
     tty_run([sys.executable, __file__, "--interrupt", project],
             [(("Type REMOVE SCOPED " + project).encode(), "REMOVE SCOPED " + project)])
@@ -175,8 +183,19 @@ def main(project, receipt, candidate=None, digest=None):
     assert record["phase"] == "NATIVE_RESTORED" and u.SCOPED_FENCE.exists()
     archive = Path(record["archive"])
     assert (archive / "scoped-journal" / "retirement-preimage.json").is_file()
+    # All observations after archive, including native restore and repeated
+    # resume plans, must preserve the exact original files and sidecars.
+    _, cleanup = u.scoped_archive_proof(record)
+    assert u.scoped_state_files(record["scoped_plan"]) == cleanup["state_files"]
     resume = json.loads(run("sh", "uninstall.sh", "--scoped", "--resume-plan", "--project", project))
     assert resume["phase"] == "NATIVE_RESTORED" and resume["review_sha256"] == record["review_sha256"]
+    assert resume["snapshot_action"] == "resume" and resume["snapshot_sha256"] != plan["snapshot_sha256"]
+    checked = json.loads(run("sh", "uninstall.sh", "--scoped", "--resume-plan", "--project", project,
+                             "--expect-snapshot-sha256", resume["snapshot_sha256"]))
+    assert checked["snapshot_sha256"] == resume["snapshot_sha256"] and u.scoped_audit(project) == record
+    assert u.scoped_state_files(record["scoped_plan"]) == cleanup["state_files"]
+    print("PR255_ARCHIVED_SQLITE_BYTES_UNCHANGED=PASS", flush=True)
+    print("PR255_LIFECYCLE_RESUME_SNAPSHOT=PASS", flush=True)
     tty_run(["sh", "uninstall.sh", "--scoped", "--resume", "--project", project],
             [(("Type RESUME SCOPED " + project).encode(), "RESUME SCOPED " + project)])
     print("PR182_SCOPED_INTERRUPTED_RESUMED=PASS", flush=True)
@@ -202,6 +221,7 @@ def main(project, receipt, candidate=None, digest=None):
     preview = json.loads(run("sh", "uninstall.sh", "--purge-plan", "--project", project))
     assert preview["ready"] and preview["irreversible"] and str(archive / "state-ledger.sqlite") in preview["files"]
     assert archive.exists() and u.AUDIT.exists()
+    assert preview["snapshot_action"] == "purge" and preview["snapshot_sha256"] != resume["snapshot_sha256"]
     subprocess.run(["env", "RUNNER_ENVIRONMENT=github-hosted", sys.executable,
                     str(Path(__file__).with_name("pr188_h2c_purge.py")), project], check=True)
     assert not any(os.path.lexists(p) for p in (u.RETIRED, u.AUDIT, u.PURGE_FENCE))

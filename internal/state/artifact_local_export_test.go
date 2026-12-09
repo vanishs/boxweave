@@ -55,8 +55,8 @@ func TestLocalArtifactExportVerifiedAndNoClobber(t *testing.T) {
 			if err != nil || se != nil || !bytes.Equal(got, data) || info.Mode().Perm() != 0600 {
 				t.Fatal("copy mismatch", err, se)
 			}
-			if _, err := exportLocalArtifact(context.Background(), ledger, dir, uint32(os.Geteuid()), review, check); err == nil {
-				t.Fatal("overwrote existing copy")
+			if _, err := exportLocalArtifact(context.Background(), ledger, dir, uint32(os.Geteuid()), review, check); err == nil || LocalArtifactFailureClass(err) != "LOCAL_ARTIFACT_DESTINATION_EXISTS" {
+				t.Fatal("overwrote or misclassified existing copy", err)
 			}
 			after, err := os.ReadFile(out.Path)
 			a, ae := s.Artifact(context.Background(), review.Project, review.ArtifactID)
@@ -170,6 +170,22 @@ func TestLocalArtifactExportRejectsAndPreserves(t *testing.T) {
 			if _, err = exportLocalArtifact(ctx, ledger, dir, uint32(os.Geteuid()), review, check); err == nil || errors.Is(err, ErrLocalArtifactUnconfirmed) {
 				t.Fatal("expected prepublication refusal", err)
 			}
+			wantClass := map[string]string{
+				"wrong-project":     "LOCAL_ARTIFACT_METADATA_UNVERIFIED",
+				"wrong-id":          "LOCAL_ARTIFACT_METADATA_UNVERIFIED",
+				"wrong-size":        "LOCAL_ARTIFACT_METADATA_UNVERIFIED",
+				"wrong-hash":        "LOCAL_ARTIFACT_METADATA_UNVERIFIED",
+				"missing-ledger":    "LOCAL_ARTIFACT_LEDGER_UNVERIFIED",
+				"unsafe-directory":  "LOCAL_ARTIFACT_DESTINATION_UNVERIFIED",
+				"symlink-directory": "LOCAL_ARTIFACT_DESTINATION_UNVERIFIED",
+				"symlink-target":    "LOCAL_ARTIFACT_DESTINATION_EXISTS",
+				"special-target":    "LOCAL_ARTIFACT_DESTINATION_EXISTS",
+				"competing-target":  "LOCAL_ARTIFACT_DESTINATION_EXISTS",
+				"cancel":            "LOCAL_ARTIFACT_INTERRUPTED",
+			}[fault]
+			if wantClass != "" && LocalArtifactFailureClass(err) != wantClass {
+				t.Fatalf("wrong local diagnostic: %s, want %s", LocalArtifactFailureClass(err), wantClass)
+			}
 			entries, err := os.ReadDir(dir)
 			if err != nil {
 				t.Fatal(err)
@@ -210,6 +226,17 @@ func TestLocalArtifactExportRejectsAndPreserves(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestLocalArtifactDiagnosticRedactsIdentityFailure(t *testing.T) {
+	_, _, _, review, ledger, dir := localExportFixture(t, []byte("synthetic"))
+	_, err := exportLocalArtifact(context.Background(), ledger, dir, uint32(os.Geteuid()), review, func() error {
+		return errors.New("private-test-canary")
+	})
+	if err == nil || LocalArtifactFailureClass(err) != "LOCAL_ARTIFACT_INSTALLED_IDENTITY_UNVERIFIED" ||
+		strings.Contains(err.Error(), "private-test-canary") {
+		t.Fatal("unredacted or ambiguous identity diagnostic", err)
 	}
 }
 

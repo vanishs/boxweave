@@ -65,7 +65,7 @@ func scopedOfflineStopped(ctx context.Context, archived bool) error {
 
 func scopedOfflineLedger(ctx context.Context, project, bridge string) (state.ScopedOfflineArchiveLedger, error) {
 	var zero state.ScopedOfflineArchiveLedger
-	s, e := state.OpenDiagnosticSnapshot(ctx, nativePeerRootInstalledDB)
+	s, e := state.OpenRetirementColdSnapshot(ctx, nativePeerRootInstalledDB)
 	if e != nil {
 		return zero, e
 	}

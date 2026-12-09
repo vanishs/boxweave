@@ -67,6 +67,14 @@ func TestPR211LocalReviewedDiscardSettlementAfterRevocation(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	nav, e := s.ReadRecoveryNavigation(ctx, in.Project, orig.ID)
+	if e != nil || nav.NextAction.Kind != "READ_OPERATION" || nav.NextAction.OperationID != rec.ID || nav.ClaimProtection != "RETAINED" {
+		t.Fatal("original must follow pending reviewed attempt", nav, e)
+	}
+	nav, e = s.ReadRecoveryNavigation(ctx, in.Project, rec.ID)
+	if e != nil || nav.NextAction.Kind != "READ_OPERATION" || nav.NextAction.OperationID != rec.ID {
+		t.Fatal("active reviewed attempt must be polled", nav, e)
+	}
 	if e = s.RevokeToken(ctx, tok.ID); e != nil {
 		t.Fatal(e)
 	}

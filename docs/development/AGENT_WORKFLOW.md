@@ -18,11 +18,13 @@ Finish at the requested outcome or explicit stopping boundary. Otherwise stop on
 
 ## Separate restrictions from evidence gaps
 
-Distinguish a repository convention, a current product contract, a native capability or permission, and a client/platform refusal. Historical test configurations and currently unsupported features are not blanket prohibitions on developing a new, owner-scoped product feature. Update an obsolete repository convention when the source and actual requirements justify it; keep the applicable product security, ownership, review and integration checks. A client/platform refusal is not evidence of a repository or native defect and cannot be removed by editing repository instructions. Respect the refusal, record whether an original receipt exists, and report the affected acceptance as unverified. Continue unrelated authorized work without reattempting the refused effect through a different route.
+Distinguish a repository convention, a current product contract, a native capability or permission, and a client/platform refusal. Historical test configurations and currently unsupported features are not blanket prohibitions on developing a new, owner-scoped product feature. Update an obsolete repository convention when the source and actual requirements justify it; keep the applicable product security, ownership, review and integration checks. A client/platform refusal is not evidence of a repository or native defect. Record its observed scope, original receipt status and unverified acceptance. Treat historical refusals as dated evidence, not permanent capability rules; reassess when documented capabilities or applicable authorization change. Follow [repository boundaries](../../AGENTS.md) and use supported escalation for active refusals; continue independent authorized work.
 
 ## Development environment and Box lifecycle
 
 Use [development autonomy](../../AGENTS.md#development-autonomy) and [nesting](../design/NESTING.md). A lab Box can be the full host for an independent controller at any supported depth. Choose the environment based on actual test needs, not its layer number; use a fresh host only when the assertion requires it.
+
+For independent-client testing, choose suitable tools and environments and follow the [credential lifecycle and acceptance guidance](../verification/MCP_PYTHON_ACCEPTANCE.md#task-bounded-credential-lifetime).
 
 ## Version, publication and handoff
 

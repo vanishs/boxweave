@@ -4,6 +4,7 @@
 Executed only in the existing clean hosted installed-lifecycle job.
 No manufactured COMPLETE receipt, original ledger edit or native cleanup.
 """
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -51,12 +52,22 @@ def main(project):
     first_dir = len(plan["files"])
     boundaries = sorted({1, first_dir, len(order)})
     assert len(boundaries) == 3
+    def review():
+        p = subprocess.run(["sh", "uninstall.sh", "--purge-plan", "--project", project],
+                           check=True, capture_output=True, text=True, timeout=120)
+        return json.loads(p.stdout)
+
+    previous = review()
     for boundary in boundaries:
         tty_run([sys.executable, __file__, "--interrupt", project, str(boundary)],
                 [(("Type "+approval).encode(), approval)])
         assert u.purge_review(project) == receipt
         assert u.purge_review(project) == receipt
         assert u.purge_prefix(plan) == boundary
+        current = review()
+        assert current["review_sha256"] == previous["review_sha256"] == receipt["review_sha256"]
+        assert current["snapshot_action"] == "purge" and current["snapshot_sha256"] != previous["snapshot_sha256"]
+        previous = current
         assert pid("incus.service") == before
         print("PR188_H2C_PURGE_PREFIX=" + str(boundary), flush=True)
     tty_run(["sh", "uninstall.sh", "--purge", "--project", project],
@@ -65,6 +76,7 @@ def main(project):
     assert not any(os.path.lexists(p) for p in order)
     assert pid("incus.service") == before
     assert u.purge_native_empty(project) == plan["native_postflight_sha256"]
+    print("PR255_PURGE_PROGRESS_SNAPSHOT=PASS", flush=True)
     print("PR188_H2C_PURGE_INTERRUPTED_RESUMED=PASS", flush=True)
 
 

@@ -113,6 +113,61 @@ sys.stdin.readline()
             finally:
                 child.communicate("\n", timeout=10)
 
+    def test_pr255_large_retirement_copy_and_budget_refusal(self):
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        from contextlib import closing
+        with tempfile.TemporaryDirectory() as d:
+            db = Path(d) / "ledger.sqlite"
+            with closing(sqlite3.connect(db)) as conn:
+                conn.execute("create table fixture(payload blob)")
+                conn.execute("insert into fixture values(zeroblob(?))", (34 * 1024 * 1024,))
+                conn.commit()
+            db.chmod(0o600)
+            if u.retirement_capture_budget() < 64 * 1024 * 1024:
+                self.skipTest("insufficient private capture disk headroom")
+            before = u.cold_sqlite_files(db)
+            self.assertGreater(before[""]["size"], 32 * 1024 * 1024)
+            with self.assertRaisesRegex(u.UninstallError, "CAPTURE_LIMIT"):
+                u.cold_sqlite_files(db, 32 * 1024 * 1024)
+            with u.cold_sqlite_copy(db) as copy:
+                with closing(sqlite3.connect(copy.as_uri()+"?mode=ro", uri=True)) as conn:
+                    self.assertEqual(conn.execute("select length(payload) from fixture").fetchone(), (34 * 1024 * 1024,))
+            self.assertEqual(u.cold_sqlite_files(db), before)
+
+    def test_pr255_fixture_binding_closes_reader(self):
+        import gc
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        from contextlib import closing
+        from unittest.mock import patch
+        import pr178_n2_scoped_lifecycle as fixture
+        with tempfile.TemporaryDirectory() as d:
+            db = Path(d) / "ledger.sqlite"
+            with closing(sqlite3.connect(db)) as conn:
+                conn.execute("pragma journal_mode=wal")
+                conn.execute("create table network_bindings(box_uuid text, ipv4 text)")
+                conn.execute("insert into network_bindings values('fixture', '192.0.2.1')")
+                conn.commit()
+            db.chmod(0o600)
+            # A transaction context manager does not close the connection.
+            # Disable GC to make the lifetime test independent of collection.
+            enabled = gc.isenabled()
+            gc.disable()
+            try:
+                with patch.object(fixture, "DB", db.as_uri()+"?mode=ro"):
+                    self.assertEqual(fixture.binding("fixture")["ipv4"], "192.0.2.1")
+                import subprocess
+                import sys
+                code = ("import fcntl,os,sys; fd=os.open(sys.argv[1],os.O_RDWR);"
+                        "fcntl.lockf(fd,fcntl.LOCK_EX|fcntl.LOCK_NB,512,0x40000000);os.close(fd)")
+                subprocess.run([sys.executable, "-c", code, str(db)], check=True)
+            finally:
+                if enabled:
+                    gc.enable()
+
     def test_rollback_journal_refused_without_effect(self):
         import tempfile
         from pathlib import Path

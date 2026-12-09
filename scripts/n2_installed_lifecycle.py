@@ -14,7 +14,7 @@ import subprocess
 import sys
 import time
 
-from mcp_testkit import LoopbackMCP
+from mcp_testkit import LoopbackMCP, token_from_receipt
 
 
 HELPER = "boxweave-ipv4-retirement.service"
@@ -66,8 +66,7 @@ def pid(unit):
 
 
 def token(path):
-    assert Path(path).stat().st_mode & 0o077 == 0
-    return next(line[6:] for line in Path(path).read_text().splitlines() if line.startswith("token="))
+    return token_from_receipt(path)
 
 
 def status(client):

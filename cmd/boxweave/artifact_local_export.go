@@ -36,7 +36,7 @@ func runLocalArtifactExport(review state.LocalArtifactReview, dir string, approv
 	}
 	if err != nil {
 		// Never print private database/stage paths, contents or raw SQL.
-		return errors.New("LOCAL_ARTIFACT_EXPORT_REFUSED: inspect the reviewed local destination and installed state")
+		return errors.New("LOCAL_ARTIFACT_EXPORT_REFUSED: " + state.LocalArtifactFailureClass(err) + "; inspect the reviewed local destination and installed state")
 	}
 	if err := json.NewEncoder(os.Stdout).Encode(result); err != nil {
 		return state.ErrLocalArtifactUnconfirmed

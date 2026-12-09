@@ -213,7 +213,11 @@ func readRecoveryNavigation(ctx context.Context, tx *sql.Tx, layer, id string) (
 		v.Disposition = link.Disposition
 		v.NextAction = NextAction{Kind: "READ_ORIGINAL", Tool: "operation_get", OperationID: link.OriginalID}
 		if link.Disposition == "REVIEWED_DISCARD_PENDING" {
-			v.NextAction = NextAction{Kind: "RESUME_REVIEWED_DISCARD", Tool: "operation_recover", OperationID: link.OriginalID, Mode: "discard_create_apply"}
+			if v.OriginalState == "UNKNOWN" {
+				v.NextAction = NextAction{Kind: "RESUME_REVIEWED_DISCARD", Tool: "operation_recover", OperationID: link.OriginalID, Mode: "discard_create_apply"}
+			} else {
+				v.NextAction = NextAction{Kind: "READ_OPERATION", Tool: "operation_get", OperationID: id, WaitMS: 1000}
+			}
 		}
 		return v, nil
 	}
@@ -312,6 +316,16 @@ func readRecoveryNavigation(ctx context.Context, tx *sql.Tx, layer, id string) (
 	if len(v.Recent) > recoveryLinkLimit {
 		v.Recent = v.Recent[:recoveryLinkLimit]
 		v.LinksTruncated = true
+	}
+	if v.OriginalState == "UNKNOWN" && v.ClaimProtection == "RETAINED" && action == "box_create" {
+		// The original may already have an admitted reviewed discard. Follow
+		// that exact attempt instead of recommending another review.
+		for _, link := range v.Recent {
+			if link.Disposition == "REVIEWED_DISCARD_PENDING" {
+				v.NextAction = NextAction{Kind: "READ_OPERATION", Tool: "operation_get", OperationID: link.OperationID}
+				break
+			}
+		}
 	}
 	if v.OriginalState == "SUCCEEDED" {
 		for _, link := range v.Recent {
