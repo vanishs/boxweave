@@ -23,8 +23,8 @@ type volumeBackupIndex struct {
 	Snapshots []string `yaml:"snapshots"`
 	Config    *struct {
 		Volume *struct {
-			Name        string `yaml:"name"`
-			Type        string `yaml:"type"`
+			Name        string            `yaml:"name"`
+			Type        string            `yaml:"type"`
 			ContentType string            `yaml:"content_type"`
 			Config      map[string]string `yaml:"config"`
 		} `yaml:"volume"`
