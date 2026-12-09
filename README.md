@@ -40,15 +40,6 @@ You do not have to use every capability. Keep one Box if that is all your agent 
 
 The agent discovers available MCP tools and combines them with ordinary Linux software inside the Box. You can describe the desired result in natural language; you do not need to build your own orchestration application just to use the server.
 
-| Capability | What it gives your agent |
-| --- | --- |
-| Linux environments | Create, inspect, start, stop, restart, tune resources and remove owned Boxes; use supported images and optional nesting. |
-| Commands and files | Run native guest commands, list/search/read files, create files and transfer data. Use normal Git and guest commands for complex edits. |
-| Reusable environments | Clone, publish private images, manage root snapshots, export/import supported backups and rebuild Boxes. |
-| Persistent data | Create, attach, grow, copy and snapshot independent volumes; transfer sealed artifacts. |
-| Networking | Control Box internet access, grant directional private Box-to-Box access and forward owned TCP/UDP service ports. |
-| Observability and continuity | Inspect Box resource usage and logs, track durable operations, retrieve retained outputs and reconcile supported uncertain effects. |
-
 ### A closer look at the capabilities
 
 | Area | Typical operations |
@@ -128,7 +119,7 @@ A Box can run ordinary Linux services, scripts and scheduled jobs using the gues
 
 This is useful for a self-hosted lab, personal utility services and long-running project tasks. The guest service must be configured to survive the initial command and to start when appropriate. BoxWeave is not itself a background job scheduler, website hosting service or guarantee of service availability.
 
-### 8. Experiment safely with changes to a Linux environment
+### 8. Experiment with changes without replacing your original workspace
 
 Use a disposable Box or clone a stopped workspace before testing a package upgrade, dependency migration or application configuration change. Retain the original and compare actual outcomes.
 
@@ -225,7 +216,7 @@ Your client discovers the installed tools; you do not need to memorize their sch
 
 You do not need a dedicated public IP, public DNS name, Cloudflare account, separate guest SSH server or AI model running on the controller host for ordinary local usage. Remote connections have their own requirements. A consumer device or VPS is not automatically eligible simply because it can run Linux; check the [host preparation guide](docs/getting-started/MANUAL_INSTALL.md#1-prepare-the-host).
 
-### Your first five minutes after connecting
+### Your first few tasks after connecting
 
 Try a few simple requests before moving important data or creating services:
 
