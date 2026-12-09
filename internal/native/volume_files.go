@@ -75,7 +75,7 @@ func (r Reader) VerifyVolumeFile(ctx context.Context, v VolumeIdentity, p string
 	if err != nil {
 		return err
 	}
-	if obs.SHA256 != digest || obs.Size != size {
+	if obs.SHA256 != digest || obs.Bytes != size {
 		return ErrUnverified
 	}
 	after, err := engine.Stat(ctx, p)
