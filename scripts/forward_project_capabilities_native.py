@@ -10,6 +10,7 @@ import sys
 import time
 
 from mcp_testkit import LoopbackMCP, MCPToolError, token_from_file
+from project_compression_native import check_project_compression
 
 assert os.environ.get("GITHUB_ACTIONS") == "true"
 assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
@@ -264,6 +265,7 @@ try:
     assert observed["native_state"] == "Stopped" and observed["gpu_config_state"] == "NONE"
     assert not observed.get("gpu_devices")
     print("GPU_EMPTY_SET_AND_CPU_LIFECYCLE=PASS", flush=True)
+    check_project_compression(m, mutate, command, project, uuid, body)
     mutate(m, "box_delete", "delete", box_id=uuid)
     assert not command("sudo", "incus", "--project", project, "list", "-c", "n", "-f", "csv")
 finally:

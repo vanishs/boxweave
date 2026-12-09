@@ -201,6 +201,12 @@ Managed backup creation uses zstd only when the verified Project explicitly sets
 
 Original `c37dcbd2c3da6a92bb81842c13f42ccd` guest exit zero: real fixture scans/fingerprint verification, label/digest mismatch, compression selection, state admission and provenance tests passed; control package compiled. Generated catalog/schema checked (37 tools). Tested blobs collected in original `8c095caa405d42410fec8cdabad1e4ff`. Installed lifecycle and product timing comparison remain pending P3.4.
 
+### P3.4 — installed compression acceptance candidate
+
+Extend the existing disposable fresh-install hosted lane using its existing client and original-operation polling, not a new workflow or credential path. Use the same stopped source and synthetic HTTP marker for gzip (inherited backup setting and explicit gzip publication) and zstd (explicit Project backup preference and publication). Verify backup create/export/delete, sealed artifact import/new Box, boot/readback, exact unified format and fingerprint, image import/new identity, clone with native Project compression preference, retained intermediate image export, and exact cleanup. Read the first four artifact bytes via the normal bounded read tool, verify range SHA-256 and actual magic, compare exact image fingerprint and sealed digest, and verify the booted file's SHA-256. Record one paired sample of original-operation wall time, aggregate busy VM CPU time including Incus, and sealed bytes; polling and other VM activity are included, so these are not isolated compressor timings. Restore exact pre-test Project preferences before existing normal retirement. Stop on an unresolved original rather than replay or blind compensation.
+
+New PASS markers must be observed in the actual hosted job. No default change or P3.4/P3.5 completion claim yet.
+
 ## Revised work plan
 
 - [x] P0 — Source audit, upstream v7.7.0 semantics, read-only installed baseline, design decisions and evidence gaps recorded. Actual effective config, 7.6 native behavior and performance are explicit follow-on gates, not assumed passes.
