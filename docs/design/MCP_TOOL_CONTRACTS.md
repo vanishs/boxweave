@@ -12,6 +12,20 @@ does not imply unrestricted input or a default; conditional modes may require
 fields that are absent from the top-level required list. The SDK read-only hint
 is not a permission decision. Consult installed discovery for the actual build.
 
+Tool-level hints conservatively describe all reachable modes, not the selected
+mode or the caller's authority. The fifteen read-only tools advertise
+read-only/idempotent and non-destructive hints. Mutating tools require the
+existing original-key contract; only the fixed readiness observation is
+advertised as non-destructive. In particular, restart/stop interrupt workloads
+and mixed recovery can delete a reviewed abandoned Create quarantine, even
+though inspect and the three plan modes are read-only. The open-world hint is
+true for Create (which may retrieve an official image) and arbitrary guest
+Exec (which may interact with external entities). Other tools address the
+controller's confined owned resources; the hint is not a promise that an
+existing workload cannot communicate over the network. These hints neither
+grant nor reduce authority or replace runtime admission, review and
+postcondition checks. See the [pinned MCP annotation definitions](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations).
+
 Static resource dimensions are sourced from the shared resource policy; the
 [Exec validator](../../internal/native/exec_input.go) also enforces byte budgets and
 cross-field constraints that JSON Schema cannot fully express. File transfer

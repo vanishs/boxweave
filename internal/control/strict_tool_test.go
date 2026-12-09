@@ -54,7 +54,26 @@ func TestS2AllPublicToolSchemasRejectUnknownArguments(t *testing.T) {
 			t.Fatalf("server instructions missing recovery safety rule %q", word)
 		}
 	}
+	// Assert the complete discovered surface, not only the changed tools.
+	readers := map[string]bool{
+		"artifact_read": true, "box_activity_get": true, "box_file_list": true,
+		"box_file_read": true, "box_file_search": true, "box_get": true,
+		"box_list": true, "box_log_read": true, "host_status": true,
+		"image_list": true, "operation_get": true, "operation_list": true,
+		"operation_output_get": true, "port_forward_list": true, "volume_list": true,
+	}
+	seen := map[string]bool{}
 	for _, tool := range tools.Tools {
+		read := readers[tool.Name]
+		destructive := !read && tool.Name != "box_wait_ready"
+		openWorld := tool.Name == "box_create" || tool.Name == "box_exec"
+		a := tool.Annotations
+		if seen[tool.Name] || a == nil || a.ReadOnlyHint != read || a.IdempotentHint != read ||
+			a.DestructiveHint == nil || *a.DestructiveHint != destructive ||
+			a.OpenWorldHint == nil || *a.OpenWorldHint != openWorld {
+			t.Fatalf("unexpected effect annotations: %s", tool.Name)
+		}
+		seen[tool.Name] = true
 		if tool.Annotations != nil && !tool.Annotations.ReadOnlyHint {
 			if !strings.HasSuffix(tool.Description, mutationContinuityHint) ||
 				!strings.Contains(tool.Description, "exact retries") ||
