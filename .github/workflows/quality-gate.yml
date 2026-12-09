@@ -144,8 +144,10 @@ jobs:
       - name: Verified stable metadata closeout fast-path verdict
         if: steps.scope.outputs.reason == 'STABLE_METADATA_CLOSEOUT'
         env:
-          EXACT_BEFORE: ${{ github.event.before }}
+          EXACT_BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
+          set -eu
+          test -n "$EXACT_BEFORE"
           git diff --check "$EXACT_BEFORE" HEAD
           echo "CI_STABLE_METADATA_CLOSEOUT=PASS (exact journal receipt, tree, selector and format; not candidate acceptance)"
 

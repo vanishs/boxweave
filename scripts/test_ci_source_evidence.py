@@ -371,6 +371,36 @@ class IntegratedReuse(unittest.TestCase):
         self.assertEqual(ci.reuse_metadata_pr(self.root, original.api, expected, self.base, NOW), {})
         original.api.get.assert_not_called()
 
+    def test_metadata_pr_reads_same_tree_original_not_transitive_receipt(self):
+        original_head = self.commit("original feature")
+        tree = self.git("write-tree")
+        base = self.git("commit-tree", tree, "-p", self.base, "-p", original_head, "-m", "merge")
+        self.git("checkout", "--detach", base)
+        self.git("update-ref", "refs/remotes/origin/v1", base)
+        self.write("VERSION", "1.0.1\n")
+        source = self.commit("version")
+        with patch.object(ci, "environment", return_value=ENV):
+            expected = ci.inputs(self.root, source, {})
+        api = Mock()
+        proof = {"yaml": {"source": original_head}, "shell": {"source": original_head}}
+        def acquire(root, api, expected, producer, event, parent, now, stage, **kw):
+            if producer == base:
+                raise ValueError("protected push has no executed receipt")
+            self.assertEqual((producer, event, parent), (original_head, "pull_request", self.base))
+            self.assertTrue(kw["metadata_only"])
+            return proof
+        with patch.object(ci, "producer_run", return_value={"id": 11, "run_attempt": 1}), \
+                patch.object(ci, "reuse_one", side_effect=acquire) as reads:
+            self.assertEqual(ci.reuse_metadata_pr(self.root, api, expected, base, NOW), proof)
+            self.assertEqual(reads.call_count, 2)
+        with patch.object(ci, "producer_run", side_effect=[{"id": 11}, {"id": 12}, {"id": 12}]), \
+                patch.object(ci, "reuse_one", side_effect=acquire):
+            self.assertEqual(ci.reuse_metadata_pr(self.root, api, expected, base, NOW), {})
+        with patch.object(ci, "producer_run", side_effect=ValueError("protected run failed")), \
+                patch.object(ci, "reuse_one") as reads:
+            self.assertEqual(ci.reuse_metadata_pr(self.root, api, expected, base, NOW), {})
+            reads.assert_not_called()
+
     def test_optional_read_budget_restores_signal_handler(self):
         import signal
         handler = signal.getsignal(signal.SIGALRM)

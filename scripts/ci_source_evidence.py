@@ -471,6 +471,8 @@ def reuse_metadata_pr(root, api, expected, base, now):
             selected = {}
         wanted = {key for key, value in eligibility["static"].items() if value == "VERIFY_ORIGINAL"}
         if wanted <= set(selected):
+            policy.require(producer_run(api, base, "push", None) == protected_run,
+                           "protected base run changed during direct original read")
             return selected
         parents = git(root, "rev-list", "--parents", "-n", "1", base).decode().split()
         if (len(parents) == 3 and parents[0] == base
@@ -486,6 +488,8 @@ def reuse_metadata_pr(root, api, expected, base, now):
                 # any earlier observation. Otherwise retain valid groups.
                 policy.require(producer_run(api, base, "push", None) == protected_run,
                                "protected base run changed")
+        policy.require(producer_run(api, base, "push", None) == protected_run,
+                       "protected base run changed during direct original read")
         return selected
     except FAILURES:
         print("STATIC_SOURCE_REUSE=UNAVAILABLE event=metadata_pr", flush=True)

@@ -436,13 +436,20 @@ def plan(root, candidate, api, reservations, channel="stable", reviews=None, pub
     policy.require(run_git(root, "rev-parse", candidate + "^{commit}") == candidate, "unknown candidate")
     capture_source = capture if capture_source is None else capture_source
 
+    # Stable and active RC can name the same commit. The capture is
+    # immutable source evidence within this one planning invocation.
+    # Live inventory and protected-head checks remain independent.
+    captures = {}
+
     def checked_capture(source):
-        snap = capture_source(root, source)
-        policy.require(snap.get("source") == source, "capture source mismatch")
-        policy.canonical_catalog(snap)
-        if capture_record is not None:
-            capture_record[source] = snap
-        return snap
+        if source not in captures:
+            snap = capture_source(root, source)
+            policy.require(snap.get("source") == source, "capture source mismatch")
+            policy.canonical_catalog(snap)
+            captures[source] = snap
+            if capture_record is not None:
+                capture_record[source] = snap
+        return captures[source]
 
     after = checked_capture(candidate)
     def delta(record):

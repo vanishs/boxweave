@@ -126,8 +126,11 @@ class WorkflowRetention(unittest.TestCase):
                                      for x in ("quality-gate.yml", "v1-s1-check.yml", "v1-release.yml"))
         self.assertIn("name: quality-gate", quality)
         self.assertIn("name: Complete offline Python regression (clean runner)", quality)
-        for name in ("ci-format", "ci-yaml", "ci-shell", "ci-python", "ci-model", "ci-module", "ci-vet", "ci-race", "ci-build"):
-            self.assertIn("run: make " + name, quality)
+        for command in ("python3 scripts/check_format.py", "go run scripts/check_yaml.go",
+                        "python3 scripts/ci_source_checks.py shell", "go vet ./...",
+                        "make ci-python", "make ci-model", "make ci-module", "make ci-race", "make ci-build"):
+            self.assertIn("run: " + command, quality)
+        self.assertIn("EXACT_BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}", quality)
         for job, workflow in (("source-s1", "v1-s1-check.yml"), ("distribution", "v1-release.yml")):
             section = quality.split("\n  " + job + ":\n", 1)[1]
             section = section.split("\n\n", 1)[0]
