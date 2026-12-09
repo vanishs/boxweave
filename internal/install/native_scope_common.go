@@ -61,8 +61,32 @@ func scopedProjectScope(bridge string) api.ConfigMap {
 	return api.ConfigMap{"restricted": "true", "features.networks": "false", "restricted.networks.access": bridge}
 }
 
+// projectPreparationPolicy is code-owned, never a caller-supplied config map.
+// Required capabilities and reviewed absent-only defaults have different
+// semantics. A later release must freeze each adopted stage before changing it.
+type projectPreparationPolicy struct {
+	capabilities api.ConfigMap
+	defaults     api.ConfigMap
+}
+
+func currentProjectPreparationPolicy() projectPreparationPolicy {
+	// P2–P4 decide whether candidate settings merit materialization. Until
+	// then preserve native inheritance and all explicit operator settings.
+	return projectPreparationPolicy{capabilities: scopedProjectCapabilities()}
+}
+
+func (policy projectPreparationPolicy) prepare(original api.ProjectPut) api.ProjectPut {
+	p := projectWithCapabilities(original, policy.capabilities)
+	for key, value := range policy.defaults {
+		if _, present := p.Config[key]; !present {
+			p.Config[key] = value
+		}
+	}
+	return p
+}
+
 func nativePrepareProject(original api.ProjectPut) api.ProjectPut {
-	return projectWithCapabilities(original, scopedProjectCapabilities())
+	return currentProjectPreparationPolicy().prepare(original)
 }
 
 // projectWithCapabilities copies the exact original; unrelated values and
