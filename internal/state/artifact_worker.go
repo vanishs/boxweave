@@ -314,6 +314,14 @@ func (s *Store) openArtifactForImport(ctx context.Context, project, id, original
 // Pin a sealed opaque file under the original's artifact and Box claims.
 // Neither an archive type nor a guessed stage path authorizes publication.
 func (s *Store) openArtifactForFileTransfer(ctx context.Context, project, id, original string) (*os.File, Artifact, error) {
+	return s.openPinnedFileArtifact(ctx, project, id, original, false)
+}
+
+func (s *Store) OpenVolumeFileArtifact(ctx context.Context, project, id, original string) (*os.File, Artifact, error) {
+	return s.openPinnedFileArtifact(ctx, project, id, original, true)
+}
+
+func (s *Store) openPinnedFileArtifact(ctx context.Context, project, id, original string, volume bool) (*os.File, Artifact, error) {
 	var zero Artifact
 	if !validHexID(id) || !validHexID(original) {
 		return nil, zero, ErrInvalid
@@ -321,8 +329,9 @@ func (s *Store) openArtifactForFileTransfer(ctx context.Context, project, id, or
 	defer s.lockArtifact(id)()
 	var count int
 	e := s.db.QueryRowContext(ctx, `SELECT count(*) FROM operations o JOIN operation_resource_claims c ON c.operation_id=o.id
- WHERE o.id=? AND o.layer=? AND o.action='box_file_transfer' AND o.state='DISPATCHING' AND o.native_operation_id=''
- AND c.layer=o.layer AND c.resource_key=? AND json_extract(o.safe_intent,'$.request.mode')='from_artifact' AND json_extract(o.safe_intent,'$.request.artifact_id')=?`, original, project, artifactClaim(id), id).Scan(&count)
+ WHERE o.id=? AND o.layer=? AND o.state='DISPATCHING' AND o.native_operation_id=''
+ AND c.layer=o.layer AND c.resource_key=? AND ((?=0 AND o.action='box_file_transfer' AND json_extract(o.safe_intent,'$.request.mode')='from_artifact' AND json_extract(o.safe_intent,'$.request.artifact_id')=?) OR
+ (?=1 AND o.action='volume_file_import' AND json_extract(o.safe_intent,'$.import_artifact_id')=?))`, original, project, artifactClaim(id), volume, id, volume, id).Scan(&count)
 	if e != nil || count != 1 {
 		return nil, zero, ErrResourceLocked
 	}

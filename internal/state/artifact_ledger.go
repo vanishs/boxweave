@@ -96,7 +96,7 @@ func (i ArtifactIntent) valid(action string) bool {
 	}
 	switch action {
 	case "artifact_begin":
-		return i.ArtifactID == "" && (i.Kind == "instance_backup" || i.Kind == "image" || i.Kind == "volume_backup") && i.Size > 0 && i.Size <= ArtifactMaxBytes && i.Offset == 0 && validTransferHex(i.SHA256, 64)
+		return i.ArtifactID == "" && (i.Kind == "instance_backup" || i.Kind == "image" || i.Kind == "volume_backup" || i.Kind == "file" && i.Size <= TransferMaxBytes) && i.Size > 0 && i.Size <= ArtifactMaxBytes && i.Offset == 0 && validTransferHex(i.SHA256, 64)
 	case "artifact_chunk":
 		return validHexID(i.ArtifactID) && i.Kind == "" && i.Size > 0 && i.Size <= ArtifactChunkBytes && i.Offset >= 0 && i.Offset <= ArtifactMaxBytes-i.Size && validTransferHex(i.SHA256, 64)
 	case "artifact_export_local":
@@ -125,8 +125,8 @@ func readArtifact(ctx context.Context, q artifactQuery, project, id string) (Art
 	e := q.QueryRowContext(ctx, `SELECT o.safe_intent,e.safe_detail,o.action,
  (SELECT count(*) FROM operation_events x WHERE x.operation_id=o.id AND x.state='SUCCEEDED')
  FROM operations o JOIN operation_events e ON e.operation_id=o.id
- WHERE o.layer=? AND o.id=? AND o.action IN ('artifact_begin','backup_export','artifact_from_file','image_export','volume_export') AND o.state='SUCCEEDED'
- AND o.native_operation_id='' AND e.state='SUCCEEDED' AND ((o.action='artifact_begin' AND substr(e.safe_detail,1,15)='ARTIFACT_STAGE:') OR (o.action IN ('backup_export','artifact_from_file','image_export','volume_export') AND substr(e.safe_detail,1,16)='ARTIFACT_EXPORT:'))`, project, id).Scan(&raw, &evidence, &originalAction, &count)
+ WHERE o.layer=? AND o.id=? AND o.action IN ('artifact_begin','backup_export','artifact_from_file','image_export','volume_export','volume_file_export','volume_file_export') AND o.state='SUCCEEDED'
+ AND o.native_operation_id='' AND e.state='SUCCEEDED' AND ((o.action='artifact_begin' AND substr(e.safe_detail,1,15)='ARTIFACT_STAGE:') OR (o.action IN ('backup_export','artifact_from_file','image_export','volume_export','volume_file_export') AND substr(e.safe_detail,1,16)='ARTIFACT_EXPORT:'))`, project, id).Scan(&raw, &evidence, &originalAction, &count)
 	if errors.Is(e, sql.ErrNoRows) {
 		return a, ErrNotFound
 	}
@@ -143,6 +143,15 @@ func readArtifact(ctx context.Context, q artifactQuery, project, id string) (Art
 			return a, ErrState
 		}
 		a = Artifact{ID: id, Kind: "instance_backup", Size: ex.Size, SHA256: ex.SHA256, VerifiedBytes: ex.Size, State: "SEALED", identity: transferStageIdentity{ex.Device, ex.Inode}, SourceBoxID: in.BoxID, SourceBackupID: in.ChildID}
+	} else if originalAction == "volume_file_export" {
+		var in VolumeIntent
+		var ex artifactExportRecord
+		if json.Unmarshal(raw, &in) != nil || !validHexID(in.VolumeID) || !validTransferRef(TransferRef{in.VolumeID, in.FilePath}) ||
+			json.Unmarshal([]byte(strings.TrimPrefix(evidence, artifactExportEvidence)), &ex) != nil ||
+			ex.Size < 0 || ex.Size > TransferMaxBytes || !validTransferHex(ex.SHA256, 64) || ex.Device == "" || ex.Inode == "" {
+			return a, ErrState
+		}
+		a = Artifact{ID: id, Kind: "file", SourceVolumeID: in.VolumeID, SourcePath: in.FilePath, Size: ex.Size, SHA256: ex.SHA256, VerifiedBytes: ex.Size, State: "SEALED", identity: transferStageIdentity{ex.Device, ex.Inode}}
 	} else if originalAction == "volume_export" {
 		var in VolumeIntent
 		var ex artifactExportRecord
@@ -354,7 +363,7 @@ func (s *Store) ListArtifacts(ctx context.Context, project, after string, limit 
 	if limit == 0 {
 		limit = 20
 	}
-	rows, e := s.db.QueryContext(ctx, `SELECT o.id FROM operations o WHERE o.layer=? AND o.action IN ('artifact_begin','backup_export','artifact_from_file','image_export','volume_export')
+	rows, e := s.db.QueryContext(ctx, `SELECT o.id FROM operations o WHERE o.layer=? AND o.action IN ('artifact_begin','backup_export','artifact_from_file','image_export','volume_export','volume_file_export','volume_file_export')
  AND o.state='SUCCEEDED' AND o.id>? AND NOT EXISTS(SELECT 1 FROM operations d WHERE d.layer=o.layer AND d.resource_key='artifact:'||o.id
  AND d.action IN ('artifact_abort','artifact_delete') AND d.state='SUCCEEDED') ORDER BY o.id LIMIT ?`, project, after, limit+1)
 	if e != nil {

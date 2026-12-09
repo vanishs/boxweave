@@ -105,7 +105,7 @@ func (s *Store) checkStageAdmission(ctx context.Context, a Admission) error {
 			return ErrInvalid
 		}
 		path, requested = s.artifactDirectory(), in.Size
-	case "backup_export", "image_export", "artifact_from_file", "volume_export":
+	case "backup_export", "image_export", "artifact_from_file", "volume_export", "volume_file_export":
 		path = s.artifactDirectory()
 	case "box_file_transfer":
 		if a.Transfer == nil || (a.Transfer.Request.Mode != "begin" && a.Transfer.Request.Mode != "chunk") {

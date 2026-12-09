@@ -130,7 +130,7 @@ func configureUXSchema(name string, s *jsonschema.Schema) {
 		s.Properties["size"].Description = fmt.Sprintf("Begin: 1..%s (bytes); chunk: 1..%d bytes; export_local: reviewed size 0..128 MiB; other actions omit.", catalogByteUnit(state.ArtifactMaxBytes, 1<<30, "GiB"), state.ArtifactChunkBytes)
 		s.Properties["sha256"].Description = "Lowercase 64-hex SHA-256; begin, chunk and export_local require it."
 		s.Properties["artifact_id"].Description = "Required for chunk/commit/abort/delete/export_local; omit for begin and from_file."
-		s.Properties["kind"].Description = "Begin only: instance_backup, image or volume_backup; from_file produces an opaque file artifact."
+		s.Properties["kind"].Description = "Begin only: instance_backup, image, volume_backup or file (file up to 128 MiB); from_file produces an opaque file artifact."
 		s.Properties["content_base64"].Description = "Chunk only: canonical base64 of declared bytes."
 		s.Required = nil
 		for _, v := range []struct{ action, required, optional string }{
@@ -205,7 +205,7 @@ func withResourceIDs(r state.Receipt) state.Receipt {
 		r.SnapshotID = r.ID
 	case "backup_create", "volume_backup_create":
 		r.BackupID = r.ID
-	case "backup_export", "artifact_begin", "artifact_from_file", "image_export", "volume_export":
+	case "backup_export", "artifact_begin", "artifact_from_file", "image_export", "volume_export", "volume_file_export":
 		r.ArtifactID = r.ID
 	}
 	return r

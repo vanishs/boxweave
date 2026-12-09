@@ -43,14 +43,14 @@ func readArtifactReservation(ctx context.Context, q artifactQuery, project strin
  SELECT b.action, CASE WHEN b.action='artifact_begin' THEN json_extract(b.safe_intent,'$.size')
  WHEN b.state='SUCCEEDED' THEN COALESCE((SELECT json_extract(substr(e.safe_detail,17),'$.size') FROM operation_events e
  WHERE e.operation_id=b.id AND e.state='SUCCEEDED' AND substr(e.safe_detail,1,16)='ARTIFACT_EXPORT:'),?)
- ELSE CASE WHEN b.action='artifact_from_file' THEN ? ELSE ? END END AS size
- FROM operations b WHERE b.layer=? AND b.action IN ('artifact_begin','backup_export','artifact_from_file','image_export','volume_export')
+ ELSE CASE WHEN b.action IN ('artifact_from_file','volume_file_export') THEN ? ELSE ? END END AS size
+ FROM operations b WHERE b.layer=? AND b.action IN ('artifact_begin','backup_export','artifact_from_file','image_export','volume_export','volume_file_export')
  AND b.state NOT IN ('FAILED','CANCELLED') AND NOT EXISTS(
  SELECT 1 FROM operations d JOIN operation_events e ON e.operation_id=d.id
  WHERE d.layer=b.layer AND d.resource_key='artifact:'||b.id AND d.action IN ('artifact_abort','artifact_delete')
  AND d.state='SUCCEEDED' AND e.state='SUCCEEDED' AND e.safe_detail='ARTIFACT_REMOVED'))
  SELECT count(*),COALESCE(sum(size),0),
- COALESCE(sum(CASE WHEN typeof(size)='integer' AND size BETWEEN CASE WHEN action='artifact_from_file' THEN 0 ELSE 1 END AND ? THEN 0 ELSE 1 END),0)
+ COALESCE(sum(CASE WHEN typeof(size)='integer' AND size BETWEEN CASE WHEN action IN ('artifact_from_file','volume_file_export') THEN 0 ELSE 1 END AND ? THEN 0 ELSE 1 END),0)
  FROM reserved`, ArtifactMaxBytes, TransferMaxBytes, ArtifactMaxBytes, project, ArtifactMaxBytes).Scan(&count, &size, &invalid)
 	if e == nil && (count < 0 || size < 0 || invalid != 0) {
 		e = ErrState
@@ -153,6 +153,10 @@ func (w Worker) SubmitBackupExport(id string, effect BackupExportEffect) error {
 	return w.submitArtifactExport(id, "backup_export", ArtifactMaxBytes, effect)
 }
 
+func (w Worker) SubmitVolumeFileExport(id string, effect BackupExportEffect) error {
+	return w.submitArtifactExport(id, "volume_file_export", TransferMaxBytes, effect)
+}
+
 func (w Worker) SubmitFileArtifact(id string, effect BackupExportEffect) error {
 	return w.submitArtifactExport(id, "artifact_from_file", TransferMaxBytes, effect)
 }
@@ -199,7 +203,7 @@ func (w Worker) executeArtifactExport(id, action string, limit int64, effect Bac
 		// fails before settlement, remove only our exact private stage.
 		// A failed or uncertain database commit is not a cleanup warrant.
 		settling := false
-		if action == "image_export" || action == "volume_export" {
+		if action == "image_export" || action == "volume_export" || action == "volume_file_export" {
 			defer func() {
 				if result == nil || settling {
 					return
@@ -223,6 +227,8 @@ func (w Worker) executeArtifactExport(id, action string, limit int64, effect Bac
 				class := "IMAGE_EXPORT_STAGE_DISCARDED"
 				if action == "volume_export" {
 					class = "VOLUME_EXPORT_STAGE_DISCARDED"
+				} else if action == "volume_file_export" {
+					class = "VOLUME_FILE_EXPORT_STAGE_DISCARDED"
 				}
 				if err = s.transition(context.Background(), id, "DISPATCHING", "FAILED", "", class); err == nil {
 					result = nil
@@ -239,7 +245,7 @@ func (w Worker) executeArtifactExport(id, action string, limit int64, effect Bac
 		if e != nil {
 			return e
 		}
-		if reported < 0 || (reported == 0 && action != "artifact_from_file") || reported != writer.n || reported > limit {
+		if reported < 0 || (reported == 0 && action != "artifact_from_file" && action != "volume_file_export") || reported != writer.n || reported > limit {
 			return ErrState
 		}
 		if e = f.Sync(); e != nil {

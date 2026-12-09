@@ -65,14 +65,14 @@ func volumeNameClaim(name string) string { return "volume-name:" + name }
 
 func IsVolumeAction(action string) bool {
 	switch action {
-	case "volume_create", "volume_copy", "volume_resize", "volume_update", "volume_snapshot_update", "volume_attach", "volume_detach", "volume_delete", volumeSnapshotCreate, "volume_snapshot_delete", "volume_snapshot_restore", volumeBackupCreate, "volume_backup_delete", "volume_export", "volume_import", "volume_file_create", "volume_file_mkdir":
+	case "volume_create", "volume_copy", "volume_resize", "volume_update", "volume_snapshot_update", "volume_attach", "volume_detach", "volume_delete", volumeSnapshotCreate, "volume_snapshot_delete", "volume_snapshot_restore", volumeBackupCreate, "volume_backup_delete", "volume_export", "volume_import", "volume_file_create", "volume_file_mkdir", "volume_file_export", "volume_file_import":
 		return true
 	}
 	return false
 }
 
 func synchronousVolumeAction(action string) bool {
-	return action == "volume_create" || action == "volume_resize" || action == "volume_update" || action == "volume_snapshot_update" || action == "volume_delete" || action == "volume_snapshot_restore" || action == "volume_file_create" || action == "volume_file_mkdir"
+	return action == "volume_create" || action == "volume_resize" || action == "volume_update" || action == "volume_snapshot_update" || action == "volume_delete" || action == "volume_snapshot_restore" || action == "volume_file_create" || action == "volume_file_mkdir" || action == "volume_file_import"
 }
 
 const volumeCreatedPrefix = "VOL_CREATED:"
@@ -242,7 +242,7 @@ func validateVolumeAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, cla
 			!validTransferHex(in.FileSHA256, 64) || in.FilePermissions < 0 || in.FilePermissions > 512 {
 			return ErrInvalid
 		}
-	case "volume_file_mkdir":
+	case "volume_file_mkdir", "volume_file_export", "volume_file_import":
 		if !validTransferRef(TransferRef{in.VolumeID, in.FilePath}) || in.FileBytes != 0 || in.FileSHA256 != "" || in.FilePermissions != 0 {
 			return ErrInvalid
 		}
@@ -276,6 +276,18 @@ func validateVolumeAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, cla
 			return err
 		}
 		if artifact.Kind != "volume_backup" || artifact.State != "SEALED" {
+			return ErrState
+		}
+		want = append(want, artifactClaim(in.ImportArtifactID))
+	} else if a.Action == "volume_file_import" {
+		if !validHexID(in.ImportArtifactID) {
+			return ErrInvalid
+		}
+		artifact, err := readArtifact(ctx, tx, a.Layer, in.ImportArtifactID)
+		if err != nil {
+			return err
+		}
+		if artifact.Kind != "file" || artifact.State != "SEALED" || artifact.Size < 0 || artifact.Size > TransferMaxBytes {
 			return ErrState
 		}
 		want = append(want, artifactClaim(in.ImportArtifactID))
@@ -375,6 +387,9 @@ func validateVolumeAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, cla
 	}
 	if a.Action == "volume_export" {
 		return reserveArtifactBytes(ctx, tx, a.Layer, ArtifactMaxBytes)
+	}
+	if a.Action == "volume_file_export" {
+		return reserveArtifactBytes(ctx, tx, a.Layer, TransferMaxBytes)
 	}
 	return nil
 }

@@ -18,6 +18,8 @@ type VolumeRecoveryEvidence struct {
 	PriorPath, TargetPool, CopySize, Policy string
 	SnapshotCreatedAt                       string
 	BackupCreatedAt                         string `json:",omitempty"`
+	FileArtifactBytes                       int64  `json:",omitempty"`
+	FileArtifactSHA256                      string `json:",omitempty"`
 	DescriptionValue                        string
 	DescriptionPresent                      bool
 	SyncAck, PriorReadOnly                  bool
@@ -116,6 +118,13 @@ func readVolumeRecoveryEvidence(ctx context.Context, q credentialRowQuery, t Rec
 		}
 		out.BackupCreatedAt = backup.CreatedAt
 	}
+	if t.Action == "volume_file_import" {
+		a, err := readArtifact(ctx, q, t.Layer, out.Intent.ImportArtifactID)
+		if err != nil || a.Kind != "file" || a.State != "SEALED" || a.Size < 0 || a.Size > TransferMaxBytes {
+			return out, ErrResourceLocked
+		}
+		out.FileArtifactBytes, out.FileArtifactSHA256 = a.Size, a.SHA256
+	}
 	var err error
 	out.TargetPool, err = readVolumePreparedValue(ctx, q, t.ID, volumePreparedPrefix)
 	if err != nil {
@@ -171,6 +180,13 @@ func finishVolumeRecoveryTx(ctx context.Context, tx *sql.Tx, t RecoveryTarget, p
 	if t.Action == "volume_import" {
 		artifact, err := readArtifact(ctx, tx, t.Layer, e.Intent.ImportArtifactID)
 		if err != nil || artifact.Kind != "volume_backup" || artifact.State != "SEALED" {
+			return ErrResourceLocked
+		}
+		expected = append(expected, artifactClaim(e.Intent.ImportArtifactID))
+	}
+	if t.Action == "volume_file_import" {
+		a, err := readArtifact(ctx, tx, t.Layer, e.Intent.ImportArtifactID)
+		if err != nil || a.Kind != "file" || a.State != "SEALED" || a.Size != e.FileArtifactBytes || a.SHA256 != e.FileArtifactSHA256 {
 			return ErrResourceLocked
 		}
 		expected = append(expected, artifactClaim(e.Intent.ImportArtifactID))
