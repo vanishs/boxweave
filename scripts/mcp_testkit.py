@@ -14,6 +14,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import time
 from typing import Any, Callable, Iterator, Mapping
 from urllib.parse import urlsplit
@@ -158,20 +159,46 @@ def token_from_env(name: str = "BOXWEAVE_MCP_TOKEN") -> str:
     return _safe_token(os.environ.get(name, ""))
 
 
+PRIVATE_CREDENTIAL_FILE_MAX_BYTES = 64 * 1024
+
+
+def _private_credential_text(path: str | Path) -> str:
+    """Read one bounded private regular file from a trusted local directory."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+        try:
+            before = os.fstat(fd)
+            uid = os.geteuid()
+            # Preserve existing explicitly authorized local root-operated CI
+            # readers of runner-owned private receipts; nonroot must own the file.
+            if (not stat.S_ISREG(before.st_mode) or (uid != 0 and before.st_uid != uid)
+                    or before.st_mode & 0o077
+                    or not 0 < before.st_size <= PRIVATE_CREDENTIAL_FILE_MAX_BYTES):
+                raise ValueError("invalid private credential file")
+            with os.fdopen(fd, "rb", closefd=False) as stream:
+                data = stream.read(PRIVATE_CREDENTIAL_FILE_MAX_BYTES + 1)
+            after = os.fstat(fd)
+
+            def fingerprint(st):
+                return (st.st_dev, st.st_ino, st.st_mode, st.st_uid, st.st_size,
+                        st.st_mtime_ns, st.st_ctime_ns)
+
+            if len(data) != before.st_size or fingerprint(before) != fingerprint(after):
+                raise ValueError("invalid private credential file")
+            return data.decode("utf-8")
+        finally:
+            os.close(fd)
+    except (OSError, UnicodeError, ValueError):
+        raise ValueError("invalid private credential file") from None
+
+
 def token_from_file(path: str | Path) -> str:
-    file = Path(path)
-    st = file.stat()
-    if not file.is_file() or (st.st_mode & 0o077):
-        raise ValueError("token file must be a regular owner-only file (chmod 600)")
-    return _safe_token(file.read_text(encoding="utf-8").strip())
+    return _safe_token(_private_credential_text(path).strip())
 
 
 def token_receipt_id(path: str | Path) -> str:
     """Read only the exact ID from a private token-create receipt."""
-    file = Path(path)
-    if not file.is_file() or file.stat().st_mode & 0o077:
-        raise ValueError("token receipt must be a regular owner-only file (chmod 600)")
-    lines = file.read_text(encoding="utf-8").splitlines()
+    lines = _private_credential_text(path).splitlines()
     if len(lines) != 2 or not lines[1].startswith("token="):
         raise ValueError("invalid token-create receipt")
     match = re.fullmatch(r"id=([0-9a-f]{32}) expires=\S+", lines[0])
