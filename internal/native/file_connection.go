@@ -14,6 +14,12 @@ import (
 // Bind only this private, already-confined SDK handle's dial to the request
 // lifetime. Preserve its original destination and official SFTP endpoint.
 func openBoundedGuestFileConn(ctx context.Context, c incus.InstanceServer, name, socket, project string) (net.Conn, func(), error) {
+	return openBoundedFileConn(ctx, c, socket, project, func() (net.Conn, error) {
+		return c.GetInstanceFileSFTPConn(name)
+	})
+}
+
+func openBoundedFileConn(ctx context.Context, c incus.InstanceServer, socket, project string, upgrade func() (net.Conn, error)) (net.Conn, func(), error) {
 	info, err := c.GetConnectionInfo()
 	if err != nil {
 		return nil, nil, err
@@ -31,9 +37,7 @@ func openBoundedGuestFileConn(ctx context.Context, c incus.InstanceServer, name,
 	dial := func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", info.SocketPath)
 	}
-	return boundedGuestFileUpgrade(ctx, h, dial, func() (net.Conn, error) {
-		return c.GetInstanceFileSFTPConn(name)
-	})
+	return boundedGuestFileUpgrade(ctx, h, dial, upgrade)
 }
 
 // The original transport is restored before any further SDK use. The

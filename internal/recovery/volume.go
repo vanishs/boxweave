@@ -25,13 +25,43 @@ func (s Service) observeVolumeRecovery(ctx context.Context, t state.RecoveryTarg
 		return block()
 	}
 	e := t.Volume
-	sync := t.Action == "volume_create" || t.Action == "volume_resize" || t.Action == "volume_update" || t.Action == "volume_snapshot_update" || t.Action == "volume_delete" || t.Action == "volume_snapshot_restore"
+	sync := t.Action == "volume_create" || t.Action == "volume_resize" || t.Action == "volume_update" || t.Action == "volume_snapshot_update" || t.Action == "volume_delete" || t.Action == "volume_snapshot_restore" || t.Action == "volume_file_create" || t.Action == "volume_file_mkdir" || t.Action == "volume_file_import"
 	if sync && (!e.SyncAck || t.NativeID != "") || !sync && t.NativeID == "" {
 		return block()
 	}
 	source := native.VolumeIdentity{ID: e.Intent.VolumeID, Pool: e.Pool, CreatedAt: e.CreatedAt}
 	createdAt := ""
 	switch t.Action {
+	case "volume_file_create", "volume_file_mkdir", "volume_file_import":
+		verifier, ok := s.Native.(interface {
+			VerifyVolumeFile(context.Context, native.VolumeIdentity, string, int64, string, int) error
+		})
+		size, digest := e.Intent.FileBytes, e.Intent.FileSHA256
+		if t.Action == "volume_file_import" {
+			size, digest = e.FileArtifactBytes, e.FileArtifactSHA256
+			if digest == "" {
+				return block()
+			}
+		}
+		if !ok || verifier.VerifyVolumeFile(ctx, source, e.Intent.FilePath, size, digest, e.Intent.FilePermissions) != nil {
+			return block()
+		}
+	case "volume_import":
+		verifier, ok := s.Native.(interface {
+			VerifyImportedVolume(context.Context, native.VolumeIdentity, string, int64, *string) (string, error)
+		})
+		if !ok || e.TargetPool == "" {
+			return block()
+		}
+		var desc *string
+		if e.DescriptionPresent {
+			desc = &e.DescriptionValue
+		}
+		at, err := verifier.VerifyImportedVolume(ctx, native.VolumeIdentity{ID: t.ID, Pool: e.TargetPool}, t.NativeID, e.Intent.SizeGiB, desc)
+		if err != nil || at == "" {
+			return block()
+		}
+		createdAt = at
 	case "volume_create", "volume_copy":
 		if e.TargetPool == "" {
 			return block()
@@ -48,6 +78,31 @@ func (s Service) observeVolumeRecovery(ctx context.Context, t state.RecoveryTarg
 				return block()
 			}
 		}
+	case "volume_backup_create", "volume_backup_delete":
+		verifier, ok := s.Native.(interface {
+			VerifyVolumeBackup(context.Context, native.VolumeIdentity, native.VolumeBackupIdentity, string, string, *time.Time) (string, error)
+		})
+		if !ok {
+			return block()
+		}
+		action := strings.TrimPrefix(t.Action, "volume_backup_")
+		backup := native.VolumeBackupIdentity{ID: e.Intent.BackupID, CreatedAt: e.BackupCreatedAt}
+		if action == "create" {
+			backup.ID = t.ID
+		}
+		var expiry *time.Time
+		if e.Intent.ExpiresAt != "" {
+			value, err := time.Parse(time.RFC3339, e.Intent.ExpiresAt)
+			if err != nil {
+				return block()
+			}
+			expiry = &value
+		}
+		at, err := verifier.VerifyVolumeBackup(ctx, source, backup, action, t.NativeID, expiry)
+		if err != nil {
+			return block()
+		}
+		createdAt = at
 	case "volume_snapshot_create", "volume_snapshot_restore", "volume_snapshot_delete":
 		verifier, ok := s.Native.(interface {
 			VerifyVolumeSnapshot(context.Context, native.VolumeIdentity, native.VolumeSnapshotIdentity, string, string) (string, error)

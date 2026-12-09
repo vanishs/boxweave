@@ -565,6 +565,9 @@ fi
 if test "${PR178_SCOPED_N2:-0}" = 1; then
   sudo python3 scripts/pr178_n2_scoped_lifecycle.py "$project" "$work/actor.receipt"
   echo PR178_N2_CLEAN_INSTALLED_LIFECYCLE_PASS
+  if test -z "$release_version" && test "${PR182_SCOPED_RETIREMENT:-0}" = 0; then
+    sudo python3 scripts/pr268_volume_installed.py "$project" "$work/actor.receipt" --disposable-lab --named-zstd
+  fi
   if test "${PR182_SCOPED_RETIREMENT:-0}" = 1; then
     sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" N2_EXACT_HEAD="$N2_EXACT_HEAD" python3 scripts/pr182_scoped_retirement.py "$project" "$work/actor.receipt" "$work/candidate-a" "$first"
     # Reuse the already-running second-install workloads on the PR candidate.

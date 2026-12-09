@@ -161,7 +161,7 @@ func checkLocalDeliveryDirectory(path string, parentUID uint32, dir *os.File, se
 }
 
 func artifactMatchesLocalReview(a Artifact, r LocalArtifactReview) bool {
-	return r.valid() && a.ID == r.ArtifactID && a.Kind == "file" && a.State == "SEALED" &&
+	return r.valid() && a.ID == r.ArtifactID && (a.Kind == "file" || a.Kind == "volume_backup") && a.State == "SEALED" &&
 		a.Size == r.Size && a.VerifiedBytes == r.Size && a.SHA256 == r.SHA256 && a.Final == nil && a.PendingRange == nil
 }
 

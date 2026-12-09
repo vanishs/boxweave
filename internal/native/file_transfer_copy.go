@@ -125,12 +125,16 @@ func publishGuestObserved(ctx context.Context, c *sftp.Client, p string, size in
 // PublishGuestTransfer is internal: the caller holds a durable destination
 // claim and has independently verified the entire private source stage.
 func (r Reader) PublishGuestTransfer(ctx context.Context, name, uuid, p string, src io.Reader, size int64, expected string, authorize func() error) error {
+	return r.BoxFiles(name, uuid).Publish(ctx, p, src, size, expected, authorize)
+}
+
+func (engine FileEngine) Publish(ctx context.Context, p string, src io.Reader, size int64, expected string, authorize func() error) error {
 	if !SafeGuestFilePath(p) || src == nil || len(expected) != 64 || size < 0 || size > MaxGuestTransferBytes {
 		return ErrGuestFilePreDispatchDenied
 	}
 	ctx, cancel := context.WithTimeout(ctx, guestTransferSessionTimeout)
 	defer cancel()
-	c, cleanup, _, verify, e := r.guestSFTPWithTimeout(ctx, name, uuid, 0, guestTransferSessionTimeout)
+	c, cleanup, _, verify, e := engine.open(ctx, 0, guestTransferSessionTimeout)
 	if e != nil {
 		return ErrGuestFilePreDispatchDenied
 	}
@@ -142,13 +146,17 @@ func (r Reader) PublishGuestTransfer(ctx context.Context, name, uuid, p string, 
 // ExportGuestFile streams an exact regular file into a caller-owned bounded
 // private sink. The result describes observed bytes, not a guest snapshot.
 func (r Reader) ExportGuestFile(ctx context.Context, name, uuid, p string, dst io.Writer) (GuestTransferObservation, error) {
+	return r.BoxFiles(name, uuid).Export(ctx, p, dst)
+}
+
+func (engine FileEngine) Export(ctx context.Context, p string, dst io.Writer) (GuestTransferObservation, error) {
 	var zero GuestTransferObservation
 	if !SafeGuestFilePath(p) || dst == nil {
 		return zero, ErrGuestFilePreDispatchDenied
 	}
 	ctx, cancel := context.WithTimeout(ctx, guestTransferSessionTimeout)
 	defer cancel()
-	c, cleanup, _, verify, e := r.guestSFTPWithTimeout(ctx, name, uuid, 0, guestTransferSessionTimeout)
+	c, cleanup, _, verify, e := engine.open(ctx, 0, guestTransferSessionTimeout)
 	if e != nil {
 		return zero, e
 	}

@@ -46,7 +46,18 @@ var operationRelations = []relationSpec{
 	{"backup", "created", "backup_create", "", true},
 	{"volume", "created", "volume_create", "", true},
 	{"volume", "created", "volume_copy", "", true},
+	{"volume", "created", "volume_import", "", true},
+	{"artifact", "source", "volume_import", "import_artifact_id", false},
+	{"volume", "source", "volume_export", "volume_id", false},
+	{"volume_backup", "source", "volume_export", "backup_id", false},
+	{"artifact", "created", "volume_export", "", true},
 	{"volume", "source", "volume_copy", "volume_id", false},
+	{"volume", "source", "volume_file_export", "volume_id", false},
+	{"artifact", "created", "volume_file_export", "", true},
+	{"volume", "affected", "volume_file_import", "volume_id", false},
+	{"artifact", "source", "volume_file_import", "import_artifact_id", false},
+	{"volume", "affected", "volume_file_create", "volume_id", false},
+	{"volume", "affected", "volume_file_mkdir", "volume_id", false},
 	{"volume", "affected", "volume_resize", "volume_id", false},
 	{"volume", "affected", "volume_update", "volume_id", false},
 	{"volume", "affected", "volume_snapshot_update", "volume_id", false},
@@ -60,6 +71,10 @@ var operationRelations = []relationSpec{
 	{"volume_snapshot", "created", "volume_snapshot_create", "", true},
 	{"volume_snapshot", "affected", "volume_snapshot_delete", "snapshot_id", false},
 	{"volume_snapshot", "source", "volume_snapshot_restore", "snapshot_id", false},
+	{"volume", "source", "volume_backup_create", "volume_id", false},
+	{"volume", "affected", "volume_backup_delete", "volume_id", false},
+	{"volume_backup", "created", "volume_backup_create", "", true},
+	{"volume_backup", "affected", "volume_backup_delete", "backup_id", false},
 	{"artifact", "source", "box_create", "import_artifact_id", false},
 	{"artifact", "source", "image_import", "import_artifact_id", false},
 	{"artifact", "created", "backup_export", "", true},
@@ -83,7 +98,7 @@ func validOperationResource(kind, id string) bool {
 	switch kind {
 	case "box":
 		return validActivityBoxID(id)
-	case "image", "snapshot", "backup", "volume", "volume_snapshot", "artifact", "transfer", "forward":
+	case "image", "snapshot", "backup", "volume", "volume_snapshot", "volume_backup", "artifact", "transfer", "forward":
 		return validHexID(id)
 	}
 	return false

@@ -67,6 +67,25 @@ func TestP3VolumeLedgerLifecycleAndRecovery(t *testing.T) {
 	if v.Name != "data" || v.Pool != "pool" || v.CreatedAt != created || v.Attachment != nil {
 		t.Fatal(v)
 	}
+	_, releaseRead, err := s.BeginVolumeFileRead(ctx, layer, r.ID)
+	must(err)
+	if _, err = admit("volume_delete", "p3-read-gate-delete", volumeClaim(r.ID), VolumeIntent{VolumeID: r.ID}); !errors.Is(err, ErrResourceLocked) {
+		t.Fatal("admitted delete during read gate", err)
+	}
+	if replay, err := admit("volume_create", "p3-create-original", volumeNameClaim(in.Name), in); err != nil || !replay.Duplicate {
+		t.Fatal("read gate blocked exact replay", err)
+	}
+	releaseRead()
+	fileIntent := VolumeIntent{VolumeID: r.ID, FilePath: "/fixture", FileBytes: 4, FileSHA256: hashTransferBytes([]byte("data")), FilePermissions: 0651}
+	fileOriginal, err := admit("volume_file_create", "p3-file-create-original", volumeClaim(r.ID), fileIntent)
+	must(err)
+	if _, unlock, err := s.BeginVolumeFileRead(ctx, layer, r.ID); err == nil {
+		unlock()
+		t.Fatal("read gate ignored active file mutation")
+	}
+	must(s.Claim(ctx, fileOriginal.ID))
+	must(s.RecordVolumeSyncAck(ctx, fileOriginal.ID))
+	must(s.Verified(ctx, fileOriginal.ID))
 	if _, err := s.OwnedVolume(ctx, "foreign", r.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatal("foreign volume visible", err)
 	}
@@ -93,6 +112,18 @@ func TestP3VolumeLedgerLifecycleAndRecovery(t *testing.T) {
 	must(err)
 	if len(filtered) != 0 || next != "" {
 		t.Fatal("foreign attachment exposed", filtered, next)
+	}
+	if _, unlock, err := s.BeginVolumeFileRead(ctx, layer, r.ID); !errors.Is(err, ErrDependencyReview) {
+		if unlock != nil {
+			unlock()
+		}
+		t.Fatal("attached volume file read accepted", err)
+	}
+	if _, err := admit("volume_file_create", "p3-file-create-attached", volumeClaim(r.ID), fileIntent); !errors.Is(err, ErrDependencyReview) {
+		t.Fatal("attached volume file mutation accepted", err)
+	}
+	if _, err := admit(volumeBackupCreate, "p1-backup-attached", volumeClaim(r.ID), VolumeIntent{VolumeID: r.ID}); !errors.Is(err, ErrDependencyReview) {
+		t.Fatal("attached backup creation accepted", err)
 	}
 	if _, err := admit("volume_delete", "p3-delete-attached", volumeClaim(r.ID), VolumeIntent{VolumeID: r.ID}); !errors.Is(err, ErrDependencyReview) {
 		t.Fatal("attached volume deletion accepted", err)
@@ -164,6 +195,62 @@ func TestP3VolumeLedgerLifecycleAndRecovery(t *testing.T) {
 	must(s.Verified(ctx, deleteSnapshot.ID))
 	if _, err = s.OwnedVolumeSnapshot(ctx, layer, r.ID, snapshot.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatal("deleted snapshot visible", err)
+	}
+	backupIntent := VolumeIntent{VolumeID: r.ID}
+	backup, err := admit(volumeBackupCreate, "p1-create-backup", volumeClaim(r.ID), backupIntent)
+	must(err)
+	replay, err := admit(volumeBackupCreate, "p1-create-backup", volumeClaim(r.ID), backupIntent)
+	must(err)
+	if !replay.Duplicate || replay.ID != backup.ID {
+		t.Fatal("backup replay created another original", replay)
+	}
+	if _, err := admit(volumeBackupCreate, "p1-create-backup", volumeClaim(copy.ID), VolumeIntent{VolumeID: copy.ID}); !errors.Is(err, ErrConflict) {
+		t.Fatal("changed backup replay accepted", err)
+	}
+	for _, action := range []string{volumeBackupCreate, "volume_delete", volumeSnapshotCreate} {
+		if _, err := admit(action, "p1-busy-"+action, volumeClaim(r.ID), backupIntent); err == nil {
+			t.Fatal("conflicting volume operation admitted", action)
+		}
+	}
+	must(s.Claim(ctx, backup.ID))
+	must(s.NativeAck(ctx, backup.ID, rNative))
+	must(s.RecordVolumeBackupIdentity(ctx, backup.ID, rNative, created))
+	if _, err = s.OwnedVolumeBackup(ctx, layer, r.ID, backup.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatal("unsettled backup visible", err)
+	}
+	must(s.Unknown(ctx, backup.ID, "VERIFYING", "TEST_LOST_ACK"))
+	if _, err := admit(volumeBackupCreate, "p1-unknown-backup", volumeClaim(r.ID), backupIntent); err == nil {
+		t.Fatal("UNKNOWN backup claim did not block conflicting admission")
+	}
+	backupTarget, err := s.ReadRecoveryTarget(ctx, layer, backup.ID)
+	must(err)
+	backupRequest := RecoveryRequest{Layer: layer, ActorID: tok.ID, TokenID: tok.ID, OriginalID: backup.ID, Key: "p1-backup-recovery"}
+	backupProof := RecoveryProof{Kind: RecoverySettle, Reason: "VOLUME_TERMINAL_NO_REPLAY", Fingerprint: strings.Repeat("e", 64), NativeID: rNative, Volume: backupTarget.Volume, VolumeCreatedAt: created}
+	_, err = s.CommitScopedRecovery(ctx, backupRequest, backupTarget, backupProof)
+	must(err)
+	backups, cursor, err := s.ListOwnedVolumeBackups(ctx, layer, r.ID, "", 1)
+	must(err)
+	if len(backups) != 1 || backups[0].ID != backup.ID || backups[0].CreatedAt != created || cursor != "" {
+		t.Fatal(backups, cursor)
+	}
+	if _, err = s.OwnedVolumeBackup(ctx, "foreign", r.ID, backup.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatal("foreign backup visible", err)
+	}
+	if _, err = admit("volume_backup_delete", "p1-wrong-parent-backup", volumeClaim(copy.ID), VolumeIntent{VolumeID: copy.ID, BackupID: backup.ID}); !errors.Is(err, ErrNotFound) {
+		t.Fatal("wrong parent backup delete admitted", err)
+	}
+	finalReplay, err := admit(volumeBackupCreate, "p1-create-backup", volumeClaim(r.ID), backupIntent)
+	must(err)
+	if !finalReplay.Duplicate || finalReplay.ID != backup.ID || finalReplay.State != "SUCCEEDED" {
+		t.Fatal("settled backup original replay mismatch", finalReplay)
+	}
+	deleteBackup, err := admit("volume_backup_delete", "p1-delete-backup", volumeClaim(r.ID), VolumeIntent{VolumeID: r.ID, BackupID: backup.ID})
+	must(err)
+	must(s.Claim(ctx, deleteBackup.ID))
+	must(s.NativeAck(ctx, deleteBackup.ID, rNative))
+	must(s.Verified(ctx, deleteBackup.ID))
+	if _, err = s.OwnedVolumeBackup(ctx, layer, r.ID, backup.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatal("deleted backup visible", err)
 	}
 	list, next, err := s.ListOwnedVolumes(ctx, layer, "", 1)
 	must(err)

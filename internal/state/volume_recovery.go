@@ -17,6 +17,9 @@ type VolumeRecoveryEvidence struct {
 	Pool, CreatedAt, PriorBoxID, PriorName  string
 	PriorPath, TargetPool, CopySize, Policy string
 	SnapshotCreatedAt                       string
+	BackupCreatedAt                         string `json:",omitempty"`
+	FileArtifactBytes                       int64  `json:",omitempty"`
+	FileArtifactSHA256                      string `json:",omitempty"`
 	DescriptionValue                        string
 	DescriptionPresent                      bool
 	SyncAck, PriorReadOnly                  bool
@@ -88,7 +91,7 @@ func readVolumeRecoveryEvidence(ctx context.Context, q credentialRowQuery, t Rec
 		out.DescriptionValue = *out.Intent.Description
 		out.Intent.Description = nil
 	}
-	if t.Action != "volume_create" {
+	if t.Action != "volume_create" && t.Action != "volume_import" {
 		v, err := readOwnedVolume(ctx, q, t.Layer, out.Intent.VolumeID)
 		if errors.Is(err, ErrNotFound) {
 			return VolumeRecoveryEvidence{}, nil
@@ -107,6 +110,24 @@ func readVolumeRecoveryEvidence(ctx context.Context, q credentialRowQuery, t Rec
 			return out, err
 		}
 		out.SnapshotCreatedAt = snap.CreatedAt
+	}
+	if out.Intent.BackupID != "" {
+		backup, err := readVolumeBackup(ctx, q, t.Layer, out.Intent.VolumeID, out.Intent.BackupID)
+		if err != nil {
+			return out, err
+		}
+		out.BackupCreatedAt = backup.CreatedAt
+	}
+	if t.Action == "volume_file_import" {
+		aq, ok := q.(artifactQuery)
+		if !ok {
+			return out, ErrResourceLocked
+		}
+		a, err := readArtifact(ctx, aq, t.Layer, out.Intent.ImportArtifactID)
+		if err != nil || a.Kind != "file" || a.State != "SEALED" || a.Size < 0 || a.Size > TransferMaxBytes {
+			return out, ErrResourceLocked
+		}
+		out.FileArtifactBytes, out.FileArtifactSHA256 = a.Size, a.SHA256
 	}
 	var err error
 	out.TargetPool, err = readVolumePreparedValue(ctx, q, t.ID, volumePreparedPrefix)
@@ -144,14 +165,14 @@ func finishVolumeRecoveryTx(ctx context.Context, tx *sql.Tx, t RecoveryTarget, p
 		return ErrResourceLocked
 	}
 	var expected []string
-	newVolume := t.Action == "volume_create" || t.Action == "volume_copy"
+	newVolume := t.Action == "volume_create" || t.Action == "volume_copy" || t.Action == "volume_import"
 	if newVolume {
 		if !ValidVolumeName(e.Intent.Name) || t.Resource != volumeNameClaim(e.Intent.Name) || !ValidVolumeName(e.TargetPool) {
 			return ErrResourceLocked
 		}
 		expected = append(expected, t.Resource)
 	}
-	if t.Action != "volume_create" {
+	if t.Action != "volume_create" && t.Action != "volume_import" {
 		if !validHexID(e.Intent.VolumeID) || !ValidVolumeName(e.Pool) || e.CreatedAt == "" {
 			return ErrResourceLocked
 		}
@@ -159,6 +180,20 @@ func finishVolumeRecoveryTx(ctx context.Context, tx *sql.Tx, t RecoveryTarget, p
 		if !newVolume && t.Resource != volumeClaim(e.Intent.VolumeID) {
 			return ErrResourceLocked
 		}
+	}
+	if t.Action == "volume_import" {
+		artifact, err := readArtifact(ctx, tx, t.Layer, e.Intent.ImportArtifactID)
+		if err != nil || artifact.Kind != "volume_backup" || artifact.State != "SEALED" {
+			return ErrResourceLocked
+		}
+		expected = append(expected, artifactClaim(e.Intent.ImportArtifactID))
+	}
+	if t.Action == "volume_file_import" {
+		a, err := readArtifact(ctx, tx, t.Layer, e.Intent.ImportArtifactID)
+		if err != nil || a.Kind != "file" || a.State != "SEALED" || a.Size != e.FileArtifactBytes || a.SHA256 != e.FileArtifactSHA256 {
+			return ErrResourceLocked
+		}
+		expected = append(expected, artifactClaim(e.Intent.ImportArtifactID))
 	}
 	if t.Action == "volume_attach" || t.Action == "volume_detach" {
 		if t.OwnedState != "OWNED" || t.UUID != t.Incarnation || t.UUID != e.Intent.BoxID || !validImageFingerprint(e.Policy) ||
@@ -230,6 +265,10 @@ func finishVolumeRecoveryTx(ctx context.Context, tx *sql.Tx, t RecoveryTarget, p
 		}
 	} else if t.Action == volumeSnapshotCreate {
 		if err := recordVolumeSnapshotIdentity(ctx, tx, t.ID, p.VolumeCreatedAt, now); err != nil {
+			return err
+		}
+	} else if t.Action == volumeBackupCreate {
+		if err := recordVolumeBackupIdentity(ctx, tx, t.ID, p.VolumeCreatedAt, now); err != nil {
 			return err
 		}
 	} else if p.VolumeCreatedAt != "" {

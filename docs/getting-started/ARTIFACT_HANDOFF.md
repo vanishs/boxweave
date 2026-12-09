@@ -2,7 +2,9 @@
 
 Use the optional [artifact_handoff.py](../../scripts/artifact_handoff.py)
 utility from a matching source checkout with Python 3.10+ on Linux. It is
-not installed by the binary installer. It uses the existing authenticated
+not installed by the binary installer. This Python utility supports file-kind
+Artifacts only; portable Volume backup Artifacts use bounded artifact_read
+ranges or the matching native Host delivery contract below. It uses the existing authenticated
 MCP connection, not a Host shell or direct Artifact Store access. Root is
 not needed. It does not create tokens or send any mutating tools.
 
@@ -50,7 +52,8 @@ The installed binary's artifact-export-local command provides
 an alternative for an independently authorized local operator using the
 existing nonroot BoxWeave service identity. It requires the exact
 installed binary and current manifest, the reviewed Project/Artifact ID,
-size and SHA-256, explicit local approval, and the existing fixed private
+size and SHA-256 (file or exported volume_backup on matching builds, up to
+128 MiB), explicit local approval, and the existing fixed private
 delivery directory /var/lib/boxweave-delivery owned by that identity
 (mode 0700). Normal installation and supported forward upgrade provision
 this directory by default, verifying rather than replacing an existing

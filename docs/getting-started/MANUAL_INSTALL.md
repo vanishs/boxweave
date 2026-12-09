@@ -444,7 +444,7 @@ Normal fresh activation and supported forward upgrade provision
 /var/lib/boxweave-delivery, mode 0700 and owned by the dedicated service
 identity. Existing compatible directories and their contents are
 preserved; conflicting ownership, modes or aliases are refused.
-A forward review from the exact legacy canonical controller unit includes
+Use the verified target candidate as the forward coordinator (the normal installer wrapper does this). An older installed coordinator may not recognize the target's new migration requirements. A forward review from the exact legacy canonical controller unit includes
 delivery_unit_sha256 for the narrowly defined ReadWritePaths addition.
 The original upgrade fence, manifest, source unit and overlays remain
 verified; activation records the exact new unit digest before startup.
