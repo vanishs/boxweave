@@ -1,4 +1,16 @@
-# Download a sealed file Artifact to the operator's machine
+# Deliver sealed Artifacts
+
+Choose the destination first. The three routes are complementary, not interchangeable.
+
+| Destination | Interface | Availability |
+| --- | --- | --- |
+| Controller Host's fixed private delivery directory | MCP artifact_apply action=export_local | File-kind delivery in v1.2.0; exported Volume backups on matching newer builds |
+| Same Host, authorized local operator | Native artifact-export-local CLI | Check the installed command and supported Artifact kinds |
+| Independent recipient's machine | Optional Python artifact_handoff.py | File-kind only, using an authorized loopback MCP connection or SSH local forward |
+
+For larger portable archives, use the supported bounded artifact_read ranges. No route installs or executes the delivered data. A nested controller's Host is its own layer, not the physical parent Host.
+
+## Download a sealed file Artifact to the operator's machine
 
 Use the optional [artifact_handoff.py](../../scripts/artifact_handoff.py)
 utility from a matching source checkout with Python 3.10+ on Linux. It is
@@ -98,7 +110,7 @@ mount aliases are refused. No general Host file API, extraction,
 execution or installation is added.
 
 See [the delivery plan](../development/MCP_ARTIFACT_HOST_DELIVERY_PLAN.md)
-for candidate evidence. The Python utility remains independent.
+for original implementation and acceptance evidence. The Python utility remains independent.
 
 ## Read failure diagnostics without guessing
 
