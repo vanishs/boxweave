@@ -182,6 +182,7 @@ jobs:
     with:
       phase: finalize
       prebuilt-full: ${{ needs.distribution-build.outputs.full }}
+      prebuilt-build: ${{ needs.distribution-build.outputs.build }}
       prebuilt-ready: ${{ needs.distribution-build.outputs.ready == 'true' }}
       quality-full: ${{ needs.quality-gate.outputs.full }}
       common-source-verified: ${{ needs.quality-gate.outputs.full == 'true' }}

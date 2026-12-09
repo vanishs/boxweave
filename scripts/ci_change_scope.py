@@ -274,9 +274,15 @@ def main() -> None:
         with pathlib.Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as handle:
             handle.write("defer=" + str(defer).lower() + "\n")
         return
-    if sys.argv[1:]:
+    if sys.argv[1:] not in ([], ["--distribution"]):
         raise SystemExit("unsupported scope mode")
     full, reason, catalog = classify()
+    build = full
+    if sys.argv[1:] == ["--distribution"] and full and stable_version_preparation_pr():
+        # Keep full source checks. Only the speculative RC artifact is
+        # redundant for a Stable version preparation.
+        build = False
+        print("CI_STABLE_VERSION_CANDIDATE_SCOPE=DEFERRED", flush=True)
     catalog_value = str(catalog).lower()
     value = "true" if full else "false"
     print(f"CI_CHANGE_SCOPE={reason} full={value} catalog={catalog_value}")
@@ -284,6 +290,8 @@ def main() -> None:
     if output:
         with pathlib.Path(output).open("a", encoding="utf-8") as handle:
             handle.write(f"full={value}\nreason={reason}\ncatalog={catalog_value}\n")
+            if sys.argv[1:] == ["--distribution"]:
+                handle.write("build=" + str(build).lower() + "\n")
 
 
 if __name__ == "__main__":

@@ -193,6 +193,7 @@ def routes(root,source,event,base=None,ref=None):
             native_jobs["release-version-scope"]="OPTIONAL"
     scope="UNKNOWN"
     conditional_native_scope=False
+    conditional_distribution_build=False
     if event=="pull_request":
         expected[QUALITY]="REQUIRED"
         if base:
@@ -211,6 +212,7 @@ def routes(root,source,event,base=None,ref=None):
         # The exact event and journal proof are runtime inputs. A VERSION
         # delta alone cannot prove deferral; report conditional, not PASS.
         conditional_native_scope=scoped_native and (paths is None or paths==["VERSION"])
+        conditional_distribution_build="prebuilt-build:" in q and (paths is None or paths==["VERSION"])
         if not combined:
             expected[S1]=expected[DIST]="CONDITIONAL_SCOPE"
         # Match the exact checked-in positive path filters. Unsupported
@@ -244,7 +246,7 @@ def routes(root,source,event,base=None,ref=None):
         # Explicit manual workflows have different input/authorization paths.
         # Never infer that a release request requires a fresh build.
         scope="MANUAL_CONDITIONAL"
-    return {"scope":scope,"combined":combined,"parallel_distribution":parallel_distribution,"native_dag":dag,"native_jobs":native_jobs,"conditional_native_scope":conditional_native_scope,"ref":ref,"expected_workflows":expected,
+    return {"scope":scope,"combined":combined,"parallel_distribution":parallel_distribution,"native_dag":dag,"native_jobs":native_jobs,"conditional_native_scope":conditional_native_scope,"conditional_distribution_build":conditional_distribution_build,"ref":ref,"expected_workflows":expected,
             "note":"Path expectations are advisory; GitHub path limits, fork and workflow inputs may affect scheduling."}
 
 
@@ -445,8 +447,11 @@ def expected_jobs(path,route,event,same_repo):
                 jobs["distribution-build / v1-candidate-change-scope"]=required
                 jobs["distribution-build / v1-candidate-prebuild-verdict"]=required
                 for name in ("v1-linux-amd64-cgobuild","v1-linux-arm64-cgobuild"):
-                    jobs["distribution-build / "+name]=jobs["distribution / "+name]
+                    jobs["distribution-build / "+name]=("CONDITIONAL" if route.get("conditional_distribution_build")
+                                                         else jobs["distribution / "+name])
                     jobs["distribution / "+name]="SKIP_BY_SCOPE"
+                if route.get("conditional_distribution_build"):
+                    jobs["distribution / v1-exact-source-two-arch-manifest"]="CONDITIONAL"
                 jobs["distribution / v1-candidate-prebuild-verdict"]="SKIP_BY_SCOPE"
                 for name in ("v1-source-quality-release-tooling","v1-exact-source-two-arch-manifest",
                              "v1-prerelease-native-S2-isolated-runner","v1-prerelease-nested-S2.5-isolated-runner"):

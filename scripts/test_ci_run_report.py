@@ -356,7 +356,11 @@ class CommittedRoutes(unittest.TestCase):
         self.assertEqual(jobs["release-version-scope"],"OPTIONAL")
         self.assertEqual(jobs["s2-native-blackbox"],"CONDITIONAL")
         self.assertEqual(sum(v=="REQUIRED" for v in jobs.values()),0)
-        self.assertEqual(ci.expected_jobs(ci.QUALITY,route,"pull_request",True)["quality-gate"],"REQUIRED")
+        quality=ci.expected_jobs(ci.QUALITY,route,"pull_request",True)
+        self.assertEqual(quality["quality-gate"],"REQUIRED")
+        self.assertEqual(quality["distribution / v1-source-quality-release-tooling"],"REQUIRED")
+        self.assertEqual(quality["distribution-build / v1-linux-amd64-cgobuild"],"CONDITIONAL")
+        self.assertEqual(quality["distribution / v1-exact-source-two-arch-manifest"],"CONDITIONAL")
 
     def test_pr_push_rc_manual_and_historical_entrypoints(self):
         for ref,expected in (("v1",{ci.QUALITY:"EXPECTED"}),

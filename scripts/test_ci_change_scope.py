@@ -289,6 +289,12 @@ class ChangeScopeTests(unittest.TestCase):
                 journal(row)
                 self.assertTrue(scope.stable_version_preparation_pr())
                 self.assertTrue(scope.classify()[0])  # required quality remains full
+                output=Path(tmp)/"outputs"
+                with patch.dict(os.environ, {"GITHUB_OUTPUT": str(output)}), \
+                        patch.object(sys, "argv", [str(CHECKER), "--distribution"]):
+                    scope.main()
+                values=dict(line.split("=",1) for line in output.read_text().splitlines())
+                self.assertEqual((values["full"], values["build"]), ("true","false"))
                 for key, value in (("number", 43), ("body", "foreign"), ("draft", True),
                                    ("head", {**event(row)["pull_request"]["head"], "repo": {"id": 99}})):
                     bad = event(row)
