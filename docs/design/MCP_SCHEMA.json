@@ -14478,7 +14478,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "List independently owned custom filesystem volumes (mode=list, optional box_id attachment filter), or inspect one volume_id (detail, attachments, usage). Mode=snapshots or backups lists managed snapshots or backups for one volume_id with cursor/limit; backups accepts backup_id for exact detail. Mode=files with volume_id and file query browses, reads or searches a detached filesystem Volume without a Box. Uses exact native identity and attachment observation, not host paths. Configured size is not proof of enforced quota.",
+      "description": "List independently owned custom filesystem volumes (mode=list, optional box_id attachment filter), or inspect one volume_id (detail, attachments, usage). Mode=snapshots or backups lists managed snapshots or backups for one volume_id with cursor/limit; backups accepts backup_id for exact detail. Mode=files with volume_id and file query browses, reads or searches a detached filesystem Volume without a Box. Uses exact native identity and attachment observation, not host paths. Usage includes bounded native volume counters, selected shared pool space and own Project disk allocations where available. Missing counters are unknown; pool space is not writable headroom, configured size is not proof of enforced quota.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -14765,6 +14765,118 @@
                 "available": {
                   "type": "boolean"
                 },
+                "capacity": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "consistent_snapshot": {
+                      "type": "boolean"
+                    },
+                    "filesystem_available_status": {
+                      "type": "string"
+                    },
+                    "pool_space": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "scope": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "total_bytes": {
+                          "minimum": 0,
+                          "type": [
+                            "null",
+                            "integer"
+                          ]
+                        },
+                        "used_bytes": {
+                          "minimum": 0,
+                          "type": [
+                            "null",
+                            "integer"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "scope"
+                      ],
+                      "type": "object"
+                    },
+                    "project_disk": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "allocated_bytes": {
+                          "type": [
+                            "null",
+                            "integer"
+                          ]
+                        },
+                        "limit_bytes": {
+                          "type": [
+                            "null",
+                            "integer"
+                          ]
+                        },
+                        "limit_status": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "limit_status"
+                      ],
+                      "type": "object"
+                    },
+                    "project_pool_disk": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "allocated_bytes": {
+                          "type": [
+                            "null",
+                            "integer"
+                          ]
+                        },
+                        "limit_bytes": {
+                          "type": [
+                            "null",
+                            "integer"
+                          ]
+                        },
+                        "limit_status": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "limit_status"
+                      ],
+                      "type": "object"
+                    },
+                    "quota_enforcement": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "pool_space",
+                    "project_disk",
+                    "project_pool_disk",
+                    "quota_enforcement",
+                    "filesystem_available_status",
+                    "consistent_snapshot"
+                  ],
+                  "type": [
+                    "null",
+                    "object"
+                  ]
+                },
                 "configured_size": {
                   "type": "string"
                 },
@@ -14802,16 +14914,19 @@
                   "additionalProperties": false,
                   "properties": {
                     "total": {
-                      "type": "integer"
+                      "type": [
+                        "null",
+                        "integer"
+                      ]
                     },
                     "used": {
                       "minimum": 0,
-                      "type": "integer"
+                      "type": [
+                        "null",
+                        "integer"
+                      ]
                     }
                   },
-                  "required": [
-                    "total"
-                  ],
                   "type": [
                     "null",
                     "object"

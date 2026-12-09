@@ -105,10 +105,10 @@ func volumeDiskAllocation(s *api.ProjectState, key string) VolumeDiskAllocation 
 // actual filesystem availability, or the outer host's limits.
 func readVolumeCapacity(c incus.InstanceServer, project string, identity VolumeIdentity) (*VolumeUsageCounters, string, *VolumeCapacityObservation) {
 	out := &VolumeCapacityObservation{
-		PoolSpace: volumePoolSpace(nil),
-		ProjectDisk: volumeDiskAllocation(nil, "disk"),
-		ProjectPoolDisk: volumeDiskAllocation(nil, "disk."+identity.Pool),
-		QuotaEnforcement: "unverified",
+		PoolSpace:                 volumePoolSpace(nil),
+		ProjectDisk:               volumeDiskAllocation(nil, "disk"),
+		ProjectPoolDisk:           volumeDiskAllocation(nil, "disk."+identity.Pool),
+		QuotaEnforcement:          "unverified",
 		FilesystemAvailableStatus: "unavailable",
 	}
 	var usage *VolumeUsageCounters

@@ -41,10 +41,10 @@ func (c *capacityTestClient) GetProjectState(project string) (*api.ProjectState,
 		return nil, errors.New("denied")
 	}
 	return &api.ProjectState{Resources: map[string]api.ProjectStateResource{
-		"disk": {Usage: 2 << 30, Limit: -1},
+		"disk":         {Usage: 2 << 30, Limit: -1},
 		"disk.default": {Usage: 0, Limit: 3 << 30},
-		"disk.other": {Usage: 999, Limit: 999},
-		"cpu": {Usage: 99, Limit: 99},
+		"disk.other":   {Usage: 999, Limit: 999},
+		"cpu":          {Usage: 99, Limit: 99},
 	}}, nil
 }
 

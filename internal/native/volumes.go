@@ -29,16 +29,16 @@ type VolumeAttachment struct {
 }
 
 type VolumeObservation struct {
-	Type                string                       `json:"type,omitempty"`
-	ConfiguredSizeBytes *int64                       `json:"configured_size_bytes,omitempty"`
-	AttachmentState     string                       `json:"attachment_state,omitempty"`
-	Description         *string                      `json:"description,omitempty"`
-	ContentType         string                       `json:"content_type,omitempty"`
-	Size                string                       `json:"configured_size,omitempty"`
-	Usage               *VolumeUsageCounters          `json:"usage,omitempty"`
-	Capacity            *VolumeCapacityObservation    `json:"capacity,omitempty"`
-	UsageStatus         string                       `json:"usage_status"`
-	Available           bool                         `json:"available"`
+	Type                string                     `json:"type,omitempty"`
+	ConfiguredSizeBytes *int64                     `json:"configured_size_bytes,omitempty"`
+	AttachmentState     string                     `json:"attachment_state,omitempty"`
+	Description         *string                    `json:"description,omitempty"`
+	ContentType         string                     `json:"content_type,omitempty"`
+	Size                string                     `json:"configured_size,omitempty"`
+	Usage               *VolumeUsageCounters       `json:"usage,omitempty"`
+	Capacity            *VolumeCapacityObservation `json:"capacity,omitempty"`
+	UsageStatus         string                     `json:"usage_status"`
+	Available           bool                       `json:"available"`
 }
 
 func volumeNativeName(id string) string { return "bw-vol-" + id }

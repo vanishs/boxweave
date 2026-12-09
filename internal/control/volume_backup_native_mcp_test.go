@@ -527,7 +527,6 @@ func testPR268VolumeFileBoundary(t *testing.T, ctx context.Context, st *state.St
 	t.Log("PR268_VOLUME_FILE_SYMLINK_CONFIG_BOUNDARY_PASS")
 }
 
-
 func testPR268VolumeCapacity(t *testing.T, c incus.InstanceServer, pool, project, volume string, call func(string, map[string]any) map[string]any) {
 	t.Helper()
 	data := call("volume_list", map[string]any{"mode": "usage", "volume_id": volume})
