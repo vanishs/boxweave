@@ -319,7 +319,9 @@ class LoopbackMCP:
             raise MCPProtocolError("invalid JSON-RPC version")
         if "error" in decoded:
             err = decoded["error"]
-            code = err.get("code", "unknown") if isinstance(err, dict) else "unknown"
+            # Only display bounded integer error codes, never arbitrary response data.
+            raw_code = err.get("code") if isinstance(err, dict) else None
+            code = raw_code if type(raw_code) is int and -(2**31) <= raw_code < 2**31 else "unknown"
             raise MCPProtocolError(f"MCP JSON-RPC rejected request (code={code})")
         result = decoded.get("result")
         if not isinstance(result, dict):
