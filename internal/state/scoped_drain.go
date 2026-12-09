@@ -79,7 +79,7 @@ func (s *Store) ReadScopedDrainWitness(ctx context.Context, project string) (Mai
 	if e != nil {
 		return MaintenanceLedger{}, e
 	}
-	if l.ForeignRows != 0 || l.OrphanBindings != 0 || l.OrphanFences != 0 || len(l.Originals) != 0 || len(l.LegacyPending) != 0 || len(l.LegacyCompactions) != 0 {
+	if l.ForeignRows != 0 || l.OrphanBindings != 0 || l.OrphanFences != 0 || l.HasUnsettledRetirementOriginals() || len(l.LegacyPending) != 0 || len(l.LegacyCompactions) != 0 {
 		return MaintenanceLedger{}, ErrResourceLocked
 	}
 	return l, tx.Commit()

@@ -1187,6 +1187,122 @@ class FakeHost(unittest.TestCase):
         self.assertFalse(u.SCOPED_FENCE.exists())
         self.assertFalse(u.PURGE_FENCE.exists())
 
+    def test_explicit_retirement_approval_requires_current_action_and_all_digests(self):
+        project = "user-1001"
+        with mock.patch.object(u.os, "geteuid", return_value=0), \
+                mock.patch.object(u, "machine_sha", return_value="c" * 64), \
+                mock.patch.object(u, "lifecycle_terminal_approval") as terminal:
+            for action in ("full", "resume", "offline-full", "offline-resume"):
+                snapshot = {"ready": True, "project": project, "review_sha256": "a" * 64,
+                            "remaining": 3}
+                if action.startswith("offline-"):
+                    snapshot["offline_entry"] = True
+                view = u.lifecycle_review_view(project, action, snapshot)
+                values = dict(approve_local=True, project=project,
+                              confirm_host_sha256=view["host_machine_id_sha256"],
+                              confirm_review_sha256=view["review_sha256"],
+                              expect_snapshot_sha256=view["snapshot_sha256"])
+                args = types.SimpleNamespace(**values)
+                u.scoped_retirement_approval(args, project, action, snapshot, "unused")
+                for key in ("confirm_host_sha256", "confirm_review_sha256", "expect_snapshot_sha256", "project"):
+                    with self.subTest(action=action, key=key), self.assertRaisesRegex(u.UninstallError, "OPERATOR_APPROVAL_REQUIRED"):
+                        u.scoped_retirement_approval(types.SimpleNamespace(**{**values, key: "d" * 64}),
+                                                     project, action, snapshot, "unused")
+                for changed in ({**snapshot, "remaining": 2}, {**snapshot, "ready": False}):
+                    with self.assertRaisesRegex(u.UninstallError, "OPERATOR_APPROVAL_REQUIRED"):
+                        u.scoped_retirement_approval(args, project, action, changed, "unused")
+                other = "resume" if action != "resume" else "full"
+                with self.assertRaisesRegex(u.UninstallError, "OPERATOR_APPROVAL_REQUIRED"):
+                    u.scoped_retirement_approval(args, project, other, snapshot, "unused")
+                with mock.patch.object(u.os, "geteuid", return_value=1001), self.assertRaisesRegex(u.UninstallError, "OPERATOR_APPROVAL_REQUIRED"):
+                    u.scoped_retirement_approval(args, project, action, snapshot, "unused")
+            terminal.assert_not_called()
+            u.scoped_retirement_approval(None, project, "full", snapshot, "original prompt")
+            terminal.assert_called_once_with("original prompt", "to approve the exact scoped retirement")
+
+    def test_explicit_retirement_cli_rejects_wrong_actions_and_incomplete_review(self):
+        base = ["--project", "user-1001", "--approve-local",
+                "--confirm-host-sha256", "a"*64, "--confirm-review-sha256", "b"*64,
+                "--expect-snapshot-sha256", "c"*64]
+        invalid = [base + action for action in (
+            ["--scoped", "--plan"], ["--scoped", "--apply"], ["--scoped", "--resume-plan"],
+            ["--offline-plan"], ["--offline-resume-plan"], ["--purge"], ["--purge-plan"],
+            ["--scoped", "--cancel-drain"], ["--full"])]
+        invalid += [["--scoped", "--full"] + [v for i, v in enumerate(base) if i not in (j, j+1)]
+                    for j in (0, 3, 5, 7)]
+        invalid += [["--scoped", "--full"] + base[:2] + base[3:]]
+        for argv in invalid:
+            with self.subTest(argv=argv), mock.patch.object(u, "scoped_main") as main, \
+                    mock.patch.object(u, "purge_main") as purge, contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    u.main(argv)
+                main.assert_not_called()
+                purge.assert_not_called()
+        self.assertFalse(u.AUDIT.exists())
+        self.assertFalse(u.SCOPED_FENCE.exists())
+
+    def test_explicit_retirement_cli_routes_all_four_actions(self):
+        base = ["--project", "user-1001", "--approve-local",
+                "--confirm-host-sha256", "a"*64, "--confirm-review-sha256", "b"*64,
+                "--expect-snapshot-sha256", "c"*64]
+        for action, offline, resume in ((["--scoped", "--full"], False, False),
+                                        (["--scoped", "--resume"], False, True),
+                                        (["--offline-full"], True, False),
+                                        (["--offline-resume"], True, True)):
+            with self.subTest(action=action), mock.patch.object(u.os.path, "lexists", return_value=False), \
+                    mock.patch.object(u, "scoped_main", return_value=0) as main:
+                self.assertEqual(u.main(action + base), 0)
+                args = main.call_args.args[0]
+                self.assertTrue(args.approve_local)
+                self.assertEqual(args.resume, resume)
+                self.assertEqual(args.full, not resume)
+                self.assertEqual(main.call_args.kwargs.get("offline", False), offline)
+
+    def test_explicit_empty_retirement_and_resume_recheck_before_effect(self):
+        project = "user-1001"
+        for action, offline, resume in ((["--scoped", "--full"], False, False),
+                                        (["--scoped", "--resume"], False, True),
+                                        (["--offline-full"], True, False),
+                                        (["--offline-resume"], True, True)):
+            snapshot = {"ready": True, "project": project, "review_sha256": "a"*64,
+                        "host_machine_id_sha256": "b"*64}
+            if offline:
+                snapshot["offline_entry"] = True
+            with self.subTest(action=action), \
+                    mock.patch.object(u.os, "geteuid", return_value=0), \
+                    mock.patch.object(u.os.path, "lexists", return_value=False), \
+                    mock.patch.object(u, "machine_sha", return_value="b"*64), \
+                    mock.patch.object(u, "scoped_inactive"), mock.patch.object(u, "scoped_incus_active"), \
+                    mock.patch.object(u, "native_instances", return_value=[]), \
+                    mock.patch.object(u, "scoped_plan", return_value=snapshot) as plan, \
+                    mock.patch.object(u, "scoped_resume_plan", return_value=snapshot) as preview, \
+                    mock.patch.object(u, "lifecycle_terminal_approval") as tty, \
+                    mock.patch.object(u, "scoped_lock", side_effect=lambda _: contextlib.nullcontext()), \
+                    mock.patch.object(u, "audited_write") as write, \
+                    mock.patch.object(u, "scoped_audit", return_value={"original": "fixture"}), \
+                    mock.patch.object(u, "scoped_set_fence") as fence, \
+                    mock.patch.object(u, "scoped_continue", return_value={"status": "COMPLETE"}) as go, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                view = u.lifecycle_review_view(project, ("offline-" if offline else "") + ("resume" if resume else "full"), snapshot)
+                argv = action + ["--project", project, "--approve-local",
+                    "--confirm-host-sha256", view["host_machine_id_sha256"],
+                    "--confirm-review-sha256", view["review_sha256"],
+                    "--expect-snapshot-sha256", view["snapshot_sha256"]]
+                current = preview if resume else plan
+                current.side_effect = [snapshot, {**snapshot, "ready": False}]
+                with self.assertRaisesRegex(u.UninstallError, "changed after approval"):
+                    u.main(argv)
+                write.assert_not_called()
+                fence.assert_not_called()
+                go.assert_not_called()
+                current.side_effect = None
+                current.return_value = snapshot
+                self.assertEqual(u.main(argv), 0)
+                self.assertEqual(write.call_count, 0 if resume else 1)
+                self.assertEqual(fence.call_count, 0 if resume else 1)
+                go.assert_called_once_with({"original": "fixture"})
+                tty.assert_not_called()
+
     def test_pr255_purge_snapshot_binds_exact_remaining_paths(self):
         project = "user-1001"
         paths = [str(u.RETIRED / name) for name in ("a", "b")]

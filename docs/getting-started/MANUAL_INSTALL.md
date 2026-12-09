@@ -215,7 +215,29 @@ sudo sh uninstall.sh --scoped --full
 
 Interactive retirement reviews default to a compact summary; use the same read-only plan with `--details` for the full exact JSON, or `--summary` for compact redirected output. Redirected output retains full JSON by default. Review the exact plan and enter the displayed confirmation only if you intend to retire this controller. The controller and its scoped Root lifecycle service stop, original evidence is archived privately, the original native Project/Profile is restored, the owned quarantine ACL and exact guard are removed, and the owned controller files are retired. Incus, its bridge and unrelated native resources are retained. Never delete the original journal or bypass the guard manually.
 
-On candidates containing #255, full and resume plans (including offline variants) expose an additive `snapshot_sha256` and `snapshot_action` binding the exact current local review, host and Project. A machine can compare a previously observed digest with the same read-only plan using `--expect-snapshot-sha256` and explicit `--project`; a mismatch refuses and prints the current review. The matching terminal action accepts the same optional freshness check before asking for independent local approval. It is not approval, an access token or a substitute for the terminal. The original immutable review digest and durable receipt are unchanged. Resume requires the current snapshot, not the original plan's digest. Missing terminal is reported as OPERATOR_TERMINAL_REQUIRED, not a failed native retirement. Historical wrappers may not advertise these fields/flag.
+On candidates containing #255, full and resume plans (including offline variants) expose an additive `snapshot_sha256` and `snapshot_action` binding the exact current local review, host and Project. A machine can compare a previously observed digest with the same read-only plan using `--expect-snapshot-sha256` and explicit `--project`; a mismatch refuses and prints the current review. The matching terminal action accepts the same optional freshness check before asking for independent local approval. The snapshot check alone is not approval or an access token. The original immutable review digest and durable receipt are unchanged. Resume requires the current snapshot, not the original plan's digest. Missing terminal is reported as OPERATOR_TERMINAL_REQUIRED, not a failed native retirement. Historical wrappers may not advertise these fields/flag.
+
+For authorized local automation, the matching candidate also accepts explicit
+noninteractive approval for full retirement and resume. Obtain the full
+read-only plan for the exact action and explicit Project. Review the effects,
+require `ready: true`, and use all three exact digests from that plan:
+
+```sh
+sudo sh uninstall.sh --scoped --full --project "$PROJECT" --approve-local \
+  --confirm-host-sha256 "$HOST_REVIEW" --confirm-review-sha256 "$REVIEW" \
+  --expect-snapshot-sha256 "$SNAPSHOT"
+```
+
+Here HOST_REVIEW is host_machine_id_sha256, REVIEW is review_sha256 and
+SNAPSHOT is snapshot_sha256 from the reviewed plan. For resume use
+`--scoped --resume-plan` and `--scoped --resume` with the current resume
+digests and the same explicit approval options. The offline variants
+`--offline-plan/--offline-full` and `--offline-resume-plan/--offline-resume`
+use their own matching reviews, without --scoped. The original terminal route
+remains available. The same local Root requirement, exact scope, drift checks,
+fences, durable receipts, archive and native postconditions apply to both.
+Purge and drain cancellation retain their separate terminal approval; this
+option is not accepted for either. No approval is implied by a successful plan.
 
 Stopped-retirement ledger verification on candidates containing #255 uses an exclusive, private disk-backed snapshot, not a direct SQLite read of the archived original. The capture budget is at most 1 GiB and one quarter of currently available /var/tmp filesystem space; actual identity, locking, schema, integrity and copy deadlines still apply. A busy source refuses rather than treating an active reader as permission to discard or change sidecars. Close legitimate local readers through their normal lifecycle and inspect the original again. Temporary copies contain private controller data, are created in a private directory and removed on normal completion; retain protected evidence and inspect interrupted local maintenance before any manual cleanup. The ordinary Doctor memory-aware capture is separate.
 

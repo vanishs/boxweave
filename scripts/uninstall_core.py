@@ -2549,15 +2549,37 @@ def lifecycle_terminal_approval(prompt, message):
         raise UninstallError("OPERATOR_TERMINAL_REQUIRED: review on a trusted local terminal; no approval or effects") from exc
 
 
+def scoped_retirement_approval(args, project, action, snapshot, prompt):
+    """One local approval boundary for terminal and explicit reviewed retirement.
+
+    The noninteractive route binds the same full current view, not merely
+    the original immutable receipt. It grants no new Root or native authority.
+    Existing locked re-observation and original transaction checks follow.
+    """
+    if not getattr(args, "approve_local", False):
+        lifecycle_terminal_approval(prompt, "to approve the exact scoped retirement")
+        return
+    view = lifecycle_review_view(project, action, snapshot)
+    if (os.geteuid() != 0 or sys.platform != "linux" or args.project != project or
+            snapshot.get("project") != project or snapshot.get("ready") is not True or
+            bool(snapshot.get("offline_entry")) != action.startswith("offline-") or
+            not VALID_SHA.fullmatch(str(snapshot.get("review_sha256", ""))) or
+            args.confirm_host_sha256 != view["host_machine_id_sha256"] or
+            args.confirm_review_sha256 != snapshot["review_sha256"] or
+            args.expect_snapshot_sha256 != view["snapshot_sha256"]):
+        raise UninstallError("OPERATOR_APPROVAL_REQUIRED: exact current local retirement review not approved")
+
+
 def scoped_main(args, offline=False):
     if os.geteuid() != 0 or sys.platform != "linux":
         raise UninstallError("scoped retirement requires local Linux root")
     project = args.project or "user-" + str(pwd.getpwnam("boxweave").pw_uid)
     if not VALID_NAME.fullmatch(project) or project != "user-" + str(pwd.getpwnam("boxweave").pw_uid):
         raise UninstallError("exact dedicated scoped Project required")
-    if (args.apply or args.box_uuid or args.native_prepare_sha256 or args.confirm_host_sha256 or
-            args.confirm_review_sha256 or args.scope not in (None, "full") or args.guided_full_plan):
-        raise UninstallError("scoped retirement is full-only with terminal approval, not legacy apply/scope")
+    if (args.apply or args.box_uuid or args.native_prepare_sha256 or
+            (not args.approve_local and (args.confirm_host_sha256 or args.confirm_review_sha256)) or
+            args.scope not in (None, "full") or args.guided_full_plan):
+        raise UninstallError("scoped retirement is full-only with exact local approval, not legacy apply/scope")
     exceptional = False
     if os.path.lexists(SCOPED_DRAIN):
         if not (args.resume_plan or args.resume):
@@ -2573,7 +2595,7 @@ def scoped_main(args, offline=False):
             emit_lifecycle_review(args, project, "offline-resume" if offline else "resume", snapshot)
             if args.resume_plan:
                 return 0 if snapshot["ready"] else 2
-            result = scoped_drain_approve(project, snapshot, resume=True, offline=offline)
+            result = scoped_drain_approve(project, snapshot, resume=True, offline=offline, approval=args)
             print(json.dumps(result, indent=2, sort_keys=True), flush=True)
             return 0
     elif (args.plan or args.full) and not os.path.lexists(SCOPED_FENCE):
@@ -2591,7 +2613,7 @@ def scoped_main(args, offline=False):
                 emit_lifecycle_review(args, project, "offline-full" if offline else "full", snapshot)
                 if args.plan:
                     return 0 if snapshot["ready"] else 2
-                result = scoped_drain_approve(project, snapshot, offline=offline)
+                result = scoped_drain_approve(project, snapshot, offline=offline, approval=args)
                 print(json.dumps(result, indent=2, sort_keys=True), flush=True)
                 return 0
     if args.resume_plan or args.resume:
@@ -2610,7 +2632,8 @@ def scoped_main(args, offline=False):
         if not snapshot["ready"]:
             raise UninstallError("scoped retirement blocked; complete original MCP operations first")
         prompt = ("REMOVE SCOPED OFFLINE " if offline else "REMOVE SCOPED ") + project
-    lifecycle_terminal_approval(prompt, "to approve the exact scoped retirement")
+    action = ("offline-" if offline else "") + ("resume" if args.resume else "full")
+    scoped_retirement_approval(args, project, action, snapshot, prompt)
     with scoped_lock(SCOPED_LOCK):
         if args.resume:
             if scoped_resume_plan(project, args.retirement_archive, offline=offline) != snapshot:
@@ -3435,6 +3458,10 @@ def maintenance_preview(project, retention, host, report, local, planner_sha256=
         offline = True
         issue("LEGACY_COMPACTION_PENDING", "HARD", original, "Verify original Root compaction; preserve journal and fences")
     for row in l.get("nonterminal_or_unknown_originals", []):
+        if mode == "SCOPED_V2" and reviewed_update_retirement_history(row):
+            issue("HISTORICAL_UPDATE_OUTCOME_UNKNOWN", "INFO", row["id"],
+                  "Preserve original UNKNOWN and reviewed release in retirement archive; verify current native scope")
+            continue
         offline = True
         issue("ORIGINAL_" + ("UNKNOWN" if row["state"] == "UNKNOWN" else "IN_FLIGHT"),
               "HARD" if row["action"] == "box_create" else "REVIEW", row["id"],
@@ -3585,13 +3612,57 @@ def maintenance_main(args):
 DRAIN_MODE = "SCOPED_V2_NORMAL_DRAIN"
 
 
+def reviewed_update_retirement_history(row):
+    return (row.get("action") == "box_update" and row.get("state") == "UNKNOWN" and
+            row.get("claim_protection") == "REVIEWED_RELEASED" and row.get("recorded_claims") == 1 and
+            row.get("native_receipt") is True and row.get("reviewed_contained_update") is True and
+            row.get("retirement_scope") == "REVIEWED_CONTAINED_UPDATE_HISTORY" and
+            bool(re.fullmatch(r"[a-f0-9]{32}", row.get("id") or "")) and
+            bool(row.get("box_uuid")) and row["box_uuid"] == row.get("incarnation") and
+            bool(VALID_SHA.fullmatch(row.get("reviewed_update_retirement_sha256") or "")))
+
+
 def scoped_drain_scope(report):
     l = report["ledger"]
     n = report["native"]
-    return {"boxes": l["boxes"], "retired": l["retired_boxes"],
-            "peers": [p for p in l["peers"] if p["state"] != "REVOKED"],
-            "forwards": [f for f in l["forwards"] if f["state"] != "REVOKED"],
-            "power": n.get("owned_power") or {}}
+    scope = {"boxes": l["boxes"], "retired": l["retired_boxes"],
+             "peers": [p for p in l["peers"] if p["state"] != "REVOKED"],
+             "forwards": [f for f in l["forwards"] if f["state"] != "REVOKED"],
+             "power": n.get("owned_power") or {}}
+    # Bind exactly the same reviewed historical originals across each
+    # independently observed drain step, including after their Box Delete.
+    history = [row for row in l.get("nonterminal_or_unknown_originals", [])
+               if reviewed_update_retirement_history(row)]
+    if history:
+        scope["reviewed_updates"] = sorted(
+            [{"id": row["id"], "box_uuid": row["box_uuid"],
+              "proof": row["reviewed_update_retirement_sha256"]} for row in history],
+            key=lambda row: row["id"])
+    return scope
+
+
+def scoped_drain_sql_blockers(sql, scope):
+    # The installed Go observer supplied exact reviewed-release evidence.
+    # Python independently counts and identifies SQLite originals; a
+    # truncated, mismatched or unrelated UNKNOWN stays blocked. This is
+    # not a general allow-UNKNOWN flag or a replacement for Root checks.
+    allowed = ("peer_grants_NOT_RELEASED:", "forward_claims_NOT_RELEASED:",
+               "network_address_fences_NOT_RELEASED:")
+    expected = {row["id"] for row in scope.get("reviewed_updates", [])}
+    historical = {row[0] for row in sql.get("historical_released_other", [])}
+    pending = expected - historical
+    matched = set()
+    blockers = []
+    for blocker in sql["blockers"]:
+        parts = blocker.split(":", 2)
+        if (len(parts) == 3 and parts[0] == "OPERATION_UNKNOWN" and
+                parts[1] in pending and parts[2].startswith("native=") and parts[2] != "native=unverified"):
+            matched.add(parts[1])
+        elif not blocker.startswith(allowed):
+            blockers.append("DRAIN_" + blocker)
+    if sql["version"] != 8 or sql["unresolved_operations"] != len(matched) or pending != matched:
+        blockers.append("DRAIN_UNSETTLED_ORIGINALS")
+    return blockers
 
 
 def scoped_drain_steps(scope):
@@ -3733,11 +3804,7 @@ def scoped_drain_capture(project, active, observer=None, observer_sha=None, allo
             cold = not active and (offline_entry or not any(
                 os.path.lexists(str(db) + x) for x in ("-wal", "-shm", "-journal")))
             sql = inspect_sqlite(db, guided=True, cold=cold, scoped=True)
-            allowed = ("peer_grants_NOT_RELEASED:", "forward_claims_NOT_RELEASED:",
-                       "network_address_fences_NOT_RELEASED:")
-            blockers.extend("DRAIN_" + b for b in sql["blockers"] if not b.startswith(allowed))
-            if sql["version"] != 8 or sql["unresolved_operations"]:
-                blockers.append("DRAIN_UNSETTLED_ORIGINALS")
+            blockers.extend(scoped_drain_sql_blockers(sql, scope))
             exec_archive = inspect_exec_archive(uid)
             # Exact static installed contract and original scope are still
             # required. Hint alone grants no authority.
@@ -4209,14 +4276,15 @@ def scoped_drain_continue(record):
     return scoped_continue(final)
 
 
-def scoped_drain_approve(project, snapshot, resume=False, offline=False):
+def scoped_drain_approve(project, snapshot, resume=False, offline=False, approval=None):
     if not snapshot["ready"]:
         raise UninstallError("normal Scoped retirement blocked; preserve exact original")
     prompt = ("RESUME SCOPED " if resume else "REMOVE SCOPED ")
     if offline or snapshot.get("offline_entry") is True:
         prompt += "OFFLINE "
     prompt += project
-    lifecycle_terminal_approval(prompt, "to approve the exact scoped retirement")
+    action = ("offline-" if offline else "") + ("resume" if resume else "full")
+    scoped_retirement_approval(approval, project, action, snapshot, prompt)
     with scoped_lock(SCOPED_LOCK):
         with scoped_lock(MAINTENANCE_LOCK):
             fresh = (scoped_drain_resume_preview(project, offline=offline) if resume else
@@ -4770,19 +4838,19 @@ def main(argv=None):
     action.add_argument("--offline-resume-plan", action="store_true", help="read-only review of an original Scoped offline retirement")
     action.add_argument("--offline-resume", action="store_true", help="continue exact approved Scoped offline retirement")
     action.add_argument("--offline-plan", action="store_true", help="review stopped Scoped controller retirement; no effects")
-    action.add_argument("--offline-full", action="store_true", help="terminal-approved stopped Scoped full retirement; retain originals")
+    action.add_argument("--offline-full", action="store_true", help="reviewed stopped Scoped full retirement; retain originals")
     action.add_argument("--maintenance-plan", action="store_true", help="H1B read-only full retirement preview; no apply authority")
     action.add_argument("--maintenance-recheck", action="store_true", help="read-only preview freshness comparison, not approval")
     action.add_argument("--plan", action="store_true", help="with --scoped: read-only host inventory and review hashes")
     action.add_argument("--apply", action="store_true", help="retired Legacy apply selector (unsupported)")
-    action.add_argument("--full", action="store_true", help="with --scoped: guided full retirement with terminal review and backup")
+    action.add_argument("--full", action="store_true", help="with --scoped: reviewed full retirement with backup")
     action.add_argument("--purge-plan", action="store_true", help="read-only review of completed retirement data erasure")
     action.add_argument("--purge", action="store_true", help="permanently erase reviewed completed retirement data; resume same original if interrupted")
     action.add_argument("--cancel-drain-plan", action="store_true", help="read-only review of an exact drain before first admission")
     action.add_argument("--cancel-drain", action="store_true", help="terminal-approved cancellation before first admission; retain original")
     action.add_argument("--cancel-drain-status", action="store_true", help="inspect exact archived drain cancellation approval")
     action.add_argument("--resume-plan", action="store_true", help="with --scoped: read-only review of original retirement")
-    action.add_argument("--resume", action="store_true", help="with --scoped: terminal-approved continuation of the exact original")
+    action.add_argument("--resume", action="store_true", help="with --scoped: reviewed continuation of the exact original")
     display = parser.add_mutually_exclusive_group()
     display.add_argument("--summary", action="store_true", help="compact operator review, including blockers and effect counts")
     display.add_argument("--details", action="store_true", help="full exact review JSON (default when output is redirected)")
@@ -4795,14 +4863,25 @@ def main(argv=None):
     parser.add_argument("--project", help="exact restricted service Project (user-UID)")
     parser.add_argument("--box-uuid", action="append", default=[], help="full only: complete exact immutable UUID allowlist")
     parser.add_argument("--native-prepare-sha256", help="full only: exact original native journal review digest")
-    parser.add_argument("--confirm-host-sha256", help="apply: exact machine SHA printed by plan")
-    parser.add_argument("--confirm-review-sha256", help="apply: exact immutable inventory review SHA")
+    parser.add_argument("--approve-local", action="store_true",
+                        help="explicit noninteractive approval for exact Scoped full/resume (including offline)")
+    parser.add_argument("--confirm-host-sha256", help="explicit approval: exact machine SHA printed by plan")
+    parser.add_argument("--confirm-review-sha256", help="explicit approval: exact original review SHA printed by plan")
     parser.add_argument("--retention", choices=("retain", "erase"), help="explicit maintenance preview retention intent")
     parser.add_argument("--observer-binary", help="root-local alternate maintenance observer")
     parser.add_argument("--observer-sha256", help="exact SHA256 of alternate observer")
     parser.add_argument("--confirm-preview-sha256", help="maintenance recheck only; never an apply digest")
     parser.add_argument("--expect-snapshot-sha256", help="exact current local lifecycle review snapshot; never approval")
     args = parser.parse_args(argv)
+    if args.approve_local:
+        if (not args.project or not (
+                (args.scoped and (args.full or args.resume)) or
+                (not args.scoped and (args.offline_full or args.offline_resume))) or
+                not all(VALID_SHA.fullmatch(value or "") for value in (
+                    args.confirm_host_sha256, args.confirm_review_sha256, args.expect_snapshot_sha256))):
+            parser.error("--approve-local requires exact full/resume action, explicit Project, host, review and snapshot SHA256")
+    elif not args.apply and (args.confirm_review_sha256 or (args.confirm_host_sha256 and not args.maintenance_recheck)):
+        parser.error("retirement approval digests require --approve-local")
     if args.expect_snapshot_sha256 is not None:
         if (not VALID_SHA.fullmatch(args.expect_snapshot_sha256) or not args.project or not (
                 (args.scoped and (args.plan or args.full or args.resume_plan or args.resume)) or
@@ -4825,8 +4904,8 @@ def main(argv=None):
         parser.error("cancellation review digest is status-only")
     if args.offline_resume_plan or args.offline_resume:
         if any((args.scope, args.scoped, args.guided_full_plan, args.retirement_archive, args.box_uuid,
-                args.native_prepare_sha256, args.confirm_host_sha256, args.confirm_review_sha256,
-                args.confirm_preview_sha256, args.observer_binary, args.observer_sha256, args.retention)):
+                args.native_prepare_sha256, args.confirm_preview_sha256, args.observer_binary,
+                args.observer_sha256, args.retention)):
             parser.error("offline resume uses only the original Project and receipt")
         check_forward()
         if os.path.lexists(OFFLINE_FENCE):
@@ -4838,10 +4917,9 @@ def main(argv=None):
     if args.offline_plan or args.offline_full:
         if (args.scope not in (None, "full") or args.scoped or args.guided_full_plan or
                 args.retirement_archive or args.box_uuid or args.native_prepare_sha256 or
-                args.confirm_host_sha256 or args.confirm_review_sha256 or args.confirm_preview_sha256 or
-                args.retention not in (None, "retain") or
+                args.confirm_preview_sha256 or args.retention not in (None, "retain") or
                 args.observer_binary or args.observer_sha256):
-            parser.error("offline retirement requires exact dedicated scope and retention; no apply/force options")
+            parser.error("offline retirement requires exact dedicated scope and retention; no force options")
         check_forward()
         if os.path.lexists(OFFLINE_FENCE):
             raise UninstallError("historical offline receipt requires its exact original artifact; preserve evidence")
