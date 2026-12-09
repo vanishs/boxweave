@@ -1,6 +1,7 @@
 """One-use installed MCP proxy and GPU-free capability acceptance."""
 import http.client
 import ipaddress
+import json
 import os
 from pathlib import Path
 import re
@@ -40,6 +41,36 @@ def status(m, mode, proxy="allow"):
     assert n["external_forward_policy"] == mode, n
     assert n["project_permissions"]["restricted.devices.gpu"] == "allow"
     assert h["gpu_inventory"]["state"] in {"OBSERVED", "PARTIAL", "UNAVAILABLE"}
+
+def check_project_tuning(m):
+    # Independently inspect the actual Project, not the controller's claim.
+    config = json.loads(command("sudo", "incus", "query", "/1.0/projects/" + project))["config"]
+    explicit = {
+        "images.compression_algorithm": "gzip",
+        "images.remote_cache_expiry": "17",
+        "images.auto_update_cached": "false",
+    }
+    inherited = "backups.compression_algorithm"
+    assert all(config.get(key) == value for key, value in explicit.items())
+    assert not config.get(inherited)
+    assert config.get("restricted.containers.interception") == "block"
+    native = m.host_status()["native"]
+    assert native["project_permissions"]["restricted.containers.interception"] == "block"
+    expected = {key: {"configured": value, "effective": value, "source": "project"}
+                for key, value in explicit.items()}
+    expected[inherited] = {"configured": "inherit", "source": "unobserved"}
+    assert native["project_tuning"] == expected, native["project_tuning"]
+    # Root-local observation may see a server override that the confined
+    # MCP service intentionally does not read. Never print server config.
+    raw = json.loads(command("sudo", "incus", "query", "/1.0"))["config"].get(inherited, "")
+    if raw:
+        assert raw in {"bzip2", "gzip", "lz4", "lzma", "xz", "zstd", "none"}
+        expected[inherited] = {"configured": "inherit", "effective": raw, "source": "server"}
+    root = json.loads(command("sudo", "/usr/local/bin/boxweave", "native-prereq-plan", "-project", project))
+    assert root["project_permissions"]["restricted.containers.interception"] == "block"
+    assert root["project_tuning"] == expected, root["project_tuning"]
+    print("PROJECT_TUNING_INSTALLED_OBSERVATION_AND_PRESERVATION=PASS", flush=True)
+
 
 def connect(mode, proxy="allow"):
     # Read-only connection establishment retry; never retry a mutation.
@@ -96,6 +127,7 @@ def http_check(address):
 
 m = connect("disabled")
 try:
+    check_project_tuning(m)
     created = mutate(m, "box_create", "create", name=name, cpu=1, memory_mib=512,
                      disk_gib=2, start=True, internet=False)
     uuid = created["box_uuid"]

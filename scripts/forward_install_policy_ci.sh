@@ -90,6 +90,13 @@ unit_hash() { sudo sha256sum "$unit" | cut -d' ' -f1; }
 manifest_unit() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["unit_sha256"])' "$1"; }
 if [ "$FORWARD_INSTALL_MODE" = fresh ]; then
   case "$proxy_before" in ""|block) ;; *) exit 84;; esac
+  # Exercise preservation of operator preferences on this disposable VM.
+  # Leave backup compression inherited and do not widen interception.
+  test -z "$(sudo incus project get "$project" backups.compression_algorithm)"
+  sudo incus project set "$project" images.compression_algorithm=gzip
+  sudo incus project set "$project" images.remote_cache_expiry=17
+  sudo incus project set "$project" images.auto_update_cached=false
+  sudo incus project set "$project" restricted.containers.interception=block
   bridge="incusbr-$uid"
   native_preimage() {
     sudo incus query "/1.0/projects/$project" | python3 -c 'import json,sys;x=json.load(sys.stdin);print(json.dumps({k:x[k] for k in ("config","description")},sort_keys=True))'
