@@ -170,3 +170,59 @@ def next_rc_tag(core_tag, occupied_tags):
             policy.require(suffix != 0, "RC target Stable tag is already occupied")
             highest = max(highest, suffix)
     return core_tag + "-rc." + str(highest + 1)
+
+
+def branch_release_tags(journal, releases, *, repository=PRODUCTION):
+    """Exclude experimental RCs from version baselines, never from occupancy.
+
+    Trust only a replay-validated original journal whose exact publication
+    capsule and public receipt agree with live release inventory. A visible
+    but not reconciled branch RC blocks planning rather than being mistaken
+    for a protected release-line RC. Legacy records have no branch origin.
+    """
+    from release_intent_remote_store import validate_journal
+    from release_repository import require_plan
+    validate_journal(journal)
+    published = {record["tag"]: record for record in releases}
+    result = set()
+    for row in journal["intents"].values():
+        plan = row["plan"]
+        require_plan(plan, repository)
+        origin = plan.get("rc_origin")
+        if origin is None or origin["kind"] != "branch" or row["state"] == "RETIRED":
+            continue
+        validate_origin(origin, repository=repository)
+        tag = plan.get("tag")
+        record = published.get(tag)
+        if record is None and row["state"] != "PUBLISHED":
+            continue
+        policy.require(record is not None and row["state"] == "PUBLISHED",
+                       "branch RC publication needs original reconciliation")
+        policy.release_identity(record)
+        capsule, receipt = row["publication"], row["publication_receipt"]
+        policy.require(record["prerelease"] is True
+                       and record["source"] == origin["source"] == row["merged_source"]
+                       and record["id"] == row["release_id"] == receipt["release_id"]
+                       and record["manifest_sha256"] == capsule["manifest_sha256"] == receipt["release_json_sha256"]
+                       and receipt["tag"] == tag and receipt["source"] == origin["source"],
+                       "branch RC public inventory differs from original receipt")
+        result.add(tag)
+    return result
+
+
+def validate_tag_only_plan(plan, *, repository=PRODUCTION):
+    """New RC mode is explicit and cannot change legacy Stable semantics."""
+    origin = validate_origin(plan["rc_origin"], repository=repository)
+    policy.require(plan.get("channel") == "rc"
+                   and plan.get("candidate_source") == origin["source"]
+                   and plan.get("version_mode") == "rc-tag-only-v1"
+                   and plan.get("version_change") is False and plan.get("version_pr") is None,
+                   "invalid tag-only RC plan")
+    source_core, suffix = policy.parse_tag("v" + plan["source_version"])
+    policy.require(suffix == 0, "source VERSION must be numeric core")
+    if plan["status"] == "proposed":
+        core, seq = policy.parse_tag(plan["tag"])
+        policy.require(seq > 0 and plan["version"] == policy.core_tag(core)[1:]
+                       and plan["binary_version"] == plan["tag"][1:] and source_core <= core,
+                       "inconsistent tag-only RC version")
+    return origin

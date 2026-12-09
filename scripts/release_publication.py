@@ -49,6 +49,8 @@ def observed(value, message):
 
 def checked_report(row, report):
     require_plan(row["plan"],PRODUCTION)
+    policy.require(row["plan"].get("version_mode") != "rc-tag-only-v1",
+                   "tag-only RC requires its own distribution evidence contract")
     claim=row.get("candidate_build")
     policy.require(claim is not None and report.get("claim")==claim,"wrong accepted candidate")
     rebuilt=acceptance.report(claim,report["candidate"],report["native"],report["quality"])

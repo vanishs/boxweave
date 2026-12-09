@@ -55,6 +55,10 @@ def new_intent(plan, *, run_id, actor):
                        "invalid plan repository identity")
     source = plan.get("candidate_source", "")
     policy.require(policy.SHA.fullmatch(source), "invalid source")
+    if any(key in plan for key in ("rc_origin", "version_mode", "source_version")):
+        from release_rc_source import validate_tag_only_plan
+        r = plan.get("repository_identity", PRODUCTION.plan_identity())
+        validate_tag_only_plan(plan, repository=Repository(r["name"],r["id"],r["isolated"]))
     intent = {"format": FORMAT, "run_id": run_id, "actor": actor,
               "source": source, "plan": copy.deepcopy(plan), "plan_sha256": digest(plan)}
     if plan["status"] == "no_release":
@@ -122,6 +126,8 @@ def apply_event(record,state,facts):
                        "invalid reviewed retirement")
     else:
         policy.require("retirement" not in facts,"retirement requires terminal state")
+    if record["plan"].get("version_mode") == "rc-tag-only-v1" and record["state"] == "PLANNED":
+        policy.require(state in ("SOURCE_READY", "RETIRED"), "tag-only RC cannot create a VERSION PR")
     if state=="SOURCE_READY":
         policy.require(policy.SHA.fullmatch(updated.get("merged_source","")),"missing prepared source")
         if record["state"]=="PLANNED":
@@ -301,6 +307,17 @@ def advance(store, api, record, *, observe_wait=None):
         policy.require(pr["number"] == record["pr_number"], "merge PR identity changed")
         if pr.get("merged") is True:
             return transition(store, record, "SOURCE_READY", merged_source=exact_merge(api, record, pr))
+    plan = record["plan"]
+    if plan.get("version_mode") == "rc-tag-only-v1":
+        # No production entrypoint supplies this isolated route yet. The
+        # caller must verify retained Git objects via the explicit adapter.
+        policy.require(state == "PLANNED", "tag-only RC cannot enter version PR preparation")
+        verify = getattr(api, "verify_rc_preparation", None)
+        policy.require(callable(verify), "tag-only RC preparation adapter not enabled")
+        verify(plan)
+        policy.require(api.read_version(record["source"]) == plan["source_version"],
+                       "pinned RC source VERSION changed")
+        return transition(store, record, "SOURCE_READY", merged_source=record["source"])
     if api.protected_head() != record["source"]:
         return transition(store, record, "BLOCKED", reason="Protected v1 head changed; review original effects", blocked_from=state)
     if state == "PLANNED":
