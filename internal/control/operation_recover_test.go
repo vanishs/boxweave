@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/vanishs/boxweave/internal/install"
 	"github.com/vanishs/boxweave/internal/state"
 )
 
@@ -110,5 +111,30 @@ func TestP1RecoveryWitnessModeExclusive(t *testing.T) {
 	v := (&Service{}).recoveryObserver("user-1001")
 	if v.Layer != "user-1001" || v.ScopedPeerWitness == nil || v.ScopedLifecycleWitness == nil {
 		t.Fatal("controller did not select exclusively Scoped recovery")
+	}
+}
+
+func TestPR255ReviewedPlanNavigation(t *testing.T) {
+	const id = "0123456789abcdef0123456789abcdef"
+	const digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	for _, tt := range []struct {
+		name    string
+		policy  *install.ProjectPolicyReview
+		discard *install.DiscardCreateReview
+		want    state.NextAction
+	}{
+		{"match", &install.ProjectPolicyReview{State: "MATCH"}, nil, state.NextAction{Kind: "NONE"}},
+		{"repairable", &install.ProjectPolicyReview{State: "DRIFT", Repairable: true, ReviewSHA256: digest}, nil, state.NextAction{Kind: "REVIEW_APPROVAL_REQUIRED", Tool: "operation_recover", Mode: "project_repair_apply"}},
+		{"unsafe drift", &install.ProjectPolicyReview{State: "DRIFT", Reason: "SCOPE_UNVERIFIED"}, nil, state.NextAction{Kind: "LOCAL_REVIEW_REQUIRED"}},
+		{"missing digest", &install.ProjectPolicyReview{State: "DRIFT", Repairable: true}, nil, state.NextAction{Kind: "LOCAL_REVIEW_REQUIRED"}},
+		{"discard eligible", nil, &install.DiscardCreateReview{State: "REVIEW_READY", OriginalID: id, ReviewSHA256: digest}, state.NextAction{Kind: "REVIEW_APPROVAL_REQUIRED", Tool: "operation_recover", Mode: "discard_create_apply", OperationID: id}},
+		{"discard blocked", nil, &install.DiscardCreateReview{State: "BLOCKED", OriginalID: id}, state.NextAction{Kind: "READ_EVIDENCE", Tool: "box_activity_get", OperationID: id, View: "evidence"}},
+		{"empty", nil, nil, state.NextAction{Kind: "LOCAL_REVIEW_REQUIRED"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := reviewedPlanNextAction(tt.policy, tt.discard); *got != tt.want {
+				t.Fatalf("next = %+v; want %+v", got, tt.want)
+			}
+		})
 	}
 }

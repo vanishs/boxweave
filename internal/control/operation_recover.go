@@ -131,6 +131,7 @@ func (s *Service) registerRecoveryTool(server *mcp.Server) {
 					result.View.OriginalState = "UNKNOWN"
 					result.View.Reason = discard.Reason
 				}
+				result.NextAction = reviewedPlanNextAction(policy, discard)
 				return privateReadReply(ctx, s, principal.TokenID, result)
 			}
 			switch in.Mode {
@@ -170,6 +171,27 @@ func (s *Service) registerRecoveryTool(server *mcp.Server) {
 			}
 			return privateReadReply(ctx, s, principal.TokenID, result)
 		})
+}
+
+// A plan is observation, never approval. Route only a currently eligible
+// review to the corresponding explicit approval step.
+func reviewedPlanNextAction(policy *install.ProjectPolicyReview, discard *install.DiscardCreateReview) *state.NextAction {
+	next := state.NextAction{Kind: "LOCAL_REVIEW_REQUIRED"}
+	switch {
+	case policy != nil && discard == nil:
+		if policy.State == "MATCH" && policy.Reason == "" {
+			next.Kind = "NONE"
+		} else if policy.State == "DRIFT" && policy.Repairable && policy.ReviewSHA256 != "" {
+			next = state.NextAction{Kind: "REVIEW_APPROVAL_REQUIRED", Tool: "operation_recover", Mode: "project_repair_apply"}
+		}
+	case discard != nil && policy == nil:
+		if discard.State == "REVIEW_READY" && discard.ReviewSHA256 != "" {
+			next = state.NextAction{Kind: "REVIEW_APPROVAL_REQUIRED", Tool: "operation_recover", OperationID: discard.OriginalID, Mode: "discard_create_apply"}
+		} else if discard.OriginalID != "" {
+			next = state.NextAction{Kind: "READ_EVIDENCE", Tool: "box_activity_get", OperationID: discard.OriginalID, View: "evidence"}
+		}
+	}
+	return &next
 }
 
 // Recovery witnesses are mutually exclusive. A Scoped controller must not
