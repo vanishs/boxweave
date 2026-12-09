@@ -17,42 +17,43 @@ BoxWeave 是一个基于 [Incus](https://linuxcontainers.org/incus/) 的开源 [
 [快速开始](#快速开始) · [下载发行版](CURRENT_STABLE_RELEASE.md) · [实际使用场景](#实际使用场景) · [功能介绍](#功能介绍) · [产品介绍](docs/product/PRODUCT.md) · [文档导航](docs/INDEX.md)
 
 ```mermaid
+---
+config:
+  flowchart:
+    nodeSpacing: 18
+    rankSpacing: 26
+    curve: linear
+---
 flowchart TB
-    O["你 / 管理员"] -->|"授权"| A["AI Agent / MCP 客户端<br/>ChatGPT · Codex · Claude Code · 自定义客户端"]
-    A -->|"经过认证的 MCP"| T["本地 HTTP · SSH / 私有代理 · HTTPS Tunnel<br/>Bearer Token 或 OAuth"]
-    U["应用客户端<br/>浏览器 · CLI · 服务"]
-    subgraph H["你自己管理的 Linux 宿主机"]
-        direction TB
-        L["本地管理 CLI<br/>安装 · 升级 · 凭据 · 恢复"]
-        M["BoxWeave 控制器<br/>认证工具调用 · 资源归属 · 持久化 Operation"]
-        F["可选宿主机端口映射<br/>TCP / UDP · 默认 loopback"]
-        X["已封存 Artifact<br/>数据移植与交付"]
-        I["Incus<br/>原生计算 · 存储 · 网络"]
-        subgraph P["受限 Incus Project — 受管资源"]
-            direction TB
-            W["工作环境 Box<br/>Shell · 文件 · 工具链"]
-            WEB["Web Box<br/>前端 · 应用预览"]
-            API["API Box<br/>后端 · 依赖"]
-            DB["Database Box<br/>数据库服务"]
-            R["镜像 · 快照 · 备份<br/>复用环境和保留根文件系统"]
-            V["独立 Volume（存储卷）<br/>独立数据生命周期"]
-            WEB -.->|"显式 Peer 授权"| API
-            API -.->|"显式 Peer 授权"| DB
-            V ---|"挂载示例"| DB
+    O["管理员<br/>安装 · 升级 · 凭据"]:::client
+    A["AI Agent / MCP 客户端<br/>ChatGPT · Codex · Claude Code"]:::client
+    U["应用客户端<br/>浏览器 · CLI · 服务"]:::client
+    subgraph H["自托管 Linux 宿主机"]
+        M["BoxWeave 控制器<br/>资源归属 · Tools · Operation"]:::controller
+        F["宿主机端口映射<br/>可选 TCP / UDP"]:::forward
+        X["已封存 Artifact<br/>传输 · 交付"]:::data
+        subgraph P["受限 Incus Project"]
+            W["工作环境 Box<br/>Shell · 文件 · 工具链"]:::workspace
+            S["互联服务 Box<br/>Web → API → 数据库"]:::workspace
+            D["可复用资源<br/>镜像 · 快照 · 备份<br/>独立 Volume"]:::data
         end
-        I --> W & WEB & API & DB
-        I --> R & V
-        M -->|"受管操作"| I
-        M -->|"Artifact 管理"| X
-        F -->|"应用流量"| WEB
+        M --> W & S & D
+        M --> X
+        F -->|"Web 服务"| S
     end
-    T -->|"本地 loopback MCP 监听端点"| M
-    O -->|"本地管理"| L
-    L --> M
-    U -->|"可选应用访问"| F
+    O -->|"本地 CLI"| M
+    A -->|"MCP · Bearer / OAuth"| M
+    U -->|"应用流量"| F
+    classDef client fill:#eaf1ff,stroke:#91a8ce,color:#243953
+    classDef controller fill:#17365a,stroke:#17365a,color:#ffffff,stroke-width:2px
+    classDef workspace fill:#e8f6f2,stroke:#70aa9e,color:#184d45
+    classDef data fill:#f0f3f8,stroke:#9bafc7,color:#334b68
+    classDef forward fill:#fff1df,stroke:#d4a36c,color:#744717
+    style H fill:none,stroke:#8ca0b8,stroke-width:1.5px
+    style P fill:none,stroke:#70aa9e,stroke-dasharray:5 4
 ```
 
-一个控制器既可以管理单个通用工作环境，也可以管理多个互联的 Box。虚线箭头表示显式授权的单向 Peer 访问；应用流量独立于 MCP 管理流量。本地管理员操作路径不会向 Agent 开放通用宿主机 Shell。
+Agent 可以通过本地 HTTP、SSH / 私有转发或 HTTPS 连接，MCP 默认监听 loopback。BoxWeave 通过 Incus 管理一个或多个 Box。Web → API → 数据库表示显式授予的单向 Peer 访问示例，而非默认网络策略。应用流量、本地管理员操作均独立于 MCP 管理连接。
 
 ## 为什么选择 BoxWeave？
 
