@@ -97,6 +97,28 @@ class HandoffTests(unittest.TestCase):
             self.run_copy(client)
         self.assertEqual(destination.read_bytes(), self.data)
 
+    def test_postpublication_cleanup_failure_preserves_uncertainty(self):
+        client = Client(self.data)
+        original_unlink = os.unlink
+
+        def fail_cleanup(path, *args, **kwargs):
+            if isinstance(path, str) and path.endswith(".partial") and kwargs.get("dir_fd") is not None:
+                raise OSError("synthetic local cleanup failure")
+            return original_unlink(path, *args, **kwargs)
+
+        with patch("artifact_handoff.os.unlink", side_effect=fail_cleanup):
+            with self.assertRaises(HandoffError) as error:
+                self.run_copy(client)
+        self.assertEqual(error.exception.code, "HANDOFF_PUBLICATION_UNCONFIRMED")
+        destination = self.directory / (ID + ".bin")
+        self.assertEqual(destination.read_bytes(), self.data)
+        self.assertEqual(destination.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(len(list(self.directory.glob("*.partial"))), 1)
+        with self.assertRaises(HandoffError) as error:
+            self.run_copy(client)
+        self.assertEqual(error.exception.code, "HANDOFF_DESTINATION_EXISTS")
+        self.assertEqual(destination.read_bytes(), self.data)
+
     def test_empty_file(self):
         client = Client(b"")
         result = self.run_copy(client)

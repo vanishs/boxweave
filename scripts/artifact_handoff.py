@@ -179,18 +179,25 @@ def handoff(client, *, project: str, artifact_id: str, size: int, digest: str,
         raise
     finally:
         try:
-            if created and stage_identity is not None:
-                try:
-                    current = os.stat(stage, dir_fd=fd, follow_symlinks=False)
-                except FileNotFoundError:
-                    pass
-                else:
-                    if os.path.samestat(stage_identity, current):
-                        os.unlink(stage, dir_fd=fd)
+            try:
+                if created and stage_identity is not None:
+                    try:
+                        current = os.stat(stage, dir_fd=fd, follow_symlinks=False)
+                    except FileNotFoundError:
+                        pass
                     else:
-                        raise HandoffError("local stage identity changed; replacement left untouched", code="HANDOFF_STAGE_IDENTITY_UNVERIFIED")
-        finally:
-            os.close(fd)
+                        if os.path.samestat(stage_identity, current):
+                            os.unlink(stage, dir_fd=fd)
+                        else:
+                            raise HandoffError("local stage identity changed; replacement left untouched", code="HANDOFF_STAGE_IDENTITY_UNVERIFIED")
+            finally:
+                os.close(fd)
+        except BaseException as exc:
+            # Cleanup must not conceal the possible final publication or
+            # authorize another delivery. Leave any replacement untouched.
+            if published:
+                raise HandoffError("publication occurred but completion is unconfirmed; review the local file", code="HANDOFF_PUBLICATION_UNCONFIRMED") from exc
+            raise
 
 
 def main(argv=None) -> int:
