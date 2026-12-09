@@ -101,6 +101,7 @@ func TestPR268VolumeBackupNativeMCP(t *testing.T) {
 	}
 	volume := mutate(map[string]any{"action": "create", "name": "pr268-native-mcp", "size_gib": 1, "idempotency_key": "pr268-native-volume-create"})
 	other := mutate(map[string]any{"action": "create", "name": "pr268-native-other", "size_gib": 1, "idempotency_key": "pr268-native-other-create"})
+	testPR268VolumeCapacity(t, clientNative, pool, project, volume, call)
 	testPR268VolumeFiles(t, ctx, st, sess, other, call, mutate)
 	testPR268VolumeFileTransfer(t, sess, other, volume, call, mutate)
 	testPR268VolumeFileBoundary(t, ctx, st, sess, clientNative, pool, other, call)
@@ -524,4 +525,50 @@ func testPR268VolumeFileBoundary(t *testing.T, ctx context.Context, st *state.St
 		t.Fatalf("file sessions altered volume config or attachment: %v", err)
 	}
 	t.Log("PR268_VOLUME_FILE_SYMLINK_CONFIG_BOUNDARY_PASS")
+}
+
+
+func testPR268VolumeCapacity(t *testing.T, c incus.InstanceServer, pool, project, volume string, call func(string, map[string]any) map[string]any) {
+	t.Helper()
+	data := call("volume_list", map[string]any{"mode": "usage", "volume_id": volume})
+	row := data["volumes"].([]any)[0].(map[string]any)
+	if row["volume_id"] != volume || row["configured_size_bytes"] != float64(1<<30) || row["available"] != true {
+		t.Fatalf("invalid capacity identity: %+v", row)
+	}
+	capacity := row["capacity"].(map[string]any)
+	if capacity["quota_enforcement"] != "unverified" || capacity["filesystem_available_status"] != "unavailable" || capacity["consistent_snapshot"] != false {
+		t.Fatalf("unsupported capacity guarantee: %+v", capacity)
+	}
+	s, err := c.GetStoragePoolVolumeState(pool, "custom", "bw-vol-"+volume)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Usage != nil && s.Usage.Total > 0 {
+		u := row["usage"].(map[string]any)
+		if u["total"] != float64(s.Usage.Total) || s.Usage.Used == 0 && u["used"] != nil {
+			t.Fatalf("lossy volume counters: %+v", u)
+		}
+	}
+	nativePool, err := c.GetStoragePoolResources(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := capacity["pool_space"].(map[string]any)
+	if p["scope"] != "shared_native_pool" || p["total_bytes"] != float64(nativePool.Space.Total) || p["used_bytes"] == float64(0) {
+		t.Fatalf("pool capacity mismatch: %+v", p)
+	}
+	state, err := c.GetProjectState(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	disk := state.Resources["disk"]
+	d := capacity["project_disk"].(map[string]any)
+	if d["allocated_bytes"] != float64(disk.Usage) || disk.Usage < 2<<30 || disk.Limit == -1 && (d["limit_status"] != "not_configured" || d["limit_bytes"] != nil) {
+		t.Fatalf("project allocation mismatch: %+v", d)
+	}
+	detail := call("volume_list", map[string]any{"mode": "detail", "volume_id": volume})["volumes"].([]any)[0].(map[string]any)
+	if detail["capacity"] != nil || detail["usage_status"] != "not_requested" {
+		t.Fatalf("non-usage mode triggered capacity observation: %+v", detail)
+	}
+	t.Logf("PR268_VOLUME_CAPACITY_MCP_PASS volume=%v pool=%v project=%v", row["usage"], p, d)
 }
