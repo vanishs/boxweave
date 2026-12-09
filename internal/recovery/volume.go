@@ -48,6 +48,31 @@ func (s Service) observeVolumeRecovery(ctx context.Context, t state.RecoveryTarg
 				return block()
 			}
 		}
+	case "volume_backup_create", "volume_backup_delete":
+		verifier, ok := s.Native.(interface {
+			VerifyVolumeBackup(context.Context, native.VolumeIdentity, native.VolumeBackupIdentity, string, string, *time.Time) (string, error)
+		})
+		if !ok {
+			return block()
+		}
+		action := strings.TrimPrefix(t.Action, "volume_backup_")
+		backup := native.VolumeBackupIdentity{ID: e.Intent.BackupID, CreatedAt: e.BackupCreatedAt}
+		if action == "create" {
+			backup.ID = t.ID
+		}
+		var expiry *time.Time
+		if e.Intent.ExpiresAt != "" {
+			value, err := time.Parse(time.RFC3339, e.Intent.ExpiresAt)
+			if err != nil {
+				return block()
+			}
+			expiry = &value
+		}
+		at, err := verifier.VerifyVolumeBackup(ctx, source, backup, action, t.NativeID, expiry)
+		if err != nil {
+			return block()
+		}
+		createdAt = at
 	case "volume_snapshot_create", "volume_snapshot_restore", "volume_snapshot_delete":
 		verifier, ok := s.Native.(interface {
 			VerifyVolumeSnapshot(context.Context, native.VolumeIdentity, native.VolumeSnapshotIdentity, string, string) (string, error)

@@ -60,6 +60,10 @@ var operationRelations = []relationSpec{
 	{"volume_snapshot", "created", "volume_snapshot_create", "", true},
 	{"volume_snapshot", "affected", "volume_snapshot_delete", "snapshot_id", false},
 	{"volume_snapshot", "source", "volume_snapshot_restore", "snapshot_id", false},
+	{"volume", "source", "volume_backup_create", "volume_id", false},
+	{"volume", "affected", "volume_backup_delete", "volume_id", false},
+	{"volume_backup", "created", "volume_backup_create", "", true},
+	{"volume_backup", "affected", "volume_backup_delete", "backup_id", false},
 	{"artifact", "source", "box_create", "import_artifact_id", false},
 	{"artifact", "source", "image_import", "import_artifact_id", false},
 	{"artifact", "created", "backup_export", "", true},
@@ -83,7 +87,7 @@ func validOperationResource(kind, id string) bool {
 	switch kind {
 	case "box":
 		return validActivityBoxID(id)
-	case "image", "snapshot", "backup", "volume", "volume_snapshot", "artifact", "transfer", "forward":
+	case "image", "snapshot", "backup", "volume", "volume_snapshot", "volume_backup", "artifact", "transfer", "forward":
 		return validHexID(id)
 	}
 	return false

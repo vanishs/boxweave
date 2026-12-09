@@ -28,6 +28,7 @@ type VolumeIntent struct {
 	SizeGiB     int64   `json:"size_gib,omitempty"`
 	ReadOnly    bool    `json:"readonly,omitempty"`
 	SnapshotID  string  `json:"snapshot_id,omitempty"`
+	BackupID    string  `json:"backup_id,omitempty"`
 }
 
 type VolumeAttachment struct {
@@ -59,7 +60,7 @@ func volumeNameClaim(name string) string { return "volume-name:" + name }
 
 func IsVolumeAction(action string) bool {
 	switch action {
-	case "volume_create", "volume_copy", "volume_resize", "volume_update", "volume_snapshot_update", "volume_attach", "volume_detach", "volume_delete", volumeSnapshotCreate, "volume_snapshot_delete", "volume_snapshot_restore":
+	case "volume_create", "volume_copy", "volume_resize", "volume_update", "volume_snapshot_update", "volume_attach", "volume_detach", "volume_delete", volumeSnapshotCreate, "volume_snapshot_delete", "volume_snapshot_restore", volumeBackupCreate, "volume_backup_delete":
 		return true
 	}
 	return false
@@ -237,6 +238,13 @@ func validateVolumeAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, cla
 	} else if in.SnapshotID != "" {
 		return ErrInvalid
 	}
+	if a.Action == "volume_backup_delete" {
+		if !validHexID(in.BackupID) {
+			return ErrInvalid
+		}
+	} else if in.BackupID != "" {
+		return ErrInvalid
+	}
 	want := []string{}
 	isNew := a.Action == "volume_create" || a.Action == "volume_copy"
 	if in.Description != nil && ((!isNew && a.Action != "volume_update" && a.Action != "volume_snapshot_update") || len(*in.Description) > 512) {
@@ -247,7 +255,7 @@ func validateVolumeAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, cla
 	}
 	if in.ExpiresAt != "" {
 		t, err := time.Parse(time.RFC3339, in.ExpiresAt)
-		if err != nil || t.IsZero() || t.UTC().Format(time.RFC3339) != in.ExpiresAt || (a.Action != volumeSnapshotCreate && a.Action != "volume_snapshot_update") {
+		if err != nil || t.IsZero() || t.UTC().Format(time.RFC3339) != in.ExpiresAt || (a.Action != volumeSnapshotCreate && a.Action != "volume_snapshot_update" && a.Action != volumeBackupCreate) {
 			return ErrInvalid
 		}
 	}
@@ -280,6 +288,11 @@ func validateVolumeAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, cla
 		}
 		if in.SnapshotID != "" {
 			if _, err := readVolumeSnapshot(ctx, tx, a.Layer, v.ID, in.SnapshotID); err != nil {
+				return err
+			}
+		}
+		if in.BackupID != "" {
+			if _, err := readVolumeBackup(ctx, tx, a.Layer, v.ID, in.BackupID); err != nil {
 				return err
 			}
 		}

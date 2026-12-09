@@ -464,6 +464,17 @@ func (r Reader) DeleteVolume(ctx context.Context, identity VolumeIdentity) error
 	if len(snapshots) != 0 {
 		return ErrNativeDependents
 	}
+	// Refuse implicit deletion of existing native backups, including backups
+	// not present in the managed ledger.
+	if c.HasExtension("custom_volume_backup") {
+		backups, err := c.GetStorageVolumeBackupNames(identity.Pool, v.Name)
+		if err != nil {
+			return err
+		}
+		if len(backups) != 0 {
+			return ErrNativeDependents
+		}
+	}
 	return c.DeleteStoragePoolVolume(identity.Pool, "custom", v.Name)
 }
 

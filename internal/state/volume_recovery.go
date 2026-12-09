@@ -16,7 +16,7 @@ type VolumeRecoveryEvidence struct {
 	Intent                                  VolumeIntent
 	Pool, CreatedAt, PriorBoxID, PriorName  string
 	PriorPath, TargetPool, CopySize, Policy string
-	SnapshotCreatedAt                       string
+	SnapshotCreatedAt, BackupCreatedAt      string
 	DescriptionValue                        string
 	DescriptionPresent                      bool
 	SyncAck, PriorReadOnly                  bool
@@ -107,6 +107,13 @@ func readVolumeRecoveryEvidence(ctx context.Context, q credentialRowQuery, t Rec
 			return out, err
 		}
 		out.SnapshotCreatedAt = snap.CreatedAt
+	}
+	if out.Intent.BackupID != "" {
+		backup, err := readVolumeBackup(ctx, q, t.Layer, out.Intent.VolumeID, out.Intent.BackupID)
+		if err != nil {
+			return out, err
+		}
+		out.BackupCreatedAt = backup.CreatedAt
 	}
 	var err error
 	out.TargetPool, err = readVolumePreparedValue(ctx, q, t.ID, volumePreparedPrefix)
@@ -230,6 +237,10 @@ func finishVolumeRecoveryTx(ctx context.Context, tx *sql.Tx, t RecoveryTarget, p
 		}
 	} else if t.Action == volumeSnapshotCreate {
 		if err := recordVolumeSnapshotIdentity(ctx, tx, t.ID, p.VolumeCreatedAt, now); err != nil {
+			return err
+		}
+	} else if t.Action == volumeBackupCreate {
+		if err := recordVolumeBackupIdentity(ctx, tx, t.ID, p.VolumeCreatedAt, now); err != nil {
 			return err
 		}
 	} else if p.VolumeCreatedAt != "" {
