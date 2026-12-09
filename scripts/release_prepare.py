@@ -26,6 +26,12 @@ MAX_BUNDLE = 64 * 1024 * 1024
 PREPARATION_WAIT_SECONDS = 1800
 PREPARATION_POLL_SECONDS = 30
 TERMINAL = {"SOURCE_READY", "NO_RELEASE", "BLOCKED", "PUBLISHING", "PUBLISHED", "RETIRED"}
+WAITING_STATES = frozenset(("PR_READY", "MERGE_PENDING"))
+
+
+def preparation_exit_code(state):
+    """A bounded waiting handoff is successful preparation control, not release."""
+    return 0 if state in WAITING_STATES or state in ("SOURCE_READY", "NO_RELEASE") else 2
 
 
 def bounded_json(path):
@@ -187,10 +193,15 @@ def prepare(root, source, run_id, actor, channel, store, api, inventory_api,
     if row["state"] == "SOURCE_READY":
         from release_controller_recovery import independent_advance
         independent_advance(root,row["merged_source"],api.protected_head())
-    return {"state": row["state"], "intent_id": row["intent_id"],
-            "revision": row["revision"], "source": row["source"],
-            "prepared_source": row.get("merged_source"), "tag": row["plan"].get("tag"),
-            "plan_sha256": row["plan_sha256"],"version_pr":row.get("pr_number")}
+    result = {"state": row["state"], "intent_id": row["intent_id"],
+              "revision": row["revision"], "source": row["source"],
+              "prepared_source": row.get("merged_source"), "tag": row["plan"].get("tag"),
+              "plan_sha256": row["plan_sha256"],"version_pr":row.get("pr_number"),
+              "channel": channel}
+    if row["state"] in WAITING_STATES:
+        policy.require(last_wait is not None, "preparation stopped without a waiting observation")
+        result["wait_observation"] = last_wait
+    return result
 
 
 def main():
@@ -283,9 +294,12 @@ def main():
         else:
             build_claim.write_outputs(result)
         from release_status import prepared
-        prepared(result)
-        print(json.dumps(result, sort_keys=True))
-        return 0 if result["state"] in ("SOURCE_READY", "NO_RELEASE") else 2
+        status = prepared(result)
+        print("RELEASE_PREPARATION_STATUS=" + json.dumps(status, sort_keys=True), flush=True)
+        print(json.dumps(result, sort_keys=True), flush=True)
+        if result["state"] in WAITING_STATES:
+            print("::notice title=Preparation pending::No candidate build or publication. Resume the original intent after its PR/checks settle.")
+        return preparation_exit_code(result["state"])
     except (ValueError, OSError, TypeError, KeyError, AttributeError, RuntimeError,
             subprocess.SubprocessError) as exc:
         from release_status import emit_failure

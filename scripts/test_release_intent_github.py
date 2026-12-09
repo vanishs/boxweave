@@ -35,7 +35,69 @@ class GithubTests(unittest.TestCase):
     def test_exact_tree_and_version(self):
         self.assertTrue(self.api.verify_version_commit(A, B, "1.0.1"))
         self.data["git/trees/"+E] = tree(E, F, other=B)
-        self.assertFalse(self.api.verify_version_commit(A, B, "1.0.1"))
+        # Same SHA is immutable in a real repository. A new invocation
+        # must read and reject the incompatible fixture independently.
+        self.assertFalse(GithubIntentAPI(self.http).verify_version_commit(A, B, "1.0.1"))
+
+    def test_wait_reads_reuse_only_immutable_objects(self):
+        from release_intent import check_quality
+        self.data["pulls/42"] = {"number": 42, "body": "BoxWeave release intent: "+KEY,
+            "head": {"ref": BRANCH, "sha": B, "repo": {"full_name": "vanishs/boxweave"}},
+            "base": {"ref": "v1", "sha": A, "repo": {"full_name": "vanishs/boxweave"}},
+            "state": "open", "merged": False, "mergeable": True, "mergeable_state": "blocked"}
+        suite = {"id": 11, "head_sha": B, "app": {"id": 15368}}
+        checks = [{"id": 12, "head_sha": B, "name": "quality-gate",
+                   "app": {"id": 15368}, "check_suite": {"id": 11},
+                   "status": "in_progress", "conclusion": None}]
+        def pages(path, **query):
+            if path == "pulls":
+                return [{"number": 42}]
+            if path.endswith("/check-suites"):
+                return [suite]
+            if path.endswith("/check-runs"):
+                return checks
+            self.fail(path)
+        self.http.pages.side_effect = pages
+        for n in range(10):
+            self.assertEqual(self.api.protected_head(), A)
+            self.assertTrue(self.api.verify_version_commit(A, B, "1.0.1"))
+            self.assertEqual(self.api.read_pr(BRANCH)["merge_state"], "blocked")
+            self.assertEqual(check_quality(self.api.check_runs(B), B), "waiting")
+        # Baseline per observation: 7 object GETs, protected head, PR
+        # inventory + PR GET, and 3 complete check-inventory calls.
+        # After first observation: only protected head, PR and 3 check reads.
+        self.assertEqual(self.http.get.call_count, 25)
+        self.assertEqual(self.http.pages.call_count, 31)
+        self.assertLessEqual(self.http.get.call_count+self.http.pages.call_count, 130/2)
+        print("P1_WAIT_FIXTURE: 10 observations; baseline=130, optimized=56 logical reads")
+        # Copies cannot poison the cached content-addressed facts.
+        self.api.tree(E).pop("VERSION")
+        self.api.commit(B)["tree"]["sha"] = A
+        self.assertTrue(self.api.verify_version_commit(A, B, "1.0.1"))
+        # Current PR, branch and check observations cannot be cached.
+        self.data["pulls/42"]["mergeable_state"] = "clean"
+        checks[0].update(status="completed", conclusion="success")
+        self.assertEqual(self.api.read_pr(BRANCH)["merge_state"], "clean")
+        self.assertEqual(check_quality(self.api.check_runs(B), B), "passed")
+        self.data["branches/v1"]["commit"]["sha"] = C
+        self.assertEqual(self.api.protected_head(), C)
+        self.data["pulls/42"]["head"]["ref"] = "foreign"
+        with self.assertRaises(ValueError):
+            self.api.read_pr(BRANCH)
+
+    def test_invalid_git_objects_and_absent_pr_are_not_cached(self):
+        self.data["git/trees/"+D]["truncated"] = True
+        with self.assertRaises(ValueError):
+            self.api.tree(D)
+        self.data["git/trees/"+D]["truncated"] = False
+        self.assertIn("VERSION", self.api.tree(D))
+        self.assertIsNone(self.api.read_pr(BRANCH))
+        self.http.pages.return_value = [{"number": 42}]
+        self.data["pulls/42"] = {"number": 42, "body": "BoxWeave release intent: "+KEY,
+            "head": {"ref": BRANCH, "sha": B, "repo": {"full_name": "vanishs/boxweave"}},
+            "base": {"ref": "v1", "sha": A, "repo": {"full_name": "vanishs/boxweave"}},
+            "state": "open", "merged": False}
+        self.assertEqual(self.api.read_pr(BRANCH)["number"], 42)
 
     def test_create_branch_only_version(self):
         self.http.post.side_effect = [{"sha": F}, {"sha": E}, {"sha": B}, {}]

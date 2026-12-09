@@ -150,6 +150,7 @@ def write_summary(result,env=None):
         return
     lines=["## Release status — "+result["status"],"",result.get("reason",""),""]
     for k,label in (("intent_id","Original intent"),("tag","Tag"),("source","Source"),
+                    ("preparation_state","Preparation state"),("channel","Channel"),
                     ("revision","Journal revision"),("build_attempt","Original build attempt"),
                     ("publication_stage","Publication stage"),("closeout_stage","Metadata stage")):
         val=result.get(k)
@@ -168,6 +169,9 @@ def write_summary(result,env=None):
         lines.append(f"- [Metadata PR]({REPO_URL}/pull/{result['metadata_pr']})")
     if result.get("version_pr"):
         lines.append(f"- [Version PR]({REPO_URL}/pull/{result['version_pr']})")
+    waiting=result.get("wait_observation")
+    if waiting:
+        lines.append(f"- Last observation: quality-gate={waiting['quality_gate']}; mergeable={waiting['mergeable']}; merge_state={waiting['merge_state']}.")
     observations=result.get("observations",{})
     for run in observations.get("original_runs",[]):
         lines.append(f"- [Original invocation]({REPO_URL}/actions/runs/{run['run_id']}) attempt {run['attempt']}: {run['status']} / {run.get('conclusion','unknown')}")
@@ -199,11 +203,18 @@ def prepared(result,env=None):
                         "Follow the original build and acceptance jobs. Existing claims must reuse their original artifacts."),
         "NO_RELEASE":("NO_RELEASE","No new release is planned.","No build or publication required."),
         "BLOCKED":("VALIDATION_FAILED","The original preparation is blocked.","Inspect original journal and required checks; do not admit a competing version."),
-    }.get(state,("PREPARATION_PENDING","Original preparation is not yet settled.",
-                  "Inspect the original PR/check/effect. If the original run settles without completion, resume its intent."))
+        "PR_READY":("PREPARATION_PENDING","The bounded wait ended before the original version PR was ready to merge. No candidate build or publication occurred.",
+                    "Inspect the original PR/checks. After this invocation settles, use a fresh protected dispatch with resume set to the original intent and the same channel."),
+        "MERGE_PENDING":("PREPARATION_PENDING","The bounded wait ended before the original version merge was reconciled. No candidate build or publication occurred.",
+                         "Inspect the original PR/merge and journal. After this invocation settles, use a fresh protected dispatch with resume set to the original intent and the same channel."),
+    }.get(state,("VALIDATION_FAILED","Preparation did not reach a recognized handoff state.",
+                  "Inspect the original journal before taking further action."))
     out={**env_identity(os.environ if env is None else env),"status":status,"reason":reason,"next_action":action,
          "scope":"RECORDED_PREPARATION_NOT_PUBLICATION"}
-    out.update({k:result[k] for k in ("intent_id","tag","revision","version_pr") if k in result})
+    out.update({k:result[k] for k in ("intent_id","tag","revision","version_pr","channel") if k in result})
+    out["preparation_state"]=state
+    if status=="PREPARATION_PENDING" and "wait_observation" in result:
+        out["wait_observation"]=result["wait_observation"]
     out["source"]=result.get("prepared_source") or result.get("source") or (result.get("plan") or {}).get("candidate_source")
     claim=result.get("build_claim")
     if claim:

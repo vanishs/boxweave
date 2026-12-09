@@ -66,9 +66,27 @@ class StatusTests(unittest.TestCase):
 
     def test_preparation_summary_distinguishes_review_no_release_pending(self):
         for state,status in (("REVIEW","VERSION_REVIEW_REQUIRED"),("NO_RELEASE","NO_RELEASE"),
-                             ("PR_READY","PREPARATION_PENDING"),("SOURCE_READY","SOURCE_PREPARED")):
+                             ("PR_READY","PREPARATION_PENDING"),("MERGE_PENDING","PREPARATION_PENDING"),
+                             ("BLOCKED","VALIDATION_FAILED"),("SOURCE_READY","SOURCE_PREPARED"),
+                             ("unknown","VALIDATION_FAILED")):
             result=s.prepared({"state":state,"intent_id":"b"*64},{})
             self.assertEqual(result["status"],status)
             self.assertEqual(result["intent_id"],"b"*64)
+
+    def test_pending_summary_names_exact_continuation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"summary.md"
+            report=s.prepared({"state":"PR_READY","intent_id":"b"*64,"tag":"v1.3.0",
+                               "channel":"stable","version_pr":270,
+                               "wait_observation":{"quality_gate":"passed","mergeable":True,
+                                                   "merge_state":"blocked"}},
+                              {"GITHUB_STEP_SUMMARY":str(path)})
+            summary=path.read_text()
+            self.assertEqual(report["status"],"PREPARATION_PENDING")
+            self.assertIn("No candidate build or publication",summary)
+            self.assertIn("resume",summary)
+            self.assertIn("merge_state=blocked",summary)
+            self.assertIn("Version PR",summary)
+            self.assertIn("stable",summary)
 
 if __name__=="__main__":unittest.main()

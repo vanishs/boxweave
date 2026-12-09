@@ -335,6 +335,22 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.source }}
           persist-credentials: false
+      - name: Preflight Stable review configuration before native acceptance
+        if: inputs.channel == 'stable' && vars.BOXWEAVE_RELEASE_PUBLICATION_ENABLED == 'true'
+        env:
+          ACTIONS_READ_TOKEN: ${{ github.token }}
+        run: |
+          PYTHONPATH=scripts python3 - <<'PY'
+          import os
+          from release_artifact_fetch import Actions
+          from release_native_approval import environment
+          from release_status import emit_failure
+          try:
+              environment(Actions(os.environ["ACTIONS_READ_TOKEN"]))
+          except (ValueError, KeyError, TypeError, OSError, RuntimeError) as exc:
+              raise SystemExit("STABLE_PUBLICATION_PREFLIGHT_BLOCKED: " + emit_failure(exc, "pre-native-publication-preflight")) from None
+          print("STABLE_PUBLICATION_PREFLIGHT=PASS (configuration only; final review and approval still required)")
+          PY
       - name: Verify original package and both architecture producer archives
         id: seal
         env:

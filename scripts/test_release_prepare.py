@@ -54,6 +54,50 @@ class PreparationTests(unittest.TestCase):
         self.assertEqual(result["prepared_source"], C)
         self.assertEqual(api.calls, ["branch", "pr", "merge"])
 
+    def test_pending_handoff_then_fresh_resume(self):
+        store, api = RemoteStore(GitFixture()), Api()
+        with patch.object(p, "plan_from_bundle", return_value=plan()):
+            result = p.prepare(Path("."), A, 1, "fixture", "stable", store, api, Mock(), {},
+                               wait_seconds=0)
+        self.assertEqual(result["state"], "PR_READY")
+        self.assertEqual(result["wait_observation"]["quality_gate"], "waiting")
+        self.assertEqual(p.preparation_exit_code(result["state"]), 0)
+        self.assertIsNone(result["prepared_source"])
+        original = store.get(result["intent_id"])
+        self.assertNotIn("candidate_build", original)
+        self.assertEqual(api.calls, ["branch", "pr"])
+        with self.assertRaisesRegex(ValueError, "another intent"):
+            p.prepare(Path("."), A, 2, "fixture", "stable", store, api, Mock(), {},
+                      wait_seconds=0)
+        api.checks = [good_check()]
+        result2 = p.prepare(Path("."), A, 3, "fixture", "stable", store, api, Mock(),
+                            resume_id=result["intent_id"], wait_seconds=0)
+        self.assertEqual(result2["intent_id"], result["intent_id"])
+        self.assertEqual(result2["state"], "SOURCE_READY")
+        self.assertEqual(api.calls, ["branch", "pr", "merge"])
+
+    def test_delayed_success_within_budget(self):
+        store, api = RemoteStore(GitFixture()), Api()
+        clock = [0]
+        def sleep(seconds):
+            clock[0] += seconds
+            if clock[0] >= 60:
+                api.checks = [good_check()]
+        with patch.object(p, "plan_from_bundle", return_value=plan()), \
+             patch.object(p.time, "monotonic", side_effect=lambda: clock[0]), \
+             patch.object(p.time, "sleep", side_effect=sleep):
+            result = p.prepare(Path("."), A, 1, "fixture", "stable", store, api, Mock(), {},
+                               wait_seconds=90)
+        self.assertEqual(clock[0], 60)
+        self.assertEqual(result["state"], "SOURCE_READY")
+        self.assertEqual(api.calls, ["branch", "pr", "merge"])
+
+    def test_exit_status_separates_pending_from_failure(self):
+        for state in ("PR_READY", "MERGE_PENDING", "SOURCE_READY", "NO_RELEASE"):
+            self.assertEqual(p.preparation_exit_code(state), 0)
+        for state in ("BLOCKED", "REVIEW", "PLANNED", "PUBLISHING", "RETIRED", "unknown"):
+            self.assertEqual(p.preparation_exit_code(state), 2)
+
     def test_no_release_and_review(self):
         for outcome in ("review", "no_release"):
             with patch.object(p, "plan_from_bundle", return_value={"status": outcome,
