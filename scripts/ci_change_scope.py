@@ -6,6 +6,7 @@ import os
 import pathlib
 import re
 import subprocess
+import sys
 
 
 def git(*args: str) -> bytes:
@@ -152,6 +153,81 @@ def stable_closeout_pr() -> bool:
         return False
 
 
+def stable_version_preparation_pr() -> bool:
+    """Defer only the redundant development native matrix of an exact
+    Stable release-owned VERSION PR. This is not native acceptance.
+
+    The required source gate remains full and the actual prepared Stable
+    candidate must pass all original release-native lanes independently.
+    """
+    try:
+        from release_plan import load_json
+        from release_intent import validate_intent
+        from release_intent_remote_store import MAX_JOURNAL
+        from release_repository import PRODUCTION, require_plan
+        if os.environ.get("GITHUB_EVENT_NAME") != "pull_request":
+            return False
+        with pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).open("rb") as stream:
+            raw = stream.read(4 * 1024 * 1024 + 1)
+        if len(raw) > 4 * 1024 * 1024:
+            return False
+        event = load_json(raw)
+        pr = event["pull_request"]
+        base, head = pr["base"]["sha"], pr["head"]["sha"]
+        branch = pr["head"]["ref"]
+        match = re.fullmatch(r"release-intent/([a-f0-9]{64})", branch)
+        if (event["repository"]["id"] != PRODUCTION.id or not match
+                or pr["base"]["ref"] != "v1"
+                or pr["base"]["repo"]["id"] != PRODUCTION.id or pr["head"]["repo"]["id"] != PRODUCTION.id
+                or pr["body"] != "BoxWeave release intent: " + match[1]
+                or pr.get("state") != "open" or pr.get("draft") is not False
+                or type(pr["number"]) is not int or pr["number"] <= 0
+                or not all(isinstance(x, str) and re.fullmatch(r"[a-f0-9]{40}", x) for x in (base, head))):
+            return False
+        if git("rev-list", "--parents", "-n", "1", "HEAD").decode().split() != [head, base]:
+            return False
+        raw = git("diff", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff",
+                  "-z", base, head, "--").split(b"\0")
+        if len(raw) != 3 or raw[1:] != [b"VERSION", b""]:
+            return False
+        old_mode, new_mode, _, _, status = raw[0].decode("ascii").split()
+        if (old_mode, new_mode, status) != (":100644", "100644", "M"):
+            return False
+        journal = "refs/remotes/origin/release-intent-journal:journal.json"
+        if not 0 < int(git("cat-file", "-s", journal)) <= MAX_JOURNAL:
+            return False
+        data = load_json(git("show", journal))
+        if data["format"] != 1:
+            return False
+        row = validate_intent(data["intents"][match[1]])
+        plan = row["plan"]
+        require_plan(plan, PRODUCTION)
+        if (row["intent_id"] != match[1] or row["branch"] != branch
+                or row["source"] != base or row["branch_sha"] != head
+                or row["state"] not in ("PR_PENDING", "PR_READY", "MERGE_PENDING",
+                                        "SOURCE_READY", "PUBLISHING", "PUBLISHED")
+                or (row["state"] != "PR_PENDING" and row["pr_number"] != pr["number"])
+                or plan["channel"] != "stable" or plan["version_change"] is not True
+                or plan["version_pr"] != {"base": "v1", "expected_base_sha": base,
+                                           "files": {"VERSION": plan["version"] + "\n"}}):
+            return False
+        if not 0 < int(git("cat-file", "-s", head + ":VERSION")) <= 64:
+            return False
+        if git("show", head + ":VERSION") != (plan["version"] + "\n").encode():
+            return False
+        protected = git("rev-parse", "origin/v1").decode().strip()
+        if protected == base:
+            return True
+        # A delayed scope job can observe the already-integrated original.
+        # No arbitrary later source or stale-base PR is eligible.
+        return (protected == row.get("merged_source")
+                and git("rev-list", "--parents", "-n", "1", protected).decode().split() == [protected, base, head]
+                and git("rev-parse", protected + "^{tree}") == git("rev-parse", head + "^{tree}"))
+    except (OSError, subprocess.CalledProcessError, UnicodeError, ValueError,
+            TypeError, KeyError, AttributeError, IndexError, ImportError, RecursionError):
+        return False
+
+
 def classify() -> tuple[bool, str, bool]:
     """Full source gates also check the catalog; docs-only edits check it only when relevant."""
     event = os.environ.get("CI_EVENT_NAME", "")
@@ -191,6 +267,15 @@ def classify() -> tuple[bool, str, bool]:
 
 
 def main() -> None:
+    if sys.argv[1:] == ["--native"]:
+        defer = stable_version_preparation_pr()
+        print("CI_NONRELEASE_NATIVE_SCOPE=" + ("DEFERRED_STABLE_VERSION_ONLY (actual release-native acceptance NOT_RUN here)"
+                                                if defer else "EXECUTE"), flush=True)
+        with pathlib.Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as handle:
+            handle.write("defer=" + str(defer).lower() + "\n")
+        return
+    if sys.argv[1:]:
+        raise SystemExit("unsupported scope mode")
     full, reason, catalog = classify()
     catalog_value = str(catalog).lower()
     value = "true" if full else "false"
