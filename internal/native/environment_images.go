@@ -86,7 +86,7 @@ type ImagePublicationOptions struct {
 func (o ImagePublicationOptions) Valid() bool {
 	return (o.Description == nil || len(*o.Description) <= 512) &&
 		(o.ExpiresAt == nil || o.ExpiresAt.After(time.Unix(0, 0)) && o.ExpiresAt.Nanosecond() == 0) &&
-		(o.CompressionAlgorithm == "" || o.CompressionAlgorithm == "gzip")
+		(o.CompressionAlgorithm == "" || o.CompressionAlgorithm == "gzip" || o.CompressionAlgorithm == "zstd")
 }
 func (o ImagePublicationOptions) matches(i *api.Image) bool {
 	if !o.Valid() || i == nil {

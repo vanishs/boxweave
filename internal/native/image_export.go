@@ -9,7 +9,7 @@ import (
 )
 
 // ExportExactOwnedImage downloads and validates the exact private image.
-// Unified gzip bytes are preserved; native split images have a framed
+// Unified gzip/zstd bytes are preserved; native split images have a framed
 // two-part envelope. The returned format describes the actual bytes.
 func (r Reader) ExportExactOwnedImage(ctx context.Context, identity OwnedImageIdentity, out io.WriteSeeker) (int64, string, error) {
 	if out == nil {
@@ -37,7 +37,12 @@ func (r Reader) ExportExactOwnedImage(ctx context.Context, identity OwnedImageId
 		return 0, "", err
 	}
 	if p.rootSize == 0 {
-		if _, err = scanPortableRoot(ctx, p.meta, nil, "", "image"); err != nil {
+		scan, err := scanPortableRoot(ctx, p.meta, nil, "", "image")
+		if err != nil {
+			return 0, "", err
+		}
+		format, err := unifiedImageFormat(scan.compression)
+		if err != nil {
 			return 0, "", err
 		}
 		if _, err = p.meta.Seek(0, io.SeekStart); err != nil {
@@ -47,7 +52,7 @@ func (r Reader) ExportExactOwnedImage(ctx context.Context, identity OwnedImageId
 		if err != nil || n != p.metaSize {
 			return 0, "", ErrUnverified
 		}
-		return n, ImageFormatUnified, nil
+		return n, format, nil
 	}
 	arch, err := canonicalImageArchitecture(image.Architecture)
 	if err != nil {
@@ -80,15 +85,31 @@ func (r Reader) ExportExactOwnedImage(ctx context.Context, identity OwnedImageId
 	return total, ImageFormatSplit, nil
 }
 
+func unifiedImageFormat(compression string) (string, error) {
+	switch compression {
+	case "gzip":
+		return ImageFormatUnified, nil
+	case "zstd":
+		return ImageFormatUnifiedZstd, nil
+	default:
+		return "", ErrNativeUnsupported
+	}
+}
+
 // VerifyImageExport checks actual format and fingerprint after staging.
 func VerifyImageExport(ctx context.Context, f io.ReadSeeker, format, fingerprint string) error {
 	switch format {
 	case ImageFormatSplit:
 		_, _, _, err := scanSplitEnvelope(ctx, f, fingerprint)
 		return err
-	case ImageFormatUnified:
-		if _, err := scanPortableRoot(ctx, f, nil, "", "image"); err != nil {
+	case ImageFormatUnified, ImageFormatUnifiedZstd:
+		scan, err := scanPortableRoot(ctx, f, nil, "", "image")
+		if err != nil {
 			return err
+		}
+		actual, err := unifiedImageFormat(scan.compression)
+		if err != nil || actual != format {
+			return ErrUnverified
 		}
 		if _, err := f.Seek(0, io.SeekStart); err != nil {
 			return err

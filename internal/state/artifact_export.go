@@ -23,7 +23,7 @@ type ImageExportProvenance struct {
 }
 
 func (p ImageExportProvenance) valid(digest string) bool {
-	return validImageFingerprint(p.SourceFingerprint) && ((p.Format == "incus_unified_gzip" && p.SourceFingerprint == digest) || p.Format == "incus_split_squashfs_v1")
+	return validImageFingerprint(p.SourceFingerprint) && (((p.Format == "incus_unified_gzip" || p.Format == "incus_unified_zstd") && p.SourceFingerprint == digest) || p.Format == "incus_split_squashfs_v1")
 }
 
 type artifactExportRecord struct {

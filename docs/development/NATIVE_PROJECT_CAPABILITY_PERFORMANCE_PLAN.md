@@ -193,6 +193,14 @@ Implement bounded single-frame zstd read support using the existing klauspost/co
 
 Dedicated exact source checkout `85eca2ab763bf4ac5476a1613e0473db67ca609f`, Go 1.26.10. Original `9e96b78b1b16d5de67ec94ebd0902160` guest exit 0: focused strict malformed input, cancellation, gzip legacy projection, zstd root projection and all four real Incus backup/image archive scans passed. Actual single-pass native fixture scan wall times (one sample each): gzip backup 4.06s, image 3.88s; zstd backup 1.25s, image 0.88s. No production install claim. Tested Go/mod blobs: `go.mod` `63d3a46f7aec1343d9101963adc29f06733f26e8`; `internal/native/backup_image.go` `69886ff9fe94a6307c3fc86a3250b0a205a0206c`; `internal/native/archive_compression.go` `36f80b88002f8d51b4a39c063dc0677a9996d58c`; `internal/native/archive_compression_test.go` `e3a926ebe66f3dc0a48537259643b20bbf7f2599`. P3.3 must now label exact native compressed bytes truthfully and preserve durable provenance. P3.4 installed round trip remains pending.
 
+### P3.3 — exact product format and opt-in compression
+
+Image publication accepts explicit gzip or zstd using the existing option and native extension check. Persisted intent admission accepts the same closed choices. Exact unified image export selects its format from the validated scan, then re-verifies actual bytes and SHA-256 native fingerprint before sealing. State lineage supports incus_unified_zstd with the same exact digest rule as incus_unified_gzip; split remains unchanged. Projected private root images retain gzip BestSpeed output. No new tool or database migration.
+
+Managed backup creation uses zstd only when the verified Project explicitly sets backups.compression_algorithm=zstd; otherwise it retains historical explicit gzip, including inherited or unsupported native preferences. Reuse the already-checked Project config. Never pass arbitrary compressor strings. No default change.
+
+Original `c37dcbd2c3da6a92bb81842c13f42ccd` guest exit zero: real fixture scans/fingerprint verification, label/digest mismatch, compression selection, state admission and provenance tests passed; control package compiled. Generated catalog/schema checked (37 tools). Tested blobs collected in original `8c095caa405d42410fec8cdabad1e4ff`. Installed lifecycle and product timing comparison remain pending P3.4.
+
 ## Revised work plan
 
 - [x] P0 — Source audit, upstream v7.7.0 semantics, read-only installed baseline, design decisions and evidence gaps recorded. Actual effective config, 7.6 native behavior and performance are explicit follow-on gates, not assumed passes.
