@@ -60,7 +60,8 @@ def workflow_context(env, root):
 
 def capture_bundle(root, source, run_id, channel, *, read_token=None, attempt=1,
                    stable_choice="automatic", rc_choice="automatic", review_run="",
-                   review_attempt="1", stable_reason="", rc_reason="", capture_only=False, actor=""):
+                   review_attempt="1", stable_reason="", rc_reason="", capture_only=False, actor="",
+                   rc_origin=None, journal=None):
     from release_review_choice import validate_choices,load_original,reviews_from_packet,selected_choices
     choice=validate_choices(stable_choice,rc_choice,review_run,review_attempt,
                             stable_reason,rc_reason,capture_only=capture_only)
@@ -70,6 +71,18 @@ def capture_bundle(root, source, run_id, channel, *, read_token=None, attempt=1,
     reviews = {}
     api=planner.Github(read_token)
     original=None
+    candidate=source
+    options={}
+    if journal is not None:
+        options["journal"]=journal
+    if rc_origin is not None:
+        from release_rc_source import verify_pinned_objects
+        origin=verify_pinned_objects(root,rc_origin)
+        policy.require(channel=="rc" and origin["controller_source"]==source and journal is not None,
+                       "RC capture controller/origin mismatch")
+        policy.require(choice is None,"tag-only RC review override not yet supported")
+        candidate=origin["source"]
+        options["rc_origin"]=origin
     if choice is not None:
         policy.require(bool(read_token),"explicit review requires authenticated capture metadata")
         from release_artifact_fetch import Actions
@@ -80,22 +93,26 @@ def capture_bundle(root, source, run_id, channel, *, read_token=None, attempt=1,
             policy.require(sha in captured,"review baseline changed; obtain current capture")
             return captured[sha]
         unresolved=planner.plan(root,source,api,[],channel,{},public_audit=True,
-                                capture_source=existing,capture_record=records)
+                                capture_source=existing,capture_record=records,**options)
         decisions=selected_choices(stable_choice,rc_choice,stable_reason,rc_reason)
         preflight=prior.get("capture_only",False)
         reviews=reviews_from_packet(prior["audit"],unresolved,decisions,origin,actor,capture_only=preflight)
         audit=planner.plan(root,source,api,[],channel,reviews,public_audit=True,
-                           capture_source=existing,capture_record=records)
+                           capture_source=existing,capture_record=records,**options)
         original={**origin,"format":2,"decisions":decisions,"actor":actor,"capture_only":preflight}
     else:
-        audit = planner.plan(root, source, api, [], channel, reviews,
-                             public_audit=True, capture_record=records)
-    return {"format": 1, "run_id": run_id,"attempt":attempt, "source": source, "channel": channel,
+        audit = planner.plan(root, candidate, api, [], channel, reviews,
+                             public_audit=True, capture_record=records, **options)
+    bundle={"format": 1, "run_id": run_id,"attempt":attempt, "source": source, "channel": channel,
             "captures": records, "audit": audit, "reviews": reviews,"review_origin":original,
             "capture_only":capture_only}
+    if rc_origin is not None:
+        bundle["rc_origin"]=rc_origin
+    return bundle
 
 
-def plan_from_bundle(root, source, run_id, channel, bundle, api, reservations):
+def plan_from_bundle(root, source, run_id, channel, bundle, api, reservations, *,
+                     rc_origin=None, journal=None):
     policy.require(bundle.get("format") == 1 and bundle.get("run_id") == run_id
                    and bundle.get("source") == source and bundle.get("channel") == channel,
                    "capture bundle invocation mismatch")
@@ -111,10 +128,25 @@ def plan_from_bundle(root, source, run_id, channel, bundle, api, reservations):
         policy.require(sha in captures, "authenticated baseline differs from capture; replan")
         return captures[sha]
 
+    # A captured origin alone cannot grant a different checkout to the
+    # protected writer. The caller independently resolves the selected origin.
+    policy.require(bundle.get("rc_origin")==rc_origin,"capture RC origin mismatch")
+    candidate=source
+    options={}
+    if journal is not None:
+        options["journal"]=journal
+    if rc_origin is not None:
+        from release_rc_source import verify_pinned_objects
+        selected=verify_pinned_objects(root,rc_origin)
+        policy.require(channel=="rc" and selected["controller_source"]==source
+                       and journal is not None and origin is None,
+                       "RC preparation controller/origin mismatch")
+        candidate=selected["source"]
+        options["rc_origin"]=selected
     # The public audit verdict is never used as authority. Re-evaluate using
     # actual draft-visible inventory, exact refs, manifests, path delta and reviews.
-    result=planner.plan(root, source, api, reservations, channel,
-                        reviews, capture_source=existing_capture)
+    result=planner.plan(root, candidate, api, reservations, channel,
+                        reviews, capture_source=existing_capture, **options)
     if origin is not None:
         from release_review_choice import validate_origin
         validate_origin(origin,reviews,bundle.get("audit",{}),result,run_id)
@@ -150,14 +182,32 @@ def original(store, run_id, resume_id, channel):
 
 
 def prepare(root, source, run_id, actor, channel, store, api, inventory_api,
-            bundle=None, resume_id=None, wait_seconds=PREPARATION_WAIT_SECONDS):
+            bundle=None, resume_id=None, wait_seconds=PREPARATION_WAIT_SECONDS, *,
+            rc_origin=None, journal_aware=False):
+    # New RC preparation is an explicitly selected adapter contract. The
+    # existing CLI/workflow never enables it until RC build/publication lands.
+    policy.require(rc_origin is None or (channel=="rc" and not resume_id and journal_aware),
+                   "new RC source selection cannot replace a resumed intent")
     row = original(store, run_id, resume_id, channel)
     if row is None:
         policy.require(bundle is not None, "missing read-only capture bundle")
+        options={}
+        if journal_aware:
+            _,journal=store.read()
+            reservations=sorted(row["plan"]["tag"] for row in journal["intents"].values()
+                                if row["state"]!="RETIRED" and "tag" in row["plan"])
+            options["journal"]=journal
+        else:
+            reservations=store.reserved_tags()
+        if rc_origin is not None:
+            options["rc_origin"]=rc_origin
         plan = plan_from_bundle(root, source, run_id, channel, bundle, inventory_api,
-                                store.reserved_tags())
+                                reservations,**options)
         if plan.get("status") == "review":
             return {"state": "REVIEW", "plan": plan}
+        if rc_origin is not None:
+            policy.require(plan.get("rc_origin")==rc_origin,"RC plan changed the selected origin")
+            api.verify_rc_preparation(plan)
         if plan.get("tag"):
             _,data=store.read()
             predecessors=sorted(x["intent_id"] for x in data["intents"].values()
@@ -169,6 +219,8 @@ def prepare(root, source, run_id, actor, channel, store, api, inventory_api,
         policy.require(row["state"] not in ("PUBLISHING","PUBLISHED","RETIRED"), "resume original publication via publication reconciliation")
         policy.require(row["plan"].get("channel", channel) == channel,
                        "resume channel does not match original intent")
+        policy.require(rc_origin is None or rc_origin==row["plan"].get("rc_origin"),
+                       "original RC source selection changed")
     # Reconcile the original record after cancellation/lost replies. A completed
     # source remains pinned; only verified independent v1 advancement may
     # occur before downstream handoff.
@@ -191,8 +243,11 @@ def prepare(root, source, run_id, actor, channel, store, api, inventory_api,
                 break
             time.sleep(min(PREPARATION_POLL_SECONDS, max(0, deadline-time.monotonic())))
     if row["state"] == "SOURCE_READY":
-        from release_controller_recovery import independent_advance
-        independent_advance(root,row["merged_source"],api.protected_head())
+        if row["plan"].get("version_mode")=="rc-tag-only-v1":
+            api.verify_rc_preparation(row["plan"])
+        else:
+            from release_controller_recovery import independent_advance
+            independent_advance(root,row["merged_source"],api.protected_head())
     result = {"state": row["state"], "intent_id": row["intent_id"],
               "revision": row["revision"], "source": row["source"],
               "prepared_source": row.get("merged_source"), "tag": row["plan"].get("tag"),

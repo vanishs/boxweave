@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import release_rc_source as r
 from release_repository import PRODUCTION
@@ -18,6 +18,8 @@ class SourceSelectionTests(unittest.TestCase):
         self.git("init", "-q")
         self.git("config", "user.name", "Fixture")
         self.git("config", "user.email", "fixture@example.invalid")
+        (self.root/"VERSION").write_text("1.0.0\n")
+        self.git("add", "VERSION")
         self.anchor = self.commit("v1 foundation")
         self.git("checkout", "-qb", "feat/test")
         self.branch = self.commit("topic")
@@ -98,6 +100,62 @@ class SourceSelectionTests(unittest.TestCase):
                 self.resolve(pr=42)
             self.pr[field] = old
 
+    def test_real_git_preparation_and_retained_origin(self):
+        import release_prepare as prepare
+        from release_intent_github import GithubIntentAPI
+        from release_intent_remote_store import RemoteStore
+        from test_release_intent_remote_store import GitFixture
+        from test_release_version_plan import snapshot, release
+        origin=self.resolve(pr=42)
+        inventory=Mock()
+        git_api=GitHubFixture(self)
+        adapter=GithubIntentAPI(git_api,rc_root=self.root,rc_lineage_anchor=self.anchor)
+        journal={"format":1,"intents":{}}
+        comparison=r.policy.compare_catalogs(snapshot(self.anchor),snapshot(self.branch))
+        proposed=r.policy.propose([release(source=self.anchor)],[],"1.0.0","rc",
+                                 {"kind":"patch","reason":"fixture"},comparison,rc_origin=origin)
+        proposed["inventory_scope"]="authenticated"
+        # Source capture is read-only; protected preparation recomputes its
+        # plan with retained capture bytes, never compiles the topic branch.
+        def capture_plan(root,source,api,reservations,channel,reviews,**kwargs):
+            self.assertEqual(source,self.branch)
+            self.assertEqual(kwargs["rc_origin"],origin)
+            self.assertTrue(kwargs["public_audit"])
+            kwargs["capture_record"].update({self.branch:snapshot(self.branch),self.anchor:snapshot(self.anchor)})
+            return {"status":"audit_only","advisory_status":"proposed"}
+        with patch.object(prepare.planner,"plan",side_effect=capture_plan):
+            bundle=prepare.capture_bundle(self.root,self.controller,1,"rc",rc_origin=origin,journal=journal)
+        self.assertEqual(bundle["source"],self.controller)
+        self.assertEqual(bundle["rc_origin"],origin)
+        def trusted_plan(root,source,api,reservations,channel,reviews,**kwargs):
+            self.assertEqual(source,self.branch)
+            self.assertEqual(kwargs["rc_origin"],origin)
+            self.assertEqual(kwargs["capture_source"](root,self.branch),snapshot(self.branch))
+            return proposed
+        store=RemoteStore(GitFixture())
+        with patch.object(prepare.planner,"plan",side_effect=trusted_plan):
+            with self.assertRaisesRegex(ValueError,"capture RC origin mismatch"):
+                prepare.plan_from_bundle(self.root,self.controller,1,"rc",bundle,inventory,[])
+            ready=prepare.prepare(self.root,self.controller,1,"fixture","rc",store,adapter,
+                                  inventory,bundle,rc_origin=origin,journal_aware=True)
+        self.assertEqual(ready["state"],"SOURCE_READY")
+        self.assertEqual(ready["prepared_source"],self.branch)
+        original=store.get(ready["intent_id"])
+        self.assertNotIn("pr_number",original)
+        self.assertEqual(original["plan"]["rc_origin"],origin)
+        self.rows.pop("branches/feat%2Ftest")
+        self.rows.pop("pulls/42")
+        resumed=prepare.prepare(self.root,self.controller,2,"fixture","rc",store,adapter,
+                                inventory,resume_id=ready["intent_id"])
+        self.assertEqual(resumed,ready)
+        with self.assertRaisesRegex(ValueError,"cannot replace"):
+            prepare.prepare(self.root,self.controller,3,"fixture","rc",store,adapter,
+                            inventory,resume_id=ready["intent_id"],rc_origin=origin,journal_aware=True)
+        with self.assertRaisesRegex(ValueError,"lineage differs"):
+            GithubIntentAPI(git_api,rc_root=self.root,rc_lineage_anchor=self.controller).verify_rc_preparation(proposed)
+        with self.assertRaisesRegex(ValueError,"adapter not enabled"):
+            GithubIntentAPI(git_api).verify_rc_preparation(proposed)
+
     def test_branch_change_during_selection(self):
         calls = 0
         def changed(path):
@@ -122,6 +180,32 @@ class SourceSelectionTests(unittest.TestCase):
         self.rows["branches/v1"]["commit"]["sha"] = self.branch
         with self.assertRaises(ValueError):
             self.resolve()
+
+
+class GitHubFixture:
+    """Read-only exact local Git-object transport; no ref or release effects."""
+    def __init__(self,case):
+        self.case=case
+
+    def get(self,path):
+        import base64
+        if path=="branches/v1":
+            return copy.deepcopy(self.case.rows[path])
+        if path.startswith("git/commits/"):
+            sha=path.rsplit("/",1)[1]
+            return {"sha":sha,"tree":{"sha":self.case.git("rev-parse",sha+"^{tree}")}}
+        if path.startswith("git/trees/"):
+            sha=path.rsplit("/",1)[1]
+            entries=[]
+            for line in self.case.git("ls-tree",sha).splitlines():
+                mode,kind,blob,name=line.split()
+                entries.append({"path":name,"mode":mode,"type":kind,"sha":blob})
+            return {"sha":sha,"truncated":False,"tree":entries}
+        if path.startswith("git/blobs/"):
+            sha=path.rsplit("/",1)[1]
+            data=subprocess.check_output(["git","-C",str(self.case.root),"cat-file","blob",sha])
+            return {"sha":sha,"encoding":"base64","size":len(data),"content":base64.b64encode(data).decode()}
+        raise AssertionError(path)
 
 
 class SequenceTests(unittest.TestCase):

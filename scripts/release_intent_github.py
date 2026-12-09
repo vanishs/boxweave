@@ -34,12 +34,15 @@ class GithubIntentAPI:
     All paths relative to the one repository. Errors propagate unchanged.
     """
 
-    def __init__(self, transport, *, repository=PRODUCTION):
+    def __init__(self, transport, *, repository=PRODUCTION, rc_root=None, rc_lineage_anchor=None):
         policy.require(isinstance(repository,Repository),"invalid repository adapter")
         actual=getattr(transport,"repository",None)
         policy.require(not isinstance(actual,Repository) or actual==repository,"transport repository mismatch")
         self.repository=repository
         self.http = transport
+        policy.require((rc_root is None)==(rc_lineage_anchor is None),"incomplete RC preparation adapter")
+        self.rc_root=rc_root
+        self.rc_lineage_anchor=require_sha(rc_lineage_anchor) if rc_lineage_anchor is not None else None
         # Only content-addressed Git objects and the discovered PR identity.
         # Mutable protected refs, PR fields and check inventories stay live.
         self._commits = {}
@@ -52,6 +55,22 @@ class GithubIntentAPI:
         policy.require(b.get("name") == "v1" and b.get("protected") is True,
                        "v1 protection not established")
         return require_sha(b["commit"]["sha"])
+
+    def verify_rc_preparation(self, plan):
+        """Verify the pinned candidate as data, not as a trusted controller."""
+        policy.require(self.rc_root is not None,"tag-only RC preparation adapter not enabled")
+        from release_rc_source import validate_tag_only_plan,verify_pinned_objects
+        from release_controller_recovery import independent_advance
+        origin=validate_tag_only_plan(plan,repository=self.repository)
+        policy.require(origin["lineage_anchor"]==self.rc_lineage_anchor,
+                       "RC lineage differs from independently configured anchor")
+        verify_pinned_objects(self.rc_root,origin,repository=self.repository)
+        live=self.protected_head()
+        independent_advance(self.rc_root,origin["controller_source"],live)
+        # The original candidate need not be a protected-branch ancestor.
+        # Its tracked VERSION is checked as an immutable regular Git blob.
+        policy.require(self.read_version(origin["source"])==plan["source_version"],
+                       "pinned RC source VERSION changed")
 
     def read_branch(self, branch):
         branch_name(branch)
