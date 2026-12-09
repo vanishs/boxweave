@@ -458,7 +458,35 @@ def reuse_metadata_pr(root, api, expected, base, now):
         policy.require(git(root, "rev-parse", "origin/v1").decode().strip() == base
                        and git(root, "merge-base", base, expected["source"]).decode().strip() == base,
                        "stale or unrelated protected PR base")
-        return reuse_one(root, api, expected, base, "push", None, now, "pr", metadata_only=True)
+        eligibility = plan(root, base, expected["source"], "pr")
+        if not eligibility["metadata_only"] or "VERIFY_ORIGINAL" not in eligibility["static"].values():
+            return {}
+        # A successful protected push may have consumed its PR proof and
+        # retained no new executed groups. Observe that push, then acquire
+        # the original same-tree PR directly (not a transitive receipt).
+        protected_run = producer_run(api, base, "push", None)
+        try:
+            selected = reuse_one(root, api, expected, base, "push", None, now, "pr", metadata_only=True)
+        except FAILURES:
+            selected = {}
+        wanted = {key for key, value in eligibility["static"].items() if value == "VERIFY_ORIGINAL"}
+        if wanted <= set(selected):
+            return selected
+        parents = git(root, "rev-list", "--parents", "-n", "1", base).decode().split()
+        if (len(parents) == 3 and parents[0] == base
+                and tree_inputs(root, parents[2])[0] == eligibility["base_tree"]):
+            try:
+                original = reuse_one(root, api, expected, parents[2], "pull_request", parents[1],
+                                     now, "pr", metadata_only=True)
+                policy.require(producer_run(api, base, "push", None) == protected_run,
+                               "protected base run changed during direct original read")
+                selected = {**original, **selected}
+            except FAILURES:
+                # If the protected producer itself changed, do not use
+                # any earlier observation. Otherwise retain valid groups.
+                policy.require(producer_run(api, base, "push", None) == protected_run,
+                               "protected base run changed")
+        return selected
     except FAILURES:
         print("STATIC_SOURCE_REUSE=UNAVAILABLE event=metadata_pr", flush=True)
         return {}

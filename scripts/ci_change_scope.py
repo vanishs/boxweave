@@ -28,23 +28,34 @@ def docs_only(paths: list[str]) -> bool:
 CLOSEOUT_FILES = {"CURRENT_STABLE_RELEASE.md", "V1_PUBLISHED_RELEASE"}
 
 
-def stable_closeout(base: str) -> bool:
-    """Match the exact original stable metadata merge and durable receipt."""
+def stable_closeout(base: str, *, pr=None) -> bool:
+    """Match the original receipt and exact metadata PR or protected merge.
+
+    A PR is checked against its immutable event base, not the moving v1
+    ref: later same-run finalize jobs may start after the original merge.
+    The writer still checks the live base and expected head before merging.
+    """
     try:
         from release_closeout import render, selector_ok
         from release_intent import validate_intent
         from release_intent_remote_store import MAX_JOURNAL
         from release_plan import load_json
         from release_version_plan import fingerprint
+        from release_repository import PRODUCTION, require_plan
 
         head, *parents = git("rev-list", "--parents", "-n", "1", "HEAD").decode().split()
-        if len(parents) != 2 or parents[0] != base:
-            return False
-        branch = parents[1]
-        if git("rev-list", "--parents", "-n", "1", branch).decode().split() != [branch, base]:
-            return False
-        if git("rev-parse", head + "^{tree}") != git("rev-parse", branch + "^{tree}"):
-            return False
+        if pr is not None:
+            if parents != [base] or pr["head"]["sha"] != head or pr["base"]["sha"] != base:
+                return False
+            branch = head
+        else:
+            if len(parents) != 2 or parents[0] != base:
+                return False
+            branch = parents[1]
+            if git("rev-list", "--parents", "-n", "1", branch).decode().split() != [branch, base]:
+                return False
+            if git("rev-parse", head + "^{tree}") != git("rev-parse", branch + "^{tree}"):
+                return False
         raw = git("diff", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff",
                   "-z", base, head, "--").split(b"\0")
         if len(raw) != 5 or raw[-1] != b"":
@@ -90,19 +101,54 @@ def stable_closeout(base: str) -> bool:
         if len(matches) != 1:
             return False
         row = validate_intent(matches[0])
+        require_plan(row["plan"], PRODUCTION)
         spec = row["closeout"]
-        # The push may start before the writer records COMPLETE. MERGE_PENDING
-        # binds the already-published receipt, exact branch and base as well.
-        if (spec["stage"] not in ("MERGE_PENDING", "COMPLETE")
+        # A creation event can precede the writer's recorded PR number.
+        # PR_PENDING already binds the original exact branch and receipt.
+        # The protected push can likewise precede COMPLETE readback.
+        stages = ("PR_PENDING", "MERGE_PENDING", "COMPLETE") if pr is not None else ("MERGE_PENDING", "COMPLETE")
+        if (spec["stage"] not in stages
                 or spec["base"] != base or spec["branch_sha"] != branch
-                or (spec["stage"] == "COMPLETE" and spec["merged_source"] != head)
+                or (pr is None and spec["stage"] == "COMPLETE" and spec["merged_source"] != head)
                 or spec["before"] != before or spec["files"] != files or render(row) != files):
             return False
         key = fingerprint({"intent": row["intent_id"], "base": base,
                            "generation": spec["generation"], "files": files})
-        return spec["key"] == key and spec["branch"] == "release-intent/" + key
+        if spec["key"] != key or spec["branch"] != "release-intent/" + key:
+            return False
+        if pr is not None:
+            number = pr["number"]
+            if (type(number) is not int or number <= 0 or pr["base"]["ref"] != "v1"
+                    or pr["head"]["repo"]["id"] != PRODUCTION.id or pr["base"]["repo"]["id"] != PRODUCTION.id
+                    or pr["head"]["ref"] != spec["branch"] or pr["body"] != "BoxWeave release intent: " + key
+                    or pr.get("state") != "open" or pr.get("draft") is not False
+                    or (spec["stage"] != "PR_PENDING" and spec["pr_number"] != number)):
+                return False
+        return True
     except (OSError, subprocess.CalledProcessError, UnicodeError, ValueError,
             TypeError, KeyError, AttributeError, IndexError, ImportError, RecursionError):
+        return False
+
+
+def stable_closeout_pr() -> bool:
+    """Only the actual same-repository PR event can use the closeout receipt."""
+    try:
+        from release_plan import load_json
+        from release_repository import PRODUCTION
+        path = pathlib.Path(os.environ["GITHUB_EVENT_PATH"])
+        with path.open("rb") as stream:
+            raw = stream.read(4 * 1024 * 1024 + 1)
+        if len(raw) > 4 * 1024 * 1024:
+            return False
+        event = load_json(raw)
+        if event["repository"]["id"] != PRODUCTION.id:
+            return False
+        pr = event["pull_request"]
+        base = pr["base"]["sha"]
+        if not isinstance(base, str) or not re.fullmatch(r"[a-f0-9]{40}", base):
+            return False
+        return stable_closeout(base, pr=pr)
+    except (OSError, UnicodeError, ValueError, TypeError, KeyError, AttributeError, ImportError, RecursionError):
         return False
 
 
@@ -128,6 +174,8 @@ def classify() -> tuple[bool, str, bool]:
             target = os.environ.get("CI_BASE_REF", "")
             if not target or not re.fullmatch(r"[a-zA-Z0-9._/-]+", target) or ".." in target:
                 return True, "MISSING_PR_BASE", True
+            if target == "v1" and stable_closeout_pr():
+                return False, "STABLE_METADATA_CLOSEOUT", False
             base = git("merge-base", "HEAD", "origin/" + target).decode().strip()
         else:
             return True, "UNSUPPORTED_EVENT", True

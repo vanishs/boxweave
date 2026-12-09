@@ -201,6 +201,51 @@ class ChangeScopeTests(unittest.TestCase):
             self.git("tag", "-d", "v1.2.0")
             self.assertTrue(scope.classify()[0])
 
+    def test_exact_metadata_pr_and_event_identity(self):
+        from release_repository import PRODUCTION
+        base, head, row, files = self.metadata_merge()
+        branch = row["closeout"]["branch_sha"]
+        row["closeout"]["pr_number"] = 42
+        repo = {"id": PRODUCTION.id}
+        pr = {"number": 42, "state": "open", "draft": False,
+              "body": "BoxWeave release intent: " + row["closeout"]["key"],
+              "head": {"sha": branch, "ref": row["closeout"]["branch"], "repo": repo},
+              "base": {"sha": base, "ref": "v1", "repo": repo}}
+        event = {"repository": repo, "pull_request": pr}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "event.json"
+            path.write_text(json.dumps(event))
+            env = {"CI_EVENT_NAME": "pull_request", "CI_REF": "refs/pull/42/merge",
+                   "CI_BASE_REF": "v1", "GITHUB_EVENT_PATH": str(path)}
+            with chdir(self.repo), patch.dict(os.environ, env), \
+                    patch("release_intent.validate_intent", side_effect=lambda value: value), \
+                    patch("release_closeout.render", return_value=files):
+                self.git("update-ref", "refs/remotes/origin/v1", base)
+                for stage in ("PR_PENDING", "MERGE_PENDING", "COMPLETE"):
+                    current = copy.deepcopy(row)
+                    current["closeout"]["stage"] = stage
+                    self.journal(current)
+                    self.git("checkout", "--detach", branch)
+                    self.assertEqual(scope.classify(), (False, "STABLE_METADATA_CLOSEOUT", False), stage)
+                # Finalize can observe the exact already-merged event.
+                self.git("update-ref", "refs/remotes/origin/v1", head)
+                self.assertEqual(scope.classify(), (False, "STABLE_METADATA_CLOSEOUT", False))
+                for field, value in (("body", "foreign"), ("number", 43), ("draft", True),
+                                     ("state", "closed"), ("head", {**pr["head"], "repo": {"id": 99}}),
+                                     ("base", {**pr["base"], "sha": head})):
+                    bad = copy.deepcopy(event)
+                    bad["pull_request"][field] = value
+                    path.write_text(json.dumps(bad))
+                    self.assertTrue(scope.classify()[0], field)
+                path.write_text(json.dumps(event))
+                self.git("update-ref", "refs/remotes/origin/v1", base)
+                self.write("VERSION", "1.2.1\n")
+                self.commit("VERSION")
+                self.assertTrue(scope.classify()[0])
+                self.git("checkout", "--detach", branch)
+                self.git("update-ref", "-d", "refs/remotes/origin/release-intent-journal")
+                self.assertTrue(scope.classify()[0])
+
     def test_release_branch_runs_full_even_for_docs(self) -> None:
         self.write("README.md", "updated\n")
         self.commit("README.md")

@@ -414,20 +414,17 @@ class IntegratedReuse(unittest.TestCase):
 
 
 class WorkflowContract(unittest.TestCase):
-    def test_reviewed_recipe_matches_current_tracked_files(self):
-        source = ci.git(ROOT, "rev-parse", "HEAD").decode().strip()
-        workflow = ci.git(ROOT, "show", source + ":" + ci.WORKFLOW)
-        self.assertTrue(ci.reviewed_workflow(ROOT, source))
+    def test_reviewed_recipe_independent_checker_inputs(self):
+        source = "a"*40
         files = {}
         for group in ci.REVIEWED_RECIPES.values():
             files.update(group)
         # Each reviewed checker has independent dependency pins.
         def git_fixture(root, *args):
             path = args[-1].split(":", 1)[1]
-            if path == ci.WORKFLOW:
-                return workflow
             return files[path].encode()
-        with patch.object(ci, "git", side_effect=git_fixture):
+        with patch.object(ci, "git", side_effect=git_fixture), \
+                patch.object(ci, "reviewed_workflow", return_value=True):
             self.assertEqual(ci.reviewed_groups(ROOT, source), set(ci.GROUPS))
             files["scripts/check_yaml.go"] = "f"*40
             self.assertEqual(ci.reviewed_groups(ROOT, source), {"format", "shell", "vet"})
@@ -437,10 +434,17 @@ class WorkflowContract(unittest.TestCase):
 
     def test_workflow_prefix_and_later_context(self):
         source = ci.git(ROOT, "rev-parse", "HEAD").decode().strip()
-        raw = ci.git(ROOT, "show", source + ":" + ci.WORKFLOW).decode("utf-8")
-        prefix, tail = raw.split(ci.STATIC_PREFIX_END)
+        # A reviewed fixture remains valid even after an intentional future
+        # production recipe edit. Such an edit must execute, not fail CI.
+        prefix = ("jobs:\n  quality-gate:\n    runs-on: ubuntu-24.04\n"
+                  "    steps:\n      - name: Static Go vet\n        run: go vet ./...\n"
+                  "      - name: Record executed static source checks\n        run: record\n")
+        tail = "        run: git diff --check\n      - name: Later\n        run: make ci-race\n  source-s1:\n    runs-on: ubuntu-24.04\n"
+        raw = prefix + ci.STATIC_PREFIX_END + tail
+        reviewed_digest = hashlib.sha256(prefix.encode()).hexdigest()
         def reviewed(value):
-            with patch.object(ci, "git", return_value=value.encode()):
+            with patch.object(ci, "git", return_value=value.encode()), \
+                    patch.object(ci, "REVIEWED_STATIC_PREFIX", reviewed_digest):
                 return ci.reviewed_workflow(ROOT, source)
         self.assertTrue(reviewed(raw))
         self.assertTrue(reviewed(raw.replace("run: make ci-race", "run: make ci-race  # later assertion")))
