@@ -308,6 +308,28 @@ Source candidate developed in a clean detached worktree of `1f261e6791f509d5c848
 
 P5 remains open until the updated candidate passes required quality/build/native checks and the added installed assertions. P6 remains separate. Cache decisions and both compression defaults remain unchanged.
 
+## P5 final acceptance and P6 review (2026-12-09)
+
+The exact topic head `9e4fc6589eac86a8e477f2cca8cd84bc82985c31` passed [Quality Gate and dual-architecture distribution](https://github.com/vanishs/boxweave/actions/runs/48392865747), [installed policy (5/5)](https://github.com/vanishs/boxweave/actions/runs/48392865351) and [S2 native (30/30)](https://github.com/vanishs/boxweave/actions/runs/48392865615). Installed jobs used merge-result `43a66449814fad898cf9ee43940c98549b4b72fd`, verified one commit ahead with zero changed files. The [P5 closeout comment](https://github.com/vanishs/boxweave/pull/267#issuecomment-7564628679) identifies actual fresh default/no implicit options, typed Create/Update, reviewed absent-default migration, explicit block preservation, both compression round trips, exact retirement and two-layer native lifecycle witnesses. P5 is complete.
+
+P6 reviewed the complete 41-file product delta against v1 `7bbce3678ef398ec3318b68fd03314eecd911ecc` (22 commits ahead, zero behind at review). The dedicated Lab's indexed tree matched the tested head exactly; full PR whitespace/diff check passed in original `02ee8ae96c685f0ea6eacbab08286d0d` and targeted contract/diff review `66efccfb2511e23e0c476b2a2b305d2f`, both guest exit zero. No outstanding inline review threads were observed. Reviewed absent-only preparation and exact historical preimages, native versus observed tuning, single-frame bounded archive input, actual export format/digest and durable admission compatibility, and existing MCP contract/documentation. No additional product changes are selected.
+
+### Final default decisions
+
+| Setting | Prepared Project when absent | Explicit operator value |
+| --- | --- | --- |
+| `restricted.containers.interception` | allow | preserved; instance options remain opt-in |
+| `backups.compression_algorithm` | zstd | preserved; managed backup uses zstd only for exact zstd, otherwise historical gzip |
+| `images.compression_algorithm` | zstd | preserved; native publish inherits unless explicitly selected |
+| `images.remote_cache_expiry` | inherit (upstream 10 days) | preserved |
+| `images.auto_update_cached` | inherit (upstream true) | preserved |
+
+The P5 owner decision supersedes the P2 default-block decision, not the earlier observed workload results. Existing hosts require the applicable reviewed preparation and forward-upgrade path; no silent live migration, schema version change, daemon-global configuration change or new MCP tool. Existing gzip artifacts remain readable and exact exports are not recompressed. Older consumers may not understand zstd artifacts; manually installed native hosts must have a working zstd compressor. Project tuning is observed configuration, not enforced performance proof.
+
+The paired P3.4 hosted sample reduced backup creation from 8.053 s to 2.521 s, image publication from 8.045 s to 3.019 s, image export from 6.533 s to 2.517 s and clone from 12.077 s to 6.544 s. Backup bytes decreased 7.35%. These are fixture-specific measurements, not general guarantees. P4 confirmed cache hit transfer avoidance and actual 10/30-day retention boundaries, but not production reuse frequency or elapsed long-term storage growth. P2 demonstrated Intel physical GPU/Frigate and Docker/Podman on its earlier fixtures, not new hardware acceptance on the final candidate.
+
+Remaining evidence limits: installed Incus 7.6, AMD/NVIDIA, arbitrary-depth GPU execution, physical quota, and real elapsed cache aging/refresh are not established. Current feature acceptance does not require reopening these unrelated or unavailable physical scopes. No persistent L0/L1 controller was upgraded for P6. P6 review is complete on the tested product tree; this documentation-only closeout still requires its normal exact-head CI and current v1 merge checks before merging. No publication or merge performed by this review.
+
 ## Revised work plan
 
 - [x] P0 — Source audit, upstream v7.7.0 semantics, read-only installed baseline, design decisions and evidence gaps recorded. Actual effective config, 7.6 native behavior and performance are explicit follow-on gates, not assumed passes.
@@ -315,9 +337,9 @@ P5 remains open until the updated candidate passes required quality/build/native
 - [x] P2 — Validate unprivileged Docker/Podman compatibility and existing instance interception options with allow, alongside ownership and isolation regressions. Test Incus 7.6 and 7.7 where available. Validate existing shared GPU support and Frigate hardware decode where hardware is eligible; retain no implicit escalation and no unsupported fallback. Adopt default allow only with evidence.
 - [x] P3 — Establish gzip baseline and compare native zstd CPU, elapsed time, archive bytes and restore correctness; determine whether bounded dual-format parsing and truthful image-format support are worth the cost. If justified, implement shared support with backward compatibility before changing either Project default; otherwise keep gzip. Cover image publish/clone/export/import, backup create/export/import and legacy artifacts. No new independent Volume product actions.
 - [x] P4 — Verify actual cache behavior for remote alias and local fingerprint paths, expiry and refresh semantics, existing flags and operator overrides. Test 30-day retention on an isolated fixture; compare disk and download tradeoffs. Do not change auto-update if already adequate.
-- [ ] P5 — Applicable unit, integration and installed-native acceptance including L0/L1/L2 where supported; preserve scope, durable originals and historical upgrade/retirement proof. Record actual hardware availability and distinguish physical from nested/software evidence.
-- [ ] P6 — Review diff, compatibility, docs and CI; report selected defaults, measured benefits, remaining limitations and evidence before merge.
+- [x] P5 — Applicable unit, integration and installed-native acceptance including L0/L1/L2 where supported; preserve scope, durable originals and historical upgrade/retirement proof. Record actual hardware availability and distinguish physical from nested/software evidence.
+- [x] P6 — Review diff, compatibility, docs and CI; report selected defaults, measured benefits, remaining limitations and evidence before merge.
 
 ## Evidence boundary
 
-P0 was a research/design closeout. P1 and P2 now have the installed lifecycle and workload evidence recorded above. P3.1 demonstrates native gzip/zstd performance and round-trip evidence for the tested fixture. P3.4 verified actual BoxWeave dual-format lifecycle and measured product-level performance. P3.5 installed default and historical lifecycle acceptance passed; corrected S2 and combined-head checks are green. P4 confirms actual native remote-cache hits, synthetic-age expiry, manual alias refresh and startup automatic refresh; both cache settings retain native inheritance and explicit choices. No elapsed 30-day or six-hour experiment, production workload reuse distribution, or blanket 30-day default is claimed. P5 and P6 remain open.
+P0 was a research/design closeout. P1 and P2 now have the installed lifecycle and workload evidence recorded above. P3.1 demonstrates native gzip/zstd performance and round-trip evidence for the tested fixture. P3.4 verified actual BoxWeave dual-format lifecycle and measured product-level performance. P3.5 installed default and historical lifecycle acceptance passed; corrected S2 and combined-head checks are green. P4 confirms actual native remote-cache hits, synthetic-age expiry, manual alias refresh and startup automatic refresh; both cache settings retain native inheritance and explicit choices. No elapsed 30-day or six-hour experiment, production workload reuse distribution, or blanket 30-day default is claimed. P5 integrated acceptance and P6 review are complete on the tested product tree. This documentation closeout requires normal exact-head CI before merge.
