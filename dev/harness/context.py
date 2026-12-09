@@ -185,6 +185,8 @@ def register(parser):
 
 # Shared destinations for task-oriented bilingual phrases and concepts.
 USAGE_ROUTE = ("skill.boxweave-usage", "knowledge.user-guide")
+VOLUME_USAGE_ROUTE = ("skill.boxweave-usage", "knowledge.mcp-contracts", "knowledge.user-guide")
+ARTIFACT_HANDOFF_ROUTE = ("knowledge.artifact-handoff", "skill.boxweave-usage")
 MCP_DEVELOPMENT_ROUTE = ("skill.mcp-development", "knowledge.mcp-contracts", "tool.mcp-acceptance")
 CI_OPTIMIZATION_ROUTE = ("skill.ci-optimization", "tool.ci-run-report", "tool.ci-read-metrics")
 ENGINEERING_SPECIALISTS = {"skill.mcp-development", "skill.ci-optimization"}
@@ -198,6 +200,7 @@ ROUTES = (
     (("boxweave-usage", "boxweave usage", "boxweave 使用指南", "boxweave使用指南"), ("skill.boxweave-usage", "knowledge.user-guide", "knowledge.product-overview")),
     (("ci failure", "failed ci", "测试失败", "ci失败", "持续集成失败"), ("skill.verification", "tool.ci-run-report", "tool.ci-native-inputs")),
     (("ci失败日志", "ci日志", "ci log", "job log", "失败的job", "失败步骤", "run report"), ("tool.ci-run-report", "skill.verification")),
+    (("artifact host delivery", "artifact handoff", "artifact-export-local", "artifact_apply export_local", "artifact 主机交付", "artifact 交付", "artifact导出到主机", "产物交付到主机"), ARTIFACT_HANDOFF_ROUTE),
     (("source transfer", "file upload", "源码传输", "文件上传", "断点续传", "文件复制", "原生传输", "文件传输"), ("skill.box-development", "tool.native-transfer", "knowledge.mcp-contracts")),
     (("resume task", "task resume", "task handoff", "interrupted task", "任务中断", "继续开发", "任务接续", "跨会话", "交接任务"), ("skill.task-resume", "knowledge.checkpoint", "knowledge.operations")),
     (("operation output", "原始operation", "操作输出", "原始操作", "操作恢复", "resource_busy", "unknown operation"), ("knowledge.operations", "skill.task-resume")),
@@ -213,6 +216,15 @@ ROUTES = (
 # the relevant engineering concepts together; isolated generic words do not
 # imply a task. Exact existing routes remain stable.
 CONCEPTS = (
+    ((r"\b(?:volume_list|volume_apply|volume_backup)\b",
+      r"\b(?:files?|backups?|file_(?:create|mkdir|import|export)|backup_(?:create|delete)|export|import|read|portability)\b|文件|备份|导出|导入"),
+     VOLUME_USAGE_ROUTE),
+    ((r"\b(?:independent\s+(?:filesystem\s+)?volumes?|detached\s+volumes?)\b|独立卷",
+      r"\b(?:files?|backups?|portab\w*|export\w*|import\w*)\b|文件|备份|导出|导入"),
+     VOLUME_USAGE_ROUTE),
+    ((r"(?<![a-z0-9_])(?:artifact_read|artifacts?)(?![a-z0-9_])|产物|制品",
+      r"\b(?:download\w*|recipient\w*)\b|下载|接收方"),
+     ARTIFACT_HANDOFF_ROUTE),
     ((r"\bbox(?:es)?\b|容器",
       r"\b(?:my|our|own|owned)\b|我的|我们的|自有|自己的",
       r"\b(?:app(?:lication)?s?|workloads?|data)\b|应用|业务|数据",
