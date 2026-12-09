@@ -156,10 +156,16 @@ def run(project, receipt, image, attachment):
             def guest(key, code):
                 operation = mutate(c, "box_exec", key, box_id=box, argv=["python3", "-c", code])
                 result = c.operation_output(operation)
+                if result["exit_code"] != 0:
+                    # Only fixed synthetic fixture output, never credentials.
+                    for stream in ("stdout", "stderr"):
+                        raw = c.operation_output(operation, stream=stream, limit=4096)
+                        print("PR268_GUEST_DIAGNOSTIC", key, stream,
+                              base64.b64decode(raw["content_base64"]).decode("utf-8", errors="replace"), flush=True)
                 assert result["exit_code"] == 0, (key, result["exit_code"])
 
             guest("guest-read", "from pathlib import Path;assert Path('/mnt/pr268/fixture.txt').read_text()==" + repr(payload))
-            guest("guest-write", "import os;from pathlib import Path;p=Path('/mnt/pr268/user.txt');p.write_text('mapped fixture');os.chown(p,1234,1234);os.chmod(p,0o640)")
+            guest("guest-write", "import os;from pathlib import Path;p=Path('/mnt/pr268/user.txt');p.write_text('mapped fixture');os.chown(p,1234,1234);os.chmod(p,0o640);s=p.stat();assert (s.st_uid,s.st_gid,s.st_mode&0o777)==(1234,1234,0o640)")
             mutate(c, "box_stop", "stop", box_id=box)
             mutate(c, "volume_apply", "detach", action="detach", volume_id=restored, box_id=box)
             migrated = mutate(c, "volume_apply", "mapped-export", action="export", volume_id=restored)
@@ -167,7 +173,7 @@ def run(project, receipt, image, attachment):
                             artifact_id=migrated, size_gib=2)
             mutate(c, "volume_apply", "mapped-attach", action="attach", volume_id=mapped, box_id=box, path=mount)
             mutate(c, "box_start", "mapped-start", box_id=box)
-            guest("mapped-guest", "import os;from pathlib import Path;p=Path('/mnt/pr268/user.txt');s=p.stat();assert p.read_text()=='mapped fixture' and s.st_uid==1234 and s.st_gid==1234 and s.st_mode&0o777==0o640")
+            guest("mapped-guest", "import os;from pathlib import Path;p=Path('/mnt/pr268/user.txt');s=p.stat();print('fixture owner and mode',s.st_uid,s.st_gid,oct(s.st_mode&0o777));assert p.read_text()=='mapped fixture','content mismatch';assert (s.st_uid,s.st_gid,s.st_mode&0o777)==(1234,1234,0o640),'owner or mode mismatch'")
             mutate(c, "box_stop", "mapped-stop", box_id=box)
             mutate(c, "volume_apply", "mapped-detach", action="detach", volume_id=mapped, box_id=box)
             mutate(c, "box_delete", "box-delete", box_id=box)

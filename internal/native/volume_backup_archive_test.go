@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"fmt"
 	"io"
 	"testing"
 	"time"
@@ -140,5 +141,107 @@ func TestVolumeZstdAndNormalizedMetadata(t *testing.T) {
 	v := out.Config.Volume
 	if out.Name != volumeNativeName(target.ID) || v.Config[managedVolumeKey] != target.ID || v.Config["size"] != "2GiB" || len(v.Config) != 2 || !v.CreatedAt.Equal(now) || v.Project != "user-1001" || v.Type != "custom" || v.ContentType != "filesystem" {
 		t.Fatalf("source metadata survived normalization: %+v", out)
+	}
+}
+
+func mappedVolumeFixture(t *testing.T, last, next string, invalidOwner, lateIndex bool) []byte {
+	t.Helper()
+	meta := volumeIndexFixture + fmt.Sprintf("    config:\n      volatile.idmap.last: '%s'\n      volatile.idmap.next: '%s'\n", last, next)
+	var buf bytes.Buffer
+	w := tar.NewWriter(&buf)
+	add := func(h tar.Header, data string) {
+		t.Helper()
+		h.Size = int64(len(data))
+		if err := w.WriteHeader(&h); err != nil {
+			t.Fatal(err)
+		}
+		if data != "" {
+			if _, err := io.WriteString(w, data); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	index := func() { add(tar.Header{Name: "backup/index.yaml", Mode: 0600, Typeflag: tar.TypeReg}, meta) }
+	if !lateIndex {
+		index()
+	}
+	add(tar.Header{Name: "backup/volume", Mode: 0755, Typeflag: tar.TypeDir, Uid: 1000042, Gid: 2000043}, "")
+	uid := 1001234
+	if invalidOwner {
+		uid = 999999
+	}
+	add(tar.Header{Name: "backup/volume/fixture", Mode: 0640, Typeflag: tar.TypeReg, Uid: uid, Gid: 2001235, Xattrs: map[string]string{"user.test": "value"}}, "data")
+	add(tar.Header{Name: "backup/volume/link", Mode: 0777, Typeflag: tar.TypeSymlink, Linkname: "fixture", Uid: 1000000, Gid: 2000000}, "")
+	if lateIndex {
+		index()
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestVolumeArchiveMappedOwnership(t *testing.T) {
+	const mapping = `[{"Isuid":true,"Isgid":false,"Hostid":1000000,"Nsid":0,"Maprange":65536},{"Isuid":false,"Isgid":true,"Hostid":2000000,"Nsid":0,"Maprange":65536}]`
+	ctx := context.Background()
+	data := mappedVolumeFixture(t, mapping, mapping, false, false)
+	if err := ValidateVolumeBackup(ctx, bytes.NewReader(data), "example"); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	tw := tar.NewWriter(&out)
+	if _, err := scanVolumeBackup(ctx, bytes.NewReader(data), "", tw, []byte(volumeIndexFixture)); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	tr := tar.NewReader(&out)
+	want := map[string][2]int{"backup/volume": {42, 43}, "backup/volume/fixture": {1234, 1235}, "backup/volume/link": {0, 0}}
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h.Name == "backup/index.yaml" {
+			raw, err := io.ReadAll(tr)
+			if err != nil || string(raw) != volumeIndexFixture {
+				t.Fatal("source map survived", err)
+			}
+			continue
+		}
+		if ids, ok := want[h.Name]; !ok || ids != [2]int{h.Uid, h.Gid} {
+			t.Fatalf("wrong normalized owner %s: %d:%d", h.Name, h.Uid, h.Gid)
+		}
+		if h.Name == "backup/volume/fixture" {
+			raw, err := io.ReadAll(tr)
+			if err != nil || string(raw) != "data" || h.Mode != 0640 || h.Xattrs["user.test"] != "value" {
+				t.Fatal("file metadata or bytes changed", err)
+			}
+		}
+		delete(want, h.Name)
+	}
+	if len(want) != 0 {
+		t.Fatal(want)
+	}
+	for _, tc := range []struct {
+		last, next string
+		bad, late  bool
+		code       string
+	}{
+		{mapping, mapping, true, false, "ARCHIVE_IDMAP"},
+		{mapping, "[]", false, false, "ARCHIVE_IDMAP"},
+		{"[]", mapping, false, false, "ARCHIVE_IDMAP"},
+		{"malformed", "", false, false, "ARCHIVE_IDMAP"},
+		{`[{"Isuid":true,"Isgid":true,"Hostid":1000000,"Nsid":0,"Maprange":65536},{"Isuid":true,"Isgid":true,"Hostid":1000001,"Nsid":65536,"Maprange":1}]`, "", false, false, "ARCHIVE_IDMAP"},
+		{mapping, mapping, false, true, "VOLUME_ARCHIVE_METADATA"},
+	} {
+		raw := mappedVolumeFixture(t, tc.last, tc.next, tc.bad, tc.late)
+		if err := ValidateVolumeBackup(ctx, bytes.NewReader(raw), ""); ArchiveDenialClass(err) != tc.code {
+			t.Fatalf("expected %s: %v", tc.code, err)
+		}
 	}
 }

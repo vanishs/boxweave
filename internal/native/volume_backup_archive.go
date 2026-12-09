@@ -25,11 +25,39 @@ type volumeBackupIndex struct {
 		Volume *struct {
 			Name        string `yaml:"name"`
 			Type        string `yaml:"type"`
-			ContentType string `yaml:"content_type"`
+			ContentType string            `yaml:"content_type"`
+			Config      map[string]string `yaml:"config"`
 		} `yaml:"volume"`
 		VolumeSnapshots  []any `yaml:"volume_snapshots"`
 		DependentVolumes []any `yaml:"dependent_volumes"`
 	} `yaml:"config"`
+}
+
+// Incus custom Volume backups write raw disk owners and record the last
+// disk idmap in the native index before any volume data. Reuse the root
+// backup range validator, but do not infer mapping from the root directory's
+// owner: an independent Volume's root can legitimately have any guest owner.
+// The source map is only a header translation, never target configuration.
+func volumeBackupOwnership(config map[string]string) (*backupOwnership, error) {
+	last := strings.TrimSpace(config["volatile.idmap.last"])
+	next := strings.TrimSpace(config["volatile.idmap.next"])
+	if last == "" || last == "[]" {
+		if next != "" && next != "[]" {
+			return nil, archiveFormatError("ARCHIVE_IDMAP")
+		}
+		return nil, nil
+	}
+	m, err := parseBackupOwnership(last)
+	if err != nil {
+		return nil, err
+	}
+	if next != "" {
+		n, err := parseBackupOwnership(next)
+		if err != nil || !equalBackupOwnership(m, n) {
+			return nil, archiveFormatError("ARCHIVE_IDMAP")
+		}
+	}
+	return m, nil
 }
 
 // Inspect the complete portable Volume archive, never extract it into the
@@ -86,6 +114,7 @@ func scanVolumeBackup(ctx context.Context, input io.ReadSeeker, expectedName str
 	tr := tar.NewReader(counter)
 	seen := map[string]byte{}
 	var indexSeen, rootSeen bool
+	var ownership *backupOwnership
 	var logical int64
 	for entries := 0; ; entries++ {
 		if err = ctx.Err(); err != nil {
@@ -125,6 +154,10 @@ func scanVolumeBackup(ctx context.Context, input io.ReadSeeker, expectedName str
 			if yaml.Unmarshal(raw, &meta) != nil || meta.Type != "custom" || meta.Optimized == nil || *meta.Optimized || len(meta.Snapshots) != 0 || meta.Config == nil || meta.Config.Volume == nil || len(meta.Config.VolumeSnapshots) != 0 || len(meta.Config.DependentVolumes) != 0 || meta.Config.Volume.ContentType != "filesystem" || meta.Config.Volume.Type != "custom" || meta.Name == "" || meta.Config.Volume.Name != meta.Name || expectedName != "" && meta.Name != expectedName {
 				return 0, archiveFormatError("VOLUME_ARCHIVE_METADATA")
 			}
+			ownership, e = volumeBackupOwnership(meta.Config.Volume.Config)
+			if e != nil {
+				return 0, e
+			}
 			indexSeen = true
 			if output != nil {
 				if len(index) == 0 || int64(len(index)) > backupMetadataLimit {
@@ -152,6 +185,22 @@ func scanVolumeBackup(ctx context.Context, input io.ReadSeeker, expectedName str
 		}
 		if h.Uid < 0 || h.Gid < 0 || h.Uid > 2147483647 || h.Gid > 2147483647 || h.Mode < 0 || h.Mode&^int64(01777) != 0 {
 			return 0, archiveFormatError("VOLUME_ARCHIVE_PERMISSIONS")
+		}
+		uid, gid := h.Uid, h.Gid
+		if n != "backup" {
+			// Native Volume exports write index.yaml first. A different
+			// order cannot be interpreted without buffering ownership.
+			if !indexSeen {
+				return 0, archiveFormatError("VOLUME_ARCHIVE_METADATA")
+			}
+			if ownership != nil {
+				var uok, gok bool
+				uid, uok = mapBackupOwner(ownership.uid, h.Uid)
+				gid, gok = mapBackupOwner(ownership.gid, h.Gid)
+				if !uok || !gok {
+					return 0, archiveFormatError("ARCHIVE_IDMAP")
+				}
+			}
 		}
 		switch h.Typeflag {
 		case tar.TypeReg, tar.TypeDir, tar.TypeSymlink, tar.TypeLink:
@@ -202,6 +251,7 @@ func scanVolumeBackup(ctx context.Context, input io.ReadSeeker, expectedName str
 		if output != nil {
 			header := *h
 			header.Name = n
+			header.Uid, header.Gid = uid, gid
 			header.Format = tar.FormatPAX
 			header.PAXRecords = nil
 			header.Uname, header.Gname = "", ""
