@@ -259,11 +259,18 @@ def summary(plan):
             roles.setdefault(item["role"],[]).append(item["path"])
         for role,paths in sorted(roles.items()):
             lines.append(f"- {role}: {len(paths)} path(s)")
-            if role=="unresolved-runtime-or-packaging-input":
+            if role in ("unresolved-runtime-or-packaging-input","product-or-packaging-input"):
                 for path in paths[:30]:
                     lines.append("  - "+repr(path))
                 if len(paths)>30:
                     lines.append("  - Additional paths in capture artifact.")
+        modes=evidence.get("mode_changes",[])
+        if modes:
+            lines.append(f"- Regular executable-bit changes: {len(modes)} (not a compatibility verdict)")
+            for item in modes[:30]:
+                lines.append("  - "+repr(item["path"])+f": {item['old_mode']} -> {item['new_mode']}")
+        if evidence.get("policy")=="BOXWEAVE_AUTO_CLASSIFICATION_V2":
+            lines.append("- Version selection only; behavioral, installation and additional product-gate review remain separate.")
         differences=plan.get("contract_changes",[]) if key=="decision_evidence" else value.get("differences",[])
         if differences:
             lines.append(f"- Observable catalog changes: {len(differences)}")

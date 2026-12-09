@@ -133,10 +133,13 @@ class PlanningTests(unittest.TestCase):
         self.assertEqual(audit["advisory_status"], "no_release")
         self.assertNotIn("version_pr", audit)
 
-    def test_product_unknown_and_bound_proposal(self):
+    def test_product_patch_and_bound_proposal(self):
         paths = ["internal/a.go"]
         api = self.fixture(paths=paths)
-        self.assertEqual(p.plan(Path("."), B, api, [])["status"], "review")
+        automatic=p.plan(Path("."), B, api, [])
+        self.assertEqual(automatic["status"],"proposed")
+        self.assertEqual(automatic["tag"],"v1.0.1")
+        self.assertEqual(automatic["classification"],"patch")
         cmp = p.policy.compare_catalogs(snapshot(A), snapshot(B))
         review = {k: cmp[k] for k in ("baseline_source", "candidate_source", "baseline_fingerprint", "candidate_fingerprint")}
         review.update(paths_sha256=p.policy.fingerprint(paths), reason="reviewed", evidence=["receipt"],

@@ -1,9 +1,9 @@
 """Deterministic release planning evidence, separate from release approval.
 
-The automatic rules are intentionally conservative. A catalog difference proves
-an observable contract delta, but catalog equality alone proves no behavioral
-equivalence. Only reviewed, explicit non-runtime and CLI-only input closures
-may resolve that equality automatically.
+Version selection is not a compatibility or publication verdict. A canonical
+catalog change selects Minor; other distributable changes select Patch by
+default. Unchanged discovery does not establish unchanged behavior. Keep the
+narrow automatic RC publication policy separate.
 """
 from __future__ import annotations
 
@@ -11,15 +11,6 @@ import re
 
 import release_version_plan as policy
 
-# These standalone commands were reviewed against main's command dispatch.
-# Shared serve/bootstrap, recovery, state, native and dependency inputs are
-# not included. Only edits of existing regular files qualify.
-CLI_ONLY = frozenset({
-    "cmd/boxweave/cli_contract.go",
-    "cmd/boxweave/doctor.go",
-    "cmd/boxweave/maintenance_doctor.go",
-    "cmd/boxweave/recover_guided.go",
-})
 # CI checks, not shipped build/packaging recipes.
 CI_ONLY = frozenset({
     ".github/workflows/quality-gate.yml",
@@ -99,61 +90,14 @@ def reviewed_delivery_delta(row):
             and (row["old_blob"],row["new_blob"]) in REVIEWED_DELIVERY_DELTAS.get(row["path"],()))
 
 
-def reviewed_nonproduct(row):
-    return nonproduct(row["path"]) or reviewed_delivery_delta(row)
-
-
-# Only the bodies of these reviewed standalone CLI entrypoints qualify.
-# Package-level declarations, build directives, imports and signatures must
-# remain identical. A lexical scan skips Go comments/quoted literals.
-CLI_BODIES = {
-    "cmd/boxweave/cli_contract.go": ("func usage() {",),
-    "cmd/boxweave/doctor.go": ("func runDoctor(a doctorArgs, summary bool) error {",),
-    "cmd/boxweave/maintenance_doctor.go": ("func runMaintenanceDoctor(a doctorArgs, summary bool) error {",),
-    "cmd/boxweave/recover_guided.go": ("func recoverGuidedCLI(args []string) error {",
-                                      "func readGuidedApproval(r io.Reader, sha string) error {"),
-}
-GO_TOKEN = re.compile(rb'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|\x27(?:\\.|[^\x27\\\n])*\x27|`[^`]*`|[{}]', re.S)
-DIRECTIVE = re.compile(rb'//[ \t]*(?:go:|line\b|\+build\b)|/\*[ \t]*line\b')
+# Used by the independent RC publication applicability policy. Do not broaden
+# its exact-blob or same-mode checks when classifying release versions.
 INSTALL_MESSAGE = re.compile(rb'(?m)^    print\("INSTALL_HELPER_APPLY_COMPLETE: [A-Za-z0-9 ,.;:!?()_-]+"\)$')
 
-def masked_cli(raw, signatures):
-    if len(raw)>2*1024*1024:
-        return None
-    spans=[]
-    for signature in signatures:
-        marker=signature.encode()
-        starts=list(re.finditer(rb"(?m)^"+re.escape(marker),raw))
-        if len(starts)!=1:
-            return None
-        start=starts[0].end()
-        # Confirm this marker is not inside a comment or literal.
-        if any(m.start()<start-1<m.end() and m.group() not in (b"{",b"}") for m in GO_TOKEN.finditer(raw)):
-            return None
-        depth=1
-        end=None
-        for token in GO_TOKEN.finditer(raw,start):
-            if token.group()==b"{":depth+=1
-            elif token.group()==b"}":depth-=1
-            if depth==0:
-                end=token.start();break
-        if end is None or DIRECTIVE.search(raw[start:end]):
-            return None
-        spans.append((start,end))
-    if not spans:
-        return None
-    for start,end in sorted(spans,reverse=True):
-        raw=raw[:start]+b"/* reviewed CLI body */"+raw[end:]
-    return raw
 
 def blob(root,sha):
     return policy.git(root,"cat-file","blob",sha)
 
-def cli_body_change(root,row):
-    old,new=(blob(root,row[k]) for k in ("old_blob","new_blob"))
-    a=masked_cli(old,CLI_BODIES[row["path"]])
-    b=masked_cli(new,CLI_BODIES[row["path"]])
-    return a is not None and a==b and old!=new
 
 def installer_message_change(root,row):
     if row["status"]!="M":
@@ -185,35 +129,60 @@ def regular(row):
             row["new_mode"] in ("000000","100644","100755") and
             (row["status"]!="M" or row["old_mode"]==row["new_mode"]))
 
+# Classification-only non-distributed inputs. These roles do not grant
+# automatic RC publication eligibility or waive any acceptance gate.
 def nonproduct(path):
-    # Docs which state MCP behavior are not automatically "no release" if
-    # actual catalog differs. Runtime input files cannot masquerade as docs.
     return (path in ("README.md","CONTRIBUTING.md","CURRENT_STABLE_RELEASE.md","AGENTS.md",
-                     ".github/PULL_REQUEST_TEMPLATE.md")
-            or ((path.startswith(("docs/","dev/")) or path.startswith(("internal/","cmd/"))) and
+                     ".github/PULL_REQUEST_TEMPLATE.md","VERSION")
+            or path.startswith(("dev/",".agents/skills/",".claude/skills/",
+                                ".github/triage/","tests/","docs/"))
+            or path in (".github/triage.yml",".github/workflows/copilot-triage.yml",
+                        ".github/workflows/copilot-triage-assess.yml")
+            or (path.startswith(("internal/","cmd/")) and
                 path.lower().endswith((".md",".markdown",".mdx",".rst")))
-            or path.startswith("tests/")
             or bool(re.fullmatch(r"(?:internal|cmd)/.+_test\.go",path))
             or bool(re.fullmatch(r"scripts/test_[^/]+\.py",path))
+            or bool(re.fullmatch(r"scripts/(?:pr[0-9]+_|n2_|s25_)[^/]+",path))
+            or (path.startswith("scripts/ci_") and path!="scripts/ci_candidate_build.py")
             or path in CI_ONLY or path in CONTROLLER_ONLY)
 
+
+def version_regular(row):
+    # Git executable-bit changes on regular files are legitimate version inputs,
+    # not evidence of a broken source identity. Nonregular/unsupported deltas
+    # retain review; regular() remains strict for RC publication.
+    return (row["status"] in ("A","M","D")
+            and row["old_mode"] in ("000000","100644","100755")
+            and row["new_mode"] in ("000000","100644","100755"))
+
+
 def classify(root, comparison, paths, *, ignored=(), active=None, baseline=None):
-    """Return a source/blob/catalog-bound decision or a review request."""
+    """Return a source/blob/catalog-bound version decision, not gate approval."""
     paths=sorted(paths)
     rows=raw_delta(root,comparison,paths)
     change=comparison["baseline_fingerprint"]!=comparison["candidate_fingerprint"]
     policy.require(change==bool(comparison["differences"]),"inconsistent catalog comparison")
-    evidence={"format":1,"policy":"BOXWEAVE_AUTO_CLASSIFICATION_V1",
+    evidence={"format":1,"policy":"BOXWEAVE_AUTO_CLASSIFICATION_V2",
               **{k:comparison[k] for k in ("baseline_source","candidate_source",
                                           "baseline_fingerprint","candidate_fingerprint")},
               "paths_sha256":policy.fingerprint(paths),"delta_sha256":policy.fingerprint(rows),
-              "paths":paths,"ignored_verified_selector":sorted(ignored),"decisions":[]}
+              "paths":paths,"ignored_verified_selector":sorted(ignored),"decisions":[],
+              "mode_changes":[]}
     def finish(kind,reason):
         evidence.update(kind=kind,reason=reason)
         return {"kind":kind,"reason":reason,"evidence":["Exact source/catalog/tree comparison: "+policy.fingerprint(evidence)],
                 "decision_evidence":evidence}
-    if any(not regular(row) for row in rows):
-        return finish("review","File type, mode or unsupported tree change needs review")
+    if any(not version_regular(row) for row in rows):
+        return finish("review","Nonregular file type or unsupported tree change needs review")
+    effective=[x for x in rows if x["path"] not in ignored]
+    if any(x["path"]=="V1_PUBLISHED_RELEASE" for x in effective):
+        return finish("review","Unverified Stable selector; reconcile release metadata")
+    for row in effective:
+        path=row["path"]
+        if row["status"]=="M" and row["old_mode"]!=row["new_mode"]:
+            evidence["mode_changes"].append({k:row[k] for k in ("path","old_mode","new_mode")})
+        role="non-distributed" if nonproduct(path) or reviewed_delivery_delta(row) else "product-or-packaging-input"
+        evidence["decisions"].append({"path":path,"role":role})
     # An actual published RC establishes the selected version for that exact
     # source, but not approval to publish different bytes or skip tests.
     if active and baseline and active["source"]==comparison["candidate_source"]:
@@ -224,42 +193,12 @@ def classify(root, comparison, paths, *, ignored=(), active=None, baseline=None)
             evidence["published_rc"]=active
             return finish(kind,"Exact published RC source and verified target; retain reviewed release line")
         return finish("review","Published RC target conflicts with observed contract/version policy")
-    effective=[x for x in rows if x["path"] not in ignored]
     if change:
-        # A catalog delta is direct Minor evidence, not proof that an
-        # unrelated runtime delta is compatible with the existing major.
-        removed=[d for d in comparison["differences"] if d["collection"]=="tools" and d["change"]=="removed"]
-        if len(removed)>1:
-            return finish("review","Multiple tool removals need compatibility review")
-        # Tool/catalog changes are directly observable Minor evidence. A
-        # protocol change is rejected before classification. Wholesale loss of
-        # tools/capabilities and changed storage/dependency/installation
-        # architecture can require a Major decision, never guessed here.
-        if any(d["collection"]=="initialize" and d["identity"]=="capabilities" for d in comparison["differences"]):
-            return finish("review","Capability changes may require compatibility review")
-        if any(x["path"] in ("go.mod","go.sum","install.sh","uninstall.sh","scripts/uninstall_core.py")
-               or x["path"].startswith(("internal/state/","internal/install/"))
-               for x in effective if not reviewed_nonproduct(x)):
-            return finish("review","Observed contract delta includes shared compatibility inputs; review fundamental impact")
-        if any(not reviewed_nonproduct(x) and not x["path"].startswith("internal/control/")
-               for x in effective):
-            return finish("review","Contract delta includes unresolved non-MCP implementation or packaging inputs")
-        if not effective or all(reviewed_nonproduct(x) for x in effective):
-            return finish("review","Catalog changed without identified product input delta")
-        return finish("minor","Canonical authenticated MCP contract changed; disclose integration impact")
-    for row in effective:
-        path=row["path"]
-        if reviewed_nonproduct(row):
-            evidence["decisions"].append({"path":path,"role":"non-distributed"})
-        elif path in CLI_ONLY and row["status"]=="M" and cli_body_change(root,row):
-            evidence["decisions"].append({"path":path,"role":"reviewed-cli-only"})
-        elif path=="install.sh" and installer_message_change(root,row):
-            evidence["decisions"].append({"path":path,"role":"fixed-installer-diagnostic"})
-        else:
-            evidence["decisions"].append({"path":path,"role":"unresolved-runtime-or-packaging-input"})
-    roles={x["role"] for x in evidence["decisions"]}
-    if roles<={"non-distributed"}:
-        return finish("none","Only reviewed non-distributed inputs changed; canonical catalog unchanged")
-    if roles<={"non-distributed","reviewed-cli-only","fixed-installer-diagnostic"}:
-        return finish("patch","Reviewed CLI-only or fixed installer diagnostic delta; canonical catalog unchanged")
-    return finish("review","Unchanged catalog does not establish unchanged runtime semantics; review unresolved inputs")
+        # Actual authenticated catalog evidence takes precedence over path roles.
+        # An identical tree with conflicting captures is not valid evidence.
+        if not rows:
+            return finish("review","Catalog changed without a source tree delta; reconcile capture")
+        return finish("minor","Canonical authenticated MCP contract changed; review integration and installation impact before publication")
+    if all(x["role"]=="non-distributed" for x in evidence["decisions"]):
+        return finish("none","Only non-distributed or version metadata inputs changed; canonical catalog unchanged")
+    return finish("patch","Product or packaging inputs changed; canonical catalog unchanged; behavioral compatibility is not inferred")
