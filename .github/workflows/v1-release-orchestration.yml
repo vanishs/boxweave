@@ -208,7 +208,8 @@ jobs:
     needs: capture
     if: ${{ !inputs.review_capture_only && vars.BOXWEAVE_RELEASE_ROUTE == 'unified' && vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED == 'true' && github.ref == 'refs/heads/v1' && github.ref_protected }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Leave headroom for capture validation, bounded polling and cleanup.
+    timeout-minutes: 45
     outputs:
       state: ${{ steps.prepare.outputs.state }}
       claim: ${{ steps.prepare.outputs.claim }}
