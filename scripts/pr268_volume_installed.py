@@ -14,7 +14,7 @@ import pwd
 import subprocess
 import time
 
-from mcp_testkit import LoopbackMCP, MCPToolError, token_from_receipt
+from mcp_testkit import LoopbackMCP, MCPToolError, MCPTransportError, token_from_receipt
 
 
 def native_inventory(project):
@@ -118,6 +118,19 @@ def run(project, receipt, image, attachment):
     # Restart the actual controller, not the independent Incus daemon. All
     # mutations above have terminal originals; no lost-effect replay.
     subprocess.run(["systemctl", "restart", "boxweave.service"], check=True, timeout=60)
+    # systemd active is not HTTP readiness; retry only read-only connection
+    # and status observations, never the original mutation.
+    deadline = time.monotonic() + 45
+    while True:
+        try:
+            with LoopbackMCP(token=credential, timeout=3) as observer:
+                if observer.host_status()["ready"]:
+                    break
+        except MCPTransportError:
+            pass
+        if time.monotonic() >= deadline:
+            raise AssertionError("controller MCP did not become ready after restart")
+        time.sleep(0.5)
     with connect() as c:
         assert c.host_status()["ready"]
         replay = call(c, "volume_apply", action="create", name=prefix + "-source", size_gib=1,
