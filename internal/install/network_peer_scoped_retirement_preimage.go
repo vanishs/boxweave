@@ -84,10 +84,10 @@ func scopedRetirementPreimageRead(r nativePeerFreshJournalRecord) (scopedRetirem
 // from the immutable original, not from the live Project: later capability
 // additions must not legitimize arbitrary drift or partially applied policy.
 func recordedProjectPolicyStages(before api.ProjectPut) []api.ProjectPut {
-	return recordedProjectPolicyStagesFor(before, currentProjectPreparationPolicy())
+	return recordedProjectPolicyStagesFor(before, compressionOnlyProjectPreparationPolicy(), currentProjectPreparationPolicy())
 }
 
-func recordedProjectPolicyStagesFor(before api.ProjectPut, current projectPreparationPolicy) []api.ProjectPut {
+func recordedProjectPolicyStagesFor(before api.ProjectPut, policies ...projectPreparationPolicy) []api.ProjectPut {
 	v120 := projectWithCapabilities(before, scopedProjectCapabilitiesV120())
 	gpuBlocked := projectWithCapabilities(before, scopedProjectCapabilitiesV120())
 	gpuBlocked.Config["restricted.devices.gpu"] = "block"
@@ -104,9 +104,11 @@ func recordedProjectPolicyStagesFor(before api.ProjectPut, current projectPrepar
 	// Append only an exact new stage reconstructed from the immutable
 	// original. A no-op stage (e.g. all defaults explicitly configured)
 	// must not create a fictitious historical migration.
-	next := current.prepare(before)
-	if !reflect.DeepEqual(next, v120) {
-		stages = append(stages, next)
+	for _, policy := range policies {
+		next := policy.prepare(before)
+		if !reflect.DeepEqual(next, stages[len(stages)-1]) {
+			stages = append(stages, next)
+		}
 	}
 	return stages
 }

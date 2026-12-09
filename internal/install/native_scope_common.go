@@ -69,16 +69,26 @@ type projectPreparationPolicy struct {
 	defaults     api.ConfigMap
 }
 
-func currentProjectPreparationPolicy() projectPreparationPolicy {
-	// Materialize only absent preferences. Explicit operator choices and
-	// the original native preimage remain authoritative.
+// compressionOnlyProjectPreparationPolicy freezes the tested P3 candidate
+// independently of later optional defaults.
+func compressionOnlyProjectPreparationPolicy() projectPreparationPolicy {
 	return projectPreparationPolicy{
-		capabilities: scopedProjectCapabilities(),
+		capabilities: scopedProjectCapabilitiesV120(),
 		defaults: api.ConfigMap{
 			"backups.compression_algorithm": "zstd",
 			"images.compression_algorithm":  "zstd",
 		},
 	}
+}
+
+func currentProjectPreparationPolicy() projectPreparationPolicy {
+	// Materialize only absent preferences. Explicit operator choices and
+	// the original native preimage remain authoritative. Project permission
+	// does not enable any individual instance interception option.
+	policy := compressionOnlyProjectPreparationPolicy()
+	policy.capabilities = scopedProjectCapabilities()
+	policy.defaults["restricted.containers.interception"] = "allow"
+	return policy
 }
 
 func (policy projectPreparationPolicy) prepare(original api.ProjectPut) api.ProjectPut {

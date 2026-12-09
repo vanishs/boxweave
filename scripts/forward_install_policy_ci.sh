@@ -14,14 +14,14 @@ test ! -e /usr/local/bin/boxweave
 test ! -e /etc/systemd/system/boxweave.service
 test ! -e /etc/systemd/system/boxweave.service.d
 ! id boxweave >/dev/null 2>&1
-case "${FORWARD_INSTALL_MODE:-}" in fresh|compression-upgrade|legacy-unset|legacy-exact) ;; *) exit 81;; esac
+case "${FORWARD_INSTALL_MODE:-}" in fresh|compression-upgrade|interception-upgrade|legacy-unset|legacy-exact) ;; *) exit 81;; esac
 work="$(mktemp -d -p /tmp bw-forward-install.XXXXXX)"
 chmod 0755 "$work"
 echo "FORWARD_INSTALL_SOURCE=$(git rev-parse HEAD) MODE=$FORWARD_INSTALL_MODE"
 CGO_ENABLED=1 go build -trimpath -buildvcs=false -ldflags "-X main.version=1.2.1-dev.forward-install -X main.commit=$(git rev-parse HEAD) -buildid=" -o "$work/candidate" ./cmd/boxweave
 candidate_sha="$(sha256sum "$work/candidate" | cut -d' ' -f1)"
 echo "FORWARD_INSTALL_CANDIDATE_SHA256=$candidate_sha"
-if [ "$FORWARD_INSTALL_MODE" = compression-upgrade ]; then
+if [ "$FORWARD_INSTALL_MODE" = compression-upgrade ] || [ "$FORWARD_INSTALL_MODE" = interception-upgrade ]; then
   curl -fsSL --max-time 120 https://github.com/vanishs/boxweave/releases/download/v1.2.0/boxweave-v1.2.0-linux-amd64 -o "$work/stable"
   curl -fsSL --max-time 60 https://github.com/vanishs/boxweave/releases/download/v1.2.0/install.sh -o "$work/stable-install.sh"
   printf '%s  %s\n' 7721f6ae5a7e9e5e2160beaad1c351b923a8018b63af207839ab7c34eb453cb4 "$work/stable" cc9a6e3703eb2bed397a1d56af58e20390c35f42678d669f57430487d9b7e5c6 "$work/stable-install.sh" | sha256sum -c -
@@ -101,7 +101,7 @@ if [ "$FORWARD_INSTALL_MODE" = fresh ]; then
   test -z "$(sudo incus project get "$project" images.compression_algorithm)"
   sudo incus project set "$project" images.remote_cache_expiry=17
   sudo incus project set "$project" images.auto_update_cached=false
-  sudo incus project set "$project" restricted.containers.interception=block
+  sudo incus query "/1.0/projects/$project" | python3 -c 'import json,sys;assert "restricted.containers.interception" not in json.load(sys.stdin)["config"]'
   bridge="incusbr-$uid"
   native_preimage() {
     sudo incus query "/1.0/projects/$project" | python3 -c 'import json,sys;x=json.load(sys.stdin);print(json.dumps({k:x[k] for k in ("config","description")},sort_keys=True))'
@@ -191,7 +191,7 @@ PYRETIRE
   test ! -e "$installed"
   sudo systemctl is-active --quiet incus.service
   echo FORWARD_INSTALL_SCOPED_RETIREMENT_EXACT_NATIVE_PREIMAGE=PASS
-elif [ "$FORWARD_INSTALL_MODE" = compression-upgrade ]; then
+elif [ "$FORWARD_INSTALL_MODE" = compression-upgrade ] || [ "$FORWARD_INSTALL_MODE" = interception-upgrade ]; then
   python3 scripts/project_compression_upgrade_native.py "$work" "$project" "$candidate_sha"
 else
   old_sha="$(sha256sum "$work/legacy" | cut -d' ' -f1)"

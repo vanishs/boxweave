@@ -17,7 +17,7 @@ func TestHistoricalPreparationPolicyExactOnly(t *testing.T) {
 	old.Config["restricted.devices.gpu"] = "block"
 	delete(old.Config, "restricted.snapshots")
 	delete(old.Config, "restricted.backups")
-	stages := []api.ProjectPut{old, middle, released, current}
+	stages := []api.ProjectPut{old, middle, released, compressionOnlyProjectPreparationPolicy().prepare(before), current}
 	for i, recorded := range stages {
 		p := scopedRetirementPreimage{BeforeProject: before, AfterProject: recorded}
 		for j, actual := range stages {

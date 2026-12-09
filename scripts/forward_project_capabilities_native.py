@@ -53,14 +53,14 @@ def check_project_tuning(m):
         "images.auto_update_cached": "false",
     }
     assert all(config.get(key) == value for key, value in explicit.items())
-    assert config.get("restricted.containers.interception") == "block"
+    assert config.get("restricted.containers.interception") == "allow"
     native = m.host_status()["native"]
-    assert native["project_permissions"]["restricted.containers.interception"] == "block"
+    assert native["project_permissions"]["restricted.containers.interception"] == "allow"
     expected = {key: {"configured": value, "effective": value, "source": "project"}
                 for key, value in explicit.items()}
     assert native["project_tuning"] == expected, native["project_tuning"]
     root = json.loads(command("sudo", "/usr/local/bin/boxweave", "native-prereq-plan", "-project", project))
-    assert root["project_permissions"]["restricted.containers.interception"] == "block"
+    assert root["project_permissions"]["restricted.containers.interception"] == "allow"
     assert root["project_tuning"] == expected, root["project_tuning"]
     print("PROJECT_TUNING_INSTALLED_OBSERVATION_AND_PRESERVATION=PASS", flush=True)
 
@@ -187,8 +187,8 @@ try:
     status(m, "all")
     print("FORWARD_INSTALL_PROJECT_PROXY_DENIAL=PASS", flush=True)
     mutate(m, "box_stop", "stop", box_id=uuid)
-    # Temporary policy change on this disposable hosted VM only. Restore
-    # the exact pre-test block value after removing every enabled option.
+    # Exercise actual default allow first, without enabling any option implicitly.
+    # Then verify explicit block and restore the exact pre-test value.
     interception = "restricted.containers.interception"
     mknod = "security.syscalls.intercept.mknod"
     xattr = "security.syscalls.intercept.setxattr"
@@ -205,13 +205,11 @@ try:
         assert native_config(name) == before
         return result
 
-    assert command("sudo", "incus", "project", "get", project, interception) == "block"
-    denied = denied_update("interception-block-update", **{mknod: True})
-    assert denied["error_class"] == "PROJECT_INTERCEPTION_DENIED", denied
-    assert not native_config(name).get(mknod)
-    assert not native_config(name).get(xattr)
-    command("sudo", "incus", "project", "set", project, interception + "=allow")
-    assert m.host_status()["native"]["project_permissions"][interception] == "allow"
+    assert command("sudo", "incus", "project", "get", project, interception) == "allow"
+    for field in (mknod, xattr, "security.syscalls.intercept.bpf",
+                  "security.syscalls.intercept.bpf.devices", "security.privileged"):
+        assert native_config(name).get(field, "false") == "false"
+    print("PROJECT_INTERCEPTION_DEFAULT_ALLOW_NO_IMPLICIT_OPTIONS=PASS", flush=True)
     other_name = "bw-forward-interception"
     other = mutate(m, "box_create", "interception-allow-create", name=other_name,
                    cpu=1, memory_mib=512, disk_gib=2, start=False, internet=False,
@@ -242,6 +240,8 @@ try:
     assert m.host_status()["native"]["project_permissions"][interception] == "block"
     denied = denied_update("interception-restored-block", **{mknod: True})
     assert denied["error_class"] == "PROJECT_INTERCEPTION_DENIED", denied
+    command("sudo", "incus", "project", "set", project, interception + "=allow")
+    assert m.host_status()["native"]["project_permissions"][interception] == "allow"
     print("PROJECT_INTERCEPTION_INSTALLED_CREATE_UPDATE=PASS", flush=True)
     inventory = m.host_status()["gpu_inventory"]
     if inventory["state"] == "OBSERVED" and inventory["observed_card_count"] == 0:

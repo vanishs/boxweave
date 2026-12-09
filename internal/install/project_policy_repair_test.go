@@ -25,7 +25,7 @@ func TestPR211ProjectPolicySharedAndMinimal(t *testing.T) {
 	delete(base.Config, "restricted.snapshots")
 	delete(base.Config, "restricted.backups")
 	settings, drift, unsafe := projectPolicySettings(base.Config, "incusbr-1001")
-	if !drift || unsafe || len(settings) != 11 {
+	if !drift || unsafe || len(settings) != 12 {
 		t.Fatal(settings, drift, unsafe)
 	}
 	count := 0
@@ -37,7 +37,7 @@ func TestPR211ProjectPolicySharedAndMinimal(t *testing.T) {
 			}
 		}
 	}
-	if count != 2 {
+	if count != 3 {
 		t.Fatal(count)
 	}
 	after := nativePrepareProject(base)

@@ -15,7 +15,8 @@ from n2_installed_lifecycle import tty_run
 assert os.environ.get("GITHUB_ACTIONS") == "true"
 assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
 assert os.environ.get("GITHUB_REPOSITORY") == "vanishs/boxweave"
-assert os.environ.get("FORWARD_INSTALL_MODE") == "compression-upgrade"
+mode = os.environ.get("FORWARD_INSTALL_MODE")
+assert mode in {"compression-upgrade", "interception-upgrade"}
 assert os.geteuid() != 0
 work, project, target_sha = sys.argv[1:]
 work = Path(work)
@@ -28,6 +29,7 @@ installed = "/usr/local/bin/boxweave"
 stable_sha = "7721f6ae5a7e9e5e2160beaad1c351b923a8018b63af207839ab7c34eb453cb4"
 backup_key = "backups.compression_algorithm"
 image_key = "images.compression_algorithm"
+interception_key = "restricted.containers.interception"
 
 
 def run(*args, timeout=90):
@@ -74,9 +76,14 @@ assert run("incus", "list", "--all-projects", "--format", "csv", "-c", "n") == "
 assert run("incus", "project", "get", project, "restricted") == "true"
 assert backup_key not in native()["project"]["config"]
 run("incus", "project", "set", project, image_key+"=gzip",
-    "images.remote_cache_expiry=17", "images.auto_update_cached=false",
-    "restricted.containers.interception=block")
+    "images.remote_cache_expiry=17", "images.auto_update_cached=false")
+if mode == "compression-upgrade":
+    run("incus", "project", "set", project, interception_key+"=block")
 before = native()
+if mode == "compression-upgrade":
+    assert before["project"]["config"][interception_key] == "block"
+else:
+    assert interception_key not in before["project"]["config"]
 assert backup_key not in before["project"]["config"]
 assert before["project"]["config"][image_key] == "gzip"
 
@@ -91,9 +98,10 @@ run("systemctl", "is-active", "boxweave.service", "boxweave-scoped-guard.service
     "boxweave-scoped-lifecycle.service")
 old = native()
 assert backup_key not in old["project"]["config"]
-for key in (image_key, "images.remote_cache_expiry", "images.auto_update_cached",
-            "restricted.containers.interception"):
+for key in (image_key, "images.remote_cache_expiry", "images.auto_update_cached"):
     assert old["project"]["config"][key] == before["project"]["config"][key]
+assert (interception_key in old["project"]["config"]) == (interception_key in before["project"]["config"])
+assert old["project"]["config"].get(interception_key) == before["project"]["config"].get(interception_key)
 guard_epoch = run("systemctl", "show", "boxweave-scoped-guard.service", "-p", "ActiveEnterTimestampMonotonic", "--value")
 incus_pid = pid("incus.service")
 
@@ -106,15 +114,18 @@ plan = cli(candidate, *repair, "--plan", *common)
 print("PROJECT_COMPRESSION_HISTORICAL_REVIEW="+json.dumps(plan, sort_keys=True), flush=True)
 assert plan["project"] == project and plan["state"] == "DRIFT" and plan["repairable"], plan
 changes = [row for row in plan["settings"] if row["repairable"]]
-assert len(changes) == 1 and changes[0]["key"] == backup_key
-assert not changes[0]["present"] and changes[0]["expected"] == "zstd"
+defaults = {backup_key: "zstd"}
+if mode == "interception-upgrade":
+    defaults[interception_key] = "allow"
+assert len(changes) == len(defaults) and all(not row["present"] for row in changes)
+assert {row["key"]: row["expected"] for row in changes} == defaults
 assert re.fullmatch(r"[a-f0-9]{64}", plan["review_sha256"])
 assert native() == old
 result = cli(candidate, *repair, "--apply", *common, "--approve-local",
              "--confirm-review-sha256", plan["review_sha256"])
 assert result["state"] == "MATCH", result
 expected = copy(old)
-expected["project"]["config"][backup_key] = "zstd"
+expected["project"]["config"].update(defaults)
 assert native() == expected
 assert cli(candidate, *repair, "--plan", *common)["state"] == "MATCH"
 
@@ -142,6 +153,7 @@ assert result["phase"] == "EXACT_NOOP", result
 assert native() == expected and pid("boxweave.service") == before_pid
 assert sha("/var/lib/boxweave/install-manifest.json") == manifest_sha
 print("PROJECT_COMPRESSION_HISTORICAL_UPGRADE=PASS", flush=True)
+print("PROJECT_INTERCEPTION_HISTORICAL_" + ("DEFAULT" if mode == "interception-upgrade" else "EXPLICIT_BLOCK") + "=PASS", flush=True)
 
 retire = json.loads(run("sh", "uninstall.sh", "--scoped", "--plan", "--project", project))
 assert retire["ready"] and retire["mode"] == "SCOPED_PEER_FRESH_V2", retire

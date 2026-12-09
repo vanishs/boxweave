@@ -72,6 +72,17 @@ The matching GPU-capable installer prepares the dedicated restricted Project wit
 
 For an older GPU-block installation, use only the matching supported historical preparation/forward review path reported by the installer; exact recognized predecessor states may be migrated. Do not hand-edit the Project, force an unsupported lineage, reinstall over existing state, or widen native device permissions. Inspect the reviewed plan, exact candidate and digest, post-upgrade Doctor and authenticated `host_status.native.project_permissions` and GPU inventory. Configured GPU continuity is distinct from guest workload or reboot evidence. See [security](../design/SECURITY.md) and [GPU usage](USE_BOXWEAVE.md#use-a-shared-gpu-matching-gpu-capable-build).
 
+### Project interception default
+
+Reviewed restricted Project preparation fills an absent
+`restricted.containers.interception` with `allow`. Explicit operator values,
+including `block`, are preserved. Individual supported syscall interception
+options remain opt-in, with existing native preflight, stopped-update and
+BPF dependency checks. Project permission alone enables no instance option.
+For an existing installation use the supported reviewed historical preparation
+and forward-upgrade path; the immutable original native Project is retained
+for exact retirement.
+
 ### Compression defaults in a zstd-capable build
 
 The reviewed restricted Project preparation sets absent
