@@ -275,7 +275,7 @@ func (r Reader) verifyGuestFileBox(ctx context.Context, name, uuid string, initi
 // FileEngine shares the bounded SFTP operations between a Box rootfs and
 // an exact detached Volume. Callers cannot provide a raw socket or endpoint.
 type FileEngine struct {
-	open func(context.Context, int64, time.Duration) (*sftp.Client, func(), *sftpReadBudget, func() error, error)
+	open       func(context.Context, int64, time.Duration) (*sftp.Client, func(), *sftpReadBudget, func() error, error)
 	volumeRoot bool
 }
 
