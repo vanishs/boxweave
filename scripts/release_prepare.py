@@ -169,9 +169,17 @@ def prepare(root, source, run_id, actor, channel, store, api, inventory_api,
     if resume_id and row["state"]=="BLOCKED" and row.get("reason")=="Required quality-gate failed":
         row=intent.recover_failed_check(store,api,row)
     deadline = time.monotonic() + wait_seconds
+    last_wait = None
+
+    def report_wait(observation):
+        nonlocal last_wait
+        if observation != last_wait:
+            print("RELEASE_PREPARATION_WAIT=" + json.dumps(observation, sort_keys=True), flush=True)
+            last_wait = observation
+
     while row["state"] not in TERMINAL:
         previous = row["revision"]
-        row = intent.advance(store, api, row)
+        row = intent.advance(store, api, row, observe_wait=report_wait)
         if row["revision"] == previous:
             if time.monotonic() >= deadline:
                 break
