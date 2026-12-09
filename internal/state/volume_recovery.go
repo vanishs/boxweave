@@ -16,7 +16,8 @@ type VolumeRecoveryEvidence struct {
 	Intent                                  VolumeIntent
 	Pool, CreatedAt, PriorBoxID, PriorName  string
 	PriorPath, TargetPool, CopySize, Policy string
-	SnapshotCreatedAt, BackupCreatedAt      string
+	SnapshotCreatedAt                       string
+	BackupCreatedAt                         string `json:",omitempty"`
 	DescriptionValue                        string
 	DescriptionPresent                      bool
 	SyncAck, PriorReadOnly                  bool
