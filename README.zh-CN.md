@@ -27,21 +27,21 @@ flowchart TB
         M["BoxWeave 控制器<br/>认证工具调用 · 资源归属 · 持久化 Operation"]
         F["可选宿主机端口映射<br/>TCP / UDP · 默认 loopback"]
         X["已封存 Artifact<br/>数据移植与交付"]
+        I["Incus<br/>原生计算 · 存储 · 网络"]
         subgraph P["受限 Incus Project — 受管资源"]
             direction TB
-            I["Incus<br/>原生计算 · 存储 · 网络"]
             W["工作环境 Box<br/>Shell · 文件 · 工具链"]
             WEB["Web Box<br/>前端 · 应用预览"]
             API["API Box<br/>后端 · 依赖"]
             DB["Database Box<br/>数据库服务"]
             R["镜像 · 快照 · 备份<br/>复用环境和保留根文件系统"]
             V["独立 Volume（存储卷）<br/>独立数据生命周期"]
-            I --> W & WEB & API & DB
-            I --> R & V
-            WEB -. "显式 Peer 授权" .-> API
-            API -. "显式 Peer 授权" .-> DB
+            WEB -.->|"显式 Peer 授权"| API
+            API -.->|"显式 Peer 授权"| DB
             V ---|"挂载示例"| DB
         end
+        I --> W & WEB & API & DB
+        I --> R & V
         M -->|"受管操作"| I
         M -->|"Artifact 管理"| X
         F -->|"应用流量"| WEB
