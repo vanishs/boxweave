@@ -40,6 +40,12 @@ If you need an explicit local catalog alias, ask the authorized Incus operator t
 
 ## Work with Boxes
 
+### Before choosing an advanced capability
+
+Use the installed tool discovery and the documentation for that release. For example, v1.2.0 includes GPU configuration, paged local credential inventory and native file Artifact delivery to the controller Host. Independent Volume backup/export/import and detached Volume file operations are present in the subsequent v1 source; they are not in the v1.2.0 schemas. Check the [stable record](../../CURRENT_STABLE_RELEASE.md) for the actual published version rather than treating all examples on the development branch as installed capabilities.
+
+
+
 | Goal | Useful tools |
 | --- | --- |
 | Create and inspect | `box_create`, `box_list`, `box_get`, `box_wait_ready` |
@@ -79,11 +85,14 @@ Discover `host_status.gpu_inventory` and the installed `box_update` schema. CPU-
 
 Create or identify the exact owned Box, stop it, then use `box_update` with `gpu_devices` containing one object with `pci`, `vendor_id` and `product_id` copied from the live card. Omit the field to preserve assignment; an explicit empty array detaches the verified managed GPU. Retain the original idempotency key, follow the Operation to its terminal state, and independently read `box_get.gpu_config_state` and `gpu_devices`. `CONFIGURED` is configuration evidence only. Start the Box and verify actual guest device access and the intended hardware workload, including guest exit and no software fallback. MCP Start/Restart preflight does not govern native Incus host-boot autostart; GPU-configured reboot behavior remains unverified. For a workload that needs explicit GPU revalidation before boot, choose `boot.autostart=false` and use the normal MCP Start after checking inventory. Guest driver/userspace and permission support vary; no host driver installation or permission widening is performed by BoxWeave.
 
-Multiple owned Boxes can explicitly share a card; there is no exclusive reservation, GPU quota or guaranteed workload isolation. No create-time assignment, hotplug or multi-card support in this candidate. Clone, Import and image-based Create are GPU-free even when their root data came from a GPU-enabled source. Stop and detach before snapshot restore or rebuild; explicitly reselect after the operation. Stop and owned Delete do not depend on continued GPU presence. Do not retry an UNKNOWN or adopt unmanaged/inherited device drift.
+Multiple owned Boxes can explicitly share a card; there is no exclusive reservation, GPU quota or guaranteed workload isolation. No create-time assignment, hotplug or multi-card support in this contract. Clone, Import and image-based Create are GPU-free even when their root data came from a GPU-enabled source. Stop and detach before snapshot restore or rebuild; explicitly reselect after the operation. Stop and owned Delete do not depend on continued GPU presence. Do not retry an UNKNOWN or adopt unmanaged/inherited device drift.
 
-The scoped physical evidence is Intel HD Graphics 530 (i915, VA-API) on Incus 7.7, including sharing and supported configured-GPU forward upgrade. AMD/NVIDIA, nonroot access and nested L2 execution remain unverified. See [security](../design/SECURITY.md), [GPU contract](../design/MCP_TOOL_CONTRACTS.md#shared-gpu-candidate), and the [acceptance record](../development/GPU_SUPPORT_PLAN.md). Use the matching installed release's actual contract, not these candidate instructions on an older build.
+The scoped physical evidence is Intel HD Graphics 530 (i915, VA-API) on Incus 7.7, including sharing and supported configured-GPU forward upgrade. AMD/NVIDIA, nonroot access and nested L2 execution remain unverified. See [security](../design/SECURITY.md), [GPU contract](../design/MCP_TOOL_CONTRACTS.md#shared-gpu-candidate), and the [acceptance record](../development/GPU_SUPPORT_PLAN.md). Use the matching installed release's actual contract, not the current branch's instructions on an older build.
 
 ### Choose the right storage primitive
+
+Before a destructive change, ask the agent to inspect the existing Box, identify independent Volumes, report what data would be affected, and verify a suitable retained copy. Plan backups for the application, not only the container filesystem.
+
 
 | Want to… | Typical choice |
 | --- | --- |
@@ -94,7 +103,7 @@ The scoped physical evidence is Intel HD Graphics 530 (i915, VA-API) on Incus 7.
 | Move a root environment to another compatible controller | Export a supported backup or image to a sealed Artifact, transfer and import |
 | Keep application data separate from root changes | Use an independent volume and plan its own snapshots/copies/backup |
 
-For independent filesystem Volume portability on a matching build, detach the Volume before creating a backup, exporting or accessing its files. Use volume_apply backup_create/backup_delete and volume_list mode=backups for retained backups; use export with optional backup_id to seal a portable volume_backup Artifact. Import with artifact_id, a fresh name and explicit size_gib to create an independent Volume. Direct detached file access uses volume_list mode=files and volume_apply file_create/file_mkdir; use file_export/file_import with sealed file Artifacts for larger transfers. These do not create a helper Box or overwrite existing files. Attach only after file work settles. Usage mode separates configured size, native usage and shared pool/Project observations; it does not guarantee writable space. See the [Volume contracts](../design/MCP_TOOL_CONTRACTS.md#independent-volume-portability) for archive and transfer bounds.
+For independent filesystem Volume portability on a matching build containing the #268 extensions (not v1.2.0), detach the Volume before creating a backup, exporting or accessing its files. Use volume_apply backup_create/backup_delete and volume_list mode=backups for retained backups; use export with optional backup_id to seal a portable volume_backup Artifact. Import with artifact_id, a fresh name and explicit size_gib to create an independent Volume. Direct detached file access uses volume_list mode=files and volume_apply file_create/file_mkdir; use file_export/file_import with sealed file Artifacts for larger transfers. These do not create a helper Box or overwrite existing files. Attach only after file work settles. Usage mode separates configured size, native usage and shared pool/Project observations; it does not guarantee writable space. See the [Volume contracts](../design/MCP_TOOL_CONTRACTS.md#independent-volume-portability) for archive and transfer bounds.
 
 Do not treat a snapshot as a complete disaster-recovery strategy. Quiesce applications where needed for consistent data, keep copies appropriate to the failure you want to recover from, and verify restore/import eligibility. Volume operations have their own attachment and restore requirements. The [archive and storage contracts](../design/MCP_TOOL_CONTRACTS.md#root-snapshots-backups-import-and-independent-artifacts-p4) define exact behavior.
 
@@ -102,7 +111,7 @@ Do not treat a snapshot as a complete disaster-recovery strategy. Quiesce applic
 
 Use file list/stat/tree and bounded filename, text or regex search; inspect completeness before assuming a file is absent. Read bytes, text, lines, head, tail or digest, including ordered batch reads. Use explicit coverage and partial reasons. Read, create, staged file transfer and Artifact reads have different limits; consult the [current contracts](../design/MCP_TOOL_CONTRACTS.md) and installed schemas.
 
-For a regular file within the existing transfer limit, prefer native same-controller copy or file Artifact operations over relaying base64 through your MCP client. For an operator-authorized local download of a sealed file Artifact, see [Artifact handoff](ARTIFACT_HANDOFF.md). For staged uploads, honor the negotiated next_range, digest and remaining attempt budget; if the remaining slots cannot complete the upload, inspect the original and safely abort rather than retry futile chunks. For data pages, next_offset is provided only when another starting offset is admissible; offset_limit does not mean EOF. A partial prefix digest or a single log page SHA-256 is not a complete file/log digest. Live observations may change between requests.
+For a regular file within the existing transfer limit, prefer native same-controller copy or file Artifact operations over relaying base64 through your MCP client. For an operator-authorized local download of a sealed file Artifact, see [Artifact handoff](ARTIFACT_HANDOFF.md). Choose the destination explicitly: the MCP export_local action and the native CLI deliver to the controller Host, while the optional Python client copies to its own local machine. They do not automatically deliver to a chat client or cross a nested layer. For staged uploads, honor the negotiated next_range, digest and remaining attempt budget; if the remaining slots cannot complete the upload, inspect the original and safely abort rather than retry futile chunks. For data pages, next_offset is provided only when another starting offset is admissible; offset_limit does not mean EOF. A partial prefix digest or a single log page SHA-256 is not a complete file/log digest. Live observations may change between requests.
 
 Inspect host_status.stage_capacity_status and stage_capacity before large staging work. UNVERIFIED means the ledger observation failed, not zero reserved space. The Artifact reservation is Project-scoped; unreleased file-transfer stages have controller-wide accounting. Filesystem available-byte observations can refer to the same backing filesystem: never add them or treat them as allocated capacity. A stage capacity refusal may require storage review or exact eligible cleanup, not waiting for a resource lock. UNKNOWN reservations remain protected. See the installed contract for current file/archive bounds.
 
@@ -121,6 +130,9 @@ For access from outside the Box, a native TCP/UDP forward maps a host listener t
 For a multi-Box integration, choose the roles first. Install and start each application in its own Box; verify local readiness. Grant the minimum intended directional peer relationship. Then test the actual application from the source Box and, where relevant, verify the reverse/ungranted path is still denied. Revoke the temporary grant when the test finishes. The private peer grant is an owned Box pair, not a general firewall rule or per-port access list.
 
 ### Reach a guest service from outside
+
+For example, if a web application listens on port 8080 inside an owned Box, an available loopback port such as 18080 on the controller can be forwarded to that guest port. Ask the agent to inspect the guest listener, create the authorized forward, poll its original operation and verify the application from the controller host. To view it from an SSH-connected workstation, use the same local-forward pattern as the [MCP connection guide](CONNECT_MCP.md#ssh-local-port-forwarding-lan-vpn-or-remote-ssh), substituting the application port. This is an application connection, not an MCP URL. Delete the exact managed forward when the test is finished.
+
 
 > My app is listening on its guest service port. Create a loopback TCP forward using an available host port, verify the application from the controller host, and report the address. Do not publish it to the Internet.
 
