@@ -23,6 +23,7 @@ class MockMCPHandler(BaseHTTPRequestHandler):
     calls = []
     unsafe_calls = 0
     mode = "normal"
+    rpc_error = None
     lock = threading.Lock()
 
     def log_message(self, fmt, *args):  # no output containing sensitive values
@@ -45,6 +46,9 @@ class MockMCPHandler(BaseHTTPRequestHandler):
         if self.mode == "invalid-json":
             return self.respond(200, "not-json", raw=True)
         method, params = payload.get("method"), payload.get("params") or {}
+        if self.mode == "rpc-error" and method == "tools/call":
+            return self.respond(200, {"jsonrpc": "2.0", "id": payload.get("id"),
+                                      "error": self.rpc_error})
         if method == "notifications/initialized":
             return self.respond(202, None)
         if method == "initialize":
@@ -148,6 +152,7 @@ class LoopbackSuite(unittest.TestCase):
         MockMCPHandler.calls = []
         MockMCPHandler.unsafe_calls = 0
         MockMCPHandler.mode = "normal"
+        MockMCPHandler.rpc_error = None
 
     def client(self, cls=LoopbackMCP):
         return cls(f"http://127.0.0.1:{self.port}/mcp", token="test_secret_never_log")
@@ -237,6 +242,36 @@ class LoopbackSuite(unittest.TestCase):
                 with self.subTest(mode=mode), self.assertRaises(MCPProtocolError):
                     c.host_status()
                 MockMCPHandler.mode = "normal"
+
+    def test_jsonrpc_error_code_is_bounded_and_redacted(self):
+        marker = "synthetic-private-marker"
+        cases = [
+            ({"code": -32602, "message": marker}, "-32602"),
+            ({"code": marker}, "unknown"),
+            ({"code": {"value": marker}}, "unknown"),
+            ({"code": [marker]}, "unknown"),
+            ({"code": True}, "unknown"),
+            ({"code": 2**40}, "unknown"),
+            ({"code": None}, "unknown"),
+            (marker, "unknown"),
+            ({}, "unknown"),
+            ({"code": -(2**31)}, str(-(2**31))),
+            ({"code": 2**31 - 1}, str(2**31 - 1)),
+            ({"code": -(2**31) - 1}, "unknown"),
+        ]
+        with self.client() as c:
+            for index, (error, expected) in enumerate(cases):
+                with self.subTest(case=index):
+                    MockMCPHandler.mode = "rpc-error"
+                    MockMCPHandler.rpc_error = error
+                    with self.assertRaises(MCPProtocolError) as cm:
+                        c.host_status()
+                    self.assertEqual(str(cm.exception),
+                                     f"MCP JSON-RPC rejected request (code={expected})")
+                    self.assertNotIn(marker, str(cm.exception))
+            MockMCPHandler.mode = "normal"
+            self.assertEqual(c.host_status()["schema_version"], 5)
+        self.assertEqual(MockMCPHandler.unsafe_calls, 0)
 
     def test_sse_bounded_one_reply(self):
         with self.client() as c:
