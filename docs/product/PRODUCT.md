@@ -77,6 +77,10 @@ Separate independently revocable credentials identify different authorized Actor
 
 No. It supports authenticated local MCP on the controller's loopback listener. A compatible remote client needs a reachable connection; the operator can choose private networking, an existing SSH forwarding path, or an authorized HTTPS tunnel/proxy. OAuth and Cloudflare are optional, not required for local Bearer use. The [connection guide](../getting-started/CONNECT_MCP.md) compares the supported routes and shows how to configure and verify them.
 
+### Does an MCP connection also publish my applications?
+
+No. The MCP connection provides the authorized management interface; it is not a network proxy for every application in a Box. Use an explicit directional peer grant for Box-to-Box access or a native host-to-guest port forward for application traffic. If an application needs HTTPS, DNS or an external tunnel, configure it separately using the appropriate host port and access policy. See [connect workloads](../getting-started/USE_BOXWEAVE.md#connect-workloads) and [MCP connection options](../getting-started/CONNECT_MCP.md#choose-how-to-connect).
+
 ### Can it run on a machine that already has Incus?
 
 The reviewed fresh installation supports eligible compatible initialized Incus environments while preserving unrelated resources. BoxWeave needs its dedicated confined scope and does not adopt existing unrelated instances. Existing BoxWeave installations use their matching reviewed maintenance path, not fresh installation. See [host preparation and installation](../getting-started/MANUAL_INSTALL.md).
