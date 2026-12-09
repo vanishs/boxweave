@@ -51,7 +51,7 @@ type volumeSnapshotView struct {
 
 type volumeApplyInput struct {
 	File        *volumeFileMutation `json:"file,omitempty" jsonschema:"Exclusive detached Volume file_create or file_mkdir; path and optional create content/permissions."`
-	Description *string `json:"description,omitempty" jsonschema:"Optional description (create, copy, update or snapshot_update), up to 512 UTF-8 bytes."`
+	Description *string             `json:"description,omitempty" jsonschema:"Optional description (create, copy, update or snapshot_update), up to 512 UTF-8 bytes."`
 	mutationBase
 	Action     string `json:"action"`
 	ExpiresAt  string `json:"expires_at,omitempty" jsonschema:"Future RFC3339 expiry for snapshot_create, snapshot_update or backup_create; omitted retains native default/current value."`

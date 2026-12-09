@@ -14160,7 +14160,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Manage independent filesystem volumes: create(name,size_gib, default 1), copy(volume_id,name,optional description), resize(volume_id,size_gib, grow only), update(volume_id,description), attach(volume_id,box_id,path,optional readonly), detach(volume_id,box_id), delete(volume_id). One attachment at a time; copy/resize/update/delete, export, backup and snapshot actions require a detached volume. Poll operation_get; verified create/copy/import receipts include volume_id. Synchronous Incus responses have no native_operation_id. Box deletion retains independent volume data. Snapshot actions: snapshot_create(volume_id), snapshot_restore/snapshot_delete(volume_id,snapshot_id), snapshot_update(volume_id,snapshot_id,description and/or expires_at). Verified snapshot_create identifies the managed snapshot in resources. Snapshot create accepts expires_at. Backup actions: backup_create(volume_id, optional expires_at), backup_delete(volume_id,backup_id), detached portable volume-only backups. Verified backup_create identifies volume_backup in resources. Export(volume_id, optional backup_id) seals a validated portable volume_backup Artifact; omission streams directly without a named backup. Import(name,artifact_id,size_gib,optional description) creates a fresh independent Volume from a sealed portable archive. Existing native backups must be removed before volume deletion. No host-path mount. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Manage independent filesystem volumes: create(name,size_gib, default 1), copy(volume_id,name,optional description), resize(volume_id,size_gib, grow only), update(volume_id,description), attach(volume_id,box_id,path,optional readonly), detach(volume_id,box_id), delete(volume_id). One attachment at a time; copy/resize/update/delete, export, backup and snapshot actions require a detached volume. Poll operation_get; verified create/copy/import receipts include volume_id. Synchronous Incus responses have no native_operation_id. Box deletion retains independent volume data. Snapshot actions: snapshot_create(volume_id), snapshot_restore/snapshot_delete(volume_id,snapshot_id), snapshot_update(volume_id,snapshot_id,description and/or expires_at). Verified snapshot_create identifies the managed snapshot in resources. Snapshot create accepts expires_at. Backup actions: backup_create(volume_id, optional expires_at), backup_delete(volume_id,backup_id), detached portable volume-only backups. Verified backup_create identifies volume_backup in resources. Export(volume_id, optional backup_id) seals a validated portable volume_backup Artifact; omission streams directly without a named backup. Import(name,artifact_id,size_gib,optional description) creates a fresh independent Volume from a sealed portable archive. File actions: file_create(volume_id,file={path,content_text or content_base64,optional permissions}) creates one new regular file up to 64 KiB; file_mkdir(volume_id,file={path}) creates one new directory. Detached owned Volume only, no overwrite. Existing native backups must be removed before volume deletion. No host-path mount. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -14180,7 +14180,9 @@
               "backup_create",
               "backup_delete",
               "export",
-              "import"
+              "import",
+              "file_create",
+              "file_mkdir"
             ],
             "type": "string"
           },
@@ -14209,6 +14211,39 @@
           "expires_at": {
             "description": "Future RFC3339 expiry for snapshot_create, snapshot_update or backup_create; omitted retains native default/current value.",
             "type": "string"
+          },
+          "file": {
+            "additionalProperties": false,
+            "description": "Exclusive detached Volume file_create or file_mkdir; path and optional create content/permissions.",
+            "properties": {
+              "content_base64": {
+                "type": "string"
+              },
+              "content_text": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "path": {
+                "type": "string"
+              },
+              "permissions": {
+                "maximum": 4294967295,
+                "minimum": 0,
+                "type": [
+                  "null",
+                  "integer"
+                ]
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
           },
           "idempotency_key": {
             "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",

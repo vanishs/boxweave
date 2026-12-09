@@ -324,7 +324,6 @@ func testPR268Portability(t *testing.T, ctx context.Context, st *state.Store, se
 	t.Log("PR268_VOLUME_PORTABILITY_NATIVE_MCP_PASS")
 }
 
-
 func testPR268VolumeFiles(t *testing.T, ctx context.Context, st *state.Store, sess *mcp.ClientSession, volume string, call func(string, map[string]any) map[string]any, mutate func(map[string]any) string) {
 	t.Helper()
 	mutate(map[string]any{"action": "file_mkdir", "volume_id": volume, "file": map[string]any{"path": "/notes"}, "idempotency_key": "pr268-file-mkdir-original"})

@@ -3,8 +3,8 @@ package native
 import (
 	"context"
 	"io"
-	"os"
 	"net"
+	"os"
 	"time"
 
 	"github.com/pkg/sftp"
