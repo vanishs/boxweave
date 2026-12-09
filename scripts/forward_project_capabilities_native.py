@@ -194,6 +194,62 @@ try:
     status(m, "all")
     print("FORWARD_INSTALL_PROJECT_PROXY_DENIAL=PASS", flush=True)
     mutate(m, "box_stop", "stop", box_id=uuid)
+    # Temporary policy change on this disposable hosted VM only. Restore
+    # the exact pre-test block value after removing every enabled option.
+    interception = "restricted.containers.interception"
+    mknod = "security.syscalls.intercept.mknod"
+    xattr = "security.syscalls.intercept.setxattr"
+
+    def native_config(instance):
+        return json.loads(command("sudo", "incus", "query",
+            "/1.0/instances/" + instance + "?project=" + project))["config"]
+
+    def denied_update(key, **values):
+        before = native_config(name)
+        result = mutate(m, "box_update", key, want="FAILED",
+                        box_id=uuid, **values)
+        assert not result.get("native_operation_id"), result
+        assert native_config(name) == before
+        return result
+
+    assert command("sudo", "incus", "project", "get", project, interception) == "block"
+    denied = denied_update("interception-block-update", **{mknod: True})
+    assert denied["error_class"] == "PROJECT_INTERCEPTION_DENIED", denied
+    assert not native_config(name).get(mknod)
+    assert not native_config(name).get(xattr)
+    command("sudo", "incus", "project", "set", project, interception + "=allow")
+    assert m.host_status()["native"]["project_permissions"][interception] == "allow"
+    other_name = "bw-forward-interception"
+    other = mutate(m, "box_create", "interception-allow-create", name=other_name,
+                   cpu=1, memory_mib=512, disk_gib=2, start=False, internet=False,
+                   **{mknod: True, xattr: True})
+    other_uuid = other["box_uuid"]
+    observed = native_config(other_name)
+    assert observed["volatile.uuid"] == other_uuid
+    assert observed[mknod] == "true" and observed[xattr] == "true"
+    assert observed.get("security.privileged") != "true"
+    for field in ("security.syscalls.intercept.bpf", "security.syscalls.intercept.bpf.devices"):
+        assert observed.get(field, "false") == "false"
+    mutate(m, "box_update", "interception-allow-update", box_id=uuid,
+           **{mknod: True, xattr: True})
+    observed = native_config(name)
+    assert observed[mknod] == "true" and observed[xattr] == "true"
+    mutate(m, "box_start", "interception-start", box_id=uuid)
+    mutate(m, "box_wait_ready", "interception-ready", box_id=uuid,
+           checks=["running", "exec", "ipv4"], timeout_seconds=120)
+    running = denied_update("interception-running-update", **{mknod: False})
+    assert running["error_class"] == "SAFE_NATIVE_PREFLIGHT_DENIED", running
+    mutate(m, "box_stop", "interception-stop", box_id=uuid)
+    mutate(m, "box_update", "interception-disable", box_id=uuid,
+           **{mknod: False, xattr: False})
+    observed = native_config(name)
+    assert observed[mknod] == "false" and observed[xattr] == "false"
+    mutate(m, "box_delete", "interception-delete", box_id=other_uuid)
+    command("sudo", "incus", "project", "set", project, interception + "=block")
+    assert m.host_status()["native"]["project_permissions"][interception] == "block"
+    denied = denied_update("interception-restored-block", **{mknod: True})
+    assert denied["error_class"] == "PROJECT_INTERCEPTION_DENIED", denied
+    print("PROJECT_INTERCEPTION_INSTALLED_CREATE_UPDATE=PASS", flush=True)
     inventory = m.host_status()["gpu_inventory"]
     if inventory["state"] == "OBSERVED" and inventory["observed_card_count"] == 0:
         assert inventory["eligible_card_count"] == 0 and inventory["cards"] == []
