@@ -16,7 +16,43 @@ BoxWeave is an open-source [Model Context Protocol (MCP)](https://modelcontextpr
 
 [Get started](#get-started) · [Download a release](CURRENT_STABLE_RELEASE.md) · [Use cases](#real-world-use-cases) · [What you can do](#what-you-can-do) · [Learn more](docs/product/PRODUCT.md) · [Documentation](docs/INDEX.md)
 
-![How BoxWeave connects local or remote AI clients to a self-hosted controller, persistent Linux Boxes, independent storage and optional application access](docs/assets/boxweave-architecture.svg)
+```mermaid
+flowchart TB
+    O["You / operator"] -->|"Authorize"| A["AI Agent / MCP client<br/>ChatGPT · Codex · Claude Code · Custom client"]
+    A -->|"Authenticated MCP"| T["Local HTTP · SSH / private proxy · HTTPS tunnel<br/>Bearer token or OAuth"]
+    U["Application client<br/>Browser · CLI · Service"]
+    subgraph H["Your self-hosted Linux host"]
+        direction TB
+        L["Local operator CLI<br/>Install · Upgrade · Credentials · Recovery"]
+        M["BoxWeave controller<br/>Authenticated tools · Ownership · Durable operations"]
+        F["Optional host port forward<br/>TCP / UDP · Loopback by default"]
+        X["Sealed Artifacts<br/>Portable data and delivery"]
+        subgraph P["Restricted Incus Project — owned resources"]
+            direction TB
+            I["Incus<br/>Native compute · Storage · Network"]
+            W["Workspace Box<br/>Shell · Files · Toolchains"]
+            WEB["Web Box<br/>Frontend · App preview"]
+            API["API Box<br/>Backend · Dependencies"]
+            DB["Database Box<br/>Database service"]
+            R["Images · Snapshots · Backups<br/>Reuse and preserve root data"]
+            V["Independent Volume<br/>Separate data lifecycle"]
+            I --> W & WEB & API & DB
+            I --> R & V
+            WEB -. "Explicit Peer grant" .-> API
+            API -. "Explicit Peer grant" .-> DB
+            V ---|"Example attachment"| DB
+        end
+        M -->|"Managed operations"| I
+        M -->|"Artifact management"| X
+        F -->|"Application traffic"| WEB
+    end
+    T -->|"Loopback MCP listener"| M
+    O -->|"Local administration"| L
+    L --> M
+    U -->|"Optional application access"| F
+```
+
+One controller can manage one general-purpose workspace or multiple connected Boxes. Dashed arrows are explicitly granted directional Peer access; application traffic is separate from MCP. The local operator path is not exposed as a general host shell.
 
 ## Why BoxWeave?
 
