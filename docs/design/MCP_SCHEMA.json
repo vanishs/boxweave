@@ -14441,7 +14441,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "List independently owned custom filesystem volumes (mode=list, optional box_id attachment filter), or inspect one volume_id (detail, attachments, usage). Mode=snapshots or backups lists managed snapshots or backups for one volume_id with cursor/limit; backups accepts backup_id for exact detail. Uses exact native identity and attachment observation, not host paths. Configured size is not proof of enforced quota.",
+      "description": "List independently owned custom filesystem volumes (mode=list, optional box_id attachment filter), or inspect one volume_id (detail, attachments, usage). Mode=snapshots or backups lists managed snapshots or backups for one volume_id with cursor/limit; backups accepts backup_id for exact detail. Mode=files with volume_id and file query browses, reads or searches a detached filesystem Volume without a Box. Uses exact native identity and attachment observation, not host paths. Configured size is not proof of enforced quota.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -14456,6 +14456,103 @@
           "cursor": {
             "type": "string"
           },
+          "file": {
+            "additionalProperties": false,
+            "description": "Required only for mode=files: bounded detached Volume file observation.",
+            "properties": {
+              "byte_budget": {
+                "type": "integer"
+              },
+              "cursor": {
+                "type": "string"
+              },
+              "depth": {
+                "type": "integer"
+              },
+              "exclude": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "format": {
+                "enum": [
+                  "text",
+                  "base64"
+                ],
+                "type": "string"
+              },
+              "include": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "length": {
+                "type": "integer"
+              },
+              "limit": {
+                "type": "integer"
+              },
+              "max_size": {
+                "type": [
+                  "null",
+                  "integer"
+                ]
+              },
+              "min_size": {
+                "type": [
+                  "null",
+                  "integer"
+                ]
+              },
+              "mode": {
+                "enum": [
+                  "list",
+                  "stat",
+                  "tree",
+                  "read",
+                  "digest",
+                  "search"
+                ],
+                "type": "string"
+              },
+              "offset": {
+                "type": "integer"
+              },
+              "path": {
+                "type": "string"
+              },
+              "query": {
+                "type": "string"
+              },
+              "search_mode": {
+                "enum": [
+                  "filename",
+                  "text",
+                  "regex"
+                ],
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "mode",
+              "path"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "limit": {
             "type": "integer"
           },
@@ -14466,7 +14563,8 @@
               "attachments",
               "usage",
               "snapshots",
-              "backups"
+              "backups",
+              "files"
             ],
             "type": "string"
           },
@@ -14541,6 +14639,10 @@
               "null",
               "array"
             ]
+          },
+          "file": {
+            "additionalProperties": true,
+            "type": "object"
           },
           "next_cursor": {
             "type": "string"

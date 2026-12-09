@@ -15,12 +15,12 @@ import (
 
 type volumeListInput struct {
 	File     *volumeFileQuery `json:"file,omitempty" jsonschema:"Required only for mode=files: bounded detached Volume file observation."`
-	BackupID string `json:"backup_id,omitempty" jsonschema:"Exact managed backup ID; only with mode=backups and volume_id."`
-	BoxID    string `json:"box_id,omitempty" jsonschema:"List only volumes attached to this exact owned Box (mode=list)."`
-	Mode     string `json:"mode"`
-	VolumeID string `json:"volume_id,omitempty"`
-	Cursor   string `json:"cursor,omitempty"`
-	Limit    int    `json:"limit,omitempty"`
+	BackupID string           `json:"backup_id,omitempty" jsonschema:"Exact managed backup ID; only with mode=backups and volume_id."`
+	BoxID    string           `json:"box_id,omitempty" jsonschema:"List only volumes attached to this exact owned Box (mode=list)."`
+	Mode     string           `json:"mode"`
+	VolumeID string           `json:"volume_id,omitempty"`
+	Cursor   string           `json:"cursor,omitempty"`
+	Limit    int              `json:"limit,omitempty"`
 }
 
 type volumeView struct {
