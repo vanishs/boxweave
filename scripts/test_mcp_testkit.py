@@ -2,12 +2,14 @@
 """Mock loopback wire-level regression suite; no Incus, OAuth or external server."""
 from __future__ import annotations
 
+import http.client
 import json
 import os
 from pathlib import Path
 import socket
 import tempfile
 import threading
+import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import unittest
 from unittest.mock import patch
@@ -15,7 +17,7 @@ from unittest.mock import patch
 from mcp_testkit import (LoopbackMCP, FaultInjectingMCP, MCPProtocolError,
                          MCPTransportError, MCPToolError, MCPUnsafeMutation,
                          ProbeReport, token_from_env, token_from_file, token_receipt_id,
-                         _admission_diagnostic)
+                         _admission_diagnostic, _limit_json)
 
 
 class MockMCPHandler(BaseHTTPRequestHandler):
@@ -270,6 +272,38 @@ class LoopbackSuite(unittest.TestCase):
                                      f"MCP JSON-RPC rejected request (code={expected})")
                     self.assertNotIn(marker, str(cm.exception))
             MockMCPHandler.mode = "normal"
+            self.assertEqual(c.host_status()["schema_version"], 5)
+        self.assertEqual(MockMCPHandler.unsafe_calls, 0)
+
+    def test_private_exception_chains_are_not_rendered(self):
+        marker = "synthetic-private-marker"
+
+        def check(fn, error_type, message):
+            with self.assertRaises(error_type) as cm:
+                fn()
+            exc = cm.exception
+            self.assertEqual(str(exc), message)
+            self.assertIsNone(exc.__cause__)
+            self.assertNotIn(marker, "".join(traceback.format_exception(exc)))
+
+        check(lambda: LoopbackMCP(f"http://127.0.0.1:{marker}/mcp", token="fixture"),
+              ValueError, "invalid explicit MCP loopback port")
+        check(lambda: LoopbackMCP(f"http://{marker}:18650/mcp", token="fixture"),
+              ValueError, "MCP target must be a numeric loopback IP or localhost")
+        with self.client() as c:
+            c.all_tools()
+            with patch("http.client.HTTPConnection.getresponse",
+                       side_effect=http.client.BadStatusLine(marker)):
+                check(c.host_status, MCPTransportError,
+                      "local MCP transport failed (details redacted)")
+            with patch("mcp_testkit.json.loads", side_effect=ValueError(marker)):
+                check(lambda: _limit_json(b"{}", max_bytes=4096), MCPProtocolError,
+                      "invalid JSON-RPC response")
+            with patch.object(c, "_request", return_value={
+                    "content": [{"type": "text", "text": marker}]}):
+                with patch("mcp_testkit.json.loads", side_effect=ValueError(marker)):
+                    check(lambda: c.call("legacy_text"), MCPProtocolError,
+                          "tool returned non-JSON legacy TextContent")
             self.assertEqual(c.host_status()["schema_version"], 5)
         self.assertEqual(MockMCPHandler.unsafe_calls, 0)
 
