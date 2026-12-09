@@ -50,6 +50,7 @@ type volumeSnapshotView struct {
 }
 
 type volumeApplyInput struct {
+	File        *volumeFileMutation `json:"file,omitempty" jsonschema:"Exclusive detached Volume file_create or file_mkdir; path and optional create content/permissions."`
 	Description *string `json:"description,omitempty" jsonschema:"Optional description (create, copy, update or snapshot_update), up to 512 UTF-8 bytes."`
 	mutationBase
 	Action     string `json:"action"`
@@ -78,7 +79,7 @@ func nativeVolumeAttachment(v *state.VolumeAttachment) *native.VolumeAttachment 
 
 func (s *Service) registerVolumeTools(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{Name: "volume_list", Description: "List independently owned custom filesystem volumes (mode=list, optional box_id attachment filter), or inspect one volume_id (detail, attachments, usage). Mode=snapshots or backups lists managed snapshots or backups for one volume_id with cursor/limit; backups accepts backup_id for exact detail. Mode=files with volume_id and file query browses, reads or searches a detached filesystem Volume without a Box. Uses exact native identity and attachment observation, not host paths. Configured size is not proof of enforced quota.", Annotations: readToolAnnotations()}, s.listVolumes)
-	addStrictTool(server, &mcp.Tool{Name: "volume_apply", Description: "Manage independent filesystem volumes: create(name,size_gib, default 1), copy(volume_id,name,optional description), resize(volume_id,size_gib, grow only), update(volume_id,description), attach(volume_id,box_id,path,optional readonly), detach(volume_id,box_id), delete(volume_id). One attachment at a time; copy/resize/update/delete, export, backup and snapshot actions require a detached volume. Poll operation_get; verified create/copy/import receipts include volume_id. Synchronous Incus responses have no native_operation_id. Box deletion retains independent volume data. Snapshot actions: snapshot_create(volume_id), snapshot_restore/snapshot_delete(volume_id,snapshot_id), snapshot_update(volume_id,snapshot_id,description and/or expires_at). Verified snapshot_create identifies the managed snapshot in resources. Snapshot create accepts expires_at. Backup actions: backup_create(volume_id, optional expires_at), backup_delete(volume_id,backup_id), detached portable volume-only backups. Verified backup_create identifies volume_backup in resources. Export(volume_id, optional backup_id) seals a validated portable volume_backup Artifact; omission streams directly without a named backup. Import(name,artifact_id,size_gib,optional description) creates a fresh independent Volume from a sealed portable archive. Existing native backups must be removed before volume deletion. No host-path mount.", Annotations: mutationAnnotations(true)}, s.applyVolume)
+	addStrictTool(server, &mcp.Tool{Name: "volume_apply", Description: "Manage independent filesystem volumes: create(name,size_gib, default 1), copy(volume_id,name,optional description), resize(volume_id,size_gib, grow only), update(volume_id,description), attach(volume_id,box_id,path,optional readonly), detach(volume_id,box_id), delete(volume_id). One attachment at a time; copy/resize/update/delete, export, backup and snapshot actions require a detached volume. Poll operation_get; verified create/copy/import receipts include volume_id. Synchronous Incus responses have no native_operation_id. Box deletion retains independent volume data. Snapshot actions: snapshot_create(volume_id), snapshot_restore/snapshot_delete(volume_id,snapshot_id), snapshot_update(volume_id,snapshot_id,description and/or expires_at). Verified snapshot_create identifies the managed snapshot in resources. Snapshot create accepts expires_at. Backup actions: backup_create(volume_id, optional expires_at), backup_delete(volume_id,backup_id), detached portable volume-only backups. Verified backup_create identifies volume_backup in resources. Export(volume_id, optional backup_id) seals a validated portable volume_backup Artifact; omission streams directly without a named backup. Import(name,artifact_id,size_gib,optional description) creates a fresh independent Volume from a sealed portable archive. File actions: file_create(volume_id,file={path,content_text or content_base64,optional permissions}) creates one new regular file up to 64 KiB; file_mkdir(volume_id,file={path}) creates one new directory. Detached owned Volume only, no overwrite. Existing native backups must be removed before volume deletion. No host-path mount.", Annotations: mutationAnnotations(true)}, s.applyVolume)
 }
 
 func (s *Service) listVolumes(ctx context.Context, req *mcp.CallToolRequest, in volumeListInput) (*mcp.CallToolResult, volumeListResult, error) {
@@ -297,6 +298,10 @@ func (s *Service) applyVolume(ctx context.Context, req *mcp.CallToolRequest, in 
 		expiry = &t
 	}
 	intent := state.VolumeIntent{Description: in.Description, ExpiresAt: in.ExpiresAt, Name: in.Name, VolumeID: in.VolumeID, BoxID: in.BoxID, Path: in.Path, SizeGiB: in.SizeGiB, SnapshotID: in.SnapshotID, BackupID: in.BackupID, ImportArtifactID: in.ArtifactID, ReadOnly: in.ReadOnly != nil && *in.ReadOnly}
+	payload, err := prepareVolumeFileMutation(in, &intent)
+	if err != nil {
+		return nil, state.Receipt{}, err
+	}
 	resource := "volume:" + in.VolumeID
 	var claims []string
 	var box state.OwnedBox
@@ -367,6 +372,27 @@ func (s *Service) applyVolume(ctx context.Context, req *mcp.CallToolRequest, in 
 			source, prior = volumeIdentity(v), nativeVolumeAttachment(v.Attachment)
 		}
 		switch in.Action {
+		case "file_create", "file_mkdir":
+			if err := s.Store.RequireActiveTokenID(ctx, principal.TokenID); err != nil {
+				return "", state.PreDispatchError{Class: "VOLUME_FILE_AUTHORIZATION_UNVERIFIED"}
+			}
+			engine := s.Native.VolumeFiles(source)
+			var e error
+			if in.Action == "file_mkdir" {
+				e = engine.Mkdir(ctx, intent.FilePath)
+			} else {
+				e = engine.Create(ctx, intent.FilePath, payload, in.File.Permissions)
+			}
+			if errors.Is(e, native.ErrGuestFileExists) {
+				return "", state.PreDispatchError{Class: "SFTP_EXCLUSIVE_TARGET_EXISTS"}
+			}
+			if errors.Is(e, native.ErrGuestFilePreDispatchDenied) {
+				return "", state.PreDispatchError{Class: "SFTP_VOLUME_FILE_PREFLIGHT_DENIED"}
+			}
+			if e != nil {
+				return "", e
+			}
+			return "", state.ErrVolumeSyncAck
 		case "import":
 			pool, e := s.Native.VolumePool(ctx)
 			if e != nil {
@@ -489,6 +515,8 @@ func (s *Service) applyVolume(ctx context.Context, req *mcp.CallToolRequest, in 
 	}
 	verify := func(ctx context.Context) error {
 		switch in.Action {
+		case "file_create", "file_mkdir":
+			return s.Native.VerifyVolumeFile(ctx, source, intent.FilePath, intent.FileBytes, intent.FileSHA256, intent.FilePermissions)
 		case "import":
 			created, e := s.Native.VerifyImportedVolume(ctx, target, nativeID, in.SizeGiB, in.Description)
 			if e != nil {

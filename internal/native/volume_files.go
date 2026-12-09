@@ -2,6 +2,8 @@ package native
 
 import (
 	"context"
+	"io"
+	"os"
 	"net"
 	"time"
 
@@ -46,4 +48,39 @@ func (r Reader) VolumeFiles(v VolumeIdentity) FileEngine {
 		}
 		return finishFileSession(ctx, cancel, conn, closeConn, limit, verify)
 	}}
+}
+
+// VerifyVolumeFile is observation only. A caller must have an acknowledged
+// successful original SFTP effect before using this as recovery evidence.
+func (r Reader) VerifyVolumeFile(ctx context.Context, v VolumeIdentity, p string, size int64, digest string, permissions int) error {
+	if !SafeGuestFilePath(p) || size < 0 || size > MaxGuestTransferBytes || permissions < 0 || permissions > 512 {
+		return ErrUnverified
+	}
+	engine := r.VolumeFiles(v)
+	meta, err := engine.Stat(ctx, p)
+	if err != nil {
+		return err
+	}
+	if digest == "" {
+		if size != 0 || permissions != 0 || meta.Type != "directory" {
+			return ErrUnverified
+		}
+		return nil
+	}
+	if len(digest) != 64 || meta.Type != "file" || meta.Size != size ||
+		permissions != 0 && (meta.Mode.Perm() != os.FileMode(permissions-1) || meta.Mode&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky) != 0) {
+		return ErrUnverified
+	}
+	obs, err := engine.Export(ctx, p, io.Discard)
+	if err != nil {
+		return err
+	}
+	if obs.SHA256 != digest || obs.Size != size {
+		return ErrUnverified
+	}
+	after, err := engine.Stat(ctx, p)
+	if err != nil || after != meta {
+		return ErrUnverified
+	}
+	return nil
 }

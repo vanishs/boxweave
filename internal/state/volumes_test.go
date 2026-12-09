@@ -67,6 +67,25 @@ func TestP3VolumeLedgerLifecycleAndRecovery(t *testing.T) {
 	if v.Name != "data" || v.Pool != "pool" || v.CreatedAt != created || v.Attachment != nil {
 		t.Fatal(v)
 	}
+	_, releaseRead, err := s.BeginVolumeFileRead(ctx, layer, r.ID)
+	must(err)
+	if _, err = admit("volume_delete", "p3-read-gate-delete", volumeClaim(r.ID), VolumeIntent{VolumeID: r.ID}); !errors.Is(err, ErrResourceLocked) {
+		t.Fatal("admitted delete during read gate", err)
+	}
+	if replay, err := admit("volume_create", "p3-create-original", volumeNameClaim(in.Name), in); err != nil || !replay.Duplicate {
+		t.Fatal("read gate blocked exact replay", err)
+	}
+	releaseRead()
+	fileIntent := VolumeIntent{VolumeID: r.ID, FilePath: "/fixture", FileBytes: 4, FileSHA256: hashTransferBytes([]byte("data")), FilePermissions: 0651}
+	fileOriginal, err := admit("volume_file_create", "p3-file-create-original", volumeClaim(r.ID), fileIntent)
+	must(err)
+	if _, unlock, err := s.BeginVolumeFileRead(ctx, layer, r.ID); err == nil {
+		unlock()
+		t.Fatal("read gate ignored active file mutation")
+	}
+	must(s.Claim(ctx, fileOriginal.ID))
+	must(s.RecordVolumeSyncAck(ctx, fileOriginal.ID))
+	must(s.Verified(ctx, fileOriginal.ID))
 	if _, err := s.OwnedVolume(ctx, "foreign", r.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatal("foreign volume visible", err)
 	}

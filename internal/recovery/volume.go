@@ -25,13 +25,20 @@ func (s Service) observeVolumeRecovery(ctx context.Context, t state.RecoveryTarg
 		return block()
 	}
 	e := t.Volume
-	sync := t.Action == "volume_create" || t.Action == "volume_resize" || t.Action == "volume_update" || t.Action == "volume_snapshot_update" || t.Action == "volume_delete" || t.Action == "volume_snapshot_restore"
+	sync := t.Action == "volume_create" || t.Action == "volume_resize" || t.Action == "volume_update" || t.Action == "volume_snapshot_update" || t.Action == "volume_delete" || t.Action == "volume_snapshot_restore" || t.Action == "volume_file_create" || t.Action == "volume_file_mkdir"
 	if sync && (!e.SyncAck || t.NativeID != "") || !sync && t.NativeID == "" {
 		return block()
 	}
 	source := native.VolumeIdentity{ID: e.Intent.VolumeID, Pool: e.Pool, CreatedAt: e.CreatedAt}
 	createdAt := ""
 	switch t.Action {
+	case "volume_file_create", "volume_file_mkdir":
+		verifier, ok := s.Native.(interface {
+			VerifyVolumeFile(context.Context, native.VolumeIdentity, string, int64, string, int) error
+		})
+		if !ok || verifier.VerifyVolumeFile(ctx, source, e.Intent.FilePath, e.Intent.FileBytes, e.Intent.FileSHA256, e.Intent.FilePermissions) != nil {
+			return block()
+		}
 	case "volume_import":
 		verifier, ok := s.Native.(interface {
 			VerifyImportedVolume(context.Context, native.VolumeIdentity, string, int64, *string) (string, error)

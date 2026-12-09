@@ -98,6 +98,7 @@ func TestPR268VolumeBackupNativeMCP(t *testing.T) {
 	}
 	volume := mutate(map[string]any{"action": "create", "name": "pr268-native-mcp", "size_gib": 1, "idempotency_key": "pr268-native-volume-create"})
 	other := mutate(map[string]any{"action": "create", "name": "pr268-native-other", "size_gib": 1, "idempotency_key": "pr268-native-other-create"})
+	testPR268VolumeFiles(t, ctx, st, sess, other, call, mutate)
 	const fixture = "pr268 portable volume data\n"
 	// P3 file access is not part of this test; seed only our newly created
 	// fixture via the same scoped native account.
@@ -321,4 +322,75 @@ func testPR268Portability(t *testing.T, ctx context.Context, st *state.Store, se
 		artifactMutate(map[string]any{"action": "delete", "artifact_id": artifact, "idempotency_key": fmt.Sprintf("pr268-portable-delete-artifact-%d", i)})
 	}
 	t.Log("PR268_VOLUME_PORTABILITY_NATIVE_MCP_PASS")
+}
+
+
+func testPR268VolumeFiles(t *testing.T, ctx context.Context, st *state.Store, sess *mcp.ClientSession, volume string, call func(string, map[string]any) map[string]any, mutate func(map[string]any) string) {
+	t.Helper()
+	mutate(map[string]any{"action": "file_mkdir", "volume_id": volume, "file": map[string]any{"path": "/notes"}, "idempotency_key": "pr268-file-mkdir-original"})
+	const text = "one line\nsecond line\n"
+	args := map[string]any{"action": "file_create", "volume_id": volume, "file": map[string]any{"path": "/notes/readme.txt", "content_text": text, "permissions": 416}, "idempotency_key": "pr268-file-create-original"}
+	original := mutate(args)
+	replay := call("volume_apply", args)
+	if replay["operation_id"] != original || replay["duplicate"] != true {
+		t.Fatalf("file replay changed original: %+v", replay)
+	}
+	read := func(query map[string]any) map[string]any {
+		t.Helper()
+		data := call("volume_list", map[string]any{"mode": "files", "volume_id": volume, "file": query})
+		item, ok := data["file"].(map[string]any)
+		if !ok {
+			t.Fatalf("file result missing: %+v", data)
+		}
+		return item
+	}
+	for _, query := range []map[string]any{
+		{"mode": "list", "path": "/"},
+		{"mode": "tree", "path": "/"},
+		{"mode": "stat", "path": "/notes/readme.txt"},
+		{"mode": "search", "path": "/", "search_mode": "text", "query": "second"},
+		{"mode": "search", "path": "/", "search_mode": "filename", "query": "readme"},
+	} {
+		item := read(query)
+		if item["complete"] != true {
+			t.Fatalf("incomplete %v: %+v", query, item)
+		}
+		if query["mode"] == "search" && len(item["matches"].([]any)) != 1 {
+			t.Fatalf("wrong search results: %+v", item)
+		}
+	}
+	item := read(map[string]any{"mode": "read", "path": "/notes/readme.txt", "format": "text"})
+	if item["text"] != text || item["whole_file"] != true {
+		t.Fatalf("wrong file bytes: %+v", item)
+	}
+	item = read(map[string]any{"mode": "digest", "path": "/notes/readme.txt"})
+	if item["sha256"] != fmt.Sprintf("%x", sha256.Sum256([]byte(text))) || item["complete"] != true {
+		t.Fatalf("wrong digest: %+v", item)
+	}
+	data := call("volume_apply", map[string]any{"action": "file_create", "volume_id": volume, "file": map[string]any{"path": "/notes/readme.txt", "content_text": "replacement"}, "idempotency_key": "pr268-file-no-overwrite"})
+	id := data["operation_id"].(string)
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		op, err := st.Get(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if op.State == "FAILED" && op.ErrorClass == "SFTP_EXCLUSIVE_TARGET_EXISTS" {
+			break
+		}
+		if op.State == "SUCCEEDED" || op.State == "UNKNOWN" || time.Now().After(deadline) {
+			t.Fatalf("exclusive create not cleanly refused: %+v", op)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if item = read(map[string]any{"mode": "read", "path": "/notes/readme.txt", "format": "text"}); item["text"] != text {
+		t.Fatal("existing file changed")
+	}
+	for _, path := range []string{"/../outside", "/proc/self", "/notes/../../outside"} {
+		result, err := sess.CallTool(ctx, &mcp.CallToolParams{Name: "volume_list", Arguments: map[string]any{"mode": "files", "volume_id": volume, "file": map[string]any{"mode": "read", "path": path}}})
+		if err == nil && (result == nil || !result.IsError) {
+			t.Fatal("invalid path accepted", path)
+		}
+	}
+	t.Log("PR268_VOLUME_FILE_READ_CREATE_MCP_PASS")
 }

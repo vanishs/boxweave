@@ -30,6 +30,10 @@ type VolumeIntent struct {
 	SnapshotID       string  `json:"snapshot_id,omitempty"`
 	BackupID         string  `json:"backup_id,omitempty"`
 	ImportArtifactID string  `json:"import_artifact_id,omitempty"`
+	FilePath         string  `json:"file_path,omitempty"`
+	FileBytes        int64   `json:"file_bytes,omitempty"`
+	FileSHA256       string  `json:"file_sha256,omitempty"`
+	FilePermissions  int     `json:"file_permissions_plus_one,omitempty"`
 }
 
 type VolumeAttachment struct {
@@ -61,14 +65,14 @@ func volumeNameClaim(name string) string { return "volume-name:" + name }
 
 func IsVolumeAction(action string) bool {
 	switch action {
-	case "volume_create", "volume_copy", "volume_resize", "volume_update", "volume_snapshot_update", "volume_attach", "volume_detach", "volume_delete", volumeSnapshotCreate, "volume_snapshot_delete", "volume_snapshot_restore", volumeBackupCreate, "volume_backup_delete", "volume_export", "volume_import":
+	case "volume_create", "volume_copy", "volume_resize", "volume_update", "volume_snapshot_update", "volume_attach", "volume_detach", "volume_delete", volumeSnapshotCreate, "volume_snapshot_delete", "volume_snapshot_restore", volumeBackupCreate, "volume_backup_delete", "volume_export", "volume_import", "volume_file_create", "volume_file_mkdir":
 		return true
 	}
 	return false
 }
 
 func synchronousVolumeAction(action string) bool {
-	return action == "volume_create" || action == "volume_resize" || action == "volume_update" || action == "volume_snapshot_update" || action == "volume_delete" || action == "volume_snapshot_restore"
+	return action == "volume_create" || action == "volume_resize" || action == "volume_update" || action == "volume_snapshot_update" || action == "volume_delete" || action == "volume_snapshot_restore" || action == "volume_file_create" || action == "volume_file_mkdir"
 }
 
 const volumeCreatedPrefix = "VOL_CREATED:"
@@ -231,6 +235,21 @@ func validateVolumeAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, cla
 	var in VolumeIntent
 	if json.Unmarshal(a.SafeIntent, &in) != nil || in.ReadOnly && a.Action != "volume_attach" {
 		return ErrInvalid
+	}
+	switch a.Action {
+	case "volume_file_create":
+		if !validTransferRef(TransferRef{in.VolumeID, in.FilePath}) || in.FileBytes < 0 || in.FileBytes > 64<<10 ||
+			!validTransferHex(in.FileSHA256, 64) || in.FilePermissions < 0 || in.FilePermissions > 512 {
+			return ErrInvalid
+		}
+	case "volume_file_mkdir":
+		if !validTransferRef(TransferRef{in.VolumeID, in.FilePath}) || in.FileBytes != 0 || in.FileSHA256 != "" || in.FilePermissions != 0 {
+			return ErrInvalid
+		}
+	default:
+		if in.FilePath != "" || in.FileBytes != 0 || in.FileSHA256 != "" || in.FilePermissions != 0 {
+			return ErrInvalid
+		}
 	}
 	if a.Action == "volume_snapshot_delete" || a.Action == "volume_snapshot_restore" || a.Action == "volume_snapshot_update" {
 		if !validHexID(in.SnapshotID) {

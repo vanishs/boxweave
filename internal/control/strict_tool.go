@@ -84,7 +84,8 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 		file.Properties["format"].Enum = []any{"text", "base64"}
 	}
 	if tool.Name == "volume_apply" {
-		schema.Properties["action"].Enum = []any{"create", "copy", "resize", "update", "attach", "detach", "delete", "snapshot_create", "snapshot_restore", "snapshot_delete", "snapshot_update", "backup_create", "backup_delete", "export", "import"}
+		schema.Properties["action"].Enum = []any{"create", "copy", "resize", "update", "attach", "detach", "delete", "snapshot_create", "snapshot_restore", "snapshot_delete", "snapshot_update", "backup_create", "backup_delete", "export", "import", "file_create", "file_mkdir"}
+		schema.Properties["file"].AdditionalProperties = &jsonschema.Schema{Not: &jsonschema.Schema{}}
 	}
 	if tool.Name == "image_list" {
 		schema.Properties["mode"].Enum = []any{"catalog", "owned", "detail"}

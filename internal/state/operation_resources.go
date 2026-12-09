@@ -52,6 +52,8 @@ var operationRelations = []relationSpec{
 	{"volume_backup", "source", "volume_export", "backup_id", false},
 	{"artifact", "created", "volume_export", "", true},
 	{"volume", "source", "volume_copy", "volume_id", false},
+	{"volume", "affected", "volume_file_create", "volume_id", false},
+	{"volume", "affected", "volume_file_mkdir", "volume_id", false},
 	{"volume", "affected", "volume_resize", "volume_id", false},
 	{"volume", "affected", "volume_update", "volume_id", false},
 	{"volume", "affected", "volume_snapshot_update", "volume_id", false},
