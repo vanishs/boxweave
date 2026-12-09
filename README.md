@@ -39,6 +39,18 @@ Ask your connected agent in natural language, for example:
 | Networking | Control Box internet access, grant directional private Box-to-Box access and forward owned TCP/UDP service ports. |
 | Observability and continuity | Inspect Box resource usage and logs, track durable operations, retrieve retained outputs and reconcile supported uncertain effects. |
 
+### Example projects to try
+
+| Project | Example request to your agent |
+| --- | --- |
+| Debug a build | Reuse my development Box, reproduce the failing build, fix the code and rerun the tests. |
+| Test a web application | Create separate web, API and database Boxes; configure only the required peer relationships and verify the application from a test client. |
+| Preserve a working environment | Stop the workspace, make a separate clone and test an upgrade there; retain the original. |
+| Keep data across rebuilds | Put application data on an independent volume, verify a backup, and attach it to the replacement Box when ready. |
+| Move a build result | Identify the exact output file, create a sealed Artifact, and use the matching supported transfer or local delivery method. |
+| Resume a long task | Reconnect, inspect the original Operation ID, read its actual result and continue from the retained workspace. |
+| Test a GPU workload | On a matching GPU-capable host, inspect available cards, configure an owned stopped Box, then verify the actual guest workload. |
+
 Explore [example workflows](docs/getting-started/USE_BOXWEAVE.md) or the [MCP tool catalog](docs/design/MCP_TOOLS.md). Your installed server's discovery determines its actual capabilities.
 
 ## How it works
@@ -51,6 +63,34 @@ MCP listens on loopback by default; remote access is optional. A management cred
 
 For the technical design, see [architecture](docs/design/ARCHITECTURE.md), [security](docs/design/SECURITY.md) and [networking](docs/design/NETWORK.md).
 
+### Connection and application traffic are separate
+
+```mermaid
+flowchart LR
+    A["AI / MCP client"] -->|"Authenticated MCP"| T["Local HTTP, private forward, or HTTPS"]
+    T --> M["BoxWeave controller"]
+    M -->|"Managed operations"| B["Owned Linux Boxes"]
+    U["Application client"] -->|"Application protocol"| F["Optional host port forward"]
+    F --> W["Application in an owned Box"]
+    B -.-> W
+```
+
+You can run an agent against a private controller without publishing your applications. You can also publish a guest service without publishing the MCP endpoint. For a remote client, choose a transport appropriate to where that client runs; for a guest service, choose a separate [application forward](docs/getting-started/USE_BOXWEAVE.md#reach-a-guest-service-from-outside). Neither requires giving the agent a general-purpose host shell.
+
+### Data and workspace lifecycle
+
+```mermaid
+flowchart LR
+    I["Supported image"] --> B["Persistent Box"]
+    B -->|"Stop / start"| B
+    B -->|"Clone"| C["Independent Box"]
+    B -->|"Preserve root"| R["Root snapshot / backup"]
+    V["Independent volume"] <-->|"Attach / detach"| B
+    R -->|"Supported export"| A["Sealed Artifact"]
+```
+
+A Box is not a disposable command. Root snapshots and backups differ from independent volume backups; deleting a Box does not delete its independent volume. Use the [storage and data guide](docs/getting-started/USE_BOXWEAVE.md#choose-the-right-storage-primitive) to choose what to retain, copy or export.
+
 ## Get started
 
 Use a compatible Linux host with systemd and initialized Incus (Ubuntu LTS is the initial tested baseline). Published amd64/arm64 binaries need no Go compiler; actual native eligibility depends on the host.
@@ -62,6 +102,29 @@ Use a compatible Linux host with systemd and initialized Incus (Ubuntu LTS is th
 > Create a Box called hello-box, wait until it is ready, run uname -a inside it, and report the command output and exit code. Keep the Box for later.
 
 Your client discovers the installed tools; you do not need to memorize their schemas.
+
+### Choose how to connect
+
+The installed default MCP endpoint is `http://127.0.0.1:18650/mcp`. It requires authorization even on the controller host. For an actual deployment, use the listener reported by your installation.
+
+| Client location | Recommended starting point |
+| --- | --- |
+| On the controller host | [Local Bearer connection](docs/getting-started/CONNECT_MCP.md#local-or-private-bearer-connection) |
+| On your laptop or workstation with SSH access | [SSH local port forwarding](docs/getting-started/CONNECT_MCP.md#ssh-local-port-forwarding-lan-vpn-or-remote-ssh) |
+| In the same authorized private network | [Private network / VPN](docs/getting-started/CONNECT_MCP.md#private-network--vpn) |
+| Cloud client, temporary evaluation | [Account-free Cloudflare Quick Tunnel](docs/getting-started/CONNECT_MCP.md#remote-https--cloudflare-quick-tunnel) |
+| Cloud client, stable domain | [Named Cloudflare Tunnel (dashboard or CLI)](docs/getting-started/CONNECT_MCP.md#remote-https--named-cloudflare-tunnel) or [HTTPS reverse proxy](docs/getting-started/CONNECT_MCP.md#other-https-reverse-proxies) |
+
+For a browser-authorized MCP connection, configure the [OAuth password and exact HTTPS origin](docs/getting-started/CONNECT_MCP.md#configure-oauth), then register the URL ending in `/mcp`. The guide includes commands, client-specific setup, verification and common failure diagnoses. Cloudflare and OAuth are optional; they are not required for local Bearer access.
+
+### Everyday operation
+
+- **Reuse work:** give the client the existing Box identity instead of requesting a new one each time.
+- **Verify real results:** check guest readiness and actual command output/exit status, not just an accepted Operation receipt.
+- **Preserve data:** decide whether root data, independent volumes or portable Artifacts need backup before replacement or deletion.
+- **Upgrade:** use the [matching verified release and reviewed forward installer](docs/getting-started/MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline); refresh the client's tool discovery if needed.
+
+For credentials, network access, capacity, recovery and retirement, use the [operator documentation map](docs/INDEX.md#use-boxweave).
 
 ## BoxWeave-on-BoxWeave
 
@@ -80,7 +143,7 @@ BoxWeave is for persistent Linux workspaces, development, connected test service
 | Use Boxes for my own projects | [Usage guide and example workflows](docs/getting-started/USE_BOXWEAVE.md) |
 | Understand exact capabilities and safety boundaries | [MCP catalog](docs/design/MCP_TOOLS.md), [contracts](docs/design/MCP_TOOL_CONTRACTS.md), [security](docs/design/SECURITY.md) |
 | Check what is released or tested | [Stable distribution](CURRENT_STABLE_RELEASE.md), [status and evidence limits](docs/STATUS.md), [acceptance](docs/verification/ACCEPTANCE.md) |
-| Develop BoxWeave itself | [Developer guide](docs/development/README.md), [Contributing](CONTRIBUTING.md) |
+| Develop BoxWeave itself | [Developer guide](docs/development/README.md), [internal architecture and component map](docs/design/ARCHITECTURE.md), [Contributing](CONTRIBUTING.md) |
 
 New to BoxWeave? Try the first Box exercise and tell us what worked or what got in the way. [Open an issue](https://github.com/vanishs/boxweave/issues) for bugs, questions or use cases. Contributions using BoxWeave or other development environments are welcome.
 
