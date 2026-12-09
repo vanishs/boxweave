@@ -23,7 +23,7 @@ Use this glossary in onboarding, design and acceptance documents. Older dated ex
 | **Volume / Artifact** | Independent custom filesystem storage, or a controller-managed sealed portable data object. |
 | **Embedded OAuth** | Optional browser approval/credential-issuance path in same Go service, not an identity platform or separate MCP endpoint. |
 | **Public origin** | Exact external `https://hostname` configured locally for OAuth, **without** `/mcp`, query, or trailing path; full client MCP URL ends in `/mcp`. |
-| **Tunnel** | Optional operator-run HTTPS exposure such as Cloudflare Quick Tunnel; not part of BoxWeave installer or daemon management. |
+| **Tunnel** | Optional operator-managed transport, e.g. Cloudflare HTTPS or SSH port forwarding. Not part of BoxWeave installation or native guest forward management. See [connection options](getting-started/CONNECT_MCP.md). |
 | **Tracking ID** | Generated request correlation identifier, not the durable mutation identity. |
 | **Idempotency key** | Client-reusable mutation key; changing it after a timeout may duplicate native effects. |
 | **Operation ID / journal** | Original durable asynchronous write receipt, native evidence, status and bounded output; queried after reconnect. |
