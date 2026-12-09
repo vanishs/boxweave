@@ -89,6 +89,11 @@ func Activate(p Plan, approved bool) (Manifest, error) {
 	if m.ScopedPeerMode != nativePeerFreshMode || m.RetirementUnitSHA256 != "" || m.RetirementBridge != "" || m.RetirementACL != "" || m.RetirementNativeReviewSHA != "" {
 		return m, errors.New("scoped fresh activation required; legacy installation unsupported")
 	}
+	if m.UnitSHA256 == deliveryUnitSHA(p) {
+		if err = installedDeliveryRoot(p, true); err != nil {
+			return m, err
+		}
+	}
 	if err = doctorAsService(p, p.BinaryPath); err != nil {
 		return m, err
 	}
@@ -98,6 +103,9 @@ func Activate(p Plan, approved bool) (Manifest, error) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		err = restoreControllerProtection(ctx, p, "")
+		if err == nil && m.UnitSHA256 == deliveryUnitSHA(p) {
+			err = verifyDeliveryUnitLoaded(ctx, p)
+		}
 		cancel()
 		if err != nil {
 			return m, err

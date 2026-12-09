@@ -31,6 +31,7 @@ func forwardTargetManifest(r ForwardUpgradeReceipt) Manifest {
 	m.Version = r.Review.Target.Build.Version
 	m.BuildCommit = r.Review.Target.Build.Commit
 	m.BinarySHA256 = r.Review.Target.SHA256
+	m.UnitSHA256 = targetDeliveryUnitSHA(r.Review)
 	m.RestartRequired = false
 	return m
 }
@@ -56,6 +57,9 @@ func validateForwardReceipt(r ForwardUpgradeReceipt) error {
 		r.SourceManifest.BinaryPath != "/usr/local/bin/boxweave" || r.SourceManifest.Socket != "/var/lib/incus/unix.socket.user" ||
 		!slices.Contains([]string{"DRAINING", "SEALED", "ACTIVATING", "STARTING", "COMPLETE"}, r.Phase) {
 		return errors.New("UPGRADE_RECEIPT_IDENTITY_UNVERIFIED")
+	}
+	if !deliveryUnitTransitionValid(Plan{User: r.SourceManifest.ServiceUser, StateDir: r.SourceManifest.StateDir, BinaryPath: r.SourceManifest.BinaryPath, Socket: r.SourceManifest.Socket, Project: r.SourceManifest.Project}, r.Review) {
+		return errors.New("UPGRADE_DELIVERY_UNIT_TRANSITION_INVALID")
 	}
 	if (r.Review.RetainedCreateID == "") != (r.Review.RetainedCreateSHA == "") ||
 		r.Review.RetainedCreateID != "" && (!scopedLifecycleID.MatchString(r.Review.RetainedCreateID) ||

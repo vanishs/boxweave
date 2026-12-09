@@ -322,6 +322,24 @@ artifact_id and destination (box_id,path); only sealed file kind is eligible.
 No base64 relay, overwrite or archive-kind promotion. Original receipts link
 the resource IDs. Artifacts survive source deletion.
 
+artifact_apply action=export_local delivers one exact owned SEALED file-kind
+Artifact to the installed Layer's fixed private Host directory
+/var/lib/boxweave-delivery. Supply artifact_id, reviewed size (0..128 MiB),
+full sha256, idempotency_key, optional delivery_subdir (existing private
+relative directory, at most four components) and delivery_filename
+(default ID.bin). Components are 1..96 ASCII letters, digits, underscores,
+hyphens or dots, not starting with a dot. Other modes reject these fields.
+The durable original holds the Artifact claim, checks the original
+credential before publication, verifies source and independently rereads
+the exclusive 0600 output. operation_get reports artifact_delivery only
+on SUCCEEDED; it records a verified historical copy, not current Host
+file existence or provenance. Exact replay never republishes. A proven
+refusal is FAILED; unconfirmed publication or staging residue is UNKNOWN
+and never automatically replayed. Shared CLI/MCP limits are 1 GiB,
+128 files including private crash partials and 32 subdirectories. No
+arbitrary Host read, overwrite, directory creation, removal or execution.
+See [Artifact handoff](../getting-started/ARTIFACT_HANDOFF.md).
+
 File and archive begin accept optional chunk_bytes and max_range_attempts,
 bounded by their respective maxima (file max 1 MiB; archive max unchanged). Archive range length may be shorter than
 its negotiated maximum; file ranges use the pinned quantum except final

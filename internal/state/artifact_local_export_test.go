@@ -262,7 +262,7 @@ func TestLocalArtifactPublicationUnconfirmedPreservesCopy(t *testing.T) {
 	if err := os.Mkdir(dirPath, 0700); err != nil {
 		t.Fatal(err)
 	}
-	dir, err := openLocalDeliveryDirectory(dirPath, uint32(os.Geteuid()))
+	dir, err := openLocalDeliveryDirectory(dirPath, uint32(os.Geteuid()), false)
 	if err != nil {
 		t.Fatal(err)
 	}

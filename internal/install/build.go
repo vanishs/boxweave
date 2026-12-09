@@ -11,10 +11,11 @@ import (
 )
 
 type BuildIdentity struct {
-	Version         string `json:"version"`
-	Commit          string `json:"commit"`
-	ForwardBaseline string `json:"forward_baseline,omitempty"`
-	StateSchema     int    `json:"state_schema,omitempty"`
+	Version              string `json:"version"`
+	Commit               string `json:"commit"`
+	ForwardBaseline      string `json:"forward_baseline,omitempty"`
+	StateSchema          int    `json:"state_schema,omitempty"`
+	ArtifactHostDelivery bool   `json:"artifact_host_delivery,omitempty"`
 }
 
 var exactBuildCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)

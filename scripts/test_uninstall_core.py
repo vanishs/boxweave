@@ -4,6 +4,7 @@ import contextlib
 import fcntl
 import io
 import json
+import os
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -1425,6 +1426,127 @@ class ScopedDrainInventory(unittest.TestCase):
         ):
             with self.subTest(acls=bad_acls, instances=bad_instances), self.assertRaises(u.UninstallError):
                 review(bad_acls, bad_instances)
+
+
+class RetirementStages(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.state = self.root / "state"
+        self.state.mkdir(mode=0o700)
+        self.archive = self.root / "archive"
+        self.archive.mkdir(mode=0o700)
+        self.delivery = self.root / "boxweave-delivery"
+        self.delivery.mkdir(mode=0o700)
+        (self.delivery / "retained.bin").write_bytes(b"outside controller state")
+        p = mock.patch.object(u, "STATE", self.state)
+        p.start()
+        self.addCleanup(p.stop)
+        # Unit fixtures run as either root or the ordinary CI user.
+        p = mock.patch.object(u, "scoped_private_file", side_effect=lambda path, cap=None: u.file_fingerprint(path))
+        p.start()
+        self.addCleanup(p.stop)
+        self.uid = os.geteuid()
+        p = mock.patch.object(u.pwd, "getpwnam", return_value=types.SimpleNamespace(pw_uid=self.uid))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def stage(self, name, entries=()):
+        directory = self.state / name
+        directory.mkdir(mode=0o700)
+        for filename, data in entries:
+            p = directory / filename
+            p.write_bytes(data)
+            p.chmod(0o600)
+        return directory
+
+    def plan(self):
+        return {"service_user_uid": self.uid, "stage_dirs": u.inspect_retirement_stages(self.uid)}
+
+    def test_empty_and_nonempty_stage_archive_resume_and_delivery_retention(self):
+        a, t = u.STAGE_DIRS
+        empty = self.stage(a)
+        transfer = self.stage(t, [("a"*32, b"retained"), ("b"*32, b"")])
+        plan = self.plan()
+        self.assertEqual(plan["stage_dirs"][a]["files"], [])
+        self.assertEqual(u.maintenance_state_inventory(self.uid)["unknown_entries"], 0)
+        u.archive_retirement_stages(plan, self.archive)
+        self.assertEqual((self.archive / ("file-stage-" + "a"*32)).read_bytes(), b"retained")
+        self.assertEqual((self.archive / ("file-stage-" + "b"*32)).read_bytes(), b"")
+        self.assertEqual(set(p.name for p in self.archive.iterdir()),
+                         {name for name, _ in u.stage_archive_entries(plan["stage_dirs"])})
+        # Simulate an interrupted exact cleanup; missing prior entries are OK.
+        (transfer / ("a"*32)).unlink()
+        u.cleanup_retirement_stages(plan, plan)
+        u.cleanup_retirement_stages(plan, plan)
+        self.assertFalse(empty.exists())
+        self.assertFalse(transfer.exists())
+        self.assertEqual((self.delivery / "retained.bin").read_bytes(), b"outside controller state")
+        self.assertEqual((self.archive / ("file-stage-" + "a"*32)).read_bytes(), b"retained")
+
+    def test_artifact_contents_archived(self):
+        a = next(iter(u.STAGE_DIRS))
+        self.stage(a, [("c"*32, b"artifact bytes")])
+        plan = self.plan()
+        u.archive_retirement_stages(plan, self.archive)
+        self.assertEqual((self.archive / ("artifact-stage-" + "c"*32)).read_bytes(), b"artifact bytes")
+        u.cleanup_retirement_stages(plan, plan)
+        self.assertEqual(list(self.state.iterdir()), [])
+
+    def test_refuses_drift_new_entries_links_and_modes(self):
+        a = next(iter(u.STAGE_DIRS))
+        directory = self.stage(a, [("a"*32, b"original")])
+        plan = self.plan()
+        u.archive_retirement_stages(plan, self.archive)
+        entry = directory / ("a"*32)
+        entry.write_bytes(b"changed!")
+        with self.assertRaises(u.UninstallError):
+            u.cleanup_retirement_stages(plan, plan)
+        self.assertTrue(entry.exists())
+        entry.write_bytes(b"original")
+        extra = directory / ("b"*32)
+        extra.write_bytes(b"extra")
+        extra.chmod(0o600)
+        with self.assertRaises(u.UninstallError):
+            u.cleanup_retirement_stages(plan, plan)
+        self.assertTrue(entry.exists())
+        extra.unlink()
+        os.link(entry, extra)
+        with self.assertRaises(u.UninstallError):
+            self.plan()
+        extra.unlink()
+        extra.symlink_to(self.delivery / "retained.bin")
+        with self.assertRaises(u.UninstallError):
+            self.plan()
+        extra.unlink()
+        entry.chmod(0o644)
+        with self.assertRaises(u.UninstallError):
+            self.plan()
+
+    def test_unknown_names_mounts_and_unapproved_directory(self):
+        a, t = u.STAGE_DIRS
+        directory = self.stage(a, [("unknown", b"x")])
+        with self.assertRaises(u.UninstallError):
+            self.plan()
+        (directory / "unknown").unlink()
+        with mock.patch.object(u, "maintenance_mounts", return_value=[str(directory)]):
+            with self.assertRaises(u.UninstallError):
+                self.plan()
+        plan = self.plan()
+        self.stage(t)
+        with self.assertRaises(u.UninstallError):
+            u.cleanup_retirement_stages(plan, plan)
+        self.assertTrue(directory.exists())
+
+    def test_bounded_count_and_bytes(self):
+        a = next(iter(u.STAGE_DIRS))
+        self.stage(a, [("a"*32, b"abc"), ("b"*32, b"def")])
+        for limits in (("artifact-stage-", 1, 4, 8), ("artifact-stage-", 2, 2, 8),
+                       ("artifact-stage-", 2, 4, 5)):
+            with mock.patch.dict(u.STAGE_DIRS, {a: limits}):
+                with self.assertRaises(u.UninstallError):
+                    self.plan()
 
 
 if __name__ == "__main__":

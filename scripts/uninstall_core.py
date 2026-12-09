@@ -53,6 +53,13 @@ TERMINAL = {"SUCCEEDED", "FAILED", "CANCELLED", "TIMED_OUT"}
 SERVE_LOCK_NAME = "ledger.sqlite.serve.lock"
 EXEC_ARCHIVE_NAME = "ledger.sqlite.exec-archive"
 EXEC_ARCHIVE_RE = re.compile(r"[a-f0-9]{32}\.(stdout|stderr)\Z")
+# Fixed controller-private stage roots (see internal/state).
+# The independent Host delivery root is deliberately not included.
+STAGE_DIRS = {
+    "ledger.sqlite.artifact-stage": ("artifact-stage-", 16, 2 << 30, 8 << 30),
+    "ledger.sqlite.file-stage": ("file-stage-", 16, 128 << 20, 256 << 20),
+}
+STAGE_ID_RE = re.compile(r"[a-f0-9]{32}\Z")
 STATE_FILES = {"ledger.sqlite", "ledger.sqlite-wal", "ledger.sqlite-shm",
                "install-manifest.json", SERVE_LOCK_NAME}
 SCOPES = ("service", "controller", "full")
@@ -892,6 +899,143 @@ def inspect_exec_archive(uid):
     return {"device": info.st_dev, "inode": info.st_ino, "files": records}
 
 
+@contextmanager
+def open_retirement_stage(name, uid):
+    if name not in STAGE_DIRS:
+        raise UninstallError("unrecognized stage directory")
+    path = STATE / name
+    if maintenance_under_mount(path, maintenance_mounts()):
+        raise UninstallError("mounted controller stage")
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        st = os.fstat(fd)
+        if (st.st_uid != uid or stat.S_IMODE(st.st_mode) != 0o700 or
+                not os.path.samestat(st, path.lstat())):
+            raise UninstallError("unsafe controller stage directory")
+        yield fd, st
+        if not os.path.samestat(st, path.lstat()):
+            raise UninstallError("controller stage directory changed")
+    finally:
+        os.close(fd)
+
+
+def stage_file_proof(fd, name, uid, cap, copy_to=None):
+    if not STAGE_ID_RE.fullmatch(name):
+        raise UninstallError("unrecognized controller stage entry")
+    st = os.stat(name, dir_fd=fd, follow_symlinks=False)
+    def valid(x):
+        return (stat.S_ISREG(x.st_mode) and x.st_uid == uid and
+                x.st_nlink == 1 and stat.S_IMODE(x.st_mode) == 0o600 and
+                0 <= x.st_size <= cap)
+    if not valid(st):
+        raise UninstallError("unsafe controller stage entry")
+    f = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=fd)
+    try:
+        start = os.fstat(f)
+        if not valid(start) or maintenance_stat(start) != maintenance_stat(st):
+            raise UninstallError("controller stage entry changed")
+        digest, remaining = hashlib.sha256(), st.st_size
+        while remaining:
+            data = os.read(f, min(remaining, 1024 * 1024))
+            if not data:
+                raise UninstallError("controller stage shortened")
+            digest.update(data)
+            if copy_to is not None:
+                copy_to.write(data)
+            remaining -= len(data)
+        if (os.read(f, 1) or maintenance_stat(os.fstat(f)) != maintenance_stat(start) or
+                maintenance_stat(os.stat(name, dir_fd=fd, follow_symlinks=False)) != maintenance_stat(start)):
+            raise UninstallError("controller stage changed during read")
+        return {"sha256": digest.hexdigest(), "device": st.st_dev, "inode": st.st_ino,
+                "mode": 0o600, "size": st.st_size}
+    finally:
+        os.close(f)
+
+
+def inspect_retirement_stage(name, uid):
+    _, count_cap, file_cap, total_cap = STAGE_DIRS[name]
+    with open_retirement_stage(name, uid) as (fd, st):
+        names = []
+        with os.scandir(fd) as entries:
+            for entry in entries:
+                if len(names) >= count_cap:
+                    raise UninstallError("controller stage count exceeds bound")
+                names.append(entry.name)
+        files, total = [], 0
+        for entry in sorted(names):
+            proof = stage_file_proof(fd, entry, uid, file_cap)
+            total += proof["size"]
+            if total > total_cap:
+                raise UninstallError("controller stage bytes exceed bound")
+            files.append({"name": entry, "info": proof})
+        if maintenance_stat(os.fstat(fd)) != maintenance_stat(st):
+            raise UninstallError("controller stage inventory changed")
+        return {"device": st.st_dev, "inode": st.st_ino, "files": files}
+
+
+def inspect_retirement_stages(uid):
+    return {name: inspect_retirement_stage(name, uid) for name in STAGE_DIRS
+            if os.path.lexists(STATE / name)}
+
+
+def stage_archive_entries(stages):
+    for name, proof in stages.items():
+        prefix, _, _, _ = STAGE_DIRS[name]
+        for item in proof["files"]:
+            if not STAGE_ID_RE.fullmatch(item["name"]):
+                raise UninstallError("unrecognized archived stage entry")
+            yield prefix + item["name"], item["info"]
+
+
+def archive_retirement_stages(plan, dest):
+    uid = plan["service_user_uid"]
+    stages = plan.get("stage_dirs", {})
+    if inspect_retirement_stages(uid) != stages:
+        raise UninstallError("controller stages changed before archive")
+    for name, approved in stages.items():
+        prefix, _, file_cap, _ = STAGE_DIRS[name]
+        with open_retirement_stage(name, uid) as (fd, st):
+            if (st.st_dev, st.st_ino) != (approved["device"], approved["inode"]):
+                raise UninstallError("controller stage inode changed")
+            for item in approved["files"]:
+                path = dest / (prefix + item["name"])
+                with path.open("xb") as out:
+                    os.fchmod(out.fileno(), 0o600)
+                    if stage_file_proof(fd, item["name"], uid, file_cap, out) != item["info"]:
+                        raise UninstallError("controller stage changed before copy")
+                    out.flush()
+                    os.fsync(out.fileno())
+                if scoped_private_file(path, file_cap)["sha256"] != item["info"]["sha256"]:
+                    raise UninstallError("controller stage archive digest mismatch")
+    if inspect_retirement_stages(uid) != stages:
+        raise UninstallError("controller stages changed during archive")
+
+
+def cleanup_retirement_stages(plan, cleanup):
+    uid = plan["service_user_uid"]
+    approved = cleanup.get("stage_dirs", {})
+    current = inspect_retirement_stages(uid)
+    for name, proof in current.items():
+        original = approved.get(name)
+        if not original or (proof["device"], proof["inode"]) != (original["device"], original["inode"]):
+            raise UninstallError("unreviewed controller stage directory")
+        byname = {x["name"]: x["info"] for x in original["files"]}
+        if any(byname.get(x["name"]) != x["info"] for x in proof["files"]):
+            raise UninstallError("unreviewed controller stage content")
+    for name, proof in current.items():
+        _, _, file_cap, _ = STAGE_DIRS[name]
+        with open_retirement_stage(name, uid) as (fd, st):
+            if (st.st_dev, st.st_ino) != (proof["device"], proof["inode"]):
+                raise UninstallError("controller stage inode changed")
+            for item in proof["files"]:
+                if stage_file_proof(fd, item["name"], uid, file_cap) != item["info"]:
+                    raise UninstallError("controller stage changed before cleanup")
+                os.unlink(item["name"], dir_fd=fd)
+            os.fsync(fd)
+        (STATE / name).rmdir()
+        scoped_sync_dir(STATE)
+
+
 def inspect(scope, project, box_uuids, native_sha, guided=False, scoped=False, offline_observer=None, offline=False, scoped_empty_lxc=False):
     if not scoped:
         refuse_scoped_retirement()
@@ -946,7 +1090,10 @@ def inspect(scope, project, box_uuids, native_sha, guided=False, scoped=False, o
     files = []
     exec_archive = inspect_exec_archive(owner.pw_uid) if guided else None
     installer_backup = inspect_installer_backup(project) if guided and scope == "full" else None
+    stage_dirs = inspect_retirement_stages(owner.pw_uid) if scoped and guided else {}
     for entry in sorted(STATE.iterdir(), key=lambda x: x.name):
+        if entry.name in stage_dirs:
+            continue
         if guided and entry.name == EXEC_ARCHIVE_NAME:
             if exec_archive is None:
                 raise UninstallError("exec archive changed during planning")
@@ -1017,6 +1164,8 @@ def inspect(scope, project, box_uuids, native_sha, guided=False, scoped=False, o
         "incus_instances": incus, "allowlist": expected if scope == "full" else [],
         "native_approval": native_sha or "", "blockers": sorted(set(blockers)),
     }
+    if stage_dirs:
+        inputs["stage_dirs"] = stage_dirs
     review = sha(canonical(inputs))
     actions = ["stop exact boxweave.service", "disable exact boxweave.service",
                "unlink validated /etc/systemd/system/boxweave.service",
@@ -1200,6 +1349,8 @@ def archive_controller(plan, reviewed_plan=None):
             os.fsync(out.fileno())
         if file_fingerprint(src) != proof or file_fingerprint(dst)["sha256"] != proof["sha256"]:
             raise UninstallError("retirement copy changed during backup")
+    if plan.get("mode") == SCOPED_MODE:
+        archive_retirement_stages(plan, dest)
     with (dest / "review.json").open("xb") as out:
         os.fchmod(out.fileno(), 0o600)
         out.write(canonical(reviewed_plan or plan) + b"\n")
@@ -1778,7 +1929,8 @@ def scoped_plan(project, offline=False, exceptional=False):
     if exceptional:
         plan["actions"].insert(2, "retire exact stopped owned native Boxes and detached ACLs after archiving unchanged UNKNOWN originals; never settle or replay")
     plan["retained"] = ["Incus, original Project/Profile/bridge, all other native resources and workloads",
-                        "private controller and Root audit archive, dedicated OS identity, external tunnel"]
+                        "private controller and Root audit archive, dedicated OS identity, external tunnel",
+                        "independent Host artifact delivery directory and delivered files"]
     if len(canonical(plan)) > 768 * 1024:
         raise UninstallError("scoped retirement plan exceeds audit bound")
     return plan
@@ -1853,7 +2005,7 @@ def scoped_state_files(plan):
     validate_state_dir(STATE, plan["service_user_uid"])
     files = []
     for path in sorted(STATE.iterdir(), key=lambda x: x.name):
-        if path.name == EXEC_ARCHIVE_NAME:
+        if path.name == EXEC_ARCHIVE_NAME or path.name in plan.get("stage_dirs", {}):
             continue
         if path.name not in STATE_FILES:
             raise UninstallError("unexpected scoped controller state entry")
@@ -1883,6 +2035,8 @@ def scoped_verify_original(plan, stopped=False):
     require_quiescent_scoped_native(plan["project"])
     if inspect_exec_archive(plan["service_user_uid"]) != plan["exec_archive"]:
         raise UninstallError("original scoped Exec archive changed")
+    if inspect_retirement_stages(plan["service_user_uid"]) != plan.get("stage_dirs", {}):
+        raise UninstallError("original controller stages changed")
     original = {x["name"]: x["info"] for x in plan["state_files"]}
     current = {x["name"]: x["info"] for x in scoped_state_files(plan)}
     if plan.get("offline_archive") and current != original:
@@ -1912,6 +2066,8 @@ def scoped_archive(record):
     with hold_stopped_serve_lock(plan):
         scoped_verify_original(plan, stopped=True)
         cleanup = {"state_files": scoped_state_files(plan), "exec_archive": plan["exec_archive"]}
+        if plan.get("stage_dirs"):
+            cleanup["stage_dirs"] = plan["stage_dirs"]
         actual = {**plan, **cleanup}
         archive = Path(archive_controller(actual, reviewed_plan=plan))
         for raw, proof in plan["scoped_units"].items():
@@ -2017,6 +2173,12 @@ def scoped_archive_proof(record):
     cleanup = read_json(archive / "cleanup.json")
     if read_json(archive / "review.json") != plan or sha(canonical(cleanup)) != record.get("cleanup_sha256"):
         raise UninstallError("original scoped archive review or cleanup receipt changed")
+    if cleanup.get("stage_dirs", {}) != plan.get("stage_dirs", {}):
+        raise UninstallError("archived controller stage review changed")
+    for name, proof in stage_archive_entries(cleanup.get("stage_dirs", {})):
+        saved = scoped_private_file(archive / name, 2 << 30)
+        if saved["sha256"] != proof["sha256"] or saved["size"] != proof["size"]:
+            raise UninstallError("archived controller stage copy changed")
     if scoped_tree(archive / "scoped-journal") != plan["scoped_journal"]:
         raise UninstallError("private scoped Root archive changed")
     for name, proof in [("boxweave.bin", plan["binary"]), ("boxweave.service", plan["unit"])] + [
@@ -2152,7 +2314,7 @@ def scoped_cleanup(record):
     if os.path.lexists(STATE):
         validate_state_dir(STATE, plan["service_user_uid"])
         expected = {x["name"]: x["info"] for x in cleanup["state_files"]}
-        if set(x.name for x in STATE.iterdir()) - set(expected) - {EXEC_ARCHIVE_NAME}:
+        if set(x.name for x in STATE.iterdir()) - set(expected) - {EXEC_ARCHIVE_NAME} - set(cleanup.get("stage_dirs", {})):
             raise UninstallError("unexpected scoped controller state after archive")
         if os.path.lexists(STATE / EXEC_ARCHIVE_NAME):
             current = inspect_exec_archive(plan["service_user_uid"])
@@ -2166,6 +2328,7 @@ def scoped_cleanup(record):
             for item in current["files"]:
                 exact_unlink(STATE / EXEC_ARCHIVE_NAME / item["name"], item["info"])
             (STATE / EXEC_ARCHIVE_NAME).rmdir()
+        cleanup_retirement_stages(plan, cleanup)
         for name, proof in expected.items():
             if name != SERVE_LOCK_NAME and os.path.lexists(STATE / name):
                 exact_unlink(STATE / name, proof)
@@ -2280,6 +2443,8 @@ def scoped_continue(record):
             if scoped_tree(SCOPED_JOURNAL) != plan["scoped_journal"] or inspect_sqlite(STATE / "ledger.sqlite", guided=True, scoped=True,
                                     cold=True) != plan["sqlite"]:
                 raise UninstallError("original scoped journal or ledger changed after archive")
+            if inspect_retirement_stages(plan["service_user_uid"]) != plan.get("stage_dirs", {}):
+                raise UninstallError("original controller stages changed after archive")
             if file_fingerprint(BINARY) != plan["binary"] or file_fingerprint(UNIT) != plan["unit"]:
                 raise UninstallError("original scoped installed identity changed after archive")
             for raw, proof in plan["scoped_units"].items():
@@ -2333,6 +2498,12 @@ def review_summary(review):
             summary[key + "_count"] = len(review[key])
     if "reviewed_bytes" in review:
         summary["reviewed_bytes"] = review["reviewed_bytes"]
+    if review.get("stage_dirs"):
+        summary["stage_dirs"] = {
+            name: {"files": len(proof["files"]),
+                   "bytes": sum(x["info"]["size"] for x in proof["files"])}
+            for name, proof in review["stage_dirs"].items()
+        }
     summary["details"] = "Use the same read-only plan command with --details for the full review."
     return summary
 
@@ -2642,6 +2813,7 @@ def purge_inventory(project):
                            "scoped-journal", "scoped-original"}
             exact_names.update("state-" + x["name"] for x in cleanup["state_files"])
             exact_names.update("exec-" + x["name"] for x in (cleanup.get("exec_archive") or {}).get("files", []))
+            exact_names.update(name for name, _ in stage_archive_entries(cleanup.get("stage_dirs", {})))
             exact_names.update("scoped-" + Path(x).name for x in plan["scoped_units"])
             if plan.get("drain_receipt"):
                 exact_names.add("drain-receipt.json")
@@ -2676,6 +2848,7 @@ def purge_inventory(project):
         permitted.update("installer-backup-" + x["name"] for x in (plan.get("installer_backup") or {}).get("files", []))
         if record.get("mode") == SCOPED_MODE:
             permitted.update(("cleanup.json", "scoped-journal", "scoped-original"))
+            permitted.update(name for name, _ in stage_archive_entries(plan.get("stage_dirs", {})))
             if plan.get("drain_receipt"):
                 permitted.add("drain-receipt.json")
             permitted.update("scoped-" + Path(x).name for x in plan["scoped_units"])
@@ -3063,12 +3236,12 @@ def maintenance_state_inventory(uid):
                     return {"state": "UNVERIFIED", "reason": "STATE_INVENTORY_BOUND"}
                 st = entry.stat(follow_symlinks=False)
                 name = entry.name
-                if name not in STATE_FILES and name != EXEC_ARCHIVE_NAME:
+                if name not in STATE_FILES and name != EXEC_ARCHIVE_NAME and name not in STAGE_DIRS:
                     unknown += 1
                     continue
                 good = (st.st_uid == uid and
                         (stat.S_ISDIR(st.st_mode) and stat.S_IMODE(st.st_mode) == 0o700
-                         if name == EXEC_ARCHIVE_NAME else
+                         if name == EXEC_ARCHIVE_NAME or name in STAGE_DIRS else
                          stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and
                          stat.S_IMODE(st.st_mode) == 0o600))
                 # For active DB components the exact logical content digest
@@ -3315,6 +3488,8 @@ def maintenance_preview(project, retention, host, report, local, planner_sha256=
     state = local.get("state", {})
     if any(x["name"] == EXEC_ARCHIVE_NAME for x in state.get("files", [])):
         issue("EXEC_ARCHIVE_POST_FENCE_PROOF_REQUIRED", "REVIEW", "exec_archive", "Review exact output archive files before archival or erasure")
+    if any(x["name"] in STAGE_DIRS for x in state.get("files", [])):
+        issue("STAGE_POST_FENCE_PROOF_REQUIRED", "REVIEW", "stage_dirs", "Review exact private stage inventory before archival or erasure")
     if state.get("unknown_entries") or any(not x["safe"] for x in state.get("files", [])):
         issue("STATE_INVENTORY_UNSAFE", "HARD", "state", "Preserve unknown or unsafe entries")
     if local.get("audit", {}).get("state") == "STARTED" or any(

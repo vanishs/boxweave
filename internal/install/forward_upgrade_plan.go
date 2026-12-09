@@ -30,6 +30,7 @@ type ForwardUpgradeReview struct {
 	Project            string                           `json:"project"`
 	Source             ForwardUpgradeIdentity           `json:"source"`
 	Target             ForwardUpgradeIdentity           `json:"target"`
+	DeliveryUnitSHA256 string                           `json:"delivery_unit_sha256,omitempty"`
 	UnitSHA256         string                           `json:"unit_sha256"`
 	UnitOverlaySHA256  string                           `json:"unit_overlay_sha256,omitempty"`
 	ManifestSHA        string                           `json:"manifest_sha256"`
@@ -132,6 +133,12 @@ func writeForwardCandidate(path string, raw []byte) error {
 }
 
 func forwardReviewDigest(r ForwardUpgradeReview) string {
+	if r.DeliveryUnitSHA256 != "" {
+		target := r.DeliveryUnitSHA256
+		r.DeliveryUnitSHA256 = ""
+		return nativePrepareStateDigest("boxweave-forward-review-delivery-unit-v1", forwardReviewDigest(r), target)
+	}
+
 	// Bind exact installed identity and target, not a changing count or a
 	// transient observation. The execution phase must re-observe quiescence.
 	if r.RetainedUpdateID != "" || r.RetainedUpdateSHA != "" {
@@ -227,6 +234,9 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 	var unitBlockers []string
 	r.UnitOverlaySHA256, unitBlockers = forwardEffectiveUnits(ctx, p)
 	r.Blockers = append(r.Blockers, unitBlockers...)
+	if e := reviewDeliveryUnit(p, &r); e != nil {
+		r.Blockers = append(r.Blockers, e.Error())
+	}
 	snapshot, err := state.OpenDiagnosticSnapshot(ctx, filepath.Join(p.StateDir, "ledger.sqlite"))
 	if err != nil {
 		r.Blockers = append(r.Blockers, "UPGRADE_LEDGER_CAPTURE_UNVERIFIED")

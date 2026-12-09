@@ -82,7 +82,7 @@ func stageRecoveryManifestValid(m Manifest, p Plan) bool {
 		m.StateDir == p.StateDir && m.BinaryPath == p.BinaryPath && m.Socket == p.Socket &&
 		m.ScopedPeerMode == nativePeerFreshMode && m.ForwardBaseline == ForwardBaseline &&
 		m.RestartRequired && !m.ServiceActive && validRetirementReviewSHA(m.BinarySHA256) &&
-		m.UnitSHA256 == diagnosticHash([]byte(unit(p))) && exactBuildCommit.MatchString(m.BuildCommit) &&
+		(m.UnitSHA256 == deliveryUnitSHA(p) || m.UnitSHA256 == legacyDeliveryUnitSHA(p)) && exactBuildCommit.MatchString(m.BuildCommit) &&
 		m.RetirementUnitSHA256 == "" && m.RetirementBridge == "" && m.RetirementACL == "" && m.RetirementNativeReviewSHA == ""
 }
 
@@ -320,7 +320,7 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 		missingPaths = append(missingPaths, p.UnitPath)
 	} else {
 		raw, w, e := stageFile(p.UnitPath, 0, 0644, 65536)
-		if e != nil || w.GID != 0 || string(raw) != unit(p) {
+		if e != nil || w.GID != 0 || diagnosticHash(raw) != m.UnitSHA256 {
 			return refuse("STAGE_CONTROLLER_UNIT_CONFLICT")
 		}
 		files = append(files, w)

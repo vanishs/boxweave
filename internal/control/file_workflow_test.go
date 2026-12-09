@@ -104,6 +104,19 @@ func TestP3WorkflowSchemaClosedModes(t *testing.T) {
 		{"artifact_apply", map[string]any{"action": "from_file", "source_box_id": u, "source_path": "/tmp/x", "idempotency_key": k}, true},
 		{"artifact_apply", map[string]any{"action": "from_file", "source_box_id": u, "source_path": "/tmp/x", "idempotency_key": k, "size": 0}, false},
 	}
+	for _, size := range []int{0, 524544, 128 << 20, (128 << 20) + 1} {
+		cases = append(cases, example{"artifact_apply", map[string]any{"action": "export_local", "artifact_id": strings.Repeat("0", 32), "size": size, "sha256": strings.Repeat("a", 64), "delivery_subdir": "nested", "delivery_filename": "sample.bin", "idempotency_key": k}, size <= 128<<20})
+	}
+	for _, bad := range []string{"size", "sha256", "content_base64", "output_dir"} {
+		args := map[string]any{"action": "export_local", "artifact_id": strings.Repeat("0", 32), "size": 0, "sha256": strings.Repeat("a", 64), "idempotency_key": k}
+		if bad == "size" || bad == "sha256" {
+			delete(args, bad)
+		} else {
+			args[bad] = "x"
+		}
+		cases = append(cases, example{"artifact_apply", args, false})
+	}
+	cases = append(cases, example{"artifact_apply", map[string]any{"action": "from_file", "source_box_id": u, "source_path": "/tmp/x", "delivery_filename": "x", "idempotency_key": k}, false})
 	// Each list/search branch accepts only a top-level boolean preference.
 	// Valid calls reach the normal ownership refusal; invalid types must
 	// be rejected before any native lookup.
@@ -142,7 +155,11 @@ func TestP3WorkflowSchemaClosedModes(t *testing.T) {
 		if e = json.Unmarshal(b, &f); e != nil {
 			t.Fatal(e)
 		}
-		if tc.valid && f.Code != "BOX_NOT_FOUND_OR_NOT_OWNED" {
+		expectedCode := "BOX_NOT_FOUND_OR_NOT_OWNED"
+		if tc.name == "artifact_apply" && tc.args["action"] == "export_local" {
+			expectedCode = "RESOURCE_NOT_FOUND_OR_NOT_OWNED"
+		}
+		if tc.valid && f.Code != expectedCode {
 			t.Fatalf("valid shape not reaching owned preflight %v: %s", tc.args, b)
 		}
 		if !tc.valid && f.Code != "INVALID_INPUT" {

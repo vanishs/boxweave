@@ -8,6 +8,7 @@ ci_apt_config() {
 Acquire::http::Timeout "30";
 Acquire::https::Timeout "30";
 Acquire::Retries "2";
+Acquire::Languages "none";
 DPkg::Lock::Timeout "60";
 APT
 }
@@ -23,7 +24,7 @@ ci_apt_stage() {
     if sudo timeout --kill-after=15s "${budget}s" env DEBIAN_FRONTEND=noninteractive apt-get \
       -o APT::Update::Error-Mode=any -o Acquire::Retries=2 \
       -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 \
-      -o DPkg::Lock::Timeout=60 "$@"; then
+      -o Acquire::Languages=none -o DPkg::Lock::Timeout=60 "$@"; then
       echo "${prefix}_APT_STAGE_END=$stage elapsed_s=$(($(date +%s)-started))"
     else
       rc=$?

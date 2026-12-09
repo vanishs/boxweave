@@ -15,7 +15,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Stage a portable image or instance_backup (action=begin/chunk/commit/abort/delete), or export an owned guest regular file (from_file, source_box_id and source_path). Begin declares kind, size, sha256 and optional chunk_bytes/max_range_attempts; poll operation_get for artifact_id (OPEN, not sealed). Chunk requires the next offset, size, sha256 and content_base64. Commit verifies the full digest. Abort removes open staging; delete removes sealed bytes. Use artifact_read for limits and status. Seal is not archive-format validation or import. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Stage a portable image or instance_backup (action=begin/chunk/commit/abort/delete), or export an owned guest regular file (from_file, source_box_id and source_path). Begin declares kind, size, sha256 and optional chunk_bytes/max_range_attempts; poll operation_get for artifact_id (OPEN, not sealed). Chunk requires the next offset, size, sha256 and content_base64. Commit verifies the full digest. Abort removes open staging; delete removes sealed bytes. Export an exact sealed file to the fixed private Host delivery directory using action=export_local, artifact_id, size, sha256, optional delivery_subdir (existing private relative directory) and delivery_filename (default ID.bin). No overwrite. Poll operation_get for the verified delivery receipt. Use artifact_read for limits and status. Seal is not archive-format validation or import. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
       "inputSchema": {
         "additionalProperties": false,
         "oneOf": [
@@ -52,11 +52,11 @@
                 "type": "integer"
               },
               "sha256": {
-                "description": "Lowercase 64-hex SHA-256; begin and chunk require it.",
+                "description": "Lowercase 64-hex SHA-256; begin, chunk and export_local require it.",
                 "type": "string"
               },
               "size": {
-                "description": "Begin: 1..2 GiB (bytes); chunk: 1..1048576 bytes; other actions omit.",
+                "description": "Begin: 1..2 GiB (bytes); chunk: 1..1048576 bytes; export_local: reviewed size 0..128 MiB; other actions omit.",
                 "maximum": 2147483648,
                 "minimum": 0,
                 "type": "integer"
@@ -87,7 +87,7 @@
                 "type": "string"
               },
               "artifact_id": {
-                "description": "Required for chunk/commit/abort/delete; omit for begin.",
+                "description": "Required for chunk/commit/abort/delete/export_local; omit for begin and from_file.",
                 "type": "string"
               },
               "content_base64": {
@@ -106,11 +106,11 @@
                 "type": "integer"
               },
               "sha256": {
-                "description": "Lowercase 64-hex SHA-256; begin and chunk require it.",
+                "description": "Lowercase 64-hex SHA-256; begin, chunk and export_local require it.",
                 "type": "string"
               },
               "size": {
-                "description": "Begin: 1..2 GiB (bytes); chunk: 1..1048576 bytes; other actions omit.",
+                "description": "Begin: 1..2 GiB (bytes); chunk: 1..1048576 bytes; export_local: reviewed size 0..128 MiB; other actions omit.",
                 "maximum": 2147483648,
                 "minimum": 0,
                 "type": "integer"
@@ -143,7 +143,7 @@
                 "type": "string"
               },
               "artifact_id": {
-                "description": "Required for chunk/commit/abort/delete; omit for begin.",
+                "description": "Required for chunk/commit/abort/delete/export_local; omit for begin and from_file.",
                 "type": "string"
               },
               "idempotency_key": {
@@ -176,7 +176,7 @@
                 "type": "string"
               },
               "artifact_id": {
-                "description": "Required for chunk/commit/abort/delete; omit for begin.",
+                "description": "Required for chunk/commit/abort/delete/export_local; omit for begin and from_file.",
                 "type": "string"
               },
               "idempotency_key": {
@@ -209,7 +209,7 @@
                 "type": "string"
               },
               "artifact_id": {
-                "description": "Required for chunk/commit/abort/delete; omit for begin.",
+                "description": "Required for chunk/commit/abort/delete/export_local; omit for begin and from_file.",
                 "type": "string"
               },
               "idempotency_key": {
@@ -264,6 +264,57 @@
               "action"
             ],
             "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "enum": [
+                  "export_local"
+                ],
+                "type": "string"
+              },
+              "agent_ref": {
+                "type": "string"
+              },
+              "artifact_id": {
+                "description": "Required for chunk/commit/abort/delete/export_local; omit for begin and from_file.",
+                "type": "string"
+              },
+              "delivery_filename": {
+                "type": "string"
+              },
+              "delivery_subdir": {
+                "type": "string"
+              },
+              "idempotency_key": {
+                "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+                "maxLength": 128,
+                "minLength": 16,
+                "type": "string"
+              },
+              "sha256": {
+                "description": "Lowercase 64-hex SHA-256; begin, chunk and export_local require it.",
+                "type": "string"
+              },
+              "size": {
+                "description": "Begin: 1..2 GiB (bytes); chunk: 1..1048576 bytes; export_local: reviewed size 0..128 MiB; other actions omit.",
+                "maximum": 134217728,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "work_ref": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "artifact_id",
+              "size",
+              "sha256",
+              "idempotency_key",
+              "action"
+            ],
+            "type": "object"
           }
         ],
         "properties": {
@@ -274,7 +325,8 @@
               "commit",
               "abort",
               "delete",
-              "from_file"
+              "from_file",
+              "export_local"
             ],
             "type": "string"
           },
@@ -282,7 +334,7 @@
             "type": "string"
           },
           "artifact_id": {
-            "description": "Required for chunk/commit/abort/delete; omit for begin.",
+            "description": "Required for chunk/commit/abort/delete/export_local; omit for begin and from_file.",
             "type": "string"
           },
           "chunk_bytes": {
@@ -292,6 +344,12 @@
           },
           "content_base64": {
             "description": "Chunk only: canonical base64 of declared bytes.",
+            "type": "string"
+          },
+          "delivery_filename": {
+            "type": "string"
+          },
+          "delivery_subdir": {
             "type": "string"
           },
           "idempotency_key": {
@@ -316,11 +374,11 @@
             "type": "integer"
           },
           "sha256": {
-            "description": "Lowercase 64-hex SHA-256; begin and chunk require it.",
+            "description": "Lowercase 64-hex SHA-256; begin, chunk and export_local require it.",
             "type": "string"
           },
           "size": {
-            "description": "Begin: 1..2 GiB (bytes); chunk: 1..1048576 bytes; other actions omit.",
+            "description": "Begin: 1..2 GiB (bytes); chunk: 1..1048576 bytes; export_local: reviewed size 0..128 MiB; other actions omit.",
             "maximum": 2147483648,
             "minimum": 0,
             "type": "integer"
@@ -346,6 +404,45 @@
           },
           "agent_ref": {
             "type": "string"
+          },
+          "artifact_delivery": {
+            "additionalProperties": false,
+            "properties": {
+              "artifact_id": {
+                "type": "string"
+              },
+              "method": {
+                "type": "string"
+              },
+              "observed_at": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "size": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "method",
+              "artifact_id",
+              "size",
+              "sha256",
+              "path",
+              "observed_at"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
           },
           "artifact_id": {
             "type": "string"
@@ -920,6 +1017,45 @@
                       },
                       "agent_ref": {
                         "type": "string"
+                      },
+                      "artifact_delivery": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "artifact_id": {
+                            "type": "string"
+                          },
+                          "method": {
+                            "type": "string"
+                          },
+                          "observed_at": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "sha256": {
+                            "type": "string"
+                          },
+                          "size": {
+                            "type": "integer"
+                          },
+                          "status": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "status",
+                          "method",
+                          "artifact_id",
+                          "size",
+                          "sha256",
+                          "path",
+                          "observed_at"
+                        ],
+                        "type": [
+                          "null",
+                          "object"
+                        ]
                       },
                       "artifact_id": {
                         "type": "string"
@@ -1517,6 +1653,45 @@
                     "agent_ref": {
                       "type": "string"
                     },
+                    "artifact_delivery": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "artifact_id": {
+                          "type": "string"
+                        },
+                        "method": {
+                          "type": "string"
+                        },
+                        "observed_at": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        },
+                        "sha256": {
+                          "type": "string"
+                        },
+                        "size": {
+                          "type": "integer"
+                        },
+                        "status": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "method",
+                        "artifact_id",
+                        "size",
+                        "sha256",
+                        "path",
+                        "observed_at"
+                      ],
+                      "type": [
+                        "null",
+                        "object"
+                      ]
+                    },
                     "artifact_id": {
                       "type": "string"
                     },
@@ -1748,6 +1923,45 @@
           },
           "agent_ref": {
             "type": "string"
+          },
+          "artifact_delivery": {
+            "additionalProperties": false,
+            "properties": {
+              "artifact_id": {
+                "type": "string"
+              },
+              "method": {
+                "type": "string"
+              },
+              "observed_at": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "size": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "method",
+              "artifact_id",
+              "size",
+              "sha256",
+              "path",
+              "observed_at"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
           },
           "artifact_id": {
             "type": "string"
@@ -2132,6 +2346,45 @@
           "agent_ref": {
             "type": "string"
           },
+          "artifact_delivery": {
+            "additionalProperties": false,
+            "properties": {
+              "artifact_id": {
+                "type": "string"
+              },
+              "method": {
+                "type": "string"
+              },
+              "observed_at": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "size": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "method",
+              "artifact_id",
+              "size",
+              "sha256",
+              "path",
+              "observed_at"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "artifact_id": {
             "type": "string"
           },
@@ -2511,6 +2764,45 @@
           "agent_ref": {
             "type": "string"
           },
+          "artifact_delivery": {
+            "additionalProperties": false,
+            "properties": {
+              "artifact_id": {
+                "type": "string"
+              },
+              "method": {
+                "type": "string"
+              },
+              "observed_at": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "size": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "method",
+              "artifact_id",
+              "size",
+              "sha256",
+              "path",
+              "observed_at"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "artifact_id": {
             "type": "string"
           },
@@ -2685,6 +2977,45 @@
           },
           "agent_ref": {
             "type": "string"
+          },
+          "artifact_delivery": {
+            "additionalProperties": false,
+            "properties": {
+              "artifact_id": {
+                "type": "string"
+              },
+              "method": {
+                "type": "string"
+              },
+              "observed_at": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "size": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "method",
+              "artifact_id",
+              "size",
+              "sha256",
+              "path",
+              "observed_at"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
           },
           "artifact_id": {
             "type": "string"
@@ -2911,6 +3242,45 @@
           },
           "agent_ref": {
             "type": "string"
+          },
+          "artifact_delivery": {
+            "additionalProperties": false,
+            "properties": {
+              "artifact_id": {
+                "type": "string"
+              },
+              "method": {
+                "type": "string"
+              },
+              "observed_at": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "size": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "method",
+              "artifact_id",
+              "size",
+              "sha256",
+              "path",
+              "observed_at"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
           },
           "artifact_id": {
             "type": "string"
@@ -3411,6 +3781,45 @@
           },
           "agent_ref": {
             "type": "string"
+          },
+          "artifact_delivery": {
+            "additionalProperties": false,
+            "properties": {
+              "artifact_id": {
+                "type": "string"
+              },
+              "method": {
+                "type": "string"
+              },
+              "observed_at": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "size": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "method",
+              "artifact_id",
+              "size",
+              "sha256",
+              "path",
+              "observed_at"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
           },
           "artifact_id": {
             "type": "string"
@@ -5710,6 +6119,45 @@
           "agent_ref": {
             "type": "string"
           },
+          "artifact_delivery": {
+            "additionalProperties": false,
+            "properties": {
+              "artifact_id": {
+                "type": "string"
+              },
+              "method": {
+                "type": "string"
+              },
+              "observed_at": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "size": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "method",
+              "artifact_id",
+              "size",
+              "sha256",
+              "path",
+              "observed_at"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "artifact_id": {
             "type": "string"
           },
@@ -6591,6 +7039,45 @@
           "agent_ref": {
             "type": "string"
           },
+          "artifact_delivery": {
+            "additionalProperties": false,
+            "properties": {
+              "artifact_id": {
+                "type": "string"
+              },
+              "method": {
+                "type": "string"
+              },
+              "observed_at": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "size": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "method",
+              "artifact_id",
+              "size",
+              "sha256",
+              "path",
+              "observed_at"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "artifact_id": {
             "type": "string"
           },
@@ -7275,6 +7762,45 @@
           "agent_ref": {
             "type": "string"
           },
+          "artifact_delivery": {
+            "additionalProperties": false,
+            "properties": {
+              "artifact_id": {
+                "type": "string"
+              },
+              "method": {
+                "type": "string"
+              },
+              "observed_at": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "size": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "method",
+              "artifact_id",
+              "size",
+              "sha256",
+              "path",
+              "observed_at"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "artifact_id": {
             "type": "string"
           },
@@ -7455,6 +7981,45 @@
           },
           "agent_ref": {
             "type": "string"
+          },
+          "artifact_delivery": {
+            "additionalProperties": false,
+            "properties": {
+              "artifact_id": {
+                "type": "string"
+              },
+              "method": {
+                "type": "string"
+              },
+              "observed_at": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "size": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "method",
+              "artifact_id",
+              "size",
+              "sha256",
+              "path",
+              "observed_at"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
           },
           "artifact_id": {
             "type": "string"
@@ -7653,6 +8218,45 @@
           "agent_ref": {
             "type": "string"
           },
+          "artifact_delivery": {
+            "additionalProperties": false,
+            "properties": {
+              "artifact_id": {
+                "type": "string"
+              },
+              "method": {
+                "type": "string"
+              },
+              "observed_at": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "size": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "method",
+              "artifact_id",
+              "size",
+              "sha256",
+              "path",
+              "observed_at"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "artifact_id": {
             "type": "string"
           },
@@ -7839,6 +8443,45 @@
           "agent_ref": {
             "type": "string"
           },
+          "artifact_delivery": {
+            "additionalProperties": false,
+            "properties": {
+              "artifact_id": {
+                "type": "string"
+              },
+              "method": {
+                "type": "string"
+              },
+              "observed_at": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "size": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "method",
+              "artifact_id",
+              "size",
+              "sha256",
+              "path",
+              "observed_at"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "artifact_id": {
             "type": "string"
           },
@@ -8020,6 +8663,45 @@
           },
           "agent_ref": {
             "type": "string"
+          },
+          "artifact_delivery": {
+            "additionalProperties": false,
+            "properties": {
+              "artifact_id": {
+                "type": "string"
+              },
+              "method": {
+                "type": "string"
+              },
+              "observed_at": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "size": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "method",
+              "artifact_id",
+              "size",
+              "sha256",
+              "path",
+              "observed_at"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
           },
           "artifact_id": {
             "type": "string"
@@ -8427,6 +9109,45 @@
           "agent_ref": {
             "type": "string"
           },
+          "artifact_delivery": {
+            "additionalProperties": false,
+            "properties": {
+              "artifact_id": {
+                "type": "string"
+              },
+              "method": {
+                "type": "string"
+              },
+              "observed_at": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "size": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "method",
+              "artifact_id",
+              "size",
+              "sha256",
+              "path",
+              "observed_at"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "artifact_id": {
             "type": "string"
           },
@@ -8621,6 +9342,45 @@
           },
           "agent_ref": {
             "type": "string"
+          },
+          "artifact_delivery": {
+            "additionalProperties": false,
+            "properties": {
+              "artifact_id": {
+                "type": "string"
+              },
+              "method": {
+                "type": "string"
+              },
+              "observed_at": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "size": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "method",
+              "artifact_id",
+              "size",
+              "sha256",
+              "path",
+              "observed_at"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
           },
           "artifact_id": {
             "type": "string"
@@ -9578,6 +10338,45 @@
           "agent_ref": {
             "type": "string"
           },
+          "artifact_delivery": {
+            "additionalProperties": false,
+            "properties": {
+              "artifact_id": {
+                "type": "string"
+              },
+              "method": {
+                "type": "string"
+              },
+              "observed_at": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "size": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "method",
+              "artifact_id",
+              "size",
+              "sha256",
+              "path",
+              "observed_at"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "artifact_id": {
             "type": "string"
           },
@@ -10009,6 +10808,45 @@
               "agent_ref": {
                 "type": "string"
               },
+              "artifact_delivery": {
+                "additionalProperties": false,
+                "properties": {
+                  "artifact_id": {
+                    "type": "string"
+                  },
+                  "method": {
+                    "type": "string"
+                  },
+                  "observed_at": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "sha256": {
+                    "type": "string"
+                  },
+                  "size": {
+                    "type": "integer"
+                  },
+                  "status": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "status",
+                  "method",
+                  "artifact_id",
+                  "size",
+                  "sha256",
+                  "path",
+                  "observed_at"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
               "artifact_id": {
                 "type": "string"
               },
@@ -10424,6 +11262,45 @@
                         },
                         "agent_ref": {
                           "type": "string"
+                        },
+                        "artifact_delivery": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "artifact_id": {
+                              "type": "string"
+                            },
+                            "method": {
+                              "type": "string"
+                            },
+                            "observed_at": {
+                              "type": "string"
+                            },
+                            "path": {
+                              "type": "string"
+                            },
+                            "sha256": {
+                              "type": "string"
+                            },
+                            "size": {
+                              "type": "integer"
+                            },
+                            "status": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "method",
+                            "artifact_id",
+                            "size",
+                            "sha256",
+                            "path",
+                            "observed_at"
+                          ],
+                          "type": [
+                            "null",
+                            "object"
+                          ]
                         },
                         "artifact_id": {
                           "type": "string"
@@ -10965,6 +11842,45 @@
               },
               "agent_ref": {
                 "type": "string"
+              },
+              "artifact_delivery": {
+                "additionalProperties": false,
+                "properties": {
+                  "artifact_id": {
+                    "type": "string"
+                  },
+                  "method": {
+                    "type": "string"
+                  },
+                  "observed_at": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "sha256": {
+                    "type": "string"
+                  },
+                  "size": {
+                    "type": "integer"
+                  },
+                  "status": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "status",
+                  "method",
+                  "artifact_id",
+                  "size",
+                  "sha256",
+                  "path",
+                  "observed_at"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
               },
               "artifact_id": {
                 "type": "string"
@@ -11564,6 +12480,45 @@
                     },
                     "agent_ref": {
                       "type": "string"
+                    },
+                    "artifact_delivery": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "artifact_id": {
+                          "type": "string"
+                        },
+                        "method": {
+                          "type": "string"
+                        },
+                        "observed_at": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        },
+                        "sha256": {
+                          "type": "string"
+                        },
+                        "size": {
+                          "type": "integer"
+                        },
+                        "status": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "method",
+                        "artifact_id",
+                        "size",
+                        "sha256",
+                        "path",
+                        "observed_at"
+                      ],
+                      "type": [
+                        "null",
+                        "object"
+                      ]
                     },
                     "artifact_id": {
                       "type": "string"
@@ -12268,6 +13223,45 @@
                   "agent_ref": {
                     "type": "string"
                   },
+                  "artifact_delivery": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "artifact_id": {
+                        "type": "string"
+                      },
+                      "method": {
+                        "type": "string"
+                      },
+                      "observed_at": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      },
+                      "size": {
+                        "type": "integer"
+                      },
+                      "status": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "status",
+                      "method",
+                      "artifact_id",
+                      "size",
+                      "sha256",
+                      "path",
+                      "observed_at"
+                    ],
+                    "type": [
+                      "null",
+                      "object"
+                    ]
+                  },
                   "artifact_id": {
                     "type": "string"
                   },
@@ -12425,6 +13419,45 @@
               },
               "agent_ref": {
                 "type": "string"
+              },
+              "artifact_delivery": {
+                "additionalProperties": false,
+                "properties": {
+                  "artifact_id": {
+                    "type": "string"
+                  },
+                  "method": {
+                    "type": "string"
+                  },
+                  "observed_at": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "sha256": {
+                    "type": "string"
+                  },
+                  "size": {
+                    "type": "integer"
+                  },
+                  "status": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "status",
+                  "method",
+                  "artifact_id",
+                  "size",
+                  "sha256",
+                  "path",
+                  "observed_at"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
               },
               "artifact_id": {
                 "type": "string"
@@ -12629,6 +13662,45 @@
           "agent_ref": {
             "type": "string"
           },
+          "artifact_delivery": {
+            "additionalProperties": false,
+            "properties": {
+              "artifact_id": {
+                "type": "string"
+              },
+              "method": {
+                "type": "string"
+              },
+              "observed_at": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "size": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "method",
+              "artifact_id",
+              "size",
+              "sha256",
+              "path",
+              "observed_at"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "artifact_id": {
             "type": "string"
           },
@@ -12803,6 +13875,45 @@
           },
           "agent_ref": {
             "type": "string"
+          },
+          "artifact_delivery": {
+            "additionalProperties": false,
+            "properties": {
+              "artifact_id": {
+                "type": "string"
+              },
+              "method": {
+                "type": "string"
+              },
+              "observed_at": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "size": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "method",
+              "artifact_id",
+              "size",
+              "sha256",
+              "path",
+              "observed_at"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
           },
           "artifact_id": {
             "type": "string"
@@ -13136,6 +14247,45 @@
           },
           "agent_ref": {
             "type": "string"
+          },
+          "artifact_delivery": {
+            "additionalProperties": false,
+            "properties": {
+              "artifact_id": {
+                "type": "string"
+              },
+              "method": {
+                "type": "string"
+              },
+              "observed_at": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "size": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "method",
+              "artifact_id",
+              "size",
+              "sha256",
+              "path",
+              "observed_at"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
           },
           "artifact_id": {
             "type": "string"

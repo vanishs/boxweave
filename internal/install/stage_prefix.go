@@ -40,7 +40,15 @@ func stageRecoverOne(p Plan, r StageRecoveryReview, step string) error {
 		return ensureForwardGate()
 	}
 	if step == "controller_unit" {
-		return stageRecoveryPublish(p.UnitPath, []byte(unit(p)))
+		m, err := ReadManifest(p)
+		if err != nil {
+			return err
+		}
+		body, err := stageUnitForManifest(p, m)
+		if err != nil {
+			return err
+		}
+		return stageRecoveryPublish(p.UnitPath, []byte(body))
 	}
 	origin, _, err := nativePeerFreshVerifiedPlan()
 	if err != nil {

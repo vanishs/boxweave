@@ -147,10 +147,16 @@ func forwardEffectiveUnit(ctx context.Context, name, path string) (string, error
 // A prospective review is read-only and adds only the required protection.
 // The actual effective configuration must still be checked after writing.
 func forwardEffectiveUnitReview(ctx context.Context, name, path string, restoreController bool) (string, error) {
+	return forwardEffectiveUnitFragment(ctx, name, path, restoreController, nil, false)
+}
+
+// During an exact unit transition the old fragment remains the source
+// identity for the reviewed overlays. No overlay change is authorized.
+func forwardEffectiveUnitFragment(ctx context.Context, name, path string, restoreController bool, sourceFragment []byte, allowReload bool) (string, error) {
 	props := []string{"LoadState", "FragmentPath", "DropInPaths", "NeedDaemonReload", "NoNewPrivileges", "PrivateNetwork", "ProtectControlGroups", "ProtectKernelTunables", "ProtectProc", "ProcSubset"}
 	p := diagnosticSystemd(ctx, name, props...)
 	paths, ok := p["DropInPaths"]
-	if !ok || p["LoadState"] != "loaded" || p["FragmentPath"] != path || p["NeedDaemonReload"] != "no" {
+	if !ok || p["LoadState"] != "loaded" || p["FragmentPath"] != path || (p["NeedDaemonReload"] != "no" && !(allowReload && p["NeedDaemonReload"] == "yes")) {
 		return "", errors.New("UNIT_OBSERVATION_UNVERIFIED")
 	}
 	if name == serviceName {
@@ -174,6 +180,9 @@ func forwardEffectiveUnitReview(ctx context.Context, name, path string, restoreC
 	fragment, _, err := diagnosticReadFile(path, 0, false, 65536)
 	if err != nil {
 		return "", errors.New("UNIT_FRAGMENT_UNVERIFIED")
+	}
+	if sourceFragment != nil {
+		fragment = sourceFragment
 	}
 	files := strings.Fields(paths)
 	if len(files) == 0 || len(files) > 32 || strings.Join(files, " ") != paths {
@@ -220,9 +229,18 @@ func forwardEffectiveUnitReview(ctx context.Context, name, path string, restoreC
 }
 
 func forwardEffectiveUnits(ctx context.Context, p Plan) (string, []string) {
+	return forwardEffectiveUnitsSource(ctx, p, nil, false)
+}
+func forwardEffectiveUnitsSource(ctx context.Context, p Plan, sourceFragment []byte, allowReload bool) (string, []string) {
 	var digests, blockers []string
 	for _, u := range []struct{ name, path string }{{serviceName, p.UnitPath}, {scopedGuardUnitName, scopedGuardUnitPath}, {scopedLifecycleUnitName, scopedLifecycleUnitPath}} {
-		digest, err := forwardEffectiveUnit(ctx, u.name, u.path)
+		var digest string
+		var err error
+		if u.name == serviceName && sourceFragment != nil {
+			digest, err = forwardEffectiveUnitFragment(ctx, u.name, u.path, false, sourceFragment, allowReload)
+		} else {
+			digest, err = forwardEffectiveUnit(ctx, u.name, u.path)
+		}
 		if err != nil {
 			blockers = append(blockers, "UPGRADE_EFFECTIVE_UNIT_REQUIRES_REVIEW:"+u.name+":"+err.Error())
 		} else if digest != "" {
