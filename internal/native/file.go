@@ -235,6 +235,7 @@ func (r Reader) guestSFTPWithTimeout(ctx context.Context, name, uuid string, lis
 func finishFileSession(ctx context.Context, cancel context.CancelFunc, conn io.ReadWriteCloser, closeConn func(), listWireLimit int64, verify func() error) (*sftp.Client, func(), *sftpReadBudget, func() error, error) {
 	var client *sftp.Client
 	var budget *sftpReadBudget
+	var err error
 	if listWireLimit > 0 {
 		client, budget, err = newBoundedSFTPClient(conn, listWireLimit)
 	} else {
