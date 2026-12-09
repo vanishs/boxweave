@@ -14,6 +14,7 @@ import (
 )
 
 type volumeListInput struct {
+	File     *volumeFileQuery `json:"file,omitempty" jsonschema:"Required only for mode=files: bounded detached Volume file observation."`
 	BackupID string `json:"backup_id,omitempty" jsonschema:"Exact managed backup ID; only with mode=backups and volume_id."`
 	BoxID    string `json:"box_id,omitempty" jsonschema:"List only volumes attached to this exact owned Box (mode=list)."`
 	Mode     string `json:"mode"`
@@ -28,6 +29,7 @@ type volumeView struct {
 }
 
 type volumeListResult struct {
+	File       workflowMap           `json:"file,omitempty"`
 	TrackingID string                `json:"tracking_id"`
 	Volumes    []volumeView          `json:"volumes"`
 	Snapshots  *[]volumeSnapshotView `json:"snapshots,omitempty"`
@@ -75,7 +77,7 @@ func nativeVolumeAttachment(v *state.VolumeAttachment) *native.VolumeAttachment 
 }
 
 func (s *Service) registerVolumeTools(server *mcp.Server) {
-	addStrictTool(server, &mcp.Tool{Name: "volume_list", Description: "List independently owned custom filesystem volumes (mode=list, optional box_id attachment filter), or inspect one volume_id (detail, attachments, usage). Mode=snapshots or backups lists managed snapshots or backups for one volume_id with cursor/limit; backups accepts backup_id for exact detail. Uses exact native identity and attachment observation, not host paths. Configured size is not proof of enforced quota.", Annotations: readToolAnnotations()}, s.listVolumes)
+	addStrictTool(server, &mcp.Tool{Name: "volume_list", Description: "List independently owned custom filesystem volumes (mode=list, optional box_id attachment filter), or inspect one volume_id (detail, attachments, usage). Mode=snapshots or backups lists managed snapshots or backups for one volume_id with cursor/limit; backups accepts backup_id for exact detail. Mode=files with volume_id and file query browses, reads or searches a detached filesystem Volume without a Box. Uses exact native identity and attachment observation, not host paths. Configured size is not proof of enforced quota.", Annotations: readToolAnnotations()}, s.listVolumes)
 	addStrictTool(server, &mcp.Tool{Name: "volume_apply", Description: "Manage independent filesystem volumes: create(name,size_gib, default 1), copy(volume_id,name,optional description), resize(volume_id,size_gib, grow only), update(volume_id,description), attach(volume_id,box_id,path,optional readonly), detach(volume_id,box_id), delete(volume_id). One attachment at a time; copy/resize/update/delete, export, backup and snapshot actions require a detached volume. Poll operation_get; verified create/copy/import receipts include volume_id. Synchronous Incus responses have no native_operation_id. Box deletion retains independent volume data. Snapshot actions: snapshot_create(volume_id), snapshot_restore/snapshot_delete(volume_id,snapshot_id), snapshot_update(volume_id,snapshot_id,description and/or expires_at). Verified snapshot_create identifies the managed snapshot in resources. Snapshot create accepts expires_at. Backup actions: backup_create(volume_id, optional expires_at), backup_delete(volume_id,backup_id), detached portable volume-only backups. Verified backup_create identifies volume_backup in resources. Export(volume_id, optional backup_id) seals a validated portable volume_backup Artifact; omission streams directly without a named backup. Import(name,artifact_id,size_gib,optional description) creates a fresh independent Volume from a sealed portable archive. Existing native backups must be removed before volume deletion. No host-path mount.", Annotations: mutationAnnotations(true)}, s.applyVolume)
 }
 
@@ -88,6 +90,23 @@ func (s *Service) listVolumes(ctx context.Context, req *mcp.CallToolRequest, in 
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if in.BackupID != "" && in.Mode != "backups" {
+		return nil, out, state.ErrInvalid
+	}
+	if in.Mode == "files" {
+		if in.File == nil || in.BoxID != "" || in.BackupID != "" || in.Cursor != "" || in.Limit != 0 || in.VolumeID == "" {
+			return nil, out, state.ErrInvalid
+		}
+		out.File, err = s.observeVolumeFiles(ctx, principal, in.VolumeID, *in.File)
+		if err != nil {
+			return nil, out, err
+		}
+		out.TrackingID, err = newTrackingID()
+		if err != nil {
+			return nil, out, err
+		}
+		return privateReadReply(ctx, s, principal.TokenID, out)
+	}
+	if in.File != nil {
 		return nil, out, state.ErrInvalid
 	}
 	var rows []state.OwnedVolume

@@ -90,6 +90,8 @@ var (
 type Store struct {
 	db                *sql.DB
 	execArchiveDir    string
+	volumeReadMu      sync.Mutex
+	volumeReaders     map[string]int
 	transferCleanupMu sync.Mutex
 	artifactMu        sync.RWMutex // exclusive startup recovery barrier
 	artifactLocksMu   sync.Mutex
@@ -583,6 +585,10 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 	if err != nil {
 		return Receipt{}, ErrInvalid
 	}
+	// Coordinate fresh durable admissions with request-local detached Volume
+	// read sessions. The gate is held only for admission, never native I/O.
+	s.volumeReadMu.Lock()
+	defer s.volumeReadMu.Unlock()
 	// A non-secret digest avoids storing raw client key.
 	keyHash := digest(a.Key)
 	// Labels are stored immutably but are not part of the native intent hash.
@@ -619,6 +625,11 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return Receipt{}, err
+	}
+	for _, key := range claims {
+		if s.volumeReaders[a.Layer+"\x00"+key] != 0 {
+			return Receipt{}, ErrResourceLocked
+		}
 	}
 	// A reviewed Project capability mutation has a genuine shared-policy
 	// conflict until its exact result has been established. Replay above
