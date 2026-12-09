@@ -42,6 +42,8 @@ type NativePrereqReport struct {
 	PacketWitnessRequired  bool                `json:"packet_witness_required"`
 	QuotaMountPrecondition bool                `json:"selected_storage_quota_mount_precondition"`
 	Warnings               []string            `json:"warnings,omitempty"`
+
+	ProjectTuning map[string]native.ProjectTuningValue `json:"project_tuning,omitempty"`
 }
 
 func prereqRecord(r *NativePrereqReport, id string, ok bool, detail string) {
@@ -234,8 +236,12 @@ func NativePrerequisites(ctx context.Context, project string) (NativePrereqRepor
 		return finish(), nil
 	}
 	server, serverTag, err := c.GetServer()
+	var serverConfig map[string]string
 	if err == nil {
 		observe("server", server, serverTag)
+		if server != nil {
+			serverConfig = server.Config
+		}
 	}
 	extensions := err == nil && server != nil
 	if extensions {
@@ -256,6 +262,7 @@ func NativePrerequisites(ctx context.Context, project string) (NativePrereqRepor
 	if err == nil && p != nil {
 		observe("project", p, projectTag)
 		r.ProjectPermissions = native.ProjectPermissions(p.Config)
+		r.ProjectTuning = native.ObserveProjectTuning(p.Config, serverConfig)
 		if p.Config["restricted.snapshots"] != "allow" {
 			r.Warnings = append(r.Warnings, "PROJECT_SNAPSHOT_DENIED: snapshot unavailable until the host operator approves the owned Project capability.")
 		}

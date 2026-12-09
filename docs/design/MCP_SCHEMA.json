@@ -9879,6 +9879,28 @@
                 },
                 "type": "object"
               },
+              "project_tuning": {
+                "additionalProperties": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "configured": {
+                      "type": "string"
+                    },
+                    "effective": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "configured",
+                    "source"
+                  ],
+                  "type": "object"
+                },
+                "type": "object"
+              },
               "ready": {
                 "type": "boolean"
               },

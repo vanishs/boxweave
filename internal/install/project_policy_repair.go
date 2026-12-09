@@ -40,28 +40,38 @@ func scopedProjectScopeMatches(config api.ConfigMap, bridge string) bool {
 }
 
 func projectPolicySettings(config api.ConfigMap, bridge string) ([]ProjectPolicySetting, bool, bool) {
-	scope, caps := scopedProjectScope(bridge), scopedProjectCapabilities()
-	keys := make([]string, 0, len(scope)+len(caps))
-	for k := range scope {
-		keys = append(keys, k)
+	return projectPolicySettingsFor(config, bridge, currentProjectPreparationPolicy())
+}
+
+// Review exactly the changes that preparation would make. This keeps the
+// reviewed target and the actual ETag-bound write on the same policy.
+// Explicit preferences are not deviations from an absent-only default.
+func projectPolicySettingsFor(config api.ConfigMap, bridge string, policy projectPreparationPolicy) ([]ProjectPolicySetting, bool, bool) {
+	scope := scopedProjectScope(bridge)
+	target := policy.prepare(api.ProjectPut{Config: config})
+	keySet := make(map[string]struct{}, len(scope)+len(policy.capabilities)+len(policy.defaults))
+	for _, group := range []api.ConfigMap{scope, policy.capabilities, policy.defaults} {
+		for key := range group {
+			keySet[key] = struct{}{}
+		}
 	}
-	for k := range caps {
-		keys = append(keys, k)
+	keys := make([]string, 0, len(keySet))
+	for key := range keySet {
+		keys = append(keys, key)
 	}
 	slices.Sort(keys)
 	out := make([]ProjectPolicySetting, 0, len(keys))
 	drift, unsafe := false, false
-	for _, k := range keys {
-		expected, cap := caps[k]
-		if !cap {
-			expected = scope[k]
+	for _, key := range keys {
+		expected, scopeKey := scope[key]
+		if !scopeKey {
+			expected = target.Config[key]
 		}
-		actual, present := config[k]
-		if actual != expected {
-			drift = true
-			unsafe = unsafe || !cap
-		}
-		out = append(out, ProjectPolicySetting{Key: k, Actual: actual, Expected: expected, Present: present, Repairable: cap && actual != expected})
+		actual, present := config[key]
+		changed := actual != expected
+		drift = drift || changed
+		unsafe = unsafe || (scopeKey && changed)
+		out = append(out, ProjectPolicySetting{Key: key, Actual: actual, Expected: expected, Present: present, Repairable: !scopeKey && changed})
 	}
 	return out, drift, unsafe
 }
