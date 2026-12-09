@@ -55,6 +55,21 @@ class DiscoveryTests(unittest.TestCase):
                          ["skill.verification", "tool.ci-run-report", "tool.ci-native-inputs"])
         self.assertIn("tool.native-transfer", [a["id"] for a in query("源码传输")[0]["assets"]])
 
+    def test_artifact_handoff_navigation(self):
+        for text in ("artifact host delivery", "MCP artifact handoff",
+                     "artifact-export-local", "artifact_apply export_local",
+                     "Artifact 主机交付", "产物交付到主机"):
+            with self.subTest(text=text):
+                result, code = query(text)
+                self.assertEqual(code, 0)
+                self.assertEqual(result["assets"][0]["id"], "knowledge.artifact-handoff")
+                self.assertEqual(result["assets"][0]["paths"],
+                                 ["docs/getting-started/ARTIFACT_HANDOFF.md"])
+                self.assertNotIn("skill.bdh-optimize", [a["id"] for a in result["assets"]])
+        self.assertEqual(query("artifact handoff for another repository")[0]["assets"], [])
+        self.assertEqual(query("Box source transfer")[0]["assets"][0]["id"],
+                         "skill.box-development")
+
     def test_compact_keeps_order_and_paths(self):
         full = query("CI failure")[0]
         compact = query("CI failure", compact=True)[0]

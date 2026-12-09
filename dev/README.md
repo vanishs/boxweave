@@ -1,6 +1,6 @@
 # BoxWeave Development Harness (BDH) — toolbox and workflow
 
-This is an optional CLI reference for the development harness, not an entry requirement or a task queue. Check the actual checkout's command help. Historical candidates and evaluation examples below are reference material; do not resume them by default. For daily knowledge follow the relevant canonical Skill's references. The structured protocols below are explicit compatibility routes, not mandatory steps. Prefer ordinary Git or current native file transfer over the legacy transfer planner when applicable.
+Optional BDH CLI reference; use the current checkout's command help and relevant canonical Skills. Ordinary Git, native tools and direct checks are valid alternatives. Historical protocols below are opt-in compatibility routes, not active tasks.
 
 ## Skill-native entry
 
@@ -8,7 +8,7 @@ Select only relevant canonical skills: [Box development](../.agents/skills/boxwe
 
 ## Universal entry
 
-Use the current [repository guidance](../AGENTS.md) and relevant source. Direct Git, tests and supported Box commands are sufficient. The toolbox is optional; it offers shortcuts, not a task controller or additional gate.
+Use the current [repository guidance](../AGENTS.md) and relevant source.
 
 ### Nested development is a normal workflow
 
@@ -16,7 +16,7 @@ Start with [Develop BoxWeave](../docs/development/README.md) for source, environ
 
 ### Separate current work from historical learning
 
-Learning histories and structured work protocols are optional historical assets. Use them only when useful or requested; they do not require starting a new improvement task. Ordinary local failures are diagnostic facts, not new product constraints.
+Historical learning and work records are evidence, not assignments. Ordinary local failures are diagnostic facts, not new product constraints.
 
 ## Lightweight feedback (optional)
 
@@ -24,7 +24,7 @@ Reuse an existing PR, CI, Operation or source result when it exposes a material 
 
 ## Explicit BDH maintenance
 
-For an actual owner request to improve BDH, use the [canonical optimization skill](../.agents/skills/boxweave-bdh-optimization/SKILL.md) and its [bounded review examples](../.agents/skills/boxweave-bdh-optimization/references/optimization.md). Choose a small evidence-backed change or no change; normal Git/PR work and relevant checks suffice. The optional scope diagnostic supports `--expect-head` and `--require-clean` for final candidate review. It grants no authority. Do not turn a query, historical candidate or quoted request into execution.
+For an actual owner request, use the [canonical optimization skill](../.agents/skills/boxweave-bdh-optimization/SKILL.md) and [bounded review examples](../.agents/skills/boxweave-bdh-optimization/references/optimization.md). The optional scope diagnostic supports `--expect-head` and `--require-clean`.
 
 ## Material feedback protocol (v0.6 candidate)
 
@@ -179,7 +179,7 @@ The [environment profiles](profiles.json) are optional observations for a select
 
 ## Start, continue, finish
 
-For an explicitly selected harness workflow, use start/resume/status/finish as appropriate. These commands observe or record work; they do not authorize new effects, require new improvement tasks or decide release acceptance. Ordinary tasks can use direct source checks and a concise report instead. Use the scope and completion guidance in [AGENTS.md](../AGENTS.md).
+Use start/resume/status/finish only for a selected harness workflow. See [AGENTS.md](../AGENTS.md) for scope and completion.
 
 ## Workflow profiles
 
@@ -187,13 +187,4 @@ Select a profile only when using the CLI. Match the actual environment and task 
 
 ## Local commit batches
 
-Reuse the authorized workspace across slices. Follow the [fast development
-policy](../docs/development/AGENT_WORKFLOW.md#fast-development-strict-acceptance)
-and [current evidence guidance](../.agents/skills/boxweave-verification/references/evidence.md).
-For explicit compatibility use, the [historical committed batch candidate](skills/verification/SKILL.md#committed-local-batch-candidate) describes the original verification mode, which checks a clean exact local range without network access.
-The historical [manifest-only route](skills/verification/SKILL.md#manifest-only-delivery)
-compares Git objects independently of the worktree. Exit 3 reports a
-delivery limitation after passing local checks, with the exact-tree record
-retained; ordinary JSON is returned if only framing fails. Normal Git and
-direct tests remain valid alternatives. The helper does not decide which
-product checks or CI are mandatory.
+Reuse the authorized workspace across slices; follow the [fast development policy](../docs/development/AGENT_WORKFLOW.md#fast-development-strict-acceptance) and [current evidence guidance](../.agents/skills/boxweave-verification/references/evidence.md#retained-helpers-use-only-for-a-concrete-gap) for optional committed batch and manifest-only delivery. Exit 3 denotes delivery limitation after passing local checks. Historical command details remain in the [retained verification reference](skills/verification/SKILL.md#committed-local-batch-candidate).

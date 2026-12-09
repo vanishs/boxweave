@@ -9,6 +9,7 @@ Use current [MCP contracts](../../../../docs/design/MCP_TOOL_CONTRACTS.md) and [
 | Tracked source available by repository/ref | Ordinary Git fetch/checkout in an isolated owned workspace; verify exact SHA/tree and dirty state |
 | Existing file in an owned Box on the same controller | Native box_file_transfer copy to a new path when supported; same-Box copy is also useful |
 | Existing sealed file artifact | Native from_artifact when actually discovered and authorized; no need to download/reupload |
+| Sealed Artifact needed outside the guest | [Artifact handoff guide](../../../../docs/getting-started/ARTIFACT_HANDOFF.md): choose native Host delivery or independent recipient copy by actual destination, installed contract and authorization |
 | Small new file or a few independent new files | Exclusive box_file_apply create or supported batch_create within actual aggregate payload budget |
 | Larger new file from caller bytes | Native box_file_transfer begin/chunk/commit with an appropriate negotiated quantum and attempt budget |
 | Guest-local source edits/build | Normal guest Git or bounded typed Exec; not a custom patch transport |

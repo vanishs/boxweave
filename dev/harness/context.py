@@ -198,6 +198,7 @@ ROUTES = (
     (("boxweave-usage", "boxweave usage", "boxweave 使用指南", "boxweave使用指南"), ("skill.boxweave-usage", "knowledge.user-guide", "knowledge.product-overview")),
     (("ci failure", "failed ci", "测试失败", "ci失败", "持续集成失败"), ("skill.verification", "tool.ci-run-report", "tool.ci-native-inputs")),
     (("ci失败日志", "ci日志", "ci log", "job log", "失败的job", "失败步骤", "run report"), ("tool.ci-run-report", "skill.verification")),
+    (("artifact host delivery", "artifact handoff", "artifact-export-local", "artifact_apply export_local", "artifact 主机交付", "artifact 交付", "artifact导出到主机", "产物交付到主机"), ("knowledge.artifact-handoff", "skill.boxweave-usage")),
     (("source transfer", "file upload", "源码传输", "文件上传", "断点续传", "文件复制", "原生传输", "文件传输"), ("skill.box-development", "tool.native-transfer", "knowledge.mcp-contracts")),
     (("resume task", "task resume", "task handoff", "interrupted task", "任务中断", "继续开发", "任务接续", "跨会话", "交接任务"), ("skill.task-resume", "knowledge.checkpoint", "knowledge.operations")),
     (("operation output", "原始operation", "操作输出", "原始操作", "操作恢复", "resource_busy", "unknown operation"), ("knowledge.operations", "skill.task-resume")),
