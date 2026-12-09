@@ -24,6 +24,7 @@ type ScopedNetworkAuditLedger struct {
 	Project, Bridge string
 	Boxes           []ScopedNetworkAuditBinding
 	Retired         []ScopedNetworkAuditRetiredBinding
+	ReviewedUpdates []MaintenanceOriginal `json:",omitempty"`
 }
 
 // ReadCompleteScopedNetworkAuditLedger requires a complete, nonempty Project
@@ -91,6 +92,13 @@ func (s *Store) readScopedRetirementLedger(ctx context.Context, project, bridge 
 	if len(ledger.Boxes) != 0 {
 		return zero, ErrResourceLocked
 	}
+	history, err := readMaintenanceLedger(ctx, tx, project)
+	if err != nil || history.HasUnsettledRetirementOriginals() {
+		return zero, ErrResourceLocked
+	}
+	// The complete retired lineage has already been checked above. Keep
+	// the exact reviewed history in the Root retirement digest as well.
+	ledger.ReviewedUpdates = history.Originals
 	// A retirement is not an ordinary live network audit. Require all
 	// resources and original operations to have settled. Historical retained
 	// identity rows have already been independently validated above. Resource
@@ -98,12 +106,12 @@ func (s *Store) readScopedRetirementLedger(ctx context.Context, project, bridge 
 	// reject live, orphaned and foreign claims, not exact terminal history.
 	for _, q := range []string{
 		"SELECT count(*) FROM owned_boxes WHERE project!=? OR state!='DELETED'",
-		"SELECT count(*) FROM operations WHERE layer!=? OR state NOT IN ('SUCCEEDED','FAILED','CANCELLED','TIMED_OUT')",
+		"SELECT count(*) FROM operations o WHERE layer!=? OR (state NOT IN ('SUCCEEDED','FAILED','CANCELLED','TIMED_OUT') AND NOT (" + reviewedContainedUpdateReleasedSQL + "))",
 		"SELECT count(*) FROM network_bindings WHERE project!=? OR state!='RELEASED'",
 		"SELECT count(*) FROM network_address_fences WHERE project!=? OR state!='RELEASED'",
 		"SELECT count(*) FROM peer_grants WHERE project!=? OR status!='REVOKED'",
 		"SELECT count(*) FROM forward_claims WHERE project!=? OR state!='REVOKED'",
-		"SELECT count(*) FROM operation_resource_claims c LEFT JOIN operations o ON o.id=c.operation_id WHERE c.layer!=? OR o.id IS NULL OR o.layer!=c.layer OR o.state NOT IN ('SUCCEEDED','FAILED','CANCELLED','TIMED_OUT')",
+		"SELECT count(*) FROM operation_resource_claims c LEFT JOIN operations o ON o.id=c.operation_id WHERE c.layer!=? OR o.id IS NULL OR o.layer!=c.layer OR (o.state NOT IN ('SUCCEEDED','FAILED','CANCELLED','TIMED_OUT') AND NOT (" + reviewedContainedUpdateReleasedSQL + "))",
 	} {
 		var n int
 		if err = tx.QueryRowContext(ctx, q, project).Scan(&n); err != nil {

@@ -158,6 +158,10 @@ func summarizeMaintenance(o maintenanceReport) maintenanceReadiness {
 		hard("LEGACY_COMPACTION_PENDING", id, "Verify original Root compaction; preserve journal and fences")
 	}
 	for _, x := range l.Originals {
+		if i.Mode == "SCOPED_V2" && x.ReviewedUpdateRetirementHistory() {
+			add("HISTORICAL_UPDATE_OUTCOME_UNKNOWN", "INFO", x.ID, "Preserve original UNKNOWN and reviewed release in retirement archive; verify current native scope")
+			continue
+		}
 		offline = true
 		code, severity := "ORIGINAL_IN_FLIGHT", "REVIEW"
 		if x.State == "UNKNOWN" {

@@ -106,6 +106,35 @@ class ScopedDrainPlanTests(unittest.TestCase):
                     self.assertTrue(reader.call_args.kwargs["scoped"])
                     self.assertEqual(reader.call_args.kwargs["cold"], not active)
 
+    def test_reviewed_update_history_requires_exact_observer_and_sql_originals(self):
+        op = "a" * 32
+        history = {"id": op, "box_uuid": self.a, "incarnation": self.a,
+                   "action": "box_update", "state": "UNKNOWN",
+                   "claim_protection": "REVIEWED_RELEASED", "recorded_claims": 1,
+                   "native_receipt": True, "reviewed_contained_update": True,
+                   "retirement_scope": "REVIEWED_CONTAINED_UPDATE_HISTORY",
+                   "reviewed_update_retirement_sha256": "b" * 64}
+        self.assertTrue(u.reviewed_update_retirement_history(history))
+        for field, value in (("state", "SUCCEEDED"), ("action", "box_start"),
+                             ("claim_protection", "RETAINED"), ("recorded_claims", 2),
+                             ("native_receipt", False), ("reviewed_contained_update", False),
+                             ("retirement_scope", "UNPROVEN"), ("incarnation", self.b),
+                             ("reviewed_update_retirement_sha256", "bad")):
+            self.assertFalse(u.reviewed_update_retirement_history(dict(history, **{field: value})))
+        scope = dict(self.scope, reviewed_updates=[{"id": op, "box_uuid": self.a, "proof": "b" * 64}])
+        sql = {"version": 8, "unresolved_operations": 1,
+               "blockers": ["OPERATION_UNKNOWN:" + op + ":native=original"]}
+        self.assertEqual(u.scoped_drain_sql_blockers(sql, scope), [])
+        self.assertTrue(u.scoped_drain_sql_blockers(sql, self.scope))
+        for change in ({"unresolved_operations": 2}, {"version": 7},
+                       {"blockers": ["OPERATION_UNKNOWN:" + op + ":native=unverified"]},
+                       {"blockers": []}, {"blockers": sql["blockers"] + ["exec_output_gc_NOT_RELEASED:1"]}):
+            self.assertTrue(u.scoped_drain_sql_blockers(dict(sql, **change), scope))
+        retired = {"version": 8, "unresolved_operations": 0, "blockers": [],
+                   "historical_released_other": [[op, self.a, "c" * 32, 1, "d" * 64, "box_update"]]}
+        self.assertEqual(u.scoped_drain_sql_blockers(retired, scope), [])
+        self.assertTrue(u.scoped_drain_sql_blockers(dict(retired, historical_released_other=[]), scope))
+
     def test_offline_plan_binds_stopped_entry_and_original_scope(self):
         capture = {"scope": self.scope, "immutable": {"host": "h"},
                    "witness": {"ledger": "a"}, "blockers": []}
@@ -178,6 +207,43 @@ class ScopedDrainPlanTests(unittest.TestCase):
                 with self.assertRaisesRegex(u.UninstallError, error):
                     u.scoped_drain_approve("user-1001", plan, offline=True)
                 begin.assert_not_called()
+
+    def test_explicit_review_drain_and_resume_share_locked_recheck(self):
+        from contextlib import nullcontext
+        from types import SimpleNamespace
+        project = "user-1001"
+        for resume in (False, True):
+            for offline in (False, True):
+                action = ("offline-" if offline else "") + ("resume" if resume else "full")
+                snapshot = {"ready": True, "project": project, "review_sha256": "a" * 64}
+                if offline:
+                    snapshot["offline_entry"] = True
+                with mock.patch.object(u.os, "geteuid", return_value=0), \
+                        mock.patch.object(u, "machine_sha", return_value="b" * 64), \
+                        mock.patch.object(u, "lifecycle_terminal_approval") as tty, \
+                        mock.patch.object(u, "scoped_lock", side_effect=lambda _: nullcontext()), \
+                        mock.patch.object(u, "scoped_drain_plan", return_value=snapshot) as plan, \
+                        mock.patch.object(u, "scoped_drain_resume_preview", return_value=snapshot) as preview, \
+                        mock.patch.object(u, "scoped_drain_begin", return_value={"original": "begin"}) as begin, \
+                        mock.patch.object(u, "scoped_drain_read", return_value={"original": "resume"}) as read, \
+                        mock.patch.object(u, "scoped_drain_continue", return_value={"status": "COMPLETE"}) as go:
+                    view = u.lifecycle_review_view(project, action, snapshot)
+                    approval = SimpleNamespace(approve_local=True, project=project,
+                        confirm_host_sha256=view["host_machine_id_sha256"],
+                        confirm_review_sha256=view["review_sha256"],
+                        expect_snapshot_sha256=view["snapshot_sha256"])
+                    current = preview if resume else plan
+                    current.return_value = {**snapshot, "ready": False}
+                    with self.assertRaisesRegex(u.UninstallError, "changed after approval"):
+                        u.scoped_drain_approve(project, snapshot, resume=resume, offline=offline, approval=approval)
+                    go.assert_not_called()
+                    begin.assert_not_called()
+                    read.assert_not_called()
+                    current.return_value = snapshot
+                    self.assertEqual(u.scoped_drain_approve(project, snapshot, resume=resume, offline=offline,
+                                                           approval=approval), {"status": "COMPLETE"})
+                    go.assert_called_once_with({"original": "resume" if resume else "begin"})
+                    tty.assert_not_called()
 
     def test_exact_dependency_order(self):
         steps = u.scoped_drain_steps(self.scope)

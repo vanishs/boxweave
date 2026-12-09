@@ -49,11 +49,12 @@ type MaintenanceRetiredBox struct {
 	DeleteOriginal string `json:"delete_original"`
 }
 type MaintenanceOriginal struct {
-	ReviewedContainedUpdate bool   `json:"reviewed_contained_update,omitempty"`
-	RetirementScope         string `json:"retirement_scope,omitempty"`
-	BoxUUID                 string `json:"box_uuid,omitempty"`
-	Incarnation             string `json:"incarnation,omitempty"`
-	ClaimProtection         string `json:"claim_protection"`
+	ReviewedUpdateRetirementSHA256 string `json:"reviewed_update_retirement_sha256,omitempty"`
+	ReviewedContainedUpdate        bool   `json:"reviewed_contained_update,omitempty"`
+	RetirementScope                string `json:"retirement_scope,omitempty"`
+	BoxUUID                        string `json:"box_uuid,omitempty"`
+	Incarnation                    string `json:"incarnation,omitempty"`
+	ClaimProtection                string `json:"claim_protection"`
 
 	ID            string `json:"id"`
 	Action        string `json:"action"`
@@ -281,6 +282,30 @@ func readMaintenanceLedgerBudget(ctx context.Context, tx *sql.Tx, project, exclu
 		v := &o.Originals[n]
 		if e = maintenanceRetirementScope(ctx, tx, project, o.Boxes, v); e != nil {
 			return zero, e
+		}
+		if v.ReviewedContainedUpdate && v.ClaimProtection == "REVIEWED_RELEASED" {
+			uuid, inc, name, proof, err := reviewedUpdateRetirementTx(ctx, tx, project, v.ID)
+			if err != nil {
+				return zero, err
+			}
+			// Current ownership is independently pinned; retired ownership
+			// is subsequently checked by the complete network/Root readers.
+			exact := false
+			for _, b := range o.Boxes {
+				if b.UUID == uuid && b.Incarnation == inc && b.Name == name && b.CreateProof && b.BindingState == "PINNED" {
+					exact = true
+				}
+			}
+			for _, b := range o.RetiredBoxes {
+				if b.UUID == uuid && b.Incarnation == inc && b.Name == name && validHexID(b.DeleteOriginal) {
+					exact = true
+				}
+			}
+			if exact && proof != "" {
+				v.BoxUUID, v.Incarnation = uuid, inc
+				v.RetirementScope = ReviewedUpdateRetirementScope
+				v.ReviewedUpdateRetirementSHA256 = proof
+			}
 		}
 		o.NonterminalRecordedClaims += v.Claims
 	}
