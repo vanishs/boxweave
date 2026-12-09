@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sync"
 	"testing"
 	"time"
 
@@ -65,7 +67,7 @@ func TestPR268VolumeBackupNativeMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	token, _, err := st.IssueToken(ctx, time.Hour)
+	token, actor, err := st.IssueToken(ctx, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,6 +163,10 @@ func TestPR268VolumeBackupNativeMCP(t *testing.T) {
 		if !ok || obs["volume_only"] != true || obs["optimized_storage"] != false || obs["observed_expires_at"] != expiry {
 			t.Fatalf("wrong observed backup metadata: %+v", item)
 		}
+	}
+	testPR268NativeWorkerContention(t, ctx, st, sess, r, project, actor.ID, volume, fixture, call)
+	if t.Failed() {
+		return
 	}
 	testPR268NativeInterruptedStreams(t, ctx, r, clientNative, pool, volume, backup, fixture)
 	testPR268Portability(t, ctx, st, sess, clientNative, pool, volume, backup, fixture, call, mutate)
@@ -681,4 +687,122 @@ func testPR268NativeInterruptedStreams(t *testing.T, ctx context.Context, r nati
 		t.Fatalf("source named backup not preserved: %v", err)
 	}
 	t.Log("PR268_NATIVE_INTERRUPTED_STREAMS_AND_FRESH_READS=PASS")
+}
+
+// A test-only sink pauses a real native stream after its first private-stage
+// write. This makes the claim race deterministic without modifying the
+// installed product, Incus or native permissions.
+type pr268HeldStream struct {
+	io.WriteSeeker
+	ctx              context.Context
+	started, release chan struct{}
+	paused           bool
+}
+
+func (w *pr268HeldStream) Write(p []byte) (int, error) {
+	n, err := w.WriteSeeker.Write(p)
+	if n > 0 && err == nil && !w.paused {
+		w.paused = true
+		close(w.started)
+		select {
+		case <-w.release:
+		case <-w.ctx.Done():
+			return n, w.ctx.Err()
+		}
+	}
+	return n, err
+}
+
+func testPR268NativeWorkerContention(t *testing.T, ctx context.Context, st *state.Store, sess *mcp.ClientSession, r native.Reader, project, actor, volume, fixture string, call func(string, map[string]any) map[string]any) {
+	t.Helper()
+	owned, err := st.OwnedVolume(ctx, project, volume)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := volumeIdentity(owned)
+	for _, action := range []string{"volume_export", "volume_file_export"} {
+		t.Run("held-"+action, func(t *testing.T) {
+			in := state.VolumeIntent{VolumeID: volume}
+			if action == "volume_file_export" {
+				in.FilePath = "/fixture.txt"
+			}
+			raw, err := json.Marshal(in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := state.Admission{Layer: project, ActorID: actor, TokenID: actor, Action: action, ResourceKey: "volume:" + volume, SafeIntent: raw, Key: "pr268-held-native-" + action, RequestID: "pr268-held-" + action}
+			original, err := st.AdmitScoped(ctx, a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			started, release := make(chan struct{}), make(chan struct{})
+			var once sync.Once
+			unblock := func() { once.Do(func() { close(release) }) }
+			defer unblock()
+			effect := func(child context.Context, dst io.WriteSeeker) (int64, error) {
+				w := &pr268HeldStream{WriteSeeker: dst, ctx: child, started: started, release: release}
+				if action == "volume_export" {
+					return r.ExportVolumeBackup(child, v, nil, w)
+				}
+				obs, err := r.VolumeFiles(v).Export(child, "/fixture.txt", w)
+				return obs.Bytes, err
+			}
+			w := state.Worker{Store: st, Budget: 25 * time.Second}
+			if action == "volume_export" {
+				err = w.SubmitVolumeExport(original.ID, effect, func(ctx context.Context, f io.ReadSeeker) error {
+					return native.ValidateVolumeBackup(ctx, f, "bw-vol-"+volume)
+				})
+			} else {
+				err = w.SubmitVolumeFileExport(original.ID, effect)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-started:
+			case <-time.After(10 * time.Second):
+				t.Fatal("native stream did not reach stage write")
+			}
+			op, err := st.Get(ctx, original.ID)
+			if err != nil || op.State != "DISPATCHING" {
+				t.Fatal(op, err)
+			}
+			for _, probe := range []mcp.CallToolParams{
+				{Name: "volume_list", Arguments: map[string]any{"mode": "files", "volume_id": volume, "file": map[string]any{"mode": "stat", "path": "/fixture.txt"}}},
+				{Name: "volume_apply", Arguments: map[string]any{"action": "file_create", "volume_id": volume, "file": map[string]any{"path": "/contended-" + action, "content_text": "must not be written"}, "idempotency_key": "pr268-contended-" + action}},
+			} {
+				result, err := sess.CallTool(ctx, &probe)
+				if err != nil || result == nil || !result.IsError {
+					t.Fatalf("conflict was not explicitly refused: %s %v", probe.Name, err)
+				}
+				raw, err := json.Marshal(result.Content)
+				if err != nil || !bytes.Contains(raw, []byte("RESOURCE_BUSY")) {
+					t.Fatalf("wrong conflict class: %s %s %v", probe.Name, raw, err)
+				}
+			}
+			replay, err := st.AdmitScoped(ctx, a)
+			if err != nil || !replay.Duplicate || replay.ID != original.ID || replay.State != "DISPATCHING" {
+				t.Fatal(replay, err)
+			}
+			unblock()
+			b4MCPWait(t, sess, original.ID)
+			item := call("artifact_read", map[string]any{"mode": "detail", "artifact_id": original.ID})["artifacts"].([]any)[0].(map[string]any)
+			if item["state"] != "SEALED" || item["source_volume_id"] != volume {
+				t.Fatal(item)
+			}
+			if action == "volume_file_export" && item["sha256"] != fmt.Sprintf("%x", sha256.Sum256([]byte(fixture))) {
+				t.Fatal(item)
+			}
+			got := call("volume_list", map[string]any{"mode": "files", "volume_id": volume, "file": map[string]any{"mode": "digest", "path": "/fixture.txt"}})["file"].(map[string]any)
+			if got["sha256"] != fmt.Sprintf("%x", sha256.Sum256([]byte(fixture))) {
+				t.Fatal(got)
+			}
+			del := call("artifact_apply", map[string]any{"action": "delete", "artifact_id": original.ID, "idempotency_key": "pr268-held-cleanup-" + action})
+			b4MCPWait(t, sess, del["operation_id"].(string))
+			t.Logf("PR268_REAL_NATIVE_WORKER_CONTENTION=PASS action=%s original=%s", action, original.ID)
+		})
+		if t.Failed() {
+			return
+		}
+	}
 }
