@@ -1,5 +1,11 @@
 # BoxWeave
 
+<div align="center">
+
+[English](README.md) · [简体中文](README.zh-CN.md)
+
+</div>
+
 **Self-hosted Linux infrastructure for AI agents, managed through MCP.**
 
 Give your AI agent its own Linux environment — or an entire connected set of them. Start with a single shell for running commands, installing packages and working with files. When the task grows, let the agent create more environments, run services, test changes, preserve data and return to the same workspaces later. Everything runs on infrastructure you control.
