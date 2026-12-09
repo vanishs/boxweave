@@ -27,21 +27,21 @@ flowchart TB
         M["BoxWeave controller<br/>Authenticated tools · Ownership · Durable operations"]
         F["Optional host port forward<br/>TCP / UDP · Loopback by default"]
         X["Sealed Artifacts<br/>Portable data and delivery"]
+        I["Incus<br/>Native compute · Storage · Network"]
         subgraph P["Restricted Incus Project — owned resources"]
             direction TB
-            I["Incus<br/>Native compute · Storage · Network"]
             W["Workspace Box<br/>Shell · Files · Toolchains"]
             WEB["Web Box<br/>Frontend · App preview"]
             API["API Box<br/>Backend · Dependencies"]
             DB["Database Box<br/>Database service"]
             R["Images · Snapshots · Backups<br/>Reuse and preserve root data"]
             V["Independent Volume<br/>Separate data lifecycle"]
-            I --> W & WEB & API & DB
-            I --> R & V
-            WEB -. "Explicit Peer grant" .-> API
-            API -. "Explicit Peer grant" .-> DB
+            WEB -.->|"Explicit Peer grant"| API
+            API -.->|"Explicit Peer grant"| DB
             V ---|"Example attachment"| DB
         end
+        I --> W & WEB & API & DB
+        I --> R & V
         M -->|"Managed operations"| I
         M -->|"Artifact management"| X
         F -->|"Application traffic"| WEB
