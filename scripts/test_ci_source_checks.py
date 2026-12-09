@@ -187,7 +187,7 @@ class WorkflowRetention(unittest.TestCase):
             step=dist.split("      - name: "+name+"\n",1)[1]
             return textwrap.dedent(step.split("        run: |\n",1)[1].split("\n\n",1)[0].split("\n      - name:",1)[0])
 
-        verdict=body("Require both actual architecture builds or explicit docs-only scope")
+        verdict=body("Require both actual architecture builds or verified lightweight scope")
         join=body("Require matching scope and successful early build")
         with tempfile.TemporaryDirectory() as tmp:
             out=Path(tmp)/"output"

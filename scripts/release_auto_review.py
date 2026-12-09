@@ -90,6 +90,16 @@ def reviewed_delivery_delta(row):
             and (row["old_blob"],row["new_blob"]) in REVIEWED_DELIVERY_DELTAS.get(row["path"],()))
 
 
+# Version classification only: this exact workflow edit changes metadata
+# scope reporting, not distributed bytes. It grants no RC publication eligibility.
+def closeout_ci_delta(row):
+    return (row["path"] == ".github/workflows/v1-release.yml"
+            and row["status"] == "M" and regular(row)
+            and (row["old_blob"], row["new_blob"]) ==
+                ("7f8664c69277526fff45f14aad6725537dd75def",
+                 "7515b4d27069d7732de785ddf8d0df860ed33ec5"))
+
+
 # Used by the independent RC publication applicability policy. Do not broaden
 # its exact-blob or same-mode checks when classifying release versions.
 INSTALL_MESSAGE = re.compile(rb'(?m)^    print\("INSTALL_HELPER_APPLY_COMPLETE: [A-Za-z0-9 ,.;:!?()_-]+"\)$')
@@ -181,7 +191,7 @@ def classify(root, comparison, paths, *, ignored=(), active=None, baseline=None)
         path=row["path"]
         if row["status"]=="M" and row["old_mode"]!=row["new_mode"]:
             evidence["mode_changes"].append({k:row[k] for k in ("path","old_mode","new_mode")})
-        role="non-distributed" if nonproduct(path) or reviewed_delivery_delta(row) else "product-or-packaging-input"
+        role="non-distributed" if nonproduct(path) or reviewed_delivery_delta(row) or closeout_ci_delta(row) else "product-or-packaging-input"
         evidence["decisions"].append({"path":path,"role":role})
     # An actual published RC establishes the selected version for that exact
     # source, but not approval to publish different bytes or skip tests.
