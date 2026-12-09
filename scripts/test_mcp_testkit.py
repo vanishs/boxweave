@@ -414,6 +414,61 @@ class LoopbackSuite(unittest.TestCase):
         with self.assertRaises(ValueError):
             token_from_env("BAD-NAME")
 
+    def test_private_credential_file_validation(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            for reader, contents, expected in (
+                (token_from_file, b"synthetic-fixture\n", "synthetic-fixture"),
+                (token_receipt_id,
+                 b"id=" + b"a"*32 + b" expires=2026-11-30T05:20:00Z\ntoken=synthetic-fixture\n",
+                 "a"*32),
+            ):
+                with self.subTest(reader=reader.__name__):
+                    path = root / reader.__name__
+                    path.write_bytes(contents)
+                    path.chmod(0o600)
+                    self.assertEqual(reader(path), expected)
+                    path.chmod(0o400)
+                    self.assertEqual(reader(path), expected)
+                    path.chmod(0o644)
+                    with self.assertRaises(ValueError):
+                        reader(path)
+                    path.chmod(0o600)
+                    link = root / (reader.__name__ + "-link")
+                    link.symlink_to(path)
+                    with self.assertRaises(ValueError):
+                        reader(link)
+                    fifo = root / (reader.__name__ + "-fifo")
+                    os.mkfifo(fifo, 0o600)
+                    for invalid in (fifo, root, root / "missing"):
+                        with self.assertRaises(ValueError):
+                            reader(invalid)
+                    for invalid_data in (b"", b"\xff", b"x" * (64 * 1024 + 1)):
+                        path.write_bytes(invalid_data)
+                        with self.assertRaises(ValueError):
+                            reader(path)
+                    path.write_bytes(contents)
+                    with patch("os.geteuid", return_value=path.stat().st_uid + 1):
+                        with self.assertRaises(ValueError):
+                            reader(path)
+                    # Existing local root-operated CI can read a runner-owned
+                    # private file; simulate identity without changing OS permissions.
+                    with patch("os.geteuid", return_value=0):
+                        self.assertEqual(reader(path), expected)
+                    original = os.fstat
+                    calls = 0
+
+                    def changed(fd):
+                        nonlocal calls
+                        calls += 1
+                        if calls == 2:
+                            path.write_bytes(contents + b"x")
+                        return original(fd)
+
+                    with patch("os.fstat", side_effect=changed):
+                        with self.assertRaises(ValueError):
+                            reader(path)
+
     def test_report_excludes_arbitrary_secret_details(self):
         report = ProbeReport("local-mcp-probe")
         report.check("safe_check", True, detail="secret_not_printed")
