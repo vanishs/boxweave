@@ -13,13 +13,13 @@ func TestC6StrictWireAdmission(t *testing.T) {
 	defer cancel()
 	server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
 	addStrictTool(server, &mcp.Tool{Name: "volume_apply"}, func(_ context.Context, _ *mcp.CallToolRequest, in volumeApplyInput) (*mcp.CallToolResult, map[string]any, error) {
-		return nil, map[string]any{"action": in.Action, "snapshot_id": in.SnapshotID, "readonly": in.ReadOnly, "expires_at": in.ExpiresAt, "description": in.Description}, nil
+		return nil, map[string]any{"action": in.Action, "snapshot_id": in.SnapshotID, "backup_id": in.BackupID, "readonly": in.ReadOnly, "expires_at": in.ExpiresAt, "description": in.Description}, nil
 	})
 	addStrictTool(server, &mcp.Tool{Name: "box_snapshot_apply"}, func(_ context.Context, _ *mcp.CallToolRequest, in snapshotApplyInput) (*mcp.CallToolResult, map[string]any, error) {
 		return nil, map[string]any{"expires_at": in.ExpiresAt}, nil
 	})
 	addStrictTool(server, &mcp.Tool{Name: "volume_list"}, func(_ context.Context, _ *mcp.CallToolRequest, in volumeListInput) (*mcp.CallToolResult, map[string]any, error) {
-		return nil, map[string]any{"mode": in.Mode}, nil
+		return nil, map[string]any{"mode": in.Mode, "backup_id": in.BackupID}, nil
 	})
 	addStrictTool(server, &mcp.Tool{Name: "box_start"}, func(_ context.Context, _ *mcp.CallToolRequest, in startBoxInput) (*mcp.CallToolResult, map[string]any, error) {
 		out := map[string]any{}
@@ -57,6 +57,10 @@ func TestC6StrictWireAdmission(t *testing.T) {
 		{"box_snapshot_apply", map[string]any{"action": "update", "box_id": id, "snapshot_id": id, "expires_at": "2027-12-01T00:00:00Z", "idempotency_key": key}, "expires_at", "2027-12-01T00:00:00Z"},
 		{"volume_apply", map[string]any{"action": "attach", "volume_id": id, "box_id": id, "path": "/mnt/data", "readonly": true, "idempotency_key": key}, "readonly", true},
 		{"volume_list", map[string]any{"mode": "snapshots", "volume_id": id}, "mode", "snapshots"},
+		{"volume_apply", map[string]any{"action": "backup_create", "volume_id": id, "idempotency_key": key}, "action", "backup_create"},
+		{"volume_apply", map[string]any{"action": "backup_delete", "volume_id": id, "backup_id": id, "idempotency_key": key}, "backup_id", id},
+		{"volume_list", map[string]any{"mode": "backups", "volume_id": id}, "mode", "backups"},
+		{"volume_list", map[string]any{"mode": "backups", "volume_id": id, "backup_id": id}, "backup_id", id},
 		{"box_start", map[string]any{"box_id": id, "idempotency_key": key, "mode": "restart"}, "mode", "restart"},
 		{"box_start", map[string]any{"box_id": id, "idempotency_key": key}, "mode", nil},
 	} {

@@ -14173,7 +14173,9 @@
               "snapshot_create",
               "snapshot_restore",
               "snapshot_delete",
-              "snapshot_update"
+              "snapshot_update",
+              "backup_create",
+              "backup_delete"
             ],
             "type": "string"
           },
@@ -14454,7 +14456,8 @@
               "detail",
               "attachments",
               "usage",
-              "snapshots"
+              "snapshots",
+              "backups"
             ],
             "type": "string"
           },
