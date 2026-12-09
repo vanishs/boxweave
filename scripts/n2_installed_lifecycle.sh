@@ -76,7 +76,7 @@ sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMEN
 # On a disposable VM, a timeout fails the lane; never retry an interrupted dpkg
 # or native bootstrap automatically. Preserve the package manager's output.
 . scripts/pr191_ci_apt_stage.sh
-ci_apt_stage ubuntu-index 180 update
+ci_apt_stage ubuntu-index 360 update
 ci_apt_stage ubuntu-packages 300 install -y --no-install-recommends ca-certificates curl gpg dnsmasq-base conntrack nftables iproute2
 # N3 guard prerequisite, not final installed Peer acceptance.
 if test "${PR178_SCOPED_N2:-0}" = 1; then
@@ -106,7 +106,7 @@ python3 scripts/pr191_ci_apt_sources.py verify-incus-key "$work/key.asc"
 echo "N2_STAGE_END=incus-signing-key elapsed_s=$(($(date +%s)-phase_started))"
 sudo install -m 0644 "$work/key.asc" /etc/apt/keyrings/bw-n2-install.asc
 echo 'deb [arch=amd64 signed-by=/etc/apt/keyrings/bw-n2-install.asc] https://pkgs.zabbly.com/incus/stable noble main' | sudo tee /etc/apt/sources.list.d/bw-n2-install.list >/dev/null
-ci_apt_stage incus-index 180 update
+ci_apt_stage incus-index 360 update
 pkg="$(python3 scripts/pr191_ci_apt_sources.py incus-package)"
 test -n "$pkg"
 ci_apt_config "$work/ci-apt.conf"

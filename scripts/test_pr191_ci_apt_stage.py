@@ -32,13 +32,26 @@ class AptStage(unittest.TestCase):
             self.assertEqual(len(args), 1)
             for flag in ("APT::Update::Error-Mode=any", "Acquire::Retries=2",
                          "Acquire::http::Timeout=30", "Acquire::https::Timeout=30",
-                         "DPkg::Lock::Timeout=60"):
+                         "Acquire::Languages=none", "DPkg::Lock::Timeout=60"):
                 self.assertIn(flag, args[0])
             if expected:
                 self.assertIn(f"{prefix}_APT_STAGE_FAILED=fixture rc={expected}", proc.stderr)
                 self.assertNotIn(f"{prefix}_APT_STAGE_END=", proc.stdout)
             else:
                 self.assertIn(f"{prefix}_APT_STAGE_END=fixture", proc.stdout)
+
+    def test_native_bootstrap_config_omits_translation_indexes(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "ci-apt.conf"
+            subprocess.run(["sh", "-ec", '. scripts/pr191_ci_apt_stage.sh; ci_apt_config "$1"',
+                            "fixture", str(path)], cwd=ROOT, check=True)
+            self.assertEqual(path.read_text().splitlines(), [
+                'Acquire::http::Timeout "30";',
+                'Acquire::https::Timeout "30";',
+                'Acquire::Retries "2";',
+                'Acquire::Languages "none";',
+                'DPkg::Lock::Timeout "60";',
+            ])
 
     def test_success_and_output(self):
         self.run_stage("exit 0", 0)

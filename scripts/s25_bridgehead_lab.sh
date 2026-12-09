@@ -67,7 +67,7 @@ fi
 sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" python3 scripts/pr191_ci_apt_sources.py
 . scripts/pr191_ci_apt_stage.sh
 CI_APT_PREFIX=S25
-ci_apt_stage ubuntu-index 180 update -qq
+ci_apt_stage ubuntu-index 360 update
 ci_apt_stage ubuntu-packages 300 install -y --no-install-recommends ca-certificates curl gpg python3 iproute2 nftables conntrack dnsmasq-base
 sudo install -d -m 0755 /etc/apt/keyrings
 phase_started="$(date +%s)"
@@ -84,7 +84,7 @@ Components: main
 Architectures: amd64
 Signed-By: /etc/apt/keyrings/s25-zabbly.asc
 S25_APT_SOURCE
-ci_apt_stage incus-index 180 update -qq
+ci_apt_stage incus-index 360 update
 pkg="$(python3 scripts/pr191_ci_apt_sources.py incus-package)"
 test -n "$pkg"
 if [ "${P1B_S25_SCOPED:-0}" = 1 ]; then
