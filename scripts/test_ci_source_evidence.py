@@ -13,6 +13,7 @@ from unittest.mock import Mock, patch
 import zipfile
 
 import ci_source_evidence as ci
+from ci_test_git import new_repo
 import release_artifact_fetch as fetch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,12 +27,7 @@ def page(key, items):
 
 class GitInputs(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
-        self.git("init", "-q")
-        self.git("config", "user.name", "Fixture")
-        self.git("config", "user.email", "fixture@example.invalid")
+        self.root = new_repo(self)
         for path, value in (("VERSION", "1.0.0\n"), ("V1_PUBLISHED_RELEASE", "UNPUBLISHED\n"),
                             ("scripts/check.sh", "echo ok\n"), ("fixture.yml", "a: b\n"),
                             ("go.mod", "module example.invalid/fixture\n"),

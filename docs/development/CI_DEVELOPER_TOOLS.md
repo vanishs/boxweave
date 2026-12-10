@@ -18,6 +18,28 @@ The normal full source integration checks are in [Quality gates](../process/QUAL
 
 Use real commit IDs. The authenticated hosted adapter alone may consume eligible original static evidence. Do not forge hosted context or substitute local evidence for required CI.
 
+## Offline native preflight
+
+The current N2, S25 and S2 CI jobs share their original syntax and offline
+regression groups with local development. Run from any directory using
+the script path from the checkout:
+
+    python3 scripts/ci_native_preflight.py n2
+    python3 scripts/ci_native_preflight.py s25
+    python3 scripts/ci_native_preflight.py s2-syntax
+    python3 scripts/ci_native_preflight.py s2-crosswalk
+
+These commands do not bootstrap a Host, run an installed lane, acquire
+credentials or issue native evidence. S25's Go agent build and every actual
+CI lane/receipt check remain in their respective workflows. The helper
+groups Python tests in one process per preflight but does not share a
+mutable native fixture, bypass a failed check or add a workflow job.
+For complete offline Python discovery, `make ci-python` requires Git,
+Python, POSIX shell/coreutils and a C compiler/development headers for the
+private SQLite WAL regression. Install these in the development environment,
+not by modifying an unrelated Host. A missing compiler fails before the
+long test suite.
+
 ## Native lane and build inputs
 
     python3 scripts/ci_native_modes.py list --stage pr

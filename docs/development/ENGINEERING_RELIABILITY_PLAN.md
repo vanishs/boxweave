@@ -1,6 +1,6 @@
 # Script and maintenance engineering roadmap (#276)
 
-Status: **S1 accepted at its recorded evidence boundary; S2 accepted; S3 conditional/deferred; S4 source and focused release regressions complete, final PR CI pending**. Zero owner shell relay observed in the supported installed lifecycle cases below, not universal BOB acceptance. The real first UNKNOWN recovery through BOB is deferred, not passed. Baseline: `d5a502b60fef73954c34a7a45566ba299547ecdd` (v1 after v1.3.1 publication). The owner has narrowed #276 to scripts and development/release infrastructure before Controller changes. This supersedes the previous execution order, not its evidence or longer-term engineering goals.
+Status: **S1 accepted at its recorded evidence boundary; S2 accepted; S3 conditional/deferred; S4 accepted; S5 implementation and verification in progress**. Zero owner shell relay observed in the supported installed lifecycle cases below, not universal BOB acceptance. The real first UNKNOWN recovery through BOB is deferred, not passed. Baseline: `d5a502b60fef73954c34a7a45566ba299547ecdd` (v1 after v1.3.1 publication). The owner has narrowed #276 to scripts and development/release infrastructure before Controller changes. This supersedes the previous execution order, not its evidence or longer-term engineering goals.
 
 ## Scope and objectives
 
@@ -81,7 +81,7 @@ The existing [release operations](../process/RELEASE_OPERATIONS.md#operator-entr
 
 For each stage, sync/reconcile current v1, trace actual callers, inspect existing tests, and reuse relevant evidence. Reproduce a concrete gap where necessary, compare practical alternatives including no change, adjust scope/order, implement the smallest justified changes, and verify against focused negative controls and applicable installed evidence. Record real results and known gaps. Close, defer or split tasks whose benefit does not justify added complexity. Require a new owner decision for material scope, safety, compatibility, release or product-contract changes. No mandatory extra procedural framework. Preserve supported historical recovery/receipt readers and relevant CI evidence. Do not infer from filename or size that a script is redundant.
 
-## Active phases (script-only; S0–S2 accepted, S3 conditional, S4 final CI pending, S5–S6 pending)
+## Active phases (script-only; S0–S2 accepted, S3 conditional, S4 accepted, S5 in progress, S6 pending)
 
 S1 is the first enabling milestone for the long-term BoxWeave-on-BoxWeave development capability, including future PRs; it is also the foundation for the rest of #276. S0 must be focused enough to produce an actionable first fixture and should not delay the first useful end-to-end test by auditing unrelated scripts. Broader inventories can be expanded during their respective stages. S3 is a supporting validation track from the earliest useful candidate, not a late one-off release exercise.
 
@@ -708,3 +708,96 @@ tests (26.625 s), 101 distribution/source/metrics tests (10.336 s), all
 PASS; these groups overlap and are not a unique total. No new published RC,
 protected writer effects, version change or production Go/MCP changes.
 Ordinary CI and next genuine publication remain separate evidence classes.
+
+### S4 sign-off
+
+Final implementation/documentation head `cd21936f523cc9c344e260cade17b6717990c75c`
+passed [Quality Gate 48629820593](https://github.com/vanishs/boxweave/actions/runs/48629820593)
+and [Native Acceptance 48629820431](https://github.com/vanishs/boxweave/actions/runs/48629820431).
+The local full Python run encountered only the missing C compiler in the
+disposable source Box; after installing its development dependencies,
+all four previously unrun WAL tests passed. See
+[the final evidence](https://github.com/vanishs/boxweave/pull/276#issuecomment-7598155863).
+S4 accepted at the recorded scope, without RC or protected writer dispatch.
+
+### S5 — CI and test-fixture consolidation
+
+Entry head `cd21936f523cc9c344e260cade17b6717990c75c`, 31 commits ahead
+and zero behind v1 `d5a502b60fef73954c34a7a45566ba299547ecdd`. Source Box
+inventory found 49 top-level shell files and 140 test_*.py files.
+Operation `08d3c81505d71e94e7391ed8abcf5664` records workflows, actual
+script names and repeated fixture methods. The prior efficiency work
+already provides the exact native matrix partition, optional N3 build
+adoption and same-run source/distribution reuse. Do not add another
+scheduler or reinterpret a skipped/native proof.
+
+| Step | Disposition |
+| --- | --- |
+| S5.1 | Audit actual workflow/fixture consumers, historical paths and baseline cost. |
+| S5.2 | Group existing offline native preflight checks behind one local/CI entrypoint, retaining all original actual native assertions and independent runner contexts. |
+| S5.3 | Share private temporary Git setup/cleanup across the three CI regression classes; resolve the S2 crosswalk fixture's checkout-relative input paths; fail early on missing cc for complete Python discovery. |
+| S5.4 | Retire only the confirmed disconnected historical RC10 test-source closure; preserve original Git objects and historical witness inventory. Keep active and still-referenced helpers. |
+| S5.5 | Verify exact coverage, source and negative paths; compare the real cost of grouping and keep native CI acceptance independent. |
+
+S5.1 comparison in the same source-only Box (operation
+`e450db37279699823c27d0e32219e213`, guest exit 0):
+
+| Offline test group | Original separate processes | Grouped unittest | Tests |
+| --- | ---: | ---: | ---: |
+| N2 | 1.546 s | 1.359 s | 28 |
+| S25 | 3.055 s | 2.712 s | 40 |
+| S2 crosswalk | 0.406 s | 0.320 s | 35 |
+| P3 | 1.204 s | 1.114 s | 18 |
+
+These are single local elapsed samples, not hosted runner billing or a
+whole-run speedup. Moving the small common tests to a new upstream
+matrix prerequisite would add scheduling/dependency risk for modest
+savings; retain the separate runner contexts. P3 was measured but its
+separate evidence calibration steps remain unchanged. A first comparison
+failed because the crosswalk test read VERSION relative to cwd; the
+corrected checkout-root comparison passed (original operation
+`1d17c284feea424bc92a9923a92d0662`).
+
+S5.2 commit `8334f5adfef10430fc4532b847100014ca7db438` adds
+`scripts/ci_native_preflight.py` and a negative/coverage regression.
+Four fixed groups retain the original shell syntax checks, AST/compiler
+checks and selected test modules; the Python groups use one unittest
+process each, with explicit checkout-root cwd and scripts import path.
+Compilation of S25 Python inputs is in memory, not an extra bytecode file
+requirement. The original S25 Go agent build remains in CI, as do the
+real installed lane, lane assertion, identity and crosswalk/receipt steps.
+No new workflow job, token permission, native mode, release producer or
+protected publication path. Legacy RC workflow-local checks stay
+unchanged. Full Python Make entry now reports missing cc before
+discovery, rather than after the long suite.
+
+S5.3: shared `scripts/ci_test_git.py` creates and registers cleanup for
+each new temporary Git repository before initialization. Fixed local
+fixture identity, no user-level configuration changes, independent
+private Git repos and no ambient signing/hooks on these synthetic
+commits. Source check, source evidence and change-scope tests retain
+their own scenario data and assertions. The crosswalk fixture reads
+VERSION/workflows from the exact source directory, not the invoking cwd.
+
+S5.4: operations `5f3a36b65c58a63df64d5ceb69ea0ba3`,
+`f8f4674382688ad131ac2b81706fd829` and
+`1a894702c8f4bec5840e9534ae4ce731` establish that the two RC10
+test entrypoints are pinned to the historical
+docs/s5b-rc10-closeout-20261121 branch and old source baseline, and no
+current workflow/test/nonhistorical reference invokes either. Their only
+implementation references are within this five-file closure:
+- [scripts/s5b_rc10_residual_native.sh](https://github.com/vanishs/boxweave/blob/cd21936f523cc9c344e260cade17b6717990c75c/scripts/s5b_rc10_residual_native.sh)
+- [scripts/s5b_rc10_residual_native.py](https://github.com/vanishs/boxweave/blob/cd21936f523cc9c344e260cade17b6717990c75c/scripts/s5b_rc10_residual_native.py)
+- [scripts/s5b_rc10_specialized_recovery.sh](https://github.com/vanishs/boxweave/blob/cd21936f523cc9c344e260cade17b6717990c75c/scripts/s5b_rc10_specialized_recovery.sh)
+- [scripts/s5b_rc10_specialized_recovery.py](https://github.com/vanishs/boxweave/blob/cd21936f523cc9c344e260cade17b6717990c75c/scripts/s5b_rc10_specialized_recovery.py)
+- [scripts/s5b_rc10_cli_auth_probe.go](https://github.com/vanishs/boxweave/blob/cd21936f523cc9c344e260cade17b6717990c75c/scripts/s5b_rc10_cli_auth_probe.go)
+
+Remove the disconnected test-only closure from current tracked source;
+the linked exact Git objects remain available with the original
+[historical witness inventory](../history/development/CONSOLIDATION_P0_SCRIPT_WITNESSES.md).
+No claim that each historical witness has newly passed or has a
+one-to-one modern replacement. S5B1 still has an actual conditional
+caller in S25, and the original S2 script has five workflow callers plus
+N2 use; retain them. Do not remove current native recovery or old receipt
+readers based on names or file age. Broad legacy workflow/fixture
+retirement without current coverage proof remains deferred.

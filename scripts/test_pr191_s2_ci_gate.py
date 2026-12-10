@@ -13,6 +13,7 @@ import unittest
 import pr191_s2_ci_gate as g
 
 
+ROOT = Path(__file__).resolve().parents[1]
 SOURCE = "a" * 40
 EVENT = "b" * 40
 
@@ -233,7 +234,7 @@ class S2CIGateTests(unittest.TestCase):
 
 
     def test_n2_pending_pr_coalescing_is_per_lane(self):
-        source = Path(".github/workflows/" + g.N2).read_text()
+        source = (ROOT / ".github/workflows" / g.N2).read_text()
         self.assertNotIn("\nconcurrency:\n", source)
         block = source.split("\n    concurrency:\n", 1)[1].split("\n    runs-on:", 1)[0]
         self.assertEqual(block.strip().splitlines(), [
@@ -247,7 +248,7 @@ class S2CIGateTests(unittest.TestCase):
         self.assertIn("Require original installed lane assertions", source)
 
     def test_current_workflow_trigger_parity_and_legacy_route(self):
-        root = Path(".github/workflows")
+        root = (ROOT / ".github/workflows")
         names = (g.N2, g.S25, "v1-s2-native.yml")
         sources = [(root / name).read_text() for name in names]
         for producer in sources[:2]:
@@ -271,11 +272,11 @@ class S2CIGateTests(unittest.TestCase):
         self.assertIn("github.event.pull_request.head.sha || github.sha", sources[2])
         self.assertIsNone(g.select_run(page("workflow_runs", []), g.N2, SOURCE, 191))
         self.assertFalse((root / "v1-guided-upgrade.yml").exists())
-        self.assertFalse(Path("scripts/guided_upgrade_ci.sh").exists())
+        self.assertFalse((ROOT / "scripts/guided_upgrade_ci.sh").exists())
 
 
 
-RC_REF = "refs/heads/release/v" + Path("VERSION").read_text().strip() + "-rc.7"
+RC_REF = "refs/heads/release/v" + (ROOT / "VERSION").read_text().strip() + "-rc.7"
 RC_TAG = RC_REF.rsplit("/", 1)[1]
 
 
@@ -332,7 +333,7 @@ class ReleaseCIGateTests(unittest.TestCase):
     def test_full_n2_required_including_unmapped_gates(self):
         run, _, _ = release_run()
         import re
-        modes = json.loads(re.search(r"mode: .*?\|\| '(\[.*?\])'", Path(".github/workflows/v1-n2-installed-lifecycle.yml").read_text())[1])
+        modes = json.loads(re.search(r"mode: .*?\|\| '(\[.*?\])'", (ROOT / ".github/workflows/v1-n2-installed-lifecycle.yml").read_text())[1])
         rows = [{"id": i+100, "name": "installed-lifecycle ("+lane+")", "run_id": 10,
                  "status": "completed", "conclusion": "success",
                  "steps": [success_step(name) for name in (
