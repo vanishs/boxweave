@@ -39,7 +39,7 @@ def refuse_existing(api,claim,arch):
                    "original artifact already exists; acquire instead of rebuilding")
 
 
-def build_or_adopt(api, claim, arch, binary, temp_root):
+def build_or_adopt(api, claim, arch, binary, temp_root, *, controller=None):
     """Keep the original final build recipe as the universal fallback.
 
     Exact RC.1 bytes can avoid compilation; Stable and later RC must still
@@ -51,6 +51,15 @@ def build_or_adopt(api, claim, arch, binary, temp_root):
     started = time.monotonic()
     if policy.parse_tag(claim["tag"])[1] == 1:
         try:
+            if claim["format"]==2:
+                policy.require(controller is not None,"missing protected ordinary producer recipe")
+                # Only adopt a producer whose actual workflow and build
+                # implementation match the reviewed controller. Topic CI
+                # may otherwise have changed how the artifact was produced.
+                for path in (".github/workflows/quality-gate.yml",".github/workflows/v1-release.yml",
+                             "scripts/ci_candidate_build.py","scripts/ci_change_scope.py","scripts/release_licenses.py"):
+                    policy.require(policy.git(controller,"show","HEAD:"+path)==policy.git(Path.cwd(),"show","HEAD:"+path),
+                                   "ordinary RC producer recipe differs")
             with tempfile.TemporaryDirectory(prefix=".ordinary-arch-", dir=binary.parent) as tmp:
                 output = Path(tmp)/"input"
                 proof = bounded_read(lambda: fetch.acquire_protected_rc1_arch(api, claim, arch, output))
@@ -106,7 +115,7 @@ def main():
             os.environ.pop("GH_TOKEN",None)
             os.environ.pop("GITHUB_TOKEN",None)
             build_or_adopt(api,claim,a.arch,a.directory/name,
-                           Path(os.environ["RUNNER_TEMP"]).resolve())
+                           Path(os.environ["RUNNER_TEMP"]).resolve(),controller=controller)
             if claim["format"]==1:
                 subprocess.run(["go","test","-count=1","./..."],check=True)
             else:

@@ -171,7 +171,8 @@ def apply_event(record,state,facts):
             if "native_review" in approval:
                 from release_native_approval import validate_bound_proof
                 validate_bound_proof(record,approval["native_review"],value)
-                policy.require(approval.get("additional_gates_verified") is True
+                from release_rc_distribution import approval_ok
+                policy.require(approval_ok(record,approval)
                                and digest(approval)==value["approval_sha256"],
                                "native publication approval changed")
         if PUBLICATION_STAGES.index(stage)>=PUBLICATION_STAGES.index("UPLOAD_PENDING"):
@@ -191,9 +192,10 @@ def apply_event(record,state,facts):
         original=capsule["approval"].get("native_review")
         policy.require(original is not None,"cannot replace original legacy approval")
         validate_bound_proof(record,current[-1],capsule)
-        policy.require((original.get("format")==3)==(current[-1].get("format")==3),
-                       "native authorization route changed")
-        if original.get("format")==3:
+        def route(proof):
+            return proof.get("format") if proof.get("format") in (3,4) else "manual"
+        policy.require(route(original)==route(current[-1]),"native authorization route changed")
+        if original.get("format") in (3,4):
             policy.require(current[-1]["rc_policy"]==original["rc_policy"],
                            "original automatic RC applicability changed")
         policy.require(current[-1]["run_id"] not in {original["run_id"],*(p["run_id"] for p in prior)},
@@ -212,6 +214,9 @@ def apply_event(record,state,facts):
         current=facts["closeout"]
         policy.require(current.get("stage") in ("BRANCH_PENDING","PR_PENDING","MERGE_PENDING","COMPLETE"),
                        "invalid closeout stage")
+        if updated["plan"].get("version_mode")=="rc-tag-only-v1":
+            policy.require(current=={"format":1,"stage":"COMPLETE","scope":"RC_NO_STABLE_MUTATION"},
+                           "lightweight RC cannot mutate Stable metadata")
         if prior:
             policy.require(prior["stage"]!="COMPLETE","completed closeout is immutable")
             if current.get("generation")==prior.get("generation"):

@@ -85,6 +85,12 @@ def run(store,publisher,actions,row,root,env,approval,*,native_proof=None):
                                acceptance_sha256=value["acceptance_sha256"])
         policy.require(approval==value["approval"],"original approval changed")
         publisher.approval=approval
+    from release_rc_distribution import enabled,candidate_data as rc_data
+    if enabled(row):
+        with rc_data(root,row,publisher,env) as data:
+            publisher.rc_context=(root,row,env)
+            publisher.candidate_root=data
+            return run_candidate(store,publisher,actions,row,data,env,approval,None,native_proof=native_proof)
     if env.get("BW_PUBLICATION_RESUME"):
         from release_controller_recovery import candidate_data
         with candidate_data(root,row,publisher,actions,env) as (data,guard):
@@ -97,6 +103,8 @@ def run(store,publisher,actions,row,root,env,approval,*,native_proof=None):
 
 def run_candidate(store,publisher,actions,row,root,env,approval,guard,*,native_proof=None):
     claim=row["candidate_build"]
+    from release_rc_distribution import enabled,exact_report as rc_report
+    lightweight=enabled(row)
     policy.require(policy.git(root,"rev-parse","HEAD").decode().strip()==claim["source"],"prepared source changed")
     if guard is None:
         publisher.require_candidate_source(claim["source"])
@@ -108,10 +116,13 @@ def run_candidate(store,publisher,actions,row,root,env,approval,guard,*,native_p
                            and approval["plan_sha256"]==row["plan_sha256"],"approval does not bind original intent")
             run_id,attempt,dispatch=(approval["acceptance_run_id"],approval["acceptance_attempt"],
                                      approval["acceptance_dispatch_source"])
-            if not env.get("BW_PUBLICATION_RESUME"):
+            if lightweight:
+                policy.require((run_id,attempt,dispatch)==(claim["run_id"],claim["attempt"],claim["dispatch_source"]),
+                               "approval must refer to original RC distribution")
+            elif not env.get("BW_PUBLICATION_RESUME"):
                 policy.require((run_id,attempt,dispatch)==(int(env["GITHUB_RUN_ID"]),int(env["GITHUB_RUN_ATTEMPT"]),env["GITHUB_SHA"]),
                                "approval must refer to this original acceptance")
-            report=exact_report(actions,claim,root,directory,run_id,attempt,dispatch)
+            report=rc_report(actions,row,root,directory) if lightweight else exact_report(actions,claim,root,directory,run_id,attempt,dispatch)
             from release_seal_journal import verify
             verify(report["candidate"],row.get("candidate_seal_sha256"))
             approval=bind_approval(approval,row,seal_sha256=policy.fingerprint(report["candidate"]),
@@ -128,14 +139,15 @@ def run_candidate(store,publisher,actions,row,root,env,approval,guard,*,native_p
                 policy.require(r==report and d==directory and p==root,
                                "publication report was not independently verified")
             publisher.verify_candidate=verify
-            prs=http.verified_pr_delta(publisher.http,root,row["plan"]["stable_baseline"]["source"],claim["source"])
+            prs=[] if lightweight else http.verified_pr_delta(publisher.http,root,row["plan"]["stable_baseline"]["source"],claim["source"])
             row=publication.begin(store,publisher,row,report,prs,approval,directory,root,guard=guard)
         else:
             if native_proof is not None:
                 # A fresh approval of a partial publication must recheck the
                 # original core evidence after admission, not just asset bytes.
-                report=exact_report(actions,claim,root,directory,approval["acceptance_run_id"],
-                                    approval["acceptance_attempt"],approval["acceptance_dispatch_source"])
+                report=rc_report(actions,row,root,directory) if lightweight else exact_report(
+                    actions,claim,root,directory,approval["acceptance_run_id"],
+                    approval["acceptance_attempt"],approval["acceptance_dispatch_source"])
                 policy.require(policy.fingerprint(report)==row["publication"]["acceptance_sha256"],
                                "original accepted report changed after review")
                 seal=report["candidate"]
@@ -205,7 +217,9 @@ def main():
     receipt=result["publication_receipt"]
     write_summary({"status":"PUBLISHED_EXACT_READBACK","reason":"Exact public asset bytes, tag and release identity were independently verified.",
                    "intent_id":result["intent_id"],"tag":receipt["tag"],"source":receipt["source"],
-                   "release_id":receipt["release_id"],"next_action":"Follow the metadata-only closeout; public visibility is not metadata COMPLETE."})
+                   "release_id":receipt["release_id"],
+                   "next_action":("RC delivery recorded; Stable selector unchanged." if result["plan"].get("version_mode")=="rc-tag-only-v1"
+                                  else "Follow the metadata-only closeout; public visibility is not metadata COMPLETE.")})
     print("PUBLISHED_EXACT_READBACK",receipt["tag"],receipt["release_id"])
 
 

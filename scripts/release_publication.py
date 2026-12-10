@@ -49,8 +49,9 @@ def observed(value, message):
 
 def checked_report(row, report):
     require_plan(row["plan"],PRODUCTION)
-    policy.require(row["plan"].get("version_mode") != "rc-tag-only-v1",
-                   "tag-only RC requires its own distribution evidence contract")
+    from release_rc_distribution import enabled,checked_report as rc_report
+    if enabled(row):
+        return rc_report(row,report)
     claim=row.get("candidate_build")
     policy.require(claim is not None and report.get("claim")==claim,"wrong accepted candidate")
     rebuilt=acceptance.report(claim,report["candidate"],report["native"],report["quality"])
@@ -66,10 +67,11 @@ def capsule(row, report, pull_requests, approval, latest):
     seal=checked_report(row,report)
     # Approval is supplied only by a separately trusted authorization adapter,
     # not by a dispatch input or the candidate report. It binds all extra gates.
+    from release_rc_distribution import approval_ok
     policy.require(approval.get("intent_id")==row["intent_id"]
                    and approval.get("acceptance_sha256")==policy.fingerprint(report)
                    and approval.get("plan_sha256")==row["plan_sha256"]
-                   and approval.get("additional_gates_verified") is True
+                   and approval_ok(row,approval)
                    and isinstance(approval.get("evidence"),list) and bool(approval["evidence"])
                    and all(isinstance(s,str) and s.strip() for s in approval["evidence"])
                    and isinstance(approval.get("approved_by"),str) and approval["approved_by"],
@@ -110,6 +112,12 @@ def validate_capsule(row):
         entry=value["files"][name]
         policy.require(candidate.positive(entry["size"]) and entry["size"]<=limit
                        and policy.DIGEST.fullmatch(entry["sha256"]),"invalid publication asset identity")
+    from release_rc_distribution import enabled,approval_ok
+    if enabled(row):
+        policy.require(value["prerelease"] and approval_ok(row,value["approval"]),
+                       "RC publication capsule lacks distribution-only approval")
+    else:
+        policy.require(not value["approval"].get("distribution_only_verified"),"RC approval cannot qualify Stable")
     policy.require(row["publication_stage"] in STAGES,"invalid publication stage")
     return value
 
@@ -127,7 +135,8 @@ def begin(store, api, row, report, pull_requests, approval, directory, root, *, 
     a=seal["assets"]
     policy.require(policy.git(root,"rev-parse","HEAD").decode().strip()==a["source"],
                    "publication source checkout mismatch")
-    policy.require(candidate.asset_identity(directory,a["tag"],a["source"],root)==a,
+    options={"source_version":row["plan"]["source_version"]} if row["plan"].get("version_mode")=="rc-tag-only-v1" else {}
+    policy.require(candidate.asset_identity(directory,a["tag"],a["source"],root,**options)==a,
                    "local accepted assets differ")
     if guard is None:
         api.require_candidate_source(a["source"])
@@ -251,7 +260,10 @@ def reconcile(store, api, row):
     if row["state"]=="PUBLISHED":
         policy.require(row["publication_receipt"]==receipt,"published receipt changed")
         return row
-    return intents.transition(store,row,"PUBLISHED",publication_stage="PUBLISHED",publication_receipt=receipt)
+    facts={}
+    if row["plan"].get("version_mode")=="rc-tag-only-v1":
+        facts["closeout"]={"format":1,"stage":"COMPLETE","scope":"RC_NO_STABLE_MUTATION"}
+    return intents.transition(store,row,"PUBLISHED",publication_stage="PUBLISHED",publication_receipt=receipt,**facts)
 
 
 def advance(store, api, row, directory, root, approval, *, guard=None):
@@ -278,7 +290,8 @@ def advance(store, api, row, directory, root, approval, *, guard=None):
         guard.require_record(row)
     policy.require(policy.git(root,"rev-parse","HEAD").decode().strip()==source,
                    "publication source checkout mismatch")
-    actual=candidate.asset_identity(directory,tag,source,root)
+    options={"source_version":row["plan"]["source_version"]} if row["plan"].get("version_mode")=="rc-tag-only-v1" else {}
+    actual=candidate.asset_identity(directory,tag,source,root,**options)
     policy.require(actual["files"]==value["files"],"accepted asset bytes changed")
     policy.require(api.authenticated_latest_id()==value["previous_latest_id"],"stable Latest changed before visibility")
     ref=api.read_tag(tag)

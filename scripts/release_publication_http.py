@@ -210,6 +210,7 @@ class Publisher:
         self.controller_guard=None
         self.candidate_root=None
         self.native_authorization=None
+        self.rc_context=None
 
     def require_authorized(self,approval):
         policy.require(self.approval is not None and approval==self.approval,"publication authorization missing or changed")
@@ -287,6 +288,14 @@ class Publisher:
     def asset_bytes(self,aid): return self.http.asset(aid,candidate.MAX_BINARY)
 
     def require_candidate_source(self,source):
+        if self.rc_context is not None:
+            from release_rc_distribution import controller_context
+            from release_controller_recovery import head
+            root,row,env=self.rc_context
+            policy.require(row["merged_source"]==source and self.candidate_root is not None
+                           and head(self.candidate_root)==source,"RC candidate data changed")
+            controller_context(root,row,env,self)
+            return
         live=self.protected_head()
         if self.candidate_root is None:
             policy.require(live==source,"protected source changed")
