@@ -1,6 +1,6 @@
 # Script and maintenance engineering roadmap (#276)
 
-Status: **S1 implemented in representative scenarios; final UNKNOWN recovery witness outstanding**. Zero owner shell relay observed in the supported installed lifecycle cases below, not universal BOB acceptance. Baseline: `d5a502b60fef73954c34a7a45566ba299547ecdd` (v1 after v1.3.1 publication). The owner has narrowed #276 to scripts and development/release infrastructure before Controller changes. This supersedes the previous execution order, not its evidence or longer-term engineering goals.
+Status: **S1 accepted at the owner-approved representative and synthetic evidence boundary; S2 next**. Zero owner shell relay observed in the supported installed lifecycle cases below, not universal BOB acceptance. The real first UNKNOWN recovery through BOB is deferred, not passed. Baseline: `d5a502b60fef73954c34a7a45566ba299547ecdd` (v1 after v1.3.1 publication). The owner has narrowed #276 to scripts and development/release infrastructure before Controller changes. This supersedes the previous execution order, not its evidence or longer-term engineering goals.
 
 ## Scope and objectives
 
@@ -81,7 +81,7 @@ The existing [release operations](../process/RELEASE_OPERATIONS.md#operator-entr
 
 For each stage, sync/reconcile current v1, trace actual callers, inspect existing tests, and reuse relevant evidence. Reproduce a concrete gap where necessary, compare practical alternatives including no change, adjust scope/order, implement the smallest justified changes, and verify against focused negative controls and applicable installed evidence. Record real results and known gaps. Close, defer or split tasks whose benefit does not justify added complexity. Require a new owner decision for material scope, safety, compatibility, release or product-contract changes. No mandatory extra procedural framework. Preserve supported historical recovery/receipt readers and relevant CI evidence. Do not infer from filename or size that a script is redundant.
 
-## Active phases (script-only; S0 scoped investigation complete, S1 in progress, S2–S6 pending)
+## Active phases (script-only; S0 complete, S1 accepted with recorded limits, S2–S6 pending)
 
 S1 is the first enabling milestone for the long-term BoxWeave-on-BoxWeave development capability, including future PRs; it is also the foundation for the rest of #276. S0 must be focused enough to produce an actionable first fixture and should not delay the first useful end-to-end test by auditing unrelated scripts. Broader inventories can be expanded during their respective stages. S3 is a supporting validation track from the earliest useful candidate, not a late one-off release exercise.
 
@@ -421,3 +421,41 @@ Expose local-composition and mcp-workflow through the existing offline
 bwdev bob catalog and index the common developer guide in dev/INDEX.md.
 This is discovery only; no change to execution, credential or approval
 paths. S1 remains open and the PR stays draft.
+
+### S1 sign-off — 2026-12-10 Pacific
+
+The owner accepts the synthetic UNKNOWN recovery orchestration witness and
+requests S1 sign-off if no other enabling work remains. The original
+installed-native evidence boundary is retained; the historical outstanding
+statements above describe their respective earlier checkpoints.
+
+| Slice | Sign-off evidence |
+| --- | --- |
+| S1.1 discovery | Exact-source catalog and planner parity regressions; common developer entrypoints indexed. |
+| S1.2 MCP | Installed transfer/copy and composed workflow witnesses; portable hosted profile PASS. |
+| S1.3 source, build and Artifact | Independent exact-tree source preparation, build and reviewed candidate import; installed independent-recipient 1 MiB witness in the existing authorized hosted fixture. |
+| S1.4 lifecycle | Seven successful installed effects across two disposable labs and two release candidates; negative and interruption tests; synthetic issue review/Apply/Verify/Inspect accepted by the owner. |
+| S1.5 reuse and evidence | Typed pipeline, explicit stage-boundary continuation, original receipt checks, recorded execution projection, developer guide and recorded owner-relay counts. |
+
+Independent synthetic test lab pr276-bob-transport-test-lab ran the new
+end-to-end adapter test at tree edde9b66fc72f2735d279763b317591801c1c2c7
+(remote commit 0ea0cd8896830c96279aa119d6edd7acde6b45f5). The real
+Python subprocess uses only temporary synthetic JSON; native dispatch,
+installed identity and observations are test doubles. No actual UNKNOWN
+ledger or native recovery effect was created. The final targeted rerun
+(operation 4d9dd9183f5ad0d4133cc16901cf9e35, guest exit 0) passed 15
+bwdev BOB, 55 local BOB, 12 Artifact Handoff, 4 MCP Workflow and 5 MCP
+Transfer tests (91 total), with clean source and diff checks.
+
+**Deferred evidence and coverage limits:** real first BOB UNKNOWN Apply
+and independent original/Activity/native verification; nonempty retirement
+and native interrupted-maintenance Resume through the adapter; positive
+candidate-receipt-to-install/upgrade pipeline integration beyond the
+separate build/import and actual direct lifecycle witnesses; and a matched
+whole-workflow caller/time baseline. Existing native human-facing contracts
+remain supported independently. Preserve the earlier refusal evidence;
+none of these limits is converted to PASS by the milestone decision.
+Do not claim universal autonomy. No additional enabling implementation is
+required for S1 under this acceptance scope. Start S2 separately, retaining
+normal PR-wide exact-head quality and native gates before merge. Latest
+implementation-head CI was not yet complete at this sign-off.
