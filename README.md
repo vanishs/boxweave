@@ -1,6 +1,8 @@
-# BoxWeave
-
 <div align="center">
+
+<img src="docs/assets/boxweave-logo.svg" alt="BoxWeave logo" width="112" />
+
+# BoxWeave
 
 [English](README.md) · [简体中文](README.zh-CN.md)
 
