@@ -1,6 +1,6 @@
 # Script and maintenance engineering roadmap (#276)
 
-Status: **S1 accepted at the owner-approved representative and synthetic evidence boundary; S2 next**. Zero owner shell relay observed in the supported installed lifecycle cases below, not universal BOB acceptance. The real first UNKNOWN recovery through BOB is deferred, not passed. Baseline: `d5a502b60fef73954c34a7a45566ba299547ecdd` (v1 after v1.3.1 publication). The owner has narrowed #276 to scripts and development/release infrastructure before Controller changes. This supersedes the previous execution order, not its evidence or longer-term engineering goals.
+Status: **S1 accepted at the owner-approved representative and synthetic evidence boundary; S2 source investigation started**. Zero owner shell relay observed in the supported installed lifecycle cases below, not universal BOB acceptance. The real first UNKNOWN recovery through BOB is deferred, not passed. Baseline: `d5a502b60fef73954c34a7a45566ba299547ecdd` (v1 after v1.3.1 publication). The owner has narrowed #276 to scripts and development/release infrastructure before Controller changes. This supersedes the previous execution order, not its evidence or longer-term engineering goals.
 
 ## Scope and objectives
 
@@ -81,7 +81,7 @@ The existing [release operations](../process/RELEASE_OPERATIONS.md#operator-entr
 
 For each stage, sync/reconcile current v1, trace actual callers, inspect existing tests, and reuse relevant evidence. Reproduce a concrete gap where necessary, compare practical alternatives including no change, adjust scope/order, implement the smallest justified changes, and verify against focused negative controls and applicable installed evidence. Record real results and known gaps. Close, defer or split tasks whose benefit does not justify added complexity. Require a new owner decision for material scope, safety, compatibility, release or product-contract changes. No mandatory extra procedural framework. Preserve supported historical recovery/receipt readers and relevant CI evidence. Do not infer from filename or size that a script is redundant.
 
-## Active phases (script-only; S0 complete, S1 accepted with recorded limits, S2–S6 pending)
+## Active phases (script-only; S0 complete, S1 accepted with recorded limits, S2 research started, S3–S6 pending)
 
 S1 is the first enabling milestone for the long-term BoxWeave-on-BoxWeave development capability, including future PRs; it is also the foundation for the rest of #276. S0 must be focused enough to produce an actionable first fixture and should not delay the first useful end-to-end test by auditing unrelated scripts. Broader inventories can be expanded during their respective stages. S3 is a supporting validation track from the earliest useful candidate, not a late one-off release exercise.
 
@@ -459,3 +459,88 @@ Do not claim universal autonomy. No additional enabling implementation is
 required for S1 under this acceptance scope. Start S2 separately, retaining
 normal PR-wide exact-head quality and native gates before merge. Latest
 implementation-head CI was not yet complete at this sign-off.
+
+## S2 — source organization and distribution investigation (2026-12-10 Pacific)
+
+Owner requested S2 research first and authorized incorporating subsequently
+discovered S1 omissions in S2. S1 sign-off above remains valid within its
+accepted evidence boundary. Inspected exact PR head `7ab0fcbd8c51cd8c849c70d2f86772d15923a9a0`;
+GitHub compare against current v1 reports 22 ahead, zero behind (base
+`d5a502b60fef73954c34a7a45566ba299547ecdd`). This is a focused source
+and caller investigation, not a comprehensive repository-wide caller scan,
+executed test result or new installed-native evidence.
+
+### S2.1 Findings and compatibility constraints
+
+| Source/caller | Observation and implication |
+| --- | --- |
+| [install.sh](../../install.sh) | 1,077 lines including shell framing; inline stdlib Python, unconditional bottom-level main invocation and exception handling. The wrapper already works as a single file outside a checkout. Separate importable implementation would improve normal unit test access. Preserve argv, stdin/terminal behavior, exit codes and all native review and postflight logic. |
+| [uninstall.sh](../../uninstall.sh), [uninstall_core.py](../../scripts/uninstall_core.py) | 11-line checkout launcher and 4,969-line importable core (line counts include trailing split entry). Existing core is directly tested. The executed core digest participates in reviewed preview identity; source and bundled core digests must match. No evidence justifying a wholesale module split yet. |
+| [v1_release_manifest.py](../../scripts/v1_release_manifest.py), [v1-release.yml](../../.github/workflows/v1-release.yml) | Release assembly copies exact installer bytes and embeds exact uninstaller core bytes with an executed-core digest. Existing asset size limits, seven-asset inventory, manifest/checksums, release seal and public readback must remain valid. |
+| [test_v1_release_manifest.py](../../scripts/test_v1_release_manifest.py), [pr188_h3a_oauth.py](../../scripts/pr188_h3a_oauth.py) | Tests include exact installed-wrapper bytes, standalone help, retired-route refusals, embedded core identity and missing source-core handling. Installer guided and OAuth tests currently extract the heredoc and remove the invocation tail before executing it. Direct import is a concrete maintainability improvement. |
+| [release_rc_distribution.py](../../scripts/release_rc_distribution.py) | Protected controller's candidate_data materializes a fixed set of regular bounded Git blobs, including install.sh and scripts/uninstall_core.py, not arbitrary topic scripts. Switching the root installer to a thin launcher would break this older controller's ability to distribute a self-contained installer unless coordinated with the protected packager. Avoid introducing a bootstrap dependency or executing candidate Python in the publication controller. |
+| [n2_installed_lifecycle.sh](../../scripts/n2_installed_lifecycle.sh), [n2_installed_lifecycle.py](../../scripts/n2_installed_lifecycle.py), [v1-s2-native.yml](../../.github/workflows/v1-s2-native.yml), [Makefile](../../Makefile) | Existing checkout entrypoints are invoked directly; scripts/** is included in native workflow path filters and ci-python discovers test_*.py. ci-shell currently checks shell syntax, not generated/core byte parity. Keep established entrypoint names and native test scopes. |
+| [quick start](../getting-started/QUICK_START.md), [manual install](../getting-started/MANUAL_INSTALL.md) | Public interface downloads and verifies a standalone Release script; no additional installed Python package or source checkout should be required. Existing exact-release historical assets remain immutable. |
+
+### S2.2 Architecture comparison and provisional choice
+
+- Retain the current layout: no distribution compatibility cost, but keep
+  brittle installer heredoc extraction in tests and asymmetric source
+  ergonomics. Valid fallback if extraction cannot preserve behavior.
+- Make both source entrypoints thin launchers and generate standalone
+  artifacts only at packaging time: cleaner tracked source, but changes
+  existing standalone install.sh behavior and protected RC candidate-data
+  and exact-source reconstruction assumptions. Not preferred for this PR.
+- **Preferred candidate:** one authoritative importable installer core
+  (scripts/install_core.py) and a deterministic checked-in generated
+  standalone root install.sh; retain the existing importable uninstaller
+  core and checkout launcher plus existing release bundling. Keep release
+  packager copying install.sh unchanged. Mark generated code, provide a
+  small stdlib regeneration/check tool, and fail CI on drift. The generated
+  installer is a distribution copy, never an independently maintained
+  implementation. This trades additional tracked bytes for avoiding an
+  otherwise unnecessary protected-controller rollout, preserving standalone
+  source consumers and making the installer directly testable. Do not
+  introduce a shared runtime module merely because two files have similar
+  utility names. Revisit if regeneration and parity cost outweigh benefit.
+
+The selection is provisional pending complete caller tracing (including
+release reconstruction and historical maintenance readers), extraction
+and compatibility tests. No installer or uninstaller implementation has
+changed in this research checkpoint.
+
+### S2.3 S1 cross-check and retained evidence
+
+BOB source_identity requires an exact clean Git checkout and records its
+tree. bob_workspace, bob_preflight, bob_candidate and bob_lifecycle also
+record install.sh wrapper bytes; retirement binds uninstall.sh while the
+native review separately records uninstaller core identity. This is not
+proof of an existing exploit or failed S1 test: the exact tree already
+binds tracked files. However, the new source/package layout must keep the
+portable candidate receipt and lifecycle binding meaningful. Explicitly
+test source/core/generated-wrapper mismatch, changed retirement core,
+wrong commit, stale receipt and old receipt rejection/compatibility.
+Where justified, add explicit core identity or parity checks in the
+existing BOB interfaces rather than a second receipt system. Do not
+silently reinterpret or replay an old review. Prioritize a positive
+candidate-import-to-install/upgrade pipeline witness and supported
+interrupted-maintenance/nonempty-retirement coverage when exercising S2
+in disposable labs. Real first UNKNOWN BOB Apply remains deferred unless
+an eligible original and supported authorized test context are available;
+the accepted synthetic witness is not real native proof. Record whole
+workflow interaction/time comparisons where actually measured.
+
+### S2 execution order
+
+| Step | Deliverable / exit criteria |
+| --- | --- |
+| S2.1 | Focused source/caller and protected packaging investigation (this record); finish remaining caller/contract trace before changing distribution. |
+| S2.2 | Extract installer to importable core without behavior changes; deterministic generated standalone root wrapper, drift check, direct-import tests; preserve normal CLI and independent install/uninstall iteration. |
+| S2.3 | Audit uninstaller boundaries and actual duplication with installer; retain existing large core unless focused changes have demonstrated value. Preserve retirement, purge, archive, digest and resume semantics. |
+| S2.4 | Verify deterministic generation and exact release byte/manifest compatibility, isolated standalone help and safe negative controls, missing/changed source, source-versus-bundle parity and existing historical reader/reconstruction paths. |
+| S2.5 | Recheck BOB receipts and candidate/lifecycle composition; fix demonstrated S1 gaps, extend focused regressions without changing authority boundaries. |
+| S2.6 | Exact-head local/CI checks and applicable disposable installed lifecycle evidence (fresh, upgrade, retirement, resume as supported); record original operations, independently verified outcomes, and deferred coverage. Use S3 only if an actual authorized packaged candidate is needed. |
+
+S2 research is started; implementation and verification are pending.
+No Go production, native policy, MCP, authority, Host or publication changes
+were made in this checkpoint.
