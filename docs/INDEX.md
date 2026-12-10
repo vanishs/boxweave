@@ -1,6 +1,6 @@
 # BoxWeave documentation
 
-New to BoxWeave? Start with the [README](../README.md) and [product overview and FAQ](product/PRODUCT.md). For actual work, choose [use BoxWeave](getting-started/USE_BOXWEAVE.md) for your own workloads or [develop BoxWeave](development/README.md) to change this project. Both share [installation](getting-started/MANUAL_INSTALL.md) and [MCP connection](getting-started/CONNECT_MCP.md). Choose a guide based on what you want to do. Historical engineering records are retained separately from current instructions. The table below identifies where shared current facts live; overview pages link to them rather than maintaining independent copies.
+New to BoxWeave? Start with the [README](../README.md) ([简体中文](../README.zh-CN.md)) and [product overview and FAQ](product/PRODUCT.md). For actual work, choose [use BoxWeave](getting-started/USE_BOXWEAVE.md) for your own workloads or [develop BoxWeave](development/README.md) to change this project. Both share [installation](getting-started/MANUAL_INSTALL.md) and [MCP connection](getting-started/CONNECT_MCP.md). Choose a guide based on what you want to do. Historical engineering records are retained separately from current instructions. The table below identifies where shared current facts live; overview pages link to them rather than maintaining independent copies.
 
 | Fact | Reference |
 | --- | --- |
@@ -27,6 +27,8 @@ Historical counts and versions in dated plans, tests and reports remain valid ev
 | First Box, build/test, persistent storage, network and interrupted work | [Usage guide and examples](getting-started/USE_BOXWEAVE.md), [optional product Skills](getting-started/AGENT_SKILLS.md) |
 | Upgrade or retire a controller | [Existing installations](getting-started/MANUAL_INSTALL.md#existing-installations) |
 | Diagnose or recover interrupted work | [Doctor/Recover](process/DOCTOR_RECOVER.md), [UNKNOWN recovery](process/UNKNOWN_MANUAL_RECOVERY.md), [optional diagnostic Skill](getting-started/AGENT_SKILLS.md) |
+| Follow concrete tool sequences for Box, Exec, files, Volume and Artifact workflows | [MCP workflow examples](getting-started/MCP_WORKFLOWS.md) |
+| Compare v1.3.0 and earlier release capabilities | [Release compatibility](getting-started/RELEASE_COMPATIBILITY.md) |
 | Check release availability or version changes | [Current stable distribution](../CURRENT_STABLE_RELEASE.md), [Status](STATUS.md), [Releases](https://github.com/vanishs/boxweave/releases), [versioning and client refresh](process/VERSIONING.md) |
 | Test an installed controller | [Python acceptance](verification/MCP_PYTHON_ACCEPTANCE.md), [Agent acceptance](verification/MCP_AGENT_ACCEPTANCE.md) |
 | Understand terminology | [Glossary](GLOSSARY.md) |
