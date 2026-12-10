@@ -92,6 +92,25 @@ class RCDistributionTests(unittest.TestCase):
         self.assertEqual(proof["format"],4 if automatic else 2)
         return auth
 
+    def test_allocated_rc_core_may_differ_from_tracked_version(self):
+        from v1_release_manifest import assemble
+        from v1_stable_gate import verify_candidate_assets
+        core,_=policy.parse_tag(self.tag)
+        allocated=policy.core_tag((core[0],core[1],core[2]+1))+"-rc.1"
+        output=self.a.x.d/"allocated"
+        output.mkdir()
+        for arch in ("amd64","arm64"):
+            (output/f"boxweave-{allocated}-linux-{arch}").write_bytes(
+                (self.a.x.assets/f"boxweave-{self.tag}-linux-{arch}").read_bytes())
+        assemble(output,allocated,self.source,self.root/"install.sh",root=self.root)
+        self.assertTrue(verify_candidate_assets(output,allocated,self.source,self.root,
+                        source_version=self.claim["source_version"]))
+        with self.assertRaisesRegex(ValueError,"VERSION mismatch"):
+            verify_candidate_assets(output,allocated,self.source,self.root)
+        with self.assertRaisesRegex(ValueError,"invalid tag-only RC VERSION"):
+            verify_candidate_assets(output,policy.core_tag(core),self.source,self.root,
+                                    source_version=self.claim["source_version"])
+
     def test_exact_report_is_not_stable_acceptance(self):
         self.assertEqual(pub.checked_report(self.row,self.report),self.seal)
         self.assertEqual(self.report["coverage"]["full_source_regression"],"NOT_RUN")

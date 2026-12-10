@@ -90,6 +90,29 @@ class PreparationWorkflowTests(unittest.TestCase):
         self.assertIn("needs: validate-inputs",capture)
         self.assertIn("needs.validate-inputs.result == 'success'",publication)
 
+    def test_lightweight_rc_workflow_separates_controller_and_candidate(self):
+        root=Path(__file__).resolve().parent.parent
+        workflow=(root/".github/workflows/v1-release-orchestration.yml").read_text()
+        def job(name):
+            return re.split(r"\n  [a-z][a-z0-9-]*:\n",workflow.split("\n  "+name+":\n",1)[1],maxsplit=1)[0]
+        self.assertIn("pull-requests: read",job("capture"))
+        for name in ("candidate-build","candidate-package","candidate-recover"):
+            section=job(name)
+            self.assertIn("path: rc-source",section)
+            self.assertIn("&& github.sha || needs.prepare.outputs.source",section)
+            self.assertIn("--root",section)
+            self.assertNotIn("secrets.",section)
+            self.assertNotIn(": write",section)
+        for name in ("prepared-n2","prepared-s25"):
+            self.assertIn("needs.prepare.outputs.lightweight_rc != 'true'",job(name))
+        for name in ("publication-review","publish-prepared"):
+            section=job(name)
+            self.assertIn("needs.prepare.outputs.lightweight_rc == 'true' && needs.candidate-bind.result == 'success'",section)
+            self.assertIn("needs.prepare.outputs.lightweight_rc != 'true' && needs.prepared-crosswalk.result == 'success'",section)
+            self.assertNotIn("path: rc-source",section)
+            self.assertIn("BOXWEAVE_RELEASE_LIGHTWEIGHT_RC_AUTOMATIC",section)
+        self.assertIn("needs.publication-review.outputs.lightweight_rc != 'true'",job("closeout"))
+
     def test_diagnose_retire_and_publication_routes_exclusive(self):
         root=Path(__file__).resolve().parent.parent
         workflow=(root/".github/workflows/v1-release-orchestration.yml").read_text()
