@@ -1,6 +1,6 @@
 import copy
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import release_intent as ri
 
@@ -183,6 +183,59 @@ class IntentTests(unittest.TestCase):
             self.record = copy.deepcopy(self.store.rows[self.record["intent_id"]])
             self.assertEqual(self.step(), ready)
         self.assertEqual(self.api.calls, ["branch", "pr", "merge"])
+
+    def test_delayed_post_effect_reads_do_not_repeat_writes(self):
+        self.until("BRANCH_PENDING")
+        with patch.object(self.api,"read_branch",side_effect=[None,None,B]), patch.object(ri.time,"sleep") as sleep:
+            self.assertEqual(self.step(),"BRANCH_READY")
+            sleep.assert_called_once_with(1)
+        self.until("PR_PENDING")
+        def pr_lag():
+            if "pr" not in self.api.calls or pr_lag.first:
+                pr_lag.first = "pr" not in self.api.calls
+                return None
+            return copy.deepcopy(self.api.pr)
+        pr_lag.first = True
+        with patch.object(self.api,"read_pr",side_effect=pr_lag), patch.object(ri.time,"sleep") as sleep:
+            self.assertEqual(self.step(),"PR_READY")
+            sleep.assert_called_once_with(1)
+        self.api.checks = [good_check()]
+        self.until("MERGE_PENDING")
+        stale = copy.deepcopy(self.api.pr)
+        def merge_read():
+            if "merge" in self.api.calls and merge_read.first:
+                merge_read.first = False
+                return stale
+            return copy.deepcopy(self.api.pr)
+        merge_read.first = True
+        with patch.object(self.api,"read_pr",side_effect=merge_read), patch.object(ri.time,"sleep") as sleep:
+            self.assertEqual(self.step(),"SOURCE_READY")
+            sleep.assert_called_once_with(1)
+        self.assertEqual(self.api.calls,["branch","pr","merge"])
+
+    def test_readback_timeout_and_foreign_branch_fail_closed(self):
+        self.until("BRANCH_PENDING")
+        with patch.object(self.api,"read_branch",return_value=None), patch.object(ri.time,"sleep") as sleep:
+            with self.assertRaisesRegex(ri.ObservationPending,"version branch readback pending"):
+                self.step()
+            self.assertEqual([c.args[0] for c in sleep.call_args_list],[1,2,4,8])
+        self.assertEqual(self.record["state"],"BRANCH_PENDING")
+        self.assertEqual(self.api.calls,["branch"])
+        with patch.object(self.api,"read_branch",return_value=C), patch.object(ri.time,"sleep") as sleep:
+            with self.assertRaisesRegex(ValueError,"branch contains unexpected changes"):
+                self.step()
+            sleep.assert_not_called()
+        self.assertEqual(self.api.calls,["branch"])
+        self.assertEqual(self.step(),"BRANCH_READY")
+
+    def test_post_effect_read_error_is_not_retried(self):
+        self.until("BRANCH_PENDING")
+        with patch.object(self.api,"read_branch",side_effect=[None,PermissionError("forbidden")]), patch.object(ri.time,"sleep") as sleep:
+            with self.assertRaises(PermissionError):
+                self.step()
+            sleep.assert_not_called()
+        self.assertEqual(self.api.calls,["branch"])
+        self.assertEqual(self.record["state"],"BRANCH_PENDING")
 
     def test_permission_denial_no_success(self):
         self.until("BRANCH_PENDING")

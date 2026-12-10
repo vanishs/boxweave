@@ -237,7 +237,11 @@ def prepare(root, source, run_id, actor, channel, store, api, inventory_api,
 
     while row["state"] not in TERMINAL:
         previous = row["revision"]
-        row = intent.advance(store, api, row, observe_wait=report_wait)
+        try:
+            row = intent.advance(store, api, row, observe_wait=report_wait)
+        except intent.ObservationPending as exc:
+            exc.intent_id = row["intent_id"]
+            raise
         if row["revision"] == previous:
             if time.monotonic() >= deadline:
                 break
@@ -378,7 +382,10 @@ def main():
     except (ValueError, OSError, TypeError, KeyError, AttributeError, RuntimeError,
             subprocess.SubprocessError) as exc:
         from release_status import emit_failure
-        emit_failure(exc,args.stage,identity={"intent_id":args.resume} if policy.DIGEST.fullmatch(args.resume) else None)
+        key = getattr(exc,"intent_id",None) if isinstance(exc,intent.ObservationPending) else None
+        if not key:
+            key = args.resume
+        emit_failure(exc,args.stage,identity={"intent_id":key} if policy.DIGEST.fullmatch(key) else None)
         return 2
 
 

@@ -109,9 +109,14 @@ class RemoteStore:
                     "tree": require_sha(tree["sha"]), "parents": [require_sha(parent)]})
         sha = require_sha(commit["sha"])
         self.http.patch("git/refs/heads/release-intent-journal", {"sha": sha, "force": False})
-        observed, current = self.read()
-        policy.require(observed == sha and policy.json_bytes(current) == raw,
-                       "journal write readback mismatch")
+        def readback():
+            observed, current = self.read()
+            if observed == parent and observed != sha:
+                raise intent.ObservationPending("journal ref readback pending")
+            policy.require(observed == sha and policy.json_bytes(current) == raw,
+                           "journal write readback mismatch")
+
+        intent.observe(readback)
 
     def get(self, key):
         return self.read()[1]["intents"].get(key)

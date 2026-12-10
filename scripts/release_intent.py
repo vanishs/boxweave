@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import time
 
 import release_version_plan as policy
 from release_repository import PRODUCTION, Repository, require_plan
@@ -38,6 +39,28 @@ EDGES = {
 for _state in ("PLANNED","BRANCH_PENDING","BRANCH_READY","PR_PENDING","PR_READY","MERGE_PENDING","SOURCE_READY","BLOCKED"):
     EDGES[_state].add("RETIRED")
 PUBLICATION_STAGES = ("TAG_PENDING","DRAFT_PENDING","UPLOAD_PENDING","VISIBILITY_PENDING","PUBLISHED")
+
+
+class ObservationPending(ValueError):
+    """A known post-effect observation is not yet established; no write retry."""
+
+
+def observe(read):
+    """Retry only explicit pending readback, never conflicts or mutations."""
+    for delay in (1, 2, 4, 8, None):
+        try:
+            return read()
+        except ObservationPending:
+            if delay is None:
+                raise
+            print("RELEASE_READBACK_WAIT", "seconds="+str(delay), flush=True)
+            time.sleep(delay)
+
+
+def observed(value, message):
+    if value is None:
+        raise ObservationPending(message)
+    return value
 
 
 def digest(value):
@@ -305,10 +328,27 @@ def exact_merge(api, record, pr):
     merge = pr.get("merge_commit_sha")
     policy.require(pr.get("merged") is True and isinstance(merge, str) and policy.SHA.fullmatch(merge),
                    "merge result unverified")
-    policy.require(api.protected_head() == merge, "v1 advanced after merge; replan required")
+    def merged_head():
+        head = api.protected_head()
+        if head == record["source"]:
+            raise ObservationPending("version merge head readback pending")
+        policy.require(head == merge, "v1 advanced after merge; replan required")
+        return head
+
+    observe(merged_head)
     policy.require(api.verify_version_commit(record["source"], merge, record["plan"]["version"], branch=record["branch_sha"]),
                    "merged source contains unexpected changes")
     return merge
+
+
+def merged_pr(api, record):
+    pr = check_pr(observed(api.read_pr(record["branch"]), "version merge PR readback pending"),
+                  record, record["branch_sha"])
+    policy.require(pr["number"] == record["pr_number"], "merge PR identity changed")
+    if pr.get("merged") is False and pr.get("state") == "open" and pr.get("base_sha") == record["source"]:
+        raise ObservationPending("version merge PR readback pending")
+    policy.require(pr.get("merged") is True, "merge result unverified")
+    return pr
 
 
 def advance(store, api, record, *, observe_wait=None):
@@ -351,21 +391,21 @@ def advance(store, api, record, *, observe_wait=None):
             return transition(store, record, "SOURCE_READY", merged_source=record["source"])
         return transition(store, record, "BRANCH_PENDING")
     if state == "BRANCH_PENDING":
-        observed = api.read_branch(record["branch"])
-        if observed is None:
+        branch_sha = api.read_branch(record["branch"])
+        if branch_sha is None:
             api.create_version_branch(record["branch"], record["source"], record["plan"]["version"])
-            observed = api.read_branch(record["branch"])
-        policy.require(isinstance(observed, str) and policy.SHA.fullmatch(observed)
-                       and api.verify_version_commit(record["source"], observed, record["plan"]["version"]),
+            branch_sha = observe(lambda: observed(api.read_branch(record["branch"]), "version branch readback pending"))
+        policy.require(isinstance(branch_sha, str) and policy.SHA.fullmatch(branch_sha)
+                       and api.verify_version_commit(record["source"], branch_sha, record["plan"]["version"]),
                        "branch contains unexpected changes")
-        return transition(store, record, "BRANCH_READY", branch_sha=observed)
+        return transition(store, record, "BRANCH_READY", branch_sha=branch_sha)
     if state == "BRANCH_READY":
         return transition(store, record, "PR_PENDING")
     if state == "PR_PENDING":
         pr = api.read_pr(record["branch"])
         if pr is None:
             api.create_pr(record["branch"], record["branch_sha"], record["intent_id"])
-            pr = api.read_pr(record["branch"])
+            pr = observe(lambda: observed(api.read_pr(record["branch"]), "version PR readback pending"))
         check_pr(pr, record, record["branch_sha"])
         policy.require(pr.get("state") == "open" and not pr.get("merged")
                        and pr.get("base_sha")==record["source"],"version PR not open or base changed")
@@ -394,7 +434,7 @@ def advance(store, api, record, *, observe_wait=None):
         # Normal protected merge with explicit expected head SHA, no bypass.
         policy.require(api.protected_head()==record["source"],"protected base changed before merge")
         api.merge_pr(record["pr_number"], expected_head=record["branch_sha"])
-        pr = check_pr(api.read_pr(record["branch"]), record, record["branch_sha"])
+        pr = observe(lambda: merged_pr(api, record))
         return transition(store, record, "SOURCE_READY", merged_source=exact_merge(api, record, pr))
     raise ValueError("unsupported intent state")
 

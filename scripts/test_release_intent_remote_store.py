@@ -139,6 +139,23 @@ class RemoteStoreTests(unittest.TestCase):
         self.assertEqual(result["merged_source"], C)
         self.assertEqual(api.calls, ["branch", "pr", "merge"])
 
+    def test_journal_previous_ref_after_write_is_bounded_read_only(self):
+        g = GitFixture()
+        s = RemoteStore(g)
+        parent = g.head
+        original_get = g.get
+        def read(path):
+            if path == REF_PATH and g.calls and read.first:
+                read.first = False
+                return {"ref":REF,"object":{"type":"commit","sha":parent}}
+            return original_get(path)
+        read.first = True
+        with patch.object(g,"get",side_effect=read),patch.object(ri.time,"sleep") as sleep:
+            row = ri.admit(s,plan(),run_id=1,actor="fixture")
+            sleep.assert_called_once_with(1)
+        self.assertEqual(len(g.calls),1)
+        self.assertEqual(s.get(row["intent_id"]),row)
+
     def test_stale_parent_and_nonforce(self):
         g = GitFixture()
         s = RemoteStore(g)

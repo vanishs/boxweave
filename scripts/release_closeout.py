@@ -82,6 +82,58 @@ def update(store,row,**facts):
     return intents.transition(store,row,"PUBLISHED",closeout={**row["closeout"],**facts})
 
 
+def check_metadata_pr(pr, spec):
+    policy.require(isinstance(pr, dict) and type(pr.get("number")) is int and pr["number"] > 0
+                   and pr.get("head_ref")==spec["branch"] and pr.get("base_ref")=="v1"
+                   and pr.get("intent_id")==spec["key"] and pr.get("repository")=="vanishs/boxweave",
+                   "foreign metadata PR identity")
+    return pr
+
+
+def complete_merge(store, api, row, pr):
+    spec = row["closeout"]
+    check_metadata_pr(pr, spec)
+    policy.require(spec["stage"] == "MERGE_PENDING" and pr["number"] == spec["pr_number"]
+                   and pr["head_sha"] == spec["branch_sha"] and pr["merged"] is True,
+                   "unexpected metadata merge")
+    merge = pr["merge_commit_sha"]
+    policy.require(api.verify_commit(spec["base"],merge,spec["files"],spec["branch_sha"]),
+                   "metadata merge/public readback mismatch")
+
+    def head_readback():
+        head = api.protected_head()
+        if head == spec["base"]:
+            raise publication.ObservationPending("metadata merge head readback pending")
+        policy.require(api.is_ancestor(merge,head) and api.read_files(head) == spec["files"],
+                       "metadata merge/public readback mismatch")
+        return head
+
+    head = publication.observe(head_readback)
+    def public_readback():
+        files = api.public_files()
+        if files == spec["files"]:
+            return
+        # Only exact known prior file contents (including mixed old/new) are
+        # evidence of a pending propagation. Unknown content is a conflict.
+        if (set(files) == set(spec["files"]) and
+                all(files[name] in (spec["before"][name],spec["files"][name]) for name in files)):
+            raise publication.ObservationPending("metadata public files readback pending")
+        raise ValueError("metadata merge/public readback mismatch")
+
+    publication.observe(public_readback)
+    return update(store,row,stage="COMPLETE",merged_source=merge,observed_head=head)
+
+
+def merged_metadata_pr(api, spec):
+    pr = check_metadata_pr(publication.observed(api.read_pr(spec["branch"]), "metadata merge PR readback pending"), spec)
+    policy.require(pr["number"] == spec["pr_number"] and pr["head_sha"] == spec["branch_sha"],
+                   "metadata PR changed")
+    if pr["merged"] is False and pr["state"] == "open" and pr["base_sha"] == spec["base"]:
+        raise publication.ObservationPending("metadata merge PR readback pending")
+    policy.require(pr["merged"] is True,"unexpected metadata merge")
+    return pr
+
+
 def advance(store, api, row):
     policy.require(store.get(row["intent_id"]) == row and row["state"] == "PUBLISHED","stale closeout record")
     spec = row["closeout"]
@@ -97,18 +149,10 @@ def advance(store, api, row):
     head = api.protected_head()
     pr = api.read_pr(spec["branch"])
     if pr is not None:
-        policy.require(pr["head_ref"]==spec["branch"] and pr["base_ref"]=="v1"
-                       and pr["intent_id"]==spec["key"] and pr["repository"]=="vanishs/boxweave",
-                       "foreign metadata PR identity")
+        check_metadata_pr(pr,spec)
     # A completed merge can be reconciled even after the branch has advanced.
     if pr is not None and pr["merged"]:
-        policy.require(stage == "MERGE_PENDING" and pr["number"] == spec["pr_number"]
-                       and pr["head_sha"] == spec["branch_sha"],"unexpected metadata merge")
-        merge = pr["merge_commit_sha"]
-        policy.require(api.verify_commit(spec["base"],merge,spec["files"],spec["branch_sha"])
-                       and api.is_ancestor(merge,head) and api.read_files(head) == spec["files"]
-                       and api.public_files() == spec["files"],"metadata merge/public readback mismatch")
-        return update(store,row,stage="COMPLETE",merged_source=merge,observed_head=head)
+        return complete_merge(store,api,row,pr)
     if pr is not None and pr["state"]=="closed" and not pr["merged"]:
         policy.require(stage in ("PR_PENDING","MERGE_PENDING")
                        and pr["head_sha"]==spec["branch_sha"]
@@ -134,13 +178,14 @@ def advance(store, api, row):
         branch = api.read_branch(spec["branch"])
         if branch is None:
             api.create_branch(spec)
-            branch = api.read_branch(spec["branch"])
+            branch = publication.observe(lambda: publication.observed(api.read_branch(spec["branch"]), "metadata branch readback pending"))
         policy.require(api.verify_commit(spec["base"],branch,spec["files"]),"foreign metadata branch")
         return update(store,row,stage="PR_PENDING",branch_sha=branch)
     if stage == "PR_PENDING":
         if pr is None:
             api.create_pr(spec)
-            pr = api.read_pr(spec["branch"])
+            pr = publication.observe(lambda: publication.observed(api.read_pr(spec["branch"]), "metadata PR readback pending"))
+        check_metadata_pr(pr,spec)
         policy.require(pr["state"]=="open" and not pr["merged"] and pr["head_sha"]==spec["branch_sha"]
                        and pr["base_sha"]==spec["base"],"foreign metadata PR")
         return update(store,row,stage="MERGE_PENDING",pr_number=pr["number"])
@@ -153,5 +198,7 @@ def advance(store, api, row):
         return row
     policy.require(api.protected_head()==spec["base"],"metadata base changed before merge")
     api.merge_pr(pr["number"],expected_head=spec["branch_sha"])
-    # Read back original merge on a subsequent advance; no replay on lost reply.
-    return row
+    # Observe the exact merged PR before returning; a stale open PR must
+    # not cause the next closeout poll to issue a second merge.
+    pr = publication.observe(lambda: merged_metadata_pr(api,spec))
+    return complete_merge(store,api,row,pr)
