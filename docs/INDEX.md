@@ -44,6 +44,7 @@ Choose the row matching the requested change. Start from the relevant source or 
 | Original Operation, UNKNOWN or retry | [State](../internal/state), [recovery](../internal/recovery) | [Operations](design/OPERATIONS.md), [UNKNOWN recovery](process/UNKNOWN_MANUAL_RECOVERY.md) |
 | Native Box, file, network or nested behavior | [Native adapter](../internal/native), affected tests | [Contracts](design/MCP_TOOL_CONTRACTS.md), [network](design/NETWORK.md), [BoxWeave-on-BoxWeave](design/NESTING.md) as applicable |
 | Install, upgrade, Doctor/Recover | [Installer guide](../internal/install/AGENTS.md), [diagnostics](../internal/diagnostic) | [Installation](getting-started/MANUAL_INSTALL.md), [Doctor/Recover](process/DOCTOR_RECOVER.md) |
+| Database schema or persisted data evolution | [State](../internal/state), [forward upgrade](../internal/install) | [E3a schema evolution](development/SCHEMA_EVOLUTION_PLAN.md), [versioning](process/VERSIONING.md#upgrade-compatibility-is-separate) |
 | CI failure or test design | Original failing job/log, [Makefile](../Makefile), [scripts](../scripts) | [Quality gates](process/QUALITY_GATES.md), [acceptance](verification/ACCEPTANCE.md) |
 | CI efficiency or scheduling | Exact original run/attempt and [developer tools](development/CI_DEVELOPER_TOOLS.md) | [Optional CI optimization skill](../.agents/skills/boxweave-ci-optimization/SKILL.md) |
 | Installed MCP coverage | [Scenario reference](../tests/mcp/README.md) | [Agent guide](verification/MCP_AGENT_ACCEPTANCE.md), [Python guide](verification/MCP_PYTHON_ACCEPTANCE.md) |

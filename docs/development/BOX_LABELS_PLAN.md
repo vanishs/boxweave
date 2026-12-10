@@ -65,12 +65,22 @@ If the supported reviewed path refuses, record the original and blocker;
 use a separately identified disposable fixture for valid additional proof,
 not as a substitute for the requested target.
 
+## E3a — supported released database compatibility
+
+Owner decision (2026-12-10): the pre-publication no-migration policy is over.
+The first Labels schema change is the first application of the reusable
+[E3a schema evolution plan](SCHEMA_EVOLUTION_PLAN.md), not a feature-private
+migration path. E3a.1–.4 precede the remaining P1.3 lifecycle integration;
+E3a.5–.6 run on the actual integrated candidate before final P3/P4 sign-off.
+Keep P1.1/P1.2 prototype evidence; freeze the exact v8 definitions before
+changing the current schema. No production migration or test3 upgrade yet.
+
 ## Ordered phases
 
 | Phase | Exit criteria |
 | --- | --- |
 | P0 | Source/ownership/operation/schema and target inspection; exact design and migration strategy |
-| P1 | State model, bounds, idempotent mutations, lifecycle and migration tests; clean schema lineage and interruption/refusal checks |
+| P1 | P1.1/P1.2 source prototype passed; P1.3 implements E3a foundation, durable metadata receipts, verified lifecycle integration and focused regression |
 | P2 | Existing MCP tools and typed contracts, deterministic bounded queries, compatibility, generated catalog/schema and user guidance |
 | P3 | Build exact clean candidate, verify hashes, actual reviewed upgrade of L1 test3 and independent authenticated MCP acceptance; preserve original data and claims |
 | P4 | Focused and applicable complete integration/CI checks, final evidence and outstanding limitations |
