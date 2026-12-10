@@ -56,14 +56,26 @@ func (s *Store) ListOwnedBoxes(ctx context.Context, project, after string, limit
 	return s.ListOwnedBoxesNamed(ctx, project, after, limit, "")
 }
 func (s *Store) ListOwnedBoxesNamed(ctx context.Context, project, after string, limit int, name string) ([]OwnedBox, string, error) {
+	return s.listOwnedBoxesLabelPage(ctx, project, after, limit, name, nil)
+}
+
+// listOwnedBoxesLabelPage is the proposed label-filtered state query.
+// A nil filter uses the existing schema-eight-compatible query.
+func (s *Store) listOwnedBoxesLabelPage(ctx context.Context, project, after string, limit int, name string, filters []BoxLabelFilter) ([]OwnedBox, string, error) {
 	if project == "" || len(project) > 128 || len(after) > 128 || len(name) > 63 || limit < 0 || limit > MaxBoxListPage {
 		return nil, "", ErrInvalid
 	}
 	if limit == 0 {
 		limit = 20
 	}
+	predicate, labelArgs, err := labelQuery(filters)
+	if err != nil {
+		return nil, "", err
+	}
+	args := append([]any{project, after, name, name}, labelArgs...)
+	args = append(args, limit+1)
 	rows, err := s.db.QueryContext(ctx, `SELECT uuid,project,name,incarnation,state FROM owned_boxes
-		WHERE project=? AND state='OWNED' AND uuid>? AND (?='' OR name=?) ORDER BY uuid LIMIT ?`, project, after, name, name, limit+1)
+		WHERE project=? AND state='OWNED' AND uuid>? AND (?='' OR name=?)`+predicate+` ORDER BY uuid LIMIT ?`, args...)
 	if err != nil {
 		return nil, "", err
 	}

@@ -1,0 +1,225 @@
+package state
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+// Prototype only: install the proposed two schema objects in an isolated
+// source fixture. Never touch an installed v8 ledger; normal Open still
+// refuses an undeclared schema change.
+func labelStoreFixture(t *testing.T) *Store {
+	t.Helper()
+	s := newStore(t)
+	for _, ddl := range []string{boxLabelsDDL, boxLabelsIndexDDL} {
+		if _, err := s.db.Exec(ddl); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return s
+}
+
+func labelFixtureBox(t *testing.T, s *Store, project string, n int) OwnedBox {
+	t.Helper()
+	id := fmt.Sprintf("10000000-0000-4000-8000-%012d", n)
+	box := OwnedBox{UUID: id, Project: project, Name: fmt.Sprintf("label-box-%d", n), Incarnation: id, State: "OWNED"}
+	if err := s.RegisterOwnedBox(context.Background(), box.UUID, box.Project, box.Name, box.Incarnation); err != nil {
+		t.Fatal(err)
+	}
+	return box
+}
+
+func labelTx(t *testing.T, s *Store, f func(*sql.Tx) error) error {
+	t.Helper()
+	tx, err := s.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if err := f(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func TestBoxLabelsCanonicalSet(t *testing.T) {
+	first := BoxLabel{"topic", "network"}
+	second := BoxLabel{"topic", "gpu"}
+	in := []BoxLabel{first, second}
+	got, err := CanonicalBoxLabels(in)
+	if err != nil || !reflect.DeepEqual(got, []BoxLabel{second, first}) || in[0] != first {
+		t.Fatal(got, err, in)
+	}
+	for _, invalid := range [][]BoxLabel{
+		{first, first}, {{"", "x"}}, {{"k", ""}}, {{"k", "a\x00b"}},
+		{{"a\nb", "x"}}, {{"k", "\xff"}}, {{strings.Repeat("界", 22), "x"}},
+		{{"k", strings.Repeat("界", 86)}}, make([]BoxLabel, MaxBoxLabels+1),
+	} {
+		if _, err := CanonicalBoxLabels(invalid); !errors.Is(err, ErrInvalid) {
+			t.Fatal("invalid accepted", invalid, err)
+		}
+	}
+	if labels, err := CanonicalBoxLabels(nil); err != nil || labels != nil {
+		t.Fatal(labels, err)
+	}
+	if _, err := CanonicalBoxLabelPatch(BoxLabelPatch{Add: []BoxLabel{first}, Remove: []BoxLabel{first}}); !errors.Is(err, ErrInvalid) {
+		t.Fatal(err)
+	}
+	if _, err := CanonicalBoxLabelPatch(BoxLabelPatch{}); !errors.Is(err, ErrInvalid) {
+		t.Fatal(err)
+	}
+}
+
+func TestBoxLabelsExactOwnerAndAtomicPatch(t *testing.T) {
+	ctx := context.Background()
+	s := labelStoreFixture(t)
+	box := labelFixtureBox(t, s, "user-1001", 1)
+	other := labelFixtureBox(t, s, "user-1002", 2)
+	gpu := BoxLabel{"topic", "gpu"}
+	network := BoxLabel{"topic", "network"}
+	if err := labelTx(t, s, func(tx *sql.Tx) error {
+		return insertInitialBoxLabelsTx(ctx, tx, box.UUID, []BoxLabel{network, gpu})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := labelTx(t, s, func(tx *sql.Tx) error {
+		return applyBoxLabelPatchTx(ctx, tx, other, BoxLabelPatch{Add: []BoxLabel{gpu}})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want []BoxLabel) {
+		t.Helper()
+		got, err := readBoxLabels(ctx, s.db, box.Project, box.UUID, box.Incarnation)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatal(got, want, err)
+		}
+	}
+	check([]BoxLabel{gpu, network})
+	corrupt := box
+	corrupt.Project = other.Project
+	if err := labelTx(t, s, func(tx *sql.Tx) error {
+		return applyBoxLabelPatchTx(ctx, tx, corrupt, BoxLabelPatch{Remove: []BoxLabel{gpu}})
+	}); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	corrupt = box
+	corrupt.Incarnation = other.Incarnation
+	if _, err := readBoxLabels(ctx, s.db, corrupt.Project, corrupt.UUID, corrupt.Incarnation); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	upper := BoxLabel{"topic", "GPU"}
+	if err := labelTx(t, s, func(tx *sql.Tx) error {
+		return applyBoxLabelPatchTx(ctx, tx, box, BoxLabelPatch{Add: []BoxLabel{upper, network}, Remove: []BoxLabel{gpu, {"topic", "absent"}}})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check([]BoxLabel{upper, network})
+	// Neither a capacity rejection nor a later failed statement can commit
+	// half a patch.
+	var extra []BoxLabel
+	for i := 0; i < MaxBoxLabels; i++ {
+		extra = append(extra, BoxLabel{"extra", fmt.Sprint(i)})
+	}
+	if err := labelTx(t, s, func(tx *sql.Tx) error {
+		return applyBoxLabelPatchTx(ctx, tx, box, BoxLabelPatch{Add: extra, Remove: []BoxLabel{network}})
+	}); !errors.Is(err, ErrInvalid) {
+		t.Fatal(err)
+	}
+	check([]BoxLabel{upper, network})
+	if err := labelTx(t, s, func(tx *sql.Tx) error {
+		if err := applyBoxLabelPatchTx(ctx, tx, box, BoxLabelPatch{Remove: []BoxLabel{upper}}); err != nil {
+			return err
+		}
+		return errors.New("synthetic later receipt failure")
+	}); err == nil {
+		t.Fatal("unexpected commit")
+	}
+	check([]BoxLabel{upper, network})
+	if err := labelTx(t, s, func(tx *sql.Tx) error {
+		if err := deleteBoxLabelsTx(ctx, tx, box); err != nil {
+			return err
+		}
+		_, err := tx.Exec("UPDATE owned_boxes SET state='DELETED' WHERE uuid=?", box.UUID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readBoxLabels(ctx, s.db, box.Project, box.UUID, box.Incarnation); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	var count int
+	if err := s.db.QueryRow("SELECT count(*) FROM box_labels WHERE box_uuid=?", box.UUID).Scan(&count); err != nil || count != 0 {
+		t.Fatal(count, err)
+	}
+	if got, err := readBoxLabels(ctx, s.db, other.Project, other.UUID, other.Incarnation); err != nil || !reflect.DeepEqual(got, []BoxLabel{gpu}) {
+		t.Fatal(got, err)
+	}
+}
+
+func TestBoxLabelsFilterPredicatesBeforePagination(t *testing.T) {
+	ctx := context.Background()
+	s := labelStoreFixture(t)
+	// Box 1 sorts first but is not a match; 2 and 3 match both; 4 foreign.
+	a := labelFixtureBox(t, s, "user-1001", 1)
+	b := labelFixtureBox(t, s, "user-1001", 2)
+	c := labelFixtureBox(t, s, "user-1001", 3)
+	d := labelFixtureBox(t, s, "user-1002", 4)
+	for _, box := range []OwnedBox{a, b, c, d} {
+		labels := []BoxLabel{{"topic", "gpu"}}
+		if box != a {
+			labels = append(labels, BoxLabel{"topic", "network"})
+		}
+		if err := labelTx(t, s, func(tx *sql.Tx) error { return insertInitialBoxLabelsTx(ctx, tx, box.UUID, labels) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gpu, network := "gpu", "network"
+	filters := []BoxLabelFilter{{Key: "topic", Value: &gpu}, {Key: "topic", Value: &network}}
+	first, next, err := s.listOwnedBoxesLabelPage(ctx, a.Project, "", 1, "", filters)
+	if err != nil || len(first) != 1 || first[0] != b || next != b.UUID {
+		t.Fatal(first, next, err)
+	}
+	last, next, err := s.listOwnedBoxesLabelPage(ctx, a.Project, next, 1, "", filters)
+	if err != nil || len(last) != 1 || last[0] != c || next != "" {
+		t.Fatal(last, next, err)
+	}
+	only, _, err := s.listOwnedBoxesLabelPage(ctx, a.Project, "", 10, a.Name, []BoxLabelFilter{{Key: "topic"}})
+	if err != nil || len(only) != 1 || only[0] != a {
+		t.Fatal(only, err)
+	}
+	injection := "gpu' OR 1=1 --"
+	none, _, err := s.listOwnedBoxesLabelPage(ctx, a.Project, "", 10, "", []BoxLabelFilter{{Key: "topic", Value: &injection}})
+	if err != nil || len(none) != 0 {
+		t.Fatal(none, err)
+	}
+	if _, _, err := s.listOwnedBoxesLabelPage(ctx, a.Project, "", 10, "", []BoxLabelFilter{{Key: "topic"}, {Key: "topic"}}); !errors.Is(err, ErrInvalid) {
+		t.Fatal(err)
+	}
+}
+
+func TestBoxLabelsExactDDLConstraints(t *testing.T) {
+	s := labelStoreFixture(t)
+	b := labelFixtureBox(t, s, "user-1001", 1)
+	for _, q := range [][]any{{"missing", "topic", "gpu"}, {b.UUID, "", "gpu"}, {b.UUID, "topic", strings.Repeat("x", 257)}} {
+		if _, err := s.db.Exec("INSERT INTO box_labels VALUES(?,?,?)", q...); err == nil {
+			t.Fatal("invalid SQL row accepted")
+		}
+	}
+	if _, err := s.db.Exec("INSERT INTO box_labels VALUES(?,?,?)", b.UUID, "topic", "gpu"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec("INSERT INTO box_labels VALUES(?,?,?)", b.UUID, "topic", "gpu"); err == nil {
+		t.Fatal("duplicate accepted")
+	}
+	if _, err := s.db.Exec("INSERT INTO box_labels VALUES(?,?,?)", b.UUID, "topic", "GPU"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.validateExistingSchema(); err == nil {
+		t.Fatal("v8 normal validator accepted undeclared extension")
+	}
+}
