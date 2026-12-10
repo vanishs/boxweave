@@ -91,7 +91,7 @@ Agent 会发现当前可用的 MCP Tools，并结合 Box 内的常规 Linux 软�
 | 命令执行 | 在 Box 内运行命令，按支持情况指定工作目录、环境变量、用户和超时；读取 stdout、stderr 及记录的退出结果。 |
 | 文件访问 | 浏览、搜索、读取文件，创建文件和目录；较大的数据可以使用原生传输能力或 Box 内的工具处理。 |
 | 环境复用 | 克隆现有环境，创建可重复使用的私有镜像，使用支持的根文件系统备份、导入及重建功能。 |
-| 存储 | 挂载独立 Volume（存储卷），使数据独立于 Box 的根文件系统保留。支持相应功能的较新版本还提供可移植 Volume 备份及未挂载 Volume 的直接文件访问。 |
+| 存储 | 挂载独立 Volume（存储卷），使数据独立于 Box 的根文件系统保留。v1.3.0 新增可移植 Volume 备份及未挂载 Volume 的直接文件访问。 |
 | 网络 | 控制 Box 的互联网访问，显式授予特定方向的 Peer（Box 间私有访问）权限，或将受管 Box 的服务映射到获准使用的宿主机 TCP/UDP 端口。 |
 | GPU 与嵌套 | 在满足原生环境要求的宿主机和相应版本上，配置支持的共享 GPU 或运行嵌套容器工作负载，并验证实际运行情况。 |
 | 任务接续 | 通过持久化 Operation ID 查询原操作，检查实际执行结果及有限保留的命令输出，对支持的中断操作进行恢复。 |
@@ -330,7 +330,7 @@ MCP 是管理通道；应用流量和独立外部服务有各自的访问策略�
 
 ### 确认已安装版本
 
-[当前稳定版发布记录](CURRENT_STABLE_RELEASE.md) 标明了实际已发布的版本及经过验证的发行文件。v1 源码分支可能包含刚刚合并但尚未发布的功能。在使用 GPU 配置、较新的 Volume 操作、归档格式或本地 Artifact 交付等能力前，请检查已安装 Server 的工具发现结果和匹配版本文档。发行版的发布并不意味着所有宿主机、客户端、网络及工作负载均已完成兼容性验证。
+[版本兼容性指南](docs/getting-started/RELEASE_COMPATIBILITY.md) 比较 v1.3.0 与早期版本的能力差异。[当前稳定版发布记录](CURRENT_STABLE_RELEASE.md) 标明了实际已发布的版本及经过验证的发行文件。v1 源码分支可能包含刚刚合并但尚未发布的功能。在使用 GPU 配置、较新的 Volume 操作、归档格式或本地 Artifact 交付等能力前，请检查已安装 Server 的工具发现结果和匹配版本文档。发行版的发布并不意味着所有宿主机、客户端、网络及工作负载均已完成兼容性验证。
 
 更多产品范围和能力边界，请参阅 [产品介绍与 FAQ](docs/product/PRODUCT.md)。
 
@@ -340,7 +340,7 @@ MCP 是管理通道；应用流量和独立外部服务有各自的访问策略�
 | --- | --- |
 | 了解 BoxWeave，判断是否适合自己 | [产品介绍与 FAQ](docs/product/PRODUCT.md) |
 | 安装、连接或维护 BoxWeave | [快速入门](docs/getting-started/QUICK_START.md)、[安装指南](docs/getting-started/MANUAL_INSTALL.md)、[MCP 连接指南](docs/getting-started/CONNECT_MCP.md) |
-| 使用 Box 开展自己的项目 | [使用指南与工作流示例](docs/getting-started/USE_BOXWEAVE.md) |
+| 使用 Box 开展自己的项目 | [使用指南](docs/getting-started/USE_BOXWEAVE.md)、[MCP 工作流示例](docs/getting-started/MCP_WORKFLOWS.md) |
 | 了解准确的能力与安全边界 | [MCP 工具目录](docs/design/MCP_TOOLS.md)、[接口契约](docs/design/MCP_TOOL_CONTRACTS.md)、[安全机制](docs/design/SECURITY.md) |
 | 查看已发布或已验证的功能 | [稳定版发行信息](CURRENT_STABLE_RELEASE.md)、[当前状态及验证范围](docs/STATUS.md)、[验收说明](docs/verification/ACCEPTANCE.md) |
 | 参与 BoxWeave 自身的开发 | [开发者指南](docs/development/README.md)、[内部架构与组件说明](docs/design/ARCHITECTURE.md)、[贡献指南](CONTRIBUTING.md) |
