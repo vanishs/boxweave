@@ -18,6 +18,28 @@ Authenticated localhost Streamable HTTP MCP (operator tunnel optional)
      +--> agentless guest Exec and guest file APIs
 ```
 
+The developer-oriented component view below distinguishes the control path, durable state, native enforcement and operator-only local administration. It is not a list of independently deployed microservices.
+
+```mermaid
+flowchart TB
+    Client["Authorized MCP client"] --> SDK["Streamable HTTP / SDK"]
+    subgraph Controller["BoxWeave process"]
+      SDK --> Control["internal/control: auth and typed tools"]
+      Control --> State["internal/state: SQLite / durable originals"]
+      State --> Worker["Operation execution and post-state checks"]
+      Worker --> Native["internal/native: Incus SDK adapter"]
+    end
+    Operator["Authorized local operator"] --> CLI["cmd/boxweave: local CLI"]
+    CLI --> Install["internal/install: reviewed lifecycle"]
+    CLI --> State
+    Install --> Incus["Local Incus daemon"]
+    Native --> Incus
+    Incus --> Project["Restricted Project / registered owned resources"]
+    Project --> Boxes["Boxes / images / volumes / network policy"]
+```
+
+The HTTP server and CLI share the repository and relevant domain components; local lifecycle commands are not MCP tools simply because they use the same executable. External HTTPS, SSH and VPN connections are operator-managed transports, documented in the [connection guide](../getting-started/CONNECT_MCP.md).
+
 A separate host-local CLI manages bootstrap, credential issuance/revocation, installation, compatible forward-only upgrades, retirement, dependency lifecycle and diagnostics/recovery. Root/`incus-admin` Unix socket clients are privileged, but a non-root user **only in `incus`** has native per-user Project confinement. Prefer a dedicated `incus`-only BoxWeave runtime, with local-admin-provisioned `restricted.*` capabilities and actual denial tests. `UseProject` alone is not authorization. The [network contract](NETWORK.md) defines Scoped policy and the bounded Root helpers. No secondary management service, Caddy instance, custom proxy daemon, SSH hop or public REST/Web management exists.
 
 ## Human, Agent and source-code perspectives

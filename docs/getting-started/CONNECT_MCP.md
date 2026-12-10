@@ -10,9 +10,25 @@ This is the shared connection guide for using BoxWeave for your projects or test
 | --- | --- | --- |
 | On the controller's own host | Local HTTP, no exposure | Bearer token |
 | Local CLI on another machine with approved SSH access | SSH local port forwarding, no public MCP listener | Bearer token |
+| Desktop client with a separate approved relay | SSH remote forwarding to a trusted relay, then local forwarding | Bearer token |
 | Client on an approved private network | Private HTTPS proxy, e.g. Tailscale Serve | Bearer or compatible OAuth |
 | Temporary remote/cloud client test | Cloudflare Quick Tunnel, temporary HTTPS URL | OAuth, or Bearer if client supports it |
 | Long-lived remote/cloud client | Named Cloudflare Tunnel or existing HTTPS reverse proxy | OAuth, or Bearer if client supports it |
+| Cloud client with a supported private connector | Client-provider private MCP tunnel | Provider-supported authentication plus BoxWeave authentication |
+
+The following diagram shows alternative routes, not components that must all be installed.
+
+```mermaid
+flowchart LR
+    L["Client on controller host"] --> M["BoxWeave HTTP MCP<br/>127.0.0.1:18650"]
+    D["Remote desktop / CLI"] --> S["SSH forwarding / private VPN proxy"]
+    S --> M
+    C["Cloud MCP client"] --> H["HTTPS hostname / supported private connector"]
+    H --> M
+    M --> I["Owned Boxes via Incus"]
+```
+
+Choose a route by **where the MCP client actually executes**, not where its user interface runs. An SSH tunnel on a laptop cannot make its local endpoint reachable to an unrelated cloud worker. BoxWeave's guest port forwards serve applications inside Boxes; they do not publish the controller's own MCP listener. Do not forward the Incus Unix socket.
 
 Use the least exposure needed. A cloud-hosted client does not share your host's loopback or private network; a desktop/CLI client may. An eligible private MCP tunnel offered by a client platform is also an option if supported by that client and deployment (see its documentation); it is not a BoxWeave dependency.
 
@@ -37,13 +53,38 @@ sudo runuser -u boxweave -- /usr/local/bin/boxweave token-create -project "$PROJ
 
 Use the returned token in your client's protected credential store or environment. Configure Streamable HTTP, the full MCP URL and the Authorization Bearer header. The token is printed once; do not paste it into an Agent prompt, shared terminal log, Git or public URL. An independently authorized credential grants full management of this controller's owned resources. Keep the secret out of command history and visible process arguments where possible.
 
+### SSH local port forwarding (LAN, VPN or remote SSH)
+
 For an existing approved SSH login to the controller host, run this on the **client machine** and leave the forwarding session open:
 
 ```sh
-ssh -N -L 127.0.0.1:18651:127.0.0.1:18650 operator@your-host
+ssh -N -o ExitOnForwardFailure=yes \
+  -L 127.0.0.1:18651:127.0.0.1:18650 operator@your-host
 ```
 
 The client's MCP URL is then `http://127.0.0.1:18651/mcp`. This optional transport uses the existing operator SSH access, not a BoxWeave SSH dependency or an exposed Incus socket. It is not directly usable by a cloud client that cannot reach the client machine.
+
+If the host is accessible only through an existing authorized SSH jump host, add `-J operator@jump-host` before the final destination. Use your normal verified SSH host keys and account authentication. The client-side port 18651 is arbitrary; choose an unused local port. Closing the SSH connection closes the mapping.
+
+### SSH remote forwarding through an approved relay
+
+If the controller cannot accept inbound SSH, but both the controller and desktop client have approved SSH access to a trusted relay, the controller operator can create a reverse forward bound to the relay's loopback. On the controller host:
+
+```sh
+ssh -N -o ExitOnForwardFailure=yes \
+  -R 127.0.0.1:18651:127.0.0.1:18650 operator@relay.example.com
+```
+
+Then on the desktop client:
+
+```sh
+ssh -N -o ExitOnForwardFailure=yes \
+  -L 127.0.0.1:18652:127.0.0.1:18651 operator@relay.example.com
+```
+
+Use `http://127.0.0.1:18652/mcp` with Bearer authentication. The relay must permit the specific forwarding and its actual listening address must remain loopback. The relay is trusted infrastructure: its local users may be able to reach the forwarded port, so authentication still matters. Do not enable wildcard remote listeners or relax SSH policies to make this example work. This is not a public HTTPS endpoint for cloud clients.
+
+### Private network / VPN
 
 If both hosts are in a permitted private Tailscale network, [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) can serve HTTPS privately from the local HTTP listener. Follow the provider's installation, sign-in and tailnet access-policy instructions; on the controller host, a supported Serve command is `tailscale serve http://127.0.0.1:18650`. Use the reported HTTPS hostname plus /mcp from an authorized tailnet client. Do not enable public Funnel unless separately intended and authorized. Actual client/proxy compatibility must be checked.
 
@@ -58,11 +99,19 @@ cloudflared tunnel --url http://127.0.0.1:18650
 
 Keep that process running. Copy the actual HTTPS trycloudflare.com origin printed by cloudflared. Go to [configure OAuth](#configure-oauth) if your client uses browser authorization, then [verify the connection](#verify-the-connection).
 
+Anonymous here means no Cloudflare account is needed to create the tunnel; it does **not** mean anonymous access to BoxWeave. Configure the [OAuth password and origin](#configure-oauth) with the actual HTTPS hostname before registering an OAuth client.
+
+If cloudflared reports `quick tunnel provisioning failed with status 429`, tunnel allocation failed upstream before a URL was issued. Stop aggressive retries, check provider status and retry later with backoff, or use the named-tunnel route below. Reinstalling BoxWeave or changing its local port does not resolve this class of failure. A provisioning 429 is distinct from Cloudflare's documented limit of 200 in-flight requests on an existing Quick Tunnel; do not assume a specific reset time.
+
 Quick Tunnel addresses change when recreated, are Internet reachable, and have service limits/no uptime guarantee. They do not support SSE; BoxWeave's ordinary stateless JSON Streamable HTTP calls do not require SSE, but clients must still be tested. A random URL is not a credential. Keep the original loopback listener and BoxWeave authentication. Do not add interactive tunnel login challenges that the chosen MCP client cannot complete. If an existing cloudflared configuration conflicts with Quick Tunnel, use a separate supported configuration/environment or a named tunnel; do not disrupt another service. See [Cloudflare Quick Tunnel documentation](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
 
 ## Remote HTTPS — named Cloudflare Tunnel
 
-For a stable URL, use a Cloudflare account with a domain you control, added to Cloudflare, and a hostname such as boxweave.example.com. In the [Cloudflare tunnel dashboard](https://dash.cloudflare.com/):
+For a stable URL, use a Cloudflare account with a domain you control, added to Cloudflare, and a hostname such as boxweave.example.com. Choose **one** management mode. Both require a working cloudflared installation on the controller host; neither changes BoxWeave's local bind address.
+
+### Named tunnel — dashboard (remotely managed)
+
+In the [Cloudflare tunnel dashboard](https://dash.cloudflare.com/):
 
 1. Create a tunnel in Networking > Tunnels (menu names may change).
 2. Install cloudflared on the controller host and use the dashboard's OS-specific connector installation/run command. Treat the tunnel token as a secret. Use a dedicated tunnel for this deployment or an existing authorized connector with the correct network access. Do not replace another running connector blindly.
@@ -70,6 +119,44 @@ For a stable URL, use a Cloudflare account with a domain you control, added to C
 4. Check that the connector is healthy and DNS/TLS resolves the intended hostname. Configure BoxWeave OAuth with that HTTPS origin if needed.
 
 See the [remotely managed tunnel guide](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/get-started/create-remote-tunnel/). For operators preferring local configuration, the [locally managed tunnel guide](https://developers.cloudflare.com/tunnel/features/locally-managed-tunnels/create-local-tunnel/) describes creating a named tunnel, its credential file, ingress, DNS route and service operation. Use an ingress hostname mapped to the same local HTTP service; preserve the credential file and include the default unmatched-route rejection. A named tunnel is not inherently private: review external access policy and retain BoxWeave authentication. If an extra access gateway is required, use one compatible with the chosen MCP client and OAuth flow; never bypass an actual access refusal.
+
+### Named tunnel — authenticated CLI (locally managed)
+
+For a dedicated locally managed tunnel, use the following commands as the operator account that will manage cloudflared. These examples use the cloudflared CLI; Cloudflare also documents its newer cf CLI as an alternative. The browser login may be completed on another trusted machine if the controller is headless. The resulting certificate authorizes account-level tunnel administration; keep it private.
+
+```sh
+cloudflared tunnel login
+cloudflared tunnel create boxweave
+cloudflared tunnel list
+```
+
+Record the actual tunnel UUID and credentials-file path from the creation output. Create a dedicated configuration file, for example `$HOME/.cloudflared/boxweave.yml`, with a private file mode. Substitute the actual UUID, absolute credential path and your DNS hostname:
+
+```yaml
+tunnel: REPLACE_WITH_TUNNEL_UUID
+credentials-file: /absolute/path/to/tunnel-uuid.json
+ingress:
+  - hostname: bw.example.com
+    service: http://127.0.0.1:18650
+  - service: http_status:404
+```
+
+Set the route, validate the configuration and start the connector. The example assumes the DNS name is unused and belongs to the selected zone; do not overwrite an unrelated record.
+
+```sh
+cloudflared tunnel route dns boxweave bw.example.com
+cloudflared tunnel --config "$HOME/.cloudflared/boxweave.yml" ingress validate
+cloudflared tunnel --config "$HOME/.cloudflared/boxweave.yml" ingress rule https://bw.example.com
+cloudflared tunnel --config "$HOME/.cloudflared/boxweave.yml" run boxweave
+```
+
+Keep the process running for a foreground test. On subsequent starts, reuse the same configuration and tunnel; do not repeat login, creation or DNS routing. For unattended operation, follow the provider's [service installation guide](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/local-management/as-a-service/) with the intended configuration and service identity. Check for existing services first, and make credentials readable only by the intended connector identity. The account certificate, named tunnel JSON and dashboard connector token are different secrets, none of which is the BoxWeave OAuth password.
+
+The configuration and commands follow Cloudflare's [local tunnel creation](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/local-management/create-local-tunnel/) and [ingress configuration](https://developers.cloudflare.com/tunnel/features/locally-managed-tunnels/configuration-file/) documentation.
+
+### Finish either Cloudflare setup
+
+With DNS/TLS working, configure the [BoxWeave OAuth origin and password](#configure-oauth) for `https://bw.example.com` (not the tunnel UUID or the local HTTP URL), if OAuth is required. Register the full `https://bw.example.com/mcp` in your client and complete [verification](#verify-the-connection). Use a Bearer client instead if it supports securely storing a token. Retain independent BoxWeave authorization even when using Cloudflare.
 
 ## Other HTTPS reverse proxies
 
@@ -85,6 +172,12 @@ boxweave.example.com {
 
 Replace the hostname with your authorized DNS name; ensure correct DNS and certificate issuance and approved HTTPS reachability. Follow [Caddy reverse proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy) and [automatic HTTPS](https://caddyserver.com/docs/automatic-https) instructions for installation, configuration validation and reload. This is an optional external operator service, not an installed BoxWeave component. A proxy running in a different container or namespace cannot use its own loopback as the controller's origin.
 
+### Other private mappings and remote access
+
+An operator-managed VPN (such as WireGuard), private HTTPS gateway or approved client-provider MCP connector can also be used. A VPN alone does not make a loopback-only listener accessible: place the SSH forward or HTTPS reverse proxy at the controller host, and restrict access to the intended private network. A router NAT rule or generic TCP relay alone does not supply TLS, HTTP host handling or authentication. Do not map raw HTTP MCP to the public internet; use an approved HTTPS gateway instead.
+
+If the public proxy is on a different server, reach the controller through a separately authorized private encrypted connection and a correctly scoped proxy endpoint. Validate the entire path from the actual client. Consult the chosen provider's official deployment instructions; these alternatives are not managed or certified by BoxWeave.
+
 ## Configure OAuth
 
 Skip this for Bearer-only connections. OAuth is BoxWeave's embedded authorization service, independent of the tunnel provider. In a trusted operator terminal, use the actual public HTTPS **origin** without /mcp, trailing slash, port, query, path or userinfo. The MCP client URL is that origin followed by /mcp.
@@ -99,7 +192,7 @@ sudo runuser -u boxweave -- /usr/local/bin/boxweave oauth-set-origin -project "$
 sudo runuser -u boxweave -- /usr/local/bin/boxweave oauth-status -project "$PROJECT"
 ```
 
-Replace the placeholder with the actual tunnel or proxy origin. Set a private approval password of at least 16 characters at the interactive prompt; never put it in command arguments or prompts. Preserve an existing configured password unless intentionally changing it. The guided installer can perform this configuration too. If you deferred OAuth or it failed after a completed installation, continue with these commands rather than reinstalling.
+Replace the placeholder with the actual tunnel or proxy origin. The status, setup and set-origin commands are separate so that changing a hostname does not silently reset existing credentials. For a newly installed controller with OAuth deferred, first run status, then setup if the password is missing, then set-origin. Run commands as the installed service account against its actual Project. If the interactive installer already set both fields, check status rather than resetting them. Set a private approval password of at least 16 characters at the interactive prompt; never put it in command arguments or prompts. Preserve an existing configured password unless intentionally changing it. The guided installer can perform this configuration too. If you deferred OAuth or it failed after a completed installation, continue with these commands rather than reinstalling.
 
 The proxy needs /mcp, /.well-known/oauth-protected-resource/mcp, /.well-known/oauth-authorization-server, /register, /authorize and /token on the same HTTPS origin. The current embedded server uses dynamic client registration, authorization code + PKCE and refresh; the client must support its actual flow. A browser's approval authorizes an independently revocable full-management credential for owned resources, not a restricted viewer role.
 
@@ -147,6 +240,9 @@ Other clients may use their normal Streamable HTTP configuration. These are conf
 
 ## Verify the connection
 
+Check connectivity in layers: local listener, transport to the client, authenticated MCP discovery, and a real guest workload. A successful tunnel connection alone proves none of the last three. If several controllers have the same Project name, confirm the actual endpoint and installed version as well as owned inventory. See [release compatibility](RELEASE_COMPATIBILITY.md).
+
+
 For remote HTTPS, run from the intended reachable network. Set PUBLIC_ORIGIN here to the actual HTTPS origin (also for Bearer-only clients):
 
 ```sh
@@ -162,7 +258,10 @@ The anonymous MCP response should be 401, and OAuth metadata should identify the
 | Symptom | Check |
 | --- | --- |
 | Local connection refused | Service status, listener and [Doctor/Recover](../process/DOCTOR_RECOVER.md) |
+| Quick Tunnel allocation returns 429 | Upstream provisioning; back off or choose a named tunnel, not a different BoxWeave port |
 | Remote DNS, TLS, 502/503 or timeout | Actual hostname, connector/proxy health, target host namespace and local listener |
+| SSH local connection refused | SSH session is alive, forwarding succeeded, selected client port matches the URL, and the controller listener is healthy |
+| Private VPN cannot reach localhost | The client does not share the controller's loopback; use a private proxy or local SSH mapping |
 | MCP 404/405 or discovery fails | Full /mcp URL, supported method/transport, whole-origin routing |
 | OAuth metadata/redirect/approval fails | Exact issuer origin, HTTPS certificate, Host/Origin, client callback and supported OAuth flow |
 | Local Doctor or install reports ready but public OAuth metadata returns 403 | Inspect local oauth-status: origin and approval password are independent prerequisites. Check the exact intended public Host and Origin; a configured origin alone does not enable OAuth. Retain existing protection and credentials. |
@@ -171,9 +270,13 @@ The anonymous MCP response should be 401, and OAuth metadata should identify the
 
 Doctor's OAuth observation is configuration-only. Even when both prerequisites are present, verify the actual endpoint and the intended client's authenticated read separately. A rejected client dispatch without an ingress/Operation receipt is not evidence of failed BoxWeave authentication.
 
+### Switching from a temporary to a stable endpoint
+
+Keep the same installed controller and its data. First prepare the new authorized tunnel or proxy and check its route to the existing loopback listener. Set the exact new OAuth origin if using OAuth; an origin change invalidates pending authorization flows, so update the client endpoint and complete authorization again when needed. Confirm actual authenticated discovery and owned inventory through the new route before retiring the old route. Inspect old client grants and revoke those no longer needed. A tunnel credential is not a BoxWeave credential. Removing a transport does not itself revoke an issued management credential.
+
 ## End or change access
 
-Stop a temporary tunnel or remove the exact authorized route when no longer needed. Remove the client connection. On the controller host, revoke the exact token or OAuth grant when its access should end. Check the installed command's help first: Stable v1.1.0 supports exact token revocation and the legacy OAuth grant list, but not the newer paged credential inventory. The following commands work with that baseline:
+Stop a temporary tunnel or remove the exact authorized route when no longer needed. Remove the client connection. On the controller host, revoke the exact token or OAuth grant when its access should end. Check the installed command's help first: v1.3.0 includes exact token revocation and paged credential inventory (also available in v1.2.0). The following basic revocation commands also work on v1.1.0:
 
 ```sh
 # Replace IDs with the exact records you intend to revoke.
@@ -188,7 +291,7 @@ Closing a tunnel or disabling OAuth is not a substitute for revoking an individu
 
 ### Local credential inventory and unused client registrations
 
-The newer paged inventory is not available in Stable v1.1.0. Use the following only on a build whose command help advertises these commands and flags:
+The paged inventory is available starting with v1.2.0; v1.1.0 has only the legacy grant list. Check the installed command help if using an older build:
 
 ```sh
 sudo runuser -u boxweave -- /usr/local/bin/boxweave token-list -project "$PROJECT"

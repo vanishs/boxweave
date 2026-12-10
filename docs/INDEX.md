@@ -1,6 +1,6 @@
 # BoxWeave documentation
 
-New to BoxWeave? Start with the [README](../README.md) and [product overview and FAQ](product/PRODUCT.md). For actual work, choose [use BoxWeave](getting-started/USE_BOXWEAVE.md) for your own workloads or [develop BoxWeave](development/README.md) to change this project. Both share [installation](getting-started/MANUAL_INSTALL.md) and [MCP connection](getting-started/CONNECT_MCP.md). Choose a guide based on what you want to do. Historical engineering records are retained separately from current instructions. The table below identifies where shared current facts live; overview pages link to them rather than maintaining independent copies.
+New to BoxWeave? Start with the [README](../README.md) ([简体中文](../README.zh-CN.md)) and [product overview and FAQ](product/PRODUCT.md). For actual work, choose [use BoxWeave](getting-started/USE_BOXWEAVE.md) for your own workloads or [develop BoxWeave](development/README.md) to change this project. Both share [installation](getting-started/MANUAL_INSTALL.md) and [MCP connection](getting-started/CONNECT_MCP.md). Choose a guide based on what you want to do. Historical engineering records are retained separately from current instructions. The table below identifies where shared current facts live; overview pages link to them rather than maintaining independent copies.
 
 | Fact | Reference |
 | --- | --- |
@@ -20,10 +20,15 @@ Historical counts and versions in dated plans, tests and reports remain valid ev
 | Evaluate capabilities, use cases, fit and limits | [README](../README.md), [product overview and FAQ](product/PRODUCT.md) |
 | Install and create a first Box | [Quick start](getting-started/QUICK_START.md) |
 | Prepare a new host or install a controller | [Detailed installation](getting-started/MANUAL_INSTALL.md) |
-| Connect locally, privately or through HTTPS; OAuth | [MCP connection guide](getting-started/CONNECT_MCP.md) |
+| Connect a local or remote MCP client | [Connection options and diagram](getting-started/CONNECT_MCP.md#choose-how-to-connect) |
+| Configure Cloudflare Quick or named Tunnel | [Account-free tunnel](getting-started/CONNECT_MCP.md#remote-https--cloudflare-quick-tunnel), [dashboard and CLI named tunnel](getting-started/CONNECT_MCP.md#remote-https--named-cloudflare-tunnel) |
+| Connect by SSH, VPN or HTTPS reverse proxy | [SSH forwarding](getting-started/CONNECT_MCP.md#ssh-local-port-forwarding-lan-vpn-or-remote-ssh), [private networking](getting-started/CONNECT_MCP.md#private-network--vpn), [HTTPS proxy](getting-started/CONNECT_MCP.md#other-https-reverse-proxies) |
+| Set or change OAuth password/origin, configure and check a client | [OAuth](getting-started/CONNECT_MCP.md#configure-oauth), [client registration](getting-started/CONNECT_MCP.md#register-the-client), [verify and troubleshoot](getting-started/CONNECT_MCP.md#verify-the-connection) |
 | First Box, build/test, persistent storage, network and interrupted work | [Usage guide and examples](getting-started/USE_BOXWEAVE.md), [optional product Skills](getting-started/AGENT_SKILLS.md) |
 | Upgrade or retire a controller | [Existing installations](getting-started/MANUAL_INSTALL.md#existing-installations) |
 | Diagnose or recover interrupted work | [Doctor/Recover](process/DOCTOR_RECOVER.md), [UNKNOWN recovery](process/UNKNOWN_MANUAL_RECOVERY.md), [optional diagnostic Skill](getting-started/AGENT_SKILLS.md) |
+| Follow concrete tool sequences for Box, Exec, files, Volume and Artifact workflows | [MCP workflow examples](getting-started/MCP_WORKFLOWS.md) |
+| Compare v1.3.0 and earlier release capabilities | [Release compatibility](getting-started/RELEASE_COMPATIBILITY.md) |
 | Check release availability or version changes | [Current stable distribution](../CURRENT_STABLE_RELEASE.md), [Status](STATUS.md), [Releases](https://github.com/vanishs/boxweave/releases), [versioning and client refresh](process/VERSIONING.md) |
 | Test an installed controller | [Python acceptance](verification/MCP_PYTHON_ACCEPTANCE.md), [Agent acceptance](verification/MCP_AGENT_ACCEPTANCE.md) |
 | Understand terminology | [Glossary](GLOSSARY.md) |
