@@ -24,7 +24,7 @@ ACTIONS={
     "NO_RELEASE":"No release was planned; stop.",
     "BLOCKED":"Inspect original effects and required check. Resume or review retirement, not a competing intent.",
     "PUBLISHING":"Reconcile original publication tag/draft/assets/visibility; never retire.",
-    "PUBLISHED":"Resume public readback and metadata closeout if incomplete.",
+    "PUBLISHED":"Resume original metadata-only closeout if incomplete; use the recorded public receipt and current authenticated identity.",
     "RETIRED":"Terminal retired intent; a fresh plan may use the released reservation if still unoccupied.",
 }
 

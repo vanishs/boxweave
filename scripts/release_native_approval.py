@@ -357,7 +357,7 @@ def make_packet(row,root,env,api,reader):
     bound=identity(row)
     controller=source_context(root,row,env,reader)
     review_kind="publication"
-    public=reader.find_release(bound["tag"]) if row["state"]!="SOURCE_READY" else None
+    public=publication.original_release(reader,row,publication.validate_capsule(row)) if row["state"]!="SOURCE_READY" else None
     if public is not None and public.get("draft") is False:
         value=publication.validate_capsule(row)
         review_kind="public-reconciliation-only"

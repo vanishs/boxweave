@@ -74,7 +74,7 @@ def run(store,publisher,actions,row,root,env,approval,*,native_proof=None):
     policy.require(row["state"] in ("SOURCE_READY","PUBLISHING","PUBLISHED"),"intent not prepared for publication")
     if row["state"]!="SOURCE_READY":
         value=publication.validate_capsule(row)
-        release=publisher.find_release(value["tag"])
+        release=publication.original_release(publisher,row,value)
         if release is not None and release.get("draft") is False:
             return publication.reconcile(store,publisher,row)
         policy.require(row["state"]=="PUBLISHING","published release missing")

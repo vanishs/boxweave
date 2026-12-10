@@ -330,15 +330,40 @@ class PublicationTests(unittest.TestCase):
         self.assertFalse(any(x[1] for x in before))
         pre_latest=sum(x[2]=="releases/latest" for x in before)
         public_metadata=[x[2] for x in observed if x[1] and x[2]!="public-asset"]
-        self.assertEqual(public_metadata.count("releases/latest"),2)
+        self.assertEqual(public_metadata.count("releases/latest"),1)
         self.assertEqual(public_metadata.count("releases/tags/"+self.tag),1)
-        self.assertEqual(public_metadata.count("git/matching-refs/tags/"+self.tag),2)
+        self.assertEqual(public_metadata.count("git/matching-refs/tags/"+self.tag),1)
         self.assertEqual(sum(x[2]=="public-asset" for x in observed),7)
         self.assertEqual(pre_latest,22)
-        self.assertEqual(len(public_metadata),5)
-        # Each of the 22 former pre-effect Latest pairs used an anonymous
-        # request. Five independent metadata reads remain after visibility.
-        print("RELEASE_AUTH_READ_FIXTURE: pre_latest_auth=22 pre_anonymous=0 post_anonymous_metadata=5 public_assets=7")
+        self.assertEqual(len(public_metadata),3)
+        # Independent public proof: one Release, Tag and Latest read,
+        # plus every public asset download.
+        print("RELEASE_AUTH_READ_FIXTURE: pre_latest_auth=22 pre_anonymous=0 post_anonymous_metadata=3 public_assets=7")
+
+    def test_known_id_read_does_not_fall_back_to_release_listing(self):
+        self.begin()
+        self.until("UPLOAD_PENDING")
+        with patch.object(self.api,"find_release",side_effect=AssertionError("bound ID must not list")):
+            self.step()
+            self.until("VISIBILITY_PENDING")
+            self.until("PUBLISHED")
+        self.assertEqual(self.api.calls.count("publish"),1)
+
+    def test_public_digest_reuse_preserves_independent_final_checks(self):
+        self.begin()
+        self.until("VISIBILITY_PENDING")
+        for asset in self.api.release["assets"]:
+            asset["digest"]="sha256:"+self.row["publication"]["files"][asset["name"]]["sha256"]
+        self.api.publish_draft(self.row["release_id"],False)
+        with patch.object(self.api,"asset_bytes",side_effect=AssertionError("duplicate auth download")), \
+                patch.object(self.api,"public_tag",return_value="e"*40):
+            with self.assertRaisesRegex(ValueError,"public tag/source mismatch"):
+                pub.reconcile(self.store,self.api,self.row)
+        self.assertEqual(self.store.get(self.row["intent_id"])["state"],"PUBLISHING")
+        with patch.object(self.api,"asset_bytes",side_effect=AssertionError("duplicate auth download")):
+            self.row=pub.reconcile(self.store,self.api,self.row)
+        self.assertEqual(self.row["state"],"PUBLISHED")
+        self.assertEqual(self.api.calls.count("publish"),1)
 
     def test_authenticated_latest_drift_still_blocks_effects(self):
         self.begin()
@@ -399,12 +424,13 @@ class PublicationTests(unittest.TestCase):
         self.until("VISIBILITY_PENDING")
         before=copy.deepcopy(self.api.release)
         stale=2
-        def lagged_visibility(tag):
+        by_id=self.api.release_by_id
+        def lagged_visibility(rid):
             nonlocal stale
             if not self.api.release["draft"] and stale:
                 stale-=1
                 return before
-            return find(tag)
+            return by_id(rid)
         public=self.api.public_release
         misses=2
         def lagged_public(tag):
@@ -413,7 +439,7 @@ class PublicationTests(unittest.TestCase):
                 misses-=1
                 return None
             return public(tag)
-        with patch.object(self.api,"find_release",side_effect=lagged_visibility),patch.object(self.api,"public_release",side_effect=lagged_public),patch.object(pub.time,"sleep") as sleep:
+        with patch.object(self.api,"release_by_id",side_effect=lagged_visibility),patch.object(self.api,"public_release",side_effect=lagged_public),patch.object(pub.time,"sleep") as sleep:
             self.step()
             self.assertEqual(sleep.call_count,4)
         self.assertEqual(self.row["state"],"PUBLISHED")

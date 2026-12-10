@@ -184,8 +184,8 @@ def original(store, run_id, resume_id, channel):
 def prepare(root, source, run_id, actor, channel, store, api, inventory_api,
             bundle=None, resume_id=None, wait_seconds=PREPARATION_WAIT_SECONDS, *,
             rc_origin=None, journal_aware=False):
-    # New RC preparation is an explicitly selected adapter contract. The
-    # existing CLI/workflow never enables it until RC build/publication lands.
+    # A new source selection belongs only to a new journal-aware RC
+    # admission, never to recovery of a pinned original intent.
     policy.require(rc_origin is None or (channel=="rc" and not resume_id and journal_aware),
                    "new RC source selection cannot replace a resumed intent")
     row = original(store, run_id, resume_id, channel)
