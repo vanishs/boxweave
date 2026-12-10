@@ -1,4 +1,6 @@
+import os
 import unittest
+from tempfile import TemporaryDirectory
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -20,6 +22,72 @@ class PreparationTests(unittest.TestCase):
             for key in ("GITHUB_REF", "GITHUB_EVENT_NAME", "GITHUB_REF_PROTECTED"):
                 with self.assertRaises(ValueError):
                     p.workflow_context({**env, key: "bad"}, Path("."))
+
+    def test_prepare_main_dispatch_and_resume(self):
+        # Exercise the actual CLI entrypoint and original-intent lookup, not
+        # only prepare(): a local capture variable previously shadowed original().
+        key = "a" * 64
+        pinned = {"source": C}
+        for channel, resume_id in (("stable", ""), ("rc", ""),
+                                   ("stable", key), ("rc", key)):
+            with self.subTest(channel=channel, resume=bool(resume_id)), TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                bundle = root / "capture.json"
+                env = {
+                    "GITHUB_ACTIONS": "true",
+                    "GITHUB_EVENT_NAME": "workflow_dispatch",
+                    "GITHUB_REPOSITORY": "vanishs/boxweave",
+                    "GITHUB_REF": "refs/heads/v1",
+                    "GITHUB_REF_PROTECTED": "true",
+                    "GITHUB_SHA": A,
+                    "GITHUB_RUN_ID": "123",
+                    "GITHUB_ACTOR": "fixture",
+                    "GITHUB_WORKFLOW_REF": "vanishs/boxweave/.github/workflows/v1-release-orchestration.yml@refs/heads/v1",
+                    "GITHUB_JOB": "prepare",
+                    "BOXWEAVE_RELEASE_ROUTE": "unified",
+                    "BOXWEAVE_RELEASE_PREPARATION_ENABLED": "true",
+                    "GITHUB_OUTPUT": str(root / "output"),
+                }
+                if not resume_id:
+                    bundle.write_text("{}", encoding="utf-8")
+                rows = {}
+                if resume_id:
+                    rows[key] = {"intent_id": key, "run_id": 1, "state": "SOURCE_READY",
+                                 "plan": {"rc_origin": pinned if channel == "rc" else None}}
+                store = Mock()
+                store.read.return_value = (None, {"intents": rows})
+                argv = ["release_prepare.py", "prepare", "--root", str(root),
+                        "--channel", channel, "--resume", resume_id, "--bundle", str(bundle)]
+                with patch.dict(os.environ, env, clear=True), \
+                     patch("sys.argv", argv), \
+                     patch.object(p.planner, "run_git", return_value=A), \
+                     patch.object(p, "Transport") as transport, \
+                     patch.object(p, "RemoteStore", return_value=store), \
+                     patch.object(p, "GithubIntentAPI"), \
+                     patch.object(p.planner, "Github") as inventory, \
+                     patch("release_rc_source.select_dispatch_origin", return_value=pinned) as select, \
+                     patch("release_rc_source.ensure_retained") as retain, \
+                     patch.object(p, "prepare", return_value={"state": "NO_RELEASE"}) as prepare:
+                    self.assertEqual(p.main(), 0)
+                transport.return_value.require_write_access.assert_called_once_with()
+                store.read.assert_called_once_with()
+                prepare.assert_called_once()
+                args, kwargs = prepare.call_args
+                self.assertEqual(args[:6], (root, A, 123, "fixture", channel, store))
+                self.assertIs(args[7], inventory.return_value)
+                self.assertEqual(args[8:], (None if resume_id else {}, resume_id))
+                self.assertTrue(kwargs["journal_aware"])
+                if channel == "rc" and not resume_id:
+                    select.assert_called_once_with(inventory.return_value, root, A, "", "")
+                    self.assertEqual(kwargs["rc_origin"], pinned)
+                else:
+                    select.assert_not_called()
+                    self.assertIsNone(kwargs["rc_origin"])
+                if channel == "rc" and resume_id:
+                    retain.assert_called_once_with(root, pinned)
+                else:
+                    retain.assert_not_called()
+                self.assertEqual((root / "output").read_text(encoding="utf-8"), "state=NO_RELEASE\n")
 
     def test_bundle_never_trusts_audit(self):
         bundle = {"format": 1, "source": A, "run_id": 1, "channel": "stable",
