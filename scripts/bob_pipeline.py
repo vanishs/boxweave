@@ -17,6 +17,7 @@ from bob_workspace import CHECKS, absolute, file_record, source_identity, new_di
 from bob_preflight import preflight
 from bob_candidate import export_candidate, import_candidate, validate_import
 from bob_maintenance import PROJECT
+from bob_artifact import target as artifact_target, receive as receive_artifact, checked_copy
 from bob_triage import read_object
 from mcp_suite import digest, unique_object
 from mcp_transfer import read_source, execute
@@ -34,6 +35,7 @@ FIELDS = {
     "candidate-import": {"id","kind","receipt","receipt_sha256","binary"},
     "source-prepare": {"id", "kind", "bundle_from"},
     "mcp-workflow": {"id", "kind", "manifest"},
+    "artifact-handoff": {"id", "kind", "project", "expected_commit", "artifact_id", "size", "sha256"},
     "continue-review": {"id", "kind", "workflow_from"},
     "maintenance-preflight": {"id", "kind", "build_from", "project", "action",
                               "installed_source"},
@@ -47,6 +49,7 @@ SUCCESS = {
     "candidate-import": "PASS",
     "source-prepare": "PASS",
     "mcp-workflow": "PASS",
+    "artifact-handoff": "PASS",
     "continue-review": "RECORDED_COMPLETE",
     "native-lane-plan": "PLAN_ONLY",
 }
@@ -59,6 +62,7 @@ def catalog():
             "stages": [{"kind": k, "fields": sorted(v)} for k,v in FIELDS.items()],
             "maintenance_preflight": "terminal review; no apply",
             "mcp_workflow": "explicit authorized client and disposable-fixture opt-in",
+            "artifact_handoff": "reviewed sealed file; explicit authorized recipient client; read only",
             "native_lane": "describe existing development CI lane only",
             "continuation": "explicit successful stage pause; exact unstarted suffix only"}
 
@@ -130,6 +134,15 @@ def compile_pipeline(manifest):
             summary.update(project=target[0],expected_commit=target[1],
                            plan_sha256=plan["plan_sha256"],step_count=plan["step_count"],
                            stages=plan["stages"])
+        elif kind=="artifact-handoff":
+            reviewed=artifact_target(stage["project"],stage["expected_commit"],stage["artifact_id"],
+                                     stage["size"],stage["sha256"])
+            target=(reviewed["project"],reviewed["expected_commit"])
+            if controller is not None and controller!=target:
+                raise ValueError("one explicit MCP controller per pipeline")
+            controller=target
+            prepared[label]=reviewed
+            summary.update(reviewed)
         elif kind=="continue-review":
             ref=stage["workflow_from"]
             if not isinstance(ref,str) or prior.get(ref,{}).get("kind")!="mcp-workflow":
@@ -165,7 +178,8 @@ def compile_pipeline(manifest):
         summaries.append(summary)
     plan={"schema_version":1,"scope":"OFFLINE_PIPELINE_PLAN_NOT_EXECUTED",
           "source":identity,"stages":summaries,"manifest_sha256":digest(manifest),
-          "requires_mcp":controller is not None}
+          "requires_mcp":controller is not None,
+          "requires_mcp_mutations":any(s["kind"]=="mcp-workflow" for s in manifest["stages"])}
     plan["plan_sha256"]=digest(plan)
     return plan,prepared
 
@@ -190,9 +204,12 @@ def run_pipeline(manifest, expected_plan, directory, *, client=None, disposable=
     plan,prepared=compile_pipeline(manifest)
     if plan["plan_sha256"]!=expected_plan:
         raise ValueError("pipeline plan changed")
-    if plan["requires_mcp"]:
+    if plan["requires_mcp_mutations"]:
         if client is None or not disposable or getattr(client,"allow_mutations",False) is not True:
             raise ValueError("authorized disposable MCP client required")
+    elif plan["requires_mcp"]:
+        if client is None or disposable or getattr(client,"allow_mutations",False):
+            raise ValueError("explicit read-only recipient client required")
     elif client is not None or disposable:
         raise ValueError("unexpected MCP authority for local-only pipeline")
     labels=[s["id"] for s in manifest["stages"]]
@@ -283,6 +300,8 @@ def _execute_suffix(manifest,plan,prepared,directory,fd,rows,outcomes,*,client,s
                 value=compact_result(execute(client,case,journal,uuid.uuid4().hex),native_plan,journal)
                 value["journal_record"]=file_record(journal,limit=64*1024*1024)
                 write_json(stage_dir/"index.json",value)
+            elif kind=="artifact-handoff":
+                value=receive_artifact(client,stage_dir,prepared[label])
             elif kind=="continue-review":
                 ref=stage["workflow_from"]
                 previous=outcomes[ref]
@@ -381,6 +400,10 @@ def _inspect_pipeline(directory, expected_plan):
             raise ValueError("stage verdict mismatch")
         if kind=="mcp-workflow":
             checked_workflow_journal(directory/label,value)
+        elif kind=="artifact-handoff" and value.get("verdict")=="PASS":
+            expected={k:stage[k] for k in ("project","expected_commit","artifact_id","size","sha256")}
+            if value.get("target")!=expected or checked_copy(directory/label,expected,value["copy"])!=value.get("file"):
+                raise ValueError("Artifact checkpoint bytes differ")
         rows.append({"id":label,"kind":kind,"state":"RECORDED_RESULT","verdict":row["verdict"]})
     complete=all(row["state"]=="RECORDED_RESULT" for row in rows)
     result={"scope":"LOCAL_PIPELINE_CHECKPOINT_NOT_LIVE_PROOF","plan_sha256":expected_plan,

@@ -178,23 +178,31 @@ effect is performed by import.
 
 The same optional CLI exposes a typed `lifecycle-plan`, `lifecycle-apply`
 and `lifecycle-inspect` interface. Initial adapters cover exact fresh install
-and empty scoped retirement. Use an exact matching clean source checkout;
-fresh install also requires the verified candidate binary and SHA-256.
+empty scoped retirement, forward upgrade and Project policy repair. Use an exact matching clean source checkout;
+fresh install and upgrade require the verified candidate binary and SHA-256;
+upgrade also binds the exact predecessor with --installed-commit.
 The plan runs the existing read-only native wrapper, stores its private log
 and binds the exact source, wrapper, binary, Project and native plan bytes
 in `review.json`. Review the original native plan and its effects. The
 receipt SHA-256 identifies the review; it is not approval.
 
 An authorized local caller can explicitly select `lifecycle-apply --kind
-install|retirement --root ROOT --commit COMMIT --project PROJECT
+install|retirement|upgrade|project-repair --root ROOT --commit COMMIT --project PROJECT
 --output-dir REVIEW_DIR --receipt-sha256 SHA --approve-local` after that
 review. This dispatches only the matching documented native apply, with its
 original exact review checks. The explicit approval must come from the
 authorized caller; the read-only pipeline cannot grant it. The result
 records native exit and bounded postconditions. Inspect the same directory
 after interruption; do not replay an uncertain effect. Nonempty retirement,
-upgrade, recovery, resume and arbitrary shell commands are not implemented
+issue-bound UNKNOWN recovery, resume and arbitrary shell commands are not implemented
 by this initial execution adapter. Native operator workflows remain intact.
+
+For an independently authorized file Artifact recipient, the typed
+`artifact-handoff` pipeline stage binds project, expected_commit, artifact_id,
+size and sha256, uses the existing Artifact reader and verifies the local
+published bytes. A read-only pipeline requires an explicitly configured
+client but not mutation or disposable-workload flags. No new credential
+issuance or transport path is added.
 
 ## Composed development pipeline
 

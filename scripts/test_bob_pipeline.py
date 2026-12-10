@@ -220,6 +220,48 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(result["verdict"],"PASS")
             checked.assert_called_once()
 
+    def test_artifact_read_only_stage_and_checkpoint(self):
+        import hashlib
+        from test_artifact_handoff import Client
+        data=b"reviewed artifact fixture"
+        sha=hashlib.sha256(data).hexdigest()
+        m={**self.manifest,"stages":[{"id":"copy","kind":"artifact-handoff",
+             "project":"user-1001","expected_commit":HEAD,"artifact_id":"a"*32,
+             "size":len(data),"sha256":sha}]}
+        class Reader(Client):
+            allow_mutations=False
+            def host_status(self):
+                return {**super().host_status(),"commit":HEAD}
+        plan,_=compile_pipeline(m)
+        self.assertTrue(plan["requires_mcp"])
+        self.assertFalse(plan["requires_mcp_mutations"])
+        directory=self.root/"copy"
+        with self.assertRaises(ValueError):
+            run_pipeline(m,plan["plan_sha256"],directory)
+        client=Reader(data)
+        result=run_pipeline(m,plan["plan_sha256"],directory,client=client)
+        self.assertEqual(result["verdict"],"PASS")
+        path=directory/"copy"/("a"*32+".bin")
+        self.assertEqual(path.read_bytes(),data)
+        self.assertEqual(inspect_pipeline(directory,plan["plan_sha256"])["verdict"],"RECORDED_COMPLETE")
+        path.write_bytes(b"x"*len(data))
+        with self.assertRaises(ValueError):
+            inspect_pipeline(directory,plan["plan_sha256"])
+
+    def test_artifact_wrong_build_refuses_before_copy(self):
+        import hashlib
+        from test_artifact_handoff import Client
+        data=b"fixture"
+        m={**self.manifest,"stages":[{"id":"copy","kind":"artifact-handoff",
+             "project":"user-1001","expected_commit":HEAD,"artifact_id":"a"*32,
+             "size":len(data),"sha256":hashlib.sha256(data).hexdigest()}]}
+        client=Client(data)
+        plan,_=compile_pipeline(m)
+        result=run_pipeline(m,plan["plan_sha256"],self.root/"bad",client=client)
+        self.assertEqual(result["verdict"],"REVIEW_REQUIRED")
+        self.assertEqual(client.calls,[])
+        self.assertFalse((self.root/"bad/copy"/("a"*32+".bin")).exists())
+
     def test_native_lane_is_plan_only(self):
         m={**self.manifest,"stages":[{"id":"lane","kind":"native-lane-plan","lane":"scoped"}]}
         plan,_=compile_pipeline(m)

@@ -337,3 +337,18 @@ This does not grant authority to the read-only pipeline or replace native
 approval. Initial execution support is intentionally limited to fresh install
 and empty scoped retirement. Positive installed acceptance of this adapter,
 upgrade, recovery and broader cross-candidate orchestration remain open.
+
+S1 actual typed lifecycle witness in disposable pr276-fresh-uninstall-lab:
+fix the distinct machine-id/native Host digest domains after the initial
+read-only adapter refusal. v1.3.1 Install and empty Uninstall passed through
+bob_local; v1.3.0 Install and v1.3.0 -> v1.3.1 forward Upgrade passed; the
+installed Project Repair restored one intentionally absent snapshot capability
+and independently observed MATCH. All effects used explicit local approvals
+of their original native plans. No owner shell relay. No UNKNOWN original
+was settled by Project Repair. Original operation IDs: install
+9c8be73161d4a9d446554f3f83df976c, retirement
+7097d76ba31a142e06f1bc721404369d, upgrade
+b0db2577e3a88fc2c031ead6b687ff04, project repair
+2b7e36815f339c379a915e4e6a04fda3.
+The typed independent-recipient Artifact handoff stage uses the existing
+client/copy contract. Installed authenticated acceptance remains separate.

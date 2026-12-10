@@ -62,10 +62,11 @@ def main(argv=None):
             p.add_argument("--root",type=Path,required=True)
             p.add_argument("--commit",required=True)
             p.add_argument("--project",required=True)
-            p.add_argument("--kind",choices=("install","retirement"),required=True)
+            p.add_argument("--kind",choices=("install","retirement","upgrade","project-repair"),required=True)
         if action=="lifecycle-plan":
             p.add_argument("--candidate",type=Path)
             p.add_argument("--sha256")
+            p.add_argument("--installed-commit")
         elif action=="lifecycle-apply":
             p.add_argument("--receipt-sha256",required=True)
             p.add_argument("--approve-local",action="store_true")
@@ -120,12 +121,13 @@ def main(argv=None):
                     if compiled["plan_sha256"]!=a.plan_sha256:
                         raise ValueError("pipeline plan changed")
                     if compiled["requires_mcp"]:
-                        if not (a.allow_mutations and a.ack_disposable and (a.token_env or a.token_file)):
-                            raise ValueError("explicit authorized client and disposable opt-in required")
+                        mutation=compiled["requires_mcp_mutations"]
+                        if not (a.token_env or a.token_file) or (a.allow_mutations!=mutation or a.ack_disposable!=mutation):
+                            raise ValueError("explicit authorized client and matching authority required")
                         from mcp_testkit import LoopbackMCP, token_from_env, token_from_file
                         token=token_from_file(a.token_file) if a.token_file else token_from_env(a.token_env)
-                        with LoopbackMCP(a.url,token=token,timeout=60,allow_mutations=True) as client:
-                            result=run_pipeline(manifest,a.plan_sha256,a.output_dir,client=client,disposable=True,
+                        with LoopbackMCP(a.url,token=token,timeout=60,allow_mutations=mutation) as client:
+                            result=run_pipeline(manifest,a.plan_sha256,a.output_dir,client=client,disposable=mutation,
                                                 stop_after=a.stop_after,resume=a.action=="pipeline-resume")
                     else:
                         if a.allow_mutations or a.ack_disposable or a.token_env or a.token_file:
@@ -138,14 +140,14 @@ def main(argv=None):
             from bob_lifecycle import review,apply,inspect
             if a.action=="lifecycle-plan":
                 result=review(a.root,a.commit,a.output_dir,action=a.kind,project=a.project,
-                              candidate=a.candidate,candidate_sha=a.sha256)
+                              candidate=a.candidate,candidate_sha=a.sha256,installed_commit=a.installed_commit)
             elif a.action=="lifecycle-apply":
                 result=apply(a.root,a.commit,a.output_dir,receipt_sha=a.receipt_sha256,
                              action=a.kind,project=a.project,approve_local=a.approve_local)
             else:
                 result=inspect(a.output_dir)
             print(json.dumps(result,indent=2,sort_keys=True))
-            return 0 if result["verdict"] in ("PASS","PLAN_READY_FOR_EXPLICIT_REVIEW","NOT_DISPATCHED") else 1
+            return 0 if result["verdict"] in ("PASS","PLAN_READY_FOR_EXPLICIT_REVIEW","NOT_DISPATCHED","NO_CHANGE_REQUIRED") else 1
         elif a.action=="prepare-bundle":
             result={"scope":"LOCAL_SOURCE_PREPARATION","verdict":"PREPARED",
                     "source":prepare_bundle(a.bundle,a.sha256,a.destination,a.commit)}

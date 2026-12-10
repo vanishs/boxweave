@@ -15,7 +15,7 @@ from bob_maintenance import INSTALLED, PROJECT, plan, observed_json
 from bob_workspace import (DIGEST, absolute, file_record, invoke, new_directory,
                            read_reviewed_object, source_identity, write_json)
 
-ACTIONS = ("install", "retirement")
+ACTIONS = ("install", "retirement", "upgrade", "project-repair")
 MAX_PLAN = 8 * 1024 * 1024
 
 
@@ -43,6 +43,15 @@ def field(text, key):
     return values[0]
 
 
+def local_host_digests():
+    """The installer binds two distinct, domain-separated Host identities."""
+    machine = Path("/etc/machine-id").read_text(encoding="ascii").strip()
+    if not re.fullmatch(r"[0-9a-f]{32}", machine):
+        raise ValueError("unverified local machine identity")
+    return (hashlib.sha256(machine.encode("ascii")).hexdigest(),
+            hashlib.sha256(("boxweave-native-host-v1|" + machine).encode("ascii")).hexdigest())
+
+
 def native_review(action, text, project, binary_sha):
     """Translate only the documented exact plan format of a supported action."""
     if action == "install":
@@ -57,11 +66,37 @@ def native_review(action, text, project, binary_sha):
         native = json.loads(native[0])
         host = digest(field(text, "host_machine_id_sha256"))
         review = digest(field(text, "scoped_fresh_review_sha256"))
-        if (not isinstance(native, dict) or native.get("Project") != project or native.get("HostSHA256") != host
+        machine_host, native_host = local_host_digests()
+        if (not isinstance(native, dict) or native.get("Project") != project
+                or host != machine_host or native.get("HostSHA256") != native_host
                 or native.get("ReviewSHA256") != review
                 or native.get("Mode") != "SCOPED_PEER_FRESH_V2"):
             raise ValueError("native preparation identity differs")
         return {"host": host, "review": review}
+    if action == "project-repair":
+        value = json.loads(text)
+        if (not isinstance(value, dict) or value.get("project") != project
+                or value.get("state") != "DRIFT" or value.get("repairable") is not True
+                or not isinstance(value.get("settings"), list)):
+            raise ValueError("no applicable Project repair review")
+        changed = []
+        keys = set()
+        for setting in value["settings"]:
+            if (not isinstance(setting, dict) or not isinstance(setting.get("key"), str)
+                    or setting["key"] in keys or not isinstance(setting.get("actual"), str)
+                    or not isinstance(setting.get("expected"), str)
+                    or type(setting.get("repairable")) is not bool):
+                raise ValueError("unverified Project settings")
+            keys.add(setting["key"])
+            if setting["actual"] != setting["expected"]:
+                if setting["repairable"] is not True:
+                    raise ValueError("unrepairable Project setting")
+                changed.append(setting["key"])
+        if not changed:
+            raise ValueError("no repairable difference")
+        return {"review": digest(value.get("review_sha256"))}
+    if action == "upgrade":
+        raise ValueError("upgrade review requires bound predecessor and target")
     if action != "retirement":
         raise ValueError("unsupported lifecycle action")
     native = json.loads(text)
@@ -79,11 +114,48 @@ def native_review(action, text, project, binary_sha):
             "snapshot": digest(native.get("snapshot_sha256"))}
 
 
-def binding(root, commit, action, project, candidate=None, candidate_sha=None):
+def upgrade_review(text, bound):
+    """Accept only an actual ready forward review of the bound installed source."""
+    if (field(text, "operation") != "forward upgrade"
+            or field(text, "project") != bound["project"]
+            or field(text, "binary_sha256") != bound["binary"]["sha256"]
+            or len(re.findall(r"^PLAN_ONLY: no persistent host changes", text, re.M)) != 1):
+        raise ValueError("not a matching forward upgrade plan")
+    host = digest(field(text, "host_machine_id_sha256"))
+    review = digest(field(text, "upgrade_review_sha256"))
+    if host != local_host_digests()[0]:
+        raise ValueError("upgrade Host differs")
+    values = [json.loads(line) for line in text.splitlines() if line.startswith("{")]
+    if len(values) != 1 or not isinstance(values[0], dict):
+        raise ValueError("ambiguous native upgrade plan")
+    value = values[0]
+    if (value.get("schema") != 1 or value.get("baseline") != "scoped-v2-schema8-forward-v2"
+            or value.get("project") != bound["project"] or value.get("review_sha256") != review
+            or value.get("ready") is not True or value.get("blockers") != []
+            or value.get("transition") != "FORWARD"):
+        raise ValueError("forward plan not ready")
+    for name, expected, commit in (
+        ("source", bound["installed"], bound["installed_commit"]),
+        ("target", bound["binary"], bound["source"]["commit"]),
+    ):
+        row = value.get(name)
+        if (not isinstance(row, dict) or row.get("sha256") != expected["sha256"]
+                or not isinstance(row.get("build"), dict) or row["build"].get("commit") != commit):
+            raise ValueError("upgrade build identity differs")
+    return {"host": host, "review": review}
+
+
+def parse_bound_plan(bound, text):
+    if bound["action"] == "upgrade":
+        return upgrade_review(text, bound)
+    return native_review(bound["action"], text, bound["project"], bound["binary"]["sha256"])
+
+
+def binding(root, commit, action, project, candidate=None, candidate_sha=None, installed_commit=None):
     source = source_identity(root, commit)
     if action not in ACTIONS or not PROJECT.fullmatch(project):
         raise ValueError("exact supported lifecycle target required")
-    if action == "install":
+    if action in ("install", "upgrade"):
         binary = file_record(candidate)
         if binary["sha256"] != digest(candidate_sha):
             raise ValueError("candidate mismatch")
@@ -94,15 +166,32 @@ def binding(root, commit, action, project, candidate=None, candidate_sha=None):
     info = json.loads(subprocess.check_output([binary["path"], "build-info"], timeout=30))
     if info.get("commit") != commit:
         raise ValueError("binary source differs")
-    wrapper = file_record(absolute(root) / ("install.sh" if action == "install" else "uninstall.sh"))
-    return {"source": source, "action": action, "project": project,
-            "binary": binary, "wrapper": wrapper}
+    wrapper = (binary if action == "project-repair" else
+               file_record(absolute(root) / ("uninstall.sh" if action == "retirement" else "install.sh")))
+    result = {"source": source, "action": action, "project": project,
+              "binary": binary, "wrapper": wrapper}
+    if action == "upgrade":
+        if not isinstance(installed_commit, str) or not re.fullmatch(r"[0-9a-f]{40}", installed_commit) or installed_commit == commit:
+            raise ValueError("exact distinct installed commit required")
+        installed = file_record(INSTALLED)
+        status = json.loads(subprocess.check_output(
+            [str(INSTALLED), "install-status", "-project", project], timeout=30))
+        if (status.get("build_commit") != installed_commit
+                or status.get("binary_sha256") != installed["sha256"]
+                or status.get("native_project") != project
+                or status.get("service_active") is not True
+                or status.get("restart_required") is not False):
+            raise ValueError("installed upgrade source unverified")
+        result.update(installed=installed, installed_commit=installed_commit)
+    elif installed_commit is not None:
+        raise ValueError("installed commit is only for upgrade")
+    return result
 
 
-def review(root, commit, directory, *, action, project, candidate=None, candidate_sha=None):
-    bound = binding(root, commit, action, project, candidate, candidate_sha)
+def review(root, commit, directory, *, action, project, candidate=None, candidate_sha=None, installed_commit=None):
+    bound = binding(root, commit, action, project, candidate, candidate_sha, installed_commit)
     directory = new_directory(directory, outside=root)
-    options = {"candidate": candidate, "digest": candidate_sha} if action == "install" else {}
+    options = {"candidate": candidate, "digest": candidate_sha} if action in ("install", "upgrade") else {}
     native = plan(root, commit, directory / "native", project=project, action=action, **options)
     result = {"scope": "LOCAL_LIFECYCLE_REVIEW", "binding": bound,
               "verdict": "REVIEW_REQUIRED", "native_verdict": native["verdict"],
@@ -110,8 +199,18 @@ def review(root, commit, directory, *, action, project, candidate=None, candidat
     if native["verdict"] == "PLAN_RETURNED_REVIEW_REQUIRED":
         try:
             record = file_record(directory / "native/plan.log", MAX_PLAN)
-            native_review(action, exact_text(record), project, bound["binary"]["sha256"])
-            result.update(verdict="PLAN_READY_FOR_EXPLICIT_REVIEW", native_plan=record)
+            text = exact_text(record)
+            if action == "project-repair":
+                value = json.loads(text)
+                if (isinstance(value, dict) and value.get("project") == project
+                        and value.get("state") == "MATCH" and value.get("repairable") is False):
+                    result.update(verdict="NO_CHANGE_REQUIRED", native_plan=record)
+                else:
+                    parse_bound_plan(bound, text)
+                    result.update(verdict="PLAN_READY_FOR_EXPLICIT_REVIEW", native_plan=record)
+            else:
+                parse_bound_plan(bound, text)
+                result.update(verdict="PLAN_READY_FOR_EXPLICIT_REVIEW", native_plan=record)
         except (ValueError, KeyError, TypeError, OSError):
             result["verdict"] = "NATIVE_PLAN_NOT_APPLICABLE"
     write_json(directory / "review.json", result)
@@ -126,6 +225,14 @@ def apply_argv(bound, native):
                 "--local-binary", binary["path"], "--sha256", binary["sha256"],
                 "--confirm-host-sha256", native["host"],
                 "--scoped-fresh-review-sha256", native["review"]]
+    if bound["action"] == "upgrade":
+        return ["sh", bound["wrapper"]["path"], "--upgrade", "--apply", "--project", project,
+                "--local-binary", binary["path"], "--sha256", binary["sha256"],
+                "--confirm-host-sha256", native["host"],
+                "--upgrade-review-sha256", native["review"]]
+    if bound["action"] == "project-repair":
+        return [binary["path"], "recover", "--project-repair", "--apply", "--project", project,
+                "--approve-local", "--confirm-review-sha256", native["review"]]
     if bound["action"] == "retirement":
         return ["sh", bound["wrapper"]["path"], "--scoped", "--full", "--project", project,
                 "--approve-local", "--confirm-host-sha256", native["host"],
@@ -136,7 +243,7 @@ def apply_argv(bound, native):
 
 def verify(root, bound, native, directory):
     """Independent bounded postconditions; native success alone is insufficient."""
-    if bound["action"] == "install":
+    if bound["action"] in ("install", "upgrade"):
         row, value = observed_json(root, [str(INSTALLED), "install-status", "-project",
                                    bound["project"]], directory, "install-status")
         checks = {"status_observed": row["verdict"] == "OBSERVED",
@@ -145,6 +252,22 @@ def verify(root, bound, native, directory):
                   "installed_commit_matches": isinstance(value, dict) and value.get("build_commit") == bound["source"]["commit"],
                   "service_active": isinstance(value, dict) and value.get("service_active") is True,
                   "no_restart_required": isinstance(value, dict) and value.get("restart_required") is False}
+        if bound["action"] == "upgrade":
+            row, status = observed_json(root, [str(INSTALLED), "upgrade-status", "-project",
+                                              bound["project"]], directory, "upgrade-status")
+            checks["original_forward_finalized"] = (row["verdict"] == "OBSERVED"
+                and isinstance(status, dict) and status.get("phase") == "IDLE")
+    elif bound["action"] == "project-repair":
+        applied = json.loads(exact_text(file_record(directory / "apply.log", MAX_PLAN)))
+        row, post = observed_json(root, [str(INSTALLED), "recover", "--project-repair",
+                                        "--plan", "--project", bound["project"]],
+                                  directory, "project-repair-post")
+        def match(value):
+            return (isinstance(value, dict) and value.get("project") == bound["project"]
+                    and value.get("state") == "MATCH" and value.get("repairable") is False)
+        checks = {"native_apply_match": match(applied),
+                  "independent_project_match": row["verdict"] == "OBSERVED" and match(post),
+                  "installed_binary_unchanged": file_record(INSTALLED)["sha256"] == bound["binary"]["sha256"]}
     else:
         text = exact_text(file_record(directory / "apply.log", MAX_PLAN))
         objects = []
@@ -189,19 +312,21 @@ def apply(root, commit, directory, *, receipt_sha, action, project, approve_loca
     if bound.get("action") != action or bound.get("project") != project:
         raise ValueError("explicit action or Project differs")
     options = ({"candidate": bound["binary"]["path"], "candidate_sha": bound["binary"]["sha256"]}
-               if action == "install" else {})
+               if action in ("install", "upgrade") else {})
+    if action == "upgrade":
+        options["installed_commit"] = bound["installed_commit"]
     if binding(root, commit, action, project, **options) != bound:
         raise ValueError("source, wrapper or binary changed")
     record = receipt["native_plan"]
     if record["path"] != str(directory / "native/plan.log"):
         raise ValueError("native evidence path differs")
-    native = native_review(action, exact_text(record), project, bound["binary"]["sha256"])
+    native = parse_bound_plan(bound, exact_text(record))
     output = new_directory(directory / "apply", outside=root)
     # A second invocation cannot overwrite or retry this original, even if the
     # process is interrupted before a result is written. Use native diagnostics.
     write_json(output / "intent.json", {"action": action, "project": project,
                "receipt_sha256": receipt_sha, "source_commit": commit})
-    row = invoke(root, apply_argv(bound, native), output / "apply.log", timeout=300)
+    row = invoke(root, apply_argv(bound, native), output / "apply.log", timeout=600 if action == "upgrade" else 300)
     result = {"scope": "LOCAL_LIFECYCLE_EXECUTION", "action": action,
               "project": project, "apply": row, "verdict": "REVIEW_REQUIRED"}
     if row["verdict"] == "PASS":
