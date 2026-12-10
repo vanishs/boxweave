@@ -316,8 +316,8 @@ def main():
                     if bundle["capture_only"]:
                         out.write("Capture-only: protected preparation and publication are disabled.\n\n")
                     if bundle["review_origin"]:
-                        original=bundle["review_origin"]
-                        out.write(f"Reviewed original capture run {original['run_id']}, attempt {original['attempt']}. ")
+                        review_origin=bundle["review_origin"]
+                        out.write(f"Reviewed original capture run {review_origin['run_id']}, attempt {review_origin['attempt']}. ")
                         out.write("If further behavioral review is needed, reference that original automatic capture, not this reviewed run.\n\n")
                     elif audit["advisory_status"]=="review" or bundle["capture_only"]:
                         out.write(f"Original capture: review_run_id={run_id}, review_attempt={bundle['attempt']}.\n\n")
