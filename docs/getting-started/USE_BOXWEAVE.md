@@ -42,9 +42,7 @@ If you need an explicit local catalog alias, ask the authorized Incus operator t
 
 ### Before choosing an advanced capability
 
-Use the installed tool discovery and the documentation for that release. For example, v1.2.0 includes GPU configuration, paged local credential inventory and native file Artifact delivery to the controller Host. Independent Volume backup/export/import and detached Volume file operations are present in the subsequent v1 source; they are not in the v1.2.0 schemas. Check the [stable record](../../CURRENT_STABLE_RELEASE.md) for the actual published version rather than treating all examples on the development branch as installed capabilities.
-
-
+This guide uses v1.3.0 as its feature baseline, including independent Volume backups, archive export/import and detached Volume file access. Check the installed tool discovery and native capabilities before using a feature. For older controllers, use the [release compatibility guide](RELEASE_COMPATIBILITY.md) and the matching release's schemas.
 
 | Goal | Useful tools |
 | --- | --- |
@@ -67,7 +65,7 @@ Use guest Git and Exec for ordinary code edits. Keep the reusable idempotency ke
 
 > In my development Box, build the project and run the tests. If the build takes time, track the original operation, obtain its real exit code and output, and report any remaining work. Do not start a second build just because a client response was interrupted.
 
-Use the original Operation receipt for asynchronous work. On a pending result, follow its read-only next_action (for example operation_get with the returned operation_id and bounded wait_ms). A read wait expiring is not a guest timeout. For a completed Exec, diagnostic.command_success reports the observed exit outcome when available; SUCCEEDED alone does not mean the guest program exited zero. Read the original's output pages, not output from the cancel/recovery attempt. A cancel or reviewed recovery has its own attempt operation_id and does not replace the target original. Set a suitable timeout and output limit for the guest command, check the actual result and collect additional supported output pages if needed. The controller is not a general process supervisor. If a service should continue running after the initial command exits, use the guest's normal service manager or another appropriate application mechanism, and verify it is listening and healthy. A process started in a transient shell is not automatically a durable service.
+Use the original Operation receipt for asynchronous work. On a pending result, follow its read-only next_action (for example operation_get with the returned operation_id and bounded wait_ms). A read wait expiring is not a guest timeout. For a completed Exec, diagnostic.command_success reports the observed exit outcome when available; SUCCEEDED alone does not mean the guest program exited zero. Read the original's output pages, not output from the cancel/recovery attempt. A cancel or reviewed recovery has its own attempt operation_id and does not replace the target original. Set a suitable guest command timeout (1000–900000 ms, or omit for the default). Output retention is bounded by the controller; choose the output read page size separately. Check the actual result and collect additional supported output pages if needed. The controller is not a general process supervisor. If a service should continue running after the initial command exits, use the guest's normal service manager or another appropriate application mechanism, and verify it is listening and healthy. A process started in a transient shell is not automatically a durable service.
 
 ### Reuse an environment or preserve data
 
@@ -103,9 +101,15 @@ Before a destructive change, ask the agent to inspect the existing Box, identify
 | Move a root environment to another compatible controller | Export a supported backup or image to a sealed Artifact, transfer and import |
 | Keep application data separate from root changes | Use an independent volume and plan its own snapshots/copies/backup |
 
-For independent filesystem Volume portability on a matching build containing the #268 extensions (not v1.2.0), detach the Volume before creating a backup, exporting or accessing its files. Use volume_apply backup_create/backup_delete and volume_list mode=backups for retained backups; use export with optional backup_id to seal a portable volume_backup Artifact. Import with artifact_id, a fresh name and explicit size_gib to create an independent Volume. Direct detached file access uses volume_list mode=files and volume_apply file_create/file_mkdir; use file_export/file_import with sealed file Artifacts for larger transfers. These do not create a helper Box or overwrite existing files. Attach only after file work settles. Usage mode separates configured size, native usage and shared pool/Project observations; it does not guarantee writable space. See the [Volume contracts](../design/MCP_TOOL_CONTRACTS.md#independent-volume-portability) for archive and transfer bounds.
+For independent filesystem Volume portability in v1.3.0 and matching later builds, detach the Volume before creating a backup, exporting or accessing its files. Use volume_apply backup_create/backup_delete and volume_list mode=backups for retained backups; use export with optional backup_id to seal a portable volume_backup Artifact. Import with artifact_id, a fresh name and explicit size_gib to create an independent Volume. Direct detached file access uses volume_list mode=files and volume_apply file_create/file_mkdir; use file_export/file_import with sealed file Artifacts for larger transfers. These do not create a helper Box or overwrite existing files. Attach only after file work settles. Usage mode separates configured size, native usage and shared pool/Project observations; it does not guarantee writable space. See the [Volume contracts](../design/MCP_TOOL_CONTRACTS.md#independent-volume-portability) for archive and transfer bounds.
 
 Do not treat a snapshot as a complete disaster-recovery strategy. Quiesce applications where needed for consistent data, keep copies appropriate to the failure you want to recover from, and verify restore/import eligibility. Volume operations have their own attachment and restore requirements. The [archive and storage contracts](../design/MCP_TOOL_CONTRACTS.md#root-snapshots-backups-import-and-independent-artifacts-p4) define exact behavior.
+
+### Detached Volume workflows in v1.3.0
+
+You can prepare or inspect persistent data without creating a helper Box. Use a detached owned filesystem Volume and the new nested file arguments. For example, create a directory with `volume_apply(action=file_mkdir, volume_id=..., file={path:"/reports"})`, then list it with `volume_list(mode=files, volume_id=..., file={mode:"list",path:"/reports"})`. Use a distinct idempotency key for each mutation. Exclusive file creation supports at most 64 KiB of inline content; larger regular files up to 128 MiB can be imported from or exported to sealed file Artifacts. Existing files are not overwritten.
+
+For a portable copy of the entire detached filesystem Volume, create a managed backup if you need a retained native backup, or use direct export where the native capability supports it. Export seals an independent `volume_backup` Artifact. Check its size, SHA-256 and provenance, then use the supported range transfer and import route to create a new independent Volume. Import requires an explicit size and a fresh name; it does not restore into the source Volume. Verify the imported contents before attaching it to a Box. The archive limit is 2 GiB; controller-Host delivery has a separate 128 MiB limit. See the [Volume portability contract](../design/MCP_TOOL_CONTRACTS.md#independent-volume-portability).
 
 ### Inspect files and move data
 
@@ -139,6 +143,17 @@ For example, if a web application listens on port 8080 inside an owned Box, an a
 Choose an explicit LAN/public bind only when needed and authorized. A forwarded application endpoint and the MCP management endpoint are different: you do not need to expose MCP just to reach an application, and an MCP tunnel does not automatically publish guest applications. The operator owns external HTTPS, DNS and access decisions. See [network policy](../design/NETWORK.md) and [MCP connections](CONNECT_MCP.md).
 
 ## If work is interrupted
+
+| Observation | Next useful action |
+| --- | --- |
+| Client times out without a result | Search for the original Operation; reuse the same idempotency key only for identical intent. |
+| Original still ADMITTED, RUNNING or VERIFYING | Read the original status with a bounded wait; do not submit a duplicate. |
+| Original SUCCEEDED but Exec exit is nonzero | Read stdout/stderr and the actual exit code; debug the guest program. |
+| Original FAILED | Inspect the proven failure and any partial effects before deciding on a new task. |
+| Original UNKNOWN | Preserve the original ID and inspect supported recovery; do not replay the native effect. |
+| Resource busy | Identify the exact affected original and wait or use the supported recovery route; do not remove locks manually. |
+
+For exact tool argument examples, see [MCP workflow examples](MCP_WORKFLOWS.md).
 
 Find the original Operation ID using `operation_list` or `box_activity_get`. Read its status with `operation_get` and original Exec output with `operation_output_get`. Output retention is bounded.
 
