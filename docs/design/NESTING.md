@@ -40,6 +40,8 @@ Physical LAN reachability of an inner service through native forwarding requires
 
 ## Layer-local GPU sharing (candidate)
 
+GPU configuration is included in v1.3.0. The original section identifier is preserved for links; nested workload compatibility still depends on the observed native environment.
+
 Each controller selects only a currently observed, eligible GPU in its own host namespace and attaches it to directly owned Boxes. A parent's card listing or explicit attachment is not automatically inherited by grandchildren. The same typed operation may be used at each layer where the native runtime actually supports it; metadata eligibility does not prove native Start or guest access. There is no hardcoded product depth limit or cross-layer orchestration, and no guarantee of arbitrary-depth GPU functionality. Linux user namespaces, driver, ancestor cgroups, mount/LSM and native runtime limitations still apply.
 
 The P5 Intel fixture demonstrated L0 workload and L0-to-L1 delegation, and L2 configuration; L2 Start/guest workload and inner configured-GPU upgrade remain unverified. Incus 7.7 source suggests a user-namespace native physical-device limitation, but the original failed Start receipt expired, so the historical cause is not established. Retain the original, avoid native replay and do not widen unix-char/device privileges or substitute a raw/admin path. The GPU contract does not introduce a separate nested admission restriction. See [GPU contract](MCP_TOOL_CONTRACTS.md#shared-gpu-candidate) and [P5 record](../development/GPU_SUPPORT_PLAN.md).
