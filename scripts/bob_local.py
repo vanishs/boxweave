@@ -55,6 +55,20 @@ def main(argv=None):
                 p.add_argument("--installed-commit")
                 p.add_argument("--candidate",type=Path)
                 p.add_argument("--sha256")
+    for action in ("lifecycle-plan","lifecycle-apply","lifecycle-inspect"):
+        p=subs.add_parser(action)
+        p.add_argument("--output-dir",type=Path,required=True)
+        if action!="lifecycle-inspect":
+            p.add_argument("--root",type=Path,required=True)
+            p.add_argument("--commit",required=True)
+            p.add_argument("--project",required=True)
+            p.add_argument("--kind",choices=("install","retirement"),required=True)
+        if action=="lifecycle-plan":
+            p.add_argument("--candidate",type=Path)
+            p.add_argument("--sha256")
+        elif action=="lifecycle-apply":
+            p.add_argument("--receipt-sha256",required=True)
+            p.add_argument("--approve-local",action="store_true")
     p=subs.add_parser("maintenance-triage")
     p.add_argument("--observation",type=Path,required=True)
     p.add_argument("--installed-root",type=Path,required=True)
@@ -120,6 +134,18 @@ def main(argv=None):
                                             stop_after=a.stop_after,resume=a.action=="pipeline-resume")
             print(json.dumps(result,indent=2,sort_keys=True))
             return 0 if result.get("verdict","PASS") in ("PASS","RECORDED_COMPLETE","PAUSED") else 1
+        elif a.action.startswith("lifecycle-"):
+            from bob_lifecycle import review,apply,inspect
+            if a.action=="lifecycle-plan":
+                result=review(a.root,a.commit,a.output_dir,action=a.kind,project=a.project,
+                              candidate=a.candidate,candidate_sha=a.sha256)
+            elif a.action=="lifecycle-apply":
+                result=apply(a.root,a.commit,a.output_dir,receipt_sha=a.receipt_sha256,
+                             action=a.kind,project=a.project,approve_local=a.approve_local)
+            else:
+                result=inspect(a.output_dir)
+            print(json.dumps(result,indent=2,sort_keys=True))
+            return 0 if result["verdict"] in ("PASS","PLAN_READY_FOR_EXPLICIT_REVIEW","NOT_DISPATCHED") else 1
         elif a.action=="prepare-bundle":
             result={"scope":"LOCAL_SOURCE_PREPARATION","verdict":"PREPARED",
                     "source":prepare_bundle(a.bundle,a.sha256,a.destination,a.commit)}

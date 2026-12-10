@@ -324,3 +324,16 @@ Focused BOB local tests (36) and uninstaller tests (86) passed; a fresh normal
 PR CI run is required for the new source batch.
 
 The first typed stage set is not the final general orchestration layer. S1.3 is partial; S1.4 and S1.5 remain open. The whole-BOB zero-human-shell goal remains unverified. No new authorization path, RC publication or Controller changes.
+
+### S1 B3/B4 — clean lifecycle control and typed execution adapter
+
+The independent v1.3.1 clean install/empty scoped retirement control passed
+with no owner shell relay (PR #276 comment 7583909537). It used the original
+matching released wrappers, local plan files and temporary Python, not the
+new BOB adapter. Add the reusable local lifecycle-plan/apply/inspect entry
+with exact source and native review binding, an explicit separate approval
+decision, bounded postconditions and no replay of an uncertain original.
+This does not grant authority to the read-only pipeline or replace native
+approval. Initial execution support is intentionally limited to fresh install
+and empty scoped retirement. Positive installed acceptance of this adapter,
+upgrade, recovery and broader cross-candidate orchestration remain open.
