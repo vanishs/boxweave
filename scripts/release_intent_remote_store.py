@@ -56,6 +56,10 @@ class RemoteStore:
         policy.require(not isinstance(actual,Repository) or actual==repository,"journal transport repository mismatch")
         self.repository=repository
         self.http = transport
+        # Cache only the last fully read and replay-validated immutable
+        # journal commit. Every observation still reads the live ref.
+        # Never seed this cache from locally proposed data or write replies.
+        self._snapshot = None
 
     def checked(self,data):
         validate_journal(data)
@@ -68,6 +72,10 @@ class RemoteStore:
         policy.require(ref.get("ref") == REF and ref.get("object", {}).get("type") == "commit",
                        "invalid journal ref")
         head = require_sha(ref["object"]["sha"])
+        if self._snapshot is not None and self._snapshot[0] == head:
+            # Callers can mutate their own records, never the retained proof.
+            return head, copy.deepcopy(self._snapshot[1])
+        self._snapshot = None
         commit = self.http.get("git/commits/"+head)
         policy.require(commit.get("sha") == head, "wrong journal commit")
         tree_sha = require_sha(commit["tree"]["sha"])
@@ -85,7 +93,9 @@ class RemoteStore:
         raw = base64.b64decode("".join(blob["content"].split()), validate=True)
         policy.require(len(raw) == blob["size"], "journal size mismatch")
         from release_plan import load_json
-        return head, self.checked(load_json(raw))
+        data = self.checked(load_json(raw))
+        self._snapshot = (head, copy.deepcopy(data))
+        return head, data
 
     def replace(self, parent, data):
         self.checked(data)

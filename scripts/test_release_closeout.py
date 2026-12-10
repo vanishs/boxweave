@@ -98,6 +98,52 @@ class CloseoutTests(unittest.TestCase):
         self.store=RemoteStore(self.store.http)
         self.row=self.store.get(self.row["intent_id"])
 
+    def test_recorded_closeout_uses_zero_anonymous_reads_or_asset_downloads(self):
+        self.published()
+        remote=self.f.api
+        for asset in remote.release["assets"]:
+            asset["digest"]="sha256:"+self.row["publication_receipt"]["assets"][asset["name"]]["sha256"]
+        reader=Mock(wraps=remote)
+        reader.public_release.side_effect=AssertionError("anonymous quota exhausted")
+        reader.public_tag.side_effect=AssertionError("anonymous quota exhausted")
+        reader.public_bytes.side_effect=AssertionError("anonymous quota exhausted")
+        reader.latest_id.side_effect=AssertionError("anonymous quota exhausted")
+        adapter=g.CloseoutAPI(Mock(),reader)
+        for _ in range(10):
+            adapter.verify_publication(self.row)
+            self.assertEqual(adapter.latest_id(),remote.latest)
+        self.assertEqual(reader.release_by_id.call_count,10)
+        self.assertEqual(reader.recorded_tag.call_count,10)
+        reader.asset_bytes.assert_not_called()
+        reader.latest_id.assert_not_called()
+        reader.public_release.assert_not_called()
+        # Missing server digest requires actual authenticated bytes; drift
+        # must fail even after a prior successful invocation-local check.
+        asset=remote.release["assets"][0]
+        asset.pop("digest")
+        adapter.verify_publication(self.row)
+        reader.asset_bytes.assert_called_once_with(asset["id"])
+        asset["id"]+=1000
+        with self.assertRaisesRegex(ValueError,"recorded publication asset changed"):
+            adapter.verify_publication(self.row)
+        print("CLOSEOUT_RECEIPT_FIXTURE observations=10 anonymous_rest=0 public_asset=0 authenticated_asset=0")
+
+    def test_recorded_receipt_rejects_wrong_source_and_latest_drift(self):
+        self.published()
+        remote=self.f.api
+        adapter=g.CloseoutAPI(Mock(),remote)
+        adapter.verify_publication(self.row)
+        remote.tag=C
+        with self.assertRaisesRegex(ValueError,"tag/source mismatch"):
+            adapter.verify_publication(self.row)
+        remote.tag=self.row["merged_source"]
+        remote.release["draft"]=True
+        with self.assertRaises(ValueError):
+            adapter.verify_publication(self.row)
+        remote.release["draft"]=False
+        remote.latest=99
+        self.assertEqual(adapter.latest_id(),99)
+
     def test_stable_exact_metadata_and_no_republish(self):
         self.published()
         self.begin()

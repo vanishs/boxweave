@@ -31,6 +31,28 @@ Classify the entire release delta, not the number of commits or PRs. If both Min
 - Exact source commit, binary SHA-256, schema and supported forward lineage remain separate from the version. Never assign the same published version to different binary bytes. Build metadata alone does not raise SemVer precedence. A local test build or CI artifact is not an immutable published release; use an ordered distinct test version when installed upgrade comparisons require it.
 - Apply the convention prospectively. Existing `v1.0.0-rc.N` releases retain their original tags, versions and evidence. Do not renumber or republish them. Select the next numeric core at the next authorized release after comparing its actual contract delta; this document change does not change VERSION or authorize publication.
 
+### Tag-only RC distribution
+
+New Unified RC intents pin the selected v1-lineage commit and the protected v1
+controller separately. The default candidate is v1; an explicit same-repository
+development branch or open PR targeting v1 may be selected instead. The numeric
+release core and globally occupied RC sequence are allocated independently of
+the candidate's tracked `VERSION`. Neither the branch nor v1 receives a
+VERSION-only PR for this route. The binary embeds the exact allocated version
+and original source SHA. An explicit experimental branch request may distribute
+a source with only non-product changes using the next Patch core.
+
+All RC sources share one occupied tag namespace per numeric core. A journaled,
+publicly reconciled experimental RC occupies its tag permanently but is excluded
+from the protected release-line and Stable version baselines. An unreconciled
+visible branch release blocks planning rather than silently becoming a baseline.
+Historical receipts and already-reserved legacy intents retain their original
+contracts.
+
+Branch RC is a test distribution, not Stable qualification or a rollback path.
+Its version may outrank the current Stable; use a disposable test deployment
+where necessary. The Stable selector and tracked Stable VERSION do not change.
+
 ## Development and release classification
 
 During development, use the actual registered server and [MCP contract reference](../design/MCP_TOOL_CONTRACTS.md) to recognize public changes. Explain the expected Minor/Patch impact in the relevant PR when useful. Resolve the final version at release preparation against the actual previous immutable release/source and the candidate, not a stale documentation count. Record the chosen version and why, affected tools or contract behavior, compatibility impact and refresh advice in the release notes. See the [development workflow](../development/AGENT_WORKFLOW.md).
@@ -47,7 +69,7 @@ A Major or Minor change signals that clients should rediscover the installed ser
 
 See [release operations and migration](RELEASE_OPERATIONS.md) for the Unified workflow, authorized Agent entrypoint, pause controls and original-transaction recovery. See [current stable distribution](../../CURRENT_STABLE_RELEASE.md) and [publication and distribution closeout](RELEASE_CLOSEOUT.md) for release identity and selector reconciliation.
 
-Merge to v1 only after applicable exact checks and native evidence. Use Unified for authorized RC and Stable publication; it selects the version and RC number, prepares the exact VERSION-only change when needed, reserves original architecture builds and checks mandatory native evidence before publication. Do not manually create release branches, tags or replacement assets. The old RC branch-push and Stable manual publishers are retired; their remaining CI/candidate workflows are read-only. Stable requires a reviewed exact candidate and the protected Environment approval button. Eligible RCs may be automatically authorized only under the independently established applicability policy. Unknown additional-gate changes still require review. A docs/controller-only change is not a product release request; preserve the last published tag and selector. The current release workflows target major 1; a future Major transition requires corresponding implementation/tooling review.
+Merge to v1 only after applicable exact checks and native evidence. Use Unified for authorized RC and Stable publication. Stable prepares an exact VERSION-only change when required and retains the full original native acceptance and protected Environment approval. New tag-only RC intents use two-architecture distribution evidence, reuse exact original ordinary CI artifacts when compatible, and explicitly record full regression, Native lifecycle and additional product gates as NOT_RUN. Stable never accepts this distribution-only evidence. See [release operations](RELEASE_OPERATIONS.md) for the protected manual or explicitly enabled automatic RC route and original-intent recovery. Do not manually create release branches, tags or replacement assets; historical RC/Stable publishers are read-only.
 
 ## Upgrade compatibility is separate
 

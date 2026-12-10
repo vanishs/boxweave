@@ -55,6 +55,10 @@ def new_intent(plan, *, run_id, actor):
                        "invalid plan repository identity")
     source = plan.get("candidate_source", "")
     policy.require(policy.SHA.fullmatch(source), "invalid source")
+    if any(key in plan for key in ("rc_origin", "version_mode", "source_version")):
+        from release_rc_source import validate_tag_only_plan
+        r = plan.get("repository_identity", PRODUCTION.plan_identity())
+        validate_tag_only_plan(plan, repository=Repository(r["name"],r["id"],r["isolated"]))
     intent = {"format": FORMAT, "run_id": run_id, "actor": actor,
               "source": source, "plan": copy.deepcopy(plan), "plan_sha256": digest(plan)}
     if plan["status"] == "no_release":
@@ -122,6 +126,8 @@ def apply_event(record,state,facts):
                        "invalid reviewed retirement")
     else:
         policy.require("retirement" not in facts,"retirement requires terminal state")
+    if record["plan"].get("version_mode") == "rc-tag-only-v1" and record["state"] == "PLANNED":
+        policy.require(state in ("SOURCE_READY", "RETIRED"), "tag-only RC cannot create a VERSION PR")
     if state=="SOURCE_READY":
         policy.require(policy.SHA.fullmatch(updated.get("merged_source","")),"missing prepared source")
         if record["state"]=="PLANNED":
@@ -137,6 +143,11 @@ def apply_event(record,state,facts):
         policy.require(claim["intent_id"]==updated["intent_id"] and claim["plan_sha256"]==updated["plan_sha256"]
                        and claim["source"]==updated["merged_source"] and claim["tag"]==updated["plan"]["tag"],
                        "candidate build identity changed")
+        lightweight=updated["plan"].get("version_mode")=="rc-tag-only-v1"
+        policy.require((claim["format"]==2)==lightweight and
+                       (not lightweight or (claim["rc_origin"]==updated["plan"]["rc_origin"]
+                                            and claim["source_version"]==updated["plan"]["source_version"])),
+                       "candidate build RC origin changed")
     if "candidate_seal_sha256" in updated:
         policy.require("candidate_build" in updated and policy.DIGEST.fullmatch(updated["candidate_seal_sha256"]),
                        "invalid candidate seal binding")
@@ -157,17 +168,32 @@ def apply_event(record,state,facts):
             policy.require(value.get("seal_sha256")==updated["candidate_seal_sha256"],"publication seal changed")
         if "publication" in facts and "publication" not in record:
             approval=value.get("approval",{})
+            if record["plan"].get("version_mode")=="rc-tag-only-v1":
+                from release_rc_distribution import approval_ok
+                policy.require(approval_ok(record,approval),"RC distribution-only authorization missing")
             if "native_review" in approval:
                 from release_native_approval import validate_bound_proof
                 validate_bound_proof(record,approval["native_review"],value)
-                policy.require(approval.get("additional_gates_verified") is True
+                from release_rc_distribution import approval_ok
+                policy.require(approval_ok(record,approval)
                                and digest(approval)==value["approval_sha256"],
                                "native publication approval changed")
         if PUBLICATION_STAGES.index(stage)>=PUBLICATION_STAGES.index("UPLOAD_PENDING"):
             policy.require(type(updated.get("release_id")) is int and updated["release_id"]>0,"missing original release ID")
         if state=="PUBLISHED":
-            policy.require(updated.get("publication_receipt",{}).get("release_id")==updated.get("release_id"),
+            receipt=updated.get("publication_receipt",{})
+            policy.require(receipt.get("release_id")==updated.get("release_id"),
                            "published receipt identity mismatch")
+            if updated["plan"].get("version_mode")=="rc-tag-only-v1":
+                policy.require(receipt.get("publication")=="PUBLISHED_EXACT_READBACK"
+                               and receipt.get("tag")==value["tag"] and receipt.get("source")==value["source"]
+                               and receipt.get("seal_sha256")==value["seal_sha256"]
+                               and receipt.get("release_json_sha256")==value["manifest_sha256"]
+                               and receipt.get("sha256sums_sha256")==value["checksums_sha256"]
+                               and receipt.get("original_artifact_id")==value["original_artifact_id"]
+                               and {k:{x:v[x] for x in ("size","sha256")} for k,v in receipt["assets"].items()}==value["files"]
+                               and updated.get("closeout")=={"format":1,"stage":"COMPLETE","scope":"RC_NO_STABLE_MUTATION"},
+                               "RC published receipt or no-Stable-mutation closeout mismatch")
     if "native_reauthorizations" in facts:
         from release_native_approval import validate_bound_proof
         prior=record.get("native_reauthorizations",[])
@@ -180,9 +206,10 @@ def apply_event(record,state,facts):
         original=capsule["approval"].get("native_review")
         policy.require(original is not None,"cannot replace original legacy approval")
         validate_bound_proof(record,current[-1],capsule)
-        policy.require((original.get("format")==3)==(current[-1].get("format")==3),
-                       "native authorization route changed")
-        if original.get("format")==3:
+        def route(proof):
+            return proof.get("format") if proof.get("format") in (3,4) else "manual"
+        policy.require(route(original)==route(current[-1]),"native authorization route changed")
+        if original.get("format") in (3,4):
             policy.require(current[-1]["rc_policy"]==original["rc_policy"],
                            "original automatic RC applicability changed")
         policy.require(current[-1]["run_id"] not in {original["run_id"],*(p["run_id"] for p in prior)},
@@ -201,6 +228,9 @@ def apply_event(record,state,facts):
         current=facts["closeout"]
         policy.require(current.get("stage") in ("BRANCH_PENDING","PR_PENDING","MERGE_PENDING","COMPLETE"),
                        "invalid closeout stage")
+        if updated["plan"].get("version_mode")=="rc-tag-only-v1":
+            policy.require(current=={"format":1,"stage":"COMPLETE","scope":"RC_NO_STABLE_MUTATION"},
+                           "lightweight RC cannot mutate Stable metadata")
         if prior:
             policy.require(prior["stage"]!="COMPLETE","completed closeout is immutable")
             if current.get("generation")==prior.get("generation"):
@@ -281,7 +311,7 @@ def exact_merge(api, record, pr):
     return merge
 
 
-def advance(store, api, record):
+def advance(store, api, record, *, observe_wait=None):
     """Advance at most one durable stage. No replay of unobserved effects.
 
     API contracts: read_branch/read_pr return None only for authoritative absence.
@@ -301,6 +331,17 @@ def advance(store, api, record):
         policy.require(pr["number"] == record["pr_number"], "merge PR identity changed")
         if pr.get("merged") is True:
             return transition(store, record, "SOURCE_READY", merged_source=exact_merge(api, record, pr))
+    plan = record["plan"]
+    if plan.get("version_mode") == "rc-tag-only-v1":
+        # No production entrypoint supplies this isolated route yet. The
+        # caller must verify retained Git objects via the explicit adapter.
+        policy.require(state == "PLANNED", "tag-only RC cannot enter version PR preparation")
+        verify = getattr(api, "verify_rc_preparation", None)
+        policy.require(callable(verify), "tag-only RC preparation adapter not enabled")
+        verify(plan)
+        policy.require(api.read_version(record["source"]) == plan["source_version"],
+                       "pinned RC source VERSION changed")
+        return transition(store, record, "SOURCE_READY", merged_source=record["source"])
     if api.protected_head() != record["source"]:
         return transition(store, record, "BLOCKED", reason="Protected v1 head changed; review original effects", blocked_from=state)
     if state == "PLANNED":
@@ -339,6 +380,14 @@ def advance(store, api, record):
         if check == "failed":
             return transition(store, record, "BLOCKED", reason="Required quality-gate failed", blocked_from=state)
         if check != "passed" or pr.get("mergeable") is not True or pr.get("merge_state") != "clean":
+            if observe_wait is not None:
+                # Log fixed categories only, not arbitrary remote data or errors.
+                merge_state = pr.get("merge_state")
+                if merge_state not in ("clean", "blocked", "behind", "dirty", "draft", "has_hooks", "unstable", "unknown"):
+                    merge_state = "unknown"
+                observe_wait({"quality_gate": check,
+                              "mergeable": pr.get("mergeable") is True,
+                              "merge_state": merge_state})
             return record
         if state == "PR_READY":
             return transition(store, record, "MERGE_PENDING")

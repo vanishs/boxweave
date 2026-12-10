@@ -340,7 +340,8 @@ class RouteContract(unittest.TestCase):
         release = json.loads(re.search(r"mode: .*?\|\| '(\[.*?\])'", n2)[1])
         self.assertEqual(len(release), 29)
         self.assertEqual(set(release), set(mapped) | gate.UNMAPPED_N2)
-        self.assertIn("needs: [n2-mapped, s25]", caller)
+        self.assertIn("needs: [release-version-scope, n2-mapped, s25]", caller)
+        self.assertIn("needs.release-version-scope.outputs.defer == 'true'", caller)
         self.assertIn('test "$N2_RESULT" = success && test "$S25_RESULT" = success', caller)
         self.assertIn("pr191_s2_ci_gate.py --dag", caller)
         for producer in (n2, s25):

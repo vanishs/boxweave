@@ -105,6 +105,27 @@ class NativeReviewTests(unittest.TestCase):
     def verify(self):
         return n.verify_packet(self.api,self.f.row,self.root,self.env,self.f.api)
 
+    def test_recorded_resume_routes_only_published_receipt(self):
+        f=self.f
+        f.begin()
+        f.until("PUBLISHED")
+        env={**self.env,"BW_PUBLICATION_RESUME":f.row["intent_id"],"BW_CHANNEL":"rc"}
+        with patch("release_controller_recovery.verify_resume_controller") as controller, \
+                patch.object(f.api,"public_release",side_effect=AssertionError("anonymous unavailable")):
+            result=n.recorded_resume(f.row,self.root,env,self.api,f.api)
+            self.assertTrue(result["closeout_only"])
+            self.assertFalse(result["publication_authorized"])
+            self.assertEqual(result["receipt"],f.row["publication_receipt"])
+            controller.assert_called_once()
+            self.assertIsNone(n.recorded_resume(f.row,self.root,{**env,"BW_PUBLICATION_RESUME":""},self.api,f.api))
+            with self.assertRaises(ValueError):
+                n.recorded_resume(f.row,self.root,{**env,"BW_CHANNEL":"stable"},self.api,f.api)
+            with self.assertRaises(ValueError):
+                n.recorded_resume(f.row,self.root,{**env,"BW_PUBLICATION_RESUME":"e"*64},self.api,f.api)
+            import release_closeout as closeout
+            done=intent.transition(f.store,f.row,"PUBLISHED",closeout={"format":1,"stage":"COMPLETE","scope":"RC_NO_STABLE_MUTATION"})
+            self.assertFalse(n.recorded_resume(done,self.root,env,self.api,f.api)["closeout_only"])
+
     def test_fresh_approval_bound_to_original_row_and_capsule(self):
         f=self.f;packet=self.make()
         self.assertFalse(packet["publication_authorized"])

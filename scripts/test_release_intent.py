@@ -119,6 +119,25 @@ class IntentTests(unittest.TestCase):
         self.assertEqual(self.record["merged_source"], C)
         self.assertEqual(self.api.calls, ["branch", "pr", "merge"])
 
+    def test_wait_diagnostics_do_not_relax_merge_conditions(self):
+        self.until("PR_READY")
+        observe = Mock()
+        self.assertEqual(ri.advance(self.store, self.api, self.record,
+                                    observe_wait=observe)["state"], "PR_READY")
+        observe.assert_called_once_with({"quality_gate": "waiting",
+                                         "mergeable": True, "merge_state": "clean"})
+        self.api.checks = [good_check()]
+        self.api.pr["merge_state"] = "blocked"
+        self.assertEqual(ri.advance(self.store, self.api, self.record,
+                                    observe_wait=observe)["state"], "PR_READY")
+        observe.assert_called_with({"quality_gate": "passed",
+                                    "mergeable": True, "merge_state": "blocked"})
+        self.api.pr["merge_state"] = "unexpected remote text"
+        ri.advance(self.store, self.api, self.record, observe_wait=observe)
+        observe.assert_called_with({"quality_gate": "passed",
+                                    "mergeable": True, "merge_state": "unknown"})
+        self.assertNotIn("merge", self.api.calls)
+
     def test_duplicate_and_conflict(self):
         again = ri.admit(self.store, plan(), run_id=2, actor="other")
         self.assertEqual(again, self.record)

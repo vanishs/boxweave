@@ -174,7 +174,8 @@ def routes(root,source,event,base=None,ref=None):
     combined="uses: ./.github/workflows/v1-release.yml" in q and "uses: ./.github/workflows/v1-s1-check.yml" in q
     parallel_distribution=combined and "\n  distribution-build:\n" in q and "phase: finalize" in q
     n=git_at(root,source,DAG)
-    dag="needs: [n2-mapped, s25]" in n
+    scoped_native="needs: [release-version-scope, n2-mapped, s25]" in n
+    dag="needs: [n2-mapped, s25]" in n or scoped_native
     expected={}
     native_jobs={}
     if dag:
@@ -188,7 +189,11 @@ def routes(root,source,event,base=None,ref=None):
                             "s2-native-blackbox":"REQUIRED"})
         if "\n  native-build:\n" in n:
             native_jobs["native-build"]="OPTIONAL"
+        if scoped_native:
+            native_jobs["release-version-scope"]="OPTIONAL"
     scope="UNKNOWN"
+    conditional_native_scope=False
+    conditional_distribution_build=False
     if event=="pull_request":
         expected[QUALITY]="REQUIRED"
         if base:
@@ -204,6 +209,10 @@ def routes(root,source,event,base=None,ref=None):
                 paths=None
         else:
             paths=None
+        # The exact event and journal proof are runtime inputs. A VERSION
+        # delta alone cannot prove deferral; report conditional, not PASS.
+        conditional_native_scope=scoped_native and (paths is None or paths==["VERSION"])
+        conditional_distribution_build="prebuilt-build:" in q and (paths is None or paths==["VERSION"])
         if not combined:
             expected[S1]=expected[DIST]="CONDITIONAL_SCOPE"
         # Match the exact checked-in positive path filters. Unsupported
@@ -237,7 +246,7 @@ def routes(root,source,event,base=None,ref=None):
         # Explicit manual workflows have different input/authorization paths.
         # Never infer that a release request requires a fresh build.
         scope="MANUAL_CONDITIONAL"
-    return {"scope":scope,"combined":combined,"parallel_distribution":parallel_distribution,"native_dag":dag,"native_jobs":native_jobs,"ref":ref,"expected_workflows":expected,
+    return {"scope":scope,"combined":combined,"parallel_distribution":parallel_distribution,"native_dag":dag,"native_jobs":native_jobs,"conditional_native_scope":conditional_native_scope,"conditional_distribution_build":conditional_distribution_build,"ref":ref,"expected_workflows":expected,
             "note":"Path expectations are advisory; GitHub path limits, fork and workflow inputs may affect scheduling."}
 
 
@@ -248,13 +257,16 @@ def observed_dependencies(path, route, name, names):
     Missing/unknown route information must not imply zero dependencies.
     """
     if path == DAG and route.get("native_dag") and route.get("native_jobs"):
-        if name in ("native-build", "s25 / s25-scoped-nested-startup-and-lifecycle"):
+        scope=["release-version-scope"] if "release-version-scope" in route["native_jobs"] else []
+        if name=="release-version-scope":
             return []
+        if name in ("native-build", "s25 / s25-scoped-nested-startup-and-lifecycle"):
+            return scope
         if name.startswith(("n2-mapped / installed-lifecycle (", "n2-independent / installed-lifecycle (")):
             if name in route["native_jobs"]:
-                return ["native-build"] if "native-build" in route["native_jobs"] else []
+                return scope+(["native-build"] if "native-build" in route["native_jobs"] else [])
         if name == "s2-native-blackbox":
-            return sorted(n for n in route["native_jobs"] if n.startswith("n2-mapped / ")) + [
+            return scope+sorted(n for n in route["native_jobs"] if n.startswith("n2-mapped / ")) + [
                 "s25 / s25-scoped-nested-startup-and-lifecycle"]
     if path == QUALITY and route.get("combined"):
         parallel=route.get("parallel_distribution")
@@ -435,15 +447,20 @@ def expected_jobs(path,route,event,same_repo):
                 jobs["distribution-build / v1-candidate-change-scope"]=required
                 jobs["distribution-build / v1-candidate-prebuild-verdict"]=required
                 for name in ("v1-linux-amd64-cgobuild","v1-linux-arm64-cgobuild"):
-                    jobs["distribution-build / "+name]=jobs["distribution / "+name]
+                    jobs["distribution-build / "+name]=("CONDITIONAL" if route.get("conditional_distribution_build")
+                                                         else jobs["distribution / "+name])
                     jobs["distribution / "+name]="SKIP_BY_SCOPE"
+                if route.get("conditional_distribution_build"):
+                    jobs["distribution / v1-exact-source-two-arch-manifest"]="CONDITIONAL"
                 jobs["distribution / v1-candidate-prebuild-verdict"]="SKIP_BY_SCOPE"
                 for name in ("v1-source-quality-release-tooling","v1-exact-source-two-arch-manifest",
                              "v1-prerelease-native-S2-isolated-runner","v1-prerelease-nested-S2.5-isolated-runner"):
                     jobs["distribution-build / "+name]="SKIP_BY_SCOPE"
         return jobs
     if path==DAG and route.get("native_dag") and event=="pull_request":
-        return {name:need if same_repo or need=="OPTIONAL" else "SKIP_BY_SCOPE"
+        return {name: ("OPTIONAL" if need=="OPTIONAL" else
+                       "SKIP_BY_SCOPE" if not same_repo else
+                       "CONDITIONAL" if route.get("conditional_native_scope") else need)
                 for name,need in route.get("native_jobs",{}).items()}
     if path==FORWARD and event=="pull_request":
         return {"install-policy ("+m+")":"REQUIRED" if same_repo else "SKIP_BY_SCOPE" for m in ("fresh","legacy-unset","legacy-exact")}

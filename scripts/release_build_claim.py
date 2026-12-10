@@ -12,8 +12,9 @@ import release_version_plan as policy
 def validate(claim):
     fields = {"format", "intent_id", "plan_sha256", "tag", "source", "dispatch_source",
               "run_id", "attempt"}
-    policy.require(isinstance(claim, dict) and set(claim) == fields
-                   and type(claim["format"]) is int and claim["format"] == 1,
+    policy.require(isinstance(claim, dict) and type(claim.get("format")) is int
+                   and ((claim["format"]==1 and set(claim)==fields)
+                        or (claim["format"]==2 and set(claim)==fields|{"rc_origin","source_version"})),
                    "invalid build claim shape")
     for key in ("intent_id", "plan_sha256"):
         policy.require(isinstance(claim[key], str) and policy.DIGEST.fullmatch(claim[key]),
@@ -21,7 +22,13 @@ def validate(claim):
     for key in ("source", "dispatch_source"):
         policy.require(isinstance(claim[key], str) and policy.SHA.fullmatch(claim[key]),
                        "invalid claim source")
-    policy.parse_tag(claim["tag"])
+    core, rc=policy.parse_tag(claim["tag"])
+    if claim["format"]==2:
+        from release_rc_source import validate_origin
+        origin=validate_origin(claim["rc_origin"])
+        original,suffix=policy.parse_tag("v"+claim["source_version"])
+        policy.require(rc>0 and suffix==0 and original<=core and origin["source"]==claim["source"],
+                       "invalid tag-only RC build claim")
     policy.require(all(type(claim[k]) is int and claim[k] > 0 for k in ("run_id", "attempt")),
                    "invalid claim run identity")
     return claim
@@ -38,12 +45,15 @@ def bind(store, result, run_id, attempt, dispatch_source):
                    and row["merged_source"] == result["prepared_source"]
                    and row["plan"]["tag"] == result["tag"], "prepared intent changed")
     old = row.get("candidate_build")
-    proposed = validate({"format":1,"intent_id":row["intent_id"],"plan_sha256":row["plan_sha256"],
-                         "tag":row["plan"]["tag"],"source":row["merged_source"],
-                         "dispatch_source":dispatch_source,"run_id":run_id,"attempt":attempt})
+    proposed = {"format":1,"intent_id":row["intent_id"],"plan_sha256":row["plan_sha256"],
+                "tag":row["plan"]["tag"],"source":row["merged_source"],
+                "dispatch_source":dispatch_source,"run_id":run_id,"attempt":attempt}
+    if row["plan"].get("version_mode")=="rc-tag-only-v1":
+        proposed.update(format=2,rc_origin=row["plan"]["rc_origin"],source_version=row["plan"]["source_version"])
+    validate(proposed)
     if old is not None:
         validate(old)
-        policy.require(all(old[k] == proposed[k] for k in ("intent_id","plan_sha256","tag","source")),
+        policy.require(all(old.get(k) == proposed.get(k) for k in ("format","intent_id","plan_sha256","tag","source","rc_origin","source_version")),
                        "original build claim mismatch")
         return old, False
     updated = intent.transition(store,row,"SOURCE_READY",candidate_build=proposed)
@@ -84,6 +94,7 @@ def write_outputs(result, claim=None, new=False):
         validate(claim)
         values.update(claim=json.dumps(claim,sort_keys=True,separators=(",",":")),
                       build_new="true" if new else "false",
+                      lightweight_rc="true" if claim["format"]==2 else "false",
                       source=claim["source"],tag=claim["tag"],
                       artifact_name=artifact_name(claim),
                       amd64_name=artifact_name(claim,"amd64"),

@@ -78,43 +78,19 @@ jobs:
       - name: Check whole repository formatting (gofmt, UTF-8, LF, Markdown, YAML, JSON)
         id: static_format
         if: (steps.static_plan.outcome != 'success' || steps.static_plan.outputs.format_reused != 'true')
-        run: make ci-format
+        run: python3 scripts/check_format.py
       - name: Parse tracked YAML and refuse duplicate keys
         id: static_yaml
         if: steps.scope.outputs.full == 'true' && (steps.static_plan.outcome != 'success' || steps.static_plan.outputs.yaml_reused != 'true')
-        run: make ci-yaml
-      - name: Reject newly introduced trailing whitespace
-        shell: bash
-        run: |
-          set -euo pipefail
-          base="$(git merge-base HEAD origin/v1)"
-          git diff --check "$base" HEAD
+        run: go run scripts/check_yaml.go
       - name: Check tracked shell script syntax
         id: static_shell
         if: steps.scope.outputs.full == 'true' && (steps.static_plan.outcome != 'success' || steps.static_plan.outputs.shell_reused != 'true')
-        run: make ci-shell
-      - name: Verify generated MCP catalog and exact schemas
-        if: steps.scope.outputs.catalog == 'true'
-        run: make mcp-catalog-check
-      - name: Complete offline Python regression (clean runner)
-        if: steps.scope.outputs.full == 'true'
-        run: make ci-python
-      - name: Bounded 1024 SQLite and native model acceptance (not physical scale)
-        if: steps.scope.outputs.full == 'true'
-        run: make ci-model
-      - name: Ensure precise Go module formatting and verified checksums
-        if: steps.scope.outputs.full == 'true'
-        run: make ci-module
+        run: python3 scripts/ci_source_checks.py shell
       - name: Static Go vet
         id: static_vet
         if: steps.scope.outputs.full == 'true' && (steps.static_plan.outcome != 'success' || steps.static_plan.outputs.vet_reused != 'true')
-        run: make ci-vet
-      - name: Full Go race regression tests
-        if: steps.scope.outputs.full == 'true'
-        run: make ci-race
-      - name: Verify Go source builds
-        if: steps.scope.outputs.full == 'true'
-        run: make ci-build
+        run: go vet ./...
 
       - name: Record executed static source checks
         id: static_record
@@ -137,14 +113,41 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      - name: Reject newly introduced trailing whitespace
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="$(git merge-base HEAD origin/v1)"
+          git diff --check "$base" HEAD
+      - name: Verify generated MCP catalog and exact schemas
+        if: steps.scope.outputs.catalog == 'true'
+        run: make mcp-catalog-check
+      - name: Complete offline Python regression (clean runner)
+        if: steps.scope.outputs.full == 'true'
+        run: make ci-python
+      - name: Bounded 1024 SQLite and native model acceptance (not physical scale)
+        if: steps.scope.outputs.full == 'true'
+        run: make ci-model
+      - name: Ensure precise Go module formatting and verified checksums
+        if: steps.scope.outputs.full == 'true'
+        run: make ci-module
+      - name: Full Go race regression tests
+        if: steps.scope.outputs.full == 'true'
+        run: make ci-race
+      - name: Verify Go source builds
+        if: steps.scope.outputs.full == 'true'
+        run: make ci-build
+
       - name: Documentation-only fast-path verdict
         if: steps.scope.outputs.reason == 'DOCS_ONLY'
         run: echo "CI_DOCS_ONLY_FAST_PATH=PASS (format, whitespace, classifier tests and catalog check when applicable)"
       - name: Verified stable metadata closeout fast-path verdict
         if: steps.scope.outputs.reason == 'STABLE_METADATA_CLOSEOUT'
         env:
-          EXACT_BEFORE: ${{ github.event.before }}
+          EXACT_BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
+          set -eu
+          test -n "$EXACT_BEFORE"
           git diff --check "$EXACT_BEFORE" HEAD
           echo "CI_STABLE_METADATA_CLOSEOUT=PASS (exact journal receipt, tree, selector and format; not candidate acceptance)"
 
@@ -179,6 +182,7 @@ jobs:
     with:
       phase: finalize
       prebuilt-full: ${{ needs.distribution-build.outputs.full }}
+      prebuilt-build: ${{ needs.distribution-build.outputs.build }}
       prebuilt-ready: ${{ needs.distribution-build.outputs.ready == 'true' }}
       quality-full: ${{ needs.quality-gate.outputs.full }}
       common-source-verified: ${{ needs.quality-gate.outputs.full == 'true' }}

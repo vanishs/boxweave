@@ -193,9 +193,11 @@ def verify_release_manifest(root, record, raw):
     return manifest
 
 
-def select_baselines(releases):
+def select_baselines(releases, *, branch_tags=()):
     """Select by numeric tag, not list order or GitHub Latest."""
     require(isinstance(releases, list), "missing inventory")
+    branch_tags = set(branch_tags)
+    require(all(parse_tag(tag)[1] > 0 for tag in branch_tags), "invalid experimental RC tag set")
     seen, ids, stable, rc = set(), set(), [], []
     for record in releases:
         core, seq = release_identity(record)
@@ -203,7 +205,9 @@ def select_baselines(releases):
                 "duplicate release identity")
         seen.add(record["tag"])
         ids.add(record["id"])
-        (rc if seq else stable).append((core, seq, record))
+        if record["tag"] not in branch_tags:
+            (rc if seq else stable).append((core, seq, record))
+    require(branch_tags <= seen, "experimental RC missing from inventory")
     require(bool(stable), "missing stable baseline; explicit bootstrap required")
     stable.sort(key=lambda x: x[:2])
     latest = stable[-1]
@@ -213,7 +217,7 @@ def select_baselines(releases):
 
 
 def propose(releases, occupied_tags, version, channel, classification, comparison,
-            rc_classification=None):
+            rc_classification=None, *, rc_origin=None, branch_tags=()):
     """Pure proposal, not authority to create/merge a PR or publish.
 
     Input inventory must be complete and verified by the caller; occupied tags include
@@ -222,7 +226,16 @@ def propose(releases, occupied_tags, version, channel, classification, compariso
     require(channel in ("stable", "rc"), "invalid channel")
     require(isinstance(occupied_tags, list) and all(isinstance(x, str) for x in occupied_tags),
             "missing occupied tag inventory")
-    stable, active = select_baselines(releases)
+    stable, active = select_baselines(releases, branch_tags=branch_tags)
+    if rc_origin is not None:
+        from release_rc_source import validate_origin
+        origin = validate_origin(rc_origin)
+        require(channel == "rc" and origin["source"] == comparison.get("candidate_source"),
+                "RC origin does not match requested channel/source")
+        # A branch test distribution is not a successor of the active
+        # protected RC; its comparison is solely against verified Stable.
+        if origin["kind"] == "branch":
+            active = None
     stable_core, _ = release_identity(stable)
     require(comparison["baseline_source"] == stable["source"], "wrong stable comparison baseline")
     current, suffix = parse_tag("v" + version)
@@ -238,13 +251,20 @@ def propose(releases, occupied_tags, version, channel, classification, compariso
               "baseline_fingerprint": comparison["baseline_fingerprint"],
               "candidate_fingerprint": comparison["candidate_fingerprint"],
               "reason": classification["reason"]}
+    if rc_origin is not None:
+        result.update(rc_origin=rc_origin, version_mode="rc-tag-only-v1",
+                      source_version=version, version_change=False, channel="rc")
     if kind == "review":
         return result
     if kind == "none":
-        if active is not None or current != stable_core:
-            result["reason"] = "Unresolved planned version or RC; reconcile before no-op"
-            return result
-        return {**result, "status": "no_release", "version_change": False}
+        if rc_origin is None or rc_origin["kind"] != "branch":
+            if active is not None or current != stable_core:
+                result["reason"] = "Unresolved planned version or RC; reconcile before no-op"
+                return result
+            return {**result, "status": "no_release", "version_change": False}
+        # Explicit branch test distribution may contain only non-product
+        # changes. Allocate the next Patch core, never reuse the Stable tag.
+        result["reason"] = "Explicit experimental branch RC without product delta"
     a, b, c = stable_core
     target = (a, b + 1, 0) if kind == "minor" else (a, b, c + 1)
     active_core, active_seq = release_identity(active) if active else (None, 0)
@@ -254,7 +274,8 @@ def propose(releases, occupied_tags, version, channel, classification, compariso
     if active_core:
         permitted.add(active_core)
     if current not in permitted:
-        return {**result, "reason": "VERSION conflicts with baseline and planned target"}
+        if rc_origin is None or rc_origin["kind"] != "branch" or current > target:
+            return {**result, "reason": "VERSION conflicts with baseline and planned target"}
     if active is not None and active_core == target:
         if comparison["candidate_source"] == active["source"]:
             rc_kind = "none"
@@ -273,13 +294,20 @@ def propose(releases, occupied_tags, version, channel, classification, compariso
     else:
         rc_kind = None
     tag = core_tag(target)
+    occupancy = set(occupied_tags) | {r["tag"] for r in releases}
     if channel == "rc":
-        tag += "-rc." + str(active_seq + 1 if active_core == target else 1)
-    if tag in set(occupied_tags) | {r["tag"] for r in releases}:
+        if rc_origin is not None or branch_tags:
+            from release_rc_source import next_rc_tag
+            if tag in occupancy:
+                return {**result, "reason": "Stable target already occupied; reconcile", "tag": tag}
+            tag = next_rc_tag(tag, occupancy)
+        else:
+            tag += "-rc." + str(active_seq + 1 if active_core == target else 1)
+    if tag in occupancy:
         return {**result, "reason": "Tag or reservation exists; reconcile original intent", "tag": tag}
     return {**result, "status": "proposed", "tag": tag, "version": core_tag(target)[1:],
             "binary_version": tag[1:], "channel": channel,
-            "version_change": current != target,
+            "version_change": current != target if rc_origin is None else False,
             "refresh": "recommended" if kind == "minor" or rc_kind == "minor" else "normally unnecessary",
             "compatibility": "MCP changes may break integrations" if kind == "minor" else
                              "Installation eligibility remains separately verified"}

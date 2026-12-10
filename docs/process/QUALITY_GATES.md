@@ -22,7 +22,9 @@ The required quality-gate job runs on every PR targeting v1. Keep this status na
 
 The scripts/ci_change_scope.py classifier compares the whole PR against its v1 merge base, not just the last commit. For a pure Markdown/MDX/RST delta outside .github/**, the job runs repository formatting, changed-line whitespace and scope/hook regression checks. It does not verify prose meaning or run unrelated Go/native work. The read-only candidate workflow still runs its small scope job, skipping expensive builds/manifest. S1 and native workflows use their own path/event conditions. An unknown/mixed diff, missing base, manual quality dispatch or ordinary protected/release ref is full; no documentation shortcut for a workflow/config/script change. In particular, a PR template change under .github is FULL under the current classifier. The local hook fast path follows its own staged/whole-branch scope rules; the actual authoritative GitHub PR base remains decisive.
 
-**Stable metadata closeout exception:** on a protected v1 push only, the shared source/candidate classifier can select `STABLE_METADATA_CLOSEOUT` when the entire pushed delta is the exact two-file normal metadata merge of an already published Stable. The local fetched tag, original journal receipt and closeout branch/base must match the exact Git tree and rendered files. Both MERGE_PENDING (merge already observed in Git) and COMPLETE receipts are supported. Missing or mismatched evidence falls back to full CI. The required quality-gate still runs scope/hook regressions, formatting and actual push whitespace checks; the candidate jobs report that no new candidate was built. Metadata PR checks, VERSION changes, other protected pushes, manual dispatch and actual publication/native acceptance are unchanged.
+**Stable metadata closeout exception:** on the exact same-repository journal-owned metadata PR or protected v1 push, the shared source/candidate classifier can select `STABLE_METADATA_CLOSEOUT` when the entire delta is the two regular metadata files of an already published Stable. The fetched tag, original journal receipt, exact event branch/base, Git tree and rendered files must match. PR_PENDING is supported before the writer records the PR number; MERGE_PENDING and COMPLETE cover merge/readback. Missing or mismatched evidence falls back to full CI. The required quality-gate still runs scope/hook regressions, formatting and exact event-base whitespace checks; candidate jobs report that no new candidate was built.
+
+**Stable VERSION preparation:** the non-release Native workflow may defer its duplicate development matrix and the ordinary candidate workflow may omit speculative RC binary/package jobs for an exact journal-owned Stable VERSION-only PR. The required quality-gate, S1 and distribution source/negative checks remain full. The original same-run candidate scope decision is carried into finalize, independently of the source-scope verdict. The protected merge push and final Stable build still produce their applicable exact artifacts. The scope reads the actual same-repository PR event, replay-validated original intent, protected base, exact branch commit, mode and VERSION bytes; an unrelated, RC, stale, malformed or unproved PR runs the normal matrix. A deferred matrix is NOT_RUN, not native acceptance. The full actual prepared Stable release-native lanes, exact candidate proof and publication approval remain mandatory. No branch rules change.
 
 Ordinary feature work uses PR checks instead of duplicate wildcard feature-push checks. The protected v1 push, original S1 feature route, controlled RC route, and historical specialized native triggers remain. Use the Quality workflow's explicit manual dispatch for source checks without a PR; the optional distribution input also runs read-only two-architecture checks on non-release refs. A manual result does not replace applicable PR/protected checks. See [CI/CD developer tools](../development/CI_DEVELOPER_TOOLS.md) for exact-head diagnostics and shared commands.
 
@@ -47,6 +49,16 @@ An independently verified functional result counts at its demonstrated scope, in
 Retain useful work and clean up authorized ephemeral fixtures. Deleting a retained development workspace beyond the granted scope needs owner authority, but is not a condition for completing an unrelated task or obtaining functional PASS. A concise Git/PR handoff is sufficient when useful.
 
 ## Phase / publication gate beyond syntax
+
+The tag-only Unified RC route is a distribution gate, not an alternative to
+ordinary PR/merge checks or Stable acceptance. Exact original amd64 and arm64
+producer identity, native CGO/SQLite and license smoke, package inventory,
+checksums, authorization and independent public readback are required. Full
+source regression, N2/S2.5 and additional product gates are NOT_RUN on this RC
+route. The Stable route retains its original full-native evidence contract,
+and historical release reservations retain their original requirements.
+An experimental branch RC never changes Stable metadata.
+
 
 Original S1–S5/S2.5 signoffs and the historical acceptance ledgers are evidence, not a second active phase queue. Current mandatory source/native/architecture and release-provenance assertions remain applicable to the corresponding candidate and must be satisfied for merge/publication as required. No source-only green check proves installed or release acceptance. Use [release operations](RELEASE_OPERATIONS.md), [versioning](VERSIONING.md) and [current acceptance](../verification/ACCEPTANCE.md).
 

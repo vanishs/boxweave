@@ -419,30 +419,54 @@ def verify_baseline(root, api, record):
 
 
 def plan(root, candidate, api, reservations, channel="stable", reviews=None, public_audit=False,
-         capture_source=None, capture_record=None):
+         capture_source=None, capture_record=None, *, rc_origin=None, journal=None):
     reviews = {} if reviews is None else reviews
     policy.require(isinstance(reviews,dict)
                    and all(isinstance(k,str) and policy.SHA.fullmatch(k) and isinstance(v,dict)
                            for k,v in reviews.items()),"invalid behavioral review map")
+    controller = candidate
+    if rc_origin is not None:
+        from release_rc_source import verify_pinned_objects
+        policy.require(channel == "rc" and journal is not None, "tag-only RC requires original journal inventory")
+        origin = verify_pinned_objects(root, rc_origin)
+        policy.require(origin["source"] == candidate, "RC candidate differs from pinned origin")
+        controller = origin["controller_source"]
     if not public_audit:
         api.require_draft_access()
-        api.require_protected_head(candidate)
+        api.require_protected_head(controller)
     refs = remote_refs()
     releases, occupied = inventory(api, refs, reservations)
-    stable, active = policy.select_baselines(releases)
+    branch_tags = ()
+    if journal is not None:
+        from release_rc_source import branch_release_tags
+        branch_tags = branch_release_tags(journal, releases)
+        if not public_audit:
+            reserved = {row["plan"]["tag"] for row in journal["intents"].values()
+                        if row["state"] != "RETIRED" and "tag" in row["plan"]}
+            policy.require(reserved <= set(occupied), "missing original RC reservations")
+    stable, active = policy.select_baselines(releases, branch_tags=branch_tags)
+    if rc_origin is not None and rc_origin["kind"] == "branch":
+        active = None
     verify_baseline(root, api, stable)
     if active:
         verify_baseline(root, api, active)
     policy.require(run_git(root, "rev-parse", candidate + "^{commit}") == candidate, "unknown candidate")
     capture_source = capture if capture_source is None else capture_source
 
+    # Stable and active RC can name the same commit. The capture is
+    # immutable source evidence within this one planning invocation.
+    # Live inventory and protected-head checks remain independent.
+    captures = {}
+
     def checked_capture(source):
-        snap = capture_source(root, source)
-        policy.require(snap.get("source") == source, "capture source mismatch")
-        policy.canonical_catalog(snap)
-        if capture_record is not None:
-            capture_record[source] = snap
-        return snap
+        if source not in captures:
+            snap = capture_source(root, source)
+            policy.require(snap.get("source") == source, "capture source mismatch")
+            policy.canonical_catalog(snap)
+            captures[source] = snap
+            if capture_record is not None:
+                capture_record[source] = snap
+        return captures[source]
 
     after = checked_capture(candidate)
     def delta(record):
@@ -484,13 +508,14 @@ def plan(root, candidate, api, reservations, channel="stable", reviews=None, pub
     if any(r.get("semantics") in ("major","unknown") or r.get("product")=="unknown" for r in reviews.values()):
         classification={**classification,"kind":"review",
                         "reason":"Explicit major or unresolved behavioral review; owner decision required"}
-    result = policy.propose(releases, occupied, version, channel, classification, comparison, rc)
+    result = policy.propose(releases, occupied, version, channel, classification, comparison, rc,
+                            rc_origin=rc_origin, branch_tags=branch_tags)
     # Re-read occupancy after slow captures. Mutation-side revalidation is still required.
     current_refs = remote_refs()
     policy.require(current_refs == refs and inventory(api, current_refs, reservations) == (releases, occupied),
                    "release inventory changed during planning")
     if not public_audit:
-        api.require_protected_head(candidate)
+        api.require_protected_head(controller)
     result.update(paths=paths, paths_sha256=policy.fingerprint(paths),
                   classification_evidence=classification.get("evidence", []),
                   decision_evidence=classification.get("decision_evidence"),
@@ -521,7 +546,12 @@ def main():
         policy.require(policy.SHA.fullmatch(a.source), "invalid candidate source")
         reviews = load_json(a.reviews.read_bytes()) if a.reviews else {}
         reservations = load_json(a.reservations.read_bytes()) if a.reservations else []
-        result = plan(a.root.resolve(), a.source, Github(token), reservations, a.channel, reviews, a.public_audit)
+        from release_rc_source import journal_from_checkout
+        from release_intent_http import Transport
+        from release_intent_remote_store import RemoteStore
+        journal=RemoteStore(Transport(token)).read()[1] if token else journal_from_checkout(a.root)
+        result = plan(a.root.resolve(), a.source, Github(token), reservations, a.channel, reviews, a.public_audit,
+                      journal=journal)
         print(json.dumps(result, sort_keys=True))
         return 2 if result["status"] == "review" else 0
     except (ValueError, OSError, TypeError, KeyError, AttributeError, RuntimeError, subprocess.SubprocessError) as e:

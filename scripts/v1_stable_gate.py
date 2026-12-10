@@ -58,13 +58,17 @@ def verify_assets(directory, tag, source, root):
     return verify_candidate_assets(directory, tag, source, root)
 
 
-def verify_candidate_assets(directory, tag, source, root):
+def verify_candidate_assets(directory, tag, source, root, *, source_version=None):
     # Shared exact asset verification. Keep the public stable publisher's
     # stable-only entrypoint above; accepting RC bytes here is not authority.
     from release_version_plan import parse_tag, core_tag
-    core, _ = parse_tag(tag)
+    core, rc = parse_tag(tag)
     require(SHA.fullmatch(source) is not None, "invalid candidate source")
-    require(core_tag(core) == "v" + (root / "VERSION").read_text().strip(), "VERSION mismatch")
+    if source_version is not None:
+        tracked, suffix=parse_tag("v"+source_version)
+        require(rc>0 and suffix==0 and tracked<=core,"invalid tag-only RC VERSION")
+    expected_version=source_version if source_version is not None else core_tag(core)[1:]
+    require(read_regular(root/"VERSION",128)==(expected_version+"\n").encode(),"VERSION mismatch")
     names = {"boxweave-" + tag + "-linux-" + arch: arch for arch in MACHINES}
     expected = set(names) | {"release.json", "SHA256SUMS", "install.sh", "uninstall.sh"}
     license_source = load_source(root)

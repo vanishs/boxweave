@@ -18,6 +18,7 @@ import shutil
 import signal
 import subprocess
 import tempfile
+import time
 import zipfile
 
 import release_artifact_fetch as fetch
@@ -41,17 +42,16 @@ METADATA_INDEPENDENT = frozenset(("yaml", "shell"))
 # A future check recipe may read VCS metadata or the version/selector.
 # Until its closure is reviewed, execute it. This pin is optional-reuse
 # eligibility, NOT a restriction on editing these files or a CI failure.
-REVIEWED_COMMON = {
-    # The P12 caller scheduling change leaves the canonical job unchanged.
-    # Explicitly reviewed complete workflow blobs, not automatic approval.
-    WORKFLOW: ("5cc90ac9661c838b68bd1f0cedc2aaa02ed5e359",
-               "f4216f923180813acf18233838df1d7843e1d51b"),
-    "Makefile": "cf7c74da3c6638f07858d8ee90988ec25af93abf",
-}
+# Bind the complete hosted context and the contiguous original static
+# producer/record/upload steps, not unrelated jobs or later quality steps.
+# The prefix is reviewed whenever its actual execution context changes.
+# Direct commands in the workflow make Makefile edits irrelevant.
+STATIC_PREFIX_END = "      - name: Reject newly introduced trailing whitespace\n"
+REVIEWED_STATIC_PREFIX = "6432e70a1c71bfb23268775866f2046c1c42a6a88413868642a813a92c4a6114"
 REVIEWED_RECIPES = {
     "format": {"scripts/check_format.py": "efc45529a8f19ae72a6605890d86a2e5ab1979b8"},
     "yaml": {"scripts/check_yaml.go": "0c88e3c379eaf18917e2f1a40c3f14d3a3f96317",
-             "go.mod": "8553af1da5084bca02ff36351017fe7299718a40",
+             "go.mod": "63d3a46f7aec1343d9101963adc29f06733f26e8",
              "go.sum": "008e649f0fbc60bedf6b111ffa688848d65eb29e"},
     "shell": {"scripts/ci_source_checks.py": "d490d6d03d922144dab9da2000008bb79c98635d"},
     "vet": {},
@@ -123,8 +123,44 @@ def recipe_mismatches(root, source, files):
     return result
 
 
+def reviewed_workflow(root, source):
+    """Recognize the reviewed producer prefix, with no later context override.
+
+    Other jobs and subsequent assertions are not producer inputs. Do not
+    accept a later job-level/global defaults, env, runner or steps override.
+    The fixed prefix has no YAML aliases or references to later anchors.
+    """
+    try:
+        data = git(root, "show", source + ":" + WORKFLOW).decode("utf-8")
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return False
+    if data.count(STATIC_PREFIX_END) != 1:
+        return False
+    prefix, tail = data.split(STATIC_PREFIX_END, 1)
+    if hashlib.sha256(prefix.encode("utf-8")).hexdigest() != REVIEWED_STATIC_PREFIX:
+        return False
+    in_quality = True
+    seen_jobs = {"quality-gate"}
+    for line in tail.splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        # Reject tab indentation or any new global key/second document.
+        indent = len(line) - len(line.lstrip(" "))
+        if indent < 2 or line[indent:].startswith("\t"):
+            return False
+        if indent == 2:
+            match = re.fullmatch(r"  ([A-Za-z_][A-Za-z0-9_-]*):", line)
+            if not match or match[1] in seen_jobs:
+                return False
+            seen_jobs.add(match[1])
+            in_quality = False
+        elif in_quality and indent < 6:
+            return False
+    return True
+
+
 def reviewed_groups(root, source):
-    if recipe_mismatches(root, source, REVIEWED_COMMON):
+    if not reviewed_workflow(root, source):
         return set()
     return {key for key, files in REVIEWED_RECIPES.items()
             if not recipe_mismatches(root, source, files)}
@@ -133,7 +169,7 @@ def reviewed_groups(root, source):
 def recipe_diagnostics(root, source):
     # Only fixed reviewed source paths, no environment values.
     print("STATIC_SOURCE_RECIPE=" + json.dumps({
-        "common": recipe_mismatches(root, source, REVIEWED_COMMON),
+        "common": [] if reviewed_workflow(root, source) else [WORKFLOW],
         "groups": {key: recipe_mismatches(root, source, files)
                    for key, files in REVIEWED_RECIPES.items()}},
         sort_keys=True, separators=(",", ":")), flush=True)
@@ -268,7 +304,7 @@ def inputs(root, source, env):
     except FAILURES as exc:
         raise InputUnavailable(phase, "unreviewed source check recipe" if phase == "RECIPE" else phase) from exc
     return {"source": source, "tree": tree, "environment": fingerprint,
-            "groups": {key: digest({"format": 1, "group": key, "environment": fingerprint,
+            "groups": {key: digest({"format": 2, "group": key, "environment": fingerprint,
                                    "tree": independent if key in METADATA_INDEPENDENT else tree})
                        for key in GROUPS}}
 
@@ -422,7 +458,39 @@ def reuse_metadata_pr(root, api, expected, base, now):
         policy.require(git(root, "rev-parse", "origin/v1").decode().strip() == base
                        and git(root, "merge-base", base, expected["source"]).decode().strip() == base,
                        "stale or unrelated protected PR base")
-        return reuse_one(root, api, expected, base, "push", None, now, "pr", metadata_only=True)
+        eligibility = plan(root, base, expected["source"], "pr")
+        if not eligibility["metadata_only"] or "VERIFY_ORIGINAL" not in eligibility["static"].values():
+            return {}
+        # A successful protected push may have consumed its PR proof and
+        # retained no new executed groups. Observe that push, then acquire
+        # the original same-tree PR directly (not a transitive receipt).
+        protected_run = producer_run(api, base, "push", None)
+        try:
+            selected = reuse_one(root, api, expected, base, "push", None, now, "pr", metadata_only=True)
+        except FAILURES:
+            selected = {}
+        wanted = {key for key, value in eligibility["static"].items() if value == "VERIFY_ORIGINAL"}
+        if wanted <= set(selected):
+            policy.require(producer_run(api, base, "push", None) == protected_run,
+                           "protected base run changed during direct original read")
+            return selected
+        parents = git(root, "rev-list", "--parents", "-n", "1", base).decode().split()
+        if (len(parents) == 3 and parents[0] == base
+                and tree_inputs(root, parents[2])[0] == eligibility["base_tree"]):
+            try:
+                original = reuse_one(root, api, expected, parents[2], "pull_request", parents[1],
+                                     now, "pr", metadata_only=True)
+                policy.require(producer_run(api, base, "push", None) == protected_run,
+                               "protected base run changed during direct original read")
+                selected = {**original, **selected}
+            except FAILURES:
+                # If the protected producer itself changed, do not use
+                # any earlier observation. Otherwise retain valid groups.
+                policy.require(producer_run(api, base, "push", None) == protected_run,
+                               "protected base run changed")
+        policy.require(producer_run(api, base, "push", None) == protected_run,
+                       "protected base run changed during direct original read")
+        return selected
     except FAILURES:
         print("STATIC_SOURCE_REUSE=UNAVAILABLE event=metadata_pr", flush=True)
         return {}
@@ -466,6 +534,7 @@ def hosted_context(env, source):
 
 
 def prepare(root, source, directory, env, token):
+    started = time.monotonic()
     directory.mkdir(mode=0o700, exist_ok=False)
     selected = {}
     phase = "CONTEXT"
@@ -493,6 +562,7 @@ def prepare(root, source, directory, env, token):
         print("STATIC_SOURCE_REUSE=UNAVAILABLE reason=" + reason, flush=True)
     for key in GROUPS:
         print("STATIC_SOURCE_CHECK", key, "REUSED" if key in selected else "EXECUTE", flush=True)
+    print(f"STATIC_SOURCE_PREPARE elapsed_s={time.monotonic()-started:.3f} reused={len(selected)}/{len(GROUPS)}", flush=True)
     with Path(env["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as out:
         for key in GROUPS:
             out.write(f"{key}_reused={'true' if key in selected else 'false'}\n")
@@ -510,6 +580,7 @@ def prepare(root, source, directory, env, token):
 
 def record(root, source, directory, env):
     # Never turn a reused result into a fresh producer.
+    started = time.monotonic()
     written = False
     try:
         hosted_context(env, source)
@@ -524,6 +595,7 @@ def record(root, source, directory, env):
             written = True
     except FAILURES:
         print("STATIC_SOURCE_EVIDENCE=NOT_RETAINED", flush=True)
+    print(f"STATIC_SOURCE_RECORD elapsed_s={time.monotonic()-started:.3f} retained={str(written).lower()}", flush=True)
     with Path(env["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as out:
         out.write("ready=" + str(written).lower() + "\n")
 

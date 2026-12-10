@@ -126,8 +126,11 @@ class WorkflowRetention(unittest.TestCase):
                                      for x in ("quality-gate.yml", "v1-s1-check.yml", "v1-release.yml"))
         self.assertIn("name: quality-gate", quality)
         self.assertIn("name: Complete offline Python regression (clean runner)", quality)
-        for name in ("ci-format", "ci-yaml", "ci-shell", "ci-python", "ci-model", "ci-module", "ci-vet", "ci-race", "ci-build"):
-            self.assertIn("run: make " + name, quality)
+        for command in ("python3 scripts/check_format.py", "go run scripts/check_yaml.go",
+                        "python3 scripts/ci_source_checks.py shell", "go vet ./...",
+                        "make ci-python", "make ci-model", "make ci-module", "make ci-race", "make ci-build"):
+            self.assertIn("run: " + command, quality)
+        self.assertIn("EXACT_BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}", quality)
         for job, workflow in (("source-s1", "v1-s1-check.yml"), ("distribution", "v1-release.yml")):
             section = quality.split("\n  " + job + ":\n", 1)[1]
             section = section.split("\n\n", 1)[0]
@@ -164,7 +167,10 @@ class WorkflowRetention(unittest.TestCase):
         self.assertIn("needs.distribution-build.outputs.ready == 'true'",join)
         self.assertIn("needs.quality-gate.outputs.full",join)
         self.assertIn("default: full",dist)
-        self.assertIn("inputs.phase != 'finalize' && needs.scope.outputs.full == 'true'",dist)
+        self.assertIn("inputs.phase != 'finalize' && needs.scope.outputs.build == 'true'",dist)
+        self.assertIn("prebuilt-build: ${{ needs.distribution-build.outputs.build }}",join)
+        self.assertIn("needs.scope.outputs.build == 'true' && ((inputs.phase",dist)
+        self.assertIn("run: python3 scripts/ci_change_scope.py --distribution",dist)
         self.assertIn("inputs.phase != 'build' && needs.scope.outputs.full == 'true'",dist)
         self.assertIn("true:success|false:skipped",dist)
         self.assertIn('test "$PREBUILT_READY" = true',dist)
@@ -208,10 +214,21 @@ class WorkflowRetention(unittest.TestCase):
                         for actual in ("true","false",""):
                             with self.subTest(ready=ready,prebuilt=prebuilt,quality=quality,actual=actual):
                                 env={**os.environ,"PREBUILT_READY":ready,"PREBUILT_FULL":prebuilt,
-                                     "QUALITY_FULL":quality,"CLASSIFIED_FULL":actual}
+                                     "QUALITY_FULL":quality,"CLASSIFIED_FULL":actual,
+                                     "PREBUILT_BUILD":actual}
                                 rc=subprocess.run(["bash","-c",join],env=env).returncode
                                 self.assertEqual(rc==0,ready=="true" and actual in ("true","false")
                                                  and prebuilt==quality==actual)
+            select=body("Preserve original same-run candidate decision")
+            for full,early,late,valid in (("true","false","true",True), ("true","true","false",True),
+                                          ("false","true","false",False), ("true","","false",False),
+                                          ("false","false","false",True)):
+                out.write_text("")
+                env={**os.environ,"GITHUB_OUTPUT":str(out),"PHASE":"finalize",
+                     "CLASSIFIED_FULL":full,"CLASSIFIED_BUILD":late,"PREBUILT_BUILD":early}
+                self.assertEqual(subprocess.run(["bash","-c",select],env=env).returncode==0,valid)
+                if valid:
+                    self.assertEqual(out.read_text(),"build="+early+"\n")
 
     def test_canonical_groups_retain_commands(self):
         makefile = (ROOT / "Makefile").read_text()
