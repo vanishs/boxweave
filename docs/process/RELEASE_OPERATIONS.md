@@ -165,6 +165,43 @@ These are owner-operated prerequisites, not instructions to activate an unverifi
 4. Completed historical reconciliation: #218 and #219 merged normally, production v1 selector read back as v1.0.0. The initial stable record and current guide links are reconciled in #220. Keep historical v1.0.0 unchanged; do not republish or fabricate an automation receipt. Recheck actual selector and stable identity before production cutover.
 5. Drain all queued/running legacy release workflows (including old release-branch pushes and old revisions), reconcile their actual tags/drafts/releases and any active journal intent, and stop legacy dispatches and release-branch pushes. Only then select the new route and enable the verified stages. The normal PR CI must remain enabled. Do not use a real next version as the migration test.
 
+## App credential lifecycle and request budget
+
+The release App is an authorization identity, not a separate release service.
+The protected workflow mints a new repository-scoped installation token inside
+each writer job after Environment admission and checkout. Installation tokens
+expire after one hour; all five writer jobs have a timeout of at most 45 minutes,
+and the longest Native jobs do not receive an App token. Keep default token
+revocation at job exit, do not carry a token across jobs, and use a fresh
+authorized original-intent resume if a credential becomes unavailable.
+
+Use the App for journal writes, ordinary protected release-owned PR
+creation/merge, and release effects plus their authoritative reads.
+Use the read-only Actions token for capture, original job/artifact evidence
+and review observation. Do not replace App-created PR events with
+`GITHUB_TOKEN` writes merely to suppress CI; their ordinary required checks
+and merge behavior are part of the acceptance contract. No new App permissions
+or GraphQL client are needed. Multiple installation tokens do not establish
+independent rate-limit buckets: budget installation reads as shared.
+See [installation authentication](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-as-a-github-app-installation),
+[REST limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)
+and [Actions token behavior](https://docs.github.com/en/actions/concepts/security/github_token).
+
+For each journal observation, read the current ref live. If it names the last
+fully fetched and replay-validated immutable commit, reuse that snapshot
+within this adapter invocation. A new commit always needs independent
+commit/tree/blob readback; ref failure does not authorize cached state.
+Never seed the snapshot from proposed bytes or a write response. The
+ten-observation fixture requires 13 GETs rather than 40 for unchanged
+journal state, excluding all other publication/preparation reads. Maintain
+per-job repository-scope and Contents-write preflight; those three requests
+establish the authority of that particular credential and are not the main
+read-cost bottleneck. Preserve normal expected-head merge and non-force CAS.
+
+App management settings (installation selection, permissions, webhook
+configuration and key rotation) remain owner-controlled. No additional webhook
+or persistent App service is required by this workflow.
+
 ## Production App credential preflight
 
 After the protected environments and journal are configured, dispatch [v1 production App preflight](../../.github/workflows/v1-production-app-preflight.yml) on protected v1 with all three writer switches explicitly false and route paused (or unset). It has no release inputs. Each environment mints the same repository-scoped permissions requested by its real stage. It verifies the exact production repository ID, protected head and journal structure, and the existing empty-journal blob by content address. The only Git data POST is the existing-blob Contents-write proof; no refs, journal records, PRs, tags, releases or assets are created or changed. Preparation/closeout also read the PR and check APIs. The three stage results must independently pass; a skipped job is not proof. Token issuance establishes the requested permission grant, not actual production PR creation/merge or release publication. Preserve the original run and distinguish this preflight from the isolated full acceptance and separate production release authorization.

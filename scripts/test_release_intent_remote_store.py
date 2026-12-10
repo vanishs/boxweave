@@ -3,6 +3,7 @@ import base64
 import hashlib
 import json
 import unittest
+from unittest.mock import patch
 
 import release_intent as ri
 from release_intent_remote_store import RemoteStore, REF, REF_PATH
@@ -56,6 +57,50 @@ class GitFixture:
 
 
 class RemoteStoreTests(unittest.TestCase):
+    def test_unchanged_journal_reads_live_ref_and_reuses_validated_snapshot(self):
+        g = GitFixture()
+        s = RemoteStore(g)
+        row = ri.admit(s, plan(), run_id=1, actor="fixture")
+        # A cold reader performs four reads, then one per observation.
+        s = RemoteStore(g)
+        with patch.object(g, "get", wraps=g.get) as reads, \
+                patch.object(s, "checked", wraps=s.checked) as validate:
+            for _ in range(10):
+                self.assertEqual(s.get(row["intent_id"]), row)
+            self.assertEqual(reads.call_count, 13)
+            self.assertEqual(sum(call.args[0] == REF_PATH for call in reads.call_args_list), 10)
+            self.assertEqual(validate.call_count, 1)
+            print("APP_JOURNAL_READ_FIXTURE observations=10 baseline_get=40 optimized_get=13")
+        mutated = s.get(row["intent_id"])
+        mutated["plan"]["tag"] = "v9.9.9"
+        self.assertEqual(s.get(row["intent_id"]), row)
+        # A different writer's fresh commit invalidates the old snapshot.
+        advanced = ri.advance(RemoteStore(g), Api(), row)
+        with patch.object(g, "get", wraps=g.get) as reads:
+            self.assertEqual(s.get(row["intent_id"]), advanced)
+            self.assertEqual(reads.call_count, 4)
+        # A live ref read error must never be satisfied by a cached record.
+        with patch.object(g, "get", side_effect=ConnectionError("unavailable")):
+            with self.assertRaises(ConnectionError):
+                s.get(row["intent_id"])
+
+    def test_invalid_new_snapshot_is_never_cached(self):
+        g = GitFixture()
+        s = RemoteStore(g)
+        s.read()
+        old = g.head
+        g.seed()
+        blob = g.objects["git/trees/"+g.objects["git/commits/"+g.head]["tree"]["sha"]]["tree"][0]["sha"]
+        g.objects["git/blobs/"+blob]["size"] = 0
+        # Force a different commit identity with otherwise invalid data.
+        g.head = g.post("git/commits", {"message":"invalid new commit",
+                     "tree":g.objects["git/commits/"+g.head]["tree"]["sha"],"parents":[old]})["sha"]
+        for _ in range(2):
+            with patch.object(g, "get", wraps=g.get) as reads:
+                with self.assertRaisesRegex(ValueError, "invalid journal blob"):
+                    s.read()
+                self.assertEqual(reads.call_count, 4)
+
     def test_lost_admission_reply_and_resume(self):
         g = GitFixture()
         s = RemoteStore(g)

@@ -9,6 +9,32 @@ import textwrap
 
 
 class PreparationWorkflowTests(unittest.TestCase):
+    def test_app_token_lifetime_and_stage_permissions(self):
+        root=Path(__file__).resolve().parent.parent
+        workflow=(root/".github/workflows/v1-release-orchestration.yml").read_text()
+        sections=dict(re.findall(r"(?ms)^  ([a-z][a-z0-9-]*):\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|\Z)",workflow))
+        expected={"prepare":{"contents":"write","pull-requests":"write","checks":"read"},
+                  "candidate-bind":{"contents":"write"},
+                  "publish-prepared":{"contents":"write"},
+                  "closeout":{"contents":"write","pull-requests":"write","checks":"read"},
+                  "retire-intent":{"contents":"write","pull-requests":"read"}}
+        actual={name for name,body in sections.items() if "actions/create-github-app-token" in body}
+        self.assertEqual(actual,set(expected))
+        for name,permissions in expected.items():
+            body=sections[name]
+            timeout=int(re.search(r"(?m)^    timeout-minutes: (\d+)$",body).group(1))
+            # Installation tokens expire after one hour. Mint per protected
+            # job with a conservative margin, never share into long lanes.
+            self.assertLessEqual(timeout,45,name)
+            self.assertEqual(dict(re.findall(r"(?m)^          permission-([a-z-]+): (read|write)$",body)),permissions)
+            self.assertEqual(body.count("actions/create-github-app-token"),1)
+            self.assertNotIn("skip-token-revoke: true",body)
+            self.assertIn("GH_TOKEN: ${{ steps.app.outputs.token }}",body)
+        for name,body in sections.items():
+            if name not in expected:
+                self.assertNotIn("BOXWEAVE_RELEASE_APP_PRIVATE_KEY",body)
+                self.assertNotIn("steps.app.outputs.token",body)
+
     def test_manual_default_and_boundary(self):
         root = Path(__file__).resolve().parent.parent
         text = (root/".github/workflows/v1-release-orchestration.yml").read_text()
