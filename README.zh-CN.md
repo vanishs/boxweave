@@ -1,7 +1,10 @@
 <div align="left">
   <img align="left" src="docs/assets/boxweave-logo.svg" alt="BoxWeave logo" width="100" />
   <h3>BoxWeave</h3>
-  <p><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a></p>
+  <div>
+    <a href="README.md">English</a> ·
+    <a href="README.zh-CN.md">简体中文</a>
+  </div>
   <br clear="all" />
 </div>
 
