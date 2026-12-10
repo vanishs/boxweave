@@ -417,6 +417,52 @@ def inspect_pipeline(directory, expected_plan):
         return _inspect_pipeline(directory,expected_plan)
 
 
+def recorded_lifecycle_execution(directory, plan, stage, review):
+    """Project existing local records only, without re-running any phase.
+
+    The independently reviewed plan hash binds the original intent. Historical
+    Apply indexes are not signed attestations; this is not live verification.
+    """
+    output = directory / "apply"
+    scope = "RECORDED_LOCAL_EXECUTION_NOT_LIVE_PROOF"
+    if not output.exists():
+        return {"scope": scope, "state": "NO_RECORDED_EXECUTION"}
+    absolute(output)
+    if not (output / "intent.json").is_file() or not (output / "index.json").is_file():
+        return {"scope": scope, "state": "ORIGINAL_OUTCOME_UNVERIFIED",
+                "next_check": "INSPECT_NATIVE_ORIGINAL"}
+    intent = read_object(output / "intent.json")
+    result = read_object(output / "index.json")
+    action, project = stage["action"], stage["project"]
+    if (review.get("verdict") != "PLAN_READY_FOR_EXPLICIT_REVIEW"
+            or review.get("approval_granted") is not False
+            or intent.get("action") != action or intent.get("project") != project
+            or intent.get("source_commit") != plan["source"]["commit"]
+            or intent.get("receipt_sha256") != file_record(directory / "review.json")["sha256"]
+            or result.get("scope") != "LOCAL_LIFECYCLE_EXECUTION"
+            or result.get("action") != action or result.get("project") != project):
+        raise ValueError("lifecycle execution record identity mismatch")
+    row = result.get("apply")
+    verification = result.get("verify")
+    verdict = result.get("verdict")
+    if (not isinstance(row, dict) or row.get("log") != str(output / "apply.log")
+            or verdict not in ("PASS", "DURABLE_REVIEW_VERIFIED", "REVIEW_REQUIRED")):
+        raise ValueError("invalid recorded lifecycle execution")
+    if verdict != "REVIEW_REQUIRED":
+        checks = verification.get("checks") if isinstance(verification, dict) else None
+        if (row.get("verdict") != "PASS" or type(row.get("exit_code")) is not int
+                or row["exit_code"] != 0 or not isinstance(checks, dict) or not checks
+                or not all(value is True for value in checks.values())
+                or verification.get("verdict") != verdict
+                or (verdict == "DURABLE_REVIEW_VERIFIED") != (action == "recover-issue")):
+            raise ValueError("inconsistent recorded lifecycle outcome")
+        file_record(output / "apply.log", limit=8*1024*1024)
+    return {"scope": scope, "state": "RECORDED_EXECUTION",
+            "action": action, "project": project, "verdict": verdict,
+            "native_exit_code": row.get("exit_code"),
+            "recorded_checks": verification.get("checks", {}) if isinstance(verification, dict) else {}}
+
+
 def _inspect_pipeline(directory, expected_plan):
     plan=read_object(directory/"plan.json")
     if plan.get("plan_sha256")!=expected_plan or digest({k:v for k,v in plan.items() if k!="plan_sha256"})!=expected_plan:
@@ -465,7 +511,10 @@ def _inspect_pipeline(directory, expected_plan):
                 raise ValueError("lifecycle review projection differs")
             if recorded.get("native_plan"):
                 exact_text(recorded["native_plan"])
-        rows.append({"id":label,"kind":kind,"state":"RECORDED_RESULT","verdict":row["verdict"]})
+        projected = {"id":label,"kind":kind,"state":"RECORDED_RESULT","verdict":row["verdict"]}
+        if kind=="lifecycle-review":
+            projected["lifecycle_execution"] = recorded_lifecycle_execution(directory/label,plan,stage,recorded)
+        rows.append(projected)
     complete=all(row["state"]=="RECORDED_RESULT" for row in rows)
     result={"scope":"LOCAL_PIPELINE_CHECKPOINT_NOT_LIVE_PROOF","plan_sha256":expected_plan,
             "stages":rows,"verdict":"RECORDED_COMPLETE" if complete and all(

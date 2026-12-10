@@ -280,7 +280,35 @@ class PipelineTests(unittest.TestCase):
             adapter.assert_called_once()
         self.assertEqual(result["verdict"],"REVIEW_REQUIRED")
         self.assertEqual(result["stages"][0]["verdict"],"PLAN_READY_FOR_EXPLICIT_REVIEW")
-        self.assertEqual(inspect_pipeline(directory,plan["plan_sha256"])["verdict"],"REVIEW_REQUIRED")
+        report=inspect_pipeline(directory,plan["plan_sha256"])
+        self.assertEqual(report["verdict"],"REVIEW_REQUIRED")
+        self.assertEqual(report["stages"][0]["lifecycle_execution"]["state"],"NO_RECORDED_EXECUTION")
+        output=directory/"review/apply"
+        output.mkdir()
+        self.assertEqual(inspect_pipeline(directory,plan["plan_sha256"])["stages"][0]
+                         ["lifecycle_execution"]["state"],"ORIGINAL_OUTCOME_UNVERIFIED")
+        from bob_workspace import file_record
+        intent={"action":"retirement","project":"user-1001","source_commit":HEAD,
+                "receipt_sha256":file_record(directory/"review/review.json")["sha256"]}
+        write_json(output/"intent.json",intent)
+        log=output/"apply.log"
+        log.write_text("recorded fixture output")
+        applied={"scope":"LOCAL_LIFECYCLE_EXECUTION","action":"retirement","project":"user-1001",
+                 "apply":{"log":str(log),"verdict":"PASS","exit_code":0},"verdict":"PASS",
+                 "verify":{"verdict":"PASS","checks":{"fixture":True}}}
+        write_json(output/"index.json",applied)
+        report=inspect_pipeline(directory,plan["plan_sha256"])
+        self.assertEqual(report["verdict"],"REVIEW_REQUIRED")
+        execution=report["stages"][0]["lifecycle_execution"]
+        self.assertEqual(execution["verdict"],"PASS")
+        self.assertEqual(execution["scope"],"RECORDED_LOCAL_EXECUTION_NOT_LIVE_PROOF")
+        self.assertFalse(report["safe_to_retry_unknown"])
+        (output/"index.json").unlink()
+        write_json(output/"index.json",{**applied,"project":"user-9999"})
+        with self.assertRaises(ValueError):
+            inspect_pipeline(directory,plan["plan_sha256"])
+        (output/"index.json").unlink()
+        write_json(output/"index.json",applied)
         (directory/"review/review.json").write_text("{}")
         with self.assertRaises(ValueError):
             inspect_pipeline(directory,plan["plan_sha256"])

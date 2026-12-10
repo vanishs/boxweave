@@ -243,6 +243,11 @@ stops the pipeline. The manifest contains no credential or approval fields.
 `pipeline-inspect --output-dir DIR --plan-sha256 SHA` validates stored intent
 and result records, receipt digests and the actual MCP workflow journal bytes.
 Older unbound journal records remain historical evidence, not resume inputs.
+For a terminal lifecycle review it also projects any existing separately
+recorded local execution, checking the action, Project, source and original
+review receipt identity. This is historical execution evidence, not a new
+native observation or an approval; the pipeline's original review verdict
+remains unchanged. An incomplete execution is explicitly unverified.
 An incomplete intent is an
 inspection boundary, not permission to retry. This is recorded evidence,
 not live postcondition proof. Existing independent module entrypoints remain
