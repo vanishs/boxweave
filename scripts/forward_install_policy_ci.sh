@@ -26,6 +26,10 @@ if [ "$FORWARD_INSTALL_MODE" = compression-upgrade ] || [ "$FORWARD_INSTALL_MODE
   curl -fsSL --max-time 60 https://github.com/vanishs/boxweave/releases/download/v1.2.0/install.sh -o "$work/stable-install.sh"
   printf '%s  %s\n' 7721f6ae5a7e9e5e2160beaad1c351b923a8018b63af207839ab7c34eb453cb4 "$work/stable" cc9a6e3703eb2bed397a1d56af58e20390c35f42678d669f57430487d9b7e5c6 "$work/stable-install.sh" | sha256sum -c -
   chmod 0755 "$work/stable"
+  if [ "$FORWARD_INSTALL_MODE" = interception-upgrade ]; then
+    curl -fsSL --max-time 120 https://github.com/vanishs/boxweave/releases/download/v1.3.0/boxweave-v1.3.0-linux-amd64 -o "$work/v130"
+    printf '%s  %s\n' c8ad167b12a44d762d2135d78fc5522bcecc502779e0726b88b345fd35a575b2 "$work/v130" | sha256sum -c -
+  fi
 elif [ "$FORWARD_INSTALL_MODE" != fresh ]; then
   # Independently pinned RC10 amd64 published bytes, with the old unit template.
   curl -fsSL --max-time 120 https://github.com/vanishs/boxweave/releases/download/v1.0.0-rc.10/boxweave-v1.0.0-rc.10-linux-amd64 -o "$work/legacy"

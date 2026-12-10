@@ -245,6 +245,8 @@ Distinguish a BoxWeave validation or authorization error, a transport failure, a
 
 For historical install preparation, use the exact newer candidate's root-local `recover --project-repair --prepare-upgrade --plan -project PROJECT -source-binary PATH -expect-sha256 SHA` only after stopping the controller. Review and apply with the same source, digest and explicit local approval; the original historical Project preimage must prove the supported older capability transform. This is host-level upgrade preparation, not a remote user repair or arbitrary downgrade authorization.
 
+For a live exact predecessor missing only released Project defaults, the newer unified installer can report `UPGRADE_HISTORICAL_PROJECT_PREPARATION_REQUIRED` without pausing services. The interactive route separately approves the controller pause, the cold Project review and the fresh Forward upgrade. Verify native zstd support before accepting a compression default. If a pause, preparation or restart is interrupted, inspect the exact original installation and native state before restarting or retrying. If no Forward receipt/stage exists, recover the same immutable candidate bytes, inspect the historical preparation plan with the controller stopped, and proceed only with the matching verified state and a new review if required. A `MATCH` is a policy observation, not evidence that the version upgrade completed. Once the source can safely be restarted, collect a fresh Forward plan. If a Forward receipt or staged binary exists, use the original Forward status/resume route instead. Never force a preparation, overwrite a preimage or replay a possibly applied native change.
+
 
 ### Upgrade interruption before candidate publication
 
