@@ -325,6 +325,12 @@ def acquire_protected_rc1_arch(api, claim, arch, output):
                    "ordinary CI binary version or architecture does not match")
     source = claim["source"]
     origin=claim.get("rc_origin",{})
+    if claim["format"]==2:
+        # The checked-out source is allowed to change product code, not the
+        # ordinary artifact producer recipe being trusted for adoption.
+        # Both source and protected controller trees must be available.
+        policy.require(claim["source_version"]==policy.core_tag(policy.parse_tag(claim["tag"])[0])[1:],
+                       "ordinary CI embedded VERSION differs")
     pr=origin.get("pr")
     if origin.get("kind")=="branch":
         policy.require(pr is not None,"no original PR producer association")

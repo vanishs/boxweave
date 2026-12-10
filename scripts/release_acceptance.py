@@ -71,6 +71,7 @@ def quality_check(checks,source):
 
 def report(claim,seal,crosswalk,quality):
     claims.validate(claim)
+    policy.require(claim["format"]==1,"lightweight RC cannot satisfy native core acceptance")
     policy.require(seal.get("build_claim")==claim and seal.get("intent_id")==claim["intent_id"]
                    and seal["assets"]["tag"]==claim["tag"] and seal["assets"]["source"]==claim["source"],
                    "acceptance seal mismatch")

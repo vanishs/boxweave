@@ -546,7 +546,12 @@ def main():
         policy.require(policy.SHA.fullmatch(a.source), "invalid candidate source")
         reviews = load_json(a.reviews.read_bytes()) if a.reviews else {}
         reservations = load_json(a.reservations.read_bytes()) if a.reservations else []
-        result = plan(a.root.resolve(), a.source, Github(token), reservations, a.channel, reviews, a.public_audit)
+        from release_rc_source import journal_from_checkout
+        from release_intent_http import Transport
+        from release_intent_remote_store import RemoteStore
+        journal=RemoteStore(Transport(token)).read()[1] if token else journal_from_checkout(a.root)
+        result = plan(a.root.resolve(), a.source, Github(token), reservations, a.channel, reviews, a.public_audit,
+                      journal=journal)
         print(json.dumps(result, sort_keys=True))
         return 2 if result["status"] == "review" else 0
     except (ValueError, OSError, TypeError, KeyError, AttributeError, RuntimeError, subprocess.SubprocessError) as e:

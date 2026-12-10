@@ -80,24 +80,24 @@ def capture_bundle(root, source, run_id, channel, *, read_token=None, attempt=1,
         origin=verify_pinned_objects(root,rc_origin)
         policy.require(channel=="rc" and origin["controller_source"]==source and journal is not None,
                        "RC capture controller/origin mismatch")
-        policy.require(choice is None,"tag-only RC review override not yet supported")
         candidate=origin["source"]
         options["rc_origin"]=origin
     if choice is not None:
         policy.require(bool(read_token),"explicit review requires authenticated capture metadata")
         from release_artifact_fetch import Actions
         prior,origin=load_original(Actions(read_token),source,channel,*choice)
+        policy.require(prior.get("rc_origin")==rc_origin,"review capture RC origin changed")
         captured=prior.get("captures")
         policy.require(isinstance(captured,dict),"missing original capture")
         def existing(_root,sha):
             policy.require(sha in captured,"review baseline changed; obtain current capture")
             return captured[sha]
-        unresolved=planner.plan(root,source,api,[],channel,{},public_audit=True,
+        unresolved=planner.plan(root,candidate,api,[],channel,{},public_audit=True,
                                 capture_source=existing,capture_record=records,**options)
         decisions=selected_choices(stable_choice,rc_choice,stable_reason,rc_reason)
         preflight=prior.get("capture_only",False)
         reviews=reviews_from_packet(prior["audit"],unresolved,decisions,origin,actor,capture_only=preflight)
-        audit=planner.plan(root,source,api,[],channel,reviews,public_audit=True,
+        audit=planner.plan(root,candidate,api,[],channel,reviews,public_audit=True,
                            capture_source=existing,capture_record=records,**options)
         original={**origin,"format":2,"decisions":decisions,"actor":actor,"capture_only":preflight}
     else:
@@ -139,7 +139,7 @@ def plan_from_bundle(root, source, run_id, channel, bundle, api, reservations, *
         from release_rc_source import verify_pinned_objects
         selected=verify_pinned_objects(root,rc_origin)
         policy.require(channel=="rc" and selected["controller_source"]==source
-                       and journal is not None and origin is None,
+                       and journal is not None,
                        "RC preparation controller/origin mismatch")
         candidate=selected["source"]
         options["rc_origin"]=selected
@@ -283,6 +283,12 @@ def main():
                                "read credential outside protected capture job")
             capture_only=os.environ.get("REVIEW_CAPTURE_ONLY","false")
             policy.require(capture_only in ("true","false"),"invalid capture-only mode")
+            from release_rc_source import journal_from_checkout,select_dispatch_origin
+            journal=journal_from_checkout(args.root)
+            selector=os.environ.get("RC_SOURCE","")
+            expected=os.environ.get("RC_EXPECTED_SOURCE","")
+            policy.require(args.channel=="rc" or not (selector or expected),"Stable cannot select a topic source")
+            rc_origin=select_dispatch_origin(planner.Github(read_token),args.root,source,selector,expected) if args.channel=="rc" else None
             bundle = capture_bundle(args.root, source, run_id, args.channel,
                                     read_token=read_token,attempt=int(os.environ.get("GITHUB_RUN_ATTEMPT","1")),
                                     stable_choice=os.environ.get("STABLE_REVIEW_DECISION","automatic"),
@@ -291,7 +297,8 @@ def main():
                                     review_attempt=os.environ.get("REVIEW_ATTEMPT","1"),
                                     stable_reason=os.environ.get("STABLE_REVIEW_REASON",""),
                                     rc_reason=os.environ.get("RC_REVIEW_REASON",""),
-                                    capture_only=capture_only=="true",actor=actor)
+                                    capture_only=capture_only=="true",actor=actor,
+                                    rc_origin=rc_origin,journal=journal)
             raw = policy.json_bytes(bundle)
             policy.require(len(raw) <= MAX_BUNDLE, "capture bundle too large")
             args.bundle.write_bytes(raw)
@@ -337,9 +344,22 @@ def main():
         transport = Transport(token,installation=True)
         transport.require_write_access()
         store = RemoteStore(transport)
+        from release_rc_source import V1_LINEAGE_ANCHOR,ensure_retained,select_dispatch_origin
+        inventory_api=planner.Github(token,installation_proof=transport)
+        selector=os.environ.get("RC_SOURCE","")
+        expected=os.environ.get("RC_EXPECTED_SOURCE","")
+        policy.require(args.channel=="rc" or not (selector or expected),"Stable cannot select a topic source")
+        policy.require(not args.resume or not (selector or expected),"resume cannot replace original source")
+        prior=original(store,run_id,args.resume,args.channel)
+        rc_origin=None
+        if prior is not None and prior["plan"].get("rc_origin") is not None:
+            ensure_retained(args.root,prior["plan"]["rc_origin"])
+        elif prior is None and args.channel=="rc":
+            rc_origin=select_dispatch_origin(inventory_api,args.root,source,selector,expected)
         result = prepare(args.root, source, run_id, actor, args.channel,
-                         store, GithubIntentAPI(transport), planner.Github(token,installation_proof=transport),
-                         bounded_json(args.bundle) if args.bundle.is_file() else None, args.resume)
+                         store, GithubIntentAPI(transport,rc_root=args.root,rc_lineage_anchor=V1_LINEAGE_ANCHOR), inventory_api,
+                         bounded_json(args.bundle) if args.bundle.is_file() else None, args.resume,
+                         rc_origin=rc_origin,journal_aware=True)
         if result["state"] == "SOURCE_READY":
             attempt = os.environ.get("GITHUB_RUN_ATTEMPT","")
             policy.require(attempt.isdecimal() and int(attempt)>0,"missing run attempt")

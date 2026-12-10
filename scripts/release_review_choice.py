@@ -124,7 +124,8 @@ def scope(plan):
     # unrelated occupancy counts, which the current writer checks independently.
     return {k:plan.get(k) for k in ("stable_baseline","rc_baseline","candidate_source",
             "baseline_fingerprint","candidate_fingerprint","paths_sha256",
-            "contract_changes","classification","reason","decision_evidence","previous_rc_delta")}
+            "contract_changes","classification","reason","decision_evidence","previous_rc_delta",
+            "rc_origin","version_mode","source_version")}
 
 def comparisons(plan):
     return {"stable":plan.get("decision_evidence"),

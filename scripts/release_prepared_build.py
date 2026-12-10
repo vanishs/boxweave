@@ -83,11 +83,18 @@ def main():
     p.add_argument("stage",choices=("build","package"))
     p.add_argument("--arch",choices=("amd64","arm64"))
     p.add_argument("--directory",type=Path,required=True)
+    p.add_argument("--root",type=Path,default=Path("."))
     a=p.parse_args()
     try:
-        root=Path.cwd()
+        controller=Path.cwd()
+        root=a.root.resolve(strict=True)
+        a.directory=a.directory.resolve()
         claim=claims.validate(load_json(os.environ.get("BW_BUILD_CLAIM","")))
         validate_checkout(claim,root,os.environ)
+        if claim["format"]==2:
+            policy.require(policy.git(controller,"rev-parse","HEAD").decode().strip()==claim["dispatch_source"]
+                           and controller!=root,"tag-only RC requires distinct protected controller checkout")
+        os.chdir(root)
         token=os.environ.get("GH_TOKEN")
         api=fetch.Actions(token)
         refuse_existing(api,claim,a.arch)
@@ -114,7 +121,7 @@ def main():
                     (a.directory/name).write_bytes((d/name).read_bytes())
                     policy.require(fetch.candidate.file_hash(a.directory/name,fetch.candidate.MAX_BINARY)
                                    ==original["binary"]["sha256"],"package copy differs from original")
-            assemble(a.directory,claim["tag"],claim["source"],root/"install.sh")
+            assemble(a.directory,claim["tag"],claim["source"],root/"install.sh",root=root)
             verify_candidate_assets(a.directory,claim["tag"],claim["source"],root,
                                     source_version=claim.get("source_version"))
         print("PREPARED_CANDIDATE",a.stage,claim["source"],claim["tag"])

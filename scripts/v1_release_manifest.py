@@ -52,8 +52,8 @@ def package_uninstaller(core):
     )
 
 
-def assemble(directory, tag, source, installer):
-    root = Path(__file__).resolve().parent.parent
+def assemble(directory, tag, source, installer, *, root=None):
+    root = Path(__file__).resolve().parent.parent if root is None else Path(root)
     _, license_bundle = load_source(root, required=True)
     if not TAG.fullmatch(tag) or not SHA.fullmatch(source):
         raise ValueError("invalid v1 release tag or source SHA")

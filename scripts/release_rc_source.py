@@ -146,7 +146,10 @@ def resolve(api, root, controller, lineage_anchor, *, branch=None, pr=None,
               "repository": repository.plan_identity(), "ref": "refs/heads/" + branch,
               "source": candidate, "controller_source": controller, "lineage_anchor": lineage_anchor,
               "pr": None if pr is None else {"number": pr, "base_source": controller}}
-    verify_pinned_objects(root, origin, repository=repository)
+    if repository==PRODUCTION and lineage_anchor==V1_LINEAGE_ANCHOR:
+        ensure_retained(root,origin)
+    else:
+        verify_pinned_objects(root, origin, repository=repository)
     # Detect inconsistent selection before returning the durable pin. Later
     # movement/deletion is fine after the original source has been admitted.
     policy.require(read_branch(api, branch) == candidate, "RC branch changed during selection")
@@ -230,3 +233,49 @@ def validate_tag_only_plan(plan, *, repository=PRODUCTION):
                        and plan["binary_version"] == plan["tag"][1:] and source_core <= core,
                        "inconsistent tag-only RC version")
     return origin
+
+
+def select_dispatch_origin(api, root, controller, selector="", expected_source=""):
+    """One human-friendly selector, with no interpretation as a Git revision.
+
+    Empty means protected v1; #42 selects PR 42, and a branch name selects
+    the branch directly. For a uniquely associated open PR, pin its identity
+    too so its exact artifact can be reused.
+    """
+    policy.require(isinstance(selector,str) and isinstance(expected_source,str),
+                   "invalid RC source selector")
+    expected=expected_source or None
+    if re.fullmatch(r"#[1-9][0-9]{0,9}",selector):
+        return resolve(api,root,controller,V1_LINEAGE_ANCHOR,
+                       pr=int(selector[1:]),expected_source=expected)
+    branch=branch_name(selector or "v1")
+    if branch!="v1":
+        query="pulls?state=open&base=v1&per_page=100&head="+quote("vanishs:"+branch,safe="")
+        matches=api.request(query)
+        policy.require(isinstance(matches,list) and len(matches)<100,"ambiguous RC branch PR inventory")
+        if len(matches)==1:
+            origin=resolve(api,root,controller,V1_LINEAGE_ANCHOR,
+                           pr=positive_pr(matches[0]["number"]),expected_source=expected)
+            policy.require(origin["ref"]=="refs/heads/"+branch,"RC branch PR association changed")
+            return origin
+        policy.require(not matches,"multiple RC PRs; select exact PR number")
+    return resolve(api,root,controller,V1_LINEAGE_ANCHOR,branch=branch,expected_source=expected)
+
+
+def ensure_retained(root, origin):
+    """Fetch only the original exact public Git object if it is not local."""
+    validate_origin(origin)
+    policy.require(origin["lineage_anchor"]==V1_LINEAGE_ANCHOR,"unexpected production RC lineage")
+    from release_controller_recovery import ensure_commit
+    for key in ("source","controller_source","lineage_anchor"):
+        ensure_commit(root,origin[key])
+    return verify_pinned_objects(root,origin)
+
+
+def journal_from_checkout(root):
+    """Exact read-only journal snapshot from the ordinary full v1 checkout."""
+    from release_intent_remote_store import MAX_JOURNAL, validate_journal
+    from release_plan import load_json
+    ref="refs/remotes/origin/release-intent-journal:journal.json"
+    policy.require(0<int(policy.git(root,"cat-file","-s",ref))<=MAX_JOURNAL,"invalid original journal size")
+    return validate_journal(load_json(policy.git(root,"show",ref)))
