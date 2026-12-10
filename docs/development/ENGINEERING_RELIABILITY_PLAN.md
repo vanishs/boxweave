@@ -1,6 +1,6 @@
 # Script and maintenance engineering roadmap (#276)
 
-Status: **S1 partial implementation; zero-human-shell acceptance not established**. Baseline: `d5a502b60fef73954c34a7a45566ba299547ecdd` (v1 after v1.3.1 publication). The owner has narrowed #276 to scripts and development/release infrastructure before Controller changes. This supersedes the previous execution order, not its evidence or longer-term engineering goals.
+Status: **S1 implemented in representative scenarios; final UNKNOWN recovery witness outstanding**. Zero owner shell relay observed in the supported installed lifecycle cases below, not universal BOB acceptance. Baseline: `d5a502b60fef73954c34a7a45566ba299547ecdd` (v1 after v1.3.1 publication). The owner has narrowed #276 to scripts and development/release infrastructure before Controller changes. This supersedes the previous execution order, not its evidence or longer-term engineering goals.
 
 ## Scope and objectives
 
@@ -375,3 +375,49 @@ Volume acceptance fixture now also exercises the BOB recipient adapter on
 its already sealed file, without new credentials or remote mutations.
 Its actual installed CI result is pending; wire and source tests are not
 installed proof.
+
+### S1 evidence reconciliation and developer entrypoints
+
+The exact af07e380 head passed [Quality Gate 48549932138](https://github.com/vanishs/boxweave/actions/runs/48549932138)
+and [Native Acceptance 48549932242](https://github.com/vanishs/boxweave/actions/runs/48549932242).
+[Installed scoped job 149164344516](https://github.com/vanishs/boxweave/actions/runs/48549932242/job/149164344516)
+records BOB_INSTALLED_ARTIFACT_RECIPIENT=PASS for 1,048,576 bytes.
+[Portable advisory job 149164344011](https://github.com/vanishs/boxweave/actions/runs/48549932242/job/149164344011)
+records MCP_PORTABLE_PROFILE=PASS and exit 0. This proves the existing
+independently authorized CI contexts, not the earlier refused local client
+preparation. Original D4 Guided Recover and D5 authenticated postcheck
+passed, but neither proves first execution through BOB recover-issue. The
+separate positive fixture edit was refused by the platform (PR comment
+7588790349); no code was committed for that edit. That acceptance gap is
+still open, and must not be represented as a completed effect.
+
+Original local Apply indexes were re-read in the two retained disposable
+labs (read-only evidence Operations 932c1087311a88832242db94b1ed0622 and
+a0ac1c6ccf83641fe8a882030c964848). All seven recorded effects returned exit 0
+and PASS. Elapsed seconds measure only the native Apply subprocess, not
+planning, review, verification, transport, provisioning or total Agent time.
+
+| Lab | Actual case | Apply seconds | Verified checks | Owner shell relay |
+| --- | --- | ---: | ---: | ---: |
+| fresh-uninstall | v1.3.1 fresh install | 6.489 | 6 | 0 |
+| fresh-uninstall | v1.3.1 empty retirement | 7.533 | 4 | 0 |
+| fresh-uninstall | v1.3.0 fresh install | 6.484 | 6 | 0 |
+| fresh-uninstall | v1.3.0 to v1.3.1 upgrade | 8.140 | 7 | 0 |
+| fresh-uninstall | Project policy repair | 1.168 | 3 | 0 |
+| repeat | v1.3.0 fresh install | 6.439 | 6 | 0 |
+| repeat | v1.3.0 Pipeline review and empty retirement | 7.787 | 4 | 0 |
+
+Each direct lifecycle case has a separate Plan and authorized Apply;
+Apply performs its bounded verification. The pipeline repeat uses its
+manifest plan/run and the same separate Apply receipt. The original native
+control also had zero owner shell relay but required temporary Python
+parameter glue. The reusable CLI removes that per-case glue, not native
+review or legitimate approval. A comparable full caller-count and
+wall-clock baseline was not recorded; do not infer a speedup or fabricate
+counts. The unsupported nonempty retirement, native maintenance Resume and
+full positive UNKNOWN adapter coverage remain explicit boundaries.
+
+Expose local-composition and mcp-workflow through the existing offline
+bwdev bob catalog and index the common developer guide in dev/INDEX.md.
+This is discovery only; no change to execution, credential or approval
+paths. S1 remains open and the PR stays draft.

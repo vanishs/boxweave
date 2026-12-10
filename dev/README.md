@@ -71,7 +71,8 @@ python3 dev/bwdev --json bob mcp-plan affected --tag file
 python3 dev/bwdev --json bob mcp-report RUN_A RUN_B
 ```
 
-The catalog reports which entrypoints and guides are present in the checkout.
+The catalog reports which entrypoints and guides are present in the checkout,
+including the local composition CLI and the typed MCP workflow runner.
 Planning returns the existing profile plan plus observed local source identity,
 status and evidence kind. Use the original maintained tools for their actual
 supported work, with their own authorization and evidence requirements.
@@ -177,8 +178,9 @@ effect is performed by import.
 ### Explicit local lifecycle execution (development)
 
 The same optional CLI exposes a typed `lifecycle-plan`, `lifecycle-apply`
-and `lifecycle-inspect` interface. Initial adapters cover exact fresh install
-empty scoped retirement, forward upgrade and Project policy repair. Use an exact matching clean source checkout;
+and `lifecycle-inspect` interface. Initial adapters cover exact fresh install,
+empty scoped retirement, forward upgrade and Project policy repair. Use an
+exact matching clean source checkout;
 fresh install and upgrade require the verified candidate binary and SHA-256;
 upgrade also binds the exact predecessor with --installed-commit.
 The plan runs the existing read-only native wrapper, stores its private log
@@ -226,10 +228,11 @@ The optional `scripts/bob_local.py pipeline-catalog` describes typed stages.
 `pipeline-plan MANIFEST` validates the exact source and ordered dependencies
 without connecting. `pipeline-run MANIFEST --plan-sha256 SHA --output-dir NEW_DIR`
 reuses source-bundle export, source preparation, workspace checks/build,
-MCP file workflow, recorded continuation review,
-native-lane description and terminal maintenance preflight. An MCP stage uses
-one explicitly configured existing authorized loopback client and the normal
-disposable-fixture opt-in; no connection is inferred from the source checkout.
+MCP file workflow, independent-recipient Artifact delivery, recorded
+continuation review, native-lane description and terminal maintenance or
+lifecycle review. An MCP stage uses one explicitly configured existing
+authorized loopback client; only the mutating workflow requires the
+disposable-fixture opt-in. No connection is inferred from the source checkout.
 Native lane description is plan-only and does not relax hosted-runner gates.
 A `source-prepare` stage refers to an earlier `source-bundle` with
 `bundle_from`; `workspace-from-source` refers to an earlier preparation with

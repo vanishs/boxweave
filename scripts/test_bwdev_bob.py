@@ -32,6 +32,17 @@ class BobTests(unittest.TestCase):
             self.assertEqual(data["status"], "REVIEW_REQUIRED")
             self.assertEqual([r["id"] for r in data["routes"] if not r["present"]], ["install"])
 
+    def test_catalog_discovers_local_composition_and_workflow(self):
+        with patch.object(bob, "observe", return_value={}):
+            data, code = bob.catalog(ROOT)
+        self.assertEqual(code, 0)
+        routes = {row["id"]: row for row in data["routes"]}
+        for name, entry in (("local-composition", "scripts/bob_local.py"),
+                            ("mcp-workflow", "scripts/mcp_workflow.py")):
+            self.assertEqual(routes[name]["entry"], entry)
+            self.assertTrue(routes[name]["present"])
+        self.assertFalse(data["installed_acceptance"])
+
     def test_catalog_never_dispatches(self):
         with patch.object(bob, "observe", return_value={}), patch.object(bob.subprocess, "run") as call:
             data, _ = bob.catalog(ROOT)

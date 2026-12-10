@@ -9,6 +9,8 @@ from .common import observe, repo_path
 
 # Existing entrypoints remain independently usable. This inventory grants no access.
 ROUTES = (
+    ("local-composition", "scripts/bob_local.py", "dev/README.md"),
+    ("mcp-workflow", "scripts/mcp_workflow.py", "tests/mcp/README.md"),
     ("mcp", "scripts/mcp_acceptance.py", "docs/verification/MCP_PYTHON_ACCEPTANCE.md"),
     ("mcp-diagnostics", "scripts/mcp_lab.py", "tests/mcp/README.md"),
     ("artifact", "scripts/artifact_handoff.py", "docs/getting-started/ARTIFACT_HANDOFF.md"),
