@@ -51,6 +51,10 @@ This is not a general-purpose host administration API, a VM or cluster manager, 
 
 ## Frequently asked questions
 
+### Can BoxWeave replace my Shell MCP?
+
+If you primarily need a persistent Linux environment for command execution and files, one Box can serve that purpose. It also lets you create additional workspaces without configuring another MCP Server. It is not a general host administration interface or an interactive terminal emulator. Use the [workflow examples](../getting-started/MCP_WORKFLOWS.md) for a first workspace.
+
 ### Is BoxWeave the AI agent?
 
 No. ChatGPT, Codex, Claude Code or another compatible client provides the model and agent workflow. MCP (Model Context Protocol) is how that client discovers and calls BoxWeave's tools. A client that only reads repository documentation can learn about BoxWeave without being connected to a controller; it cannot operate an installed controller until it has a supported authorized connection.
@@ -95,7 +99,7 @@ Yes, conditionally. Each nested installation runs its own controller, confined I
 
 ### Which version should I install?
 
-Use the [verified stable release record](../../CURRENT_STABLE_RELEASE.md) for matching downloads, and [current status](../STATUS.md) for source and tested evidence. Published binaries and specific native tests do not certify every physical host, storage driver, architecture or external network. The [quick start](../getting-started/QUICK_START.md) leads from host preparation through an authenticated first Box. Start with a small workload before relying on an installation for important work.
+Use the [verified stable release record](../../CURRENT_STABLE_RELEASE.md) and [release compatibility guide](../getting-started/RELEASE_COMPATIBILITY.md) for matching downloads and feature differences, and [current status](../STATUS.md) for source and tested evidence. Published binaries and specific native tests do not certify every physical host, storage driver, architecture or external network. The [quick start](../getting-started/QUICK_START.md) leads from host preparation through an authenticated first Box. Start with a small workload before relying on an installation for important work.
 
 ## Evaluate BoxWeave with an agent
 
