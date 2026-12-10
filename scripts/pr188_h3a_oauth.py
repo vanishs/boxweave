@@ -18,10 +18,9 @@ import os
 import pwd
 
 ROOT = Path(__file__).resolve().parents[1]
-source = (ROOT / "install.sh").read_text().split("<<'PY_BOXWEAVE_INSTALL'\n", 1)[1]
-source = source.rsplit("\ntry:\n    main()", 1)[0]
-ns = {"__name__": "h3a_test"}
-exec(compile(source, "install.sh", "exec"), ns)
+import install_core
+
+ns = vars(install_core)
 ORIGIN = "https://fixture.example"
 IDENTITY = ["fixture"]
 ARGS = SimpleNamespace(project="user-1002", service_user="boxweave", public_origin=None)

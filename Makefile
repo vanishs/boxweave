@@ -58,6 +58,7 @@ ci-yaml:
 
 ci-shell:
 	$(PYTHON) scripts/ci_source_checks.py shell
+	$(PYTHON) scripts/generate_install_wrapper.py --check
 
 ci-python:
 	$(PYTHON) -m unittest discover -s scripts -p 'test_*.py' -q

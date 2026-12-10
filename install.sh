@@ -1,4 +1,5 @@
 #!/bin/sh
+# Generated from scripts/install_core.py; do not edit directly.
 # BoxWeave v1 distribution coordinator. Uses only Python 3 stdlib.
 # Host writes require explicit root approval: reviewed --apply or terminal consent.
 set -eu
@@ -1068,9 +1069,10 @@ def main():
     print("INSTALL_HELPER_APPLY_COMPLETE: inspect original installer manifest and native postflight; host readiness is not established by this message")
 
 
-try:
-    main()
-except (InstallError, OSError, ValueError, KeyError, urllib.error.URLError, subprocess.SubprocessError, json.JSONDecodeError) as exc:
-    print("boxweave-v1 installer: " + str(exc), file=sys.stderr)
-    raise SystemExit(1)
+if __name__ == "__main__":
+    try:
+        main()
+    except (InstallError, OSError, ValueError, KeyError, urllib.error.URLError, subprocess.SubprocessError, json.JSONDecodeError) as exc:
+        print("boxweave-v1 installer: " + str(exc), file=sys.stderr)
+        raise SystemExit(1)
 PY_BOXWEAVE_INSTALL

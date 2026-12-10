@@ -209,10 +209,12 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("runs-on: ubuntu-24.04", s25)
 
     def exercise_guided_install(self, answer, drift=False, native_ready=True, missing_reader=False, reader_drift=False, plan_only=False, oauth_answer='n', oauth_origin='', oauth_error=False, explicit=False, status_override=None, doctor_override=None, existing_oauth=False):
-        content = (ROOT / "install.sh").read_text()
-        embedded = content.split("<<'PY_BOXWEAVE_INSTALL'\n", 1)[1].rsplit("\nPY_BOXWEAVE_INSTALL", 1)[0]
-        ns = {}
-        exec(compile(embedded.rsplit("\ntry:\n    main()", 1)[0], "guided-test", "exec"), ns)
+        # Use a fresh import for this fixture: it replaces module globals.
+        core_spec = importlib.util.spec_from_file_location(
+            "guided_install_fixture", ROOT / "scripts/install_core.py")
+        core = importlib.util.module_from_spec(core_spec)
+        core_spec.loader.exec_module(core)
+        ns = vars(core)
         source = "b" * 40
         approval = "a" * 64
         candidate = b"fake reviewed release binary"
