@@ -28,19 +28,7 @@ jobs:
           cache: true
       - name: Validate isolated LAB scripts and independent verifier
         run: |
-          sh -n scripts/pr191_s25_evidence_check.sh
-          python3 scripts/test_pr191_s25_evidence_check.py
-          python3 scripts/test_pr191_s2_witness_map.py
-          python3 scripts/test_pr191_ci_apt_sources.py
-          sh -n scripts/s25_bridgehead_lab.sh
-          sh -n scripts/s25_inner_setup.sh
-          sh -n scripts/pr191_s25_scoped_setup.sh
-          python3 scripts/test_pr191_s25_scoped_setup.py
-          python3 scripts/test_pr191_s25_dual_auth.py
-          python3 scripts/test_pr191_s25_apt_refresh.py
-          python3 -m py_compile scripts/s25_independent_verifier.py
-          python3 -m py_compile scripts/s25_simwan6.py
-          python3 -m py_compile scripts/s25_r12_foreign_l1.py scripts/s25_dual_auth.py
+          python3 scripts/ci_native_preflight.py s25
           go build -o "$RUNNER_TEMP/s25-agent-build-check" ./scripts/s25_lab_agent.go
       - name: Exact-source native L0 -> MCP L1 -> MCP L2, two Agents and independent verification
         shell: bash

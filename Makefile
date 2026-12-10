@@ -61,6 +61,7 @@ ci-shell:
 	$(PYTHON) scripts/generate_install_wrapper.py --check
 
 ci-python:
+	@command -v cc >/dev/null 2>&1 || { echo "ci-python: C compiler (cc) required by the private SQLite WAL regression; install gcc and C development headers." >&2; exit 1; }
 	$(PYTHON) -m unittest discover -s scripts -p 'test_*.py' -q
 	$(PYTHON) scripts/pr188_h3a_oauth.py
 
