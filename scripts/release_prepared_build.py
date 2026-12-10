@@ -27,7 +27,9 @@ def validate_checkout(claim,root,env):
     policy.require(policy.git(root,"rev-parse","HEAD").decode().strip()==claim["source"],
                    "prepared build checkout mismatch")
     core,_=policy.parse_tag(claim["tag"])
-    policy.require((root/"VERSION").read_text().strip()==policy.core_tag(core)[1:],
+    from v1_stable_gate import read_regular
+    expected=claim.get("source_version",policy.core_tag(core)[1:])
+    policy.require(read_regular(root/"VERSION",128)==(expected+"\n").encode(),
                    "prepared VERSION mismatch")
 
 
@@ -98,7 +100,10 @@ def main():
             os.environ.pop("GITHUB_TOKEN",None)
             build_or_adopt(api,claim,a.arch,a.directory/name,
                            Path(os.environ["RUNNER_TEMP"]).resolve())
-            subprocess.run(["go","test","-count=1","./..."],check=True)
+            if claim["format"]==1:
+                subprocess.run(["go","test","-count=1","./..."],check=True)
+            else:
+                print("RC_DISTRIBUTION_BUILD=PASS; FULL_REGRESSION=NOT_RUN; NATIVE_LIFECYCLE=NOT_RUN",flush=True)
         else:
             policy.require(a.arch is None,"package has no architecture option")
             with tempfile.TemporaryDirectory(prefix="boxweave-arch-inputs-") as tmp:
@@ -110,7 +115,8 @@ def main():
                     policy.require(fetch.candidate.file_hash(a.directory/name,fetch.candidate.MAX_BINARY)
                                    ==original["binary"]["sha256"],"package copy differs from original")
             assemble(a.directory,claim["tag"],claim["source"],root/"install.sh")
-            verify_candidate_assets(a.directory,claim["tag"],claim["source"],root)
+            verify_candidate_assets(a.directory,claim["tag"],claim["source"],root,
+                                    source_version=claim.get("source_version"))
         print("PREPARED_CANDIDATE",a.stage,claim["source"],claim["tag"])
     except (ValueError,OSError,RuntimeError,KeyError,TypeError,subprocess.SubprocessError) as exc:
         raise SystemExit(str(exc))

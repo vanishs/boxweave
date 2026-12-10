@@ -69,8 +69,8 @@ def candidate_inventory(tag, entries):
     return names
 
 
-def asset_identity(directory, tag, source, root):
-    manifest_sha, sums_sha = verify_candidate_assets(directory, tag, source, root)
+def asset_identity(directory, tag, source, root, *, source_version=None):
+    manifest_sha, sums_sha = verify_candidate_assets(directory, tag, source, root, source_version=source_version)
     files = {name: {"sha256": file_hash(directory/name, limit), "size": (directory/name).stat().st_size}
              for name, limit in sorted(source_candidate_files(tag, root).items())}
     return {"tag": tag, "source": source, "manifest_sha256": manifest_sha,

@@ -283,6 +283,33 @@ def acquire_arch_pair(api, claim, output):
     return proofs
 
 
+def ordinary_rc_producer(api,source,event,base,number):
+    """Read one exact ordinary run, allowing completed producer jobs before
+    unrelated source/native jobs finish. Never adopt a different attempt."""
+    runs=inventory(api,"actions/workflows/quality-gate.yml/runs?event="+event+
+                   "&head_sha="+source+"&per_page=100","workflow_runs")
+    policy.require(len(runs)==1,"missing or ambiguous ordinary RC source run")
+    run=runs[0]
+    policy.require(run.get("workflow_id")==411809115 and run.get("event")==event
+                   and run.get("path","").split("@",1)[0]==".github/workflows/quality-gate.yml"
+                   and run.get("head_sha")==source and run.get("run_attempt")==1
+                   and run.get("repository",{}).get("id")==candidate.REPO_ID
+                   and run.get("head_repository",{}).get("id")==candidate.REPO_ID,
+                   "ordinary RC producer source mismatch")
+    if event=="pull_request":
+        prs=run.get("pull_requests",[])
+        policy.require(len(prs)==1,"ambiguous ordinary RC PR association")
+        pr=prs[0]
+        policy.require(pr.get("number")==number and pr.get("head",{}).get("sha")==source
+                       and pr.get("head",{}).get("repo",{}).get("id")==candidate.REPO_ID
+                       and pr.get("base",{}).get("sha")==base and pr.get("base",{}).get("ref")=="v1"
+                       and pr.get("base",{}).get("repo",{}).get("id")==candidate.REPO_ID,
+                       "ordinary RC PR association mismatch")
+    else:
+        policy.require(event=="push" and run.get("head_branch")=="v1","wrong protected RC source")
+    return run
+
+
 def acquire_protected_rc1_arch(api, claim, arch, output):
     """Optional exact ordinary CI producer; never wait for a missing producer.
 
@@ -297,7 +324,15 @@ def acquire_protected_rc1_arch(api, claim, arch, output):
     policy.require(policy.parse_tag(claim["tag"])[1] == 1 and arch in ("amd64", "arm64"),
                    "ordinary CI binary version or architecture does not match")
     source = claim["source"]
-    run = producer_run(api, source, "push", None)
+    origin=claim.get("rc_origin",{})
+    pr=origin.get("pr")
+    if origin.get("kind")=="branch":
+        policy.require(pr is not None,"no original PR producer association")
+        event,base="pull_request",pr["base_source"]
+        run=ordinary_rc_producer(api,source,event,base,pr["number"])
+    else:
+        event,base="push",None
+        run=ordinary_rc_producer(api,source,event,base,None) if claim["format"]==2 else producer_run(api,source,event,base)
     policy.require(run.get("workflow_id") == 411809115, "wrong ordinary CI producer workflow")
     prefix = "actions/runs/" + positive_id(run["id"])
     jobs = inventory(api, prefix + "/attempts/1/jobs?per_page=100", "jobs")
@@ -320,11 +355,19 @@ def acquire_protected_rc1_arch(api, claim, arch, output):
     proof = read_arch(api, claim, arch, output, identity)
     # No older success after a new attempt, failure or ambiguous run.
     current = api.get(prefix)
-    for key in ("id", "run_attempt", "head_sha", "status", "conclusion", "workflow_id",
-                "event", "path", "head_branch", "repository", "head_repository"):
+    fields=("id", "run_attempt", "head_sha", "workflow_id",
+            "event", "path", "head_branch", "repository", "head_repository")
+    if claim["format"]==1:
+        fields+=("status","conclusion")
+    for key in fields:
         policy.require(current.get(key) == run.get(key),
                        "ordinary architecture producer changed during acquisition")
-    policy.require(producer_run(api, source, "push", None) == run,
+    # While the source workflow is still running, unrelated jobs may
+    # change its status. The successful exact architecture job and immutable
+    # archive remain the proof; the current attempt/source must not change.
+    latest=ordinary_rc_producer(api,source,event,base,pr["number"] if pr else None) if claim["format"]==2 else producer_run(api,source,event,base)
+    keys=("id","run_attempt","head_sha","workflow_id","event","path","head_branch","repository","head_repository")
+    policy.require(all(latest.get(k)==run.get(k) for k in keys),
                    "ordinary architecture producer changed during acquisition")
     return proof
 
@@ -348,7 +391,7 @@ def acquire_prepared(api,claim,root,output,*,bound_digest=None):
         archive=d/"original.zip"
         api.archive(original["artifact_id"],archive)
         extract_verified(archive,original,output,tag,names=candidate.source_candidate_files(tag,root))
-        assets=candidate.asset_identity(output,tag,source,root)
+        assets=candidate.asset_identity(output,tag,source,root,source_version=claim.get("source_version"))
         candidate.verify_archive(archive,original,assets)
         origins={}
         for arch in ("amd64","arm64"):

@@ -13,6 +13,10 @@ from urllib.parse import quote
 import release_version_plan as policy
 from release_repository import PRODUCTION, Repository
 
+# The independent v1 history root, observed from the actual v1 commit DAG.
+# Do not derive the lineage anchor from an untrusted topic branch.
+V1_LINEAGE_ANCHOR = "58a93b9a4348109d9f767e9b04f02e26a5587a77"
+
 
 def sha(value):
     policy.require(isinstance(value, str) and policy.SHA.fullmatch(value), "invalid RC source identity")

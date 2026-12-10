@@ -143,6 +143,11 @@ def apply_event(record,state,facts):
         policy.require(claim["intent_id"]==updated["intent_id"] and claim["plan_sha256"]==updated["plan_sha256"]
                        and claim["source"]==updated["merged_source"] and claim["tag"]==updated["plan"]["tag"],
                        "candidate build identity changed")
+        lightweight=updated["plan"].get("version_mode")=="rc-tag-only-v1"
+        policy.require((claim["format"]==2)==lightweight and
+                       (not lightweight or (claim["rc_origin"]==updated["plan"]["rc_origin"]
+                                            and claim["source_version"]==updated["plan"]["source_version"])),
+                       "candidate build RC origin changed")
     if "candidate_seal_sha256" in updated:
         policy.require("candidate_build" in updated and policy.DIGEST.fullmatch(updated["candidate_seal_sha256"]),
                        "invalid candidate seal binding")

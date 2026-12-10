@@ -32,7 +32,9 @@ def render(row, seal, pull_requests):
     _,rc=policy.parse_tag(tag)
     baseline=plan["stable_baseline"]
     policy.release_identity(baseline)
-    policy.require(plan.get("classification") in ("patch","minor"),"unknown release classification")
+    lightweight=plan.get("version_mode")=="rc-tag-only-v1"
+    policy.require(plan.get("classification") in (("none","patch","minor") if lightweight else ("patch","minor")),
+                   "unknown release classification")
     policy.require(policy.fingerprint(plan["paths"])==plan["paths_sha256"],"changed path evidence mismatch")
     policy.require(isinstance(pull_requests,list) and len(pull_requests)<=200,"invalid PR delta")
     lines=[f"## BoxWeave {tag}","",
@@ -70,14 +72,23 @@ def render(row, seal, pull_requests):
         previous=plan["rc_baseline"]
         policy.release_identity(previous)
         lines.append(f"- Previous candidate: [{previous['tag']}]({URL}/releases/tag/{previous['tag']}); [delta]({URL}/compare/{previous['source']}...{source}).")
+    if lightweight:
+        origin=plan["rc_origin"]
+        lines.append("- Distribution source: "+plain(origin["ref"])+"; protected controller: `"+origin["controller_source"]+"`.")
+        if origin["pr"] is not None:
+            lines.append(f"- Unmerged source [PR #{origin['pr']['number']}]({URL}/pull/{origin['pr']['number']}).")
+        if origin["kind"]=="branch":
+            lines.append("- Experimental branch release, excluded from the protected release-line baseline. Prefer disposable test deployments.")
     lines+=["","### Installation and upgrade",
             f"- [Exact release installer]({URL}/releases/download/{tag}/install.sh)",
             f"- [Exact release uninstaller]({URL}/releases/download/{tag}/uninstall.sh)",
             f"- [Installation and forward-only upgrade guide]({URL}/blob/{source}/docs/getting-started/MANUAL_INSTALL.md)",
             "- VERSION ordering is not installation eligibility. Check installed lineage, schema and native prerequisites; no downgrade or silent reset.",
             "","### Verification and limits",
-            "- Both Linux architectures: original candidate build and SQLite smoke; amd64: 29 N2 lanes plus S2.5, 72 mapped original markers.",
-            "- arm64 lifecycle and public WAN are not inferred from these core checks. Applicable additional product evidence is reviewed separately.",
+            ("- Both Linux architectures: exact build or adopted binary, linked licenses and SQLite smoke. Full regression, Native lifecycle (N2/S2.5), additional product gates and public WAN: NOT_RUN by this RC route."
+             if lightweight else "- Both Linux architectures: original candidate build and SQLite smoke; amd64: 29 N2 lanes plus S2.5, 72 mapped original markers."),
+            ("- Not a Stable qualification. A branch RC may have a higher version than the current Stable; forward-only upgrades may require a new test host."
+             if lightweight else "- arm64 lifecycle and public WAN are not inferred from these core checks. Applicable additional product evidence is reviewed separately."),
             f"- Candidate artifact ID: {seal['original']['artifact_id']}; candidate seal SHA-256: `{policy.fingerprint(seal)}`.",
             "","### SHA-256 checksums",""]
     candidate.candidate_inventory(tag, assets["files"])
