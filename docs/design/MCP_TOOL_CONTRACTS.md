@@ -42,6 +42,8 @@ Current product input ranges and creation defaults come from the [shared resourc
 
 ## Shared GPU candidate
 
+Released in the v1.3.0 baseline (also available in v1.2.0); the original heading is retained for link compatibility. Native GPU eligibility and workload evidence remain separate.
+
 The existing tools (no new tool names) expose typed GPU configuration on exact owned Linux Boxes. `host_status.native.project_permissions["restricted.devices.gpu"]` is the audited native permission. `gpu_inventory.state` is OBSERVED, PARTIAL, UNAVAILABLE or PROJECT_DENIED. Cards are sorted by PCI; at most 32 eligible cards are returned, with total observed/eligible counts and exclusion reason counts. Eligible cards require a unique canonical PCI/vendor/product identity, driver and matching controller-local DRM render character-device metadata. A zero count in an unavailable/denied inventory is not proof of no hardware. Eligibility is not a promise of Start, nested delegation, access or usable driver.
 
 `box_update.gpu_devices` is presence-aware: omit or null preserves the current configuration (another change is required for an otherwise empty update); [] removes the exact managed attachment; one selection with lowercase full PCI BDF and four-digit vendor/product IDs requests that card on a stopped container. No wildcard, raw device, create-time GPU, multi-card or running change. Multiple Boxes may use the same card. The native compiler uses the PCI-only physical selector required by Incus 7.7 and an exact identity marker; readback compares local and expanded configuration. No GPU is represented by `gpu_config_state: NONE` with omitted empty `gpu_devices`; CONFIGURED exposes the exact typed selection; UNVERIFIED is drift/incomplete evidence, not permission to adopt or remove foreign state.
@@ -51,6 +53,8 @@ An original receipt is followed through `operation_get`. Syntactically invalid s
 BoxWeave MCP Start/Restart revalidate managed GPU configuration, policy and inventory; GPU-free power does not require inventory. Native Incus host-boot autostart is outside this MCP dispatch path and is not covered by that preflight or the same-boot GPU upgrade witness. GPU-configured reboot behavior remains unverified; choose `boot.autostart` explicitly according to the workload's needs. Stop and normal owned Delete remain available when hardware is absent. Default profile, Create/Clone/Import and image-based Create must independently prove GPU-free. Portable root images/backups do not grant devices. Snapshot restore and rebuild require verified GPU-free configuration (detach while stopped first). Forward maintenance preserves native configuration under the existing exact review/witness contract. See [security](SECURITY.md), [usage](../getting-started/USE_BOXWEAVE.md#use-a-shared-gpu-matching-gpu-capable-build), and [acceptance evidence](../development/GPU_SUPPORT_PLAN.md).
 
 ## H4A typed refusals and recovery navigation (candidate)
+
+Current released behavior; retain the historical section identifier for links to original acceptance evidence.
 
 Legacy successful structured responses are preserved. An MCP tool error has `isError: true`, one redacted JSON text content item, and the same object in `_meta["io.boxweave.error"]`. Fields: `code`, `category`, `admission`, `message`, optional `original_state` and safe `field` for field-specific input errors, and `next_action`. Do not interpret an error as a successful mutation receipt. SDK schema failures are redacted.
 
@@ -101,6 +105,8 @@ automatically repairs policy, abandons a Create or releases unproved claims.
 
 ## H4B capacity budgets (candidate)
 
+Current released bounds, subject to native capacity and the installed contract.
+
 `host_status` and Doctor show live Box slots, IPv4 union upper bound (durable held plus native-only blocked), scoped identity retirement reserve, retained/active/revoked Peer directions, and grant-history upper bound after reserving future revokes. Low means at most 20% remaining; advisory, not a controller fault or allocation proof. Existing fields remain. No new MCP tool or automatic Scoped release. See [capacity and reclamation proposal](../history/development/PR188_H4B_RECLAMATION_DESIGN.md).
 
 ## `box_file_apply`
@@ -120,6 +126,8 @@ Report native post-state, observed SHA/hash coverage and errors; do not invent s
 A staging-file rename by itself only guarantees whole-file visibility, **not** compare-and-swap against a concurrent guest writer. Do not weaken the existing conditional `replace/delete` contract based on an upstream example; return `UNSUPPORTED` when native point-of-use safety cannot be proven. An Incus file response identifying a symlink or directory is not ordinary regular-file bytes.
 
 ## `box_file_transfer` (P4 candidate)
+
+The following bounded transfer contract is available in the v1.3.0 baseline.
 
 Each call is a separate durable Operation with its own idempotency key. Copy takes source and destination objects (box_id, path), exclusive new regular file. Begin takes destination, size and lowercase full sha256; its operation ID is transfer_id. Chunk takes transfer_id, offset, content_base64 and chunk sha256. Commit/abort take transfer_id. Poll the original begin through operation_get.transfer_progress. Limits: 128 MiB/file, up to 1 MiB/chunk except final remainder, 256 MiB reserved, 16 unreleased stages, 4096 range attempts, one-hour expiry. Only contiguous verified prefix accepted. Exact same Layer/Box incarnation; another authorized Actor can continue with its own keys. Commit verifies whole digest. No overwrite, guest deletion, atomic visibility or native fsync guarantee. Ambiguous native result remains UNKNOWN; no silent replay. Startup reconciles interrupted ranges only after re-observing the verified prefix and exact pending bytes in the private stage. Copy and commit recheck the original Actor credential immediately before native exclusive open; revocation after dispatch cannot undo an effect. Progress reports optional bounded blocked_reason when no next range is available (including pending, unknown, expired, stale identity, exhausted attempts and awaiting commit). The verified prefix is durable ledger evidence, not a live file snapshot. The default wire chunk quantum remains 64 KiB; C4/C9 begin may negotiate a quantum of 1..1048576 bytes and attempt budget. The 64 KiB default is retained for historical plans and omitted inputs. Bulk guest-file sessions are bounded at two minutes; other file sessions keep the 30-second limit. Persisted plans must fit the attempt budget. After a failed range consumes an attempt, progress no longer advertises and admission no longer accepts a new range when remaining slots cannot cover the remaining bytes. Abort and exact original replay remain available. Downloads use box_file_read. See [installation compatibility](../getting-started/MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline); file transfer does not provide a schema migration.
 
