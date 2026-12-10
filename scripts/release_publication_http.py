@@ -210,6 +210,10 @@ class Publisher:
         self.controller_guard=None
         self.candidate_root=None
         self.native_authorization=None
+        self.rc_context=None
+        # One invocation only. Keep a byte-verification result only when
+        # GitHub supplies the matching digest in a fresh exact asset record.
+        self._verified_uploads={}
 
     def require_authorized(self,approval):
         policy.require(self.approval is not None and approval==self.approval,"publication authorization missing or changed")
@@ -253,6 +257,18 @@ class Publisher:
         policy.require(obj.get("type")=="commit" and policy.SHA.fullmatch(obj.get("sha","")),"non-direct release tag")
         return obj["sha"]
 
+    def release_by_id(self,rid):
+        policy.require(candidate.positive(rid),"invalid recorded release ID")
+        return self.http.json("releases/"+str(rid))
+
+    def recorded_tag(self,tag):
+        policy.parse_tag(tag)
+        row=self.http.json("git/ref/tags/"+tag)
+        obj=row.get("object",{})
+        policy.require(row.get("ref")=="refs/tags/"+tag and obj.get("type")=="commit"
+                       and policy.SHA.fullmatch(obj.get("sha","")),"recorded tag identity changed")
+        return obj["sha"]
+
     def read_tag(self,tag): return self._tag(tag,False)
     def public_tag(self,tag): return self._tag(tag,True)
 
@@ -286,7 +302,35 @@ class Publisher:
     def public_bytes(self,tag,name): return self.http.public_asset(tag,name)
     def asset_bytes(self,aid): return self.http.asset(aid,candidate.MAX_BINARY)
 
+    def verify_authenticated_asset(self,asset,expected):
+        """Reuse a byte check only under unchanged authenticated metadata.
+
+        Every caller still reads and validates the live draft/public inventory.
+        Missing digests always require a download. Public byte readback never
+        uses this invocation-local cache, and no cache survives resume.
+        """
+        aid=asset["id"]
+        identity=policy.fingerprint({k:asset.get(k) for k in
+            ("id","name","state","size","digest","created_at","updated_at","url")})
+        reusable=asset.get("digest")=="sha256:"+expected["sha256"]
+        if reusable and self._verified_uploads.get(aid)==identity:
+            return
+        self._verified_uploads.pop(aid,None)
+        raw=self.asset_bytes(aid)
+        policy.require(len(raw)==expected["size"] and candidate.sha(raw)==expected["sha256"],
+                       "remote asset bytes mismatch: "+asset["name"])
+        if reusable:
+            self._verified_uploads[aid]=identity
+
     def require_candidate_source(self,source):
+        if self.rc_context is not None:
+            from release_rc_distribution import controller_context
+            from release_controller_recovery import head
+            root,row,env=self.rc_context
+            policy.require(row["merged_source"]==source and self.candidate_root is not None
+                           and head(self.candidate_root)==source,"RC candidate data changed")
+            controller_context(root,row,env,self)
+            return
         live=self.protected_head()
         if self.candidate_root is None:
             policy.require(live==source,"protected source changed")

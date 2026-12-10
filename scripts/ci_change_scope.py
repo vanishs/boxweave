@@ -6,6 +6,7 @@ import os
 import pathlib
 import re
 import subprocess
+import sys
 
 
 def git(*args: str) -> bytes:
@@ -28,23 +29,34 @@ def docs_only(paths: list[str]) -> bool:
 CLOSEOUT_FILES = {"CURRENT_STABLE_RELEASE.md", "V1_PUBLISHED_RELEASE"}
 
 
-def stable_closeout(base: str) -> bool:
-    """Match the exact original stable metadata merge and durable receipt."""
+def stable_closeout(base: str, *, pr=None) -> bool:
+    """Match the original receipt and exact metadata PR or protected merge.
+
+    A PR is checked against its immutable event base, not the moving v1
+    ref: later same-run finalize jobs may start after the original merge.
+    The writer still checks the live base and expected head before merging.
+    """
     try:
         from release_closeout import render, selector_ok
         from release_intent import validate_intent
         from release_intent_remote_store import MAX_JOURNAL
         from release_plan import load_json
         from release_version_plan import fingerprint
+        from release_repository import PRODUCTION, require_plan
 
         head, *parents = git("rev-list", "--parents", "-n", "1", "HEAD").decode().split()
-        if len(parents) != 2 or parents[0] != base:
-            return False
-        branch = parents[1]
-        if git("rev-list", "--parents", "-n", "1", branch).decode().split() != [branch, base]:
-            return False
-        if git("rev-parse", head + "^{tree}") != git("rev-parse", branch + "^{tree}"):
-            return False
+        if pr is not None:
+            if parents != [base] or pr["head"]["sha"] != head or pr["base"]["sha"] != base:
+                return False
+            branch = head
+        else:
+            if len(parents) != 2 or parents[0] != base:
+                return False
+            branch = parents[1]
+            if git("rev-list", "--parents", "-n", "1", branch).decode().split() != [branch, base]:
+                return False
+            if git("rev-parse", head + "^{tree}") != git("rev-parse", branch + "^{tree}"):
+                return False
         raw = git("diff", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff",
                   "-z", base, head, "--").split(b"\0")
         if len(raw) != 5 or raw[-1] != b"":
@@ -90,17 +102,127 @@ def stable_closeout(base: str) -> bool:
         if len(matches) != 1:
             return False
         row = validate_intent(matches[0])
+        require_plan(row["plan"], PRODUCTION)
         spec = row["closeout"]
-        # The push may start before the writer records COMPLETE. MERGE_PENDING
-        # binds the already-published receipt, exact branch and base as well.
-        if (spec["stage"] not in ("MERGE_PENDING", "COMPLETE")
+        # A creation event can precede the writer's recorded PR number.
+        # PR_PENDING already binds the original exact branch and receipt.
+        # The protected push can likewise precede COMPLETE readback.
+        stages = ("PR_PENDING", "MERGE_PENDING", "COMPLETE") if pr is not None else ("MERGE_PENDING", "COMPLETE")
+        if (spec["stage"] not in stages
                 or spec["base"] != base or spec["branch_sha"] != branch
-                or (spec["stage"] == "COMPLETE" and spec["merged_source"] != head)
+                or (pr is None and spec["stage"] == "COMPLETE" and spec["merged_source"] != head)
                 or spec["before"] != before or spec["files"] != files or render(row) != files):
             return False
         key = fingerprint({"intent": row["intent_id"], "base": base,
                            "generation": spec["generation"], "files": files})
-        return spec["key"] == key and spec["branch"] == "release-intent/" + key
+        if spec["key"] != key or spec["branch"] != "release-intent/" + key:
+            return False
+        if pr is not None:
+            number = pr["number"]
+            if (type(number) is not int or number <= 0 or pr["base"]["ref"] != "v1"
+                    or pr["head"]["repo"]["id"] != PRODUCTION.id or pr["base"]["repo"]["id"] != PRODUCTION.id
+                    or pr["head"]["ref"] != spec["branch"] or pr["body"] != "BoxWeave release intent: " + key
+                    or pr.get("state") != "open" or pr.get("draft") is not False
+                    or (spec["stage"] != "PR_PENDING" and spec["pr_number"] != number)):
+                return False
+        return True
+    except (OSError, subprocess.CalledProcessError, UnicodeError, ValueError,
+            TypeError, KeyError, AttributeError, IndexError, ImportError, RecursionError):
+        return False
+
+
+def stable_closeout_pr() -> bool:
+    """Only the actual same-repository PR event can use the closeout receipt."""
+    try:
+        from release_plan import load_json
+        from release_repository import PRODUCTION
+        path = pathlib.Path(os.environ["GITHUB_EVENT_PATH"])
+        with path.open("rb") as stream:
+            raw = stream.read(4 * 1024 * 1024 + 1)
+        if len(raw) > 4 * 1024 * 1024:
+            return False
+        event = load_json(raw)
+        if event["repository"]["id"] != PRODUCTION.id:
+            return False
+        pr = event["pull_request"]
+        base = pr["base"]["sha"]
+        if not isinstance(base, str) or not re.fullmatch(r"[a-f0-9]{40}", base):
+            return False
+        return stable_closeout(base, pr=pr)
+    except (OSError, UnicodeError, ValueError, TypeError, KeyError, AttributeError, ImportError, RecursionError):
+        return False
+
+
+def stable_version_preparation_pr() -> bool:
+    """Defer only the redundant development native matrix of an exact
+    Stable release-owned VERSION PR. This is not native acceptance.
+
+    The required source gate remains full and the actual prepared Stable
+    candidate must pass all original release-native lanes independently.
+    """
+    try:
+        from release_plan import load_json
+        from release_intent import validate_intent
+        from release_intent_remote_store import MAX_JOURNAL
+        from release_repository import PRODUCTION, require_plan
+        if os.environ.get("GITHUB_EVENT_NAME") != "pull_request":
+            return False
+        with pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).open("rb") as stream:
+            raw = stream.read(4 * 1024 * 1024 + 1)
+        if len(raw) > 4 * 1024 * 1024:
+            return False
+        event = load_json(raw)
+        pr = event["pull_request"]
+        base, head = pr["base"]["sha"], pr["head"]["sha"]
+        branch = pr["head"]["ref"]
+        match = re.fullmatch(r"release-intent/([a-f0-9]{64})", branch)
+        if (event["repository"]["id"] != PRODUCTION.id or not match
+                or pr["base"]["ref"] != "v1"
+                or pr["base"]["repo"]["id"] != PRODUCTION.id or pr["head"]["repo"]["id"] != PRODUCTION.id
+                or pr["body"] != "BoxWeave release intent: " + match[1]
+                or pr.get("state") != "open" or pr.get("draft") is not False
+                or type(pr["number"]) is not int or pr["number"] <= 0
+                or not all(isinstance(x, str) and re.fullmatch(r"[a-f0-9]{40}", x) for x in (base, head))):
+            return False
+        if git("rev-list", "--parents", "-n", "1", "HEAD").decode().split() != [head, base]:
+            return False
+        raw = git("diff", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff",
+                  "-z", base, head, "--").split(b"\0")
+        if len(raw) != 3 or raw[1:] != [b"VERSION", b""]:
+            return False
+        old_mode, new_mode, _, _, status = raw[0].decode("ascii").split()
+        if (old_mode, new_mode, status) != (":100644", "100644", "M"):
+            return False
+        journal = "refs/remotes/origin/release-intent-journal:journal.json"
+        if not 0 < int(git("cat-file", "-s", journal)) <= MAX_JOURNAL:
+            return False
+        data = load_json(git("show", journal))
+        if data["format"] != 1:
+            return False
+        row = validate_intent(data["intents"][match[1]])
+        plan = row["plan"]
+        require_plan(plan, PRODUCTION)
+        if (row["intent_id"] != match[1] or row["branch"] != branch
+                or row["source"] != base or row["branch_sha"] != head
+                or row["state"] not in ("PR_PENDING", "PR_READY", "MERGE_PENDING",
+                                        "SOURCE_READY", "PUBLISHING", "PUBLISHED")
+                or (row["state"] != "PR_PENDING" and row["pr_number"] != pr["number"])
+                or plan["channel"] != "stable" or plan["version_change"] is not True
+                or plan["version_pr"] != {"base": "v1", "expected_base_sha": base,
+                                           "files": {"VERSION": plan["version"] + "\n"}}):
+            return False
+        if not 0 < int(git("cat-file", "-s", head + ":VERSION")) <= 64:
+            return False
+        if git("show", head + ":VERSION") != (plan["version"] + "\n").encode():
+            return False
+        protected = git("rev-parse", "origin/v1").decode().strip()
+        if protected == base:
+            return True
+        # A delayed scope job can observe the already-integrated original.
+        # No arbitrary later source or stale-base PR is eligible.
+        return (protected == row.get("merged_source")
+                and git("rev-list", "--parents", "-n", "1", protected).decode().split() == [protected, base, head]
+                and git("rev-parse", protected + "^{tree}") == git("rev-parse", head + "^{tree}"))
     except (OSError, subprocess.CalledProcessError, UnicodeError, ValueError,
             TypeError, KeyError, AttributeError, IndexError, ImportError, RecursionError):
         return False
@@ -128,6 +250,8 @@ def classify() -> tuple[bool, str, bool]:
             target = os.environ.get("CI_BASE_REF", "")
             if not target or not re.fullmatch(r"[a-zA-Z0-9._/-]+", target) or ".." in target:
                 return True, "MISSING_PR_BASE", True
+            if target == "v1" and stable_closeout_pr():
+                return False, "STABLE_METADATA_CLOSEOUT", False
             base = git("merge-base", "HEAD", "origin/" + target).decode().strip()
         else:
             return True, "UNSUPPORTED_EVENT", True
@@ -143,7 +267,22 @@ def classify() -> tuple[bool, str, bool]:
 
 
 def main() -> None:
+    if sys.argv[1:] == ["--native"]:
+        defer = stable_version_preparation_pr()
+        print("CI_NONRELEASE_NATIVE_SCOPE=" + ("DEFERRED_STABLE_VERSION_ONLY (actual release-native acceptance NOT_RUN here)"
+                                                if defer else "EXECUTE"), flush=True)
+        with pathlib.Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as handle:
+            handle.write("defer=" + str(defer).lower() + "\n")
+        return
+    if sys.argv[1:] not in ([], ["--distribution"]):
+        raise SystemExit("unsupported scope mode")
     full, reason, catalog = classify()
+    build = full
+    if sys.argv[1:] == ["--distribution"] and full and stable_version_preparation_pr():
+        # Keep full source checks. Only the speculative RC artifact is
+        # redundant for a Stable version preparation.
+        build = False
+        print("CI_STABLE_VERSION_CANDIDATE_SCOPE=DEFERRED", flush=True)
     catalog_value = str(catalog).lower()
     value = "true" if full else "false"
     print(f"CI_CHANGE_SCOPE={reason} full={value} catalog={catalog_value}")
@@ -151,6 +290,8 @@ def main() -> None:
     if output:
         with pathlib.Path(output).open("a", encoding="utf-8") as handle:
             handle.write(f"full={value}\nreason={reason}\ncatalog={catalog_value}\n")
+            if sys.argv[1:] == ["--distribution"]:
+                handle.write("build=" + str(build).lower() + "\n")
 
 
 if __name__ == "__main__":

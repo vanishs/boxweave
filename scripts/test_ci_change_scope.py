@@ -201,6 +201,123 @@ class ChangeScopeTests(unittest.TestCase):
             self.git("tag", "-d", "v1.2.0")
             self.assertTrue(scope.classify()[0])
 
+    def test_exact_metadata_pr_and_event_identity(self):
+        from release_repository import PRODUCTION
+        base, head, row, files = self.metadata_merge()
+        branch = row["closeout"]["branch_sha"]
+        row["closeout"]["pr_number"] = 42
+        repo = {"id": PRODUCTION.id}
+        pr = {"number": 42, "state": "open", "draft": False,
+              "body": "BoxWeave release intent: " + row["closeout"]["key"],
+              "head": {"sha": branch, "ref": row["closeout"]["branch"], "repo": repo},
+              "base": {"sha": base, "ref": "v1", "repo": repo}}
+        event = {"repository": repo, "pull_request": pr}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "event.json"
+            path.write_text(json.dumps(event))
+            env = {"CI_EVENT_NAME": "pull_request", "CI_REF": "refs/pull/42/merge",
+                   "CI_BASE_REF": "v1", "GITHUB_EVENT_PATH": str(path)}
+            with chdir(self.repo), patch.dict(os.environ, env), \
+                    patch("release_intent.validate_intent", side_effect=lambda value: value), \
+                    patch("release_closeout.render", return_value=files):
+                self.git("update-ref", "refs/remotes/origin/v1", base)
+                for stage in ("PR_PENDING", "MERGE_PENDING", "COMPLETE"):
+                    current = copy.deepcopy(row)
+                    current["closeout"]["stage"] = stage
+                    self.journal(current)
+                    self.git("checkout", "--detach", branch)
+                    self.assertEqual(scope.classify(), (False, "STABLE_METADATA_CLOSEOUT", False), stage)
+                # Finalize can observe the exact already-merged event.
+                self.git("update-ref", "refs/remotes/origin/v1", head)
+                self.assertEqual(scope.classify(), (False, "STABLE_METADATA_CLOSEOUT", False))
+                for field, value in (("body", "foreign"), ("number", 43), ("draft", True),
+                                     ("state", "closed"), ("head", {**pr["head"], "repo": {"id": 99}}),
+                                     ("base", {**pr["base"], "sha": head})):
+                    bad = copy.deepcopy(event)
+                    bad["pull_request"][field] = value
+                    path.write_text(json.dumps(bad))
+                    self.assertTrue(scope.classify()[0], field)
+                path.write_text(json.dumps(event))
+                self.git("update-ref", "refs/remotes/origin/v1", base)
+                self.write("VERSION", "1.2.1\n")
+                self.commit("VERSION")
+                self.assertTrue(scope.classify()[0])
+                self.git("checkout", "--detach", branch)
+                self.git("update-ref", "-d", "refs/remotes/origin/release-intent-journal")
+                self.assertTrue(scope.classify()[0])
+
+    def test_stable_version_pr_defer_only_exact_original(self):
+        from release_intent import new_intent, apply_event
+        from release_repository import PRODUCTION
+        from test_release_intent import plan
+        self.write("VERSION", "1.0.0\n")
+        self.commit("VERSION")
+        base = self.git("rev-parse", "HEAD")
+        self.write("VERSION", "1.0.1\n")
+        self.commit("VERSION")
+        head = self.git("rev-parse", "HEAD")
+        def intent(tag="v1.0.1"):
+            row = new_intent(plan(base, tag), run_id=11, actor="fixture")
+            for state, facts in (("BRANCH_PENDING", {}), ("BRANCH_READY", {"branch_sha": head}),
+                                 ("PR_PENDING", {}), ("PR_READY", {"pr_number": 42})):
+                row = apply_event(row, state, facts)
+            return row
+        def journal(row):
+            def git_input(data, *args):
+                return subprocess.check_output(["git", *args], cwd=self.repo, input=data).decode().strip()
+            blob = git_input(json.dumps({"format": 1, "intents": {row["intent_id"]: row}}).encode(),
+                             "hash-object", "-w", "--stdin")
+            tree = git_input(f"100644 blob {blob}\\tjournal.json\\n".encode().replace(b"\\t", b"\t").replace(b"\\n", b"\n"), "mktree")
+            commit = self.git("commit-tree", tree, "-m", "journal")
+            self.git("update-ref", "refs/remotes/origin/release-intent-journal", commit)
+        row = intent()
+        repo = {"id": PRODUCTION.id}
+        def event(row):
+            return {"repository": repo, "pull_request": {
+                "number": 42, "state": "open", "draft": False,
+                "body": "BoxWeave release intent: " + row["intent_id"],
+                "head": {"sha": head, "ref": row["branch"], "repo": repo},
+                "base": {"sha": base, "ref": "v1", "repo": repo}}}
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp)/"event.json"
+            file.write_text(json.dumps(event(row)))
+            env = {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_EVENT_PATH": str(file),
+                   "CI_EVENT_NAME": "pull_request", "CI_BASE_REF": "v1", "CI_REF": "refs/pull/42/merge"}
+            with chdir(self.repo), patch.dict(os.environ, env):
+                self.git("update-ref", "refs/remotes/origin/v1", base)
+                self.assertFalse(scope.stable_version_preparation_pr())
+                journal(row)
+                self.assertTrue(scope.stable_version_preparation_pr())
+                self.assertTrue(scope.classify()[0])  # required quality remains full
+                output=Path(tmp)/"outputs"
+                with patch.dict(os.environ, {"GITHUB_OUTPUT": str(output)}), \
+                        patch.object(sys, "argv", [str(CHECKER), "--distribution"]):
+                    scope.main()
+                values=dict(line.split("=",1) for line in output.read_text().splitlines())
+                self.assertEqual((values["full"], values["build"]), ("true","false"))
+                for key, value in (("number", 43), ("body", "foreign"), ("draft", True),
+                                   ("head", {**event(row)["pull_request"]["head"], "repo": {"id": 99}})):
+                    bad = event(row)
+                    bad["pull_request"][key] = value
+                    file.write_text(json.dumps(bad))
+                    self.assertFalse(scope.stable_version_preparation_pr(), key)
+                rc = intent("v1.0.1-rc.1")
+                journal(rc)
+                file.write_text(json.dumps(event(rc)))
+                self.assertFalse(scope.stable_version_preparation_pr())
+                journal(row)
+                file.write_text(json.dumps(event(row)))
+                self.git("update-ref", "refs/remotes/origin/v1", head)
+                self.assertFalse(scope.stable_version_preparation_pr())  # not an exact merge
+                self.git("update-ref", "refs/remotes/origin/v1", base)
+                self.write("README.md", "product delta\n")
+                self.commit("README.md")
+                self.assertFalse(scope.stable_version_preparation_pr())
+                self.git("checkout", "--detach", head)
+                self.assertTrue(scope.stable_version_preparation_pr())
+                self.git("update-ref", "-d", "refs/remotes/origin/release-intent-journal")
+                self.assertFalse(scope.stable_version_preparation_pr())
+
     def test_release_branch_runs_full_even_for_docs(self) -> None:
         self.write("README.md", "updated\n")
         self.commit("README.md")

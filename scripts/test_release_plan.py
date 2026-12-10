@@ -175,6 +175,18 @@ class PlanningTests(unittest.TestCase):
         self.assertNotIn("version_pr",result)
         self.assertIn("delta_sha256",result["decision_evidence"])
 
+    def test_same_source_stable_and_rc_capture_once_per_invocation(self):
+        api = self.fixture(refs={"refs/tags/v1.0.0": A, "refs/tags/v1.0.1-rc.1": A},
+                           rows=[raw_release(), raw_release("v1.0.1-rc.1", 2)],
+                           paths=["internal/a.go"])
+        captures = {}
+        probe = Mock(side_effect=lambda root, sha: snapshot(sha))
+        p.plan(Path("."), B, api, [], capture_source=probe, capture_record=captures)
+        self.assertEqual([call.args[1] for call in probe.call_args_list], [B, A])
+        self.assertEqual(set(captures), {A, B})
+        p.plan(Path("."), B, api, [], capture_source=probe)
+        self.assertEqual([call.args[1] for call in probe.call_args_list], [B, A, B, A])
+
     def test_inventory_drift(self):
         api = self.fixture()
         p.remote_refs.side_effect = [{"refs/tags/v1.0.0": A},

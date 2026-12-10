@@ -58,6 +58,10 @@ class API:
     def latest_id(self): return self.authenticated_latest_id()
     def find_release(self,tag): return copy.deepcopy(self.release)
     def read_tag(self,tag): return self.tag
+    def recorded_tag(self,tag): return self.tag
+    def release_by_id(self,rid):
+        policy.require(self.release is not None and self.release["id"]==rid,"missing release identity")
+        return copy.deepcopy(self.release)
 
     def create_tag(self,tag,source):
         assert self.tag is None
@@ -172,6 +176,44 @@ class PublicationTests(unittest.TestCase):
     def reload(self):
         self.store=RemoteStore(self.store.http)
         self.row=self.store.get(self.row["intent_id"])
+
+    def test_authenticated_asset_cache_keeps_independent_public_proof(self):
+        from release_publication_http import Publisher
+        raw=b"fixture"
+        digest=candidate.sha(raw)
+        expected={"size":len(raw),"sha256":digest}
+        value={"tag":self.tag,"files":{"fixture":expected}}
+        meta={"id":101,"name":"fixture","state":"uploaded","size":len(raw),
+              "digest":"sha256:"+digest,"created_at":"original","updated_at":"original"}
+        http=Mock()
+        http.asset.return_value=raw
+        http.public_asset.return_value=raw
+        api=Publisher(http,None,None)
+        for _ in range(7):
+            pub.verify_assets(api,{"fixture":meta},value)
+        self.assertEqual(http.asset.call_count,1)
+        for _ in range(2):
+            pub.verify_assets(api,{"fixture":meta},value,public=True)
+        self.assertEqual(http.public_asset.call_count,2)
+        changed={**meta,"updated_at":"changed"}
+        pub.verify_assets(api,{"fixture":changed},value)
+        self.assertEqual(http.asset.call_count,2)
+        no_digest={**changed,"digest":None}
+        for _ in range(2):
+            pub.verify_assets(api,{"fixture":no_digest},value)
+        self.assertEqual(http.asset.call_count,4)
+        http.asset.return_value=b"corrupt"
+        with self.assertRaises(ValueError):
+            pub.verify_assets(api,{"fixture":changed},value)
+        http.asset.return_value=raw
+        pub.verify_assets(api,{"fixture":changed},value)
+        self.assertEqual(http.asset.call_count,6)
+        # A fresh invocation has no previously verified byte identities.
+        pub.verify_assets(Publisher(http,None,None),{"fixture":changed},value)
+        self.assertEqual(http.asset.call_count,7)
+        http.public_asset.return_value=b"corrupt"
+        with self.assertRaises(ValueError):
+            pub.verify_assets(api,{"fixture":changed},value,public=True)
 
     def test_anonymous_limit_does_not_block_previsibility_and_readback_recovers(self):
         # A public observation failure after PATCH must not grant PUBLISHED
@@ -288,15 +330,40 @@ class PublicationTests(unittest.TestCase):
         self.assertFalse(any(x[1] for x in before))
         pre_latest=sum(x[2]=="releases/latest" for x in before)
         public_metadata=[x[2] for x in observed if x[1] and x[2]!="public-asset"]
-        self.assertEqual(public_metadata.count("releases/latest"),2)
+        self.assertEqual(public_metadata.count("releases/latest"),1)
         self.assertEqual(public_metadata.count("releases/tags/"+self.tag),1)
-        self.assertEqual(public_metadata.count("git/matching-refs/tags/"+self.tag),2)
+        self.assertEqual(public_metadata.count("git/matching-refs/tags/"+self.tag),1)
         self.assertEqual(sum(x[2]=="public-asset" for x in observed),7)
         self.assertEqual(pre_latest,22)
-        self.assertEqual(len(public_metadata),5)
-        # Each of the 22 former pre-effect Latest pairs used an anonymous
-        # request. Five independent metadata reads remain after visibility.
-        print("RELEASE_AUTH_READ_FIXTURE: pre_latest_auth=22 pre_anonymous=0 post_anonymous_metadata=5 public_assets=7")
+        self.assertEqual(len(public_metadata),3)
+        # Independent public proof: one Release, Tag and Latest read,
+        # plus every public asset download.
+        print("RELEASE_AUTH_READ_FIXTURE: pre_latest_auth=22 pre_anonymous=0 post_anonymous_metadata=3 public_assets=7")
+
+    def test_known_id_read_does_not_fall_back_to_release_listing(self):
+        self.begin()
+        self.until("UPLOAD_PENDING")
+        with patch.object(self.api,"find_release",side_effect=AssertionError("bound ID must not list")):
+            self.step()
+            self.until("VISIBILITY_PENDING")
+            self.until("PUBLISHED")
+        self.assertEqual(self.api.calls.count("publish"),1)
+
+    def test_public_digest_reuse_preserves_independent_final_checks(self):
+        self.begin()
+        self.until("VISIBILITY_PENDING")
+        for asset in self.api.release["assets"]:
+            asset["digest"]="sha256:"+self.row["publication"]["files"][asset["name"]]["sha256"]
+        self.api.publish_draft(self.row["release_id"],False)
+        with patch.object(self.api,"asset_bytes",side_effect=AssertionError("duplicate auth download")), \
+                patch.object(self.api,"public_tag",return_value="e"*40):
+            with self.assertRaisesRegex(ValueError,"public tag/source mismatch"):
+                pub.reconcile(self.store,self.api,self.row)
+        self.assertEqual(self.store.get(self.row["intent_id"])["state"],"PUBLISHING")
+        with patch.object(self.api,"asset_bytes",side_effect=AssertionError("duplicate auth download")):
+            self.row=pub.reconcile(self.store,self.api,self.row)
+        self.assertEqual(self.row["state"],"PUBLISHED")
+        self.assertEqual(self.api.calls.count("publish"),1)
 
     def test_authenticated_latest_drift_still_blocks_effects(self):
         self.begin()
@@ -357,12 +424,13 @@ class PublicationTests(unittest.TestCase):
         self.until("VISIBILITY_PENDING")
         before=copy.deepcopy(self.api.release)
         stale=2
-        def lagged_visibility(tag):
+        by_id=self.api.release_by_id
+        def lagged_visibility(rid):
             nonlocal stale
             if not self.api.release["draft"] and stale:
                 stale-=1
                 return before
-            return find(tag)
+            return by_id(rid)
         public=self.api.public_release
         misses=2
         def lagged_public(tag):
@@ -371,7 +439,7 @@ class PublicationTests(unittest.TestCase):
                 misses-=1
                 return None
             return public(tag)
-        with patch.object(self.api,"find_release",side_effect=lagged_visibility),patch.object(self.api,"public_release",side_effect=lagged_public),patch.object(pub.time,"sleep") as sleep:
+        with patch.object(self.api,"release_by_id",side_effect=lagged_visibility),patch.object(self.api,"public_release",side_effect=lagged_public),patch.object(pub.time,"sleep") as sleep:
             self.step()
             self.assertEqual(sleep.call_count,4)
         self.assertEqual(self.row["state"],"PUBLISHED")

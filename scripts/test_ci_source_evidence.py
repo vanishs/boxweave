@@ -371,6 +371,36 @@ class IntegratedReuse(unittest.TestCase):
         self.assertEqual(ci.reuse_metadata_pr(self.root, original.api, expected, self.base, NOW), {})
         original.api.get.assert_not_called()
 
+    def test_metadata_pr_reads_same_tree_original_not_transitive_receipt(self):
+        original_head = self.commit("original feature")
+        tree = self.git("write-tree")
+        base = self.git("commit-tree", tree, "-p", self.base, "-p", original_head, "-m", "merge")
+        self.git("checkout", "--detach", base)
+        self.git("update-ref", "refs/remotes/origin/v1", base)
+        self.write("VERSION", "1.0.1\n")
+        source = self.commit("version")
+        with patch.object(ci, "environment", return_value=ENV):
+            expected = ci.inputs(self.root, source, {})
+        api = Mock()
+        proof = {"yaml": {"source": original_head}, "shell": {"source": original_head}}
+        def acquire(root, api, expected, producer, event, parent, now, stage, **kw):
+            if producer == base:
+                raise ValueError("protected push has no executed receipt")
+            self.assertEqual((producer, event, parent), (original_head, "pull_request", self.base))
+            self.assertTrue(kw["metadata_only"])
+            return proof
+        with patch.object(ci, "producer_run", return_value={"id": 11, "run_attempt": 1}), \
+                patch.object(ci, "reuse_one", side_effect=acquire) as reads:
+            self.assertEqual(ci.reuse_metadata_pr(self.root, api, expected, base, NOW), proof)
+            self.assertEqual(reads.call_count, 2)
+        with patch.object(ci, "producer_run", side_effect=[{"id": 11}, {"id": 12}, {"id": 12}]), \
+                patch.object(ci, "reuse_one", side_effect=acquire):
+            self.assertEqual(ci.reuse_metadata_pr(self.root, api, expected, base, NOW), {})
+        with patch.object(ci, "producer_run", side_effect=ValueError("protected run failed")), \
+                patch.object(ci, "reuse_one") as reads:
+            self.assertEqual(ci.reuse_metadata_pr(self.root, api, expected, base, NOW), {})
+            reads.assert_not_called()
+
     def test_optional_read_budget_restores_signal_handler(self):
         import signal
         handler = signal.getsignal(signal.SIGALRM)
@@ -414,49 +444,55 @@ class IntegratedReuse(unittest.TestCase):
 
 
 class WorkflowContract(unittest.TestCase):
-    def test_reviewed_recipe_matches_current_tracked_files(self):
-        # This does NOT make pins a gate: a future recipe edit is allowed.
-        # Verify the decision when the reviewed recipe is present, including
-        # the exact current protected workflow. Unreviewed inputs execute.
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            files = {k: v[-1] if isinstance(v, tuple) else v for k, v in ci.REVIEWED_COMMON.items()}
-            for group in ci.REVIEWED_RECIPES.values():
-                files.update(group)
-            def git_fixture(root, *args):
-                return files[args[-1].split(":", 1)[1]].encode()
-            with patch.object(ci, "git", side_effect=git_fixture):
-                self.assertEqual(ci.reviewed_groups(root, "a"*40), set(ci.GROUPS))
-                files["scripts/check_yaml.go"] = "f"*40
-                self.assertEqual(ci.reviewed_groups(root, "a"*40), {"format", "shell", "vet"})
-                files["Makefile"] = "e"*40
-                self.assertEqual(ci.reviewed_groups(root, "a"*40), set())
-
-    def test_actual_reviewed_current_workflow_and_recipe_changes(self):
-        # Test actual tracked blobs, not merely synthetic matches.
-        source=ci.git(ROOT,"rev-parse","HEAD").decode().strip()
-        # An unreviewed future recipe must execute, not break this test.
-        def matches(files):
-            return all(ci.git(ROOT,"rev-parse",source+":"+path).decode().strip()
-                       in (expected if isinstance(expected,tuple) else (expected,))
-                       for path,expected in files.items())
-        expected={key for key,files in ci.REVIEWED_RECIPES.items()
-                  if matches(ci.REVIEWED_COMMON) and matches(files)}
-        self.assertEqual(ci.reviewed_groups(ROOT,source),expected)
-        files={k:v[-1] if isinstance(v,tuple) else v for k,v in ci.REVIEWED_COMMON.items()}
+    def test_reviewed_recipe_independent_checker_inputs(self):
+        source = "a"*40
+        files = {}
         for group in ci.REVIEWED_RECIPES.values():
             files.update(group)
-        with patch.object(ci,"git",side_effect=lambda root,*args:files[args[-1].split(":",1)[1]].encode()):
-            for blob in ci.REVIEWED_COMMON[ci.WORKFLOW]:
-                files[ci.WORKFLOW]=blob
-                self.assertEqual(ci.reviewed_groups(ROOT,source),set(ci.GROUPS))
-            files[ci.WORKFLOW]="f"*40
-            self.assertEqual(ci.reviewed_groups(ROOT,source),set())
-            output=io.StringIO()
+        # Each reviewed checker has independent dependency pins.
+        def git_fixture(root, *args):
+            path = args[-1].split(":", 1)[1]
+            return files[path].encode()
+        with patch.object(ci, "git", side_effect=git_fixture), \
+                patch.object(ci, "reviewed_workflow", return_value=True):
+            self.assertEqual(ci.reviewed_groups(ROOT, source), set(ci.GROUPS))
+            files["scripts/check_yaml.go"] = "f"*40
+            self.assertEqual(ci.reviewed_groups(ROOT, source), {"format", "shell", "vet"})
+            files["scripts/ci_source_checks.py"] = "e"*40
+            self.assertEqual(ci.reviewed_groups(ROOT, source), {"format", "vet"})
+            # No Makefile lookup at all: the workflow uses exact direct commands.
+
+    def test_workflow_prefix_and_later_context(self):
+        source = ci.git(ROOT, "rev-parse", "HEAD").decode().strip()
+        # A reviewed fixture remains valid even after an intentional future
+        # production recipe edit. Such an edit must execute, not fail CI.
+        prefix = ("jobs:\n  quality-gate:\n    runs-on: ubuntu-24.04\n"
+                  "    steps:\n      - name: Static Go vet\n        run: go vet ./...\n"
+                  "      - name: Record executed static source checks\n        run: record\n")
+        tail = "        run: git diff --check\n      - name: Later\n        run: make ci-race\n  source-s1:\n    runs-on: ubuntu-24.04\n"
+        raw = prefix + ci.STATIC_PREFIX_END + tail
+        reviewed_digest = hashlib.sha256(prefix.encode()).hexdigest()
+        def reviewed(value):
+            with patch.object(ci, "git", return_value=value.encode()), \
+                    patch.object(ci, "REVIEWED_STATIC_PREFIX", reviewed_digest):
+                return ci.reviewed_workflow(ROOT, source)
+        self.assertTrue(reviewed(raw))
+        self.assertTrue(reviewed(raw.replace("run: make ci-race", "run: make ci-race  # later assertion")))
+        self.assertTrue(reviewed(raw + "\n  unrelated-job:\n    runs-on: ubuntu-24.04\n"))
+        for changed in (
+            raw.replace("run: go vet ./...", "run: echo skipped"),
+            raw.replace("runs-on: ubuntu-24.04", "runs-on: ubuntu-latest", 1),
+            raw.replace("      - name: Record executed static source checks", "      - name: Record other checks"),
+            prefix + ci.STATIC_PREFIX_END + tail.replace("  source-s1:", "    env: {}\n  source-s1:", 1),
+            raw + "\nenv: {}\n",
+            raw + "\n  quality-gate:\n    runs-on: ubuntu-latest\n",
+        ):
+            self.assertFalse(reviewed(changed))
+        with patch.object(ci, "git", return_value=b"unreviewed"):
+            output = io.StringIO()
             with redirect_stdout(output):
-                ci.recipe_diagnostics(ROOT,source)
-            self.assertIn(ci.WORKFLOW,output.getvalue())
-            self.assertNotIn("f"*40,output.getvalue())
+                ci.recipe_diagnostics(ROOT, source)
+            self.assertIn(ci.WORKFLOW, output.getvalue())
 
     def test_optional_static_adapter_never_skips_other_assertions(self):
         workflow = (ROOT / ci.WORKFLOW).read_text()

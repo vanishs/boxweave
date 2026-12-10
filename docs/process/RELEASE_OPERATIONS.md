@@ -10,7 +10,44 @@ Starting with v1.2.0, the published distribution includes a seventh asset, `LICE
 
 ## Operator entrypoint
 
-For the current production Unified route, use [v1 release orchestration](https://github.com/vanishs/boxweave/actions/workflows/v1-release-orchestration.yml), Run workflow, branch v1, and channel stable (default) or rc. Do not choose a routine version number or build/upload assets yourself. The workflow compares the prior stable and relevant RC catalog and reviewed semantic delta, proposes the numeric core/RC sequence, prepares an exact VERSION-only PR when required, and reserves original native-architecture candidates. Major transitions require a separate owner decision. Behavioral and upgrade impact remain part of publication review, not routine version classification. See [versioning](VERSIONING.md).
+Use the [v1 release orchestration](https://github.com/vanishs/boxweave/actions/workflows/v1-release-orchestration.yml), Run workflow, **branch v1**, and channel stable (default) or rc. The protected v1 checkout is always the controller; never dispatch a publication workflow from a topic ref. The version planner allocates the numeric core and RC sequence. Stable prepares an exact VERSION-only PR when required; new RC intents do not modify VERSION or open a version PR. Major transitions require a separate owner decision.
+
+For a new RC, optionally set `rc_source` to a same-repository branch name or
+`#PR_NUMBER` (an open PR targeting v1). Empty selects v1. Optionally pin the
+exact 40-hex commit with `rc_expected_source`. A branch or PR change before
+admission fails the original evidence comparison; after admission the original
+SHA stays pinned even if the branch moves. Stable and all recovery dispatches
+must leave both RC source fields empty. Forks and non-v1 histories are not
+supported.
+
+Example authorized branch RC dispatch:
+
+```sh
+gh workflow run v1-release-orchestration.yml --ref v1 -f channel=rc -f 'rc_source=#271'
+```
+
+The issue bridge retains its existing v1-only command forms; select topic
+sources through the workflow form or direct authorized dispatch.
+
+New lightweight RC sequence: capture and reserve the exact source/version →
+reuse compatible original amd64/arm64 CI binaries or build them → SQLite and
+license smoke → package and bind the original immutable seal → distribution
+review → publish and independently verify public bytes. There is no RC
+VERSION PR, repeated full Go regression, N2/S2.5 Native acceptance, acceptance
+crosswalk, or Stable metadata closeout. Ordinary PR checks remain unchanged.
+The release controller never executes topic scripts with publication
+credentials. A compatible ordinary architecture Artifact needs the same source,
+embedded version, producer recipe, run/attempt and architecture; if unavailable
+or mismatched, the reserved build compiles the allocated version instead.
+A resumed release reuses its original bound package and never rebuilds the
+reserved claim. If the allocated version is different from the tracked
+VERSION-rc.1, ordinary binaries cannot match. The RC build may restore the
+existing exact setup-go cache (Linux runner image, architecture, Go version
+and candidate go.sum hash) with actions/cache/restore only. There are no
+partial-key restores or RC cache saves. Missing or unavailable cache falls
+back to normal compilation; the exact version/source, CGO, SQLite and license
+checks still run. Potential exact Artifact hits skip this extra transfer.
+Capture retains its existing cache isolation.
 
 Leave both version decisions at `automatic` for routine planning. Observable MCP changes select Minor, other product/packaging inputs select Patch, and non-distributed changes alone select no release. The capture job reports exact Stable and active RC sources, catalog differences, product input paths and regular executable-bit changes. The version decision does not attest to behavioral compatibility or additional product gates. If a comparison needs review or you deliberately wish to override a resolved classification, inspect the original capture artifact and summary (use capture-only first for a resolved comparison), then start a **new** protected v1 dispatch with the same channel and source:
 
@@ -48,9 +85,11 @@ The production route uses the immutable publication review packet for every deli
 
 Configure the existing `boxweave-release-publication` Environment with required individual user reviewers, protected branches only, and administrative bypass disabled. The single-owner repository may explicitly permit self-review. Stable and RC changes requiring additional product review use this Environment. Review the packet, actual applicable gate evidence, exact behavioral delta and limitations. Click **Approve and deploy** only if satisfied; Comment is optional (including empty). The actual GitHub approval record, reviewer ID, immutable packet/archive digest, acceptance identity and current Environment policy are bound automatically. No fixed text, URL copying or JSON is required. The approval records human responsibility for review, not a manufactured machine PASS for an unrun gate. Optional comment text is not copied into the new journal receipt; its original API record digest is retained.
 
-An RC may use the existing protected `boxweave-release-preparation` Environment without human publication review only when the controller independently proves the narrow reviewed stable-to-candidate delta does not change additional product gate inputs. It checks the exact tree, matching MCP fingerprints, no contract changes, reviewed controller/docs/regression files, exact reviewed build/workflow blob transitions, exact VERSION/selector and fixed installer diagnostic changes. Unknown runtime, install logic, shared state, networking, dependency, test or contract changes require human review. Both original architecture candidates, all 30 native lanes, 72 mapped markers, exact quality-gate and independent public verification remain mandatory; arm64 lifecycle and separate public WAN remain explicitly unrun/not inferred. The existing preparation Environment must be protected-branches-only and have no required reviewers for automatic RC; no new App permission, secret or Environment is necessary. The read-only packet chooses one of these two exact Environments; the publisher independently recomputes and checks the route, current configuration and run-scoped evidence before effects. Stable never uses the automatic route. A machine RC receipt records the explicit applicability policy, not a fictional human reviewer.
+For a new tag-only RC, the default publication route is the existing protected publication Environment with an explicit distribution-only review packet. After hosted acceptance, an owner may explicitly configure the repository variable `BOXWEAVE_RELEASE_LIGHTWEIGHT_RC_AUTOMATIC=true` to select the existing protected preparation Environment without a publication reviewer, provided its actual protection policy satisfies the independently checked automatic route. The exact seal, origin, current Environment configuration, and dispatch identity are still required; the automatic receipt records RC distribution only and does not attest Native lifecycle, full regression, additional product gates, or Stable qualification. A partial transaction retains its original authorization route. No new publication permission or Environment is created.
 
-Use a fresh protected dispatch at attempt 1 for publication and recovery because approval history is run-scoped. Start a new resume_publication dispatch after a lost response; preserve original candidate, seal, acceptance, capsule and route. Human-reviewed partial transactions need fresh human approval; an automatic RC needs the same independently recomputed eligibility. Historical native format-1 receipts remain valid, and are not rewritten. No new writes under an old legacy capsule. Do not guess another acceptance run if original evidence is unavailable. Public reconciliation never authorizes new tag or release effects.
+For historical RC intents using the original full-native contract, the narrow reviewed stable-to-candidate automatic applicability policy and all original required native/quality evidence remain in force. Stable always uses the reviewed full-native route; it cannot use either distribution-only policy.
+
+Use a fresh protected dispatch at attempt 1 for publication and recovery because approval history is run-scoped. A resume of a recorded PUBLISHED result uses the read-only recorded receipt route and existing closeout authorization instead of another publication review. Start a new resume_publication dispatch after a lost response; preserve original candidate, seal, acceptance, capsule and route. Human-reviewed partial transactions need fresh human approval; an automatic RC needs the same independently recomputed eligibility. Historical native format-1 receipts remain valid, and are not rewritten. No new writes under an old legacy capsule. Do not guess another acceptance run if original evidence is unavailable. Public reconciliation never authorizes new tag or release effects.
 
 GitHub reference: [deployment environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments), [reviewing deployments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/review-deployments), [approval history API](https://docs.github.com/en/rest/actions/workflow-runs#get-the-review-history-for-a-workflow-run), [environment read API](https://docs.github.com/en/rest/deployments/environments#get-an-environment).
 
@@ -58,7 +97,13 @@ GitHub reference: [deployment environments](https://docs.github.com/en/actions/r
 
 Use the existing scoped publication App token for authoritative pre-effect metadata reads, including stable Latest checks when reserving the original publication, advancing the tag/draft/upload stages, and verifying the immediate visibility preconditions. The authenticated Latest must be a non-draft, non-prerelease release with a positive ID; changed or unavailable authenticated state blocks effects. Do not fall back to anonymous reads on credential failure. No PAT or new App permission is required.
 
-After visibility, retain independent anonymous release/tag/Latest checks and public download/hash verification. An authenticated observation or a signed private asset download alone is not evidence of public visibility. Read-only public diagnostics remain anonymous where their purpose is to observe public access. Rate limits on that final verification can still interrupt reconciliation: preserve the original journal, candidate and public effects, use the exact resume_publication route, and never re-upload or publish just because the public read failed. The publisher records PUBLISHED only after the required independent public proof. Existing release Environment approvals and version review policy are unchanged. The full in-memory HTTP adapter transaction fixture (six assets, clean RC path, no retries or closeout) observes 20 authenticated pre-effect Latest reads, zero anonymous pre-effect requests, five independent anonymous post-visibility REST metadata reads and six public asset downloads. The previous paired Latest implementation would add 20 anonymous reads to that same path (25 to 5, 80% fewer anonymous metadata reads). These are fixture request counts, not a hosted quota guarantee. Public manifests and Git ref transport are deliberately independent observations and are not repeated anonymous REST Latest calls.
+After visibility, the first successful independent proof uses public Release metadata, all public asset bytes, the exact public Tag, and public Latest, with authenticated identity checks. Check authenticated Latest before downloading; independently verify public Tag and Latest once at the end. Exact authenticated digest and matching public asset ID avoid downloading the same bytes again through the authenticated endpoint; a missing digest requires an authenticated byte read. An authenticated observation alone is not a fresh public-visibility proof. Only the complete first public proof records PUBLISHED. A rate limit before that receipt is committed leaves the original PUBLISHING record for resume; no re-upload or replacement release. In the seven-asset fixture, the first public proof uses three anonymous REST reads instead of five, plus all seven public asset downloads (no retry). Once the receipt is recorded, metadata closeout uses authenticated direct Release ID, Tag, asset identities/digests and Latest, with authenticated download fallback for a missing digest. No further anonymous REST requests or repeat public asset downloads are necessary for that recorded-state operation. Explicit public diagnostics and public audits retain their independent public observation scope. These fixture counts are not hosted timing guarantees.
+
+Authenticated byte checks reuse an invocation-local result only while the
+fresh asset ID, name, state, size, SHA-256 digest and timestamps remain
+unchanged. Missing digests and changed metadata require a fresh download.
+Public verification always independently downloads and hashes every asset;
+a new recovery invocation starts with no authenticated byte cache.
 
 ## Results and recovery
 
@@ -68,7 +113,7 @@ Use the run summary and exact original intent ID rather than treating every red 
 | --- | --- |
 | CAPTURE_ONLY / VERSION_REVIEW_REQUIRED | Read the plan and original capture; select the applicable independent version decisions and reasons, or reconcile a nonbehavioral conflict. Capture-only preflight permits justified review of resolved comparisons without starting publication. |
 | NO_RELEASE | Stop; no new candidate or tag is required. |
-| PREPARATION_PENDING / ORIGINAL_RUN_ACTIVE | Inspect the original run, PR and check. Do not start competing work. |
+| PREPARATION_PENDING / ORIGINAL_RUN_ACTIVE | Inspect the original run, PR and check. A bounded preparation wait may finish the control job successfully without building or publishing; its state remains PR_READY or MERGE_PENDING. After the run settles, dispatch the same channel with the original intent in resume. Do not start competing work or infer publication from a green run. |
 | ORIGINAL_INTENT_PENDING | Use the listed original intent and its recorded channel; diagnose before choosing a resume route. |
 | SOURCE_PREPARED / ORIGINAL_CANDIDATE_RESERVED | Preserve original build claim; inspect its original run and seal. |
 | ORIGINAL_ACCEPTANCE_RETAINED | Original successful crosswalk and unexpired report metadata observed; independently reverify bytes, acceptance and authorization before publishing. |
@@ -89,8 +134,9 @@ Use the run summary and exact original intent ID rather than treating every red 
 In the [release workflow](https://github.com/vanishs/boxweave/actions/workflows/v1-release-orchestration.yml), select v1 and the original channel. Use only one action input.
 
 - `diagnose_intent`: read-only one-shot status and original run/artifact/public metadata, even while publication is paused. No App token, no approval, no tag/release/journal write. The job summary and JSON report distinguish recorded state from observation. A public lookup 404 does not establish draft/tag absence. Archive bytes, acceptance, additional-gate approval and later resume runs are not inferred.
-- `resume`: original preparation/PR or not-yet-accepted candidate recovery. Inspect original claim before resuming; never use this to rebuild unavailable original bytes.
-- `resume_publication`: SOURCE_READY with a sealed original candidate and complete original native producer evidence, PUBLISHING or PUBLISHED intent. Use a new dispatch for native approval. Recover the original report or independently reconstruct a failed, cancelled or skipped original crosswalk when its original invocation is settled and no report archive exists. Reacquire both architecture origins, the exact seal, all 30 original native archives and original quality-gate. Reconcile existing effects, then metadata-only closeout. Do not rerun build jobs or guess a different native invocation.
+- `resume`: original preparation/PR or not-yet-accepted candidate recovery. Inspect original claim before resuming; never use this to rebuild unavailable original bytes. Preparation polls for up to 30 minutes with a 30-second unchanged-state interval and a 45-minute job budget. The original intent and last observed required check/PR merge conditions are in the summary. Pending is not a failed check; BLOCKED, version review and actual read/write errors still require intervention. Use a fresh protected dispatch after the original run settles; no automatic redispatch or new intent. Stable publication environment configuration is checked read-only before the native matrix when publication is enabled; this is not approval and final review still revalidates the actual configuration.
+- `resume_publication`: use a fresh protected dispatch for the original intent. SOURCE_READY or PUBLISHING still requires the applicable exact review and original proof; recover original artifacts or reconstruct the exact failed/skipped crosswalk when supported, never rebuild. If PUBLISHING is already visible, finish independent public readback without repeating effects. If PUBLISHED, validate the recorded receipt against current authenticated identity and go directly to the existing protected metadata closeout environment if pending; no new publication review, build, Native acceptance, or publication effects. A completed recorded closeout is a no-op. Current authenticated identity disagreement is a conflict, not authority to repair the release.
+- New tag-only RC: use `resume` before the original seal is bound, or `resume_publication` for a sealed source, partial publication or public readback. Select channel rc and leave `rc_source` and `rc_expected_source` empty. The exact original distribution seal replaces the legacy Native crosswalk only for this explicit mode. If already visible, reconcile the original public bytes without downloading build Artifacts or repeating mutations. Missing original build bytes never authorize rebuilding the reserved claim. PUBLISHED atomically records RC_NO_STABLE_MUTATION; no Stable selector/metadata PR follows.
 - `retire_intent`: separate reviewed pre-publication retirement, subject to the rules below.
 
 For an accepted original Stable transaction, the equivalent invocation after the compatible controller is protected and authorized is:
@@ -125,6 +171,43 @@ These are owner-operated prerequisites, not instructions to activate an unverifi
 3. Configure protected environments boxweave-release-preparation, boxweave-release-publication and boxweave-release-closeout with only protected v1 access. App ID variable BOXWEAVE_RELEASE_APP_ID and private key secret BOXWEAVE_RELEASE_APP_PRIVATE_KEY; scope the installation to the repository. Preparation/closeout request Contents write, Pull requests write and Checks read; seal binding/publication request Contents write. Read-only producer jobs use Actions/Contents read, and Checks read where required. Verify App event behavior and permissions rather than granting admin, checks-write, protection bypass or a broad personal token. An installation token may report permissions.push=false even when Contents write is granted. The protected writer checks the exact repository name and numeric ID, a single-repository installation inventory, and a successful content-addressed initial-journal blob POST with exact SHA before allowing journal/ref writes. This proof is scoped to the same in-memory token; it does not change refs or prove PR merge permission. The isolated read-only preflight checks installation scope without the blob POST. Use the immutable review packet and Environment policy described above; no approval JSON or mode variable. Keep Stable required reviewers configured, and preparation restricted to protected branches.
 4. Completed historical reconciliation: #218 and #219 merged normally, production v1 selector read back as v1.0.0. The initial stable record and current guide links are reconciled in #220. Keep historical v1.0.0 unchanged; do not republish or fabricate an automation receipt. Recheck actual selector and stable identity before production cutover.
 5. Drain all queued/running legacy release workflows (including old release-branch pushes and old revisions), reconcile their actual tags/drafts/releases and any active journal intent, and stop legacy dispatches and release-branch pushes. Only then select the new route and enable the verified stages. The normal PR CI must remain enabled. Do not use a real next version as the migration test.
+
+## App credential lifecycle and request budget
+
+The release App is an authorization identity, not a separate release service.
+The protected workflow mints a new repository-scoped installation token inside
+each writer job after Environment admission and checkout. Installation tokens
+expire after one hour; all five writer jobs have a timeout of at most 45 minutes,
+and the longest Native jobs do not receive an App token. Keep default token
+revocation at job exit, do not carry a token across jobs, and use a fresh
+authorized original-intent resume if a credential becomes unavailable.
+
+Use the App for journal writes, ordinary protected release-owned PR
+creation/merge, and release effects plus their authoritative reads.
+Use the read-only Actions token for capture, original job/artifact evidence
+and review observation. Do not replace App-created PR events with
+`GITHUB_TOKEN` writes merely to suppress CI; their ordinary required checks
+and merge behavior are part of the acceptance contract. No new App permissions
+or GraphQL client are needed. Multiple installation tokens do not establish
+independent rate-limit buckets: budget installation reads as shared.
+See [installation authentication](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-as-a-github-app-installation),
+[REST limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)
+and [Actions token behavior](https://docs.github.com/en/actions/concepts/security/github_token).
+
+For each journal observation, read the current ref live. If it names the last
+fully fetched and replay-validated immutable commit, reuse that snapshot
+within this adapter invocation. A new commit always needs independent
+commit/tree/blob readback; ref failure does not authorize cached state.
+Never seed the snapshot from proposed bytes or a write response. The
+ten-observation fixture requires 13 GETs rather than 40 for unchanged
+journal state, excluding all other publication/preparation reads. Maintain
+per-job repository-scope and Contents-write preflight; those three requests
+establish the authority of that particular credential and are not the main
+read-cost bottleneck. Preserve normal expected-head merge and non-force CAS.
+
+App management settings (installation selection, permissions, webhook
+configuration and key rotation) remain owner-controlled. No additional webhook
+or persistent App service is required by this workflow.
 
 ## Production App credential preflight
 

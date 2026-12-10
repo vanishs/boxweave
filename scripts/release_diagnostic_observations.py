@@ -39,6 +39,8 @@ def run_observation(api,claim,run_id,attempt,dispatch,*,build=False):
                    "diagnostic job identity mismatch")
     names={"prepared-exact-native-crosswalk","protected-exact-candidate-publication",
            "prepare-exact-publication-review","protected-release-metadata-closeout"}
+    if claim.get("format")==2:
+        names.add("verify-original-prepared-candidate")
     result["selected_jobs"]=[{"name":x["name"],"id":x["id"],
                               "status":safe_status(x.get("status"),RUN_STATES),
                               "conclusion":safe_status(x.get("conclusion"),CONCLUSIONS)}
@@ -165,6 +167,10 @@ def guidance(row,result,obs):
         if row["state"]=="SOURCE_READY" and any(r.get("artifacts",{}).get(k,{}).get("status")=="NOT_OBSERVED_IN_INVENTORY"
                for r in runs for k in ("package","amd64","arm64")):
             return "ORIGINAL_ARTIFACT_NOT_OBSERVED","Original build archive metadata was not observed. Verify the original producer and artifact inventory; never substitute a new build."
+        if row["state"]=="SOURCE_READY" and row["plan"].get("version_mode")=="rc-tag-only-v1":
+            if row.get("candidate_seal_sha256"):
+                return "ORIGINAL_RC_DISTRIBUTION_RETAINED","Use resume_publication for the original RC seal, exact package and applicable authorization. Native lifecycle is NOT_RUN; no rebuild."
+            return "ORIGINAL_RC_PACKAGE_RECOVERY","Use resume with the original RC intent to verify and bind its reserved package. Do not select a new branch head."
         if row["state"]=="SOURCE_READY" and any(r.get("artifacts",{}).get("acceptance",{}).get("status")=="PRESENT_METADATA_ONLY"
                and any(j["name"]=="prepared-exact-native-crosswalk" and j["conclusion"]=="success" for j in r["selected_jobs"]) for r in runs):
             return "ORIGINAL_ACCEPTANCE_RETAINED","A successful original crosswalk and unexpired report are observed. Use original publication resume only after exact report/asset and approval verification; no rebuild."

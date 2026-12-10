@@ -18,6 +18,9 @@ on:
       prebuilt-ready:
         type: boolean
         default: false
+      prebuilt-build:
+        type: string
+        default: ''
       quality-full:
         type: string
         default: ''
@@ -26,6 +29,8 @@ on:
         value: ${{ jobs.scope.outputs.full }}
       ready:
         value: ${{ jobs.prebuild-verdict.outputs.ready }}
+      build:
+        value: ${{ jobs.scope.outputs.build }}
 permissions:
   contents: read
 
@@ -41,6 +46,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       full: ${{ steps.classify.outputs.full }}
+      build: ${{ steps.build_scope.outputs.build }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -67,7 +73,7 @@ jobs:
           CI_REF: ${{ github.ref }}
           CI_BEFORE_SHA: ${{ github.event.before }}
           CI_BASE_REF: ${{ github.base_ref }}
-        run: python3 scripts/ci_change_scope.py
+        run: python3 scripts/ci_change_scope.py --distribution
       - name: Require matching scope and successful early build
         if: inputs.phase == 'finalize'
         env:
@@ -75,12 +81,32 @@ jobs:
           PREBUILT_FULL: ${{ inputs.prebuilt-full }}
           QUALITY_FULL: ${{ inputs.quality-full }}
           CLASSIFIED_FULL: ${{ steps.classify.outputs.full }}
+          PREBUILT_BUILD: ${{ inputs.prebuilt-build }}
         run: |
           set -eu
           test "$PREBUILT_READY" = true
-          case "$CLASSIFIED_FULL" in true|false) ;; *) exit 1 ;; esac
+          case "$CLASSIFIED_FULL:$PREBUILT_BUILD" in true:true|true:false|false:false) ;; *) exit 1 ;; esac
           test "$PREBUILT_FULL" = "$CLASSIFIED_FULL"
           test "$QUALITY_FULL" = "$CLASSIFIED_FULL"
+      - name: Preserve original same-run candidate decision
+        id: build_scope
+        env:
+          PHASE: ${{ inputs.phase || 'full' }}
+          CLASSIFIED_FULL: ${{ steps.classify.outputs.full }}
+          CLASSIFIED_BUILD: ${{ steps.classify.outputs.build }}
+          PREBUILT_BUILD: ${{ inputs.prebuilt-build }}
+        run: |
+          set -eu
+          build="$CLASSIFIED_BUILD"
+          # The early scope is the original checked-out source decision.
+          # Finalize may start after the version PR is merged. Do not change
+          # its same-run build verdict or infer new artifacts from later state.
+          if [ "$PHASE" = finalize ]; then build="$PREBUILT_BUILD"; fi
+          case "$CLASSIFIED_FULL:$build" in true:true|true:false|false:false) ;; *) exit 1 ;; esac
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          if [ "$CLASSIFIED_FULL:$build" = true:false ]; then
+            echo "CI_STABLE_VERSION_CANDIDATE_DEFERRED (no speculative RC binaries; source checks remain full)"
+          fi
       - name: Document-only candidate build intentionally skipped
         if: steps.classify.outputs.reason == 'DOCS_ONLY'
         run: echo "CI_DOCS_ONLY_CANDIDATE_SKIP=PASS (no candidate binary or release artifact)"
@@ -129,7 +155,7 @@ jobs:
 
   linux:
     needs: scope
-    if: inputs.phase != 'finalize' && needs.scope.outputs.full == 'true'
+    if: inputs.phase != 'finalize' && needs.scope.outputs.build == 'true'
     name: v1-linux-${{ matrix.goarch }}-cgobuild
     strategy:
       fail-fast: false
@@ -200,7 +226,7 @@ jobs:
         id: verdict
         env:
           SCOPE_RESULT: ${{ needs.scope.result }}
-          FULL: ${{ needs.scope.outputs.full }}
+          FULL: ${{ needs.scope.outputs.build }}
           LINUX_RESULT: ${{ needs.linux.result }}
         run: |
           set -eu
@@ -332,7 +358,7 @@ jobs:
     needs: [scope, source, linux]
     # The finalize invocation intentionally skips its own linux matrix.
     # Explicit successful dependencies and the scope join are mandatory.
-    if: ${{ !cancelled() && inputs.phase != 'build' && needs.scope.result == 'success' && needs.source.result == 'success' && needs.scope.outputs.full == 'true' && ((inputs.phase == 'finalize' && inputs.prebuilt-ready && needs.linux.result == 'skipped') || (inputs.phase != 'finalize' && needs.linux.result == 'success')) }}
+    if: ${{ !cancelled() && inputs.phase != 'build' && needs.scope.result == 'success' && needs.source.result == 'success' && needs.scope.outputs.build == 'true' && ((inputs.phase == 'finalize' && inputs.prebuilt-ready && needs.linux.result == 'skipped') || (inputs.phase != 'finalize' && needs.linux.result == 'success')) }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read

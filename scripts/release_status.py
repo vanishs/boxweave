@@ -22,6 +22,10 @@ REASONS={
     "independent public inventory differs":("CONFLICT","Authenticated and public asset identities differ."),
     "public tag/source mismatch":("CONFLICT","The public tag does not point to the original candidate."),
     "tag/source mismatch":("CONFLICT","The tag does not point to the original candidate."),
+    "published receipt mismatch":("CONFLICT","The persisted public receipt differs from the original publication capsule."),
+    "published receipt asset mismatch":("CONFLICT","The persisted asset identities differ from the sealed candidate."),
+    "recorded publication asset changed":("CONFLICT","Current authenticated asset identity differs from the original public receipt."),
+    "recorded tag identity changed":("CONFLICT","The authenticated tag differs from the recorded direct commit."),
     "incomplete published inventory":("VALIDATION_FAILED","The published asset inventory is incomplete."),
     "remote asset metadata mismatch":("CONFLICT","Remote asset metadata differs from the sealed candidate."),
     "remote asset bytes mismatch":("CONFLICT","Remote asset bytes differ from the sealed candidate."),
@@ -52,6 +56,12 @@ REASONS={
     "another intent is pending; resume its original identity":("ORIGINAL_INTENT_PENDING","Another durable intent must be reconciled first."),
     "review packet changed; obtain current capture":("VALIDATION_FAILED","The version review comparison changed; capture current evidence."),
     "publication environment protection unavailable":("AUTHORIZATION_REJECTED","Environment reviewer protection could not be established."),
+    "publication environment identity missing":("AUTHORIZATION_REJECTED","The configured publication Environment identity is missing."),
+    "publication environment must restrict deployment to protected branches":("AUTHORIZATION_REJECTED","The publication Environment must restrict deployment to protected branches."),
+    "native publication requires required reviewers":("AUTHORIZATION_REJECTED","The Stable publication Environment must have a required-reviewer rule."),
+    "invalid publication reviewer configuration":("AUTHORIZATION_REJECTED","The publication reviewer configuration is invalid."),
+    "native publication requires explicit user reviewers":("AUTHORIZATION_REJECTED","The required-reviewer rule must identify explicit supported user reviewers."),
+    "duplicate publication reviewers":("AUTHORIZATION_REJECTED","The required-reviewer rule contains duplicate reviewers."),
 }
 ACTIONS={
     "AUTHORIZATION_REJECTED":"Review authorization for this exact original intent. Do not replace its approval or infer PASS from environment admission.",
@@ -132,6 +142,8 @@ def failure(exc,stage,env=None,*,identity=None):
         category,reason="VALIDATION_FAILED","A validation check rejected the request. No authorization or success is implied."
     result={"scope":"OPERATOR_GUIDANCE_NOT_VERIFICATION","stage":stage,"status":category,
             "reason":reason,"next_action":ACTIONS[category],**env_identity(env)}
+    if stage=="pre-native-publication-preflight":
+        result["next_action"]="Inspect the Stable publication Environment and read authorization. After the original run settles and the configuration is corrected, resume the original intent; do not create a competing release or rebuild its reserved candidate."
     if type(status) is int and 100<=status<=599:
         result["http_status"]=status
     if identity:
@@ -150,6 +162,7 @@ def write_summary(result,env=None):
         return
     lines=["## Release status — "+result["status"],"",result.get("reason",""),""]
     for k,label in (("intent_id","Original intent"),("tag","Tag"),("source","Source"),
+                    ("preparation_state","Preparation state"),("channel","Channel"),
                     ("revision","Journal revision"),("build_attempt","Original build attempt"),
                     ("publication_stage","Publication stage"),("closeout_stage","Metadata stage")):
         val=result.get(k)
@@ -168,6 +181,9 @@ def write_summary(result,env=None):
         lines.append(f"- [Metadata PR]({REPO_URL}/pull/{result['metadata_pr']})")
     if result.get("version_pr"):
         lines.append(f"- [Version PR]({REPO_URL}/pull/{result['version_pr']})")
+    waiting=result.get("wait_observation")
+    if waiting:
+        lines.append(f"- Last observation: quality-gate={waiting['quality_gate']}; mergeable={waiting['mergeable']}; merge_state={waiting['merge_state']}.")
     observations=result.get("observations",{})
     for run in observations.get("original_runs",[]):
         lines.append(f"- [Original invocation]({REPO_URL}/actions/runs/{run['run_id']}) attempt {run['attempt']}: {run['status']} / {run.get('conclusion','unknown')}")
@@ -199,11 +215,18 @@ def prepared(result,env=None):
                         "Follow the original build and acceptance jobs. Existing claims must reuse their original artifacts."),
         "NO_RELEASE":("NO_RELEASE","No new release is planned.","No build or publication required."),
         "BLOCKED":("VALIDATION_FAILED","The original preparation is blocked.","Inspect original journal and required checks; do not admit a competing version."),
-    }.get(state,("PREPARATION_PENDING","Original preparation is not yet settled.",
-                  "Inspect the original PR/check/effect. If the original run settles without completion, resume its intent."))
+        "PR_READY":("PREPARATION_PENDING","The bounded wait ended before the original version PR was ready to merge. No candidate build or publication occurred.",
+                    "Inspect the original PR/checks. After this invocation settles, use a fresh protected dispatch with resume set to the original intent and the same channel."),
+        "MERGE_PENDING":("PREPARATION_PENDING","The bounded wait ended before the original version merge was reconciled. No candidate build or publication occurred.",
+                         "Inspect the original PR/merge and journal. After this invocation settles, use a fresh protected dispatch with resume set to the original intent and the same channel."),
+    }.get(state,("VALIDATION_FAILED","Preparation did not reach a recognized handoff state.",
+                  "Inspect the original journal before taking further action."))
     out={**env_identity(os.environ if env is None else env),"status":status,"reason":reason,"next_action":action,
          "scope":"RECORDED_PREPARATION_NOT_PUBLICATION"}
-    out.update({k:result[k] for k in ("intent_id","tag","revision","version_pr") if k in result})
+    out.update({k:result[k] for k in ("intent_id","tag","revision","version_pr","channel") if k in result})
+    out["preparation_state"]=state
+    if status=="PREPARATION_PENDING" and "wait_observation" in result:
+        out["wait_observation"]=result["wait_observation"]
     out["source"]=result.get("prepared_source") or result.get("source") or (result.get("plan") or {}).get("candidate_source")
     claim=result.get("build_claim")
     if claim:

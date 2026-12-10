@@ -9,6 +9,32 @@ import textwrap
 
 
 class PreparationWorkflowTests(unittest.TestCase):
+    def test_app_token_lifetime_and_stage_permissions(self):
+        root=Path(__file__).resolve().parent.parent
+        workflow=(root/".github/workflows/v1-release-orchestration.yml").read_text()
+        sections=dict(re.findall(r"(?ms)^  ([a-z][a-z0-9-]*):\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|\Z)",workflow))
+        expected={"prepare":{"contents":"write","pull-requests":"write","checks":"read"},
+                  "candidate-bind":{"contents":"write"},
+                  "publish-prepared":{"contents":"write"},
+                  "closeout":{"contents":"write","pull-requests":"write","checks":"read"},
+                  "retire-intent":{"contents":"write","pull-requests":"read"}}
+        actual={name for name,body in sections.items() if "actions/create-github-app-token" in body}
+        self.assertEqual(actual,set(expected))
+        for name,permissions in expected.items():
+            body=sections[name]
+            timeout=int(re.search(r"(?m)^    timeout-minutes: (\d+)$",body).group(1))
+            # Installation tokens expire after one hour. Mint per protected
+            # job with a conservative margin, never share into long lanes.
+            self.assertLessEqual(timeout,45,name)
+            self.assertEqual(dict(re.findall(r"(?m)^          permission-([a-z-]+): (read|write)$",body)),permissions)
+            self.assertEqual(body.count("actions/create-github-app-token"),1)
+            self.assertNotIn("skip-token-revoke: true",body)
+            self.assertIn("GH_TOKEN: ${{ steps.app.outputs.token }}",body)
+        for name,body in sections.items():
+            if name not in expected:
+                self.assertNotIn("BOXWEAVE_RELEASE_APP_PRIVATE_KEY",body)
+                self.assertNotIn("steps.app.outputs.token",body)
+
     def test_manual_default_and_boundary(self):
         root = Path(__file__).resolve().parent.parent
         text = (root/".github/workflows/v1-release-orchestration.yml").read_text()
@@ -90,6 +116,66 @@ class PreparationWorkflowTests(unittest.TestCase):
         self.assertIn("needs: validate-inputs",capture)
         self.assertIn("needs.validate-inputs.result == 'success'",publication)
 
+    def test_rc_rebuild_cache_matches_existing_setup_go_key_without_saving(self):
+        import tempfile
+        root=Path(__file__).resolve().parent.parent
+        workflow=(root/".github/workflows/v1-release-orchestration.yml").read_text()
+        build=workflow.split("\n  candidate-build:\n",1)[1].split("\n  candidate-package:\n",1)[0]
+        self.assertIn("cache: ${{ needs.prepare.outputs.lightweight_rc != 'true' }}",build)
+        self.assertIn("needs.prepare.outputs.tag != format('v{0}-rc.1', fromJSON(needs.prepare.outputs.claim).source_version)",build)
+        self.assertIn("hashFiles('rc-source/go.sum')",build)
+        self.assertIn("uses: actions/cache/restore@v4",build)
+        self.assertNotIn("actions/cache/save",build)
+        self.assertNotIn("restore-keys:",build)
+        step=build.split("      - name: Resolve restore-only Go cache for RC rebuild\n",1)[1].split("      - name:",1)[0]
+        script=textwrap.dedent(step.split("        run: |\n",1)[1])
+        with tempfile.TemporaryDirectory() as tmp:
+            directory=Path(tmp)
+            output=directory/"output"
+            (directory/"node").write_text("#!/bin/sh\necho \"$FAKE_ARCH\"\n")
+            (directory/"go").write_text("#!/bin/sh\ncase \"$2\" in GOMODCACHE) echo /fixture/go/pkg/mod;; GOCACHE) echo /fixture/.cache/go-build;; *) exit 1;; esac\n")
+            for name in ("node","go"):
+                (directory/name).chmod(0o700)
+            env={**os.environ,"PATH":tmp+":"+os.environ["PATH"],"GITHUB_OUTPUT":str(output),
+                 "RUNNER_OS":"Linux","ImageOS":"ubuntu24","GO_VERSION":"1.26.10",
+                 "DEPENDENCY_HASH":"a"*64}
+            for arch in ("x64","arm64"):
+                output.write_text("")
+                subprocess.run(["bash","-c",script],env={**env,"FAKE_ARCH":arch},check=True)
+                self.assertEqual(output.read_text(),
+                    "paths<<CACHE_PATHS\n/fixture/go/pkg/mod\n/fixture/.cache/go-build\nCACHE_PATHS\n"
+                    +f"key=setup-go-Linux-{arch}-ubuntu24-go-1.26.10-"+ "a"*64+"\n")
+            for change in ({"DEPENDENCY_HASH":""},{"GO_VERSION":"invalid"},{"FAKE_ARCH":"unsupported"},{"ImageOS":"unknown"}):
+                output.write_text("")
+                result=subprocess.run(["bash","-c",script],env={**env,"FAKE_ARCH":"x64",**change})
+                self.assertNotEqual(result.returncode,0)
+                self.assertEqual(output.read_text(),"")
+
+    def test_lightweight_rc_workflow_separates_controller_and_candidate(self):
+        root=Path(__file__).resolve().parent.parent
+        workflow=(root/".github/workflows/v1-release-orchestration.yml").read_text()
+        def job(name):
+            return re.split(r"\n  [a-z][a-z0-9-]*:\n",workflow.split("\n  "+name+":\n",1)[1],maxsplit=1)[0]
+        self.assertIn("pull-requests: read",job("capture"))
+        for name in ("candidate-build","candidate-package","candidate-recover"):
+            section=job(name)
+            self.assertIn("path: rc-source",section)
+            self.assertIn("&& github.sha || needs.prepare.outputs.source",section)
+            self.assertIn("--root",section)
+            self.assertNotIn("secrets.",section)
+            self.assertNotIn(": write",section)
+        for name in ("prepared-n2","prepared-s25"):
+            self.assertIn("needs.prepare.outputs.lightweight_rc != 'true'",job(name))
+        for name in ("publication-review","publish-prepared"):
+            section=job(name)
+            self.assertIn("needs.prepare.outputs.lightweight_rc == 'true' && needs.candidate-bind.result == 'success'",section)
+            self.assertIn("needs.prepare.outputs.lightweight_rc != 'true' && needs.prepared-crosswalk.result == 'success'",section)
+            self.assertNotIn("path: rc-source",section)
+            self.assertIn("BOXWEAVE_RELEASE_LIGHTWEIGHT_RC_AUTOMATIC",section)
+        self.assertIn("needs.publication-review.outputs.lightweight_rc != 'true'",job("closeout"))
+        self.assertIn("needs.publication-review.outputs.closeout_only == 'true' && needs.publish-prepared.result == 'skipped'",job("closeout"))
+        self.assertIn("needs.publication-review.result == 'success'",job("closeout"))
+
     def test_diagnose_retire_and_publication_routes_exclusive(self):
         root=Path(__file__).resolve().parent.parent
         workflow=(root/".github/workflows/v1-release-orchestration.yml").read_text()
@@ -119,7 +205,12 @@ class PreparationWorkflowTests(unittest.TestCase):
                  "STABLE_REVIEW_DECISION":"automatic","RC_REVIEW_DECISION":"automatic",
                  "REVIEW_RUN_ID":"","REVIEW_ATTEMPT":"1","STABLE_REVIEW_REASON":"",
                  "RC_REVIEW_REASON":"","REVIEW_CAPTURE_ONLY":"false"}
-        for values,ok in (({},True),({"RESUME_PUBLICATION":"x"},True),({"DIAGNOSE":"x"},True),
+        for values,ok in (({},True),({"CHANNEL":"rc","RC_SOURCE":"#42"},True),
+                          ({"CHANNEL":"rc","RC_SOURCE":"feat/topic"},True),
+                          ({"CHANNEL":"stable","RC_SOURCE":"#42"},False),
+                          ({"CHANNEL":"rc","RC_SOURCE":"#42","RESUME":"x"},False),
+                          ({"CHANNEL":"rc","RC_EXPECTED_SOURCE":"bad"},False),
+                          ({"RESUME_PUBLICATION":"x"},True),({"DIAGNOSE":"x"},True),
                           ({"RETIRE":"x"},True),({"RESUME":"x"},True),
                           ({"RESUME":"x","RESUME_PUBLICATION":"x"},False),
                           ({"RESUME_PUBLICATION":"x","STABLE_REVIEW_DECISION":"patch","STABLE_REVIEW_REASON":"x","REVIEW_RUN_ID":"42"},False),

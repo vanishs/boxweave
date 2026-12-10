@@ -15,16 +15,8 @@ STAGES = ("BRANCH_PENDING", "PR_PENDING", "MERGE_PENDING", "COMPLETE")
 
 
 def render(row):
+    receipt = publication.recorded_receipt(row)
     value = publication.validate_capsule(row)
-    receipt = row["publication_receipt"]
-    policy.require(row["state"] == "PUBLISHED"
-                   and receipt["publication"] == "PUBLISHED_EXACT_READBACK"
-                   and receipt["tag"] == value["tag"]
-                   and receipt["source"] == value["source"]
-                   and receipt["seal_sha256"] == value["seal_sha256"]
-                   and receipt["original_artifact_id"] == value["original_artifact_id"]
-                   and {k: {x: v[x] for x in ("size", "sha256")} for k,v in receipt["assets"].items()} == value["files"],
-                   "published receipt mismatch")
     tag = value["tag"]
     _,rc = policy.parse_tag(tag)
     policy.require(not rc, "RC cannot change stable metadata")

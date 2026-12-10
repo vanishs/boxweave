@@ -199,7 +199,18 @@ def rc_applicability(row,root):
             "limitations":["ARM64_LIFECYCLE_NOT_RUN","PUBLIC_WAN_SEPARATE_NOT_INFERRED"]}
 
 
-def publication_route(row,root):
+def publication_route(row,root,*,lightweight_auto=False):
+    from release_rc_distribution import enabled,auto_decision
+    if enabled(row):
+        if row["state"]!="SOURCE_READY":
+            proof=row["publication"]["approval"]["native_review"]
+            if proof["format"]!=4:
+                return None
+            policy.require(lightweight_auto,"original automatic lightweight RC route disabled")
+            decision=auto_decision(row)
+            policy.require(proof["rc_policy"]==decision,"original lightweight RC policy changed")
+            return decision
+        return auto_decision(row) if lightweight_auto else None
     # Do not convert an original partial manual/legacy capsule to automation.
     if row["state"]!="SOURCE_READY":
         original=row["publication"]["approval"].get("native_review",{})
@@ -303,9 +314,13 @@ def review_context(row):
             "compatibility":plan.get("compatibility")}
 
 def acceptance_identity(row,env):
+    from release_rc_distribution import enabled
     if row["state"]!="SOURCE_READY":
         approval=publication.validate_capsule(row)["approval"]
         return (approval["acceptance_run_id"],approval["acceptance_attempt"],approval["acceptance_dispatch_source"])
+    if enabled(row):
+        claim=row["candidate_build"]
+        return claim["run_id"],claim["attempt"],claim["dispatch_source"]
     if not env.get("BW_PUBLICATION_RESUME"):
         run,dispatch=invocation(env)
         return run,1,dispatch
@@ -316,6 +331,9 @@ def acceptance_identity(row,env):
     return claim["run_id"],claim["attempt"],claim["dispatch_source"]
 
 def source_context(root,row,env,reader):
+    from release_rc_distribution import enabled,controller_context
+    if enabled(row):
+        return controller_context(root,row,env,reader)
     from release_controller_recovery import delta,head,independent_advance,verify_resume_controller
     controller=head(root)
     if env.get("BW_PUBLICATION_RESUME"):
@@ -331,13 +349,15 @@ def make_packet(row,root,env,api,reader):
     policy.require(env.get("GITHUB_JOB")=="publication-review",
                    "not native read-only review job")
     run=observe_run(api,env)
-    decision=publication_route(row,root)
+    from release_rc_distribution import enabled,SCOPE as RC_SCOPE,review_report
+    lightweight=enabled(row)
+    decision=publication_route(row,root,lightweight_auto=env.get("BOXWEAVE_RELEASE_LIGHTWEIGHT_RC_AUTOMATIC")=="true")
     config=route_environment(api,decision)
     policy.require(history(api,run["id"],config)==[],"publication review already exists; use new dispatch")
     bound=identity(row)
     controller=source_context(root,row,env,reader)
     review_kind="publication"
-    public=reader.find_release(bound["tag"]) if row["state"]!="SOURCE_READY" else None
+    public=publication.original_release(reader,row,publication.validate_capsule(row)) if row["state"]!="SOURCE_READY" else None
     if public is not None and public.get("draft") is False:
         value=publication.validate_capsule(row)
         review_kind="public-reconciliation-only"
@@ -349,7 +369,9 @@ def make_packet(row,root,env,api,reader):
     else:
         policy.require(row["state"]!="PUBLISHED","recorded published release not established")
         native_run,native_attempt,native_source=acceptance_identity(row,env)
-        if env.get("BW_PUBLICATION_RESUME"):
+        if lightweight:
+            report=review_report(api,row,root,reader,env)
+        elif env.get("BW_PUBLICATION_RESUME"):
             report=original_report(api,row["candidate_build"],native_run,native_attempt,native_source,
                                    allow_reconstruction=True)
             if report is None:
@@ -364,9 +386,14 @@ def make_packet(row,root,env,api,reader):
         else:
             report=original_report(api,row["candidate_build"],native_run,native_attempt,native_source)
         publication.checked_report(row,report)
-        review=review_packet(report)
-        acceptance={k:review["approval_template"][k] for k in
-                    ("acceptance_sha256","acceptance_run_id","acceptance_attempt","acceptance_dispatch_source")}
+        if lightweight:
+            acceptance={"acceptance_sha256":policy.fingerprint(report),
+                        "acceptance_run_id":native_run,"acceptance_attempt":native_attempt,
+                        "acceptance_dispatch_source":native_source}
+        else:
+            review=review_packet(report)
+            acceptance={k:review["approval_template"][k] for k in
+                        ("acceptance_sha256","acceptance_run_id","acceptance_attempt","acceptance_dispatch_source")}
         policy.require((native_run,native_attempt,native_source)==
                        (acceptance["acceptance_run_id"],acceptance["acceptance_attempt"],acceptance["acceptance_dispatch_source"]),
                        "original acceptance invocation changed")
@@ -374,11 +401,12 @@ def make_packet(row,root,env,api,reader):
             policy.require(acceptance["acceptance_sha256"]==row["publication"]["acceptance_sha256"],
                            "original publication acceptance changed")
         coverage=report["coverage"]
-    return {"format":1,"scope":"EXACT_NATIVE_PUBLICATION_REVIEW_NOT_AUTHORIZATION",
+    return {"format":1,"scope":("EXACT_RC_DISTRIBUTION_REVIEW_NOT_AUTHORIZATION" if lightweight
+                              else "EXACT_NATIVE_PUBLICATION_REVIEW_NOT_AUTHORIZATION"),
             "kind":review_kind,"run_id":run["id"],"attempt":1,"dispatch_source":run["head_sha"],
             "repository_id":candidate.REPO_ID,"workflow_id":run["workflow_id"],
             **bound,**controller,**acceptance,"environment":config,"coverage":coverage,
-            "review_context":review_context(row),"review_required":SCOPE,
+            "review_context":review_context(row),"review_required":RC_SCOPE if lightweight else SCOPE,
             "rc_applicability":decision,"publication_authorized":False}
 
 def load_packet(api,env,*,scope=PRODUCTION_READ):
@@ -423,19 +451,21 @@ def reviewed_attestation(api,run,config,*,scope=PRODUCTION_READ):
 def verify_packet(api,row,root,env,reader):
     policy.require(env.get("GITHUB_JOB")=="publish-prepared",
                    "not native protected publication job")
+    from release_rc_distribution import enabled,SCOPE as RC_SCOPE,POLICY as LIGHTWEIGHT_POLICY
+    lightweight=enabled(row)
     packet,original,run=load_packet(api,env)
-    decision=publication_route(row,root)
+    decision=publication_route(row,root,lightweight_auto=env.get("BOXWEAVE_RELEASE_LIGHTWEIGHT_RC_AUTOMATIC")=="true")
     config=route_environment(api,decision)
     policy.require(env.get("BW_PUBLICATION_ENVIRONMENT")==config["name"],
                    "publication environment routing changed")
     policy.require(isinstance(packet,dict) and packet.get("format")==1
-                   and packet.get("scope")=="EXACT_NATIVE_PUBLICATION_REVIEW_NOT_AUTHORIZATION"
+                   and packet.get("scope")==("EXACT_RC_DISTRIBUTION_REVIEW_NOT_AUTHORIZATION" if lightweight else "EXACT_NATIVE_PUBLICATION_REVIEW_NOT_AUTHORIZATION")
                    and packet.get("publication_authorized") is False
                    and packet.get("run_id")==run["id"] and packet.get("attempt")==1
                    and packet.get("dispatch_source")==run["head_sha"]
                    and packet.get("repository_id")==candidate.REPO_ID
                    and packet.get("workflow_id")==run["workflow_id"]
-                   and packet.get("environment")==config and packet.get("review_required")==SCOPE
+                   and packet.get("environment")==config and packet.get("review_required")== (RC_SCOPE if lightweight else SCOPE)
                    and "rc_applicability" in packet and packet["rc_applicability"]==decision
                    and packet.get("review_context")==review_context(row)
                    and packet.get("kind") in ("publication","public-reconciliation-only")
@@ -451,7 +481,7 @@ def verify_packet(api,row,root,env,reader):
         observed=history(api,current["id"],config)
         if decision is not None:
             policy.require(not observed,"unexpected automatic RC approval history")
-            return {"format":3,"rc_policy":decision,"policy_sha256":policy.fingerprint(decision)}
+            return {"format":4 if lightweight else 3,"rc_policy":decision,"policy_sha256":policy.fingerprint(decision)}
         policy.require(len(observed)==1,"missing or ambiguous native publication approval")
         human=button_approval(observed[0],config,current)
         return {"format":2,"reviewer_id":human["reviewer_id"],"review_sha256":human["review_sha256"],
@@ -476,10 +506,12 @@ def verify_packet(api,row,root,env,reader):
                    and policy.DIGEST.fullmatch(packet["acceptance_sha256"]),"native acceptance packet identity changed")
     approval={k:packet[k] for k in ("intent_id","plan_sha256","acceptance_sha256","acceptance_run_id",
                                    "acceptance_attempt","acceptance_dispatch_source")}
-    approval.update(additional_gates_verified=True,
-                    approved_by=auth.get("reviewer_login",RC_POLICY),
+    approval.update(additional_gates_verified=not lightweight,
+                    approved_by=auth.get("reviewer_login",LIGHTWEIGHT_POLICY if lightweight else RC_POLICY),
                     evidence=["https://github.com/vanishs/boxweave/actions/runs/"+str(run["id"])],
                     native_review=proof)
+    if lightweight:
+        approval["distribution_only_verified"]=True
     # For partial native publication the immutable capsule remains original.
     # A new authorized packet/approval is retained as a separate journal fact.
     if row["state"]=="PUBLISHING":
@@ -488,7 +520,8 @@ def verify_packet(api,row,root,env,reader):
                        and all(stored.get(k)==approval[k] for k in ("intent_id","plan_sha256","acceptance_sha256",
                                "acceptance_run_id","acceptance_attempt","acceptance_dispatch_source")),
                        "native approval cannot replace original legacy or different capsule")
-        policy.require((stored["native_review"].get("format")==3)==(decision is not None),
+        prior_format=stored["native_review"].get("format")
+        policy.require((prior_format==(4 if lightweight else 3))==(decision is not None),
                        "original publication authorization route changed")
         return stored,proof,recheck
     return approval,proof,recheck
@@ -498,8 +531,8 @@ def validate_proof(proof):
             "revision","row_sha256","acceptance_sha256","run_id","attempt","dispatch_source",
             "controller","packet_sha256","artifact_id","archive_sha256","environment_id"}
     policy.require(isinstance(proof,dict) and type(proof.get("format")) is int
-                   and proof["format"] in (1,2,3),"invalid native approval receipt")
-    auto=proof["format"]==3
+                   and proof["format"] in (1,2,3,4),"invalid native approval receipt")
+    auto=proof["format"] in (3,4)
     extra={"rc_policy","policy_sha256"} if auto else {"reviewer_id","review_sha256","attestation"}
     policy.require(set(proof)==common|extra and type(proof["attempt"]) is int and proof["attempt"]==1
                    and all(candidate.positive(proof[k]) for k in ("run_id","artifact_id","environment_id"))
@@ -510,7 +543,18 @@ def validate_proof(proof):
                         "claim_sha256","candidate_seal_sha256","row_sha256","acceptance_sha256")),
                    "invalid native approval receipt")
     _,rc=policy.parse_tag(proof["tag"])
-    if auto:
+    if proof["format"]==4:
+        from release_rc_distribution import POLICY
+        decision=proof["rc_policy"]
+        policy.require(bool(rc) and isinstance(decision,dict)
+                       and set(decision)=={"policy","source","origin_sha256","claim_sha256","seal_sha256","limitations"}
+                       and decision["policy"]==POLICY and decision["source"]==proof["source"]
+                       and all(policy.DIGEST.fullmatch(decision[k]) for k in ("origin_sha256","claim_sha256","seal_sha256"))
+                       and decision["claim_sha256"]==proof["claim_sha256"]
+                       and decision["seal_sha256"]==proof["candidate_seal_sha256"]
+                       and proof["policy_sha256"]==policy.fingerprint(decision),
+                       "invalid lightweight RC authorization receipt")
+    elif auto:
         decision=proof["rc_policy"]
         policy.require(bool(rc) and isinstance(decision,dict)
                        and set(decision)=={"policy","source","baseline_source","catalog_sha256","delta_sha256",
@@ -543,12 +587,40 @@ def validate_bound_proof(row,proof,value):
                    "native approval receipt does not bind original transaction")
     policy.require(proof["candidate_seal_sha256"]==value["seal_sha256"],
                    "native approval receipt seal changed")
+    from release_rc_distribution import enabled,auto_decision
+    if enabled(row):
+        policy.require(proof["format"] in (2,4),"legacy native approval cannot authorize lightweight RC")
+        if proof["format"]==4:
+            policy.require(proof["rc_policy"]==auto_decision(row),"lightweight RC approval does not bind plan")
+    else:
+        policy.require(proof["format"]!=4,"lightweight RC approval cannot qualify Stable")
     if proof["format"]==3:
         plan=row["plan"];decision=proof["rc_policy"]
         policy.require(decision["baseline_source"]==plan["stable_baseline"]["source"]
                        and decision["catalog_sha256"]==plan.get("baseline_fingerprint")
                        and decision["catalog_sha256"]==plan.get("candidate_fingerprint")
                        and plan.get("contract_changes")==[],"automatic RC policy does not bind plan")
+
+def recorded_resume(row,root,env,api,reader):
+    """A fresh protected resume of an already PUBLISHED receipt needs only
+    the existing metadata closeout environment, not publication approval.
+    No SOURCE_READY/PUBLISHING record is eligible for this read-only route.
+    """
+    if not env.get("BW_PUBLICATION_RESUME") or row["state"]!="PUBLISHED":
+        return None
+    policy.require(env["BW_PUBLICATION_RESUME"]==row["intent_id"]
+                   and env.get("GITHUB_JOB")=="publication-review"
+                   and env.get("BW_CHANNEL",row["plan"]["channel"])==row["plan"]["channel"],
+                   "recorded resume identity differs")
+    observe_run(api,env)
+    from release_controller_recovery import verify_resume_controller
+    verify_resume_controller(root,reader,env)
+    receipt=publication.verify_recorded_publication(reader,row)
+    from release_closeout import pending
+    return {"scope":"RECORDED_PUBLICATION_NO_NEW_AUTHORIZATION","receipt":receipt,
+            "intent_id":row["intent_id"],"revision":row["revision"],"closeout_only":pending(row),
+            "publication_authorized":False}
+
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -558,13 +630,34 @@ def main():
     token=env["ACTIONS_READ_TOKEN"]
     row=RemoteStore(Transport(token)).get(key_for(env))
     policy.require(row is not None,"original publication intent not found")
+    policy.require(env.get("BW_CHANNEL",row["plan"]["channel"])==row["plan"]["channel"],
+                   "publication channel differs from original intent")
     from release_publication_http import HTTP,Publisher
     reader=Publisher(HTTP(token),None,None)
-    result=make_packet(row,Path.cwd(),env,fetch.Actions(token),reader)
+    actions=fetch.Actions(token)
+    recorded=recorded_resume(row,Path.cwd(),env,actions,reader)
+    if recorded is not None:
+        with args.output.open("xb") as out:
+            out.write(policy.json_bytes(recorded))
+        if env.get("GITHUB_OUTPUT"):
+            with Path(env["GITHUB_OUTPUT"]).open("a",encoding="utf-8") as out:
+                out.write("publication_environment=\n")
+                out.write("closeout_only="+str(recorded["closeout_only"]).lower()+"\n")
+                out.write("lightweight_rc="+str(row["plan"].get("version_mode")=="rc-tag-only-v1").lower()+"\n")
+        from release_status import write_summary
+        write_summary({"status":"PUBLISHED_METADATA_PENDING" if recorded["closeout_only"] else "PUBLISHED_METADATA_COMPLETE",
+                       "reason":"Original public proof recorded; current authenticated identity verified.",
+                       "intent_id":row["intent_id"],"tag":recorded["receipt"]["tag"],
+                       "next_action":"Metadata-only protected closeout; no publication effects." if recorded["closeout_only"] else "No further publication action."})
+        print("RECORDED_PUBLICATION_RESUME closeout_only="+str(recorded["closeout_only"]).lower(),flush=True)
+        return
+    result=make_packet(row,Path.cwd(),env,actions,reader)
     with args.output.open("xb") as out:out.write(policy.json_bytes(result))
     if env.get("GITHUB_OUTPUT"):
         with Path(env["GITHUB_OUTPUT"]).open("a",encoding="utf-8") as out:
+            out.write("closeout_only=false\n")
             out.write("publication_environment="+result["environment"]["name"]+"\n")
+            out.write("lightweight_rc="+("true" if result["scope"]=="EXACT_RC_DISTRIBUTION_REVIEW_NOT_AUTHORIZATION" else "false")+"\n")
     summary=env.get("GITHUB_STEP_SUMMARY")
     if summary:
         with Path(summary).open("a",encoding="utf-8") as out:
@@ -580,7 +673,11 @@ def main():
             baseline=context.get("stable_baseline")
             if baseline:
                 out.write("Exact product delta: https://github.com/vanishs/boxweave/compare/"+baseline["source"]+"..."+result["source"]+"\n\n")
-            if result["rc_applicability"] is not None:
+            if result["scope"]=="EXACT_RC_DISTRIBUTION_REVIEW_NOT_AUTHORIZATION":
+                out.write("Lightweight RC: distribution proof only; Native lifecycle, full regression and additional product gates were NOT_RUN. ")
+                out.write("Explicit protected automatic RC policy selected.\n" if result["rc_applicability"] else
+                          "Approve the exact experimental prerelease through the existing publication Environment.\n")
+            elif result["rc_applicability"] is not None:
                 out.write("Automatic RC: exact reviewed delta does not change additional product gate inputs. "
                           "Core acceptance is mandatory; unrun arm64 lifecycle and separate public WAN are not PASS. "
                           "The publisher independently recomputes applicability before any effects.\n")
