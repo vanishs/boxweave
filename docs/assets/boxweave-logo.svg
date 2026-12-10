@@ -1,39 +1,43 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 156" role="img" aria-labelledby="title">
-  <title id="title">BoxWeave</title>
-  <!-- Open host box, three contained Boxes, and an interwoven lifting strap. -->
-  <g stroke="#263d88" stroke-width="4.5" stroke-linejoin="round">
-    <path d="M20 99 64 75 108 99 64 124Z" fill="#dceaff"/>
-    <path d="M20 99 64 124 64 146 20 121Z" fill="#edf3ff"/>
-    <path d="M64 124 108 99 108 121 64 146Z" fill="#c4d9ff"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-14 -16 655 655" role="img" aria-labelledby="logo-title">
+  <title id="logo-title">BoxWeave — suspended container with three Boxes</title>
+  <defs>
+    <linearGradient id="ribbon" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#2577e8"/><stop offset="1" stop-color="#195dce"/>
+    </linearGradient>
+    <linearGradient id="stem" x2="0" y2="1">
+      <stop stop-color="#2164d3"/><stop offset="1" stop-color="#174da9"/>
+    </linearGradient>
+    <clipPath id="opening">
+      <path d="M183 402 314 316 444 402 314 470Z"/>
+    </clipPath>
+  </defs>
+  <!-- Rear suspension and the rear rim of the host Box. -->
+  <path d="M299 262 314 248 329 262V305H299Z" fill="#1c54b9"/>
+  <path d="M156 373 298 298Q314 289 330 298L470 373 459 390 324 317Q314 311 304 317L168 390Z" fill="#263979"/>
+  <!-- Three independent Boxes, with a consistent isometric projection. -->
+  <g clip-path="url(#opening)">
+    <path d="M314 329 358 352 314 374 270 352Z" fill="#70a8ed"/>
+    <path d="M263 356 311 380V450L305 447V411L263 388Z" fill="#386dca"/>
+    <path d="M317 380 365 356V388L323 411V447L317 450Z" fill="#3264bd"/>
+    <path d="M251 387 297 412 251 437 207 412Z" fill="#89b7f3"/>
+    <path d="M205 417 248 442V490L205 465Z" fill="#689ee9"/>
+    <path d="M254 442 300 417V465L254 490Z" fill="#72a6ec"/>
+    <path d="M376 387 421 412 376 437 331 412Z" fill="#89b7f3"/>
+    <path d="M328 417 373 442V490L328 465Z" fill="#689ee9"/>
+    <path d="M379 442 424 417V465L379 490Z" fill="#72a6ec"/>
   </g>
-  <g stroke="#f0f6ff" stroke-width="1.25" stroke-linejoin="round">
-    <g transform="translate(64 78)">
-      <path d="M0 0 13 7.5 0 15 -13 7.5Z" fill="#92bcfa"/>
-      <path d="M-13 7.5 0 15 0 30 -13 22.5Z" fill="#427bd8"/>
-      <path d="M0 15 13 7.5 13 22.5 0 30Z" fill="#2862bf"/>
-    </g>
-    <g transform="translate(46 91)">
-      <path d="M0 0 13 7.5 0 15 -13 7.5Z" fill="#92bcfa"/>
-      <path d="M-13 7.5 0 15 0 30 -13 22.5Z" fill="#427bd8"/>
-      <path d="M0 15 13 7.5 13 22.5 0 30Z" fill="#2862bf"/>
-    </g>
-    <g transform="translate(82 91)">
-      <path d="M0 0 13 7.5 0 15 -13 7.5Z" fill="#92bcfa"/>
-      <path d="M-13 7.5 0 15 0 30 -13 22.5Z" fill="#427bd8"/>
-      <path d="M0 15 13 7.5 13 22.5 0 30Z" fill="#2862bf"/>
-    </g>
-  </g>
-  <!-- Front rim conceals the lower parts of the contained Boxes. -->
-  <g stroke="#263d88" stroke-width="4.5" stroke-linejoin="round">
-    <path d="M20 99 64 124 64 146 20 121Z" fill="#edf3ff"/>
-    <path d="M64 124 108 99 108 121 64 146Z" fill="#c4d9ff"/>
-  </g>
-  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M64 6V30" stroke="#2159bd" stroke-width="9"/>
-    <path d="M64 30C45 36 48 44 64 55L103 95Q108 101 108 110V119Q108 126 101 130L64 149 27 130Q20 126 20 119V110Q20 101 25 95L64 55C80 44 83 36 64 30" stroke="#2268d8" stroke-width="9"/>
-    <path d="M55 42 73 56" stroke="#dceaff" stroke-width="12"/>
-    <path d="M55 42 73 56" stroke="#2868d4" stroke-width="9"/>
-    <path d="M72 40 56 54" stroke="#dceaff" stroke-width="12"/>
-    <path d="M72 40 56 54" stroke="#438cf0" stroke-width="9"/>
-  </g>
+  <!-- Open outer container: a continuous rounded structural frame. -->
+  <path d="M151 393Q151 375 170 365L187 355V402L314 470 441 402V355L458 365Q477 375 477 393V508Q477 530 457 541L331 611Q314 621 297 611L171 541Q151 530 151 508Z" fill="#263979"/>
+  <path d="M186 433 300 493V585L186 521Z" fill="#f7faff"/>
+  <path d="M328 493 442 433V521L328 585Z" fill="#e8effc"/>
+  <!-- Interlaced knot: separate ribbon faces create true transparent crossings. -->
+  <path d="M298 3H330V126Q330 136 314 148 298 136 298 126Z" fill="url(#stem)"/>
+  <path d="M292 116C275 122 264 134 270 151Q275 163 290 175L310 154Q292 140 292 129Z" fill="url(#ribbon)"/>
+  <path d="M336 116C353 122 364 134 358 151Q355 159 345 168L314 197 294 179 325 149Q336 139 336 129Z" fill="url(#ribbon)"/>
+  <path d="M282 180 307 203 285 225Q267 213 266 203 264 192 282 180Z" fill="url(#ribbon)"/>
+  <path d="M346 177Q363 190 361 204 359 215 348 225L343 211Q340 205 329 197Z" fill="url(#ribbon)"/>
+  <!-- Right sling, visually behind the left sling at the crossing. -->
+  <path d="M331 230 351 248Q406 311 450 375 463 391 463 408V519Q463 538 440 550L429 556Q441 539 441 521V411Q441 399 433 387 389 319 318 244Z" fill="url(#ribbon)"/>
+  <!-- Left sling wraps the host Box, with one unbroken load path. -->
+  <path d="M325 201 338 214Q343 219 337 225L287 270Q229 332 193 384 186 397 186 414V522Q186 539 198 551L173 539Q163 532 163 515V402Q163 387 171 376 227 284 325 201Z" fill="url(#ribbon)"/>
 </svg>
