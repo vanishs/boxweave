@@ -56,7 +56,7 @@ class DiscoveryTests(unittest.TestCase):
         self.assertIn("tool.native-transfer", [a["id"] for a in query("源码传输")[0]["assets"]])
 
     def test_native_preflight_navigation(self):
-        for text in ("CI native preflight", "CI 原生预检", "原生离线预检"):
+        for text in ("CI native preflight", "CI 原生预检", "CI原生预检", "原生离线预检"):
             with self.subTest(query=text):
                 result, code = query(text, compact=True)
                 self.assertEqual(code, 0)
