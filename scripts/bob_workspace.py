@@ -49,6 +49,60 @@ def file_record(path, limit=MAX_FILE):
     return {"path": str(path), "size": count, "sha256": whole.hexdigest()}
 
 
+MAX_WRAPPER = 1024 * 1024
+
+
+def wrapper_record(root, name="install.sh"):
+    """Bind the checkout entrypoint and the implementation it uses.
+
+    The old inline installer has no separate core; new generated sources
+    must be exact renderings. This is source evidence, not approval.
+    """
+    root = absolute(root)
+    if name not in ("install.sh", "uninstall.sh"):
+        raise ValueError("unsupported maintenance wrapper")
+    record = file_record(root / name, MAX_WRAPPER)
+    if name == "install.sh":
+        from generate_install_wrapper import render
+        core_path = root / "scripts/install_core.py"
+        raw = (root / name).read_bytes()
+        if hashlib.sha256(raw).hexdigest() != record["sha256"]:
+            raise ValueError("installer wrapper changed during observation")
+        generated = b"# Generated from scripts/install_core.py; do not edit directly." in raw.splitlines()
+        if not generated and not os.path.lexists(core_path):
+            return record
+        core = file_record(core_path, MAX_WRAPPER)
+        data = core_path.read_bytes()
+        if hashlib.sha256(data).hexdigest() != core["sha256"]:
+            raise ValueError("installer core changed during observation")
+        try:
+            expected = render(data)
+        except SyntaxError as exc:
+            raise ValueError("invalid installer core") from exc
+        if raw != expected:
+            raise ValueError("installer wrapper differs from its core; regenerate")
+    else:
+        core = file_record(root / "scripts/uninstall_core.py", MAX_WRAPPER)
+    return {**record, "core": core}
+
+
+def portable_wrapper(record):
+    """Keep byte identity, not sender-local paths, in portable receipts."""
+    result = {k: record[k] for k in ("size", "sha256")}
+    if "core" in record:
+        result["core"] = {k: record["core"][k] for k in ("size", "sha256")}
+    return result
+
+
+def wrapper_matches(actual, expected):
+    if not isinstance(expected, dict):
+        return False
+    try:
+        return portable_wrapper(actual) == portable_wrapper(expected)
+    except (TypeError, KeyError):
+        return False
+
+
 def read_reviewed_object(path, expected, *, limit=65536):
     """Parse only the exact bounded regular-file bytes reviewed by the caller."""
     if not isinstance(expected,str) or not DIGEST.fullmatch(expected):
@@ -210,6 +264,7 @@ def workspace(root, commit, directory, *, checks=(), build=False):
             break
         source_identity(root, commit)
     if build and report["verdict"] == "PASS":
+        wrapper = wrapper_record(root)
         # Reuse the actual source build recipe, with local temporary storage.
         version = (root/"VERSION").read_text().strip()
         if not re.fullmatch(r"1\.[0-9]+\.[0-9]+", version):
@@ -232,7 +287,9 @@ def workspace(root, commit, directory, *, checks=(), build=False):
             info = json.loads(subprocess.check_output([str(binary),"build-info"], timeout=30))
             if info.get("commit") != commit or info.get("version") != version:
                 raise ValueError("candidate build identity mismatch")
+            if wrapper_record(root) != wrapper:
+                raise ValueError("installer wrapper or core changed during build")
             report["candidate"] = {**file_record(binary), "version":version, "commit":commit,
-                                   "architecture":probe[2], "wrapper":file_record(root/"install.sh")}
+                                   "architecture":probe[2], "wrapper":wrapper}
     write_json(directory/"index.json", report)
     return report

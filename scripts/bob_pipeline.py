@@ -352,11 +352,14 @@ def _execute_suffix(manifest,plan,prepared,directory,fd,rows,outcomes,*,client,s
                     build_stage=next(s for s in manifest["stages"] if s["id"]==ref)
                     if build_stage["kind"]=="workspace-from-source":
                         build_root=str(directory/build_stage["source_from"]/"checkout")
+                    if source_identity(build_root,commit)["tree"]!=plan["source"]["tree"]:
+                        raise ValueError("build source tree mismatch")
                     record=next(r for r in result["stages"] if r["id"]==ref)
-                    if file_record(directory/ref/"index.json")!=record["receipt"]:
+                    if file_record(directory/ref/"index.json",limit=8*1024*1024)!=record["receipt"]:
                         raise ValueError("candidate stage receipt changed")
                     candidate=reviewed_candidate(directory/ref/"index.json",build_root,commit,
-                                                  received=build_stage["kind"]=="candidate-import")
+                                                  received=build_stage["kind"]=="candidate-import",
+                                                  receipt_sha=record["receipt"]["sha256"])
                     options.update(candidate=candidate["path"],candidate_sha=candidate["sha256"])
                 value=lifecycle_review(build_root,commit,stage_dir,project=stage["project"],
                                        action=stage["action"],installed_commit=stage["installed_commit"],
@@ -373,8 +376,13 @@ def _execute_suffix(manifest,plan,prepared,directory,fd,rows,outcomes,*,client,s
                             if build_stage["kind"]=="workspace-from-source" else root)
                 if source_identity(build_root,commit)["tree"]!=plan["source"]["tree"]:
                     raise ValueError("build source tree mismatch")
+                ref=stage["build_from"]
+                record=next(r for r in result["stages"] if r["id"]==ref)
+                if file_record(directory/ref/"index.json",limit=8*1024*1024)!=record["receipt"]:
+                    raise ValueError("candidate stage receipt changed")
                 value=preflight(build_root,commit,stage_dir,project=stage["project"],
-                                build_receipt=directory/stage["build_from"]/"index.json",
+                                build_receipt=directory/ref/"index.json",
+                                build_receipt_sha=record["receipt"]["sha256"],
                                 action=stage["action"],installed_root=installed.get("root"),
                                 installed_commit=installed.get("commit"),
                                 received=build_stage["kind"]=="candidate-import")

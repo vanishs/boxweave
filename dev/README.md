@@ -165,7 +165,11 @@ source wrapper. Transfer the binary and receipt through the existing
 authorized file transport. `candidate-import` takes the reviewed receipt
 digest, explicit received binary path and matching local source. It
 verifies bytes, commit/tree, version, architecture and wrapper digest,
-then makes an exclusive private copy without executing it.
+including the generated installer's authoritative core and exact render parity
+when present, then makes an exclusive private copy without executing it.
+Historical inline-installer receipts remain valid for their exact historical
+source; a receipt missing the new core identity is not valid for generated
+source. Reissue evidence from the exact build instead of editing receipts.
 
 The typed `candidate-export` stage references an earlier successful
 workspace build with `build_from`; `candidate-import` accepts the reviewed
@@ -185,7 +189,11 @@ fresh install and upgrade require the verified candidate binary and SHA-256;
 upgrade also binds the exact predecessor with --installed-commit.
 The plan runs the existing read-only native wrapper, stores its private log
 and binds the exact source, wrapper, binary, Project and native plan bytes
-in `review.json`. Review the original native plan and its effects. The
+in `review.json`. The retirement binding also records the checkout
+uninstaller core. Previously recorded reviews lacking the required core
+identity remain historical evidence; obtain a fresh review before any new
+execution, never rewrite or replay an original. Review the original native
+plan and its effects. The
 receipt SHA-256 identifies the review; it is not approval.
 
 An authorized local caller can explicitly select `lifecycle-apply --kind

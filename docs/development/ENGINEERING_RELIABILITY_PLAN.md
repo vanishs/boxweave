@@ -589,3 +589,29 @@ protected materialization list. No release workflow, asset format,
 authorization or historical artifact changes. Exact-head regression
 results for this follow-up will be recorded separately. S2.5 BOB receipt
 review and S2.6 installed lifecycle remain separate.
+
+### S2.5 — BOB receipt continuity and S1 follow-up
+
+Source investigation at `35e2589f763ea4e55e08972c940f682ff2210fe1` identified a
+new-layout verification gap: the existing exact-clean-tree check binds the
+tracked implementation, but the separately portable wrapper record lacked
+explicit generated-core identity and no render check was performed by BOB.
+The existing retirement wrapper record also identified only the launcher.
+In addition, a pipeline maintenance preflight did not bind its earlier
+stage receipt digest on consumption as the lifecycle path attempted to do.
+
+Use the existing receipt model: include the core byte identity with the
+wrapper, verify the installer render without executing the core, preserve
+historical inline-installer receipts for their exact source, and reject
+generated-layout receipts missing a core. Record retirement core identity
+in the local review and rebind before execution; historical reviews remain
+historical, not newly executable. Bind both pipeline consumers to the
+recorded stage receipt digest during parsing. No new approval, credentials,
+effect path, recovery capability or Go/runtime contract is introduced.
+
+Add focused regression for clean committed wrapper/core drift, historical
+receipt compatibility and fresh/upgrade candidate-import-to-lifecycle review.
+Distinguish harmless synthetic subprocess and review evidence from installed
+native execution. Nonempty retirement, native Resume and real first UNKNOWN
+Apply remain S1 coverage limits; no new native effect is required to test
+source identity. S2.6 remains the installed lifecycle acceptance phase.

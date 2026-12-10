@@ -14,7 +14,7 @@ import time
 
 from bob_maintenance import INSTALLED, PROJECT, plan, observed_json
 from bob_workspace import (DIGEST, absolute, file_record, invoke, new_directory,
-                           read_reviewed_object, source_identity, write_json)
+                           read_reviewed_object, source_identity, write_json, wrapper_record)
 
 ACTIONS = ("install", "retirement", "upgrade", "project-repair", "recover-issue")
 MAX_PLAN = 8 * 1024 * 1024
@@ -199,7 +199,7 @@ def binding(root, commit, action, project, candidate=None, candidate_sha=None, i
     if info.get("commit") != commit:
         raise ValueError("binary source differs")
     wrapper = (binary if action in ("project-repair", "recover-issue") else
-               file_record(absolute(root) / ("uninstall.sh" if action == "retirement" else "install.sh")))
+               wrapper_record(root, "uninstall.sh" if action == "retirement" else "install.sh"))
     result = {"source": source, "action": action, "project": project,
               "binary": binary, "wrapper": wrapper}
     if action == "upgrade":

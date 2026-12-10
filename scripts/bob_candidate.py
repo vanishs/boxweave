@@ -6,7 +6,8 @@ import platform
 import re
 import stat
 
-from bob_workspace import absolute, file_record, source_identity, new_directory, write_json, DIGEST, read_reviewed_object
+from bob_workspace import (absolute, file_record, source_identity, new_directory, write_json, DIGEST,
+                           read_reviewed_object, wrapper_record, portable_wrapper, wrapper_matches)
 
 
 def bytes_match(actual, expected):
@@ -18,7 +19,7 @@ def export_candidate(root,commit,receipt_path,receipt_sha256,directory):
     original=read_reviewed_object(receipt_path,receipt_sha256)
     if original.get("scope")!="LOCAL_SOURCE_DEVELOPMENT_ONLY":
         raise ValueError("original local build receipt required")
-    actual=reviewed_candidate(receipt_path,root,commit)
+    actual=reviewed_candidate(receipt_path,root,commit,receipt_sha=receipt_sha256)
     if read_reviewed_object(receipt_path,receipt_sha256)!=original:
         raise ValueError("original receipt changed")
     candidate=original["candidate"]
@@ -29,12 +30,12 @@ def export_candidate(root,commit,receipt_path,receipt_sha256,directory):
     arch=candidate.get("architecture")
     if not isinstance(version,str) or not re.fullmatch(r"1\.[0-9]+\.[0-9]+",version) or arch not in ("amd64","arm64"):
         raise ValueError("unsupported build metadata")
-    wrapper=file_record(absolute(root)/"install.sh")
+    wrapper=wrapper_record(root)
     result={"scope":"PORTABLE_CANDIDATE_RECEIPT","verdict":"PASS",
             "source":{"commit":commit,"tree":identity["tree"]},
             "original_build_receipt_sha256":receipt_sha256,
             "candidate":{**actual,"commit":commit,"version":version,"architecture":arch,
-                         "wrapper":{"size":wrapper["size"],"sha256":wrapper["sha256"]}}}
+                         "wrapper":portable_wrapper(wrapper)}}
     directory=new_directory(directory,outside=root)
     write_json(directory/"index.json",result)
     return result
@@ -55,8 +56,8 @@ def validate_import(root,commit,receipt_path,receipt_sha256,binary):
             or record.get("version")!=(absolute(root)/"VERSION").read_text().strip()):
         raise ValueError("candidate target identity mismatch")
     actual=file_record(binary)
-    wrapper=file_record(absolute(root)/"install.sh")
-    if not bytes_match(actual,record) or not bytes_match(wrapper,record.get("wrapper")):
+    wrapper=wrapper_record(root)
+    if not bytes_match(actual,record) or not wrapper_matches(wrapper,record.get("wrapper")):
         raise ValueError("received candidate or wrapper bytes differ")
     return identity,receipt,actual,wrapper
 
@@ -83,7 +84,8 @@ def import_candidate(root,commit,receipt_path,receipt_sha256,binary,directory):
             dest.flush()
             os.fsync(dest.fileno())
     local=file_record(target)
-    if not bytes_match(local,actual) or source_identity(root,commit)!=identity:
+    if (not bytes_match(local,actual) or source_identity(root,commit)!=identity
+            or wrapper_record(root)!=wrapper):
         raise ValueError("copied candidate or source changed")
     result={"scope":"RECEIVED_CANDIDATE_VERIFIED_BYTES","verdict":"PASS",
             "source":identity,"portable_receipt_sha256":receipt_sha256,

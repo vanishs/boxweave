@@ -1,14 +1,16 @@
 """Compose existing workspace receipts and native read-only lifecycle plans."""
 from __future__ import annotations
 
-from bob_workspace import source_identity, file_record, new_directory, write_json, absolute
+from bob_workspace import (source_identity, file_record, new_directory, write_json,
+                           read_reviewed_object, wrapper_record, wrapper_matches)
 from bob_triage import read_object, triage
 from bob_maintenance import PROJECT, observe, plan
 
 
-def reviewed_candidate(receipt_path, root, commit, *, received=False):
+def reviewed_candidate(receipt_path, root, commit, *, received=False, receipt_sha=None):
     identity = source_identity(root, commit)
-    receipt = read_object(receipt_path)
+    receipt = (read_object(receipt_path) if receipt_sha is None else
+               read_reviewed_object(receipt_path, receipt_sha, limit=8 * 1024 * 1024))
     expected_scope="RECEIVED_CANDIDATE_VERIFIED_BYTES" if received else "LOCAL_SOURCE_DEVELOPMENT_ONLY"
     if (receipt.get("scope") != expected_scope
             or receipt.get("verdict") != "PASS"
@@ -26,14 +28,14 @@ def reviewed_candidate(receipt_path, root, commit, *, received=False):
     actual = file_record(record["path"])
     if any(actual[k] != record.get(k) for k in ("size","sha256")):
         raise ValueError("candidate bytes differ from build receipt")
-    wrapper = file_record(absolute(root)/"install.sh")
-    if any(wrapper[k] != record.get("wrapper",{}).get(k) for k in ("size","sha256")):
+    wrapper = wrapper_record(root)
+    if not wrapper_matches(wrapper, record.get("wrapper")):
         raise ValueError("matching source wrapper bytes differ")
     return actual
 
 
 def preflight(root, commit, directory, *, project, build_receipt, action,
-              installed_root=None, installed_commit=None, received=False):
+              installed_root=None, installed_commit=None, received=False, build_receipt_sha=None):
     """Run exact-source preflight, then existing native plan, then bounded diagnosis."""
     if not isinstance(project,str) or not PROJECT.fullmatch(project):
         raise ValueError("exact project required")
@@ -47,7 +49,8 @@ def preflight(root, commit, directory, *, project, build_receipt, action,
             raise ValueError("distinct historical installed source required")
     elif installed_root is not None or installed_commit is not None:
         raise ValueError("fresh preflight does not accept installed context")
-    candidate = reviewed_candidate(build_receipt,root,commit,received=received)
+    candidate = reviewed_candidate(build_receipt,root,commit,received=received,
+                                   receipt_sha=build_receipt_sha)
     directory = new_directory(directory,outside=root)
     report={"scope":"LOCAL_READ_ONLY_PREFLIGHT_NOT_APPROVAL","project":project,
             "action":action,"source_commit":commit,"candidate":candidate,

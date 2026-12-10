@@ -6,7 +6,8 @@ from pathlib import Path
 import re
 import subprocess
 
-from bob_workspace import absolute, file_record, source_identity, new_directory, write_json, invoke, DIGEST, SHA
+from bob_workspace import (absolute, file_record, source_identity, new_directory, write_json,
+                           invoke, DIGEST, SHA, wrapper_record)
 
 INSTALLED = Path("/usr/local/bin/boxweave")
 PROJECT = re.compile(r"user-[0-9]+")
@@ -217,6 +218,7 @@ def plan(root, commit, directory, *, project, action, candidate=None, digest=Non
             argv=[record["path"],"recover","--project-repair","--prepare-upgrade","--plan",
                   "-project",project,"-source-binary",record["path"],"-expect-sha256",digest]
         else:
+            wrapper_record(root)
             argv=["sh","install.sh"]
             if action=="upgrade":
                 argv.append("--upgrade")
@@ -230,6 +232,7 @@ def plan(root, commit, directory, *, project, action, candidate=None, digest=Non
         if action=="project-repair":
             argv=[str(INSTALLED),"recover","--project-repair","--plan","--project",project]
         else:
+            wrapper_record(root, "uninstall.sh")
             argv=["sh","uninstall.sh","--scoped","--plan" if action=="retirement" else "--resume-plan","--project",project]
     directory=new_directory(directory,outside=root)
     row=invoke(root,argv,directory/"plan.log",timeout=120)
