@@ -1,5 +1,5 @@
 import copy
-from contextlib import redirect_stdout
+from contextlib import chdir, redirect_stdout
 import io
 import hashlib
 import json
@@ -299,6 +299,11 @@ def success_step(name):
 
 
 class ReleaseCIGateTests(unittest.TestCase):
+    def setUp(self):
+        # Legacy release entrypoints deliberately expect the candidate cwd.
+        # Scope that contract to the test and restore the caller afterwards.
+        self.enterContext(chdir(ROOT))
+
     def test_release_context_no_pr_dispatch_or_other_branch(self):
         for workflow in (g.N2, g.RELEASE):
             env = release_env(workflow)
