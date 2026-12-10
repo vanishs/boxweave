@@ -38,7 +38,8 @@ class BobTests(unittest.TestCase):
         self.assertEqual(code, 0)
         routes = {row["id"]: row for row in data["routes"]}
         for name, entry in (("local-composition", "scripts/bob_local.py"),
-                            ("mcp-workflow", "scripts/mcp_workflow.py")):
+                            ("mcp-workflow", "scripts/mcp_workflow.py"),
+                            ("native-preflight", "scripts/ci_native_preflight.py")):
             self.assertEqual(routes[name]["entry"], entry)
             self.assertTrue(routes[name]["present"])
         self.assertFalse(data["installed_acceptance"])

@@ -16,6 +16,13 @@ from .records import latest, publish
 CHECKS = {
     "bwdev": ("python", "dev/harness/check_runner.py", "test_bwdev*.py"),
     "scope": ("python", "dev/harness/check_runner.py", "test_ci_change_scope.py"),
+    "bob-fixtures": ("python", "dev/harness/check_runner.py", "test_bob_*.py"),
+    "installer-wrapper-fixture": ("python", "dev/harness/check_runner.py", "test_install_wrapper_generation.py"),
+    "uninstaller-fixture": ("python", "dev/harness/check_runner.py", "test_uninstall_core.py"),
+    "release-manifest-fixture": ("python", "dev/harness/check_runner.py", "test_v1_release_manifest.py"),
+    "stable-gate-fixture": ("python", "dev/harness/check_runner.py", "test_v1_stable_gate.py"),
+    "release-fixtures": ("python", "dev/harness/check_runner.py", "test_release_*.py"),
+    "ci-native-preflight-fixture": ("python", "dev/harness/check_runner.py", "test_ci_native_preflight.py"),
     "recovery-fixture": ("python", "dev/harness/check_runner.py", "test_pr177_installed_recovery.py"),
     "format": ("python", "scripts/check_format.py"),
     "doc-audit-fixture": ("python", "dev/harness/check_runner.py", "test_doc_audit.py"),
@@ -35,14 +42,27 @@ CHECKS = {
 # Match actual source/test inputs, not generic words in document names.
 # These are optional local navigation hints, not hosted impact classification.
 CI_FIXTURE_INPUTS = {
+    "installer-wrapper-fixture": {"install.sh", "scripts/install_core.py",
+                                  "scripts/generate_install_wrapper.py", "scripts/test_install_wrapper_generation.py"},
+    "uninstaller-fixture": {"uninstall.sh", "scripts/uninstall_core.py", "scripts/test_uninstall_core.py"},
+    "release-manifest-fixture": {"install.sh", "uninstall.sh", "scripts/install_core.py",
+                                 "scripts/generate_install_wrapper.py", "scripts/uninstall_core.py",
+                                 "scripts/v1_release_manifest.py", "scripts/test_v1_release_manifest.py"},
+    "stable-gate-fixture": {"scripts/v1_stable_gate.py", "scripts/test_v1_stable_gate.py",
+                            "scripts/v1_release_manifest.py", "install.sh", "uninstall.sh",
+                            "scripts/uninstall_core.py"},
+    "ci-native-preflight-fixture": {"scripts/ci_native_preflight.py", "scripts/test_ci_native_preflight.py",
+                                    ".github/workflows/v1-n2-installed-lifecycle.yml",
+                                    ".github/workflows/v1-pr191-s25-scoped.yml",
+                                    ".github/workflows/v1-s2-native.yml"},
     "ci-report-fixture": {"scripts/ci_run_report.py", "scripts/ci_job_history.py",
                           "scripts/ci_read_metrics.py", "scripts/ci_native_perf.py",
                           "scripts/test_ci_run_report.py"},
     "ci-metrics-fixture": {"scripts/ci_read_metrics.py", "scripts/test_ci_read_metrics.py"},
-    "ci-source-fixture": {"scripts/ci_source_evidence.py", "scripts/ci_source_checks.py",
+    "ci-source-fixture": {"scripts/ci_source_evidence.py", "scripts/ci_source_checks.py", "scripts/ci_test_git.py",
                           "scripts/test_ci_source_evidence.py", "Makefile",
                           ".github/workflows/quality-gate.yml"},
-    "ci-source-checks-fixture": {"scripts/ci_source_checks.py", "scripts/test_ci_source_checks.py",
+    "ci-source-checks-fixture": {"scripts/ci_source_checks.py", "scripts/test_ci_source_checks.py", "scripts/ci_test_git.py",
                                  "Makefile"},
     "ci-candidate-build-fixture": {"scripts/ci_candidate_build.py", "scripts/test_ci_candidate_build.py"},
     "ci-native-build-fixture": {"scripts/ci_native_build.py", "scripts/test_ci_native_build.py",
@@ -112,6 +132,18 @@ def recommended_checks(paths):
         recommendations.append("recovery-fixture")
     if paths is not None:
         changed = set(paths)
+        # Restrict family matches to top-level Python source/test modules.
+        # A document or historical path with the same name is not an input.
+        modules = {p for p in changed if p.count("/") == 1 and p.endswith(".py")
+                   and p.startswith("scripts/")}
+        if (any(p.startswith(("scripts/bob_", "scripts/test_bob_")) for p in modules)
+                or changed.intersection(CI_FIXTURE_INPUTS["installer-wrapper-fixture"] |
+                                        CI_FIXTURE_INPUTS["uninstaller-fixture"])):
+            recommendations.append("bob-fixtures")
+        if (any(p.startswith(("scripts/release_", "scripts/test_release_")) for p in modules)
+                or changed.intersection({"scripts/v1_stable_gate.py", "scripts/v1_release_manifest.py",
+                                         "scripts/ci_read_metrics.py"})):
+            recommendations.append("release-fixtures")
         if changed.intersection({"dev/doc_audit.py", "scripts/test_doc_audit.py"}):
             recommendations.append("doc-audit-fixture")
         recommendations.extend(name for name, inputs in CI_FIXTURE_INPUTS.items()

@@ -55,6 +55,16 @@ class DiscoveryTests(unittest.TestCase):
                          ["skill.verification", "tool.ci-run-report", "tool.ci-native-inputs"])
         self.assertIn("tool.native-transfer", [a["id"] for a in query("源码传输")[0]["assets"]])
 
+    def test_native_preflight_navigation(self):
+        for text in ("CI native preflight", "CI 原生预检", "原生离线预检"):
+            with self.subTest(query=text):
+                result, code = query(text, compact=True)
+                self.assertEqual(code, 0)
+                self.assertEqual(result["assets"][0]["id"], "tool.ci-native-inputs")
+                self.assertIn("scripts/ci_native_preflight.py", result["assets"][0]["paths"])
+                self.assertNotIn("skill.bdh-optimize", [a["id"] for a in result["assets"]])
+        self.assertEqual(query("native preflight for another repository")[0]["assets"], [])
+
     def test_artifact_handoff_navigation(self):
         for text in ("artifact host delivery", "MCP artifact handoff",
                      "artifact-export-local", "artifact_apply export_local",

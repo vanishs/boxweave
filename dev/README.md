@@ -56,7 +56,7 @@ checkpoint review, use `checkpoint check FILE --expect-work-ref ACTIVE_REF
 not copied from the checkpoint. See [task continuation](../.agents/skills/boxweave-task-resume/references/continuity.md).
 
 Run focused tests with `python3 dev/harness/check_runner.py 'test_bwdev*.py'` (or make test-bwdev).
-Run the applicable checks at the relevant integration/acceptance boundary; ordinary local iterations can use focused tests.
+Run the applicable checks at the relevant integration/acceptance boundary; ordinary local iterations can use focused tests. The optional `verify plan` also selects existing BOB, installer/uninstaller, release and native-preflight regression groups for affected script inputs. These are advisory source checks, not a hosted acceptance decision.
 
 ## BOB source-side discovery, planning and report review
 
@@ -72,7 +72,8 @@ python3 dev/bwdev --json bob mcp-report RUN_A RUN_B
 ```
 
 The catalog reports which entrypoints and guides are present in the checkout,
-including the local composition CLI and the typed MCP workflow runner.
+including the local composition CLI, typed MCP workflow runner and
+[offline native preflight](../docs/development/CI_DEVELOPER_TOOLS.md#offline-native-preflight).
 Planning returns the existing profile plan plus observed local source identity,
 status and evidence kind. Use the original maintained tools for their actual
 supported work, with their own authorization and evidence requirements.

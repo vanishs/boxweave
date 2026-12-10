@@ -16,6 +16,7 @@ ROUTES = (
     ("artifact", "scripts/artifact_handoff.py", "docs/getting-started/ARTIFACT_HANDOFF.md"),
     ("source-delivery", "dev/staged_batch.py", "docs/development/README.md"),
     ("build", "scripts/ci_native_build.py", "docs/development/CI_DEVELOPER_TOOLS.md"),
+    ("native-preflight", "scripts/ci_native_preflight.py", "docs/development/CI_DEVELOPER_TOOLS.md"),
     ("install", "install.sh", "docs/getting-started/MANUAL_INSTALL.md"),
     ("uninstall", "uninstall.sh", "docs/process/DOCTOR_RECOVER.md"),
     ("recover", "docs/process/DOCTOR_RECOVER.md", "docs/process/DOCTOR_RECOVER.md"),
