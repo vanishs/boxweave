@@ -58,6 +58,10 @@ class API:
     def latest_id(self): return self.authenticated_latest_id()
     def find_release(self,tag): return copy.deepcopy(self.release)
     def read_tag(self,tag): return self.tag
+    def recorded_tag(self,tag): return self.tag
+    def release_by_id(self,rid):
+        policy.require(self.release is not None and self.release["id"]==rid,"missing release identity")
+        return copy.deepcopy(self.release)
 
     def create_tag(self,tag,source):
         assert self.tag is None

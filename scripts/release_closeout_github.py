@@ -16,21 +16,13 @@ class CloseoutAPI(GithubIntentAPI):
     def __init__(self, transport, publisher):
         super().__init__(transport)
         self.publisher = publisher
-        self.verified_receipt = None
+        # No repeated anonymous release or asset readback after PUBLISHED.
 
     def verify_publication(self,row):
-        value=publication.validate_capsule(row)
-        identity=policy.fingerprint(row["publication_receipt"])
-        if self.verified_receipt==identity:
-            return
-        release=self.publisher.find_release(value["tag"])
-        policy.require(release is not None and release.get("draft") is False,"published release absent")
-        policy.require(publication.readback(self.publisher,row,value,release)==row["publication_receipt"],
-                       "published bytes no longer match original receipt")
-        self.verified_receipt=identity
+        publication.verify_recorded_publication(self.publisher,row)
 
     def latest_id(self):
-        return self.publisher.latest_id()
+        return self.publisher.authenticated_latest_id()
 
     def is_ancestor(self,base,head):
         require_sha(base)

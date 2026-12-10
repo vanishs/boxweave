@@ -601,6 +601,27 @@ def validate_bound_proof(row,proof,value):
                        and decision["catalog_sha256"]==plan.get("candidate_fingerprint")
                        and plan.get("contract_changes")==[],"automatic RC policy does not bind plan")
 
+def recorded_resume(row,root,env,api,reader):
+    """A fresh protected resume of an already PUBLISHED receipt needs only
+    the existing metadata closeout environment, not publication approval.
+    No SOURCE_READY/PUBLISHING record is eligible for this read-only route.
+    """
+    if not env.get("BW_PUBLICATION_RESUME") or row["state"]!="PUBLISHED":
+        return None
+    policy.require(env["BW_PUBLICATION_RESUME"]==row["intent_id"]
+                   and env.get("GITHUB_JOB")=="publication-review"
+                   and env.get("BW_CHANNEL",row["plan"]["channel"])==row["plan"]["channel"],
+                   "recorded resume identity differs")
+    observe_run(api,env)
+    from release_controller_recovery import verify_resume_controller
+    verify_resume_controller(root,reader,env)
+    receipt=publication.verify_recorded_publication(reader,row)
+    from release_closeout import pending
+    return {"scope":"RECORDED_PUBLICATION_NO_NEW_AUTHORIZATION","receipt":receipt,
+            "intent_id":row["intent_id"],"revision":row["revision"],"closeout_only":pending(row),
+            "publication_authorized":False}
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--output",type=Path,required=True)
@@ -613,10 +634,28 @@ def main():
                    "publication channel differs from original intent")
     from release_publication_http import HTTP,Publisher
     reader=Publisher(HTTP(token),None,None)
-    result=make_packet(row,Path.cwd(),env,fetch.Actions(token),reader)
+    actions=fetch.Actions(token)
+    recorded=recorded_resume(row,Path.cwd(),env,actions,reader)
+    if recorded is not None:
+        with args.output.open("xb") as out:
+            out.write(policy.json_bytes(recorded))
+        if env.get("GITHUB_OUTPUT"):
+            with Path(env["GITHUB_OUTPUT"]).open("a",encoding="utf-8") as out:
+                out.write("publication_environment=\n")
+                out.write("closeout_only="+str(recorded["closeout_only"]).lower()+"\n")
+                out.write("lightweight_rc="+str(row["plan"].get("version_mode")=="rc-tag-only-v1").lower()+"\n")
+        from release_status import write_summary
+        write_summary({"status":"PUBLISHED_METADATA_PENDING" if recorded["closeout_only"] else "PUBLISHED_METADATA_COMPLETE",
+                       "reason":"Original public proof recorded; current authenticated identity verified.",
+                       "intent_id":row["intent_id"],"tag":recorded["receipt"]["tag"],
+                       "next_action":"Metadata-only protected closeout; no publication effects." if recorded["closeout_only"] else "No further publication action."})
+        print("RECORDED_PUBLICATION_RESUME closeout_only="+str(recorded["closeout_only"]).lower(),flush=True)
+        return
+    result=make_packet(row,Path.cwd(),env,actions,reader)
     with args.output.open("xb") as out:out.write(policy.json_bytes(result))
     if env.get("GITHUB_OUTPUT"):
         with Path(env["GITHUB_OUTPUT"]).open("a",encoding="utf-8") as out:
+            out.write("closeout_only=false\n")
             out.write("publication_environment="+result["environment"]["name"]+"\n")
             out.write("lightweight_rc="+("true" if result["scope"]=="EXACT_RC_DISTRIBUTION_REVIEW_NOT_AUTHORIZATION" else "false")+"\n")
     summary=env.get("GITHUB_STEP_SUMMARY")

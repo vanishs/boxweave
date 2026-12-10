@@ -245,6 +245,54 @@ def readback(api, row, value, release):
             "assets":{k:{"id":v["id"],**value["files"][k]} for k,v in sorted(pub.items())}}
 
 
+def recorded_receipt(row):
+    """Validate the immutable result of the original independent public proof."""
+    intents.validate_intent(row)
+    value=validate_capsule(row)
+    receipt=row["publication_receipt"]
+    policy.require(row["state"]=="PUBLISHED" and row["publication_stage"]=="PUBLISHED"
+                   and receipt["publication"]=="PUBLISHED_EXACT_READBACK"
+                   and candidate.positive(row["release_id"]) and receipt["release_id"]==row["release_id"]
+                   and all(receipt[k]==value[k] for k in
+                           ("tag","source","seal_sha256","original_artifact_id"))
+                   and receipt["release_json_sha256"]==value["manifest_sha256"]
+                   and receipt["sha256sums_sha256"]==value["checksums_sha256"]
+                   and set(receipt["assets"])==set(value["files"]),
+                   "published receipt mismatch")
+    ids=set()
+    for name,item in receipt["assets"].items():
+        policy.require(candidate.positive(item["id"]) and item["id"] not in ids
+                       and {k:item[k] for k in ("size","sha256")}==value["files"][name],
+                       "published receipt asset mismatch")
+        ids.add(item["id"])
+    return receipt
+
+
+def verify_recorded_publication(api,row):
+    """Recheck current identity, not repeat already completed public proof.
+
+    Only after journal PUBLISHED: direct authenticated release and tag reads
+    bind the original public receipt. A missing server digest requires fresh
+    authenticated bytes. Changed IDs, metadata or digests are conflicts.
+    No assertion of newly observed anonymous visibility is made here.
+    """
+    receipt=recorded_receipt(row)
+    value=validate_capsule(row)
+    release=api.release_by_id(receipt["release_id"])
+    inv=inventory(release,value,draft=False,known_id=receipt["release_id"],
+                  tag_source=api.recorded_tag(value["tag"]))
+    policy.require(set(inv)==set(receipt["assets"]),"incomplete published inventory")
+    for name,asset in inv.items():
+        expected=receipt["assets"][name]
+        policy.require(asset["id"]==expected["id"]
+                       and asset.get("state")=="uploaded" and asset.get("size")==expected["size"]
+                       and asset.get("digest") in (None,"sha256:"+expected["sha256"]),
+                       "recorded publication asset changed")
+        if asset.get("digest") is None:
+            verify_assets(api,{name:asset},value)
+    return receipt
+
+
 def reconcile(store, api, row):
     """Read-only remote reconciliation (journal receipt only); never publish."""
     value=validate_capsule(row)
@@ -258,11 +306,11 @@ def reconcile(store, api, row):
             raise ObservationPending("release visibility readback pending")
         policy.require(release.get("draft") is False,"public result not established")
         return release
+    if row["state"]=="PUBLISHED":
+        verify_recorded_publication(api,row)
+        return row
     release=observe(visible)
     receipt=readback(api,row,value,release)
-    if row["state"]=="PUBLISHED":
-        policy.require(row["publication_receipt"]==receipt,"published receipt changed")
-        return row
     facts={}
     if row["plan"].get("version_mode")=="rc-tag-only-v1":
         facts["closeout"]={"format":1,"stage":"COMPLETE","scope":"RC_NO_STABLE_MUTATION"}

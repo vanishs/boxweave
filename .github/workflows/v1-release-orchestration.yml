@@ -625,6 +625,7 @@ jobs:
     outputs:
       publication_environment: ${{ steps.packet.outputs.publication_environment }}
       lightweight_rc: ${{ steps.packet.outputs.lightweight_rc }}
+      closeout_only: ${{ steps.packet.outputs.closeout_only }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -696,9 +697,9 @@ jobs:
   closeout:
     name: protected-release-metadata-closeout
     needs: [prepare, publish-prepared, publication-review]
-    if: always() && !cancelled() && needs.publication-review.outputs.lightweight_rc != 'true' && vars.BOXWEAVE_RELEASE_ROUTE == 'unified' && vars.BOXWEAVE_RELEASE_CLOSEOUT_ENABLED == 'true' && needs.publish-prepared.result == 'success' && github.repository == 'vanishs/boxweave' && github.ref == 'refs/heads/v1' && github.ref_protected
+    if: always() && !cancelled() && needs.publication-review.outputs.lightweight_rc != 'true' && vars.BOXWEAVE_RELEASE_ROUTE == 'unified' && vars.BOXWEAVE_RELEASE_CLOSEOUT_ENABLED == 'true' && needs.publication-review.result == 'success' && (needs.publish-prepared.result == 'success' || (inputs.resume_publication != '' && needs.publication-review.outputs.closeout_only == 'true' && needs.publish-prepared.result == 'skipped')) && github.repository == 'vanishs/boxweave' && github.ref == 'refs/heads/v1' && github.ref_protected
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 45
     environment: boxweave-release-closeout
     permissions:
       contents: read
@@ -721,6 +722,7 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           BOXWEAVE_RELEASE_ROUTE: ${{ vars.BOXWEAVE_RELEASE_ROUTE }}
           BOXWEAVE_RELEASE_CLOSEOUT_ENABLED: ${{ vars.BOXWEAVE_RELEASE_CLOSEOUT_ENABLED }}
+          BW_CHANNEL: ${{ inputs.channel }}
           BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
           BW_PUBLICATION_RESUME: ${{ inputs.resume_publication }}
         run: python3 scripts/release_closeout_ci.py --output "$RUNNER_TEMP/release-delivery.json"

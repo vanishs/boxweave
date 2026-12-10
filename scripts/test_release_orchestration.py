@@ -112,6 +112,8 @@ class PreparationWorkflowTests(unittest.TestCase):
             self.assertNotIn("path: rc-source",section)
             self.assertIn("BOXWEAVE_RELEASE_LIGHTWEIGHT_RC_AUTOMATIC",section)
         self.assertIn("needs.publication-review.outputs.lightweight_rc != 'true'",job("closeout"))
+        self.assertIn("needs.publication-review.outputs.closeout_only == 'true' && needs.publish-prepared.result == 'skipped'",job("closeout"))
+        self.assertIn("needs.publication-review.result == 'success'",job("closeout"))
 
     def test_diagnose_retire_and_publication_routes_exclusive(self):
         root=Path(__file__).resolve().parent.parent

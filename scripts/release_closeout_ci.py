@@ -30,11 +30,14 @@ def context(env):
                    "protected closeout environment not enabled")
 
 
-def run(store,api,key,budget=900):
+def run(store,api,key,budget=1800,*,channel=None):
     row=store.get(key)
     policy.require(row is not None and row["state"]=="PUBLISHED","original published intent not established")
+    policy.require(channel is None or row["plan"]["channel"]==channel,"closeout channel differs from original intent")
     if "closeout" not in row:
         row=closeout.begin(store,api,row)
+    elif not closeout.pending(row):
+        api.verify_publication(row)
     deadline=time.monotonic()+budget
     while closeout.pending(row):
         old=row["revision"]
@@ -42,21 +45,15 @@ def run(store,api,key,budget=900):
         if row["revision"]==old:
             if time.monotonic()>=deadline:
                 break
-            time.sleep(min(15,max(0,deadline-time.monotonic())))
+            time.sleep(min(30,max(0,deadline-time.monotonic())))
     return row
 
 
 def delivery(row):
     """Summarize recorded evidence, not a fresh claim of installed readiness."""
     import release_publication as publication
+    receipt=publication.recorded_receipt(row)
     value=publication.validate_capsule(row)
-    receipt=row["publication_receipt"]
-    policy.require(row["state"]=="PUBLISHED"
-                   and receipt["publication"]=="PUBLISHED_EXACT_READBACK"
-                   and receipt["source"]==value["source"] and receipt["tag"]==value["tag"]
-                   and receipt["seal_sha256"]==value["seal_sha256"]
-                   and receipt["original_artifact_id"]==value["original_artifact_id"],
-                   "publication receipt mismatch")
     status=row.get("closeout",{})
     return {"format":1,"intent_id":row["intent_id"],"tag":value["tag"],"source":value["source"],
             "release_id":receipt["release_id"],
@@ -85,7 +82,8 @@ def main():
     transport=Transport(token,installation=True)
     transport.require_write_access()
     publisher=http.Publisher(http.HTTP(token),None,None)
-    row=run(RemoteStore(transport),github.CloseoutAPI(transport,publisher),key)
+    row=run(RemoteStore(transport),github.CloseoutAPI(transport,publisher),key,
+            channel=os.environ.get("BW_CHANNEL"))
     result=delivery(row)
     if args.output:
         with args.output.open("x",encoding="utf-8") as out:

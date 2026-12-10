@@ -257,6 +257,18 @@ class Publisher:
         policy.require(obj.get("type")=="commit" and policy.SHA.fullmatch(obj.get("sha","")),"non-direct release tag")
         return obj["sha"]
 
+    def release_by_id(self,rid):
+        policy.require(candidate.positive(rid),"invalid recorded release ID")
+        return self.http.json("releases/"+str(rid))
+
+    def recorded_tag(self,tag):
+        policy.parse_tag(tag)
+        row=self.http.json("git/ref/tags/"+tag)
+        obj=row.get("object",{})
+        policy.require(row.get("ref")=="refs/tags/"+tag and obj.get("type")=="commit"
+                       and policy.SHA.fullmatch(obj.get("sha","")),"recorded tag identity changed")
+        return obj["sha"]
+
     def read_tag(self,tag): return self._tag(tag,False)
     def public_tag(self,tag): return self._tag(tag,True)
 
