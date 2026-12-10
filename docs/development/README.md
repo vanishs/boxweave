@@ -69,6 +69,24 @@ SHA256="$(sha256sum "$CANDIDATE" | cut -d' ' -f1)"
 
 Do not label a dirty build as the exact committed source; record its changes and digest separately. This is a local test binary, not a verified published release. On a fresh target, use the matching source wrapper and [local candidate install procedure](../getting-started/MANUAL_INSTALL.md#3-reviewed-fresh-installation). If building elsewhere, transfer the matching binary and wrapper and verify the digest on the target. Existing installations use the reviewed [maintenance procedure](../getting-started/MANUAL_INSTALL.md#existing-installations), not the fresh installer. If remote MCP tests are useful, choose a connection in the common guide; local tests do not need a tunnel or OAuth.
 
+### Installer and uninstaller source
+
+Edit [install_core.py](../../scripts/install_core.py) for installer changes,
+then run `python3 scripts/generate_install_wrapper.py` and commit the
+generated root [install.sh](../../install.sh) in the same change.
+`python3 scripts/generate_install_wrapper.py --check` verifies exact bytes
+without writing; `make ci-shell` also checks this. The generated installer
+is independently runnable with Python 3 stdlib, including outside a checkout.
+Do not hand-edit its embedded Python or require a new release asset.
+
+Edit [uninstall_core.py](../../scripts/uninstall_core.py) independently; its
+checkout launcher and release embedding are unchanged. Both tools retain
+their existing CLI and maintenance contracts. The release packager uses
+the generated install.sh and the original uninstaller core bytes; protected
+RC candidate-data paths are unchanged. Run focused wrapper, uninstaller,
+release manifest, stable-gate and RC distribution regressions for changes
+to these entrypoints. These offline tests do not replace native acceptance.
+
 ### BOB development autonomy
 
 The project goal for ordinary authorized BoxWeave-on-BoxWeave development is

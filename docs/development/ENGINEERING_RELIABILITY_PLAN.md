@@ -544,3 +544,48 @@ workflow interaction/time comparisons where actually measured.
 S2 research is started; implementation and verification are pending.
 No Go production, native policy, MCP, authority, Host or publication changes
 were made in this checkpoint.
+
+### S2.2–S2.4 implementation checkpoint
+
+S2.2 implemented at `e0f739ead7b033846b7bfb3b79238bc25e595a5e` (tree
+`9ae1cfe090c034c1ab1be149d359bb58e86530c9`). The installer implementation
+is now importable from scripts/install_core.py; the generated standalone
+install.sh retains its original shell invocation and Python exception
+semantics. Four test callers previously unpacking the heredoc now import
+the implementation (the guided fixture loads a fresh module because it
+replaces globals). The regeneration/check tool and ci-shell parity check
+keep the generated distribution bytes synchronized. The fixed RC
+candidate-data paths and release assembly stay unchanged.
+
+Verified in the retained independent source-test Box
+pr276-bob-transport-test-lab (operation
+`14d11c96853bee25458400f7e0c6ec03`, guest exit 0), exact checkout
+`e0f739ead7b033846b7bfb3b79238bc25e595a5e`: generation check, shell syntax, diff check, 165 targeted
+wrapper/uninstaller/manifest/stable/RC tests and nine OAuth wrapper
+tests passed. The lab contains no installed controller witness; these
+are source and offline packaging tests, not S2.6 native acceptance.
+
+S2.3 audit decision: retain the uninstaller core and its independent
+execution/digest contract. The installer reads root-private 0600 metadata
+with exact owner/link checks and returns raw digest; uninstaller JSON
+readers and receipt writers have distinct caps, state validation and
+durable fsync semantics. Installer maintenance_service_lock verifies
+the open inode during a service transition; scoped_lock also checks
+the forward-upgrade fence and applies to different retirement scopes.
+Native commands differ in environment, timeout and failure semantics.
+Machine-ID hashing is similar but tiny and does not justify a shared
+runtime dependency or change to historical receipt identity. Keep the
+independent packaging and verifier reconstruction intentionally separate;
+no runtime uninstaller source or receipt format changes. Historical
+Legacy/offline reader paths remain supported or explicitly refused
+as before; source size alone does not establish redundant behavior.
+
+S2.4 adds focused deterministic generation, drift/missing-core and
+heredoc-collision negative controls, inert import, actual standalone
+checkout-vs-packaged safe CLI comparison, exact-source rejection even
+when tampered asset checksums are recalculated, and a fixed-data RC
+fixture containing the new installer core without adding it to the
+protected materialization list. No release workflow, asset format,
+authorization or historical artifact changes. Exact-head regression
+results for this follow-up will be recorded separately. S2.5 BOB receipt
+review and S2.6 installed lifecycle remain separate.

@@ -33,6 +33,7 @@ def generate(root, *, check=False):
             raise ValueError("install.sh differs from scripts/install_core.py; regenerate")
     else:
         wrapper.write_bytes(expected)
+        wrapper.chmod(0o755)
 
 
 def main():
