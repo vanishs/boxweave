@@ -247,6 +247,7 @@ class LocalTests(unittest.TestCase):
             self.assertFalse(result["diagnostic"]["approval_granted"])
 
     def test_plan_is_never_approval(self):
+        (self.repo/"install.sh").write_text("#!/bin/sh\nexit 0\n")
         candidate=self.root/"candidate"
         candidate.write_bytes(b"synthetic candidate")
         with patch("bob_maintenance.subprocess.check_output",return_value=json.dumps({"commit":self.head}).encode()) as _:

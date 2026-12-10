@@ -112,15 +112,14 @@ class ReceiptIntegrationTests(unittest.TestCase):
             wrapper_record(self.root)
 
     def test_retirement_binding_changes_with_core(self):
-        self.binary.write_bytes(b"fixture binary")
-        with patch("bob_lifecycle.INSTALLED", self.binary), patch(
-                "bob_lifecycle.subprocess.check_output", return_value=json.dumps({"commit": self.head})):
+        self.fixture_binary(self.binary, self.head)
+        with patch("bob_lifecycle.INSTALLED", self.binary):
             binding = lifecycle.binding(self.root, self.head, "retirement", PROJECT)
         self.assertEqual(binding["wrapper"]["core"], file_record(self.root / "scripts/uninstall_core.py"))
         (self.root / "scripts/uninstall_core.py").write_text("print('new')\n")
         self.commit()
-        with patch("bob_lifecycle.INSTALLED", self.binary), patch(
-                "bob_lifecycle.subprocess.check_output", return_value=json.dumps({"commit": self.head})):
+        self.fixture_binary(self.binary, self.head)
+        with patch("bob_lifecycle.INSTALLED", self.binary):
             updated = lifecycle.binding(self.root, self.head, "retirement", PROJECT)
         self.assertNotEqual(binding["wrapper"]["core"], updated["wrapper"]["core"])
         self.assertEqual(binding["wrapper"]["sha256"], updated["wrapper"]["sha256"])
@@ -135,7 +134,7 @@ class ReceiptIntegrationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "receipt bytes differ"):
             reviewed_candidate(path, self.root, self.head, receipt_sha=sha)
 
-    def fixture_binary(self, path, commit, installed=False):
+    def fixture_binary(self, path, commit):
         # Harmless executable: build-info / install-status only; all other
         # arguments exit nonzero. It cannot install or change any host state.
         payload = {"commit": commit}
@@ -183,7 +182,7 @@ class ReceiptIntegrationTests(unittest.TestCase):
         self.generated(core)
         self.fixture_binary(self.binary, self.head)
         installed = self.base / "installed"
-        self.fixture_binary(installed, OLD, installed=True)
+        self.fixture_binary(installed, OLD)
         path, sha = self.portable()
         for action in ("install", "upgrade"):
             with self.subTest(action=action), patch("bob_lifecycle.INSTALLED", installed), patch(
