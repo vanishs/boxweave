@@ -107,6 +107,18 @@ a new recovery invocation starts with no authenticated byte cache.
 
 ## Results and recovery
 
+Preparation, publication and metadata closeout share a bounded post-effect
+readback policy (1, 2, 4 and 8 second delays, only if a known observation is
+pending). Normal visibility adds no delay. After an acknowledged branch/PR
+creation, merge or journal ref update, retry only reads of the original
+effect; an absent expected identity or exact known prior state may be pending.
+A different identity, unexpected file contents, protected-head conflict or
+authorization/read error is not retried by this policy. A timed-out
+observation retains the original durable stage and reports the specific
+readback reason. Inspect the original journal and use the appropriate fresh
+resume route; do not repeat a remote mutation just because readback failed.
+
+
 Use the run summary and exact original intent ID rather than treating every red job as a failed release. These statuses are operator guidance, not new journal states or authorization.
 
 | Status | Operator action |

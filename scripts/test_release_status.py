@@ -39,6 +39,20 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(result["status"],"CONFLICT")
         self.assertNotIn("fixture-secret",json.dumps(result))
 
+    def test_preparation_readback_and_conflict_have_distinct_diagnostics(self):
+        for message in ("version branch readback pending","version PR readback pending",
+                        "version merge PR readback pending","version merge head readback pending",
+                        "metadata branch readback pending","metadata PR readback pending",
+                        "metadata merge PR readback pending","metadata merge head readback pending",
+                        "metadata public files readback pending","journal ref readback pending"):
+            with self.subTest(message=message):
+                result=s.failure(i.ObservationPending(message),"prepare",{})
+                self.assertEqual(result["status"],"EFFECT_UNCERTAIN")
+                self.assertIn("original",result["next_action"])
+        result=s.failure(ValueError("branch contains unexpected changes"),"prepare",{})
+        self.assertEqual(result["status"],"CONFLICT")
+        self.assertIn("VERSION-only",result["reason"])
+
     def test_no_credential_or_untrusted_comment_in_output(self):
         secret="fixture-not-for-output"
         env={"BW_PUBLICATION_RESUME":"a"*64,"GH_TOKEN":secret,"GITHUB_RUN_ID":"42",

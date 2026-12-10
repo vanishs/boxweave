@@ -12,6 +12,7 @@ import time
 import release_acceptance as acceptance
 import release_candidate as candidate
 import release_intent as intents
+from release_intent import ObservationPending, observe, observed
 import release_notes
 import release_version_plan as policy
 from release_repository import PRODUCTION, require_plan
@@ -19,32 +20,10 @@ from release_repository import PRODUCTION, require_plan
 STAGES=("TAG_PENDING","DRAFT_PENDING","UPLOAD_PENDING","VISIBILITY_PENDING","PUBLISHED")
 
 
-class ObservationPending(ValueError):
-    """A known post-effect observation is not yet established; no write retry."""
-
-
 class LatestDisagreement(ValueError):
     def __init__(self, authenticated, public):
         super().__init__("Latest readback disagreement")
         self.ids = (authenticated, public)
-
-
-def observe(read):
-    """Retry only explicit pending readback, never conflicts or mutations."""
-    for delay in (1, 2, 4, 8, None):
-        try:
-            return read()
-        except ObservationPending:
-            if delay is None:
-                raise
-            print("RELEASE_READBACK_WAIT","seconds="+str(delay),flush=True)
-            time.sleep(delay)
-
-
-def observed(value, message):
-    if value is None:
-        raise ObservationPending(message)
-    return value
 
 
 def checked_report(row, report):

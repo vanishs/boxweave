@@ -181,17 +181,80 @@ class CloseoutTests(unittest.TestCase):
         self.begin()
         self.step()
         self.step()
-        self.step()
-        self.api.head=C
         self.api.public_stale=True
         with self.assertRaisesRegex(ValueError,"public readback mismatch"):
             self.step()
+        self.api.head=C
         self.assertEqual(self.row["state"],"PUBLISHED")
         self.api.public_stale=False
         self.reload()
         self.step()
         self.assertFalse(c.pending(self.row))
         self.assertEqual(self.api.calls.count("merge"),1)
+
+    def test_delayed_metadata_effect_reads_are_bounded_and_never_replayed(self):
+        self.published()
+        self.begin()
+        original_branch = self.api.read_branch
+        def branch_read(branch):
+            if "branch" in self.api.calls and branch_read.first:
+                branch_read.first = False
+                return None
+            return original_branch(branch)
+        branch_read.first = True
+        with patch.object(self.api,"read_branch",side_effect=branch_read),patch.object(pub.time,"sleep") as sleep:
+            self.step()
+            sleep.assert_called_once_with(1)
+        original_pr = self.api.read_pr
+        def pr_read(branch):
+            if "pr" in self.api.calls and pr_read.first:
+                pr_read.first = False
+                return None
+            return original_pr(branch)
+        pr_read.first = True
+        with patch.object(self.api,"read_pr",side_effect=pr_read),patch.object(pub.time,"sleep") as sleep:
+            self.step()
+            sleep.assert_called_once_with(1)
+        before = copy.deepcopy(self.row["closeout"]["before"])
+        files = self.row["closeout"]["files"]
+        with patch.object(self.api,"public_files",side_effect=[before,files]),patch.object(pub.time,"sleep") as sleep:
+            self.step()
+            sleep.assert_called_once_with(1)
+        self.assertFalse(c.pending(self.row))
+        self.assertEqual(self.api.calls,["branch","pr","merge"])
+
+    def test_metadata_merge_readback_timeout_never_repeats_in_invocation(self):
+        self.published()
+        self.begin()
+        self.step()
+        self.step()
+        original_read = self.api.read_pr
+        stale = original_read(self.row["closeout"]["branch"])
+        def read(branch):
+            return copy.deepcopy(stale) if "merge" in self.api.calls else original_read(branch)
+        with patch.object(self.api,"read_pr",side_effect=read),patch.object(pub.time,"sleep") as sleep:
+            with self.assertRaisesRegex(pub.ObservationPending,"metadata merge PR readback pending"):
+                self.step()
+            self.assertEqual(sleep.call_count,4)
+        self.assertEqual(self.row["closeout"]["stage"],"MERGE_PENDING")
+        self.assertEqual(self.api.calls,["branch","pr","merge"])
+        self.reload()
+        self.step()
+        self.assertFalse(c.pending(self.row))
+        self.assertEqual(self.api.calls,["branch","pr","merge"])
+
+    def test_metadata_pr_timeout_preserves_original(self):
+        self.published()
+        self.begin()
+        self.step()
+        with patch.object(self.api,"read_pr",return_value=None),patch.object(pub.time,"sleep") as sleep:
+            with self.assertRaisesRegex(pub.ObservationPending,"metadata PR readback pending"):
+                self.step()
+            self.assertEqual(sleep.call_count,4)
+        self.assertEqual(self.row["closeout"]["stage"],"PR_PENDING")
+        self.reload()
+        self.step()
+        self.assertEqual(self.api.calls,["branch","pr"])
 
     def test_stale_base_requires_closed_original_then_new_round(self):
         self.published()
