@@ -44,7 +44,8 @@ def build_or_adopt(api, claim, arch, binary, temp_root, *, controller=None):
 
     Exact RC.1 bytes can avoid compilation; Stable and later RC must still
     link their own version/commit. Local native and license smoke always
-    run on adopted bytes, and the caller retains full Go regression for now.
+    run on adopted bytes. Legacy/Stable claims additionally run full Go
+    regression; lightweight RC claims explicitly do not.
     """
     from ci_source_evidence import bounded_read, FAILURES
     from v1_release_manifest import validate_elf
@@ -102,6 +103,9 @@ def main():
         validate_checkout(claim,root,os.environ)
         if claim["format"]==2:
             policy.require(policy.git(controller,"rev-parse","HEAD").decode().strip()==claim["dispatch_source"]
+                           and os.environ.get("GITHUB_WORKFLOW_SHA")==claim["dispatch_source"]
+                           and os.environ.get("GITHUB_WORKFLOW_REF")==
+                               "vanishs/boxweave/.github/workflows/v1-release-orchestration.yml@refs/heads/v1"
                            and controller!=root,"tag-only RC requires distinct protected controller checkout")
         os.chdir(root)
         token=os.environ.get("GH_TOKEN")

@@ -173,6 +173,44 @@ class PublicationTests(unittest.TestCase):
         self.store=RemoteStore(self.store.http)
         self.row=self.store.get(self.row["intent_id"])
 
+    def test_authenticated_asset_cache_keeps_independent_public_proof(self):
+        from release_publication_http import Publisher
+        raw=b"fixture"
+        digest=candidate.sha(raw)
+        expected={"size":len(raw),"sha256":digest}
+        value={"tag":self.tag,"files":{"fixture":expected}}
+        meta={"id":101,"name":"fixture","state":"uploaded","size":len(raw),
+              "digest":"sha256:"+digest,"created_at":"original","updated_at":"original"}
+        http=Mock()
+        http.asset.return_value=raw
+        http.public_asset.return_value=raw
+        api=Publisher(http,None,None)
+        for _ in range(7):
+            pub.verify_assets(api,{"fixture":meta},value)
+        self.assertEqual(http.asset.call_count,1)
+        for _ in range(2):
+            pub.verify_assets(api,{"fixture":meta},value,public=True)
+        self.assertEqual(http.public_asset.call_count,2)
+        changed={**meta,"updated_at":"changed"}
+        pub.verify_assets(api,{"fixture":changed},value)
+        self.assertEqual(http.asset.call_count,2)
+        no_digest={**changed,"digest":None}
+        for _ in range(2):
+            pub.verify_assets(api,{"fixture":no_digest},value)
+        self.assertEqual(http.asset.call_count,4)
+        http.asset.return_value=b"corrupt"
+        with self.assertRaises(ValueError):
+            pub.verify_assets(api,{"fixture":changed},value)
+        http.asset.return_value=raw
+        pub.verify_assets(api,{"fixture":changed},value)
+        self.assertEqual(http.asset.call_count,6)
+        # A fresh invocation has no previously verified byte identities.
+        pub.verify_assets(Publisher(http,None,None),{"fixture":changed},value)
+        self.assertEqual(http.asset.call_count,7)
+        http.public_asset.return_value=b"corrupt"
+        with self.assertRaises(ValueError):
+            pub.verify_assets(api,{"fixture":changed},value,public=True)
+
     def test_anonymous_limit_does_not_block_previsibility_and_readback_recovers(self):
         # A public observation failure after PATCH must not grant PUBLISHED
         # or repeat any original mutation. All earlier guards use auth.

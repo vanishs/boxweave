@@ -187,9 +187,12 @@ def verify_assets(api, inv, value, *, public=False, allow_starter=False):
         policy.require(asset.get("state")=="uploaded" and asset.get("size")==expected["size"]
                        and asset.get("digest") in (None,"sha256:"+expected["sha256"]),
                        "remote asset metadata mismatch: "+name)
-        raw=(api.public_bytes(value["tag"],name) if public else api.asset_bytes(asset["id"]))
-        policy.require(len(raw)==expected["size"] and candidate.sha(raw)==expected["sha256"],
-                       "remote asset bytes mismatch: "+name)
+        if not public and callable(getattr(type(api),"verify_authenticated_asset",None)):
+            api.verify_authenticated_asset(asset,expected)
+        else:
+            raw=(api.public_bytes(value["tag"],name) if public else api.asset_bytes(asset["id"]))
+            policy.require(len(raw)==expected["size"] and candidate.sha(raw)==expected["sha256"],
+                           "remote asset bytes mismatch: "+name)
     return starters
 
 

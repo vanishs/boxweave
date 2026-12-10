@@ -50,6 +50,16 @@ Retain useful work and clean up authorized ephemeral fixtures. Deleting a retain
 
 ## Phase / publication gate beyond syntax
 
+The tag-only Unified RC route is a distribution gate, not an alternative to
+ordinary PR/merge checks or Stable acceptance. Exact original amd64 and arm64
+producer identity, native CGO/SQLite and license smoke, package inventory,
+checksums, authorization and independent public readback are required. Full
+source regression, N2/S2.5 and additional product gates are NOT_RUN on this RC
+route. The Stable route retains its original full-native evidence contract,
+and historical release reservations retain their original requirements.
+An experimental branch RC never changes Stable metadata.
+
+
 Original S1–S5/S2.5 signoffs and the historical acceptance ledgers are evidence, not a second active phase queue. Current mandatory source/native/architecture and release-provenance assertions remain applicable to the corresponding candidate and must be satisfied for merge/publication as required. No source-only green check proves installed or release acceptance. Use [release operations](RELEASE_OPERATIONS.md), [versioning](VERSIONING.md) and [current acceptance](../verification/ACCEPTANCE.md).
 
 For a typical source iteration start with a focused test; use make verify for broader integration. No mandatory BDH or duplicate full local run.
