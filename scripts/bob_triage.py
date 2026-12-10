@@ -139,9 +139,8 @@ def triage(observation, installed_root, installed_commit, candidate_root, candid
                 result["next_checks"].append("INSTALLED_POLICY_MATCH_DOES_NOT_RESOLVE_CANDIDATE_DIFFERENCE")
         if "UNRECOGNIZED_OWNED_STATE_FILE" in local:
             # Only identify the exact known layout marker; never enumerate/delete state.
-            text=(directory/"plan.log").read_text(encoding="utf-8",errors="replace")
-            marker="ledger.sqlite.artifact-stage"
-            if "BoxWeave uninstaller: unrecognized owned state file: "+marker in text:
+            marker=diag.get("state_layout_marker")
+            if marker in ("ledger.sqlite.artifact-stage","ledger.sqlite.file-stage"):
                 old=git(installed_root,"show",installed_commit+":scripts/uninstall_core.py")
                 new=git(candidate_root,"show",candidate_commit+":scripts/uninstall_core.py")
                 row["layout_source_comparison"]={"marker":marker,

@@ -152,6 +152,31 @@ class LocalTests(unittest.TestCase):
         self.assertEqual(maintenance.plan_summary(path)["local_classifications"],
                          ["NO_MATCHING_ORIGINAL_RETIREMENT"])
 
+    def test_historical_retirement_refusal_is_not_ready(self):
+        path=self.root/"plan.log"
+        for marker in ("ledger.sqlite.artifact-stage","ledger.sqlite.file-stage"):
+            path.write_text("BoxWeave uninstaller: unrecognized owned state file: "+marker+"\n")
+            result=maintenance.plan_summary(path)
+            self.assertEqual(result["readiness"],"NOT_READY")
+            self.assertEqual(result["state_layout_marker"],marker)
+            self.assertFalse(result["approval_granted"])
+        path.write_text("BoxWeave uninstaller: unrecognized owned state file: private-other\n")
+        result=maintenance.plan_summary(path)
+        self.assertEqual(result["readiness"],"NOT_READY")
+        self.assertNotIn("state_layout_marker",result)
+        self.assertNotIn("private-other",str(result))
+        path.write_text("BoxWeave uninstaller: no matching original scoped retirement audit\n")
+        self.assertEqual(maintenance.plan_summary(path)["readiness"],"NOT_READY")
+
+    def test_retirement_requires_matching_installed_source(self):
+        with patch("bob_maintenance.source_identity"),patch("bob_maintenance.subprocess.check_output",
+                    return_value=json.dumps({"commit":"0"*40}).encode()),patch("bob_maintenance.invoke") as call:
+            for action in ("retirement","retirement-resume","project-repair"):
+                with self.assertRaisesRegex(ValueError,"matching installed-source"):
+                    maintenance.plan(self.repo,self.head,self.root/"plan",project=PROJECT,action=action)
+            call.assert_not_called()
+        self.assertFalse((self.root/"plan").exists())
+
     def test_plan_is_never_approval(self):
         candidate=self.root/"candidate"
         candidate.write_bytes(b"synthetic candidate")

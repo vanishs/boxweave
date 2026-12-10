@@ -221,6 +221,22 @@ retirement evidence. The known LXC fresh-plan policy-bytes warning is an
 observation requiring review, not by itself a refusal. No native policy,
 state layout or original journal was altered. B3 remains partial.
 
+Historical retirement follow-up: the exact f440056b installed Controller
+already includes the Artifact Stage runtime introduced by af24ec55, but
+its matching uninstall reader does not recognize the directory. The
+native stage-aware retirement fix is already present in 584ad92d
+(including bounded ownership, content and archive verification). The
+current maintenance contract requires the matching verified wrapper and
+binary; do not substitute an unrelated newer uninstaller for historical
+state. BOB now classifies this definite refusal as NOT_READY, emits only
+fixed known stage markers, and reuses that projection in triage. The
+retirement regression explicitly creates the real controller directory
+names independently of the uninstaller inventory, so a missing reader
+entry cannot silently disappear from the test. The old installed lab
+still requires a supported forward transition or a separately reviewed
+matching maintenance correction; no retirement effect is claimed.
+
+
 B3 composition follow-up: the local maintenance-preflight adapter now
 consumes an exact successful workspace build receipt, rechecks the source
 tree, binary and wrapper digests, and composes the existing native plan.

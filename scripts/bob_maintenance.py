@@ -60,12 +60,19 @@ def plan_summary(path):
         local.append("UNRECOGNIZED_OWNED_STATE_FILE")
     if re.search(r"^BoxWeave uninstaller: no matching original scoped retirement audit$",text,re.M):
         local.append("NO_MATCHING_ORIGINAL_RETIREMENT")
-    state = ("NOT_READY" if False in readiness else
+    # A recognized historical refusal is negative evidence, not missing readiness.
+    state = ("NOT_READY" if local or False in readiness else
              "REPORTED_READY" if readiness and all(readiness) else "UNVERIFIED")
     if any("REVIEW_REQUIRED" in code for code in preflight):
         state = "REVIEW_REQUIRED" if state != "NOT_READY" else state
     result = {"readiness":state,"diagnostic_codes":sorted(codes)[:32],
               "local_classifications":local,"approval_granted":False}
+    # Only disclose fixed controller layout names, never arbitrary rejected paths.
+    for marker in ("ledger.sqlite.artifact-stage","ledger.sqlite.file-stage"):
+        if re.search(r"^BoxWeave uninstaller: unrecognized owned state file: "
+                     +re.escape(marker)+r"$",text,re.M):
+            result["state_layout_marker"]=marker
+            break
     # Project repair plans report version-relative policy state, not ready.
     # Never reinterpret MATCH as upgrade readiness or a permission to apply.
     try:

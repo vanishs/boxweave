@@ -1580,6 +1580,22 @@ class RetirementStages(unittest.TestCase):
     def plan(self):
         return {"service_user_uid": self.uid, "stage_dirs": u.inspect_retirement_stages(self.uid)}
 
+    def test_runtime_stage_roots_not_derived_from_uninstaller_inventory(self):
+        # Controller-created directories must not disappear from the test when
+        # an uninstaller inventory entry is accidentally omitted. In particular,
+        # historical artifact staging predated its retirement reader support.
+        artifact = self.stage("ledger.sqlite.artifact-stage")
+        transfer = self.stage("ledger.sqlite.file-stage", [("a"*32,b"staged")])
+        expected = {artifact.name,transfer.name}
+        self.assertEqual(set(u.inspect_retirement_stages(self.uid)),expected)
+        observed=u.maintenance_state_inventory(self.uid)
+        self.assertEqual(observed["unknown_entries"],0)
+        self.assertEqual({item["name"] for item in observed["files"] if item["safe"]},expected)
+        self.stage("ledger.sqlite.unrecognized-stage")
+        self.assertEqual(u.maintenance_state_inventory(self.uid)["unknown_entries"],1)
+        self.assertTrue(artifact.is_dir())
+        self.assertEqual((transfer/("a"*32)).read_bytes(),b"staged")
+
     def test_empty_and_nonempty_stage_archive_resume_and_delivery_retention(self):
         a, t = u.STAGE_DIRS
         empty = self.stage(a)
