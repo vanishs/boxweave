@@ -58,16 +58,17 @@ not copied from the checkpoint. See [task continuation](../.agents/skills/boxwea
 Run focused tests with `python3 dev/harness/check_runner.py 'test_bwdev*.py'` (or make test-bwdev).
 Run the applicable checks at the relevant integration/acceptance boundary; ordinary local iterations can use focused tests.
 
-## BOB source-side discovery and planning
+## BOB source-side discovery, planning and report review
 
 The optional `bwdev bob` entry locates existing development tools and reuses
-the existing MCP profile planner. It does not run live tests, change a Host,
+the existing MCP profile planner and acceptance report indexes. It does not run live tests, change a Host,
 transfer credentials, or establish installed acceptance.
 
 ```sh
 python3 dev/bwdev --json bob catalog
 python3 dev/bwdev --json bob mcp-plan smoke
 python3 dev/bwdev --json bob mcp-plan affected --tag file
+python3 dev/bwdev --json bob mcp-report RUN_A RUN_B
 ```
 
 The catalog reports which entrypoints and guides are present in the checkout.
@@ -75,7 +76,12 @@ Planning returns the existing profile plan plus observed local source identity,
 status and evidence kind. Use the original maintained tools for their actual
 supported work, with their own authorization and evidence requirements. No
 new workflow definition, persistent BOB state or mandatory BDH step is needed.
-Focused regression: `python3 dev/harness/check_runner.py 'test_bwdev_bob.py'`.
+Report review reads the existing index.json for each explicitly selected run,
+compares selected cases and summarizes recorded source, verdict, stage calls
+and duration. It does not inspect credentials or resume work. Counts exclude
+activity not reported by the original stages; owner shell actions are unknown
+unless independently observed. Recorded PASS is not newly verified live PASS.
+Focused regression: `python3 dev/harness/check_runner.py 'test_bwdev_bob*.py'`.
 An offline plan or a locally present script is not proof of native readiness.
 
 ## Documentation audit

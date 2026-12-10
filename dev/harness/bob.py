@@ -1,4 +1,4 @@
-"""Optional BOB source-side discovery and offline test planning."""
+"""Optional BOB source-side discovery, planning and report review."""
 import json
 import re
 import subprocess
@@ -30,6 +30,8 @@ def register(parser):
     plan.add_argument("profile", choices=PROFILES)
     plan.add_argument("--case", action="append", default=[])
     plan.add_argument("--tag", action="append", default=[])
+    report = sub.add_parser("mcp-report", help="Summarize existing acceptance report indexes offline")
+    report.add_argument("directories", nargs="+", help="One to eight existing report directories")
 
 
 def result(root, status, kind, **fields):
@@ -83,4 +85,9 @@ def mcp_plan(root, profile, cases, tags):
 def run(args, root):
     if args.bob_action == "catalog":
         return catalog(root)
+    if args.bob_action == "mcp-report":
+        from .bob_reports import collect
+        data, complete = collect(args.directories)
+        return result(root, "OBSERVED" if complete else "REVIEW_REQUIRED",
+                      "OFFLINE_REPORT_REVIEW", **data), 0 if complete else 2
     return mcp_plan(root, args.profile, args.case, args.tag)

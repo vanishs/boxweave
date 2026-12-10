@@ -69,6 +69,19 @@ SHA256="$(sha256sum "$CANDIDATE" | cut -d' ' -f1)"
 
 Do not label a dirty build as the exact committed source; record its changes and digest separately. This is a local test binary, not a verified published release. On a fresh target, use the matching source wrapper and [local candidate install procedure](../getting-started/MANUAL_INSTALL.md#3-reviewed-fresh-installation). If building elsewhere, transfer the matching binary and wrapper and verify the digest on the target. Existing installations use the reviewed [maintenance procedure](../getting-started/MANUAL_INSTALL.md#existing-installations), not the fresh installer. If remote MCP tests are useful, choose a connection in the common guide; local tests do not need a tunnel or OAuth.
 
+### BOB development autonomy
+
+The project goal for ordinary authorized BoxWeave-on-BoxWeave development is
+zero human shell-command relay across repeated development and verification
+cycles. The Agent should perform supported routine development work rather
+than asking the Host operator to type commands, copy intermediate values or
+read ordinary test results on its behalf. This is an engineering usability
+goal, not authorization to bypass required approvals or client controls.
+Retain human-facing safety mechanisms and genuine authorization decisions.
+Measure actual operator actions and report unsupported or blocked cases; a
+source check, hosted fixture or offline report alone does not establish this
+goal. See the [optional BOB toolbox](../../dev/README.md#bob-source-side-discovery-planning-and-report-review).
+
 ## Verify and deliver
 
 If a change affects MCP registration, schema, annotations or advertised limits, run `make mcp-catalog` and review the two generated reference changes. `make mcp-catalog-check` verifies them without rewriting. Both run the existing authenticated source fixture locally; no installed controller or credentials are needed. The [catalog](../design/MCP_TOOLS.md) links the exact JSON and handwritten behavioral contracts.

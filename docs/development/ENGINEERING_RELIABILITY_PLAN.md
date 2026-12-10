@@ -1,6 +1,6 @@
 # Script and maintenance engineering roadmap (#276)
 
-Status: **S1 partial implementation; live repeatability not established**. Baseline: `d5a502b60fef73954c34a7a45566ba299547ecdd` (v1 after v1.3.1 publication). The owner has narrowed #276 to scripts and development/release infrastructure before Controller changes. This supersedes the previous execution order, not its evidence or longer-term engineering goals.
+Status: **S1 partial implementation; zero-human-shell acceptance not established**. Baseline: `d5a502b60fef73954c34a7a45566ba299547ecdd` (v1 after v1.3.1 publication). The owner has narrowed #276 to scripts and development/release infrastructure before Controller changes. This supersedes the previous execution order, not its evidence or longer-term engineering goals.
 
 ## Scope and objectives
 
@@ -189,3 +189,13 @@ Owner requested S1.1–S1.5 in order. Current baseline and PR remain script-only
 | S1.5 | Documented entry and focused tests, retained direct tools | Repeated candidate comparisons, actual owner-interaction metrics and applicable CI/native acceptance |
 
 Six focused unit tests passed in a local temporary fixture with the exact new Python module and tests, a minimal substitute for the existing common helper and mocked planner output (catalog, selector and result boundaries). The full-repository planner parity test is added but not run locally: this environment cannot resolve github.com for a repository checkout. This is not full-source or installed evidence. No release or lab changes performed. S1 remains open. Do not count the discovery/plan layer as end-to-end BOB automation or claim that it resolves prior client refusals.
+
+### S1 follow-up — owner acceptance criterion and offline report composition
+
+Owner clarification: zero human shell intervention is the target for the whole BOB development workflow, not just a phase, individual command, or PR-specific fixture. #276 is not fully resolved to the owner's standard until representative repeated development cycles demonstrate this outcome. Record actual owner shell commands/relay separately from genuine approval decisions, Agent calls, tool failures and remaining unsupported workflows; do not count an unexecuted or blocked scenario as zero-intervention success. Keep existing human-facing Plan/Apply/Verify/Resume, authentication and approval semantics intact. This criterion does not grant authority to bypass client/platform restrictions. See the updated canonical developer guide.
+
+Previous candidate `4dcc5abb866299b8c406c0ed3fa8d92f9d357743`: [Quality Gate run 48494435653](https://github.com/vanishs/boxweave/actions/runs/48494435653) succeeded, including complete offline Python regression, static checks, Go race tests and both architecture builds. S2 native run 48494435559 was in progress at observation; not a final native verdict.
+
+S1.2/S1.5 improvement: portable acceptance already writes a stable run index, but comparison required manual extraction of stage outcomes and counters across runs. Add optional offline bob mcp-report for one to eight explicitly selected report directories, using their existing index.json and a bounded validated field projection. Preserve the recorded verdict and evidence kind; do not treat the read as new live proof, infer missing owner-action counts, read credential records or replay any original. Compare selected cases only, not performance equivalence. Added regression tests for missing/corrupt indexes, source mismatch, incomplete recorded success, blocked states, symlink refusal, size bounds and CLI output. Current change awaits full repository CI; no new local test execution is claimed.
+
+S1.1/initial offline planner has previous source CI evidence; S1.2 report reuse has additional implementation pending CI. S1.3 actual non-maintenance integrations, S1.4 installed maintenance validation and S1.5 repeated native candidate comparisons remain open. The stricter zero-human-shell goal remains unverified; no new live execution or authority path, RC publication or Controller changes were made.

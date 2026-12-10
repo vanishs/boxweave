@@ -5,7 +5,7 @@ import importlib
 from .common import HarnessError, ROOT, emit, local_error_result
 
 COMMANDS = {
-    "bob": ("bob", None, "Discover BOB tools and plan offline MCP tests"),
+    "bob": ("bob", None, "Discover BOB tools, plan tests and review reports"),
     "work": ("work", None, "Portable task entry and boundary records"),
     "start": ("workflow", "Start", "Plan or initialize development"),
     "resume": ("workflow", "Resume", "Review original handoff"),
