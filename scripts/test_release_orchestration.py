@@ -116,6 +116,41 @@ class PreparationWorkflowTests(unittest.TestCase):
         self.assertIn("needs: validate-inputs",capture)
         self.assertIn("needs.validate-inputs.result == 'success'",publication)
 
+    def test_rc_rebuild_cache_matches_existing_setup_go_key_without_saving(self):
+        import tempfile
+        root=Path(__file__).resolve().parent.parent
+        workflow=(root/".github/workflows/v1-release-orchestration.yml").read_text()
+        build=workflow.split("\n  candidate-build:\n",1)[1].split("\n  candidate-package:\n",1)[0]
+        self.assertIn("cache: ${{ needs.prepare.outputs.lightweight_rc != 'true' }}",build)
+        self.assertIn("needs.prepare.outputs.tag != format('v{0}-rc.1', fromJSON(needs.prepare.outputs.claim).source_version)",build)
+        self.assertIn("hashFiles('rc-source/go.sum')",build)
+        self.assertIn("uses: actions/cache/restore@v4",build)
+        self.assertNotIn("actions/cache/save",build)
+        self.assertNotIn("restore-keys:",build)
+        step=build.split("      - name: Resolve restore-only Go cache for RC rebuild\n",1)[1].split("      - name:",1)[0]
+        script=textwrap.dedent(step.split("        run: |\n",1)[1])
+        with tempfile.TemporaryDirectory() as tmp:
+            directory=Path(tmp)
+            output=directory/"output"
+            (directory/"node").write_text("#!/bin/sh\necho \"$FAKE_ARCH\"\n")
+            (directory/"go").write_text("#!/bin/sh\ncase \"$2\" in GOMODCACHE) echo /fixture/go/pkg/mod;; GOCACHE) echo /fixture/.cache/go-build;; *) exit 1;; esac\n")
+            for name in ("node","go"):
+                (directory/name).chmod(0o700)
+            env={**os.environ,"PATH":tmp+":"+os.environ["PATH"],"GITHUB_OUTPUT":str(output),
+                 "RUNNER_OS":"Linux","ImageOS":"ubuntu24","GO_VERSION":"1.26.10",
+                 "DEPENDENCY_HASH":"a"*64}
+            for arch in ("x64","arm64"):
+                output.write_text("")
+                subprocess.run(["bash","-c",script],env={**env,"FAKE_ARCH":arch},check=True)
+                self.assertEqual(output.read_text(),
+                    "paths<<CACHE_PATHS\n/fixture/go/pkg/mod\n/fixture/.cache/go-build\nCACHE_PATHS\n"
+                    +f"key=setup-go-Linux-{arch}-ubuntu24-go-1.26.10-"+ "a"*64+"\n")
+            for change in ({"DEPENDENCY_HASH":""},{"GO_VERSION":"invalid"},{"FAKE_ARCH":"unsupported"},{"ImageOS":"unknown"}):
+                output.write_text("")
+                result=subprocess.run(["bash","-c",script],env={**env,"FAKE_ARCH":"x64",**change})
+                self.assertNotEqual(result.returncode,0)
+                self.assertEqual(output.read_text(),"")
+
     def test_lightweight_rc_workflow_separates_controller_and_candidate(self):
         root=Path(__file__).resolve().parent.parent
         workflow=(root/".github/workflows/v1-release-orchestration.yml").read_text()

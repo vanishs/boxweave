@@ -40,7 +40,14 @@ credentials. A compatible ordinary architecture Artifact needs the same source,
 embedded version, producer recipe, run/attempt and architecture; if unavailable
 or mismatched, the reserved build compiles the allocated version instead.
 A resumed release reuses its original bound package and never rebuilds the
-reserved claim.
+reserved claim. If the allocated version is different from the tracked
+VERSION-rc.1, ordinary binaries cannot match. The RC build may restore the
+existing exact setup-go cache (Linux runner image, architecture, Go version
+and candidate go.sum hash) with actions/cache/restore only. There are no
+partial-key restores or RC cache saves. Missing or unavailable cache falls
+back to normal compilation; the exact version/source, CGO, SQLite and license
+checks still run. Potential exact Artifact hits skip this extra transfer.
+Capture retains its existing cache isolation.
 
 Leave both version decisions at `automatic` for routine planning. Observable MCP changes select Minor, other product/packaging inputs select Patch, and non-distributed changes alone select no release. The capture job reports exact Stable and active RC sources, catalog differences, product input paths and regular executable-bit changes. The version decision does not attest to behavioral compatibility or additional product gates. If a comparison needs review or you deliberately wish to override a resolved classification, inspect the original capture artifact and summary (use capture-only first for a resolved comparison), then start a **new** protected v1 dispatch with the same channel and source:
 
