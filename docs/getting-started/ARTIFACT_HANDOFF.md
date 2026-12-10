@@ -4,7 +4,7 @@ Choose the destination first. The three routes are complementary, not interchang
 
 | Destination | Interface | Availability |
 | --- | --- | --- |
-| Controller Host's fixed private delivery directory | MCP artifact_apply action=export_local | File-kind delivery in v1.2.0; exported Volume backups on matching newer builds |
+| Controller Host's fixed private delivery directory | MCP artifact_apply action=export_local | File-kind and eligible exported Volume backups in v1.3.0; up to 128 MiB |
 | Same Host, authorized local operator | Native artifact-export-local CLI | Check the installed command and supported Artifact kinds |
 | Independent recipient's machine | Optional Python artifact_handoff.py | File-kind only, using an authorized loopback MCP connection or SSH local forward |
 
@@ -59,6 +59,14 @@ usable. The operator may remove their own reviewed partial files. The
 utility does not delete remote Artifacts or change their retention.
 
 ## Native delivery to the controller Host
+
+For a v1.3.0 client, the practical flow is:
+
+1. Export the exact owned Box file or detached Volume file, or export a detached Volume backup. Wait for the original operation and inspect sealed metadata with `artifact_read(mode=detail)`.
+2. Check that the Artifact is an eligible file or exported volume_backup and is no larger than 128 MiB. Supply its exact ID, reviewed size and SHA-256 to `artifact_apply(action=export_local)` with a new idempotency key. Choose a destination filename/subdirectory only when needed.
+3. Wait for the original delivery Operation and read its verified receipt. It identifies a file on the current controller Host, not the client machine or another controller's Host.
+
+For a larger archive or another destination, use the matching bounded range workflow; do not split a delivery request into arbitrary host writes. See [MCP workflow examples](MCP_WORKFLOWS.md).
 
 The installed binary's artifact-export-local command provides
 an alternative for an independently authorized local operator using the
