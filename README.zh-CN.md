@@ -1,16 +1,13 @@
-<table>
-  <tr>
-    <td width="285" valign="middle">
-      <img align="left" src="docs/assets/boxweave-logo.svg" alt="BoxWeave logo" width="112" />
-      <h1 align="center">BoxWeave</h1>
-      <p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a></p>
-    </td>
-    <td valign="middle">
-      <p><strong>面向 AI Agent 的自托管 Linux 基础设施，通过 MCP 管理。</strong></p>
-      <p>给你的 AI Agent 一个专属的 Linux 环境，或者一整套互联的 Linux 环境。从一个 Shell 开始，执行命令、安装软件、处理文件；随着任务复杂度增加，让 Agent 创建更多环境、运行服务、测试变更、保存数据，并在下次使用时继续之前的工作。所有这些都运行在你自己掌控的基础设施上。</p>
-    </td>
-  </tr>
-</table>
+<div align="left">
+  <img align="left" src="docs/assets/boxweave-logo.svg" alt="BoxWeave logo" width="100" />
+  <h3>BoxWeave</h3>
+  <p><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a></p>
+  <br clear="all" />
+</div>
+
+**面向 AI Agent 的自托管 Linux 基础设施，通过 MCP 管理。**
+
+给你的 AI Agent 一个专属的 Linux 环境，或者一整套互联的 Linux 环境。从一个 Shell 开始，执行命令、安装软件、处理文件；随着任务复杂度增加，让 Agent 创建更多环境、运行服务、测试变更、保存数据，并在下次使用时继续之前的工作。所有这些都运行在你自己掌控的基础设施上。
 
 BoxWeave 是一个基于 [Incus](https://linuxcontainers.org/incus/) 的开源 [MCP（Model Context Protocol）](https://modelcontextprotocol.io/) Server。连接 ChatGPT、Codex、Claude Code 或你自己的兼容 MCP 客户端，即可管理可长期保留的 Linux 系统容器，我们称它们为 **Box**。通过常规 MCP 工具使用 BoxWeave 时，无需专用 SDK，也不需要在每个 Box 内安装 Agent 或 SSH Server。
 
