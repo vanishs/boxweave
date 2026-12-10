@@ -176,13 +176,13 @@ def write_json(path, value):
         os.fsync(out.fileno())
 
 
-def invoke(root, argv, log, *, timeout, env=None):
+def invoke(root, argv, log, *, timeout, env=None, input_bytes=None):
     started = time.monotonic()
     fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as out:
         try:
             proc = subprocess.run(argv, cwd=root, stdout=out, stderr=subprocess.STDOUT,
-                                  timeout=timeout, env=env, check=False)
+                                  timeout=timeout, env=env, input=input_bytes, check=False)
             code, verdict = proc.returncode, "PASS" if proc.returncode == 0 else "FAIL"
         except subprocess.TimeoutExpired:
             code, verdict = None, "TIMEOUT"

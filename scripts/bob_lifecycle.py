@@ -10,13 +10,17 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import time
 
 from bob_maintenance import INSTALLED, PROJECT, plan, observed_json
 from bob_workspace import (DIGEST, absolute, file_record, invoke, new_directory,
                            read_reviewed_object, source_identity, write_json)
 
-ACTIONS = ("install", "retirement", "upgrade", "project-repair")
+ACTIONS = ("install", "retirement", "upgrade", "project-repair", "recover-issue")
 MAX_PLAN = 8 * 1024 * 1024
+ISSUE = re.compile(r"d1-[0-9a-f]{64}")
+ORIGINAL = re.compile(r"[0-9a-f]{32}")
+RECOVERY_LEAVES = ("MCP_SETTLE_ORIGINAL_NO_REPLAY", "LOCAL_RELEASE_CONTAINED_UPDATE_NO_REPLAY")
 
 
 def exact_text(record):
@@ -145,13 +149,41 @@ def upgrade_review(text, bound):
     return {"host": host, "review": review}
 
 
+def issue_review(text, bound, *, now_ns=None):
+    if len(text.encode("utf-8")) > 65536:
+        raise ValueError("native recovery review exceeds input bound")
+    value = json.loads(text)
+    now_ns = time.time_ns() if now_ns is None else now_ns
+    if (not isinstance(value, dict) or value.get("version") != 2
+            or value.get("mode") != "SCOPED_V2" or value.get("scope") != bound["project"]
+            or value.get("issue_id") != bound["issue"] or value.get("original_id") != bound["original"]
+            or value.get("original_state") != "UNKNOWN"
+            or value.get("status") != "REVIEW_READY" or value.get("can_repair") is not True
+            or value.get("apply_available") is not True or value.get("observer_uid") != 0
+            or value.get("native_retried") is not False or value.get("leaf") not in RECOVERY_LEAVES
+            or not isinstance(value.get("issue"), dict) or value["issue"].get("id") != bound["issue"]
+            or value["issue"].get("original_id") != bound["original"]
+            or not isinstance(value.get("witness"), dict)
+            or value["witness"].get("original_id") != bound["original"]):
+        raise ValueError("no applicable exact issue-bound recovery plan")
+    issued, expires = value.get("issued_ns"), value.get("expires_ns")
+    if (type(issued) is not int or type(expires) is not int or expires-issued != 120_000_000_000
+            or not issued <= now_ns < expires):
+        raise ValueError("native recovery plan expired or unverified")
+    for field in ("installation_sha256", "original_sha256", "ledger_sha256", "review_sha256"):
+        digest(value.get(field))
+    return {"review": value["review_sha256"], "leaf": value["leaf"]}
+
+
 def parse_bound_plan(bound, text):
     if bound["action"] == "upgrade":
         return upgrade_review(text, bound)
+    if bound["action"] == "recover-issue":
+        return issue_review(text, bound)
     return native_review(bound["action"], text, bound["project"], bound["binary"]["sha256"])
 
 
-def binding(root, commit, action, project, candidate=None, candidate_sha=None, installed_commit=None):
+def binding(root, commit, action, project, candidate=None, candidate_sha=None, installed_commit=None, issue=None, original=None):
     source = source_identity(root, commit)
     if action not in ACTIONS or not PROJECT.fullmatch(project):
         raise ValueError("exact supported lifecycle target required")
@@ -166,7 +198,7 @@ def binding(root, commit, action, project, candidate=None, candidate_sha=None, i
     info = json.loads(subprocess.check_output([binary["path"], "build-info"], timeout=30))
     if info.get("commit") != commit:
         raise ValueError("binary source differs")
-    wrapper = (binary if action == "project-repair" else
+    wrapper = (binary if action in ("project-repair", "recover-issue") else
                file_record(absolute(root) / ("uninstall.sh" if action == "retirement" else "install.sh")))
     result = {"source": source, "action": action, "project": project,
               "binary": binary, "wrapper": wrapper}
@@ -185,20 +217,40 @@ def binding(root, commit, action, project, candidate=None, candidate_sha=None, i
         result.update(installed=installed, installed_commit=installed_commit)
     elif installed_commit is not None:
         raise ValueError("installed commit is only for upgrade")
+    if action == "recover-issue":
+        if not isinstance(issue, str) or not ISSUE.fullmatch(issue) or not isinstance(original, str) or not ORIGINAL.fullmatch(original):
+            raise ValueError("exact current issue and original Operation required")
+        status = json.loads(subprocess.check_output(
+            [str(INSTALLED), "install-status", "-project", project], timeout=30))
+        if (status.get("native_project") != project or status.get("build_commit") != commit
+                or status.get("binary_sha256") != binary["sha256"]):
+            raise ValueError("installed recovery source unverified")
+        result.update(issue=issue, original=original)
+    elif issue is not None or original is not None:
+        raise ValueError("issue and original are only for reviewed recovery")
     return result
 
 
-def review(root, commit, directory, *, action, project, candidate=None, candidate_sha=None, installed_commit=None):
-    bound = binding(root, commit, action, project, candidate, candidate_sha, installed_commit)
+def review(root, commit, directory, *, action, project, candidate=None, candidate_sha=None, installed_commit=None, issue=None, original=None):
+    bound = binding(root, commit, action, project, candidate, candidate_sha, installed_commit, issue, original)
     directory = new_directory(directory, outside=root)
     options = {"candidate": candidate, "digest": candidate_sha} if action in ("install", "upgrade") else {}
-    native = plan(root, commit, directory / "native", project=project, action=action, **options)
+    if action == "recover-issue":
+        native_dir = new_directory(directory / "native")
+        row, _ = observed_json(root, [str(INSTALLED), "recover", "--plan", "--issue",
+                                      issue, "-project", project], native_dir, "plan")
+        native = {"verdict": "PLAN_RETURNED_REVIEW_REQUIRED" if row["verdict"] == "OBSERVED"
+                  else "PLAN_REFUSED_OR_UNAVAILABLE"}
+        log_path = native_dir / "plan.stdout.json"
+    else:
+        native = plan(root, commit, directory / "native", project=project, action=action, **options)
+        log_path = directory / "native/plan.log"
     result = {"scope": "LOCAL_LIFECYCLE_REVIEW", "binding": bound,
               "verdict": "REVIEW_REQUIRED", "native_verdict": native["verdict"],
               "approval_granted": False}
     if native["verdict"] == "PLAN_RETURNED_REVIEW_REQUIRED":
         try:
-            record = file_record(directory / "native/plan.log", MAX_PLAN)
+            record = file_record(log_path, MAX_PLAN)
             text = exact_text(record)
             if action == "project-repair":
                 value = json.loads(text)
@@ -217,7 +269,7 @@ def review(root, commit, directory, *, action, project, candidate=None, candidat
     return {**result, "receipt_sha256": file_record(directory / "review.json")["sha256"]}
 
 
-def apply_argv(bound, native):
+def apply_argv(bound, native, *, reviewer=None, recovery_key=None):
     project = bound["project"]
     binary = bound["binary"]
     if bound["action"] == "install":
@@ -230,6 +282,13 @@ def apply_argv(bound, native):
                 "--local-binary", binary["path"], "--sha256", binary["sha256"],
                 "--confirm-host-sha256", native["host"],
                 "--upgrade-review-sha256", native["review"]]
+    if bound["action"] == "recover-issue":
+        if (not isinstance(reviewer, str) or not re.fullmatch(r"[a-zA-Z0-9_.-]{2,64}", reviewer)
+                or not isinstance(recovery_key, str) or not re.fullmatch(r"[a-zA-Z0-9_.:-]{16,128}", recovery_key)):
+            raise ValueError("explicit local reviewer and distinct durable key required")
+        return [binary["path"], "recover", "--apply", "--issue", bound["issue"],
+                "-project", project, "--approve-local", "--reviewer", reviewer,
+                "--recovery-key", recovery_key, "--confirm-review-sha256", native["review"]]
     if bound["action"] == "project-repair":
         return [binary["path"], "recover", "--project-repair", "--apply", "--project", project,
                 "--approve-local", "--confirm-review-sha256", native["review"]]
@@ -257,6 +316,28 @@ def verify(root, bound, native, directory):
                                               bound["project"]], directory, "upgrade-status")
             checks["original_forward_finalized"] = (row["verdict"] == "OBSERVED"
                 and isinstance(status, dict) and status.get("phase") == "IDLE")
+    elif bound["action"] == "recover-issue":
+        applied = json.loads(exact_text(file_record(directory / "apply.log", MAX_PLAN)))
+        recovery = applied.get("recovery", {})
+        post = applied.get("postcheck", {})
+        operation = recovery.get("operation", {})
+        separate_id = operation.get("operation_id")
+        disposition = recovery.get("disposition")
+        expected = (disposition == "UPDATE_CLAIM_RELEASED" and post.get("original_state") == "UNKNOWN"
+                    and post.get("original_protection") == "REVIEWED_RELEASED") if native["leaf"] == RECOVERY_LEAVES[1] else (
+                    disposition == "SETTLED" and post.get("original_state") == "SUCCEEDED"
+                    and post.get("original_protection") == "NOT_UNKNOWN")
+        checks = {"exact_review": applied.get("review_sha256") == native["review"],
+                  "separate_recovery": isinstance(separate_id, str) and bool(ORIGINAL.fullmatch(separate_id))
+                      and separate_id != bound["original"] and operation.get("state") == "SUCCEEDED"
+                      and recovery.get("original_operation_id") == bound["original"],
+                  "durable_original_poststate": post.get("state") == "DURABLE_ORIGINAL_POSTSTATE_VERIFIED" and expected,
+                  "no_native_replay": applied.get("native_retried") is False,
+                  "installed_binary_unchanged": file_record(INSTALLED)["sha256"] == bound["binary"]["sha256"]}
+        return {"checks": checks, "verdict": "DURABLE_REVIEW_VERIFIED" if all(checks.values()) else "REVIEW_REQUIRED",
+                "original": bound["original"], "recovery_operation": separate_id,
+                "native_postcheck": applied.get("native_postcheck"),
+                "next_check": "INDEPENDENT_ORIGINAL_OPERATION_AND_ACTIVITY"}
     elif bound["action"] == "project-repair":
         applied = json.loads(exact_text(file_record(directory / "apply.log", MAX_PLAN)))
         row, post = observed_json(root, [str(INSTALLED), "recover", "--project-repair",
@@ -298,7 +379,7 @@ def verify(root, bound, native, directory):
     return {"checks": checks, "verdict": "PASS" if all(checks.values()) else "REVIEW_REQUIRED"}
 
 
-def apply(root, commit, directory, *, receipt_sha, action, project, approve_local=False):
+def apply(root, commit, directory, *, receipt_sha, action, project, approve_local=False, reviewer=None, recovery_key=None):
     """Dispatch one explicitly approved native plan; no implied or stored approval."""
     if approve_local is not True:
         raise ValueError("separate explicit local approval required")
@@ -315,18 +396,28 @@ def apply(root, commit, directory, *, receipt_sha, action, project, approve_loca
                if action in ("install", "upgrade") else {})
     if action == "upgrade":
         options["installed_commit"] = bound["installed_commit"]
+    if action == "recover-issue":
+        options.update(issue=bound["issue"], original=bound["original"])
+    elif reviewer is not None or recovery_key is not None:
+        raise ValueError("unexpected recovery decision inputs")
     if binding(root, commit, action, project, **options) != bound:
         raise ValueError("source, wrapper or binary changed")
     record = receipt["native_plan"]
-    if record["path"] != str(directory / "native/plan.log"):
+    expected_path = "native/plan.stdout.json" if action == "recover-issue" else "native/plan.log"
+    if record["path"] != str(directory / expected_path):
         raise ValueError("native evidence path differs")
-    native = parse_bound_plan(bound, exact_text(record))
+    text = exact_text(record)
+    native = parse_bound_plan(bound, text)
+    argv = apply_argv(bound, native, reviewer=reviewer, recovery_key=recovery_key)
     output = new_directory(directory / "apply", outside=root)
     # A second invocation cannot overwrite or retry this original, even if the
     # process is interrupted before a result is written. Use native diagnostics.
-    write_json(output / "intent.json", {"action": action, "project": project,
-               "receipt_sha256": receipt_sha, "source_commit": commit})
-    row = invoke(root, apply_argv(bound, native), output / "apply.log", timeout=600 if action == "upgrade" else 300)
+    intent = {"action": action, "project": project, "receipt_sha256": receipt_sha, "source_commit": commit}
+    if action == "recover-issue":
+        intent.update(issue=bound["issue"], original=bound["original"], reviewer=reviewer, recovery_key=recovery_key)
+    write_json(output / "intent.json", intent)
+    stdin = {"input_bytes": text.encode("utf-8")} if action == "recover-issue" else {}
+    row = invoke(root, argv, output / "apply.log", timeout=600 if action == "upgrade" else 300, **stdin)
     result = {"scope": "LOCAL_LIFECYCLE_EXECUTION", "action": action,
               "project": project, "apply": row, "verdict": "REVIEW_REQUIRED"}
     if row["verdict"] == "PASS":

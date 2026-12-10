@@ -262,6 +262,32 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(client.calls,[])
         self.assertFalse((self.root/"bad/copy"/("a"*32+".bin")).exists())
 
+    def test_lifecycle_pipeline_terminal_review_receipt(self):
+        m={**self.manifest,"stages":[{"id":"review","kind":"lifecycle-review",
+             "action":"retirement","project":"user-1001","build_from":None,
+             "installed_commit":None,"issue":None,"original":None}]}
+        plan,_=compile_pipeline(m)
+        directory=self.root/"native-review"
+        def review(root,commit,output,**kwargs):
+            from bob_workspace import file_record
+            output.mkdir()
+            value={"scope":"LOCAL_LIFECYCLE_REVIEW","approval_granted":False,
+                   "verdict":"PLAN_READY_FOR_EXPLICIT_REVIEW"}
+            write_json(output/"review.json",value)
+            return {**value,"receipt_sha256":file_record(output/"review.json")["sha256"]}
+        with patch("bob_pipeline.lifecycle_review",side_effect=review) as adapter:
+            result=run_pipeline(m,plan["plan_sha256"],directory)
+            adapter.assert_called_once()
+        self.assertEqual(result["verdict"],"REVIEW_REQUIRED")
+        self.assertEqual(result["stages"][0]["verdict"],"PLAN_READY_FOR_EXPLICIT_REVIEW")
+        self.assertEqual(inspect_pipeline(directory,plan["plan_sha256"])["verdict"],"REVIEW_REQUIRED")
+        (directory/"review/review.json").write_text("{}")
+        with self.assertRaises(ValueError):
+            inspect_pipeline(directory,plan["plan_sha256"])
+        m["stages"].append({"id":"after","kind":"native-lane-plan","lane":"scoped"})
+        with self.assertRaises(ValueError):
+            compile_pipeline(m)
+
     def test_native_lane_is_plan_only(self):
         m={**self.manifest,"stages":[{"id":"lane","kind":"native-lane-plan","lane":"scoped"}]}
         plan,_=compile_pipeline(m)

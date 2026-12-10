@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import pwd
 import subprocess
+import tempfile
 import time
 
 from mcp_testkit import LoopbackMCP, MCPToolError, MCPTransportError, token_from_receipt
@@ -218,6 +219,20 @@ def run(project, receipt, image, attachment, named_zstd):
                           file={"path": "/large.bin"})
         meta = archive(c, exported, kind="file")
         assert meta["size"] == len(large) and meta["sha256"] == large_digest
+        if named_zstd:
+            # Reuse this independently authorized existing fixture connection
+            # and its exact sealed file. No new credential or native mutation.
+            from bob_artifact import receive, target
+            root = Path(__file__).resolve().parents[1]
+            commit = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"],
+                                             text=True, timeout=30).strip()
+            expected = target(project, commit, exported, len(large), large_digest)
+            with tempfile.TemporaryDirectory(prefix="bw-bob-handoff-") as work:
+                with LoopbackMCP(token=credential, allow_mutations=False, timeout=60) as recipient:
+                    delivered = receive(recipient, Path(work)/"copy", expected)
+                assert delivered["verdict"] == "PASS", delivered
+                assert Path(delivered["file"]["path"]).read_bytes() == large
+            print("BOB_INSTALLED_ARTIFACT_RECIPIENT=PASS", exported, len(large), flush=True)
         mutate(c, "volume_apply", "large-copy", action="file_import", volume_id=restored,
                artifact_id=exported, file={"path": "/large-copy.bin"})
         assert read(c, restored, "/large-copy.bin")["sha256"] == large_digest

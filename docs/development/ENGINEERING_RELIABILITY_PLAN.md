@@ -352,3 +352,26 @@ b0db2577e3a88fc2c031ead6b687ff04, project repair
 2b7e36815f339c379a915e4e6a04fda3.
 The typed independent-recipient Artifact handoff stage uses the existing
 client/copy contract. Installed authenticated acceptance remains separate.
+
+### S1 remaining integration and evidence boundaries
+
+Issue-bound recover-issue uses the exact installed binary, current issue and
+original ID, private native stdout JSON, original expiry, explicit local
+reviewer and distinct durable recovery key. The native durable postcheck is
+reported separately from independent MCP/Native settlement, preserving an
+UNKNOWN that has only been reviewed and released. The clean installed lab
+Doctor reported no issues and zero active Operations; no positive UNKNOWN
+fixture was available there. Do not manufacture a ledger original or emulate
+the hosted-only native acceptance environment.
+The lifecycle-review pipeline stage binds an earlier build/import receipt
+where needed and returns the same native review receipt accepted by the
+separate lifecycle-apply command. Pipeline review cannot authorize apply.
+A real read-only Project repair pipeline observed MATCH/NO_CHANGE_REQUIRED.
+The live independent-recipient Artifact attempt was blocked at the platform
+check of the separate local test credential creation call; no original
+Operation or successful credential was observed. Do not repeat or relocate
+that refused credential action. The existing independently authorized
+Volume acceptance fixture now also exercises the BOB recipient adapter on
+its already sealed file, without new credentials or remote mutations.
+Its actual installed CI result is pending; wire and source tests are not
+installed proof.

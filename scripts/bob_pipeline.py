@@ -14,9 +14,11 @@ import subprocess
 import uuid
 
 from bob_workspace import CHECKS, absolute, file_record, source_identity, new_directory, write_json, workspace, export_bundle, import_bundle_receipt
-from bob_preflight import preflight
+from bob_preflight import preflight, reviewed_candidate
 from bob_candidate import export_candidate, import_candidate, validate_import
 from bob_maintenance import PROJECT
+from bob_lifecycle import (ACTIONS as LIFECYCLE_ACTIONS, ISSUE, ORIGINAL,
+                           review as lifecycle_review, exact_text)
 from bob_artifact import target as artifact_target, receive as receive_artifact, checked_copy
 from bob_triage import read_object
 from mcp_suite import digest, unique_object
@@ -39,6 +41,8 @@ FIELDS = {
     "continue-review": {"id", "kind", "workflow_from"},
     "maintenance-preflight": {"id", "kind", "build_from", "project", "action",
                               "installed_source"},
+    "lifecycle-review": {"id", "kind", "action", "project", "build_from",
+                         "installed_commit", "issue", "original"},
     "native-lane-plan": {"id", "kind", "lane"},
 }
 SUCCESS = {
@@ -50,6 +54,7 @@ SUCCESS = {
     "source-prepare": "PASS",
     "mcp-workflow": "PASS",
     "artifact-handoff": "PASS",
+    "lifecycle-review": "NO_CHANGE_REQUIRED",
     "continue-review": "RECORDED_COMPLETE",
     "native-lane-plan": "PLAN_ONLY",
 }
@@ -61,6 +66,7 @@ def catalog():
             "source_fields": ["root", "commit"], "max_stages": 8,
             "stages": [{"kind": k, "fields": sorted(v)} for k,v in FIELDS.items()],
             "maintenance_preflight": "terminal review; no apply",
+            "lifecycle_review": "terminal native review receipt; explicit lifecycle-apply is separate",
             "mcp_workflow": "explicit authorized client and disposable-fixture opt-in",
             "artifact_handoff": "reviewed sealed file; explicit authorized recipient client; read only",
             "native_lane": "describe existing development CI lane only",
@@ -148,6 +154,32 @@ def compile_pipeline(manifest):
             if not isinstance(ref,str) or prior.get(ref,{}).get("kind")!="mcp-workflow":
                 raise ValueError("continuation requires earlier workflow")
             summary["workflow_from"]=ref
+        elif kind=="lifecycle-review":
+            action,ref=stage["action"],stage["build_from"]
+            if (i!=len(manifest["stages"])-1 or action not in LIFECYCLE_ACTIONS
+                    or not isinstance(stage["project"],str) or not PROJECT.fullmatch(stage["project"])):
+                raise ValueError("terminal exact lifecycle review required")
+            if action in ("install","upgrade"):
+                if (not isinstance(ref,str) or (prior.get(ref,{}).get("kind")!="candidate-import" and
+                        (prior.get(ref,{}).get("kind") not in ("workspace","workspace-from-source")
+                         or prior[ref]["build"] is not True))):
+                    raise ValueError("lifecycle review requires earlier exact candidate")
+            elif ref is not None:
+                raise ValueError("installed lifecycle review must not select a new candidate")
+            predecessor=stage["installed_commit"]
+            if action=="upgrade":
+                if not isinstance(predecessor,str) or not re.fullmatch(r"[0-9a-f]{40}",predecessor) or predecessor==identity["commit"]:
+                    raise ValueError("exact distinct upgrade predecessor required")
+            elif predecessor is not None:
+                raise ValueError("unexpected installed predecessor")
+            issue,original=stage["issue"],stage["original"]
+            if action=="recover-issue":
+                if not isinstance(issue,str) or not ISSUE.fullmatch(issue) or not isinstance(original,str) or not ORIGINAL.fullmatch(original):
+                    raise ValueError("exact issue and original required")
+            elif issue is not None or original is not None:
+                raise ValueError("unexpected issue context")
+            summary.update(action=action,project=stage["project"],build_from=ref,
+                           installed_commit=predecessor,issue=issue,original=original)
         elif kind=="native-lane-plan":
             if not isinstance(stage["lane"],str):
                 raise ValueError("exact lane required")
@@ -178,8 +210,10 @@ def compile_pipeline(manifest):
         summaries.append(summary)
     plan={"schema_version":1,"scope":"OFFLINE_PIPELINE_PLAN_NOT_EXECUTED",
           "source":identity,"stages":summaries,"manifest_sha256":digest(manifest),
-          "requires_mcp":controller is not None,
-          "requires_mcp_mutations":any(s["kind"]=="mcp-workflow" for s in manifest["stages"])}
+          "requires_mcp":controller is not None}
+    # Preserve prior plan hashes for workflows without the new recipient stage.
+    if any(s["kind"]=="artifact-handoff" for s in manifest["stages"]):
+        plan["requires_mcp_mutations"]=any(s["kind"]=="mcp-workflow" for s in manifest["stages"])
     plan["plan_sha256"]=digest(plan)
     return plan,prepared
 
@@ -204,7 +238,7 @@ def run_pipeline(manifest, expected_plan, directory, *, client=None, disposable=
     plan,prepared=compile_pipeline(manifest)
     if plan["plan_sha256"]!=expected_plan:
         raise ValueError("pipeline plan changed")
-    if plan["requires_mcp_mutations"]:
+    if plan.get("requires_mcp_mutations",plan["requires_mcp"]):
         if client is None or not disposable or getattr(client,"allow_mutations",False) is not True:
             raise ValueError("authorized disposable MCP client required")
     elif plan["requires_mcp"]:
@@ -310,6 +344,24 @@ def _execute_suffix(manifest,plan,prepared,directory,fd,rows,outcomes,*,client,s
                 value=review(journal,expected_run=previous["run_id"])
                 checked_workflow_journal(directory/ref,previous)
                 write_json(stage_dir/"index.json",value)
+            elif kind=="lifecycle-review":
+                ref=stage["build_from"]
+                build_root=root
+                options={}
+                if ref is not None:
+                    build_stage=next(s for s in manifest["stages"] if s["id"]==ref)
+                    if build_stage["kind"]=="workspace-from-source":
+                        build_root=str(directory/build_stage["source_from"]/"checkout")
+                    record=next(r for r in result["stages"] if r["id"]==ref)
+                    if file_record(directory/ref/"index.json")!=record["receipt"]:
+                        raise ValueError("candidate stage receipt changed")
+                    candidate=reviewed_candidate(directory/ref/"index.json",build_root,commit,
+                                                  received=build_stage["kind"]=="candidate-import")
+                    options.update(candidate=candidate["path"],candidate_sha=candidate["sha256"])
+                value=lifecycle_review(build_root,commit,stage_dir,project=stage["project"],
+                                       action=stage["action"],installed_commit=stage["installed_commit"],
+                                       issue=stage["issue"],original=stage["original"],**options)
+                write_json(stage_dir/"index.json",value)
             elif kind=="native-lane-plan":
                 stage_dir.mkdir(mode=0o700,exist_ok=False)
                 value={**prepared[label],"verdict":"PLAN_ONLY"}
@@ -404,6 +456,15 @@ def _inspect_pipeline(directory, expected_plan):
             expected={k:stage[k] for k in ("project","expected_commit","artifact_id","size","sha256")}
             if value.get("target")!=expected or checked_copy(directory/label,expected,value["copy"])!=value.get("file"):
                 raise ValueError("Artifact checkpoint bytes differ")
+        elif kind=="lifecycle-review":
+            expected=file_record(directory/label/"review.json")
+            if value.get("receipt_sha256")!=expected["sha256"]:
+                raise ValueError("lifecycle review receipt changed")
+            recorded=read_object(directory/label/"review.json")
+            if recorded!={k:v for k,v in value.items() if k!="receipt_sha256"}:
+                raise ValueError("lifecycle review projection differs")
+            if recorded.get("native_plan"):
+                exact_text(recorded["native_plan"])
         rows.append({"id":label,"kind":kind,"state":"RECORDED_RESULT","verdict":row["verdict"]})
     complete=all(row["state"]=="RECORDED_RESULT" for row in rows)
     result={"scope":"LOCAL_PIPELINE_CHECKPOINT_NOT_LIVE_PROOF","plan_sha256":expected_plan,

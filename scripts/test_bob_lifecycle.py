@@ -103,6 +103,86 @@ class LifecycleTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 lifecycle.native_review("project-repair",json.dumps({**native,**change}),PROJECT,self.sha)
 
+    def issue_fixture(self):
+        now=1_000_000_000_000
+        issue="d1-"+"7"*64
+        original="8"*32
+        bound={**self.bound,"action":"recover-issue","issue":issue,"original":original}
+        value={"version":2,"mode":"SCOPED_V2","scope":PROJECT,"issue_id":issue,
+               "original_id":original,"original_state":"UNKNOWN","status":"REVIEW_READY",
+               "can_repair":True,"apply_available":True,"observer_uid":0,"native_retried":False,
+               "leaf":lifecycle.RECOVERY_LEAVES[0],"issue":{"id":issue,"original_id":original},
+               "witness":{"original_id":original},"issued_ns":now-1,"expires_ns":now-1+120_000_000_000,
+               "installation_sha256":HOST,"original_sha256":"7"*64,"ledger_sha256":"8"*64,
+               "review_sha256":REVIEW}
+        return now,bound,value
+
+    def test_issue_review_exact_original_and_expiry(self):
+        now,bound,value=self.issue_fixture()
+        parsed=lifecycle.issue_review(json.dumps(value),bound,now_ns=now)
+        self.assertEqual(parsed["review"],REVIEW)
+        for change in ({"original_id":"9"*32},{"status":"BLOCKED_UNPROVEN"},
+                       {"apply_available":False},{"observer_uid":1001},{"native_retried":True},
+                       {"leaf":"OTHER"},{"expires_ns":now},{"scope":"user-99"}):
+            with self.assertRaises(ValueError):
+                lifecycle.issue_review(json.dumps({**value,**change}),bound,now_ns=now)
+        with self.assertRaises(ValueError):
+            lifecycle.issue_review(json.dumps(value),bound,now_ns=value["expires_ns"])
+        with self.assertRaises(ValueError):
+            lifecycle.apply_argv(bound,parsed)
+        argv=lifecycle.apply_argv(bound,parsed,reviewer="fixture",recovery_key="fixture-recovery-0001")
+        self.assertEqual(argv[1:4],["recover","--apply","--issue"])
+        self.assertIn(bound["issue"],argv)
+
+    def test_issue_postcheck_does_not_equate_release_with_settlement(self):
+        _,bound,_=self.issue_fixture()
+        directory=self.base/"verify"
+        directory.mkdir()
+        value={"review_sha256":REVIEW,"native_retried":False,
+               "native_postcheck":"NOT_REPROBED_AFTER_LEDGER_COMMIT",
+               "recovery":{"original_operation_id":bound["original"],"disposition":"UPDATE_CLAIM_RELEASED",
+                           "operation":{"operation_id":"9"*32,"state":"SUCCEEDED"}},
+               "postcheck":{"state":"DURABLE_ORIGINAL_POSTSTATE_VERIFIED",
+                            "original_state":"UNKNOWN","original_protection":"REVIEWED_RELEASED"}}
+        path=directory/"apply.log"
+        path.write_text(json.dumps(value))
+        record=file_record
+        def observed(path,*args,**kwargs):
+            return bound["binary"] if path==lifecycle.INSTALLED else record(path,*args,**kwargs)
+        with patch("bob_lifecycle.file_record",side_effect=observed):
+            result=lifecycle.verify(self.root,bound,{"review":REVIEW,"leaf":lifecycle.RECOVERY_LEAVES[1]},directory)
+            self.assertEqual(result["verdict"],"DURABLE_REVIEW_VERIFIED")
+            self.assertEqual(result["next_check"],"INDEPENDENT_ORIGINAL_OPERATION_AND_ACTIVITY")
+            self.assertEqual(lifecycle.verify(self.root,bound,{"review":REVIEW,"leaf":lifecycle.RECOVERY_LEAVES[0]},directory)["verdict"],"REVIEW_REQUIRED")
+
+    def test_issue_apply_passes_exact_stdin_and_keeps_distinct_result(self):
+        now,bound,value=self.issue_fixture()
+        directory=self.base/"issue"
+        directory.mkdir()
+        (directory/"native").mkdir()
+        original=json.dumps(value,indent=2)+"\n"
+        path=directory/"native/plan.stdout.json"
+        path.write_text(original)
+        receipt={"scope":"LOCAL_LIFECYCLE_REVIEW","verdict":"PLAN_READY_FOR_EXPLICIT_REVIEW",
+                 "approval_granted":False,"binding":bound,"native_plan":file_record(path)}
+        write_json(directory/"review.json",receipt)
+        sha=file_record(directory/"review.json")["sha256"]
+        with patch("bob_lifecycle.binding",return_value=bound),patch("bob_lifecycle.time.time_ns",return_value=now),patch(
+                "bob_lifecycle.invoke",return_value={"verdict":"PASS","exit_code":0}) as run,patch(
+                "bob_lifecycle.verify",return_value={"verdict":"DURABLE_REVIEW_VERIFIED"}) as verify:
+            options=dict(receipt_sha=sha,action="recover-issue",project=PROJECT,
+                         reviewer="fixture",recovery_key="fixture-recovery-0001")
+            with self.assertRaises(ValueError):
+                lifecycle.apply(self.root,COMMIT,directory,**options)
+            run.assert_not_called()
+            result=lifecycle.apply(self.root,COMMIT,directory,approve_local=True,**options)
+            self.assertEqual(result["verdict"],"DURABLE_REVIEW_VERIFIED")
+            self.assertEqual(run.call_args.kwargs["input_bytes"],original.encode())
+            verify.assert_called_once()
+            with self.assertRaises(FileExistsError):
+                lifecycle.apply(self.root,COMMIT,directory,approve_local=True,**options)
+            run.assert_called_once()
+
     def test_refused_or_wrong_native_plan(self):
         for change in ({"ready":False},{"blockers":["BLOCKED"]},{"project":"user-99"},
                        {"incus_instances":["foreign"]},{"sqlite":{"boxes":["owned"],"unresolved_operations":0}},

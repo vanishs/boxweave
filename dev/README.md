@@ -187,15 +187,24 @@ in `review.json`. Review the original native plan and its effects. The
 receipt SHA-256 identifies the review; it is not approval.
 
 An authorized local caller can explicitly select `lifecycle-apply --kind
-install|retirement|upgrade|project-repair --root ROOT --commit COMMIT --project PROJECT
+install|retirement|upgrade|project-repair|recover-issue --root ROOT --commit COMMIT --project PROJECT
 --output-dir REVIEW_DIR --receipt-sha256 SHA --approve-local` after that
 review. This dispatches only the matching documented native apply, with its
 original exact review checks. The explicit approval must come from the
 authorized caller; the read-only pipeline cannot grant it. The result
 records native exit and bounded postconditions. Inspect the same directory
 after interruption; do not replay an uncertain effect. Nonempty retirement,
-issue-bound UNKNOWN recovery, resume and arbitrary shell commands are not implemented
+resume and arbitrary shell commands are not implemented
 by this initial execution adapter. Native operator workflows remain intact.
+
+Issue-bound recovery uses `lifecycle-plan --kind recover-issue --issue ID
+--original OPERATION_ID` against the exact installed source. Apply requires
+the separately reviewed receipt, explicit local approval, reviewer and
+distinct recovery key. The original native JSON is passed unchanged to the
+native CLI. Expired or unsupported reviews refuse without dispatch. A
+`DURABLE_REVIEW_VERIFIED` result records the native durable postcheck, not
+independent Native settlement or a successful original effect. Follow the
+same original Operation and Activity with an independently authorized client.
 
 For an independently authorized file Artifact recipient, the typed
 `artifact-handoff` pipeline stage binds project, expected_commit, artifact_id,
@@ -203,6 +212,13 @@ size and sha256, uses the existing Artifact reader and verifies the local
 published bytes. A read-only pipeline requires an explicitly configured
 client but not mutation or disposable-workload flags. No new credential
 issuance or transport path is added.
+
+The terminal `lifecycle-review` pipeline stage produces the same
+`review.json` receipt accepted by `lifecycle-apply`; build or imported
+candidate receipts feed fresh install and upgrade. For installed retirement,
+Project repair and issue recovery the build reference is null. The manifest
+does not contain approval, reviewer or recovery key. A ready effect stops at
+review; a verified no-change Project repair completes without dispatch.
 
 ## Composed development pipeline
 
