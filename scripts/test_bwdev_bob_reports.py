@@ -40,6 +40,14 @@ class ReportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             bob_reports.summarize(data)
 
+    def test_busy_is_a_recorded_blocker(self):
+        data = index()
+        data["verdict"] = "BLOCKED_BUSY"
+        data["stages"][0]["verdict"] = "BLOCKED_BUSY"
+        result = bob_reports.summarize(data)
+        self.assertEqual(result["recorded_verdict"], "BLOCKED_BUSY")
+        self.assertEqual(result["stages"][0]["recorded_verdict"], "BLOCKED_BUSY")
+
     def test_conflicting_or_invalid_index(self):
         for change in ({"source_commit": "b" * 40}, {"schema_version": True},
                        {"elapsed_seconds": float("nan")}, {"stages": []},

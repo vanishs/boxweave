@@ -35,6 +35,52 @@ def cli_parser() -> argparse.ArgumentParser:
     p = subs.add_parser("call", help="typed tool call; default blocks all mutation and unannotated tools")
     p.add_argument("name")
     p.add_argument("--args-file", type=Path, help="JSON object containing tool parameters")
+    p = subs.add_parser("operation", help="read-only wait and optional Exec stream digest")
+    p.add_argument("operation_id")
+    p.add_argument("--wait-seconds", type=float, default=30)
+    p.add_argument("--exec-output", action="store_true")
+    p.add_argument("--expected-exit", type=int, default=0)
+    p.add_argument("--max-stream-bytes", type=int, default=1024*1024)
+    p = subs.add_parser("transfer-status", help="read-only original staged-transfer progress")
+    p.add_argument("transfer_id")
+    p = subs.add_parser("transfer-copy", help="verified exclusive copy on disposable fixtures")
+    p.add_argument("--source-box", required=True)
+    p.add_argument("--source-path", required=True)
+    p.add_argument("--destination-box", required=True)
+    p.add_argument("--destination-path", required=True)
+    p.add_argument("--sha256", required=True)
+    p.add_argument("--journal", type=Path, required=True)
+    p = subs.add_parser("transfer-upload", help="bounded verified staged upload on a disposable fixture")
+    p.add_argument("--source", type=Path, required=True)
+    p.add_argument("--destination-box", required=True)
+    p.add_argument("--destination-path", required=True)
+    p.add_argument("--chunk-bytes", type=int, default=65536)
+    p.add_argument("--journal", type=Path, required=True)
+    p = subs.add_parser("artifact-seal", help="seal an exact reviewed disposable guest file")
+    p.add_argument("--source-box", required=True)
+    p.add_argument("--source-path", required=True)
+    p.add_argument("--size", type=int, required=True)
+    p.add_argument("--sha256", required=True)
+    p.add_argument("--journal", type=Path, required=True)
+    p = subs.add_parser("artifact-publish", help="publish a reviewed file Artifact into a disposable guest")
+    p.add_argument("--artifact-id", required=True)
+    p.add_argument("--size", type=int, required=True)
+    p.add_argument("--sha256", required=True)
+    p.add_argument("--destination-box", required=True)
+    p.add_argument("--destination-path", required=True)
+    p.add_argument("--journal", type=Path, required=True)
+    p = subs.add_parser("artifact-verify", help="read-only verify all bytes of a reviewed file Artifact")
+    p.add_argument("--artifact-id", required=True)
+    p.add_argument("--project", required=True)
+    p.add_argument("--size", type=int, required=True)
+    p.add_argument("--sha256", required=True)
+    subs.add_parser("workflow-catalog", help="discover typed workflow stage inputs offline")
+    p = subs.add_parser("workflow-plan", help="compile typed workflow without connecting")
+    p.add_argument("manifest", type=Path)
+    p = subs.add_parser("workflow-run", help="execute a reviewed typed disposable-fixture workflow")
+    p.add_argument("manifest", type=Path)
+    p.add_argument("--plan-sha256", required=True)
+    p.add_argument("--journal", type=Path, required=True)
     p = subs.add_parser("recover", help="read-only bounded original/UNKNOWN recovery by work_ref")
     p.add_argument("--work-ref", required=True)
     p.add_argument("--max-items", type=int, default=100)
@@ -56,6 +102,16 @@ def cli_parser() -> argparse.ArgumentParser:
     p.add_argument("--inputs", type=Path, required=True)
     p.add_argument("--output-dir", type=Path, required=True)
     p.add_argument("--batch-id")
+    p = subs.add_parser("recovery-review", help="inspect exact original using native read-only recovery diagnosis")
+    p.add_argument("operation_id")
+    p.add_argument("--project",required=True)
+    p.add_argument("--commit",required=True)
+    p = subs.add_parser("continue-review", help="review exact journal and optionally original receipts")
+    p.add_argument("journal", type=Path)
+    p.add_argument("--run-id", required=True)
+    p.add_argument("--observe", action="store_true")
+    p.add_argument("--project")
+    p.add_argument("--commit")
     p = subs.add_parser("recover-journal", help="inspect journal; optional live read-only observation")
     p.add_argument("journal", type=Path)
     p.add_argument("--observe", action="store_true")
@@ -70,6 +126,36 @@ def main(argv: list[str] | None = None) -> int:
     if args.ack_disposable and not args.allow_mutations:
         print("ERROR: --ack-disposable is meaningful only with --allow-mutations", file=sys.stderr)
         return 2
+    if args.action == "recovery-review":
+        try:
+            from mcp_continue import recovery_review
+            if args.allow_mutations or args.report:
+                raise ValueError("recovery review is read-only")
+            token = token_from_file(args.token_file) if args.token_file else token_from_env(args.token_env)
+            with LoopbackMCP(args.url,token=token,timeout=args.timeout,allow_mutations=False) as client:
+                result=recovery_review(client,args.operation_id,project=args.project,commit=args.commit)
+            print(json.dumps(result,indent=2,sort_keys=True))
+            return 0 if result["verdict"]=="NOT_REQUIRED" else 1
+        except (MCPError,ValueError,KeyError,TypeError,OSError):
+            print("ERROR: recovery observation unavailable or mismatched",file=sys.stderr)
+            return 2
+    if args.action == "continue-review":
+        try:
+            from mcp_continue import review
+            if args.allow_mutations or args.report:
+                raise ValueError("continuation review is read-only")
+            if args.observe:
+                token = token_from_file(args.token_file) if args.token_file else token_from_env(args.token_env)
+                with LoopbackMCP(args.url,token=token,timeout=args.timeout,allow_mutations=False) as client:
+                    result=review(args.journal,expected_run=args.run_id,client=client,
+                                  project=args.project,commit=args.commit)
+            else:
+                result=review(args.journal,expected_run=args.run_id)
+            print(json.dumps(result,indent=2,sort_keys=True))
+            return 0 if result["verdict"]!="REVIEW_REQUIRED" else 1
+        except (MCPError,ValueError,KeyError,TypeError,OSError):
+            print("ERROR: continuation evidence unavailable or mismatched",file=sys.stderr)
+            return 2
     if args.action == "validate":
         try:
             suite = validate(read_json(args.scenario))
@@ -78,7 +164,7 @@ def main(argv: list[str] | None = None) -> int:
         except (ValueError, KeyError, TypeError, OSError):
             print("ERROR: invalid scenario (details omitted)", file=sys.stderr)
             return 2
-    if args.action in ("list", "recover-journal") and args.allow_mutations:
+    if args.action in ("list", "recover-journal", "operation", "transfer-status", "artifact-verify") and args.allow_mutations:
         print("ERROR: selected action is read-only", file=sys.stderr)
         return 2
     if args.action == "list" or (args.action == "recover-journal" and not args.observe):
@@ -94,6 +180,81 @@ def main(argv: list[str] | None = None) -> int:
         except (ValueError, KeyError, TypeError, OSError):
             print("ERROR: invalid manifest or journal", file=sys.stderr)
             return 2
+    if args.action in ("workflow-catalog", "workflow-plan", "workflow-run"):
+        try:
+            from mcp_workflow import compile_workflow, compact_result, read_manifest, catalog
+            from mcp_transfer import execute
+            if args.report or (args.action != "workflow-run" and args.allow_mutations):
+                raise ValueError("workflow plan is offline; run uses its own journal")
+            if args.action == "workflow-run" and not (args.allow_mutations and args.ack_disposable):
+                raise ValueError("workflow run requires explicit disposable-fixture opt-in")
+            if args.action == "workflow-catalog":
+                print(json.dumps(catalog(), indent=2, sort_keys=True))
+                return 0
+            case, plan = compile_workflow(read_manifest(args.manifest))
+            if args.action == "workflow-plan":
+                print(json.dumps(plan, indent=2, sort_keys=True))
+                return 0
+            if plan["plan_sha256"] != args.plan_sha256:
+                raise ValueError("reviewed workflow plan changed")
+            token = token_from_file(args.token_file) if args.token_file else token_from_env(args.token_env)
+            with LoopbackMCP(args.url, token=token, timeout=args.timeout,
+                             allow_mutations=args.allow_mutations) as mcp:
+                result = execute(mcp, case, args.journal, uuid.uuid4().hex)
+            print(json.dumps(compact_result(result, plan, args.journal), indent=2, sort_keys=True))
+            return 0 if result["verdict"] == "PASS" else 1
+        except (MCPError, ValueError, KeyError, TypeError, OSError):
+            print("ERROR: workflow rejected or incomplete; inspect any original journal", file=sys.stderr)
+            return 1
+    if args.action in ("transfer-copy", "transfer-upload", "transfer-status",
+                       "artifact-seal", "artifact-publish", "artifact-verify"):
+        try:
+            from mcp_transfer import copy_case, upload_case, read_source, execute, status, target
+            from mcp_artifact import seal_case, publish_case, verify
+            from artifact_handoff import HandoffError
+            if args.report:
+                raise ValueError("transfer uses its own bounded JSON and journal")
+            if args.action not in ("transfer-status", "artifact-verify"):
+                if not args.allow_mutations or not args.ack_disposable:
+                    raise ValueError("mutation requires explicit disposable-fixture opt-in")
+                if args.action == "artifact-seal":
+                    case = seal_case(target(args.source_box, args.source_path), args.size, args.sha256)
+                else:
+                    dest = target(args.destination_box, args.destination_path)
+                    if args.action == "transfer-copy":
+                        case = copy_case(target(args.source_box, args.source_path), dest, args.sha256)
+                    elif args.action == "transfer-upload":
+                        case = upload_case(read_source(args.source), dest, chunk_bytes=args.chunk_bytes)
+                    else:
+                        case = publish_case(args.artifact_id, args.size, args.sha256, dest)
+            token = token_from_file(args.token_file) if args.token_file else token_from_env(args.token_env)
+            with LoopbackMCP(args.url, token=token, timeout=args.timeout,
+                             allow_mutations=args.allow_mutations) as mcp:
+                if args.action == "transfer-status":
+                    result = status(mcp, args.transfer_id)
+                    rc = 0
+                elif args.action == "artifact-verify":
+                    result = verify(mcp, project=args.project, artifact_id=args.artifact_id,
+                                    size=args.size, digest=args.sha256)
+                    rc = 0 if result["verdict"] == "VERIFIED_ARTIFACT" else 1
+                else:
+                    run_id = uuid.uuid4().hex
+                    result = execute(mcp, case, args.journal, run_id)
+                    result = {"run_id": run_id, "verdict": result["verdict"],
+                              "journal": str(args.journal), "tool_calls": result["tool_calls"],
+                              "steps": [{"step": r["step"], "verdict": r["verdict"],
+                                         **({"receipt": r["receipt"]} if "receipt" in r else {}),
+                                         **({"diagnostic": r["diagnostic"]} if "diagnostic" in r else {})}
+                                        for r in result["records"]]}
+                    rc = 0 if result["verdict"] == "PASS" else 1
+            print(json.dumps(result, indent=2, sort_keys=True))
+            return rc
+        except HandoffError as exc:
+            print(exc.code + ": Artifact verification refused", file=sys.stderr)
+            return 1
+        except (MCPError, ValueError, KeyError, TypeError, OSError):
+            print("ERROR: preparation or observation failed; preserve any existing journal", file=sys.stderr)
+            return 1
     report = ProbeReport("boxweave-python-loopback-" + args.action)
     try:
         if args.action in ("run-many", "recover-journal"):
@@ -154,6 +315,15 @@ def main(argv: list[str] | None = None) -> int:
                 elif args.require_activity:
                     report.check("required_activity_exposed", False)
                 result = report.as_dict()
+            elif args.action == "operation":
+                from mcp_operation import observe
+                if args.report:
+                    raise ValueError("operation emits its own bounded JSON; redirect stdout")
+                result = observe(mcp, args.operation_id, seconds=args.wait_seconds,
+                                 exec_output=args.exec_output, expected_exit=args.expected_exit,
+                                 max_stream_bytes=args.max_stream_bytes)
+                print(json.dumps(result, indent=2, sort_keys=True))
+                return 0 if result["verdict"] in ("OPERATION_SUCCEEDED", "EXEC_VERIFIED") else 1
             elif args.action == "call":
                 params = json.loads(args.args_file.read_text(encoding="utf-8")) if args.args_file else {}
                 if not isinstance(params, dict):

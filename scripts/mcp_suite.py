@@ -13,6 +13,8 @@ from pathlib import Path
 
 from mcp_testkit import FINAL_STATES, MUTATIONS, RECOVERY_READ_MODES, MCPError, MCPToolError, MCPUnsafeMutation
 
+from mcp_operation import observations
+
 NAME = re.compile(r"[a-zA-Z_][a-zA-Z0-9_]*")
 ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}")
 VAR = re.compile(r"[$][{]([a-zA-Z_][a-zA-Z0-9_]*)[}]")
@@ -402,15 +404,12 @@ def run(suite, client, *, inputs, run_id, journal, evidence_kind="LOOPBACK_MCP",
                 oid = value.get("operation_id")
                 if not isinstance(oid, str) or not OID.fullmatch(oid):
                     raise ValueError("missing original receipt")
-                deadline = time.monotonic() + step["wait"]["timeout_seconds"]
-                while True:
+                def count_observation():
+                    nonlocal calls
                     calls += 1
-                    remaining = max(0, deadline - time.monotonic())
-                    wait_ms = min(2000, int(remaining * 1000))
-                    value = client.call("operation_get", {"operation_id": oid, "wait_ms": wait_ms}).structured
-                    op = value.get("operation", {})
-                    if op.get("operation_id") != oid:
-                        raise ValueError("original operation mismatch")
+                for value in observations(client, oid, seconds=step["wait"]["timeout_seconds"],
+                                          interval=interval, on_attempt=count_observation):
+                    op = value["operation"]
                     state = op.get("state")
                     record["receipt"].update(summary_receipt(value))
                     journal.append({"event": "observation", "step": step["id"], **record["receipt"]})
@@ -437,11 +436,8 @@ def run(suite, client, *, inputs, run_id, journal, evidence_kind="LOOPBACK_MCP",
                         if state != step["wait"]["state"]:
                             record["verdict"] = "FAIL"
                         break
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        record["verdict"] = "BLOCKED_TIMEOUT"
-                        break
-                    time.sleep(min(interval, remaining))
+                else:
+                    record["verdict"] = "BLOCKED_TIMEOUT"
             elif mutation and value.get("state") not in TERMINAL and "expect_error" not in step:
                 record["verdict"] = "BLOCKED_UNKNOWN" if value.get("state") == "UNKNOWN" else "BLOCKED_UNSETTLED"
             # Read replies can name an original ID without returning its state.

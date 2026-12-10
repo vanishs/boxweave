@@ -198,4 +198,83 @@ Previous candidate `4dcc5abb866299b8c406c0ed3fa8d92f9d357743`: [Quality Gate run
 
 S1.2/S1.5 improvement: portable acceptance already writes a stable run index, but comparison required manual extraction of stage outcomes and counters across runs. Add optional offline bob mcp-report for one to eight explicitly selected report directories, using their existing index.json and a bounded validated field projection. Preserve the recorded verdict and evidence kind; do not treat the read as new live proof, infer missing owner-action counts, read credential records or replay any original. Compare selected cases only, not performance equivalence. Added regression tests for missing/corrupt indexes, source mismatch, incomplete recorded success, blocked states, symlink refusal, size bounds and CLI output. Current change awaits full repository CI; no new local test execution is claimed.
 
-S1.1/initial offline planner has previous source CI evidence; S1.2 report reuse has additional implementation pending CI. S1.3 actual non-maintenance integrations, S1.4 installed maintenance validation and S1.5 repeated native candidate comparisons remain open. The stricter zero-human-shell goal remains unverified; no new live execution or authority path, RC publication or Controller changes were made.
+### S1 implementation batch — reusable MCP foundation
+
+Build and validate coherent batches of reusable modules before remote CI. The first batch combines original observation/Exec verification, staged transfer and copy, sealed Artifact verification/publication and compact journal inspection. The optional typed workflow compiler composes these existing module contracts into the existing scenario runner; it does not introduce another transport, arbitrary command executor or persistent task controller. Its offline catalog and reviewed plan bind exact stage inputs, candidate identity and source digests. Preserve the independently usable tools.
+
+Native historical-candidate witnesses: two independent installed controllers passed the existing staged-transfer and cross-Box-copy cases (75/76 recorded stage calls; 59.930/62.787 seconds); the new composed upload/seal/publish/copy scenario subsequently passed in the independently installed f440056b74eab6a14fba7b539d2d764227fe9870 lab (21 steps, 30 scenario calls, 70,013 bytes, independently verified Artifact digest, 45.378-second enclosing fixture cycle, exact cleanup). Ordinary owner shell relay was zero in these witnessed runs. These are local native development-tool observations, not acceptance of the current candidate or a real independent recipient.
+
+Remaining batches cover workspace/source/build/test integration and the existing installed lifecycle paths, then broader cross-candidate composition and end-to-end verification. B2 witness: the next local source commit 1bd9ec5e1dfb9aefbea48b44ed430c294ef52c48 was bundled (11,177,920 bytes), transferred to an independent retired lab, verified, checked out at its exact tree and built using the existing pinned Go 1.26.10 CGO candidate recipe. All four selected Python check groups and candidate build/SQLite smoke passed; local binary 40,191,760 bytes, SHA-256 1a56e097f99239a7cd8caebd5910a43698a74cae270e77be273ae15894ac545d. No release claim.
+
+B3 witness: read-only installed status/maintenance Doctor and fresh plan returned; Doctor reported three review blockers. Fresh plan preflight reported KNOWN_LXC255_POLICY_BYTES_REVIEW_REQUIRED. Upgrade of the historical installed lab returned not ready (UPGRADE_NATIVE_QUARANTINE_UNVERIFIED); matching historical retirement wrapper refused the unrecognized ledger.sqlite.artifact-stage state file; retirement-resume refused absent matching original audit. These are recorded native refusals, not successful lifecycle acceptance. The adapter now projects typed diagnostics, preserves private evidence, and retains independent original authorization and approval. No Apply, Recover mutation or retirement was performed. Full installed lifecycle and cross-candidate acceptance remain open.
+
+B3 follow-up: the actual historical Doctor's policy MATCH was version-relative.
+The new advisory triage tool compared six observed capabilities to the exact
+candidate source: five matched, one differed (GPU policy). It also confirmed
+the historical retirement source did not mention the rejected Artifact Stage
+layout marker, while the candidate source did. This is source/evidence
+comparison, not a proof of the sole upgrade blocker or permission to use a
+different uninstaller. The matching installed local project-repair plan
+returned MATCH, repairable=false, nine observed settings. The tool retains
+that state separately from upgrade readiness and recognizes absent original
+retirement evidence. The known LXC fresh-plan policy-bytes warning is an
+observation requiring review, not by itself a refusal. No native policy,
+state layout or original journal was altered. B3 remains partial.
+
+B3 composition follow-up: the local maintenance-preflight adapter now
+consumes an exact successful workspace build receipt, rechecks the source
+tree, binary and wrapper digests, and composes the existing native plan.
+The independent retired lab successfully observed the retained candidate
+and LXC policy-byte review warning without installation. The continuation
+review binds the original journal, controller Project/commit and work
+identity. Eight original Operations from the prior 21-step native witness
+were re-observed as SUCCEEDED through the authorized read-only local MCP
+acceptance client. The new recovery-review adapter inspected the exact
+previous Artifact original and observed native NOT_REQUIRED/ORIGINAL_TERMINAL,
+without replay. UNKNOWN/missing-receipt and review-only outcomes have
+focused regression coverage, not a live UNKNOWN reconciliation witness.
+These are reusable foundation tools; native lifecycle effects, real
+interruption/recovery acceptance and B4 unified execution remain open.
+
+B4 initial general composition: `bob_local.py pipeline-catalog/plan/run/inspect`
+provides a single typed ordered stage manifest over workspace, MCP workflow,
+continuation, native-lane description and terminal lifecycle preflight.
+Compile-time dependencies bind the reviewed plan; exclusive intent/result
+files and receipt digests preserve incomplete steps without automatic replay.
+Use existing adapters rather than a second MCP runner. The N2 hosted lane
+retains its fresh hosted Ubuntu VM predicates; a nested lab is not such a VM.
+Actual lifecycle mutation/positive recovery and repeated current-candidate
+acceptance remain open.
+
+B4 continuation extension: explicit successful nonfinal stage pauses bind
+the completed prefix and exact remaining manifest; the same pipeline can
+resume only the unstarted suffix. An exclusive directory lock and durable
+intent/result/pause records prevent overlapping local execution and reject
+a missing/uncertain result, changed plan or changed receipt. This is not
+automatic recovery of an interrupted mutation or an approval mechanism.
+
+B4 source handoff extension: the portable source receipt records exact
+commit/tree and bundle bytes independent of sender paths. Local source export,
+receipt-checked preparation and checks/build on the prepared tree compose
+as typed stages; a transferred bundle and receipt can be imported at an
+independent Box. Use the existing native transfer for cross-Box delivery
+rather than the small in-memory staged-upload helper. The receipt does not
+confer transport authority or prove source trust. This remains development
+source handoff, not full lifecycle acceptance.
+
+B4 candidate handoff extension: portable receipt export/import carries
+the exact original build receipt digest, source identity, version,
+architecture and matching binary/wrapper digests across environments.
+The recipient verifies the explicitly reviewed bytes and uses a private
+exclusive copy; this is not a local build proof or release attestation.
+The typed pipeline composes candidate import with terminal native
+maintenance preflight without rebuilding or changing native authority.
+
+Consolidation: use one reviewed-object reader for portable source/candidate
+receipts, including duplicate-key rejection. Pipeline receipts now bind the
+actual bounded MCP journal bytes; inspection and continuation recheck that
+binding. Existing unbound historical journals remain evidence, not new
+resume inputs. All new test modules are discovered by the existing
+ci-python target; no additional CI lane is needed for these regressions.
+
+The first typed stage set is not the final general orchestration layer. S1.3 is partial; S1.4 and S1.5 remain open. The whole-BOB zero-human-shell goal remains unverified. No new authorization path, RC publication or Controller changes.
