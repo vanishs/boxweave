@@ -183,6 +183,66 @@ class LifecycleTests(unittest.TestCase):
                 lifecycle.apply(self.root,COMMIT,directory,approve_local=True,**options)
             run.assert_called_once()
 
+    def test_simulated_recovery_flow_through_real_subprocess(self):
+        """Synthetic end-to-end adapter test; never dispatch an installed native action."""
+        import sys
+        from bob_workspace import invoke as child_invoke
+        now,bound,plan_value=self.issue_fixture()
+        directory=self.base/"simulated-review"
+        payload=json.dumps(plan_value,indent=2)+"\n"
+        simulated={"review_sha256":REVIEW,"native_retried":False,
+                   "native_postcheck":"NOT_REPROBED_AFTER_LEDGER_COMMIT",
+                   "recovery":{"original_operation_id":bound["original"],"disposition":"SETTLED",
+                               "operation":{"operation_id":"9"*32,"state":"SUCCEEDED"}},
+                   "postcheck":{"state":"DURABLE_ORIGINAL_POSTSTATE_VERIFIED",
+                                "original_state":"SUCCEEDED","original_protection":"NOT_UNKNOWN"}}
+        # Only ordinary temporary files, separate from every installed path.
+        fixture=self.base/"synthetic-state.json"
+        fixture.write_text(json.dumps({"state":"UNKNOWN"}))
+        def fixture_plan(root,argv,output,name):
+            self.assertEqual(argv[0],str(self.binary))
+            (output/(name+".stdout.json")).write_text(payload)
+            return {"verdict":"OBSERVED"},plan_value
+        def fixture_dispatch(root,argv,log,**kwargs):
+            self.assertEqual(argv[0],str(self.binary))
+            # Never execute the proposed native argv. The child validates the
+            # byte transport and changes only this toy JSON fixture.
+            program=("import json,sys,pathlib; "
+                     "assert sys.stdin.buffer.read()==bytes.fromhex(sys.argv[1]); "
+                     "p=pathlib.Path(sys.argv[2]); "
+                     "assert json.loads(p.read_text())=={'state':'UNKNOWN'}; "
+                     "p.write_text(json.dumps({'state':'SUCCEEDED'})); "
+                     "print(sys.argv[3])")
+            return child_invoke(root,[sys.executable,"-I","-B","-c",program,
+                                      payload.encode().hex(),str(fixture),json.dumps(simulated)],
+                                log,timeout=5,input_bytes=kwargs["input_bytes"])
+        with patch("bob_lifecycle.INSTALLED",self.binary),patch(
+                "bob_lifecycle.binding",return_value=bound),patch(
+                "bob_lifecycle.time.time_ns",return_value=now),patch(
+                "bob_lifecycle.observed_json",side_effect=fixture_plan),patch(
+                "bob_lifecycle.invoke",side_effect=fixture_dispatch) as dispatch:
+            review=lifecycle.review(self.root,COMMIT,directory,action="recover-issue",
+                                    project=PROJECT,issue=bound["issue"],original=bound["original"])
+            self.assertEqual(review["verdict"],"PLAN_READY_FOR_EXPLICIT_REVIEW")
+            self.assertFalse(review["approval_granted"])
+            self.assertEqual(json.loads(fixture.read_text()),{"state":"UNKNOWN"})
+            self.assertEqual(lifecycle.inspect(directory)["verdict"],"NOT_DISPATCHED")
+            opts=dict(receipt_sha=review["receipt_sha256"],action="recover-issue",project=PROJECT,
+                      reviewer="fixture",recovery_key="fixture-recovery-0001")
+            with self.assertRaises(ValueError):
+                lifecycle.apply(self.root,COMMIT,directory,**opts)
+            dispatch.assert_not_called()
+            result=lifecycle.apply(self.root,COMMIT,directory,approve_local=True,**opts)
+            self.assertEqual(result["apply"]["exit_code"],0)
+            self.assertEqual(result["verdict"],"DURABLE_REVIEW_VERIFIED")
+            self.assertTrue(all(result["verify"]["checks"].values()))
+            self.assertEqual(json.loads(fixture.read_text()),{"state":"SUCCEEDED"})
+            self.assertEqual(lifecycle.inspect(directory),result)
+            self.assertEqual(result["verify"]["next_check"],"INDEPENDENT_ORIGINAL_OPERATION_AND_ACTIVITY")
+            with self.assertRaises(FileExistsError):
+                lifecycle.apply(self.root,COMMIT,directory,approve_local=True,**opts)
+            dispatch.assert_called_once()
+
     def test_refused_or_wrong_native_plan(self):
         for change in ({"ready":False},{"blockers":["BLOCKED"]},{"project":"user-99"},
                        {"incus_instances":["foreign"]},{"sqlite":{"boxes":["owned"],"unresolved_operations":0}},
