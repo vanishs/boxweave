@@ -208,7 +208,7 @@ class PublisherTests(unittest.TestCase):
     def test_publish_only_draft_visibility_and_latest(self):
         self.p.protected_head=Mock(return_value=self.source)
         self.p.bind({"source":self.source,"prerelease":False,"files":{"x":{"size":1,"sha256":c.sha(b"x")}}},42)
-        inv={"x":{"id":1,"state":"uploaded","size":1}}
+        inv={"x":{"id":1,"name":"x","state":"uploaded","size":1}}
         self.p._draft=Mock(return_value=inv)
         self.p.asset_bytes=Mock(return_value=b"x")
         self.p.publish_draft(42,True)
