@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 156" role="img" aria-labelledby="title">
+  <title id="title">BoxWeave</title>
+  <!-- Open host box, three contained Boxes, and an interwoven lifting strap. -->
+  <g stroke="#263d88" stroke-width="4.5" stroke-linejoin="round">
+    <path d="M20 99 64 75 108 99 64 124Z" fill="#dceaff"/>
+    <path d="M20 99 64 124 64 146 20 121Z" fill="#edf3ff"/>
+    <path d="M64 124 108 99 108 121 64 146Z" fill="#c4d9ff"/>
+  </g>
+  <g stroke="#f0f6ff" stroke-width="1.25" stroke-linejoin="round">
+    <g transform="translate(64 78)">
+      <path d="M0 0 13 7.5 0 15 -13 7.5Z" fill="#92bcfa"/>
+      <path d="M-13 7.5 0 15 0 30 -13 22.5Z" fill="#427bd8"/>
+      <path d="M0 15 13 7.5 13 22.5 0 30Z" fill="#2862bf"/>
+    </g>
+    <g transform="translate(46 91)">
+      <path d="M0 0 13 7.5 0 15 -13 7.5Z" fill="#92bcfa"/>
+      <path d="M-13 7.5 0 15 0 30 -13 22.5Z" fill="#427bd8"/>
+      <path d="M0 15 13 7.5 13 22.5 0 30Z" fill="#2862bf"/>
+    </g>
+    <g transform="translate(82 91)">
+      <path d="M0 0 13 7.5 0 15 -13 7.5Z" fill="#92bcfa"/>
+      <path d="M-13 7.5 0 15 0 30 -13 22.5Z" fill="#427bd8"/>
+      <path d="M0 15 13 7.5 13 22.5 0 30Z" fill="#2862bf"/>
+    </g>
+  </g>
+  <!-- Front rim conceals the lower parts of the contained Boxes. -->
+  <g stroke="#263d88" stroke-width="4.5" stroke-linejoin="round">
+    <path d="M20 99 64 124 64 146 20 121Z" fill="#edf3ff"/>
+    <path d="M64 124 108 99 108 121 64 146Z" fill="#c4d9ff"/>
+  </g>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M64 6V30" stroke="#2159bd" stroke-width="9"/>
+    <path d="M64 30C45 36 48 44 64 55L103 95Q108 101 108 110V119Q108 126 101 130L64 149 27 130Q20 126 20 119V110Q20 101 25 95L64 55C80 44 83 36 64 30" stroke="#2268d8" stroke-width="9"/>
+    <path d="M55 42 73 56" stroke="#dceaff" stroke-width="12"/>
+    <path d="M55 42 73 56" stroke="#2868d4" stroke-width="9"/>
+    <path d="M72 40 56 54" stroke="#dceaff" stroke-width="12"/>
+    <path d="M72 40 56 54" stroke="#438cf0" stroke-width="9"/>
+  </g>
+</svg>
