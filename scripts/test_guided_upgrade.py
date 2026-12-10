@@ -7,7 +7,7 @@ import unittest
 import sys
 import stat
 from types import SimpleNamespace
-from contextlib import redirect_stdout
+from contextlib import contextmanager, nullcontext, redirect_stdout
 import subprocess
 from unittest.mock import patch, Mock
 
@@ -375,6 +375,7 @@ class UpgradeInstallerTests(unittest.TestCase):
             command = Mock(return_value=cold)
             with patch.dict(NS, {"confirm_terminal": terminal, "upgrade_command": Mock(return_value=review),
                                  "maintenance_command": command, "current_host_digest": Mock(return_value=OLD),
+                                 "maintenance_service_lock": nullcontext,
                                  "root_binary_sha": Mock(side_effect=[SHA, OLD])}), patch("subprocess.run") as run, redirect_stdout(io.StringIO()):
                 with self.assertRaises(ERR):
                     NS["run_historical_preparation"](args, candidate, common, review, SHA, "1.1.0", "2"*40, manifest, OLD)
@@ -385,6 +386,68 @@ class UpgradeInstallerTests(unittest.TestCase):
                     run.assert_called_once_with(["systemctl", "stop", "boxweave.service"], check=True, timeout=120)
                     command.assert_called_once()
                     self.assertEqual(command.call_args.args[0][-1], "--plan")
+
+    def test_historical_transitions_share_lock_and_recheck_before_restart(self):
+        manifest, review = self.historical_review()
+        args = self.args()
+        candidate = Path("/candidate")
+        common = ("-source-binary", str(candidate), "-expect-sha256", SHA)
+        cold = dict(project=args.project, state="DRIFT", repairable=True, review_sha256=PREV,
+                    settings=[dict(key="backups.compression_algorithm", present=False, actual="", expected="zstd", repairable=True)])
+        match = dict(project=args.project, state="MATCH", repairable=False)
+        for changed in (False, True):
+            held = False
+            transitions = []
+
+            @contextmanager
+            def lock():
+                nonlocal held
+                self.assertFalse(held)
+                held = True
+                try:
+                    yield
+                finally:
+                    held = False
+
+            def online(*a, **kw):
+                self.assertTrue(held)
+                return review
+
+            def command(argv):
+                if "--apply" in argv:
+                    self.assertFalse(held)
+                    return match
+                if held:
+                    return cold if changed else match
+                return cold
+
+            def service(argv, **kw):
+                self.assertTrue(held)
+                transitions.append(argv[1])
+
+            with patch.dict(NS, {"maintenance_service_lock": lock, "confirm_terminal": Mock(),
+                                 "upgrade_command": online, "maintenance_command": command,
+                                 "path_present": Mock(return_value=False), "current_host_digest": Mock(return_value=OLD),
+                                 "root_binary_sha": lambda path: OLD if path == NS["INSTALLED_BINARY"] else SHA}), patch("subprocess.run", side_effect=service), redirect_stdout(io.StringIO()):
+                if changed:
+                    with self.assertRaisesRegex(ERR, "INTERRUPTED_OR_REFUSED"):
+                        NS["run_historical_preparation"](args, candidate, common, review, SHA, "1.1.0", "2"*40, manifest, OLD)
+                    self.assertEqual(transitions, ["stop"])
+                else:
+                    NS["run_historical_preparation"](args, candidate, common, review, SHA, "1.1.0", "2"*40, manifest, OLD)
+                    self.assertEqual(transitions, ["stop", "start"])
+                self.assertFalse(held)
+
+    def test_historical_busy_lock_refuses_before_service_effect(self):
+        manifest, review = self.historical_review()
+        args = self.args()
+        with patch.dict(NS, {"maintenance_service_lock": Mock(side_effect=ERR("UPGRADE_LOCAL_MAINTENANCE_LOCK_BUSY")),
+                             "confirm_terminal": Mock(), "upgrade_command": Mock(), "maintenance_command": Mock()}), patch("subprocess.run") as run, redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(ERR, "MAINTENANCE_LOCK_BUSY"):
+                NS["run_historical_preparation"](args, Path("/candidate"), (), review, SHA, "1.1.0", "2"*40, manifest, OLD)
+            run.assert_not_called()
+            NS["upgrade_command"].assert_not_called()
+            NS["maintenance_command"].assert_not_called()
 
     def test_original_status_never_downloads_or_mutates(self):
         runner = Mock(return_value=dict(phase="IDLE"))

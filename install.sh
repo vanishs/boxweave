@@ -4,6 +4,8 @@
 set -eu
 exec python3 - "$@" <<'PY_BOXWEAVE_INSTALL'
 import argparse
+from contextlib import contextmanager
+import fcntl
 import hashlib
 import ipaddress
 import json
@@ -34,6 +36,7 @@ STATE_DIR = Path("/var/lib/boxweave")
 INSTALLED_BINARY = Path("/usr/local/bin/boxweave")
 INSTALLED_UNIT = Path("/etc/systemd/system/boxweave.service")
 BACKUP_DIR = Path("/var/lib/boxweave-installer-backup")
+MAINTENANCE_LOCK = Path("/run/lock/boxweave-v1-maintenance.lock")
 FORWARD_RECEIPT = Path("/var/lib/boxweave-forward-upgrade-v1.json")
 FORWARD_STAGED = Path("/var/lib/boxweave-forward-candidate-v1")
 FORWARD_BASELINE = "scoped-v2-schema8-forward-v2"
@@ -678,19 +681,45 @@ def verify_preparation_review(review, args):
         raise InstallError("UPGRADE_HISTORICAL_PREPARATION_REVIEW_UNVERIFIED")
 
 
+@contextmanager
+def maintenance_service_lock():
+    # Share the coordinator's local lock only for service transitions.
+    # The cold Project apply acquires its own maintenance lock.
+    fd = os.open(MAINTENANCE_LOCK, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW |
+                 os.O_CLOEXEC | os.O_NONBLOCK, 0o600)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != 0 or st.st_nlink != 1 or stat.S_IMODE(st.st_mode) != 0o600:
+            raise InstallError("UPGRADE_LOCAL_MAINTENANCE_LOCK_UNVERIFIED")
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise InstallError("UPGRADE_LOCAL_MAINTENANCE_LOCK_BUSY") from exc
+        current = MAINTENANCE_LOCK.lstat()
+        if (current.st_dev, current.st_ino) != (st.st_dev, st.st_ino):
+            raise InstallError("UPGRADE_LOCAL_MAINTENANCE_LOCK_UNVERIFIED")
+        yield
+    finally:
+        os.close(fd)
+
+
 def run_historical_preparation(args, candidate, common, review, sha, version, source, manifest, host_digest):
     target_version = review["target"]["build"]["version"]
     print("Historical Project defaults require a separate stopped-controller review. "
           "Only the controller is paused; Incus, Guard and guest workloads remain running.", flush=True)
     confirm_terminal("STOP " + args.project + " FOR " + target_version,
                      "to approve the controller pause")
-    again = upgrade_command(candidate, args, "upgrade-plan", *common, allow_preparation=True)
-    verify_upgrade_review(again, args, manifest, sha, version, source, preparation=True)
-    if (again != review or current_host_digest() != host_digest
-            or root_binary_sha(candidate) != sha or root_binary_sha(INSTALLED_BINARY) != manifest["binary_sha256"]):
-        raise InstallError("UPGRADE_HISTORICAL_PREPARATION_CHANGED")
+    with maintenance_service_lock():
+        again = upgrade_command(candidate, args, "upgrade-plan", *common, allow_preparation=True)
+        verify_upgrade_review(again, args, manifest, sha, version, source, preparation=True)
+        if (again != review or current_host_digest() != host_digest
+                or root_binary_sha(candidate) != sha or root_binary_sha(INSTALLED_BINARY) != manifest["binary_sha256"]):
+            raise InstallError("UPGRADE_HISTORICAL_PREPARATION_CHANGED")
+        try:
+            subprocess.run(["systemctl", "stop", "boxweave.service"], check=True, timeout=120)
+        except (OSError, subprocess.SubprocessError, KeyboardInterrupt) as exc:
+            raise InstallError("UPGRADE_HISTORICAL_PREPARATION_PAUSE_UNVERIFIED: inspect controller state") from exc
     try:
-        subprocess.run(["systemctl", "stop", "boxweave.service"], check=True, timeout=120)
         prepare = [str(candidate), "recover", "--project-repair", "--prepare-upgrade",
                    "-project", args.project, *common]
         cold = maintenance_command([*prepare, "--plan"])
@@ -705,7 +734,15 @@ def run_historical_preparation(args, candidate, common, review, sha, version, so
                                       "--confirm-review-sha256", cold["review_sha256"]])
         if result.get("project") != args.project or result.get("state") != "MATCH" or result.get("repairable") is not False:
             raise InstallError("UPGRADE_HISTORICAL_PREPARATION_POSTSTATE_UNVERIFIED")
-        subprocess.run(["systemctl", "start", "boxweave.service"], check=True, timeout=120)
+        with maintenance_service_lock():
+            if (current_host_digest() != host_digest or root_binary_sha(candidate) != sha
+                    or root_binary_sha(INSTALLED_BINARY) != manifest["binary_sha256"]
+                    or path_present(FORWARD_RECEIPT) or path_present(FORWARD_STAGED)):
+                raise InstallError("UPGRADE_HISTORICAL_PREPARATION_CHANGED")
+            post = maintenance_command([*prepare, "--plan"])
+            if post.get("project") != args.project or post.get("state") != "MATCH" or post.get("repairable") is not False:
+                raise InstallError("UPGRADE_HISTORICAL_PREPARATION_POSTSTATE_UNVERIFIED")
+            subprocess.run(["systemctl", "start", "boxweave.service"], check=True, timeout=120)
     except (InstallError, OSError, ValueError, subprocess.SubprocessError, KeyboardInterrupt) as exc:
         # A missing response is not proof of no effect. Do not blindly
         # repeat preparation or automatically restart an unverified state.
