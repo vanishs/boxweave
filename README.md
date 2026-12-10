@@ -91,7 +91,7 @@ The agent discovers available MCP tools and combines them with ordinary Linux so
 | Command execution | Run guest commands with a selected working directory, environment, user and timeout where supported; read stdout, stderr and the recorded exit result. |
 | File access | Browse, search and read files; create files and directories; use native transfer or guest tools for larger work. |
 | Environment reuse | Clone an existing environment, create a private reusable image, or use supported root backup/import and rebuild operations. |
-| Storage | Attach independent volumes and preserve their data separately from a Box's root filesystem. Matching newer builds add portable volume backups and detached volume file access. |
+| Storage | Attach independent volumes and preserve their data separately from a Box's root filesystem. v1.3.0 adds portable Volume backups and detached Volume file access. |
 | Connectivity | Control guest internet access, grant specific directional peer access, or map an owned guest service to an authorized host TCP/UDP port. |
 | GPU and nesting | On eligible native hosts and matching builds, configure supported shared GPU devices or run nested container workloads. Verify the actual workload. |
 | Continuity | Follow durable Operation IDs, inspect actual outcomes and bounded retained command output, and use supported recovery for interrupted effects. |
@@ -330,7 +330,7 @@ MCP is the control path; application traffic and independent external services h
 
 ### Check the installed version
 
-The current [stable release record](CURRENT_STABLE_RELEASE.md) identifies the published version and verified assets. The v1 source branch may contain newly merged features that are not yet published. Check the installed tool discovery and matching version documentation before relying on features such as GPU configuration, newer Volume operations, archive formats or local Artifact delivery. A released binary does not certify every host, client, network or workload.
+The [release compatibility guide](docs/getting-started/RELEASE_COMPATIBILITY.md) compares the v1.3.0 baseline with earlier versions. The current [stable release record](CURRENT_STABLE_RELEASE.md) identifies the published version and verified assets. The v1 source branch may contain newly merged features that are not yet published. Check the installed tool discovery and matching version documentation before relying on features such as GPU configuration, newer Volume operations, archive formats or local Artifact delivery. A released binary does not certify every host, client, network or workload.
 
 Read the [product overview and FAQ](docs/product/PRODUCT.md) for more about the scope and limits.
 
@@ -340,7 +340,7 @@ Read the [product overview and FAQ](docs/product/PRODUCT.md) for more about the 
 | --- | --- |
 | Understand the product and decide whether to try it | [Product overview and FAQ](docs/product/PRODUCT.md) |
 | Install, connect or maintain an installation | [Quick start](docs/getting-started/QUICK_START.md), [installation](docs/getting-started/MANUAL_INSTALL.md), [MCP connection](docs/getting-started/CONNECT_MCP.md) |
-| Use Boxes for my own projects | [Usage guide and example workflows](docs/getting-started/USE_BOXWEAVE.md) |
+| Use Boxes for my own projects | [Usage guide](docs/getting-started/USE_BOXWEAVE.md), [concrete MCP workflow examples](docs/getting-started/MCP_WORKFLOWS.md) |
 | Understand exact capabilities and safety boundaries | [MCP catalog](docs/design/MCP_TOOLS.md), [contracts](docs/design/MCP_TOOL_CONTRACTS.md), [security](docs/design/SECURITY.md) |
 | Check what is released or tested | [Stable distribution](CURRENT_STABLE_RELEASE.md), [status and evidence limits](docs/STATUS.md), [acceptance](docs/verification/ACCEPTANCE.md) |
 | Develop BoxWeave itself | [Developer guide](docs/development/README.md), [internal architecture and component map](docs/design/ARCHITECTURE.md), [Contributing](CONTRIBUTING.md) |
