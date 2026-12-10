@@ -51,7 +51,8 @@ def main(argv=None):
             if action=="maintenance-observe":
                 p.add_argument("--installed-commit",required=True)
             else:
-                p.add_argument("--kind",choices=("install","upgrade","retirement","retirement-resume","project-repair"),required=True)
+                p.add_argument("--kind",choices=("install","upgrade","retirement","retirement-resume","project-repair","upgrade-preparation"),required=True)
+                p.add_argument("--installed-commit")
                 p.add_argument("--candidate",type=Path)
                 p.add_argument("--sha256")
     p=subs.add_parser("maintenance-triage")
@@ -67,7 +68,7 @@ def main(argv=None):
     p.add_argument("--output-dir",type=Path,required=True)
     p.add_argument("--project",required=True)
     p.add_argument("--build-receipt",type=Path,required=True)
-    p.add_argument("--kind",choices=("install","upgrade"),required=True)
+    p.add_argument("--kind",choices=("install","upgrade","upgrade-preparation"),required=True)
     p.add_argument("--installed-root",type=Path)
     p.add_argument("--installed-commit")
     subs.add_parser("pipeline-catalog")
@@ -146,7 +147,8 @@ def main(argv=None):
         elif a.action=="maintenance-observe":
             result=observe(a.root,a.commit,a.output_dir,project=a.project,installed_commit=a.installed_commit)
         else:
-            result=plan(a.root,a.commit,a.output_dir,project=a.project,action=a.kind,candidate=a.candidate,digest=a.sha256)
+            result=plan(a.root,a.commit,a.output_dir,project=a.project,action=a.kind,
+                        candidate=a.candidate,digest=a.sha256,installed_commit=a.installed_commit)
         print(json.dumps(result,indent=2,sort_keys=True))
         return 0 if result["verdict"] in ("PREPARED","PASS","OBSERVED","PLAN_RETURNED_REVIEW_REQUIRED","RECORDED_EVIDENCE_ONLY") else 1
     except (MCPError,ValueError,TypeError,KeyError,OSError,subprocess.SubprocessError):

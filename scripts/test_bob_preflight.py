@@ -52,3 +52,25 @@ class PreflightTests(unittest.TestCase):
             self.assertEqual(result["verdict"],"REVIEW_REQUIRED")
             self.assertEqual(call.call_args.kwargs["digest"],file_record(self.binary)["sha256"])
             self.assertEqual(json.loads((self.root/"evidence"/"index.json").read_text()),result)
+
+    def test_explicit_preparation_is_terminal_review(self):
+        installed=self.root/"installed"
+        installed.mkdir()
+        predecessor="d"*40
+        with patch("bob_preflight.source_identity",return_value=self.identity),patch(
+                "bob_preflight.observe") as observe,patch("bob_preflight.plan",
+                return_value={"verdict":"PLAN_REFUSED_OR_UNAVAILABLE",
+                              "diagnostic":{"readiness":"NOT_READY"}}) as call:
+            result=preflight(self.source,HEAD,self.root/"preparation",project="user-1001",
+                             build_receipt=self.receipt,action="upgrade-preparation",
+                             installed_root=installed,installed_commit=predecessor)
+            observe.assert_not_called()
+            self.assertEqual(call.call_args.kwargs["action"],"upgrade-preparation")
+            self.assertEqual(call.call_args.kwargs["installed_commit"],predecessor)
+            self.assertEqual(result["verdict"],"REVIEW_REQUIRED")
+            self.assertEqual(result["next_check"],"INSPECT_PREPARATION_PREREQUISITES")
+            with self.assertRaises(ValueError):
+                preflight(self.source,HEAD,self.root/"same",project="user-1001",
+                          build_receipt=self.receipt,action="upgrade-preparation",
+                          installed_root=installed,installed_commit=HEAD)
+            self.assertEqual(call.call_count,1)

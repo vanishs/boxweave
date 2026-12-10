@@ -52,6 +52,20 @@ class PipelineTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 compile_pipeline(m)
 
+    def test_explicit_preparation_is_terminal_and_binds_historical_identity(self):
+        installed="d"*40
+        manifest=copy.deepcopy(self.manifest)
+        manifest["stages"][1].update(action="upgrade-preparation",
+                                     installed_source={"root":str(self.source),"commit":installed})
+        with patch("bob_pipeline.source_identity",side_effect=lambda root,commit:
+                   {"root":str(root),"commit":commit,"tree":TREE}):
+            plan,_=compile_pipeline(manifest)
+            self.assertEqual(plan["stages"][1]["installed_source"]["commit"],installed)
+            self.assertEqual(plan["stages"][1]["action"],"upgrade-preparation")
+            manifest["stages"][1]["installed_source"]["commit"]=HEAD
+            with self.assertRaises(ValueError):
+                compile_pipeline(manifest)
+
     def test_build_receipt_passed_and_review_gate(self):
         def build(root,commit,output,**kwargs):
             output.mkdir()

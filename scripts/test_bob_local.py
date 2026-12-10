@@ -177,6 +177,75 @@ class LocalTests(unittest.TestCase):
             call.assert_not_called()
         self.assertFalse((self.root/"plan").exists())
 
+    def test_explicit_historical_preparation_is_read_only(self):
+        candidate=self.root/"candidate"
+        candidate.write_bytes(b"candidate")
+        installed="1"*40
+        def invoke(root,argv,log,timeout):
+            log.write_text(json.dumps({"project":PROJECT,"state":"DRIFT","repairable":True,"settings":[]}))
+            return {"verdict":"PASS","exit_code":0}
+        with patch("bob_maintenance.source_identity"),patch("bob_maintenance.subprocess.check_output",
+                side_effect=[json.dumps({"commit":installed}).encode(),
+                    json.dumps({"native_project":PROJECT,"build_commit":installed,"service_active":False}).encode(),
+                    json.dumps({"phase":"IDLE"}).encode(),json.dumps({"commit":self.head}).encode()]),patch(
+                "bob_maintenance.invoke",side_effect=invoke) as call:
+            result=maintenance.plan(self.repo,self.head,self.root/"preparation",project=PROJECT,
+                action="upgrade-preparation",candidate=candidate,digest=file_record(candidate)["sha256"],installed_commit=installed)
+        argv=call.call_args.args[1]
+        self.assertEqual(argv[:5],[str(candidate),"recover","--project-repair","--prepare-upgrade","--plan"])
+        self.assertNotIn("--apply",argv)
+        self.assertNotIn("--approve-local",argv)
+        self.assertEqual(result["installed_commit"],installed)
+        self.assertTrue(result["requires_stopped_controller"])
+        self.assertTrue(result["requires_review"])
+        self.assertEqual(result["verdict"],"PLAN_RETURNED_REVIEW_REQUIRED")
+        self.assertFalse(result["diagnostic"]["approval_granted"])
+
+    def test_historical_preparation_refuses_unverified_source_and_native_blocked_result(self):
+        candidate=self.root/"candidate"
+        candidate.write_bytes(b"candidate")
+        digest=file_record(candidate)["sha256"]
+        installed="1"*40
+        with patch("bob_maintenance.source_identity"),patch("bob_maintenance.subprocess.check_output",
+                return_value=json.dumps({"commit":"2"*40}).encode()),patch("bob_maintenance.invoke") as call:
+            with self.assertRaises(ValueError):
+                maintenance.plan(self.repo,self.head,self.root/"wrong",project=PROJECT,action="upgrade-preparation",
+                    candidate=candidate,digest=digest,installed_commit=installed)
+            call.assert_not_called()
+        def blocked(root,argv,log,timeout):
+            log.write_text(json.dumps({"project":PROJECT,"state":"UNVERIFIED","repairable":False,"settings":[]}))
+            return {"verdict":"PASS","exit_code":0}
+        with patch("bob_maintenance.source_identity"),patch("bob_maintenance.subprocess.check_output",
+                side_effect=[json.dumps({"commit":installed}).encode(),
+                    json.dumps({"native_project":PROJECT,"build_commit":installed,"service_active":False}).encode(),
+                    json.dumps({"phase":"IDLE"}).encode(),json.dumps({"commit":self.head}).encode()]),patch(
+                "bob_maintenance.invoke",side_effect=blocked):
+            result=maintenance.plan(self.repo,self.head,self.root/"blocked",project=PROJECT,action="upgrade-preparation",
+                candidate=candidate,digest=digest,installed_commit=installed)
+        self.assertEqual(result["verdict"],"PLAN_REFUSED_OR_UNAVAILABLE")
+
+    def test_preparation_does_not_invoke_candidate_when_controller_is_not_stopped_or_idle(self):
+        candidate=self.root/"candidate"
+        candidate.write_bytes(b"candidate")
+        digest=file_record(candidate)["sha256"]
+        installed="1"*40
+        for n,(status,phase,code) in enumerate((
+                (True,"IDLE","CONTROLLER_NOT_VERIFIED_STOPPED"),
+                (None,"IDLE","CONTROLLER_NOT_VERIFIED_STOPPED"),
+                (False,"DRAINING","ORIGINAL_FORWARD_NOT_VERIFIED_IDLE"))):
+            with patch("bob_maintenance.source_identity"),patch("bob_maintenance.subprocess.check_output",
+                    side_effect=[json.dumps({"commit":installed}).encode(),
+                                 json.dumps({"native_project":PROJECT,"build_commit":installed,"service_active":status}).encode(),
+                                 json.dumps({"phase":phase}).encode()]) as read,patch("bob_maintenance.invoke") as call:
+                result=maintenance.plan(self.repo,self.head,self.root/("blocked-"+str(n)),project=PROJECT,
+                    action="upgrade-preparation",candidate=candidate,digest=digest,installed_commit=installed)
+                self.assertEqual(read.call_count,3)
+                call.assert_not_called()
+            self.assertEqual(result["verdict"],"PLAN_REFUSED_OR_UNAVAILABLE")
+            self.assertEqual(result["plan"]["verdict"],"NOT_RUN")
+            self.assertIn(code,result["diagnostic"]["local_classifications"])
+            self.assertFalse(result["diagnostic"]["approval_granted"])
+
     def test_plan_is_never_approval(self):
         candidate=self.root/"candidate"
         candidate.write_bytes(b"synthetic candidate")

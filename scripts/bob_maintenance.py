@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from bob_workspace import absolute, file_record, source_identity, new_directory, write_json, invoke, DIGEST
+from bob_workspace import absolute, file_record, source_identity, new_directory, write_json, invoke, DIGEST, SHA
 
 INSTALLED = Path("/usr/local/bin/boxweave")
 PROJECT = re.compile(r"user-[0-9]+")
@@ -159,27 +159,68 @@ def observe(root, commit, directory, *, project, installed_commit):
     return report
 
 
-def plan(root, commit, directory, *, project, action, candidate=None, digest=None):
+def plan(root, commit, directory, *, project, action, candidate=None, digest=None, installed_commit=None):
     """Only the matching maintained plan entrypoint. The result is not approval."""
     root = absolute(root)
     source_identity(root,commit)
     if not isinstance(project,str) or not PROJECT.fullmatch(project):
         raise ValueError("exact scoped project required")
-    if action not in ("install","upgrade","retirement","retirement-resume","project-repair"):
+    if action not in ("install","upgrade","retirement","retirement-resume","project-repair","upgrade-preparation"):
         raise ValueError("unsupported read-only plan")
-    if action in ("install","upgrade"):
+    if action=="upgrade-preparation":
+        if not isinstance(installed_commit,str) or not SHA.fullmatch(installed_commit) or installed_commit==commit:
+            raise ValueError("exact distinct installed commit required")
+        installed_info=json.loads(subprocess.check_output([str(INSTALLED),"build-info"],timeout=30))
+        if not isinstance(installed_info,dict) or installed_info.get("commit")!=installed_commit:
+            raise ValueError("installed-source identity mismatch")
+        status=json.loads(subprocess.check_output(
+            [str(INSTALLED),"install-status","-project",project],timeout=30))
+        if (not isinstance(status,dict) or status.get("native_project")!=project
+                or status.get("build_commit")!=installed_commit):
+            raise ValueError("installed-project identity mismatch")
+        upgrade=json.loads(subprocess.check_output(
+            [str(INSTALLED),"upgrade-status","-project",project],timeout=30))
+        # Never pause a running controller or start a separate preparation
+        # while an original Forward transaction is unresolved.
+        preparation_blockers=[]
+        if status.get("service_active") is not False:
+            preparation_blockers.append("CONTROLLER_NOT_VERIFIED_STOPPED")
+        if not isinstance(upgrade,dict) or upgrade.get("phase")!="IDLE":
+            preparation_blockers.append("ORIGINAL_FORWARD_NOT_VERIFIED_IDLE")
+    elif installed_commit is not None:
+        raise ValueError("installed commit applies only to historical preparation")
+    if action in ("install","upgrade","upgrade-preparation"):
         if not isinstance(digest,str) or not DIGEST.fullmatch(digest):
             raise ValueError("reviewed candidate SHA-256 required")
         record=file_record(candidate)
         if record["sha256"]!=digest:
             raise ValueError("candidate mismatch")
+        if action=="upgrade-preparation" and preparation_blockers:
+            directory=new_directory(directory,outside=root)
+            result={"scope":"READ_ONLY_MAINTENANCE_PLAN_NOT_APPROVAL","project":project,
+                    "action":action,"source_commit":commit,"installed_commit":installed_commit,
+                    "candidate":record,"requires_stopped_controller":True,"requires_review":True,
+                    "plan":{"verdict":"NOT_RUN","exit_code":None},
+                    "diagnostic":{"readiness":"NOT_READY","diagnostic_codes":[],
+                                  "local_classifications":preparation_blockers,
+                                  "approval_granted":False},
+                    "verdict":"PLAN_REFUSED_OR_UNAVAILABLE"}
+            write_json(directory/"index.json",result)
+            return result
         info=json.loads(subprocess.check_output([record["path"],"build-info"],timeout=30))
         if info.get("commit")!=commit:
             raise ValueError("candidate/source mismatch")
-        argv=["sh","install.sh"]
-        if action=="upgrade":
-            argv.append("--upgrade")
-        argv += ["--plan","--project",project,"--local-binary",record["path"],"--sha256",digest]
+        if action=="upgrade-preparation":
+            # Explicit documented offline review. The native coordinator
+            # independently verifies the stopped source and original preimage.
+            # Never stop/restart the service or apply a policy from this adapter.
+            argv=[record["path"],"recover","--project-repair","--prepare-upgrade","--plan",
+                  "-project",project,"-source-binary",record["path"],"-expect-sha256",digest]
+        else:
+            argv=["sh","install.sh"]
+            if action=="upgrade":
+                argv.append("--upgrade")
+            argv += ["--plan","--project",project,"--local-binary",record["path"],"--sha256",digest]
     else:
         if candidate is not None or digest is not None:
             raise ValueError("retirement plan does not accept a candidate")
@@ -197,5 +238,12 @@ def plan(root, commit, directory, *, project, action, candidate=None, digest=Non
             "diagnostic":plan_summary(directory/"plan.log") if (directory/"plan.log").is_file() else {"readiness":"UNVERIFIED"},
             "verdict":"PLAN_RETURNED_REVIEW_REQUIRED" if row["verdict"]=="PASS" else "PLAN_REFUSED_OR_UNAVAILABLE",
             "requires_review":True}
+    if action=="upgrade-preparation":
+        result.update(installed_commit=installed_commit,candidate=record,
+                      requires_stopped_controller=True)
+        policy=result["diagnostic"].get("project_policy",{})
+        if policy.get("project")!=project or policy.get("state") not in ("MATCH","DRIFT") or (
+                policy.get("state")=="DRIFT" and policy.get("repairable") is not True):
+            result["verdict"]="PLAN_REFUSED_OR_UNAVAILABLE"
     write_json(directory/"index.json",result)
     return result

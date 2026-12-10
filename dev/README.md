@@ -118,6 +118,18 @@ Use `bob_local.py maintenance-preflight` to compose a successful workspace
 build receipt, exact candidate source and verified wrapper/binary bytes with
 the existing native read-only install or upgrade plan. Upgrade additionally
 requires the exact installed source and a current installed observation.
+For a historical predecessor requiring documented cold Project preparation,
+explicitly select `--kind upgrade-preparation` (with exact installed source)
+or the corresponding terminal pipeline action. The direct
+`maintenance-plan` variant requires the exact distinct installed commit.
+The adapter checks the installed Project and build, observed stopped state
+and IDLE Forward status before invoking the candidate's existing preparation
+plan. An active or unverified controller or a non-IDLE original stops the
+stage without invoking that native plan. It never pauses/restarts services,
+applies Project policy, or treats a policy MATCH as an upgrade result.
+This action is explicitly selected, never an automatic fallback from a
+refused upgrade or retirement. See the historical preparation procedure in
+[Doctor and Recover](../docs/process/DOCTOR_RECOVER.md).
 The evidence index links each original stage and advisory diagnosis; a
 returned plan remains REVIEW_REQUIRED. `mcp_lab.py continue-review` binds an
 existing journal to the expected run ID, and optionally reads its original

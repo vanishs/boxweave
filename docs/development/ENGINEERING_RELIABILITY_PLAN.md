@@ -293,4 +293,34 @@ binding. Existing unbound historical journals remain evidence, not new
 resume inputs. All new test modules are discovered by the existing
 ci-python target; no additional CI lane is needed for these regressions.
 
+B3/B4 historical preparation follow-up: add an explicitly selected
+`upgrade-preparation` maintenance plan and terminal preflight stage over the
+existing candidate-native cold Project review. Verify exact distinct installed
+commit, Project, stopped state and IDLE Forward status; no service pause,
+restart, policy application or implicit fallback. Keep the actual documented
+host review and original transaction contracts. A missing or active stopped
+state observation is a typed NOT_READY / NOT_RUN result, not an approval.
+
+The prior published PR head 1af2f3e38de24fd916fbe4c35a7e5460c7ee555e
+passed [required quality gate](https://github.com/vanishs/boxweave/actions/runs/48525929637)
+and [disposable real native acceptance](https://github.com/vanishs/boxweave/actions/runs/48525929618),
+including nested S2.5 and installed lifecycle lanes with original assertions.
+This is current-head native fixture evidence, not a complete BOB pipeline
+witness or evidence that the historical lab has been upgraded. The optional
+portable MCP suite step also completed, but its advisory verdict is separate.
+
+Actual local BOB negative witness: Exec 310580d602964e26fcf3ea766fd96b7e
+exit 0 re-imported the reviewed prior da77c065 candidate and independently
+checked the exact historical f440056b installed source in the retained lab.
+The candidate-import stage passed and terminal preparation stopped at
+CONTROLLER_NOT_VERIFIED_STOPPED (native plan NOT_RUN), with no approval
+granted; recorded pipeline inspection returned REVIEW_REQUIRED. Fresh
+post-observation retained the running historical controller and IDLE Forward
+state. The evidence is retained in the development lab under
+/tmp/pr276-b3-preparation-witness-jc4hm67r. Zero owner shell relay for this
+witness; it is a blocked-branch test against historical candidate bytes, not
+positive preparation, installation, retirement, or whole-BOB acceptance.
+Focused BOB local tests (36) and uninstaller tests (86) passed; a fresh normal
+PR CI run is required for the new source batch.
+
 The first typed stage set is not the final general orchestration layer. S1.3 is partial; S1.4 and S1.5 remain open. The whole-BOB zero-human-shell goal remains unverified. No new authorization path, RC publication or Controller changes.

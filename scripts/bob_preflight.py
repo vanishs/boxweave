@@ -37,12 +37,14 @@ def preflight(root, commit, directory, *, project, build_receipt, action,
     """Run exact-source preflight, then existing native plan, then bounded diagnosis."""
     if not isinstance(project,str) or not PROJECT.fullmatch(project):
         raise ValueError("exact project required")
-    if action not in ("install","upgrade"):
+    if action not in ("install","upgrade","upgrade-preparation"):
         raise ValueError("explicit lifecycle goal required")
-    if action=="upgrade":
+    if action in ("upgrade","upgrade-preparation"):
         if installed_root is None or installed_commit is None:
             raise ValueError("upgrade requires installed source identity")
         source_identity(installed_root,installed_commit)
+        if action=="upgrade-preparation" and installed_commit==commit:
+            raise ValueError("distinct historical installed source required")
     elif installed_root is not None or installed_commit is not None:
         raise ValueError("fresh preflight does not accept installed context")
     candidate = reviewed_candidate(build_receipt,root,commit,received=received)
@@ -60,8 +62,9 @@ def preflight(root, commit, directory, *, project, build_receipt, action,
             report["next_check"]="INSPECT_ORIGINAL_OBSERVATION"
             write_json(directory/"index.json",report)
             return report
+    context={"installed_commit":installed_commit} if action=="upgrade-preparation" else {}
     native=plan(root,commit,directory/"plan",project=project,action=action,
-                candidate=candidate["path"],digest=candidate["sha256"])
+                candidate=candidate["path"],digest=candidate["sha256"],**context)
     report["stages"].append({"id":"native-plan","verdict":native["verdict"],
                              "diagnostic":native["diagnostic"]})
     if action=="upgrade":
@@ -70,6 +73,8 @@ def preflight(root, commit, directory, *, project, build_receipt, action,
         write_json(directory/"triage.json",diagnostic)
         report["stages"].append({"id":"triage","verdict":diagnostic["verdict"],
                                 "next_checks":diagnostic["next_checks"]})
-    report["next_check"]="REVIEW_EXACT_NATIVE_PLAN"
+    report["next_check"]=("INSPECT_PREPARATION_PREREQUISITES"
+                          if action=="upgrade-preparation" and native["verdict"]!="PLAN_RETURNED_REVIEW_REQUIRED"
+                          else "REVIEW_EXACT_NATIVE_PLAN")
     write_json(directory/"index.json",report)
     return report

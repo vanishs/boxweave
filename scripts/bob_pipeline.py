@@ -151,8 +151,10 @@ def compile_pipeline(manifest):
             if not isinstance(stage["project"],str) or not PROJECT.fullmatch(stage["project"]):
                 raise ValueError("exact maintenance Project required")
             action=stage["action"]
-            if action=="upgrade":
+            if action in ("upgrade","upgrade-preparation"):
                 installed=source(stage["installed_source"])
+                if action=="upgrade-preparation" and installed["commit"]==identity["commit"]:
+                    raise ValueError("distinct historical installed source required")
             elif action=="install" and stage["installed_source"] is None:
                 installed=None
             else:
