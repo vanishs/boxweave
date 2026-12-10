@@ -279,32 +279,39 @@ func (s *Store) validateExistingSchema() error {
 }
 
 func (s *Store) validateExistingSchemaContext(ctx context.Context) error {
+	return validateExactSchemaContext(ctx, s.db, SchemaVersion, schemaDDL, schemaIndexes)
+}
+
+// The ordinary entrypoint always selects the current exact fingerprint.
+// A reviewed schema transition may validate a separately declared exact
+// source or target using the same checks and its own transaction.
+func validateExactSchemaContext(ctx context.Context, q boxLabelsQuerier, expectedVersion int, expectedDDL, expectedIndexes []string) error {
 	// Inspect existing files with read-only SQL BEFORE any journal mode,
 	// DDL or migration: never modify a foreign/unversioned database.
 	var n int
-	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='schema_version'").Scan(&n); err != nil {
+	if err := q.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='schema_version'").Scan(&n); err != nil {
 		return err
 	}
 	if n != 1 {
 		return fmt.Errorf("existing database missing version: refuse foreign adoption")
 	}
 	var version int
-	if err := s.db.QueryRowContext(ctx, "SELECT version FROM schema_version LIMIT 1").Scan(&version); err != nil {
+	if err := q.QueryRowContext(ctx, "SELECT version FROM schema_version LIMIT 1").Scan(&version); err != nil {
 		return err
 	}
-	if version != SchemaVersion {
-		return fmt.Errorf("unsupported schema %d (expected %d): pre-release database is incompatible; preserve unresolved original/UNKNOWN native operations, then recreate a fresh isolated controller environment with explicit reset approval; no automatic migration or deletion", version, SchemaVersion)
+	if version != expectedVersion {
+		return fmt.Errorf("unsupported schema %d (expected %d): pre-release database is incompatible; preserve unresolved original/UNKNOWN native operations, then recreate a fresh isolated controller environment with explicit reset approval; no automatic migration or deletion", version, expectedVersion)
 	}
 	// A LIMIT 1 version read alone can hide a second conflicting migration
 	// record. Never choose one history or adopt unknown application tables.
 	var versionRows int
-	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM schema_version").Scan(&versionRows); err != nil {
+	if err := q.QueryRowContext(ctx, "SELECT COUNT(*) FROM schema_version").Scan(&versionRows); err != nil {
 		return err
 	}
 	if versionRows != 1 {
 		return fmt.Errorf("ambiguous SQLite migration history: %d version rows", versionRows)
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*'")
+	rows, err := q.QueryContext(ctx, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*'")
 	if err != nil {
 		return err
 	}
@@ -324,27 +331,27 @@ func (s *Store) validateExistingSchemaContext(ctx context.Context) error {
 	if err := rows.Close(); err != nil {
 		return err
 	}
-	if len(actualTables) != len(schemaDDL) {
+	if len(actualTables) != len(expectedDDL) {
 		return fmt.Errorf("unexpected SQLite schema/migration tables: refuse foreign adoption")
 	}
-	for _, expected := range schemaDDL {
+	for _, expected := range expectedDDL {
 		if !actualTables[strings.Fields(expected)[2]] {
 			return fmt.Errorf("missing declared schema table: refuse foreign adoption")
 		}
 	}
-	for _, expected := range schemaDDL {
+	for _, expected := range expectedDDL {
 		name := strings.Fields(expected)[2]
 		var actual string
-		if err := s.db.QueryRowContext(ctx, "SELECT sql FROM sqlite_master WHERE type='table' AND name=?", name).Scan(&actual); err != nil {
+		if err := q.QueryRowContext(ctx, "SELECT sql FROM sqlite_master WHERE type='table' AND name=?", name).Scan(&actual); err != nil {
 			return fmt.Errorf("missing exact schema table %s: %w", name, err)
 		}
 		if actual != expected {
-			return fmt.Errorf("schema version %d changed table %s: refuse undeclared migration", SchemaVersion, name)
+			return fmt.Errorf("schema version %d changed table %s: refuse undeclared migration", expectedVersion, name)
 		}
 	}
 	// Validate every index in the new initial schema as well as tables. No
 	// silently changed/foreign index may influence a security-scoped query.
-	indexRows, err := s.db.QueryContext(ctx, "SELECT name,sql FROM sqlite_master WHERE type='index' AND sql IS NOT NULL")
+	indexRows, err := q.QueryContext(ctx, "SELECT name,sql FROM sqlite_master WHERE type='index' AND sql IS NOT NULL")
 	if err != nil {
 		return err
 	}
@@ -364,10 +371,10 @@ func (s *Store) validateExistingSchemaContext(ctx context.Context) error {
 	if err := indexRows.Close(); err != nil {
 		return err
 	}
-	if len(actualIndexes) != len(schemaIndexes) {
+	if len(actualIndexes) != len(expectedIndexes) {
 		return errors.New("unexpected SQLite schema indexes: refuse foreign adoption")
 	}
-	for _, expected := range schemaIndexes {
+	for _, expected := range expectedIndexes {
 		words := strings.Fields(expected)
 		nameOffset := 2 // CREATE INDEX <name>
 		if len(words) > 3 && words[1] == "UNIQUE" {
@@ -380,14 +387,14 @@ func (s *Store) validateExistingSchemaContext(ctx context.Context) error {
 	}
 	// A foreign trigger/view can silently change mutation semantics even when
 	// the six declared table names and schema_version are unchanged.
-	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_master WHERE type IN ('trigger','view')").Scan(&n); err != nil {
+	if err := q.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_master WHERE type IN ('trigger','view')").Scan(&n); err != nil {
 		return err
 	}
 	if n != 0 {
 		return errors.New("unexpected SQLite trigger/view: refuse foreign database")
 	}
 	var integrity string
-	if err := s.db.QueryRowContext(ctx, "PRAGMA quick_check").Scan(&integrity); err != nil {
+	if err := q.QueryRowContext(ctx, "PRAGMA quick_check").Scan(&integrity); err != nil {
 		return err
 	}
 	if integrity != "ok" {

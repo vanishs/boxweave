@@ -140,6 +140,20 @@ func (s *DiagnosticSnapshot) forwardUpgradeDigest(ctx context.Context, project, 
 		}
 		return "", fmt.Errorf("UPGRADE_UNSETTLED_PERSISTENT_WORK: %s", strings.Join(reasons, ", "))
 	}
+	digest, err := forwardLogicalRowsTx(ctx, tx, SchemaVersion, false)
+	if err != nil {
+		return "", err
+	}
+	if err = tx.Commit(); err != nil {
+		return "", err
+	}
+	return digest, nil
+}
+
+// Preserve the original full-row witness byte format. The separate,
+// explicitly selected migration projection permits only the empty new
+// label table and normalized version row, after exact schema validation.
+func forwardLogicalRowsTx(ctx context.Context, tx *sql.Tx, witnessVersion int, migrationProjection bool) (string, error) {
 	rows, err := tx.QueryContext(ctx, "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
 	if err != nil {
 		return "", err
@@ -159,9 +173,18 @@ func (s *DiagnosticSnapshot) forwardUpgradeDigest(ctx context.Context, project, 
 		return "", err
 	}
 	h := sha256.New()
-	fmt.Fprintf(h, "boxweave-forward-ledger-v1 schema=%d\n", SchemaVersion)
+	fmt.Fprintf(h, "boxweave-forward-ledger-v1 schema=%d\n", witnessVersion)
 	count, bytes := 0, 0
 	for _, name := range tables {
+		if migrationProjection && name == "box_labels" {
+			// Only the exact empty additive table is excluded; no label data
+			// is permitted before the original upgrade completes.
+			var count int
+			if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM box_labels").Scan(&count); err != nil || count != 0 {
+				return "", ErrDiagnosticInvalid
+			}
+			continue
+		}
 		r, e := tx.QueryContext(ctx, "SELECT * FROM "+name+" LIMIT 0")
 		if e != nil {
 			return "", e
@@ -189,6 +212,15 @@ func (s *DiagnosticSnapshot) forwardUpgradeDigest(ctx context.Context, project, 
 			if e = r.Scan(ptrs...); e != nil {
 				break
 			}
+			if migrationProjection && name == "schema_version" {
+				// The caller has already validated exactly one version row
+				// and the complete old or new DDL. Normalize that one value.
+				if len(values) != 1 {
+					e = ErrDiagnosticInvalid
+					break
+				}
+				values[0] = int64(witnessVersion)
+			}
 			raw, x := json.Marshal(values)
 			if x != nil {
 				e = x
@@ -210,9 +242,6 @@ func (s *DiagnosticSnapshot) forwardUpgradeDigest(ctx context.Context, project, 
 		if e != nil {
 			return "", e
 		}
-	}
-	if err = tx.Commit(); err != nil {
-		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
