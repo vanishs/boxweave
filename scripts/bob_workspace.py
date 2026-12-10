@@ -52,6 +52,17 @@ def file_record(path, limit=MAX_FILE):
 MAX_WRAPPER = 1024 * 1024
 
 
+def _wrapper_bytes(record):
+    with os.fdopen(os.open(record["path"], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_size != record["size"]:
+            raise ValueError("maintenance source changed during observation")
+        raw = stream.read(MAX_WRAPPER + 1)
+    if len(raw) != record["size"] or hashlib.sha256(raw).hexdigest() != record["sha256"]:
+        raise ValueError("maintenance source changed during observation")
+    return raw
+
+
 def wrapper_record(root, name="install.sh"):
     """Bind the checkout entrypoint and the implementation it uses.
 
@@ -65,16 +76,12 @@ def wrapper_record(root, name="install.sh"):
     if name == "install.sh":
         from generate_install_wrapper import render
         core_path = root / "scripts/install_core.py"
-        raw = (root / name).read_bytes()
-        if hashlib.sha256(raw).hexdigest() != record["sha256"]:
-            raise ValueError("installer wrapper changed during observation")
+        raw = _wrapper_bytes(record)
         generated = b"# Generated from scripts/install_core.py; do not edit directly." in raw.splitlines()
         if not generated and not os.path.lexists(core_path):
             return record
         core = file_record(core_path, MAX_WRAPPER)
-        data = core_path.read_bytes()
-        if hashlib.sha256(data).hexdigest() != core["sha256"]:
-            raise ValueError("installer core changed during observation")
+        data = _wrapper_bytes(core)
         try:
             expected = render(data)
         except SyntaxError as exc:
