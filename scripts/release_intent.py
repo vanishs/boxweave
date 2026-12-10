@@ -168,6 +168,9 @@ def apply_event(record,state,facts):
             policy.require(value.get("seal_sha256")==updated["candidate_seal_sha256"],"publication seal changed")
         if "publication" in facts and "publication" not in record:
             approval=value.get("approval",{})
+            if record["plan"].get("version_mode")=="rc-tag-only-v1":
+                from release_rc_distribution import approval_ok
+                policy.require(approval_ok(record,approval),"RC distribution-only authorization missing")
             if "native_review" in approval:
                 from release_native_approval import validate_bound_proof
                 validate_bound_proof(record,approval["native_review"],value)
@@ -178,8 +181,19 @@ def apply_event(record,state,facts):
         if PUBLICATION_STAGES.index(stage)>=PUBLICATION_STAGES.index("UPLOAD_PENDING"):
             policy.require(type(updated.get("release_id")) is int and updated["release_id"]>0,"missing original release ID")
         if state=="PUBLISHED":
-            policy.require(updated.get("publication_receipt",{}).get("release_id")==updated.get("release_id"),
+            receipt=updated.get("publication_receipt",{})
+            policy.require(receipt.get("release_id")==updated.get("release_id"),
                            "published receipt identity mismatch")
+            if updated["plan"].get("version_mode")=="rc-tag-only-v1":
+                policy.require(receipt.get("publication")=="PUBLISHED_EXACT_READBACK"
+                               and receipt.get("tag")==value["tag"] and receipt.get("source")==value["source"]
+                               and receipt.get("seal_sha256")==value["seal_sha256"]
+                               and receipt.get("release_json_sha256")==value["manifest_sha256"]
+                               and receipt.get("sha256sums_sha256")==value["checksums_sha256"]
+                               and receipt.get("original_artifact_id")==value["original_artifact_id"]
+                               and {k:{x:v[x] for x in ("size","sha256")} for k,v in receipt["assets"].items()}==value["files"]
+                               and updated.get("closeout")=={"format":1,"stage":"COMPLETE","scope":"RC_NO_STABLE_MUTATION"},
+                               "RC published receipt or no-Stable-mutation closeout mismatch")
     if "native_reauthorizations" in facts:
         from release_native_approval import validate_bound_proof
         prior=record.get("native_reauthorizations",[])

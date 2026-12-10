@@ -202,6 +202,8 @@ def main():
     store=RemoteStore(transport)
     row=store.get(key)
     policy.require(row is not None,"original intent not found")
+    policy.require(env.get("BW_CHANNEL",row["plan"]["channel"])==row["plan"]["channel"],
+                   "publication channel differs from original intent")
     if resume:
         policy.require(row["state"] in ("SOURCE_READY","PUBLISHING","PUBLISHED"),"original intent is not source-ready")
     actions=fetch.Actions(env.get("ACTIONS_READ_TOKEN"))

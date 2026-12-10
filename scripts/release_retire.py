@@ -88,6 +88,10 @@ def retire(store,api,publisher,actions,refs,key,approval,current_run):
                            "candidate unavailability not established")
     head=api.protected_head()
     if approval["reason"]=="STALE_SOURCE":
+        # A branch RC intentionally differs from protected v1 and remains
+        # pinned after source movement. Do not label it stale just for that.
+        policy.require(row["plan"].get("version_mode")!="rc-tag-only-v1",
+                       "tag-only RC source is pinned; use reviewed abandonment or observed candidate unavailability")
         policy.require(head!=row.get("merged_source",row["source"]),"source is not stale")
     branch=api.read_branch(row["branch"])
     pr=api.read_pr(row["branch"])

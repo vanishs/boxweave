@@ -37,8 +37,12 @@ def describe(row):
     receipt=row.get("publication_receipt",{})
     pub=row.get("publication",{})
     next_action=ACTIONS[state]
+    lightweight=row["plan"].get("version_mode")=="rc-tag-only-v1"
     if state=="SOURCE_READY" and row.get("candidate_seal_sha256"):
-        next_action="Recover exact original acceptance and reviewed approval; do not rebuild."
+        next_action=("Use resume_publication with the original RC intent; verify its distribution seal and current authorization; do not rebuild."
+                     if lightweight else "Recover exact original acceptance and reviewed approval; do not rebuild.")
+    if lightweight and state=="SOURCE_READY" and not row.get("candidate_seal_sha256"):
+        next_action="Use resume with the original RC intent to recover its reserved build/package, not a new source selection."
     if state=="PUBLISHED" and close.get("stage")=="COMPLETE":
         next_action="Recorded delivery complete; independently read public result when required."
     status={"PUBLISHING":"PUBLICATION_RECONCILIATION_REQUIRED","PUBLISHED":"PUBLISHED_METADATA_PENDING",
@@ -51,6 +55,7 @@ def describe(row):
             "plan_sha256":row["plan_sha256"],"original_source":row["source"],
             "prepared_source":row.get("merged_source"),"original_run_id":row["run_id"],
             "version_pr":row.get("pr_number"),"build_run_id":claim.get("run_id"),
+            **({"distribution_scope":"RC_ONLY_NATIVE_NOT_RUN","rc_origin":row["plan"]["rc_origin"]} if lightweight else {}),
             "build_attempt":claim.get("attempt"),"candidate_seal_sha256":row.get("candidate_seal_sha256"),
             "publication_stage":row.get("publication_stage"),"release_id":row.get("release_id"),
             "acceptance_sha256":pub.get("acceptance_sha256"),

@@ -14,6 +14,14 @@ on:
           - stable
           - rc
         default: stable
+      rc_source:
+        description: "RC only: branch name or #PR number (empty = v1)"
+        type: string
+        required: false
+      rc_expected_source:
+        description: "Optional exact RC source commit SHA"
+        type: string
+        required: false
       resume:
         description: "Resume original intent ID (optional, leave empty for a new request)"
         type: string
@@ -101,6 +109,9 @@ jobs:
           REVIEW_CAPTURE_ONLY: ${{ inputs.review_capture_only }}
           REQUEST_SOURCE: ${{ inputs.request_source }}
           REQUEST_COMMENT: ${{ inputs.request_comment_id }}
+          CHANNEL: ${{ inputs.channel }}
+          RC_SOURCE: ${{ inputs.rc_source }}
+          RC_EXPECTED_SOURCE: ${{ inputs.rc_expected_source }}
         run: |
           python3 - <<'PY'
           import os,re
@@ -112,6 +123,14 @@ jobs:
                or not re.fullmatch(r"[1-9][0-9]*",comment))):
               raise SystemExit("Owner request source or comment identity changed")
           routes=sum(bool(e[k]) for k in ("RESUME","RESUME_PUBLICATION","RETIRE","DIAGNOSE"))
+          selector=e.get("RC_SOURCE","")
+          expected=e.get("RC_EXPECTED_SOURCE","")
+          if (selector or expected) and (e.get("CHANNEL")!="rc" or routes):
+              raise SystemExit("Only a new RC request can select a candidate source")
+          if selector and not re.fullmatch(r"(?:#[1-9][0-9]{0,9}|[A-Za-z0-9_][A-Za-z0-9_./+-]{0,199})",selector):
+              raise SystemExit("Invalid RC source selector")
+          if expected and not re.fullmatch(r"[0-9a-f]{40}",expected):
+              raise SystemExit("Invalid RC expected source")
           choices=[(e["STABLE_REVIEW_DECISION"],e["STABLE_REVIEW_REASON"]),
                    (e["RC_REVIEW_DECISION"],e["RC_REVIEW_REASON"])]
           for choice,reason in choices:
@@ -165,12 +184,15 @@ jobs:
         if: inputs.resume == '' && inputs.stable_review_decision == 'automatic' && inputs.rc_review_decision == 'automatic'
         with:
           go-version-file: go.mod
-          cache: true
+          # Topic-controlled Go probes must not save cache into protected v1.
+          cache: ${{ inputs.channel != 'rc' }}
       - name: Capture exact source without write credentials
         if: inputs.resume == ''
         env:
           CAPTURE_READ_TOKEN: ${{ github.token }}
           CHANNEL: ${{ inputs.channel }}
+          RC_SOURCE: ${{ inputs.rc_source }}
+          RC_EXPECTED_SOURCE: ${{ inputs.rc_expected_source }}
           STABLE_REVIEW_DECISION: ${{ inputs.stable_review_decision }}
           RC_REVIEW_DECISION: ${{ inputs.rc_review_decision }}
           REVIEW_RUN_ID: ${{ inputs.review_run_id }}
@@ -214,6 +236,7 @@ jobs:
       state: ${{ steps.prepare.outputs.state }}
       claim: ${{ steps.prepare.outputs.claim }}
       build_new: ${{ steps.prepare.outputs.build_new }}
+      lightweight_rc: ${{ steps.prepare.outputs.lightweight_rc }}
       source: ${{ steps.prepare.outputs.source }}
       tag: ${{ steps.prepare.outputs.tag }}
       artifact_name: ${{ steps.prepare.outputs.artifact_name }}
@@ -248,6 +271,8 @@ jobs:
           BOXWEAVE_RELEASE_ROUTE: ${{ vars.BOXWEAVE_RELEASE_ROUTE }}
           BOXWEAVE_RELEASE_PREPARATION_ENABLED: ${{ vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED }}
           CHANNEL: ${{ inputs.channel }}
+          RC_SOURCE: ${{ inputs.rc_source }}
+          RC_EXPECTED_SOURCE: ${{ inputs.rc_expected_source }}
           RESUME: ${{ inputs.resume }}
           REVIEW_CAPTURE_ONLY: ${{ inputs.review_capture_only }}
         run: |
@@ -274,18 +299,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.prepare.outputs.lightweight_rc == 'true' && github.sha || needs.prepare.outputs.source }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: needs.prepare.outputs.lightweight_rc == 'true'
+        with:
           ref: ${{ needs.prepare.outputs.source }}
+          path: rc-source
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
-          cache: true
+          go-version-file: ${{ needs.prepare.outputs.lightweight_rc == 'true' && 'rc-source/go.mod' || 'go.mod' }}
+          cache: ${{ needs.prepare.outputs.lightweight_rc != 'true' }}
       - name: Build original prepared candidate
         env:
           GH_TOKEN: ${{ github.token }}
           BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
           ARCH: ${{ matrix.arch }}
-        run: python3 scripts/release_prepared_build.py build --arch "$ARCH" --directory release-assets
+          CANDIDATE_ROOT: ${{ needs.prepare.outputs.lightweight_rc == 'true' && 'rc-source' || '.' }}
+        run: python3 scripts/release_prepared_build.py build --root "$CANDIDATE_ROOT" --arch "$ARCH" --directory release-assets
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.arch == 'amd64' && needs.prepare.outputs.amd64_name || needs.prepare.outputs.arm64_name }}
@@ -305,13 +337,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.prepare.outputs.lightweight_rc == 'true' && github.sha || needs.prepare.outputs.source }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: needs.prepare.outputs.lightweight_rc == 'true'
+        with:
           ref: ${{ needs.prepare.outputs.source }}
+          path: rc-source
           persist-credentials: false
       - name: Package exact prepared candidate
         env:
           GH_TOKEN: ${{ github.token }}
           BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
-        run: python3 scripts/release_prepared_build.py package --directory release-assets
+          CANDIDATE_ROOT: ${{ needs.prepare.outputs.lightweight_rc == 'true' && 'rc-source' || '.' }}
+        run: python3 scripts/release_prepared_build.py package --root "$CANDIDATE_ROOT" --directory release-assets
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ needs.prepare.outputs.artifact_name }}
@@ -333,7 +372,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.prepare.outputs.lightweight_rc == 'true' && github.sha || needs.prepare.outputs.source }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: needs.prepare.outputs.lightweight_rc == 'true'
+        with:
           ref: ${{ needs.prepare.outputs.source }}
+          path: rc-source
           persist-credentials: false
       - name: Preflight Stable review configuration before native acceptance
         if: inputs.channel == 'stable' && vars.BOXWEAVE_RELEASE_PUBLICATION_ENABLED == 'true'
@@ -357,9 +402,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
+          CANDIDATE_ROOT: ${{ needs.prepare.outputs.lightweight_rc == 'true' && 'rc-source' || '.' }}
         run: |
           set -eu
-          python3 scripts/release_artifact_fetch.py --prepared --directory release-assets --seal "$RUNNER_TEMP/prepared-seal.json"
+          python3 scripts/release_artifact_fetch.py --prepared --root "$CANDIDATE_ROOT" --directory release-assets --seal "$RUNNER_TEMP/prepared-seal.json"
           echo "sha256=$(PYTHONPATH=scripts python3 -c 'import json,sys;from release_version_plan import fingerprint;print(fingerprint(json.load(open(sys.argv[1]))))' "$RUNNER_TEMP/prepared-seal.json")" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
@@ -401,7 +447,7 @@ jobs:
   prepared-n2:
     name: prepared-native-n2-${{ matrix.mode }}
     needs: [prepare, candidate-recover, candidate-bind]
-    if: needs.candidate-bind.result == 'success'
+    if: needs.candidate-bind.result == 'success' && needs.prepare.outputs.lightweight_rc != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     permissions:
@@ -481,7 +527,7 @@ jobs:
   prepared-s25:
     name: prepared-native-s25
     needs: [prepare, candidate-recover, candidate-bind]
-    if: needs.candidate-bind.result == 'success'
+    if: needs.candidate-bind.result == 'success' && needs.prepare.outputs.lightweight_rc != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
@@ -567,8 +613,8 @@ jobs:
 
   publication-review:
     name: prepare-exact-publication-review
-    needs: [validate-inputs, prepare, prepared-crosswalk]
-    if: always() && !cancelled() && needs.validate-inputs.result == 'success' && vars.BOXWEAVE_RELEASE_ROUTE == 'unified' && inputs.retire_intent == '' && inputs.diagnose_intent == '' && !inputs.review_capture_only && vars.BOXWEAVE_RELEASE_PUBLICATION_ENABLED == 'true' && github.repository == 'vanishs/boxweave' && github.ref == 'refs/heads/v1' && github.ref_protected && ((inputs.resume_publication != '' && inputs.resume == '' && needs.prepare.result == 'skipped') || (inputs.resume_publication == '' && vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED == 'true' && needs.prepare.result == 'success' && needs.prepared-crosswalk.result == 'success'))
+    needs: [validate-inputs, prepare, candidate-bind, prepared-crosswalk]
+    if: always() && !cancelled() && needs.validate-inputs.result == 'success' && vars.BOXWEAVE_RELEASE_ROUTE == 'unified' && inputs.retire_intent == '' && inputs.diagnose_intent == '' && !inputs.review_capture_only && vars.BOXWEAVE_RELEASE_PUBLICATION_ENABLED == 'true' && github.repository == 'vanishs/boxweave' && github.ref == 'refs/heads/v1' && github.ref_protected && ((inputs.resume_publication != '' && inputs.resume == '' && needs.prepare.result == 'skipped') || (inputs.resume_publication == '' && vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED == 'true' && needs.prepare.result == 'success' && ((needs.prepare.outputs.lightweight_rc == 'true' && needs.candidate-bind.result == 'success') || (needs.prepare.outputs.lightweight_rc != 'true' && needs.prepared-crosswalk.result == 'success'))))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -577,10 +623,11 @@ jobs:
       checks: read
     outputs:
       publication_environment: ${{ steps.packet.outputs.publication_environment }}
+      lightweight_rc: ${{ steps.packet.outputs.lightweight_rc }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.resume_publication != '' && github.sha || needs.prepare.outputs.source }}
+          ref: ${{ (inputs.resume_publication != '' || needs.prepare.outputs.lightweight_rc == 'true') && github.sha || needs.prepare.outputs.source }}
           fetch-depth: 0
           persist-credentials: false
       - name: Prepare immutable publication review packet
@@ -589,6 +636,8 @@ jobs:
           ACTIONS_READ_TOKEN: ${{ github.token }}
           BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
           BW_PUBLICATION_RESUME: ${{ inputs.resume_publication }}
+          BW_CHANNEL: ${{ inputs.channel }}
+          BOXWEAVE_RELEASE_LIGHTWEIGHT_RC_AUTOMATIC: ${{ vars.BOXWEAVE_RELEASE_LIGHTWEIGHT_RC_AUTOMATIC }}
         run: python3 scripts/release_native_approval.py --output "$RUNNER_TEMP/publication-review.json"
       - name: Retain immutable publication review packet
         uses: actions/upload-artifact@v4
@@ -600,8 +649,8 @@ jobs:
 
   publish-prepared:
     name: protected-exact-candidate-publication
-    needs: [validate-inputs, prepare, prepared-crosswalk, publication-review]
-    if: always() && !cancelled() && needs.validate-inputs.result == 'success' && needs.publication-review.result == 'success' && (needs.publication-review.outputs.publication_environment == 'boxweave-release-publication' || needs.publication-review.outputs.publication_environment == 'boxweave-release-preparation') && vars.BOXWEAVE_RELEASE_ROUTE == 'unified' && inputs.retire_intent == '' && inputs.diagnose_intent == '' && !inputs.review_capture_only && vars.BOXWEAVE_RELEASE_PUBLICATION_ENABLED == 'true' && github.repository == 'vanishs/boxweave' && github.ref == 'refs/heads/v1' && github.ref_protected && ((inputs.resume_publication != '' && inputs.resume == '' && needs.prepare.result == 'skipped') || (inputs.resume_publication == '' && vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED == 'true' && needs.prepare.result == 'success' && needs.prepared-crosswalk.result == 'success'))
+    needs: [validate-inputs, prepare, candidate-bind, prepared-crosswalk, publication-review]
+    if: always() && !cancelled() && needs.validate-inputs.result == 'success' && needs.publication-review.result == 'success' && (needs.publication-review.outputs.publication_environment == 'boxweave-release-publication' || needs.publication-review.outputs.publication_environment == 'boxweave-release-preparation') && vars.BOXWEAVE_RELEASE_ROUTE == 'unified' && inputs.retire_intent == '' && inputs.diagnose_intent == '' && !inputs.review_capture_only && vars.BOXWEAVE_RELEASE_PUBLICATION_ENABLED == 'true' && github.repository == 'vanishs/boxweave' && github.ref == 'refs/heads/v1' && github.ref_protected && ((inputs.resume_publication != '' && inputs.resume == '' && needs.prepare.result == 'skipped') || (inputs.resume_publication == '' && vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED == 'true' && needs.prepare.result == 'success' && ((needs.prepare.outputs.lightweight_rc == 'true' && needs.candidate-bind.result == 'success') || (needs.prepare.outputs.lightweight_rc != 'true' && needs.prepared-crosswalk.result == 'success'))))
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment:
@@ -614,7 +663,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.resume_publication != '' && github.sha || needs.prepare.outputs.source }}
+          ref: ${{ (inputs.resume_publication != '' || needs.prepare.outputs.lightweight_rc == 'true') && github.sha || needs.prepare.outputs.source }}
           fetch-depth: 0
           persist-credentials: false
       - name: Mint scoped publication App credential
@@ -633,6 +682,8 @@ jobs:
           BW_PUBLICATION_ENVIRONMENT: ${{ needs.publication-review.outputs.publication_environment }}
           BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
           BW_PUBLICATION_RESUME: ${{ inputs.resume_publication }}
+          BW_CHANNEL: ${{ inputs.channel }}
+          BOXWEAVE_RELEASE_LIGHTWEIGHT_RC_AUTOMATIC: ${{ vars.BOXWEAVE_RELEASE_LIGHTWEIGHT_RC_AUTOMATIC }}
         run: python3 scripts/release_publish_prepared.py --output "$RUNNER_TEMP/publication-receipt.json"
       - uses: actions/upload-artifact@v4
         with:
@@ -643,8 +694,8 @@ jobs:
 
   closeout:
     name: protected-release-metadata-closeout
-    needs: [prepare, publish-prepared]
-    if: always() && !cancelled() && vars.BOXWEAVE_RELEASE_ROUTE == 'unified' && vars.BOXWEAVE_RELEASE_CLOSEOUT_ENABLED == 'true' && needs.publish-prepared.result == 'success' && github.repository == 'vanishs/boxweave' && github.ref == 'refs/heads/v1' && github.ref_protected
+    needs: [prepare, publish-prepared, publication-review]
+    if: always() && !cancelled() && needs.publication-review.outputs.lightweight_rc != 'true' && vars.BOXWEAVE_RELEASE_ROUTE == 'unified' && vars.BOXWEAVE_RELEASE_CLOSEOUT_ENABLED == 'true' && needs.publish-prepared.result == 'success' && github.repository == 'vanishs/boxweave' && github.ref == 'refs/heads/v1' && github.ref_protected
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     environment: boxweave-release-closeout

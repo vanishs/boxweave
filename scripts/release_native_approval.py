@@ -609,6 +609,8 @@ def main():
     token=env["ACTIONS_READ_TOKEN"]
     row=RemoteStore(Transport(token)).get(key_for(env))
     policy.require(row is not None,"original publication intent not found")
+    policy.require(env.get("BW_CHANNEL",row["plan"]["channel"])==row["plan"]["channel"],
+                   "publication channel differs from original intent")
     from release_publication_http import HTTP,Publisher
     reader=Publisher(HTTP(token),None,None)
     result=make_packet(row,Path.cwd(),env,fetch.Actions(token),reader)
