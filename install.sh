@@ -37,6 +37,7 @@ BACKUP_DIR = Path("/var/lib/boxweave-installer-backup")
 FORWARD_RECEIPT = Path("/var/lib/boxweave-forward-upgrade-v1.json")
 FORWARD_STAGED = Path("/var/lib/boxweave-forward-candidate-v1")
 FORWARD_BASELINE = "scoped-v2-schema8-forward-v2"
+HISTORICAL_PREPARATION = "UPGRADE_HISTORICAL_PROJECT_PREPARATION_REQUIRED"
 RESTRICTED_SOCKET = "/var/lib/incus/unix.socket.user"
 SCOPED_PATHS = (
     Path("/var/lib/boxweave-purge-v1.json"),
@@ -569,10 +570,9 @@ def compatible_manifest(args, uid):
     return manifest
 
 
-def upgrade_command(binary, args, command, *extra):
-    # Go owns all upgrade/receipt validation and mutations. A blocked plan
+def maintenance_command(argv, allow_preparation=False):
+    # Go owns upgrade and recovery validation and mutations. A blocked plan
     # can return JSON with nonzero exit; preserve it for the operator.
-    argv = [str(binary), command, "-project", args.project, *extra]
     try:
         proc = subprocess.run(argv, text=True, stdout=subprocess.PIPE, timeout=600, check=False)
     except (OSError, subprocess.SubprocessError, KeyboardInterrupt) as exc:
@@ -584,20 +584,31 @@ def upgrade_command(binary, args, command, *extra):
     except (ValueError, TypeError) as exc:
         raise InstallError("UPGRADE_COMMAND_REFUSED_OR_UNVERIFIED: see diagnostic above; inspect --upgrade-status") from exc
     print(json.dumps(value, sort_keys=True), flush=True)
-    if proc.returncode:
+    if proc.returncode and not (allow_preparation and proc.returncode == 1
+                                and value.get("ready") is False
+                                and value.get("blockers") == [HISTORICAL_PREPARATION]):
         raise InstallError("UPGRADE_COMMAND_REFUSED_OR_UNVERIFIED: see review/blockers; inspect --upgrade-status")
     return value
 
 
-def verify_upgrade_review(review, args, manifest, sha, version, source):
+def upgrade_command(binary, args, command, *extra, allow_preparation=False):
+    return maintenance_command([str(binary), command, "-project", args.project, *extra],
+                               allow_preparation=allow_preparation and command == "upgrade-plan")
+
+
+def verify_upgrade_review(review, args, manifest, sha, version, source, preparation=False):
     target = review["target"]
     build = target["build"]
     old = review["source"]
     if (review.get("schema") != 1 or review.get("baseline") != FORWARD_BASELINE
             or review.get("project") != args.project
             or not SHA_RE.fullmatch(str(review.get("review_sha256", "")))
-            or review.get("ready") is not True or review.get("blockers") != []
-            or review.get("transition") not in ("FORWARD", "EXACT_NOOP")
+            or review.get("ready") is not (not preparation)
+            or review.get("blockers") != ([HISTORICAL_PREPARATION] if preparation else [])
+            or review.get("transition") not in (("FORWARD",) if preparation else ("FORWARD", "EXACT_NOOP"))
+            or (preparation and (review.get("pending_originals") != 0
+                                 or review.get("retained_create_id") or review.get("retained_update_id")
+                                 or review.get("persistent_blockers")))
             or old.get("sha256") != manifest["binary_sha256"]
             or old["build"].get("version") != manifest["version"]
             or old["build"].get("commit") != manifest["build_commit"]
@@ -641,6 +652,69 @@ def upgrade_postflight(args, receipt, review):
           "verify authenticated MCP client and refresh tools if the contract changed", flush=True)
 
 
+def confirm_terminal(confirmation, prompt):
+    with open("/dev/tty", "r") as inp, open("/dev/tty", "w") as out:
+        out.write("Type " + confirmation + " " + prompt + ": ")
+        out.flush()
+        if inp.readline().strip() != confirmation:
+            raise InstallError("OPERATOR_APPROVAL_REQUIRED: action not approved")
+
+
+def verify_preparation_review(review, args):
+    # The cold Go review is authoritative. This additional wrapper check
+    # restricts this convenience route to the absent-only released defaults.
+    defaults = {"backups.compression_algorithm": "zstd",
+                "images.compression_algorithm": "zstd",
+                "restricted.containers.interception": "allow"}
+    settings = review.get("settings", [])
+    changes = [row for row in settings if row.get("repairable") is True]
+    if (review.get("project") != args.project or review.get("state") != "DRIFT"
+            or review.get("repairable") is not True
+            or not SHA_RE.fullmatch(str(review.get("review_sha256", "")))
+            or not changes or len({row.get("key") for row in changes}) != len(changes)
+            or any(row.get("key") not in defaults or row.get("present") is not False
+                   or row.get("actual") != "" or row.get("expected") != defaults[row["key"]]
+                   for row in changes)):
+        raise InstallError("UPGRADE_HISTORICAL_PREPARATION_REVIEW_UNVERIFIED")
+
+
+def run_historical_preparation(args, candidate, common, review, sha, version, source, manifest, host_digest):
+    target_version = review["target"]["build"]["version"]
+    print("Historical Project defaults require a separate stopped-controller review. "
+          "Only the controller is paused; Incus, Guard and guest workloads remain running.", flush=True)
+    confirm_terminal("STOP " + args.project + " FOR " + target_version,
+                     "to approve the controller pause")
+    again = upgrade_command(candidate, args, "upgrade-plan", *common, allow_preparation=True)
+    verify_upgrade_review(again, args, manifest, sha, version, source, preparation=True)
+    if (again != review or current_host_digest() != host_digest
+            or root_binary_sha(candidate) != sha or root_binary_sha(INSTALLED_BINARY) != manifest["binary_sha256"]):
+        raise InstallError("UPGRADE_HISTORICAL_PREPARATION_CHANGED")
+    try:
+        subprocess.run(["systemctl", "stop", "boxweave.service"], check=True, timeout=120)
+        prepare = [str(candidate), "recover", "--project-repair", "--prepare-upgrade",
+                   "-project", args.project, *common]
+        cold = maintenance_command([*prepare, "--plan"])
+        verify_preparation_review(cold, args)
+        # Do not infer consent to change Project permissions from the
+        # earlier service-pause or eventual upgrade approval.
+        confirm_terminal("PREPARE " + args.project + " FOR " + target_version,
+                         "to approve this exact historical Project review")
+        if current_host_digest() != host_digest or root_binary_sha(candidate) != sha:
+            raise InstallError("UPGRADE_HISTORICAL_PREPARATION_CHANGED")
+        result = maintenance_command([*prepare, "--apply", "--approve-local",
+                                      "--confirm-review-sha256", cold["review_sha256"]])
+        if result.get("project") != args.project or result.get("state") != "MATCH" or result.get("repairable") is not False:
+            raise InstallError("UPGRADE_HISTORICAL_PREPARATION_POSTSTATE_UNVERIFIED")
+        subprocess.run(["systemctl", "start", "boxweave.service"], check=True, timeout=120)
+    except (InstallError, OSError, ValueError, subprocess.SubprocessError, KeyboardInterrupt) as exc:
+        # A missing response is not proof of no effect. Do not blindly
+        # repeat preparation or automatically restart an unverified state.
+        raise InstallError("UPGRADE_HISTORICAL_PREPARATION_INTERRUPTED_OR_REFUSED: "
+                           "inspect controller state and the exact candidate's historical review; "
+                           "see DOCTOR_RECOVER.md before retry or restart") from exc
+    print("HISTORICAL_PREPARATION_MATCH: collect a fresh forward upgrade review", flush=True)
+
+
 def run_upgrade(args, binary, version, source, sha, manifest, host_digest, guided):
     print("operation=forward upgrade")
     print("host_machine_id_sha256=" + host_digest)
@@ -653,7 +727,14 @@ def run_upgrade(args, binary, version, source, sha, manifest, host_digest, guide
         # Execute the verified target coordinator, including support for
         # target-only recovery-aware reviews. Go independently probes bytes.
         common = ("-source-binary", str(candidate), "-expect-sha256", sha)
-        review = upgrade_command(candidate, args, "upgrade-plan", *common)
+        review = upgrade_command(candidate, args, "upgrade-plan", *common, allow_preparation=True)
+        if review.get("blockers") == [HISTORICAL_PREPARATION]:
+            verify_upgrade_review(review, args, manifest, sha, version, source, preparation=True)
+            if not guided or args.apply:
+                raise InstallError(HISTORICAL_PREPARATION + ": use --upgrade --interactive for separate "
+                                   "controller pause and Project review, or the documented offline preparation")
+            run_historical_preparation(args, candidate, common, review, sha, version, source, manifest, host_digest)
+            review = upgrade_command(candidate, args, "upgrade-plan", *common)
         verify_upgrade_review(review, args, manifest, sha, version, source)
         reviewed = review["review_sha256"]
         print("upgrade_review_sha256=" + reviewed, flush=True)
@@ -665,11 +746,7 @@ def run_upgrade(args, binary, version, source, sha, manifest, host_digest, guide
             return
         if guided:
             confirmation = "UPGRADE " + args.project + " TO " + review["target"]["build"]["version"]
-            with open("/dev/tty", "r") as inp, open("/dev/tty", "w") as out:
-                out.write("Type " + confirmation + " to approve this exact plan: ")
-                out.flush()
-                if inp.readline().strip() != confirmation:
-                    raise InstallError("OPERATOR_APPROVAL_REQUIRED: upgrade not approved; no installation changes")
+            confirm_terminal(confirmation, "to approve this exact plan")
         elif args.confirm_host_sha256 != host_digest or args.upgrade_review_sha256 != reviewed:
             raise InstallError("UPGRADE_REVIEW_CHANGED_OR_BLOCKED: host or review digest mismatch")
         if current_host_digest() != host_digest or root_binary_sha(candidate) != sha:

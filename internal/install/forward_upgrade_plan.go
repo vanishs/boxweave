@@ -324,7 +324,7 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 		if len(r.Blockers) == 0 && r.RetainedCreateID == "" && r.RetainedUpdateID == "" {
 			l, _, e := forwardLedger(ctx, p, false, r)
 			if e == nil {
-				_, e = forwardNative(ctx, p, l)
+				_, e = forwardNativeObserved(ctx, p, l, true)
 			}
 			if e != nil {
 				r.Blockers = append(r.Blockers, e.Error())

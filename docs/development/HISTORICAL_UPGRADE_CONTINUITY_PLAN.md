@@ -66,3 +66,9 @@ No production host mutation, ledger edit, synthetic release proof, blanket
 UNKNOWN exemption, or fresh-install fallback. Retain failure evidence.
 Do not block this maintenance fix on unrelated Worker/SQLite architectural
 work; track that work separately. No claim of installed PASS until measured.
+
+## Iteration evidence
+
+- Initial head `7daff2dcef15686f8cd0d47bdd8c9e02db793408`: [Quality Gate 48458385751](https://github.com/vanishs/boxweave/actions/runs/48458385751) and [ordinary installed/native regression 48458385575](https://github.com/vanishs/boxweave/actions/runs/48458385575) passed, including Go race/build, both architectures and installed lifecycle lanes. These runs predate the wrapper change and do not exercise the exact historical-policy migration with retained history.
+- Online guidance now requires the exact historical absent-only Project state, original profile and bridge, native inventory, guard and full native observation. It returns a distinct blocker; the actual Forward witness remains strict. The interactive wrapper uses the existing cold review and exact approval/apply, then restarts the source and obtains a fresh Forward review. The read-only plan and noninteractive apply cannot pause the controller. On interruption/refusal after the pause, preserve evidence and inspect the exact historical review before resuming; do not infer completion or auto-restart.
+- The existing exact v1.2.0 compression/interception installed lane now exercises the normal wrapper rather than invoking manual preparation/apply. Its plan/no-effect and interactive assertions, new source tests, and explicit workflow marker checks are pending CI. A real nonempty fixture with genuinely reviewed released Update history, additional interruption and negative acceptance remain open.

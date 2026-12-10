@@ -31,6 +31,41 @@ func historicalPreparationPolicy(pre scopedRetirementPreimage, actual api.Projec
 	return false
 }
 
+// The interactive upgrade may guide only exact absent-only defaults. Other
+// historical capability migrations still require the explicit offline route.
+// This predicate is advisory; it grants no authority to modify the Project.
+func historicalProjectDefaultsOnly(pre scopedRetirementPreimage, actual api.ProjectPut, bridge string) bool {
+	if !historicalPreparationPolicy(pre, actual) ||
+		!reflect.DeepEqual(nativePrepareProject(actual), nativePrepareProject(pre.BeforeProject)) {
+		return false
+	}
+	settings, drift, unsafe := projectPolicySettings(actual.Config, bridge)
+	if !drift || unsafe {
+		return false
+	}
+	for _, s := range settings {
+		if !s.Repairable {
+			continue
+		}
+		if s.Present {
+			return false
+		}
+		switch s.Key {
+		case "backups.compression_algorithm", "images.compression_algorithm":
+			if s.Expected != "zstd" {
+				return false
+			}
+		case "restricted.containers.interception":
+			if s.Expected != "allow" {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // Only a host-local stopped-controller upgrade coordinator may use this
 // route. Never changes the installed executable identity requirement of
 // normal CLI/MCP user-level recovery, or authorizes an old writer.

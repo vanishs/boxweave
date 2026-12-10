@@ -93,9 +93,16 @@ existing or manually installed Incus host, verify that the native daemon can
 use zstd (install the distribution's `zstd` package under the administrator's
 normal authorization if needed). No shared daemon upgrade is implied.
 
-For a recognized earlier Project preparation, use the matching exact
-[reviewed historical preparation](../process/DOCTOR_RECOVER.md) before the
-normal forward upgrade when required. Do not overwrite the recorded original
+For an exact earlier preparation missing only these released defaults, the
+matching installer's read-only upgrade plan reports
+`UPGRADE_HISTORICAL_PROJECT_PREPARATION_REQUIRED`. Use the normal
+`--upgrade --interactive` with the exact target release: separately approve
+the controller pause, review and approve the cold Project changes, then review
+and approve the fresh Forward upgrade. Incus, the Guard and guest workloads
+are not stopped by the preparation. The online advisory is not an approval;
+noninteractive apply cannot consume it. Other historical capability changes,
+or an interrupted cold review, require the exact
+[reviewed historical preparation](../process/DOCTOR_RECOVER.md). Do not overwrite the recorded original
 Project or hand-edit it to satisfy an upgrade witness. Existing archives are
 not recompressed. Older clients and older controllers must not be assumed
 to support newly emitted `incus_unified_zstd` artifacts; forward-only upgrade

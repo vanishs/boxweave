@@ -105,8 +105,19 @@ assert old["project"]["config"].get(interception_key) == before["project"]["conf
 guard_epoch = run("systemctl", "show", "boxweave-scoped-guard.service", "-p", "ActiveEnterTimestampMonotonic", "--value")
 incus_pid = pid("incus.service")
 
-# This is the existing supported stopped-controller, root-reviewed historical
-# preparation, with an exact candidate and immutable original preimage.
+# Read-only wrapper preflight must identify the exact predecessor without
+# pausing the controller or applying the new defaults.
+wrapper = ["sudo", "sh", "install.sh", "--upgrade", "--project", project,
+           "--local-binary", candidate, "--sha256", target_sha]
+before_pid = pid("boxweave.service")
+blocked = subprocess.run([*wrapper, "--plan"], text=True, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, timeout=320, check=False)
+assert blocked.returncode != 0 and "UPGRADE_HISTORICAL_PROJECT_PREPARATION_REQUIRED" in blocked.stdout, blocked.stdout
+assert native() == old and sha(installed) == stable_sha and pid("boxweave.service") == before_pid
+print("PROJECT_HISTORICAL_WRAPPER_PLAN_NO_EFFECT=PASS", flush=True)
+
+# Inspect the cold review without changing it, then restore the old runtime
+# so the normal interactive wrapper owns the actual preparation and upgrade.
 run("systemctl", "stop", "boxweave.service")
 common = ["-project", project, "-source-binary", candidate, "-expect-sha256", target_sha]
 repair = ["recover", "--project-repair", "--prepare-upgrade"]
@@ -121,23 +132,17 @@ assert len(changes) == len(defaults) and all(not row["present"] for row in chang
 assert {row["key"]: row["expected"] for row in changes} == defaults
 assert re.fullmatch(r"[a-f0-9]{64}", plan["review_sha256"])
 assert native() == old
-result = cli(candidate, *repair, "--apply", *common, "--approve-local",
-             "--confirm-review-sha256", plan["review_sha256"])
-assert result["state"] == "MATCH", result
 expected = copy(old)
 expected["project"]["config"].update(defaults)
-assert native() == expected
-assert cli(candidate, *repair, "--plan", *common)["state"] == "MATCH"
-
+assert native() == old
 run("systemctl", "start", "boxweave.service")
-review = cli(candidate, "upgrade-plan", *common)
-print("PROJECT_COMPRESSION_FORWARD_REVIEW="+json.dumps(review, sort_keys=True), flush=True)
-assert review["ready"] and review["transition"] == "FORWARD"
-assert review["owned_boxes"] == 0 and review["pending_originals"] == 0
-result = cli(candidate, "upgrade-apply", *common, "-upgrade-review-sha256",
-             review["review_sha256"], "-approve-local")
-assert result["phase"] == "COMPLETE", result
+target_version = cli(candidate, "build-info")["version"]
+tty_run([*wrapper, "--interactive"],
+        [(b"to approve the controller pause:", "STOP "+project+" FOR "+target_version),
+         (b"to approve this exact historical Project review:", "PREPARE "+project+" FOR "+target_version),
+         (b"to approve this exact plan:", "UPGRADE "+project+" TO "+target_version)])
 assert sha(installed) == target_sha and native() == expected
+print("PROJECT_HISTORICAL_WRAPPER_INTERACTIVE_UPGRADE=PASS", flush=True)
 assert run("systemctl", "show", "boxweave-scoped-guard.service", "-p", "ActiveEnterTimestampMonotonic", "--value") == guard_epoch
 assert pid("incus.service") == incus_pid
 assert "HEALTHY_OBSERVED" in json.dumps(cli(installed, "doctor", "--summary"))

@@ -75,6 +75,8 @@ jobs:
             grep -Fxq FORWARD_INSTALL_PROJECT_PROXY_DENIAL=PASS "$RUNNER_TEMP/forward-install.log"
             grep -Fxq FORWARD_INSTALL_SCOPED_RETIREMENT_EXACT_NATIVE_PREIMAGE=PASS "$RUNNER_TEMP/forward-install.log"
           elif test "$FORWARD_INSTALL_MODE" = compression-upgrade || test "$FORWARD_INSTALL_MODE" = interception-upgrade; then
+            grep -Fxq PROJECT_HISTORICAL_WRAPPER_PLAN_NO_EFFECT=PASS "$RUNNER_TEMP/forward-install.log"
+            grep -Fxq PROJECT_HISTORICAL_WRAPPER_INTERACTIVE_UPGRADE=PASS "$RUNNER_TEMP/forward-install.log"
             grep -Fxq PROJECT_COMPRESSION_HISTORICAL_UPGRADE=PASS "$RUNNER_TEMP/forward-install.log"
             grep -Fxq PROJECT_COMPRESSION_HISTORICAL_RETIREMENT=PASS "$RUNNER_TEMP/forward-install.log"
             if test "$FORWARD_INSTALL_MODE" = interception-upgrade; then
