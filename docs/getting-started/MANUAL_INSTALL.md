@@ -1,6 +1,6 @@
 # Install BoxWeave
 
-For a new deployment, start with the [quick start](QUICK_START.md). This page is the detailed operator reference: host preparation, verified installation, forward upgrade, OAuth, and maintenance. The [current stable record](../../CURRENT_STABLE_RELEASE.md) identifies the verified stable release and exact assets. Use the documentation, wrapper and binary from the exact matching release. See [current status](../STATUS.md).
+For a new deployment, start with the [quick start](QUICK_START.md). This page is the detailed operator reference: host preparation, verified installation, forward upgrade, OAuth, and maintenance. The [current stable record](../../CURRENT_STABLE_RELEASE.md) identifies the verified stable release and exact assets. Use the documentation, wrapper and binary from the exact matching release. See [current status](../STATUS.md) and [release compatibility](RELEASE_COMPATIBILITY.md). This guide describes the v1.3.0 feature baseline; use the exact matching release for installation.
 
 **Already running BoxWeave?** Use the [forward-only upgrade](#forward-only-controller-upgrade-new-baseline) instructions with the matching verified unified installer. Do not attempt fresh installation on an existing controller. Historical release scripts remain fresh-only.
 
@@ -74,7 +74,7 @@ For an older GPU-block installation, use only the matching supported historical 
 
 ### Project interception default
 
-Reviewed restricted Project preparation fills an absent
+Starting with v1.3.0, reviewed restricted Project preparation fills an absent
 `restricted.containers.interception` with `allow`. Explicit operator values,
 including `block`, are preserved. Individual supported syscall interception
 options remain opt-in, with existing native preflight, stopped-update and
@@ -85,7 +85,7 @@ for exact retirement.
 
 ### Compression defaults in a zstd-capable build
 
-The reviewed restricted Project preparation sets absent
+In v1.3.0, the reviewed restricted Project preparation sets absent
 `backups.compression_algorithm` and `images.compression_algorithm` to `zstd`.
 Existing explicit choices, including gzip, are preserved. A supported Ubuntu
 fresh native bootstrap includes the zstd executable; when preparing an
@@ -289,7 +289,7 @@ For RC13, obtain the matching verified RC13 uninstaller for the original legacy 
 
 ### Current #191 candidate: maintenance preview and exceptional offline retirement
 
-The unified observation-side preview is separate from executable approval.
+This maintenance capability is included in v1.3.0. The historical heading is retained for existing links. The unified observation-side preview is separate from executable approval.
 For the matching verified wrapper and local installed scope:
 
 ```sh
@@ -315,6 +315,8 @@ authority for a particular Host. See [consolidation acceptance](../history/devel
 and [historical H5](../history/development/PR188_H5_DELIVERY.md).
 
 ### Nested lifecycle compatibility (candidate)
+
+The following released compatibility contract is limited to the exact verified native policy; the historical heading preserves existing links.
 
 For the exact reviewed Ubuntu 24.04/systemd 255 unprivileged LXC generated
 service.d policy, Scoped full retirement supports empty and running owned
