@@ -1,6 +1,6 @@
 # Script and maintenance engineering roadmap (#276)
 
-Status: **S0 scoped investigation complete; S1 pending; installed repeatability remains an acceptance requirement**. Baseline: `d5a502b60fef73954c34a7a45566ba299547ecdd` (v1 after v1.3.1 publication). The owner has narrowed #276 to scripts and development/release infrastructure before Controller changes. This supersedes the previous execution order, not its evidence or longer-term engineering goals.
+Status: **S1 partial implementation; live repeatability not established**. Baseline: `d5a502b60fef73954c34a7a45566ba299547ecdd` (v1 after v1.3.1 publication). The owner has narrowed #276 to scripts and development/release infrastructure before Controller changes. This supersedes the previous execution order, not its evidence or longer-term engineering goals.
 
 ## Scope and objectives
 
@@ -81,7 +81,7 @@ The existing [release operations](../process/RELEASE_OPERATIONS.md#operator-entr
 
 For each stage, sync/reconcile current v1, trace actual callers, inspect existing tests, and reuse relevant evidence. Reproduce a concrete gap where necessary, compare practical alternatives including no change, adjust scope/order, implement the smallest justified changes, and verify against focused negative controls and applicable installed evidence. Record real results and known gaps. Close, defer or split tasks whose benefit does not justify added complexity. Require a new owner decision for material scope, safety, compatibility, release or product-contract changes. No mandatory extra procedural framework. Preserve supported historical recovery/receipt readers and relevant CI evidence. Do not infer from filename or size that a script is redundant.
 
-## Active phases (script-only; S0 scoped investigation complete, S1–S6 pending)
+## Active phases (script-only; S0 scoped investigation complete, S1 in progress, S2–S6 pending)
 
 S1 is the first enabling milestone for the long-term BoxWeave-on-BoxWeave development capability, including future PRs; it is also the foundation for the rest of #276. S0 must be focused enough to produce an actionable first fixture and should not delay the first useful end-to-end test by auditing unrelated scripts. Broader inventories can be expanded during their respective stages. S3 is a supporting validation track from the earliest useful candidate, not a late one-off release exercise.
 
@@ -175,3 +175,17 @@ Proposed first implementation slices, each contingent on focused investigation:
 - S1.5: document the reusable BOB entrypoints in existing developer guidance, compare actual repeated candidate runs when supported, and decide whether to extend or simplify the approach. Carry live validation to S1/S3, not an endless S0 survey.
 
 S0's focused discovery and architecture decision are complete. The observed baseline is partial (only connected reads, no live Python scenario execution). Broad release/CI/BDH caller audits remain in S2–S6 as appropriate. S1 implementation, installed cross-candidate repeatability, end-to-end owner-interaction comparison and actual RC publication remain pending; none is claimed PASS. This scope decision follows the owner's common Python proposal while retaining original tool interfaces and the script-only PR boundary.
+
+### S1 — first implementation and outstanding acceptance
+
+Owner requested S1.1–S1.5 in order. Current baseline and PR remain script-only. The first useful shared entrypoint is a small optional offline adapter in dev/harness/bob.py, registered under bwdev, rather than a new general execution engine. It provides local source identity, a catalog of existing tools, and the existing MCP profile plan in a consistent result envelope. It does not add authority, credential handling, automated maintenance effects or a route around client/tool refusals.
+
+| Slice | Work completed in this change | Outstanding |
+| --- | --- | --- |
+| S1.1 | Optional bwdev entry, catalog, source observation, explicit local/offline evidence kind and error codes | Exact-checkout regression/CI |
+| S1.2 | Fixed invocation of the existing offline MCP profile planner; selectors and output scope checked; direct-vs-adapter parity test added | Execute parity in full checkout; actual installed independently authorized Python acceptance |
+| S1.3 | Reviewed artifact, staged source and build interfaces; surfaced original entries and guides without duplicating data movement | Measure actual remaining non-maintenance workflow friction; no new live transfer wrapper |
+| S1.4 | Original install/uninstall/recover entrypoints and documentation preserved; no effects or approvals added | Real supported installed lifecycle and interruption/wrong-target acceptance; not yet performed |
+| S1.5 | Documented entry and focused tests, retained direct tools | Repeated candidate comparisons, actual owner-interaction metrics and applicable CI/native acceptance |
+
+Six focused unit tests passed in a local temporary fixture with the exact new Python module and tests, a minimal substitute for the existing common helper and mocked planner output (catalog, selector and result boundaries). The full-repository planner parity test is added but not run locally: this environment cannot resolve github.com for a repository checkout. This is not full-source or installed evidence. No release or lab changes performed. S1 remains open. Do not count the discovery/plan layer as end-to-end BOB automation or claim that it resolves prior client refusals.
