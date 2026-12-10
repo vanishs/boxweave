@@ -1,6 +1,6 @@
 # P5 — first-use and client acceptance (interim)
 
-Status: **partial, not complete**. PR #247; candidate source `f440056b74eab6a14fba7b539d2d764227fe9870`, locally built version `1.1.1-dev.p5`, Schema 8. Binary SHA-256 `ce5ed5594acbf9c85bb88c9f5006e7481c2d98d9844df27d3f6b1941fa006e58` independently matched in both development guests. Stable comparison: verified public v1.1.0, source `d49f77ab64daf456a687d48465626c3daaebe9c3`, binary and wrapper checksums matched [published record](../../CURRENT_STABLE_RELEASE.md). No release, production controller change, public exposure, or claim of vendor-client certification.
+Status: **partial, not complete**. PR #247; candidate source `f440056b74eab6a14fba7b539d2d764227fe9870`, locally built version `1.1.1-dev.p5`, Schema 8. Binary SHA-256 `ce5ed5594acbf9c85bb88c9f5006e7481c2d98d9844df27d3f6b1941fa006e58` independently matched in both development guests. Stable comparison: verified public v1.1.0, source `d49f77ab64daf456a687d48465626c3daaebe9c3`, binary and wrapper checksums matched [historical v1.1.0 release](https://github.com/vanishs/boxweave/releases/tag/v1.1.0). No release, production controller change, public exposure, or claim of vendor-client certification.
 
 ## P5.1 — actual preview and installed candidate
 

@@ -1,0 +1,356 @@
+# BoxWeave
+
+<div align="center">
+
+[English](README.md) · [简体中文](README.zh-CN.md)
+
+</div>
+
+**面向 AI Agent 的自托管 Linux 基础设施，通过 MCP 管理。**
+
+给你的 AI Agent 一个专属的 Linux 环境，或者一整套互联的 Linux 环境。从一个 Shell 开始，执行命令、安装软件、处理文件；随着任务复杂度增加，让 Agent 创建更多环境、运行服务、测试变更、保存数据，并在下次使用时继续之前的工作。所有这些都运行在你自己掌控的基础设施上。
+
+BoxWeave 是一个基于 [Incus](https://linuxcontainers.org/incus/) 的开源 [MCP（Model Context Protocol）](https://modelcontextprotocol.io/) Server。连接 ChatGPT、Codex、Claude Code 或你自己的兼容 MCP 客户端，即可管理可长期保留的 Linux 系统容器，我们称它们为 **Box**。通过常规 MCP 工具使用 BoxWeave 时，无需专用 SDK，也不需要在每个 Box 内安装 Agent 或 SSH Server。
+
+**一个 MCP 连接：日常任务只需一个 Box，复杂项目可以使用多个 Box。** AI 客户端负责理解任务和决策，BoxWeave 提供实际执行所需的环境、工具和基础设施管理能力。
+
+[快速开始](#快速开始) · [下载发行版](CURRENT_STABLE_RELEASE.md) · [实际使用场景](#实际使用场景) · [功能介绍](#功能介绍) · [产品介绍](docs/product/PRODUCT.md) · [文档导航](docs/INDEX.md)
+
+```mermaid
+---
+config:
+  flowchart:
+    nodeSpacing: 18
+    rankSpacing: 26
+    curve: linear
+---
+flowchart TB
+    O["管理员<br/>安装 · 升级 · 凭据"]:::client
+    A["AI Agent / MCP 客户端<br/>ChatGPT · Codex · Claude Code"]:::client
+    U["应用客户端<br/>浏览器 · CLI · 服务"]:::client
+    subgraph H["自托管 Linux 宿主机"]
+        M["BoxWeave 控制器<br/>资源归属 · Tools · Operation"]:::controller
+        F["宿主机端口映射<br/>可选 TCP / UDP"]:::forward
+        X["已封存 Artifact<br/>传输 · 交付"]:::data
+        subgraph P["受限 Incus Project"]
+            W["工作环境 Box<br/>Shell · 文件 · 工具链"]:::workspace
+            S["互联服务 Box<br/>Web → API → 数据库"]:::workspace
+            D["可复用资源<br/>镜像 · 快照 · 备份<br/>独立 Volume"]:::data
+        end
+        M --> W & S & D
+        M --> X
+        F -->|"Web 服务"| S
+    end
+    O -->|"本地 CLI"| M
+    A -->|"MCP · Bearer / OAuth"| M
+    U -->|"应用流量"| F
+    classDef client fill:#eaf1ff,stroke:#91a8ce,color:#243953
+    classDef controller fill:#17365a,stroke:#17365a,color:#ffffff,stroke-width:2px
+    classDef workspace fill:#e8f6f2,stroke:#70aa9e,color:#184d45
+    classDef data fill:#f0f3f8,stroke:#9bafc7,color:#334b68
+    classDef forward fill:#fff1df,stroke:#d4a36c,color:#744717
+    style H fill:none,stroke:#8ca0b8,stroke-width:1.5px
+    style P fill:none,stroke:#70aa9e,stroke-dasharray:5 4
+```
+
+Agent 可以通过本地 HTTP、SSH / 私有转发或 HTTPS 连接，MCP 默认监听 loopback。BoxWeave 通过 Incus 管理一个或多个 Box。Web → API → 数据库表示显式授予的单向 Peer 访问示例，而非默认网络策略。应用流量、本地管理员操作均独立于 MCP 管理连接。
+
+## 为什么选择 BoxWeave？
+
+AI Agent 要真正完成任务，就需要一个能够实际执行操作的环境。简单的任务可能只是运行 Python 脚本，复杂的项目则可能需要多种编译工具、数据库、Web 服务，以及一个用于复现 Bug 的干净环境。用户不应该为了每个工作环境都手动配置一个新的远程 Shell。
+
+BoxWeave 从熟悉的 Linux 命令执行和文件操作入手，进一步让 Agent 自己管理这些环境。不同于一次性命令的执行结果，一个保留的 Box 拥有自己的已安装软件、根文件系统和运行进程；不同于固定连接到单台机器的 Shell MCP，BoxWeave 允许已授权的客户端通过同一个 MCP 接口选择、创建、查看、停止、克隆和连接受管工作环境。
+
+- **持久化工作环境：** 在不同会话之间保留已安装的软件包、源代码和工作目录。停止 Box 后，可以在需要时重新启动并继续使用。
+- **按需创建多个环境：** 为开发、测试、应用和数据库分别创建 Box，只为需要通信的环境建立连接。
+- **接续中断的任务：** 客户端断开连接后，可以查询原 Operation（操作记录），读取保留的命令输出和退出状态，而不是盲目重复执行。
+- **复用已有成果：** 克隆已经准备好的环境，发布可复用的私有镜像，通过 Snapshot（快照）或 Backup（备份）保留根文件系统，也可以挂载独立存储。
+- **自托管：** 使用自己管理的兼容 Linux 基础设施，仅授权可信客户端。客户端不会因此获得宿主机的通用 Shell 或 Incus 管理员权限。
+
+### 从一个 Box 开始，按需扩展
+
+| 初始需求 | 可以进一步扩展为 |
+| --- | --- |
+| 一个通用 Linux Box | 为不同任务、工具或项目分别创建 Box |
+| Shell 和文件系统 | 环境生命周期管理、资源配置和可复用镜像 |
+| 一个本地应用进程 | 分别运行应用和数据库的 Box，并显式配置连接关系 |
+| 一次构建或数据处理任务 | 基于保留环境或克隆环境开展重复实验 |
+| 一个工作环境中的文件 | 独立持久化 Volume、快照和可移植 Artifact |
+
+不必一开始就使用所有功能。如果 Agent 只需要一个 Linux 环境，保留一个 Box 即可。当任务需要环境隔离、可重复执行或独立的生命周期时，再使用更多 Box 和基础设施管理工具。
+
+## 功能介绍
+
+Agent 会发现当前可用的 MCP Tools，并结合 Box 内的常规 Linux 软件完成任务。你可以直接用自然语言描述目标，无需为了使用 BoxWeave 而自行开发一套编排程序。
+
+### 主要能力
+
+| 类别 | 典型操作 |
+| --- | --- |
+| 计算资源 | 选择支持的 Linux 镜像，创建 Box，配置 CPU、内存和根磁盘大小，检查就绪状态，停止或重启 Box。 |
+| 命令执行 | 在 Box 内运行命令，按支持情况指定工作目录、环境变量、用户和超时；读取 stdout、stderr 及记录的退出结果。 |
+| 文件访问 | 浏览、搜索、读取文件，创建文件和目录；较大的数据可以使用原生传输能力或 Box 内的工具处理。 |
+| 环境复用 | 克隆现有环境，创建可重复使用的私有镜像，使用支持的根文件系统备份、导入及重建功能。 |
+| 存储 | 挂载独立 Volume（存储卷），使数据独立于 Box 的根文件系统保留。v1.3.0 新增可移植 Volume 备份及未挂载 Volume 的直接文件访问。 |
+| 网络 | 控制 Box 的互联网访问，显式授予特定方向的 Peer（Box 间私有访问）权限，或将受管 Box 的服务映射到获准使用的宿主机 TCP/UDP 端口。 |
+| GPU 与嵌套 | 在满足原生环境要求的宿主机和相应版本上，配置支持的共享 GPU 或运行嵌套容器工作负载，并验证实际运行情况。 |
+| 任务接续 | 通过持久化 Operation ID 查询原操作，检查实际执行结果及有限保留的命令输出，对支持的中断操作进行恢复。 |
+
+完整 API 见 [MCP 工具目录](docs/design/MCP_TOOLS.md) 和 [接口契约](docs/design/MCP_TOOL_CONTRACTS.md)。请以实际安装的 Server 所发现的工具及参数为准；开发分支可能包含尚未正式发布的功能。
+
+## 实际使用场景
+
+以下场景是已授权的 MCP 客户端结合 BoxWeave 的环境管理能力和常规 Linux 工具可以完成的任务，并非 BoxWeave 内置的独立应用或专用产品。
+
+### 1. 用专属 Linux 工作环境替代单机 Shell MCP
+
+如果你的主要需求只是让 AI 拥有一个可以执行 Linux 命令、保存文件的环境，那么从一个 Box 开始即可。将它作为长期使用的通用工作环境，运行脚本、安装软件包、处理文档、使用 CLI 工具和开展日常实验。
+
+> 创建一个名为 personal-workspace 的 Box。安装这个项目需要的 Python 工具，创建工作目录并运行我的脚本。保留环境，明天我还要继续使用。
+
+开始另一个项目时，可以复用原 Box，也可以创建一个独立 Box。两者都由同一个 MCP 连接管理，无需再配置第二个 Shell Server。Agent 可以查看环境、运行命令、访问文件并管理 Box 的生命周期。需要注意，不同 Exec 调用之间不会自动保留上一次 Shell 会话的当前目录或导出的环境变量；应显式指定执行上下文，或使用持久化文件。
+
+**适合：** 希望给 AI 一个独立 Linux 环境，而不是让它直接使用主力电脑或宿主机的 Shell。
+
+**不适合：** 必须直接管理现有宿主机操作系统、宿主机文件或特权设备的任务。BoxWeave 不提供通用宿主机 Shell，也不是交互式终端模拟器。
+
+### 2. 为 ChatGPT、Codex 或 Claude Code 提供远程开发环境
+
+运行在云端的 Agent 可能能够阅读代码，却无法访问你的本地编译器或项目依赖。为它提供一个长期保留的开发 Box，让它通过获准的访问方式克隆 Git 仓库、构建项目、运行测试，并在不同对话之间复用环境。
+
+> 使用我现有的 backend-dev Box，复现失败的测试，进行必要的最小修复，重新运行相关测试并报告实际退出状态。保留工作环境，供下次会话使用。
+
+可以在 Box 中使用 Python、Go、Node.js、Rust 等适用的 Linux 工具链，无需将各项目的依赖安装到控制器所在的宿主机。Git 工作流、Code Review 和任务推理仍由 AI 客户端负责。后续工作只需重新连接并使用同一个 Box。
+
+### 3. 全栈应用的开发、预览与测试
+
+不必把所有依赖都放在同一个终端环境中。当项目需要隔离时，可以让前端、API、数据库和测试程序分别运行在不同的 Box 中，拥有各自的软件版本、资源配置和生命周期。
+
+> 创建 Web Box、API Box 和 Database Box。只建立应用实际需要的 Peer 连接。启动服务，执行集成测试并报告结果。如有必要，仅为 Web 预览创建宿主机 loopback 端口映射。
+
+通过可选的宿主机端口映射（Port Forward），可以让获准的客户端网络访问选定应用。应用访问与 MCP 管理连接是两条不同的路径。如需通过 HTTPS 预览，管理员可以另行配置适用的外部反向代理；BoxWeave 不会自动发布网站或配置域名。
+
+### 4. 数据分析、报告生成和文件处理
+
+在专用 Linux 环境中安装所需的 Python/R 库，准备源文件并运行数据处理任务。保留中间数据、生成的图表和处理结果，后续任务就可以在同一分析环境中继续进行。
+
+> 将提供的数据集放入 analysis Box，安装所需的库，检查数据质量，生成报告，并通过支持的交付方式导出结果文件。
+
+适用于可以在 Linux 中运行的代码式数据分析、格式转换、报告生成、批处理和可复现的 Notebook 等工作。请根据实际交付目标选择传输方式：将 Artifact 导出到控制器宿主机，不等于自动下载到聊天客户端或桌面客户端。详见 [Artifact 交付指南](docs/getting-started/ARTIFACT_HANDOFF.md)。凭据和敏感数据应在获准的工作流程内使用；计算环境由自己托管，不意味着 AI 客户端完全不会接收到数据。
+
+### 5. 浏览器自动化与应用测试
+
+在 Box 的实际环境支持时，可以安装合适的 Headless Browser（无头浏览器）和自动化测试框架。为测试单独保留环境和浏览器依赖，避免影响日常开发环境。
+
+> 在 test Box 中使用 Playwright 对我的开发应用运行端到端测试，收集失败测试的截图、日志和报告，保留工作环境以便继续调试。
+
+浏览器自动化由 Box 内安装的软件实现，而非 BoxWeave 原生浏览器 API。客户端可以执行测试程序，并通过已有工具获取产生的文件；BoxWeave 不内置实时桌面、鼠标键盘交互画面或浏览器专用 MCP Tools。
+
+### 6. 可重复的软件构建与回归测试
+
+准备一套已验证的工具链，保留其私有镜像或停止状态的源 Box，再创建独立环境测试新变更。不同任务需要并行运行，或者依赖版本相互冲突时，可以使用多个 Box。
+
+> 将已准备好的 build Box 克隆为干净的测试 Box，构建新版本并运行回归测试，保留原环境，并交付编译产物及其校验值。
+
+BoxWeave 可以补充现有 CI 系统，也可以用于提交变更前的排查和测试。它不是 CI 调度器、软件包仓库或部署流水线。任务编排、测试逻辑和发布决策仍由控制器之外的系统或客户端负责。
+
+### 7. 个人服务与长期自动化工作环境
+
+Box 可以利用自身的 Linux 工具和服务管理器运行常规服务、脚本及定时任务。对于生命周期或数据需求不同的服务，可以分别使用不同的 Box。
+
+> 在专用 Box 中部署我的内部报告生成服务，使用常规服务管理器配置它，验证实际运行情况，并将服务数据保存在独立 Volume 中。
+
+适用于自托管实验室、个人工具服务以及长期项目任务。需要在 Box 内正确配置服务，使其在初始命令退出后继续运行，并在适当时机启动。BoxWeave 本身不是后台任务调度器或网站托管服务，也不提供服务可用性保证。
+
+### 8. 在不替换原环境的情况下验证变更
+
+在测试软件包升级、依赖迁移或应用配置变更之前，可以创建一个临时 Box，或者克隆已经停止的工作环境。保留原环境，并比较变更前后的实际结果。
+
+> 将我已停止的测试环境克隆到一个独立 Box，在其中尝试新版本的依赖，运行相同测试并比较结果，保持原环境不变。
+
+对重要数据，在破坏性操作前应规划并验证独立备份。Box 共享宿主机内核；对于需要更强隔离的恶意或不可信工作负载，应选择符合要求的 VM（虚拟机）或其他隔离方案。
+
+### 9. 本地 GPU 工作负载与容器基础设施实验
+
+在控制器的原生环境满足条件时，可以为符合要求的停止状态 Box 配置共享 GPU，并运行实际工作负载，例如兼容的媒体处理任务或支持 GPU 的开发工具。也可以在支持嵌套的 Box 内测试独立容器环境。
+
+> 检查当前可用的 GPU，配置符合要求的测试 Box，并验证目标程序确实使用了选定硬件，而不是回退到软件处理。
+
+GPU 型号、驱动、嵌套环境以及原生权限会影响实际兼容性。GPU 共享不等于独占分配，也不保证 GPU 工作负载之间的隔离。详见 [GPU 使用指南](docs/getting-started/USE_BOXWEAVE.md#use-a-shared-gpu-matching-gpu-capable-build) 和 [嵌套架构](docs/design/NESTING.md)。
+
+更多实际操作请参阅 [BoxWeave 使用指南](docs/getting-started/USE_BOXWEAVE.md)。
+
+## 工作原理
+
+### 三个组成部分
+
+| 组成部分 | 职责 |
+| --- | --- |
+| AI 客户端 | 理解任务、发现工具、选择 Box、决定执行哪些命令并解释结果。 |
+| BoxWeave Controller（控制器） | 对客户端进行认证，管理受管环境及其资源，记录持久化 Operation，并验证支持的操作结果。 |
+| Linux 宿主机与 Incus | 在你管理的基础设施上提供原生容器运行、存储和网络能力。 |
+
+每个 BoxWeave 控制器只管理其受限 Incus Project 中登记的资源。每个 Box 都是一个 Linux 系统容器，拥有常规的用户空间、文件、软件包管理器和应用程序，而不是完整的 VM。
+
+Agent 通过经过认证的 Streamable HTTP MCP 连接访问控制器。普通 Box 默认可以访问互联网，但 Box 之间的私有访问默认禁止，需要显式授权。受管端口映射可以让获准的客户端网络访问 Box 内的服务。
+
+MCP 默认只监听 loopback（本机回环地址），远程访问是可选项。一份管理凭据能够管理**该控制器的所有受管资源**，包括在 Box 内以 root 身份执行命令，而不是仅限于某个指定 Box。只连接你信任的客户端。
+
+技术设计详见 [系统架构](docs/design/ARCHITECTURE.md)、[安全机制](docs/design/SECURITY.md) 和 [网络设计](docs/design/NETWORK.md)。
+
+### MCP 管理流量与应用流量相互独立
+
+```mermaid
+flowchart LR
+    A["AI / MCP 客户端"] -->|"已认证 MCP"| T["本地 HTTP、私有转发或 HTTPS"]
+    T --> M["BoxWeave 控制器"]
+    M -->|"受管操作"| B["受管 Linux Box"]
+    U["应用客户端"] -->|"应用协议"| F["可选的宿主机端口映射"]
+    F --> W["受管 Box 内的应用"]
+    B -.-> W
+```
+
+可以让 Agent 连接私有控制器，而不对外发布应用；也可以对外提供 Box 内的某项服务，而不公开 MCP 端点。对于远程 MCP 客户端，应根据客户端实际运行的位置选择连接方式；对于 Box 内的服务，应单独配置 [应用端口映射](docs/getting-started/USE_BOXWEAVE.md#reach-a-guest-service-from-outside)。这两种情况都不需要向 Agent 提供通用宿主机 Shell。
+
+### 数据与工作环境的生命周期
+
+```mermaid
+flowchart LR
+    I["支持的镜像"] --> B["持久化 Box"]
+    B -->|"停止 / 启动"| B
+    B -->|"克隆"| C["独立 Box"]
+    B -->|"保留根文件系统"| R["根快照 / 备份"]
+    V["独立 Volume"] <-->|"挂载 / 卸载"| B
+    R -->|"受支持的导出"| A["已封存 Artifact"]
+```
+
+Box 并非一次性命令的运行环境。根文件系统的快照和备份，与独立 Volume 的备份是不同的机制。删除 Box 不会同时删除其独立 Volume。请根据 [存储与数据指南](docs/getting-started/USE_BOXWEAVE.md#choose-the-right-storage-primitive) 选择需要保留、复制或导出的内容。
+
+### 哪些内容会保留，哪些不会？
+
+| 发生的操作 | 预期结果 |
+| --- | --- |
+| 客户端断开连接或结束对话 | 保留的 Box 及其文件仍然存在。已受理的持久化 Operation 可以通过原 ID 继续查询。 |
+| 停止并重新启动 Box | 普通停止操作会保留根文件系统及已挂载的数据，但不会自动恢复之前的进程和 Shell 会话状态。 |
+| 克隆 Box | 新 Box 获得新的受管身份；源数据与网络关系依据相应克隆契约处理，不会任意复制宿主机状态。 |
+| 恢复或替换根文件系统数据 | 按选定的恢复或重建契约修改根文件系统。独立 Volume 有自己的生命周期及数据保护要求。 |
+| 删除 Box | 在确认删除完成后，其根文件系统环境被移除。独立管理的 Volume 和已导出的 Artifact 仍是单独的资源。 |
+
+保留 Linux 工作环境并不意味着同时保存了客户端的对话历史或推理状态。如果更换 MCP 客户端，需要明确原 Box 的身份，并提供足够的任务上下文，以便新客户端继续工作。同一控制器的已授权客户端都可以查看这些保留的受管资源。
+
+## 快速开始
+
+准备一台支持 systemd、已经初始化 Incus 的兼容 Linux 宿主机（Ubuntu LTS 是最初的测试基线）。已发布的 amd64/arm64 二进制文件不需要 Go 编译器；是否符合实际运行条件取决于宿主机环境。
+
+1. **安装** — 按照 [快速入门](docs/getting-started/QUICK_START.md) 操作。如果从一台全新的 Linux 宿主机开始，请先参考 [宿主机准备](docs/getting-started/MANUAL_INSTALL.md#1-prepare-the-host)。下载匹配的发行版，按安装程序提供的检查和确认流程安装。包含统一安装程序的版本使用同一个 `install.sh` 执行 [向前升级](docs/getting-started/MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline)。
+2. **连接** — 参考 [MCP 连接指南](docs/getting-started/CONNECT_MCP.md)，选择本地或私有网络 Bearer 认证，或者远程 HTTPS 与内置 OAuth。指南包含 Cloudflare Quick Tunnel、Named Tunnel、其他连接方式及客户端配置。
+3. **创建第一个 Box** — 向已连接的 Agent 提出请求：
+
+> 创建一个名为 hello-box 的 Box，等待它就绪，在其中执行 uname -a，报告命令输出和退出码，并保留这个 Box 供后续使用。
+
+客户端会发现已安装版本所提供的 Tools，你无需记住它们的参数 Schema。
+
+### 需要准备什么？
+
+- 一台由你管理的 Linux 宿主机，例如符合条件的家用服务器、开发机、云端 VM 或支持独立嵌套控制器的 Box。
+- 兼容且已初始化的 Incus daemon、systemd、满足要求的原生 Project 配置，以及足够的存储和计算资源。
+- 对应的 BoxWeave 正式发行版，或者明确经过审查的开发构建。
+- 一个支持所选 HTTP 传输方式及认证方式的 MCP 客户端，以及从客户端实际运行位置到控制器的网络连接。
+
+普通本地使用不需要公网 IP、公网域名、Cloudflare 账号，也无需为每个 Box 单独安装 SSH Server，或在控制器宿主机上运行 AI 模型。远程连接有其自身要求。并非所有能运行 Linux 的设备或 VPS 都符合安装条件，请参考 [宿主机准备指南](docs/getting-started/MANUAL_INSTALL.md#1-prepare-the-host)。
+
+### 连接成功后，先试试这几个任务
+
+在导入重要数据或运行服务之前，可以先做几项简单的操作：
+
+1. 让 Agent 查看控制器并列出受管 Box，确认连接的是预期控制器。
+2. 创建一个小型、具名的工作环境，等待就绪并执行简单的命令，例如 `uname -a`。
+3. 让 Agent 在 Box 内创建一个小型文本文件，再读取它。
+4. 确认没有正在执行的任务后停止 Box，然后重新启动，检查文件是否仍然存在。
+5. 下一项任务继续使用同一个 Box；只有确实需要第二个独立环境时，再创建新的 Box。
+
+Agent 应报告实际结果，而不是仅仅告知请求已受理。命令失败、连接中断或操作结果不确定时，应检查原始 Operation 记录，而不是直接重新创建环境。
+
+### 选择连接方式
+
+安装后的默认 MCP 端点为 `http://127.0.0.1:18650/mcp`。即使从控制器宿主机本地访问，也必须经过认证。实际部署应以安装环境报告的监听地址为准。
+
+| MCP 客户端所在位置 | 推荐的连接方式 |
+| --- | --- |
+| 控制器宿主机本地 | [本地 Bearer 连接](docs/getting-started/CONNECT_MCP.md#local-or-private-bearer-connection) |
+| 有 SSH 访问权限的笔记本或工作站 | [SSH 本地端口映射](docs/getting-started/CONNECT_MCP.md#ssh-local-port-forwarding-lan-vpn-or-remote-ssh) |
+| 同一个获准访问的私有网络 | [私有网络 / VPN](docs/getting-started/CONNECT_MCP.md#private-network--vpn) |
+| 云端客户端，临时试用 | [无需账号的 Cloudflare Quick Tunnel](docs/getting-started/CONNECT_MCP.md#remote-https--cloudflare-quick-tunnel) |
+| 云端客户端，固定域名 | [Cloudflare Named Tunnel（Dashboard 或 CLI）](docs/getting-started/CONNECT_MCP.md#remote-https--named-cloudflare-tunnel) 或 [HTTPS 反向代理](docs/getting-started/CONNECT_MCP.md#other-https-reverse-proxies) |
+
+如果客户端需要通过浏览器完成 MCP 授权，请先配置 [OAuth 密码和准确的 HTTPS Origin](docs/getting-started/CONNECT_MCP.md#configure-oauth)，再向客户端注册以 `/mcp` 结尾的 URL。连接指南提供具体命令、各客户端配置、验证方法以及常见故障排查。Cloudflare 和 OAuth 都不是本地 Bearer 连接的必选项。
+
+### 常见连接问题
+
+**BoxWeave 运行在家里，云端 AI 客户端可以连接吗？** 可以，前提是客户端支持获准且实际可达的传输方式，并且其账号允许该连接。可以选择远程 HTTPS 或其他受支持的私有连接方式。不要将自己电脑上的 localhost URL 直接填入运行于云端的客户端。
+
+**每个 Box 都需要单独配置 MCP Server 吗？** 不需要。控制器通过同一个 MCP 连接管理其受管 Box，客户端选择对应的 Box 即可。如果需要独立授权的管理边界，应使用符合条件的独立控制器，而不是假定同一控制器的凭据具有按 Box 划分的权限。
+
+**原来使用的 AI 工具还能继续用吗？** 可以。BoxWeave 提供 Linux 执行环境和基础设施管理能力，原有的 Git、搜索、数据库等 MCP 集成可以继续连接在 AI 客户端上。这些集成不会自动安装到每个 Box 内，其凭据也不会自动传给 Box。
+
+### 日常使用建议
+
+- **复用已有工作：** 向客户端提供现有 Box 的身份信息，而不是每次都要求创建新环境。
+- **验证实际结果：** 检查 Box 就绪状态、真实命令输出和退出码，而不是只看 Operation 是否受理。
+- **保留数据：** 在替换或删除环境之前，确认是否需要备份根文件系统、独立 Volume 或可移植 Artifact。
+- **升级：** 使用 [匹配且经过验证的发行版和向前升级程序](docs/getting-started/MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline)，必要时让客户端重新发现 Tools。
+
+有关凭据管理、网络访问、容量、故障恢复及卸载，请参考 [管理员文档导航](docs/INDEX.md#use-boxweave)。
+
+## BoxWeave-on-BoxWeave
+
+在原生环境支持嵌套的情况下，可以在一个 Box 内安装独立的 Incus 和 BoxWeave。例如，在 Box 内开发和测试新的 BoxWeave 构建，而不替换外层控制器。每一层都有独立的凭据和资源，不提供自动跨层编排。详见 [嵌套运行环境兼容性](docs/design/NESTING.md) 和 [BoxWeave 开发指南](docs/development/README.md)。
+
+## BoxWeave 适合你的项目吗？
+
+BoxWeave 面向需要自行掌控 Linux 环境的 Agent 工作流。你可以从一个个人 Shell 工作环境开始，在同一个控制器上逐步扩展为多个工作环境和互联服务。
+
+| 你的需求 | 可以考虑 |
+| --- | --- |
+| 让 AI 拥有一个可持久化的 Linux 环境 | 使用一个 Box 即可，无需创建大量环境。 |
+| 分离不同项目或相互冲突的依赖 | 使用多个独立管理的 Box。 |
+| 测试真实的互联服务 | 使用显式 Peer 连接及可选端口映射的 Box。 |
+| 自己掌控计算和数据基础设施 | 在符合条件的宿主机上自托管 BoxWeave。 |
+| 管理控制器宿主机或现有的其他服务器 | 使用单独授权的宿主机管理接口。 |
+| 运行需要独立内核的高风险、不可信多租户工作负载 | 选择适当的 VM 或更强的隔离平台。 |
+| 使用托管浏览器、远程桌面或弹性扩缩容的云端 Sandbox 集群 | 选择提供这些特定能力的服务。 |
+
+BoxWeave 不是 AI 模型、宿主机管理 API、虚拟机或集群管理器、网站托管平台，也不是面向不可信多租户的安全服务。容器共享内核，不能假定它具有 VM 级隔离能力。它也不是所有 Shell MCP、Sandbox 或 DevOps 产品的通用替代方案。BoxWeave 的定位是通过 MCP 为兼容的 Agent 提供可持久化、可管理的 Linux 基础设施。
+
+### 信任与资源管理边界
+
+管理员选择宿主机、授权客户端，并决定是否需要建立外部连接。BoxWeave 在受限 Incus Project 内管理已登记的资源，而不是向客户端直接开放原生管理员 Socket。一份管理凭据拥有较大的权限，可以操作该控制器的所有受管资源，而不仅仅是分配给某个客户端的 Box。不要向彼此不信任的用户发放同一控制器的管理凭据，并假定存在按 Box 划分的访问控制。
+
+MCP 是管理通道；应用流量和独立外部服务有各自的访问策略。决定部署方式时，请参考 [安全机制](docs/design/SECURITY.md) 和 [网络设计](docs/design/NETWORK.md)。
+
+### 确认已安装版本
+
+[版本兼容性指南](docs/getting-started/RELEASE_COMPATIBILITY.md) 比较 v1.3.0 与早期版本的能力差异。[当前稳定版发布记录](CURRENT_STABLE_RELEASE.md) 标明了实际已发布的版本及经过验证的发行文件。v1 源码分支可能包含刚刚合并但尚未发布的功能。在使用 GPU 配置、较新的 Volume 操作、归档格式或本地 Artifact 交付等能力前，请检查已安装 Server 的工具发现结果和匹配版本文档。发行版的发布并不意味着所有宿主机、客户端、网络及工作负载均已完成兼容性验证。
+
+更多产品范围和能力边界，请参阅 [产品介绍与 FAQ](docs/product/PRODUCT.md)。
+
+## 更多文档与参与贡献
+
+| 我想要…… | 从这里开始 |
+| --- | --- |
+| 了解 BoxWeave，判断是否适合自己 | [产品介绍与 FAQ](docs/product/PRODUCT.md) |
+| 安装、连接或维护 BoxWeave | [快速入门](docs/getting-started/QUICK_START.md)、[安装指南](docs/getting-started/MANUAL_INSTALL.md)、[MCP 连接指南](docs/getting-started/CONNECT_MCP.md) |
+| 使用 Box 开展自己的项目 | [使用指南](docs/getting-started/USE_BOXWEAVE.md)、[MCP 工作流示例](docs/getting-started/MCP_WORKFLOWS.md) |
+| 了解准确的能力与安全边界 | [MCP 工具目录](docs/design/MCP_TOOLS.md)、[接口契约](docs/design/MCP_TOOL_CONTRACTS.md)、[安全机制](docs/design/SECURITY.md) |
+| 查看已发布或已验证的功能 | [稳定版发行信息](CURRENT_STABLE_RELEASE.md)、[当前状态及验证范围](docs/STATUS.md)、[验收说明](docs/verification/ACCEPTANCE.md) |
+| 参与 BoxWeave 自身的开发 | [开发者指南](docs/development/README.md)、[内部架构与组件说明](docs/design/ARCHITECTURE.md)、[贡献指南](CONTRIBUTING.md) |
+
+第一次使用 BoxWeave？试试创建第一个 Box，欢迎分享使用体验和遇到的问题。有关 Bug、疑问或使用场景，可以 [创建 Issue](https://github.com/vanishs/boxweave/issues)。无论使用 BoxWeave 还是其他开发环境，都欢迎参与贡献。
+
+如果你使用 AI Agent 评估 BoxWeave，请从 [产品介绍](docs/product/PRODUCT.md) 和 [文档导航](docs/INDEX.md) 开始，而不是从历史实验记录入手。
+
+本文档为简体中文 README；链接指向项目维护的详细文档（目前以英文为主）。两种 README 应同步维护，具体接口、命令和兼容性以匹配版本的技术文档及实际安装结果为准。
+
+## 许可证
+
+BoxWeave 源代码采用 [Apache License 2.0](LICENSE) 开源许可。第三方组件保留各自适用的许可证与声明。

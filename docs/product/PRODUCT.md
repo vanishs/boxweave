@@ -51,6 +51,10 @@ This is not a general-purpose host administration API, a VM or cluster manager, 
 
 ## Frequently asked questions
 
+### Can BoxWeave replace my Shell MCP?
+
+If you primarily need a persistent Linux environment for command execution and files, one Box can serve that purpose. It also lets you create additional workspaces without configuring another MCP Server. It is not a general host administration interface or an interactive terminal emulator. Use the [workflow examples](../getting-started/MCP_WORKFLOWS.md) for a first workspace.
+
 ### Is BoxWeave the AI agent?
 
 No. ChatGPT, Codex, Claude Code or another compatible client provides the model and agent workflow. MCP (Model Context Protocol) is how that client discovers and calls BoxWeave's tools. A client that only reads repository documentation can learn about BoxWeave without being connected to a controller; it cannot operate an installed controller until it has a supported authorized connection.
@@ -77,6 +81,10 @@ Separate independently revocable credentials identify different authorized Actor
 
 No. It supports authenticated local MCP on the controller's loopback listener. A compatible remote client needs a reachable connection; the operator can choose private networking, an existing SSH forwarding path, or an authorized HTTPS tunnel/proxy. OAuth and Cloudflare are optional, not required for local Bearer use. The [connection guide](../getting-started/CONNECT_MCP.md) compares the supported routes and shows how to configure and verify them.
 
+### Does an MCP connection also publish my applications?
+
+No. The MCP connection provides the authorized management interface; it is not a network proxy for every application in a Box. Use an explicit directional peer grant for Box-to-Box access or a native host-to-guest port forward for application traffic. If an application needs HTTPS, DNS or an external tunnel, configure it separately using the appropriate host port and access policy. See [connect workloads](../getting-started/USE_BOXWEAVE.md#connect-workloads) and [MCP connection options](../getting-started/CONNECT_MCP.md#choose-how-to-connect).
+
 ### Can it run on a machine that already has Incus?
 
 The reviewed fresh installation supports eligible compatible initialized Incus environments while preserving unrelated resources. BoxWeave needs its dedicated confined scope and does not adopt existing unrelated instances. Existing BoxWeave installations use their matching reviewed maintenance path, not fresh installation. See [host preparation and installation](../getting-started/MANUAL_INSTALL.md).
@@ -91,7 +99,7 @@ Yes, conditionally. Each nested installation runs its own controller, confined I
 
 ### Which version should I install?
 
-Use the [verified stable release record](../../CURRENT_STABLE_RELEASE.md) for matching downloads, and [current status](../STATUS.md) for source and tested evidence. Published binaries and specific native tests do not certify every physical host, storage driver, architecture or external network. The [quick start](../getting-started/QUICK_START.md) leads from host preparation through an authenticated first Box. Start with a small workload before relying on an installation for important work.
+Use the [verified stable release record](../../CURRENT_STABLE_RELEASE.md) and [release compatibility guide](../getting-started/RELEASE_COMPATIBILITY.md) for matching downloads and feature differences, and [current status](../STATUS.md) for source and tested evidence. Published binaries and specific native tests do not certify every physical host, storage driver, architecture or external network. The [quick start](../getting-started/QUICK_START.md) leads from host preparation through an authenticated first Box. Start with a small workload before relying on an installation for important work.
 
 ## Evaluate BoxWeave with an agent
 

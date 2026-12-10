@@ -2,7 +2,7 @@
 
 [Back to README](../../README.md) · [Product overview](../product/PRODUCT.md) · [Detailed installation](MANUAL_INSTALL.md) · [Usage guide](USE_BOXWEAVE.md)
 
-Use the verified release in the [current stable record](../../CURRENT_STABLE_RELEASE.md). The default installer follows the [stable selector](../../V1_PUBLISHED_RELEASE), independently of the explicit tag used here. It assumes you control an approved Linux host (which may be an independent [nested Box](../design/NESTING.md)) and have a compatible initialized Incus daemon. With a release containing the unified installer, the same verified script detects eligible existing controllers and reviews a forward upgrade; see [upgrade details](MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline). Older release wrappers remain fresh-only.
+This guide uses the v1.3.0 feature baseline. Choose an exact verified published release; see the [current stable record](../../CURRENT_STABLE_RELEASE.md) and [release compatibility](RELEASE_COMPATIBILITY.md). The default installer follows the [stable selector](../../V1_PUBLISHED_RELEASE), independently of the explicit tag used here. It assumes you control an approved Linux host (which may be an independent [nested Box](../design/NESTING.md)) and have a compatible initialized Incus daemon. With a release containing the unified installer, the same verified script detects eligible existing controllers and reviews a forward upgrade; see [upgrade details](MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline). Older release wrappers remain fresh-only.
 
 Before the following steps, complete [host preparation](MANUAL_INSTALL.md#1-prepare-the-host), including the dedicated restricted service account, even if Incus is already installed. Skip new-daemon initialization on an existing host.
 
@@ -35,7 +35,7 @@ Read the actual plan before approving changes; missing or conflicting prerequisi
 
 ## 3. Connect a client
 
-Use the shared [MCP connection guide](CONNECT_MCP.md). It walks through the default local Bearer connection, private connections without public exposure, temporary Cloudflare Quick Tunnel, named Tunnel, HTTPS proxies, OAuth configuration, and ChatGPT/Codex/Claude Code client setup. Choose the route that fits the actual client and network; no tunnel or OAuth is required for a local Bearer client.
+Use the shared [MCP connection guide](CONNECT_MCP.md). It walks through the default local Bearer connection, SSH local and relay forwarding, private VPN access, account-free Cloudflare Quick Tunnel, dashboard or CLI named Tunnel, HTTPS proxies, OAuth password and origin configuration, and ChatGPT/Codex/Claude Code client setup. Choose the route that fits the actual client and network; no tunnel or OAuth is required for a local Bearer client.
 
 Before creating a Box, verify [installation](MANUAL_INSTALL.md#4-verify-installation) and [authenticated connection](CONNECT_MCP.md#verify-the-connection).
 
@@ -48,6 +48,8 @@ Ask your connected agent:
 The usual sequence is `host_status` → `box_list` → `box_create` → `operation_get` → `box_wait_ready` → `box_exec` → `operation_output_get` (follow the original operations to completion). The installed schemas determine the exact arguments. A successful operation receipt is not itself a successful guest command.
 
 ## 5. Where next?
+
+For a concrete sequence of typed MCP calls and safe example arguments, see [MCP workflow examples](MCP_WORKFLOWS.md). For a newer or older installed controller, compare [release compatibility](RELEASE_COMPATIBILITY.md) before assuming tool support.
 
 Try [using Boxes for your own projects, storage and connected workloads](USE_BOXWEAVE.md). To modify BoxWeave itself, see the separate [developer guide](../development/README.md). If a request is interrupted, find its original receipt rather than submitting it again with a different key.
 

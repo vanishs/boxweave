@@ -1,16 +1,65 @@
 # BoxWeave
 
-**Persistent Linux workspaces for AI agents. Your infrastructure, controlled through MCP.**
+<div align="center">
 
-Give your AI agent somewhere to do real work: install software, edit files, build projects, run services and test changes in Linux environments it can reuse on a server you control.
+[English](README.md) · [简体中文](README.zh-CN.md)
 
-BoxWeave is a self-hosted [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server built on [Incus](https://linuxcontainers.org/incus/). It exposes tools for managing Linux system containers, called **Boxes**, directly to compatible AI clients such as ChatGPT, Codex and Claude Code. The AI client does the reasoning; BoxWeave provides the environments and infrastructure operations. No guest agent or SSH server is required inside each Box.
+</div>
 
-[Get started](#get-started) · [Download a release](CURRENT_STABLE_RELEASE.md) · [What you can do](#what-you-can-do) · [Learn more](docs/product/PRODUCT.md) · [Documentation](docs/INDEX.md)
+**Self-hosted Linux infrastructure for AI agents, managed through MCP.**
+
+Give your AI agent its own Linux environment — or an entire connected set of them. Start with a single shell for running commands, installing packages and working with files. When the task grows, let the agent create more environments, run services, test changes, preserve data and return to the same workspaces later. Everything runs on infrastructure you control.
+
+BoxWeave is an open-source [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server built on [Incus](https://linuxcontainers.org/incus/). Connect a compatible client such as ChatGPT, Codex, Claude Code or your own MCP application to manage persistent Linux system containers called **Boxes**. No BoxWeave-specific SDK, guest agent or SSH server inside each Box is required for the ordinary MCP tool path.
+
+**One MCP connection. One Box for everyday tasks, or many Boxes for larger projects.** Your AI client decides what to do; BoxWeave gives it the environments, tools and infrastructure operations to do it.
+
+[Get started](#get-started) · [Download a release](CURRENT_STABLE_RELEASE.md) · [Use cases](#real-world-use-cases) · [What you can do](#what-you-can-do) · [Learn more](docs/product/PRODUCT.md) · [Documentation](docs/INDEX.md)
+
+```mermaid
+---
+config:
+  flowchart:
+    nodeSpacing: 18
+    rankSpacing: 26
+    curve: linear
+---
+flowchart TB
+    O["Operator<br/>Install · Upgrade · Credentials"]:::client
+    A["AI Agent / MCP client<br/>ChatGPT · Codex · Claude Code"]:::client
+    U["Application client<br/>Browser · CLI · Service"]:::client
+    subgraph H["Your self-hosted Linux host"]
+        M["BoxWeave controller<br/>Ownership · Tools · Operations"]:::controller
+        F["Host port forward<br/>Optional TCP / UDP"]:::forward
+        X["Sealed Artifacts<br/>Transfer · Delivery"]:::data
+        subgraph P["Restricted Incus Project"]
+            W["Workspace Box<br/>Shell · Files · Toolchains"]:::workspace
+            S["Connected service Boxes<br/>Web → API → Database"]:::workspace
+            D["Reusable resources<br/>Images · Snapshots · Backups<br/>Independent Volumes"]:::data
+        end
+        M --> W & S & D
+        M --> X
+        F -->|"Web service"| S
+    end
+    O -->|"Local CLI"| M
+    A -->|"MCP · Bearer / OAuth"| M
+    U -->|"App traffic"| F
+    classDef client fill:#eaf1ff,stroke:#91a8ce,color:#243953
+    classDef controller fill:#17365a,stroke:#17365a,color:#ffffff,stroke-width:2px
+    classDef workspace fill:#e8f6f2,stroke:#70aa9e,color:#184d45
+    classDef data fill:#f0f3f8,stroke:#9bafc7,color:#334b68
+    classDef forward fill:#fff1df,stroke:#d4a36c,color:#744717
+    style H fill:none,stroke:#8ca0b8,stroke-width:1.5px
+    style P fill:none,stroke:#70aa9e,stroke-dasharray:5 4
+```
+
+The agent connects via local HTTP, SSH/private forwarding or HTTPS, with the MCP listener bound to loopback by default. BoxWeave manages one or many Boxes through Incus. Web → API → Database illustrates explicitly granted directional Peer access, not the default network policy. Application traffic and local operator administration are separate from MCP.
 
 ## Why BoxWeave?
 
-A coding agent needs more than code generation: it needs somewhere to reproduce bugs, install dependencies and run real services. BoxWeave gives it persistent environments and infrastructure tools, not just a terminal.
+A useful AI agent needs somewhere to act. Sometimes that means running a Python script. Sometimes it means building a project that needs several compilers, a database, a web service and a clean environment to reproduce a bug. Those tasks should not require the user to manually create a different remote shell for every workspace.
+
+BoxWeave starts with the familiar Linux command and file workflow, then gives the agent the ability to manage the environments themselves. Unlike a one-off command result, a retained Box has its own installed software, root filesystem and processes. Unlike a single fixed shell endpoint, BoxWeave lets an authorized client select, create, inspect, stop, clone and connect owned workspaces through one MCP interface.
 
 - **Persistent by design.** Keep installed packages, source files and workspaces between sessions. Stop a Box and return to it later.
 - **More than one environment.** Create separate development, test, application and database Boxes. Connect only the workloads that need to communicate.
@@ -18,30 +67,128 @@ A coding agent needs more than code generation: it needs somewhere to reproduce 
 - **Reuse what works.** Clone a prepared environment, publish a reusable private image, preserve root data with snapshots/backups, or attach independent storage.
 - **Run it yourself.** Use your own compatible Linux infrastructure and authorize the clients you trust. The client does not receive a general host shell or an Incus administrator account.
 
-![BoxWeave architecture: an AI client controls owned Linux Boxes over authenticated MCP, with explicit private peer connections](docs/assets/boxweave-architecture.svg)
+### Start small, grow when you need to
+
+| Start with | Grow into |
+| --- | --- |
+| One general-purpose Linux Box | Separate Boxes for unrelated tasks, tools or projects |
+| A shell and a filesystem | Managed environment lifecycle, resource settings and reusable images |
+| A local application process | An application and database in separate Boxes, with explicit connectivity |
+| One build or data-processing job | Repeated experiments from a retained or cloned environment |
+| Files in one workspace | Independent persistent volumes, snapshots and portable Artifacts |
+
+You do not have to use every capability. Keep one Box if that is all your agent needs. Additional Boxes and infrastructure tools become useful when a task needs separation, repeatability or independent lifecycles.
 
 ## What you can do
 
-Ask your connected agent in natural language, for example:
+The agent discovers available MCP tools and combines them with ordinary Linux software inside the Box. You can describe the desired result in natural language; you do not need to build your own orchestration application just to use the server.
 
-> **Develop and test:** Create a development Box, clone my repository, install its dependencies and run the tests. Fix the failures, retest and keep the workspace for tomorrow.
+### A closer look at the capabilities
 
-> **Build a connected system:** Create an app Box and a database Box. Allow the app to reach the database privately, run the integration tests and report the actual results.
-
-> **Reproduce a problem:** Clone my stopped test Box, reproduce the bug in the clone, and keep the original unchanged.
-
-| Capability | What it gives your agent |
+| Area | Typical operations |
 | --- | --- |
-| Linux environments | Create, inspect, start, stop, restart, tune resources and remove owned Boxes; use supported images and optional nesting. |
-| Commands and files | Run native guest commands, list/search/read files, create files and transfer data. Use normal Git and guest commands for complex edits. |
-| Reusable environments | Clone, publish private images, manage root snapshots, export/import supported backups and rebuild Boxes. |
-| Persistent data | Create, attach, grow, copy and snapshot independent volumes; transfer sealed artifacts. |
-| Networking | Control Box internet access, grant directional private Box-to-Box access and forward owned TCP/UDP service ports. |
-| Observability and continuity | Inspect Box resource usage and logs, track durable operations, retrieve retained outputs and reconcile supported uncertain effects. |
+| Compute | Select a supported Linux image, create a Box, configure CPU, RAM and root disk size, inspect readiness and stop or restart it. |
+| Command execution | Run guest commands with a selected working directory, environment, user and timeout where supported; read stdout, stderr and the recorded exit result. |
+| File access | Browse, search and read files; create files and directories; use native transfer or guest tools for larger work. |
+| Environment reuse | Clone an existing environment, create a private reusable image, or use supported root backup/import and rebuild operations. |
+| Storage | Attach independent volumes and preserve their data separately from a Box's root filesystem. v1.3.0 adds portable Volume backups and detached Volume file access. |
+| Connectivity | Control guest internet access, grant specific directional peer access, or map an owned guest service to an authorized host TCP/UDP port. |
+| GPU and nesting | On eligible native hosts and matching builds, configure supported shared GPU devices or run nested container workloads. Verify the actual workload. |
+| Continuity | Follow durable Operation IDs, inspect actual outcomes and bounded retained command output, and use supported recovery for interrupted effects. |
 
-Explore [example workflows](docs/getting-started/USE_BOXWEAVE.md) or the [MCP tool catalog](docs/design/MCP_TOOLS.md). Your installed server's discovery determines its actual capabilities.
+The [tool catalog](docs/design/MCP_TOOLS.md) and [exact contracts](docs/design/MCP_TOOL_CONTRACTS.md) describe the product API. Your installed server's discovery determines its actual capabilities; the development branch can contain functionality not yet available in the published release.
+
+## Real-world use cases
+
+These are examples of workloads an authorized MCP client can carry out using ordinary Linux tools and BoxWeave's environment management. They are not special built-in applications or separate products.
+
+### 1. Replace a single-machine Shell MCP with a dedicated Linux workspace
+
+If your main requirement is to give an AI client a Linux shell and a place to store files, you can start with just one Box. Keep a general-purpose workspace for scripts, package installation, document processing, CLI utilities and everyday experiments.
+
+> Create a Box called personal-workspace. Install the Python tools I need for this project, create a working directory, and run my script. Keep the environment so I can continue using it tomorrow.
+
+When you start another project, reuse that Box or create a separate one. The same MCP connection can manage both without configuring a second shell server. The agent can inspect the environment, run commands, access files and manage the Box's lifecycle. A local shell session's working directory or exported variables are not automatically preserved between separate Exec calls; use the explicit command context or persistent files.
+
+**When to use it:** You want the AI to have its own Linux environment rather than a shell on your main computer or server.
+
+**When not to use it:** Your task specifically requires administering the existing host OS, its files or its privileged devices. BoxWeave intentionally does not expose a general host shell. It is also not an interactive terminal emulator.
+
+### 2. Remote coding workspace for ChatGPT, Codex or Claude Code
+
+A cloud-connected agent may be able to read code without having access to your local compiler or project dependencies. Give it a retained development Box where it can clone a repository through an approved access method, build it, run tests and keep the environment between conversations.
+
+> Use my existing backend-dev Box. Reproduce the failing test, make the smallest useful fix, rerun the relevant tests, and report the actual exit status. Leave my workspace available for the next session.
+
+You can work with Python, Go, Node.js, Rust or another supported Linux toolchain without making each project's dependencies part of the controller host. Git workflows, code review and the agent's own reasoning remain client responsibilities. Reconnect to the same Box for follow-up work.
+
+### 3. Build, preview and test a full-stack application
+
+Rather than running every dependency in one terminal, put the frontend, API, database and test runner into separate Boxes when that separation is useful. They can have different software versions, resource needs and lifecycles.
+
+> Create a web Box, an API Box and a database Box. Grant only the peer relationships needed by the application. Start the services, run an integration test and report the result. Create a host-loopback forward for the web preview only if needed.
+
+An optional host forward makes the selected application reachable from an approved client network. It is separate from the MCP management connection. For HTTPS preview access, the operator may configure a suitable external proxy; BoxWeave does not automatically publish websites or provision domains.
+
+### 4. Data analysis, reporting and file processing
+
+Run a Python/R data-processing task in a dedicated Linux environment with the relevant libraries and source files. Preserve intermediate data, generated charts and results so later tasks can build on the same analysis.
+
+> Put the supplied dataset in an analysis Box, install the required libraries, check the data quality, generate the report and export the result files through the supported delivery path.
+
+This works for ordinary code-based analytics, data conversion, report generation, batch processing and reproducible notebooks where the required tools run in Linux. Choose the transfer method for the actual destination: a controller-local Artifact export is not automatically a download to your chat or desktop client. See [Artifact handoff](docs/getting-started/ARTIFACT_HANDOFF.md). Keep credentials and sensitive datasets within the authorized workflow; hosting the execution yourself does not mean the AI client never receives data.
+
+### 5. Automated browser and application testing
+
+Install an appropriate headless browser and testing framework inside a Box when the guest environment supports them. Keep a separate test environment and the browser dependencies rather than changing the development workspace.
+
+> Use a test Box to run the Playwright end-to-end tests against my development application. Collect failed-test screenshots, logs and reports, then preserve the workspace for debugging.
+
+Browser automation is implemented by the installed guest software, not by a native BoxWeave browser API. The client can execute the test program and retrieve generated files using existing tools; it does not receive a built-in live desktop, mouse/keyboard stream or browser-specific MCP tools.
+
+### 6. Repeatable software builds and regression testing
+
+Prepare a known working toolchain, keep its private image or stopped source, and create separate environments for testing changes. Use independent Boxes when parallel jobs or incompatible dependencies would otherwise interfere with each other.
+
+> Clone my prepared build Box into a clean test Box. Build the new version, run the regression suite, preserve the original environment and deliver the compiled artifact with its checksum.
+
+This can complement an existing CI system or support investigations before committing changes. BoxWeave is not a CI scheduler, package registry or deployment pipeline. Job orchestration, test logic and release decisions remain outside the controller.
+
+### 7. Personal services and long-lived automation workspaces
+
+A Box can run ordinary Linux services, scripts and scheduled jobs using the guest's own tools and service manager. Use separate environments for services with different lifecycles or data.
+
+> Set up my internal report generator in a dedicated Box, configure it using its normal service manager, verify the service and retain its data on an independent volume.
+
+This is useful for a self-hosted lab, personal utility services and long-running project tasks. The guest service must be configured to survive the initial command and to start when appropriate. BoxWeave is not itself a background job scheduler, website hosting service or guarantee of service availability.
+
+### 8. Experiment with changes without replacing your original workspace
+
+Use a disposable Box or clone a stopped workspace before testing a package upgrade, dependency migration or application configuration change. Retain the original and compare actual outcomes.
+
+> Make a separate clone of my stopped test environment. Try the new dependency version there, run the same test suite, compare results and leave the original unchanged.
+
+For valuable data, plan and verify independent backups before destructive operations. Boxes share the host kernel, so use a VM or another appropriate stronger isolation boundary for hostile or untrusted workloads that require one.
+
+### 9. Local GPU workloads and container infrastructure labs
+
+Where the controller's native environment supports it, configure an eligible stopped Box with a shared GPU and test the real workload, such as a compatible media-processing task or a GPU-enabled development tool. Alternatively, use a supported nested Box to test an independent container environment.
+
+> Inspect the available GPU inventory, configure an eligible test Box, and verify that the intended workload actually uses the selected hardware rather than falling back to software.
+
+GPU models, drivers, nested environments and native permissions vary. GPU sharing is not an exclusive reservation or guaranteed GPU isolation. See the [GPU usage guide](docs/getting-started/USE_BOXWEAVE.md#use-a-shared-gpu-matching-gpu-capable-build) and [nesting design](docs/design/NESTING.md).
+
+For more operational detail, see [Use BoxWeave](docs/getting-started/USE_BOXWEAVE.md).
 
 ## How it works
+
+### The three parts
+
+| Part | Responsibility |
+| --- | --- |
+| Your AI client | Understands the task, discovers tools, selects Boxes, chooses commands and interprets results. |
+| BoxWeave controller | Authenticates the client, manages owned environments and their resources, tracks durable operations and verifies supported effects. |
+| Your Linux host and Incus | Supply native container execution, storage and networking on the infrastructure you operate. |
 
 One BoxWeave controller manages registered resources in its restricted Incus Project. Each Box is a Linux system container with a normal userspace, files, package manager and applications, not a full VM.
 
@@ -50,6 +197,46 @@ The agent connects through authenticated Streamable HTTP MCP. Ordinary Boxes hav
 MCP listens on loopback by default; remote access is optional. A management credential can control **all owned resources of its controller**, including guest-root commands, not just one Box. Only connect clients you trust.
 
 For the technical design, see [architecture](docs/design/ARCHITECTURE.md), [security](docs/design/SECURITY.md) and [networking](docs/design/NETWORK.md).
+
+### Connection and application traffic are separate
+
+```mermaid
+flowchart LR
+    A["AI / MCP client"] -->|"Authenticated MCP"| T["Local HTTP, private forward, or HTTPS"]
+    T --> M["BoxWeave controller"]
+    M -->|"Managed operations"| B["Owned Linux Boxes"]
+    U["Application client"] -->|"Application protocol"| F["Optional host port forward"]
+    F --> W["Application in an owned Box"]
+    B -.-> W
+```
+
+You can run an agent against a private controller without publishing your applications. You can also publish a guest service without publishing the MCP endpoint. For a remote client, choose a transport appropriate to where that client runs; for a guest service, choose a separate [application forward](docs/getting-started/USE_BOXWEAVE.md#reach-a-guest-service-from-outside). Neither requires giving the agent a general-purpose host shell.
+
+### Data and workspace lifecycle
+
+```mermaid
+flowchart LR
+    I["Supported image"] --> B["Persistent Box"]
+    B -->|"Stop / start"| B
+    B -->|"Clone"| C["Independent Box"]
+    B -->|"Preserve root"| R["Root snapshot / backup"]
+    V["Independent volume"] <-->|"Attach / detach"| B
+    R -->|"Supported export"| A["Sealed Artifact"]
+```
+
+A Box is not a disposable command. Root snapshots and backups differ from independent volume backups; deleting a Box does not delete its independent volume. Use the [storage and data guide](docs/getting-started/USE_BOXWEAVE.md#choose-the-right-storage-primitive) to choose what to retain, copy or export.
+
+### What persists, and what does not?
+
+| When this happens | What to expect |
+| --- | --- |
+| A client disconnects or a chat ends | A retained Box and its files remain. Accepted durable operations can be tracked later using their original IDs. |
+| A Box stops and starts | Its retained root filesystem and attached data survive ordinary stops; its previous process and shell-session state do not automatically resume. |
+| A Box is cloned | The new Box receives a new managed identity; source data and network relationships follow the matching clone contract, not arbitrary host state. |
+| Root data is restored or replaced | Root filesystem changes follow the selected restore/rebuild contract. Independent volumes have their own lifecycle and protection requirements. |
+| A Box is deleted | Its root environment is removed after the verified deletion; independently managed volumes and exported Artifacts are separate resources. |
+
+Persisting the Linux workspace does not persist a client's conversation or reasoning state. If you switch MCP clients, identify the existing Box and give the new client enough task context to continue. The same controller's authorized clients can inspect the retained resources.
 
 ## Get started
 
@@ -63,13 +250,89 @@ Use a compatible Linux host with systemd and initialized Incus (Ubuntu LTS is th
 
 Your client discovers the installed tools; you do not need to memorize their schemas.
 
+### What you need
+
+- A Linux host you administer, such as an eligible home server, development machine, cloud VM or supported independent nested Box.
+- A compatible initialized Incus daemon, systemd, the native project prerequisites and sufficient storage and compute resources.
+- A matching published BoxWeave release or an explicitly reviewed development build.
+- An MCP client that supports the selected HTTP transport and authentication, and a network route from where that client actually runs.
+
+You do not need a dedicated public IP, public DNS name, Cloudflare account, separate guest SSH server or AI model running on the controller host for ordinary local usage. Remote connections have their own requirements. A consumer device or VPS is not automatically eligible simply because it can run Linux; check the [host preparation guide](docs/getting-started/MANUAL_INSTALL.md#1-prepare-the-host).
+
+### Your first few tasks after connecting
+
+Try a few simple requests before moving important data or creating services:
+
+1. Ask the agent to inspect the controller and list the owned Boxes. Confirm that it is the intended controller.
+2. Create a small named workspace, wait for readiness, and execute a harmless command such as `uname -a`.
+3. Ask it to create a small text file inside the Box and read it back.
+4. Stop the workspace when no work is running, then start it again and verify that the file remains.
+5. Reuse the same Box for the next task. Create a second Box only when the work benefits from one.
+
+The agent should report actual results rather than merely saying that the request was accepted. A failed command, interrupted connection or uncertain operation needs inspection of the original receipt, not automatic recreation of the workspace.
+
+### Choose how to connect
+
+The installed default MCP endpoint is `http://127.0.0.1:18650/mcp`. It requires authorization even on the controller host. For an actual deployment, use the listener reported by your installation.
+
+| Client location | Recommended starting point |
+| --- | --- |
+| On the controller host | [Local Bearer connection](docs/getting-started/CONNECT_MCP.md#local-or-private-bearer-connection) |
+| On your laptop or workstation with SSH access | [SSH local port forwarding](docs/getting-started/CONNECT_MCP.md#ssh-local-port-forwarding-lan-vpn-or-remote-ssh) |
+| In the same authorized private network | [Private network / VPN](docs/getting-started/CONNECT_MCP.md#private-network--vpn) |
+| Cloud client, temporary evaluation | [Account-free Cloudflare Quick Tunnel](docs/getting-started/CONNECT_MCP.md#remote-https--cloudflare-quick-tunnel) |
+| Cloud client, stable domain | [Named Cloudflare Tunnel (dashboard or CLI)](docs/getting-started/CONNECT_MCP.md#remote-https--named-cloudflare-tunnel) or [HTTPS reverse proxy](docs/getting-started/CONNECT_MCP.md#other-https-reverse-proxies) |
+
+For a browser-authorized MCP connection, configure the [OAuth password and exact HTTPS origin](docs/getting-started/CONNECT_MCP.md#configure-oauth), then register the URL ending in `/mcp`. The guide includes commands, client-specific setup, verification and common failure diagnoses. Cloudflare and OAuth are optional; they are not required for local Bearer access.
+
+### Common connection questions
+
+**Can I connect from a cloud AI client while BoxWeave runs at home?** Yes, if the client supports an authorized reachable transport and its account permits the connection. Use the remote HTTPS route or another supported private connector; do not give a cloud client a localhost URL belonging to your laptop.
+
+**Do I need a new MCP server for each Box?** No. The controller exposes the owned Boxes through the same MCP connection. Your client selects the appropriate Box. For independently authorized management boundaries, use separate eligible controllers rather than assuming per-Box credential permissions.
+
+**Can I keep my existing AI tools?** BoxWeave supplies the Linux execution and environment layer. Existing Git, search, database and other MCP integrations can remain connected to the AI client. They are not automatically installed into each guest and their credentials are not automatically passed to Boxes.
+
+### Everyday operation
+
+- **Reuse work:** give the client the existing Box identity instead of requesting a new one each time.
+- **Verify real results:** check guest readiness and actual command output/exit status, not just an accepted Operation receipt.
+- **Preserve data:** decide whether root data, independent volumes or portable Artifacts need backup before replacement or deletion.
+- **Upgrade:** use the [matching verified release and reviewed forward installer](docs/getting-started/MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline); refresh the client's tool discovery if needed.
+
+For credentials, network access, capacity, recovery and retirement, use the [operator documentation map](docs/INDEX.md#use-boxweave).
+
 ## BoxWeave-on-BoxWeave
 
 Where native nesting is supported, a Box can host its own independent Incus and BoxWeave installation. Develop and test a candidate inside a Box without replacing the outer controller. Each layer has separate credentials and resources; there is no automatic cross-layer orchestration. See [nested runtime compatibility](docs/design/NESTING.md) and [develop BoxWeave](docs/development/README.md).
 
 ## Is it right for your project?
 
-BoxWeave is for persistent Linux workspaces, development, connected test services and reproducible experiments. It is not an AI model, a host administration API, a VM or cluster manager, a managed website platform or a multi-tenant security service. Containers share a kernel; do not assume VM-grade isolation. Read the [product overview and FAQ](docs/product/PRODUCT.md) for details.
+BoxWeave is designed for agent-driven work that benefits from Linux environments you control. It starts at the scale of a personal shell, and grows to multiple workspaces and connected services on the same controller.
+
+| Your requirement | Consider |
+| --- | --- |
+| Give my AI one persistent Linux environment | One Box; no need to create a fleet |
+| Separate projects or incompatible dependencies | Several independently managed Boxes |
+| Test real services that communicate with one another | Boxes with explicit peer relationships and optional forwards |
+| Keep my own compute and data infrastructure | Self-hosted BoxWeave on an eligible host |
+| Administer the controller host or an existing unrelated server | A separately authorized host administration interface |
+| Run hostile multi-tenant workloads with a separate kernel | An appropriate VM or stronger isolation platform |
+| Use a managed web browser/desktop or a hosted elastic sandbox fleet | A service that provides those specific capabilities |
+
+BoxWeave is not an AI model, a host administration API, a VM or cluster manager, a managed website platform or a multi-tenant security service. Containers share a kernel; do not assume VM-grade isolation. It is not a replacement for every shell MCP, sandbox or DevOps product. Its particular role is to give compatible agents persistent, manageable Linux infrastructure over MCP.
+
+### Trust and ownership
+
+The operator chooses the host, authorizes the clients and decides whether any external connections are needed. BoxWeave manages its registered resources within a restricted Incus Project, rather than handing a client the native administrator socket. A management credential is powerful: it can operate the controller's owned resources, not just one assigned Box. Do not give mutually untrusted users credentials to the same controller and assume per-Box access control.
+
+MCP is the control path; application traffic and independent external services have their own access policies. Use the [security reference](docs/design/SECURITY.md) and [network design](docs/design/NETWORK.md) when deciding whether a deployment is appropriate.
+
+### Check the installed version
+
+The [release compatibility guide](docs/getting-started/RELEASE_COMPATIBILITY.md) compares the v1.3.0 baseline with earlier versions. The current [stable release record](CURRENT_STABLE_RELEASE.md) identifies the published version and verified assets. The v1 source branch may contain newly merged features that are not yet published. Check the installed tool discovery and matching version documentation before relying on features such as GPU configuration, newer Volume operations, archive formats or local Artifact delivery. A released binary does not certify every host, client, network or workload.
+
+Read the [product overview and FAQ](docs/product/PRODUCT.md) for more about the scope and limits.
 
 ## Learn more and contribute
 
@@ -77,10 +340,10 @@ BoxWeave is for persistent Linux workspaces, development, connected test service
 | --- | --- |
 | Understand the product and decide whether to try it | [Product overview and FAQ](docs/product/PRODUCT.md) |
 | Install, connect or maintain an installation | [Quick start](docs/getting-started/QUICK_START.md), [installation](docs/getting-started/MANUAL_INSTALL.md), [MCP connection](docs/getting-started/CONNECT_MCP.md) |
-| Use Boxes for my own projects | [Usage guide and example workflows](docs/getting-started/USE_BOXWEAVE.md) |
+| Use Boxes for my own projects | [Usage guide](docs/getting-started/USE_BOXWEAVE.md), [concrete MCP workflow examples](docs/getting-started/MCP_WORKFLOWS.md) |
 | Understand exact capabilities and safety boundaries | [MCP catalog](docs/design/MCP_TOOLS.md), [contracts](docs/design/MCP_TOOL_CONTRACTS.md), [security](docs/design/SECURITY.md) |
 | Check what is released or tested | [Stable distribution](CURRENT_STABLE_RELEASE.md), [status and evidence limits](docs/STATUS.md), [acceptance](docs/verification/ACCEPTANCE.md) |
-| Develop BoxWeave itself | [Developer guide](docs/development/README.md), [Contributing](CONTRIBUTING.md) |
+| Develop BoxWeave itself | [Developer guide](docs/development/README.md), [internal architecture and component map](docs/design/ARCHITECTURE.md), [Contributing](CONTRIBUTING.md) |
 
 New to BoxWeave? Try the first Box exercise and tell us what worked or what got in the way. [Open an issue](https://github.com/vanishs/boxweave/issues) for bugs, questions or use cases. Contributions using BoxWeave or other development environments are welcome.
 

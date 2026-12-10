@@ -20,10 +20,11 @@ Use this glossary in onboarding, design and acceptance documents. Older dated ex
 | **Scoped Peer v2** | Current v1 network architecture with independent Box ACLs, bounded Root guard/lifecycle helpers and routine directional MCP grant/revoke. Not the legacy RC13 mode. |
 | **Doctor / Recover** | Local read-only diagnostic and evidence-bound reviewed settlement CLI entries; operation_recover also supports fixed reviewed Project repair and eligible UNKNOWN Create abandonment. No general remote host administration. |
 | **Image / snapshot / backup** | Reusable owned root image, point-in-time owned root snapshot, or portable root-only backup; independent volumes have separate lifecycles. |
-| **Volume / Artifact** | Independent custom filesystem storage, or a controller-managed sealed portable data object. |
+| **Volume** | Independent custom filesystem storage with its own lifecycle, snapshots and, in v1.3.0, portable backups and detached file workflows on eligible hosts. |
+| **Artifact** | Controller-managed sealed portable data object; file, image, root backup or supported Volume backup. Not an arbitrary Host file or automatic client download. |
 | **Embedded OAuth** | Optional browser approval/credential-issuance path in same Go service, not an identity platform or separate MCP endpoint. |
 | **Public origin** | Exact external `https://hostname` configured locally for OAuth, **without** `/mcp`, query, or trailing path; full client MCP URL ends in `/mcp`. |
-| **Tunnel** | Optional operator-run HTTPS exposure such as Cloudflare Quick Tunnel; not part of BoxWeave installer or daemon management. |
+| **Tunnel** | Optional operator-managed transport, e.g. Cloudflare HTTPS or SSH port forwarding. Not part of BoxWeave installation or native guest forward management. See [connection options](getting-started/CONNECT_MCP.md). |
 | **Tracking ID** | Generated request correlation identifier, not the durable mutation identity. |
 | **Idempotency key** | Client-reusable mutation key; changing it after a timeout may duplicate native effects. |
 | **Operation ID / journal** | Original durable asynchronous write receipt, native evidence, status and bounded output; queried after reconnect. |

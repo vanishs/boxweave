@@ -2,6 +2,10 @@
 
 This guide is for people and Agents changing BoxWeave itself. For an initial understanding of the product, see the [README](../../README.md) and [product overview and FAQ](../product/PRODUCT.md). If you want to use BoxWeave to develop your own software, start with the [user guide](../getting-started/USE_BOXWEAVE.md). Both audiences share the same [installation](../getting-started/MANUAL_INSTALL.md) and [MCP connection](../getting-started/CONNECT_MCP.md) procedures when running a controller.
 
+## Architecture and source map
+
+Start with the [developer architecture diagram and component map](../design/ARCHITECTURE.md), then follow the [MCP binding](../design/MCP_BINDING.md), [durable operations](../design/OPERATIONS.md), [security](../design/SECURITY.md) or [network policy](../design/NETWORK.md) relevant to your change. The README's diagrams describe the user-visible workflow, not internal implementation contracts.
+
 ## Choose an environment
 
 BoxWeave-on-BoxWeave is the preferred self-hosted development route where useful: developing the next version inside a Box exercises the product as well as the code. It is not a prerequisite, a special approval phase or a requirement to use any particular Agent. Choose the environment that can do the requested work:

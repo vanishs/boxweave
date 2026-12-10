@@ -1,6 +1,6 @@
 # Current source and release status
 
-Status review: 2026-12-04 Pacific, protected source [f45a0c307](https://github.com/vanishs/boxweave/commit/f45a0c30728ca175afd87c029a356112efd0b462) (#232 merge). Recheck the actual current head and selector for a new task. Publication, source, installed version and native acceptance are distinct.
+Use the actual current source revision and published selector for a new task. Publication, source, installed version and native acceptance are distinct. This page is a navigation and evidence map, not a dynamically updated release inventory.
 
 | Identity | Observation |
 | --- | --- |
@@ -10,9 +10,9 @@ Status review: 2026-12-04 Pacific, protected source [f45a0c307](https://github.c
 | Release writer | [Current release operations](process/RELEASE_OPERATIONS.md) |
 | Protection | [Required checks and live ruleset readback](process/QUALITY_GATES.md#server-side-v1-merge-rule) |
 
-The current stable record contains the verified six asset digests and original candidate identity. The latest review uses that recorded release evidence, not a new independent download or host installation. [Release operations](process/RELEASE_OPERATIONS.md) and [closeout](process/RELEASE_CLOSEOUT.md) describe the current route.
+The stable record contains the verified asset names, digests and original candidate identity for the current published release. Consult that record directly instead of relying on a duplicated version or asset count here. It is recorded release evidence, not a new independent download or host installation. [Release operations](process/RELEASE_OPERATIONS.md) and [closeout](process/RELEASE_CLOSEOUT.md) describe the current route.
 
-## Relevant delivered changes
+## Selected historical delivered changes
 
 - [#203](https://github.com/vanishs/boxweave/pull/203): compatible existing Incus environments, reviewed forward-only upgrades; no version rollback or historical-schema migration.
 - [#204](https://github.com/vanishs/boxweave/pull/204) and [#208](https://github.com/vanishs/boxweave/pull/208): owned images/clones/snapshots/backups, volumes, observations and capability composition.
