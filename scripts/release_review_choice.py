@@ -74,10 +74,7 @@ def load_original(api,source,channel,run_id,attempt):
     arts=fetch.inventory(api,f"actions/runs/{run_id}/artifacts?per_page=100","artifacts")
     selected=[x for x in arts if x.get("name")==name]
     policy.require(len(selected)==1,"missing or ambiguous original review artifact")
-    meta=api.get("actions/artifacts/"+fetch.positive_id(selected[0]["id"]))
-    policy.require(all(meta.get(k)==selected[0].get(k) for k in
-                   ("id","name","digest","size_in_bytes","created_at","expires_at","expired","workflow_run")),
-                   "review artifact metadata drift")
+    meta=fetch.read_artifact_metadata(api, selected[0], reason="review artifact metadata drift")
     wr=meta.get("workflow_run",{})
     policy.require(wr.get("id")==run_id and wr.get("head_sha")==source
                    and wr.get("repository_id")==candidate.REPO_ID

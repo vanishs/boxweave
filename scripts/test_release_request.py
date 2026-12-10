@@ -1,11 +1,16 @@
 """Owner comment bridge with real request parsing and mocked GitHub boundary."""
 import copy
+import http.client
+import io
+import json
 from pathlib import Path
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 import urllib.error
 
 import release_request as r
+from ci_read_metrics import Metrics
+from release_plan import PlannerReadFailure
 
 SOURCE="a"*40
 INTENT="b"*64
@@ -133,6 +138,63 @@ class RequestTests(unittest.TestCase):
         self.assertEqual(api.dispatch({"ref":"v1"})["run_id"],67)
         api.request.return_value=(200,{"workflow_run_id":67,"html_url":"https://example.invalid"})
         with self.assertRaisesRegex(ValueError,"DISPATCH_UNCERTAIN"):api.dispatch({"ref":"v1"})
+
+    def test_authenticated_get_retry_and_strict_json(self):
+        def response(body,status=200):
+            value=io.BytesIO(body)
+            value.status=status
+            value.headers={}
+            return value
+        def error(code,headers=None):
+            return urllib.error.HTTPError("https://example.invalid/?private=fixture",code,
+                                          "private body",headers or {},None)
+        m=Metrics()
+        api=r.API("fixture-token",metrics=m)
+        api.opener=Mock()
+        api.opener.open.side_effect=[error(429,{"Retry-After":"1"}),error(503),response(b'{"id":1}')]
+        with patch("release_plan.time.sleep") as sleep:
+            self.assertEqual(api.get("issues/231"),{"id":1})
+        self.assertEqual(sleep.call_count,2)
+        for call in api.opener.open.call_args_list:
+            self.assertEqual(call.args[0].get_method(),"GET")
+            self.assertEqual(call.args[0].get_header("Authorization"),"Bearer fixture-token")
+        stats=m.report()["rows"][0]
+        self.assertEqual((stats["category"],stats["logical"],stats["attempts"],stats["retries"]),
+                         ("request-metadata",1,3,2))
+        self.assertNotIn("fixture-token",json.dumps(m.report()))
+        self.assertNotIn("example.invalid",json.dumps(m.report()))
+        for code in (401,403,404):
+            with self.subTest(code=code):
+                api.opener.reset_mock()
+                api.opener.open.side_effect=error(code)
+                with patch("release_plan.time.sleep") as sleep, self.assertRaises(PlannerReadFailure):
+                    api.get("issues/231")
+                sleep.assert_not_called()
+                api.opener.open.assert_called_once()
+        api.opener.open.side_effect=[response(b'{"id":1,"id":2}')]
+        with self.assertRaisesRegex(ValueError,"duplicate JSON key"):
+            api.get("issues/231")
+        api.opener.open.side_effect=[response(b'{"id":1}',206)]
+        with self.assertRaisesRegex(ValueError,"read unavailable"):
+            api.get("issues/231")
+
+    def test_dispatch_partial_body_is_uncertain_and_never_retried(self):
+        m=Metrics()
+        api=r.API("fixture-token",metrics=m)
+        api.opener=Mock()
+        value=io.BytesIO()
+        value.status=200
+        value.headers={}
+        value.read=Mock(side_effect=http.client.IncompleteRead(b'{"workflow_run_id":'))
+        api.opener.open.return_value=value
+        with patch("release_plan.time.sleep") as sleep, self.assertRaisesRegex(ValueError,"DISPATCH_UNCERTAIN"):
+            api.dispatch({"ref":"v1"})
+        sleep.assert_not_called()
+        api.opener.open.assert_called_once()
+        self.assertEqual(api.opener.open.call_args.args[0].get_method(),"POST")
+        stats=m.report()["rows"][0]
+        self.assertEqual((stats["category"],stats["attempts"],stats.get("retries",0)),
+                         ("request-effect",1,0))
 
     def test_workflow_narrow_trigger_and_no_secret(self):
         root=Path(__file__).resolve().parent.parent

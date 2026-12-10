@@ -64,10 +64,7 @@ def original_report(api,claim,run_id,attempt,dispatch_source,*,allow_reconstruct
     name=f"prepared-native-crosswalk-{run_id}-{attempt}"
     matches=[a for a in arts if a.get("name")==name]
     policy.require(len(matches)==1,"missing or ambiguous original crosswalk artifact")
-    meta=api.get("actions/artifacts/"+fetch.positive_id(matches[0]["id"]))
-    policy.require(all(meta.get(k)==matches[0].get(k) for k in
-                       ("id","name","digest","size_in_bytes","created_at","expires_at","expired","workflow_run")),
-                   "crosswalk artifact metadata drift")
+    meta=fetch.read_artifact_metadata(api, matches[0], reason="crosswalk artifact metadata drift")
     original=candidate.archive_identity(meta,run,attempt,job,claim["source"],datetime.now(timezone.utc),
                                        dispatch_source=dispatch_source,max_archive=MAX_REPORT)
     with tempfile.TemporaryDirectory(prefix="boxweave-original-crosswalk-") as tmp:

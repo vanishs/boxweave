@@ -17,7 +17,8 @@ CLASSES = {"authenticated", "anonymous", "signed-download"}
 CATEGORIES = {"actions-metadata", "actions-archive", "release-inventory", "repository-metadata",
               "public-manifest", "preparation-metadata", "preparation-effect",
               "publication-metadata", "publication-effect", "publication-asset",
-              "public-asset", "legacy-gh", "diagnostic-gh"}
+              "public-asset", "legacy-gh", "diagnostic-gh",
+              "request-metadata", "request-effect"}
 EVENTS = {"logical", "attempts", "redirects", "retries", "bytes_received", "backoff_ms",
           "elapsed_ms", "commands", "errors", "rate_limited", "permission_denied",
           "not_found", "server_error", "transport_error", "other_http_error"}
@@ -100,6 +101,10 @@ class Response:
     def __init__(self,response,metrics,category,auth):
         self.response=response
         self.metrics,self.category,self.auth=metrics,category,auth
+
+    @property
+    def status(self):
+        return self.response.status
 
     def __enter__(self):
         self.active=self.response.__enter__()

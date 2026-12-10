@@ -44,6 +44,20 @@ class AcquisitionTests(unittest.TestCase):
         self.api.get.side_effect = lambda path: copy.deepcopy(self.results[path])
         self.api.archive.side_effect = lambda aid, dest: dest.write_bytes(x.archive.read_bytes())
 
+    def test_shared_artifact_metadata_rechecks_every_bound_field(self):
+        listed = copy.deepcopy(self.fixture.meta)
+        endpoint = "actions/artifacts/13"
+        self.assertEqual(f.read_artifact_metadata(self.api, listed), listed)
+        self.api.get.assert_called_once_with(endpoint)
+        for key in f.ARTIFACT_METADATA_FIELDS:
+            with self.subTest(field=key):
+                changed = {**listed, key: "changed"}
+                self.results[endpoint] = changed
+                with self.assertRaisesRegex(ValueError, "artifact metadata drift"):
+                    f.read_artifact_metadata(self.api, listed)
+        self.assertEqual(self.api.get.call_count, 1+len(f.ARTIFACT_METADATA_FIELDS))
+        self.api.archive.assert_not_called()
+
     def test_acquire_original_and_stage(self):
         x = self.fixture
         output = x.d/"acquired"
