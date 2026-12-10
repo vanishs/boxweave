@@ -1,6 +1,6 @@
 # Script and maintenance engineering roadmap (#276)
 
-Status: **S0 started; focused source investigation recorded; live baseline pending**. Baseline: `d5a502b60fef73954c34a7a45566ba299547ecdd` (v1 after v1.3.1 publication). The owner has narrowed #276 to scripts and development/release infrastructure before Controller changes. This supersedes the previous execution order, not its evidence or longer-term engineering goals.
+Status: **S0 scoped investigation complete; S1 pending; installed repeatability remains an acceptance requirement**. Baseline: `d5a502b60fef73954c34a7a45566ba299547ecdd` (v1 after v1.3.1 publication). The owner has narrowed #276 to scripts and development/release infrastructure before Controller changes. This supersedes the previous execution order, not its evidence or longer-term engineering goals.
 
 ## Scope and objectives
 
@@ -81,7 +81,7 @@ The existing [release operations](../process/RELEASE_OPERATIONS.md#operator-entr
 
 For each stage, sync/reconcile current v1, trace actual callers, inspect existing tests, and reuse relevant evidence. Reproduce a concrete gap where necessary, compare practical alternatives including no change, adjust scope/order, implement the smallest justified changes, and verify against focused negative controls and applicable installed evidence. Record real results and known gaps. Close, defer or split tasks whose benefit does not justify added complexity. Require a new owner decision for material scope, safety, compatibility, release or product-contract changes. No mandatory extra procedural framework. Preserve supported historical recovery/receipt readers and relevant CI evidence. Do not infer from filename or size that a script is redundant.
 
-## Active phases (script-only; S0 in progress, S1–S6 pending)
+## Active phases (script-only; S0 scoped investigation complete, S1–S6 pending)
 
 S1 is the first enabling milestone for the long-term BoxWeave-on-BoxWeave development capability, including future PRs; it is also the foundation for the rest of #276. S0 must be focused enough to produce an actionable first fixture and should not delay the first useful end-to-end test by auditing unrelated scripts. Broader inventories can be expanded during their respective stages. S3 is a supporting validation track from the earliest useful candidate, not a late one-off release exercise.
 
@@ -132,3 +132,46 @@ First candidate work, subject to confirming the actual gap: improve discovery of
 The owner reports repeated shell relay and manual input during BOB development. The specific historical platform refusal messages and invocation counts are not available as independently inspected evidence in this source pass. Do not claim that all reported friction comes from redundant repository checks, or promise that changing repository scripts resolves external tool refusals. Establish an actual baseline with permitted offline planning/validation and read-only diagnostics, then compare a normal supported test run where available. Record scenario, exact source, environment, tool interface, call/owner-action count, actual result, evidence class and reason for any remaining block. Do not reproduce denied effects merely to collect a baseline.
 
 Revised order: S0 source survey -> S0 observed baseline where available -> S1 smallest justified reusable improvement and focused verification -> S2 organization/package investigation, with S3 exact-candidate RC only when needed and authorized -> S4/S5/S6 by actual findings. Keep deferred Controller work separate. The source survey is complete at this focused level; full per-script caller audits, installed repeatability, quantitative interaction metrics and RC verification remain pending. S0 stays in progress until the baseline/first scoped decision is recorded. No production code change or publication has occurred.
+
+### S0.4 — Common Python composition feasibility and observed baseline
+
+Follow-up to the owner's proposal for a common Python development tool. Pinned source remains v1 `d5a502b60fef73954c34a7a45566ba299547ecdd`. This is an architecture feasibility decision, not an implementation or authorization to expand tool access.
+
+**Concrete reuse boundaries.**
+
+| Existing implementation | Observed reusable interface | Boundary / limitation |
+| --- | --- | --- |
+| [dev/harness/cli.py](../../dev/harness/cli.py) | Lazy command registration, per-command run returning data and status, JSON output | Natural candidate for a thin discoverable entry; retain direct scripts; no compulsory BDH lifecycle |
+| [dev/harness/common.py](../../dev/harness/common.py) | Repository identity, bounded Git observation, path validation and local error classification | Local helper errors are not proof of remote admission or platform authority |
+| [scripts/mcp_suite.py](../../scripts/mcp_suite.py) | Validated bounded MCP scenarios, typed input references, assertions, captures, original-operation waits, journals, failure classification and call/time counts | MCP-specific runner, not a general shell/file/maintenance workflow engine; UNKNOWN remains blocked |
+| [scripts/mcp_suite_profiles.py](../../scripts/mcp_suite_profiles.py) | Existing manifest/profile selection and offline plan counts | Offline plan is not installed execution |
+| [scripts/mcp_acceptance.py](../../scripts/mcp_acceptance.py) | Existing scenario acceptance entry and shared implementation used by CI | Preserve established authorization and test scope; no new credential or privilege broker |
+| [scripts/artifact_handoff.py](../../scripts/artifact_handoff.py) | Importable handoff implementation, verified artifact identity, exclusive local publication | Independent recipient read-only transfer has its own authorization and evidence; do not substitute another identity or silently chain a refused effect |
+| [dev/staged_batch.py](../../dev/staged_batch.py) | Exact source-tree snapshot/export and registered checks | Keep source/delivery evidence separate from installed product behavior |
+
+The selected portable manifests contain 19 distinct cases (v1: 7, P4: 7, P5 readonly: 1, P7: 4). Recounted six actual scenario definitions at this revision, rather than extrapolating from documentation:
+
+| Scenario | Defined steps | Assertions | Original-operation waits | Captured fields |
+| --- | ---: | ---: | ---: | ---: |
+| project-review-clean | 4 | 21 | 0 | 6 |
+| inventory-readonly | 10 | 28 | 0 | 4 |
+| filesystem-artifact-roundtrip | 8 | 12 | 5 | 3 |
+| filesystem-staged-transfer | 16 | 36 | 9 | 2 |
+| lifecycle-observation | 23 | 53 | 9 | 4 |
+| artifact-staging-lifecycle | 12 | 40 | 6 | 3 |
+| Total | 73 | 190 | 29 | 22 |
+
+These are static scenario-definition counts, not observed tool calls (polls and preflight can increase calls), elapsed time, or an estimate of saved owner actions. They demonstrate substantial existing composition coverage. The actual scripts were not executed for this count.
+
+Read-only connected-tool baseline, 2026-12-09 Pacific: three direct invocations, no owner shell relay, no credential operations, no resource modifications. L1 test1 host_status returned an internal tool failure; cause not established. L1 test3 host_status succeeded, reporting build 1.2.0-0.gpu.9, commit ab17504f04064269f8befaa4ce14a91963082100, Schema 8, Incus 7.7, ready and mcp_ready true, one owned Box and a retained UNKNOWN requiring review. It reported trusted-client approval unavailable; this is not a usable approval path. L1 test3 box_list returned one item and no continuation. This is connected read-only observation against an older installed candidate, not proof that current v1 or the future Python tool works. No attempt was made to settle the outstanding operation or to use a different execution path for an unavailable authority. test1 availability and test3's historical issue remain distinct from the script source findings.
+
+**S0.5 — S1 scoped decision.** Compare three approaches: independent helpers (little shared UX), a small common Python library plus explicit scenario-oriented entrypoints (preferred hypothesis), and a generic workflow language/executor (defer; existing MCP scenario runner already covers its useful domain). Investigate optional integration with bwdev's existing lazy command interface instead of introducing another mandatory entrypoint. Reuse existing modules and their error contracts, typed ordinary inputs, source/target identity, non-sensitive status/reporting and existing artifacts; do not build a new workflow interpreter, permission model, credential acquisition system, generic privileged command bridge, or automatic approval mechanism. A common invocation interface does not make independently authorized effects interchangeable. Preserve explicit operator decisions and genuine external access limits.
+
+Proposed first implementation slices, each contingent on focused investigation:
+- S1.1: select a small common result/discovery interface for existing read-only and offline development functions; compare direct runner, thin optional bwdev adapter and no change. Demonstrate source/candidate identity, clear evidence kind, machine-readable outcomes and actionable failure classification without duplicate state storage.
+- S1.2: evaluate reuse of existing MCP profile planning and reports; exercise ordinary permitted read-only workflows, then existing independently authorized acceptance cases within their documented scope. Compare actual caller invocations, owner interventions, assertions and elapsed time. Avoid a new MCP transport or second scenario format.
+- S1.3: assess non-maintenance workflows (artifact verification, staged source delivery and build evidence) individually against existing supported interfaces; implement only a confirmed ordinary ergonomics gap. Preserve independent recipient/Host identities and access boundaries. No alternate route for an actually refused effect.
+- S1.4: review existing maintenance diagnostics and test fixtures, keeping Plan/Apply/Verify/Resume and actual approval semantics intact. Determine which ordinary supported test cases can be validated with existing automation and which require operator decisions. Test interruption, stale evidence, refusal and wrong-target controls; report unresolved native/authorization gaps.
+- S1.5: document the reusable BOB entrypoints in existing developer guidance, compare actual repeated candidate runs when supported, and decide whether to extend or simplify the approach. Carry live validation to S1/S3, not an endless S0 survey.
+
+S0's focused discovery and architecture decision are complete. The observed baseline is partial (only connected reads, no live Python scenario execution). Broad release/CI/BDH caller audits remain in S2–S6 as appropriate. S1 implementation, installed cross-candidate repeatability, end-to-end owner-interaction comparison and actual RC publication remain pending; none is claimed PASS. This scope decision follows the owner's common Python proposal while retaining original tool interfaces and the script-only PR boundary.
