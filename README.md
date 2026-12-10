@@ -1,9 +1,11 @@
-# BoxWeave
-
-<div align="center">
-
-[English](README.md) · [简体中文](README.zh-CN.md)
-
+<div align="left">
+  <img align="left" src="docs/assets/boxweave-logo.svg" alt="BoxWeave logo" width="100" />
+  <h3>BoxWeave</h3>
+  <div>
+    <a href="README.md">English</a> ·
+    <a href="README.zh-CN.md">简体中文</a>
+  </div>
+  <br clear="all" />
 </div>
 
 **Self-hosted Linux infrastructure for AI agents, managed through MCP.**
