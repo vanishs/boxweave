@@ -151,6 +151,25 @@ class StableGateTests(unittest.TestCase):
             self.verify(tag=TAG+"-rc.9")
 
 
+    def test_rehashed_script_drift_still_fails_exact_source_verification(self):
+        sums_path = self.assets / "SHA256SUMS"
+        original_sums = sums_path.read_bytes()
+        for name, expected in (("install.sh", "installer source mismatch"),
+                               ("uninstall.sh", "uninstaller source mismatch")):
+            path = self.assets / name
+            original = path.read_bytes()
+            try:
+                path.write_bytes(original + b"# changed after packaging\n")
+                sums_path.write_text("".join(
+                    gate.sha(f.read_bytes()) + "  " + f.name + "\n"
+                    for f in sorted(self.assets.iterdir()) if f.name != "SHA256SUMS"))
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, expected):
+                    self.verify()
+            finally:
+                path.write_bytes(original)
+                sums_path.write_bytes(original_sums)
+        self.verify()
+
     def test_publish_requires_authorization_and_valid_bytes(self):
         with patch.dict(os.environ, {}, clear=True), patch.object(ci, "gh") as gh:
             with self.assertRaisesRegex(ValueError, "not explicitly authorized"):

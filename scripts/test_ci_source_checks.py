@@ -8,18 +8,14 @@ import unittest
 from unittest.mock import patch
 
 import ci_source_checks as checks
+from ci_test_git import new_repo
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class SourceChecks(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
-        self.git("init", "-q")
-        self.git("config", "user.name", "Fixture")
-        self.git("config", "user.email", "fixture@example.invalid")
+        self.root = new_repo(self)
         self.write("file", "base\n")
         self.git("add", ".")
         self.git("commit", "-qm", "base")
@@ -118,6 +114,25 @@ class SourceChecks(unittest.TestCase):
                                     env={"GO": str(fake), "PATH": "/usr/bin:/bin"},
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             self.assertEqual(result.returncode, expected)
+
+
+class PrivateGitFixture(unittest.TestCase):
+    def test_independent_repositories_and_cleanup(self):
+        owner = unittest.TestCase()
+        try:
+            one = new_repo(owner)
+            two = new_repo(owner, name="Other fixture", email="other@example.invalid")
+            self.assertNotEqual(one, two)
+            for root, name in ((one, "Fixture"), (two, "Other fixture")):
+                self.assertEqual(subprocess.check_output(
+                    ["git", "config", "--local", "user.name"], cwd=root, text=True).strip(), name)
+                self.assertEqual(subprocess.check_output(
+                    ["git", "config", "--local", "commit.gpgsign"], cwd=root, text=True).strip(), "false")
+                subprocess.run(["git", "commit", "--allow-empty", "-qm", "fixture"], cwd=root, check=True)
+        finally:
+            owner.doCleanups()
+        self.assertFalse(one.exists())
+        self.assertFalse(two.exists())
 
 
 class WorkflowRetention(unittest.TestCase):

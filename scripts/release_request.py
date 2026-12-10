@@ -6,6 +6,7 @@ ref/workflow/input, no automatic retries of a dispatch with an uncertain reply.
 """
 from __future__ import annotations
 
+import http.client
 import json
 import os
 from pathlib import Path
@@ -16,6 +17,8 @@ import urllib.request
 
 from release_repository import PRODUCTION
 from release_version_plan import SHA
+from release_plan import load_json, read_response
+from ci_read_metrics import GLOBAL, opened
 
 ISSUE=231
 ISSUE_ID=6804429762
@@ -96,9 +99,10 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class API:
-    def __init__(self,token):
+    def __init__(self,token,*,metrics=None):
         require(isinstance(token,str) and token and not any(c.isspace() for c in token),"missing scoped Actions token")
         self.token=token
+        self.metrics=GLOBAL if metrics is None else metrics
         self.opener=urllib.request.build_opener(NoRedirect)
 
     def request(self,path,data=None):
@@ -109,10 +113,28 @@ class API:
             headers={"Authorization":"Bearer "+self.token,"Accept":"application/vnd.github+json",
                      "X-GitHub-Api-Version":"2026-03-10","Content-Type":"application/json",
                      "User-Agent":"boxweave-release-request"})
-        with self.opener.open(request,timeout=30) as response:
-            raw=response.read(1024*1024+1)
-            require(len(raw)<=1024*1024,"request API response exceeds bound")
-            return response.status,json.loads(raw) if raw else None
+        auth="authenticated"
+        limit=1024*1024
+        if data is None:
+            category="request-metadata"
+            def open_read():
+                response=opened(self.opener,request,self.metrics,category,auth,timeout=30)
+                if response.status!=200:
+                    # Close a non-successful read; do not accept partial data.
+                    with response:
+                        raise RequestBlocked("request API read unavailable")
+                return response
+            with self.metrics.logical(category,auth):
+                raw=read_response(open_read,limit,"release request metadata",
+                                  metrics=self.metrics,category=category,auth=auth)
+            return 200,load_json(raw)
+        # A dispatch is an effect, never part of the read retry helper.
+        category="request-effect"
+        with self.metrics.logical(category,auth):
+            with opened(self.opener,request,self.metrics,category,auth,timeout=30) as response:
+                raw=response.read(limit+1)
+                require(len(raw)<=limit,"request API response exceeds bound")
+                return response.status,load_json(raw) if raw else None
 
     def get(self,path):
         status,value=self.request(path)
@@ -122,7 +144,7 @@ class API:
     def dispatch(self,payload):
         try:
             status,value=self.request("actions/workflows/"+WORKFLOW+"/dispatches",payload)
-        except (ValueError,OSError,RuntimeError):
+        except (ValueError,OSError,RuntimeError,http.client.IncompleteRead,http.client.RemoteDisconnected):
             # The POST may have reached GitHub. Never automatically repeat it.
             raise ValueError("DISPATCH_UNCERTAIN: inspect original request run and downstream Actions; do not replay") from None
         if status==204 and value is None:
@@ -178,7 +200,7 @@ def dispatch(api,env,event):
 
 def main():
     env=os.environ
-    event=json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text())
+    event=load_json(Path(env["GITHUB_EVENT_PATH"]).read_bytes())
     result=dispatch(API(env["GH_TOKEN"]),env,event)
     line=json.dumps(result,sort_keys=True)
     print("RELEASE_REQUEST_RECEIPT",line)
@@ -188,6 +210,8 @@ def main():
 
 
 if __name__=="__main__":
+    import atexit
+    atexit.register(GLOBAL.emit)
     try:
         main()
     except (ValueError,KeyError,TypeError,OSError,RuntimeError) as exc:

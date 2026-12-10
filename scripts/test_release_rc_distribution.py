@@ -208,6 +208,10 @@ class DataOnlyTests(unittest.TestCase):
                 target.parent.mkdir(parents=True,exist_ok=True)
                 target.write_bytes((fixture.ROOT/name).read_bytes())
             (root/"candidate-only.py").write_text("raise RuntimeError('must not execute')\n")
+            # Generated install.sh remains sufficient for the older fixed
+            # data-only packager; the importable core is not a new input.
+            (root/"scripts/install_core.py").write_bytes(
+                (fixture.ROOT/"scripts/install_core.py").read_bytes())
             git("add",".")
             git("commit","-qm","fixture")
             row={"merged_source":git("rev-parse","HEAD"),"plan":{"source_version":(root/"VERSION").read_text().strip()}}

@@ -269,7 +269,7 @@ class WireHandoffTests(unittest.TestCase):
                     name = request["params"]["name"]
                     calls.append(name)
                     if name == "host_status":
-                        body = source.host_status()
+                        body = {**source.host_status(), "commit": "a"*40}
                     else:
                         body = source.call(name, request["params"]["arguments"]).structured
                     result = {"structuredContent": body, "content": []}
@@ -298,6 +298,12 @@ class WireHandoffTests(unittest.TestCase):
                         receipt = handoff(client, project=PROJECT, artifact_id=ID,
                                           size=len(payload), digest=source.digest, directory=Path(folder))
                     self.assertEqual(Path(receipt["path"]).read_bytes(), payload)
+                    from bob_artifact import receive, target
+                    expected=target(PROJECT,"a"*40,ID,len(payload),source.digest)
+                    with LoopbackMCP(endpoint, token="synthetic-test-token") as client:
+                        typed=receive(client,Path(folder)/"bob",expected)
+                    self.assertEqual(typed["verdict"],"PASS")
+                    self.assertEqual(Path(typed["file"]["path"]).read_bytes(),payload)
                 self.assertEqual(set(calls), {"host_status", "artifact_read"})
                 self.assertGreater(len(calls), 5)
             finally:

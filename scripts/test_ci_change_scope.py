@@ -13,6 +13,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import ci_change_scope as scope
+from ci_test_git import new_repo
 from release_version_plan import fingerprint
 from ci_change_scope import docs_only
 
@@ -21,12 +22,7 @@ CHECKER = Path(__file__).with_name("ci_change_scope.py")
 
 class ChangeScopeTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.repo = Path(self.temp.name)
-        self.git("init", "-q")
-        self.git("config", "user.name", "CI Test")
-        self.git("config", "user.email", "ci@example.invalid")
+        self.repo = new_repo(self, name="CI Test", email="ci@example.invalid")
         self.write("README.md", "baseline\n")
         self.git("add", ".")
         self.git("commit", "-qm", "base")

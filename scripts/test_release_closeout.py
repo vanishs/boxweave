@@ -315,12 +315,52 @@ class AdapterTests(unittest.TestCase):
         new={**old,c.SELECTOR:("100644","blob",B),c.CURRENT:("100644","blob",C)}
         api.tree=Mock(side_effect=lambda sha:copy.deepcopy(old if sha==A else new))
         files={c.SELECTOR:"v1.0.0\n",c.CURRENT:"record\n"}
-        api.read_files=Mock(return_value=files)
+        import base64
+        def blob(path):
+            digest=path.rsplit("/",1)[1]
+            raw={B:files[c.SELECTOR],C:files[c.CURRENT]}[digest].encode()
+            return {"sha":digest,"encoding":"base64","size":len(raw),
+                    "content":base64.b64encode(raw).decode()}
+        api.http.get.side_effect=blob
         self.assertTrue(api.verify_commit(A,B,files))
+        self.assertEqual(api.commit.call_count,2)
+        self.assertEqual(api.tree.call_count,2)
+        self.assertEqual(api.http.get.call_count,2)
         self.assertTrue(api.verify_commit(A,D,files,B))
+        self.assertEqual(api.http.get.call_count,2)
+        returned=api.read_files(B)
+        returned[c.SELECTOR]="tampered caller copy"
+        self.assertEqual(api.read_files(B),files)
+        self.assertEqual(api.http.get.call_count,2)
         self.assertFalse(api.verify_commit(A,D,files,C))
         new["VERSION"]=("100644","blob",B)
         self.assertFalse(api.verify_commit(A,B,files))
+
+    def test_metadata_blob_cache_revalidates_new_identity_and_invalid_entry(self):
+        import base64
+        api=g.CloseoutAPI(Mock(),Mock())
+        entries={c.SELECTOR:("100644","blob",A)}
+        def blob(path):
+            digest=path.rsplit("/",1)[1]
+            raw=b"v1.0.0\n" if digest==A else b"v1.0.1\n"
+            return {"sha":digest,"encoding":"base64","size":len(raw),
+                    "content":base64.b64encode(raw).decode()}
+        api.http.get.side_effect=blob
+        self.assertEqual(api._read_metadata_entries(entries)[c.SELECTOR],"v1.0.0\n")
+        self.assertEqual(api._read_metadata_entries(entries)[c.SELECTOR],"v1.0.0\n")
+        self.assertEqual(api.http.get.call_count,1)
+        entries[c.SELECTOR]=("100644","blob",B)
+        self.assertEqual(api._read_metadata_entries(entries)[c.SELECTOR],"v1.0.1\n")
+        self.assertEqual(api.http.get.call_count,2)
+        entries[c.SELECTOR]=("120000","blob",B)
+        with self.assertRaisesRegex(ValueError,"not a regular file"):
+            api._read_metadata_entries(entries)
+        entries[c.SELECTOR]=("100644","blob",C)
+        api.http.get.side_effect=None
+        api.http.get.return_value={"sha":C,"encoding":"base64","size":9,"content":"eA=="}
+        with self.assertRaisesRegex(ValueError,"size mismatch"):
+            api._read_metadata_entries(entries)
+        self.assertNotIn(C,api._metadata_blobs)
 
     def test_ancestor_requires_exact_compare_base(self):
         api=g.CloseoutAPI(Mock(),Mock())

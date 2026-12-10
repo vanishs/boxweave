@@ -128,6 +128,21 @@ def inventory(api, path, key):
                          key)
 
 
+ARTIFACT_METADATA_FIELDS = ("id", "name", "digest", "size_in_bytes", "created_at",
+                            "expires_at", "expired", "workflow_run")
+
+
+def read_artifact_metadata(api, listed, *, reason="artifact metadata drift"):
+    """Independently re-read one listed artifact; never cache mutable metadata.
+
+    The caller must still validate the original producer, expiry, archive
+    identity and bytes for its specific evidence contract.
+    """
+    meta = api.get("actions/artifacts/" + positive_id(listed["id"]))
+    policy.require(all(meta.get(k) == listed.get(k) for k in ARTIFACT_METADATA_FIELDS), reason)
+    return meta
+
+
 def quality_checks(api, source):
     def read(path, collection, **query):
         query = urllib.parse.urlencode({**query, "per_page": 100})
@@ -168,10 +183,7 @@ def original_rc(api, source, tag, run_id=None, seconds=1500):
                 matches = [a for a in arts if a.get("name") == "v1-release-candidate-manifest"]
                 policy.require(len(matches) <= 1, "ambiguous original candidate artifact")
                 if matches:
-                    meta = api.get("actions/artifacts/" + positive_id(matches[0]["id"]))
-                    policy.require(all(meta.get(k)==matches[0].get(k) for k in
-                                       ("id","name","digest","size_in_bytes","created_at","expires_at","expired","workflow_run")),
-                                   "artifact metadata drift")
+                    meta=read_artifact_metadata(api, matches[0], reason="artifact metadata drift")
                     candidate.artifact_identity(meta, run, 1, job, source, datetime.now(timezone.utc))
                     return meta, run, job
             policy.require(run.get("status") != "completed", "completed run lacks original candidate")
@@ -236,10 +248,7 @@ def prepared_identity(api,claim,snapshot,arch=None):
     policy.require(len(selected)==1,"missing or ambiguous original prepared producer")
     matches=[a for a in artifacts if a.get("name")==artifact_name(claim,arch)]
     policy.require(len(matches)==1,"missing or ambiguous reserved artifact; reconcile original build")
-    meta=api.get("actions/artifacts/"+positive_id(matches[0]["id"]))
-    policy.require(all(meta.get(k)==matches[0].get(k) for k in
-                       ("id","name","digest","size_in_bytes","created_at","expires_at","expired","workflow_run")),
-                   "artifact metadata drift")
+    meta=read_artifact_metadata(api, matches[0], reason="artifact metadata drift")
     return candidate.prepared_artifact_identity(meta,run,selected[0],claim,datetime.now(timezone.utc),arch)
 
 
@@ -352,10 +361,7 @@ def acquire_protected_rc1_arch(api, claim, arch, output):
     arts = inventory(api, prefix + "/artifacts?per_page=100", "artifacts")
     matches = [a for a in arts if a.get("name") == "v1-linux-" + arch + "-candidate"]
     policy.require(len(matches) == 1, "missing or ambiguous ordinary architecture artifact")
-    meta = api.get("actions/artifacts/" + positive_id(matches[0]["id"]))
-    policy.require(all(meta.get(k) == matches[0].get(k) for k in
-                       ("id", "name", "digest", "size_in_bytes", "created_at", "expires_at",
-                        "expired", "workflow_run")), "ordinary architecture metadata drift")
+    meta = read_artifact_metadata(api, matches[0], reason="ordinary architecture metadata drift")
     identity = candidate.archive_identity(meta, run, 1, job, source, datetime.now(timezone.utc),
                                           max_archive=candidate.MAX_BINARY + 1024*1024)
     proof = read_arch(api, claim, arch, output, identity)

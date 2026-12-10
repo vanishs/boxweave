@@ -59,6 +59,17 @@ def verify_assets(directory, tag, source, root):
 
 
 def verify_candidate_assets(directory, tag, source, root, *, source_version=None):
+    identity = verified_candidate_identity(directory, tag, source, root,
+                                           source_version=source_version)
+    return identity["manifest_sha256"], identity["checksums_sha256"]
+
+
+def verified_candidate_identity(directory, tag, source, root, *, source_version=None):
+    """Return only the exact bytes already verified in this invocation.
+
+    Later gates still re-observe their own files. Do not hash a second,
+    unverified read to construct the identity of this verified snapshot.
+    """
     # Shared exact asset verification. Keep the public stable publisher's
     # stable-only entrypoint above; accepting RC bytes here is not authority.
     from release_version_plan import parse_tag, core_tag
@@ -81,7 +92,9 @@ def verify_candidate_assets(directory, tag, source, root, *, source_version=None
     bounds.update({n: MAX_JSON for n in ("release.json", "SHA256SUMS")})
     if license_source is not None:
         bounds[LICENSE_ASSET] = MAX_LICENSE
-    data = {n: read_regular(directory / n, bounds[n]) for n in expected}
+    data = {n: read_regular(directory / n, bounds[n]) for n in sorted(expected)}
+    files = {n: {"sha256": sha(payload), "size": len(payload)}
+             for n, payload in data.items()}
     m = obj(data["release.json"])
     fields = {"format", "product", "version", "tag", "source", "platform", "cgo_enabled",
               "dependencies", "native_incus_runtime", "assets"}
@@ -91,7 +104,7 @@ def verify_candidate_assets(directory, tag, source, root, *, source_version=None
     if license_source is not None:
         bundle = license_source[1]
         require(data[LICENSE_ASSET] == bundle and m["license_bundle"] == {
-            "name": LICENSE_ASSET, "sha256": sha(bundle), "size": len(bundle)},
+            "name": LICENSE_ASSET, **files[LICENSE_ASSET]},
             "license bundle source or manifest mismatch")
     require(type(m["format"]) is int and m["format"] == 1 and m["product"] == "boxweave-v1"
             and m["version"] == tag[1:] and m["tag"] == tag and m["source"] == source
@@ -100,7 +113,7 @@ def verify_candidate_assets(directory, tag, source, root, *, source_version=None
     for name, arch in names.items():
         payload = data[name]
         validate_elf(payload, arch)
-        require(m["assets"][name] == {"sha256": sha(payload), "size": len(payload), "goarch": arch},
+        require(m["assets"][name] == {**files[name], "goarch": arch},
                 "manifest binary digest mismatch")
     require(data["install.sh"] == read_regular(root / "install.sh", MAX_SCRIPT_ASSET_BYTES), "installer source mismatch")
     core = read_regular(root / "scripts/uninstall_core.py", MAX_SCRIPT_ASSET_BYTES)
@@ -130,6 +143,9 @@ def verify_candidate_assets(directory, tag, source, root, *, source_version=None
         require(match is not None, "missing pinned source dependency")
         deps[name] = match.group(1)
     require(m["dependencies"] == deps, "dependency provenance mismatch")
-    sums = "".join(sha(data[n]) + "  " + n + "\n" for n in sorted(expected - {"SHA256SUMS"})).encode()
+    sums = "".join(files[n]["sha256"] + "  " + n + "\n"
+                   for n in sorted(expected - {"SHA256SUMS"})).encode()
     require(data["SHA256SUMS"] == sums, "checksum inventory/content mismatch")
-    return sha(data["release.json"]), sha(sums)
+    return {"tag": tag, "source": source,
+            "manifest_sha256": files["release.json"]["sha256"],
+            "checksums_sha256": files["SHA256SUMS"]["sha256"], "files": files}

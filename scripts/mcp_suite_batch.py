@@ -1,6 +1,7 @@
 """Optional batch execution, read-only journal inspection and JUnit export."""
 from __future__ import annotations
 
+from collections import Counter
 import hashlib
 import json
 import re
@@ -131,7 +132,7 @@ def run_many(cases, client, *, inputs, output_dir, batch_id=None, evidence_kind=
     return summary
 
 
-def inspect_journal(path):
+def inspect_journal(path, *, compact=False):
     """Local diagnostic only. A missing receipt never proves non-admission."""
     path = Path(path)
     if path.stat().st_size > 64 * 1024 * 1024:
@@ -175,6 +176,9 @@ def inspect_journal(path):
             if "operation_id" in receipt and (not isinstance(receipt["operation_id"], str)
                                                or not OID.fullmatch(receipt["operation_id"])):
                 raise ValueError("invalid receipt operation ID")
+            prior = row.get("receipt", {}).get("operation_id")
+            if prior is not None and receipt.get("operation_id", prior) != prior:
+                raise ValueError("journal original identity changed")
             row.setdefault("receipt", {}).update(receipt)
         elif kind == "step":
             row["verdict"] = event.get("verdict")
@@ -190,11 +194,72 @@ def inspect_journal(path):
             originals.add(receipt["operation_id"])
         if ("verdict" not in row or str(row.get("verdict", "")).startswith("BLOCKED_")):
             uncertain.append(row["step"])
+    if compact:
+        return compact_journal(events, steps, originals, uncertain, partial, ref, finished)
     return {"run_id": ref, "suite": start.get("suite"), "recorded_verdict": finished,
             "journal_complete": finished is not None and not partial,
             "trailing_partial_event": partial, "known_originals": sorted(originals),
             "steps_requiring_review": uncertain, "safe_to_retry_unknown": False,
             "steps": list(steps.values()),
+            "coverage": "LOCAL_JOURNAL_ONLY_NOT_LIVE_ADMISSION_PROOF"}
+
+
+def compact_journal(events, steps, originals, uncertain, partial, ref, finished):
+    """Project recorded events, not live calls or authorization to resume."""
+    def label(value, pattern):
+        return value if isinstance(value, str) and re.fullmatch(pattern, value) else None
+
+    intents, outcomes = Counter(), Counter()
+    observations = 0
+    review = []
+    for event in events:
+        kind = event["event"]
+        if kind == "intent":
+            intents[label(event.get("tool"), r"[a-z][a-z0-9_]{0,79}") or "UNCLASSIFIED"] += 1
+        elif kind == "observation":
+            observations += 1
+        elif kind == "step":
+            verdict = label(event.get("verdict"), r"[A-Z_]{1,80}") or "UNCLASSIFIED"
+            outcomes[verdict] += 1
+            if verdict not in ("PASS", "SKIP"):
+                row = {"step": event["step"], "verdict": verdict}
+                receipt = steps[event["step"]].get("receipt", {})
+                if "operation_id" in receipt:
+                    row["operation_id"] = receipt["operation_id"]
+                diagnostic = event.get("diagnostic")
+                if isinstance(diagnostic, dict):
+                    for field in ("code", "admission"):
+                        value = label(diagnostic.get(field), r"[A-Z_]{1,80}")
+                        if value:
+                            row[field] = value
+                review.append(row)
+    pending = []
+    for step in uncertain:
+        row = steps[step]
+        item = {"step": step}
+        original = row.get("receipt", {}).get("operation_id")
+        if original is not None:
+            item["operation_id"] = original
+        if "verdict" not in row:
+            item["verdict"] = "UNFINISHED"
+        pending.append(item)
+    count = sum(intents.values())
+    complete = finished is not None and not partial
+    reported = events[-1].get("tool_calls") if complete else None
+    if type(reported) is not int or not 0 <= reported <= 10**12:
+        reported = None
+    residual = reported - count - observations if reported is not None else None
+    return {"run_id": ref, "suite": label(events[0].get("suite"), r"[a-zA-Z0-9_.-]{1,128}"),
+            "recorded_verdict": label(finished, r"[A-Z_]{1,80}"),
+            "journal_complete": complete, "trailing_partial_event": partial,
+            "intent_counts": dict(sorted(intents.items())), "intent_events": count,
+            "observation_events": observations, "recorded_tool_calls": reported,
+            "other_or_unrecorded_calls": residual if residual is not None and residual >= 0 else None,
+            "count_inconsistent": residual is not None and residual < 0,
+            "step_outcomes": dict(sorted(outcomes.items())), "known_original_count": len(originals),
+            "steps_requiring_review": uncertain[:32], "pending_originals": pending[:32],
+            "pending_originals_truncated": len(pending) > 32, "nonpassing_steps": review[:32],
+            "nonpassing_steps_truncated": len(review) > 32, "safe_to_retry_unknown": False,
             "coverage": "LOCAL_JOURNAL_ONLY_NOT_LIVE_ADMISSION_PROOF"}
 
 

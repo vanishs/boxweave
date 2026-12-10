@@ -66,6 +66,23 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual(len(s["assets"]["files"]), 7)
         self.assertEqual(c.reverify(s,self.assets,ROOT,self.archive,self.meta,self.run,1,self.job,NOW),s)
 
+    def test_asset_identity_reads_each_verified_payload_once(self):
+        import collections
+        import v1_stable_gate as gate
+        expected = self.seal()["assets"]
+        with patch.object(gate, "read_regular", wraps=gate.read_regular) as read, \
+                patch.object(c, "file_hash", side_effect=AssertionError("second asset read")):
+            actual = c.asset_identity(self.assets, self.tag, SOURCE, ROOT)
+            counts = collections.Counter(call.args[0].name for call in read.call_args_list
+                                         if call.args[0].parent == self.assets)
+        self.assertEqual(actual, expected)
+        self.assertEqual(counts, {name: 1 for name in expected["files"]})
+        # Independent later observations must still see changed bytes.
+        path = self.assets/"install.sh"
+        path.write_bytes(path.read_bytes()+b"\n# changed\n")
+        with self.assertRaisesRegex(ValueError, "installer source mismatch"):
+            c.asset_identity(self.assets, self.tag, SOURCE, ROOT)
+
     def test_wrong_attempt_job_and_source(self):
         for obj, key, wrong in [(self.run,"run_attempt",2),(self.job,"conclusion","failure"),
                                 (self.job,"head_sha","b"*40),(self.job,"run_attempt",2),

@@ -97,7 +97,7 @@ def status_identity(status):
     return identity
 
 
-def inspect_run(root):
+def inspect_run(root, *, compact=False):
     """Offline only: never resume mutations, revoke a guessed ID, or delete resources."""
     suite = root / "suite"
     paths = sorted(p for stage in ("setup", "cases", "teardown")
@@ -105,7 +105,7 @@ def inspect_run(root):
     result = {"scope": "OFFLINE_INSPECTION_ONLY", "journals": []}
     for path in paths:
         try:
-            value = inspect_journal(path)
+            value = inspect_journal(path, compact=compact)
         except (ValueError, OSError, KeyError, TypeError):
             value = {"journal_complete": False, "error": "INVALID_OR_PARTIAL_JOURNAL"}
         result["journals"].append({"path": str(path.relative_to(root)), "inspection": value})
@@ -185,6 +185,7 @@ def main(argv=None):
     selection.add_argument("--affected", action="store_true", help="authorize selected disposable-fixture cases")
     selection.add_argument("--inspect-run", type=Path, help="offline inspect a previous run, never replay")
     selection.add_argument("--plan", choices=("contract", "smoke", "affected", "full", "specialist"))
+    p.add_argument("--compact", action="store_true", help="compact offline journal evidence with --inspect-run")
     p.add_argument("--case", action="append", default=[])
     p.add_argument("--tag", action="append", default=[])
     p.add_argument("--output-dir", type=Path)
@@ -195,13 +196,15 @@ def main(argv=None):
     creds.add_argument("--token-env")
     args = p.parse_args(argv)
     try:
+        if args.compact and not args.inspect_run:
+            raise ValueError("compact requires offline inspection")
         if args.inspect_run or args.plan:
             if args.output_dir or args.token_file or args.token_env or args.expected_head or args.url != ENDPOINT:
                 raise ValueError("offline selection does not accept live options")
             if args.inspect_run:
                 if args.case or args.tag or not args.inspect_run.is_dir():
                     raise ValueError("invalid run directory")
-                result = inspect_run(args.inspect_run)
+                result = inspect_run(args.inspect_run, compact=args.compact)
             else:
                 result = plan(args.plan, case_ids=args.case, tags=args.tag)
             print(json.dumps(result, indent=2, sort_keys=True))

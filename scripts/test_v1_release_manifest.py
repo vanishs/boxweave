@@ -66,6 +66,35 @@ class ReleaseTests(unittest.TestCase):
         for option in ("--fresh", "--upgrade", "--upgrade-status", "--upgrade-resume", "--upgrade-review-sha256"):
             self.assertIn(option, result.stdout)
 
+    def test_standalone_package_matches_checkout_safe_cli(self):
+        source = ROOT / "install.sh"
+        module.assemble(self.dir, "v1.0.0-rc.1", "a" * 40, source)
+        self.assertFalse((self.dir / "scripts").exists())
+        self.assertEqual(len(list(self.dir.glob("boxweave-*"))), 2)
+        self.assertTrue((self.dir / "LICENSES.txt").is_file())
+        for name, cases in (
+            ("install.sh", [(["--help"], 0), (["--apply"], 1),
+                            (["--guided-fresh-plan"], 1)]),
+            ("uninstall.sh", [(["--help"], 0), (["--plan"], 1),
+                              (["--resume"], 1)]),
+        ):
+            for args, expected in cases:
+                with self.subTest(name=name, args=args):
+                    results = [subprocess.run(
+                        ["sh", str(path), *args], cwd=self.dir,
+                        capture_output=True, text=True, timeout=5)
+                        for path in (ROOT / name, self.dir / name)]
+                    self.assertEqual(results[0].returncode, expected, results[0].stderr)
+                    self.assertEqual(
+                        (results[0].returncode, results[0].stdout, results[0].stderr),
+                        (results[1].returncode, results[1].stdout, results[1].stderr))
+
+    def test_current_uninstaller_core_is_safe_to_embed(self):
+        core = (ROOT / "scripts/uninstall_core.py").read_bytes()
+        self.assertNotIn(b"PY_BOXWEAVE_UNINSTALL", core.split(b"\n"))
+        compile(core, "uninstall_core.py", "exec")
+        self.assertEqual(module.package_uninstaller(core), module.package_uninstaller(core))
+
     def test_current_release_wrapper_retires_legacy_dispatch(self):
         module.assemble(self.dir, "v1.0.0-rc.1", "a" * 40, self.installer)
         package = self.dir / "uninstall.sh"
@@ -209,10 +238,12 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("runs-on: ubuntu-24.04", s25)
 
     def exercise_guided_install(self, answer, drift=False, native_ready=True, missing_reader=False, reader_drift=False, plan_only=False, oauth_answer='n', oauth_origin='', oauth_error=False, explicit=False, status_override=None, doctor_override=None, existing_oauth=False):
-        content = (ROOT / "install.sh").read_text()
-        embedded = content.split("<<'PY_BOXWEAVE_INSTALL'\n", 1)[1].rsplit("\nPY_BOXWEAVE_INSTALL", 1)[0]
-        ns = {}
-        exec(compile(embedded.rsplit("\ntry:\n    main()", 1)[0], "guided-test", "exec"), ns)
+        # Use a fresh import for this fixture: it replaces module globals.
+        core_spec = importlib.util.spec_from_file_location(
+            "guided_install_fixture", ROOT / "scripts/install_core.py")
+        core = importlib.util.module_from_spec(core_spec)
+        core_spec.loader.exec_module(core)
+        ns = vars(core)
         source = "b" * 40
         approval = "a" * 64
         candidate = b"fake reviewed release binary"

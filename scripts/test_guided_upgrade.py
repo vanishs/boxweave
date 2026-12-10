@@ -12,9 +12,9 @@ import subprocess
 from unittest.mock import patch, Mock
 
 SOURCE = Path(__file__).resolve().parents[1] / "install.sh"
-NS = {}
-code = SOURCE.read_text().split("<<'PY_BOXWEAVE_INSTALL'\n", 1)[1].rsplit("\ntry:\n    main()", 1)[0]
-exec(compile(code, str(SOURCE), "exec"), NS)
+import install_core
+
+NS = vars(install_core)
 ERR = NS["InstallError"]
 SHA, OLD, PREV = "a"*64, "b"*64, "c"*64
 

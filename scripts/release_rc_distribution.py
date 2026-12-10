@@ -171,10 +171,7 @@ def original_seal(api,row):
     from ci_source_evidence import success_step
     policy.require(success_step(job,"Verify original package and both architecture producer archives"),
                    "original RC seal verification not successful")
-    meta=api.get("actions/artifacts/"+fetch.positive_id(arts[0]["id"]))
-    policy.require(all(meta.get(k)==arts[0].get(k) for k in
-                       ("id","name","digest","size_in_bytes","created_at","expires_at","expired","workflow_run")),
-                   "RC seal metadata drift")
+    meta=fetch.read_artifact_metadata(api, arts[0], reason="RC seal metadata drift")
     identity=candidate.archive_identity(meta,run,claim["attempt"],job,claim["source"],datetime.now(timezone.utc),
                 dispatch_source=claim["dispatch_source"],max_archive=MAX_SEAL)
     with tempfile.TemporaryDirectory(prefix="boxweave-rc-seal-") as tmp:

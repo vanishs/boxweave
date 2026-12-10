@@ -117,10 +117,7 @@ def collect(api,claim,seal,run_id,attempt,dispatch_source,*,cached=None):
         expected=native_name(claim,lane,run_id,attempt)
         matching=[a for a in arts if a.get("name")==expected]
         policy.require(len(matching)==1,"missing original native receipt: "+lane)
-        meta=api.get("actions/artifacts/"+fetch.positive_id(matching[0]["id"]))
-        policy.require(all(meta.get(k)==matching[0].get(k) for k in
-                           ("id","name","digest","size_in_bytes","created_at","expires_at","expired","workflow_run")),
-                       "native receipt metadata drift")
+        meta=fetch.read_artifact_metadata(api, matching[0], reason="native receipt metadata drift")
         original=candidate.archive_identity(meta,run,attempt,job,claim["source"],datetime.now(timezone.utc),
                                              dispatch_source=dispatch_source,max_archive=MAX_RECEIPT)
         if cached is None:

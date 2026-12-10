@@ -110,11 +110,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$N2_EXACT_HEAD"
           echo "H5_INSTALLED_SOURCE=$N2_EXACT_HEAD mode=${{ matrix.mode }}"
-          sh -n scripts/n2_installed_lifecycle.sh
-          python3 scripts/test_pr191_n2_evidence_identity.py
-          python3 scripts/test_pr191_s2_witness_map.py
-          python3 scripts/test_pr191_ci_apt_sources.py
-          python3 scripts/test_pr191_ci_apt_stage.py
+          python3 scripts/ci_native_preflight.py n2
           sh scripts/n2_installed_lifecycle.sh | tee "$RUNNER_TEMP/n2-installed.log"
           python3 scripts/pr191_n2_evidence_identity.py "$RUNNER_TEMP/n2-installed.log" "$N2_EXACT_HEAD"
       - name: Require original installed lane assertions

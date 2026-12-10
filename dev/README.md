@@ -56,7 +56,222 @@ checkpoint review, use `checkpoint check FILE --expect-work-ref ACTIVE_REF
 not copied from the checkpoint. See [task continuation](../.agents/skills/boxweave-task-resume/references/continuity.md).
 
 Run focused tests with `python3 dev/harness/check_runner.py 'test_bwdev*.py'` (or make test-bwdev).
-Run the applicable checks at the relevant integration/acceptance boundary; ordinary local iterations can use focused tests.
+Run the applicable checks at the relevant integration/acceptance boundary; ordinary local iterations can use focused tests. The optional `verify plan` also selects existing BOB, installer/uninstaller, release and native-preflight regression groups for affected script inputs. These are advisory source checks, not a hosted acceptance decision.
+
+## BOB source-side discovery, planning and report review
+
+The optional `bwdev bob` entry locates existing development tools and reuses
+the existing MCP profile planner and acceptance report indexes. It does not run live tests, change a Host,
+transfer credentials, or establish installed acceptance.
+
+```sh
+python3 dev/bwdev --json bob catalog
+python3 dev/bwdev --json bob mcp-plan smoke
+python3 dev/bwdev --json bob mcp-plan affected --tag file
+python3 dev/bwdev --json bob mcp-report RUN_A RUN_B
+```
+
+The catalog reports which entrypoints and guides are present in the checkout,
+including the local composition CLI, typed MCP workflow runner and
+[offline native preflight](../docs/development/CI_DEVELOPER_TOOLS.md#offline-native-preflight).
+Planning returns the existing profile plan plus observed local source identity,
+status and evidence kind. Use the original maintained tools for their actual
+supported work, with their own authorization and evidence requirements.
+The optional typed [MCP workflow composition](../tests/mcp/README.md#typed-workflow-composition)
+reuses the existing scenario runner for file and Artifact stages. No
+persistent BOB state or mandatory BDH step is needed.
+Report review reads the existing index.json for each explicitly selected run,
+compares selected cases and summarizes recorded source, verdict, stage calls
+and duration. It does not inspect credentials or resume work. Counts exclude
+activity not reported by the original stages; owner shell actions are unknown
+unless independently observed. Recorded PASS is not newly verified live PASS.
+Focused regression: `python3 dev/harness/check_runner.py 'test_bwdev_bob*.py'`.
+An offline plan or a locally present script is not proof of native readiness.
+
+## Local workspace and maintenance composition
+
+The optional `scripts/bob_local.py --help` exposes reviewed local Git bundle
+preparation, exact clean source checks/build, and private evidence indexes.
+`workspace` reuses the selected nonempty Python checks and the existing
+candidate build/SQLite smoke recipe with the repository's Go pin. It does
+not publish or install a candidate. The resulting binary, matching wrapper,
+source and digests can be carried using the existing transfer tools.
+`maintenance-observe` reads the expected installed build, install/upgrade
+status and maintenance Doctor. `maintenance-plan` invokes only the matching
+read-only install, upgrade, retirement or retirement-resume plan. The raw
+native review remains in the private evidence directory; a returned plan is
+not approval or proof of readiness. Actual Apply, Recover and Resume keep
+their existing operator and exact-original contracts. These local adapters
+are distinct from the authorized MCP connection; no inherited authority.
+
+The local `maintenance-triage` entry compares an explicitly selected saved
+Doctor observation and up to four installed-context plans against exact
+clean installed and candidate source checkouts. It recognizes the current
+literal capability source contract, historical state-layout marker and
+missing-original diagnostics. A Project policy `MATCH` belongs to its
+installed version; it does not prove compatibility with a newer candidate.
+The `maintenance-plan --kind project-repair` adapter invokes only the
+installed version's existing read-only repair plan. Neither command changes
+native policy, starts a transaction, performs repair or confers authority.
+The comparison is advisory, not proof of live state or independent same-host
+identity; use current native review before effects.
+
+Use `bob_local.py maintenance-preflight` to compose a successful workspace
+build receipt, exact candidate source and verified wrapper/binary bytes with
+the existing native read-only install or upgrade plan. Upgrade additionally
+requires the exact installed source and a current installed observation.
+For a historical predecessor requiring documented cold Project preparation,
+explicitly select `--kind upgrade-preparation` (with exact installed source)
+or the corresponding terminal pipeline action. The direct
+`maintenance-plan` variant requires the exact distinct installed commit.
+The adapter checks the installed Project and build, observed stopped state
+and IDLE Forward status before invoking the candidate's existing preparation
+plan. An active or unverified controller or a non-IDLE original stops the
+stage without invoking that native plan. It never pauses/restarts services,
+applies Project policy, or treats a policy MATCH as an upgrade result.
+This action is explicitly selected, never an automatic fallback from a
+refused upgrade or retirement. See the historical preparation procedure in
+[Doctor and Recover](../docs/process/DOCTOR_RECOVER.md).
+The evidence index links each original stage and advisory diagnosis; a
+returned plan remains REVIEW_REQUIRED. `mcp_lab.py continue-review` binds an
+existing journal to the expected run ID, and optionally reads its original
+Operations through the existing authorized read-only client with explicit
+Project and installed commit. It separates missing receipts, UNKNOWN,
+in-progress originals and recorded completion from live postconditions.
+The `mcp_lab.py recovery-review ORIGINAL_ID` entry additionally calls the
+existing native recovery inspect mode against an explicitly bound Project
+and installed commit, and projects the disposition, claim state and native
+next-action kind. It does not apply the suggested effect.
+None of these interfaces replay original effects or authorize recovery.
+
+### Portable source receipt
+
+`bob_local.py bundle-export --root ROOT --commit SHA --output-dir NEW_DIR`
+exports the exact clean, non-shallow checkout's HEAD and reachable history as
+`source.bundle`, with `index.json` recording the source commit/tree, size and
+SHA-256. Transfer both files by the existing authorized native copy or other
+applicable transport. On the recipient use `bundle-import --receipt RECEIPT
+--receipt-sha256 REVIEWED_SHA --bundle RECEIVED_BUNDLE --commit SHA
+--output-dir NEW_DIR`. It checks the actual receipt and bundle bytes and
+prepared Git tree, not the sender's filesystem paths. A receipt digest
+is an identity binding, not an independent signature or transport grant.
+No overwrite or implicit network checkout is performed.
+
+### Portable candidate receipt
+
+`bob_local.py candidate-export` accepts an exact clean source checkout,
+successful original workspace build receipt and its reviewed SHA-256.
+It emits a portable receipt for the already-built binary and matching
+source wrapper. Transfer the binary and receipt through the existing
+authorized file transport. `candidate-import` takes the reviewed receipt
+digest, explicit received binary path and matching local source. It
+verifies bytes, commit/tree, version, architecture and wrapper digest,
+including the generated installer's authoritative core and exact render parity
+when present, then makes an exclusive private copy without executing it.
+Historical inline-installer receipts remain valid for their exact historical
+source; a receipt missing the new core identity is not valid for generated
+source. Reissue evidence from the exact build instead of editing receipts.
+
+The typed `candidate-export` stage references an earlier successful
+workspace build with `build_from`; `candidate-import` accepts the reviewed
+receipt, receipt_sha256 and binary paths. Terminal maintenance preflight
+can reference the imported stage with `build_from`. Its evidence identifies
+received bytes separately from local build proof. Receipt hashes are not
+signatures, release provenance or maintenance approval. No lifecycle
+effect is performed by import.
+
+### Explicit local lifecycle execution (development)
+
+The same optional CLI exposes a typed `lifecycle-plan`, `lifecycle-apply`
+and `lifecycle-inspect` interface. Initial adapters cover exact fresh install,
+empty scoped retirement, forward upgrade and Project policy repair. Use an
+exact matching clean source checkout;
+fresh install and upgrade require the verified candidate binary and SHA-256;
+upgrade also binds the exact predecessor with --installed-commit.
+The plan runs the existing read-only native wrapper, stores its private log
+and binds the exact source, wrapper, binary, Project and native plan bytes
+in `review.json`. The retirement binding also records the checkout
+uninstaller core. Previously recorded reviews lacking the required core
+identity remain historical evidence; obtain a fresh review before any new
+execution, never rewrite or replay an original. Review the original native
+plan and its effects. The
+receipt SHA-256 identifies the review; it is not approval.
+
+An authorized local caller can explicitly select `lifecycle-apply --kind
+install|retirement|upgrade|project-repair|recover-issue --root ROOT --commit COMMIT --project PROJECT
+--output-dir REVIEW_DIR --receipt-sha256 SHA --approve-local` after that
+review. This dispatches only the matching documented native apply, with its
+original exact review checks. The explicit approval must come from the
+authorized caller; the read-only pipeline cannot grant it. The result
+records native exit and bounded postconditions. Inspect the same directory
+after interruption; do not replay an uncertain effect. Nonempty retirement,
+resume and arbitrary shell commands are not implemented
+by this initial execution adapter. Native operator workflows remain intact.
+
+Issue-bound recovery uses `lifecycle-plan --kind recover-issue --issue ID
+--original OPERATION_ID` against the exact installed source. Apply requires
+the separately reviewed receipt, explicit local approval, reviewer and
+distinct recovery key. The original native JSON is passed unchanged to the
+native CLI. Expired or unsupported reviews refuse without dispatch. A
+`DURABLE_REVIEW_VERIFIED` result records the native durable postcheck, not
+independent Native settlement or a successful original effect. Follow the
+same original Operation and Activity with an independently authorized client.
+
+For an independently authorized file Artifact recipient, the typed
+`artifact-handoff` pipeline stage binds project, expected_commit, artifact_id,
+size and sha256, uses the existing Artifact reader and verifies the local
+published bytes. A read-only pipeline requires an explicitly configured
+client but not mutation or disposable-workload flags. No new credential
+issuance or transport path is added.
+
+The terminal `lifecycle-review` pipeline stage produces the same
+`review.json` receipt accepted by `lifecycle-apply`; build or imported
+candidate receipts feed fresh install and upgrade. For installed retirement,
+Project repair and issue recovery the build reference is null. The manifest
+does not contain approval, reviewer or recovery key. A ready effect stops at
+review; a verified no-change Project repair completes without dispatch.
+
+## Composed development pipeline
+
+The optional `scripts/bob_local.py pipeline-catalog` describes typed stages.
+`pipeline-plan MANIFEST` validates the exact source and ordered dependencies
+without connecting. `pipeline-run MANIFEST --plan-sha256 SHA --output-dir NEW_DIR`
+reuses source-bundle export, source preparation, workspace checks/build,
+MCP file workflow, independent-recipient Artifact delivery, recorded
+continuation review, native-lane description and terminal maintenance or
+lifecycle review. An MCP stage uses one explicitly configured existing
+authorized loopback client; only the mutating workflow requires the
+disposable-fixture opt-in. No connection is inferred from the source checkout.
+Native lane description is plan-only and does not relax hosted-runner gates.
+A `source-prepare` stage refers to an earlier `source-bundle` with
+`bundle_from`; `workspace-from-source` refers to an earlier preparation with
+`source_from`. The prepared checkout must match the original commit/tree.
+The build receipt is passed directly to preflight; native maintenance review
+stops the pipeline. The manifest contains no credential or approval fields.
+
+`pipeline-inspect --output-dir DIR --plan-sha256 SHA` validates stored intent
+and result records, receipt digests and the actual MCP workflow journal bytes.
+Older unbound journal records remain historical evidence, not resume inputs.
+For a terminal lifecycle review it also projects any existing separately
+recorded local execution, checking the action, Project, source and original
+review receipt identity. This is historical execution evidence, not a new
+native observation or an approval; the pipeline's original review verdict
+remains unchanged. An incomplete execution is explicitly unverified.
+An incomplete intent is an
+inspection boundary, not permission to retry. This is recorded evidence,
+not live postcondition proof. Existing independent module entrypoints remain
+available. Use `pipeline-run ... --stop-after STAGE_ID` to pause at a successful
+nonfinal stage, then `pipeline-resume MANIFEST --plan-sha256 SHA --output-dir DIR`
+to execute only the exact unstarted suffix. The explicit pause record binds
+the completed prefix receipts and remaining stage IDs. A directory lock
+serializes active runs and inspection; the intent is persisted before each
+stage. Resume revalidates the exact source and manifest, existing receipt
+digests, and original adapter prerequisites. Missing intent alone is not
+a pause authorization; partial or failed stages require original evidence
+review, not automatic replay. Paused status is not a completed pipeline.
+
+Actual native lifecycle Apply/Recover/Resume require their original
+contracts and are not executed by the current stage set.
 
 ## Documentation audit
 

@@ -39,6 +39,34 @@ class CiSkillTests(unittest.TestCase):
                 result = self.plan([path])
                 self.assertEqual({x for x in result["recommended_local_checks"] if x.startswith("ci-")}, expected)
 
+    def test_s1_to_s5_script_checks_follow_actual_inputs(self):
+        # Compare independently selected examples, not the registry itself.
+        for path, expected in (
+            ("scripts/bob_pipeline.py", {"bob-fixtures"}),
+            ("scripts/test_bob_wrapper_receipts.py", {"bob-fixtures"}),
+            ("scripts/install_core.py", {"installer-wrapper-fixture", "release-manifest-fixture", "bob-fixtures"}),
+            ("scripts/generate_install_wrapper.py", {"installer-wrapper-fixture", "release-manifest-fixture", "bob-fixtures"}),
+            ("scripts/uninstall_core.py", {"uninstaller-fixture", "release-manifest-fixture", "stable-gate-fixture", "bob-fixtures"}),
+            ("scripts/release_request.py", {"release-fixtures"}),
+            ("scripts/v1_stable_gate.py", {"stable-gate-fixture", "release-fixtures"}),
+            ("scripts/v1_release_manifest.py", {"release-manifest-fixture", "stable-gate-fixture", "release-fixtures"}),
+            ("scripts/ci_native_preflight.py", {"ci-native-preflight-fixture"}),
+            ("scripts/ci_test_git.py", {"scope", "ci-source-fixture", "ci-source-checks-fixture"}),
+        ):
+            with self.subTest(path=path):
+                self.assertTrue((ROOT / path).is_file(), path)
+                result = self.plan([path])
+                self.assertTrue(expected <= set(result["recommended_local_checks"]), result)
+                self.assertEqual(result["status"], "PLAN_ONLY")
+        for path in ("docs/development/README.md", "docs/history/scripts/bob_pipeline.py",
+                     "scripts/unrelated.py", "docs/history/release_request.py"):
+            with self.subTest(path=path):
+                self.assertEqual(self.plan([path])["recommended_local_checks"], ["scope", "format"])
+        for name, pattern in (("bob-fixtures", "test_bob_*.py"),
+                              ("release-fixtures", "test_release_*.py")):
+            self.assertEqual(verification.CHECKS[name], ("python", "dev/harness/check_runner.py", pattern))
+            self.assertTrue(list((ROOT / "scripts").glob(pattern)))
+
     def test_s2_dag_follows_actual_fixture_inputs(self):
         # Independent expected input list, not iteration over the registry itself.
         for path in (
