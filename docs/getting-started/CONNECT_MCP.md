@@ -240,6 +240,9 @@ Other clients may use their normal Streamable HTTP configuration. These are conf
 
 ## Verify the connection
 
+Check connectivity in layers: local listener, transport to the client, authenticated MCP discovery, and a real guest workload. A successful tunnel connection alone proves none of the last three. If several controllers have the same Project name, confirm the actual endpoint and installed version as well as owned inventory. See [release compatibility](RELEASE_COMPATIBILITY.md).
+
+
 For remote HTTPS, run from the intended reachable network. Set PUBLIC_ORIGIN here to the actual HTTPS origin (also for Bearer-only clients):
 
 ```sh
@@ -267,9 +270,13 @@ The anonymous MCP response should be 401, and OAuth metadata should identify the
 
 Doctor's OAuth observation is configuration-only. Even when both prerequisites are present, verify the actual endpoint and the intended client's authenticated read separately. A rejected client dispatch without an ingress/Operation receipt is not evidence of failed BoxWeave authentication.
 
+### Switching from a temporary to a stable endpoint
+
+Keep the same installed controller and its data. First prepare the new authorized tunnel or proxy and check its route to the existing loopback listener. Set the exact new OAuth origin if using OAuth; an origin change invalidates pending authorization flows, so update the client endpoint and complete authorization again when needed. Confirm actual authenticated discovery and owned inventory through the new route before retiring the old route. Inspect old client grants and revoke those no longer needed. A tunnel credential is not a BoxWeave credential. Removing a transport does not itself revoke an issued management credential.
+
 ## End or change access
 
-Stop a temporary tunnel or remove the exact authorized route when no longer needed. Remove the client connection. On the controller host, revoke the exact token or OAuth grant when its access should end. Check the installed command's help first: Stable v1.2.0 includes exact token revocation and paged credential inventory. The following basic revocation commands also work on v1.1.0:
+Stop a temporary tunnel or remove the exact authorized route when no longer needed. Remove the client connection. On the controller host, revoke the exact token or OAuth grant when its access should end. Check the installed command's help first: v1.3.0 includes exact token revocation and paged credential inventory (also available in v1.2.0). The following basic revocation commands also work on v1.1.0:
 
 ```sh
 # Replace IDs with the exact records you intend to revoke.
