@@ -223,6 +223,26 @@ class CloseoutTests(unittest.TestCase):
         self.assertFalse(c.pending(self.row))
         self.assertEqual(self.api.calls,["branch","pr","merge"])
 
+    def test_metadata_merge_readback_timeout_never_repeats_in_invocation(self):
+        self.published()
+        self.begin()
+        self.step()
+        self.step()
+        original_read = self.api.read_pr
+        stale = original_read(self.row["closeout"]["branch"])
+        def read(branch):
+            return copy.deepcopy(stale) if "merge" in self.api.calls else original_read(branch)
+        with patch.object(self.api,"read_pr",side_effect=read),patch.object(pub.time,"sleep") as sleep:
+            with self.assertRaisesRegex(pub.ObservationPending,"metadata merge PR readback pending"):
+                self.step()
+            self.assertEqual(sleep.call_count,4)
+        self.assertEqual(self.row["closeout"]["stage"],"MERGE_PENDING")
+        self.assertEqual(self.api.calls,["branch","pr","merge"])
+        self.reload()
+        self.step()
+        self.assertFalse(c.pending(self.row))
+        self.assertEqual(self.api.calls,["branch","pr","merge"])
+
     def test_metadata_pr_timeout_preserves_original(self):
         self.published()
         self.begin()

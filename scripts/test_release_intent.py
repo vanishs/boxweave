@@ -190,7 +190,7 @@ class IntentTests(unittest.TestCase):
             self.assertEqual(self.step(),"BRANCH_READY")
             sleep.assert_called_once_with(1)
         self.until("PR_PENDING")
-        def pr_lag():
+        def pr_lag(branch):
             if "pr" not in self.api.calls or pr_lag.first:
                 pr_lag.first = "pr" not in self.api.calls
                 return None
@@ -202,7 +202,7 @@ class IntentTests(unittest.TestCase):
         self.api.checks = [good_check()]
         self.until("MERGE_PENDING")
         stale = copy.deepcopy(self.api.pr)
-        def merge_read():
+        def merge_read(branch):
             if "merge" in self.api.calls and merge_read.first:
                 merge_read.first = False
                 return stale
@@ -227,6 +227,21 @@ class IntentTests(unittest.TestCase):
             sleep.assert_not_called()
         self.assertEqual(self.api.calls,["branch"])
         self.assertEqual(self.step(),"BRANCH_READY")
+
+    def test_merge_head_lag(self):
+        self.api.checks = [good_check()]
+        self.until("MERGE_PENDING")
+        original_head = self.api.protected_head
+        def head_read():
+            if "merge" in self.api.calls and head_read.first:
+                head_read.first = False
+                return A
+            return original_head()
+        head_read.first = True
+        with patch.object(self.api,"protected_head",side_effect=head_read),patch.object(ri.time,"sleep") as sleep:
+            self.assertEqual(self.step(),"SOURCE_READY")
+            sleep.assert_called_once_with(1)
+        self.assertEqual(self.api.calls.count("merge"),1)
 
     def test_post_effect_read_error_is_not_retried(self):
         self.until("BRANCH_PENDING")
