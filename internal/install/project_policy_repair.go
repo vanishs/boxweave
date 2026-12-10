@@ -211,6 +211,28 @@ func projectRepairPending(ctx context.Context, c incus.InstanceServer, db review
 	return pending, nativePrepareStateDigest(l.ObservationDigest(), pendingSHA), nil
 }
 
+// Historical preparation and forward replacement must agree about already
+// reviewed, released Update history. Keep every original in the witness;
+// the projection only identifies whether there is still blocking work.
+// Unlike the normal repair path, historical preparation permits no pending
+// Create or retained Update. It is strictly an offline local migration.
+func historicalProjectRepairLedgerWitness(l state.MaintenanceLedger, readErr error) (string, error) {
+	switch {
+	case readErr != nil:
+		return "", errors.New("PROJECT_REPAIR_HISTORICAL_LEDGER_READ_UNVERIFIED")
+	case l.ForeignRows != 0:
+		return "", errors.New("PROJECT_REPAIR_HISTORICAL_FOREIGN_ROWS")
+	case l.OrphanBindings != 0 || l.OrphanFences != 0:
+		return "", errors.New("PROJECT_REPAIR_HISTORICAL_ORPHAN_NETWORK_RECORDS")
+	case len(l.LegacyPending) != 0 || len(l.LegacyCompactions) != 0:
+		return "", errors.New("PROJECT_REPAIR_HISTORICAL_LEGACY_WORK_PENDING")
+	case len(forwardBlockingOriginals(l)) != 0:
+		return "", errors.New("PROJECT_REPAIR_HISTORICAL_LEDGER_UNSETTLED")
+	default:
+		return nativePrepareStateDigest(l.ObservationDigest(), ""), nil
+	}
+}
+
 func observeProjectRepair(ctx context.Context, p Plan) projectRepairEvidence {
 	return observeProjectRepairForRequest(ctx, p, nil, false)
 }
@@ -266,10 +288,23 @@ func observeProjectRepairForRequest(ctx context.Context, p Plan, request *state.
 		return
 	}
 	defer db.Close()
-	if p.SourceBinary != "" {
+	// Both observations must use the same historical classification and bind
+	// the complete ledger, including reviewed releases. The normal CLI/MCP
+	// repair and its pending-Create rules are unchanged.
+	readPending := func() (string, string, error) {
+		if p.SourceBinary == "" {
+			return projectRepairPending(ctx, c, db, r, request)
+		}
 		l, e := db.ReadRootProjectRepairLedger(ctx, r.Project, nil)
-		if e != nil || len(l.Originals) != 0 || len(l.LegacyPending) != 0 || len(l.LegacyCompactions) != 0 || l.ForeignRows != 0 || l.OrphanBindings != 0 || l.OrphanFences != 0 {
-			out.review.Reason = "PROJECT_REPAIR_HISTORICAL_LEDGER_UNSETTLED"
+		digest, e := historicalProjectRepairLedgerWitness(l, e)
+		return "", digest, e
+	}
+	var pending, ledger string
+	if p.SourceBinary != "" {
+		pending, ledger, err = readPending()
+		if err != nil {
+			// Historical helper returns only fixed local diagnostic classes.
+			out.review.Reason = err.Error()
 			return
 		}
 	}
@@ -277,10 +312,12 @@ func observeProjectRepairForRequest(ctx context.Context, p Plan, request *state.
 		out.review.Reason = "PROJECT_REPAIR_NATIVE_OPERATIONS_ACTIVE_OR_UNVERIFIED"
 		return
 	}
-	pending, ledger, err := projectRepairPending(ctx, c, db, r, request)
-	if err != nil {
-		out.review.Reason = projectRepairPendingFailureClass(err)
-		return
+	if p.SourceBinary == "" {
+		pending, ledger, err = readPending()
+		if err != nil {
+			out.review.Reason = projectRepairPendingFailureClass(err)
+			return
+		}
 	}
 	before := pr.Writable()
 	pf, _, nw, err := nativePeerFreshQuarantineReadPolicy(ctx, c, r, pending, &before)
@@ -304,7 +341,7 @@ func observeProjectRepairForRequest(ctx context.Context, p Plan, request *state.
 		out.review.Reason = "PROJECT_REPAIR_PREIMAGE_CHANGED"
 		return
 	}
-	pendingAgain, ledgerAgain, err := projectRepairPending(ctx, c, db, r, request)
+	pendingAgain, ledgerAgain, err := readPending()
 	if err != nil || pendingAgain != pending || ledgerAgain != ledger {
 		out.review.Reason = "PROJECT_REPAIR_LEDGER_OR_NATIVE_CHANGED"
 		return

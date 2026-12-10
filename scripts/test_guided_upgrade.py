@@ -7,7 +7,7 @@ import unittest
 import sys
 import stat
 from types import SimpleNamespace
-from contextlib import redirect_stdout
+from contextlib import contextmanager, nullcontext, redirect_stdout
 import subprocess
 from unittest.mock import patch, Mock
 
@@ -311,6 +311,143 @@ class UpgradeInstallerTests(unittest.TestCase):
             with self.assertRaisesRegex(ERR, "COMMAND_REFUSED"):
                 NS["upgrade_command"](Path("/candidate"), self.args(), "upgrade-plan")
             self.assertIn('"ACTIVE"', out.getvalue())
+
+    def historical_review(self):
+        manifest, review = self.identities()
+        return manifest, dict(review, ready=False, blockers=[NS["HISTORICAL_PREPARATION"]],
+                              pending_originals=0)
+
+    def test_historical_plan_and_noninteractive_apply_never_pause(self):
+        manifest, review = self.historical_review()
+        for args in (self.args(), self.args(apply=True, confirm_host_sha256=OLD, upgrade_review_sha256=PREV)):
+            runner = Mock(return_value=review)
+            with patch.dict(NS, {"upgrade_command": runner, "run_historical_preparation": Mock()}), redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(ERR, NS["HISTORICAL_PREPARATION"]):
+                    NS["run_upgrade"](args, b"candidate", "1.1.0", "2"*40, SHA, manifest, OLD, False)
+                NS["run_historical_preparation"].assert_not_called()
+                runner.assert_called_once()
+
+    def test_historical_blocker_requires_exact_scope_and_idle_ledger(self):
+        manifest, review = self.historical_review()
+        verify = NS["verify_upgrade_review"]
+        verify(review, self.args(), manifest, SHA, "1.1.0", "2"*40, preparation=True)
+        for changed in (dict(pending_originals=1), dict(retained_update_id="a"*32),
+                        dict(blockers=[NS["HISTORICAL_PREPARATION"], "OTHER"]),
+                        dict(ready=True), dict(project="user-9999"), dict(transition="EXACT_NOOP")):
+            with self.assertRaises(ERR):
+                verify(dict(review, **changed), self.args(), manifest, SHA, "1.1.0", "2"*40, preparation=True)
+
+    def test_historical_cold_review_has_only_absent_released_defaults(self):
+        verify = NS["verify_preparation_review"]
+        row = dict(key="backups.compression_algorithm", present=False, actual="", expected="zstd", repairable=True)
+        review = dict(project="user-1001", state="DRIFT", repairable=True, review_sha256=PREV, settings=[row])
+        verify(review, self.args())
+        for settings in ([dict(row, present=True)], [dict(row, key="restricted.devices.gpu", expected="allow")],
+                         [dict(row, expected="gzip")], [row, row], []):
+            with self.assertRaisesRegex(ERR, "PREPARATION_REVIEW"):
+                verify(dict(review, settings=settings), self.args())
+
+    def test_historical_guidance_requires_separate_approval_and_fresh_forward_review(self):
+        manifest, review = self.historical_review()
+        _, ready = self.identities()
+        receipt = dict(phase="COMPLETE", review=ready)
+        runner = Mock(side_effect=[review, ready, receipt])
+        prepare = Mock()
+        post = Mock()
+        with patch.dict(NS, {"upgrade_command": runner, "run_historical_preparation": prepare,
+                             "confirm_terminal": Mock(), "current_host_digest": Mock(return_value=OLD),
+                             "root_binary_sha": Mock(return_value=SHA), "upgrade_postflight": post}), redirect_stdout(io.StringIO()):
+            NS["run_upgrade"](self.args(), b"candidate", "1.1.0", "2"*40, SHA, manifest, OLD, True)
+            prepare.assert_called_once()
+            self.assertEqual([c.args[2] for c in runner.call_args_list], ["upgrade-plan", "upgrade-plan", "upgrade-apply"])
+            NS["confirm_terminal"].assert_called_once_with("UPGRADE user-1001 TO 1.1.0", "to approve this exact plan")
+            post.assert_called_once_with(self.args(), receipt, ready)
+
+    def test_historical_pause_and_apply_refuse_without_separate_approval(self):
+        manifest, review = self.historical_review()
+        args = self.args()
+        candidate = Path("/candidate")
+        common = ("-source-binary", str(candidate), "-expect-sha256", SHA)
+        cold = dict(project=args.project, state="DRIFT", repairable=True, review_sha256=PREV,
+                    settings=[dict(key="backups.compression_algorithm", present=False, actual="", expected="zstd", repairable=True)])
+        for decline in (0, 1):
+            terminal = Mock(side_effect=[ERR("declined")] if decline == 0 else [None, ERR("declined")])
+            command = Mock(return_value=cold)
+            with patch.dict(NS, {"confirm_terminal": terminal, "upgrade_command": Mock(return_value=review),
+                                 "maintenance_command": command, "current_host_digest": Mock(return_value=OLD),
+                                 "maintenance_service_lock": nullcontext,
+                                 "root_binary_sha": Mock(side_effect=[SHA, OLD])}), patch("subprocess.run") as run, redirect_stdout(io.StringIO()):
+                with self.assertRaises(ERR):
+                    NS["run_historical_preparation"](args, candidate, common, review, SHA, "1.1.0", "2"*40, manifest, OLD)
+                if decline == 0:
+                    run.assert_not_called()
+                    command.assert_not_called()
+                else:
+                    run.assert_called_once_with(["systemctl", "stop", "boxweave.service"], check=True, timeout=120)
+                    command.assert_called_once()
+                    self.assertEqual(command.call_args.args[0][-1], "--plan")
+
+    def test_historical_transitions_share_lock_and_recheck_before_restart(self):
+        manifest, review = self.historical_review()
+        args = self.args()
+        candidate = Path("/candidate")
+        common = ("-source-binary", str(candidate), "-expect-sha256", SHA)
+        cold = dict(project=args.project, state="DRIFT", repairable=True, review_sha256=PREV,
+                    settings=[dict(key="backups.compression_algorithm", present=False, actual="", expected="zstd", repairable=True)])
+        match = dict(project=args.project, state="MATCH", repairable=False)
+        for changed in (False, True):
+            held = False
+            transitions = []
+
+            @contextmanager
+            def lock():
+                nonlocal held
+                self.assertFalse(held)
+                held = True
+                try:
+                    yield
+                finally:
+                    held = False
+
+            def online(*a, **kw):
+                self.assertTrue(held)
+                return review
+
+            def command(argv):
+                if "--apply" in argv:
+                    self.assertFalse(held)
+                    return match
+                if held:
+                    return cold if changed else match
+                return cold
+
+            def service(argv, **kw):
+                self.assertTrue(held)
+                transitions.append(argv[1])
+
+            with patch.dict(NS, {"maintenance_service_lock": lock, "confirm_terminal": Mock(),
+                                 "upgrade_command": online, "maintenance_command": command,
+                                 "path_present": Mock(return_value=False), "current_host_digest": Mock(return_value=OLD),
+                                 "root_binary_sha": lambda path: OLD if path == NS["INSTALLED_BINARY"] else SHA}), patch("subprocess.run", side_effect=service), redirect_stdout(io.StringIO()):
+                if changed:
+                    with self.assertRaisesRegex(ERR, "INTERRUPTED_OR_REFUSED"):
+                        NS["run_historical_preparation"](args, candidate, common, review, SHA, "1.1.0", "2"*40, manifest, OLD)
+                    self.assertEqual(transitions, ["stop"])
+                else:
+                    NS["run_historical_preparation"](args, candidate, common, review, SHA, "1.1.0", "2"*40, manifest, OLD)
+                    self.assertEqual(transitions, ["stop", "start"])
+                self.assertFalse(held)
+
+    def test_historical_busy_lock_refuses_before_service_effect(self):
+        manifest, review = self.historical_review()
+        args = self.args()
+        with patch.dict(NS, {"maintenance_service_lock": Mock(side_effect=ERR("UPGRADE_LOCAL_MAINTENANCE_LOCK_BUSY")),
+                             "confirm_terminal": Mock(), "upgrade_command": Mock(), "maintenance_command": Mock()}), patch("subprocess.run") as run, redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(ERR, "MAINTENANCE_LOCK_BUSY"):
+                NS["run_historical_preparation"](args, Path("/candidate"), (), review, SHA, "1.1.0", "2"*40, manifest, OLD)
+            run.assert_not_called()
+            NS["upgrade_command"].assert_not_called()
+            NS["maintenance_command"].assert_not_called()
 
     def test_original_status_never_downloads_or_mutates(self):
         runner = Mock(return_value=dict(phase="IDLE"))

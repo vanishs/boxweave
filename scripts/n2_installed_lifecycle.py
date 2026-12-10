@@ -22,7 +22,7 @@ CTL = "boxweave.service"
 DB = "file:/var/lib/boxweave/ledger.sqlite?mode=ro"
 
 
-def tty_run(argv, prompts):
+def tty_run(argv, prompts, expected_exit=0):
     child, fd = pty.fork()
     if child == 0:
         os.execvp(argv[0], argv)
@@ -55,8 +55,8 @@ def tty_run(argv, prompts):
     finally:
         os.close(fd)
     _, status = os.waitpid(child, 0)
-    if os.waitstatus_to_exitcode(status) != 0 or pending:
-        raise RuntimeError("reviewed terminal action failed or missing approval prompt")
+    if os.waitstatus_to_exitcode(status) != expected_exit or pending:
+        raise RuntimeError("reviewed terminal action returned unexpected status or missing approval prompt")
 
 
 def pid(unit):

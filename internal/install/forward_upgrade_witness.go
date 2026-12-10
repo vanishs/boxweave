@@ -315,6 +315,12 @@ func forwardNativeObservationError(n MaintenanceNative, owned int) error {
 // Existing full scoped lifecycle verifier proves exact owner and ACL policy;
 // maintenance observation double-reads native topology and Forward references.
 func forwardNative(ctx context.Context, p Plan, l state.MaintenanceLedger) (ForwardNativeWitness, error) {
+	return forwardNativeObserved(ctx, p, l, false)
+}
+
+// The online plan may identify an exact historical default-only preimage.
+// Even a fully verified predecessor is a blocker, never an upgrade witness.
+func forwardNativeObserved(ctx context.Context, p Plan, l state.MaintenanceLedger, advisePreparation bool) (ForwardNativeWitness, error) {
 	var zero ForwardNativeWitness
 	boot, err := forwardBootEpoch()
 	if err != nil {
@@ -342,7 +348,20 @@ func forwardNative(ctx context.Context, p Plan, l state.MaintenanceLedger) (Forw
 		return zero, errors.New("UPGRADE_NATIVE_CLIENT_UNVERIFIED")
 	}
 	c = c.UseProject("default")
+	afterProject := nativePrepareProject(pre.BeforeProject)
+	historical := false
 	_, _, nw, err := nativePeerFreshQuarantineRead(ctx, c, r, "")
+	if err != nil && advisePreparation && len(forwardBlockingOriginals(l)) == 0 {
+		pr, tag, e := c.UseProject(p.Project).GetProject(p.Project)
+		if e == nil && pr != nil && tag != "" && historicalProjectDefaultsOnly(pre, pr.Writable(), r.Bridge) {
+			actual := pr.Writable()
+			pf, _, historicalBridge, e := nativePeerFreshQuarantineReadPolicy(ctx, c, r, "", &actual)
+			if e == nil && reflect.DeepEqual(pf.Writable(), pre.AfterProfile) &&
+				reflect.DeepEqual(historicalBridge.Writable(), pre.Bridge) {
+				nw, err, afterProject, historical = historicalBridge, nil, actual, true
+			}
+		}
+	}
 	if err != nil {
 		return zero, errors.New("UPGRADE_NATIVE_QUARANTINE_UNVERIFIED")
 	}
@@ -356,7 +375,7 @@ func forwardNative(ctx context.Context, p Plan, l state.MaintenanceLedger) (Forw
 		return zero, errors.New("UPGRADE_NATIVE_LIFECYCLE_INVENTORY_UNVERIFIED")
 	}
 	i := MaintenanceInstallation{Adapter: "EXACT_RUNNING_OBSERVER_BINARY", Mode: "SCOPED_V2", Preimage: me("OBSERVED", ""),
-		bridge: r.Bridge, acl: pre.Quarantine.Name, beforeProject: pre.BeforeProject, afterProject: nativePrepareProject(pre.BeforeProject),
+		bridge: r.Bridge, acl: pre.Quarantine.Name, beforeProject: pre.BeforeProject, afterProject: afterProject,
 		beforeProfile: pre.BeforeProfile, afterProfile: pre.AfterProfile, bridgePut: &pre.Bridge}
 	q := pre.Quarantine.NetworkACLPut
 	i.aclPut = &q
@@ -378,6 +397,9 @@ func forwardNative(ctx context.Context, p Plan, l state.MaintenanceLedger) (Forw
 		!reflect.DeepEqual(incus, diagnosticSystemd(ctx, "incus.service", "LoadState", "ActiveState", "MainPID")) ||
 		!reflect.DeepEqual(guard, diagnosticSystemd(ctx, scopedGuardUnitName, "LoadState", "ActiveState", "ActiveEnterTimestampMonotonic")) {
 		return zero, errors.New("UPGRADE_NATIVE_EPOCH_CHANGED")
+	}
+	if historical {
+		return zero, errors.New("UPGRADE_HISTORICAL_PROJECT_PREPARATION_REQUIRED")
 	}
 	return ForwardNativeWitness{BootSHA256: boot, StructureSHA256: n.forwardStructureSHA256,
 		RuntimeSHA256: nativePrepareStateDigest("forward-native-v2", n.Evidence.SHA256, incus["MainPID"],
