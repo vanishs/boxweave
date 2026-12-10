@@ -16,6 +16,9 @@ class CloseoutAPI(GithubIntentAPI):
     def __init__(self, transport, publisher):
         super().__init__(transport)
         self.publisher = publisher
+        # Only validated immutable Git blobs, never current refs or public
+        # visibility observations. Retain one invocation's content proof.
+        self._metadata_blobs = {}
         # No repeated anonymous release or asset readback after PUBLISHED.
 
     def verify_publication(self,row):
@@ -33,7 +36,9 @@ class CloseoutAPI(GithubIntentAPI):
                 and result.get("base_commit",{}).get("sha")==base)
 
     def read_files(self,sha):
-        entries=self.tree(self.commit(sha)["tree"]["sha"])
+        return self._read_metadata_entries(self.tree(self.commit(sha)["tree"]["sha"]))
+
+    def _read_metadata_entries(self,entries):
         result={}
         for name in (closeout.SELECTOR,closeout.CURRENT):
             entry=entries.get(name)
@@ -42,12 +47,15 @@ class CloseoutAPI(GithubIntentAPI):
                 result[name]=None
                 continue
             policy.require(entry[:2]==("100644","blob"),"metadata is not a regular file")
-            b=self.http.get("git/blobs/"+entry[2])
-            policy.require(b.get("sha")==entry[2] and b.get("encoding")=="base64"
-                           and type(b.get("size")) is int and 0<b["size"]<=65536,"invalid metadata blob")
-            raw=base64.b64decode("".join(b["content"].split()),validate=True)
-            policy.require(len(raw)==b["size"],"metadata blob size mismatch")
-            result[name]=raw.decode("utf-8")
+            digest=entry[2]
+            if digest not in self._metadata_blobs:
+                b=self.http.get("git/blobs/"+digest)
+                policy.require(b.get("sha")==digest and b.get("encoding")=="base64"
+                               and type(b.get("size")) is int and 0<b["size"]<=65536,"invalid metadata blob")
+                raw=base64.b64decode("".join(b["content"].split()),validate=True)
+                policy.require(len(raw)==b["size"],"metadata blob size mismatch")
+                self._metadata_blobs[digest]=raw.decode("utf-8")
+            result[name]=self._metadata_blobs[digest]
         return result
 
     def public_files(self):
@@ -71,10 +79,10 @@ class CloseoutAPI(GithubIntentAPI):
             return False
         before=self.tree(self.commit(base)["tree"]["sha"])
         after=self.tree(c["tree"]["sha"])
-        for name in (closeout.SELECTOR,closeout.CURRENT):
-            before.pop(name,None)
-            after.pop(name,None)
-        return before==after and self.read_files(sha)==files
+        metadata={closeout.SELECTOR,closeout.CURRENT}
+        return ({k:v for k,v in before.items() if k not in metadata}==
+                {k:v for k,v in after.items() if k not in metadata}
+                and self._read_metadata_entries(after)==files)
 
     def create_branch(self,spec):
         branch=branch_name(spec["branch"])
