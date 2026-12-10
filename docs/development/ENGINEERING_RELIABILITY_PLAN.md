@@ -1,6 +1,6 @@
 # Script and maintenance engineering roadmap (#276)
 
-Status: **S1 accepted at the owner-approved representative and synthetic evidence boundary; S2 source investigation started**. Zero owner shell relay observed in the supported installed lifecycle cases below, not universal BOB acceptance. The real first UNKNOWN recovery through BOB is deferred, not passed. Baseline: `d5a502b60fef73954c34a7a45566ba299547ecdd` (v1 after v1.3.1 publication). The owner has narrowed #276 to scripts and development/release infrastructure before Controller changes. This supersedes the previous execution order, not its evidence or longer-term engineering goals.
+Status: **S1 accepted at its recorded evidence boundary; S2 accepted; S3 conditional/deferred; S4 source and focused release regressions complete, final PR CI pending**. Zero owner shell relay observed in the supported installed lifecycle cases below, not universal BOB acceptance. The real first UNKNOWN recovery through BOB is deferred, not passed. Baseline: `d5a502b60fef73954c34a7a45566ba299547ecdd` (v1 after v1.3.1 publication). The owner has narrowed #276 to scripts and development/release infrastructure before Controller changes. This supersedes the previous execution order, not its evidence or longer-term engineering goals.
 
 ## Scope and objectives
 
@@ -81,7 +81,7 @@ The existing [release operations](../process/RELEASE_OPERATIONS.md#operator-entr
 
 For each stage, sync/reconcile current v1, trace actual callers, inspect existing tests, and reuse relevant evidence. Reproduce a concrete gap where necessary, compare practical alternatives including no change, adjust scope/order, implement the smallest justified changes, and verify against focused negative controls and applicable installed evidence. Record real results and known gaps. Close, defer or split tasks whose benefit does not justify added complexity. Require a new owner decision for material scope, safety, compatibility, release or product-contract changes. No mandatory extra procedural framework. Preserve supported historical recovery/receipt readers and relevant CI evidence. Do not infer from filename or size that a script is redundant.
 
-## Active phases (script-only; S0 complete, S1 accepted with recorded limits, S2 research started, S3–S6 pending)
+## Active phases (script-only; S0–S2 accepted, S3 conditional, S4 final CI pending, S5–S6 pending)
 
 S1 is the first enabling milestone for the long-term BoxWeave-on-BoxWeave development capability, including future PRs; it is also the foundation for the rest of #276. S0 must be focused enough to produce an actionable first fixture and should not delay the first useful end-to-end test by auditing unrelated scripts. Broader inventories can be expanded during their respective stages. S3 is a supporting validation track from the earliest useful candidate, not a late one-off release exercise.
 
@@ -95,7 +95,7 @@ S1 is the first enabling milestone for the long-term BoxWeave-on-BoxWeave develo
 | S5 | P1 | CI shell/Python acceptance fixtures and legacy bodies, real workflow callers, duplicate coverage and cost. | Consolidate proven common setup/teardown and reusable checks; retire only confirmed obsolete paths without losing historical proof or active recovery readers. Compare before/after acceptance coverage and cost. |
 | S6 | P2 | BDH and auxiliary scripts; actual usage, existing alternatives, test value and redundant tooling. | Simplify justified helpers/tests/docs, preserve useful workflows and independent authorized evidence. Review overall script architecture and remaining gaps; final focused CI and applicable installed acceptance. |
 
-Proposed first path S0 -> S1 -> S2, with S3 used as appropriate to validate each candidate, then S4/S5/S6 in evidence-driven order. S3 is not a gate requiring a new public RC for each edit. The phase IDs are new for the narrower PR; the previous E phases remain archived for follow-up. Controller work is not a prerequisite to close this script PR, and unresolved Controller defects must be handed off rather than hidden or treated as passed.
+Execution order S0 -> S1 -> S2 -> S4 -> S5 -> S6; S3 remains a conditional validation track, not a required intermediate publication. Use it only for a demonstrated distribution-proof gap with separate publication authorization. The phase IDs are new for the narrower PR; the previous E phases remain archived for follow-up. Controller work is not a prerequisite to close this script PR, and unresolved Controller defects must be handed off rather than hidden or treated as passed.
 
 ## S0 handoff
 
@@ -615,3 +615,96 @@ Distinguish harmless synthetic subprocess and review evidence from installed
 native execution. Nonempty retirement, native Resume and real first UNKNOWN
 Apply remain S1 coverage limits; no new native effect is required to test
 source identity. S2.6 remains the installed lifecycle acceptance phase.
+
+### S2 sign-off and S3 disposition
+
+Exact head `a0b39d5f7515b0be798cf1391385f767ce0a4873` passed both
+[Quality Gate 48594465102](https://github.com/vanishs/boxweave/actions/runs/48594465102)
+and [Native Acceptance 48594464890](https://github.com/vanishs/boxweave/actions/runs/48594464890).
+[Local S2.6 evidence](https://github.com/vanishs/boxweave/pull/276#issuecomment-7593647020)
+records actual candidate build/import, fresh installation, empty retirement,
+predecessor installation and Forward upgrade, exact independent postchecks,
+and real cross-Box candidate/receipt copy with a same-version different-build
+refusal. Four actual effects, zero owner shell relay. The previously
+deferred first UNKNOWN, nonempty retirement and native interrupted Resume
+coverage is still deferred. The two-architecture manifest and real
+candidate lifecycle cover the S2 change without public RC creation.
+S3 is deferred as an independent phase: re-evaluate after S4 only if
+protected publication or independent public asset evidence is actually
+needed. Do not publish the older controller merely to test the new one.
+
+### S4 — release script simplification and reliability
+
+Baseline `a0b39d5f7515b0be798cf1391385f767ce0a4873` was 28 commits
+ahead and zero behind v1 `d5a502b60fef73954c34a7a45566ba299547ecdd`.
+The independent source-only Box pr276-bob-transport-test-lab scanned 47
+release implementation Python files (539,547 bytes; scope: release_*,
+v1_release*, v1_stable*, ci_candidate*, ci_read*, unified_release*),
+workflow consumers and repeated function names (operation
+`0fea8ad11dbf1d62f191637d4618cee1`, exit 0), followed by exact callers
+and metadata comparison/transport paths
+(`23f53e90b34737cbc6ccfd39b1baad9c`, exit 0).
+The historical CI efficiency and release streamline plans already implemented
+many earlier optimizations; do not reintroduce a second evidence cache or
+treat similarly named functions as equivalent.
+
+| Step | Result |
+| --- | --- |
+| S4.1 | Inventory the four current release workflow callers, protected preparation/build/acceptance/publication/closeout, legacy input routes, request bridge, existing pagination, metrics and cache boundaries. Baseline 106 targeted tests PASS. |
+| S4.2 | Construct asset identities from the same already verified bytes and digests; preserve the tuple-returning verifier and stable-only entrypoint, source reconstruction and every independent later effect check. Cache only validated immutable closeout metadata blob contents by SHA, following existing commit/tree cache patterns. |
+| S4.3 | Share one original artifact list/detail comparison across seven release call sites. Keep all eight metadata fields, direct authenticated GET, caller-specific producer/window/expiry and archive verification, and original error reasons. No mutable artifact caching or extra reads. |
+| S4.4 | Bring the protected request bridge onto the existing bounded GET-only read helper, strict JSON and sanitized metrics. Transient rate/server/transport reads may retry; ordinary permission/404, redirects and partial responses fail closed. Dispatch POST is still one attempt; partial reply is explicitly uncertain. No new token, endpoint permission, approval or retry of effects. |
+| S4.5 | Audit historical compatibility and dependency closure. Retain legacy original artifact readers, six-file historical manifests, immutable journal formats/approval receipts and original recovery/closeout paths. Do not unify independent source reconstruction with packaging, or eliminate required final independent package/architecture/public evidence. |
+| S4.6 | Regress exact source and negative controls; retain original operation and CI evidence. No real publication or protected writer dispatch in S4. Final exact-head ordinary PR CI remains required. |
+
+S4.2 commit `564d1978ea3e7debd28d14ad4f07a2aed1db5238`
+(tree `4f5cffb66ea724b1a691b6dc545708598716395b`).
+The verified snapshot returns the original asset identity shape. A normal
+seven-asset identity previously read each asset once for validation and
+again to hash it; the new test counts seven reads, one per file, and
+rejects a later independently observed change. No atomic filesystem
+snapshot or whole-release speedup is claimed. Closeout commit/tree reads
+were already cached; the additional cache reduces only duplicate
+immutable blob GETs. The fixture checks two successful commit verifications
+and two subsequent file reads using two distinct blob GETs, with changed
+blob identity forcing a new read and invalid modes/sizes still rejected.
+Baseline 106 tests (operation `e73a4e23e50d5c0e1dcaf68933ba4b11`) and
+first implementation 108 tests (`420fc8a897dbc2b3dd05cd345f1dd8d4`)
+passed. Two initial checkout attempts failed before tests (unresolved pack
+delta, unsupported fetch option); a fresh shallow exact-source checkout
+resolved the ordinary transport issue without changing the source.
+
+S4.3–S4.4 commit `55059a8c66e5e507d433c1b9d81088c0c0fbab84`
+(tree `6e00d952ab5ac0153663fd0962266d935cec5117`).
+The artifact helper reduces duplicated implementation, not the count of
+fresh identity checks. The controlled bridge transport fixture observes
+one authenticated logical GET, three attempts, two bounded waits, and
+success on transient 429/503; 401/ordinary 403/404 are not retried.
+Incomplete POST body is a single uncertain effect with zero retries;
+strict duplicate JSON keys and partial GET responses are rejected.
+No anonymous fallback, request-trigger or workflow permission changes.
+Existing retained native crosswalk witness still reports 33 GETs and
+zero lane ZIP downloads (fresh: 33 GETs, 30 ZIPs), and the prepared pair
+and full-seal reuse assertions remain intact.
+
+S4.5 retention decision: legacy artifact acquisition still has actual
+consumers in N2 and the read-only legacy candidate workflows. Protected
+Stable final acceptance still independently reacquires the original three
+archives; removing it would weaken the accepted contract. Preparation,
+publication and request bridge transports have distinct endpoint/effect
+boundaries; reuse the existing read helper rather than create one generic
+writer. Anonymous public visibility and bytes are independent proof, not
+unnecessary API calls. Preserve the explicit controller compatibility path
+allowlist; this broad development PR is not declared a compatible migration
+of an unsettled release. A read-only journal snapshot at blob
+`1c0e5f9c4a38231099b16e19d686809a769d6e08` showed nine PUBLISHED/COMPLETE
+and one RETIRED intent, no unsettled intent. Recheck before merge, not a
+permission or evidence guarantee for a later invocation.
+
+S4.6 exact implementation checkout operation
+`2ddd5a51fcfc86f5fe8ccddb27bc2403`, guest exit 0, generator parity and
+clean checkout, 121 targeted tests (11.077 s), 375 full release discovery
+tests (26.625 s), 101 distribution/source/metrics tests (10.336 s), all
+PASS; these groups overlap and are not a unique total. No new published RC,
+protected writer effects, version change or production Go/MCP changes.
+Ordinary CI and next genuine publication remain separate evidence classes.
