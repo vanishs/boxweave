@@ -119,7 +119,12 @@ class PreparationWorkflowTests(unittest.TestCase):
                  "STABLE_REVIEW_DECISION":"automatic","RC_REVIEW_DECISION":"automatic",
                  "REVIEW_RUN_ID":"","REVIEW_ATTEMPT":"1","STABLE_REVIEW_REASON":"",
                  "RC_REVIEW_REASON":"","REVIEW_CAPTURE_ONLY":"false"}
-        for values,ok in (({},True),({"RESUME_PUBLICATION":"x"},True),({"DIAGNOSE":"x"},True),
+        for values,ok in (({},True),({"CHANNEL":"rc","RC_SOURCE":"#42"},True),
+                          ({"CHANNEL":"rc","RC_SOURCE":"feat/topic"},True),
+                          ({"CHANNEL":"stable","RC_SOURCE":"#42"},False),
+                          ({"CHANNEL":"rc","RC_SOURCE":"#42","RESUME":"x"},False),
+                          ({"CHANNEL":"rc","RC_EXPECTED_SOURCE":"bad"},False),
+                          ({"RESUME_PUBLICATION":"x"},True),({"DIAGNOSE":"x"},True),
                           ({"RETIRE":"x"},True),({"RESUME":"x"},True),
                           ({"RESUME":"x","RESUME_PUBLICATION":"x"},False),
                           ({"RESUME_PUBLICATION":"x","STABLE_REVIEW_DECISION":"patch","STABLE_REVIEW_REASON":"x","REVIEW_RUN_ID":"42"},False),

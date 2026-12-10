@@ -289,31 +289,15 @@ class PlanningAndIntentTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"own distribution evidence"):
             release_publication.checked_report(ready,{})
 
-    def test_published_experimental_receipt_must_match_inventory(self):
+    def test_experimental_publication_requires_distribution_authorization(self):
         import release_intent as intent
-        from test_release_version_plan import release
         plan={**self.propose(),"inventory_scope":"authenticated"}
         row=intent.new_intent(plan,run_id=11,actor="fixture")
         row=intent.apply_event(row,"SOURCE_READY",{"merged_source":self.B})
         value={"intent_id":row["intent_id"],"source":self.B,"tag":plan["tag"],"manifest_sha256":"1"*64}
-        row=intent.apply_event(row,"PUBLISHING",{"publication":value,
-                    "publication_sha256":intent.digest(value),"publication_stage":"TAG_PENDING"})
-        row=intent.apply_event(row,"PUBLISHING",{"publication_stage":"DRAFT_PENDING"})
-        row=intent.apply_event(row,"PUBLISHING",{"publication_stage":"UPLOAD_PENDING","release_id":8})
-        row=intent.apply_event(row,"PUBLISHING",{"publication_stage":"VISIBILITY_PENDING"})
-        record=release(plan["tag"],self.B,8)
-        records=[self.stable,record]
-        def journal(x):
-            return {"format":1,"intents":{x["intent_id"]:x}}
-        with self.assertRaisesRegex(ValueError,"needs original reconciliation"):
-            r.branch_release_tags(journal(row),records)
-        receipt={"release_id":8,"tag":plan["tag"],"source":self.B,"release_json_sha256":"1"*64}
-        published=intent.apply_event(row,"PUBLISHED",{"publication_stage":"PUBLISHED","publication_receipt":receipt})
-        self.assertEqual(r.branch_release_tags(journal(published),records),{plan["tag"]})
-        with self.assertRaises(ValueError):
-            r.branch_release_tags(journal(published),[self.stable,{**record,"source":self.C}])
-        with self.assertRaises(ValueError):
-            r.branch_release_tags(journal(published),[self.stable])
+        with self.assertRaisesRegex(ValueError,"distribution-only authorization missing"):
+            intent.apply_event(row,"PUBLISHING",{"publication":value,
+                "publication_sha256":intent.digest(value),"publication_stage":"TAG_PENDING"})
 
 if __name__ == "__main__":
     unittest.main()

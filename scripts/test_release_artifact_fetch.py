@@ -159,6 +159,34 @@ class OrdinaryProtectedArchTests(unittest.TestCase):
         self.assertEqual((output/self.name).read_bytes(), self.binary)
         self.api.archive.assert_called_once()
 
+    def test_lightweight_pr_adoption_before_unrelated_checks_complete(self):
+        from release_repository import PRODUCTION
+        from release_rc_source import V1_LINEAGE_ANCHOR
+        base="c"*40
+        repo={"id":c.REPO_ID}
+        claim={**self.claim,"format":2,"dispatch_source":base,"source_version":"1.3.0",
+               "rc_origin":{"format":1,"kind":"branch","repository":PRODUCTION.plan_identity(),
+                   "ref":"refs/heads/feat/topic","source":SOURCE,"controller_source":base,
+                   "lineage_anchor":V1_LINEAGE_ANCHOR,"pr":{"number":42,"base_source":base}}}
+        self.run.update(event="pull_request",head_branch="feat/topic",status="in_progress",conclusion=None,
+            pull_requests=[{"number":42,"head":{"sha":SOURCE,"repo":repo},
+                            "base":{"sha":base,"ref":"v1","repo":repo}}])
+        query="actions/workflows/quality-gate.yml/runs?event=pull_request&head_sha="+SOURCE+"&per_page=100"
+        self.api.get.side_effect=lambda path:copy.deepcopy({
+            query:page("workflow_runs",[self.run]),"actions/runs/11":self.run,
+            "actions/runs/11/attempts/1/jobs?per_page=100":page("jobs",[self.job]),
+            "actions/runs/11/artifacts?per_page=100":page("artifacts",[self.meta]),
+            "actions/artifacts/13":self.meta}[path])
+        proof=f.acquire_protected_rc1_arch(self.api,claim,self.arch,self.d/"pr")
+        self.assertEqual(proof["artifact_id"],13)
+        self.api.archive.reset_mock()
+        self.run["pull_requests"][0]["number"]=43
+        with self.assertRaisesRegex(ValueError,"PR association mismatch"):
+            f.acquire_protected_rc1_arch(self.api,claim,self.arch,self.d/"foreign")
+        with self.assertRaisesRegex(ValueError,"embedded VERSION differs"):
+            f.acquire_protected_rc1_arch(self.api,{**claim,"source_version":"1.2.0"},self.arch,self.d/"version")
+        self.api.archive.assert_not_called()
+
     def test_other_tag_no_api_read(self):
         for tag in ("v1.3.0", "v1.3.0-rc.2"):
             with self.assertRaises(ValueError):
