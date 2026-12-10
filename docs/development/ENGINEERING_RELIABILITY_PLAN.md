@@ -1,6 +1,6 @@
 # Script and maintenance engineering roadmap (#276)
 
-Status: **S1 accepted at its recorded evidence boundary; S2 accepted; S3 conditional/deferred; S4 accepted; S5 implementation and verification in progress**. Zero owner shell relay observed in the supported installed lifecycle cases below, not universal BOB acceptance. The real first UNKNOWN recovery through BOB is deferred, not passed. Baseline: `d5a502b60fef73954c34a7a45566ba299547ecdd` (v1 after v1.3.1 publication). The owner has narrowed #276 to scripts and development/release infrastructure before Controller changes. This supersedes the previous execution order, not its evidence or longer-term engineering goals.
+Status: **S1 accepted at its recorded evidence boundary; S2 accepted; S3 conditional/deferred; S4–S5 accepted; S6 implementation complete, final exact-head verification pending**. Zero owner shell relay observed in the supported installed lifecycle cases below, not universal BOB acceptance. The real first UNKNOWN recovery through BOB is deferred, not passed. Baseline: `d5a502b60fef73954c34a7a45566ba299547ecdd` (v1 after v1.3.1 publication). The owner has narrowed #276 to scripts and development/release infrastructure before Controller changes. This supersedes the previous execution order, not its evidence or longer-term engineering goals.
 
 ## Scope and objectives
 
@@ -81,7 +81,7 @@ The existing [release operations](../process/RELEASE_OPERATIONS.md#operator-entr
 
 For each stage, sync/reconcile current v1, trace actual callers, inspect existing tests, and reuse relevant evidence. Reproduce a concrete gap where necessary, compare practical alternatives including no change, adjust scope/order, implement the smallest justified changes, and verify against focused negative controls and applicable installed evidence. Record real results and known gaps. Close, defer or split tasks whose benefit does not justify added complexity. Require a new owner decision for material scope, safety, compatibility, release or product-contract changes. No mandatory extra procedural framework. Preserve supported historical recovery/receipt readers and relevant CI evidence. Do not infer from filename or size that a script is redundant.
 
-## Active phases (script-only; S0–S2 accepted, S3 conditional, S4 accepted, S5 in progress, S6 pending)
+## Active phases (script-only; S0–S2 accepted, S3 conditional, S4–S5 accepted, S6 final verification)
 
 S1 is the first enabling milestone for the long-term BoxWeave-on-BoxWeave development capability, including future PRs; it is also the foundation for the rest of #276. S0 must be focused enough to produce an actionable first fixture and should not delay the first useful end-to-end test by auditing unrelated scripts. Broader inventories can be expanded during their respective stages. S3 is a supporting validation track from the earliest useful candidate, not a late one-off release exercise.
 
@@ -801,3 +801,90 @@ caller in S25, and the original S2 script has five workflow callers plus
 N2 use; retain them. Do not remove current native recovery or old receipt
 readers based on names or file age. Broad legacy workflow/fixture
 retirement without current coverage proof remains deferred.
+
+### S5 sign-off
+
+Final head `7ff14742968435fcba25bfca176023ecedd0fa59` passed
+[Quality Gate 48636753077](https://github.com/vanishs/boxweave/actions/runs/48636753077)
+and [Native Acceptance 48636753029](https://github.com/vanishs/boxweave/actions/runs/48636753029).
+The exact local source operation `b2694c0fc8ac379bbcc490d69cb70ee8`
+passed complete Python discovery (1,354 tests, 133.729 s), OAuth (9),
+four native preflight groups, cross-directory crosswalk and focused
+regressions. See [S5 evidence](https://github.com/vanishs/boxweave/pull/276#issuecomment-7599070694).
+S5 accepted; the retired RC10 files remain available by exact Git identity.
+
+### S6 — bounded BDH and auxiliary-tool reconciliation
+
+Entry head `7ff14742968435fcba25bfca176023ecedd0fa59`, 34 commits ahead
+and zero behind v1 `d5a502b60fef73954c34a7a45566ba299547ecdd`.
+The Labels/Topics product proposal is a separate Controller, SQLite and
+MCP design discussion; it is outside this script-only PR.
+
+| Step | Disposition |
+| --- | --- |
+| S6.1 | Review active canonical Skills, BDH catalog, local planning, existing auxiliary callers and observed current defects. |
+| S6.2 | Reconcile discovery of the S5 offline native preflight using the existing asset ID, BOB catalog and bilingual routes. Keep all eight canonical Skills. |
+| S6.3 | Reconcile existing verification planning with the S1–S5 source/test closures; retain advisory source-only evidence and the nonempty runner. |
+| S6.4 | Review auxiliary helper retention and final script boundaries; update the developer/verification references only where needed. |
+| S6.5 | Run exact-source checks, bounded BDH scope review, full Python regression and applicable hosted acceptance; record final evidence in PR #276 without unnecessary CI-triggering documentation churn. |
+
+S6.1 observed inventory (source-only Box operation
+`1de66b35d0a8de0cd806c4f6e5b67df2`, guest exit 0): 170 tracked assets
+across dev/.agents/.claude, 42 Python files, eight canonical Skills.
+The optional doc auditor reviewed 144 documents, zero findings. The
+current BOB catalog found all eleven existing routes, but did not list the
+new S5 preflight. The exact query "CI native preflight" returned useful
+verification/native-input guidance without the preflight script path.
+An independent caller audit and full BDH baseline
+(`ec7084c6f4df36b71543db8c9608bdeb`, guest exit 0) established that
+seven representative changed source inputs (bob_pipeline.py,
+install_core.py, generate_install_wrapper.py, uninstall_core.py,
+release_request.py, ci_native_preflight.py, ci_test_git.py) received only
+scope and format recommendations. This is an advisory coverage defect,
+not missing mandatory hosted tests or a product failure.
+
+S6.2–S6.3 active BDH commit `79b10acacc481698e2d698f5fdad740484eb219a`:
+add the native-preflight route and actual existing script path under
+tool.ci-native-inputs, preserve stable IDs, canonical Skill identities,
+explicit-only BDH activation and foreign-task controls. Register existing
+nonempty test groups for BOB, installer/uninstaller, release manifest,
+Stable gate, release fixtures and native-preflight; select them by actual
+source/test inputs. The shared CI Git fixture selects its affected source
+checks. No new runner, framework, workflow job, native effect, credential
+operation or required gate. Documentation and historical paths do not
+trigger these source fixture families. Broad release/BOB family matches
+are advisory, not a claim of exact minimal transitive closure; direct
+smaller checks remain valid. The canonical verification evidence
+reference points to the existing prerequisite and preflight guidance.
+
+S6.4 retention decisions: retain the Go failure index (actual CI report
+consumer), staged_batch (explicit source delivery), transfer_plan
+(historical explicit offline fallback), BOB local composition, typed
+MCP workflow, mcp_lab, mcp_testkit and artifact_handoff (distinct
+observed discovery/acceptance/delivery contracts). Do not collapse them
+into a generic execution proxy, remove prior evidence readers or retire
+the opt-in legacy BDH protocol without a proven replacement and usage
+boundary. Historical records are not active queue entries. Keep the
+eight canonical Skill bodies and their client locators; no broad Skill
+rewrite, user-level setup or telemetry. The only active Skill-reference
+change is the concrete source verification pointer above.
+
+Final architecture assessment: the installer has one editable Python
+core and a deterministic standalone wrapper; the independent uninstaller
+core retains its original semantics. BOB source/build/candidate receipts
+and explicit reviewed native stages remain separate from MCP transport
+and hosted/public release proof. Release helpers share verified payload
+identities, immutable blob reads and the bounded read transport without
+caching mutable authorization/effects. Native preflights share offline
+checks, not independent runner or installed state; five disconnected
+historical test sources have been retired. BDH is optional navigation and
+focused source verification, not a development authorization layer.
+These boundaries are deliberate; a single cross-layer executor or one
+universal maintenance/release fixture is not justified. S3 remains
+conditional; no experimental/public RC is needed merely for a BDH change.
+The genuine first UNKNOWN BOB recovery, nonempty retirement, interrupted
+native Resume and matched whole-workflow operator-cost comparison remain
+the recorded S1 limits. Do not report universal zero-owner-shell success,
+a new protected publication or untested Controller changes as delivered.
+Final exact-head validation and overall scope/CI evidence are recorded in
+the PR follow-up; no merge or publication is implicit in this checkpoint.
