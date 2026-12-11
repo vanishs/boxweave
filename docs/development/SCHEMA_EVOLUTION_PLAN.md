@@ -5,7 +5,11 @@ baseline recorded; implementation and acceptance OPEN**. PR [#283](https://githu
 Starting v1: `3d97cc7a3000e6fb495d1d2187720c3c7a7be1a0`.
 Research checkpoint: `14ccee6f426079fd1bb2c957a6abf5539f9ab8be`.
 
-## 1. Decision and scope (2026-12-10)
+## P1.4 scope update (2026-12-10)
+
+The active implementation direction is now [native KV and revised P1 gates](BOX_LABELS_PLAN.md#p14--native-single-value-kv-research-and-superseding-decision). Retain E3a migration infrastructure and E3c native Project evolution, but production remains exact Schema 8. The unpublished 8-to-9 labels transition becomes an executable test-only example, including isolated installed-candidate migration and interruption/Resume proof. No production v9 registration, no normal-release demo entrypoint, and no unnecessary schema bump. Historical E3a.0–.5 evidence below describes the original candidate; do not treat it as acceptance of the revised candidate. E3a.6 remains open and is split into normal v8-to-v8 and isolated example proof.
+
+## 1. Historical decision and scope (2026-12-10)
 
 The owner confirms that the pre-publication freedom to redesign disposable
 database schemas without migration is over. A supported Stable installation
