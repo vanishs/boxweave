@@ -502,3 +502,66 @@ make an upgrade pass. Preserve its state, claim and historical identity.
   upgrade and offline archive interruption/Resume. No actual upgrade or
   uninstall executed this checkpoint. Exact-head CI and test3 actual review
   and acceptance remain open.
+
+
+### P2b.4b/c — installed retained-local upgrade and retirement
+
+Dedicated reused disposable host `pr276-fresh-uninstall-lab` UUID
+`ea60e955-0327-4abe-92f4-cbd4804b2685`; preflight 1.3.1 / Schema 8,
+no owned or foreign workloads, no unresolved original, actual independent
+Incus. Reused RC.3 (`9a1dc53f`) and matching generated wrapper, verified
+all transferred file hashes. This was not L1 test3.
+
+- Actual MCP creation of two running test-only Boxes, original
+  `32e0ce44e7a78d1ec66eb17fe423ca0a` exit zero.
+  Test-only `TestMaintenanceLocalInstalledFixture` (compiled separately,
+  guarded host and stopped controller) executed real native Stop and
+  recorded actual ACK, then explicitly simulated missing business
+  settlement via the state API. No fabricated native receipt or SQL edit
+  of an existing original. `71253c8293faea45b074e2f8c1849776` exit zero.
+  Two exact UNKNOWN originals:
+  `72f1e122aec75f4111d9c1606e2b8371` and
+  `b83605b42f378afa5f1237f7bedebc20`. Both stopped; original native
+  operations expired and active native inventory empty.
+- Wrapper Plan `480c0b77e67b1d1aaa81d3dbc7396771` exit zero,
+  ready=true, two retained_local entries, no blockers.
+  First Apply `16bbcf0248ddb270e7e2b27239a787c3` guest exit 1,
+  durable DRAINING, UPGRADE_COLD_LEDGER_REQUIRED. The initial test oracle
+  did not explicitly close its SQLite read connection before launching
+  maintenance; after process exit the same original resumed successfully.
+  This is a plausible lock source, not a separately reproduced diagnosis.
+- Wrapper status attempted the older installed observer and refused
+  UPGRADE_ORIGINAL_UNVERIFIED. Exact staged candidate status
+  `868a5bbd4fab0cea382e7bd5937737ec` proved the original DRAINING receipt.
+  Supported direct original upgrade-resume
+  `5ad1f9d09ba230d2184bd0ad08e91479` exit zero, COMPLETE,
+  RC.3 installed and controller/Guard/lifecycle active. No re-review,
+  replacement receipt, native replay or claim release.
+  Independent postcheck `263bd79d47d2146954e432a4e2c827dc` exit zero:
+  same database inode, Schema 8, exact two original operation/claim/event
+  rows digest and exact native instance config/device/identity/status
+  digest; fence and staged candidate absent. P2b.4b actual upgrade and
+  Resume continuity PASS, original wrapper recovery defect fixed in
+  `ab74b406d5097cbf9d13015c5a1b97b84fa6d9ca`. New receipt-observer
+  selection retains exact target digest checks, rejects stale/malformed
+  review, and verifies status equals original; focused 35 Python tests
+  passed (`cee4f818f9a9de711238be23afd16a9f` guest exit zero).
+  Fixed wrapper not yet exercised on a second real interrupted upgrade.
+- P2b.4c actual offline plan `33a081fd667f21287e8289af4f68b16d`
+  ready=true, exact two retained local originals and two stopped Boxes.
+  Initial command `330fc5ec325bf2b1c557d0728dc251fc` rejected unsupported
+  explicit UUID options (guest exit 2, no effect); re-read full plan and
+  used the documented dedicated offline contract. Actual
+  `7d6d883c576df53cf795eaf24907297c` exit zero, COMPLETE, exact test
+  Boxes retired, controller removed, Incus still active. Archive
+  `/var/lib/boxweave-retired/retired-5t6_7r8x` retained, no purge.
+  Independent immutable read of archived state-ledger.sqlite:
+  `3d3619575099ef4863aa27787ca5e2c1` exit zero, exact original rows,
+  claims and events unchanged (SHA256
+  `02aa7fe5d95425301b326d3c145938ba16cec2cfa41e467cb2dea4b1e08f4ecf`),
+  Schema 8. Actual retirement PASS; interruption/resume during retirement
+  itself remains open. The two fixtures had no valuable workload data;
+  this is full retirement with controller audit archival, not a claim
+  that guest root files are backed up.
+- P2b.4d/e actual test3 review/upgrade remains open. No test3 mutation,
+  public RC publication, merge, or latest-head CI acceptance inferred.
