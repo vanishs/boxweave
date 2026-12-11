@@ -964,6 +964,88 @@ P4a.6 source evidence:
   on the PR. Do not mark actual installation/repair acceptance passed
   without the independent installed observation.
 
+### P4a.6 installed checkpoint — completed (2026-12-11)
+
+Exact production source tested: `2a4b949554b3053d832de46d34b7c5d205eeaa9c`,
+tree `3306e3d37731692608950ae40ae42ff7d9f798a1`; local development
+candidate SHA256 `3573e7b9255b024515bf209908cd8f49e719dd6cf8262e9164f66f800c44304a`,
+build-info version 0.0.0-s1-dev, schema 8, Go 1.26.10, amd64.
+No release version or schema 9 activation is implied.
+
+- Full seven-package regression operation
+  `5cecac9a66b5682e1a832973c2009cf6`: six packages PASS; state
+  failed only TestP1DiagnosticLargeLiveAndCold with resource-aware
+  DIAGNOSTIC_DB_CAPTURE_LIMIT (93,144,968 source bytes).
+  Isolated rerun plus 37-tool catalog check PASS, guest exit zero,
+  `65043dd30fba0af7bae602989afd6ad9`. Do not describe the original
+  combined run as all green. Final exact-head Ready CI remains P7.
+- Exclusive native candidate copy `7a80ef697362b8af0a0be56609881435`;
+  digest and real fresh plan PASS `21030ff1f2e804b34f8a185f05d4ccfc`.
+  Reused owned disposable L0 Box pr276-fresh-uninstall-lab
+  (ea60e955-0327-4abe-92f4-cbd4804b2685), inner Incus 7.7,
+  user-1001, previously retired controller with its archives retained.
+  Real matching wrapper Stage, Activate, installed status and
+  restricted Doctor ready PASS `61f2ff6e66041d7ba68800b3a95afdb1`,
+  guest exit zero. Manifest binary/commit exact, active service,
+  restart_required=false. Quota, packet, OAuth and external reachability
+  are not certified by these checks.
+- Authenticated MCP created two exact pinned owned stopped Boxes,
+  p4a-local-one (703db505-a75a-4b3e-8117-af096f75d468) and
+  p4a-local-two (772072cb-bce5-42bf-a603-35f40ae90e5d):
+  `a6515f6705bc0947c1c5675eb8fd4c20`, exit zero.
+- Deliberately simulated missing-ACK fixtures, not genuine lost
+  native dispatches: a one-off lab-only helper compiled against the
+  exact tested source called OpenExistingRecovery, OwnedBox, AdmitScoped,
+  Claim and Unknown(DISPATCHING, NO_NATIVE_OPERATION_RECEIPT), under
+  the existing exclusive serve lock as UID 1001 with the controller
+  stopped; no SQL row edits, no native call, no invented ACK. Helper
+  bound to this disposable hostname and the two exact Box identities.
+  Seeder source SHA256
+  `ef385204f2d3c3b671eac93617b637833e5a8756b5c250e16e6bb7286b1b16e8`;
+  binary SHA256
+  `7b89283b45d9ee564f80857f1849df3cec7c2d65d245f1c90c9a150bc4128897`.
+  Build `5d88822c7016223658f80233cc42ae4d`, copy
+  `f4d9085ff5f3b9046a1594a2a542a135`, seed/restart
+  `e79660da94c8348904e0f21cc080a3c8`, exit zero. Original
+  IDs `34359377d7c41b7252f2b0bd58f8bf89` and
+  `abd585a2c9bf4876719d1b5265fcd446` retained UNKNOWN, no native
+  receipt and one exact claim each. Fixture is separate from the P5
+  trusted schema-v9 injection adapter and P6 real interruption matrix.
+- Real restricted.snapshots policy drift and review: local CLI plan
+  and authenticated MCP plan matched; missing local approval refused.
+  Actual CLI and authenticated MCP Project repair each restored allow
+  while the original rows, tracking IDs, claims and event sequences
+  remained unchanged. Operation `4f8f579e79241b08b8fbd0d46ead6f3c`
+  completed both real repair effects but its final test assertion
+  incorrectly expected unredacted error text. Corrected structured
+  diagnostic check `136cf9f9b3952ed314db1d9b7890daa3` exit zero:
+  both new same-Box starts returned UNKNOWN_BLOCKER / NOT_ADMITTED
+  with their exact original IDs; MCP repair attempt
+  `4a1da969379fcafeb191682a9bf3e3d4` SUCCEEDED; same-key replay
+  returned same receipt and preserved intent/dispatch/verified
+  journal inode and content hashes. Repeated install-activate with
+  existing UNKNOWN ledger PASS; both Boxes still stopped.
+- Stopped-controller real offline Project repair also PASS in
+  `29d7ba0f7b24a2c71492ddf55f4bc75e`; its following missing-ledger
+  setup assertion incorrectly expected no SQLite sidecars. Corrected
+  negative test `99ebea3099e163d6fd5e6cfd05c06775` exit zero:
+  while the controller was stopped and the original serve lock
+  exclusively held, temporarily rename only the original ledger
+  within its directory; install-activate refused
+  CONTROLLER_LEDGER_MISSING without creating a replacement. Restore
+  original file; ledger, WAL, SHM and serve lock exact inode/length/
+  SHA256 preserved. Restart authenticated MCP and compare original
+  rows, claims and events: PASS. No old retirement archive removed.
+
+P4a source and representative installed acceptance complete. Existing
+partial Stage recovery and native package migration safeguards remain
+unchanged; source tests cover the reviewed prefix and shared-effect
+refusal. No package migration or fresh-stage interruption is claimed
+as newly reproduced here. Genuine native response loss, complete
+fault/recovery matrix and final exact-head CI remain P6/P7; P4b owns
+schema activation and upgrade continuity. No production host, other
+Project, release or merge effects.
+
 ## Implementation sequence and exit criteria
 
 | Phase | Work / exit criteria |
