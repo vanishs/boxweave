@@ -306,3 +306,74 @@ The existing nested lab runs an unpublished development source and
 cannot substitute for the supported published-source installed proof.
 P1.6.4 closes only with observed installed results. No L1 test3 changes,
 release, merge or installed downgrade.
+
+
+## P1.6 installed closure and P1.7–P1.9 integration checkpoint
+
+P1.6 installed proof is complete at exact head `f980b2289f3dce3936be234e5e2451fbc20e6c4b`:
+[hosted run 48709917444](https://github.com/vanishs/boxweave/actions/runs/48709917444)
+6/6 jobs PASS. The independent demo job 149730344109 includes the real
+MIGRATING interruption and Resume, actual published 1.3.2 → demo v9
+and demo v9 → v9, while ordinary builds remain v8. Normal installed
+1.2.0, 1.1.0, 1.0.0, 1.3.2 and fresh v8 lanes passed. Required quality
+gate 48709917455 passed. These results predate the Labels implementation
+and are not acceptance of the integrated candidate.
+
+P1.7–P1.8 source implementation `a637dabbd8ccaddbf2cfec1b2f6baa4f328a492f`, exact tested tree
+`d7791f452e1a32e12096781e90bbdbb5de30458c`.
+
+- Native instance-local `user.boxweave.label.*` is the sole current
+  label state. No new SQL table/index/cache, schema bump, generic native
+  configuration API, or Tool name. Existing Operations may persist
+  original requested label intent for idempotency and recovery.
+- At most 32 labels, ASCII keys 1–64 bytes starting with an alphanumeric
+  and then alphanumeric/dot/underscore/hyphen, nonempty valid UTF-8
+  values ≤256 bytes with no Unicode control characters. No secrets in
+  labels. Explicit patch set/remove, disjoint keys, deterministic
+  sorted removals, final capacity checked before modifying config.
+  Existing exact UUID/ETag checks and unrelated config preservation.
+- Get distinguishes verified empty map from unavailable observation;
+  out-of-contract native labels are UNVERIFIED, never silently truncated.
+  List scans a bounded owned UUID page with up to 16 conjunctive exact
+  predicates (empty filter value means key exists). Native regex is not
+  exposed. Limit bounds scanned rows, not matched rows; an empty match
+  page can have a next cursor. Filter continuation is bound to actor,
+  layer, name, status and filter via the existing cursor secret. It is
+  not a snapshot or an authorization grant. Legacy unfiltered cursors
+  remain unchanged.
+- Create, Clone and Import accept explicit initial labels. Product Clone
+  and Import create from projected root files, not a native instance
+  configuration copy; they do not inherit labels. DiskOnly snapshot
+  restore preserves current labels. Rebuild and Start/Stop preserve
+  configuration; verified Delete removes the instance and its labels.
+  This intentionally follows the existing product lifecycle semantics
+  rather than reproducing raw Incus Copy/restore behavior.
+- Root create verification and scoped original recovery check requested
+  initial labels. Update uses existing durable receipts, exact ownership
+  and native observation; no automatic re-dispatch on UNKNOWN. Historical
+  intents omitting labels retain their encoding and compatibility.
+- Typed MCP input/output integration and regenerated catalog are included
+  because the source and regression fixtures depend on them. P2 final
+  contract/usability review is still separate.
+
+Source evidence: L0 pr208-p0-go-survey, Go 1.26.10. Restricted p7probe
+C3 observation/list/filter/cursor fixture passed (original
+`8655c3325f0bbe4982334dd4990f9436`). Combined Go regression
+`b2a82a3d65f42d5fdcbfb305065294e0` passed State (205.421s),
+Native, Recovery, Install, CLI and BoxLabels, with a Control failure
+on a nil labels map being serialized as null. Python full suite 1360/1360
+passed before the final wire/fixture correction. Fixed output presence
+(verified empty map vs omitted/unverified) and repeated affected package
+suites, catalog generation/check, demo Python tests and whitespace:
+`bc75705542ef1c353a1f3e33d59e5c14` guest exit zero. Exact staged tree
+matched the GitHub tree object. No final combined CI PASS inferred.
+
+P1.9 hosted gate: normal installed 1.3.2→v8 target lane now verifies
+real SDK writes, ETag-bound original replay/conflict, exact native KV,
+live PID preservation, bounded filtering, snapshot restore, Clone,
+backup/export/Import, Rebuild, Delete and restart. Existing separate
+demo-v9 interruption/Resume and released-source E3c sequence retained.
+Normal baseline lanes can run independently of the ordered 1.2.0→1.1.0→1.0.0
+chain; no change to the chain's acceptance order. P1.9 remains open until
+the new exact-head hosted run passes. L1 test3 not mutated, no merge,
+release or installed downgrade.
