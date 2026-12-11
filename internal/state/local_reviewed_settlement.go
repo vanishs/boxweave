@@ -112,7 +112,7 @@ func (s *ColdReviewedRecovery) ReadLocalReviewedProjectLedger(ctx context.Contex
 	if e != nil || got != o || o.Kind != "PROJECT_REPAIR" {
 		return MaintenanceLedger{}, ErrConflict
 	}
-	l, e := readMaintenanceLedgerForReview(ctx, tx, o.Project, o.ID)
+	l, e := readProjectRepairEvidenceLedgerTx(ctx, tx, o.Project, o.ID)
 	if e != nil {
 		return l, e
 	}
@@ -149,7 +149,16 @@ func (s *ColdReviewedRecovery) ReadLocalReviewedProjectPendingCreate(ctx context
 		return DiscardCreateOriginal{}, ErrConflict
 	}
 	l, e := readMaintenanceLedgerForReview(ctx, tx, o.Project, o.ID)
-	if e != nil || l.ForeignRows != 0 || len(l.Originals) != 1 || l.Originals[0].ID != id || l.Originals[0].Action != "box_create" || l.Originals[0].State != "UNKNOWN" {
+	if e != nil || l.ForeignRows != 0 {
+		return DiscardCreateOriginal{}, ErrConflict
+	}
+	var blocking []MaintenanceOriginal
+	for _, original := range l.Originals {
+		if !original.ReviewedProjectRepairHistory() {
+			blocking = append(blocking, original)
+		}
+	}
+	if len(blocking) != 1 || blocking[0].ID != id || blocking[0].Action != "box_create" || blocking[0].State != "UNKNOWN" {
 		return DiscardCreateOriginal{}, ErrConflict
 	}
 	p, e := readDiscardCreateWithReservationTx(ctx, tx, o.Project, bridge, id, uuid, o.ID)

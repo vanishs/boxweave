@@ -66,6 +66,117 @@ func readProjectRepairReservation(ctx context.Context, tx *sql.Tx, r ProjectRepa
 	return rec, nil
 }
 
+// projectRepairClosedPredicate does not grant repair authority. The Root
+// observer still checks exact native inventory, current guard, policy and
+// review binding before any write. A damaged closure stays a blocker.
+func projectRepairClosedPredicate(ctx context.Context, q credentialRowQuery) (string, error) {
+	local, err := reviewedLocalClosurePredicate(ctx, q)
+	if err != nil {
+		return "", err
+	}
+	return "((" + local + ") OR (" + reviewedContainedUpdateReleasedSQL + "))", nil
+}
+
+// ReviewedProjectRepairHistory is a projection of the same two supported
+// typed closure branches. Keep the original in the maintenance witness.
+func (o MaintenanceOriginal) ReviewedProjectRepairHistory() bool {
+	if o.State != "UNKNOWN" || o.ClaimProtection != "REVIEWED_RELEASED" || o.Claims != 1 {
+		return false
+	}
+	return o.ReviewedLocalClosure && localClosureAction(o.Action) ||
+		o.ReviewedContainedUpdate && o.Action == "box_update" && o.NativeReceipt
+}
+
+// readProjectRepairCandidatesTx admits either the existing single
+// quarantine Create route or a bounded set of independent retained local
+// originals. No mixed pending Create/local set, shared effect, live work,
+// duplicated Box or unproved lineage is accepted. This is not closure:
+// every original and resource claim remains unchanged.
+func readProjectRepairCandidatesTx(ctx context.Context, tx *sql.Tx, project, exclusion string) ([]MaintenanceLocalOriginal, string, error) {
+	released, err := projectRepairClosedPredicate(ctx, tx)
+	if err != nil {
+		return nil, "", err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT o.id,o.action,o.state FROM operations o
+ WHERE o.layer=? AND o.id<>? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN','OBSERVING')
+ AND NOT (`+released+`) ORDER BY o.id LIMIT 129`, project, exclusion)
+	if err != nil {
+		return nil, "", err
+	}
+	type candidate struct{ id, action, status string }
+	var candidates []candidate
+	for rows.Next() {
+		var v candidate
+		if err = rows.Scan(&v.id, &v.action, &v.status); err != nil {
+			break
+		}
+		candidates = append(candidates, v)
+	}
+	err = errors.Join(err, rows.Err(), rows.Close())
+	if err != nil {
+		return nil, "", err
+	}
+	if len(candidates) > 128 {
+		return nil, "", ErrResourceLocked
+	}
+	if len(candidates) == 1 && candidates[0].action == "box_create" && candidates[0].status == "UNKNOWN" {
+		id := candidates[0].id
+		var bridge string
+		if err = tx.QueryRowContext(ctx, `SELECT json_extract(safe_intent,'$.bridge') FROM operations WHERE id=? AND layer=? AND json_valid(safe_intent)`, id, project).Scan(&bridge); err != nil {
+			return nil, "", ErrResourceLocked
+		}
+		if _, err = readDiscardCreateWithReservationTx(ctx, tx, project, bridge, id, "", exclusion); err != nil {
+			return nil, "", ErrResourceLocked
+		}
+		return nil, id, nil
+	}
+	seen := map[string]bool{}
+	var local []MaintenanceLocalOriginal
+	for _, v := range candidates {
+		if v.status != "UNKNOWN" || !localClosureAction(v.action) {
+			return nil, "", ErrResourceLocked
+		}
+		p, err := readLocalOriginalScopeTx(ctx, tx, project, v.id, true)
+		if err != nil {
+			return nil, "", ErrResourceLocked
+		}
+		t := p.Original.Target
+		if seen[t.UUID] {
+			return nil, "", ErrResourceLocked
+		}
+		seen[t.UUID] = true
+		parent, err := checkGenericRecoveryScopeTx(ctx, tx, t, "")
+		if err != nil || parent != "" {
+			return nil, "", ErrResourceLocked
+		}
+		peer, forward, binding, fence, err := countDeleteDependencies(ctx, tx, project, t.UUID)
+		if err != nil || peer+forward != 0 || binding != 1 || fence != 2 {
+			return nil, "", ErrResourceLocked
+		}
+		local = append(local, p)
+	}
+	return local, "", nil
+}
+
+// RepairLocalOriginals is private typed evidence for the Root observer,
+// not a public diagnostic payload. An incomplete or unsupported set is
+// never silently filtered from the full ledger.
+func readProjectRepairEvidenceLedgerTx(ctx context.Context, tx *sql.Tx, project, exclusion string) (MaintenanceLedger, error) {
+	l, err := readMaintenanceLedgerForReview(ctx, tx, project, exclusion)
+	if err != nil {
+		return l, err
+	}
+	local, _, err := readProjectRepairCandidatesTx(ctx, tx, project, exclusion)
+	if errors.Is(err, ErrResourceLocked) {
+		return l, nil // the original list still contains every blocker
+	}
+	if err != nil {
+		return l, err
+	}
+	l.RepairLocalOriginals = local
+	return l, nil
+}
+
 func (s *Store) AdmitReviewedProjectRepair(ctx context.Context, r ProjectRepairRequest) (Receipt, error) {
 	var zero Receipt
 	a, e := projectRepairAdmission(r)
@@ -85,23 +196,11 @@ func (s *Store) AdmitReviewedProjectRepair(ctx context.Context, r ProjectRepairR
 	if e = projectRepairAdmissionBarrier(ctx, tx, r.Layer); e != nil {
 		return zero, e
 	}
-	// Existing work must be quiescent except the exact ordinary UNKNOWN
-	// quarantine Create that this policy repair may need to recover.
-	var count int
-	if e = tx.QueryRowContext(ctx, `SELECT count(*) FROM operations WHERE layer=? AND state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN','OBSERVING')`, r.Layer).Scan(&count); e != nil {
+	// Admission validates the exact ledger scope. Root independently
+	// re-observes every retained local target and the full native
+	// inventory before dispatching the reviewed policy change.
+	if _, _, e = readProjectRepairCandidatesTx(ctx, tx, r.Layer, ""); e != nil {
 		return zero, e
-	}
-	if count > 1 {
-		return zero, ErrResourceLocked
-	}
-	if count == 1 {
-		var id, bridge string
-		if e = tx.QueryRowContext(ctx, `SELECT id,json_extract(safe_intent,'$.bridge') FROM operations WHERE layer=? AND action='box_create' AND state='UNKNOWN' AND json_valid(safe_intent)`, r.Layer).Scan(&id, &bridge); e != nil {
-			return zero, ErrResourceLocked
-		}
-		if _, e = readDiscardCreateTx(ctx, tx, r.Layer, bridge, id, ""); e != nil {
-			return zero, e
-		}
 	}
 	id, e := newID()
 	if e != nil {
@@ -160,7 +259,7 @@ func readProjectRepairLedgerTx(ctx context.Context, tx *sql.Tx, project string, 
 		}
 		exclusion = rec.ID
 	}
-	return readMaintenanceLedgerForReview(ctx, tx, project, exclusion)
+	return readProjectRepairEvidenceLedgerTx(ctx, tx, project, exclusion)
 }
 
 // Read the same exact installed ledger as the local review, with only the

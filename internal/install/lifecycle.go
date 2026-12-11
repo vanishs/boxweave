@@ -77,6 +77,29 @@ func writeManifest(p Plan, m Manifest) error {
 	return os.Chown(manifestPath(p), uid, gid)
 }
 
+// Only an independently observed original empty Stage may enter the
+// installed status command's first-ledger initialization exception.
+// Existing ledgers (including unresolved UNKNOWN originals) are not
+// fresh-install candidates; the ordinary exact status and health checks
+// still apply. Missing state after an interrupted activation must not
+// be replaced merely because restart_required is still true.
+func activationLedgerPreflight(path string, m Manifest, observe func() StageRecoveryReview) error {
+	if _, err := os.Lstat(path); err == nil {
+		return nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if !m.PendingFreshActivation() {
+		return errors.New("CONTROLLER_LEDGER_MISSING: preserve original state")
+	}
+	r := observe()
+	if r.State != "STAGED" || r.Next != "INSTALL_ACTIVATE" || r.Project != m.Project ||
+		r.BinarySHA256 != m.BinarySHA256 || r.UnitSHA256 != m.UnitSHA256 || len(r.MissingArtifacts) != 0 {
+		return errors.New("ACTIVATION_FRESH_LEDGER_SCOPE_UNVERIFIED: inspect original Stage and preserve missing ledger evidence")
+	}
+	return nil
+}
+
 // A staged installation is NOT yet active or accepted.
 func Activate(p Plan, approved bool) (Manifest, error) {
 	if err := localApproval(p, approved); err != nil {
@@ -88,6 +111,13 @@ func Activate(p Plan, approved bool) (Manifest, error) {
 	}
 	if m.ScopedPeerMode != nativePeerFreshMode || m.RetirementUnitSHA256 != "" || m.RetirementBridge != "" || m.RetirementACL != "" || m.RetirementNativeReviewSHA != "" {
 		return m, errors.New("scoped fresh activation required; legacy installation unsupported")
+	}
+	if err = activationLedgerPreflight(filepath.Join(p.StateDir, "ledger.sqlite"), m, func() StageRecoveryReview {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		return ReviewStageRecovery(ctx, p)
+	}); err != nil {
+		return m, err
 	}
 	if m.UnitSHA256 == deliveryUnitSHA(p) {
 		if err = installedDeliveryRoot(p, true); err != nil {

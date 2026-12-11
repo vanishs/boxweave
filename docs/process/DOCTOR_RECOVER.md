@@ -181,6 +181,31 @@ provenance and closure witnesses are not advertised as installed.
 A failed, stale or incomplete proof retains protection. Source fixtures
 are not installed native acceptance (P6).
 
+### Candidate #287: installation and Project repair continuity
+
+A scoped Project policy repair may retain validated reviewed local
+closure history and a bounded independent set of unresolved typed
+Box-local power or metadata operations. The latter must retain their
+original claims, have exact owned/pinned incarnation and intent lineage,
+no relevant dependency or concurrent work, and independently verified
+stopped, idle native observations. The original and native digests are
+bound to the complete review. The fixed Project policy, Root guard,
+inventory, ETag, authorization and exact original journal still apply.
+This is not an UNKNOWN settlement or claim release. A pending quarantine
+Create uses its separate existing proof, and cannot be mixed with the
+retained-local set. Shared or unproved effects remain blocked. A failed
+or changed review requires observation of the original; never replay a
+dispatched Project repair.
+
+Before first activation can initialize a missing ledger, the installer
+now verifies the exact original empty staged installation. Existing
+ledgers retain their original identity and do not require a fresh Stage
+just because local UNKNOWN originals exist. Missing or incomplete
+original installation evidence is not permission to initialize a
+replacement ledger; inspect Doctor and the exact Stage recovery route.
+The global Incus package migration still requires its independent
+empty-daemon and foreign-consumer checks.
+
 ## Handling blocked or incomplete recovery
 
 A blocked plan applies to that reviewed effect, not the entire recovery

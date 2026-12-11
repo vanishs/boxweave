@@ -906,6 +906,64 @@ P3.5 source checkpoint evidence (guest exit zero):
   Broader regression and exact staged-tree checks are recorded separately
   on the PR. Keep Draft; no publication or merge.
 
+## P4a source checkpoint — installation and independent repair
+
+P4a.1 audited the original Stage/recover prefix, Activate, restricted
+status/serve ledger opening, runtime health, native package migration,
+current and historical Project repair, Root inventory, admission,
+offline reviewed settlement, and repair journal replay. Fresh Stage
+requires absent artifacts and empty owned native scope; the existing
+reviewed prefix protocol never adopts a ledger or repeats an uncertain
+native effect. Global Incus package migration still requires an empty
+daemon and no foreign Project; that shared effect is not made independent
+by a Box-local UNKNOWN.
+
+P4a.2 maintenance ledger ClaimProtection now uses the common effective
+release predicate. A separate narrow reviewed local/Update history
+projection controls shared Project repair; generic RELEASED alone is
+not proof. All originals, claims and existing history witness remain
+in the ledger and review digest. v8 and fixture v9 retain their separate
+proof contracts; installed schema activation belongs to P4b.
+
+P4a.3–4 Project repair admission and Root plan/apply/resume share the
+same ledger scope: exact supported closed history, the existing single
+quarantine Create route, or a bounded (128) set of retained, disjoint,
+pinned, typed local power/metadata originals. The retained set requires
+exact lineage including missing/expired ACK, one matching claim, no
+shared dependencies or same-Box live work, and independent current
+native stopped/idle observation of every exact incarnation and Project.
+Bind original and native digests to the full maintenance witness; the
+normal Root guard, complete inventory, fixed policy, ETag and review
+checks remain. Project repair does not settle or release these retained
+originals. Mixed pending Create plus retained local sets, unproved
+shared effects, malformed evidence and active native work refuse.
+Historical preparation remains offline and only recognizes supported
+closed history. Cold local settlement and live Root observation use
+the same projection, excluding only the exact reviewed reservation.
+
+P4a.5 the first activation's missing-ledger exception now requires an
+independently verified original empty Stage, exact manifest/binary/unit
+and no missing Stage artifacts before invoking restricted status.
+Existing ledgers are not sent through this initialization route;
+ordinary runtime and exact health checks still apply. A partial Stage
+requires its existing explicit reviewed recovery. Existing Root repair
+journal, same-key replay and observation-only resume remain unchanged;
+native package migration journal is not replayed or weakened.
+
+P4a.6 source evidence:
+- Initial three-package focused regression, including v8/v9 closure
+  projection, stage and activation: 3abfcc87c9aa23dd9537f90e5a9bcf26
+  (guest exit zero).
+- Extended three-package focused regression including multiple retained
+  locals, original protection after repair, shared intent refusal,
+  damaged closure, native witness drift, cold/local reviewed paths,
+  exact reservation digest across restart and activation:
+  1b207a6c807162ce34bd949648803f5d (guest exit zero).
+- The above are fixture and source checks, not installed native
+  proof. Record exact staged-tree and installed evidence separately
+  on the PR. Do not mark actual installation/repair acceptance passed
+  without the independent installed observation.
+
 ## Implementation sequence and exit criteria
 
 | Phase | Work / exit criteria |
