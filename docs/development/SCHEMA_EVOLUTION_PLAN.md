@@ -565,9 +565,14 @@ avoid unrelated E1/E3b/E3c rewrites.
   `667f518223c5dde27a040511d6f9fbca`, exit 0.
 - Full state suite was interrupted by the guest command timeout (exit
   124, original `afda14c892f34eaa0965c6f571d183d5`). A verbose follow-up
-  original `b207b2748ec1519e50f491e4dee2b600` is used to diagnose and
-  distinguish slow existing tests from actual regressions; no full-suite
-  pass is asserted here. Complete representative full-ledger/credential/
+  original `b207b2748ec1519e50f491e4dee2b600` verified the exact committed
+  tree `8e6ddc21459fec3ea2bfb6dcd78cf67d8a891b7d` and passed the focused
+  suite again (1.463s), then hit the deliberately bounded 65s Go test
+  timeout (exit 1) in `TestNetworkHistoryBeyond256AndExactCorruption`,
+  executing `scopedRetiredClaims`. `TestBoxListPage100` had progressed
+  successfully; no deadlock or migration-specific failure was established.
+  Full-suite completion and comparison of the slow history test against
+  the pre-change baseline remain open; no full-suite pass is asserted. Complete representative full-ledger/credential/
   replay preservation fixtures and applicable full regression before
   final acceptance; do not confuse focused source acceptance with
   installed acceptance.
