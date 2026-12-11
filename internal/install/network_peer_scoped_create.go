@@ -15,6 +15,7 @@ import (
 	"github.com/vanishs/boxweave/internal/native"
 	"github.com/vanishs/boxweave/internal/peerscope"
 	"github.com/vanishs/boxweave/internal/state"
+	"github.com/vanishs/boxweave/internal/usermetadata"
 )
 
 type scopedCreateNativeProof struct {
@@ -69,6 +70,15 @@ func nativeScopedCreateShapeCheck(inst *api.Instance, p state.ScopedCreateOrigin
 		inst.Config["limits.cpu"] != strconv.Itoa(p.Intent.CPU) || inst.Config["limits.memory"] != strconv.FormatInt(p.Intent.MemoryMiB, 10)+"MiB" ||
 		inst.ExpandedConfig["security.privileged"] == "true" || len(inst.ExpandedDevices) != 2 {
 		return errors.New("scoped native Create identity or stopped/boot preimage changed")
+	}
+	// The original explicitly requested metadata must be present before
+	// granting the quarantined Create its final network policy. Historical
+	// originals without a metadata field retain their old semantics.
+	if len(p.Intent.UserMetadata) > 0 {
+		actual, err := usermetadata.Read(inst.Config)
+		if err != nil || !usermetadata.Equal(p.Intent.UserMetadata, actual) {
+			return errors.New("scoped Create metadata differ from original")
+		}
 	}
 	if err := native.CheckGPUFree(inst); err != nil {
 		return err

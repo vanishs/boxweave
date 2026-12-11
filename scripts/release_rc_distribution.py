@@ -134,6 +134,7 @@ def candidate_data(root,row,reader,env):
     controller_context(root,row,env,reader)
     source=row["merged_source"]
     from v1_release_manifest import MAX_SCRIPT_ASSET_BYTES
+    from generate_install_wrapper import SOURCE_LAUNCHER
     from release_licenses import MAX_LICENSE
     paths={"VERSION":128,"go.mod":256*1024,"LICENSE":MAX_LICENSE,
            "install.sh":MAX_SCRIPT_ASSET_BYTES,"scripts/uninstall_core.py":MAX_SCRIPT_ASSET_BYTES,
@@ -148,6 +149,9 @@ def candidate_data(root,row,reader,env):
                 target=data/path
                 target.parent.mkdir(parents=True,exist_ok=True)
                 target.write_bytes(regular_blob(root,source,path,limit))
+            if (data/"install.sh").read_bytes() == SOURCE_LAUNCHER:
+                (data/"scripts/install_core.py").write_bytes(
+                    regular_blob(root, source, "scripts/install_core.py", MAX_SCRIPT_ASSET_BYTES))
             policy.require((data/"VERSION").read_bytes()==(row["plan"]["source_version"]+"\n").encode(),
                            "RC tracked VERSION differs")
             yield data

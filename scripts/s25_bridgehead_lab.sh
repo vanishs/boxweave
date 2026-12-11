@@ -55,8 +55,8 @@ P1B_S25_PARENT
  fi
  sudo install -m 0755 "$work/staging/boxweave" /usr/local/bin/boxweave-s25-candidate
  cp scripts/pr191_s25_scoped_setup.sh "$work/staging/pr191_s25_scoped_setup.sh"
- cp install.sh "$work/staging/s25-install.sh"
- cp install.sh "$work/private/s25-install.sh"
+ python3 scripts/generate_install_wrapper.py --output "$work/staging/s25-install.sh"
+ cp "$work/staging/s25-install.sh" "$work/private/s25-install.sh"
  setup_helper_sha="$(sha256sum "$work/staging/pr191_s25_scoped_setup.sh" | cut -d' ' -f1)"
  install_sha="$(sha256sum "$work/staging/s25-install.sh" | cut -d' ' -f1)"
  candidate_sha="$(sha256sum "$work/staging/boxweave" | cut -d' ' -f1)"

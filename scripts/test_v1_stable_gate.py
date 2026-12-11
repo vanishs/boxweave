@@ -50,6 +50,7 @@ class StableGateTests(unittest.TestCase):
         (root / "scripts").mkdir(parents=True)
         for name in ("VERSION", "go.mod", "install.sh", "LICENSE"):
             (root / name).write_bytes((ROOT / name).read_bytes())
+        (root / "scripts/install_core.py").write_bytes((ROOT / "scripts/install_core.py").read_bytes())
         import shutil
         shutil.copytree(ROOT / "release-licenses", root / "release-licenses")
         core = b"#" + b"x" * gate.MAX_JSON + b"\n"
@@ -111,6 +112,7 @@ class StableGateTests(unittest.TestCase):
         (historical / "scripts").mkdir(parents=True)
         for name in ("VERSION", "go.mod", "install.sh", "scripts/uninstall_core.py", "LICENSE"):
             shutil.copyfile(ROOT / name, historical / name)
+        shutil.copyfile(ROOT / "scripts/install_core.py", historical / "scripts/install_core.py")
         self.verify(root=historical)
 
         # Neither incomplete license source nor a new asset under an old
@@ -146,7 +148,7 @@ class StableGateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "non-regular"):
             self.verify()
         p.unlink()
-        p.write_bytes((ROOT / "install.sh").read_bytes())
+        p.write_bytes(manifest.package_source((ROOT / "install.sh").read_bytes(), lambda: (ROOT / "scripts/install_core.py").read_bytes()))
         with self.assertRaises(ValueError):
             self.verify(tag=TAG+"-rc.9")
 

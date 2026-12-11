@@ -17,6 +17,7 @@ import (
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/lxc/incus/v7/shared/units"
 	"github.com/vanishs/boxweave/internal/resourcepolicy"
+	"github.com/vanishs/boxweave/internal/usermetadata"
 )
 
 var (
@@ -37,67 +38,79 @@ const createOperationKey = "user.boxweave.create_operation"
 // InstanceAction never accepts raw Incus config, profiles or host paths.
 // The credential and actual restricted project are fixed by Reader, not caller.
 type InstanceAction struct {
-	Description *string
-	OperationID string
-	Name        string
-	UUID        string
-	Start       bool
-	CPU         int
-	MemoryMiB   int64
-	DiskGiB     int64
-	Image       string
-	OwnedImage  *OwnedImageIdentity // Internal, from the durable owned-image ledger only.
-	Nesting     bool
-	Internet    bool
-	Options     InstanceOptions
+	UserMetadata map[string]string
+	Description  *string
+	OperationID  string
+	Name         string
+	UUID         string
+	Start        bool
+	CPU          int
+	MemoryMiB    int64
+	DiskGiB      int64
+	Image        string
+	OwnedImage   *OwnedImageIdentity // Internal, from the durable owned-image ledger only.
+	Nesting      bool
+	Internet     bool
+	Options      InstanceOptions
 }
 
 type InstanceChanges struct {
-	GPUDevices  *[]GPUSelection `json:",omitempty"`
-	Description *string         `json:",omitempty"`
-	CPU         *int
-	MemoryMiB   *int64
-	DiskGiB     *int64
-	Nesting     *bool
-	Internet    *bool
-	Options     InstanceOptions
+	UserMetadata *usermetadata.Patch `json:",omitempty"`
+	GPUDevices   *[]GPUSelection     `json:",omitempty"`
+	Description  *string             `json:",omitempty"`
+	CPU          *int
+	MemoryMiB    *int64
+	DiskGiB      *int64
+	Nesting      *bool
+	Internet     *bool
+	Options      InstanceOptions
 }
 
 // InstanceChangesMatch is the shared typed Update postcondition. Recovery
 // may use it only with the original durable intent and exact native receipt.
 func InstanceChangesMatch(c InstanceChanges, actual BoxState) bool {
-	if c.GPUDevices == nil && c.Description == nil && c.CPU == nil && c.MemoryMiB == nil && c.DiskGiB == nil && c.Nesting == nil && c.Internet == nil && c.Options.IsZero() {
+	if c.UserMetadata == nil && c.GPUDevices == nil && c.Description == nil && c.CPU == nil && c.MemoryMiB == nil && c.DiskGiB == nil && c.Nesting == nil && c.Internet == nil && c.Options.IsZero() {
 		return false
 	}
 	return !(c.Description != nil && actual.Description != *c.Description || c.CPU != nil && actual.CPU != fmt.Sprint(*c.CPU) ||
 		c.MemoryMiB != nil && actual.Memory != fmt.Sprintf("%dMiB", *c.MemoryMiB) ||
 		c.DiskGiB != nil && actual.RootDiskSize != fmt.Sprintf("%dGiB", *c.DiskGiB) ||
 		c.Nesting != nil && actual.Nesting != *c.Nesting ||
-		c.Internet != nil && actual.Internet != *c.Internet) && c.Options.Matches(actual.NativeOptions) && gpuChangesMatch(c.GPUDevices, actual)
+		c.Internet != nil && actual.Internet != *c.Internet) && c.Options.Matches(actual.NativeOptions) && gpuChangesMatch(c.GPUDevices, actual) && c.UserMetadata.Matches(actual.MetadataMap(), actual.UserMetadata != nil && actual.UserMetadataCoverage != "UNVERIFIED")
 }
 
 type BoxState struct {
-	GPUDevices       []GPUSelection    `json:"gpu_devices,omitempty"`
-	GPUConfigState   string            `json:"gpu_config_state,omitempty"`
-	Type             string            `json:"type,omitempty"`
-	Ephemeral        *bool             `json:"ephemeral,omitempty"`
-	Stateful         *bool             `json:"stateful,omitempty"`
-	Description      string            `json:"description"`
-	Architecture     string            `json:"architecture,omitempty"`
-	NativeStatusCode int               `json:"native_status_code,omitempty"`
-	CreatedAt        *time.Time        `json:"created_at,omitempty"`
-	LastUsedAt       *time.Time        `json:"last_used_at,omitempty"`
-	Name             string            `json:"name"`
-	UUID             string            `json:"box_id"`
-	Project          string            `json:"project"`
-	NativeState      string            `json:"native_state"`
-	GuestReady       *bool             `json:"guest_ready"`
-	CPU              string            `json:"cpu"`
-	Memory           string            `json:"memory"`
-	RootDiskSize     string            `json:"root_disk_size"`
-	Nesting          bool              `json:"nesting"`
-	Internet         bool              `json:"internet"`
-	NativeOptions    map[string]string `json:"native_options,omitempty"`
+	UserMetadata         *map[string]string `json:"user_metadata,omitempty"`
+	UserMetadataCoverage string             `json:"user_metadata_coverage,omitempty"`
+	GPUDevices           []GPUSelection     `json:"gpu_devices,omitempty"`
+	GPUConfigState       string             `json:"gpu_config_state,omitempty"`
+	Type                 string             `json:"type,omitempty"`
+	Ephemeral            *bool              `json:"ephemeral,omitempty"`
+	Stateful             *bool              `json:"stateful,omitempty"`
+	Description          string             `json:"description"`
+	Architecture         string             `json:"architecture,omitempty"`
+	NativeStatusCode     int                `json:"native_status_code,omitempty"`
+	CreatedAt            *time.Time         `json:"created_at,omitempty"`
+	LastUsedAt           *time.Time         `json:"last_used_at,omitempty"`
+	Name                 string             `json:"name"`
+	UUID                 string             `json:"box_id"`
+	Project              string             `json:"project"`
+	NativeState          string             `json:"native_state"`
+	GuestReady           *bool              `json:"guest_ready"`
+	CPU                  string             `json:"cpu"`
+	Memory               string             `json:"memory"`
+	RootDiskSize         string             `json:"root_disk_size"`
+	Nesting              bool               `json:"nesting"`
+	Internet             bool               `json:"internet"`
+	NativeOptions        map[string]string  `json:"native_options,omitempty"`
+}
+
+// MetadataMap returns the verified local label map, or nil for an unavailable observation.
+func (b BoxState) MetadataMap() map[string]string {
+	if b.UserMetadata == nil || b.UserMetadataCoverage == "UNVERIFIED" {
+		return nil
+	}
+	return *b.UserMetadata
 }
 
 type ExecSpec struct {
@@ -301,7 +314,7 @@ func observedBoxState(project, name, uuid string, inst *api.Instance) BoxState {
 	// Incus's instance_ready_state extension is a *guest-originated*
 	// readiness signal (PATCH via /dev/incus), not a Controller guess from
 	// Running. The volatile.last_state.ready flag is maintained and cleared
-	// by Incus over the instance lifecycle; never accept user.* labels or
+	// by Incus over the instance lifecycle; never accept user.* metadata or
 	// a successful unrelated /bin/true as equivalent evidence.
 	out.GuestReady = nativeGuestReadiness(inst.Status, inst.Config)
 	// Incus may report the dedicated Ready status; clients and the Worker
@@ -314,6 +327,12 @@ func observedBoxState(project, name, uuid string, inst *api.Instance) BoxState {
 	out.Memory = inst.ExpandedConfig["limits.memory"]
 	out.Nesting = inst.ExpandedConfig["security.nesting"] == "true"
 	out.NativeOptions = observedNativeOptions(inst.ExpandedConfig)
+	metadata, labelErr := usermetadata.Read(inst.Config)
+	if labelErr != nil {
+		out.UserMetadataCoverage = "UNVERIFIED"
+	} else {
+		out.UserMetadata = &metadata
+	}
 	observeBoxEffectiveDevices(&out, inst.ExpandedDevices)
 	if gpus, ok := observedGPU(inst); !ok {
 		out.GPUConfigState = "UNVERIFIED"
@@ -407,6 +426,9 @@ func (r Reader) create(ctx context.Context, a InstanceAction, reserve ReserveCre
 	config := api.ConfigMap{
 		"limits.cpu":    strconv.Itoa(a.CPU),
 		"limits.memory": fmt.Sprintf("%dMiB", a.MemoryMiB),
+	}
+	if err := usermetadata.ApplyInitial(config, a.UserMetadata); err != nil {
+		return "", ErrNativeUnsupported
 	}
 	if a.OperationID != "" {
 		if len(a.OperationID) != 32 || strings.Trim(a.OperationID, "0123456789abcdef") != "" {
@@ -662,7 +684,7 @@ func (r Reader) UpdateBox(ctx context.Context, name, uuid string, changes Instan
 	if err != nil {
 		return "", err
 	}
-	if inst == nil || inst.Name != name || etag2 != etag || inst.Config["volatile.uuid"] != uuid || inst.Project != "" && inst.Project != r.Project {
+	if inst == nil || inst.Name != name || etag2 != etag || changes.UserMetadata != nil && etag == "" || inst.Config["volatile.uuid"] != uuid || inst.Project != "" && inst.Project != r.Project {
 		return "", ErrNotOwned
 	}
 	w := inst.InstancePut
@@ -674,6 +696,9 @@ func (r Reader) UpdateBox(ctx context.Context, name, uuid string, changes Instan
 		config[k] = v
 	}
 	w.Config = config
+	if err := changes.UserMetadata.Apply(config); err != nil {
+		return "", ErrNativeUnsupported
+	}
 	if changes.CPU != nil {
 		if !resourcepolicy.ValidCPU(*changes.CPU) {
 			return "", ErrNativeUnsupported

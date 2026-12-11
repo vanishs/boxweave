@@ -1795,9 +1795,10 @@ def scoped_offline_review(plan):
     owners = {b["uuid"] for b in targets}
     ids = {x["id"] for x in originals}
     if (len(ids) != len(originals) or len(ids) != plan["sqlite"]["unresolved_operations"] or
-            any(x["state"] != "UNKNOWN" or x["action"] != "box_stop" or x["claim_protection"] != "RETAINED" or
+            any(x["state"] != "UNKNOWN" or x["claim_protection"] != "RETAINED" or
                 x["recorded_claims"] != 1 or x["native_receipt"] is not True or
-                x["retirement_scope"] != "EXACT_OWNED_POWER_ORIGINAL" or x["box_uuid"] not in owners or
+                not (x["retirement_scope"] == "EXACT_OWNED_LOCAL_ORIGINAL" or
+                     (x["retirement_scope"] == "EXACT_OWNED_POWER_ORIGINAL" and x["action"] == "box_stop")) or x["box_uuid"] not in owners or
                 x["incarnation"] != x["box_uuid"] for x in originals)):
         raise UninstallError("SCOPED_OFFLINE_ORIGINAL_SCOPE_DRIFT")
     return proof

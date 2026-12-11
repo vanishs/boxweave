@@ -12,7 +12,7 @@ func testForwardReceipt() ForwardUpgradeReceipt {
 		ManifestSHA: strings.Repeat("d", 64), Transition: "FORWARD"}
 	r.ReviewSHA256 = forwardReviewDigest(r)
 	return ForwardUpgradeReceipt{Schema: forwardReceiptSchema, Phase: "DRAINING", Review: r, SourceManifest: Manifest{
-		Schema: manifestSchema, ScopedPeerMode: nativePeerFreshMode, ForwardBaseline: ForwardBaseline,
+		Schema: manifestSchema, ScopedPeerMode: nativePeerFreshMode, ForwardBaseline: ForwardBaseline, StateSchema: ForwardStateSchema,
 		Version: from.Build.Version, BuildCommit: from.Build.Commit, BinarySHA256: from.SHA256,
 		UnitSHA256: r.UnitSHA256, Project: r.Project, ServiceUser: "boxweave", StateDir: "/var/lib/boxweave",
 		BinaryPath: "/usr/local/bin/boxweave", Socket: "/var/lib/incus/unix.socket.user"}}

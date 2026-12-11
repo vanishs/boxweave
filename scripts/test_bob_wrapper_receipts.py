@@ -11,7 +11,7 @@ from bob_candidate import export_candidate, import_candidate, validate_import
 from bob_pipeline import compile_pipeline, run_pipeline, inspect_pipeline
 from bob_preflight import reviewed_candidate
 from bob_workspace import file_record, source_identity, wrapper_record, write_json
-from generate_install_wrapper import render
+from generate_install_wrapper import render, SOURCE_LAUNCHER
 
 PROJECT = "user-1001"
 HOST = "2" * 64
@@ -98,6 +98,20 @@ class ReceiptIntegrationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "wrapper bytes differ"):
             reviewed_candidate(build, self.root, self.head)
 
+    def test_thin_checkout_binds_core_and_preserves_historical_shape(self):
+        self.generated()
+        (self.root / "install.sh").write_bytes(SOURCE_LAUNCHER)
+        self.commit()
+        old = wrapper_record(self.root)
+        self.assertEqual(old["core"], file_record(self.root / "scripts/install_core.py"))
+        (self.root / "scripts/install_core.py").write_bytes(b"print('new')\n")
+        self.commit()
+        self.assertNotEqual(old["core"]["sha256"], wrapper_record(self.root)["core"]["sha256"])
+        (self.root / "scripts/install_core.py").unlink()
+        self.commit()
+        with self.assertRaises(FileNotFoundError):
+            wrapper_record(self.root)
+
     def test_clean_committed_drift_and_missing_core_refused(self):
         self.generated()
         (self.root / "scripts/install_core.py").write_bytes(b"print('changed')\n")
@@ -170,7 +184,7 @@ class ReceiptIntegrationTests(unittest.TestCase):
             "    print(json.dumps({'schema':1,'baseline':'scoped-v2-schema8-forward-v2','project':"
             + repr(PROJECT) + ",'review_sha256':" + repr(REVIEW) + ",'ready':True,'blockers':[],"
             "'transition':'FORWARD','source':{'sha256':old,'build':{'commit':" + repr(OLD) +
-            "}},'target':{'sha256':sha,'build':{'commit':commit}}}))\n"
+            ",'forward_baseline':'scoped-v2-schema8-forward-v2','state_schema':8}},'target':{'sha256':sha,'build':{'commit':commit,'forward_baseline':'scoped-v2-schema8-forward-v2','state_schema':8}}}))\n"
             "    print('upgrade_review_sha256=" + REVIEW + "')\n"
             "else:\n"
             "    print('scoped_fresh_review_sha256=" + REVIEW + "')\n"

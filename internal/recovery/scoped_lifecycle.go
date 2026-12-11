@@ -8,6 +8,7 @@ import (
 
 	"github.com/vanishs/boxweave/internal/native"
 	"github.com/vanishs/boxweave/internal/state"
+	"github.com/vanishs/boxweave/internal/usermetadata"
 )
 
 // No controller-side replay of Create, start, Delete or privileged ACL
@@ -40,7 +41,7 @@ func (s Service) observeScopedLifecycle(ctx context.Context, t state.RecoveryTar
 		}
 		var intent state.ScopedCreateIntent
 		var options native.InstanceOptions
-		if json.Unmarshal([]byte(t.SafeIntent), &intent) != nil || json.Unmarshal(intent.Options, &options) != nil || intent.Schema != 2 || intent.Project != t.Layer || intent.Name != t.Name || intent.Bridge != r.Binding.Bridge || intent.Start != r.Start || intent.Internet != r.Internet || intent.BootAutostart != r.BootAutostart {
+		if json.Unmarshal([]byte(t.SafeIntent), &intent) != nil || json.Unmarshal(intent.Options, &options) != nil || intent.Schema != 2 || !usermetadata.Valid(intent.UserMetadata) || intent.Project != t.Layer || intent.Name != t.Name || intent.Bridge != r.Binding.Bridge || intent.Start != r.Start || intent.Internet != r.Internet || intent.BootAutostart != r.BootAutostart {
 			return block("SCOPED_CREATE_INTENT_UNVERIFIED")
 		}
 		options = options.ForCreate()
@@ -55,7 +56,7 @@ func (s Service) observeScopedLifecycle(ctx context.Context, t state.RecoveryTar
 		}
 		for i := 0; i < 2; i++ {
 			b, o, e := ObserveCreate(ctx, s.Native, t.Name, t.ID)
-			if e != nil || b.UUID != r.UUID || b.Project != r.Project || b.CPU != strconv.Itoa(intent.CPU) || b.Memory != fmt.Sprintf("%dMiB", intent.MemoryMiB) || b.RootDiskSize != fmt.Sprintf("%dGiB", intent.DiskGiB) || b.Internet != intent.Internet || b.Nesting != intent.Nesting || intent.Description != nil && b.Description != *intent.Description || !options.Matches(b.NativeOptions) || intent.Start && b.NativeState != "Running" && b.NativeState != "Ready" || !intent.Start && b.NativeState != "Stopped" || o.Fingerprint == "" || i > 0 && o.Fingerprint != observed {
+			if e != nil || b.UUID != r.UUID || b.Project != r.Project || b.CPU != strconv.Itoa(intent.CPU) || b.Memory != fmt.Sprintf("%dMiB", intent.MemoryMiB) || b.RootDiskSize != fmt.Sprintf("%dGiB", intent.DiskGiB) || b.Internet != intent.Internet || b.Nesting != intent.Nesting || intent.Description != nil && b.Description != *intent.Description || !options.Matches(b.NativeOptions) || len(intent.UserMetadata) > 0 && (b.UserMetadataCoverage == "UNVERIFIED" || !usermetadata.Equal(intent.UserMetadata, b.MetadataMap())) || intent.Start && b.NativeState != "Running" && b.NativeState != "Ready" || !intent.Start && b.NativeState != "Stopped" || o.Fingerprint == "" || i > 0 && o.Fingerprint != observed {
 				return block("SCOPED_CREATE_FINAL_POSTSTATE_UNVERIFIED")
 			}
 			x := r.Binding

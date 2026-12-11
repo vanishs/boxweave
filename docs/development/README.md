@@ -71,21 +71,26 @@ Do not label a dirty build as the exact committed source; record its changes and
 
 ### Installer and uninstaller source
 
-Edit [install_core.py](../../scripts/install_core.py) for installer changes,
-then run `python3 scripts/generate_install_wrapper.py` and commit the
-generated root [install.sh](../../install.sh) in the same change.
-`python3 scripts/generate_install_wrapper.py --check` verifies exact bytes
-without writing; `make ci-shell` also checks this. The generated installer
-is independently runnable with Python 3 stdlib, including outside a checkout.
-Do not hand-edit its embedded Python or require a new release asset.
+Edit [install_core.py](../../scripts/install_core.py) and
+[uninstall_core.py](../../scripts/uninstall_core.py) as their authoritative
+Python sources. Both tracked root shell entrypoints are thin checkout
+launchers; keep them canonical. For an independently runnable installer
+from an exact checkout:
 
-Edit [uninstall_core.py](../../scripts/uninstall_core.py) independently; its
-checkout launcher and release embedding are unchanged. Both tools retain
-their existing CLI and maintenance contracts. The release packager uses
-the generated install.sh and the original uninstaller core bytes; protected
-RC candidate-data paths are unchanged. Run focused wrapper, uninstaller,
-release manifest, stable-gate and RC distribution regressions for changes
-to these entrypoints. These offline tests do not replace native acceptance.
+```sh
+python3 scripts/generate_install_wrapper.py --check
+python3 scripts/generate_install_wrapper.py --output /tmp/boxweave-install.sh
+```
+
+The generator requires a separate output path and never overwrites the
+tracked launcher. The release packager embeds the exact candidate core in
+the self-contained distribution, preserves historical standalone assets
+byte-for-byte, and does not add a remote core fetch or a new release asset.
+Run focused wrapper, uninstaller, release manifest, stable-gate and RC
+distribution regressions. These offline checks do not replace native
+acceptance. For future schema changes, use the isolated executable
+[paired migration example](../../tests/schema_evolution/README.md); it is not
+a production migration route or a normal release entrypoint.
 
 ### BOB development autonomy
 

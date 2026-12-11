@@ -31,6 +31,20 @@ The comparison below is based on exact published sources, not a moving Latest la
 
 See exact [v1.2.0 MCP schema](https://github.com/vanishs/boxweave/blob/v1.2.0/docs/design/MCP_SCHEMA.json) and [v1.3.0 MCP schema](https://github.com/vanishs/boxweave/blob/v1.3.0/docs/design/MCP_SCHEMA.json). Tool count alone does not identify feature support. Inspect action enums, nested parameters and relevant native requirements. Refer to [installation defaults](MANUAL_INSTALL.md#project-interception-default), [Volume workflows](USE_BOXWEAVE.md#choose-the-right-storage-primitive), [Artifact delivery](ARTIFACT_HANDOFF.md) and [GPU usage](USE_BOXWEAVE.md#use-a-shared-gpu-matching-gpu-capable-build).
 
+## Newer source contract (not a published release claim)
+
+PR [#283](https://github.com/vanishs/boxweave/pull/283) adds instance-local
+`user_metadata` and exact `user_metadata_filter` without adding tool names or
+a production SQL label table. The production schema remains 8. It also
+introduces a reusable reviewed migration framework (the Schema 9 example is
+test-only), target-driven Project evolution, thin checkout installer launchers
+and narrowly reviewed maintenance with retained Box-local UNKNOWNs. These
+capabilities require matching installed binaries and wrappers; do not infer
+availability from a source branch or the unchanged tool count. See the
+[metadata guide](USE_BOXWEAVE.md#organize-workspaces-with-user-metadata-matching-newer-build)
+and [maintenance contract](MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline).
+The published Stable record remains the distribution authority.
+
 ## Before upgrading
 
 1. Read the matching [forward upgrade contract](MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline) and verify the installed identity and actual target release.

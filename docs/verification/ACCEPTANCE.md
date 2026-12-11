@@ -22,6 +22,23 @@ Exact merged feature evidence is in [status](../STATUS.md). #184 passed full leg
 
 The complete original A-/BH-/TC- case matrices, bounded owner substitutions, signoffs and failures remain in the [history archive](../history/README.md) and [pre-refresh acceptance matrix](https://github.com/vanishs/boxweave/blob/06d27434b11997e9254822c122483c9dacba12a3/docs/verification/ACCEPTANCE.md). Apply current exact-candidate release requirements and their applicable original assertions before stable approval; ordinary development does not need to reopen the historical phase ledger. See [continuity](../history/verification/CONTINUITY_ACCEPTANCE.md), [risks](OPEN_RISKS.md), [versioning](../process/VERSIONING.md).
 
+## Native metadata and reviewed evolution (PR #283)
+
+The [ordered plan and evidence](../development/BOX_LABELS_PLAN.md) separate
+the production Schema 8 build from the private executable Schema 9
+migration example. Verify ordinary published-source upgrades, independent
+native Project evolution, interruption/Resume and original ledger/native
+continuity; exercise the demo only in an isolated test candidate.
+Metadata acceptance includes exact create/patch/replay/filter coverage,
+reserved keys and lifecycle preservation, explicit Clone/Import metadata,
+restricted-client observations and independent actual deletion. For
+retained local UNKNOWNs require independently proven original, claim and
+native state continuity and negative shared/same-target/active cases.
+The scoped sibling Delete must also prove actual Root/ACL cleanup without
+releasing other originals. Nested GPU compatibility is separate from
+this PR's scope. An exact-head CI result is still required; a prior local
+RC or successful lane does not prove publication or universal native support.
+
 ## #188 H5 integrated candidate
 
 [H5 delivery and exact-source evidence](../history/development/PR188_H5_DELIVERY.md)

@@ -18,6 +18,8 @@ func forwardTestIdentity(v, hash string) ForwardUpgradeIdentity {
 func TestForwardUpgradeTransition(t *testing.T) {
 	for _, c := range []struct{ old, next, result string }{
 		{"1.0.0-rc.9", "1.0.0-rc.10", "FORWARD"},
+		{"1.2.0-0.gpu.9", "1.4.0-rc.3", "FORWARD"},
+		{"1.1.1-dev.p5", "1.4.0-rc.3", "FORWARD"},
 		{"1.0.0-rc.10", "1.0.0", "FORWARD"},
 		{"1.0.0", "1.0.1", "FORWARD"},
 		{"1.0.0", "1.0.0-rc.10", "UPGRADE_DOWNGRADE_UNSUPPORTED"},

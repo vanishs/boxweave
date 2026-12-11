@@ -13,6 +13,7 @@ type ScopedDeleteOriginalProof struct {
 	OriginalID, NativeID, CreateID string
 	Box                            OwnedBox
 	Binding                        VerifiedCreateBinding
+	LocalSiblings                  []MaintenanceLocalOriginal `json:",omitempty"`
 }
 
 func readScopedDeleteOriginalTx(ctx context.Context, tx *sql.Tx, id, project, bridge string) (ScopedDeleteOriginalProof, error) {
@@ -74,6 +75,10 @@ func readScopedDeleteOriginalTxPhase(ctx context.Context, tx *sql.Tx, id, projec
 	peer, forward, _, _, err := countDeleteDependencies(ctx, tx, project, p.Box.UUID)
 	if err != nil || peer+forward != 0 {
 		return zero, ErrResourceLocked
+	}
+	p.LocalSiblings, err = deleteLocalSiblingsTx(ctx, tx, project, p.Box.UUID, p.Box.Incarnation, resource, id)
+	if err != nil {
+		return zero, err
 	}
 	if _, err = readScopedTerminalPeerPolicyTx(ctx, tx, project, bridge); err != nil {
 		return zero, ErrResourceLocked

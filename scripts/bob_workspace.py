@@ -66,19 +66,20 @@ def _wrapper_bytes(record):
 def wrapper_record(root, name="install.sh"):
     """Bind the checkout entrypoint and the implementation it uses.
 
-    The old inline installer has no separate core; new generated sources
-    must be exact renderings. This is source evidence, not approval.
+    The old inline installer has no separate core. A core-backed source
+    must use the canonical launcher or exact historical rendering.
+    This is checkout source evidence, not standalone packaging or approval.
     """
     root = absolute(root)
     if name not in ("install.sh", "uninstall.sh"):
         raise ValueError("unsupported maintenance wrapper")
     record = file_record(root / name, MAX_WRAPPER)
     if name == "install.sh":
-        from generate_install_wrapper import render
+        from generate_install_wrapper import render, SOURCE_LAUNCHER
         core_path = root / "scripts/install_core.py"
         raw = _wrapper_bytes(record)
         generated = b"# Generated from scripts/install_core.py; do not edit directly." in raw.splitlines()
-        if not generated and not os.path.lexists(core_path):
+        if not generated and raw != SOURCE_LAUNCHER and not os.path.lexists(core_path):
             return record
         core = file_record(core_path, MAX_WRAPPER)
         data = _wrapper_bytes(core)
@@ -86,7 +87,7 @@ def wrapper_record(root, name="install.sh"):
             expected = render(data)
         except SyntaxError as exc:
             raise ValueError("invalid installer core") from exc
-        if raw != expected:
+        if raw != expected and raw != SOURCE_LAUNCHER:
             raise ValueError("installer wrapper differs from its core; regenerate")
     else:
         core = file_record(root / "scripts/uninstall_core.py", MAX_WRAPPER)

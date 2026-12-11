@@ -83,7 +83,7 @@ func AcquireForwardCommand(command string) (func(), error) {
 	noop := func() {}
 	switch command {
 	case "build-info", "doctor", "doctor-native-worker", "native-scoped-guard-boot",
-		"upgrade-plan", "upgrade-apply", "upgrade-resume", "upgrade-status", "upgrade-cancel-before-activation":
+		"forward-schema-worker", "upgrade-plan", "upgrade-apply", "upgrade-resume", "upgrade-status", "upgrade-cancel-before-activation":
 		return noop, nil
 	}
 	f, err := openForwardGate(false)

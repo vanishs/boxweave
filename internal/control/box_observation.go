@@ -7,6 +7,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/vanishs/boxweave/internal/native"
 	"github.com/vanishs/boxweave/internal/state"
+	"github.com/vanishs/boxweave/internal/usermetadata"
 	"net/http"
 	"regexp"
 	"slices"
@@ -51,11 +52,11 @@ func (s *Service) listObservedBoxes(ctx context.Context, req *mcp.CallToolReques
 	if p.Layer != s.Native.Project {
 		return nil, out, native.ErrNotOwned
 	}
-	if in.Name != "" && !validBoxName.MatchString(in.Name) || !slices.Contains([]string{"", "Running", "Stopped", "Frozen", "Error"}, in.Status) || in.Limit < 0 || in.Limit > state.MaxBoxListPage || len(in.BoxIDs) > 16 {
+	if !usermetadata.ValidFilter(in.UserMetadataFilter) || in.Name != "" && !validBoxName.MatchString(in.Name) || !slices.Contains([]string{"", "Running", "Stopped", "Frozen", "Error"}, in.Status) || in.Limit < 0 || in.Limit > state.MaxBoxListPage || len(in.BoxIDs) > 16 {
 		return nil, out, state.ErrInvalid
 	}
 	explicit := len(in.BoxIDs) > 0
-	if explicit && (in.Name != "" || in.Status != "" || in.After != "" || in.Limit != 0) {
+	if explicit && (len(in.UserMetadataFilter) > 0 || in.Name != "" || in.Status != "" || in.After != "" || in.Limit != 0) {
 		return nil, out, state.ErrInvalid
 	}
 	seen := map[string]bool{}
@@ -65,7 +66,7 @@ func (s *Service) listObservedBoxes(ctx context.Context, req *mcp.CallToolReques
 		}
 		seen[id] = true
 	}
-	opt := explicit || in.Metrics || in.Status != "" || in.Name != ""
+	opt := len(in.UserMetadataFilter) > 0 || explicit || in.Metrics || in.Status != "" || in.Name != ""
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	out.TrackingID, e = newTrackingID()
@@ -86,9 +87,23 @@ func (s *Service) listObservedBoxes(ctx context.Context, req *mcp.CallToolReques
 			records = append(records, b)
 		}
 	} else {
-		records, out.NextCursor, e = s.Store.ListOwnedBoxesNamed(ctx, p.Layer, in.After, in.Limit, in.Name)
+		after := in.After
+		scope := state.MetadataListScope{Layer: p.Layer, Actor: p.ActorID, Name: in.Name, Status: in.Status, Filter: in.UserMetadataFilter}
+		if len(in.UserMetadataFilter) > 0 {
+			after, e = s.Store.DecodeMetadataListCursor(ctx, scope, after)
+			if e != nil {
+				return nil, out, e
+			}
+		}
+		records, out.NextCursor, e = s.Store.ListOwnedBoxesNamed(ctx, p.Layer, after, in.Limit, in.Name)
 		if e != nil {
 			return nil, out, e
+		}
+		if len(in.UserMetadataFilter) > 0 && out.NextCursor != "" {
+			out.NextCursor, e = s.Store.EncodeMetadataListCursor(ctx, scope, out.NextCursor)
+			if e != nil {
+				return nil, out, e
+			}
 		}
 	}
 	var session *native.BoxObservationSession
@@ -135,6 +150,16 @@ func (s *Service) listObservedBoxes(ctx context.Context, req *mcp.CallToolReques
 				item.Status = "OBSERVED"
 				item.ObservedAt = &now
 				item.Box = &observed
+				if len(in.UserMetadataFilter) > 0 && (observed.UserMetadata == nil || observed.UserMetadataCoverage == "UNVERIFIED") {
+					item.Status = "USER_METADATA_UNVERIFIED"
+					item.Box = nil
+					item.Metrics = nil
+					out.Items = append(out.Items, item)
+					continue
+				}
+				if len(in.UserMetadataFilter) > 0 && !usermetadata.MatchFilter(observed.MetadataMap(), in.UserMetadataFilter) {
+					continue
+				}
 				if in.Status != "" && observed.NativeState != in.Status {
 					continue
 				}

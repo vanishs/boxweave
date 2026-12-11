@@ -14,7 +14,7 @@ func TestStageIntentBindsOriginalCandidateAndReview(t *testing.T) {
 	o := nativePeerFreshJournalRecord{Schema: 1, Mode: r.Mode, HostSHA256: r.HostSHA256, Project: r.Project, Bridge: r.Bridge, NativeSHA256: r.NativeSHA256, GuardSHA256: r.GuardSHA256, IPv4CIDR: r.IPv4CIDR, IPv6CIDR: r.IPv6CIDR, Status: "DISPATCH_UNKNOWN"}
 	p := Plan{User: "boxweave", Project: r.Project, Socket: "/var/lib/incus/unix.socket.user", StateDir: "/var/lib/boxweave", BinaryPath: "/usr/local/bin/boxweave", UnitPath: "/etc/systemd/system/boxweave.service"}
 	b := BuildIdentity{Version: "1.0.0-dev.test", Commit: strings.Repeat("a", 40), ForwardBaseline: ForwardBaseline, StateSchema: ForwardStateSchema}
-	m := Manifest{Schema: manifestSchema, Version: b.Version, BuildCommit: b.Commit, ForwardBaseline: ForwardBaseline, ScopedPeerMode: nativePeerFreshMode, Project: p.Project, ServiceUser: p.User, Socket: p.Socket, StateDir: p.StateDir, BinaryPath: p.BinaryPath, RestartRequired: true, UnitSHA256: diagnosticHash([]byte(unit(p))), BinarySHA256: strings.Repeat("d", 64)}
+	m := Manifest{Schema: manifestSchema, Version: b.Version, BuildCommit: b.Commit, ForwardBaseline: ForwardBaseline, StateSchema: ForwardStateSchema, ScopedPeerMode: nativePeerFreshMode, Project: p.Project, ServiceUser: p.User, Socket: p.Socket, StateDir: p.StateDir, BinaryPath: p.BinaryPath, RestartRequired: true, UnitSHA256: diagnosticHash([]byte(unit(p))), BinarySHA256: strings.Repeat("d", 64)}
 	i := freshStageIntent{1, o, r, m, b}
 	if !freshStageIntentMatches(i, o, p) {
 		t.Fatal("exact original refused")

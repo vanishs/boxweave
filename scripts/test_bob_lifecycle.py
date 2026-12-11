@@ -79,8 +79,8 @@ class LifecycleTests(unittest.TestCase):
         bound = {**self.bound,"action":"upgrade","installed":installed,"installed_commit":"8"*40}
         native = {"schema":1,"baseline":"scoped-v2-schema8-forward-v2","project":PROJECT,
                   "review_sha256":REVIEW,"ready":True,"blockers":[],"transition":"FORWARD",
-                  "source":{"sha256":installed["sha256"],"build":{"commit":bound["installed_commit"]}},
-                  "target":{"sha256":self.sha,"build":{"commit":COMMIT}}}
+                  "source":{"sha256":installed["sha256"],"build":{"commit":bound["installed_commit"],"forward_baseline":"scoped-v2-schema8-forward-v2","state_schema":8}},
+                  "target":{"sha256":self.sha,"build":{"commit":COMMIT,"forward_baseline":"scoped-v2-schema8-forward-v2","state_schema":8}}}
         def text(value):
             return ("operation=forward upgrade\nproject="+PROJECT+"\nbinary_sha256="+self.sha+
                     "\nhost_machine_id_sha256="+HOST+"\n"+json.dumps(value)+

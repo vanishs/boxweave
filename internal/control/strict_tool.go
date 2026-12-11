@@ -50,6 +50,9 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 	// 'not: {}' matches no JSON value and is the draft-neutral false schema.
 	// The SDK validates it BEFORE decoding or entering any native handler.
 	schema.AdditionalProperties = &jsonschema.Schema{Not: &jsonschema.Schema{}}
+	if tool.Name == "box_update" {
+		schema.Properties["user_metadata"].AdditionalProperties = &jsonschema.Schema{Not: &jsonschema.Schema{}}
+	}
 	if tool.Name == "box_clone" {
 		delete(schema.Properties, "artifact_id")
 	}

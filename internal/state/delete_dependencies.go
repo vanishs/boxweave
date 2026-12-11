@@ -219,7 +219,8 @@ func (s *Store) NextDeleteChild(ctx context.Context, parent string, needStop boo
 		return DeleteChild{}, ErrRevoked
 	}
 	var busy int
-	if e = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM operations o WHERE o.layer=? AND o.id<>? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND (o.action='box_peer_set' OR NOT EXISTS (SELECT 1 FROM recovery_audit r WHERE r.operation_id=o.id AND r.decision='RELEASED'))", p.Project, p.ID).Scan(&busy); e != nil || busy != 0 {
+	siblings, e := deleteLocalSiblingsTx(ctx, tx, p.Project, p.UUID, p.Incarnation, "box:"+p.Name, p.ID)
+	if e != nil || len(siblings) > 0 && needStop {
 		return DeleteChild{}, ErrResourceLocked
 	}
 	if e = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM operation_resource_claims c JOIN operations o ON o.id=c.operation_id WHERE c.layer=? AND c.resource_key=? AND o.state!='SUCCEEDED'", p.Project, deleteParentKey(p.ID)).Scan(&busy); e != nil || busy != 0 {
@@ -331,6 +332,9 @@ func (s *Store) AuthorizeCascadeFinal(ctx context.Context, parent string) error 
 	active, e := activeCredentialForActor(ctx, tx, p.Actor, p.Token)
 	if e != nil || !active {
 		return ErrRevoked
+	}
+	if _, e = deleteLocalSiblingsTx(ctx, tx, p.Project, p.UUID, p.Incarnation, "box:"+p.Name, p.ID); e != nil {
+		return e
 	}
 	if e = checkCascadeRelease(ctx, tx, parent); e != nil {
 		return e

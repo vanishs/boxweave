@@ -44,8 +44,8 @@ class CiSkillTests(unittest.TestCase):
         for path, expected in (
             ("scripts/bob_pipeline.py", {"bob-fixtures"}),
             ("scripts/test_bob_wrapper_receipts.py", {"bob-fixtures"}),
-            ("scripts/install_core.py", {"installer-wrapper-fixture", "release-manifest-fixture", "bob-fixtures"}),
-            ("scripts/generate_install_wrapper.py", {"installer-wrapper-fixture", "release-manifest-fixture", "bob-fixtures"}),
+            ("scripts/install_core.py", {"installer-wrapper-fixture", "release-manifest-fixture", "stable-gate-fixture", "schema-evolution-demo-fixture", "bob-fixtures"}),
+            ("scripts/generate_install_wrapper.py", {"installer-wrapper-fixture", "release-manifest-fixture", "stable-gate-fixture", "schema-evolution-demo-fixture", "bob-fixtures"}),
             ("scripts/uninstall_core.py", {"uninstaller-fixture", "release-manifest-fixture", "stable-gate-fixture", "bob-fixtures"}),
             ("scripts/release_request.py", {"release-fixtures"}),
             ("scripts/v1_stable_gate.py", {"stable-gate-fixture", "release-fixtures"}),
@@ -66,6 +66,17 @@ class CiSkillTests(unittest.TestCase):
                               ("release-fixtures", "test_release_*.py")):
             self.assertEqual(verification.CHECKS[name], ("python", "dev/harness/check_runner.py", pattern))
             self.assertTrue(list((ROOT / "scripts").glob(pattern)))
+
+    def test_schema_demo_and_witness_sources_select_checks(self):
+        for path in ("scripts/schema_evolution_demo.py", "scripts/schema_evolution_installed.py",
+                     "internal/state/schema_migration_pair.go",
+                     "tests/schema_evolution/demo_roundtrip_test.go.demo"):
+            self.assertTrue((ROOT / path).is_file(), path)
+            self.assertIn("schema-evolution-demo-fixture", self.plan([path])["recommended_local_checks"])
+        for path in ("scripts/pr191_scoped_schema_refusal.py", "scripts/pr191_n2_installed_gate.sh",
+                     "internal/state/store.go"):
+            self.assertIn("ci-s2-witness-fixture", self.plan([path])["recommended_local_checks"])
+        self.assertNotIn("schema-evolution-demo-fixture", self.plan(["docs/development/SCHEMA_EVOLUTION_PLAN.md"])["recommended_local_checks"])
 
     def test_s2_dag_follows_actual_fixture_inputs(self):
         # Independent expected input list, not iteration over the registry itself.

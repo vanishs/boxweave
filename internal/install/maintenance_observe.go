@@ -66,6 +66,7 @@ type MaintenanceInstallation struct {
 	bridge, acl                 string
 	beforeProject, afterProject api.ProjectPut
 	beforeProfile, afterProfile api.ProfilePut
+	forwardProjectTarget        *api.ProjectPut
 	bridgePut                   *api.NetworkPut
 	aclPut                      *api.NetworkACLPut
 }
@@ -372,6 +373,7 @@ type MaintenanceNative struct {
 	ForwardReferences       string              `json:"forward_references"`
 	EpochNS                 int64               `json:"epoch_ns,omitempty"`
 	forwardStructureSHA256  string
+	forwardRuntimeSHA256    string
 	forwardBootPowerMatches bool
 }
 
@@ -623,6 +625,25 @@ func ObserveMaintenanceNative(ctx context.Context, p Plan, i MaintenanceInstalla
 			return o, "", e
 		}
 		if compare && i.Mode == "SCOPED_V2" {
+			if i.forwardProjectTarget != nil {
+				// Double-read and classify the actual exact endpoint first. Only
+				// the explicitly reviewed Project write and its changed ETag are
+				// projected to the target for continuity comparison. All other
+				// fields, including Project UsedBy, remain in the original witness.
+				if !reflect.DeepEqual(pr.Writable(), i.afterProject) {
+					return o, "", errors.New("reviewed Project endpoint changed")
+				}
+				projected := *pr
+				projected.Config = i.forwardProjectTarget.Config
+				projected.Description = i.forwardProjectTarget.Description
+				rawWitness.Project = &projected
+				rawWitness.PT = forwardProjectSHA(*i.forwardProjectTarget)
+				normalized, e := json.Marshal(rawWitness)
+				if e != nil {
+					return o, "", e
+				}
+				o.forwardRuntimeSHA256 = diagnosticHash(normalized)
+			}
 			// Preserve the existing complete observation. The separate reboot
 			// witness omits only enumerated runtime fields, never ownership,
 			// UUID generation, NIC, ACL, Forward, storage or policy config.

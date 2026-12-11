@@ -67,7 +67,7 @@ func forwardOriginal(p Plan, r ForwardUpgradeReceipt, reviewed string) error {
 	}
 	self, err := sha("/proc/self/exe")
 	if err != nil || self != r.Review.Source.SHA256 && self != r.Review.Target.SHA256 ||
-		(r.Review.RetainedCreateID != "" || r.Review.RetainedUpdateID != "" || r.Review.DeliveryUnitSHA256 != "") && self != r.Review.Target.SHA256 {
+		(len(r.Review.SchemaRoute) != 0 || r.Review.ProjectEvolution != nil || r.Review.RetainedCreateID != "" || r.Review.RetainedUpdateID != "" || len(r.Review.RetainedLocal) != 0 || r.Review.DeliveryUnitSHA256 != "") && self != r.Review.Target.SHA256 {
 		return errors.New("UPGRADE_INVOKING_EXECUTABLE_NOT_ORIGINAL")
 	}
 	return nil
@@ -272,7 +272,8 @@ func forwardRelease(r ForwardUpgradeReceipt) error {
 }
 
 // ExecuteForwardUpgrade is serialized by the caller's fixed root maintenance
-// flock. It never invokes Incus lifecycle mutations or restores old bytes.
+// flock. Only the exact reviewed Project policy may evolve; it never
+// restarts guests, modifies other native resources or restores old bytes.
 func ExecuteForwardUpgrade(ctx context.Context, p Plan, command, reviewed string, approve bool) (ForwardUpgradeReceipt, error) {
 	var zero ForwardUpgradeReceipt
 	if err := CheckScopedGuardDegraded(); err != nil {
@@ -307,7 +308,7 @@ func ExecuteForwardUpgrade(ctx context.Context, p Plan, command, reviewed string
 			return zero, e
 		}
 		raw, _, e := diagnosticReadFile(manifestPath(p), uint32(uid), true, 65536)
-		r = ForwardUpgradeReceipt{Schema: forwardReceiptSchema, Phase: "DRAINING", Review: review}
+		r = ForwardUpgradeReceipt{Schema: forwardReceiptSchemaFor(review.SchemaRoute, review.ProjectEvolution != nil), Phase: "DRAINING", Review: review}
 		if e != nil || diagnosticHash(raw) != review.ManifestSHA || json.Unmarshal(raw, &r.SourceManifest) != nil {
 			return zero, errors.New("UPGRADE_SOURCE_MANIFEST_CHANGED")
 		}
@@ -328,12 +329,25 @@ func ExecuteForwardUpgrade(ctx context.Context, p Plan, command, reviewed string
 		return r, err
 	}
 	if command == "upgrade-cancel-before-activation" {
-		if r.Phase != "DRAINING" && r.Phase != "SEALED" {
+		if !forwardCancellationAllowed(r) {
 			return r, errors.New("UPGRADE_ACTIVATION_STARTED: cancellation is not a version rollback")
 		}
 		b, m, e := forwardArtifacts(p, r)
 		if e != nil || b != r.Review.Source.SHA256 || m != r.Review.ManifestSHA {
 			return r, errors.New("UPGRADE_SOURCE_NOT_UNCHANGED")
+		}
+		if len(r.Review.SchemaRoute) != 0 || r.Review.ProjectEvolution != nil {
+			// DRAINING can still be live; SEALED is cold and must match
+			// its original. In either phase a v9 database cannot cancel.
+			l, ledger, e := forwardLedger(ctx, p, r.Phase == "SEALED", r.Review)
+			if e != nil || (r.Phase == "SEALED" && ledger != r.LedgerSHA256) {
+				return r, errors.New("UPGRADE_SOURCE_SCHEMA_NOT_UNCHANGED")
+			}
+			if r.Review.ProjectEvolution != nil {
+				if _, e = forwardNativeObservedProject(ctx, p, l, false, r.Review.Source.Build.StateSchema, r.Review.ProjectEvolution, "source"); e != nil {
+					return r, e
+				}
+			}
 		}
 		if e = forwardRelease(r); e != nil {
 			return r, e
@@ -366,7 +380,7 @@ func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) erro
 	// Within this invocation, retain the strict same-epoch witness through
 	// activation and postflight; never rebase the original receipt.
 	var attempt *ForwardNativeWitness
-	if r.Phase == "DRAINING" || r.Phase == "SEALED" || r.Phase == "ACTIVATING" {
+	if r.Phase == "DRAINING" || r.Phase == "SEALED" || r.Phase == "MIGRATING" || r.Phase == "ACTIVATING" {
 		f, err := openForwardGate(true)
 		if err != nil {
 			return err
@@ -391,7 +405,7 @@ func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) erro
 			if e != nil {
 				return e
 			}
-			n, e := forwardNative(ctx, p, l)
+			n, e := forwardNativeObservedProject(ctx, p, l, false, r.Review.Source.Build.StateSchema, r.Review.ProjectEvolution, "source")
 			if e != nil {
 				return fmt.Errorf("UPGRADE_NATIVE_PREIMAGE_UNVERIFIED: %w", e)
 			}
@@ -418,11 +432,11 @@ func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) erro
 		if err = forwardWaitLock(ctx, func() error { return unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB) }); err != nil {
 			return err
 		}
-		l, ledger, err := forwardLedger(ctx, p, true, r.Review)
+		l, ledger, observedSchema, err := forwardReceiptLedger(ctx, p, true, *r)
 		if err != nil {
 			return err
 		}
-		native, err := forwardNative(ctx, p, l)
+		native, err := forwardNativeObservedProject(ctx, p, l, false, observedSchema, r.Review.ProjectEvolution, forwardProjectRequired(r.Phase))
 		if err != nil {
 			return fmt.Errorf("UPGRADE_NATIVE_CONTINUITY_UNVERIFIED: %w", err)
 		}
@@ -443,8 +457,37 @@ func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) erro
 		} else if ledger != r.LedgerSHA256 || files != r.FilesSHA256 {
 			return errors.New("UPGRADE_SEALED_STATE_CHANGED")
 		}
-		r.Phase = "ACTIVATING"
-		if err = writeForwardReceipt(*r); err != nil {
+		if err := advanceForwardSchemaActivation(r, observedSchema, writeForwardReceipt, func() error {
+			if len(r.Review.SchemaRoute) == 0 {
+				return nil
+			}
+			return runForwardSchemaWorker(ctx, p, *r, f)
+		}, func() error {
+			// Independently reobserve the exact target under the same
+			// locks before activation. Never rebase the sealed witness.
+			l, d, e := forwardLedgerVersion(ctx, p, true, r.Review, r.Review.Target.Build.StateSchema)
+			if e != nil || d != r.LedgerSHA256 {
+				return errors.New("UPGRADE_MIGRATED_LEDGER_CHANGED")
+			}
+			files, e := forwardFiles(ctx, p)
+			if e != nil || files != r.FilesSHA256 {
+				return errors.New("UPGRADE_MIGRATED_EXTERNAL_STATE_CHANGED")
+			}
+			n, e := forwardNativeObservedProject(ctx, p, l, false, r.Review.Target.Build.StateSchema, r.Review.ProjectEvolution, "either")
+			if e != nil || attempt == nil || *attempt != n {
+				return errors.New("UPGRADE_MIGRATED_NATIVE_CHANGED")
+			}
+			if r.Review.ProjectEvolution != nil {
+				if e = applyForwardProjectEvolution(ctx, p, *r); e != nil {
+					return e
+				}
+				n, e = forwardNativeObservedProject(ctx, p, l, false, r.Review.Target.Build.StateSchema, r.Review.ProjectEvolution, "target")
+			}
+			if e != nil || attempt == nil || *attempt != n {
+				return errors.New("UPGRADE_MIGRATED_NATIVE_CHANGED")
+			}
+			return scopedRetirementInactive(ctx, serviceName, scopedLifecycleUnitName)
+		}); err != nil {
 			return err
 		}
 		if err = activateDeliveryUnit(ctx, p, *r); err != nil {
@@ -492,11 +535,11 @@ func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) erro
 		return errors.New("UPGRADE_TARGET_NOT_COHERENT")
 	}
 	if attempt == nil {
-		l, ledger, e := forwardLedger(ctx, p, false, r.Review)
+		l, ledger, e := forwardLedgerVersion(ctx, p, false, r.Review, r.Review.Target.Build.StateSchema)
 		if e != nil || ledger != r.LedgerSHA256 {
 			return errors.New("UPGRADE_PRESTART_LEDGER_CHANGED")
 		}
-		n, e := forwardNative(ctx, p, l)
+		n, e := forwardNativeObservedProject(ctx, p, l, false, r.Review.Target.Build.StateSchema, r.Review.ProjectEvolution, "target")
 		if e != nil {
 			return fmt.Errorf("UPGRADE_PRESTART_NATIVE_UNVERIFIED: %w", e)
 		}
@@ -522,7 +565,7 @@ func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) erro
 	if err = forwardHelperIdentity(ctx, target.BinarySHA256); err != nil {
 		return err
 	}
-	l, ledger, err := forwardLedger(ctx, p, false, r.Review)
+	l, ledger, err := forwardLedgerVersion(ctx, p, false, r.Review, r.Review.Target.Build.StateSchema)
 	if err != nil || ledger != r.LedgerSHA256 {
 		return errors.New("UPGRADE_POSTFLIGHT_LEDGER_CHANGED")
 	}
@@ -530,7 +573,7 @@ func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) erro
 	if err != nil || files != r.FilesSHA256 {
 		return errors.New("UPGRADE_POSTFLIGHT_EXTERNAL_STATE_CHANGED")
 	}
-	n, err := forwardNative(ctx, p, l)
+	n, err := forwardNativeObservedProject(ctx, p, l, false, r.Review.Target.Build.StateSchema, r.Review.ProjectEvolution, "target")
 	if err != nil {
 		return fmt.Errorf("UPGRADE_POSTFLIGHT_NATIVE_UNVERIFIED: %w", err)
 	}

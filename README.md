@@ -90,6 +90,7 @@ The agent discovers available MCP tools and combines them with ordinary Linux so
 | Area | Typical operations |
 | --- | --- |
 | Compute | Select a supported Linux image, create a Box, configure CPU, RAM and root disk size, inspect readiness and stop or restart it. |
+| Workspace organization (matching newer build) | Set and filter nonsecret, instance-local key/value metadata to find the right Box across projects and sessions. |
 | Command execution | Run guest commands with a selected working directory, environment, user and timeout where supported; read stdout, stderr and the recorded exit result. |
 | File access | Browse, search and read files; create files and directories; use native transfer or guest tools for larger work. |
 | Environment reuse | Clone an existing environment, create a private reusable image, or use supported root backup/import and rebuild operations. |
@@ -171,6 +172,14 @@ Use a disposable Box or clone a stopped workspace before testing a package upgra
 > Make a separate clone of my stopped test environment. Try the new dependency version there, run the same test suite, compare results and leave the original unchanged.
 
 For valuable data, plan and verify independent backups before destructive operations. Boxes share the host kernel, so use a VM or another appropriate stronger isolation boundary for hostile or untrusted workloads that require one.
+
+### Organize multiple workspaces with metadata (matching newer build)
+
+When installed discovery advertises `user_metadata`, give Boxes descriptive keys such as `project=website`, `role=test` and `stage=review`. An agent can find a matching environment, check its exact UUID and continue work instead of creating duplicates.
+
+> Find my Boxes with project=website and role=test, show the matching identities, and reuse the correct one. After the tests finish, set stage=review on that Box.
+
+Metadata is instance-local, single-value per key and visible inside the guest. It is not an access-control mechanism, secret store or task scheduler. A clone or import receives only explicitly supplied metadata; stop/start retains it. Follow all list cursors, including empty pages. See [metadata usage](docs/getting-started/USE_BOXWEAVE.md#organize-workspaces-with-user-metadata-matching-newer-build).
 
 ### 9. Local GPU workloads and container infrastructure labs
 
@@ -300,6 +309,7 @@ For a browser-authorized MCP connection, configure the [OAuth password and exact
 - **Reuse work:** give the client the existing Box identity instead of requesting a new one each time.
 - **Verify real results:** check guest readiness and actual command output/exit status, not just an accepted Operation receipt.
 - **Preserve data:** decide whether root data, independent volumes or portable Artifacts need backup before replacement or deletion.
+- **Handle uncertain work:** preserve original Operation IDs and claims. Matching newer builds can review independent Box-local faults without treating every local UNKNOWN as a controller-wide maintenance failure; shared or unproved effects still block.
 - **Upgrade:** use the [matching verified release and reviewed forward installer](docs/getting-started/MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline); refresh the client's tool discovery if needed.
 
 For credentials, network access, capacity, recovery and retirement, use the [operator documentation map](docs/INDEX.md#use-boxweave).
@@ -332,7 +342,7 @@ MCP is the control path; application traffic and independent external services h
 
 ### Check the installed version
 
-The [release compatibility guide](docs/getting-started/RELEASE_COMPATIBILITY.md) compares the v1.3.0 baseline with earlier versions. The current [stable release record](CURRENT_STABLE_RELEASE.md) identifies the published version and verified assets. The v1 source branch may contain newly merged features that are not yet published. Check the installed tool discovery and matching version documentation before relying on features such as GPU configuration, newer Volume operations, archive formats or local Artifact delivery. A released binary does not certify every host, client, network or workload.
+The [release compatibility guide](docs/getting-started/RELEASE_COMPATIBILITY.md) compares the v1.3.0 baseline with earlier versions. The current [stable release record](CURRENT_STABLE_RELEASE.md) identifies the published version and verified assets. The v1 source branch may contain newly merged features that are not yet published. Check the installed tool discovery and matching version documentation before relying on features such as GPU configuration, newer Volume operations, archive formats, local Artifact delivery or native user metadata. A released binary does not certify every host, client, network or workload.
 
 Read the [product overview and FAQ](docs/product/PRODUCT.md) for more about the scope and limits.
 

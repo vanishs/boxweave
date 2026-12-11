@@ -84,6 +84,9 @@ func nativeScopedLifecycleRecover(ctx context.Context, db *state.Store, id, acti
 			if e = nativeScopedLifecycleInventory(ctx, c, db, r, nw, "", "", rec.UUID); e != nil {
 				return zero, e
 			}
+			if _, e = nativeScopedDeleteSiblingWitness(ctx, own, p); e != nil {
+				return zero, e
+			}
 			sha = state.ScopedLifecycleOriginalSHA256(p)
 		}
 		if sha == "" || i > 0 && sha != originalSHA {

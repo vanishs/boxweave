@@ -35,6 +35,7 @@ type Plan struct {
 type Manifest struct {
 	ScopedPeerMode            string `json:"scoped_peer_mode,omitempty"`
 	ForwardBaseline           string `json:"forward_baseline,omitempty"`
+	StateSchema               int    `json:"state_schema,omitempty"`
 	Schema                    int    `json:"schema"`
 	Version                   string `json:"version"`
 	BuildCommit               string `json:"build_commit,omitempty"`
@@ -199,7 +200,7 @@ func Status(p Plan) (Manifest, error) {
 	}
 	if m.BuildCommit != "" {
 		build, err := verifiedSourceBuild(p, p.BinaryPath)
-		if err != nil || build.Version != m.Version || build.Commit != m.BuildCommit {
+		if err != nil || build.Version != m.Version || build.Commit != m.BuildCommit || (m.ForwardBaseline != "" && !forwardManifestSchemaMatches(m, build)) {
 			return m, errors.New("installed executable version/commit mismatch")
 		}
 	}
@@ -330,6 +331,7 @@ func stageWithWriters(p Plan, approve bool, writeUnit, writeManifestFile func(st
 	m.ScopedPeerMode = nativePeerFreshMode
 	if build.ForwardBaseline == ForwardBaseline && build.StateSchema == ForwardStateSchema {
 		m.ForwardBaseline = ForwardBaseline
+		m.StateSchema = build.StateSchema
 	}
 	src, _, err := diagnosticReadFile(p.SourceBinary, 0, false, 128<<20)
 	if err != nil || diagnosticHash(src) != h {

@@ -42,6 +42,7 @@ def smoke(binary, version, source, temp_root):
                     "candidate schema mismatch")
             tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             require(REQUIRED.issubset(tables), "candidate tables missing")
+            require("box_labels" not in tables, "unpublished demo schema present")
             require(not any(t.startswith(RETIRED) for t in tables), "retired table present")
             require(db.execute("SELECT count(*) FROM operations").fetchone() == (0,),
                     "candidate operations not empty")

@@ -5,6 +5,7 @@ Use only the matching available tool definitions; names below are navigation exa
 | Intent | Preferred route and actual outcome |
 | --- | --- |
 | First or existing workspace | Inspect owned inventory and relevant controller readiness. Use an existing verified Box when suitable; otherwise select a supported image and size, create, follow the original receipt and check guest readiness. |
+| Find or organize workspaces | If installed discovery supports instance-local user metadata, use descriptive nonsecret keys and exact owned-Box filters. Follow continuation even on empty pages; verify the selected UUID. Patch explicit set/remove; Clone/Import receive only explicitly supplied metadata. See matching user guide for lifecycle and bounds. |
 | Build or test an application | Guest Git/Exec and the appropriate file tools. Verify guest exit and actual output, not only Operation state. Keep a useful workspace if requested. |
 | GPU workload | With matching live discovery, inspect layer-local eligible card identity, choose one exact PCI/vendor/product, stop the owned Box, update the typed GPU set and read back the original and configuration. Omit to preserve, empty to detach. Verify actual guest hardware workload and exit separately; no automatic inheritance, exclusive allocation or nested/vendor guarantee. |
 | Long-running service | Use appropriate guest service management; verify process/listening/application health separately from starting a command or creating a forward. |

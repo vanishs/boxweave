@@ -55,6 +55,9 @@ func TestP2ScopedOfflineArchiveLedger(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct{ name, sql string }{
 		{"exact", ""},
+		{"local-start", ""},
+		{"local-restart", ""},
+		{"local-metadata", ""},
 		{"wrong-action", "UPDATE operations SET action='box_start' WHERE state='UNKNOWN'"},
 		{"missing-native", "UPDATE operations SET native_operation_id='' WHERE state='UNKNOWN'"},
 		{"wrong-resource", "UPDATE operations SET resource_key='box:foreign' WHERE state='UNKNOWN'"},
@@ -78,17 +81,33 @@ func TestP2ScopedOfflineArchiveLedger(t *testing.T) {
 			raw, _ := json.Marshal(struct {
 				BoxID string `json:"box_id"`
 			}{b.UUID})
-			r, e := s.AdmitScoped(ctx, Admission{Layer: b.Project, ActorID: tok.ID, TokenID: tok.ID, Key: "p2-offline-power", RequestID: "p2-offline", Action: "box_stop", ResourceKey: "box:" + b.Name, BoxUUID: b.UUID, Incarnation: b.Incarnation, SafeIntent: raw})
+			action := "box_stop"
+			nativeID := "native-p2-power-original"
+			errorClass := "P2_FIXTURE_UNKNOWN"
+			switch tc.name {
+			case "local-start":
+				action = "box_start"
+			case "local-restart":
+				action = "box_restart"
+			case "local-metadata":
+				action = "box_update"
+				raw, _ = json.Marshal(map[string]any{"box_id": b.UUID, "changes": map[string]any{"Description": "local"}})
+			}
+			if action != "box_stop" {
+				nativeID = rNative
+				errorClass = "POSTCONDITION_UNVERIFIED"
+			}
+			r, e := s.AdmitScoped(ctx, Admission{Layer: b.Project, ActorID: tok.ID, TokenID: tok.ID, Key: "p2-offline-power", RequestID: "p2-offline", Action: action, ResourceKey: "box:" + b.Name, BoxUUID: b.UUID, Incarnation: b.Incarnation, SafeIntent: raw})
 			if e != nil {
 				t.Fatal(e)
 			}
 			if e = s.Claim(ctx, r.ID); e != nil {
 				t.Fatal(e)
 			}
-			if e = s.NativeAck(ctx, r.ID, "native-p2-power-original"); e != nil {
+			if e = s.NativeAck(ctx, r.ID, nativeID); e != nil {
 				t.Fatal(e)
 			}
-			if e = s.Unknown(ctx, r.ID, "VERIFYING", "P2_FIXTURE_UNKNOWN"); e != nil {
+			if e = s.Unknown(ctx, r.ID, "VERIFYING", errorClass); e != nil {
 				t.Fatal(e)
 			}
 			if tc.sql != "" {
@@ -109,7 +128,7 @@ func TestP2ScopedOfflineArchiveLedger(t *testing.T) {
 			} else {
 				if e != nil || len(proof.Inventory.Boxes) != 2 || len(proof.Inventory.Retired) != 1 ||
 					len(proof.Originals) != 1 || proof.Originals[0].ID != r.ID || proof.Originals[0].State != "UNKNOWN" ||
-					proof.Originals[0].ClaimProtection != "RETAINED" || proof.LedgerSHA256 != before.ObservationDigest() {
+					proof.Originals[0].ClaimProtection != "RETAINED" || (action == "box_stop" && proof.LedgerSHA256 != before.ObservationDigest()) || (action != "box_stop" && proof.Originals[0].RetirementScope != "EXACT_OWNED_LOCAL_ORIGINAL") {
 					t.Fatal(proof, e)
 				}
 				if _, e = s.ReadScopedDrainWitness(ctx, b.Project); e == nil {

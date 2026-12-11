@@ -6,6 +6,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/vanishs/boxweave/internal/native"
 	"github.com/vanishs/boxweave/internal/state"
+	"github.com/vanishs/boxweave/internal/usermetadata"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -40,7 +41,7 @@ func TestC3NativeObservationCounts(t *testing.T) {
 	withoutFull := false
 	uid := "b2c122c0-a9f4-4a2f-a63e-3982247e359e"
 	dev := map[string]any{"root": map[string]string{"type": "disk", "path": "/", "pool": "default", "size": "4GiB"}, "eth0": map[string]string{"type": "nic", "network": "bwtest", "security.acls": "acltest", "security.acls.default.ingress.action": "reject", "security.acls.default.egress.action": "reject", "security.ipv4_filtering": "true", "security.ipv6_filtering": "true", "security.mac_filtering": "true"}}
-	cfg := map[string]string{"volatile.uuid": uid, "limits.cpu": "1", "limits.memory": "512MiB"}
+	cfg := map[string]string{"volatile.uuid": uid, "limits.cpu": "1", "limits.memory": "512MiB", usermetadata.Prefix + "topic": "ci.v1"}
 	instance := map[string]any{"name": "p7-fixture", "project": testScopedProject, "type": "container", "status": "Stopped", "config": cfg, "expanded_config": cfg, "devices": dev, "expanded_devices": dev}
 	srv := &http.Server{ConnState: func(_ net.Conn, s http.ConnState) {
 		if s == http.StateNew {
@@ -98,7 +99,7 @@ func TestC3NativeObservationCounts(t *testing.T) {
 				z[k] = v
 			}
 			z["name"] = "p7-fixture2"
-			z["config"] = map[string]string{"volatile.uuid": "b2c122c0-a9f4-4a2f-a63e-3982247e359a"}
+			z["config"] = map[string]string{"volatile.uuid": "b2c122c0-a9f4-4a2f-a63e-3982247e359a", usermetadata.Prefix + "topic": "ciXv1"}
 			data = z
 		default:
 			t.Errorf("unexpected request %s %s", r.Method, r.URL)
@@ -281,6 +282,31 @@ func TestC3NativeObservationCounts(t *testing.T) {
 	batch = listBoxesResult{}
 	if r.IsError || json.Unmarshal(data, &batch) != nil || len(batch.Boxes) != 0 || batch.NextCursor == "" || batch.Scanned != 1 {
 		t.Fatal(string(data))
+	}
+	// First owned UUID is a nonmatch. The scan cursor must still advance,
+	// and a literal dot is not an Incus regex.
+	r = call("box_list", map[string]any{"user_metadata_filter": map[string]string{"topic": "ci.v1"}, "limit": 1})
+	data, _ = json.Marshal(r.StructuredContent)
+	batch = listBoxesResult{}
+	if r.IsError || json.Unmarshal(data, &batch) != nil || len(batch.Boxes) != 0 || batch.NextCursor == "" || batch.Scanned != 1 {
+		t.Fatal(string(data))
+	}
+	labelCursor := batch.NextCursor
+	r = call("box_list", map[string]any{"user_metadata_filter": map[string]string{"topic": "ci.v1"}, "limit": 1, "cursor": labelCursor})
+	data, _ = json.Marshal(r.StructuredContent)
+	batch = listBoxesResult{}
+	if r.IsError || json.Unmarshal(data, &batch) != nil || len(batch.Boxes) != 1 || batch.Boxes[0].UUID != uid || batch.NextCursor != "" {
+		t.Fatal(string(data))
+	}
+	for _, bad := range []map[string]any{
+		{"user_metadata_filter": map[string]string{"topic": "ciXv1"}, "cursor": labelCursor},
+		{"cursor": labelCursor},
+		{"user_metadata_filter": map[string]string{"topic": "ci.v1"}, "cursor": labelCursor + "A"},
+		{"user_metadata_filter": map[string]string{"topic": ""}, "box_ids": []string{uid}},
+	} {
+		if !call("box_list", bad).IsError {
+			t.Fatal("invalid label cursor/filter accepted")
+		}
 	}
 	for _, a := range []map[string]any{
 		{"box_id": uid, "include": []string{"metrics", "metrics"}},

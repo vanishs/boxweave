@@ -35,7 +35,7 @@ func maintenanceRetirementScope(ctx context.Context, tx *sql.Tx, project string,
 	want, _ := json.Marshal(struct {
 		BoxID string `json:"box_id"`
 	}{o.BoxUUID})
-	if string(raw) == string(want) && key == "box:"+name {
+	if string(raw) == string(want) && key == "box:"+name && maintenanceLocalIntent(o.Action, raw, o.BoxUUID) == ImpactBoxLocal {
 		o.RetirementScope = "EXACT_OWNED_POWER_ORIGINAL"
 	}
 	return nil
@@ -91,7 +91,7 @@ func (s *DiagnosticSnapshot) ReadScopedOfflineArchiveLedger(ctx context.Context,
 			return zero, ErrResourceLocked
 		}
 	}
-	if err = checkOfflinePowerOriginals(ctx, tx, project, l); err != nil {
+	if err = checkOfflineLocalOriginals(ctx, tx, project, &l); err != nil {
 		return zero, err
 	}
 	inv, err := readCompleteScopedNetworkAuditLedgerModeTx(ctx, tx, project, bridge, false)
@@ -117,13 +117,26 @@ func (s *DiagnosticSnapshot) ReadScopedOfflineArchiveLedger(ctx context.Context,
 	return ScopedOfflineArchiveLedger{inv, l.Network.Boxes, l.Originals, policy, l.ObservationDigest()}, nil
 }
 
-func checkOfflinePowerOriginals(ctx context.Context, tx *sql.Tx, project string, l MaintenanceLedger) error {
+func checkOfflineLocalOriginals(ctx context.Context, tx *sql.Tx, project string, l *MaintenanceLedger) error {
 	seen := map[string]bool{}
-	for _, o := range l.Originals {
-		if o.State != "UNKNOWN" || o.Action != "box_stop" || o.RetirementScope != "EXACT_OWNED_POWER_ORIGINAL" ||
+	for i := range l.Originals {
+		o := &l.Originals[i]
+		if o.State != "UNKNOWN" ||
 			o.ClaimProtection != "RETAINED" || o.Claims != 1 || !o.NativeReceipt || o.BoxUUID == "" ||
 			o.BoxUUID != o.Incarnation || seen[o.BoxUUID] {
 			return ErrResourceLocked
+		}
+		// Keep the historical exact Stop archive witness compatible. Every
+		// additional action must independently satisfy the common typed
+		// local-impact proof, including exact original and claim lineage.
+		// This is only admission to offline review: the retirement executor
+		// still proves all native targets stopped, owned, and archived.
+		if o.Action != "box_stop" || o.RetirementScope != "EXACT_OWNED_POWER_ORIGINAL" {
+			proof, e := readMaintenanceLocalOriginalTx(ctx, tx, project, o.ID)
+			if e != nil || proof.Impact != ImpactBoxLocal || proof.Original.Target.UUID != o.BoxUUID {
+				return ErrResourceLocked
+			}
+			o.RetirementScope = "EXACT_OWNED_LOCAL_ORIGINAL"
 		}
 		var nativeID, resource string
 		var duplicate int

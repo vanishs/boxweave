@@ -8,6 +8,15 @@ Improve script maintainability, lifecycle usability, isolated test reproducibili
 
 The previous full [engineering reliability and lifecycle plan](https://github.com/vanishs/boxweave/blob/4c12739ddc8ecf7e5fcab2839d247f8a3f6d9866/docs/development/ENGINEERING_RELIABILITY_PLAN.md) remains the reference for deferred E0–E9. E1/E2/E4/E5/E6/E7 and E3a/E3b/E3c are deferred Controller or cross-layer work; E3d/E8/E9 script-side investigation is brought into S0–S6 below. Incus compatibility classification, data-contract evolution and reviewed downgrade remain future objectives, not present capabilities. Existing v1.3.1 downgrade refusal remains unchanged. Script-level testing can gather evidence for those objectives without changing implementation.
 
+## Subsequent roadmap decision (2026-12-10)
+
+E3a is now active in [PR #283](https://github.com/vanishs/boxweave/pull/283)
+under the [schema evolution plan](SCHEMA_EVOLUTION_PLAN.md). The owner has
+ended the pre-publication no-migration policy for supported Stable data.
+Schema 8 to 9 is the first concrete application. This does not change the
+historical script-only scope or evidence of #276. E3b (downgrade) and other
+deferred Controller investigations are not activated by this decision.
+
 ## Evidence carried forward
 
 - Initial v1.3.0 review (then-v1 `614d2b9f27cd6a932b05a53e8ee8275f844dda4e`): [worker.go](https://github.com/vanishs/boxweave/blob/614d2b9f27cd6a932b05a53e8ee8275f844dda4e/internal/state/worker.go) returned from a Claim error before registering AfterExecute, Submit launched Execute directly, and some receipt/UNKNOWN writes were best-effort. Observed source paths, not yet a reproduced orphan. [store.go](https://github.com/vanishs/boxweave/blob/614d2b9f27cd6a932b05a53e8ee8275f844dda4e/internal/state/store.go) used a single SQLite connection, Schema 8 and centralized AdmitScoped; none is in itself a measured bottleneck.
