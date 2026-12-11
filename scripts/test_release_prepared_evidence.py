@@ -1,6 +1,8 @@
 """Synthetic complete 30-lane evidence consumer, not native acceptance."""
 import copy
 import json
+import os
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import tempfile
@@ -115,6 +117,29 @@ class PreparedEvidenceTests(unittest.TestCase):
         self.assertEqual(self.api.get.call_count,33)
         self.api.archive.assert_not_called()
         print("P5_NATIVE_COUNTS fresh_get=33 fresh_zip=30 retained_get=33 retained_zip=0")
+
+    def test_crosswalk_entry_uses_bound_seal_before_native_collection(self):
+        digest=a.policy.fingerprint(self.seal)
+        output=self.x.d/"crosswalk.json"
+        env={"BW_BUILD_CLAIM":json.dumps(self.claim),"BW_CANDIDATE_SEAL_SHA256":digest,
+             "GH_TOKEN":"fixture","GITHUB_RUN_ID":"21","GITHUB_RUN_ATTEMPT":"1","GITHUB_SHA":DISPATCH}
+        expected=self.collect()
+        with patch.dict(os.environ,env,clear=True), \
+                patch.object(sys,"argv",["release_acceptance.py","--output",str(output)]), \
+                patch.object(f,"Actions",return_value=self.api), \
+                patch.object(f,"acquire_prepared",return_value=self.seal) as acquire, \
+                patch.object(n,"collect",return_value=expected) as collect, \
+                patch.object(f,"quality_checks",return_value=[{"name":"quality-gate","head_sha":SOURCE,
+                    "app":{"id":15368},"id":1,"status":"completed","conclusion":"success"}]):
+            a.main()
+            self.assertEqual(acquire.call_args.kwargs["bound_digest"],digest)
+            self.assertEqual(json.loads(output.read_text())["candidate"],self.seal)
+            collect.assert_called_once()
+            collect.reset_mock()
+            with patch.dict(os.environ,{"BW_CANDIDATE_SEAL_SHA256":"0"*64}):
+                with self.assertRaisesRegex(ValueError,"journal candidate seal changed"):
+                    a.main()
+            collect.assert_not_called()
 
     def test_missing_failed_or_wrong_digest(self):
         last=self.jobs.pop()

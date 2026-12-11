@@ -94,6 +94,20 @@ class PreparedArtifactTests(unittest.TestCase):
         self.assertEqual(self.api.archive.call_args.args[0],203)
         print("P5_PREPARED_COUNTS baseline_get=12 optimized_get=6 full_zip=3 bound_zip=1")
 
+    def test_bound_readback_rejects_changed_original_arch_identity_without_arch_download(self):
+        first=self.acquire()
+        digest=f.policy.fingerprint(first)
+        for field, value in (("digest","sha256:"+"f"*64),("expired",True),("id",999)):
+            original=deepcopy(self.artifacts[0])
+            self.artifacts[0][field]=value
+            self.api.reset_mock()
+            with self.subTest(field=field),self.assertRaises(ValueError):
+                f.acquire_prepared(self.api,self.claim,fixture.ROOT,self.x.d/("bad-"+field),
+                                   bound_digest=digest)
+            self.assertNotIn(201,[call.args[0] for call in self.api.archive.call_args_list])
+            self.assertNotIn(202,[call.args[0] for call in self.api.archive.call_args_list])
+            self.artifacts[0]=original
+
     def test_package_architecture_pair_shares_one_inventory(self):
         root=self.x.d/"package-input"
         root.mkdir()

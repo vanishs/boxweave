@@ -78,9 +78,20 @@ def original_report(api,claim,run_id,attempt,dispatch_source,*,allow_reconstruct
     return report
 
 
-def exact_report(api,claim,root,directory,run_id,attempt,dispatch_source,*,allow_reconstruction=False):
+def exact_report(api,claim,root,directory,run_id,attempt,dispatch_source,*,allow_reconstruction=False,bound_digest=None):
     retained=original_report(api,claim,run_id,attempt,dispatch_source,allow_reconstruction=allow_reconstruction)
-    seal=fetch.acquire_prepared(api,claim,root,directory)
+    from release_seal_journal import verify
+    if bound_digest is not None:
+        policy.require(isinstance(bound_digest,str) and policy.DIGEST.fullmatch(bound_digest),
+                       "invalid bound candidate seal digest")
+        if retained is not None:
+            verify(retained["candidate"],bound_digest)
+    # The journal or already accepted publication capsule supplies the
+    # durable digest, never the downloaded crosswalk itself. Preserve full
+    # archive acquisition for historical callers without a bound digest.
+    seal=fetch.acquire_prepared(api,claim,root,directory,bound_digest=bound_digest)
+    if bound_digest is not None:
+        verify(seal,bound_digest)
     if retained is not None:
         policy.require(seal==retained["candidate"],"original crosswalk candidate seal differs")
     crosswalk=native.collect(api,claim,seal,run_id,attempt,dispatch_source,

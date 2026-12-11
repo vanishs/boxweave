@@ -560,3 +560,105 @@ tests and nine H3A checks, both modified shell syntax checks,
 The actual offline compile/list and the two original installed
 test entrypoint source reviews passed; these are not installed
 native acceptance. Exact hosted current-head execution remains open.
+
+## P5 — release archive and read-boundary efficiency
+
+Reviewed exact P4 head e5a273d / base 01cd24e7. P4 hosted Schema,
+Forward and Quality succeeded; Native was still active during this
+investigation. P5 changes are confined to the release controller, documentation and
+offline fixtures; no release was dispatched or merged.
+
+Rechecked original v1.4.0 jobs 149890197945 and 149890761082. Actual
+crosswalk: 33 authenticated archive redirects, 78,591,696 signed bytes,
+42 metadata reads, 13.196 s archive request time. Actual publisher:
+5 authenticated archive redirects, 78,579,794 signed Actions bytes,
+115 Actions metadata reads, 17.219 s archive request time; 7 authenticated
+asset downloads (78,327,749 signed bytes), 139 publication metadata
+reads and 10 publication effects. The latter includes live tag, draft,
+Latest, asset, authorization and effect-boundary observations.
+N2 149882641249 already used just one package archive (39,346,141 bytes).
+
+Existing package and candidate-bind contract establishes original
+architecture byte identity before native work. The durable journal
+seal binds both original jobs/attempts/artifact IDs/digests and
+package asset hashes. Every native lane already calls acquire_prepared
+with the bound digest: fresh complete run/job/artifact inventories,
+independent original metadata reads, exact package ZIP hash and
+unpacked byte verification, reconstructed architecture origins, all
+expiry checks, then exact full seal digest comparison. This is not
+trusting a producer's self-reported checksum. The initial full
+three-archive verification and reserved-build checks remain unchanged.
+
+Extend this existing verified-bound mode to the Stable crosswalk
+(already transitively depends on candidate-bind), authorized final
+publisher and original partial-publication recovery. The crosswalk uses
+the same durable digest as native lanes. The publisher gets the digest
+from the validated original journal row or already accepted publication
+capsule, never from an untrusted downloaded report; rechecks any retained
+crosswalk seal before acquisition and compares the full reconstructed
+report, approval and capsule before effects. Review-side reconstruction
+of a failed original crosswalk can use that same durable digest; still
+reads all 30 original lane ZIPs when the report does not exist. Legacy
+unbound helper callers keep the full archive path. No fallback to a
+different candidate if original metadata, bytes or expiry drift.
+
+Expected per completed Stable first publication: crosswalk 33 -> 31
+and publisher 5 -> 3 Actions archive redirects/downloads, with four
+fewer signed downloads overall (roughly 78 MB combined from the
+historical v1.4.0 transfer profile). This is a model using actual original
+package and total-byte observations, not a new hosted release result.
+Original per-artifact metadata checks, 30 successful lane assertions,
+72 mapped markers, exact Quality and separate native authorization
+remain required. Tests check same seal with 6 metadata reads and
+3 -> 1 archives, plus changed/expired architecture identity, retained
+report mismatch, wrong durable digest before native collection,
+reconstruction and approval propagation. No receipt schema changes.
+
+RC ordinary adoption reviewed: Stable and later RC need their own
+version linkage, and branch RC.1 must match tracked source VERSION and
+the protected reviewed workflow/build recipe. A version mismatch now
+fails the optional path before checking recipe or contacting Actions.
+Expose sanitized fallback stage (SOURCE_VERSION, REVIEWED_RECIPE,
+ORIGINAL_PROVENANCE, BINARY_VALIDATION) while retaining the original
+fallback reason and reserved output refusal. No broader candidate
+identity/recipe acceptance, no speculative version-neutral binary or
+extra external cache. Existing Go cache can reuse compilation but not
+the final exact version-specific linkage. Current successful ordinary
+tag-only RC adoption data is still insufficient; no hit-rate claim.
+
+Audit of publisher read graph: current draft verification uses one
+invocation-local verified asset identity cache only with matching
+fresh digest and metadata; it already avoids re-downloading unchanged
+authenticated assets while still reading live inventory. Retained
+crosswalk already avoids 30 original native ZIPs while re-reading all
+30 individual artifact metadata. Repeated approval and protected
+source checks surround every actual effect; final draft and Latest
+are re-observed after byte verification. Do not replace these checks
+with cached mutable authority. Full release inventory is required
+before binding a draft ID, and known IDs use direct observation.
+Pagination preserves complete inventories and drift detection.
+Conditional GET without evidence of unchanged representation and
+exact cache lifetime is deferred; the measured additional reduction
+here is archive requests/bytes, not an invented 115->N metadata
+count. P1b independent public quota wait/serialization remains open.
+
+P4 hosted scoped job 150089692093 succeeded: original N3 and N4 both
+VERIFIED_SAME_RUN, recovery-test-build elapsed_s=0 (whole-second
+resolution), D4 installed recovery 38 s and original D4 no-replay
+and N4 partial Forward continuity assertions PASS. Its lane-specific
+time was 341 s versus 390/470 s in the earlier two cohorts, not a
+controlled causal saving. The original complete job census observed
+34 successful, 1 active (scoped-s2-native) jobs, before the final join.
+No assertion of whole-workflow success at that observation.
+
+The exact v1.4.0 architecture upload logs supply the historical sizes:
+amd64 job 149880717430, artifact 16505976437, 20,381,147 bytes;
+arm64 job 149880717771, artifact 16506630706, 18,845,056 bytes.
+Each bound reacquisition avoids 39,226,203 bytes under that profile;
+two such stages model 78,452,406 fewer signed archive bytes.
+
+P5 local verification: 118 focused cases plus the subsequent RC
+early-refusal regression, full Python 1392 tests and nine H3A checks,
+2326-file format, 36-file YAML and staged whitespace all passed
+(operation a74dc4e484b0fd32a60308f442504795, guest exit 0).
+Actual hosted release replay and net effect remain unverified.

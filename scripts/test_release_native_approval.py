@@ -159,6 +159,7 @@ class NativeReviewTests(unittest.TestCase):
         retained.assert_called_once_with(self.api,original,original["run_id"],original["attempt"],
                                          original["dispatch_source"],allow_reconstruction=True)
         rebuilt.assert_called_once()
+        self.assertEqual(rebuilt.call_args.kwargs['bound_digest'],f.row.get('candidate_seal_sha256'))
         self.assertFalse(packet["publication_authorized"])
         self.assertEqual(packet["acceptance_sha256"],p.fingerprint(report))
         self.history=[]
@@ -279,7 +280,8 @@ class NativeReviewTests(unittest.TestCase):
         f.api.http=Mock()
         changed=copy.deepcopy(f.report)
         changed["quality"]["check_id"]+=1
-        def recover(*args):
+        def recover(*args,**kwargs):
+            self.assertEqual(kwargs.get('bound_digest'),f.row.get('candidate_seal_sha256'))
             shutil.copytree(f.directory,args[3])
             return changed
         with patch.object(entry,"exact_report",side_effect=recover):

@@ -60,9 +60,10 @@ def bind_approval(approval,row,*,seal_sha256,acceptance_sha256):
     return approval
 
 
-def exact_report(api,claim,root,directory,run_id,attempt,dispatch_source):
+def exact_report(api,claim,root,directory,run_id,attempt,dispatch_source,*,bound_digest=None):
     from release_evidence_reuse import exact_report as recover
-    return recover(api,claim,root,directory,run_id,attempt,dispatch_source,allow_reconstruction=True)
+    return recover(api,claim,root,directory,run_id,attempt,dispatch_source,
+                   allow_reconstruction=True,bound_digest=bound_digest)
 
 
 def run(store,publisher,actions,row,root,env,approval,*,native_proof=None):
@@ -122,7 +123,9 @@ def run_candidate(store,publisher,actions,row,root,env,approval,guard,*,native_p
             elif not env.get("BW_PUBLICATION_RESUME"):
                 policy.require((run_id,attempt,dispatch)==(int(env["GITHUB_RUN_ID"]),int(env["GITHUB_RUN_ATTEMPT"]),env["GITHUB_SHA"]),
                                "approval must refer to this original acceptance")
-            report=rc_report(actions,row,root,directory) if lightweight else exact_report(actions,claim,root,directory,run_id,attempt,dispatch)
+            report=rc_report(actions,row,root,directory) if lightweight else exact_report(
+                actions,claim,root,directory,run_id,attempt,dispatch,
+                bound_digest=row.get("candidate_seal_sha256"))
             from release_seal_journal import verify
             verify(report["candidate"],row.get("candidate_seal_sha256"))
             approval=bind_approval(approval,row,seal_sha256=policy.fingerprint(report["candidate"]),
@@ -147,12 +150,14 @@ def run_candidate(store,publisher,actions,row,root,env,approval,guard,*,native_p
                 # original core evidence after admission, not just asset bytes.
                 report=rc_report(actions,row,root,directory) if lightweight else exact_report(
                     actions,claim,root,directory,approval["acceptance_run_id"],
-                    approval["acceptance_attempt"],approval["acceptance_dispatch_source"])
+                    approval["acceptance_attempt"],approval["acceptance_dispatch_source"],
+                    bound_digest=row["publication"]["seal_sha256"])
                 policy.require(policy.fingerprint(report)==row["publication"]["acceptance_sha256"],
                                "original accepted report changed after review")
                 seal=report["candidate"]
             else:
-                seal=fetch.acquire_prepared(actions,claim,root,directory)
+                seal=fetch.acquire_prepared(actions,claim,root,directory,
+                                            bound_digest=row["publication"]["seal_sha256"])
             policy.require(policy.fingerprint(seal)==row["publication"]["seal_sha256"],
                            "original accepted candidate differs")
             if native_proof is not None:

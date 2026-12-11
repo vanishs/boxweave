@@ -51,8 +51,13 @@ def build_or_adopt(api, claim, arch, binary, temp_root, *, controller=None):
     from v1_release_manifest import validate_elf
     started = time.monotonic()
     if policy.parse_tag(claim["tag"])[1] == 1:
+        stage="REVIEWED_RECIPE"
         try:
             if claim["format"]==2:
+                stage="SOURCE_VERSION"
+                policy.require(claim["source_version"]==policy.core_tag(policy.parse_tag(claim["tag"])[0])[1:],
+                               "ordinary CI embedded VERSION differs")
+                stage="REVIEWED_RECIPE"
                 policy.require(controller is not None,"missing protected ordinary producer recipe")
                 # Only adopt a producer whose actual workflow and build
                 # implementation match the reviewed controller. Topic CI
@@ -63,7 +68,9 @@ def build_or_adopt(api, claim, arch, binary, temp_root, *, controller=None):
                                    "ordinary RC producer recipe differs")
             with tempfile.TemporaryDirectory(prefix=".ordinary-arch-", dir=binary.parent) as tmp:
                 output = Path(tmp)/"input"
+                stage="ORIGINAL_PROVENANCE"
                 proof = bounded_read(lambda: fetch.acquire_protected_rc1_arch(api, claim, arch, output))
+                stage="BINARY_VALIDATION"
                 staged = output/binary.name
                 validate_elf(staged.read_bytes(), arch)
                 staged.chmod(0o700)
@@ -82,7 +89,7 @@ def build_or_adopt(api, claim, arch, binary, temp_root, *, controller=None):
             # Never overwrite a reserved output or retry an already sealed
             # producer. Only an uncommitted optional acquisition can fall back.
             policy.require(not binary.exists(), "reserved binary already exists")
-            print(f"PREPARED_BUILD_SOURCE=REBUILD_REQUIRED reason=EXACT_ORIGINAL_UNAVAILABLE elapsed_s={time.monotonic()-started:.3f}", flush=True)
+            print(f"PREPARED_BUILD_SOURCE=REBUILD_REQUIRED reason=EXACT_ORIGINAL_UNAVAILABLE stage={stage} elapsed_s={time.monotonic()-started:.3f}", flush=True)
     else:
         print("PREPARED_BUILD_SOURCE=REBUILD_REQUIRED reason=VERSION_MISMATCH", flush=True)
     build(claim["tag"][1:], claim["source"], arch, binary, temp_root)

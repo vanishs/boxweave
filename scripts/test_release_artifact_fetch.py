@@ -231,6 +231,21 @@ class OrdinaryProtectedArchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "changed during acquisition"):
             f.acquire_protected_rc1_arch(self.api, self.claim, self.arch, self.d/"x")
 
+    def test_rc_version_and_recipe_refusal_do_not_read_artifacts(self):
+        import release_prepared_build as prep
+        from contextlib import redirect_stdout
+        binary=self.d/self.name
+        for version,stage in (("1.2.0","SOURCE_VERSION"),("1.3.0","REVIEWED_RECIPE")):
+            with self.subTest(stage=stage), patch.object(prep.policy,"git",side_effect=[b"old",b"new"]) as git, \
+                    patch.object(prep,"build") as build, redirect_stdout(io.StringIO()) as out:
+                claim={**self.claim,"format":2,"source_version":version}
+                prep.build_or_adopt(self.api,claim,self.arch,binary,self.d,controller=self.d)
+                build.assert_called_once_with(claim["tag"][1:],SOURCE,self.arch,binary,self.d)
+                self.assertIn("reason=EXACT_ORIGINAL_UNAVAILABLE stage="+stage,out.getvalue())
+                self.assertEqual(git.call_count,0 if stage=="SOURCE_VERSION" else 2)
+            self.api.get.assert_not_called()
+            self.api.archive.assert_not_called()
+
     def test_prepared_build_adopts_or_rebuilds_without_changing_claim(self):
         import release_prepared_build as prep
         binary = self.d/self.name
