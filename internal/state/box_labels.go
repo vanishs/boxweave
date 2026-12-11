@@ -1,8 +1,10 @@
 package state
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"sort"
 	"strings"
@@ -18,9 +20,6 @@ const (
 	MaxBoxLabelValueBytes = 256
 	MaxBoxLabelFilters    = 16
 )
-
-// Keep the exact v8 fingerprint unchanged until the reviewed schema
-// transition is integrated. These are the only proposed v9 additions.
 
 type BoxLabel struct {
 	Key   string `json:"key" jsonschema:"Exact nonempty label key; 1..64 UTF-8 bytes."`
@@ -222,7 +221,7 @@ func insertInitialBoxLabelsTx(ctx context.Context, tx *sql.Tx, uuid string, labe
 	return nil
 }
 
-// applyBoxLabelPatchTx is intentionally private. Its eventual caller must
+// applyBoxLabelPatchTx is intentionally private. Its caller must
 // bind the exact authenticated admission and terminal receipt in this
 // SAME transaction; this helper does not grant authority or settle a
 // native operation. Existing pairs/absent removals are set no-ops.
@@ -273,4 +272,76 @@ func deleteBoxLabelsTx(ctx context.Context, tx *sql.Tx, box OwnedBox) error {
 	}
 	_, err := tx.ExecContext(ctx, "DELETE FROM box_labels WHERE box_uuid=?", box.UUID)
 	return err
+}
+
+// BoxLabelUpdateIntent produces the same secret-free canonical projection
+// for admission and replay. Native box_update retains its historical encoding.
+func BoxLabelUpdateIntent(uuid string, patch BoxLabelPatch) ([]byte, error) {
+	if uuid == "" || len(uuid) > 128 {
+		return nil, ErrInvalid
+	}
+	ordered, err := CanonicalBoxLabelPatch(patch)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(struct {
+		BoxID string        `json:"box_id"`
+		Patch BoxLabelPatch `json:"label_patch"`
+	}{uuid, ordered})
+}
+
+// AdmitBoxLabelUpdate is controller-local metadata work. It uses the same
+// authenticated actor/key, Project and Box claim admission as native updates,
+// but never creates an executable native operation. The receipt and set change
+// are committed atomically; replay never reapplies a patch.
+func (s *Store) AdmitBoxLabelUpdate(ctx context.Context, a Admission, patch BoxLabelPatch) (Receipt, error) {
+	if a.Action != "box_update" || a.BoxUUID == "" || a.Incarnation == "" ||
+		len(a.ResourceKeys) != 0 || a.Transfer != nil || a.ForwardCreate != nil ||
+		a.ForwardDeleteID != "" || a.CleanupDependencies {
+		return Receipt{}, ErrInvalid
+	}
+	ordered, err := CanonicalBoxLabelPatch(patch)
+	if err != nil {
+		return Receipt{}, err
+	}
+	intent, err := BoxLabelUpdateIntent(a.BoxUUID, ordered)
+	if err != nil {
+		return Receipt{}, err
+	}
+	if len(a.SafeIntent) != 0 && !bytes.Equal(a.SafeIntent, intent) {
+		return Receipt{}, ErrInvalid
+	}
+	a.SafeIntent = intent
+	a.boxLabelPatch = &ordered
+	return s.AdmitScoped(ctx, a)
+}
+
+// Generic native admission must not create an executable operation from
+// the metadata-only intent. Replay is still handled by the ordinary digest.
+func hasBoxLabelUpdateIntent(raw []byte) bool {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil {
+		return false
+	}
+	_, ok := fields["label_patch"]
+	return ok
+}
+
+// A fresh label mutation must use the exact current owned name and incarnation
+// in this writer transaction, not merely a previous native or ledger read.
+func admitBoxLabelUpdateTx(ctx context.Context, tx *sql.Tx, a Admission) error {
+	var box OwnedBox
+	err := tx.QueryRowContext(ctx, `SELECT uuid,project,name,incarnation,state
+		FROM owned_boxes WHERE uuid=? AND project=? AND incarnation=? AND state='OWNED'`,
+		a.BoxUUID, a.Layer, a.Incarnation).Scan(&box.UUID, &box.Project, &box.Name, &box.Incarnation, &box.State)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if a.ResourceKey != "box:"+box.Name || a.boxLabelPatch == nil {
+		return ErrInvalid
+	}
+	return applyBoxLabelPatchTx(ctx, tx, box, *a.boxLabelPatch)
 }

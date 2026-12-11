@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Fresh ordinary Schema 9 includes the exact label DDL.
@@ -249,4 +250,125 @@ func TestBoxLabelsVerifiedTombstoneAtomic(t *testing.T) {
 	if _, err := st.OwnedBox(ctx, box.Project, box.UUID); !errors.Is(err, ErrNotFound) {
 		t.Fatal(err)
 	}
+}
+
+func TestBoxLabelsMetadataAdmissionReplayAndRollback(t *testing.T) {
+	ctx := context.Background()
+	st := labelStoreFixture(t)
+	box := labelFixtureBox(t, st, "user-1001", 1)
+	other := labelFixtureBox(t, st, "user-1002", 2)
+	_, token, err := st.IssueToken(ctx, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := Admission{Layer: box.Project, ActorID: token.ID, TokenID: token.ID,
+		Key: "label-update-original-key-001", Action: "box_update", RequestID: "first",
+		ResourceKey: "box:" + box.Name, BoxUUID: box.UUID, Incarnation: box.Incarnation}
+	gpu, network := BoxLabel{"topic", "gpu"}, BoxLabel{"topic", "network"}
+	patch := BoxLabelPatch{Add: []BoxLabel{network, gpu}}
+	bad := a
+	bad.Layer = other.Project
+	if _, err := st.AdmitBoxLabelUpdate(ctx, bad, patch); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("foreign UUID accepted: %v", err)
+	}
+	bad = a
+	bad.ResourceKey = "box:wrong-name"
+	if _, err := st.AdmitBoxLabelUpdate(ctx, bad, patch); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("wrong name accepted: %v", err)
+	}
+	if _, err := st.db.ExecContext(ctx, `CREATE TRIGGER label_receipt_abort
+		BEFORE INSERT ON operation_events WHEN NEW.safe_detail='BOX_LABEL_METADATA_COMMITTED'
+		BEGIN SELECT RAISE(ABORT,'LABEL_RECEIPT_FAULT'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AdmitBoxLabelUpdate(ctx, a, patch); err == nil {
+		t.Fatal("receipt fault unexpectedly committed")
+	}
+	requireLifecycleLabelCount(t, st, box, 0)
+	var count int
+	if err := st.db.QueryRow("SELECT count(*) FROM operations WHERE action='box_update'").Scan(&count); err != nil || count != 0 {
+		t.Fatal(count, err)
+	}
+	if _, err := st.db.ExecContext(ctx, "DROP TRIGGER label_receipt_abort"); err != nil {
+		t.Fatal(err)
+	}
+	first, err := st.AdmitBoxLabelUpdate(ctx, a, patch)
+	if err != nil || first.State != "SUCCEEDED" || first.NativeOperationID != "" || first.BoxUUID != box.UUID || first.Duplicate {
+		t.Fatal(first, err)
+	}
+	if err := st.Claim(ctx, first.ID); !errors.Is(err, ErrState) {
+		t.Fatalf("local metadata became dispatchable: %v", err)
+	}
+	requireLifecycleLabelCount(t, st, box, 2)
+	intent, err := BoxLabelUpdateIntent(box.UUID, BoxLabelPatch{Add: []BoxLabel{gpu, network}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	generic := a
+	generic.Key, generic.SafeIntent = "label-native-misroute-key-001", intent
+	if _, err := st.Admit(ctx, generic); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("generic admission made metadata dispatchable: %v", err)
+	}
+	replay := a
+	replay.SafeIntent, replay.ResourceKey = intent, ""
+	got, err := st.Replay(ctx, replay)
+	if err != nil || !got.Duplicate || got.ID != first.ID || got.State != "SUCCEEDED" {
+		t.Fatal(got, err)
+	}
+	second := a
+	second.Key = "label-update-second-key-002"
+	if _, err := st.AdmitBoxLabelUpdate(ctx, second, BoxLabelPatch{Remove: []BoxLabel{gpu}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err = st.AdmitBoxLabelUpdate(ctx, a, BoxLabelPatch{Add: []BoxLabel{gpu, network}})
+	if err != nil || !got.Duplicate || got.ID != first.ID {
+		t.Fatal(got, err)
+	}
+	requireLifecycleLabelCount(t, st, box, 1)
+	if _, err := st.AdmitBoxLabelUpdate(ctx, a, BoxLabelPatch{Remove: []BoxLabel{network}}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("contradictory replay: %v", err)
+	}
+	if err := st.TombstoneOwnedBox(ctx, box); err != nil {
+		t.Fatal(err)
+	}
+	got, err = st.AdmitBoxLabelUpdate(ctx, a, patch)
+	if err != nil || !got.Duplicate || got.ID != first.ID {
+		t.Fatalf("replay after deletion: %+v %v", got, err)
+	}
+	requireLifecycleLabelCount(t, st, box, 0)
+	if err := st.RevokeToken(ctx, token.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AdmitBoxLabelUpdate(ctx, a, patch); !errors.Is(err, ErrRevoked) {
+		t.Fatalf("revoked actor replay: %v", err)
+	}
+}
+
+func TestBoxLabelsMetadataAdmissionRespectsUnknownClaim(t *testing.T) {
+	ctx := context.Background()
+	st := labelStoreFixture(t)
+	box := labelFixtureBox(t, st, "user-1001", 1)
+	_, token, err := st.IssueToken(ctx, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := Admission{Layer: box.Project, ActorID: token.ID, TokenID: token.ID,
+		Key: "label-unknown-original-key-001", Action: "box_exec", RequestID: "first",
+		ResourceKey: "box:" + box.Name, BoxUUID: box.UUID, Incarnation: box.Incarnation,
+		SafeIntent: []byte("{}")}
+	r, err := st.Admit(ctx, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Claim(ctx, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a.Action, a.Key, a.SafeIntent = "box_update", "label-new-blocked-by-unknown-01", nil
+	if _, err := st.AdmitBoxLabelUpdate(ctx, a, BoxLabelPatch{Add: []BoxLabel{{"topic", "gpu"}}}); !errors.Is(err, ErrResourceLocked) {
+		t.Fatalf("metadata bypassed UNKNOWN original: %v", err)
+	}
+	requireLifecycleLabelCount(t, st, box, 0)
 }

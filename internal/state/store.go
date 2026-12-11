@@ -87,7 +87,8 @@ type Admission struct {
 	Transfer            *transferOriginal
 	ForwardCreate       *ForwardCreateAdmission
 	ForwardDeleteID     string
-	CleanupDependencies bool // Typed internal Box Delete admission only.
+	CleanupDependencies bool           // Typed internal Box Delete admission only.
+	boxLabelPatch       *BoxLabelPatch // Only AdmitBoxLabelUpdate sets this internal mode.
 	WorkRef             string
 	AgentRef            string
 }
@@ -581,6 +582,9 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 	if !errors.Is(err, sql.ErrNoRows) {
 		return Receipt{}, err
 	}
+	if a.Action == "box_update" && a.boxLabelPatch == nil && hasBoxLabelUpdateIntent(a.SafeIntent) {
+		return Receipt{}, ErrInvalid
+	}
 	for _, key := range claims {
 		if s.volumeReaders[a.Layer+"\x00"+key] != 0 {
 			return Receipt{}, ErrResourceLocked
@@ -674,7 +678,7 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 	// This is checked in the SAME transaction as per-Box/ACL admission locks.
 	// S4-B2 intentionally has NO implicit revoke/release on Box deletion.
 	if (a.Action == "box_delete" || a.Action == "box_stop" ||
-		a.Action == "box_start" || a.Action == "box_restart" || a.Action == "box_update" || a.Action == "box_rebuild" || a.Action == "snapshot_restore") &&
+		a.Action == "box_start" || a.Action == "box_restart" || (a.Action == "box_update" && a.boxLabelPatch == nil) || a.Action == "box_rebuild" || a.Action == "snapshot_restore") &&
 		a.BoxUUID != "" && a.Incarnation != "" {
 		var dependent int
 		err = tx.QueryRowContext(ctx,
@@ -795,6 +799,18 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 		return Receipt{}, err
 	}
 	initialState := "ADMITTED"
+	if a.boxLabelPatch != nil {
+		if err = admitBoxLabelUpdateTx(ctx, tx, a); err != nil {
+			return Receipt{}, err
+		}
+		initialState = "SUCCEEDED"
+		if _, err = tx.ExecContext(ctx, "UPDATE operations SET state='SUCCEEDED' WHERE id=?", id); err != nil {
+			return Receipt{}, err
+		}
+		if _, err = tx.ExecContext(ctx, "INSERT INTO operation_events(operation_id,at,state,safe_detail) VALUES(?,?,'SUCCEEDED','BOX_LABEL_METADATA_COMMITTED')", id, now); err != nil {
+			return Receipt{}, err
+		}
+	}
 	if a.Action == "image_alias" {
 		// Controller-local metadata only: ownership, alias uniqueness, replay
 		// and terminal state share this writer transaction. No native receipt.
