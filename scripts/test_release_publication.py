@@ -318,27 +318,34 @@ class PublicationTests(unittest.TestCase):
         transport.opener.open.side_effect=reply
         publisher=http.Publisher(transport,self.approval,lambda *_: None)
         self.api=publisher
-        self.begin()
-        for _ in range(15):
-            if self.row["state"]=="PUBLISHED":
-                break
-            publisher.bind(self.row["publication"],self.row.get("release_id"))
-            self.step()
+        def public_git(tag):
+            self.assertEqual(tag,self.tag)
+            self.assertFalse(remote.release["draft"])
+            observed.append((True,True,"public-git-tag"))
+            return remote.public_tag(tag)
+        with patch.object(http,"public_git_tag",side_effect=public_git):
+            self.begin()
+            for _ in range(15):
+                if self.row["state"]=="PUBLISHED":
+                    break
+                publisher.bind(self.row["publication"],self.row.get("release_id"))
+                self.step()
         self.assertEqual(self.row["state"],"PUBLISHED")
         self.assertEqual(remote.calls,["tag","draft",*["upload"]*7,"publish"])
         before=[x for x in observed if not x[0]]
         self.assertFalse(any(x[1] for x in before))
         pre_latest=sum(x[2]=="releases/latest" for x in before)
-        public_metadata=[x[2] for x in observed if x[1] and x[2]!="public-asset"]
+        public_metadata=[x[2] for x in observed if x[1] and x[2] not in ("public-asset","public-git-tag")]
         self.assertEqual(public_metadata.count("releases/latest"),1)
         self.assertEqual(public_metadata.count("releases/tags/"+self.tag),1)
-        self.assertEqual(public_metadata.count("git/matching-refs/tags/"+self.tag),1)
+        self.assertEqual(public_metadata.count("git/matching-refs/tags/"+self.tag),0)
+        self.assertEqual(sum(x[2]=="public-git-tag" for x in observed),1)
         self.assertEqual(sum(x[2]=="public-asset" for x in observed),7)
         self.assertEqual(pre_latest,22)
-        self.assertEqual(len(public_metadata),3)
-        # Independent public proof: one Release, Tag and Latest read,
-        # plus every public asset download.
-        print("RELEASE_AUTH_READ_FIXTURE: pre_latest_auth=22 pre_anonymous=0 post_anonymous_metadata=3 public_assets=7")
+        self.assertEqual(len(public_metadata),2)
+        # Independent public proof: Release and Latest REST, one exact
+        # credential-free Git tag read, plus all public asset downloads.
+        print("RELEASE_AUTH_READ_FIXTURE: pre_latest_auth=22 pre_anonymous=0 post_anonymous_metadata=2 public_git_tag=1 public_assets=7")
 
     def test_known_id_read_does_not_fall_back_to_release_listing(self):
         self.begin()

@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import re
 import http.client
+import os
 import subprocess
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -28,7 +30,10 @@ REDIRECT_HOSTS = {"release-assets.githubusercontent.com", "objects.githubusercon
                   "github-releases.githubusercontent.com", "github.com"}
 UPLOAD = "https://uploads.github.com/repos/"+REPO+"/releases/"
 PUBLIC_QUOTA_URL = "https://api.github.com/rate_limit"
-PUBLIC_QUOTA_MINIMUM = 3
+PUBLIC_GIT_URL = "https://github.com/"+REPO+".git"
+# The exact public ref is observed through Git; only Release and Latest
+# require anonymous REST metadata. Public asset bytes remain independent.
+PUBLIC_QUOTA_MINIMUM = 2
 PUBLIC_QUOTA_WAIT = 3605
 PUBLIC_READBACK_WAIT = 600
 
@@ -253,6 +258,48 @@ def wait_for_public_quota(http):
     policy.require(remaining>=PUBLIC_QUOTA_MINIMUM,"public verification quota unavailable")
 
 
+def public_git_tag(tag):
+    """Observe the exact public ref without credentials or inherited Git config.
+
+    This is the normal direct-ref read, not a fallback on REST throttling.
+    Publication also independently requires the authenticated ref to be a
+    commit and compares both observations to the original sealed source.
+    """
+    policy.parse_tag(tag)
+    ref="refs/tags/"+tag
+    with tempfile.TemporaryDirectory(prefix="boxweave-public-ref-") as directory:
+        env={"PATH":os.environ.get("PATH",os.defpath),"HOME":directory,
+             "XDG_CONFIG_HOME":directory,"LC_ALL":"C","GIT_CONFIG_NOSYSTEM":"1",
+             "GIT_CONFIG_GLOBAL":os.devnull,"GIT_TERMINAL_PROMPT":"0"}
+        try:
+            result=subprocess.run(
+                ["git","-c","credential.helper=","-c","http.extraHeader=",
+                 "-c","http.followRedirects=false","ls-remote","--exit-code",
+                 "--tags",PUBLIC_GIT_URL,ref,ref+"^{}"],
+                cwd=directory,env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                timeout=30,check=False)
+        except (OSError,subprocess.SubprocessError):
+            raise RuntimeError("public Git tag observation unavailable") from None
+    if result.returncode==2 and not result.stdout:
+        return None
+    if result.returncode!=0:
+        raise RuntimeError("public Git tag observation unavailable")
+    try:
+        lines=result.stdout.decode("ascii").splitlines()
+        rows=[line.split("\t") for line in lines]
+    except (UnicodeError,AttributeError):
+        raise ValueError("invalid public Git tag observation") from None
+    policy.require(all(len(row)==2 and policy.SHA.fullmatch(row[0])
+                       and row[1] in (ref,ref+"^{}") for row in rows),
+                   "invalid public Git tag observation")
+    policy.require(not any(row[1]==ref+"^{}" for row in rows),
+                   "non-direct public release tag")
+    policy.require(len(rows)==1 and rows[0][1]==ref,
+                   "ambiguous or missing public Git tag observation")
+    print("RELEASE_PUBLIC_TAG_GIT=EXACT_REF",flush=True)
+    return rows[0][0]
+
+
 def verified_pr_delta(http,root,base,source):
     """Use actual first-parent commits, not title regexes or guessed PR numbers."""
     policy.require(policy.SHA.fullmatch(base) and policy.SHA.fullmatch(source),"invalid PR delta source")
@@ -347,7 +394,7 @@ class Publisher:
         return obj["sha"]
 
     def read_tag(self,tag): return self._tag(tag,False)
-    def public_tag(self,tag): return self._tag(tag,True)
+    def public_tag(self,tag): return public_git_tag(tag)
 
     def authenticated_latest_id(self):
         """Effect precondition: stable Latest from the scoped authenticated API."""

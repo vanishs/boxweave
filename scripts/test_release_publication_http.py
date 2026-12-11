@@ -5,6 +5,8 @@ All writes use in-memory responses; no real GitHub credential or effects.
 from datetime import datetime,timezone
 import io
 import json
+import os
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -115,12 +117,13 @@ class HttpTests(unittest.TestCase):
         wait.assert_called_once_with(1802)
         self.assertEqual(client.public_core_quota.call_count,2)
         self.assertEqual(client.metrics.report()["rows"][0]["backoff_ms"],1802000)
-        for readings,expected_wait in (([(3,2800)],None),
-                                       ([(2,10000)],None),
+        self.assertEqual(h.PUBLIC_QUOTA_MINIMUM,2)
+        for readings,expected_wait in (([(2,2800)],None),
+                                       ([(1,10000)],None),
                                        ([(0,2800),(1,6400)],1802)):
             client.public_core_quota=Mock(side_effect=readings)
             with patch.object(h.time,"time",return_value=1000),patch.object(h.time,"sleep") as wait:
-                if readings[0][0]>=3:
+                if readings[0][0]>=h.PUBLIC_QUOTA_MINIMUM:
                     h.wait_for_public_quota(client)
                 else:
                     with self.assertRaisesRegex(ValueError,"public verification quota unavailable"):
@@ -228,6 +231,72 @@ class PublisherTests(unittest.TestCase):
         self.api.pages.return_value.append({"ref":"refs/tags/v1.0.0","object":{"type":"tag","sha":self.source}})
         with self.assertRaisesRegex(ValueError,"non-direct"):
             self.p.read_tag("v1.0.0")
+
+    def test_public_tag_uses_exact_credential_free_git_ref(self):
+        ref="refs/tags/v1.0.0"
+        row=(self.source+"\t"+ref+"\n").encode()
+        with patch.dict(os.environ,{"GH_TOKEN":"private-fixture","GIT_CONFIG_COUNT":"1",
+                                    "GIT_CONFIG_KEY_0":"http.extraHeader",
+                                    "GIT_CONFIG_VALUE_0":"Authorization: fixture",
+                                    "GIT_DIR":"/unexpected"}),patch.object(
+                h.subprocess,"run",return_value=subprocess.CompletedProcess([],0,row,b"")) as run:
+            self.assertEqual(self.p.public_tag("v1.0.0"),self.source)
+            args,kwargs=run.call_args
+            self.assertEqual(args[0][-3:],[h.PUBLIC_GIT_URL,ref,ref+"^{}"])
+            self.assertIn("--exit-code",args[0])
+            self.assertEqual(kwargs["env"]["GIT_TERMINAL_PROMPT"],"0")
+            self.assertEqual(kwargs["env"]["GIT_CONFIG_NOSYSTEM"],"1")
+            for key in ("GH_TOKEN","GIT_CONFIG_COUNT","GIT_CONFIG_KEY_0",
+                        "GIT_CONFIG_VALUE_0","GIT_DIR","GITHUB_TOKEN"):
+                self.assertNotIn(key,kwargs["env"])
+            self.assertEqual(kwargs["timeout"],30)
+        self.api.pages.assert_not_called()
+        self.api.json.assert_not_called()
+        cases=[
+            (2,b"",None,None),
+            (128,b"",RuntimeError,"unavailable"),
+            (2,row,RuntimeError,"unavailable"),
+            (0,b"",ValueError,"ambiguous or missing"),
+            (0,row+row,ValueError,"ambiguous or missing"),
+            (0,row+b"b"*40+b"\t"+ref.encode()+b"^{}\n",ValueError,"non-direct"),
+            (0,b"b"*40+b"\t"+ref.encode()+b"-rc.1\n",ValueError,"invalid"),
+            (0,b"bad\t"+ref.encode()+b"\n",ValueError,"invalid"),
+            (0,b"\xff",ValueError,"invalid"),
+        ]
+        for rc,out,error,message in cases:
+            with self.subTest(rc=rc,out=out),patch.object(h.subprocess,"run",
+                    return_value=subprocess.CompletedProcess([],rc,out,b"private stderr")):
+                if error:
+                    with self.assertRaisesRegex(error,message):
+                        self.p.public_tag("v1.0.0")
+                else:
+                    self.assertIsNone(self.p.public_tag("v1.0.0"))
+        with patch.object(h.subprocess,"run",side_effect=subprocess.TimeoutExpired("git",30)):
+            with self.assertRaisesRegex(RuntimeError,"unavailable"):
+                self.p.public_tag("v1.0.0")
+        with patch.object(h.subprocess,"run") as run:
+            with self.assertRaises(ValueError):
+                self.p.public_tag("refs/heads/v1")
+            run.assert_not_called()
+
+    def test_public_git_tag_real_remote_fixture_direct_and_annotated(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            remote=Path(tmp)/"remote"
+            subprocess.run(["git","init","-q",str(remote)],check=True,timeout=30)
+            subprocess.run(["git","-C",str(remote),"-c","user.name=Fixture",
+                            "-c","user.email=fixture@example.invalid","commit","-q",
+                            "--allow-empty","-m","fixture"],check=True,timeout=30)
+            source=subprocess.check_output(["git","-C",str(remote),"rev-parse","HEAD"],
+                                           text=True,timeout=30).strip()
+            subprocess.run(["git","-C",str(remote),"tag","v1.0.0"],check=True,timeout=30)
+            subprocess.run(["git","-C",str(remote),"-c","user.name=Fixture",
+                            "-c","user.email=fixture@example.invalid","tag","-a",
+                            "v1.0.1","-m","annotated"],check=True,timeout=30)
+            with patch.object(h,"PUBLIC_GIT_URL",remote.as_uri()):
+                self.assertEqual(h.public_git_tag("v1.0.0"),source)
+                self.assertIsNone(h.public_git_tag("v1.0.0-rc.1"))
+                with self.assertRaisesRegex(ValueError,"non-direct"):
+                    h.public_git_tag("v1.0.1")
 
     def test_authenticated_latest_no_public_read_or_fallback(self):
         self.api.json.return_value={"id":42,"draft":False,"prerelease":False}

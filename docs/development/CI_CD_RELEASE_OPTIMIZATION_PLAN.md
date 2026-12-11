@@ -1,0 +1,315 @@
+# CI/CD and release efficiency — PR 285 (adaptive implementation plan)
+
+## Status and scope
+
+P0 initial investigation: complete for the sampled routes, 2026-12-11 UTC.
+This is the active follow-up to [P10–P15](CI_CD_EFFICIENCY_FOLLOWUP_PLAN.md)
+and the [release streamline investigation](RELEASE_STREAMLINE_P0.md), not a
+reopening of historical acceptance. Each phase begins with an exact-current-
+head dependency and evidence review; revise this plan when that review
+disproves an assumption. Batch coherent source/test/doc changes before
+pushing. Do not dispatch production releases merely to benchmark a change.
+
+Initial PR #285 head: `94610a9b915ce77ecf4f639cf6844a796edef3c0`,
+base/prepared v1.4.0 source: `47f383dc0ad5bd5759fca607fd9d19a06ab4d146`.
+Original product PR #283 head: `9e876cb9524251ccd9e34e2908014b1262394e03`.
+The earlier #285 correctness fixes and offline proofs remain the starting
+point, not an indication that the new optimization phases have passed.
+Original v1.4.0 intent remains PUBLISHING/VISIBILITY_PENDING at initial
+observation, with the public release and seven matching asset metadata
+digests but no recorded independent public receipt or selector promotion.
+Reconcile that transaction independently through its original authorized
+resume; never replace it, rebuild the sealed candidate, retire a public
+release, or merge an optimization merely to force it through.
+
+## P0.1 — measured baseline
+
+Complete original job pages (30/page; no first-page extrapolation).
+Execution window = earliest started non-skipped job to latest completed
+non-skipped job; includes inter-job gaps, excludes initial run queue.
+Runner-minutes = sum of completed non-skipped job durations, including
+failed execution, not billed minutes. Rounded to 0.1 minute. Release rows
+exclude separately triggered VERSION PR, protected push and metadata PR
+workflows; workflow windows overlap, and are not additive wall time.
+
+| Exact original run | Census success / fail / skipped | Window min | Runner-min |
+| --- | --- | ---: | ---: |
+| [#283 Quality](https://github.com/vanishs/boxweave/actions/runs/48747235244) | 9 / 0 / 8 | 7.0 | 12.7 |
+| [#283 installed Schema](https://github.com/vanishs/boxweave/actions/runs/48747235275) | 6 / 0 / 0 | 7.2 | 14.8 |
+| [#283 S2 Native](https://github.com/vanishs/boxweave/actions/runs/48747235234) | 35 / 0 / 1 | 16.7 | 125.5 |
+| [#285 initial Quality](https://github.com/vanishs/boxweave/actions/runs/48761121905) | 9 / 0 / 8 | 6.7 | 12.3 |
+| [#285 initial S2 Native](https://github.com/vanishs/boxweave/actions/runs/48761121892) | 35 / 0 / 1 | 16.2 | 123.5 |
+| [#283 protected merge push](https://github.com/vanishs/boxweave/actions/runs/48753752793) | 8 / 0 / 9 | 8.3 | 12.4 |
+| [v1.4.0 VERSION PR #284 Quality](https://github.com/vanishs/boxweave/actions/runs/48754094077) | 6 / 0 / 10 | 6.3 | 7.0 |
+| [#284 Native scope](https://github.com/vanishs/boxweave/actions/runs/48754094012) | 1 / 0 / 5 | 0.1 | 0.1 |
+| [v1.4.0 prepared protected push](https://github.com/vanishs/boxweave/actions/runs/48755158721) | 8 / 0 / 9 | 8.0 | 10.5 |
+| [v1.3.2 recorded metadata push](https://github.com/vanishs/boxweave/actions/runs/48659212971) | 4 / 0 / 12 | 0.5 | 0.6 |
+| [#283 tag-only RC failed preparation](https://github.com/vanishs/boxweave/actions/runs/48751089687) | 2 / 1 / 12 | 2.6 | 2.3 |
+| [v1.4.0 Stable original](https://github.com/vanishs/boxweave/actions/runs/48753830595) | 40 / 1 / 3 | 29.7 | 147.3 |
+| [v1.3.2 Stable original](https://github.com/vanishs/boxweave/actions/runs/48648867516) | 42 / 0 / 2 | 55.7 | 150.8 |
+| [historical v1.1.0 RC](https://github.com/vanishs/boxweave/actions/runs/47599114615) | 40 / 1 / 3 | 53.1 | 152.1 |
+
+These are different sources/routes, not a controlled before/after trial.
+The historical RC is pre-tag-only/full-native and cannot predict current RC
+latency. No successful production tag-only branch RC was observed in the
+journal at P0. The failed current RC executed capture (1.8 min) and prepare
+(0.5 min) only. Never count skipped producers as successful acceptance.
+
+### PR critical path and actual cache evidence
+
+- #285 changed 11 release-controller, workflow, test and documentation
+  files, no Go product code. Yet the full 32 N2 lanes, S25, shared producer
+  and S2 crosswalk ran. Native accounted for 123.5/135.8 runner-min
+  (90.9%) of the two runs. `.github/workflows/v1-s2-native.yml` includes
+  `scripts/**`; only an exact journal-owned VERSION PR currently defers
+  Native. The required Quality job must remain universally present.
+- #285 Quality job 149901016338: 4.8 min; Go race 2.3, full offline Python
+  1.0, vet 0.8. Both distribution builds already run alongside Quality.
+  S1 waits for Quality and lasts 1.5 min. #283 Quality was 5.6 min.
+  Do not optimize formatting milliseconds at the expense of the matrix.
+- #285 Native jobs 149901316195 (scoped, 11.1 min), 149901315622
+  (scoped-s2-native, 9.3), and 149901315227 (retirement, 5.9) actually
+  restored the same ~292 MiB setup-go cache and verified shared artifact
+  16509998520 (17,506,257 archive bytes, 4.1–6.5 s acquisition);
+  N2 A/B local builds still took approximately 10–13 s combined.
+  Their logged native bootstrap was 44–60 s, with the majority of the
+  long lanes spent executing the actual installed lifecycle. Shared producer
+  job 149901015990 took 0.5 min (install-tests build 8.482 s).
+  This is 3 sampled consumer logs, not a 32/32 adoption claim or a measured
+  saving. At this warm-cache profile another shared A/B binary is not
+  obviously a net win and would jeopardize the independent A/B contract.
+- In #285, scoped-s2-native started 10:11:11Z, scoped started 10:14:50Z
+  despite the same shared producer finishing 10:11:07Z; the latter
+  ended 10:25:58Z, consumer finished 10:26:51Z. The dependency-to-start
+  gap is real; runner availability versus per-mode concurrency versus
+  platform scheduling is not yet resolved. N2 concurrency currently
+  serializes per PR/mode with cancel-in-progress false. Quality only
+  cancels its own source job. Inspect superseded runs before changing
+  workflow concurrency. Never cancel an active protected release.
+- Schema #283: three historical upgrade lanes each independently start
+  with 1.2.0/1.1.0/1.0.0; their jobs are chained by needs
+  (2.4 + 2.2 + 1.8 min plus gaps), while demo (3.3) and other baseline
+  lanes run separately. Investigate whether sequencing is a deliberate
+  resource bound versus a correctness dependency; compare independent
+  VM/parallel scheduling, not one mutable migrated DB reused for all
+  baselines. No removal of backward-baseline proof.
+- `ci_source_evidence.py` currently only reuses four static groups on
+  same-tree protected/metadata paths under exact reviewed recipes.
+  Actual preflight markers (outside embedded Python fixture output):
+  #285 Quality 0/4 (0.391 s), #283 protected push 0/4 (0.738 s),
+  #284 VERSION PR 0/4 (0.717 s), v1.4.0 prepared push 0/4 (0.692 s).
+  No adoption claim. The last three are worth diagnosing: producer
+  success can still be pending when a fast next stage starts; recipe,
+  environment, exact source, archive expiry or run identity can also
+  refuse reuse. Reuse diagnostics must explain the actual reason.
+  Current Go dependency/build cache hit does not imply test-result reuse.
+
+### RC/Stable route, duplication and limits
+
+- **RC:** read-only capture -> protected recomputation/admission ->
+  two architectures (attempt exact RC.1 adoption; otherwise build) ->
+  package -> verify -> seal -> distribution review -> publish ->
+  atomic RC_NO_STABLE_MUTATION. Branch RC must not move VERSION or
+  become a protected Stable/RC baseline. Existing exact RC.1 adoption
+  checks actual producer recipe, source, version, both original artifacts,
+  ELF, license and smoke; do not just loosen the checks. Ordinary PR
+  artifacts are scoped by source VERSION, while allocator may choose
+  a different target/core/suffix, making exact adoption impossible.
+  Separate compilation reuse from final version-specific linkage.
+  Capture of #283 ran 1.6 min; full-history bug reproduced in #285.
+- **Stable:** capture -> protected VERSION preparation (normal PR,
+  required Quality, merge) -> exact candidate builds and package/seal ->
+  30 N2 lanes + S25 and exact crosswalk -> separate authorized review ->
+  publication -> metadata-only closeout. Actual v1.4.0 preparation
+  7.8 min, including Quality waiting from 09:26:31Z to 09:31:52Z
+  (observed state transitions, not a pure queue estimate).
+  amd64/arm64 prepared builds 2.6/1.7 min; package/verify/bind about
+  0.7 runner-min collectively but distinct transitions and runners.
+  Native critical lanes 10.3/8.9 min and S25 7.0; S2 crosswalk 0.6,
+  review 0.3, publication 2.5 before the public-read failure.
+- VERSION PR #284 already deferred its speculative distribution builds
+  and 32-lane development native matrix. The next protected push
+  still ran two speculative RC architecture builds (2.4/2.3 min)
+  concurrently with the actual prepared Stable architecture builds.
+  Investigate deferring only proven journal-owned VERSION-merge push
+  speculative RC binaries; keep mandatory exact protected Quality,
+  source validation and actual Stable distribution/native. Normal
+  protected pushes may need RC.1 artifacts for future RC; do not apply
+  a generic push skip. Prior Stable metadata closeout fast path is
+  demonstrably effective and must be preserved.
+- Observed API/transfer counters are from actual original log metrics,
+  not simulated test output; only selected jobs were read:
+
+| Job / category | Authenticated HTTP attempts | Anonymous observations / signed download bytes |
+| --- | ---: | --- |
+| RC capture 149866829057 | 9 metadata/inventory | one public manifest, 936 signed bytes |
+| Stable prepare 149876484253 | 146 preparation metadata + 39 effects + 4 planner metadata/inventory | one public manifest, 936 signed bytes |
+| Stable N2 critical 149882641249 | 6 Actions metadata + 1 archive | 39,346,141 signed bytes |
+| Stable crosswalk 149890197945 | 42 Actions metadata + 33 archives | 78,591,696 signed bytes |
+| Stable review 149890550925 | 7 Actions metadata + 1 archive + 4 preparation + 1 publication metadata | 5,757 signed bytes |
+| Stable publisher 149890761082 | 115 Actions metadata + 5 archives + 39 preparation metadata + 17 preparation effects + 139 publication metadata + 10 publication effects + 7 authenticated asset | 78,579,794 Actions and 78,327,749 asset signed bytes; first anonymous REST read failed |
+
+  Effects are actual HTTP attempts including content-addressed journal
+  updates; do not equate them with distinct release mutations. The
+  publisher re-verifies original provenance rather than blindly consuming
+  a report. Crosswalk/consumer package bytes and metadata may be redundant;
+  deduplicate immutable reads or aggregate receipts only after proving
+  unchanged trust and producer identity. No extrapolated whole-run totals.
+- The Stable publication at 09:54:27Z made v1.4.0 public; at 09:54:28Z
+  anonymous API 403 remaining=0 (reset 10:31:14Z) blocked first
+  independent readback. Not an upload failure, not proof of an absent
+  release. Protected metadata closeout was skipped. Current prior
+  #285 preflight can wait up to one reset before mint and grants an
+  extra ten-minute confirmed-read budget; this improves robustness
+  but can occupy the serialized release runner after approval. A quota
+  snapshot is not a reservation. Reducing the necessary independent
+  anonymous calls is more valuable than making all waits longer.
+  Public REST limit and public asset delivery are distinct. Internal
+  metadata already mostly uses scoped credentials; preserve genuinely
+  independent public proof, never rotate identities or bypass quota.
+
+## P0.2 — external evidence and adoption decisions
+
+Reviewed 2026-12-11. Use practices that match the repository's actual
+workload rather than importing another build system or copying a
+performance headline.
+
+- [Apache Software Foundation infrastructure guidance](https://infra.apache.org/github-actions-optimization.html)
+  describes Airflow's production selective-check workflow: a full run
+  has 239 jobs, common PRs use roughly 30–40 or fewer. Adopt conservative
+  whole-PR impact decisions, explicit force-full, superseded PR
+  cancellation and measured queue use. Do not adopt its scheduled-only
+  main canary substitution: BoxWeave needs exact protected release
+  evidence and has different trust/native boundaries. Evaluate
+  lightweight metadata-only runners separately; never use unprivileged
+  container runners for Incus/native tests.
+- [GitHub concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
+  and [dependency caching](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching)
+  document PR-specific cancellation and branch/merge-ref cache scope.
+  Use latest-head cancellation only for disposable superseded PR
+  evidence, with exact identity checked downstream. Maintain noncancelled
+  protected release serialization. Caches are optional and scoped;
+  reject untrusted writes into protected cache scope, compare restore
+  cost/size as well as hits.
+- [Bazel remote cache](https://bazel.build/remote/caching) and
+  [Go command documentation](https://pkg.go.dev/cmd/go) support
+  input/recipe/toolchain-bound reuse and diagnostic cache hits. Apply
+  that principle to existing Go compilation and immutable artifacts;
+  not Bazel migration, not remote mutable Incus state, not removal of
+  explicit uncached/race/native assertions. Measure on matching CGO,
+  architecture, toolchain and environment profiles.
+- [GitHub artifact provenance](https://docs.github.com/en/actions/concepts/workflows-and-actions/workflow-artifacts)
+  distinguishes immutable build evidence from replaceable dependency caches.
+  Preserve existing original producer run/job/attempt, artifact ID,
+  digest, seal and exact source, rather than trust a cache hit as a pass.
+- [GitHub REST practices](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api)
+  and [rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)
+  favor bounded reads, authenticated conditional reads when semantics
+  permit, and honoring server backoff. [Quota endpoint](https://docs.github.com/en/rest/rate-limit/rate-limit)
+  itself does not use primary quota but can have secondary limits.
+  Avoid polling the same unchanged response, validate live mutable
+  state at effect boundaries, and never reuse a stale negative as
+  absence. [Release API](https://docs.github.com/en/rest/releases/releases)
+  supplies release/asset identities; [Git ls-remote](https://git-scm.com/docs/git-ls-remote)
+  directly observes remote ref/object identity. Evaluate an independently
+  credential-free exact public Git tag read in place of an anonymous
+  REST ref call, not a fallback credential or limit-evasion route.
+  Retain public release identity, all public bytes and independent
+  Latest. [Documented Latest links](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)
+  are useful for public usability, but a redirect alone does not prove
+  release ID, exact asset inventory or draft/prerelease policy.
+
+## P0.3 — decisions, implementation sequence and acceptance
+
+At the start of every phase record the latest exact head/base, actual
+relevant dependency/consumer graph, observed baseline and current
+journal/route when applicable. Investigate source, actual logs and
+negative paths before coding. For each proposed change document:
+what changes, preserved assertions, actual input closure/identity,
+fallback and a falsifying test; compare execution window, cumulative
+runner-min, cache/adoption and bytes/API counts where measured. A faster
+run with missing required evidence is not success. Reorder/defer a step
+if new measurements show a better opportunity. No mandatory new harness
+or extra production publication gate.
+
+| Phase | Work and exit criteria | Initial priority |
+| --- | --- | --- |
+| P0 | This baseline, existing optimization inventory, source/route review and external evidence. Deeper per-phase review remains necessary; initial plan is not a claim of full implementation. | Complete initial investigation |
+| P1 | Release correctness/public readback. P1a evaluate exact direct public Git ref vs anonymous REST, test actual public observation and malformed/foreign/annotated/missing/transport negatives, retain authenticated tag and public Release/Latest/assets; measure fixed successful call count. P1b review preflight wait budget vs availability and serialization; consider later single Stable Latest+inventory proof only if all exact identity and re-observation assertions remain equivalent. Check quota headers, expiry, pre-effect/partial/reconcile and read-only diagnostics. Preserve old receipt format and original v1.4.0. | High, initial correctness fix already in #285; optimization open |
+| P2 | PR latest-head feedback. P2a trace all workflow trigger/concurrency groups and artifact consumers; cancel only superseded disposable same-PR runs, never a release or required producer for a live consumer; test changed-head, same-head reruns, manual/fork, docs and path-filter behavior. P2b construct conservative whole-PR native impact classification with actual transitive Go/CGO/installer/shell/Python/config/build/test oracle closure. Release-control-only edits may defer irrelevant development Native only when exact input independence is proved; any unknown, mixed, workflow/selector/fixture/oracle or product delta defaults full. Preserve required quality-gate, source/distribution/release acceptance and explicit full override. P2c audit existing specialty/schema path filters against actual dependencies and verify independent lanes; compare impact-aware scope with scheduling and runner pressure. | Highest recurring cost |
+| P3 | Duplicate PR/protected/Stable work. Investigate same-tree and exact journal-owned VERSION PR/merge, diagnose actual 0/4 static hits, widen only provable immutable inputs; preserve all required current checks. Consider deferring speculative ordinary RC builds only for verified Stable VERSION merge where actual prepared Stable builds remain required. Review S1/catalog/test/build dependencies and quality split/parallelism. Do not reuse a different version or commit as binary identity; do not delete protected push validation or generalize closeout. Compare savings against extra setup or wait. | High |
+| P4 | Native critical path. Profile scoped and scoped-s2-native stage/markers, actual bootstrap/Go/test durations and queue/dependency gaps. Evaluate prioritizing long lanes, independent schema jobs, splitting a long lane only on explicit independent clean fixtures with complete witness map, or grouping short independent read-only steps only if clean isolation retained. Compare warm/cold cache, archive transfer and producer wait. No blanket matrix reduction, shared mutable Incus, A/B replacement or skipped physical/negative proof; no global fail-fast change without preserving diagnostic evidence. | High, only measured changes |
+| P5 | RC/Stable build, artifact and API efficiency. Trace exact RC.1 adoption refusal reasons and version-aware compilation/cache; preserve final exact linkage and seal. Audit per-lane package acquisition, crosswalk archives, repeat review/approval metadata, authenticated asset checks, pagination, journal and PR poll. Consolidate safe same-job read-only checks or immutable receipt observations where identity and approval boundaries permit; keep protected token/environment stages distinct. Conditional GET only with bound ETag/auth/representation and verified retained data; never cache live effect preconditions as authority. Compare actual adoption, duplicate bytes, API attempts, queue, cost. | High on CD, staged |
+| P6 | Integrated acceptance and documentation. Compare exact-head matched cohorts (controller-only, docs, product, mixed, native/schema, protected merge, authorized RC/Stable and original resume as actually exercised). Retain Quality, all applicable Native/installed assertions and release provenance, negative/fallback tests, exact-tree delivery, recorded NOT_RUN vs PASS. Review BDH/Skills references affected by actual changes; update existing docs and operator guidance. Keep production dispatch separately authorized and no merge until owner acceptance. | Final |
+
+Targets are engineering hypotheses, not promised numbers: for a proven
+release-controller-only delta, avoid most of the observed 123.5
+runner-min of unrelated development Native without reducing applicable
+release verification; for rapid successive commits, avoid work on obsolete
+heads. For product changes, improve the 16–17 min execution window and
+125 runner-min using actual profiling, not a mandatory reduction in lane
+count. Aim to avoid the ~4.7 runner-min of verified duplicate speculative
+VERSION-merge builds if the dependency investigation supports it. Reduce
+first-public-proof anonymous REST observations from three to two where
+equivalent direct Git proof is verified, and reduce redundant authenticated
+observations and transfers without lowering evidence. Track preflight/
+backoff and actual human review separately, not as test execution.
+
+Rejected or deferred: wholesale build-system replacement; external runner
+or cache service migration without a measured need; sharing mutable
+native host state; removing full Stable native acceptance; treating
+an authenticated release view or a skipped test as an independent public
+proof; speculative credential/IP rotation; moving PR checks to scheduled
+canaries; arbitrary release approval/serialization weakening. The current
+tag-only RC already omits full Stable-specific native acceptance with an
+explicit coverage boundary; do not count that existing distinction as a
+new optimization.
+
+## P0 handoff
+
+Initial #285 correctness head completed both hosted workflows (9/0/8 and
+35/0/1). Current P0 is a baseline, not final signoff. Remaining empirical
+gaps include all-lane adoption and duration census of build/cache/stage
+markers, mixed/superseded commit cohorts, actual current tag-only RC
+success, and representative end-to-end Stable resume after rate limit.
+Do not create new releases solely for measurement. Recheck the original
+v1.4.0 state before any later merge or publication. No settings, release,
+journal or production host mutation was performed in P0.
+
+## P1a checkpoint — direct public ref observation
+
+2026-12-11. Re-read the exact #285 initial source, HTTP adapter, publication
+readback fixture, quota preflight and diagnostic consumer. Public Git
+`ls-remote` can establish the exact ref object without the REST core quota
+because the Git ref itself is the required identity. Use it on the normal
+path, not as a fallback after a rate limit. The separate authenticated
+direct-commit assertion and exact candidate SHA comparison remain in
+publication; the Git result is not a standalone proof of object type.
+Fixed public HTTPS remote, fresh temporary directory, no inherited Git
+config or credential environment, no redirects, 30-second bound, exact
+tag and peeled-ref patterns, reject annotated/malformed/foreign/duplicate
+observations. Exit 2 with empty output is an observation of missing exact
+ref; other failures are unavailable, never absence. Preserve independent
+public Release metadata, all seven public asset bytes, Latest, receipts,
+authorization, and historical replay.
+
+- Original operation `f8e20ce04028023ba883fc27d72b31c4` completed with
+  guest exit 0. Focused publication HTTP, durable publication, status,
+  orchestration: 64 tests passed. Real temporary Git fixture observed
+  direct/annotated/missing tag behavior; mocked failure and credential
+  isolation paths passed.
+- Complete seven-asset fixture: before visibility 22 authenticated Latest
+  checks, zero anonymous metadata reads; first public proof two anonymous
+  REST metadata reads + one public Git tag observation + all seven public
+  downloads. No mutation retry. Quota preflight threshold now two, not
+  three; preflight/backoff policy otherwise unchanged pending P1b.
+- Actual credential-free read-only public v1.4.0 tag matched original
+  `47f383dc0ad5bd5759fca607fd9d19a06ab4d146`.
+  This establishes the Git transport observation, not a new receipt or
+  end-to-end publication. No GitHub write, tag mutation, intent resume,
+  or new release was dispatched by the test.
+- P1a implementation and focused validation complete locally; hosted
+  exact-head and full integrated release acceptance remain open.
+  P1b must review long preflight waits, release serialization, actual
+  quota observations and remaining public REST calls before changing
+  the wait policy. Do not count a fixture as a hosted latency saving.
