@@ -49,7 +49,7 @@ func forwardManifestBytes(m Manifest) ([]byte, error) {
 func validateForwardReceipt(r ForwardUpgradeReceipt) error {
 	transition, err := forwardUpgradeTransition(r.Review.Source, r.Review.Target)
 	route, routeErr := forwardSchemaRouteFor(r.Review.Source, r.Review.Target)
-	if r.CandidateState != "" || r.RecoveryHint != "" || err != nil || routeErr != nil || !slices.Equal(route, r.Review.SchemaRoute) || transition != "FORWARD" || r.Schema != forwardReceiptSchemaFor(route) || r.Review.Schema != forwardReviewSchemaFor(route) ||
+	if r.CandidateState != "" || r.RecoveryHint != "" || err != nil || routeErr != nil || !slices.Equal(route, r.Review.SchemaRoute) || transition != "FORWARD" || r.Schema != forwardReceiptSchemaFor(route, r.Review.ProjectEvolution != nil) || r.Review.Schema != forwardReviewSchemaFor(route, r.Review.ProjectEvolution != nil) ||
 		r.Review.Baseline != r.Review.Source.Build.ForwardBaseline || r.Review.Transition != transition ||
 		r.Review.ReviewSHA256 != forwardReviewDigest(r.Review) ||
 		!validRetirementReviewSHA(r.Review.HostSHA256) || !validRetirementReviewSHA(r.Review.ManifestSHA) ||
@@ -61,10 +61,13 @@ func validateForwardReceipt(r ForwardUpgradeReceipt) error {
 		r.SourceManifest.UnitSHA256 != r.Review.UnitSHA256 || r.SourceManifest.RestartRequired ||
 		r.SourceManifest.ServiceUser != "boxweave" || r.SourceManifest.StateDir != "/var/lib/boxweave" ||
 		r.SourceManifest.BinaryPath != "/usr/local/bin/boxweave" || r.SourceManifest.Socket != "/var/lib/incus/unix.socket.user" ||
-		!forwardReceiptPhaseValid(r.Phase, len(route) != 0) {
+		!forwardReceiptPhaseValid(r.Phase, len(route) != 0 || r.Review.ProjectEvolution != nil) {
 		return errors.New("UPGRADE_RECEIPT_IDENTITY_UNVERIFIED")
 	}
-	if len(route) != 0 && (r.Review.RetainedCreateID != "" || r.Review.RetainedCreateSHA != "" || r.Review.RetainedUpdateID != "" || r.Review.RetainedUpdateSHA != "" || r.Review.Pending != 0 || len(r.Review.PersistentBlockers) != 0) {
+	if r.Review.ProjectEvolution != nil && !r.Review.ProjectEvolution.valid() {
+		return errors.New("UPGRADE_RECEIPT_PROJECT_EVOLUTION_INVALID")
+	}
+	if (len(route) != 0 || r.Review.ProjectEvolution != nil) && (r.Review.RetainedCreateID != "" || r.Review.RetainedCreateSHA != "" || r.Review.RetainedUpdateID != "" || r.Review.RetainedUpdateSHA != "" || r.Review.Pending != 0 || len(r.Review.PersistentBlockers) != 0) {
 		return errors.New("UPGRADE_SCHEMA_MIGRATION_UNSETTLED_WORK")
 	}
 	if !deliveryUnitTransitionValid(Plan{User: r.SourceManifest.ServiceUser, StateDir: r.SourceManifest.StateDir, BinaryPath: r.SourceManifest.BinaryPath, Socket: r.SourceManifest.Socket, Project: r.SourceManifest.Project}, r.Review) {

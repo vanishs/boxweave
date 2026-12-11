@@ -15,14 +15,95 @@ on:
 permissions:
   contents: read
 jobs:
-  installed:
+  upgrade_120:
+    if: github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    concurrency:
+      group: schema-evolution-pr-${{ github.event.pull_request.number }}-1.2.0
+      cancel-in-progress: false
+    env:
+      RUNNER_ENVIRONMENT: github-hosted
+      SCHEMA_SOURCE: 1.2.0
+      SCHEMA_HEAD: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Verify real installed schema evolution on independent VM
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh scripts/schema_evolution_installed.sh | tee "$RUNNER_TEMP/schema-evolution.log"
+          grep -Fxq "E3A_INSTALLED_SCHEMA_EVOLUTION=PASS $SCHEMA_SOURCE $SCHEMA_HEAD" "$RUNNER_TEMP/schema-evolution.log"
+  upgrade_110:
+    if: github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: upgrade_120
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    concurrency:
+      group: schema-evolution-pr-${{ github.event.pull_request.number }}-1.1.0
+      cancel-in-progress: false
+    env:
+      RUNNER_ENVIRONMENT: github-hosted
+      SCHEMA_SOURCE: 1.1.0
+      SCHEMA_HEAD: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Verify real installed schema evolution on independent VM
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh scripts/schema_evolution_installed.sh | tee "$RUNNER_TEMP/schema-evolution.log"
+          grep -Fxq "E3A_INSTALLED_SCHEMA_EVOLUTION=PASS $SCHEMA_SOURCE $SCHEMA_HEAD" "$RUNNER_TEMP/schema-evolution.log"
+  upgrade_100:
+    if: github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: upgrade_110
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    concurrency:
+      group: schema-evolution-pr-${{ github.event.pull_request.number }}-1.0.0
+      cancel-in-progress: false
+    env:
+      RUNNER_ENVIRONMENT: github-hosted
+      SCHEMA_SOURCE: 1.0.0
+      SCHEMA_HEAD: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Verify real installed schema evolution on independent VM
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh scripts/schema_evolution_installed.sh | tee "$RUNNER_TEMP/schema-evolution.log"
+          grep -Fxq "E3A_INSTALLED_SCHEMA_EVOLUTION=PASS $SCHEMA_SOURCE $SCHEMA_HEAD" "$RUNNER_TEMP/schema-evolution.log"
+  baseline:
+    needs: upgrade_100
     if: github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
-        source: ['1.0.0', '1.3.2', 'fresh-v9']
+        source: ['1.3.2', 'fresh-v9']
     concurrency:
       group: schema-evolution-pr-${{ github.event.pull_request.number }}-${{ matrix.source }}
       cancel-in-progress: false

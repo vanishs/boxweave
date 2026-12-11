@@ -37,6 +37,14 @@ first="$(sha256sum "$work/candidate-a" | cut -d' ' -f1)"
 second="$(sha256sum "$work/candidate-b" | cut -d' ' -f1)"
 test "$first" != "$second"
 case "${SCHEMA_SOURCE:?}" in
+  1.2.0)
+    old_sha=7721f6ae5a7e9e5e2160beaad1c351b923a8018b63af207839ab7c34eb453cb4
+    wrapper_sha=cc9a6e3703eb2bed397a1d56af58e20390c35f42678d669f57430487d9b7e5c6
+    old_commit=b03327fe8e699ea3ef221b6d797b4ae695ff1ac2 ;;
+  1.1.0)
+    old_sha=46d75225b5cf336f77db8c7e75a0f379433a152963676cf5397fa51d90d3dd64
+    wrapper_sha=3fb30f952f56d1c83e8a803ca000a8e7995a039123acb69ba5fc51ac6b49b2ef
+    old_commit=d49f77ab64daf456a687d48465626c3daaebe9c3 ;;
   1.0.0)
     old_sha=4ec495db0c1ca450b6eb633b470cd0b4b14c74102b5e9cb95cc84d5a9c1ed9f5
     wrapper_sha=9a2eb16bbc6e987fb28de3d10137a25bda4568017a30d18b075113a6c6c95d22

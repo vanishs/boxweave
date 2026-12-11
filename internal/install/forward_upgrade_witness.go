@@ -336,6 +336,9 @@ func forwardNativeObserved(ctx context.Context, p Plan, l state.MaintenanceLedge
 }
 
 func forwardNativeObservedVersion(ctx context.Context, p Plan, l state.MaintenanceLedger, advisePreparation bool, version int) (ForwardNativeWitness, error) {
+	return forwardNativeObservedProject(ctx, p, l, advisePreparation, version, nil, "target")
+}
+func forwardNativeObservedProject(ctx context.Context, p Plan, l state.MaintenanceLedger, advisePreparation bool, version int, evolution *ForwardProjectEvolution, required string) (ForwardNativeWitness, error) {
 	var zero ForwardNativeWitness
 	boot, err := forwardBootEpoch()
 	if err != nil {
@@ -366,7 +369,24 @@ func forwardNativeObservedVersion(ctx context.Context, p Plan, l state.Maintenan
 	afterProject := nativePrepareProject(pre.BeforeProject)
 	historical := false
 	_, _, nw, err := nativePeerFreshQuarantineRead(ctx, c, r, "")
-	if err != nil && advisePreparation && len(forwardBlockingOriginals(l)) == 0 {
+	var projectTarget *api.ProjectPut
+	if evolution != nil {
+		pr, tag, e := c.UseProject(p.Project).GetProject(p.Project)
+		if e != nil || pr == nil || pr.Name != p.Project || tag == "" {
+			return zero, errors.New("UPGRADE_PROJECT_ENDPOINT_UNVERIFIED")
+		}
+		actual := pr.Writable()
+		target, _, e := evolution.endpoint(pre, actual, r.Bridge, required)
+		if e != nil {
+			return zero, e
+		}
+		pf, _, bridge, e := nativePeerFreshQuarantineReadPolicy(ctx, c, r, "", &actual)
+		if e != nil || !reflect.DeepEqual(pf.Writable(), pre.AfterProfile) || !reflect.DeepEqual(bridge.Writable(), pre.Bridge) {
+			return zero, errors.New("UPGRADE_PROJECT_TOPOLOGY_UNVERIFIED")
+		}
+		nw, err, afterProject, projectTarget = bridge, nil, actual, &target
+	}
+	if err != nil && evolution == nil && advisePreparation && len(forwardBlockingOriginals(l)) == 0 {
 		pr, tag, e := c.UseProject(p.Project).GetProject(p.Project)
 		if e == nil && pr != nil && tag != "" && historicalProjectDefaultsOnly(pre, pr.Writable(), r.Bridge) {
 			actual := pr.Writable()
@@ -392,6 +412,7 @@ func forwardNativeObservedVersion(ctx context.Context, p Plan, l state.Maintenan
 	i := MaintenanceInstallation{Adapter: "EXACT_RUNNING_OBSERVER_BINARY", Mode: "SCOPED_V2", Preimage: me("OBSERVED", ""),
 		bridge: r.Bridge, acl: pre.Quarantine.Name, beforeProject: pre.BeforeProject, afterProject: afterProject,
 		beforeProfile: pre.BeforeProfile, afterProfile: pre.AfterProfile, bridgePut: &pre.Bridge}
+	i.forwardProjectTarget = projectTarget
 	q := pre.Quarantine.NetworkACLPut
 	i.aclPut = &q
 	n := ObserveMaintenanceNative(ctx, p, i, &l)
@@ -416,8 +437,15 @@ func forwardNativeObservedVersion(ctx context.Context, p Plan, l state.Maintenan
 	if historical {
 		return zero, errors.New("UPGRADE_HISTORICAL_PROJECT_PREPARATION_REQUIRED")
 	}
+	runtimeSHA := n.Evidence.SHA256
+	if evolution != nil {
+		if !validRetirementReviewSHA(n.forwardRuntimeSHA256) {
+			return zero, errors.New("UPGRADE_PROJECT_CONTINUITY_UNVERIFIED")
+		}
+		runtimeSHA = n.forwardRuntimeSHA256
+	}
 	return ForwardNativeWitness{BootSHA256: boot, StructureSHA256: n.forwardStructureSHA256,
-		RuntimeSHA256: nativePrepareStateDigest("forward-native-v2", n.Evidence.SHA256, incus["MainPID"],
+		RuntimeSHA256: nativePrepareStateDigest("forward-native-v2", runtimeSHA, incus["MainPID"],
 			guard["ActiveEnterTimestampMonotonic"], pids), BootPowerMatches: n.forwardBootPowerMatches}, nil
 }
 

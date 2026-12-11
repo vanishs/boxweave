@@ -589,10 +589,22 @@ def valid_forward_review_schema(review):
         route = review.get("schema_route", [])
         if source is None or target is None or review.get("baseline") != source[0]:
             return False
-        if source == target:
+        project = review.get("project_evolution")
+        if project is not None:
+            if (not isinstance(project, dict)
+                    or not SHA_RE.fullmatch(str(project.get("source_sha256", "")))
+                    or not SHA_RE.fullmatch(str(project.get("target_sha256", "")))
+                    or project["source_sha256"] == project["target_sha256"]
+                    or not isinstance(project.get("changes"), list) or not project["changes"]):
+                return False
+        if source == target and project is None:
             return review.get("schema") == 1 and route == []
-        return (source == (FORWARD_BASELINE, 8) and target == (SCHEMA9_FORWARD_BASELINE, 9)
-                and review.get("schema") == 2 and route == SCHEMA8_TO_9_ROUTE
+        schema_change = (source == (FORWARD_BASELINE, 8) and target == (SCHEMA9_FORWARD_BASELINE, 9)
+                         and route == SCHEMA8_TO_9_ROUTE)
+        native_change = (source == target == (SCHEMA9_FORWARD_BASELINE, 9)
+                         and project is not None and route == [])
+        return ((schema_change or native_change)
+                and review.get("schema") == 2
                 and review.get("transition") == "FORWARD"
                 and review.get("pending_originals") == 0
                 and not any(review.get(key) for key in ("retained_create_id", "retained_create_sha256",
@@ -674,6 +686,7 @@ def upgrade_postflight(args, receipt, review):
             or receipt.get("review", {}).get("review_sha256") != review["review_sha256"]
             or receipt.get("review", {}).get("target") != review["target"]
             or receipt.get("review", {}).get("schema_route", []) != review.get("schema_route", [])
+            or receipt.get("review", {}).get("project_evolution") != review.get("project_evolution")
             or receipt.get("review", {}).get("project") != args.project):
         raise InstallError("UPGRADE_PHASE_UNVERIFIED: inspect --upgrade-status; do not retry blindly")
     if (receipt["phase"] == "EXACT_NOOP") != (review["transition"] == "EXACT_NOOP"):
@@ -854,7 +867,7 @@ def original_upgrade(args, host_digest):
         original, _ = private_json(FORWARD_RECEIPT, 0, mode=0o644)
         if original.get("schema") == 3:
             review = original.get("review", {})
-            if (not valid_forward_review_schema(review) or not review.get("schema_route")
+            if (not valid_forward_review_schema(review) or not (review.get("schema_route") or review.get("project_evolution"))
                     or review.get("project") != args.project
                     or not SHA_RE.fullmatch(str(review.get("review_sha256", "")))
                     or not SHA_RE.fullmatch(str(review.get("target", {}).get("sha256", "")))

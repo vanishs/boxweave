@@ -29,6 +29,7 @@ type ForwardUpgradeIdentity struct {
 }
 
 type ForwardUpgradeReview struct {
+	ProjectEvolution   *ForwardProjectEvolution         `json:"project_evolution,omitempty"`
 	SchemaRoute        []state.ForwardSchemaStep        `json:"schema_route,omitempty"`
 	Schema             int                              `json:"schema"`
 	Baseline           string                           `json:"baseline"`
@@ -145,6 +146,11 @@ func writeForwardCandidate(path string, raw []byte) error {
 }
 
 func forwardReviewDigest(r ForwardUpgradeReview) string {
+	if r.ProjectEvolution != nil {
+		e := r.ProjectEvolution
+		r.ProjectEvolution = nil
+		return nativePrepareStateDigest("boxweave-forward-review-project-evolution-v1", forwardReviewDigest(r), e)
+	}
 	if len(r.SchemaRoute) != 0 {
 		route := r.SchemaRoute
 		r.SchemaRoute = nil
@@ -359,7 +365,17 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 		if len(r.Blockers) == 0 && r.RetainedCreateID == "" && r.RetainedUpdateID == "" {
 			l, _, e := forwardLedger(ctx, p, false, r)
 			if e == nil {
-				_, e = forwardNativeObservedVersion(ctx, p, l, true, source.StateSchema)
+				r.ProjectEvolution, e = reviewForwardProjectEvolution(ctx, p)
+				if r.ProjectEvolution != nil {
+					r.Schema = forwardReviewSchemaFor(r.SchemaRoute, true)
+					self, se := sha("/proc/self/exe")
+					if se != nil || self != r.Target.SHA256 {
+						e = errors.New("UPGRADE_PROJECT_TARGET_COORDINATOR_REQUIRED")
+					}
+				}
+			}
+			if e == nil {
+				_, e = forwardNativeObservedProject(ctx, p, l, true, source.StateSchema, r.ProjectEvolution, "source")
 			}
 			if e != nil {
 				r.Blockers = append(r.Blockers, e.Error())

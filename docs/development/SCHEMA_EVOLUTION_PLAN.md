@@ -811,6 +811,49 @@ The final integrated Labels candidate must still pass its own
 acceptance. Published user-facing compatibility claims remain gated.
 No merge or release was authorized.
 
+### E3c first slice — target-driven Project evolution (owner direction)
+
+The prior hosted rerun (48689669515, exact head 117c7e9) completed
+the real v1.3.2 interrupted migration and fresh-v9 lanes; the oldest
+1.0.0 lane still refused the native quarantine policy before any
+transition. This is a native environment gap, not a database route gap.
+
+Owner direction: implement the smallest target-driven Incus transition,
+then independently rehearse genuine released 1.2.0, 1.1.0 and 1.0.0 in
+that order. Normal installed upgrade with data and native continuity is
+the gate; only start the next source after the preceding one passes.
+Keep the existing 1.3.2 crash/resume and fresh-v9/same-schema baseline
+regression lanes separately. Do not add per-release migration switches
+or a generic Incus migration framework. Downgrade, structural network
+migration, arbitrary externally drifted Projects, and broader native
+resource conversion remain outside this slice.
+
+The upgrade Review binds the exact live Project writable preimage,
+the target computed by the existing required-capability SET and
+absent-only DEFAULT policy, and the explicit changed managed fields.
+Unmanaged keys and present defaults are retained. Existing immutable
+prepared-source records, scope, topology, Guard, ownership, active
+operation, persistent work, credential and other native/file
+continuity checks remain mandatory. The target is an independent
+native evolution, including same-schema eligible transitions; no
+database migration is invented for native-only evolution.
+
+During the existing fenced MIGRATING phase, the coordinator updates
+only the reviewed Project with the exact Incus ETag after quiescence.
+The original source and target endpoint digests are retained in the
+durable receipt. Source is required before the irreversible phase,
+either exact endpoint is recognizable while MIGRATING, and target is
+required before activation or target service startup. A lost native
+acknowledgement does not clear the original or authorize arbitrary
+replay. The independently double-read native witness projects only
+the approved Project value and its ETag to the reviewed target;
+all other resources and runtime identity remain bound. The original
+fresh-install preimage is not rewritten. Fresh install, uninstall and
+old reader semantics are not changed by this first slice.
+
+Acceptance remains open until actual hosted/native evidence passes.
+No L1 test3 or production Host mutation, publication or merge.
+
 ### Acceptance matrix and CI strategy
 
 | Family | Required proof |

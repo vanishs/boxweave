@@ -143,7 +143,7 @@ def main(project, source_dir, source_sha, first, second):
     assert os.geteuid() == 0 and os.environ.get("GITHUB_ACTIONS") == "true"
     assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
     source = os.environ["SCHEMA_SOURCE"]
-    assert source in ("1.0.0", "1.3.2", "fresh-v9")
+    assert source in ("1.0.0", "1.1.0", "1.2.0", "1.3.2", "fresh-v9")
     assert project == "user-" + command(["id", "-u", "boxweave"]).strip()
     assert digest(INSTALLED) == source_sha and not FENCE.exists() and not STAGED.exists()
     assert all(re.fullmatch("[a-f0-9]{64}", x) for x in (source_sha, first, second))
@@ -172,10 +172,25 @@ def main(project, source_dir, source_sha, first, second):
             seed = call_op(client, "box_exec", {"box_id": box_id, "argv": ["sh", "-c",
                 "printf 'schema-evolution-proof' > /tmp/schema-evolution-proof; cat /tmp/schema-evolution-proof"]}, "seed")
             guest_output(client, seed, b"schema-evolution-proof")
+        # Read the actual restricted Project, independently of Go's plan.
+        def project_config():
+            return json.loads(command(["incus", "query", "/1.0/projects/" + project]))["config"]
+        old_project = project_config()
         old_inode = LEDGER.stat().st_ino
         if source != "fresh-v9":
             planned = review(a, first, project)
             assert planned["schema_route"] == SCHEMA8_TO_9_ROUTE
+            if source in ("1.2.0", "1.1.0", "1.0.0"):
+                assert planned["ready"] and not planned["blockers"]
+                evolution = planned.get("project_evolution")
+                assert evolution and evolution["changes"], "expected reviewed target Project evolution"
+                expected = dict(old_project)
+                for row in evolution["changes"]:
+                    assert row["present"] == (row["key"] in old_project)
+                    assert old_project.get(row["key"], "") == row["actual"]
+                    expected[row["key"]] = row["expected"]
+                print("E3C_REVIEWED_PROJECT_KEYS", source, ",".join(row["key"] for row in evolution["changes"]), flush=True)
+
             if planned.get("blockers") == [HISTORICAL_PREPARATION]:
                 # Reuse the existing exact terminal test driver. This is a
                 # dedicated hosted fixture, not automated production consent.
@@ -191,12 +206,23 @@ def main(project, source_dir, source_sha, first, second):
             else:
                 wrapped_upgrade(a, first, project, planned)
         assert digest(INSTALLED) == first and LEDGER.stat().st_ino == old_inode
+        if source in ("1.2.0", "1.1.0", "1.0.0"):
+            assert project_config() == expected, "unexpected Project changes"
+            assert project_config()["restricted.devices.gpu"] == "allow"
+            print("E3C_PROJECT_EVOLUTION_VERIFIED", source, flush=True)
+
         assert not FENCE.exists() and not STAGED.exists()
         with LoopbackMCP(token=token, allow_mutations=True, timeout=60) as client:
             verify(client, project, "1.4.0-rc.1", 9, box_id, original, create_args, native_pid)
             guest_output(client, seed, b"schema-evolution-proof")
             read = call_op(client, "box_exec", {"box_id": box_id, "argv": ["cat", "/tmp/schema-evolution-proof"]}, "read-after-v9")
             guest_output(client, read, b"schema-evolution-proof")
+        if source in ("1.2.0", "1.1.0", "1.0.0"):
+            # Owner acceptance: normal historical-to-target upgrade plus
+            # exact native/guest/actor/replay continuity is the stage gate.
+            # The separate baseline jobs retain v9-to-v9 coverage.
+            print("E3A_INSTALLED_SCHEMA_EVOLUTION=PASS", source, os.environ["SCHEMA_HEAD"], flush=True)
+            return
         planned = review(b, second, project)
         assert not planned.get("schema_route") and planned["source"]["build"]["state_schema"] == 9
         wrapped_upgrade(b, second, project, planned)

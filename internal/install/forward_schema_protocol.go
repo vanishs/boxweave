@@ -46,14 +46,14 @@ func forwardSchemaRouteFor(from, to ForwardUpgradeIdentity) ([]state.ForwardSche
 	return route, nil
 }
 
-func forwardReviewSchemaFor(route []state.ForwardSchemaStep) int {
-	if len(route) != 0 {
+func forwardReviewSchemaFor(route []state.ForwardSchemaStep, project ...bool) int {
+	if len(route) != 0 || (len(project) == 1 && project[0]) {
 		return 2
 	}
 	return 1
 }
-func forwardReceiptSchemaFor(route []state.ForwardSchemaStep) int {
-	if len(route) != 0 {
+func forwardReceiptSchemaFor(route []state.ForwardSchemaStep, project ...bool) int {
+	if len(route) != 0 || (len(project) == 1 && project[0]) {
 		return forwardMigrationReceiptSchema
 	}
 	return forwardReceiptSchema
@@ -113,7 +113,7 @@ func forwardCancellationAllowed(r ForwardUpgradeReceipt) bool {
 // observe the exact endpoint before deciding whether any write is needed.
 // The proof callback must independently match sealed ledger/files/native.
 func advanceForwardSchemaActivation(r *ForwardUpgradeReceipt, observed int, persist func(ForwardUpgradeReceipt) error, migrate, verify func() error) error {
-	if len(r.Review.SchemaRoute) != 0 {
+	if len(r.Review.SchemaRoute) != 0 || r.Review.ProjectEvolution != nil {
 		source, target := r.Review.Source.Build.StateSchema, r.Review.Target.Build.StateSchema
 		if r.Phase == "SEALED" {
 			if observed != source {
