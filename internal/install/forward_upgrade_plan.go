@@ -51,6 +51,7 @@ type ForwardUpgradeReview struct {
 	RetainedCreateSHA  string                           `json:"retained_create_sha256,omitempty"`
 	RetainedUpdateID   string                           `json:"retained_update_id,omitempty"`
 	RetainedUpdateSHA  string                           `json:"retained_update_sha256,omitempty"`
+	RetainedLocal      []ForwardLocalOriginal           `json:"retained_local,omitempty"`
 
 	// Advisory only; omitted for an idle inventory and not part of the approval digest.
 	NativeOperations *ForwardNativeOperationSummary `json:"native_operations,omitempty"`
@@ -159,6 +160,12 @@ func forwardReviewDigest(r ForwardUpgradeReview) string {
 		target := r.DeliveryUnitSHA256
 		r.DeliveryUnitSHA256 = ""
 		return nativePrepareStateDigest("boxweave-forward-review-delivery-unit-v1", forwardReviewDigest(r), target)
+	}
+
+	if len(r.RetainedLocal) != 0 {
+		local := r.RetainedLocal
+		r.RetainedLocal = nil
+		return nativePrepareStateDigest("boxweave-forward-review-local-v1", forwardReviewDigest(r), local)
 	}
 
 	// Bind exact installed identity and target, not a changing count or a
@@ -303,8 +310,18 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 				// receipt. Never let an older binary execute this exception.
 				self, e := sha("/proc/self/exe")
 				if len(r.SchemaRoute) == 0 && r.Transition == "FORWARD" && len(r.Blockers) == 0 && e == nil && self == r.Target.SHA256 {
+					local, localErr := forwardReviewLocalSet(ctx, p, ledger, source.StateSchema)
+					if localErr == nil && len(local) == r.Pending {
+						r.RetainedLocal = local
+						if len(r.PersistentBlockers) == 1 && r.PersistentBlockers[0].Domain == "operations" && r.PersistentBlockers[0].Count == len(local) {
+							r.PersistentBlockers = nil
+						}
+					}
 					id := blockingOriginals[0].ID
 					switch {
+					case len(r.RetainedLocal) != 0:
+						// Full ledger/native/Project review follows below.
+
 					case forwardRetainableCreate(ledger, id):
 						proof, _, e := forwardReadAbsentCreate(ctx, p, id)
 						if e == nil {
@@ -338,7 +355,7 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 						}
 					}
 				}
-				if r.RetainedCreateID == "" && r.RetainedUpdateID == "" {
+				if r.RetainedCreateID == "" && r.RetainedUpdateID == "" && len(r.RetainedLocal) == 0 {
 					r.Blockers = append(r.Blockers, "UPGRADE_UNSETTLED_ORIGINALS: reconcile without replay; only exact reviewed retained-original routes are supported")
 				}
 			}

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -44,12 +45,15 @@ func forwardLedgerVersion(ctx context.Context, p Plan, cold bool, review Forward
 	if review.RetainedUpdateID != "" {
 		retainable = review.RetainedCreateID == "" && forwardRetainableUpdate(l, review.RetainedUpdateID)
 	}
+	if len(review.RetainedLocal) != 0 {
+		retainable = forwardLocalReviewValid(review)
+	}
 	if err != nil || !retainable || l.ForeignRows != 0 ||
 		l.OrphanBindings != 0 || l.OrphanFences != 0 || len(l.LegacyPending) != 0 || len(l.LegacyCompactions) != 0 {
 		return zero, "", errors.New("UPGRADE_LEDGER_UNSETTLED_OR_SCOPE_UNVERIFIED")
 	}
 	if len(review.SchemaRoute) != 0 {
-		if len(review.SchemaRoute) != 1 || review.RetainedCreateID != "" || review.RetainedUpdateID != "" || len(forwardBlockingOriginals(l)) != 0 {
+		if len(review.SchemaRoute) != 1 || len(review.RetainedLocal) != 0 || review.RetainedCreateID != "" || review.RetainedUpdateID != "" || len(forwardBlockingOriginals(l)) != 0 {
 			return zero, "", errors.New("UPGRADE_SCHEMA_MIGRATION_UNSETTLED_WORK")
 		}
 		digest, e := s.ForwardMigrationDigest(ctx, review.SchemaRoute[0], version)
@@ -69,6 +73,14 @@ func forwardLedgerVersion(ctx context.Context, p Plan, cold bool, review Forward
 			return zero, "", errors.New("UPGRADE_RETAINED_UPDATE_EVIDENCE_CHANGED_OR_UNVERIFIED")
 		}
 		digest, e := s.ForwardUpgradeDigestRetainingUpdate(ctx, p.Project, review.RetainedUpdateID, original)
+		return l, digest, e
+	}
+	if len(review.RetainedLocal) != 0 {
+		actual, seals, e := forwardReadLocalSet(ctx, p, s, l)
+		if e != nil || !slices.Equal(actual, review.RetainedLocal) {
+			return zero, "", errors.New("UPGRADE_LOCAL_ORIGINAL_EVIDENCE_CHANGED_OR_UNVERIFIED")
+		}
+		digest, e := s.ForwardUpgradeDigestRetainingLocal(ctx, p.Project, seals)
 		return l, digest, e
 	}
 	digest, err := s.ForwardUpgradeDigest(ctx)

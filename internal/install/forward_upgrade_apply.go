@@ -67,7 +67,7 @@ func forwardOriginal(p Plan, r ForwardUpgradeReceipt, reviewed string) error {
 	}
 	self, err := sha("/proc/self/exe")
 	if err != nil || self != r.Review.Source.SHA256 && self != r.Review.Target.SHA256 ||
-		(len(r.Review.SchemaRoute) != 0 || r.Review.ProjectEvolution != nil || r.Review.RetainedCreateID != "" || r.Review.RetainedUpdateID != "" || r.Review.DeliveryUnitSHA256 != "") && self != r.Review.Target.SHA256 {
+		(len(r.Review.SchemaRoute) != 0 || r.Review.ProjectEvolution != nil || r.Review.RetainedCreateID != "" || r.Review.RetainedUpdateID != "" || len(r.Review.RetainedLocal) != 0 || r.Review.DeliveryUnitSHA256 != "") && self != r.Review.Target.SHA256 {
 		return errors.New("UPGRADE_INVOKING_EXECUTABLE_NOT_ORIGINAL")
 	}
 	return nil

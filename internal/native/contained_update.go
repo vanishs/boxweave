@@ -27,6 +27,20 @@ func ContainedStoppedUpdateInstance(inst *api.Instance, project, name, uuid, bri
 	return ValidatePeerACLBox(inst, project, bridge, acl, PeerACLBox{Name: name, UUID: uuid, MAC: mac, IPv4: ipv4, IPv6: ipv6}, false) == nil
 }
 
+// ContainedStoppedLocalInstance is a maintenance-only observation. Existing
+// configured GPU devices are permitted only when their exact typed local and
+// effective configuration verifies and the container is stopped. This grants
+// no GPU allocation, recovery, claim release, or native power authority.
+func ContainedStoppedLocalInstance(inst *api.Instance, project, name, uuid, bridge, acl, mac, ipv4, ipv6 string) bool {
+	if inst == nil || inst.Name != name || inst.Project != project || inst.Type != "container" || inst.Status != "Stopped" || inst.Config["volatile.uuid"] != uuid {
+		return false
+	}
+	if _, ok := observedGPU(inst); !ok {
+		return false
+	}
+	return ValidatePeerACLBox(inst, project, bridge, acl, PeerACLBox{Name: name, UUID: uuid, MAC: mac, IPv4: ipv4, IPv6: ipv6}, false) == nil
+}
+
 // ObserveContainedUpdate is read-only and uses the existing confined
 // local client. A missing receipt and an idle inventory cannot prove a
 // historical outcome; they are prerequisites for an explicit local review.

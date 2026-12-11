@@ -591,6 +591,27 @@ def valid_forward_review_schema(review):
                     or project["source_sha256"] == project["target_sha256"]
                     or not isinstance(project.get("changes"), list) or not project["changes"]):
                 return False
+        local = review.get("retained_local", [])
+        if local:
+            if (not isinstance(local, list) or len(local) > 128
+                    or type(review.get("pending_originals")) is not int
+                    or review.get("pending_originals") != len(local)
+                    or review.get("transition") != "FORWARD" or source != target or route
+                    or any(review.get(key) for key in ("retained_create_id", "retained_create_sha256",
+                        "retained_update_id", "retained_update_sha256", "persistent_blockers"))):
+                return False
+            ids = []
+            for item in local:
+                if (not isinstance(item, dict) or set(item) != {"id", "sha256"}
+                        or not isinstance(item["id"], str) or not re.fullmatch(r"[0-9a-f]{32}", item["id"])
+                        or not isinstance(item["sha256"], str) or not SHA_RE.fullmatch(item["sha256"])):
+                    return False
+                ids.append(item["id"])
+            if ids != sorted(set(ids)):
+                return False
+            return review.get("schema") == (2 if project is not None else 1)
+        if local != []:
+            return False
         if source == target and project is None:
             return review.get("schema") == 1 and route == []
         schema_change = (source[1] < target[1] and bool(route)
@@ -662,7 +683,7 @@ def verify_upgrade_review(review, args, manifest, sha, version, source, preparat
             or review.get("blockers") != ([HISTORICAL_PREPARATION] if preparation else [])
             or review.get("transition") not in (("FORWARD",) if preparation else ("FORWARD", "EXACT_NOOP"))
             or (preparation and (review.get("pending_originals") != 0
-                                 or review.get("retained_create_id") or review.get("retained_update_id")
+                                 or review.get("retained_create_id") or review.get("retained_update_id") or review.get("retained_local")
                                  or review.get("persistent_blockers")))
             or old.get("sha256") != manifest["binary_sha256"]
             or old["build"].get("version") != manifest["version"]

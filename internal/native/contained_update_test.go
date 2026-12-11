@@ -86,3 +86,35 @@ func TestContainedUpdateNativeProof(t *testing.T) {
 		})
 	}
 }
+
+func TestContainedStoppedLocalInstance(t *testing.T) {
+	for _, fault := range []string{"exact", "gpu-configured", "marker-drift", "running", "uuid-drift", "nic-drift"} {
+		t.Run(fault, func(t *testing.T) {
+			fixture, boxes := peerACLFixture()
+			b := boxes[0]
+			inst := fixture.instances[b.Name]
+			inst.Status = "Stopped"
+			inst.Type = "container"
+			switch fault {
+			case "gpu-configured":
+				g := GPUSelection{PCI: "0000:00:02.0", VendorID: "8086", ProductID: "1912"}
+				inst.Config[gpuIntentKey] = g.marker()
+				inst.ExpandedConfig = api.ConfigMap{gpuIntentKey: g.marker()}
+				inst.Devices[gpuDeviceName] = g.device()
+				inst.ExpandedDevices[gpuDeviceName] = g.device()
+			case "marker-drift":
+				inst.Config[gpuIntentKey] = "unexpected"
+			case "running":
+				inst.Status = "Running"
+			case "uuid-drift":
+				inst.Config["volatile.uuid"] = "other"
+			case "nic-drift":
+				inst.ExpandedDevices["eth0"]["ipv4.address"] = "10.42.83.99"
+			}
+			got := ContainedStoppedLocalInstance(inst, "user-1001", b.Name, b.UUID, "bwbr0", "bw-s4b2-native", b.MAC, b.IPv4, b.IPv6)
+			if got != (fault == "exact" || fault == "gpu-configured") {
+				t.Fatal(fault, got)
+			}
+		})
+	}
+}

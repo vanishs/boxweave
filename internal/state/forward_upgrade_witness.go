@@ -22,12 +22,36 @@ type ForwardPersistentBlocker struct {
 }
 
 func forwardPersistentBlockers(ctx context.Context, tx *sql.Tx, retainedID string) ([]ForwardPersistentBlocker, error) {
+	ids := []string{}
+	if retainedID != "" {
+		ids = append(ids, retainedID)
+	}
+	return forwardPersistentBlockersForRetained(ctx, tx, ids)
+}
+
+func forwardPersistentBlockersForRetained(ctx context.Context, tx *sql.Tx, retainedIDs []string) ([]ForwardPersistentBlocker, error) {
+	if len(retainedIDs) > 128 {
+		return nil, ErrInvalid
+	}
+	args := make([]any, 0, len(retainedIDs))
+	seen := map[string]bool{}
+	for _, id := range retainedIDs {
+		if !validHexID(id) || seen[id] {
+			return nil, ErrInvalid
+		}
+		seen[id] = true
+		args = append(args, id)
+	}
+	exclude := ""
+	if len(args) > 0 {
+		exclude = " AND o.id NOT IN (" + strings.TrimSuffix(strings.Repeat("?,", len(args)), ",") + ")"
+	}
 	out := []ForwardPersistentBlocker{}
 	for _, c := range []struct {
 		domain, query string
 		args          []any
 	}{
-		{"operations", "SELECT count(*) FROM operations o WHERE o.state NOT IN ('SUCCEEDED','FAILED','CANCELLED') AND NOT (o.action='box_wait_ready' AND o.state='TIMED_OUT') AND o.id<>? AND NOT (" + reviewedContainedUpdateReleasedSQL + ")", []any{retainedID}},
+		{"operations", "SELECT count(*) FROM operations o WHERE o.state NOT IN ('SUCCEEDED','FAILED','CANCELLED') AND NOT (o.action='box_wait_ready' AND o.state='TIMED_OUT')" + exclude + " AND NOT (" + reviewedContainedUpdateReleasedSQL + ")", args},
 		{"claim_lineage", "SELECT count(*) FROM operation_resource_claims c LEFT JOIN operations o ON o.id=c.operation_id WHERE o.id IS NULL OR c.layer!=o.layer", nil},
 		{"file_transfers", "SELECT count(*) FROM file_transfers WHERE state IN ('RESERVED','FINALIZING','UNKNOWN')", nil},
 		{"file_transfer_ranges", "SELECT count(*) FROM file_transfer_ranges WHERE state='PENDING'", nil},
@@ -68,7 +92,7 @@ func (s *DiagnosticSnapshot) ReviewForwardPersistentWork(ctx context.Context) ([
 // Refuse unsettled local cleanup in addition to business originals. The
 // live database is not opened or modified by this method.
 func (s *DiagnosticSnapshot) ForwardUpgradeDigest(ctx context.Context) (string, error) {
-	return s.forwardUpgradeDigest(ctx, "", "", "", "", false)
+	return s.forwardUpgradeDigest(ctx, "", "", "", "", false, nil)
 }
 
 // ForwardUpgradeDigestRetainingCreate binds the exact protected pre-lifecycle
@@ -78,7 +102,7 @@ func (s *DiagnosticSnapshot) ForwardUpgradeDigestRetainingCreate(ctx context.Con
 	if !validHexID(id) || !scopedPeerSHA(originalSHA) {
 		return "", ErrInvalid
 	}
-	return s.forwardUpgradeDigest(ctx, project, bridge, id, originalSHA, false)
+	return s.forwardUpgradeDigest(ctx, project, bridge, id, originalSHA, false, nil)
 }
 
 // ForwardUpgradeDigestRetainingUpdate preserves the exact unresolved Update
@@ -88,10 +112,24 @@ func (s *DiagnosticSnapshot) ForwardUpgradeDigestRetainingUpdate(ctx context.Con
 	if !validHexID(id) || !scopedPeerSHA(originalSHA) {
 		return "", ErrInvalid
 	}
-	return s.forwardUpgradeDigest(ctx, project, "", id, originalSHA, true)
+	return s.forwardUpgradeDigest(ctx, project, "", id, originalSHA, true, nil)
 }
 
-func (s *DiagnosticSnapshot) forwardUpgradeDigest(ctx context.Context, project, bridge, retainedID, originalSHA string, retainedUpdate bool) (string, error) {
+// LocalOriginalSeal binds a previously reviewed exact original, not a free
+// form bypass list. Each proof is independently rederived from this snapshot.
+type LocalOriginalSeal struct {
+	ID     string `json:"id"`
+	SHA256 string `json:"sha256"`
+}
+
+func (s *DiagnosticSnapshot) ForwardUpgradeDigestRetainingLocal(ctx context.Context, project string, originals []LocalOriginalSeal) (string, error) {
+	if !SafeDiagnosticProject(project) || len(originals) == 0 || len(originals) > 128 {
+		return "", ErrInvalid
+	}
+	return s.forwardUpgradeDigest(ctx, project, "", "", "", false, originals)
+}
+
+func (s *DiagnosticSnapshot) forwardUpgradeDigest(ctx context.Context, project, bridge, retainedID, originalSHA string, retainedUpdate bool, local []LocalOriginalSeal) (string, error) {
 	tx, err := s.store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return "", err
@@ -129,7 +167,23 @@ func (s *DiagnosticSnapshot) forwardUpgradeDigest(ctx context.Context, project, 
 			}
 		}
 	}
-	blockers, err := forwardPersistentBlockers(ctx, tx, retainedID)
+	ids := []string{}
+	if retainedID != "" {
+		ids = append(ids, retainedID)
+	}
+	seen := map[string]bool{}
+	for _, seal := range local {
+		if !validHexID(seal.ID) || !scopedPeerSHA(seal.SHA256) {
+			return "", ErrInvalid
+		}
+		proof, e := readMaintenanceLocalOriginalTx(ctx, tx, project, seal.ID)
+		if e != nil || proof.Original.Digest != seal.SHA256 || seen[proof.Original.Target.UUID] {
+			return "", ErrResourceLocked
+		}
+		seen[proof.Original.Target.UUID] = true
+		ids = append(ids, seal.ID)
+	}
+	blockers, err := forwardPersistentBlockersForRetained(ctx, tx, ids)
 	if err != nil {
 		return "", err
 	}

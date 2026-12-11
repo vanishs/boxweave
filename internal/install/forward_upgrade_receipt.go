@@ -65,7 +65,10 @@ func validateForwardReceipt(r ForwardUpgradeReceipt) error {
 	if r.Review.ProjectEvolution != nil && !r.Review.ProjectEvolution.valid() {
 		return errors.New("UPGRADE_RECEIPT_PROJECT_EVOLUTION_INVALID")
 	}
-	if (len(route) != 0 || r.Review.ProjectEvolution != nil) && (r.Review.RetainedCreateID != "" || r.Review.RetainedCreateSHA != "" || r.Review.RetainedUpdateID != "" || r.Review.RetainedUpdateSHA != "" || r.Review.Pending != 0 || len(r.Review.PersistentBlockers) != 0) {
+	if !forwardLocalReviewValid(r.Review) {
+		return errors.New("UPGRADE_RECEIPT_LOCAL_ORIGINALS_INVALID")
+	}
+	if (len(route) != 0 || r.Review.ProjectEvolution != nil) && (r.Review.RetainedCreateID != "" || r.Review.RetainedCreateSHA != "" || r.Review.RetainedUpdateID != "" || r.Review.RetainedUpdateSHA != "" || (r.Review.Pending != 0 && len(r.Review.RetainedLocal) == 0) || len(r.Review.PersistentBlockers) != 0) {
 		return errors.New("UPGRADE_SCHEMA_MIGRATION_UNSETTLED_WORK")
 	}
 	if !deliveryUnitTransitionValid(Plan{User: r.SourceManifest.ServiceUser, StateDir: r.SourceManifest.StateDir, BinaryPath: r.SourceManifest.BinaryPath, Socket: r.SourceManifest.Socket, Project: r.SourceManifest.Project}, r.Review) {
