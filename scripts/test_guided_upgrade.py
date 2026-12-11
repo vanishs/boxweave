@@ -496,6 +496,31 @@ class UpgradeInstallerTests(unittest.TestCase):
         review["target"]["build"].update(forward_baseline="scoped-v2-forward-v3", state_schema=9)
         return manifest, review
 
+    def test_retained_local_review_with_and_without_project_evolution(self):
+        manifest, review = self.identities()
+        args = self.args()
+        first = dict(id="a"*32, sha256="1"*64)
+        second = dict(id="b"*32, sha256="2"*64)
+        review.update(pending_originals=2, retained_local=[first, second])
+        verify = NS["verify_upgrade_review"]
+        verify(review, args, manifest, SHA, "1.1.0", "2"*40)
+        for changed in (
+                dict(pending_originals=1), dict(pending_originals=True),
+                dict(retained_local=[second, first]), dict(retained_local=[first, first]),
+                dict(retained_local=[dict(first, sha256="bad"), second]),
+                dict(retained_create_id="c"*32), dict(persistent_blockers=[{"domain":"operations","count":1}]),
+                dict(transition="EXACT_NOOP"), dict(schema=2),
+                dict(schema_route=[{"from":8,"to":9}])):
+            with self.subTest(changed=changed), self.assertRaisesRegex(ERR, "IDENTITY_OR_READINESS"):
+                verify(dict(review, **changed), args, manifest, SHA, "1.1.0", "2"*40)
+        evolution = dict(source_sha256="1"*64, target_sha256="2"*64,
+                         changes=[dict(key="restricted.containers.interception",
+                                       actual="", expected="allow", present=False)])
+        evolved = dict(review, schema=2, project_evolution=evolution)
+        verify(evolved, args, manifest, SHA, "1.1.0", "2"*40)
+        with self.assertRaisesRegex(ERR, "IDENTITY_OR_READINESS"):
+            verify(dict(evolved, schema=1), args, manifest, SHA, "1.1.0", "2"*40)
+
     def test_schema_migration_review_and_exact_staged_resume(self):
         manifest, review = self.migration_identities()
         args = self.args(confirm_host_sha256=OLD, upgrade_review_sha256=PREV)
