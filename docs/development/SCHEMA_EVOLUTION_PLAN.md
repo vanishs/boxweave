@@ -718,6 +718,99 @@ restart the old binary on committed v9, or edit the database manually.
 Published compatibility guidance remains pending demonstrated installed
 behavior. No publication, merge or L1 test3 mutation.
 
+### E3a.5 published-binary proof and hosted installed gate (2026-12-10)
+
+This supersedes the earlier E3a.5 preflight-only checkpoint. The independent
+nested lab and three previously used nested labs all report unconfined
+AppArmor in the guest; this alone does not establish the outer confinement
+or a migration defect. No isolation override, outer-host change, existing
+lab mutation or L1 test3 migration was performed.
+
+- Exact released amd64 binaries v1.0.0 and v1.3.2 were downloaded and
+  matched the GitHub release asset digests and build-info. The opt-in
+  `TestPublishedSchema8Migration` creates its private source DB with
+  each actual historical binary, then seeds synthetic nonempty test
+  rows via the existing Store APIs. Both real-release-produced layouts
+  passed exact v8 validation, actual existing-file v8-to-v9 transaction,
+  identical sealed digest and already-committed repeat, inode preservation,
+  active fixture credential and original cancelled Operation replay.
+  The v9 ordinary opener refuses v8; the actual old binary refuses v9,
+  both without changing the database bytes. This is real released-schema
+  evidence, not an installed native lifecycle or a real user's credential.
+  Original download `71f90ebc8604fc99e06fe5fc0c50b094`; test
+  `80035c7cca1ed24425abfca47098e2d4` exit 0 (0.700s).
+  Commit `17eb75ec00ad30ecbdbf2f99b383bb42cbe60136`.
+- Prior exact-head [quality run](https://github.com/vanishs/boxweave/actions/runs/48685691903)
+  passed both architecture builds but failed the complete offline Python
+  suite (1357 tests, one actual failure): the release gate's static
+  assertion still expected Schema 8. Corrected the assertion to the
+  exact Schema 9 candidate; all 17 focused stable-gate tests passed
+  (original `35c00a44a23532e8040d572b20107175`; its later fixture
+  admission error was corrected and rerun separately above).
+- Found and reproduced a real service-identity execution defect: the
+  root-private 0500 wrapper candidate cannot be re-executed as a
+  nonroot service actor via /proc/self/exe. A disposable Linux
+  cross-UID probe failed with permission denied on that path and
+  succeeded on the same bytes in a root-owned 0555 staged file
+  (original `64efe2c3a03371905d0ca3dacdba15ff`). The worker now
+  selects only the exact existing, independently verified protected
+  staged candidate; the child still verifies its own hash, parent,
+  receipt and inherited locks. No broader executable permission or
+  authorization mechanism. Real cross-UID and inherited-lock tests
+  passed (0.167s, original `5b9e7389e9d4fcdbb231d5beb066d65b`).
+  Commit `b4c43483a06a827cd6ce0106017da588edcfc6ff`.
+- That commit adds a focused independent hosted-VM proof using the
+  existing signed APT bootstrap and reviewed install paths, not a
+  replacement for the native/release matrix. The three lanes exercise
+  actual published v1.0.0, v1.3.2 and fresh v9; candidate versions
+  1.4.0-rc.1 and 1.4.0-rc.2 are test build identities only, not release
+  decisions. Require an actual running guest, original actor and
+  replay continuity, retained guest file/output and PID, original
+  inode, a bounded real coordinator interruption at MIGRATING for
+  v1.3.2 with exact-original wrapper Resume, and v9-to-v9 reviewed
+  upgrade. A missed phase cut is not a pass. Format, YAML, shell and
+  Python syntax checks passed (original `86fc0cfcccb4e660bb8e8b29adecc6a7`).
+  [Exact-source hosted run](https://github.com/vanishs/boxweave/actions/runs/48688693535)
+  has started; at this checkpoint no lane has a verified completed
+  result. [Quality](https://github.com/vanishs/boxweave/actions/runs/48688693474)
+  and [native](https://github.com/vanishs/boxweave/actions/runs/48688693630)
+  remain separate gates. No installed PASS is asserted.
+
+### E3a.6 candidate compatibility guidance (not release signoff)
+
+The intended supported transition is a verified published v1 stable
+Schema 8 / scoped-v2-schema8-forward-v2 installation to the exact
+reviewed newer Schema 9 / scoped-v2-forward-v3 candidate. Source
+declarations match across the eight published releases; actual released
+DB creation/transaction evidence now covers 1.0.0 and 1.3.2. Neither
+this nor a compatible version string proves native installation
+eligibility. Preserve unresolved originals and verify the reviewed
+native policy, unit, host, artifact and persistent-work gates. No
+unpublished older build is enrolled just because it has Schema 8.
+
+Use the matching verified target installer and normal explicit
+upgrade review/apply route, not fresh install over the existing
+controller. A schema migration never occurs on ordinary startup.
+On interruption, use the same target wrapper's upgrade-status and
+upgrade-resume with the original project, host digest and review
+digest. The protected staged target is the coordinator for the
+migration receipt; the historical binary cannot interpret it.
+DRAINING/SEALED are the only potentially cancellable phases with
+verified unchanged source. MIGRATING is already irreversible for
+cancellation even if SQLite has not yet committed. An exact committed
+target is recognized on Resume without repeating the transaction.
+Do not replace the candidate, edit the database or root receipt,
+restart the old binary on Schema 9, or attempt downgrade. Missing
+stage bytes, unexpected schema, changed witness or unresolved effects
+require exact local diagnosis using the existing original.
+
+E3a.5 still needs actual installed results, and E3a.6 final signoff
+needs that evidence plus final exact candidate review and applicable
+CI. P1.3 Labels lifecycle and P2 public MCP integration remain open.
+The final integrated Labels candidate must still pass its own
+acceptance. Published user-facing compatibility claims remain gated.
+No merge or release was authorized.
+
 ### Acceptance matrix and CI strategy
 
 | Family | Required proof |
