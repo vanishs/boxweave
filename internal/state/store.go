@@ -625,7 +625,9 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 	// Project, including siblings not present in the original two-Box claim.
 	// The SQLite admission writer provides a Project-wide exclusive barrier.
 	// A root UNKNOWN may NEVER be bypassed by generic recovery RELEASED.
-	if a.Action == "box_peer_set" || cascade {
+	if cascade && a.Action == "box_delete" {
+		_, err = deleteLocalSiblingsTx(ctx, tx, a.Layer, a.BoxUUID, a.Incarnation, a.ResourceKey, "")
+	} else if a.Action == "box_peer_set" {
 		err = admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o
             WHERE o.layer=? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')
             AND (o.action='box_peer_set' OR NOT EXISTS (SELECT 1 FROM recovery_audit r

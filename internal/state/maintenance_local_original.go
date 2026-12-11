@@ -163,7 +163,9 @@ type MaintenanceLocalOriginal struct {
 	Impact   MaintenanceImpact
 }
 
-func readMaintenanceLocalOriginalTx(ctx context.Context, tx *sql.Tx, project, id string) (MaintenanceLocalOriginal, error) {
+// Read the exact typed lineage without granting recovery authority. Callers
+// must separately establish their own transaction and native conflict scope.
+func readLocalOriginalLineageTx(ctx context.Context, tx *sql.Tx, project, id string) (MaintenanceLocalOriginal, error) {
 	var zero MaintenanceLocalOriginal
 	if !SafeDiagnosticProject(project) || !validHexID(id) {
 		return zero, ErrInvalid
@@ -183,15 +185,23 @@ func readMaintenanceLocalOriginalTx(ctx context.Context, tx *sql.Tx, project, id
 	if impact != ImpactBoxLocal {
 		return zero, ErrResourceLocked
 	}
-	parent, err := checkGenericRecoveryScopeTx(ctx, tx, t, "")
-	if err != nil || parent != "" {
-		return zero, ErrResourceLocked
-	}
 	var n int
 	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM operations WHERE native_operation_id=?", t.NativeID).Scan(&n); err != nil || n != 1 {
 		return zero, ErrResourceLocked
 	}
 	return MaintenanceLocalOriginal{Original: o, Impact: impact}, nil
+}
+
+func readMaintenanceLocalOriginalTx(ctx context.Context, tx *sql.Tx, project, id string) (MaintenanceLocalOriginal, error) {
+	p, err := readLocalOriginalLineageTx(ctx, tx, project, id)
+	if err != nil {
+		return MaintenanceLocalOriginal{}, err
+	}
+	parent, err := checkGenericRecoveryScopeTx(ctx, tx, p.Original.Target, "")
+	if err != nil || parent != "" {
+		return MaintenanceLocalOriginal{}, ErrResourceLocked
+	}
+	return p, nil
 }
 
 func (s *DiagnosticSnapshot) ReadMaintenanceLocalOriginal(ctx context.Context, project, id string) (MaintenanceLocalOriginal, error) {

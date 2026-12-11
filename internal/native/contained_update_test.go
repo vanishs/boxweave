@@ -118,3 +118,57 @@ func TestContainedStoppedLocalInstance(t *testing.T) {
 		})
 	}
 }
+
+type containedLocalFake struct {
+	*containedUpdateFake
+	state    *api.InstanceState
+	stateErr error
+}
+
+func (f *containedLocalFake) GetInstanceState(string) (*api.InstanceState, string, error) {
+	return f.state, "", f.stateErr
+}
+func TestP33ContainedLocalNativeWitness(t *testing.T) {
+	for _, fault := range []string{"exact", "gpu", "active", "live-receipt", "state-error", "pid", "running", "etag", "drift"} {
+		t.Run(fault, func(t *testing.T) {
+			fixture, boxes := peerACLFixture()
+			b := boxes[0]
+			inst := fixture.instances[b.Name]
+			inst.Status = "Stopped"
+			inst.Type = "container"
+			if fault == "gpu" {
+				g := GPUSelection{PCI: "0000:00:02.0", VendorID: "8086", ProductID: "1912"}
+				inst.Config[gpuIntentKey] = g.marker()
+				inst.ExpandedConfig = api.ConfigMap{gpuIntentKey: g.marker()}
+				inst.Devices[gpuDeviceName] = g.device()
+				inst.ExpandedDevices[gpuDeviceName] = g.device()
+			}
+			again := *inst
+			f := &containedLocalFake{containedUpdateFake: &containedUpdateFake{a: inst, b: &again, opErr: api.StatusErrorf(http.StatusNotFound, "expired")}, state: &api.InstanceState{Status: "Stopped"}}
+			switch fault {
+			case "active":
+				f.ops = []api.Operation{{StatusCode: api.Running}}
+			case "live-receipt":
+				f.opErr = nil
+			case "state-error":
+				f.stateErr = errors.New("unknown")
+			case "pid":
+				f.state.Pid = 123
+			case "running":
+				f.state.Status = "Running"
+			case "etag":
+				f.driftTag = true
+			case "drift":
+				again.Description = "changed"
+			}
+			got, e := ObserveContainedLocalClient(t.Context(), f, "user-1001", b.Name, b.UUID, "old-native", "bwbr0", "bw-s4b2-native", b.MAC, b.IPv4, b.IPv6)
+			if fault == "exact" || fault == "gpu" {
+				if e != nil || len(got) != 64 || f.reads != 2 {
+					t.Fatal(got, e)
+				}
+			} else if e == nil || got != "" {
+				t.Fatal("unproved sibling accepted", got, e)
+			}
+		})
+	}
+}

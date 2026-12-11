@@ -52,6 +52,34 @@ func (s *Service) executeDependentDeleteWithWitness(ctx context.Context, origina
 	if e = checkPin(); e != nil {
 		return "", state.PreDispatchError{Class: "DELETE_PINNED_NATIVE_UNVERIFIED"}
 	}
+	// The existing whole-Project claim prevents new concurrent effects. Prove
+	// each retained, independent sibling against the restricted native socket
+	// before any child or Delete dispatch. Root repeats the proof independently.
+	checkLocalSiblings := func() error {
+		siblings, e := s.Store.ReadDeleteLocalSiblings(ctx, original)
+		if e != nil {
+			return e
+		}
+		if len(siblings) == 0 {
+			return nil
+		}
+		current, _, e := s.Native.GetExactBox(ctx, box.Name, box.UUID)
+		if e != nil || current.NativeState != "Stopped" {
+			return native.ErrUnverified
+		}
+		for _, p := range siblings {
+			t := p.Original.Target
+			b := t.LifecycleBinding
+			if _, e = s.Native.ObserveContainedLocal(ctx, t.Name, t.UUID, t.NativeID, b.Bridge, b.ACL, b.MAC, b.IPv4, b.IPv6); e != nil {
+				return e
+			}
+		}
+		return nil
+	}
+	if e = checkLocalSiblings(); e != nil {
+		return "", state.PreDispatchError{Class: "DELETE_LOCAL_SIBLING_NATIVE_UNVERIFIED"}
+	}
+
 	specs := make([]native.ForwardSpec, 0, len(forwards))
 	for _, f := range forwards {
 		specs = append(specs, specForClaim(f))
@@ -88,6 +116,9 @@ func (s *Service) executeDependentDeleteWithWitness(ctx context.Context, origina
 				return uncertain()
 			}
 			if e = s.Native.PreflightDependentDelete(ctx, box.Name, box.UUID, nil); e != nil {
+				return uncertain()
+			}
+			if e = checkLocalSiblings(); e != nil {
 				return uncertain()
 			}
 			if witness != nil {

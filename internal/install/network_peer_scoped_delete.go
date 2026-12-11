@@ -8,14 +8,16 @@ import (
 
 	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/shared/api"
+	"github.com/vanishs/boxweave/internal/native"
 	"github.com/vanishs/boxweave/internal/state"
 )
 
 type scopedDeleteNativeProof struct {
-	Original state.ScopedDeleteOriginalProof
-	Create   scopedLifecycleRecord
-	ACL      api.NetworkACLPut
-	ETag     string
+	Original            state.ScopedDeleteOriginalProof
+	Create              scopedLifecycleRecord
+	ACL                 api.NetworkACLPut
+	ETag                string
+	SiblingNativeSHA256 []string `json:",omitempty"`
 }
 
 func nativeScopedCreateReceipt(id string) (scopedLifecycleRecord, error) {
@@ -53,6 +55,23 @@ func nativeScopedCompletedLifecycleReceipt(id, kind string) (scopedLifecycleReco
 	}
 	return a, nil
 }
+
+// This is independent of the controller's preflight and uses the exact
+// protected Root ledger and Project already established by the caller.
+func nativeScopedDeleteSiblingWitness(ctx context.Context, c incus.InstanceServer, p state.ScopedDeleteOriginalProof) ([]string, error) {
+	var digests []string
+	for _, s := range p.LocalSiblings {
+		t := s.Original.Target
+		b := t.LifecycleBinding
+		digest, e := native.ObserveContainedLocalClient(ctx, c, t.Layer, t.Name, t.UUID, t.NativeID, b.Bridge, b.ACL, b.MAC, b.IPv4, b.IPv6)
+		if e != nil {
+			return nil, e
+		}
+		digests = append(digests, digest)
+	}
+	return digests, nil
+}
+
 func nativeScopedDeleteReview(ctx context.Context, c incus.InstanceServer, db *state.Store, id string, r nativePeerFreshJournalRecord) (scopedDeleteNativeProof, error) {
 	var zero scopedDeleteNativeProof
 	p, err := db.ReadRootScopedDeleteOriginal(ctx, id, r.Project, r.Bridge)
@@ -89,7 +108,11 @@ func nativeScopedDeleteReview(ctx context.Context, c incus.InstanceServer, db *s
 	if err != nil || a == nil || tag == "" || a.Project != "default" || len(a.UsedBy) != 0 || !reflect.DeepEqual(a.Writable(), want.NetworkACLPut) {
 		return zero, errors.New("scoped Delete ACL is not exact detached original")
 	}
-	return scopedDeleteNativeProof{p, rec, a.Writable(), tag}, nil
+	siblings, e := nativeScopedDeleteSiblingWitness(ctx, own, p)
+	if e != nil {
+		return zero, e
+	}
+	return scopedDeleteNativeProof{p, rec, a.Writable(), tag, siblings}, nil
 }
 
 func nativeScopedDeleteApply(ctx context.Context, db *state.Store, id string) (scopedLifecycleRecord, error) {
@@ -150,6 +173,16 @@ func nativeScopedDeleteApply(ctx context.Context, db *state.Store, id string) (s
 		}
 		if err = nativeScopedLifecycleInventory(ctx, c, db, r, nw, "", "", rec.UUID); err != nil {
 			return rec, err
+		}
+		if len(p.Original.LocalSiblings) > 0 {
+			current, e := db.ReadRootScopedDeleteOriginal(ctx, id, r.Project, r.Bridge)
+			if e != nil || !reflect.DeepEqual(current, p.Original) {
+				return rec, errors.New("scoped Delete original/sibling ledger changed")
+			}
+			digests, e := nativeScopedDeleteSiblingWitness(ctx, c.UseProject(r.Project), current)
+			if e != nil || !reflect.DeepEqual(digests, p.SiblingNativeSHA256) {
+				return rec, errors.New("scoped Delete sibling native evidence changed")
+			}
 		}
 		if _, err = nativePeerFreshGuardCurrent(ctx, r.Project, r.Bridge); err != nil {
 			return rec, err
