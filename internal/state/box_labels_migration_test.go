@@ -31,12 +31,14 @@ func labelMigrationFixture(t *testing.T) (*Store, OwnedBox, string) {
 		if err != nil {
 			return err
 		}
+		// The new digest is domain-separated; do not replace the old
+		// historical receipt algorithm or require its digest to be equal.
 		ordinary, err := forwardLogicalRowsTx(ctx, tx, 8, false)
 		if err != nil {
 			return err
 		}
-		if ordinary != digest {
-			t.Fatal("old witness changed", ordinary, digest)
+		if ordinary == digest {
+			t.Fatal("new witness must have an independent format")
 		}
 		return nil
 	}); err != nil {
@@ -48,6 +50,14 @@ func labelMigrationFixture(t *testing.T) (*Store, OwnedBox, string) {
 func TestBoxLabelSchemaMigrationExactRowsAndResume(t *testing.T) {
 	ctx := context.Background()
 	s, b, digest := labelMigrationFixture(t)
+	var legacy string
+	if err := labelTx(t, s, func(tx *sql.Tx) error {
+		var err error
+		legacy, err = forwardLogicalRowsTx(ctx, tx, 8, false)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 	for i := 0; i < 2; i++ {
 		if err := labelTx(t, s, func(tx *sql.Tx) error { return migrateBoxLabelSchemaTx(ctx, tx, digest) }); err != nil {
 			t.Fatal(i, err)
@@ -59,6 +69,18 @@ func TestBoxLabelSchemaMigrationExactRowsAndResume(t *testing.T) {
 		if labels, err := readBoxLabels(ctx, s.db, b.Project, b.UUID, b.Incarnation); err != nil || len(labels) != 0 {
 			t.Fatal(labels, err)
 		}
+	}
+	if err := labelTx(t, s, func(tx *sql.Tx) error {
+		after, err := forwardLogicalRowsTx(ctx, tx, 8, true)
+		if err != nil {
+			return err
+		}
+		if after != legacy {
+			t.Fatal("historical witness changed")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 	// Ordinary v8 Open/validation does not accept the proposed target yet.
 	if err := s.validateExistingSchema(); err == nil {

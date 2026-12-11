@@ -15,27 +15,12 @@ func boxLabelSchemaDDL() ([]string, []string) {
 }
 
 func boxLabelMigrationDigestTx(ctx context.Context, tx *sql.Tx, version int) (string, error) {
-	switch version {
-	case 8:
-		ddl, indexes := schemaV8()
-		if err := validateExactSchemaContext(ctx, tx, 8, ddl, indexes); err != nil {
-			return "", err
-		}
-	case boxLabelTargetSchema:
-		ddl, indexes := boxLabelSchemaDDL()
-		if err := validateExactSchemaContext(ctx, tx, boxLabelTargetSchema, ddl, indexes); err != nil {
-			return "", err
-		}
-	default:
-		return "", ErrInvalid
-	}
-	rows, err := tx.QueryContext(ctx, "PRAGMA foreign_key_check")
+	d, err := schemaDefinitionFor(version)
 	if err != nil {
 		return "", err
 	}
-	valid := !rows.Next() && rows.Err() == nil
-	if err := rows.Close(); err != nil || !valid {
-		return "", ErrDiagnosticInvalid
+	if err := validateMigrationSchemaTx(ctx, tx, d); err != nil {
+		return "", err
 	}
 	// A migration is not a way to settle blocked work. For the first
 	// schema-changing upgrade require no unresolved persistent work.
@@ -43,7 +28,7 @@ func boxLabelMigrationDigestTx(ctx context.Context, tx *sql.Tx, version int) (st
 	if err != nil || len(blockers) != 0 {
 		return "", fmt.Errorf("UPGRADE_LABEL_SCHEMA_UNSETTLED_WORK")
 	}
-	return forwardLogicalRowsTx(ctx, tx, 8, true)
+	return boxLabelTypedWitnessTx(ctx, tx, version)
 }
 
 // migrateBoxLabelSchemaTx is the transactional primitive for a future
@@ -70,24 +55,33 @@ func migrateBoxLabelSchemaTx(ctx context.Context, tx *sql.Tx, reviewedDigest str
 		// transition; verify exact empty target and all old rows, never replay.
 		return nil
 	}
-	for _, ddl := range []string{boxLabelsDDL, boxLabelsIndexDDL} {
-		if _, err := tx.ExecContext(ctx, ddl); err != nil {
+	steps, err := planSchemaMigration(version, boxLabelTargetSchema)
+	if err != nil {
+		return err
+	}
+	return applySchemaRouteTx(ctx, tx, steps, schemaDefinitionFor, func(ctx context.Context, tx *sql.Tx, step schemaMigrationStep) error {
+		if step.Edge != (schemaMigrationEdge{8, 9, "schema-8-to-9-box-labels-v1"}) {
+			return ErrInvalid
+		}
+		for _, ddl := range []string{boxLabelsDDL, boxLabelsIndexDDL} {
+			if _, err := tx.ExecContext(ctx, ddl); err != nil {
+				return err
+			}
+		}
+		result, err := tx.ExecContext(ctx, "UPDATE schema_version SET version=? WHERE version=8", boxLabelTargetSchema)
+		if err != nil {
 			return err
 		}
-	}
-	result, err := tx.ExecContext(ctx, "UPDATE schema_version SET version=? WHERE version=8", boxLabelTargetSchema)
-	if err != nil {
-		return err
-	}
-	if n, err := result.RowsAffected(); err != nil || n != 1 {
-		return ErrState
-	}
-	after, err := boxLabelMigrationDigestTx(ctx, tx, boxLabelTargetSchema)
-	if err != nil {
-		return err
-	}
-	if after != reviewedDigest {
-		return ErrConflict
-	}
-	return nil
+		if n, err := result.RowsAffected(); err != nil || n != 1 {
+			return ErrState
+		}
+		after, err := boxLabelMigrationDigestTx(ctx, tx, boxLabelTargetSchema)
+		if err != nil {
+			return err
+		}
+		if after != reviewedDigest {
+			return ErrConflict
+		}
+		return nil
+	})
 }
