@@ -21,6 +21,7 @@ import tempfile
 from generate_install_wrapper import generate
 
 LEGACY = "scoped-v2-schema8-forward-v2"
+PRODUCT = "scoped-v2-schema9-unknown-forward-v1"
 DEMO = "scoped-v2-forward-v3-demo"
 VERSIONS = ("1.4.0-rc.91", "1.4.0-rc.92")
 ROUTE = [{"from": 8, "to": 9, "id": "schema-8-to-9-box-labels-v1",
@@ -52,22 +53,17 @@ def overlay(root):
     replace(root, "internal/state/schema_migration_pair.go",
             "func registeredSchemaPairs() []schemaMigrationPair { return []schemaMigrationPair{unknownV8V9Pair()} }",
             "func registeredSchemaPairs() []schemaMigrationPair { return []schemaMigrationPair{exampleV8V9Pair()} }")
-    replace(root, "internal/state/store.go", "const SchemaVersion = 8", "const SchemaVersion = 9")
-    replace(root, "internal/state/store.go", "schemaDDL, schemaIndexes = schemaV8()", "schemaDDL, schemaIndexes = schemaV9()")
+    replace(root, "internal/state/store.go", "schemaDDL, schemaIndexes = schemaUnknownV9()", "schemaDDL, schemaIndexes = schemaV9()")
     p = "internal/install/forward_upgrade_plan.go"
-    replace(root, p, "const ForwardBaseline = legacyForwardBaseline", 'const ForwardBaseline = "' + DEMO + '"')
-    replace(root, p, "const ForwardStateSchema = 8", "const ForwardStateSchema = 9")
-    replace(root, p, "if m.ForwardBaseline != legacyForwardBaseline ||",
-            "if (m.ForwardBaseline != legacyForwardBaseline && m.ForwardBaseline != ForwardBaseline) ||")
-    replace(root, "internal/install/forward_schema_protocol.go",
-            "return b.StateSchema == 8 && b.ForwardBaseline == legacyForwardBaseline",
-            "return (b.StateSchema == 8 && b.ForwardBaseline == legacyForwardBaseline) || (b.StateSchema == ForwardStateSchema && b.ForwardBaseline == ForwardBaseline)")
+    replace(root, p, 'const ForwardBaseline = "' + PRODUCT + '"', 'const ForwardBaseline = "' + DEMO + '"')
     p = "scripts/install_core.py"
-    replace(root, p, "FORWARD_SCHEMA_PAIRS = {(FORWARD_BASELINE, 8)}",
-            'DEMO_BASELINE = "' + DEMO + '"\nFORWARD_SCHEMA_PAIRS = {(FORWARD_BASELINE, 8), (DEMO_BASELINE, 9)}')
-    replace(root, p, "FORWARD_SCHEMA_ROUTES = {}",
-            'FORWARD_SCHEMA_ROUTES = {((FORWARD_BASELINE, 8), (DEMO_BASELINE, 9)): ' + repr(ROUTE) + '}')
-    replace(root, p, 'report.get("schema_version") == 8', 'report.get("schema_version") in (8, 9)')
+    replace(root, p, 'CURRENT_FORWARD_BASELINE = "' + PRODUCT + '"',
+            'CURRENT_FORWARD_BASELINE = "' + DEMO + '"')
+    data = (root / p).read_text()
+    pattern = r"(?ms)^FORWARD_SCHEMA_ROUTES = \{.*?^\}\]\}"
+    data, n = re.subn(pattern, "FORWARD_SCHEMA_ROUTES = {((FORWARD_BASELINE, 8), (CURRENT_FORWARD_BASELINE, 9)): " + repr(ROUTE) + "}", data)
+    require(n == 1, "demo source route anchor changed")
+    (root / p).write_text(data)
     generate(root, output=root / "demo-install.sh")
     fixtures = root / "tests/schema_evolution"
     for name in ("forward_schema_migration_test.go", "forward_schema_writer_test.go",
@@ -91,8 +87,8 @@ def snapshot_files(path):
 
 
 def smoke(demo, production, head):
-    require(build_info(production).get("state_schema") == 8
-            and build_info(production).get("forward_baseline") == LEGACY
+    require(build_info(production).get("state_schema") == 9
+            and build_info(production).get("forward_baseline") == PRODUCT
             and build_info(production).get("commit") == head, "normal build identity mismatch")
     with tempfile.TemporaryDirectory(prefix="bw-demo-sqlite-") as temp:
         parent = Path(temp)
@@ -116,7 +112,7 @@ def smoke(demo, production, head):
                     "unexpected demo data")
         require(before == snapshot_files(db), "cold inspection modified demo database")
         refused = subprocess.run(status(production), capture_output=True, text=True, timeout=30)
-        require(refused.returncode != 0 and "unsupported schema 9 (expected 8)" in refused.stdout + refused.stderr,
+        require(refused.returncode != 0 and "refuse foreign adoption" in refused.stdout + refused.stderr,
                 "normal binary did not refuse demo database")
         require(before == snapshot_files(db), "normal refusal modified demo database")
 

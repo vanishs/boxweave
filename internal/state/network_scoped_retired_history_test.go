@@ -13,8 +13,12 @@ import (
 
 func n3ScopedOwnedFixture(t *testing.T) (*Store, OwnedBox, string) {
 	t.Helper()
+	return n3ScopedOwnedFixtureWithStore(t, newStore(t))
+}
+
+func n3ScopedOwnedFixtureWithStore(t *testing.T, s *Store) (*Store, OwnedBox, string) {
+	t.Helper()
 	ctx := context.Background()
-	s := newStore(t)
 	_, tok, e := s.IssueToken(ctx, time.Hour)
 	if e != nil {
 		t.Fatal(e)

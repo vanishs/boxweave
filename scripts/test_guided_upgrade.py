@@ -549,6 +549,26 @@ class UpgradeInstallerTests(unittest.TestCase):
                         NS["original_upgrade"](args, OLD)
                     runner.assert_not_called()
 
+    def test_product_schema_migration_retained_set(self):
+        manifest, review = self.identities()
+        target = (NS["CURRENT_FORWARD_BASELINE"], 9)
+        source = (NS["FORWARD_BASELINE"], 8)
+        review["target"]["build"].update(forward_baseline=target[0], state_schema=9)
+        first = dict(id="a"*32, sha256="1"*64, ledger_sha256="3"*64)
+        second = dict(id="b"*32, sha256="2"*64, ledger_sha256="4"*64)
+        review.update(schema=2, schema_route=NS["FORWARD_SCHEMA_ROUTES"][(source, target)],
+                      pending_originals=2, retained_local=[first, second])
+        verify = NS["verify_upgrade_review"]
+        verify(review, self.args(), manifest, SHA, "1.1.0", "2"*40)
+        for changed in (dict(retained_local=[dict(id=first["id"],sha256=first["sha256"]), second]),
+                        dict(retained_local=[dict(first,ledger_sha256="bad"), second]),
+                        dict(retained_local=[second, first]),
+                        dict(pending_originals=1),
+                        dict(schema=1), dict(schema_route=[]),
+                        dict(schema_route=[dict(review["schema_route"][0],id="foreign")])):
+            with self.assertRaisesRegex(ERR, "IDENTITY_OR_READINESS"):
+                verify(dict(review, **changed), self.args(), manifest, SHA, "1.1.0", "2"*40)
+
     def test_schema_migration_review_and_exact_staged_resume(self):
         manifest, review = self.migration_identities()
         args = self.args(confirm_host_sha256=OLD, upgrade_review_sha256=PREV)

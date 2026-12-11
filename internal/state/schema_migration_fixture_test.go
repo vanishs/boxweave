@@ -29,9 +29,17 @@ func boxLabelMigrationDigestTx(ctx context.Context, tx *sql.Tx, version int) (st
 	if err := validateMigrationSchemaTx(ctx, tx, d); err != nil {
 		return "", err
 	}
-	blockers, err := forwardPersistentBlockers(ctx, tx, "")
-	if err != nil || len(blockers) != 0 {
-		return "", ErrResourceLocked
+	for _, q := range []string{
+		"SELECT count(*) FROM operations o WHERE o.state NOT IN ('SUCCEEDED','FAILED','CANCELLED') AND NOT (o.action='box_wait_ready' AND o.state='TIMED_OUT') AND NOT (" + reviewedContainedUpdateReleasedSQL + ")",
+		"SELECT count(*) FROM operation_resource_claims c LEFT JOIN operations o ON o.id=c.operation_id WHERE o.id IS NULL OR c.layer!=o.layer",
+		"SELECT count(*) FROM file_transfers WHERE state IN ('RESERVED','FINALIZING','UNKNOWN')",
+		"SELECT count(*) FROM file_transfer_ranges WHERE state='PENDING'",
+		"SELECT count(*) FROM exec_output_gc WHERE state='DELETE_SENT'",
+	} {
+		var n int
+		if e := tx.QueryRowContext(ctx, q).Scan(&n); e != nil || n != 0 {
+			return "", ErrResourceLocked
+		}
 	}
 	return examplePairs()[0].up.witness(ctx, tx, version)
 }

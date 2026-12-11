@@ -34,12 +34,7 @@ work="$(mktemp -d /tmp/bw-schema-evolution.XXXXXX)"
 chmod 0755 "$work"
 python3 scripts/ci_candidate_build.py 1.4.0-rc.1 "$SCHEMA_HEAD" amd64 "$work/candidate-a"
 candidate_dir="$work"
-if test "${SCHEMA_SOURCE:?}" = demo-v9; then
-  python3 scripts/schema_evolution_demo.py "$SCHEMA_HEAD" "$work/demo" "$work/candidate-a"
-  candidate_dir="$work/demo"
-else
-  python3 scripts/ci_candidate_build.py 1.4.0-rc.2 "$SCHEMA_HEAD" amd64 "$work/candidate-b"
-fi
+python3 scripts/ci_candidate_build.py 1.4.0-rc.2 "$SCHEMA_HEAD" amd64 "$work/candidate-b"
 first="$(sha256sum "$candidate_dir/candidate-a" | cut -d' ' -f1)"
 second="$(sha256sum "$candidate_dir/candidate-b" | cut -d' ' -f1)"
 test "$first" != "$second"
@@ -56,22 +51,21 @@ case "${SCHEMA_SOURCE:?}" in
     old_sha=4ec495db0c1ca450b6eb633b470cd0b4b14c74102b5e9cb95cc84d5a9c1ed9f5
     wrapper_sha=9a2eb16bbc6e987fb28de3d10137a25bda4568017a30d18b075113a6c6c95d22
     old_commit=4b27f01994064d664286e88d16a94deba7b0f838 ;;
-  1.3.2|demo-v9)
+  1.3.2)
     old_sha=87893aea49038124a6b053b5cdcd3cdaa9d148cf98a862c1df65e310a5d2b396
     wrapper_sha=1461891c6a54eaf09be17da99640265308b2aeaf3324a4209752093d86c32a6f
     old_commit=3d3ed29bc293202a3a01800d247aea7f8b900c48 ;;
-  fresh-v8)
+  fresh-v9)
     old_sha="$first"
     python3 scripts/generate_install_wrapper.py --output "$work/source-install.sh"
     wrapper_sha="$(sha256sum "$work/source-install.sh" | cut -d' ' -f1)"
     old_commit="$SCHEMA_HEAD" ;;
   *) exit 1 ;;
 esac
-if test "$SCHEMA_SOURCE" = fresh-v8; then
+if test "$SCHEMA_SOURCE" = fresh-v9; then
   cp "$work/candidate-a" "$work/source"
 else
   release="$SCHEMA_SOURCE"
-  if test "$release" = demo-v9; then release=1.3.2; fi
   base="https://github.com/vanishs/boxweave/releases/download/v$release"
   curl -fsSL --connect-timeout 15 --max-time 120 "$base/boxweave-v$release-linux-amd64" -o "$work/source"
   curl -fsSL --connect-timeout 15 --max-time 60 "$base/install.sh" -o "$work/source-install.sh"
@@ -83,10 +77,10 @@ import json, subprocess, sys
 binary, source, commit = sys.argv[1:]
 x = json.loads(subprocess.check_output([binary, "build-info"]))
 assert x["commit"] == commit
-if source == "fresh-v8":
-    assert x["version"] == "1.4.0-rc.1" and x["state_schema"] == 8 and x["forward_baseline"] == "scoped-v2-schema8-forward-v2"
+if source == "fresh-v9":
+    assert x["version"] == "1.4.0-rc.1" and x["state_schema"] == 9 and x["forward_baseline"] == "scoped-v2-schema9-unknown-forward-v1"
 else:
-    assert x["version"] == ("1.3.2" if source == "demo-v9" else source) and x["state_schema"] == 8 and x["forward_baseline"] == "scoped-v2-schema8-forward-v2"
+    assert x["version"] == source and x["state_schema"] == 8 and x["forward_baseline"] == "scoped-v2-schema8-forward-v2"
 print("E3A_INSTALLED_SOURCE_BUILD", source, x["commit"], flush=True)
 PYCI
 # Use original signed APT helpers and the original source's native plan.

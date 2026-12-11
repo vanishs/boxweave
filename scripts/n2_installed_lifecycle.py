@@ -71,7 +71,7 @@ def token(path):
 
 def status(client):
     s = client.host_status()
-    assert s["schema_version"] == 8 and s["ready"] and s["mcp_ready"], s
+    assert s["schema_version"] == 9 and s["ready"] and s["mcp_ready"], s
     return s
 
 

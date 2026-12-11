@@ -24,7 +24,7 @@ func exampleRoute(from, to int) ([]schemaMigrationStep, error) {
 
 func TestSchemaMigrationPairedRoundTripAndRollback(t *testing.T) {
 	ctx := context.Background()
-	s := newStore(t)
+	s := newHistoricalSchema8Store(t)
 	const uuid = "10000000-0000-4000-8000-000000000001"
 	if err := s.RegisterOwnedBox(ctx, uuid, "user-1001", "migration-box", uuid); err != nil {
 		t.Fatal(err)

@@ -1046,6 +1046,50 @@ fault/recovery matrix and final exact-head CI remain P6/P7; P4b owns
 schema activation and upgrade continuity. No production host, other
 Project, release or merge effects.
 
+## P4b source checkpoint — product Schema 9 and scoped upgrade continuity
+
+P4b.1–2: activate the registered product UNKNOWN Schema 9 declaration and
+the distinct scoped-v2-schema9-unknown-forward-v1 lineage. Accept exact
+published v8 lineage with absent historical manifest state_schema or
+explicit 8. The target manifest must explicitly record v9. The ordinary
+startup reader still refuses a mismatched schema; only the reviewed
+existing-file coordinator can apply the registered edge. Preserve all
+historical table/sequence bytes logically, credentials and replay;
+new adjunct tables start empty. A private Box Labels demo sharing the
+number 9 is not a product endpoint.
+
+P4b.3–4: keep the existing exact native Project evolution, source-version
+snapshot and network-audit readers, ownership and topology checks.
+Review a complete bounded disjoint set of pinned contained local
+UNKNOWN originals, including durable missing-ACK lineage, not a generic
+UNKNOWN exception. Bind each native digest and, for a cross-schema
+review only, its original ledger seal. The worker independently
+rederives the full same-project set, rejects incomplete/forged seals,
+dependencies, foreign/live/shared work, and checks the full sealed
+logical preservation witness before and after the atomic transaction.
+The original UNKNOWN and its protection remain. Same-schema retained
+Create/Update routes remain separately supported; they are not
+automatically admitted across schema change. A never-published
+experimental v8 typed local closure has no v9 private witness and
+must refuse before the migration fence; do not silently re-lock or
+manufacture historical evidence.
+
+P4b.5: existing DRAINING/SEALED/MIGRATING/ACTIVATING/STARTING/COMPLETE
+receipt, exclusive locks, exact candidate and irreversible boundary
+are retained. The same typed seal set is independently rechecked at
+both migration endpoints; a committed target is observed without a
+second dispatch. No generic downgrade or rollback after MIGRATING.
+
+P4b.6: align candidate smoke, wrapper schema/receipt validation,
+ordinary installed checks and the guarded hosted matrix. Test published
+1.0.0/1.1.0/1.2.0/1.3.2 -> actual product v9, with the v1.3.2
+real coordinator cut/resume and subsequent v9 -> v9 upgrade; fresh-v9
+is its own independent lane. The historical private demo remains an
+isolated source example; its former installed lane is replaced by
+the actual product cut, not a duplicate build of the example. The
+draft specialty workflow can defer execution; do not claim a hosted
+matrix result from source checks. Record exact native evidence below.
+
 ## Implementation sequence and exit criteria
 
 | Phase | Work / exit criteria |

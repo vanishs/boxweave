@@ -49,7 +49,7 @@ class SchemaDemoTests(unittest.TestCase):
             with self.assertRaises((FileNotFoundError, ValueError)):
                 demo.overlay(root)
         self.assertEqual(before, {p: (ROOT / p).read_bytes() for p in paths})
-        self.assertIn("const SchemaVersion = 8", (ROOT / "internal/state/store.go").read_text())
+        self.assertIn("const SchemaVersion = 9", (ROOT / "internal/state/store.go").read_text())
         self.assertIn("unknownV8V9Pair()", (ROOT / "internal/state/schema_migration_pair.go").read_text())
 
     def test_anchor_drift_refuses(self):

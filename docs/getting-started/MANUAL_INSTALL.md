@@ -429,16 +429,21 @@ profile, bridge, ACL and inventory checks. Unrelated drift is not accepted.
 This observation-only compatibility does not change retirement approval.
 
 
-The production clean-install lineage is `scoped-v2-schema8-forward-v2`.
-Only recognized, independently verified source lineages are eligible;
-unrecognized prereleases are not made compatible by sharing Schema 8.
+The UNKNOWN-capable candidate uses the product Schema 9 lineage
+`scoped-v2-schema9-unknown-forward-v1`. Published Schema 8 sources
+use `scoped-v2-schema8-forward-v2`. Only recognized, independently
+verified source lineages are eligible; unrecognized prereleases are
+not made compatible by sharing a schema number.
 An incomplete original must be preserved, not converted or reset. Matching
 newer targets can independently evolve approved native Project settings
 (required target settings and absent-only defaults) during fenced activation,
 preserving explicit preferences where applicable and the original preparation
-preimage. The reusable paired schema migration engine supports future
-registered forward routes; the production build remains Schema 8 and the
-8-to-9 example is isolated to development tests. No automatic startup
+preimage. The exact registered 8-to-9 UNKNOWN migration preserves
+historical rows and claims and creates empty typed provenance/closure
+tables. Independently contained local UNKNOWN originals may be retained
+under the exact reviewed route, with fresh native proof at every boundary.
+Unproved or shared effects remain blockers. The old Box Labels demo
+is not a compatible product Schema 9. No automatic startup
 migration, arbitrary historical schema acceptance, version downgrade or
 rollback is provided. Use the exact verified unified installer from the target Release (older immutable wrappers are fresh-only). The normal path delegates to the same Go forward coordinator; no fresh installation, Incus reinitialization, guest restart, OAuth reconfiguration or credential replacement is authorized.
 

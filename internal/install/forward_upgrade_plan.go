@@ -17,10 +17,9 @@ import (
 // Older RCs (even Schema 8) are not enrolled retrospectively.
 const legacyForwardBaseline = "scoped-v2-schema8-forward-v2"
 
-// Schema 8 is the active product schema; installed migration
-// acceptance and publication remain separate gates.
-const ForwardBaseline = legacyForwardBaseline
-const ForwardStateSchema = 8
+// The product UNKNOWN lineage is distinct from the historical label demo.
+const ForwardBaseline = "scoped-v2-schema9-unknown-forward-v1"
+const ForwardStateSchema = 9
 
 type ForwardUpgradeIdentity struct {
 	Build  BuildIdentity `json:"build"`
@@ -214,7 +213,7 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 	if err != nil {
 		return r, err
 	}
-	if m.ForwardBaseline != legacyForwardBaseline || m.ScopedPeerMode != nativePeerFreshMode || m.RestartRequired {
+	if (m.ForwardBaseline != legacyForwardBaseline && m.ForwardBaseline != ForwardBaseline) || m.ScopedPeerMode != nativePeerFreshMode || m.RestartRequired {
 		return r, errors.New("UPGRADE_UNSUPPORTED_BASELINE: fresh compatible baseline required")
 	}
 	raw, _, err := diagnosticReadFile(p.BinaryPath, 0, false, 128<<20)
@@ -309,8 +308,8 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 				// Only the exact new target coordinator understands this
 				// receipt. Never let an older binary execute this exception.
 				self, e := sha("/proc/self/exe")
-				if len(r.SchemaRoute) == 0 && r.Transition == "FORWARD" && len(r.Blockers) == 0 && e == nil && self == r.Target.SHA256 {
-					local, localErr := forwardReviewLocalSet(ctx, p, ledger, source.StateSchema)
+				if r.Transition == "FORWARD" && len(r.Blockers) == 0 && e == nil && self == r.Target.SHA256 {
+					local, localErr := forwardReviewLocalSet(ctx, p, ledger, source.StateSchema, r.SchemaRoute)
 					if localErr == nil && len(local) == r.Pending {
 						r.RetainedLocal = local
 						if len(r.PersistentBlockers) == 1 && r.PersistentBlockers[0].Domain == "operations" && r.PersistentBlockers[0].Count == len(local) {
@@ -322,15 +321,15 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 					case len(r.RetainedLocal) != 0:
 						// Full ledger/native/Project review follows below.
 
-					case forwardRetainableCreate(ledger, id):
+					case len(r.SchemaRoute) == 0 && forwardRetainableCreate(ledger, id):
 						proof, _, e := forwardReadAbsentCreate(ctx, p, id)
 						if e == nil {
 							r.RetainedCreateID, r.RetainedCreateSHA = id, proof
 						} else {
 							r.Blockers = append(r.Blockers, e.Error())
 						}
-					case forwardRetainableUpdate(ledger, id):
-						s, e := state.OpenDiagnosticSnapshot(ctx, filepath.Join(p.StateDir, "ledger.sqlite"))
+					case len(r.SchemaRoute) == 0 && forwardRetainableUpdate(ledger, id):
+						s, e := state.OpenForwardSchemaSnapshot(ctx, filepath.Join(p.StateDir, "ledger.sqlite"), source.StateSchema)
 						if e != nil {
 							r.Blockers = append(r.Blockers, "UPGRADE_RETAINED_UPDATE_CAPTURE_UNVERIFIED")
 						} else {
@@ -346,7 +345,7 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 					if r.RetainedCreateID != "" || r.RetainedUpdateID != "" {
 						l, _, e := forwardLedger(ctx, p, false, r)
 						if e == nil {
-							_, e = forwardNative(ctx, p, l)
+							_, e = forwardNativeObservedVersion(ctx, p, l, false, source.StateSchema)
 						}
 						if e != nil {
 							r.Blockers = append(r.Blockers, e.Error())

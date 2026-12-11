@@ -15,11 +15,11 @@ import (
 // The installed coordinator must first verify its root-owned original,
 // candidate identity, exclusive lifetime/request fence and sealed witness.
 // There is no ordinary Store.Open or arbitrary SQL entrypoint here.
-func ApplyForwardSchemaMigration(ctx context.Context, step ForwardSchemaStep, sealed string) error {
+func ApplyForwardSchemaMigration(ctx context.Context, step ForwardSchemaStep, sealed string, retained ...LocalOriginalSeal) error {
 	if os.Geteuid() == 0 {
 		return ErrDiagnosticUnsafe
 	}
-	return applyForwardSchemaMigrationExisting(ctx, "/var/lib/boxweave/ledger.sqlite", os.Geteuid(), step, sealed)
+	return applyForwardSchemaMigrationExisting(ctx, "/var/lib/boxweave/ledger.sqlite", os.Geteuid(), step, sealed, retained...)
 }
 
 func forwardMigrationOwnedFile(info os.FileInfo, uid int) bool {
@@ -45,7 +45,7 @@ func forwardMigrationSidecars(path string, uid int) error {
 	return nil
 }
 
-func applyForwardSchemaMigrationExisting(ctx context.Context, path string, uid int, step ForwardSchemaStep, sealed string) error {
+func applyForwardSchemaMigrationExisting(ctx context.Context, path string, uid int, step ForwardSchemaStep, sealed string, retained ...LocalOriginalSeal) error {
 	route, err := ForwardSchemaRoute(step.From, step.To)
 	if err != nil || len(route) != 1 || route[0] != step || !scopedPeerSHA(sealed) {
 		return ErrInvalid
@@ -85,7 +85,7 @@ func applyForwardSchemaMigrationExisting(ctx context.Context, path string, uid i
 	if err := tx.QueryRowContext(ctx, "PRAGMA synchronous").Scan(&syncMode); err != nil || syncMode != 2 {
 		return ErrDiagnosticInvalid
 	}
-	if err := applyRegisteredMigrationTx(ctx, tx, step, sealed); err != nil {
+	if err := applyRegisteredMigrationTx(ctx, tx, step, sealed, retained...); err != nil {
 		return err
 	}
 	if err := connector.verifyIdentity(); err != nil {

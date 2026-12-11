@@ -589,7 +589,9 @@ class ChangeScopeTests(unittest.TestCase):
             self.assertIn("BW_NATIVE_FORCE_FULL", body)
             self.assertIn("BW_SOURCE_FORCE_FULL: ${{ vars.BOXWEAVE_PR_SOURCE_FULL }}", body)
         schema = (root / "v1-schema-evolution-installed.yml").read_text()
-        self.assertEqual(schema.count("needs: impact-scope"), 5)
+        self.assertEqual(schema.count("needs: impact-scope"), 4)
+        self.assertIn("'fresh-v9'", schema)
+        self.assertNotIn("SCHEMA_SOURCE: demo-v9", schema)
         self.assertNotIn("needs: upgrade_", schema)
         for version in ("1.2.0", "1.1.0", "1.0.0"):
             self.assertIn("SCHEMA_SOURCE: " + version, schema)

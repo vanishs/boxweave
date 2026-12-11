@@ -40,7 +40,7 @@ func mustUnknownTest(t *testing.T, e error) {
 
 func TestUnknownV9HistoricalPreservationAndSystemWriters(t *testing.T) {
 	ctx := t.Context()
-	s, first, token := n3ScopedOwnedFixture(t)
+	s, first, token := n3ScopedOwnedFixtureWithStore(t, newHistoricalSchema8Store(t))
 	a := unknownPowerAdmission(first, token, "unknown-v9-historical-original")
 	old, e := s.AdmitScoped(ctx, a)
 	mustUnknownTest(t, e)
@@ -104,7 +104,7 @@ func TestUnknownV9SyntheticClosureAndIntegrity(t *testing.T) {
 	for _, mode := range []string{"cli", "dev", "missing-witness", "changed-native", "changed-ledger", "missing-audit", "missing-event", "commit-cut", "invalid-reason", "wrong-fixture", "revoked", "v8-refusal"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
-			s, box, token := n3ScopedOwnedFixture(t)
+			s, box, token := n3ScopedOwnedFixtureWithStore(t, newHistoricalSchema8Store(t))
 			if mode != "v8-refusal" {
 				migrateUnknownFixture(t, s)
 			}

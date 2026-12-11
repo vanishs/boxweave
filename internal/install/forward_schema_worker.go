@@ -141,5 +141,9 @@ func ForwardSchemaWorker(ctx context.Context) error {
 	if err != nil || self != r.Review.Target.SHA256 {
 		return state.ErrInvalid
 	}
-	return state.ApplyForwardSchemaMigration(ctx, r.Review.SchemaRoute[0], r.LedgerSHA256)
+	var seals []state.LocalOriginalSeal
+	for _, local := range r.Review.RetainedLocal {
+		seals = append(seals, state.LocalOriginalSeal{ID: local.ID, SHA256: local.LedgerSHA256})
+	}
+	return state.ApplyForwardSchemaMigration(ctx, r.Review.SchemaRoute[0], r.LedgerSHA256, seals...)
 }

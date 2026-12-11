@@ -36,8 +36,14 @@ FORWARD_RECEIPT = Path("/var/lib/boxweave-forward-upgrade-v1.json")
 FORWARD_STAGED = Path("/var/lib/boxweave-forward-candidate-v1")
 # Only published schema-eight lineage is active. Go remains the migration authority.
 FORWARD_BASELINE = "scoped-v2-schema8-forward-v2"
-FORWARD_SCHEMA_PAIRS = {(FORWARD_BASELINE, 8)}
-FORWARD_SCHEMA_ROUTES = {}
+CURRENT_FORWARD_BASELINE = "scoped-v2-schema9-unknown-forward-v1"
+CURRENT_STATE_SCHEMA = 9
+FORWARD_SCHEMA_PAIRS = {(FORWARD_BASELINE, 8), (CURRENT_FORWARD_BASELINE, CURRENT_STATE_SCHEMA)}
+FORWARD_SCHEMA_ROUTES = {((FORWARD_BASELINE, 8), (CURRENT_FORWARD_BASELINE, 9)): [{
+    "from": 8, "to": 9, "id": "schema-8-to-9-unknown-incidents-v1",
+    "source_fingerprint": "733d917c7bdb9a71ba101872c78dc84da9b2f39c2b603b4a57c2dd746780bb4e",
+    "target_fingerprint": "e4f0c599b8e794d666e81126645697c826e199c2cc8b2d1737df7f8538e9db14",
+}]}
 HISTORICAL_PREPARATION = "UPGRADE_HISTORICAL_PROJECT_PREPARATION_REQUIRED"
 RESTRICTED_SOCKET = "/var/lib/incus/unix.socket.user"
 SCOPED_PATHS = (
@@ -406,7 +412,7 @@ def doctor_postflight(command):
                 # identity, wrong schema or foreign ledger is not retried.
                 retry = (i.get("candidate") == "SCOPED_V2" and i.get("mode") in ("SCOPED_V2", "UNVERIFIED")
                          and i.get("manifest") == i.get("installed_identity") == "VERIFIED"
-                         and report.get("schema_version") == 8 and d["database"].get("state") == "OBSERVED"
+                         and report.get("schema_version") in (8, CURRENT_STATE_SCHEMA) and d["database"].get("state") == "OBSERVED"
                          and isinstance(d.get("ledger"), dict) and d["ledger"].get("foreign_rows", 0) == 0
                          and i.get("service_unit") == "ACTIVE"
                          and d["mcp"].get("reason") in ("LOCAL_MCP_UNAVAILABLE", "CONTROLLER_RUNTIME_UNVERIFIED"))
@@ -596,20 +602,22 @@ def valid_forward_review_schema(review):
             if (not isinstance(local, list) or len(local) > 128
                     or type(review.get("pending_originals")) is not int
                     or review.get("pending_originals") != len(local)
-                    or review.get("transition") != "FORWARD" or source != target or route
+                    or review.get("transition") != "FORWARD"
                     or any(review.get(key) for key in ("retained_create_id", "retained_create_sha256",
                         "retained_update_id", "retained_update_sha256", "persistent_blockers"))):
                 return False
             ids = []
             for item in local:
-                if (not isinstance(item, dict) or set(item) != {"id", "sha256"}
+                if (not isinstance(item, dict) or set(item) != ({"id", "sha256", "ledger_sha256"} if route else {"id", "sha256"})
+                        or (route and (not isinstance(item.get("ledger_sha256"), str) or not SHA_RE.fullmatch(item["ledger_sha256"])))
                         or not isinstance(item["id"], str) or not re.fullmatch(r"[0-9a-f]{32}", item["id"])
                         or not isinstance(item["sha256"], str) or not SHA_RE.fullmatch(item["sha256"])):
                     return False
                 ids.append(item["id"])
             if ids != sorted(set(ids)):
                 return False
-            return review.get("schema") == (2 if project is not None else 1)
+            return (review.get("schema") == (2 if project is not None or route else 1)
+                    and ((source == target and route == []) or (source[1] < target[1] and route and route == FORWARD_SCHEMA_ROUTES.get((source, target)))))
         if local != []:
             return False
         if source == target and project is None:

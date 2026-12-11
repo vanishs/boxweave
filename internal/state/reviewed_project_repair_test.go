@@ -129,7 +129,7 @@ func TestP4aProjectRepairClosedHistory(t *testing.T) {
 	for _, mode := range []string{"v8-closed", "v9-closed", "multiple", "v8-damaged", "v9-damaged", "retained", "v9-retained", "multiple-retained", "shared-intent", "generic-release", "live-sibling"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
-			s, box, token := n3ScopedOwnedFixture(t)
+			s, box, token := n3ScopedOwnedFixtureWithStore(t, newHistoricalSchema8Store(t))
 			if strings.HasPrefix(mode, "v9") {
 				migrateUnknownFixture(t, s)
 			}

@@ -4029,7 +4029,7 @@ def scoped_drain_cancel_actor_proof(actor):
             conn.execute("BEGIN")
             if (conn.execute("PRAGMA quick_check").fetchall() != [("ok",)] or
                     conn.execute("PRAGMA foreign_key_check").fetchone() is not None or
-                    conn.execute("SELECT version FROM schema_version").fetchall() != [(8,)]):
+                    conn.execute("SELECT version FROM schema_version").fetchall() not in ([(8,)], [(9,)])):
                 raise UninstallError("DRAIN_CANCEL_LEDGER_UNVERIFIED")
             operations = conn.execute("SELECT count(*) FROM operations").fetchone()[0]
             actor_operations = conn.execute(

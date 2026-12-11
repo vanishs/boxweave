@@ -27,8 +27,8 @@ class CandidateBuildTests(unittest.TestCase):
                     self.assertEqual(args[0], str(binary))
                     if args[1] == "build-info":
                         info = {"version": VERSION, "commit": "b"*40 if case == "identity" else SOURCE,
-                                "forward_baseline": "old" if case == "baseline" else "scoped-v2-schema8-forward-v2",
-                                "state_schema": 7 if case == "build-schema" else 8,
+                                "forward_baseline": "old" if case == "baseline" else "scoped-v2-schema9-unknown-forward-v1",
+                                "state_schema": 7 if case == "build-schema" else 9,
                                 "artifact_host_delivery": True}
                         if case == "delivery-missing":
                             del info["artifact_host_delivery"]
@@ -49,7 +49,7 @@ class CandidateBuildTests(unittest.TestCase):
                         raise subprocess.CalledProcessError(1, args)
                     with sqlite3.connect(path) as db:
                         db.execute("CREATE TABLE schema_version (version INTEGER)")
-                        db.execute("INSERT INTO schema_version VALUES (?)", (7 if case == "schema" else 8,))
+                        db.execute("INSERT INTO schema_version VALUES (?)", (7 if case == "schema" else 9,))
                         for table in gate.REQUIRED - ({"owned_boxes"} if case == "missing" else set()):
                             db.execute(f"CREATE TABLE {table} (id INTEGER)")
                         if case == "retired":

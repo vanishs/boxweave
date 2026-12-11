@@ -13,7 +13,7 @@ import (
 const forwardSchemaCoordinatorIntegrated = true
 
 func forwardKnownSchemaLineage(b BuildIdentity) bool {
-	return b.StateSchema == 8 && b.ForwardBaseline == legacyForwardBaseline
+	return (b.StateSchema == 8 && b.ForwardBaseline == legacyForwardBaseline) || (b.StateSchema == ForwardStateSchema && b.ForwardBaseline == ForwardBaseline)
 }
 
 func forwardManifestSchemaMatches(m Manifest, b BuildIdentity) bool {

@@ -112,7 +112,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        source: ['1.3.2', 'fresh-v8']
+        source: ['1.3.2', 'fresh-v9']
     env:
       RUNNER_ENVIRONMENT: github-hosted
       SCHEMA_SOURCE: ${{ matrix.source }}
@@ -134,31 +134,5 @@ jobs:
           grep -Fxq "E3A_INSTALLED_SCHEMA_EVOLUTION=PASS $SCHEMA_SOURCE $SCHEMA_HEAD" "$RUNNER_TEMP/schema-evolution.log"
           if test "$SCHEMA_SOURCE" = 1.3.2; then
             grep -Fxq "P19_INSTALLED_NATIVE_METADATA=PASS $SCHEMA_HEAD" "$RUNNER_TEMP/schema-evolution.log"
+            grep -Fq "E3A_INSTALLED_REAL_COORDINATOR_CUT" "$RUNNER_TEMP/schema-evolution.log"
           fi
-
-  demo:
-    needs: impact-scope
-    if: ${{ !cancelled() && !(needs.impact-scope.result == 'success' && needs.impact-scope.outputs.defer == 'true') && (github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository) }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 55
-    env:
-      RUNNER_ENVIRONMENT: github-hosted
-      SCHEMA_SOURCE: demo-v9
-      SCHEMA_HEAD: ${{ github.event.pull_request.head.sha }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          persist-credentials: false
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-      - name: Build isolated demo and verify actual installed migration and Resume
-        shell: bash
-        run: |
-          set -euo pipefail
-          sh scripts/schema_evolution_installed.sh | tee "$RUNNER_TEMP/schema-evolution.log"
-          grep -Fxq "P16_ISOLATED_SCHEMA_DEMO=PASS $SCHEMA_HEAD" "$RUNNER_TEMP/schema-evolution.log"
-          grep -Fq "E3A_INSTALLED_REAL_COORDINATOR_CUT" "$RUNNER_TEMP/schema-evolution.log"
-          grep -Fxq "E3A_INSTALLED_SCHEMA_EVOLUTION=PASS $SCHEMA_SOURCE $SCHEMA_HEAD" "$RUNNER_TEMP/schema-evolution.log"

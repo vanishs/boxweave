@@ -251,6 +251,24 @@ func readMaintenanceLocalOriginalTx(ctx context.Context, tx *sql.Tx, project, id
 	return p, nil
 }
 
+func readForwardLocalOriginalTx(ctx context.Context, tx *sql.Tx, project, id string) (MaintenanceLocalOriginal, error) {
+	p, err := readLocalOriginalScopeTx(ctx, tx, project, id, true)
+	if err != nil {
+		return MaintenanceLocalOriginal{}, err
+	}
+	// Shared dependencies are not made independent by a missing ACK.
+	t := p.Original.Target
+	peer, forward, binding, fence, err := countDeleteDependencies(ctx, tx, project, t.UUID)
+	if err != nil || peer+forward != 0 || binding != 1 || fence != 2 {
+		return MaintenanceLocalOriginal{}, ErrResourceLocked
+	}
+	parent, err := checkGenericRecoveryScopeTx(ctx, tx, p.Original.Target, "")
+	if err != nil || parent != "" {
+		return MaintenanceLocalOriginal{}, ErrResourceLocked
+	}
+	return p, nil
+}
+
 func (s *DiagnosticSnapshot) ReadMaintenanceLocalOriginal(ctx context.Context, project, id string) (MaintenanceLocalOriginal, error) {
 	var zero MaintenanceLocalOriginal
 	tx, err := s.store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -259,6 +277,22 @@ func (s *DiagnosticSnapshot) ReadMaintenanceLocalOriginal(ctx context.Context, p
 	}
 	defer tx.Rollback()
 	p, err := readMaintenanceLocalOriginalTx(ctx, tx, project, id)
+	if err != nil {
+		return zero, err
+	}
+	return p, tx.Commit()
+}
+
+// ReadForwardLocalOriginal uses the upgrade-specific proof for missing ACK.
+// Retirement keeps its separately reviewed historical-ACK contract.
+func (s *DiagnosticSnapshot) ReadForwardLocalOriginal(ctx context.Context, project, id string) (MaintenanceLocalOriginal, error) {
+	var zero MaintenanceLocalOriginal
+	tx, err := s.store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return zero, err
+	}
+	defer tx.Rollback()
+	p, err := readForwardLocalOriginalTx(ctx, tx, project, id)
 	if err != nil {
 		return zero, err
 	}
