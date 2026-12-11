@@ -62,11 +62,21 @@ def review(candidate, sha, project):
     return value
 
 
+def wrapper_host_digest(output):
+    matches = re.findall(r"^host_machine_id_sha256=([a-f0-9]{64})$", output, re.MULTILINE)
+    assert len(matches) == 1, "wrapper host binding unavailable"
+    return matches[0]
+
+
 def wrapped_upgrade(candidate, sha, project, planned):
     assert planned["ready"] and not planned["blockers"]
+    preview = command(["sh", "install.sh", "--upgrade", "--plan", "--project", project,
+                       "--local-binary", candidate, "--sha256", sha])
+    assert "upgrade_review_sha256=" + planned["review_sha256"] in preview.splitlines()
+    host = wrapper_host_digest(preview)
     print(command(["sh", "install.sh", "--upgrade", "--apply", "--project", project,
                    "--local-binary", candidate, "--sha256", sha,
-                   "--confirm-host-sha256", planned["host_sha256"],
+                   "--confirm-host-sha256", host,
                    "--upgrade-review-sha256", planned["review_sha256"]], timeout=360))
 
 
@@ -101,9 +111,11 @@ def interrupt_migration(candidate, sha, project, planned, folder):
     assert original["review"]["review_sha256"] == planned["review_sha256"]
     assert original["phase"] in ("MIGRATING", "ACTIVATING", "STARTING", "COMPLETE")
     print("E3A_INSTALLED_REAL_COORDINATOR_CUT", original["phase"], flush=True)
-    print(command(["sh", "install.sh", "--upgrade-status", "--project", project]))
+    status = command(["sh", "install.sh", "--upgrade-status", "--project", project])
+    host = wrapper_host_digest(status)
+    print(status)
     print(command(["sh", "install.sh", "--upgrade-resume", "--project", project,
-                   "--confirm-host-sha256", planned["host_sha256"],
+                   "--confirm-host-sha256", host,
                    "--upgrade-review-sha256", planned["review_sha256"]], timeout=360))
 
 
