@@ -221,3 +221,42 @@ No release/merge or new schema migration has occurred.
 No new Tool names or extra scheduler. Source fixtures do not prove installed
 acceptance. The installed build and client-discovered contract must be
 observed independently after any upgrade.
+
+
+## P1.5.1–P1.5.5 — paired migration foundation (source checkpoint)
+
+Implementation commit `2f46b28b22a30c4bf08115f4eb74dbc317226fed`, exact tested tree
+`2b5c162c12fdeb234fb8df5936a0ad1373fae8a1`.
+
+| Step | Source result |
+| --- | --- |
+| P1.5.1 | Production Schema 8 restored; fresh binary creates exactly 25 tables, no box_labels; legacy forward lineage retained. |
+| P1.5.2 | Private compiled adjacent migration-pair registry with Up/Down, checks and witnesses; production registry empty. |
+| P1.5.3 | Monotonic forward and reverse route planning; reject unsupported endpoints, missing directions and invalid chains. |
+| P1.5.4 | Single SQLite transaction across all selected edges; exact schema, version, integrity and typed preservation checks; native-only E3c independent of database route. |
+| P1.5.5 | Real SQLite 8↔9 plus synthetic 10 fixtures exercise forward/reverse multi-edge routes, populated-table Down refusal, complete rollback, historical row witness failure, credentials and original replay preservation. |
+
+Source acceptance: disposable L0 source Box pr208-p0-go-survey, Go
+1.26.10. Intermediate full State/Control/CLI and 1,357 Python tests
+passed; two stale E3c Install expectations were corrected and full
+Install passed (18.888s), along with focused Python regressions
+(121 tests plus guided upgrade). Final focused State tests, Go build
+and fresh SQLite smoke passed, original
+`2b4289b5a7cc437828bc53fb51a740bd`, guest exit zero. Full exact-final-tree
+CI and actual published v8→v8 installed upgrade remain unverified.
+
+The unpublished Schema 9 DDL is test-only. Historical feature-specific
+SQL and old installed tests are preserved in commit
+`9fa0a180b1b1a2c5605093d2d8c4ed4ac18dfad5`; adapting the historical
+installed migration/writer and published binary fixtures to an isolated
+executable demo remains P1.6, not an already-passed test. The installed
+coordinator is still single-edge forward-only; the generic SQLite
+engine is bidirectional and multi-edge. Product downgrade is not
+enabled. Normal hosted upgrade lanes now target Schema 8, and native
+Project policy evolution remains independently checked.
+
+Next: P1.6 isolated demo candidate and installed interruption/Resume,
+release exclusion and published-source same-schema acceptance; preserve
+the historical E3a/E3c results separately. P1.7–P1.9 native Labels
+implementation/integration remains open. No L1 test3 changes, merge,
+release or real installed downgrade.
