@@ -7,10 +7,9 @@ import (
 	"github.com/vanishs/boxweave/internal/state"
 )
 
-// Temporary source-development gate. Remove only in the commit that wires
-// the exact original's exclusive fence and service-identity writer into
-// continueForward, including interruption and cancellation tests. It is
-// not a configurable runtime setting or alternate authorization.
+// Temporary source-development gate. The fenced coordinator and interruption
+// tests are implemented; enable only with the E3a.4 current-schema consumer
+// reconciliation. This is not a configurable runtime setting.
 const forwardSchemaCoordinatorIntegrated = false
 
 func forwardKnownSchemaLineage(b BuildIdentity) bool {
@@ -101,4 +100,60 @@ func forwardReceiptLedger(ctx context.Context, p Plan, cold bool, r ForwardUpgra
 		}
 	}
 	return state.MaintenanceLedger{}, "", 0, errors.New("UPGRADE_SCHEMA_ENDPOINT_UNVERIFIED")
+}
+
+// A migration original becomes irreversible before dispatch, not after
+// acknowledgement. A cancellation must never restart an old binary on v9.
+func forwardCancellationAllowed(r ForwardUpgradeReceipt) bool {
+	return r.Phase == "DRAINING" || r.Phase == "SEALED"
+}
+
+// The existing coordinator owns the exclusive request and lifetime locks.
+// Persist MIGRATING before any worker dispatch. After uncertain commit,
+// observe the exact endpoint before deciding whether any write is needed.
+// The proof callback must independently match sealed ledger/files/native.
+func advanceForwardSchemaActivation(r *ForwardUpgradeReceipt, observed int, persist func(ForwardUpgradeReceipt) error, migrate, verify func() error) error {
+	if len(r.Review.SchemaRoute) != 0 {
+		source, target := r.Review.Source.Build.StateSchema, r.Review.Target.Build.StateSchema
+		if r.Phase == "SEALED" {
+			if observed != source {
+				return errors.New("UPGRADE_SOURCE_SCHEMA_CHANGED")
+			}
+			next := *r
+			next.Phase = "MIGRATING"
+			if err := persist(next); err != nil {
+				return err
+			}
+			*r = next
+		}
+		switch r.Phase {
+		case "MIGRATING":
+			switch observed {
+			case source:
+				if err := migrate(); err != nil {
+					return err
+				}
+			case target:
+				// Commit already observed. Never dispatch the worker again.
+			default:
+				return errors.New("UPGRADE_SCHEMA_ENDPOINT_UNVERIFIED")
+			}
+			if err := verify(); err != nil {
+				return err
+			}
+		case "ACTIVATING":
+			if observed != target {
+				return errors.New("UPGRADE_TARGET_SCHEMA_UNVERIFIED")
+			}
+		default:
+			return errors.New("UPGRADE_SCHEMA_PHASE_UNVERIFIED")
+		}
+	}
+	next := *r
+	next.Phase = "ACTIVATING"
+	if err := persist(next); err != nil {
+		return err
+	}
+	*r = next
+	return nil
 }

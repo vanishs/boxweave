@@ -46,6 +46,14 @@ func run() error {
 	if e := install.CheckScopedDrainCommand(command); e != nil {
 		return e
 	}
+	if command == "forward-schema-worker" {
+		if len(os.Args) != 2 {
+			return state.ErrInvalid
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		defer cancel()
+		return install.ForwardSchemaWorker(ctx)
+	}
 	if command == "native-scoped-drain-step" {
 		if len(os.Args) == 2 {
 			return scopedDrainRoot(false)
