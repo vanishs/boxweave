@@ -6,6 +6,7 @@ on:
       - feat/v1-s2-operations-20261110
   pull_request:
     branches: [v1]
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 # Coalesce only first-attempt ordinary PR workflows. All native producer
@@ -36,6 +37,7 @@ jobs:
         id: scope
         env:
           BW_NATIVE_FORCE_FULL: ${{ vars.BOXWEAVE_PR_NATIVE_FULL }}
+          BW_SOURCE_FORCE_FULL: ${{ vars.BOXWEAVE_PR_SOURCE_FULL }}
         run: python3 scripts/ci_change_scope.py --native
 
   # The mapped dependency set is intentionally separate from the ten

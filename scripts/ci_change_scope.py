@@ -477,7 +477,7 @@ def native_pr_delta(event=None):
             or pr["base"]["ref"] != "v1"
             or type(number) is not int or number <= 0
             or pr["state"] != "open"
-            or event.get("action") not in ("opened", "synchronize", "reopened")
+            or event.get("action") not in ("opened", "synchronize", "reopened", "ready_for_review")
             or os.environ.get("GITHUB_REF") != f"refs/pull/{number}/merge"
             or pr["head"]["ref"].startswith(("release-intent/", "release/"))
             or not all(isinstance(x, str) and re.fullmatch(r"[a-f0-9]{40}", x)
@@ -506,6 +506,18 @@ def native_pr_delta(event=None):
     return rows
 
 
+def ordinary_draft_event(event) -> bool:
+    """Cadence predicate only; callers must verify the exact whole PR."""
+    pr = event["pull_request"]
+    return (os.environ.get("GITHUB_EVENT_NAME") == "pull_request"
+            and os.environ.get("GITHUB_RUN_ATTEMPT") == "1"
+            and os.environ.get("BW_SOURCE_FORCE_FULL", "") in ("", "0")
+            and event.get("action") in ("opened", "synchronize", "reopened")
+            and pr.get("draft") is True
+            and bool(pr["head"]["ref"])
+            and pr["head"]["ref"] != "feat/v1-s1-foundation-20261108")
+
+
 def draft_source_feedback() -> bool:
     """A development-only deferral, never a required acceptance verdict.
 
@@ -513,16 +525,9 @@ def draft_source_feedback() -> bool:
     defer the full race/s1lab group. Ready transition, manual/push/rerun,
     release branches, changed base, or ambiguous event all run normally.
     """
-    if (os.environ.get("GITHUB_EVENT_NAME") != "pull_request"
-            or os.environ.get("GITHUB_RUN_ATTEMPT") != "1"
-            or os.environ.get("BW_SOURCE_FORCE_FULL", "") not in ("", "0")):
-        return False
     try:
         event = read_pr_event()
-        pr = event["pull_request"]
-        if (pr.get("draft") is not True
-                or not pr["head"]["ref"]
-                or pr["head"]["ref"] == "feat/v1-s1-foundation-20261108"):
+        if not ordinary_draft_event(event):
             return False
         native_pr_delta(event)
         return True
@@ -533,7 +538,7 @@ def draft_source_feedback() -> bool:
 
 def native_impact(*, specialty=False) -> str:
     """A deferral is NOT_RUN, never native acceptance."""
-    if os.environ.get("BW_NATIVE_FORCE_FULL") == "1":
+    if os.environ.get("BW_NATIVE_FORCE_FULL", "") not in ("", "0"):
         return "EXECUTE_FORCED"
     if os.environ.get("GITHUB_RUN_ATTEMPT", "") != "1":
         return "EXECUTE_RERUN_OR_UNKNOWN"
@@ -542,13 +547,20 @@ def native_impact(*, specialty=False) -> str:
     if os.environ.get("GITHUB_EVENT_NAME") == "pull_request" and stable_closeout_pr():
         return "DEFERRED_STABLE_METADATA_CLOSEOUT"
     try:
-        rows = native_pr_delta()
+        event = read_pr_event()
+        rows = native_pr_delta(event)
         allowed = SPECIALTY_RELEASE_ONLY if specialty else NATIVE_OFFLINE_RELEASE
         if all(native_text_doc(path) for path, _ in rows):
             return "DEFERRED_DOCS_ONLY"
         if all(native_text_doc(path) or (status == "M" and path in allowed)
                for path, status in rows):
             return "DEFERRED_RELEASE_CONTROL_ONLY"
+        # The source cadence independently refuses a successful full-scope
+        # draft quality-gate. Do not extend deferral to a source-docs-only
+        # PR outside the existing native documentation closure. Preserve the
+        # complete native producer/crosswalk set on the ready transition.
+        if ordinary_draft_event(event) and not docs_only([path for path, _ in rows]):
+            return "DEFERRED_DRAFT_FINAL_ACCEPTANCE"
         return "EXECUTE_IMPACT_OR_UNKNOWN"
     except (OSError, subprocess.CalledProcessError, UnicodeError, ValueError,
             TypeError, KeyError, AttributeError, IndexError, ImportError, RecursionError):
@@ -561,6 +573,11 @@ def main() -> None:
         defer = reason.startswith("DEFERRED_")
         print("CI_NONRELEASE_NATIVE_SCOPE=" + reason
               + (" (actual native acceptance NOT_RUN here)" if defer else ""), flush=True)
+        if reason == "DEFERRED_DRAFT_FINAL_ACCEPTANCE" and os.environ.get("GITHUB_STEP_SUMMARY"):
+            with pathlib.Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as handle:
+                handle.write("Native integration acceptance: NOT_RUN (verified draft feedback). "
+                             "Mark ready for review, rerun all jobs, or force full native CI to execute "
+                             "the original applicable suite. No lane or crosswalk PASS is recorded.\n")
         with pathlib.Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as handle:
             handle.write("defer=" + str(defer).lower() + "\nreason=" + reason + "\n")
         return

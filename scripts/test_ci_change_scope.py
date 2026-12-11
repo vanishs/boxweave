@@ -412,7 +412,7 @@ class ChangeScopeTests(unittest.TestCase):
         event_file.write_text(json.dumps(self.native_event() if event is None else event))
         values = {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_REF": "refs/pull/42/merge",
                   "GITHUB_EVENT_PATH": str(event_file), "GITHUB_RUN_ATTEMPT": "1",
-                  "BW_NATIVE_FORCE_FULL": "", **env}
+                  "BW_NATIVE_FORCE_FULL": "", "BW_SOURCE_FORCE_FULL": "", **env}
         with chdir(self.repo), patch.dict(os.environ, values):
             return scope.native_impact(specialty=specialty)
 
@@ -453,6 +453,54 @@ class ChangeScopeTests(unittest.TestCase):
         self.assertFalse(result(self.native_event(draft=True, state="closed")))
         self.git("update-ref", "refs/remotes/origin/v1", self.git("rev-parse", "HEAD"))
         self.assertFalse(result())
+
+    def test_native_draft_deferral_preserves_final_complete_route(self):
+        self.git("update-ref", "refs/remotes/origin/v1", self.base)
+        self.write("internal/native/fixture.go", "package native")
+        self.commit("internal/native/fixture.go")
+        draft = self.native_event(draft=True)
+        ready = {**self.native_event(draft=False), "action": "ready_for_review"}
+        for specialty in (False, True):
+            def result(event=draft, **env):
+                return self.native_result(specialty=specialty, event=event, **env)
+            for action in ("opened", "synchronize", "reopened"):
+                self.assertEqual(result({**draft, "action": action}),
+                                 "DEFERRED_DRAFT_FINAL_ACCEPTANCE")
+            self.assertEqual(result(ready), "EXECUTE_IMPACT_OR_UNKNOWN")
+            self.assertEqual(result({**draft, "action": "ready_for_review"}),
+                             "EXECUTE_IMPACT_OR_UNKNOWN")
+            self.assertEqual(result(self.native_event(draft=False)), "EXECUTE_IMPACT_OR_UNKNOWN")
+            self.assertEqual(result(BW_SOURCE_FORCE_FULL="1"), "EXECUTE_IMPACT_OR_UNKNOWN")
+            self.assertEqual(result(BW_NATIVE_FORCE_FULL="1"), "EXECUTE_FORCED")
+            self.assertEqual(result(BW_NATIVE_FORCE_FULL="unknown"), "EXECUTE_FORCED")
+            self.assertEqual(result(GITHUB_RUN_ATTEMPT="2"), "EXECUTE_RERUN_OR_UNKNOWN")
+            self.assertEqual(result(self.native_event(draft="true")), "EXECUTE_IMPACT_OR_UNKNOWN")
+            self.assertEqual(result(self.native_event(
+                draft=True, head={**draft["pull_request"]["head"], "repo": {"id": 99}})),
+                "EXECUTE_UNVERIFIABLE")
+            self.assertEqual(result(self.native_event(
+                draft=True, head={**draft["pull_request"]["head"], "ref": "release-intent/example"})),
+                "EXECUTE_UNVERIFIABLE")
+            self.assertEqual(result(self.native_event(
+                draft=True, head={**draft["pull_request"]["head"], "ref": "feat/v1-s1-foundation-20261108"})),
+                "EXECUTE_IMPACT_OR_UNKNOWN")
+        self.git("update-ref", "refs/remotes/origin/v1", self.git("rev-parse", "HEAD"))
+        self.assertEqual(self.native_result(event=draft), "EXECUTE_UNVERIFIABLE")
+
+    def test_native_draft_docs_keep_existing_scope(self):
+        self.git("update-ref", "refs/remotes/origin/v1", self.base)
+        self.write("docs/example.md", "documentation")
+        self.commit("docs/example.md")
+        for specialty in (False, True):
+            self.assertEqual(self.native_result(specialty=specialty, event=self.native_event(draft=True)),
+                             "DEFERRED_DOCS_ONLY")
+            self.assertEqual(self.native_result(specialty=specialty, event={
+                **self.native_event(draft=False), "action": "ready_for_review"}), "DEFERRED_DOCS_ONLY")
+        self.write("internal/native/fixture.md", "unreviewed native input")
+        self.commit("internal/native/fixture.md")
+        for specialty in (False, True):
+            self.assertEqual(self.native_result(specialty=specialty, event=self.native_event(draft=True)),
+                             "EXECUTE_IMPACT_OR_UNKNOWN")
 
     def test_native_whole_pr_and_safe_deferral(self):
         offline = "scripts/release_dry_run.py"
@@ -530,6 +578,7 @@ class ChangeScopeTests(unittest.TestCase):
             body = (root / name).read_text()
             pr = body.split("  pull_request:", 1)[1].split("concurrency:", 1)[0]
             self.assertNotIn("    paths:", pr)
+            self.assertIn("types: [opened, synchronize, reopened, ready_for_review]", pr)
             self.assertIn("github.run_attempt == '1'", body)
             self.assertIn("github.event.before != github.event.after", body)
             self.assertIn("github.event.after == github.event.pull_request.head.sha", body)
@@ -538,6 +587,7 @@ class ChangeScopeTests(unittest.TestCase):
             self.assertIn("!startsWith(github.event.pull_request.head.ref, 'release/')", body)
             self.assertIn("format('run-{0}-{1}', github.run_id, github.run_attempt)", body)
             self.assertIn("BW_NATIVE_FORCE_FULL", body)
+            self.assertIn("BW_SOURCE_FORCE_FULL: ${{ vars.BOXWEAVE_PR_SOURCE_FULL }}", body)
         schema = (root / "v1-schema-evolution-installed.yml").read_text()
         self.assertEqual(schema.count("needs: impact-scope"), 5)
         self.assertNotIn("needs: upgrade_", schema)

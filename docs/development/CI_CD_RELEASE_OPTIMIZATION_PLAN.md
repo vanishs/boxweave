@@ -967,3 +967,111 @@ passed (operation ef528a8b69beac99d3a6beba05b59c36, exit 0).
 The final addition to this record changes documentation only. Hosted
 Draft deferral, same-SHA ready transition and final full acceptance
 are not established by these fixture tests.
+
+### P6a.3 — native cadence and ordinary Go scope decision
+
+P1b/P6a investigation head 92cde3ff completed all four hosted
+workflows successfully (Quality 48823764568, Schema 48823764483,
+Forward 48823764455, S2 48823764585). This is the pre-cadence
+comparison baseline; it is not proof of the following implementation.
+
+The P5 ordinary architecture test/build jobs 150100076696
+(amd64) and 150100076599 (arm64) logged exact candidate
+build/SQLite PASS at 15:52:12.839Z and 15:52:14.822Z;
+the final test result at 15:53:37.101Z and 15:53:56.091Z.
+The post-build ordinary suite, including test compilation,
+therefore took approximately 84.3 and 101.3 seconds respectively.
+The slowest package runtime was 23.497/35.408 s, not the entire
+test step. The same-lab ordinary suite was much more I/O/load
+sensitive, particularly state (208.756 s), and is not a hosted
+wall-time forecast. The real concurrent capacity and credential
+tests cost 6.78 s and 6.35 s in the lab. Large fixture cases also
+test actual bounded capacity, history completeness, corruption
+rejection, archive integrity or recovery. No generic test name
+regex, blanket short-mode exclusions, or smaller fixtures are
+justified by the data. Keep the ordinary uncached architecture
+test/build contract intact, including native CGO/SQLite on both
+architectures and optional exact RC.1 artifact adoption. The
+expensive race/s1lab duplicate on drafts is already addressed by
+P6a.2. Further Go compile-cache tuning requires matched hosted
+measurements; do not add a separate ordinary test run to drafts.
+
+The installed development matrix is the larger observed cost:
+P0 baseline Native 123.5 runner-minutes / 16.2 min window,
+32 N2 lane modes plus S2.5 and the final mapped S2 crosswalk.
+P5 scoped lane-specific work was 331 s; scoped-s2-native 387 s.
+The full crosswalk binds the complete mapped original lane
+inventory; removing arbitrary auth-race/overlap/stress jobs
+would invalidate that proof. Installed Forward has five matrix
+modes; schema has six independent historical/fresh/demo jobs
+as observed on the complete pre-cadence runs. Do not selectively
+reuse mutable Incus or SQLite state, remove a lane, or weaken
+actual per-lane evidence.
+
+Apply the same exact ordinary first-attempt Draft predicate to
+otherwise-full S2, Forward and schema impact decisions, only
+when the whole PR is verified and the source scope is not docs-only.
+Existing reviewed exclusions take precedence. Defer the original
+applicable suite together, report DEFERRED_DRAFT_FINAL_ACCEPTANCE
+and NOT_RUN (no receipts or native PASS); the source required
+gate separately remains non-success for full-scope draft feedback.
+No new branch rule, write credential, lane, or publication scope.
+All three workflows explicitly trigger on ready_for_review.
+The existing whole-PR impact classifier recognizes that event
+and runs its original applicable matrix; a malformed draft=true
+ready event cannot enter the draft deferral. Keep the isolated
+ready/reopen/rerun concurrency routes, exact same-run native
+producer/crosswalk checks, 32 N2 modes, all S2.5, Forward and schema
+assertions. The native force-full and source force-full overrides
+disable the draft-specific deferral as documented; existing
+independent scope exclusions remain when only source is forced.
+Manual, rerun, release-owned, unknown identity/base and ready
+routes retain normal behavior. No changes to actual release
+native gates or artifact selection.
+
+This deliberately reduces early installed/native feedback;
+agents can force a full native run when investigating a real
+native issue. The existing v1 ruleset enforces quality-gate,
+not the three separate native workflow completions. Do not
+claim that ready automatically makes a merge wait for every
+native check: explicit applicable Native acceptance remains
+part of the project merge procedure. A green scope-only
+workflow is NOT_RUN. Verify final exact-head native receipts
+and all applicable jobs before merging. P6a.4 must verify
+actual same-SHA Ready transition and results; no real merge or
+release is authorized by this optimization.
+
+The large native runner-minute reduction is a projected
+per-disposable-draft benefit, not a measured after-change
+result. The final ready run pays the original applicable
+native cost and later Ready commits run again. For source
+changes in drafts this is preferable to speculative partial
+lane adoption or name-based Go test filtering.
+
+P6a.3 validation: 153 focused tests passed across exact scope,
+source checks/evidence, Native binary/DAG, release artifact
+fetch/orchestration and RC distribution. A nonexistent standalone
+test_ci_job_history module yielded no tests, not a regression.
+The full offline Python discovery (1397 tests, 144.805 s,
+operation 3038bc4b5f2f9b86abb8fef3fa24de0d) exposed 25 subtest
+failures in two historical witness-map tests: their mocked
+native_pr_delta returned a delta without supplying the now-read
+PR event. The conservative result was EXECUTE_UNVERIFIABLE.
+Corrected only the two synthetic event fixtures, retaining all
+original assertion expectations. Final affected witness-map 16
+tests and scope 26 tests passed; nine H3A, format 2326 files,
+YAML 36 files and staged whitespace passed (operation
+ba04de43e1e1c990c7efd624749b97af, exit 0). Exact final-tree
+full Python/hosted execution remains to be checked; do not claim
+the previous full suite passed.
+
+Live read-only Ruleset 26842628 re-observed active on refs/heads/v1:
+strict required quality-gate from integration 15368, no bypass
+actors, PR and resolved reviews, deletion/non-fast-forward
+prohibited. No settings changes. GitHub documentation confirms
+skipped/neutral required jobs may count as success; an older
+check attached to an older run of the same workflow on the same
+commit does not count toward the requirement if a newer run
+exists. See [required status checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks).
+The real ready-for-review event remains the authoritative test
+of fresh source and native check results in P6a.4.

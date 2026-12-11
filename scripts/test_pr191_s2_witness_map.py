@@ -93,9 +93,10 @@ class WitnessMap(unittest.TestCase):
         self.assertIn("python3 scripts/ci_change_scope.py --native", workflow)
         self.assertEqual(workflow.count("!(needs.release-version-scope.result == 'success' && needs.release-version-scope.outputs.defer == 'true')"), 5)
         def verdict(path):
-            with patch.dict("os.environ", {"GITHUB_RUN_ATTEMPT": "1", "BW_NATIVE_FORCE_FULL": ""}), \
+            with patch.dict("os.environ", {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_RUN_ATTEMPT": "1", "BW_NATIVE_FORCE_FULL": "", "BW_SOURCE_FORCE_FULL": ""}), \
                     patch.object(scope, "stable_version_preparation_pr", return_value=False), \
                     patch.object(scope, "stable_closeout_pr", return_value=False), \
+                    patch.object(scope, "read_pr_event", return_value={"action": "synchronize", "pull_request": {"draft": False}}), \
                     patch.object(scope, "native_pr_delta", return_value=[(path, "M")]):
                 return scope.native_impact()
         for path in ("cmd/boxweave/main.go","internal/state/store.go",
@@ -312,9 +313,10 @@ class WitnessMap(unittest.TestCase):
             self.assertIn("pr191-s2-s25-attempt-",s)
         for file in ("scripts/s2_p3_evidence_audit.py", "scripts/s2_p3_scoped_acceptance.json"):
             with self.subTest(file=file), \
-                    patch.dict("os.environ", {"GITHUB_RUN_ATTEMPT": "1", "BW_NATIVE_FORCE_FULL": ""}), \
+                    patch.dict("os.environ", {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_RUN_ATTEMPT": "1", "BW_NATIVE_FORCE_FULL": "", "BW_SOURCE_FORCE_FULL": ""}), \
                     patch.object(scope, "stable_version_preparation_pr", return_value=False), \
                     patch.object(scope, "stable_closeout_pr", return_value=False), \
+                    patch.object(scope, "read_pr_event", return_value={"action": "synchronize", "pull_request": {"draft": False}}), \
                     patch.object(scope, "native_pr_delta", return_value=[(file, "M")]):
                 self.assertEqual(scope.native_impact(), "EXECUTE_IMPACT_OR_UNKNOWN")
 
