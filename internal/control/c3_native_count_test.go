@@ -107,7 +107,7 @@ func TestC3NativeObservationCounts(t *testing.T) {
 			json.NewEncoder(w).Encode(map[string]any{"type": "error", "error": "not found", "error_code": 404})
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]any{"type": "sync", "status": "Success", "status_code": 200, "user_metadata": data})
+		json.NewEncoder(w).Encode(map[string]any{"type": "sync", "status": "Success", "status_code": 200, "metadata": data})
 	})}
 	go srv.Serve(ln)
 	defer srv.Close()
