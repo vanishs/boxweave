@@ -35,6 +35,7 @@ type Plan struct {
 type Manifest struct {
 	ScopedPeerMode            string `json:"scoped_peer_mode,omitempty"`
 	ForwardBaseline           string `json:"forward_baseline,omitempty"`
+	StateSchema               int    `json:"state_schema,omitempty"`
 	Schema                    int    `json:"schema"`
 	Version                   string `json:"version"`
 	BuildCommit               string `json:"build_commit,omitempty"`

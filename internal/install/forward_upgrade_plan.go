@@ -15,7 +15,12 @@ import (
 // Keep it unchanged only while the state schema, unit, privileged-helper
 // protocol, root policy and persisted receipt formats remain compatible.
 // Older RCs (even Schema 8) are not enrolled retrospectively.
-const ForwardBaseline = "scoped-v2-schema8-forward-v2"
+const legacyForwardBaseline = "scoped-v2-schema8-forward-v2"
+const schema9ForwardBaseline = "scoped-v2-forward-v3"
+
+// Activation remains at the published v8 baseline until every current
+// reader, installer and acceptance consumer is reconciled in E3a.4.
+const ForwardBaseline = legacyForwardBaseline
 const ForwardStateSchema = 8
 
 type ForwardUpgradeIdentity struct {
@@ -24,6 +29,7 @@ type ForwardUpgradeIdentity struct {
 }
 
 type ForwardUpgradeReview struct {
+	SchemaRoute        []state.ForwardSchemaStep        `json:"schema_route,omitempty"`
 	Schema             int                              `json:"schema"`
 	Baseline           string                           `json:"baseline"`
 	HostSHA256         string                           `json:"host_sha256"`
@@ -52,10 +58,13 @@ type ForwardUpgradeReview struct {
 
 func forwardUpgradeTransition(from, to ForwardUpgradeIdentity) (string, error) {
 	for _, v := range []ForwardUpgradeIdentity{from, to} {
-		if v.Build.ForwardBaseline != ForwardBaseline || v.Build.StateSchema != ForwardStateSchema ||
+		if !forwardKnownSchemaLineage(v.Build) ||
 			!exactBuildCommit.MatchString(v.Build.Commit) || !validRetirementReviewSHA(v.SHA256) {
 			return "", errors.New("UPGRADE_UNSUPPORTED_BASELINE: fresh compatible baseline required")
 		}
+	}
+	if _, err := forwardSchemaRouteFor(from, to); err != nil {
+		return "", err
 	}
 	old, err := semver.Parse(from.Build.Version)
 	if err != nil {
@@ -64,6 +73,9 @@ func forwardUpgradeTransition(from, to ForwardUpgradeIdentity) (string, error) {
 	next, err := semver.Parse(to.Build.Version)
 	if err != nil {
 		return "", errors.New("UPGRADE_INVALID_TARGET_VERSION")
+	}
+	if from.Build.StateSchema != to.Build.StateSchema && (old.Major != 1 || len(old.Pre) != 0) {
+		return "", errors.New("UPGRADE_UNSUPPORTED_SCHEMA_SOURCE_RELEASE")
 	}
 	if from == to {
 		return "EXACT_NOOP", nil
@@ -133,6 +145,11 @@ func writeForwardCandidate(path string, raw []byte) error {
 }
 
 func forwardReviewDigest(r ForwardUpgradeReview) string {
+	if len(r.SchemaRoute) != 0 {
+		route := r.SchemaRoute
+		r.SchemaRoute = nil
+		return nativePrepareStateDigest("boxweave-forward-review-schema-route-v1", forwardReviewDigest(r), route)
+	}
 	if r.DeliveryUnitSHA256 != "" {
 		target := r.DeliveryUnitSHA256
 		r.DeliveryUnitSHA256 = ""
@@ -185,7 +202,7 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 	if err != nil {
 		return r, err
 	}
-	if m.ForwardBaseline != ForwardBaseline || m.ScopedPeerMode != nativePeerFreshMode || m.RestartRequired {
+	if (m.ForwardBaseline != legacyForwardBaseline && m.ForwardBaseline != schema9ForwardBaseline) || m.ScopedPeerMode != nativePeerFreshMode || m.RestartRequired {
 		return r, errors.New("UPGRADE_UNSUPPORTED_BASELINE: fresh compatible baseline required")
 	}
 	raw, _, err := diagnosticReadFile(p.BinaryPath, 0, false, 128<<20)
@@ -193,17 +210,35 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 		return r, errors.New("UPGRADE_INSTALLED_BINARY_UNVERIFIED")
 	}
 	source, err := verifiedSourceBuild(p, p.BinaryPath)
-	if err != nil || source.Version != m.Version || source.Commit != m.BuildCommit {
+	if err != nil || source.Version != m.Version || source.Commit != m.BuildCommit || !forwardManifestSchemaMatches(m, source) {
 		return r, errors.New("UPGRADE_INSTALLED_BUILD_UNVERIFIED")
 	}
 	target, err := forwardCandidate(p)
 	if err != nil {
 		return r, err
 	}
+	// Do not enroll a candidate before the current binary, ordinary
+	// readers and installer agree on its active schema/lineage.
+	if target.Build.StateSchema != ForwardStateSchema || target.Build.ForwardBaseline != ForwardBaseline {
+		return r, errors.New("UPGRADE_TARGET_SCHEMA_NOT_ACTIVE")
+	}
 	from := ForwardUpgradeIdentity{Build: source, SHA256: m.BinarySHA256}
 	transition, err := forwardUpgradeTransition(from, target)
 	if err != nil {
 		return r, err
+	}
+	route, err := forwardSchemaRouteFor(from, target)
+	if err != nil {
+		return r, err
+	}
+	if len(route) != 0 {
+		if !forwardSchemaCoordinatorIntegrated {
+			return r, errors.New("UPGRADE_SCHEMA_COORDINATOR_NOT_INTEGRATED")
+		}
+		self, e := sha("/proc/self/exe")
+		if e != nil || self != target.SHA256 {
+			return r, errors.New("UPGRADE_SCHEMA_TARGET_COORDINATOR_REQUIRED")
+		}
 	}
 	host, err := migrationHostDigest()
 	if err != nil {
@@ -217,10 +252,10 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 	current, err := ReadManifest(p)
 	if err != nil || current.Version != m.Version || current.BinarySHA256 != m.BinarySHA256 ||
 		current.BuildCommit != m.BuildCommit || current.UnitSHA256 != m.UnitSHA256 ||
-		current.ForwardBaseline != ForwardBaseline {
+		!forwardManifestSchemaMatches(current, source) {
 		return r, errors.New("UPGRADE_INSTALLED_IDENTITY_CHANGED")
 	}
-	r = ForwardUpgradeReview{Schema: 1, Baseline: ForwardBaseline, HostSHA256: host,
+	r = ForwardUpgradeReview{Schema: forwardReviewSchemaFor(route), SchemaRoute: route, Baseline: source.ForwardBaseline, HostSHA256: host,
 		Project: p.Project, Source: from, Target: target, UnitSHA256: m.UnitSHA256,
 		ManifestSHA: diagnosticHash(manifest), Transition: transition, Blockers: []string{}}
 	if gate, gateErr := openForwardGate(false); gateErr != nil {
@@ -237,7 +272,7 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 	if e := reviewDeliveryUnit(p, &r); e != nil {
 		r.Blockers = append(r.Blockers, e.Error())
 	}
-	snapshot, err := state.OpenDiagnosticSnapshot(ctx, filepath.Join(p.StateDir, "ledger.sqlite"))
+	snapshot, err := state.OpenForwardSchemaSnapshot(ctx, filepath.Join(p.StateDir, "ledger.sqlite"), source.StateSchema)
 	if err != nil {
 		r.Blockers = append(r.Blockers, "UPGRADE_LEDGER_CAPTURE_UNVERIFIED")
 	} else {
@@ -262,7 +297,7 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 				// Only the exact new target coordinator understands this
 				// receipt. Never let an older binary execute this exception.
 				self, e := sha("/proc/self/exe")
-				if r.Transition == "FORWARD" && len(r.Blockers) == 0 && e == nil && self == r.Target.SHA256 {
+				if len(r.SchemaRoute) == 0 && r.Transition == "FORWARD" && len(r.Blockers) == 0 && e == nil && self == r.Target.SHA256 {
 					id := blockingOriginals[0].ID
 					switch {
 					case forwardRetainableCreate(ledger, id):
@@ -324,7 +359,7 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 		if len(r.Blockers) == 0 && r.RetainedCreateID == "" && r.RetainedUpdateID == "" {
 			l, _, e := forwardLedger(ctx, p, false, r)
 			if e == nil {
-				_, e = forwardNativeObserved(ctx, p, l, true)
+				_, e = forwardNativeObservedVersion(ctx, p, l, true, source.StateSchema)
 			}
 			if e != nil {
 				r.Blockers = append(r.Blockers, e.Error())

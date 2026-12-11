@@ -24,8 +24,12 @@ import (
 )
 
 func forwardLedger(ctx context.Context, p Plan, cold bool, review ForwardUpgradeReview) (state.MaintenanceLedger, string, error) {
+	return forwardLedgerVersion(ctx, p, cold, review, review.Source.Build.StateSchema)
+}
+
+func forwardLedgerVersion(ctx context.Context, p Plan, cold bool, review ForwardUpgradeReview, version int) (state.MaintenanceLedger, string, error) {
 	var zero state.MaintenanceLedger
-	s, err := state.OpenDiagnosticSnapshot(ctx, filepath.Join(p.StateDir, "ledger.sqlite"))
+	s, err := state.OpenForwardSchemaSnapshot(ctx, filepath.Join(p.StateDir, "ledger.sqlite"), version)
 	if err != nil {
 		return zero, "", err
 	}
@@ -43,6 +47,13 @@ func forwardLedger(ctx context.Context, p Plan, cold bool, review ForwardUpgrade
 	if err != nil || !retainable || l.ForeignRows != 0 ||
 		l.OrphanBindings != 0 || l.OrphanFences != 0 || len(l.LegacyPending) != 0 || len(l.LegacyCompactions) != 0 {
 		return zero, "", errors.New("UPGRADE_LEDGER_UNSETTLED_OR_SCOPE_UNVERIFIED")
+	}
+	if len(review.SchemaRoute) != 0 {
+		if len(review.SchemaRoute) != 1 || review.RetainedCreateID != "" || review.RetainedUpdateID != "" || len(forwardBlockingOriginals(l)) != 0 {
+			return zero, "", errors.New("UPGRADE_SCHEMA_MIGRATION_UNSETTLED_WORK")
+		}
+		digest, e := s.ForwardMigrationDigest(ctx, review.SchemaRoute[0], version)
+		return l, digest, e
 	}
 	if review.RetainedCreateID != "" {
 		proof, bridge, e := forwardReadAbsentCreate(ctx, p, review.RetainedCreateID)
@@ -321,6 +332,10 @@ func forwardNative(ctx context.Context, p Plan, l state.MaintenanceLedger) (Forw
 // The online plan may identify an exact historical default-only preimage.
 // Even a fully verified predecessor is a blocker, never an upgrade witness.
 func forwardNativeObserved(ctx context.Context, p Plan, l state.MaintenanceLedger, advisePreparation bool) (ForwardNativeWitness, error) {
+	return forwardNativeObservedVersion(ctx, p, l, advisePreparation, state.SchemaVersion)
+}
+
+func forwardNativeObservedVersion(ctx context.Context, p Plan, l state.MaintenanceLedger, advisePreparation bool, version int) (ForwardNativeWitness, error) {
 	var zero ForwardNativeWitness
 	boot, err := forwardBootEpoch()
 	if err != nil {
@@ -365,7 +380,7 @@ func forwardNativeObserved(ctx context.Context, p Plan, l state.MaintenanceLedge
 	if err != nil {
 		return zero, errors.New("UPGRADE_NATIVE_QUARANTINE_UNVERIFIED")
 	}
-	db, err := state.OpenNetworkAuditReadOnly(filepath.Join(p.StateDir, "ledger.sqlite"))
+	db, err := state.OpenForwardNetworkAuditReadOnly(filepath.Join(p.StateDir, "ledger.sqlite"), version)
 	if err != nil {
 		return zero, errors.New("UPGRADE_NATIVE_NETWORK_LEDGER_UNVERIFIED")
 	}

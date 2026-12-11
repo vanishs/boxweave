@@ -11,6 +11,7 @@ import (
 // Receipt v2 distinguishes boot epochs from durable native structure. The
 // pre-release v1 format is deliberately not converted or silently accepted.
 const forwardReceiptSchema = 2
+const forwardMigrationReceiptSchema = 3
 
 type ForwardUpgradeReceipt struct {
 	// Derived by status only, never part of the persisted original receipt.
@@ -33,6 +34,10 @@ func forwardTargetManifest(r ForwardUpgradeReceipt) Manifest {
 	m.BinarySHA256 = r.Review.Target.SHA256
 	m.UnitSHA256 = targetDeliveryUnitSHA(r.Review)
 	m.RestartRequired = false
+	if r.Review.Target.Build.StateSchema >= 9 {
+		m.ForwardBaseline = r.Review.Target.Build.ForwardBaseline
+		m.StateSchema = r.Review.Target.Build.StateSchema
+	}
 	return m
 }
 
@@ -43,20 +48,24 @@ func forwardManifestBytes(m Manifest) ([]byte, error) {
 
 func validateForwardReceipt(r ForwardUpgradeReceipt) error {
 	transition, err := forwardUpgradeTransition(r.Review.Source, r.Review.Target)
-	if r.CandidateState != "" || r.RecoveryHint != "" || err != nil || transition != "FORWARD" || r.Schema != forwardReceiptSchema || r.Review.Schema != 1 ||
-		r.Review.Baseline != ForwardBaseline || r.Review.Transition != transition ||
+	route, routeErr := forwardSchemaRouteFor(r.Review.Source, r.Review.Target)
+	if r.CandidateState != "" || r.RecoveryHint != "" || err != nil || routeErr != nil || !slices.Equal(route, r.Review.SchemaRoute) || transition != "FORWARD" || r.Schema != forwardReceiptSchemaFor(route) || r.Review.Schema != forwardReviewSchemaFor(route) ||
+		r.Review.Baseline != r.Review.Source.Build.ForwardBaseline || r.Review.Transition != transition ||
 		r.Review.ReviewSHA256 != forwardReviewDigest(r.Review) ||
 		!validRetirementReviewSHA(r.Review.HostSHA256) || !validRetirementReviewSHA(r.Review.ManifestSHA) ||
 		!validRetirementReviewSHA(r.Review.UnitSHA256) ||
-		(r.Review.UnitOverlaySHA256 != "" && !validRetirementReviewSHA(r.Review.UnitOverlaySHA256)) || r.SourceManifest.ForwardBaseline != ForwardBaseline ||
+		(r.Review.UnitOverlaySHA256 != "" && !validRetirementReviewSHA(r.Review.UnitOverlaySHA256)) || !forwardManifestSchemaMatches(r.SourceManifest, r.Review.Source.Build) ||
 		r.SourceManifest.Schema != manifestSchema || r.SourceManifest.ScopedPeerMode != nativePeerFreshMode ||
 		r.SourceManifest.Project != r.Review.Project || r.SourceManifest.Version != r.Review.Source.Build.Version ||
 		r.SourceManifest.BuildCommit != r.Review.Source.Build.Commit || r.SourceManifest.BinarySHA256 != r.Review.Source.SHA256 ||
 		r.SourceManifest.UnitSHA256 != r.Review.UnitSHA256 || r.SourceManifest.RestartRequired ||
 		r.SourceManifest.ServiceUser != "boxweave" || r.SourceManifest.StateDir != "/var/lib/boxweave" ||
 		r.SourceManifest.BinaryPath != "/usr/local/bin/boxweave" || r.SourceManifest.Socket != "/var/lib/incus/unix.socket.user" ||
-		!slices.Contains([]string{"DRAINING", "SEALED", "ACTIVATING", "STARTING", "COMPLETE"}, r.Phase) {
+		!forwardReceiptPhaseValid(r.Phase, len(route) != 0) {
 		return errors.New("UPGRADE_RECEIPT_IDENTITY_UNVERIFIED")
+	}
+	if len(route) != 0 && (r.Review.RetainedCreateID != "" || r.Review.RetainedCreateSHA != "" || r.Review.RetainedUpdateID != "" || r.Review.RetainedUpdateSHA != "" || r.Review.Pending != 0 || len(r.Review.PersistentBlockers) != 0) {
+		return errors.New("UPGRADE_SCHEMA_MIGRATION_UNSETTLED_WORK")
 	}
 	if !deliveryUnitTransitionValid(Plan{User: r.SourceManifest.ServiceUser, StateDir: r.SourceManifest.StateDir, BinaryPath: r.SourceManifest.BinaryPath, Socket: r.SourceManifest.Socket, Project: r.SourceManifest.Project}, r.Review) {
 		return errors.New("UPGRADE_DELIVERY_UNIT_TRANSITION_INVALID")
@@ -97,12 +106,18 @@ func readForwardReceipt() (ForwardUpgradeReceipt, error) {
 	if st.Mode().Perm() != 0644 || json.Unmarshal(raw, &r) != nil {
 		return r, errors.New("UPGRADE_UNTRUSTED_RECEIPT")
 	}
+	if len(r.Review.SchemaRoute) != 0 && !forwardSchemaCoordinatorIntegrated {
+		return r, errors.New("UPGRADE_SCHEMA_COORDINATOR_NOT_INTEGRATED")
+	}
 	return r, validateForwardReceipt(r)
 }
 
 // A root-owned, service-readable intent contains only digests and install
 // identity, not credentials. Sync file before publication and parent after.
 func writeForwardReceipt(r ForwardUpgradeReceipt) error {
+	if len(r.Review.SchemaRoute) != 0 && !forwardSchemaCoordinatorIntegrated {
+		return errors.New("UPGRADE_SCHEMA_COORDINATOR_NOT_INTEGRATED")
+	}
 	if err := validateForwardReceipt(r); err != nil {
 		return err
 	}
