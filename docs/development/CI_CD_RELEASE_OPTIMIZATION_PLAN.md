@@ -1075,3 +1075,136 @@ commit does not count toward the requirement if a newer run
 exists. See [required status checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks).
 The real ready-for-review event remains the authoritative test
 of fresh source and native check results in P6a.4.
+
+### P6a.4 — actual hosted Draft-to-Ready acceptance
+
+Exact tested source eb77d2b51d009b870cabcb613c68ddf3eae28fef,
+tree c73695454bba6c0714e99a47d26e88149697c11f, PR 285,
+base 01cd24e755268d873f5cf74a57cb7b286b92acbb, 2026-12-11.
+No new source commit between Draft and Ready. All three cohorts
+use complete authenticated job inventories (per_page=100,
+received count equals total_count), excluding skipped job durations.
+All four Ready runs were independently observed completed success,
+original attempt 1, pull_request, exact same repository ID 1428014084,
+with the exact same PR/base/head association. No rerun alias is
+counted as another execution in these cohorts.
+
+| Workflow | Previous full 92cde3f (run / seconds / executed jobs) | Draft eb77d2b (run / seconds / executed jobs) | Ready eb77d2b (run / seconds / executed jobs) |
+| --- | --- | --- | --- |
+| Quality | 48823764568 / 848 / 9 | 48828570831 / 463 / 5 | 48837355008 / 825 / 9 |
+| S2 | 48823764585 / 7750 / 36 | 48828570578 / 10 / 1 | 48837354859 / 7705 / 36 |
+| Schema | 48823764483 / 1081 / 7 | 48828570589 / 8 / 1 | 48837354824 / 943 / 7 |
+| Forward | 48823764455 / 818 / 6 | 48828570641 / 14 / 1 | 48837354644 / 934 / 6 |
+| Total | 10497 / 58 | 495 / 8 | 10407 / 58 |
+
+Previous full run 174.95 runner-min; disposable Draft 8.25
+runner-min (-95.28%); Ready 173.45 runner-min. Max individual
+workflow execution window 943 / 187 / 1115 seconds respectively
+(excludes initial queue, includes inter-job gaps; not billing or
+whole-PR wall time). Ready is 18m35s, longer than the earlier
+full S2 window; final acceptance is intentionally not eliminated.
+This is an observed adjacent-commit and same-SHA route comparison,
+not a controlled causal benchmark. Actual Draft+Ready combined
+181.70 runner-min. A two-full-run baseline would be 349.90
+runner-min at the prior observed rate; the modeled reduction is
+48.07%, not a second independently measured counterfactual.
+Further disposable development iterations amortize final acceptance.
+
+Draft quality job 150136423399: 1397 Python tests passed,
+all other applicable source steps and both architecture producers
+succeeded; race/s1lab skipped and only explicit verdict step
+failed, emitting CI_DRAFT_SOURCE=DEFERRED_NOT_ACCEPTED.
+Scope jobs 150136423551 / 150136422750 / 150136422659
+each emitted DEFERRED_DRAFT_FINAL_ACCEPTANCE and actual Native
+NOT_RUN; no lane, S25 or crosswalk claimed success in the Draft.
+Original Draft workflows' overall green Native scope is NOT_RUN.
+
+Ready quality job 150167602540 emitted CI_SOURCE_CADENCE=NORMAL;
+full Python 1397 tests in 82.764 s, full race plus tagged
+s1lab step 205 s, actual amd64/arm64 CGO producer jobs
+150167735195 / 150167735299, S1 150172160433 and exact
+two-arch manifest 150172723352 all successful. Original Draft
+verdict step skipped in Ready. Scope jobs 150167603486,
+150167602537 and 150167609414 emitted EXECUTE_IMPACT_OR_UNKNOWN.
+Ready S2 all 32 N2 modes, S25, original producer and final
+crosswalk succeeded (36 actual jobs); job 150179157831 emitted
+P1B_SCOPED_S2_EXACT_CI_CROSSWALK=PASS after original 23
+receipt acquisitions (22 mapped lanes plus S25). Schema seven
+jobs and Forward six jobs all succeeded, no skipped matrix.
+No protected or release-native assertion was removed.
+
+The authenticated check-runs census returned all 91 records for
+this exact head. Original failed quality check 150136423399 and
+new successful quality check 150167602540 both belong to
+GitHub Actions app 15368. The existing release check_quality
+selector requires the newest exact-head app check; no older
+success or green skipped job is substituted. PR observed open,
+Ready, mergeable (GitHub's mergeable field is not all required
+project acceptance). Current ruleset 26842628 remains unchanged.
+No merge, production release, permissions or settings change.
+
+### P6 — integrated review, delivery and remaining empirical boundaries
+
+- P1a direct credential-free Git tag observation was exercised on
+  the actual v1.4.0 public tag and fixture negatives. Two anonymous
+  REST observations remain independent of seven public byte reads.
+  P1b quota preflight and cumulative budget/receipt recovery
+  regressions are included in the final hosted 1397-test suite.
+  Live journal re-observation: v1.4.0 intent
+  c7162bba1e3ab1176582c9f1242836901a7bfe0bfbeb1b6504b3591dcfc723f2
+  rev17 PUBLISHED / closeout COMPLETE, no pending intents.
+  This is recorded-state observation, not fresh release proof.
+- P2 exact whole-PR and specialty scheduling, P3 source evidence
+  and Stable VERSION classification, P4 native binary reuse and
+  preserved lane assertions, P5 bound archive acquisition and RC
+  version mismatch diagnostics passed their focused and integrated
+  regression paths. Prior P4/P5 actual scoped N4 adoption and
+  recovery markers are retained in the earlier checkpoints.
+  P6a Ready confirms the complete original applicable source and
+  installed suites on the revised route, not a new release replay.
+- Hosted branch history read for fix/release-rc-lineage-public-quota
+  returned all 36 original PR runs, no cancelled runs or attempt
+  greater than one; the expected Draft non-success and earlier
+  P2 regression failures are the only non-success observations.
+  No actual superseded-cancellation or all-jobs-rerun cohort is
+  established by this history. Preserve the tested event/identity
+  fallbacks; do not dispatch an extra expensive run solely to fill
+  the metric. Docs-only, mixed, manual, release/fork and stale-base
+  negatives have local exact-Git/fixture evidence; the new Ready
+  run is an observed mixed/full source cohort, not a separately
+  observed live docs-only or forced-full example.
+- Same-SHA Draft/Ready intentionally produces two ordinary
+  Quality runs. The existing optional static evidence producer
+  and RC.1 adoption selectors require one unique original run;
+  the two-run inventory makes that optional path ambiguous and
+  safely falls back to current execution/rebuild. Do not change
+  adoption authority to select the newest or earlier green run
+  without independent recipe/identity/attempt and terminal-state
+  evidence. This cost is distinct from the successful required
+  quality check's newest-check semantics. Real new-route protected
+  merge/static adoption, authorized branch RC and Stable
+  publication/resume performance remain unmeasured until normal
+  authorized use; no production release or merge solely for CI
+  optimization. P3 speculative 4.7 runner-min and P5 four fewer
+  archives / historical 78,452,406 byte model are not new measured
+  production savings.
+- Review existing BDH assets, update canonical CI optimization
+  references and developer instructions for Draft NOT_RUN, current
+  Ready checks, same-head multiple original runs, and comparative
+  measurement. Existing diagnostics remain read-only and advisory;
+  distinguish the deliberate quality verdict from an earlier
+  regression, and recognize the exact supplied native deferral
+  log marker. Retain raw failed/skipped states and ambiguity,
+  complete original run/attempt census, no new status or authority.
+  Do not create a separate tool, duplicate Skill, or rewrite
+  historical witness records. The final diagnostic/documentation
+  commit needs its own applicable source and Ready CI; retain
+  the actual previous acceptance as a separate exact-source record.
+
+Final P6 closeout source verification: 125 focused report, scope,
+source evidence, artifact, RC, controller recovery and BDH tests,
+format 2326 files, YAML 36 files and staged whitespace passed
+(operation 0d6e9eef924ab3f8dbbf30183479bc4a, exit 0). This final
+documentation addition does not change the tested implementation.
+Final delivered head's applicable hosted checks remain required;
+prior same-SHA Draft/Ready proofs above retain their original identity.

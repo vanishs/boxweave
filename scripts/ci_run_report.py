@@ -523,7 +523,21 @@ def failure_hint(row):
     failed=[s for s in row["steps"] if s["state"]=="FAIL"]
     first=failed[0]["name"] if failed else None
     low=(first or "").lower()
-    if "crosswalk" in low or "evidence across" in low or "original" in low:
+    # This is diagnostic navigation, not an acceptance verdict. Require
+    # the exact deliberate final failure and the successful development
+    # steps, never reinterpret an earlier genuine source failure.
+    steps={step["name"]:step["state"] for step in row["steps"]}
+    if (row["name"]=="quality-gate" and row["state"]=="FAIL"
+            and len(failed)==1 and first=="Draft source feedback is not final acceptance"
+            and steps.get("Full Go race regression tests")=="SKIPPED"
+            and all(steps.get(name)=="REPORTED_SUCCESS" for name in (
+                "Verify exact candidate source",
+                "Determine verified lightweight vs full CI scope",
+                "Complete offline Python regression (clean runner)",
+                "Verify Go source builds"))):
+        category="DRAFT_ACCEPTANCE_DEFERRED"
+        next_step="Confirm the original DEFERRED_NOT_ACCEPTED marker; mark ready or use full rerun when final checks are needed. This failure is not a merge PASS."
+    elif "crosswalk" in low or "evidence across" in low or "original" in low:
         category="ORIGINAL_EVIDENCE_OR_NATIVE_ASSERTION"
         next_step="Read exact original failed step; compare source, run, attempt and artifact identities. Do not replay effects."
     elif "python" in low:
@@ -667,7 +681,8 @@ def report(snapshot,source,event,*,pr=None,base=None,route=None,metric_records=N
 
 STAGE=re.compile(r"(?:N2|S25)_(?:APT_)?STAGE_END=[a-z][a-z0-9-]{0,60}")
 LOG_CATEGORIES={"EXACT_SOURCE_OR_ASSOCIATION_DRIFT","RATE_LIMIT_OBSERVED","AUTHORIZATION_OR_READ_UNAVAILABLE",
-                "NATIVE_CAPABILITY_REFUSAL","TIMEOUT_OBSERVED","UNCERTAIN_ORIGINAL_EFFECT"}
+                "NATIVE_CAPABILITY_REFUSAL","TIMEOUT_OBSERVED","UNCERTAIN_ORIGINAL_EFFECT",
+                "NATIVE_DRAFT_NOT_RUN"}
 
 
 def observe_log(raw,run_id,job_id,attempt):
@@ -682,6 +697,12 @@ def observe_log(raw,run_id,job_id,attempt):
         found=re.search(r"((?:N2|S25)_(?:APT_)?STAGE_END=[a-z][a-z0-9-]{0,60}) elapsed_s=([0-9]{1,6})(?:\s|$)",line)
         if found and int(found[2])<=86400:
             stages.append({"stage":found[1],"elapsed_s":int(found[2])})
+        # Recognize the emitted scope result, not a shell command that
+        # prints it. Supplied log categories remain advisory observations.
+        if diagnosis is None and re.fullmatch(
+                r"(?:[0-9T:.+-]+Z )?CI_NONRELEASE_NATIVE_SCOPE=DEFERRED_DRAFT_FINAL_ACCEPTANCE "
+                r"\(actual native acceptance NOT_RUN here\)",line):
+            diagnosis="NATIVE_DRAFT_NOT_RUN"
         for marker,category in (
             ("exact producer PR association head mismatch","EXACT_SOURCE_OR_ASSOCIATION_DRIFT"),
             ("checkout source mismatch","EXACT_SOURCE_OR_ASSOCIATION_DRIFT"),
@@ -713,6 +734,13 @@ def markdown_report(result):
                      f"{shown(window['max_concurrent_completed_jobs'])} | {coverage['observed']}/{coverage['executions']} |")
     for r in result["runs"]:
         reads=r["supplied_read_totals"]
+        if any(j.get("diagnosis",{}).get("category")=="DRAFT_ACCEPTANCE_DEFERRED"
+               for j in r["jobs"]):
+            lines.extend(["","Run "+str(r["id"])+": required quality verdict is non-success; "
+                          "the observed draft feedback step indicates deferred final acceptance. Confirm original log."])
+        if any(j.get("supplied_log_category")=="NATIVE_DRAFT_NOT_RUN" for j in r["jobs"]):
+            lines.extend(["","Run "+str(r["id"])+": supplied scope log reports draft Native NOT_RUN; "
+                          "inspect original applicable jobs before accepting."])
         lines.extend(["","Run "+str(r["id"])+" supplied log counters only: HTTP attempts "+
                       shown(reads["http_attempts"])+"; response bytes "+shown(reads["response_bytes"])+
                       "; signed download bytes "+shown(reads["signed_download_bytes"])+

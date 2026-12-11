@@ -96,6 +96,59 @@ class DiagnosticTests(unittest.TestCase):
         self.assertEqual(data["observed_runner_minutes"],0)
         self.assertEqual(data["untimed_jobs"],1)
 
+    def test_draft_feedback_diagnosis_never_grants_acceptance(self):
+        draft=job("quality-gate",conclusion="failure")
+        checks=("Verify exact candidate source",
+                "Determine verified lightweight vs full CI scope",
+                "Complete offline Python regression (clean runner)",
+                "Verify Go source builds")
+        draft["steps"]=[{"number":i,"name":name,"status":"completed","conclusion":conclusion,
+                        "started_at":START,"completed_at":END}
+                       for i,(name,conclusion) in enumerate(
+                           [(name,"success") for name in checks]+[
+                               ("Full Go race regression tests","skipped"),
+                               ("Draft source feedback is not final acceptance","failure")],1)]
+        r=run(ci.QUALITY,conclusion="failure")
+        report=self.evaluate(snapshot(r,[[draft]]))
+        row=report["runs"][0]["jobs"][0]
+        self.assertEqual(row["verdict"],"FAIL")
+        self.assertEqual(row["diagnosis"]["category"],"DRAFT_ACCEPTANCE_DEFERRED")
+        self.assertIn("deferred final acceptance",ci.markdown_report(report))
+        for changed in (0,2,4):
+            bad=deepcopy(draft)
+            bad["steps"][changed]["conclusion"]="failure"
+            row=self.evaluate(snapshot(r,[[bad]]))["runs"][0]["jobs"][0]
+            self.assertEqual(row["verdict"],"FAIL")
+            self.assertNotEqual(row["diagnosis"]["category"],"DRAFT_ACCEPTANCE_DEFERRED")
+        ready=deepcopy(draft)
+        ready["conclusion"]="success"
+        ready["steps"][-2]["conclusion"]="success"
+        ready["steps"][-1]["conclusion"]="skipped"
+        rr={**run(ci.QUALITY),"id":43}
+        ready.update(id=101,run_id=43)
+        both=snapshot(r,[[draft]])
+        both["runs"]+=snapshot(rr,[[ready]])["runs"]
+        both["total_count"]=2
+        results=self.evaluate(both,route={"scope":"FULL","expected_workflows":{ci.QUALITY:"REQUIRED"}})
+        self.assertEqual(results["workflow_checks"][0]["state"],"AMBIGUOUS")
+        self.assertEqual([x["state"] for x in results["runs"]],["FAIL","REPORTED_SUCCESS"])
+        self.assertEqual(results["original_execution_count"],2)
+
+    def test_native_draft_scope_log_is_observation_not_pass(self):
+        literal="CI_NONRELEASE_NATIVE_SCOPE=DEFERRED_DRAFT_FINAL_ACCEPTANCE (actual native acceptance NOT_RUN here)"
+        obs=ci.observe_log("2026-12-11T16:45:43.4951923Z "+literal,RUN,100,1)
+        self.assertEqual(obs["diagnosis"],"NATIVE_DRAFT_NOT_RUN")
+        self.assertIsNone(ci.observe_log("echo "+literal,RUN,100,1)["diagnosis"])
+        self.assertIsNone(ci.observe_log(literal+" extra",RUN,100,1)["diagnosis"])
+        s=snapshot(run(),[[job("release-version-scope"),job("s2-native-blackbox",101,conclusion="skipped")]])
+        route={"scope":"FULL","native_dag":True,"native_jobs":{"release-version-scope":"OPTIONAL",
+                     "s2-native-blackbox":"REQUIRED"},"expected_workflows":{}}
+        result=self.evaluate(s,route=route,metric_records=[obs])
+        rows={x["name"]:x for x in result["runs"][0]["jobs"]}
+        self.assertEqual(rows["release-version-scope"]["supplied_log_category"],"NATIVE_DRAFT_NOT_RUN")
+        self.assertEqual(rows["s2-native-blackbox"]["verdict"],"REQUIRED_SKIPPED")
+        self.assertIn("draft Native NOT_RUN",ci.markdown_report(result))
+
     def test_historical_association_is_separate_from_original_state(self):
         r=run(conclusion="failure")
         r["pull_requests"][0]["head"]["sha"]="c"*40
