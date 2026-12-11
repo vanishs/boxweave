@@ -102,7 +102,15 @@ func (s *Store) TombstoneOwnedBox(ctx context.Context, box OwnedBox) error {
 	if box.UUID == "" || box.Project == "" || box.Incarnation == "" {
 		return ErrInvalid
 	}
-	result, err := s.db.ExecContext(ctx, `UPDATE owned_boxes SET state='DELETED'
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := deleteBoxLabelsTx(ctx, tx, box); err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE owned_boxes SET state='DELETED'
 		WHERE uuid=? AND project=? AND incarnation=? AND name=? AND state='OWNED'`,
 		box.UUID, box.Project, box.Incarnation, box.Name)
 	if err != nil {
@@ -115,7 +123,7 @@ func (s *Store) TombstoneOwnedBox(ctx context.Context, box OwnedBox) error {
 	if n != 1 {
 		return ErrState
 	}
-	return nil
+	return tx.Commit()
 }
 
 func (s *Store) VerifiedFailed(ctx context.Context, id, errClass string) error {
@@ -557,6 +565,11 @@ func finishVerifiedDeleteTxMode(ctx context.Context, tx *sql.Tx, opID string, bo
 		return ErrResourceLocked
 	}
 	if err := finalizeDeleteDependencies(ctx, tx, opID, box); err != nil {
+		return err
+	}
+	// A tombstone retains the UUID row, so ON DELETE CASCADE cannot
+	// remove live descriptive metadata. Settle it with the original.
+	if err := deleteBoxLabelsTx(ctx, tx, box); err != nil {
 		return err
 	}
 	now := time.Now().UnixNano()

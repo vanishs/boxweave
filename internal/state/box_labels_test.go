@@ -215,3 +215,38 @@ func TestBoxLabelsExactDDLConstraints(t *testing.T) {
 		t.Fatal("current validator refused exact Schema 9", err)
 	}
 }
+
+func TestBoxLabelsVerifiedTombstoneAtomic(t *testing.T) {
+	ctx := context.Background()
+	st := labelStoreFixture(t)
+	box := labelFixtureBox(t, st, "user-1001", 1)
+	other := labelFixtureBox(t, st, "user-1001", 2)
+	seedLifecycleLabel(t, st, box)
+	seedLifecycleLabel(t, st, other)
+	wrong := box
+	wrong.Name = other.Name
+	if err := st.TombstoneOwnedBox(ctx, wrong); !errors.Is(err, ErrState) {
+		t.Fatalf("wrong name accepted: %v", err)
+	}
+	requireLifecycleLabelCount(t, st, box, 1)
+	if _, err := st.db.ExecContext(ctx, `CREATE TRIGGER label_tombstone_abort
+		BEFORE UPDATE ON owned_boxes WHEN NEW.state='DELETED'
+		BEGIN SELECT RAISE(ABORT, 'LABEL_TOMBSTONE_FAULT'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.TombstoneOwnedBox(ctx, box); err == nil {
+		t.Fatal("faulted tombstone committed")
+	}
+	requireLifecycleLabelCount(t, st, box, 1)
+	if _, err := st.db.ExecContext(ctx, "DROP TRIGGER label_tombstone_abort"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.TombstoneOwnedBox(ctx, box); err != nil {
+		t.Fatal(err)
+	}
+	requireLifecycleLabelCount(t, st, box, 0)
+	requireLifecycleLabelCount(t, st, other, 1)
+	if _, err := st.OwnedBox(ctx, box.Project, box.UUID); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+}
