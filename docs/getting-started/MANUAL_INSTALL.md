@@ -258,6 +258,15 @@ sudo sh uninstall.sh --scoped --plan
 sudo sh uninstall.sh --scoped --full
 ```
 
+For matching newer builds, the separately reviewed exceptional offline
+retirement route can include eligible stopped, pinned Box-local UNKNOWNs
+when the original impact, complete owned native inventory, quiescence and
+archive continuity are proved. Normal settled drain is not a license to
+discard UNKNOWN claims. Offline retirement remains destructive to the
+reviewed owned resources and archives the original evidence; it is not
+non-destructive controller-only removal. Follow its separate plan and
+approval, not a force-unlock or an ordinary fresh installation.
+
 Interactive retirement reviews default to a compact summary; use the same read-only plan with `--details` for the full exact JSON, or `--summary` for compact redirected output. Redirected output retains full JSON by default. Review the exact plan and enter the displayed confirmation only if you intend to retire this controller. The controller and its scoped Root lifecycle service stop, original evidence is archived privately, the original native Project/Profile is restored, the owned quarantine ACL and exact guard are removed, and the owned controller files are retired. Incus, its bridge and unrelated native resources are retained. Never delete the original journal or bypass the guard manually.
 
 On v1.2.0 and matching later builds containing #255, full and resume plans (including offline variants) expose an additive `snapshot_sha256` and `snapshot_action` binding the exact current local review, host and Project. A machine can compare a previously observed digest with the same read-only plan using `--expect-snapshot-sha256` and explicit `--project`; a mismatch refuses and prints the current review. The matching terminal action accepts the same optional freshness check before asking for independent local approval. The snapshot check alone is not approval or an access token. The original immutable review digest and durable receipt are unchanged. Resume requires the current snapshot, not the original plan's digest. Missing terminal is reported as OPERATOR_TERMINAL_REQUIRED, not a failed native retirement. Historical wrappers may not advertise these fields/flag.
@@ -402,7 +411,15 @@ candidate checksum and approved review digest. The plan identifies the exact
 retained original and binds its proof; the same evidence must remain unchanged
 through fenced activation and postflight. After successful upgrade, inspect the
 original and explicitly review discard separately if it is no longer wanted.
-Other unresolved originals and unverified native effects still block.
+Matching newer same-schema targets can additionally review a bounded set of
+distinct pinned stopped Boxes with independently verified quiescent Box-local
+UNKNOWN power or limited configuration/metadata effects and missing original
+native receipts. The exact complete set, identities, native configurations,
+claims and original history remain protected and bound to review. A configured
+GPU is not itself a blocker when the stopped configuration is independently
+verified. Active work, shared or unproved effects, unsupported lineage and
+other unresolved originals still block. This is not claim release or
+permission to delete an affected Box.
 
 For compatible installations prepared before RC18 introduced explicit snapshot
 and backup capabilities, the forward witness recognizes the exact older
@@ -412,7 +429,25 @@ profile, bridge, ACL and inventory checks. Unrelated drift is not accepted.
 This observation-only compatibility does not change retirement approval.
 
 
-The new clean-install lineage is `scoped-v2-schema8-forward-v2`. Older prereleases, including the earlier unpublished forward-v1 lineage with Schema 8, are not valid upgrade sources. An existing incomplete original must be preserved, not converted or reset. No version downgrade, rollback or historical schema migration is provided. Use the exact verified unified installer from the target Release (older immutable wrappers are fresh-only). The normal path delegates to the same Go forward coordinator; no fresh installation, Incus reinitialization, guest restart, OAuth reconfiguration or credential replacement is authorized.
+The production clean-install lineage is `scoped-v2-schema8-forward-v2`.
+Only recognized, independently verified source lineages are eligible;
+unrecognized prereleases are not made compatible by sharing Schema 8.
+An incomplete original must be preserved, not converted or reset. Matching
+newer targets can independently evolve approved native Project settings
+(required target settings and absent-only defaults) during fenced activation,
+preserving explicit preferences where applicable and the original preparation
+preimage. The reusable paired schema migration engine supports future
+registered forward routes; the production build remains Schema 8 and the
+8-to-9 example is isolated to development tests. No automatic startup
+migration, arbitrary historical schema acceptance, version downgrade or
+rollback is provided. Use the exact verified unified installer from the target Release (older immutable wrappers are fresh-only). The normal path delegates to the same Go forward coordinator; no fresh installation, Incus reinitialization, guest restart, OAuth reconfiguration or credential replacement is authorized.
+
+The repository's matching newer `install.sh` is a thin checkout launcher
+requiring `scripts/install_core.py`; the published Release asset is
+self-contained and independently verified. Do not download a raw checkout
+launcher by itself for standalone host installation. Use the matching
+Release asset, or generate a standalone wrapper from an exact candidate
+checkout as described in the [developer guide](../development/README.md#installer-and-uninstaller-source).
 
 #### Normal upgrade with install.sh
 

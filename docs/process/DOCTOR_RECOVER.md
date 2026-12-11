@@ -266,6 +266,13 @@ A fresh Stage interrupted by a reboot can also lose the volatile forward coordin
 
 ## Retirement interruption and historical compatibility
 
+Matching newer builds distinguish a verified stopped Box-local UNKNOWN
+from unresolved shared or active effects in same-schema forward and
+separately reviewed offline retirement plans. Preserve original IDs, claims,
+history and native observations; an eligible plan does not resolve the
+original. See the [forward review](../getting-started/MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline).
+Do not interpret stopped native state alone as historical terminal failure.
+
 Use the verified uninstaller for the installed contract and review the exact
 retirement scope. Normal resume uses the original receipt:
 

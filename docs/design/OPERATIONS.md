@@ -122,6 +122,17 @@ remains UNKNOWN; shared allocation, topology and unproved dependencies
 remain protected. Read-only readiness does not invent a native dispatch;
 a fixed Exec readiness probe still requires its own exact native proof.
 
+Matching newer same-schema maintenance reviews can retain a complete,
+bounded set of independently proved stopped Box-local UNKNOWNs without
+settling or redispatching them. A pinned-only Delete of a different owned
+Box can also proceed when the target has no Peer/Forward dependencies
+and controller and Root independently prove the same quiescent sibling
+witness before and after cleanup. Keep the Project exclusion, exact pins,
+original claims and atomic tombstone; active, shared, same-target or
+unproved effects still refuse. These paths do not add an UNKNOWN release
+leaf. See [maintenance](../getting-started/MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline)
+and [Delete contract](MCP_TOOL_CONTRACTS.md#delete-lifecycle-and-remote-failure-visibility).
+
 Existing operation_recover modes provide reviewed fixed installed Project
 capability repair and explicitly approved abandoned UNKNOWN Create discard.
 A discard is a separate reviewed action, not a successful original Create.

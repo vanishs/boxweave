@@ -55,6 +55,27 @@ This guide uses v1.3.0 as its feature baseline, including independent Volume bac
 | Connect workloads | `box_peer_set`, `port_forward_list`, `port_forward_create`, `port_forward_delete` |
 | Follow or recover work | `operation_get`, `operation_list`, `operation_output_get`, `operation_cancel`, `box_activity_get`, `operation_recover` |
 
+### Organize workspaces with user metadata (matching newer build)
+
+If installed discovery advertises `user_metadata`, use the optional map on
+Create, Clone or Import to describe a workspace, for example
+`{"project":"website","role":"test","stage":"development"}`. Inspect the
+observed map using `box_get`; use the exact UUID for mutations. A
+`box_update` patch explicitly sets or removes keys without replacing the
+remaining metadata. `box_list` accepts `user_metadata_filter`, with exact
+case-sensitive AND matching and an empty filter value for key existence.
+Follow `next_cursor` even when a page has no matches; a changed filter
+requires a fresh scan.
+
+Use descriptive, nonsecret values only: the map is visible in the guest and
+does not confer authorization. Each key has a single value. Never include
+the native `user.` prefix or reserved internal/cloud-init keys. The map is
+bounded to 32 keys; an unverified map is not an empty map. Start/Stop,
+Rebuild and disk-only Snapshot Restore retain current metadata; Clone/Import
+use only explicitly supplied metadata. See [exact constraints and coverage](../design/MCP_TOOL_CONTRACTS.md#instance-local-user-metadata)
+and [workflow examples](MCP_WORKFLOWS.md#find-and-organize-boxes-with-user-metadata-matching-newer-build).
+This section describes the newer source contract, not a promise about v1.3.0.
+
 ### Develop a project
 
 > Create a development Box and a separate test Box. Clone my repository using an approved access method, install dependencies, run the tests and report the actual failures. Fix the code in the development Box and retest.
@@ -158,6 +179,14 @@ For exact tool argument examples, see [MCP workflow examples](MCP_WORKFLOWS.md).
 Find the original Operation ID using `operation_list` or `box_activity_get`. Read its status with `operation_get` and original Exec output with `operation_output_get`. Output retention is bounded.
 
 An UNKNOWN operation means its final effect could not yet be proved; it is not a Box power state. Let supported automatic reconciliation work, or inspect the exact original using `operation_recover`. Use supported reviewed recovery modes only for eligible operations and their original evidence. Supported reviewed recovery also includes fixed Project repair and explicit abandonment of an eligible UNKNOWN Create; consult the current recovery contract. Do not blindly replay, erase or adopt an uncertain effect. For installed-service, authorization or offline recovery issues, follow [Doctor and Recover](../process/DOCTOR_RECOVER.md).
+
+Matching newer builds also permit a narrowly verified pinned-only Delete of
+an independent stopped Box when other stopped pinned Boxes retain eligible
+Box-local UNKNOWNs. Shared dependencies, active work, same-target claims,
+unproved observations and other blockers still require their normal review.
+Do not interpret an independent success as resolution of another original.
+The operator's [maintenance plan](MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline)
+separately determines upgrade and retirement eligibility.
 
 ## Inspect an existing environment
 

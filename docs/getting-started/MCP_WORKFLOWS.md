@@ -44,6 +44,34 @@ Wait for readiness. Tool: box_exec.
 
 Read the exact Exec output and exit status as above. Keep the Box UUID for future sessions. No need to recreate the Box when the client disconnects.
 
+## Find and organize Boxes with user metadata (matching newer build)
+
+Only use these fields if the installed catalog advertises them. Tool:
+`box_create` (optional initial map shown alongside the required intent).
+
+```json
+{"name":"website-test","cpu":1,"memory_mib":1024,"disk_gib":10,"start":true,"user_metadata":{"project":"website","role":"test","stage":"development"},"idempotency_key":"example-meta-create-001"}
+```
+
+After the original succeeds, inspect the exact created UUID. Tool:
+`box_list` (all predicates must match; stage only needs to exist).
+
+```json
+{"user_metadata_filter":{"project":"website","role":"test","stage":""},"limit":20}
+```
+
+Continue with the returned cursor, retaining the same query. Do not stop at
+an empty page with a continuation. Tool: `box_update` on the chosen UUID.
+
+```json
+{"box_id":"<box-uuid>","user_metadata":{"set":{"stage":"review"},"remove":["role"]},"idempotency_key":"example-meta-patch-001"}
+```
+
+Read the original Operation and then `box_get` to verify the resulting map.
+Never put credentials in metadata; it is visible in the guest and does not
+grant authority. Check the [exact contract](../design/MCP_TOOL_CONTRACTS.md#instance-local-user-metadata)
+for limits and unverified coverage.
+
 ## Create and inspect a small file
 
 Tool: box_file_apply. Use a fresh path under an existing writable guest directory.

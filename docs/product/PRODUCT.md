@@ -43,6 +43,7 @@ BoxWeave is deliberately smaller than a general infrastructure orchestrator. Its
 | Development | Guest commands, files, transfer and environment lifecycle | Git access, package selection, code changes, build/test logic and task decisions |
 | Application services | Linux environments, peer grants and native TCP/UDP forwards | Application setup, service supervision in the guest, external DNS/TLS/proxies where needed |
 | Reuse and data | Owned images, root snapshots/backups, clones, import/rebuild, volumes and artifacts | Backup strategy, application-consistent data handling, retention choices, off-host storage |
+| Workspace organization (matching newer build) | Bounded instance-local user metadata and exact owned-Box filtering | Nonsecret project/role/stage conventions, selection of the right UUID and task context |
 | Security | Authenticated owned-resource management and native isolation policy | Host hardening, client trust, credential distribution, authorized external access |
 | Recovery | Original durable operation status, bounded output and supported reviewed reconciliation | Task-level planning, interpretation of results, decisions about unverified or unsupported recovery |
 | Deployment | Reviewed local install, supported forward upgrade, retirement, Doctor/Recover | A compatible host and Incus setup, appropriate capacity and real environment qualification |
@@ -72,6 +73,15 @@ Those are useful administration interfaces, but can give broad access to the mac
 ### Can I return to a project after closing ChatGPT or another client?
 
 Yes, if the Box and its data are retained. Reconnect to the same authorized controller and inspect the existing Box and original operations. BoxWeave's durable operation journal is independent of the MCP session. An accepted operation can continue independently of the client connection; a running guest service depends on its own lifecycle and supervisor. Operation receipts and output are bounded, and client-side task context is not automatically restored. See [continuity](../design/OPERATIONS.md) and [interrupted work](../getting-started/USE_BOXWEAVE.md#if-work-is-interrupted).
+
+### How can an agent find an existing project workspace?
+
+A matching newer build supports optional instance-local user metadata, such
+as project, role or stage, and exact conjunctive filtering of owned Boxes.
+This helps agents reconnect to useful workspaces and avoid unnecessary
+duplicates. It is not permission delegation, a secret store or a memory
+service. Use exact UUIDs and verify the actual installed discovery before
+relying on the feature. See [usage](../getting-started/USE_BOXWEAVE.md#organize-workspaces-with-user-metadata-matching-newer-build).
 
 ### Can I give two agents different Boxes?
 

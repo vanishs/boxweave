@@ -962,3 +962,10 @@ GPU contracts, daemon privileges or original fault records here.
   by owner, remaining GPU incident cleanup deferred. P4 exact-head
   quality/native checks, final review and merge readiness remain.
   No public RC release or merge.
+
+
+### P4 — final integration checkpoint
+
+- P4.1 CI failure investigation: exact prior head `bd02a0c5cf8a0acdf41e09feee6731f564c8b960`, Quality Gate [48735037808](https://github.com/vanishs/boxweave/actions/runs/48735037808) and installed schema proof [48735037634](https://github.com/vanishs/boxweave/actions/runs/48735037634) succeeded. S2 [48735037626](https://github.com/vanishs/boxweave/actions/runs/48735037626) failed at the native producer [149814318393](https://github.com/vanishs/boxweave/actions/runs/48735037626/job/149814318393) final evidence gate, not the underlying lane (lane-specific rc=0). The exact producer emitted P1B_SCOPED_INSTALLED_SCHEMA8_EXACT=PASS; the stale gate required Schema 9. The downstream consumer failed its producer dependency assertion. Fix `b77f0e643f00300336ff41042df78cefcdaf9fd9` requires the actual production Schema 8 marker, retaining the remaining assertions. New exact-head CI remains required.
+- P4.2 documentation: synchronized bilingual README, product/usage/workflow guidance, version and installer contracts, developer packaging instructions, durable-operation/recovery and acceptance navigation. The published selector and release assets are not changed; newer source features are explicitly conditional on installed discovery.
+- P4.3 final evidence/merge readiness remains OPEN until exact-head checks and documentation validation are observed. RC.6 actual installed P3.3c evidence remains bound to its original source. Nested GPU compatibility and its two diagnostic fixtures remain separate owner-excluded scope; no release or merge implied.
