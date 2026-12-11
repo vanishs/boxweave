@@ -8,9 +8,9 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/vanishs/boxweave/internal/boxlabels"
 	"github.com/vanishs/boxweave/internal/peerscope"
 	"github.com/vanishs/boxweave/internal/resourcepolicy"
+	"github.com/vanishs/boxweave/internal/usermetadata"
 )
 
 // V2 is explicitly distinct from the legacy directly-starting Create.
@@ -35,7 +35,7 @@ type ScopedCreateIntent struct {
 	Nesting          bool              `json:"nesting"`
 	Options          json.RawMessage   `json:"instance_options"`
 	Description      *string           `json:"description,omitempty"`
-	Labels           map[string]string `json:"labels,omitempty"`
+	UserMetadata     map[string]string `json:"user_metadata,omitempty"`
 }
 
 type ScopedCreateOriginalProof struct {
@@ -80,7 +80,7 @@ func readScopedCreateOriginalTxAuthority(ctx context.Context, tx *sql.Tx, id, pr
 	if err != nil || !bytes.Equal(canonical, raw) || intent.Schema != 2 || intent.Project != project || intent.Bridge != bridge ||
 		!auditName(intent.Name) || resource != "box:"+intent.Name || action != "box_create" || phase != expected ||
 		layer != project || uuid != "" || inc != "" || nativeID == "" || actor == "" || token == "" ||
-		!resourcepolicy.ValidBox(intent.CPU, intent.MemoryMiB, intent.DiskGiB) || !boxlabels.Valid(intent.Labels) ||
+		!resourcepolicy.ValidBox(intent.CPU, intent.MemoryMiB, intent.DiskGiB) || !usermetadata.Valid(intent.UserMetadata) ||
 		intent.Description != nil && len(*intent.Description) > 512 || len(intent.Options) == 0 || len(intent.Options) > 4096 || intent.Options[0] != '{' {
 		return zero, ErrResourceLocked
 	}

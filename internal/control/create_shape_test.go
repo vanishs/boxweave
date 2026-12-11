@@ -69,19 +69,19 @@ func TestP4CreateDoesNotInheritGPU(t *testing.T) {
 	}
 }
 
-func TestCreateNativeLabelsMatchOriginal(t *testing.T) {
-	in := createBoxInput{CPU: 1, MemoryMiB: 256, DiskGiB: 2, Labels: map[string]string{"topic": "ci.v1"}}
-	b := native.BoxState{CPU: "1", Memory: "256MiB", RootDiskSize: "2GiB", GPUConfigState: "NONE", Labels: &map[string]string{"topic": "ci.v1"}}
+func TestCreateNativeUserMetadataMatchOriginal(t *testing.T) {
+	in := createBoxInput{CPU: 1, MemoryMiB: 256, DiskGiB: 2, UserMetadata: map[string]string{"topic": "ci.v1"}}
+	b := native.BoxState{CPU: "1", Memory: "256MiB", RootDiskSize: "2GiB", GPUConfigState: "NONE", UserMetadata: &map[string]string{"topic": "ci.v1"}}
 	if !exactCreateNativeShape(b, in) {
-		t.Fatal("matching labels refused")
+		t.Fatal("matching metadata refused")
 	}
-	b.LabelMap()["extra"] = "unexpected"
+	b.MetadataMap()["extra"] = "unexpected"
 	if exactCreateNativeShape(b, in) {
 		t.Fatal("unexpected label inherited")
 	}
-	delete(b.LabelMap(), "extra")
-	b.LabelsCoverage = "UNVERIFIED"
+	delete(b.MetadataMap(), "extra")
+	b.UserMetadataCoverage = "UNVERIFIED"
 	if exactCreateNativeShape(b, in) {
-		t.Fatal("unverified labels accepted")
+		t.Fatal("unverified metadata accepted")
 	}
 }

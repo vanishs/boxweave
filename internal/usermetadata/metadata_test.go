@@ -1,4 +1,4 @@
-package boxlabels
+package usermetadata
 
 import (
 	"fmt"
@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-func TestLabelsValidationAndAtomicPatch(t *testing.T) {
-	for _, k := range []string{"", "a b", "a/", "é", "_a", strings.Repeat("x", 65)} {
+func TestUserMetadataValidationAndAtomicPatch(t *testing.T) {
+	for _, k := range []string{"", "boxweave", "boxweave.create_operation", "BOXWEAVE.gpu", "user-data", "vendor-data", "network-config", "meta-data", "a b", "a/", "é", "_a", strings.Repeat("x", 65)} {
 		if Valid(map[string]string{k: "v"}) {
 			t.Fatal("invalid key", k)
 		}
@@ -18,13 +18,13 @@ func TestLabelsValidationAndAtomicPatch(t *testing.T) {
 			t.Fatal("invalid value")
 		}
 	}
-	config := map[string]string{"user.other": "keep", "user.boxweave.create_operation": "id", Prefix + "topic": "ci.v1", Prefix + "old": "gone"}
+	config := map[string]string{"environment.OTHER": "keep", "user.boxweave.create_operation": "id", Prefix + "topic": "ci.v1", Prefix + "old": "gone"}
 	patch := &Patch{Set: map[string]string{"topic": "空 格", "Project": "BW"}, Remove: []string{"old"}}
 	if err := patch.Apply(config); err != nil {
 		t.Fatal(err)
 	}
 	got, e := Read(config)
-	if e != nil || !patch.Matches(got, true) || got["topic"] != "空 格" || config["user.other"] != "keep" || config["user.boxweave.create_operation"] != "id" {
+	if e != nil || !patch.Matches(got, true) || got["topic"] != "空 格" || config["environment.OTHER"] != "keep" || config["user.boxweave.create_operation"] != "id" {
 		t.Fatal(got, e, config)
 	}
 	if _, ok := config[Prefix+"old"]; ok {
@@ -37,7 +37,7 @@ func TestLabelsValidationAndAtomicPatch(t *testing.T) {
 		}
 	}
 	full := map[string]string{}
-	for i := 0; i < MaxLabels; i++ {
+	for i := 0; i < MaxEntries; i++ {
 		full[Prefix+fmt.Sprintf("k%d", i)] = "v"
 	}
 	before := maps.Clone(full)
@@ -49,10 +49,10 @@ func TestLabelsValidationAndAtomicPatch(t *testing.T) {
 	}
 	full[Prefix+"invalid key"] = "v"
 	if got, e := Read(full); e == nil || got != nil {
-		t.Fatal("partial labels accepted", got, e)
+		t.Fatal("partial metadata accepted", got, e)
 	}
 }
-func TestLabelFilterExactAndConjunctive(t *testing.T) {
+func TestUserMetadataFilterExactAndConjunctive(t *testing.T) {
 	actual := map[string]string{"topic": "ci.v1", "project": "BW"}
 	for _, f := range []map[string]string{{"topic": "ci.v1"}, {"project": "", "topic": "ci.v1"}} {
 		if !MatchFilter(actual, f) {
@@ -66,5 +66,30 @@ func TestLabelFilterExactAndConjunctive(t *testing.T) {
 	}
 	if (&Patch{Remove: []string{"old"}}).Matches(nil, true) {
 		t.Fatal("nil observation proved absence")
+	}
+}
+
+func TestNativeUserMetadataReservedAndInteroperable(t *testing.T) {
+	config := map[string]string{"user.project": "native", "user.boxweave.create_operation": "original", "user.boxweave.gpu": "internal", "user.user-data": "legacy\nconfiguration", "user.vendor-data": "legacy", "user.network-config": "legacy"}
+	got, err := Read(config)
+	if err != nil || len(got) != 1 || got["project"] != "native" {
+		t.Fatal(got, err)
+	}
+	before := maps.Clone(config)
+	for _, key := range []string{"boxweave.create_operation", "boxweave.gpu", "user-data", "vendor-data", "network-config", "meta-data"} {
+		if (&Patch{Set: map[string]string{key: "changed"}}).Apply(config) == nil || (&Patch{Remove: []string{key}}).Apply(config) == nil || !maps.Equal(config, before) {
+			t.Fatal("reserved write", key)
+		}
+	}
+	if err := (&Patch{Set: map[string]string{"stage": "ready"}}).Apply(config); err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range before {
+		if config[k] != v {
+			t.Fatal("unrelated key changed", k)
+		}
+	}
+	if config["user.stage"] != "ready" {
+		t.Fatal(config)
 	}
 }

@@ -500,3 +500,42 @@ On full operation_get, the original receipt's next_action reflects its durable h
 - `capacity.pool_space` contains status, scope=shared_native_pool, and available native positive total_bytes/used_bytes counters from GetStoragePoolResources. Shared pool figures can reflect a backing filesystem much larger than the controller's own root allocation. They are not Volume writable headroom, nor a guaranteed allocation budget. Do not subtract them to manufacture filesystem availability.
 - `capacity.project_disk` and `capacity.project_pool_disk` project only the own Project's disk and exact selected pool disk entries from GetProjectState. allocated_bytes is native configured aggregate allocation, including applicable instances and custom volumes, not physical disk usage. A present valid zero allocation is allowed. limit_status=configured includes limit_bytes; not_configured means the native -1 sentinel (not proof of unlimited actual storage). Missing entries are not_reported, unavailable native calls are unavailable. No other resource keys or pool inventory are exposed.
 - quota_enforcement=unverified and filesystem_available_status=unavailable explicitly distinguish the absent per-Volume quota/actual available-space witness from the configuration and shared counters. These observations do not allocate, reserve or enforce capacity. consistent_snapshot=false; native identity/configuration and attachment are rechecked after collection. Optional unsupported/denied probes are omitted or unavailable, not retried with elevated permissions. No quota-changing or filesystem-mount side effects.
+
+
+### Instance-local user metadata
+
+`box_create`, `box_clone` and `box_import` accept an optional
+`user_metadata` object of string values; `box_get` and `box_list`
+observe that map from the exact owned instance's local Incus configuration.
+For example, `{"user_metadata":{"project":"boxweave","stage":"development"}}`
+maps directly to `user.project` and `user.stage` (do not include the
+`user.` prefix in the input). Profile-only values are not instance-local
+metadata. These values are visible to the guest; never put secrets here.
+They confer no ownership, authorization, or trustworthy agent identity.
+
+`box_update` accepts `{"user_metadata":{"set":{"stage":"testing"},"remove":["project"]}}`.
+Set and remove are disjoint; no empty values or implicit replacement.
+The resulting map has at most 32 keys, 1–64 ASCII bytes (alphanumeric first,
+then alphanumeric/dot/underscore/hyphen) and nonempty UTF-8 values of at
+most 256 bytes without control characters. The reserved `boxweave` /
+`boxweave.*` suffixes and legacy cloud-init suffixes `network-config`,
+`user-data`, `vendor-data`, `meta-data` are neither exposed nor writable
+through this API (case-insensitive exclusion). Other native configuration is
+preserved. A native map outside the bounded contract is reported as
+`user_metadata_coverage: UNVERIFIED`, without a truncated map; an observed
+empty map is `{}`. The explicit patch uses the existing native ETag and
+durable original Operation; no mirror or additional database table.
+
+`box_list` accepts up to 16 conjunctive exact case-sensitive predicates in
+`user_metadata_filter`; an empty filter value means key exists. This
+uses the bounded owned UUID scan, not Incus regex input; the page limit
+counts scanned Boxes, not matches. Continue using `next_cursor` even on
+empty match pages. Cursors bind actor, layer, name, native status and
+filter; they do not establish a frozen snapshot or an authorization grant.
+Do not combine with explicit box_ids. Unverified observations are reported
+in items, not claimed as matched Boxes.
+
+Start/Stop, Rebuild and disk-only Snapshot Restore preserve the current
+instance metadata. Clone/Import project root files and take only explicitly
+provided initial metadata, rather than copying the source configuration.
+Delete removes the native instance. No old SQL label API is shipped.

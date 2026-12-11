@@ -5,9 +5,9 @@ import (
 	"errors"
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/vanishs/boxweave/internal/boxlabels"
 	"github.com/vanishs/boxweave/internal/native"
 	"github.com/vanishs/boxweave/internal/state"
+	"github.com/vanishs/boxweave/internal/usermetadata"
 	"net/http"
 	"regexp"
 	"slices"
@@ -52,11 +52,11 @@ func (s *Service) listObservedBoxes(ctx context.Context, req *mcp.CallToolReques
 	if p.Layer != s.Native.Project {
 		return nil, out, native.ErrNotOwned
 	}
-	if !boxlabels.ValidFilter(in.LabelFilter) || in.Name != "" && !validBoxName.MatchString(in.Name) || !slices.Contains([]string{"", "Running", "Stopped", "Frozen", "Error"}, in.Status) || in.Limit < 0 || in.Limit > state.MaxBoxListPage || len(in.BoxIDs) > 16 {
+	if !usermetadata.ValidFilter(in.UserMetadataFilter) || in.Name != "" && !validBoxName.MatchString(in.Name) || !slices.Contains([]string{"", "Running", "Stopped", "Frozen", "Error"}, in.Status) || in.Limit < 0 || in.Limit > state.MaxBoxListPage || len(in.BoxIDs) > 16 {
 		return nil, out, state.ErrInvalid
 	}
 	explicit := len(in.BoxIDs) > 0
-	if explicit && (len(in.LabelFilter) > 0 || in.Name != "" || in.Status != "" || in.After != "" || in.Limit != 0) {
+	if explicit && (len(in.UserMetadataFilter) > 0 || in.Name != "" || in.Status != "" || in.After != "" || in.Limit != 0) {
 		return nil, out, state.ErrInvalid
 	}
 	seen := map[string]bool{}
@@ -66,7 +66,7 @@ func (s *Service) listObservedBoxes(ctx context.Context, req *mcp.CallToolReques
 		}
 		seen[id] = true
 	}
-	opt := len(in.LabelFilter) > 0 || explicit || in.Metrics || in.Status != "" || in.Name != ""
+	opt := len(in.UserMetadataFilter) > 0 || explicit || in.Metrics || in.Status != "" || in.Name != ""
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	out.TrackingID, e = newTrackingID()
@@ -88,9 +88,9 @@ func (s *Service) listObservedBoxes(ctx context.Context, req *mcp.CallToolReques
 		}
 	} else {
 		after := in.After
-		scope := state.LabelListScope{Layer: p.Layer, Actor: p.ActorID, Name: in.Name, Status: in.Status, Filter: in.LabelFilter}
-		if len(in.LabelFilter) > 0 {
-			after, e = s.Store.DecodeLabelListCursor(ctx, scope, after)
+		scope := state.MetadataListScope{Layer: p.Layer, Actor: p.ActorID, Name: in.Name, Status: in.Status, Filter: in.UserMetadataFilter}
+		if len(in.UserMetadataFilter) > 0 {
+			after, e = s.Store.DecodeMetadataListCursor(ctx, scope, after)
 			if e != nil {
 				return nil, out, e
 			}
@@ -99,8 +99,8 @@ func (s *Service) listObservedBoxes(ctx context.Context, req *mcp.CallToolReques
 		if e != nil {
 			return nil, out, e
 		}
-		if len(in.LabelFilter) > 0 && out.NextCursor != "" {
-			out.NextCursor, e = s.Store.EncodeLabelListCursor(ctx, scope, out.NextCursor)
+		if len(in.UserMetadataFilter) > 0 && out.NextCursor != "" {
+			out.NextCursor, e = s.Store.EncodeMetadataListCursor(ctx, scope, out.NextCursor)
 			if e != nil {
 				return nil, out, e
 			}
@@ -150,14 +150,14 @@ func (s *Service) listObservedBoxes(ctx context.Context, req *mcp.CallToolReques
 				item.Status = "OBSERVED"
 				item.ObservedAt = &now
 				item.Box = &observed
-				if len(in.LabelFilter) > 0 && (observed.Labels == nil || observed.LabelsCoverage == "UNVERIFIED") {
-					item.Status = "LABELS_UNVERIFIED"
+				if len(in.UserMetadataFilter) > 0 && (observed.UserMetadata == nil || observed.UserMetadataCoverage == "UNVERIFIED") {
+					item.Status = "USER_METADATA_UNVERIFIED"
 					item.Box = nil
 					item.Metrics = nil
 					out.Items = append(out.Items, item)
 					continue
 				}
-				if len(in.LabelFilter) > 0 && !boxlabels.MatchFilter(observed.LabelMap(), in.LabelFilter) {
+				if len(in.UserMetadataFilter) > 0 && !usermetadata.MatchFilter(observed.MetadataMap(), in.UserMetadataFilter) {
 					continue
 				}
 				if in.Status != "" && observed.NativeState != in.Status {

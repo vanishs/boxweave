@@ -1,6 +1,6 @@
-// Package boxlabels defines bounded, instance-local discovery metadata.
-// It does not store labels, authorize resources, or interpret native filters.
-package boxlabels
+// Package usermetadata defines bounded, instance-local discovery metadata.
+// It does not store metadata, authorize resources, or interpret native filters.
+package usermetadata
 
 import (
 	"errors"
@@ -12,14 +12,14 @@ import (
 )
 
 const (
-	Prefix        = "user.boxweave.label."
-	MaxLabels     = 32
+	Prefix        = "user."
+	MaxEntries    = 32
 	MaxFilters    = 16
 	MaxKeyBytes   = 64
 	MaxValueBytes = 256
 )
 
-var ErrInvalid = errors.New("invalid or unverified Box labels")
+var ErrInvalid = errors.New("invalid or unverified Box metadata")
 var keyPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
 
 type Patch struct {
@@ -27,15 +27,29 @@ type Patch struct {
 	Remove []string          `json:"remove,omitempty"`
 }
 
-func ValidKey(key string) bool { return len(key) <= MaxKeyBytes && keyPattern.MatchString(key) }
+// Reserved keys belong to BW or native initialization, not this API.
+func Reserved(key string) bool {
+	k := strings.ToLower(key)
+	if k == "boxweave" || strings.HasPrefix(k, "boxweave.") {
+		return true
+	}
+	switch k {
+	case "network-config", "user-data", "vendor-data", "meta-data":
+		return true
+	}
+	return false
+}
+func ValidKey(key string) bool {
+	return len(key) <= MaxKeyBytes && keyPattern.MatchString(key) && !Reserved(key)
+}
 func validValue(value string) bool {
 	return value != "" && len(value) <= MaxValueBytes && utf8.ValidString(value) && strings.IndexFunc(value, unicode.IsControl) < 0
 }
-func Valid(labels map[string]string) bool {
-	if len(labels) > MaxLabels {
+func Valid(metadata map[string]string) bool {
+	if len(metadata) > MaxEntries {
 		return false
 	}
-	for k, v := range labels {
+	for k, v := range metadata {
 		if !ValidKey(k) || !validValue(v) {
 			return false
 		}
@@ -57,7 +71,7 @@ func (p *Patch) Valid() bool {
 	if p == nil {
 		return true
 	}
-	if !Valid(p.Set) || len(p.Remove) > MaxLabels || len(p.Set)+len(p.Remove) == 0 {
+	if !Valid(p.Set) || len(p.Remove) > MaxEntries || len(p.Set)+len(p.Remove) == 0 {
 		return false
 	}
 	seen := map[string]bool{}
@@ -73,27 +87,31 @@ func (p *Patch) Valid() bool {
 // Read only the instance-local namespace. Out-of-contract native values
 // are explicitly unverified, never truncated or silently filtered away.
 func Read(config map[string]string) (map[string]string, error) {
-	labels := map[string]string{}
+	metadata := map[string]string{}
 	for k, v := range config {
 		if strings.HasPrefix(k, Prefix) {
-			labels[strings.TrimPrefix(k, Prefix)] = v
-			if len(labels) > MaxLabels {
+			key := strings.TrimPrefix(k, Prefix)
+			if Reserved(key) {
+				continue
+			}
+			metadata[key] = v
+			if len(metadata) > MaxEntries {
 				return nil, ErrInvalid
 			}
 		}
 	}
-	if !Valid(labels) {
+	if !Valid(metadata) {
 		return nil, ErrInvalid
 	}
-	return labels, nil
+	return metadata, nil
 }
 
-// Initial labels are written only into the new instance's own config.
-func ApplyInitial(config map[string]string, labels map[string]string) error {
-	if !Valid(labels) {
+// Initial metadata are written only into the new instance's own config.
+func ApplyInitial(config map[string]string, metadata map[string]string) error {
+	if !Valid(metadata) {
 		return ErrInvalid
 	}
-	for k, v := range labels {
+	for k, v := range metadata {
 		config[Prefix+k] = v
 	}
 	return nil
@@ -108,15 +126,15 @@ func (p *Patch) Apply(config map[string]string) error {
 	if !p.Valid() {
 		return ErrInvalid
 	}
-	labels, err := Read(config)
+	metadata, err := Read(config)
 	if err != nil {
 		return err
 	}
 	for _, k := range p.Remove {
-		delete(labels, k)
+		delete(metadata, k)
 	}
-	maps.Copy(labels, p.Set)
-	if !Valid(labels) {
+	maps.Copy(metadata, p.Set)
+	if !Valid(metadata) {
 		return ErrInvalid
 	}
 	for _, k := range p.Remove {

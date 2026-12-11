@@ -8,20 +8,20 @@ import (
 	"encoding/hex"
 	"encoding/json"
 
-	"github.com/vanishs/boxweave/internal/boxlabels"
+	"github.com/vanishs/boxweave/internal/usermetadata"
 )
 
-// LabelListCursor is an authenticated continuation of a bounded owned-UUID
+// MetadataListCursor is an authenticated continuation of a bounded owned-UUID
 // scan, not a native snapshot or an authorization grant. The filter itself
 // is hashed, not echoed in the cursor.
-type LabelListScope struct {
+type MetadataListScope struct {
 	Layer, Actor, Name, Status string
 	Filter                     map[string]string
 }
-type labelListCursor struct{ After, Scope, MAC string }
+type metadataListCursor struct{ After, Scope, MAC string }
 
-func (s *Store) labelListCursor(ctx context.Context, scope LabelListScope, after, cursor string) (string, error) {
-	if scope.Layer == "" || !validHexID(scope.Actor) || !boxlabels.ValidFilter(scope.Filter) || len(scope.Filter) == 0 || len(cursor) > 512 || (after != "" && cursor != "") {
+func (s *Store) metadataListCursor(ctx context.Context, scope MetadataListScope, after, cursor string) (string, error) {
+	if scope.Layer == "" || !validHexID(scope.Actor) || !usermetadata.ValidFilter(scope.Filter) || len(scope.Filter) == 0 || len(cursor) > 512 || (after != "" && cursor != "") {
 		return "", ErrInvalid
 	}
 	var secret []byte
@@ -37,14 +37,14 @@ func (s *Store) labelListCursor(ctx context.Context, scope LabelListScope, after
 	}
 	digest := sha256.Sum256(raw)
 	want := hex.EncodeToString(digest[:])
-	sign := func(c labelListCursor) string {
+	sign := func(c metadataListCursor) string {
 		h := hmac.New(sha256.New, secret)
-		h.Write([]byte("boxweave-label-list-v1\x00" + c.Scope + "\x00" + c.After))
+		h.Write([]byte("boxweave-user-metadata-list-v1\x00" + c.Scope + "\x00" + c.After))
 		return hex.EncodeToString(h.Sum(nil))
 	}
 	if cursor != "" {
 		raw, e := base64.RawURLEncoding.DecodeString(cursor)
-		var c labelListCursor
+		var c metadataListCursor
 		if e != nil || len(raw) > 256 || json.Unmarshal(raw, &c) != nil || c.Scope != want || !validActivityBoxID(c.After) || !hmac.Equal([]byte(c.MAC), []byte(sign(c))) {
 			return "", ErrInvalid
 		}
@@ -56,7 +56,7 @@ func (s *Store) labelListCursor(ctx context.Context, scope LabelListScope, after
 	if !validActivityBoxID(after) {
 		return "", ErrInvalid
 	}
-	c := labelListCursor{After: after, Scope: want}
+	c := metadataListCursor{After: after, Scope: want}
 	c.MAC = sign(c)
 	b, err := json.Marshal(c)
 	if err != nil {
@@ -64,9 +64,9 @@ func (s *Store) labelListCursor(ctx context.Context, scope LabelListScope, after
 	}
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
-func (s *Store) DecodeLabelListCursor(ctx context.Context, scope LabelListScope, cursor string) (string, error) {
-	return s.labelListCursor(ctx, scope, "", cursor)
+func (s *Store) DecodeMetadataListCursor(ctx context.Context, scope MetadataListScope, cursor string) (string, error) {
+	return s.metadataListCursor(ctx, scope, "", cursor)
 }
-func (s *Store) EncodeLabelListCursor(ctx context.Context, scope LabelListScope, after string) (string, error) {
-	return s.labelListCursor(ctx, scope, after, "")
+func (s *Store) EncodeMetadataListCursor(ctx context.Context, scope MetadataListScope, after string) (string, error) {
+	return s.metadataListCursor(ctx, scope, after, "")
 }

@@ -15,11 +15,11 @@ import (
 
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/vanishs/boxweave/internal/boxlabels"
 	"github.com/vanishs/boxweave/internal/install"
 	"github.com/vanishs/boxweave/internal/native"
 	"github.com/vanishs/boxweave/internal/resourcepolicy"
 	"github.com/vanishs/boxweave/internal/state"
+	"github.com/vanishs/boxweave/internal/usermetadata"
 )
 
 var validBoxName = regexp.MustCompile(`^[a-z][a-z0-9-]{1,62}$`)
@@ -35,8 +35,8 @@ type mutationBase struct {
 }
 
 type createBoxInput struct {
-	Labels      map[string]string `json:"labels,omitempty" jsonschema:"Initial instance-local discovery labels; at most 32 keys, 64 ASCII key bytes, 256 UTF-8 value bytes; no secrets."`
-	Description *string           `json:"description,omitempty" jsonschema:"Optional Box description; up to 512 UTF-8 bytes. Empty clears the description."`
+	UserMetadata map[string]string `json:"user_metadata,omitempty" jsonschema:"Initial instance-local discovery metadata; at most 32 keys, 64 ASCII key bytes, 256 UTF-8 value bytes; reserved BoxWeave and legacy cloud-init keys excluded; no secrets."`
+	Description  *string           `json:"description,omitempty" jsonschema:"Optional Box description; up to 512 UTF-8 bytes. Empty clears the description."`
 	native.InstanceOptions
 	IdempotencyKey   string `json:"idempotency_key"`
 	Name             string `json:"name"`
@@ -61,13 +61,13 @@ type boxIdentityInput struct {
 }
 
 type listBoxesInput struct {
-	LabelFilter map[string]string `json:"label_filter,omitempty" jsonschema:"At most 16 conjunctive exact case-sensitive label predicates; empty filter value means key exists. Bounded native scan."`
-	Name        string            `json:"name,omitempty" jsonschema:"Exact owned Box name; filtered before pagination."`
-	Status      string            `json:"status,omitempty" jsonschema:"Observed native status Running, Stopped, Frozen or Error; scan continuation can occur on an empty page."`
-	BoxIDs      []string          `json:"box_ids,omitempty" jsonschema:"Up to 16 distinct exact Box UUIDs; cannot combine with name, status, limit or cursor."`
-	Metrics     bool              `json:"metrics,omitempty" jsonschema:"Include per-item metrics and coverage; unavailable metrics do not imply missing Box."`
-	Limit       int               `json:"limit,omitempty" jsonschema:"Page size 1..100; omission defaults to 20."`
-	After       string            `json:"cursor,omitempty"`
+	UserMetadataFilter map[string]string `json:"user_metadata_filter,omitempty" jsonschema:"At most 16 conjunctive exact case-sensitive metadata predicates; empty filter value means key exists. Bounded native scan; limit counts scanned Boxes, not matches."`
+	Name               string            `json:"name,omitempty" jsonschema:"Exact owned Box name; filtered before pagination."`
+	Status             string            `json:"status,omitempty" jsonschema:"Observed native status Running, Stopped, Frozen or Error; scan continuation can occur on an empty page."`
+	BoxIDs             []string          `json:"box_ids,omitempty" jsonschema:"Up to 16 distinct exact Box UUIDs; cannot combine with name, status, limit or cursor."`
+	Metrics            bool              `json:"metrics,omitempty" jsonschema:"Include per-item metrics and coverage; unavailable metrics do not imply missing Box."`
+	Limit              int               `json:"limit,omitempty" jsonschema:"Page size 1..100; omission defaults to 20."`
+	After              string            `json:"cursor,omitempty"`
 }
 
 type listBoxesResult struct {
@@ -120,9 +120,9 @@ type stopBoxInput struct {
 }
 
 type updateBoxInput struct {
-	Labels      *boxlabels.Patch       `json:"labels,omitempty" jsonschema:"Explicit set map and remove key list; no overlap, empty values or implicit replacement."`
-	GPUDevices  *[]native.GPUSelection `json:"gpu_devices,omitempty" jsonschema:"Omit to preserve GPU; empty list removes; one exact PCI GPU selection from host_status attaches it to a stopped Box. GPU is shared, not reserved."`
-	Description *string                `json:"description,omitempty" jsonschema:"Optional Box description; up to 512 UTF-8 bytes. Empty clears the description."`
+	UserMetadata *usermetadata.Patch    `json:"user_metadata,omitempty" jsonschema:"Explicit set map and remove key list; no overlap, empty values, reserved keys or implicit replacement."`
+	GPUDevices   *[]native.GPUSelection `json:"gpu_devices,omitempty" jsonschema:"Omit to preserve GPU; empty list removes; one exact PCI GPU selection from host_status attaches it to a stopped Box. GPU is shared, not reserved."`
+	Description  *string                `json:"description,omitempty" jsonschema:"Optional Box description; up to 512 UTF-8 bytes. Empty clears the description."`
 	native.InstanceOptions
 	BoxID          string `json:"box_id"`
 	IdempotencyKey string `json:"idempotency_key"`
@@ -389,7 +389,7 @@ func exactCreateNativeShape(g native.BoxState, in createBoxInput) bool {
 		g.Memory == fmt.Sprintf("%dMiB", in.MemoryMiB) &&
 		g.RootDiskSize == fmt.Sprintf("%dGiB", in.DiskGiB) &&
 		g.Nesting == in.Nesting &&
-		in.InstanceOptions.Matches(g.NativeOptions) && g.LabelsCoverage != "UNVERIFIED" && boxlabels.Equal(in.Labels, g.LabelMap())
+		in.InstanceOptions.Matches(g.NativeOptions) && g.UserMetadataCoverage != "UNVERIFIED" && usermetadata.Equal(in.UserMetadata, g.MetadataMap())
 }
 
 func (s *Service) observeOriginalCreateSettled(ctx context.Context, name, originalID string, start, internet, nativeFailed bool) (native.BoxState, error) {
@@ -492,14 +492,14 @@ func (s *Service) verifyLifecyclePin(ctx context.Context, id string, box state.O
 }
 func (s *Service) registerBoxTools(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{Name: "box_create",
-		Description: fmt.Sprintf("Create one owned container with typed Incus/LXC options and optional instance-local labels (not secrets). Choose at most one source: image (supported local or official catalog choice), image_id (owned Image), or artifact_id (sealed portable archive); omission uses the default image. Defaults: %d CPU, %d MiB, %d GiB, start=true; internet=true for ordinary image creation, false for archive import. Poll operation_get for the created Box ID; use box_wait_ready for guest readiness. Never disable host AppArmor; nested Incus requires independently verified Project/AppArmor/UID/GID constraints.", resourcepolicy.DefaultCPU, resourcepolicy.DefaultMemoryMiB, resourcepolicy.DefaultRootGiB),
+		Description: fmt.Sprintf("Create one owned container with typed Incus/LXC options and optional instance-local user_metadata (not secrets). Choose at most one source: image (supported local or official catalog choice), image_id (owned Image), or artifact_id (sealed portable archive); omission uses the default image. Defaults: %d CPU, %d MiB, %d GiB, start=true; internet=true for ordinary image creation, false for archive import. Poll operation_get for the created Box ID; use box_wait_ready for guest readiness. Never disable host AppArmor; nested Incus requires independently verified Project/AppArmor/UID/GID constraints.", resourcepolicy.DefaultCPU, resourcepolicy.DefaultMemoryMiB, resourcepolicy.DefaultRootGiB),
 		Annotations: effectAnnotations(true, true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in createBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
 			return s.createEnvironmentBox(ctx, req, in, false)
 		})
 
 	addStrictTool(server, &mcp.Tool{Name: "box_list",
-		Description: "List owned Boxes with exact native identity. Filter by exact name, native status or conjunctive label_filter, or request up to 16 distinct box_ids; optional metrics. Pages default to 20, maximum 100. Follow next_cursor even on an empty filtered page.",
+		Description: "List owned Boxes with exact native identity. Filter by exact name, native status or conjunctive user_metadata_filter, or request up to 16 distinct box_ids; optional metrics. Pages default to 20, maximum 100. Follow next_cursor even on an empty filtered page.",
 		Annotations: readToolAnnotations()},
 		s.listObservedBoxes)
 
@@ -569,23 +569,23 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 		})
 
 	addStrictTool(server, &mcp.Tool{Name: "box_update",
-		Description: fmt.Sprintf("Patch exact owned Box by presence-aware typed dotted Incus options and explicit labels set/remove; explicit false differs from omission. CPU %d..%d, memory_mib %d..%d and disk_gib %d..%d (grow only); invalid bounds are rejected before admission unless an original key is replayed. GPU changes require stopped Box, explicit exact PCI selection or empty list for removal. Mapping, AppArmor, and interception changes require safe stopped-instance capability; never permit privileged or raw config fallbacks.", resourcepolicy.MinCPU, resourcepolicy.MaxCPU, resourcepolicy.MinMemoryMiB, resourcepolicy.MaxMemoryMiB, resourcepolicy.MinRootGiB, resourcepolicy.MaxRootGiB),
+		Description: fmt.Sprintf("Patch exact owned Box by presence-aware typed dotted Incus options and explicit user_metadata set/remove; explicit false differs from omission. CPU %d..%d, memory_mib %d..%d and disk_gib %d..%d (grow only); invalid bounds are rejected before admission unless an original key is replayed. GPU changes require stopped Box, explicit exact PCI selection or empty list for removal. Mapping, AppArmor, and interception changes require safe stopped-instance capability; never permit privileged or raw config fallbacks.", resourcepolicy.MinCPU, resourcepolicy.MaxCPU, resourcepolicy.MinMemoryMiB, resourcepolicy.MaxMemoryMiB, resourcepolicy.MinRootGiB, resourcepolicy.MaxRootGiB),
 		Annotations: mutationAnnotations(true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in updateBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
 			if _, err := s.requestPrincipal(req); err != nil {
 				return nil, state.Receipt{}, err
 			}
-			if in.Labels == nil && in.GPUDevices == nil && in.Description == nil && in.Internet == nil && in.CPU == nil && in.MemoryMiB == nil &&
+			if in.UserMetadata == nil && in.GPUDevices == nil && in.Description == nil && in.Internet == nil && in.CPU == nil && in.MemoryMiB == nil &&
 				in.DiskGiB == nil && in.Nesting == nil && in.InstanceOptions.IsZero() {
 				return nil, state.Receipt{}, native.ErrNativeUnsupported
 			}
-			if !in.Labels.Valid() {
+			if !in.UserMetadata.Valid() {
 				return nil, state.Receipt{}, state.ErrInvalid
 			}
-			if in.Labels != nil {
-				slices.Sort(in.Labels.Remove)
+			if in.UserMetadata != nil {
+				slices.Sort(in.UserMetadata.Remove)
 			}
-			changes := native.InstanceChanges{Labels: in.Labels, GPUDevices: in.GPUDevices, Description: in.Description, CPU: in.CPU, MemoryMiB: in.MemoryMiB, DiskGiB: in.DiskGiB,
+			changes := native.InstanceChanges{UserMetadata: in.UserMetadata, GPUDevices: in.GPUDevices, Description: in.Description, CPU: in.CPU, MemoryMiB: in.MemoryMiB, DiskGiB: in.DiskGiB,
 				Nesting: in.Nesting, Internet: in.Internet, Options: in.InstanceOptions}
 			intent := struct {
 				BoxID   string                 `json:"box_id"`
@@ -605,7 +605,7 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 			if field, reason := resourcepolicy.BoxInputIssue(in.CPU, in.MemoryMiB, in.DiskGiB); field != "" {
 				return nil, state.Receipt{}, inputFieldFailure(field, reason)
 			}
-			if !in.Labels.Valid() || in.InstanceOptions.ValidateTuning() != nil || native.ValidateGPUSelection(in.GPUDevices) != nil || in.Description != nil && len(*in.Description) > 512 {
+			if !in.UserMetadata.Valid() || in.InstanceOptions.ValidateTuning() != nil || native.ValidateGPUSelection(in.GPUDevices) != nil || in.Description != nil && len(*in.Description) > 512 {
 				return nil, state.Receipt{}, state.ErrInvalid
 			}
 			box, err := s.readOwned(ctx, req, in.BoxID)

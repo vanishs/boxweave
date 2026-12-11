@@ -72,18 +72,18 @@ func TestS5A2DomainProofMatrix(t *testing.T) {
 		}, "SETTLE", "ORIGINAL_TERMINAL_POSTSTATE_VERIFIED"},
 		{"label patch", func(t *state.RecoveryTarget, w *witness) {
 			t.Action = "box_update"
-			t.SafeIntent = `{"box_id":"` + bu + `","changes":{"Labels":{"set":{"topic":"ci.v1"},"remove":["old"]}}}`
-			w.box.Labels = &map[string]string{"topic": "ci.v1", "other": "preserved"}
+			t.SafeIntent = `{"box_id":"` + bu + `","changes":{"UserMetadata":{"set":{"topic":"ci.v1"},"remove":["old"]}}}`
+			w.box.UserMetadata = &map[string]string{"topic": "ci.v1", "other": "preserved"}
 		}, "SETTLE", "ORIGINAL_TERMINAL_POSTSTATE_VERIFIED"},
 		{"label patch mismatch", func(t *state.RecoveryTarget, w *witness) {
 			t.Action = "box_update"
-			t.SafeIntent = `{"box_id":"` + bu + `","changes":{"Labels":{"set":{"topic":"ci.v1"}}}}`
-			w.box.Labels = &map[string]string{"topic": "ciXv1"}
+			t.SafeIntent = `{"box_id":"` + bu + `","changes":{"UserMetadata":{"set":{"topic":"ci.v1"}}}}`
+			w.box.UserMetadata = &map[string]string{"topic": "ciXv1"}
 		}, "APPROVAL_REQUIRED", "UPDATE_POSTSTATE_UNVERIFIED"},
 		{"label observation unavailable", func(t *state.RecoveryTarget, w *witness) {
 			t.Action = "box_update"
-			t.SafeIntent = `{"box_id":"` + bu + `","changes":{"Labels":{"remove":["old"]}}}`
-			w.box.LabelsCoverage = "UNVERIFIED"
+			t.SafeIntent = `{"box_id":"` + bu + `","changes":{"UserMetadata":{"remove":["old"]}}}`
+			w.box.UserMetadataCoverage = "UNVERIFIED"
 		}, "APPROVAL_REQUIRED", "UPDATE_POSTSTATE_UNVERIFIED"},
 		{"update mismatch", func(t *state.RecoveryTarget, w *witness) {
 			t.Action = "box_update"

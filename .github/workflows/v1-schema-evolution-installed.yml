@@ -4,7 +4,7 @@ on:
     branches: [v1]
     paths:
       - 'internal/state/schema*.go'
-      - 'internal/boxlabels/**'
+      - 'internal/usermetadata/**'
       - 'internal/native/box*.go'
       - 'internal/control/box*.go'
       - 'internal/control/scoped_create.go'
@@ -134,7 +134,7 @@ jobs:
           sh scripts/schema_evolution_installed.sh | tee "$RUNNER_TEMP/schema-evolution.log"
           grep -Fxq "E3A_INSTALLED_SCHEMA_EVOLUTION=PASS $SCHEMA_SOURCE $SCHEMA_HEAD" "$RUNNER_TEMP/schema-evolution.log"
           if test "$SCHEMA_SOURCE" = 1.3.2; then
-            grep -Fxq "P19_INSTALLED_NATIVE_LABELS=PASS $SCHEMA_HEAD" "$RUNNER_TEMP/schema-evolution.log"
+            grep -Fxq "P19_INSTALLED_NATIVE_METADATA=PASS $SCHEMA_HEAD" "$RUNNER_TEMP/schema-evolution.log"
           fi
 
   demo:

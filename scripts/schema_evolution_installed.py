@@ -144,7 +144,7 @@ def pid(project, name):
 
 def verify_native_labels(client, project, source_id, source_name, source_pid):
     """Real normal candidate proof; no SQL label fixture or native mock."""
-    prefix = "user.boxweave.label."
+    prefix = "user."
 
     def step(name, tool, **args):
         return call_op(client, tool, args, "labels-" + name)
@@ -152,11 +152,12 @@ def verify_native_labels(client, project, source_id, source_name, source_pid):
     def actual(box_id, name, expected):
         box = client.call("box_get", {"box_id": box_id}).structured["box"]
         assert box["box_id"] == box_id and box["name"] == name
-        assert box["labels"] == expected and not box.get("labels_coverage")
+        assert box["user_metadata"] == expected and not box.get("user_metadata_coverage")
         raw = json.loads(command(["incus", "query", "/1.0/instances/" + name + "?project=" + project]))
         assert raw["config"]["volatile.uuid"] == box_id
         local = {key[len(prefix):]: value for key, value in raw["config"].items()
-                 if key.startswith(prefix)}
+                 if key.startswith(prefix) and not key.startswith("user.boxweave.")
+                 and key not in ("user.network-config", "user.user-data", "user.vendor-data", "user.meta-data", "user.boxweave")}
         assert local == expected
         return raw
 
@@ -171,7 +172,7 @@ def verify_native_labels(client, project, source_id, source_name, source_pid):
         raise AssertionError("invalid label request accepted: " + tool)
 
     actual(source_id, source_name, {})
-    args = {"box_id": source_id, "labels": {"set": {"topic": "ci.v1", "old": "drop", "project": "BW"}},
+    args = {"box_id": source_id, "user_metadata": {"set": {"topic": "ci.v1", "old": "drop", "project": "BW"}},
             "idempotency_key": "schema-evolution-labels-live-update"}
     first = client.call("box_update", args).structured
     original = client.poll_operation(first["operation_id"], seconds=180)
@@ -187,8 +188,11 @@ def verify_native_labels(client, project, source_id, source_name, source_pid):
     assert pid(project, source_name) == source_pid
     assert all(after["config"].get(key) == before["config"].get(key)
                for key in ("volatile.uuid", "user.boxweave.create_operation", "limits.cpu", "limits.memory"))
-    refused("box_update", {"box_id": source_id, "labels": {"set": {"bad key": "v"}},
+    refused("box_update", {"box_id": source_id, "user_metadata": {"set": {"bad key": "v"}},
                            "idempotency_key": "schema-evolution-labels-invalid"})
+    for key in ("boxweave.create_operation", "boxweave.gpu", "user-data", "vendor-data", "network-config"):
+        refused("box_update", {"box_id": source_id, "user_metadata": {"set": {key: "forbidden"}},
+                               "idempotency_key": "schema-evolution-reserved-" + key})
     actual(source_id, source_name, expected)
 
     options = {"cpu": 1, "memory_mib": 256, "disk_gib": 2, "internet": False, "start": False}
@@ -199,7 +203,7 @@ def verify_native_labels(client, project, source_id, source_name, source_pid):
     matched = []
     scanned = 0
     for _ in range(3):
-        query = {"label_filter": {"topic": "ci.v1", "project": ""}, "limit": 1}
+        query = {"user_metadata_filter": {"topic": "ci.v1", "project": ""}, "limit": 1}
         if cursor:
             query["cursor"] = cursor
         page = client.call("box_list", query).structured
@@ -208,7 +212,7 @@ def verify_native_labels(client, project, source_id, source_name, source_pid):
         cursor = page.get("next_cursor", "")
         if not cursor:
             break
-        refused("box_list", {"label_filter": {"topic": "ciXv1"}, "cursor": cursor})
+        refused("box_list", {"user_metadata_filter": {"topic": "ciXv1"}, "cursor": cursor})
     assert not cursor and scanned == 2 and matched == [source_id]
 
     # Product Clone and Import project root files through a private Image;
@@ -247,7 +251,7 @@ def verify_native_labels(client, project, source_id, source_name, source_pid):
     assert other_name not in names and clone_name not in names and import_name not in names
     step("start", "box_start", box_id=source_id)
     actual(source_id, source_name, expected)
-    print("P19_INSTALLED_NATIVE_LABELS=PASS", os.environ["SCHEMA_HEAD"], flush=True)
+    print("P19_INSTALLED_NATIVE_METADATA=PASS", os.environ["SCHEMA_HEAD"], flush=True)
 
 def main(project, source_dir, source_sha, first, second):
     assert os.geteuid() == 0 and os.environ.get("GITHUB_ACTIONS") == "true"
