@@ -377,3 +377,42 @@ Normal baseline lanes can run independently of the ordered 1.2.0→1.1.0→1.0.0
 chain; no change to the chain's acceptance order. P1.9 remains open until
 the new exact-head hosted run passes. L1 test3 not mutated, no merge,
 release or installed downgrade.
+
+
+## P2 — owner-directed native user metadata contract
+
+At `7709b3dc0114025e948860de47ffa00d27ee3a1f` the unpublished Labels interface is replaced, not aliased.
+`user_metadata` for Create/Clone/Import/Get/Update and
+`user_metadata_filter` for List now map directly to instance-local
+Incus `user.*`. The active package is internal/usermetadata; the original
+Schema 9 labels migration remains the historical executable example.
+Reserve case-insensitively `boxweave`, `boxweave.*` and the legacy
+cloud-init suffixes `network-config`, `user-data`, `vendor-data`,
+`meta-data` in reads, writes and filters. They are not discovery metadata.
+See the [Incus instance options](https://linuxcontainers.org/incus/docs/main/reference/instance_options/)
+and the [MCP contract](../design/MCP_TOOL_CONTRACTS.md#instance-local-user-metadata).
+The prior P1.7 namespace was not released; no compatibility alias,
+automatic native key rewrite, schema migration or SQL storage is added.
+An already-installed experimental build containing the superseded
+contract would need separate original-state review. Existing published
+v8 originals with no metadata field retain their serialization.
+
+Exact source tree `71377cf1b5773fe0fa888d2dc485eeb567e6d8fd`:
+focused six-package Go tests, reserved-key and native interoperability
+fixtures, regenerated 37-tool MCP schema/catalog check, shell/Python
+syntax/isolation and whitespace checks PASS (source-lab original
+`8a73aeaa152c94fbaf4401876b8b7d13`, guest exit zero).
+The full new-head CI and real installed metadata proof remain required.
+Contract delta implies a Minor release relative to stable 1.3.2; local
+RC test builds are not immutable public RC publication.
+
+L1 test3 reinspection: 1.2.0-0.gpu.9, schema 8, commit
+`ab17504f04064269f8befaa4ce14a91963082100`, existing original
+`ff803682f851521acb63f3dad9dea7e0` still UNKNOWN, claim RETAINED,
+ORIGINAL_NATIVE_RECEIPT_UNAVAILABLE, LOCAL_REVIEW_REQUIRED, native
+retried=false. Historical development lineage compatibility and reviewed
+original recovery are distinct from the new candidate's schema. Preserve
+the affected Box and original; do not force upgrade or settle without the
+supported original review. The accessible MCP endpoint does not provide
+controller-host installation authority. No target mutation is authorized
+by a read-only observation.
