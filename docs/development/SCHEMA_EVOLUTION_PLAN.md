@@ -930,3 +930,15 @@ reason; independently prove supported published-source upgrade in an
 authorized disposable fixture without misreporting test3 as passed.
 No mutation of test3 during E3a planning; no release, merge or
 downgrade authorized here.
+
+
+## P1.6 source checkpoint (2026-12-10)
+
+The [paired migration example and isolated installed demo guide](../../tests/schema_evolution/README.md)
+is the active reusable example. Source proof and remaining installed gate
+are recorded in [the current P1.6 checkpoint](BOX_LABELS_PLAN.md#p161p165--reusable-migration-demo-and-installed-gate).
+The private SQLite writer has been exercised in both directions; the
+installed coordinator remains forward-only and single-edge. The normal
+production build still refuses Schema 9 and registers no demo migrations.
+Older 8→9 installed results below remain historical evidence, not proof of
+this new isolated candidate.
