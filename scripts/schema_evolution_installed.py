@@ -146,8 +146,8 @@ def verify_native_labels(client, project, source_id, source_name, source_pid):
     """Real normal candidate proof; no SQL label fixture or native mock."""
     prefix = "user."
 
-    def step(name, tool, **args):
-        return call_op(client, tool, args, "labels-" + name)
+    def step(step_name, tool, **args):
+        return call_op(client, tool, args, "labels-" + step_name)
 
     def actual(box_id, name, expected):
         box = client.call("box_get", {"box_id": box_id}).structured["box"]

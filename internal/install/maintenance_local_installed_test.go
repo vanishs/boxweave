@@ -16,11 +16,12 @@ import (
 // finalization. The actual native ACK is required; this is not a historical
 // fault reproduction and never a production recovery path.
 func TestMaintenanceLocalInstalledFixture(t *testing.T) {
-	if os.Getenv("BW_PR283_LOCAL_LAB") != "pr276-fresh-uninstall-lab" {
+	lab := os.Getenv("BW_PR283_LOCAL_LAB")
+	if lab != "pr276-fresh-uninstall-lab" && lab != "pr238-unified-fresh-lab" && lab != "pr276-bob-repeat-lab" {
 		t.Skip("dedicated lab only")
 	}
 	host, e := os.Hostname()
-	if e != nil || host != "pr276-fresh-uninstall-lab" || os.Geteuid() != 1001 || exec.Command("systemctl", "is-active", "--quiet", "boxweave.service").Run() == nil {
+	if e != nil || host != lab || os.Geteuid() != 1001 || exec.Command("systemctl", "is-active", "--quiet", "boxweave.service").Run() == nil {
 		t.Fatal("wrong fixture or active controller")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Second)
