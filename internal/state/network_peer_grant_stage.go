@@ -81,11 +81,14 @@ func (s *Store) StagePeerGrant(ctx context.Context, original string) error {
 		return ErrRevoked
 	}
 
+	released, err := effectiveClaimReleasedPredicate(ctx, tx)
+	if err != nil {
+		return err
+	}
 	var busy int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM operations o WHERE o.layer=? AND o.id<>?
  AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')
- AND (o.action='box_peer_set' OR NOT EXISTS (SELECT 1 FROM recovery_audit r
- WHERE r.operation_id=o.id AND r.decision='RELEASED'))`,
+ AND (o.action='box_peer_set' OR NOT (`+released+`))`,
 		intent.Project, original).Scan(&busy); err != nil || busy != 0 {
 		return ErrResourceLocked
 	}

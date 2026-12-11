@@ -26,11 +26,15 @@ func (s *Store) BeginVolumeFileRead(ctx context.Context, project, id string) (Ow
 	if v.Attachment != nil {
 		return OwnedVolume{}, nil, ErrDependencyReview
 	}
+	released, err := effectiveClaimReleasedPredicate(ctx, tx)
+	if err != nil {
+		return OwnedVolume{}, nil, err
+	}
 	key := volumeClaim(id)
 	err = admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operation_resource_claims c
  JOIN operations o ON o.id=c.operation_id WHERE c.layer=? AND c.resource_key=?
  AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')
- AND NOT EXISTS (SELECT 1 FROM recovery_audit r WHERE r.operation_id=o.id AND r.decision='RELEASED')`, project, key)
+ AND NOT (`+released+`)`, project, key)
 	if err != nil {
 		return OwnedVolume{}, nil, err
 	}

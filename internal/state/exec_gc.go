@@ -33,6 +33,10 @@ func (s *Store) ExecGCCandidates(ctx context.Context, now time.Time, limit int) 
 	if limit < 1 || limit > 32 {
 		return nil, ErrInvalid
 	}
+	released, err := effectiveClaimReleasedPredicate(ctx, s.db)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.db.QueryContext(ctx, "SELECT o.id FROM operations o "+
 		"JOIN exec_outputs e ON e.operation_id=o.id "+
 		"JOIN owned_boxes b ON b.uuid=o.box_uuid AND b.incarnation=o.incarnation AND b.project=o.layer "+
@@ -43,7 +47,7 @@ func (s *Store) ExecGCCandidates(ctx context.Context, now time.Time, limit int) 
 		"AND NOT EXISTS (SELECT 1 FROM operations pending WHERE pending.layer=o.layer "+
 		"AND pending.box_uuid=o.box_uuid AND pending.incarnation=o.incarnation "+
 		"AND pending.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') "+
-		"AND NOT EXISTS (SELECT 1 FROM recovery_audit a WHERE a.operation_id=pending.id AND a.decision='RELEASED')) "+
+		"AND NOT ("+strings.ReplaceAll(released, "o.", "pending.")+")) "+
 		"AND ((e.stdout_path<>'' AND NOT EXISTS (SELECT 1 FROM exec_output_gc j WHERE j.operation_id=o.id AND j.stream='stdout')) "+
 		"OR (e.stderr_path<>'' AND NOT EXISTS (SELECT 1 FROM exec_output_gc j WHERE j.operation_id=o.id AND j.stream='stderr'))) "+
 		"ORDER BY e.observed_at ASC,o.id ASC LIMIT ?", now.Add(-ExecRetention).UnixNano(), limit)
@@ -120,11 +124,15 @@ func (s *Store) PrepareExecGC(ctx context.Context, opID, stream string, now time
 		!exactExecGCPath(out.Name, out.NativeOperationID, stream, out.Path) {
 		return ExecGCIntent{}, ErrState
 	}
+	released, err := effectiveClaimReleasedPredicate(ctx, tx)
+	if err != nil {
+		return ExecGCIntent{}, err
+	}
 	var active int
 	err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM operations o WHERE o.layer=? "+
 		"AND o.box_uuid=? AND o.incarnation=? "+
 		"AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') "+
-		"AND NOT EXISTS (SELECT 1 FROM recovery_audit a WHERE a.operation_id=o.id AND a.decision='RELEASED')",
+		"AND NOT ("+released+")",
 		out.Project, out.BoxUUID, out.Incarnation).Scan(&active)
 	if err != nil {
 		return ExecGCIntent{}, err

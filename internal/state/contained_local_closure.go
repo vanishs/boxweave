@@ -67,5 +67,5 @@ const reviewedLocalClosedSQL = `o.action IN ('box_start','box_stop','box_restart
  AND EXISTS(SELECT 1 FROM operation_events e WHERE e.operation_id=r.id AND e.state='SUCCEEDED' AND e.at=a.at
  AND e.safe_detail='LOCAL_CLAIM_CLOSED:` + ContainedLocalClosureReason + `')
  AND EXISTS(SELECT 1 FROM operation_events e WHERE e.operation_id=o.id AND e.state='UNKNOWN' AND e.at=a.at
- AND e.safe_detail='CLAIM_RELEASED_LOCAL_REVIEW_NO_REPLAY')
+ AND e.safe_detail IN ('CLAIM_RELEASED_LOCAL_REVIEW_NO_REPLAY','` + localClosureEvent + `'))
  )`

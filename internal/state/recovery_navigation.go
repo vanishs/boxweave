@@ -142,9 +142,21 @@ func readRecoveryNavigation(ctx context.Context, tx *sql.Tx, layer, id string) (
 			if dependent || action == "box_peer_set" || action == "port_forward_create" || action == "port_forward_delete" {
 				v.Disposition = "NETWORK_LEGACY_RELEASE_REVIEW_REQUIRED"
 			} else {
-				v.ClaimProtection = "REVIEWED_RELEASED"
-				v.Disposition = "CLAIM_RELEASED_OUTCOME_UNKNOWN"
-				v.NextAction = NextAction{Kind: "READ_EVIDENCE", Tool: "box_activity_get", OperationID: id, View: "evidence"}
+				predicate, err := effectiveClaimReleasedPredicate(ctx, tx)
+				if err != nil {
+					return v, err
+				}
+				var effective bool
+				if err = tx.QueryRowContext(ctx, "SELECT ("+predicate+") FROM operations o WHERE o.id=?", id).Scan(&effective); err != nil {
+					return v, err
+				}
+				if effective {
+					v.ClaimProtection = "REVIEWED_RELEASED"
+					v.Disposition = "CLAIM_RELEASED_OUTCOME_UNKNOWN"
+					v.NextAction = NextAction{Kind: "READ_EVIDENCE", Tool: "box_activity_get", OperationID: id, View: "evidence"}
+				} else {
+					v.Disposition = "CLOSURE_EVIDENCE_UNVERIFIED"
+				}
 			}
 		}
 	} else if !operationStateTerminal(v.OriginalState) {

@@ -162,11 +162,14 @@ func stageScopedPeerOriginalTx(ctx context.Context, tx *sql.Tx, id string) error
 	if e != nil || !active {
 		return ErrRevoked
 	}
+	released, err := effectiveClaimReleasedPredicate(ctx, tx)
+	if err != nil {
+		return err
+	}
 	var busy int
 	e = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM operations o WHERE o.layer=? AND o.id<>? AND o.id<>?
   AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')
-  AND (o.action='box_peer_set' OR NOT EXISTS (SELECT 1 FROM recovery_audit r
-  WHERE r.operation_id=o.id AND r.decision='RELEASED'))`, i.Project, id, parent).Scan(&busy)
+  AND (o.action='box_peer_set' OR NOT (`+released+`))`, i.Project, id, parent).Scan(&busy)
 	if e != nil || busy != 0 {
 		return ErrResourceLocked
 	}

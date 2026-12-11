@@ -60,8 +60,12 @@ func (s *Store) ReadReviewedRecoveryPostcheck(ctx context.Context, r RecoveryReq
 			!localClosureAction(t.Action) || t.UUID != rec.Receipt.BoxUUID || t.Incarnation != rec.Receipt.Incarnation {
 			out.State = "CURRENT_ORIGINAL_CHANGED"
 		}
+		localClosed, err := reviewedLocalClosurePredicate(ctx, tx)
+		if err != nil {
+			return out, err
+		}
 		var n int
-		if e = tx.QueryRowContext(ctx, `SELECT count(*) FROM operations o WHERE o.id=? AND (`+reviewedLocalClosedSQL+`)`, t.ID).Scan(&n); e != nil || n != 1 {
+		if e = tx.QueryRowContext(ctx, `SELECT count(*) FROM operations o WHERE o.id=? AND (`+localClosed+`)`, t.ID).Scan(&n); e != nil || n != 1 {
 			return out, ErrConflict
 		}
 	} else if rec.Disposition == "IDENTITY_BOUND" {

@@ -11,7 +11,11 @@ import (
 // does not authorize effects on the retained sibling. The native executor
 // independently proves every sibling stopped and idle before any Delete.
 func deleteLocalSiblingsTx(ctx context.Context, tx *sql.Tx, project, uuid, inc, resource, parent string) ([]MaintenanceLocalOriginal, error) {
-	const blockers = `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.id<>? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND (o.action='box_peer_set' OR NOT EXISTS(SELECT 1 FROM recovery_audit r WHERE r.operation_id=o.id AND r.decision='RELEASED'))`
+	released, err := effectiveClaimReleasedPredicate(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	blockers := `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.id<>? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND (o.action='box_peer_set' OR NOT (` + released + `))`
 	blocked := admissionBlock(ctx, tx, blockers, project, parent)
 	if blocked == nil {
 		return nil, nil
@@ -46,7 +50,11 @@ func deleteLocalSiblingsTx(ctx context.Context, tx *sql.Tx, project, uuid, inc, 
 	// In the exceptional path read the complete unsettled set, even historical
 	// generic releases and readiness observations. Never filter away an
 	// unproven effect. A single scope/lineage mismatch denies the new route.
-	rows, err := tx.QueryContext(ctx, `SELECT id FROM operations WHERE layer=? AND id<>? AND state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN','OBSERVING') ORDER BY id LIMIT 129`, project, parent)
+	localClosed, err := reviewedLocalClosurePredicate(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT o.id FROM operations o WHERE o.layer=? AND o.id<>? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN','OBSERVING') AND NOT ((`+localClosed+`) OR (`+reviewedContainedUpdateReleasedSQL+`)) ORDER BY o.id LIMIT 129`, project, parent)
 	if err != nil {
 		return nil, err
 	}

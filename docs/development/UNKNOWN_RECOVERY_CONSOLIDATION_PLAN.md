@@ -774,15 +774,81 @@ The legacy contained Update, reviewed commit, replay and navigation
 regressions pass. New behavior must be validated with actual native
 observation, real postclosure work and full installed proof in P6.
 
-P2 remains open: v9 durable provenance, explicit migration and trusted
-synthetic injection; typed closure witness and unified effective
-protection including all consumers; exact scope for independent
-reviewed/automatic recovery; other domain admission and lifecycle
-cases and additional positive/negative tests. Schema v8 is still active;
-v9 activation must address current exact schema checks and the separate
-illustrative v9 label migration demo, CI and forward lineage. Do not
-silently alter historical v8 or claim the intermediate v8 audit is the
-new v9 contract. P3–P7 remain open. Keep Draft; no release or merge.
+### P2 source implementation and validation checkpoint
+
+The P2 source core is implemented. The product UNKNOWN v9 definition
+adds typed incident and local-closure witness records, with frozen
+fingerprint `e4f0c599b8e794d666e81126645697c826e199c2cc8b2d1737df7f8538e9db14`
+and explicit verified forward-only v8-to-v9 migration
+`schema-8-to-9-unknown-incidents-v1`. Historical v8 rows and evidence
+digests are retained; new provenance is atomic with UNKNOWN transition
+and bounded to trusted source and reason, including restart and
+readiness. Legacy provenance is unspecified, not inferred. The
+illustrative labels v9 migration remains distinct in the isolated demo.
+
+The synthetic admission core uses private store-bound exact-fixture
+permits, internally selected CLI/developer source, a reason-bound
+idempotency digest and normal admission/credential/claim checks. The
+original is inserted and transitioned to UNKNOWN within one transaction,
+without native receipt or dispatch event. A same-key different reason,
+source, fixture or ordinary admission cannot silently replay it.
+Source fixtures exercise the core; no public or installed fixture
+enrollment/dispatch adapter is enabled at this checkpoint. Missing or
+altered expected typed provenance or closure evidence fails closed.
+The separate reviewed closure receipt, audit, claim and typed witness
+are committed atomically. A valid closure enables fresh proved work
+without rewriting the historical UNKNOWN, and partial/damaged witness
+does not release the claim.
+
+Ordinary resource admission, scoped Create, pinned sibling Delete,
+Peer admission/Root stage/handoff/recovery, image clone source,
+volume reads, Exec GC, readiness and generic reconciliation use
+the strict effective protection rules. The existing legacy contained
+Update and older reviewed releases retain their defined compatibility
+rules. Readiness now proves the complete bounded blocking set and
+permits exact independent pinned local originals, including multiple
+UNKNOWNs, while refusing same target, active, malformed, dependency
+or shared effects. Automatic reconciliation and explicit settlement
+retain actual overlap checks; keyset traversal is fair and exact
+committed replay survives later shared reservations. Persisted pending
+reviewed Create-discard/Project-repair reservations genuinely share
+scope; they still fence fresh recovery commits. Internal cold repair
+proof reads are not blocked by their own reservation.
+
+Validation in the disposable L0 source worktree on the previous PR
+checkpoint `f2808aa1d332986cca5f1146de2b1e9aa562b360` plus the staged
+P2 changes:
+- Targeted migration/provenance/closure/replay/legacy tests: 9 top-level,
+  59 including subtests, PASS (operation
+  `56a613f79f2df5a3b8c3d75ec635825e`).
+- Full internal/state regression after shared admission and Root gate
+  consolidation: PASS, 232.254s (operation
+  `dcc45ea2f17e008f8031613b13d75ee6`). A cold reviewed Project repair
+  regression was found and fixed before this pass.
+- Subsequent focused readiness/multiple-original automatic recovery
+  and v9 tests: 6 top-level, 22 including subtests, PASS (operation
+  `a7e669aa67815f35677653fb8e46a729`).
+- Final cross-package source regression: internal/control,
+  internal/native, internal/recovery, internal/diagnostic all PASS;
+  isolated schema-evolution demo Python tests 3 PASS; diff whitespace
+  check PASS (operation `8187ba709aeb333d8bf0e5d0f4907f6e`).
+  Every cited command returned guest exit zero. These are source
+  tests with fixture/native callback proofs, not installed acceptance.
+
+Phase boundary: the ordinary installed baseline remains schema v8
+until P4b coordinates schema activation, supported upgrades, cold
+reopen, forward lineage and CI. The v9 core and migration are tested on
+a migrated SQLite fixture; do not advertise v9 as installed or turn
+on public injection here. Transitional private v8 local closure audit
+pairs are not fabricated into v9 witnesses; P4b must explicitly
+validate continuity or retain protection. P3/P5 own public
+Recover/Doctor, trusted local fixture enrollment, native/Root
+observation and CLI/developer adapter wiring; P4 owns maintenance
+consumers and installed migration. Unsupported or unproved effect
+variants retain their barriers; P6 verifies actual native behavior
+and continuity, P7 full exact-head quality gates. P2 source checkpoint
+complete; P3-P7 remain open. Keep Draft; no release or merge.
+
 
 ## Implementation sequence and exit criteria
 

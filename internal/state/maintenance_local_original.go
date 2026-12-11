@@ -199,6 +199,16 @@ func readLocalOriginalScopeTx(ctx context.Context, tx *sql.Tx, project, id strin
 		if !allowMissingACK {
 			return zero, ErrResourceLocked
 		}
+		if t.ErrorClass == syntheticUnknownClass {
+			if o.Incident.Synthetic == nil || !*o.Incident.Synthetic {
+				return zero, ErrResourceLocked
+			}
+			var admitted, dispatched int
+			if err = tx.QueryRowContext(ctx, "SELECT coalesce(sum(state='ADMITTED'),0),coalesce(sum(state IN ('DISPATCHING','RUNNING','VERIFYING')),0) FROM operation_events WHERE operation_id=?", id).Scan(&admitted, &dispatched); err != nil || admitted != 1 || dispatched != 0 {
+				return zero, ErrResourceLocked
+			}
+			return MaintenanceLocalOriginal{Original: o, Impact: impact}, nil
+		}
 		switch t.ErrorClass {
 		case "NATIVE_OUTCOME_AMBIGUOUS", "NO_NATIVE_OPERATION_RECEIPT", "PROCESS_RESTART_OR_LOST_ACK",
 			"NATIVE_RECEIPT_RECORDING_UNVERIFIED", "NATIVE_ACK_DURABILITY_UNVERIFIED", "NOOP_POSTCONDITION_UNVERIFIED":

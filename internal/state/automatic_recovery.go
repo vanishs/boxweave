@@ -60,7 +60,11 @@ func (s *Store) AutomaticRecoveryCandidates(ctx context.Context, project, after 
 	if e = automaticRecoveryBarrier(ctx, tx, project); e != nil {
 		return nil, e
 	}
-	rows, e := tx.QueryContext(ctx, `SELECT o.id FROM operations o WHERE o.layer=? AND o.id>? AND o.state='UNKNOWN' AND (o.native_operation_id!='' OR o.action='box_peer_set') AND o.updated_at<=? AND o.action IN ('box_create','box_delete','box_peer_set','box_exec','box_start','box_restart','box_stop','box_update') AND NOT ((`+reviewedContainedUpdateReleasedSQL+`) OR (`+reviewedLocalClosedSQL+`)) ORDER BY o.id LIMIT ?`, project, after, cutoff.UnixNano(), limit)
+	localClosed, e := reviewedLocalClosurePredicate(ctx, tx)
+	if e != nil {
+		return nil, e
+	}
+	rows, e := tx.QueryContext(ctx, `SELECT o.id FROM operations o WHERE o.layer=? AND o.id>? AND o.state='UNKNOWN' AND (o.native_operation_id!='' OR o.action='box_peer_set') AND o.updated_at<=? AND o.action IN ('box_create','box_delete','box_peer_set','box_exec','box_start','box_restart','box_stop','box_update') AND NOT ((`+reviewedContainedUpdateReleasedSQL+`) OR (`+localClosed+`)) ORDER BY o.id LIMIT ?`, project, after, cutoff.UnixNano(), limit)
 	if e != nil {
 		return nil, e
 	}

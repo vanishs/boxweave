@@ -47,10 +47,10 @@ def overlay(root):
         p = root / ("internal/state/" + name + "_test.go")
         p.rename(p.with_name(name + "_demo.go"))
     replace(root, "internal/state/schema_migration_registry.go",
-            'default:\n\t\treturn schemaDefinition{}, fmt.Errorf("unsupported schema version %d", version)',
-            'case 9:\n\t\treturn exampleSchemaDefinitionFor(version)\n\tdefault:\n\t\treturn schemaDefinition{}, fmt.Errorf("unsupported schema version %d", version)')
+            'case 9:\n\t\td.ddl, d.indexes = schemaUnknownV9()\n\t\texpected = unknownSchemaV9Fingerprint',
+            'case 9:\n\t\treturn exampleSchemaDefinitionFor(version)')
     replace(root, "internal/state/schema_migration_pair.go",
-            "func registeredSchemaPairs() []schemaMigrationPair { return nil }",
+            "func registeredSchemaPairs() []schemaMigrationPair { return []schemaMigrationPair{unknownV8V9Pair()} }",
             "func registeredSchemaPairs() []schemaMigrationPair { return []schemaMigrationPair{exampleV8V9Pair()} }")
     replace(root, "internal/state/store.go", "const SchemaVersion = 8", "const SchemaVersion = 9")
     replace(root, "internal/state/store.go", "schemaDDL, schemaIndexes = schemaV8()", "schemaDDL, schemaIndexes = schemaV9()")

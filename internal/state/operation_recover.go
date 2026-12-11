@@ -332,10 +332,8 @@ func (s *Store) commitScopedRecovery(ctx context.Context, r RecoveryRequest, t R
 	}
 	// Returning a durable original recovery receipt is a read, not a fresh
 	// reconciliation. A later reviewed reservation must not block exact replay.
-	if automatic {
-		if e = automaticRecoveryBarrier(ctx, tx, t.Layer); e != nil {
-			return RecoveryRecord{}, e
-		}
+	if e = automaticRecoveryBarrier(ctx, tx, t.Layer); e != nil {
+		return RecoveryRecord{}, e
 	}
 	nowTarget, e := readRecoveryTarget(ctx, tx, r.Layer, r.OriginalID)
 	if e != nil {
@@ -518,7 +516,16 @@ func (s *Store) commitScopedRecovery(ctx context.Context, r RecoveryRequest, t R
 			if _, e = tx.ExecContext(ctx, "INSERT INTO recovery_audit(operation_id,at,reviewer,decision,evidence_digest) VALUES(?,?,?,?,?)", t.ID, now, a.ActorID, "RELEASED", evidenceDigest); e != nil {
 				return RecoveryRecord{}, e
 			}
-			if _, e = tx.ExecContext(ctx, "INSERT INTO operation_events(operation_id,at,state,safe_detail) VALUES(?,?,'UNKNOWN','CLAIM_RELEASED_LOCAL_REVIEW_NO_REPLAY')", t.ID, now); e != nil {
+			if p.Kind == RecoveryCloseLocal {
+				if e = recordUnknownClosureTx(ctx, tx, r, t, p, id, a.ActorID, evidenceDigest, now); e != nil {
+					return RecoveryRecord{}, e
+				}
+			}
+			detail := "CLAIM_RELEASED_LOCAL_REVIEW_NO_REPLAY"
+			if p.Kind == RecoveryCloseLocal {
+				detail = localClosureEvent
+			}
+			if _, e = tx.ExecContext(ctx, "INSERT INTO operation_events(operation_id,at,state,safe_detail) VALUES(?,?,'UNKNOWN',?)", t.ID, now, detail); e != nil {
 				return RecoveryRecord{}, e
 			}
 		}
@@ -563,9 +570,13 @@ func checkGenericRecoveryScopeTx(ctx context.Context, tx *sql.Tx, t RecoveryTarg
 	if e != nil {
 		return "", e
 	}
+	released, e := effectiveClaimReleasedPredicate(ctx, tx)
+	if e != nil {
+		return "", e
+	}
 	var busy int
 	e = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM operations o WHERE o.layer=? AND o.id<>? AND o.id<>? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN','OBSERVING') AND
-   (o.action='box_peer_set' OR NOT EXISTS(SELECT 1 FROM recovery_audit a WHERE a.operation_id=o.id AND a.decision='RELEASED')) AND
+   (o.action='box_peer_set' OR NOT (`+released+`)) AND
    (o.action='box_peer_set' OR o.resource_key=? OR (?<>'' AND o.box_uuid=? AND o.incarnation=?) OR EXISTS(SELECT 1 FROM operation_resource_claims c WHERE c.operation_id=o.id AND c.resource_key='delete-project:'||o.layer)
  OR EXISTS(SELECT 1 FROM operation_resource_claims c JOIN operation_resource_claims orig ON orig.operation_id=? AND c.layer=orig.layer AND c.resource_key=orig.resource_key WHERE c.operation_id=o.id) OR ?<>'' OR ?=1)`,
 		t.Layer, t.ID, parent, t.Resource, t.UUID, t.UUID, t.Incarnation, t.ID, parent, t.DependentDelete).Scan(&busy)

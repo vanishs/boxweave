@@ -33,7 +33,15 @@ func TestSchemaMigrationRegistryFrozenDefinitions(t *testing.T) {
 	if err != nil || len(route) != 1 || route[0].SourceFingerprint != again.fingerprint() || route[0].TargetFingerprint != b.fingerprint() {
 		t.Fatal(route, err)
 	}
-	for _, pair := range [][2]int{{7, 9}, {8, 10}, {8, 9}, {9, 8}, {9, 9}} {
+	product, err := schemaDefinitionFor(9)
+	if err != nil || product.fingerprint() != unknownSchemaV9Fingerprint || product.fingerprint() == b.fingerprint() {
+		t.Fatal("product/demo schema confusion", err)
+	}
+	productRoute, err := planSchemaMigration(8, 9)
+	if err != nil || len(productRoute) != 1 || productRoute[0].Edge.id != unknownV8V9ID {
+		t.Fatal(productRoute, err)
+	}
+	for _, pair := range [][2]int{{7, 9}, {8, 10}, {9, 8}} {
 		if _, err := planSchemaMigration(pair[0], pair[1]); err == nil {
 			t.Fatal("unsupported route accepted", pair)
 		}
