@@ -205,7 +205,7 @@ func TestBoxLabelsFilterPredicatesBeforePagination(t *testing.T) {
 func TestBoxLabelsExactDDLConstraints(t *testing.T) {
 	s := labelStoreFixture(t)
 	b := labelFixtureBox(t, s, "user-1001", 1)
-	for _, q := range [][]any{{"missing", "topic", "gpu"}, {b.UUID, "", "gpu"}, {b.UUID, "topic", strings.Repeat("x", 257)}} {
+	for _, q := range [][]any{{"missing", "topic", "gpu"}, {b.UUID, "", "gpu"}, {b.UUID, []byte("topic"), "gpu"}, {b.UUID, "topic", []byte("gpu")}, {b.UUID, "topic", strings.Repeat("x", 257)}} {
 		if _, err := s.db.Exec("INSERT INTO box_labels VALUES(?,?,?)", q...); err == nil {
 			t.Fatal("invalid SQL row accepted")
 		}

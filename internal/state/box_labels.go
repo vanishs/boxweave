@@ -21,8 +21,6 @@ const (
 
 // Keep the exact v8 fingerprint unchanged until the reviewed schema
 // transition is integrated. These are the only proposed v9 additions.
-const boxLabelsDDL = "CREATE TABLE box_labels (box_uuid TEXT NOT NULL REFERENCES owned_boxes(uuid) ON DELETE CASCADE, key TEXT NOT NULL COLLATE BINARY CHECK(length(CAST(key AS BLOB)) BETWEEN 1 AND 64), value TEXT NOT NULL COLLATE BINARY CHECK(length(CAST(value AS BLOB)) BETWEEN 1 AND 256), PRIMARY KEY(box_uuid,key,value)) WITHOUT ROWID"
-const boxLabelsIndexDDL = "CREATE INDEX box_labels_lookup ON box_labels(key,value,box_uuid)"
 
 type BoxLabel struct {
 	Key   string `json:"key" jsonschema:"Exact nonempty label key; 1..64 UTF-8 bytes."`

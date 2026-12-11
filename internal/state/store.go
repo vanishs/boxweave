@@ -22,61 +22,9 @@ import (
 
 const SchemaVersion = 8
 
-// Pre-release schema v8: fresh pilots only; older SQLite schemas are refused.
-// The OAuth slice must be independently staged with a clean pilot database.
-// Both tables and indexes are exact-fingerprinted; old S1 test DBs are refused,
-// never silently migrated, adopted or deleted. Once deployed, schema changes
-// will require reviewed migration and rollback.
-var schemaDDL = append([]string{
-	"CREATE TABLE schema_version (version INTEGER NOT NULL)",
-	"CREATE TABLE credentials (id TEXT PRIMARY KEY, token_digest TEXT NOT NULL UNIQUE, expires_at INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)",
-	"CREATE TABLE owned_boxes (uuid TEXT PRIMARY KEY, project TEXT NOT NULL, name TEXT NOT NULL, incarnation TEXT NOT NULL, state TEXT NOT NULL, created_at INTEGER NOT NULL, deleted_by_operation_id TEXT NOT NULL DEFAULT '', deleted_at INTEGER NOT NULL DEFAULT 0, UNIQUE(project,name,incarnation))",
-	"CREATE TABLE operations (id TEXT PRIMARY KEY, tracking_id TEXT NOT NULL, request_id TEXT NOT NULL, layer TEXT NOT NULL, actor_id TEXT NOT NULL, token_id TEXT NOT NULL, key_digest TEXT NOT NULL, action TEXT NOT NULL, intent_digest TEXT NOT NULL, safe_intent BLOB NOT NULL, work_ref TEXT NOT NULL DEFAULT '', agent_ref TEXT NOT NULL DEFAULT '', resource_key TEXT NOT NULL DEFAULT '', box_uuid TEXT NOT NULL, incarnation TEXT NOT NULL, native_operation_id TEXT NOT NULL DEFAULT '', state TEXT NOT NULL, error_class TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE(layer,actor_id,key_digest))",
-	"CREATE TABLE operation_events (seq INTEGER PRIMARY KEY AUTOINCREMENT, operation_id TEXT NOT NULL REFERENCES operations(id), at INTEGER NOT NULL, state TEXT NOT NULL, safe_detail TEXT NOT NULL DEFAULT '')",
-	"CREATE TABLE recovery_audit (seq INTEGER PRIMARY KEY AUTOINCREMENT, operation_id TEXT NOT NULL REFERENCES operations(id), at INTEGER NOT NULL, reviewer TEXT NOT NULL, decision TEXT NOT NULL, evidence_digest TEXT NOT NULL)",
-	"CREATE TABLE cursor_secrets (id INTEGER PRIMARY KEY CHECK(id=1), secret BLOB NOT NULL CHECK(length(secret)=32))",
-	"CREATE TABLE exec_outputs (operation_id TEXT PRIMARY KEY REFERENCES operations(id), stdout_path TEXT NOT NULL DEFAULT '', stderr_path TEXT NOT NULL DEFAULT '', exit_code INTEGER, truncation INTEGER NOT NULL DEFAULT 0, observed_at INTEGER NOT NULL)",
-	"CREATE TABLE exec_output_gc (operation_id TEXT NOT NULL REFERENCES operations(id), stream TEXT NOT NULL CHECK(stream IN ('stdout','stderr')), project TEXT NOT NULL, box_uuid TEXT NOT NULL, incarnation TEXT NOT NULL, name TEXT NOT NULL, native_operation_id TEXT NOT NULL, path TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('DELETE_SENT','EXPIRED','REVIEW_REQUIRED','REVIEWED_RELEASED')), claimed_at INTEGER NOT NULL, decided_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(operation_id,stream))",
-	"CREATE TABLE exec_output_gc_audit (seq INTEGER PRIMARY KEY AUTOINCREMENT, operation_id TEXT NOT NULL, stream TEXT NOT NULL, at INTEGER NOT NULL, event TEXT NOT NULL CHECK(event IN ('BEFORE_DELETE','EXPIRED','REVIEW_REQUIRED','RECOVERED_UNCERTAIN','CHALLENGE_ISSUED','REVIEWED_RELEASED')), reviewer TEXT NOT NULL DEFAULT '', evidence_digest TEXT NOT NULL DEFAULT '', FOREIGN KEY(operation_id,stream) REFERENCES exec_output_gc(operation_id,stream))",
-	"CREATE TABLE oauth_config (id INTEGER PRIMARY KEY CHECK(id=1), public_origin TEXT NOT NULL DEFAULT '', password_hash TEXT NOT NULL DEFAULT '', epoch INTEGER NOT NULL DEFAULT 1)",
-	"CREATE TABLE oauth_clients (id TEXT PRIMARY KEY, name TEXT NOT NULL, redirects TEXT NOT NULL, created_at INTEGER NOT NULL)",
-	"CREATE TABLE oauth_pending (digest TEXT PRIMARY KEY, client_id TEXT NOT NULL REFERENCES oauth_clients(id), redirect_uri TEXT NOT NULL, challenge TEXT NOT NULL, resource TEXT NOT NULL, state TEXT NOT NULL, expires_at INTEGER NOT NULL)",
-	"CREATE TABLE oauth_codes (digest TEXT PRIMARY KEY, client_id TEXT NOT NULL REFERENCES oauth_clients(id), redirect_uri TEXT NOT NULL, challenge TEXT NOT NULL, resource TEXT NOT NULL, expires_at INTEGER NOT NULL)",
-	"CREATE TABLE oauth_grants (id TEXT PRIMARY KEY, client_id TEXT NOT NULL REFERENCES oauth_clients(id), resource TEXT NOT NULL, epoch INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)",
-	"CREATE TABLE oauth_access (token_id TEXT PRIMARY KEY REFERENCES credentials(id), grant_id TEXT NOT NULL REFERENCES oauth_grants(id))",
-	"CREATE TABLE oauth_refresh (digest TEXT PRIMARY KEY, grant_id TEXT NOT NULL REFERENCES oauth_grants(id), expires_at INTEGER NOT NULL)",
-	"CREATE TABLE oauth_attempts (at INTEGER NOT NULL, kind TEXT NOT NULL)",
-	"CREATE TABLE operation_resource_claims (operation_id TEXT NOT NULL REFERENCES operations(id), layer TEXT NOT NULL, resource_key TEXT NOT NULL, PRIMARY KEY(operation_id,resource_key))",
-	"CREATE TABLE network_bindings (project TEXT NOT NULL, box_uuid TEXT NOT NULL, incarnation TEXT NOT NULL, nic TEXT NOT NULL, bridge TEXT NOT NULL, acl TEXT NOT NULL, mac TEXT NOT NULL, ipv4 TEXT NOT NULL, ipv6 TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('OBSERVED','PINNED','QUARANTINED','RELEASED')), observed_at INTEGER NOT NULL, PRIMARY KEY(project,box_uuid,incarnation,nic))",
-	"CREATE TABLE network_address_fences (bridge TEXT NOT NULL, family TEXT NOT NULL CHECK(family IN ('ipv4','ipv6')), address TEXT NOT NULL, project TEXT NOT NULL, box_uuid TEXT NOT NULL, incarnation TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('RESERVED','QUARANTINED','RELEASED')), operation_id TEXT NOT NULL DEFAULT '', observed_at INTEGER NOT NULL, PRIMARY KEY(bridge,family,address))",
-	"CREATE TABLE peer_grants (project TEXT NOT NULL, source_uuid TEXT NOT NULL, source_incarnation TEXT NOT NULL, target_uuid TEXT NOT NULL, target_incarnation TEXT NOT NULL, desired INTEGER NOT NULL CHECK(desired IN (0,1)), status TEXT NOT NULL CHECK(status IN ('PENDING','CONFIRMED','UNKNOWN','REVOKED')), source_ipv4 TEXT NOT NULL DEFAULT '', target_ipv4 TEXT NOT NULL DEFAULT '', source_ipv6 TEXT NOT NULL DEFAULT '', target_ipv6 TEXT NOT NULL DEFAULT '', acl_generation TEXT NOT NULL DEFAULT '', operation_id TEXT NOT NULL DEFAULT '', last_verified_operation_id TEXT REFERENCES operations(id), PRIMARY KEY(project,source_uuid,source_incarnation,target_uuid,target_incarnation))",
-	"CREATE TABLE forward_claims (forward_id TEXT PRIMARY KEY, project TEXT NOT NULL, box_uuid TEXT NOT NULL, incarnation TEXT NOT NULL, native_device TEXT NOT NULL, protocol TEXT NOT NULL CHECK(protocol IN ('tcp','udp')), host_bind TEXT NOT NULL, host_port INTEGER NOT NULL CHECK(host_port BETWEEN 1 AND 65535), guest_port INTEGER NOT NULL CHECK(guest_port BETWEEN 1 AND 65535), guest_ip TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('PENDING','CONFIRMED','UNKNOWN','REVOKED')), operation_id TEXT NOT NULL DEFAULT '')",
-}, transferSchemaDDL...)
-
-var schemaIndexes = append([]string{
-	"CREATE INDEX operations_layer_time ON operations(layer,created_at,id)",
-	"CREATE INDEX operations_actor_time ON operations(layer,actor_id,created_at,id)",
-	"CREATE INDEX operations_work_time ON operations(layer,work_ref,created_at,id)",
-	"CREATE INDEX operations_agent_time ON operations(layer,agent_ref,created_at,id)",
-	"CREATE INDEX operations_state_time ON operations(layer,state,created_at,id)",
-	"CREATE INDEX operation_events_op_seq ON operation_events(operation_id,seq)",
-	"CREATE INDEX recovery_audit_op_seq ON recovery_audit(operation_id,seq)",
-	"CREATE INDEX operations_resource_claim ON operations(layer,resource_key,state)",
-	"CREATE UNIQUE INDEX owned_active_name ON owned_boxes(project,name) WHERE state='OWNED'",
-	"CREATE INDEX exec_output_gc_box_status ON exec_output_gc(project,box_uuid,state)",
-	"CREATE INDEX oauth_pending_expiry ON oauth_pending(expires_at)",
-	"CREATE INDEX oauth_codes_expiry ON oauth_codes(expires_at)",
-	"CREATE INDEX oauth_access_grant ON oauth_access(grant_id)",
-	"CREATE INDEX oauth_refresh_grant ON oauth_refresh(grant_id)",
-	"CREATE INDEX oauth_attempts_kind_time ON oauth_attempts(kind,at)",
-	"CREATE INDEX operation_resource_key_state ON operation_resource_claims(layer,resource_key)",
-	"CREATE UNIQUE INDEX network_bindings_pinned_v4 ON network_bindings(bridge,ipv4) WHERE state='PINNED' AND ipv4!=''",
-	"CREATE UNIQUE INDEX network_bindings_pinned_v6 ON network_bindings(bridge,ipv6) WHERE state='PINNED' AND ipv6!=''",
-	"CREATE UNIQUE INDEX network_bindings_pinned_mac ON network_bindings(bridge,mac) WHERE state='PINNED' AND mac!=''",
-	"CREATE INDEX network_address_fences_owner_state ON network_address_fences(project,box_uuid,state)",
-	"CREATE INDEX peer_grants_target_state ON peer_grants(project,target_uuid,status)",
-	"CREATE UNIQUE INDEX forward_claims_active_listener ON forward_claims(host_bind,protocol,host_port) WHERE state!='REVOKED'",
-}, transferSchemaIndexes...)
+// Ordinary startup continues to use the active version only. Historical
+// definitions are obtained independently through schemaDefinitionFor.
+var schemaDDL, schemaIndexes = schemaV8()
 
 var (
 	ErrConflict       = errors.New("idempotency key conflicts with original intent")

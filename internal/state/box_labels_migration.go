@@ -11,14 +11,14 @@ const boxLabelTargetSchema = 9
 // Exact old and proposed new fingerprints. This implementation stage does
 // not enroll a new startup schema or expose a migration command.
 func boxLabelSchemaDDL() ([]string, []string) {
-	return append(append([]string(nil), schemaDDL...), boxLabelsDDL),
-		append(append([]string(nil), schemaIndexes...), boxLabelsIndexDDL)
+	return schemaV9()
 }
 
 func boxLabelMigrationDigestTx(ctx context.Context, tx *sql.Tx, version int) (string, error) {
 	switch version {
 	case 8:
-		if err := validateExactSchemaContext(ctx, tx, 8, schemaDDL, schemaIndexes); err != nil {
+		ddl, indexes := schemaV8()
+		if err := validateExactSchemaContext(ctx, tx, 8, ddl, indexes); err != nil {
 			return "", err
 		}
 	case boxLabelTargetSchema:
