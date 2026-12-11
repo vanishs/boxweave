@@ -812,3 +812,61 @@ non-GPU test Boxes, no existing workload mutation.
   still open under P3.3, not represented as full test3 lifecycle PASS.
   Physical GPU runtime verification and P4 final review still open.
   No release, merge or code changes in this evidence checkpoint.
+
+
+### P3.3 — observed delete scope and nested GPU startup limitation
+
+- Delete scope: validateDeleteAdmission counts pinned NIC/address fences
+  as cascade dependencies; Store.Admit and NextDeleteChild require
+  Project-wide exclusion. readScopedDeleteOriginalTxPhase requires
+  the delete-project claim and exact pinned original. Root
+  nativeScopedDeleteReview independently verifies all instance/NIC/ACL
+  identities, Guard, native absence and detached ACL before and after
+  its effect. Actual Peer revoke can affect all siblings. A refinement
+  must distinguish pinned-only Delete from shared cleanup, independently
+  prove retained sibling effects cannot change that proof, retain
+  transactional exclusion and claims, and test same-target/shared/
+  unproved effects and stale native evidence. No protection changed.
+- RC.5 test B 6a1966ba-2206-426e-9464-21b19aed82b2: exact GPU attach
+  cda13b74fa8153c2fd2ca31e3b82b937 SUCCEEDED. Start
+  1db07c3bdd590abe62d52055c6c98952 (native
+  bee5fe37-80c1-4030-ba27-745fd14fabad) UNKNOWN, retained claim;
+  Stopped/CONFIGURED, receipt unavailable. Read-only event observation
+  f4e93ceb1e9938b58555bf494c91617b exit zero confirmed
+  VERIFY_NATIVE_TERMINAL_FAILURE, not observation timeout.
+- Outer GC blocker 29c4af7781a8411622b1ed2f260ec7bb released through
+  exact reviewed GC recovery 958b625a3f0993b93cb72f83f2ba8893;
+  native missing, no retry. Host observation
+  949595bc59e2300ec06dae38a8a464a4 exit zero: Incus 7.7,
+  card1/renderD128 present, no surviving LXC error.
+- Distinct instrumented diagnostic on the existing disposable Clone
+  77f661d4-fdf9-439f-a8d0-01b466ef17a0: exact GPU attach and
+  boot.autostart=false 3d92dadc0918bb6ae47e8523b84b7a24 SUCCEEDED.
+  Bounded native operation monitor 3fc0ede4e08546d1274999099d59d89d
+  exit zero captured Start c75d686d3a8166f4c922a4601291663a
+  (native cfa13ca4-e4c1-4ba7-9aa6-aaf0a1d8490e) terminal Failure
+  400: Failed to start device "bw-gpu0": The "minor" property may not
+  be set when adding a device to a nested container.
+  Original UNKNOWN, NATIVE_TERMINAL_FAILURE. No redispatch.
+- Exact pinned Incus v7.7.0 source observation
+  fad816c8313fb83f3218dddd1939ae6b exit zero confirmed
+  GPUSelection.device emits only type=gpu, gputype=physical, pci;
+  Incus gpuPhysical.Start invokes unixDeviceSetupCharNum, which adds
+  major/minor internally; UnixDeviceCreate rejects these fields when
+  RunningInUserNS. Retrieved upstream main blobs
+  d604a40b0692fb8cff1659adac7a098ac57b5a50 (device_utils_unix.go)
+  and 872e673a9269d324d1a85df240e7d8b2f52d65e3 (gpu_physical.go)
+  retain these same relevant paths. This is a native nested GPU
+  incompatibility, not a BoxWeave-supplied minor or evidence that
+  direct physical GPU support is broken. No privilege broadening
+  or unmanaged device substitution. Follow-up requires supported
+  native correction/capability observation, distinguishing render
+  node discovery from usable nested GPU startup.
+- P3.3 remains OPEN: Delete scope design and installed proof,
+  nested GPU correction and workload proof. Original historical GPU
+  Box untouched; two additional retained Start UNKNOWNs belong to
+  disposable B and Clone. No render workload probe executed, no
+  business original released. Other two metadata fixtures remain
+  stopped. No production code changes, candidate, publication or
+  merge. Prior ordinary installed metadata/maintenance PASS remains
+  valid for its demonstrated scope.
