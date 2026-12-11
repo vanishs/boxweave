@@ -870,3 +870,95 @@ non-GPU test Boxes, no existing workload mutation.
   stopped. No production code changes, candidate, publication or
   merge. Prior ordinary installed metadata/maintenance PASS remains
   valid for its demonstrated scope.
+
+
+### P3.3a/c — owner-scoped acceptance completed
+
+Owner decision: nested GPU compatibility (P3.3b) is a separate
+capability project, not a required feature or acceptance gate of this
+PR. Keep the native incompatibility evidence above; do not change
+GPU contracts, daemon privileges or original fault records here.
+
+- P3.3a implementation `1e9415ceb52cc5699c9916902fc2f4f843149462`, exact source tree
+  `ee79683829075d8e4d336742e785fd38a88008f6`. Keep the existing
+  whole-Project Delete claim, exact target pin/identity, dependent
+  child protocol, root Guard/ACL checks, and atomic tombstone. Add a
+  deliberately narrow pinned-only Delete domain: modern scoped
+  pinned target, no active Peer/Forward dependencies or cascade
+  children, bounded complete set of independently typed acknowledged
+  sibling UNKNOWNs on distinct pinned Boxes. Retain every sibling
+  claim/history; never settle or replay an original. Active work,
+  shared/unproved effects, same-target claims, malformed lineage,
+  conflicting dependencies and GC blockers still refuse. Controller
+  proves missing original native receipts, idle operation inventory,
+  exact stopped identity and matching native config/ETag, including
+  independently read stopped runtime state; Root repeats this
+  observation before ACL cleanup and rechecks the same sibling
+  ledger/native witness after cleanup. Existing generic recovery
+  authority remains unchanged; this does not add a recovery release
+  path for the affected Box itself.
+- Source evidence: old state tests `0933cb6ddd0f5cae1e5624309ed469f9`,
+  native/control/install regressions `17d8bfdf8044beff37448106f7c36f80`
+  guest exit zero. Broader selected regressions
+  `abe8b008b549a1a9c3af3e94e0e32488` passed existing cases but the new
+  fixture keys were shorter than the required idempotency minimum.
+  Corrected fixture keys and invalid fence-state test value
+  (QUARANTINED, not UNKNOWN); final P33 state/native regressions
+  `a5ab5aba0c90f1c57eb9aca534749601` exit zero.
+  Positive two-original admission/Root proof/tombstone, same-target,
+  active, shared Update, extra claim, damaged pin, target Forward,
+  missing native ACK, linked child and new work negatives; native
+  configured-GPU stopped witness and missing receipt, active task,
+  state-read failure, PID, running, ETag/config drift negatives.
+  Test SQLite tombstone is simulated Root receipt evidence, not
+  installed-native acceptance.
+- Exact local candidate 1.4.0-rc.6 built from implementation commit,
+  original `312121d210b8688a8d60d38967cb5635` exit zero,
+  license/SQLite smoke PASS, normal Schema 8. Binary SHA256
+  `f899b5bee0ae7ee09f8ed1fde3e1450c3a791e4f1611de9a95e18ce6ad511d2d`;
+  generated standalone wrapper SHA256
+  `99ff40b91247300dbafb5d1b503c2516ad8f5423e06378de1bfda477da513980`.
+  Source lab /tmp/pr283-rc6.ENhaes. Exact outer stdout GC original
+  b268d38106ad146b0769d3e8a86749f5 reviewed native-missing, recovery
+  18e22de6d4d6c151513498c3cf1c79cc SUCCEEDED, no native retry. Candidate
+  and wrapper transfer receipts 25e56b9e14b8bb7fe56a0dee17cef63e
+  and 66d33f4fc23d3f9a52fdf537a0bdf894 SUCCEEDED.
+- **Actual P3.3c PASS for the scoped ordinary Delete path.** Upgraded
+  real test3 from RC.5 to RC.6 through exact wrapper Plan/Apply with
+  three retained originals and no schema or Project evolution,
+  original d7077fae619ae83be84c07a4a8f71a8f guest exit zero.
+  Schema 8 / DB inode 188598, all five native config/identity/status
+  fingerprints and original operation/claim/event digest unchanged.
+  Authenticated MCP ready=true. Exact stopped Metadata A
+  (8d160b8e-1d43-4261-b680-09ae6dd72e70) Delete
+  981b83344493fb9f4593112aa5b021f3, native
+  76f7185e-186b-46c1-9ce9-b190616f3e97 SUCCEEDED; stopped imported
+  fixture (23d8acc6-cba4-4ad7-907d-f0690eb54896) Delete
+  ff93a2c25843d4d56d0ea9f75f6b88b0, native
+  03fbfb01-d77f-4e75-ab23-3b18962295ec SUCCEEDED. These were actual
+  independent controller + Root + native effects, not a direct Incus
+  removal or synthetic settlement.
+- Independent final read-only postcheck
+  23b4cc3e95ebb23c3ee40aa4dfc592fd guest exit zero
+  P33C_EXACT_DELETE_AND_SIBLING_CONTINUITY=PASS: both owned Box
+  tombstones identify the exact successful Delete, both atomic scoped
+  ACL-absence events present, two actual native ACLs absent, two
+  bindings/four address fences RELEASED for only the two deleted
+  fixtures, zero dependent children. Three sibling native config
+  fingerprints unchanged. Schema/inode unchanged and exact original
+  rows/claim/events SHA256
+  45114f10fda3886eb39cfa13fe4367067ff76afda844b96d6738eb26c5492168
+  unchanged. All three units active. Original GPU Box and both
+  diagnostic GPU fixtures remain stopped/CONFIGURED, with their
+  respective original UNKNOWN and RETAINED claim:
+  ff803682f851521acb63f3dad9dea7e0,
+  1db07c3bdd590abe62d52055c6c98952,
+  c75d686d3a8166f4c922a4601291663a.
+  The latter two disposable fixtures cannot be cleaned through the
+  ordinary Delete route while their own original is unresolved; retain
+  them as explicit out-of-scope GPU incident fixtures rather than
+  force retirement, remove original records or claim full cleanup.
+- P3.3a and the narrowed P3.3c acceptance complete. P3.3b excluded
+  by owner, remaining GPU incident cleanup deferred. P4 exact-head
+  quality/native checks, final review and merge readiness remain.
+  No public RC release or merge.
