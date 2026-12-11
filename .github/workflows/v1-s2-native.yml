@@ -6,40 +6,36 @@ on:
       - feat/v1-s2-operations-20261110
   pull_request:
     branches: [v1]
-    paths:
-      - '.github/workflows/v1-release.yml'
-      - '.github/workflows/v1-pr191-s25-scoped.yml'
-      - 'internal/**'
-      - 'cmd/**'
-      - 'scripts/**'
-      - 'install.sh'
-      - 'uninstall.sh'
-      - 'go.mod'
-      - 'go.sum'
-      - 'Makefile'
-      - 'VERSION'
-      - '.github/workflows/v1-s2-native.yml'
-      - '.github/workflows/v1-n2-installed-lifecycle.yml'
   workflow_dispatch:
+
+# Coalesce only first-attempt ordinary PR workflows. All native producer
+# and consumer jobs in this run share its cancellation boundary.
+# Explicit reruns, forks, reopened PRs, manual and release routes are isolated.
+concurrency:
+  group: v1-s2-disposable-${{ github.event_name == 'pull_request' && github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == '1' && !startsWith(github.event.pull_request.head.ref, 'release-intent/') && !startsWith(github.event.pull_request.head.ref, 'release/') && (github.event.action == 'opened' || (github.event.action == 'synchronize' && github.event.before != github.event.after && github.event.after == github.event.pull_request.head.sha)) && format('pr-{0}', github.event.pull_request.number) || format('run-{0}-{1}', github.run_id, github.run_attempt) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == '1' && !startsWith(github.event.pull_request.head.ref, 'release-intent/') && !startsWith(github.event.pull_request.head.ref, 'release/') && (github.event.action == 'opened' || (github.event.action == 'synchronize' && github.event.before != github.event.after && github.event.after == github.event.pull_request.head.sha)) && github.event.action == 'synchronize' && github.event.before != github.event.after && github.event.after == github.event.pull_request.head.sha }}
 
 permissions:
   contents: read
 
 jobs:
   release-version-scope:
-    if: github.event_name == 'pull_request' && github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-intent/')
+    if: github.event_name == 'pull_request' && github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       defer: ${{ steps.scope.outputs.defer }}
+      reason: ${{ steps.scope.outputs.reason }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify exact Stable VERSION-only development scope
+      - name: Verify complete exact-head development native impact
         id: scope
+        env:
+          BW_NATIVE_FORCE_FULL: ${{ vars.BOXWEAVE_PR_NATIVE_FULL }}
         run: python3 scripts/ci_change_scope.py --native
 
   # The mapped dependency set is intentionally separate from the ten

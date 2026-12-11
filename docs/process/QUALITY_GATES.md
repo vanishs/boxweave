@@ -20,11 +20,27 @@ The optional make hooks command installs the tracked repository-local hooks. If 
 
 The required quality-gate job runs on every PR targeting v1. Keep this status name and authoritative classification; a path filter on the required workflow can leave a PR without its required check.
 
-The scripts/ci_change_scope.py classifier compares the whole PR against its v1 merge base, not just the last commit. For a pure Markdown/MDX/RST delta outside .github/**, the job runs repository formatting, changed-line whitespace and scope/hook regression checks. It does not verify prose meaning or run unrelated Go/native work. The read-only candidate workflow still runs its small scope job, skipping expensive builds/manifest. S1 and native workflows use their own path/event conditions. An unknown/mixed diff, missing base, manual quality dispatch or ordinary protected/release ref is full; no documentation shortcut for a workflow/config/script change. In particular, a PR template change under .github is FULL under the current classifier. The local hook fast path follows its own staged/whole-branch scope rules; the actual authoritative GitHub PR base remains decisive.
+The scripts/ci_change_scope.py classifier compares the whole PR against its v1 merge base, not just the last commit. For a pure Markdown/MDX/RST delta outside .github/**, the job runs repository formatting, changed-line whitespace and scope/hook regression checks. It does not verify prose meaning or run unrelated Go/native work. The read-only candidate workflow still runs its small scope job, skipping expensive builds/manifest. S1 retains its event conditions; ordinary PR native workflows use a separate exact whole-PR impact gate. An unknown/mixed diff, missing base, manual quality dispatch or ordinary protected/release ref is full; no documentation shortcut for a workflow/config/script change. In particular, a PR template change under .github is FULL under the current classifier. The local hook fast path follows its own staged/whole-branch scope rules; the actual authoritative GitHub PR base remains decisive.
 
 **Stable metadata closeout exception:** on the exact same-repository journal-owned metadata PR or protected v1 push, the shared source/candidate classifier can select `STABLE_METADATA_CLOSEOUT` when the entire delta is the two regular metadata files of an already published Stable. The fetched tag, original journal receipt, exact event branch/base, Git tree and rendered files must match. PR_PENDING is supported before the writer records the PR number; MERGE_PENDING and COMPLETE cover merge/readback. Missing or mismatched evidence falls back to full CI. The required quality-gate still runs scope/hook regressions, formatting and exact event-base whitespace checks; candidate jobs report that no new candidate was built.
 
 **Stable VERSION preparation:** the non-release Native workflow may defer its duplicate development matrix and the ordinary candidate workflow may omit speculative RC binary/package jobs for an exact journal-owned Stable VERSION-only PR. The required quality-gate, S1 and distribution source/negative checks remain full. The original same-run candidate scope decision is carried into finalize, independently of the source-scope verdict. The protected merge push and final Stable build still produce their applicable exact artifacts. The scope reads the actual same-repository PR event, replay-validated original intent, protected base, exact branch commit, mode and VERSION bytes; an unrelated, RC, stale, malformed or unproved PR runs the normal matrix. A deferred matrix is NOT_RUN, not native acceptance. The full actual prepared Stable release-native lanes, exact candidate proof and publication approval remain mandatory. No branch rules change.
+
+**Ordinary PR Native impact and scheduling:** S2, installed Forward and
+schema workflows trigger on every PR to v1, without PR path filtering.
+A successful exact-head scope job may defer only independently reviewed
+regular documentation or release-only inputs; missing identity, diverged
+base, unknown paths, mixed/product changes and changed shared helpers run
+the full applicable jobs. The specialty routes have a distinct reviewed
+release-only exclusion set because their fixture dependencies differ.
+Use repository variable `BOXWEAVE_PR_NATIVE_FULL=1` or rerun all jobs to
+force full Native; no deferral is acceptance. Ordinary changed-head
+first-attempt disposable PR runs coalesce at workflow level, while
+explicit reruns, manual, release and fork routes are isolated. GitHub
+scheduling is not an atomic latest-head guarantee; check the current
+head and rerun if necessary. Quality and distribution producers remain
+independent across runs. Schema historical upgrades use independent VMs
+and run in parallel after scope.
 
 Ordinary feature work uses PR checks instead of duplicate wildcard feature-push checks. The protected v1 push, original S1 feature route, controlled RC route, and historical specialized native triggers remain. Use the Quality workflow's explicit manual dispatch for source checks without a PR; the optional distribution input also runs read-only two-architecture checks on non-release refs. A manual result does not replace applicable PR/protected checks. See [CI/CD developer tools](../development/CI_DEVELOPER_TOOLS.md) for exact-head diagnostics and shared commands.
 

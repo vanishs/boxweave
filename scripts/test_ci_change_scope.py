@@ -314,6 +314,117 @@ class ChangeScopeTests(unittest.TestCase):
                 self.git("update-ref", "-d", "refs/remotes/origin/release-intent-journal")
                 self.assertFalse(scope.stable_version_preparation_pr())
 
+    def native_event(self, **changes):
+        from release_repository import PRODUCTION
+        repo = {"id": PRODUCTION.id}
+        return {"action": "synchronize", "repository": repo, "pull_request": {
+            "number": 42, "state": "open",
+            "base": {"sha": self.base, "ref": "v1", "repo": repo},
+            "head": {"sha": self.git("rev-parse", "HEAD"), "ref": "fix/fixture", "repo": repo},
+            **changes}}
+
+    def native_result(self, *, specialty=False, event=None, **env):
+        event_file = self.repo / ".git" / "event.json"
+        event_file.write_text(json.dumps(self.native_event() if event is None else event))
+        values = {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_REF": "refs/pull/42/merge",
+                  "GITHUB_EVENT_PATH": str(event_file), "GITHUB_RUN_ATTEMPT": "1",
+                  "BW_NATIVE_FORCE_FULL": "", **env}
+        with chdir(self.repo), patch.dict(os.environ, values):
+            return scope.native_impact(specialty=specialty)
+
+    def test_native_whole_pr_and_safe_deferral(self):
+        offline = "scripts/release_dry_run.py"
+        shared = "scripts/release_plan.py"
+        for name in (offline, shared):
+            self.write(name, "baseline")
+        self.git("add", ".")
+        self.git("commit", "-qm", "native baseline")
+        self.base = self.git("rev-parse", "HEAD")
+        self.git("update-ref", "refs/remotes/origin/v1", self.base)
+        self.write("docs/example.md", "new document")
+        self.commit("docs/example.md")
+        self.assertEqual(self.native_result(), "DEFERRED_DOCS_ONLY")
+        self.write(offline, "changed")
+        self.commit(offline)
+        self.assertEqual(self.native_result(), "DEFERRED_RELEASE_CONTROL_ONLY")
+        self.assertEqual(self.native_result(specialty=True), "DEFERRED_RELEASE_CONTROL_ONLY")
+        self.assertEqual(self.native_result(BW_NATIVE_FORCE_FULL="1"), "EXECUTE_FORCED")
+        self.assertEqual(self.native_result(GITHUB_RUN_ATTEMPT="2"), "EXECUTE_RERUN_OR_UNKNOWN")
+        self.write(shared, "changed")
+        self.commit(shared)
+        self.assertEqual(self.native_result(), "EXECUTE_IMPACT_OR_UNKNOWN")
+        self.assertEqual(self.native_result(specialty=True), "DEFERRED_RELEASE_CONTROL_ONLY")
+        self.write("internal/native/new.go", "package native")
+        self.commit("internal/native/new.go")
+        for specialty in (False, True):
+            self.assertEqual(self.native_result(specialty=specialty), "EXECUTE_IMPACT_OR_UNKNOWN")
+        self.write("docs/later.md", "later")
+        self.commit("docs/later.md")
+        self.assertEqual(self.native_result(), "EXECUTE_IMPACT_OR_UNKNOWN")
+
+    def test_native_unknown_and_exact_identity_fallback(self):
+        self.git("update-ref", "refs/remotes/origin/v1", self.base)
+        self.write("docs/example.md", "document")
+        self.commit("docs/example.md")
+        event = self.native_event()
+        for field, value in (("number", 43), ("state", "closed"),
+                             ("head", {**event["pull_request"]["head"], "repo": {"id": 99}}),
+                             ("head", {**event["pull_request"]["head"], "sha": self.base}),
+                             ("head", {**event["pull_request"]["head"], "ref": "release/v1.4.0-rc.1"})):
+            bad = self.native_event(**{field: value})
+            self.assertEqual(self.native_result(event=bad), "EXECUTE_UNVERIFIABLE", field)
+        self.assertEqual(self.native_result(GITHUB_EVENT_NAME="workflow_dispatch"), "EXECUTE_UNVERIFIABLE")
+        self.git("update-ref", "refs/remotes/origin/v1", self.git("rev-parse", "HEAD"))
+        self.assertEqual(self.native_result(), "EXECUTE_UNVERIFIABLE")
+        self.git("update-ref", "refs/remotes/origin/v1", self.base)
+        self.write("scripts/release_unknown.py", "new controller")
+        self.commit("scripts/release_unknown.py")
+        self.assertEqual(self.native_result(), "EXECUTE_IMPACT_OR_UNKNOWN")
+        self.assertEqual(self.native_result(specialty=True), "EXECUTE_IMPACT_OR_UNKNOWN")
+
+    def test_native_workflow_fixture_mode_and_symlink_are_full(self):
+        self.git("update-ref", "refs/remotes/origin/v1", self.base)
+        for name in (".github/workflows/quality-gate.yml", "scripts/release_licenses.py",
+                     "scripts/mcp_testkit.py", "go.sum", "VERSION", "scripts/ci_change_scope.py"):
+            with self.subTest(name=name):
+                self.git("reset", "--hard", self.base)
+                self.write(name, "changed")
+                self.commit(name)
+                for specialty in (False, True):
+                    self.assertEqual(self.native_result(specialty=specialty), "EXECUTE_IMPACT_OR_UNKNOWN")
+        self.git("reset", "--hard", self.base)
+        (self.repo / "docs").mkdir(exist_ok=True)
+        (self.repo / "docs/link.md").symlink_to("../README.md")
+        self.commit("docs/link.md")
+        self.assertEqual(self.native_result(), "EXECUTE_UNVERIFIABLE")
+        self.git("reset", "--hard", self.base)
+        (self.repo / "README.md").chmod(0o755)
+        self.commit("README.md")
+        self.assertEqual(self.native_result(), "EXECUTE_UNVERIFIABLE")
+
+    def test_native_workflow_routes_and_independent_schema(self):
+        root = CHECKER.resolve().parents[1] / ".github/workflows"
+        for name in ("v1-s2-native.yml", "v1-forward-install-policy.yml", "v1-schema-evolution-installed.yml"):
+            body = (root / name).read_text()
+            pr = body.split("  pull_request:", 1)[1].split("concurrency:", 1)[0]
+            self.assertNotIn("    paths:", pr)
+            self.assertIn("github.run_attempt == '1'", body)
+            self.assertIn("github.event.before != github.event.after", body)
+            self.assertIn("github.event.after == github.event.pull_request.head.sha", body)
+            self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", body)
+            self.assertIn("!startsWith(github.event.pull_request.head.ref, 'release-intent/')", body)
+            self.assertIn("!startsWith(github.event.pull_request.head.ref, 'release/')", body)
+            self.assertIn("format('run-{0}-{1}', github.run_id, github.run_attempt)", body)
+            self.assertIn("BW_NATIVE_FORCE_FULL", body)
+        schema = (root / "v1-schema-evolution-installed.yml").read_text()
+        self.assertEqual(schema.count("needs: impact-scope"), 5)
+        self.assertNotIn("needs: upgrade_", schema)
+        for version in ("1.2.0", "1.1.0", "1.0.0"):
+            self.assertIn("SCHEMA_SOURCE: " + version, schema)
+        self.assertIn("E3A_INSTALLED_REAL_COORDINATOR_CUT", schema)
+        self.assertNotIn("cancel-in-progress: true", (root / "quality-gate.yml").read_text())
+        self.assertIn("cancel-in-progress: false", (root / "v1-release-orchestration.yml").read_text())
+
     def test_release_branch_runs_full_even_for_docs(self) -> None:
         self.write("README.md", "updated\n")
         self.commit("README.md")

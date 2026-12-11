@@ -299,7 +299,7 @@ class CommittedRoutes(unittest.TestCase):
         self.git("init","-q")
         self.git("config","user.name","Fixture")
         self.git("config","user.email","fixture@example.invalid")
-        for path in (ci.QUALITY,ci.DAG,ci.FORWARD,ci.S25,ci.N2):
+        for path in (ci.QUALITY,ci.DAG,ci.FORWARD,ci.S25,ci.N2,ci.SCHEMA):
             p=self.root/path;p.parent.mkdir(parents=True,exist_ok=True)
             p.write_text((ROOT/path).read_text())
         (self.root/"README.md").write_text("original\n")
@@ -318,8 +318,12 @@ class CommittedRoutes(unittest.TestCase):
         doc=self.change("README.md")
         r=ci.routes(self.root,doc,"pull_request",self.base)
         self.assertEqual(r["scope"],"DOCS_ONLY")
-        self.assertEqual(r["expected_workflows"][ci.DAG],"NOT_TRIGGERED")
-        self.assertEqual(r["expected_workflows"][ci.FORWARD],"NOT_TRIGGERED")
+        self.assertEqual(r["expected_workflows"][ci.DAG],"EXPECTED")
+        self.assertEqual(ci.expected_jobs(ci.DAG,r,"pull_request",True)["s2-native-blackbox"],"CONDITIONAL")
+        self.assertEqual(r["expected_workflows"][ci.FORWARD],"EXPECTED")
+        self.assertEqual(r["expected_workflows"][ci.SCHEMA],"EXPECTED")
+        self.assertEqual(ci.expected_jobs(ci.FORWARD,r,"pull_request",True)["install-policy (fresh)"],"CONDITIONAL")
+        self.assertEqual(ci.expected_jobs(ci.SCHEMA,r,"pull_request",True)["upgrade_120"],"CONDITIONAL")
         self.assertEqual(ci.expected_jobs(ci.QUALITY,r,"pull_request",True)["distribution / v1-linux-amd64-cgobuild"],"SKIP_BY_SCOPE")
         self.assertEqual(ci.expected_jobs(ci.QUALITY,r,"pull_request",True)["distribution-build / v1-linux-amd64-cgobuild"],"SKIP_BY_SCOPE")
         source=self.change("internal/native/forward.go")

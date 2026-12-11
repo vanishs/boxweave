@@ -313,3 +313,55 @@ authorization, and historical replay.
   P1b must review long preflight waits, release serialization, actual
   quota observations and remaining public REST calls before changing
   the wait policy. Do not count a fixture as a hosted latency saving.
+
+## P2 checkpoint — whole-PR native scope and latest-head scheduling
+
+Re-investigated on the current #285 head, synchronized with v1 closeout #286.
+Implemented P2a–P2c together to avoid one intermediate CI run per edit.
+
+- **P2a:** S2, schema and Forward PR routes coalesce whole disposable
+  first-attempt same-repository ordinary PR runs on a changed synchronize
+  event. Manual, fork, release, reopened and explicit rerun routes retain
+  independent run/attempt identities. Quality and distribution are not
+  cancelled across runs: a live exact-source RC/Stable consumer may need
+  their result. The reusable N2 producer retains isolated run/attempt/lane
+  identity. There is no new token, cancellation API or release permission.
+  GitHub concurrency is scheduler coalescing, not an atomic latest-head
+  assertion; reordered delivery or a duplicate event can still require a
+  rerun of the current head. Never interpret a cancellation as PASS.
+- **P2b:** remove S2 PR path filters; the scope job compares the complete
+  exact PR base/head Git delta, including modes, with no rename elision.
+  Only regular documentation and modified audited offline release paths
+  may defer native work; unknown paths, shared release planning/build
+  helpers, workflows, fixtures, or mixed product changes are full.
+  Same-repository, exact event identity and up-to-date ancestry are
+  required. Journal-owned Stable VERSION and metadata closeout retain
+  their existing proof checks. Repository variable
+  BOXWEAVE_PR_NATIVE_FULL=1 forces full PR Native; rerun-all also defaults
+  full. The scope is a NOT_RUN verdict, not installed acceptance.
+- **P2c:** replace narrow Forward/schema PR path filters with the same
+  whole-PR gate and a separately audited release-only independence list.
+  The specialty fixtures use the actual product, wrapper and shared
+  installed helpers; schema also uses candidate build and license helpers.
+  Changes outside the reviewed exclusion set deliberately execute both
+  specialties rather than risk an omitted input. This widens coverage
+  and may increase cost for product changes; measure rather than assume
+  net savings. The three historical schema upgrades now depend only on
+  scope and run independently on separate hosted VMs; the 1.3.2,
+  fresh-v8 and coordinator-cut proof lanes remain unchanged.
+
+Dependency investigation distinguished release helper names from native
+build and witness imports; notably release_plan.py and release_licenses.py
+cannot be treated as irrelevant merely because of their names. The S2
+exclusion set is deliberately narrow; current #285 changes the workflow
+and shared classifier, so it must execute the full matrix. The CI census
+now models the new unconditional workflow triggers and conditional jobs
+without calling a deferral PASS. It retains historical path-filter routes.
+
+Local focused checks: 22 scope, 20 S2 gate, 17 run-report and 28 native-build
+regressions passed (87 total). Real temporary Git fixtures cover whole-PR
+mixed deltas, unchanged head reruns, forced-full, unknown release files,
+wrong PR identity, stale base, symlinks/mode changes and independent schema
+job dependencies. Actual GitHub cancellation, hosted scope behavior and
+before/after runner-minute comparison remain P6/hosted evidence, not local
+proof. No production release dispatch or host mutation.

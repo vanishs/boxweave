@@ -14,24 +14,38 @@ on:
       - .github/workflows/v1-forward-install-policy.yml
   pull_request:
     branches: [v1]
-    paths:
-      - internal/install/native_prereq*.go
-      - internal/native/project_capabilities*.go
-      - internal/native/forward*.go
-      - internal/control/forward_tools.go
-      - scripts/forward_install_policy_ci.sh
-      - scripts/pr191_ci_apt_sources.py
-      - scripts/test_pr191_ci_apt_sources.py
-      - scripts/forward_project_capabilities_native.py
-      - scripts/project_compression_native.py
-      - scripts/project_compression_upgrade_native.py
-      - .github/workflows/v1-forward-install-policy.yml
   workflow_dispatch:
+# Coalesce only first-attempt ordinary PR workflows. All native producer
+# and consumer jobs in this run share its cancellation boundary.
+# Explicit reruns, forks, reopened PRs, manual and release routes are isolated.
+concurrency:
+  group: v1-forward-disposable-${{ github.event_name == 'pull_request' && github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == '1' && !startsWith(github.event.pull_request.head.ref, 'release-intent/') && !startsWith(github.event.pull_request.head.ref, 'release/') && (github.event.action == 'opened' || (github.event.action == 'synchronize' && github.event.before != github.event.after && github.event.after == github.event.pull_request.head.sha)) && format('pr-{0}', github.event.pull_request.number) || format('run-{0}-{1}', github.run_id, github.run_attempt) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == '1' && !startsWith(github.event.pull_request.head.ref, 'release-intent/') && !startsWith(github.event.pull_request.head.ref, 'release/') && (github.event.action == 'opened' || (github.event.action == 'synchronize' && github.event.before != github.event.after && github.event.after == github.event.pull_request.head.sha)) && github.event.action == 'synchronize' && github.event.before != github.event.after && github.event.after == github.event.pull_request.head.sha }}
+
 permissions:
   contents: read
 jobs:
+  impact-scope:
+    if: github.event_name == 'pull_request' && github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      defer: ${{ steps.scope.outputs.defer }}
+      reason: ${{ steps.scope.outputs.reason }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact whole-PR specialty impact
+        id: scope
+        env:
+          BW_NATIVE_FORCE_FULL: ${{ vars.BOXWEAVE_PR_NATIVE_FULL }}
+        run: python3 scripts/ci_change_scope.py --native-specialty
   install-policy:
-    if: github.repository == 'vanishs/boxweave' && (github.ref == 'refs/heads/feat/v1-forward-all-20261121' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+    needs: impact-scope
+    if: ${{ !cancelled() && !(needs.impact-scope.result == 'success' && needs.impact-scope.outputs.defer == 'true') && (github.repository == 'vanishs/boxweave' && (github.ref == 'refs/heads/feat/v1-forward-all-20261121' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:

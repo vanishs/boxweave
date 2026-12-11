@@ -28,10 +28,8 @@ jobs:
     permissions:
       contents: read
       actions: read
-    # Coalesce the source check without cancelling read-only candidate work.
-    concurrency:
-      group: v1-quality-${{ github.workflow }}-${{ github.ref }}
-      cancel-in-progress: true
+    # Quality and its distribution artifacts can be consumed by a live
+    # exact-source RC/Stable route. Never coalesce them across runs here.
     outputs:
       full: ${{ steps.scope.outputs.full }}
     steps:

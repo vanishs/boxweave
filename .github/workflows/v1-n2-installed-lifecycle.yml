@@ -27,9 +27,10 @@ permissions:
 jobs:
   installed-lifecycle:
     if: github.repository == 'vanishs/boxweave' && ((!inputs.development && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.workflow_ref, format('{0}/.github/workflows/v1-s2-native.yml@', github.repository))) || github.ref == 'refs/heads/feat/v1-network-reliability-20261122' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/v1.')))) || (inputs.development && github.event_name == 'workflow_dispatch' && !github.ref_protected && startsWith(github.ref, 'refs/heads/') && github.workflow_ref == format('{0}/.github/workflows/v1-native-development.yml@{1}', github.repository, github.ref)))
-    # Coalesce pending first-attempt PR jobs per lane, never interrupt running jobs.
+    # The ordinary PR caller owns whole-run coalescing. Never serialize
+    # or cancel a different run's producer here (including release callers).
     concurrency:
-      group: v1-n2-${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == '1' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}-${{ matrix.mode }}
+      group: v1-n2-run-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.mode }}
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 65

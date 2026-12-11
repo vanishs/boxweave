@@ -2,34 +2,39 @@ name: v1 schema evolution installed proof
 on:
   pull_request:
     branches: [v1]
-    paths:
-      - 'internal/state/schema*.go'
-      - 'internal/usermetadata/**'
-      - 'internal/native/box*.go'
-      - 'internal/control/box*.go'
-      - 'internal/control/scoped_create.go'
-      - 'internal/recovery/scoped_lifecycle.go'
-      - 'internal/state/forward_schema*.go'
-      - 'internal/state/published_schema_migration_test.go'
-      - 'internal/install/forward*.go'
-      - 'internal/install/historical_project_preparation.go'
-      - 'scripts/install_core.py'
-      - 'install.sh'
-      - 'scripts/schema_evolution_installed.*'
-      - 'scripts/schema_evolution_demo.py'
-      - 'internal/state/migration_v*_v*_test.go'
-      - 'tests/schema_evolution/**'
-      - '.github/workflows/v1-schema-evolution-installed.yml'
+# Coalesce only first-attempt ordinary PR workflows. All native producer
+# and consumer jobs in this run share its cancellation boundary.
+# Explicit reruns, forks, reopened PRs, manual and release routes are isolated.
+concurrency:
+  group: v1-schema-disposable-${{ github.event_name == 'pull_request' && github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == '1' && !startsWith(github.event.pull_request.head.ref, 'release-intent/') && !startsWith(github.event.pull_request.head.ref, 'release/') && (github.event.action == 'opened' || (github.event.action == 'synchronize' && github.event.before != github.event.after && github.event.after == github.event.pull_request.head.sha)) && format('pr-{0}', github.event.pull_request.number) || format('run-{0}-{1}', github.run_id, github.run_attempt) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == '1' && !startsWith(github.event.pull_request.head.ref, 'release-intent/') && !startsWith(github.event.pull_request.head.ref, 'release/') && (github.event.action == 'opened' || (github.event.action == 'synchronize' && github.event.before != github.event.after && github.event.after == github.event.pull_request.head.sha)) && github.event.action == 'synchronize' && github.event.before != github.event.after && github.event.after == github.event.pull_request.head.sha }}
+
 permissions:
   contents: read
 jobs:
+  impact-scope:
+    if: github.event_name == 'pull_request' && github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      defer: ${{ steps.scope.outputs.defer }}
+      reason: ${{ steps.scope.outputs.reason }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact whole-PR specialty impact
+        id: scope
+        env:
+          BW_NATIVE_FORCE_FULL: ${{ vars.BOXWEAVE_PR_NATIVE_FULL }}
+        run: python3 scripts/ci_change_scope.py --native-specialty
   upgrade_120:
-    if: github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: impact-scope
+    if: ${{ !cancelled() && !(needs.impact-scope.result == 'success' && needs.impact-scope.outputs.defer == 'true') && (github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 55
-    concurrency:
-      group: schema-evolution-pr-${{ github.event.pull_request.number }}-1.2.0
-      cancel-in-progress: false
     env:
       RUNNER_ENVIRONMENT: github-hosted
       SCHEMA_SOURCE: 1.2.0
@@ -50,13 +55,10 @@ jobs:
           sh scripts/schema_evolution_installed.sh | tee "$RUNNER_TEMP/schema-evolution.log"
           grep -Fxq "E3A_INSTALLED_SCHEMA_EVOLUTION=PASS $SCHEMA_SOURCE $SCHEMA_HEAD" "$RUNNER_TEMP/schema-evolution.log"
   upgrade_110:
-    if: github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository
-    needs: upgrade_120
+    needs: impact-scope
+    if: ${{ !cancelled() && !(needs.impact-scope.result == 'success' && needs.impact-scope.outputs.defer == 'true') && (github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 55
-    concurrency:
-      group: schema-evolution-pr-${{ github.event.pull_request.number }}-1.1.0
-      cancel-in-progress: false
     env:
       RUNNER_ENVIRONMENT: github-hosted
       SCHEMA_SOURCE: 1.1.0
@@ -77,13 +79,10 @@ jobs:
           sh scripts/schema_evolution_installed.sh | tee "$RUNNER_TEMP/schema-evolution.log"
           grep -Fxq "E3A_INSTALLED_SCHEMA_EVOLUTION=PASS $SCHEMA_SOURCE $SCHEMA_HEAD" "$RUNNER_TEMP/schema-evolution.log"
   upgrade_100:
-    if: github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository
-    needs: upgrade_110
+    needs: impact-scope
+    if: ${{ !cancelled() && !(needs.impact-scope.result == 'success' && needs.impact-scope.outputs.defer == 'true') && (github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 55
-    concurrency:
-      group: schema-evolution-pr-${{ github.event.pull_request.number }}-1.0.0
-      cancel-in-progress: false
     env:
       RUNNER_ENVIRONMENT: github-hosted
       SCHEMA_SOURCE: 1.0.0
@@ -104,16 +103,14 @@ jobs:
           sh scripts/schema_evolution_installed.sh | tee "$RUNNER_TEMP/schema-evolution.log"
           grep -Fxq "E3A_INSTALLED_SCHEMA_EVOLUTION=PASS $SCHEMA_SOURCE $SCHEMA_HEAD" "$RUNNER_TEMP/schema-evolution.log"
   baseline:
-    if: github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: impact-scope
+    if: ${{ !cancelled() && !(needs.impact-scope.result == 'success' && needs.impact-scope.outputs.defer == 'true') && (github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
         source: ['1.3.2', 'fresh-v8']
-    concurrency:
-      group: schema-evolution-pr-${{ github.event.pull_request.number }}-${{ matrix.source }}
-      cancel-in-progress: false
     env:
       RUNNER_ENVIRONMENT: github-hosted
       SCHEMA_SOURCE: ${{ matrix.source }}
@@ -138,12 +135,10 @@ jobs:
           fi
 
   demo:
-    if: github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: impact-scope
+    if: ${{ !cancelled() && !(needs.impact-scope.result == 'success' && needs.impact-scope.outputs.defer == 'true') && (github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 55
-    concurrency:
-      group: schema-evolution-pr-${{ github.event.pull_request.number }}-demo-v9
-      cancel-in-progress: false
     env:
       RUNNER_ENVIRONMENT: github-hosted
       SCHEMA_SOURCE: demo-v9

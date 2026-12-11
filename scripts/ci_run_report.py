@@ -29,6 +29,7 @@ S25 = ".github/workflows/v1-pr191-s25-scoped.yml"
 S1 = ".github/workflows/v1-s1-check.yml"
 DIST = ".github/workflows/v1-release.yml"
 FORWARD = ".github/workflows/v1-forward-install-policy.yml"
+SCHEMA = ".github/workflows/v1-schema-evolution-installed.yml"
 UNIFIED = ".github/workflows/v1-release-orchestration.yml"
 WORKFLOW_PATH = re.compile(r"\.github/workflows/[a-zA-Z0-9_.-]+\.ya?ml")
 EVENTS = {"pull_request", "push", "workflow_dispatch", "issue_comment"}
@@ -193,6 +194,7 @@ def routes(root,source,event,base=None,ref=None):
             native_jobs["release-version-scope"]="OPTIONAL"
     scope="UNKNOWN"
     conditional_native_scope=False
+    specialty_scope={}
     conditional_distribution_build=False
     if event=="pull_request":
         expected[QUALITY]="REQUIRED"
@@ -212,6 +214,12 @@ def routes(root,source,event,base=None,ref=None):
         # The exact event and journal proof are runtime inputs. A VERSION
         # delta alone cannot prove deferral; report conditional, not PASS.
         conditional_native_scope=scoped_native and (paths is None or paths==["VERSION"])
+        if "--native" in n and "Verify complete exact-head development native impact" in n:
+            # The runtime event, mode, base and forced-full override may refuse
+            # an otherwise eligible path set. Never infer a native PASS.
+            from ci_change_scope import NATIVE_OFFLINE_RELEASE, native_text_doc
+            conditional_native_scope = conditional_native_scope or bool(paths and all(
+                native_text_doc(p) or p in NATIVE_OFFLINE_RELEASE for p in paths))
         conditional_distribution_build="prebuilt-build:" in q and (paths is None or paths==["VERSION"])
         if not combined:
             expected[S1]=expected[DIST]="CONDITIONAL_SCOPE"
@@ -219,12 +227,17 @@ def routes(root,source,event,base=None,ref=None):
         # glob syntax remains unknown instead of a false no-run expectation.
         def path_route(path):
             from fnmatch import fnmatchcase
-            text=git_at(root,source,path)
+            try:
+                text=git_at(root,source,path)
+            except subprocess.CalledProcessError:
+                return "NOT_TRIGGERED"
             trigger=text.split("  pull_request:",1)
             if len(trigger)!=2:
                 return "NOT_TRIGGERED"
             block=trigger[1].split("\n  workflow_dispatch:",1)[0].split("\npermissions:",1)[0]
             patterns=[line.strip()[2:].strip(chr(39)+chr(34)) for line in block.splitlines() if line.startswith("      - ")]
+            if "    paths:" not in block:
+                return "EXPECTED"
             if paths is None or not patterns or any(x.startswith("!") or "[" in x or "?" in x for x in patterns):
                 return "CONDITIONAL_PATH"
             return "EXPECTED" if any(fnmatchcase(p,g) for p in paths for g in patterns) else "NOT_TRIGGERED"
@@ -233,6 +246,16 @@ def routes(root,source,event,base=None,ref=None):
             expected[S25]=path_route(S25)
             expected[DAG]=path_route(DAG)
         expected[FORWARD]=path_route(FORWARD)
+        for specialty in (FORWARD,SCHEMA):
+            try:
+                wf=git_at(root,source,specialty)
+            except subprocess.CalledProcessError:
+                continue
+            if "  impact-scope:" in wf:
+                from ci_change_scope import SPECIALTY_RELEASE_ONLY, native_text_doc
+                specialty_scope[specialty]=bool(paths is None or paths==["VERSION"] or (
+                    paths and all(native_text_doc(p) or p in SPECIALTY_RELEASE_ONLY for p in paths)))
+                expected[specialty]=path_route(specialty)
     elif event=="push":
         if ref=="v1":
             scope="FULL";expected[QUALITY]="EXPECTED"
@@ -246,7 +269,7 @@ def routes(root,source,event,base=None,ref=None):
         # Explicit manual workflows have different input/authorization paths.
         # Never infer that a release request requires a fresh build.
         scope="MANUAL_CONDITIONAL"
-    return {"scope":scope,"combined":combined,"parallel_distribution":parallel_distribution,"native_dag":dag,"native_jobs":native_jobs,"conditional_native_scope":conditional_native_scope,"conditional_distribution_build":conditional_distribution_build,"ref":ref,"expected_workflows":expected,
+    return {"scope":scope,"combined":combined,"parallel_distribution":parallel_distribution,"native_dag":dag,"native_jobs":native_jobs,"conditional_native_scope":conditional_native_scope,"specialty_scope":specialty_scope,"conditional_distribution_build":conditional_distribution_build,"ref":ref,"expected_workflows":expected,
             "note":"Path expectations are advisory; GitHub path limits, fork and workflow inputs may affect scheduling."}
 
 
@@ -462,6 +485,16 @@ def expected_jobs(path,route,event,same_repo):
                        "SKIP_BY_SCOPE" if not same_repo else
                        "CONDITIONAL" if route.get("conditional_native_scope") else need)
                 for name,need in route.get("native_jobs",{}).items()}
+    if path in (FORWARD,SCHEMA) and event=="pull_request" and path in route.get("specialty_scope",{}):
+        state="SKIP_BY_SCOPE" if not same_repo else "CONDITIONAL" if route["specialty_scope"][path] else "REQUIRED"
+        jobs={"impact-scope":"REQUIRED" if same_repo else "SKIP_BY_SCOPE"}
+        if path==FORWARD:
+            jobs.update({"install-policy ("+m+")":state for m in
+                         ("fresh","compression-upgrade","interception-upgrade","legacy-unset","legacy-exact")})
+        else:
+            jobs.update({name:state for name in ("upgrade_120","upgrade_110","upgrade_100",
+                        "baseline (1.3.2)","baseline (fresh-v8)","demo")})
+        return jobs
     if path==FORWARD and event=="pull_request":
         return {"install-policy ("+m+")":"REQUIRED" if same_repo else "SKIP_BY_SCOPE" for m in ("fresh","legacy-unset","legacy-exact")}
     # Other historical, direct RC or Unified paths: report real jobs and

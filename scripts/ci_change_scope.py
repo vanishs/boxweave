@@ -266,13 +266,194 @@ def classify() -> tuple[bool, str, bool]:
         return True, "UNVERIFIABLE_DIFF", True
 
 
+# Native input independence is a separate question from release version
+# classification. No prefix-based exemptions for release scripts: the native
+# witness/build helpers import release_plan, release_candidate, release_licenses
+# and their conservative transitive closure (including lazy imports).
+# Only these existing offline/isolated release modules were outside that
+# closure in the P2 review. A new path or dependency change defaults to full.
+NATIVE_OFFLINE_RELEASE = frozenset({
+    "scripts/release_dry_run.py",
+    "scripts/release_isolated_experiment.py",
+    "scripts/release_isolated_preflight.py",
+    "scripts/test_release_build_claim.py",
+    "scripts/test_release_hardening.py",
+    "scripts/test_release_integration.py",
+    "scripts/test_release_intent_github.py",
+    "scripts/test_release_intent_store.py",
+    "scripts/test_release_licenses.py",
+    "scripts/test_release_repository.py",
+    "scripts/test_release_retire.py",
+})
+
+# The specialty fixtures have different roots. They directly build the Go
+# product and invoke the wrapper, MCP, APT and installed-lifecycle helpers.
+# Schema additionally invokes ci_candidate_build and release_licenses.
+# These exact release-control paths are outside both specialty closures;
+# any new script, native oracle, build helper, workflow or product path is full.
+SPECIALTY_RELEASE_ONLY = NATIVE_OFFLINE_RELEASE | frozenset({
+    "scripts/release_acceptance.py",
+    "scripts/release_artifact_fetch.py",
+    "scripts/release_auto_review.py",
+    "scripts/release_build_claim.py",
+    "scripts/release_candidate.py",
+    "scripts/release_closeout.py",
+    "scripts/release_closeout_ci.py",
+    "scripts/release_closeout_github.py",
+    "scripts/release_controller_recovery.py",
+    "scripts/release_diagnostic_observations.py",
+    "scripts/release_diagnostics.py",
+    "scripts/release_evidence_reuse.py",
+    "scripts/release_intent.py",
+    "scripts/release_intent_github.py",
+    "scripts/release_intent_http.py",
+    "scripts/release_intent_remote_store.py",
+    "scripts/release_intent_store.py",
+    "scripts/release_native_approval.py",
+    "scripts/release_native_input.py",
+    "scripts/release_notes.py",
+    "scripts/release_plan.py",
+    "scripts/release_prepare.py",
+    "scripts/release_prepared_build.py",
+    "scripts/release_prepared_evidence.py",
+    "scripts/release_production_preflight.py",
+    "scripts/release_publication.py",
+    "scripts/release_publication_http.py",
+    "scripts/release_publish_prepared.py",
+    "scripts/release_rc_distribution.py",
+    "scripts/release_rc_source.py",
+    "scripts/release_repository.py",
+    "scripts/release_request.py",
+    "scripts/release_retire.py",
+    "scripts/release_review_choice.py",
+    "scripts/release_review_packet.py",
+    "scripts/release_seal_journal.py",
+    "scripts/release_status.py",
+    "scripts/release_version_plan.py",
+    "scripts/test_release_approval_probe.py",
+    "scripts/test_release_artifact_fetch.py",
+    "scripts/test_release_auto_review.py",
+    "scripts/test_release_candidate.py",
+    "scripts/test_release_closeout.py",
+    "scripts/test_release_controller_recovery.py",
+    "scripts/test_release_diagnostics.py",
+    "scripts/test_release_evidence_reuse.py",
+    "scripts/test_release_intent.py",
+    "scripts/test_release_intent_http.py",
+    "scripts/test_release_intent_remote_store.py",
+    "scripts/test_release_inventory_boundaries.py",
+    "scripts/test_release_migration.py",
+    "scripts/test_release_native_approval.py",
+    "scripts/test_release_orchestration.py",
+    "scripts/test_release_plan.py",
+    "scripts/test_release_prepare.py",
+    "scripts/test_release_prepared_artifacts.py",
+    "scripts/test_release_prepared_evidence.py",
+    "scripts/test_release_production_preflight.py",
+    "scripts/test_release_publication.py",
+    "scripts/test_release_publication_http.py",
+    "scripts/test_release_rc_distribution.py",
+    "scripts/test_release_rc_source.py",
+    "scripts/test_release_request.py",
+    "scripts/test_release_review_choice.py",
+    "scripts/test_release_status.py",
+    "scripts/test_release_version_plan.py",
+})
+
+
+def native_text_doc(path: str) -> bool:
+    # Exclude arbitrary extension-based matches in product/fixture trees.
+    return (path in {"README.md", "README.zh-CN.md", "CONTRIBUTING.md", "AGENTS.md"}
+            or path.startswith("docs/") and is_documentation(path))
+
+
+def native_pr_delta():
+    """Exact, complete event-base to head delta; unverifiable input is full.
+
+    No GitHub path-filter truncation, moving base guesses, rename elision or
+    symlink/mode changes. Require the reviewed base to remain an ancestor of
+    the exact checked-out head. An out-of-date/diverged PR is deliberately full.
+    """
+    from release_plan import load_json
+    from release_repository import PRODUCTION
+
+    if os.environ.get("GITHUB_EVENT_NAME") != "pull_request":
+        raise ValueError("not PR")
+    with pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).open("rb") as stream:
+        raw = stream.read(4 * 1024 * 1024 + 1)
+    if len(raw) > 4 * 1024 * 1024:
+        raise ValueError("event too large")
+    event = load_json(raw)
+    pr = event["pull_request"]
+    base, head = pr["base"]["sha"], pr["head"]["sha"]
+    number = pr["number"]
+    if (event["repository"]["id"] != PRODUCTION.id
+            or pr["base"]["repo"]["id"] != PRODUCTION.id
+            or pr["head"]["repo"]["id"] != PRODUCTION.id
+            or pr["base"]["ref"] != "v1"
+            or type(number) is not int or number <= 0
+            or pr["state"] != "open"
+            or event.get("action") not in ("opened", "synchronize", "reopened")
+            or os.environ.get("GITHUB_REF") != f"refs/pull/{number}/merge"
+            or pr["head"]["ref"].startswith(("release-intent/", "release/"))
+            or not all(isinstance(x, str) and re.fullmatch(r"[a-f0-9]{40}", x)
+                       for x in (base, head))
+            or git("rev-parse", "HEAD").decode().strip() != head
+            or git("rev-parse", "origin/v1").decode().strip() != base
+            or git("merge-base", "--all", base, head).decode().split() != [base]):
+        raise ValueError("unverified PR identity or base")
+    raw = git("diff", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff",
+              "-z", base, head, "--").split(b"\0")
+    if len(raw) < 3 or len(raw) % 2 != 1 or raw[-1] != b"":
+        raise ValueError("empty or malformed delta")
+    rows = []
+    for i in range(0, len(raw)-1, 2):
+        old, new, old_blob, new_blob, status = raw[i].decode("ascii").split()
+        path = raw[i+1].decode("utf-8")
+        if (not path or not all(re.fullmatch(r"[a-f0-9]{40}", x)
+                               for x in (old_blob, new_blob))
+                or (old, new, status) not in {
+                    (":100644", "100644", "M"), (":100755", "100755", "M"),
+                    (":000000", "100644", "A"), (":100644", "000000", "D")}):
+            raise ValueError("nonregular or changed file mode")
+        rows.append((path, status))
+    if len({path for path, _ in rows}) != len(rows):
+        raise ValueError("duplicate path")
+    return rows
+
+
+def native_impact(*, specialty=False) -> str:
+    """A deferral is NOT_RUN, never native acceptance."""
+    if os.environ.get("BW_NATIVE_FORCE_FULL") == "1":
+        return "EXECUTE_FORCED"
+    if os.environ.get("GITHUB_RUN_ATTEMPT", "") != "1":
+        return "EXECUTE_RERUN_OR_UNKNOWN"
+    if stable_version_preparation_pr():
+        return "DEFERRED_STABLE_VERSION_ONLY"
+    if os.environ.get("GITHUB_EVENT_NAME") == "pull_request" and stable_closeout_pr():
+        return "DEFERRED_STABLE_METADATA_CLOSEOUT"
+    try:
+        rows = native_pr_delta()
+        allowed = SPECIALTY_RELEASE_ONLY if specialty else NATIVE_OFFLINE_RELEASE
+        if all(native_text_doc(path) for path, _ in rows):
+            return "DEFERRED_DOCS_ONLY"
+        if all(native_text_doc(path) or (status == "M" and path in allowed)
+               for path, status in rows):
+            return "DEFERRED_RELEASE_CONTROL_ONLY"
+        return "EXECUTE_IMPACT_OR_UNKNOWN"
+    except (OSError, subprocess.CalledProcessError, UnicodeError, ValueError,
+            TypeError, KeyError, AttributeError, IndexError, ImportError, RecursionError):
+        return "EXECUTE_UNVERIFIABLE"
+
+
 def main() -> None:
-    if sys.argv[1:] == ["--native"]:
-        defer = stable_version_preparation_pr()
-        print("CI_NONRELEASE_NATIVE_SCOPE=" + ("DEFERRED_STABLE_VERSION_ONLY (actual release-native acceptance NOT_RUN here)"
-                                                if defer else "EXECUTE"), flush=True)
+    if sys.argv[1:] in (["--native"], ["--native-specialty"]):
+        reason = native_impact(specialty=sys.argv[1:] == ["--native-specialty"])
+        defer = reason.startswith("DEFERRED_")
+        print("CI_NONRELEASE_NATIVE_SCOPE=" + reason
+              + (" (actual native acceptance NOT_RUN here)" if defer else ""), flush=True)
         with pathlib.Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as handle:
-            handle.write("defer=" + str(defer).lower() + "\n")
+            handle.write("defer=" + str(defer).lower() + "\nreason=" + reason + "\n")
         return
     if sys.argv[1:] not in ([], ["--distribution"]):
         raise SystemExit("unsupported scope mode")
