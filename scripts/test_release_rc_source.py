@@ -71,6 +71,56 @@ class SourceSelectionTests(unittest.TestCase):
         self.assertEqual(pr["source"], self.branch)
         self.assertEqual(pr["pr"], {"number": 42, "base_source": self.controller})
 
+    def test_numeric_and_hash_dispatch_select_same_exact_pr(self):
+        with patch.object(r,"V1_LINEAGE_ANCHOR",self.anchor):
+            a=r.select_dispatch_origin(self.api,self.root,self.controller,"42")
+            b=r.select_dispatch_origin(self.api,self.root,self.controller,"#42",self.branch)
+            self.assertEqual(a,b)
+            self.assertEqual(a["source"],self.branch)
+            self.assertEqual(a["pr"]["number"],42)
+            for invalid in ("0","#0","042","#042","12345678901"):
+                with self.subTest(invalid=invalid),self.assertRaisesRegex(ValueError,"invalid RC PR number"):
+                    r.select_dispatch_origin(self.api,self.root,self.controller,invalid)
+            with self.assertRaisesRegex(ValueError,"requested RC source changed"):
+                r.select_dispatch_origin(self.api,self.root,self.controller,"42",self.controller)
+
+    def test_baseline_fetch_retains_full_git_ancestry(self):
+        import hashlib
+        import release_plan as planner
+        from test_release_version_plan import release
+        # The Stable tag must be an intermediate ancestor, not the anchor
+        # itself. A depth=1 fetch of this already present tag severs lineage.
+        self.git("checkout","--detach",self.anchor)
+        stable=self.commit("released baseline")
+        self.git("tag","v1.0.0",stable)
+        controller=self.commit("new protected controller")
+        self.git("checkout","-qb","feat/baseline-proof")
+        topic=self.commit("RC candidate")
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout=Path(tmp)/"checkout"
+            subprocess.run(["git","clone","--quiet","--no-tags",self.root.as_uri(),str(checkout)],
+                           check=True,timeout=30)
+            subprocess.run(["git","-C",str(checkout),"checkout","--quiet","--detach",controller],
+                           check=True,timeout=30)
+            origin={"format":1,"kind":"branch","repository":PRODUCTION.plan_identity(),
+                    "ref":"refs/heads/feat/baseline-proof","source":topic,
+                    "controller_source":controller,"lineage_anchor":self.anchor,
+                    "pr":{"number":42,"base_source":controller}}
+            r.verify_pinned_objects(checkout,origin)
+            raw=r.policy.json_bytes({"format":1,"product":"boxweave-v1","tag":"v1.0.0",
+                                      "version":"1.0.0","source":stable})
+            record=release(source=stable)
+            record["manifest_sha256"]=hashlib.sha256(raw).hexdigest()
+            api=Mock()
+            api.manifest.return_value=raw
+            with patch.object(planner,"REMOTE",self.root.as_uri()):
+                planner.verify_baseline(checkout,api,record)
+            self.assertEqual(planner.run_git(checkout,"rev-parse","--is-shallow-repository"),"false")
+            self.assertEqual(r.verify_pinned_objects(checkout,origin),origin)
+            self.assertEqual(planner.run_git(checkout,"rev-parse","HEAD"),controller)
+            self.assertEqual(planner.run_git(checkout,"rev-parse","refs/tags/v1.0.0"),stable)
+            api.manifest.assert_called_once_with("v1.0.0")
+
     def test_resume_pin_does_not_follow_moved_or_deleted_branch(self):
         origin = self.resolve(pr=42)
         self.rows["branches/feat%2Ftest"]["commit"]["sha"] = self.controller

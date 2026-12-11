@@ -27,6 +27,10 @@ READ = re.compile(r"(?:branches/v1|releases(?:/latest|/tags/"+TAG+r"|/"+NUMBER+r
 REDIRECT_HOSTS = {"release-assets.githubusercontent.com", "objects.githubusercontent.com",
                   "github-releases.githubusercontent.com", "github.com"}
 UPLOAD = "https://uploads.github.com/repos/"+REPO+"/releases/"
+PUBLIC_QUOTA_URL = "https://api.github.com/rate_limit"
+PUBLIC_QUOTA_MINIMUM = 3
+PUBLIC_QUOTA_WAIT = 3605
+PUBLIC_READBACK_WAIT = 600
 
 
 class HttpFailure(RuntimeError):
@@ -38,7 +42,9 @@ class HttpFailure(RuntimeError):
 
 
 class HTTP:
-    def __init__(self, token=None, *, metrics=None):
+    def __init__(self, token=None, *, metrics=None, publication_readback=False):
+        policy.require(type(publication_readback) is bool,"invalid public readback mode")
+        self.public_readback_wait=PUBLIC_READBACK_WAIT if publication_readback else 0
         policy.require(token is None or (isinstance(token,str) and token and not any(c.isspace() for c in token)),
                        "invalid publication credential")
         self.token=token
@@ -94,10 +100,23 @@ class HTTP:
                             delay=max(delay or 0,until_reset)
                         if status==429 and delay is None:
                             delay=60
+                        # The independent first public proof may wait a little
+                        # longer on a confirmed shared-IP limit. This is a single
+                        # invocation-wide budget, not a new per-request hour.
+                        # Authenticated calls, asset redirects and writes retain
+                        # their original short/no-retry behavior.
+                        extend=(method=="GET" and not auth and not redirect
+                                and observed_auth=="anonymous"
+                                and urllib.parse.urlsplit(req.full_url).hostname=="api.github.com"
+                                and delay is not None and delay>deadline-time.monotonic()
+                                and delay<=self.public_readback_wait)
                         if (method=="GET" and req.get_method()=="GET" and
                                 urllib.parse.urlsplit(req.full_url).hostname=="api.github.com"
                                 and retries<2 and delay is not None
-                                and delay<=deadline-time.monotonic()):
+                                and (delay<=deadline-time.monotonic() or extend)):
+                            if extend:
+                                self.public_readback_wait-=delay
+                                deadline=time.monotonic()+delay+180
                             retries+=1
                             print("RELEASE_READ_RATE_LIMIT_WAIT",delay,flush=True)
                             self.metrics.wait(category,observed_auth,delay)
@@ -148,6 +167,29 @@ class HTTP:
             return None
         return load_json(raw)
 
+    def public_core_quota(self):
+        """One fixed anonymous observation; never send a credential."""
+        policy.require(self.token is None,"quota preflight must run without publication credential")
+        # GitHub's dedicated rate_limit endpoint does not consume primary
+        # quota. It may still be subject to secondary limits.
+        self.metrics.limits.pop(("publication-metadata","anonymous"),None)
+        raw=self._read(PUBLIC_QUOTA_URL,"GET",None,False,MAX_RESPONSE,
+                       "application/vnd.github+json",False,"application/json")
+        core=load_json(raw).get("resources",{}).get("core",{})
+        policy.require(isinstance(core,dict) and all(type(core.get(k)) is int for k in
+                       ("limit","remaining","reset")) and 0<=core["remaining"]<=core["limit"]
+                       and core["limit"]>=PUBLIC_QUOTA_MINIMUM and core["reset"]>0,
+                       "invalid public verification quota observation")
+        # Response headers, when available, are more authoritative than the
+        # JSON observation. This is a capacity hint, not a reservation.
+        quota=self.metrics.limits.get(("publication-metadata","anonymous"),{})
+        remaining=quota.get("remaining")
+        reset=quota.get("reset")
+        remaining=core["remaining"] if remaining is None else remaining
+        reset=core["reset"] if reset is None else reset
+        policy.require(0<=remaining<=core["limit"] and reset>0,"invalid public verification quota observation")
+        return remaining,reset
+
     def pages(self,path,public=False):
         if path.startswith("git/matching-refs/"):
             return matching_refs(self.json(path,public=public))
@@ -174,6 +216,41 @@ class HTTP:
         url=UPLOAD+str(rid)+"/assets?"+urllib.parse.urlencode({"name":path.name})
         reply=self._read(url,"POST",raw,True,MAX_RESPONSE,"application/vnd.github+json",False,"application/octet-stream")
         return load_json(reply)
+
+
+def wait_for_public_quota(http):
+    """Bounded same-runner preflight, before the short-lived App token exists.
+
+    Never spin on a depleted pool or treat a quota observation as public
+    visibility proof. At most two observations separated by one reset wait.
+    """
+    try:
+        remaining,reset=http.public_core_quota()
+        print("RELEASE_PUBLIC_QUOTA", "remaining="+str(remaining), "reset="+str(reset),flush=True)
+        if remaining>=PUBLIC_QUOTA_MINIMUM:
+            return
+        delay=max(1,reset-int(time.time())+2)
+    except HttpFailure as exc:
+        # The quota endpoint is free of primary charge but is not immune to
+        # secondary throttles. Honor only an explicitly observed retry/reset.
+        if exc.method!="GET" or not exc.rate_limited:
+            raise
+        quota=http.metrics.limits.get(("publication-metadata","anonymous"),{})
+        delays=[]
+        if quota.get("retry_after") is not None:
+            delays.append(max(1,quota["retry_after"]))
+        if quota.get("remaining")==0 and quota.get("reset") is not None:
+            delays.append(max(1,quota["reset"]-int(time.time())+2))
+        if not delays:
+            raise
+        delay=max(delays)
+    policy.require(delay<=PUBLIC_QUOTA_WAIT,"public verification quota unavailable")
+    print("RELEASE_PUBLIC_QUOTA_WAIT",delay,flush=True)
+    http.metrics.wait("publication-metadata","anonymous",delay)
+    time.sleep(delay)
+    remaining,reset=http.public_core_quota()
+    print("RELEASE_PUBLIC_QUOTA", "remaining="+str(remaining), "reset="+str(reset),flush=True)
+    policy.require(remaining>=PUBLIC_QUOTA_MINIMUM,"public verification quota unavailable")
 
 
 def verified_pr_delta(http,root,base,source):

@@ -238,16 +238,18 @@ def validate_tag_only_plan(plan, *, repository=PRODUCTION):
 def select_dispatch_origin(api, root, controller, selector="", expected_source=""):
     """One human-friendly selector, with no interpretation as a Git revision.
 
-    Empty means protected v1; #42 selects PR 42, and a branch name selects
-    the branch directly. For a uniquely associated open PR, pin its identity
+    Empty means protected v1; #42 or 42 selects PR 42, and a nonnumeric
+    branch name selects the branch directly. For a uniquely associated open PR, pin its identity
     too so its exact artifact can be reused.
     """
     policy.require(isinstance(selector,str) and isinstance(expected_source,str),
                    "invalid RC source selector")
     expected=expected_source or None
-    if re.fullmatch(r"#[1-9][0-9]{0,9}",selector):
+    if re.fullmatch(r"#?[0-9]+",selector):
+        policy.require(re.fullmatch(r"#?[1-9][0-9]{0,9}",selector),
+                       "invalid RC PR number")
         return resolve(api,root,controller,V1_LINEAGE_ANCHOR,
-                       pr=int(selector[1:]),expected_source=expected)
+                       pr=int(selector.removeprefix("#")),expected_source=expected)
     branch=branch_name(selector or "v1")
     if branch!="v1":
         query="pulls?state=open&base=v1&per_page=100&head="+quote("vanishs:"+branch,safe="")

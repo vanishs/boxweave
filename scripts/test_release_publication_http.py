@@ -106,6 +106,95 @@ class HttpTests(unittest.TestCase):
                 wait.assert_not_called()
             self.assertEqual(self.http.opener.open.call_count,1)
 
+    def test_public_quota_preflight_waits_once_without_mint(self):
+        from ci_read_metrics import Metrics
+        client=h.HTTP(metrics=Metrics())
+        client.public_core_quota=Mock(side_effect=[(0,2800),(60,6400)])
+        with patch.object(h.time,"time",return_value=1000),patch.object(h.time,"sleep") as wait:
+            h.wait_for_public_quota(client)
+        wait.assert_called_once_with(1802)
+        self.assertEqual(client.public_core_quota.call_count,2)
+        self.assertEqual(client.metrics.report()["rows"][0]["backoff_ms"],1802000)
+        for readings,expected_wait in (([(3,2800)],None),
+                                       ([(2,10000)],None),
+                                       ([(0,2800),(1,6400)],1802)):
+            client.public_core_quota=Mock(side_effect=readings)
+            with patch.object(h.time,"time",return_value=1000),patch.object(h.time,"sleep") as wait:
+                if readings[0][0]>=3:
+                    h.wait_for_public_quota(client)
+                else:
+                    with self.assertRaisesRegex(ValueError,"public verification quota unavailable"):
+                        h.wait_for_public_quota(client)
+                if expected_wait is None:
+                    wait.assert_not_called()
+                else:
+                    wait.assert_called_once_with(expected_wait)
+
+    def test_quota_observation_fixed_anonymous_endpoint_and_header_precedence(self):
+        from ci_read_metrics import Metrics
+        client=h.HTTP(metrics=Metrics())
+        client.opener=Mock()
+        value={"resources":{"core":{"limit":60,"remaining":60,"reset":1234}}}
+        reply=response(value)
+        reply.headers={"X-RateLimit-Remaining":"0","X-RateLimit-Reset":"1300"}
+        client.opener.open.return_value=reply
+        self.assertEqual(client.public_core_quota(),(0,1300))
+        req=client.opener.open.call_args.args[0]
+        self.assertEqual(req.full_url,h.PUBLIC_QUOTA_URL)
+        self.assertEqual(req.get_method(),"GET")
+        self.assertIsNone(req.get_header("Authorization"))
+        with self.assertRaisesRegex(ValueError,"without publication credential"):
+            self.http.public_core_quota()
+        self.http.opener.open.assert_not_called()
+        for value in ({"resources":{}},{"resources":{"core":{"limit":60,"remaining":True,"reset":1234}}}):
+            client.opener.open.return_value=response(value)
+            with self.assertRaisesRegex(ValueError,"invalid public verification quota"):
+                client.public_core_quota()
+
+    def test_public_quota_endpoint_throttle_waits_for_reported_reset(self):
+        from ci_read_metrics import Metrics
+        client=h.HTTP(metrics=Metrics())
+        client.opener=Mock()
+        client.opener.open.side_effect=[
+            urllib.error.HTTPError(h.PUBLIC_QUOTA_URL,403,"limit",
+                                  {"X-RateLimit-Remaining":"0","X-RateLimit-Reset":"2800"},None),
+            response({"resources":{"core":{"limit":60,"remaining":60,"reset":6400}}})]
+        with patch.object(h.time,"time",return_value=1000),patch.object(h.time,"sleep") as wait:
+            h.wait_for_public_quota(client)
+        wait.assert_called_once_with(1802)
+        self.assertEqual(client.opener.open.call_count,2)
+        self.assertTrue(all(call.args[0].get_header("Authorization") is None
+                            for call in client.opener.open.call_args_list))
+
+    def test_public_readback_extended_budget_is_only_for_anonymous_get(self):
+        from ci_read_metrics import Metrics
+        client=h.HTTP("fixture-token",metrics=Metrics(),publication_readback=True)
+        client.opener=Mock()
+        def limited(delay="300"):
+            return urllib.error.HTTPError("https://api.github.com",403,"limit",
+                                         {"Retry-After":delay},None)
+        client.opener.open.side_effect=[limited(),response({"id":42}),limited(),response({"id":42}),limited()]
+        with patch.object(h.time,"sleep") as wait:
+            self.assertEqual(client.json("releases/latest",public=True),{"id":42})
+            self.assertEqual(client.public_readback_wait,300)
+            self.assertEqual(client.json("releases/latest",public=True),{"id":42})
+            self.assertEqual(client.public_readback_wait,0)
+            with self.assertRaises(h.HttpFailure):
+                client.json("releases/latest",public=True)
+            self.assertEqual([call.args[0] for call in wait.call_args_list],[300,300])
+        for method,path,public,error in (("GET","releases/latest",False,limited()),
+                                         ("POST","releases",False,limited()),
+                                         ("GET","releases/latest",True,urllib.error.HTTPError(
+                                             "https://api.github.com",403,"permission",{},None))):
+            client.public_readback_wait=h.PUBLIC_READBACK_WAIT
+            client.opener.open.reset_mock()
+            client.opener.open.side_effect=error
+            with patch.object(h.time,"sleep") as wait,self.assertRaises(h.HttpFailure):
+                client.json(path,method,public=public)
+            wait.assert_not_called()
+            self.assertEqual(client.opener.open.call_count,1)
+            self.assertEqual(client.public_readback_wait,h.PUBLIC_READBACK_WAIT)
+
     def test_no_foreign_endpoint_or_public_mutation(self):
         for path,method,public in (("../other","GET",False),("git/refs/heads/v1","PATCH",False),
                                    ("releases","POST",True),("releases/42","DELETE",False)):

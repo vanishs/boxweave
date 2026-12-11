@@ -179,10 +179,22 @@ def run_candidate(store,publisher,actions,row,root,env,approval,guard,*,native_p
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--output",required=True,type=Path)
+    mode=p.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--output",type=Path)
+    mode.add_argument("--public-quota-preflight",action="store_true")
     a=p.parse_args()
     env=os.environ
     context(env)
+    if a.public_quota_preflight:
+        policy.require(not env.get("GH_TOKEN") and not env.get("GITHUB_TOKEN"),
+                       "quota preflight must run before publication credential mint")
+        try:
+            http.wait_for_public_quota(http.HTTP())
+        except (ValueError,OSError,RuntimeError,TypeError,KeyError,AttributeError) as exc:
+            from release_status import emit_failure
+            emit_failure(exc,"public-quota-preflight")
+            return 1
+        return 0
     resume=env.get("BW_PUBLICATION_RESUME","")
     claim_raw=env.get("BW_BUILD_CLAIM","")
     if resume:
@@ -195,7 +207,7 @@ def main():
     approval=None
     token=env.get("GH_TOKEN")
     transport=Transport(token,installation=True)
-    publisher=http.Publisher(http.HTTP(token),approval,None,installation_proof=transport)
+    publisher=http.Publisher(http.HTTP(token,publication_readback=True),approval,None,installation_proof=transport)
     if resume:
         from release_controller_recovery import verify_resume_controller
         verify_resume_controller(Path.cwd(),publisher,env)
@@ -230,7 +242,7 @@ if __name__=="__main__":
     from ci_read_metrics import GLOBAL
     atexit.register(GLOBAL.emit)
     try:
-        main()
+        raise SystemExit(main())
     except (ValueError,KeyError,TypeError,OSError,RuntimeError) as exc:
         from release_status import emit_failure
         raise SystemExit("PUBLICATION_BLOCKED: "+emit_failure(exc,"publication")) from None

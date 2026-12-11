@@ -408,10 +408,11 @@ def capture(root, source):
 
 def verify_baseline(root, api, record):
     tag, source = record["tag"], record["source"]
-    # Fetch into a private temporary ref, then verify exact object and tag identity.
-    # Existing local tag must match; do not force-update anything.
+    # Keep the complete controller/candidate ancestry. A depth-limited fetch
+    # can mark an already present Stable ancestor shallow and invalidate the
+    # later RC lineage proof in this very checkout. Never force-update tags.
     subprocess.run(["git", "-C", str(root), "-c", "credential.helper=", "fetch", "--quiet",
-                    "--depth", "1", "--no-tags", REMOTE, f"refs/tags/{tag}:refs/tags/{tag}"], check=True, timeout=120)
+                    "--no-tags", REMOTE, f"refs/tags/{tag}:refs/tags/{tag}"], check=True, timeout=120)
     raw = api.manifest(tag)
     policy.verify_release_manifest(root, record, raw)
     policy.require(run_git(root, "rev-parse", f"refs/tags/{tag}") == source,
