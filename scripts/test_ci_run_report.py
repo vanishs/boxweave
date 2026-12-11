@@ -96,6 +96,59 @@ class DiagnosticTests(unittest.TestCase):
         self.assertEqual(data["observed_runner_minutes"],0)
         self.assertEqual(data["untimed_jobs"],1)
 
+    def test_draft_feedback_diagnosis_never_grants_acceptance(self):
+        draft=job("quality-gate",conclusion="failure")
+        checks=("Verify exact candidate source",
+                "Determine verified lightweight vs full CI scope",
+                "Complete offline Python regression (clean runner)",
+                "Verify Go source builds")
+        draft["steps"]=[{"number":i,"name":name,"status":"completed","conclusion":conclusion,
+                        "started_at":START,"completed_at":END}
+                       for i,(name,conclusion) in enumerate(
+                           [(name,"success") for name in checks]+[
+                               ("Full Go race regression tests","skipped"),
+                               ("Draft source feedback is not final acceptance","failure")],1)]
+        r=run(ci.QUALITY,conclusion="failure")
+        report=self.evaluate(snapshot(r,[[draft]]))
+        row=report["runs"][0]["jobs"][0]
+        self.assertEqual(row["verdict"],"FAIL")
+        self.assertEqual(row["diagnosis"]["category"],"DRAFT_ACCEPTANCE_DEFERRED")
+        self.assertIn("deferred final acceptance",ci.markdown_report(report))
+        for changed in (0,2,4):
+            bad=deepcopy(draft)
+            bad["steps"][changed]["conclusion"]="failure"
+            row=self.evaluate(snapshot(r,[[bad]]))["runs"][0]["jobs"][0]
+            self.assertEqual(row["verdict"],"FAIL")
+            self.assertNotEqual(row["diagnosis"]["category"],"DRAFT_ACCEPTANCE_DEFERRED")
+        ready=deepcopy(draft)
+        ready["conclusion"]="success"
+        ready["steps"][-2]["conclusion"]="success"
+        ready["steps"][-1]["conclusion"]="skipped"
+        rr={**run(ci.QUALITY),"id":43}
+        ready.update(id=101,run_id=43)
+        both=snapshot(r,[[draft]])
+        both["runs"]+=snapshot(rr,[[ready]])["runs"]
+        both["total_count"]=2
+        results=self.evaluate(both,route={"scope":"FULL","expected_workflows":{ci.QUALITY:"REQUIRED"}})
+        self.assertEqual(results["workflow_checks"][0]["state"],"AMBIGUOUS")
+        self.assertEqual([x["state"] for x in results["runs"]],["FAIL","REPORTED_SUCCESS"])
+        self.assertEqual(results["original_execution_count"],2)
+
+    def test_native_draft_scope_log_is_observation_not_pass(self):
+        literal="CI_NONRELEASE_NATIVE_SCOPE=DEFERRED_DRAFT_FINAL_ACCEPTANCE (actual native acceptance NOT_RUN here)"
+        obs=ci.observe_log("2026-12-11T16:45:43.4951923Z "+literal,RUN,100,1)
+        self.assertEqual(obs["diagnosis"],"NATIVE_DRAFT_NOT_RUN")
+        self.assertIsNone(ci.observe_log("echo "+literal,RUN,100,1)["diagnosis"])
+        self.assertIsNone(ci.observe_log(literal+" extra",RUN,100,1)["diagnosis"])
+        s=snapshot(run(),[[job("release-version-scope"),job("s2-native-blackbox",101,conclusion="skipped")]])
+        route={"scope":"FULL","native_dag":True,"native_jobs":{"release-version-scope":"OPTIONAL",
+                     "s2-native-blackbox":"REQUIRED"},"expected_workflows":{}}
+        result=self.evaluate(s,route=route,metric_records=[obs])
+        rows={x["name"]:x for x in result["runs"][0]["jobs"]}
+        self.assertEqual(rows["release-version-scope"]["supplied_log_category"],"NATIVE_DRAFT_NOT_RUN")
+        self.assertEqual(rows["s2-native-blackbox"]["verdict"],"REQUIRED_SKIPPED")
+        self.assertIn("draft Native NOT_RUN",ci.markdown_report(result))
+
     def test_historical_association_is_separate_from_original_state(self):
         r=run(conclusion="failure")
         r["pull_requests"][0]["head"]["sha"]="c"*40
@@ -299,7 +352,7 @@ class CommittedRoutes(unittest.TestCase):
         self.git("init","-q")
         self.git("config","user.name","Fixture")
         self.git("config","user.email","fixture@example.invalid")
-        for path in (ci.QUALITY,ci.DAG,ci.FORWARD,ci.S25,ci.N2):
+        for path in (ci.QUALITY,ci.DAG,ci.FORWARD,ci.S25,ci.N2,ci.SCHEMA):
             p=self.root/path;p.parent.mkdir(parents=True,exist_ok=True)
             p.write_text((ROOT/path).read_text())
         (self.root/"README.md").write_text("original\n")
@@ -318,8 +371,12 @@ class CommittedRoutes(unittest.TestCase):
         doc=self.change("README.md")
         r=ci.routes(self.root,doc,"pull_request",self.base)
         self.assertEqual(r["scope"],"DOCS_ONLY")
-        self.assertEqual(r["expected_workflows"][ci.DAG],"NOT_TRIGGERED")
-        self.assertEqual(r["expected_workflows"][ci.FORWARD],"NOT_TRIGGERED")
+        self.assertEqual(r["expected_workflows"][ci.DAG],"EXPECTED")
+        self.assertEqual(ci.expected_jobs(ci.DAG,r,"pull_request",True)["s2-native-blackbox"],"CONDITIONAL")
+        self.assertEqual(r["expected_workflows"][ci.FORWARD],"EXPECTED")
+        self.assertEqual(r["expected_workflows"][ci.SCHEMA],"EXPECTED")
+        self.assertEqual(ci.expected_jobs(ci.FORWARD,r,"pull_request",True)["install-policy (fresh)"],"CONDITIONAL")
+        self.assertEqual(ci.expected_jobs(ci.SCHEMA,r,"pull_request",True)["upgrade_120"],"CONDITIONAL")
         self.assertEqual(ci.expected_jobs(ci.QUALITY,r,"pull_request",True)["distribution / v1-linux-amd64-cgobuild"],"SKIP_BY_SCOPE")
         self.assertEqual(ci.expected_jobs(ci.QUALITY,r,"pull_request",True)["distribution-build / v1-linux-amd64-cgobuild"],"SKIP_BY_SCOPE")
         source=self.change("internal/native/forward.go")
@@ -361,6 +418,22 @@ class CommittedRoutes(unittest.TestCase):
         self.assertEqual(quality["distribution / v1-source-quality-release-tooling"],"REQUIRED")
         self.assertEqual(quality["distribution-build / v1-linux-amd64-cgobuild"],"CONDITIONAL")
         self.assertEqual(quality["distribution / v1-exact-source-two-arch-manifest"],"CONDITIONAL")
+
+    def test_stable_push_build_scope_is_conditional_not_acceptance(self):
+        self.change("scripts/ci_change_scope.py")
+        (self.root/"scripts/ci_change_scope.py").write_text(
+            (ROOT/"scripts/ci_change_scope.py").read_text())
+        self.git("add",".");self.git("commit","-qm","selector")
+        base=self.git("rev-parse","HEAD")
+        version=self.change("VERSION")
+        r=ci.routes(self.root,version,"push",base,ref="v1")
+        self.assertTrue(r["conditional_distribution_build"])
+        jobs=ci.expected_jobs(ci.QUALITY,r,"push",True)
+        self.assertEqual(jobs["quality-gate"],"REQUIRED")
+        self.assertEqual(jobs["distribution / v1-source-quality-release-tooling"],"REQUIRED")
+        self.assertEqual(jobs["distribution-build / v1-linux-amd64-cgobuild"],"CONDITIONAL")
+        source=self.change("internal/control/tool.go")
+        self.assertFalse(ci.routes(self.root,source,"push",base,ref="v1")["conditional_distribution_build"])
 
     def test_pr_push_rc_manual_and_historical_entrypoints(self):
         for ref,expected in (("v1",{ci.QUALITY:"EXPECTED"}),

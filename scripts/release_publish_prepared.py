@@ -60,9 +60,10 @@ def bind_approval(approval,row,*,seal_sha256,acceptance_sha256):
     return approval
 
 
-def exact_report(api,claim,root,directory,run_id,attempt,dispatch_source):
+def exact_report(api,claim,root,directory,run_id,attempt,dispatch_source,*,bound_digest=None):
     from release_evidence_reuse import exact_report as recover
-    return recover(api,claim,root,directory,run_id,attempt,dispatch_source,allow_reconstruction=True)
+    return recover(api,claim,root,directory,run_id,attempt,dispatch_source,
+                   allow_reconstruction=True,bound_digest=bound_digest)
 
 
 def run(store,publisher,actions,row,root,env,approval,*,native_proof=None):
@@ -122,7 +123,9 @@ def run_candidate(store,publisher,actions,row,root,env,approval,guard,*,native_p
             elif not env.get("BW_PUBLICATION_RESUME"):
                 policy.require((run_id,attempt,dispatch)==(int(env["GITHUB_RUN_ID"]),int(env["GITHUB_RUN_ATTEMPT"]),env["GITHUB_SHA"]),
                                "approval must refer to this original acceptance")
-            report=rc_report(actions,row,root,directory) if lightweight else exact_report(actions,claim,root,directory,run_id,attempt,dispatch)
+            report=rc_report(actions,row,root,directory) if lightweight else exact_report(
+                actions,claim,root,directory,run_id,attempt,dispatch,
+                bound_digest=row.get("candidate_seal_sha256"))
             from release_seal_journal import verify
             verify(report["candidate"],row.get("candidate_seal_sha256"))
             approval=bind_approval(approval,row,seal_sha256=policy.fingerprint(report["candidate"]),
@@ -147,12 +150,14 @@ def run_candidate(store,publisher,actions,row,root,env,approval,guard,*,native_p
                 # original core evidence after admission, not just asset bytes.
                 report=rc_report(actions,row,root,directory) if lightweight else exact_report(
                     actions,claim,root,directory,approval["acceptance_run_id"],
-                    approval["acceptance_attempt"],approval["acceptance_dispatch_source"])
+                    approval["acceptance_attempt"],approval["acceptance_dispatch_source"],
+                    bound_digest=row["publication"]["seal_sha256"])
                 policy.require(policy.fingerprint(report)==row["publication"]["acceptance_sha256"],
                                "original accepted report changed after review")
                 seal=report["candidate"]
             else:
-                seal=fetch.acquire_prepared(actions,claim,root,directory)
+                seal=fetch.acquire_prepared(actions,claim,root,directory,
+                                            bound_digest=row["publication"]["seal_sha256"])
             policy.require(policy.fingerprint(seal)==row["publication"]["seal_sha256"],
                            "original accepted candidate differs")
             if native_proof is not None:
@@ -179,10 +184,22 @@ def run_candidate(store,publisher,actions,row,root,env,approval,guard,*,native_p
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--output",required=True,type=Path)
+    mode=p.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--output",type=Path)
+    mode.add_argument("--public-quota-preflight",action="store_true")
     a=p.parse_args()
     env=os.environ
     context(env)
+    if a.public_quota_preflight:
+        policy.require(not env.get("GH_TOKEN") and not env.get("GITHUB_TOKEN"),
+                       "quota preflight must run before publication credential mint")
+        try:
+            http.wait_for_public_quota(http.HTTP())
+        except (ValueError,OSError,RuntimeError,TypeError,KeyError,AttributeError) as exc:
+            from release_status import emit_failure
+            emit_failure(exc,"public-quota-preflight")
+            return 1
+        return 0
     resume=env.get("BW_PUBLICATION_RESUME","")
     claim_raw=env.get("BW_BUILD_CLAIM","")
     if resume:
@@ -195,7 +212,7 @@ def main():
     approval=None
     token=env.get("GH_TOKEN")
     transport=Transport(token,installation=True)
-    publisher=http.Publisher(http.HTTP(token),approval,None,installation_proof=transport)
+    publisher=http.Publisher(http.HTTP(token,publication_readback=True),approval,None,installation_proof=transport)
     if resume:
         from release_controller_recovery import verify_resume_controller
         verify_resume_controller(Path.cwd(),publisher,env)
@@ -230,7 +247,7 @@ if __name__=="__main__":
     from ci_read_metrics import GLOBAL
     atexit.register(GLOBAL.emit)
     try:
-        main()
+        raise SystemExit(main())
     except (ValueError,KeyError,TypeError,OSError,RuntimeError) as exc:
         from release_status import emit_failure
         raise SystemExit("PUBLICATION_BLOCKED: "+emit_failure(exc,"publication")) from None

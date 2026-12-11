@@ -15,11 +15,11 @@ on:
           - rc
         default: stable
       rc_source:
-        description: "RC only: branch name or #PR number (empty = v1)"
+        description: "RC only: branch name or PR number (283 or #283; empty = v1)"
         type: string
         required: false
       rc_expected_source:
-        description: "Optional exact RC source commit SHA"
+        description: "Optional: leave empty to use and pin the selected source automatically"
         type: string
         required: false
       resume:
@@ -129,6 +129,8 @@ jobs:
               raise SystemExit("Only a new RC request can select a candidate source")
           if selector and not re.fullmatch(r"(?:#[1-9][0-9]{0,9}|[A-Za-z0-9_][A-Za-z0-9_./+-]{0,199})",selector):
               raise SystemExit("Invalid RC source selector")
+          if re.fullmatch(r"#?[0-9]+",selector) and not re.fullmatch(r"#?[1-9][0-9]{0,9}",selector):
+              raise SystemExit("Invalid RC PR number")
           if expected and not re.fullmatch(r"[0-9a-f]{40}",expected):
               raise SystemExit("Invalid RC expected source")
           choices=[(e["STABLE_REVIEW_DECISION"],e["STABLE_REVIEW_REASON"]),
@@ -688,7 +690,9 @@ jobs:
     needs: [validate-inputs, prepare, candidate-bind, prepared-crosswalk, publication-review]
     if: always() && !cancelled() && needs.validate-inputs.result == 'success' && needs.publication-review.result == 'success' && (needs.publication-review.outputs.publication_environment == 'boxweave-release-publication' || needs.publication-review.outputs.publication_environment == 'boxweave-release-preparation') && vars.BOXWEAVE_RELEASE_ROUTE == 'unified' && inputs.retire_intent == '' && inputs.diagnose_intent == '' && !inputs.review_capture_only && vars.BOXWEAVE_RELEASE_PUBLICATION_ENABLED == 'true' && github.repository == 'vanishs/boxweave' && github.ref == 'refs/heads/v1' && github.ref_protected && ((inputs.resume_publication != '' && inputs.resume == '' && needs.prepare.result == 'skipped') || (inputs.resume_publication == '' && vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED == 'true' && needs.prepare.result == 'success' && ((needs.prepare.outputs.lightweight_rc == 'true' && needs.candidate-bind.result == 'success') || (needs.prepare.outputs.lightweight_rc != 'true' && needs.prepared-crosswalk.result == 'success'))))
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # A same-runner public quota wait precedes App mint. The actual writer
+    # step remains bounded to 45 minutes, below the one-hour token lifetime.
+    timeout-minutes: 65
     environment:
       name: ${{ needs.publication-review.outputs.publication_environment }}
       url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -702,6 +706,15 @@ jobs:
           ref: ${{ (inputs.resume_publication != '' || needs.prepare.outputs.lightweight_rc == 'true') && github.sha || needs.prepare.outputs.source }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Check anonymous public verification quota before mint
+        timeout-minutes: 15
+        env:
+          BOXWEAVE_RELEASE_ROUTE: ${{ vars.BOXWEAVE_RELEASE_ROUTE }}
+          BOXWEAVE_RELEASE_PUBLICATION_ENABLED: ${{ vars.BOXWEAVE_RELEASE_PUBLICATION_ENABLED }}
+          BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
+          BW_PUBLICATION_RESUME: ${{ inputs.resume_publication }}
+          BW_CHANNEL: ${{ inputs.channel }}
+        run: python3 scripts/release_publish_prepared.py --public-quota-preflight
       - name: Mint scoped publication App credential
         id: app
         uses: actions/create-github-app-token@v2
@@ -710,6 +723,7 @@ jobs:
           private-key: ${{ secrets.BOXWEAVE_RELEASE_APP_PRIVATE_KEY }}
           permission-contents: write
       - name: Verify acceptance and reconcile original release
+        timeout-minutes: 45
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           ACTIONS_READ_TOKEN: ${{ github.token }}

@@ -107,6 +107,45 @@ class ReuseTests(TestCase):
         self.assertEqual(f.api.archive.call_count,1)
         self.assertEqual(f.api.archive.call_args.args[0],999)
 
+    def test_bound_digest_preserves_exact_report_and_original_lane_reads(self):
+        f=self.f
+        digest=policy.fingerprint(f.seal)
+        quality=self.report["quality"]
+        with patch.object(reuse.fetch,"acquire_prepared",return_value=f.seal) as acquire, \
+                patch.object(reuse.fetch,"quality_checks",return_value=[]), \
+                patch.object(a,"quality_check",return_value=quality):
+            result=reuse.exact_report(f.api,f.claim,fixture.fixture.ROOT,Path("unused"),21,1,fixture.DISPATCH,
+                                      bound_digest=digest)
+            self.assertEqual(result,self.report)
+            acquire.assert_called_once_with(f.api,f.claim,fixture.fixture.ROOT,Path("unused"),bound_digest=digest)
+            self.assertEqual(f.api.archive.call_count,1)  # original crosswalk, no lane ZIPs
+            self.assertTrue(all(f"actions/artifacts/{200+i}" in [x.args[0] for x in f.api.get.call_args_list]
+                                for i in range(1,31)))
+            acquire.reset_mock()
+            with self.assertRaisesRegex(ValueError,"journal candidate seal changed"):
+                reuse.exact_report(f.api,f.claim,fixture.fixture.ROOT,Path("unused"),21,1,fixture.DISPATCH,
+                                   bound_digest="0"*64)
+            acquire.assert_not_called()
+            bad=copy.deepcopy(f.seal)
+            bad["original"]["artifact_id"]+=1
+            acquire.return_value=bad
+            with self.assertRaisesRegex(ValueError,"journal candidate seal changed"):
+                reuse.exact_report(f.api,f.claim,fixture.fixture.ROOT,Path("unused"),21,1,fixture.DISPATCH,
+                                   bound_digest=digest)
+
+    def test_reconstruction_uses_journal_digest_not_missing_report(self):
+        self.failed_summary()
+        f=self.f
+        digest=policy.fingerprint(f.seal)
+        with patch.object(reuse.fetch,"acquire_prepared",return_value=f.seal) as acquire, \
+                patch.object(reuse.fetch,"quality_checks",return_value=[]), \
+                patch.object(a,"quality_check",return_value=self.report["quality"]):
+            result=reuse.exact_report(f.api,f.claim,fixture.fixture.ROOT,Path("unused"),21,1,fixture.DISPATCH,
+                                      allow_reconstruction=True,bound_digest=digest)
+            self.assertEqual(result["candidate"],f.seal)
+            self.assertEqual(f.api.archive.call_count,30)
+            self.assertEqual(acquire.call_args.kwargs["bound_digest"],digest)
+
     def test_drift_expiry_and_wrong_seal_not_reused(self):
         f=self.f
         retained=self.recover()

@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import re
 import http.client
+import os
 import subprocess
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -27,6 +29,13 @@ READ = re.compile(r"(?:branches/v1|releases(?:/latest|/tags/"+TAG+r"|/"+NUMBER+r
 REDIRECT_HOSTS = {"release-assets.githubusercontent.com", "objects.githubusercontent.com",
                   "github-releases.githubusercontent.com", "github.com"}
 UPLOAD = "https://uploads.github.com/repos/"+REPO+"/releases/"
+PUBLIC_QUOTA_URL = "https://api.github.com/rate_limit"
+PUBLIC_GIT_URL = "https://github.com/"+REPO+".git"
+# The exact public ref is observed through Git; only Release and Latest
+# require anonymous REST metadata. Public asset bytes remain independent.
+PUBLIC_QUOTA_MINIMUM = 2
+PUBLIC_QUOTA_WAIT = 600
+PUBLIC_READBACK_WAIT = 600
 
 
 class HttpFailure(RuntimeError):
@@ -38,7 +47,10 @@ class HttpFailure(RuntimeError):
 
 
 class HTTP:
-    def __init__(self, token=None, *, metrics=None):
+    def __init__(self, token=None, *, metrics=None, publication_readback=False):
+        policy.require(type(publication_readback) is bool,"invalid public readback mode")
+        self.publication_readback=publication_readback
+        self.public_readback_wait=PUBLIC_READBACK_WAIT if publication_readback else 0
         policy.require(token is None or (isinstance(token,str) and token and not any(c.isspace() for c in token)),
                        "invalid publication credential")
         self.token=token
@@ -94,10 +106,28 @@ class HTTP:
                             delay=max(delay or 0,until_reset)
                         if status==429 and delay is None:
                             delay=60
+                        # The independent first public proof may wait a little
+                        # longer on a confirmed shared-IP limit. This is a single
+                        # invocation-wide budget, not a new per-request hour.
+                        # Authenticated calls, asset redirects and writes retain
+                        # their original short/no-retry behavior.
+                        # Quota preflight owns its single reset wait. Do not
+                        # hide extra rate-limit waits inside that observation.
+                        budgeted=(self.publication_readback and method=="GET"
+                                  and not auth and not redirect
+                                  and observed_auth=="anonymous"
+                                  and urllib.parse.urlsplit(req.full_url).hostname=="api.github.com"
+                                  and req.full_url!=PUBLIC_QUOTA_URL)
+                        within_budget=(delay is not None and
+                                       (delay<=self.public_readback_wait if budgeted
+                                        else delay<=deadline-time.monotonic()))
                         if (method=="GET" and req.get_method()=="GET" and
                                 urllib.parse.urlsplit(req.full_url).hostname=="api.github.com"
-                                and retries<2 and delay is not None
-                                and delay<=deadline-time.monotonic()):
+                                and req.full_url!=PUBLIC_QUOTA_URL and retries<2 and within_budget):
+                            if budgeted:
+                                self.public_readback_wait-=delay
+                                if delay>deadline-time.monotonic():
+                                    deadline=time.monotonic()+delay+180
                             retries+=1
                             print("RELEASE_READ_RATE_LIMIT_WAIT",delay,flush=True)
                             self.metrics.wait(category,observed_auth,delay)
@@ -148,6 +178,29 @@ class HTTP:
             return None
         return load_json(raw)
 
+    def public_core_quota(self):
+        """One fixed anonymous observation; never send a credential."""
+        policy.require(self.token is None,"quota preflight must run without publication credential")
+        # GitHub's dedicated rate_limit endpoint does not consume primary
+        # quota. It may still be subject to secondary limits.
+        self.metrics.limits.pop(("publication-metadata","anonymous"),None)
+        raw=self._read(PUBLIC_QUOTA_URL,"GET",None,False,MAX_RESPONSE,
+                       "application/vnd.github+json",False,"application/json")
+        core=load_json(raw).get("resources",{}).get("core",{})
+        policy.require(isinstance(core,dict) and all(type(core.get(k)) is int for k in
+                       ("limit","remaining","reset")) and 0<=core["remaining"]<=core["limit"]
+                       and core["limit"]>=PUBLIC_QUOTA_MINIMUM and core["reset"]>0,
+                       "invalid public verification quota observation")
+        # Response headers, when available, are more authoritative than the
+        # JSON observation. This is a capacity hint, not a reservation.
+        quota=self.metrics.limits.get(("publication-metadata","anonymous"),{})
+        remaining=quota.get("remaining")
+        reset=quota.get("reset")
+        remaining=core["remaining"] if remaining is None else remaining
+        reset=core["reset"] if reset is None else reset
+        policy.require(0<=remaining<=core["limit"] and reset>0,"invalid public verification quota observation")
+        return remaining,reset
+
     def pages(self,path,public=False):
         if path.startswith("git/matching-refs/"):
             return matching_refs(self.json(path,public=public))
@@ -174,6 +227,86 @@ class HTTP:
         url=UPLOAD+str(rid)+"/assets?"+urllib.parse.urlencode({"name":path.name})
         reply=self._read(url,"POST",raw,True,MAX_RESPONSE,"application/vnd.github+json",False,"application/octet-stream")
         return load_json(reply)
+
+
+def wait_for_public_quota(http):
+    """Bounded same-runner preflight, before the short-lived App token exists.
+
+    Never spin on a depleted pool or treat a quota observation as public
+    visibility proof. At most two observations separated by one reset wait.
+    """
+    try:
+        remaining,reset=http.public_core_quota()
+        print("RELEASE_PUBLIC_QUOTA", "remaining="+str(remaining), "reset="+str(reset),flush=True)
+        if remaining>=PUBLIC_QUOTA_MINIMUM:
+            return
+        delay=max(1,reset-int(time.time())+2)
+    except HttpFailure as exc:
+        # The quota endpoint is free of primary charge but is not immune to
+        # secondary throttles. Honor only an explicitly observed retry/reset.
+        if exc.method!="GET" or not exc.rate_limited:
+            raise
+        quota=http.metrics.limits.get(("publication-metadata","anonymous"),{})
+        delays=[]
+        if quota.get("retry_after") is not None:
+            delays.append(max(1,quota["retry_after"]))
+        if quota.get("remaining")==0 and quota.get("reset") is not None:
+            delays.append(max(1,quota["reset"]-int(time.time())+2))
+        if not delays:
+            raise
+        delay=max(delays)
+    if delay>PUBLIC_QUOTA_WAIT:
+        print("RELEASE_PUBLIC_QUOTA_DEFER","wait_required_s="+str(delay),
+              "max_wait_s="+str(PUBLIC_QUOTA_WAIT),flush=True)
+        raise ValueError("public verification quota unavailable")
+    print("RELEASE_PUBLIC_QUOTA_WAIT",delay,flush=True)
+    http.metrics.wait("publication-metadata","anonymous",delay)
+    time.sleep(delay)
+    remaining,reset=http.public_core_quota()
+    print("RELEASE_PUBLIC_QUOTA", "remaining="+str(remaining), "reset="+str(reset),flush=True)
+    policy.require(remaining>=PUBLIC_QUOTA_MINIMUM,"public verification quota unavailable")
+
+
+def public_git_tag(tag):
+    """Observe the exact public ref without credentials or inherited Git config.
+
+    This is the normal direct-ref read, not a fallback on REST throttling.
+    Publication also independently requires the authenticated ref to be a
+    commit and compares both observations to the original sealed source.
+    """
+    policy.parse_tag(tag)
+    ref="refs/tags/"+tag
+    with tempfile.TemporaryDirectory(prefix="boxweave-public-ref-") as directory:
+        env={"PATH":os.environ.get("PATH",os.defpath),"HOME":directory,
+             "XDG_CONFIG_HOME":directory,"LC_ALL":"C","GIT_CONFIG_NOSYSTEM":"1",
+             "GIT_CONFIG_GLOBAL":os.devnull,"GIT_TERMINAL_PROMPT":"0"}
+        try:
+            result=subprocess.run(
+                ["git","-c","credential.helper=","-c","http.extraHeader=",
+                 "-c","http.followRedirects=false","ls-remote","--exit-code",
+                 "--tags",PUBLIC_GIT_URL,ref,ref+"^{}"],
+                cwd=directory,env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                timeout=30,check=False)
+        except (OSError,subprocess.SubprocessError):
+            raise RuntimeError("public Git tag observation unavailable") from None
+    if result.returncode==2 and not result.stdout:
+        return None
+    if result.returncode!=0:
+        raise RuntimeError("public Git tag observation unavailable")
+    try:
+        lines=result.stdout.decode("ascii").splitlines()
+        rows=[line.split("\t") for line in lines]
+    except (UnicodeError,AttributeError):
+        raise ValueError("invalid public Git tag observation") from None
+    policy.require(all(len(row)==2 and policy.SHA.fullmatch(row[0])
+                       and row[1] in (ref,ref+"^{}") for row in rows),
+                   "invalid public Git tag observation")
+    policy.require(not any(row[1]==ref+"^{}" for row in rows),
+                   "non-direct public release tag")
+    policy.require(len(rows)==1 and rows[0][1]==ref,
+                   "ambiguous or missing public Git tag observation")
+    print("RELEASE_PUBLIC_TAG_GIT=EXACT_REF",flush=True)
+    return rows[0][0]
 
 
 def verified_pr_delta(http,root,base,source):
@@ -270,7 +403,7 @@ class Publisher:
         return obj["sha"]
 
     def read_tag(self,tag): return self._tag(tag,False)
-    def public_tag(self,tag): return self._tag(tag,True)
+    def public_tag(self,tag): return public_git_tag(tag)
 
     def authenticated_latest_id(self):
         """Effect precondition: stable Latest from the scoped authenticated API."""

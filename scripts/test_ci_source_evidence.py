@@ -232,6 +232,44 @@ class OriginalEvidence(unittest.TestCase):
             self.read()
         self.api.archive.assert_not_called()
 
+    def test_exact_merged_pr_fallback_only_for_empty_run_association(self):
+        merged = "e"*40
+        path = "commits/" + merged + "/pulls?per_page=100"
+        pr = {**self.run["pull_requests"][0], "id": 888, "state": "closed",
+              "merged_at": "2026-12-11T09:33:09Z", "merge_commit_sha": merged}
+        pr["head"]["ref"] = "topic"
+        self.run["pull_requests"] = []
+        self.data[path] = [pr]
+        selected = ci.producer_run(self.api, self.source, "pull_request", self.base,
+                                   merged_source=merged)
+        self.assertEqual(selected.pop("_merged_pr_identity"), {
+            "id": 888, "number": 224, "merged_at": pr["merged_at"], "merge_commit_sha": merged})
+        self.assertEqual(selected, self.run)
+        with self.assertRaises(ValueError):
+            ci.producer_run(self.api, self.source, "pull_request", self.base)
+        for field, value in (
+                ("merge_commit_sha", "f"*40), ("state", "open"), ("merged_at", None),
+                ("head", {**pr["head"], "ref": "foreign"}),
+                ("head", {**pr["head"], "sha": "f"*40}),
+                ("head", {**pr["head"], "repo": {"id": 999}}),
+                ("base", {**pr["base"], "sha": "f"*40}),
+                ("base", {**pr["base"], "repo": {"id": 999}}),
+                ("base", {**pr["base"], "ref": "other"})):
+            self.data[path] = [{**pr, field: value}]
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                ci.producer_run(self.api, self.source, "pull_request", self.base, merged_source=merged)
+        for rows in ([], [pr, {**pr, "id": 999, "number": 225}]):
+            self.data[path] = rows
+            with self.assertRaises(ValueError):
+                ci.producer_run(self.api, self.source, "pull_request", self.base, merged_source=merged)
+        self.data[path] = [pr]
+        for association in (None, {}, [{**pr, "base": {**pr["base"], "sha": "f"*40}}]):
+            self.run["pull_requests"] = association
+            self.api.reset_mock()
+            with self.assertRaises(ValueError):
+                ci.producer_run(self.api, self.source, "pull_request", self.base, merged_source=merged)
+            self.assertNotIn(path, [call.args[0] for call in self.api.get.call_args_list])
+
     def test_incomplete_inventory(self):
         self.data[self.query] = {"total_count": 2, "workflow_runs": [self.run]}
         with self.assertRaises(ValueError):
@@ -284,6 +322,13 @@ class OriginalEvidence(unittest.TestCase):
         api = fetch.Actions("fixture-token")
         self.assertIn(self.query, api.request(self.query).full_url)
         self.assertIn("&page=2", api.request(self.query + "&page=2").full_url)
+        merged_path = "commits/" + "e"*40 + "/pulls?per_page=100"
+        self.assertTrue(api.request(merged_path).full_url.endswith(merged_path))
+        self.assertTrue(api.request(merged_path + "&page=2").full_url.endswith("&page=2"))
+        for path in (merged_path.replace("per_page=100", "per_page=1"), merged_path + "&page=101",
+                     "commits/main/pulls?per_page=100", "pulls/224"):
+            with self.assertRaises(ValueError):
+                api.request(path)
         for path in (self.query.replace("quality-gate", "other"),
                      self.query.replace("pull_request", "workflow_dispatch"),
                      self.query + "&unexpected=1", self.query + "&page=101"):
@@ -342,6 +387,35 @@ class IntegratedReuse(unittest.TestCase):
             return normal_get(path)
         original.api.get.side_effect = changed
         self.assertEqual(ci.reuse(self.root, original.api, expected, self.base, NOW), {})
+
+    def test_integrated_merge_with_erased_association_and_drift(self):
+        pr = self.commit("pr")
+        original = self.original(pr, self.base)
+        tree = self.git("write-tree")
+        merge = self.git("commit-tree", tree, "-p", self.base, "-p", pr, "-m", "merge")
+        self.git("checkout", "--detach", merge)
+        with patch.object(ci, "environment", return_value=ENV):
+            expected = ci.inputs(self.root, merge, {})
+        row = {**original.run["pull_requests"][0], "id": 888, "state": "closed",
+               "merged_at": "2026-12-11T09:33:09Z", "merge_commit_sha": merge}
+        row["head"]["ref"] = "topic"
+        original.run["pull_requests"] = []
+        path = "commits/" + merge + "/pulls?per_page=100"
+        original.data[path] = [row]
+        self.assertEqual(set(ci.reuse(self.root, original.api, expected, self.base, NOW)),
+                         set(ci.GROUPS))
+        normal_get = original.api.get.side_effect
+        for drift in ({"merge_commit_sha": "f"*40}, {"id": 999, "number": 225}):
+            count = 0
+            def changed(query):
+                nonlocal count
+                if query == path:
+                    count += 1
+                    if count == 2:
+                        return [{**row, **drift}]
+                return normal_get(query)
+            original.api.get.side_effect = changed
+            self.assertEqual(ci.reuse(self.root, original.api, expected, self.base, NOW), {})
 
     def test_metadata_only_push_uses_only_narrow_static_scope(self):
         original = self.original(self.base, None, "push")
@@ -490,10 +564,42 @@ class WorkflowContract(unittest.TestCase):
                 ci.recipe_diagnostics(ROOT, source)
             self.assertIn(ci.WORKFLOW, output.getvalue())
 
+    def test_p2_workflow_prefix_reviewed_without_relaxing_recipe(self):
+        current = (ROOT / ci.WORKFLOW).read_text()
+        new_block = ("    # Quality and its distribution artifacts can be consumed by a live\n"
+                     "    # exact-source RC/Stable route. Never coalesce them across runs here.\n")
+        old_block = ("    # Coalesce the source check without cancelling read-only candidate work.\n"
+                     "    concurrency:\n"
+                     "      group: v1-quality-${{ github.workflow }}-${{ github.ref }}\n"
+                     "      cancel-in-progress: true\n")
+        self.assertEqual(current.count(new_block), 1)
+        p3 = current.replace("    types: [opened, synchronize, reopened, ready_for_review]\n", "").replace(
+            "          BW_SOURCE_FORCE_FULL: ${{ vars.BOXWEAVE_PR_SOURCE_FULL }}\n", "")
+        self.assertNotEqual(current, p3)
+        p2 = p3.replace(
+            "      pull-requests: read # exact merged PR association for optional static evidence\n", "")
+        self.assertNotEqual(current, p2)
+        historical = p2.replace(new_block, old_block)
+        for content in (current, p3, p2, historical):
+            with patch.object(ci, "git", return_value=content.encode()):
+                self.assertTrue(ci.reviewed_workflow(ROOT, "a"*40))
+            for changed in (content.replace("run: go vet ./...", "run: echo skipped"),
+                            content.replace("runs-on: ubuntu-24.04", "runs-on: ubuntu-latest", 1)):
+                with patch.object(ci, "git", return_value=changed.encode()):
+                    self.assertFalse(ci.reviewed_workflow(ROOT, "a"*40))
+
     def test_optional_static_adapter_never_skips_other_assertions(self):
         workflow = (ROOT / ci.WORKFLOW).read_text()
-        for name in ("ci-python", "ci-model", "ci-module", "ci-race", "ci-build"):
+        for name in ("ci-python", "ci-model", "ci-module", "ci-build"):
             self.assertIn("if: steps.scope.outputs.full == 'true'\n        run: make " + name, workflow)
+        self.assertIn("if: steps.scope.outputs.full == 'true' && steps.scope.outputs.draft_feedback != 'true'\n        run: make ci-race", workflow)
+        self.assertIn("types: [opened, synchronize, reopened, ready_for_review]", workflow)
+        self.assertIn("BW_SOURCE_FORCE_FULL: ${{ vars.BOXWEAVE_PR_SOURCE_FULL }}", workflow)
+        draft = workflow.split("      - name: Draft source feedback is not final acceptance\n", 1)[1].split("\n      - name:", 1)[0]
+        self.assertIn("if: steps.scope.outputs.full == 'true' && steps.scope.outputs.draft_feedback == 'true'", draft)
+        self.assertIn("CI_DRAFT_SOURCE=DEFERRED_NOT_ACCEPTED", draft)
+        self.assertIn("exit 1", draft)
+        self.assertNotIn("continue-on-error", draft)
         self.assertIn("steps.static_plan.outcome != 'success'", workflow)
         self.assertIn("steps.static_record.outcome == 'success'", workflow)
         self.assertIn("name: quality-gate", workflow)

@@ -233,12 +233,12 @@ class S2CIGateTests(unittest.TestCase):
                 g.checked_lane(*fixture(), "scoped", SOURCE), EVENT, pr=191)
 
 
-    def test_n2_pending_pr_coalescing_is_per_lane(self):
+    def test_n2_lanes_are_isolated_by_run_and_attempt(self):
         source = (ROOT / ".github/workflows" / g.N2).read_text()
         self.assertNotIn("\nconcurrency:\n", source)
         block = source.split("\n    concurrency:\n", 1)[1].split("\n    runs-on:", 1)[0]
         self.assertEqual(block.strip().splitlines(), [
-            "group: v1-n2-${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == '1' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}-${{ matrix.mode }}",
+            "group: v1-n2-run-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.mode }}",
             "      cancel-in-progress: false",
         ])
         modes = json.loads(re.search(r"mode: .*?\|\| '(\[.*?\])'", source)[1])
@@ -254,16 +254,9 @@ class S2CIGateTests(unittest.TestCase):
         for producer in sources[:2]:
             self.assertIn("workflow_call:", producer)
             self.assertNotIn("  pull_request:", producer)
-        selected = set()
-        for line in sources[2].split("    paths:\n", 1)[1].splitlines():
-            if not line.startswith("      - "):
-                break
-            selected.add(line.strip().removeprefix("- ").strip("'"))
-        paths = [selected]
-        self.assertTrue(paths[0])
-        self.assertTrue({"scripts/**", "internal/**", "cmd/**", "install.sh",
-                         "uninstall.sh", "VERSION", "Makefile", "go.mod", "go.sum"} <= paths[0])
-        self.assertFalse(any(p.startswith("docs/") or p == "**" for p in paths[0]))
+        self.assertNotIn("    paths:", sources[2].split("  pull_request:",1)[1])
+        self.assertIn("python3 scripts/ci_change_scope.py --native", sources[2])
+        self.assertIn("BW_NATIVE_FORCE_FULL", sources[2])
         self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", sources[1])
         self.assertNotIn("pull_request.number == 191", sources[1])
         self.assertNotIn("pull_request.number == 191", sources[2])

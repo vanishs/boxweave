@@ -178,62 +178,74 @@ if mode == "interception-upgrade":
     run("rm", "--", old_target)
     print("PROJECT_HISTORICAL_PUBLISHED_V130_REFUSAL_REPRODUCED=PASS", flush=True)
 
-# Read-only wrapper preflight must identify the exact predecessor without
-# pausing the controller or applying the new defaults.
+# The current coordinator (E3c) incorporates the exact Project change in
+# the forward review, then applies it under the original maintenance fence.
+# The old published v1.3.0 refusal above remains an independent historical
+# witness, but the current wrapper must no longer demand offline repair.
 wrapper = ["sudo", "sh", "install.sh", "--upgrade", "--project", project,
            "--local-binary", candidate, "--sha256", target_sha]
-before_pid = pid("boxweave.service")
-blocked = subprocess.run([*wrapper, "--plan"], text=True, stdout=subprocess.PIPE,
-                         stderr=subprocess.STDOUT, timeout=320, check=False)
-assert blocked.returncode != 0 and "UPGRADE_HISTORICAL_PROJECT_PREPARATION_REQUIRED" in blocked.stdout, blocked.stdout
-assert native() == old and sha(installed) == stable_sha and pid("boxweave.service") == before_pid
-assert native_instances() == native_before
-print("PROJECT_HISTORICAL_WRAPPER_PLAN_NO_EFFECT=PASS", flush=True)
-
-# Inspect the cold review without changing it, then restore the old runtime
-# so the normal interactive wrapper owns the actual preparation and upgrade.
-run("systemctl", "stop", "boxweave.service")
 common = ["-project", project, "-source-binary", candidate, "-expect-sha256", target_sha]
-repair = ["recover", "--project-repair", "--prepare-upgrade"]
-plan = cli(candidate, *repair, "--plan", *common)
-print("PROJECT_COMPRESSION_HISTORICAL_REVIEW="+json.dumps(plan, sort_keys=True), flush=True)
-assert plan["project"] == project and plan["state"] == "DRIFT" and plan["repairable"], plan
-changes = [row for row in plan["settings"] if row["repairable"]]
+before_pid = pid("boxweave.service")
+manifest_before = sha("/var/lib/boxweave/install-manifest.json")
+planned = cli(candidate, "upgrade-plan", *common)
+assert planned["ready"] and planned["blockers"] == [] and planned["transition"] == "FORWARD", planned
+assert planned["source"]["sha256"] == stable_sha and planned["target"]["sha256"] == target_sha
+assert planned["owned_boxes"] == len(fixtures) and planned["pending_originals"] == 0
+evolution = planned["project_evolution"]
 defaults = {backup_key: "zstd"}
 if mode == "interception-upgrade":
     defaults[image_key] = "zstd"
     defaults[interception_key] = "allow"
-assert len(changes) == len(defaults) and all(not row["present"] for row in changes)
+changes = evolution["changes"]
+assert len(changes) == len(defaults)
+assert all(row["repairable"] and not row["present"] and row["actual"] == "" for row in changes)
 assert {row["key"]: row["expected"] for row in changes} == defaults
-assert re.fullmatch(r"[a-f0-9]{64}", plan["review_sha256"])
-assert native() == old
-stale = subprocess.run(["sudo", candidate, *repair, "--apply", *common, "--approve-local",
-                        "--confirm-review-sha256", "0"*64], text=True,
+assert all(re.fullmatch(r"[a-f0-9]{64}", evolution[key]) for key in ("source_sha256", "target_sha256"))
+assert evolution["source_sha256"] != evolution["target_sha256"]
+review_sha = planned["review_sha256"]
+assert re.fullmatch(r"[a-f0-9]{64}", review_sha)
+preview = subprocess.check_output([*wrapper, "--plan"], text=True, timeout=320)
+assert "upgrade_review_sha256=" + review_sha in preview.splitlines()
+hosts = re.findall(r"(?m)^host_machine_id_sha256=([a-f0-9]{64})$", preview)
+assert len(hosts) == 1
+assert "PLAN_ONLY: no persistent host changes" in preview
+
+
+def unchanged_source():
+    assert native() == old and native_instances() == native_before
+    assert sha(installed) == stable_sha and pid("boxweave.service") == before_pid
+    assert sha("/var/lib/boxweave/install-manifest.json") == manifest_before
+    assert run("systemctl", "is-active", "boxweave.service") == "active"
+
+
+unchanged_source()
+print("PROJECT_HISTORICAL_WRAPPER_PLAN_NO_EFFECT=PASS", flush=True)
+
+# The negative checks exercise the real integrated review, not the
+# superseded separate cold-preparation route. Refuse stale authorization
+# at both wrapper and coordinator boundaries without changing source state.
+stale = subprocess.run([*wrapper, "--apply", "--confirm-host-sha256", hosts[0],
+                        "--upgrade-review-sha256", "0"*64], text=True,
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=320, check=False)
+assert stale.returncode != 0 and "UPGRADE_REVIEW_CHANGED_OR_BLOCKED" in stale.stdout, stale.stdout
+unchanged_source()
+stale = subprocess.run(["sudo", candidate, "upgrade-apply", *common,
+                        "-upgrade-review-sha256", "0"*64, "-approve-local"], text=True,
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=320, check=False)
 assert stale.returncode != 0
-assert native() == old and native_instances() == native_before and sha(installed) == stable_sha
-print("PROJECT_HISTORICAL_STALE_PREPARATION_NO_EFFECT=PASS", flush=True)
+unchanged_source()
+print("PROJECT_HISTORICAL_STALE_EVOLUTION_NO_EFFECT=PASS", flush=True)
+
 expected = copy(old)
 expected["project"]["config"].update(defaults)
-assert native() == old
-run("systemctl", "start", "boxweave.service")
 target_version = cli(candidate, "build-info")["version"]
 if mode == "interception-upgrade":
-    # A separately approved pause is not consent to modify the Project.
-    # Decline the actual cold approval, inspect the stopped installation,
-    # then resume from the unchanged original through the documented route.
     tty_run([*wrapper, "--interactive"],
-            [(b"to approve the controller pause:", "STOP "+project+" FOR "+target_version),
-             (b"to approve this exact historical Project review:", "NO")], expected_exit=1)
-    assert run("systemctl", "show", "boxweave.service", "-p", "MainPID", "--value") == "0"
-    assert native() == old and native_instances() == native_before and sha(installed) == stable_sha
-    assert cli(candidate, *repair, "--plan", *common)["repairable"] is True
-    run("systemctl", "start", "boxweave.service")
-    print("PROJECT_HISTORICAL_DECLINED_PREPARATION_RESTART_SOURCE=PASS", flush=True)
+            [(b"to approve this exact plan:", "NO")], expected_exit=1)
+    unchanged_source()
+    print("PROJECT_HISTORICAL_DECLINED_EVOLUTION_SOURCE_UNCHANGED=PASS", flush=True)
 tty_run([*wrapper, "--interactive"],
-        [(b"to approve the controller pause:", "STOP "+project+" FOR "+target_version),
-         (b"to approve this exact historical Project review:", "PREPARE "+project+" FOR "+target_version),
-         (b"to approve this exact plan:", "UPGRADE "+project+" TO "+target_version)])
+        [(b"to approve this exact plan:", "UPGRADE "+project+" TO "+target_version)])
 assert sha(installed) == target_sha and native() == expected
 assert native_instances() == native_before
 print("PROJECT_HISTORICAL_WRAPPER_INTERACTIVE_UPGRADE=PASS", flush=True)

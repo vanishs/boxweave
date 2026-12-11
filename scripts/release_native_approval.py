@@ -377,12 +377,14 @@ def make_packet(row,root,env,api,reader):
             if report is None:
                 # Fresh protected controller, old checkout as immutable data.
                 # Independently reacquire package, both arch origins, every
-                # original lane ZIP and original exact quality check.
+                # original lane ZIP and original exact quality check. The
+                # durable original seal allows metadata-only arch readback.
                 from release_controller_recovery import candidate_data
                 from release_evidence_reuse import exact_report
                 with candidate_data(root,row,reader,api,env) as (data,_), tempfile.TemporaryDirectory(prefix="boxweave-reconstruct-review-") as tmp:
                     report=exact_report(api,row["candidate_build"],data,Path(tmp)/"assets",
-                                        native_run,native_attempt,native_source,allow_reconstruction=True)
+                                        native_run,native_attempt,native_source,allow_reconstruction=True,
+                                        bound_digest=row.get("candidate_seal_sha256"))
         else:
             report=original_report(api,row["candidate_build"],native_run,native_attempt,native_source)
         publication.checked_report(row,report)

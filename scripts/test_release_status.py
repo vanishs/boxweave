@@ -31,6 +31,16 @@ class StatusTests(unittest.TestCase):
             with self.subTest(exc=exc):
                 self.assertEqual(s.failure(exc,"publication",{})["status"],status)
 
+    def test_rc_lineage_and_quota_failures_have_actionable_safe_reasons(self):
+        for message,expected,reason in (
+            ("pinned RC source is missing or outside verified v1 lineage","VALIDATION_FAILED","ancestry"),
+            ("capture RC origin mismatch","VALIDATION_FAILED","original capture"),
+            ("requested RC source changed","VALIDATION_FAILED","expected commit"),
+            ("public verification quota unavailable","RATE_LIMITED","preflight")):
+            result=s.failure(ValueError(message),"prepare",{})
+            self.assertEqual(result["status"],expected)
+            self.assertIn(reason,result["reason"])
+
     def test_post_effect_pending_and_redacted_conflict(self):
         from release_publication import ObservationPending
         result=s.failure(ObservationPending("draft creation readback pending"),"publication",{})

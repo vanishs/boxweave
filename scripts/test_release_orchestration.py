@@ -25,7 +25,18 @@ class PreparationWorkflowTests(unittest.TestCase):
             timeout=int(re.search(r"(?m)^    timeout-minutes: (\d+)$",body).group(1))
             # Installation tokens expire after one hour. Mint per protected
             # job with a conservative margin, never share into long lanes.
-            self.assertLessEqual(timeout,45,name)
+            if name=="publish-prepared":
+                self.assertLessEqual(timeout,65,name)
+                preflight=body.index("release_publish_prepared.py --public-quota-preflight")
+                mint=body.index("actions/create-github-app-token")
+                writer=body.index("- name: Verify acceptance and reconcile original release")
+                self.assertLess(preflight,mint)
+                self.assertLess(mint,writer)
+                self.assertIn("timeout-minutes: 15",body[:preflight])
+                self.assertIn("timeout-minutes: 45",body[writer:])
+                self.assertNotIn("GH_TOKEN:",body[:mint])
+            else:
+                self.assertLessEqual(timeout,45,name)
             self.assertEqual(dict(re.findall(r"(?m)^          permission-([a-z-]+): (read|write)$",body)),permissions)
             self.assertEqual(body.count("actions/create-github-app-token"),1)
             self.assertNotIn("skip-token-revoke: true",body)

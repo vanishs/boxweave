@@ -314,6 +314,289 @@ class ChangeScopeTests(unittest.TestCase):
                 self.git("update-ref", "-d", "refs/remotes/origin/release-intent-journal")
                 self.assertFalse(scope.stable_version_preparation_pr())
 
+    def test_stable_version_merge_defers_only_speculative_build(self):
+        from release_intent import new_intent, apply_event
+        from release_repository import PRODUCTION
+        from test_release_intent import plan
+        self.write("VERSION", "1.0.0\n")
+        self.commit("VERSION")
+        base = self.git("rev-parse", "HEAD")
+        self.write("VERSION", "1.0.1\n")
+        self.commit("VERSION")
+        branch = self.git("rev-parse", "HEAD")
+        tree = self.git("rev-parse", branch + "^{tree}")
+        merged = self.git("commit-tree", tree, "-p", base, "-p", branch, "-m", "merge VERSION")
+        self.git("checkout", "--detach", merged)
+        self.git("update-ref", "refs/remotes/origin/v1", merged)
+        row = new_intent(plan(base, "v1.0.1"), run_id=11, actor="fixture")
+        for state, facts in (("BRANCH_PENDING", {}), ("BRANCH_READY", {"branch_sha": branch}),
+                             ("PR_PENDING", {}), ("PR_READY", {"pr_number": 42})):
+            row = apply_event(row, state, facts)
+
+        def journal(*rows):
+            def git_input(data, *args):
+                return subprocess.check_output(["git", *args], cwd=self.repo, input=data).decode().strip()
+            blob = git_input(json.dumps({"format": 1, "intents": dict(rows)}).encode(),
+                             "hash-object", "-w", "--stdin")
+            tree = git_input(f"100644 blob {blob}\tjournal.json\n".encode(), "mktree")
+            commit = self.git("commit-tree", tree, "-m", "journal")
+            self.git("update-ref", "refs/remotes/origin/release-intent-journal", commit)
+
+        event = {"repository": {"id": PRODUCTION.id}, "ref": "refs/heads/v1",
+                 "before": base, "after": merged, "forced": False,
+                 "created": False, "deleted": False}
+        with tempfile.TemporaryDirectory() as tmp, chdir(self.repo):
+            event_file = Path(tmp) / "event.json"
+            event_file.write_text(json.dumps(event))
+            output = Path(tmp) / "output"
+            env = {"GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/v1",
+                   "GITHUB_REF_PROTECTED": "true", "GITHUB_RUN_ATTEMPT": "1",
+                   "GITHUB_SHA": merged, "GITHUB_EVENT_PATH": str(event_file),
+                   "CI_EVENT_NAME": "push", "CI_REF": "refs/heads/v1",
+                   "CI_BEFORE_SHA": base, "GITHUB_OUTPUT": str(output)}
+            with patch.dict(os.environ, env):
+                self.assertFalse(scope.stable_version_preparation_push())
+                journal((row["intent_id"], row))
+                self.assertFalse(scope.stable_version_preparation_push())  # not authorized to merge
+                pending = apply_event(row, "MERGE_PENDING", {})
+                journal((row["intent_id"], pending))
+                self.assertTrue(scope.stable_version_preparation_push())  # merge readback can lag
+                ready = apply_event(pending, "SOURCE_READY", {"merged_source": merged})
+                journal((row["intent_id"], ready))
+                self.assertTrue(scope.stable_version_preparation_push())
+                self.assertEqual(scope.classify(), (True, "PROTECTED_OR_RELEASE_FULL", True))
+                with patch.object(sys, "argv", [str(CHECKER), "--distribution"]):
+                    scope.main()
+                values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+                self.assertEqual((values["full"], values["catalog"], values["build"]), ("true", "true", "false"))
+                for key, value in (("forced", True), ("created", True), ("deleted", True),
+                                   ("before", branch), ("after", branch), ("ref", "refs/heads/other"),
+                                   ("repository", {"id": 99})):
+                    event_file.write_text(json.dumps({**event, key: value}))
+                    self.assertFalse(scope.stable_version_preparation_push(), key)
+                event_file.write_text(json.dumps(event))
+                for key, value in (("GITHUB_RUN_ATTEMPT", "2"), ("GITHUB_REF_PROTECTED", "false"),
+                                   ("GITHUB_EVENT_NAME", "workflow_dispatch"), ("GITHUB_SHA", branch)):
+                    with patch.dict(os.environ, {key: value}):
+                        self.assertFalse(scope.stable_version_preparation_push(), key)
+                wrong = apply_event(pending, "SOURCE_READY", {"merged_source": branch})
+                journal((row["intent_id"], wrong))
+                self.assertFalse(scope.stable_version_preparation_push())
+                journal((row["intent_id"], ready), ("f"*64, ready))
+                self.assertFalse(scope.stable_version_preparation_push())
+                journal((row["intent_id"], ready))
+                self.git("update-ref", "refs/remotes/origin/v1", branch)
+                self.assertFalse(scope.stable_version_preparation_push())
+                self.git("update-ref", "refs/remotes/origin/v1", merged)
+                self.git("checkout", "--detach", branch)
+                self.assertFalse(scope.stable_version_preparation_push())
+                self.git("checkout", "--detach", merged)
+                self.git("update-ref", "-d", "refs/remotes/origin/release-intent-journal")
+                output.unlink()
+                with patch.object(sys, "argv", [str(CHECKER), "--distribution"]):
+                    scope.main()
+                values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+                self.assertEqual((values["full"], values["build"]), ("true", "true"))
+
+    def native_event(self, **changes):
+        from release_repository import PRODUCTION
+        repo = {"id": PRODUCTION.id}
+        return {"action": "synchronize", "repository": repo, "pull_request": {
+            "number": 42, "state": "open",
+            "base": {"sha": self.base, "ref": "v1", "repo": repo},
+            "head": {"sha": self.git("rev-parse", "HEAD"), "ref": "fix/fixture", "repo": repo},
+            **changes}}
+
+    def native_result(self, *, specialty=False, event=None, **env):
+        event_file = self.repo / ".git" / "event.json"
+        event_file.write_text(json.dumps(self.native_event() if event is None else event))
+        values = {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_REF": "refs/pull/42/merge",
+                  "GITHUB_EVENT_PATH": str(event_file), "GITHUB_RUN_ATTEMPT": "1",
+                  "BW_NATIVE_FORCE_FULL": "", "BW_SOURCE_FORCE_FULL": "", **env}
+        with chdir(self.repo), patch.dict(os.environ, values):
+            return scope.native_impact(specialty=specialty)
+
+    def test_draft_source_feedback_requires_exact_ordinary_first_attempt(self):
+        self.git("update-ref", "refs/remotes/origin/v1", self.base)
+        self.write("internal/native/fixture.go", "package native")
+        self.commit("internal/native/fixture.go")
+        good = self.native_event(draft=True)
+        event_file = self.repo / ".git" / "event.json"
+
+        def result(event=good, **changes):
+            event_file.write_text(json.dumps(event))
+            env = {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_REF": "refs/pull/42/merge",
+                   "GITHUB_EVENT_PATH": str(event_file), "GITHUB_RUN_ATTEMPT": "1",
+                   "BW_SOURCE_FORCE_FULL": "", **changes}
+            with chdir(self.repo), patch.dict(os.environ, env):
+                return scope.draft_source_feedback()
+
+        self.assertTrue(result())
+        for action in ("opened", "reopened", "synchronize"):
+            self.assertTrue(result({**good, "action": action}), action)
+        for action in ("ready_for_review", "converted_to_draft", "closed", "edited"):
+            self.assertFalse(result({**good, "action": action}), action)
+        for draft in (False, None, "true", 1):
+            self.assertFalse(result(self.native_event(draft=draft)), draft)
+        for branch in ("release/v1.4.0-rc.1", "release-intent/fixture",
+                       "feat/v1-s1-foundation-20261108", ""):
+            self.assertFalse(result(self.native_event(
+                draft=True, head={**good["pull_request"]["head"], "ref": branch})), branch)
+        for key, val in (("GITHUB_RUN_ATTEMPT", "2"), ("GITHUB_RUN_ATTEMPT", ""),
+                         ("BW_SOURCE_FORCE_FULL", "1"), ("BW_SOURCE_FORCE_FULL", "unknown"),
+                         ("GITHUB_EVENT_NAME", "push"), ("GITHUB_EVENT_NAME", "workflow_dispatch"),
+                         ("GITHUB_REF", "refs/pull/99/merge")):
+            self.assertFalse(result(**{key: val}), key)
+        for head in ({**good["pull_request"]["head"], "repo": {"id": 99}},
+                     {**good["pull_request"]["head"], "sha": self.base}):
+            self.assertFalse(result(self.native_event(draft=True, head=head)))
+        self.assertFalse(result(self.native_event(draft=True, state="closed")))
+        self.git("update-ref", "refs/remotes/origin/v1", self.git("rev-parse", "HEAD"))
+        self.assertFalse(result())
+
+    def test_native_draft_deferral_preserves_final_complete_route(self):
+        self.git("update-ref", "refs/remotes/origin/v1", self.base)
+        self.write("internal/native/fixture.go", "package native")
+        self.commit("internal/native/fixture.go")
+        draft = self.native_event(draft=True)
+        ready = {**self.native_event(draft=False), "action": "ready_for_review"}
+        for specialty in (False, True):
+            def result(event=draft, **env):
+                return self.native_result(specialty=specialty, event=event, **env)
+            for action in ("opened", "synchronize", "reopened"):
+                self.assertEqual(result({**draft, "action": action}),
+                                 "DEFERRED_DRAFT_FINAL_ACCEPTANCE")
+            self.assertEqual(result(ready), "EXECUTE_IMPACT_OR_UNKNOWN")
+            self.assertEqual(result({**draft, "action": "ready_for_review"}),
+                             "EXECUTE_IMPACT_OR_UNKNOWN")
+            self.assertEqual(result(self.native_event(draft=False)), "EXECUTE_IMPACT_OR_UNKNOWN")
+            self.assertEqual(result(BW_SOURCE_FORCE_FULL="1"), "EXECUTE_IMPACT_OR_UNKNOWN")
+            self.assertEqual(result(BW_NATIVE_FORCE_FULL="1"), "EXECUTE_FORCED")
+            self.assertEqual(result(BW_NATIVE_FORCE_FULL="unknown"), "EXECUTE_FORCED")
+            self.assertEqual(result(GITHUB_RUN_ATTEMPT="2"), "EXECUTE_RERUN_OR_UNKNOWN")
+            self.assertEqual(result(self.native_event(draft="true")), "EXECUTE_IMPACT_OR_UNKNOWN")
+            self.assertEqual(result(self.native_event(
+                draft=True, head={**draft["pull_request"]["head"], "repo": {"id": 99}})),
+                "EXECUTE_UNVERIFIABLE")
+            self.assertEqual(result(self.native_event(
+                draft=True, head={**draft["pull_request"]["head"], "ref": "release-intent/example"})),
+                "EXECUTE_UNVERIFIABLE")
+            self.assertEqual(result(self.native_event(
+                draft=True, head={**draft["pull_request"]["head"], "ref": "feat/v1-s1-foundation-20261108"})),
+                "EXECUTE_IMPACT_OR_UNKNOWN")
+        self.git("update-ref", "refs/remotes/origin/v1", self.git("rev-parse", "HEAD"))
+        self.assertEqual(self.native_result(event=draft), "EXECUTE_UNVERIFIABLE")
+
+    def test_native_draft_docs_keep_existing_scope(self):
+        self.git("update-ref", "refs/remotes/origin/v1", self.base)
+        self.write("docs/example.md", "documentation")
+        self.commit("docs/example.md")
+        for specialty in (False, True):
+            self.assertEqual(self.native_result(specialty=specialty, event=self.native_event(draft=True)),
+                             "DEFERRED_DOCS_ONLY")
+            self.assertEqual(self.native_result(specialty=specialty, event={
+                **self.native_event(draft=False), "action": "ready_for_review"}), "DEFERRED_DOCS_ONLY")
+        self.write("internal/native/fixture.md", "unreviewed native input")
+        self.commit("internal/native/fixture.md")
+        for specialty in (False, True):
+            self.assertEqual(self.native_result(specialty=specialty, event=self.native_event(draft=True)),
+                             "EXECUTE_IMPACT_OR_UNKNOWN")
+
+    def test_native_whole_pr_and_safe_deferral(self):
+        offline = "scripts/release_dry_run.py"
+        shared = "scripts/release_plan.py"
+        for name in (offline, shared):
+            self.write(name, "baseline")
+        self.git("add", ".")
+        self.git("commit", "-qm", "native baseline")
+        self.base = self.git("rev-parse", "HEAD")
+        self.git("update-ref", "refs/remotes/origin/v1", self.base)
+        self.write("docs/example.md", "new document")
+        self.commit("docs/example.md")
+        self.assertEqual(self.native_result(), "DEFERRED_DOCS_ONLY")
+        self.write(offline, "changed")
+        self.commit(offline)
+        self.assertEqual(self.native_result(), "DEFERRED_RELEASE_CONTROL_ONLY")
+        self.assertEqual(self.native_result(specialty=True), "DEFERRED_RELEASE_CONTROL_ONLY")
+        self.assertEqual(self.native_result(BW_NATIVE_FORCE_FULL="1"), "EXECUTE_FORCED")
+        self.assertEqual(self.native_result(GITHUB_RUN_ATTEMPT="2"), "EXECUTE_RERUN_OR_UNKNOWN")
+        self.write(shared, "changed")
+        self.commit(shared)
+        self.assertEqual(self.native_result(), "EXECUTE_IMPACT_OR_UNKNOWN")
+        self.assertEqual(self.native_result(specialty=True), "DEFERRED_RELEASE_CONTROL_ONLY")
+        self.write("internal/native/new.go", "package native")
+        self.commit("internal/native/new.go")
+        for specialty in (False, True):
+            self.assertEqual(self.native_result(specialty=specialty), "EXECUTE_IMPACT_OR_UNKNOWN")
+        self.write("docs/later.md", "later")
+        self.commit("docs/later.md")
+        self.assertEqual(self.native_result(), "EXECUTE_IMPACT_OR_UNKNOWN")
+
+    def test_native_unknown_and_exact_identity_fallback(self):
+        self.git("update-ref", "refs/remotes/origin/v1", self.base)
+        self.write("docs/example.md", "document")
+        self.commit("docs/example.md")
+        event = self.native_event()
+        for field, value in (("number", 43), ("state", "closed"),
+                             ("head", {**event["pull_request"]["head"], "repo": {"id": 99}}),
+                             ("head", {**event["pull_request"]["head"], "sha": self.base}),
+                             ("head", {**event["pull_request"]["head"], "ref": "release/v1.4.0-rc.1"})):
+            bad = self.native_event(**{field: value})
+            self.assertEqual(self.native_result(event=bad), "EXECUTE_UNVERIFIABLE", field)
+        self.assertEqual(self.native_result(GITHUB_EVENT_NAME="workflow_dispatch"), "EXECUTE_UNVERIFIABLE")
+        self.git("update-ref", "refs/remotes/origin/v1", self.git("rev-parse", "HEAD"))
+        self.assertEqual(self.native_result(), "EXECUTE_UNVERIFIABLE")
+        self.git("update-ref", "refs/remotes/origin/v1", self.base)
+        self.write("scripts/release_unknown.py", "new controller")
+        self.commit("scripts/release_unknown.py")
+        self.assertEqual(self.native_result(), "EXECUTE_IMPACT_OR_UNKNOWN")
+        self.assertEqual(self.native_result(specialty=True), "EXECUTE_IMPACT_OR_UNKNOWN")
+
+    def test_native_workflow_fixture_mode_and_symlink_are_full(self):
+        self.git("update-ref", "refs/remotes/origin/v1", self.base)
+        for name in (".github/workflows/quality-gate.yml", "scripts/release_licenses.py",
+                     "scripts/mcp_testkit.py", "go.sum", "VERSION", "scripts/ci_change_scope.py"):
+            with self.subTest(name=name):
+                self.git("reset", "--hard", self.base)
+                self.write(name, "changed")
+                self.commit(name)
+                for specialty in (False, True):
+                    self.assertEqual(self.native_result(specialty=specialty), "EXECUTE_IMPACT_OR_UNKNOWN")
+        self.git("reset", "--hard", self.base)
+        (self.repo / "docs").mkdir(exist_ok=True)
+        (self.repo / "docs/link.md").symlink_to("../README.md")
+        self.commit("docs/link.md")
+        self.assertEqual(self.native_result(), "EXECUTE_UNVERIFIABLE")
+        self.git("reset", "--hard", self.base)
+        (self.repo / "README.md").chmod(0o755)
+        self.commit("README.md")
+        self.assertEqual(self.native_result(), "EXECUTE_UNVERIFIABLE")
+
+    def test_native_workflow_routes_and_independent_schema(self):
+        root = CHECKER.resolve().parents[1] / ".github/workflows"
+        for name in ("v1-s2-native.yml", "v1-forward-install-policy.yml", "v1-schema-evolution-installed.yml"):
+            body = (root / name).read_text()
+            pr = body.split("  pull_request:", 1)[1].split("concurrency:", 1)[0]
+            self.assertNotIn("    paths:", pr)
+            self.assertIn("types: [opened, synchronize, reopened, ready_for_review]", pr)
+            self.assertIn("github.run_attempt == '1'", body)
+            self.assertIn("github.event.before != github.event.after", body)
+            self.assertIn("github.event.after == github.event.pull_request.head.sha", body)
+            self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", body)
+            self.assertIn("!startsWith(github.event.pull_request.head.ref, 'release-intent/')", body)
+            self.assertIn("!startsWith(github.event.pull_request.head.ref, 'release/')", body)
+            self.assertIn("format('run-{0}-{1}', github.run_id, github.run_attempt)", body)
+            self.assertIn("BW_NATIVE_FORCE_FULL", body)
+            self.assertIn("BW_SOURCE_FORCE_FULL: ${{ vars.BOXWEAVE_PR_SOURCE_FULL }}", body)
+        schema = (root / "v1-schema-evolution-installed.yml").read_text()
+        self.assertEqual(schema.count("needs: impact-scope"), 5)
+        self.assertNotIn("needs: upgrade_", schema)
+        for version in ("1.2.0", "1.1.0", "1.0.0"):
+            self.assertIn("SCHEMA_SOURCE: " + version, schema)
+        self.assertIn("E3A_INSTALLED_REAL_COORDINATOR_CUT", schema)
+        self.assertNotIn("cancel-in-progress: true", (root / "quality-gate.yml").read_text())
+        self.assertIn("cancel-in-progress: false", (root / "v1-release-orchestration.yml").read_text())
+
     def test_release_branch_runs_full_even_for_docs(self) -> None:
         self.write("README.md", "updated\n")
         self.commit("README.md")

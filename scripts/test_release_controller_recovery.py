@@ -184,7 +184,8 @@ class MigrationTests(unittest.TestCase):
                           acceptance_dispatch_source=f.row["candidate_build"]["dispatch_source"])
         env={"BW_PUBLICATION_RESUME":f.row["intent_id"]}
         f.api.http=Mock();f.api.bind=Mock()
-        def recover(actions,claim,root,directory,run_id,attempt,dispatch):
+        def recover(actions,claim,root,directory,run_id,attempt,dispatch,*,bound_digest=None):
+            self.assertEqual(bound_digest,f.row.get('candidate_seal_sha256'))
             self.assertEqual(claim,f.row["candidate_build"])
             self.assertEqual((run_id,attempt,dispatch),(21,1,f.approval["acceptance_dispatch_source"]))
             shutil.copytree(f.directory,directory)

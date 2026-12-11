@@ -5,6 +5,8 @@ All writes use in-memory responses; no real GitHub credential or effects.
 from datetime import datetime,timezone
 import io
 import json
+import os
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -106,6 +108,139 @@ class HttpTests(unittest.TestCase):
                 wait.assert_not_called()
             self.assertEqual(self.http.opener.open.call_count,1)
 
+    def test_public_quota_preflight_waits_once_without_mint(self):
+        from ci_read_metrics import Metrics
+        client=h.HTTP(metrics=Metrics())
+        client.public_core_quota=Mock(side_effect=[(0,1300),(60,6400)])
+        with patch.object(h.time,"time",return_value=1000),patch.object(h.time,"sleep") as wait:
+            h.wait_for_public_quota(client)
+        wait.assert_called_once_with(302)
+        self.assertEqual(client.public_core_quota.call_count,2)
+        self.assertEqual(client.metrics.report()["rows"][0]["backoff_ms"],302000)
+        self.assertEqual(h.PUBLIC_QUOTA_MINIMUM,2)
+        for readings,expected_wait in (([(2,2800)],None),
+                                       ([(1,10000)],None),
+                                       ([(0,2800)],None),
+                                       ([(0,1598),(1,6400)],600),
+                                       ([(0,1300),(1,6400)],302)):
+            client.public_core_quota=Mock(side_effect=readings)
+            with patch.object(h.time,"time",return_value=1000),patch.object(h.time,"sleep") as wait:
+                if readings[0][0]>=h.PUBLIC_QUOTA_MINIMUM:
+                    h.wait_for_public_quota(client)
+                else:
+                    with self.assertRaisesRegex(ValueError,"public verification quota unavailable"):
+                        h.wait_for_public_quota(client)
+                if expected_wait is None:
+                    wait.assert_not_called()
+                else:
+                    wait.assert_called_once_with(expected_wait)
+
+    def test_quota_observation_fixed_anonymous_endpoint_and_header_precedence(self):
+        from ci_read_metrics import Metrics
+        client=h.HTTP(metrics=Metrics())
+        client.opener=Mock()
+        value={"resources":{"core":{"limit":60,"remaining":60,"reset":1234}}}
+        reply=response(value)
+        reply.headers={"X-RateLimit-Remaining":"0","X-RateLimit-Reset":"1300"}
+        client.opener.open.return_value=reply
+        self.assertEqual(client.public_core_quota(),(0,1300))
+        req=client.opener.open.call_args.args[0]
+        self.assertEqual(req.full_url,h.PUBLIC_QUOTA_URL)
+        self.assertEqual(req.get_method(),"GET")
+        self.assertIsNone(req.get_header("Authorization"))
+        with self.assertRaisesRegex(ValueError,"without publication credential"):
+            self.http.public_core_quota()
+        self.http.opener.open.assert_not_called()
+        for value in ({"resources":{}},{"resources":{"core":{"limit":60,"remaining":True,"reset":1234}}}):
+            client.opener.open.return_value=response(value)
+            with self.assertRaisesRegex(ValueError,"invalid public verification quota"):
+                client.public_core_quota()
+
+    def test_public_quota_endpoint_throttle_waits_for_reported_reset(self):
+        from ci_read_metrics import Metrics
+        client=h.HTTP(metrics=Metrics())
+        client.opener=Mock()
+        client.opener.open.side_effect=[
+            urllib.error.HTTPError(h.PUBLIC_QUOTA_URL,403,"limit",
+                                  {"X-RateLimit-Remaining":"0","X-RateLimit-Reset":"1300"},None),
+            response({"resources":{"core":{"limit":60,"remaining":60,"reset":6400}}})]
+        with patch.object(h.time,"time",return_value=1000),patch.object(h.time,"sleep") as wait:
+            h.wait_for_public_quota(client)
+        wait.assert_called_once_with(302)
+        self.assertEqual(client.opener.open.call_count,2)
+        self.assertTrue(all(call.args[0].get_header("Authorization") is None
+                            for call in client.opener.open.call_args_list))
+
+    def test_quota_short_throttle_has_one_explicit_wait_no_hidden_transport_retry(self):
+        from ci_read_metrics import Metrics
+        client=h.HTTP(metrics=Metrics())
+        client.opener=Mock()
+        def limit(delay):
+            return urllib.error.HTTPError(h.PUBLIC_QUOTA_URL,429,"limit",{"Retry-After":str(delay)},None)
+        # If both reads are throttled, the second must stop, not sleep again.
+        client.opener.open.side_effect=[limit(20),limit(20)]
+        with patch.object(h.time,"sleep") as wait,self.assertRaises(h.HttpFailure):
+            h.wait_for_public_quota(client)
+        wait.assert_called_once_with(20)
+        self.assertEqual(client.opener.open.call_count,2)
+        client.opener.open.reset_mock()
+        client.opener.open.side_effect=limit(601)
+        with patch.object(h.time,"sleep") as wait,self.assertRaisesRegex(ValueError,"quota unavailable"):
+            h.wait_for_public_quota(client)
+        wait.assert_not_called()
+        client.opener.open.assert_called_once()
+
+    def test_public_readback_budget_counts_every_rate_limit_wait(self):
+        from ci_read_metrics import Metrics
+        client=h.HTTP("fixture-token",metrics=Metrics(),publication_readback=True)
+        client.opener=Mock()
+        def limit(delay):
+            return urllib.error.HTTPError("https://api.github.com",403,"limit",{"Retry-After":str(delay)},None)
+        client.opener.open.side_effect=[limit(120),limit(100),response({"id":42}),
+                                        limit(180),response({"id":42}),limit(200),response({"id":42}),limit(1)]
+        with patch.object(h.time,"sleep") as wait:
+            self.assertEqual(client.json("releases/tags/v1.0.0",public=True),{"id":42})
+            self.assertEqual(client.public_readback_wait,380)
+            self.assertEqual(client.json("releases/latest",public=True),{"id":42})
+            self.assertEqual(client.public_readback_wait,200)
+            self.assertEqual(client.json("releases/latest",public=True),{"id":42})
+            self.assertEqual(client.public_readback_wait,0)
+            with self.assertRaises(h.HttpFailure):
+                client.json("releases/latest",public=True)
+            self.assertEqual([x.args[0] for x in wait.call_args_list],[120,100,180,200])
+        self.assertEqual(client.opener.open.call_count,8)
+        self.assertTrue(all(x.args[0].get_header("Authorization") is None
+                            for x in client.opener.open.call_args_list))
+
+    def test_public_readback_extended_budget_is_only_for_anonymous_get(self):
+        from ci_read_metrics import Metrics
+        client=h.HTTP("fixture-token",metrics=Metrics(),publication_readback=True)
+        client.opener=Mock()
+        def limited(delay="300"):
+            return urllib.error.HTTPError("https://api.github.com",403,"limit",
+                                         {"Retry-After":delay},None)
+        client.opener.open.side_effect=[limited(),response({"id":42}),limited(),response({"id":42}),limited()]
+        with patch.object(h.time,"sleep") as wait:
+            self.assertEqual(client.json("releases/latest",public=True),{"id":42})
+            self.assertEqual(client.public_readback_wait,300)
+            self.assertEqual(client.json("releases/latest",public=True),{"id":42})
+            self.assertEqual(client.public_readback_wait,0)
+            with self.assertRaises(h.HttpFailure):
+                client.json("releases/latest",public=True)
+            self.assertEqual([call.args[0] for call in wait.call_args_list],[300,300])
+        for method,path,public,error in (("GET","releases/latest",False,limited()),
+                                         ("POST","releases",False,limited()),
+                                         ("GET","releases/latest",True,urllib.error.HTTPError(
+                                             "https://api.github.com",403,"permission",{},None))):
+            client.public_readback_wait=h.PUBLIC_READBACK_WAIT
+            client.opener.open.reset_mock()
+            client.opener.open.side_effect=error
+            with patch.object(h.time,"sleep") as wait,self.assertRaises(h.HttpFailure):
+                client.json(path,method,public=public)
+            wait.assert_not_called()
+            self.assertEqual(client.opener.open.call_count,1)
+            self.assertEqual(client.public_readback_wait,h.PUBLIC_READBACK_WAIT)
+
     def test_no_foreign_endpoint_or_public_mutation(self):
         for path,method,public in (("../other","GET",False),("git/refs/heads/v1","PATCH",False),
                                    ("releases","POST",True),("releases/42","DELETE",False)):
@@ -139,6 +274,72 @@ class PublisherTests(unittest.TestCase):
         self.api.pages.return_value.append({"ref":"refs/tags/v1.0.0","object":{"type":"tag","sha":self.source}})
         with self.assertRaisesRegex(ValueError,"non-direct"):
             self.p.read_tag("v1.0.0")
+
+    def test_public_tag_uses_exact_credential_free_git_ref(self):
+        ref="refs/tags/v1.0.0"
+        row=(self.source+"\t"+ref+"\n").encode()
+        with patch.dict(os.environ,{"GH_TOKEN":"private-fixture","GIT_CONFIG_COUNT":"1",
+                                    "GIT_CONFIG_KEY_0":"http.extraHeader",
+                                    "GIT_CONFIG_VALUE_0":"Authorization: fixture",
+                                    "GIT_DIR":"/unexpected"}),patch.object(
+                h.subprocess,"run",return_value=subprocess.CompletedProcess([],0,row,b"")) as run:
+            self.assertEqual(self.p.public_tag("v1.0.0"),self.source)
+            args,kwargs=run.call_args
+            self.assertEqual(args[0][-3:],[h.PUBLIC_GIT_URL,ref,ref+"^{}"])
+            self.assertIn("--exit-code",args[0])
+            self.assertEqual(kwargs["env"]["GIT_TERMINAL_PROMPT"],"0")
+            self.assertEqual(kwargs["env"]["GIT_CONFIG_NOSYSTEM"],"1")
+            for key in ("GH_TOKEN","GIT_CONFIG_COUNT","GIT_CONFIG_KEY_0",
+                        "GIT_CONFIG_VALUE_0","GIT_DIR","GITHUB_TOKEN"):
+                self.assertNotIn(key,kwargs["env"])
+            self.assertEqual(kwargs["timeout"],30)
+        self.api.pages.assert_not_called()
+        self.api.json.assert_not_called()
+        cases=[
+            (2,b"",None,None),
+            (128,b"",RuntimeError,"unavailable"),
+            (2,row,RuntimeError,"unavailable"),
+            (0,b"",ValueError,"ambiguous or missing"),
+            (0,row+row,ValueError,"ambiguous or missing"),
+            (0,row+b"b"*40+b"\t"+ref.encode()+b"^{}\n",ValueError,"non-direct"),
+            (0,b"b"*40+b"\t"+ref.encode()+b"-rc.1\n",ValueError,"invalid"),
+            (0,b"bad\t"+ref.encode()+b"\n",ValueError,"invalid"),
+            (0,b"\xff",ValueError,"invalid"),
+        ]
+        for rc,out,error,message in cases:
+            with self.subTest(rc=rc,out=out),patch.object(h.subprocess,"run",
+                    return_value=subprocess.CompletedProcess([],rc,out,b"private stderr")):
+                if error:
+                    with self.assertRaisesRegex(error,message):
+                        self.p.public_tag("v1.0.0")
+                else:
+                    self.assertIsNone(self.p.public_tag("v1.0.0"))
+        with patch.object(h.subprocess,"run",side_effect=subprocess.TimeoutExpired("git",30)):
+            with self.assertRaisesRegex(RuntimeError,"unavailable"):
+                self.p.public_tag("v1.0.0")
+        with patch.object(h.subprocess,"run") as run:
+            with self.assertRaises(ValueError):
+                self.p.public_tag("refs/heads/v1")
+            run.assert_not_called()
+
+    def test_public_git_tag_real_remote_fixture_direct_and_annotated(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            remote=Path(tmp)/"remote"
+            subprocess.run(["git","init","-q",str(remote)],check=True,timeout=30)
+            subprocess.run(["git","-C",str(remote),"-c","user.name=Fixture",
+                            "-c","user.email=fixture@example.invalid","commit","-q",
+                            "--allow-empty","-m","fixture"],check=True,timeout=30)
+            source=subprocess.check_output(["git","-C",str(remote),"rev-parse","HEAD"],
+                                           text=True,timeout=30).strip()
+            subprocess.run(["git","-C",str(remote),"tag","v1.0.0"],check=True,timeout=30)
+            subprocess.run(["git","-C",str(remote),"-c","user.name=Fixture",
+                            "-c","user.email=fixture@example.invalid","tag","-a",
+                            "v1.0.1","-m","annotated"],check=True,timeout=30)
+            with patch.object(h,"PUBLIC_GIT_URL",remote.as_uri()):
+                self.assertEqual(h.public_git_tag("v1.0.0"),source)
+                self.assertIsNone(h.public_git_tag("v1.0.0-rc.1"))
+                with self.assertRaisesRegex(ValueError,"non-direct"):
+                    h.public_git_tag("v1.0.1")
 
     def test_authenticated_latest_no_public_read_or_fallback(self):
         self.api.json.return_value={"id":42,"draft":False,"prerelease":False}

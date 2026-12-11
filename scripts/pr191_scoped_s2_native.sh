@@ -19,6 +19,7 @@ test "$seed" = "$n2_work/s2-queued-cancel-seed"
 test "$(sha256sum "$n2_work/candidate-a" | cut -d' ' -f1)" = "$candidate_sha"
 test "$(git rev-parse HEAD)" = "${N2_EXACT_HEAD:?}"
 db=/var/lib/boxweave/ledger.sqlite
+s2_stage_started="$(date +%s)"
 runtime="$(sudo env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted python3 scripts/pr191_scoped_s2_native.py "$project" "$candidate_sha" before)"
 sudo env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted python3 scripts/pr191_scoped_schema_refusal.py "$project" "$candidate_sha"
 work="$(mktemp -d -p /tmp bw-v1-s2-ghci.XXXXXX)"
@@ -170,6 +171,8 @@ grep -Fxq S2_P1_REAL_SDK_HOSTILE_META_AND_SCHEMA_NO_NATIVE_EFFECT=PASS "$work/pr
 grep -Fxq S2_P1_REAL_SDK_LEGACY_TEXT_AND_STRUCTURED_RECEIPT_SAME_ID=PASS "$work/probe.log"
 echo P1B_SCOPED_S2_REDACTION=PASS
 test -z "$(sudo incus list --all-projects -c n -f csv)"
+echo "N2_STAGE_END=s2-core-native elapsed_s=$(($(date +%s)-s2_stage_started))"
+s2_stage_started="$(date +%s)"
 # P2 uses the exact installed binary and still-empty dedicated project.
 if ! BW_PR204_P2_MCP_ONLY=1 BW_S2_MCP_URL=http://127.0.0.1:18650/mcp BW_S2_ADMIN_TOKEN="$admin" "$probe"; then
   sudo env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted python3 scripts/pr191_scoped_s2_native.py "$project" "$candidate_sha" failure || :
@@ -177,6 +180,8 @@ if ! BW_PR204_P2_MCP_ONLY=1 BW_S2_MCP_URL=http://127.0.0.1:18650/mcp BW_S2_ADMIN
 fi
 test -z "$(sudo incus list --all-projects -c n -f csv)"
 
+echo "N2_STAGE_END=s2-environment-native elapsed_s=$(($(date +%s)-s2_stage_started))"
+s2_stage_started="$(date +%s)"
 # P3 research: independent custom filesystem volume under the restricted user.
 CGO_ENABLED=1 go build -trimpath -o "$work/pr204-p3-native-research" ./scripts/pr204_p3_native_research.go
 chmod 0755 "$work/pr204-p3-native-research"
@@ -189,12 +194,16 @@ if ! BW_PR204_P3_MCP_ONLY=1 BW_S2_MCP_URL=http://127.0.0.1:18650/mcp BW_S2_ADMIN
   exit 1
 fi
 test -z "$(sudo incus list --all-projects -c n -f csv)"
+echo "N2_STAGE_END=s2-volume-native elapsed_s=$(($(date +%s)-s2_stage_started))"
+s2_stage_started="$(date +%s)"
 # P4 product snapshot/backup/export candidate witness.
 if ! BW_PR204_P4_MCP_ONLY=1 BW_S2_MCP_URL=http://127.0.0.1:18650/mcp BW_S2_ADMIN_TOKEN="$admin" "$probe"; then
   sudo env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted python3 scripts/pr191_scoped_s2_native.py "$project" "$candidate_sha" failure || :
   exit 1
 fi
 test -z "$(sudo incus list --all-projects -c n -f csv)"
+echo "N2_STAGE_END=s2-archive-native elapsed_s=$(($(date +%s)-s2_stage_started))"
+s2_stage_started="$(date +%s)"
 # Retain the original independent same-name native negative. A newly
 # created, empty test Project has no shared NIC and no existing resources.
 foreign_project=bw-s2-foreign-ci-project
@@ -222,6 +231,8 @@ sudo env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted python3 scripts/pr
 # Leave the one-use native negative intact for runner retirement. No
 # administrative deletion to manufacture an empty inventory verdict.
 
+echo "N2_STAGE_END=s2-final-ledger-and-foreign elapsed_s=$(($(date +%s)-s2_stage_started))"
+s2_stage_started="$(date +%s)"
 # P2 research is independent of the completed S2 product oracle. The
 # restricted service identity creates only stopped, quarantined lab fixtures
 # on this disposable runner. Record failure without replaying unknown effects.
@@ -241,3 +252,5 @@ if sudo runuser -u boxweave -- env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github
 else
   echo PR204_P4_R02_PROBE_EXIT=FAILED
 fi
+
+echo "N2_STAGE_END=s2-advisory-native-research elapsed_s=$(($(date +%s)-s2_stage_started))"

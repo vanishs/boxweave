@@ -31,6 +31,7 @@ FORMAT = 3
 HINT_FORMAT = 2
 RECIPE = "go-test-c-install-linux-amd64-cgo-v1"
 ACQUIRE_STEP = "Verify optional exact PR development build"
+RECOVERY_TESTS = ("TestPR177D4InstalledCompletedOriginal", "TestPR178N4InstalledPartialACL")
 COMPONENTS = ("image", "system", "go", "tools", "packages", "locale", "paths")
 DETAIL_COMPONENTS = ("kernel", "machine", "uid", "python", "packages_compiler",
                      "packages_libc", "packages_kernel", "packages_native", "packages_other")
@@ -474,9 +475,30 @@ def verify_acquisition(directory, source, env, temp_root):
     verify_bundle(directory, producer, run_id, pr, temp_root)
 
 
+def verify_recovery_acquisition(directory, source, env, temp_root):
+    """Reuse the same exact install test package only in the original PR
+    scoped lane. D4/N4 must still execute all their local installed
+    recovery effects and assertions. Never reuse an observed test result.
+    """
+    require(env.get("N2_EVIDENCE_LANE") == "scoped"
+            and env.get("N2_DEVELOPMENT", "0") == "0",
+            "installed recovery reuse is scoped PR only")
+    # This repeats the same-run acquisition, source, manifest, bytes, Go
+    # metadata and actual loader verification after all preceding native
+    # work. No second download and no weaker provenance check.
+    verify_acquisition(directory, source, env, temp_root)
+    binary = directory / "install-tests"
+    listing = subprocess.check_output(
+        [str(binary.resolve(strict=True)), "-test.list", "^(" + "|".join(RECOVERY_TESTS) + ")$"],
+        cwd=ROOT, env=dict(os.environ, LC_ALL="C", LD_BIND_NOW="1"),
+        text=True, timeout=30)
+    require(all(listing.splitlines().count(name) == 1 for name in RECOVERY_TESTS),
+            "installed recovery test entrypoint missing")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("command", choices=("build", "bundle", "acquire", "verify"))
+    p.add_argument("command", choices=("build", "bundle", "acquire", "verify", "verify-recovery"))
     p.add_argument("--source", required=True)
     p.add_argument("--profile", choices=BUILD_PROFILES)
     p.add_argument("--path", type=Path, required=True)
@@ -491,11 +513,14 @@ def main():
             bundle(a.source, a.path, os.environ)
         elif a.command == "acquire":
             acquire(fetch.Actions(token), a.source, a.path, os.environ)
-        else:
+        elif a.command == "verify":
             verify_acquisition(a.path, a.source, os.environ, a.temp_root)
+        else:
+            verify_recovery_acquisition(a.path, a.source, os.environ, a.temp_root)
     except (ValueError, RuntimeError, OSError, KeyError, TypeError, subprocess.SubprocessError) as exc:
-        if a.command in ("acquire", "verify"):
-            prefix = "NATIVE_BUILD_SHARED" if a.command == "acquire" else "NATIVE_BUILD_SHARED_RECHECK"
+        if a.command in ("acquire", "verify", "verify-recovery"):
+            prefix = {"acquire": "NATIVE_BUILD_SHARED", "verify": "NATIVE_BUILD_SHARED_RECHECK",
+                      "verify-recovery": "NATIVE_BUILD_RECOVERY_RECHECK"}[a.command]
             reason = exc.reason if isinstance(exc, SharedUnavailable) else "VALIDATION_OR_READ_UNAVAILABLE"
             print(prefix + "=FALLBACK reason=" + reason, flush=True)
             if isinstance(exc, SharedUnavailable):

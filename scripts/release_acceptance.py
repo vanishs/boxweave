@@ -120,9 +120,15 @@ def main():
     api=fetch.Actions(token)
     import tempfile
     with tempfile.TemporaryDirectory(prefix="boxweave-final-candidate-") as tmp:
-        seal=fetch.acquire_prepared(api,claim,Path.cwd(),Path(tmp)/"candidate")
+        # Both original architecture archives were checked before the
+        # candidate-bind job. The native dependencies already used this
+        # same durable seal. Reconstruct it from fresh original metadata
+        # and the independently verified package, not two redundant ZIPs.
+        digest=os.environ["BW_CANDIDATE_SEAL_SHA256"]
+        seal=fetch.acquire_prepared(api,claim,Path.cwd(),Path(tmp)/"candidate",
+                                    bound_digest=digest)
         from release_seal_journal import verify
-        verify(seal,os.environ["BW_CANDIDATE_SEAL_SHA256"])
+        verify(seal,digest)
         crosswalk=native.collect(api,claim,seal,int(os.environ["GITHUB_RUN_ID"]),
                                  int(os.environ["GITHUB_RUN_ATTEMPT"]),os.environ["GITHUB_SHA"])
         checks=fetch.quality_checks(api,claim["source"])

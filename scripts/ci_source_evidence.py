@@ -24,7 +24,7 @@ import zipfile
 import release_artifact_fetch as fetch
 import release_candidate as candidate
 import release_version_plan as policy
-from release_plan import load_json
+from release_plan import array_pages, load_json
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ".github/workflows/quality-gate.yml"
@@ -48,6 +48,15 @@ METADATA_INDEPENDENT = frozenset(("yaml", "shell"))
 # Direct commands in the workflow make Makefile edits irrelevant.
 STATIC_PREFIX_END = "      - name: Reject newly introduced trailing whitespace\n"
 REVIEWED_STATIC_PREFIX = "6432e70a1c71bfb23268775866f2046c1c42a6a88413868642a813a92c4a6114"
+# P2 removed source-job concurrency, without changing any execution inputs,
+# static commands, permissions or evidence steps. Both exact prefixes are
+# reviewed so the original protected base remains eligible for comparison.
+REVIEWED_STATIC_PREFIX_P2 = "6862e7255ed3ddec2989f1ae7415847f22b178d0ba4bee642bf0b1e18576cddc"
+# P3 adds only the read permission needed for exact merged PR association.
+REVIEWED_STATIC_PREFIX_P3 = "cf408c700a84c75938f8d5d3cc34bfc647976ed012744d038fe0fc19a0c8ad69"
+# P6a adds ready-for-review trigger and the draft source cadence override;
+# static checker commands and evidence remain unchanged.
+REVIEWED_STATIC_PREFIX_P6A = "b53a40af91e9d4453dd23f3a730dfbf639c928b6fa778e756d3a1e8fa8725e3e"
 REVIEWED_RECIPES = {
     "format": {"scripts/check_format.py": "efc45529a8f19ae72a6605890d86a2e5ab1979b8"},
     "yaml": {"scripts/check_yaml.go": "0c88e3c379eaf18917e2f1a40c3f14d3a3f96317",
@@ -137,7 +146,7 @@ def reviewed_workflow(root, source):
     if data.count(STATIC_PREFIX_END) != 1:
         return False
     prefix, tail = data.split(STATIC_PREFIX_END, 1)
-    if hashlib.sha256(prefix.encode("utf-8")).hexdigest() != REVIEWED_STATIC_PREFIX:
+    if hashlib.sha256(prefix.encode("utf-8")).hexdigest() not in (REVIEWED_STATIC_PREFIX, REVIEWED_STATIC_PREFIX_P2, REVIEWED_STATIC_PREFIX_P3, REVIEWED_STATIC_PREFIX_P6A):
         return False
     in_quality = True
     seen_jobs = {"quality-gate"}
@@ -322,7 +331,30 @@ def producer_candidates(root, source, before):
     return [(before, "push", None)]
 
 
-def producer_run(api, source, event, base):
+def merged_pr_association(api, run, source, base, merged):
+    """Independently recover a vanished run association using the exact merge.
+
+    GitHub may remove pull_requests from historical workflow runs after
+    merge. Only a complete, unique closed PR for the exact merge object
+    qualifies; this endpoint's list representation has merged_at, not merged.
+    Never repair nonempty/malformed or mismatched original associations.
+    """
+    policy.require(all(isinstance(x, str) and policy.SHA.fullmatch(x)
+                       for x in (source, base, merged)), "invalid merge association")
+    path = "commits/" + merged + "/pulls?per_page=100"
+    prs = array_pages(lambda page: api.get(path if page == 1 else path + "&page=" + str(page)))
+    policy.require(len(prs) == 1, "missing or ambiguous merged PR association")
+    pr = prs[0]
+    merged_at = pr.get("merged_at")
+    policy.require(pr.get("state") == "closed" and isinstance(merged_at, str)
+                   and re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", merged_at)
+                   and pr.get("merge_commit_sha") == merged
+                   and pr.get("head", {}).get("ref") == run.get("head_branch")
+                   and bool(run.get("head_branch")), "exact merged PR association mismatch")
+    return pr
+
+
+def producer_run(api, source, event, base, *, merged_source=None):
     path = ("actions/workflows/quality-gate.yml/runs?event=" + event
             + "&head_sha=" + source + "&per_page=100")
     runs = fetch.inventory(api, path, "workflow_runs")
@@ -338,8 +370,16 @@ def producer_run(api, source, event, base):
                    "original quality run not eligible")
     if event == "pull_request":
         associated = run.get("pull_requests")
-        policy.require(isinstance(associated, list) and len(associated) == 1, "ambiguous PR association")
-        pr = associated[0]
+        if associated == [] and merged_source is not None:
+            pr = merged_pr_association(api, run, source, base, merged_source)
+            # Keep this independent immutable association in the local
+            # observation; the second producer lookup must match it too.
+            run = {**run, "_merged_pr_identity": {
+                "id": pr["id"], "number": pr["number"], "merged_at": pr["merged_at"],
+                "merge_commit_sha": pr["merge_commit_sha"]}}
+        else:
+            policy.require(isinstance(associated, list) and len(associated) == 1, "ambiguous PR association")
+            pr = associated[0]
         policy.require(candidate.positive(pr.get("number"))
                        and pr.get("head", {}).get("sha") == source
                        and pr.get("head", {}).get("repo", {}).get("id") == REPO_ID
@@ -424,7 +464,7 @@ def verify_receipt(receipt, job, identity, expected, eligible):
     return result
 
 
-def reuse_one(root, api, expected, source, event, base, now, stage, *, metadata_only=False):
+def reuse_one(root, api, expected, source, event, base, now, stage, *, metadata_only=False, merged_source=None):
     p = plan(root, source, expected["source"], stage)
     if metadata_only and not p["metadata_only"]:
         print("STATIC_SOURCE_REUSE=UNAVAILABLE reason=NOT_METADATA_ONLY", flush=True)
@@ -432,9 +472,18 @@ def reuse_one(root, api, expected, source, event, base, now, stage, *, metadata_
     if "VERIFY_ORIGINAL" not in p["static"].values():
         print("STATIC_SOURCE_REUSE=UNAVAILABLE reason=NO_ELIGIBLE_GROUP", flush=True)
         return {}
-    run = producer_run(api, source, event, base)
+    # Bind the optional independent association to actual Git ancestry
+    # and the identical merged source tree, never an arbitrary PR number.
+    if event == "pull_request" and stage == "protected":
+        merged_source = expected["source"]
+    if merged_source is not None:
+        policy.require(event == "pull_request"
+                       and producer_candidates(root, merged_source, base) == [(source, event, base)]
+                       and tree_inputs(root, merged_source)[0] == p["base_tree"],
+                       "unverified merged PR ancestry or tree")
+    run = producer_run(api, source, event, base, merged_source=merged_source)
     receipt, job, identity = read_original(api, run, now)
-    latest = producer_run(api, source, event, base)
+    latest = producer_run(api, source, event, base, merged_source=merged_source)
     policy.require(latest == run, "original run inventory changed during read")
     policy.require(receipt.get("tree") == p["base_tree"], "original source tree mismatch")
     return verify_receipt(receipt, job, identity, expected, p["static"])
@@ -479,7 +528,7 @@ def reuse_metadata_pr(root, api, expected, base, now):
                 and tree_inputs(root, parents[2])[0] == eligibility["base_tree"]):
             try:
                 original = reuse_one(root, api, expected, parents[2], "pull_request", parents[1],
-                                     now, "pr", metadata_only=True)
+                                     now, "pr", metadata_only=True, merged_source=base)
                 policy.require(producer_run(api, base, "push", None) == protected_run,
                                "protected base run changed during direct original read")
                 selected = {**original, **selected}
