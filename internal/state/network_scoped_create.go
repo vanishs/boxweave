@@ -8,6 +8,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/vanishs/boxweave/internal/boxlabels"
 	"github.com/vanishs/boxweave/internal/peerscope"
 	"github.com/vanishs/boxweave/internal/resourcepolicy"
 )
@@ -15,25 +16,26 @@ import (
 // V2 is explicitly distinct from the legacy directly-starting Create.
 // Options are controller-validated typed JSON, never Root native input.
 type ScopedCreateIntent struct {
-	Schema           int             `json:"schema"`
-	Project          string          `json:"project"`
-	Bridge           string          `json:"bridge"`
-	Name             string          `json:"name"`
-	Start            bool            `json:"start"`
-	Internet         bool            `json:"internet"`
-	BootAutostart    bool            `json:"boot_autostart"`
-	CPU              int             `json:"cpu"`
-	MemoryMiB        int64           `json:"memory_mib"`
-	DiskGiB          int64           `json:"disk_gib"`
-	Image            string          `json:"image,omitempty"`
-	ImageID          string          `json:"image_id,omitempty"`
-	CloneSourceID    string          `json:"clone_source_id,omitempty"`
-	CloneSourceName  string          `json:"clone_source_name,omitempty"`
-	CloneSnapshotID  string          `json:"clone_snapshot_id,omitempty"`
-	ImportArtifactID string          `json:"import_artifact_id,omitempty"`
-	Nesting          bool            `json:"nesting"`
-	Options          json.RawMessage `json:"instance_options"`
-	Description      *string         `json:"description,omitempty"`
+	Schema           int               `json:"schema"`
+	Project          string            `json:"project"`
+	Bridge           string            `json:"bridge"`
+	Name             string            `json:"name"`
+	Start            bool              `json:"start"`
+	Internet         bool              `json:"internet"`
+	BootAutostart    bool              `json:"boot_autostart"`
+	CPU              int               `json:"cpu"`
+	MemoryMiB        int64             `json:"memory_mib"`
+	DiskGiB          int64             `json:"disk_gib"`
+	Image            string            `json:"image,omitempty"`
+	ImageID          string            `json:"image_id,omitempty"`
+	CloneSourceID    string            `json:"clone_source_id,omitempty"`
+	CloneSourceName  string            `json:"clone_source_name,omitempty"`
+	CloneSnapshotID  string            `json:"clone_snapshot_id,omitempty"`
+	ImportArtifactID string            `json:"import_artifact_id,omitempty"`
+	Nesting          bool              `json:"nesting"`
+	Options          json.RawMessage   `json:"instance_options"`
+	Description      *string           `json:"description,omitempty"`
+	Labels           map[string]string `json:"labels,omitempty"`
 }
 
 type ScopedCreateOriginalProof struct {
@@ -78,7 +80,7 @@ func readScopedCreateOriginalTxAuthority(ctx context.Context, tx *sql.Tx, id, pr
 	if err != nil || !bytes.Equal(canonical, raw) || intent.Schema != 2 || intent.Project != project || intent.Bridge != bridge ||
 		!auditName(intent.Name) || resource != "box:"+intent.Name || action != "box_create" || phase != expected ||
 		layer != project || uuid != "" || inc != "" || nativeID == "" || actor == "" || token == "" ||
-		!resourcepolicy.ValidBox(intent.CPU, intent.MemoryMiB, intent.DiskGiB) ||
+		!resourcepolicy.ValidBox(intent.CPU, intent.MemoryMiB, intent.DiskGiB) || !boxlabels.Valid(intent.Labels) ||
 		intent.Description != nil && len(*intent.Description) > 512 || len(intent.Options) == 0 || len(intent.Options) > 4096 || intent.Options[0] != '{' {
 		return zero, ErrResourceLocked
 	}

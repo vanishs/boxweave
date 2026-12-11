@@ -10,6 +10,7 @@ import (
 
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/vanishs/boxweave/internal/boxlabels"
 	"github.com/vanishs/boxweave/internal/install"
 	"github.com/vanishs/boxweave/internal/native"
 	"github.com/vanishs/boxweave/internal/peerscope"
@@ -21,7 +22,7 @@ func (s *Service) admitScopedCreate(ctx context.Context, req *mcp.CallToolReques
 	if err != nil {
 		return nil, state.Receipt{}, err
 	}
-	if in.InstanceOptions.ValidateTuning() != nil || in.Description != nil && len(*in.Description) > 512 {
+	if !boxlabels.Valid(in.Labels) || in.InstanceOptions.ValidateTuning() != nil || in.Description != nil && len(*in.Description) > 512 {
 		return nil, state.Receipt{}, state.ErrInvalid
 	}
 	options, err := json.Marshal(in.InstanceOptions)
@@ -30,7 +31,7 @@ func (s *Service) admitScopedCreate(ctx context.Context, req *mcp.CallToolReques
 	}
 	in.InstanceOptions = in.InstanceOptions.ForCreate()
 	intent := state.ScopedCreateIntent{Schema: 2, Project: s.Native.Project, Bridge: "incusbr-" + strings.TrimPrefix(s.Native.Project, "user-"),
-		Name: in.Name, Start: start, Internet: internet, BootAutostart: *in.BootAutostart, CPU: in.CPU, MemoryMiB: in.MemoryMiB, DiskGiB: in.DiskGiB, Image: in.Image, ImageID: in.ImageID, Nesting: in.Nesting, Options: options, Description: in.Description}
+		Name: in.Name, Start: start, Internet: internet, BootAutostart: *in.BootAutostart, CPU: in.CPU, MemoryMiB: in.MemoryMiB, DiskGiB: in.DiskGiB, Image: in.Image, ImageID: in.ImageID, Nesting: in.Nesting, Options: options, Description: in.Description, Labels: in.Labels}
 	var source state.OwnedBox
 	var claims []string
 	if in.importArtifactID != "" {
@@ -125,7 +126,7 @@ func (s *Service) admitScopedCreate(ctx context.Context, req *mcp.CallToolReques
 			}
 			ownedImage = &identity
 		}
-		id, e := s.Native.CreateScopedQuarantined(ctx, native.InstanceAction{Description: in.Description, OperationID: r.ID, Name: in.Name, CPU: in.CPU, MemoryMiB: in.MemoryMiB, DiskGiB: in.DiskGiB, Image: in.Image, OwnedImage: ownedImage, Start: start, Internet: internet, Nesting: in.Nesting, Options: in.InstanceOptions},
+		id, e := s.Native.CreateScopedQuarantined(ctx, native.InstanceAction{Labels: in.Labels, Description: in.Description, OperationID: r.ID, Name: in.Name, CPU: in.CPU, MemoryMiB: in.MemoryMiB, DiskGiB: in.DiskGiB, Image: in.Image, OwnedImage: ownedImage, Start: start, Internet: internet, Nesting: in.Nesting, Options: in.InstanceOptions},
 			func(b native.VerifiedStaticPeerBinding) (bool, error) {
 				ok, e := s.Store.StageCreateBinding(ctx, r.ID, intent.Project, intent.Name, state.VerifiedCreateBinding(b))
 				if ok && e == nil {

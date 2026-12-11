@@ -2105,7 +2105,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Clone a stopped owned Box root filesystem or an owned snapshot (optional snapshot_id) into a fresh Box with independent identity, network and resource defaults. No attached volumes, snapshots or grants are inherited. The verified private intermediate image is retained under the original Operation ID. Guest filesystem identity and credentials are copied as data, not rewritten. Internet defaults to false. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Clone a stopped owned Box root filesystem or an owned snapshot (optional snapshot_id) into a fresh Box with independent identity, network and resource defaults. No attached volumes, snapshots, labels or grants are inherited; supply initial labels explicitly. The verified private intermediate image is retained under the original Operation ID. Guest filesystem identity and credentials are copied as data, not rewritten. Internet defaults to false. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -2179,6 +2179,13 @@
               "null",
               "boolean"
             ]
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Initial instance-local discovery labels; at most 32 keys, 64 ASCII key bytes, 256 UTF-8 value bytes; no secrets.",
+            "type": "object"
           },
           "limits.cpu.allowance_percent": {
             "description": "Positive CPU allowance percentage, 1 through 100; distinct from CPU count.",
@@ -2527,7 +2534,7 @@
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "description": "Create one owned container with typed Incus/LXC options. Choose at most one source: image (supported local or official catalog choice), image_id (owned Image), or artifact_id (sealed portable archive); omission uses the default image. Defaults: 1 CPU, 1024 MiB, 10 GiB, start=true; internet=true for ordinary image creation, false for archive import. Poll operation_get for the created Box ID; use box_wait_ready for guest readiness. Never disable host AppArmor; nested Incus requires independently verified Project/AppArmor/UID/GID constraints. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Create one owned container with typed Incus/LXC options and optional instance-local labels (not secrets). Choose at most one source: image (supported local or official catalog choice), image_id (owned Image), or artifact_id (sealed portable archive); omission uses the default image. Defaults: 1 CPU, 1024 MiB, 10 GiB, start=true; internet=true for ordinary image creation, false for archive import. Poll operation_get for the created Box ID; use box_wait_ready for guest readiness. Never disable host AppArmor; nested Incus requires independently verified Project/AppArmor/UID/GID constraints. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -2604,6 +2611,13 @@
               "null",
               "boolean"
             ]
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Initial instance-local discovery labels; at most 32 keys, 64 ASCII key bytes, 256 UTF-8 value bytes; no secrets.",
+            "type": "object"
           },
           "limits.cpu.allowance_percent": {
             "description": "Positive CPU allowance percentage, 1 through 100; distinct from CPU count.",
@@ -6680,6 +6694,18 @@
               "internet": {
                 "type": "boolean"
               },
+              "labels": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
+              "labels_coverage": {
+                "type": "string"
+              },
               "last_used_at": {
                 "type": [
                   "null",
@@ -6801,7 +6827,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Import a sealed portable instance_backup, unified gzip/zstd image, or verified native split image artifact as a new independent Box, by projecting only its root filesystem into a private image and using the ordinary scoped create workflow. Old instance configuration, native devices, snapshots, network grants and independent volume data are not imported. Guest root filesystem contents may include credentials and file metadata. New Box resource and network defaults; Internet defaults false. Intermediate owned image remains under the original operation_id. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Import a sealed portable instance_backup, unified gzip/zstd image, or verified native split image artifact as a new independent Box, by projecting only its root filesystem into a private image and using the ordinary scoped create workflow. Old instance configuration (including labels), native devices, snapshots, network grants and independent volume data are not imported; supply initial labels explicitly. Guest root filesystem contents may include credentials and file metadata. New Box resource and network defaults; Internet defaults false. Intermediate owned image remains under the original operation_id. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -6878,6 +6904,13 @@
               "null",
               "boolean"
             ]
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Initial instance-local discovery labels; at most 32 keys, 64 ASCII key bytes, 256 UTF-8 value bytes; no secrets.",
+            "type": "object"
           },
           "limits.cpu.allowance_percent": {
             "description": "Positive CPU allowance percentage, 1 through 100; distinct from CPU count.",
@@ -7220,7 +7253,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "List owned Boxes with exact native identity. Filter by exact name or native status, or request up to 16 distinct box_ids; optional metrics. Pages default to 20, maximum 100. Follow next_cursor even on an empty filtered page.",
+      "description": "List owned Boxes with exact native identity. Filter by exact name, native status or conjunctive label_filter, or request up to 16 distinct box_ids; optional metrics. Pages default to 20, maximum 100. Follow next_cursor even on an empty filtered page.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -7236,6 +7269,13 @@
           },
           "cursor": {
             "type": "string"
+          },
+          "label_filter": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "At most 16 conjunctive exact case-sensitive label predicates; empty filter value means key exists. Bounded native scan.",
+            "type": "object"
           },
           "limit": {
             "description": "Page size 1..100; omission defaults to 20.",
@@ -7328,6 +7368,18 @@
                 },
                 "internet": {
                   "type": "boolean"
+                },
+                "labels": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "null",
+                    "object"
+                  ]
+                },
+                "labels_coverage": {
+                  "type": "string"
                 },
                 "last_used_at": {
                   "type": [
@@ -7466,6 +7518,18 @@
                     },
                     "internet": {
                       "type": "boolean"
+                    },
+                    "labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "type": [
+                        "null",
+                        "object"
+                      ]
+                    },
+                    "labels_coverage": {
+                      "type": "string"
                     },
                     "last_used_at": {
                       "type": [
@@ -8845,7 +8909,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Patch exact owned Box by presence-aware typed dotted Incus options; explicit false differs from omission. CPU 1..64, memory_mib 128..262144 and disk_gib 2..2048 (grow only); invalid bounds are rejected before admission unless an original key is replayed. GPU changes require stopped Box, explicit exact PCI selection or empty list for removal. Mapping, AppArmor, and interception changes require safe stopped-instance capability; never permit privileged or raw config fallbacks. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Patch exact owned Box by presence-aware typed dotted Incus options and explicit labels set/remove; explicit false differs from omission. CPU 1..64, memory_mib 128..262144 and disk_gib 2..2048 (grow only); invalid bounds are rejected before admission unless an original key is replayed. GPU changes require stopped Box, explicit exact PCI selection or empty list for removal. Mapping, AppArmor, and interception changes require safe stopped-instance capability; never permit privileged or raw config fallbacks. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -8951,6 +9015,31 @@
             "type": [
               "null",
               "boolean"
+            ]
+          },
+          "labels": {
+            "additionalProperties": false,
+            "description": "Explicit set map and remove key list; no overlap, empty values or implicit replacement.",
+            "properties": {
+              "remove": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "set": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              }
+            },
+            "type": [
+              "null",
+              "object"
             ]
           },
           "limits.cpu.allowance_percent": {

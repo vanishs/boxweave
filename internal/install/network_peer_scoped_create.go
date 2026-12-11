@@ -12,6 +12,7 @@ import (
 
 	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/shared/api"
+	"github.com/vanishs/boxweave/internal/boxlabels"
 	"github.com/vanishs/boxweave/internal/native"
 	"github.com/vanishs/boxweave/internal/peerscope"
 	"github.com/vanishs/boxweave/internal/state"
@@ -69,6 +70,15 @@ func nativeScopedCreateShapeCheck(inst *api.Instance, p state.ScopedCreateOrigin
 		inst.Config["limits.cpu"] != strconv.Itoa(p.Intent.CPU) || inst.Config["limits.memory"] != strconv.FormatInt(p.Intent.MemoryMiB, 10)+"MiB" ||
 		inst.ExpandedConfig["security.privileged"] == "true" || len(inst.ExpandedDevices) != 2 {
 		return errors.New("scoped native Create identity or stopped/boot preimage changed")
+	}
+	// The original explicitly requested labels must be present before
+	// granting the quarantined Create its final network policy. Historical
+	// originals without a labels field retain their old semantics.
+	if len(p.Intent.Labels) > 0 {
+		actual, err := boxlabels.Read(inst.Config)
+		if err != nil || !boxlabels.Equal(p.Intent.Labels, actual) {
+			return errors.New("scoped Create labels differ from original")
+		}
 	}
 	if err := native.CheckGPUFree(inst); err != nil {
 		return err

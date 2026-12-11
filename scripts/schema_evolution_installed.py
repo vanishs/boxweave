@@ -13,7 +13,7 @@ import sys
 import tempfile
 import time
 
-from mcp_testkit import LoopbackMCP, token_from_receipt
+from mcp_testkit import LoopbackMCP, MCPToolError, token_from_receipt
 from install_core import HISTORICAL_PREPARATION
 from schema_evolution_demo import ROUTE, VERSIONS
 from n2_installed_lifecycle import tty_run
@@ -142,6 +142,113 @@ def pid(project, name):
     return matched[0]["state"]["pid"]
 
 
+def verify_native_labels(client, project, source_id, source_name, source_pid):
+    """Real normal candidate proof; no SQL label fixture or native mock."""
+    prefix = "user.boxweave.label."
+
+    def step(name, tool, **args):
+        return call_op(client, tool, args, "labels-" + name)
+
+    def actual(box_id, name, expected):
+        box = client.call("box_get", {"box_id": box_id}).structured["box"]
+        assert box["box_id"] == box_id and box["name"] == name
+        assert box["labels"] == expected and not box.get("labels_coverage")
+        raw = json.loads(command(["incus", "query", "/1.0/instances/" + name + "?project=" + project]))
+        assert raw["config"]["volatile.uuid"] == box_id
+        local = {key[len(prefix):]: value for key, value in raw["config"].items()
+                 if key.startswith(prefix)}
+        assert local == expected
+        return raw
+
+    def created_id(receipt):
+        return receipt.get("box_uuid") or receipt["box_id"]
+
+    def refused(tool, args):
+        try:
+            client.call(tool, args)
+        except MCPToolError:
+            return
+        raise AssertionError("invalid label request accepted: " + tool)
+
+    actual(source_id, source_name, {})
+    args = {"box_id": source_id, "labels": {"set": {"topic": "ci.v1", "old": "drop", "project": "BW"}},
+            "idempotency_key": "schema-evolution-labels-live-update"}
+    first = client.call("box_update", args).structured
+    original = client.poll_operation(first["operation_id"], seconds=180)
+    assert original["state"] == "SUCCEEDED"
+    before = actual(source_id, source_name, {"topic": "ci.v1", "old": "drop", "project": "BW"})
+    assert pid(project, source_name) == source_pid
+    assert client.call("box_update", args).structured["operation_id"] == original["operation_id"]
+    refused("box_update", dict(args, labels={"set": {"topic": "different"}}))
+    step("patch", "box_update", box_id=source_id,
+         labels={"set": {"topic": "ci.v1", "note": "空 格"}, "remove": ["old"]})
+    expected = {"topic": "ci.v1", "project": "BW", "note": "空 格"}
+    after = actual(source_id, source_name, expected)
+    assert pid(project, source_name) == source_pid
+    assert all(after["config"].get(key) == before["config"].get(key)
+               for key in ("volatile.uuid", "user.boxweave.create_operation", "limits.cpu", "limits.memory"))
+    refused("box_update", {"box_id": source_id, "labels": {"set": {"bad key": "v"}},
+                           "idempotency_key": "schema-evolution-labels-invalid"})
+    actual(source_id, source_name, expected)
+
+    options = {"cpu": 1, "memory_mib": 256, "disk_gib": 2, "internet": False, "start": False}
+    other_name = "schema-labels-other"
+    other = created_id(step("create", "box_create", name=other_name, labels={"topic": "ciXv1"}, **options))
+    actual(other, other_name, {"topic": "ciXv1"})
+    cursor = ""
+    matched = []
+    scanned = 0
+    for _ in range(3):
+        query = {"label_filter": {"topic": "ci.v1", "project": ""}, "limit": 1}
+        if cursor:
+            query["cursor"] = cursor
+        page = client.call("box_list", query).structured
+        matched.extend(b["box_id"] for b in page["boxes"])
+        scanned += page["scanned"]
+        cursor = page.get("next_cursor", "")
+        if not cursor:
+            break
+        refused("box_list", {"label_filter": {"topic": "ciXv1"}, "cursor": cursor})
+    assert not cursor and scanned == 2 and matched == [source_id]
+
+    # Product Clone and Import project root files through a private Image;
+    # they are not native config Copy. Initial labels are explicit.
+    step("stop", "box_stop", box_id=source_id)
+    snapshot = step("snapshot", "box_snapshot_apply", action="create", box_id=source_id)["snapshot_id"]
+    step("after-snapshot", "box_update", box_id=source_id, labels={"set": {"topic": "after"}})
+    expected["topic"] = "after"
+    step("restore", "box_snapshot_apply", action="restore", box_id=source_id, snapshot_id=snapshot)
+    actual(source_id, source_name, expected)
+    step("snapshot-delete", "box_snapshot_apply", action="delete", box_id=source_id, snapshot_id=snapshot)
+    clone_name = "schema-labels-clone"
+    clone = step("clone", "box_clone", source_box_id=source_id, name=clone_name,
+                 labels={"origin": "explicit"}, **options)
+    clone_id = created_id(clone)
+    actual(clone_id, clone_name, {"origin": "explicit"})
+    step("clone-delete", "box_delete", box_id=clone_id)
+    step("clone-image-delete", "image_apply", action="delete", image_id=clone["operation_id"])
+    backup = step("backup", "box_backup_apply", action="create", box_id=source_id)["backup_id"]
+    artifact = step("export", "box_backup_apply", action="export", box_id=source_id,
+                    backup_id=backup)["artifact_id"]
+    step("backup-delete", "box_backup_apply", action="delete", box_id=source_id, backup_id=backup)
+    import_name = "schema-labels-import"
+    imported = step("import", "box_import", artifact_id=artifact, name=import_name,
+                    labels={"origin": "import"}, **options)
+    imported_id = created_id(imported)
+    actual(imported_id, import_name, {"origin": "import"})
+    step("import-delete", "box_delete", box_id=imported_id)
+    step("import-image-delete", "image_apply", action="delete", image_id=imported["operation_id"])
+    step("artifact-delete", "artifact_apply", action="delete", artifact_id=artifact)
+    step("rebuild", "box_rebuild", box_id=other, image="local:boxweave-ubuntu-24.04")
+    actual(other, other_name, {"topic": "ciXv1"})
+    step("other-delete", "box_delete", box_id=other)
+    refused("box_get", {"box_id": other})
+    names = command(["incus", "list", "--project", project, "-c", "n", "-f", "csv"]).splitlines()
+    assert other_name not in names and clone_name not in names and import_name not in names
+    step("start", "box_start", box_id=source_id)
+    actual(source_id, source_name, expected)
+    print("P19_INSTALLED_NATIVE_LABELS=PASS", os.environ["SCHEMA_HEAD"], flush=True)
+
 def main(project, source_dir, source_sha, first, second):
     assert os.geteuid() == 0 and os.environ.get("GITHUB_ACTIONS") == "true"
     assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
@@ -242,6 +349,8 @@ def main(project, source_dir, source_sha, first, second):
             verify(client, project, second_version, target_schema, box_id, original, create_args, native_pid)
             read = call_op(client, "box_exec", {"box_id": box_id, "argv": ["cat", "/tmp/schema-evolution-proof"]}, "read-after-same-schema")
             guest_output(client, read, b"schema-evolution-proof")
+            if source == "1.3.2":
+                verify_native_labels(client, project, box_id, create_args["name"], native_pid)
         assert not FENCE.exists() and not STAGED.exists()
         # Independent SQLite observation after actual coordinator completion.
         with closing(sqlite3.connect(LEDGER.as_uri() + "?mode=ro", uri=True)) as db:

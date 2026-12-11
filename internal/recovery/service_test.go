@@ -70,6 +70,21 @@ func TestS5A2DomainProofMatrix(t *testing.T) {
 			t.Action = "box_update"
 			t.SafeIntent = "{\"box_id\":\"" + bu + "\",\"changes\":{\"CPU\":2}}"
 		}, "SETTLE", "ORIGINAL_TERMINAL_POSTSTATE_VERIFIED"},
+		{"label patch", func(t *state.RecoveryTarget, w *witness) {
+			t.Action = "box_update"
+			t.SafeIntent = `{"box_id":"` + bu + `","changes":{"Labels":{"set":{"topic":"ci.v1"},"remove":["old"]}}}`
+			w.box.Labels = &map[string]string{"topic": "ci.v1", "other": "preserved"}
+		}, "SETTLE", "ORIGINAL_TERMINAL_POSTSTATE_VERIFIED"},
+		{"label patch mismatch", func(t *state.RecoveryTarget, w *witness) {
+			t.Action = "box_update"
+			t.SafeIntent = `{"box_id":"` + bu + `","changes":{"Labels":{"set":{"topic":"ci.v1"}}}}`
+			w.box.Labels = &map[string]string{"topic": "ciXv1"}
+		}, "APPROVAL_REQUIRED", "UPDATE_POSTSTATE_UNVERIFIED"},
+		{"label observation unavailable", func(t *state.RecoveryTarget, w *witness) {
+			t.Action = "box_update"
+			t.SafeIntent = `{"box_id":"` + bu + `","changes":{"Labels":{"remove":["old"]}}}`
+			w.box.LabelsCoverage = "UNVERIFIED"
+		}, "APPROVAL_REQUIRED", "UPDATE_POSTSTATE_UNVERIFIED"},
 		{"update mismatch", func(t *state.RecoveryTarget, w *witness) {
 			t.Action = "box_update"
 			t.SafeIntent = "{\"box_id\":\"" + bu + "\",\"changes\":{\"CPU\":3}}"
