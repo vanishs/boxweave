@@ -653,3 +653,86 @@ The later source commit `a0942c8d779c556b8ea9c338099c54d932a602c3` changes only 
   P2b.4b/c close for the demonstrated same-schema path; P2b.4d preflight
   complete, combined native Project effect diagnosis and P3 actual test3
   upgrade remain open. No publication or merge.
+
+
+### P2b.4d closure / P3.1 — native compressor prerequisite and actual test3 upgrade
+
+- Root cause of the earlier combined E3c failure established from the
+  original RC.4 coordinator's actual Incus HTTP response (private
+  diagnostic observation, no replacement candidate or arbitrary PUT).
+  Original `249ab7cfec9fd3f03c9a216eead74e12`: native HTTP 400.
+  Original `d4ed31b4dadd80a1fd4c7f66b1b3b599`: Incus rejected
+  `images.compression_algorithm=zstd` because the executable was absent.
+  This was not evidence of a GPU, UNKNOWN, Volume or Project restriction
+  conflict. Incus 7.7 validates the complete target Project and requires
+  the compressor executable.
+- After refreshing signed Ubuntu indexes, reviewed package simulation
+  allowed only zstd and its direct dependency libzstd1. The first stale
+  index download failed (404); the next simulation correctly refused an
+  unreviewed dependency upgrade. The subsequent exact scoped dependency
+  repair and fixed standalone install.sh Resume of the **same** original
+  MIGRATING receipt succeeded (`9eff290c9c0c454b925b56a64a1f5404`, guest
+  exit zero). Three reviewed Project settings reached target. Database
+  inode 26287 / Schema 8, exact two UNKNOWN originals and claims/events
+  digest `a5cb29e9eb3a21b9e671564fcf45ae4157f093bd0741046be178dac7b6a57a9b`,
+  native instance/config digest
+  `aeebc9961a94fb5b252826c01fe161ad76b331b1cb266742bc54fe81a42d12e7`
+  unchanged; three existing custom Volumes remain. RC.4 installed,
+  controller, Guard and lifecycle units active. No Incus package
+  upgrade, no receipt/ledger edit, no original release or replay.
+- Preventive fix `d55d63bf1da749cf52b03f914d546414df7013b9`: check the standard distribution
+  /usr/bin/zstd executable for a reviewed E3c target using zstd, before
+  upgrade Plan readiness and again before native PUT. No package
+  installation by Plan, no silent fallback compressor, no change to
+  explicit other preferences. Report bounded native HTTP status on
+  uncertain effects, rather than arbitrary error payload. Native
+  validation remains authoritative; nonstandard daemon PATH or other
+  native failures are not claimed to be covered. Focused Go regression
+  `72e6935228eebc37852211b5496956d1` exit zero. Exact RC.5 build
+  `506be7aaf4d389aac3f76df78184a28d` exit zero, normal Schema 8,
+  binary SHA256 `a3a0823242c85463b05e2a833b09b25f90cf14f9396e20e3b6a1e8816180ff53`;
+  standalone wrapper SHA256
+  `99ff40b91247300dbafb5d1b503c2516ad8f5423e06378de1bfda477da513980`.
+- Actual L1 test3 `pr208-l1-c2-public`: the separate outer GC original
+  `5df63f67badeb25580cbbadc76b8318a` was released through supported exact
+  reviewed GC recovery `18f7345145fcfbc0517a67a6d0175171`, no native retry.
+  RC.5 native Plan `269ac3a31a63b76c91d3b2802d7a4915` observed
+  UPGRADE_PROJECT_ZSTD_MISSING, ready=false, exactly one retained local
+  original, no new fence or staged original. Signed, narrowly reviewed
+  zstd/libzstd1 install and fresh wrapper Plan
+  `5b43e251c06009b77b9cbf651b92a8d0` exit zero, ready=true,
+  same one UNKNOWN and three expected Project settings. This proves
+  the actual new negative-to-positive prerequisite preflight.
+- **P3.1 PASS** actual test3 upgrade `1.2.0-0.gpu.9` / `ab17504f`
+  to `1.4.0-rc.5` / `d55d63bf1da749cf52b03f914d546414df7013b9`, original
+  `14cefc0ae18d4b4490c88d02b823214e` guest exit zero. Exact reviewed
+  standalone Apply completed, fence and staged candidate absent.
+  Independently matched pre/post DB inode 188598, Schema 8,
+  existing GPU Box `7d23f459-4539-4d5c-acff-04fcab4ba265` stopped
+  with one unchanged GPU device, original operation
+  `ff803682f851521acb63f3dad9dea7e0` still UNKNOWN with its exact
+  original claim/events. Original-row digest
+  `2c6f31efe859541f568f304e7a680e62c1f2ca981afd63b9dbc4dfe54c2df3f3`;
+  native config/device/identity/status digest
+  `1f0651113beb624b221f4e2df81242e92bad85fd80b57469c05b285c6011d7d5`;
+  Volume inventory digest
+  `cdcf60eafbe6d1e0b633eae4a5b64d7d3f3eb32fe9d74bfd16678c01bd7d3ba6`;
+  Image inventory digest
+  `7bf25b9c267cc7e23b542fa2694974f4335174f01a71ce0bbd8a22dfa1d24e59`.
+  Full Project config changed only in the three reviewed keys.
+  Authenticated L1 MCP host_status ready=true, mcp_ready=true,
+  native ready=true, exact RC.5 binary and schema; Intel HD Graphics 530
+  inventory observed and GPU permission allow. box_get returned the same
+  stopped GPU Box, CONFIGURED and user_metadata={}; operation_get
+  retained original box_start UNKNOWN / POSTCONDITION_UNVERIFIED.
+  These are config/inventory and business-history continuity proofs,
+  not an actual running GPU workload test or complete metadata lifecycle
+  acceptance. No L1 Box creation, original settlement, or GPU start in
+  this checkpoint.
+- P2b.4d closed for the observed combined E3c path; P3.1 complete.
+  P3.2 full metadata MCP lifecycle and remaining P3.3 isolation/use
+  assertions, P4 final review and exact-head CI remain open.
+  At implementation head `d55d63bf1da749cf52b03f914d546414df7013b9`, Quality Gate 48728138716 and
+  installed matrix 48728138409 were running; S2 48728138408 pending.
+  No public RC release or merge. This documentation commit is after
+  the installed candidate's implementation source.
