@@ -170,7 +170,7 @@ class ReceiptIntegrationTests(unittest.TestCase):
             "    print(json.dumps({'schema':1,'baseline':'scoped-v2-schema8-forward-v2','project':"
             + repr(PROJECT) + ",'review_sha256':" + repr(REVIEW) + ",'ready':True,'blockers':[],"
             "'transition':'FORWARD','source':{'sha256':old,'build':{'commit':" + repr(OLD) +
-            "}},'target':{'sha256':sha,'build':{'commit':commit}}}))\n"
+            ",'forward_baseline':'scoped-v2-schema8-forward-v2','state_schema':8}},'target':{'sha256':sha,'build':{'commit':commit,'forward_baseline':'scoped-v2-schema8-forward-v2','state_schema':8}}}))\n"
             "    print('upgrade_review_sha256=" + REVIEW + "')\n"
             "else:\n"
             "    print('scoped_fresh_review_sha256=" + REVIEW + "')\n"

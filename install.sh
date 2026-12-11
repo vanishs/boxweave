@@ -40,7 +40,16 @@ BACKUP_DIR = Path("/var/lib/boxweave-installer-backup")
 MAINTENANCE_LOCK = Path("/run/lock/boxweave-v1-maintenance.lock")
 FORWARD_RECEIPT = Path("/var/lib/boxweave-forward-upgrade-v1.json")
 FORWARD_STAGED = Path("/var/lib/boxweave-forward-candidate-v1")
+# The wrapper supports published historical builds as well as the
+# reviewed schema-changing successor. Go remains the migration authority.
 FORWARD_BASELINE = "scoped-v2-schema8-forward-v2"
+SCHEMA9_FORWARD_BASELINE = "scoped-v2-forward-v3"
+FORWARD_SCHEMA_PAIRS = {(FORWARD_BASELINE, 8), (SCHEMA9_FORWARD_BASELINE, 9)}
+SCHEMA8_TO_9_ROUTE = [{
+    "from": 8, "to": 9, "id": "schema-8-to-9-box-labels-v1",
+    "source_fingerprint": "733d917c7bdb9a71ba101872c78dc84da9b2f39c2b603b4a57c2dd746780bb4e",
+    "target_fingerprint": "bdac465dc92d453378ca590fcce1a7275f39d1b78dd4faa2cc7befcd910db735",
+}]
 HISTORICAL_PREPARATION = "UPGRADE_HISTORICAL_PROJECT_PREPARATION_REQUIRED"
 RESTRICTED_SOCKET = "/var/lib/incus/unix.socket.user"
 SCOPED_PATHS = (
@@ -168,13 +177,20 @@ def select_release(tag, arch):
 
 
 
-def private_json(path, owner):
+def private_json(path, owner, mode=0o600):
     """Bounded manifest/receipt read; never follow a symlink or print secrets."""
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
         info = os.fstat(f.fileno())
-        if not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o600 or info.st_uid != owner or info.st_nlink != 1:
+        if not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != mode or info.st_uid != owner or info.st_nlink != 1:
             raise InstallError("unsafe installer metadata: " + path.name)
         raw = f.read(MAX_METADATA + 1)
+        after = os.fstat(f.fileno())
+        visible = path.lstat()
+        if (info.st_size != len(raw) or info.st_mtime_ns != after.st_mtime_ns
+                or info.st_mode != after.st_mode or info.st_uid != after.st_uid
+                or not os.path.samestat(info, visible)
+                or after.st_mtime_ns != visible.st_mtime_ns or after.st_size != visible.st_size):
+            raise InstallError("changed installer metadata: " + path.name)
     if len(raw) > MAX_METADATA:
         raise InstallError("installer metadata exceeds size limit")
     value = json.loads(raw)
@@ -402,7 +418,7 @@ def doctor_postflight(command):
                 # identity, wrong schema or foreign ledger is not retried.
                 retry = (i.get("candidate") == "SCOPED_V2" and i.get("mode") in ("SCOPED_V2", "UNVERIFIED")
                          and i.get("manifest") == i.get("installed_identity") == "VERIFIED"
-                         and report.get("schema_version") == 8 and d["database"].get("state") == "OBSERVED"
+                         and report.get("schema_version") in (8, 9) and d["database"].get("state") == "OBSERVED"
                          and isinstance(d.get("ledger"), dict) and d["ledger"].get("foreign_rows", 0) == 0
                          and i.get("service_unit") == "ACTIVE"
                          and d["mcp"].get("reason") in ("LOCAL_MCP_UNAVAILABLE", "CONTROLLER_RUNTIME_UNVERIFIED"))
@@ -557,10 +573,44 @@ def installation_mode(args):
     return "fresh"
 
 
+def forward_build_schema(build):
+    if not isinstance(build, dict):
+        return None
+    baseline, version = build.get("forward_baseline"), build.get("state_schema")
+    if type(baseline) is str and type(version) is int and (baseline, version) in FORWARD_SCHEMA_PAIRS:
+        return baseline, version
+    return None
+
+
+def forward_manifest_schema(manifest):
+    baseline = manifest.get("forward_baseline")
+    version = manifest.get("state_schema", 8 if baseline == FORWARD_BASELINE else None)
+    return forward_build_schema({"forward_baseline": baseline, "state_schema": version})
+
+
+def valid_forward_review_schema(review):
+    try:
+        source = forward_build_schema(review["source"]["build"])
+        target = forward_build_schema(review["target"]["build"])
+        route = review.get("schema_route", [])
+        if source is None or target is None or review.get("baseline") != source[0]:
+            return False
+        if source == target:
+            return review.get("schema") == 1 and route == []
+        return (source == (FORWARD_BASELINE, 8) and target == (SCHEMA9_FORWARD_BASELINE, 9)
+                and review.get("schema") == 2 and route == SCHEMA8_TO_9_ROUTE
+                and review.get("transition") == "FORWARD"
+                and review.get("pending_originals") == 0
+                and not any(review.get(key) for key in ("retained_create_id", "retained_create_sha256",
+                    "retained_update_id", "retained_update_sha256", "persistent_blockers")))
+    except (KeyError, TypeError, AttributeError):
+        return False
+
+
 def compatible_manifest(args, uid):
     manifest, _ = private_json(STATE_DIR / "install-manifest.json", uid)
     if (manifest.get("schema") != 2 or manifest.get("scoped_peer_mode") != "SCOPED_PEER_FRESH_V2"
-            or manifest.get("forward_baseline") != FORWARD_BASELINE
+            or forward_manifest_schema(manifest) is None
             or manifest.get("native_project") != args.project
             or manifest.get("service_user") != "boxweave"
             or manifest.get("native_socket") != RESTRICTED_SOCKET
@@ -604,7 +654,8 @@ def verify_upgrade_review(review, args, manifest, sha, version, source, preparat
     target = review["target"]
     build = target["build"]
     old = review["source"]
-    if (review.get("schema") != 1 or review.get("baseline") != FORWARD_BASELINE
+    if (not valid_forward_review_schema(review)
+            or forward_manifest_schema(manifest) != forward_build_schema(old["build"])
             or review.get("project") != args.project
             or not SHA_RE.fullmatch(str(review.get("review_sha256", "")))
             or review.get("ready") is not (not preparation)
@@ -617,7 +668,7 @@ def verify_upgrade_review(review, args, manifest, sha, version, source, preparat
             or old["build"].get("version") != manifest["version"]
             or old["build"].get("commit") != manifest["build_commit"]
             or target.get("sha256") != sha
-            or build.get("forward_baseline") != FORWARD_BASELINE or build.get("state_schema") != 8
+            or forward_build_schema(build) is None
             or not COMMIT_RE.fullmatch(str(build.get("commit", "")))
             or not isinstance(build.get("version"), str)
             or (not args.local_binary and (build["version"] != version or build["commit"] != source))):
@@ -628,6 +679,7 @@ def upgrade_postflight(args, receipt, review):
     if (receipt.get("phase") not in ("COMPLETE", "EXACT_NOOP")
             or receipt.get("review", {}).get("review_sha256") != review["review_sha256"]
             or receipt.get("review", {}).get("target") != review["target"]
+            or receipt.get("review", {}).get("schema_route", []) != review.get("schema_route", [])
             or receipt.get("review", {}).get("project") != args.project):
         raise InstallError("UPGRADE_PHASE_UNVERIFIED: inspect --upgrade-status; do not retry blindly")
     if (receipt["phase"] == "EXACT_NOOP") != (review["transition"] == "EXACT_NOOP"):
@@ -642,12 +694,13 @@ def upgrade_postflight(args, receipt, review):
         status = command_json([str(INSTALLED_BINARY), "install-status", "-project", args.project])
         if (status.get("binary_sha256") != target["sha256"] or status.get("version") != build["version"]
                 or status.get("build_commit") != build["commit"] or status.get("native_project") != args.project
-                or status.get("service_user") != "boxweave" or status.get("forward_baseline") != FORWARD_BASELINE
+                or status.get("service_user") != "boxweave" or forward_manifest_schema(status) != forward_build_schema(build)
                 or status.get("scoped_peer_mode") != "SCOPED_PEER_FRESH_V2"
                 or status.get("service_active") is not True or status.get("restart_required") is not False):
             raise InstallError("installed manifest or runtime mismatch")
         doctor = doctor_postflight(service_command(args, INSTALLED_BINARY, "doctor", "-project", args.project))
         if (doctor.get("version") != build["version"] or doctor.get("commit") != build["commit"]
+                or doctor.get("schema_version") != build["state_schema"]
                 or not (doctor.get("ready") and doctor.get("mcp_ready") and doctor.get("native", {}).get("ready"))):
             raise InstallError("restricted Doctor readiness mismatch")
     except (OSError, ValueError, KeyError, InstallError, subprocess.SubprocessError) as exc:
@@ -799,14 +852,41 @@ def original_upgrade(args, host_digest):
     # No release lookup, restaging or candidate download in recovery mode.
     installed_sha = root_binary_sha(INSTALLED_BINARY)
     print("host_machine_id_sha256=" + host_digest, flush=True)
-    status = upgrade_command(INSTALLED_BINARY, args, "upgrade-status")
+    # A published v8 binary cannot decode a new migration receipt. Select
+    # the exact protected target before asking Go to validate/status it.
+    observer = INSTALLED_BINARY
+    original = None
+    if path_present(FORWARD_RECEIPT):
+        original, _ = private_json(FORWARD_RECEIPT, 0, mode=0o644)
+        if original.get("schema") == 3:
+            review = original.get("review", {})
+            if (not valid_forward_review_schema(review) or not review.get("schema_route")
+                    or review.get("project") != args.project
+                    or not SHA_RE.fullmatch(str(review.get("review_sha256", "")))
+                    or not SHA_RE.fullmatch(str(review.get("target", {}).get("sha256", "")))
+                    or installed_sha not in (review.get("source", {}).get("sha256"), review["target"]["sha256"])):
+                raise InstallError("UPGRADE_EXACT_ORIGINAL_REVIEW_REQUIRED")
+            target_sha = review["target"]["sha256"]
+            if path_present(FORWARD_STAGED):
+                if root_binary_sha(FORWARD_STAGED) != target_sha:
+                    raise InstallError("UPGRADE_ORIGINAL_STAGED_CANDIDATE_UNVERIFIED")
+                observer = FORWARD_STAGED
+            elif installed_sha != target_sha or original.get("phase") != "COMPLETE":
+                raise InstallError("UPGRADE_ORIGINAL_CANDIDATE_MISSING: exact target coordinator required")
+        elif original.get("schema") != 2:
+            raise InstallError("UPGRADE_ORIGINAL_RECEIPT_UNSUPPORTED")
+    status = upgrade_command(observer, args, "upgrade-status")
+    if original is not None and original.get("schema") == 3:
+        if (status.get("schema") != 3 or status.get("review") != original.get("review")
+                or status.get("phase") != original.get("phase")):
+            raise InstallError("UPGRADE_ORIGINAL_RECEIPT_CHANGED")
     if args.upgrade_status:
         if status.get("phase") == "IDLE" and path_present(FORWARD_STAGED):
             raise InstallError("UPGRADE_ORPHAN_STAGE: preserve original candidate; local review required")
         return
     review = status.get("review", {})
     reviewed = review.get("review_sha256")
-    if (status.get("phase") not in ("DRAINING", "SEALED", "ACTIVATING", "STARTING", "COMPLETE")
+    if (status.get("phase") not in ("DRAINING", "SEALED", "MIGRATING", "ACTIVATING", "STARTING", "COMPLETE")
             or review.get("project") != args.project
             or reviewed != args.upgrade_review_sha256 or args.confirm_host_sha256 != host_digest
             or current_host_digest() != host_digest):

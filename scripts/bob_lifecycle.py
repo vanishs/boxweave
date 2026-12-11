@@ -13,6 +13,7 @@ import subprocess
 import time
 
 from bob_maintenance import INSTALLED, PROJECT, plan, observed_json
+from install_core import valid_forward_review_schema
 from bob_workspace import (DIGEST, absolute, file_record, invoke, new_directory,
                            read_reviewed_object, source_identity, write_json, wrapper_record)
 
@@ -133,7 +134,7 @@ def upgrade_review(text, bound):
     if len(values) != 1 or not isinstance(values[0], dict):
         raise ValueError("ambiguous native upgrade plan")
     value = values[0]
-    if (value.get("schema") != 1 or value.get("baseline") != "scoped-v2-schema8-forward-v2"
+    if (not valid_forward_review_schema(value)
             or value.get("project") != bound["project"] or value.get("review_sha256") != review
             or value.get("ready") is not True or value.get("blockers") != []
             or value.get("transition") != "FORWARD"):
