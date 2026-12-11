@@ -40,14 +40,26 @@ func runForwardSchemaWorker(ctx context.Context, p Plan, r ForwardUpgradeReceipt
 	child := os.NewFile(uintptr(pair[1]), "forward-migration-child")
 	defer parent.Close()
 	defer child.Close()
-	cmd := exec.CommandContext(ctx, "/proc/self/exe", "forward-schema-worker")
-	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL, Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid), Groups: []uint32{uint32(gid)}}}
-	cmd.ExtraFiles = []*os.File{child, gate}
-	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=/home/boxweave", "LANG=C"}
+	// The wrapper executes a root-private 0500 temporary coordinator.
+	// After switching UID, /proc/self/exe cannot execute those bytes.
+	// Only the already-published, digest-verified root-owned 0555
+	// candidate is executable by the service actor.
+	if present, e := forwardStagedCandidateState(r.Review.Target.SHA256); e != nil || !present {
+		return errors.New("UPGRADE_ORIGINAL_STAGED_CANDIDATE_UNVERIFIED")
+	}
+	cmd := forwardSchemaWorkerCommand(ctx, uid, gid, child, gate)
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("UPGRADE_SCHEMA_WORKER_UNACKNOWLEDGED: %w", err)
 	}
 	return nil
+}
+
+func forwardSchemaWorkerCommand(ctx context.Context, uid, gid int, child, gate *os.File) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, forwardCandidatePath, "forward-schema-worker")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL, Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid), Groups: []uint32{uint32(gid)}}}
+	cmd.ExtraFiles = []*os.File{child, gate}
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=/home/boxweave", "LANG=C"}
+	return cmd
 }
 
 // Check a genuinely inherited, already-exclusive gate. A separate open

@@ -1,0 +1,201 @@
+"""Independent installed migration scenario, only on the guarded hosted VM."""
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+from mcp_testkit import LoopbackMCP, token_from_receipt
+from install_core import SCHEMA8_TO_9_ROUTE, HISTORICAL_PREPARATION
+from n2_installed_lifecycle import tty_run
+
+INSTALLED = Path("/usr/local/bin/boxweave")
+FENCE = Path("/var/lib/boxweave-forward-upgrade-v1.json")
+STAGED = Path("/var/lib/boxweave-forward-candidate-v1")
+LEDGER = Path("/var/lib/boxweave/ledger.sqlite")
+
+
+def digest(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def command(args, timeout=240):
+    return subprocess.check_output([str(a) for a in args], text=True, timeout=timeout)
+
+
+def call_op(client, action, args, key):
+    result = client.call(action, dict(args, idempotency_key="schema-evolution-" + key)).structured
+    original = client.poll_operation(result["operation_id"], seconds=180)
+    assert original["state"] == "SUCCEEDED", (action, original["state"])
+    return original
+
+
+def receipt_identity(receipt):
+    return tuple(receipt.get(k) for k in ("operation_id", "tracking_id", "native_operation_id", "state"))
+
+
+def guest_output(client, original, expected):
+    value = client.call("operation_output_get", {
+        "operation_id": original["operation_id"], "stream": "stdout", "format": "base64",
+    }).structured
+    assert value["exit_code"] == 0 and value["command_success"] is True
+    assert base64.b64decode(value["content_base64"], validate=True) == expected
+
+
+def review(candidate, sha, project):
+    args = [candidate, "upgrade-plan", "-project", project, "-source-binary", candidate, "-expect-sha256", sha]
+    p = subprocess.run([str(x) for x in args], text=True, capture_output=True, timeout=180)
+    if not p.stdout.strip():
+        raise RuntimeError("upgrade plan unavailable: " + p.stderr[:1000])
+    value = json.loads(p.stdout)
+    assert value["target"]["sha256"] == sha and value["project"] == project
+    assert re.fullmatch("[a-f0-9]{64}", value["review_sha256"])
+    if p.returncode and value.get("blockers") != [HISTORICAL_PREPARATION]:
+        raise RuntimeError("upgrade refused: " + str(value.get("blockers")))
+    return value
+
+
+def wrapped_upgrade(candidate, sha, project, planned):
+    assert planned["ready"] and not planned["blockers"]
+    print(command(["sh", "install.sh", "--upgrade", "--apply", "--project", project,
+                   "--local-binary", candidate, "--sha256", sha,
+                   "--confirm-host-sha256", planned["host_sha256"],
+                   "--upgrade-review-sha256", planned["review_sha256"]], timeout=360))
+
+
+def interrupt_migration(candidate, sha, project, planned, folder):
+    # External process cut on the actual published durable MIGRATING phase.
+    # No test hook, receipt edit, service override or synthetic acknowledgement.
+    assert planned["ready"] and not planned["blockers"] and not FENCE.exists() and not STAGED.exists()
+    args = [candidate, "upgrade-apply", "-project", project, "-source-binary", candidate,
+            "-expect-sha256", sha, "-upgrade-review-sha256", planned["review_sha256"], "-approve-local"]
+    with (folder / "interrupted.log").open("w") as output:
+        proc = subprocess.Popen([str(x) for x in args], stdout=output, stderr=output)
+        deadline = time.monotonic() + 180
+        observed = False
+        while proc.poll() is None and time.monotonic() < deadline:
+            try:
+                original = json.loads(FENCE.read_bytes())
+            except FileNotFoundError:
+                time.sleep(0.005)
+                continue
+            assert original["review"]["review_sha256"] == planned["review_sha256"]
+            if original["phase"] == "MIGRATING":
+                proc.send_signal(signal.SIGKILL)
+                observed = True
+                break
+            time.sleep(0.005)
+        # If the cut was missed, report incomplete evidence, not a fake crash.
+        if not observed:
+            proc.wait(timeout=180)
+            raise RuntimeError("durable MIGRATING cut not observed; inspect original, do not replay")
+        assert proc.wait(timeout=30) == -signal.SIGKILL
+    original = json.loads(FENCE.read_bytes())
+    assert original["review"]["review_sha256"] == planned["review_sha256"]
+    assert original["phase"] in ("MIGRATING", "ACTIVATING", "STARTING", "COMPLETE")
+    print("E3A_INSTALLED_REAL_COORDINATOR_CUT", original["phase"], flush=True)
+    print(command(["sh", "install.sh", "--upgrade-status", "--project", project]))
+    print(command(["sh", "install.sh", "--upgrade-resume", "--project", project,
+                   "--confirm-host-sha256", planned["host_sha256"],
+                   "--upgrade-review-sha256", planned["review_sha256"]], timeout=360))
+
+
+def verify(client, project, version, schema, box_id, original, create_args, native_pid):
+    status = client.host_status()
+    assert status["schema_version"] == schema and status["version"] == version
+    assert status["ready"] and status["mcp_ready"] and status["native"]["project"] == project
+    actual = client.call("box_get", {"box_id": box_id}).structured["box"]
+    assert actual["box_id"] == box_id and actual["native_state"] == "Running"
+    assert receipt_identity(client.operation_get(original["operation_id"])) == receipt_identity(original)
+    duplicate = client.call("box_create", dict(create_args, idempotency_key="schema-evolution-create")).structured
+    assert duplicate["operation_id"] == original["operation_id"]
+    assert pid(project, actual["name"]) == native_pid
+    print("E3A_INSTALLED_MCP_CONTINUITY", version, schema, flush=True)
+
+
+def pid(project, name):
+    data = json.loads(command(["incus", "list", "--project", project, "--format", "json"]))
+    matched = [x for x in data if x["name"] == name]
+    assert len(matched) == 1 and matched[0]["state"]["pid"] > 0
+    return matched[0]["state"]["pid"]
+
+
+def main(project, source_dir, source_sha, first, second):
+    assert os.geteuid() == 0 and os.environ.get("GITHUB_ACTIONS") == "true"
+    assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+    source = os.environ["SCHEMA_SOURCE"]
+    assert source in ("1.0.0", "1.3.2", "fresh-v9")
+    assert project == "user-" + command(["id", "-u", "boxweave"]).strip()
+    assert digest(INSTALLED) == source_sha and not FENCE.exists() and not STAGED.exists()
+    assert all(re.fullmatch("[a-f0-9]{64}", x) for x in (source_sha, first, second))
+    # Root-owned, exact candidate copies for the direct reviewed coordinator.
+    with tempfile.TemporaryDirectory(prefix="bw-schema-proof-", dir="/var/tmp") as tmp:
+        folder = Path(tmp)
+        a, b = folder / "candidate-a", folder / "candidate-b"
+        for name, target, expected in (("candidate-a", a, first), ("candidate-b", b, second)):
+            subprocess.run(["install", "-m", "0555", str(Path(source_dir) / name), str(target)], check=True)
+            assert digest(target) == expected
+        actor = folder / "actor.receipt"
+        with actor.open("x") as output:
+            actor.chmod(0o600)
+            subprocess.run(["runuser", "-u", "boxweave", "--", str(INSTALLED), "token-create",
+                            "-project", project, "-ttl", "45m"], stdout=output, check=True)
+        token = token_from_receipt(actor)
+        create_args = {"name": "schema-evolution-owned", "cpu": 1, "memory_mib": 256,
+                       "disk_gib": 2, "internet": False, "start": True}
+        with LoopbackMCP(token=token, allow_mutations=True, timeout=60) as client:
+            status = client.host_status()
+            assert status["ready"] and status["schema_version"] == (9 if source == "fresh-v9" else 8)
+            original = call_op(client, "box_create", create_args, "create")
+            box_id = original["box_uuid"]
+            call_op(client, "box_wait_ready", {"box_id": box_id}, "ready")
+            native_pid = pid(project, create_args["name"])
+            seed = call_op(client, "box_exec", {"box_id": box_id, "argv": ["sh", "-c",
+                "printf 'schema-evolution-proof' > /tmp/schema-evolution-proof; cat /tmp/schema-evolution-proof"]}, "seed")
+            guest_output(client, seed, b"schema-evolution-proof")
+        old_inode = LEDGER.stat().st_ino
+        if source != "fresh-v9":
+            planned = review(a, first, project)
+            assert planned["schema_route"] == SCHEMA8_TO_9_ROUTE
+            if planned.get("blockers") == [HISTORICAL_PREPARATION]:
+                # Reuse the existing exact terminal test driver. This is a
+                # dedicated hosted fixture, not automated production consent.
+                tty_run(["sh", "install.sh", "--upgrade", "--interactive", "--project", project,
+                         "--local-binary", str(a), "--sha256", first],
+                        [(b"to approve the controller pause:", "STOP " + project + " FOR 1.4.0-rc.1"),
+                         (b"to approve this exact historical Project review:", "PREPARE " + project + " FOR 1.4.0-rc.1"),
+                         (b"to approve this exact plan:", "UPGRADE " + project + " TO 1.4.0-rc.1")])
+                if source == "1.3.2":
+                    raise RuntimeError("historical preparation passed, but required actual migration cut was not exercised")
+            elif source == "1.3.2":
+                interrupt_migration(a, first, project, planned, folder)
+            else:
+                wrapped_upgrade(a, first, project, planned)
+        assert digest(INSTALLED) == first and LEDGER.stat().st_ino == old_inode
+        assert not FENCE.exists() and not STAGED.exists()
+        with LoopbackMCP(token=token, allow_mutations=True, timeout=60) as client:
+            verify(client, project, "1.4.0-rc.1", 9, box_id, original, create_args, native_pid)
+            guest_output(client, seed, b"schema-evolution-proof")
+            read = call_op(client, "box_exec", {"box_id": box_id, "argv": ["cat", "/tmp/schema-evolution-proof"]}, "read-after-v9")
+            guest_output(client, read, b"schema-evolution-proof")
+        planned = review(b, second, project)
+        assert not planned.get("schema_route") and planned["source"]["build"]["state_schema"] == 9
+        wrapped_upgrade(b, second, project, planned)
+        assert digest(INSTALLED) == second and LEDGER.stat().st_ino == old_inode
+        with LoopbackMCP(token=token, allow_mutations=True, timeout=60) as client:
+            verify(client, project, "1.4.0-rc.2", 9, box_id, original, create_args, native_pid)
+            read = call_op(client, "box_exec", {"box_id": box_id, "argv": ["cat", "/tmp/schema-evolution-proof"]}, "read-after-same-schema")
+            guest_output(client, read, b"schema-evolution-proof")
+        assert not FENCE.exists() and not STAGED.exists()
+        print("E3A_INSTALLED_SCHEMA_EVOLUTION=PASS", source, os.environ["SCHEMA_HEAD"], flush=True)
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])

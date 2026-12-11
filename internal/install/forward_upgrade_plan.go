@@ -18,8 +18,8 @@ import (
 const legacyForwardBaseline = "scoped-v2-schema8-forward-v2"
 const schema9ForwardBaseline = "scoped-v2-forward-v3"
 
-// Activation remains at the published v8 baseline until every current
-// reader, installer and acceptance consumer is reconciled in E3a.4.
+// Schema 9 is the active development candidate; installed migration
+// acceptance and publication remain separate gates.
 const ForwardBaseline = schema9ForwardBaseline
 const ForwardStateSchema = 9
 
