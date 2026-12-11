@@ -456,3 +456,49 @@ make an upgrade pass. Preserve its state, claim and historical identity.
   timeout in the preceding demo lane is distinct from a product failure.
   Cross-schema retention, unresolved shared effects and unproven native
   lineage remain outside this new same-schema retention path.
+
+
+### P2b.4 checkpoint — multi-original and historical lineage
+
+- P2b.4a PASS: real SQLite test with two independent pinned Box-local UNKNOWN
+  originals; complete set required, seal order independent, replay stable,
+  third unreviewed destructive original refused, original claims and digest
+  unchanged. Commit `9a1dc53f8eb54da6e1d1befb87ced74a5e4b113f`, original
+  `0b38d66e77ff60066de5025ef2c57d64` guest exit zero.
+- Added explicit historical development-version transition regressions and
+  wrapper review validation for local originals with/without independent
+  Project evolution (including wrong count, boolean count, reordered or
+  duplicate IDs, malformed hashes, conflicting legacy routes, schema route).
+  Commit `775219d3d7d59950735a75aa39c3a817e9ea82f6`; source test original
+  `e8005138f714011d15dfc3fd5d6364ba`, Go focused PASS, 30 Python tests PASS.
+- Local candidate `1.4.0-rc.3` at exact source `9a1dc53f`, original
+  `64e97d95b2fa611013aa3ad69dabb5c2` guest exit zero. Source lab
+  `/tmp/pr283-p2b4-rc3.Ckua2T/`, binary SHA256
+  `97bfe3d75df785a126045720872eab6c5b30db235fa837bb11d1d3c63ec3a5c3`,
+  generated standalone installer SHA256
+  `12bbc89be14b061746e9b4178cdddfddda9bbf2685a40b02a85ff8ce67cf53e6`.
+  The later commits change tests/docs only; RC identity is not the latest head.
+- P2b.4d partial installed evidence: L0 disposable prior upgrade lab
+  `pr247-p5-stable-upgrade-lab` (UUID
+  `6c3f3944-a564-47d7-b5e4-9ea202f671c9`) has an intact installed
+  `1.1.1-dev.p5`, Schema 8 and zero owned live Boxes/UNKNOWNs.
+  Native copy `08c1426e6cb9c2b0b1abdd1de0875cce`; exact digest verified.
+  RC.3 real read-only `upgrade-plan` original
+  `22043fefedfeaf293f3fd8d48a39dc07` guest exit zero, ready=true, no blockers,
+  same schema, reviewed four Project defaults (backup/image compression,
+  interception and GPU). Installed binary remains unchanged.
+  This lab retains separate native Project fixtures from P1.4, so it was
+  not used for destructive retirement or represented as UNKNOWN acceptance.
+- Actual test3 still reports `1.2.0-0.gpu.9` / Schema 8, same supported
+  baseline in its exact source, and the same retained UNKNOWN
+  `ff803682f851521acb63f3dad9dea7e0`. Source SemVer/lineage admissible,
+  actual installed manifest and local-original review not yet proved.
+  Outer L0 Host access refused again with
+  RESOURCE_SCOPE_UNVERIFIED_OR_LOCKED; activity identifies a new stdout GC
+  REVIEW_REQUIRED original `0fd7a75a257312a4dc55d79f2397dc33`. No additional
+  release or mutation attempted. Do not confuse outer GC with inner UNKNOWN.
+- P2b.4b/c OPEN: a dedicated installed fixture with a genuine or explicitly
+  labeled test-only acknowledged power original and native inactivity,
+  upgrade and offline archive interruption/Resume. No actual upgrade or
+  uninstall executed this checkpoint. Exact-head CI and test3 actual review
+  and acceptance remain open.
