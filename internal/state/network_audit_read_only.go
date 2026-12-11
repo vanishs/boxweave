@@ -129,6 +129,20 @@ func OpenNetworkAuditReadOnly(path string) (*Store, error) {
 
 // Share the protected metadata connection, never root-audit authority.
 func openProtectedReadOnly(path string) (*Store, error) {
+	return openProtectedReadOnlyVersion(path, SchemaVersion)
+}
+
+// OpenForwardNetworkAuditReadOnly is an exact-version observation adapter
+// for the forward coordinator. It preserves query-only and inode pinning.
+// No recovery or migration write authority follows from this handle.
+func OpenForwardNetworkAuditReadOnly(path string, version int) (*Store, error) {
+	if _, err := schemaDefinitionFor(version); err != nil {
+		return nil, ErrDiagnosticInvalid
+	}
+	return openProtectedReadOnlyVersion(path, version)
+}
+
+func openProtectedReadOnlyVersion(path string, version int) (*Store, error) {
 	parent, file, err := inspectNetworkAuditIdentity(path)
 	if err != nil {
 		return nil, err
@@ -157,9 +171,20 @@ func openProtectedReadOnly(path string) (*Store, error) {
 		_ = out.Close()
 		return nil, fmt.Errorf("SQLite audit connection did not enforce query-only mode: %v", err)
 	}
-	if err := out.validateExistingSchema(); err != nil {
+	var validation error
+	if version == SchemaVersion {
+		validation = out.validateExistingSchema()
+	} else {
+		definition, e := schemaDefinitionFor(version)
+		if e != nil {
+			validation = e
+		} else {
+			validation = validateExactSchemaContext(context.Background(), out.db, version, definition.ddl, definition.indexes)
+		}
+	}
+	if validation != nil {
 		_ = out.Close()
-		return nil, err
+		return nil, validation
 	}
 	// A lifetime-idle SQLite reader can pin the old WAL-index after the
 	// controller dies between WAL sync and commit publication. Release
