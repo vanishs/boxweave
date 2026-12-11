@@ -736,3 +736,79 @@ The later source commit `a0942c8d779c556b8ea9c338099c54d932a602c3` changes only 
   installed matrix 48728138409 were running; S2 48728138408 pending.
   No public RC release or merge. This documentation commit is after
   the installed candidate's implementation source.
+
+
+### P3.2 — actual test3 metadata lifecycle and independent installed gate
+
+Actual authenticated L1 test3 MCP, installed RC.5 / `d55d63bf`, original
+GPU Box and original UNKNOWN retained. Four dedicated disposable
+non-GPU test Boxes, no existing workload mutation.
+
+- Create running `pr283-p3-meta-a` / `8d160b8e-1d43-4261-b680-09ae6dd72e70`
+  original `359f596e4fcf4d80267db4fdd02b97dd`, and stopped
+  `pr283-p3-meta-b` / `6a1966ba-2206-426e-9464-21b19aed82b2`
+  original `548fab421c6099c6d319cb346c0185a2`, both SUCCEEDED.
+  Exact owned detail returned the matching native local user.* config,
+  not a SQL mirror.
+- Live set/remove patch `1f40051ce1134ffa80c769df851d72fd` SUCCEEDED,
+  PID remained 8002, native create marker and UUID unchanged, note
+  round-tripped as the nonsecret Unicode test value "空 格". Identical
+  replay returned the same receipt; changed intent with the same key
+  returned IDEMPOTENCY_CONFLICT. Invalid key, reserved internal
+  key, reserved cloud-init key and overlapping set/remove all refused.
+  Conjunctive literal filter topic=ci.v1 and project existence:
+  three pages scanned one Box each, first two pages empty with next
+  cursor, final page matched A only, not B (ciXv1) or the original GPU
+  Box. Reusing cursor under different filter refused.
+- Snapshot create `756a87cdc13e009f591afe2abf6133ad`, later metadata
+  update `b64de12baa73984265162e14cbb4e945`, restore
+  `a835b14f904c2d9a4d96642d8aae22d6`, snapshot delete
+  `a7f65c7c86b2c7352e029feaee8c3f1c` all SUCCEEDED.
+  Disk-only restore retained current topic=after and UUID, not the
+  snapshot's old metadata. Clone `5e20e3ca3ade5532fd78bef2cb106f1a`
+  produced `77f661d4-fdf9-439f-a8d0-01b466ef17a0` with exactly
+  origin=explicit; source metadata not inherited. Backup
+  `9778d14356d0987d403f78ce871b07a6`, export
+  `b730e22c215b0a8c4f510860d9404521`, import
+  `21952e27d6cc7b180c75dc29a5cb5b87` all SUCCEEDED;
+  imported `23d8acc6-cba4-4ad7-907d-f0690eb54896` had exactly
+  origin=import, native local config confirmed. Rebuild B from
+  the exact available owned Clone image (catalog had no aliases),
+  `26667907d48f798a594399fd47b767c2` SUCCEEDED, preserved its
+  original UUID and topic=ciXv1. A start
+  `284855766270c28a357a32ccdcc0f03d` SUCCEEDED and metadata
+  unchanged; final stop `208a9a72a18826d333e50831c857b271` SUCCEEDED.
+- Cleanup of exact test-only backup, two intermediate owned images
+  and sealed artifact SUCCEEDED:
+  `4e28c6937b502156cd955ed38ef29215`,
+  `971afc97230b0afa64cd0d8f32402f2b`,
+  `5dbb74c800c7cea2bfe8f17c705c96cd`,
+  `a1c6b659d06586368877cf80d070c4ea`.
+- **Observed remaining isolation limitation:** exact Box Delete of the
+  new stopped Clone refused UNKNOWN_BLOCKER, NOT_ADMITTED, identified
+  the unrelated retained original `ff803682f851521acb63f3dad9dea7e0`.
+  This is not a metadata value defect. Current `internal/state/store.go`
+  admission applies a project-wide barrier to `cascade` (including
+  ordinary pinned bindings); `validateDeleteAdmission` regards pinned
+  address fences as cleanup dependencies. The dependent Delete and root
+  Peer/ACL cleanup path has independent global proofs. Do not bypass
+  those proofs or release the original to clean fixtures. P3.3 must
+  distinguish genuine shared effects from safely isolated local effects,
+  including the root executor, before considering any change. No
+  change to admission or actual protection in this checkpoint.
+  All four test Boxes intentionally left stopped, owned and individually
+  identifiable; all other test-only archive artifacts cleaned.
+  Final L1 list showed original GPU Box still Stopped/CONFIGURED,
+  user_metadata={}, same original UNKNOWN receipt and RETAINED claim.
+- Exact-head CI at `faede15008fb638bff0629852d0be717a4cb377a`: Quality Gate 48729099195 SUCCESS,
+  installed Schema Evolution 48729099176 SUCCESS, all six lanes
+  (demo, fresh-v8, released 1.3.2 baseline, 1.2.0, 1.1.0, 1.0.0).
+  Job 149793778457 logs explicitly contain
+  `P19_INSTALLED_NATIVE_METADATA=PASS faede15008fb638bff0629852d0be717a4cb377a`,
+  including successful independent Box Delete assertions in the ordinary
+  installed environment. S2 48729099179 pending at observation.
+  Thus P1.9 ordinary installed metadata gate PASS and P3.2 metadata
+  behavior verified; test3 Delete/cleanup across unrelated UNKNOWN is
+  still open under P3.3, not represented as full test3 lifecycle PASS.
+  Physical GPU runtime verification and P4 final review still open.
+  No release, merge or code changes in this evidence checkpoint.
