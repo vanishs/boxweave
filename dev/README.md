@@ -166,11 +166,12 @@ source wrapper. Transfer the binary and receipt through the existing
 authorized file transport. `candidate-import` takes the reviewed receipt
 digest, explicit received binary path and matching local source. It
 verifies bytes, commit/tree, version, architecture and wrapper digest,
-including the generated installer's authoritative core and exact render parity
-when present, then makes an exclusive private copy without executing it.
-Historical inline-installer receipts remain valid for their exact historical
-source; a receipt missing the new core identity is not valid for generated
-source. Reissue evidence from the exact build instead of editing receipts.
+including the canonical checkout launcher and authoritative core (or exact
+historical embedded render) when present, then makes an exclusive private
+copy without executing it. A checkout-wrapper digest is not a standalone
+Release installer digest. Historical inline-installer receipts remain valid
+for their exact source; a receipt missing a required core identity is not
+valid for a core-backed source. Reissue evidence from the exact build instead of editing receipts.
 
 The typed `candidate-export` stage references an earlier successful
 workspace build with `build_from`; `candidate-import` accepts the reviewed

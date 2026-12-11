@@ -16,6 +16,7 @@ In a checkout use the matching source's documentation. Without one, use the offi
 | --- | --- |
 | Capabilities, examples and setup | `docs/product/PRODUCT.md`, `docs/getting-started/USE_BOXWEAVE.md`, `docs/getting-started/CONNECT_MCP.md` |
 | Tool inventory and precise behavior | `docs/design/MCP_TOOLS.md`, `docs/design/MCP_SCHEMA.json` if present, `docs/design/MCP_TOOL_CONTRACTS.md` |
+| Instance-local user metadata | `docs/design/MCP_TOOL_CONTRACTS.md#instance-local-user-metadata`; use the matching schema, not tool count or database version, to establish support. |
 | Original effects, permissions and network | `docs/design/OPERATIONS.md`, `docs/design/SECURITY.md`, `docs/design/NETWORK.md` |
 | Independent Volume backup, portability and direct files | `docs/design/MCP_TOOL_CONTRACTS.md#independent-volume-portability` |
 | Sealed Artifact delivery to Host or independent recipient | `docs/getting-started/ARTIFACT_HANDOFF.md` |

@@ -7,7 +7,9 @@
     "internal/peerscope": "peer network operations",
     "internal/networklimits": "peer network",
     "internal/native": "native nesting network operations",
-    "internal/state": "operations checkpoint",
+    "internal/state": "operations checkpoint sqlite",
+    "internal/usermetadata": "user metadata mcp contract",
+    "tests/schema_evolution": "sqlite schema evolution migration",
     "internal/control": "mcp operations security",
     "dev": "development skill workflow checkpoint",
     "scripts": "tool testing verification"

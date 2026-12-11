@@ -12,6 +12,8 @@ Before declaring a required positive assertion untested, locate its existing fix
 
 When many matrix jobs fail, compare the original failed-step names and dependency/setup paths before treating each as a separate defect. Read one representative original log per distinct suspected failure group, including different lane families where applicable. Confirm the same concrete error and common source caller before grouping; retain differing or uninspected jobs as separate or unverified, not as proved identical. A failing shared setup prevents downstream assertions from running. Fix the shared cause and exercise its smallest relevant fixture; then let the applicable normal gates establish downstream results. Do not bulk rerun unchanged failing inputs merely to count failures. In #247, 32 failed N2 jobs and a failed S2 aggregate prompted two representative logs (mapped and independent); both stopped at the same H3A setup, while S2.5 passed. See the [original observation](https://github.com/vanishs/boxweave/pull/247#issuecomment-7481504490). The sampled diagnosis was not a full per-job cause census.
 
+If the installed lane itself succeeds but a final evidence gate fails, compare the exact producer's emitted marker and identity with both the lane gate and aggregate witness map. Fix stale consumers together; verify rejection when the required witness is absent. Replay of extracted original evidence is a local check, not a new hosted result.
+
 The direct reporter can use an existing scoped token, or an explicitly selected public diagnostic for public data, never automatic fallback. Supply real values and a new private path:
 
 ```sh

@@ -61,6 +61,19 @@ class WitnessMap(unittest.TestCase):
                 report=run(lane,fixture(lane))
                 self.assertEqual(report["acceptance"],"INDEPENDENT_REVIEW_REQUIRED")
 
+    def test_installed_schema_marker_matches_production_and_both_consumers(self):
+        root = Path(__file__).resolve().parents[1]
+        state = (root / "internal/state/store.go").read_text()
+        version = re.search(r"(?m)^const SchemaVersion = (\d+)$", state)[1]
+        expected = "P1B_SCOPED_INSTALLED_SCHEMA" + version + "_EXACT=PASS"
+        marker = r"P1B_SCOPED_INSTALLED_SCHEMA\d+_EXACT=PASS"
+        for path in ("scripts/pr191_scoped_schema_refusal.py", "scripts/pr191_n2_installed_gate.sh"):
+            self.assertEqual(re.findall(marker, (root / path).read_text()), [expected], path)
+        self.assertEqual([x for x in requirements(ROWS, "scoped-s2-native")
+                          if re.fullmatch(marker, x)], [expected])
+        with self.assertRaisesRegex(ValueError, "missing lane witnesses"):
+            run("scoped-s2-native", [x for x in fixture("scoped-s2-native") if x != expected])
+
     def test_workflow_lanes_exact_partition(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/v1-n2-installed-lifecycle.yml").read_text()
         modes = set(json.loads(re.search(r"mode: .*?\|\| '(\[.*?\])'", workflow)[1]))

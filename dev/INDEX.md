@@ -22,13 +22,14 @@ The [task-based documentation map](../docs/INDEX.md#develop-and-verify) identifi
 | knowledge.developer-start | Develop BoxWeave source, checkout, build candidate, any environment | [developer guide](../docs/development/README.md) | Existing |
 | knowledge.mcp-connect | Connect client, local remote MCP, OAuth, Cloudflare tunnel, proxy | [connection guide](../docs/getting-started/CONNECT_MCP.md) | Existing |
 | knowledge.workflow | Optional development examples | [workflow](../docs/development/AGENT_WORKFLOW.md) | Existing |
-| knowledge.mcp-contracts | MCP schema, file, wire tool contract | [Catalog](../docs/design/MCP_TOOLS.md), [contracts](../docs/design/MCP_TOOL_CONTRACTS.md) | Existing |
+| knowledge.mcp-contracts | MCP schema, file, wire tool contract, native user metadata | [Catalog](../docs/design/MCP_TOOLS.md), [contracts](../docs/design/MCP_TOOL_CONTRACTS.md) | Existing |
 | knowledge.release | Release version publication candidate | [Release operations](../docs/process/RELEASE_OPERATIONS.md), [versioning](../docs/process/VERSIONING.md) | Existing |
 | knowledge.operations | Original Operation, UNKNOWN | [Operations](../docs/design/OPERATIONS.md), [recovery](../docs/process/UNKNOWN_MANUAL_RECOVERY.md) | Existing |
 | knowledge.checkpoint | Resume, interruption | [contract](../docs/development/TASK_CHECKPOINT_CONTRACT.md) | Existing |
 | knowledge.network | Peer, Forward, native networking | [network](../docs/design/NETWORK.md) | Existing |
 | knowledge.nesting | BoxWeave-on-BoxWeave, independent nested host, lab capabilities | [nesting](../docs/design/NESTING.md) | Existing |
-| knowledge.maintenance | Installer/uninstaller, diagnostic | [install](../docs/getting-started/MANUAL_INSTALL.md), [Doctor/Recover](../docs/process/DOCTOR_RECOVER.md) | Existing |
+| knowledge.schema-evolution | SQLite schema evolution, migration pairs, preservation and isolated demo | [executable example](../tests/schema_evolution/README.md), [schema plan](../docs/development/SCHEMA_EVOLUTION_PLAN.md) | Existing |
+| knowledge.maintenance | Installer/uninstaller, diagnostic, Project evolution | [install](../docs/getting-started/MANUAL_INSTALL.md), [Doctor/Recover](../docs/process/DOCTOR_RECOVER.md) | Existing |
 | skill.task-resume | Continue, handoff, dirty work, lost response | [boxweave-task-resume](../.agents/skills/boxweave-task-resume/SKILL.md), [legacy identity](skills/task-resume/SKILL.md) | Initial |
 | skill.boxweave-usage | Own workloads, Box lifecycle, storage, connectivity, product capabilities | [boxweave-usage](../.agents/skills/boxweave-usage/SKILL.md) | Initial |
 | skill.boxweave-diagnostics | Live controller or owned Box symptoms, readiness, operation, capacity, network or version mismatch | [boxweave-diagnostics](../.agents/skills/boxweave-diagnostics/SKILL.md) | Initial |

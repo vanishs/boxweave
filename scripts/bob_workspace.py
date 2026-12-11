@@ -66,8 +66,9 @@ def _wrapper_bytes(record):
 def wrapper_record(root, name="install.sh"):
     """Bind the checkout entrypoint and the implementation it uses.
 
-    The old inline installer has no separate core; new generated sources
-    must be exact renderings. This is source evidence, not approval.
+    The old inline installer has no separate core. A core-backed source
+    must use the canonical launcher or exact historical rendering.
+    This is checkout source evidence, not standalone packaging or approval.
     """
     root = absolute(root)
     if name not in ("install.sh", "uninstall.sh"):

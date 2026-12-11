@@ -97,6 +97,22 @@ class DiscoveryTests(unittest.TestCase):
                      "artifact download for another repository"):
             self.assertEqual(query(text)[0]["assets"], [])
 
+    def test_native_metadata_and_schema_evolution_navigation(self):
+        for phrase in ("Box user metadata", "user_metadata_filter", "原生用户元数据"):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(query(phrase)[0]["assets"][0]["id"], "knowledge.mcp-contracts")
+        for phrase in ("schema evolution", "数据库 Schema 演进", "schema migration pair"):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(query(phrase)[0]["assets"][0]["id"], "knowledge.schema-evolution")
+        for path, expected in (("internal/usermetadata/metadata.go", "knowledge.mcp-contracts"),
+                               ("internal/state/schema_migration_apply.go", "knowledge.schema-evolution")):
+            result, code = context.run(argparse.Namespace(path=[path], query="", limit=3,
+                                                         all=False, compact=True), ROOT)
+            self.assertEqual(code, 0)
+            self.assertIn(expected, [row["id"] for row in result["assets"]])
+        self.assertEqual(query("Box user metadata for another repository")[0]["assets"], [])
+        self.assertEqual(query("schema evolution for another repository")[0]["assets"], [])
+
     def test_compact_keeps_order_and_paths(self):
         full = query("CI failure")[0]
         compact = query("CI failure", compact=True)[0]
