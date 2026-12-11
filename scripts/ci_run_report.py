@@ -259,6 +259,19 @@ def routes(root,source,event,base=None,ref=None):
     elif event=="push":
         if ref=="v1":
             scope="FULL";expected[QUALITY]="EXPECTED"
+            # A VERSION delta alone is not an authorized Stable merge. The
+            # original runtime event and journal may defer RC.1 only.
+            try:
+                selector=git_at(root,source,"scripts/ci_change_scope.py")
+                if "def stable_version_preparation_push(" in selector and "prebuilt-build:" in q:
+                    if base is None:
+                        conditional_distribution_build=True
+                    else:
+                        require(SHA.fullmatch(base),"invalid route base")
+                        delta=subprocess.check_output(["git","-C",str(root),"diff","--name-only","--no-renames","-z",base,source,"--"],timeout=15)
+                        conditional_distribution_build=delta==b"VERSION\0"
+            except (subprocess.SubprocessError,OSError,UnicodeError):
+                pass
             if not combined: expected[DIST]="EXPECTED"
         elif ref and re.fullmatch(r"release/v1\.\d+\.\d+-rc\.[1-9]\d*",ref):
             scope="FULL";expected[DIST]=expected[N2]="EXPECTED"

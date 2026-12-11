@@ -314,6 +314,90 @@ class ChangeScopeTests(unittest.TestCase):
                 self.git("update-ref", "-d", "refs/remotes/origin/release-intent-journal")
                 self.assertFalse(scope.stable_version_preparation_pr())
 
+    def test_stable_version_merge_defers_only_speculative_build(self):
+        from release_intent import new_intent, apply_event
+        from release_repository import PRODUCTION
+        from test_release_intent import plan
+        self.write("VERSION", "1.0.0\n")
+        self.commit("VERSION")
+        base = self.git("rev-parse", "HEAD")
+        self.write("VERSION", "1.0.1\n")
+        self.commit("VERSION")
+        branch = self.git("rev-parse", "HEAD")
+        tree = self.git("rev-parse", branch + "^{tree}")
+        merged = self.git("commit-tree", tree, "-p", base, "-p", branch, "-m", "merge VERSION")
+        self.git("checkout", "--detach", merged)
+        self.git("update-ref", "refs/remotes/origin/v1", merged)
+        row = new_intent(plan(base, "v1.0.1"), run_id=11, actor="fixture")
+        for state, facts in (("BRANCH_PENDING", {}), ("BRANCH_READY", {"branch_sha": branch}),
+                             ("PR_PENDING", {}), ("PR_READY", {"pr_number": 42})):
+            row = apply_event(row, state, facts)
+
+        def journal(*rows):
+            def git_input(data, *args):
+                return subprocess.check_output(["git", *args], cwd=self.repo, input=data).decode().strip()
+            blob = git_input(json.dumps({"format": 1, "intents": dict(rows)}).encode(),
+                             "hash-object", "-w", "--stdin")
+            tree = git_input(f"100644 blob {blob}\tjournal.json\n".encode(), "mktree")
+            commit = self.git("commit-tree", tree, "-m", "journal")
+            self.git("update-ref", "refs/remotes/origin/release-intent-journal", commit)
+
+        event = {"repository": {"id": PRODUCTION.id}, "ref": "refs/heads/v1",
+                 "before": base, "after": merged, "forced": False,
+                 "created": False, "deleted": False}
+        with tempfile.TemporaryDirectory() as tmp, chdir(self.repo):
+            event_file = Path(tmp) / "event.json"
+            event_file.write_text(json.dumps(event))
+            output = Path(tmp) / "output"
+            env = {"GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/v1",
+                   "GITHUB_REF_PROTECTED": "true", "GITHUB_RUN_ATTEMPT": "1",
+                   "GITHUB_SHA": merged, "GITHUB_EVENT_PATH": str(event_file),
+                   "CI_EVENT_NAME": "push", "CI_REF": "refs/heads/v1",
+                   "CI_BEFORE_SHA": base, "GITHUB_OUTPUT": str(output)}
+            with patch.dict(os.environ, env):
+                self.assertFalse(scope.stable_version_preparation_push())
+                journal((row["intent_id"], row))
+                self.assertFalse(scope.stable_version_preparation_push())  # not authorized to merge
+                pending = apply_event(row, "MERGE_PENDING", {})
+                journal((row["intent_id"], pending))
+                self.assertTrue(scope.stable_version_preparation_push())  # merge readback can lag
+                ready = apply_event(pending, "SOURCE_READY", {"merged_source": merged})
+                journal((row["intent_id"], ready))
+                self.assertTrue(scope.stable_version_preparation_push())
+                self.assertEqual(scope.classify(), (True, "PROTECTED_OR_RELEASE_FULL", True))
+                with patch.object(sys, "argv", [str(CHECKER), "--distribution"]):
+                    scope.main()
+                values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+                self.assertEqual((values["full"], values["catalog"], values["build"]), ("true", "true", "false"))
+                for key, value in (("forced", True), ("created", True), ("deleted", True),
+                                   ("before", branch), ("after", branch), ("ref", "refs/heads/other"),
+                                   ("repository", {"id": 99})):
+                    event_file.write_text(json.dumps({**event, key: value}))
+                    self.assertFalse(scope.stable_version_preparation_push(), key)
+                event_file.write_text(json.dumps(event))
+                for key, value in (("GITHUB_RUN_ATTEMPT", "2"), ("GITHUB_REF_PROTECTED", "false"),
+                                   ("GITHUB_EVENT_NAME", "workflow_dispatch"), ("GITHUB_SHA", branch)):
+                    with patch.dict(os.environ, {key: value}):
+                        self.assertFalse(scope.stable_version_preparation_push(), key)
+                wrong = apply_event(pending, "SOURCE_READY", {"merged_source": branch})
+                journal((row["intent_id"], wrong))
+                self.assertFalse(scope.stable_version_preparation_push())
+                journal((row["intent_id"], ready), ("f"*64, ready))
+                self.assertFalse(scope.stable_version_preparation_push())
+                journal((row["intent_id"], ready))
+                self.git("update-ref", "refs/remotes/origin/v1", branch)
+                self.assertFalse(scope.stable_version_preparation_push())
+                self.git("update-ref", "refs/remotes/origin/v1", merged)
+                self.git("checkout", "--detach", branch)
+                self.assertFalse(scope.stable_version_preparation_push())
+                self.git("checkout", "--detach", merged)
+                self.git("update-ref", "-d", "refs/remotes/origin/release-intent-journal")
+                output.unlink()
+                with patch.object(sys, "argv", [str(CHECKER), "--distribution"]):
+                    scope.main()
+                values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+                self.assertEqual((values["full"], values["build"]), ("true", "true"))
+
     def native_event(self, **changes):
         from release_repository import PRODUCTION
         repo = {"id": PRODUCTION.id}

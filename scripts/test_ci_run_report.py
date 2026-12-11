@@ -366,6 +366,22 @@ class CommittedRoutes(unittest.TestCase):
         self.assertEqual(quality["distribution-build / v1-linux-amd64-cgobuild"],"CONDITIONAL")
         self.assertEqual(quality["distribution / v1-exact-source-two-arch-manifest"],"CONDITIONAL")
 
+    def test_stable_push_build_scope_is_conditional_not_acceptance(self):
+        self.change("scripts/ci_change_scope.py")
+        (self.root/"scripts/ci_change_scope.py").write_text(
+            (ROOT/"scripts/ci_change_scope.py").read_text())
+        self.git("add",".");self.git("commit","-qm","selector")
+        base=self.git("rev-parse","HEAD")
+        version=self.change("VERSION")
+        r=ci.routes(self.root,version,"push",base,ref="v1")
+        self.assertTrue(r["conditional_distribution_build"])
+        jobs=ci.expected_jobs(ci.QUALITY,r,"push",True)
+        self.assertEqual(jobs["quality-gate"],"REQUIRED")
+        self.assertEqual(jobs["distribution / v1-source-quality-release-tooling"],"REQUIRED")
+        self.assertEqual(jobs["distribution-build / v1-linux-amd64-cgobuild"],"CONDITIONAL")
+        source=self.change("internal/control/tool.go")
+        self.assertFalse(ci.routes(self.root,source,"push",base,ref="v1")["conditional_distribution_build"])
+
     def test_pr_push_rc_manual_and_historical_entrypoints(self):
         for ref,expected in (("v1",{ci.QUALITY:"EXPECTED"}),
                              ("feat/v1-normal",{}),

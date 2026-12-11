@@ -228,6 +228,84 @@ def stable_version_preparation_pr() -> bool:
         return False
 
 
+def stable_version_preparation_push() -> bool:
+    """Omit only speculative RC.1 builds on the exact protected VERSION merge.
+
+    The release journal may still be MERGE_PENDING while the merge push
+    starts. Its already-authorized branch and PR, exact two-parent commit,
+    and identical regular VERSION-only tree establish the narrow scope.
+    This is neither protected Quality nor prepared Stable acceptance.
+    """
+    try:
+        from release_plan import load_json
+        from release_intent import validate_intent
+        from release_intent_remote_store import MAX_JOURNAL
+        from release_repository import PRODUCTION, require_plan
+
+        if (os.environ.get("GITHUB_EVENT_NAME") != "push"
+                or os.environ.get("GITHUB_REF") != "refs/heads/v1"
+                or os.environ.get("GITHUB_REF_PROTECTED") != "true"
+                or os.environ.get("GITHUB_RUN_ATTEMPT") != "1"):
+            return False
+        with pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).open("rb") as stream:
+            raw = stream.read(4 * 1024 * 1024 + 1)
+        if len(raw) > 4 * 1024 * 1024:
+            return False
+        event = load_json(raw)
+        base, head = event["before"], event["after"]
+        if (event["repository"]["id"] != PRODUCTION.id
+                or event["ref"] != "refs/heads/v1"
+                or event.get("forced") is not False
+                or event.get("created") is not False
+                or event.get("deleted") is not False
+                or os.environ.get("GITHUB_SHA") != head
+                or not all(isinstance(x, str) and re.fullmatch(r"[a-f0-9]{40}", x)
+                           and x != "0" * 40 for x in (base, head))):
+            return False
+        parents = git("rev-list", "--parents", "-n", "1", "HEAD").decode().split()
+        if len(parents) != 3 or parents[:2] != [head, base]:
+            return False
+        branch = parents[2]
+        if (git("rev-list", "--parents", "-n", "1", branch).decode().split() != [branch, base]
+                or git("rev-parse", head + "^{tree}") != git("rev-parse", branch + "^{tree}")
+                or git("rev-parse", "origin/v1").decode().strip() != head):
+            return False
+        raw = git("diff", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff",
+                  "-z", base, head, "--").split(b"\0")
+        if len(raw) != 3 or raw[1:] != [b"VERSION", b""]:
+            return False
+        old_mode, new_mode, _, _, status = raw[0].decode("ascii").split()
+        if (old_mode, new_mode, status) != (":100644", "100644", "M"):
+            return False
+        journal = "refs/remotes/origin/release-intent-journal:journal.json"
+        if not 0 < int(git("cat-file", "-s", journal)) <= MAX_JOURNAL:
+            return False
+        data = load_json(git("show", journal))
+        if data["format"] != 1:
+            return False
+        matches = [(key, row) for key, row in data["intents"].items()
+                   if row.get("source") == base and row.get("branch_sha") == branch]
+        if len(matches) != 1:
+            return False
+        key, original = matches[0]
+        row = validate_intent(original)
+        plan = row["plan"]
+        require_plan(plan, PRODUCTION)
+        if (row["intent_id"] != key or row["branch"] != "release-intent/" + key
+                or row["state"] not in ("MERGE_PENDING", "SOURCE_READY", "PUBLISHING", "PUBLISHED")
+                or type(row.get("pr_number")) is not int or row["pr_number"] <= 0
+                or (row["state"] != "MERGE_PENDING" and row.get("merged_source") != head)
+                or plan["channel"] != "stable" or plan["version_change"] is not True
+                or plan["version_pr"] != {"base": "v1", "expected_base_sha": base,
+                                           "files": {"VERSION": plan["version"] + "\n"}}):
+            return False
+        return (0 < int(git("cat-file", "-s", head + ":VERSION")) <= 64
+                and git("show", head + ":VERSION") == (plan["version"] + "\n").encode())
+    except (OSError, subprocess.CalledProcessError, UnicodeError, ValueError,
+            TypeError, KeyError, AttributeError, IndexError, ImportError, RecursionError):
+        return False
+
+
 def classify() -> tuple[bool, str, bool]:
     """Full source gates also check the catalog; docs-only edits check it only when relevant."""
     event = os.environ.get("CI_EVENT_NAME", "")
@@ -459,7 +537,8 @@ def main() -> None:
         raise SystemExit("unsupported scope mode")
     full, reason, catalog = classify()
     build = full
-    if sys.argv[1:] == ["--distribution"] and full and stable_version_preparation_pr():
+    if sys.argv[1:] == ["--distribution"] and full and (
+            stable_version_preparation_pr() or stable_version_preparation_push()):
         # Keep full source checks. Only the speculative RC artifact is
         # redundant for a Stable version preparation.
         build = False

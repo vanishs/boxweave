@@ -398,3 +398,78 @@ run because this Box has no make; equivalent Python discovery was
 executed separately with the installed C compiler. Hosted exact-head
 rerun remains required. Do not start P3 implementation before resolving
 these acceptance failures; no publication or production effects.
+
+## P2 hosted acceptance and P3 — repeated exact-source work
+
+P2 correction 6f6b349: Quality 48781027282, Native 48781027158,
+Forward 48781027131 and schema 48781027098 all completed successfully.
+The installed checks now accept the current coordinator, without relaxing
+any of the original assertions. P2 closes implementation/hosted regression;
+cancellation and matched-cohort performance evidence remain P6.
+
+P3 reviewed current head 6f6b349 / protected base 01cd24e7. Two actual
+static reuse blockers were identified, not inferred from the hit rate:
+
+- Quality job 149969182783 on the P2 correction reported
+  STATIC_SOURCE_RECIPE common=quality-gate.yml, with all four individual
+  recipes matching, then RECIPE and retained=false. Exact diff from
+  protected v1 showed only the removed quality-job concurrency stanza
+  and comments before the retained static recipe boundary. Accept both
+  reviewed prefixes and the P3 exact prefix (only additional
+  pull-requests:read for authenticated merged-PR observations). No
+  wildcard workflow trust, no checker or fingerprint relaxation.
+- Protected pushes 48753752793 and 48755158721 made just one authenticated
+  metadata request before reporting unavailable event=pull_request.
+  Both original PR workflows had already completed successfully before
+  these lookups. Exact read-only observations 9bc1838df001cd2f5e477b021a45d1e6
+  showed the unique successful first-attempt original runs 48747235244
+  and 48754094077 had empty pull_requests arrays after merge.
+  The exact merge commit association query (operation
+  216a1314443c33ed815844076da37fb8) returned the single closed #284
+  with merged_at, exact merge SHA, original head SHA/branch and v1
+  base SHA. Three anonymous investigation reads only; runtime fallback
+  uses the authenticated read-only Quality token. Empty arrays (never
+  malformed/nonempty mismatches) may now acquire the complete unique
+  merged PR association using exact two-parent Git ancestry and equal
+  source trees. Re-observe the original run and association after archive
+  verification; preserve exact original first-attempt job, step,
+  artifact, tree, environment and group digests. Extra cost: two
+  authenticated association reads in the eligible missing-association
+  case, none when normal association is present. No acceptance based on
+  a public observation or transitive receipt.
+
+P3 also defers speculative RC.1 builds on the protected VERSION merge
+only, when authenticated checkout data and the replay-validated original
+Stable journal bind the nonforced protected push, first parent, exact
+one-parent VERSION-only branch, identical merged tree, original PR
+number, Stable plan and merge-authorized state. MERGE_PENDING covers
+the existing race before the writer records SOURCE_READY; subsequent
+states require exact merged_source. Missing, ambiguous, stale, unrelated,
+manual, forced, rerun, nonregular or mixed inputs keep both architecture
+builds. Required Quality, source distribution probes, current Stable
+prepared architecture builds/package/seal and all release-native lanes
+remain unchanged. The original same-run prebuild decision remains
+authoritative at finalize. The historical duplicate build cost was
+4.7 runner-min on 48755158721, not a measured new saving.
+
+S1 already consumes same-run common Quality evidence; its unique checks
+and exact architecture Go/CGO/SQLite builds are not substitutes for
+protected source validation. No broader test/race or binary reuse was
+adopted without independent input and actual performance proof. Static
+environment/tool/image fingerprints remain deliberately strict, so
+environment mismatch, expired evidence or an unavailable observation
+still executes current checks. No waiting/polling added; the existing
+20-second optional reuse read budget remains.
+
+Hosted matched merge/Stable VERSION observations, actual reuse and
+net benefit are still pending. No formal release or merge was performed.
+
+Verification: 107 focused regression cases passed; after final association
+re-observation hardening, full Python discovery passed 1384 tests plus
+9 H3A checks; format 2326 files, YAML 36 files and staged whitespace
+passed (operation 8cb8dcdb5d4980179b04fffb98b885c2, exit 0).
+P2 schema lane logs 149969318628, 149969318701 and 149969318708 show
+all three historical upgrades starting within 1.32 s and completing
+within a shared 155.80 s log window. Their prior serial lane durations
+summed to approximately 6.4 min before queue gaps; different source and
+runner observations, not a controlled total-run comparison.
