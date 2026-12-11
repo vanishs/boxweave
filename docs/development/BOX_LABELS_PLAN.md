@@ -416,3 +416,43 @@ the affected Box and original; do not force upgrade or settle without the
 supported original review. The accessible MCP endpoint does not provide
 controller-host installation authority. No target mutation is authorized
 by a read-only observation.
+
+## P2b — maintenance lifecycle and installer packaging
+
+Owner direction: a proven Box-local UNKNOWN must not be treated as a global
+controller maintenance failure. Do not settle an expired original merely to
+make an upgrade pass. Preserve its state, claim and historical identity.
+
+- P2b.1 source complete: thin 10-line install.sh, matching uninstall.sh;
+  canonical Python core and generated standalone distribution. Release
+  controller, exact-source verification, BOB and candidate/demo fixture paths
+  adjusted. Older standalone installer assets remain byte-identical. Commit
+  8755e9e32de5f75a545901ca4b0327307823aa50. Full 1361-test Python suite passed
+  at that source, including the six corrected installed-metadata call sites.
+- P2b.2 source complete: shared typed Box-local impact and exact original
+  ledger/claim witness. Same-schema Forward supports a bounded, sorted set
+  of distinct stopped, pinned, quiescent Box-local originals with expired
+  native receipts. Power and limited metadata/configuration updates covered;
+  shared networking/storage/device changes and unproven impacts remain
+  blockers. Configured GPU is not by itself a blocker when the exact stopped
+  device configuration is independently verified. Whole-ledger continuity
+  and all other native/maintenance gates remain. Existing reviewed legacy
+  leaves stay compatible. No new recovery permission or claim release.
+- P2b.3 source complete for the scoped offline archive reader and wrapper:
+  reuse the common impact proof for newly eligible originals, preserving
+  legacy exact Stop witness compatibility. All-target ownership, stopped
+  native state, quiescence, archive and approval remain independently
+  required. Do not equate this with non-destructive controller-only removal;
+  legacy offline retirement behavior remains unchanged.
+- P2b.2/3 commit cc54d69a731123f04c80452b3f949700d0626c1b, exact source tree
+  66d171702765f28aa64b8dbaae2b84e53ba8bafc. Focused Go state/native/install
+  and 44 Python tests passed, lab operation
+  7a599c177bcd4d4799ea535dd201acef (guest exit 0). Source tests are not an
+  installed acceptance result.
+- P2b.4 OPEN: full exact-head CI, current standalone release packaging
+  integration, isolated installed scoped upgrade/retirement regression,
+  then review and RC upgrade of the actual L1 test3 original. No L1 test3
+  mutation or destructive retirement was performed. An external Zabbly SSL
+  timeout in the preceding demo lane is distinct from a product failure.
+  Cross-schema retention, unresolved shared effects and unproven native
+  lineage remain outside this new same-schema retention path.
