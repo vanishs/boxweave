@@ -539,6 +539,49 @@ material evidence. Keep #283 as one reviewable feature plus foundation
 unless the implementation scope warrants a separate dependency PR;
 avoid unrelated E1/E3b/E3c rewrites.
 
+### Source implementation checkpoint (E3a.1–.2)
+
+- E3a.1 commit `aca5423013b2104de7e1efa1540121b76555001b`:
+  frozen historical Schema 8/9 definitions, exact pinned fingerprints
+  (`733d917c7bdb9a71ba101872c78dc84da9b2f39c2b603b4a57c2dd746780bb4e`
+  and `bdac465dc92d453378ca590fcce1a7275f39d1b78dd4faa2cc7befcd910db735`),
+  independent slices, closed ordered route planner, stricter new-label
+  TEXT DDL. Actual first/latest released source declarations compared in
+  isolated checkout. Go 1.26.10 focused tests (10 top-level tests plus
+  subtests) passed in 1.162s at original
+  `576927c230e849f11ff7231ea809180d` and 1.100s at exact committed tree
+  `0bdf51324b1e08d7e92595ce5319de2214d3ebba` (original
+  `e5af8cc7cac18743bcf87b4a7babfaa7`, exit 0).
+- E3a.2 commit `e777a1b3a490f77d58958be6655c813a0d5eabb6`:
+  typed, length-framed migration projection, actual SQLite storage classes,
+  exact text/blob bytes and numeric bits, row-order-independent
+  multiplicity-preserving digest, row/byte limits, source/target integrity
+  and FK checks, single-transaction route apply. Historical witness format
+  is unchanged. Tests reproduce the prior JSON BLOB/TEXT collision and
+  prove refusal; exercise null/empty/invalid UTF-8/numeric distinctions,
+  budget, rollback, synthetic two-edge failure, changed sealed rows and
+  already-committed target recognition. 13 top-level focused tests plus
+  subtests passed in 1.549s, original
+  `667f518223c5dde27a040511d6f9fbca`, exit 0.
+- Full state suite was interrupted by the guest command timeout (exit
+  124, original `afda14c892f34eaa0965c6f571d183d5`). A verbose follow-up
+  original `b207b2748ec1519e50f491e4dee2b600` is used to diagnose and
+  distinguish slow existing tests from actual regressions; no full-suite
+  pass is asserted here. Complete representative full-ledger/credential/
+  replay preservation fixtures and applicable full regression before
+  final acceptance; do not confuse focused source acceptance with
+  installed acceptance.
+
+Ordinary startup remains Schema 8. The upgrade plan, receipt and coordinator
+are still unchanged: E3a.3 must explicitly bind source and target schema
+and baseline, preserve legacy receipts, read only the reviewed old schema
+when inspecting an old ledger, acquire the existing exclusive lifetime and
+request fence, seal the typed witness, run an authorized service-identity
+transaction, distinguish precommit from postcommit Resume, then activate
+the matching target. No normal startup DDL, new generic migration endpoint,
+test3 write, installed upgrade, publication or merge was performed. E3a.3–.6
+are open.
+
 ### Acceptance matrix and CI strategy
 
 | Family | Required proof |
