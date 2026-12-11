@@ -4,9 +4,9 @@
 
 Owner-requested cross-layer follow-up, 2026-12-11. Initial exact v1 base
 `110297c9bffeb84a0d086e702734e1e84d2299f6` (PR #285 merge, after #283
-and #276). P0.0–P0.3 initial cross-layer investigation and source baseline
-are complete. Detailed per-action proof design, implementation and
-new installed acceptance remain open under P1–P7.
+and #276). P0.0–P0.3 initial investigation and baseline, and P1 common proof and
+compatibility design, are complete. Production implementation and new
+installed acceptance remain open under P2–P7.
 Do not treat historical verification as a new candidate's acceptance.
 
 Make uncertainty local to the actual affected effect and dependency
@@ -355,7 +355,7 @@ Prioritize implementation by dependency and operational impact:
    docs/Skills and exact final acceptance.
 
 P0 is the initial research and representative source-baseline gate.
-P1–P7 remain open. Complete individual per-action and installed
+P1 design is complete; P2–P7 remain open. Complete individual per-action and installed
 acceptance within the responsible phases; final criterion is
 restored actual functionality, not just absence of UNKNOWN labels.
 
@@ -396,6 +396,310 @@ retained archive from full removal. Genuine shared or unproved effects
 continue to block conflicting changes. Do not claim universal successful
 recovery for intrinsically unobservable effects.
 
+## P1 — common proof and compatibility contract
+
+Design checkpoint, exact P0 head `8850da2f9342130a9085f786b9a42f2ea86dec70`,
+unchanged production base `110297c9bffeb84a0d086e702734e1e84d2299f6`.
+This is the contract for P2–P7, not a claim that these new routes are
+implemented. The implementation may refine internal names with a recorded
+reason and equivalent tests. The existing #283 exception remains valid.
+
+### P1.1 — separate outcome, disposition, protection and operability
+
+Source findings: `state/store.go` AdmitScoped checks credential and exact
+replay before fresh-work barriers; transitionWithDetail and Recover persist
+state, event and specialized transfer/Forward state transactionally.
+`state/recovery.go` ReleaseRecoveryClaim records RELEASED and an UNKNOWN
+event, not a changed outcome or physically deleted claim. It specifically
+excludes several shared and child actions. However, general admission
+predicates ignore a RELEASED row for some claims, while Peer does not;
+`recovery_navigation.go` and `diagnostic_ledger.go` have their own legacy
+release exceptions. `forward_upgrade_witness.go` recognizes a narrower
+reviewed contained Update or exact retained originals. Therefore raw
+EXISTS(RELEASED) is not a cross-domain closure contract.
+
+Keep the original operation state vocabulary and exact same-key receipt.
+UNKNOWN means the original result is unproved, not that a Box is unusable,
+that its native task is active, or that historical evidence can never
+return. Keep the original Tracking ID, safe intent/digest, key digest,
+resource IDs, claims, actor/token IDs, recorded native ID, event and audit
+lineage. Never fabricate an original result to restore usability.
+
+| Dimension | Proposed internal values and invariant |
+| --- | --- |
+| Historical outcome | Existing state. UNKNOWN may settle SUCCEEDED/FAILED only via sufficient causal proof; closure alone never changes it. |
+| Incident disposition | ACTIVE (default for unresolved UNKNOWN), CLOSED_OUTCOME_UNKNOWN (reviewed abandonment after verified containment/current baseline), SETTLED (proved result). Derived IN_PROGRESS for live original/attempt; use existing historical projections for non-UNKNOWN. |
+| Effective protection | RETAINED; RELEASED_REVIEWED for exact proved claim scope; UNPROVEN when evidence is incomplete. Physical claim rows are historical lineage, not deletion targets. GC, dependent and Root holds are separate and cannot be cleared by an unrelated closure. |
+| Present operability | NOT_CHECKED, BLOCKED, BASELINE_VERIFIED for a named current effect scope, with observation time and witness. Actual formerly blocked workflow success is a separate acceptance result, not inferred from claim release. |
+
+A recovery attempt has its own operation ID, key, outcome and links to
+the original; no success inference from attempt admission or an UNKNOWN
+attempt. A closure receipt binds an authorized reviewer, original ID,
+exact released claim/effect set, disposition, reason code, ledger
+revision/digest and native/Root proof digest, and linked recovery
+attempt. A completed closure is one atomic logical commit; partial
+closure must retain protection until the applicable domain finalizer
+proves its whole intended release. Prefer one closure per original
+covering all its conflicting effects; do not add partial per-claim
+release semantics until a concrete domain requires and tests it.
+A closed original remains inspectable; subsequent new operations
+have new keys. Never reopen by replay; future contradictory evidence
+requires a new explicit diagnostic/review, not silent claim resurrection.
+
+### P1.2 — common effect-scope and conflict proof
+
+Use a private typed proof in internal/state with a native/Root observation
+adapter, not a second lock manager, a public override, or a permissive
+action allowlist. Reuse `normalizeAdmissionResourceKeys` (bounded internal
+keys, sorted/deduplicated; legacy single-resource digest unchanged),
+`DiagnosticOriginal` and domain-specific lineage. The current
+`readDiagnosticOriginalTxAuthority` binds exact original, actor/token,
+claim rows, ordered events and audits under a read transaction; its
+credential-active flag deliberately differs by observation purpose.
+Version new proof digests rather than changing existing v1 digest
+semantics. `maintenanceLocalIntent` already rejects duplicate/ambiguous
+JSON, noncanonical power requests and nonlocal Update fields; preserve
+its conservative behavior until a wider typed proof is actually tested.
+
+Represent two independent evidence dimensions:
+- Requested effect domain: NO_EFFECT_PROVED only with actual no-dispatch
+  or domain no-effect proof; BOX_LOCAL, LINKED_RESOURCES, PROJECT_SHARED,
+  HOST_SHARED, UNPROVEN. Typed intent/immutable identity and complete
+  dependency enumeration determine domain, not the native receipt,
+  error_class, injection origin, number of claims, or desired admission.
+- Current effect condition: LIVE, QUIESCENT_VERIFIED, TERMINAL_VERIFIED,
+  CONTAINED_VERIFIED, or UNPROVEN. Native ACK is evidence of dispatch,
+  never evidence of completion; absence of ACK is not no effect.
+
+A proof includes project, operation/attempt IDs, action/intent schema,
+target name/UUID/incarnation, exact sorted claims and dependent IDs,
+ownership/pin/fence witnesses, effect-domain version, event/audit digest,
+coverage status, independent native/Root proof and observed freshness.
+Separate immutable lineage from mutable authorization and current native
+condition; the original actor may be revoked, while a currently
+authorized reviewer can perform an approved local recovery. For remote
+recovery preserve its own actor/token requirements. Never expose raw
+claims, actor/token identities, private intent/output or raw evidence
+in public diagnostics.
+
+Conflict algorithm for a specific requested effect:
+1. Authenticate, honor exact replay before fresh-work checks. Determine
+   the requested effect and actual dependency closure, including
+   reservations, name reuse, attachment and parent/child relationships.
+2. Read all potentially overlapping operations/claims, GC, transfers,
+   lifecycle and shared policy reservations in one consistent SQLite
+   snapshot. Use bounded complete sets; at the existing 128-original
+   boundary detect item 129, refuse the affected proof and give a
+   diagnostic/paginated inventory route, never silently truncate.
+3. A verified terminal/closed incident does not itself conflict, but
+   its surviving native object and independent holds still do. Live
+   or unproved conflicting effect remains protected. Distinct proven
+   domains may progress if the requested action does not touch their
+   dependencies. Unknown scope is conservative over its possible
+   domain; never narrow by guessing from a name or missing row.
+4. For a fresh write or closure, revalidate exact snapshot, actor,
+   claims, all overlapping live/UNKNOWN attempts and reservations in the
+   same writer transaction used to admit or finalize. Native observations
+   occur outside that transaction under the existing appropriate guard/
+   reservation, followed by domain-specific reobservation and freshness
+   check. A drift or concurrent admission causes conflict/replan, not
+   retry of the effect. Preserve existing Root/native checks and locks;
+   no SQLite-only proof of native quiescence.
+5. Return a stable bounded conflict reason, exact authorized original
+   or dependent ID, domain, proof completeness, supported next action
+   and its prerequisite. Separate advisory readiness from apply
+   authority. A conflict proof is not an authorization, settlement or
+   closure; use the appropriate domain finalizer.
+
+Existing source seams:
+`checkGenericRecoveryScopeTx` checks resource, UUID/incarnation,
+shared peer/delete, overlapping claims, linked parent and GC.
+`deleteLocalSiblingsTx` independently proves exact scoped Create/pin
+lineage, complete distinct siblings, zero Peer/Forward/GC dependencies
+and exact binding/fence counts; Root checks stopped/idle native state.
+`readLocalOriginalLineageTx` currently requires POSTCONDITION_UNVERIFIED
+and unique native ID. P2 should split requested-scope lineage from
+historical ACK requirements, allowing missing-ACK local proof only
+after independent identity, inventory and quiescence/containment
+checks; keep the existing narrow success path and negative controls.
+`automaticRecoveryBarrier` currently excludes the entire Project for
+any unsettled operation_recover; replace only when the reviewed
+attempt's exact reserved scope and dependency proof allow independent
+recovery. Fair keyset progress must remain; closed originals must not
+consume active reconciliation slots indefinitely.
+
+### P1.3 — domain-specific proof and recovery boundaries
+
+| Intent/variant | Conservative effect scope and closure requirement |
+| --- | --- |
+| Start, Stop, Restart | Exact pinned Box; canonical intent and identity, native active-task inventory, stable stopped/idle or independently verified current power baseline. Missing or expired ACK does not prove historical power outcome. |
+| Update: description, supported boot.autostart, user metadata | Exact Box if canonical typed patch and immutable ownership verified; reobserve owned config and actual current baseline. |
+| Update: CPU, memory, disk, nesting, internet, GPU, other options | Linked/shared or unproved until exact capacity, storage, policy/device/privilege domain is established. Preserve the reviewed contained GPU Update path; no blanket single-Box classification. |
+| Create, Clone, Import | Reserved target name and possibly new UUID, source/image/snapshot/artifact, lifecycle/ACL/pins and capacity. Exact original stage/ownership, native presence or absence plus Root binding and reservation; use actual reviewed discard/adoption/containment route. Missing native ACK alone neither proves absence nor authorizes deletion. |
+| Delete, cascade | Target, private dependent children, pins and shared policy; retain #283 narrow pinned-only sibling case. Confirm exact children and Root effects before retiring parent, no generic RELEASED. |
+| Exec, readiness | Exact Box plus arbitrary guest effects, active Exec and outputs/GC. Undispatched OBSERVING is no effect; dispatched probe/Exec may be uncertain. Establish current guest/native quiescence and isolate dependent resources as needed; never invent exit code. Existing output/GC review independent of result. |
+| File create, mkdir, batch; transfer begin/range/finalize/abort | Box/path and transfer/staging, source/destination or artifact. Verify range/digest, exact staging and destination ownership, finalization/abort poststate and no live transfer; matching file bytes not causal proof. |
+| Snapshot create/delete/restore/update; backup create/export/delete | Box and exact child identity, archive/artifact/staging and storage. Use typed child verifier; restore may alter Box baseline, export may affect destination. |
+| Rebuild; image publish/import/promote/export/delete/alias | Box/source/target/fingerprint, aliases, storage and artifacts. Verify exact domain poststate and consumers, including separate staging or synchronous commit path; do not treat matching alias as causal proof. |
+| Artifact begin/chunk/commit/abort/delete/from_file/export_local | Exact artifact reservation, prefix, digest, staging/host delivery and source/destination. Verify publication/abort and external delivery evidence separately; never assume external delivery from local absence. |
+| Volume create/copy/resize/update/attach/detach/delete; snapshot/backup, export/import, file variants | Exact volume/name, pool, dependent child, attachments/Box and artifact. Verify actual consumer/attachment set, child and storage identity, transfer/staging poststate; no cross-volume or pool-wide bypass. |
+| Peer grant/revoke; Forward create/delete | Exact endpoints, policy/Root/ACL/NIC/conntrack or listener/proxy. Peer implementation can stop all owned NICs, so Project-shared until different native implementation is proved. Native and Root journal continuity and exposure verification are required. |
+| Cancel; Recover; GC; Project repair; maintenance Root stages | Separate attempt/target or stream, parent and shared scope. Verify reviewed receipt and current protection independently; cold resolution of an interrupted reviewed attempt must not replay the original or recurse indefinitely. Keep Root/installation stage journals authoritative. |
+
+These are proof obligations, not newly enabled actions. Each owning
+implementation phase inventories internal variants and tests exact
+domain adapters; unsupported/unproved variants keep their existing
+protection and receive concrete diagnostics. For historical outcome
+abandonment the operator chooses closure rather than indefinite
+forensics. Establish a new current baseline by supported observation,
+isolation, repair or separately authorized compensation. A real
+foreign or uncontainable effect remains protected, with the exact
+missing prerequisite. Do not equate stopping a Box with rollback of
+its prior guest, storage or network effects.
+
+### P1.4 — durable provenance, schema and injection contract
+
+Schema v8 has exact frozen DDL/fingerprint, operations, operation_events,
+operation_resource_claims and recovery_audit. The registry currently
+recognizes only v8, so do not silently ALTER it, overload safe_detail
+with unversioned structured data, or presume legacy RELEASED is adequate.
+Choose an additive next schema (v9) in the same SQLite ledger, with
+typed incident metadata keyed by original operation ID and a linked
+closure witness keyed by the original and recovery-attempt identity.
+These are adjunct records, not a second operation journal or claim
+store. P2 implements exact v9 declaration and explicit v8->v9 registered
+migration/preservation checks; P4b implements and verifies supported
+upgrade/resume of retained originals. No schema change in this design
+checkpoint. Older rows without provenance remain readable with
+LEGACY_UNSPECIFIED (not falsely asserted SYSTEM); absent closure means
+active/legacy-specific handling. Preserve existing error_class, safe
+detail, all original rows and frozen v8 definition. No blanket backfill
+of old RELEASED as new closure; recognize only each validated existing
+domain-specific legacy release. Include the new records in diagnostic
+and upgrade witnesses and fail closed on malformed or missing expected
+metadata. Old binaries retain their exact-schema refusal; compatibility
+means supported forward migration and additive wire reads, not arbitrary
+downgrade. Any change in this storage choice must preserve typed durable
+queryability and migration guarantees.
+
+Proposed additive diagnostic fields: unknown_source (SYSTEM, USER_CLI,
+DEV_TOOLS, LEGACY_UNSPECIFIED), unknown_reason (bounded safe reason code
+string), synthetic (boolean for known provenance; omit for unknown
+legacy provenance), incident_disposition, claim_protection, operability
+and scope/next_action projection. SYSTEM assigned by trusted real
+UNKNOWN writer including restart and specialized transitions; source
+and reason cannot drive eligibility. Retain existing error_class and
+safe_detail; reason is not a replacement for a cause/error classification.
+Use bounded non-secret UTF-8-safe reason codes (1–64 ASCII letters,
+digits, underscore, dot or hyphen; no whitespace/control/raw command,
+path, token or free-form secret-bearing payload). Human-readable
+explanation is derived from the code and safe diagnostic evidence.
+Examples: USER_CLI with reason TEST_MISSING_ACK, DEV_TOOLS with reason
+TEST_UNCLASSIFIABLE; SYSTEM uses existing controlled cause codes or a
+stable fallback. Prefer CLI --reason / environment UNKNOWN_REASON only
+in the explicit developer command adapter, with conflict on mismatched
+values; no global environment switch that changes all operations.
+
+Injection is a distinct authorized local CLI or trusted developer
+harness action (proposed `recover inject-unknown`), restricted to a
+positively identified disposable owned fixture and explicit review.
+Do not accept a user-provided --source, expose an ordinary remote MCP
+injection mode, or attach injection metadata to unrelated native
+operations. Source is assigned by separate trusted entrypoint paths
+with a nonspoofable local authority boundary. Create a fresh fixture
+original with real typed intent, claims, own stable key and original
+receipt, through normal admission and the same UNKNOWN transition
+used by the core; no actual dispatch for the synthetic scenario, no
+invented native ID, no altering an existing terminal/live original.
+Persist synthetic provenance and scenario marker transactionally with
+UNKNOWN and related state; if interrupted, the durable original must
+be recoverable or remain protected, never silently produce a real
+dispatch. Admission/claim gate must prevent native worker dispatch of
+synthetic fixture operations; normal scheduler cannot accidentally
+consume the fixture. Normal scope/recovery must not trust the marker
+as sufficient evidence of present native state. Preserve reason and
+source on exact injection replay; conflicting changed payload fails
+under the same key. For real fault cuts, use a separately controlled
+lab fault harness and true system transitions, not synthetic records
+disguised as native evidence. Reuse the same core and recovery
+mechanism after transition; actual P6 installed acceptance distinct.
+
+### P1.5 — readiness, consumer integration and test gate
+
+Use one Go private proof/classification and conflict/disposition
+projection where the SQLite/domain facts are shared. Keep independent
+native and Root checks in their domain adapters; do not centralize
+privileged execution. Convert raw release predicates deliberately,
+not via global text replacement. A read-only snapshot remains an
+observation, never an admission token. Return structured scope,
+affected original ID, reason, next supported action and evidence
+coverage; retain existing public field values or project compatible
+legacy equivalents plus additive fields. Only advertise implemented
+routes. `recovery_navigation.go` links originals and attempts;
+`cmd/boxweave/maintenance_readiness.go` consumes typed ledger/native
+observations but currently marks unresolved Create HARD and recognized
+Update INFO. `forwardPersistentBlockersForRetained` checks operation,
+claim, transfer/range and GC separately. P3/P4/P5 must consume the same
+effective disposition with action-specific readiness, not infer it
+from free-form strings or erase unrelated holds.
+
+| Consumer | Required migration |
+| --- | --- |
+| Admission / automatic / explicit recovery (P2) | Same-key replay before gates; exact scoped conflict checks, atomic closure/attempt receipt, no history rewrite, restart and fair independent recovery. |
+| CLI/MCP/Doctor (P3) | Same evidence semantics, different authority. Expose inspect, reconcile when causal proof exists, review/apply current-baseline closure and supported postcheck. Preserve existing navigation and exact original-vs-attempt identity. |
+| Install/repair/upgrade/uninstall (P4) | Safe independent phase allowed only with its own actual proof. Complete scope for guard/retirement/purge; schema migration preserves claims/metadata/audit and retained originals. |
+| Python/shell/BOB (P5) | Consume versioned structured status and blocker IDs; use exact authorized review/apply and postcheck, no independent permissive rule or manual relay. Legacy exact version adapter refuses unknown semantics. |
+
+Required test matrix, including positive and negative pairings:
+- Local A UNKNOWN with same-target denial and independent B admission;
+  two or more local originals, missing ACK and expired ACK; approved
+  independent recovery while another review is active, with actual
+  shared/linked overlap still denied. New work between plan and apply
+  invalidates the review. Exact 128/129 and complete inventory checks.
+- Canonical and malformed/duplicate/unknown intent fields, incomplete or
+  cross-layer claims, different UUID/incarnation or reused name, foreign
+  native object, shared Root/GC/transfer/child barriers, active task,
+  stale native observation, changed audit/digest, revoked reviewer,
+  missing/corrupt ledger. No proof-by-source or by missing ACK.
+- Original settlement with causal proof versus reviewed closure with
+  historical UNKNOWN retained; linked attempt idempotency and partial
+  failure/restart, closure receipt durability and no recurring original
+  blocker; same-key original receipt preserved, no effect replay,
+  claim rows intact. Legacy release remains bounded to its actual
+  validated semantics. Verify closed history cannot bypass independent
+  live hold; actual formerly blocked work succeeds after closure.
+- Fresh v9 and supported v8 migration, legacy absent metadata, source
+  assigned by trusted path, invalid/oversize reason, unauthorized fixture,
+  synthetic no-dispatch, missing ACK simulation and actual fault cuts,
+  restart and same-key/conflicting injection. Mixed local/shared
+  originals and maintenance resume must preserve exact history.
+- Readiness/Doctor and CLI/MCP/BOB agreement on the same fixture;
+  read-only paths do not mutate; actual native/Root final acceptance,
+  formerly blocked workflow and preserved unrelated resources in P6.
+
+P1 supplemental source characterization: L0 disposable source-research
+Box `pr216-p0-research`, original operation
+`ce3b40347293c7310607933078264b71`, guest exit 0. Verified worktree
+production paths equal the exact base (only plan differs; no untracked
+files). Ran 16 top-level Go tests, 37 including subtests, all passed:
+local intent/lineage/multiple originals, pinned sibling Delete,
+automatic authority/scope, diagnostic snapshot/revision, malformed
+Create, manual release/replay/ownership, restart, Root legacy release
+refusal, missing Create ACK, historical ledger authority and recovery
+navigation/link/redaction. This is baseline characterization, not
+proof that new closure or injection is implemented. P0 additionally
+recorded the missing-ACK negative controls and Python regression.
+The new contract matrix is an implementation obligation for P2–P6;
+do not report those prospective tests as passed. No native production
+effect or existing lab ledger change was performed.
+
+P1 design exit: the five substeps above define the common outcome,
+claim/effect conflict, per-family proof, durable injection/compatibility
+and consumer/test contract. Existing narrow proofs retained; remaining
+production implementation and new behavior tests start in P2, wire
+integration P3, schema/maintenance acceptance P4, tools P5, native P6.
+Keep the PR Draft; no merge, release or live operational change.
+
 ## Implementation sequence and exit criteria
 
 | Phase | Work / exit criteria |
@@ -404,7 +708,7 @@ recovery for intrinsically unobservable effects.
 | P0.1 | Inventory operation actions, claims, UNKNOWN writers, restart/reconcile and scope barriers against committed implementation, including native/Root journal families. Record gaps rather than claim coverage from a grep. |
 | P0.2 | Trace actual recovery and maintenance routes end to end: MCP/CLI, automatic, install/repair, upgrade, uninstall, scripts and BOB/tool navigation. Identify circular dependencies, unsupported leaves, mismatched diagnostics and available alternatives. |
 | P0.3 | Exercise representative baseline defects and existing positive/refusal controls in an owned lab; prioritize actionable implementation and final acceptance. Record fixture versus installed evidence separately, and carry remaining real-native reproductions into their owning implementation phases/P6. |
-| P1 | Common scope, conflict and readiness proof. Review typed intents, claims, DB transactions, native IDs, lifecycle/GC/fence and dependent children. Consolidate repeated classification where justified. Tests for independent/same-target, multiple originals, live/new work, malformed/incomplete evidence, foreign state, review drift and restart. |
+| P1 (design complete) | Common scope, conflict and readiness proof. Review typed intents, claims, DB transactions, native IDs, lifecycle/GC/fence and dependent children. Consolidate repeated classification where justified. Tests for independent/same-target, multiple originals, live/new work, malformed/incomplete evidence, foreign state, review drift and restart. |
 | P2 | Operation lifecycle and recovery core: dispatch/receipt/verification cuts, startup, automatic fair reconciliation, resource admission and explicit settlement/retention. Correct actual global-blocking defects across ordinary operations. Preserve exact replay, no-effect refusal, cancellation, original history and claim semantics. Audit the existing #283 isolated Delete proof and all related Root/native checks. |
 | P3 | MCP and CLI Recover/Doctor: map supported leaves and privileges, unify proof/result/next-action semantics, original-vs-attempt identity, inspection, plan/apply/resume, idempotency, authorization and offline routes. Fix misleading errors, missing navigation, incompatible fields or inconsistent readiness. Regenerate catalog/schema/help as required, retain compatible public contract or document justified migration. |
 | P4a | Install and repair: partial stage/activation, service/runtime and Project policy repair, native migration and independent local UNKNOWN. Demonstrate preserved originals, exact installation identity and no replacement initialization over missing state. |
