@@ -96,6 +96,22 @@ reuse the identical approved request and key, not a new original effect.
 A pending reviewed attempt may require a stopped-controller local resolution
 if its Actor has been revoked. See [operator guide](../process/DOCTOR_RECOVER.md#mcp-reviewed-recovery).
 
+Candidate #287: an authorized UNKNOWN inspection and recovery navigation
+may expose `unknown_incident` with bounded `unknown_source`,
+`unknown_reason` and optional `synthetic` provenance. Historical records
+without typed provenance report `LEGACY_UNSPECIFIED`; absent synthetic
+does not mean false. Provenance is not authority, and ordinary remote
+MCP has no injection selector. The Activity and Doctor lists use the
+same effective claim-release predicate as admission. A malformed
+closure witness remains an active blocker, not historical released
+work. `LOCAL_REVIEW_CONTAINED_UNKNOWN` directs the operator to the exact
+host-local Doctor issue and reviewed plan/apply; it is not a remote
+approval or a new MCP mutation mode. For the supported local closure,
+the separate receipt `LOCAL_CLAIM_CLOSED` leaves the original state
+UNKNOWN and preserves its idempotency receipt. Native poststate and
+actual restored work must be checked independently. See the
+[operator guide](../process/DOCTOR_RECOVER.md#candidate-287-close-a-contained-local-unknown-without-settling-history).
+
 UNKNOWN records outcome uncertainty, not a resource state. Conflict protection
 comes from the actual claims and supported independence proofs. Read-only
 readiness need not dispatch native work, while Exec readiness retains its

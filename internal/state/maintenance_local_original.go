@@ -23,6 +23,12 @@ const (
 // change shared networking, storage, ownership, privilege or device grants.
 // The classification is evidence for maintenance review, not permission
 // to dispatch, release a claim or delete an affected instance.
+// IsContainedLocalIntent is a preliminary typed intent check, not a grant
+// of authority; the writer repeats exact claims and dependency proof.
+func IsContainedLocalIntent(t RecoveryTarget) bool {
+	return maintenanceLocalIntent(t.Action, []byte(t.SafeIntent), t.UUID) == ImpactBoxLocal
+}
+
 func maintenanceLocalIntent(action string, raw []byte, uuid string) MaintenanceImpact {
 	if !validActivityBoxID(uuid) || !uniqueLocalIntentJSON(raw) {
 		return ImpactUnproven

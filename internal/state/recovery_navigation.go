@@ -26,21 +26,22 @@ type RecoveryLink struct {
 	AtNS         int64  `json:"at_ns"`
 }
 type RecoveryNavigation struct {
-	Source                    string         `json:"source"`
-	AsOfNS                    int64          `json:"as_of_ns"`
-	OriginalState             string         `json:"operation_state"`
-	UpdatedAt                 int64          `json:"operation_updated_at_ns"`
-	ClaimProtection           string         `json:"claim_protection"`
-	Disposition               string         `json:"disposition"`
-	NextAction                NextAction     `json:"next_action"`
-	Original                  *RecoveryLink  `json:"original_link,omitempty"`
-	Recent                    []RecoveryLink `json:"recent_recoveries"`
-	LinksTruncated            bool           `json:"links_truncated"`
-	LegacyWindowBounded       bool           `json:"legacy_window_bounded"`
-	NativeLiveVerified        bool           `json:"native_live_verified"`
-	ApprovalCapability        string         `json:"approval_capability"`
-	ProjectRepairReviewSHA256 string         `json:"project_repair_review_sha256,omitempty"`
-	OutputAvailability        string         `json:"output_availability"`
+	Source                    string           `json:"source"`
+	AsOfNS                    int64            `json:"as_of_ns"`
+	OriginalState             string           `json:"operation_state"`
+	UpdatedAt                 int64            `json:"operation_updated_at_ns"`
+	UnknownIncident           *UnknownIncident `json:"unknown_incident,omitempty"`
+	ClaimProtection           string           `json:"claim_protection"`
+	Disposition               string           `json:"disposition"`
+	NextAction                NextAction       `json:"next_action"`
+	Original                  *RecoveryLink    `json:"original_link,omitempty"`
+	Recent                    []RecoveryLink   `json:"recent_recoveries"`
+	LinksTruncated            bool             `json:"links_truncated"`
+	LegacyWindowBounded       bool             `json:"legacy_window_bounded"`
+	NativeLiveVerified        bool             `json:"native_live_verified"`
+	ApprovalCapability        string           `json:"approval_capability"`
+	ProjectRepairReviewSHA256 string           `json:"project_repair_review_sha256,omitempty"`
+	OutputAvailability        string           `json:"output_availability"`
 }
 
 const recoveryLinkColumns = "o.id,o.state,o.created_at,CAST(o.safe_intent AS TEXT),o.resource_key,COALESCE((SELECT safe_detail FROM operation_events e WHERE e.operation_id=o.id ORDER BY seq DESC LIMIT 1),'')"
@@ -135,6 +136,11 @@ func readRecoveryNavigation(ctx context.Context, tx *sql.Tx, layer, id string) (
 		v.Disposition = "RECOVERY_SETTLED"
 	}
 	if v.OriginalState == "UNKNOWN" {
+		incident, err := readUnknownIncidentTx(ctx, tx, id)
+		if err != nil {
+			return v, err
+		}
+		v.UnknownIncident = &incident
 		v.ClaimProtection = "RETAINED"
 		v.Disposition = "INSPECT_REQUIRED"
 		v.NextAction = NextAction{Kind: "INSPECT_RECOVERY", Tool: "operation_recover", OperationID: id, Mode: "inspect"}

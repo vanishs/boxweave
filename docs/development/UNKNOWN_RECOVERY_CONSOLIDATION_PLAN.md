@@ -850,6 +850,62 @@ and continuity, P7 full exact-head quality gates. P2 source checkpoint
 complete; P3-P7 remain open. Keep Draft; no release or merge.
 
 
+## P3 implementation checkpoint — Recover/Doctor and local review
+
+P3.1 route audit: authenticated MCP inspect/reconcile, reviewed Project
+policy, abandoned Create and Exec GC retain their existing exact
+authorization and original/attempt identity. The local CLI's
+issue-bound plan/guided/apply and stopped-controller resolution retain
+separate root review authority. Scoped Create/Delete, Peer, Forward,
+volume and environment proof are not replaced by a generic release.
+The new power and typed metadata-only closure uses the existing
+confined stopped/idle observer; ordinary MCP and automatic recovery
+cannot choose its local-review leaf. Other unproved domains keep their
+existing inspection and specialized review routes.
+
+P3.2: Activity active/history, Doctor active count/history and Recovery
+navigation consume the same strict effective release predicate. The
+raw release audit is still private writer evidence; a damaged typed
+witness cannot make an original historical, nor can provenance change
+eligibility. Add bounded source/reason/synthetic provenance to exact
+UNKNOWN navigation, Recover diagnosis and local Doctor/plan. Legacy
+unknown provenance remains unspecified. Separate immutable original
+history, active protection and current native operability.
+
+P3.3: reuse the existing contained-local native observer and P2
+transaction for the explicit host-local leaf
+LOCAL_CLOSE_CONTAINED_ORIGINAL_NO_REPLAY. Only the exact pinned,
+typed local power/metadata intent with missing/expired native receipt,
+stopped and idle current evidence, no conflicting scope and fresh
+review can enter this branch. Plan checks the writer predicates before
+advertising REVIEW_READY; reviewed apply reobserves native proof and
+rechecks root-local authority and exact binding before the existing
+transaction. The older reviewed expired Update contract is retained.
+Native postcheck after commit and actual work remain independent; a
+local closure is not a historical settlement or native replay.
+
+P3.4: MCP exact-original inspection points to host-local review via
+LOCAL_REVIEW_CONTAINED_UNKNOWN; no new remote approval mode or
+fixture-injection authority. Existing review digests, scope, expiry,
+separate keys, replay and read-only plan semantics remain. Typed v9
+provenance/closure is fixture-only until the installed schema route in
+P4b. Trusted local CLI/developer injection enrollment and BOB
+composition remain P5, installed native scenarios P6.
+
+P3.5 source checkpoint evidence (guest exit zero):
+- State focused Activity, navigation and v9 provenance/closure
+  regressions: 3a6b8581636bbd5dd7078eda2bb4443a.
+- Six-package targeted state/recovery/diagnostic/control/CLI/native
+  regression: 5ed92da3fc993a914cafa56ce19c0fc5.
+- Reviewed service round trip on a pinned SQLite fixture (including
+  native drift, authority drift, expiry, refused remote approval,
+  original replay, and fresh admission), HTTP authorization, local
+  review envelopes and generated catalog/schema (37 tools):
+  943f46ef1cda767040e32836855aa10b.
+  These are source/mock-native observations, not installed native proof.
+  Broader regression and exact staged-tree checks are recorded separately
+  on the PR. Keep Draft; no publication or merge.
+
 ## Implementation sequence and exit criteria
 
 | Phase | Work / exit criteria |

@@ -233,6 +233,39 @@ func TestUnknownV9SyntheticClosureAndIntegrity(t *testing.T) {
 				_, e = s.db.Exec("DELETE FROM operation_events WHERE operation_id=? AND safe_detail=?", r.ID, localClosureEvent)
 			}
 			mustUnknownTest(t, e)
+			// Both the bounded Activity/Doctor blocker view and the original
+			// navigation must agree with the actual admission predicate.
+			activity, e := s.ReadActivity(ctx, ActivityQuery{Layer: box.Project, Requester: token, View: "issues", BoxUUID: box.UUID, Limit: 50})
+			mustUnknownTest(t, e)
+			active, historical := false, false
+			for _, issue := range activity.Issues {
+				active = active || issue.OperationID == r.ID
+			}
+			for _, issue := range activity.History {
+				historical = historical || issue.OperationID == r.ID
+			}
+			closedOK := mode == "cli" || mode == "dev"
+			if active == closedOK || historical != closedOK {
+				t.Fatalf("activity differs from protection: active=%v history=%v closed=%v", active, historical, closedOK)
+			}
+			_, ledger, e := s.ReadReviewedRecoveryEvidence(ctx, box.Project, r.ID, "SCOPED_V2")
+			mustUnknownTest(t, e)
+			doctorActive, doctorHistorical := false, false
+			for _, op := range ledger.Active {
+				doctorActive = doctorActive || op.ID == r.ID
+			}
+			for _, op := range ledger.HistorySample {
+				doctorHistorical = doctorHistorical || op.ID == r.ID
+			}
+			if doctorActive != active || doctorHistorical != historical {
+				t.Fatalf("Doctor differs from Activity: active=%v history=%v", doctorActive, doctorHistorical)
+			}
+
+			nav, e := s.ReadRecoveryNavigation(ctx, box.Project, r.ID)
+			mustUnknownTest(t, e)
+			if nav.UnknownIncident == nil || nav.UnknownIncident.Source != want || nav.UnknownIncident.Reason != reason || nav.UnknownIncident.Synthetic == nil || !*nav.UnknownIncident.Synthetic {
+				t.Fatal(nav)
+			}
 			if mode != "cli" && mode != "dev" {
 				if _, e = s.AdmitScoped(ctx, next); !errors.Is(e, ErrResourceLocked) {
 					t.Fatal("damaged closure released claim", e)

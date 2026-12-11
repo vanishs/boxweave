@@ -58,6 +58,7 @@ func TestS5A2HTTPRecoveryRefusesCrossLayerAndUntrustedApproval(t *testing.T) {
 		{"operation_id": foreign.ID, "mode": "reconcile", "idempotency_key": "foreign-layer-recovery-key"},
 		{"operation_id": original.ID, "mode": "reconcile", "idempotency_key": "agent-self-approval-key", "approved": true},
 		{"operation_id": original.ID, "mode": "release", "idempotency_key": "agent-release-recovery-key"},
+		{"operation_id": original.ID, "mode": "close_contained_local", "idempotency_key": "agent-close-original-key"},
 		{"operation_id": original.ID, "mode": "inspect", "project": "foreign-layer"},
 		{"operation_id": original.ID, "mode": "reconcile"},
 	}
@@ -71,6 +72,10 @@ func TestS5A2HTTPRecoveryRefusesCrossLayerAndUntrustedApproval(t *testing.T) {
 		t.Fatal("inspection failed")
 	}
 	diagnosis := inspect["diagnosis"].(map[string]any)
+	incident, ok := diagnosis["unknown_incident"].(map[string]any)
+	if !ok || incident["unknown_source"] != "LEGACY_UNSPECIFIED" || incident["synthetic"] != nil {
+		t.Fatalf("unexpected legacy provenance %+v", diagnosis)
+	}
 	if diagnosis["disposition"] != "BLOCKED" || diagnosis["claim_protection"] != "RETAINED" || inspect["recovery"] != nil || inspect["operation_id"] != nil {
 		t.Fatalf("unexpected inspection %+v", inspect)
 	}

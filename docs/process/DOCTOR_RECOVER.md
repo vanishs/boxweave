@@ -153,6 +153,34 @@ state or actual packet paths separately if required.
 
 A scoped, root-reviewed plan may identify the leaf `LOCAL_RELEASE_CONTAINED_UPDATE_NO_REPLAY`. This is not a native-outcome settlement. It is limited to an exact typed configuration Update on a stopped, pinned, GPU-free owned Box, with a single retained claim, an acknowledged but unavailable native receipt, independently observed idle Project, repeated native configuration and ETag evidence, and unchanged original and ledger review evidence. The existing local review authority applies; remote MCP and automatic recovery cannot select this leaf. A successful recovery receipt means the exact claim was reviewed and released, not that the original Update succeeded or failed. Preserve the original UNKNOWN and idempotency receipt, claim history and linked audit. The new receipt is separate. A fresh independent Create or controller replacement may proceed only when the precise reviewed release and all other applicable gates verify. For candidates containing #266, independently verified reviewed contained Update history may participate in normal Scoped retirement without changing UNKNOWN. The exact original, review, claim and current or retired Box lineage must verify; unrelated or unproven originals still block. The original and linked review remain in the private retirement archive. Purge retains its separate review and evidence requirements. External native administrator races are not an atomic cross-source guarantee. Scoped installed apply and identical reviewed-request replay were demonstrated in the [A4/A5 lab acceptance](https://github.com/vanishs/boxweave/pull/249#issuecomment-7503993395); the fixed product's independent [Create after reviewed history](https://github.com/vanishs/boxweave/pull/249#issuecomment-7506328123) and [forward continuity](https://github.com/vanishs/boxweave/pull/249#issuecomment-7507989036) were subsequently demonstrated on the physical controller. Those observations do not settle the historical native outcome, authorize recovery of an unrelated UNKNOWN Create, or establish support for every expired receipt.
 
+### Candidate #287: close a contained local UNKNOWN without settling history
+
+Use the exact Doctor issue for a pinned power operation (Start, Stop,
+Restart) or typed metadata-only Update whose native acknowledgement is
+missing or whose recorded native receipt is unavailable. The new local
+review leaf is `LOCAL_CLOSE_CONTAINED_ORIGINAL_NO_REPLAY`. It requires an
+exact owned incarnation, canonical local intent, one matching claim,
+verified pinned NIC and stopped instance (including independent power
+observation), idle bounded Project operation inventory, no conflicting
+ledger or traffic/GC effects, and fresh reviewed installation, original,
+ledger and native witness digests. A missing receipt, a reason flag, or
+current power alone never suffices.
+
+Use `sudo boxweave doctor --summary`, then
+`sudo boxweave recover --guided --issue ISSUE_ID`, or the existing saved
+`--plan` / reviewed `--apply` envelope. Only a local root-reviewed
+application can close this leaf. MCP inspect provides the exact original
+and `LOCAL_REVIEW_CONTAINED_UNKNOWN` navigation where relevant; ordinary
+remote reconcile cannot select the closure. A separately committed
+`LOCAL_CLAIM_CLOSED` receipt preserves the original UNKNOWN and exact
+idempotency history. Verify the durable postcheck and independently
+exercise new authorized work; the historical result is not fabricated.
+The existing contained Update leaf remains available for its original
+narrow contract. The installed schema remains v8 until P4b; v9 fixture
+provenance and closure witnesses are not advertised as installed.
+A failed, stale or incomplete proof retains protection. Source fixtures
+are not installed native acceptance (P6).
+
 ## Handling blocked or incomplete recovery
 
 A blocked plan applies to that reviewed effect, not the entire recovery
@@ -175,7 +203,7 @@ and [the D5 acceptance record](../history/development/V1_PR177_D5_DELIVERY_2026-
 
 Run `sudo boxweave doctor --summary` for the fixed installed scope. JSON remains on stdout; the concise summary is on stderr. A restricted observer may have expected coverage limits; repeat as root for root-only evidence. Healthy runtime does not authorize removal. Run `sudo boxweave doctor --maintenance --summary` for observation-side maintenance blockers; use the appropriate install/uninstall plan for full effects and approval.
 
-Run `sudo boxweave recover --guided --issue ISSUE_ID` to review an exact supported original. The existing complete JSON envelope is followed by a compact summary of the original, status, authority, planned effects, checks and expiry. Confirm the displayed full digest only if it matches the intended effect. Save the original review envelope and recovery key for the machine apply/replay interface. Explicit `--apply` reports missing/invalid arguments before reading the plan and refuses interactive stdin; redirect the exact saved JSON as before. A noninteractive pipe or file still uses the original bounded decoder and exact approval checks. For Start/Stop/Restart with an unavailable original native receipt, `LOCAL_REVIEW_NO_SUPPORTED_APPLY` means no supported local apply exists for the observed facts: current power state does not settle the historical outcome. Do not repeat inspect as if it were approval. Decline, stale evidence, unsupported recovery and absent issues must not dispatch an effect. Historical UNKNOWN remains protected. Service/helper restoration requires separate local installed-contract review, not an automatic restart.
+Run `sudo boxweave recover --guided --issue ISSUE_ID` to review an exact supported original. The existing complete JSON envelope is followed by a compact summary of the original, status, authority, planned effects, checks and expiry. Confirm the displayed full digest only if it matches the intended effect. Save the original review envelope and recovery key for the machine apply/replay interface. Explicit `--apply` reports missing/invalid arguments before reading the plan and refuses interactive stdin; redirect the exact saved JSON as before. A noninteractive pipe or file still uses the original bounded decoder and exact approval checks. For Start/Stop/Restart with a missing or unavailable original native receipt, `LOCAL_REVIEW_NO_SUPPORTED_APPLY` means neither causal settlement nor a supported contained-local proof was available for the observed facts: current power alone is insufficient. Do not repeat inspect as if it were approval. Decline, stale evidence, unsupported recovery and absent issues must not dispatch an effect. Historical UNKNOWN remains protected unless an independently verified reviewed release applies. Service/helper restoration requires separate local installed-contract review, not an automatic restart.
 
 ## Candidate H4/H5: MCP navigation and capacity
 

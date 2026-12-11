@@ -52,3 +52,48 @@ func TestContainedUpdateLocalOnlyObserver(t *testing.T) {
 		}
 	}
 }
+
+type containedLocalWitness struct {
+	witness
+	digest string
+	err    error
+}
+
+func (w containedLocalWitness) ObserveContainedLocal(context.Context, string, string, string, string, string, string, string, string) (string, error) {
+	return w.digest, w.err
+}
+func TestContainedLocalReviewedObserver(t *testing.T) {
+	for _, action := range []string{"box_start", "box_stop", "box_restart"} {
+		for _, mode := range []string{"missing", "expired", "active", "unproved", "shared"} {
+			t.Run(action+"/"+mode, func(t *testing.T) {
+				target := original(action)
+				target.LifecyclePinStatus = "PINNED"
+				target.SafeIntent = `{"box_id":"` + target.UUID + `"}`
+				w := known()
+				w.op = nil
+				w.opErr = api.StatusErrorf(http.StatusNotFound, "expired")
+				n := containedLocalWitness{witness: w, digest: strings.Repeat("c", 64)}
+				switch mode {
+				case "missing":
+					target.NativeID = ""
+				case "active":
+					n.op = &api.Operation{ID: target.NativeID, StatusCode: api.Running}
+					n.opErr = nil
+				case "unproved":
+					n.err = errors.New("native proof unavailable")
+				case "shared":
+					target.SafeIntent = `{"box_id":"` + target.UUID + `","unexpected":true}`
+				}
+				s := Service{Layer: target.Layer, Native: n}
+				_, ordinary := s.observe(t.Context(), target, "")
+				if ordinary.Kind == state.RecoveryCloseLocal {
+					t.Fatal("remote observer can close")
+				}
+				_, reviewed := s.observeLocalReviewed(t.Context(), target)
+				if (reviewed.Kind == state.RecoveryCloseLocal) != (mode == "missing" || mode == "expired") {
+					t.Fatal(mode, reviewed)
+				}
+			})
+		}
+	}
+}

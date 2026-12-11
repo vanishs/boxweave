@@ -23,7 +23,7 @@ func (s Service) ReconcileReviewed(ctx context.Context, r state.RecoveryRequest,
 	if !errors.Is(e, state.ErrNotFound) {
 		return zero, e
 	}
-	if r.Review.Mode != "SCOPED_V2" || r.Review.Leaf != "MCP_SETTLE_ORIGINAL_NO_REPLAY" && r.Review.Leaf != state.ReviewedUpdateReleaseLeaf {
+	if r.Review.Mode != "SCOPED_V2" || r.Review.Leaf != "MCP_SETTLE_ORIGINAL_NO_REPLAY" && r.Review.Leaf != state.ReviewedUpdateReleaseLeaf && r.Review.Leaf != state.ReviewedLocalClosureLeaf {
 		return zero, state.ErrInvalid
 	}
 	if time.Now().UnixNano() >= r.Review.ExpiresNS {

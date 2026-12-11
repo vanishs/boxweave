@@ -151,3 +151,37 @@ func TestPR255ExpiredPowerReviewHasNoSupportedApply(t *testing.T) {
 		})
 	}
 }
+
+func TestContainedUnknownClosureReviewEnvelope(t *testing.T) {
+	r, i, o, w := d3Fixture()
+	now := time.Now()
+	w.Kind = state.RecoveryCloseLocal
+	w.Reason = state.ContainedLocalClosureReason
+	for _, uid := range []int{0, 1001} {
+		p := NewRecoverPlan(r, i.ID, uid, now)
+		if !p.SetOriginal(o) {
+			t.Fatal(p)
+		}
+		p.SetWitness(w)
+		if p.Leaf != state.ReviewedLocalClosureLeaf || !p.CanRepair || p.ApplyAvailable != (uid == 0) || p.Authority != "LOCAL_ROOT_REVIEW" || !p.ReviewMatches(now) {
+			t.Fatal(p)
+		}
+		if p.ReviewMatches(now.Add(RecoverPlanTTL)) {
+			t.Fatal("expired review accepted")
+		}
+		p.Witness.Reason = "FORGED"
+		if p.ReviewMatches(now) {
+			t.Fatal("changed review accepted")
+		}
+	}
+	o.Target.Action = "box_exec"
+	p := NewRecoverPlan(r, i.ID, 0, now)
+	if !p.SetOriginal(o) {
+		t.Fatal(p)
+	}
+	w.Reason = state.ContainedLocalClosureReason
+	p.SetWitness(w)
+	if p.CanRepair || p.ApplyAvailable {
+		t.Fatal("unsupported closure accepted", p)
+	}
+}
