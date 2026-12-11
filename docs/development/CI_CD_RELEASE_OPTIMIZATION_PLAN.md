@@ -742,3 +742,139 @@ status/approval/closeout tests, format 2326 files, YAML 36 files and
 staged whitespace passed (7541ef7439a0557e50b0b70ab1dcf0a4, exit 0)
 after removing the redundant prototype path. The earlier 1395-test
 full suite applies to the prototype tree, not an exact final-tree claim.
+
+## P6a — Go race and concurrent-scenario cadence investigation
+
+Owner extension: reduce repeated race and expensive concurrent-scenario
+execution while a PR is still being developed. Prefer complete, fresh
+acceptance immediately before a protected v1 merge over discovering
+regressions only after merging. This extends P6; it does not authorize
+weakening existing source, release, or native evidence requirements.
+
+### Measured baseline
+
+Exact P5 head 683d71bd008b1588e78be1b74cb5f5b34485c7e3,
+base 01cd24e755268d873f5cf74a57cb7b286b92acbb. All four original
+hosted workflows completed successfully. Quality job 150099978783:
+`make ci-race` at 15:54:42.718Z through `make ci-build` at
+15:57:52.856Z, 190.14 seconds. P3 job 150074678620:
+15:17:32.935Z to 15:21:05.869Z, 212.93 seconds. These are step
+elapsed times, including compilation and the subsequent s1lab test.
+
+| Package | P5 race package seconds | P5 ordinary amd64 seconds | P5 ordinary arm64 seconds |
+| --- | ---: | ---: | ---: |
+| internal/state | 93.854 | 23.497 | 35.408 |
+| internal/control | 64.927 | 14.266 | 15.865 |
+| internal/install | 39.460 | 5.229 | 5.671 |
+| internal/native | 29.661 | 2.765 | 2.496 |
+
+Ordinary architecture build jobs 150100076696 and 150100076599
+are the same source, different runner contexts; these are not a
+matched hardware benchmark. Package elapsed times overlap and
+must not be summed as workflow wall time. Five development commits
+with only the final one executing this original race step would avoid
+about 760 seconds of gross race-step execution before accounting for
+replacement feedback, compilation/cache changes, and scheduling.
+The actual net saving and critical path must be measured.
+
+The current Makefile explicitly disables Go result caching using
+`-count=1`. GitHub's setup-go build/cache restoration does not
+establish fresh execution or guaranteed cross-commit cache hits.
+Both ordinary architecture jobs also run ordinary Go tests. Keep
+architecture-specific evidence distinct; avoid counting a native
+or ARM64 assertion as redundant merely because its Go test name
+matches an amd64 test.
+
+Native concurrent scenarios are not synonyms for the race detector.
+The current source includes concurrent OAuth revocation, SQLite
+open/migration, recovery-key replay, capacity admission, network
+lease races, and root-journal exclusion tests. Some ordinary Go
+tests invoke subprocesses or external fixture inputs. Native
+`scoped-auth-races`, `scoped-overlap` and other lifecycle lanes
+exercise real installed behavior. P5 scoped job 150100550314
+confirmed same-run N3/N4 reuse and a 331-second lane-specific stage;
+scoped-s2-native job 150100550858 had 387 seconds of lane-specific
+work, including 108 seconds core, 95 seconds archive and 58 seconds
+volume. Neither total proves concurrency alone is the bottleneck.
+
+A matched local profiling operation
+dc7f12172b60c4ca58df358c244d7b3b was admitted on the exact P1b
+checkpoint 926f7615b6a25f039546c47d32db03af55819aac, Linux amd64,
+Go 1.26.10, two reported CPUs: sequential `go test -json -race
+-count=1 ./...` and ordinary `go test -json -count=1 ./...`.
+The operation was still VERIFYING at this checkpoint; no local
+timings, PASS, or result-cache claim is inferred. Collect its terminal
+exit and package/test event durations before selecting slow cases.
+
+### Cadence alternatives and guardrails
+
+- Reject push-to-v1-only full acceptance: it detects races after the
+  protected branch has already changed, and the current release
+  controller consumes the exact-source required quality result.
+- Prefer a development feedback tier and a fresh final acceptance
+  tier. Same-repository ordinary Draft PRs are a plausible explicit
+  development signal; forks, release-owned branches, reruns, unknown
+  identity, ready PRs, protected pushes and manual full checks keep
+  the full route. A final readiness transition and later head changes
+  must obtain the complete applicable acceptance for the exact head
+  and current protected base. Do not run an unconditional post-merge
+  race duplicate solely to compensate for a missing pre-merge gate.
+- GitHub considers skipped required jobs successful. A green
+  lightweight quality-gate or a skipped race step is therefore not
+  sufficient for safe draft deferral. Review the existing strict
+  quality-gate ruleset (documented in QUALITY_GATES.md) and choose
+  an explicit non-success/incomplete required verdict or a proven
+  distinct final required check. A fast draft feedback result is not
+  merge or publication acceptance. Test the same-SHA draft-to-ready
+  transition, newer commit, base advance, reopened/rerun, and
+  release-owned routes; never accept stale evidence.
+- GitHub merge queues support organization-owned public repositories
+  and qualifying organization Enterprise Cloud private repositories.
+  Do not assume this repository has merge-queue support or change
+  ownership/protection settings to implement the experiment.
+- Built-in Go test result caching is suitable for explicitly
+  non-acceptance development feedback; it does not constitute
+  repeated fresh race/concurrency execution. Keep `-race -count=1`
+  at the final applicable acceptance boundary. Use exact reviewed
+  dependency closure rather than name-based Race/Concurrent filters.
+  Unknown inputs, changed fixtures, or unreviewed recipes fall back
+  to full acceptance.
+
+References reviewed:
+[Go race detector](https://go.dev/doc/articles/race_detector),
+[Go test caching](https://go.dev/src/cmd/go/internal/test/test.go),
+[GitHub required check semantics](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks),
+[GitHub workflow events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows),
+[GitHub merge queue availability](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue).
+
+### P6a implementation and acceptance work items
+
+1. P6a.1: finish matched ordinary/race per-package and per-test
+   profiling; inspect expensive case bodies, fixture repetition,
+   compile time and cache behavior. Compare default package
+   parallelism before tuning runner concurrency.
+2. P6a.2: audit existing required quality semantics, source-s1,
+   architecture joins, exact ordinary RC.1 adoption and release
+   acceptance consumers before introducing a development tier.
+   Evaluate same-head multiple run association (ready-for-review
+   can create another run) and existing static evidence recipe
+   pins. Implement the smallest fail-closed draft/final route
+   only when these dependencies are preserved; use normal
+   protected-branch checks, not a settings bypass.
+3. P6a.3: separate only measured expensive, independently classified
+   Go stress/concurrent scenarios from ordinary feedback when
+   justified. Preserve normal behavioral coverage and the final
+   complete uncached race and tagged s1lab suite; inspect native
+   lane dependencies separately. No blanket exclusion of tests
+   named Concurrent or Race, no shared mutable native state.
+4. P6a.4: validate the draft development sequence, actual ready
+   transition, later commit, strict base change and failure
+   cases; compare total runner-minutes, wall time, number of full
+   executions, and actual final acceptance. Update Quality Gate
+   documentation and BDH only for the behavior actually delivered.
+
+No workflow cadence or protection settings were changed during
+this investigation. All P6a implementation/hosted transition
+acceptance remains open. P5 is now all-green; P1b retains its
+validated exact checkpoint and may be advanced with this document
+without cancelling the previous native run.
