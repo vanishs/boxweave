@@ -18,7 +18,7 @@ const p1UUID = "c34cab69-9fd4-4c28-b894-e06e4ea08b6a"
 
 // Real SQLite transitions with synthetic Root/native evidence: these tests
 // prove state predicates and atomicity, not actual Incus effects.
-func p1CreateFixture(t *testing.T, ack bool, labels ...BoxLabel) (*Store, Receipt, ScopedCreateIntent, VerifiedCreateBinding) {
+func p1CreateFixture(t *testing.T, ack bool) (*Store, Receipt, ScopedCreateIntent, VerifiedCreateBinding) {
 	t.Helper()
 	ctx := context.Background()
 	s := newStore(t)
@@ -26,7 +26,7 @@ func p1CreateFixture(t *testing.T, ack bool, labels ...BoxLabel) (*Store, Receip
 	if e != nil {
 		t.Fatal(e)
 	}
-	in := ScopedCreateIntent{Schema: 2, Project: p1Project, Bridge: p1Bridge, Name: "alpha", CPU: 1, MemoryMiB: 1024, DiskGiB: 10, Start: true, Internet: true, BootAutostart: true, Options: json.RawMessage("{}"), Labels: labels}
+	in := ScopedCreateIntent{Schema: 2, Project: p1Project, Bridge: p1Bridge, Name: "alpha", CPU: 1, MemoryMiB: 1024, DiskGiB: 10, Start: true, Internet: true, BootAutostart: true, Options: json.RawMessage("{}")}
 	raw, e := json.Marshal(in)
 	if e != nil {
 		t.Fatal(e)
@@ -73,7 +73,7 @@ func p1AssertOriginal(t *testing.T, s *Store, id, state, nativeID string) {
 
 func TestP1ScopedCreateCompletedRecoveryAtomic(t *testing.T) {
 	ctx := context.Background()
-	s, orig, in, pin := p1CreateFixture(t, true, BoxLabel{"topic", "gpu"}, BoxLabel{"topic", "network"})
+	s, orig, in, pin := p1CreateFixture(t, true)
 	if e := s.Unknown(ctx, orig.ID, "VERIFYING", "FINAL_COMMIT_LOST"); e != nil {
 		t.Fatal(e)
 	}
@@ -146,13 +146,11 @@ func TestP1ScopedCreateCompletedRecoveryAtomic(t *testing.T) {
 	if e != nil || after.Quarantine != pin {
 		t.Fatal(after, e)
 	}
-	requireLifecycleLabelCount(t, s, OwnedBox{UUID: p1UUID}, 0)
 	if _, e = s.db.Exec("DROP TRIGGER p1_abort"); e != nil {
 		t.Fatal(e)
 	}
 	a4SettleMode(t, s, req, target, good, true)
 	p1AssertOriginal(t, s, orig.ID, "SUCCEEDED", target.NativeID)
-	requireLifecycleLabelCount(t, s, OwnedBox{UUID: p1UUID}, 2)
 	ledger, e := s.ReadCompleteScopedNetworkAuditLedger(ctx, in.Project, in.Bridge)
 	if e != nil || len(ledger.Boxes) != 1 || ledger.Boxes[0].ACL != final.ACL {
 		t.Fatal(ledger, e)
@@ -182,7 +180,7 @@ func TestP1ScopedCreateMissingACKStaysUnknown(t *testing.T) {
 
 func TestP1ScopedDeleteCompletedRecoveryAtomic(t *testing.T) {
 	ctx := context.Background()
-	s, orig, in, pin := p1CreateFixture(t, true, BoxLabel{"topic", "gpu"})
+	s, orig, in, pin := p1CreateFixture(t, true)
 	final := pin
 	final.ACL, _ = peerscope.ACLName(in.Project, in.Bridge, p1UUID)
 	// Recover Create first, so Delete and the final retirement audit exercise
@@ -256,7 +254,6 @@ func TestP1ScopedDeleteCompletedRecoveryAtomic(t *testing.T) {
 		t.Fatal("fault did not roll back")
 	}
 	p1AssertOriginal(t, s, parent.ID, "UNKNOWN", target.NativeID)
-	requireLifecycleLabelCount(t, s, OwnedBox{UUID: p1UUID}, 1)
 	if _, e = s.OwnedBox(ctx, in.Project, p1UUID); e != nil {
 		t.Fatal(e)
 	}
@@ -269,7 +266,6 @@ func TestP1ScopedDeleteCompletedRecoveryAtomic(t *testing.T) {
 	}
 	a4SettleMode(t, s, req, target, good, true)
 	p1AssertOriginal(t, s, parent.ID, "SUCCEEDED", target.NativeID)
-	requireLifecycleLabelCount(t, s, OwnedBox{UUID: p1UUID}, 0)
 	if _, e = s.OwnedBox(ctx, in.Project, p1UUID); !errors.Is(e, ErrNotFound) {
 		t.Fatal(e)
 	}

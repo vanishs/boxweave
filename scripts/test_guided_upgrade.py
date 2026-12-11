@@ -487,39 +487,50 @@ class UpgradeInstallerTests(unittest.TestCase):
     def migration_identities(self):
         manifest, review = self.identities()
         review["schema"] = 2
-        review["schema_route"] = NS["SCHEMA8_TO_9_ROUTE"]
+        review["schema_route"] = [{
+            "from": 8, "to": 9, "id": "schema-8-to-9-box-labels-v1",
+            "source_fingerprint": "733d917c7bdb9a71ba101872c78dc84da9b2f39c2b603b4a57c2dd746780bb4e",
+            "target_fingerprint": "bdac465dc92d453378ca590fcce1a7275f39d1b78dd4faa2cc7befcd910db735",
+        }]
         review["pending_originals"] = 0
-        review["target"]["build"].update(forward_baseline=NS["SCHEMA9_FORWARD_BASELINE"], state_schema=9)
+        review["target"]["build"].update(forward_baseline="scoped-v2-forward-v3", state_schema=9)
         return manifest, review
 
     def test_schema_migration_review_and_exact_staged_resume(self):
         manifest, review = self.migration_identities()
         args = self.args(confirm_host_sha256=OLD, upgrade_review_sha256=PREV)
-        NS["verify_upgrade_review"](review, args, manifest, SHA, "1.1.0", "2"*40)
-        for changed in ({"schema": 1}, {"schema_route": []}, {"pending_originals": 1},
-                        {"retained_update_id": "a"*32}, {"baseline": NS["SCHEMA9_FORWARD_BASELINE"]}):
-            with self.assertRaisesRegex(ERR, "IDENTITY_OR_READINESS"):
-                NS["verify_upgrade_review"](dict(review, **changed), args, manifest, SHA, "1.1.0", "2"*40)
-        original = dict(schema=3, phase="MIGRATING", review=review)
-        result = dict(schema=3, phase="COMPLETE", review=review)
-        with tempfile.TemporaryDirectory() as folder, patch.dict(NS, self.path_fixture(folder)):
-            NS["FORWARD_RECEIPT"].touch()
-            NS["FORWARD_STAGED"].touch()
-            runner = Mock(side_effect=[original, result])
-            with patch.dict(NS, {"private_json": Mock(return_value=(original, OLD)),
-                                 "root_binary_sha": Mock(side_effect=[OLD, SHA, SHA]),
-                                 "current_host_digest": Mock(return_value=OLD), "upgrade_command": runner,
-                                 "upgrade_postflight": Mock()}), redirect_stdout(io.StringIO()):
-                NS["original_upgrade"](args, OLD)
-                self.assertEqual([call.args[0] for call in runner.call_args_list], [NS["FORWARD_STAGED"]]*2)
-                self.assertEqual(runner.call_args_list[0].args[2], "upgrade-status")
-                self.assertEqual(runner.call_args_list[1].args[2], "upgrade-resume")
-            with patch.dict(NS, {"private_json": Mock(return_value=(original, OLD)),
-                                 "root_binary_sha": Mock(return_value=OLD),
-                                 "upgrade_command": Mock()}), redirect_stdout(io.StringIO()):
-                with self.assertRaisesRegex(ERR, "STAGED_CANDIDATE_UNVERIFIED"):
+        # Test-only schema never passes the production wrapper.
+        with self.assertRaisesRegex(ERR, "IDENTITY_OR_READINESS"):
+            NS["verify_upgrade_review"](review, args, manifest, SHA, "1.1.0", "2"*40)
+        source = (NS["FORWARD_BASELINE"], 8)
+        target = ("scoped-v2-forward-v3", 9)
+        with patch.dict(NS, {"FORWARD_SCHEMA_PAIRS": {source, target},
+                             "FORWARD_SCHEMA_ROUTES": {(source, target): review["schema_route"]}}):
+            NS["verify_upgrade_review"](review, args, manifest, SHA, "1.1.0", "2"*40)
+            for changed in ({"schema": 1}, {"schema_route": []}, {"pending_originals": 1},
+                            {"retained_update_id": "a"*32}, {"baseline": "scoped-v2-forward-v3"}):
+                with self.assertRaisesRegex(ERR, "IDENTITY_OR_READINESS"):
+                    NS["verify_upgrade_review"](dict(review, **changed), args, manifest, SHA, "1.1.0", "2"*40)
+            original = dict(schema=3, phase="MIGRATING", review=review)
+            result = dict(schema=3, phase="COMPLETE", review=review)
+            with tempfile.TemporaryDirectory() as folder, patch.dict(NS, self.path_fixture(folder)):
+                NS["FORWARD_RECEIPT"].touch()
+                NS["FORWARD_STAGED"].touch()
+                runner = Mock(side_effect=[original, result])
+                with patch.dict(NS, {"private_json": Mock(return_value=(original, OLD)),
+                                     "root_binary_sha": Mock(side_effect=[OLD, SHA, SHA]),
+                                     "current_host_digest": Mock(return_value=OLD), "upgrade_command": runner,
+                                     "upgrade_postflight": Mock()}), redirect_stdout(io.StringIO()):
                     NS["original_upgrade"](args, OLD)
-                NS["upgrade_command"].assert_not_called()
+                    self.assertEqual([call.args[0] for call in runner.call_args_list], [NS["FORWARD_STAGED"]]*2)
+                    self.assertEqual(runner.call_args_list[0].args[2], "upgrade-status")
+                    self.assertEqual(runner.call_args_list[1].args[2], "upgrade-resume")
+                with patch.dict(NS, {"private_json": Mock(return_value=(original, OLD)),
+                                     "root_binary_sha": Mock(return_value=OLD),
+                                     "upgrade_command": Mock()}), redirect_stdout(io.StringIO()):
+                    with self.assertRaisesRegex(ERR, "STAGED_CANDIDATE_UNVERIFIED"):
+                        NS["original_upgrade"](args, OLD)
+                    NS["upgrade_command"].assert_not_called()
 
     def test_postflight_requires_complete_receipt_digest_runtime_and_doctor(self):
         _, review = self.identities()

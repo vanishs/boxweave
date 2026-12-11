@@ -21,9 +21,6 @@ func schemaDefinitionFor(version int) (schemaDefinition, error) {
 	case 8:
 		d.ddl, d.indexes = schemaV8()
 		expected = "733d917c7bdb9a71ba101872c78dc84da9b2f39c2b603b4a57c2dd746780bb4e"
-	case 9:
-		d.ddl, d.indexes = schemaV9()
-		expected = "bdac465dc92d453378ca590fcce1a7275f39d1b78dd4faa2cc7befcd910db735"
 	default:
 		return schemaDefinition{}, fmt.Errorf("unsupported schema version %d", version)
 	}
@@ -66,7 +63,12 @@ type schemaMigrationStep struct {
 }
 
 func registeredSchemaEdges() []schemaMigrationEdge {
-	return []schemaMigrationEdge{{8, 9, "schema-8-to-9-box-labels-v1"}}
+	pairs := registeredSchemaPairs()
+	edges := make([]schemaMigrationEdge, 0, len(pairs))
+	for _, pair := range pairs {
+		edges = append(edges, pair.edge)
+	}
+	return edges
 }
 
 func planSchemaMigration(from, to int) ([]schemaMigrationStep, error) {
@@ -76,7 +78,7 @@ func planSchemaMigration(from, to int) ([]schemaMigrationStep, error) {
 // The generic route planner is private and uses a closed registry. Its
 // parameters also permit isolated tests of future multi-edge routes.
 func planSchemaRoute(from, to int, edges []schemaMigrationEdge, lookup func(int) (schemaDefinition, error)) ([]schemaMigrationStep, error) {
-	if from <= 0 || to < from {
+	if from <= 0 || to <= 0 {
 		return nil, ErrInvalid
 	}
 	src, err := lookup(from)
@@ -111,8 +113,17 @@ func planSchemaRoute(from, to int, edges []schemaMigrationEdge, lookup func(int)
 		ids[edge.id] = true
 	}
 	steps := make([]schemaMigrationStep, 0)
-	for current := from; current < to; current++ {
-		edge, ok := bySource[current]
+	direction := 1
+	if to < from {
+		direction = -1
+	}
+	for current := from; current != to; current += direction {
+		next := current + direction
+		lower := current
+		if direction < 0 {
+			lower = next
+		}
+		edge, ok := bySource[lower]
 		if !ok {
 			return nil, fmt.Errorf("no registered schema migration from %d", current)
 		}
@@ -120,10 +131,11 @@ func planSchemaRoute(from, to int, edges []schemaMigrationEdge, lookup func(int)
 		if err != nil {
 			return nil, err
 		}
-		b, err := lookup(current + 1)
+		b, err := lookup(next)
 		if err != nil {
 			return nil, err
 		}
+		edge.from, edge.to = current, next
 		steps = append(steps, schemaMigrationStep{edge, a.fingerprint(), b.fingerprint()})
 	}
 	return steps, nil

@@ -17,8 +17,8 @@ from pr178_n2_scoped_lifecycle import acls
 from n2_installed_lifecycle import pid
 
 
-def require_schema9(versions):
-    assert versions == [(9,)], "installed ledger must have exactly schema 9"
+def require_schema8(versions):
+    assert versions == [(8,)], "installed ledger must have exactly schema 8"
 
 
 def fixtures(directory, version):
@@ -48,8 +48,8 @@ def fixtures(directory, version):
 STATUS_REFUSAL = {
     "foreign": "existing database missing version: refuse foreign adoption",
     "corrupt": "file is not a database",
-    "old": "unsupported schema 8 (expected 9):",
-    "future": "unsupported schema 10 (expected 9):",
+    "old": "unsupported schema 7 (expected 8):",
+    "future": "unsupported schema 9 (expected 8):",
     "partial": "unexpected SQLite schema/migration tables: refuse foreign adoption",
     "ambiguous": "ambiguous SQLite migration history: 2 version rows",
     "versioned-foreign": "unexpected SQLite schema/migration tables: refuse foreign adoption",
@@ -96,7 +96,7 @@ def main(project, candidate_sha):
                 ("operations","operation_events","operation_resource_claims","recovery_audit","owned_boxes","network_bindings")]
     before = history()
     versions = rows("SELECT version FROM schema_version")
-    require_schema9(versions)
+    require_schema8(versions)
     with tempfile.TemporaryDirectory(prefix="pr191-schema-",dir="/tmp") as temp:
         directory = Path(temp)
         cases = list(fixtures(directory,versions[0][0]))
@@ -120,7 +120,7 @@ def main(project, candidate_sha):
     assert snapshot(project)==original and history()==before
     assert [pid(unit) for unit in units]==pids
     assert guard_identity()==guard and not native_names() and acls()=={"bw-peer-quarantine"}
-    print("P1B_SCOPED_INSTALLED_SCHEMA9_EXACT=PASS",flush=True)
+    print("P1B_SCOPED_INSTALLED_SCHEMA8_EXACT=PASS",flush=True)
     print("S2_NATIVE_SQLITE_FOREIGN_CORRUPT_FAIL_CLOSED=PASS",flush=True)
     print("S2_NATIVE_SQLITE_OLD_MULTIPLE_VERSION_AND_FOREIGN_TABLES_DENIED=PASS",flush=True)
     print("P1B_SCOPED_SCHEMA_FIXED_INSTALLED_NO_EFFECT=PASS",flush=True)

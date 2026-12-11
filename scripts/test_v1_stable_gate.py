@@ -366,7 +366,7 @@ class StableGateTests(unittest.TestCase):
         self.assertLess(build.index('python3 scripts/ci_candidate_build.py "$version" "$GITHUB_SHA" "$ARCH" "$binary"'),
                         build.index("go test -count=1 ./..."))
         self.assertIn("SELECT version FROM schema_version", helper)
-        self.assertIn("== [(9,)]", helper)
+        self.assertIn("== [(8,)]", helper)
         self.assertIn("network_address_fences", helper)
         self.assertIn("network_ipv4_retirement", helper)
         self.assertIn("SELECT count(*) FROM operations", helper)

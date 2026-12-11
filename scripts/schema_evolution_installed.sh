@@ -53,13 +53,13 @@ case "${SCHEMA_SOURCE:?}" in
     old_sha=87893aea49038124a6b053b5cdcd3cdaa9d148cf98a862c1df65e310a5d2b396
     wrapper_sha=1461891c6a54eaf09be17da99640265308b2aeaf3324a4209752093d86c32a6f
     old_commit=3d3ed29bc293202a3a01800d247aea7f8b900c48 ;;
-  fresh-v9)
+  fresh-v8)
     old_sha="$first"
     wrapper_sha="$(sha256sum install.sh | cut -d' ' -f1)"
     old_commit="$SCHEMA_HEAD" ;;
   *) exit 1 ;;
 esac
-if test "$SCHEMA_SOURCE" = fresh-v9; then
+if test "$SCHEMA_SOURCE" = fresh-v8; then
   cp "$work/candidate-a" "$work/source"
   cp install.sh "$work/source-install.sh"
 else
@@ -74,8 +74,8 @@ import json, subprocess, sys
 binary, source, commit = sys.argv[1:]
 x = json.loads(subprocess.check_output([binary, "build-info"]))
 assert x["commit"] == commit
-if source == "fresh-v9":
-    assert x["version"] == "1.4.0-rc.1" and x["state_schema"] == 9 and x["forward_baseline"] == "scoped-v2-forward-v3"
+if source == "fresh-v8":
+    assert x["version"] == "1.4.0-rc.1" and x["state_schema"] == 8 and x["forward_baseline"] == "scoped-v2-schema8-forward-v2"
 else:
     assert x["version"] == source and x["state_schema"] == 8 and x["forward_baseline"] == "scoped-v2-schema8-forward-v2"
 print("E3A_INSTALLED_SOURCE_BUILD", source, x["commit"], flush=True)

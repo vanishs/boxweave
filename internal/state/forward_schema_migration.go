@@ -40,7 +40,7 @@ func (s *DiagnosticSnapshot) ForwardMigrationDigest(ctx context.Context, step Fo
 	if err != nil || len(route) != 1 || route[0] != step {
 		return "", ErrInvalid
 	}
-	if step.From != 8 || step.To != 9 || expectedVersion != step.From && expectedVersion != step.To {
+	if expectedVersion != step.From && expectedVersion != step.To {
 		return "", ErrInvalid
 	}
 	tx, err := s.store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -48,7 +48,7 @@ func (s *DiagnosticSnapshot) ForwardMigrationDigest(ctx context.Context, step Fo
 		return "", err
 	}
 	defer tx.Rollback()
-	digest, err := boxLabelMigrationDigestTx(ctx, tx, expectedVersion)
+	digest, err := registeredMigrationDigestTx(ctx, tx, step, expectedVersion)
 	if err != nil {
 		return "", err
 	}
@@ -56,4 +56,72 @@ func (s *DiagnosticSnapshot) ForwardMigrationDigest(ctx context.Context, step Fo
 		return "", err
 	}
 	return digest, nil
+}
+
+// A sealed installed edge may be read from either exact endpoint. The
+// coordinator retains its original review and exclusive lifetime fence.
+func registeredMigrationDigestTx(ctx context.Context, tx *sql.Tx, step ForwardSchemaStep, version int) (string, error) {
+	if version != step.From && version != step.To {
+		return "", ErrInvalid
+	}
+	definition, err := schemaDefinitionFor(version)
+	if err != nil {
+		return "", err
+	}
+	if err := validateMigrationSchemaTx(ctx, tx, definition); err != nil {
+		return "", err
+	}
+	blockers, err := forwardPersistentBlockers(ctx, tx, "")
+	if err != nil || len(blockers) != 0 {
+		return "", ErrResourceLocked
+	}
+	route, err := planSchemaMigration(step.From, step.To)
+	if err != nil || len(route) != 1 || route[0].Edge.id != step.ID ||
+		route[0].SourceFingerprint != step.SourceFingerprint || route[0].TargetFingerprint != step.TargetFingerprint {
+		return "", ErrInvalid
+	}
+	direction, err := migrationDirectionFor(route[0], registeredSchemaPairs())
+	if err != nil {
+		return "", err
+	}
+	digest, err := direction.witness(ctx, tx, version)
+	if err != nil {
+		return "", err
+	}
+	if !scopedPeerSHA(digest) {
+		return "", ErrDiagnosticInvalid
+	}
+	return digest, nil
+}
+
+func applyRegisteredMigrationTx(ctx context.Context, tx *sql.Tx, step ForwardSchemaStep, sealed string) error {
+	var version int
+	if err := tx.QueryRowContext(ctx, "SELECT version FROM schema_version").Scan(&version); err != nil {
+		return err
+	}
+	before, err := registeredMigrationDigestTx(ctx, tx, step, version)
+	if err != nil {
+		return err
+	}
+	if before != sealed {
+		return ErrConflict
+	}
+	if version == step.To {
+		return nil
+	}
+	route, err := planSchemaMigration(step.From, step.To)
+	if err != nil {
+		return err
+	}
+	if err := applyVerifiedSchemaRouteTx(ctx, tx, route, schemaDefinitionFor, registeredSchemaPairs()); err != nil {
+		return err
+	}
+	after, err := registeredMigrationDigestTx(ctx, tx, step, step.To)
+	if err != nil {
+		return err
+	}
+	if after != sealed {
+		return ErrConflict
+	}
+	return nil
 }

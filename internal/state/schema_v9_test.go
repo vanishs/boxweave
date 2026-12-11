@@ -8,3 +8,21 @@ func schemaV9() ([]string, []string) {
 	ddl, indexes := schemaV8()
 	return append(ddl, boxLabelsDDL), append(indexes, boxLabelsIndexDDL)
 }
+
+func exampleSchemaDefinitionFor(version int) (schemaDefinition, error) {
+	if version == 8 {
+		return schemaDefinitionFor(version)
+	}
+	if version != 9 {
+		return schemaDefinition{}, ErrInvalid
+	}
+	ddl, indexes := schemaV9()
+	d := schemaDefinition{version: version, ddl: ddl, indexes: indexes}
+	if d.fingerprint() != "bdac465dc92d453378ca590fcce1a7275f39d1b78dd4faa2cc7befcd910db735" {
+		return schemaDefinition{}, ErrInvalid
+	}
+	return d, nil
+}
+func exampleSchemaEdges() []schemaMigrationEdge {
+	return []schemaMigrationEdge{{8, 9, "schema-8-to-9-box-labels-v1"}}
+}

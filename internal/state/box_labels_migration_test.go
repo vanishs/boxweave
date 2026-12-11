@@ -8,56 +8,9 @@ import (
 	"time"
 )
 
-func labelMigrationFixture(t *testing.T) (*Store, OwnedBox, string) {
-	t.Helper()
-	ctx := context.Background()
-	s := newHistoricalSchema8Store(t)
-	b := labelFixtureBox(t, s, "user-1001", 1)
-	_, tok, err := s.IssueToken(ctx, time.Hour)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r, err := s.AdmitScoped(ctx, Admission{Layer: b.Project, ActorID: tok.ID, TokenID: tok.ID, Key: "label-migration-fixture-001", Action: "test", SafeIntent: []byte(`{"purpose":"migration proof"}`), RequestID: "request"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.CancelQueued(ctx, b.Project, r.ID); err != nil {
-		t.Fatal(err)
-	}
-	var digest string
-	if err := labelTx(t, s, func(tx *sql.Tx) error {
-		var err error
-		digest, err = boxLabelMigrationDigestTx(ctx, tx, 8)
-		if err != nil {
-			return err
-		}
-		// The new digest is domain-separated; do not replace the old
-		// historical receipt algorithm or require its digest to be equal.
-		ordinary, err := forwardLogicalRowsTx(ctx, tx, 8, false)
-		if err != nil {
-			return err
-		}
-		if ordinary == digest {
-			t.Fatal("new witness must have an independent format")
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	return s, b, digest
-}
-
 func TestBoxLabelSchemaMigrationExactRowsAndResume(t *testing.T) {
 	ctx := context.Background()
 	s, b, digest := labelMigrationFixture(t)
-	var legacy string
-	if err := labelTx(t, s, func(tx *sql.Tx) error {
-		var err error
-		legacy, err = forwardLogicalRowsTx(ctx, tx, 8, false)
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
 	for i := 0; i < 2; i++ {
 		if err := labelTx(t, s, func(tx *sql.Tx) error { return migrateBoxLabelSchemaTx(ctx, tx, digest) }); err != nil {
 			t.Fatal(i, err)
@@ -66,25 +19,34 @@ func TestBoxLabelSchemaMigrationExactRowsAndResume(t *testing.T) {
 		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 9 {
 			t.Fatal(v, err)
 		}
-		if labels, err := readBoxLabels(ctx, s.db, b.Project, b.UUID, b.Incarnation); err != nil || len(labels) != 0 {
-			t.Fatal(labels, err)
+		var n int
+		if err := s.db.QueryRow("SELECT count(*) FROM box_labels WHERE box_uuid=?", b.UUID).Scan(&n); err != nil || n != 0 {
+			t.Fatal(n, err)
 		}
 	}
 	if err := labelTx(t, s, func(tx *sql.Tx) error {
-		after, err := forwardLogicalRowsTx(ctx, tx, 8, true)
+		after, err := boxLabelMigrationDigestTx(ctx, tx, 9)
 		if err != nil {
 			return err
 		}
-		if after != legacy {
+		if after != digest {
 			t.Fatal("historical witness changed")
 		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// Ordinary startup now requires the exact target. The old validator must refuse it.
-	if err := s.validateExistingSchema(); err != nil {
-		t.Fatal("migrated target refused", err)
+	// Production remains on exact Schema 8; the migrated demo must not
+	// become an ordinary supported store.
+	if err := s.validateExistingSchema(); err == nil {
+		t.Fatal("ordinary v8 reader accepted test-only schema 9")
+	}
+	d, err := exampleSchemaDefinitionFor(9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := labelTx(t, s, func(tx *sql.Tx) error { return validateMigrationSchemaTx(ctx, tx, d) }); err != nil {
+		t.Fatal(err)
 	}
 	if err := validateHistoricalSchema8(s); err == nil {
 		t.Fatal("historical validator accepted target")

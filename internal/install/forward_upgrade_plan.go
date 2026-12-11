@@ -16,12 +16,11 @@ import (
 // protocol, root policy and persisted receipt formats remain compatible.
 // Older RCs (even Schema 8) are not enrolled retrospectively.
 const legacyForwardBaseline = "scoped-v2-schema8-forward-v2"
-const schema9ForwardBaseline = "scoped-v2-forward-v3"
 
-// Schema 9 is the active development candidate; installed migration
+// Schema 8 is the active product schema; installed migration
 // acceptance and publication remain separate gates.
-const ForwardBaseline = schema9ForwardBaseline
-const ForwardStateSchema = 9
+const ForwardBaseline = legacyForwardBaseline
+const ForwardStateSchema = 8
 
 type ForwardUpgradeIdentity struct {
 	Build  BuildIdentity `json:"build"`
@@ -208,7 +207,7 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 	if err != nil {
 		return r, err
 	}
-	if (m.ForwardBaseline != legacyForwardBaseline && m.ForwardBaseline != schema9ForwardBaseline) || m.ScopedPeerMode != nativePeerFreshMode || m.RestartRequired {
+	if m.ForwardBaseline != legacyForwardBaseline || m.ScopedPeerMode != nativePeerFreshMode || m.RestartRequired {
 		return r, errors.New("UPGRADE_UNSUPPORTED_BASELINE: fresh compatible baseline required")
 	}
 	raw, _, err := diagnosticReadFile(p.BinaryPath, 0, false, 128<<20)

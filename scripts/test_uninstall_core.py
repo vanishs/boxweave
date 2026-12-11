@@ -219,29 +219,24 @@ class FakeHost(unittest.TestCase):
             db.execute("CREATE TABLE file_transfer_ranges(begin_operation_id TEXT,operation_id TEXT,byte_offset INTEGER,byte_length INTEGER,sha256 TEXT,state TEXT)")
         tables = ("network_ipv4_retirements", "network_ipv4_retirement_queue",
                   "network_ipv4_compactions")
-        for version in (8, 9):
-            with sqlite3.connect(str(self.db)) as db:
-                db.execute("UPDATE schema_version SET version=?", (version,))
-                if version == 9:
-                    db.execute("CREATE TABLE box_labels(box_uuid TEXT,key TEXT,value TEXT,PRIMARY KEY(box_uuid,key,value)) WITHOUT ROWID")
-            for cold in (False, True):
-                before = self.db.read_bytes()
-                result = u.inspect_sqlite(self.db, guided=True, cold=cold, scoped=True)
-                self.assertEqual(result["version"], version)
-                self.assertEqual(result["blockers"], [])
-                with self.assertRaisesRegex(u.UninstallError, "SCOPED_LEDGER_REQUIRES_SCOPED_UNINSTALL"):
-                    u.inspect_sqlite(self.db, guided=True, cold=cold)
-                self.assertEqual(self.db.read_bytes(), before)
-                for table in tables:
-                    with self.subTest(version=version, cold=cold, table=table):
-                        with sqlite3.connect(str(self.db)) as db:
-                            db.execute("CREATE TABLE " + table + "(project TEXT)")
-                        before = self.db.read_bytes()
-                        with self.assertRaisesRegex(u.UninstallError, "SCOPED_LEGACY_RETIREMENT_PRESENT:" + table):
-                            u.inspect_sqlite(self.db, guided=True, cold=cold, scoped=True)
-                        self.assertEqual(self.db.read_bytes(), before)
-                        with sqlite3.connect(str(self.db)) as db:
-                            db.execute("DROP TABLE " + table)
+        for cold in (False, True):
+            before = self.db.read_bytes()
+            result = u.inspect_sqlite(self.db, guided=True, cold=cold, scoped=True)
+            self.assertEqual(result["version"], 8)
+            self.assertEqual(result["blockers"], [])
+            with self.assertRaisesRegex(u.UninstallError, "SCOPED_LEDGER_REQUIRES_SCOPED_UNINSTALL"):
+                u.inspect_sqlite(self.db, guided=True, cold=cold)
+            self.assertEqual(self.db.read_bytes(), before)
+            for table in tables:
+                with self.subTest(cold=cold, table=table):
+                    with sqlite3.connect(str(self.db)) as db:
+                        db.execute("CREATE TABLE " + table + "(project TEXT)")
+                    before = self.db.read_bytes()
+                    with self.assertRaisesRegex(u.UninstallError, "SCOPED_LEGACY_RETIREMENT_PRESENT:" + table):
+                        u.inspect_sqlite(self.db, guided=True, cold=cold, scoped=True)
+                    self.assertEqual(self.db.read_bytes(), before)
+                    with sqlite3.connect(str(self.db)) as db:
+                        db.execute("DROP TABLE " + table)
         self.assertEqual(self.cmds, [])
 
     def test_scoped_journal_blocks_every_legacy_retirement_entry(self):

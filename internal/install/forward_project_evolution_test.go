@@ -58,9 +58,11 @@ func TestForwardProjectEvolutionTargetPolicyAndEndpoints(t *testing.T) {
 			if next, err := planForwardProjectEvolution(pre, target, bridge); err != nil || next != nil {
 				t.Fatal("target must be no-op", next, err)
 			}
-			receipt := schemaMigrationReceiptFixture(t)
+			receipt := testForwardReceipt()
 			original := receipt.Review.ReviewSHA256
 			receipt.Review.ProjectEvolution = e
+			receipt.Review.Schema = forwardReviewSchemaFor(nil, true)
+			receipt.Schema = forwardReceiptSchemaFor(nil, true)
 			receipt.Review.ReviewSHA256 = forwardReviewDigest(receipt.Review)
 			if original == receipt.Review.ReviewSHA256 || validateForwardReceipt(receipt) != nil {
 				t.Fatal("project plan not bound to reviewed original")
@@ -101,12 +103,12 @@ func TestForwardNativeOnlyEvolutionReceipt(t *testing.T) {
 	if err := validateForwardReceipt(r); err != nil {
 		t.Fatal(err)
 	}
-	if got := forwardReceiptSchemaEndpoints(r); !reflect.DeepEqual(got, []int{9}) {
+	if got := forwardReceiptSchemaEndpoints(r); !reflect.DeepEqual(got, []int{ForwardStateSchema}) {
 		t.Fatal(got)
 	}
 	r.Phase = "SEALED"
 	ran := false
-	if err := advanceForwardSchemaActivation(&r, 9, func(next ForwardUpgradeReceipt) error { return nil }, func() error { return nil }, func() error {
+	if err := advanceForwardSchemaActivation(&r, ForwardStateSchema, func(next ForwardUpgradeReceipt) error { return nil }, func() error { return nil }, func() error {
 		if r.Phase != "MIGRATING" || forwardCancellationAllowed(r) {
 			t.Fatal("no durable native intent")
 		}

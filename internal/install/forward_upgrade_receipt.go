@@ -34,10 +34,8 @@ func forwardTargetManifest(r ForwardUpgradeReceipt) Manifest {
 	m.BinarySHA256 = r.Review.Target.SHA256
 	m.UnitSHA256 = targetDeliveryUnitSHA(r.Review)
 	m.RestartRequired = false
-	if r.Review.Target.Build.StateSchema >= 9 {
-		m.ForwardBaseline = r.Review.Target.Build.ForwardBaseline
-		m.StateSchema = r.Review.Target.Build.StateSchema
-	}
+	m.ForwardBaseline = r.Review.Target.Build.ForwardBaseline
+	m.StateSchema = r.Review.Target.Build.StateSchema
 	return m
 }
 

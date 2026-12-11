@@ -12,7 +12,7 @@ import tempfile
 import time
 
 from mcp_testkit import LoopbackMCP, token_from_receipt
-from install_core import SCHEMA8_TO_9_ROUTE, HISTORICAL_PREPARATION
+from install_core import HISTORICAL_PREPARATION
 from n2_installed_lifecycle import tty_run
 
 INSTALLED = Path("/usr/local/bin/boxweave")
@@ -143,7 +143,7 @@ def main(project, source_dir, source_sha, first, second):
     assert os.geteuid() == 0 and os.environ.get("GITHUB_ACTIONS") == "true"
     assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
     source = os.environ["SCHEMA_SOURCE"]
-    assert source in ("1.0.0", "1.1.0", "1.2.0", "1.3.2", "fresh-v9")
+    assert source in ("1.0.0", "1.1.0", "1.2.0", "1.3.2", "fresh-v8")
     assert project == "user-" + command(["id", "-u", "boxweave"]).strip()
     assert digest(INSTALLED) == source_sha and not FENCE.exists() and not STAGED.exists()
     assert all(re.fullmatch("[a-f0-9]{64}", x) for x in (source_sha, first, second))
@@ -164,7 +164,7 @@ def main(project, source_dir, source_sha, first, second):
                        "disk_gib": 2, "internet": False, "start": True}
         with LoopbackMCP(token=token, allow_mutations=True, timeout=60) as client:
             status = client.host_status()
-            assert status["ready"] and status["schema_version"] == (9 if source == "fresh-v9" else 8)
+            assert status["ready"] and status["schema_version"] == 8
             original = call_op(client, "box_create", create_args, "create")
             box_id = original["box_uuid"]
             call_op(client, "box_wait_ready", {"box_id": box_id}, "ready")
@@ -177,9 +177,9 @@ def main(project, source_dir, source_sha, first, second):
             return json.loads(command(["incus", "query", "/1.0/projects/" + project]))["config"]
         old_project = project_config()
         old_inode = LEDGER.stat().st_ino
-        if source != "fresh-v9":
+        if source != "fresh-v8":
             planned = review(a, first, project)
-            assert planned["schema_route"] == SCHEMA8_TO_9_ROUTE
+            assert not planned.get("schema_route") and planned["source"]["build"]["state_schema"] == 8 and planned["target"]["build"]["state_schema"] == 8
             if source in ("1.2.0", "1.1.0", "1.0.0"):
                 assert planned["ready"] and not planned["blockers"]
                 evolution = planned.get("project_evolution")
@@ -199,9 +199,7 @@ def main(project, source_dir, source_sha, first, second):
                         [(b"to approve the controller pause:", "STOP " + project + " FOR 1.4.0-rc.1"),
                          (b"to approve this exact historical Project review:", "PREPARE " + project + " FOR 1.4.0-rc.1"),
                          (b"to approve this exact plan:", "UPGRADE " + project + " TO 1.4.0-rc.1")])
-                if source == "1.3.2":
-                    raise RuntimeError("historical preparation passed, but required actual migration cut was not exercised")
-            elif source == "1.3.2":
+                elif source == "1.3.2" and planned.get("project_evolution"):
                 interrupt_migration(a, first, project, planned, folder)
             else:
                 wrapped_upgrade(a, first, project, planned)
@@ -213,22 +211,22 @@ def main(project, source_dir, source_sha, first, second):
 
         assert not FENCE.exists() and not STAGED.exists()
         with LoopbackMCP(token=token, allow_mutations=True, timeout=60) as client:
-            verify(client, project, "1.4.0-rc.1", 9, box_id, original, create_args, native_pid)
+            verify(client, project, "1.4.0-rc.1", 8, box_id, original, create_args, native_pid)
             guest_output(client, seed, b"schema-evolution-proof")
-            read = call_op(client, "box_exec", {"box_id": box_id, "argv": ["cat", "/tmp/schema-evolution-proof"]}, "read-after-v9")
+            read = call_op(client, "box_exec", {"box_id": box_id, "argv": ["cat", "/tmp/schema-evolution-proof"]}, "read-after-v8")
             guest_output(client, read, b"schema-evolution-proof")
         if source in ("1.2.0", "1.1.0", "1.0.0"):
             # Owner acceptance: normal historical-to-target upgrade plus
             # exact native/guest/actor/replay continuity is the stage gate.
-            # The separate baseline jobs retain v9-to-v9 coverage.
+            # The separate baseline jobs retain v8-to-v8 coverage.
             print("E3A_INSTALLED_SCHEMA_EVOLUTION=PASS", source, os.environ["SCHEMA_HEAD"], flush=True)
             return
         planned = review(b, second, project)
-        assert not planned.get("schema_route") and planned["source"]["build"]["state_schema"] == 9
+        assert not planned.get("schema_route") and planned["source"]["build"]["state_schema"] == 8
         wrapped_upgrade(b, second, project, planned)
         assert digest(INSTALLED) == second and LEDGER.stat().st_ino == old_inode
         with LoopbackMCP(token=token, allow_mutations=True, timeout=60) as client:
-            verify(client, project, "1.4.0-rc.2", 9, box_id, original, create_args, native_pid)
+            verify(client, project, "1.4.0-rc.2", 8, box_id, original, create_args, native_pid)
             read = call_op(client, "box_exec", {"box_id": box_id, "argv": ["cat", "/tmp/schema-evolution-proof"]}, "read-after-same-schema")
             guest_output(client, read, b"schema-evolution-proof")
         assert not FENCE.exists() and not STAGED.exists()

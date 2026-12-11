@@ -131,7 +131,7 @@ func TestSchemaMigrationPreservesEveryHistoricalTableAndReplay(t *testing.T) {
 					continue
 				}
 				h := sha256.New()
-				if err := migrationHashTable(ctx, tx, h, table, new(migrationWitnessBudget), false); err != nil {
+				if err := migrationHashTable(ctx, tx, h, table, new(migrationWitnessBudget), 0); err != nil {
 					return err
 				}
 				out[table] = hex.EncodeToString(h.Sum(nil))
@@ -162,5 +162,18 @@ func TestSchemaMigrationPreservesEveryHistoricalTableAndReplay(t *testing.T) {
 	if err := labelTx(t, s, func(tx *sql.Tx) error { return migrateBoxLabelSchemaTx(ctx, tx, sealed) }); err != nil {
 		t.Fatal("already-committed resume failed", err)
 	}
+	route, err := exampleRoute(9, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := labelTx(t, s, func(tx *sql.Tx) error {
+		return applyVerifiedSchemaRouteTx(ctx, tx, route, exampleSchemaDefinitionFor, examplePairs())
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(before, snapshot()) {
+		t.Fatal("historical table contents changed on Down")
+	}
+	verify()
 	t.Log("covered all 25 historical tables and sqlite_sequence; live/revoked/expired auth and original replay preserved")
 }

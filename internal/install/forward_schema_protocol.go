@@ -13,8 +13,7 @@ import (
 const forwardSchemaCoordinatorIntegrated = true
 
 func forwardKnownSchemaLineage(b BuildIdentity) bool {
-	return b.StateSchema == 8 && b.ForwardBaseline == legacyForwardBaseline ||
-		b.StateSchema == 9 && b.ForwardBaseline == schema9ForwardBaseline
+	return b.StateSchema == 8 && b.ForwardBaseline == legacyForwardBaseline
 }
 
 func forwardManifestSchemaMatches(m Manifest, b BuildIdentity) bool {
@@ -36,7 +35,7 @@ func forwardSchemaRouteFor(from, to ForwardUpgradeIdentity) ([]state.ForwardSche
 	if from.Build.StateSchema == to.Build.StateSchema {
 		return nil, nil
 	}
-	if from.Build.StateSchema != 8 || to.Build.StateSchema != 9 {
+	if from.Build.StateSchema > to.Build.StateSchema {
 		return nil, errors.New("UPGRADE_UNSUPPORTED_SCHEMA_ROUTE")
 	}
 	route, err := state.ForwardSchemaRoute(from.Build.StateSchema, to.Build.StateSchema)

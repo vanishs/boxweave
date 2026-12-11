@@ -34,16 +34,10 @@ BACKUP_DIR = Path("/var/lib/boxweave-installer-backup")
 MAINTENANCE_LOCK = Path("/run/lock/boxweave-v1-maintenance.lock")
 FORWARD_RECEIPT = Path("/var/lib/boxweave-forward-upgrade-v1.json")
 FORWARD_STAGED = Path("/var/lib/boxweave-forward-candidate-v1")
-# The wrapper supports published historical builds as well as the
-# reviewed schema-changing successor. Go remains the migration authority.
+# Only published schema-eight lineage is active. Go remains the migration authority.
 FORWARD_BASELINE = "scoped-v2-schema8-forward-v2"
-SCHEMA9_FORWARD_BASELINE = "scoped-v2-forward-v3"
-FORWARD_SCHEMA_PAIRS = {(FORWARD_BASELINE, 8), (SCHEMA9_FORWARD_BASELINE, 9)}
-SCHEMA8_TO_9_ROUTE = [{
-    "from": 8, "to": 9, "id": "schema-8-to-9-box-labels-v1",
-    "source_fingerprint": "733d917c7bdb9a71ba101872c78dc84da9b2f39c2b603b4a57c2dd746780bb4e",
-    "target_fingerprint": "bdac465dc92d453378ca590fcce1a7275f39d1b78dd4faa2cc7befcd910db735",
-}]
+FORWARD_SCHEMA_PAIRS = {(FORWARD_BASELINE, 8)}
+FORWARD_SCHEMA_ROUTES = {}
 HISTORICAL_PREPARATION = "UPGRADE_HISTORICAL_PROJECT_PREPARATION_REQUIRED"
 RESTRICTED_SOCKET = "/var/lib/incus/unix.socket.user"
 SCOPED_PATHS = (
@@ -412,7 +406,7 @@ def doctor_postflight(command):
                 # identity, wrong schema or foreign ledger is not retried.
                 retry = (i.get("candidate") == "SCOPED_V2" and i.get("mode") in ("SCOPED_V2", "UNVERIFIED")
                          and i.get("manifest") == i.get("installed_identity") == "VERIFIED"
-                         and report.get("schema_version") in (8, 9) and d["database"].get("state") == "OBSERVED"
+                         and report.get("schema_version") == 8 and d["database"].get("state") == "OBSERVED"
                          and isinstance(d.get("ledger"), dict) and d["ledger"].get("foreign_rows", 0) == 0
                          and i.get("service_unit") == "ACTIVE"
                          and d["mcp"].get("reason") in ("LOCAL_MCP_UNAVAILABLE", "CONTROLLER_RUNTIME_UNVERIFIED"))
@@ -599,9 +593,9 @@ def valid_forward_review_schema(review):
                 return False
         if source == target and project is None:
             return review.get("schema") == 1 and route == []
-        schema_change = (source == (FORWARD_BASELINE, 8) and target == (SCHEMA9_FORWARD_BASELINE, 9)
-                         and route == SCHEMA8_TO_9_ROUTE)
-        native_change = (source == target == (SCHEMA9_FORWARD_BASELINE, 9)
+        schema_change = (source[1] < target[1] and bool(route)
+                         and route == FORWARD_SCHEMA_ROUTES.get((source, target)))
+        native_change = (source == target
                          and project is not None and route == [])
         return ((schema_change or native_change)
                 and review.get("schema") == 2

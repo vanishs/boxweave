@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from pr191_scoped_schema_refusal import fixtures, refused, require_schema9, status_refused, STATUS_REFUSAL
+from pr191_scoped_schema_refusal import fixtures, refused, require_schema8, status_refused, STATUS_REFUSAL
 import pr191_scoped_update_transport as update
 
 
@@ -16,7 +16,7 @@ class SchemaRefusal(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.directory = Path(temp.name)
-        self.cases = dict(fixtures(self.directory, 9))
+        self.cases = dict(fixtures(self.directory, 8))
 
     def result(self, code=1, ready=False, reason="DIAGNOSTIC_DB_SCHEMA_OR_INTEGRITY_UNVERIFIED"):
         return subprocess.CompletedProcess([], code, json.dumps({
@@ -26,7 +26,7 @@ class SchemaRefusal(unittest.TestCase):
         self.assertEqual(len(self.cases),7)
         for name in ("old","future","partial","ambiguous","versioned-foreign"):
             with sqlite3.connect(self.cases[name]) as db:
-                expected = {"old":[(8,)],"future":[(10,)],"partial":[(9,)],"ambiguous":[(9,),(9,)],"versioned-foreign":[(9,)]}[name]
+                expected = {"old":[(7,)],"future":[(9,)],"partial":[(8,)],"ambiguous":[(8,),(8,)],"versioned-foreign":[(8,)]}[name]
                 self.assertEqual(db.execute("SELECT version FROM schema_version").fetchall(),expected)
         for path in self.cases.values():
             refused(self.result(),path,path.read_bytes())
@@ -54,10 +54,10 @@ class SchemaRefusal(unittest.TestCase):
                     sidecar.unlink()
 
     def test_exact_installed_schema(self):
-        require_schema9([(9,)])
-        for rows in ([], [(8,)], [(10,)], [(9,), (9,)]):
+        require_schema8([(8,)])
+        for rows in ([], [(7,)], [(9,)], [(8,), (8,)]):
             with self.assertRaises(AssertionError):
-                require_schema9(rows)
+                require_schema8(rows)
 
     def test_not_generic_failure(self):
         path = self.cases["foreign"]

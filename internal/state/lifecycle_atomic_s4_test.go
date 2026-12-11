@@ -2,7 +2,6 @@ package state
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"testing"
 	"time"
@@ -72,23 +71,6 @@ func TestS4CreateUUIDOriginalTerminalAtomicRollbackAndSuccess(t *testing.T) {
 	}
 }
 
-func seedLifecycleLabel(t *testing.T, st *Store, box OwnedBox) {
-	t.Helper()
-	if err := labelTx(t, st, func(tx *sql.Tx) error {
-		return insertInitialBoxLabelsTx(context.Background(), tx, box.UUID, []BoxLabel{{"topic", "gpu"}})
-	}); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func requireLifecycleLabelCount(t *testing.T, st *Store, box OwnedBox, want int) {
-	t.Helper()
-	var count int
-	if err := st.db.QueryRow("SELECT count(*) FROM box_labels WHERE box_uuid=?", box.UUID).Scan(&count); err != nil || count != want {
-		t.Fatalf("labels for %s: got %d want %d: %v", box.UUID, count, want, err)
-	}
-}
-
 func TestS4DeleteTombstoneOriginalTerminalAtomicAndUnknownCrash(t *testing.T) {
 	ctx := context.Background()
 	st := newStore(t)
@@ -102,7 +84,6 @@ func TestS4DeleteTombstoneOriginalTerminalAtomicAndUnknownCrash(t *testing.T) {
 	if err := st.FinalizeVerifiedCreate(ctx, create.ID, box.Project, box.Name, box.UUID); err != nil {
 		t.Fatal(err)
 	}
-	seedLifecycleLabel(t, st, box)
 	del := in
 	del.Key, del.RequestID, del.Action = "s4-delete-original-effect-key", "delete", "box_delete"
 	del.BoxUUID, del.Incarnation = box.UUID, box.Incarnation
@@ -133,7 +114,6 @@ func TestS4DeleteTombstoneOriginalTerminalAtomicAndUnknownCrash(t *testing.T) {
 	if _, err := st.OwnedBox(ctx, box.Project, box.UUID); err != nil {
 		t.Fatalf("delete rollback lost still owned identity: %v", err)
 	}
-	requireLifecycleLabelCount(t, st, box, 1)
 	if _, err := st.db.ExecContext(ctx, "DROP TRIGGER s4_delete_abort"); err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +127,6 @@ func TestS4DeleteTombstoneOriginalTerminalAtomicAndUnknownCrash(t *testing.T) {
 	if _, err := st.OwnedBox(ctx, box.Project, box.UUID); err != nil {
 		t.Fatalf("UNKNOWN Delete silently tombstoned Box: %v", err)
 	}
-	requireLifecycleLabelCount(t, st, box, 1)
 	if _, err := st.Admit(ctx, Admission{Layer: del.Layer, ActorID: del.ActorID, TokenID: del.TokenID,
 		Key: "s4-delete-distinct-retry-forbidden", Action: "box_delete", RequestID: "other",
 		ResourceKey: del.ResourceKey, BoxUUID: del.BoxUUID, Incarnation: del.Incarnation,
@@ -172,7 +151,6 @@ func TestS4DeleteAtomicTerminalTombstoneWorkerAndReplay(t *testing.T) {
 	if err != nil || c.State != "SUCCEEDED" || c.BoxUUID != box.UUID {
 		t.Fatalf("worker create terminal: %+v %v", c, err)
 	}
-	seedLifecycleLabel(t, st, box)
 	del := in
 	del.Action, del.Key, del.RequestID = "box_delete", "s4-original-delete-worker-001", "new"
 	del.BoxUUID, del.Incarnation = box.UUID, box.Incarnation
@@ -207,7 +185,6 @@ func TestS4DeleteAtomicTerminalTombstoneWorkerAndReplay(t *testing.T) {
 	if _, err := st.OwnedBox(ctx, box.Project, box.UUID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("tombstoned Box still owned: %v", err)
 	}
-	requireLifecycleLabelCount(t, st, box, 0)
 	again, err := st.Replay(ctx, del)
 	if err != nil || !again.Duplicate || again.ID != rec.ID || again.NativeOperationID != "incus-delete-original" {
 		t.Fatalf("delete replay changed native original: %+v %v", again, err)

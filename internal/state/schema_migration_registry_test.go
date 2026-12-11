@@ -12,14 +12,14 @@ func TestSchemaMigrationRegistryFrozenDefinitions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := schemaDefinitionFor(9)
+	b, err := exampleSchemaDefinitionFor(9)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(a.ddl) != 25 || len(a.indexes) != 25 || len(b.ddl) != 26 || len(b.indexes) != 26 {
 		t.Fatal("unexpected schema object counts")
 	}
-	if !reflect.DeepEqual(b.ddl, schemaDDL) || !reflect.DeepEqual(b.indexes, schemaIndexes) || !reflect.DeepEqual(a.ddl, b.ddl[:25]) || !reflect.DeepEqual(a.indexes, b.indexes[:25]) {
+	if !reflect.DeepEqual(a.ddl, schemaDDL) || !reflect.DeepEqual(a.indexes, schemaIndexes) || !reflect.DeepEqual(a.ddl, b.ddl[:25]) || !reflect.DeepEqual(a.indexes, b.indexes[:25]) {
 		t.Fatal("schema 8 must be unchanged")
 	}
 	a.ddl[0] = "mutated"
@@ -29,14 +29,17 @@ func TestSchemaMigrationRegistryFrozenDefinitions(t *testing.T) {
 		t.Fatal("historical definition aliases caller memory")
 	}
 	t.Log("frozen schema 8 fingerprint", again.fingerprint(), "schema 9 fingerprint", b.fingerprint())
-	route, err := planSchemaMigration(8, 9)
+	route, err := planSchemaRoute(8, 9, exampleSchemaEdges(), exampleSchemaDefinitionFor)
 	if err != nil || len(route) != 1 || route[0].SourceFingerprint != again.fingerprint() || route[0].TargetFingerprint != b.fingerprint() {
 		t.Fatal(route, err)
 	}
-	for _, pair := range [][2]int{{7, 9}, {8, 10}, {9, 8}} {
+	for _, pair := range [][2]int{{7, 9}, {8, 10}, {8, 9}, {9, 8}, {9, 9}} {
 		if _, err := planSchemaMigration(pair[0], pair[1]); err == nil {
 			t.Fatal("unsupported route accepted", pair)
 		}
+	}
+	if reverse, err := planSchemaRoute(9, 8, exampleSchemaEdges(), exampleSchemaDefinitionFor); err != nil || len(reverse) != 1 || reverse[0].Edge.from != 9 || reverse[0].Edge.to != 8 || reverse[0].SourceFingerprint != b.fingerprint() {
+		t.Fatal(reverse, err)
 	}
 	if route, err := planSchemaMigration(8, 8); err != nil || len(route) != 0 {
 		t.Fatal(route, err)
@@ -55,6 +58,10 @@ func TestSchemaMigrationRegistrySyntheticRoute(t *testing.T) {
 	if err != nil || len(route) != 2 || route[0].TargetFingerprint != route[1].SourceFingerprint {
 		t.Fatal(route, err)
 	}
+	reverse, err := planSchemaRoute(10, 8, good, lookup)
+	if err != nil || len(reverse) != 2 || reverse[0].Edge.from != 10 || reverse[0].Edge.to != 9 || reverse[1].Edge.from != 9 || reverse[1].Edge.to != 8 || reverse[0].TargetFingerprint != reverse[1].SourceFingerprint {
+		t.Fatal(reverse, err)
+	}
 	for _, bad := range [][]schemaMigrationEdge{
 		{{8, 9, "a"}}, {{8, 10, "a"}}, {{8, 9, "a"}, {9, 10, "a"}}, {{8, 9, "a"}, {8, 9, "b"}}, {{8, 9, "a"}, {10, 11, "b"}},
 	} {
@@ -72,7 +79,7 @@ func TestSchemaMigrationFreshV9Definition(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	d, _ := schemaDefinitionFor(9)
+	d, _ := exampleSchemaDefinitionFor(9)
 	for _, q := range append(d.ddl, d.indexes...) {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatal(err)

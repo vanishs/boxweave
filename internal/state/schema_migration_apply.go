@@ -42,11 +42,14 @@ func validateMigrationSchemaTx(ctx context.Context, tx *sql.Tx, d schemaDefiniti
 // proof; generic validation never substitutes for that proof. Only trusted
 // internal code can supply a step implementation.
 func applySchemaRouteTx(ctx context.Context, tx *sql.Tx, steps []schemaMigrationStep, lookup func(int) (schemaDefinition, error), apply func(context.Context, *sql.Tx, schemaMigrationStep) error) error {
+	direction := 0
 	for i, step := range steps {
 		edge := step.Edge
-		if edge.to != edge.from+1 || (i > 0 && steps[i-1].Edge.to != edge.from) {
+		delta := edge.to - edge.from
+		if (delta != 1 && delta != -1) || (i > 0 && (steps[i-1].Edge.to != edge.from || direction != delta)) {
 			return ErrInvalid
 		}
+		direction = delta
 		source, err := lookup(edge.from)
 		if err != nil {
 			return err

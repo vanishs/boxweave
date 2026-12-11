@@ -13,9 +13,6 @@ func settleRecoveredCreateTx(ctx context.Context, tx *sql.Tx, t RecoveryTarget, 
 	if _, err := tx.ExecContext(ctx, "INSERT INTO owned_boxes(uuid,project,name,incarnation,state,created_at) VALUES(?,?,?,?,'OWNED',?)", p.UUID, t.Layer, t.Name, p.UUID, now); err != nil {
 		return err
 	}
-	if err := insertOriginalBoxLabelsTx(ctx, tx, t.ID, p.UUID); err != nil {
-		return err
-	}
 	if err := insertVerifiedCreateBinding(ctx, tx, t.ID, t.Layer, p.UUID, p.CreateBinding, now); err != nil {
 		return err
 	}

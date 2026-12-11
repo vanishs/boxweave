@@ -79,21 +79,31 @@ func migrationHashCell(h hash.Hash, typ string, v any, budget *migrationWitnessB
 	return nil
 }
 
-// This projection is specific to the reviewed 8->9 additive edge. The
-// caller validates the exact source/target schemas and empty added table.
-// No caller-supplied table exclusions or normalization policy is exposed.
-func boxLabelTypedWitnessTx(ctx context.Context, tx *sql.Tx, version int) (string, error) {
-	if version != 8 && version != 9 {
+// An additive/subtractive edge can use a common projection if the excluded
+// tables are demonstrably empty at the relevant endpoint. Only compiled
+// migration code supplies the projection; exact schema validation precedes it.
+func migrationProjectedWitnessTx(ctx context.Context, tx *sql.Tx, domain string, version, normalizeVersion int, emptyTables []string) (string, error) {
+	if domain == "" || version <= 0 || normalizeVersion <= 0 {
 		return "", ErrInvalid
 	}
-	if version == 9 {
+	var actual int
+	if err := tx.QueryRowContext(ctx, "SELECT version FROM schema_version").Scan(&actual); err != nil || actual != version {
+		return "", ErrDiagnosticInvalid
+	}
+	excluded := make(map[string]bool, len(emptyTables))
+	for _, name := range emptyTables {
+		ident, err := migrationIdentifier(name)
+		if err != nil || excluded[name] || name == "schema_version" || name == "sqlite_sequence" {
+			return "", ErrInvalid
+		}
 		var n int
-		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM box_labels").Scan(&n); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM "+ident).Scan(&n); err != nil {
 			return "", err
 		}
 		if n != 0 {
 			return "", ErrDiagnosticInvalid
 		}
+		excluded[name] = true
 	}
 	rows, err := tx.QueryContext(ctx, "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
 	if err != nil {
@@ -110,7 +120,7 @@ func boxLabelTypedWitnessTx(ctx context.Context, tx *sql.Tx, version int) (strin
 			rows.Close()
 			return "", err
 		}
-		if version == 9 && name == "box_labels" {
+		if excluded[name] {
 			continue
 		}
 		tables = append(tables, name)
@@ -121,11 +131,15 @@ func boxLabelTypedWitnessTx(ctx context.Context, tx *sql.Tx, version int) (strin
 	}
 	rows.Close()
 	h := sha256.New()
-	schemaFrame(h, []byte("boxweave-migration-witness-v1:8-to-9"))
+	schemaFrame(h, []byte("boxweave-migration-witness-v1:"+domain))
 	schemaFrame(h, []byte(fmt.Sprint(len(tables))))
 	budget := new(migrationWitnessBudget)
 	for _, table := range tables {
-		if err := migrationHashTable(ctx, tx, h, table, budget, table == "schema_version"); err != nil {
+		normalized := 0
+		if table == "schema_version" {
+			normalized = normalizeVersion
+		}
+		if err := migrationHashTable(ctx, tx, h, table, budget, normalized); err != nil {
 			return "", err
 		}
 	}
@@ -135,7 +149,7 @@ func boxLabelTypedWitnessTx(ctx context.Context, tx *sql.Tx, version int) (strin
 // Sort fixed-size row digests, not SQLite's collation order or unbounded
 // raw rows. This preserves multiplicity and distinguishes equal numeric
 // values of different storage classes even in unordered tables.
-func migrationHashTable(ctx context.Context, tx *sql.Tx, h hash.Hash, table string, budget *migrationWitnessBudget, normalizeVersion bool) error {
+func migrationHashTable(ctx context.Context, tx *sql.Tx, h hash.Hash, table string, budget *migrationWitnessBudget, normalizeVersion int) error {
 	ident, err := migrationIdentifier(table)
 	if err != nil {
 		return err
@@ -149,7 +163,7 @@ func migrationHashTable(ctx context.Context, tx *sql.Tx, h hash.Hash, table stri
 	if err != nil || len(cols) == 0 {
 		return ErrDiagnosticInvalid
 	}
-	if normalizeVersion && (table != "schema_version" || len(cols) != 1 || cols[0] != "version") {
+	if normalizeVersion != 0 && (table != "schema_version" || len(cols) != 1 || cols[0] != "version") {
 		return ErrDiagnosticInvalid
 	}
 	schemaFrame(h, []byte(table))
@@ -192,15 +206,15 @@ func migrationHashTable(ctx context.Context, tx *sql.Tx, h hash.Hash, table stri
 				return ErrDiagnosticInvalid
 			}
 			value := values[i+1]
-			if normalizeVersion {
+			if normalizeVersion != 0 {
 				if typ != "integer" {
 					return ErrDiagnosticInvalid
 				}
 				n, ok := value.(int64)
-				if !ok || (n != 8 && n != 9) {
+				if !ok || (n <= 0) {
 					return ErrDiagnosticInvalid
 				}
-				value = int64(8)
+				value = int64(normalizeVersion)
 			}
 			if err := migrationHashCell(rh, typ, value, budget); err != nil {
 				return err

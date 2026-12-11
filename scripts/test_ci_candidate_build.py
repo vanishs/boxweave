@@ -17,7 +17,7 @@ class CandidateBuildTests(unittest.TestCase):
     def test_private_sqlite_oracle(self):
         for case in ("ok", "identity", "baseline", "build-schema",
                      "delivery-missing", "delivery-disabled", "delivery-integer", "delivery-string",
-                     "unknown-field", "ready", "schema", "missing", "retired", "operation", "label", "status"):
+                     "unknown-field", "ready", "schema", "missing", "retired", "operation", "status"):
             with self.subTest(case=case), TemporaryDirectory() as temp:
                 root = Path(temp)
                 binary = root / "fixture"
@@ -27,8 +27,8 @@ class CandidateBuildTests(unittest.TestCase):
                     self.assertEqual(args[0], str(binary))
                     if args[1] == "build-info":
                         info = {"version": VERSION, "commit": "b"*40 if case == "identity" else SOURCE,
-                                "forward_baseline": "old" if case == "baseline" else "scoped-v2-forward-v3",
-                                "state_schema": 8 if case == "build-schema" else 9,
+                                "forward_baseline": "old" if case == "baseline" else "scoped-v2-schema8-forward-v2",
+                                "state_schema": 7 if case == "build-schema" else 8,
                                 "artifact_host_delivery": True}
                         if case == "delivery-missing":
                             del info["artifact_host_delivery"]
@@ -49,15 +49,13 @@ class CandidateBuildTests(unittest.TestCase):
                         raise subprocess.CalledProcessError(1, args)
                     with sqlite3.connect(path) as db:
                         db.execute("CREATE TABLE schema_version (version INTEGER)")
-                        db.execute("INSERT INTO schema_version VALUES (?)", (8 if case == "schema" else 9,))
+                        db.execute("INSERT INTO schema_version VALUES (?)", (7 if case == "schema" else 8,))
                         for table in gate.REQUIRED - ({"owned_boxes"} if case == "missing" else set()):
                             db.execute(f"CREATE TABLE {table} (id INTEGER)")
                         if case == "retired":
                             db.execute("CREATE TABLE network_ipv4_retirement_old (id INTEGER)")
                         if case == "operation":
                             db.execute("INSERT INTO operations VALUES (1)")
-                        if case == "label":
-                            db.execute("INSERT INTO box_labels VALUES (1)")
                     return json.dumps({"ready": case == "ready"}).encode()
 
                 with patch.object(gate.subprocess, "check_output", side_effect=output):

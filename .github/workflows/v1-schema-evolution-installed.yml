@@ -103,7 +103,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        source: ['1.3.2', 'fresh-v9']
+        source: ['1.3.2', 'fresh-v8']
     concurrency:
       group: schema-evolution-pr-${{ github.event.pull_request.number }}-${{ matrix.source }}
       cancel-in-progress: false

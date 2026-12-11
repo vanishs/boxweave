@@ -56,26 +56,14 @@ func (s *Store) ListOwnedBoxes(ctx context.Context, project, after string, limit
 	return s.ListOwnedBoxesNamed(ctx, project, after, limit, "")
 }
 func (s *Store) ListOwnedBoxesNamed(ctx context.Context, project, after string, limit int, name string) ([]OwnedBox, string, error) {
-	return s.listOwnedBoxesLabelPage(ctx, project, after, limit, name, nil)
-}
-
-// listOwnedBoxesLabelPage is the proposed label-filtered state query.
-// A nil filter uses the existing schema-eight-compatible query.
-func (s *Store) listOwnedBoxesLabelPage(ctx context.Context, project, after string, limit int, name string, filters []BoxLabelFilter) ([]OwnedBox, string, error) {
 	if project == "" || len(project) > 128 || len(after) > 128 || len(name) > 63 || limit < 0 || limit > MaxBoxListPage {
 		return nil, "", ErrInvalid
 	}
 	if limit == 0 {
 		limit = 20
 	}
-	predicate, labelArgs, err := labelQuery(filters)
-	if err != nil {
-		return nil, "", err
-	}
-	args := append([]any{project, after, name, name}, labelArgs...)
-	args = append(args, limit+1)
 	rows, err := s.db.QueryContext(ctx, `SELECT uuid,project,name,incarnation,state FROM owned_boxes
-		WHERE project=? AND state='OWNED' AND uuid>? AND (?='' OR name=?)`+predicate+` ORDER BY uuid LIMIT ?`, args...)
+		WHERE project=? AND state='OWNED' AND uuid>? AND (?='' OR name=?) ORDER BY uuid LIMIT ?`, project, after, name, name, limit+1)
 	if err != nil {
 		return nil, "", err
 	}
@@ -102,15 +90,7 @@ func (s *Store) TombstoneOwnedBox(ctx context.Context, box OwnedBox) error {
 	if box.UUID == "" || box.Project == "" || box.Incarnation == "" {
 		return ErrInvalid
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err := deleteBoxLabelsTx(ctx, tx, box); err != nil {
-		return err
-	}
-	result, err := tx.ExecContext(ctx, `UPDATE owned_boxes SET state='DELETED'
+	result, err := s.db.ExecContext(ctx, `UPDATE owned_boxes SET state='DELETED'
 		WHERE uuid=? AND project=? AND incarnation=? AND name=? AND state='OWNED'`,
 		box.UUID, box.Project, box.Incarnation, box.Name)
 	if err != nil {
@@ -123,7 +103,7 @@ func (s *Store) TombstoneOwnedBox(ctx context.Context, box OwnedBox) error {
 	if n != 1 {
 		return ErrState
 	}
-	return tx.Commit()
+	return nil
 }
 
 func (s *Store) VerifiedFailed(ctx context.Context, id, errClass string) error {
@@ -457,9 +437,6 @@ func (s *Store) finalizeVerifiedCreate(ctx context.Context, opID, project, name,
 		VALUES (?,?,?,?,'OWNED',?)`, uuid, project, name, uuid, now); err != nil {
 		return err
 	}
-	if err := insertOriginalBoxLabelsTx(ctx, tx, opID, uuid); err != nil {
-		return err
-	}
 	if binding != nil {
 		if err := insertVerifiedCreateBinding(ctx, tx, opID, project, uuid, *binding, now); err != nil {
 			return err
@@ -568,11 +545,6 @@ func finishVerifiedDeleteTxMode(ctx context.Context, tx *sql.Tx, opID string, bo
 		return ErrResourceLocked
 	}
 	if err := finalizeDeleteDependencies(ctx, tx, opID, box); err != nil {
-		return err
-	}
-	// A tombstone retains the UUID row, so ON DELETE CASCADE cannot
-	// remove live descriptive metadata. Settle it with the original.
-	if err := deleteBoxLabelsTx(ctx, tx, box); err != nil {
 		return err
 	}
 	now := time.Now().UnixNano()

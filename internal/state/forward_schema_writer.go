@@ -47,7 +47,7 @@ func forwardMigrationSidecars(path string, uid int) error {
 
 func applyForwardSchemaMigrationExisting(ctx context.Context, path string, uid int, step ForwardSchemaStep, sealed string) error {
 	route, err := ForwardSchemaRoute(step.From, step.To)
-	if err != nil || len(route) != 1 || route[0] != step || step.From != 8 || step.To != 9 || !scopedPeerSHA(sealed) {
+	if err != nil || len(route) != 1 || route[0] != step || !scopedPeerSHA(sealed) {
 		return ErrInvalid
 	}
 	if uid != os.Geteuid() {
@@ -85,7 +85,7 @@ func applyForwardSchemaMigrationExisting(ctx context.Context, path string, uid i
 	if err := tx.QueryRowContext(ctx, "PRAGMA synchronous").Scan(&syncMode); err != nil || syncMode != 2 {
 		return ErrDiagnosticInvalid
 	}
-	if err := migrateBoxLabelSchemaTx(ctx, tx, sealed); err != nil {
+	if err := applyRegisteredMigrationTx(ctx, tx, step, sealed); err != nil {
 		return err
 	}
 	if err := connector.verifyIdentity(); err != nil {

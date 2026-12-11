@@ -21,7 +21,7 @@ func TestSchemaMigrationTypedWitnessRejectsJSONCollision(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		legacy, err = forwardLogicalRowsTx(ctx, tx, 8, false)
+		legacy, err = forwardLogicalRowsTx(ctx, tx, 8)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -30,7 +30,7 @@ func TestSchemaMigrationTypedWitnessRejectsJSONCollision(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := labelTx(t, s, func(tx *sql.Tx) error {
-		after, err := forwardLogicalRowsTx(ctx, tx, 8, false)
+		after, err := forwardLogicalRowsTx(ctx, tx, 8)
 		if err != nil {
 			return err
 		}
@@ -69,7 +69,7 @@ func TestSchemaMigrationTypedWitnessStorageClassesAndMultiplicity(t *testing.T) 
 		}
 		h := sha256.New()
 		if err := labelTx(t, s, func(tx *sql.Tx) error {
-			return migrationHashTable(ctx, tx, h, "synthetic", new(migrationWitnessBudget), false)
+			return migrationHashTable(ctx, tx, h, "synthetic", new(migrationWitnessBudget), 0)
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -90,12 +90,12 @@ func TestSchemaMigrationTypedWitnessStorageClassesAndMultiplicity(t *testing.T) 
 		t.Fatal("row order changed the logical witness")
 	}
 	if err := labelTx(t, s, func(tx *sql.Tx) error {
-		return migrationHashTable(ctx, tx, sha256.New(), "synthetic", &migrationWitnessBudget{rows: migrationWitnessMaxRows}, false)
+		return migrationHashTable(ctx, tx, sha256.New(), "synthetic", &migrationWitnessBudget{rows: migrationWitnessMaxRows}, 0)
 	}); !errors.Is(err, ErrDiagnosticBound) {
 		t.Fatal(err)
 	}
 	if err := labelTx(t, s, func(tx *sql.Tx) error {
-		return migrationHashTable(ctx, tx, sha256.New(), "synthetic", &migrationWitnessBudget{bytes: migrationWitnessMaxBytes}, false)
+		return migrationHashTable(ctx, tx, sha256.New(), "synthetic", &migrationWitnessBudget{bytes: migrationWitnessMaxBytes}, 0)
 	}); !errors.Is(err, ErrDiagnosticBound) {
 		t.Fatal(err)
 	}

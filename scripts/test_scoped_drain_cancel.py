@@ -116,11 +116,6 @@ class DrainCancelTests(unittest.TestCase):
         before = db.read_bytes()
         self.assertEqual(u.scoped_drain_cancel_actor_proof(self.actor), self.proof)
         self.assertEqual(db.read_bytes(), before)
-        with contextlib.closing(sqlite3.connect(db)) as c:
-            c.execute("UPDATE schema_version SET version=9"); c.commit()
-        before = db.read_bytes()
-        self.assertEqual(u.scoped_drain_cancel_actor_proof(self.actor), self.proof)
-        self.assertEqual(db.read_bytes(), before)
         # Synthetic fixture only: exercise both columns and OAuth misuse.
         for sql, args, cleanup in (
             ("INSERT INTO operations VALUES(?, 'other')", (self.actor,), "DELETE FROM operations WHERE actor_id != 'other'"),
