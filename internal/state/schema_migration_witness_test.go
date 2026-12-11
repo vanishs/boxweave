@@ -48,7 +48,7 @@ func TestSchemaMigrationTypedWitnessRejectsJSONCollision(t *testing.T) {
 	}); !errors.Is(err, ErrConflict) {
 		t.Fatal(err)
 	}
-	if err := s.validateExistingSchema(); err != nil {
+	if err := validateHistoricalSchema8(s); err != nil {
 		t.Fatal(err)
 	}
 }

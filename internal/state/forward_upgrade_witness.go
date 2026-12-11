@@ -140,7 +140,11 @@ func (s *DiagnosticSnapshot) forwardUpgradeDigest(ctx context.Context, project, 
 		}
 		return "", fmt.Errorf("UPGRADE_UNSETTLED_PERSISTENT_WORK: %s", strings.Join(reasons, ", "))
 	}
-	digest, err := forwardLogicalRowsTx(ctx, tx, SchemaVersion, false)
+	var version int
+	if err := tx.QueryRowContext(ctx, "SELECT version FROM schema_version").Scan(&version); err != nil {
+		return "", err
+	}
+	digest, err := forwardLogicalRowsTx(ctx, tx, version, false)
 	if err != nil {
 		return "", err
 	}

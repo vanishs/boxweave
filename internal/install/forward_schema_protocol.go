@@ -7,10 +7,10 @@ import (
 	"github.com/vanishs/boxweave/internal/state"
 )
 
-// Temporary source-development gate. The fenced coordinator and interruption
-// tests are implemented; enable only with the E3a.4 current-schema consumer
-// reconciliation. This is not a configurable runtime setting.
-const forwardSchemaCoordinatorIntegrated = false
+// The current candidate uses the integrated reviewed migration coordinator.
+// Installed acceptance remains a separate release gate; this is not a
+// configurable runtime setting.
+const forwardSchemaCoordinatorIntegrated = true
 
 func forwardKnownSchemaLineage(b BuildIdentity) bool {
 	return b.StateSchema == 8 && b.ForwardBaseline == legacyForwardBaseline ||

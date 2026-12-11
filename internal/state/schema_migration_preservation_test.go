@@ -18,7 +18,7 @@ import (
 // rows below exercise storage preservation, not native-effect verification.
 func TestSchemaMigrationPreservesEveryHistoricalTableAndReplay(t *testing.T) {
 	ctx := context.Background()
-	s := newStore(t)
+	s := newHistoricalSchema8Store(t)
 	owner := labelFixtureBox(t, s, "user-1001", 101)
 	retired := labelFixtureBox(t, s, owner.Project, 102)
 	activeRaw, active, err := s.IssueToken(ctx, time.Hour)

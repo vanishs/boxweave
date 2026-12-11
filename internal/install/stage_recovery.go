@@ -80,7 +80,7 @@ func stageRecoveryInactive(ctx context.Context, name string, absent bool) bool {
 func stageRecoveryManifestValid(m Manifest, p Plan) bool {
 	return m.Schema == manifestSchema && m.Project == p.Project && m.ServiceUser == p.User &&
 		m.StateDir == p.StateDir && m.BinaryPath == p.BinaryPath && m.Socket == p.Socket &&
-		m.ScopedPeerMode == nativePeerFreshMode && m.ForwardBaseline == ForwardBaseline &&
+		m.ScopedPeerMode == nativePeerFreshMode && m.ForwardBaseline == ForwardBaseline && m.StateSchema == ForwardStateSchema &&
 		m.RestartRequired && !m.ServiceActive && validRetirementReviewSHA(m.BinarySHA256) &&
 		(m.UnitSHA256 == deliveryUnitSHA(p) || m.UnitSHA256 == legacyDeliveryUnitSHA(p)) && exactBuildCommit.MatchString(m.BuildCommit) &&
 		m.RetirementUnitSHA256 == "" && m.RetirementBridge == "" && m.RetirementACL == "" && m.RetirementNativeReviewSHA == ""

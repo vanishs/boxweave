@@ -19,7 +19,7 @@ func TestSchemaMigrationRegistryFrozenDefinitions(t *testing.T) {
 	if len(a.ddl) != 25 || len(a.indexes) != 25 || len(b.ddl) != 26 || len(b.indexes) != 26 {
 		t.Fatal("unexpected schema object counts")
 	}
-	if !reflect.DeepEqual(a.ddl, schemaDDL) || !reflect.DeepEqual(a.indexes, schemaIndexes) || !reflect.DeepEqual(a.ddl, b.ddl[:25]) || !reflect.DeepEqual(a.indexes, b.indexes[:25]) {
+	if !reflect.DeepEqual(b.ddl, schemaDDL) || !reflect.DeepEqual(b.indexes, schemaIndexes) || !reflect.DeepEqual(a.ddl, b.ddl[:25]) || !reflect.DeepEqual(a.indexes, b.indexes[:25]) {
 		t.Fatal("schema 8 must be unchanged")
 	}
 	a.ddl[0] = "mutated"

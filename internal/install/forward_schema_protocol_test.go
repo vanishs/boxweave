@@ -15,6 +15,7 @@ func schemaMigrationReceiptFixture(t *testing.T) ForwardUpgradeReceipt {
 	r.Review.Source.Build.StateSchema = 8
 	r.SourceManifest.ForwardBaseline = legacyForwardBaseline
 	r.SourceManifest.StateSchema = 0
+	r.SourceManifest.StateSchema = 0
 	r.Review.Target.Build.ForwardBaseline = schema9ForwardBaseline
 	r.Review.Target.Build.StateSchema = 9
 	r.Review.Baseline = legacyForwardBaseline

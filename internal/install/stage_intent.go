@@ -36,7 +36,7 @@ func freshStageIntentMatches(i freshStageIntent, origin nativePeerFreshJournalRe
 		r.IPv4CIDR == origin.IPv4CIDR && r.IPv6CIDR == origin.IPv6CIDR &&
 		digest == nativePrepareStateDigest("fresh-guard-review-v2", r) &&
 		stageRecoveryManifestValid(i.Manifest, p) && i.Build.Version == i.Manifest.Version &&
-		i.Build.Commit == i.Manifest.BuildCommit && i.Build.ForwardBaseline == ForwardBaseline && i.Build.StateSchema == ForwardStateSchema
+		i.Build.Commit == i.Manifest.BuildCommit && i.Build.ForwardBaseline == ForwardBaseline && i.Build.StateSchema == ForwardStateSchema && forwardManifestSchemaMatches(i.Manifest, i.Build)
 }
 func writeFreshStageIntent(d *os.File, origin nativePeerFreshJournalRecord, r NativePeerFreshGuardReview, m Manifest, b BuildIdentity) error {
 	i := freshStageIntent{1, origin, r, m, b}

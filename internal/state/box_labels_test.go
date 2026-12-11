@@ -10,18 +10,10 @@ import (
 	"testing"
 )
 
-// Prototype only: install the proposed two schema objects in an isolated
-// source fixture. Never touch an installed v8 ledger; normal Open still
-// refuses an undeclared schema change.
+// Fresh ordinary Schema 9 includes the exact label DDL.
 func labelStoreFixture(t *testing.T) *Store {
 	t.Helper()
-	s := newStore(t)
-	for _, ddl := range []string{boxLabelsDDL, boxLabelsIndexDDL} {
-		if _, err := s.db.Exec(ddl); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return s
+	return newStore(t)
 }
 
 func labelFixtureBox(t *testing.T, s *Store, project string, n int) OwnedBox {
@@ -219,7 +211,7 @@ func TestBoxLabelsExactDDLConstraints(t *testing.T) {
 	if _, err := s.db.Exec("INSERT INTO box_labels VALUES(?,?,?)", b.UUID, "topic", "GPU"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.validateExistingSchema(); err == nil {
-		t.Fatal("v8 normal validator accepted undeclared extension")
+	if err := s.validateExistingSchema(); err != nil {
+		t.Fatal("current validator refused exact Schema 9", err)
 	}
 }

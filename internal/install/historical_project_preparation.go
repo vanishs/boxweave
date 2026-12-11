@@ -70,17 +70,17 @@ func historicalProjectDefaultsOnly(pre scopedRetirementPreimage, actual api.Proj
 // route. Never changes the installed executable identity requirement of
 // normal CLI/MCP user-level recovery, or authorizes an old writer.
 func historicalProjectPreparationIdentity(ctx context.Context, p Plan, m Manifest, i DiagnosticInstallation, self string) (string, error) {
-	if !offlineLocalReview(ctx) || m.ServiceActive || m.RestartRequired || m.ForwardBaseline != ForwardBaseline || m.ScopedPeerMode != nativePeerFreshMode ||
+	if !offlineLocalReview(ctx) || m.ServiceActive || m.RestartRequired || (m.ForwardBaseline != legacyForwardBaseline && m.ForwardBaseline != ForwardBaseline) || m.ScopedPeerMode != nativePeerFreshMode ||
 		state.SchemaVersion != ForwardStateSchema || self != p.ExpectedDigest || self == m.BinarySHA256 || !offlineRepairStaticEvidence(i) ||
 		verifyOfflineRepairStopped(ctx, p) != nil {
 		return "", errors.New("PROJECT_REPAIR_HISTORICAL_OFFLINE_SCOPE_UNVERIFIED")
 	}
 	source, e := verifiedSourceBuild(p, p.BinaryPath)
-	if e != nil || source.Version != m.Version || source.Commit != m.BuildCommit {
+	if e != nil || source.Version != m.Version || source.Commit != m.BuildCommit || !forwardManifestSchemaMatches(m, source) {
 		return "", errors.New("PROJECT_REPAIR_HISTORICAL_SOURCE_UNVERIFIED")
 	}
 	target, e := forwardCandidate(p)
-	if e != nil {
+	if e != nil || target.Build.ForwardBaseline != ForwardBaseline || target.Build.StateSchema != ForwardStateSchema {
 		return "", errors.New("PROJECT_REPAIR_HISTORICAL_CANDIDATE_UNVERIFIED")
 	}
 	from := ForwardUpgradeIdentity{Build: source, SHA256: m.BinarySHA256}

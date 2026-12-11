@@ -11,7 +11,7 @@ import (
 func labelMigrationFixture(t *testing.T) (*Store, OwnedBox, string) {
 	t.Helper()
 	ctx := context.Background()
-	s := newStore(t)
+	s := newHistoricalSchema8Store(t)
 	b := labelFixtureBox(t, s, "user-1001", 1)
 	_, tok, err := s.IssueToken(ctx, time.Hour)
 	if err != nil {
@@ -82,9 +82,12 @@ func TestBoxLabelSchemaMigrationExactRowsAndResume(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// Ordinary v8 Open/validation does not accept the proposed target yet.
-	if err := s.validateExistingSchema(); err == nil {
-		t.Fatal("unintegrated schema accepted by ordinary startup")
+	// Ordinary startup now requires the exact target. The old validator must refuse it.
+	if err := s.validateExistingSchema(); err != nil {
+		t.Fatal("migrated target refused", err)
+	}
+	if err := validateHistoricalSchema8(s); err == nil {
+		t.Fatal("historical validator accepted target")
 	}
 	// A changed historical row cannot be silently rebased during resume.
 	if _, err := s.db.Exec("UPDATE owned_boxes SET name='changed' WHERE uuid=?", b.UUID); err != nil {
@@ -106,7 +109,7 @@ func TestBoxLabelSchemaMigrationAtomicRollbackAndRefusal(t *testing.T) {
 	}); err == nil {
 		t.Fatal("unexpected commit")
 	}
-	if err := s.validateExistingSchema(); err != nil {
+	if err := validateHistoricalSchema8(s); err != nil {
 		t.Fatal("v8 preimage not restored", err)
 	}
 	if err := labelTx(t, s, func(tx *sql.Tx) error { return migrateBoxLabelSchemaTx(ctx, tx, "bad") }); !errors.Is(err, ErrInvalid) {
@@ -151,7 +154,7 @@ func TestBoxLabelSchemaMigrationRejectsForeignDDLAndPending(t *testing.T) {
 	if err := labelTx(t, s, func(tx *sql.Tx) error { return migrateBoxLabelSchemaTx(ctx, tx, digest) }); err == nil {
 		t.Fatal("pending work accepted")
 	}
-	if err := s.validateExistingSchema(); err != nil {
+	if err := validateHistoricalSchema8(s); err != nil {
 		t.Fatal(err)
 	}
 }

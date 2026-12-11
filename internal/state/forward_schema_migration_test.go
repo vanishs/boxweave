@@ -15,7 +15,7 @@ func TestForwardSchemaMigrationReadOnlyEndpoints(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "ledger.sqlite")
-	s, err := Open(path)
+	s, err := historicalSchema8Fixture(t, path, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,18 @@ func TestForwardSchemaMigrationReadOnlyEndpoints(t *testing.T) {
 	audit(8)
 	refuse(9)
 	refuse(7)
-	s, err = Open(path)
+	// All ordinary readers refuse the old version before migration.
+	for _, open := range []func(string) (*Store, error){Open, OpenNetworkAuditReadOnly} {
+		if db, err := open(path); err == nil {
+			db.Close()
+			t.Fatal("ordinary reader accepted old schema")
+		}
+	}
+	if snap, err := OpenDiagnosticSnapshot(ctx, path); err == nil {
+		snap.Close()
+		t.Fatal("ordinary snapshot accepted old schema")
+	}
+	s, err = historicalSchema8Fixture(t, path, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,12 +109,16 @@ func TestForwardSchemaMigrationReadOnlyEndpoints(t *testing.T) {
 	}
 	audit(9)
 	refuse(8)
-	if snap, err := OpenDiagnosticSnapshot(ctx, path); err == nil {
-		snap.Close()
-		t.Fatal("ordinary current reader accepted another schema")
-	}
-	if db, err := OpenNetworkAuditReadOnly(path); err == nil {
+	for _, open := range []func(string) (*Store, error){Open, OpenNetworkAuditReadOnly} {
+		db, err := open(path)
+		if err != nil {
+			t.Fatal("current reader refused migrated target", err)
+		}
 		db.Close()
-		t.Fatal("ordinary audit accepted another schema")
 	}
+	snap, err := OpenDiagnosticSnapshot(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap.Close()
 }

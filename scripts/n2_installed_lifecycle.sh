@@ -294,7 +294,7 @@ import json,sys
 root,svc=(json.load(open(p)) for p in sys.argv[1:3])
 for x in (root,svc):
     d=x["diagnostic"]
-    assert x["ready"] and x["native"]["ready"] and x["schema_version"]==8
+    assert x["ready"] and x["native"]["ready"] and x["schema_version"]==9
     assert d["version"]==1 and d["database"]["state"]=="OBSERVED" and d["database"]["epoch_ns"]>0
     assert d["coverage"]=="PARTIAL_D2_DIAGNOSIS" and not d["cross_source_atomic"] and d["mcp"]["reason"]=="LOCAL_HTTP_401_ONLY_AUTHENTICATED_MCP_NOT_CHECKED"
     assert d["installation"]["installed_identity"]=="VERIFIED" and d["installation"]["runtime"]=="VERIFIED"

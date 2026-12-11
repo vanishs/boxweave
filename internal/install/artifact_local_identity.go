@@ -66,7 +66,7 @@ func VerifyLocalArtifactExportIdentity(project, version, commit string) error {
 
 func localArtifactManifestMatches(p Plan, m Manifest, commit string) bool {
 	return m.Schema == manifestSchema && m.ScopedPeerMode == nativePeerFreshMode &&
-		m.ForwardBaseline == ForwardBaseline && !m.RestartRequired &&
+		m.ForwardBaseline == ForwardBaseline && m.StateSchema == ForwardStateSchema && !m.RestartRequired &&
 		m.StateDir == p.StateDir && m.BinaryPath == p.BinaryPath && m.Project == p.Project &&
 		m.ServiceUser == p.User && m.Socket == p.Socket && m.Version == p.Version &&
 		commit != "" && commit != "unverified" && m.BuildCommit == commit &&

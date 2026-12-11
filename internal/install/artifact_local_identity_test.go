@@ -8,7 +8,7 @@ import (
 func TestLocalArtifactManifestMatches(t *testing.T) {
 	p := Plan{User: "boxweave", StateDir: "/var/lib/boxweave", BinaryPath: "/usr/local/bin/boxweave",
 		Project: "user-1001", Socket: "/var/lib/incus/unix.socket.user", Version: "candidate"}
-	m := Manifest{Schema: manifestSchema, ScopedPeerMode: nativePeerFreshMode, ForwardBaseline: ForwardBaseline,
+	m := Manifest{Schema: manifestSchema, ScopedPeerMode: nativePeerFreshMode, ForwardBaseline: ForwardBaseline, StateSchema: ForwardStateSchema,
 		StateDir: p.StateDir, BinaryPath: p.BinaryPath, Project: p.Project, ServiceUser: p.User,
 		Socket: p.Socket, Version: p.Version, BuildCommit: "candidate-commit",
 		BinarySHA256: strings.Repeat("a", 64), UnitSHA256: strings.Repeat("b", 64)}

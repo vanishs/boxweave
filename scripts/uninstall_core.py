@@ -345,17 +345,17 @@ def inspect_sqlite(dbpath, guided=False, cold=False, *, scoped=False):
         conn.execute("PRAGMA query_only=ON")
         conn.execute("BEGIN")
         version = [x[0] for x in conn.execute("SELECT version FROM schema_version")]
-        if len(version) != 1 or version[0] not in (4, 5, 6, 7, 8):
+        if len(version) != 1 or version[0] not in (4, 5, 6, 7, 8, 9):
             raise UninstallError("unrecognized controller database schema")
         if scoped:
-            if version != [8]:
+            if version not in ([8], [9]):
                 raise UninstallError("SCOPED_LEDGER_SCHEMA_UNVERIFIED")
-            # Schema 8 has no Legacy tables, even empty ones.
+            # Schemas 8 and 9 have no Legacy tables, even empty ones.
             for table in ("network_ipv4_retirements", "network_ipv4_retirement_queue",
                           "network_ipv4_compactions"):
                 if conn.execute("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name=?)", (table,)).fetchone() != (0,):
                     raise UninstallError("SCOPED_LEGACY_RETIREMENT_PRESENT:" + table)
-        elif version in ([7], [8]):
+        elif version in ([7], [8], [9]):
             raise UninstallError("SCOPED_LEDGER_REQUIRES_SCOPED_UNINSTALL")
         operation_hash = hashlib.sha256()
         operation_count = 0
@@ -372,7 +372,7 @@ def inspect_sqlite(dbpath, guided=False, cold=False, *, scoped=False):
                 # For full retirement, exact successful *later* Box Delete
                 # and an earlier local release audit must prove that no live
                 # Box is being abandoned. Network/foreign UNKNOWNs remain blocked.
-                if guided and version[0] in (5, 6, 7, 8) and state == "UNKNOWN":
+                if guided and version[0] in (5, 6, 7, 8, 9) and state == "UNKNOWN":
                     witness = conn.execute("""
                         SELECT o.id, b.uuid, d.id, r.seq, r.evidence_digest, o.action
                         FROM operations o
@@ -4028,7 +4028,7 @@ def scoped_drain_cancel_actor_proof(actor):
             conn.execute("BEGIN")
             if (conn.execute("PRAGMA quick_check").fetchall() != [("ok",)] or
                     conn.execute("PRAGMA foreign_key_check").fetchone() is not None or
-                    conn.execute("SELECT version FROM schema_version").fetchall() != [(8,)]):
+                    conn.execute("SELECT version FROM schema_version").fetchall() not in ([(8,)], [(9,)])):
                 raise UninstallError("DRAIN_CANCEL_LEDGER_UNVERIFIED")
             operations = conn.execute("SELECT count(*) FROM operations").fetchone()[0]
             actor_operations = conn.execute(

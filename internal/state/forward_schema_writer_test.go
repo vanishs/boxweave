@@ -17,7 +17,7 @@ func TestForwardSchemaMigrationExistingWriterPreservesInodeAndResumes(t *testing
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "ledger.sqlite")
-	s, err := Open(path)
+	s, err := historicalSchema8Fixture(t, path, true)
 	if err != nil {
 		t.Fatal(err)
 	}

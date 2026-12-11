@@ -20,11 +20,11 @@ import (
 	_ "github.com/mattn/go-sqlite3"
 )
 
-const SchemaVersion = 8
+const SchemaVersion = 9
 
 // Ordinary startup continues to use the active version only. Historical
 // definitions are obtained independently through schemaDefinitionFor.
-var schemaDDL, schemaIndexes = schemaV8()
+var schemaDDL, schemaIndexes = schemaV9()
 
 var (
 	ErrConflict       = errors.New("idempotency key conflicts with original intent")

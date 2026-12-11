@@ -61,14 +61,14 @@ func TestTransferPrivateStageAndExactIdentity(t *testing.T) {
 	}
 }
 
-func TestTransferSchema8FreshExact(t *testing.T) {
+func TestTransferCurrentSchemaFreshExact(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
 	if e := s.validateExistingSchemaContext(ctx); e != nil {
 		t.Fatal(e)
 	}
 	var v, n int
-	if e := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); e != nil || v != 8 {
+	if e := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); e != nil || v != SchemaVersion {
 		t.Fatal(v, e)
 	}
 	if e := s.db.QueryRow("SELECT count(*) FROM sqlite_master WHERE name IN ('file_transfers','file_transfer_ranges','file_transfer_live_offset','file_transfer_one_pending','file_transfer_ranges_by_begin')").Scan(&n); e != nil || n != 5 {

@@ -95,5 +95,23 @@ func openReviewedRepairLedger(ctx context.Context, p Plan) (reviewedRepairLedger
 	if e := verifyOfflineRepairStopped(ctx, p); e != nil {
 		return nil, e
 	}
+	if p.SourceBinary != "" {
+		m, e := Status(p)
+		if e != nil || m.ServiceActive || m.RestartRequired {
+			return nil, errors.New("PROJECT_REPAIR_HISTORICAL_SOURCE_UNVERIFIED")
+		}
+		source, e := verifiedSourceBuild(p, p.BinaryPath)
+		if e != nil || source.Version != m.Version || source.Commit != m.BuildCommit || !forwardManifestSchemaMatches(m, source) {
+			return nil, errors.New("PROJECT_REPAIR_HISTORICAL_SOURCE_UNVERIFIED")
+		}
+		target, e := forwardCandidate(p)
+		if e != nil || target.Build.StateSchema != ForwardStateSchema || target.Build.ForwardBaseline != ForwardBaseline {
+			return nil, errors.New("PROJECT_REPAIR_HISTORICAL_CANDIDATE_UNVERIFIED")
+		}
+		if tr, e := forwardUpgradeTransition(ForwardUpgradeIdentity{Build: source, SHA256: m.BinarySHA256}, target); e != nil || tr != "FORWARD" {
+			return nil, errors.New("PROJECT_REPAIR_HISTORICAL_FORWARD_REQUIRED")
+		}
+		return state.OpenForwardColdReviewedRecovery(ctx, nativePeerRootInstalledDB, source.StateSchema)
+	}
 	return state.OpenColdReviewedRecovery(ctx, nativePeerRootInstalledDB)
 }

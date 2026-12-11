@@ -12,10 +12,21 @@ import (
 type ColdReviewedRecovery struct{ snapshot *DiagnosticSnapshot }
 
 func OpenColdReviewedRecovery(ctx context.Context, path string) (*ColdReviewedRecovery, error) {
+	return openColdReviewedRecoveryVersion(ctx, path, SchemaVersion)
+}
+
+// OpenForwardColdReviewedRecovery permits the historical preparation
+// observer to read only the exact source version bound to its upgrade.
+// It remains a cold private copy and never creates a live writer.
+func OpenForwardColdReviewedRecovery(ctx context.Context, path string, version int) (*ColdReviewedRecovery, error) {
+	return openColdReviewedRecoveryVersion(ctx, path, version)
+}
+
+func openColdReviewedRecoveryVersion(ctx context.Context, path string, version int) (*ColdReviewedRecovery, error) {
 	if os.Geteuid() != 0 {
 		return nil, ErrInvalid
 	}
-	s, e := OpenDiagnosticSnapshot(ctx, path)
+	s, e := OpenForwardSchemaSnapshot(ctx, path, version)
 	if e != nil {
 		return nil, e
 	}

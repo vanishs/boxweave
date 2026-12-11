@@ -20,8 +20,8 @@ const schema9ForwardBaseline = "scoped-v2-forward-v3"
 
 // Activation remains at the published v8 baseline until every current
 // reader, installer and acceptance consumer is reconciled in E3a.4.
-const ForwardBaseline = legacyForwardBaseline
-const ForwardStateSchema = 8
+const ForwardBaseline = schema9ForwardBaseline
+const ForwardStateSchema = 9
 
 type ForwardUpgradeIdentity struct {
 	Build  BuildIdentity `json:"build"`
