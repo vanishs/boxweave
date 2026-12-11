@@ -662,3 +662,83 @@ early-refusal regression, full Python 1392 tests and nine H3A checks,
 2326-file format, 36-file YAML and staged whitespace all passed
 (operation a74dc4e484b0fd32a60308f442504795, guest exit 0).
 Actual hosted release replay and net effect remain unverified.
+
+## P1b — bounded quota admission and recorded-receipt resume
+
+Revisited after P5 source head 683d71b, base 01cd24e7, before any
+new production dispatch. In original v1.4.0 publisher 149890761082,
+public visibility had already changed when the first anonymous REST
+GET failed at 09:54:28Z with remaining=0 and reset 10:31:14Z.
+That is approximately 36 min 46 s until reset, not a failed upload
+and not a measured wait by the new preflight. The previous policy
+allowed a single reset wait up to 3605 s before App mint, within a
+65-minute preflight and 115-minute publication job. This serialized
+workflow can hold the release slot while idle; the quota observation
+is not a reservation, and changing runners or rotating identities to
+evade limits is not an acceptable remedy.
+
+Keep the fixed two anonymous REST observations (Release inventory
+before public asset download and independent Latest after the download
+and exact public Git tag). In Stable, Latest may identify the same
+release, but moving its only observation before transfer loses the
+final Latest assertion, and moving the only public inventory read to
+the end loses the original pre-transfer public identity binding.
+RC needs a different Stable Latest identity anyway. Do not collapse
+the two observations or substitute authenticated data for public proof.
+Keep the original seven independent public byte reads and all
+authenticated effect-time checks. The quota endpoint is a separate
+capacity hint, not primary quota consumption or visibility proof.
+
+Choose a short bounded admission policy: 600 s maximum explicit
+pre-mint rate-limit sleep, one re-observation; a longer indicated wait
+prints RELEASE_PUBLIC_QUOTA_DEFER with safe numeric duration and fails
+closed. Reduce the preflight step to 15 minutes and the whole job
+to 65 minutes, keep the post-mint writer at 45 minutes. No concurrency
+group change, automatic rerun, queue bypass or competing intent. This
+trades automatic completion after a long reset for earlier release of
+the serialized runner and a fresh authorized original resume. The
+historical 2206-second reset interval would be outside this budget;
+it is not a claim that a future run would otherwise have waited 2206 s.
+Other release effects and closeout keep the existing serialized
+journal model.
+
+The rate-limit transport previously debited the ten-minute
+post-visibility budget only when extending its per-request deadline.
+Multiple short throttles could therefore exceed the supposed aggregate
+limit. Now every confirmed anonymous REST metadata rate-limit sleep
+in publication-readback mode consumes one invocation-local 600-second
+budget, with bounded per-request retry count. The quota endpoint's
+rate-limit handling belongs to its preflight caller, preventing hidden
+nested throttle waits. Normal authenticated reads, signed asset
+transport, public Git and mutation semantics are unchanged. Transient
+read retry remains distinct from rate-limit sleep accounting.
+
+Final route audit: the existing release_native_approval.recorded_resume
+already reads and validates a PUBLISHED receipt and current authenticated
+release identity, returns an empty publication_environment, and bypasses
+the entire protected publisher via its existing workflow condition.
+A redundant prototype additional preflight journal read was therefore
+removed before delivery. Keep that existing faster recorded resume; no
+extra credential or API request, no new authorization path. An original
+public-but-unrecorded PUBLISHING row still needs the independent proof.
+The live journal was observed read-only: original v1.4.0 intent
+c7162bba1e3ab1176582c9f1242836901a7bfe0bfbeb1b6504b3591dcfc723f2
+revision 17, PUBLISHED / PUBLISHED / closeout COMPLETE, release
+477975044, PUBLISHED_EXACT_READBACK receipt; no pending intents.
+This is a current recorded-state observation, not new public-byte proof.
+
+Focused offline validation: 135 tests across transport, publication,
+orchestration, status, inventory, closeout, approval, recovery and RC
+distribution (operation 0549cc158d0ea167e33fdb60ffe44602, exit 0).
+The prototype (including the subsequently removed extra receipt check)
+also passed full Python 1395 tests, nine H3A, format 2326 files and YAML
+36 files (operation e731ea12754effe9fbca774fb3159a33, exit 0).
+Final delivery retests the affected paths after removing that redundant
+code. No real release, quota reset wait, production effects or hosted
+P1b acceptance were performed. Retain P6 integrated verification.
+
+Final P1b delivery: 101 focused transport/publication/orchestration/
+status/approval/closeout tests, format 2326 files, YAML 36 files and
+staged whitespace passed (7541ef7439a0557e50b0b70ab1dcf0a4, exit 0)
+after removing the redundant prototype path. The earlier 1395-test
+full suite applies to the prototype tree, not an exact final-tree claim.

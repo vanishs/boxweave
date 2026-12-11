@@ -111,16 +111,18 @@ class HttpTests(unittest.TestCase):
     def test_public_quota_preflight_waits_once_without_mint(self):
         from ci_read_metrics import Metrics
         client=h.HTTP(metrics=Metrics())
-        client.public_core_quota=Mock(side_effect=[(0,2800),(60,6400)])
+        client.public_core_quota=Mock(side_effect=[(0,1300),(60,6400)])
         with patch.object(h.time,"time",return_value=1000),patch.object(h.time,"sleep") as wait:
             h.wait_for_public_quota(client)
-        wait.assert_called_once_with(1802)
+        wait.assert_called_once_with(302)
         self.assertEqual(client.public_core_quota.call_count,2)
-        self.assertEqual(client.metrics.report()["rows"][0]["backoff_ms"],1802000)
+        self.assertEqual(client.metrics.report()["rows"][0]["backoff_ms"],302000)
         self.assertEqual(h.PUBLIC_QUOTA_MINIMUM,2)
         for readings,expected_wait in (([(2,2800)],None),
                                        ([(1,10000)],None),
-                                       ([(0,2800),(1,6400)],1802)):
+                                       ([(0,2800)],None),
+                                       ([(0,1598),(1,6400)],600),
+                                       ([(0,1300),(1,6400)],302)):
             client.public_core_quota=Mock(side_effect=readings)
             with patch.object(h.time,"time",return_value=1000),patch.object(h.time,"sleep") as wait:
                 if readings[0][0]>=h.PUBLIC_QUOTA_MINIMUM:
@@ -160,14 +162,55 @@ class HttpTests(unittest.TestCase):
         client.opener=Mock()
         client.opener.open.side_effect=[
             urllib.error.HTTPError(h.PUBLIC_QUOTA_URL,403,"limit",
-                                  {"X-RateLimit-Remaining":"0","X-RateLimit-Reset":"2800"},None),
+                                  {"X-RateLimit-Remaining":"0","X-RateLimit-Reset":"1300"},None),
             response({"resources":{"core":{"limit":60,"remaining":60,"reset":6400}}})]
         with patch.object(h.time,"time",return_value=1000),patch.object(h.time,"sleep") as wait:
             h.wait_for_public_quota(client)
-        wait.assert_called_once_with(1802)
+        wait.assert_called_once_with(302)
         self.assertEqual(client.opener.open.call_count,2)
         self.assertTrue(all(call.args[0].get_header("Authorization") is None
                             for call in client.opener.open.call_args_list))
+
+    def test_quota_short_throttle_has_one_explicit_wait_no_hidden_transport_retry(self):
+        from ci_read_metrics import Metrics
+        client=h.HTTP(metrics=Metrics())
+        client.opener=Mock()
+        def limit(delay):
+            return urllib.error.HTTPError(h.PUBLIC_QUOTA_URL,429,"limit",{"Retry-After":str(delay)},None)
+        # If both reads are throttled, the second must stop, not sleep again.
+        client.opener.open.side_effect=[limit(20),limit(20)]
+        with patch.object(h.time,"sleep") as wait,self.assertRaises(h.HttpFailure):
+            h.wait_for_public_quota(client)
+        wait.assert_called_once_with(20)
+        self.assertEqual(client.opener.open.call_count,2)
+        client.opener.open.reset_mock()
+        client.opener.open.side_effect=limit(601)
+        with patch.object(h.time,"sleep") as wait,self.assertRaisesRegex(ValueError,"quota unavailable"):
+            h.wait_for_public_quota(client)
+        wait.assert_not_called()
+        client.opener.open.assert_called_once()
+
+    def test_public_readback_budget_counts_every_rate_limit_wait(self):
+        from ci_read_metrics import Metrics
+        client=h.HTTP("fixture-token",metrics=Metrics(),publication_readback=True)
+        client.opener=Mock()
+        def limit(delay):
+            return urllib.error.HTTPError("https://api.github.com",403,"limit",{"Retry-After":str(delay)},None)
+        client.opener.open.side_effect=[limit(120),limit(100),response({"id":42}),
+                                        limit(180),response({"id":42}),limit(200),response({"id":42}),limit(1)]
+        with patch.object(h.time,"sleep") as wait:
+            self.assertEqual(client.json("releases/tags/v1.0.0",public=True),{"id":42})
+            self.assertEqual(client.public_readback_wait,380)
+            self.assertEqual(client.json("releases/latest",public=True),{"id":42})
+            self.assertEqual(client.public_readback_wait,200)
+            self.assertEqual(client.json("releases/latest",public=True),{"id":42})
+            self.assertEqual(client.public_readback_wait,0)
+            with self.assertRaises(h.HttpFailure):
+                client.json("releases/latest",public=True)
+            self.assertEqual([x.args[0] for x in wait.call_args_list],[120,100,180,200])
+        self.assertEqual(client.opener.open.call_count,8)
+        self.assertTrue(all(x.args[0].get_header("Authorization") is None
+                            for x in client.opener.open.call_args_list))
 
     def test_public_readback_extended_budget_is_only_for_anonymous_get(self):
         from ci_read_metrics import Metrics

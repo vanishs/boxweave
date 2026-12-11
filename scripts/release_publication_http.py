@@ -34,7 +34,7 @@ PUBLIC_GIT_URL = "https://github.com/"+REPO+".git"
 # The exact public ref is observed through Git; only Release and Latest
 # require anonymous REST metadata. Public asset bytes remain independent.
 PUBLIC_QUOTA_MINIMUM = 2
-PUBLIC_QUOTA_WAIT = 3605
+PUBLIC_QUOTA_WAIT = 600
 PUBLIC_READBACK_WAIT = 600
 
 
@@ -49,6 +49,7 @@ class HttpFailure(RuntimeError):
 class HTTP:
     def __init__(self, token=None, *, metrics=None, publication_readback=False):
         policy.require(type(publication_readback) is bool,"invalid public readback mode")
+        self.publication_readback=publication_readback
         self.public_readback_wait=PUBLIC_READBACK_WAIT if publication_readback else 0
         policy.require(token is None or (isinstance(token,str) and token and not any(c.isspace() for c in token)),
                        "invalid publication credential")
@@ -110,18 +111,23 @@ class HTTP:
                         # invocation-wide budget, not a new per-request hour.
                         # Authenticated calls, asset redirects and writes retain
                         # their original short/no-retry behavior.
-                        extend=(method=="GET" and not auth and not redirect
-                                and observed_auth=="anonymous"
-                                and urllib.parse.urlsplit(req.full_url).hostname=="api.github.com"
-                                and delay is not None and delay>deadline-time.monotonic()
-                                and delay<=self.public_readback_wait)
+                        # Quota preflight owns its single reset wait. Do not
+                        # hide extra rate-limit waits inside that observation.
+                        budgeted=(self.publication_readback and method=="GET"
+                                  and not auth and not redirect
+                                  and observed_auth=="anonymous"
+                                  and urllib.parse.urlsplit(req.full_url).hostname=="api.github.com"
+                                  and req.full_url!=PUBLIC_QUOTA_URL)
+                        within_budget=(delay is not None and
+                                       (delay<=self.public_readback_wait if budgeted
+                                        else delay<=deadline-time.monotonic()))
                         if (method=="GET" and req.get_method()=="GET" and
                                 urllib.parse.urlsplit(req.full_url).hostname=="api.github.com"
-                                and retries<2 and delay is not None
-                                and (delay<=deadline-time.monotonic() or extend)):
-                            if extend:
+                                and req.full_url!=PUBLIC_QUOTA_URL and retries<2 and within_budget):
+                            if budgeted:
                                 self.public_readback_wait-=delay
-                                deadline=time.monotonic()+delay+180
+                                if delay>deadline-time.monotonic():
+                                    deadline=time.monotonic()+delay+180
                             retries+=1
                             print("RELEASE_READ_RATE_LIMIT_WAIT",delay,flush=True)
                             self.metrics.wait(category,observed_auth,delay)
@@ -249,7 +255,10 @@ def wait_for_public_quota(http):
         if not delays:
             raise
         delay=max(delays)
-    policy.require(delay<=PUBLIC_QUOTA_WAIT,"public verification quota unavailable")
+    if delay>PUBLIC_QUOTA_WAIT:
+        print("RELEASE_PUBLIC_QUOTA_DEFER","wait_required_s="+str(delay),
+              "max_wait_s="+str(PUBLIC_QUOTA_WAIT),flush=True)
+        raise ValueError("public verification quota unavailable")
     print("RELEASE_PUBLIC_QUOTA_WAIT",delay,flush=True)
     http.metrics.wait("publication-metadata","anonymous",delay)
     time.sleep(delay)

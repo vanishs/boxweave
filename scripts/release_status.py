@@ -41,7 +41,7 @@ REASONS={
     "capture RC origin mismatch":("VALIDATION_FAILED","The independently resolved RC source differs from the original capture. Capture the intended unchanged PR or branch again."),
     "requested RC source changed":("VALIDATION_FAILED","The selected RC source no longer matches the optional expected commit. Review the current PR head before a new request."),
     "RC PR and branch head differ":("VALIDATION_FAILED","The PR and its source branch report different commits. Recheck source identity."),
-    "public verification quota unavailable":("RATE_LIMITED","The bounded anonymous public verification quota preflight did not establish available capacity. Resume the original intent; no publication effects were attempted by this preflight."),
+    "public verification quota unavailable":("RATE_LIMITED","The anonymous public verification quota is unavailable within the short pre-mint wait budget. This preflight attempted no publication effects. Inspect the reported reset/wait, then resume the original intent after recovery."),
     "public Git tag observation unavailable":("READ_UNAVAILABLE","The independent credential-free public Git ref observation failed. Preserve the original publication and resume its readback."),
     "invalid public Git tag observation":("VALIDATION_FAILED","The public Git ref observation was malformed; no source identity was established."),
     "ambiguous or missing public Git tag observation":("VALIDATION_FAILED","The exact public Git ref was not established."),

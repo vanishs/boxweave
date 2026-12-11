@@ -692,7 +692,7 @@ jobs:
     runs-on: ubuntu-24.04
     # A same-runner public quota wait precedes App mint. The actual writer
     # step remains bounded to 45 minutes, below the one-hour token lifetime.
-    timeout-minutes: 115
+    timeout-minutes: 65
     environment:
       name: ${{ needs.publication-review.outputs.publication_environment }}
       url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -707,7 +707,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Check anonymous public verification quota before mint
-        timeout-minutes: 65
+        timeout-minutes: 15
         env:
           BOXWEAVE_RELEASE_ROUTE: ${{ vars.BOXWEAVE_RELEASE_ROUTE }}
           BOXWEAVE_RELEASE_PUBLICATION_ENABLED: ${{ vars.BOXWEAVE_RELEASE_PUBLICATION_ENABLED }}
