@@ -565,3 +565,91 @@ all transferred file hashes. This was not L1 test3.
   that guest root files are backed up.
 - P2b.4d/e actual test3 review/upgrade remains open. No test3 mutation,
   public RC publication, merge, or latest-head CI acceptance inferred.
+
+
+### P2b.4b/c/d — RC.4 real interruption recheck and test3 review
+
+Candidate `1.4.0-rc.4`, exact implementation/documentation source
+`a33535a81f80559304574a92151a570e6753619a`, normal Schema 8 and legacy
+forward baseline. Local build original `a7e9c22d73592b9ba730689236dd64d9`
+guest exit zero; license and SQLite smoke PASS. Source lab
+`/tmp/pr283-p2b4-rc4.QYwVWB/`, binary SHA256
+`b945034f8ae0c851f1bbc1442481fa5ddd171f2223942416c3d2040a9048cfba`,
+standalone installer SHA256
+`99ff40b91247300dbafb5d1b503c2516ad8f5423e06378de1bfda477da513980`.
+The later source commit `a0942c8d779c556b8ea9c338099c54d932a602c3` changes only test fixtures.
+
+- P2b.4b real same-schema interruption / fixed wrapper Resume PASS.
+  Independently inventoried disposable `pr276-bob-repeat-lab` UUID
+  `6459bd3f-41c5-4ab6-9c63-6491a4d93f0d`, genuine installed 1.3.1,
+  no owned/foreign instances, custom volumes or unsettled originals;
+  Project already at target defaults. Native Incus 7.7. Two actual MCP
+  Create originals and separately compiled test-only acknowledged Stop
+  fixture, original `06a3dfd2ee04ed4c66b32b7a2046534a` exit zero:
+  `ae2d7e9ec6c11178bd289c0dc33d1fc4` and
+  `3807e140952701ba7ef77788fc007cc5`; both stopped, actual native
+  receipts expired. Same exact RC.4 Plan, coordinator process externally
+  cut in durable DRAINING with verified staged candidate while old
+  binary still installed. Fixed standalone install.sh status and
+  resume verified the exact original, completed activation, removed
+  fence/stage; all three units active. Original
+  `0902b84b59b1ae5ea2349f7f3c3ee2bb` exit zero.
+  DB inode 91231, Schema 8, original operation/claim/event digest
+  `04907bef7628ed2adadddda279ae2d23191cbd34549823f4ceb6c1dcf3504f55`
+  and native config/device/identity/status digest
+  `21043d410e978594101e499b0870d3b47600535ef6499f06f00473531d0dde8b`
+  identical before and after. SQLite observer explicitly closed before
+  maintenance.
+- P2b.4c actual offline retirement interruption / Resume PASS on that
+  same disposable lab. Exact approved two-Box allowlist and both
+  UNKNOWNs; externally cut the actual uninstaller at ARCHIVED with one
+  independently verified effect receipt. Original resume plan reported
+  completed=1, total=4, next=DISPATCH. Exact offline-resume completed,
+  removed only the current controller and two fixture Boxes, retained
+  existing retirement archives and new archive
+  `/var/lib/boxweave-retired/retired-se169835`; Incus remained active.
+  Independent immutable SQLite archive read matched the pre-upgrade
+  original-row digest and Schema 8. Original
+  `7b10e494399c7076fc3c360a76c31952` exit zero. No purge or business
+  original replay; this is not guest-file backup proof.
+- P2b.4d actual L1 test3 review PASS, combined E3c activation risk OPEN.
+  L0 outer stdout GC review of succeeded original
+  `0fd7a75a257312a4dc55d79f2397dc33` returned NATIVE_MISSING;
+  supported reviewed release `5e46d316e85a725bfd3c0b0c1fed2cfb`
+  SUCCEEDED, no native retry. Transferred exact candidate to the actual
+  test3 Host `pr208-l1-c2-public`; verified candidate hash, then real
+  read-only plan `cd3ca7f970376f09379e224d1a1ebd4b` guest exit zero.
+  Installed `1.2.0-0.gpu.9` / `ab17504f`, matching schema and baseline,
+  ready=true, transition FORWARD, no blockers, one retained_local exact
+  original `ff803682f851521acb63f3dad9dea7e0`. Three independent Project
+  defaults (backup/image compression, interception) still need apply.
+  No inner upgrade, config modification, claim release or settlement.
+- Important separate observed failure: first attempted repeat host
+  `pr238-unified-fresh-lab`, installed `1.3.0-dev.pr268.1`, Incus 7.7,
+  had two fresh test-only acknowledged UNKNOWNs and three planned Project
+  changes. Actual real DRAINING cut and repaired wrapper status succeeded;
+  Resume refused in MIGRATING with UPGRADE_PROJECT_EFFECT_UNCERTAIN
+  (original `9604c2efe6ce09a1d191cf508087e441`, guest exit 1).
+  Exact native source Project config still unchanged, native operations
+  empty, old binary installed, Guard active, controller/lifecycle stopped
+  (`ecd4e64415a0242ffe85cb1e346d720f` exit zero). Three pre-existing
+  custom volumes also observed, not established as the failure cause.
+  One supported same-original Resume recheck
+  `a92e584c48d60f98af7199d02776d46b` again reported actual Resume exit
+  1 and MIGRATING. Preserve the original receipt, staged RC.4 and all
+  native data; no manual config change, replacement or retirement of
+  this host. The coordinator currently hides the concrete Incus
+  UpdateProject error. Investigate this before actual test3 activation:
+  its Plan also includes Project evolution. The same-schema/no-Project
+  evolution PASS above does not establish this combined path.
+- CI at `a33535a`: required quality gate 48723762050 PASS; installed
+  matrix 48723762048 5/6 PASS, baseline 1.3.2 job 149776203960 stopped on
+  Python helper argument collision (step name vs Box name), not an
+  observed metadata product failure. Fix and disposable fixture allowlist
+  extension committed at `a0942c8d779c556b8ea9c338099c54d932a602c3`; 46 focused Python tests,
+  Go test compilation, syntax and whitespace passed (original
+  `7e6d2a93f02c55b7eddfe7345d7ede82` guest exit zero).
+  Latest exact-head CI and integrated metadata acceptance remain open.
+  P2b.4b/c close for the demonstrated same-schema path; P2b.4d preflight
+  complete, combined native Project effect diagnosis and P3 actual test3
+  upgrade remain open. No publication or merge.
