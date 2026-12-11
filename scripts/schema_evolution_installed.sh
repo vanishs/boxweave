@@ -11,6 +11,7 @@ case "${GITHUB_WORKFLOW_REF:-}" in
 esac
 test "$(git rev-parse HEAD)" = "${SCHEMA_HEAD:?}"
 test -z "$(git status --porcelain)"
+python3 -m py_compile scripts/schema_evolution_installed.py scripts/schema_evolution_demo.py
 test "$(id -u)" != 0
 sudo -n true
 grep -qx 'ID=ubuntu' /etc/os-release
@@ -32,9 +33,15 @@ PYCI
 work="$(mktemp -d /tmp/bw-schema-evolution.XXXXXX)"
 chmod 0755 "$work"
 python3 scripts/ci_candidate_build.py 1.4.0-rc.1 "$SCHEMA_HEAD" amd64 "$work/candidate-a"
-python3 scripts/ci_candidate_build.py 1.4.0-rc.2 "$SCHEMA_HEAD" amd64 "$work/candidate-b"
-first="$(sha256sum "$work/candidate-a" | cut -d' ' -f1)"
-second="$(sha256sum "$work/candidate-b" | cut -d' ' -f1)"
+candidate_dir="$work"
+if test "${SCHEMA_SOURCE:?}" = demo-v9; then
+  python3 scripts/schema_evolution_demo.py "$SCHEMA_HEAD" "$work/demo" "$work/candidate-a"
+  candidate_dir="$work/demo"
+else
+  python3 scripts/ci_candidate_build.py 1.4.0-rc.2 "$SCHEMA_HEAD" amd64 "$work/candidate-b"
+fi
+first="$(sha256sum "$candidate_dir/candidate-a" | cut -d' ' -f1)"
+second="$(sha256sum "$candidate_dir/candidate-b" | cut -d' ' -f1)"
 test "$first" != "$second"
 case "${SCHEMA_SOURCE:?}" in
   1.2.0)
@@ -49,7 +56,7 @@ case "${SCHEMA_SOURCE:?}" in
     old_sha=4ec495db0c1ca450b6eb633b470cd0b4b14c74102b5e9cb95cc84d5a9c1ed9f5
     wrapper_sha=9a2eb16bbc6e987fb28de3d10137a25bda4568017a30d18b075113a6c6c95d22
     old_commit=4b27f01994064d664286e88d16a94deba7b0f838 ;;
-  1.3.2)
+  1.3.2|demo-v9)
     old_sha=87893aea49038124a6b053b5cdcd3cdaa9d148cf98a862c1df65e310a5d2b396
     wrapper_sha=1461891c6a54eaf09be17da99640265308b2aeaf3324a4209752093d86c32a6f
     old_commit=3d3ed29bc293202a3a01800d247aea7f8b900c48 ;;
@@ -63,8 +70,10 @@ if test "$SCHEMA_SOURCE" = fresh-v8; then
   cp "$work/candidate-a" "$work/source"
   cp install.sh "$work/source-install.sh"
 else
-  base="https://github.com/vanishs/boxweave/releases/download/v$SCHEMA_SOURCE"
-  curl -fsSL --connect-timeout 15 --max-time 120 "$base/boxweave-v$SCHEMA_SOURCE-linux-amd64" -o "$work/source"
+  release="$SCHEMA_SOURCE"
+  if test "$release" = demo-v9; then release=1.3.2; fi
+  base="https://github.com/vanishs/boxweave/releases/download/v$release"
+  curl -fsSL --connect-timeout 15 --max-time 120 "$base/boxweave-v$release-linux-amd64" -o "$work/source"
   curl -fsSL --connect-timeout 15 --max-time 60 "$base/install.sh" -o "$work/source-install.sh"
 fi
 printf '%s  %s\n' "$old_sha" "$work/source" "$wrapper_sha" "$work/source-install.sh" | sha256sum -c
@@ -77,7 +86,7 @@ assert x["commit"] == commit
 if source == "fresh-v8":
     assert x["version"] == "1.4.0-rc.1" and x["state_schema"] == 8 and x["forward_baseline"] == "scoped-v2-schema8-forward-v2"
 else:
-    assert x["version"] == source and x["state_schema"] == 8 and x["forward_baseline"] == "scoped-v2-schema8-forward-v2"
+    assert x["version"] == ("1.3.2" if source == "demo-v9" else source) and x["state_schema"] == 8 and x["forward_baseline"] == "scoped-v2-schema8-forward-v2"
 print("E3A_INSTALLED_SOURCE_BUILD", source, x["commit"], flush=True)
 PYCI
 # Use original signed APT helpers and the original source's native plan.
@@ -109,4 +118,4 @@ test "$(sudo sha256sum /usr/local/bin/boxweave | cut -d' ' -f1)" = "$old_sha"
 sudo systemctl is-active --quiet boxweave.service boxweave-scoped-guard.service boxweave-scoped-lifecycle.service
 sudo incus image copy images:ubuntu/24.04 local: --target-project "$project" --alias boxweave-ubuntu-24.04
 # Only the authorized disposable actor sees the credential. Keep it out of logs.
-sudo env SCHEMA_SOURCE="$SCHEMA_SOURCE" SCHEMA_HEAD="$SCHEMA_HEAD" GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" python3 scripts/schema_evolution_installed.py "$project" "$work" "$old_sha" "$first" "$second"
+sudo env SCHEMA_SOURCE="$SCHEMA_SOURCE" SCHEMA_HEAD="$SCHEMA_HEAD" GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" python3 scripts/schema_evolution_installed.py "$project" "$candidate_dir" "$old_sha" "$first" "$second"

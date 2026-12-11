@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 import re
 import signal
+import sqlite3
+from contextlib import closing
 import subprocess
 import sys
 import tempfile
@@ -13,6 +15,7 @@ import time
 
 from mcp_testkit import LoopbackMCP, token_from_receipt
 from install_core import HISTORICAL_PREPARATION
+from schema_evolution_demo import ROUTE, VERSIONS
 from n2_installed_lifecycle import tty_run
 
 INSTALLED = Path("/usr/local/bin/boxweave")
@@ -68,19 +71,19 @@ def wrapper_host_digest(output):
     return matches[0]
 
 
-def wrapped_upgrade(candidate, sha, project, planned):
+def wrapped_upgrade(candidate, sha, project, planned, wrapper="install.sh"):
     assert planned["ready"] and not planned["blockers"]
-    preview = command(["sh", "install.sh", "--upgrade", "--plan", "--project", project,
+    preview = command(["sh", wrapper, "--upgrade", "--plan", "--project", project,
                        "--local-binary", candidate, "--sha256", sha])
     assert "upgrade_review_sha256=" + planned["review_sha256"] in preview.splitlines()
     host = wrapper_host_digest(preview)
-    print(command(["sh", "install.sh", "--upgrade", "--apply", "--project", project,
+    print(command(["sh", wrapper, "--upgrade", "--apply", "--project", project,
                    "--local-binary", candidate, "--sha256", sha,
                    "--confirm-host-sha256", host,
                    "--upgrade-review-sha256", planned["review_sha256"]], timeout=360))
 
 
-def interrupt_migration(candidate, sha, project, planned, folder):
+def interrupt_migration(candidate, sha, project, planned, folder, wrapper="install.sh"):
     # External process cut on the actual published durable MIGRATING phase.
     # No test hook, receipt edit, service override or synthetic acknowledgement.
     assert planned["ready"] and not planned["blockers"] and not FENCE.exists() and not STAGED.exists()
@@ -111,10 +114,10 @@ def interrupt_migration(candidate, sha, project, planned, folder):
     assert original["review"]["review_sha256"] == planned["review_sha256"]
     assert original["phase"] in ("MIGRATING", "ACTIVATING", "STARTING", "COMPLETE")
     print("E3A_INSTALLED_REAL_COORDINATOR_CUT", original["phase"], flush=True)
-    status = command(["sh", "install.sh", "--upgrade-status", "--project", project])
+    status = command(["sh", wrapper, "--upgrade-status", "--project", project])
     host = wrapper_host_digest(status)
     print(status)
-    print(command(["sh", "install.sh", "--upgrade-resume", "--project", project,
+    print(command(["sh", wrapper, "--upgrade-resume", "--project", project,
                    "--confirm-host-sha256", host,
                    "--upgrade-review-sha256", planned["review_sha256"]], timeout=360))
 
@@ -143,7 +146,11 @@ def main(project, source_dir, source_sha, first, second):
     assert os.geteuid() == 0 and os.environ.get("GITHUB_ACTIONS") == "true"
     assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
     source = os.environ["SCHEMA_SOURCE"]
-    assert source in ("1.0.0", "1.1.0", "1.2.0", "1.3.2", "fresh-v8")
+    assert source in ("1.0.0", "1.1.0", "1.2.0", "1.3.2", "fresh-v8", "demo-v9")
+    demo = source == "demo-v9"
+    target_schema = 9 if demo else 8
+    first_version, second_version = VERSIONS if demo else ("1.4.0-rc.1", "1.4.0-rc.2")
+    wrapper = str(Path(source_dir) / "demo-install.sh") if demo else "install.sh"
     assert project == "user-" + command(["id", "-u", "boxweave"]).strip()
     assert digest(INSTALLED) == source_sha and not FENCE.exists() and not STAGED.exists()
     assert all(re.fullmatch("[a-f0-9]{64}", x) for x in (source_sha, first, second))
@@ -179,7 +186,9 @@ def main(project, source_dir, source_sha, first, second):
         old_inode = LEDGER.stat().st_ino
         if source != "fresh-v8":
             planned = review(a, first, project)
-            assert not planned.get("schema_route") and planned["source"]["build"]["state_schema"] == 8 and planned["target"]["build"]["state_schema"] == 8
+            assert planned["source"]["build"]["state_schema"] == 8
+            assert planned["target"]["build"]["state_schema"] == target_schema
+            assert (planned.get("schema_route") or []) == (ROUTE if demo else [])
             if source in ("1.2.0", "1.1.0", "1.0.0"):
                 assert planned["ready"] and not planned["blockers"]
                 evolution = planned.get("project_evolution")
@@ -191,7 +200,11 @@ def main(project, source_dir, source_sha, first, second):
                     expected[row["key"]] = row["expected"]
                 print("E3C_REVIEWED_PROJECT_KEYS", source, ",".join(row["key"] for row in evolution["changes"]), flush=True)
 
-            if planned.get("blockers") == [HISTORICAL_PREPARATION]:
+            if demo:
+                # A genuine published v8 source, real fenced coordinator
+                # interruption and exact original Resume are mandatory.
+                interrupt_migration(a, first, project, planned, folder, wrapper)
+            elif planned.get("blockers") == [HISTORICAL_PREPARATION]:
                 # Reuse the existing exact terminal test driver. This is a
                 # dedicated hosted fixture, not automated production consent.
                 tty_run(["sh", "install.sh", "--upgrade", "--interactive", "--project", project,
@@ -199,10 +212,10 @@ def main(project, source_dir, source_sha, first, second):
                         [(b"to approve the controller pause:", "STOP " + project + " FOR 1.4.0-rc.1"),
                          (b"to approve this exact historical Project review:", "PREPARE " + project + " FOR 1.4.0-rc.1"),
                          (b"to approve this exact plan:", "UPGRADE " + project + " TO 1.4.0-rc.1")])
-                elif source == "1.3.2" and planned.get("project_evolution"):
-                interrupt_migration(a, first, project, planned, folder)
+            elif source == "1.3.2" and planned.get("project_evolution"):
+                interrupt_migration(a, first, project, planned, folder, wrapper)
             else:
-                wrapped_upgrade(a, first, project, planned)
+                wrapped_upgrade(a, first, project, planned, wrapper)
         assert digest(INSTALLED) == first and LEDGER.stat().st_ino == old_inode
         if source in ("1.2.0", "1.1.0", "1.0.0"):
             assert project_config() == expected, "unexpected Project changes"
@@ -211,7 +224,7 @@ def main(project, source_dir, source_sha, first, second):
 
         assert not FENCE.exists() and not STAGED.exists()
         with LoopbackMCP(token=token, allow_mutations=True, timeout=60) as client:
-            verify(client, project, "1.4.0-rc.1", 8, box_id, original, create_args, native_pid)
+            verify(client, project, first_version, target_schema, box_id, original, create_args, native_pid)
             guest_output(client, seed, b"schema-evolution-proof")
             read = call_op(client, "box_exec", {"box_id": box_id, "argv": ["cat", "/tmp/schema-evolution-proof"]}, "read-after-v8")
             guest_output(client, read, b"schema-evolution-proof")
@@ -222,14 +235,21 @@ def main(project, source_dir, source_sha, first, second):
             print("E3A_INSTALLED_SCHEMA_EVOLUTION=PASS", source, os.environ["SCHEMA_HEAD"], flush=True)
             return
         planned = review(b, second, project)
-        assert not planned.get("schema_route") and planned["source"]["build"]["state_schema"] == 8
-        wrapped_upgrade(b, second, project, planned)
+        assert not planned.get("schema_route") and planned["source"]["build"]["state_schema"] == target_schema
+        wrapped_upgrade(b, second, project, planned, wrapper)
         assert digest(INSTALLED) == second and LEDGER.stat().st_ino == old_inode
         with LoopbackMCP(token=token, allow_mutations=True, timeout=60) as client:
-            verify(client, project, "1.4.0-rc.2", 8, box_id, original, create_args, native_pid)
+            verify(client, project, second_version, target_schema, box_id, original, create_args, native_pid)
             read = call_op(client, "box_exec", {"box_id": box_id, "argv": ["cat", "/tmp/schema-evolution-proof"]}, "read-after-same-schema")
             guest_output(client, read, b"schema-evolution-proof")
         assert not FENCE.exists() and not STAGED.exists()
+        # Independent SQLite observation after actual coordinator completion.
+        with closing(sqlite3.connect(LEDGER.as_uri() + "?mode=ro", uri=True)) as db:
+            assert db.execute("SELECT version FROM schema_version").fetchall() == [(target_schema,)]
+            n = db.execute("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='box_labels'").fetchone()
+            assert n == (int(demo),)
+            if demo:
+                assert db.execute("SELECT count(*) FROM box_labels").fetchone() == (0,)
         print("E3A_INSTALLED_SCHEMA_EVOLUTION=PASS", source, os.environ["SCHEMA_HEAD"], flush=True)
 
 

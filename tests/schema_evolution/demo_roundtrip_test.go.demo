@@ -1,0 +1,62 @@
+package state
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// The installed writer is used only against a private temporary ledger.
+// A reverse route here is not an operator-facing downgrade command.
+func TestDemoRegisteredWriterRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "ledger.sqlite")
+	s, err := historicalSchema8Fixture(t, path, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	inode, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, endpoints := range [][2]int{{8, 9}, {9, 8}, {8, 9}} {
+		route, err := ForwardSchemaRoute(endpoints[0], endpoints[1])
+		if err != nil || len(route) != 1 {
+			t.Fatal(route, err)
+		}
+		read := func(version int) string {
+			t.Helper()
+			snap, err := OpenForwardSchemaSnapshot(ctx, path, version)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer snap.Close()
+			d, err := snap.ForwardMigrationDigest(ctx, route[0], version)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return d
+		}
+		sealed := read(endpoints[0])
+		for i := 0; i < 2; i++ {
+			if err := applyForwardSchemaMigrationExisting(ctx, path, os.Geteuid(), route[0], sealed); err != nil {
+				t.Fatal(endpoints, i, err)
+			}
+			if read(endpoints[1]) != sealed {
+				t.Fatal("witness changed", endpoints)
+			}
+			after, err := os.Stat(path)
+			if err != nil || !os.SameFile(inode, after) {
+				t.Fatal("inode changed", err)
+			}
+		}
+	}
+}
