@@ -587,6 +587,61 @@ the matching target. No normal startup DDL, new generic migration endpoint,
 test3 write, installed upgrade, publication or merge was performed. E3a.3–.6
 are open.
 
+### E3a.2 closure and E3a.3 source checkpoint
+
+- Complete state regression at `da1258923063914342bc557e2543ba27e2eae90a`
+  passed in 198.843s with Go 1.26.10 (original
+  `ce56df1d0e8f39ede583f542e2ab1852`, guest exit zero). The shorter
+  previous deadlines did not establish a code failure. The new synthetic
+  nonempty fixture covers all 25 historical tables and sqlite_sequence,
+  independently compares every preserved table, verifies actual active/
+  revoked/expired token behavior and exact original replay, conflict and
+  no-op resume. Passed in 0.435s (original
+  `20bc182a9bc79400fabdc01c245eb402`); committed as
+  `f6d07d58a7a8f4478502a9a5fa173bb92f18d175` and repeated in the following
+  targeted tests. E3a.2 source acceptance complete. Full integrated
+  candidate regression and installed verification still required later.
+- `9ce758e76c7b7aa8a0f70808e4703cf381647519`: exact-version private
+  diagnostic capture and inode-pinned query-only audit adapters, ordered
+  serializable route and typed edge digest. Current-only ordinary
+  readers remain strict. Focused tests passed (2.382s, original
+  `601f3cfd4fbad46abcb49370aa7ebe6a`).
+- `495045304a1c57e4ec6e2b6921a2bdb46de1bdd1`: fixed existing-file
+  migration writer primitive; nonroot production entry, mode=rw,
+  WAL/FULL/FK checks, inode/owner and sidecar checks, sealed digest,
+  atomic commit and repeat recognition. Private synthetic fixture
+  proves missing DB is not created, unsafe sidecar and wrong witness
+  refuse, and main inode is retained. Focused tests passed (2.341s,
+  original `ae1cb868b9eae764543ce18942b6c6f3`).
+  The installed root coordinator has not yet authorized/invoked this
+  service-identity writer. The primitive is not a CLI/MCP command.
+- `cf1fd9e590221a38628b5643d58f572a42c5c5c5`: explicit proposed new
+  lineage `scoped-v2-forward-v3`, exact old lineage + Schema 8 to new
+  lineage + Schema 9 route, stable v1 source eligibility for the schema
+  edge, versioned review/receipt and phase-specific endpoint rules.
+  Old same-schema review and receipt tests remain valid. Target manifest
+  binds new schema; optional absent field preserves historical v8
+  serialization. Route/phase, mismatch and development-source refusal
+  tests passed (original `3c698ec7f1fca3b222f7373fdc4b6e27`); broader
+  Forward/ArtifactLocalIdentity/Stage focused install tests passed
+  (0.122s, original `49ee24790eb9f272bb6f766ebffbe2e2`).
+
+E3a.3 remains OPEN. A temporary source-development guard refuses
+schema-changing plan and receipt IO until the actual coordinator handoff
+is wired. SchemaVersion/ForwardStateSchema remain 8; the live migration
+is not enabled. Next work: use existing request/lifetime fencing and
+exact reviewed target to invoke the service-identity writer; bind the
+sealed original to MIGRATING before commit, independently verify the
+target and external/native continuity before ACTIVATING, refuse
+cancellation after the irreversible boundary, and exercise interruption
+and resume. Remove the temporary guard only with those integration
+checks; reconcile all schema/baseline consumers before enabling Schema 9.
+The E3a.4 consumer inventory already includes install_core, bob_lifecycle,
+ci_candidate_build, uninstall and N2 scripts, Go stage/manifest,
+build-info, artifact identity, and protected native readers. No L1 test3,
+installed ledger, service, publication or merge changed during this
+checkpoint. E3a.4–.6 are not accepted.
+
 ### Acceptance matrix and CI strategy
 
 | Family | Required proof |
