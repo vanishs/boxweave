@@ -78,7 +78,7 @@ func scanRecoveryLink(row interface{ Scan(...any) error }) (RecoveryLink, bool, 
 		}
 	}
 	d, r, ok := strings.Cut(detail, ":")
-	if !ok || !validRecoveryDetail(d, r) || (v.State == "SUCCEEDED") != (d == "SETTLED" || d == "IDENTITY_BOUND" || d == "DISCARDED" || d == "GC_RELEASED" || d == "UPDATE_CLAIM_RELEASED") || (v.State != "SUCCEEDED" && v.State != "FAILED") {
+	if !ok || !validRecoveryDetail(d, r) || (v.State == "SUCCEEDED") != (d == "SETTLED" || d == "IDENTITY_BOUND" || d == "DISCARDED" || d == "GC_RELEASED" || d == "UPDATE_CLAIM_RELEASED" || d == "LOCAL_CLAIM_CLOSED") || (v.State != "SUCCEEDED" && v.State != "FAILED") {
 		return v, false, nil
 	}
 	if in.DiscardReview != "" {
@@ -99,6 +99,12 @@ func scanRecoveryLink(row interface{ Scan(...any) error }) (RecoveryLink, bool, 
 	}
 	if d == "UPDATE_CLAIM_RELEASED" {
 		if in.Review == "" || in.Stream != "" || in.GCReview != "" || in.DiscardReview != "" || r != ContainedUpdateReleaseReason {
+			return v, false, nil
+		}
+		v.ReviewSHA256 = in.Review
+	}
+	if d == "LOCAL_CLAIM_CLOSED" {
+		if in.Review == "" || in.Stream != "" || in.GCReview != "" || in.DiscardReview != "" || r != ContainedLocalClosureReason {
 			return v, false, nil
 		}
 		v.ReviewSHA256 = in.Review

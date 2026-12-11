@@ -223,7 +223,7 @@ func readScopedCreateOriginalTxAuthority(ctx context.Context, tx *sql.Tx, id, pr
 	// Match admission's exact reviewed Update history predicate. The original
 	// Create's phase, claims, actor, pin and native proof remain mandatory.
 	var busy int
-	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM operations o WHERE o.layer=? AND o.id<>? AND o.action IN ('box_create','box_delete','box_peer_set','box_update','box_rebuild') AND o.state IN ('DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND NOT (`+reviewedContainedUpdateReleasedSQL+`)`, project, id).Scan(&busy); err != nil || busy != 0 {
+	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM operations o WHERE o.layer=? AND o.id<>? AND o.action IN ('box_create','box_delete','box_peer_set','box_update','box_rebuild') AND o.state IN ('DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND NOT ((`+reviewedContainedUpdateReleasedSQL+`) OR (`+reviewedLocalClosedSQL+`))`, project, id).Scan(&busy); err != nil || busy != 0 {
 		return zero, ErrResourceLocked
 	}
 	if _, err = readScopedTerminalPeerPolicyTx(ctx, tx, project, bridge); err != nil {
@@ -346,5 +346,5 @@ func scopedCreateAdmissionBarrier(ctx context.Context, tx *sql.Tx, a Admission) 
 	if capacity.RemainingNewIdentities == 0 {
 		return ErrScopedIdentityCapacity
 	}
-	return admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.action IN ('box_create','box_delete','box_update','box_peer_set','box_rebuild','volume_attach','volume_detach') AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND NOT (`+reviewedContainedUpdateReleasedSQL+`)`, a.Layer)
+	return admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.action IN ('box_create','box_delete','box_update','box_peer_set','box_rebuild','volume_attach','volume_detach') AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND NOT ((`+reviewedContainedUpdateReleasedSQL+`) OR (`+reviewedLocalClosedSQL+`))`, a.Layer)
 }

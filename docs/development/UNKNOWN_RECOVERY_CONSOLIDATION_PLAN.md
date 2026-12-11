@@ -732,13 +732,57 @@ running instance, replay under a later actual reviewed Project
 reservation and continued denial of fresh automatic work. No actual
 native mutation or installed recovery acceptance asserted.
 
-P2 remains open: durable schema/provenance and synthetic injection,
-general reviewed closure with historical UNKNOWN retained, exact
-scope for independent reviewed/automatic recovery, remaining domain
-admission and lifecycle cases, and new positive post-closure tests.
-Schema v8 is still active; v9 activation must address existing exact
-schema checks and the separate illustrative v9 label migration demo.
-P3–P7 remain open. Keep Draft; no release or merge.
+### P2 checkpoint — contained local closure transaction
+
+The next core patch adds a distinct private reviewed closure leaf
+LOCAL_CLOSE_CONTAINED_ORIGINAL_NO_REPLAY, proof CLOSE_CONTAINED_LOCAL
+and receipt disposition LOCAL_CLAIM_CLOSED for exact pinned, typed
+power and metadata-only Update originals. It uses the existing
+reviewed original/ledger/native-witness digest and expiry boundary.
+It refuses remote/unreviewed apply, shared or unproved intent, linked
+children, traffic/GC dependencies, concurrent reviewed work and stale
+scope. The existing v8 paired release audit and original history are
+committed atomically with the separate reviewed receipt; no original
+state, key, claim row or native ID changes. This is a scoped intermediate
+implementation using the existing audit format, not the v9 closure
+witness or the completed cross-domain release contract.
+
+The strict fresh Create checks and automatic candidate scan recognize
+only the linked exact closure pair/receipt/claim/event lineage, not the
+new outcome string by itself. The ordinary claim gate still reads the
+historical RELEASED marker; it must be consolidated with the typed
+closure witness in the remaining P2 work. Reviewed Postcheck and
+recovery navigation recognize the linked separate receipt. Native
+observation is the existing confined stopped/idle witness, not a new
+historical settlement. No public plan/apply route is enabled yet;
+the native observer/privileged worker wiring and external navigation
+are required before this is usable in CLI/MCP (P3).
+
+Targeted source tests: operation
+`fa6606467a8b7d66be0626041144821f`, guest exit zero; 5 top-level Go
+tests, 43 including subtests passed, on exact source based on
+`4f8d1676ec7d10ca4d76a64299fef9838d7ce9de`. Positive missing ACK,
+expired ACK and local metadata closure cases preserve UNKNOWN and
+same-key receipt/claim history after startup recovery, return a distinct
+idempotent closure receipt, allow fresh Create admission and a normal
+new same-Box Worker to complete with a simulated native callback.
+Negative cases include shared intent, same-target work, changed proof,
+expired review and existing D4 revoked-actor boundary, remote/no review, extra claim,
+concurrent reservation, audit commit interruption and history drift.
+The fixture digest and Worker callback are not installed native proof.
+The legacy contained Update, reviewed commit, replay and navigation
+regressions pass. New behavior must be validated with actual native
+observation, real postclosure work and full installed proof in P6.
+
+P2 remains open: v9 durable provenance, explicit migration and trusted
+synthetic injection; typed closure witness and unified effective
+protection including all consumers; exact scope for independent
+reviewed/automatic recovery; other domain admission and lifecycle
+cases and additional positive/negative tests. Schema v8 is still active;
+v9 activation must address current exact schema checks and the separate
+illustrative v9 label migration demo, CI and forward lineage. Do not
+silently alter historical v8 or claim the intermediate v8 audit is the
+new v9 contract. P3–P7 remain open. Keep Draft; no release or merge.
 
 ## Implementation sequence and exit criteria
 

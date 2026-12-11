@@ -153,6 +153,7 @@ type RecoveryProof struct {
 const (
 	RecoveryGCRelease     = "GC_RELEASE"
 	RecoveryReleaseUpdate = "RELEASE_CONTAINED_UPDATE"
+	RecoveryCloseLocal    = "CLOSE_CONTAINED_LOCAL"
 	RecoveryRepairPin     = "REPAIR_PIN"
 	RecoverySettle        = "SETTLE"
 	RecoveryBind          = "BIND_IDENTITY"
@@ -240,13 +241,14 @@ func readRecoveryReplay(ctx context.Context, q credentialRowQuery, r RecoveryReq
 	if (r.GCReviewSHA256 != "") != (d == "GC_RELEASED") {
 		return RecoveryRecord{}, ErrConflict
 	}
-	if (r.Review != nil && r.Review.Leaf == ReviewedUpdateReleaseLeaf) != (d == "UPDATE_CLAIM_RELEASED") {
+	if (r.Review != nil && r.Review.Leaf == ReviewedUpdateReleaseLeaf) != (d == "UPDATE_CLAIM_RELEASED") ||
+		(r.Review != nil && r.Review.Leaf == ReviewedLocalClosureLeaf) != (d == "LOCAL_CLAIM_CLOSED") {
 		return RecoveryRecord{}, ErrConflict
 	}
 	if !ok || !validRecoveryDetail(d, reason) {
 		return RecoveryRecord{}, ErrState
 	}
-	if (v.State == "SUCCEEDED") != (d == "SETTLED" || d == "IDENTITY_BOUND" || d == "DISCARDED" || d == "GC_RELEASED" || d == "UPDATE_CLAIM_RELEASED") || (v.State != "SUCCEEDED" && v.State != "FAILED") {
+	if (v.State == "SUCCEEDED") != (d == "SETTLED" || d == "IDENTITY_BOUND" || d == "DISCARDED" || d == "GC_RELEASED" || d == "UPDATE_CLAIM_RELEASED" || d == "LOCAL_CLAIM_CLOSED") || (v.State != "SUCCEEDED" && v.State != "FAILED") {
 		return RecoveryRecord{}, ErrState
 	}
 	v.Duplicate = true
@@ -269,7 +271,7 @@ func (s *Store) ReplayRecovery(ctx context.Context, r RecoveryRequest) (Recovery
 }
 func validRecoveryDetail(d, reason string) bool {
 	switch d {
-	case "SETTLED", "IDENTITY_BOUND", "DISCARDED", "GC_RELEASED", "UPDATE_CLAIM_RELEASED", RecoveryApproval, RecoveryBlocked, RecoveryNotNeeded:
+	case "SETTLED", "IDENTITY_BOUND", "DISCARDED", "GC_RELEASED", "UPDATE_CLAIM_RELEASED", "LOCAL_CLAIM_CLOSED", RecoveryApproval, RecoveryBlocked, RecoveryNotNeeded:
 	default:
 		return false
 	}
@@ -369,6 +371,14 @@ func (s *Store) commitScopedRecovery(ctx context.Context, r RecoveryRequest, t R
 			return RecoveryRecord{}, e
 		}
 		outcome, success = "UPDATE_CLAIM_RELEASED", true
+	} else if p.Kind == RecoveryCloseLocal {
+		if automatic || r.Review == nil || r.Review.Leaf != ReviewedLocalClosureLeaf || r.LocalReviewer == "" {
+			return RecoveryRecord{}, ErrResourceLocked
+		}
+		if e = checkContainedLocalClosureTx(ctx, tx, t, p); e != nil {
+			return RecoveryRecord{}, e
+		}
+		outcome, success = "LOCAL_CLAIM_CLOSED", true
 	} else if p.Kind == RecoveryGCRelease {
 		if t.Action != "box_exec" || t.State != "SUCCEEDED" || t.OwnedState != "OWNED" || p.GCReview.OperationID != t.ID || p.GCReview.Project != t.Layer ||
 			p.GCReview.BoxUUID != t.UUID || p.GCReview.Incarnation != t.Incarnation || p.GCReview.NativeOperationID != t.NativeID || p.GCReview.Name != t.Name ||
@@ -501,7 +511,7 @@ func (s *Store) commitScopedRecovery(ctx context.Context, r RecoveryRequest, t R
 		if _, e = tx.ExecContext(ctx, "INSERT INTO recovery_audit(operation_id,at,reviewer,decision,evidence_digest) VALUES(?,?,?,?,?)", t.ID, now, a.ActorID, "RECOVERY_"+outcome, evidenceDigest); e != nil {
 			return RecoveryRecord{}, e
 		}
-		if p.Kind == RecoveryReleaseUpdate {
+		if p.Kind == RecoveryReleaseUpdate || p.Kind == RecoveryCloseLocal {
 			// Same transaction, linked review receipt, exact original remains UNKNOWN.
 			// Keep its immutable claim row as history; the reviewed audit retires
 			// its protection, not the original operation or native effect.

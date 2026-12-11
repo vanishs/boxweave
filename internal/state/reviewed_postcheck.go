@@ -55,6 +55,15 @@ func (s *Store) ReadReviewedRecoveryPostcheck(ctx context.Context, r RecoveryReq
 		if e = tx.QueryRowContext(ctx, `SELECT count(*) FROM recovery_audit a JOIN recovery_audit b ON a.operation_id=b.operation_id AND a.at=b.at AND a.reviewer=b.reviewer AND a.evidence_digest=b.evidence_digest WHERE a.operation_id=? AND a.reviewer=? AND a.decision='RECOVERY_UPDATE_CLAIM_RELEASED' AND b.decision='RELEASED'`, t.ID, a.ActorID).Scan(&n); e != nil || n != 1 {
 			return out, ErrConflict
 		}
+	} else if rec.Disposition == "LOCAL_CLAIM_CLOSED" {
+		if r.Review.Leaf != ReviewedLocalClosureLeaf || t.State != "UNKNOWN" || !t.Released ||
+			!localClosureAction(t.Action) || t.UUID != rec.Receipt.BoxUUID || t.Incarnation != rec.Receipt.Incarnation {
+			out.State = "CURRENT_ORIGINAL_CHANGED"
+		}
+		var n int
+		if e = tx.QueryRowContext(ctx, `SELECT count(*) FROM operations o WHERE o.id=? AND (`+reviewedLocalClosedSQL+`)`, t.ID).Scan(&n); e != nil || n != 1 {
+			return out, ErrConflict
+		}
 	} else if rec.Disposition == "IDENTITY_BOUND" {
 		if t.State != "UNKNOWN" || t.Released || t.UUID != rec.Receipt.BoxUUID || t.Incarnation != rec.Receipt.Incarnation {
 			out.State = "CURRENT_ORIGINAL_CHANGED"

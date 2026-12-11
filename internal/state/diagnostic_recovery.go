@@ -179,6 +179,8 @@ func (s *DiagnosticSnapshot) CheckScopedPlanRecoveryProof(ctx context.Context, t
 	switch {
 	case p.Kind == RecoveryReleaseUpdate:
 		e = checkContainedUpdateReleaseTx(ctx, tx, t, p)
+	case p.Kind == RecoveryCloseLocal:
+		e = checkContainedLocalClosureTx(ctx, tx, t, p)
 	case p.Kind == RecoveryRepairPin:
 		e = checkCreatePinRepairTx(ctx, tx, t, p)
 	case p.Kind == RecoverySettle && t.Action == "box_peer_set":
