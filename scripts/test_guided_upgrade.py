@@ -521,6 +521,34 @@ class UpgradeInstallerTests(unittest.TestCase):
         with self.assertRaisesRegex(ERR, "IDENTITY_OR_READINESS"):
             verify(dict(evolved, schema=1), args, manifest, SHA, "1.1.0", "2"*40)
 
+    def test_retained_local_status_and_resume_use_exact_staged_target(self):
+        _, review = self.identities()
+        review.update(pending_originals=1, retained_local=[dict(id="a"*32, sha256="b"*64)])
+        original = dict(schema=2, phase="DRAINING", review=review)
+        complete = dict(schema=2, phase="COMPLETE", review=review)
+        args = self.args(confirm_host_sha256=OLD, upgrade_review_sha256=PREV)
+        with tempfile.TemporaryDirectory() as folder, patch.dict(NS, self.path_fixture(folder)):
+            NS["FORWARD_RECEIPT"].touch()
+            NS["FORWARD_STAGED"].touch()
+            runner = Mock(side_effect=[original, complete])
+            with patch.dict(NS, {"private_json": Mock(return_value=(original, OLD)),
+                                "root_binary_sha": Mock(side_effect=[OLD, SHA, SHA]),
+                                "current_host_digest": Mock(return_value=OLD),
+                                "upgrade_command": runner,
+                                "upgrade_postflight": Mock()}), redirect_stdout(io.StringIO()):
+                NS["original_upgrade"](args, OLD)
+                self.assertEqual([c.args[0] for c in runner.call_args_list], [NS["FORWARD_STAGED"]]*2)
+                self.assertEqual([c.args[2] for c in runner.call_args_list], ["upgrade-status", "upgrade-resume"])
+            for changed, digest in ((dict(original, review=dict(review, pending_originals=2)), SHA),
+                                    (original, OLD)):
+                runner = Mock()
+                with patch.dict(NS, {"private_json": Mock(return_value=(changed, OLD)),
+                                    "root_binary_sha": Mock(side_effect=[OLD,digest]),
+                                    "upgrade_command": runner}), redirect_stdout(io.StringIO()):
+                    with self.assertRaisesRegex(ERR, "EXACT_ORIGINAL_REVIEW_REQUIRED|STAGED_CANDIDATE_UNVERIFIED"):
+                        NS["original_upgrade"](args, OLD)
+                    runner.assert_not_called()
+
     def test_schema_migration_review_and_exact_staged_resume(self):
         manifest, review = self.migration_identities()
         args = self.args(confirm_host_sha256=OLD, upgrade_review_sha256=PREV)

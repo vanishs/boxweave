@@ -874,15 +874,21 @@ def original_upgrade(args, host_digest):
     # No release lookup, restaging or candidate download in recovery mode.
     installed_sha = root_binary_sha(INSTALLED_BINARY)
     print("host_machine_id_sha256=" + host_digest, flush=True)
-    # A published v8 binary cannot decode a new migration receipt. Select
-    # the exact protected target before asking Go to validate/status it.
+    # An older binary cannot validate new migration or retained-local receipts.
+    # Select the exact protected target before asking Go to validate/status it.
     observer = INSTALLED_BINARY
     original = None
+    target_observer_required = False
     if path_present(FORWARD_RECEIPT):
         original, _ = private_json(FORWARD_RECEIPT, 0, mode=0o644)
-        if original.get("schema") == 3:
-            review = original.get("review", {})
-            if (not valid_forward_review_schema(review) or not (review.get("schema_route") or review.get("project_evolution"))
+        review = original.get("review", {})
+        target_observer_required = original.get("schema") == 3 or (
+            original.get("schema") == 2 and isinstance(review, dict)
+            and bool(review.get("retained_local")))
+        if target_observer_required:
+            if (not valid_forward_review_schema(review)
+                    or (original.get("schema") == 3 and not (review.get("schema_route") or review.get("project_evolution")))
+                    or (original.get("schema") == 2 and (review.get("schema_route") or review.get("project_evolution")))
                     or review.get("project") != args.project
                     or not SHA_RE.fullmatch(str(review.get("review_sha256", "")))
                     or not SHA_RE.fullmatch(str(review.get("target", {}).get("sha256", "")))
@@ -898,8 +904,8 @@ def original_upgrade(args, host_digest):
         elif original.get("schema") != 2:
             raise InstallError("UPGRADE_ORIGINAL_RECEIPT_UNSUPPORTED")
     status = upgrade_command(observer, args, "upgrade-status")
-    if original is not None and original.get("schema") == 3:
-        if (status.get("schema") != 3 or status.get("review") != original.get("review")
+    if target_observer_required:
+        if (status.get("schema") != original.get("schema") or status.get("review") != original.get("review")
                 or status.get("phase") != original.get("phase")):
             raise InstallError("UPGRADE_ORIGINAL_RECEIPT_CHANGED")
     if args.upgrade_status:
