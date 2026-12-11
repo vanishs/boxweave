@@ -161,6 +161,7 @@ func TestCreatePinLifecycleRetainsFences(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	seedLifecycleLabel(t, st, box)
 	a.Action = "box_stop"
 	a.Key = "s5b-lifecycle-pinned-stop"
 	a.BoxUUID = box.UUID
@@ -183,6 +184,7 @@ func TestCreatePinLifecycleRetainsFences(t *testing.T) {
 	if e = st.Verified(ctx, stop.ID); e != nil {
 		t.Fatal(e)
 	}
+	requireLifecycleLabelCount(t, st, box, 1)
 	var n int
 	if e = st.db.QueryRow("SELECT COUNT(*) FROM network_address_fences WHERE box_uuid=? AND state='RESERVED'", box.UUID).Scan(&n); e != nil || n != 2 {
 		t.Fatal(n, e)

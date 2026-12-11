@@ -182,7 +182,7 @@ func TestP1ScopedCreateMissingACKStaysUnknown(t *testing.T) {
 
 func TestP1ScopedDeleteCompletedRecoveryAtomic(t *testing.T) {
 	ctx := context.Background()
-	s, orig, in, pin := p1CreateFixture(t, true)
+	s, orig, in, pin := p1CreateFixture(t, true, BoxLabel{"topic", "gpu"})
 	final := pin
 	final.ACL, _ = peerscope.ACLName(in.Project, in.Bridge, p1UUID)
 	// Recover Create first, so Delete and the final retirement audit exercise
@@ -256,6 +256,7 @@ func TestP1ScopedDeleteCompletedRecoveryAtomic(t *testing.T) {
 		t.Fatal("fault did not roll back")
 	}
 	p1AssertOriginal(t, s, parent.ID, "UNKNOWN", target.NativeID)
+	requireLifecycleLabelCount(t, s, OwnedBox{UUID: p1UUID}, 1)
 	if _, e = s.OwnedBox(ctx, in.Project, p1UUID); e != nil {
 		t.Fatal(e)
 	}
@@ -268,6 +269,7 @@ func TestP1ScopedDeleteCompletedRecoveryAtomic(t *testing.T) {
 	}
 	a4SettleMode(t, s, req, target, good, true)
 	p1AssertOriginal(t, s, parent.ID, "SUCCEEDED", target.NativeID)
+	requireLifecycleLabelCount(t, s, OwnedBox{UUID: p1UUID}, 0)
 	if _, e = s.OwnedBox(ctx, in.Project, p1UUID); !errors.Is(e, ErrNotFound) {
 		t.Fatal(e)
 	}

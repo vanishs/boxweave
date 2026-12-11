@@ -442,3 +442,51 @@ func TestBoxLabelsOriginalCreateIntentAndFailedResidue(t *testing.T) {
 		t.Fatal(replay, err)
 	}
 }
+
+// Simulate an acknowledgement loss followed by controller restart. The
+// caller gets the original receipt, never another application of its patch.
+func TestBoxLabelsMetadataReceiptReopen(t *testing.T) {
+	ctx := context.Background()
+	st := labelStoreFixture(t)
+	box := labelFixtureBox(t, st, "user-1001", 1)
+	_, token, err := st.IssueToken(ctx, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := Admission{Layer: box.Project, ActorID: token.ID, TokenID: token.ID,
+		Key: "label-reopen-original-key-001", Action: "box_update", RequestID: "first",
+		ResourceKey: "box:" + box.Name, BoxUUID: box.UUID, Incarnation: box.Incarnation}
+	pair := BoxLabel{"topic", "gpu"}
+	patch := BoxLabelPatch{Add: []BoxLabel{pair}}
+	original, err := st.AdmitBoxLabelUpdate(ctx, a, patch)
+	if err != nil || original.State != "SUCCEEDED" {
+		t.Fatal(original, err)
+	}
+	path := strings.TrimSuffix(st.ExecArchiveDir(), ".exec-archive")
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := OpenExistingRecovery(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	if n, err := reopened.Recover(ctx); err != nil || n != 0 {
+		t.Fatal(n, err)
+	}
+	got, err := reopened.Get(ctx, original.ID)
+	if err != nil || got.State != "SUCCEEDED" || got.NativeOperationID != "" {
+		t.Fatal(got, err)
+	}
+	requireLifecycleLabelCount(t, reopened, box, 1)
+	next := a
+	next.Key = "label-reopen-remove-key-002"
+	if _, err := reopened.AdmitBoxLabelUpdate(ctx, next, BoxLabelPatch{Remove: []BoxLabel{pair}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err = reopened.AdmitBoxLabelUpdate(ctx, a, patch)
+	if err != nil || got.ID != original.ID || !got.Duplicate || got.State != "SUCCEEDED" {
+		t.Fatal(got, err)
+	}
+	requireLifecycleLabelCount(t, reopened, box, 0)
+}
