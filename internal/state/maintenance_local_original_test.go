@@ -104,3 +104,76 @@ func TestMaintenanceLocalOriginalLedgerProof(t *testing.T) {
 		})
 	}
 }
+
+func TestMaintenanceLocalMultipleOriginals(t *testing.T) {
+	ctx := context.Background()
+	s, first, token := n3ScopedOwnedFixture(t)
+	second, err := s.OwnedBox(ctx, first.Project, "11111111-1111-4111-8111-000000000002")
+	if err != nil {
+		t.Fatal(err)
+	}
+	third, err := s.OwnedBox(ctx, first.Project, "11111111-1111-4111-8111-000000000003")
+	if err != nil {
+		t.Fatal(err)
+	}
+	admit := func(b OwnedBox, action, nativeID string) (Receipt, Admission) {
+		t.Helper()
+		raw, _ := json.Marshal(map[string]string{"box_id": b.UUID})
+		a := Admission{Layer: b.Project, ActorID: token, TokenID: token, Key: "multiple-" + b.Name, RequestID: "multiple-" + b.Name, Action: action, ResourceKey: "box:" + b.Name, BoxUUID: b.UUID, Incarnation: b.Incarnation, SafeIntent: raw}
+		rec, e := s.AdmitScoped(ctx, a)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if e = s.Claim(ctx, rec.ID); e != nil {
+			t.Fatal(e)
+		}
+		if e = s.NativeAck(ctx, rec.ID, nativeID); e != nil {
+			t.Fatal(e)
+		}
+		if e = s.Unknown(ctx, rec.ID, "VERIFYING", "POSTCONDITION_UNVERIFIED"); e != nil {
+			t.Fatal(e)
+		}
+		return rec, a
+	}
+	a, original := admit(first, "box_start", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+	b, _ := admit(second, "box_restart", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
+	snap := &DiagnosticSnapshot{store: s}
+	seals := []LocalOriginalSeal{}
+	for _, r := range []Receipt{a, b} {
+		p, e := snap.ReadMaintenanceLocalOriginal(ctx, first.Project, r.ID)
+		if e != nil || p.Impact != ImpactBoxLocal {
+			t.Fatal(p, e)
+		}
+		seals = append(seals, LocalOriginalSeal{r.ID, p.Original.Digest})
+	}
+	before, e := snap.ForwardUpgradeDigestRetainingLocal(ctx, first.Project, seals)
+	if e != nil || len(before) != 64 {
+		t.Fatal(before, e)
+	}
+	for _, subset := range [][]LocalOriginalSeal{seals[:1], seals[1:]} {
+		if _, e := snap.ForwardUpgradeDigestRetainingLocal(ctx, first.Project, subset); e == nil {
+			t.Fatal("incomplete set accepted")
+		}
+	}
+	reversed := []LocalOriginalSeal{seals[1], seals[0]}
+	after, e := snap.ForwardUpgradeDigestRetainingLocal(ctx, first.Project, reversed)
+	if e != nil || after != before {
+		t.Fatal("set order changed ledger digest", after, e)
+	}
+	replay, e := s.AdmitScoped(ctx, original)
+	if e != nil || replay.ID != a.ID {
+		t.Fatal("original replay changed", replay, e)
+	}
+	// A third owned Box is independent; an unproven operation on it remains
+	// a maintenance blocker, even when the first two seals are exact.
+	_, _ = admit(third, "box_delete", "cccccccc-cccc-4ccc-8ccc-cccccccccccc")
+	if _, e = snap.ForwardUpgradeDigestRetainingLocal(ctx, first.Project, seals); e == nil {
+		t.Fatal("unreviewed destructive original ignored")
+	}
+	for _, seal := range seals {
+		p, e := snap.ReadMaintenanceLocalOriginal(ctx, first.Project, seal.ID)
+		if e != nil || p.Original.Digest != seal.SHA256 || p.Original.Target.State != "UNKNOWN" || len(p.Original.Claims) != 1 {
+			t.Fatal("original changed", p, e)
+		}
+	}
+}
