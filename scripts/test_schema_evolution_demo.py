@@ -25,6 +25,7 @@ class SchemaDemoTests(unittest.TestCase):
             "internal/install/forward_upgrade_plan.go",
             "internal/install/forward_schema_protocol.go",
             "scripts/install_core.py",
+            "install.sh",
         ]
         paths += [p.relative_to(ROOT).as_posix()
                   for p in (ROOT / "tests/schema_evolution").glob("*.go.demo")]
@@ -38,7 +39,7 @@ class SchemaDemoTests(unittest.TestCase):
             demo.overlay(root)
             self.assertIn("const SchemaVersion = 9", (root / "internal/state/store.go").read_text())
             self.assertIn("exampleV8V9Pair()", (root / "internal/state/schema_migration_pair.go").read_text())
-            self.assertEqual((root / "install.sh").read_bytes(),
+            self.assertEqual((root / "demo-install.sh").read_bytes(),
                              render((root / "scripts/install_core.py").read_bytes()))
             self.assertIn(demo.DEMO, (root / "scripts/install_core.py").read_text())
             for name in ("schema_v9", "migration_v8_v9"):

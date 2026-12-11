@@ -12,6 +12,7 @@ import re
 import struct
 
 from release_licenses import ASSET as LICENSE_ASSET, load_source
+from generate_install_wrapper import package_source
 
 TAG = re.compile(r"^v1\.[0-9]+\.[0-9]+(?:-rc\.[1-9][0-9]*)?$")
 SHA = re.compile(r"^[0-9a-f]{40}$")
@@ -72,7 +73,7 @@ def assemble(directory, tag, source, installer, *, root=None):
         validate_elf(data, arch)
         assets[name] = {"sha256": sha256(data), "size": len(data), "goarch": arch}
         files[name] = data
-    files["install.sh"] = installer.read_bytes()
+    files["install.sh"] = package_source(installer.read_bytes(), lambda: (root / "scripts/install_core.py").read_bytes())
     core = root / "scripts/uninstall_core.py"
     files["uninstall.sh"] = package_uninstaller(core.read_bytes())
     for name in ("install.sh", "uninstall.sh"):

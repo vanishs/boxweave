@@ -62,13 +62,13 @@ case "${SCHEMA_SOURCE:?}" in
     old_commit=3d3ed29bc293202a3a01800d247aea7f8b900c48 ;;
   fresh-v8)
     old_sha="$first"
-    wrapper_sha="$(sha256sum install.sh | cut -d' ' -f1)"
+    python3 scripts/generate_install_wrapper.py --output "$work/source-install.sh"
+    wrapper_sha="$(sha256sum "$work/source-install.sh" | cut -d' ' -f1)"
     old_commit="$SCHEMA_HEAD" ;;
   *) exit 1 ;;
 esac
 if test "$SCHEMA_SOURCE" = fresh-v8; then
   cp "$work/candidate-a" "$work/source"
-  cp install.sh "$work/source-install.sh"
 else
   release="$SCHEMA_SOURCE"
   if test "$release" = demo-v9; then release=1.3.2; fi

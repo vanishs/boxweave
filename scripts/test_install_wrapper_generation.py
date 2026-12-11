@@ -12,12 +12,17 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class InstallWrapperGenerationTests(unittest.TestCase):
-    def test_tracked_wrapper_is_exact_deterministic_render(self):
+    def test_tracked_launcher_and_deterministic_standalone(self):
         core = (ROOT / generator.CORE).read_bytes()
         expected = generator.render(core)
         self.assertEqual(expected, generator.render(core))
-        self.assertEqual(expected, (ROOT / generator.WRAPPER).read_bytes())
+        self.assertEqual(generator.SOURCE_LAUNCHER, (ROOT / generator.WRAPPER).read_bytes())
         generator.generate(ROOT, check=True)
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "install.sh"
+            generator.generate(ROOT, output=out)
+            self.assertEqual(expected, out.read_bytes())
+            self.assertEqual(stat.S_IMODE(out.stat().st_mode), 0o755)
 
     def test_missing_core_and_wrapper_and_independent_drift(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -28,29 +33,25 @@ class InstallWrapperGenerationTests(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 generator.generate(root, check=True)
             core.write_bytes(b"print('fixture')\n")
-            with self.assertRaisesRegex(ValueError, "regenerate"):
-                generator.generate(root, check=True)
-            self.assertFalse(wrapper.exists())
-            generator.generate(root)
-            original = wrapper.read_bytes()
-            self.assertEqual(stat.S_IMODE(wrapper.stat().st_mode), 0o755)
-            generator.generate(root, check=True)
-            generator.generate(root)
-            self.assertEqual(wrapper.read_bytes(), original)
-            wrapper.write_bytes(original + b"# drift\n")
-            with self.assertRaisesRegex(ValueError, "regenerate"):
-                generator.generate(root, check=True)
-            self.assertEqual(wrapper.read_bytes(), original + b"# drift\n")
-            wrapper.write_bytes(original)
-            core.write_bytes(b"print('different')\n")
-            with self.assertRaisesRegex(ValueError, "regenerate"):
-                generator.generate(root, check=True)
-            self.assertEqual(wrapper.read_bytes(), original)
-            generator.generate(root)
-            generator.generate(root, check=True)
-            core.unlink()
             with self.assertRaises(FileNotFoundError):
                 generator.generate(root, check=True)
+            wrapper.write_bytes(generator.SOURCE_LAUNCHER)
+            generator.generate(root, check=True)
+            with self.assertRaises(ValueError):
+                generator.generate(root, output=wrapper)
+            out = root / "standalone.sh"
+            generator.generate(root, output=out)
+            original = out.read_bytes()
+            core.write_bytes(b"print('different')\n")
+            generator.generate(root, output=out)
+            self.assertNotEqual(out.read_bytes(), original)
+            self.assertEqual(wrapper.read_bytes(), generator.SOURCE_LAUNCHER)
+            wrapper.write_bytes(generator.SOURCE_LAUNCHER + b"# drift\n")
+            with self.assertRaisesRegex(ValueError, "canonical"):
+                generator.generate(root, check=True)
+            with self.assertRaises(ValueError):
+                generator.package_source(wrapper.read_bytes(), core.read_bytes)
+            self.assertEqual(generator.package_source(original, lambda: self.fail("historical core read")), original)
 
     def test_reject_invalid_source_and_heredoc_collision(self):
         for bad in (b"", b"pass", b"pass\r\n", b"'''\nPY_BOXWEAVE_INSTALL\n'''\n"):

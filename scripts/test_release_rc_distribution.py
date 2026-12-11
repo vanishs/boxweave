@@ -208,8 +208,7 @@ class DataOnlyTests(unittest.TestCase):
                 target.parent.mkdir(parents=True,exist_ok=True)
                 target.write_bytes((fixture.ROOT/name).read_bytes())
             (root/"candidate-only.py").write_text("raise RuntimeError('must not execute')\n")
-            # Generated install.sh remains sufficient for the older fixed
-            # data-only packager; the importable core is not a new input.
+            # Only the canonical thin launcher selects the exact core blob.
             (root/"scripts/install_core.py").write_bytes(
                 (fixture.ROOT/"scripts/install_core.py").read_bytes())
             git("add",".")
@@ -218,7 +217,7 @@ class DataOnlyTests(unittest.TestCase):
             with patch.object(rc,"controller_context"):
                 with rc.candidate_data(root,row,None,{}) as data:
                     self.assertEqual({p.relative_to(data).as_posix() for p in data.rglob("*") if p.is_file()},
-                                     set(paths)|{".git"})
+                                     set(paths)|{".git", "scripts/install_core.py"})
                     for name in paths:
                         self.assertEqual((data/name).read_bytes(),(root/name).read_bytes())
                 self.assertFalse(data.exists())

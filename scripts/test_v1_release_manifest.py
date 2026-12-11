@@ -57,10 +57,10 @@ class ReleaseTests(unittest.TestCase):
         source = ROOT / "install.sh"
         module.assemble(self.dir, "v1.0.0-rc.1", "a" * 40, source)
         packaged = self.dir / "install.sh"
-        self.assertEqual(packaged.read_bytes(), source.read_bytes())
+        self.assertEqual(packaged.read_bytes(), module.package_source(source.read_bytes(), lambda: (ROOT / "scripts/install_core.py").read_bytes()))
         sums = dict((name, sha) for sha, name in
                     (line.split("  ", 1) for line in (self.dir / "SHA256SUMS").read_text().splitlines()))
-        self.assertEqual(sums["install.sh"], hashlib.sha256(source.read_bytes()).hexdigest())
+        self.assertEqual(sums["install.sh"], hashlib.sha256(packaged.read_bytes()).hexdigest())
         result = subprocess.run(["sh", str(packaged), "--help"], capture_output=True, text=True, timeout=5)
         self.assertEqual(result.returncode, 0, result.stderr)
         for option in ("--fresh", "--upgrade", "--upgrade-status", "--upgrade-resume", "--upgrade-review-sha256"):
@@ -432,7 +432,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertNotIn("install-activate", calls)
 
     def test_embedded_guided_installer_keeps_explicit_plan_and_approvals(self):
-        source = (ROOT / "install.sh").read_text()
+        source = (ROOT / "scripts/install_core.py").read_text()
         self.assertIn("--interactive", source)
         self.assertIn('open("/dev/tty", "r")', source)
         self.assertIn('native plan changed after approval; review again', source)
@@ -446,7 +446,7 @@ class ReleaseTests(unittest.TestCase):
     def test_s25_doctor_requires_initialized_and_activated_controller(self):
         # Current Scoped install helper uses the exact wrapper, not the
         # removed Legacy direct stage/token/activate sequence.
-        wrapper = (ROOT / "install.sh").read_text().split("def main():", 1)[1]
+        wrapper = (ROOT / "scripts/install_core.py").read_text().split("def main():", 1)[1]
         stage = wrapper.index('install_phase("STAGE"')
         activate = wrapper.index('install_phase("ACTIVATE"')
         status = wrapper.index('install_phase("INSTALLED_STATUS"')
@@ -473,11 +473,11 @@ class ReleaseTests(unittest.TestCase):
                 self.assertIn("nftables conntrack", source)
 
     def test_rc_flag_not_required_and_removed(self):
-        script = (ROOT / "install.sh").read_text()
+        script = (ROOT / "scripts/install_core.py").read_text()
         self.assertNotIn("allow-prerelease", script)
 
     def test_embedded_installer_python_compiles(self):
-        content = (ROOT / "install.sh").read_text()
+        content = module.package_source((ROOT / "install.sh").read_bytes(), lambda: (ROOT / "scripts/install_core.py").read_bytes()).decode()
         self.assertIn("PY_BOXWEAVE_INSTALL", content)
         embedded = content.split("<<'PY_BOXWEAVE_INSTALL'\n", 1)[1].rsplit("\nPY_BOXWEAVE_INSTALL", 1)[0]
         compile(embedded, "install.sh:python", "exec")

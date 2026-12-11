@@ -68,7 +68,7 @@ def overlay(root):
     replace(root, p, "FORWARD_SCHEMA_ROUTES = {}",
             'FORWARD_SCHEMA_ROUTES = {((FORWARD_BASELINE, 8), (DEMO_BASELINE, 9)): ' + repr(ROUTE) + '}')
     replace(root, p, 'report.get("schema_version") == 8', 'report.get("schema_version") in (8, 9)')
-    generate(root)
+    generate(root, output=root / "demo-install.sh")
     fixtures = root / "tests/schema_evolution"
     for name in ("forward_schema_migration_test.go", "forward_schema_writer_test.go",
                  "published_schema_migration_test.go", "demo_roundtrip_test.go"):
@@ -158,7 +158,7 @@ def build(head, out, production):
             require(info["version"] == version and info["commit"] == head
                     and info["forward_baseline"] == DEMO and info["state_schema"] == 9,
                     "demo binary identity mismatch")
-        shutil.copyfile(tree / "install.sh", out / "demo-install.sh")
+        shutil.copyfile(tree / "demo-install.sh", out / "demo-install.sh")
         smoke(out / "candidate-a", production, head)
     require(not run("git", "status", "--porcelain").strip(), "demo build changed checkout")
     print("P16_ISOLATED_SCHEMA_DEMO=PASS", head, flush=True)

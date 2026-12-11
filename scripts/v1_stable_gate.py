@@ -9,6 +9,7 @@ import re
 import stat
 
 from v1_release_manifest import MACHINES, MAX_SCRIPT_ASSET_BYTES, validate_elf
+from generate_install_wrapper import package_source
 from release_licenses import ASSET as LICENSE_ASSET, MAX_LICENSE, load_source
 
 REPO = "vanishs/boxweave"
@@ -115,7 +116,10 @@ def verified_candidate_identity(directory, tag, source, root, *, source_version=
         validate_elf(payload, arch)
         require(m["assets"][name] == {**files[name], "goarch": arch},
                 "manifest binary digest mismatch")
-    require(data["install.sh"] == read_regular(root / "install.sh", MAX_SCRIPT_ASSET_BYTES), "installer source mismatch")
+    expected_installer = package_source(
+        read_regular(root / "install.sh", MAX_SCRIPT_ASSET_BYTES),
+        lambda: read_regular(root / "scripts/install_core.py", MAX_SCRIPT_ASSET_BYTES))
+    require(data["install.sh"] == expected_installer, "installer source mismatch")
     core = read_regular(root / "scripts/uninstall_core.py", MAX_SCRIPT_ASSET_BYTES)
     expected_uninstaller = (
         b'#!/bin/sh\n'

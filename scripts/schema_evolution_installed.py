@@ -180,9 +180,9 @@ def verify_native_labels(client, project, source_id, source_name, source_pid):
     before = actual(source_id, source_name, {"topic": "ci.v1", "old": "drop", "project": "BW"})
     assert pid(project, source_name) == source_pid
     assert client.call("box_update", args).structured["operation_id"] == original["operation_id"]
-    refused("box_update", dict(args, labels={"set": {"topic": "different"}}))
+    refused("box_update", dict(args, user_metadata={"set": {"topic": "different"}}))
     step("patch", "box_update", box_id=source_id,
-         labels={"set": {"topic": "ci.v1", "note": "空 格"}, "remove": ["old"]})
+         user_metadata={"set": {"topic": "ci.v1", "note": "空 格"}, "remove": ["old"]})
     expected = {"topic": "ci.v1", "project": "BW", "note": "空 格"}
     after = actual(source_id, source_name, expected)
     assert pid(project, source_name) == source_pid
@@ -197,7 +197,7 @@ def verify_native_labels(client, project, source_id, source_name, source_pid):
 
     options = {"cpu": 1, "memory_mib": 256, "disk_gib": 2, "internet": False, "start": False}
     other_name = "schema-labels-other"
-    other = created_id(step("create", "box_create", name=other_name, labels={"topic": "ciXv1"}, **options))
+    other = created_id(step("create", "box_create", name=other_name, user_metadata={"topic": "ciXv1"}, **options))
     actual(other, other_name, {"topic": "ciXv1"})
     cursor = ""
     matched = []
@@ -219,14 +219,14 @@ def verify_native_labels(client, project, source_id, source_name, source_pid):
     # they are not native config Copy. Initial labels are explicit.
     step("stop", "box_stop", box_id=source_id)
     snapshot = step("snapshot", "box_snapshot_apply", action="create", box_id=source_id)["snapshot_id"]
-    step("after-snapshot", "box_update", box_id=source_id, labels={"set": {"topic": "after"}})
+    step("after-snapshot", "box_update", box_id=source_id, user_metadata={"set": {"topic": "after"}})
     expected["topic"] = "after"
     step("restore", "box_snapshot_apply", action="restore", box_id=source_id, snapshot_id=snapshot)
     actual(source_id, source_name, expected)
     step("snapshot-delete", "box_snapshot_apply", action="delete", box_id=source_id, snapshot_id=snapshot)
     clone_name = "schema-labels-clone"
     clone = step("clone", "box_clone", source_box_id=source_id, name=clone_name,
-                 labels={"origin": "explicit"}, **options)
+                 user_metadata={"origin": "explicit"}, **options)
     clone_id = created_id(clone)
     actual(clone_id, clone_name, {"origin": "explicit"})
     step("clone-delete", "box_delete", box_id=clone_id)
@@ -237,7 +237,7 @@ def verify_native_labels(client, project, source_id, source_name, source_pid):
     step("backup-delete", "box_backup_apply", action="delete", box_id=source_id, backup_id=backup)
     import_name = "schema-labels-import"
     imported = step("import", "box_import", artifact_id=artifact, name=import_name,
-                    labels={"origin": "import"}, **options)
+                    user_metadata={"origin": "import"}, **options)
     imported_id = created_id(imported)
     actual(imported_id, import_name, {"origin": "import"})
     step("import-delete", "box_delete", box_id=imported_id)

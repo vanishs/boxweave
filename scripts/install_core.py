@@ -910,7 +910,7 @@ def original_upgrade(args, host_digest):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="BoxWeave v1 verified install and forward-upgrade coordinator")
+    parser = argparse.ArgumentParser(prog="install.sh", description="BoxWeave v1 verified install and forward-upgrade coordinator")
     parser.add_argument("--version", help="exact immutable v1.X.Y or v1.X.Y-rc.N Release")
     parser.add_argument("--local-binary", help="approved absolute path to pre-release candidate")
     parser.add_argument("--sha256", help="required 64-hex SHA256 for local candidate")
