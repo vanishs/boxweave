@@ -259,6 +259,58 @@ class OriginalBuild(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"MANIFEST_MISMATCH"):
                 build.verify_acquisition(self.destination,SOURCE,self.env,self.root)
 
+    def test_recovery_reuses_only_verified_scoped_original_and_both_entries(self):
+        self.env["N2_EVIDENCE_LANE"] = "scoped"
+        self.consumer["name"] = build.current_lane_name("scoped")
+        self.acquire()
+        listing = "\n".join(build.RECOVERY_TESTS) + "\n"
+        with patch.object(build, "source_identity", return_value=self.source_key), \
+                patch.object(build, "validate") as validate, \
+                patch.object(build.subprocess, "check_output", return_value=listing) as command:
+            build.verify_recovery_acquisition(self.destination, SOURCE, self.env, self.root)
+            validate.assert_called_once()
+            self.assertEqual(command.call_args.args[0][0], str((self.destination / "install-tests").resolve()))
+            self.assertEqual(command.call_args.args[0][1], "-test.list")
+            self.assertEqual(command.call_args.kwargs["env"]["LD_BIND_NOW"], "1")
+        # No second authenticated archive acquisition, even for a late recheck.
+        self.api.archive.assert_called_once()
+        for bad in ("", build.RECOVERY_TESTS[0] + "\n", listing + build.RECOVERY_TESTS[0] + "\n"):
+            with self.subTest(listing=bad), \
+                    patch.object(build, "source_identity", return_value=self.source_key), \
+                    patch.object(build, "validate"), \
+                    patch.object(build.subprocess, "check_output", return_value=bad):
+                with self.assertRaisesRegex(ValueError, "entrypoint missing"):
+                    build.verify_recovery_acquisition(self.destination, SOURCE, self.env, self.root)
+        for key, value in (("N2_EVIDENCE_LANE", "scoped-retirement"), ("N2_DEVELOPMENT", "1"),
+                           ("GITHUB_RUN_ATTEMPT", "2"), ("GITHUB_EVENT_NAME", "push"),
+                           ("BW_BUILD_CLAIM", "present"), ("GITHUB_JOB", "prepared-n2")):
+            with self.subTest(field=key), patch.object(build.subprocess, "check_output") as execute:
+                with self.assertRaises(ValueError):
+                    build.verify_recovery_acquisition(self.destination, SOURCE, {**self.env, key: value}, self.root)
+                execute.assert_not_called()
+        (self.destination / "install-tests").write_bytes(b"tampered")
+        with patch.object(build, "source_identity", return_value=self.source_key), \
+                patch.object(build.subprocess, "check_output") as execute:
+            with self.assertRaisesRegex(ValueError, "MANIFEST_MISMATCH"):
+                build.verify_recovery_acquisition(self.destination, SOURCE, self.env, self.root)
+            execute.assert_not_called()
+
+    def test_recovery_recipe_and_failure_boundary_unchanged(self):
+        script = (ROOT / "scripts/n2_installed_lifecycle.sh").read_text()
+        block = script.split("# The optional same-run install-tests artifact", 1)[1].split(
+            "# Deliberate incomplete native original", 1)[0]
+        self.assertIn('test -z "$release_version"', block)
+        self.assertIn('test "${N2_EVIDENCE_LANE:-}" = scoped', block)
+        self.assertIn("scripts/ci_native_build.py verify-recovery", block)
+        self.assertIn('cp "$BW_PR_NATIVE_BUILD/install-tests" "$work/n4-partial.test"', block)
+        self.assertIn('CGO_ENABLED=1 go test -c -o "$work/n4-partial.test" ./internal/install', block)
+        self.assertIn("chmod 0755", block)
+        self.assertLess(block.index("\n  fi"), block.index("sudo python3 scripts/pr177_d4_installed_recovery.py"))
+        self.assertNotIn("||", block.split("\n  fi", 1)[1])
+        for name, filename in zip(build.RECOVERY_TESTS, (
+                "scripts/pr177_d4_installed_recovery.py", "scripts/pr178_n4_partial.py")):
+            self.assertIn("^" + name + "$", (ROOT / filename).read_text())
+
     def test_bundle_emits_exact_hint_only_after_stable_manifest(self):
         out = self.root/"github-output"
         env = {**self.env,"GITHUB_JOB":build.BUILD_JOB,"GITHUB_OUTPUT":str(out)}

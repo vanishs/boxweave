@@ -40,7 +40,7 @@ def parse(raw):
         result[key] = value
     for original in raw.splitlines():
         line = STAMP.sub("", ANSI.sub("", original))
-        m = re.fullmatch(r"N2_(CANDIDATE|N3)_BUILD_SOURCE=(LOCAL|VERIFIED_SAME_RUN)", line)
+        m = re.fullmatch(r"N2_(CANDIDATE|N3|N4)_BUILD_SOURCE=(LOCAL|VERIFIED_SAME_RUN)", line)
         if m:
             add(m[1].lower(), m[2])
             continue
@@ -54,6 +54,10 @@ def parse(raw):
                 add("recheck", m[2])
             else:
                 add("acquisition", {"status":"FALLBACK","reason":m[2]})
+            continue
+        m = re.fullmatch(r"NATIVE_BUILD_RECOVERY_RECHECK=FALLBACK reason=([A-Z_]+)", line)
+        if m:
+            add("recovery_recheck", m[1])
             continue
         if line == "exact active same-run PR DAG identity not established":
             add("acquisition", {"status":"FALLBACK","reason":"LEGACY_RUN_IDENTITY"})
@@ -76,9 +80,9 @@ def parse(raw):
 
 def validate(obj):
     require(isinstance(obj, dict) and set(obj) <= {
-        "candidate", "n3", "acquisition", "recheck", "queued_with_active_lane",
+        "candidate", "n3", "n4", "acquisition", "recheck", "recovery_recheck", "queued_with_active_lane",
         "visibility_retries", "inputs", "environment_detail"}, "invalid native observation fields")
-    for key in ("candidate", "n3"):
+    for key in ("candidate", "n3", "n4"):
         if key in obj:
             require(obj[key] in SOURCES, "invalid build source")
     if "acquisition" in obj:
@@ -93,8 +97,9 @@ def validate(obj):
         else:
             require(set(a)=={"status","reason"} and a["status"]=="FALLBACK"
                     and a["reason"] in REASONS, "invalid fallback")
-    if "recheck" in obj:
-        require(obj["recheck"] in REASONS, "invalid recheck")
+    for key in ("recheck", "recovery_recheck"):
+        if key in obj:
+            require(obj[key] in REASONS, "invalid recheck")
     if "queued_with_active_lane" in obj:
         require(obj["queued_with_active_lane"] is True, "invalid active-lane observation")
     if "visibility_retries" in obj:
@@ -141,6 +146,8 @@ def native_cohort(snapshot, source, base, pr, observations):
         lane=m[1]
         require(lane in modes.modes("pr") and lane not in lanes,"foreign or duplicate native lane")
         native=job.get("native_build",{})
+        require(lane == "scoped" or not any(key in native for key in ("n4", "recovery_recheck")),
+                "foreign installed recovery observation")
         stage={}
         for entry in job.get("stage_timings",[]):
             require(entry["stage"] not in stage,"duplicate lane stage")
@@ -148,11 +155,16 @@ def native_cohort(snapshot, source, base, pr, observations):
         start=ci.stamp(raw_by_id[job["id"]].get("started_at"))
         steps={s["name"]:s["elapsed_s"] for s in job["steps"]}
         acquisition=native.get("acquisition",{})
-        reasons=[x for x in (acquisition.get("reason"),native.get("recheck")) if x]
+        reasons=[x for x in (acquisition.get("reason"),native.get("recheck"),
+                             native.get("recovery_recheck")) if x]
         # Effective sharing is actual N3 use AND verified acquisition,
         # not the upload, a successful optional step, or guessed absence.
         adoption=("VERIFIED" if native.get("n3")=="VERIFIED_SAME_RUN" and acquisition.get("status")=="VERIFIED" and not native.get("recheck")
                   else "LOCAL" if native.get("n3")=="LOCAL" else "UNKNOWN")
+        recovery_adoption = ("VERIFIED" if native.get("n4") == "VERIFIED_SAME_RUN"
+                             and acquisition.get("status") == "VERIFIED"
+                             and not native.get("recovery_recheck")
+                             else "LOCAL" if native.get("n4") == "LOCAL" else "UNKNOWN")
         consumer_inputs=native.get("inputs")
         mismatch=None
         if producer_inputs and consumer_inputs and producer_inputs["role"]=="producer" and consumer_inputs["role"]=="consumer":
@@ -170,6 +182,7 @@ def native_cohort(snapshot, source, base, pr, observations):
                      "acquire_step_s":steps.get("Verify optional exact PR development build"),
                      "native_step_s":steps.get("Exact-head native bootstrap, Scoped install, recovery and retirement"),
                      "adoption":adoption,"candidate_source":native.get("candidate"),"n3_source":native.get("n3"),
+                     "recovery_adoption":recovery_adoption,"n4_source":native.get("n4"),
                      "acquisition":acquisition or None,"fallback_reasons":reasons,
                      "fingerprint_mismatches":mismatch,"environment_detail_mismatches":detail_mismatch,"stages":stage}
     coverage=Counter(x["adoption"] for x in lanes.values())
@@ -203,6 +216,8 @@ def compare(before,after,before_source,after_source,base,pr,before_observations,
         paired.append({"lane":lane,"before_job":x["job_id"],"after_job":y["job_id"],
                        "before_execution_s":x["execution_s"],"after_execution_s":y["execution_s"],
                        "before_adoption":x["adoption"],"after_adoption":y["adoption"],
+                       "before_recovery_adoption":x["recovery_adoption"],
+                       "after_recovery_adoption":y["recovery_adoption"],
                        "before_timing":x["timing"],"after_timing":y["timing"],
                        "before_read_metrics":x["read_metrics"],"after_read_metrics":y["read_metrics"],
                        "stages":stages})

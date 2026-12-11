@@ -473,3 +473,90 @@ all three historical upgrades starting within 1.32 s and completing
 within a shared 155.80 s log window. Their prior serial lane durations
 summed to approximately 6.4 min before queue gaps; different source and
 runner observations, not a controlled total-run comparison.
+
+## P4 — critical native path, conservative installed test reuse
+
+P3 exact head 5d0a780 / base 01cd24e7: all four hosted workflows
+succeeded (Quality 48811187232, S2 Native 48811187140, Forward
+48811187159, schema 48811187149). Static evidence recording was restored:
+job 150074678620 retained artifact 16535362771 (540 bytes), preparation
+0.388 s, reused 0/4 on this ordinary source PR. Protected merge and
+Stable VERSION skip/hit rate remain untested in the new route.
+
+P4 inspected the original successful lanes in two successive exact-head
+cohorts. Durations below are literal emitted stage timings in seconds,
+not controlled comparative savings or billing. Acquisition time includes
+original verification and download, not the later local N3 recheck.
+
+| Original job | Lane | A/B build | Shared acquisition | Bootstrap | N3 | Lane-specific |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 149969605905 (P2) | scoped | 14 | 3.783 | 111 | 9 | 470 |
+| 149969605354 (P2) | scoped-s2-native | 14 | 3.450 | 41 | 9 | 539 |
+| 149969604287 (P2) | scoped-offline-original | 14 | 4.532 | 45 | 9 | 144 |
+| 150075241974 (P3) | scoped | 9 | 6.223 | 42 | 9 | 390 |
+| 150075241519 (P3) | scoped-s2-native | 11 | 3.881 | 46 | 9 | 386 |
+
+S2.5 job 149969292566 took about 444 s, including 70.124 s local
+candidate compilation and 55 s native bootstrap. P3 shared producer
+150074783934 compiled install-tests in 11.056 s (34,464,456 bytes;
+17,506,256 byte archive 16536572389). The P3 scoped lane started several
+minutes after the shared producer finished despite being first in its
+matrix. Actual runner availability and scheduler order are not established.
+Creating a new shared S2.5 candidate dependency or changing matrix order
+alone is not a demonstrated net improvement. Keep its distinct profile.
+
+The largest repeated gap in scoped was between N4 reincarnation and
+the first D4 Box create (79.986 s on P2, 59.087 s on P3). Source review
+found a second local go test -c ./internal/install compilation in that
+interval. The gap includes the initial D4 operation, so do not label
+all of it build time. The existing producer already compiles exactly
+that test package with identical Go recipe and the consumer acquired
+its bytes for N3. A real offline compile in the development Box
+(operation 7c4f3949156e58d1e073865796ac1813) took 14 s and listed both
+fixed D4/N4 recovery entrypoints with actual eager loader startup.
+No privileged native fixture was executed by this offline test.
+
+P4 uses the original already-verified install-tests artifact for
+those two entrypoints only in the original scoped first-attempt PR
+lane. Recheck same-run acquisition identity, lane, exact source,
+manifest/file digest and pinned Go/ELF runtime requirements after
+preceding native work, and require both fixed test names. No extra
+archive acquisition; if any recheck is unavailable, compile locally
+before recovery. Actual installed D4 and incomplete-original N4
+assertions, ordering and failure behavior are unchanged. Local A/B
+candidates, all 32 PR lanes, all three N3 executions and release/manual
+local recovery compiles remain. Mark recovery adoption separately
+from N3, with a separate timing stage and explicit fallback reason.
+
+Do not split the main S2 lane merely to shorten a green matrix.
+Its complete probe binds one original ledger, service identity,
+simulated and real WAN observations, spool and foreign-native
+witnesses. P2/P3/P4 artifact/volume/environment subprobes require
+clean dedicated inventory and currently run in that same reviewed
+sequence. Splitting adds another actual clean bootstrap and changes
+the proof union; scoped's shared N4/D4 and last incomplete-original
+sequence also requires preserved state. A separate fixture design
+would need matched savings and full witness-map equivalence first.
+Never remove the three N3 repetitions or shorten required network
+failure observations to improve a timing result. Keep package
+selection, signature, real Incus initialization and independent
+isolation; observed bootstrap variability (41–111 s) is not an
+argument to reuse mutable native hosts.
+
+Add fine-grained advisory timings for the existing S2 file/core,
+environment, volume, archive, final ledger/foreign and advisory
+research phases, and the N4 lifecycle/D4 recovery stages. They are
+subintervals of lane-specific, not additive runner-minutes. Use
+them to identify actual future splitting or setup benefit instead of
+claiming the entire old log gap as savings. No acceptance-marker or
+release-workflow changes. Hosted P4 adoption and matched duration
+comparison remain required; no formal release or merge performed.
+
+Local P4 verification: 94 focused Python regressions passed
+(operation 1dbc1dec0e95d35fdb2e9733d9301d42); full Python 1387
+tests and nine H3A checks, both modified shell syntax checks,
+2326-file format, 36-file YAML and staged whitespace passed
+(operation f37fe4858008be713a780f8d7f8a666b, guest exit 0).
+The actual offline compile/list and the two original installed
+test entrypoint source reviews passed; these are not installed
+native acceptance. Exact hosted current-head execution remains open.

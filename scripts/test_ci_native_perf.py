@@ -13,9 +13,9 @@ LOCAL="N2_CANDIDATE_BUILD_SOURCE=LOCAL\nN2_N3_BUILD_SOURCE=LOCAL"
 VERIFIED="N2_CANDIDATE_BUILD_SOURCE=LOCAL\nN2_N3_BUILD_SOURCE=VERIFIED_SAME_RUN"
 
 
-def cohort(run_id, log):
+def cohort(run_id, log, lane=LANE):
     r=run();r["id"]=run_id
-    j=job(LANE,100+run_id);j["run_id"]=run_id
+    j=job(lane,100+run_id);j["run_id"]=run_id
     obs=ci.observe_log(log,run_id,j["id"],1)
     return snapshot(r,[[j]],"EXPLICIT_RUN"),[obs]
 
@@ -45,6 +45,22 @@ class NativePerf(unittest.TestCase):
             self.assertEqual(r["lanes"]["scoped-noquota"]["adoption"],expected)
         a,ao=cohort(RUN,SHARED+"\n"+VERIFIED+"\nNATIVE_BUILD_SHARED_RECHECK=FALLBACK reason=MANIFEST_ENVIRONMENT")
         self.assertEqual(perf.native_cohort(a,SOURCE,BASE,PR,ao)["verified"],0)
+
+    def test_recovery_reuse_is_separate_from_n3_and_needs_verified_acquisition(self):
+        recovery = "N2_N4_BUILD_SOURCE=VERIFIED_SAME_RUN"
+        fallback = "NATIVE_BUILD_RECOVERY_RECHECK=FALLBACK reason=MANIFEST_MISMATCH"
+        for log, expected in (
+                (SHARED+"\n"+VERIFIED+"\n"+recovery, "VERIFIED"),
+                (VERIFIED+"\n"+recovery, "UNKNOWN"),
+                (SHARED+"\n"+VERIFIED+"\n"+fallback+"\nN2_N4_BUILD_SOURCE=LOCAL", "LOCAL"),
+                (SHARED+"\n"+VERIFIED, "UNKNOWN")):
+            snapshot_, obs = cohort(RUN, log, "n2-mapped / installed-lifecycle (scoped)")
+            row = perf.native_cohort(snapshot_, SOURCE, BASE, PR, obs)["lanes"]["scoped"]
+            self.assertEqual(row["recovery_adoption"], expected)
+            self.assertEqual(row["n3_source"], "VERIFIED_SAME_RUN")
+        for bad in (recovery+"\n"+recovery, fallback.replace("MANIFEST_MISMATCH", "RAW_SECRET")):
+            with self.assertRaises(ValueError):
+                perf.parse(bad)
 
     def test_legacy_reason_and_no_raw_log_data(self):
         log="2026-12-05T06:53:57.8446856Z exact active same-run PR DAG identity not established\n"+LOCAL+"\nsecret-url-not-for-export"

@@ -452,6 +452,7 @@ if test "${P1B_S2_RETENTION:-0}" = 1; then
 fi
 if test "${P1B_S2_NATIVE:-0}" = 1; then
   test "${PR178_SCOPED_N2:-0}" = 1
+  s2_file_started="$(date +%s)"
   CGO_ENABLED=1 go build -trimpath -o "$work/s2-native-sdk-probe" ./scripts/s2_native_probe.go
   CGO_ENABLED=1 go build -trimpath -o "$work/s2-queued-cancel-seed" ./scripts/s2_queued_cancel_seed.go
   CGO_ENABLED=1 go build -trimpath -o "$work/s3-file-probe" ./scripts/s3_file_installed_probe.go
@@ -465,6 +466,7 @@ if test "${P1B_S2_NATIVE:-0}" = 1; then
     BW_S3_MCP_URL=http://127.0.0.1:18650/mcp BW_S3_ADMIN_TOKEN_FILE="$work/file-admin.receipt" \
     BW_S3_PEER_TOKEN_FILE="$work/file-peer.receipt" "$work/s3-file-probe"
   sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" python3 scripts/pr191_scoped_s2_native.py "$project" "$first" file-after "$file_admin" "$file_peer" "$file_runtime"
+  echo "N2_STAGE_END=s2-file-and-probe-build elapsed_s=$(($(date +%s)-s2_file_started))"
   sh scripts/pr191_scoped_s2_native.sh "$project" "$work/actor.receipt" "$first" "$work/s2-native-sdk-probe" "$work/s2-queued-cancel-seed"
   exit 0
 fi
@@ -600,12 +602,32 @@ else:
 print("PR177_D2_SCOPED_ACTIVE_RETIRED_DIAGNOSTIC=PASS",flush=True)
 D2ACTIVE
 
+  n4_started="$(date +%s)"
   sudo python3 scripts/pr178_n4_native.py "$project" "$work/actor.receipt"
   sudo python3 scripts/pr178_n4_concurrent.py "$project" "$work/actor.receipt"
   sudo python3 scripts/pr178_n4_reincarnation.py "$project" "$work/actor.receipt"
-  CGO_ENABLED=1 go test -c -o "$work/n4-partial.test" ./internal/install
+  echo "N2_STAGE_END=n4-native-lifecycle elapsed_s=$(($(date +%s)-n4_started))"
+  # The optional same-run install-tests artifact uses the exact same
+  # go test -c recipe as the original D4/N4 local compilation. Recheck its
+  # original binding, bytes, loader and both fixed recovery entrypoints
+  # before any recovery effects. Release, development and failed optional
+  # verification retain the original local compile. Never retry a failed
+  # installed recovery test as an acquisition fallback.
+  phase_started="$(date +%s)"
+  if test -z "$release_version" && test "${N2_EVIDENCE_LANE:-}" = scoped &&
+     test -n "${BW_PR_NATIVE_BUILD:-}" && test -d "$BW_PR_NATIVE_BUILD" &&
+     python3 scripts/ci_native_build.py verify-recovery --source "$commit" --path "$BW_PR_NATIVE_BUILD" --temp-root "$work"; then
+    cp "$BW_PR_NATIVE_BUILD/install-tests" "$work/n4-partial.test"
+    echo N2_N4_BUILD_SOURCE=VERIFIED_SAME_RUN
+  else
+    CGO_ENABLED=1 go test -c -o "$work/n4-partial.test" ./internal/install
+    echo N2_N4_BUILD_SOURCE=LOCAL
+  fi
   chmod 0755 "$work/n4-partial.test"
+  echo "N2_STAGE_END=recovery-test-build elapsed_s=$(($(date +%s)-phase_started))"
+  phase_started="$(date +%s)"
   sudo python3 scripts/pr177_d4_installed_recovery.py "$project" "$work/actor.receipt" "$work/n4-partial.test" SCOPED_V2
+  echo "N2_STAGE_END=d4-installed-recovery elapsed_s=$(($(date +%s)-phase_started))"
   # Deliberate incomplete native original is the LAST test, on a fresh
   # disposable GitHub runner only. Preserve its journal and resource locks.
   sudo systemctl stop boxweave.service
