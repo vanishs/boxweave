@@ -642,6 +642,82 @@ build-info, artifact identity, and protected native readers. No L1 test3,
 installed ledger, service, publication or merge changed during this
 checkpoint. E3a.4–.6 are not accepted.
 
+### E3a.3–.4 source acceptance and E3a.5 preflight (2026-12-10)
+
+This checkpoint supersedes the implementation status in the earlier
+checkpoints above. E3a.3 and E3a.4 have passed source acceptance;
+E3a.5 and E3a.6 remain open.
+
+- `7aa834aa7b7134787f3a2b30af33dd11aedae5a1`: the reviewed coordinator
+  durably records MIGRATING before dispatch, invokes the fixed writer
+  under the service identity with inherited exclusive gate and root-peer
+  verification, and distinguishes uncommitted source from committed
+  target. Cancellation after MIGRATING is refused; resume is bound to
+  the original receipt, candidate and witness. Five synthetic phase-cut
+  recovery tests and real Linux child-process lock inheritance tests
+  passed (original `ccd18bbaf10a50e8adb6cb050487cb9f`, exit 0).
+  Full install/CLI suites passed (17.302s/1.500s, original
+  `1ffe765bba0b6ad1423e3f990a6ef72d`). These are source tests,
+  not an installed service interruption trial.
+- `abaf0a08a25f772558782a515d1692655d362b60`: installer core,
+  generated installer and BOB accept the exact reviewed migration route
+  and select the staged target for migration receipt status/resume.
+  47 focused Python tests passed (original
+  `156ee4a86973716e7f02cf6a95a2d331`).
+- `5b4acc523692da91fc14bf08e93334e17d3ca98a`: development
+  candidate activates Schema 9 and the reviewed migration coordinator,
+  baseline scoped-v2-forward-v3. Fresh databases use exact v9 DDL;
+  ordinary openers remain current-only, legacy reads are explicitly
+  source-bound, and same-schema witnesses use the observed schema.
+  Manifest/stage/artifact identity, historical preparation, uninstall,
+  CI/native acceptance readers and historical fixture tests are
+  reconciled. Full Go regression (`go test -count=1 -timeout=8m ./...`)
+  passed, including State 201.835s, Control 23.091s, Install 17.552s
+  and CLI 1.601s; 89 additional Python tests passed (original
+  `92bb4fbdcc8cc4b6ee7ade33b874a2e1`, guest exit 0).
+  An independent clean checkout at the exact GitHub commit built a
+  real local test candidate (version 1.4.0-rc.1, not a release decision),
+  SHA256
+  `ef9bdd43a176c5f9a786cb42e518295ad6f52259860a19245be8671341c3af5e`.
+  129 Python tests and a real fresh SQLite smoke passed, including
+  exact schema 9 and empty labels (original
+  `100ad55bd787c6780daa2e89903736fb`, guest exit 0).
+  This is not proof of a running installed controller.
+
+**E3a.5 installed preflight:** created independent disposable L0-owned
+Box pr283-e3a5-stable132
+(`bb2b4235-e2f0-4c20-8c3a-182da7e27cdd`, original
+`a6171fd917e6c63e46562635232d1fb1`).
+Official published v1.3.2 release assets were downloaded and independently
+checked against SHA256SUMS and the GitHub release asset digest. Actual
+binary build-info reports 1.3.2, source
+`3d3ed29bc293202a3a01800d247aea7f8b900c48`, Schema 8,
+baseline scoped-v2-schema8-forward-v2; amd64 SHA256
+`87893aea49038124a6b053b5cdcd3cdaa9d148cf98a862c1df65e310a5d2b396`.
+Release artifacts are retained in the lab; download/preflight original
+`fee202e2ea59a03f2b9fa6e20067299c` exited zero. Ubuntu 24.04,
+nesting requested, no existing inner Incus/BoxWeave or ledger.
+Guest /proc/1/attr/current and /proc/self/attr/apparmor/current report
+unconfined despite AppArmor enabled in the kernel. The required nested
+isolation has not been independently established. No inner install,
+security override, outer-host change or migration was attempted.
+A suitable independently verified confined disposable host or clean VM
+is required for installed acceptance; a source test or successful release
+download cannot substitute for it.
+
+**Remaining gates:** finish Labels P1.3 lifecycle and P2 contracts on
+the integrated candidate; independently verify genuine oldest/latest
+published v8-to-v9 installations with nonempty data and actual
+interruption/resume, fresh installed v9, v9-to-v9 forward upgrade,
+authenticated MCP and native/external continuity. Complete final
+applicable hosted CI and review before E3a.6 signoff. Candidate operator
+guidance is forward only: review the exact target and source lineage,
+apply the reviewed original, resume that same receipt with its exact
+candidate after interruption; do not cancel once MIGRATING has begun,
+restart the old binary on committed v9, or edit the database manually.
+Published compatibility guidance remains pending demonstrated installed
+behavior. No publication, merge or L1 test3 mutation.
+
 ### Acceptance matrix and CI strategy
 
 | Family | Required proof |
