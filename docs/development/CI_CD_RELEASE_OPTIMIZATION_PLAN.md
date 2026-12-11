@@ -878,3 +878,92 @@ this investigation. All P6a implementation/hosted transition
 acceptance remains open. P5 is now all-green; P1b retains its
 validated exact checkpoint and may be advanced with this document
 without cancelling the previous native run.
+
+### P6a.1 and P6a.2 — measured race overhead and bounded draft feedback
+
+The first local profiling operation dc7f12172b60c4ca58df358c244d7b3b
+reached terminal guest exit 124 for the combined 600-second operation.
+Its complete race command exited 0 in 456 seconds: 924 top-level
+tests / 2666 successful test and subtest events, no failed test
+events; 13 packages passed and one package has no tests. The ordinary
+command was interrupted before state finished. Independent
+ordinary-only rerun 06e1fbf0c0b8feb7efd20a9f00b87c19 passed in 238 s
+(exit 0), with the same 2666 successful test/subtest events.
+Both ran on exact P1b source 926f761, Linux amd64, Go 1.26.10,
+CGO enabled, two reported CPUs, no Go test result cache (-count=1).
+This is a same-lab sequential comparison, not a controlled
+cold-cache or repeated randomized benchmark.
+
+| Package | Race seconds | Ordinary seconds |
+| --- | ---: | ---: |
+| state | 254.748 | 208.756 |
+| control | 69.650 | 23.719 |
+| install | 42.703 | 19.183 |
+| native | 29.416 | 3.595 |
+
+Full command wall time was 1.92x with race, including build and
+runner/load/cache differences. The historical hosted ci-race step
+remains the appropriate gross saving baseline (190–213 s per
+development run); do not sum overlapping package or child times.
+
+Slow race cases (seconds) include TestP5PortableRootStageProfile 23.89,
+TestNetworkHistoryBeyond256AndExactCorruption 13.81,
+TestP1DiagnosticHistoryBeyondLegacyLimits 11.49,
+TestP2BootPolicyChainScale 10.42,
+TestS2InFlightMCPReadRechecksCredentialBeforePrivateResponse 7.50,
+TestProjectCapacityConcurrentAdmissionAndReplay 7.11,
+TestN3NativeNetworkLedger1024ProjectLimitAndNoPartialReport 7.07,
+and TestP2BootPolicyScale 7.06. Ordinary slow cases include
+TestNetworkHistoryBeyond256AndExactCorruption 10.81,
+TestProjectCapacityUnknownCreateStillOccupiesSlot 6.96,
+TestN3NativeNetworkLedger1024ProjectLimitAndNoPartialReport 6.82,
+TestProjectCapacityConcurrentAdmissionAndReplay 6.78 and
+TestS2InFlightMCPReadRechecksCredentialBeforePrivateResponse 6.35.
+Source review identifies large sequential fixtures as well as real
+concurrent scenarios: 100100 operation events and 1100 recovery
+audit rows, 2048 retired network entries with corruption checks,
+repeated full boot policy projection and chain validation,
+8 MiB portable root compression and independent hash checks,
+1024-capacity admission/replay and credential expiry during
+long-poll. Do not remove their thresholds, safety assertions or
+ordinary architecture proof to obtain a speedup.
+
+Implement the first bounded cadence change in the existing
+required quality-gate (no new required status, settings or write
+permission). Only ordinary exact same-repo first-attempt Draft PRs
+with verified current v1 base/head may defer ci-race, which also
+includes the original tagged s1lab test. Keep normal static, Python,
+model, module and build steps, and independent ordinary
+two-architecture test/build producers. Draft full-scope check ends
+with explicit non-success DEFERRED_NOT_ACCEPTED, not a green
+skipped or neutral gate. This is an intentional required-check
+deferral, not an assertion of test failure; ready_for_review is an
+explicit trigger for full checks at the same SHA. Rerun all jobs
+or BOXWEAVE_PR_SOURCE_FULL=1 forces normal source checking.
+Normal ready, protected, manual, release, fork and unverifiable
+routes retain original applicable scope. No change to Native
+cadence in this step, no test source modification.
+
+S1 and distribution finalize depend on successful quality-gate
+and therefore do not execute their final checks in an incomplete
+draft run. Independent speculative architecture jobs retain ordinary
+tests and experimental RC.1 binary producer opportunity; do not
+treat the draft source gate as release acceptance. Exact static/RC
+optional producer selectors currently require a unique run for a SHA;
+a ready transition can introduce another run. Keep conservative
+fallback to complete execution/rebuild rather than adopting an
+ambiguous older result. Review actual same-SHA evidence in P6a.4
+before relaxing selection. Update the reviewed static workflow prefix
+only for the trigger/override change; original checker commands and
+evidence are unchanged. P6a.3 remains open: classify and measure
+expensive ordinary concurrency/scale cases and Native lane
+dependencies separately. No hosted draft-to-ready verification
+or actual merge is claimed by this source checkpoint.
+
+Focused source validation: 113 tests passed across change scope, source
+checks/evidence, release orchestration, artifact fetch/adoption and RC
+distribution; format 2326 files, YAML 36 files and staged whitespace
+passed (operation ef528a8b69beac99d3a6beba05b59c36, exit 0).
+The final addition to this record changes documentation only. Hosted
+Draft deferral, same-SHA ready transition and final full acceptance
+are not established by these fixture tests.

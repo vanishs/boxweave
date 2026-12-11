@@ -445,23 +445,29 @@ def native_text_doc(path: str) -> bool:
             or path.startswith("docs/") and is_documentation(path))
 
 
-def native_pr_delta():
+def read_pr_event():
+    from release_plan import load_json
+
+    with pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).open("rb") as stream:
+        raw = stream.read(4 * 1024 * 1024 + 1)
+    if len(raw) > 4 * 1024 * 1024:
+        raise ValueError("event too large")
+    return load_json(raw)
+
+
+def native_pr_delta(event=None):
     """Exact, complete event-base to head delta; unverifiable input is full.
 
     No GitHub path-filter truncation, moving base guesses, rename elision or
     symlink/mode changes. Require the reviewed base to remain an ancestor of
     the exact checked-out head. An out-of-date/diverged PR is deliberately full.
     """
-    from release_plan import load_json
     from release_repository import PRODUCTION
 
     if os.environ.get("GITHUB_EVENT_NAME") != "pull_request":
         raise ValueError("not PR")
-    with pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).open("rb") as stream:
-        raw = stream.read(4 * 1024 * 1024 + 1)
-    if len(raw) > 4 * 1024 * 1024:
-        raise ValueError("event too large")
-    event = load_json(raw)
+    if event is None:
+        event = read_pr_event()
     pr = event["pull_request"]
     base, head = pr["base"]["sha"], pr["head"]["sha"]
     number = pr["number"]
@@ -498,6 +504,31 @@ def native_pr_delta():
     if len({path for path, _ in rows}) != len(rows):
         raise ValueError("duplicate path")
     return rows
+
+
+def draft_source_feedback() -> bool:
+    """A development-only deferral, never a required acceptance verdict.
+
+    Only an ordinary first-attempt, exact same-repository Draft PR can
+    defer the full race/s1lab group. Ready transition, manual/push/rerun,
+    release branches, changed base, or ambiguous event all run normally.
+    """
+    if (os.environ.get("GITHUB_EVENT_NAME") != "pull_request"
+            or os.environ.get("GITHUB_RUN_ATTEMPT") != "1"
+            or os.environ.get("BW_SOURCE_FORCE_FULL", "") not in ("", "0")):
+        return False
+    try:
+        event = read_pr_event()
+        pr = event["pull_request"]
+        if (pr.get("draft") is not True
+                or not pr["head"]["ref"]
+                or pr["head"]["ref"] == "feat/v1-s1-foundation-20261108"):
+            return False
+        native_pr_delta(event)
+        return True
+    except (OSError, subprocess.CalledProcessError, UnicodeError, ValueError,
+            TypeError, KeyError, AttributeError, IndexError, ImportError, RecursionError):
+        return False
 
 
 def native_impact(*, specialty=False) -> str:
@@ -552,6 +583,10 @@ def main() -> None:
             handle.write(f"full={value}\nreason={reason}\ncatalog={catalog_value}\n")
             if sys.argv[1:] == ["--distribution"]:
                 handle.write("build=" + str(build).lower() + "\n")
+            else:
+                feedback = full and draft_source_feedback()
+                handle.write("draft_feedback=" + str(feedback).lower() + "\n")
+                print("CI_SOURCE_CADENCE=" + ("DRAFT_FEEDBACK_ONLY" if feedback else "NORMAL"), flush=True)
 
 
 if __name__ == "__main__":

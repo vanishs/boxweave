@@ -573,11 +573,14 @@ class WorkflowContract(unittest.TestCase):
                      "      group: v1-quality-${{ github.workflow }}-${{ github.ref }}\n"
                      "      cancel-in-progress: true\n")
         self.assertEqual(current.count(new_block), 1)
-        p2 = current.replace(
+        p3 = current.replace("    types: [opened, synchronize, reopened, ready_for_review]\n", "").replace(
+            "          BW_SOURCE_FORCE_FULL: ${{ vars.BOXWEAVE_PR_SOURCE_FULL }}\n", "")
+        self.assertNotEqual(current, p3)
+        p2 = p3.replace(
             "      pull-requests: read # exact merged PR association for optional static evidence\n", "")
         self.assertNotEqual(current, p2)
         historical = p2.replace(new_block, old_block)
-        for content in (current, p2, historical):
+        for content in (current, p3, p2, historical):
             with patch.object(ci, "git", return_value=content.encode()):
                 self.assertTrue(ci.reviewed_workflow(ROOT, "a"*40))
             for changed in (content.replace("run: go vet ./...", "run: echo skipped"),
@@ -587,8 +590,16 @@ class WorkflowContract(unittest.TestCase):
 
     def test_optional_static_adapter_never_skips_other_assertions(self):
         workflow = (ROOT / ci.WORKFLOW).read_text()
-        for name in ("ci-python", "ci-model", "ci-module", "ci-race", "ci-build"):
+        for name in ("ci-python", "ci-model", "ci-module", "ci-build"):
             self.assertIn("if: steps.scope.outputs.full == 'true'\n        run: make " + name, workflow)
+        self.assertIn("if: steps.scope.outputs.full == 'true' && steps.scope.outputs.draft_feedback != 'true'\n        run: make ci-race", workflow)
+        self.assertIn("types: [opened, synchronize, reopened, ready_for_review]", workflow)
+        self.assertIn("BW_SOURCE_FORCE_FULL: ${{ vars.BOXWEAVE_PR_SOURCE_FULL }}", workflow)
+        draft = workflow.split("      - name: Draft source feedback is not final acceptance\n", 1)[1].split("\n      - name:", 1)[0]
+        self.assertIn("if: steps.scope.outputs.full == 'true' && steps.scope.outputs.draft_feedback == 'true'", draft)
+        self.assertIn("CI_DRAFT_SOURCE=DEFERRED_NOT_ACCEPTED", draft)
+        self.assertIn("exit 1", draft)
+        self.assertNotIn("continue-on-error", draft)
         self.assertIn("steps.static_plan.outcome != 'success'", workflow)
         self.assertIn("steps.static_record.outcome == 'success'", workflow)
         self.assertIn("name: quality-gate", workflow)

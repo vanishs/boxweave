@@ -54,6 +54,9 @@ REVIEWED_STATIC_PREFIX = "6432e70a1c71bfb23268775866f2046c1c42a6a88413868642a813
 REVIEWED_STATIC_PREFIX_P2 = "6862e7255ed3ddec2989f1ae7415847f22b178d0ba4bee642bf0b1e18576cddc"
 # P3 adds only the read permission needed for exact merged PR association.
 REVIEWED_STATIC_PREFIX_P3 = "cf408c700a84c75938f8d5d3cc34bfc647976ed012744d038fe0fc19a0c8ad69"
+# P6a adds ready-for-review trigger and the draft source cadence override;
+# static checker commands and evidence remain unchanged.
+REVIEWED_STATIC_PREFIX_P6A = "b53a40af91e9d4453dd23f3a730dfbf639c928b6fa778e756d3a1e8fa8725e3e"
 REVIEWED_RECIPES = {
     "format": {"scripts/check_format.py": "efc45529a8f19ae72a6605890d86a2e5ab1979b8"},
     "yaml": {"scripts/check_yaml.go": "0c88e3c379eaf18917e2f1a40c3f14d3a3f96317",
@@ -143,7 +146,7 @@ def reviewed_workflow(root, source):
     if data.count(STATIC_PREFIX_END) != 1:
         return False
     prefix, tail = data.split(STATIC_PREFIX_END, 1)
-    if hashlib.sha256(prefix.encode("utf-8")).hexdigest() not in (REVIEWED_STATIC_PREFIX, REVIEWED_STATIC_PREFIX_P2, REVIEWED_STATIC_PREFIX_P3):
+    if hashlib.sha256(prefix.encode("utf-8")).hexdigest() not in (REVIEWED_STATIC_PREFIX, REVIEWED_STATIC_PREFIX_P2, REVIEWED_STATIC_PREFIX_P3, REVIEWED_STATIC_PREFIX_P6A):
         return False
     in_quality = True
     seen_jobs = {"quality-gate"}

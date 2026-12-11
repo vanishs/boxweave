@@ -416,6 +416,44 @@ class ChangeScopeTests(unittest.TestCase):
         with chdir(self.repo), patch.dict(os.environ, values):
             return scope.native_impact(specialty=specialty)
 
+    def test_draft_source_feedback_requires_exact_ordinary_first_attempt(self):
+        self.git("update-ref", "refs/remotes/origin/v1", self.base)
+        self.write("internal/native/fixture.go", "package native")
+        self.commit("internal/native/fixture.go")
+        good = self.native_event(draft=True)
+        event_file = self.repo / ".git" / "event.json"
+
+        def result(event=good, **changes):
+            event_file.write_text(json.dumps(event))
+            env = {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_REF": "refs/pull/42/merge",
+                   "GITHUB_EVENT_PATH": str(event_file), "GITHUB_RUN_ATTEMPT": "1",
+                   "BW_SOURCE_FORCE_FULL": "", **changes}
+            with chdir(self.repo), patch.dict(os.environ, env):
+                return scope.draft_source_feedback()
+
+        self.assertTrue(result())
+        for action in ("opened", "reopened", "synchronize"):
+            self.assertTrue(result({**good, "action": action}), action)
+        for action in ("ready_for_review", "converted_to_draft", "closed", "edited"):
+            self.assertFalse(result({**good, "action": action}), action)
+        for draft in (False, None, "true", 1):
+            self.assertFalse(result(self.native_event(draft=draft)), draft)
+        for branch in ("release/v1.4.0-rc.1", "release-intent/fixture",
+                       "feat/v1-s1-foundation-20261108", ""):
+            self.assertFalse(result(self.native_event(
+                draft=True, head={**good["pull_request"]["head"], "ref": branch})), branch)
+        for key, val in (("GITHUB_RUN_ATTEMPT", "2"), ("GITHUB_RUN_ATTEMPT", ""),
+                         ("BW_SOURCE_FORCE_FULL", "1"), ("BW_SOURCE_FORCE_FULL", "unknown"),
+                         ("GITHUB_EVENT_NAME", "push"), ("GITHUB_EVENT_NAME", "workflow_dispatch"),
+                         ("GITHUB_REF", "refs/pull/99/merge")):
+            self.assertFalse(result(**{key: val}), key)
+        for head in ({**good["pull_request"]["head"], "repo": {"id": 99}},
+                     {**good["pull_request"]["head"], "sha": self.base}):
+            self.assertFalse(result(self.native_event(draft=True, head=head)))
+        self.assertFalse(result(self.native_event(draft=True, state="closed")))
+        self.git("update-ref", "refs/remotes/origin/v1", self.git("rev-parse", "HEAD"))
+        self.assertFalse(result())
+
     def test_native_whole_pr_and_safe_deferral(self):
         offline = "scripts/release_dry_run.py"
         shared = "scripts/release_plan.py"

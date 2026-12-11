@@ -10,6 +10,7 @@ on:
   pull_request:
     branches:
       - v1
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
     inputs:
       distribution:
@@ -53,6 +54,7 @@ jobs:
           CI_REF: ${{ github.ref }}
           CI_BEFORE_SHA: ${{ github.event.before }}
           CI_BASE_REF: ${{ github.base_ref }}
+          BW_SOURCE_FORCE_FULL: ${{ vars.BOXWEAVE_PR_SOURCE_FULL }}
         run: python3 scripts/ci_change_scope.py
       - name: Test CI change-scope fail-closed behavior
         run: |
@@ -131,11 +133,21 @@ jobs:
         if: steps.scope.outputs.full == 'true'
         run: make ci-module
       - name: Full Go race regression tests
-        if: steps.scope.outputs.full == 'true'
+        if: steps.scope.outputs.full == 'true' && steps.scope.outputs.draft_feedback != 'true'
         run: make ci-race
       - name: Verify Go source builds
         if: steps.scope.outputs.full == 'true'
         run: make ci-build
+
+      # A skipped or neutral required check would permit a premature merge.
+      # Keep ordinary architecture producers independent, including their
+      # normal Go tests and experimental RC.1 artifact opportunity.
+      - name: Draft source feedback is not final acceptance
+        if: steps.scope.outputs.full == 'true' && steps.scope.outputs.draft_feedback == 'true'
+        run: |
+          echo "CI_DRAFT_SOURCE=DEFERRED_NOT_ACCEPTED (full Go race and tagged s1lab NOT_RUN)"
+          echo "Draft source feedback completed; full acceptance deferred. Mark ready for review or rerun all jobs for full source checks." >> "$GITHUB_STEP_SUMMARY"
+          exit 1
 
       - name: Documentation-only fast-path verdict
         if: steps.scope.outputs.reason == 'DOCS_ONLY'
