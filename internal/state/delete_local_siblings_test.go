@@ -10,7 +10,7 @@ import (
 
 func TestP33PinnedDeleteIndependentUnknowns(t *testing.T) {
 	ctx := context.Background()
-	for _, mode := range []string{"exact", "same-target", "active", "shared-update", "extra-claim", "wrong-pin", "target-forward", "missing-native-ack", "new-work", "linked-child"} {
+	for _, mode := range []string{"exact", "same-target", "active", "shared-update", "extra-claim", "wrong-pin", "target-forward", "missing-native-ack", "genuine-missing-ack", "missing-ack-no-dispatch-event", "new-work", "linked-child"} {
 		t.Run(mode, func(t *testing.T) {
 			s, first, token := n3ScopedOwnedFixture(t)
 			second, e := s.OwnedBox(ctx, first.Project, "11111111-1111-4111-8111-000000000002")
@@ -48,9 +48,17 @@ func TestP33PinnedDeleteIndependentUnknowns(t *testing.T) {
 			orig, e := s.AdmitScoped(ctx, a)
 			must(e)
 			must(s.Claim(ctx, orig.ID))
-			must(s.NativeAck(ctx, orig.ID, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"))
-			if mode != "active" {
-				must(s.Unknown(ctx, orig.ID, "VERIFYING", "POSTCONDITION_UNVERIFIED"))
+			if mode == "genuine-missing-ack" || mode == "missing-ack-no-dispatch-event" {
+				must(s.Unknown(ctx, orig.ID, "DISPATCHING", "NO_NATIVE_OPERATION_RECEIPT"))
+				if mode == "missing-ack-no-dispatch-event" {
+					_, e = s.db.Exec("DELETE FROM operation_events WHERE operation_id=? AND state='DISPATCHING'", orig.ID)
+					must(e)
+				}
+			} else {
+				must(s.NativeAck(ctx, orig.ID, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"))
+				if mode != "active" {
+					must(s.Unknown(ctx, orig.ID, "VERIFYING", "POSTCONDITION_UNVERIFIED"))
+				}
 			}
 			switch mode {
 			case "extra-claim":
@@ -66,7 +74,7 @@ func TestP33PinnedDeleteIndependentUnknowns(t *testing.T) {
 				_, e = s.db.Exec("UPDATE operations SET native_operation_id='' WHERE id=?", orig.ID)
 				must(e)
 			}
-			if mode != "exact" && mode != "new-work" {
+			if mode != "exact" && mode != "new-work" && mode != "genuine-missing-ack" {
 				if _, e = s.AdmitScoped(ctx, del); !errors.Is(e, ErrResourceLocked) {
 					t.Fatal("unsafe cascade admitted", mode, e)
 				}
@@ -79,8 +87,11 @@ func TestP33PinnedDeleteIndependentUnknowns(t *testing.T) {
 			must(s.Unknown(ctx, other.ID, "VERIFYING", "POSTCONDITION_UNVERIFIED"))
 			before := map[string]string{}
 			for _, id := range []string{orig.ID, other.ID} {
-				p, e := (&DiagnosticSnapshot{store: s}).ReadMaintenanceLocalOriginal(ctx, first.Project, id)
+				tx, e := s.db.BeginTx(ctx, nil)
 				must(e)
+				p, e := readLocalOriginalScopeTx(ctx, tx, first.Project, id, true)
+				must(e)
+				must(tx.Rollback())
 				before[id] = p.Original.Digest
 			}
 			r, e := s.AdmitScoped(ctx, del)
@@ -129,8 +140,11 @@ func TestP33PinnedDeleteIndependentUnknowns(t *testing.T) {
 			// installed-native authorization. Exercise the actual tombstone transaction.
 			must(s.FinalizeVerifiedScopedDelete(ctx, r.ID, target))
 			for id, digest := range before {
-				p, e := (&DiagnosticSnapshot{store: s}).ReadMaintenanceLocalOriginal(ctx, first.Project, id)
+				tx, e := s.db.BeginTx(ctx, nil)
 				must(e)
+				p, e := readLocalOriginalScopeTx(ctx, tx, first.Project, id, true)
+				must(e)
+				must(tx.Rollback())
 				if p.Original.Digest != digest || p.Original.Target.State != "UNKNOWN" || p.Original.Target.Released {
 					t.Fatal("sibling changed", p)
 				}

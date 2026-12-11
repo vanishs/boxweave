@@ -48,7 +48,7 @@ func TestContainedUpdateNativeProof(t *testing.T) {
 			case "live-receipt":
 				f.opErr = nil
 				f.op = &api.Operation{StatusCode: api.Success}
-			case "active":
+			case "active", "missing-ack-active":
 				f.ops = []api.Operation{{StatusCode: api.Running}}
 			case "unavailable":
 				f.opErr = errors.New("unavailable")
@@ -129,7 +129,7 @@ func (f *containedLocalFake) GetInstanceState(string) (*api.InstanceState, strin
 	return f.state, "", f.stateErr
 }
 func TestP33ContainedLocalNativeWitness(t *testing.T) {
-	for _, fault := range []string{"exact", "gpu", "active", "live-receipt", "state-error", "pid", "running", "etag", "drift"} {
+	for _, fault := range []string{"exact", "gpu", "missing-ack", "missing-ack-active", "missing-ack-running", "active", "live-receipt", "state-error", "pid", "running", "etag", "drift"} {
 		t.Run(fault, func(t *testing.T) {
 			fixture, boxes := peerACLFixture()
 			b := boxes[0]
@@ -146,7 +146,7 @@ func TestP33ContainedLocalNativeWitness(t *testing.T) {
 			again := *inst
 			f := &containedLocalFake{containedUpdateFake: &containedUpdateFake{a: inst, b: &again, opErr: api.StatusErrorf(http.StatusNotFound, "expired")}, state: &api.InstanceState{Status: "Stopped"}}
 			switch fault {
-			case "active":
+			case "active", "missing-ack-active":
 				f.ops = []api.Operation{{StatusCode: api.Running}}
 			case "live-receipt":
 				f.opErr = nil
@@ -154,15 +154,19 @@ func TestP33ContainedLocalNativeWitness(t *testing.T) {
 				f.stateErr = errors.New("unknown")
 			case "pid":
 				f.state.Pid = 123
-			case "running":
+			case "running", "missing-ack-running":
 				f.state.Status = "Running"
 			case "etag":
 				f.driftTag = true
 			case "drift":
 				again.Description = "changed"
 			}
-			got, e := ObserveContainedLocalClient(t.Context(), f, "user-1001", b.Name, b.UUID, "old-native", "bwbr0", "bw-s4b2-native", b.MAC, b.IPv4, b.IPv6)
-			if fault == "exact" || fault == "gpu" {
+			id := "old-native"
+			if fault == "missing-ack" || fault == "missing-ack-active" || fault == "missing-ack-running" {
+				id = ""
+			}
+			got, e := ObserveContainedLocalClient(t.Context(), f, "user-1001", b.Name, b.UUID, id, "bwbr0", "bw-s4b2-native", b.MAC, b.IPv4, b.IPv6)
+			if fault == "exact" || fault == "gpu" || fault == "missing-ack" {
 				if e != nil || len(got) != 64 || f.reads != 2 {
 					t.Fatal(got, e)
 				}

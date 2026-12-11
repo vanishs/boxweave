@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -44,6 +45,23 @@ func TestPR211AutomaticRecoveryAtomicAndIndependentActor(t *testing.T) {
 	again, e := s.CommitAutomaticRecovery(ctx, o, p)
 	if e != nil || again.Receipt.ID != rec.Receipt.ID || !again.Receipt.Duplicate {
 		t.Fatal(again, e)
+	}
+	// A new real Project reservation still blocks fresh reconciliation,
+	// but cannot prevent an exact read of the already committed receipt.
+	_, reviewer, e := s.IssueToken(ctx, time.Hour)
+	if e != nil {
+		t.Fatal(e)
+	}
+	reservation, e := s.AdmitReviewedProjectRepair(ctx, ProjectRepairRequest{Layer: o.Layer, ActorID: reviewer.ID, TokenID: reviewer.ID, Key: "auto-replay-later-project-repair", ReviewSHA256: strings.Repeat("a", 64)})
+	if e != nil || reservation.State != "DISPATCHING" {
+		t.Fatal(reservation, e)
+	}
+	if _, e = s.AutomaticRecoveryCandidates(ctx, o.Layer, "", time.Now().Add(time.Minute), 8); !errors.Is(e, ErrResourceLocked) {
+		t.Fatal("shared repair barrier lost", e)
+	}
+	again, e = s.CommitAutomaticRecovery(ctx, o, p)
+	if e != nil || again.Receipt.ID != rec.Receipt.ID || !again.Receipt.Duplicate {
+		t.Fatal("committed recovery replay blocked by later reservation", again, e)
 	}
 	var actor, token string
 	if e = s.db.QueryRow("SELECT actor_id,token_id FROM operations WHERE id=?", rec.Receipt.ID).Scan(&actor, &token); e != nil || actor != automaticRecoveryActor || token != "controller" {

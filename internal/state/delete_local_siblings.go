@@ -72,7 +72,7 @@ func deleteLocalSiblingsTx(ctx context.Context, tx *sql.Tx, project, uuid, inc, 
 	seen := map[string]bool{uuid: true}
 	out := make([]MaintenanceLocalOriginal, 0, len(ids))
 	for _, id := range ids {
-		proof, e := readLocalOriginalLineageTx(ctx, tx, project, id)
+		proof, e := readLocalOriginalScopeTx(ctx, tx, project, id, true)
 		if e != nil || proof.Impact != ImpactBoxLocal {
 			return nil, blocked
 		}

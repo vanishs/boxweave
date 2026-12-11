@@ -165,7 +165,14 @@ type MaintenanceLocalOriginal struct {
 
 // Read the exact typed lineage without granting recovery authority. Callers
 // must separately establish their own transaction and native conflict scope.
+// The strict historical-ACK path remains the maintenance/upgrade contract.
+// Pinned sibling Delete has a separate current-scope predicate: its controller
+// and Root observers prove a complete idle native inventory independently.
 func readLocalOriginalLineageTx(ctx context.Context, tx *sql.Tx, project, id string) (MaintenanceLocalOriginal, error) {
+	return readLocalOriginalScopeTx(ctx, tx, project, id, false)
+}
+
+func readLocalOriginalScopeTx(ctx context.Context, tx *sql.Tx, project, id string, allowMissingACK bool) (MaintenanceLocalOriginal, error) {
 	var zero MaintenanceLocalOriginal
 	if !SafeDiagnosticProject(project) || !validHexID(id) {
 		return zero, ErrInvalid
@@ -175,9 +182,9 @@ func readLocalOriginalLineageTx(ctx context.Context, tx *sql.Tx, project, id str
 		return zero, err
 	}
 	t := o.Target
-	if t.ID != id || t.Layer != project || t.State != "UNKNOWN" || t.ErrorClass != "POSTCONDITION_UNVERIFIED" ||
+	if t.ID != id || t.Layer != project || t.State != "UNKNOWN" ||
 		t.OwnedState != "OWNED" || !validActivityBoxID(t.UUID) || t.UUID != t.Incarnation ||
-		!validActivityBoxID(t.NativeID) || t.Released || t.DependentDelete || t.LifecyclePinStatus != "PINNED" ||
+		t.Released || t.DependentDelete || t.LifecyclePinStatus != "PINNED" ||
 		t.Name == "" || t.Resource != "box:"+t.Name || len(o.Claims) != 1 || o.Claims[0] != t.Resource {
 		return zero, ErrResourceLocked
 	}
@@ -185,9 +192,33 @@ func readLocalOriginalLineageTx(ctx context.Context, tx *sql.Tx, project, id str
 	if impact != ImpactBoxLocal {
 		return zero, ErrResourceLocked
 	}
-	var n int
-	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM operations WHERE native_operation_id=?", t.NativeID).Scan(&n); err != nil || n != 1 {
-		return zero, ErrResourceLocked
+	// A missing ACK is not evidence of no dispatch. Only the real missing
+	// receipt/restart classes qualify for this narrower proof; a corrupt
+	// acknowledged original with its ID removed must still be rejected.
+	if t.NativeID == "" {
+		if !allowMissingACK {
+			return zero, ErrResourceLocked
+		}
+		switch t.ErrorClass {
+		case "NATIVE_OUTCOME_AMBIGUOUS", "NO_NATIVE_OPERATION_RECEIPT", "PROCESS_RESTART_OR_LOST_ACK",
+			"NATIVE_RECEIPT_RECORDING_UNVERIFIED", "NATIVE_ACK_DURABILITY_UNVERIFIED", "NOOP_POSTCONDITION_UNVERIFIED":
+		default:
+			return zero, ErrResourceLocked
+		}
+		// Require the durable dispatch event; a fixture row or unclaimed
+		// admission must not masquerade as a missing receipt.
+		var dispatched, acked int
+		if err = tx.QueryRowContext(ctx, "SELECT coalesce(sum(state='DISPATCHING'),0),coalesce(sum(state='VERIFYING'),0) FROM operation_events WHERE operation_id=?", id).Scan(&dispatched, &acked); err != nil || dispatched != 1 || acked != 0 {
+			return zero, ErrResourceLocked
+		}
+	} else {
+		if t.ErrorClass != "POSTCONDITION_UNVERIFIED" || !validActivityBoxID(t.NativeID) {
+			return zero, ErrResourceLocked
+		}
+		var n int
+		if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM operations WHERE native_operation_id=?", t.NativeID).Scan(&n); err != nil || n != 1 {
+			return zero, ErrResourceLocked
+		}
 	}
 	return MaintenanceLocalOriginal{Original: o, Impact: impact}, nil
 }

@@ -318,17 +318,22 @@ func (s *Store) commitScopedRecovery(ctx context.Context, r RecoveryRequest, t R
 		return RecoveryRecord{}, e
 	}
 	defer tx.Rollback()
-	if automatic {
-		if e = automaticRecoveryBarrier(ctx, tx, t.Layer); e != nil {
+	if !automatic {
+		if e = recoveryAuthorized(ctx, tx, r, a); e != nil {
 			return RecoveryRecord{}, e
 		}
-	} else if e = recoveryAuthorized(ctx, tx, r, a); e != nil {
-		return RecoveryRecord{}, e
 	}
 	if prior, err := readRecoveryReplay(ctx, tx, r, a); err == nil {
 		return prior, tx.Commit()
 	} else if !errors.Is(err, ErrNotFound) {
 		return RecoveryRecord{}, err
+	}
+	// Returning a durable original recovery receipt is a read, not a fresh
+	// reconciliation. A later reviewed reservation must not block exact replay.
+	if automatic {
+		if e = automaticRecoveryBarrier(ctx, tx, t.Layer); e != nil {
+			return RecoveryRecord{}, e
+		}
 	}
 	nowTarget, e := readRecoveryTarget(ctx, tx, r.Layer, r.OriginalID)
 	if e != nil {

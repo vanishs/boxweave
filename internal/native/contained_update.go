@@ -74,7 +74,7 @@ func ObserveContainedLocalClient(ctx context.Context, c incus.InstanceServer, pr
 }
 
 func observeContainedStopped(ctx context.Context, c incus.InstanceServer, project, name, uuid, id, bridge, acl, mac, ipv4, ipv6 string, local bool) (string, error) {
-	if id == "" || len(id) > 128 {
+	if (!local && id == "") || len(id) > 128 {
 		return "", ErrUnverified
 	}
 	var before *api.Instance
@@ -83,8 +83,13 @@ func observeContainedStopped(ctx context.Context, c incus.InstanceServer, projec
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
-		if _, _, err := c.GetOperation(id); !api.StatusErrorCheck(err, http.StatusNotFound) {
-			return "", ErrUnverified
+		// An absent ACK cannot be queried by ID. In the local-only route
+		// we still require the full native operation inventory and exact
+		// stopped/idle instance twice, under the existing Project fence.
+		if id != "" {
+			if _, _, err := c.GetOperation(id); !api.StatusErrorCheck(err, http.StatusNotFound) {
+				return "", ErrUnverified
+			}
 		}
 		ops, err := c.GetOperations()
 		if err != nil || len(ops) > 8192 {

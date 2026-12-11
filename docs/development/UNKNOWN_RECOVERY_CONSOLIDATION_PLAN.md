@@ -700,6 +700,46 @@ production implementation and new behavior tests start in P2, wire
 integration P3, schema/maintenance acceptance P4, tools P5, native P6.
 Keep the PR Draft; no merge, release or live operational change.
 
+## P2 implementation checkpoint — scoped missing-ACK independence and replay
+
+The first core patch uses the exact P1 head
+`b3942608ba430b2638d7dc1848b2c4c7c9987eab`. Split local typed
+scope proof from strict historical-ACK lineage only for pinned sibling
+Delete. A genuine missing-ACK class, exact dispatch event and no
+VERIFYING ACK event, canonical local intent, owned UUID/incarnation,
+single exact claim, pin and complete dependency set are required.
+The controller and Root still require the complete native operation
+inventory, twice-observed stopped/idle exact native instance and
+unchanged configuration under the existing Project reservation.
+An absent ACK is not no-effect or historical settlement. Keep the
+strict ACK predicate for existing retained upgrade/retirement readers.
+Do not accept a removed ACK on an acknowledged original, missing
+dispatch evidence, shared/malformed scope or active sibling.
+Original UNKNOWN state, claims and lineage remain untouched.
+
+Exact automatic recovery replay now precedes the fresh reviewed-recovery
+barrier, preserving an already committed receipt even during a later
+Project repair reservation. Fresh automatic reconciliation remains
+blocked by shared reviewed reservations. Do not weaken the current
+reviewed global ledger witness until exact scoped review is implemented.
+
+Targeted source verification in the owned disposable source lab:
+operation `1e45bfd044997d354a26294f19a71723`, guest exit zero;
+9 top-level Go tests, 51 including subtests passed, across state and
+native. Includes existing controls, genuine missing ACK, absent
+dispatch event, corrupted acknowledged ID, active native inventory,
+running instance, replay under a later actual reviewed Project
+reservation and continued denial of fresh automatic work. No actual
+native mutation or installed recovery acceptance asserted.
+
+P2 remains open: durable schema/provenance and synthetic injection,
+general reviewed closure with historical UNKNOWN retained, exact
+scope for independent reviewed/automatic recovery, remaining domain
+admission and lifecycle cases, and new positive post-closure tests.
+Schema v8 is still active; v9 activation must address existing exact
+schema checks and the separate illustrative v9 label migration demo.
+P3–P7 remain open. Keep Draft; no release or merge.
+
 ## Implementation sequence and exit criteria
 
 | Phase | Work / exit criteria |
