@@ -92,6 +92,15 @@ fresh native bootstrap includes the zstd executable; when preparing an
 existing or manually installed Incus host, verify that the native daemon can
 use zstd (install the distribution's `zstd` package under the administrator's
 normal authorization if needed). No shared daemon upgrade is implied.
+The target's forward Plan now reports `UPGRADE_PROJECT_ZSTD_MISSING` or
+`UPGRADE_PROJECT_ZSTD_UNVERIFIED` before creating a maintenance fence when
+a reviewed Project evolution requires the distribution zstd executable
+(`/usr/bin/zstd`). Install or verify that prerequisite using the normal
+host package manager, then obtain a fresh Plan. If an earlier exact upgrade
+already has a durable MIGRATING receipt, install the missing dependency
+and resume that same original; do not alter the receipt or Project
+manually. The native daemon's final validation remains authoritative.
+
 
 For an exact earlier preparation missing only these released defaults, the
 matching installer's read-only upgrade plan reports

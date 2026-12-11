@@ -2,6 +2,7 @@ package install
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/lxc/incus/v7/shared/api"
@@ -116,5 +117,35 @@ func TestForwardNativeOnlyEvolutionReceipt(t *testing.T) {
 		return nil
 	}); err != nil || !ran || r.Phase != "ACTIVATING" {
 		t.Fatal(err, r.Phase, ran)
+	}
+}
+
+func TestForwardProjectCompressionPrerequisite(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		config      api.ConfigMap
+		state, want string
+		calls       int
+	}{
+		{"missing backup", api.ConfigMap{"backups.compression_algorithm": "zstd"}, "MISSING", "UPGRADE_PROJECT_ZSTD_MISSING", 1},
+		{"missing image", api.ConfigMap{"images.compression_algorithm": "zstd"}, "MISSING", "UPGRADE_PROJECT_ZSTD_MISSING", 1},
+		{"unverified", api.ConfigMap{"images.compression_algorithm": "zstd"}, "UNVERIFIED", "UPGRADE_PROJECT_ZSTD_UNVERIFIED", 1},
+		{"both verified", api.ConfigMap{"backups.compression_algorithm": "zstd", "images.compression_algorithm": "zstd"}, "PRESENT", "", 1},
+		{"preserved choices", api.ConfigMap{"backups.compression_algorithm": "gzip", "images.compression_algorithm": "none"}, "MISSING", "", 0},
+		{"no settings", nil, "MISSING", "", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			err := verifyForwardProjectCompression(api.ProjectPut{Config: tc.config}, func(path string, uid uint32) string {
+				calls++
+				if path != "/usr/bin/zstd" || uid != 0 {
+					t.Fatal(path, uid)
+				}
+				return tc.state
+			})
+			if calls != tc.calls || (tc.want == "" && err != nil) || (tc.want != "" && (err == nil || !strings.HasPrefix(err.Error(), tc.want+":"))) {
+				t.Fatal(calls, err)
+			}
+		})
 	}
 }

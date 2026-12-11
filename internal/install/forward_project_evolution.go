@@ -3,6 +3,7 @@ package install
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 
 	"github.com/lxc/incus/v7/shared/api"
@@ -111,6 +112,26 @@ func forwardProjectRequired(phase string) string {
 	}
 }
 
+// The native daemon validates the complete target Project, including its
+// compression executables. Check the distribution prerequisite before
+// fencing a live controller, and again before the exact native PUT. This
+// does not install packages or claim to replicate all Incus validation.
+func verifyForwardProjectCompression(target api.ProjectPut, observe func(string, uint32) string) error {
+	for _, key := range []string{"backups.compression_algorithm", "images.compression_algorithm"} {
+		if target.Config[key] == "zstd" {
+			switch observe("/usr/bin/zstd", 0) {
+			case "PRESENT":
+				return nil
+			case "MISSING":
+				return errors.New("UPGRADE_PROJECT_ZSTD_MISSING: install the distribution zstd package, then review or resume the original")
+			default:
+				return errors.New("UPGRADE_PROJECT_ZSTD_UNVERIFIED: verify the distribution zstd executable before maintenance")
+			}
+		}
+	}
+	return nil
+}
+
 // Only collect this candidate after the normal installed identity/operation
 // review. Full scoped native observation below independently verifies it.
 func reviewForwardProjectEvolution(ctx context.Context, p Plan) (*ForwardProjectEvolution, error) {
@@ -133,7 +154,14 @@ func reviewForwardProjectEvolution(ctx context.Context, p Plan) (*ForwardProject
 	if err != nil || pr == nil || pr.Name != p.Project || tag == "" {
 		return nil, errors.New("UPGRADE_PROJECT_SOURCE_UNVERIFIED")
 	}
-	return planForwardProjectEvolution(pre, pr.Writable(), r.Bridge)
+	evolution, err := planForwardProjectEvolution(pre, pr.Writable(), r.Bridge)
+	if err != nil || evolution == nil {
+		return evolution, err
+	}
+	if err = verifyForwardProjectCompression(nativePrepareProject(pr.Writable()), diagnosticExecutableState); err != nil {
+		return evolution, err
+	}
+	return evolution, nil
 }
 
 // Called only by the existing root coordinator while its durable MIGRATING
@@ -174,12 +202,20 @@ func applyForwardProjectEvolution(ctx context.Context, p Plan, r ForwardUpgradeR
 		return err
 	}
 	if source {
+		if err := verifyForwardProjectCompression(target, diagnosticExecutableState); err != nil {
+			return err
+		}
 		if err := forwardOperationInventoryErrorFromClient(own); err != nil {
 			return err
 		}
 		// Reuse the exact ETag-bound Incus API. No destructive operation or
 		// arbitrary policy patch. On lost acknowledgement, keep MIGRATING.
 		if err := own.UpdateProject(p.Project, target, tag); err != nil {
+			for _, code := range []int{400, 403, 404, 409, 412, 500, 503} {
+				if api.StatusErrorCheck(err, code) {
+					return fmt.Errorf("UPGRADE_PROJECT_EFFECT_UNCERTAIN: native HTTP %d; inspect original upgrade status and resume", code)
+				}
+			}
 			return errors.New("UPGRADE_PROJECT_EFFECT_UNCERTAIN: inspect original upgrade status and resume")
 		}
 	}

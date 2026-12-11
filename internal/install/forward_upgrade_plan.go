@@ -385,7 +385,7 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 				if r.ProjectEvolution != nil {
 					r.Schema = forwardReviewSchemaFor(r.SchemaRoute, true)
 					self, se := sha("/proc/self/exe")
-					if se != nil || self != r.Target.SHA256 {
+					if e == nil && (se != nil || self != r.Target.SHA256) {
 						e = errors.New("UPGRADE_PROJECT_TARGET_COORDINATOR_REQUIRED")
 					}
 				}
