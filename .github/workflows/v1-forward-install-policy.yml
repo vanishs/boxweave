@@ -91,13 +91,13 @@ jobs:
           elif test "$FORWARD_INSTALL_MODE" = compression-upgrade || test "$FORWARD_INSTALL_MODE" = interception-upgrade; then
             grep -Fxq PROJECT_HISTORICAL_WRAPPER_PLAN_NO_EFFECT=PASS "$RUNNER_TEMP/forward-install.log"
             grep -Fxq PROJECT_HISTORICAL_WRAPPER_INTERACTIVE_UPGRADE=PASS "$RUNNER_TEMP/forward-install.log"
-            grep -Fxq PROJECT_HISTORICAL_STALE_PREPARATION_NO_EFFECT=PASS "$RUNNER_TEMP/forward-install.log"
+            grep -Fxq PROJECT_HISTORICAL_STALE_EVOLUTION_NO_EFFECT=PASS "$RUNNER_TEMP/forward-install.log"
             grep -Fxq PROJECT_COMPRESSION_HISTORICAL_UPGRADE=PASS "$RUNNER_TEMP/forward-install.log"
             grep -Fxq PROJECT_COMPRESSION_HISTORICAL_RETIREMENT=PASS "$RUNNER_TEMP/forward-install.log"
             if test "$FORWARD_INSTALL_MODE" = interception-upgrade; then
               grep -Fxq PROJECT_INTERCEPTION_HISTORICAL_DEFAULT=PASS "$RUNNER_TEMP/forward-install.log"
               grep -Fxq PROJECT_HISTORICAL_PUBLISHED_V130_REFUSAL_REPRODUCED=PASS "$RUNNER_TEMP/forward-install.log"
-              grep -Fxq PROJECT_HISTORICAL_DECLINED_PREPARATION_RESTART_SOURCE=PASS "$RUNNER_TEMP/forward-install.log"
+              grep -Fxq PROJECT_HISTORICAL_DECLINED_EVOLUTION_SOURCE_UNCHANGED=PASS "$RUNNER_TEMP/forward-install.log"
               grep -Fxq PROJECT_HISTORICAL_OWNED_DATA_RECEIPT_AND_CLIENT_CONTINUITY=PASS "$RUNNER_TEMP/forward-install.log"
             else
               grep -Fxq PROJECT_INTERCEPTION_HISTORICAL_EXPLICIT_BLOCK=PASS "$RUNNER_TEMP/forward-install.log"

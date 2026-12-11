@@ -365,3 +365,36 @@ wrong PR identity, stale base, symlinks/mode changes and independent schema
 job dependencies. Actual GitHub cancellation, hosted scope behavior and
 before/after runner-minute comparison remain P6/hosted evidence, not local
 proof. No production release dispatch or host mutation.
+
+### P2 hosted correction — retain current acceptance contracts
+
+Original exact-head 70385c4: schema workflow 48774450562 passed all seven
+jobs (including the scope and six independent real installed proofs).
+Quality 48774451027 and S2 48774450683 failed in the shared offline
+witness-map suite: 23 assertions still assumed the removed PR path
+filter. Forward 48774450606 passed the scope, fresh and two legacy
+lanes but failed both historical upgrade lanes at the outdated
+separate-preparation expectation. Original logs identify the common
+causes; no native failure is inferred from the S2 preflight rejection.
+
+Update the witness-map regression to assert unconditional PR scheduling,
+the actual shared scope verdict for every original cutover/oracle path,
+and successful-scope-only deferral. Preserve lane, receipt and native
+assertions. The Forward fixture now tests the integrated E3c Project
+evolution introduced by 66018ce0: verify reviewed source/target identity,
+the exact absent-only defaults and complete native pre/postimages,
+read-only planning, stale authorization refusal at wrapper and
+coordinator, and declined interactive approval with the original service
+still running. Preserve the actual published v1.3.0 refusal, owned
+inventory/process/data/actor continuity, exact no-op, retirement and
+unrelated native settings checks. No production implementation changes
+or weakening of either acceptance route.
+
+Local original operations 2c1f583ccd53f6d9fcf55608c0e6a4bb and
+de579988bb63a0dcfd71db51c3df5829: N2, S2.5 and crosswalk offline
+preflights passed; direct full Python discovery 1379 tests passed
+(guest exit 0). The first operation's final make invocation could not
+run because this Box has no make; equivalent Python discovery was
+executed separately with the installed C compiler. Hosted exact-head
+rerun remains required. Do not start P3 implementation before resolving
+these acceptance failures; no publication or production effects.

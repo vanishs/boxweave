@@ -1,10 +1,11 @@
 """Synthetic lane consumer calibration; no native acceptance."""
 import json
 from copy import deepcopy
-from fnmatch import fnmatchcase
 from pathlib import Path
 import re
 import unittest
+from unittest.mock import patch
+import ci_change_scope as scope
 from pr191_s2_witness_map import load_map, requirements, evaluate, evaluate_set, ci_receipt, evaluate_receipts
 from s2_p3_evidence_audit import LIST_WITNESS
 
@@ -88,8 +89,15 @@ class WitnessMap(unittest.TestCase):
 
     def test_n2_cutover_runtime_changes_trigger_native_review(self):
         workflow=(Path(__file__).resolve().parents[1]/".github/workflows/v1-s2-native.yml").read_text()
-        paths=re.findall(r"^      - ([^\n]+)$",workflow.split("permissions:",1)[0],re.M)
-        paths=[p.strip("\"'") for p in paths]
+        self.assertNotIn("    paths:", workflow.split("  pull_request:", 1)[1].split("  workflow_dispatch:", 1)[0])
+        self.assertIn("python3 scripts/ci_change_scope.py --native", workflow)
+        self.assertEqual(workflow.count("!(needs.release-version-scope.result == 'success' && needs.release-version-scope.outputs.defer == 'true')"), 5)
+        def verdict(path):
+            with patch.dict("os.environ", {"GITHUB_RUN_ATTEMPT": "1", "BW_NATIVE_FORCE_FULL": ""}), \
+                    patch.object(scope, "stable_version_preparation_pr", return_value=False), \
+                    patch.object(scope, "stable_closeout_pr", return_value=False), \
+                    patch.object(scope, "native_pr_delta", return_value=[(path, "M")]):
+                return scope.native_impact()
         for path in ("cmd/boxweave/main.go","internal/state/store.go",
                      "internal/state/schema_entrypoint_refusal_test.go",
                      "internal/state/network_create_lineage.go",
@@ -108,10 +116,10 @@ class WitnessMap(unittest.TestCase):
                      ".github/workflows/v1-n2-installed-lifecycle.yml",
                      ".github/workflows/v1-s2-native.yml"):
             with self.subTest(path=path):
-                self.assertTrue(any(fnmatchcase(path,p) for p in paths),
-                                "N2 path filter omits cutover dependency")
+                self.assertEqual(verdict(path), "EXECUTE_IMPACT_OR_UNKNOWN",
+                                 "N2 scope omits cutover dependency")
         for path in ("docs/history/development/CONSOLIDATION_PROGRESS.md", "README.md"):
-            self.assertFalse(any(fnmatchcase(path,p) for p in paths),
+            self.assertEqual(verdict(path), "DEFERRED_DOCS_ONLY",
                              "documentation-only path unexpectedly schedules installed jobs")
 
 
@@ -302,12 +310,13 @@ class WitnessMap(unittest.TestCase):
             s=(root/name).read_text()
             self.assertLess(s.index("sh scripts/pr191_s25_evidence_check.sh "),s.index("--ci-receipt"))
             self.assertIn("pr191-s2-s25-attempt-",s)
-        for name in ("v1-s2-native.yml",):
-            s=(root/name).read_text().split("permissions:",1)[0]
-            patterns = [p.strip().strip("'\"") for p in re.findall(r"^      - (.+)$", s, re.M)]
-            for file in ("scripts/s2_p3_evidence_audit.py","scripts/s2_p3_scoped_acceptance.json"):
-                self.assertTrue(any(fnmatchcase(file,p) for p in patterns),
-                                f"{name} does not trigger on {file}")
+        for file in ("scripts/s2_p3_evidence_audit.py", "scripts/s2_p3_scoped_acceptance.json"):
+            with self.subTest(file=file), \
+                    patch.dict("os.environ", {"GITHUB_RUN_ATTEMPT": "1", "BW_NATIVE_FORCE_FULL": ""}), \
+                    patch.object(scope, "stable_version_preparation_pr", return_value=False), \
+                    patch.object(scope, "stable_closeout_pr", return_value=False), \
+                    patch.object(scope, "native_pr_delta", return_value=[(file, "M")]):
+                self.assertEqual(scope.native_impact(), "EXECUTE_IMPACT_OR_UNKNOWN")
 
     def test_n2_inline_run_character_budget(self):
         # GitHub's workflow run-step limit is 21,000 characters.
