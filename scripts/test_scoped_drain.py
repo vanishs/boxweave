@@ -57,7 +57,7 @@ class ScopedDrainPlanTests(unittest.TestCase):
             with self.assertRaisesRegex(u.UninstallError, "INSTANCE_INVENTORY_NOT_EXCLUSIVE"):
                 u.scoped_drain_global_inventory("user-1001", self.scope)
 
-    def test_capture_requires_exact_schema8_and_settled_originals(self):
+    def test_capture_requires_supported_scoped_schema_and_settled_originals(self):
         # Read-only capture with synthetic observer inputs; no host calls.
         from contextlib import ExitStack
         from types import SimpleNamespace
@@ -91,8 +91,11 @@ class ScopedDrainPlanTests(unittest.TestCase):
         for active in (True, False):
             report["installation"]["identity"]["service_unit"] = "ACTIVE" if active else "INACTIVE"
             report["installation"]["identity"]["runtime"] = "VERIFIED" if active else "UNVERIFIED"
-            for version, unresolved, expected in ((8, 0, []), (7, 0, ["DRAIN_UNSETTLED_ORIGINALS"]),
-                    (9, 0, ["DRAIN_UNSETTLED_ORIGINALS"]), (8, 1, ["DRAIN_UNSETTLED_ORIGINALS"])):
+            for version, unresolved, expected in ((8, 0, []), (9, 0, []),
+                    (7, 0, ["DRAIN_UNSETTLED_ORIGINALS"]),
+                    (10, 0, ["DRAIN_UNSETTLED_ORIGINALS"]),
+                    (8, 1, ["DRAIN_UNSETTLED_ORIGINALS"]),
+                    (9, 1, ["DRAIN_UNSETTLED_ORIGINALS"])):
                 with self.subTest(active=active, version=version, unresolved=unresolved), ExitStack() as stack:
                     stack.enter_context(mock.patch.object(u.pwd, "getpwnam",
                         return_value=SimpleNamespace(pw_uid=1001)))
@@ -122,18 +125,20 @@ class ScopedDrainPlanTests(unittest.TestCase):
                              ("reviewed_update_retirement_sha256", "bad")):
             self.assertFalse(u.reviewed_update_retirement_history(dict(history, **{field: value})))
         scope = dict(self.scope, reviewed_updates=[{"id": op, "box_uuid": self.a, "proof": "b" * 64}])
-        sql = {"version": 8, "unresolved_operations": 1,
-               "blockers": ["OPERATION_UNKNOWN:" + op + ":native=original"]}
-        self.assertEqual(u.scoped_drain_sql_blockers(sql, scope), [])
-        self.assertTrue(u.scoped_drain_sql_blockers(sql, self.scope))
-        for change in ({"unresolved_operations": 2}, {"version": 7},
-                       {"blockers": ["OPERATION_UNKNOWN:" + op + ":native=unverified"]},
-                       {"blockers": []}, {"blockers": sql["blockers"] + ["exec_output_gc_NOT_RELEASED:1"]}):
-            self.assertTrue(u.scoped_drain_sql_blockers(dict(sql, **change), scope))
-        retired = {"version": 8, "unresolved_operations": 0, "blockers": [],
-                   "historical_released_other": [[op, self.a, "c" * 32, 1, "d" * 64, "box_update"]]}
-        self.assertEqual(u.scoped_drain_sql_blockers(retired, scope), [])
-        self.assertTrue(u.scoped_drain_sql_blockers(dict(retired, historical_released_other=[]), scope))
+        for version in (8, 9):
+            sql = {"version": version, "unresolved_operations": 1,
+                   "blockers": ["OPERATION_UNKNOWN:" + op + ":native=original"]}
+            self.assertEqual(u.scoped_drain_sql_blockers(sql, scope), [])
+            self.assertTrue(u.scoped_drain_sql_blockers(sql, self.scope))
+            for change in ({"unresolved_operations": 2}, {"version": 7},
+                           {"blockers": ["OPERATION_UNKNOWN:" + op + ":native=unverified"]},
+                           {"blockers": []}, {"blockers": sql["blockers"] + ["exec_output_gc_NOT_RELEASED:1"]}):
+                self.assertTrue(u.scoped_drain_sql_blockers(dict(sql, **change), scope))
+            retired = {"version": version, "unresolved_operations": 0, "blockers": [],
+                       "historical_released_other": [[op, self.a, "c" * 32, 1, "d" * 64, "box_update"]]}
+            self.assertEqual(u.scoped_drain_sql_blockers(retired, scope), [])
+            self.assertTrue(u.scoped_drain_sql_blockers(dict(retired, historical_released_other=[]), scope))
+
 
     def test_offline_plan_binds_stopped_entry_and_original_scope(self):
         capture = {"scope": self.scope, "immutable": {"host": "h"},

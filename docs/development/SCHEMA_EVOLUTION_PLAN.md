@@ -854,6 +854,38 @@ old reader semantics are not changed by this first slice.
 Acceptance remains open until actual hosted/native evidence passes.
 No L1 test3 or production Host mutation, publication or merge.
 
+### E3a.5 installed proof and retirement regression checkpoint (2026-12-10)
+
+Exact implementation head `66018ce0aef7404a38aa4f6febb5d16065aba858`:
+[installed proof 48695477190](https://github.com/vanishs/boxweave/actions/runs/48695477190)
+passed all five jobs, including the owner-ordered v1.2.0, v1.1.0 and
+v1.0.0 normal upgrades, v1.3.2 interruption/Resume and fresh Schema 9
+plus same-schema upgrade. The three older sources completed the actual
+reviewed Project evolution with unchanged Box/PID, credentials, original
+replay, guest data and ledger inode. The quality gate and two-architecture
+build also passed ([48695477098](https://github.com/vanishs/boxweave/actions/runs/48695477098)).
+
+[Native run 48695477089](https://github.com/vanishs/boxweave/actions/runs/48695477089)
+failed two installed retirement lanes. Normal drain still required SQLite
+version 8 in scoped_drain_sql_blockers, despite the existing exact
+installed observer and Scoped read-only inspector supporting 8 and 9.
+The stopped settled lane therefore misclassified ordinary drain as
+exceptional offline retirement; its unrelated archive-proof refusal was
+not a database migration failure. Correct the stale version check to the
+same finite supported set (8, 9); keep unknown schema, unresolved original,
+ownership and archive gates. Focused source tests exercise live and stopped
+capture, supported/unknown versions and original history on both versions:
+16 drain tests, 86 uninstaller tests and format passed, original
+`da789fb4e0885a0a7700563a84925368` guest exit 0. Installed retirement
+regression needs a new CI result. Do not close this remaining gate on
+source proof alone.
+
+E3a.5 installed schema foundation accepted at 66018ce; E3a.6 still
+requires integrated Labels candidate and final regression. Resume the
+remaining P1.3 durable metadata-only receipt and verified lifecycle
+settlement, then P2 MCP, P3 exact installed acceptance and P4 final CI.
+No extra E3c scope, downgrade or L1 test3 mutation in this checkpoint.
+
 ### Acceptance matrix and CI strategy
 
 | Family | Required proof |

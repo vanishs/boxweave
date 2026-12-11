@@ -3660,7 +3660,7 @@ def scoped_drain_sql_blockers(sql, scope):
             matched.add(parts[1])
         elif not blocker.startswith(allowed):
             blockers.append("DRAIN_" + blocker)
-    if sql["version"] != 8 or sql["unresolved_operations"] != len(matched) or pending != matched:
+    if sql["version"] not in (8, 9) or sql["unresolved_operations"] != len(matched) or pending != matched:
         blockers.append("DRAIN_UNSETTLED_ORIGINALS")
     return blockers
 
