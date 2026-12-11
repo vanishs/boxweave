@@ -34,6 +34,7 @@ type ScopedCreateIntent struct {
 	Nesting          bool            `json:"nesting"`
 	Options          json.RawMessage `json:"instance_options"`
 	Description      *string         `json:"description,omitempty"`
+	Labels           []BoxLabel      `json:"labels,omitempty"`
 }
 
 type ScopedCreateOriginalProof struct {
@@ -69,6 +70,9 @@ func readScopedCreateOriginalTxAuthority(ctx context.Context, tx *sql.Tx, id, pr
 	err := tx.QueryRowContext(ctx, `SELECT action,state,layer,resource_key,box_uuid,incarnation,native_operation_id,actor_id,token_id,safe_intent FROM operations WHERE id=?`, id).Scan(&action, &phase, &layer, &resource, &uuid, &inc, &nativeID, &actor, &token, &raw)
 	if err != nil {
 		return zero, err
+	}
+	if _, err := initialBoxLabelsFromIntent(raw); err != nil {
+		return zero, ErrResourceLocked
 	}
 	var intent ScopedCreateIntent
 	if json.Unmarshal(raw, &intent) != nil {

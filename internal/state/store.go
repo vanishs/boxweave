@@ -585,6 +585,11 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 	if a.Action == "box_update" && a.boxLabelPatch == nil && hasBoxLabelUpdateIntent(a.SafeIntent) {
 		return Receipt{}, ErrInvalid
 	}
+	if a.Action == "box_create" {
+		if _, err := initialBoxLabelsFromIntent(a.SafeIntent); err != nil {
+			return Receipt{}, err
+		}
+	}
 	for _, key := range claims {
 		if s.volumeReaders[a.Layer+"\x00"+key] != 0 {
 			return Receipt{}, ErrResourceLocked

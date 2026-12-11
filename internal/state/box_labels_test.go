@@ -372,3 +372,73 @@ func TestBoxLabelsMetadataAdmissionRespectsUnknownClaim(t *testing.T) {
 	}
 	requireLifecycleLabelCount(t, st, box, 0)
 }
+
+func TestBoxLabelsOriginalCreateIntentAndFailedResidue(t *testing.T) {
+	ctx := context.Background()
+	st := labelStoreFixture(t)
+	_, token, err := st.IssueToken(ctx, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := Admission{Layer: "user-1001", ActorID: token.ID, TokenID: token.ID,
+		Key: "label-create-original-key-001", Action: "box_create", RequestID: "create",
+		ResourceKey: "box:alpha"}
+	for _, invalid := range []string{
+		`{"name":"alpha","labels":[]}`,
+		`{"name":"alpha","labels":null}`,
+		`{"name":"alpha","labels":[{"key":"topic","value":"gpu"},{"key":"topic","value":"gpu"}]}`,
+		`{"name":"alpha","labels":[{"key":"topic","value":"network"},{"key":"topic","value":"gpu"}]}`,
+		`{"name":"alpha","labels":[{"key":"","value":"gpu"}]}`,
+	} {
+		a.SafeIntent = []byte(invalid)
+		if _, err := st.Admit(ctx, a); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("invalid labels admitted: %s: %v", invalid, err)
+		}
+	}
+	a.SafeIntent = []byte(`{"name":"alpha","labels":[{"key":"topic","value":"gpu"}]}`)
+	r, err := st.Admit(ctx, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Claim(ctx, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.NativeAck(ctx, r.ID, "fixture-native-create"); err != nil {
+		t.Fatal(err)
+	}
+	box := OwnedBox{UUID: "10000000-0000-4000-8000-000000000001", Project: a.Layer, Name: "alpha"}
+	// Retained failed-start residue is not successful label publication.
+	if err := st.RegisterCreatedBox(ctx, r.ID, box.Project, box.Name, box.UUID); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.VerifiedFailed(ctx, r.ID, "NATIVE_CREATE_START_FAILED"); err != nil {
+		t.Fatal(err)
+	}
+	requireLifecycleLabelCount(t, st, box, 0)
+	// A subsequent verified Create binds only its own admitted labels.
+	a.Key, a.ResourceKey = "label-create-second-key-002", "box:beta"
+	a.SafeIntent = []byte(`{"name":"beta","labels":[{"key":"topic","value":"network"}]}`)
+	r, err = st.Admit(ctx, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Claim(ctx, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.NativeAck(ctx, r.ID, "fixture-native-create-2"); err != nil {
+		t.Fatal(err)
+	}
+	beta := OwnedBox{UUID: "10000000-0000-4000-8000-000000000002", Project: a.Layer, Name: "beta"}
+	if err := st.FinalizeVerifiedCreate(ctx, r.ID, beta.Project, beta.Name, beta.UUID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readBoxLabels(ctx, st.db, beta.Project, beta.UUID, beta.UUID)
+	if err != nil || !reflect.DeepEqual(got, []BoxLabel{{"topic", "network"}}) {
+		t.Fatal(got, err)
+	}
+	requireLifecycleLabelCount(t, st, box, 0)
+	replay, err := st.Replay(ctx, a)
+	if err != nil || !replay.Duplicate || replay.ID != r.ID {
+		t.Fatal(replay, err)
+	}
+}

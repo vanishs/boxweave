@@ -345,3 +345,44 @@ func admitBoxLabelUpdateTx(ctx context.Context, tx *sql.Tx, a Admission) error {
 	}
 	return applyBoxLabelPatchTx(ctx, tx, box, *a.boxLabelPatch)
 }
+
+// Initial labels are taken exclusively from the original admitted intent.
+// An empty set is omitted to preserve the previous Create intent digest.
+func initialBoxLabelsFromIntent(raw []byte) ([]BoxLabel, error) {
+	var in struct {
+		Labels json.RawMessage `json:"labels"`
+	}
+	if json.Unmarshal(raw, &in) != nil {
+		return nil, ErrInvalid
+	}
+	if len(in.Labels) == 0 {
+		return nil, nil
+	}
+	var labels []BoxLabel
+	if json.Unmarshal(in.Labels, &labels) != nil {
+		return nil, ErrInvalid
+	}
+	ordered, err := CanonicalBoxLabels(labels)
+	if err != nil || len(ordered) == 0 {
+		return nil, ErrInvalid
+	}
+	canonical, err := json.Marshal(ordered)
+	if err != nil || !bytes.Equal(canonical, in.Labels) {
+		return nil, ErrInvalid
+	}
+	return ordered, nil
+}
+
+// Only independently verified successful Create/Clone/Import finalizers
+// call this. Failed/UNKNOWN residue registration does not publish labels.
+func insertOriginalBoxLabelsTx(ctx context.Context, tx *sql.Tx, operationID, uuid string) error {
+	var raw []byte
+	if err := tx.QueryRowContext(ctx, "SELECT safe_intent FROM operations WHERE id=? AND action='box_create'", operationID).Scan(&raw); err != nil {
+		return err
+	}
+	labels, err := initialBoxLabelsFromIntent(raw)
+	if err != nil {
+		return err
+	}
+	return insertInitialBoxLabelsTx(ctx, tx, uuid, labels)
+}

@@ -457,6 +457,9 @@ func (s *Store) finalizeVerifiedCreate(ctx context.Context, opID, project, name,
 		VALUES (?,?,?,?,'OWNED',?)`, uuid, project, name, uuid, now); err != nil {
 		return err
 	}
+	if err := insertOriginalBoxLabelsTx(ctx, tx, opID, uuid); err != nil {
+		return err
+	}
 	if binding != nil {
 		if err := insertVerifiedCreateBinding(ctx, tx, opID, project, uuid, *binding, now); err != nil {
 			return err

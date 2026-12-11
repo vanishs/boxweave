@@ -20,7 +20,7 @@ func TestPR178ScopedCreateAtomicACLExchange(t *testing.T) {
 		t.Fatal(err)
 	}
 	project, bridge, name, uuid := "user-1001", "incusbr-1001", "alpha", "c34cab69-9fd4-4c28-b894-e06e4ea08b6a"
-	intent := ScopedCreateIntent{Schema: 2, Project: project, Bridge: bridge, Name: name, CPU: 1, MemoryMiB: 1024, DiskGiB: 10, Start: true, Internet: true, BootAutostart: true, Options: json.RawMessage("{}")}
+	intent := ScopedCreateIntent{Schema: 2, Project: project, Bridge: bridge, Name: name, CPU: 1, MemoryMiB: 1024, DiskGiB: 10, Start: true, Internet: true, BootAutostart: true, Options: json.RawMessage("{}"), Labels: []BoxLabel{{"topic", "gpu"}, {"topic", "network"}}}
 	raw, err := json.Marshal(intent)
 	if err != nil {
 		t.Fatal(err)
@@ -71,6 +71,7 @@ func TestPR178ScopedCreateAtomicACLExchange(t *testing.T) {
 	if err != nil || proof.Quarantine != pin {
 		t.Fatal("provisional claim changed after rollback", proof, err)
 	}
+	requireLifecycleLabelCount(t, s, OwnedBox{UUID: uuid}, 0)
 	if _, err = s.db.Exec("DROP TRIGGER scoped_abort"); err != nil {
 		t.Fatal(err)
 	}
@@ -81,6 +82,7 @@ func TestPR178ScopedCreateAtomicACLExchange(t *testing.T) {
 	if err != nil || len(ledger.Boxes) != 1 || ledger.Boxes[0].ACL != scoped.ACL {
 		t.Fatal(ledger, err)
 	}
+	requireLifecycleLabelCount(t, s, OwnedBox{UUID: uuid}, 2)
 	got, err := s.Get(ctx, rec.ID)
 	if err != nil || got.State != "SUCCEEDED" || got.BoxUUID != uuid {
 		t.Fatal(got, err)
