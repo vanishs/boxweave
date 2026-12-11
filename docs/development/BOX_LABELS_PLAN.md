@@ -5,7 +5,7 @@ Owner request: independent PR, research, implementation, MCP descriptions, insta
 upgrade and actual MCP acceptance on L1 test3, then CI. No publication or merge
 is implied.
 
-## P0 — decisions and constraints
+## P0 — historical decisions and constraints (superseded by P1.4)
 
 - One multi-value set of string pairs; no surrogate record ID. The table
   `box_labels` is keyed by (box_uuid, key, value); exact duplicate pairs
@@ -65,7 +65,7 @@ If the supported reviewed path refuses, record the original and blocker;
 use a separately identified disposable fixture for valid additional proof,
 not as a substitute for the requested target.
 
-## E3a — supported released database compatibility
+## E3a — historical first-transition plan (framework retained)
 
 Owner decision (2026-12-10): the pre-publication no-migration policy is over.
 The first Labels schema change is the first application of the reusable
@@ -75,7 +75,140 @@ E3a.5–.6 run on the actual integrated candidate before final P3/P4 sign-off.
 Keep P1.1/P1.2 prototype evidence; freeze the exact v8 definitions before
 changing the current schema. No production migration or test3 upgrade yet.
 
-## Ordered phases
+## P1.4 — native single-value KV research and superseding decision
+
+Owner direction: use Incus native single-value KV; retain production Schema 8
+and the E3a/E3c framework. P0–P1.3 remain historical evidence, not the active
+storage design. Research source: `9fa0a180b1b1a2c5605093d2d8c4ed4ac18dfad5`.
+No production code or L1 test3 state was modified during this research.
+
+### P1.4.1–P1.4.3 — native contract and lifecycle
+
+- Incus 7.7 client/server in an isolated project `pr283-p14-native` in disposable
+  L0 Box `pr247-p5-stable-upgrade-lab` (UUID
+  `6c3f3944-a564-47d7-b5e4-9ea202f671c9`); Debian 13 fixture instances only.
+  [Instance options](https://linuxcontainers.org/incus/docs/main/reference/instance_options/),
+  [REST filters](https://linuxcontainers.org/incus/docs/main/rest-api/),
+  [guest API](https://linuxcontainers.org/incus/docs/main/dev-incus/),
+  [SDK 7.7.0](https://github.com/lxc/incus/blob/v7.7.0/client/incus_instances.go).
+- Create, set, overwrite, unset, Unicode/space value and live update worked.
+  Empty value removes the key; reject it for set and use explicit removal.
+  Instance-local config excludes profile-only keys; expanded config includes
+  them. The guest could read the label through /dev/incus/sock. No secrets.
+- Native filter eq ci.v1 matched ciXv1 as well (regex semantics); quoted
+  single-token values returned unterminated-quote errors in this probe.
+  A quoted space-containing value worked; anchored ^ci[.]v1$ matched the
+  intended two instances. Conjunction and config vs expanded_config were
+  observed. Do not promise exact equality through raw native filter input.
+- Native PATCH stale ETag returned HTTP 412; fresh ETag succeeded, preserved
+  unrelated config, and returned a synchronous response. Existing Go
+  UpdateInstance uses PUT and an Operation; PATCH evidence is not proof of
+  its asynchronous settlement. Reuse existing SDK PUT + ETag path first.
+- Clone and native export/import inherited instance labels. Snapshot restore
+  restored old labels. Start/Stop preserved them; deletion removed the instance
+  and its metadata. Rebuild preserved labels on a snapshot-free instance;
+  rebuild with snapshots refused. These are Incus results, not yet BoxWeave
+  lifecycle acceptance. Native copy of a snapshot-bearing instance also had
+  snapshots. No new policy for snapshot removal is implied.
+
+**Active product proposal:** one string per key, map semantics, owned
+instance-local `user.boxweave.label.<key>` only. No generic user.* writes, no
+profile expansion, no shadow store/cache/index, no secret or authority semantics.
+Retain bounds and strict UTF-8 validation where useful; choose explicit set and
+remove keys with no overlap, deterministic exact case-sensitive comparison.
+Use the existing project + UUID identity, durable original intent, verification
+and recovery paths; labels alone confer no access. For list, first reuse bounded
+owned UUID keyset scanning and exact local comparisons, like native status:
+allow empty pages with continuation and bind cursor/filter semantics. Native
+filter may be an optional measured optimization only if no false negatives,
+ownership checks and deterministic pagination are proven. Do not expose regex
+or arbitrary filter expressions. Preserve explicit-ID and existing status/name
+contracts. Adopt native copy/import inheritance and snapshot restoration as
+documented default candidates; explicit override/clear behavior, imported
+namespace validation and verified receipts must be decided/tested before P2.
+No unreviewed extra mutations just to simulate historical SQL semantics.
+
+### P1.4.4 — source coupling inventory
+
+Exact-tree source survey original `3116180fc651e7fc086a46792c63b73e`;
+SDK and adapter survey `2cac0ffc14323ad3f1ddbd980ef4174d`;
+observation/example survey `cb3ce1b7603e7093fb57f4787573710d`; guest exit 0.
+The first source lab lacked git; the second disposable source Box succeeded.
+
+| Area | Action in P1.5/P1.6 |
+| --- | --- |
+| state/store.go, schema_v8.go, schema_v9.go, schema_migration_registry.go | Restore production exact v8 and empty active migration route; retain frozen v8, move demo v9/edge into test-only registration. |
+| state/box_labels*.go, lifecycle.go, network_scoped_create.go, network_create_recovery_settlement.go | Remove production label-specific SQL/intent branches; retain reusable validation/test cases where relevant. Preserve historical original receipt formats and actual lifecycle guarantees. |
+| state/schema_migration_apply.go, schema_migration_witness.go, forward_schema_migration.go, forward_schema_writer.go, forward_upgrade_witness.go | Keep generic route, exact checks, typed witness and fenced transaction; replace direct box-label dispatch with private compiled edge definition/lookup, no external SQL or runtime arbitrary registration. |
+| install/forward_schema_protocol.go, forward_upgrade_plan.go, forward_upgrade_receipt.go and related worker/recovery/identity paths | Separate schema version from forward-protocol lineage. Audit same-schema acceptance of published legacy manifests and E3c native evolution. Keep interruption/Resume and fail-closed behavior; don't infer compatibility from schema equality alone. |
+| scripts/install_core.py, install.sh, ci_candidate_build.py, schema_evolution_installed.*, scoped schema refusal, uninstaller tests, installed workflow | Audit every hardcoded 9 and lineage assumption; normal release assertions must expect 8, explicit demo assertions expect 9. Keep historical fixtures and original evidence. |
+| native/box.go, control/box_observation.go, native/box_observation_session.go | Reuse scoped GetInstance, UUID/ETag and UpdateInstance; attach label state to verified observation; owned-list scan first. Review rebuild/copy/import/snapshot verification paths. |
+
+Registry already exposes private planSchemaRoute(lookup, edges) and
+applySchemaRouteTx(lookup, apply) seams. Writer and diagnostic witness still
+directly call box-label code. Forward protocol and candidate-build script
+hardcode 8->9 / target 9. Thus no mechanical rename-only solution.
+The grep inventory is a starting list, not an exhaustive dependency proof:
+P1.5 must repeat a full-tree search, compile/test and audit packaging.
+
+### P1.4.5 — executable migration example architecture
+
+Keep the existing tested 8->9 DDL, index, preservation witness, negative
+fixtures, rollback and replay tests as a historical-but-executable example.
+Use _test.go for unit/SQLite fixtures and private dependency injection.
+For installed proof, prefer an explicitly isolated CI-only candidate build
+from an ephemeral source overlay or test-only build configuration, reusing
+the exact production coordinator, worker and installer. Decide the smallest
+maintainable option with a build probe before committing to it; _test.go
+alone cannot produce the ordinary installed CLI. Do not expose a test
+migration through a normal binary, installer, configuration or release
+artifact. Prove normal builds report 8 and refuse unsupported 9; prove the
+isolated demo reports 9, executes actual migration and resumes interrupted
+upgrades. Preserve prior exact 66018ce hosted evidence separately; it is
+not acceptance of the revised build. Document how to adapt the example for
+the next real edge, including DDL fingerprint, row witness, route, installed
+identity and regression gates. No published schema bump merely to test E3a.
+
+### P1.4.6 — actual experiments and residual limitations
+
+Originals (L0, guest exit 0):
+- `1ac072078d596ca70d6d6f61859fa25a`: isolated fixture creation, exact KV.
+- `43454b4822227b254cd1e8a9cba8de4c`: KV, expanded/local, quote
+  failures, snapshot, clone, live/stop, HTTP ETag, export/import. Initial
+  guest read and snapshot-bearing rebuild failed; follow-up below.
+- `10611ee75a869c22d115225246dab7b0`: regex false positive, anchored
+  match, compound filter, guest read, delete; snapshot-bearing rebuild
+  still refused.
+- `0cb1654c4434e1c6aa4bb82a6a5312e0`: successful rebuild of snapshot-free
+  b, same ciXv1 value before/after.
+
+Initial lab discovery and command corrections included a missing incus
+binary, missing git, and invalid --project placement with incus query.
+The successful runs above supersede those probe errors. Retain isolated
+project for reproducibility; no existing user instance or L1 test3 changes.
+Native behavior and source investigation are complete for architecture
+selection; SDK PUT end-to-end BoxWeave verification, exact API limits,
+pagination performance, test-only build isolation, and integrated upgrade
+are implementation acceptance gates, not claimed PASS here.
+
+### Revised implementation order and dynamic gates
+
+| Phase | Required exit / adaptation |
+| --- | --- |
+| P1.5 | Production v8 exact DDL, published v8->v8 reviewed upgrade, no label table or production demo edge; generic migration/E3c still intact. If lineage changes are necessary, test separately from schema. |
+| P1.6 | Executable demo 8->9 tests + isolated installed candidate, real interruption/Resume and release exclusion. If overlay/build tag is fragile, choose simpler private fixture build; don't enable demo in production. |
+| P1.7 | Native KV create/update/get/list primitives, validation, ETag and exact observation. No SQL labels. If native filtering is lossy, use bounded owned scan. |
+| P1.8 | Integrate original intents, recovery, identity, copy/import/snapshot/rebuild and delete. Verify exact native results; UNKNOWN remains fail-closed. |
+| P1.9 | Combined regressions, actual v8->v8 upgrade and independent demo 8->9 installed proof; revisit E3a.6/E3c evidence on revised candidate. |
+| P2 | MCP contract and generated descriptions after native semantics are proven. |
+| P3 | Exact installed candidate and authorized actual MCP acceptance on L1 test3 if admissible; preserve existing UNKNOWN blocker. |
+| P4 | CI, documentation, final evidence and limitations. |
+
+P1.4.1–P1.4.6 research gate is complete; P1.5 is next. P1.1–P1.3
+remain historical source acceptance of the superseded implementation.
+No release/merge or new schema migration has occurred.
+
+## Historical ordered phases (P0–P1.3 evidence; superseded going forward)
 
 | Phase | Exit criteria |
 | --- | --- |
