@@ -1802,3 +1802,59 @@ exercise changed effect sets and tampered archived evidence. P4.1 is
 implemented but awaits this new installed CI witness. Do not sign off
 P4 as a whole on source tests. P5 source checkpoint and P6/P7 remaining
 acceptance are unchanged.
+
+### P4 sign-off and P6 entry (2026-12-11)
+
+P4.1 installed witness is now complete. Exact source
+81eb832e31d7ef212cec4b0f6863c80403d4bd43, hosted native run
+48928551070 job 150485245602: both original retained-UNKNOWN refusal
+and exceptional offline read-only review passed. All three PR287 P4
+markers passed: typed local closure with no replay, normal Drain
+complete, exact closed-history archive. Original
+dc114f7fc8a3dd7f82540caca5fafe83, separate recovery
+f1ce2d286a9afbf2ad8f3d5d9b6b2f30, Box
+ad32537b-5d80-4dc5-a365-e55c761dfcab; fresh Drain Stop and Delete
+29db1643f7dab4da6463bba6761f63cc and 9f7754d4ef5c877e86a5fdfcad083c70.
+Together with the P4.2 exact installed witnesses, P4 is accepted.
+
+P5 implementation and focused source evidence are complete; its live
+tagged disposable installation and full receipt chain are P6 evidence.
+Do not infer that source mocks exercised a real installed lab.
+
+P6.1 genuine original baseline, same 81eb832 hosted cohort:
+- 150485245444 PR211 local repair/discard, interrupted commit and new
+  Create; 150485245416 MCP reviewed discard, reconnect, revoked actor
+  offline takeover and fresh Create; 150485245404 automatic native
+  recovery without Exec replay and independent discard/new Create: PASS.
+- 150485245596 legacy generic release refusal with original retained:
+  PASS.
+- 150485245665 genuine Exec crash/restart, retained original and exactly
+  one guest effect: PASS.
+- 150485245602 genuine missing Stop ACK, restart without replay,
+  typed local closure and independent authenticated observation: PASS.
+These cover the existing real-fault paths, not synthetic entrypoints.
+S2.5 nested startup job 150485071169 also passed on this source.
+
+P6 real closed-history extension: on the exact same Stop ACK fixture,
+after typed local closure and independent observation, run fresh Start,
+Exec with a fixed non-sensitive output and Stop through the existing
+authorized MCP client. Require distinct new operation IDs, native
+receipts, running/stopped witnesses on the same incarnation, recorded
+guest exit zero and exact stdout, no original/recovery/claim/audit/
+incident/closure row changes, and independent original UNKNOWN +
+REVIEWED_RELEASED observation. Continue the original exact Drain and
+archive check with the added successful history. Required markers
+PR287_P6_REAL_CLOSED_HISTORY_NEW_WORK and PR287_P6_REAL_NEW_WORK_ORIGINAL.
+Source regression operation d84ae2811d80f79f50e0e884d315a4e4:
+163 PR191 and 73 BOB tests PASS. The new hosted witness remains pending.
+
+Next P6.1: exercise the separately tagged lab build on a fresh
+disposable acceptance installation through its supported root-reviewed
+enrollment, distinct USER_CLI and DEV_TOOLS routes, and BOB flow.
+Keep the ordinary sealed/release candidate and genuine fault lanes
+unchanged. Need exact source/binary identity, active authorized fixture
+actor, explicit review, synthetic provenance, no dispatch, conflicting
+admission refusal, independent Box work, closure and actual new work.
+P6.2 still requires the remaining synthetic restart/replay, expired or
+drifted review, revoked actor and post-recovery continuity witnesses.
+No production or local archived workload changes.

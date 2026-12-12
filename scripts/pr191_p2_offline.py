@@ -407,8 +407,40 @@ def reviewed_closed_drain(project, receipt, digest, original, box, native_before
     assert current["expanded_devices"] == native_before["expanded_devices"]
     assert pid("incus.service") == incus_pid
     witness = closed_history(rows, original, recovery)
-    all_before = rows("SELECT id,action,state,native_operation_id,tracking_id FROM operations ORDER BY id")
     print("PR287_P4_TYPED_LOCAL_CLOSURE_NO_REPLAY=PASS", flush=True)
+
+    # P6 genuine missing-ACK original: after local claim closure, perform
+    # new business work on the same incarnation with distinct stable keys.
+    # The original and its recovery must remain byte-for-byte durable.
+    prior_ids = {r[0] for r in rows("SELECT id FROM operations")}
+    with LoopbackMCP(token=token(receipt), allow_mutations=True, timeout=60) as client:
+        start = op(client, "box_start", {"box_id": box}, "pr287-p6-new-start-"+original)
+        assert start["box_uuid"] == box and start["native_operation_id"]
+        assert instance(project, name)["status"] == "Running"
+        execute = op(client, "box_exec", {"box_id": box, "argv": ["/bin/echo", "pr287-p6-new-work"]},
+                     "pr287-p6-new-exec-"+original)
+        out = client.operation_output(execute["operation_id"], stream="stdout")
+        assert execute["box_uuid"] == box and execute["native_operation_id"]
+        assert out["exit_code"] == 0 and out["text"] == "pr287-p6-new-work\n"
+        stop = op(client, "box_stop", {"box_id": box}, "pr287-p6-new-stop-"+original)
+        assert stop["box_uuid"] == box and stop["native_operation_id"]
+        fresh = [start["operation_id"], execute["operation_id"], stop["operation_id"]]
+        assert len(set(fresh)) == 3 and not set(fresh) & prior_ids
+        assert instance(project, name)["status"] == "Stopped"
+        assert instance(project, name)["config"]["volatile.uuid"] == box
+        assert closed_history(rows, original, recovery) == witness
+        observed = inspect_views(project, original, recovery, review,
+                                 client.call("operation_get", {"operation_id": original}).structured,
+                                 client.call("operation_get", {"operation_id": recovery}).structured,
+                                 client.activity("evidence", operation_id=original))
+        assert observed["verdict"] == "INDEPENDENT_DURABLE_RECOVERY_VERIFIED", observed
+        assert observed["expected_original_state"] == "UNKNOWN"
+        assert observed["expected_claim_protection"] == "REVIEWED_RELEASED"
+    assert {r[0] for r in rows("SELECT id FROM operations")} == prior_ids | set(fresh)
+    assert pid("incus.service") == incus_pid
+    print("PR287_P6_REAL_CLOSED_HISTORY_NEW_WORK=PASS", flush=True)
+    print("PR287_P6_REAL_NEW_WORK_ORIGINAL", original, recovery, box, *fresh, flush=True)
+    all_before = rows("SELECT id,action,state,native_operation_id,tracking_id FROM operations ORDER BY id")
 
     p = subprocess.run(["sh", "uninstall.sh", "--scoped", "--plan", "--project", project],
                        capture_output=True, text=True, timeout=140)

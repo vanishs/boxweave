@@ -200,6 +200,8 @@ if test "$P1B_S2_STOP_ACK" = 1; then
     grep -Fxq "PR287_P4_$marker=PASS" "$RUNNER_TEMP/n2-installed.log"
   done
   grep -Eq '^PR287_P4_CLOSED_HISTORY_ORIGINAL [a-f0-9]{32} [a-f0-9]{32} [a-f0-9-]{36} [a-f0-9]{32} [a-f0-9]{32}$' "$RUNNER_TEMP/n2-installed.log"
+  grep -Fxq PR287_P6_REAL_CLOSED_HISTORY_NEW_WORK=PASS "$RUNNER_TEMP/n2-installed.log"
+  grep -Eq '^PR287_P6_REAL_NEW_WORK_ORIGINAL [a-f0-9]{32} [a-f0-9]{32} [a-f0-9-]{36} [a-f0-9]{32} [a-f0-9]{32} [a-f0-9]{32}$' "$RUNNER_TEMP/n2-installed.log"
   grep -Eq '^P1B_SCOPED_STOP_ACK_ORIGINAL [0-9a-f]{32} [0-9a-f-]{36} [0-9a-f]{32} [0-9a-f-]{36}$' "$RUNNER_TEMP/n2-installed.log"
   exit 0
 fi
