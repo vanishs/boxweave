@@ -16,6 +16,23 @@ Use the exact-run capture command in the [developer guide](../../../../docs/deve
 
 ## Interpret conflicting improvements
 
-Separate a disposable Draft iteration from the actual final Ready run. A Draft-to-Ready transition may retain the same SHA but has different scope and original run IDs; a deferred matrix and a non-success required draft verdict are not reduced final acceptance. Count all actual executions across the development sequence and compare the applicable complete Ready cohort. Do not call a Draft-to-Ready reduction a reduction in the cost of a full acceptance run. Use exact observed job inventories and scope logs, not inferred draft state or a run's overall color.
+Current Draft and Ready commits execute the same applicable checks.
+A status-only Draft-to-Ready transition schedules no new ordinary CI.
+Historical revisions could intentionally defer Draft acceptance or
+schedule a duplicate Ready cohort on the same SHA; retain those
+actual results and original executions, not a modern inferred route.
+Count all actual work across the development sequence and compare
+complete applicable exact-head/base cohorts. Separate successful,
+failed, cancelled and unfinished execution; current PR relevance is
+not the historical run verdict. Use actual scope and adoption
+observations, not inferred draft state or workflow color.
 
 Compare both latency and aggregate execution, not only one metric. An earlier integrated CI optimization reduced S2 consumer time while aggregate execution rose; an initial shared-build experiment increased total execution despite an intended reuse benefit. See the historical [#224 investigation](../../../../docs/development/CI_RELEASE_EFFICIENCY_RELIABILITY_PLAN.md) and [#235 follow-up](../../../../docs/development/CI_CD_EFFICIENCY_FOLLOWUP_PLAN.md) only if relevant. Neither is a current timing guarantee. Preserve a baseline, estimate the bottleneck and overhead, verify the same required evidence, then report benefit, regression or unknown separately for each metric. A model of a dependency overlap is a hypothesis, not measured wall-time improvement.
+
+For split architecture measurements, compare actual Go regression
+step and exact candidate build step per architecture. The nested
+compile/license-smoke log durations are components, not additional
+runner time. Record receipt retention and fixed refusal reasons, and
+independently verify the original producer for reuse. A missing receipt
+or unreviewed input executes; do not infer the cause or broaden a pin
+from a skipped optional upload alone.

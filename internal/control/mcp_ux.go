@@ -53,6 +53,16 @@ func configureUXSchema(name string, s *jsonschema.Schema) {
 				}
 			}
 		}
+		if name == "box_create" {
+			s.Properties["image"].Description = "Local or supported official catalog image; omit all source fields for the default image."
+			s.Properties["image_id"].Description = "Owned Image ID; alternative to image or artifact_id."
+			s.Properties["artifact_id"].Description = "Sealed portable archive ID; alternative to image or image_id."
+			s.Properties["start"].Description = "Defaults to true."
+			s.Properties["internet"].Description = "Defaults to true for image creation, false for archive import."
+		}
+		if name == "box_update" {
+			s.Properties["internet"].Description = "Omit to preserve; explicit false disables Internet access."
+		}
 	case "box_exec":
 		one, n, max := 1, native.MaxExecArgs, native.MaxExecArgBytes
 		a := s.Properties["argv"]
@@ -62,6 +72,8 @@ func configureUXSchema(name string, s *jsonschema.Schema) {
 		a.Items.MaxLength = &max
 		a.Description = fmt.Sprintf("1..%d nonempty arguments; each <=%d UTF-8 bytes, combined <=%d bytes. Byte limits also checked before admission.", native.MaxExecArgs, native.MaxExecArgBytes, native.MaxExecArgvBytes)
 		length("cwd", 0, native.MaxExecCwdBytes)
+		s.Properties["guest_uid"].Description = "Guest UID; default 0."
+		s.Properties["guest_gid"].Description = "Guest GID; default 0."
 		maxEnv := native.MaxExecEnvEntries
 		e := s.Properties["env"]
 		e.MaxProperties = &maxEnv
@@ -72,6 +84,10 @@ func configureUXSchema(name string, s *jsonschema.Schema) {
 		zero, minimum, maximum := float64(0), float64(native.MinExecTimeoutMS), float64(native.MaxExecTimeoutMS)
 		s.Properties["timeout_ms"].OneOf = []*jsonschema.Schema{{Type: "integer", Minimum: &zero, Maximum: &zero}, {Type: "integer", Minimum: &minimum, Maximum: &maximum}}
 		s.Properties["timeout_ms"].Description = fmt.Sprintf("0 uses default; otherwise %d..%d ms.", native.MinExecTimeoutMS, native.MaxExecTimeoutMS)
+	case "operation_recover":
+		s.Properties["operation_id"].Description = "Exact authorized original; empty for project_repair_plan/apply only."
+		s.Properties["stream"].Description = "Original Exec stream for GC inspection or GC release plan/apply."
+		s.Properties["review_sha256"].Description = "Exact matching reviewed plan digest for *_apply; omit for inspect, reconcile and *_plan."
 	case "operation_get":
 		bounds("wait_ms", 0, 20000)
 		one, max := 1, operationGetMaxBatch
@@ -93,6 +109,11 @@ func configureUXSchema(name string, s *jsonschema.Schema) {
 		bounds("offset", 0, float64(native.MaxLogOffset))
 		bounds("limit", 0, float64(native.MaxLogRead))
 		s.Properties["limit"].Description = "0 uses default; list max 128 names, instance/console max 65536 bytes."
+	case "box_file_transfer":
+		s.Properties["mode"].Description = "copy, from_artifact, begin, chunk, commit or abort."
+		s.Properties["transfer_id"].Description = "Original begin Operation ID for chunk, commit or abort."
+		s.Properties["chunk_bytes"].Description = fmt.Sprintf("Begin: negotiate up to %d bytes; omitted uses %d.", state.TransferChunkBytes, state.TransferDefaultChunkBytes)
+		s.Properties["max_range_attempts"].Description = fmt.Sprintf("Begin: range-attempt budget; omitted uses %d.", state.TransferMaxAttempts)
 	case "artifact_read":
 		bounds("offset", 0, float64(state.ArtifactMaxBytes))
 		bounds("length", 0, float64(artifactReadMaxBytes))

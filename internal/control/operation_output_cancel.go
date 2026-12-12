@@ -62,7 +62,7 @@ type cancelOperationResult struct {
 func (s *Service) registerOperationOutputCancel(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{
 		Name:        "operation_output_get",
-		Description: "Read stdout, stderr or both (independent stdout_offset/stderr_offset); tail=true returns the end of a verified whole stream or explicitly bounded prefix. Read the original native box_exec stream up to 16MiB while the exact Box exists; recover a separately bounded 7-day private archive after Box Delete. Expiration, missing output and truncation are explicit; command_success uses the separately recorded exit_code. Use format=text for UTF-8 output (invalid byte pages fall back to base64); advance next_offset in raw bytes for pagination. Each stream is capped at 1MiB in the private archive.",
+		Description: "Read original Exec stdout/stderr/both with independent raw-byte offsets; follow next_offset per stream. tail returns verified whole-stream end or explicitly bounded prefix. Up to 16 MiB while exact Box exists; after Delete a private 7-day archive is capped at 1 MiB per stream. Missing/expired/truncated output is explicit. format=text falls back losslessly to base64; command_success uses recorded exit_code.",
 		Annotations: readToolAnnotations(),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in operationOutputInput) (*mcp.CallToolResult, operationOutputResult, error) {
 		principal, err := s.requestPrincipal(req)
@@ -120,7 +120,7 @@ func (s *Service) registerOperationOutputCancel(server *mcp.Server) {
 
 	addStrictTool(server, &mcp.Tool{
 		Name:        "operation_cancel",
-		Description: "Journal a separate cancellation request for a proven queued-undispatched owned Operation. Returns operation_id for the separate cancellation attempt, never the target. Detached running Exec/native operations are not cancelable with the proved SDK path.",
+		Description: "Request cancellation of a proven queued-undispatched Operation. Returns a separate cancellation operation_id, not the target. Detached running Exec/native work cannot be cancelled through this path.",
 		Annotations: mutationAnnotations(true),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in cancelOperationInput) (*mcp.CallToolResult, cancelOperationResult, error) {
 		principal, err := s.requestPrincipal(req)

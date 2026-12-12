@@ -151,8 +151,9 @@ def quality_inventory(read, source):
     """Complete exact-source required-check evidence within a bounded budget.
 
     read(path, collection, **query) returns an already validated complete list.
-    For capped commits, the result intentionally contains only required-check
-    rows, rather than all unrelated check runs. Never use filter=latest.
+    For ordinary commits, request only the required check name, including
+    all attempts and apps. For capped commits, scan every relevant suite.
+    Never use filter=latest or omit the before/after suite census.
     """
     policy.require(isinstance(source, str) and policy.SHA.fullmatch(source),
                    "invalid quality source")
@@ -191,7 +192,10 @@ def quality_inventory(read, source):
 
     initial = suites()
     if len(initial) < CHECK_SUITE_LIMIT:
-        rows = validate(read(prefix + "/check-runs", "check_runs", filter="all"), initial)
+        rows = validate(read(prefix + "/check-runs", "check_runs",
+                             check_name=QUALITY_CHECK_NAME, filter="all"), initial)
+        policy.require(all(row.get("name") == QUALITY_CHECK_NAME for row in rows),
+                       "unexpected check name in filtered inventory")
     else:
         relevant = {k: v for k, v in initial.items() if v == QUALITY_CHECK_APP}
         policy.require(len(relevant) <= QUALITY_SUITE_BUDGET,

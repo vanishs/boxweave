@@ -21,3 +21,18 @@ For native metadata, preserve exact local-versus-inherited observation, explicit
 For a public change, inspect only relevant product Skills, their references and documentation examples. Keep facts in the canonical contract and runtime constants; correct stale decisions or links, not every mention. The installed-version bridge in product usage/diagnostics should continue to handle older contracts without guessing. If a change conflicts with a frozen historical blob-retention mapping, preserve the original evidence exactly and use the established explicit retention route rather than weakening the oracle or silently rewriting history.
 
 Consult [versioning](../../../../docs/process/VERSIONING.md) when reporting observable compatibility impact. BoxWeave's Minor is MCP-contract-oriented, not a universal backward-compatibility promise. An unchanged catalog alone does not establish behavioral equality; exact release classification and publication remain separate. Do not force a client refresh, SDK upgrade or new release simply to review a source contract.
+
+## Description-only revisions
+
+Follow the [public MCP description policy](../../../../docs/design/MCP_TOOL_CONTRACTS.md#public-mcp-description-policy).
+Put cross-tool guidance in the existing Server Instructions, retain local
+standalone effect/recovery safeguards, and express field-specific semantics
+in schema descriptions. Use current actual runtime constraints as authority.
+Clients may omit initialization instructions; never depend on those alone.
+For a wording-only revision, compare authenticated discovery before/after
+with only description fields stripped; all other tool/schema/annotation/
+resource-template metadata must remain identical. Regenerate the catalog and
+run the official SDK initialization, standalone mutation safety and affected
+mode tests. Report actual character counts separately from real model uptake,
+tokens, calls and latency. Do not infer compatibility or a release decision
+merely from the smaller descriptions.

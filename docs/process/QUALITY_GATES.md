@@ -20,7 +20,7 @@ The optional make hooks command installs the tracked repository-local hooks. If 
 
 The required quality-gate job runs on every PR targeting v1. Keep this status name and authoritative classification; a path filter on the required workflow can leave a PR without its required check.
 
-The scripts/ci_change_scope.py classifier compares the whole PR against its v1 merge base, not just the last commit. For a pure Markdown/MDX/RST delta outside .github/**, the job runs repository formatting, changed-line whitespace and scope/hook regression checks. It does not verify prose meaning or run unrelated Go/native work. The read-only candidate workflow still runs its small scope job, skipping expensive builds/manifest. S1 retains its event conditions; ordinary PR native workflows use a separate exact whole-PR impact gate. An unknown/mixed diff, missing base, manual quality dispatch or ordinary protected/release ref is full; no documentation shortcut for a workflow/config/script change. In particular, a PR template change under .github is FULL under the current classifier. The local hook fast path follows its own staged/whole-branch scope rules; the actual authoritative GitHub PR base remains decisive.
+The scripts/ci_change_scope.py classifier verifies the exact complete event-base-to-head PR delta, not just the last commit. For ordinary PR exclusions the same-repository event, current v1 base, checked-out head, ancestry and regular file modes must agree. For a reviewed regular text-documentation delta in the documented paths, the job runs repository formatting, changed-line whitespace and scope/hook regression checks. It does not verify prose meaning or run unrelated Go/native work. The read-only candidate workflow still runs its small scope job, skipping expensive builds/manifest. S1 retains its event conditions; ordinary PR native workflows use a separate exact whole-PR impact gate. An unknown/mixed diff, missing base, manual quality dispatch or ordinary protected/release ref is full; no documentation shortcut for a workflow/config/script change. In particular, a PR template change under .github is FULL under the current classifier. The local hook fast path follows its own staged/whole-branch scope rules; the actual authoritative GitHub PR base remains decisive.
 
 **Stable metadata closeout exception:** on the exact same-repository journal-owned metadata PR or protected v1 push, the shared source/candidate classifier can select `STABLE_METADATA_CLOSEOUT` when the entire delta is the two regular metadata files of an already published Stable. The fetched tag, original journal receipt, exact event branch/base, Git tree and rendered files must match. PR_PENDING is supported before the writer records the PR number; MERGE_PENDING and COMPLETE cover merge/readback. Missing or mismatched evidence falls back to full CI. The required quality-gate still runs scope/hook regressions, formatting and exact event-base whitespace checks; candidate jobs report that no new candidate was built.
 
@@ -29,22 +29,28 @@ The scripts/ci_change_scope.py classifier compares the whole PR against its v1 m
 **Ordinary PR Native impact and scheduling:** S2, installed Forward and
 schema workflows trigger on every PR to v1, without PR path filtering.
 For full acceptance, a successful exact-head scope job may defer only
-independently reviewed regular documentation or release-only inputs;
+independently reviewed regular documentation, existing independent
+Python/developer/skill modifications or reviewed release-only inputs;
 missing identity, diverged base, unknown paths, mixed/product changes and
-changed shared helpers run the full applicable jobs. Verified ordinary
-The same scope rules apply to Draft and Ready PRs as described
-below; that is not a new input-independence proof. The specialty routes have a distinct reviewed
+changed shared helpers run the full applicable jobs. The same scope
+rules apply to Draft and Ready PRs; Draft status is not an
+input-independence proof. The specialty routes have a distinct reviewed
 release-only exclusion set because their fixture dependencies differ.
 Use repository variable `BOXWEAVE_PR_NATIVE_FULL=1` or rerun all jobs to
-force full Native; no deferral is acceptance. Ordinary changed-head
-first-attempt disposable PR runs coalesce at workflow level, while
-explicit reruns, manual, release and fork routes are isolated. GitHub
-scheduling is not an atomic latest-head guarantee; check the current
-head and rerun if necessary. Quality and distribution producers remain
-independent across runs. Schema historical upgrades use independent VMs
+force full Native; no deferral is acceptance. Ordinary same-repository,
+non-release first-attempt opened/changed-head synchronize PR runs share
+the native workflow's PR group. Only an exact changed-head synchronize
+may cancel an active original. Reopened, explicit reruns, manual,
+feature, release and fork routes use distinct run/attempt groups.
+GitHub may replace pending same-group work even when running
+cancellation is disabled; admission is not an atomic latest-head
+guarantee. Check the actual current head and required results.
+Quality and distribution evidence remains independent across runs;
+the non-cancelling candidate build/finalize groups and serialized
+release writer are not a FIFO queue. Schema historical upgrades use independent VMs
 and run in parallel after scope.
 
-**Draft PR checks:** Draft and Ready code PRs execute the same applicable source, S1, architecture/distribution and independent non-release native suites. No Draft-only deferral or intentional red verdict. Existing verified documentation-only and release-control scope exclusions remain; unverified inputs run full checks. Use `BOXWEAVE_PR_NATIVE_FULL=1` or rerun all jobs to force native checks beyond scope exclusions. The former source force-full variable is no longer needed. A green source gate is actual source success, not native or release acceptance. Inspect the exact current head and every applicable native lane before merge. The four ordinary PR workflows trigger on `opened`, `synchronize`, and `reopened`, not `ready_for_review`: changing Draft to Ready alone creates no new CI run. Reuse the existing actual current-head/current-base results without creating a replacement status. A new commit (including updating to the required v1 base), reopening, or an explicit rerun still runs the applicable checks. Missing, failed, stale, cancelled or incomplete evidence does not become PASS; resolve it through the normal checks and strict branch protection. Historical duplicate cohorts remain distinct, and optional previous-run evidence adoption still falls back to full checks/build on ambiguity. No branch protection or publication policy change.
+**Draft PR checks:** Draft and Ready code PRs execute the same applicable source, S1, architecture/distribution and independent non-release native suites. No Draft-only deferral or intentional red verdict. Existing verified documentation-only and release-control scope exclusions remain; unverified inputs run full checks. Use `BOXWEAVE_PR_NATIVE_FULL=1` or rerun all jobs to force native checks beyond scope exclusions. Use `BOXWEAVE_PR_SOURCE_FULL=1` to force full source and ordinary candidate scope (including disabling optional source reuse); the verified Stable-version speculative build exception remains separate. A green source gate is actual source success, not native or release acceptance. Inspect the exact current head and every applicable native lane before merge. The four ordinary PR workflows trigger on `opened`, `synchronize`, and `reopened`, not `ready_for_review`: changing Draft to Ready alone creates no new CI run. Reuse the existing actual current-head/current-base results without creating a replacement status. A new commit (including updating to the required v1 base), reopening, or an explicit rerun still runs the applicable checks. Missing, failed, stale, cancelled or incomplete evidence does not become PASS; resolve it through the normal checks and strict branch protection. Historical duplicate cohorts remain distinct, and optional previous-run evidence adoption still falls back to full checks/build on ambiguity. No branch protection or publication policy change.
 
 Ordinary feature work uses PR checks instead of duplicate wildcard feature-push checks. The protected v1 push, original S1 feature route, controlled RC route, and historical specialized native triggers remain. Use the Quality workflow's explicit manual dispatch for source checks without a PR; the optional distribution input also runs read-only two-architecture checks on non-release refs. A manual result does not replace applicable PR/protected checks. See [CI/CD developer tools](../development/CI_DEVELOPER_TOOLS.md) for exact-head diagnostics and shared commands.
 
@@ -83,3 +89,57 @@ An experimental branch RC never changes Stable metadata.
 Original S1–S5/S2.5 signoffs and the historical acceptance ledgers are evidence, not a second active phase queue. Current mandatory source/native/architecture and release-provenance assertions remain applicable to the corresponding candidate and must be satisfied for merge/publication as required. No source-only green check proves installed or release acceptance. Use [release operations](RELEASE_OPERATIONS.md), [versioning](VERSIONING.md) and [current acceptance](../verification/ACCEPTANCE.md).
 
 For a typical source iteration start with a focused test; use make verify for broader integration. No mandatory BDH or duplicate full local run.
+
+### Protected integration evidence reuse
+
+A normal squash integration has one parent but may have the identical tree
+of the accepted PR. The optional static source adapter resolves a unique
+closed merged PR for the exact integration commit, original first-parent
+base, same repository and identical tree. It re-observes the association
+and original run after acquisition. A missing or ambiguous association,
+changed source, expired artifact, changed attempt or incompatible recipe/
+environment does not authorize PR evidence reuse. A verified empty PR
+association retains only the existing narrow previous-push static rule.
+The protected push checks its actual event delta for whitespace rather
+than a potentially empty HEAD-to-origin/v1 diff. Other applicable source and exact candidate checks remain current, except the separately reviewed optional Go Race/Model reuse below; release authorization is unchanged.
+
+### Independent Python and reviewed Go regression inputs
+
+An exact first-attempt ordinary PR that modifies only reviewed existing
+independent offline Python/developer or canonical skill text paths,
+plus reviewed documentation, selects `INDEPENDENT_PYTHON`. The actual
+required gate executes format, YAML, shell, full Python regression and
+catalog validation when affected. Product Go tests, S1 and speculative
+PR binaries are not applicable; the corresponding ordinary Native
+scope checks may defer their installed jobs. A native scope verdict
+is NOT_RUN, never PASS. Non-Go extension alone is insufficient;
+new/shared/unknown/mixed inputs and stale or unverifiable event
+identity retain full applicable checks. Python regression itself may
+compile Go helpers.
+
+On a verified same-tree protected merge/squash, optional Go race/model
+reuse additionally requires the pinned reviewed workflow, Makefile
+and Go/test corpus, matching original environment and static receipt,
+successful actual original named test steps and the original
+`Confirm unchanged regression inputs` step. All missing or changed
+evidence falls back to execution. The confirmation is conditional on
+the actual verifier outcome, not its continue-on-error conclusion.
+No inherited test result becomes an original producer. Python and
+exact commit/version candidate builds remain current when applicable.
+See the [integrated review](../development/CI_CD_INTEGRATED_REVIEW_PLAN.md#p1p2--bounded-implementation-and-original-verification).
+
+### Independent architecture regression and exact candidate builds
+
+On an ordinary applicable two-architecture build, uncached Go
+regression is a distinct step from exact commit/version compilation,
+license and SQLite smoke. On an exact protected integration of the
+same reviewed PR tree, an original architecture-specific test may
+be reused only with verified original run/job/attempt, actual
+successful steps, artifact identity, matching reviewed recipe,
+native runner environment and unchanged inputs. Missing or changed
+proof, rerun and forced-full scope execute the test. No test receipt
+is a binary receipt, and no inherited receipt becomes a fresh
+producer. Applicable exact candidate binaries, two-architecture
+manifest, prepared release validation and release-native gates
+remain required. The existing on-demand prepared release fallback
+and Stable VERSION exception are retained; no new publication route.

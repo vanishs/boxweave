@@ -242,3 +242,21 @@ Preparation, seal binding, publication and closeout independently require the un
 ## Current acceptance limits
 
 Local end-to-end fixture tests, two offline rehearsals using actual historical Stable/RC binaries, and the actual isolated stable first-release pipeline passed. The lab completed protected App preparation, original hosted build and native crosswalk (30 lanes / 72 markers), actual publication of the original six assets, public byte verification, protected selector/docs closeout and injected post-effect response-loss recovery. The later production v1.0.2 RC and Stable deliveries established the native App/journal/Environment path and exact public closeout; the newer optional-comment/automatic-RC policy still requires its own hosted acceptance. Neither establishes independent arm64 installed lifecycle or external/physical target qualification. Additional applicable gate review is per-candidate and not fully automated. Legacy publishing jobs are retired; the owner-comment bridge and updated control observation need hosted verification on the merged source. Actual empty-comment Stable delivery and automatic RC publication still require a genuine authorized candidate; do not bump a product version merely to test control plumbing. Older workflow revisions are not retroactively changed.
+
+## Bounded release read efficiency
+
+Required quality observations select the exact `quality-gate` name
+with all attempts and the complete before/after suite census.
+The check source, GitHub Actions App, newest result, pagination and
+capped-suite fallback remain mandatory. This does not select an older
+green check or bypass an unclean merge.
+
+Before release identity is bound, tag creation still requires complete
+authoritative matching-ref absence. Once the original release ID is
+bound, use the live authenticated exact direct Tag ref; a missing or
+invalid result is a conflict, not authorization to recreate a tag.
+Each draft guard retains fresh Latest, exact release and Tag identity.
+Final visibility still revalidates its inventory after byte checks.
+Independent first public proof and original PUBLISHING/PUBLISHED
+recovery are unchanged. See the [integrated review](../development/CI_CD_INTEGRATED_REVIEW_PLAN.md)
+for the measured request fixture and current hosted limits.

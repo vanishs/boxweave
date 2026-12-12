@@ -31,6 +31,19 @@ class QualityTests(unittest.TestCase):
         read=Mock(side_effect=[suites,[check(1,1),check(2,2,app=3)],suites])
         self.assertEqual(a.quality_check(p.quality_inventory(read,SOURCE),SOURCE)["check_id"],1)
         self.assertEqual(read.call_count,3)
+        self.assertEqual(read.call_args_list[1].args,(PREFIX+"/check-runs","check_runs"))
+        self.assertEqual(read.call_args_list[1].kwargs,{"check_name":"quality-gate","filter":"all"})
+
+    def test_ordinary_filtered_inventory_never_hides_newer_failure_or_foreign_app(self):
+        suites=[suite(1),suite(2,3)]
+        for status,conclusion in (("completed","failure"),("in_progress",None),("queued",None)):
+            rows=[check(1,1),check(2,1,status,conclusion),check(3,2,app=3)]
+            read=Mock(side_effect=[suites,rows,suites])
+            with self.subTest(status=status),self.assertRaises(ValueError):
+                a.quality_check(p.quality_inventory(read,SOURCE),SOURCE)
+        read=Mock(side_effect=[suites,[check(1,1,name="other")],suites])
+        with self.assertRaisesRegex(ValueError,"unexpected check name"):
+            p.quality_inventory(read,SOURCE)
 
     def capped(self,count=1001,last=None,drift=False,duplicate=False):
         suites=[suite(i,3) for i in range(1,count+1)]
@@ -87,10 +100,16 @@ class QualityTests(unittest.TestCase):
         api=Mock();suites={"total_count":1,"check_suites":[suite(1)]};runs={"total_count":1,"check_runs":[check(1,1)]}
         api.get.side_effect=[suites,runs,suites]
         self.assertEqual(f.quality_checks(api,SOURCE),runs["check_runs"])
+        self.assertEqual(api.get.call_args_list[1].args,
+                         (PREFIX+"/check-runs?check_name=quality-gate&filter=all&per_page=100",))
         client=f.Actions("fixture")
-        for path in (PREFIX+"/check-suites?per_page=100","check-suites/1/check-runs?check_name=quality-gate&filter=all&per_page=100&page=100"):
+        for path in (PREFIX+"/check-suites?per_page=100",
+                     PREFIX+"/check-runs?check_name=quality-gate&filter=all&per_page=100",
+                     "check-suites/1/check-runs?check_name=quality-gate&filter=all&per_page=100&page=100"):
             self.assertTrue(client.request(path).full_url.endswith(path))
-        for path in ("check-suites/0/check-runs?check_name=quality-gate&filter=all&per_page=100","check-suites/1/check-runs?check_name=other&filter=all&per_page=100",PREFIX+"/check-suites?per_page=100&page=101"):
+        for path in (PREFIX+"/check-runs?check_name=other&filter=all&per_page=100",
+                     PREFIX+"/check-runs?check_name=quality-gate&filter=latest&per_page=100",
+                     "check-suites/0/check-runs?check_name=quality-gate&filter=all&per_page=100","check-suites/1/check-runs?check_name=other&filter=all&per_page=100",PREFIX+"/check-suites?per_page=100&page=101"):
             with self.assertRaises(ValueError):client.request(path)
         http=Mock();http.pages.side_effect=[[suite(1)],[check(1,1)],[suite(1)]]
         self.assertEqual(github.GithubIntentAPI(http).check_runs(SOURCE),[check(1,1)])

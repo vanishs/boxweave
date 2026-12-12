@@ -10,10 +10,54 @@ Read only the affected implementation and current [quality gates](../../../../do
 | Slow API, repeated read or artifact transport | [Read metrics](../../../../scripts/ci_read_metrics.py), [run reporter](../../../../scripts/ci_run_report.py), [original-job normalization](../../../../scripts/ci_job_history.py), [artifact acquisition](../../../../scripts/release_artifact_fetch.py). Reuse valid invocation-local observations or private exact snapshots; retain independent re-observation, pagination, expiry, digest and authorization checks. No unsafe cache, fallback credential or hidden retry. |
 | Expensive actual native operation | Profile the actual failing/slow stage using bounded original evidence. Route a demonstrated runtime defect to the product change scope, not a weaker fixture or test assertion. Use actual authorized native lab prerequisites and existing lane selection. |
 
-For ordinary Draft iterations, the existing exact-head cadence can defer the full race/s1lab and applicable installed Native matrices. The required full-scope Draft quality verdict is intentionally non-success; actual Native deferral is NOT_RUN, not PASS. Use [quality gates](../../../../docs/process/QUALITY_GATES.md#what-docs-only-prs-should-and-should-not-trigger) for overrides and ready-for-review. Inspect the original Draft and Ready run IDs separately even on the same SHA; keep all applicable final checks and the newest exact-head Quality result. Do not use a green scope-only workflow, partial rerun, or older success to authorize acceptance or loosen optional prior-run provenance.
+Ordinary Draft and Ready commits execute the same applicable checks. A status-only Ready transition schedules none. Use the [quality gates](../../../../docs/process/QUALITY_GATES.md#what-docs-only-prs-should-and-should-not-trigger) and inspect the exact original current-head/base cohort; historical duplicate or deferred cohorts retain their original identity. Do not use a green scope-only workflow, partial rerun, or older success to authorize acceptance or loosen optional prior-run provenance. For a protected squash integration, verify the exact unique merged PR association, first parent, original base, identical tree and original job/artifact evidence. Reuse only reviewed input closures; binary identity and release authority remain separate.
 
 For post-publication Stable metadata closeout, the current classifier already supports `STABLE_METADATA_CLOSEOUT` on the exact journal-owned metadata PR or verified v1 push. See the closeout exception in [quality gates](../../../../docs/process/QUALITY_GATES.md) for journal/tree binding and full-CI fallback; do not generalize it to arbitrary metadata edits, VERSION changes or candidate acceptance. Diagnose actual classification before proposing another trigger optimization.
 
 For each candidate record the original evidence, expected cost/latency benefit, preserved assertion and exact input identity, change risk, fallback and the check that could disprove it. Prefer no change if an existing mechanism already solves it or the dominant bottleneck is elsewhere. Make relevant fixture regressions and a representative same-scope comparison, when possible, before a broader change. Source, hosted, installed-native and release proof remain separate; do not dispatch release experiments just to fill in timing.
 
 Use the existing verification Skill and check selection when evaluating failures or correctness. A faster local iteration (including batching coherent commits and using an ordinary private cache) is not a substitute for applicable hosted and clean native acceptance. Report actual failed, skipped, pending and reused evidence separately. An optimization request is not permission to merge or publish.
+
+For independent Python or BDH edits, use the shared exact-event
+impact contract in the scope adapter. The initial reviewed path set
+is intentionally narrow; full Python still executes, and unknown or
+mixed product inputs stay full. Do not infer independence from a file
+extension, an older green run or the last commit. For optional
+same-tree Go race/model reuse, inspect the pinned Go/test corpus,
+recipe, environment and original actual test/confirmation steps.
+Retain current Python and commit-bound candidate checks where
+applicable. Do not broaden the allowlist or repin changed tests
+without reviewing the actual dependency closure and negative cases.
+
+For architecture optimization, keep original uncached Go regression
+proof separate from exact version/SHA binary identity. Compare
+the actual independent test step and compile/smoke measurements,
+including optional evidence read overhead and RC.1 adoption
+frequency. Same-tree original tests may qualify only for the
+reviewed native architecture environment and authenticated original
+receipt; an unreviewed test corpus, missing receipt or mismatched
+environment executes normally. The existing exact binary producer,
+on-demand release fallback, manifest and release-native proof
+are distinct and remain intact.
+
+For release transactions, inspect `CI_READ_METRICS` and the exact
+original preparation/build/crosswalk/publication/closeout jobs.
+Read only the required check name with all attempts and full suite
+identity/cap guards; never cache mutable check or ref success.
+Use direct Tag identity after a release ID is bound, retain
+authoritative absence before creation and independent final public
+proof. Measure RC.1 adoption on actual eligible originals, not a
+historical resume; preserve release authorization and exact
+candidate/native evidence. Do not manufacture a release to
+measure a read optimization.
+
+The exact 35-workflow reconciliation is recorded in the
+[integrated review](../../../../docs/development/CI_CD_INTEGRATED_REVIEW_PLAN.md#p5--route-concurrency-diagnostics-and-guidance-reconciliation).
+Preserve distinct historical/manual routes unless assertion and caller
+equivalence is established. Keep ordinary changed-head Native
+cancellation separate from release and explicit rerun identities;
+GitHub concurrency can replace pending work even with running
+cancellation disabled. Report exact current PR relevance separately
+from original failure/cancellation and compare actual outcome-specific
+execution seconds. Use existing report fields and fixed architecture
+fallback categories before considering any broader reuse eligibility.

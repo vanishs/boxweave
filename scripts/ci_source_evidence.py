@@ -60,6 +60,23 @@ REVIEWED_STATIC_PREFIX_P6A = "b53a40af91e9d4453dd23f3a730dfbf639c928b6fa778e756d
 # Draft and Ready execute the same full applicable checks; remove only the
 # status-only event. Preserve exact historical recipe identities.
 REVIEWED_STATIC_PREFIX_PR_HEAD = "a1920707ae1fdd7876b7db74df47f17b6f4f2848ddc126d6470640cfa9dee3c1"
+# Regression adoption is narrower than static adoption: exact reviewed
+# workflow, Makefile and Go/test corpus. Changed Go inputs run normally
+# until their VCS/environment independence has been explicitly reviewed.
+REVIEWED_STATIC_PREFIX_GROUP_PLAN = "f645e984736c7cfc18d09035c1a68d405ba50e8d574c5ad989f1855d83fed366"
+REVIEWED_REGRESSION_WORKFLOW = "1795fe15e9f8f1b8b528c079326c5ec19772cb5c36e0af5d5568d5c1c693167b"
+REVIEWED_REGRESSION_WORKFLOW_P2 = "773bf9fa4f01badeed1fd0aa18ef499ff082ffce260ad232c0cea6dcf6c3c79f"
+REVIEWED_REGRESSION_MAKEFILE = "46cee6dae630fae2f170ab484e14c49032404b6e"
+REVIEWED_GO_CLOSURE = "876656d2ccaeec023997d2aa68886af8cfcf20539aaf3b5b11b19852b9446f2b"
+# P6 reviewed the entire delta from the previous pin: only MCP description
+# literals, schema descriptions and two discovery assertion changes. No
+# new VCS-sensitive test, runtime handler, module or build recipe input.
+REVIEWED_GO_CLOSURE_MCP_DESCRIPTIONS = "d026306694ff3fa3056b2625b4ce89f9605995a59c8df022c44e52fafc1f89dd"
+REGRESSION_STEPS = {
+    "model": "Bounded 1024 SQLite and native model acceptance (not physical scale)",
+    "race": "Full Go race regression tests",
+}
+REGRESSION_INPUT_STEP = "Confirm unchanged regression inputs"
 REVIEWED_RECIPES = {
     "format": {"scripts/check_format.py": "efc45529a8f19ae72a6605890d86a2e5ab1979b8"},
     "yaml": {"scripts/check_yaml.go": "0c88e3c379eaf18917e2f1a40c3f14d3a3f96317",
@@ -149,7 +166,7 @@ def reviewed_workflow(root, source):
     if data.count(STATIC_PREFIX_END) != 1:
         return False
     prefix, tail = data.split(STATIC_PREFIX_END, 1)
-    if hashlib.sha256(prefix.encode("utf-8")).hexdigest() not in (REVIEWED_STATIC_PREFIX, REVIEWED_STATIC_PREFIX_P2, REVIEWED_STATIC_PREFIX_P3, REVIEWED_STATIC_PREFIX_P6A, REVIEWED_STATIC_PREFIX_PR_HEAD):
+    if hashlib.sha256(prefix.encode("utf-8")).hexdigest() not in (REVIEWED_STATIC_PREFIX, REVIEWED_STATIC_PREFIX_P2, REVIEWED_STATIC_PREFIX_P3, REVIEWED_STATIC_PREFIX_P6A, REVIEWED_STATIC_PREFIX_PR_HEAD, REVIEWED_STATIC_PREFIX_GROUP_PLAN):
         return False
     in_quality = True
     seen_jobs = {"quality-gate"}
@@ -241,7 +258,7 @@ def tool_environment(root, env):
     return digest(tool_environment_details(root, env))
 
 
-def tool_environment_details(root, env):
+def tool_environment_details(root, env, arch="amd64"):
     """Collect the original local tool inputs; never emit raw details.
 
     No credentials, environment dumps, proxy URLs or raw package list are
@@ -264,7 +281,7 @@ def tool_environment_details(root, env):
                            "CGO_CXXFLAGS", "CGO_LDFLAGS", "GOROOT", "GOTOOLDIR", "GOENV",
                            "GOPATH", "GOMODCACHE", "GOPROXY", "GOSUMDB", "GOPRIVATE",
                            "GONOPROXY", "GONOSUMDB", "GOINSECURE", "PKG_CONFIG"))
-    policy.require(go.get("GOOS") == "linux" and go.get("GOARCH") == "amd64"
+    policy.require(go.get("GOOS") == "linux" and go.get("GOARCH") == arch
                    and go.get("CGO_ENABLED") == "1" and not go.get("GOFLAGS")
                    and not go.get("GOWORK") and not go.get("GOEXPERIMENT")
                    and go.get("GOPROXY") == "https://proxy.golang.org,direct"
@@ -332,6 +349,46 @@ def producer_candidates(root, source, before):
     if len(parents) == 3:
         return [(parents[2], "pull_request", before)]
     return [(before, "push", None)]
+
+
+def squash_pr_association(root, api, merged, before):
+    """Resolve a single-parent integration without trusting a commit message.
+
+    Only the exact uniquely merged same-repository PR with the original
+    current base and identical tracked tree qualifies. Missing Git objects,
+    stale associations, ambiguity and API failures never imply acceptance.
+    An empty complete association inventory retains the previous narrow
+    protected-push comparison for non-PR integrations.
+    """
+    policy.require(producer_candidates(root, merged, before) == [(before, "push", None)],
+                   "not an exact single-parent integration")
+    path = "commits/" + merged + "/pulls?per_page=100"
+    prs = array_pages(lambda page: api.get(path if page == 1 else path + "&page=" + str(page)))
+    if not prs:
+        return None
+    policy.require(len(prs) == 1, "ambiguous single-parent PR association")
+    pr = prs[0]
+    head, base = pr["head"], pr["base"]
+    source = head["sha"]
+    policy.require(candidate.positive(pr.get("id")) and candidate.positive(pr.get("number"))
+                   and pr.get("state") == "closed"
+                   and isinstance(pr.get("merged_at"), str)
+                   and re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", pr["merged_at"])
+                   and pr.get("merge_commit_sha") == merged
+                   and isinstance(head.get("ref"), str) and bool(head["ref"])
+                   and head.get("repo", {}).get("id") == REPO_ID
+                   and base.get("repo", {}).get("id") == REPO_ID
+                   and base.get("ref") == "v1" and base.get("sha") == before,
+                   "unverified single-parent PR association")
+    exact(root, source)
+    policy.require(source != merged and source != before
+                   and git(root, "merge-base", before, source).decode().strip() == before
+                   and tree_inputs(root, source)[0] == tree_inputs(root, merged)[0],
+                   "single-parent PR source is stale or has a different tree")
+    # Retain the identity and original head/base, not mutable PR title/body.
+    return {"id": pr["id"], "number": pr["number"], "merged_at": pr["merged_at"],
+            "merge_commit_sha": merged, "source": source, "base": before,
+            "head_ref": head["ref"]}
 
 
 def merged_pr_association(api, run, source, base, merged):
@@ -467,7 +524,51 @@ def verify_receipt(receipt, job, identity, expected, eligible):
     return result
 
 
-def reuse_one(root, api, expected, source, event, base, now, stage, *, metadata_only=False, merged_source=None):
+def go_closure(root, source):
+    rows = []
+    for item in git(root, "ls-tree", "-r", "-z", source).split(b"\0"):
+        if not item:
+            continue
+        path = item.split(b"\t", 1)[1]
+        if (path.startswith((b"cmd/", b"internal/", b"tests/"))
+                or path.endswith((b".go", b".c", b".h", b".s", b".S", b".syso", b".mod", b".sum"))):
+            rows.append(item)
+    return hashlib.sha256(b"\0".join(rows)).hexdigest()
+
+
+def reviewed_regression(root, source):
+    try:
+        return (hashlib.sha256(git(root, "show", source + ":" + WORKFLOW)).hexdigest()
+                in (REVIEWED_REGRESSION_WORKFLOW, REVIEWED_REGRESSION_WORKFLOW_P2)
+                and go_closure(root, source) in (REVIEWED_GO_CLOSURE, REVIEWED_GO_CLOSURE_MCP_DESCRIPTIONS)
+                and not recipe_mismatches(root, source, {"Makefile": REVIEWED_REGRESSION_MAKEFILE}))
+    except FAILURES:
+        # A missing/unreviewed regression recipe must not discard otherwise
+        # valid static evidence. The independent regression groups execute.
+        return False
+
+
+def regression_reuse(root, receipt, job, identity, expected, *, same_tree):
+    """Original actual Go steps, not inherited static or reused PASS.
+
+    The post-execution check binds clean checkout and identical tool inputs
+    to the original pre-check receipt. Python reads Git/event context and
+    still executes for the protected revision. No native/build evidence.
+    """
+    if (not same_tree or receipt["tree"] != expected["tree"]
+            or receipt["environment"] != expected["environment"]
+            or not reviewed_regression(root, expected["source"])
+            or not success_step(job, REGRESSION_INPUT_STEP)):
+        return {}
+    return {key: {**identity, "group": key,
+                  "input_sha256": digest({"tree": expected["tree"],
+                                          "environment": expected["environment"], "group": key}),
+                  "step": name}
+            for key, name in REGRESSION_STEPS.items() if success_step(job, name)}
+
+
+def reuse_one(root, api, expected, source, event, base, now, stage, *, metadata_only=False,
+              merged_source=None, squash_pr=None):
     p = plan(root, source, expected["source"], stage)
     if metadata_only and not p["metadata_only"]:
         print("STATIC_SOURCE_REUSE=UNAVAILABLE reason=NOT_METADATA_ONLY", flush=True)
@@ -480,25 +581,53 @@ def reuse_one(root, api, expected, source, event, base, now, stage, *, metadata_
     if event == "pull_request" and stage == "protected":
         merged_source = expected["source"]
     if merged_source is not None:
-        policy.require(event == "pull_request"
-                       and producer_candidates(root, merged_source, base) == [(source, event, base)]
+        parents = producer_candidates(root, merged_source, base)
+        if squash_pr is None:
+            associated = parents == [(source, event, base)]
+        else:
+            associated = (parents == [(base, "push", None)]
+                          and squash_pr["source"] == source and squash_pr["base"] == base
+                          and squash_pr["merge_commit_sha"] == merged_source)
+        policy.require(event == "pull_request" and associated
                        and tree_inputs(root, merged_source)[0] == p["base_tree"],
                        "unverified merged PR ancestry or tree")
     run = producer_run(api, source, event, base, merged_source=merged_source)
+    if squash_pr is not None:
+        association = run.get("_merged_pr_identity") or run["pull_requests"][0]
+        policy.require(association.get("number") == squash_pr["number"]
+                       and run.get("head_branch") == squash_pr["head_ref"],
+                       "single-parent PR/run association mismatch")
+        if "_merged_pr_identity" in run:
+            policy.require(association.get("id") == squash_pr["id"]
+                           and association.get("merged_at") == squash_pr["merged_at"],
+                           "single-parent PR identity mismatch")
     receipt, job, identity = read_original(api, run, now)
     latest = producer_run(api, source, event, base, merged_source=merged_source)
     policy.require(latest == run, "original run inventory changed during read")
+    if squash_pr is not None:
+        policy.require(squash_pr_association(root, api, merged_source, base) == squash_pr,
+                       "single-parent PR association changed during read")
     policy.require(receipt.get("tree") == p["base_tree"], "original source tree mismatch")
-    return verify_receipt(receipt, job, identity, expected, p["static"])
+    selected = verify_receipt(receipt, job, identity, expected, p["static"])
+    if stage == "protected" and event == "pull_request" and not metadata_only:
+        selected.update(regression_reuse(root, receipt, job, identity, expected,
+                                         same_tree=p["same_tree"]))
+    return selected
 
 
 def reuse(root, api, expected, before, now):
-    source, event, base = producer_candidates(root, expected["source"], before)[0]
+    event = "push"
     try:
+        source, event, base = producer_candidates(root, expected["source"], before)[0]
+        if event == "push":
+            pr = squash_pr_association(root, api, expected["source"], before)
+            if pr is not None:
+                return reuse_one(root, api, expected, pr["source"], "pull_request", before,
+                                 now, "protected", squash_pr=pr)
         return reuse_one(root, api, expected, source, event, base, now, "protected")
     except FAILURES:
-        # Optional optimization: a missing/failed/expired/unverified
-        # original means real execution, never a broken acceptance gate.
+        # An unverifiable integrated PR is not permission to search for an
+        # older successful producer. Execute current checks on uncertainty.
         print("STATIC_SOURCE_REUSE=UNAVAILABLE event=" + event, flush=True)
         return {}
 
@@ -527,11 +656,19 @@ def reuse_metadata_pr(root, api, expected, base, now):
                            "protected base run changed during direct original read")
             return selected
         parents = git(root, "rev-list", "--parents", "-n", "1", base).decode().split()
-        if (len(parents) == 3 and parents[0] == base
-                and tree_inputs(root, parents[2])[0] == eligibility["base_tree"]):
+        original_head = None
+        squash_pr = None
+        if len(parents) == 3 and parents[0] == base:
+            original_head = parents[2]
+        elif len(parents) == 2 and parents[0] == base:
+            squash_pr = squash_pr_association(root, api, base, parents[1])
+            if squash_pr is not None:
+                original_head = squash_pr["source"]
+        if original_head and tree_inputs(root, original_head)[0] == eligibility["base_tree"]:
             try:
-                original = reuse_one(root, api, expected, parents[2], "pull_request", parents[1],
-                                     now, "pr", metadata_only=True, merged_source=base)
+                original = reuse_one(root, api, expected, original_head, "pull_request", parents[1],
+                                     now, "pr", metadata_only=True, merged_source=base,
+                                     squash_pr=squash_pr)
                 policy.require(producer_run(api, base, "push", None) == protected_run,
                                "protected base run changed during direct original read")
                 selected = {**original, **selected}
@@ -612,17 +749,18 @@ def prepare(root, source, directory, env, token):
         selected = {}
         reason = exc.reason if isinstance(exc, InputUnavailable) else phase
         print("STATIC_SOURCE_REUSE=UNAVAILABLE reason=" + reason, flush=True)
-    for key in GROUPS:
+    groups = (*GROUPS, *REGRESSION_STEPS)
+    for key in groups:
         print("STATIC_SOURCE_CHECK", key, "REUSED" if key in selected else "EXECUTE", flush=True)
-    print(f"STATIC_SOURCE_PREPARE elapsed_s={time.monotonic()-started:.3f} reused={len(selected)}/{len(GROUPS)}", flush=True)
+    print(f"STATIC_SOURCE_PREPARE elapsed_s={time.monotonic()-started:.3f} reused={len(selected)}/{len(groups)}", flush=True)
     with Path(env["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as out:
-        for key in GROUPS:
+        for key in groups:
             out.write(f"{key}_reused={'true' if key in selected else 'false'}\n")
     summary = env.get("GITHUB_STEP_SUMMARY")
     if summary:
         with Path(summary).open("a", encoding="utf-8") as out:
-            out.write("## Static source checks\n\n")
-            for key in GROUPS:
+            out.write("## Original source checks\n\n")
+            for key in groups:
                 proof = selected.get(key)
                 if proof:
                     out.write(f"- {key}: verified original run {proof['run_id']}, attempt {proof['attempt']}, job {proof['job_id']}, artifact {proof['artifact_id']}.\n")
@@ -652,6 +790,18 @@ def record(root, source, directory, env):
         out.write("ready=" + str(written).lower() + "\n")
 
 
+def verify_inputs(root, source, directory, env):
+    hosted_context(env, source)
+    policy.require(reviewed_regression(root, source)
+                   and not any(env.get(key) for key in ("GO", "PYTHON", "MAKEFLAGS", "MFLAGS")),
+                   "unreviewed regression inputs")
+    initial = load_json((directory / "inputs.json").read_bytes())
+    expected = inputs(root, source, env)
+    policy.require(all(initial[k] == v for k, v in expected.items()),
+                   "regression inputs changed during execution")
+    print("CI_REGRESSION_INPUTS=UNCHANGED", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest="action", required=True)
@@ -659,7 +809,7 @@ def main():
     p.add_argument("--base", required=True)
     p.add_argument("--head", required=True)
     p.add_argument("--stage", choices=("pr", "protected", "release"), default="pr")
-    for action in ("prepare", "record"):
+    for action in ("prepare", "record", "verify-inputs"):
         p = subs.add_parser(action, help="internal hosted quality adapter")
         p.add_argument("--source", required=True)
         p.add_argument("--directory", required=True, type=Path)
@@ -677,8 +827,10 @@ def main():
         os.environ.pop("GITHUB_TOKEN", None)
         if a.action == "prepare":
             prepare(ROOT, a.source, a.directory, os.environ, token)
-        else:
+        elif a.action == "record":
             record(ROOT, a.source, a.directory, os.environ)
+        else:
+            verify_inputs(ROOT, a.source, a.directory, os.environ)
     return 0
 
 

@@ -203,7 +203,7 @@ func (s *Service) operationGetView(ctx context.Context, principal RequestPrincip
 func (s *Service) registerOperationReadTools(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{
 		Name:        "operation_get",
-		Description: "Read an authorized original by operation_id or up to 16 distinct operation_ids with a shared wait budget and per-item results. Optional sections select receipt, diagnostic, recovery, readiness or transfer. Original single-ID default: durable state, native ID, next_action and typed durable diagnostic plus bounded recovery_navigation (follow original_link/recent_recoveries or next_action; inspect before reconciling); recorded output metadata is not live output availability. Receipt resources identify affected/source/created objects when available; created IDs require verified success. created_at_ns and updated_at_ns are exact decimal strings. Historical IDs are not live availability. Optional wait_ms (0..20000) only polls; it never cancels or retries. UNKNOWN may have dispatched native work: verify read-only post-state or request host review before further effects.",
+		Description: "Read an authorized original, or batch up to 16 IDs with a shared wait budget and per-item results. Default: durable state, native ID, diagnostic, next_action and recovery_navigation; sections select receipt/diagnostic/recovery/readiness/transfer. Created IDs require verified success; historical IDs/output metadata do not prove live availability. Timestamps ending _ns are exact decimal strings. wait_ms polls only. UNKNOWN may have dispatched work: inspect read-only post-state or request Host review.",
 		Annotations: readToolAnnotations(),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in operationGetInput) (*mcp.CallToolResult, operationGetResult, error) {
 		principal, err := s.requestPrincipal(req)
@@ -287,7 +287,7 @@ func (s *Service) registerOperationReadTools(server *mcp.Server) {
 
 	addStrictTool(server, &mcp.Tool{
 		Name:        "operation_list",
-		Description: "List authorized durable Operations by box_id, paired resource_type/resource_id, work_ref, agent_ref, actor, action, state or bounded time/cursor filters. Use after reconnect to find an original operation_id, then call operation_get. Empty results never prove an effect did not occur; client labels do not grant access.",
+		Description: "Find authorized durable Operations by resource, Box, correlation labels, actor/action/state or time filters. After reconnect, find original IDs then operation_get. Empty results do not prove no effect; labels do not grant access.",
 		Annotations: readToolAnnotations(),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in operationListInput) (*mcp.CallToolResult, operationListResult, error) {
 		principal, err := s.requestPrincipal(req)

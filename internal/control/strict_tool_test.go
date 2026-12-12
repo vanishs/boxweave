@@ -91,6 +91,11 @@ func TestS2AllPublicToolSchemasRejectUnknownArguments(t *testing.T) {
 				t.Fatal("clone advertises unsupported artifact input")
 			}
 		case "operation_recover":
+			for _, marker := range []string{"read-only", "LOCAL_REVIEW_CONTAINED_UNKNOWN", "review_sha256", "may delete", "never retries DELETE", "separate recovery/review Operations"} {
+				if !strings.Contains(tool.Description, marker) {
+					t.Fatalf("recovery description missing standalone safeguard %q", marker)
+				}
+			}
 			raw, e := json.Marshal(tool.InputSchema)
 			if e != nil {
 				t.Fatal(e)

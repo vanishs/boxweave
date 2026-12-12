@@ -54,7 +54,7 @@ func specForClaim(f state.ForwardClaim) native.ForwardSpec {
 func (s *Service) registerForwardTools(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{
 		Name:        "port_forward_list",
-		Description: "List authorized same-Project instance-owned TCP/UDP proxy claims, optionally filtered by box_id. native_verified is an independent exact-device observation, not packet or LAN reachability proof; incomplete native checks are false. Page limit 1..50 (default 20); follow next_cursor.",
+		Description: "List authorized same-Project instance-owned TCP/UDP proxy claims, optionally by Box. native_verified means independent exact-device observation, not packet/LAN reachability; incomplete checks are false. Page limit 1..50 (default 20).",
 		Annotations: readToolAnnotations(),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in forwardListInput) (*mcp.CallToolResult, forwardListResult, error) {
 		principal, err := s.requestPrincipal(req)
@@ -123,7 +123,7 @@ func (s *Service) registerForwardTools(server *mcp.Server) {
 
 	addStrictTool(server, &mcp.Tool{
 		Name:        "port_forward_create",
-		Description: "Create one TCP/UDP instance-native proxy to guest 127.0.0.1:guest_port on an exact owned Box with native status Running or Ready (not a guest-readiness proof). Host bind defaults to 127.0.0.1 loopback. All binds require native restricted.devices.proxy=allow; inspect host_status.native.project_permissions and external_forward_policy before creating. External binds require confirm_external_exposure AND trusted host-local policy. A fresh installer-created service defaults to all; unset or empty service policy denies external binds. Explicit all policy permits assigned Host IPs and 0.0.0.0/:: wildcard listeners, potentially including public interfaces. Legacy exact allowlists remain supported. Never expose without the operator's authorization; foreign targets are forbidden. An async receipt is NOT proof of listener reachability; use operation_get, port_forward_list and separate packet checks. Never blindly retry UNKNOWN.",
+		Description: "Create one TCP/UDP instance-native proxy to guest 127.0.0.1:guest_port on a Running/Ready Box (not readiness proof). Host bind defaults to loopback 127.0.0.1. Requires restricted.devices.proxy=allow; check host_status.native.project_permissions and external_forward_policy. External binds require confirm_external_exposure and trusted Host-local policy. Fresh installer defaults all; unset/empty denies external binds. all permits assigned Host IPs and wildcard 0.0.0.0/::, possibly public; legacy exact allowlists supported. Expose only with operator authorization. Receipt is not reachability: verify operation_get, port_forward_list and packet checks.",
 		Annotations: mutationAnnotations(true),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in forwardCreateInput) (*mcp.CallToolResult, state.Receipt, error) {
 		principal, err := s.requestPrincipal(req)
@@ -217,7 +217,7 @@ func (s *Service) registerForwardTools(server *mcp.Server) {
 
 	addStrictTool(server, &mcp.Tool{
 		Name:        "port_forward_delete",
-		Description: "Remove only a previously verified same-Project instance-owned proxy by forward_id. A durable original Operation, exact native device check, ETag mutation and post-read are required. Native ambiguity remains UNKNOWN; no arbitrary network/foreign device deletion.",
+		Description: "Remove a previously verified same-Project instance-owned proxy by forward_id. Requires original Operation, exact native device/ETag mutation and post-read; native ambiguity remains UNKNOWN. No arbitrary network or foreign device deletion.",
 		Annotations: mutationAnnotations(true),
 	}, s.operateForwardDelete)
 }

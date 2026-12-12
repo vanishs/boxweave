@@ -47,6 +47,12 @@ class ChangeScopeTests(unittest.TestCase):
         env = dict(os.environ, CI_EVENT_NAME=event, CI_REF=ref,
                    CI_BEFORE_SHA=self.base if before is None else before,
                    CI_BASE_REF=base_ref, GITHUB_OUTPUT=str(result))
+        if event == "pull_request":
+            event_file = self.repo / ".git" / "quality-event.json"
+            event_file.write_text(json.dumps(self.native_event()))
+            env.update(GITHUB_EVENT_NAME=event, GITHUB_REF=ref,
+                       GITHUB_EVENT_PATH=str(event_file), GITHUB_RUN_ATTEMPT="1",
+                       BW_SOURCE_FORCE_FULL="")
         proc = subprocess.run([sys.executable, str(CHECKER)], cwd=self.repo,
                               env=env, text=True, capture_output=True, check=True)
         self.assertIn("CI_CHANGE_SCOPE=", proc.stdout)
@@ -531,6 +537,69 @@ class ChangeScopeTests(unittest.TestCase):
         (self.repo / "README.md").chmod(0o755)
         self.commit("README.md")
         self.assertEqual(self.native_result(), "EXECUTE_UNVERIFIABLE")
+
+    def test_shared_independent_python_plan_and_whole_pr_obligations(self):
+        offline = "scripts/release_dry_run.py"
+        developer = "dev/doc_audit.py"
+        skill = ".agents/skills/boxweave-verification/SKILL.md"
+        for name in (offline, developer, skill):
+            self.write(name, "baseline\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "independent baseline")
+        self.base = self.git("rev-parse", "HEAD")
+        self.git("update-ref", "refs/remotes/origin/v1", self.base)
+        def result():
+            return self.classify(event="pull_request", ref="refs/pull/42/merge", base_ref="v1")
+        for name in (offline, developer, skill):
+            self.write(name, "changed\n")
+            self.commit(name)
+            self.assertEqual(result()["reason"], "INDEPENDENT_PYTHON")
+            self.assertEqual((result()["full"], result()["python"], result()["catalog"]),
+                             ("false", "true", "false"))
+        for specialty in (False, True):
+            self.assertEqual(self.native_result(specialty=specialty), "DEFERRED_INDEPENDENT_PYTHON")
+        self.write("internal/state/fixture.go", "package state\n")
+        self.commit("internal/state/fixture.go")
+        self.write(developer, "second edit\n")
+        self.commit(developer)
+        self.assertEqual((result()["full"], result()["python"]), ("true", "true"))
+        self.assertEqual(self.native_result(), "EXECUTE_IMPACT_OR_UNKNOWN")
+
+    def test_independent_scope_new_deleted_shared_and_forced_are_full(self):
+        name = "dev/doc_audit.py"
+        self.write(name, "baseline\n")
+        self.commit(name)
+        self.base = self.git("rev-parse", "HEAD")
+        self.git("update-ref", "refs/remotes/origin/v1", self.base)
+        def result():
+            return self.classify(event="pull_request", ref="refs/pull/42/merge", base_ref="v1")
+        self.write(name, "changed\n")
+        self.commit(name)
+        self.assertEqual(result()["full"], "false")
+        event_file = self.repo / ".git" / "event.json"
+        event_file.write_text(json.dumps(self.native_event()))
+        env = {"CI_EVENT_NAME": "pull_request", "CI_REF": "refs/pull/42/merge",
+               "CI_BASE_REF": "v1", "GITHUB_EVENT_NAME": "pull_request",
+               "GITHUB_REF": "refs/pull/42/merge", "GITHUB_EVENT_PATH": str(event_file),
+               "GITHUB_RUN_ATTEMPT": "1", "BW_SOURCE_FORCE_FULL": "1"}
+        with chdir(self.repo), patch.dict(os.environ, env):
+            self.assertEqual(scope.classify(), (True, "SOURCE_FORCED_FULL", True))
+        for path in ("scripts/new.py", "scripts/release_licenses.py",
+                     "scripts/ci_change_scope.py", "internal/native/fixture.md",
+                     ".github/workflows/quality-gate.yml", "VERSION"):
+            self.git("reset", "--hard", self.base)
+            self.write(path, "new input\n")
+            self.commit(path)
+            self.assertEqual(result()["full"], "true", path)
+        self.git("reset", "--hard", self.base)
+        self.git("rm", name)
+        self.git("commit", "-qm", "delete independent code")
+        self.assertEqual(result()["full"], "true")
+        self.git("reset", "--hard", self.base)
+        self.write(name, "changed\n")
+        self.commit(name)
+        self.git("update-ref", "refs/remotes/origin/v1", self.git("rev-parse", "HEAD"))
+        self.assertEqual(result()["full"], "true")
 
     def test_native_workflow_routes_and_independent_schema(self):
         root = CHECKER.resolve().parents[1] / ".github/workflows"

@@ -124,7 +124,42 @@ def census(api,path,key):
     return counted_pages(lambda page:api.request(path+(sep+"page="+str(page) if page>1 else "")),key)
 
 
-def capture(api,source,event,run_id=None):
+def pr_observation(row, number):
+    """Keep only exact, sanitized current PR identity, never mutable run proof."""
+    require(isinstance(row,dict) and positive(number) and row.get("number")==number
+            and row.get("state") in ("open","closed"), "invalid current PR observation")
+    head,base=row.get("head",{}),row.get("base",{})
+    require(isinstance(head,dict) and isinstance(base,dict)
+            and base.get("ref")=="v1" and base.get("repo",{}).get("id")==REPO_ID
+            and base["repo"].get("full_name")==REPO
+            and all(isinstance(x.get("sha"),str) and SHA.fullmatch(x["sha"]) for x in (head,base))
+            and positive(head.get("repo",{}).get("id")), "wrong current PR identity")
+    return {"number":number,"state":row["state"],"head":head["sha"],"base":base["sha"],
+            "head_repository_id":head["repo"]["id"]}
+
+
+def relevance(observation,pr,source,base):
+    if observation is None:
+        return "CURRENT_PR_NOT_OBSERVED"
+    require(isinstance(observation,dict)
+            and set(observation)=={"number","state","head","base","head_repository_id"}
+            and positive(observation["number"]) and observation["number"]==pr
+            and observation["state"] in ("open","closed")
+            and positive(observation["head_repository_id"])
+            and all(isinstance(observation[x],str) and SHA.fullmatch(observation[x])
+                    for x in ("head","base")), "invalid sanitized current PR")
+    if observation["head_repository_id"]!=REPO_ID:
+        return "FOREIGN_PR_UNVERIFIED"
+    if observation["head"]!=source:
+        return "SUPERSEDED_HEAD"
+    if observation["base"]!=base:
+        return "STALE_BASE"
+    if observation["state"]!="open":
+        return "PR_CLOSED"
+    return "CURRENT_HEAD_BASE_OBSERVED"
+
+
+def capture(api,source,event,run_id=None,*,pr=None):
     require(SHA.fullmatch(source) and event in EVENTS,"invalid exact source/event")
     if run_id is not None:
         require(positive(run_id),"invalid run ID")
@@ -154,8 +189,12 @@ def capture(api,source,event,run_id=None):
         require(path_of(final)==path_of(run) and all(final.get(k)==run.get(k) for k in fields),
                 "run changed during capture; take another snapshot")
         output.append({"run":run,"attempts":attempts})
-    return {"format":1,"repository":REPO,"source":source,"event":event,"inventory":origin,
+    result={"format":1,"repository":REPO,"source":source,"event":event,"inventory":origin,
             "total_count":len(output),"runs":output}
+    if pr is not None:
+        require(event=="pull_request" and positive(pr),"invalid current PR request")
+        result["current_pr"]=pr_observation(api.request("pulls/"+str(pr)),pr)
+    return result
 
 
 def git_at(root,source,path):
@@ -193,6 +232,8 @@ def routes(root,source,event,base=None,ref=None):
         if scoped_native:
             native_jobs["release-version-scope"]="OPTIONAL"
     scope="UNKNOWN"
+    exact_impact="CI_INDEPENDENT_PYTHON=PASS" in q
+    rows=None
     conditional_native_scope=False
     specialty_scope={}
     conditional_distribution_build=False
@@ -205,10 +246,30 @@ def routes(root,source,event,base=None,ref=None):
                                               stderr=subprocess.DEVNULL,text=True,timeout=15).strip()
                 paths=subprocess.check_output(["git","-C",str(root),"diff","--name-only","--no-renames","-z",merge,source,"--"],timeout=15)
                 paths=[p.decode("utf-8") for p in paths.split(b"\0") if p]
-                from ci_change_scope import docs_only
-                scope="DOCS_ONLY" if docs_only(paths) else "FULL"
+                from ci_change_scope import docs_only, independent_python_delta, native_text_doc, regular_pr_delta
+                if exact_impact:
+                    # The current classifier requires the supplied exact
+                    # event base to be the unique ancestor and regular
+                    # modes, not just an extension from a merge-base diff.
+                    ancestors=subprocess.check_output(["git","-C",str(root),"merge-base","--all",base,source],
+                                                      stderr=subprocess.DEVNULL,text=True,timeout=15).split()
+                    scope="FULL"
+                    if ancestors==[base]:
+                        raw=subprocess.check_output(["git","-C",str(root),"diff","--raw","--no-abbrev",
+                                                     "--no-renames","--no-ext-diff","-z",base,source,"--"],timeout=15)
+                        try:
+                            rows=regular_pr_delta(raw)
+                        except ValueError:
+                            rows=None
+                        if rows and all(native_text_doc(p) for p,_ in rows):
+                            scope="DOCS_ONLY"
+                        elif rows and independent_python_delta(rows):
+                            scope="INDEPENDENT_CONDITIONAL"
+                else:
+                    scope="DOCS_ONLY" if docs_only(paths) else "FULL"
             except (subprocess.SubprocessError,OSError,UnicodeError):
                 paths=None
+                rows=None
         else:
             paths=None
         # The exact event and journal proof are runtime inputs. A VERSION
@@ -217,9 +278,15 @@ def routes(root,source,event,base=None,ref=None):
         if "--native" in n and "Verify complete exact-head development native impact" in n:
             # The runtime event, mode, base and forced-full override may refuse
             # an otherwise eligible path set. Never infer a native PASS.
-            from ci_change_scope import NATIVE_OFFLINE_RELEASE, native_text_doc
-            conditional_native_scope = conditional_native_scope or bool(paths and all(
-                native_text_doc(p) or p in NATIVE_OFFLINE_RELEASE for p in paths))
+            from ci_change_scope import NATIVE_OFFLINE_RELEASE, native_text_doc, independent_python_path
+            if exact_impact:
+                conditional_native_scope = conditional_native_scope or bool(rows and all(
+                    native_text_doc(p) or (status=="M" and p in NATIVE_OFFLINE_RELEASE) or
+                    (scope=="INDEPENDENT_CONDITIONAL" and status=="M" and independent_python_path(p))
+                    for p,status in rows))
+            else:
+                conditional_native_scope = conditional_native_scope or bool(paths and all(
+                    native_text_doc(p) or p in NATIVE_OFFLINE_RELEASE for p in paths))
         conditional_distribution_build="prebuilt-build:" in q and (paths is None or paths==["VERSION"])
         if not combined:
             expected[S1]=expected[DIST]="CONDITIONAL_SCOPE"
@@ -252,9 +319,13 @@ def routes(root,source,event,base=None,ref=None):
             except subprocess.CalledProcessError:
                 continue
             if "  impact-scope:" in wf:
-                from ci_change_scope import SPECIALTY_RELEASE_ONLY, native_text_doc
-                specialty_scope[specialty]=bool(paths is None or paths==["VERSION"] or (
-                    paths and all(native_text_doc(p) or p in SPECIALTY_RELEASE_ONLY for p in paths)))
+                from ci_change_scope import SPECIALTY_RELEASE_ONLY, native_text_doc, independent_python_path
+                eligible = (bool(rows and all(native_text_doc(p) or
+                            (status=="M" and (p in SPECIALTY_RELEASE_ONLY or
+                             (scope=="INDEPENDENT_CONDITIONAL" and independent_python_path(p))))
+                            for p,status in rows)) if exact_impact else
+                            bool(paths and all(native_text_doc(p) or p in SPECIALTY_RELEASE_ONLY for p in paths)))
+                specialty_scope[specialty]=bool(paths is None or paths==["VERSION"] or eligible)
                 expected[specialty]=path_route(specialty)
     elif event=="push":
         if ref=="v1":
@@ -283,7 +354,8 @@ def routes(root,source,event,base=None,ref=None):
         # Never infer that a release request requires a fresh build.
         scope="MANUAL_CONDITIONAL"
     return {"scope":scope,"combined":combined,"parallel_distribution":parallel_distribution,"native_dag":dag,"native_jobs":native_jobs,"conditional_native_scope":conditional_native_scope,"specialty_scope":specialty_scope,"conditional_distribution_build":conditional_distribution_build,"ref":ref,"expected_workflows":expected,
-            "note":"Path expectations are advisory; GitHub path limits, fork and workflow inputs may affect scheduling."}
+            "runtime_scope_conditional":exact_impact and event=="pull_request" and scope=="DOCS_ONLY",
+            "note":"Path expectations are advisory; GitHub event identity, file modes, fork, overrides and workflow inputs may affect scheduling."}
 
 
 def observed_dependencies(path, route, name, names):
@@ -465,17 +537,87 @@ def jobs_for(entry,source,event):
     return history,latest,aliases
 
 
+SOURCE_GROUPS={"format","yaml","shell","vet","model","race"}
+ARCH_REASON={"FORCED_SCOPE","SOURCE_CONTEXT","INPUTS","CHECKOUT_RECIPE","RUNNER_ENVIRONMENT",
+             "TOOL_ENVIRONMENT","TARGET_ENVIRONMENT","ORIGINAL_PROOF","ORIGINAL_READ_UNAVAILABLE",
+             "RECORD_INPUTS_MISSING","INPUTS_CHANGED","RECEIPT_WRITE"}
+ARCH_JOB=re.compile(r"(?:distribution(?:-build)? / )?v1-linux-(amd64|arm64)-cgobuild")
+ARCH_TEST="Full architecture Go regression"
+ARCH_BUILD="Verify native target, source version, CGO and build exact candidate"
+
+
+def source_build_observations(raw):
+    """Fixed literal output only; the records are not adoption authority."""
+    result={}
+    groups={}
+    def add(key,value):
+        require(key not in result,"duplicate source/build observation")
+        result[key]=value
+    for original in raw.splitlines():
+        line=native_perf.STAMP.sub("",native_perf.ANSI.sub("",original))
+        m=re.fullmatch(r"STATIC_SOURCE_CHECK (format|yaml|shell|vet|model|race) (REUSED|EXECUTE)",line)
+        if m:
+            require(m[1] not in groups,"duplicate source group observation")
+            groups[m[1]]=m[2]
+            continue
+        m=re.fullmatch(r"CI_ARCHITECTURE_REGRESSION=(EXECUTE|REUSED) arch=(amd64|arm64) elapsed_s=([0-9]{1,6}(?:\.[0-9]{1,6})?)",line)
+        if m:
+            add("architecture",{"mode":m[1],"arch":m[2],"prepare_s":float(m[3])})
+            continue
+        m=re.fullmatch(r"CI_ARCHITECTURE_ORIGINAL_RETAINED=(true|false)",line)
+        if m:
+            add("retained",m[1]=="true")
+            continue
+        m=re.fullmatch(r"CI_ARCHITECTURE_(FALLBACK|RECORD_REFUSED)=([A-Z_]+)",line)
+        if m:
+            add(m[1].lower(),m[2])
+            continue
+        m=re.fullmatch(r"CI_CANDIDATE_(COMPILE|LICENSE_SMOKE)_SECONDS=([0-9]{1,6}(?:\.[0-9]{1,6})?)",line)
+        if m:
+            add(m[1].lower()+"_s",float(m[2]))
+    if groups:
+        result["static_groups"]=groups
+    return validate_source_build(result)
+
+
+def validate_source_build(value):
+    require(isinstance(value,dict) and set(value)<={"architecture","retained","fallback","record_refused",
+            "compile_s","license_smoke_s","static_groups"},"invalid source/build observations")
+    def duration(x):
+        return type(x) in (int,float) and 0<=x<=86400
+    if "architecture" in value:
+        a=value["architecture"]
+        require(isinstance(a,dict) and set(a)=={"mode","arch","prepare_s"}
+                and a["mode"] in ("EXECUTE","REUSED") and a["arch"] in ("amd64","arm64")
+                and duration(a["prepare_s"]),"invalid architecture observation")
+    if "retained" in value:
+        require(type(value["retained"]) is bool,"invalid original retention observation")
+    for key in ("fallback","record_refused"):
+        if key in value:
+            require(isinstance(value[key],str) and value[key] in ARCH_REASON,"invalid architecture reason")
+    for key in ("compile_s","license_smoke_s"):
+        if key in value:
+            require(duration(value[key]),"invalid candidate timing")
+    if "static_groups" in value:
+        groups=value["static_groups"]
+        require(isinstance(groups,dict) and set(groups)<=SOURCE_GROUPS
+                and all(x in ("EXECUTE","REUSED") for x in groups.values()),"invalid source group observation")
+    return value
+
+
 def expected_jobs(path,route,event,same_repo):
     scope=route.get("scope","UNKNOWN")
     if path==QUALITY:
         jobs={"quality-gate":"REQUIRED"}
         if route.get("combined"):
             s1="REQUIRED" if (scope=="FULL" and event=="pull_request") or (event=="push" and route.get("ref")=="feat/v1-s1-foundation-20261108") else "SKIP_BY_SCOPE" if event=="push" and route.get("ref")=="v1" else "CONDITIONAL"
-            if scope=="DOCS_ONLY":s1="SKIP_BY_SCOPE"
+            if scope=="DOCS_ONLY":s1="CONDITIONAL" if route.get("runtime_scope_conditional") else "SKIP_BY_SCOPE"
             jobs["source-s1 / build-test"]=s1
             jobs["distribution / v1-candidate-change-scope"]="REQUIRED" if event in ("push","pull_request") else "CONDITIONAL"
             for name in ("v1-source-quality-release-tooling","v1-linux-amd64-cgobuild","v1-linux-arm64-cgobuild","v1-exact-source-two-arch-manifest"):
-                jobs["distribution / "+name]="SKIP_BY_SCOPE" if scope=="DOCS_ONLY" else ("REQUIRED" if scope=="FULL" else "CONDITIONAL")
+                jobs["distribution / "+name]=("CONDITIONAL" if route.get("runtime_scope_conditional") else
+                                              "SKIP_BY_SCOPE" if scope=="DOCS_ONLY" else
+                                              "REQUIRED" if scope=="FULL" else "CONDITIONAL")
             for name in ("v1-prerelease-native-S2-isolated-runner","v1-prerelease-nested-S2.5-isolated-runner"):
                 jobs["distribution / "+name]="SKIP_BY_SCOPE"
             if route.get("parallel_distribution"):
@@ -563,6 +705,10 @@ def report(snapshot,source,event,*,pr=None,base=None,route=None,metric_records=N
     require((pr is None)==(base is None) and (pr is None or (positive(pr) and SHA.fullmatch(base))),
             "supply exact PR number and base together")
     route=route or {"scope":"UNKNOWN","expected_workflows":{}}
+    current=snapshot.get("current_pr")
+    if current is not None:
+        require(event=="pull_request" and pr is not None,"unbound current PR observation")
+    current_relevance=relevance(current,pr,source,base) if event=="pull_request" else "NOT_PR"
     seen=set();out=[];by_path={};execution_index={}
     for entry in snapshot["runs"]:
         run=entry["run"];run_identity(run,source,event)
@@ -607,7 +753,12 @@ def report(snapshot,source,event,*,pr=None,base=None,route=None,metric_records=N
         times=[j["execution_s"] for j in executed if j["execution_s"] is not None]
         start=stamp(run.get("created_at"));end=stamp(run.get("updated_at")) if run["status"]=="completed" else None
         elapsed=seconds(start,end)
+        costs={}
+        for job in executed:
+            if job["execution_s"] is not None:
+                costs[job["state"]]=round(costs.get(job["state"],0)+job["execution_s"],3)
         out.append({"id":rid,"path":path,"attempt":run["run_attempt"],"state":state(run),"association":association_state,
+                    "current_pr_relevance":current_relevance,"execution_s_by_state":costs,
                     "created_to_last_update_s":elapsed,"observed_execution_s":sum(times),
                     "observed_runner_minutes":round(sum(times)/60,3),"timed_jobs":len(times),
                     "untimed_jobs":len(executed)-len(times),
@@ -619,8 +770,8 @@ def report(snapshot,source,event,*,pr=None,base=None,route=None,metric_records=N
     if metric_records is not None:
         require(isinstance(metric_records,list),"invalid supplied job observations")
         for observation in metric_records:
-            require(isinstance(observation,dict) and set(observation) in ({"run_id","job_id","attempt","records","stages","diagnosis"},
-                                             {"run_id","job_id","attempt","records","stages","diagnosis","native_build"}),
+            required={"run_id","job_id","attempt","records","stages","diagnosis"}
+            require(isinstance(observation,dict) and required<=set(observation)<=required|{"native_build","source_build"},
                     "invalid supplied job observation")
             key=tuple(observation[k] for k in ("run_id","job_id","attempt"))
             require(all(positive(x) for x in key) and key in execution_index and key not in observed_jobs,
@@ -637,8 +788,14 @@ def report(snapshot,source,event,*,pr=None,base=None,route=None,metric_records=N
             diagnosis=observation["diagnosis"]
             require(diagnosis is None or diagnosis in LOG_CATEGORIES,"invalid diagnostic category")
             native = native_perf.validate(observation.get("native_build", {}))
+            source_build=validate_source_build(observation.get("source_build",{}))
+            if "architecture" in source_build:
+                job_arch=ARCH_JOB.fullmatch(execution_index[key]["name"])
+                require(job_arch is not None and job_arch[1]==source_build["architecture"]["arch"],
+                        "architecture observation belongs to another job")
             observation_fields = {"read_metrics": summary, "stage_timings": stages,
-                                  "supplied_log_category": diagnosis, "native_build": native}
+                                  "supplied_log_category": diagnosis, "native_build": native,
+                                  "source_build":source_build}
             execution_index[key].update(observation_fields)
             for run in out:
                 if run["id"]==key[0]:
@@ -672,7 +829,7 @@ def report(snapshot,source,event,*,pr=None,base=None,route=None,metric_records=N
                                       "signed_download_bytes":counter(signed_rows,"bytes_received"),
                                       "legacy_commands":counter(metric_rows,"commands")}
     return {"format":1,"scope":"ADVISORY_CI_DIAGNOSTICS","provenance":provenance,
-            "source":source,"event":event,"pr":pr,"base":base,"route":route,
+            "source":source,"event":event,"pr":pr,"base":base,"current_pr":current,"route":route,
             "workflow_checks":checks,"runs":out,
             "metrics":metrics.summarize(all_records) if all_records else {"state":"NOT_OBSERVED"},
             "supplied_job_observation_count":len(observed_jobs),"original_execution_count":len(execution_index),
@@ -716,7 +873,8 @@ def observe_log(raw,run_id,job_id,attempt):
     metrics.summarize(records)
     require(len(stages)<=1000 and len(records)<=10000,"oversized supplied observations")
     return {"run_id":run_id,"job_id":job_id,"attempt":attempt,"records":records,
-            "stages":stages,"diagnosis":diagnosis,"native_build":native_perf.parse(raw)}
+            "stages":stages,"diagnosis":diagnosis,"native_build":native_perf.parse(raw),
+            "source_build":source_build_observations(raw)}
 
 
 def markdown_report(result):
@@ -734,6 +892,13 @@ def markdown_report(result):
                      f"{shown(window['max_concurrent_completed_jobs'])} | {coverage['observed']}/{coverage['executions']} |")
     for r in result["runs"]:
         reads=r["supplied_read_totals"]
+        if r.get("current_pr_relevance") in ("SUPERSEDED_HEAD","STALE_BASE","PR_CLOSED","FOREIGN_PR_UNVERIFIED"):
+            lines.extend(["","Run "+str(r["id"])+": "+r["current_pr_relevance"]+
+                          "; retain the original verdict and inspect current-head checks separately."])
+        costs=r.get("execution_s_by_state",{})
+        if costs:
+            lines.extend(["","Run "+str(r["id"])+" observed execution seconds by original outcome: "+
+                          "; ".join(k+" "+str(v) for k,v in sorted(costs.items()))+"."])
         if any(j.get("diagnosis",{}).get("category")=="DRAFT_ACCEPTANCE_DEFERRED"
                for j in r["jobs"]):
             lines.extend(["","Run "+str(r["id"])+": required quality verdict is non-success; "
@@ -745,6 +910,27 @@ def markdown_report(result):
                       shown(reads["http_attempts"])+"; response bytes "+shown(reads["response_bytes"])+
                       "; signed download bytes "+shown(reads["signed_download_bytes"])+
                       "; CLI commands "+shown(reads["legacy_commands"])+"."])
+        # API step execution and supplied log markers are distinct. A
+        # reported REUSED marker, or a successful optional record step,
+        # cannot prove that original acceptance was actually adopted.
+        for job in r["original_executions"]:
+            if not ARCH_JOB.fullmatch(job["name"]):
+                continue
+            steps={s["name"]:s for s in job["steps"]}
+            if ARCH_TEST not in steps:
+                continue
+            test=steps[ARCH_TEST];build=steps.get(ARCH_BUILD,{})
+            data=job.get("source_build",{})
+            arch=data.get("architecture",{})
+            lines.extend(["",f"Architecture job [{job['id']}]({job['url']}): "
+                          f"test {test['state']} ({shown(test['elapsed_s'])} s); "
+                          f"candidate build {build.get('state','NOT_OBSERVED')} ({shown(build.get('elapsed_s'))} s); "
+                          f"compile {shown(data.get('compile_s'))} s; license/smoke {shown(data.get('license_smoke_s'))} s; "
+                          f"supplied preparation marker {arch.get('mode','NOT_OBSERVED')}; "
+                          f"receipt retention {shown(data.get('retained'))}."])
+            for key in ("fallback","record_refused"):
+                if key in data:
+                    lines.append("Supplied "+key+" category: "+data[key]+".")
         slow=sorted((j for j in r["original_executions"] if j["execution_s"] is not None),
                     key=lambda j:j["execution_s"],reverse=True)[:5]
         if slow:
@@ -856,7 +1042,7 @@ def main():
         else:
             token=os.environ.get("GH_TOKEN") if a.live else None
             require(not a.live or bool(token),"scoped GH_TOKEN unavailable; use supplied snapshot")
-            data=capture(Github(token,metrics=observed),a.source,a.event,a.run_id)
+            data=capture(Github(token,metrics=observed),a.source,a.event,a.run_id,pr=a.pr)
             if a.save_snapshot:
                 # Complete raw authorized metadata is private by default.
                 fd=os.open(a.save_snapshot,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)

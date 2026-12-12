@@ -160,6 +160,26 @@ class DiagnosticTests(unittest.TestCase):
         r["pull_requests"][0]["base"]["sha"]="d"*40
         self.assertEqual(self.evaluate(s)["runs"][0]["association"],"LIVE_BASE_CHANGED")
 
+    def test_current_pr_observation_separates_supersession_from_verdict_and_cost(self):
+        r=run(conclusion="failure")
+        s=snapshot(r,[[job(conclusion="failure"),job("aborted",101,conclusion="cancelled")]])
+        current={"number":PR,"state":"open","head":"c"*40,"base":BASE,"head_repository_id":ci.REPO_ID}
+        s["current_pr"]=current
+        data=self.evaluate(s)
+        observed=data["runs"][0]
+        self.assertEqual(observed["current_pr_relevance"],"SUPERSEDED_HEAD")
+        self.assertEqual(observed["state"],"FAIL")
+        self.assertEqual(observed["execution_s_by_state"],{"FAIL":60,"CANCELLED":60})
+        self.assertIn("SUPERSEDED_HEAD",ci.markdown_report(data))
+        for changes,expected in (({"head":SOURCE,"base":"d"*40},"STALE_BASE"),
+                                 ({"head":SOURCE,"state":"closed"},"PR_CLOSED"),
+                                 ({"head":SOURCE},"CURRENT_HEAD_BASE_OBSERVED"),
+                                 ({"head":SOURCE,"head_repository_id":1},"FOREIGN_PR_UNVERIFIED")):
+            s["current_pr"]={**current,**changes}
+            self.assertEqual(self.evaluate(s)["runs"][0]["current_pr_relevance"],expected)
+        s["current_pr"]={**current,"number":PR+1}
+        with self.assertRaises(ValueError):self.evaluate(s)
+
     def test_foreign_duplicate_incomplete_inventory_refused(self):
         base=snapshot(run(),[[job()]])
         changes=[
@@ -208,6 +228,31 @@ class DiagnosticTests(unittest.TestCase):
         for invalid in ([dict(obs,attempt=2)],[obs,obs],[dict(obs,diagnosis="unsafe-text")]):
             with self.assertRaises(ValueError):
                 self.evaluate(s,metric_records=invalid)
+
+    def test_source_architecture_markers_are_advisory_and_bound_to_job(self):
+        raw=("2026-12-12T07:33:02.6393773Z CI_ARCHITECTURE_REGRESSION=EXECUTE arch=arm64 elapsed_s=0.154\n"
+             "CI_ARCHITECTURE_FALLBACK=RUNNER_ENVIRONMENT\n"
+             "CI_ARCHITECTURE_RECORD_REFUSED=RECORD_INPUTS_MISSING\n"
+             "CI_ARCHITECTURE_ORIGINAL_RETAINED=false\n"
+             "CI_CANDIDATE_COMPILE_SECONDS=60.021\n"
+             "CI_CANDIDATE_LICENSE_SMOKE_SECONDS=1.879\n"
+             "echo CI_CANDIDATE_COMPILE_SECONDS=999\n")
+        obs=ci.observe_log(raw,RUN,100,1)
+        self.assertEqual(obs["source_build"]["architecture"],{"mode":"EXECUTE","arch":"arm64","prepare_s":0.154})
+        self.assertIs(obs["source_build"]["retained"],False)
+        arch=job("distribution-build / v1-linux-arm64-cgobuild")
+        arch["steps"][0]["name"]=ci.ARCH_TEST
+        s=snapshot(run(ci.QUALITY),[[arch]])
+        result=self.evaluate(s,metric_records=[obs])
+        self.assertIn("compile 60.021 s",ci.markdown_report(result))
+        self.assertIn("receipt retention False",ci.markdown_report(result))
+        arch["name"]="distribution-build / v1-linux-amd64-cgobuild"
+        with self.assertRaisesRegex(ValueError,"another job"):
+            self.evaluate(s,metric_records=[obs])
+        for bad in (raw+"CI_CANDIDATE_COMPILE_SECONDS=1\n","CI_ARCHITECTURE_FALLBACK=SECRET_TEXT\n"):
+            with self.assertRaises(ValueError):ci.observe_log(bad,RUN,100,1)
+        self.assertEqual(ci.source_build_observations("STATIC_SOURCE_CHECK race REUSED\n"),
+                         {"static_groups":{"race":"REUSED"}})
 
     def test_live_complete_multi_page_capture_and_race(self):
         r=run()
@@ -337,6 +382,19 @@ class DiagnosticTests(unittest.TestCase):
         self.assertNotIn("distribution / v1-linux-amd64-cgobuild",rows)
         self.assertIn("distribution-build / v1-linux-amd64-cgobuild",rows)
 
+    def test_capture_reads_current_pr_only_when_explicitly_requested(self):
+        r=run()
+        pr={"number":PR,"state":"open","head":{"sha":"c"*40,"repo":REPO},
+            "base":{"sha":BASE,"repo":REPO,"ref":"v1"},"body":"not retained"}
+        api=Mock()
+        api.request.side_effect=[r,{"total_count":1,"jobs":[job()]},r,pr]
+        result=ci.capture(api,SOURCE,"pull_request",RUN,pr=PR)
+        self.assertEqual(api.request.call_args_list[-1].args,("pulls/"+str(PR),))
+        self.assertEqual(result["current_pr"]["head"],"c"*40)
+        self.assertNotIn("body",result["current_pr"])
+        self.assertEqual(self.evaluate(result)["runs"][0]["current_pr_relevance"],"SUPERSEDED_HEAD")
+        with self.assertRaises(ValueError):ci.pr_observation({**pr,"number":PR+1},PR)
+
     def test_original_run_id_must_match_request(self):
         api=Mock()
         api.request.return_value=run()
@@ -356,6 +414,8 @@ class CommittedRoutes(unittest.TestCase):
             p=self.root/path;p.parent.mkdir(parents=True,exist_ok=True)
             p.write_text((ROOT/path).read_text())
         (self.root/"README.md").write_text("original\n")
+        (self.root/"dev").mkdir()
+        (self.root/"dev/doc_audit.py").write_text("original\n")
         self.git("add",".");self.git("commit","-qm","base")
         self.base=self.git("rev-parse","HEAD")
 
@@ -378,7 +438,7 @@ class CommittedRoutes(unittest.TestCase):
         self.assertEqual(ci.expected_jobs(ci.FORWARD,r,"pull_request",True)["install-policy (fresh)"],"CONDITIONAL")
         self.assertEqual(ci.expected_jobs(ci.SCHEMA,r,"pull_request",True)["upgrade_120"],"CONDITIONAL")
         self.assertEqual(ci.expected_jobs(ci.QUALITY,r,"pull_request",True)["distribution / v1-linux-amd64-cgobuild"],"SKIP_BY_SCOPE")
-        self.assertEqual(ci.expected_jobs(ci.QUALITY,r,"pull_request",True)["distribution-build / v1-linux-amd64-cgobuild"],"SKIP_BY_SCOPE")
+        self.assertEqual(ci.expected_jobs(ci.QUALITY,r,"pull_request",True)["distribution-build / v1-linux-amd64-cgobuild"],"CONDITIONAL")
         source=self.change("internal/native/forward.go")
         r=ci.routes(self.root,source,"pull_request",self.base)
         self.assertEqual(r["scope"],"FULL")
@@ -419,6 +479,39 @@ class CommittedRoutes(unittest.TestCase):
         # Uncommitted changes must not change the historical route.
         (self.root/ci.DAG).write_text("dirty\n")
         self.assertEqual(ci.routes(self.root,source,"pull_request",self.base),r)
+
+    def test_independent_python_candidate_scope_is_conditional(self):
+        source=self.change("dev/doc_audit.py")
+        route=ci.routes(self.root,source,"pull_request",self.base)
+        self.assertEqual(route["scope"],"INDEPENDENT_CONDITIONAL")
+        self.assertEqual(ci.expected_jobs(ci.QUALITY,route,"pull_request",True)["quality-gate"],"REQUIRED")
+        self.assertEqual(ci.expected_jobs(ci.QUALITY,route,"pull_request",True)["distribution-build / v1-linux-amd64-cgobuild"],"CONDITIONAL")
+        self.assertEqual(ci.expected_jobs(ci.DAG,route,"pull_request",True)["s2-native-blackbox"],"CONDITIONAL")
+        self.assertEqual(ci.expected_jobs(ci.SCHEMA,route,"pull_request",True)["upgrade_120"],"CONDITIONAL")
+        mixed=self.change("internal/native/fixture.go")
+        self.assertEqual(ci.routes(self.root,mixed,"pull_request",self.base)["scope"],"FULL")
+
+    def test_exact_raw_delta_refuses_new_independent_mode_and_non_docs(self):
+        for path in ("dev/go_failure_index.py","internal/note.md"):
+            self.git("checkout","--detach",self.base)
+            head=self.change(path)
+            route=ci.routes(self.root,head,"pull_request",self.base)
+            self.assertEqual(route["scope"],"FULL")
+            self.assertFalse(route["conditional_native_scope"])
+        self.git("checkout","--detach",self.base)
+        self.git("update-index","--chmod=+x","README.md")
+        self.git("commit","-qm","mode change")
+        route=ci.routes(self.root,self.git("rev-parse","HEAD"),"pull_request",self.base)
+        self.assertEqual(route["scope"],"FULL")
+        self.assertFalse(route["conditional_native_scope"])
+
+    def test_diverged_base_cannot_select_independent_scope(self):
+        head=self.change("dev/doc_audit.py")
+        self.git("checkout","--detach",self.base)
+        base=self.change("README.md")
+        route=ci.routes(self.root,head,"pull_request",base)
+        self.assertEqual(route["scope"],"FULL")
+        self.assertFalse(route["conditional_native_scope"])
 
     def test_version_delta_scope_is_conditional_not_native_pass(self):
         source=self.change("VERSION")
