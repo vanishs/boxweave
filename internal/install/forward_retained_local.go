@@ -26,7 +26,7 @@ func forwardLocalReviewValid(r ForwardUpgradeReview) bool {
 	if len(r.RetainedLocal) == 0 {
 		return true
 	}
-	if len(r.RetainedLocal) > 128 || len(r.RetainedLocal) != r.Pending || r.Transition != "FORWARD" ||
+	if len(r.RetainedLocal) > 128 || len(r.RetainedLocal) != r.Pending || (r.Transition != "FORWARD" && r.Transition != "DOWNGRADE") ||
 		r.RetainedCreateID != "" || r.RetainedCreateSHA != "" || r.RetainedUpdateID != "" || r.RetainedUpdateSHA != "" || len(r.PersistentBlockers) != 0 {
 		return false
 	}

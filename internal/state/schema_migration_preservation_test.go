@@ -206,5 +206,30 @@ func TestSchemaMigrationPreservesEveryHistoricalTableAndReplay(t *testing.T) {
 	if err := labelTx(t, s, func(tx *sql.Tx) error { return applyRegisteredMigrationTx(ctx, tx, product[0], productSeal) }); err != nil {
 		t.Fatal(err)
 	}
-	t.Log("covered all 25 historical tables and sqlite_sequence in demo and product edge; live/revoked/expired auth and original replay preserved")
+	reverse, err := ForwardSchemaRoute(9, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reverseSeal string
+	if err := labelTx(t, s, func(tx *sql.Tx) error {
+		var e error
+		reverseSeal, e = registeredMigrationDigestTx(ctx, tx, reverse[0], 9)
+		return e
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if reverseSeal != productSeal {
+		t.Fatal("reverse preservation seal changed")
+	}
+	if err := labelTx(t, s, func(tx *sql.Tx) error { return applyRegisteredMigrationTx(ctx, tx, reverse[0], reverseSeal) }); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(before, snapshot()) {
+		t.Fatal("reverse changed historical tables")
+	}
+	verify()
+	if err := labelTx(t, s, func(tx *sql.Tx) error { return applyRegisteredMigrationTx(ctx, tx, reverse[0], reverseSeal) }); err != nil {
+		t.Fatal(err)
+	}
+	t.Log("covered all 25 historical tables and sqlite_sequence in demo and product round trip; live/revoked/expired auth and original replay preserved")
 }

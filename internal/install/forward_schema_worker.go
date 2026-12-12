@@ -47,7 +47,14 @@ func runForwardSchemaWorker(ctx context.Context, p Plan, r ForwardUpgradeReceipt
 	if present, e := forwardStagedCandidateState(r.Review.Target.SHA256); e != nil || !present {
 		return errors.New("UPGRADE_ORIGINAL_STAGED_CANDIDATE_UNVERIFIED")
 	}
-	cmd := forwardSchemaWorkerCommand(ctx, uid, gid, child, gate)
+	executable := forwardCandidatePath
+	if r.Review.Transition == "DOWNGRADE" {
+		if err := verifyForwardDowngradeSource(r); err != nil {
+			return err
+		}
+		executable = forwardDowngradeSourcePath
+	}
+	cmd := forwardSchemaWorkerCommandFor(ctx, executable, uid, gid, child, gate)
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("UPGRADE_SCHEMA_WORKER_UNACKNOWLEDGED: %w", err)
 	}
@@ -55,7 +62,11 @@ func runForwardSchemaWorker(ctx context.Context, p Plan, r ForwardUpgradeReceipt
 }
 
 func forwardSchemaWorkerCommand(ctx context.Context, uid, gid int, child, gate *os.File) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, forwardCandidatePath, "forward-schema-worker")
+	return forwardSchemaWorkerCommandFor(ctx, forwardCandidatePath, uid, gid, child, gate)
+}
+
+func forwardSchemaWorkerCommandFor(ctx context.Context, executable string, uid, gid int, child, gate *os.File) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, executable, "forward-schema-worker")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL, Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid), Groups: []uint32{uint32(gid)}}}
 	cmd.ExtraFiles = []*os.File{child, gate}
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=/home/boxweave", "LANG=C"}
@@ -138,7 +149,7 @@ func ForwardSchemaWorker(ctx context.Context) error {
 		return state.ErrInvalid
 	}
 	self, err := sha("/proc/self/exe")
-	if err != nil || self != r.Review.Target.SHA256 {
+	if err != nil || self != forwardCoordinatorDigest(r.Review.Source, r.Review.Target) {
 		return state.ErrInvalid
 	}
 	var seals []state.LocalOriginalSeal

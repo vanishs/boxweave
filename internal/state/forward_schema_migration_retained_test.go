@@ -69,6 +69,17 @@ func TestP4bMigrationRetainsExactLocalSet(t *testing.T) {
 		t.Fatal("migration changed sealed logical witness")
 	}
 	mustUnknownTest(t, labelTx(t, s, func(tx *sql.Tx) error { return applyRegisteredMigrationTx(ctx, tx, route[0], sealed, seals...) }))
+	// Reverse the exact product edge while retaining the same two legacy
+	// originals and claims. No typed adjuncts are present.
+	down, e := ForwardSchemaRoute(9, 8)
+	mustUnknownTest(t, e)
+	reverseSeal, e := snap.ForwardMigrationDigest(ctx, down[0], 9, seals...)
+	mustUnknownTest(t, e)
+	if reverseSeal != sealed {
+		t.Fatal("reverse preservation witness changed")
+	}
+	mustUnknownTest(t, labelTx(t, s, func(tx *sql.Tx) error { return applyRegisteredMigrationTx(ctx, tx, down[0], reverseSeal, seals...) }))
+	mustUnknownTest(t, labelTx(t, s, func(tx *sql.Tx) error { return applyRegisteredMigrationTx(ctx, tx, down[0], reverseSeal, seals...) }))
 	for _, a := range originals {
 		r, e := s.AdmitScoped(ctx, a)
 		mustUnknownTest(t, e)

@@ -59,8 +59,8 @@ func TestUnknownV9HistoricalPreservationAndSystemWriters(t *testing.T) {
 	if !replay.Duplicate || replay.ID != old.ID || replay.State != "UNKNOWN" || replay.TrackingID != old.TrackingID {
 		t.Fatal(replay)
 	}
-	if _, e = planSchemaMigration(9, 8); e == nil {
-		t.Fatal("implicit downgrade")
+	if route, e := planSchemaMigration(9, 8); e != nil || len(route) != 1 {
+		t.Fatal("explicit registered downgrade route unavailable", e)
 	}
 	second, e := s.OwnedBox(ctx, first.Project, "11111111-1111-4111-8111-000000000002")
 	mustUnknownTest(t, e)

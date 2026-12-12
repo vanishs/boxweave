@@ -74,6 +74,16 @@ func forwardUpgradeTransition(from, to ForwardUpgradeIdentity) (string, error) {
 	if err != nil {
 		return "", errors.New("UPGRADE_INVALID_TARGET_VERSION")
 	}
+	// Schema direction is independent of semver direction. A published
+	// older reader has no reverse coordinator; only the explicit adapter
+	// can accept it, and the live source must own that coordinator.
+	if from.Build.StateSchema > to.Build.StateSchema {
+		if from.Build.StateSchema != 9 || !schemaDowngradeTarget(to) || old.Major != 1 ||
+			next.Major != 1 || len(next.Pre) != 0 || from.SHA256 == to.SHA256 {
+			return "", errors.New("DOWNGRADE_TARGET_COMPATIBILITY_UNVERIFIED")
+		}
+		return "DOWNGRADE", nil
+	}
 	if from.Build.StateSchema != to.Build.StateSchema && (old.Major != 1 || len(old.Pre) != 0) {
 		return "", errors.New("UPGRADE_UNSUPPORTED_SCHEMA_SOURCE_RELEASE")
 	}
@@ -230,8 +240,15 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 	}
 	// Do not enroll a candidate before the current binary, ordinary
 	// readers and installer agree on its active schema/lineage.
-	if target.Build.StateSchema != ForwardStateSchema || target.Build.ForwardBaseline != ForwardBaseline {
-		return r, errors.New("UPGRADE_TARGET_SCHEMA_NOT_ACTIVE")
+	if p.AllowSchemaDowngrade {
+		if source.StateSchema != ForwardStateSchema || !schemaDowngradeTarget(target) {
+			return r, errors.New("DOWNGRADE_TARGET_COMPATIBILITY_UNVERIFIED")
+		}
+		if _, e := os.Lstat(forwardDowngradeSourcePath); !errors.Is(e, os.ErrNotExist) {
+			return r, errors.New("DOWNGRADE_SOURCE_COORDINATOR_ORIGINAL_PRESENT")
+		}
+	} else if target.Build.StateSchema != ForwardStateSchema || target.Build.ForwardBaseline != ForwardBaseline {
+		return r, errors.New("UPGRADE_TARGET_SCHEMA_NOT_ACTIVE: explicit reviewed schema downgrade required")
 	}
 	from := ForwardUpgradeIdentity{Build: source, SHA256: m.BinarySHA256}
 	transition, err := forwardUpgradeTransition(from, target)
@@ -247,8 +264,8 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 			return r, errors.New("UPGRADE_SCHEMA_COORDINATOR_NOT_INTEGRATED")
 		}
 		self, e := sha("/proc/self/exe")
-		if e != nil || self != target.SHA256 {
-			return r, errors.New("UPGRADE_SCHEMA_TARGET_COORDINATOR_REQUIRED")
+		if e != nil || self != forwardCoordinatorDigest(from, target) {
+			return r, errors.New("UPGRADE_SCHEMA_EXACT_COORDINATOR_REQUIRED")
 		}
 	}
 	host, err := migrationHostDigest()
@@ -283,14 +300,22 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 	if e := reviewDeliveryUnit(p, &r); e != nil {
 		r.Blockers = append(r.Blockers, e.Error())
 	}
+	if r.Transition == "DOWNGRADE" && r.DeliveryUnitSHA256 != "" {
+		r.Blockers = append(r.Blockers, "DOWNGRADE_UNIT_COMPATIBILITY_UNVERIFIED")
+	}
 	snapshot, err := state.OpenForwardSchemaSnapshot(ctx, filepath.Join(p.StateDir, "ledger.sqlite"), source.StateSchema)
 	if err != nil {
 		r.Blockers = append(r.Blockers, "UPGRADE_LEDGER_CAPTURE_UNVERIFIED")
 	} else {
 		ledger, readErr := snapshot.ReadScopedMaintenanceLedger(ctx, p.Project)
 		var workErr error
-		if r.Transition == "FORWARD" {
+		if r.Transition != "EXACT_NOOP" {
 			r.PersistentBlockers, workErr = snapshot.ReviewForwardPersistentWork(ctx)
+		}
+		if r.Transition == "DOWNGRADE" {
+			if e := snapshot.CheckUnknownDowngradeCompatibility(ctx); e != nil {
+				r.Blockers = append(r.Blockers, e.Error())
+			}
 		}
 		closeErr := snapshot.Close()
 		if workErr != nil {
@@ -301,14 +326,14 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 		} else {
 			blockingOriginals := forwardBlockingOriginals(ledger)
 			r.OwnedBoxes, r.Pending = len(ledger.Boxes), len(blockingOriginals)
-			if r.Transition == "FORWARD" && (len(ledger.LegacyPending) != 0 || len(ledger.LegacyCompactions) != 0) {
+			if r.Transition != "EXACT_NOOP" && (len(ledger.LegacyPending) != 0 || len(ledger.LegacyCompactions) != 0) {
 				r.Blockers = append(r.Blockers, "UPGRADE_LEGACY_PERSISTENT_WORK_UNSETTLED")
 			}
 			if r.Pending != 0 {
 				// Only the exact new target coordinator understands this
 				// receipt. Never let an older binary execute this exception.
 				self, e := sha("/proc/self/exe")
-				if r.Transition == "FORWARD" && len(r.Blockers) == 0 && e == nil && self == r.Target.SHA256 {
+				if r.Transition != "EXACT_NOOP" && len(r.Blockers) == 0 && e == nil && self == forwardCoordinatorDigest(r.Source, r.Target) {
 					local, localErr := forwardReviewLocalSet(ctx, p, ledger, source.StateSchema, r.SchemaRoute)
 					if localErr == nil && len(local) == r.Pending {
 						r.RetainedLocal = local
@@ -366,14 +391,14 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 	// Native operations can exist without a BoxWeave original (for example,
 	// an interactive Incus terminal). Observe them before creating a fence;
 	// the executor must still independently verify quiescence after fencing.
-	if r.Transition == "FORWARD" {
+	if r.Transition != "EXACT_NOOP" {
 		var nativeErr error
 		r.NativeOperations, nativeErr = forwardReviewNativeOperations(ctx, p)
 		if nativeErr != nil {
 			r.Blockers = append(r.Blockers, nativeErr.Error())
 		}
 	}
-	if r.Transition == "FORWARD" {
+	if r.Transition != "EXACT_NOOP" {
 		if _, err := forwardFiles(ctx, p); err != nil {
 			r.Blockers = append(r.Blockers, "UPGRADE_EXTERNAL_STATE_UNVERIFIED")
 		}
@@ -381,6 +406,9 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 			l, _, e := forwardLedger(ctx, p, false, r)
 			if e == nil {
 				r.ProjectEvolution, e = reviewForwardProjectEvolution(ctx, p)
+				if e == nil && r.Transition == "DOWNGRADE" && r.ProjectEvolution != nil {
+					e = errors.New("DOWNGRADE_NATIVE_POLICY_COMPATIBILITY_UNVERIFIED")
+				}
 				if r.ProjectEvolution != nil {
 					r.Schema = forwardReviewSchemaFor(r.SchemaRoute, true)
 					self, se := sha("/proc/self/exe")

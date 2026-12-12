@@ -191,6 +191,7 @@ class UpgradeInstallerTests(unittest.TestCase):
         root = Path(folder)
         return dict(STATE_DIR=root/"state", INSTALLED_BINARY=root/"bin", INSTALLED_UNIT=root/"unit",
                     FORWARD_RECEIPT=root/"receipt", FORWARD_STAGED=root/"staged",
+                    DOWNGRADE_COORDINATOR=root/"downgrade-source",
                     SCOPED_PATHS=(root/"scoped",))
 
     def test_dispatch_clean_existing_and_ambiguous_evidence(self):
@@ -210,7 +211,7 @@ class UpgradeInstallerTests(unittest.TestCase):
                          self.args(scoped_fresh_review_sha256=SHA)):
                 with self.assertRaisesRegex(ERR, "fresh-only"):
                     mode(args)
-            for key in ("FORWARD_RECEIPT", "FORWARD_STAGED"):
+            for key in ("FORWARD_RECEIPT", "FORWARD_STAGED", "DOWNGRADE_COORDINATOR"):
                 NS[key].symlink_to(Path(folder)/"missing")
                 with self.assertRaisesRegex(ERR, "FORWARD_UPGRADE_IN_PROGRESS"):
                     mode(self.args())
@@ -604,6 +605,73 @@ class UpgradeInstallerTests(unittest.TestCase):
                     with self.assertRaisesRegex(ERR, "STAGED_CANDIDATE_UNVERIFIED"):
                         NS["original_upgrade"](args, OLD)
                     NS["upgrade_command"].assert_not_called()
+
+    def downgrade_identities(self):
+        source = (NS["CURRENT_FORWARD_BASELINE"], 9)
+        target = (NS["FORWARD_BASELINE"], 8)
+        manifest = dict(binary_sha256=OLD, version="1.5.0-rc.1", build_commit="1"*40,
+                        forward_baseline=source[0], state_schema=9)
+        sha = "d3934380b50f9f64916730963120ff023cedc32361961f691add700e0f0cf504"
+        commit = "47f383dc0ad5bd5759fca607fd9d19a06ab4d146"
+        review = dict(schema=2, baseline=source[0], project="user-1001", ready=True,
+                      blockers=[], transition="DOWNGRADE", review_sha256=PREV,
+                      pending_originals=0, schema_route=NS["FORWARD_SCHEMA_ROUTES"][(source, target)],
+                      source=dict(sha256=OLD, build=dict(version=manifest["version"],
+                                  commit=manifest["build_commit"], forward_baseline=source[0],
+                                  state_schema=9, artifact_host_delivery=True)),
+                      target=dict(sha256=sha, build=dict(version="1.4.0", commit=commit,
+                                  forward_baseline=target[0], state_schema=8, artifact_host_delivery=True)))
+        return manifest, review, sha, commit
+
+    def test_downgrade_requires_explicit_intent_and_exact_published_reader(self):
+        manifest, review, sha, commit = self.downgrade_identities()
+        verify = NS["verify_upgrade_review"]
+        with patch("platform.machine", return_value="x86_64"):
+            verify(review, self.args(downgrade=True), manifest, sha, "1.4.0", commit)
+            with self.assertRaisesRegex(ERR, "IDENTITY_OR_READINESS"):
+                verify(review, self.args(), manifest, sha, "1.4.0", commit)
+            for changed in (dict(schema_route=[]), dict(transition="FORWARD"),
+                            dict(project_evolution={"changes": []}),
+                            dict(target=dict(review["target"], sha256=SHA))):
+                with self.subTest(changed=changed), self.assertRaisesRegex(ERR, "IDENTITY_OR_READINESS"):
+                    verify(dict(review, **changed), self.args(downgrade=True), manifest, sha, "1.4.0", commit)
+
+    def test_downgrade_plan_and_apply_use_exact_installed_source(self):
+        manifest, review, sha, commit = self.downgrade_identities()
+        receipt = dict(phase="COMPLETE", review=review)
+        args = self.args(downgrade=True, apply=True, confirm_host_sha256=OLD,
+                         upgrade_review_sha256=PREV)
+        runner = Mock(side_effect=[review, receipt])
+        post = Mock()
+        with patch("platform.machine", return_value="x86_64"), patch.dict(NS, {
+                "upgrade_command": runner, "current_host_digest": Mock(return_value=OLD),
+                "root_binary_sha": lambda path: OLD if path == NS["INSTALLED_BINARY"] else sha,
+                "upgrade_postflight": post}), redirect_stdout(io.StringIO()):
+            NS["run_upgrade"](args, b"candidate", "1.4.0", commit, sha, manifest, OLD, False)
+            self.assertEqual([c.args[0] for c in runner.call_args_list], [NS["INSTALLED_BINARY"]]*2)
+            self.assertEqual([c.args[2] for c in runner.call_args_list], ["upgrade-plan", "upgrade-apply"])
+            self.assertTrue(all("-allow-schema-downgrade" in c.args for c in runner.call_args_list))
+            post.assert_called_once_with(args, receipt, review)
+
+    def test_downgrade_resume_uses_preserved_source_not_installed_old_reader(self):
+        _, review, sha, _ = self.downgrade_identities()
+        original = dict(schema=3, phase="ACTIVATING", review=review)
+        result = dict(schema=3, phase="COMPLETE", review=review)
+        args = self.args(confirm_host_sha256=OLD, upgrade_review_sha256=PREV)
+        with tempfile.TemporaryDirectory() as folder, patch.dict(NS, self.path_fixture(folder)), patch("platform.machine", return_value="x86_64"):
+            for key in ("FORWARD_RECEIPT", "FORWARD_STAGED", "DOWNGRADE_COORDINATOR"):
+                NS[key].touch()
+            runner = Mock(side_effect=[original, result])
+            with patch.dict(NS, {"private_json": Mock(return_value=(original, OLD)),
+                                 "root_binary_sha": lambda path: OLD if path == NS["DOWNGRADE_COORDINATOR"] else sha,
+                                 "current_host_digest": Mock(return_value=OLD), "upgrade_command": runner,
+                                 "upgrade_postflight": Mock()}), redirect_stdout(io.StringIO()):
+                NS["original_upgrade"](args, OLD)
+                self.assertEqual([c.args[0] for c in runner.call_args_list], [NS["DOWNGRADE_COORDINATOR"]]*2)
+                self.assertEqual([c.args[2] for c in runner.call_args_list], ["upgrade-status", "upgrade-resume"])
+                NS["DOWNGRADE_COORDINATOR"].unlink()
+                with self.assertRaisesRegex(ERR, "DOWNGRADE_EXACT_SOURCE_COORDINATOR_MISSING"):
+                    NS["original_upgrade"](args, OLD)
 
     def test_postflight_requires_complete_receipt_digest_runtime_and_doctor(self):
         _, review = self.identities()

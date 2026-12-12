@@ -84,6 +84,11 @@ func registeredMigrationDigestTx(ctx context.Context, tx *sql.Tx, step ForwardSc
 			return "", ErrResourceLocked
 		}
 	}
+	if step.From == 9 && step.To == 8 {
+		if err := unknownDowngradeCompatibilityTx(ctx, tx, version); err != nil {
+			return "", err
+		}
+	}
 	ids, err := validateMigrationRetainedLocal(ctx, tx, retained)
 	if err != nil {
 		return "", err

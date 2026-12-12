@@ -19,6 +19,7 @@ import (
 )
 
 type Plan struct {
+	AllowSchemaDowngrade bool
 	User                 string
 	StateDir             string
 	BinaryPath           string

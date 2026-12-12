@@ -34,7 +34,9 @@ BACKUP_DIR = Path("/var/lib/boxweave-installer-backup")
 MAINTENANCE_LOCK = Path("/run/lock/boxweave-v1-maintenance.lock")
 FORWARD_RECEIPT = Path("/var/lib/boxweave-forward-upgrade-v1.json")
 FORWARD_STAGED = Path("/var/lib/boxweave-forward-candidate-v1")
-# Only published schema-eight lineage is active. Go remains the migration authority.
+DOWNGRADE_COORDINATOR = Path("/var/lib/boxweave-forward-downgrade-source-v1")
+# Go remains the migration authority; explicit reverse edges bind the
+# exact unmodified old-reader compatibility adapter.
 FORWARD_BASELINE = "scoped-v2-schema8-forward-v2"
 CURRENT_FORWARD_BASELINE = "scoped-v2-schema9-unknown-forward-v1"
 CURRENT_STATE_SCHEMA = 9
@@ -44,6 +46,11 @@ FORWARD_SCHEMA_ROUTES = {((FORWARD_BASELINE, 8), (CURRENT_FORWARD_BASELINE, 9)):
     "source_fingerprint": "733d917c7bdb9a71ba101872c78dc84da9b2f39c2b603b4a57c2dd746780bb4e",
     "target_fingerprint": "e4f0c599b8e794d666e81126645697c826e199c2cc8b2d1737df7f8538e9db14",
 }]}
+FORWARD_SCHEMA_ROUTES[((CURRENT_FORWARD_BASELINE, 9), (FORWARD_BASELINE, 8))] = [{
+    "from": 9, "to": 8, "id": "schema-8-to-9-unknown-incidents-v1",
+    "source_fingerprint": "e4f0c599b8e794d666e81126645697c826e199c2cc8b2d1737df7f8538e9db14",
+    "target_fingerprint": "733d917c7bdb9a71ba101872c78dc84da9b2f39c2b603b4a57c2dd746780bb4e",
+}]
 HISTORICAL_PREPARATION = "UPGRADE_HISTORICAL_PROJECT_PREPARATION_REQUIRED"
 RESTRICTED_SOCKET = "/var/lib/incus/unix.socket.user"
 SCOPED_PATHS = (
@@ -550,7 +557,7 @@ def root_binary_sha(path):
 
 
 def installation_mode(args):
-    if path_present(FORWARD_RECEIPT) or path_present(FORWARD_STAGED):
+    if path_present(FORWARD_RECEIPT) or path_present(FORWARD_STAGED) or path_present(DOWNGRADE_COORDINATOR):
         raise InstallError("FORWARD_UPGRADE_IN_PROGRESS_OR_STAGE_PRESENT: "
                            "preserve original evidence; use --upgrade-status and review --upgrade-resume")
     if path_present(STATE_DIR / "install-manifest.json"):
@@ -562,7 +569,7 @@ def installation_mode(args):
     refuse_scoped_existing()
     if any(path_present(p) for p in (STATE_DIR, INSTALLED_BINARY, INSTALLED_UNIT)):
         raise InstallError("existing or incomplete installation evidence; inspect install-status and doctor")
-    if args.upgrade or args.upgrade_review_sha256:
+    if args.upgrade or getattr(args, "downgrade", False) or args.upgrade_review_sha256:
         raise InstallError("UPGRADE_EXISTING_INSTALLATION_REQUIRED")
     return "fresh"
 
@@ -582,6 +589,19 @@ def forward_manifest_schema(manifest):
     return forward_build_schema({"forward_baseline": baseline, "state_schema": version})
 
 
+def valid_downgrade_target(target):
+    build = target.get("build", {})
+    expected = {
+        "x86_64": "d3934380b50f9f64916730963120ff023cedc32361961f691add700e0f0cf504",
+        "aarch64": "00ece68130bd319b01c1696e0d3d2eb26f588bf2cdcf0d6f9c9735681b1aec75",
+    }.get(platform.machine())
+    return (expected is not None and target.get("sha256") == expected
+            and build.get("version") == "1.4.0"
+            and build.get("commit") == "47f383dc0ad5bd5759fca607fd9d19a06ab4d146"
+            and build.get("artifact_host_delivery") is True
+            and forward_build_schema(build) == (FORWARD_BASELINE, 8))
+
+
 def valid_forward_review_schema(review):
     try:
         source = forward_build_schema(review["source"]["build"])
@@ -590,6 +610,11 @@ def valid_forward_review_schema(review):
         if source is None or target is None or review.get("baseline") != source[0]:
             return False
         project = review.get("project_evolution")
+        down = source[1] > target[1]
+        direction = "DOWNGRADE" if down else "FORWARD"
+        if down and (not valid_downgrade_target(review["target"]) or project is not None
+                     or review.get("delivery_unit_sha256")):
+            return False
         if project is not None:
             if (not isinstance(project, dict)
                     or not SHA_RE.fullmatch(str(project.get("source_sha256", "")))
@@ -602,7 +627,7 @@ def valid_forward_review_schema(review):
             if (not isinstance(local, list) or len(local) > 128
                     or type(review.get("pending_originals")) is not int
                     or review.get("pending_originals") != len(local)
-                    or review.get("transition") != "FORWARD"
+                    or review.get("transition") != direction
                     or any(review.get(key) for key in ("retained_create_id", "retained_create_sha256",
                         "retained_update_id", "retained_update_sha256", "persistent_blockers"))):
                 return False
@@ -617,18 +642,18 @@ def valid_forward_review_schema(review):
             if ids != sorted(set(ids)):
                 return False
             return (review.get("schema") == (2 if project is not None or route else 1)
-                    and ((source == target and route == []) or (source[1] < target[1] and route and route == FORWARD_SCHEMA_ROUTES.get((source, target)))))
+                    and ((source == target and route == []) or (source[1] != target[1] and route and route == FORWARD_SCHEMA_ROUTES.get((source, target)))))
         if local != []:
             return False
         if source == target and project is None:
             return review.get("schema") == 1 and route == []
-        schema_change = (source[1] < target[1] and bool(route)
+        schema_change = (source[1] != target[1] and bool(route)
                          and route == FORWARD_SCHEMA_ROUTES.get((source, target)))
         native_change = (source == target
                          and project is not None and route == [])
         return ((schema_change or native_change)
                 and review.get("schema") == 2
-                and review.get("transition") == "FORWARD"
+                and review.get("transition") == direction
                 and review.get("pending_originals") == 0
                 and not any(review.get(key) for key in ("retained_create_id", "retained_create_sha256",
                     "retained_update_id", "retained_update_sha256", "persistent_blockers")))
@@ -689,7 +714,8 @@ def verify_upgrade_review(review, args, manifest, sha, version, source, preparat
             or not SHA_RE.fullmatch(str(review.get("review_sha256", "")))
             or review.get("ready") is not (not preparation)
             or review.get("blockers") != ([HISTORICAL_PREPARATION] if preparation else [])
-            or review.get("transition") not in (("FORWARD",) if preparation else ("FORWARD", "EXACT_NOOP"))
+            or review.get("transition") not in (("FORWARD",) if preparation else
+                ("DOWNGRADE",) if getattr(args,"downgrade",False) else ("FORWARD", "EXACT_NOOP"))
             or (preparation and (review.get("pending_originals") != 0
                                  or review.get("retained_create_id") or review.get("retained_update_id") or review.get("retained_local")
                                  or review.get("persistent_blockers")))
@@ -717,7 +743,7 @@ def upgrade_postflight(args, receipt, review):
     target = review["target"]
     build = target["build"]
     try:
-        if path_present(FORWARD_RECEIPT) or path_present(FORWARD_STAGED):
+        if path_present(FORWARD_RECEIPT) or path_present(FORWARD_STAGED) or path_present(DOWNGRADE_COORDINATOR):
             raise InstallError("original upgrade finalization still present")
         if root_binary_sha(INSTALLED_BINARY) != target["sha256"]:
             raise InstallError("installed digest mismatch")
@@ -837,7 +863,8 @@ def run_historical_preparation(args, candidate, common, review, sha, version, so
 
 
 def run_upgrade(args, binary, version, source, sha, manifest, host_digest, guided):
-    print("operation=forward upgrade")
+    down = getattr(args,"downgrade",False)
+    print("operation=" + ("reviewed schema downgrade" if down else "forward upgrade"))
     print("host_machine_id_sha256=" + host_digest)
     print("project=" + args.project)
     print("binary_sha256=" + sha, flush=True)
@@ -848,7 +875,12 @@ def run_upgrade(args, binary, version, source, sha, manifest, host_digest, guide
         # Execute the verified target coordinator, including support for
         # target-only recovery-aware reviews. Go independently probes bytes.
         common = ("-source-binary", str(candidate), "-expect-sha256", sha)
-        review = upgrade_command(candidate, args, "upgrade-plan", *common, allow_preparation=True)
+        coordinator = INSTALLED_BINARY if down else candidate
+        if down:
+            common += ("-allow-schema-downgrade",)
+            if root_binary_sha(coordinator) != manifest["binary_sha256"]:
+                raise InstallError("DOWNGRADE_EXACT_SOURCE_COORDINATOR_UNVERIFIED")
+        review = upgrade_command(coordinator, args, "upgrade-plan", *common, allow_preparation=not down)
         if review.get("blockers") == [HISTORICAL_PREPARATION]:
             verify_upgrade_review(review, args, manifest, sha, version, source, preparation=True)
             if not guided or args.apply:
@@ -866,14 +898,14 @@ def run_upgrade(args, binary, version, source, sha, manifest, host_digest, guide
                   "--project, --confirm-host-sha256 and --upgrade-review-sha256")
             return
         if guided:
-            confirmation = "UPGRADE " + args.project + " TO " + review["target"]["build"]["version"]
+            confirmation = ("DOWNGRADE " if down else "UPGRADE ") + args.project + " TO " + review["target"]["build"]["version"]
             confirm_terminal(confirmation, "to approve this exact plan")
         elif args.confirm_host_sha256 != host_digest or args.upgrade_review_sha256 != reviewed:
             raise InstallError("UPGRADE_REVIEW_CHANGED_OR_BLOCKED: host or review digest mismatch")
         if current_host_digest() != host_digest or root_binary_sha(candidate) != sha:
             raise InstallError("UPGRADE_REVIEW_CHANGED_OR_BLOCKED: host or candidate changed")
         # Go re-reviews and fences writers, then persists the exact original.
-        receipt = upgrade_command(candidate, args, "upgrade-apply", *common,
+        receipt = upgrade_command(coordinator, args, "upgrade-apply", *common,
                                   "-upgrade-review-sha256", reviewed, "-approve-local")
         upgrade_postflight(args, receipt, review)
 
@@ -887,9 +919,11 @@ def original_upgrade(args, host_digest):
     observer = INSTALLED_BINARY
     original = None
     target_observer_required = False
+    down = False
     if path_present(FORWARD_RECEIPT):
         original, _ = private_json(FORWARD_RECEIPT, 0, mode=0o644)
         review = original.get("review", {})
+        down = isinstance(review, dict) and review.get("transition") == "DOWNGRADE"
         target_observer_required = original.get("schema") == 3 or (
             original.get("schema") == 2 and isinstance(review, dict)
             and bool(review.get("retained_local")))
@@ -903,7 +937,15 @@ def original_upgrade(args, host_digest):
                     or installed_sha not in (review.get("source", {}).get("sha256"), review["target"]["sha256"])):
                 raise InstallError("UPGRADE_EXACT_ORIGINAL_REVIEW_REQUIRED")
             target_sha = review["target"]["sha256"]
-            if path_present(FORWARD_STAGED):
+            if down:
+                source_sha = review["source"]["sha256"]
+                if path_present(DOWNGRADE_COORDINATOR):
+                    if root_binary_sha(DOWNGRADE_COORDINATOR) != source_sha:
+                        raise InstallError("DOWNGRADE_EXACT_SOURCE_COORDINATOR_UNVERIFIED")
+                    observer = DOWNGRADE_COORDINATOR
+                elif original.get("phase") != "DRAINING" or installed_sha != source_sha:
+                    raise InstallError("DOWNGRADE_EXACT_SOURCE_COORDINATOR_MISSING")
+            elif path_present(FORWARD_STAGED):
                 if root_binary_sha(FORWARD_STAGED) != target_sha:
                     raise InstallError("UPGRADE_ORIGINAL_STAGED_CANDIDATE_UNVERIFIED")
                 observer = FORWARD_STAGED
@@ -917,7 +959,7 @@ def original_upgrade(args, host_digest):
                 or status.get("phase") != original.get("phase")):
             raise InstallError("UPGRADE_ORIGINAL_RECEIPT_CHANGED")
     if args.upgrade_status:
-        if status.get("phase") == "IDLE" and path_present(FORWARD_STAGED):
+        if status.get("phase") == "IDLE" and (path_present(FORWARD_STAGED) or path_present(DOWNGRADE_COORDINATOR)):
             raise InstallError("UPGRADE_ORPHAN_STAGE: preserve original candidate; local review required")
         return
     review = status.get("review", {})
@@ -930,7 +972,14 @@ def original_upgrade(args, host_digest):
     target_sha = review["target"]["sha256"]
     if installed_sha not in (review["source"]["sha256"], target_sha):
         raise InstallError("UPGRADE_INVOKING_EXECUTABLE_NOT_ORIGINAL")
-    if path_present(FORWARD_STAGED):
+    if down:
+        if path_present(FORWARD_STAGED):
+            if root_binary_sha(FORWARD_STAGED) != target_sha:
+                raise InstallError("UPGRADE_ORIGINAL_STAGED_CANDIDATE_UNVERIFIED")
+        elif status["phase"] != "COMPLETE":
+            raise InstallError("UPGRADE_ORIGINAL_CANDIDATE_MISSING")
+        coordinator = observer
+    elif path_present(FORWARD_STAGED):
         if root_binary_sha(FORWARD_STAGED) != target_sha:
             raise InstallError("UPGRADE_ORIGINAL_STAGED_CANDIDATE_UNVERIFIED")
         coordinator = FORWARD_STAGED
@@ -960,6 +1009,7 @@ def main():
     parser.add_argument("--scoped-fresh-review-sha256", help="exact root-local native-scoped-fresh-plan review digest for --apply")
     intent = parser.add_mutually_exclusive_group()
     intent.add_argument("--upgrade", action="store_true", help="require an eligible existing installation")
+    intent.add_argument("--downgrade", action="store_true", help="explicit supported reverse schema review; requires exact target")
     intent.add_argument("--fresh", action="store_true", help="require a clean host; never upgrade")
     parser.add_argument("--upgrade-review-sha256", help="exact reviewed upgrade digest for --apply or --upgrade-resume")
     parser.add_argument("--project", help="pre-provisioned restricted native Incus Project")
@@ -983,8 +1033,10 @@ def main():
     if args.scoped_fresh_review_sha256 and args.upgrade_review_sha256:
         raise InstallError("fresh and upgrade review digests are mutually exclusive")
     if (args.upgrade_status or args.upgrade_resume) and any((args.version, args.local_binary, args.sha256,
-                args.fresh, args.upgrade, args.scoped_peer_fresh, args.scoped_fresh_review_sha256, args.public_origin)):
+                args.fresh, args.upgrade, args.downgrade, args.scoped_peer_fresh, args.scoped_fresh_review_sha256, args.public_origin)):
         raise InstallError("original upgrade status/resume does not select a new candidate or fresh options")
+    if args.downgrade and not (args.version or args.local_binary):
+        raise InstallError("DOWNGRADE_EXACT_TARGET_REQUIRED")
     if args.version:
         checked_tag(args.version)
     if args.version and args.local_binary:
@@ -1082,7 +1134,7 @@ def main():
         raise InstallError("restricted Incus socket must be an approved absolute path")
     # Recheck after candidate acquisition; never adopt a concurrent install.
     refuse_scoped_existing()
-    if path_present(FORWARD_RECEIPT) or path_present(FORWARD_STAGED):
+    if path_present(FORWARD_RECEIPT) or path_present(FORWARD_STAGED) or path_present(DOWNGRADE_COORDINATOR):
         raise InstallError("original upgrade evidence exists; refuse fresh installation")
     if path_present(STATE_DIR / "install-manifest.json"):
         raise InstallError("existing installation; scoped fresh only, no adoption")

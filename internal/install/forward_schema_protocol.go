@@ -35,8 +35,8 @@ func forwardSchemaRouteFor(from, to ForwardUpgradeIdentity) ([]state.ForwardSche
 	if from.Build.StateSchema == to.Build.StateSchema {
 		return nil, nil
 	}
-	if from.Build.StateSchema > to.Build.StateSchema {
-		return nil, errors.New("UPGRADE_UNSUPPORTED_SCHEMA_ROUTE")
+	if from.Build.StateSchema > to.Build.StateSchema && !schemaDowngradeTarget(to) {
+		return nil, errors.New("DOWNGRADE_TARGET_COMPATIBILITY_UNVERIFIED")
 	}
 	route, err := state.ForwardSchemaRoute(from.Build.StateSchema, to.Build.StateSchema)
 	if err != nil || len(route) != 1 {

@@ -32,7 +32,7 @@ func TestSchemaMigrationPairedRoundTripAndRollback(t *testing.T) {
 	if p := registeredSchemaPairs(); len(p) != 1 || p[0].edge.id != unknownV8V9ID {
 		t.Fatal("wrong production registry")
 	}
-	for _, endpoints := range [][2]int{{9, 8}, {8, 10}, {10, 8}} {
+	for _, endpoints := range [][2]int{{8, 10}, {10, 8}} {
 		if _, err := ForwardSchemaRoute(endpoints[0], endpoints[1]); err == nil {
 			t.Fatal("test route accepted", endpoints)
 		}

@@ -1286,3 +1286,42 @@ complete. Proceed to P4c only within the owner's requested scope.
 P6 actual fault/maintenance integration and P7 exact-head full CI,
 including hosted native matrix, remain open; no merge or publication.
 Retain the isolated labs and original evidence.
+
+### P4b-D — explicit reverse schema compatibility (owner extension)
+
+The owner requested an actual schema9 -> published 1.4.0/schema8 downgrade
+in addition to the completed forward matrix. The exact published amd64
+reader (commit 47f383dc0ad5bd5759fca607fd9d19a06ab4d146) was acquired
+and probed in the isolated fresh-v9 native lab. Original planning with
+the old binary refused the installed executable identity; planning with
+the existing v9 binary refused the inactive target schema (operation
+`da0d0997b516bc1ab9d337131e68851f`, guest exit zero for the diagnostic
+script, both plan attempts exit 1). No downgrade was performed then.
+
+The reverse edge is explicit and conservative. Frozen v8 tables and
+historical rows remain unchanged; only empty v9 UNKNOWN adjuncts can be
+removed. Typed incident/closure history or unrepresentable legacy
+release evidence refuses before migration, with a second transactional
+check under the maintenance fence. Never drop nonempty provenance to
+make an old reader start. The exact published 1.4.0 amd64/arm64 reader
+identity is the initial compatibility adapter, not blanket support for
+all older releases. A new source coordinator owns the reverse migration
+and is retained through the cold activation handoff; the old target
+cannot be expected to interpret the new review. Explicit --downgrade
+intent, immutable source and target, exact review, source/target schema
+fingerprints, existing fence and native/ledger continuity all remain
+required. No native Project policy downgrade is implied.
+
+Takeover from the original uncommitted work in
+`/tmp/pr287-downgrade.UxSvCK/src`, base `a37691b`: corrected the
+obsolete frozen-registry expectation and added wrapper tests for exact
+reader identity, explicit intent, source-coordinator dispatch and
+resume. Targeted Go state/install/CLI command PASS (no matching CLI
+tests), operation `0f503d799905c6150499c06d74a121d6`, guest exit 0;
+four wrapper-generation tests also PASS. Guided installer regression
+PASS (35 tests), operation `24714850df8b9b7aeb6f688f5b9737dc`,
+guest exit 0. These are source tests, not actual installed reverse
+acceptance. Still required: build exact candidate, reviewed native
+downgrade with the published target, original running Box and history
+continuity, service and authenticated MCP readiness, interruption/resume
+and final documentation. Do not certify or publish before acceptance.

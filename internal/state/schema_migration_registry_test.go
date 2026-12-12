@@ -41,7 +41,11 @@ func TestSchemaMigrationRegistryFrozenDefinitions(t *testing.T) {
 	if err != nil || len(productRoute) != 1 || productRoute[0].Edge.id != unknownV8V9ID {
 		t.Fatal(productRoute, err)
 	}
-	for _, pair := range [][2]int{{7, 9}, {8, 10}, {9, 8}} {
+	reverseProduct, err := planSchemaMigration(9, 8)
+	if err != nil || len(reverseProduct) != 1 || reverseProduct[0].Edge.from != 9 || reverseProduct[0].Edge.to != 8 || reverseProduct[0].Edge.id != unknownV8V9ID || reverseProduct[0].SourceFingerprint != product.fingerprint() || reverseProduct[0].TargetFingerprint != again.fingerprint() {
+		t.Fatal(reverseProduct, err)
+	}
+	for _, pair := range [][2]int{{7, 9}, {8, 10}, {9, 7}} {
 		if _, err := planSchemaMigration(pair[0], pair[1]); err == nil {
 			t.Fatal("unsupported route accepted", pair)
 		}

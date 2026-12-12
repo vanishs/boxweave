@@ -67,7 +67,7 @@ func forwardOriginal(p Plan, r ForwardUpgradeReceipt, reviewed string) error {
 	}
 	self, err := sha("/proc/self/exe")
 	if err != nil || self != r.Review.Source.SHA256 && self != r.Review.Target.SHA256 ||
-		(len(r.Review.SchemaRoute) != 0 || r.Review.ProjectEvolution != nil || r.Review.RetainedCreateID != "" || r.Review.RetainedUpdateID != "" || len(r.Review.RetainedLocal) != 0 || r.Review.DeliveryUnitSHA256 != "") && self != r.Review.Target.SHA256 {
+		(len(r.Review.SchemaRoute) != 0 || r.Review.ProjectEvolution != nil || r.Review.RetainedCreateID != "" || r.Review.RetainedUpdateID != "" || len(r.Review.RetainedLocal) != 0 || r.Review.DeliveryUnitSHA256 != "") && self != forwardCoordinatorDigest(r.Review.Source, r.Review.Target) {
 		return errors.New("UPGRADE_INVOKING_EXECUTABLE_NOT_ORIGINAL")
 	}
 	return nil
@@ -268,7 +268,17 @@ func forwardRelease(r ForwardUpgradeReceipt) error {
 	if err := os.Remove(forwardFencePath); err != nil {
 		return err
 	}
-	return forwardSyncParent(forwardFencePath)
+	if err := forwardSyncParent(forwardFencePath); err != nil {
+		return err
+	}
+	// The downgrade coordinator must survive until the target is coherent
+	// and the fence is durably released. Never remove it on earlier cuts.
+	if r.Review.Transition == "DOWNGRADE" {
+		if err := removeForwardDowngradeSource(r); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ExecuteForwardUpgrade is serialized by the caller's fixed root maintenance
@@ -328,6 +338,11 @@ func ExecuteForwardUpgrade(ctx context.Context, p Plan, command, reviewed string
 	if err = forwardOriginal(p, r, reviewed); err != nil {
 		return r, err
 	}
+	if r.Review.Transition == "DOWNGRADE" {
+		if err := ensureForwardDowngradeSource(p, r); err != nil {
+			return r, err
+		}
+	}
 	if command == "upgrade-cancel-before-activation" {
 		if !forwardCancellationAllowed(r) {
 			return r, errors.New("UPGRADE_ACTIVATION_STARTED: cancellation is not a version rollback")
@@ -380,6 +395,21 @@ func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) erro
 	// Within this invocation, retain the strict same-epoch witness through
 	// activation and postflight; never rebase the original receipt.
 	var attempt *ForwardNativeWitness
+	if r.Review.Transition == "DOWNGRADE" && r.Phase == "COMPLETE" {
+		// Interrupted after cold handoff receipt, before fence release.
+		gate, err := openForwardGate(true)
+		if err != nil {
+			return err
+		}
+		defer gate.Close()
+		if err = forwardWaitLock(ctx, func() error { return forwardRequestLock(gate, true) }); err != nil {
+			return err
+		}
+		if err = forwardWaitLock(ctx, func() error { return unix.Flock(int(gate.Fd()), unix.LOCK_EX|unix.LOCK_NB) }); err != nil {
+			return err
+		}
+		return finishForwardDowngrade(ctx, p, r, gate, nil)
+	}
 	if r.Phase == "DRAINING" || r.Phase == "SEALED" || r.Phase == "MIGRATING" || r.Phase == "ACTIVATING" {
 		f, err := openForwardGate(true)
 		if err != nil {
@@ -514,6 +544,9 @@ func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) erro
 		}
 		if _, err = Status(p); err != nil {
 			return err
+		}
+		if r.Review.Transition == "DOWNGRADE" {
+			return finishForwardDowngrade(ctx, p, r, f, attempt)
 		}
 		r.Phase = "STARTING"
 		if err = writeForwardReceipt(*r); err != nil {
