@@ -186,7 +186,7 @@ func TestOfficialMCPHandshakeAndS2ReadTools(t *testing.T) {
 			t.Fatalf("official MCP initialize did not deliver current recovery instructions: %+v", init)
 		}
 		firstParagraph, _, _ := strings.Cut(init.Instructions, "\n")
-		if len(firstParagraph) > 512 || !strings.Contains(firstParagraph, "UNKNOWN or missing records") {
+		if len(firstParagraph) > 512 || !strings.Contains(firstParagraph, "UNKNOWN or missing records") || !strings.Contains(firstParagraph, "operation_list") || !strings.Contains(firstParagraph, "operation_get") {
 			t.Fatalf("MCP first-paragraph recovery hint is not compact and self-contained: %q", firstParagraph)
 		}
 		tools, err := sess.ListTools(ctx, nil)

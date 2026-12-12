@@ -21,7 +21,7 @@ type waitReadyInput struct {
 }
 
 func (s *Service) registerReadinessTool(server *mcp.Server) {
-	addStrictTool(server, &mcp.Tool{Name: state.ReadinessAction, Description: "Admit a bounded asynchronous readiness observation for an exact owned Box. Default checks running and fixed timeout-bounded native Exec with zero guest exit; optional verified NIC IPv4/IPv6 assignment. Poll operation_get for readiness; not guest-declared Ready or internet reachability. No caller command or output.", Annotations: mutationAnnotations(false)},
+	addStrictTool(server, &mcp.Tool{Name: state.ReadinessAction, Description: "Admit a bounded readiness observation: running plus fixed native Exec with zero guest exit by default; optionally verify NIC IPv4/IPv6. Poll operation_get. No caller command/output, guest-declared readiness or internet reachability proof.", Annotations: mutationAnnotations(false)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in waitReadyInput) (*mcp.CallToolResult, state.Receipt, error) {
 			intent, e := state.NormalizeReadinessIntent(state.ReadinessIntent{BoxID: in.BoxID, Checks: in.Checks, TimeoutSeconds: in.TimeoutSeconds})
 			if e != nil {

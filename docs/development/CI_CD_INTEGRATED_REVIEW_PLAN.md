@@ -749,3 +749,78 @@ terminal result separately. Current-head hosted verification, actual
 protected reuse/ARM receipt eligibility, independent-only and mixed
 PR cases and matched end-to-end measurement remain P6. No release,
 extra runner dispatch, or settings mutation was performed.
+
+## P5.5 — MCP global semantics and Agent-facing description review
+
+Owner-requested presentation review before P6. Starting exact #289 head
+598be6ac6a0bf378723857bd122c060dce70f282. Read the complete generated
+37-tool catalog and all registered description sources, original
+Server Instructions and continuity hint, input descriptions and annotation
+contracts; inspect generator, official SDK handshake and historical A1
+verification, release classification fixtures and relevant client probes.
+Source survey operations 8c36f403db1e0a9c56be5568ac30d498,
+b7bdc325f994f7b30fe680180419392a, aae4d3a70c45a7db5b2ac5414acd8511,
+667f90daf66f4a8efb88f73386f5767b and
+1b81be21093c19160cf56b275a66e0f2 completed. Baseline 315 description
+fields; 22 mutating/mixed-mode tools had the identical 148-character
+continuity hint and the idempotency-key description appeared 38 times.
+Some parameters had descriptions only in tool prose, so suffix-only
+removal would lose meaningful constraints.
+
+The official MCP guidance (2025-11-03, https://blog.modelcontextprotocol.io/posts/2025-11-03-using-server-instructions/)
+supports centralizing common instructions, but client injection is
+not guaranteed. Keep the pinned negotiated 2025-11-25 wire contract;
+no SDK/protocol migration. The official Go SDK test establishes
+delivery of InitializeResult.instructions; real ChatGPT/Codex model
+consumption is not established by SDK delivery or installed tool discovery.
+The earlier A1 design deliberately retained a standalone mutation hint.
+The new design preserves that fallback; the first paragraph is bounded
+and names exact original-list and original-get tools.
+
+All 37 registered descriptions were rewritten in their actual owning
+registration files. Instructions now explain the product and resource
+relationships, least-effect tool selection, exact IDs, original recovery,
+readiness versus native state and guest exit, bounded coverage and
+authorization. The common fallback and idempotency field descriptions
+are shorter. Add focused field guidance for missing creation defaults,
+source selection, guest UID/GID, file transfer and reviewed recovery modes;
+retain dynamically sourced limits and existing schema shape. Keep explicit
+destructive effects, review/approval and no native replay, original
+lifecycle/network proofs, volume detachment, archive sealing versus import,
+and external exposure rules local to tools. Annotations remain exactly
+unchanged because the existing reachable-mode effect contract remains valid.
+
+Actual final authenticated discovery, original Box operation
+ebf8f9feeeaabfc0a059fef3ca67e000 (guest exit 0), generated both
+references and independently checked regeneration. Recursive comparison
+of the entire old/new discovery after removing only description fields
+was exactly equal, including tool names, schema constraints, annotations
+and resource templates. Final measured text lengths (literal characters):
+
+| Surface | Before | After |
+| --- | ---: | ---: |
+| 37 tool descriptions | 24736 | 16213 |
+| All generated discovery descriptions | 48990 | 41039 |
+| Server Instructions | 2124 | 2591 |
+| Combined descriptions and Instructions | 51114 | 43630 |
+| operation_recover | 2314 | 1387 |
+| volume_apply | 1959 | 973 |
+
+All 37 tool descriptions became shorter. The combined total fell by
+7484 characters; this is not a tokenizer or model-call savings claim.
+The focused official SDK handshake/strict schema, agent preflight,
+file workflow, archive schema and Peer admin-boundary tests passed;
+7 catalog-generator and 22 release-version-plan Python tests passed.
+Strengthen first-paragraph exact tool-name and standalone reviewed
+recovery safeguards in existing SDK tests. Source-only presentation
+change: no handler/admission/runtime policy, protocol, schema shape,
+default, permission, release workflow or installed service change.
+The generated MCP_SCHEMA.json remains the exact tool/template catalog;
+Instructions remain independently tested at initialization instead of
+adding a new field to that reference format. Actual hosted acceptance,
+full current-head source/native checks and real model-use comparison
+are still outstanding. The description edits are Go-source and catalog
+changes and therefore must take the applicable full CI route. Do not
+repin previously reviewed Go regression or architecture reuse without
+a new closure review; the existing conservative fallback is expected.
+No release or client refresh was performed. P6 remains the next phase.

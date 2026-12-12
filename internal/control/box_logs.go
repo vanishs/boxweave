@@ -26,7 +26,7 @@ type boxLogResult struct {
 
 func (s *Service) registerBoxLogTool(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{Name: "box_log_read",
-		Description: "List native instance logs or read one named instance log or console log for an exact owned Box. Bounded raw bytes (default base64, format=text for UTF-8 with lossless base64 fallback), or bounded names; offsets refer to the current observed stream, which may rotate. No log deletion or Exec output (use operation_output_get).",
+		Description: "List native instance logs or read one instance/console log as bounded bytes or UTF-8 with lossless base64 fallback. Offsets refer to the observed stream, which may rotate. No deletion or Exec output (use operation_output_get).",
 		Annotations: readToolAnnotations()},
 		func(ctx context.Context, req *mcp.CallToolRequest, in boxLogInput) (*mcp.CallToolResult, boxLogResult, error) {
 			principal, err := s.requestPrincipal(req)

@@ -14,25 +14,15 @@ import (
 
 // serverContinuityInstructions appears in the official MCP initialize result.
 // Keep the first paragraph independently useful if a client truncates hints.
-const serverContinuityInstructions = "BoxWeave manages only owned Boxes, Images, Volumes and Artifacts in its configured Incus Project. " +
-	"Mutations are durable asynchronous Operations; a receipt is not completion. " +
-	"Use a distinct idempotency_key (16..128 UTF-8 bytes) per logical mutation, and reuse the same key for exact retries. " +
-	"After interruption, use operation_list and operation_get to check originals before any new effect. " +
-	"UNKNOWN or missing records do not justify new-key retries. " +
-	"Operations record effects, not Agent task completion.\n" +
-	"Use current tools/list schemas and host_status to select available capabilities, including managed Box and Volume snapshots and backups. Use owned resource IDs from lists or verified original receipts (resources with role=created); follow next_cursor even on an empty filtered page. " +
-	"For guest files, use box_file_read for inline pages, box_file_apply for small exclusive creates, box_file_transfer for larger transfers, and Artifact conversions for reusable sealed data. " +
-	"RESOURCE_BUSY is normal: poll its exact original; UNKNOWN_BLOCKER requires inspect, never a new-key retry. Follow operation_get.recovery_navigation and Activity evidence for linked originals and recovery receipts. Use operation_recover inspect for bounded diagnosis; reconcile never replays native work or releases an unproved UNKNOWN. " +
-	"work_ref and agent_ref are untrusted correlation labels, not authorization or reliable Agent identities. " +
-	"Separate authenticated Actors may inspect authorized same-Layer originals but cannot borrow another Actor's idempotency identity. " +
-	"Use operation_output_get for guest Exec output and exit_code; Operation SUCCEEDED does not guarantee a zero guest exit. " +
-	"Use box_get for observed native Box state; Running does not prove guest readiness. " +
-	"box_activity_get offers bounded SQLite overview/issues/evidence plus explicit read-only native_network full-Project diagnosis; native cross-source observations are NOT atomic or root/global trust proofs. All cursor pages recheck scope and may require restart on drift. " +
-	"BoxWeave does not store Agent plans, conversation history, external Git checkpoints or unrecorded activity."
+const serverContinuityInstructions = "BoxWeave is self-hosted Linux infrastructure for AI agents. It manages owned resources only within its configured Incus Project. Mutations admit durable asynchronous Operations, not completed tasks. Use a distinct idempotency_key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After interruption, find originals with operation_list and inspect with operation_get before another effect. UNKNOWN or missing records never justify new-key retries.\n" +
+	"Discover current capabilities with tools/list and host_status. A Box is an isolated Linux container; Images provide root filesystems, independent Volumes retain data beyond Box deletion, and Artifacts stage sealed portable data. Host refers to the current controller's host, not the guest or an outer layer. Use exact owned IDs from lists or verified created resources. Follow next_cursor even on empty pages; partial/unavailable observations are not absence or success. Schema ranges, defaults and conditional modes govern requests; runtime validation and authorization still apply.\n" +
+	"Choose the least-effect tool: box_list and box_get for identity/state; box_wait_ready for guest readiness; box_exec for guest commands, operation_output_get for original output. Operation SUCCEEDED does not guarantee guest exit 0; native Running is not readiness. For files, use box_file_list/read/search, exclusive box_file_apply, larger box_file_transfer, or sealed Artifact conversions. File read and browse results are inline by default; eligible resource links are optional. Follow raw-byte offsets; do not treat a partial digest as whole-file proof.\n" +
+	"Poll operation_get for original receipts, diagnostic and next_action. RESOURCE_BUSY is normal: poll the exact original. UNKNOWN_BLOCKER requires operation_recover inspect; follow recovery_navigation and box_activity_get evidence. Reconcile settles only proved original effects; reviewed plan/apply modes are separate requests and may require approval. Never blindly retry or unlock UNKNOWN. work_ref and agent_ref are correlation labels, not authorization or Agent identity; Actors cannot borrow another Actor's idempotency identity.\n" +
+	"box_activity_get provides bounded ledger activity and read-only native_network comparison, not atomic or root/global trust proof. Cursor pages recheck scope and may require restart on drift. Capacity, readiness and native observations are not permission or allocation guarantees. Tool annotations describe possible effects, not authorization. BoxWeave records Operations, not Agent plans, conversation history, Git checkpoints or unrecorded work."
 
 // Each mutating tool still includes a short reminder for clients that omit
 // initialize instructions; the server enforces original-key/UNKNOWN safety.
-const mutationContinuityHint = " One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first."
+const mutationContinuityHint = " Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain."
 
 // addStrictTool derives the public schema from the same typed Go input used by
 // the official MCP SDK. Its default object schema otherwise permits extra
@@ -149,7 +139,7 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 		if tool.Name == "operation_recover" {
 			key.MinLength = nil
 		}
-		key.Description = "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent."
+		key.Description = "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent."
 		if tool.Name == "operation_recover" {
 			key.Description += " Omit (or empty for compatibility) for read-only inspect or plan."
 		}

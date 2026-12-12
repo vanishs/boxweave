@@ -555,3 +555,48 @@ Start/Stop, Rebuild and disk-only Snapshot Restore preserve the current
 instance metadata. Clone/Import project root files and take only explicitly
 provided initial metadata, rather than copying the source configuration.
 Delete removes the native instance. No old SQL label API is shipped.
+
+## Public MCP description policy
+
+Descriptions guide client/model tool selection; they do not grant authority,
+change validation or replace observed results. The installed SDK advertises
+the current Server Instructions at InitializeResult.instructions (negotiated
+protocol 2025-11-25), tool descriptions, annotations and input/output schemas.
+See the [registered Instructions](../../internal/control/strict_tool.go).
+The official MCP [Server Instructions guidance](https://blog.modelcontextprotocol.io/posts/2025-11-03-using-server-instructions/)
+recommends centralizing common guidance; clients may omit or truncate it.
+SDK delivery does not establish that a model has seen or followed the text.
+
+Use three complementary levels:
+
+1. Server Instructions: product/resource terminology, confined Project,
+   original Operation lifecycle, idempotency and interruption/UNKNOWN safety,
+   common tool navigation, evidence limits and actor/correlation boundary.
+   Keep the first paragraph independently useful and within 512 UTF-8 bytes.
+2. Tool descriptions: purpose first, exact action/mode names where necessary,
+   distinctive effects, applicability, dependencies, special limits and
+   navigation. Keep high-impact refusals, destructive consequences, original
+   effect/guest-exit distinctions and a short standalone mutation fallback
+   even if the client ignores Instructions. Do not repeat all parameter fields.
+3. Schema descriptions: field-specific meaning, units, omitted/default/
+   null/zero behavior, conditional requirements and mode distinctions. Keep
+   bounds sourced from runtime constants; do not add or remove hard constraints
+   merely to improve prose. Do not assume all conditional constraints are
+   represented by JSON Schema. Tool annotations summarize all reachable modes;
+   preserve conservative effects and actual runtime authorization.
+
+Use Box, Image, Volume, Artifact, Operation, Project, Host (current controller's
+host), guest (inside the Box), and exact tool names consistently. Prefer
+original receipt, observed native state, verified guest exit, and explicit
+partial coverage over vague completion language. Keep tool names, schema
+structure, annotations, and runtime behavior unchanged for a wording-only
+revision. Regenerate the catalog from actual authenticated discovery and compare
+the complete old/new discovery recursively after removing description fields;
+any other difference needs separate review. Verify the initialization and
+standalone tool safety hints using the official SDK. Record character counts
+as character counts, not tokenizer or model behavior measurements.
+
+The client must still enforce the actual authorization and tool contract.
+Do not use prose to introduce capabilities, imply implicit approval, hide
+uncertainty or replay native work. For tool changes beyond presentation,
+follow the existing versioning and acceptance policy.

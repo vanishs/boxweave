@@ -83,7 +83,7 @@ type fileApplyInput struct {
 func (s *Service) registerFileTools(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{
 		Name:        "box_file_list",
-		Description: "List an owned Guest directory (legacy pagination or mode=list); stat, tree and batch_stat return bounded metadata with explicit coverage. Inline metadata by default; include_resource_links=true additionally advertises eligible typed resource links. No host paths or symlink traversal.",
+		Description: "List, stat, tree or batch_stat guest paths with bounded metadata and explicit coverage. No Host paths or symlink traversal.",
 		Annotations: readToolAnnotations(),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in fileListInput) (*mcp.CallToolResult, workflowMap, error) {
 		principal, err := s.requestPrincipal(req)
@@ -142,7 +142,7 @@ func (s *Service) registerFileTools(server *mcp.Server) {
 
 	addStrictTool(server, &mcp.Tool{
 		Name:        "box_file_read",
-		Description: "Read an exact owned Guest regular file by box_id/path or canonical URI: legacy or bytes pages, UTF-8 text, lines/head/tail, ordered batch items (or same-Box paths alias), bounded digest and read-only literal diff preview. Inline result by default; include_resource_links=true also returns typed resource links. Explicit partial coverage; no invented whole-file hash or edit effect.",
+		Description: "Read guest regular files by box_id/path or canonical URI: bytes, UTF-8, lines/head/tail, ordered batch (including same-Box paths), digest or read-only literal diff preview. Explicit partial coverage; no inferred whole-file digest or edit effect.",
 		Annotations: readToolAnnotations(),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in fileReadInput) (*mcp.CallToolResult, workflowMap, error) {
 		principal, err := s.requestPrincipal(req)
@@ -186,7 +186,7 @@ func (s *Service) registerFileTools(server *mcp.Server) {
 
 	addStrictTool(server, &mcp.Tool{
 		Name:        "box_file_apply",
-		Description: "Create an owned guest regular file with exclusive SFTP O_EXCL and verified readback; modes create, mkdir and batch_create. Create accepts content_text or content_base64 (omitting both creates an empty file). Direct create/batch payload limit is 65536 raw bytes total; use box_file_transfer for larger files. Batches stop at first refusal or uncertain effect and keep ordered original evidence. Replace/delete return UNSUPPORTED because atomic conditional safety is unproven. No host file access or guest patch agent.",
+		Description: "Create new guest files/directories exclusively with verified readback (create, mkdir, batch_create); no overwrite. Inline create/batch total limit 65536 raw bytes; omit content for empty file. Use box_file_transfer for larger files. Batches stop at first refusal or uncertainty and retain ordered evidence. Replace/delete are unsupported; no Host paths.",
 		Annotations: mutationAnnotations(true),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in fileApplyInput) (*mcp.CallToolResult, state.Receipt, error) {
 		if _, err := s.requestPrincipal(req); err != nil {

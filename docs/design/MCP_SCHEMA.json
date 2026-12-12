@@ -15,7 +15,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Stage a portable image, instance_backup, volume_backup or opaque file (file up to 128 MiB) (action=begin/chunk/commit/abort/delete), or export an owned guest regular file (from_file, source_box_id and source_path). Begin declares kind, size, sha256 and optional chunk_bytes/max_range_attempts; poll operation_get for artifact_id (OPEN, not sealed). Chunk requires the next offset, size, sha256 and content_base64. Commit verifies the full digest. Abort removes open staging; delete removes sealed bytes. Export an exact sealed file or exported volume_backup (up to 128 MiB) to the fixed private Host delivery directory using action=export_local, artifact_id, size, sha256, optional delivery_subdir (existing private relative directory) and delivery_filename (default ID.bin). No overwrite. Poll operation_get for the verified delivery receipt. Use artifact_read for limits and status. Seal is not archive-format validation or import. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Stage or manage portable Images, instance/Volume backups and opaque files (file up to 128 MiB). begin declares size/digest; obtain artifact_id from operation_get (OPEN, not sealed), then chunk at the exact next offset and commit to verify the full digest. abort removes open staging; delete removes sealed bytes. from_file exports a guest regular file. export_local delivers a sealed file or exported Volume backup (up to 128 MiB) to the fixed private Host delivery directory; existing private relative subdirectory only, default filename ID.bin, no overwrite. Poll for delivery proof. artifact_read provides limits/status. Sealing does not validate archive format or import. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
       "inputSchema": {
         "additionalProperties": false,
         "oneOf": [
@@ -37,7 +37,7 @@
                 "type": "integer"
               },
               "idempotency_key": {
-                "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+                "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
                 "maxLength": 128,
                 "minLength": 16,
                 "type": "string"
@@ -95,7 +95,7 @@
                 "type": "string"
               },
               "idempotency_key": {
-                "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+                "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
                 "maxLength": 128,
                 "minLength": 16,
                 "type": "string"
@@ -147,7 +147,7 @@
                 "type": "string"
               },
               "idempotency_key": {
-                "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+                "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
                 "maxLength": 128,
                 "minLength": 16,
                 "type": "string"
@@ -180,7 +180,7 @@
                 "type": "string"
               },
               "idempotency_key": {
-                "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+                "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
                 "maxLength": 128,
                 "minLength": 16,
                 "type": "string"
@@ -213,7 +213,7 @@
                 "type": "string"
               },
               "idempotency_key": {
-                "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+                "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
                 "maxLength": 128,
                 "minLength": 16,
                 "type": "string"
@@ -242,7 +242,7 @@
                 "type": "string"
               },
               "idempotency_key": {
-                "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+                "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
                 "maxLength": 128,
                 "minLength": 16,
                 "type": "string"
@@ -288,7 +288,7 @@
                 "type": "string"
               },
               "idempotency_key": {
-                "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+                "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
                 "maxLength": 128,
                 "minLength": 16,
                 "type": "string"
@@ -353,7 +353,7 @@
             "type": "string"
           },
           "idempotency_key": {
-            "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+            "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
             "maxLength": 128,
             "minLength": 16,
             "type": "string"
@@ -583,7 +583,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "List, inspect or read a managed Artifact (mode=list/detail/read): portable image, instance backup, volume backup or opaque regular file. Only sealed Artifacts expose data. Read returns up to 131072 bytes as inline base64 with range digest, next_offset and eof, not an attachment. Independent of Box lifetime; declared archive kind is not format proof.",
+      "description": "List, inspect or read managed Artifacts (image, instance_backup, volume_backup, file), independent of Box lifetime. Only sealed data is readable: inline base64 with range digest, next_offset and eof, not attachments. Declared kind is not format proof. Read pages up to 131072 bytes.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -831,7 +831,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Read BoxWeave's durable same-Project SQLite activity after reconnect. view=overview (default) lists recent originals; view=native_network performs an on-demand complete bounded same-Project SQLite+native inventory comparison (including exact static dual-stack leases), returning signed paged diagnosis but never a root/global trust proof or mutation authorization; issues identifies missing or inconsistent owned network pins/address fences and separates current blockers/dependencies (with dispositions) from a small historical released-claim/failed-operation sample and explicit bounded coverage; evidence requires operation_id and returns original events, resource claims and safe proof references including recovery_navigation; Box-scoped issues include Project-wide barriers (labels narrow scope). Optional box_id/work_ref/agent_ref narrow SQLite scope; native_network supports box_id, limit, cursor but refuses work_ref/agent_ref and does not infer root/global identity; limit 1..50 and signed next_cursor paginate overview/issues. This does not prove native or guest completion, and UNKNOWN must never be blindly retried.",
+      "description": "Inspect durable same-Project activity after reconnect. overview (default) lists originals; issues identifies network pin/address-fence inconsistencies and separates current blockers/dependencies from bounded historical samples (Box scope includes Project barriers); evidence reads original events, claims and recovery_navigation by operation_id. native_network compares bounded full-Project SQLite/native inventory including static dual-stack leases; supports box_id and pagination, not work_ref/agent_ref. Signed cursor pages (overview/issues limit 1..50), explicit coverage. No atomic, root/global trust or guest completion proof; never blindly retry UNKNOWN.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1894,7 +1894,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Create, export or delete an owned portable gzip root-only instance backup (zstd when explicitly configured in the Project) of a stopped Box. No snapshots or independent volume data. Poll operation_get; verified create receipts include backup_id and export receipts include independent sealed artifact_id; name is a display label. View=backups on box_get lists managed backups. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Create, export or delete a stopped Box's portable root-only backup (gzip; zstd if configured). No snapshots or independent Volume data. Verified create returns backup_id; export returns sealed artifact_id. List with box_get view=backups. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1921,7 +1921,7 @@
             "type": "string"
           },
           "idempotency_key": {
-            "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+            "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
             "maxLength": 128,
             "minLength": 16,
             "type": "string"
@@ -2129,7 +2129,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Clone a stopped owned Box root filesystem or an owned snapshot (optional snapshot_id) into a fresh Box with independent identity, network and resource defaults. No attached volumes, snapshots, metadata or grants are inherited; supply initial metadata explicitly. The verified private intermediate image is retained under the original Operation ID. Guest filesystem identity and credentials are copied as data, not rewritten. Internet defaults to false. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Clone a stopped Box root or owned snapshot into a fresh Box with independent identity, network and resource defaults. No attached Volumes, snapshots, metadata or grants inherited; supply metadata explicitly. Guest files and credentials are copied unchanged. Private intermediate Image retained under original Operation; internet defaults false. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -2187,7 +2187,7 @@
             "type": "integer"
           },
           "idempotency_key": {
-            "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+            "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
             "maxLength": 128,
             "minLength": 16,
             "type": "string"
@@ -2558,7 +2558,7 @@
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "description": "Create one owned container with typed Incus/LXC options and optional instance-local user_metadata (not secrets). Choose at most one source: image (supported local or official catalog choice), image_id (owned Image), or artifact_id (sealed portable archive); omission uses the default image. Defaults: 1 CPU, 1024 MiB, 10 GiB, start=true; internet=true for ordinary image creation, false for archive import. Poll operation_get for the created Box ID; use box_wait_ready for guest readiness. Never disable host AppArmor; nested Incus requires independently verified Project/AppArmor/UID/GID constraints. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Create a Box from a local/official catalog image, owned image_id or sealed artifact_id (at most one; omit for default image). Typed Incus options; user_metadata is not for secrets. Use box_wait_ready after verified creation. Never disable host AppArmor; nesting requires verified Project/AppArmor/UID/GID constraints. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -2566,6 +2566,7 @@
             "type": "string"
           },
           "artifact_id": {
+            "description": "Sealed portable archive ID; alternative to image or image_id.",
             "type": "string"
           },
           "boot.autostart": {
@@ -2619,18 +2620,21 @@
             "type": "integer"
           },
           "idempotency_key": {
-            "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+            "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
             "maxLength": 128,
             "minLength": 16,
             "type": "string"
           },
           "image": {
+            "description": "Local or supported official catalog image; omit all source fields for the default image.",
             "type": "string"
           },
           "image_id": {
+            "description": "Owned Image ID; alternative to image or artifact_id.",
             "type": "string"
           },
           "internet": {
+            "description": "Defaults to true for image creation, false for archive import.",
             "type": [
               "null",
               "boolean"
@@ -2773,6 +2777,7 @@
             ]
           },
           "start": {
+            "description": "Defaults to true.",
             "type": [
               "null",
               "boolean"
@@ -2983,7 +2988,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Delete an exact owned Box. With confirmed Forward/Peer dependencies, the original reserves the Project and serially cleans exact linked child Operations before stopping and deleting; Confirmed Scoped Peer directions are cleaned automatically. Without dependencies the Box must already be STOPPED. Unknown or foreign dependencies refuse; never blindly retry UNKNOWN. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Delete a Box. With confirmed Forward/Peer dependencies the original reserves the Project and serially cleans linked child Operations before stop/delete; confirmed Scoped Peer directions are cleaned automatically. With no dependencies the Box must already be STOPPED. Unknown/foreign dependencies refuse. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -2994,7 +2999,7 @@
             "type": "string"
           },
           "idempotency_key": {
-            "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+            "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
             "maxLength": 128,
             "minLength": 16,
             "type": "string"
@@ -3197,7 +3202,7 @@
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "description": "Execute argv asynchronously INSIDE an exact owned guest, default UID/GID 0. 1..64 args, 64 KiB per arg, 256 KiB total argv; timeout_ms=0 or 1000..900000. For larger scripts upload a file. Poll operation_get for exit evidence; operation_output_get(stream=stdout/stderr/both, format=text) reads output; follow raw-byte next_offset per stream. Operation SUCCEEDED is not proof of guest exit 0. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Execute argv asynchronously inside a Box, not on the Host; no implicit shell. Upload larger scripts as files. Poll operation_get for guest exit evidence; read stdout/stderr with operation_output_get (format=text for UTF-8). Operation SUCCEEDED is not proof of exit code 0. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -3232,17 +3237,19 @@
             "type": "object"
           },
           "guest_gid": {
+            "description": "Guest GID; default 0.",
             "maximum": 4294967295,
             "minimum": 0,
             "type": "integer"
           },
           "guest_uid": {
+            "description": "Guest UID; default 0.",
             "maximum": 4294967295,
             "minimum": 0,
             "type": "integer"
           },
           "idempotency_key": {
-            "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+            "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
             "maxLength": 128,
             "minLength": 16,
             "type": "string"
@@ -3462,7 +3469,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Create an owned guest regular file with exclusive SFTP O_EXCL and verified readback; modes create, mkdir and batch_create. Create accepts content_text or content_base64 (omitting both creates an empty file). Direct create/batch payload limit is 65536 raw bytes total; use box_file_transfer for larger files. Batches stop at first refusal or uncertain effect and keep ordered original evidence. Replace/delete return UNSUPPORTED because atomic conditional safety is unproven. No host file access or guest patch agent. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Create new guest files/directories exclusively with verified readback (create, mkdir, batch_create); no overwrite. Inline create/batch total limit 65536 raw bytes; omit content for empty file. Use box_file_transfer for larger files. Batches stop at first refusal or uncertainty and retain ordered evidence. Replace/delete are unsupported; no Host paths. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
       "inputSchema": {
         "additionalProperties": false,
         "oneOf": [
@@ -3479,7 +3486,7 @@
                 "type": "string"
               },
               "idempotency_key": {
-                "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+                "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
                 "maxLength": 128,
                 "minLength": 16,
                 "type": "string"
@@ -3529,7 +3536,7 @@
                 ]
               },
               "idempotency_key": {
-                "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+                "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
                 "maxLength": 128,
                 "minLength": 16,
                 "type": "string"
@@ -3574,7 +3581,7 @@
                 "type": "string"
               },
               "idempotency_key": {
-                "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+                "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
                 "maxLength": 128,
                 "minLength": 16,
                 "type": "string"
@@ -3610,7 +3617,7 @@
                 "type": "string"
               },
               "idempotency_key": {
-                "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+                "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
                 "maxLength": 128,
                 "minLength": 16,
                 "type": "string"
@@ -3744,7 +3751,7 @@
             ]
           },
           "idempotency_key": {
-            "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+            "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
             "maxLength": 128,
             "minLength": 16,
             "type": "string"
@@ -4001,7 +4008,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "List an owned Guest directory (legacy pagination or mode=list); stat, tree and batch_stat return bounded metadata with explicit coverage. Inline metadata by default; include_resource_links=true additionally advertises eligible typed resource links. No host paths or symlink traversal.",
+      "description": "List, stat, tree or batch_stat guest paths with bounded metadata and explicit coverage. No Host paths or symlink traversal.",
       "inputSchema": {
         "additionalProperties": false,
         "oneOf": [
@@ -4211,7 +4218,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Read an exact owned Guest regular file by box_id/path or canonical URI: legacy or bytes pages, UTF-8 text, lines/head/tail, ordered batch items (or same-Box paths alias), bounded digest and read-only literal diff preview. Inline result by default; include_resource_links=true also returns typed resource links. Explicit partial coverage; no invented whole-file hash or edit effect.",
+      "description": "Read guest regular files by box_id/path or canonical URI: bytes, UTF-8, lines/head/tail, ordered batch (including same-Box paths), digest or read-only literal diff preview. Explicit partial coverage; no inferred whole-file digest or edit effect.",
       "inputSchema": {
         "additionalProperties": false,
         "oneOf": [
@@ -5435,7 +5442,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Search owned Guest files by literal filename, literal UTF-8 text line or Go RE2 regex. Optional include/exclude globs match slash-separated paths relative to path (Go path.Match; * does not cross /). Exclusion wins; type and min_size/max_size filter before content reads. Bounded depth, entries, bytes and result coverage; incomplete is not zero-match proof. Inline matches by default; include_resource_links=true additionally advertises eligible typed resource links. No symlink traversal.",
+      "description": "Search guest files by literal filename, literal UTF-8 line or Go RE2 regex. Include/exclude globs are relative slash-separated paths (Go path.Match; * does not cross /); exclusion wins. Type/size filter before reads. Bounded coverage; incomplete is not zero-match proof. No symlink traversal.",
       "inputSchema": {
         "additionalProperties": false,
         "oneOf": [
@@ -5776,7 +5783,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Bounded exclusive native file copy, direct publication from a sealed file artifact (from_artifact: artifact_id and destination), or persistent single-file upload (begin, chunk, commit, abort). Never overwrites, no atomic visibility or native fsync guarantee. Transfer ID is original begin Operation ID; query operation_get for verified prefix. Begin may negotiate chunk_bytes and max_range_attempts; Maximum file size 134217728 bytes, explicit chunks up to 1048576 bytes; omission retains 65536/4096 defaults. Use larger negotiated chunks for fewer original operations. Use box_file_read for download. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Copy a guest file, publish a sealed file Artifact (from_artifact), or upload via begin/chunk/commit/abort. Exclusive creation; no overwrite, atomic visibility or native fsync guarantee. transfer_id is the begin Operation ID; operation_get reports the verified prefix. Negotiate larger chunks to reduce Operations. Download with box_file_read. File limit 134217728 bytes, chunks up to 1048576 bytes; default chunk/range limits 65536/4096. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
       "inputSchema": {
         "additionalProperties": false,
         "oneOf": [
@@ -5803,7 +5810,7 @@
                 "type": "object"
               },
               "idempotency_key": {
-                "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+                "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
                 "maxLength": 128,
                 "minLength": 16,
                 "type": "string"
@@ -5868,7 +5875,7 @@
                 "type": "object"
               },
               "idempotency_key": {
-                "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+                "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
                 "maxLength": 128,
                 "minLength": 16,
                 "type": "string"
@@ -5898,6 +5905,7 @@
                 "type": "string"
               },
               "chunk_bytes": {
+                "description": "Begin: negotiate up to 1048576 bytes; omitted uses 65536.",
                 "maximum": 1048576,
                 "minimum": 1,
                 "type": "integer"
@@ -5919,12 +5927,13 @@
                 "type": "object"
               },
               "idempotency_key": {
-                "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+                "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
                 "maxLength": 128,
                 "minLength": 16,
                 "type": "string"
               },
               "max_range_attempts": {
+                "description": "Begin: range-attempt budget; omitted uses 4096.",
                 "maximum": 4096,
                 "minimum": 1,
                 "type": "integer"
@@ -5968,7 +5977,7 @@
                 "type": "string"
               },
               "idempotency_key": {
-                "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+                "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
                 "maxLength": 128,
                 "minLength": 16,
                 "type": "string"
@@ -5989,6 +5998,7 @@
                 "type": "string"
               },
               "transfer_id": {
+                "description": "Original begin Operation ID for chunk, commit or abort.",
                 "pattern": "^[0-9a-f]{32}$",
                 "type": "string"
               },
@@ -6013,7 +6023,7 @@
                 "type": "string"
               },
               "idempotency_key": {
-                "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+                "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
                 "maxLength": 128,
                 "minLength": 16,
                 "type": "string"
@@ -6025,6 +6035,7 @@
                 "type": "string"
               },
               "transfer_id": {
+                "description": "Original begin Operation ID for chunk, commit or abort.",
                 "pattern": "^[0-9a-f]{32}$",
                 "type": "string"
               },
@@ -6046,7 +6057,7 @@
                 "type": "string"
               },
               "idempotency_key": {
-                "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+                "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
                 "maxLength": 128,
                 "minLength": 16,
                 "type": "string"
@@ -6058,6 +6069,7 @@
                 "type": "string"
               },
               "transfer_id": {
+                "description": "Original begin Operation ID for chunk, commit or abort.",
                 "pattern": "^[0-9a-f]{32}$",
                 "type": "string"
               },
@@ -6081,6 +6093,7 @@
             "type": "string"
           },
           "chunk_bytes": {
+            "description": "Begin: negotiate up to 1048576 bytes; omitted uses 65536.",
             "type": "integer"
           },
           "content_base64": {
@@ -6103,15 +6116,17 @@
             "type": "object"
           },
           "idempotency_key": {
-            "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+            "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
             "maxLength": 128,
             "minLength": 16,
             "type": "string"
           },
           "max_range_attempts": {
+            "description": "Begin: range-attempt budget; omitted uses 4096.",
             "type": "integer"
           },
           "mode": {
+            "description": "copy, from_artifact, begin, chunk, commit or abort.",
             "type": "string"
           },
           "offset": {
@@ -6141,6 +6156,7 @@
             "type": "object"
           },
           "transfer_id": {
+            "description": "Original begin Operation ID for chunk, commit or abort.",
             "pattern": "^[0-9a-f]{32}$",
             "type": "string"
           },
@@ -6338,7 +6354,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Get exact locally owned Box UUID and independently observed native state; native Running is not guest readiness. attention lists bounded SQLite-visible blockers/dependencies, independent of live native state. Optional include selects metrics, snapshots, backups, volumes, peers, forwards, operations, readiness with independent section_limit/section_cursors; incompatible with view, detail and legacy cursor/limit. Optional view=metrics returns bounded counters; view=snapshots or backups lists managed root archive children (cursor/limit); views and detail=true are mutually exclusive. Optional detail=true returns native InstanceFull including potentially sensitive configuration, State, Snapshots and Backups. A missing or foreign UUID returns BOX_NOT_FOUND_OR_NOT_OWNED without revealing another Project.",
+      "description": "Inspect a Box's independently observed native state and bounded ledger attention. include selects independent paged sections: metrics, snapshots, backups, volumes, peers, forwards, operations, readiness; incompatible with legacy view/detail/cursor/limit. Legacy view=metrics/snapshots/backups; detail=true exposes potentially sensitive native InstanceFull. Running does not prove guest readiness. Foreign/missing UUIDs are non-enumerating.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -6851,7 +6867,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Import a sealed portable instance_backup, unified gzip/zstd image, or verified native split image artifact as a new independent Box, by projecting only its root filesystem into a private image and using the ordinary scoped create workflow. Old instance configuration (including metadata), native devices, snapshots, network grants and independent volume data are not imported; supply initial metadata explicitly. Guest root filesystem contents may include credentials and file metadata. New Box resource and network defaults; Internet defaults false. Intermediate owned image remains under the original operation_id. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Import a sealed instance_backup, unified gzip/zstd Image or verified native split Image into a new Box via a private root-only Image. Old config, metadata, native devices, snapshots, grants and independent Volume data are not imported; supply metadata explicitly. Guest root contents may include credentials. New resource/network defaults; internet defaults false. Intermediate Image retained under original Operation. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -6912,7 +6928,7 @@
             "type": "integer"
           },
           "idempotency_key": {
-            "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+            "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
             "maxLength": 128,
             "minLength": 16,
             "type": "string"
@@ -7277,7 +7293,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "List owned Boxes with exact native identity. Filter by exact name, native status or conjunctive user_metadata_filter, or request up to 16 distinct box_ids; optional metrics. Pages default to 20, maximum 100. Follow next_cursor even on an empty filtered page.",
+      "description": "List Boxes with verified native identity; filter by exact name/status or conjunctive user_metadata_filter, or select up to 16 distinct box_ids. Optional metrics; follow next_cursor even on empty filtered pages.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -7668,7 +7684,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "List native instance logs or read one named instance log or console log for an exact owned Box. Bounded raw bytes (default base64, format=text for UTF-8 with lossless base64 fallback), or bounded names; offsets refer to the current observed stream, which may rotate. No log deletion or Exec output (use operation_output_get).",
+      "description": "List native instance logs or read one instance/console log as bounded bytes or UTF-8 with lossless base64 fallback. Offsets refer to the observed stream, which may rotate. No deletion or Exec output (use operation_output_get).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -7809,7 +7825,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Admit a directional private-network grant/revoke for two exact UUID-owned Boxes in one operator-pinned Project/ACL. Use exact owned Box IDs from verified creation receipts or box_list. Missing/foreign IDs remain non-enumerating. Unverified scope/bindings/audit may refuse as PEER_SCOPE_UNVERIFIED_OR_LOCKED; an exact admitted blocker may identify an authorized original to poll or inspect. Never bypass or blindly retry. The controller automatically executes the exact admitted original through the authenticated local Root service; poll the original Operation. No retry of uncertain effects. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Grant or revoke directional private-network access between two exact Box UUIDs in the pinned Project/ACL. Unverified scope/bindings/audit refuse (PEER_SCOPE_UNVERIFIED_OR_LOCKED); follow an authorized original blocker when supplied. The authenticated local Root service executes the admitted original; poll operation_get. No foreign targets or bypass. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -7820,7 +7836,7 @@
             "type": "boolean"
           },
           "idempotency_key": {
-            "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+            "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
             "maxLength": 128,
             "minLength": 16,
             "type": "string"
@@ -8031,7 +8047,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Replace the root filesystem of an exact stopped Box from an owned image_id or a local catalog alias (image). Destructive: old root data is lost. Retains the Box UUID and independently verifies retained configuration and network binding. Does not delete snapshots or start the Box. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Replace a stopped Box's root filesystem from an owned image_id or local catalog image. Destructive: old root data is lost. Retains UUID and verifies retained configuration/network. Does not delete snapshots or start the Box. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -8042,7 +8058,7 @@
             "type": "string"
           },
           "idempotency_key": {
-            "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+            "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
             "maxLength": 128,
             "minLength": 16,
             "type": "string"
@@ -8251,7 +8267,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Create, delete or disk-only restore an owned stateless root snapshot of a stopped Box; update(snapshot_id,expires_at) changes only future expiry. Poll operation_get; verified create receipts include snapshot_id; name is a display label. Restore keeps current configuration and UUID. No attached volumes; view=snapshots on box_get lists managed snapshots. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Create, delete or disk-only restore a stopped Box's stateless root snapshot; update changes only future expiry. Restore keeps UUID/current configuration. No attached Volumes. Verified create returns snapshot_id; list via box_get view=snapshots. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -8275,7 +8291,7 @@
             "type": "string"
           },
           "idempotency_key": {
-            "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+            "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
             "maxLength": 128,
             "minLength": 16,
             "type": "string"
@@ -8487,7 +8503,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Start one exact owned Box with verified private network preconditions; mode=restart explicitly restarts a running Box and interrupts running workloads. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Start a Box with verified private network preconditions. mode=restart explicitly restarts a running Box and interrupts workloads. Use box_wait_ready for guest readiness. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -8498,7 +8514,7 @@
             "type": "string"
           },
           "idempotency_key": {
-            "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+            "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
             "maxLength": 128,
             "minLength": 16,
             "type": "string"
@@ -8712,7 +8728,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Gracefully stop one exact owned running Box; timeout_seconds is 1..600 (default 30), distinct from boot.host_shutdown_timeout. Stops running workloads. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Gracefully stop a running Box, interrupting workloads. timeout_seconds is 1..600 (default 30), distinct from boot.host_shutdown_timeout. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -8723,7 +8739,7 @@
             "type": "string"
           },
           "idempotency_key": {
-            "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+            "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
             "maxLength": 128,
             "minLength": 16,
             "type": "string"
@@ -8933,7 +8949,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Patch exact owned Box by presence-aware typed dotted Incus options and explicit user_metadata set/remove; explicit false differs from omission. CPU 1..64, memory_mib 128..262144 and disk_gib 2..2048 (grow only); invalid bounds are rejected before admission unless an original key is replayed. GPU changes require stopped Box, explicit exact PCI selection or empty list for removal. Mapping, AppArmor, and interception changes require safe stopped-instance capability; never permit privileged or raw config fallbacks. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Patch typed Box options or set/remove user_metadata; omission preserves, explicit false changes. Root disk grows only. GPU changes require stopped Box and exact PCI selection (empty list removes). Mapping, AppArmor and interception changes require safe stopped-instance capability; no privileged/raw config fallback. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -9030,12 +9046,13 @@
             ]
           },
           "idempotency_key": {
-            "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+            "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
             "maxLength": 128,
             "minLength": 16,
             "type": "string"
           },
           "internet": {
+            "description": "Omit to preserve; explicit false disables Internet access.",
             "type": [
               "null",
               "boolean"
@@ -9403,7 +9420,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Admit a bounded asynchronous readiness observation for an exact owned Box. Default checks running and fixed timeout-bounded native Exec with zero guest exit; optional verified NIC IPv4/IPv6 assignment. Poll operation_get for readiness; not guest-declared Ready or internet reachability. No caller command or output. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Admit a bounded readiness observation: running plus fixed native Exec with zero guest exit by default; optionally verify NIC IPv4/IPv6. Poll operation_get. No caller command/output, guest-declared readiness or internet reachability proof. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -9430,7 +9447,7 @@
             ]
           },
           "idempotency_key": {
-            "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+            "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
             "maxLength": 128,
             "minLength": 16,
             "type": "string"
@@ -9637,7 +9654,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Read the authenticated BoxWeave build, schema, confined Incus project and readiness; attention shows bounded same-Project SQLite blockers/dependencies; project_capacity counts owned and unresolved Create slots, not native address/storage availability or permission to dispatch; address_capacity reports IPv4 snapshot upper bound and durable/native-only holds; scoped identity, direction and grant-history budgets warn before exhaustion; stage_capacity_status reports whether the ledger observation completed; stage_capacity reports separate Artifact Project and controller file-stage reservations and observed filesystem availability (not quota proof); no allocation guarantee; no foreign Box inventory. gpu_inventory reports native card counts, eligible exact PCI GPUs with a controller-visible matching DRM render character device, and bounded exclusion reason counts; not workload or exclusive availability proof.",
+      "description": "Discover the authenticated build/schema, confined Incus Project, readiness and native permissions. attention reports bounded ledger blockers; project/address capacity includes unresolved claims, not allocation guarantees. Scoped identity/direction/history budgets warn before exhaustion. stage_capacity separates Project Artifact and controller file-stage reservations from observed storage; stage_capacity_status identifies incomplete observation. gpu_inventory reports eligible exact PCI devices with controller-visible DRM render nodes and exclusion counts, not reserved hardware or workload proof. No foreign inventory.",
       "inputSchema": {
         "additionalProperties": false,
         "type": "object"
@@ -10386,7 +10403,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Publish an exact stopped Box root filesystem or owned snapshot privately (source_box_id, optional snapshot_id), import a sealed portable image or root-only instance backup artifact (action=import, artifact_id), promote a pinned local catalog image (action=promote, catalog_alias, source_fingerprint), export an owned native unified gzip/zstd or split SquashFS image to a sealed artifact (action=export, image_id), delete an owned image (image_id), or set/clear a controller-local alias (action=alias, image_id, alias; empty alias clears). Poll operation_get; verified publish/import/promote receipts include image_id. Image contents may include guest credentials. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Manage private Images: publish a stopped Box root or snapshot privately; import a sealed portable Image/root-only instance backup; promote a pinned local catalog Image; export an owned Image (unified gzip/zstd or split SquashFS) to a sealed Artifact; delete or set/clear a local alias. Verified publish/import/promote returns image_id. Images may contain guest credentials. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -10435,7 +10452,7 @@
             "type": "string"
           },
           "idempotency_key": {
-            "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+            "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
             "maxLength": 128,
             "minLength": 16,
             "type": "string"
@@ -10654,7 +10671,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "List scoped operator-provided local catalog aliases or durable owned private images; mode=catalog/owned/detail; detail accepts image_id or controller-local alias. An empty catalog can omit unaliased cached images; check host_status.default_image_local_ready (native) for default selection, not cache inventory. Catalog listing does not download images. The image_id is the verified publication original ID. No foreign or raw native properties.",
+      "description": "List operator-provided local catalog aliases or owned private Images; detail by image_id or local alias. Catalog listing does not download or enumerate all cached Images. Check host_status.default_image_local_ready for the default. image_id is the verified publication original ID.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -10907,7 +10924,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Journal a separate cancellation request for a proven queued-undispatched owned Operation. Returns operation_id for the separate cancellation attempt, never the target. Detached running Exec/native operations are not cancelable with the proved SDK path. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Request cancellation of a proven queued-undispatched Operation. Returns a separate cancellation operation_id, not the target. Detached running Exec/native work cannot be cancelled through this path. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -10915,7 +10932,7 @@
             "type": "string"
           },
           "idempotency_key": {
-            "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+            "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
             "maxLength": 128,
             "minLength": 16,
             "type": "string"
@@ -11142,7 +11159,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Read an authorized original by operation_id or up to 16 distinct operation_ids with a shared wait budget and per-item results. Optional sections select receipt, diagnostic, recovery, readiness or transfer. Original single-ID default: durable state, native ID, next_action and typed durable diagnostic plus bounded recovery_navigation (follow original_link/recent_recoveries or next_action; inspect before reconciling); recorded output metadata is not live output availability. Receipt resources identify affected/source/created objects when available; created IDs require verified success. created_at_ns and updated_at_ns are exact decimal strings. Historical IDs are not live availability. Optional wait_ms (0..20000) only polls; it never cancels or retries. UNKNOWN may have dispatched native work: verify read-only post-state or request host review before further effects.",
+      "description": "Read an authorized original, or batch up to 16 IDs with a shared wait budget and per-item results. Default: durable state, native ID, diagnostic, next_action and recovery_navigation; sections select receipt/diagnostic/recovery/readiness/transfer. Created IDs require verified success; historical IDs/output metadata do not prove live availability. Timestamps ending _ns are exact decimal strings. wait_ms polls only. UNKNOWN may have dispatched work: inspect read-only post-state or request Host review.",
       "inputSchema": {
         "additionalProperties": false,
         "oneOf": [
@@ -12604,7 +12621,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "List authorized durable Operations by box_id, paired resource_type/resource_id, work_ref, agent_ref, actor, action, state or bounded time/cursor filters. Use after reconnect to find an original operation_id, then call operation_get. Empty results never prove an effect did not occur; client labels do not grant access.",
+      "description": "Find authorized durable Operations by resource, Box, correlation labels, actor/action/state or time filters. After reconnect, find original IDs then operation_get. Empty results do not prove no effect; labels do not grant access.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -12866,7 +12883,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Read stdout, stderr or both (independent stdout_offset/stderr_offset); tail=true returns the end of a verified whole stream or explicitly bounded prefix. Read the original native box_exec stream up to 16MiB while the exact Box exists; recover a separately bounded 7-day private archive after Box Delete. Expiration, missing output and truncation are explicit; command_success uses the separately recorded exit_code. Use format=text for UTF-8 output (invalid byte pages fall back to base64); advance next_offset in raw bytes for pagination. Each stream is capped at 1MiB in the private archive.",
+      "description": "Read original Exec stdout/stderr/both with independent raw-byte offsets; follow next_offset per stream. tail returns verified whole-stream end or explicitly bounded prefix. Up to 16 MiB while exact Box exists; after Delete a private 7-day archive is capped at 1 MiB per stream. Missing/expired/truncated output is explicit. format=text falls back losslessly to base64; command_success uses recorded exit_code.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -13094,7 +13111,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Inspect an exact authorized original Operation. Scoped Create/Delete require the durable original native ID, completed Root lifecycle journal and independent final poststate; incomplete effects remain UNKNOWN. Pinned lifecycle recovery verifies the exact durable NIC tuple. Scoped Peer requires the completed original Root journal and independent policy proof. Forward recovery requires exact original native success and dependency proof. mode=inspect is read-only; mode=reconcile requires its own idempotency_key and returns a separate durable recovery receipt. Historical unsupported originals remain review-only. UNKNOWN diagnosis may include bounded durable unknown_incident provenance. LOCAL_REVIEW_CONTAINED_UNKNOWN points to the host-local Doctor/Recover review for an exact contained power or metadata-only Update original; ordinary remote reconcile cannot approve that closure. Optional stream inspects original Exec GC. gc_release_plan is read-only and binds exact stream, Actor and native observation; gc_release_apply with the same review_sha256 and its own idempotency_key explicitly approves releasing only this GC claim despite uncertain original DELETE. Never retries DELETE or infers expiry; returns a durable recovery receipt. mode=project_repair_plan (operation_id empty) and mode=discard_create_plan inspect exact installed policy or an abandoned Create through the authenticated Root observer, with no approval or mutation. mode=project_repair_apply (operation_id empty) applies only the exact reviewed installed policy capabilities with review_sha256 and its own idempotency_key; returns a durable reviewed_attempt. mode=discard_create_apply explicitly authorizes abandonment of the exact reviewed Create, including possible deletion of its verified stopped quarantine, with review_sha256 and its own idempotency_key; returns a durable reviewed_attempt, not completion. Repeat the identical reviewed request after UNKNOWN to resume observation/settlement, not native replay. Mutating modes return operation_id for the separate recovery/review attempt; inspect and plan do not admit an Operation. No original replay, adoption or blanket unlock. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Inspect an exact authorized original (read-only) or reconcile with verified original native/journal/post-state proof. Scoped Create/Delete need original native ID and completed Root lifecycle journal; scoped Peer needs Root journal and policy proof; pinned lifecycle verifies NIC identity; Forward needs native success and dependency proof. Unsupported or incomplete effects remain UNKNOWN. Inspect unknown_incident and recovery_navigation; LOCAL_REVIEW_CONTAINED_UNKNOWN requires Host-local Doctor/Recover for contained power or metadata-only Update, not remote reconcile. Read-only *_plan modes: project_repair (operation_id empty), discard_create (exact abandoned Create), gc_release (original Exec stream/Actor/native observation). *_apply requires matching review_sha256 and its own key: repair only reviewed policy, discard explicitly abandons Create and may delete verified stopped quarantine, GC release frees only the reviewed claim despite uncertain original DELETE (never retries DELETE or infers expiry). project_repair_apply uses empty operation_id. Mutating modes admit separate recovery/review Operations, not completion; inspect/plan admit none. Repeat identical reviewed request after uncertainty to observe/settle, never replay native effects or blanket unlock. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -13102,7 +13119,7 @@
             "type": "string"
           },
           "idempotency_key": {
-            "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent. Omit (or empty for compatibility) for read-only inspect or plan.",
+            "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent. Omit (or empty for compatibility) for read-only inspect or plan.",
             "maxLength": 128,
             "type": "string"
           },
@@ -13120,12 +13137,15 @@
             "type": "string"
           },
           "operation_id": {
+            "description": "Exact authorized original; empty for project_repair_plan/apply only.",
             "type": "string"
           },
           "review_sha256": {
+            "description": "Exact matching reviewed plan digest for *_apply; omit for inspect, reconcile and *_plan.",
             "type": "string"
           },
           "stream": {
+            "description": "Original Exec stream for GC inspection or GC release plan/apply.",
             "enum": [
               "stdout",
               "stderr"
@@ -13818,7 +13838,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Create one TCP/UDP instance-native proxy to guest 127.0.0.1:guest_port on an exact owned Box with native status Running or Ready (not a guest-readiness proof). Host bind defaults to 127.0.0.1 loopback. All binds require native restricted.devices.proxy=allow; inspect host_status.native.project_permissions and external_forward_policy before creating. External binds require confirm_external_exposure AND trusted host-local policy. A fresh installer-created service defaults to all; unset or empty service policy denies external binds. Explicit all policy permits assigned Host IPs and 0.0.0.0/:: wildcard listeners, potentially including public interfaces. Legacy exact allowlists remain supported. Never expose without the operator's authorization; foreign targets are forbidden. An async receipt is NOT proof of listener reachability; use operation_get, port_forward_list and separate packet checks. Never blindly retry UNKNOWN. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Create one TCP/UDP instance-native proxy to guest 127.0.0.1:guest_port on a Running/Ready Box (not readiness proof). Host bind defaults to loopback 127.0.0.1. Requires restricted.devices.proxy=allow; check host_status.native.project_permissions and external_forward_policy. External binds require confirm_external_exposure and trusted Host-local policy. Fresh installer defaults all; unset/empty denies external binds. all permits assigned Host IPs and wildcard 0.0.0.0/::, possibly public; legacy exact allowlists supported. Expose only with operator authorization. Receipt is not reachability: verify operation_get, port_forward_list and packet checks. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -13841,7 +13861,7 @@
             "type": "integer"
           },
           "idempotency_key": {
-            "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+            "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
             "maxLength": 128,
             "minLength": 16,
             "type": "string"
@@ -14050,7 +14070,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Remove only a previously verified same-Project instance-owned proxy by forward_id. A durable original Operation, exact native device check, ETag mutation and post-read are required. Native ambiguity remains UNKNOWN; no arbitrary network/foreign device deletion. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Remove a previously verified same-Project instance-owned proxy by forward_id. Requires original Operation, exact native device/ETag mutation and post-read; native ambiguity remains UNKNOWN. No arbitrary network or foreign device deletion. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -14061,7 +14081,7 @@
             "type": "string"
           },
           "idempotency_key": {
-            "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+            "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
             "maxLength": 128,
             "minLength": 16,
             "type": "string"
@@ -14264,7 +14284,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "List authorized same-Project instance-owned TCP/UDP proxy claims, optionally filtered by box_id. native_verified is an independent exact-device observation, not packet or LAN reachability proof; incomplete native checks are false. Page limit 1..50 (default 20); follow next_cursor.",
+      "description": "List authorized same-Project instance-owned TCP/UDP proxy claims, optionally by Box. native_verified means independent exact-device observation, not packet/LAN reachability; incomplete checks are false. Page limit 1..50 (default 20).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -14367,7 +14387,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Manage independent filesystem volumes: create(name,size_gib, default 1), copy(volume_id,name,optional description), resize(volume_id,size_gib, grow only), update(volume_id,description), attach(volume_id,box_id,path,optional readonly), detach(volume_id,box_id), delete(volume_id). One attachment at a time; copy/resize/update/delete, export, backup and snapshot actions require a detached volume. Poll operation_get; verified create/copy/import receipts include volume_id. Synchronous Incus responses have no native_operation_id. Box deletion retains independent volume data. Snapshot actions: snapshot_create(volume_id), snapshot_restore/snapshot_delete(volume_id,snapshot_id), snapshot_update(volume_id,snapshot_id,description and/or expires_at). Verified snapshot_create identifies the managed snapshot in resources. Snapshot create accepts expires_at. Backup actions: backup_create(volume_id, optional expires_at), backup_delete(volume_id,backup_id), detached portable volume-only backups. Verified backup_create identifies volume_backup in resources. Export(volume_id, optional backup_id) seals a validated portable volume_backup Artifact; omission streams directly without a named backup. Import(name,artifact_id,size_gib,optional description) creates a fresh independent Volume from a sealed portable archive. File actions: file_create(volume_id,file={path,content_text or content_base64,optional permissions}) creates one new regular file up to 64 KiB; file_mkdir(volume_id,file={path}) creates one new directory. File_export(volume_id,file={path}) seals an opaque file Artifact; file_import(volume_id,artifact_id,file={path}) exclusively publishes a sealed file up to 128 MiB. Detached owned Volume only, no overwrite. Existing native backups must be removed before volume deletion. No host-path mount. One key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After an uncertain response, inspect the original Operation first.",
+      "description": "Manage independent filesystem Volumes: create/copy, grow-only resize, update, attach/detach, delete; one attachment at a time. Copy/resize/update/delete, snapshots, backups, export and file actions require detached Volume. Box deletion retains Volume data; remove native backups before deleting Volume. snapshot_create/restore/delete/update manage snapshots and expiry; backup_create/delete manage portable Volume-only backups. export seals a volume_backup Artifact (optional backup_id; otherwise streams directly); import creates a fresh Volume from sealed archive. file_create (up to 64 KiB), file_mkdir, file_export to opaque Artifact and exclusive file_import from sealed file (up to 128 MiB); no overwrite or Host mount. Verified create/copy/import returns volume_id; child creates identify resources. Synchronous Incus effects may have no native_operation_id. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -14455,7 +14475,7 @@
             ]
           },
           "idempotency_key": {
-            "description": "Distinct key per logical mutation, 16..128 UTF-8 bytes; reuse only for identical intent.",
+            "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
             "maxLength": 128,
             "minLength": 16,
             "type": "string"
@@ -14685,7 +14705,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "List independently owned custom filesystem volumes (mode=list, optional box_id attachment filter), or inspect one volume_id (detail, attachments, usage). Mode=snapshots or backups lists managed snapshots or backups for one volume_id with cursor/limit; backups accepts backup_id for exact detail. Mode=files with volume_id and file query browses, reads or searches a detached filesystem Volume without a Box. Uses exact native identity and attachment observation, not host paths. Usage includes bounded native volume counters, selected shared pool space and own Project disk allocations where available. Missing counters are unknown; pool space is not writable headroom, configured size is not proof of enforced quota.",
+      "description": "List owned filesystem Volumes (optional Box attachment filter), or inspect detail/attachments/usage. snapshots/backups lists paged children; backups accepts backup_id for exact detail. files browses, reads or searches a detached Volume without a Box. Usage counters and selected shared pool space/Project allocations are bounded observations: missing is unknown, free pool space is not writable headroom, configured size is not quota proof.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
