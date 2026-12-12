@@ -31,6 +31,16 @@ func unknownPowerAdmission(box OwnedBox, token, key string) Admission {
 	}{box.UUID})
 	return Admission{Layer: box.Project, ActorID: token, TokenID: token, Key: key, RequestID: key, Action: "box_start", ResourceKey: "box:" + box.Name, BoxUUID: box.UUID, Incarnation: box.Incarnation, SafeIntent: raw}
 }
+
+// Source-only enrollment: the fixture factory owns this temporary store
+// and created the Box itself. This helper is never built into a CLI/server.
+func unknownSourceFixturePermit(t *testing.T, s *Store, a Admission) *unknownFixturePermit {
+	t.Helper()
+	var create string
+	mustUnknownTest(t, s.db.QueryRow("SELECT id FROM operations WHERE layer=? AND action='box_create' AND state='SUCCEEDED' AND box_uuid=? AND incarnation=?", a.Layer, a.BoxUUID, a.Incarnation).Scan(&create))
+	return &unknownFixturePermit{store: s, project: a.Layer, uuid: a.BoxUUID, incarnation: a.Incarnation, resource: a.ResourceKey, reviewSHA256: strings.Repeat("a", 64), createID: create, actorID: a.ActorID, tokenID: a.TokenID}
+}
+
 func mustUnknownTest(t *testing.T, e error) {
 	t.Helper()
 	if e != nil {
@@ -109,7 +119,7 @@ func TestUnknownV9SyntheticClosureAndIntegrity(t *testing.T) {
 				migrateUnknownFixture(t, s)
 			}
 			a := unknownPowerAdmission(box, token, "unknown-v9-synthetic-original")
-			permit := &unknownFixturePermit{store: s, project: box.Project, uuid: box.UUID, incarnation: box.Incarnation, resource: a.ResourceKey, reviewSHA256: strings.Repeat("a", 64)}
+			permit := unknownSourceFixturePermit(t, s, a)
 			reason := "TEST_MISSING_ACK"
 			if mode == "invalid-reason" {
 				reason = "not a safe reason"

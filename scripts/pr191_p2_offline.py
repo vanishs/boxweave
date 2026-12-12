@@ -271,9 +271,48 @@ def decline(project, receipt, digest):
     raise AssertionError("declined offline retirement unexpectedly succeeded")
 
 
+def missing_ack_review_matches(reviewed, project, original, box):
+    """Exceptional archive proof, not settlement or ordinary Drain."""
+    if not (isinstance(reviewed, dict) and reviewed.get("ready") is True
+            and reviewed.get("blockers") == [] and reviewed.get("offline_entry") is True
+            and reviewed.get("snapshot_action") == "offline-full"
+            and reviewed.get("mode") == u.SCOPED_MODE and reviewed.get("project") == project
+            and reviewed.get("allowlist") == [box]):
+        return False
+    archive = reviewed.get("offline_archive")
+    if not isinstance(archive, dict) or archive.get("project") != project:
+        return False
+    originals, targets = archive.get("originals"), archive.get("targets")
+    if not isinstance(originals, list) or len(originals) != 1 or not isinstance(originals[0], dict):
+        return False
+    if originals[0] != {"id": original, "action": "box_stop", "state": "UNKNOWN",
+                       "box_uuid": box, "incarnation": box, "native_receipt": False,
+                       "recorded_claims": 1, "claim_protection": "RETAINED",
+                       "retirement_scope": "EXACT_OWNED_LOCAL_MISSING_ACK_ORIGINAL"}:
+        return False
+    if not isinstance(targets, list) or len(targets) != 1 or not isinstance(targets[0], dict):
+        return False
+    target = targets[0]
+    return (target.get("uuid") == box and target.get("name") == "bw-s2-p1-stop-110p"
+            and all(u.VALID_SHA.fullmatch(target.get(k) or "") for k in ("acl_sha256", "instance_sha256"))
+            and all(u.VALID_SHA.fullmatch(archive.get(k) or "") for k in ("ledger_sha256", "review_sha256")))
+
+
 def missing_ack(project, receipt, digest):
     exact_fixture(project, receipt, digest, empty=False)
-    assert native_names() == ["bw-s2-p1-stop-110p"]
+    name = "bw-s2-p1-stop-110p"
+    assert native_names() == [name]
+    controller_pid = pid(u.UNIT.name)
+    incus_pid = pid("incus.service")
+    denied = subprocess.run(["sh", "uninstall.sh", "--scoped", "--plan", "--project", project],
+                            capture_output=True, text=True, timeout=140)
+    ordinary = json.loads(denied.stdout)
+    assert denied.returncode == 2 and ordinary["mode"] == u.DRAIN_MODE and ordinary["ready"] is False
+    assert any(x.startswith("ORIGINAL_UNKNOWN:") or x == "DRAIN_UNSETTLED_ORIGINALS"
+               or x.startswith("DRAIN_OPERATION_UNKNOWN:") for x in ordinary["blockers"]), ordinary["blockers"]
+    assert pid(u.UNIT.name) == controller_pid and pid("incus.service") == incus_pid
+    assert not any(os.path.lexists(p) for p in (u.AUDIT, u.SCOPED_DRAIN, u.SCOPED_FENCE, u.RETIRED))
+    print("P2_R3_SCOPED_NORMAL_DRAIN_MISSING_ACK_REFUSED=PASS", flush=True)
     run("systemctl", "stop", u.UNIT.name)
     db = u.STATE / "ledger.sqlite"
     before = u.cold_sqlite_files(db)
@@ -282,14 +321,18 @@ def missing_ack(project, receipt, digest):
             originals = conn.execute("SELECT id,box_uuid,native_operation_id FROM operations "
                                      "WHERE state='UNKNOWN' AND action='box_stop'").fetchall()
     assert len(originals) == 1 and originals[0][2] == ""
-    box = originals[0][1]
-    assert instance(project, "bw-s2-p1-stop-110p")["status"] == "Stopped"
-    p, bad = plan(project)
-    assert p.returncode != 0 and bad and not bad["ready"], (p.stderr, bad)
-    assert any("SCOPED_OFFLINE_ARCHIVE_PROOF_UNVERIFIED" in b for b in bad["blockers"])
+    original, box, _ = originals[0]
+    witness = cold_original(db, original)
+    assert witness[0][3:] == ("UNKNOWN", "", box, box)
+    assert witness[1] == [(project, "box:" + name)]
+    native_before = instance(project, name)
+    assert native_before["status"] == "Stopped" and native_before["config"]["volatile.uuid"] == box
+    p, reviewed = plan(project)
+    assert p.returncode == 0 and missing_ack_review_matches(reviewed, project, original, box), (p.stderr, reviewed)
     unchanged(before)
-    assert instance(project, "bw-s2-p1-stop-110p")["config"]["volatile.uuid"] == box
-    print("P2_R3_SCOPED_OFFLINE_MISSING_ACK_REFUSED=PASS", flush=True)
+    assert cold_original(db, original) == witness
+    assert instance(project, name) == native_before and pid("incus.service") == incus_pid
+    print("P2_R3_SCOPED_OFFLINE_MISSING_ACK_EXACT_REVIEW_NO_EFFECT=PASS", flush=True)
 
 
 def main(project, receipt, digest, mode):

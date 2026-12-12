@@ -25,7 +25,7 @@ func TestReviewedLocalRetirementHistoryV9(t *testing.T) {
 			var orig Receipt
 			var err error
 			if mode == "synthetic" {
-				permit := &unknownFixturePermit{store: s, project: box.Project, uuid: box.UUID, incarnation: box.Incarnation, resource: a.ResourceKey, reviewSHA256: strings.Repeat("a", 64)}
+				permit := unknownSourceFixturePermit(t, s, a)
 				orig, err = s.injectCLIUnknown(ctx, a, permit, "TEST_RETIREMENT")
 				must(err)
 			} else {

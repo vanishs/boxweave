@@ -1087,8 +1087,7 @@ real coordinator cut/resume and subsequent v9 -> v9 upgrade; fresh-v9
 is its own independent lane. The historical private demo remains an
 isolated source example; its former installed lane is replaced by
 the actual product cut, not a duplicate build of the example. The
-draft specialty workflow can defer execution; do not claim a hosted
-matrix result from source checks. Record exact native evidence below.
+earlier Draft deferral policy was superseded by normal applicable CI in 7909736; do not claim a hosted matrix result from source checks. Record exact native evidence below.
 
 ## Implementation sequence and exit criteria
 
@@ -1106,7 +1105,7 @@ matrix result from source checks. Record exact native evidence below.
 | P4c | Uninstall, drain, offline retirement, archive and purge: complete scope and exact owned effects, support safe independent progress while retaining unresolved originals and required protection. Test local/shared conflicts, pending/reviewed historical states, interruption and resume. Keep destructive approval separate and verify original archive before removing authority. |
 | P5 | Shell/Python wrappers, BOB and tooling: align structured diagnostics and exit/receipt truth, candidate identity, plan/apply/status/resume/verify and recovery routing; eliminate duplicate parsers/rules or manual relay where evidence permits. Agent can complete the supported authorized workflow through tools without a human copying IDs/digests, invoking shell, or transferring files. Preserve explicit product review and authorization; no secret disclosure or automatic approval of unrelated effects. |
 | P6 | Actual installed integrated matrix and fault recovery: reproduce in isolated owned Box with real controller, SQLite and native Incus, compare original and unaffected resources, assert exact final poststate, verify repeated same-key and interrupted recovery. Source fixtures and actual native scenarios have distinct evidence; neither substitutes for the other. |
-| P7 | Cross-layer final review, docs/README, current Doctor/Recover and install/uninstall/upgrade guides, applicable MCP catalog/schema, BOB/BDH and canonical Skills. Retire outdated duplicated advice only after verified replacement. Batch Draft work under #285 cadence; final Ready exact-head full CI and applicable installed acceptance. No merge or formal publication until separately authorized. |
+| P7 | Cross-layer final review, docs/README, current Doctor/Recover and install/uninstall/upgrade guides, applicable MCP catalog/schema, BOB/BDH and canonical Skills. Retire outdated duplicated advice only after verified replacement. Batch coherent local changes, inspect original CI Job/Step failures before submission, and run normal applicable CI on Draft and Ready; final Ready exact-head full CI and applicable installed acceptance. No merge or formal publication until separately authorized. |
 
 ## Representative acceptance scenarios
 
@@ -1620,3 +1619,88 @@ New observer tests use isolated file and MCP response fixtures; no
 live authenticated observation claimed. P5 fixture-enrollment/injection
 adapter and integrated continuation remain open; P4 closure-only Drain
 and actual Purge evidence remain open as previously recorded.
+
+
+## Current closeout sequence — supersedes the remaining task order (2026-12-11)
+
+Baseline: PR #287 head 61eabf5, exact staged delivery confirmed.
+P0/P1 design and P2/P3 implemented core are not to be reopened unless
+a concrete regression or missing contract is demonstrated. Preserve
+P4a installed repair/activation evidence, P4b published-source upgrade,
+same-schema and exact published 1.4.0 reverse migration/resume evidence.
+Prior local amd64 and hosted results retain their exact source and lane
+identity; do not infer other architecture or current-head acceptance.
+Owner accepts real inner Host inside an owned Box, without requiring a
+separate physical Host. The earlier S2.5 failure did not reproduce; all
+seven earlier event-oracle failures and S2.5 passed on cfcf5ed. Stop ACK
+oracle correction and BOB independent recovery observation are on
+61eabf5. Previous hosted native run 48921445349 failed only Stop ACK
+job 150461731932. Current cohort at checkpoint: schema 48923457215
+PASS; Quality Gate 48923457231, Forward 48923457322 and native
+48923457294 running without observed failed Jobs/Steps. Do not infer
+final completion.
+
+Implement in order P5.1 -> P5.2 -> P5.3, then remaining P4
+acceptance and P6/P7. Independent CI investigation may proceed at
+any point. P4 labels below are closeout task IDs, not new meanings for
+the original historical P4a/b/c phases.
+
+| Closeout ID | Remaining work and objective exit |
+| --- | --- |
+| P4.1 | Real normal Drain on a disposable installed Box containing only reviewed closed UNKNOWN history; verify the exact original and closure evidence in archive, empty native scope, no original replay and unaffected Incus. Existing normal clean and mixed offline retirement are already evidenced; do not repeat without a reason. |
+| P4.2 | Resume interrupted retirement and archive integrity, then independent Purge. Reuse existing source interruption/Purge negative tests, obtain missing native evidence under original approval boundary. Purge has an independently authorized terminal confirmation requirement; preserve original archive and mark actual execution blocked if that authority is unavailable. Never automate or circumvent a refused confirmation. |
+| P5.1 | Design and implement trusted disposable fixture enrollment, exact Host/Project/store/Box incarnation and atomic Create identity, actor and permission binding, bounded explicit review and revalidation. Negative cases: ordinary existing workload, foreign fixture, mismatched/revoked actor, stale/drifted proof and unauthorized entrypoint; no effect. Start with private core identity checks; no production authority inferred from labels, names, caller digest or reason text. |
+| P5.2 | Add distinct local CLI and trusted developer entrypoints, fixed source attribution, bounded reason and stable key. Use authorized fixture enrollment only, no remote injection tool. Existing core transactional admission creates a synthetic original and never dispatches native work. Prove replay, changed key payload conflict, protection and persistence; verify production/default paths cannot mint a permit. |
+| P5.3 | Complete supported BOB workflow from authorized fixture setup through injection, scoped Doctor, native reviewed Recover, independent MCP observation and new-work witness. Reuse existing reviewed lifecycle and recovery-observe adapters; add missing resume/retirement/downgrade navigation only where required, not generic execution. No human shell relay or secret copying for supported already-authorized work; independent approval remains independent. |
+| P6.1 | Installed integration matrix: synthetic CLI/DEV_TOOLS and genuine controlled native cuts, exact original/claim/provenance retained, independent Box works and conflicting Box refuses, both MCP reconcile and local reviewed closure, shared/unknown evidence refuses. Run applicable maintenance consumers on the same valid evidence where possible. |
+| P6.2 | Restart and interruption/resume, same-key/revoked actor/expired plan/drift, independent actual new work after recovery. Compare original history and native poststate; retain exact current candidate identity and label source fixtures separately. Reuse previous native upgrade/downgrade and retirement evidence, rerun only changed or unproved assertions. |
+| P7.1 | Reconcile public docs/README, CLI help, MCP schemas/catalog, BDH and canonical Skills to implemented behavior. Review scope/authorization, upgrade/downgrade data preservation and any remaining actual blockers. No unsupported promises. |
+| P7.2 | Ready exact-head final full applicable CI and integrated acceptance; inspect all Job/Step results, including cancelled cohorts, retain original evidence, report genuine unavailable approvals/lanes separately. Merge/publication only on separate owner direction. |
+
+Lab strategy: preserve existing archived native evidence; prefer a new
+independently authorized disposable fixture for P5/P6 and its subsequent
+P4.1 closeout. Earlier lab token returned 401 and replacement credential
+creation was refused by the tool safety check; do not bypass that refusal
+or assume an old token works. Source tests are independent of this
+blocker. If no authorized fixture access exists, record the precise
+missing lane and continue unrelated source/document work.
+
+### P5.1a — private enrollment identity prerequisite
+
+The current private unknownFixturePermit is only constructed by source
+fixtures; no runtime adapter is enabled. Strengthen its binding to the
+exact successful original Create ID, actor and token, store and resource.
+Require fresh atomic original Create lineage (not a recovered or
+unproved Create), verify the existing full pinned lifecycle lineage
+and address fence claims inside the same admission transaction. Require
+the same enrolled actor/token for this first scoped design; new
+credential enrollment is not implicit. Existing active-credential
+checks and exact idempotent replay remain unchanged. A private permit
+still does not establish disposable authorization by itself; P5.1b
+must implement trusted enrollment and independent scope review before
+any installed CLI/DEV_TOOLS entrypoint can mint it.
+
+Focused source tests on the staged worktree:
+operation e7d57626138ae51f7ba95a8359a5481f, guest exit 0.
+TestP51UnknownFixtureCreateLineage (9 cases), TestUnknownV9 and
+TestReviewedLocalRetirementHistoryV9 PASS. Negative controls include
+wrong Create, actor/token, store, missing Create event/claim/receipt
+and foreign fence. No installed injection, native mutation or
+acceptance is claimed. P5.1a complete at source level, P5.1b remains
+the next task. P4.1/P4.2 remain open.
+
+Prepublication CI recheck on 61eabf5: Quality Gate and Forward also
+PASS; native job 150468276371 in run 48923457294 passed the corrected
+Stop ACK event and restart/no-replay assertions, then failed at
+pr191_p2_offline.py:288 because the old test required unconditional
+refusal of missing-ACK offline retirement. P4c now permits only an
+exact contained, stopped, owned local original in this exceptional
+archive-first path. Update the installed oracle and its required
+sentinels: normal online Drain still refuses the retained UNKNOWN;
+read-only exceptional offline review must bind the exact original,
+retained claim, absent receipt, unchanged state and exact native Box,
+with no audit/fence/archive created or native/ledger changes. Keep
+the existing foreign/conflict negative lanes. No actual retirement or
+Purge is performed by this plan-only test. Source regression
+92c83cc3d896ee9fcc2979583d634582: 161 PR191 tests PASS, gate shell
+syntax and whitespace checks PASS. Hosted rerun is still required.

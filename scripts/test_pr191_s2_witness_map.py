@@ -300,7 +300,8 @@ class WitnessMap(unittest.TestCase):
         self.assertIn("PR188_ROUNDTRIP_SCOPED_REINSTALL_WORKLOAD=PASS",gate)
         self.assertIn("PR188_ROUNDTRIP_SCOPED_FRESH_LEDGER_OLD_TOKEN_DENIED=PASS",gate)
         self.assertIn("test \"${PR178_SCOPED_N2:-0}\" = 1",gate)
-        self.assertIn("P2_R3_SCOPED_OFFLINE_MISSING_ACK_REFUSED=PASS",gate)
+        self.assertIn("P2_R3_SCOPED_NORMAL_DRAIN_MISSING_ACK_REFUSED=PASS",gate)
+        self.assertIn("P2_R3_SCOPED_OFFLINE_MISSING_ACK_EXACT_REVIEW_NO_EFFECT=PASS",gate)
         # Only optional immutable build acquisition can fail and fall back
         # to the original local build. All actual native steps remain fatal.
         optional = n2.split("      - name: Verify optional exact PR development build", 1)[1].split("      - name:", 1)[0]

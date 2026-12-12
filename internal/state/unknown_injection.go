@@ -17,6 +17,7 @@ const syntheticFixtureReviewMarker = "SYNTHETIC_UNKNOWN_FIXTURE_REVIEW_V1:"
 type unknownFixturePermit struct {
 	store                                              *Store
 	project, uuid, incarnation, resource, reviewSHA256 string
+	createID, actorID, tokenID                         string
 }
 
 type unknownInjection struct {
@@ -35,6 +36,8 @@ func (i *unknownInjection) valid(s *Store, a Admission, claims []string) bool {
 	p := i.permit
 	return p != nil && p.store == s && SafeDiagnosticProject(p.project) && validActivityBoxID(p.uuid) &&
 		p.uuid == p.incarnation && scopedPeerSHA(p.reviewSHA256) &&
+		validHexID(p.createID) && validHexID(p.actorID) && validHexID(p.tokenID) &&
+		a.ActorID == p.actorID && a.TokenID == p.tokenID &&
 		a.Layer == p.project && a.BoxUUID == p.uuid && a.Incarnation == p.incarnation && a.ResourceKey == p.resource &&
 		len(claims) == 1 && claims[0] == p.resource && !a.CleanupDependencies && a.Transfer == nil && a.ForwardCreate == nil && a.ForwardDeleteID == "" &&
 		(i.source == unknownSourceCLI || i.source == unknownSourceDev) && validUnknownReason(i.reason) &&
@@ -61,11 +64,21 @@ func (i *unknownInjection) checkFixtureTx(ctx context.Context, tx *sql.Tx, a Adm
 	if n != 1 {
 		return ErrResourceLocked
 	}
-	pinned, err := verifyDeletePinned(ctx, tx, a.Layer, a.BoxUUID, a.Incarnation)
+	// A valid pin alone does not establish a fresh fixture's Create
+	// lineage. Bind the original successful Create from the trusted
+	// enrollment, including its actor and original atomic effect.
+	var exact int
+	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM operations c WHERE c.id=? AND c.layer=? AND c.action='box_create' AND c.state='SUCCEEDED' AND c.box_uuid=? AND c.incarnation=? AND c.resource_key=? AND c.actor_id=? AND c.token_id=? AND EXISTS(SELECT 1 FROM operation_events e WHERE e.operation_id=c.id AND e.state='SUCCEEDED' AND e.safe_detail='ORIGINAL_CREATE_UUID_ATOMIC') AND `+successfulCreateLineageEvidence, i.permit.createID, a.Layer, a.BoxUUID, a.Incarnation, a.ResourceKey, a.ActorID, a.TokenID).Scan(&exact); err != nil {
+		return err
+	}
+	if exact != 1 {
+		return ErrResourceLocked
+	}
+	_, status, err := readLifecycleRecoveryPin(ctx, tx, RecoveryTarget{Layer: a.Layer, UUID: a.BoxUUID, Incarnation: a.Incarnation, Resource: a.ResourceKey})
 	if err != nil {
 		return err
 	}
-	if !pinned {
+	if status != "PINNED" {
 		return ErrResourceLocked
 	}
 	return nil
