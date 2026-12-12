@@ -253,6 +253,9 @@ func validateExactSchemaContext(ctx context.Context, q schemaQuerier, expectedVe
 		return err
 	}
 	if version != expectedVersion {
+		if version == 8 && expectedVersion == 9 {
+			return fmt.Errorf("unsupported schema 8 (expected 9): preserve original ledger and use reviewed forward upgrade for a verified released source; no automatic migration or deletion")
+		}
 		return fmt.Errorf("unsupported schema %d (expected %d): pre-release database is incompatible; preserve unresolved original/UNKNOWN native operations, then recreate a fresh isolated controller environment with explicit reset approval; no automatic migration or deletion", version, expectedVersion)
 	}
 	// A LIMIT 1 version read alone can hide a second conflicting migration

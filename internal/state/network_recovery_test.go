@@ -89,8 +89,12 @@ func a4SettleMode(t *testing.T, s *Store, r RecoveryRequest, target RecoveryTarg
 	if e != nil || v.State != "SUCCEEDED" || v.NativeOperationID != target.NativeID {
 		t.Fatalf("original %+v %v", v, e)
 	}
+	incident, e := s.ReadUnknownIncident(ctx, r.Layer, target.ID)
+	if e != nil || incident.Source != unknownSourceSystem || incident.Synthetic == nil || *incident.Synthetic {
+		t.Fatal("original provenance lost", incident, e)
+	}
 	var n int
-	for _, q := range []string{"SELECT count(*) FROM operation_events WHERE operation_id=? AND state='UNKNOWN'", "SELECT count(*) FROM recovery_audit WHERE operation_id=? AND decision='RECOVERY_SETTLED'"} {
+	for _, q := range []string{"SELECT count(*) FROM operation_events WHERE operation_id=? AND state='UNKNOWN' AND substr(safe_detail,1,length('UNKNOWN_PROVENANCE_V1:'))<>'UNKNOWN_PROVENANCE_V1:'", "SELECT count(*) FROM recovery_audit WHERE operation_id=? AND decision='RECOVERY_SETTLED'"} {
 		if e = s.db.QueryRow(q, target.ID).Scan(&n); e != nil || n != 1 {
 			t.Fatalf("audit count %d %v", n, e)
 		}

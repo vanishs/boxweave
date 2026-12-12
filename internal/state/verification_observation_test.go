@@ -60,7 +60,7 @@ func TestVerificationObservationRetainsOriginalAndRedacts(t *testing.T) {
 				wantDetail = got.ErrorClass
 			}
 			var stored string
-			if err := s.db.QueryRowContext(ctx, "SELECT safe_detail FROM operation_events WHERE operation_id=? AND state='UNKNOWN'", r.ID).Scan(&stored); err != nil || stored != wantDetail {
+			if err := s.db.QueryRowContext(ctx, "SELECT safe_detail FROM operation_events WHERE operation_id=? AND state='UNKNOWN' ORDER BY seq DESC LIMIT 1", r.ID).Scan(&stored); err != nil || stored != wantDetail {
 				t.Fatalf("wrong event detail: %q / %v", stored, err)
 			}
 			if domain := s.ReadVerificationCause(ctx, a.Layer, got); domain != tc.domain {

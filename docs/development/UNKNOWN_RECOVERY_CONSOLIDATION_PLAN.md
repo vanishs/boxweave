@@ -1142,3 +1142,71 @@ matrix result from source checks. Record exact native evidence below.
   architecture, S2, schema and Forward checks. Add narrowly scoped
   installed cases for new contracts; no weakening of acceptance to
   shorten CI.
+
+### P4b installed and published-source acceptance checkpoint (2026-12-11)
+
+Exact installed candidate source: `d91539c4e3f6d5017b9a6dec54a926acc9dea259`,
+tree `63bba0300a8d0256c62f6346ef12b5a7b163f4c9`. Local amd64 RC1 and RC2
+candidate SHA256: `1d30cee585522da360301e8617b3c34688292a46e336da364384e36e00abe714`
+and `f38bce402d589378ed782e86225524b00887a01628a9204ad6da5709f8bf1da3`.
+No release was published. Real candidate SQLite smoke and build:
+`d77f89f36847624368f51612a5153cff`, guest exit zero.
+
+- Real v1.3.2 install in owned disposable L0 Box
+  `6459bd3f-41c5-4ab6-9c63-6491a4d93f0d` with Incus 7.7:
+  `d71c47e9b85c52426f59d177527b4b20`. Three pinned stopped owned Boxes
+  created via MCP (`5342d6f319493359380a92480ab21117`); two deliberately
+  simulated missing-ACK UNKNOWN originals seeded by State API while the
+  controller was stopped under its exclusive serve lock
+  (`fc3a56b77854de1b867ae4c544d0e7e3`). Original IDs
+  `214d76c59d0573585ee6a887ad6d72b7` and
+  `ed7681f64870fbbfb081ad35d6cdff23`. These are simulated ledger
+  uncertainty, not genuine lost native dispatch.
+- Real reviewed v8 -> v9 coordinator interruption at durable MIGRATING,
+  wrapper status and Resume, then independent MCP Box update and real v9
+  -> v9 upgrade/replay: `aaccd46c601fe017b8800b8be90fda17`, guest exit
+  zero. Review `75fd8e7fedfeeec9d4d6b188b4b8e20be79a15d33f7b5b7f659b67f09b8a08fc`
+  and `7c39320e1478c64a44fba3140de5d37e9e3b67a9545228b1459a57d1190e1b37`.
+  Same inode, all 25 historical tables and SQLite sequence witness,
+  exact original rows/claims/events/audit, owned native identity,
+  Project config and state retained across both transitions.
+  New adjunct tables initially empty. Original legacy provenance explicit;
+  same-Box requests refuse with their exact original ID. Independent
+  update `4e8bb4a069a4c20e60a787910371aaaf` succeeds and replays without
+  another effect. Final RC2 active; evidence retained in lab.
+- Real released v1.2.0 install in independent owned L0 Box
+  `bb2b4235-e2f0-4c20-8c3a-182da7e27cdd`: verified original binary/wrapper,
+  signed distribution Incus 7.7 bootstrap
+  (`950e169f5f26a63cc2c9920d0b6cb1a8`), fresh install
+  (`72ee82584b5c1e4286d1af14b6973268`). Source Project had no Boxes.
+  Upgrade review first refused missing zstd; installed the distribution
+  package and repeated exact review
+  (`6982616b00bcf4e03c11ed9bff87c024`). Wrapper real upgrade
+  (`444b85f0dc64aee624466919d3dcf29d`, exit zero) changed exactly
+  backups.compression_algorithm and images.compression_algorithm to zstd,
+  restricted.containers.interception to allow, without other Project
+  changes; SQLite inode/integrity/FKs verified, actual schema 9, three
+  services active. Review
+  `2af31338b6e23d3d6fa93431d0c13fcd643f8bb201c9b92abacac49912f8bd3f`.
+- Published-binary private-ledger matrix (not a full installed matrix):
+  `a89ffa6bcac3b743c1cfad5113c07887`, exit zero. Independently verified
+  SHA/commit/lineage of each actual release 1.0.0, 1.1.0, 1.2.0, 1.3.2;
+  each initialized its own v8 SQLite file; ordinary v9 opener refused
+  without mutation, exact product migration and repeat passed, old binary
+  refused v9 without effect, inode, actor, original receipt and replay
+  preserved. New opt-in product Go test, distinct from private demo.
+- Broad initial Go/Python run `807f1934da36be8d4454ff2afb81889d` failed
+  on obsolete single UNKNOWN event/legacy uncorroborated release fixtures,
+  legacy provenance assumptions, and two Python schema-8 witness checks;
+  MCP catalog 37 tools passed. Follow-up adjusts tests to use the actual
+  challenge/release writer and validate provenance separately, keeps the
+  original compatibility event ordering, aligns both installed witness
+  consumers with active schema 9, and corrects the known schema-8 refusal
+  advice to preserve the original and use reviewed upgrade rather than
+  fresh reset. All targeted failed-case reruns passed
+  (`b48a990ba0e5277b933e66c50057c99d`, guest exit zero).
+- Full installed 1.0.0/1.1.0 and fresh-v9 hosted lanes remain to be
+  executed; private ledger proof is not native installation proof.
+  P6 real fault/maintenance integration and P7 final Ready exact-head
+  CI are still required. No production host mutation, merge, downgrade,
+  or publication. Retain both native lab originals.

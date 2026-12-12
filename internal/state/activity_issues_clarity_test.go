@@ -17,11 +17,7 @@ func TestActivityIssuesSeparatesLiveReviewReleasedHistoryAndCoverage(t *testing.
 	if err := s.Unknown(ctx, released.ID, "DISPATCHING", "UNCERTAIN_NATIVE"); err != nil {
 		t.Fatal(err)
 	}
-	_, err := s.db.ExecContext(ctx,
-		"INSERT INTO recovery_audit(operation_id,at,reviewer,decision,evidence_digest) VALUES(?,1,'tester','RELEASED','test')", released.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reviewedReleaseFixture(t, s, released.ID)
 	needsReview := activityAdmit(t, s, tok, "user-1001", "issues-clarity-active-02", "box_exec", strings.Repeat("b", 32), "box:still-unknown")
 	if err := s.Claim(ctx, needsReview.ID); err != nil {
 		t.Fatal(err)
@@ -61,11 +57,7 @@ func TestActivityIssuesSeparatesLiveReviewReleasedHistoryAndCoverage(t *testing.
 		!c.HistorySampleBounded || view.AttentionComplete {
 		t.Fatalf("bounded SQLite scope incorrectly claimed complete/native: %+v", view)
 	}
-	_, err = s.db.ExecContext(ctx,
-		"INSERT INTO recovery_audit(operation_id,at,reviewer,decision,evidence_digest) VALUES(?,2,'tester','RELEASED','test')", needsReview.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reviewedReleaseFixture(t, s, needsReview.ID)
 	none, err := s.ReadActivity(ctx, ActivityQuery{Layer: "user-1001", Requester: tok.ID, View: "issues"})
 	if err != nil || len(none.Issues) != 0 || len(none.History) != 3 || none.AttentionComplete {
 		t.Fatalf("released claim must no longer block, without erasing UNKNOWN history: %+v %v", none, err)

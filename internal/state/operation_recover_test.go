@@ -177,7 +177,7 @@ func recoveryAtomicReceiptAndReplay(t *testing.T, scoped bool) {
 		t.Fatalf("wrong original %+v %v", current, e)
 	}
 	var n int
-	if e = s.db.QueryRow("SELECT count(*) FROM operation_events WHERE operation_id=? AND state='UNKNOWN'", target.ID).Scan(&n); e != nil || n != 1 {
+	if e = s.db.QueryRow("SELECT count(*) FROM operation_events WHERE operation_id=? AND state='UNKNOWN' AND substr(safe_detail,1,length('UNKNOWN_PROVENANCE_V1:'))<>'UNKNOWN_PROVENANCE_V1:'", target.ID).Scan(&n); e != nil || n != 1 {
 		t.Fatalf("lost unknown history: %d %v", n, e)
 	}
 	if e = s.db.QueryRow("SELECT count(*) FROM recovery_audit WHERE operation_id=? AND decision='RECOVERY_SETTLED'", target.ID).Scan(&n); e != nil || n != 1 {
@@ -318,7 +318,7 @@ func TestS5A2RecoveryBindDoesNotUnlockOrInventNativeAck(t *testing.T) {
 		t.Fatalf("original event changed %v", e)
 	}
 	var n int
-	if e = s.db.QueryRow("SELECT count(*) FROM operation_events WHERE operation_id=? AND state='UNKNOWN'", target.ID).Scan(&n); e != nil || n != 1 {
+	if e = s.db.QueryRow("SELECT count(*) FROM operation_events WHERE operation_id=? AND state='UNKNOWN' AND substr(safe_detail,1,length('UNKNOWN_PROVENANCE_V1:'))<>'UNKNOWN_PROVENANCE_V1:'", target.ID).Scan(&n); e != nil || n != 1 {
 		t.Fatalf("expected unchanged UNKNOWN history, got %d %v", n, e)
 	}
 	if e = s.db.QueryRow("SELECT count(*) FROM recovery_audit WHERE operation_id=? AND decision='RECOVERY_IDENTITY_BOUND'", target.ID).Scan(&n); e != nil || n != 0 {

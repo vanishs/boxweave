@@ -148,7 +148,7 @@ func TestContainedLocalReviewedServiceRoundTrip(t *testing.T) {
 			svc := Service{Store: s, Native: n, Layer: project}
 			inspect, e := svc.Inspect(ctx, rec.ID, "")
 			must(e)
-			if inspect.View.Disposition != state.RecoveryApproval || inspect.View.UnknownIncident == nil || inspect.View.UnknownIncident.Source != "LEGACY_UNSPECIFIED" || inspect.Recovery != nil {
+			if inspect.View.Disposition != state.RecoveryApproval || inspect.View.UnknownIncident == nil || inspect.View.UnknownIncident.Source != "SYSTEM" || inspect.View.UnknownIncident.Reason != "NO_NATIVE_OPERATION_RECEIPT" || inspect.View.UnknownIncident.Synthetic == nil || *inspect.View.UnknownIncident.Synthetic || inspect.Recovery != nil {
 				t.Fatal(inspect)
 			}
 			o, l, e := s.ReadReviewedRecoveryEvidence(ctx, project, rec.ID, "SCOPED_V2")
