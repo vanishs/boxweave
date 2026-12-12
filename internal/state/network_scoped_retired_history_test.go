@@ -23,6 +23,12 @@ func n3ScopedOwnedFixtureWithStore(t *testing.T, s *Store) (*Store, OwnedBox, st
 	if e != nil {
 		t.Fatal(e)
 	}
+	return n3ScopedOwnedFixtureWithActor(t, s, tok.ID)
+}
+
+func n3ScopedOwnedFixtureWithActor(t *testing.T, s *Store, actor string) (*Store, OwnedBox, string) {
+	t.Helper()
+	ctx := context.Background()
 	const project = "user-1001"
 	const bridge = "incusbr-1001"
 	var box OwnedBox
@@ -31,7 +37,7 @@ func n3ScopedOwnedFixtureWithStore(t *testing.T, s *Store) (*Store, OwnedBox, st
 		uuid := fmt.Sprintf("11111111-1111-4111-8111-%012d", i)
 		intent := ScopedCreateIntent{Schema: 2, Project: project, Bridge: bridge, Name: name, CPU: 1, MemoryMiB: 256, DiskGiB: 2, Options: json.RawMessage("{}")}
 		raw, _ := json.Marshal(intent)
-		a := Admission{Layer: project, ActorID: tok.ID, TokenID: tok.ID, Key: "n3-create-history-" + name, RequestID: name, Action: "box_create", ResourceKey: "box:" + name, SafeIntent: raw}
+		a := Admission{Layer: project, ActorID: actor, TokenID: actor, Key: "n3-create-history-" + name, RequestID: name, Action: "box_create", ResourceKey: "box:" + name, SafeIntent: raw}
 		rec, e := s.AdmitScoped(ctx, a)
 		if e != nil {
 			t.Fatal(e)
@@ -61,7 +67,7 @@ func n3ScopedOwnedFixtureWithStore(t *testing.T, s *Store) (*Store, OwnedBox, st
 			}
 		}
 	}
-	return s, box, tok.ID
+	return s, box, actor
 }
 func n3DeleteOwned(t *testing.T, s *Store, box OwnedBox, tokenID string) Receipt {
 	t.Helper()

@@ -1704,3 +1704,54 @@ the existing foreign/conflict negative lanes. No actual retirement or
 Purge is performed by this plan-only test. Source regression
 92c83cc3d896ee9fcc2979583d634582: 161 PR191 tests PASS, gate shell
 syntax and whitespace checks PASS. Hosted rerun is still required.
+
+### P5.1b–P5.3 source implementation checkpoint
+
+- P5.1b: the separately tagged `boxweave_lab` build exposes a root-local
+  enrollment review and apply. Enrollment requires an empty Schema 9
+  installation with the existing verified maintenance identity, inactive
+  controller, exact offline lock, active direct actor and no existing
+  operations. The exclusive root-owned enrollment is volatile and expires
+  after one hour. Subsequent reviews bind the original Create, project,
+  Box incarnation, actor, exact ledger digest and installed identity.
+  All fixture Boxes must be stopped and independently observed; at most
+  three fresh fixture Boxes, no ordinary workloads or shared effects.
+- P5.2: distinct `lab-unknown-inject` and `lab-unknown-developer` local
+  routes assign USER_CLI and DEV_TOOLS respectively. The initial bounded
+  contract covers box_start, box_stop and box_restart. A two-minute
+  review, explicit approval, stable key and bounded reason are required.
+  Fresh admission revalidates the reviewed ledger and identity in the
+  restricted worker and transactional state path. The synthetic original
+  retains its claim without dispatching native work or inventing an ACK.
+  Exact replay returns the same original; changed reason/source conflicts.
+  Revoked actors and stale, foreign or drifted scope are refused.
+  Ordinary builds have no injection entrypoint or lab permit minting API;
+  the marked lab build fails the ordinary exact release candidate check.
+- P5.3: BOB typed receipt chaining adds enrollment plan/apply, fresh
+  fixture creation, injection plan/apply, recovery review/apply and an
+  independent post-recovery new-work witness. The existing lifecycle
+  and recovery-observe implementations remain the recovery authority.
+  The exact original injection receipt is required when applying its
+  recovery plan. New work has a distinct stable key and must succeed
+  natively; both before and after it the original UNKNOWN and its
+  reviewed release must be independently confirmed. No automatic
+  approval, native retry, arbitrary command or credential issuance.
+  Controller stop/start remain separate authorized maintenance steps.
+
+Source checkpoint: tagged Go race tests, focused default state,
+installation and CLI tests, 73 BOB tests, 29 CI source-evidence tests,
+format and diff checks passed (operation
+`922c8b505a12ccdbfef428afca3d79f5`). Source tests are not a live
+authenticated installed-lab acceptance. P6 must exercise the tagged
+candidate and complete the actual recovery/new-work witness; P4's
+remaining retirement evidence is unchanged. No broader generic
+maintenance executor or production injection is introduced.
+
+Pre-publication CI on cf8d7a2: quality, schema evolution and installed
+Forward passed. S2 had 29 successful jobs, including the corrected Stop
+ACK lane, and one S2.5 nested startup failure (run 48924708853, job
+150472393121): STAGE_NATIVE_OPERATIONS_ACTIVE. Activation now performs
+a bounded read-only re-observation only for this specific transient
+condition, preserving all other refusals and refusing persistent active
+native operations at timeout. Focused source tests pass; hosted rerun
+is required.

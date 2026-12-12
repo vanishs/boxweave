@@ -176,7 +176,7 @@ remote reconcile cannot select the closure. A separately committed
 idempotency history. Verify the durable postcheck and independently
 exercise new authorized work; the historical result is not fabricated.
 The existing contained Update leaf remains available for its original
-narrow contract. The #287 candidate uses Schema 9; published 1.4.0 uses Schema 8. The installed candidate supports durable provenance and closure witnesses; the local CLI/developer injection entrypoints are not yet available. Historical v8 originals remain readable without invented provenance.
+narrow contract. The #287 candidate uses Schema 9; published 1.4.0 uses Schema 8. The installed candidate supports durable provenance and closure witnesses; the separately tagged disposable-lab build provides local CLI/developer injection entrypoints. Ordinary installed release builds do not expose them. See the developer README for the bounded review and fixture contract. Historical v8 originals remain readable without invented provenance.
 A failed, stale or incomplete proof retains protection. Source fixtures
 are not installed native acceptance (P6).
 

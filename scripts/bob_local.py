@@ -82,6 +82,40 @@ def main(argv=None):
     auth=p.add_mutually_exclusive_group(required=True)
     auth.add_argument("--token-env")
     auth.add_argument("--token-file",type=Path)
+    for action in ("unknown-lab-enroll-plan","unknown-lab-apply","unknown-lab-create",
+                   "unknown-lab-inject-plan","unknown-lab-recover-plan","unknown-lab-recover-apply","unknown-lab-new-work"):
+        p=subs.add_parser(action)
+        if action=="unknown-lab-enroll-plan":
+            p.add_argument("--root",type=Path,required=True)
+            p.add_argument("--commit",required=True)
+            p.add_argument("--project",required=True)
+            p.add_argument("--actor",required=True)
+        else:
+            p.add_argument("--receipt-dir",type=Path,required=True)
+            p.add_argument("--receipt-sha256",required=True)
+        if action not in ("unknown-lab-apply","unknown-lab-recover-apply"):
+            p.add_argument("--output-dir",type=Path,required=True)
+        else:
+            p.add_argument("--approve-local",action="store_true")
+        if action=="unknown-lab-recover-apply":
+            p.add_argument("--reviewer",required=True)
+            p.add_argument("--injection-dir",type=Path,required=True)
+            p.add_argument("--injection-sha256",required=True)
+        if action=="unknown-lab-inject-plan":
+            p.add_argument("--power-action",choices=("box_start","box_stop","box_restart"),required=True)
+            p.add_argument("--reason",required=True)
+        if action=="unknown-lab-create":
+            p.add_argument("--slot",choices=("a","b","c"),required=True)
+        if action=="unknown-lab-new-work":
+            p.add_argument("--recovery-dir",type=Path,required=True)
+            p.add_argument("--recovery-sha256",required=True)
+        if action in ("unknown-lab-create","unknown-lab-new-work"):
+            p.add_argument("--url",default="http://127.0.0.1:18650/mcp")
+            auth=p.add_mutually_exclusive_group(required=True)
+            auth.add_argument("--token-env")
+            auth.add_argument("--token-file",type=Path)
+            p.add_argument("--allow-mutations",action="store_true")
+            p.add_argument("--ack-disposable",action="store_true")
     p=subs.add_parser("maintenance-triage")
     p.add_argument("--observation",type=Path,required=True)
     p.add_argument("--installed-root",type=Path,required=True)
@@ -156,6 +190,31 @@ def main(argv=None):
                 result=observe_recovery(a.review_dir,a.receipt_sha256,a.output_dir,client=client)
             print(json.dumps(result,indent=2,sort_keys=True))
             return 0 if result["verdict"]=="INDEPENDENT_DURABLE_RECOVERY_VERIFIED" else 1
+        elif a.action.startswith("unknown-lab-"):
+            from bob_unknown_lab import enroll_plan,apply_plan,fixture_create,injection_plan,recover_plan,recover_apply,new_work
+            if a.action=="unknown-lab-enroll-plan":
+                result=enroll_plan(a.root,a.commit,a.project,a.actor,a.output_dir)
+            elif a.action=="unknown-lab-apply":
+                result=apply_plan(a.receipt_dir,a.receipt_sha256,approve_local=a.approve_local)
+            elif a.action=="unknown-lab-inject-plan":
+                result=injection_plan(a.receipt_dir,a.receipt_sha256,a.power_action,a.reason,a.output_dir)
+            elif a.action=="unknown-lab-recover-plan":
+                result=recover_plan(a.receipt_dir,a.receipt_sha256,a.output_dir)
+            elif a.action=="unknown-lab-recover-apply":
+                result=recover_apply(a.receipt_dir,a.receipt_sha256,a.injection_dir,a.injection_sha256,reviewer=a.reviewer,approve_local=a.approve_local)
+            else:
+                if not (a.allow_mutations and a.ack_disposable):
+                    raise ValueError("explicit disposable mutation authority required")
+                from mcp_testkit import LoopbackMCP,token_from_env,token_from_file
+                token=token_from_file(a.token_file) if a.token_file else token_from_env(a.token_env)
+                with LoopbackMCP(a.url,token=token,timeout=60,allow_mutations=True) as client:
+                    if a.action=="unknown-lab-create":
+                        result=fixture_create(a.receipt_dir,a.receipt_sha256,a.slot,a.output_dir,client=client,disposable=True)
+                    else:
+                        result=new_work(a.receipt_dir,a.receipt_sha256,a.recovery_dir,a.recovery_sha256,a.output_dir,client=client,disposable=True)
+            print(json.dumps(result,indent=2,sort_keys=True))
+            return 0 if result["verdict"] in ("PLAN_READY_FOR_EXPLICIT_REVIEW","DURABLE_LAB_RESULT_RECORDED",
+                                               "FIXTURE_CREATED","FIXTURE_NEW_WORK_VERIFIED","DURABLE_REVIEW_VERIFIED") else 1
         elif a.action.startswith("lifecycle-"):
             from bob_lifecycle import review,apply,inspect
             if a.action=="lifecycle-plan":

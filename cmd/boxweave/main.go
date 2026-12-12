@@ -46,6 +46,9 @@ func run() error {
 	if e := install.CheckScopedDrainCommand(command); e != nil {
 		return e
 	}
+	if handled, err := unknownLabCommand(command, os.Args[2:]); handled {
+		return err
+	}
 	if command == "forward-schema-worker" {
 		if len(os.Args) != 2 {
 			return state.ErrInvalid
@@ -490,7 +493,7 @@ func run() error {
 	}
 	if command == "build-info" {
 		return json.NewEncoder(os.Stdout).Encode(install.BuildIdentity{
-			Version: version, Commit: commit, ForwardBaseline: install.ForwardBaseline, StateSchema: state.SchemaVersion, ArtifactHostDelivery: true,
+			Version: version, Commit: commit, ForwardBaseline: install.ForwardBaseline, StateSchema: state.SchemaVersion, ArtifactHostDelivery: true, UnknownLabEnabled: unknownLabEnabled,
 		})
 	}
 	if command == "upgrade-plan" || command == "upgrade-apply" || command == "upgrade-resume" || command == "upgrade-status" || command == "upgrade-cancel-before-activation" {

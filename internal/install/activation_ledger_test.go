@@ -1,10 +1,12 @@
 package install
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestP4aActivationLedgerPreflight(t *testing.T) {
@@ -45,5 +47,43 @@ func TestP4aActivationLedgerPreflight(t *testing.T) {
 	}
 	if got, e := os.ReadFile(path); e != nil || string(got) != "fixture original" {
 		t.Fatal(string(got), e)
+	}
+}
+
+func TestP4aActivationWaitOnlyForNativeQuiescence(t *testing.T) {
+	active := StageRecoveryReview{State: "BLOCKED", Reason: "STAGE_NATIVE_OPERATIONS_ACTIVE"}
+	ready := StageRecoveryReview{State: "STAGED", Next: "INSTALL_ACTIVATE"}
+	for _, tc := range []struct {
+		name     string
+		sequence []StageRecoveryReview
+		want     StageRecoveryReview
+		calls    int
+	}{
+		{"ready-after-active", []StageRecoveryReview{active, active, ready}, ready, 3},
+		{"other-refusal", []StageRecoveryReview{active, {State: "BLOCKED", Reason: "STAGE_NATIVE_GUARD_OR_SCOPE_DRIFT"}, ready}, StageRecoveryReview{State: "BLOCKED", Reason: "STAGE_NATIVE_GUARD_OR_SCOPE_DRIFT"}, 2},
+		{"no-retry-other-refusal", []StageRecoveryReview{{State: "BLOCKED", Reason: "STAGE_EVIDENCE_CHANGED"}, ready}, StageRecoveryReview{State: "BLOCKED", Reason: "STAGE_EVIDENCE_CHANGED"}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			n := 0
+			got := awaitActivationStageReview(ctx, func(context.Context) StageRecoveryReview {
+				if n >= len(tc.sequence) {
+					t.Fatal("unexpected extra review")
+				}
+				r := tc.sequence[n]
+				n++
+				return r
+			}, time.Microsecond)
+			if got.State != tc.want.State || got.Reason != tc.want.Reason || n != tc.calls {
+				t.Fatal(got, n)
+			}
+		})
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	got := awaitActivationStageReview(ctx, func(context.Context) StageRecoveryReview { return active }, time.Second)
+	if got.State != "BLOCKED" || got.Reason != active.Reason {
+		t.Fatal(got)
 	}
 }

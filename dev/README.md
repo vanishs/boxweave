@@ -414,3 +414,37 @@ Select a profile only when using the CLI. Match the actual environment and task 
 ## Local commit batches
 
 Reuse the authorized workspace across slices; follow the [fast development policy](../docs/development/AGENT_WORKFLOW.md#fast-development-strict-acceptance) and [current evidence guidance](../.agents/skills/boxweave-verification/references/evidence.md#retained-helpers-use-only-for-a-concrete-gap) for optional committed batch and manifest-only delivery. Exit 3 denotes delivery limitation after passing local checks. Historical command details remain in the [retained verification reference](skills/verification/SKILL.md#committed-local-batch-candidate).
+
+### Disposable UNKNOWN fixture workflow (P5)
+
+The `boxweave_lab` build tag is for dedicated disposable acceptance
+installations only, not published candidates. Its build-info has
+`unknown_lab_enabled: true`; default builds omit the marker and cannot
+invoke the lab routes. The ordinary exact release candidate check rejects
+the marked build. Enrollment requires an empty verified Schema 9
+installation, inactive controller, existing authorized direct actor and
+explicit root-local review. Only fresh, stopped, actor-created fixture
+Boxes in that installation qualify (at most three); no existing ordinary
+workload can be enrolled. The root-owned volatile enrollment expires
+after one hour or reboot, and each native review after two minutes.
+
+The local lab-only commands are `lab-unknown-enroll`,
+`lab-unknown-inject` (USER_CLI), and `lab-unknown-developer` (DEV_TOOLS).
+They use distinct review/apply steps and explicit approval. The initial
+fixture actions are box_start, box_stop and box_restart; a synthetic
+UNKNOWN never dispatches the requested native action. The reason is a
+bounded code, not proof or authorization. Same-key replay returns the
+original identity, while a changed payload or source conflicts.
+
+For already-authorized BOB work, `scripts/bob_local.py --help` lists the
+typed `unknown-lab-*` receipt routes: enrollment plan/apply, fixture
+creation, injection plan/apply, recovery plan/apply and new-work
+verification. Use the exact prior review/fixture receipt and SHA-256;
+the adapter derives the original Create/UNKNOWN/recovery binding. The
+existing authorized MCP client is used for creation and observation.
+Explicit local review and separately authorized service stop/start remain
+required; the helper does not issue credentials, operate arbitrary
+workloads or automatically approve a mutation. The original UNKNOWN
+remains historical and released after closure, while independent new
+work must succeed and be observed natively. Source tests do not establish
+installed-lab acceptance; that is the P6 witness.

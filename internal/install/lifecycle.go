@@ -103,6 +103,26 @@ func activationLedgerPreflight(path string, m Manifest, observe func() StageReco
 	return nil
 }
 
+// Fresh Stage can finish while Incus is still retiring an asynchronous
+// native operation (seen during nested image/bootstrap CI). Observe only
+// this specific transient condition, never retry a mutation or weaken
+// another refusal. Every successful retry is a fresh complete Stage proof.
+func awaitActivationStageReview(ctx context.Context, observe func(context.Context) StageRecoveryReview, pause time.Duration) StageRecoveryReview {
+	for {
+		r := observe(ctx)
+		if r.State != "BLOCKED" || r.Reason != "STAGE_NATIVE_OPERATIONS_ACTIVE" {
+			return r
+		}
+		timer := time.NewTimer(pause)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return r
+		case <-timer.C:
+		}
+	}
+}
+
 // A staged installation is NOT yet active or accepted.
 func Activate(p Plan, approved bool) (Manifest, error) {
 	if err := localApproval(p, approved); err != nil {
@@ -116,9 +136,11 @@ func Activate(p Plan, approved bool) (Manifest, error) {
 		return m, errors.New("scoped fresh activation required; legacy installation unsupported")
 	}
 	if err = activationLedgerPreflight(filepath.Join(p.StateDir, "ledger.sqlite"), m, func() StageRecoveryReview {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
-		return ReviewStageRecovery(ctx, p)
+		return awaitActivationStageReview(ctx, func(ctx context.Context) StageRecoveryReview {
+			return ReviewStageRecovery(ctx, p)
+		}, 500*time.Millisecond)
 	}); err != nil {
 		return m, err
 	}

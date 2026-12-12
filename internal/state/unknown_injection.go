@@ -18,6 +18,7 @@ type unknownFixturePermit struct {
 	store                                              *Store
 	project, uuid, incarnation, resource, reviewSHA256 string
 	createID, actorID, tokenID                         string
+	labScope                                           *LabFixtureScope
 }
 
 type unknownInjection struct {
@@ -50,6 +51,9 @@ func (i *unknownInjection) intentDigest(base string) string {
 }
 
 func (i *unknownInjection) checkFixtureTx(ctx context.Context, tx *sql.Tx, a Admission) error {
+	if err := i.permit.checkLabScope(ctx, tx); err != nil {
+		return err
+	}
 	ok, err := unknownSchemaAvailable(ctx, tx)
 	if err != nil {
 		return err
