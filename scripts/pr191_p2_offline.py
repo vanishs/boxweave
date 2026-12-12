@@ -419,7 +419,8 @@ def reviewed_closed_drain(project, receipt, digest, original, box, native_before
         assert instance(project, name)["status"] == "Running"
         execute = op(client, "box_exec", {"box_id": box, "argv": ["/bin/echo", "pr287-p6-new-work"]},
                      "pr287-p6-new-exec-"+original)
-        out = client.operation_output(execute["operation_id"], stream="stdout")
+        out = client.call("operation_output_get", {"operation_id": execute["operation_id"],
+                                                   "stream": "stdout", "format": "text"}).structured
         assert execute["box_uuid"] == box and execute["native_operation_id"]
         assert out["exit_code"] == 0 and out["text"] == "pr287-p6-new-work\n"
         stop = op(client, "box_stop", {"box_id": box}, "pr287-p6-new-stop-"+original)

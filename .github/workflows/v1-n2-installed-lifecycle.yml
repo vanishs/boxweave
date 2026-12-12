@@ -62,6 +62,7 @@ jobs:
       P1B_S2_NATIVE: ${{ matrix.mode == 'scoped-s2-native' && '1' || '0' }}
       P1B_S2_OLD_SDK: ${{ matrix.mode == 'scoped-sdk-compat' && '1' || '0' }}
       PR211_SUITE: ${{ matrix.mode == 'scoped-pr211-local' && 'local' || matrix.mode == 'scoped-pr211-mcp' && 'mcp' || matrix.mode == 'scoped-pr211-automatic' && 'automatic' || '' }}
+      PR287_UNKNOWN_LAB: ${{ matrix.mode == 'scoped-unknown-lab' && '1' || '0' }}
       N2_EVIDENCE_LANE: ${{ matrix.mode }}
       N2_EXACT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
@@ -124,7 +125,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$N2_EVIDENCE_LANE" in
-            scoped-pr211-local|scoped-pr211-mcp|scoped-pr211-automatic|scoped-retirement|scoped-offline-empty|scoped-offline-settled|scoped-offline-original|scoped-update-ack|scoped-update-ack-receipt|scoped-noquota)
+            scoped-pr211-local|scoped-pr211-mcp|scoped-pr211-automatic|scoped-unknown-lab|scoped-retirement|scoped-offline-empty|scoped-offline-settled|scoped-offline-original|scoped-update-ack|scoped-update-ack-receipt|scoped-noquota)
               ;;
             *)
               python3 scripts/pr191_s2_witness_map.py --log "$RUNNER_TEMP/n2-installed.log" --source "$N2_EXACT_HEAD" --lane "$N2_EVIDENCE_LANE"
@@ -140,8 +141,8 @@ jobs:
         run: |
           set -euo pipefail
           case "$N2_EVIDENCE_LANE" in
-            scoped-pr211-local|scoped-pr211-mcp|scoped-pr211-automatic)
-              echo "Independent PR211 exact-head native acceptance; no historical S2 mapping"
+            scoped-pr211-local|scoped-pr211-mcp|scoped-pr211-automatic|scoped-unknown-lab)
+              echo "Independent PR211/PR287 exact-head native acceptance; no historical S2 mapping"
               test "$GITHUB_EVENT_NAME" = pull_request
               exit 0
               ;;

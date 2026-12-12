@@ -333,7 +333,7 @@ class RouteContract(unittest.TestCase):
         self.assertEqual(len(groups), 2)
         mapped, independent = groups
         self.assertEqual(len(mapped), 22)
-        self.assertEqual(len(independent), 10)
+        self.assertEqual(len(independent), 11)
         self.assertEqual(set(mapped), set(LANES)-{"s25"})
         self.assertEqual(set(independent), gate.UNMAPPED_N2 | gate.PR_ONLY_N2)
         self.assertFalse(set(mapped) & set(independent))

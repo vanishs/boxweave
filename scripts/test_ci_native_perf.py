@@ -27,7 +27,7 @@ class NativePerf(unittest.TestCase):
         result=perf.compare(a,b,SOURCE,SOURCE,BASE,PR,ao,bo)
         self.assertEqual(result["before"]["local"],1)
         self.assertEqual(result["after"]["verified"],1)
-        self.assertEqual(result["after"]["unknown"],31)
+        self.assertEqual(result["after"]["unknown"],32)
         self.assertEqual(result["paired"][0]["stages"]["N2_STAGE_END=n3-direction"]["delta_s"],-51)
         self.assertTrue(result["same_source"])
         self.assertEqual(result["after"]["verified_acquisition_archive_bytes"],17000000)

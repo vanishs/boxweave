@@ -1858,3 +1858,56 @@ admission refusal, independent Box work, closure and actual new work.
 P6.2 still requires the remaining synthetic restart/replay, expired or
 drifted review, revoked actor and post-recovery continuity witnesses.
 No production or local archived workload changes.
+
+### P6.1b / P6.1c / P6.2b — installed witness implementation
+
+Predecessor d99c775 hosted cohort 48929895756 failed three jobs.
+150489662374: real closure and fresh Start/Exec succeeded, then the
+new test incorrectly requested the default base64 output and indexed
+text. Explicit format=text matches the existing MCP contract and
+retains exact stdout/exit checks; no product operation failure was
+observed. 150489662477 and 150489662481: read-only download of the
+Incus signing key timed out (curl 28) before native install; apply
+bounded transient retry (two retries, 75s retry window, 35s each
+transfer) in the shared N2, S25, schema and Forward preparation paths,
+retaining existing key fingerprint checks and no package mutation retry.
+
+Add one independent PR/development-only scoped-unknown-lab hosted lane
+to the existing exact-head N2 matrix. Ordinary 29 release lanes and
+prepared release checks remain unchanged. Build the separately marked
+boxweave_lab candidate locally in that clean VM only, validate exact
+build-info, install with the original reviewed install flow, and use
+the N2 fixture's existing authorized direct actor. Never reuse the
+ordinary sealed candidate as a lab build. This is a dedicated authorized
+hosted test, not a workaround for the previously refused local credential
+issuance or local Purge confirmation.
+
+P6.1b: actual empty enrollment, three new stopped owned fixtures,
+native USER_CLI and BOB DEV_TOOLS injection. Verify distinct exact
+originals, actor/incarnation, bounded reason, source, retained claim,
+absent native receipt, no dispatch events, independent Activity and
+original reads; conflicting Start must return the exact UNKNOWN_BLOCKER
+and the independent third Box must perform real Start/Stop.
+P6.1c: use the actual BOB enrollment/fixture/injection/recovery receipt
+adapters and explicit local review, then independent durable observation
+and a new native Start. Also close and exercise the CLI original; preserve
+all original/recovery/incident/closure rows. No automatic approval,
+credential issuance or retry after uncertain effect.
+P6.2b: use exact same-key replay and actual controller stop/start,
+changed reason/source rejection, real intervening synthetic admission
+to invalidate a review, real two-minute review expiry, and the original
+disposable actor's explicit revocation after authenticated witnesses.
+Check unchanged ledger/native evidence on refusals. Replay/drift/expiry
+must be exercised before new business work because that work intentionally
+ends the initial fixture-only admission contract. Revoke last; do not
+re-enroll or issue a replacement actor. The hosted VM is disposable.
+
+Require every PR287_P6 marker plus distinct linked original/recovery/new
+operation identities in the existing gate. Native proof is pending the
+new hosted lane; source-only tests are not a substitute. Source checks:
+2 oracle tests with negative controls, 49 CI native tests, 163 PR191
+tests, 73 BOB tests PASS (52b52ea50d4fadb0485375beda7bff55).
+The initial format command lacked the existing Go PATH; corrected
+command 4ccffd1c04151b8d7b13cc77236c7fa9 PASS on 2361 tracked files
+and workflow YAML/shell syntax. P6.1b/c/2b are implemented for installed
+execution, not signed off until their actual CI results.

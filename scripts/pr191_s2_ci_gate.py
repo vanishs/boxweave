@@ -20,7 +20,7 @@ N2 = "v1-n2-installed-lifecycle.yml"
 S25 = "v1-pr191-s25-scoped.yml"
 RELEASE = "v1-release.yml"
 DAG = "v1-s2-native.yml"
-PR_ONLY_N2 = {"scoped-pr211-local", "scoped-pr211-mcp", "scoped-pr211-automatic"}
+PR_ONLY_N2 = {"scoped-pr211-local", "scoped-pr211-mcp", "scoped-pr211-automatic", "scoped-unknown-lab"}
 UNMAPPED_N2 = {"scoped-retirement", "scoped-offline-empty", "scoped-offline-settled",
                "scoped-offline-original", "scoped-update-ack", "scoped-update-ack-receipt", "scoped-noquota"}
 RC_REF = re.compile(r"refs/heads/release/(v1\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*)")

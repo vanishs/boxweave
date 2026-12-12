@@ -100,7 +100,7 @@ jobs:
     uses: ./.github/workflows/v1-n2-installed-lifecycle.yml
     with:
       native-build-hint: ${{ needs.native-build.outputs.hint }}
-      modes: '["scoped-retirement","scoped-offline-empty","scoped-offline-settled","scoped-offline-original","scoped-update-ack","scoped-update-ack-receipt","scoped-noquota","scoped-pr211-local","scoped-pr211-mcp","scoped-pr211-automatic"]'
+      modes: '["scoped-retirement","scoped-offline-empty","scoped-offline-settled","scoped-offline-original","scoped-update-ack","scoped-update-ack-receipt","scoped-noquota","scoped-pr211-local","scoped-pr211-mcp","scoped-pr211-automatic","scoped-unknown-lab"]'
 
   s25:
     needs: release-version-scope
