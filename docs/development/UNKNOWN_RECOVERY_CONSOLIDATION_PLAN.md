@@ -1105,7 +1105,7 @@ earlier Draft deferral policy was superseded by normal applicable CI in 7909736;
 | P4c | Uninstall, drain, offline retirement, archive and purge: complete scope and exact owned effects, support safe independent progress while retaining unresolved originals and required protection. Test local/shared conflicts, pending/reviewed historical states, interruption and resume. Keep destructive approval separate and verify original archive before removing authority. |
 | P5 | Shell/Python wrappers, BOB and tooling: align structured diagnostics and exit/receipt truth, candidate identity, plan/apply/status/resume/verify and recovery routing; eliminate duplicate parsers/rules or manual relay where evidence permits. Agent can complete the supported authorized workflow through tools without a human copying IDs/digests, invoking shell, or transferring files. Preserve explicit product review and authorization; no secret disclosure or automatic approval of unrelated effects. |
 | P6 | Actual installed integrated matrix and fault recovery: reproduce in isolated owned Box with real controller, SQLite and native Incus, compare original and unaffected resources, assert exact final poststate, verify repeated same-key and interrupted recovery. Source fixtures and actual native scenarios have distinct evidence; neither substitutes for the other. |
-| P7 | Cross-layer final review, docs/README, current Doctor/Recover and install/uninstall/upgrade guides, applicable MCP catalog/schema, BOB/BDH and canonical Skills. Retire outdated duplicated advice only after verified replacement. Batch coherent local changes, inspect original CI Job/Step failures before submission, and run normal applicable CI on Draft and Ready; final Ready exact-head full CI and applicable installed acceptance. No merge or formal publication until separately authorized. |
+| P7 | Cross-layer final review, docs/README, current Doctor/Recover and install/uninstall/upgrade guides, applicable MCP catalog/schema, BOB/BDH and canonical Skills. Retire outdated duplicated advice only after verified replacement. Batch coherent local changes, inspect original CI Job/Step failures before submission, and run normal applicable CI on Draft and Ready commits; final exact-head/base full applicable CI and installed acceptance, without re-running solely to mark Ready. No merge or formal publication until separately authorized. |
 
 ## Representative acceptance scenarios
 
@@ -1655,7 +1655,7 @@ the original historical P4a/b/c phases.
 | P6.1 | Installed integration matrix: synthetic CLI/DEV_TOOLS and genuine controlled native cuts, exact original/claim/provenance retained, independent Box works and conflicting Box refuses, both MCP reconcile and local reviewed closure, shared/unknown evidence refuses. Run applicable maintenance consumers on the same valid evidence where possible. |
 | P6.2 | Restart and interruption/resume, same-key/revoked actor/expired plan/drift, independent actual new work after recovery. Compare original history and native poststate; retain exact current candidate identity and label source fixtures separately. Reuse previous native upgrade/downgrade and retirement evidence, rerun only changed or unproved assertions. |
 | P7.1 | Reconcile public docs/README, CLI help, MCP schemas/catalog, BDH and canonical Skills to implemented behavior. Review scope/authorization, upgrade/downgrade data preservation and any remaining actual blockers. No unsupported promises. |
-| P7.2 | Ready exact-head final full applicable CI and integrated acceptance; inspect all Job/Step results, including cancelled cohorts, retain original evidence, report genuine unavailable approvals/lanes separately. Merge/publication only on separate owner direction. |
+| P7.2 | Exact-head/base final full applicable CI and integrated acceptance; inspect all Job/Step results, including cancelled cohorts, retain original evidence, report genuine unavailable approvals/lanes separately. Merge/publication only on separate owner direction. |
 
 Lab strategy: preserve existing archived native evidence; prefer a new
 independently authorized disposable fixture for P5/P6 and its subsequent
@@ -1945,7 +1945,7 @@ job 150496650404; fix the complete expected job set, not just a count.
 | R5 | Check actual Go RecoveryLink and ActivityReview wire fields against BOB. Independent observation requires equal complete links in all three views, exact local reason, same Box for local closure, no native recovery receipt, matching audit decisions at the recovery timestamp, typed incident agreement and nontruncated Activity. Malformed/missing/mismatched evidence is not a successful recovery observation. |
 | R6 | Remove a repeated schema-version lookup in the common release predicate and the equivalent retirement subqueries; preserve the direct typed reader. Correct obsolete phase comments. No benchmark-based performance claim, arbitrary refactor or changed production injection capability. |
 | R7 | Align English/Chinese README, status, operations/security/Doctor guides, developer index and canonical Skills. Compare complete CI route inventory with validated manifest; ordinary 29 release lanes remain unchanged. Add explicit lab-marker rejection to candidate smoke and an independent transcript checker for unique linked original/recovery/new-work IDs, ordering, and missing/duplicated/mismatched evidence. |
-| R8 | Check current and previous actual CI Jobs/Steps, exact source tree, complete source regressions and new focused changes. Save the coherent batch to #287 without publication or merge. The final hosted exact-head Ready gate remains a separate required acceptance step. |
+| R8 | Check current and previous actual CI Jobs/Steps, exact source tree, complete source regressions and new focused changes. Save the coherent batch to #287 without publication or merge. The final hosted exact-head/base gate remains required; a status-only Ready transition does not require new execution. |
 
 Local verification of the accumulated edits (guest exit zero):
 - prior full Python 1427 tests, Go full race, s1lab and tagged tests;
@@ -1963,3 +1963,12 @@ through the new transcript checker as indexing evidence only. Retain
 the final real CI job/source identity; source tests and transcript
 checks do not constitute a new installed acceptance. R8 is pending
 the new exact-head hosted gate.
+
+### CI trigger follow-up
+
+The owner requested eliminating the redundant full CI when an already
+verified Draft becomes Ready without changing source. Restore the ordinary
+opened/synchronize/reopened trigger set across Quality, S2, Schema and
+Forward; retain full applicable checks and strict merge protection.
+Historical Ready-specific evidence remains labeled with its original run.
+A new commit containing this correction requires its own applicable CI.

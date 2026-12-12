@@ -477,7 +477,7 @@ def native_pr_delta(event=None):
             or pr["base"]["ref"] != "v1"
             or type(number) is not int or number <= 0
             or pr["state"] != "open"
-            or event.get("action") not in ("opened", "synchronize", "reopened", "ready_for_review")
+            or event.get("action") not in ("opened", "synchronize", "reopened")
             or os.environ.get("GITHUB_REF") != f"refs/pull/{number}/merge"
             or pr["head"]["ref"].startswith(("release-intent/", "release/"))
             or not all(isinstance(x, str) and re.fullmatch(r"[a-f0-9]{40}", x)

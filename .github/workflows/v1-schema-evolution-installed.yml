@@ -2,7 +2,7 @@ name: v1 schema evolution installed proof
 on:
   pull_request:
     branches: [v1]
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened]
 # Coalesce only first-attempt ordinary PR workflows. All native producer
 # and consumer jobs in this run share its cancellation boundary.
 # Explicit reruns, forks, reopened PRs, manual and release routes are isolated.

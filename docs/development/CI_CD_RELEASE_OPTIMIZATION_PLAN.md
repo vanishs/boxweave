@@ -1208,3 +1208,23 @@ format 2326 files, YAML 36 files and staged whitespace passed
 documentation addition does not change the tested implementation.
 Final delivered head's applicable hosted checks remain required;
 prior same-SHA Draft/Ready proofs above retain their original identity.
+
+### Follow-up — status-only Ready transition (PR #287)
+
+The historical P6a evidence above remains valid for its original deferred
+Draft policy. Commit `7909736` on #287 restored the same applicable full
+CI in Draft and Ready; leaving the four `ready_for_review` triggers then
+scheduled a second complete cohort at unchanged head/base. For #287
+head `5c79cd5`, original runs 48937598724, 48937598631, 48937598664 and
+48937598694 completed successfully; the later Ready transition scheduled
+48939396661, 48939396656, 48939396618 and 48939396703 again.
+
+Remove only that status-only trigger from Quality, S2, Schema and Forward.
+Keep opened/synchronize/reopened, existing manual or push routes, strict
+up-to-date merge protection, full applicable source/native checks and
+historical recipe recognition. No additional adoption or fabricated check
+is needed: the actual existing checks remain associated with the same
+unchanged PR revision. An updated head/base or missing/failed evidence
+still requires normal verification. The edited workflow itself needs a
+new exact-head CI cohort. Live non-trigger behavior is not claimed from
+source tests alone.

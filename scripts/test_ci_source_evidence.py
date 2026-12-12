@@ -573,14 +573,17 @@ class WorkflowContract(unittest.TestCase):
                      "      group: v1-quality-${{ github.workflow }}-${{ github.ref }}\n"
                      "      cancel-in-progress: true\n")
         self.assertEqual(current.count(new_block), 1)
-        p3 = current.replace("    types: [opened, synchronize, reopened, ready_for_review]\n", "").replace(
+        p6a = current.replace("    types: [opened, synchronize, reopened]\n",
+                              "    types: [opened, synchronize, reopened, ready_for_review]\n")
+        self.assertNotEqual(current, p6a)
+        p3 = current.replace("    types: [opened, synchronize, reopened]\n", "").replace(
             "          BW_SOURCE_FORCE_FULL: ${{ vars.BOXWEAVE_PR_SOURCE_FULL }}\n", "")
         self.assertNotEqual(current, p3)
         p2 = p3.replace(
             "      pull-requests: read # exact merged PR association for optional static evidence\n", "")
         self.assertNotEqual(current, p2)
         historical = p2.replace(new_block, old_block)
-        for content in (current, p3, p2, historical):
+        for content in (current, p6a, p3, p2, historical):
             with patch.object(ci, "git", return_value=content.encode()):
                 self.assertTrue(ci.reviewed_workflow(ROOT, "a"*40))
             for changed in (content.replace("run: go vet ./...", "run: echo skipped"),
@@ -593,7 +596,8 @@ class WorkflowContract(unittest.TestCase):
         for name in ("ci-python", "ci-model", "ci-module", "ci-build"):
             self.assertIn("if: steps.scope.outputs.full == 'true'\n        run: make " + name, workflow)
         self.assertIn("if: steps.scope.outputs.full == 'true'\n        run: make ci-race", workflow)
-        self.assertIn("types: [opened, synchronize, reopened, ready_for_review]", workflow)
+        self.assertIn("types: [opened, synchronize, reopened]", workflow)
+        self.assertNotIn("ready_for_review", workflow)
         self.assertIn("BW_SOURCE_FORCE_FULL: ${{ vars.BOXWEAVE_PR_SOURCE_FULL }}", workflow)
         self.assertNotIn("Draft source feedback is not final acceptance", workflow)
         self.assertNotIn("draft_feedback", workflow)

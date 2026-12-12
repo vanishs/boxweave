@@ -57,6 +57,9 @@ REVIEWED_STATIC_PREFIX_P3 = "cf408c700a84c75938f8d5d3cc34bfc647976ed012744d038fe
 # P6a adds ready-for-review trigger and the draft source cadence override;
 # static checker commands and evidence remain unchanged.
 REVIEWED_STATIC_PREFIX_P6A = "b53a40af91e9d4453dd23f3a730dfbf639c928b6fa778e756d3a1e8fa8725e3e"
+# Draft and Ready execute the same full applicable checks; remove only the
+# status-only event. Preserve exact historical recipe identities.
+REVIEWED_STATIC_PREFIX_PR_HEAD = "a1920707ae1fdd7876b7db74df47f17b6f4f2848ddc126d6470640cfa9dee3c1"
 REVIEWED_RECIPES = {
     "format": {"scripts/check_format.py": "efc45529a8f19ae72a6605890d86a2e5ab1979b8"},
     "yaml": {"scripts/check_yaml.go": "0c88e3c379eaf18917e2f1a40c3f14d3a3f96317",
@@ -146,7 +149,7 @@ def reviewed_workflow(root, source):
     if data.count(STATIC_PREFIX_END) != 1:
         return False
     prefix, tail = data.split(STATIC_PREFIX_END, 1)
-    if hashlib.sha256(prefix.encode("utf-8")).hexdigest() not in (REVIEWED_STATIC_PREFIX, REVIEWED_STATIC_PREFIX_P2, REVIEWED_STATIC_PREFIX_P3, REVIEWED_STATIC_PREFIX_P6A):
+    if hashlib.sha256(prefix.encode("utf-8")).hexdigest() not in (REVIEWED_STATIC_PREFIX, REVIEWED_STATIC_PREFIX_P2, REVIEWED_STATIC_PREFIX_P3, REVIEWED_STATIC_PREFIX_P6A, REVIEWED_STATIC_PREFIX_PR_HEAD):
         return False
     in_quality = True
     seen_jobs = {"quality-gate"}

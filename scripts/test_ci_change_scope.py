@@ -422,7 +422,7 @@ class ChangeScopeTests(unittest.TestCase):
         self.commit("internal/native/fixture.go")
         for specialty in (False, True):
             for draft in (True, False):
-                for action in ("opened", "synchronize", "reopened", "ready_for_review"):
+                for action in ("opened", "synchronize", "reopened"):
                     event = {**self.native_event(draft=draft), "action": action}
                     self.assertEqual(self.native_result(specialty=specialty, event=event),
                                      "EXECUTE_IMPACT_OR_UNKNOWN")
@@ -432,6 +432,11 @@ class ChangeScopeTests(unittest.TestCase):
                     self.assertEqual(self.native_result(specialty=specialty, event=event,
                                                         BW_NATIVE_FORCE_FULL="1"),
                                      "EXECUTE_FORCED")
+            # Status-only events are not scheduled; if an unexpected event
+            # reaches the classifier, it cannot obtain a scope exclusion.
+            ready_event = {**self.native_event(draft=False), "action": "ready_for_review"}
+            self.assertEqual(self.native_result(specialty=specialty, event=ready_event),
+                             "EXECUTE_UNVERIFIABLE")
             bad = self.native_event(draft=True)
             bad["pull_request"]["head"]["repo"] = {"id": 99}
             self.assertEqual(self.native_result(specialty=specialty, event=bad),
@@ -448,7 +453,9 @@ class ChangeScopeTests(unittest.TestCase):
             self.assertEqual(self.native_result(specialty=specialty, event=self.native_event(draft=True)),
                              "DEFERRED_DOCS_ONLY")
             self.assertEqual(self.native_result(specialty=specialty, event={
-                **self.native_event(draft=False), "action": "ready_for_review"}), "DEFERRED_DOCS_ONLY")
+                **self.native_event(draft=False), "action": "synchronize"}), "DEFERRED_DOCS_ONLY")
+            self.assertEqual(self.native_result(specialty=specialty, event={
+                **self.native_event(draft=False), "action": "ready_for_review"}), "EXECUTE_UNVERIFIABLE")
         self.write("internal/native/fixture.md", "unreviewed native input")
         self.commit("internal/native/fixture.md")
         for specialty in (False, True):
@@ -531,7 +538,8 @@ class ChangeScopeTests(unittest.TestCase):
             body = (root / name).read_text()
             pr = body.split("  pull_request:", 1)[1].split("concurrency:", 1)[0]
             self.assertNotIn("    paths:", pr)
-            self.assertIn("types: [opened, synchronize, reopened, ready_for_review]", pr)
+            self.assertIn("types: [opened, synchronize, reopened]", pr)
+            self.assertNotIn("ready_for_review", pr)
             self.assertIn("github.run_attempt == '1'", body)
             self.assertIn("github.event.before != github.event.after", body)
             self.assertIn("github.event.after == github.event.pull_request.head.sha", body)
@@ -549,7 +557,12 @@ class ChangeScopeTests(unittest.TestCase):
         for version in ("1.2.0", "1.1.0", "1.0.0"):
             self.assertIn("SCHEMA_SOURCE: " + version, schema)
         self.assertIn("E3A_INSTALLED_REAL_COORDINATOR_CUT", schema)
-        self.assertNotIn("cancel-in-progress: true", (root / "quality-gate.yml").read_text())
+        quality = (root / "quality-gate.yml").read_text()
+        pr = quality.split("  pull_request:", 1)[1].split("  workflow_dispatch:", 1)[0]
+        self.assertIn("types: [opened, synchronize, reopened]", pr)
+        self.assertNotIn("ready_for_review", pr)
+        self.assertNotIn("    paths:", pr)
+        self.assertNotIn("cancel-in-progress: true", quality)
         self.assertIn("cancel-in-progress: false", (root / "v1-release-orchestration.yml").read_text())
 
     def test_release_branch_runs_full_even_for_docs(self) -> None:

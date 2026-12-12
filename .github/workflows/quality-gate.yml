@@ -10,7 +10,7 @@ on:
   pull_request:
     branches:
       - v1
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened]
   workflow_dispatch:
     inputs:
       distribution:
