@@ -1210,3 +1210,79 @@ No release was published. Real candidate SQLite smoke and build:
   P6 real fault/maintenance integration and P7 final Ready exact-head
   CI are still required. No production host mutation, merge, downgrade,
   or publication. Retain both native lab originals.
+
+### P4b.6 local acceptance complete (2026-12-11)
+
+Supersedes the open local lanes in the preceding checkpoint. Actual
+released binary and wrapper SHA/commit were verified before each source
+installation. All five planned local lanes now have actual installed
+upgrade evidence; hosted Ready execution and P6/P7 remain distinct.
+
+| Source | Exact owned outer lab | Original install operation | Actual upgrade operation (guest exit 0) |
+| --- | --- | --- | --- |
+| 1.0.0 | `684623b1-eb18-4927-8088-98793ece9ab5` | `074e26867820bd576c5ab5b7fd738a58` | `ee50ce1acec731d1246bb77bd096c706` |
+| 1.1.0 | `4d0f5016-b06a-4cce-a15d-e39abadad737` | `970c9ab635ee3c508edc15805a6d3765` | `e038048231ab55f4a3e46e114f4304f8` |
+| 1.2.0 | `bb2b4235-e2f0-4c20-8c3a-182da7e27cdd` | `72ee82584b5c1e4286d1af14b6973268` | `444b85f0dc64aee624466919d3dcf29d` |
+| 1.3.2 | `6459bd3f-41c5-4ab6-9c63-6491a4d93f0d` | `d71c47e9b85c52426f59d177527b4b20` | `aaccd46c601fe017b8800b8be90fda17` |
+| fresh-v9 | `9fd4d0c0-0da4-4cb8-9d1d-55d3f091239c` | `97be945a36ff81f0805c32ff102ccb71` | `5226c0fb8c187a1e6d33494c93956c8b` |
+
+1.0.0 and 1.1.0: actual signed distribution Incus bootstrap and
+released install, authenticated MCP Create/Ready/Exec of one running Box
+each, real reviewed wrapper upgrade, exact four Project changes
+(backups/images compression zstd, interception allow, GPU allow), unchanged
+other configuration, ledger inode, Box UUID, native PID and original
+receipt identity; same actor, same-key Create replay, prior Exec output
+and a fresh read of the persisted guest file all verified. SQLite
+integrity/FK check and initially empty UNKNOWN adjunct tables passed.
+The source 1.0.0 Box `f3e694e4-3196-4fd0-9a1b-873d55b4e9dd` retained
+Create `395b82e2e03608719186ca48f45f0594`, review
+`38c0192ef47b367a91e835bc943d9adea461d88986eb4b37914807b957d24797`.
+The source 1.1.0 Box `73b18cd7-b7fd-4e93-afd9-a0e4afc5a57d` retained
+Create `11563e746ef8f1f3959afc355cfba41b`, review
+`1f4f1d071ee50d0c9e4dcb828dcd691191c9c03e1910cab2302787e5b7852135`.
+
+Fresh-v9: real RC1 clean installation, independent workload Create/Ready/
+Exec, reviewed RC1 -> RC2 without schema route or Project delta, same
+running Box `a7faf57b-683a-4240-95ff-cac32c85a23a`, Create
+`24ad7c82fde50bf17e38f4dae46b388c`, review
+`09bda19163b80cc1033855ff03eaca5a940353b984ba67fc82ac6d8ac418347d`.
+Same PID/UUID/inode/actor/receipt/replay and original output plus fresh
+file read; SQLite integrity and FK checks passed. Actual installed
+candidate remains `d91539c4e3f6d5017b9a6dec54a926acc9dea259`, not the
+later test/diagnostic-message follow-up. The 1.2.0 native lane had an
+empty Project; its real migration, config evolution and service/inode
+proof do not claim a running guest witness. Running workload continuity
+is independently demonstrated on 1.0.0/1.1.0/fresh-v9; retained UNKNOWN
+and real coordinator cut/resume on 1.3.2. Do not conflate local nested
+acceptance with hosted VM jobs or claim a genuine lost native dispatch
+from seeded UNKNOWN originals. No hosted guards were bypassed.
+
+Source follow-up: previous combined regression
+`6a07ecf8d5aa82601731dd70eb95cb29` ran all 1,400 Python tests PASS.
+Go reported one obsolete rebuild-notice assertion and a large live
+snapshot test with actual 93,165,568-byte DB+WAL exceeding the measured
+resource budget; catalog invocation used an obsolete nonexistent path.
+Updated the assertion to require preserved ledger/reviewed upgrade
+advice; use a resource-aware large snapshot test precondition and verify
+source equality if a measured insufficient-budget refusal occurs.
+Neither product admission nor capture bounds changed. Increased only
+the disposable source lab memory from 2 GiB to 4 GiB
+(`974adeb79bb2ec1385d19aedf0d7ccb6`), targeted tests passed with no
+skip and actual catalog check passed
+(`ecaa1f4fedb7b94d3f9ffdbf64800fd6`). Final seven-package regression
+including the four published-binary fixtures and the correct MCP catalog
+check (37 tools) all PASS, guest exit zero
+(`3aaa6bd4a3a261eb33904fafda492f52`), same exact source tree before
+and after `73ce89b03d5d2659e1e9ef8e261f91936334a3fe`. Python sources
+are unchanged from the preceding successful 1,400-test run.
+Prior GitHub run 48903087315 on `a39f4e2` independently built and
+smoked both amd64 and arm64; both Go jobs failed the now-corrected
+old-schema assertion. Draft source feedback final verdict intentionally
+deferred. Schema hosted run 48903087320 had only impact-scope completed,
+native lanes skipped; retain final applicable Ready exact-head CI.
+
+P4b.1–P4b.6 development and representative local installed acceptance
+complete. Proceed to P4c only within the owner's requested scope.
+P6 actual fault/maintenance integration and P7 exact-head full CI,
+including hosted native matrix, remain open; no merge or publication.
+Retain the isolated labs and original evidence.
