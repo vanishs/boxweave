@@ -73,7 +73,7 @@ The S2 local log/receipt verifier is available as scripts/pr191_s2_witness_map.p
 
 ## Parallel read-only distribution builds
 
-On a normal PR or eligible push, and the explicit Quality manual dispatch with distribution enabled, the two existing Linux CGO architecture builds are launched independently of the canonical Quality job. Both architectures retain the exact source check, original build recipe, native Go tests and same-run artifact upload. The prebuild invocation can only build: it cannot assemble a candidate manifest, publish, or issue a release receipt. A successful prebuild verdict requires the actual complete matrix success, or a positive documentation-only classifier with the matrix skipped. No additional architecture builds are launched in the finalize invocation.
+On a normal PR or eligible push, and the explicit Quality manual dispatch with distribution enabled, the two existing Linux CGO architecture builds are launched independently of the canonical Quality job. Both architectures retain the exact source check, original build recipe, native Go tests and same-run artifact upload. The prebuild invocation can only build: it cannot assemble a candidate manifest, publish, or issue a release receipt. A successful prebuild verdict requires the actual complete applicable matrix success, or an independently verified scope decision excluding candidate builds (reviewed docs/independent Python or journal-owned release scope). No additional architecture builds are launched in the finalize invocation.
 
 The final distribution invocation joins successful Quality and prebuild results, reclassifies scope and requires all three classifications to agree; missing or contradictory evidence fails rather than silently claiming coverage. It runs the original distribution-specific source probes and assembles the exact two-architecture manifest only after the join. S1 remains dependent on Quality. A direct RC invocation defaults to the complete original route, with its original job and artifact names, native dependencies, exact attempt guards and non-cancelling release serialization. No release authority is inferred from early PR artifacts.
 
@@ -81,7 +81,7 @@ The prebuild uses a distinct non-cancelling concurrency group; the finalization 
 
 ## Static proof eligibility and exact read reuse
 
-Static source evidence is optional. A reviewed full workflow blob, Makefile and group-specific recipe blobs are checked against exact Git source, not inferred from filenames or updated automatically. A changed/unreviewed recipe runs the checks; it is not a prohibition on editing a workflow. The P12 scheduling-only caller revision is explicitly reviewed along with the preceding revision. The consumer still requires the original full environment and eligible exact source inputs, successful original steps, run/attempt and artifact binding. Never treat a reused result as a new executed proof. The N3 artifact-compatibility policy is separate.
+Static source evidence is optional. The reviewed contiguous workflow prefix and group-specific recipe blobs are checked against exact Git source; Go race/model and architecture proof additionally require their reviewed full workflow, Makefile and test corpus. No recipe pin is inferred from filenames or updated automatically. A changed/unreviewed recipe runs the checks; it is not a prohibition on editing a workflow. The P12 scheduling-only caller revision is explicitly reviewed along with the preceding revision. The consumer still requires the original full environment and eligible exact source inputs, successful original steps, run/attempt and artifact binding. Never treat a reused result as a new executed proof. The N3 artifact-compatibility policy is separate.
 
 The adapter prints fixed diagnostic reasons for context, checkout, recipe, input environment, no eligible source group, and different producer environment. A recipe mismatch reports only fixed tracked paths. A missing, stale or failed original falls back to actual execution. Complete counted inventories reject duplicates, short pages and changing multi-page observations. Legacy PR readers resolve retained Job aliases to their actual originals; later failure/skipped execution cannot borrow earlier success. Diagnostic run capture uses its exact run-list observation and final independent detail observation, avoiding one redundant detail GET per listed run. Prepared release acquisition retains the original invocation-local snapshot and full seal checks; no release authority or cache across transactions is introduced.
 
@@ -99,11 +99,11 @@ A supplied snapshot can be inspected from another checkout without changing HEAD
 
     python3 scripts/ci_run_report.py --source SOURCE_SHA --event pull_request --pr 224 --base BASE_SHA --snapshot /tmp/original-ci.json --summary /tmp/ci-summary.md
 
-Raw snapshots are private by default (mode 0600); do not blindly publish them. The report verifies exact repository, run, event, source and original job/attempt census. When historical Git objects are available, it reads committed workflow routes and whole-PR scope, not dirty files. If the base/source is unavailable, route expectations stay unknown or conditional. Path expectations are advisory; GitHub path limits, fork checks and workflow inputs can affect scheduling. The report distinguishes missing, pending, skipped by scope, required skipped, failure, cancellation and reported success, preserving every observed execution and selecting the latest actual lane attempt. GitHub partial reruns may assign fresh IDs to retained job records with old execution and step times; only exact retained aliases resolve to their original job/attempt, and aliases do not count as new executions or accept new evidence. Ambiguous aliases fail closed. A live PR association change is explicitly historical, never current-head acceptance.
+Raw snapshots are private by default (mode 0600); do not blindly publish them. The report verifies exact repository, run, event, source and original job/attempt census. When historical Git objects are available, it reads committed workflow routes and whole-PR scope, not dirty files. If the base/source is unavailable, route expectations stay unknown or conditional. Path expectations are advisory; GitHub path limits, fork checks and workflow inputs can affect scheduling. The report distinguishes missing, pending, skipped by scope, required skipped, failure, cancellation and reported success, preserving every observed execution and selecting the latest actual lane attempt. GitHub partial reruns may assign fresh IDs to retained job records with old execution and step times; only exact retained aliases resolve to their original job/attempt, and aliases do not count as new executions or accept new evidence. Ambiguous aliases fail closed. A live PR association change is explicitly historical, never current-head acceptance. With an explicit --pr, live capture also obtains a single sanitized current PR identity after collecting original runs. The report keeps that observed head/base relevance separate from the run's original association and result. An old snapshot cannot establish the current live PR state.
 
 Current ordinary PR workflows run on opened, synchronize and reopened, not a status-only Draft-to-Ready transition. Reuse the real completed checks for the same current head/base when marking Ready; do not synthesize statuses or bypass strict merge checks. Historical Draft-to-Ready transitions could create duplicate original runs. Inspect explicit run IDs and current exact head/base; the census still retains all runs and reports a multi-run association as ambiguous instead of selecting an older green result. The committed path model cannot prove the historical Draft event or runtime scope override. Historical runs using the former intentional Draft failure are still diagnosed as `DRAFT_ACCEPTANCE_DEFERRED`; the actual historical FAIL remains. Current full-scope Draft runs execute the full required source gate and applicable native lanes without artificial red results. Historical scope logs can supply `NATIVE_DRAFT_NOT_RUN`. Confirm its original job/attempt and actual skips, not just a green workflow. A required skipped lane stays unproved. For final acceptance inspect the actual exact-head/base cohort, whether originally scheduled while Draft or Ready, including every applicable installed lane and the current required Quality result. For historical efficiency comparisons account for both executions; a new Ready transition alone should schedule none. Optional prior-run source/RC adoption continues to reject ambiguous run inventories.
 
-Observed execution seconds are sums of completed non-skipped original job intervals across attempts, not billed minutes. The execution window gives first completed execution start to last completion, the union of those execution intervals, and maximum overlap of completed jobs. These are not whole-run queue or billing measures; an unfinished job is not counted in the completed execution window.
+Observed execution seconds are sums of completed non-skipped original job intervals across attempts, not billed minutes. The execution_s_by_state totals separate successful, failed and cancelled original execution; unfinished jobs remain untimed. The execution window gives first completed execution start to last completion, the union of those execution intervals, and maximum overlap of completed jobs. These are not whole-run queue or billing measures; an unfinished job is not counted in the completed execution window.
 
 The first-attempt Quality and same-run PR native dependency models use the route from the selected committed source and observed original Job IDs. They report the latest known dependency completion, its interval from run creation, and the interval from dependency completion to actual job start. This is a modeled lower bound on readiness, not an actual scheduler admission event. Job-created-to-start is an independent, potentially overlapping interval; never add it to dependency-to-start. Unknown routes, incomplete dependencies, contradictory timestamps and partial reruns do not manufacture a ready time. Runner queue and approval wait remain null without independent scheduling/approval observations. Root jobs have no modeled upstream Job dependency. A skipped dependency has a completion observation, not an execution. Neither modeled completion nor a green diagnostic grants acceptance.
 
@@ -187,3 +187,35 @@ categories and distinguish response bytes, logical requests,
 HTTP attempts, signed downloads and elapsed runner time.
 The seven-asset offline comparison in the integrated review
 does not establish a hosted release timing improvement.
+
+### Source scope, architecture and stale-run observations
+
+The current reporter uses the shared regular-file raw-delta parser
+for modern ordinary PR scope predictions. An exact base ancestor and
+reviewed modification are required for independent Python eligibility;
+new/deleted code, mode changes and diverged base cannot be predicted
+as independent. A docs path candidate is conditional, not proof of a
+runtime scope decision; confirm the original scope outputs and actual
+required/skipped jobs. Historical route predictions are advisory.
+
+When supplied with an explicitly requested PR's observed identity,
+the reporter labels SUPERSEDED_HEAD, STALE_BASE, PR_CLOSED or
+FOREIGN_PR_UNVERIFIED separately from the original run verdict.
+CURRENT_PR_NOT_OBSERVED indicates no independent current PR identity.
+Do not use those labels to convert failure/cancellation into success.
+
+The existing observe-log command accepts the fixed
+STATIC_SOURCE_CHECK, CI_ARCHITECTURE_REGRESSION,
+CI_ARCHITECTURE_ORIGINAL_RETAINED, CI_ARCHITECTURE_FALLBACK,
+CI_ARCHITECTURE_RECORD_REFUSED and CI_CANDIDATE_*_SECONDS markers.
+Architecture logs bind to the matching original architecture job.
+The Markdown summary shows original uncached-test and candidate-build
+steps separately from nested compile/smoke timings and optional
+receipt state. A reported REUSED marker does not prove adoption;
+inspect the original authenticated receipt and actual test step.
+Fallback/refusal categories expose no raw environment or exception.
+Missing diagnostics are unknown, not zero or verified reuse.
+
+See the [integrated route disposition](CI_CD_INTEGRATED_REVIEW_PLAN.md#p5--route-concurrency-diagnostics-and-guidance-reconciliation)
+for the 35-workflow inventory and measured example. Preserve
+historical/manual unique evidence routes until equivalence is proven.

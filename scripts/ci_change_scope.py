@@ -522,8 +522,17 @@ def native_pr_delta(event=None):
             or git("rev-parse", "origin/v1").decode().strip() != base
             or git("merge-base", "--all", base, head).decode().split() != [base]):
         raise ValueError("unverified PR identity or base")
-    raw = git("diff", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff",
-              "-z", base, head, "--").split(b"\0")
+    return regular_pr_delta(git("diff", "--raw", "--no-abbrev", "--no-renames",
+                                "--no-ext-diff", "-z", base, head, "--"))
+
+
+def regular_pr_delta(raw):
+    """Validate raw Git delta shape, independent of the live event identity.
+
+    The caller still establishes the exact source/base and event authority.
+    The reporter uses this parser for advisory path expectations only.
+    """
+    raw = raw.split(b"\0")
     if len(raw) < 3 or len(raw) % 2 != 1 or raw[-1] != b"":
         raise ValueError("empty or malformed delta")
     rows = []

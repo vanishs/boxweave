@@ -29,19 +29,25 @@ The scripts/ci_change_scope.py classifier verifies the exact complete event-base
 **Ordinary PR Native impact and scheduling:** S2, installed Forward and
 schema workflows trigger on every PR to v1, without PR path filtering.
 For full acceptance, a successful exact-head scope job may defer only
-independently reviewed regular documentation or release-only inputs;
+independently reviewed regular documentation, existing independent
+Python/developer/skill modifications or reviewed release-only inputs;
 missing identity, diverged base, unknown paths, mixed/product changes and
-changed shared helpers run the full applicable jobs. Verified ordinary
-The same scope rules apply to Draft and Ready PRs as described
-below; that is not a new input-independence proof. The specialty routes have a distinct reviewed
+changed shared helpers run the full applicable jobs. The same scope
+rules apply to Draft and Ready PRs; Draft status is not an
+input-independence proof. The specialty routes have a distinct reviewed
 release-only exclusion set because their fixture dependencies differ.
 Use repository variable `BOXWEAVE_PR_NATIVE_FULL=1` or rerun all jobs to
-force full Native; no deferral is acceptance. Ordinary changed-head
-first-attempt disposable PR runs coalesce at workflow level, while
-explicit reruns, manual, release and fork routes are isolated. GitHub
-scheduling is not an atomic latest-head guarantee; check the current
-head and rerun if necessary. Quality and distribution producers remain
-independent across runs. Schema historical upgrades use independent VMs
+force full Native; no deferral is acceptance. Ordinary same-repository,
+non-release first-attempt opened/changed-head synchronize PR runs share
+the native workflow's PR group. Only an exact changed-head synchronize
+may cancel an active original. Reopened, explicit reruns, manual,
+feature, release and fork routes use distinct run/attempt groups.
+GitHub may replace pending same-group work even when running
+cancellation is disabled; admission is not an atomic latest-head
+guarantee. Check the actual current head and required results.
+Quality and distribution evidence remains independent across runs;
+the non-cancelling candidate build/finalize groups and serialized
+release writer are not a FIFO queue. Schema historical upgrades use independent VMs
 and run in parallel after scope.
 
 **Draft PR checks:** Draft and Ready code PRs execute the same applicable source, S1, architecture/distribution and independent non-release native suites. No Draft-only deferral or intentional red verdict. Existing verified documentation-only and release-control scope exclusions remain; unverified inputs run full checks. Use `BOXWEAVE_PR_NATIVE_FULL=1` or rerun all jobs to force native checks beyond scope exclusions. Use `BOXWEAVE_PR_SOURCE_FULL=1` to force full source and ordinary candidate scope (including disabling optional source reuse); the verified Stable-version speculative build exception remains separate. A green source gate is actual source success, not native or release acceptance. Inspect the exact current head and every applicable native lane before merge. The four ordinary PR workflows trigger on `opened`, `synchronize`, and `reopened`, not `ready_for_review`: changing Draft to Ready alone creates no new CI run. Reuse the existing actual current-head/current-base results without creating a replacement status. A new commit (including updating to the required v1 base), reopening, or an explicit rerun still runs the applicable checks. Missing, failed, stale, cancelled or incomplete evidence does not become PASS; resolve it through the normal checks and strict branch protection. Historical duplicate cohorts remain distinct, and optional previous-run evidence adoption still falls back to full checks/build on ambiguity. No branch protection or publication policy change.

@@ -50,3 +50,14 @@ proof. Measure RC.1 adoption on actual eligible originals, not a
 historical resume; preserve release authorization and exact
 candidate/native evidence. Do not manufacture a release to
 measure a read optimization.
+
+The exact 35-workflow reconciliation is recorded in the
+[integrated review](../../../../docs/development/CI_CD_INTEGRATED_REVIEW_PLAN.md#p5--route-concurrency-diagnostics-and-guidance-reconciliation).
+Preserve distinct historical/manual routes unless assertion and caller
+equivalence is established. Keep ordinary changed-head Native
+cancellation separate from release and explicit rerun identities;
+GitHub concurrency can replace pending work even with running
+cancellation disabled. Report exact current PR relevance separately
+from original failure/cancellation and compare actual outcome-specific
+execution seconds. Use existing report fields and fixed architecture
+fallback categories before considering any broader reuse eligibility.

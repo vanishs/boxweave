@@ -144,6 +144,26 @@ class ArchitectureEvidence(unittest.TestCase):
                     arch.inputs(self.root, head, "arm64", env)
                 tools.assert_not_called()
 
+    def test_unavailable_input_phase_is_sanitized_and_falls_back(self):
+        import io
+        from contextlib import redirect_stdout
+        head=self.commit("original")
+        with tempfile.TemporaryDirectory() as tmp:
+            directory=Path(tmp)/"proof"
+            output=Path(tmp)/"output"
+            env={"GITHUB_RUN_ID":"11","GITHUB_OUTPUT":str(output),"EXECUTED_ARCH_TEST":"success"}
+            capture=io.StringIO()
+            with patch.object(source,"hosted_context",return_value=("pull_request",{})), \
+                    patch.object(arch,"inputs",side_effect=source.InputUnavailable("TOOL_ENVIRONMENT","private path")), \
+                    redirect_stdout(capture):
+                arch.prepare(self.root,head,"arm64",directory,env,None)
+                arch.record(self.root,head,"arm64",directory,env)
+            self.assertIn("CI_ARCHITECTURE_FALLBACK=TOOL_ENVIRONMENT",capture.getvalue())
+            self.assertIn("CI_ARCHITECTURE_RECORD_REFUSED=RECORD_INPUTS_MISSING",capture.getvalue())
+            self.assertNotIn("private path",capture.getvalue())
+            self.assertIn("reused=false",output.read_text())
+            self.assertFalse((directory/"architecture.json").exists())
+
     def test_workflow_distinguishes_test_build_and_manifest(self):
         body = (arch.ROOT / arch.DISTRIBUTION).read_text()
         self.assertIn("if: steps.arch_plan.outcome != 'success' || steps.arch_plan.outputs.reused != 'true'", body)

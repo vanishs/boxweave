@@ -524,7 +524,7 @@ the public observation or increase the allowed wait merely to
 improve a timing statistic.
 
 The latest published RC observed in the release list is v1.1.0-rc.1
-(December 6 UTC), followed by six Stable releases through v1.5.0.
+(December 6 UTC), followed by seven Stable releases (including v1.1.0) through v1.5.0.
 Its successful Unified RC run 47605123005 was a publication
 resume, not a fresh build. Job 145941953991 took 242 s and
 recorded 25 anonymous publication metadata attempts and 45
@@ -621,3 +621,131 @@ release, not acceptance inferred from fixture timing.
 
 P4 bounded implementation and read-only historical investigation
 are complete. P5 route/report/documentation reconciliation is next.
+
+## P5 — Route, concurrency, diagnostics and guidance reconciliation
+
+The exact P4 head 77ca4af494b3331b31af96090cb71cb74fbaeb88
+was checked in the existing source lab. Original read-only operation
+5ebc6b1e7bb946b3df3cb3c6599d3011 scanned event declarations, reusable
+callers and concurrency; operation 2b47511ac99a798ee77bfc0852fe31f3
+enumerated all 35 tracked workflow definitions with their explicit events
+and callers. All 35 registered workflow paths were independently read
+through the authenticated GitHub workflow metadata endpoint, all active.
+The collection endpoint was unavailable through the connector; the
+individual fixed-path observations completed in bounded batches. These
+are current registrations, not proof that all 35 run on ordinary PRs.
+
+### Disposition of all 35 workflows
+
+All names below are in .github/workflows/ and omit only the .yml suffix.
+Retain the current workflow/job/step identities consumed by evidence
+readers; no file is retired without unique assertion/caller equivalence.
+
+| Route group | Workflow names | Disposition |
+| --- | --- | --- |
+| Ordinary PR (4) | quality-gate, v1-s2-native, v1-forward-install-policy, v1-schema-evolution-installed | Opened/synchronize/reopened; same applicable Draft/Ready scope. Quality retains v1 push and S1 feature/manual; S2 and Forward retain named feature/manual routes; Schema is PR-only. |
+| Reusable / independent candidate (4) | v1-release, v1-s1-check, v1-n2-installed-lifecycle, v1-pr191-s25-scoped | Quality calls S1 and separate distribution build/finalize; S2 calls N2/S25; explicit N2 manual and legacy RC pushes preserved. N2 and distribution retain original legacy RC consumers. S25 is call-only. |
+| Release control (4) | v1-release-request, v1-release-orchestration, v1-production-app-preflight, v1-stable-release | Authorized issue-comment bridge, protected dispatch/transaction, explicit credential preflight and manual read-only Stable candidate remain separate. |
+| Advisory (2) | copilot-triage, copilot-triage-assess | Independent issue/discussion/comment/schedule/manual/PR advisory route and its reusable assessor. No acceptance authority. |
+| Native developer entry (1) | v1-native-development | Explicit single-lane development dispatch calls N2; not final acceptance. |
+| Historical S1/S2.5 (2) | v1-s1-a071-block-disk, v1-s25-bh018-native | Named feature/manual block-device and isolated native Exec investigation; no ordinary PR trigger. |
+| Historical S3/S4-A (3) | v1-s3-file-installed, v1-s3-file-native, v1-s4-a-installed | Separate installed file/MCP, native SFTP negative and original grant/atomic lifecycle assertions; named feature/manual. |
+| Historical S4-B1/B2 (5) | v1-s4-b1-native, v1-s4-b2-bridge-ownership-native, v1-s4-b2-controller-root-installed, v1-s4-b2-dedicated-native, v1-s4-b2-quiescent-native | Distinct ACL, bridge ownership, controller-to-root, dual-stack/lease and quiescent failure-barrier investigations; named feature/manual. |
+| Historical S4-B3/B4 (6) | v1-s4-b3-final-closure-native, v1-s4-b3-final-gates-native, v1-s4-b3-foreign-revoke-native, v1-s4-b3-grant-native, v1-s4-b3-stale-etag-native, v1-s4-b4-forward-native | Distinct contention, foreign-flow/restart, grant/revoke, stale ETag and proxy proof; named feature/manual. |
+| Historical S5/UNKNOWN (4) | v1-s5a1-installed, v1-s5a2-installed, v1-s5b-peer-production, v1-unknown-create-repair | Three explicit historical installed/recovery/Peer dispatches and named feature/manual UNKNOWN Create recovery. |
+
+No current ordinary duplicate trigger was found beyond already removed
+Ready-only/feature-wildcard routes. The historical workflows have no
+ordinary PR/v1 wildcard path. Distinct purpose and manual availability
+do not establish full assertion-level equivalence; retain rather than
+delete to improve a workflow count. No workflow file, trigger, protection,
+App scope, or publication authority was changed in P5.
+
+The three ordinary Native workflows use a PR-number group only for
+same-repository, non-release, first-attempt opened or real synchronize
+events. Only a synchronize with changed before/after and exact new
+head enables running cancellation; reopened, explicit attempts,
+foreign, feature, manual and release paths use run/attempt identities.
+GitHub concurrency is not a FIFO queue or an atomic latest-head guard:
+a pending same-group run may be replaced even with
+cancel-in-progress false, and out-of-order admission must not be
+interpreted as a current acceptance. Quality has no global
+running cancellation; its exact-source distribution consumers and
+candidate groups retain the earlier separate prebuild/finalize and
+non-cancelling RC serialization. Unified orchestration and legacy
+Stable candidate stay non-cancelling. Do not cancel accepted evidence
+or change release scheduling on a historical timing model.
+Check current exact head/base and all applicable actual attempts;
+do not reinterpret superseded historical errors as product PASS.
+
+### Reporter and BDH corrections
+
+- Extract the already reviewed regular raw Git delta parser from the
+  live classifier without changing its input or event authority.
+  The modern advisory route uses exact base ancestry and this parser,
+  including add/delete/mode rules. Independent Python is only a
+  reviewed modification, not a newly added/deleted file or an
+  arbitrary product-tree Markdown. Diverged base, empty/unregular
+  input and mixed source paths do not select the lightweight candidate.
+  Historical workflows retain their historical path approximation.
+  Modern docs path candidates are conditional, not assured skips:
+  runtime event, overrides, rerun and journal checks remain authoritative.
+- A live exact-run report with an explicitly requested PR observes its
+  current identity once after the run census, sanitizing only number,
+  state, head/base and head repository ID. The original run association
+  and current requested PR relevance are separate. SUPERSEDED_HEAD,
+  STALE_BASE, PR_CLOSED, FOREIGN_PR_UNVERIFIED and
+  CURRENT_PR_NOT_OBSERVED do not alter any original verdict.
+  Caller snapshots remain advisory; current observations can age.
+  No automatic dispatch/rerun/cancel, new status or acceptance claim.
+  Preserve original job aliases, attempts and state; include execution
+  seconds by original outcome, not billed cost.
+- The existing observe-log/report path now retains fixed source-group,
+  architecture preparation, receipt retention/refusal, compile and
+  license/smoke markers. The architecture marker must match the
+  original job's architecture; duplicate, foreign and unsupported
+  observations are rejected. The Markdown summary shows actual test
+  and build step durations separately from nested log timing and
+  reported reuse. Skipped tests or optional step green are not proof
+  of adoption. No raw path/environment/error is retained.
+- Architecture evidence preparation/record now emits only fixed
+  fallback/refusal phases (checkout/recipe, native runner, tools,
+  target, original proof/read, input drift and receipt). Original
+  acceptance predicates, recipe pins, evidence archive and mandatory
+  test/build fallback are unchanged.
+
+The actual P3 first-attempt Quality run 48947479365 completed
+successfully. Its original jobs 150546652254 (amd64) and
+150546652250 (arm64) give the following direct observations:
+
+| Stage | amd64 | arm64 |
+| --- | ---: | ---: |
+| Uncached Go regression step | 66 s | 88 s |
+| Exact candidate build step | 53 s | 62 s |
+| Nested compile marker | 51.448 s | 60.021 s |
+| Nested license/SQLite smoke | 1.635 s | 1.879 s |
+| Original architecture receipt | Retained | Not retained |
+
+Both actual architecture tests and builds passed; the ARM receipt
+upload was skipped, and its old log only said
+CI_ARCHITECTURE_ORIGINAL_RETAINED=false. The underlying reason is
+not established by that log. Do not assume a particular tool/image
+mismatch or broaden the fingerprint. The new diagnostic phases will
+make a subsequent actual refusal actionable. These are real split
+stage measurements, not evidence of protected reuse or net savings.
+
+P3 and P2 full historical cohorts completed all four workflows.
+P4 exact head's Quality, Forward and Schema passed at the P5 audit;
+S2 was still running. Do not treat a superseded historical success
+as latest acceptance. All 146 focused tests passed on the P5 code
+(operation cf24cf8ea20e20b23bb080890e522040, guest exit zero):
+27 scope, 26 report, 31 source evidence, 7 architecture, 10 native
+performance, 14 source checks, 16 S2 witness, 15 release inventory.
+Code-only local commit 0eac8e5e4ba646eab941fe43b56e82bc2356f8a0,
+tree 09d66f0b14b17795cdfa0c6fdc97e45e12f46820, was reconstructed
+byte-for-byte remotely. Full Python/H3A verification is tracked by
+original operation 75054ac3ae6b9c799eec7dd27ac0604b; record the
+terminal result separately. Current-head hosted verification, actual
+protected reuse/ARM receipt eligibility, independent-only and mixed
+PR cases and matched end-to-end measurement remain P6. No release,
+extra runner dispatch, or settings mutation was performed.

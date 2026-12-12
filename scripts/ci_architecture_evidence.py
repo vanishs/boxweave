@@ -36,25 +36,33 @@ MAX_ARCHIVE = 16384
 
 def inputs(root, head, arch, env):
     runner, machine = ARCHES[arch]
-    policy.require(source.clean(root, head)
-                   and source.reviewed_regression(root, head)
-                   and hashlib.sha256(source.git(root, "show", head + ":" + DISTRIBUTION)).hexdigest()
-                   == REVIEWED_DISTRIBUTION,
-                   "unreviewed architecture checkout or recipe")
-    policy.require(env.get("RUNNER_ENVIRONMENT") == "github-hosted"
-                   and env.get("RUNNER_OS") == "Linux"
-                   and env.get("RUNNER_ARCH") == runner and platform.machine() == machine
-                   and env.get("ImageOS") == "ubuntu24"
-                   and bool(re.fullmatch(r"[0-9A-Za-z._-]{1,80}", env.get("ImageVersion", "")))
-                   and not any(env.get(k) for k in ("GOAMD64", "GOARM64", "GOFIPS140",
-                       "GODEBUG", "GOMAXPROCS", "GOMEMLIMIT", "GOGC", "GOTRACEBACK", "GOCOVERDIR")),
-                   "unreviewed architecture execution environment")
-    tools = source.tool_environment_details(root, env, arch=arch)
-    target = load_json(source.command(root, "go", "env", "-json", "GOAMD64", "GOARM64", "GOFIPS140"))
-    return {"source": head, "tree": source.tree_inputs(root, head)[0], "arch": arch,
-            "environment": source.digest({"image": [env["ImageOS"], env["ImageVersion"]],
-                                         "tools": tools, "target": target})}
-
+    phase = "CHECKOUT_RECIPE"
+    try:
+        policy.require(source.clean(root, head)
+                       and source.reviewed_regression(root, head)
+                       and hashlib.sha256(source.git(root, "show", head + ":" + DISTRIBUTION)).hexdigest()
+                       == REVIEWED_DISTRIBUTION,
+                       "unreviewed architecture checkout or recipe")
+        phase = "RUNNER_ENVIRONMENT"
+        policy.require(env.get("RUNNER_ENVIRONMENT") == "github-hosted"
+                       and env.get("RUNNER_OS") == "Linux"
+                       and env.get("RUNNER_ARCH") == runner and platform.machine() == machine
+                       and env.get("ImageOS") == "ubuntu24"
+                       and bool(re.fullmatch(r"[0-9A-Za-z._-]{1,80}", env.get("ImageVersion", "")))
+                       and not any(env.get(k) for k in ("GOAMD64", "GOARM64", "GOFIPS140",
+                           "GODEBUG", "GOMAXPROCS", "GOMEMLIMIT", "GOGC", "GOTRACEBACK", "GOCOVERDIR")),
+                       "unreviewed architecture execution environment")
+        phase = "TOOL_ENVIRONMENT"
+        tools = source.tool_environment_details(root, env, arch=arch)
+        phase = "TARGET_ENVIRONMENT"
+        target = load_json(source.command(root, "go", "env", "-json", "GOAMD64", "GOARM64", "GOFIPS140"))
+        return {"source": head, "tree": source.tree_inputs(root, head)[0], "arch": arch,
+                "environment": source.digest({"image": [env["ImageOS"], env["ImageVersion"]],
+                                             "tools": tools, "target": target})}
+    except source.FAILURES as exc:
+        # Fixed phase only is emitted; messages, paths and environment
+        # values are never copied to the runner log.
+        raise source.InputUnavailable(phase, str(exc)) from exc
 
 def receipt(expected, run_id):
     return {**expected, "format": 1, "repository_id": source.REPO_ID,
@@ -128,19 +136,30 @@ def prepare(root, head, arch, directory, env, token):
     started = time.monotonic()
     directory.mkdir(mode=0o700, exist_ok=False)
     selected = None
+    phase = "FORCED_SCOPE"
     try:
         policy.require(env.get("BW_SOURCE_FORCE_FULL", "") in ("", "0"),
                        "forced architecture execution")
+        phase = "SOURCE_CONTEXT"
         kind, event = source.hosted_context(env, head)
+        phase = "INPUTS"
         expected = inputs(root, head, arch, env)
         if kind == "pull_request":
+            phase = "RECEIPT_WRITE"
             # Only a real PR execution may produce a new proof.
             (directory / "inputs.json").write_text(
                 json.dumps(receipt(expected, int(env["GITHUB_RUN_ID"])), sort_keys=True))
         elif token:
+            phase = "ORIGINAL_PROOF"
             selected = source.bounded_read(lambda: reuse(
                 root, fetch.Actions(token), expected, event["before"], datetime.now(timezone.utc)))
+        else:
+            print("CI_ARCHITECTURE_FALLBACK=ORIGINAL_READ_UNAVAILABLE", flush=True)
+    except source.InputUnavailable as exc:
+        print("CI_ARCHITECTURE_FALLBACK=" + exc.reason, flush=True)
+        selected = None
     except source.FAILURES:
+        print("CI_ARCHITECTURE_FALLBACK=" + phase, flush=True)
         selected = None
     mode = "REUSED" if selected else "EXECUTE"
     print(f"CI_ARCHITECTURE_REGRESSION={mode} arch={arch} elapsed_s={time.monotonic()-started:.3f}",
@@ -153,17 +172,24 @@ def prepare(root, head, arch, directory, env, token):
 
 def record(root, head, arch, directory, env):
     ready = False
+    phase = "SOURCE_CONTEXT"
     try:
         kind, _ = source.hosted_context(env, head)
         policy.require(kind == "pull_request" and env.get("EXECUTED_ARCH_TEST") == "success",
                        "not an original PR architecture test")
+        phase = "RECORD_INPUTS_MISSING"
         initial = load_json((directory / "inputs.json").read_bytes())
+        phase = "INPUTS"
         expected = receipt(inputs(root, head, arch, env), int(env["GITHUB_RUN_ID"]))
+        phase = "INPUTS_CHANGED"
         policy.require(initial == expected, "architecture inputs changed during test")
+        phase = "RECEIPT_WRITE"
         (directory / "architecture.json").write_text(json.dumps(expected, sort_keys=True))
         ready = True
+    except source.InputUnavailable as exc:
+        print("CI_ARCHITECTURE_RECORD_REFUSED=" + exc.reason, flush=True)
     except source.FAILURES:
-        pass
+        print("CI_ARCHITECTURE_RECORD_REFUSED=" + phase, flush=True)
     print("CI_ARCHITECTURE_ORIGINAL_RETAINED=" + str(ready).lower(), flush=True)
     with Path(env["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as out:
         out.write("ready=" + str(ready).lower() + "\n")
