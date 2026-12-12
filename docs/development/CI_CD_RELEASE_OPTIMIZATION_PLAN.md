@@ -1228,3 +1228,6 @@ unchanged PR revision. An updated head/base or missing/failed evidence
 still requires normal verification. The edited workflow itself needs a
 new exact-head CI cohort. Live non-trigger behavior is not claimed from
 source tests alone.
+
+The subsequent protected-push duplication and full CI/CD integration audit
+are tracked in [CI/CD integrated review](CI_CD_INTEGRATED_REVIEW_PLAN.md).

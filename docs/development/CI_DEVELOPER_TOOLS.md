@@ -142,3 +142,10 @@ Keep exact run snapshots and original logs private outside the worktree; retain 
 ## Resume original effects
 
 A failed or rate-limited read is not permission to recreate an effect. Inspect the original operation receipt, exact release intent/run and relevant [release operations](../process/RELEASE_OPERATIONS.md). Never automatically rerun, cancel, merge or publish based on this diagnostic. Only applicable protected gates and exact original evidence authorize acceptance.
+
+For a squash integration, the static-source adapter now resolves the original
+PR through the exact merged commit association rather than treating its
+single parent as the producer. It still records only executed groups in a
+new original receipt. Inspect `STATIC_SOURCE_CHECK` and original run/job/
+artifact IDs; do not infer full source or release acceptance from this
+optional reuse. See the [integration audit](CI_CD_INTEGRATED_REVIEW_PLAN.md).

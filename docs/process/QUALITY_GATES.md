@@ -83,3 +83,18 @@ An experimental branch RC never changes Stable metadata.
 Original S1–S5/S2.5 signoffs and the historical acceptance ledgers are evidence, not a second active phase queue. Current mandatory source/native/architecture and release-provenance assertions remain applicable to the corresponding candidate and must be satisfied for merge/publication as required. No source-only green check proves installed or release acceptance. Use [release operations](RELEASE_OPERATIONS.md), [versioning](VERSIONING.md) and [current acceptance](../verification/ACCEPTANCE.md).
 
 For a typical source iteration start with a focused test; use make verify for broader integration. No mandatory BDH or duplicate full local run.
+
+### Protected integration evidence reuse
+
+A normal squash integration has one parent but may have the identical tree
+of the accepted PR. The optional static source adapter resolves a unique
+closed merged PR for the exact integration commit, original first-parent
+base, same repository and identical tree. It re-observes the association
+and original run after acquisition. A missing or ambiguous association,
+changed source, expired artifact, changed attempt or incompatible recipe/
+environment does not authorize PR evidence reuse. A verified empty PR
+association retains only the existing narrow previous-push static rule.
+The protected push checks its actual event delta for whitespace rather
+than a potentially empty HEAD-to-origin/v1 diff. Other source and exact
+candidate checks still execute until their own reviewed reuse contracts
+exist; release authorization is unchanged.

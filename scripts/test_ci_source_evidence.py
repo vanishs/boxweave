@@ -417,10 +417,53 @@ class IntegratedReuse(unittest.TestCase):
             original.api.get.side_effect = changed
             self.assertEqual(ci.reuse(self.root, original.api, expected, self.base, NOW), {})
 
+    def test_squash_merge_reuses_only_exact_original_static_groups(self):
+        self.write("feature.go", "package fixture\n")
+        pr = self.commit("pr")
+        original = self.original(pr, self.base)
+        tree = self.git("write-tree")
+        merge = self.git("commit-tree", tree, "-p", self.base, "-m", "squash")
+        self.git("checkout", "--detach", merge)
+        with patch.object(ci, "environment", return_value=ENV):
+            expected = ci.inputs(self.root, merge, {})
+        row = {**original.run["pull_requests"][0], "id": 888, "state": "closed",
+               "merged_at": "2026-12-11T09:33:09Z", "merge_commit_sha": merge}
+        row["head"]["ref"] = "topic"
+        path = "commits/" + merge + "/pulls?per_page=100"
+        original.data[path] = [row]
+        for erased in (False, True):
+            original.run["pull_requests"] = [] if erased else [{
+                "number": row["number"], "head": row["head"], "base": row["base"]}]
+            result = ci.reuse(self.root, original.api, expected, self.base, NOW)
+            self.assertEqual(set(result), set(ci.GROUPS))
+            self.assertEqual(result["vet"]["source"], pr)
+        original.run["pull_requests"] = [{"number": row["number"], "head": row["head"], "base": row["base"]}]
+        for rows in ([{**row, "merge_commit_sha": "f"*40}],
+                     [{**row, "base": {**row["base"], "sha": "f"*40}}],
+                     [{**row, "head": {**row["head"], "sha": self.base}}],
+                     [row, {**row, "number": 225}]):
+            original.data[path] = rows
+            original.api.reset_mock()
+            self.assertEqual(ci.reuse(self.root, original.api, expected, self.base, NOW), {})
+            original.api.archive.assert_not_called()
+        original.data[path] = [row]
+        normal = original.api.get.side_effect
+        count = 0
+        def changed(query):
+            nonlocal count
+            if query == path:
+                count += 1
+                if count == 2:
+                    return [{**row, "id": 999}]
+            return normal(query)
+        original.api.get.side_effect = changed
+        self.assertEqual(ci.reuse(self.root, original.api, expected, self.base, NOW), {})
+
     def test_metadata_only_push_uses_only_narrow_static_scope(self):
         original = self.original(self.base, None, "push")
         self.write("V1_PUBLISHED_RELEASE", "v1.0.0\n")
         source = self.commit("selector")
+        original.data["commits/" + source + "/pulls?per_page=100"] = []
         with patch.object(ci, "environment", return_value=ENV):
             expected = ci.inputs(self.root, source, {})
         reused = ci.reuse(self.root, original.api, expected, self.base, NOW)

@@ -334,6 +334,46 @@ def producer_candidates(root, source, before):
     return [(before, "push", None)]
 
 
+def squash_pr_association(root, api, merged, before):
+    """Resolve a single-parent integration without trusting a commit message.
+
+    Only the exact uniquely merged same-repository PR with the original
+    current base and identical tracked tree qualifies. Missing Git objects,
+    stale associations, ambiguity and API failures never imply acceptance.
+    An empty complete association inventory retains the previous narrow
+    protected-push comparison for non-PR integrations.
+    """
+    policy.require(producer_candidates(root, merged, before) == [(before, "push", None)],
+                   "not an exact single-parent integration")
+    path = "commits/" + merged + "/pulls?per_page=100"
+    prs = array_pages(lambda page: api.get(path if page == 1 else path + "&page=" + str(page)))
+    if not prs:
+        return None
+    policy.require(len(prs) == 1, "ambiguous single-parent PR association")
+    pr = prs[0]
+    head, base = pr["head"], pr["base"]
+    source = head["sha"]
+    policy.require(candidate.positive(pr.get("id")) and candidate.positive(pr.get("number"))
+                   and pr.get("state") == "closed"
+                   and isinstance(pr.get("merged_at"), str)
+                   and re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", pr["merged_at"])
+                   and pr.get("merge_commit_sha") == merged
+                   and isinstance(head.get("ref"), str) and bool(head["ref"])
+                   and head.get("repo", {}).get("id") == REPO_ID
+                   and base.get("repo", {}).get("id") == REPO_ID
+                   and base.get("ref") == "v1" and base.get("sha") == before,
+                   "unverified single-parent PR association")
+    exact(root, source)
+    policy.require(source != merged and source != before
+                   and git(root, "merge-base", before, source).decode().strip() == before
+                   and tree_inputs(root, source)[0] == tree_inputs(root, merged)[0],
+                   "single-parent PR source is stale or has a different tree")
+    # Retain the identity and original head/base, not mutable PR title/body.
+    return {"id": pr["id"], "number": pr["number"], "merged_at": pr["merged_at"],
+            "merge_commit_sha": merged, "source": source, "base": before,
+            "head_ref": head["ref"]}
+
+
 def merged_pr_association(api, run, source, base, merged):
     """Independently recover a vanished run association using the exact merge.
 
@@ -467,7 +507,8 @@ def verify_receipt(receipt, job, identity, expected, eligible):
     return result
 
 
-def reuse_one(root, api, expected, source, event, base, now, stage, *, metadata_only=False, merged_source=None):
+def reuse_one(root, api, expected, source, event, base, now, stage, *, metadata_only=False,
+              merged_source=None, squash_pr=None):
     p = plan(root, source, expected["source"], stage)
     if metadata_only and not p["metadata_only"]:
         print("STATIC_SOURCE_REUSE=UNAVAILABLE reason=NOT_METADATA_ONLY", flush=True)
@@ -480,25 +521,49 @@ def reuse_one(root, api, expected, source, event, base, now, stage, *, metadata_
     if event == "pull_request" and stage == "protected":
         merged_source = expected["source"]
     if merged_source is not None:
-        policy.require(event == "pull_request"
-                       and producer_candidates(root, merged_source, base) == [(source, event, base)]
+        parents = producer_candidates(root, merged_source, base)
+        if squash_pr is None:
+            associated = parents == [(source, event, base)]
+        else:
+            associated = (parents == [(base, "push", None)]
+                          and squash_pr["source"] == source and squash_pr["base"] == base
+                          and squash_pr["merge_commit_sha"] == merged_source)
+        policy.require(event == "pull_request" and associated
                        and tree_inputs(root, merged_source)[0] == p["base_tree"],
                        "unverified merged PR ancestry or tree")
     run = producer_run(api, source, event, base, merged_source=merged_source)
+    if squash_pr is not None:
+        association = run.get("_merged_pr_identity") or run["pull_requests"][0]
+        policy.require(association.get("number") == squash_pr["number"]
+                       and run.get("head_branch") == squash_pr["head_ref"],
+                       "single-parent PR/run association mismatch")
+        if "_merged_pr_identity" in run:
+            policy.require(association.get("id") == squash_pr["id"]
+                           and association.get("merged_at") == squash_pr["merged_at"],
+                           "single-parent PR identity mismatch")
     receipt, job, identity = read_original(api, run, now)
     latest = producer_run(api, source, event, base, merged_source=merged_source)
     policy.require(latest == run, "original run inventory changed during read")
+    if squash_pr is not None:
+        policy.require(squash_pr_association(root, api, merged_source, base) == squash_pr,
+                       "single-parent PR association changed during read")
     policy.require(receipt.get("tree") == p["base_tree"], "original source tree mismatch")
     return verify_receipt(receipt, job, identity, expected, p["static"])
 
 
 def reuse(root, api, expected, before, now):
-    source, event, base = producer_candidates(root, expected["source"], before)[0]
+    event = "push"
     try:
+        source, event, base = producer_candidates(root, expected["source"], before)[0]
+        if event == "push":
+            pr = squash_pr_association(root, api, expected["source"], before)
+            if pr is not None:
+                return reuse_one(root, api, expected, pr["source"], "pull_request", before,
+                                 now, "protected", squash_pr=pr)
         return reuse_one(root, api, expected, source, event, base, now, "protected")
     except FAILURES:
-        # Optional optimization: a missing/failed/expired/unverified
-        # original means real execution, never a broken acceptance gate.
+        # An unverifiable integrated PR is not permission to search for an
+        # older successful producer. Execute current checks on uncertainty.
         print("STATIC_SOURCE_REUSE=UNAVAILABLE event=" + event, flush=True)
         return {}
 
@@ -527,11 +592,19 @@ def reuse_metadata_pr(root, api, expected, base, now):
                            "protected base run changed during direct original read")
             return selected
         parents = git(root, "rev-list", "--parents", "-n", "1", base).decode().split()
-        if (len(parents) == 3 and parents[0] == base
-                and tree_inputs(root, parents[2])[0] == eligibility["base_tree"]):
+        original_head = None
+        squash_pr = None
+        if len(parents) == 3 and parents[0] == base:
+            original_head = parents[2]
+        elif len(parents) == 2 and parents[0] == base:
+            squash_pr = squash_pr_association(root, api, base, parents[1])
+            if squash_pr is not None:
+                original_head = squash_pr["source"]
+        if original_head and tree_inputs(root, original_head)[0] == eligibility["base_tree"]:
             try:
-                original = reuse_one(root, api, expected, parents[2], "pull_request", parents[1],
-                                     now, "pr", metadata_only=True, merged_source=base)
+                original = reuse_one(root, api, expected, original_head, "pull_request", parents[1],
+                                     now, "pr", metadata_only=True, merged_source=base,
+                                     squash_pr=squash_pr)
                 policy.require(producer_run(api, base, "push", None) == protected_run,
                                "protected base run changed during direct original read")
                 selected = {**original, **selected}

@@ -116,9 +116,20 @@ jobs:
 
       - name: Reject newly introduced trailing whitespace
         shell: bash
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          EVENT_KIND: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          base="$(git merge-base HEAD origin/v1)"
+          # On a protected push origin/v1 may already equal HEAD.
+          # Use the actual event delta instead of an empty self-diff.
+          if [[ "$EVENT_KIND" == push && "$EVENT_BASE" =~ ^[0-9a-f]{40}$ && "$EVENT_BASE" != 0000000000000000000000000000000000000000 ]]; then
+            base="$EVENT_BASE"
+          elif [[ "$EVENT_KIND" == pull_request ]]; then
+            base="$(git merge-base HEAD "$EVENT_BASE")"
+          else
+            base="$(git merge-base HEAD origin/v1)"
+          fi
           git diff --check "$base" HEAD
       - name: Verify generated MCP catalog and exact schemas
         if: steps.scope.outputs.catalog == 'true'
