@@ -185,7 +185,7 @@ effect is performed by import.
 
 The same optional CLI exposes a typed `lifecycle-plan`, `lifecycle-apply`
 and `lifecycle-inspect` interface. Initial adapters cover exact fresh install,
-empty scoped retirement, forward upgrade and Project policy repair. Use an
+empty scoped retirement, normal reviewed Drain, forward upgrade, Project policy repair and issue-bound recovery. Use an
 exact matching clean source checkout;
 fresh install and upgrade require the verified candidate binary and SHA-256;
 upgrade also binds the exact predecessor with --installed-commit.
@@ -205,18 +205,28 @@ review. This dispatches only the matching documented native apply, with its
 original exact review checks. The explicit approval must come from the
 authorized caller; the read-only pipeline cannot grant it. The result
 records native exit and bounded postconditions. Inspect the same directory
-after interruption; do not replay an uncertain effect. Nonempty retirement,
-resume and arbitrary shell commands are not implemented
-by this initial execution adapter. Native operator workflows remain intact.
+after interruption; do not replay an uncertain effect. Normal reviewed online Drain validates its separate archived handoff. Exceptional offline retirement, resume and arbitrary shell commands are not implemented by this execution adapter. Native operator workflows remain intact.
 
-Issue-bound recovery uses `lifecycle-plan --kind recover-issue --issue ID
---original OPERATION_ID` against the exact installed source. Apply requires
+Issue-bound recovery uses `lifecycle-plan --kind recover-issue --original OPERATION_ID` against the exact installed source. Supply `--issue ID` to select an exact issue, or omit it for a current scoped Doctor lookup that refuses ambiguous or non-retained originals. Apply requires
 the separately reviewed receipt, explicit local approval, reviewer and
 distinct recovery key. The original native JSON is passed unchanged to the
 native CLI. Expired or unsupported reviews refuse without dispatch. A
 `DURABLE_REVIEW_VERIFIED` result records the native durable postcheck, not
 independent Native settlement or a successful original effect. Follow the
 same original Operation and Activity with an independently authorized client.
+Use the read-only `recovery-observe --review-dir REVIEW_DIR --receipt-sha256 SHA
+--output-dir NEW_EVIDENCE_DIR --token-file EXISTING_AUTHORIZED_TOKEN_FILE`
+(or `--token-env` with an existing authorized environment variable).
+The helper verifies the exact recorded local intent and successful durable
+postcheck, then reads the original, separate recovery and Activity evidence
+through the existing loopback client without mutation authority. It writes
+private independent observation records in the new directory. Expiry of the
+original approved plan does not prevent reading its historical receipt, and
+does not authorize another Apply. `INDEPENDENT_DURABLE_RECOVERY_VERIFIED`
+requires matching scoped original identity, exact recovery link and disposition,
+claim protection, Activity provenance and audit. Missing or inconsistent
+evidence requires review. Native live poststate and restored new work remain
+separate checks; a reviewed closure preserves UNKNOWN. No credential issuance.
 
 For an independently authorized file Artifact recipient, the typed
 `artifact-handoff` pipeline stage binds project, expected_commit, artifact_id,

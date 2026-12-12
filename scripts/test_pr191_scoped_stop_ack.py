@@ -1,5 +1,7 @@
 """Calibrate lost Stop acknowledgement original binding without native effects."""
 import sqlite3
+import hashlib
+import json
 import unittest
 
 from pr191_scoped_stop_ack import check_original, digest, NAME, WORK, KEY, COMPETING
@@ -12,7 +14,8 @@ class StopAckOracle(unittest.TestCase):
         self.db.executescript("""
         CREATE TABLE operations(id,tracking_id,actor_id,token_id,layer,action,state,native_operation_id,box_uuid,incarnation,error_class,key_digest,work_ref);
         CREATE TABLE operation_resource_claims(operation_id,layer,resource_key);
-        CREATE TABLE operation_events(operation_id,seq,state);
+        CREATE TABLE operation_events(operation_id,seq,state,at,safe_detail);
+        CREATE TABLE unknown_incidents(operation_id,source,reason,synthetic,recorded_at);
         CREATE TABLE exec_outputs(operation_id);
         CREATE TABLE recovery_audit(operation_id);
         """)
@@ -26,8 +29,14 @@ class StopAckOracle(unittest.TestCase):
                         (oid,tracking,self.actor,self.actor,self.project,"box_stop","UNKNOWN","",u,u,
                          "NATIVE_OUTCOME_AMBIGUOUS",digest(KEY),WORK))
         self.db.execute("INSERT INTO operation_resource_claims VALUES (?,?,?)",(oid,self.project,"box:"+NAME))
-        self.db.executemany("INSERT INTO operation_events VALUES (?,?,?)",
-                            [(oid,i,state) for i,state in enumerate(("ADMITTED","DISPATCHING","UNKNOWN"))])
+        reason="NATIVE_OUTCOME_AMBIGUOUS"
+        marker="UNKNOWN_PROVENANCE_V1:"+hashlib.sha256(json.dumps(
+            ["boxweave-unknown-provenance-v1",oid,"SYSTEM",reason,False,3],
+            separators=(",",":")).encode()).hexdigest()
+        self.db.execute("INSERT INTO unknown_incidents VALUES (?,?,?,?,?)",(oid,"SYSTEM",reason,0,3))
+        self.db.executemany("INSERT INTO operation_events VALUES (?,?,?,?,?)",[
+            (oid,1,"ADMITTED",1,""),(oid,2,"DISPATCHING",2,""),
+            (oid,3,"UNKNOWN",3,marker),(oid,4,"UNKNOWN",3,reason)])
         self.accepted="S2_P1_NATIVE_STOP_202_ACCEPTED_ID=33333333-3333-3333-3333-333333333333"+"\n"
 
     def proof(self, accepted=None, duplicate=False):
@@ -58,6 +67,19 @@ class StopAckOracle(unittest.TestCase):
         self.db.execute("DELETE FROM operation_resource_claims")
         with self.assertRaises(AssertionError):
             self.proof()
+
+    def test_missing_or_damaged_provenance_refused(self):
+        for sql in ("DELETE FROM unknown_incidents",
+                    "UPDATE operation_events SET safe_detail='fake' WHERE seq=3",
+                    "DELETE FROM operation_events WHERE seq=3"):
+            self.db.execute("SAVEPOINT damaged")
+            try:
+                self.db.execute(sql)
+                with self.assertRaises(AssertionError):
+                    self.proof()
+            finally:
+                self.db.execute("ROLLBACK TO damaged")
+                self.db.execute("RELEASE damaged")
 
     def test_competing_admission_refused(self):
         self.db.execute("INSERT INTO operations(id,key_digest) VALUES (?,?)",("d"*32,digest(COMPETING)))

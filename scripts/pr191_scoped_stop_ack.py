@@ -21,6 +21,7 @@ from pr178_n2_scoped_lifecycle import acls, binding, instance
 from pr191_scoped_ack_loss import (CTL, QUARANTINE, guard_identity, native_idle,
                                    native_names, snapshot, wait_poststate, work_snapshot)
 from pr191_scoped_lifecycle_recovery import ROOT, rows
+from unknown_test_evidence import system_unknown_events
 from pr191_scoped_update_transport import (BIN, DB, SOCKET, command, http_status,
                                           restricted, supervised, wait_port)
 
@@ -50,7 +51,8 @@ def check_original(read, project, actor, cp, accepted, duplicate):
     assert read("SELECT layer,resource_key FROM operation_resource_claims WHERE operation_id=?",(oid,))==[
         (project,"box:"+NAME)]
     events=[r[0] for r in read("SELECT state FROM operation_events WHERE operation_id=? ORDER BY seq",(oid,))]
-    assert events == ["ADMITTED","DISPATCHING","UNKNOWN"]
+    assert events == ["ADMITTED","DISPATCHING","UNKNOWN","UNKNOWN"]
+    system_unknown_events(read, oid, "NATIVE_OUTCOME_AMBIGUOUS")
     assert not read("SELECT id FROM operations WHERE native_operation_id=? OR key_digest=?",(native,digest(COMPETING)))
     assert not read("SELECT operation_id FROM recovery_audit WHERE operation_id=?",(oid,))
     return native

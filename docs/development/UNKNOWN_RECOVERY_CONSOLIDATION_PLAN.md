@@ -1586,3 +1586,37 @@ Local evidence: operation 75c960ebd1ea493db48b61bb269ce558 exit zero
 provenance test with negative controls); f305219305ce1df8c462b0aeaa0bd226
 focused install/Stage tests exit zero. Source-only evidence. P4/P5
 not signed off. No production effects or release.
+
+### P5 continuation — independent MCP recovery observation
+
+Exact source cfcf5ed hosted cohort: schema evolution 48921445212, Quality
+Gate 48921445229, installed Forward 48921445256 PASS. In native
+run 48921445349, S2.5 nested job 150461554616 and all seven previously
+failing event-oracle lanes PASS. The earlier nested activation refusal
+was not reproduced; its underlying Stage cause remains unconfirmed,
+so do not claim the diagnostic change fixed a proven runtime cause.
+New failing Stop ACK job 150461731932 uses the obsolete one-UNKNOWN
+event sequence at pr191_scoped_stop_ack.py:53. Correct to the exact
+two-event provenance + original reason chain using the independent
+Schema 9 evidence helper, and retain existing operation identity,
+native receipt absence, competing admission and claim assertions.
+Negative controls cover deleted and damaged provenance.
+
+P5 adds a separate read-only recovery-observe CLI route. Bind the
+original review bytes, installed and source identity, dispatch intent
+and successful durable local result; an expired review is only a
+historical evidence input, not Apply authority. Observe the original and
+the distinct recovery via operation_get and original Activity through
+an already authorized loopback client. Check scope, exact operation
+identity, linked recovery disposition and review, claim protection,
+incident and audit agreement. Preserve independent private receipt
+records and report native live and operability verification as false.
+No mutation, token issuance, automatic approval or original replay.
+Incomplete or disagreeing evidence fails closed.
+
+Local operation 5901049a5c48282795d20c57466c3c59 exit zero:
+68 BOB tests, 160 PR191 tests, Python syntax and diff checks PASS.
+New observer tests use isolated file and MCP response fixtures; no
+live authenticated observation claimed. P5 fixture-enrollment/injection
+adapter and integrated continuation remain open; P4 closure-only Drain
+and actual Purge evidence remain open as previously recorded.

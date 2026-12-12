@@ -74,6 +74,14 @@ def main(argv=None):
             p.add_argument("--approve-local",action="store_true")
             p.add_argument("--reviewer")
             p.add_argument("--recovery-key")
+    p=subs.add_parser("recovery-observe")
+    p.add_argument("--review-dir",type=Path,required=True)
+    p.add_argument("--receipt-sha256",required=True)
+    p.add_argument("--output-dir",type=Path,required=True)
+    p.add_argument("--url",default="http://127.0.0.1:18650/mcp")
+    auth=p.add_mutually_exclusive_group(required=True)
+    auth.add_argument("--token-env")
+    auth.add_argument("--token-file",type=Path)
     p=subs.add_parser("maintenance-triage")
     p.add_argument("--observation",type=Path,required=True)
     p.add_argument("--installed-root",type=Path,required=True)
@@ -140,6 +148,14 @@ def main(argv=None):
                                             stop_after=a.stop_after,resume=a.action=="pipeline-resume")
             print(json.dumps(result,indent=2,sort_keys=True))
             return 0 if result.get("verdict","PASS") in ("PASS","RECORDED_COMPLETE","PAUSED") else 1
+        elif a.action=="recovery-observe":
+            from bob_recovery_observe import observe_recovery
+            from mcp_testkit import LoopbackMCP, token_from_env, token_from_file
+            token=token_from_file(a.token_file) if a.token_file else token_from_env(a.token_env)
+            with LoopbackMCP(a.url,token=token,timeout=60,allow_mutations=False) as client:
+                result=observe_recovery(a.review_dir,a.receipt_sha256,a.output_dir,client=client)
+            print(json.dumps(result,indent=2,sort_keys=True))
+            return 0 if result["verdict"]=="INDEPENDENT_DURABLE_RECOVERY_VERIFIED" else 1
         elif a.action.startswith("lifecycle-"):
             from bob_lifecycle import review,apply,inspect
             if a.action=="lifecycle-plan":
