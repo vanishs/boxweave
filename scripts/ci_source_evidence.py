@@ -64,7 +64,8 @@ REVIEWED_STATIC_PREFIX_PR_HEAD = "a1920707ae1fdd7876b7db74df47f17b6f4f2848ddc126
 # workflow, Makefile and Go/test corpus. Changed Go inputs run normally
 # until their VCS/environment independence has been explicitly reviewed.
 REVIEWED_STATIC_PREFIX_GROUP_PLAN = "f645e984736c7cfc18d09035c1a68d405ba50e8d574c5ad989f1855d83fed366"
-REVIEWED_REGRESSION_WORKFLOW = "773bf9fa4f01badeed1fd0aa18ef499ff082ffce260ad232c0cea6dcf6c3c79f"
+REVIEWED_REGRESSION_WORKFLOW = "1795fe15e9f8f1b8b528c079326c5ec19772cb5c36e0af5d5568d5c1c693167b"
+REVIEWED_REGRESSION_WORKFLOW_P2 = "773bf9fa4f01badeed1fd0aa18ef499ff082ffce260ad232c0cea6dcf6c3c79f"
 REVIEWED_REGRESSION_MAKEFILE = "46cee6dae630fae2f170ab484e14c49032404b6e"
 REVIEWED_GO_CLOSURE = "876656d2ccaeec023997d2aa68886af8cfcf20539aaf3b5b11b19852b9446f2b"
 REGRESSION_STEPS = {
@@ -253,7 +254,7 @@ def tool_environment(root, env):
     return digest(tool_environment_details(root, env))
 
 
-def tool_environment_details(root, env):
+def tool_environment_details(root, env, arch="amd64"):
     """Collect the original local tool inputs; never emit raw details.
 
     No credentials, environment dumps, proxy URLs or raw package list are
@@ -276,7 +277,7 @@ def tool_environment_details(root, env):
                            "CGO_CXXFLAGS", "CGO_LDFLAGS", "GOROOT", "GOTOOLDIR", "GOENV",
                            "GOPATH", "GOMODCACHE", "GOPROXY", "GOSUMDB", "GOPRIVATE",
                            "GONOPROXY", "GONOSUMDB", "GOINSECURE", "PKG_CONFIG"))
-    policy.require(go.get("GOOS") == "linux" and go.get("GOARCH") == "amd64"
+    policy.require(go.get("GOOS") == "linux" and go.get("GOARCH") == arch
                    and go.get("CGO_ENABLED") == "1" and not go.get("GOFLAGS")
                    and not go.get("GOWORK") and not go.get("GOEXPERIMENT")
                    and go.get("GOPROXY") == "https://proxy.golang.org,direct"
@@ -534,7 +535,7 @@ def go_closure(root, source):
 def reviewed_regression(root, source):
     try:
         return (hashlib.sha256(git(root, "show", source + ":" + WORKFLOW)).hexdigest()
-                == REVIEWED_REGRESSION_WORKFLOW
+                in (REVIEWED_REGRESSION_WORKFLOW, REVIEWED_REGRESSION_WORKFLOW_P2)
                 and go_closure(root, source) == REVIEWED_GO_CLOSURE
                 and not recipe_mismatches(root, source, {"Makefile": REVIEWED_REGRESSION_MAKEFILE}))
     except FAILURES:

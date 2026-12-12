@@ -6,6 +6,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+import time
 from contextlib import closing
 from tempfile import TemporaryDirectory
 
@@ -59,12 +60,16 @@ def build(version, source, arch, binary, temp_root):
             "candidate architecture mismatch")
     require(subprocess.check_output(["go", "env", "CGO_ENABLED"], text=True).strip() == "1",
             "candidate requires CGO")
+    started = time.monotonic()
     subprocess.run(["go", "build", "-trimpath", "-buildvcs=false", "-ldflags",
                     f"-X main.version={version} -X main.commit={source} -buildid=",
                     "-o", str(binary), "./cmd/boxweave"],
                    check=True, env=dict(os.environ, CGO_ENABLED="1"))
+    print(f"CI_CANDIDATE_COMPILE_SECONDS={time.monotonic()-started:.3f}", flush=True)
+    started = time.monotonic()
     release_licenses.check_binary(Path.cwd(), binary, arch)
     smoke(binary.resolve(strict=True), version, source, temp_root)
+    print(f"CI_CANDIDATE_LICENSE_SMOKE_SECONDS={time.monotonic()-started:.3f}", flush=True)
 
 
 def main():

@@ -170,16 +170,67 @@ jobs:
           - goarch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
+      - name: Verify exact architecture regression context
+        shell: bash
+        env:
+          EXACT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          GOARCH_EXPECTED: ${{ matrix.goarch }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXACT_HEAD"
+          test "$(go env GOARCH)" = "$GOARCH_EXPECTED"
+          test "$(go env CGO_ENABLED)" = 1
+          if [[ "$GITHUB_REF" == refs/heads/release/* ]]; then
+            test "$GITHUB_RUN_ATTEMPT" = 1 || { echo "Original RC build attempt changed; reconcile original artifact" >&2; exit 1; }
+          fi
+      - name: Plan original architecture regression
+        id: arch_plan
+        if: inputs.phase == 'build' && vars.BOXWEAVE_PR_SOURCE_FULL != '1'
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          EXACT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          GOARCH_EXPECTED: ${{ matrix.goarch }}
+          BW_SOURCE_FORCE_FULL: ${{ vars.BOXWEAVE_PR_SOURCE_FULL }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci_architecture_evidence.py prepare --source "$EXACT_HEAD" --arch "$GOARCH_EXPECTED" --directory "$RUNNER_TEMP/arch-source-evidence"
+      - name: Full architecture Go regression
+        id: arch_test
+        if: steps.arch_plan.outcome != 'success' || steps.arch_plan.outputs.reused != 'true'
+        run: go test -count=1 ./...
+      - name: Record original architecture regression
+        id: arch_record
+        if: steps.arch_test.outcome == 'success' && steps.arch_plan.outcome == 'success'
+        continue-on-error: true
+        env:
+          EXACT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          GOARCH_EXPECTED: ${{ matrix.goarch }}
+          EXECUTED_ARCH_TEST: ${{ steps.arch_test.outcome }}
+        run: python3 scripts/ci_architecture_evidence.py record --source "$EXACT_HEAD" --arch "$GOARCH_EXPECTED" --directory "$RUNNER_TEMP/arch-source-evidence"
+      - name: Retain original architecture regression
+        if: steps.arch_record.outcome == 'success' && steps.arch_record.outputs.ready == 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: architecture-evidence-${{ matrix.goarch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/arch-source-evidence/architecture.json
+          retention-days: 7
+          if-no-files-found: error
       - name: Verify native target, source version, CGO and build exact candidate
         shell: bash
         env:
@@ -208,7 +259,6 @@ jobs:
           mkdir -p release-assets
           name="boxweave-v$version-linux-$GOARCH_EXPECTED"
           python3 scripts/ci_candidate_build.py "$version" "$EXACT_HEAD" "$GOARCH_EXPECTED" "release-assets/$name"
-          go test -count=1 ./...
           sha256sum "release-assets/$name"
       - uses: actions/upload-artifact@v4
         with:

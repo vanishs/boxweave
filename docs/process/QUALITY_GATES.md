@@ -121,3 +121,19 @@ the actual verifier outcome, not its continue-on-error conclusion.
 No inherited test result becomes an original producer. Python and
 exact commit/version candidate builds remain current when applicable.
 See the [integrated review](../development/CI_CD_INTEGRATED_REVIEW_PLAN.md#p1p2--bounded-implementation-and-original-verification).
+
+### Independent architecture regression and exact candidate builds
+
+On an ordinary applicable two-architecture build, uncached Go
+regression is a distinct step from exact commit/version compilation,
+license and SQLite smoke. On an exact protected integration of the
+same reviewed PR tree, an original architecture-specific test may
+be reused only with verified original run/job/attempt, actual
+successful steps, artifact identity, matching reviewed recipe,
+native runner environment and unchanged inputs. Missing or changed
+proof, rerun and forced-full scope execute the test. No test receipt
+is a binary receipt, and no inherited receipt becomes a fresh
+producer. Applicable exact candidate binaries, two-architecture
+manifest, prepared release validation and release-native gates
+remain required. The existing on-demand prepared release fallback
+and Stable VERSION exception are retained; no new publication route.

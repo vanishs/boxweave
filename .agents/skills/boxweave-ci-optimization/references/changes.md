@@ -28,3 +28,14 @@ recipe, environment and original actual test/confirmation steps.
 Retain current Python and commit-bound candidate checks where
 applicable. Do not broaden the allowlist or repin changed tests
 without reviewing the actual dependency closure and negative cases.
+
+For architecture optimization, keep original uncached Go regression
+proof separate from exact version/SHA binary identity. Compare
+the actual independent test step and compile/smoke measurements,
+including optional evidence read overhead and RC.1 adoption
+frequency. Same-tree original tests may qualify only for the
+reviewed native architecture environment and authenticated original
+receipt; an unreviewed test corpus, missing receipt or mismatched
+environment executes normally. The existing exact binary producer,
+on-demand release fallback, manifest and release-native proof
+are distinct and remain intact.

@@ -393,3 +393,102 @@ PR case and a real protected same-tree adoption are outstanding.
 The current PR edits the verification recipe itself and must run
 full applicable CI. No release is dispatched and no protection or
 approval policy is altered. P3/P4/P5/P6 remain in the coordinated plan.
+
+## P3 — Architecture regression and exact candidate identity
+
+### Decision and measured baseline
+
+The original ordinary architecture step combined target checks, exact
+version/SHA compilation, license and SQLite smoke, and uncached Go
+regression. The last successful #287 PR (48940408889) occupied 144 s
+amd64 and 153 s arm64 (combined step 124 s and 136 s respectively).
+These aggregate step timings do not identify the actual avoidable test
+time. Stable v1.5.0 run 48942503238 completed successfully; prepared
+architecture jobs occupied 141 s amd64 and 163 s arm64 (build steps
+122 s and 144 s). Both original job logs (150534172637 and
+150534172672) explicitly report
+`PREPARED_BUILD_SOURCE=REBUILD_REQUIRED reason=VERSION_MISMATCH`:
+the Stable version cannot reuse an RC.1 binary. The verified Stable
+VERSION-only scope already avoids speculative RC.1 builds.
+
+Retain the default exact speculative RC.1 producer for ordinary
+full-scope PR/protected push and the existing on-demand prepared
+release fallback. RC.1 adoption is valuable only for identical
+version/commit/architecture and reviewed producer inputs; not every
+protected push is released as RC.1. Without measured RC.1 hit-rate
+and latency evidence, do not disable all speculative candidates or
+introduce a new release selection switch. P4/P6 should measure the
+actual separate test/compile/smoke stages and original adoption rate.
+The existing branch-specific and protected candidate routes remain
+unchanged in authority.
+
+### Implementation
+
+- Preserve the original two native runner architecture jobs, candidate
+  step and artifact names, prebuild verdict, source join and manifest.
+  Execute uncached architecture Go regression in a separately named
+  step, before producing the exact candidate binary. Candidate
+  compilation, license audit and real SQLite smoke remain mandatory
+  for an applicable build, with separate compile/smoke timing markers.
+- `ci_architecture_evidence.py` uses the existing hosted source context,
+  reviewed Go/test corpus, Makefile and exact workflow recipe pins,
+  clean exact tree, architecture-specific native runner/toolchain and
+  environment fingerprints. A real first-attempt PR test can retain a
+  small architecture-specific original receipt after unchanged inputs
+  are rechecked. Optional preparation/record/retention errors never
+  imply successful original execution.
+- On a verified protected integration, resolve the actual same-tree
+  merge/squash origin through original Git ancestry and the exact
+  same-repository PR association. Require a successful unambiguous
+  first-attempt original Quality run, its exact architecture job,
+  actual successful context/test/record/upload steps, immutable
+  artifact digest and job window, matching source/tree/arch/environment
+  receipt, and re-observed run/association. A 20-second bounded read,
+  missing/expired/ambiguous evidence, new recipe/corpus, mismatched
+  environment, forced full or rerun falls back to actual uncached Go
+  regression. The two architectures are independent; no reused or
+  protected result becomes a fresh PR producer.
+- Retain historical P2 source workflow pin and static evidence
+  semantics. Read-only Actions/PR permissions are passed to the
+  relevant reusable jobs. No new write credential, release
+  dispatch, publication approval or protection change.
+- The original RC.1 acquisition and on-demand rebuild logic remains
+  intact. Its binary is validated against the exact version/SHA,
+  native architecture, licenses and SQLite smoke; test proof does not
+  authorize binary adoption, manifest creation or publication.
+
+### Verification and remaining hosted proof
+
+Focused Box operation 6adf35558a12914a3318b9c7f5558537 exited zero:
+124 tests passed (architecture evidence 5, source evidence 31,
+source checks 14, candidate build 5, release acquisition 21,
+change scope 27, reporter 21). A subsequent fixture refinement
+(2cad8546c2de01bf615d5f9924bc132d, exit 0) passed all 6 architecture
+tests, including unreviewed recipe and wrong native runner refusal.
+The final code-only tree is 482f7787a9da267f204356f7f594fb49d8b8b52c,
+reconstructed byte-for-byte from the tested Box checkout.
+
+Real amd64 operation 8e11ee6031b0209777365675440e2af6 used Go
+1.26.10 and CGO. Two local commits with identical tree
+707215e22d2bc3fe69644257814faceb8e91188a
+(9d526fe6b13ee7fc1935c841bcaf0c255413265f and
+899be527512f48b380aa2d54519864e886388376) produced distinct exact
+v1.5.0-rc.1 binaries, both passed license and schema-9 SQLite smoke,
+and both rejected the other's SHA. Measured compilation was 13.781 s
+and 3.202 s respectively (warm cache on second build); license/smoke
+3.273 s and 2.953 s. These are local observations, not comparable
+hosted cold timings. The subsequent full Go test in the same
+operation reached the 240-second execution timeout (exit 124);
+the recorded completed package checks passed, but complete local
+Go acceptance is not claimed. No local arm64 runner is available
+in this lab; actual hosted arm64 and the final current-head
+architecture/manifest assertions remain mandatory. Synthetic
+authenticated fixtures cover both architecture receipt routes,
+not real ARM execution. Protected same-tree adoption, actual
+hit-rate and end-to-end cost comparison remain hosted acceptance
+work in P6; no release was dispatched for this test.
+
+P3 implementation is complete for the bounded reviewed inputs.
+A changed Go/test corpus deliberately executes until its closure
+is reviewed; this is not a blanket guarantee of skipped tests on
+every merge. P4 release-chain analysis remains next.

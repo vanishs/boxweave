@@ -162,3 +162,17 @@ confirmation. Use the original run/job/artifact proof and source
 summary; a skipped original step, optional verification failure,
 unreviewed source or different environment executes normally.
 No candidate binary or installed proof is supplied by these checks.
+
+For architecture costs, use the original `Full architecture Go
+regression` and `Verify native target, source version, CGO and build
+exact candidate` step durations separately. The build emits
+`CI_CANDIDATE_COMPILE_SECONDS` and
+`CI_CANDIDATE_LICENSE_SMOKE_SECONDS`; these are nested stage
+durations, not additional runner time. `CI_ARCHITECTURE_REGRESSION`
+reports REUSED or EXECUTE; REUSED includes immutable original
+run/job/artifact identity. The evidence read is optional and bounded,
+and only the matching architecture, reviewed recipe/corpus and
+environment can qualify. Inspect actual original test and retain
+steps, never infer adoption from a skipped step alone. Separate
+warm/cold tool caches, PR/protected candidate cost and release
+RC.1 adoption from Stable/later-RC on-demand builds.
