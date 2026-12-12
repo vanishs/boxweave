@@ -105,8 +105,12 @@ func validateForwardReceipt(r ForwardUpgradeReceipt) error {
 }
 
 func readForwardReceipt() (ForwardUpgradeReceipt, error) {
+	return readForwardReceiptPath(forwardFencePath)
+}
+
+func readForwardReceiptPath(path string) (ForwardUpgradeReceipt, error) {
 	var r ForwardUpgradeReceipt
-	raw, st, err := diagnosticReadFile(forwardFencePath, 0, false, 65536)
+	raw, st, err := diagnosticReadFile(path, 0, false, 65536)
 	if err != nil {
 		return r, err
 	}

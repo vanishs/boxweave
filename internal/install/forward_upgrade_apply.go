@@ -30,7 +30,7 @@ func ForwardUpgradeStatus(p Plan) (ForwardUpgradeReceipt, error) {
 	if err := forwardFixed(p); err != nil {
 		return ForwardUpgradeReceipt{}, err
 	}
-	r, err := readForwardReceipt()
+	r, handoff, err := readForwardCoordinatorReceipt()
 	if errors.Is(err, os.ErrNotExist) {
 		return ForwardUpgradeReceipt{Phase: "IDLE"}, nil
 	}
@@ -39,6 +39,9 @@ func ForwardUpgradeStatus(p Plan) (ForwardUpgradeReceipt, error) {
 	}
 	present, stageErr := forwardStagedCandidateState(r.Review.Target.SHA256)
 	r.CandidateState, r.RecoveryHint = forwardStageStatus(r.Phase, present, stageErr)
+	if handoff && stageErr == nil && !present {
+		r.RecoveryHint = "RESUME_DOWNGRADE_TARGET_STARTUP"
+	}
 	return r, nil
 }
 
@@ -265,20 +268,21 @@ func forwardRelease(r ForwardUpgradeReceipt) error {
 	if err := forwardRemoveStage(r); err != nil {
 		return err
 	}
-	if err := os.Remove(forwardFencePath); err != nil {
-		return err
-	}
-	if err := forwardSyncParent(forwardFencePath); err != nil {
-		return err
-	}
-	// The downgrade coordinator must survive until the target is coherent
-	// and the fence is durably released. Never remove it on earlier cuts.
+	// A reverse COMPLETE receipt has a distinct atomic handoff. This
+	// release path is used for reverse cancellation only, with the
+	// original source still independently verified and installed.
 	if r.Review.Transition == "DOWNGRADE" {
+		if !forwardCancellationAllowed(r) {
+			return errors.New("DOWNGRADE_COLD_HANDOFF_REQUIRED")
+		}
 		if err := removeForwardDowngradeSource(r); err != nil {
 			return err
 		}
 	}
-	return nil
+	if err := os.Remove(forwardFencePath); err != nil {
+		return err
+	}
+	return forwardSyncParent(forwardFencePath)
 }
 
 // ExecuteForwardUpgrade is serialized by the caller's fixed root maintenance
@@ -295,7 +299,7 @@ func ExecuteForwardUpgrade(ctx context.Context, p Plan, command, reviewed string
 	if err := forwardFixed(p); err != nil {
 		return zero, err
 	}
-	r, err := readForwardReceipt()
+	r, handoff, err := readForwardCoordinatorReceipt()
 	if command == "upgrade-apply" {
 		if !errors.Is(err, os.ErrNotExist) {
 			return zero, errForwardBusy
@@ -329,6 +333,11 @@ func ExecuteForwardUpgrade(ctx context.Context, p Plan, command, reviewed string
 		if e != nil {
 			return zero, e
 		}
+		if r.Review.Transition == "DOWNGRADE" {
+			if e = clearPriorForwardDowngradeHandoff(); e != nil {
+				return zero, e
+			}
+		}
 		if e = beginForwardStage(r, candidate, present, writeForwardReceipt, publishForwardStage); e != nil {
 			return r, fmt.Errorf("UPGRADE_STAGE_ORIGINAL_REVIEW: %w; inspect upgrade-status before any retry", e)
 		}
@@ -337,6 +346,15 @@ func ExecuteForwardUpgrade(ctx context.Context, p Plan, command, reviewed string
 	}
 	if err = forwardOriginal(p, r, reviewed); err != nil {
 		return r, err
+	}
+	if handoff {
+		if command != "upgrade-resume" || p.SourceBinary != "" || p.ExpectedDigest != "" {
+			return r, errors.New("DOWNGRADE_EXACT_HANDOFF_RESUME_REQUIRED")
+		}
+		if err := finishForwardDowngradeStartup(ctx, p, r); err != nil {
+			return r, fmt.Errorf("DOWNGRADE_TARGET_STARTUP_PENDING: %w; preserve exact handoff and resume", err)
+		}
+		return r, nil
 	}
 	if r.Review.Transition == "DOWNGRADE" {
 		if err := ensureForwardDowngradeSource(p, r); err != nil {

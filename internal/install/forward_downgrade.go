@@ -1,7 +1,9 @@
 package install
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"runtime"
@@ -32,7 +34,122 @@ func forwardCoordinatorDigest(from, to ForwardUpgradeIdentity) string {
 	return to.SHA256
 }
 
-const forwardDowngradeSourcePath = "/var/lib/boxweave-forward-downgrade-source-v1"
+const (
+	forwardDowngradeSourcePath  = "/var/lib/boxweave-forward-downgrade-source-v1"
+	forwardDowngradeHandoffPath = "/var/lib/boxweave-forward-downgrade-handoff-v1.json"
+)
+
+// The old reader must not see the v9-aware admission fence. Atomically
+// move the cold COMPLETE receipt to an independent Root-owned handoff
+// record, retaining the exact new source until old-reader startup succeeds.
+// With no source coordinator the last handoff is historical, not a fence.
+func readForwardDowngradeHandoff() (ForwardUpgradeReceipt, error) {
+	r, err := readForwardReceiptPath(forwardDowngradeHandoffPath)
+	if err != nil {
+		return r, err
+	}
+	if r.Phase != "COMPLETE" || r.Review.Transition != "DOWNGRADE" {
+		return r, errors.New("DOWNGRADE_HANDOFF_RECEIPT_UNVERIFIED")
+	}
+	return r, nil
+}
+
+func readForwardCoordinatorReceipt() (ForwardUpgradeReceipt, bool, error) {
+	r, err := readForwardReceipt()
+	if !errors.Is(err, os.ErrNotExist) {
+		return r, false, err
+	}
+	if _, e := os.Lstat(forwardDowngradeSourcePath); errors.Is(e, os.ErrNotExist) {
+		return r, false, err
+	} else if e != nil {
+		return r, false, e
+	}
+	r, err = readForwardDowngradeHandoff()
+	if err != nil {
+		return r, false, errors.New("DOWNGRADE_ORIGINAL_HANDOFF_UNVERIFIED")
+	}
+	if err = verifyForwardDowngradeSource(r); err != nil {
+		return r, false, err
+	}
+	return r, true, nil
+}
+
+func clearPriorForwardDowngradeHandoff() error {
+	if _, err := readForwardDowngradeHandoff(); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if _, err := os.Lstat(forwardDowngradeSourcePath); !errors.Is(err, os.ErrNotExist) {
+		return errors.New("DOWNGRADE_SOURCE_COORDINATOR_ORIGINAL_PRESENT")
+	}
+	if err := os.Remove(forwardDowngradeHandoffPath); err != nil {
+		return err
+	}
+	return forwardSyncParent(forwardDowngradeHandoffPath)
+}
+
+// Compare the persisted representation, including omitted empty fields.
+func sameForwardDowngradeReceipt(a, b ForwardUpgradeReceipt) bool {
+	x, e := json.Marshal(a)
+	y, f := json.Marshal(b)
+	return e == nil && f == nil && bytes.Equal(x, y)
+}
+
+func releaseForwardDowngradeHandoff(r ForwardUpgradeReceipt) error {
+	original, err := readForwardReceipt()
+	if err != nil || r.Phase != "COMPLETE" || r.Review.Transition != "DOWNGRADE" || !sameForwardDowngradeReceipt(original, r) {
+		return errors.New("DOWNGRADE_COLD_HANDOFF_UNVERIFIED")
+	}
+	if err := verifyForwardDowngradeSource(r); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(forwardDowngradeHandoffPath); !errors.Is(err, os.ErrNotExist) {
+		return errors.New("DOWNGRADE_ORIGINAL_HANDOFF_PRESENT")
+	}
+	if err := forwardRemoveStage(r); err != nil {
+		return err
+	}
+	if err := os.Rename(forwardFencePath, forwardDowngradeHandoffPath); err != nil {
+		return err
+	}
+	return forwardSyncParent(forwardDowngradeHandoffPath)
+}
+
+func finishForwardDowngradeStartup(ctx context.Context, p Plan, r ForwardUpgradeReceipt) error {
+	if _, err := os.Lstat(forwardFencePath); !errors.Is(err, os.ErrNotExist) {
+		return errors.New("DOWNGRADE_HANDOFF_FENCE_NOT_RELEASED")
+	}
+	if _, err := os.Lstat(forwardCandidatePath); !errors.Is(err, os.ErrNotExist) {
+		return errors.New("DOWNGRADE_HANDOFF_STAGE_PRESENT")
+	}
+	handoff, err := readForwardDowngradeHandoff()
+	if err != nil || !sameForwardDowngradeReceipt(handoff, r) {
+		return errors.New("DOWNGRADE_ORIGINAL_HANDOFF_UNVERIFIED")
+	}
+	if err = verifyForwardDowngradeSource(r); err != nil {
+		return err
+	}
+	target := forwardTargetManifest(r)
+	b, m, err := forwardArtifacts(p, r)
+	raw, e := forwardManifestBytes(target)
+	if err != nil || e != nil || b != r.Review.Target.SHA256 || m != diagnosticHash(raw) {
+		return errors.New("DOWNGRADE_TARGET_ARTIFACTS_UNVERIFIED")
+	}
+	// The original fence has been released. The target may already be
+	// running and serving fresh work. Never replay or rebase migration or
+	// claim the post-release ledger is the original cold witness.
+	if err = forwardSystemctl(ctx, "start", scopedLifecycleUnitName, serviceName); err != nil {
+		return err
+	}
+	if err = waitInstalledHealthy(p, target); err != nil {
+		return err
+	}
+	if err = forwardHelperIdentity(ctx, target.BinarySHA256); err != nil {
+		return err
+	}
+	return removeForwardDowngradeSource(r)
+}
 
 func verifyForwardDowngradeSource(r ForwardUpgradeReceipt) error {
 	raw, st, e := diagnosticReadFile(forwardDowngradeSourcePath, 0, false, 128<<20)
@@ -47,7 +164,7 @@ func ensureForwardDowngradeSource(p Plan, r ForwardUpgradeReceipt) error {
 	} else if !errors.Is(e, os.ErrNotExist) {
 		return e
 	}
-	if r.Phase != "DRAINING" {
+	if r.Phase != "DRAINING" && r.Phase != "SEALED" {
 		return errors.New("DOWNGRADE_EXACT_SOURCE_COORDINATOR_MISSING")
 	}
 	raw, _, e := diagnosticReadFile(p.BinaryPath, 0, false, 128<<20)
@@ -113,17 +230,11 @@ func finishForwardDowngrade(ctx context.Context, p Plan, r *ForwardUpgradeReceip
 			return err
 		}
 	}
-	if err = forwardRelease(*r); err != nil {
+	if err = releaseForwardDowngradeHandoff(*r); err != nil {
 		return err
 	}
 	if err = gate.Close(); err != nil {
 		return err
 	}
-	if err = forwardSystemctl(ctx, "start", scopedLifecycleUnitName, serviceName); err != nil {
-		return err
-	}
-	if err = waitInstalledHealthy(p, target); err != nil {
-		return err
-	}
-	return forwardHelperIdentity(ctx, target.BinarySHA256)
+	return finishForwardDowngradeStartup(ctx, p, *r)
 }

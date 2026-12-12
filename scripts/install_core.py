@@ -35,6 +35,7 @@ MAINTENANCE_LOCK = Path("/run/lock/boxweave-v1-maintenance.lock")
 FORWARD_RECEIPT = Path("/var/lib/boxweave-forward-upgrade-v1.json")
 FORWARD_STAGED = Path("/var/lib/boxweave-forward-candidate-v1")
 DOWNGRADE_COORDINATOR = Path("/var/lib/boxweave-forward-downgrade-source-v1")
+DOWNGRADE_HANDOFF = Path("/var/lib/boxweave-forward-downgrade-handoff-v1.json")
 # Go remains the migration authority; explicit reverse edges bind the
 # exact unmodified old-reader compatibility adapter.
 FORWARD_BASELINE = "scoped-v2-schema8-forward-v2"
@@ -920,10 +921,20 @@ def original_upgrade(args, host_digest):
     original = None
     target_observer_required = False
     down = False
-    if path_present(FORWARD_RECEIPT):
-        original, _ = private_json(FORWARD_RECEIPT, 0, mode=0o644)
+    receipt_path = FORWARD_RECEIPT
+    handoff = not path_present(FORWARD_RECEIPT) and path_present(DOWNGRADE_COORDINATOR)
+    if handoff:
+        receipt_path = DOWNGRADE_HANDOFF
+        if not path_present(receipt_path):
+            raise InstallError("DOWNGRADE_ORIGINAL_HANDOFF_UNVERIFIED")
+    if path_present(receipt_path):
+        original, _ = private_json(receipt_path, 0, mode=0o644)
         review = original.get("review", {})
         down = isinstance(review, dict) and review.get("transition") == "DOWNGRADE"
+        if handoff and (not down or original.get("phase") != "COMPLETE"
+                        or installed_sha != review.get("target", {}).get("sha256")
+                        or path_present(FORWARD_STAGED)):
+            raise InstallError("DOWNGRADE_ORIGINAL_HANDOFF_UNVERIFIED")
         target_observer_required = original.get("schema") == 3 or (
             original.get("schema") == 2 and isinstance(review, dict)
             and bool(review.get("retained_local")))
@@ -943,7 +954,7 @@ def original_upgrade(args, host_digest):
                     if root_binary_sha(DOWNGRADE_COORDINATOR) != source_sha:
                         raise InstallError("DOWNGRADE_EXACT_SOURCE_COORDINATOR_UNVERIFIED")
                     observer = DOWNGRADE_COORDINATOR
-                elif original.get("phase") != "DRAINING" or installed_sha != source_sha:
+                elif original.get("phase") not in ("DRAINING", "SEALED") or installed_sha != source_sha:
                     raise InstallError("DOWNGRADE_EXACT_SOURCE_COORDINATOR_MISSING")
             elif path_present(FORWARD_STAGED):
                 if root_binary_sha(FORWARD_STAGED) != target_sha:

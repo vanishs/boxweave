@@ -191,7 +191,7 @@ class UpgradeInstallerTests(unittest.TestCase):
         root = Path(folder)
         return dict(STATE_DIR=root/"state", INSTALLED_BINARY=root/"bin", INSTALLED_UNIT=root/"unit",
                     FORWARD_RECEIPT=root/"receipt", FORWARD_STAGED=root/"staged",
-                    DOWNGRADE_COORDINATOR=root/"downgrade-source",
+                    DOWNGRADE_COORDINATOR=root/"downgrade-source", DOWNGRADE_HANDOFF=root/"downgrade-handoff",
                     SCOPED_PATHS=(root/"scoped",))
 
     def test_dispatch_clean_existing_and_ambiguous_evidence(self):
@@ -671,6 +671,31 @@ class UpgradeInstallerTests(unittest.TestCase):
                 self.assertEqual([c.args[2] for c in runner.call_args_list], ["upgrade-status", "upgrade-resume"])
                 NS["DOWNGRADE_COORDINATOR"].unlink()
                 with self.assertRaisesRegex(ERR, "DOWNGRADE_EXACT_SOURCE_COORDINATOR_MISSING"):
+                    NS["original_upgrade"](args, OLD)
+
+    def test_downgrade_post_fence_handoff_resumes_startup_with_exact_source(self):
+        _, review, sha, _ = self.downgrade_identities()
+        original = dict(schema=3, phase="COMPLETE", review=review)
+        args = self.args(confirm_host_sha256=OLD, upgrade_review_sha256=PREV)
+        with tempfile.TemporaryDirectory() as folder, patch.dict(NS, self.path_fixture(folder)), patch("platform.machine", return_value="x86_64"):
+            NS["DOWNGRADE_COORDINATOR"].touch()
+            NS["DOWNGRADE_HANDOFF"].touch()
+            runner = Mock(side_effect=[original, original])
+            reader = Mock(return_value=(original, OLD))
+            with patch.dict(NS, {"private_json": reader,
+                                 "root_binary_sha": lambda path: OLD if path == NS["DOWNGRADE_COORDINATOR"] else sha,
+                                 "current_host_digest": Mock(return_value=OLD), "upgrade_command": runner,
+                                 "upgrade_postflight": Mock()}), redirect_stdout(io.StringIO()):
+                NS["original_upgrade"](args, OLD)
+                reader.assert_called_once_with(NS["DOWNGRADE_HANDOFF"], 0, mode=0o644)
+                self.assertEqual([c.args[0] for c in runner.call_args_list], [NS["DOWNGRADE_COORDINATOR"]]*2)
+                self.assertEqual([c.args[2] for c in runner.call_args_list], ["upgrade-status", "upgrade-resume"])
+                NS["FORWARD_STAGED"].touch()
+                with self.assertRaisesRegex(ERR, "DOWNGRADE_ORIGINAL_HANDOFF_UNVERIFIED"):
+                    NS["original_upgrade"](args, OLD)
+                NS["FORWARD_STAGED"].unlink()
+                NS["DOWNGRADE_HANDOFF"].unlink()
+                with self.assertRaisesRegex(ERR, "DOWNGRADE_ORIGINAL_HANDOFF_UNVERIFIED"):
                     NS["original_upgrade"](args, OLD)
 
     def test_postflight_requires_complete_receipt_digest_runtime_and_doctor(self):
