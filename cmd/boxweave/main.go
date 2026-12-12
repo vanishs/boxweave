@@ -46,6 +46,9 @@ func run() error {
 	if e := install.CheckScopedDrainCommand(command); e != nil {
 		return e
 	}
+	if handled, err := unknownLabCommand(command, os.Args[2:]); handled {
+		return err
+	}
 	if command == "forward-schema-worker" {
 		if len(os.Args) != 2 {
 			return state.ErrInvalid
@@ -133,7 +136,8 @@ func run() error {
 	serviceUser := f.String("service-user", "boxweave", "dedicated nonroot incus-only service account")
 	sourceBinary := f.String("source-binary", "", "source executable at approved exact digest")
 	digest := f.String("expect-sha256", "", "locally reviewed binary sha256")
-	forwardReview := f.String("upgrade-review-sha256", "", "exact reviewed forward upgrade identity")
+	forwardReview := f.String("upgrade-review-sha256", "", "exact reviewed maintenance identity")
+	allowSchemaDowngrade := f.Bool("allow-schema-downgrade", false, "explicitly review a supported reverse schema transition using the installed source coordinator")
 	protectionReview := f.String("protection-review-sha256", "", "exact reviewed controller protection restoration")
 	scopedFresh := f.Bool("scoped-peer-fresh", true, "assert fresh-only scoped Peer v2")
 	scopedReview := f.String("scoped-fresh-review-sha256", "", "exact local scoped fresh review digest")
@@ -489,14 +493,14 @@ func run() error {
 	}
 	if command == "build-info" {
 		return json.NewEncoder(os.Stdout).Encode(install.BuildIdentity{
-			Version: version, Commit: commit, ForwardBaseline: install.ForwardBaseline, StateSchema: state.SchemaVersion, ArtifactHostDelivery: true,
+			Version: version, Commit: commit, ForwardBaseline: install.ForwardBaseline, StateSchema: state.SchemaVersion, ArtifactHostDelivery: true, UnknownLabEnabled: unknownLabEnabled,
 		})
 	}
 	if command == "upgrade-plan" || command == "upgrade-apply" || command == "upgrade-resume" || command == "upgrade-status" || command == "upgrade-cancel-before-activation" {
 		p := install.Plan{User: *serviceUser, StateDir: "/var/lib/boxweave",
 			BinaryPath: "/usr/local/bin/boxweave", UnitPath: "/etc/systemd/system/boxweave.service",
 			SourceBinary: *sourceBinary, Project: *project, Socket: *socket, Version: version,
-			ExpectedDigest: *digest}
+			ExpectedDigest: *digest, AllowSchemaDowngrade: *allowSchemaDowngrade}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
 		if command == "upgrade-status" {

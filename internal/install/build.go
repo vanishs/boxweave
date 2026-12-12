@@ -16,6 +16,7 @@ type BuildIdentity struct {
 	ForwardBaseline      string `json:"forward_baseline,omitempty"`
 	StateSchema          int    `json:"state_schema,omitempty"`
 	ArtifactHostDelivery bool   `json:"artifact_host_delivery,omitempty"`
+	UnknownLabEnabled    bool   `json:"unknown_lab_enabled,omitempty"`
 }
 
 var exactBuildCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)

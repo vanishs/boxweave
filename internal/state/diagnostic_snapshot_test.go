@@ -407,8 +407,11 @@ func TestP1DiagnosticLargeLiveAndCold(t *testing.T) {
 		t.Fatal(err)
 	}
 	budget := diagnosticCaptureBudget(fs)
-	if budget < 64<<20 {
-		t.Skipf("insufficient verified snapshot resources: %d", budget)
+	// The live DB and WAL together are about 89 MiB, not 64 MiB.
+	// Require enough headroom for the positive capture, then recheck
+	// the actual frozen source size after growth (budget is not a reservation).
+	if budget < 96<<20 {
+		t.Skipf("insufficient verified large snapshot resources: %d", budget)
 	}
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0700); err != nil {
@@ -424,9 +427,21 @@ func TestP1DiagnosticLargeLiveAndCold(t *testing.T) {
 		if before["ledger.sqlite"].size+before["ledger.sqlite-wal"].size <= diagnosticFallbackBytes {
 			t.Fatal("fixture below former cap")
 		}
+		sourceBytes := before["ledger.sqlite"].size + before["ledger.sqlite-wal"].size
+		var currentFS unix.Statfs_t
+		if err := unix.Statfs("/dev/shm", &currentFS); err != nil {
+			t.Fatal(err)
+		}
+		budget := diagnosticCaptureBudget(currentFS)
 		snap, err := OpenDiagnosticSnapshot(ctx, path)
 		if err != nil {
-			t.Fatalf("capture %s, source bytes=%d: %v", want, before["ledger.sqlite"].size+before["ledger.sqlite-wal"].size, err)
+			if errors.Is(err, ErrDiagnosticBound) && budget < sourceBytes {
+				if !reflect.DeepEqual(before, d1StreamWitness(t, dir)) {
+					t.Fatal("resource-bound refusal modified source")
+				}
+				t.Skipf("actual source %d exceeds measured budget %d; verified no-effect refusal", sourceBytes, budget)
+			}
+			t.Fatalf("capture %s, source bytes=%d, measured budget=%d: %v", want, sourceBytes, budget, err)
 		}
 		if snap.Capture != want {
 			t.Fatal(snap.Capture)

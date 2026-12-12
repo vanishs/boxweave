@@ -353,7 +353,10 @@ func readActivityIssues(ctx context.Context, tx *sql.Tx, q ActivityQuery, out *A
 // Shared bounded first-page query. Local diagnostics use a private SQLite
 // epoch and do not read cursor secrets or manufacture an MCP requester.
 func readActivityIssuesAt(ctx context.Context, tx *sql.Tx, q ActivityQuery, out *ActivityResult, cursor activityCursor, secret []byte) error {
-	var err error
+	released, err := effectiveClaimReleasedPredicate(ctx, tx)
+	if err != nil {
+		return err
+	}
 	opQuery := q
 	opQuery.BoxUUID = ""
 	opWhere, opArgs := opQuery.where()
@@ -373,7 +376,7 @@ func readActivityIssuesAt(ctx context.Context, tx *sql.Tx, q ActivityQuery, out 
 			"o.id AS original,o.box_uuid AS box_uuid,o.resource_key AS resource,o.state AS state,o.created_at AS at_ns" +
 			" FROM operations o WHERE " + opWhere +
 			" AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN','OBSERVING')" +
-			" AND (o.action IN ('box_peer_set','port_forward_create','port_forward_delete') OR EXISTS(SELECT 1 FROM operation_resource_claims c WHERE c.operation_id=o.id AND c.layer=o.layer AND c.resource_key='delete-project:'||o.layer) OR NOT EXISTS (SELECT 1 FROM recovery_audit r WHERE r.operation_id=o.id AND r.decision='RELEASED'))",
+			" AND NOT (" + released + ")",
 		"SELECT 'EXEC_OUTPUT_GC_BLOCKER',o.id,g.box_uuid,'gc:'||g.name||'/'||g.stream,g.state,g.claimed_at" +
 			" FROM exec_output_gc g JOIN operations o ON o.id=g.operation_id WHERE " + gcWhere +
 			" AND g.project=o.layer AND g.state IN ('DELETE_SENT','REVIEW_REQUIRED')",
@@ -571,6 +574,10 @@ func activityIssueDisposition(reason, st string) string {
 // does not claim to summarize all historic failures. RELEASED means that
 // an admission claim was released, NOT that a native UNKNOWN was resolved.
 func readActivityHistory(ctx context.Context, tx *sql.Tx, q ActivityQuery, watermark int64, out *ActivityResult) error {
+	released, err := effectiveClaimReleasedPredicate(ctx, tx)
+	if err != nil {
+		return err
+	}
 	where, args := q.where()
 	args = append(args, watermark)
 	limit := q.Limit
@@ -579,8 +586,7 @@ func readActivityHistory(ctx context.Context, tx *sql.Tx, q ActivityQuery, water
 	}
 	args = append(args, limit+1)
 	query := "SELECT o.id,o.box_uuid,o.resource_key,o.state,o.created_at FROM operations o WHERE " + where +
-		" AND o.rowid<=? AND (o.state='FAILED' OR (o.state='SUCCEEDED' AND EXISTS(SELECT 1 FROM recovery_audit r WHERE r.operation_id=o.id AND r.decision='RECOVERY_SETTLED')) OR (o.state='UNKNOWN' AND o.action NOT IN ('box_peer_set','port_forward_create','port_forward_delete') AND NOT EXISTS(SELECT 1 FROM operation_resource_claims c WHERE c.operation_id=o.id AND c.layer=o.layer AND c.resource_key='delete-project:'||o.layer) " +
-		"AND EXISTS (SELECT 1 FROM recovery_audit r WHERE r.operation_id=o.id AND r.decision='RELEASED'))) " +
+		" AND o.rowid<=? AND (o.state='FAILED' OR (o.state='SUCCEEDED' AND EXISTS(SELECT 1 FROM recovery_audit r WHERE r.operation_id=o.id AND r.decision='RECOVERY_SETTLED')) OR (o.state='UNKNOWN' AND (" + released + "))) " +
 		"ORDER BY o.created_at DESC,o.id DESC LIMIT ?"
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {

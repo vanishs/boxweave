@@ -40,7 +40,7 @@ func (s Service) InspectPlan(ctx context.Context, t state.RecoveryTarget) (PlanW
 	}
 	// Scope and exact original intent are private. The digest is evidence,
 	// not authority. Missing fingerprint is never review-ready.
-	if (p.Kind == state.RecoverySettle || p.Kind == state.RecoveryBind || p.Kind == state.RecoveryRepairPin || p.Kind == state.RecoveryReleaseUpdate) && p.Fingerprint != "" {
+	if (p.Kind == state.RecoverySettle || p.Kind == state.RecoveryBind || p.Kind == state.RecoveryRepairPin || p.Kind == state.RecoveryReleaseUpdate || p.Kind == state.RecoveryCloseLocal) && p.Fingerprint != "" {
 		if s.checkPlanRecovery(ctx, t, p) != nil {
 			out.Kind = state.RecoveryBlocked
 			out.Reason = "RECOVERY_PRECONDITIONS_UNVERIFIED"

@@ -19,9 +19,9 @@ type schemaMigrationPair struct {
 	up, down schemaMigrationDirection
 }
 
-// The released catalog intentionally contains no schema-changing edge.
-// Future reviewed adjacent pairs are registered here at compile time.
-func registeredSchemaPairs() []schemaMigrationPair { return nil }
+// Compile exact reviewed adjacent pairs. The installed lineage still selects
+// its active schema separately; no ordinary Store.Open migration occurs.
+func registeredSchemaPairs() []schemaMigrationPair { return []schemaMigrationPair{unknownV8V9Pair()} }
 
 func migrationDirectionFor(step schemaMigrationStep, pairs []schemaMigrationPair) (schemaMigrationDirection, error) {
 	var found bool

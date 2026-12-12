@@ -17,21 +17,25 @@ import (
 // The list is bounded, sorted, and complete. No raw intent or native secret
 // appears in a public review.
 type ForwardLocalOriginal struct {
-	ID     string `json:"id"`
-	SHA256 string `json:"sha256"`
+	ID           string `json:"id"`
+	SHA256       string `json:"sha256"`
+	LedgerSHA256 string `json:"ledger_sha256,omitempty"`
 }
 
 func forwardLocalReviewValid(r ForwardUpgradeReview) bool {
 	if len(r.RetainedLocal) == 0 {
 		return true
 	}
-	if len(r.RetainedLocal) > 128 || len(r.RetainedLocal) != r.Pending || r.Transition != "FORWARD" || len(r.SchemaRoute) != 0 ||
+	if len(r.RetainedLocal) > 128 || len(r.RetainedLocal) != r.Pending || (r.Transition != "FORWARD" && r.Transition != "DOWNGRADE") ||
 		r.RetainedCreateID != "" || r.RetainedCreateSHA != "" || r.RetainedUpdateID != "" || r.RetainedUpdateSHA != "" || len(r.PersistentBlockers) != 0 {
 		return false
 	}
 	last := ""
 	for _, o := range r.RetainedLocal {
 		if !scopedLifecycleID.MatchString(o.ID) || !validRetirementReviewSHA(o.SHA256) || o.ID <= last {
+			return false
+		}
+		if len(r.SchemaRoute) != 0 && !validRetirementReviewSHA(o.LedgerSHA256) || len(r.SchemaRoute) == 0 && o.LedgerSHA256 != "" {
 			return false
 		}
 		last = o.ID
@@ -48,7 +52,7 @@ func forwardLocalIDs(l state.MaintenanceLedger) ([]string, error) {
 	boxes := map[string]bool{}
 	for _, o := range originals {
 		if !scopedLifecycleID.MatchString(o.ID) || o.State != "UNKNOWN" || o.Claims != 1 || o.ClaimProtection != "RETAINED" ||
-			!o.NativeReceipt || o.BoxUUID == "" || o.BoxUUID != o.Incarnation || boxes[o.BoxUUID] {
+			o.BoxUUID == "" || o.BoxUUID != o.Incarnation || boxes[o.BoxUUID] {
 			return nil, errors.New("UPGRADE_LOCAL_SCOPE_UNVERIFIED")
 		}
 		matched := false
@@ -81,7 +85,7 @@ func forwardReadLocalOriginal(ctx context.Context, p Plan, s *state.DiagnosticSn
 	if diagnosticUnitState(diagnosticSystemd(ctx, "incus.service", "LoadState", "ActiveState")) != "ACTIVE" {
 		return block()
 	}
-	proof, err := s.ReadMaintenanceLocalOriginal(ctx, p.Project, id)
+	proof, err := s.ReadForwardLocalOriginal(ctx, p.Project, id)
 	if err != nil || proof.Impact != state.ImpactBoxLocal {
 		return block()
 	}
@@ -95,8 +99,10 @@ func forwardReadLocalOriginal(ctx context.Context, p Plan, s *state.DiagnosticSn
 	var etag string
 	binding := t.LifecycleBinding
 	for i := 0; i < 2; i++ {
-		if _, _, e := own.GetOperation(t.NativeID); !api.StatusErrorCheck(e, http.StatusNotFound) {
-			return block()
+		if t.NativeID != "" {
+			if _, _, e := own.GetOperation(t.NativeID); !api.StatusErrorCheck(e, http.StatusNotFound) {
+				return block()
+			}
 		}
 		ops, e := own.GetOperations()
 		if e != nil || forwardOperationInventoryError(ops) != nil {
@@ -120,7 +126,7 @@ func forwardReadLocalOriginal(ctx context.Context, p Plan, s *state.DiagnosticSn
 		return block()
 	}
 	digest := nativePrepareStateDigest("boxweave-forward-local-original-v1", proof.Original.Digest, proof.Impact, before.Writable(), before.ExpandedDevices, before.ExpandedConfig, before.Status, etag)
-	return ForwardLocalOriginal{id, digest}, state.LocalOriginalSeal{ID: id, SHA256: proof.Original.Digest}, nil
+	return ForwardLocalOriginal{ID: id, SHA256: digest}, state.LocalOriginalSeal{ID: id, SHA256: proof.Original.Digest}, nil
 }
 
 func forwardReadLocalSet(ctx context.Context, p Plan, s *state.DiagnosticSnapshot, l state.MaintenanceLedger) ([]ForwardLocalOriginal, []state.LocalOriginalSeal, error) {
@@ -141,14 +147,21 @@ func forwardReadLocalSet(ctx context.Context, p Plan, s *state.DiagnosticSnapsho
 	return out, seals, nil
 }
 
-func forwardReviewLocalSet(ctx context.Context, p Plan, l state.MaintenanceLedger, version int) ([]ForwardLocalOriginal, error) {
+func forwardReviewLocalSet(ctx context.Context, p Plan, l state.MaintenanceLedger, version int, route []state.ForwardSchemaStep) ([]ForwardLocalOriginal, error) {
 	s, e := state.OpenForwardSchemaSnapshot(ctx, filepath.Join(p.StateDir, "ledger.sqlite"), version)
 	if e != nil {
 		return nil, e
 	}
 	out, seals, e := forwardReadLocalSet(ctx, p, s, l)
 	if e == nil {
-		_, e = s.ForwardUpgradeDigestRetainingLocal(ctx, p.Project, seals)
+		if len(route) == 1 {
+			for i := range out {
+				out[i].LedgerSHA256 = seals[i].SHA256
+			}
+			_, e = s.ForwardMigrationDigest(ctx, route[0], version, seals...)
+		} else {
+			_, e = s.ForwardUpgradeDigestRetainingLocal(ctx, p.Project, seals)
+		}
 	}
 	ce := s.Close()
 	if e != nil {

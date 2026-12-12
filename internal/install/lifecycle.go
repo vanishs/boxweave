@@ -77,6 +77,52 @@ func writeManifest(p Plan, m Manifest) error {
 	return os.Chown(manifestPath(p), uid, gid)
 }
 
+// Only an independently observed original empty Stage may enter the
+// installed status command's first-ledger initialization exception.
+// Existing ledgers (including unresolved UNKNOWN originals) are not
+// fresh-install candidates; the ordinary exact status and health checks
+// still apply. Missing state after an interrupted activation must not
+// be replaced merely because restart_required is still true.
+func activationLedgerPreflight(path string, m Manifest, observe func() StageRecoveryReview) error {
+	if _, err := os.Lstat(path); err == nil {
+		return nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if !m.PendingFreshActivation() {
+		return errors.New("CONTROLLER_LEDGER_MISSING: preserve original state")
+	}
+	r := observe()
+	if r.State != "STAGED" || r.Next != "INSTALL_ACTIVATE" || r.Project != m.Project ||
+		r.BinarySHA256 != m.BinarySHA256 || r.UnitSHA256 != m.UnitSHA256 || len(r.MissingArtifacts) != 0 {
+		// The underlying read-only review already exposes controlled
+		// reason codes. Preserve them for CI/BOB navigation without
+		// accepting a blocked review or inventing fresh state.
+		return fmt.Errorf("ACTIVATION_FRESH_LEDGER_SCOPE_UNVERIFIED: stage_state=%s stage_reason=%s next=%s; inspect original Stage and preserve missing ledger evidence", r.State, r.Reason, r.Next)
+	}
+	return nil
+}
+
+// Fresh Stage can finish while Incus is still retiring an asynchronous
+// native operation (seen during nested image/bootstrap CI). Observe only
+// this specific transient condition, never retry a mutation or weaken
+// another refusal. Every successful retry is a fresh complete Stage proof.
+func awaitActivationStageReview(ctx context.Context, observe func(context.Context) StageRecoveryReview, pause time.Duration) StageRecoveryReview {
+	for {
+		r := observe(ctx)
+		if r.State != "BLOCKED" || r.Reason != "STAGE_NATIVE_OPERATIONS_ACTIVE" {
+			return r
+		}
+		timer := time.NewTimer(pause)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return r
+		case <-timer.C:
+		}
+	}
+}
+
 // A staged installation is NOT yet active or accepted.
 func Activate(p Plan, approved bool) (Manifest, error) {
 	if err := localApproval(p, approved); err != nil {
@@ -88,6 +134,15 @@ func Activate(p Plan, approved bool) (Manifest, error) {
 	}
 	if m.ScopedPeerMode != nativePeerFreshMode || m.RetirementUnitSHA256 != "" || m.RetirementBridge != "" || m.RetirementACL != "" || m.RetirementNativeReviewSHA != "" {
 		return m, errors.New("scoped fresh activation required; legacy installation unsupported")
+	}
+	if err = activationLedgerPreflight(filepath.Join(p.StateDir, "ledger.sqlite"), m, func() StageRecoveryReview {
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		defer cancel()
+		return awaitActivationStageReview(ctx, func(ctx context.Context) StageRecoveryReview {
+			return ReviewStageRecovery(ctx, p)
+		}, 500*time.Millisecond)
+	}); err != nil {
+		return m, err
 	}
 	if m.UnitSHA256 == deliveryUnitSHA(p) {
 		if err = installedDeliveryRoot(p, true); err != nil {

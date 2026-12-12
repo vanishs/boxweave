@@ -10,7 +10,7 @@ on:
   pull_request:
     branches:
       - v1
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened]
   workflow_dispatch:
     inputs:
       distribution:
@@ -133,22 +133,14 @@ jobs:
         if: steps.scope.outputs.full == 'true'
         run: make ci-module
       - name: Full Go race regression tests
-        if: steps.scope.outputs.full == 'true' && steps.scope.outputs.draft_feedback != 'true'
+        if: steps.scope.outputs.full == 'true'
         run: make ci-race
       - name: Verify Go source builds
         if: steps.scope.outputs.full == 'true'
         run: make ci-build
 
-      # A skipped or neutral required check would permit a premature merge.
-      # Keep ordinary architecture producers independent, including their
-      # normal Go tests and experimental RC.1 artifact opportunity.
-      - name: Draft source feedback is not final acceptance
-        if: steps.scope.outputs.full == 'true' && steps.scope.outputs.draft_feedback == 'true'
-        run: |
-          echo "CI_DRAFT_SOURCE=DEFERRED_NOT_ACCEPTED (full Go race and tagged s1lab NOT_RUN)"
-          echo "Draft source feedback completed; full acceptance deferred. Mark ready for review or rerun all jobs for full source checks." >> "$GITHUB_STEP_SUMMARY"
-          exit 1
-
+      # A full-scope required check must complete real source acceptance,
+      # including on Draft PRs. Native scope is based on changed inputs.
       - name: Documentation-only fast-path verdict
         if: steps.scope.outputs.reason == 'DOCS_ONLY'
         run: echo "CI_DOCS_ONLY_FAST_PATH=PASS (format, whitespace, classifier tests and catalog check when applicable)"

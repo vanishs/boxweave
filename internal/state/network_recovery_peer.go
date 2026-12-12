@@ -97,10 +97,14 @@ func checkRecoveryPeerTx(ctx context.Context, tx *sql.Tx, t RecoveryTarget, p Re
 	if e = recoveryClaimKeys(ctx, tx, t, want); e != nil {
 		return e
 	}
+	released, err := effectiveClaimReleasedPredicate(ctx, tx)
+	if err != nil {
+		return err
+	}
 	var n int
 	e = tx.QueryRowContext(ctx, `SELECT count(*) FROM operations o WHERE o.layer=? AND o.id<>? AND o.id<>?
  AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN','OBSERVING')
- AND (o.action='box_peer_set' OR NOT EXISTS(SELECT 1 FROM recovery_audit a WHERE a.operation_id=o.id AND a.decision='RELEASED'))`, t.Layer, t.ID, parent).Scan(&n)
+ AND (o.action='box_peer_set' OR NOT (`+released+`))`, t.Layer, t.ID, parent).Scan(&n)
 	if e != nil || n != 0 {
 		return ErrResourceLocked
 	}

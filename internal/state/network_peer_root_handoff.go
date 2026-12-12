@@ -97,12 +97,15 @@ func (s *Store) readRootPeerRevocationState(ctx context.Context, id, project, br
 	if e != nil {
 		return zero, e
 	}
+	released, err := effectiveClaimReleasedPredicate(ctx, tx)
+	if err != nil {
+		return zero, err
+	}
 	var concurrent int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM operations o
 		WHERE o.layer=? AND o.id<>? AND o.id<>?
 		AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')
-		AND (o.action='box_peer_set' OR NOT EXISTS (SELECT 1 FROM recovery_audit r
-		  WHERE r.operation_id=o.id AND r.decision='RELEASED'))`,
+		AND (o.action='box_peer_set' OR NOT (`+released+`))`,
 		project, id, parent).Scan(&concurrent); err != nil || concurrent != 0 {
 		return zero, ErrResourceLocked
 	}

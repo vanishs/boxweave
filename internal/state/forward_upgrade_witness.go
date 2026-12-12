@@ -46,12 +46,16 @@ func forwardPersistentBlockersForRetained(ctx context.Context, tx *sql.Tx, retai
 	if len(args) > 0 {
 		exclude = " AND o.id NOT IN (" + strings.TrimSuffix(strings.Repeat("?,", len(args)), ",") + ")"
 	}
+	released, err := projectRepairClosedPredicate(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
 	out := []ForwardPersistentBlocker{}
 	for _, c := range []struct {
 		domain, query string
 		args          []any
 	}{
-		{"operations", "SELECT count(*) FROM operations o WHERE o.state NOT IN ('SUCCEEDED','FAILED','CANCELLED') AND NOT (o.action='box_wait_ready' AND o.state='TIMED_OUT')" + exclude + " AND NOT (" + reviewedContainedUpdateReleasedSQL + ")", args},
+		{"operations", "SELECT count(*) FROM operations o WHERE o.state NOT IN ('SUCCEEDED','FAILED','CANCELLED') AND NOT (o.action='box_wait_ready' AND o.state='TIMED_OUT')" + exclude + " AND NOT (" + released + ")", args},
 		{"claim_lineage", "SELECT count(*) FROM operation_resource_claims c LEFT JOIN operations o ON o.id=c.operation_id WHERE o.id IS NULL OR c.layer!=o.layer", nil},
 		{"file_transfers", "SELECT count(*) FROM file_transfers WHERE state IN ('RESERVED','FINALIZING','UNKNOWN')", nil},
 		{"file_transfer_ranges", "SELECT count(*) FROM file_transfer_ranges WHERE state='PENDING'", nil},
@@ -176,7 +180,7 @@ func (s *DiagnosticSnapshot) forwardUpgradeDigest(ctx context.Context, project, 
 		if !validHexID(seal.ID) || !scopedPeerSHA(seal.SHA256) {
 			return "", ErrInvalid
 		}
-		proof, e := readMaintenanceLocalOriginalTx(ctx, tx, project, seal.ID)
+		proof, e := readForwardLocalOriginalTx(ctx, tx, project, seal.ID)
 		if e != nil || proof.Original.Digest != seal.SHA256 || seen[proof.Original.Target.UUID] {
 			return "", ErrResourceLocked
 		}

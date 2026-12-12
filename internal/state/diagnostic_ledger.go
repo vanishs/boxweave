@@ -90,7 +90,8 @@ type DiagnosticOperation struct {
 	OutputMetadata     string `json:"output_metadata"`
 	RecoveryOriginalID string `json:"recovery_original_id,omitempty"`
 
-	RecoveryRoute string `json:"recovery_route"`
+	RecoveryRoute   string           `json:"recovery_route"`
+	UnknownIncident *UnknownIncident `json:"unknown_incident,omitempty"`
 }
 type DiagnosticOAuth struct {
 	OriginConfigured   bool `json:"origin_configured"`
@@ -197,19 +198,23 @@ func readDiagnosticLedgerTx(ctx context.Context, tx *sql.Tx, project, mode, brid
 	if e = readActivityHistory(ctx, tx, q, cursor.MaxRowID, &out.Activity); e != nil {
 		return out, e
 	}
+	released, e := effectiveClaimReleasedPredicate(ctx, tx)
+	if e != nil {
+		return out, e
+	}
 	if e = tx.QueryRowContext(ctx, `SELECT count(*),coalesce(sum(o.state='FAILED'),0),
- coalesce(sum(o.state='UNKNOWN' AND o.action NOT IN ('box_peer_set','port_forward_create','port_forward_delete') AND NOT EXISTS(SELECT 1 FROM operation_resource_claims c WHERE c.operation_id=o.id AND c.layer=o.layer AND c.resource_key='delete-project:'||o.layer) AND EXISTS(SELECT 1 FROM recovery_audit a WHERE a.operation_id=o.id AND a.decision='RELEASED')),0),
+ coalesce(sum(o.state='UNKNOWN' AND (`+released+`)),0),
  coalesce(sum(o.state='SUCCEEDED' AND EXISTS(SELECT 1 FROM recovery_audit a WHERE a.operation_id=o.id AND a.decision='RECOVERY_SETTLED')),0)
  FROM operations o WHERE layer=?`, project).Scan(new(int), &out.HistoricalFailures, &out.ReleasedUnknown, &out.Recovered); e != nil {
 		return out, e
 	}
 	const live = "('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN','OBSERVING')"
-	const retained = " AND (state!='UNKNOWN' OR action IN ('box_peer_set','port_forward_create','port_forward_delete') OR EXISTS(SELECT 1 FROM operation_resource_claims c WHERE c.operation_id=operations.id AND c.layer=operations.layer AND c.resource_key='delete-project:'||operations.layer) OR NOT EXISTS(SELECT 1 FROM recovery_audit a WHERE a.operation_id=operations.id AND a.decision='RELEASED'))"
+	retained := " AND NOT (" + released + ")"
 
-	if e = tx.QueryRowContext(ctx, "SELECT count(*) FROM operations WHERE layer=? AND state IN "+live+retained, project).Scan(&out.ActiveCount); e != nil {
+	if e = tx.QueryRowContext(ctx, "SELECT count(*) FROM operations o WHERE layer=? AND state IN "+live+retained, project).Scan(&out.ActiveCount); e != nil {
 		return out, e
 	}
-	rows, e := tx.QueryContext(ctx, "SELECT id,action,state,error_class,native_operation_id,"+diagnosticVerificationDetailSQL+" FROM operations WHERE layer=? AND state IN "+live+retained+" ORDER BY created_at,id LIMIT 51", project)
+	rows, e := tx.QueryContext(ctx, "SELECT id,action,state,error_class,native_operation_id,"+strings.ReplaceAll(diagnosticVerificationDetailSQL, "operations.", "o.")+" FROM operations o WHERE layer=? AND state IN "+live+retained+" ORDER BY created_at,id LIMIT 51", project)
 	if e != nil {
 		return out, e
 	}
@@ -255,6 +260,7 @@ func readDiagnosticLedgerTx(ctx context.Context, tx *sql.Tx, project, mode, brid
 		}
 		d.ClaimProtection = nav.ClaimProtection
 		d.RecoveryRoute = nav.Disposition
+		d.UnknownIncident = nav.UnknownIncident
 		if d.State == "UNKNOWN" && d.Action == "box_peer_set" {
 			target, e := readRecoveryTarget(ctx, tx, project, d.ID)
 			if e != nil {
@@ -297,6 +303,7 @@ func readDiagnosticLedgerTx(ctx context.Context, tx *sql.Tx, project, mode, brid
 		}
 		d.ClaimProtection = nav.ClaimProtection
 		d.RecoveryRoute = nav.Disposition
+		d.UnknownIncident = nav.UnknownIncident
 		if nav.Original != nil {
 			d.RecoveryOriginalID = nav.Original.OriginalID
 		}

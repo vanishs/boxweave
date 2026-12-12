@@ -11,10 +11,11 @@ import (
 // DiagnosticOriginal is private observation data. Never serialize Target,
 // actor, token, or claim keys into the public plan; bind their canonical digest.
 type DiagnosticOriginal struct {
-	Target           RecoveryTarget `json:"-"`
-	Digest           string         `json:"digest"`
-	Claims           []string       `json:"-"`
-	CredentialActive bool           `json:"credential_active"`
+	Target           RecoveryTarget  `json:"-"`
+	Digest           string          `json:"digest"`
+	Claims           []string        `json:"-"`
+	CredentialActive bool            `json:"credential_active"`
+	Incident         UnknownIncident `json:"-"`
 }
 
 func (s *DiagnosticSnapshot) ReadOriginal(ctx context.Context, project, id string) (DiagnosticOriginal, error) {
@@ -126,7 +127,15 @@ func readDiagnosticOriginalTxAuthority(ctx context.Context, tx *sql.Tx, project,
 		return out, e
 	}
 	h := sha256.Sum256(append([]byte("boxweave/diagnostic-original/v1\n"), b...))
-	return DiagnosticOriginal{Target: t, Digest: hex.EncodeToString(h[:]), Claims: keys, CredentialActive: active}, nil
+	p, e := readUnknownIncidentTx(ctx, tx, id)
+	if e != nil {
+		return out, e
+	}
+	d := hex.EncodeToString(h[:])
+	if p.Source != unknownSourceLegacy {
+		d = digest("boxweave/diagnostic-original/v2\n" + d + "\n" + unknownProvenanceDigest(id, p))
+	}
+	return DiagnosticOriginal{Target: t, Digest: d, Claims: keys, CredentialActive: active, Incident: p}, nil
 }
 
 // These methods expose only query predicates on the private snapshot.
@@ -179,6 +188,8 @@ func (s *DiagnosticSnapshot) CheckScopedPlanRecoveryProof(ctx context.Context, t
 	switch {
 	case p.Kind == RecoveryReleaseUpdate:
 		e = checkContainedUpdateReleaseTx(ctx, tx, t, p)
+	case p.Kind == RecoveryCloseLocal:
+		e = checkContainedLocalClosureTx(ctx, tx, t, p)
 	case p.Kind == RecoveryRepairPin:
 		e = checkCreatePinRepairTx(ctx, tx, t, p)
 	case p.Kind == RecoverySettle && t.Action == "box_peer_set":

@@ -24,15 +24,15 @@ func exampleRoute(from, to int) ([]schemaMigrationStep, error) {
 
 func TestSchemaMigrationPairedRoundTripAndRollback(t *testing.T) {
 	ctx := context.Background()
-	s := newStore(t)
+	s := newHistoricalSchema8Store(t)
 	const uuid = "10000000-0000-4000-8000-000000000001"
 	if err := s.RegisterOwnedBox(ctx, uuid, "user-1001", "migration-box", uuid); err != nil {
 		t.Fatal(err)
 	}
-	if len(registeredSchemaPairs()) != 0 {
-		t.Fatal("test pair in production registry")
+	if p := registeredSchemaPairs(); len(p) != 1 || p[0].edge.id != unknownV8V9ID {
+		t.Fatal("wrong production registry")
 	}
-	for _, endpoints := range [][2]int{{8, 9}, {9, 8}, {9, 9}, {8, 10}, {10, 8}} {
+	for _, endpoints := range [][2]int{{8, 10}, {10, 8}} {
 		if _, err := ForwardSchemaRoute(endpoints[0], endpoints[1]); err == nil {
 			t.Fatal("test route accepted", endpoints)
 		}

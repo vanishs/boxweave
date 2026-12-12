@@ -57,12 +57,16 @@ func readDiscardCreateWithReservationTx(ctx context.Context, tx *sql.Tx, project
 			return zero, ErrResourceLocked
 		}
 	}
+	released, e := projectRepairClosedPredicate(ctx, tx)
+	if e != nil {
+		return zero, e
+	}
 	var count int
 	for _, q := range []struct {
 		sql  string
 		args []any
 	}{
-		{`SELECT COUNT(*) FROM operations o WHERE o.layer=? AND o.id!=? AND o.id!=? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN','OBSERVING') AND NOT (` + reviewedContainedUpdateReleasedSQL + `)`, []any{project, id, reservation}},
+		{`SELECT COUNT(*) FROM operations o WHERE o.layer=? AND o.id!=? AND o.id!=? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN','OBSERVING') AND NOT (` + released + `)`, []any{project, id, reservation}},
 		{"SELECT COUNT(*) FROM owned_boxes WHERE (project=? AND name=? AND state='OWNED') OR (?!='' AND uuid=?)", []any{project, p.Intent.Name, uuid, uuid}},
 		{"SELECT COUNT(*) FROM network_bindings WHERE (bridge=? AND (mac=? OR ipv4=? OR ipv6=?)) OR (?!='' AND box_uuid=?)", []any{bridge, b.MAC, b.IPv4, b.IPv6, uuid, uuid}},
 		{"SELECT COUNT(*) FROM network_address_fences WHERE operation_id=? OR (bridge=? AND address IN (?,?)) OR (?!='' AND box_uuid=?)", []any{id, bridge, b.IPv4, b.IPv6, uuid, uuid}},

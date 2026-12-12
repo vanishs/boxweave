@@ -7,8 +7,8 @@ import (
 )
 
 func TestForwardLocalReviewSet(t *testing.T) {
-	a := ForwardLocalOriginal{strings.Repeat("a", 32), strings.Repeat("1", 64)}
-	b := ForwardLocalOriginal{strings.Repeat("b", 32), strings.Repeat("2", 64)}
+	a := ForwardLocalOriginal{ID: strings.Repeat("a", 32), SHA256: strings.Repeat("1", 64)}
+	b := ForwardLocalOriginal{ID: strings.Repeat("b", 32), SHA256: strings.Repeat("2", 64)}
 	r := ForwardUpgradeReview{Transition: "FORWARD", Pending: 2, RetainedLocal: []ForwardLocalOriginal{a, b}}
 	if !forwardLocalReviewValid(r) {
 		t.Fatal("valid local review rejected")
@@ -58,5 +58,21 @@ func TestForwardLocalLedgerCandidates(t *testing.T) {
 	l.Originals[0].Incarnation = "box-a"
 	if _, e = forwardLocalIDs(l); e == nil {
 		t.Fatal("shared box claim accepted")
+	}
+}
+
+func TestP4bMigrationLocalReviewBindsExactSeals(t *testing.T) {
+	r := ForwardUpgradeReview{Transition: "FORWARD", Pending: 1, SchemaRoute: []state.ForwardSchemaStep{{From: 8, To: 9}}, RetainedLocal: []ForwardLocalOriginal{{ID: strings.Repeat("a", 32), SHA256: strings.Repeat("b", 64), LedgerSHA256: strings.Repeat("c", 64)}}}
+	if !forwardLocalReviewValid(r) {
+		t.Fatal("valid migration local set refused")
+	}
+	digest := forwardReviewDigest(r)
+	r.RetainedLocal[0].LedgerSHA256 = strings.Repeat("d", 64)
+	if !forwardLocalReviewValid(r) || forwardReviewDigest(r) == digest {
+		t.Fatal("ledger seal not bound")
+	}
+	r.RetainedLocal[0].LedgerSHA256 = ""
+	if forwardLocalReviewValid(r) {
+		t.Fatal("unsealed migration original")
 	}
 }

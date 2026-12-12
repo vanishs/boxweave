@@ -88,3 +88,25 @@ func TestP3R1FlagSetPreservesDefaultsAndBoolean(t *testing.T) {
 		t.Fatalf("explicit false lost: %v", err)
 	}
 }
+
+func TestSchemaDowngradeFlagScope(t *testing.T) {
+	for command, spec := range cliCommands {
+		all := flag.NewFlagSet(command, flag.ContinueOnError)
+		for _, name := range strings.Fields(spec.flags) {
+			if name != "allow-schema-downgrade" {
+				all.String(name, "", "")
+			}
+		}
+		value := all.Bool("allow-schema-downgrade", false, "reviewed downgrade")
+		f := commandFlagSet(all, spec)
+		allowed := command == "upgrade-plan" || command == "upgrade-apply"
+		if (f.Lookup("allow-schema-downgrade") != nil) != allowed {
+			t.Fatalf("%s: wrong downgrade flag scope", command)
+		}
+		if allowed {
+			if err := f.Parse([]string{"-allow-schema-downgrade"}); err != nil || !*value {
+				t.Fatalf("%s: downgrade flag not bound: %v", command, err)
+			}
+		}
+	}
+}

@@ -153,6 +153,7 @@ type RecoveryProof struct {
 const (
 	RecoveryGCRelease     = "GC_RELEASE"
 	RecoveryReleaseUpdate = "RELEASE_CONTAINED_UPDATE"
+	RecoveryCloseLocal    = "CLOSE_CONTAINED_LOCAL"
 	RecoveryRepairPin     = "REPAIR_PIN"
 	RecoverySettle        = "SETTLE"
 	RecoveryBind          = "BIND_IDENTITY"
@@ -240,13 +241,14 @@ func readRecoveryReplay(ctx context.Context, q credentialRowQuery, r RecoveryReq
 	if (r.GCReviewSHA256 != "") != (d == "GC_RELEASED") {
 		return RecoveryRecord{}, ErrConflict
 	}
-	if (r.Review != nil && r.Review.Leaf == ReviewedUpdateReleaseLeaf) != (d == "UPDATE_CLAIM_RELEASED") {
+	if (r.Review != nil && r.Review.Leaf == ReviewedUpdateReleaseLeaf) != (d == "UPDATE_CLAIM_RELEASED") ||
+		(r.Review != nil && r.Review.Leaf == ReviewedLocalClosureLeaf) != (d == "LOCAL_CLAIM_CLOSED") {
 		return RecoveryRecord{}, ErrConflict
 	}
 	if !ok || !validRecoveryDetail(d, reason) {
 		return RecoveryRecord{}, ErrState
 	}
-	if (v.State == "SUCCEEDED") != (d == "SETTLED" || d == "IDENTITY_BOUND" || d == "DISCARDED" || d == "GC_RELEASED" || d == "UPDATE_CLAIM_RELEASED") || (v.State != "SUCCEEDED" && v.State != "FAILED") {
+	if (v.State == "SUCCEEDED") != (d == "SETTLED" || d == "IDENTITY_BOUND" || d == "DISCARDED" || d == "GC_RELEASED" || d == "UPDATE_CLAIM_RELEASED" || d == "LOCAL_CLAIM_CLOSED") || (v.State != "SUCCEEDED" && v.State != "FAILED") {
 		return RecoveryRecord{}, ErrState
 	}
 	v.Duplicate = true
@@ -269,7 +271,7 @@ func (s *Store) ReplayRecovery(ctx context.Context, r RecoveryRequest) (Recovery
 }
 func validRecoveryDetail(d, reason string) bool {
 	switch d {
-	case "SETTLED", "IDENTITY_BOUND", "DISCARDED", "GC_RELEASED", "UPDATE_CLAIM_RELEASED", RecoveryApproval, RecoveryBlocked, RecoveryNotNeeded:
+	case "SETTLED", "IDENTITY_BOUND", "DISCARDED", "GC_RELEASED", "UPDATE_CLAIM_RELEASED", "LOCAL_CLAIM_CLOSED", RecoveryApproval, RecoveryBlocked, RecoveryNotNeeded:
 	default:
 		return false
 	}
@@ -318,17 +320,20 @@ func (s *Store) commitScopedRecovery(ctx context.Context, r RecoveryRequest, t R
 		return RecoveryRecord{}, e
 	}
 	defer tx.Rollback()
-	if automatic {
-		if e = automaticRecoveryBarrier(ctx, tx, t.Layer); e != nil {
+	if !automatic {
+		if e = recoveryAuthorized(ctx, tx, r, a); e != nil {
 			return RecoveryRecord{}, e
 		}
-	} else if e = recoveryAuthorized(ctx, tx, r, a); e != nil {
-		return RecoveryRecord{}, e
 	}
 	if prior, err := readRecoveryReplay(ctx, tx, r, a); err == nil {
 		return prior, tx.Commit()
 	} else if !errors.Is(err, ErrNotFound) {
 		return RecoveryRecord{}, err
+	}
+	// Returning a durable original recovery receipt is a read, not a fresh
+	// reconciliation. A later reviewed reservation must not block exact replay.
+	if e = automaticRecoveryBarrier(ctx, tx, t.Layer); e != nil {
+		return RecoveryRecord{}, e
 	}
 	nowTarget, e := readRecoveryTarget(ctx, tx, r.Layer, r.OriginalID)
 	if e != nil {
@@ -364,6 +369,14 @@ func (s *Store) commitScopedRecovery(ctx context.Context, r RecoveryRequest, t R
 			return RecoveryRecord{}, e
 		}
 		outcome, success = "UPDATE_CLAIM_RELEASED", true
+	} else if p.Kind == RecoveryCloseLocal {
+		if automatic || r.Review == nil || r.Review.Leaf != ReviewedLocalClosureLeaf || r.LocalReviewer == "" {
+			return RecoveryRecord{}, ErrResourceLocked
+		}
+		if e = checkContainedLocalClosureTx(ctx, tx, t, p); e != nil {
+			return RecoveryRecord{}, e
+		}
+		outcome, success = "LOCAL_CLAIM_CLOSED", true
 	} else if p.Kind == RecoveryGCRelease {
 		if t.Action != "box_exec" || t.State != "SUCCEEDED" || t.OwnedState != "OWNED" || p.GCReview.OperationID != t.ID || p.GCReview.Project != t.Layer ||
 			p.GCReview.BoxUUID != t.UUID || p.GCReview.Incarnation != t.Incarnation || p.GCReview.NativeOperationID != t.NativeID || p.GCReview.Name != t.Name ||
@@ -496,14 +509,23 @@ func (s *Store) commitScopedRecovery(ctx context.Context, r RecoveryRequest, t R
 		if _, e = tx.ExecContext(ctx, "INSERT INTO recovery_audit(operation_id,at,reviewer,decision,evidence_digest) VALUES(?,?,?,?,?)", t.ID, now, a.ActorID, "RECOVERY_"+outcome, evidenceDigest); e != nil {
 			return RecoveryRecord{}, e
 		}
-		if p.Kind == RecoveryReleaseUpdate {
+		if p.Kind == RecoveryReleaseUpdate || p.Kind == RecoveryCloseLocal {
 			// Same transaction, linked review receipt, exact original remains UNKNOWN.
 			// Keep its immutable claim row as history; the reviewed audit retires
 			// its protection, not the original operation or native effect.
 			if _, e = tx.ExecContext(ctx, "INSERT INTO recovery_audit(operation_id,at,reviewer,decision,evidence_digest) VALUES(?,?,?,?,?)", t.ID, now, a.ActorID, "RELEASED", evidenceDigest); e != nil {
 				return RecoveryRecord{}, e
 			}
-			if _, e = tx.ExecContext(ctx, "INSERT INTO operation_events(operation_id,at,state,safe_detail) VALUES(?,?,'UNKNOWN','CLAIM_RELEASED_LOCAL_REVIEW_NO_REPLAY')", t.ID, now); e != nil {
+			if p.Kind == RecoveryCloseLocal {
+				if e = recordUnknownClosureTx(ctx, tx, r, t, p, id, a.ActorID, evidenceDigest, now); e != nil {
+					return RecoveryRecord{}, e
+				}
+			}
+			detail := "CLAIM_RELEASED_LOCAL_REVIEW_NO_REPLAY"
+			if p.Kind == RecoveryCloseLocal {
+				detail = localClosureEvent
+			}
+			if _, e = tx.ExecContext(ctx, "INSERT INTO operation_events(operation_id,at,state,safe_detail) VALUES(?,?,'UNKNOWN',?)", t.ID, now, detail); e != nil {
 				return RecoveryRecord{}, e
 			}
 		}
@@ -548,9 +570,13 @@ func checkGenericRecoveryScopeTx(ctx context.Context, tx *sql.Tx, t RecoveryTarg
 	if e != nil {
 		return "", e
 	}
+	released, e := effectiveClaimReleasedPredicate(ctx, tx)
+	if e != nil {
+		return "", e
+	}
 	var busy int
 	e = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM operations o WHERE o.layer=? AND o.id<>? AND o.id<>? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN','OBSERVING') AND
-   (o.action='box_peer_set' OR NOT EXISTS(SELECT 1 FROM recovery_audit a WHERE a.operation_id=o.id AND a.decision='RELEASED')) AND
+   (o.action='box_peer_set' OR NOT (`+released+`)) AND
    (o.action='box_peer_set' OR o.resource_key=? OR (?<>'' AND o.box_uuid=? AND o.incarnation=?) OR EXISTS(SELECT 1 FROM operation_resource_claims c WHERE c.operation_id=o.id AND c.resource_key='delete-project:'||o.layer)
  OR EXISTS(SELECT 1 FROM operation_resource_claims c JOIN operation_resource_claims orig ON orig.operation_id=? AND c.layer=orig.layer AND c.resource_key=orig.resource_key WHERE c.operation_id=o.id) OR ?<>'' OR ?=1)`,
 		t.Layer, t.ID, parent, t.Resource, t.UUID, t.UUID, t.Incarnation, t.ID, parent, t.DependentDelete).Scan(&busy)

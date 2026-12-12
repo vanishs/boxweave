@@ -56,12 +56,15 @@ func (s *Store) StageRootPeerRevocation(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
+	released, err := effectiveClaimReleasedPredicate(ctx, tx)
+	if err != nil {
+		return err
+	}
 	var siblingBusy int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM operations o
 		WHERE o.layer=? AND o.id<>? AND o.id<>?
 		AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')
-		AND (o.action='box_peer_set' OR NOT EXISTS (SELECT 1 FROM recovery_audit r
-		  WHERE r.operation_id=o.id AND r.decision='RELEASED'))`,
+		AND (o.action='box_peer_set' OR NOT (`+released+`))`,
 		intent.Project, id, parent).Scan(&siblingBusy); err != nil || siblingBusy != 0 {
 		return ErrResourceLocked
 	}

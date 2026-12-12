@@ -14,6 +14,8 @@ import time
 
 from bob_maintenance import INSTALLED, PROJECT, plan, observed_json
 from install_core import valid_forward_review_schema
+from uninstall_core import (DRAIN_MODE, UninstallError, canonical, sha,
+                            scoped_drain_steps, scoped_private_dir, scoped_private_file)
 from bob_workspace import (DIGEST, absolute, file_record, invoke, new_directory,
                            read_reviewed_object, source_identity, write_json, wrapper_record)
 
@@ -21,7 +23,14 @@ ACTIONS = ("install", "retirement", "upgrade", "project-repair", "recover-issue"
 MAX_PLAN = 8 * 1024 * 1024
 ISSUE = re.compile(r"d1-[0-9a-f]{64}")
 ORIGINAL = re.compile(r"[0-9a-f]{32}")
-RECOVERY_LEAVES = ("MCP_SETTLE_ORIGINAL_NO_REPLAY", "LOCAL_RELEASE_CONTAINED_UPDATE_NO_REPLAY")
+# Bind the exact native leaf to its independently reported durable outcome.
+# A reviewed release never proves the historical operation succeeded.
+RECOVERY_OUTCOMES = {
+    "MCP_SETTLE_ORIGINAL_NO_REPLAY": ("SETTLED", "SUCCEEDED", "NOT_UNKNOWN"),
+    "LOCAL_RELEASE_CONTAINED_UPDATE_NO_REPLAY": ("UPDATE_CLAIM_RELEASED", "UNKNOWN", "REVIEWED_RELEASED"),
+    "LOCAL_CLOSE_CONTAINED_ORIGINAL_NO_REPLAY": ("LOCAL_CLAIM_CLOSED", "UNKNOWN", "REVIEWED_RELEASED"),
+}
+RECOVERY_LEAVES = tuple(RECOVERY_OUTCOMES)
 
 
 def exact_text(record):
@@ -105,6 +114,8 @@ def native_review(action, text, project, binary_sha):
     if action != "retirement":
         raise ValueError("unsupported lifecycle action")
     native = json.loads(text)
+    if isinstance(native, dict) and native.get("mode") == DRAIN_MODE:
+        return normal_drain_review(native, project, binary_sha)
     if (not isinstance(native, dict) or native.get("ready") is not True or native.get("blockers") != []
             or native.get("project") != project or native.get("scope") != "full"
             or native.get("snapshot_action") != "full"
@@ -117,6 +128,79 @@ def native_review(action, text, project, binary_sha):
     return {"host": digest(native.get("host_machine_id_sha256")),
             "review": digest(native.get("review_sha256")),
             "snapshot": digest(native.get("snapshot_sha256"))}
+
+
+def normal_drain_review(value, project, binary_sha):
+    """Bind the actual native normal-drain plan, not an invented empty plan.
+
+    Reuse the uninstaller's effect enumeration; native Apply independently
+    revalidates the exact approved snapshot under its original locks.
+    """
+    try:
+        host = local_host_digests()[0]
+        if (value.get("schema") != 1 or value.get("mode") != DRAIN_MODE
+                or value.get("project") != project or value.get("scope") != "full"
+                or value.get("retention") != "retain" or value.get("ready") is not True
+                or value.get("blockers") != [] or value.get("offline_entry")
+                or value.get("snapshot_action") != "full"
+                or value.get("host_machine_id_sha256") != host):
+            raise ValueError("not a ready online normal drain")
+        capture = value["capture"]
+        if (capture["blockers"] != [] or capture["immutable"]["installed"] != binary_sha
+                or not isinstance(capture["witness"], dict)
+                or not value["steps"] or scoped_drain_steps(capture["scope"]) != value["steps"]):
+            raise ValueError("native drain scope differs")
+        plan = {k: v for k, v in value.items() if k not in ("snapshot_action", "snapshot_sha256")}
+        review = digest(plan["review_sha256"])
+        if sha(b"boxweave-scoped-normal-drain-v1\n" + canonical(
+                {k:v for k,v in plan.items() if k != "review_sha256"})) != review:
+            raise ValueError("native drain review differs")
+        snapshot = sha(b"boxweave-local-lifecycle-snapshot-v1\n" + canonical({
+            "host":host,"project":project,"action":"full","snapshot":plan,"evidence":None}))
+        if digest(value["snapshot_sha256"]) != snapshot:
+            raise ValueError("native drain snapshot differs")
+        return {"host":host,"review":review,"snapshot":snapshot,"drain_plan":plan}
+    except (KeyError, TypeError, AttributeError, UninstallError) as exc:
+        raise ValueError("unverified normal drain plan") from exc
+
+
+def drain_archive_matches(archive, outcome, native, bound):
+    """Follow the separate durable Drain -> final empty-retirement handoff."""
+    try:
+        scoped_private_dir(archive)
+        plan_path, drain_path = archive/"review.json", archive/"drain-receipt.json"
+        scoped_private_file(plan_path, MAX_PLAN)
+        drain_info = scoped_private_file(drain_path, 1024*1024)
+        plan = json.loads(exact_text(file_record(plan_path, MAX_PLAN)))
+        drain = json.loads(exact_text(file_record(drain_path, 1024*1024)))
+        final_review = digest(plan["review_sha256"])
+        if (plan.get("mode") != "SCOPED_PEER_FRESH_V2" or plan.get("project") != bound["project"]
+                or plan.get("scope") != "full" or plan.get("ready") is not True
+                or plan.get("blockers") != [] or plan.get("host_machine_id_sha256") != native["host"]
+                or plan.get("drain_approved_review") != native["review"]
+                or plan.get("drain_receipt", {}).get("sha256") != drain_info["sha256"]
+                or plan.get("binary", {}).get("sha256") != bound["binary"]["sha256"]
+                or outcome.get("approved_review_sha256") != final_review):
+            return False
+        inputs = {k:v for k,v in plan.items() if k not in ("ready","actions","retained","review_sha256")}
+        if sha(canonical(inputs)) != final_review:
+            return False
+        steps = native["drain_plan"]["steps"]
+        completed = drain.get("completed", [])
+        ids = [row["id"] for row in completed]
+        actor = drain.get("actor", {}).get("id", "")
+        return (drain.get("schema") == 1 and drain.get("phase") == "DRAINED"
+                and drain.get("project") == bound["project"]
+                and drain.get("binary_sha256") == bound["binary"]["sha256"]
+                and drain.get("review_sha256") == native["review"]
+                and drain.get("approved_plan") == native["drain_plan"]
+                and ORIGINAL.fullmatch(actor) is not None
+                and drain.get("steps") == [{**step,"key":"scoped-drain-"+actor+"-"+str(i)}
+                                            for i,step in enumerate(steps)]
+                and drain.get("index") == len(steps) == len(ids) == len(set(ids))
+                and all(ORIGINAL.fullmatch(i) for i in ids))
+    except (KeyError, TypeError, AttributeError, ValueError, OSError, UninstallError):
+        return False
 
 
 def upgrade_review(text, bound):
@@ -184,7 +268,41 @@ def parse_bound_plan(bound, text):
     return native_review(bound["action"], text, bound["project"], bound["binary"]["sha256"])
 
 
-def binding(root, commit, action, project, candidate=None, candidate_sha=None, installed_commit=None, issue=None, original=None):
+def doctor_issue_for_original(value, project, original):
+    """Select an exact active original, never the first arbitrary issue.
+
+    Doctor can return valid diagnostics with exit 1. A matching issue is
+    navigation only; the native Recover plan still determines eligibility.
+    """
+    if not isinstance(original, str) or not ORIGINAL.fullmatch(original):
+        raise ValueError("exact original Operation required")
+    report = value.get("diagnostic") if isinstance(value, dict) else None
+    if (not isinstance(report, dict) or report.get("version") != 1
+            or report.get("scope") != project
+            or report.get("database", {}).get("state") != "OBSERVED"):
+        raise ValueError("Doctor scope or database unverified")
+    ledger = report.get("ledger")
+    issues = report.get("issues")
+    if (not isinstance(ledger, dict) or ledger.get("active_truncated") is not False
+            or not isinstance(ledger.get("active_operations"), list)
+            or not isinstance(issues, list) or len(issues) > 4096):
+        raise ValueError("Doctor original coverage unverified")
+    originals = [item for item in ledger["active_operations"]
+                 if isinstance(item, dict) and item.get("original_id") == original]
+    if (len(originals) != 1 or originals[0].get("state") != "UNKNOWN"
+            or originals[0].get("claim_protection") != "RETAINED"):
+        raise ValueError("exact retained original not observed")
+    matched = [item for item in issues if isinstance(item, dict)
+               and item.get("original_id") == original
+               and item.get("classification") in ("CONFIRMED", "UNVERIFIED")
+               and item.get("repairability") in ("HOST_REVIEW_REQUIRED", "MCP_INSPECT_REQUIRED")]
+    if (len(matched) != 1 or not isinstance(matched[0].get("id"), str)
+            or not ISSUE.fullmatch(matched[0]["id"])):
+        raise ValueError("exact current recovery issue is absent or ambiguous")
+    return matched[0]["id"]
+
+
+def binding(root, commit, action, project, candidate=None, candidate_sha=None, installed_commit=None, issue=None, original=None, *, discover_issue=False):
     source = source_identity(root, commit)
     if action not in ACTIONS or not PROJECT.fullmatch(project):
         raise ValueError("exact supported lifecycle target required")
@@ -219,7 +337,9 @@ def binding(root, commit, action, project, candidate=None, candidate_sha=None, i
     elif installed_commit is not None:
         raise ValueError("installed commit is only for upgrade")
     if action == "recover-issue":
-        if not isinstance(issue, str) or not ISSUE.fullmatch(issue) or not isinstance(original, str) or not ORIGINAL.fullmatch(original):
+        if ((issue is None and not discover_issue)
+                or (issue is not None and (not isinstance(issue, str) or not ISSUE.fullmatch(issue)))
+                or not isinstance(original, str) or not ORIGINAL.fullmatch(original)):
             raise ValueError("exact current issue and original Operation required")
         status = json.loads(subprocess.check_output(
             [str(INSTALLED), "install-status", "-project", project], timeout=30))
@@ -233,10 +353,27 @@ def binding(root, commit, action, project, candidate=None, candidate_sha=None, i
 
 
 def review(root, commit, directory, *, action, project, candidate=None, candidate_sha=None, installed_commit=None, issue=None, original=None):
-    bound = binding(root, commit, action, project, candidate, candidate_sha, installed_commit, issue, original)
+    discovery = action == "recover-issue" and issue is None
+    bound = binding(root, commit, action, project, candidate, candidate_sha, installed_commit,
+                    issue, original, discover_issue=True) if discovery else binding(
+                        root, commit, action, project, candidate, candidate_sha, installed_commit, issue, original)
     directory = new_directory(directory, outside=root)
     options = {"candidate": candidate, "digest": candidate_sha} if action in ("install", "upgrade") else {}
     if action == "recover-issue":
+        if discovery:
+            row, value = observed_json(root, [str(INSTALLED), "doctor", "-project",
+                                              project, "--summary"], directory, "doctor")
+            try:
+                if row.get("exit_code") not in (0, 1):
+                    raise ValueError("Doctor unavailable")
+                issue = doctor_issue_for_original(value, project, original)
+                bound = binding(root, commit, action, project, issue=issue, original=original)
+            except (ValueError, TypeError, KeyError, AttributeError, OSError, subprocess.SubprocessError):
+                result = {"scope":"LOCAL_LIFECYCLE_REVIEW","binding":bound,
+                          "verdict":"REVIEW_REQUIRED","native_verdict":"DOCTOR_ISSUE_UNVERIFIED",
+                          "approval_granted":False}
+                write_json(directory/"review.json",result)
+                return {**result,"receipt_sha256":file_record(directory/"review.json")["sha256"]}
         native_dir = new_directory(directory / "native")
         row, _ = observed_json(root, [str(INSTALLED), "recover", "--plan", "--issue",
                                       issue, "-project", project], native_dir, "plan")
@@ -324,10 +461,7 @@ def verify(root, bound, native, directory):
         operation = recovery.get("operation", {})
         separate_id = operation.get("operation_id")
         disposition = recovery.get("disposition")
-        expected = (disposition == "UPDATE_CLAIM_RELEASED" and post.get("original_state") == "UNKNOWN"
-                    and post.get("original_protection") == "REVIEWED_RELEASED") if native["leaf"] == RECOVERY_LEAVES[1] else (
-                    disposition == "SETTLED" and post.get("original_state") == "SUCCEEDED"
-                    and post.get("original_protection") == "NOT_UNKNOWN")
+        expected = (disposition, post.get("original_state"), post.get("original_protection")) == RECOVERY_OUTCOMES.get(native["leaf"])
         checks = {"exact_review": applied.get("review_sha256") == native["review"],
                   "separate_recovery": isinstance(separate_id, str) and bool(ORIGINAL.fullmatch(separate_id))
                       and separate_id != bound["original"] and operation.get("state") == "SUCCEEDED"
@@ -370,7 +504,11 @@ def verify(root, bound, native, directory):
                  Path("/etc/systemd/system/boxweave-scoped-guard.service"),
                  Path("/etc/systemd/system/boxweave-scoped-lifecycle.service"),
                  Path("/etc/systemd/system/incus.service.d/50-boxweave-scoped-guard.conf"))
-        checks = {"native_complete": outcome.get("approved_review_sha256") == native["review"]
+        review_matches = (drain_archive_matches(archive,outcome,native,bound)
+                          if "drain_plan" in native and archive_ok else
+                          outcome.get("approved_review_sha256") == native["review"]
+                          if "drain_plan" not in native else False)
+        checks = {"native_complete": review_matches
                   and outcome.get("host_machine_id_sha256") == native["host"]
                   and outcome.get("scope") == "full",
                   "owned_paths_removed": all(not p.exists() and not p.is_symlink() for p in paths),

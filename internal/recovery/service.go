@@ -59,21 +59,22 @@ func (s Service) reader() ObservationStore {
 }
 
 type View struct {
-	OriginalID         string `json:"original_operation_id"`
-	OriginalAction     string `json:"original_action"`
-	OriginalState      string `json:"original_state"`
-	BoxID              string `json:"box_id,omitempty"`
-	Incarnation        string `json:"incarnation,omitempty"`
-	OriginalNativeID   string `json:"original_native_operation_id,omitempty"`
-	ClaimProtection    string `json:"claim_protection"`
-	Disposition        string `json:"disposition"`
-	Reason             string `json:"reason"`
-	ProposedAction     string `json:"proposed_action,omitempty"`
-	NativeObservation  string `json:"native_observation"`
-	EvidenceSource     string `json:"evidence_source"`
-	ObservedNativeUUID string `json:"observed_native_uuid,omitempty"`
-	GuestExitCode      *int   `json:"guest_exit_code,omitempty"`
-	GCStream           string `json:"gc_stream,omitempty"`
+	OriginalID         string                 `json:"original_operation_id"`
+	OriginalAction     string                 `json:"original_action"`
+	OriginalState      string                 `json:"original_state"`
+	BoxID              string                 `json:"box_id,omitempty"`
+	Incarnation        string                 `json:"incarnation,omitempty"`
+	OriginalNativeID   string                 `json:"original_native_operation_id,omitempty"`
+	UnknownIncident    *state.UnknownIncident `json:"unknown_incident,omitempty"`
+	ClaimProtection    string                 `json:"claim_protection"`
+	Disposition        string                 `json:"disposition"`
+	Reason             string                 `json:"reason"`
+	ProposedAction     string                 `json:"proposed_action,omitempty"`
+	NativeObservation  string                 `json:"native_observation"`
+	EvidenceSource     string                 `json:"evidence_source"`
+	ObservedNativeUUID string                 `json:"observed_native_uuid,omitempty"`
+	GuestExitCode      *int                   `json:"guest_exit_code,omitempty"`
+	GCStream           string                 `json:"gc_stream,omitempty"`
 }
 type Result struct {
 	View          View                  `json:"diagnosis"`
@@ -132,6 +133,35 @@ func ObserveGC(ctx context.Context, n Observer, r state.ExecGCReview) (string, e
 	return "NATIVE_PRESENT", nil
 }
 
+func (s Service) projectIncident(ctx context.Context, t state.RecoveryTarget, v *View) error {
+	if t.State != "UNKNOWN" || s.Store == nil {
+		return nil
+	}
+	nav, err := s.Store.ReadRecoveryNavigation(ctx, t.Layer, t.ID)
+	if err != nil {
+		return err
+	}
+	if nav.OriginalState != t.State || nav.UpdatedAt != t.UpdatedAt || (!t.Released && nav.ClaimProtection == "REVIEWED_RELEASED") {
+		return state.ErrConflict
+	}
+	v.UnknownIncident = nav.UnknownIncident
+	if v.GCStream == "" {
+		// Retain existing specialized network/lifecycle/domain refusal
+		// even if a legacy generic audit claims release.
+		if protectedNetworkRecovery(t) && t.Released {
+			v.ClaimProtection = "RETAINED"
+			return nil
+		}
+		v.ClaimProtection = nav.ClaimProtection
+		if t.Released && nav.ClaimProtection != "REVIEWED_RELEASED" {
+			v.Disposition = state.RecoveryBlocked
+			v.Reason = nav.Disposition
+			v.ProposedAction = ""
+		}
+	}
+	return nil
+}
+
 func (s Service) Inspect(ctx context.Context, id, stream string) (Result, error) {
 	if !validStream(stream) || s.reader() == nil {
 		return Result{}, state.ErrInvalid
@@ -141,6 +171,9 @@ func (s Service) Inspect(ctx context.Context, id, stream string) (Result, error)
 		return Result{}, e
 	}
 	v, _ := s.observe(ctx, t, stream)
+	if err := s.projectIncident(ctx, t, &v); err != nil {
+		return Result{}, err
+	}
 	return Result{View: v}, nil
 }
 func (s Service) Reconcile(ctx context.Context, r state.RecoveryRequest) (Result, error) {
@@ -162,6 +195,9 @@ func (s Service) Reconcile(ctx context.Context, r state.RecoveryRequest) (Result
 		if r.Stream != "" {
 			v.ClaimProtection = "GC_NOT_REOBSERVED"
 		}
+		if err := s.projectIncident(ctx, t, &v); err != nil {
+			return Result{}, err
+		}
 		return Result{View: v, Recovery: &old}, nil
 	}
 	if !errors.Is(e, state.ErrNotFound) {
@@ -172,6 +208,14 @@ func (s Service) Reconcile(ctx context.Context, r state.RecoveryRequest) (Result
 		return Result{}, e
 	}
 	v, p := s.observe(ctx, t, r.Stream)
+	if err := s.projectIncident(ctx, t, &v); err != nil {
+		return Result{}, err
+	}
+	if t.State == "UNKNOWN" && t.Released && !protectedNetworkRecovery(t) && r.Stream == "" && v.ClaimProtection != "REVIEWED_RELEASED" {
+		// A raw historical release flag is not valid current authority.
+		// Do not admit a misleading recovery receipt for damaged evidence.
+		return Result{}, state.ErrResourceLocked
+	}
 	if ctx.Err() != nil {
 		return Result{}, ctx.Err()
 	}
@@ -199,6 +243,9 @@ func (s Service) Reconcile(ctx context.Context, r state.RecoveryRequest) (Result
 		}
 	}
 	latest.Disposition, latest.Reason = record.Disposition, record.Reason
+	if err := s.projectIncident(ctx, current, &latest); err != nil {
+		return Result{}, err
+	}
 	return Result{View: latest, Recovery: &record}, nil
 }
 func (s Service) commitRecovery(ctx context.Context, r state.RecoveryRequest, t state.RecoveryTarget, p state.RecoveryProof) (state.RecoveryRecord, error) {

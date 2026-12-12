@@ -32,6 +32,27 @@ func activityAdmit(t *testing.T, s *Store, tok Token, layer, key, action, box, r
 	return rec
 }
 
+// reviewedReleaseFixture records a complete local review using the real
+// challenge/release writer, not an uncorroborated RELEASED audit row.
+func reviewedReleaseFixture(t *testing.T, s *Store, id string) {
+	t.Helper()
+	ctx := context.Background()
+	var r RecoverySnapshot
+	if err := s.db.QueryRow("SELECT id,tracking_id,state,action,intent_digest,native_operation_id,box_uuid,incarnation,layer,updated_at FROM operations WHERE id=?", id).Scan(&r.OperationID, &r.TrackingID, &r.State, &r.Action, &r.IntentDigest, &r.NativeOperationID, &r.BoxUUID, &r.Incarnation, &r.Project, &r.UpdatedAt); err != nil {
+		t.Fatal(err)
+	}
+	r.Name = "reviewed-fixture"
+	const reviewer = "fixture-reviewer"
+	const observed = "fixture-local-observation"
+	challenge, err := s.IssueRecoveryChallenge(ctx, r, reviewer, observed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.ReleaseRecoveryClaim(ctx, r, reviewer, challenge, r.BoxUUID, "fixture reviewed release without replay", observed, true); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestActivityOverviewIncludesPeerTargetClaimWithoutForeignLayer(t *testing.T) {
 	ctx := context.Background()
 	s := newStore(t)
@@ -81,9 +102,7 @@ func TestActivityIssuesFindOldUnknownAndRootPeerDespiteLegacyRelease(t *testing.
 	if page.AttentionComplete {
 		t.Fatal("partial Activity implementation promised all native blockers")
 	}
-	if _, err := s.db.ExecContext(ctx, "INSERT INTO recovery_audit(operation_id,at,reviewer,decision,evidence_digest) VALUES(?,1,'test','RELEASED','digest')", ordinary.ID); err != nil {
-		t.Fatal(err)
-	}
+	reviewedReleaseFixture(t, s, ordinary.ID)
 	peer := activityAdmit(t, s, tok, "user-1001", "activity-peer-unknown-002", "box_peer_set",
 		strings.Repeat("d", 32), "acl:default/bw-s4b2", "box:"+strings.Repeat("d", 32))
 	if err := s.Claim(ctx, peer.ID); err != nil {

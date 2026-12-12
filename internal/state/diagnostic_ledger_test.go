@@ -114,9 +114,7 @@ func TestPR177D2ReleasedHistoryAndGuestExitSeparate(t *testing.T) {
 	if e := s.Unknown(ctx, released.ID, "DISPATCHING", "UNCERTAIN_NATIVE"); e != nil {
 		t.Fatal(e)
 	}
-	if _, e := s.db.Exec("INSERT INTO recovery_audit(operation_id,at,reviewer,decision,evidence_digest) VALUES(?,1,'test','RELEASED','test')", released.ID); e != nil {
-		t.Fatal(e)
-	}
+	reviewedReleaseFixture(t, s, released.ID)
 	completed := activityAdmit(t, s, tok, "user-1001", "d2-completed-fixture-0002", "box_exec", strings.Repeat("b", 32), "box:done")
 	// Synthetic durable receipt only, no guest effect or output availability claim.
 	if _, e := s.db.Exec("UPDATE operations SET state='SUCCEEDED',native_operation_id='fixture' WHERE id=?", completed.ID); e != nil {

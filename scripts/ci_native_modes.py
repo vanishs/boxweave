@@ -14,10 +14,10 @@ SHA = re.compile(r"[0-9a-f]{40}")
 
 def manifest():
     data = json.loads((ROOT / "scripts/ci_native_modes.json").read_text())
-    if data["format"] != 1 or len(data["release_modes"]) != 29 or len(data["pr_only_modes"]) != 3:
+    if data["format"] != 1 or len(data["release_modes"]) != 29 or len(data["pr_only_modes"]) != 4:
         raise ValueError("native mode inventory mismatch")
     modes = data["release_modes"] + data["pr_only_modes"]
-    if len(set(modes)) != 32:
+    if len(set(modes)) != 33:
         raise ValueError("duplicate native mode")
     choices = [m for row in data["mode_env"].values() for m in row["modes"]]
     if sorted(choices) != sorted(m for m in modes if m != "scoped"):
@@ -38,7 +38,8 @@ def describe(mode, stage):
     env = {key: row["modes"].get(mode, row["default"]) for key, row in manifest()["mode_env"].items()}
     env.update(PR178_SCOPED_N2="1", N2_EVIDENCE_LANE=mode)
     return {"lane": mode, "stage": stage, "env": env,
-            "candidate_a": "n2-a" if stage != "release" else "original-sealed-release",
+            "candidate_a": ("unknown-lab" if mode == "scoped-unknown-lab" else
+                            "n2-a" if stage != "release" else "original-sealed-release"),
             "candidate_b": "n2-b",
             "host": "fresh non-root Ubuntu 24.04 hosted VM with sudo and independent Incus",
             "storage": {"scoped-noquota": "independent ext4 without quota/project",

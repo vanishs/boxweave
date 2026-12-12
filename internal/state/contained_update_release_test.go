@@ -245,3 +245,52 @@ func TestGPUUpdateClaimsAreBoxLocal(t *testing.T) {
 		t.Fatal("original receipt changed", again, err)
 	}
 }
+
+// Use only the isolated source fixture. A broken durable release must be
+// retained by both navigation and ordinary admission, not merely retirement.
+func TestReviewedUpdateDamagedReleaseConsistent(t *testing.T) {
+	for _, mode := range []string{"complete", "missing-original-event", "wrong-recovery-time", "extra-audit", "unexpected-recovery-claim", "changed-review", "changed-audit"} {
+		t.Run(mode, func(t *testing.T) {
+			s, box, a, orig, target, p := containedUnknownUpdateFixture(t)
+			ctx := t.Context()
+			req, _ := d4Review(t, s, box.Project, orig.ID, "SCOPED_V2", ReviewedUpdateReleaseLeaf, p)
+			rec, e := s.CommitRecovery(ctx, req, target, p)
+			mustUnknownTest(t, e)
+			switch mode {
+			case "missing-original-event":
+				_, e = s.db.Exec("DELETE FROM operation_events WHERE operation_id=? AND safe_detail='CLAIM_RELEASED_LOCAL_REVIEW_NO_REPLAY'", orig.ID)
+			case "wrong-recovery-time":
+				_, e = s.db.Exec("UPDATE operation_events SET at=at+1 WHERE operation_id=? AND state='SUCCEEDED'", rec.Receipt.ID)
+			case "extra-audit":
+				_, e = s.db.Exec("INSERT INTO recovery_audit(operation_id,at,reviewer,decision,evidence_digest) SELECT operation_id,at,reviewer,decision,evidence_digest FROM recovery_audit WHERE operation_id=? AND decision='RELEASED'", orig.ID)
+			case "unexpected-recovery-claim":
+				_, e = s.db.Exec("INSERT INTO operation_resource_claims(operation_id,layer,resource_key) VALUES(?,?,'box:unexpected')", rec.Receipt.ID, box.Project)
+			case "changed-review":
+				_, e = s.db.Exec("UPDATE operations SET safe_intent=json_set(safe_intent,'$.review_sha256',?) WHERE id=?", strings.Repeat("z", 64), rec.Receipt.ID)
+			case "changed-audit":
+				_, e = s.db.Exec("UPDATE recovery_audit SET evidence_digest=? WHERE operation_id=?", strings.Repeat("z", 64), orig.ID)
+			}
+			mustUnknownTest(t, e)
+			nav, e := s.ReadRecoveryNavigation(ctx, box.Project, orig.ID)
+			mustUnknownTest(t, e)
+			post, e := s.ReadReviewedRecoveryPostcheck(ctx, req, rec)
+			if mode == "complete" {
+				if e != nil || post.State != "DURABLE_ORIGINAL_POSTSTATE_VERIFIED" || post.OriginalProtection != "REVIEWED_RELEASED" {
+					t.Fatal(post, e)
+				}
+			} else if e == nil || post.State == "DURABLE_ORIGINAL_POSTSTATE_VERIFIED" || post.OriginalProtection == "REVIEWED_RELEASED" {
+				t.Fatal("postcheck accepted inconsistent release", post, e)
+			}
+			a.Key = "p7-fresh-work-after-release"
+			a.RequestID = a.Key
+			fresh, e := s.AdmitScoped(ctx, a)
+			if mode == "complete" {
+				if e != nil || fresh.ID == orig.ID || nav.ClaimProtection != "REVIEWED_RELEASED" {
+					t.Fatal(fresh, nav, e)
+				}
+			} else if !errors.Is(e, ErrResourceLocked) || nav.ClaimProtection != "RETAINED" {
+				t.Fatal("damaged release inconsistent", fresh, nav, e)
+			}
+		})
+	}
+}

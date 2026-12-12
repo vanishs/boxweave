@@ -42,7 +42,18 @@ func (s *Store) ReadReviewedRecoveryPostcheck(ctx context.Context, r RecoveryReq
 	out.OriginalProtection = "NOT_UNKNOWN"
 	if t.State == "UNKNOWN" {
 		out.OriginalProtection = "RETAINED"
-		if t.Released {
+		// A raw RELEASED audit deliberately prevents another recovery
+		// attempt, but is not by itself effective protection release.
+		// Match the same predicate used by fresh admission/navigation.
+		released, err := effectiveClaimReleasedPredicate(ctx, tx)
+		if err != nil {
+			return out, err
+		}
+		var effective bool
+		if err = tx.QueryRowContext(ctx, "SELECT ("+released+") FROM operations o WHERE o.id=?", t.ID).Scan(&effective); err != nil {
+			return out, err
+		}
+		if effective {
 			out.OriginalProtection = "REVIEWED_RELEASED"
 		}
 	}
@@ -52,7 +63,22 @@ func (s *Store) ReadReviewedRecoveryPostcheck(ctx context.Context, r RecoveryReq
 			out.State = "CURRENT_ORIGINAL_CHANGED"
 		}
 		var n int
-		if e = tx.QueryRowContext(ctx, `SELECT count(*) FROM recovery_audit a JOIN recovery_audit b ON a.operation_id=b.operation_id AND a.at=b.at AND a.reviewer=b.reviewer AND a.evidence_digest=b.evidence_digest WHERE a.operation_id=? AND a.reviewer=? AND a.decision='RECOVERY_UPDATE_CLAIM_RELEASED' AND b.decision='RELEASED'`, t.ID, a.ActorID).Scan(&n); e != nil || n != 1 {
+		if e = tx.QueryRowContext(ctx, "SELECT count(*) FROM operations o WHERE o.id=? AND ("+reviewedContainedUpdateReleasedSQL+")", t.ID).Scan(&n); e != nil || n != 1 {
+			out.State = "UNVERIFIED"
+			return out, ErrConflict
+		}
+	} else if rec.Disposition == "LOCAL_CLAIM_CLOSED" {
+		if r.Review.Leaf != ReviewedLocalClosureLeaf || t.State != "UNKNOWN" || !t.Released ||
+			!localClosureAction(t.Action) || t.UUID != rec.Receipt.BoxUUID || t.Incarnation != rec.Receipt.Incarnation {
+			out.State = "CURRENT_ORIGINAL_CHANGED"
+		}
+		localClosed, err := reviewedLocalClosurePredicate(ctx, tx)
+		if err != nil {
+			return out, err
+		}
+		var n int
+		if e = tx.QueryRowContext(ctx, `SELECT count(*) FROM operations o WHERE o.id=? AND (`+localClosed+`)`, t.ID).Scan(&n); e != nil || n != 1 {
+			out.State = "UNVERIFIED"
 			return out, ErrConflict
 		}
 	} else if rec.Disposition == "IDENTITY_BOUND" {
@@ -70,7 +96,8 @@ func (s *Store) ReadReviewedRecoveryPostcheck(ctx context.Context, r RecoveryReq
 	}
 	// Validate the leaf's durable postcondition, not merely a terminal bit.
 	var audits int
-	if e = tx.QueryRowContext(ctx, "SELECT count(*) FROM recovery_audit WHERE operation_id=? AND reviewer=? AND decision=?", t.ID, a.ActorID, "RECOVERY_"+rec.Disposition).Scan(&audits); e != nil || audits < 1 {
+	if e = tx.QueryRowContext(ctx, "SELECT count(*) FROM recovery_audit WHERE operation_id=? AND reviewer=? AND decision=? AND at=?", t.ID, a.ActorID, "RECOVERY_"+rec.Disposition, replay.Receipt.CreatedAt).Scan(&audits); e != nil || audits != 1 {
+		out.State = "UNVERIFIED"
 		return out, ErrConflict
 	}
 	if t.Action == "box_peer_set" && out.State == "DURABLE_ORIGINAL_POSTSTATE_VERIFIED" {

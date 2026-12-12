@@ -14,12 +14,13 @@ import (
 // ledger, not an approval or live Root handle. All UNKNOWN originals,
 // including historically released ones, remain visible.
 type MaintenanceLedger struct {
-	LegacyPending             []string                `json:"legacy_pending_retirements"`
-	LegacyCompactions         []string                `json:"legacy_compactions"`
-	HistorySHA256             string                  `json:"history_sha256"`
-	RetiredBoxes              []MaintenanceRetiredBox `json:"retired_boxes"`
-	NonterminalRecordedClaims int                     `json:"nonterminal_recorded_claims"`
-	PeerCapacity              *DiagnosticPeerCapacity `json:"peer_capacity,omitempty"`
+	RepairLocalOriginals      []MaintenanceLocalOriginal `json:"-"`
+	LegacyPending             []string                   `json:"legacy_pending_retirements"`
+	LegacyCompactions         []string                   `json:"legacy_compactions"`
+	HistorySHA256             string                     `json:"history_sha256"`
+	RetiredBoxes              []MaintenanceRetiredBox    `json:"retired_boxes"`
+	NonterminalRecordedClaims int                        `json:"nonterminal_recorded_claims"`
+	PeerCapacity              *DiagnosticPeerCapacity    `json:"peer_capacity,omitempty"`
 
 	Project        string                `json:"project"`
 	Boxes          []MaintenanceBox      `json:"boxes"`
@@ -49,7 +50,9 @@ type MaintenanceRetiredBox struct {
 	DeleteOriginal string `json:"delete_original"`
 }
 type MaintenanceOriginal struct {
+	ReviewedLocalRetirementSHA256  string `json:"reviewed_local_retirement_sha256,omitempty"`
 	ReviewedUpdateRetirementSHA256 string `json:"reviewed_update_retirement_sha256,omitempty"`
+	ReviewedLocalClosure           bool   `json:"reviewed_local_closure,omitempty"`
 	ReviewedContainedUpdate        bool   `json:"reviewed_contained_update,omitempty"`
 	RetirementScope                string `json:"retirement_scope,omitempty"`
 	BoxUUID                        string `json:"box_uuid,omitempty"`
@@ -228,23 +231,31 @@ func readMaintenanceLedgerBudget(ctx context.Context, tx *sql.Tx, project, exclu
 	if e != nil {
 		return zero, e
 	}
-	// Project the exact ClaimProtection predicate from recovery navigation in
-	// one query; the full navigation link/history scan is unnecessary here.
+	// Share the effective protection predicate with admission and navigation.
+	// Keep separate, narrower proof for Project repair: a legacy generic
+	// RELEASED flag is not sufficient for a shared maintenance operation.
+	released, e := effectiveClaimReleasedPredicate(ctx, tx)
+	if e != nil {
+		return zero, e
+	}
+	localClosed, e := reviewedLocalClosurePredicate(ctx, tx)
+	if e != nil {
+		return zero, e
+	}
 	rows, e = tx.QueryContext(ctx, `SELECT o.id,o.action,o.state,o.box_uuid,o.incarnation,o.native_operation_id!='',(SELECT count(*) FROM operation_resource_claims c WHERE c.layer=o.layer AND c.operation_id=o.id),
  CASE
  WHEN o.action='box_exec' AND (SELECT stream FROM exec_output_gc WHERE operation_id=o.id AND project=o.layer AND state='REVIEW_REQUIRED' ORDER BY stream LIMIT 1) IN ('stdout','stderr') THEN 'GC_REVIEW_RETAINED'
  WHEN o.state!='UNKNOWN' THEN 'NOT_UNKNOWN'
- WHEN o.action NOT IN ('box_peer_set','port_forward_create','port_forward_delete') AND
- NOT EXISTS(SELECT 1 FROM operation_resource_claims c WHERE c.operation_id=o.id AND c.layer=o.layer AND c.resource_key='delete-project:'||o.layer) AND
- EXISTS(SELECT 1 FROM recovery_audit a WHERE a.operation_id=o.id AND a.decision='RELEASED') THEN 'REVIEWED_RELEASED'
- ELSE 'RETAINED' END, CASE WHEN `+reviewedContainedUpdateReleasedSQL+` THEN 1 ELSE 0 END
+ WHEN (`+released+`) THEN 'REVIEWED_RELEASED'
+ ELSE 'RETAINED' END, CASE WHEN `+reviewedContainedUpdateReleasedSQL+` THEN 1 ELSE 0 END,
+ CASE WHEN `+localClosed+` THEN 1 ELSE 0 END
  FROM operations o WHERE o.layer=? AND o.id<>? AND (o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN','OBSERVING') ) ORDER BY o.id`, project, exclusion)
 	if e != nil {
 		return zero, e
 	}
 	for rows.Next() {
 		var v MaintenanceOriginal
-		if e = rows.Scan(&v.ID, &v.Action, &v.State, &v.BoxUUID, &v.Incarnation, &v.NativeReceipt, &v.Claims, &v.ClaimProtection, &v.ReviewedContainedUpdate); e != nil {
+		if e = rows.Scan(&v.ID, &v.Action, &v.State, &v.BoxUUID, &v.Incarnation, &v.NativeReceipt, &v.Claims, &v.ClaimProtection, &v.ReviewedContainedUpdate, &v.ReviewedLocalClosure); e != nil {
 			break
 		}
 		if !validHexID(v.ID) {
@@ -305,6 +316,28 @@ func readMaintenanceLedgerBudget(ctx context.Context, tx *sql.Tx, project, exclu
 				v.BoxUUID, v.Incarnation = uuid, inc
 				v.RetirementScope = ReviewedUpdateRetirementScope
 				v.ReviewedUpdateRetirementSHA256 = proof
+			}
+		}
+		if v.ReviewedLocalClosure && v.ClaimProtection == "REVIEWED_RELEASED" {
+			uuid, inc, name, proof, err := reviewedLocalRetirementTx(ctx, tx, project, v.ID)
+			if err != nil {
+				return zero, err
+			}
+			exact := false
+			for _, b := range o.Boxes {
+				if b.UUID == uuid && b.Incarnation == inc && b.Name == name && b.CreateProof && b.BindingState == "PINNED" {
+					exact = true
+				}
+			}
+			for _, b := range o.RetiredBoxes {
+				if b.UUID == uuid && b.Incarnation == inc && b.Name == name && validHexID(b.DeleteOriginal) {
+					exact = true
+				}
+			}
+			if exact && proof != "" {
+				v.BoxUUID, v.Incarnation = uuid, inc
+				v.RetirementScope = ReviewedLocalRetirementScope
+				v.ReviewedLocalRetirementSHA256 = proof
 			}
 		}
 		o.NonterminalRecordedClaims += v.Claims

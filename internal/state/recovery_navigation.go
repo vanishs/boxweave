@@ -26,21 +26,22 @@ type RecoveryLink struct {
 	AtNS         int64  `json:"at_ns"`
 }
 type RecoveryNavigation struct {
-	Source                    string         `json:"source"`
-	AsOfNS                    int64          `json:"as_of_ns"`
-	OriginalState             string         `json:"operation_state"`
-	UpdatedAt                 int64          `json:"operation_updated_at_ns"`
-	ClaimProtection           string         `json:"claim_protection"`
-	Disposition               string         `json:"disposition"`
-	NextAction                NextAction     `json:"next_action"`
-	Original                  *RecoveryLink  `json:"original_link,omitempty"`
-	Recent                    []RecoveryLink `json:"recent_recoveries"`
-	LinksTruncated            bool           `json:"links_truncated"`
-	LegacyWindowBounded       bool           `json:"legacy_window_bounded"`
-	NativeLiveVerified        bool           `json:"native_live_verified"`
-	ApprovalCapability        string         `json:"approval_capability"`
-	ProjectRepairReviewSHA256 string         `json:"project_repair_review_sha256,omitempty"`
-	OutputAvailability        string         `json:"output_availability"`
+	Source                    string           `json:"source"`
+	AsOfNS                    int64            `json:"as_of_ns"`
+	OriginalState             string           `json:"operation_state"`
+	UpdatedAt                 int64            `json:"operation_updated_at_ns"`
+	UnknownIncident           *UnknownIncident `json:"unknown_incident,omitempty"`
+	ClaimProtection           string           `json:"claim_protection"`
+	Disposition               string           `json:"disposition"`
+	NextAction                NextAction       `json:"next_action"`
+	Original                  *RecoveryLink    `json:"original_link,omitempty"`
+	Recent                    []RecoveryLink   `json:"recent_recoveries"`
+	LinksTruncated            bool             `json:"links_truncated"`
+	LegacyWindowBounded       bool             `json:"legacy_window_bounded"`
+	NativeLiveVerified        bool             `json:"native_live_verified"`
+	ApprovalCapability        string           `json:"approval_capability"`
+	ProjectRepairReviewSHA256 string           `json:"project_repair_review_sha256,omitempty"`
+	OutputAvailability        string           `json:"output_availability"`
 }
 
 const recoveryLinkColumns = "o.id,o.state,o.created_at,CAST(o.safe_intent AS TEXT),o.resource_key,COALESCE((SELECT safe_detail FROM operation_events e WHERE e.operation_id=o.id ORDER BY seq DESC LIMIT 1),'')"
@@ -78,7 +79,7 @@ func scanRecoveryLink(row interface{ Scan(...any) error }) (RecoveryLink, bool, 
 		}
 	}
 	d, r, ok := strings.Cut(detail, ":")
-	if !ok || !validRecoveryDetail(d, r) || (v.State == "SUCCEEDED") != (d == "SETTLED" || d == "IDENTITY_BOUND" || d == "DISCARDED" || d == "GC_RELEASED" || d == "UPDATE_CLAIM_RELEASED") || (v.State != "SUCCEEDED" && v.State != "FAILED") {
+	if !ok || !validRecoveryDetail(d, r) || (v.State == "SUCCEEDED") != (d == "SETTLED" || d == "IDENTITY_BOUND" || d == "DISCARDED" || d == "GC_RELEASED" || d == "UPDATE_CLAIM_RELEASED" || d == "LOCAL_CLAIM_CLOSED") || (v.State != "SUCCEEDED" && v.State != "FAILED") {
 		return v, false, nil
 	}
 	if in.DiscardReview != "" {
@@ -99,6 +100,12 @@ func scanRecoveryLink(row interface{ Scan(...any) error }) (RecoveryLink, bool, 
 	}
 	if d == "UPDATE_CLAIM_RELEASED" {
 		if in.Review == "" || in.Stream != "" || in.GCReview != "" || in.DiscardReview != "" || r != ContainedUpdateReleaseReason {
+			return v, false, nil
+		}
+		v.ReviewSHA256 = in.Review
+	}
+	if d == "LOCAL_CLAIM_CLOSED" {
+		if in.Review == "" || in.Stream != "" || in.GCReview != "" || in.DiscardReview != "" || r != ContainedLocalClosureReason {
 			return v, false, nil
 		}
 		v.ReviewSHA256 = in.Review
@@ -129,6 +136,11 @@ func readRecoveryNavigation(ctx context.Context, tx *sql.Tx, layer, id string) (
 		v.Disposition = "RECOVERY_SETTLED"
 	}
 	if v.OriginalState == "UNKNOWN" {
+		incident, err := readUnknownIncidentTx(ctx, tx, id)
+		if err != nil {
+			return v, err
+		}
+		v.UnknownIncident = &incident
 		v.ClaimProtection = "RETAINED"
 		v.Disposition = "INSPECT_REQUIRED"
 		v.NextAction = NextAction{Kind: "INSPECT_RECOVERY", Tool: "operation_recover", OperationID: id, Mode: "inspect"}
@@ -136,9 +148,21 @@ func readRecoveryNavigation(ctx context.Context, tx *sql.Tx, layer, id string) (
 			if dependent || action == "box_peer_set" || action == "port_forward_create" || action == "port_forward_delete" {
 				v.Disposition = "NETWORK_LEGACY_RELEASE_REVIEW_REQUIRED"
 			} else {
-				v.ClaimProtection = "REVIEWED_RELEASED"
-				v.Disposition = "CLAIM_RELEASED_OUTCOME_UNKNOWN"
-				v.NextAction = NextAction{Kind: "READ_EVIDENCE", Tool: "box_activity_get", OperationID: id, View: "evidence"}
+				predicate, err := effectiveClaimReleasedPredicate(ctx, tx)
+				if err != nil {
+					return v, err
+				}
+				var effective bool
+				if err = tx.QueryRowContext(ctx, "SELECT ("+predicate+") FROM operations o WHERE o.id=?", id).Scan(&effective); err != nil {
+					return v, err
+				}
+				if effective {
+					v.ClaimProtection = "REVIEWED_RELEASED"
+					v.Disposition = "CLAIM_RELEASED_OUTCOME_UNKNOWN"
+					v.NextAction = NextAction{Kind: "READ_EVIDENCE", Tool: "box_activity_get", OperationID: id, View: "evidence"}
+				} else {
+					v.Disposition = "CLOSURE_EVIDENCE_UNVERIFIED"
+				}
 			}
 		}
 	} else if !operationStateTerminal(v.OriginalState) {

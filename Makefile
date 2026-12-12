@@ -78,6 +78,7 @@ ci-vet:
 
 ci-race: test-race
 	CGO_ENABLED=1 $(GO) test -tags=s1lab -count=1 ./internal/install
+	CGO_ENABLED=1 $(GO) test -tags=boxweave_lab -race -count=1 ./internal/state ./cmd/boxweave -run '^TestUnknownLab'
 
 ci-build:
 	CGO_ENABLED=1 $(GO) build ./...

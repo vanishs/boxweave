@@ -324,6 +324,10 @@ func validateEnvironmentAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission
 			return ErrState
 		}
 	}
+	released, err := effectiveClaimReleasedPredicate(ctx, tx)
+	if err != nil {
+		return err
+	}
 	if in.CloneSourceID != "" || in.CloneSourceName != "" {
 		if a.Action != "box_create" || in.ImageID != "" || !hasClaim("box:"+in.CloneSourceName) || a.ResourceKey == "box:"+in.CloneSourceName {
 			return ErrInvalid
@@ -335,14 +339,14 @@ func validateEnvironmentAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission
 		if box.State != "OWNED" || box.Name != in.CloneSourceName || box.Incarnation != box.UUID {
 			return ErrNotFound
 		}
-		if err = admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.box_uuid=? AND o.incarnation=? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND NOT EXISTS(SELECT 1 FROM recovery_audit r WHERE r.operation_id=o.id AND r.decision='RELEASED')`, a.Layer, box.UUID, box.Incarnation); err != nil {
+		if err = admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.box_uuid=? AND o.incarnation=? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND NOT (`+released+`)`, a.Layer, box.UUID, box.Incarnation); err != nil {
 			return err
 		}
 	}
 	// A source is claimed by name and UUID. This also covers a caller whose
 	// domain admission has only a Box UUID, rather than a native name claim.
 	if a.BoxUUID != "" {
-		if err := admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.action='box_create' AND json_valid(o.safe_intent) AND json_extract(o.safe_intent,'$.clone_source_id')=? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND NOT EXISTS(SELECT 1 FROM recovery_audit r WHERE r.operation_id=o.id AND r.decision='RELEASED')`, a.Layer, a.BoxUUID); err != nil {
+		if err := admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.action='box_create' AND json_valid(o.safe_intent) AND json_extract(o.safe_intent,'$.clone_source_id')=? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND NOT (`+released+`)`, a.Layer, a.BoxUUID); err != nil {
 			return err
 		}
 	}

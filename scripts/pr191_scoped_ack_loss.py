@@ -23,6 +23,7 @@ from pr177_d4_installed_recovery import wait_mcp_listener
 from pr178_n2_scoped_lifecycle import acls, binding, incus, instance, verify
 from pr178_n4_native import guest, SERVER
 from pr191_scoped_lifecycle_recovery import DB, ROOT, rows
+from unknown_test_evidence import system_unknown_events
 
 NAME = "p1b-first-ack-cut"
 TRIGGER = "p1b_only_ci_native_ack_fault"
@@ -173,7 +174,8 @@ def assert_update_locked(c, original, request, project, preserve_native):
         assert before[0] == [(oid, original["tracking_id"], "SUCCEEDED", native_id,
                               uuid, uuid, before[0][0][6], "")]
         assert before[1] == [(project, "box:" + NAME)]
-        assert sum(row[1] == "UNKNOWN" for row in before[2]) == 1, before[2]
+        unknown_events, _ = system_unknown_events(rows, oid, "NATIVE_ACK_DURABILITY_UNVERIFIED")
+        assert [row[2] for row in before[2] if row[1] == "UNKNOWN"] == unknown_events
         assert not any(row[1] == "VERIFYING" for row in before[2])
         assert [row[1:] for row in before[2] if row[1]=="SUCCEEDED"] == [
             ("SUCCEEDED","RECOVERY_NATIVE_TERMINAL_NO_REPLAY")], before[2]

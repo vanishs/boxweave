@@ -19,7 +19,7 @@ func TestSchemaMigrationRegistryFrozenDefinitions(t *testing.T) {
 	if len(a.ddl) != 25 || len(a.indexes) != 25 || len(b.ddl) != 26 || len(b.indexes) != 26 {
 		t.Fatal("unexpected schema object counts")
 	}
-	if !reflect.DeepEqual(a.ddl, schemaDDL) || !reflect.DeepEqual(a.indexes, schemaIndexes) || !reflect.DeepEqual(a.ddl, b.ddl[:25]) || !reflect.DeepEqual(a.indexes, b.indexes[:25]) {
+	if !reflect.DeepEqual(a.ddl, schemaDDL[:25]) || !reflect.DeepEqual(a.indexes, schemaIndexes[:25]) || !reflect.DeepEqual(a.ddl, b.ddl[:25]) || !reflect.DeepEqual(a.indexes, b.indexes[:25]) {
 		t.Fatal("schema 8 must be unchanged")
 	}
 	a.ddl[0] = "mutated"
@@ -33,7 +33,19 @@ func TestSchemaMigrationRegistryFrozenDefinitions(t *testing.T) {
 	if err != nil || len(route) != 1 || route[0].SourceFingerprint != again.fingerprint() || route[0].TargetFingerprint != b.fingerprint() {
 		t.Fatal(route, err)
 	}
-	for _, pair := range [][2]int{{7, 9}, {8, 10}, {8, 9}, {9, 8}, {9, 9}} {
+	product, err := schemaDefinitionFor(9)
+	if err != nil || product.fingerprint() != unknownSchemaV9Fingerprint || product.fingerprint() == b.fingerprint() {
+		t.Fatal("product/demo schema confusion", err)
+	}
+	productRoute, err := planSchemaMigration(8, 9)
+	if err != nil || len(productRoute) != 1 || productRoute[0].Edge.id != unknownV8V9ID {
+		t.Fatal(productRoute, err)
+	}
+	reverseProduct, err := planSchemaMigration(9, 8)
+	if err != nil || len(reverseProduct) != 1 || reverseProduct[0].Edge.from != 9 || reverseProduct[0].Edge.to != 8 || reverseProduct[0].Edge.id != unknownV8V9ID || reverseProduct[0].SourceFingerprint != product.fingerprint() || reverseProduct[0].TargetFingerprint != again.fingerprint() {
+		t.Fatal(reverseProduct, err)
+	}
+	for _, pair := range [][2]int{{7, 9}, {8, 10}, {9, 7}} {
 		if _, err := planSchemaMigration(pair[0], pair[1]); err == nil {
 			t.Fatal("unsupported route accepted", pair)
 		}

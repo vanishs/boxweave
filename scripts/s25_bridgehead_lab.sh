@@ -71,7 +71,7 @@ ci_apt_stage ubuntu-index 360 update
 ci_apt_stage ubuntu-packages 300 install -y --no-install-recommends ca-certificates curl gpg python3 iproute2 nftables conntrack dnsmasq-base
 sudo install -d -m 0755 /etc/apt/keyrings
 phase_started="$(date +%s)"
-curl -fsSL --connect-timeout 15 --max-time 35 https://pkgs.zabbly.com/key.asc -o "$work/staging/zabbly.asc"
+curl -fsSL --retry 2 --retry-max-time 75 --connect-timeout 15 --max-time 35 https://pkgs.zabbly.com/key.asc -o "$work/staging/zabbly.asc"
 python3 scripts/pr191_ci_apt_sources.py verify-incus-key "$work/staging/zabbly.asc"
 echo "S25_STAGE_END=incus-signing-key elapsed_s=$(($(date +%s)-phase_started))"
 sudo install -m 0644 "$work/staging/zabbly.asc" /etc/apt/keyrings/s25-zabbly.asc

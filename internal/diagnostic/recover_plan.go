@@ -17,31 +17,32 @@ const RecoverPlanTTL = 2 * time.Minute
 // RecoverPlan is a local reviewed observation, not a credential,
 // approval, idempotency key or executable request. Only root-reviewed D4 applies.
 type RecoverPlan struct {
-	Version                  int               `json:"version"`
-	IssueID                  string            `json:"issue_id"`
-	Scope                    string            `json:"scope"`
-	Mode                     string            `json:"mode"`
-	IssuedNS                 int64             `json:"issued_ns"`
-	ExpiresNS                int64             `json:"expires_ns,omitempty"`
-	Status                   string            `json:"status"`
-	Reason                   string            `json:"reason"`
-	Issue                    *Issue            `json:"issue,omitempty"`
-	OriginalID               string            `json:"original_id,omitempty"`
-	OriginalAction           string            `json:"original_action,omitempty"`
-	OriginalState            string            `json:"original_state,omitempty"`
-	OriginalRevision         int64             `json:"original_revision,omitempty"`
-	BoxID                    string            `json:"box_id,omitempty"`
-	Incarnation              string            `json:"incarnation,omitempty"`
-	ClaimCount               int               `json:"claim_count"`
-	Resources                []string          `json:"affected_resources"`
-	ObserverUID              int               `json:"observer_uid"`
-	OriginalCredentialActive *bool             `json:"original_credential_active,omitempty"`
-	InstallationSHA256       string            `json:"installation_sha256,omitempty"`
-	OriginalSHA256           string            `json:"original_sha256,omitempty"`
-	LedgerSHA256             string            `json:"ledger_sha256,omitempty"`
-	EvidenceEpochNS          int64             `json:"evidence_epoch_ns,omitempty"`
-	EffectiveForwardPolicy   string            `json:"effective_forward_policy,omitempty"`
-	AffectedBoxes            []PlanBoxIdentity `json:"affected_boxes,omitempty"`
+	Version                  int                    `json:"version"`
+	IssueID                  string                 `json:"issue_id"`
+	Scope                    string                 `json:"scope"`
+	Mode                     string                 `json:"mode"`
+	IssuedNS                 int64                  `json:"issued_ns"`
+	ExpiresNS                int64                  `json:"expires_ns,omitempty"`
+	Status                   string                 `json:"status"`
+	Reason                   string                 `json:"reason"`
+	Issue                    *Issue                 `json:"issue,omitempty"`
+	OriginalID               string                 `json:"original_id,omitempty"`
+	OriginalAction           string                 `json:"original_action,omitempty"`
+	OriginalState            string                 `json:"original_state,omitempty"`
+	UnknownIncident          *state.UnknownIncident `json:"unknown_incident,omitempty"`
+	OriginalRevision         int64                  `json:"original_revision,omitempty"`
+	BoxID                    string                 `json:"box_id,omitempty"`
+	Incarnation              string                 `json:"incarnation,omitempty"`
+	ClaimCount               int                    `json:"claim_count"`
+	Resources                []string               `json:"affected_resources"`
+	ObserverUID              int                    `json:"observer_uid"`
+	OriginalCredentialActive *bool                  `json:"original_credential_active,omitempty"`
+	InstallationSHA256       string                 `json:"installation_sha256,omitempty"`
+	OriginalSHA256           string                 `json:"original_sha256,omitempty"`
+	LedgerSHA256             string                 `json:"ledger_sha256,omitempty"`
+	EvidenceEpochNS          int64                  `json:"evidence_epoch_ns,omitempty"`
+	EffectiveForwardPolicy   string                 `json:"effective_forward_policy,omitempty"`
+	AffectedBoxes            []PlanBoxIdentity      `json:"affected_boxes,omitempty"`
 
 	Witness           *recovery.PlanWitness `json:"witness,omitempty"`
 	Leaf              string                `json:"leaf"`
@@ -176,6 +177,9 @@ func (p *RecoverPlan) SetOriginal(o state.DiagnosticOriginal) bool {
 	p.OriginalAction = t.Action
 	p.OriginalState = t.State
 	p.OriginalRevision = t.UpdatedAt
+	if t.State == "UNKNOWN" && o.Incident.Source != "" {
+		p.UnknownIncident = &o.Incident
+	}
 	if t.UUID != "" {
 		p.BoxID = state.SafeDiagnosticRef(t.UUID)
 	}
@@ -246,13 +250,14 @@ func (p *RecoverPlan) SetWitness(w recovery.PlanWitness) {
 		p.Status = "OPERATOR_REVIEW_REQUIRED"
 		p.Reason = w.Reason
 		p.Authority = "LOCAL_ROOT_REVIEW"
-		if w.Reason == "ORIGINAL_NATIVE_RECEIPT_UNAVAILABLE" {
+		if w.Reason == "ORIGINAL_NATIVE_RECEIPT_UNAVAILABLE" || w.Reason == "ORIGINAL_NATIVE_ACK_MISSING" {
 			switch p.OriginalAction {
 			case "box_start", "box_stop", "box_restart":
-				// Current power is not evidence of the historical effect.
-				// The existing expired Update leaf does not cover power.
+				// Current power alone is not evidence of a historical effect
+				// or a contained closure. The reviewed observer failed to
+				// obtain a supported native containment witness.
 				p.Route = "LOCAL_REVIEW_NO_SUPPORTED_APPLY"
-				p.Preconditions = []string{"ORIGINAL_NATIVE_TERMINAL_EVIDENCE_REQUIRED"}
+				p.Preconditions = []string{"ORIGINAL_NATIVE_TERMINAL_EVIDENCE_OR_CONTAINED_LOCAL_PROOF_REQUIRED"}
 			}
 		}
 		return
@@ -263,6 +268,18 @@ func (p *RecoverPlan) SetWitness(w recovery.PlanWitness) {
 	}
 	// Explicit supported leaves; no arbitrary command or generic release.
 	switch w.Kind {
+	case state.RecoveryCloseLocal:
+		switch p.OriginalAction {
+		case "box_start", "box_stop", "box_restart", "box_update":
+		default:
+			p.Block("UNSUPPORTED_RECOVERY_LEAF")
+			return
+		}
+		if p.OriginalState != "UNKNOWN" || w.Reason != state.ContainedLocalClosureReason {
+			p.Block("UNSUPPORTED_RECOVERY_LEAF")
+			return
+		}
+		p.Leaf = state.ReviewedLocalClosureLeaf
 	case state.RecoveryReleaseUpdate:
 		if p.OriginalAction != "box_update" || p.OriginalState != "UNKNOWN" {
 			p.Block("UNSUPPORTED_RECOVERY_LEAF")
@@ -296,6 +313,13 @@ func (p *RecoverPlan) SetWitness(w recovery.PlanWitness) {
 		p.Preconditions = []string{"EXACT_TYPED_CONTAINED_UPDATE", "EXPIRED_ORIGINAL_NATIVE_RECEIPT_AND_IDLE_PROJECT", "STOPPED_PINNED_GPU_FREE_NATIVE_BOX", "FRESH_ORIGINAL_AND_NATIVE_PROOF_REQUIRED", "EXPLICIT_LOCAL_ROOT_APPROVAL_REQUIRED_FOR_CLI_APPLY"}
 		p.Postconditions = []string{"ORIGINAL_REMAINS_UNKNOWN", "EXACT_DURABLE_RECOVERY_RECEIPT", "CLAIM_REVIEWED_RELEASED", "NO_NATIVE_REPLAY", "UNRELATED_PROTECTION_UNCHANGED"}
 	}
+	if p.Leaf == state.ReviewedLocalClosureLeaf {
+		p.Route = "LOCAL_ROOT_REVIEWED_CONTAINED_UNKNOWN_CLOSURE"
+		p.Authority = "LOCAL_ROOT_REVIEW"
+		p.Effects = []string{"RELEASE_ONLY_EXACT_ORIGINAL_BOX_CLAIM", "PRESERVE_ORIGINAL_UNKNOWN_AND_IDEMPOTENCY", "RECORD_SEPARATE_RECOVERY_AND_AUDIT"}
+		p.Preconditions = []string{"EXACT_TYPED_LOCAL_INTENT_AND_CLAIMS", "STOPPED_PINNED_IDLE_NATIVE_BOX_AND_PROJECT", "FRESH_ORIGINAL_AND_NATIVE_PROOF_REQUIRED", "EXPLICIT_LOCAL_ROOT_APPROVAL_REQUIRED_FOR_CLI_APPLY"}
+		p.Postconditions = []string{"ORIGINAL_REMAINS_UNKNOWN", "EXACT_DURABLE_RECOVERY_RECEIPT", "CLAIM_REVIEWED_RELEASED", "NO_NATIVE_REPLAY", "UNRELATED_PROTECTION_UNCHANGED", "FRESH_WORK_REQUIRES_INDEPENDENT_POSTCHECK"}
+	}
 	p.ExpiresNS = p.IssuedNS + RecoverPlanTTL.Nanoseconds()
 	// Digest includes version, exact issue, installation, actor scope,
 	// original revision and proof, bounded resources, leaf and review window.
@@ -315,7 +339,7 @@ func (p RecoverPlan) reviewDigest() string {
 // ReviewMatches is pure structural verification for future D4. It does
 // NOT verify current native state or authorize a caller.
 func (p RecoverPlan) ReviewMatches(now time.Time) bool {
-	return p.Version == RecoverPlanVersion && p.Mode == "SCOPED_V2" && (p.Leaf == "MCP_SETTLE_ORIGINAL_NO_REPLAY" || p.Leaf == state.ReviewedUpdateReleaseLeaf) && p.Status == "REVIEW_READY" && p.CanRepair && p.ApplyAvailable == (p.ObserverUID == 0) && !p.NativeRetried && p.IssuedNS <= now.UnixNano() && now.UnixNano() < p.ExpiresNS && p.ExpiresNS == p.IssuedNS+RecoverPlanTTL.Nanoseconds() && validSHA(p.ReviewSHA256) && p.ReviewSHA256 == p.reviewDigest()
+	return p.Version == RecoverPlanVersion && p.Mode == "SCOPED_V2" && (p.Leaf == "MCP_SETTLE_ORIGINAL_NO_REPLAY" || p.Leaf == state.ReviewedUpdateReleaseLeaf || p.Leaf == state.ReviewedLocalClosureLeaf) && p.Status == "REVIEW_READY" && p.CanRepair && p.ApplyAvailable == (p.ObserverUID == 0) && !p.NativeRetried && p.IssuedNS <= now.UnixNano() && now.UnixNano() < p.ExpiresNS && p.ExpiresNS == p.IssuedNS+RecoverPlanTTL.Nanoseconds() && validSHA(p.ReviewSHA256) && p.ReviewSHA256 == p.reviewDigest()
 }
 
 // MatchesFresh compares all semantic review fields; only observation time

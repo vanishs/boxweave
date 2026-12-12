@@ -21,6 +21,9 @@ func schemaDefinitionFor(version int) (schemaDefinition, error) {
 	case 8:
 		d.ddl, d.indexes = schemaV8()
 		expected = "733d917c7bdb9a71ba101872c78dc84da9b2f39c2b603b4a57c2dd746780bb4e"
+	case 9:
+		d.ddl, d.indexes = schemaUnknownV9()
+		expected = unknownSchemaV9Fingerprint
 	default:
 		return schemaDefinition{}, fmt.Errorf("unsupported schema version %d", version)
 	}
@@ -72,7 +75,16 @@ func registeredSchemaEdges() []schemaMigrationEdge {
 }
 
 func planSchemaMigration(from, to int) ([]schemaMigrationStep, error) {
-	return planSchemaRoute(from, to, registeredSchemaEdges(), schemaDefinitionFor)
+	route, err := planSchemaRoute(from, to, registeredSchemaEdges(), schemaDefinitionFor)
+	if err != nil {
+		return nil, err
+	}
+	for _, step := range route {
+		if _, err := migrationDirectionFor(step, registeredSchemaPairs()); err != nil {
+			return nil, err
+		}
+	}
+	return route, nil
 }
 
 // The generic route planner is private and uses a closed registry. Its

@@ -100,11 +100,15 @@ func (s *Store) admitReadinessTx(ctx context.Context, tx *sql.Tx, a Admission, k
 	if n != 1 {
 		return Receipt{}, ErrNotFound
 	}
+	released, e := effectiveClaimReleasedPredicate(ctx, tx)
+	if e != nil {
+		return Receipt{}, e
+	}
 	// A bounded number of observation jobs per layer; never dispatch a second
 	// probe for an unresolved original or run concurrent waits for one Box.
 	if e = tx.QueryRowContext(ctx, `SELECT count(*) FROM operations o
  WHERE layer=? AND action=? AND state IN ('OBSERVING','DISPATCHING','VERIFYING','UNKNOWN')
- AND NOT EXISTS(SELECT 1 FROM recovery_audit r WHERE r.operation_id=o.id AND r.decision='RELEASED')`, a.Layer, ReadinessAction).Scan(&n); e != nil {
+ AND NOT (`+released+`)`, a.Layer, ReadinessAction).Scan(&n); e != nil {
 		return Receipt{}, e
 	}
 	if n >= 8 {
@@ -112,7 +116,7 @@ func (s *Store) admitReadinessTx(ctx context.Context, tx *sql.Tx, a Admission, k
 	}
 	if e = tx.QueryRowContext(ctx, `SELECT count(*) FROM operations o
  WHERE layer=? AND box_uuid=? AND incarnation=? AND action=? AND state IN ('OBSERVING','DISPATCHING','VERIFYING','UNKNOWN')
- AND NOT EXISTS(SELECT 1 FROM recovery_audit r WHERE r.operation_id=o.id AND r.decision='RELEASED')`, a.Layer, a.BoxUUID, a.Incarnation, ReadinessAction).Scan(&n); e != nil {
+ AND NOT (`+released+`)`, a.Layer, a.BoxUUID, a.Incarnation, ReadinessAction).Scan(&n); e != nil {
 		return Receipt{}, e
 	}
 	if n != 0 {
@@ -183,17 +187,15 @@ func (s *Store) ClaimReadiness(ctx context.Context, id string) error {
 	if n != 1 {
 		return ErrNotFound
 	}
-	// Return the exact durable blocker from the same transaction. The
-	// Only a strictly proven unrelated ordinary Create can be excluded.
-	const busy = `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.id<>? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND (o.action='box_peer_set' OR NOT EXISTS(SELECT 1 FROM recovery_audit r WHERE r.operation_id=o.id AND r.decision='RELEASED'))`
-	if e = admissionBlock(ctx, tx, busy, layer, id); e != nil {
-		var blocker AdmissionBlock
-		if !errors.As(e, &blocker) || !independentUnknownCreateForBox(ctx, tx, blocker, layer, uuid, inc, resource) {
-			return e
-		}
-		if e = admissionBlock(ctx, tx, busy+" AND o.id<>?", layer, id, blocker.OriginalID); e != nil {
-			return e
-		}
+	// Return the actual durable blocker, not an unrelated proved local
+	// original. The bounded proof does not release or retry any original.
+	released, e := effectiveClaimReleasedPredicate(ctx, tx)
+	if e != nil {
+		return e
+	}
+	busy := `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.id<>? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND (o.action='box_peer_set' OR NOT (` + released + `))`
+	if e = readinessScopedBlocker(ctx, tx, layer, uuid, inc, resource, true, busy, layer, id); e != nil {
+		return e
 	}
 	e = tx.QueryRowContext(ctx, "SELECT count(*) FROM exec_output_gc WHERE project=? AND box_uuid=? AND state IN ('DELETE_SENT','REVIEW_REQUIRED')", layer, uuid).Scan(&n)
 	if e != nil {
@@ -233,9 +235,13 @@ func (s *Store) ReadinessAddressAllowed(ctx context.Context, project, uuid, inc,
 // Keep other conflicts (including Project-wide peer/delete effects) until
 // their actual scope is independently established.
 func readOnlyReadinessBlocker(ctx context.Context, tx *sql.Tx, layer, id, uuid, inc, resource string) error {
-	return admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o
+	released, err := effectiveClaimReleasedPredicate(ctx, tx)
+	if err != nil {
+		return err
+	}
+	return readinessScopedBlocker(ctx, tx, layer, uuid, inc, resource, false, `SELECT o.id,o.state FROM operations o
  WHERE o.layer=? AND o.id<>? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')
- AND (o.action='box_peer_set' OR NOT EXISTS(SELECT 1 FROM recovery_audit r WHERE r.operation_id=o.id AND r.decision='RELEASED'))
+ AND (o.action='box_peer_set' OR NOT (`+released+`))
  AND NOT CASE WHEN o.action='box_create' AND o.box_uuid='' AND o.incarnation='' AND json_valid(o.safe_intent)
  THEN coalesce(
    json_extract(o.safe_intent,'$.schema')=2
@@ -354,7 +360,11 @@ func (s *Store) SaveReadiness(ctx context.Context, id, from, to, reason string, 
 	if n != 1 {
 		return ErrState
 	}
-	if _, e = tx.ExecContext(ctx, "INSERT INTO operation_events(operation_id,at,state,safe_detail) VALUES(?,?,?,?)", id, now, to, readinessPrefix+string(raw)); e != nil {
+	if to == "UNKNOWN" {
+		if e = setUnknownEventTx(ctx, tx, id, unknownSourceSystem, systemUnknownReason(reason, ""), readinessPrefix+string(raw), now); e != nil {
+			return e
+		}
+	} else if _, e = tx.ExecContext(ctx, "INSERT INTO operation_events(operation_id,at,state,safe_detail) VALUES(?,?,?,?)", id, now, to, readinessPrefix+string(raw)); e != nil {
 		return e
 	}
 	return tx.Commit()

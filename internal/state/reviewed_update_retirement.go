@@ -33,9 +33,7 @@ func reviewedUpdateRetirementTx(ctx context.Context, tx *sql.Tx, project, id str
  AND r.updated_at=r.created_at AND r.error_class=''
  AND (SELECT count(*) FROM operation_resource_claims c WHERE c.operation_id=r.id)=0
  AND (SELECT count(*) FROM operations n WHERE n.native_operation_id=o.native_operation_id)=1
- AND (SELECT count(*) FROM recovery_audit z WHERE z.operation_id=o.id AND z.decision IN ('RELEASED','RECOVERY_UPDATE_CLAIM_RELEASED'))=2
- AND EXISTS (SELECT 1 FROM operation_events e WHERE e.operation_id=r.id AND e.state='SUCCEEDED' AND e.at=a.at AND e.safe_detail='UPDATE_CLAIM_RELEASED:`+ContainedUpdateReleaseReason+`')
- AND EXISTS (SELECT 1 FROM operation_events e WHERE e.operation_id=o.id AND e.state='UNKNOWN' AND e.at=a.at AND e.safe_detail='CLAIM_RELEASED_LOCAL_REVIEW_NO_REPLAY')`, project, id)
+ AND EXISTS (SELECT 1 FROM operation_events e WHERE e.operation_id=r.id AND e.state='SUCCEEDED' AND e.at=a.at AND e.safe_detail='UPDATE_CLAIM_RELEASED:`+ContainedUpdateReleaseReason+`')`, project, id)
 	if err != nil {
 		return "", "", "", "", err
 	}
@@ -103,7 +101,7 @@ func (o MaintenanceOriginal) ReviewedUpdateRetirementHistory() bool {
 // The ordinary drain still requires all *other* originals to be settled.
 func (l MaintenanceLedger) HasUnsettledRetirementOriginals() bool {
 	for _, o := range l.Originals {
-		if !o.ReviewedUpdateRetirementHistory() {
+		if !o.ReviewedUpdateRetirementHistory() && !o.ReviewedLocalRetirementHistory() {
 			return true
 		}
 	}

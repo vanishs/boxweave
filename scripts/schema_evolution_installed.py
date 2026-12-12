@@ -14,8 +14,9 @@ import tempfile
 import time
 
 from mcp_testkit import LoopbackMCP, MCPToolError, token_from_receipt
-from install_core import HISTORICAL_PREPARATION
-from schema_evolution_demo import ROUTE, VERSIONS
+from install_core import HISTORICAL_PREPARATION, FORWARD_SCHEMA_ROUTES, FORWARD_BASELINE, CURRENT_FORWARD_BASELINE
+
+ROUTE = FORWARD_SCHEMA_ROUTES[((FORWARD_BASELINE, 8), (CURRENT_FORWARD_BASELINE, 9))]
 from n2_installed_lifecycle import tty_run
 
 INSTALLED = Path("/usr/local/bin/boxweave")
@@ -257,11 +258,10 @@ def main(project, source_dir, source_sha, first, second):
     assert os.geteuid() == 0 and os.environ.get("GITHUB_ACTIONS") == "true"
     assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
     source = os.environ["SCHEMA_SOURCE"]
-    assert source in ("1.0.0", "1.1.0", "1.2.0", "1.3.2", "fresh-v8", "demo-v9")
-    demo = source == "demo-v9"
-    target_schema = 9 if demo else 8
-    first_version, second_version = VERSIONS if demo else ("1.4.0-rc.1", "1.4.0-rc.2")
-    wrapper = str(Path(source_dir) / "demo-install.sh") if demo else "install.sh"
+    assert source in ("1.0.0", "1.1.0", "1.2.0", "1.3.2", "fresh-v9")
+    target_schema = 9
+    first_version, second_version = ("1.4.0-rc.1", "1.4.0-rc.2")
+    wrapper = "install.sh"
     assert project == "user-" + command(["id", "-u", "boxweave"]).strip()
     assert digest(INSTALLED) == source_sha and not FENCE.exists() and not STAGED.exists()
     assert all(re.fullmatch("[a-f0-9]{64}", x) for x in (source_sha, first, second))
@@ -282,7 +282,7 @@ def main(project, source_dir, source_sha, first, second):
                        "disk_gib": 2, "internet": False, "start": True}
         with LoopbackMCP(token=token, allow_mutations=True, timeout=60) as client:
             status = client.host_status()
-            assert status["ready"] and status["schema_version"] == 8
+            assert status["ready"] and status["schema_version"] == (9 if source == "fresh-v9" else 8)
             original = call_op(client, "box_create", create_args, "create")
             box_id = original["box_uuid"]
             call_op(client, "box_wait_ready", {"box_id": box_id}, "ready")
@@ -295,11 +295,11 @@ def main(project, source_dir, source_sha, first, second):
             return json.loads(command(["incus", "query", "/1.0/projects/" + project]))["config"]
         old_project = project_config()
         old_inode = LEDGER.stat().st_ino
-        if source != "fresh-v8":
+        if source != "fresh-v9":
             planned = review(a, first, project)
             assert planned["source"]["build"]["state_schema"] == 8
             assert planned["target"]["build"]["state_schema"] == target_schema
-            assert (planned.get("schema_route") or []) == (ROUTE if demo else [])
+            assert (planned.get("schema_route") or []) == ROUTE
             if source in ("1.2.0", "1.1.0", "1.0.0"):
                 assert planned["ready"] and not planned["blockers"]
                 evolution = planned.get("project_evolution")
@@ -311,11 +311,7 @@ def main(project, source_dir, source_sha, first, second):
                     expected[row["key"]] = row["expected"]
                 print("E3C_REVIEWED_PROJECT_KEYS", source, ",".join(row["key"] for row in evolution["changes"]), flush=True)
 
-            if demo:
-                # A genuine published v8 source, real fenced coordinator
-                # interruption and exact original Resume are mandatory.
-                interrupt_migration(a, first, project, planned, folder, wrapper)
-            elif planned.get("blockers") == [HISTORICAL_PREPARATION]:
+            if planned.get("blockers") == [HISTORICAL_PREPARATION]:
                 # Reuse the existing exact terminal test driver. This is a
                 # dedicated hosted fixture, not automated production consent.
                 tty_run(["sh", "install.sh", "--upgrade", "--interactive", "--project", project,
@@ -323,7 +319,7 @@ def main(project, source_dir, source_sha, first, second):
                         [(b"to approve the controller pause:", "STOP " + project + " FOR 1.4.0-rc.1"),
                          (b"to approve this exact historical Project review:", "PREPARE " + project + " FOR 1.4.0-rc.1"),
                          (b"to approve this exact plan:", "UPGRADE " + project + " TO 1.4.0-rc.1")])
-            elif source == "1.3.2" and planned.get("project_evolution"):
+            elif source == "1.3.2":
                 interrupt_migration(a, first, project, planned, folder, wrapper)
             else:
                 wrapped_upgrade(a, first, project, planned, wrapper)
@@ -360,9 +356,9 @@ def main(project, source_dir, source_sha, first, second):
         with closing(sqlite3.connect(LEDGER.as_uri() + "?mode=ro", uri=True)) as db:
             assert db.execute("SELECT version FROM schema_version").fetchall() == [(target_schema,)]
             n = db.execute("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='box_labels'").fetchone()
-            assert n == (int(demo),)
-            if demo:
-                assert db.execute("SELECT count(*) FROM box_labels").fetchone() == (0,)
+            assert n == (0,)
+            for table in ("unknown_incidents", "unknown_closures"):
+                assert db.execute("SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone() == (1,)
         print("E3A_INSTALLED_SCHEMA_EVOLUTION=PASS", source, os.environ["SCHEMA_HEAD"], flush=True)
 
 

@@ -10,6 +10,7 @@ import (
 
 	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/shared/api"
+	"github.com/vanishs/boxweave/internal/native"
 	"github.com/vanishs/boxweave/internal/state"
 )
 
@@ -151,10 +152,21 @@ func projectRepairPending(ctx context.Context, c incus.InstanceServer, db review
 	}
 	pending := ""
 	pendingSHA := ""
-	if len(l.Originals) > 1 {
+	blocking := projectRepairBlockingOriginals(l)
+	if len(l.RepairLocalOriginals) > 0 {
+		digest, e := projectRepairLocalWitness(ctx, l, blocking, func(ctx context.Context, t state.RecoveryTarget) (string, error) {
+			b := t.LifecycleBinding
+			return native.ObserveContainedLocalClient(ctx, c.UseProject(r.Project), t.Layer, t.Name, t.UUID, t.NativeID, b.Bridge, b.ACL, b.MAC, b.IPv4, b.IPv6)
+		})
+		if e != nil {
+			return "", "", e
+		}
+		return "", nativePrepareStateDigest(l.ObservationDigest(), digest), nil
+	}
+	if len(blocking) > 1 {
 		return "", "", errors.New("PROJECT_REPAIR_ORIGINALS_BUSY_OR_UNPROVED")
 	}
-	for _, o := range l.Originals {
+	for _, o := range blocking {
 		if o.State != "UNKNOWN" || o.Action != "box_create" || pending != "" {
 			return "", "", errors.New("PROJECT_REPAIR_ORIGINALS_BUSY_OR_UNPROVED")
 		}
@@ -216,6 +228,40 @@ func projectRepairPending(ctx context.Context, c incus.InstanceServer, db review
 // the projection only identifies whether there is still blocking work.
 // Unlike the normal repair path, historical preparation permits no pending
 // Create or retained Update. It is strictly an offline local migration.
+// Bind the entire retained set to fresh independent native stopped/idle
+// observations. Historical outcome and retained protection are not changed.
+func projectRepairLocalWitness(ctx context.Context, l state.MaintenanceLedger, blocking []state.MaintenanceOriginal, observe func(context.Context, state.RecoveryTarget) (string, error)) (string, error) {
+	refuse := func() (string, error) { return "", errors.New("PROJECT_REPAIR_LOCAL_CONTAINMENT_UNVERIFIED") }
+	if len(blocking) == 0 || len(blocking) > 128 || len(blocking) != len(l.RepairLocalOriginals) || observe == nil {
+		return refuse()
+	}
+	type seal struct{ ID, Original, Native string }
+	seals := make([]seal, 0, len(blocking))
+	for i, p := range l.RepairLocalOriginals {
+		t := p.Original.Target
+		o := blocking[i]
+		if p.Impact != state.ImpactBoxLocal || t.ID != o.ID || t.Layer != l.Project || t.State != "UNKNOWN" || o.ClaimProtection != "RETAINED" || o.BoxUUID != t.UUID || o.Incarnation != t.Incarnation || o.Claims != 1 || !nativePeerGuardSHA256Valid(p.Original.Digest) {
+			return refuse()
+		}
+		h, e := observe(ctx, t)
+		if e != nil || !nativePeerGuardSHA256Valid(h) || ctx.Err() != nil {
+			return refuse()
+		}
+		seals = append(seals, seal{t.ID, p.Original.Digest, h})
+	}
+	return nativePrepareStateDigest("boxweave-project-repair-retained-local-v1", seals), nil
+}
+
+func projectRepairBlockingOriginals(l state.MaintenanceLedger) []state.MaintenanceOriginal {
+	out := []state.MaintenanceOriginal{}
+	for _, o := range l.Originals {
+		if !o.ReviewedProjectRepairHistory() {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
 func historicalProjectRepairLedgerWitness(l state.MaintenanceLedger, readErr error) (string, error) {
 	switch {
 	case readErr != nil:
@@ -226,7 +272,7 @@ func historicalProjectRepairLedgerWitness(l state.MaintenanceLedger, readErr err
 		return "", errors.New("PROJECT_REPAIR_HISTORICAL_ORPHAN_NETWORK_RECORDS")
 	case len(l.LegacyPending) != 0 || len(l.LegacyCompactions) != 0:
 		return "", errors.New("PROJECT_REPAIR_HISTORICAL_LEGACY_WORK_PENDING")
-	case len(forwardBlockingOriginals(l)) != 0:
+	case len(projectRepairBlockingOriginals(l)) != 0:
 		return "", errors.New("PROJECT_REPAIR_HISTORICAL_LEDGER_UNSETTLED")
 	default:
 		return nativePrepareStateDigest(l.ObservationDigest(), ""), nil
@@ -290,7 +336,8 @@ func observeProjectRepairForRequest(ctx context.Context, p Plan, request *state.
 	defer db.Close()
 	// Both observations must use the same historical classification and bind
 	// the complete ledger, including reviewed releases. The normal CLI/MCP
-	// repair and its pending-Create rules are unchanged.
+	// repair additionally permits a freshly proved independent local set or
+	// the existing exact pending-Create exception, never both.
 	readPending := func() (string, string, error) {
 		if p.SourceBinary == "" {
 			return projectRepairPending(ctx, c, db, r, request)
@@ -423,7 +470,7 @@ func projectRepairPendingFailureClass(err error) string {
 		return "PROJECT_REPAIR_PENDING_ORIGINAL_UNVERIFIED"
 	}
 	switch err.Error() {
-	case "PROJECT_REPAIR_LEDGER_UNVERIFIED", "PROJECT_REPAIR_ORIGINALS_BUSY_OR_UNPROVED", "PROJECT_REPAIR_PENDING_ROOT_EFFECT_UNVERIFIED", "PROJECT_REPAIR_PENDING_NATIVE_IDLE_UNVERIFIED", "PROJECT_REPAIR_PENDING_INSTANCE_UNVERIFIED", "PROJECT_REPAIR_PENDING_IDENTITY_UNVERIFIED",
+	case "PROJECT_REPAIR_LEDGER_UNVERIFIED", "PROJECT_REPAIR_ORIGINALS_BUSY_OR_UNPROVED", "PROJECT_REPAIR_LOCAL_CONTAINMENT_UNVERIFIED", "PROJECT_REPAIR_PENDING_ROOT_EFFECT_UNVERIFIED", "PROJECT_REPAIR_PENDING_NATIVE_IDLE_UNVERIFIED", "PROJECT_REPAIR_PENDING_INSTANCE_UNVERIFIED", "PROJECT_REPAIR_PENDING_IDENTITY_UNVERIFIED",
 		"DISCARD_CREATE_INTENT_OR_RESERVATION_UNVERIFIED", "DISCARD_CREATE_CONFLICT_SCOPE_UNVERIFIED", "DISCARD_CREATE_DIAGNOSTIC_ORIGINAL_UNVERIFIED", "DISCARD_ORIGINAL_OR_CLAIMS_UNVERIFIED",
 		"DISCARD_NATIVE_INVENTORY_UNVERIFIED", "DISCARD_NATIVE_IDENTITY_CONFLICT", "DISCARD_NATIVE_ADDRESS_CONFLICT", "DISCARD_NATIVE_FORWARD_REFERENCE", "DISCARD_NATIVE_IDENTITY_UNVERIFIED", "DISCARD_NATIVE_LEASES_UNVERIFIED", "DISCARD_NATIVE_LEASE_REFERENCE", "DISCARD_NATIVE_FORWARDS_UNVERIFIED", "DISCARD_NATIVE_UUID_UNVERIFIED", "DISCARD_NATIVE_ACL_ABSENCE_UNVERIFIED":
 		return err.Error()

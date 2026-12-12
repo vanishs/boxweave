@@ -47,7 +47,7 @@ func forwardManifestBytes(m Manifest) ([]byte, error) {
 func validateForwardReceipt(r ForwardUpgradeReceipt) error {
 	transition, err := forwardUpgradeTransition(r.Review.Source, r.Review.Target)
 	route, routeErr := forwardSchemaRouteFor(r.Review.Source, r.Review.Target)
-	if r.CandidateState != "" || r.RecoveryHint != "" || err != nil || routeErr != nil || !slices.Equal(route, r.Review.SchemaRoute) || transition != "FORWARD" || r.Schema != forwardReceiptSchemaFor(route, r.Review.ProjectEvolution != nil) || r.Review.Schema != forwardReviewSchemaFor(route, r.Review.ProjectEvolution != nil) ||
+	if r.CandidateState != "" || r.RecoveryHint != "" || err != nil || routeErr != nil || !slices.Equal(route, r.Review.SchemaRoute) || (transition != "FORWARD" && transition != "DOWNGRADE") || r.Schema != forwardReceiptSchemaFor(route, r.Review.ProjectEvolution != nil) || r.Review.Schema != forwardReviewSchemaFor(route, r.Review.ProjectEvolution != nil) ||
 		r.Review.Baseline != r.Review.Source.Build.ForwardBaseline || r.Review.Transition != transition ||
 		r.Review.ReviewSHA256 != forwardReviewDigest(r.Review) ||
 		!validRetirementReviewSHA(r.Review.HostSHA256) || !validRetirementReviewSHA(r.Review.ManifestSHA) ||
@@ -61,6 +61,9 @@ func validateForwardReceipt(r ForwardUpgradeReceipt) error {
 		r.SourceManifest.BinaryPath != "/usr/local/bin/boxweave" || r.SourceManifest.Socket != "/var/lib/incus/unix.socket.user" ||
 		!forwardReceiptPhaseValid(r.Phase, len(route) != 0 || r.Review.ProjectEvolution != nil) {
 		return errors.New("UPGRADE_RECEIPT_IDENTITY_UNVERIFIED")
+	}
+	if transition == "DOWNGRADE" && (r.Review.ProjectEvolution != nil || r.Review.DeliveryUnitSHA256 != "" || r.Phase == "STARTING") {
+		return errors.New("DOWNGRADE_INCOMPATIBLE_RECEIPT")
 	}
 	if r.Review.ProjectEvolution != nil && !r.Review.ProjectEvolution.valid() {
 		return errors.New("UPGRADE_RECEIPT_PROJECT_EVOLUTION_INVALID")
@@ -102,8 +105,12 @@ func validateForwardReceipt(r ForwardUpgradeReceipt) error {
 }
 
 func readForwardReceipt() (ForwardUpgradeReceipt, error) {
+	return readForwardReceiptPath(forwardFencePath)
+}
+
+func readForwardReceiptPath(path string) (ForwardUpgradeReceipt, error) {
 	var r ForwardUpgradeReceipt
-	raw, st, err := diagnosticReadFile(forwardFencePath, 0, false, 65536)
+	raw, st, err := diagnosticReadFile(path, 0, false, 65536)
 	if err != nil {
 		return r, err
 	}

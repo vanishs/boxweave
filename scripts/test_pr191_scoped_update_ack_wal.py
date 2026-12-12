@@ -1,5 +1,8 @@
 """Private oracle tests; no native fixture is executed by this suite."""
+import hashlib
+import json
 import unittest
+from unittest.mock import patch
 from pr191_scoped_update_ack_wal import ack_proof, restart_proof
 
 
@@ -48,6 +51,26 @@ class AckOracle(unittest.TestCase):
 
 
 class RestartOracle(unittest.TestCase):
+    def setUp(self):
+        at=2
+        reason="PROCESS_RESTART_OR_LOST_ACK"
+        self.marker="UNKNOWN_PROVENANCE_V1:"+hashlib.sha256(json.dumps(
+            ["boxweave-unknown-provenance-v1","original","SYSTEM",reason,False,at],
+            separators=(",",":")).encode()).hexdigest()
+        def evidence(query, args):
+            assert args==("original",)
+            if "unknown_incidents" in query:
+                return [("SYSTEM",reason,0,at)]
+            if "operation_events" in query:
+                return [(at,self.marker),(at,reason)]
+            raise AssertionError(query)
+        # Source fixture only; never query the installed host.
+        guard=patch("pr191_scoped_update_ack_wal.system_unknown_events",
+                    side_effect=lambda query, oid, expected: __import__(
+                        "unknown_test_evidence").system_unknown_events(evidence,oid,expected))
+        guard.start()
+        self.addCleanup(guard.stop)
+
     def fixture(self, committed):
         cp = {"update_id": "original", "tracking_id": "tracking", "box_id": "uuid"}
         live = ("VERIFYING", "native") if committed else ("DISPATCHING", "")
@@ -59,7 +82,8 @@ class RestartOracle(unittest.TestCase):
         cut = ([identity + (1, "")], claims, events, [])
         after_identity = identity[:2] + ("UNKNOWN",) + identity[3:]
         after = ([after_identity + (2, "PROCESS_RESTART_OR_LOST_ACK")], claims,
-                 events + [(len(events) + 1, "UNKNOWN", "PROCESS_RESTART_OR_LOST_ACK")], [])
+                 events + [(len(events) + 1, "UNKNOWN", self.marker),
+                           (len(events) + 2, "UNKNOWN", "PROCESS_RESTART_OR_LOST_ACK")], [])
         final = dict(zip(("operation_id", "tracking_id", "state", "native_operation_id",
                           "box_uuid", "incarnation"), after_identity))
         return cut, after, final, cp, live, "project", "name"

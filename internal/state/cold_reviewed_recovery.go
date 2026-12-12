@@ -44,10 +44,19 @@ func (s *ColdReviewedRecovery) ReadScopedTerminalPeerPolicy(ctx context.Context,
 	return s.snapshot.store.ReadScopedTerminalPeerPolicy(ctx, project, bridge)
 }
 func (s *ColdReviewedRecovery) ReadRootProjectRepairLedger(ctx context.Context, project string, r *ProjectRepairRequest) (MaintenanceLedger, error) {
-	if r != nil {
+	if r != nil || !SafeDiagnosticProject(project) {
 		return MaintenanceLedger{}, ErrInvalid
 	}
-	return s.snapshot.ReadScopedMaintenanceLedger(ctx, project)
+	tx, e := s.snapshot.store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if e != nil {
+		return MaintenanceLedger{}, e
+	}
+	defer tx.Rollback()
+	l, e := readProjectRepairEvidenceLedgerTx(ctx, tx, project, "")
+	if e != nil {
+		return l, e
+	}
+	return l, tx.Commit()
 }
 func (s *ColdReviewedRecovery) ReadRootDiscardCreate(ctx context.Context, project, bridge, id, uuid string) (DiscardCreateOriginal, error) {
 	tx, e := s.snapshot.store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})

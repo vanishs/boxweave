@@ -8,7 +8,7 @@ import (
 	"github.com/vanishs/boxweave/internal/state"
 )
 
-const schema9ForwardBaseline = "scoped-v2-forward-v3"
+const schema9ForwardBaseline = ForwardBaseline
 
 func schemaMigrationReceiptFixture(t *testing.T) ForwardUpgradeReceipt {
 	t.Helper()
@@ -19,8 +19,12 @@ func schemaMigrationReceiptFixture(t *testing.T) ForwardUpgradeReceipt {
 	r.SourceManifest.StateSchema = 0
 	r.Review.Target.Build.ForwardBaseline = schema9ForwardBaseline
 	r.Review.Target.Build.StateSchema = 9
+	r.Review.Target.Build.Version = "1.4.0-rc.1"
 	r.Review.Baseline = legacyForwardBaseline
-	route := []state.ForwardSchemaStep{{From: 8, To: 9, ID: "test-only"}}
+	route, err := state.ForwardSchemaRoute(8, 9)
+	if err != nil {
+		t.Fatal(err)
+	}
 	r.Review.SchemaRoute = route
 	r.Review.Schema = forwardReviewSchemaFor(route)
 	r.Schema = forwardReceiptSchemaFor(route)
@@ -30,8 +34,8 @@ func schemaMigrationReceiptFixture(t *testing.T) ForwardUpgradeReceipt {
 
 func TestForwardSchemaMigrationReceiptRouteAndPhases(t *testing.T) {
 	r := schemaMigrationReceiptFixture(t)
-	if err := validateForwardReceipt(r); err == nil {
-		t.Fatal("production accepted test-only schema route")
+	if err := validateForwardReceipt(r); err != nil {
+		t.Fatal(err)
 	}
 	if m := forwardTargetManifest(r); m.ForwardBaseline != schema9ForwardBaseline || m.StateSchema != 9 {
 		t.Fatal("target manifest did not bind schema")
@@ -52,8 +56,8 @@ func TestForwardSchemaMigrationReceiptRouteAndPhases(t *testing.T) {
 				x.NativeAfter = &w
 			}
 		}
-		if err := validateForwardReceipt(x); err == nil {
-			t.Fatal(tc.phase, "production accepted test-only route")
+		if err := validateForwardReceipt(x); err != nil {
+			t.Fatal(tc.phase, err)
 		}
 		if got := forwardReceiptSchemaEndpoints(x); !reflect.DeepEqual(got, tc.versions) {
 			t.Fatal(tc.phase, got)
@@ -89,7 +93,7 @@ func TestForwardSchemaMigrationReceiptRouteAndPhases(t *testing.T) {
 func TestForwardSchemaMigrationRejectsWrongLineageAndDevelopmentSource(t *testing.T) {
 	r := schemaMigrationReceiptFixture(t)
 	from, to := r.Review.Source, r.Review.Target
-	if got, err := forwardUpgradeTransition(from, to); err == nil {
+	if got, err := forwardUpgradeTransition(from, to); err != nil || got != "FORWARD" {
 		t.Fatal(got, err)
 	}
 	from.Build.Version = "1.0.0-dev.1"

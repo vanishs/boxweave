@@ -506,7 +506,7 @@ def expected_jobs(path,route,event,same_repo):
                          ("fresh","compression-upgrade","interception-upgrade","legacy-unset","legacy-exact")})
         else:
             jobs.update({name:state for name in ("upgrade_120","upgrade_110","upgrade_100",
-                        "baseline (1.3.2)","baseline (fresh-v8)","demo")})
+                        "baseline (1.3.2)","baseline (fresh-v8)","baseline (fresh-v9)","demo")})
         return jobs
     if path==FORWARD and event=="pull_request":
         return {"install-policy ("+m+")":"REQUIRED" if same_repo else "SKIP_BY_SCOPE" for m in ("fresh","legacy-unset","legacy-exact")}

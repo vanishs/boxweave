@@ -81,9 +81,20 @@ with sqlite3.connect("file:/var/lib/boxweave/ledger.sqlite?mode=ro",uri=True) as
         assert row==("UNKNOWN",e["observed_native_uuid"],e["original_native_operation_id"]),row
         assert db.execute("SELECT count(*) FROM recovery_audit WHERE operation_id=? AND decision='RELEASED'",(op,)).fetchone()==(0,)
         assert db.execute("SELECT count(*) FROM recovery_audit WHERE operation_id=? AND decision='RECOVERY_IDENTITY_BOUND'",(op,)).fetchone()==(1,)
-        assert db.execute("SELECT count(*) FROM operation_events WHERE operation_id=? AND state='UNKNOWN'",(op,)).fetchone()==(2,)
-    original=orig.execute("SELECT seq,at,safe_detail FROM operation_events WHERE operation_id=? AND state='UNKNOWN' ORDER BY seq LIMIT 1",(op,)).fetchone()
-    assert cl.execute("SELECT seq,at,safe_detail FROM operation_events WHERE operation_id=? AND state='UNKNOWN' ORDER BY seq LIMIT 1",(op,)).fetchone()==original
+        version=db.execute("SELECT version FROM schema_version").fetchone()[0]
+        unknown_rows=db.execute("SELECT seq,at,safe_detail FROM operation_events WHERE operation_id=? AND state='UNKNOWN' ORDER BY seq",(op,)).fetchall()
+        if version==9:
+            import hashlib
+            source,reason,synthetic,at=db.execute("SELECT source,reason,synthetic,recorded_at FROM unknown_incidents WHERE operation_id=?",(op,)).fetchone()
+            assert source=="SYSTEM" and synthetic==0 and at>0
+            marker="UNKNOWN_PROVENANCE_V1:"+hashlib.sha256(json.dumps(
+                ["boxweave-unknown-provenance-v1",op,source,reason,False,at],separators=(",",":"),ensure_ascii=True).encode()).hexdigest()
+            assert len(unknown_rows)==3 and unknown_rows[0][1:]==(at,marker) and unknown_rows[1][1]==at,unknown_rows
+        else:
+            assert version==8 and len(unknown_rows)==2,unknown_rows
+    originals=orig.execute("SELECT seq,at,safe_detail FROM operation_events WHERE operation_id=? AND state='UNKNOWN' ORDER BY seq",(op,)).fetchall()
+    copied=cl.execute("SELECT seq,at,safe_detail FROM operation_events WHERE operation_id=? AND state='UNKNOWN' ORDER BY seq",(op,)).fetchall()
+    assert copied[:-1]==originals[:-1] and copied[-1][2]==originals[-1][2]
     assert cl.execute("SELECT actor_id,native_operation_id FROM operations WHERE id=?",(rid,)).fetchone()==("host-local:s5a2-ci-reviewer","")
 print("S5A2_NATIVE_STAGED_ROOT_CLI_MCP_PARITY_NO_REPLAY=PASS")
 PY

@@ -74,6 +74,65 @@ class LifecycleTests(unittest.TestCase):
         self.assertIn("--approve-local",argv)
         self.assertEqual(argv[-2:],["--expect-snapshot-sha256",SNAPSHOT])
 
+    def drain_fixture(self):
+        box="73b18cd7-b7fd-4e93-afd9-a0e4afc5a57d"
+        scope={"boxes":[{"uuid":box,"incarnation":box,"create_proof":True,"binding_state":"PINNED"}],
+               "peers":[],"forwards":[],"retired":[],"power":{box:"Stopped"},
+               "reviewed_updates":[{"id":"a"*32,"box_uuid":box,"proof":"b"*64,"typed_local":True}]}
+        plan={"schema":1,"mode":lifecycle.DRAIN_MODE,"project":PROJECT,"scope":"full",
+              "host_machine_id_sha256":HOST,"retention":"retain","ready":True,"blockers":[],
+              "capture":{"blockers":[],"immutable":{"installed":self.sha},"witness":{"ledger":"c"*64},
+                         "scope":scope},
+              "steps":[{"action":"box_stop","box":box},{"action":"box_delete","box":box}]}
+        plan["review_sha256"]=lifecycle.sha(b"boxweave-scoped-normal-drain-v1\n"+lifecycle.canonical(plan))
+        snapshot=lifecycle.sha(b"boxweave-local-lifecycle-snapshot-v1\n"+lifecycle.canonical({
+            "host":HOST,"project":PROJECT,"action":"full","snapshot":plan,"evidence":None}))
+        return plan,{**plan,"snapshot_action":"full","snapshot_sha256":snapshot}
+
+    def test_normal_drain_binds_actual_plan_and_separate_handoff(self):
+        from copy import deepcopy
+        plan,view=self.drain_fixture()
+        native=lifecycle.native_review("retirement",json.dumps(view),PROJECT,self.sha)
+        bound={**self.bound,"action":"retirement"}
+        self.assertEqual(native["drain_plan"],plan)
+        self.assertIn(view["snapshot_sha256"],lifecycle.apply_argv(bound,native))
+        for change in ({"ready":False},{"offline_entry":True},{"blockers":["DRAIN_UNSETTLED_ORIGINALS"]},
+                       {"snapshot_sha256":"0"*64},{"steps":[]},{"host_machine_id_sha256":"9"*64}):
+            with self.assertRaises(ValueError):
+                lifecycle.native_review("retirement",json.dumps({**view,**change}),PROJECT,self.sha)
+        archive=self.base/"retired-fixture"
+        archive.mkdir()
+        actor="1"*32
+        drain={"schema":1,"phase":"DRAINED","project":PROJECT,"binary_sha256":self.sha,
+               "review_sha256":native["review"],"approved_plan":plan,"actor":{"id":actor},
+               "steps":[{**step,"key":"scoped-drain-"+actor+"-"+str(i)} for i,step in enumerate(plan["steps"])],
+               "index":2,"completed":[{"id":"2"*32},{"id":"3"*32}]}
+        drain_path=archive/"drain-receipt.json"
+        plan_path=archive/"review.json"
+        def record(path,cap):
+            return file_record(path,cap)
+        def write_records(d):
+            drain_path.write_text(json.dumps(d))
+            final={"mode":"SCOPED_PEER_FRESH_V2","project":PROJECT,"scope":"full",
+                   "ready":True,"blockers":[],"host_machine_id_sha256":HOST,
+                   "drain_approved_review":native["review"],"drain_receipt":record(drain_path,1024*1024),
+                   "binary":{"sha256":self.sha}}
+            final["review_sha256"]=lifecycle.sha(lifecycle.canonical({k:v for k,v in final.items() if k!="ready"}))
+            plan_path.write_text(json.dumps(final))
+            return {"approved_review_sha256":final["review_sha256"]}
+        with patch("bob_lifecycle.scoped_private_dir"),patch("bob_lifecycle.scoped_private_file",side_effect=record):
+            outcome=write_records(drain)
+            self.assertNotEqual(outcome["approved_review_sha256"],native["review"])
+            self.assertTrue(lifecycle.drain_archive_matches(archive,outcome,native,bound))
+            for change in ({"phase":"DRAINING"},{"index":1},{"review_sha256":"0"*64},
+                           {"completed":[{"id":"2"*32},{"id":"2"*32}]}):
+                self.assertFalse(lifecycle.drain_archive_matches(archive,write_records({**drain,**change}),native,bound))
+            outcome=write_records(drain)
+            changed=deepcopy(drain)
+            changed["approved_plan"]["steps"]=[]
+            drain_path.write_text(json.dumps(changed))
+            self.assertFalse(lifecycle.drain_archive_matches(archive,outcome,native,bound))
+
     def test_upgrade_exact_predecessor_and_target(self):
         installed = {"path":"/usr/local/bin/boxweave","sha256":"7"*64,"size":123}
         bound = {**self.bound,"action":"upgrade","installed":installed,"installed_commit":"8"*40}
@@ -117,6 +176,49 @@ class LifecycleTests(unittest.TestCase):
                "review_sha256":REVIEW}
         return now,bound,value
 
+    def test_doctor_issue_lookup_is_exact_and_read_only(self):
+        from copy import deepcopy
+        now,bound,plan=self.issue_fixture()
+        original=bound["original"]
+        issue=bound["issue"]
+        report={"diagnostic":{"version":1,"scope":PROJECT,"database":{"state":"OBSERVED"},
+                              "ledger":{"active_truncated":False,"active_operations":[
+                                  {"original_id":original,"state":"UNKNOWN","claim_protection":"RETAINED"}]},
+                              "issues":[{"id":issue,"original_id":original,"classification":"UNVERIFIED",
+                                         "repairability":"HOST_REVIEW_REQUIRED"}]}}
+        self.assertEqual(lifecycle.doctor_issue_for_original(report,PROJECT,original),issue)
+        for modify in (
+            lambda d:d.update(scope="user-99"),
+            lambda d:d["database"].update(state="UNVERIFIED"),
+            lambda d:d["ledger"].update(active_truncated=True),
+            lambda d:d["ledger"]["active_operations"][0].update(claim_protection="REVIEWED_RELEASED"),
+            lambda d:d["issues"][0].update(classification="HISTORICAL"),
+            lambda d:d["issues"].append({**d["issues"][0],"id":"d1-"+"a"*64}),
+            lambda d:d["issues"][0].update(original_id="a"*32),
+        ):
+            bad=deepcopy(report)
+            modify(bad["diagnostic"])
+            with self.assertRaises(ValueError):
+                lifecycle.doctor_issue_for_original(bad,PROJECT,original)
+        def observe(root,argv,directory,name):
+            if name=="doctor":
+                return {"exit_code":1,"verdict":"REVIEW_REQUIRED"},report
+            self.assertIn(issue,argv)
+            (directory/"plan.stdout.json").write_text(json.dumps(plan))
+            return {"exit_code":0,"verdict":"OBSERVED"},plan
+        def bind(*args,**kwargs):
+            return {**bound,"issue":None} if kwargs.get("discover_issue") else bound
+        with patch("bob_lifecycle.binding",side_effect=bind),patch(
+                "bob_lifecycle.observed_json",side_effect=observe) as native,patch(
+                "bob_lifecycle.time.time_ns",return_value=now),patch("bob_lifecycle.invoke") as dispatch:
+            result=lifecycle.review(self.root,COMMIT,self.base/"discovery",action="recover-issue",
+                                    project=PROJECT,original=original)
+            self.assertEqual(result["verdict"],"PLAN_READY_FOR_EXPLICIT_REVIEW")
+            self.assertEqual(result["binding"]["issue"],issue)
+            self.assertFalse(result["approval_granted"])
+            self.assertEqual(native.call_count,2)
+            dispatch.assert_not_called()
+
     def test_issue_review_exact_original_and_expiry(self):
         now,bound,value=self.issue_fixture()
         parsed=lifecycle.issue_review(json.dumps(value),bound,now_ns=now)
@@ -154,6 +256,42 @@ class LifecycleTests(unittest.TestCase):
             self.assertEqual(result["verdict"],"DURABLE_REVIEW_VERIFIED")
             self.assertEqual(result["next_check"],"INDEPENDENT_ORIGINAL_OPERATION_AND_ACTIVITY")
             self.assertEqual(lifecycle.verify(self.root,bound,{"review":REVIEW,"leaf":lifecycle.RECOVERY_LEAVES[0]},directory)["verdict"],"REVIEW_REQUIRED")
+
+    def test_local_closure_requires_its_exact_durable_receipt(self):
+        now,bound,value=self.issue_fixture()
+        leaf="LOCAL_CLOSE_CONTAINED_ORIGINAL_NO_REPLAY"
+        value["leaf"]=leaf
+        native=lifecycle.issue_review(json.dumps(value),bound,now_ns=now)
+        self.assertEqual(native["leaf"],leaf)
+        directory=self.base/"local-closure"
+        directory.mkdir()
+        path=directory/"apply.log"
+        result={"review_sha256":REVIEW,"native_retried":False,
+                "native_postcheck":"NOT_REPROBED_AFTER_LEDGER_COMMIT",
+                "recovery":{"original_operation_id":bound["original"],"disposition":"LOCAL_CLAIM_CLOSED",
+                            "operation":{"operation_id":"9"*32,"state":"SUCCEEDED"}},
+                "postcheck":{"state":"DURABLE_ORIGINAL_POSTSTATE_VERIFIED",
+                             "original_state":"UNKNOWN","original_protection":"REVIEWED_RELEASED"}}
+        with patch("bob_lifecycle.INSTALLED",self.binary):
+            path.write_text(json.dumps(result))
+            actual=lifecycle.verify(self.root,bound,native,directory)
+            self.assertEqual(actual["verdict"],"DURABLE_REVIEW_VERIFIED")
+            self.assertEqual(actual["next_check"],"INDEPENDENT_ORIGINAL_OPERATION_AND_ACTIVITY")
+            from copy import deepcopy
+            for key, change in (
+                ("recovery", {"disposition":"UPDATE_CLAIM_RELEASED"}),
+                ("recovery", {"disposition":"SETTLED"}),
+                ("recovery", {"original_operation_id":"0"*32}),
+                ("recovery", {"operation":{"operation_id":bound["original"],"state":"SUCCEEDED"}}),
+                ("postcheck", {"original_state":"SUCCEEDED"}),
+                ("postcheck", {"original_protection":"RETAINED"}),
+            ):
+                bad=deepcopy(result)
+                bad[key].update(change)
+                path.write_text(json.dumps(bad))
+                self.assertEqual(lifecycle.verify(self.root,bound,native,directory)["verdict"],"REVIEW_REQUIRED")
+            path.write_text(json.dumps({**result,"native_retried":True}))
+            self.assertEqual(lifecycle.verify(self.root,bound,native,directory)["verdict"],"REVIEW_REQUIRED")
 
     def test_issue_apply_passes_exact_stdin_and_keeps_distinct_result(self):
         now,bound,value=self.issue_fixture()

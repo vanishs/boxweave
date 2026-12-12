@@ -38,7 +38,7 @@ class DevelopmentPlan(unittest.TestCase):
 
     def test_every_lane_has_original_pr_flags_and_local_candidates(self):
         self.assertEqual(lanes.modes("development"), lanes.modes("pr"))
-        self.assertEqual(len(lanes.modes("development")), 32)
+        self.assertEqual(len(lanes.modes("development")), 33)
         for lane in lanes.modes("pr"):
             with self.subTest(lane=lane):
                 self.select(lane)
@@ -46,7 +46,7 @@ class DevelopmentPlan(unittest.TestCase):
                 dev = lanes.development_plan(self.env, SOURCE)
                 self.assertEqual(dev, {**pr, "stage": "development"})
                 self.assertEqual(lanes.verify_env({**self.env, **dev["env"]}), dev)
-                self.assertEqual(dev["candidate_a"], "n2-a")
+                self.assertEqual(dev["candidate_a"], "unknown-lab" if lane == "scoped-unknown-lab" else "n2-a")
                 self.assertEqual(dev["proof"], "PLAN_ONLY")
 
     def test_reject_foreign_protected_or_wrong_context(self):

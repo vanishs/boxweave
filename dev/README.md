@@ -185,7 +185,7 @@ effect is performed by import.
 
 The same optional CLI exposes a typed `lifecycle-plan`, `lifecycle-apply`
 and `lifecycle-inspect` interface. Initial adapters cover exact fresh install,
-empty scoped retirement, forward upgrade and Project policy repair. Use an
+empty scoped retirement, normal reviewed Drain, forward upgrade, Project policy repair and issue-bound recovery. Use an
 exact matching clean source checkout;
 fresh install and upgrade require the verified candidate binary and SHA-256;
 upgrade also binds the exact predecessor with --installed-commit.
@@ -205,18 +205,28 @@ review. This dispatches only the matching documented native apply, with its
 original exact review checks. The explicit approval must come from the
 authorized caller; the read-only pipeline cannot grant it. The result
 records native exit and bounded postconditions. Inspect the same directory
-after interruption; do not replay an uncertain effect. Nonempty retirement,
-resume and arbitrary shell commands are not implemented
-by this initial execution adapter. Native operator workflows remain intact.
+after interruption; do not replay an uncertain effect. Normal reviewed online Drain validates its separate archived handoff. Exceptional offline retirement, resume and arbitrary shell commands are not implemented by this execution adapter. Native operator workflows remain intact.
 
-Issue-bound recovery uses `lifecycle-plan --kind recover-issue --issue ID
---original OPERATION_ID` against the exact installed source. Apply requires
+Issue-bound recovery uses `lifecycle-plan --kind recover-issue --original OPERATION_ID` against the exact installed source. Supply `--issue ID` to select an exact issue, or omit it for a current scoped Doctor lookup that refuses ambiguous or non-retained originals. Apply requires
 the separately reviewed receipt, explicit local approval, reviewer and
 distinct recovery key. The original native JSON is passed unchanged to the
 native CLI. Expired or unsupported reviews refuse without dispatch. A
 `DURABLE_REVIEW_VERIFIED` result records the native durable postcheck, not
 independent Native settlement or a successful original effect. Follow the
 same original Operation and Activity with an independently authorized client.
+Use the read-only `recovery-observe --review-dir REVIEW_DIR --receipt-sha256 SHA
+--output-dir NEW_EVIDENCE_DIR --token-file EXISTING_AUTHORIZED_TOKEN_FILE`
+(or `--token-env` with an existing authorized environment variable).
+The helper verifies the exact recorded local intent and successful durable
+postcheck, then reads the original, separate recovery and Activity evidence
+through the existing loopback client without mutation authority. It writes
+private independent observation records in the new directory. Expiry of the
+original approved plan does not prevent reading its historical receipt, and
+does not authorize another Apply. `INDEPENDENT_DURABLE_RECOVERY_VERIFIED`
+requires matching scoped original identity, exact recovery link and disposition,
+claim protection, Activity provenance and audit. Missing or inconsistent
+evidence requires review. Native live poststate and restored new work remain
+separate checks; a reviewed closure preserves UNKNOWN. No credential issuance.
 
 For an independently authorized file Artifact recipient, the typed
 `artifact-handoff` pipeline stage binds project, expected_commit, artifact_id,
@@ -404,3 +414,37 @@ Select a profile only when using the CLI. Match the actual environment and task 
 ## Local commit batches
 
 Reuse the authorized workspace across slices; follow the [fast development policy](../docs/development/AGENT_WORKFLOW.md#fast-development-strict-acceptance) and [current evidence guidance](../.agents/skills/boxweave-verification/references/evidence.md#retained-helpers-use-only-for-a-concrete-gap) for optional committed batch and manifest-only delivery. Exit 3 denotes delivery limitation after passing local checks. Historical command details remain in the [retained verification reference](skills/verification/SKILL.md#committed-local-batch-candidate).
+
+### Disposable UNKNOWN fixture workflow (P5)
+
+The `boxweave_lab` build tag is for dedicated disposable acceptance
+installations only, not published candidates. Its build-info has
+`unknown_lab_enabled: true`; default builds omit the marker and cannot
+invoke the lab routes. The ordinary exact release candidate check rejects
+the marked build. Enrollment requires an empty verified Schema 9
+installation, inactive controller, existing authorized direct actor and
+explicit root-local review. Only fresh, stopped, actor-created fixture
+Boxes in that installation qualify (at most three); no existing ordinary
+workload can be enrolled. The root-owned volatile enrollment expires
+after one hour or reboot, and each native review after two minutes.
+
+The local lab-only commands are `lab-unknown-enroll`,
+`lab-unknown-inject` (USER_CLI), and `lab-unknown-developer` (DEV_TOOLS).
+They use distinct review/apply steps and explicit approval. The initial
+fixture actions are box_start, box_stop and box_restart; a synthetic
+UNKNOWN never dispatches the requested native action. The reason is a
+bounded code, not proof or authorization. Same-key replay returns the
+original identity, while a changed payload or source conflicts.
+
+For already-authorized BOB work, `scripts/bob_local.py --help` lists the
+typed `unknown-lab-*` receipt routes: enrollment plan/apply, fixture
+creation, injection plan/apply, recovery plan/apply and new-work
+verification. Use the exact prior review/fixture receipt and SHA-256;
+the adapter derives the original Create/UNKNOWN/recovery binding. The
+existing authorized MCP client is used for creation and observation.
+Explicit local review and separately authorized service stop/start remain
+required; the helper does not issue credentials, operate arbitrary
+workloads or automatically approve a mutation. The original UNKNOWN
+remains historical and released after closure, while independent new
+work must succeed and be observed natively. Source tests do not establish
+installed-lab acceptance; that is the P6 witness.

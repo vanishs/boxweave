@@ -20,11 +20,11 @@ import (
 	_ "github.com/mattn/go-sqlite3"
 )
 
-const SchemaVersion = 8
+const SchemaVersion = 9
 
 // Ordinary startup continues to use the active version only. Historical
 // definitions are obtained independently through schemaDefinitionFor.
-var schemaDDL, schemaIndexes = schemaV8()
+var schemaDDL, schemaIndexes = schemaUnknownV9()
 
 var (
 	ErrConflict       = errors.New("idempotency key conflicts with original intent")
@@ -253,6 +253,9 @@ func validateExactSchemaContext(ctx context.Context, q schemaQuerier, expectedVe
 		return err
 	}
 	if version != expectedVersion {
+		if version == 8 && expectedVersion == 9 {
+			return fmt.Errorf("unsupported schema 8 (expected 9): preserve original ledger and use reviewed forward upgrade for a verified released source; no automatic migration or deletion")
+		}
 		return fmt.Errorf("unsupported schema %d (expected %d): pre-release database is incompatible; preserve unresolved original/UNKNOWN native operations, then recreate a fresh isolated controller environment with explicit reset approval; no automatic migration or deletion", version, expectedVersion)
 	}
 	// A LIMIT 1 version read alone can hide a second conflicting migration
@@ -534,7 +537,10 @@ func (s *Store) Admit(ctx context.Context, a Admission) (Receipt, error) {
 // AdmitScoped selects the installed Scoped policy from the trusted controller,
 // not from an MCP field. Exact replay still precedes all fresh-work fences.
 func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
+	return s.admitScoped(ctx, a, nil)
+}
 
+func (s *Store) admitScoped(ctx context.Context, a Admission, injection *unknownInjection) (Receipt, error) {
 	if a.Layer == "" || a.ActorID == "" || a.TokenID == "" || len(a.Key) < 16 || len(a.Key) > 128 || a.Action == "" ||
 		len(a.SafeIntent) == 0 || len(a.SafeIntent) > 65536 || a.RequestID == "" ||
 		!validRef(a.WorkRef) || !validRef(a.AgentRef) || len(a.ResourceKey) > 192 ||
@@ -543,6 +549,9 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 	}
 	claims, err := normalizeAdmissionResourceKeys(a)
 	if err != nil {
+		return Receipt{}, ErrInvalid
+	}
+	if injection != nil && !injection.valid(s, a, claims) {
 		return Receipt{}, ErrInvalid
 	}
 	// Coordinate fresh durable admissions with request-local detached Volume
@@ -554,6 +563,9 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 	// Labels are stored immutably but are not part of the native intent hash.
 	// A retry that omits optional attribution reuses the original labels.
 	intentHash := admissionIntentDigest(a, claims)
+	if injection != nil {
+		intentHash = injection.intentDigest(intentHash)
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Receipt{}, err
@@ -578,6 +590,12 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 			(a.AgentRef != "" && a.AgentRef != found.AgentRef) {
 			return Receipt{}, ErrConflict
 		}
+		if injection != nil {
+			p, e := readUnknownIncidentTx(ctx, tx, found.ID)
+			if e != nil || p.Source != injection.source || p.Reason != injection.reason || p.Synthetic == nil || !*p.Synthetic {
+				return Receipt{}, ErrDiagnosticInvalid
+			}
+		}
 		found.Duplicate = true
 		found.NextAction = nextAction(found.State, found.Action, found.ID)
 		decorateOperationResources(&found, priorIntent)
@@ -585,6 +603,11 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return Receipt{}, err
+	}
+	if injection != nil {
+		if err = injection.checkFixtureTx(ctx, tx, a); err != nil {
+			return Receipt{}, err
+		}
 	}
 	for _, key := range claims {
 		if s.volumeReaders[a.Layer+"\x00"+key] != 0 {
@@ -605,10 +628,14 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 	if a.Action == ReadinessAction {
 		return s.admitReadinessTx(ctx, tx, a, keyHash, intentHash)
 	}
+	released, err := effectiveClaimReleasedPredicate(ctx, tx)
+	if err != nil {
+		return Receipt{}, err
+	}
 	// A dependency-aware delete owns the whole Project for the duration of
 	// its exact child cleanup. Only private, linked children can bypass this
 	// admission barrier; a caller-supplied idempotency key never can.
-	if e := admissionBlock(ctx, tx, "SELECT CASE WHEN o.layer=c.layer THEN o.id ELSE '' END,o.state FROM operation_resource_claims c JOIN operations o ON o.id=c.operation_id WHERE c.layer=? AND c.resource_key=? AND o.action='box_delete' AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND NOT EXISTS (SELECT 1 FROM recovery_audit r WHERE r.operation_id=o.id AND r.decision='RELEASED')", a.Layer, "delete-project:"+a.Layer); e != nil {
+	if e := admissionBlock(ctx, tx, "SELECT CASE WHEN o.layer=c.layer THEN o.id ELSE '' END,o.state FROM operation_resource_claims c JOIN operations o ON o.id=c.operation_id WHERE c.layer=? AND c.resource_key=? AND o.action='box_delete' AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND NOT ("+released+")", a.Layer, "delete-project:"+a.Layer); e != nil {
 		return Receipt{}, e
 	}
 	cascade := false
@@ -630,8 +657,7 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 	} else if a.Action == "box_peer_set" {
 		err = admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o
             WHERE o.layer=? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')
-            AND (o.action='box_peer_set' OR NOT EXISTS (SELECT 1 FROM recovery_audit r
-              WHERE r.operation_id=o.id AND r.decision='RELEASED'))`, a.Layer)
+            AND (o.action='box_peer_set' OR NOT (`+released+`))`, a.Layer)
 	} else {
 		err = admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o
             WHERE o.layer=? AND o.action='box_peer_set'
@@ -647,7 +673,7 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 		if e := admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o
             WHERE o.layer=? AND o.resource_key=?
             AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')
-            AND NOT EXISTS (SELECT 1 FROM recovery_audit ra WHERE ra.operation_id=o.id AND ra.decision='RELEASED')`, a.Layer, a.ResourceKey); e != nil {
+            AND NOT (`+released+`)`, a.Layer, a.ResourceKey); e != nil {
 			return Receipt{}, e
 		}
 	}
@@ -657,7 +683,7 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 		if e := admissionBlock(ctx, tx, `SELECT CASE WHEN o.layer=c.layer THEN o.id ELSE '' END,o.state FROM operation_resource_claims c
             JOIN operations o ON o.id=c.operation_id WHERE c.layer=? AND c.resource_key=?
             AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')
-            AND NOT EXISTS (SELECT 1 FROM recovery_audit ra WHERE ra.operation_id=o.id AND ra.decision='RELEASED')`, a.Layer, key); e != nil {
+            AND NOT (`+released+`)`, a.Layer, key); e != nil {
 			return Receipt{}, e
 		}
 	}
@@ -756,7 +782,7 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 		e := tx.QueryRowContext(ctx, `SELECT o.id,o.state,o.layer FROM operations o
             WHERE o.box_uuid=? AND o.incarnation=?
             AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')
-            AND NOT EXISTS (SELECT 1 FROM recovery_audit a WHERE a.operation_id=o.id AND a.decision='RELEASED')
+            AND NOT (`+released+`)
             ORDER BY (o.state='UNKNOWN') DESC,o.created_at,o.id LIMIT 1`, a.BoxUUID, a.Incarnation).Scan(&id, &status, &layer)
 		if e == nil {
 			if layer == a.Layer {
@@ -801,7 +827,13 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 	if err = stageForwardAdmission(ctx, tx, a, id); err != nil {
 		return Receipt{}, err
 	}
-	initialState := "ADMITTED"
+	initialState, initialError := "ADMITTED", ""
+	if injection != nil {
+		if err = injection.finishTx(ctx, tx, id, now); err != nil {
+			return Receipt{}, err
+		}
+		initialState, initialError = "UNKNOWN", syntheticUnknownClass
+	}
 	if a.Action == "image_alias" {
 		// Controller-local metadata only: ownership, alias uniqueness, replay
 		// and terminal state share this writer transaction. No native receipt.
@@ -816,7 +848,7 @@ func (s *Store) AdmitScoped(ctx context.Context, a Admission) (Receipt, error) {
 	if err = tx.Commit(); err != nil {
 		return Receipt{}, err
 	}
-	r := Receipt{ID: id, TrackingID: tracking, State: initialState, WorkRef: a.WorkRef, AgentRef: a.AgentRef, Action: a.Action, BoxUUID: a.BoxUUID, Incarnation: a.Incarnation, CreatedAt: now, UpdatedAt: now, NextAction: nextAction(initialState, a.Action, id)}
+	r := Receipt{ID: id, TrackingID: tracking, State: initialState, ErrorClass: initialError, WorkRef: a.WorkRef, AgentRef: a.AgentRef, Action: a.Action, BoxUUID: a.BoxUUID, Incarnation: a.Incarnation, CreatedAt: now, UpdatedAt: now, NextAction: nextAction(initialState, a.Action, id)}
 	decorateOperationResources(&r, a.SafeIntent)
 	return r, nil
 }
@@ -870,7 +902,11 @@ func (s *Store) transitionWithDetail(ctx context.Context, id, expected, next, na
 			}
 		}
 	}
-	if _, err = tx.ExecContext(ctx, "INSERT INTO operation_events(operation_id,at,state,safe_detail) VALUES (?,?,?,?)", id, time.Now().UnixNano(), next, safeDetail); err != nil {
+	if next == "UNKNOWN" {
+		if err = setUnknownEventTx(ctx, tx, id, unknownSourceSystem, systemUnknownReason(errClass, safeDetail), safeDetail, 0); err != nil {
+			return err
+		}
+	} else if _, err = tx.ExecContext(ctx, "INSERT INTO operation_events(operation_id,at,state,safe_detail) VALUES (?,?,?,?)", id, time.Now().UnixNano(), next, safeDetail); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -1012,7 +1048,11 @@ func (s *Store) Recover(ctx context.Context) (int64, error) {
 				return 0, err
 			}
 		}
-		if _, err = tx.ExecContext(ctx,
+		if next == "UNKNOWN" {
+			if err = setUnknownEventTx(ctx, tx, item.id, unknownSourceSystem, systemUnknownReason(reason, reason), reason, now); err != nil {
+				return 0, err
+			}
+		} else if _, err = tx.ExecContext(ctx,
 			"INSERT INTO operation_events(operation_id,at,state,safe_detail) VALUES (?,?,?,?)",
 			item.id, now, next, reason); err != nil {
 			return 0, err

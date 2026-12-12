@@ -53,10 +53,24 @@ func forwardLedgerVersion(ctx context.Context, p Plan, cold bool, review Forward
 		return zero, "", errors.New("UPGRADE_LEDGER_UNSETTLED_OR_SCOPE_UNVERIFIED")
 	}
 	if len(review.SchemaRoute) != 0 {
-		if len(review.SchemaRoute) != 1 || len(review.RetainedLocal) != 0 || review.RetainedCreateID != "" || review.RetainedUpdateID != "" || len(forwardBlockingOriginals(l)) != 0 {
+		if len(review.SchemaRoute) != 1 || review.RetainedCreateID != "" || review.RetainedUpdateID != "" || len(forwardBlockingOriginals(l)) != len(review.RetainedLocal) {
 			return zero, "", errors.New("UPGRADE_SCHEMA_MIGRATION_UNSETTLED_WORK")
 		}
-		digest, e := s.ForwardMigrationDigest(ctx, review.SchemaRoute[0], version)
+		var seals []state.LocalOriginalSeal
+		if len(review.RetainedLocal) != 0 {
+			actual, observed, e := forwardReadLocalSet(ctx, p, s, l)
+			if e != nil {
+				return zero, "", e
+			}
+			for i := range actual {
+				actual[i].LedgerSHA256 = observed[i].SHA256
+			}
+			if !slices.Equal(actual, review.RetainedLocal) {
+				return zero, "", errors.New("UPGRADE_LOCAL_ORIGINAL_EVIDENCE_CHANGED_OR_UNVERIFIED")
+			}
+			seals = observed
+		}
+		digest, e := s.ForwardMigrationDigest(ctx, review.SchemaRoute[0], version, seals...)
 		return l, digest, e
 	}
 	if review.RetainedCreateID != "" {
@@ -95,7 +109,7 @@ func forwardLedgerVersion(ctx context.Context, p Plan, cold bool, review Forward
 func forwardBlockingOriginals(l state.MaintenanceLedger) []state.MaintenanceOriginal {
 	out := []state.MaintenanceOriginal{}
 	for _, o := range l.Originals {
-		if o.ReviewedContainedUpdate && o.State == "UNKNOWN" && o.Action == "box_update" && o.ClaimProtection == "REVIEWED_RELEASED" && o.Claims == 1 && o.NativeReceipt {
+		if o.ReviewedProjectRepairHistory() {
 			continue
 		}
 		out = append(out, o)

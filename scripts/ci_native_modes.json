@@ -34,7 +34,8 @@
   "pr_only_modes": [
     "scoped-pr211-local",
     "scoped-pr211-mcp",
-    "scoped-pr211-automatic"
+    "scoped-pr211-automatic",
+    "scoped-unknown-lab"
   ],
   "mode_env": {
     "P2_R3_OFFLINE": {
@@ -156,6 +157,12 @@
         "scoped-pr211-local": "local",
         "scoped-pr211-mcp": "mcp",
         "scoped-pr211-automatic": "automatic"
+      }
+    },
+    "PR287_UNKNOWN_LAB": {
+      "default": "0",
+      "modes": {
+        "scoped-unknown-lab": "1"
       }
     }
   }

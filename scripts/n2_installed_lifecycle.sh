@@ -55,7 +55,17 @@ esac
 # A controlled release must use the original packaged candidate. Only the
 # separate negative/upgrade witness and ordinary PR regression may build.
 build_started="$(date +%s)"
-if test -n "$release_version"; then
+if test "${PR287_UNKNOWN_LAB:-0}" = 1; then
+  test -z "$release_version"
+  test "${N2_EVIDENCE_LANE:?}" = scoped-unknown-lab
+  CGO_ENABLED=1 go build -tags boxweave_lab -trimpath -buildvcs=false \
+    -ldflags "-X main.version=1.0.0-dev.unknown-lab -X main.commit=$commit -buildid=" \
+    -o "$work/candidate-a" ./cmd/boxweave
+  "$work/candidate-a" build-info | python3 -c 'import json,sys;x=json.load(sys.stdin);assert x=={"version":"1.0.0-dev.unknown-lab","commit":sys.argv[1],"forward_baseline":"scoped-v2-schema9-unknown-forward-v1","state_schema":9,"artifact_host_delivery":True,"unknown_lab_enabled":True}' "$commit"
+  python3 scripts/ci_native_build.py build --profile n2-b --source "$commit" --path "$work/candidate-b" --temp-root "$work"
+  echo N2_CANDIDATE_BUILD_SOURCE=LOCAL
+  echo PR287_P6_TAGGED_BUILD_ONLY=PASS
+elif test -n "$release_version"; then
   python3 scripts/release_native_input.py --directory "${BW_RELEASE_ASSETS:?}" --seal "${BW_RELEASE_SEAL:?}" --tag "v$release_version" --source "$commit" --destination "$work/candidate-a"
   python3 scripts/ci_native_build.py build --profile n2-b --source "$commit" --path "$work/candidate-b" --temp-root "$work"
 else
@@ -101,7 +111,7 @@ if test "${PR178_SCOPED_N2:-0}" = 1; then
 fi
 phase_started="$(date +%s)"
 echo "N2_STAGE_BEGIN=incus-signing-key"
-curl -fsSL --connect-timeout 15 --max-time 35 https://pkgs.zabbly.com/key.asc -o "$work/key.asc"
+curl -fsSL --retry 2 --retry-max-time 75 --connect-timeout 15 --max-time 35 https://pkgs.zabbly.com/key.asc -o "$work/key.asc"
 python3 scripts/pr191_ci_apt_sources.py verify-incus-key "$work/key.asc"
 echo "N2_STAGE_END=incus-signing-key elapsed_s=$(($(date +%s)-phase_started))"
 sudo install -m 0644 "$work/key.asc" /etc/apt/keyrings/bw-n2-install.asc
@@ -294,7 +304,7 @@ import json,sys
 root,svc=(json.load(open(p)) for p in sys.argv[1:3])
 for x in (root,svc):
     d=x["diagnostic"]
-    assert x["ready"] and x["native"]["ready"] and x["schema_version"]==8
+    assert x["ready"] and x["native"]["ready"] and x["schema_version"]==9
     assert d["version"]==1 and d["database"]["state"]=="OBSERVED" and d["database"]["epoch_ns"]>0
     assert d["coverage"]=="PARTIAL_D2_DIAGNOSIS" and not d["cross_source_atomic"] and d["mcp"]["reason"]=="LOCAL_HTTP_401_ONLY_AUTHENTICATED_MCP_NOT_CHECKED"
     assert d["installation"]["installed_identity"]=="VERIFIED" and d["installation"]["runtime"]=="VERIFIED"
@@ -368,6 +378,10 @@ sudo systemctl is-active --quiet boxweave.service
 
 phase_started="$(date +%s)"
 (umask 077; sudo runuser -u boxweave -- "$installed" token-create -project "$project" -ttl 30m > "$work/actor.receipt")
+if test "${PR287_UNKNOWN_LAB:-0}" = 1; then
+  sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" N2_EXACT_HEAD="$N2_EXACT_HEAD" N2_EVIDENCE_LANE="$N2_EVIDENCE_LANE" python3 scripts/pr287_unknown_lab_installed.py "$project" "$work/actor.receipt" "$first"
+  exit 0
+fi
 sudo python3 scripts/pr188_h3b_installed.py "$project" "$work/actor.receipt" "${PR178_SCOPED_N2:-0}"
 sudo python3 scripts/pr188_h4a_installed.py "$project" "$work/actor.receipt" "${PR178_SCOPED_N2:-0}"
 echo "N2_STAGE_END=common-installed-fixtures elapsed_s=$(($(date +%s)-phase_started))"

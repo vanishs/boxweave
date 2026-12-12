@@ -29,7 +29,7 @@ class LanePlan(unittest.TestCase):
     def test_all_modes_and_exact_workflow_flag_parity(self):
         data = lanes.manifest()
         release, pr = lanes.modes("release"), lanes.modes("pr")
-        self.assertEqual((len(release), len(pr)), (29, 32))
+        self.assertEqual((len(release), len(pr)), (29, 33))
         self.assertEqual(set(pr)-set(release), dag.PR_ONLY_N2)
         mapped = {m for row in load_map() for m in row["requires"]} - {"s25"}
         self.assertEqual(set(release), mapped | dag.UNMAPPED_N2)
@@ -42,6 +42,9 @@ class LanePlan(unittest.TestCase):
             self.assertEqual(re.search(r" \|\| '([^']*)'$", expr)[1], entry["default"])
             if key == "PR211_SUITE":
                 self.assertIn("PR211_SUITE: ''", prepared)
+            elif key == "PR287_UNKNOWN_LAB":
+                self.assertNotIn(key+":", prepared)
+                self.assertNotIn("scoped-unknown-lab", prepared)
             else:
                 self.assertIn("      "+key+": "+chr(36)+"{{ "+expr+" }}", prepared)
         self.assertEqual(json.loads(re.search(r"mode: .*?\|\| '(\[.*?\])'", n2)[1]), release)
@@ -55,7 +58,7 @@ class LanePlan(unittest.TestCase):
                 self.assertEqual(row["candidate_a"], "original-sealed-release")
 
     def test_unknown_conflicting_and_pr_only_release_rejected(self):
-        for lane in ("unknown", "scoped-pr211-local"):
+        for lane in ("unknown", "scoped-pr211-local", "scoped-unknown-lab"):
             with self.assertRaises(ValueError):
                 lanes.describe(lane, "release")
         row = lanes.describe("scoped-noquota", "pr")
