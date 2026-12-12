@@ -67,7 +67,7 @@ def main(argv=None):
             p.add_argument("--candidate",type=Path)
             p.add_argument("--sha256")
             p.add_argument("--installed-commit")
-            p.add_argument("--issue")
+            p.add_argument("--issue",help="Exact issue ID; omit for a current Doctor lookup of --original")
             p.add_argument("--original")
         elif action=="lifecycle-apply":
             p.add_argument("--receipt-sha256",required=True)

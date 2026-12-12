@@ -12,6 +12,7 @@ import tempfile
 import time
 from mcp_testkit import LoopbackMCP, MCPToolError, MCPTransportError, token_receipt_id
 from n2_installed_lifecycle import op, token, tty_run
+from unknown_test_evidence import system_unknown_events
 
 BIN = "/usr/local/bin/boxweave"
 DB = "file:/var/lib/boxweave/ledger.sqlite?mode=ro"
@@ -263,8 +264,7 @@ def scenario(c, project, suffix, absent, remote_apply=False, offline=False, loca
     # any repair. This adds only read assertions to the disposable fixture.
     assert original["error_class"] == "POSTCONDITION_UNVERIFIED", original
     expected = "VERIFY_CREATE_ROOT_CALL_UNVERIFIED"
-    assert rows("SELECT safe_detail FROM operation_events WHERE operation_id=? AND state='UNKNOWN'",
-                (oid,)) == [(expected,)]
+    unknown_events, incident = system_unknown_events(rows, oid, expected)
     view = c.call("operation_get", {"operation_id": oid}).structured
     assert view["operation"]["operation_id"] == oid
     assert view["operation"]["tracking_id"] == rec["tracking_id"]
@@ -272,6 +272,7 @@ def scenario(c, project, suffix, absent, remote_apply=False, offline=False, loca
     assert view["diagnostic"]["cause_domain"] == "ROOT_OUTCOME_UNVERIFIED", view["diagnostic"]
     assert view["diagnostic"]["evidence_source"] == "SQLITE_DURABLE"
     assert view["recovery_navigation"]["claim_protection"] == "RETAINED", view["recovery_navigation"]
+    assert view["recovery_navigation"]["unknown_incident"] == incident
     batch = c.call("operation_get", {"operation_ids": [oid],
                                    "sections": ["diagnostic"]}).structured["items"]
     assert len(batch) == 1 and batch[0]["operation_id"] == oid and batch[0]["status"] == "FOUND"
@@ -279,9 +280,10 @@ def scenario(c, project, suffix, absent, remote_apply=False, offline=False, loca
     evidence = c.activity("evidence", operation_id=oid)["evidence"]
     assert evidence["original"]["operation_id"] == oid
     assert [event["safe_detail"] for event in evidence["events"]
-            if event["state"] == "UNKNOWN"] == [expected]
+            if event["state"] == "UNKNOWN"] == unknown_events
     active = [entry for entry in d["ledger"]["active_operations"] if entry["original_id"] == oid]
     assert len(active) == 1 and active[0]["cause_domain"] == "ROOT_OUTCOME_UNVERIFIED", active
+    assert active[0]["unknown_incident"] == incident
     assert c.operation_get(oid) == original
     assert rows("SELECT layer,resource_key FROM operation_resource_claims WHERE operation_id=? ORDER BY resource_key",
                 (oid,)) == claims
@@ -439,7 +441,7 @@ def automatic_exec(c, project, box):
         oid = attempt["operation_id"]
         final = wait_reviewed_attempt(c, oid, "SUCCEEDED")
         assert final["tracking_id"] == attempt["tracking_id"] and final["native_operation_id"]
-        assert rows("SELECT count(*) FROM operation_events WHERE operation_id=? AND state='UNKNOWN'", (oid,)) == [(1,)]
+        system_unknown_events(rows, oid)
         assert rows("SELECT reviewer,decision FROM recovery_audit WHERE operation_id=?", (oid,)) == [
             ("controller:auto-reconcile", "RECOVERY_SETTLED")]
         receipts = rows("SELECT id,state,native_operation_id FROM operations WHERE layer=? AND actor_id='controller:auto-reconcile' AND resource_key=?", (project, "recovery:"+oid))

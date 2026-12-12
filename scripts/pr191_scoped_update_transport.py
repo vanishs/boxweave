@@ -30,6 +30,7 @@ from pr191_scoped_ack_loss import (ARGS, CTL, QUARANTINE, guard_identity,
                                    native_idle, native_names, snapshot,
                                    wait_poststate, work_snapshot)
 from pr191_scoped_lifecycle_recovery import ROOT, rows
+from unknown_test_evidence import system_unknown_events
 
 BIN = Path("/usr/local/bin/boxweave")
 DB = "/var/lib/boxweave/ledger.sqlite"
@@ -198,7 +199,8 @@ def main(project, receipt, candidate_sha):
         expected_state = "SUCCEEDED" if mode == "postread" else "UNKNOWN"
         assert snap[0] == [(oid, tracking, expected_state, native_id, uuid, uuid, snap[0][0][6], cls)], snap[0]
         assert snap[1] == [(project, "box:" + name)]
-        assert sum(r[1] == "UNKNOWN" for r in snap[2]) == 1, snap[2]
+        unknown_events, _ = system_unknown_events(rows, oid)
+        assert [r[2] for r in snap[2] if r[1] == "UNKNOWN"] == unknown_events
         assert sum(r[1] == "VERIFYING" for r in snap[2]) == (1 if mode == "postread" else 0)
         if mode == "postread":
             assert [r[1:] for r in snap[2] if r[1]=="SUCCEEDED"] == [("SUCCEEDED", "RECOVERY_NATIVE_TERMINAL_NO_REPLAY")], snap[2]

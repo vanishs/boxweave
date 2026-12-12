@@ -95,7 +95,10 @@ func activationLedgerPreflight(path string, m Manifest, observe func() StageReco
 	r := observe()
 	if r.State != "STAGED" || r.Next != "INSTALL_ACTIVATE" || r.Project != m.Project ||
 		r.BinarySHA256 != m.BinarySHA256 || r.UnitSHA256 != m.UnitSHA256 || len(r.MissingArtifacts) != 0 {
-		return errors.New("ACTIVATION_FRESH_LEDGER_SCOPE_UNVERIFIED: inspect original Stage and preserve missing ledger evidence")
+		// The underlying read-only review already exposes controlled
+		// reason codes. Preserve them for CI/BOB navigation without
+		// accepting a blocked review or inventing fresh state.
+		return fmt.Errorf("ACTIVATION_FRESH_LEDGER_SCOPE_UNVERIFIED: stage_state=%s stage_reason=%s next=%s; inspect original Stage and preserve missing ledger evidence", r.State, r.Reason, r.Next)
 	}
 	return nil
 }

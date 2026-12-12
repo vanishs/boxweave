@@ -176,6 +176,49 @@ class LifecycleTests(unittest.TestCase):
                "review_sha256":REVIEW}
         return now,bound,value
 
+    def test_doctor_issue_lookup_is_exact_and_read_only(self):
+        from copy import deepcopy
+        now,bound,plan=self.issue_fixture()
+        original=bound["original"]
+        issue=bound["issue"]
+        report={"diagnostic":{"version":1,"scope":PROJECT,"database":{"state":"OBSERVED"},
+                              "ledger":{"active_truncated":False,"active_operations":[
+                                  {"original_id":original,"state":"UNKNOWN","claim_protection":"RETAINED"}]},
+                              "issues":[{"id":issue,"original_id":original,"classification":"UNVERIFIED",
+                                         "repairability":"HOST_REVIEW_REQUIRED"}]}}
+        self.assertEqual(lifecycle.doctor_issue_for_original(report,PROJECT,original),issue)
+        for modify in (
+            lambda d:d.update(scope="user-99"),
+            lambda d:d["database"].update(state="UNVERIFIED"),
+            lambda d:d["ledger"].update(active_truncated=True),
+            lambda d:d["ledger"]["active_operations"][0].update(claim_protection="REVIEWED_RELEASED"),
+            lambda d:d["issues"][0].update(classification="HISTORICAL"),
+            lambda d:d["issues"].append({**d["issues"][0],"id":"d1-"+"a"*64}),
+            lambda d:d["issues"][0].update(original_id="a"*32),
+        ):
+            bad=deepcopy(report)
+            modify(bad["diagnostic"])
+            with self.assertRaises(ValueError):
+                lifecycle.doctor_issue_for_original(bad,PROJECT,original)
+        def observe(root,argv,directory,name):
+            if name=="doctor":
+                return {"exit_code":1,"verdict":"REVIEW_REQUIRED"},report
+            self.assertIn(issue,argv)
+            (directory/"plan.stdout.json").write_text(json.dumps(plan))
+            return {"exit_code":0,"verdict":"OBSERVED"},plan
+        def bind(*args,**kwargs):
+            return {**bound,"issue":None} if kwargs.get("discover_issue") else bound
+        with patch("bob_lifecycle.binding",side_effect=bind),patch(
+                "bob_lifecycle.observed_json",side_effect=observe) as native,patch(
+                "bob_lifecycle.time.time_ns",return_value=now),patch("bob_lifecycle.invoke") as dispatch:
+            result=lifecycle.review(self.root,COMMIT,self.base/"discovery",action="recover-issue",
+                                    project=PROJECT,original=original)
+            self.assertEqual(result["verdict"],"PLAN_READY_FOR_EXPLICIT_REVIEW")
+            self.assertEqual(result["binding"]["issue"],issue)
+            self.assertFalse(result["approval_granted"])
+            self.assertEqual(native.call_count,2)
+            dispatch.assert_not_called()
+
     def test_issue_review_exact_original_and_expiry(self):
         now,bound,value=self.issue_fixture()
         parsed=lifecycle.issue_review(json.dumps(value),bound,now_ns=now)

@@ -3,6 +3,7 @@ package install
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -25,6 +26,12 @@ func TestP4aActivationLedgerPreflight(t *testing.T) {
 		if e := activationLedgerPreflight(path, m, func() StageRecoveryReview { return r }); e == nil {
 			t.Fatal("unverified missing ledger", r)
 		}
+	}
+	blocked := ready
+	blocked.State = "BLOCKED"
+	blocked.Reason = "STAGE_NATIVE_GUARD_OR_SCOPE_DRIFT"
+	if e := activationLedgerPreflight(path, m, func() StageRecoveryReview { return blocked }); e == nil || !strings.Contains(e.Error(), "stage_reason="+blocked.Reason) {
+		t.Fatal("missing exact original stage diagnostic", e)
 	}
 	m.RestartRequired = false
 	if e := activationLedgerPreflight(path, m, func() StageRecoveryReview { t.Fatal("non-fresh activation observed empty stage"); return ready }); e == nil {

@@ -268,7 +268,41 @@ def parse_bound_plan(bound, text):
     return native_review(bound["action"], text, bound["project"], bound["binary"]["sha256"])
 
 
-def binding(root, commit, action, project, candidate=None, candidate_sha=None, installed_commit=None, issue=None, original=None):
+def doctor_issue_for_original(value, project, original):
+    """Select an exact active original, never the first arbitrary issue.
+
+    Doctor can return valid diagnostics with exit 1. A matching issue is
+    navigation only; the native Recover plan still determines eligibility.
+    """
+    if not isinstance(original, str) or not ORIGINAL.fullmatch(original):
+        raise ValueError("exact original Operation required")
+    report = value.get("diagnostic") if isinstance(value, dict) else None
+    if (not isinstance(report, dict) or report.get("version") != 1
+            or report.get("scope") != project
+            or report.get("database", {}).get("state") != "OBSERVED"):
+        raise ValueError("Doctor scope or database unverified")
+    ledger = report.get("ledger")
+    issues = report.get("issues")
+    if (not isinstance(ledger, dict) or ledger.get("active_truncated") is not False
+            or not isinstance(ledger.get("active_operations"), list)
+            or not isinstance(issues, list) or len(issues) > 4096):
+        raise ValueError("Doctor original coverage unverified")
+    originals = [item for item in ledger["active_operations"]
+                 if isinstance(item, dict) and item.get("original_id") == original]
+    if (len(originals) != 1 or originals[0].get("state") != "UNKNOWN"
+            or originals[0].get("claim_protection") != "RETAINED"):
+        raise ValueError("exact retained original not observed")
+    matched = [item for item in issues if isinstance(item, dict)
+               and item.get("original_id") == original
+               and item.get("classification") in ("CONFIRMED", "UNVERIFIED")
+               and item.get("repairability") in ("HOST_REVIEW_REQUIRED", "MCP_INSPECT_REQUIRED")]
+    if (len(matched) != 1 or not isinstance(matched[0].get("id"), str)
+            or not ISSUE.fullmatch(matched[0]["id"])):
+        raise ValueError("exact current recovery issue is absent or ambiguous")
+    return matched[0]["id"]
+
+
+def binding(root, commit, action, project, candidate=None, candidate_sha=None, installed_commit=None, issue=None, original=None, *, discover_issue=False):
     source = source_identity(root, commit)
     if action not in ACTIONS or not PROJECT.fullmatch(project):
         raise ValueError("exact supported lifecycle target required")
@@ -303,7 +337,9 @@ def binding(root, commit, action, project, candidate=None, candidate_sha=None, i
     elif installed_commit is not None:
         raise ValueError("installed commit is only for upgrade")
     if action == "recover-issue":
-        if not isinstance(issue, str) or not ISSUE.fullmatch(issue) or not isinstance(original, str) or not ORIGINAL.fullmatch(original):
+        if ((issue is None and not discover_issue)
+                or (issue is not None and (not isinstance(issue, str) or not ISSUE.fullmatch(issue)))
+                or not isinstance(original, str) or not ORIGINAL.fullmatch(original)):
             raise ValueError("exact current issue and original Operation required")
         status = json.loads(subprocess.check_output(
             [str(INSTALLED), "install-status", "-project", project], timeout=30))
@@ -317,10 +353,27 @@ def binding(root, commit, action, project, candidate=None, candidate_sha=None, i
 
 
 def review(root, commit, directory, *, action, project, candidate=None, candidate_sha=None, installed_commit=None, issue=None, original=None):
-    bound = binding(root, commit, action, project, candidate, candidate_sha, installed_commit, issue, original)
+    discovery = action == "recover-issue" and issue is None
+    bound = binding(root, commit, action, project, candidate, candidate_sha, installed_commit,
+                    issue, original, discover_issue=True) if discovery else binding(
+                        root, commit, action, project, candidate, candidate_sha, installed_commit, issue, original)
     directory = new_directory(directory, outside=root)
     options = {"candidate": candidate, "digest": candidate_sha} if action in ("install", "upgrade") else {}
     if action == "recover-issue":
+        if discovery:
+            row, value = observed_json(root, [str(INSTALLED), "doctor", "-project",
+                                              project, "--summary"], directory, "doctor")
+            try:
+                if row.get("exit_code") not in (0, 1):
+                    raise ValueError("Doctor unavailable")
+                issue = doctor_issue_for_original(value, project, original)
+                bound = binding(root, commit, action, project, issue=issue, original=original)
+            except (ValueError, TypeError, KeyError, AttributeError, OSError, subprocess.SubprocessError):
+                result = {"scope":"LOCAL_LIFECYCLE_REVIEW","binding":bound,
+                          "verdict":"REVIEW_REQUIRED","native_verdict":"DOCTOR_ISSUE_UNVERIFIED",
+                          "approval_granted":False}
+                write_json(directory/"review.json",result)
+                return {**result,"receipt_sha256":file_record(directory/"review.json")["sha256"]}
         native_dir = new_directory(directory / "native")
         row, _ = observed_json(root, [str(INSTALLED), "recover", "--plan", "--issue",
                                       issue, "-project", project], native_dir, "plan")

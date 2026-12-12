@@ -25,6 +25,7 @@ from pr191_scoped_ack_loss import (CTL, QUARANTINE, guard_identity,
                                    native_idle, native_names, snapshot,
                                    wait_poststate)
 from pr191_scoped_lifecycle_recovery import ROOT, rows
+from unknown_test_evidence import system_unknown_events
 from pr191_scoped_update_transport import (BIN, DB, SOCKET, command,
                                           restricted, supervised, wait_port)
 from pr191_scoped_wal_cut import (ARM, WITNESS, LIB, TABLE, TRIGGER,
@@ -51,7 +52,7 @@ def ack_proof(query, original, actual, nonce, phase):
     return row[2], row[3]
 
 
-def restart_proof(cut, after, final, cp, live, project, name):
+def restart_proof(cut, after, final, cp, live, project, name, *, query=rows):
     oid, tracking, uuid = (cp[k] for k in ("update_id", "tracking_id", "box_id"))
     expected = (oid, tracking, "UNKNOWN", live[1], uuid, uuid)
     fields = ("operation_id", "tracking_id", "state", "native_operation_id", "box_uuid", "incarnation")
@@ -61,8 +62,9 @@ def restart_proof(cut, after, final, cp, live, project, name):
         "restart ledger identity", [row[:6] for row in after[0]], expected)
     assert after[0][0][7] == "PROCESS_RESTART_OR_LOST_ACK"
     assert after[1] == cut[1] == [(project, "box:" + name)] and not after[3] and not cut[3]
-    assert after[2] and after[2][:-1] == cut[2] and after[2][-1][1:] == (
-        "UNKNOWN", "PROCESS_RESTART_OR_LOST_ACK"), "restart event lineage"
+    unknown_events, _ = system_unknown_events(query, oid, "PROCESS_RESTART_OR_LOST_ACK")
+    assert after[2][:-2] == cut[2] and [r[1:] for r in after[2][-2:]] == [
+        ("UNKNOWN", detail) for detail in unknown_events], "restart event lineage"
 
 
 def main(project, receipt, candidate_sha, phase):

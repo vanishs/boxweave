@@ -1542,3 +1542,47 @@ fixture enrollment/injection adapter, recovery/maintenance continuation
 and remaining upgrade/retirement routes and independent postchecks.
 P4c and P5 are not yet signed off. Full current-head CI and integrated
 native P6/P7 remain open. No production changes, merge, or release.
+
+### P4/P5 — hosted regression correction and Doctor navigation
+
+Owner requests inspection of existing CI failures before each new source
+submission. A cancelled enclosing run can contain an original failed Job;
+inspect Job/Step conclusions as well as the workflow result and preserve
+original run IDs before superseding the head.
+
+Original run 48919153219 / job 150453911385 had a real
+scoped-pr211-local assertion failure despite cancellation. Current run
+48920127954 on 81af407 reproduced it. Seven observed failing native lanes
+(pr211-local, pr211-mcp, pr211-automatic, update-ack-receipt,
+update-transport and update-ack-wal before/after) assumed a single UNKNOWN
+event or a single restart suffix. Schema 9 deliberately stores a
+provenance marker and the original compatibility event. Update the
+independent installed assertions to check the exact SYSTEM incident
+row, recomputed provenance digest, event order, timestamp and original
+reason. Preserve the pre-restart prefix and no-replay assertions.
+Also audit related S2/S5 shell crosschecks; legacy schema 8 retains its
+own frozen expected counts. Do not weaken original event evidence or
+claim hosted reruns passed before their results.
+
+Separate nested S2.5 failure job 150457116477: inner fresh Activate
+refused ACTIVATION_FRESH_LEDGER_SCOPE_UNVERIFIED. The original log
+does not contain the underlying Stage review reason. Propagate
+controlled Stage state/reason/next from the same independent read-only
+preflight, with no relaxation of its fresh-ledger guard. This is a
+diagnostic improvement, not a proven nested install fix. Reproduce and
+resolve the exact underlying reason in P4 before signing off.
+
+P5: the existing BOB lifecycle-plan recover-issue route can now resolve
+an omitted issue ID from an explicitly selected original Operation
+through current scoped Doctor. Require exact source/installed identity,
+observed database, nontruncated active inventory, one retained UNKNOWN,
+and one matching nonhistorical routed issue. Valid Doctor exit 1 can
+carry diagnostics, not approval. Missing, foreign, closed or ambiguous
+originals refuse; the native Recover review remains authoritative.
+No auto-apply and no arbitrary first-issue selection.
+
+Local evidence: operation 75c960ebd1ea493db48b61bb269ce558 exit zero
+(159 PR191 tests including 10 WAL oracle tests, 65 BOB tests, 1
+provenance test with negative controls); f305219305ce1df8c462b0aeaa0bd226
+focused install/Stage tests exit zero. Source-only evidence. P4/P5
+not signed off. No production effects or release.

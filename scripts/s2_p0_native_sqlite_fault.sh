@@ -142,7 +142,14 @@ with sqlite3.connect(f"file:{db}?mode=ro",uri=True) as conn:
     assert op[4]=="lab/p0-native-sqlite" and op[5]=="p0-combined-verifier"
     if phase=="after": assert op[1]==native,("post-fsync native ID missing",op)
     events=[r[0] for r in conn.execute("SELECT state FROM operation_events WHERE operation_id=? ORDER BY seq",(saved["update_id"],))]
-    assert events.count("UNKNOWN")==1,events
+    version=conn.execute("SELECT version FROM schema_version").fetchone()[0]
+    if version==9:
+        sys.path.insert(0, "scripts")
+        from unknown_test_evidence import system_unknown_events
+        system_unknown_events(lambda sql, args: conn.execute(sql, args).fetchall(), saved["update_id"])
+        assert events.count("UNKNOWN")==2,events
+    else:
+        assert version==8 and events.count("UNKNOWN")==1,events
 print("S2_P0_INDEPENDENT_SQLITE_NATIVE_MCP_RECEIPT_CROSSCHECK=PASS")
 PY
   sudo test ! -e "$lab/unexpected-native-dispatch.txt"
