@@ -1755,3 +1755,50 @@ a bounded read-only re-observation only for this specific transient
 condition, preserving all other refusals and refusing persistent active
 native operations at timeout. Focused source tests pass; hosted rerun
 is required.
+
+### P4 closeout — reuse exact native retirement evidence
+
+P4.2 installed acceptance is complete from existing authorized hosted
+disposable lanes, not from a new deletion of the retained local archive.
+The 93873f4 cohort (native run 48927298144) repeated both required
+retirement lanes successfully:
+- job 150481073684: PR182_SCOPED_INTERRUPTED_RESUMED,
+  PR182_SCOPED_NATIVE_RESTORED, PR182_SCOPED_FOREIGN_UNCHANGED,
+  PR182_SCOPED_COMPLETE, PR188_H2C_PURGE_INTERRUPTED_RESUMED and
+  RC14_SCOPED_PURGE all PASS; actual PURGED receipt.
+- job 150481073789: P2_R3_SCOPED_OFFLINE_PREFIX_RESUMED,
+  ARCHIVED_UNKNOWN_UNCHANGED, NATIVE_RETIRED, PURGE,
+  FOREIGN_UNCHANGED and POSTNATIVE_RESUMED all PASS;
+  actual PURGED receipt and interrupted Purge PASS.
+
+The earlier cf8d7a2 run 48924708853 jobs 150472582401 and 150472582394
+independently passed the same native lanes. Existing local archives
+remain untouched. These hosted lanes are separate from the local
+terminal confirmation refusal; no attempt to bypass it was made.
+
+P4.1: extend the exact hosted Stop ACK lane after both existing refusal
+and read-only exceptional review assertions. Its independently observed
+real missing-ACK original remains UNKNOWN. Start the exact normal
+controller, select the exact original through scoped Doctor, apply only
+the typed LOCAL_CLOSE_CONTAINED_ORIGINAL_NO_REPLAY review with existing
+local approval and check the original and recovery independently through
+the already-authorized MCP client. Require no native retry and unchanged
+original identity, incident and event prefix. The ordinary online Drain
+review must include only the one typed closed history and exact fresh
+Stop/Delete effects; approve the original review and snapshot through the
+existing native wrapper. Check the separate archive handoff receipt,
+all original/recovery/event/claim/audit/incident/closure rows, SQLite
+integrity and foreign keys, exact two additional successful operations,
+retired Box identity, empty scope and unchanged Incus PID. Preserve the
+new fixture archive; Purge is already evidenced independently.
+
+No additional hosted runner lane or production injection path is added.
+Required new markers: PR287_P4_TYPED_LOCAL_CLOSURE_NO_REPLAY,
+PR287_P4_REVIEWED_CLOSED_HISTORY_DRAIN_COMPLETE,
+PR287_P4_REVIEWED_CLOSED_HISTORY_ARCHIVE_EXACT and exact linked IDs.
+Source regression 8fe83aaf0bb3855ab8abd2e566acf3b4: 163 PR191 and 73
+BOB tests PASS; gate syntax and diff check PASS. Negative controls
+exercise changed effect sets and tampered archived evidence. P4.1 is
+implemented but awaits this new installed CI witness. Do not sign off
+P4 as a whole on source tests. P5 source checkpoint and P6/P7 remaining
+acceptance are unchanged.

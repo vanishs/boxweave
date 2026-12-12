@@ -302,6 +302,9 @@ class WitnessMap(unittest.TestCase):
         self.assertIn("test \"${PR178_SCOPED_N2:-0}\" = 1",gate)
         self.assertIn("P2_R3_SCOPED_NORMAL_DRAIN_MISSING_ACK_REFUSED=PASS",gate)
         self.assertIn("P2_R3_SCOPED_OFFLINE_MISSING_ACK_EXACT_REVIEW_NO_EFFECT=PASS",gate)
+        for marker in ("TYPED_LOCAL_CLOSURE_NO_REPLAY", "REVIEWED_CLOSED_HISTORY_DRAIN_COMPLETE",
+                       "REVIEWED_CLOSED_HISTORY_ARCHIVE_EXACT", "PR287_P4_CLOSED_HISTORY_ORIGINAL"):
+            self.assertIn(marker, gate)
         # Only optional immutable build acquisition can fail and fall back
         # to the original local build. All actual native steps remain fatal.
         optional = n2.split("      - name: Verify optional exact PR development build", 1)[1].split("      - name:", 1)[0]

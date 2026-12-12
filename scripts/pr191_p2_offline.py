@@ -22,6 +22,9 @@ from n2_installed_lifecycle import op, pid, token, tty_run
 from pr188_scoped_roundtrip import second_install
 from pr191_scoped_ack_loss import native_names, QUARANTINE
 from pr178_n2_scoped_lifecycle import acls, instance
+from pr191_scoped_lifecycle_recovery import rows
+from bob_lifecycle import doctor_issue_for_original, issue_review, normal_drain_review, drain_archive_matches
+from bob_recovery_observe import inspect_views
 
 
 def run(*args):
@@ -298,6 +301,165 @@ def missing_ack_review_matches(reviewed, project, original, box):
             and all(u.VALID_SHA.fullmatch(archive.get(k) or "") for k in ("ledger_sha256", "review_sha256")))
 
 
+def closed_history(read, original, recovery):
+    """Complete immutable rows, not just counts or the original status."""
+    result = {
+        "original": read("SELECT * FROM operations WHERE id=?", (original,)),
+        "recovery": read("SELECT * FROM operations WHERE id=?", (recovery,)),
+        "events": read("SELECT * FROM operation_events WHERE operation_id IN (?,?) ORDER BY seq",
+                       (original, recovery)),
+        "claims": read("SELECT * FROM operation_resource_claims WHERE operation_id IN (?,?) ORDER BY operation_id,resource_key",
+                       (original, recovery)),
+        "audits": read("SELECT * FROM recovery_audit WHERE operation_id IN (?,?) ORDER BY seq",
+                       (original, recovery)),
+        "incident": read("SELECT * FROM unknown_incidents WHERE operation_id=?", (original,)),
+        "closure": read("SELECT * FROM unknown_closures WHERE operation_id=?", (original,)),
+    }
+    assert all(result.values())
+    assert all(len(result[k]) == 1 for k in ("original", "recovery", "claims", "incident", "closure"))
+    return result
+
+
+def closed_drain_matches(value, box, original):
+    """Require only the exact typed closed history and two fresh effects."""
+    if not isinstance(value, dict) or not isinstance(value.get("capture"), dict):
+        return False
+    scope = value["capture"].get("scope")
+    if not isinstance(scope, dict):
+        return False
+    boxes, history = scope.get("boxes"), scope.get("reviewed_updates")
+    return (isinstance(boxes, list) and len(boxes) == 1
+            and isinstance(boxes[0], dict) and boxes[0].get("uuid") == box and boxes[0].get("incarnation") == box
+            and boxes[0].get("create_proof") is True and boxes[0].get("binding_state") == "PINNED"
+            and scope.get("power") == {box: "Stopped"}
+            and scope.get("peers") == [] and scope.get("forwards") == []
+            and isinstance(history, list) and len(history) == 1
+            and isinstance(history[0], dict) and history[0].get("id") == original and history[0].get("box_uuid") == box
+            and history[0].get("typed_local") is True
+            and isinstance(history[0].get("proof"), str)
+            and u.VALID_SHA.fullmatch(history[0]["proof"]) is not None
+            and value.get("steps") == [{"action": "box_stop", "box": box},
+                                       {"action": "box_delete", "box": box}])
+
+
+def reviewed_closed_drain(project, receipt, digest, original, box, native_before, incus_pid):
+    """Continue the existing authorized hosted Stop ACK fixture, not an operator Host."""
+    exact_fixture(project, receipt, digest, empty=False)
+    name = "bw-s2-p1-stop-110p"
+    assert native_names() == [name]
+    # No new credential, fault hook, native operation ID or reissue of the
+    # lost Stop. The existing hosted fixture has a genuine missing ACK.
+    def original_preimage(read):
+        return (
+            read("SELECT id,tracking_id,action,state,native_operation_id,box_uuid,incarnation,error_class "
+                 "FROM operations WHERE id=?", (original,)),
+            read("SELECT * FROM unknown_incidents WHERE operation_id=?", (original,)),
+            read("SELECT * FROM operation_events WHERE operation_id=? ORDER BY seq", (original,)),
+        )
+    with u.cold_sqlite_copy(u.STATE/"ledger.sqlite") as copied:
+        with closing(sqlite3.connect(copied.as_uri()+"?mode=ro", uri=True)) as conn:
+            prior, incident, prefix = original_preimage(lambda sql, params: conn.execute(sql, params).fetchall())
+    assert len(prior) == 1 and prior[0][2:7] == ("box_stop", "UNKNOWN", "", box, box)
+    assert len(incident) == 1
+    run("systemctl", "start", u.UNIT.name)
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        doctor = subprocess.run([str(u.BINARY), "doctor", "-project", project, "--summary"],
+                                capture_output=True, text=True, timeout=60)
+        try:
+            assert doctor.returncode in (0, 1)
+            issue = doctor_issue_for_original(json.loads(doctor.stdout), project, original)
+            break
+        except (ValueError, AssertionError):
+            time.sleep(1)
+    else:
+        raise AssertionError("exact retained original unavailable in scoped Doctor")
+    raw = run(str(u.BINARY), "recover", "--plan", "--issue", issue, "-project", project)
+    review = issue_review(raw, {"project": project, "issue": issue, "original": original})
+    assert review["leaf"] == "LOCAL_CLOSE_CONTAINED_ORIGINAL_NO_REPLAY"
+    result = subprocess.run([str(u.BINARY), "recover", "--apply", "--issue", issue, "-project", project,
+                             "--approve-local", "--reviewer", "pr287-hosted-stop-ack",
+                             "--recovery-key", "pr287-p4-closed-history-" + original,
+                             "--confirm-review-sha256", review["review"]],
+                            input=raw, text=True, capture_output=True, timeout=120)
+    assert result.returncode == 0, result.stderr
+    applied = json.loads(result.stdout)
+    rec = applied["recovery"]
+    recovery = rec["operation"]["operation_id"]
+    assert (applied["review_sha256"] == review["review"] and applied["native_retried"] is False
+            and rec["disposition"] == "LOCAL_CLAIM_CLOSED" and rec["original_operation_id"] == original
+            and recovery != original and rec["operation"]["state"] == "SUCCEEDED"
+            and applied["postcheck"]["state"] == "DURABLE_ORIGINAL_POSTSTATE_VERIFIED"
+            and applied["postcheck"]["original_state"] == "UNKNOWN"
+            and applied["postcheck"]["original_protection"] == "REVIEWED_RELEASED")
+    with LoopbackMCP(token=token(receipt), timeout=60) as client:
+        observed = inspect_views(project, original, recovery, review,
+                                 client.call("operation_get", {"operation_id": original}).structured,
+                                 client.call("operation_get", {"operation_id": recovery}).structured,
+                                 client.activity("evidence", operation_id=original))
+        assert observed["verdict"] == "INDEPENDENT_DURABLE_RECOVERY_VERIFIED", observed
+    assert rows("SELECT id,tracking_id,action,state,native_operation_id,box_uuid,incarnation,error_class "
+                "FROM operations WHERE id=?", (original,)) == prior
+    assert rows("SELECT * FROM unknown_incidents WHERE operation_id=?", (original,)) == incident
+    assert rows("SELECT * FROM operation_events WHERE operation_id=? ORDER BY seq", (original,))[:len(prefix)] == prefix
+    current = instance(project, name)
+    assert current["status"] == "Stopped" and current["config"] == native_before["config"]
+    assert current["expanded_devices"] == native_before["expanded_devices"]
+    assert pid("incus.service") == incus_pid
+    witness = closed_history(rows, original, recovery)
+    all_before = rows("SELECT id,action,state,native_operation_id,tracking_id FROM operations ORDER BY id")
+    print("PR287_P4_TYPED_LOCAL_CLOSURE_NO_REPLAY=PASS", flush=True)
+
+    p = subprocess.run(["sh", "uninstall.sh", "--scoped", "--plan", "--project", project],
+                       capture_output=True, text=True, timeout=140)
+    assert p.returncode == 0, (p.stderr, p.stdout)
+    reviewed = json.loads(p.stdout)
+    native = normal_drain_review(reviewed, project, digest)
+    assert closed_drain_matches(reviewed, box, original)
+    assert closed_history(rows, original, recovery) == witness
+    # Keep the exact reviewed original and distinct Drain admission set.
+    approved = subprocess.run(["sh", "uninstall.sh", "--scoped", "--full", "--project", project,
+                               "--approve-local", "--confirm-host-sha256", native["host"],
+                               "--confirm-review-sha256", native["review"],
+                               "--expect-snapshot-sha256", native["snapshot"]],
+                              capture_output=True, text=True, timeout=300)
+    assert approved.returncode == 0, (approved.stderr, approved.stdout)
+    done = u.scoped_audit(project)
+    assert done["status"] == "COMPLETE" and done["result"]["outcome"] == "COMPLETE"
+    archive, _ = u.scoped_archive_proof(done)
+    assert drain_archive_matches(archive, done["result"], native,
+                                 {"project": project, "binary": {"sha256": digest}})
+    u.scoped_postcheck(done["scoped_plan"], archive)
+    assert not native_names() and pid("incus.service") == incus_pid
+    assert not any(os.path.lexists(path) for path in (u.BINARY, u.STATE, u.UNIT, u.SCOPED_FENCE, u.SCOPED_DRAIN))
+    drain = json.loads((archive/"drain-receipt.json").read_text())
+    ids = [x["id"] for x in drain["completed"]]
+    assert len(ids) == len(set(ids)) == 2 and not set(ids) & {original, recovery}
+    # Read only a private copy; preserve the actual archive and its hashes.
+    with u.cold_sqlite_copy(archive/"state-ledger.sqlite") as copied:
+        with closing(sqlite3.connect(copied.as_uri()+"?mode=ro", uri=True)) as conn:
+            def read(sql, params=()):
+                return conn.execute(sql, params).fetchall()
+            assert read("PRAGMA integrity_check") == [("ok",)]
+            assert read("PRAGMA foreign_key_check") == []
+            assert read("SELECT version FROM schema_version") == [(9,)]
+            assert closed_history(read, original, recovery) == witness
+            assert read("SELECT id FROM operations WHERE state='UNKNOWN'") == [(original,)]
+            assert read("SELECT uuid,incarnation,state,deleted_by_operation_id FROM owned_boxes WHERE uuid=?",
+                        (box,)) == [(box, box, "DELETED", ids[1])]
+            all_after = read("SELECT id,action,state,native_operation_id,tracking_id FROM operations ORDER BY id")
+            assert [x for x in all_after if x[0] not in ids] == all_before
+            for oid, action in zip(ids, ("box_stop", "box_delete")):
+                assert read("SELECT action,state,box_uuid,incarnation FROM operations WHERE id=?", (oid,)) == [
+                    (action, "SUCCEEDED", box, box)]
+    u.scoped_archive_proof(done)
+    print("PR287_P4_REVIEWED_CLOSED_HISTORY_DRAIN_COMPLETE=PASS", flush=True)
+    print("PR287_P4_REVIEWED_CLOSED_HISTORY_ARCHIVE_EXACT=PASS", flush=True)
+    print("PR287_P4_CLOSED_HISTORY_ORIGINAL", original, recovery, box, *ids, flush=True)
+    # Do not purge this fixture: existing independent hosted lanes already
+    # exercise the exact Purge contract. Preserve this archive until VM teardown.
+
+
 def missing_ack(project, receipt, digest):
     exact_fixture(project, receipt, digest, empty=False)
     name = "bw-s2-p1-stop-110p"
@@ -333,6 +495,7 @@ def missing_ack(project, receipt, digest):
     assert cold_original(db, original) == witness
     assert instance(project, name) == native_before and pid("incus.service") == incus_pid
     print("P2_R3_SCOPED_OFFLINE_MISSING_ACK_EXACT_REVIEW_NO_EFFECT=PASS", flush=True)
+    reviewed_closed_drain(project, receipt, digest, original, box, native_before, incus_pid)
 
 
 def main(project, receipt, digest, mode):
