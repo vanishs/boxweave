@@ -8,10 +8,12 @@ Baseline protected v1 `f5a7e05aa154d083cc589b60aecae417e4a3a8ae`, tree
 `110297c9bffeb84a0d086e702734e1e84d2299f6`. PR Quality
 [48940408889](https://github.com/vanishs/boxweave/actions/runs/48940408889)
 succeeded (9 successful, 8 conditional skipped jobs); S2 48940408942
-30 success, Forward 48940408853 and Schema 48940408849 each 6 success.
+37 success (complete paginated inventory; the earlier 30-row wrapper
+was incomplete), Forward 48940408853 and Schema 48940408849 each 6 success.
 The protected push [48942184210](https://github.com/vanishs/boxweave/actions/runs/48942184210)
 was cancelled after 187 seconds wall time. It had executed static checks
-and begun Python and both architecture jobs. This is not a completed
+and completed Python, Model, module checks and amd64 build; Race and
+arm64 were cancelled. This is not a completed
 timing comparison or protected PASS. The exact merged-commit PR API
 association identifies #287, the original same-repository head/base and
 merge time. The strict v1 ruleset 26842628 requires the genuine
@@ -27,8 +29,8 @@ native routes remain separate. Copilot triage is advisory and its
 assessor is reusable; it is not acceptance. RC branches retain legacy
 read-only candidate and N2 routes; unified release request/orchestration
 and protected stable/legacy dispatch are separate, with their own
-authorization. Live enablement inventory and complete consumer graph
-remain to be checked before retiring any workflow.
+authorization. The live state of every committed workflow was subsequently checked below;
+complete assertion-level caller equivalence is still required before retirement.
 
 Concrete defects: the static adapter's two-parent assumption excludes
 actual squash integration evidence; a protected push whitespace check
@@ -39,18 +41,274 @@ Release adoption explicitly consumes exact protected push RC.1 binaries,
 and publication checks a genuine exact-source quality result; neither
 can be removed simply by disabling push triggers.
 
-## Adaptive implementation and acceptance
+## P0.1 — Complete hosted cost baseline
 
-| Phase | Work and verification |
+All counts below are from the original attempt-1 jobs endpoint with
+`per_page=100`, with returned row count checked against total_count.
+Runner-seconds sum completed successful job start-to-end durations; this
+is occupied execution time, not elapsed PR latency, billed minutes or a
+predicted saving. Cancelled or failed work is recorded separately.
+
+| Exact cohort (#287 final accepted head) | Run | Successful / total jobs | Successful runner-seconds |
+| --- | --- | ---: | ---: |
+| Quality | 48940408889 | 9 / 17 | 758 |
+| S2 | 48940408942 | 37 / 37 | 7770 |
+| Schema | 48940408849 | 6 / 6 | 765 |
+| Forward | 48940408853 | 6 / 6 | 908 |
+| Total | four workflows | 58 / 66 | 10201 |
+
+The complete S2 inventory is 1 scope + 1 build + 1 S25 + 11 independent
+N2 + 22 mapped N2 + 1 crosswalk = 37 jobs. The prior 30-row result was
+only a first-page view, not the matrix size. The three Native workflows
+consume 9443 of 10201 successful runner-seconds (~92.6%, 157.4 min).
+Quality's 758 seconds (~12.6 min) includes parallel architecture work
+(amd64 144 s, arm64 153 s), source S1 79 s and distribution finalization.
+Within the 310-second quality-gate job: vet 41 s, catalog 6 s, Python
+58 s, model 6 s, module 2 s, race 169 s and build 2 s. Race alone is
+not the principal repository-wide capacity cost. S2's longest actual
+lane is scoped-s2-native at 709 s; scoped 470 s, S25 453 s and
+retirement 352 s also matter for elapsed latency.
+
+Earlier unchanged head `5c79cd505200407e97d7909dba44c80b67d58183`
+had a successful Draft cohort (Quality 48937598724, S2 48937598631,
+Schema 48937598664, Forward 48937598694), 9904 successful runner-seconds.
+The redundant Ready cohort (48939396661, 48939396656, 48939396618,
+48939396703) consumed another 10036 successful runner-seconds, excluding
+its failed crosswalk job. All 36 S2 producer jobs succeeded, but
+[150524618150](https://github.com/vanishs/boxweave/actions/runs/48939396656/job/150524618150)
+failed when it correctly refused the now-obsolete association:
+expected 5c79cd5, observed 911071e. The original log states exact
+producer PR association head mismatch. This is superseded evidence,
+not a product regression or permission to downgrade the strict join.
+Avoid needless old cohorts; classify supersession distinctly in the
+reporter without converting genuine failures into success.
+
+The cancelled protected push 48942184210 had 11 job records; 2 completed
+successfully (152 s), quality ran 182 s before cancellation and arm64
+165 s before cancellation. Completed Python 61 s, vet 49 s, model 6 s,
+module 2 s; race stopped after 35 s. The amd64 candidate job completed
+in 144 s. At least 499 runner-seconds were occupied by the four jobs
+with measurable duration including cancelled work. There was no complete
+protected quality or two-architecture acceptance. Do not use this
+cancelled run as a performance baseline for completed full integration.
+
+## P0.2 — Frequency and actual language boundaries
+
+A read-only Git/source survey at #289 head `648248552352e40bdd394588e3c75dd668ae3f1b`
+in an existing disposable source lab (box_exec
+`be0e9ee951c598c20d10944306f3c784`,
+`f1839dacf1a526bc7ae5c9f64328be7b` and
+`6d26869ca285cb29f736b81dadbf3cc8`, exit 0) observed
+2366 tracked files: 936 Go files (474 test files), 379 Python files
+(160 test modules by filename), 603 Markdown, 268 JSON, 50 shell,
+36 YAML and 3 C files. These are inventory counts, not executed test
+counts. Most product Go files are in internal/state, internal/install,
+internal/control, internal/native and cmd/boxweave; Go probes also live
+under scripts. Python covers release control, CI evidence, native
+harnesses, installer wrappers, SDK/MCP test helpers and BDH. The repo is
+not a single-language project.
+
+An exact first-parent sample of 30 protected integrations ending at
+f5a7e05 (each compared with its actual first parent) found 10 with
+changes to .go/go.mod/go.sum and 20 without. Ten of the 20 were
+journal-owned VERSION or metadata integration commits (#263, #265,
+#270, #274, #278, #279, #281, #282, #284, #286); the remaining ten
+were ordinary integrations without Go-path changes:
+#260, #262, #264, #269, #271, #272, #273, #277, #280, #285.
+Thus 10/20 ordinary integrations in this sample are language-scope
+candidates, not necessarily safe skips. Some already hit documentation
+scope, and CI/workflow/release changes may affect Go assertions and
+candidate identity. This is a small recent integration sample, not a
+measurement of all PR commits or a 50% saving claim.
+
+A scan of Go directives and direct external-path references found no
+go:embed/go:generate declaration in this checkout; scripts/check_yaml.go
+explicitly reads tracked YAML via Git. Go tests include runtime fixture
+creation and native/CGO behavior. Absence of a literal import or path
+match does not prove input independence: generated fixtures, indirect
+subprocess calls, environment, Go module graph, tags and test data must
+remain part of the review. Python tests include cross-language entry
+points in test_bob_candidate, test_bob_lifecycle, test_bob_preflight,
+test_ci_native_build, test_ci_native_preflight, test_ci_source_checks,
+test_guided_upgrade, test_install_wrapper_generation,
+test_pr191_cli_wrapper, test_schema_evolution_demo, test_v1_release_manifest,
+test_v1_stable_gate and release tests. Python-only is not equivalent to
+runtime-independent, and Go-only is not equivalent to Python-independent.
+
+### Actual command and input groups
+
+| Group | Current assertions and important coupling | Initial safe direction |
+| --- | --- | --- |
+| Integrity | Exact checkout, scope/hook regression, tracked format, YAML parser, shell syntax, event-base whitespace | Retain gate; only proven irrelevant static groups may be excluded or reused. |
+| Go core | go vet, module verify/tidy, Go build, uncached race across ./..., tagged s1lab and boxweave_lab UNKNOWN tests | A reviewed independent non-Go delta may omit product regression; unknown Go/CGO/module/test input changes execute. |
+| Model | 1024-state and Native model assertions via Go | Separate from installed Native; tied to product/model and test inputs. |
+| Python | All scripts/test_*.py plus H3A OAuth, including Git/event, wrapper and compiler fixtures | Retain complete regression on Python/shared/CI changes initially; split only after dependency review and execution evidence. |
+| Catalog | make mcp-catalog-check; generated MCP docs/schema and Go executable | Treat contract/schema inputs and generator as shared; do not infer independence by suffix. |
+| S1 | CGO-disabled negative compile, real SQLite smoke and HTTP/MCP/SDK checks | Match exact product/build inputs; do not silently lose unique assertions in common-source reuse. |
+| Distribution probes | Two tagged Go probes, Python marker agreement, shell syntax | Retain affected compile and contract checks even if full Go race is not applicable. |
+| amd64/arm64 | Exact version/SHA build, license audit, real SQLite smoke and architecture-local go test -count=1 ./... | Separate ordinary architecture test evidence from commit-bound binary proof; retain release candidate identity. |
+| Installed Native | S2/N2/S25, Forward and Schema real installation/operation lanes | Separate impact groups; no skip of affected installer, runtime, fixture, evidence verifier or shared helper. |
+| Release | Exact version preparation, original artifacts, approval/journal, 30 release Native lanes / 72 mapped markers, public readback and closeout | Keep formal publication checks and identities; do not substitute development lane or an old check label. |
+
+The existing ci_change_scope.classify() is primarily full/docs-only
+(or exact stable closeout). Non-doc Python and workflow edits normally
+run the full source gate. It uses a broad documentation extension check
+outside .github and a moving origin merge-base for ordinary PRs, whereas
+native_pr_delta already verifies event repo IDs, exact head, current
+base, ancestry, complete NUL-delimited raw diff, regular modes and
+supported actions. The native classifier has conservative exact-path
+NATIVE_OFFLINE_RELEASE and SPECIALTY_RELEASE_ONLY exclusions. It is
+not a general language selector. Unreviewed non-Go changes still run
+Native. Align source, distribution and Native decision inputs with the
+stronger exact-delta contract rather than multiplying classifiers.
+BW_SOURCE_FORCE_FULL is still passed by Quality after the Draft policy
+was removed; the current ordinary classify() does not use it. Review
+and remove or deliberately redefine this stale interface together with
+tests and canonical docs, not in isolation.
+
+### Proposed impact contract for P2 (design, not a new current policy)
+
+Use independent groups, not a single full boolean or a suffix switch.
+The required quality-gate must always report a real outcome for the
+current PR. Classification evaluates the whole exact base-to-head delta,
+not just the last commit. A second Python-only commit in a PR that
+already changed Go must not erase the earlier Go obligation. For a
+current protected push use exact before/after and uniquely verified PR
+association when reusing original evidence. A new revision must obtain
+its own actual required status; old green checks are not current checks.
+
+The minimum first rollout should recognize reviewed regular text docs,
+independent BDH/developer tooling and a reviewed exact offline Python
+path set, including their test inputs. Preserve complete Python for
+Python/CI changes, validate relevant format/YAML/shell and catalog
+checks, and omit expensive product/installed work only when its
+independence is demonstrated. A Python module imported by native
+harness, release candidate builder, installer or evidence consumer
+cannot be categorized by its extension. Conversely, retain Python tests
+that exercise generated product schemas or Go binary contracts when Go
+changes. Mixed changes union their obligations. Unknown new files,
+renames, deleted inputs, symlink/mode changes, stale base, unobservable
+history, classifier or verification-recipe changes, release routes,
+unverified forks and unsupported events default to all applicable
+checks. Force-full and explicit reruns remain available and auditable.
+
+The later reuse adapter must keep four different outcomes: executed
+PASS, original-evidence verified/reused, not applicable (NOT_RUN), and
+failed/unobservable. Original evidence binds repo/workflow/run/attempt,
+job/step, source/base/tree, exact reviewed input closure and toolchain
+where relevant. It cannot be recursively relabeled as fresh execution.
+A failed or superseded newer attempt, malformed/ambiguous association,
+missing artifacts or read failure does not authorize selecting an older
+green record. Bound authenticated read time and fall back to actual
+execution. Keep existing approval, strict required-check source and
+release-native boundaries. Full-check controls must work even if scope
+or optional reuse fails.
+
+GitHub's own guidance supports keeping the required workflow rather
+than relying on workflow-wide paths-ignore (a filtered required check
+can remain pending), requiring checks against the latest SHA, and
+keeping original SHA/ref for reruns:
+[workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax),
+[required checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks),
+[reruns](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs),
+[concurrency](https://docs.github.com/en/actions/concepts/workflows-and-actions/concurrency).
+Use internal complete Git deltas and fail-closed job/step decisions.
+Do not install a new status writer or lower the ruleset. The current
+concurrency boundary intentionally protects release/native originals;
+do not enable indiscriminate cancellation merely to reduce runner use.
+
+## P0.3 — Release and workflow consumer reconciliation
+
+All 35 committed workflow filenames were queried individually through
+the authenticated workflow metadata endpoint; all 35 report active
+(including reusable/manual/historical workflows). Active is not proof
+of current ordinary invocation. Current ordinary chain:
+
+- quality-gate -> v1-s1-check and v1-release build/finalize.
+- v1-s2-native -> v1-n2-installed-lifecycle and v1-pr191-s25-scoped,
+  then same-run strict crosswalk.
+- Forward and Schema are separate ordinary PR impact workflows.
+- Unified release request/orchestration is separate from ordinary PR
+  and protected push validation. Legacy release/v1.*-rc.* routes retain
+  read-only candidate and N2 behavior; v1-stable-release is explicitly
+  read-only/manual and points to Unified for publication. Native
+  development, production App preflight, historical feature push/manual
+  workflows and Copilot triage have different purposes.
+
+Do not delete 35 workflows or consolidate by count alone. Retire a
+historical route only when no current caller, documented manual
+capability or distinct assertion remains. Map all original evidence
+consumers before changing job names/steps/outputs.
+
+Source review identified release_intent.check_quality, release_acceptance,
+release_closeout and release_controller_recovery as exact-source
+quality consumers; release_prepared_build and release_artifact_fetch
+can adopt exact protected/branch RC.1 binaries; release_evidence_reuse
+checks the original claim/crosswalk and current required quality.
+The source-only regression helper in release_acceptance validates
+unchanged tree for a specific Python step and is not a blanket
+replacement for the required gate. ci_candidate_build.py binds
+main.version and main.commit with ldflags, performs real CGO/SQLite
+schema-9 smoke and license checks. A PR artifact with a different SHA
+cannot be relabeled as a protected squash artifact even if its tree
+matches. Keep exact candidate build on demand or as a verified
+speculative producer until P3/P4 measure the tradeoff. P1 static reuse
+is only an optional verified group optimization, not the general
+protected quality solution.
+
+During this audit v1 advanced independently to
+`a35e5c138f24dfb14ea1fc5b088db98c4fa4ad29` via #288, a VERSION-only
+release preparation; #289's research anchor remains the exact earlier
+tree. Do not interfere with that live release. Inspecting the actual
+#288 PR cohort confirms existing special cases:
+
+| Original run | Executed success / total | Successful runner-seconds |
+| --- | ---: | ---: |
+| Quality 48942666881 | 6 / 16 | 604 |
+| S2 48942666856 | 1 / 6 | 7 |
+| Forward 48942666848 | 1 / 2 | 6 |
+| Schema 48942666773 | 1 / 5 | 11 |
+
+Native and speculative architecture jobs were deferred in the verified
+Stable VERSION scope; full Quality ran 475 s including Python 92 s and
+race 264 s, plus S1 and distribution source checks. This is real evidence
+that narrower classification can avoid substantial work without calling
+it Native PASS; it is not proof that a general non-Go shortcut is safe.
+Protected VERSION push 48943597645 was still running at observation;
+the speculative candidate scope had completed without architecture jobs,
+but full source checks were executing. Unified Stable 48942503238 was
+also in progress: validate 3 s, read-only preparation 43 s, protected
+version preparation 688 s, amd64 prepared build 141 s; arm64 still
+running. No final release result, timing improvement or native
+acceptance is asserted. P4 must finish that transaction's read-only
+retrospective and compare actual release stages and API metrics before
+altering release behavior.
+
+## P0.4 — Implementation priorities and acceptance
+
+P0 investigation is complete for the initial bounded implementation
+design. This does not assert a complete dependency-closure proof for
+every file or a hosted optimization result. The next phase must
+validate the exact reviewed allowlist and group-specific closure using
+negative tests before enabling a skip. P1's pre-existing correction at
+6482485 has 75 focused offline tests and whitespace PASS recorded in
+#289; hosted Quality, Forward and Schema passed at the P0 observation,
+S2 was still running. Verify terminal evidence for the final revision,
+not this historical snapshot.
+
+| Phase | Work and exit criteria |
 | --- | --- |
-| P1 | Repair exact single-parent PR discovery for existing static groups; compare actual push delta; align canonical guidance. Real Git squash/merge, stale and foreign association, changed tree, attempt drift, API ambiguity, missing artifacts and fallback regressions. |
-| P2 | Audit every full Quality command, Git/VCS/runner inputs and release consumers. Extend original-execution reuse for independently reviewed same-tree source groups, prioritizing full Python and Go race, without relabeling reused results as executed. Keep exact-source checks and full fallback. |
-| P3 | Separate architecture-specific tests from commit-bound build and smoke; compare on-demand candidate build vs speculative push, including RC.1 adoption hit rate and latency. Preserve two architectures, embedded SHA/version, manifest and actual native gates. |
-| P4 | Re-audit RC/Stable preparation, metadata closeout, artifact/journal retrieval, anonymous public verification and exact-source adoption; measure repeat reads/builds and retain protected authorization and resume safety. |
-| P5 | Inventory live workflow states/callers, historical/manual routes, concurrency, reruns and reporter expectations. Consolidate only demonstrated duplicates; reconcile Skills and docs without changing historical evidence. |
-| P6 | Run focused and complete source regressions and actual representative hosted PR/integration cohorts; compare completed wall/runner time, queue, API and artifact costs separately. Verify negatives, normal merge/release compatibility and report unresolved evidence. Do not create a release merely for measurement. |
+| P1 | Finish acceptance of existing squash association, exact event whitespace and guidance correction. Exercise two-parent, squash, non-PR push, stale/foreign/missing association, different tree and ambiguous/rerun evidence; verify original actual CI. |
+| P2.1 | Specify one exact-delta input contract, group plan and reason codes for Quality, distribution, Native and reporter. Preserve stable VERSION/closeout, explicit full controls, same-head and all prior PR obligations. Review actual dependency closures and classify historical sample offline. |
+| P2.2 | Implement conservative language/impact selection for known independent Python, BDH and docs; retain Python regression, applicable checks and a real quality verdict. Test mixed deltas, Go+Python successive commits, new dependencies, fixture/mode changes, workflow/self edits, stale base, fork and forced/unknown paths. Initially retain Python on shared and Go changes. |
+| P2.3 | Extend original-execution reuse for independently reviewed source groups on identical protected integration; no transitive receipts. Prioritize full Python and Go race, separate model/catalog/module/build obligations. Test exact-source versus tree-only input identity, runner/recipe mismatch, duplicate/missing/expired evidence, API failures and latest-attempt drift. |
+| P2.4 | Harmonize Native, Schema and Forward impact with shared group plan. Prove independence with caller/helper/fixture inventory and hosted positive and negative tests; distinguish NOT_RUN from PASS. Optimize high-cost Native skips for independent edits before tuning individual product lanes. |
+| P3 | Separate architecture regression, exact-SHA candidate build/smoke and manifest. Compare speculative protected builds with explicit release/on-demand paths, keeping necessary source and release checks. Prove RC.1 artifact adoption, same-tree different-SHA rejection, missing producer fallback and both architectures. |
+| P4 | Re-audit actual RC/Stable transaction, exact quality consumers, journal and artifact/API reads, authenticated/public quota, publication and resume. Coordinate release changes only after current transaction observation; preserve actual native gates and authorization. |
+| P5 | Reconcile all 35 live routes, historical/manual assertions, concurrency, rerun and stale-head diagnosis, reporting and BDH/docs. Consolidate only verified duplicates; keep old evidence immutable. |
+| P6 | Compare matched completed hosted ordinary code, independent Python, docs, mixed, workflow/self-change, stable metadata/version and protected integration cases. Measure wall time, queue, completed runner-seconds, failed/cancelled work, API calls and bytes separately. Verify current exact-head quality and applicable installed/release assertions; no manufactured release for measurement. |
 
-No ruleset relaxation, forced green status, automatic publication or
-unreviewed native-test removal. Historical #285 and #287 evidence remains
-immutable. P1 implementation is the initial correction; further savings
-and hosted effectiveness are not yet claimed.
+The target is fewer unnecessary executions, not fewer assertions. Preserve
+strict ruleset and merge/publication authority, real negative behavior,
+exact binary identity and fallback; do not cancel an accepted original
+or promise a particular cost reduction before measured evidence.
