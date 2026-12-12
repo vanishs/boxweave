@@ -43,7 +43,6 @@ jobs:
         id: scope
         env:
           BW_NATIVE_FORCE_FULL: ${{ vars.BOXWEAVE_PR_NATIVE_FULL }}
-          BW_SOURCE_FORCE_FULL: ${{ vars.BOXWEAVE_PR_SOURCE_FULL }}
         run: python3 scripts/ci_change_scope.py --native-specialty
   install-policy:
     needs: impact-scope

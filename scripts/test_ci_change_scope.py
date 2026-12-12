@@ -416,76 +416,29 @@ class ChangeScopeTests(unittest.TestCase):
         with chdir(self.repo), patch.dict(os.environ, values):
             return scope.native_impact(specialty=specialty)
 
-    def test_draft_source_feedback_requires_exact_ordinary_first_attempt(self):
+    def test_draft_and_ready_execute_same_applicable_native_suite(self):
         self.git("update-ref", "refs/remotes/origin/v1", self.base)
         self.write("internal/native/fixture.go", "package native")
         self.commit("internal/native/fixture.go")
-        good = self.native_event(draft=True)
-        event_file = self.repo / ".git" / "event.json"
-
-        def result(event=good, **changes):
-            event_file.write_text(json.dumps(event))
-            env = {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_REF": "refs/pull/42/merge",
-                   "GITHUB_EVENT_PATH": str(event_file), "GITHUB_RUN_ATTEMPT": "1",
-                   "BW_SOURCE_FORCE_FULL": "", **changes}
-            with chdir(self.repo), patch.dict(os.environ, env):
-                return scope.draft_source_feedback()
-
-        self.assertTrue(result())
-        for action in ("opened", "reopened", "synchronize"):
-            self.assertTrue(result({**good, "action": action}), action)
-        for action in ("ready_for_review", "converted_to_draft", "closed", "edited"):
-            self.assertFalse(result({**good, "action": action}), action)
-        for draft in (False, None, "true", 1):
-            self.assertFalse(result(self.native_event(draft=draft)), draft)
-        for branch in ("release/v1.4.0-rc.1", "release-intent/fixture",
-                       "feat/v1-s1-foundation-20261108", ""):
-            self.assertFalse(result(self.native_event(
-                draft=True, head={**good["pull_request"]["head"], "ref": branch})), branch)
-        for key, val in (("GITHUB_RUN_ATTEMPT", "2"), ("GITHUB_RUN_ATTEMPT", ""),
-                         ("BW_SOURCE_FORCE_FULL", "1"), ("BW_SOURCE_FORCE_FULL", "unknown"),
-                         ("GITHUB_EVENT_NAME", "push"), ("GITHUB_EVENT_NAME", "workflow_dispatch"),
-                         ("GITHUB_REF", "refs/pull/99/merge")):
-            self.assertFalse(result(**{key: val}), key)
-        for head in ({**good["pull_request"]["head"], "repo": {"id": 99}},
-                     {**good["pull_request"]["head"], "sha": self.base}):
-            self.assertFalse(result(self.native_event(draft=True, head=head)))
-        self.assertFalse(result(self.native_event(draft=True, state="closed")))
-        self.git("update-ref", "refs/remotes/origin/v1", self.git("rev-parse", "HEAD"))
-        self.assertFalse(result())
-
-    def test_native_draft_deferral_preserves_final_complete_route(self):
-        self.git("update-ref", "refs/remotes/origin/v1", self.base)
-        self.write("internal/native/fixture.go", "package native")
-        self.commit("internal/native/fixture.go")
-        draft = self.native_event(draft=True)
-        ready = {**self.native_event(draft=False), "action": "ready_for_review"}
         for specialty in (False, True):
-            def result(event=draft, **env):
-                return self.native_result(specialty=specialty, event=event, **env)
-            for action in ("opened", "synchronize", "reopened"):
-                self.assertEqual(result({**draft, "action": action}),
-                                 "DEFERRED_DRAFT_FINAL_ACCEPTANCE")
-            self.assertEqual(result(ready), "EXECUTE_IMPACT_OR_UNKNOWN")
-            self.assertEqual(result({**draft, "action": "ready_for_review"}),
-                             "EXECUTE_IMPACT_OR_UNKNOWN")
-            self.assertEqual(result(self.native_event(draft=False)), "EXECUTE_IMPACT_OR_UNKNOWN")
-            self.assertEqual(result(BW_SOURCE_FORCE_FULL="1"), "EXECUTE_IMPACT_OR_UNKNOWN")
-            self.assertEqual(result(BW_NATIVE_FORCE_FULL="1"), "EXECUTE_FORCED")
-            self.assertEqual(result(BW_NATIVE_FORCE_FULL="unknown"), "EXECUTE_FORCED")
-            self.assertEqual(result(GITHUB_RUN_ATTEMPT="2"), "EXECUTE_RERUN_OR_UNKNOWN")
-            self.assertEqual(result(self.native_event(draft="true")), "EXECUTE_IMPACT_OR_UNKNOWN")
-            self.assertEqual(result(self.native_event(
-                draft=True, head={**draft["pull_request"]["head"], "repo": {"id": 99}})),
-                "EXECUTE_UNVERIFIABLE")
-            self.assertEqual(result(self.native_event(
-                draft=True, head={**draft["pull_request"]["head"], "ref": "release-intent/example"})),
-                "EXECUTE_UNVERIFIABLE")
-            self.assertEqual(result(self.native_event(
-                draft=True, head={**draft["pull_request"]["head"], "ref": "feat/v1-s1-foundation-20261108"})),
-                "EXECUTE_IMPACT_OR_UNKNOWN")
+            for draft in (True, False):
+                for action in ("opened", "synchronize", "reopened", "ready_for_review"):
+                    event = {**self.native_event(draft=draft), "action": action}
+                    self.assertEqual(self.native_result(specialty=specialty, event=event),
+                                     "EXECUTE_IMPACT_OR_UNKNOWN")
+                    self.assertEqual(self.native_result(specialty=specialty, event=event,
+                                                        GITHUB_RUN_ATTEMPT="2"),
+                                     "EXECUTE_RERUN_OR_UNKNOWN")
+                    self.assertEqual(self.native_result(specialty=specialty, event=event,
+                                                        BW_NATIVE_FORCE_FULL="1"),
+                                     "EXECUTE_FORCED")
+            bad = self.native_event(draft=True)
+            bad["pull_request"]["head"]["repo"] = {"id": 99}
+            self.assertEqual(self.native_result(specialty=specialty, event=bad),
+                             "EXECUTE_UNVERIFIABLE")
         self.git("update-ref", "refs/remotes/origin/v1", self.git("rev-parse", "HEAD"))
-        self.assertEqual(self.native_result(event=draft), "EXECUTE_UNVERIFIABLE")
+        self.assertEqual(self.native_result(event=self.native_event(draft=True)),
+                         "EXECUTE_UNVERIFIABLE")
 
     def test_native_draft_docs_keep_existing_scope(self):
         self.git("update-ref", "refs/remotes/origin/v1", self.base)
@@ -587,7 +540,7 @@ class ChangeScopeTests(unittest.TestCase):
             self.assertIn("!startsWith(github.event.pull_request.head.ref, 'release/')", body)
             self.assertIn("format('run-{0}-{1}', github.run_id, github.run_attempt)", body)
             self.assertIn("BW_NATIVE_FORCE_FULL", body)
-            self.assertIn("BW_SOURCE_FORCE_FULL: ${{ vars.BOXWEAVE_PR_SOURCE_FULL }}", body)
+            self.assertNotIn("BW_SOURCE_FORCE_FULL", body)
         schema = (root / "v1-schema-evolution-installed.yml").read_text()
         self.assertEqual(schema.count("needs: impact-scope"), 4)
         self.assertIn("'fresh-v9'", schema)
