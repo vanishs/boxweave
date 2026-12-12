@@ -1431,3 +1431,65 @@ foreign claim, broken closure and exact Delete lineage tests PASS
 `57ebe16d1d66a30484fed99969ada493`, exit zero. These are source
 fixtures; actual installed normal Drain, exceptional offline archive,
 and separately reviewed purge remain required. No merge or release.
+
+### P4c installed checkpoint — normal and exceptional retirement
+
+Owner accepts representative installed Box-in-Box native tests as P4
+acceptance; no additional physical-host lane is required. Exact candidate
+`e63a01ccb8c473c2220d37d61688e4630eedba55` (tree
+`63fd17551c6c2202765e5d4ab6efd1fa1fd4d89d`, test-only version
+1.4.1-rc.4, amd64, SHA256
+`3ad589f29e2a13f14ba47d6cd1a0975d7643864698c71e233dbc16aa244d9d28`).
+Build/verified wrapper package `348abc4e09ef0f1466f1b488aaa87b50` exit 0.
+Both same-schema upgrades completed with verified local Doctor and
+installed identity; outer scripts exited 1 only because their trailing
+test used the unsupported `version` subcommand. Independent build-info,
+three active services and native scope verified in
+`d4809e4baac14eecce5ac2843bd53aa2` and
+`9afcf5f1cc2931c8bd6bd36bbf75baf3`, both exit 0.
+
+- Actual reviewed normal Drain of a running owned Box, Stop/Delete,
+  archive and full retirement on `684623b1-eb18-4927-8088-98793ece9ab5`:
+  `db58be55a4a70bb9933280df5b661e97`, guest exit 0. Archive
+  `/var/lib/boxweave-retired/retired-rl5iqlw0` preserves original and
+  fresh Stop/Delete operations and Exec outputs; no owned Box remains,
+  controller binary absent, Incus active. Read-only archive verification
+  and separately reviewed Purge plan `5161d0c4feb3856b84f5409da0a0b6fc`,
+  exit 0. Schema 9 integrity/FKs PASS. Purge plan ready (41 files,
+  8 directories), exact review
+  `b2b441e8a0777f48b114c42fc25679e701059bd349041be4e88262fd7a3245ff`.
+  Actual irreversible Purge was not submitted: the tool safety check
+  blocked automatic terminal approval. Preserve the archive; do not
+  bypass the terminal requirement. No deletion is asserted.
+- Mixed missing-ACK fixtures from P4b (simulated lost ACK, not actual
+  native dispatch loss) in `6459bd3f-41c5-4ab6-9c63-6491a4d93f0d`:
+  real exact Root-local reviewed closure of original
+  `214d76c59d0573585ee6a887ad6d72b7`, linked recovery
+  `9bcf85c43ff8a9bb7db4644903a5f46c`, while
+  `ed7681f64870fbbfb081ad35d6cdff23` retains protection. Both remain
+  UNKNOWN without invented ACK. Normal Drain correctly refuses only
+  the retained original. Stopped exceptional offline plan accepts
+  the complete mixed scope (three stopped owned instances). Operation
+  `f81f8cafb57cea4481127f215ef24d13`, guest exit 0.
+- Initial archive preimage script failed on a WITHOUT ROWID table
+  before any retirement effect (`04b72d7d18bc1e66fab72dcbc4aa807b`).
+  Corrected canonical row comparison and fresh exact review
+  `bfdc64f4d3be58719fbe6dfab2cf68ae`, exit 0; actual offline full
+  retirement `b9adb57d1a97296735269f7dd8cdd584`, exit 0, outcome
+  COMPLETE, no business replay or original outcome changes, Incus
+  active, native Project empty. Original archive retained at
+  `/var/lib/boxweave-retired/retired-t2qgftkv`.
+- Independent archive-copy verification
+  `d9330f7bba1d17f2b86a4a14b7469fd7`, exit 0: Schema 9 integrity
+  and FKs pass, all 3 original/recovery operation rows, 10 events,
+  2 claims, 2 recovery audits, 0 incident rows (legacy originals),
+  1 typed closure row equal to preimage. No fictional Stop/Start
+  results were added. Installed binary absent; native scope empty;
+  archived source and root evidence retained.
+
+Combined relevant regression `e6d75ca724298d54f51a9b50faae2eba`
+was submitted, terminal result not yet checked at this checkpoint.
+Additional normal Drain of closed UNKNOWN history and interruption/
+resume evidence remain separate from these passed lanes. Purge plan
+and source test evidence are not a claim of actual erase. No production
+host change, merge, or release.
