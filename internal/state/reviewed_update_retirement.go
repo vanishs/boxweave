@@ -103,7 +103,7 @@ func (o MaintenanceOriginal) ReviewedUpdateRetirementHistory() bool {
 // The ordinary drain still requires all *other* originals to be settled.
 func (l MaintenanceLedger) HasUnsettledRetirementOriginals() bool {
 	for _, o := range l.Originals {
-		if !o.ReviewedUpdateRetirementHistory() {
+		if !o.ReviewedUpdateRetirementHistory() && !o.ReviewedLocalRetirementHistory() {
 			return true
 		}
 	}

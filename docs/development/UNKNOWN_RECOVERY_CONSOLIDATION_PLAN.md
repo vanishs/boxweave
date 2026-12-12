@@ -1381,3 +1381,53 @@ fault-injection lane. The arm64 adapter is identity-bound; actual installed
 arm64 reverse acceptance and complete hosted Ready CI are not asserted.
 P4b-D local native acceptance complete. P4c, P5, P6 and P7 remain separate;
 keep Draft, no merge, release or production host change.
+
+## P4c checkpoint — Schema 9 retirement and reviewed local history
+
+Rechecked reverse-migration combined regression
+`ee52839d18d2c40f8a9e0f64438120d0`: state/install/CLI and 36+4 Python
+tests all exit zero. Prior draft Quality Gate 48914344406 fails only
+the intentional Draft-not-final-acceptance step; both architecture
+builds passed. Final Ready CI remains P7.
+
+P4c.1 audit: the uninstaller's private SQLite inspection and drain
+gate still excluded product schema 9. Maintenance/Root retirement
+recognized only the older reviewed Update release, not the new typed
+local closure. The exceptional offline route required a recorded ACK
+even for independently contained missing-ACK originals.
+
+P4c.2 implementation: accept exact product v9 on the scoped route
+(the installed Go observer remains the full schema/ownership authority);
+bind typed incident/closure rows to the independent Python observation.
+Add a retirement-specific history witness for the authoritative v9
+closure predicate, exact typed intent and claim, original/recovery
+identity, review/audit/provenance and current pinned or subsequently
+verified deleted owner. A closed outcome remains UNKNOWN. Normal
+Drain and final Root retirement retain this history, including across
+exact subsequent Delete; missing/corrupt closure evidence still blocks.
+Preserve synthetic admission's separate salted digest, recording its
+fixture review digest in the original event chain for independent
+later verification. This does not enable a runtime injection adapter.
+
+P4c.3 exceptional offline review accepts an exact mixture of supported
+closed history and independently contained retained missing-ACK
+originals on distinct owned pinned Boxes in schema 9. Missing ACK
+is not a result or authority: use the same strict local scope/event
+and dependency proof as forward maintenance, require full native
+stopped/idle inventory and separate destructive archive approval.
+A broken prior release cannot be reclassified as an unreviewed
+original. Ordinary Drain remains blocked by unresolved originals.
+An active reverse handoff source coordinator blocks uninstall even
+after the old-reader fence has been released; do not erase historical
+handoff evidence through an unrelated cleanup.
+
+Source verification: initial scoped drain (16) and uninstaller (86)
+PASS; the new synthetic fixture exposed the missing salted intent
+witness. Corrected and reran focused Go closure/retirement/offline
+and provenance tests, 17 drain + 87 uninstall + 8 offline Python
+tests, operation `34f7f1fef6843945e0131fa53bb4e8ed`, exit zero.
+Expanded Go mixed retained/closed, missing dispatch, shared intent,
+foreign claim, broken closure and exact Delete lineage tests PASS
+`57ebe16d1d66a30484fed99969ada493`, exit zero. These are source
+fixtures; actual installed normal Drain, exceptional offline archive,
+and separately reviewed purge remain required. No merge or release.

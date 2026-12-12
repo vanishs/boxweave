@@ -7,6 +7,7 @@ import (
 )
 
 const syntheticUnknownClass = "SYNTHETIC_UNKNOWN_NO_DISPATCH"
+const syntheticFixtureReviewMarker = "SYNTHETIC_UNKNOWN_FIXTURE_REVIEW_V1:"
 
 // This private capability is deliberately not a request/wire structure.
 // Only a trusted local fixture-enrollment adapter may mint it after
@@ -80,5 +81,11 @@ func (i *unknownInjection) finishTx(ctx context.Context, tx *sql.Tx, id string, 
 	if err := settleTransferTransitionTx(ctx, tx, id, "UNKNOWN"); err != nil {
 		return err
 	}
-	return setUnknownEventTx(ctx, tx, id, i.source, i.reason, syntheticUnknownClass, now)
+	if err := setUnknownEventTx(ctx, tx, id, i.source, i.reason, syntheticUnknownClass, now); err != nil {
+		return err
+	}
+	// Retain the salt needed to independently verify the synthetic intent
+	// after its exact Box is deleted. This digest is not authority.
+	_, err := tx.ExecContext(ctx, "INSERT INTO operation_events(operation_id,at,state,safe_detail) VALUES(?,?,'UNKNOWN',?)", id, now, syntheticFixtureReviewMarker+i.permit.reviewSHA256)
+	return err
 }

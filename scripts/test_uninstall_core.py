@@ -239,6 +239,30 @@ class FakeHost(unittest.TestCase):
                         db.execute("DROP TABLE " + table)
         self.assertEqual(self.cmds, [])
 
+    def test_scoped_schema9_requires_and_binds_unknown_history(self):
+        self.db.parent.chmod(0o700)
+        with sqlite3.connect(str(self.db)) as db:
+            db.execute("UPDATE schema_version SET version=9")
+            db.execute("CREATE TABLE file_transfers(begin_operation_id TEXT,state TEXT,stage_released INTEGER,final_operation_id TEXT)")
+            db.execute("CREATE TABLE file_transfer_ranges(begin_operation_id TEXT,operation_id TEXT,byte_offset INTEGER,byte_length INTEGER,sha256 TEXT,state TEXT)")
+        with self.assertRaisesRegex(u.UninstallError, "SQLite snapshot cannot be verified"):
+            u.inspect_sqlite(self.db, guided=True, scoped=True)
+        with sqlite3.connect(str(self.db)) as db:
+            db.execute("CREATE TABLE unknown_incidents(operation_id TEXT,source TEXT,reason TEXT,synthetic INTEGER,recorded_at INTEGER)")
+            db.execute("CREATE TABLE unknown_closures(operation_id TEXT,recovery_id TEXT,reviewer TEXT,reason TEXT,claim_key TEXT,original_sha256 TEXT,ledger_sha256 TEXT,native_sha256 TEXT,review_sha256 TEXT,audit_sha256 TEXT,closed_at INTEGER)")
+        before = self.db.read_bytes()
+        result = u.inspect_sqlite(self.db, guided=True, scoped=True, cold=True)
+        self.assertEqual(result["version"], 9)
+        self.assertEqual(result["blockers"], [])
+        self.assertEqual(self.db.read_bytes(), before)
+        with sqlite3.connect(str(self.db)) as db:
+            db.execute("INSERT INTO unknown_incidents VALUES('original','SYSTEM','TEST',0,1)")
+        after = u.inspect_sqlite(self.db, guided=True, scoped=True)
+        self.assertNotEqual(result["operations_sha256"], after["operations_sha256"])
+        with self.assertRaisesRegex(u.UninstallError, "SCOPED_LEDGER_REQUIRES_SCOPED_UNINSTALL"):
+            u.inspect_sqlite(self.db, guided=True)
+        self.assertEqual(self.cmds, [])
+
     def test_scoped_journal_blocks_every_legacy_retirement_entry(self):
         plan = self.plan()
         u.SCOPED_JOURNAL.mkdir()

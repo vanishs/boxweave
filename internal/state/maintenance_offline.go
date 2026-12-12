@@ -119,10 +119,18 @@ func (s *DiagnosticSnapshot) ReadScopedOfflineArchiveLedger(ctx context.Context,
 
 func checkOfflineLocalOriginals(ctx context.Context, tx *sql.Tx, project string, l *MaintenanceLedger) error {
 	seen := map[string]bool{}
+	v9, err := unknownSchemaAvailable(ctx, tx)
+	if err != nil {
+		return err
+	}
+	retained := 0
 	for i := range l.Originals {
 		o := &l.Originals[i]
+		if o.ReviewedUpdateRetirementHistory() || o.ReviewedLocalRetirementHistory() {
+			continue // exact reviewed history is archived, not settled or replayed
+		}
 		if o.State != "UNKNOWN" ||
-			o.ClaimProtection != "RETAINED" || o.Claims != 1 || !o.NativeReceipt || o.BoxUUID == "" ||
+			o.ClaimProtection != "RETAINED" || o.Claims != 1 || (!o.NativeReceipt && !v9) || o.BoxUUID == "" ||
 			o.BoxUUID != o.Incarnation || seen[o.BoxUUID] {
 			return ErrResourceLocked
 		}
@@ -131,7 +139,25 @@ func checkOfflineLocalOriginals(ctx context.Context, tx *sql.Tx, project string,
 		// local-impact proof, including exact original and claim lineage.
 		// This is only admission to offline review: the retirement executor
 		// still proves all native targets stopped, owned, and archived.
-		if o.Action != "box_stop" || o.RetirementScope != "EXACT_OWNED_POWER_ORIGINAL" {
+		// A broken closure is not an unreviewed retained original: do
+		// not use exceptional archival to bypass its missing evidence.
+		var priorRelease int
+		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM recovery_audit WHERE operation_id=? AND decision IN ('RELEASED','RECOVERY_LOCAL_CLAIM_CLOSED','RECOVERY_UPDATE_CLAIM_RELEASED')", o.ID).Scan(&priorRelease); err != nil {
+			return err
+		}
+		if priorRelease != 0 {
+			return ErrResourceLocked
+		}
+		if !o.NativeReceipt {
+			// Missing ACK/synthetic originals require the full current
+			// local scope, exact event lineage and independent dependency
+			// proof. Root still observes ALL native instances stopped/idle.
+			proof, e := readForwardLocalOriginalTx(ctx, tx, project, o.ID)
+			if e != nil || proof.Impact != ImpactBoxLocal || proof.Original.Target.UUID != o.BoxUUID || proof.Original.Target.NativeID != "" {
+				return ErrResourceLocked
+			}
+			o.RetirementScope = "EXACT_OWNED_LOCAL_MISSING_ACK_ORIGINAL"
+		} else if o.Action != "box_stop" || o.RetirementScope != "EXACT_OWNED_POWER_ORIGINAL" {
 			proof, e := readMaintenanceLocalOriginalTx(ctx, tx, project, o.ID)
 			if e != nil || proof.Impact != ImpactBoxLocal || proof.Original.Target.UUID != o.BoxUUID {
 				return ErrResourceLocked
@@ -143,14 +169,16 @@ func checkOfflineLocalOriginals(ctx context.Context, tx *sql.Tx, project string,
 		if err := tx.QueryRowContext(ctx, "SELECT native_operation_id,resource_key FROM operations WHERE id=? AND layer=?", o.ID, project).Scan(&nativeID, &resource); err != nil {
 			return err
 		}
-		if strings.TrimSpace(nativeID) != nativeID || nativeID == "" || len(nativeID) > 128 {
+		if strings.TrimSpace(nativeID) != nativeID || len(nativeID) > 128 || (nativeID != "") != o.NativeReceipt {
 			return ErrResourceLocked
 		}
-		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM operations WHERE native_operation_id=?", nativeID).Scan(&duplicate); err != nil {
-			return err
-		}
-		if duplicate != 1 {
-			return ErrResourceLocked
+		if nativeID != "" {
+			if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM operations WHERE native_operation_id=?", nativeID).Scan(&duplicate); err != nil {
+				return err
+			}
+			if duplicate != 1 {
+				return ErrResourceLocked
+			}
 		}
 		matched := false
 		for _, b := range l.Boxes {
@@ -162,6 +190,10 @@ func checkOfflineLocalOriginals(ctx context.Context, tx *sql.Tx, project string,
 			return ErrResourceLocked
 		}
 		seen[o.BoxUUID] = true
+		retained++
+	}
+	if retained == 0 {
+		return ErrResourceLocked
 	}
 	return nil
 }

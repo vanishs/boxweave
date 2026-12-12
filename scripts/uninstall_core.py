@@ -46,6 +46,7 @@ PURGE_RECEIPT_CAP = 64 * 1024 * 1024
 SCOPED_LOCK = Path("/run/lock/boxweave-scoped-retirement.lock")
 MAINTENANCE_LOCK = Path("/run/lock/boxweave-v1-maintenance.lock")
 FORWARD_UPGRADE_FENCE = Path("/var/lib/boxweave-forward-upgrade-v1.json")
+DOWNGRADE_SOURCE_COORDINATOR = Path("/var/lib/boxweave-forward-downgrade-source-v1")
 VALID_NAME = re.compile(r"[a-z][a-z0-9-]{0,62}\Z")
 VALID_UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\Z")
 VALID_SHA = re.compile(r"[0-9a-f]{64}\Z")
@@ -345,17 +346,17 @@ def inspect_sqlite(dbpath, guided=False, cold=False, *, scoped=False):
         conn.execute("PRAGMA query_only=ON")
         conn.execute("BEGIN")
         version = [x[0] for x in conn.execute("SELECT version FROM schema_version")]
-        if len(version) != 1 or version[0] not in (4, 5, 6, 7, 8):
+        if len(version) != 1 or version[0] not in (4, 5, 6, 7, 8, 9):
             raise UninstallError("unrecognized controller database schema")
         if scoped:
-            if version != [8]:
+            if version not in ([8], [9]):
                 raise UninstallError("SCOPED_LEDGER_SCHEMA_UNVERIFIED")
             # Schema 8 has no Legacy tables, even empty ones.
             for table in ("network_ipv4_retirements", "network_ipv4_retirement_queue",
                           "network_ipv4_compactions"):
                 if conn.execute("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name=?)", (table,)).fetchone() != (0,):
                     raise UninstallError("SCOPED_LEGACY_RETIREMENT_PRESENT:" + table)
-        elif version in ([7], [8]):
+        elif version in ([7], [8], [9]):
             raise UninstallError("SCOPED_LEDGER_REQUIRES_SCOPED_UNINSTALL")
         operation_hash = hashlib.sha256()
         operation_count = 0
@@ -372,7 +373,7 @@ def inspect_sqlite(dbpath, guided=False, cold=False, *, scoped=False):
                 # For full retirement, exact successful *later* Box Delete
                 # and an earlier local release audit must prove that no live
                 # Box is being abandoned. Network/foreign UNKNOWNs remain blocked.
-                if guided and version[0] in (5, 6, 7, 8) and state == "UNKNOWN":
+                if guided and version[0] in (5, 6, 7, 8, 9) and state == "UNKNOWN":
                     witness = conn.execute("""
                         SELECT o.id, b.uuid, d.id, r.seq, r.evidence_digest, o.action
                         FROM operations o
@@ -382,11 +383,11 @@ def inspect_sqlite(dbpath, guided=False, cold=False, *, scoped=False):
                            AND d.state='SUCCEEDED' AND d.layer=b.project
                            AND d.box_uuid=b.uuid AND d.incarnation=b.incarnation
                         JOIN recovery_audit r ON r.operation_id=o.id AND r.decision='RELEASED'
-                        WHERE o.id=? AND o.action IN
-                            ('box_exec','box_start','box_stop','box_update','box_wait_ready')
+                        WHERE o.id=? AND (o.action IN
+                            ('box_exec','box_start','box_stop','box_update','box_wait_ready') OR (?=9 AND o.action='box_restart'))
                             AND r.at<=b.deleted_at
                         ORDER BY r.seq
-                    """, (op,)).fetchall()
+                    """, (op, version[0])).fetchall()
                     if len(witness) == 1 and VALID_SHA.fullmatch(witness[0][4]):
                         proof = list(witness[0])
                         if proof[5] == "box_exec":
@@ -420,6 +421,14 @@ def inspect_sqlite(dbpath, guided=False, cold=False, *, scoped=False):
                 operation_hash.update(canonical(list(row)) + b"\n")
             for row in conn.execute("SELECT begin_operation_id,operation_id,byte_offset,byte_length,sha256,state FROM file_transfer_ranges ORDER BY begin_operation_id,operation_id"):
                 operation_hash.update(canonical(list(row)) + b"\n")
+        if version == [9]:
+            for table, columns in (
+                ("unknown_incidents", "operation_id,source,reason,synthetic,recorded_at"),
+                ("unknown_closures", "operation_id,recovery_id,reviewer,reason,claim_key,original_sha256,ledger_sha256,native_sha256,review_sha256,audit_sha256,closed_at"),
+            ):
+                operation_hash.update(canonical([table]) + b"\n")
+                for row in conn.execute("SELECT " + columns + " FROM " + table + " ORDER BY operation_id"):
+                    operation_hash.update(canonical(list(row)) + b"\n")
         if not scoped and version[0] == 6:
             # An uncertain root ACL update is not an ordinary terminal Delete.
             # Its project fence must survive; do not uninstall away recovery evidence.
@@ -1701,7 +1710,7 @@ def scoped_lock(path):
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise UninstallError("another local maintenance transaction is active") from exc
-        if path == MAINTENANCE_LOCK and os.path.lexists(FORWARD_UPGRADE_FENCE):
+        if path == MAINTENANCE_LOCK and (os.path.lexists(FORWARD_UPGRADE_FENCE) or os.path.lexists(DOWNGRADE_SOURCE_COORDINATOR)):
             raise UninstallError("FORWARD_UPGRADE_IN_PROGRESS: review the original upgrade receipt")
         yield
     finally:
@@ -1794,12 +1803,28 @@ def scoped_offline_review(plan):
         raise UninstallError("SCOPED_OFFLINE_NATIVE_SCOPE_DRIFT")
     owners = {b["uuid"] for b in targets}
     ids = {x["id"] for x in originals}
-    if (len(ids) != len(originals) or len(ids) != plan["sqlite"]["unresolved_operations"] or
-            any(x["state"] != "UNKNOWN" or x["claim_protection"] != "RETAINED" or
-                x["recorded_claims"] != 1 or x["native_receipt"] is not True or
-                not (x["retirement_scope"] == "EXACT_OWNED_LOCAL_ORIGINAL" or
-                     (x["retirement_scope"] == "EXACT_OWNED_POWER_ORIGINAL" and x["action"] == "box_stop")) or x["box_uuid"] not in owners or
-                x["incarnation"] != x["box_uuid"] for x in originals)):
+    sql = plan["sqlite"]
+    historical = {row[0] for row in sql.get("historical_released_other", [])}
+    retained = []
+    if len(ids) != len(originals) or len(ids - historical) != sql["unresolved_operations"]:
+        raise UninstallError("SCOPED_OFFLINE_ORIGINAL_SCOPE_DRIFT")
+    for x in originals:
+        if reviewed_update_retirement_history(x) or reviewed_local_retirement_history(x):
+            if x["box_uuid"] not in owners and x["id"] not in historical:
+                raise UninstallError("SCOPED_OFFLINE_ORIGINAL_SCOPE_DRIFT")
+            continue
+        ack = x.get("native_receipt") is True and (
+            x.get("retirement_scope") == "EXACT_OWNED_LOCAL_ORIGINAL" or
+            (x.get("retirement_scope") == "EXACT_OWNED_POWER_ORIGINAL" and x.get("action") == "box_stop"))
+        missing = (sql["version"] == 9 and x.get("native_receipt") is False and
+                   x.get("retirement_scope") == "EXACT_OWNED_LOCAL_MISSING_ACK_ORIGINAL" and
+                   x.get("action") in ("box_start", "box_stop", "box_restart", "box_update"))
+        if (x["state"] != "UNKNOWN" or x["claim_protection"] != "RETAINED" or
+                x["recorded_claims"] != 1 or not (ack or missing) or x["box_uuid"] not in owners or
+                x["incarnation"] != x["box_uuid"] or x["id"] in historical):
+            raise UninstallError("SCOPED_OFFLINE_ORIGINAL_SCOPE_DRIFT")
+        retained.append(x["box_uuid"])
+    if not retained or len(retained) != len(set(retained)):
         raise UninstallError("SCOPED_OFFLINE_ORIGINAL_SCOPE_DRIFT")
     return proof
 
@@ -3463,6 +3488,10 @@ def maintenance_preview(project, retention, host, report, local, planner_sha256=
             issue("HISTORICAL_UPDATE_OUTCOME_UNKNOWN", "INFO", row["id"],
                   "Preserve original UNKNOWN and reviewed release in retirement archive; verify current native scope")
             continue
+        if mode == "SCOPED_V2" and reviewed_local_retirement_history(row):
+            issue("HISTORICAL_LOCAL_OUTCOME_UNKNOWN", "INFO", row["id"],
+                  "Preserve original UNKNOWN and reviewed closure in retirement archive; verify current native scope")
+            continue
         offline = True
         issue("ORIGINAL_" + ("UNKNOWN" if row["state"] == "UNKNOWN" else "IN_FLIGHT"),
               "HARD" if row["action"] == "box_create" else "REVIEW", row["id"],
@@ -3623,6 +3652,16 @@ def reviewed_update_retirement_history(row):
             bool(VALID_SHA.fullmatch(row.get("reviewed_update_retirement_sha256") or "")))
 
 
+def reviewed_local_retirement_history(row):
+    return (row.get("action") in ("box_start", "box_stop", "box_restart", "box_update") and
+            row.get("state") == "UNKNOWN" and row.get("claim_protection") == "REVIEWED_RELEASED" and
+            row.get("recorded_claims") == 1 and row.get("reviewed_local_closure") is True and
+            row.get("retirement_scope") == "REVIEWED_CONTAINED_LOCAL_HISTORY" and
+            bool(re.fullmatch(r"[a-f0-9]{32}", row.get("id") or "")) and
+            bool(row.get("box_uuid")) and row["box_uuid"] == row.get("incarnation") and
+            bool(VALID_SHA.fullmatch(row.get("reviewed_local_retirement_sha256") or "")))
+
+
 def scoped_drain_scope(report):
     l = report["ledger"]
     n = report["native"]
@@ -3639,6 +3678,14 @@ def scoped_drain_scope(report):
             [{"id": row["id"], "box_uuid": row["box_uuid"],
               "proof": row["reviewed_update_retirement_sha256"]} for row in history],
             key=lambda row: row["id"])
+    local_history = [row for row in l.get("nonterminal_or_unknown_originals", [])
+                     if reviewed_local_retirement_history(row)]
+    if local_history:
+        scope.setdefault("reviewed_updates", []).extend(
+            {"id": row["id"], "box_uuid": row["box_uuid"],
+             "proof": row["reviewed_local_retirement_sha256"], "typed_local": True}
+            for row in local_history)
+        scope["reviewed_updates"].sort(key=lambda row: row["id"])
     return scope
 
 
@@ -3650,6 +3697,7 @@ def scoped_drain_sql_blockers(sql, scope):
     allowed = ("peer_grants_NOT_RELEASED:", "forward_claims_NOT_RELEASED:",
                "network_address_fences_NOT_RELEASED:")
     expected = {row["id"] for row in scope.get("reviewed_updates", [])}
+    local = {row["id"] for row in scope.get("reviewed_updates", []) if row.get("typed_local") is True}
     historical = {row[0] for row in sql.get("historical_released_other", [])}
     pending = expected - historical
     matched = set()
@@ -3657,11 +3705,11 @@ def scoped_drain_sql_blockers(sql, scope):
     for blocker in sql["blockers"]:
         parts = blocker.split(":", 2)
         if (len(parts) == 3 and parts[0] == "OPERATION_UNKNOWN" and
-                parts[1] in pending and parts[2].startswith("native=") and parts[2] != "native=unverified"):
+                parts[1] in pending and parts[2].startswith("native=") and (parts[2] != "native=unverified" or (sql["version"] == 9 and parts[1] in local))):
             matched.add(parts[1])
         elif not blocker.startswith(allowed):
             blockers.append("DRAIN_" + blocker)
-    if sql["version"] != 8 or sql["unresolved_operations"] != len(matched) or pending != matched:
+    if sql["version"] not in (8, 9) or (local and sql["version"] != 9) or sql["unresolved_operations"] != len(matched) or pending != matched:
         blockers.append("DRAIN_UNSETTLED_ORIGINALS")
     return blockers
 
@@ -4053,7 +4101,7 @@ def scoped_drain_cancel_plan(project):
             r["expected_ledger_sha256"] != r["last_witness"]["ledger"] or
             r["expected_native_sha256"] != r["last_witness"]["native"]):
         raise UninstallError("DRAIN_CANCEL_NOT_BEFORE_FIRST_ADMISSION: preserve original")
-    if (any(os.path.lexists(x) for x in (SCOPED_FENCE, OFFLINE_FENCE, PURGE_FENCE, FORWARD_UPGRADE_FENCE)) or
+    if (any(os.path.lexists(x) for x in (SCOPED_FENCE, OFFLINE_FENCE, PURGE_FENCE, FORWARD_UPGRADE_FENCE, DOWNGRADE_SOURCE_COORDINATOR)) or
             audit_status()["status"] not in ("ABSENT", "COMPLETE")):
         raise UninstallError("DRAIN_CANCEL_OTHER_ORIGINAL_PRESENT")
     scoped_inactive(UNIT.name)
@@ -4890,7 +4938,7 @@ def main(argv=None):
                 args.purge_plan or args.purge)):
             parser.error("snapshot check requires a valid SHA256, explicit Project and exact supported retirement/purge action")
     def check_forward():
-        if os.path.lexists(FORWARD_UPGRADE_FENCE):
+        if (os.path.lexists(FORWARD_UPGRADE_FENCE) or os.path.lexists(DOWNGRADE_SOURCE_COORDINATOR)):
             raise UninstallError("FORWARD_UPGRADE_IN_PROGRESS: review the original upgrade receipt")
 
     if args.cancel_drain_plan or args.cancel_drain or args.cancel_drain_status:

@@ -50,6 +50,7 @@ type MaintenanceRetiredBox struct {
 	DeleteOriginal string `json:"delete_original"`
 }
 type MaintenanceOriginal struct {
+	ReviewedLocalRetirementSHA256  string `json:"reviewed_local_retirement_sha256,omitempty"`
 	ReviewedUpdateRetirementSHA256 string `json:"reviewed_update_retirement_sha256,omitempty"`
 	ReviewedLocalClosure           bool   `json:"reviewed_local_closure,omitempty"`
 	ReviewedContainedUpdate        bool   `json:"reviewed_contained_update,omitempty"`
@@ -315,6 +316,28 @@ func readMaintenanceLedgerBudget(ctx context.Context, tx *sql.Tx, project, exclu
 				v.BoxUUID, v.Incarnation = uuid, inc
 				v.RetirementScope = ReviewedUpdateRetirementScope
 				v.ReviewedUpdateRetirementSHA256 = proof
+			}
+		}
+		if v.ReviewedLocalClosure && v.ClaimProtection == "REVIEWED_RELEASED" {
+			uuid, inc, name, proof, err := reviewedLocalRetirementTx(ctx, tx, project, v.ID)
+			if err != nil {
+				return zero, err
+			}
+			exact := false
+			for _, b := range o.Boxes {
+				if b.UUID == uuid && b.Incarnation == inc && b.Name == name && b.CreateProof && b.BindingState == "PINNED" {
+					exact = true
+				}
+			}
+			for _, b := range o.RetiredBoxes {
+				if b.UUID == uuid && b.Incarnation == inc && b.Name == name && validHexID(b.DeleteOriginal) {
+					exact = true
+				}
+			}
+			if exact && proof != "" {
+				v.BoxUUID, v.Incarnation = uuid, inc
+				v.RetirementScope = ReviewedLocalRetirementScope
+				v.ReviewedLocalRetirementSHA256 = proof
 			}
 		}
 		o.NonterminalRecordedClaims += v.Claims
