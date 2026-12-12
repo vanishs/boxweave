@@ -64,7 +64,8 @@ func unknownV8V9Pair() schemaMigrationPair {
 // weaker: do not expose such UNKNOWN history to that reader.
 func unknownDowngradeCompatibilityTx(ctx context.Context, tx *sql.Tx, version int) error {
 	queries := []string{
-		"SELECT count(*) FROM operation_events WHERE substr(safe_detail,1,length('" + unknownProvenanceMarker + "'))='" + unknownProvenanceMarker + "' OR substr(safe_detail,1,length('" + localClosureWitnessMarker + "'))='" + localClosureWitnessMarker + "' OR safe_detail='" + localClosureEvent + "' OR safe_detail LIKE 'LOCAL_CLAIM_CLOSED:%'",
+		"SELECT count(*) FROM operation_events WHERE substr(safe_detail,1,length('" + unknownProvenanceMarker + "'))='" + unknownProvenanceMarker + "' OR substr(safe_detail,1,length('" + localClosureWitnessMarker + "'))='" + localClosureWitnessMarker + "' OR substr(safe_detail,1,length('" + syntheticFixtureReviewMarker + "'))='" + syntheticFixtureReviewMarker + "' OR safe_detail='" + localClosureEvent + "' OR safe_detail LIKE 'LOCAL_CLAIM_CLOSED:%'",
+		"SELECT count(*) FROM operations WHERE error_class='" + syntheticUnknownClass + "'",
 		"SELECT count(*) FROM recovery_audit WHERE decision IN ('RECOVERY_LOCAL_CLAIM_CLOSED')",
 		"SELECT count(*) FROM operations o JOIN recovery_audit a ON a.operation_id=o.id WHERE o.state='UNKNOWN' AND a.decision='RELEASED'",
 	}

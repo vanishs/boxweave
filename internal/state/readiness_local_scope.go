@@ -35,7 +35,7 @@ func independentReadinessLocalOriginal(ctx context.Context, tx *sql.Tx, project,
 			return false
 		}
 		var gc int
-		if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM exec_output_gc WHERE project=? AND state IN ('DELETE_SENT','REVIEW_REQUIRED') AND box_uuid=?", project, box.uuid).Scan(&gc); err != nil || gc != 0 {
+		if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM exec_output_gc WHERE project=? AND state IN ('DELETE_SENT','REVIEW_REQUIRED') AND (box_uuid=? OR 'box:'||name=?)", project, box.uuid, box.resource).Scan(&gc); err != nil || gc != 0 {
 			return false
 		}
 	}

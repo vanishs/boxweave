@@ -67,6 +67,23 @@ class CandidateBuildTests(unittest.TestCase):
                 self.assertEqual(list(root.iterdir()), [binary])
 
 
+    def test_lab_marker_refused_before_candidate_sqlite_smoke(self):
+        # A dedicated synthetic fixture binary is never a release candidate.
+        info = {"version": VERSION, "commit": SOURCE,
+                "forward_baseline": "scoped-v2-schema9-unknown-forward-v1",
+                "state_schema": 9, "artifact_host_delivery": True}
+        for marker in (True, False, 1, "true"):
+            with self.subTest(marker=marker), TemporaryDirectory() as temp:
+                binary = Path(temp)/"fixture"
+                binary.touch()
+                with patch.object(gate.subprocess, "check_output",
+                                  return_value=json.dumps({**info, "unknown_lab_enabled": marker}).encode()) as probe:
+                    with self.assertRaisesRegex(ValueError, "candidate build-info mismatch"):
+                        gate.smoke(binary, VERSION, SOURCE, Path(temp))
+                    probe.assert_called_once_with([str(binary), "build-info"])
+                self.assertEqual(list(Path(temp).iterdir()),[binary])
+
+
     def test_exact_build_arguments(self):
         for arch, version in (("amd64", VERSION), ("arm64", "1.0.0")):
             with self.subTest(arch=arch), TemporaryDirectory() as temp:

@@ -8,7 +8,7 @@ import (
 )
 
 func TestP287ReadinessIndependentLocalOriginals(t *testing.T) {
-	for _, mode := range []string{"independent", "same-target", "active", "extra-claim"} {
+	for _, mode := range []string{"independent", "same-target", "active", "extra-claim", "gc-name-alias", "gc-uuid-alias"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
 			s, first, token := n3ScopedOwnedFixture(t)
@@ -29,6 +29,16 @@ func TestP287ReadinessIndependentLocalOriginals(t *testing.T) {
 				} else {
 					mustUnknownTest(t, s.NativeAck(ctx, r.ID, "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"))
 					mustUnknownTest(t, s.Unknown(ctx, r.ID, "VERIFYING", "POSTCONDITION_UNVERIFIED"))
+				}
+				if i == 0 && (mode == "gc-name-alias" || mode == "gc-uuid-alias") {
+					// A retained output-GC witness is not made independent
+					// by an inconsistent historical UUID or native name.
+					gcUUID, gcName := second.UUID, first.Name
+					if mode == "gc-uuid-alias" {
+						gcUUID, gcName = first.UUID, second.Name
+					}
+					_, e = s.db.Exec("INSERT INTO exec_output_gc(operation_id,stream,project,box_uuid,incarnation,name,native_operation_id,path,state,claimed_at) VALUES(?,'stdout',?,?,?,?,?,'fixture-out','REVIEW_REQUIRED',1)", r.ID, box.Project, gcUUID, gcUUID, gcName, "fixture-native")
+					mustUnknownTest(t, e)
 				}
 				if i == 0 && mode == "extra-claim" {
 					_, e = s.db.Exec("INSERT INTO operation_resource_claims(operation_id,layer,resource_key) VALUES(?,?,?)", r.ID, first.Project, "box:foreign")

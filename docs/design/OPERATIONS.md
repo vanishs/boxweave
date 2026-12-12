@@ -129,8 +129,8 @@ Box can also proceed when the target has no Peer/Forward dependencies
 and controller and Root independently prove the same quiescent sibling
 witness before and after cleanup. Keep the Project exclusion, exact pins,
 original claims and atomic tombstone; active, shared, same-target or
-unproved effects still refuse. These paths do not add an UNKNOWN release
-leaf. See [maintenance](../getting-started/MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline)
+unproved effects still refuse. These maintenance and independent Delete paths do not themselves release
+the original claim. See [maintenance](../getting-started/MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline)
 and [Delete contract](MCP_TOOL_CONTRACTS.md#delete-lifecycle-and-remote-failure-visibility).
 
 Existing operation_recover modes provide reviewed fixed installed Project
@@ -143,6 +143,27 @@ remote review after exact stopped-controller observation, including after
 Actor revocation, without replay or credential impersonation. See
 [MCP contracts](MCP_TOOL_CONTRACTS.md#operation_recover--reviewed-recovery-pr-211-and-213)
 and [operator procedure](../process/DOCTOR_RECOVER.md#mcp-reviewed-recovery).
+
+## Schema 9: durable provenance and contained local closure
+
+An UNKNOWN may expose typed source SYSTEM, USER_CLI, DEV_TOOLS or
+LEGACY_UNSPECIFIED, a bounded reason, and optional synthetic attribution.
+Historical records without a typed source do not acquire invented provenance.
+The two explicit synthetic sources are restricted to the separately tagged
+disposable-lab build; ordinary MCP and ordinary installed binaries have no
+injection entrypoint. Provenance is not recovery authority.
+
+The root-reviewed contained-local leaf can release a single exact eligible
+claim without settling its historical outcome. It requires fresh review,
+independent native evidence and the original owned/pinned incarnation.
+The original remains UNKNOWN; a separate recovery operation and durable
+closure witness make effective protection REVIEWED_RELEASED. A malformed
+or incomplete closure remains blocking. Verify actual new work independently;
+do not replay the original. Eligible closed history is preserved during
+normal retirement, and the reviewed Schema 9-to-8 downgrade refuses if
+that history cannot be represented losslessly. See the matching
+[operator procedure](../process/DOCTOR_RECOVER.md#candidate-287-close-a-contained-local-unknown-without-settling-history)
+and [maintenance guide](../getting-started/MANUAL_INSTALL.md#explicit-reviewed-schema-downgrade).
 
 ## Historical privileged manual UNKNOWN recovery decision (not a current Scoped fallback)
 

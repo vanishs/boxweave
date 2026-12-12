@@ -284,7 +284,7 @@ func (s *DiagnosticSnapshot) ReadMaintenanceLocalOriginal(ctx context.Context, p
 }
 
 // ReadForwardLocalOriginal uses the upgrade-specific proof for missing ACK.
-// Retirement keeps its separately reviewed historical-ACK contract.
+// Offline retirement separately proves its own eligible missing-ACK scope.
 func (s *DiagnosticSnapshot) ReadForwardLocalOriginal(ctx context.Context, project, id string) (MaintenanceLocalOriginal, error) {
 	var zero MaintenanceLocalOriginal
 	tx, err := s.store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})

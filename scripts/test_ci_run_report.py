@@ -395,12 +395,27 @@ class CommittedRoutes(unittest.TestCase):
         self.assertNotIn("distribution-build / v1-linux-amd64-cgobuild",historical)
         self.assertEqual(r["expected_workflows"][ci.DAG],"EXPECTED")
         self.assertEqual(r["expected_workflows"][ci.FORWARD],"EXPECTED")
-        self.assertEqual(len(r["native_jobs"]),36)
-        self.assertEqual(r["native_jobs"]["release-version-scope"],"OPTIONAL")
+        # Compare the complete committed PR job inventory with the
+        # independently validated lane manifest; a new lane must not
+        # require hand-maintaining three aggregate counts in this test.
+        from ci_native_modes import modes
+        expected_lanes = set(modes("pr"))
+        native_jobs = r["native_jobs"]
+        required_jobs = {"s25 / s25-scoped-nested-startup-and-lifecycle", "s2-native-blackbox"}
+        optional_jobs = {"native-build", "release-version-scope"}
+        lane_jobs = set(native_jobs) - required_jobs - optional_jobs
+        actual_lanes = [name.split(" / installed-lifecycle (",1)[1][:-1] for name in lane_jobs]
+        self.assertEqual(len(actual_lanes),len(set(actual_lanes)))
+        self.assertEqual(set(actual_lanes),expected_lanes)
+        self.assertEqual(native_jobs, {**dict.fromkeys(lane_jobs|required_jobs,"REQUIRED"),
+                                      **dict.fromkeys(optional_jobs,"OPTIONAL")})
+        self.assertIn("n2-independent / installed-lifecycle (scoped-unknown-lab)",lane_jobs)
         self.assertEqual(ci.observed_dependencies(ci.DAG,r,"native-build",{}),["release-version-scope"])
         self.assertEqual(ci.observed_dependencies(ci.DAG,r,"s2-native-blackbox",{})[0],"release-version-scope")
-        self.assertEqual(sum(v=="REQUIRED" for v in ci.expected_jobs(ci.DAG,r,"pull_request",True).values()),34)
-        self.assertEqual(sum(v=="SKIP_BY_SCOPE" for v in ci.expected_jobs(ci.DAG,r,"pull_request",False).values()),34)
+        self.assertEqual({k for k,v in ci.expected_jobs(ci.DAG,r,"pull_request",True).items()
+                          if v=="REQUIRED"},lane_jobs|required_jobs)
+        self.assertEqual({k for k,v in ci.expected_jobs(ci.DAG,r,"pull_request",False).items()
+                          if v=="SKIP_BY_SCOPE"},lane_jobs|required_jobs)
         # Uncommitted changes must not change the historical route.
         (self.root/ci.DAG).write_text("dirty\n")
         self.assertEqual(ci.routes(self.root,source,"pull_request",self.base),r)

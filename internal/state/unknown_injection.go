@@ -12,7 +12,7 @@ const syntheticFixtureReviewMarker = "SYNTHETIC_UNKNOWN_FIXTURE_REVIEW_V1:"
 // This private capability is deliberately not a request/wire structure.
 // Only a trusted local fixture-enrollment adapter may mint it after
 // positively identifying a disposable owned fixture and its exact review.
-// No runtime adapter is enabled by P2; source tests supply isolated fixtures.
+// The separately tagged lab adapter and source fixtures supply this capability.
 // A review digest by itself is not authority.
 type unknownFixturePermit struct {
 	store                                              *Store

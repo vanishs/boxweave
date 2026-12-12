@@ -59,11 +59,14 @@ const reviewedLocalClosedSQL = `o.action IN ('box_start','box_stop','box_restart
  ON a.operation_id=b.operation_id AND a.at=b.at AND a.reviewer=b.reviewer AND a.evidence_digest=b.evidence_digest
  JOIN operations r ON r.layer=o.layer AND r.actor_id=a.reviewer AND r.created_at=a.at AND r.action='operation_recover'
  WHERE a.operation_id=o.id AND a.decision='RECOVERY_LOCAL_CLAIM_CLOSED' AND b.decision='RELEASED'
- AND a.reviewer LIKE 'host-local:%' AND length(a.evidence_digest)=64 AND a.evidence_digest NOT GLOB '*[^0-9a-f]*'
- AND r.token_id='host-local' AND r.state='SUCCEEDED' AND r.native_operation_id=''
+ AND a.reviewer LIKE 'host-local:%' AND length(a.evidence_digest)=64 AND a.evidence_digest NOT GLOB '*[^0-9a-f]*' AND a.at>=o.updated_at
+ AND r.id!=o.id AND r.token_id='host-local' AND r.state='SUCCEEDED' AND r.native_operation_id=''
+ AND r.updated_at=r.created_at AND r.error_class=''
+ AND NOT EXISTS(SELECT 1 FROM operation_resource_claims c WHERE c.operation_id=r.id)
  AND r.box_uuid=o.box_uuid AND r.incarnation=o.incarnation AND r.resource_key='recovery:'||o.id
  AND json_valid(r.safe_intent) AND json_extract(r.safe_intent,'$.original_operation_id')=o.id
  AND length(json_extract(r.safe_intent,'$.review_sha256'))=64
+ AND json_extract(r.safe_intent,'$.review_sha256') NOT GLOB '*[^0-9a-f]*'
  AND EXISTS(SELECT 1 FROM operation_events e WHERE e.operation_id=r.id AND e.state='SUCCEEDED' AND e.at=a.at
  AND e.safe_detail='LOCAL_CLAIM_CLOSED:` + ContainedLocalClosureReason + `')
  AND EXISTS(SELECT 1 FROM operation_events e WHERE e.operation_id=o.id AND e.state='UNKNOWN' AND e.at=a.at

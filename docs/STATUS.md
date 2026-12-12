@@ -24,12 +24,22 @@ The stable record contains the verified asset names, digests and original candid
 
 [#283](https://github.com/vanishs/boxweave/pull/283) introduces native
 instance-local user metadata, a reusable reviewed schema migration
-framework (production remains Schema 8), independent Project evolution,
+framework (that source used Schema 8), independent Project evolution,
 standalone installer packaging from thin checkout launchers and narrowly
 scoped retained-local-UNKNOWN maintenance and Delete handling. See the
 [development and acceptance plan](development/BOX_LABELS_PLAN.md) for
 exact candidate evidence and remaining checks. Check the published Stable
 record and actual installed discovery separately.
+
+[#287](https://github.com/vanishs/boxweave/pull/287) advances the source
+to Schema 9 with durable UNKNOWN provenance, reviewed local closure,
+lossless eligible Schema 8 migration and a separately reviewed reverse
+route to published v1.4.0. Independent maintenance and retirement
+preserve original history. The synthetic injection tools are restricted
+to a separately tagged disposable build. See the
+[UNKNOWN recovery plan and evidence](development/UNKNOWN_RECOVERY_CONSOLIDATION_PLAN.md).
+This source work is not a new published release or a general downgrade
+compatibility promise.
 
 ## Readiness and limitations
 

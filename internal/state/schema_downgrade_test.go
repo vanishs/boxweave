@@ -7,7 +7,7 @@ import (
 )
 
 func TestProductSchemaDowngradeRefusesUnknownHistory(t *testing.T) {
-	for _, mode := range []string{"typed-original", "missing-typed-row", "legacy-generic-release", "closure-marker"} {
+	for _, mode := range []string{"typed-original", "missing-typed-row", "legacy-generic-release", "closure-marker", "synthetic-marker-only", "synthetic-class-only"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
 			s, box, actor := n3ScopedOwnedFixtureWithStore(t, newHistoricalSchema8Store(t))
@@ -19,7 +19,7 @@ func TestProductSchemaDowngradeRefusesUnknownHistory(t *testing.T) {
 			mustUnknownTest(t, e)
 			mustUnknownTest(t, s.Claim(ctx, r.ID))
 			mustUnknownTest(t, s.Unknown(ctx, r.ID, "DISPATCHING", "NO_NATIVE_OPERATION_RECEIPT"))
-			if mode == "legacy-generic-release" || mode == "closure-marker" {
+			if mode != "typed-original" && mode != "missing-typed-row" {
 				migrateUnknownFixture(t, s)
 			}
 			switch mode {
@@ -28,6 +28,12 @@ func TestProductSchemaDowngradeRefusesUnknownHistory(t *testing.T) {
 				mustUnknownTest(t, e)
 			case "legacy-generic-release":
 				_, e = s.db.Exec("INSERT INTO recovery_audit(operation_id,at,reviewer,decision,evidence_digest) VALUES(?,1,'fixture','RELEASED',?)", r.ID, strings.Repeat("a", 64))
+				mustUnknownTest(t, e)
+			case "synthetic-marker-only":
+				_, e = s.db.Exec("INSERT INTO operation_events(operation_id,at,state,safe_detail) VALUES(?,1,'UNKNOWN',?)", r.ID, syntheticFixtureReviewMarker+strings.Repeat("a", 64))
+				mustUnknownTest(t, e)
+			case "synthetic-class-only":
+				_, e = s.db.Exec("UPDATE operations SET error_class=? WHERE id=?", syntheticUnknownClass, r.ID)
 				mustUnknownTest(t, e)
 			case "closure-marker":
 				_, e = s.db.Exec("INSERT INTO operation_events(operation_id,at,state,safe_detail) VALUES(?,1,'UNKNOWN',?)", r.ID, localClosureEvent)

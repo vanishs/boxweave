@@ -12,6 +12,12 @@ from bob_lifecycle import (MAX_PLAN, ORIGINAL, RECOVERY_OUTCOMES, binding,
 from bob_workspace import absolute, file_record, new_directory, read_reviewed_object, write_json
 
 
+LOCAL_REASONS = {
+    "UPDATE_CLAIM_RELEASED": "EXPIRED_CONTAINED_UPDATE_CLAIM_RELEASE_NO_OUTCOME",
+    "LOCAL_CLAIM_CLOSED": "CONTAINED_LOCAL_CLAIM_CLOSED_OUTCOME_UNKNOWN",
+}
+
+
 def matching_link(link, original, recovery, disposition, review):
     if not isinstance(link, dict):
         return False
@@ -19,6 +25,9 @@ def matching_link(link, original, recovery, disposition, review):
             and link.get("operation_id") == recovery
             and link.get("state") == "SUCCEEDED"
             and link.get("disposition") == disposition
+            and type(link.get("at_ns")) is int and link["at_ns"] > 0
+            and isinstance(link.get("reason"), str) and bool(link["reason"])
+            and (disposition not in LOCAL_REASONS or link["reason"] == LOCAL_REASONS[disposition])
             and (link.get("review_sha256") == review if disposition != "SETTLED"
                  else link.get("review_sha256", review) == review))
 
@@ -49,32 +58,46 @@ def inspect_views(project, original, recovery, native, original_view, recovery_v
     evidence = mapping(activity.get("evidence", {}))
     evnav = mapping(evidence.get("recovery_navigation", {}))
     coverage = mapping(activity.get("coverage_details", {}))
-    def has_link(n):
+    def exact_link(n):
         links = n.get("recent_recoveries", [])
         if not isinstance(links, list):
-            return False
+            return None
         exact = [link for link in links if isinstance(link, dict)
                  and link.get("operation_id") == recovery]
-        return len(exact) == 1 and matching_link(exact[0], original, recovery, disposition, native["review"])
+        if len(exact) == 1 and matching_link(exact[0], original, recovery, disposition, native["review"]):
+            return exact[0]
+        return None
     def state_matches(n):
         return (n.get("source") == "SQLITE_SNAPSHOT"
                 and n.get("operation_state") == state
                 and n.get("claim_protection") == protection
                 and n.get("disposition") == ("RECOVERY_SETTLED" if disposition == "SETTLED"
                                              else "CLAIM_RELEASED_OUTCOME_UNKNOWN")
-                and has_link(n))
+                and exact_link(n) is not None)
     reviews = evidence.get("reviews", [])
     if not isinstance(reviews, list):
         raise ValueError("malformed activity reviews")
+    link = exact_link(nav)
+    other_link = exact_link(evnav)
+    recovery_link = recnav.get("original_link")
+    expected_audits = (["RECOVERY_SETTLED"] if disposition == "SETTLED"
+                       else ["RECOVERY_"+disposition, "RELEASED"])
+    matching_audits = [row.get("decision") for row in reviews
+                       if isinstance(row, dict) and link is not None
+                       and row.get("at_ns") == link["at_ns"]]
     checks = {
         "scope": (activity.get("source") == "SQLITE_SNAPSHOT"
                   and activity.get("scope") == project
                   and coverage.get("authorized_project_only") is True
-                  and coverage.get("sqlite_snapshot_only") is True),
+                  and coverage.get("sqlite_snapshot_only") is True
+                  and activity.get("truncated") is False),
         "original": (original != recovery and op.get("operation_id") == original
                      and op.get("state") == state and receipt_identity(op) is not None),
         "recovery": (rec.get("operation_id") == recovery and rec.get("action") == "operation_recover"
                      and rec.get("state") == "SUCCEEDED" and receipt_identity(rec) is not None
+                     and not rec.get("native_operation_id")
+                     and (disposition not in LOCAL_REASONS
+                          or (bool(op.get("box_uuid")) and rec.get("box_uuid") == op.get("box_uuid")))
                      and recnav.get("source") == "SQLITE_SNAPSHOT"
                      and recnav.get("operation_state") == "SUCCEEDED"
                      and matching_link(recnav.get("original_link"), original, recovery,
@@ -83,10 +106,11 @@ def inspect_views(project, original, recovery, native, original_view, recovery_v
         "activity_original": (receipt_identity(op) is not None
                               and receipt_identity(op) == receipt_identity(evidence.get("original"))
                               and state_matches(evnav)),
-        "activity_provenance": nav.get("unknown_incident") == evnav.get("unknown_incident"),
-        "activity_audit": any(isinstance(row, dict) and row.get("decision") ==
-                              ("RECOVERY_SETTLED" if disposition == "SETTLED" else "RELEASED")
-                              for row in reviews),
+        "exact_recovery_link": link is not None and link == other_link == recovery_link,
+        "activity_provenance": (nav.get("unknown_incident") == evnav.get("unknown_incident")
+                                and (state != "UNKNOWN" or isinstance(nav.get("unknown_incident"), dict))),
+        "activity_audit": (all(isinstance(d, str) for d in matching_audits)
+                           and sorted(matching_audits) == sorted(expected_audits)),
     }
     return {"checks": checks,
             "verdict": "INDEPENDENT_DURABLE_RECOVERY_VERIFIED" if all(checks.values()) else "REVIEW_REQUIRED",

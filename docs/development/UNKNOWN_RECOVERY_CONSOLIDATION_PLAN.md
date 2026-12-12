@@ -1911,3 +1911,55 @@ The initial format command lacked the existing Go PATH; corrected
 command 4ccffd1c04151b8d7b13cc77236c7fa9 PASS on 2361 tracked files
 and workflow YAML/shell syntax. P6.1b/c/2b are implemented for installed
 execution, not signed off until their actual CI results.
+
+## R1–R8 integrated closeout review (2026-12-11)
+
+Review the final combined design, rather than treating the intermediate
+P-phase additions as independent products. Exact review base: PR head
+33a3c3343138fccbd006789b057a5b18919713f6; v1 has no additional commits
+at the start of this review.
+
+### Reused installed acceptance
+
+The final P6 native cohort 48932115146 passed in full. Dedicated tagged
+fixture job 150496874316 passed all ten P6 markers, including actual
+USER_CLI and DEV_TOOLS injection, restart/replay, drift and expiry
+refusals, conflict isolation, BOB recovery/new work, and revoked actor
+refusal. Genuine missing-ACK job 150496874966 passed independent
+recovery observation, native Start/Exec/Stop, normal Drain and exact
+archive retention. Its distinct original/recovery and new-work IDs
+match the Drain transcript. P4/P5/P6 installed evidence remains valid
+for that exact candidate; changes below require the new candidate's
+regression. Forward 48932115122 and schema 48932115242 passed. Quality
+Gate 48932115219 failed only the CI report inventory count in Python
+job 150496650404; fix the complete expected job set, not just a count.
+
+### Findings and corrections
+
+| Review | Result and scope |
+| --- | --- |
+| R1 | Compare common release SQL, navigation and reviewed postcheck. Require the exact audit pair/time, original closure event, separate successful recovery without extra claims and valid digests; postcheck uses effective protection rather than a raw RELEASED audit. Seven isolated Update witness scenarios include valid, incomplete and damaged receipts; all must agree across navigation, admission and postcheck. |
+| R2 | Trace effectiveClaimReleasedPredicate through fresh admission, Delete siblings, Readiness, automatic recovery, diagnostic/Activity, network, image, volume and Exec GC consumers. Preserve independent ownership and effect fences. Readiness also checks GC by exact native name, as Delete does; a historical UUID/name mismatch must not create independence. Two new negative scenarios cover both aliases. |
+| R3 | Inspect frozen v8/v9 DDL and reverse migration compatibility; do not change either published schema fingerprint. Refuse downgrade on a surviving synthetic-fixture event marker or synthetic-only error class even when typed adjunct rows are absent. Two new negative controls verify refusal before mutation and preserved v9 original replay. |
+| R4 | Review maintenance local proof, retained versus reviewed-released history, and archived retirement lineage. Retain the independent exact retirement intent/owner/delete proof. Remove only redundant original-event and audit-count subqueries now guaranteed by the common Update release predicate; keep recovery-specific outer-join binding. Existing real retirement/downgrade evidence is distinct from this source review. |
+| R5 | Check actual Go RecoveryLink and ActivityReview wire fields against BOB. Independent observation requires equal complete links in all three views, exact local reason, same Box for local closure, no native recovery receipt, matching audit decisions at the recovery timestamp, typed incident agreement and nontruncated Activity. Malformed/missing/mismatched evidence is not a successful recovery observation. |
+| R6 | Remove a repeated schema-version lookup in the common release predicate and the equivalent retirement subqueries; preserve the direct typed reader. Correct obsolete phase comments. No benchmark-based performance claim, arbitrary refactor or changed production injection capability. |
+| R7 | Align English/Chinese README, status, operations/security/Doctor guides, developer index and canonical Skills. Compare complete CI route inventory with validated manifest; ordinary 29 release lanes remain unchanged. Add explicit lab-marker rejection to candidate smoke and an independent transcript checker for unique linked original/recovery/new-work IDs, ordering, and missing/duplicated/mismatched evidence. |
+| R8 | Check current and previous actual CI Jobs/Steps, exact source tree, complete source regressions and new focused changes. Save the coherent batch to #287 without publication or merge. The final hosted exact-head Ready gate remains a separate required acceptance step. |
+
+Local verification of the accumulated edits (guest exit zero):
+- prior full Python 1427 tests, Go full race, s1lab and tagged tests;
+  operation 9ed04c4815b45ff62815d27f1d02973c for the earlier full race;
+  operation c13eb815ccb4caa383858a1606e5f86f for full Python.
+- deep R1 changes: full Go across all packages, tagged focused race,
+  37-tool catalog and format checks, dba3aa1544ee5c9b05718a361ee176b0.
+- remaining R2–R4/R6: downgrade/retirement/Readiness/automatic recovery/
+  Exec GC focused tests, 9ed8c0b5aef5933439a7f99d59e5d81a and
+  f02c8c046472d65f4c592b1ed1fb70dc.
+- R5 after exact typed reason/receipt check: 73 BOB tests and 3 independent
+  transcript checks, 25f37da59a8ce46430fe6520c777f6e7.
+The earlier exact original hosted markers were independently replayed
+through the new transcript checker as indexing evidence only. Retain
+the final real CI job/source identity; source tests and transcript
+checks do not constitute a new installed acceptance. R8 is pending
+the new exact-head hosted gate.

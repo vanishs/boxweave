@@ -35,8 +35,12 @@ func reviewedLocalClosurePredicate(ctx context.Context, q credentialRowQuery) (s
 	if err != nil {
 		return "", err
 	}
-	if !ok {
-		return reviewedLocalClosedSQL, nil
+	return localClosureSQLForSchema(ok), nil
+}
+
+func localClosureSQLForSchema(v9 bool) string {
+	if !v9 {
+		return reviewedLocalClosedSQL
 	}
 	return "(" + reviewedLocalClosedSQL + ") AND " + `EXISTS(
  SELECT 1 FROM unknown_closures w
@@ -49,7 +53,7 @@ func reviewedLocalClosurePredicate(ctx context.Context, q credentialRowQuery) (s
  AND EXISTS(SELECT 1 FROM operation_events e WHERE e.operation_id=r.id AND e.state='SUCCEEDED' AND e.at=w.closed_at AND e.safe_detail='LOCAL_CLAIM_CLOSED:` + ContainedLocalClosureReason + `')
  AND EXISTS(SELECT 1 FROM operation_events e WHERE e.operation_id=o.id AND e.state='UNKNOWN' AND e.at=w.closed_at AND e.safe_detail='` + localClosureEvent + `')
  AND EXISTS(SELECT 1 FROM operation_events e WHERE e.operation_id=o.id AND e.state='UNKNOWN' AND e.at=w.closed_at AND e.safe_detail='` + localClosureWitnessMarker + `'||w.original_sha256||':'||w.ledger_sha256||':'||w.native_sha256||':'||w.review_sha256||':'||w.audit_sha256)
- )`, nil
+ )`
 }
 
 // Shared strict release predicate for the ordinary admission and
@@ -57,14 +61,11 @@ func reviewedLocalClosurePredicate(ctx context.Context, q credentialRowQuery) (s
 // to the historical generic RELEASED interpretation. Existing v8 generic
 // records retain compatibility; product v9 requires actual legacy lineage.
 func effectiveClaimReleasedPredicate(ctx context.Context, q credentialRowQuery) (string, error) {
-	local, err := reviewedLocalClosurePredicate(ctx, q)
-	if err != nil {
-		return "", err
-	}
 	v9, err := unknownSchemaAvailable(ctx, q)
 	if err != nil {
 		return "", err
 	}
+	local := localClosureSQLForSchema(v9)
 	legacy := `o.state='UNKNOWN' AND o.action NOT IN ('box_peer_set','port_forward_create','port_forward_delete')
  AND NOT EXISTS(SELECT 1 FROM operation_resource_claims c WHERE c.operation_id=o.id AND c.resource_key='delete-project:'||o.layer)
  AND EXISTS(SELECT 1 FROM recovery_audit a WHERE a.operation_id=o.id AND a.decision='RELEASED')

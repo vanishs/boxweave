@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from bob_lifecycle import RECOVERY_OUTCOMES
-from bob_recovery_observe import inspect_views, observe_recovery
+from bob_recovery_observe import LOCAL_REASONS, inspect_views, observe_recovery
 from bob_workspace import file_record, write_json
 
 PROJECT="user-1001"
@@ -21,7 +21,7 @@ COMMIT="d"*40
 def views(leaf):
     disposition,state,protection=RECOVERY_OUTCOMES[leaf]
     link={"original_operation_id":ORIGINAL,"operation_id":RECOVERY,
-          "state":"SUCCEEDED","disposition":disposition}
+          "state":"SUCCEEDED","disposition":disposition,"at_ns":42,"reason":LOCAL_REASONS.get(disposition,"FIXTURE_REASON")}
     if disposition!="SETTLED":
         link["review_sha256"]=REVIEW
     op={"operation_id":ORIGINAL,"tracking_id":"1"*32,"action":"box_start","state":state,
@@ -33,12 +33,13 @@ def views(leaf):
         nav["unknown_incident"]={"unknown_source":"DEV_TOOLS","unknown_reason":"TEST_MISSING_ACK","synthetic":True}
     original={"operation":op,"recovery_navigation":nav}
     recovery={"operation":{"operation_id":RECOVERY,"tracking_id":"2"*32,
-                           "action":"operation_recover","state":"SUCCEEDED"},
+                           "action":"operation_recover","state":"SUCCEEDED","box_uuid":op["box_uuid"]},
               "recovery_navigation":{"source":"SQLITE_SNAPSHOT","operation_state":"SUCCEEDED","original_link":link}}
-    activity={"source":"SQLITE_SNAPSHOT","scope":PROJECT,"coverage_details":{
+    activity={"source":"SQLITE_SNAPSHOT","scope":PROJECT,"truncated":False,"coverage_details":{
         "authorized_project_only":True,"sqlite_snapshot_only":True},"evidence":{
             "original":deepcopy(op),"recovery_navigation":deepcopy(nav),
-            "reviews":[{"decision":"RECOVERY_SETTLED" if disposition=="SETTLED" else "RELEASED"}]}}
+            "reviews":[{"decision":"RECOVERY_"+disposition,"at_ns":42}]+
+                      ([{"decision":"RELEASED","at_ns":42}] if disposition!="SETTLED" else [])}}
     return original,recovery,activity
 
 
@@ -61,12 +62,22 @@ class RecoveryObserveTests(unittest.TestCase):
             lambda v:v[0]["recovery_navigation"].update(claim_protection="RETAINED"),
             lambda v:v[0]["recovery_navigation"].update(recent_recoveries=[]),
             lambda v:v[1]["operation"].update(operation_id=ORIGINAL),
+            lambda v:v[1]["operation"].update(native_operation_id="unexpected-native"),
+            lambda v:v[1]["operation"].update(box_uuid="foreign"),
+            lambda v:v[0]["recovery_navigation"]["recent_recoveries"][0].update(reason="OTHER"),
             lambda v:v[1]["recovery_navigation"]["original_link"].update(review_sha256="0"*64),
             lambda v:v[2].update(scope="user-99"),
             lambda v:v[2]["coverage_details"].update(sqlite_snapshot_only=False),
             lambda v:v[2]["evidence"]["original"].update(tracking_id="0"*32),
             lambda v:v[2]["evidence"]["recovery_navigation"].update(unknown_incident=None),
             lambda v:v[2]["evidence"].update(reviews=[]),
+            lambda v:v[2].update(truncated=True),
+            lambda v:v[2]["evidence"]["recovery_navigation"]["recent_recoveries"][0].update(at_ns=43),
+            lambda v:v[2]["evidence"]["recovery_navigation"]["recent_recoveries"][0].update(reason="OTHER"),
+            lambda v:v[2]["evidence"]["reviews"][0].update(at_ns=43),
+            lambda v:v[2]["evidence"]["reviews"].pop(0),
+            lambda v:v[2]["evidence"]["reviews"].append({"decision":"RELEASED","at_ns":42}),
+            lambda v:v[2]["evidence"]["reviews"].append({"at_ns":42}),
         ):
             items=views(leaf)
             mutate(items)

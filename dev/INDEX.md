@@ -53,7 +53,7 @@ The [task-based documentation map](../docs/INDEX.md#develop-and-verify) identifi
 | tool.doc-audit | Documentation link, anchor, duplicate prose, stale fact review | [audit](doc_audit.py) | Existing |
 | tool.make | Format, Go/source checks | [Makefile](../Makefile) | Existing |
 | tool.mcp-testkit | Candidate HTTP MCP tests | [test kit](../scripts/mcp_testkit.py) | Existing |
-| tool.bob | Optional development composition and recorded evidence review | [discovery and guide](README.md#bob-source-side-discovery-planning-and-report-review), [local CLI](../scripts/bob_local.py) | Existing |
+| tool.bob | Optional development composition and recorded evidence review | [discovery and guide](README.md#bob-source-side-discovery-planning-and-report-review), [local CLI](../scripts/bob_local.py), [disposable UNKNOWN workflow](README.md#disposable-unknown-fixture-workflow-p5) | Existing |
 | tool.mcp-acceptance | Optional Agent or local Python portable MCP coverage | [Agent guide](../docs/verification/MCP_AGENT_ACCEPTANCE.md), [Python guide](../docs/verification/MCP_PYTHON_ACCEPTANCE.md), [entry](../scripts/mcp_acceptance.py), [manifests](../tests/mcp/README.md) | Existing |
 | tool.installed-lifecycle | Scoped installed lifecycle tests; use the applicable fixture | [script](../scripts/n2_installed_lifecycle.sh), [test scenarios](../scripts/n2_installed_lifecycle.py) | Existing |
 | tool.ci-scope | Source vs docs CI classification | [classifier](../scripts/ci_change_scope.py), [quality policy](../docs/process/QUALITY_GATES.md) | Existing |

@@ -309,8 +309,8 @@ For a browser-authorized MCP connection, configure the [OAuth password and exact
 - **Reuse work:** give the client the existing Box identity instead of requesting a new one each time.
 - **Verify real results:** check guest readiness and actual command output/exit status, not just an accepted Operation receipt.
 - **Preserve data:** decide whether root data, independent volumes or portable Artifacts need backup before replacement or deletion.
-- **Handle uncertain work:** preserve original Operation IDs and claims. Matching newer builds can review independent Box-local faults without treating every local UNKNOWN as a controller-wide maintenance failure; shared or unproved effects still block.
-- **Upgrade:** use the [matching verified release and reviewed forward installer](docs/getting-started/MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline); refresh the client's tool discovery if needed.
+- **Handle uncertain work:** preserve original Operation IDs and claims. On matching newer builds, [reviewed local recovery](docs/process/DOCTOR_RECOVER.md) can close eligible Box-local claims while retaining the historical UNKNOWN; unrelated work can continue when independently safe. Shared or unproved effects still block.
+- **Upgrade:** use the [matching verified release and reviewed forward installer](docs/getting-started/MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline); refresh the client's tool discovery if needed. Matching Schema 9 builds also provide a separate [reviewed downgrade to v1.4.0](docs/getting-started/MANUAL_INSTALL.md#explicit-reviewed-schema-downgrade) when history can be preserved without loss.
 
 For credentials, network access, capacity, recovery and retirement, use the [operator documentation map](docs/INDEX.md#use-boxweave).
 

@@ -215,8 +215,11 @@ independent authorized diagnosis and repairs without adding project-level
 approval steps. Required caller authority, scope and durable-effect checks
 remain applicable; do not force settlement through SQL edits, blind native
 replay, blanket unlock or unrelated changes.
-Current compatible Scoped installations support reviewed forward-only upgrade;
-BoxWeave downgrade is out of scope. Pre-activation cancellation preserves the
+Current compatible Scoped installations support reviewed forward upgrade.
+The Schema 9 candidate also supports the separate [explicit reviewed downgrade
+to published v1.4.0](../getting-started/MANUAL_INSTALL.md#explicit-reviewed-schema-downgrade)
+only when all retained history is representable without loss. Arbitrary older
+versions and automatic rollback remain unsupported. Pre-activation cancellation preserves the
 original installed version and is not a downgrade. PR #182 introduced full-only scoped retirement/resume after MCP cleanup, requiring the original fresh native preimage. The #191 candidate retains the #188 exact normal owned drain through existing originals before restoration, and separately reviewed offline retirement; see the manual installation guide. Older installations without the preimage must retain their original evidence.
 Historical Legacy guided retirement/resume applies only to its matching artifacts; it is not a current #191 recovery path. The current installer now emits phase labels and separates optional OAuth configuration from installed service health. Current full retirement consults a fixed read-only native preparation observation before approval and effects, without treating it as permission to delete. Use the matching installed binary/uninstaller and original archive; a STARTED audit is navigation to --resume-plan, not a new uninstall. See [install/uninstall incident closure](../history/development/V1_INSTALL_UNINSTALL_INCIDENT_CLOSURE_2026-11-24.md).
 

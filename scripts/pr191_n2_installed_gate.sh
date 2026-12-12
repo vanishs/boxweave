@@ -14,10 +14,7 @@ grep -Fxq PR177_D1_INSTALLED_MODE_AND_AUTHORITY=PASS "$RUNNER_TEMP/n2-installed.
 grep -Fxq PR177_D1_INSTALLED_NO_SERVICE_RESTART=PASS "$RUNNER_TEMP/n2-installed.log"
 if test "${PR287_UNKNOWN_LAB:-0}" = 1; then
   test "$N2_EVIDENCE_LANE" = scoped-unknown-lab
-  for marker in TAGGED_BUILD_ONLY ENROLLMENT CLI_INJECTION DEVELOPER_INJECTION RESTART_REPLAY DRIFT_REFUSED EXPIRED_REFUSED CONFLICT_ISOLATED BOB_RECOVERY_NEW_WORK REVOKED_REFUSED; do
-    grep -Fxq "PR287_P6_${marker}=PASS" "$RUNNER_TEMP/n2-installed.log"
-  done
-  grep -Eq '^PR287_P6_LAB_ORIGINALS( [a-f0-9]{32}){5}$' "$RUNNER_TEMP/n2-installed.log"
+  python3 scripts/pr287_unknown_witness.py "$N2_EVIDENCE_LANE" "$RUNNER_TEMP/n2-installed.log"
   exit 0
 fi
 grep -Fxq PR188_H3B_INSTALLED_DIAGNOSTIC=PASS "$RUNNER_TEMP/n2-installed.log"
@@ -210,6 +207,7 @@ if test "$P1B_S2_STOP_ACK" = 1; then
   grep -Eq '^PR287_P4_CLOSED_HISTORY_ORIGINAL [a-f0-9]{32} [a-f0-9]{32} [a-f0-9-]{36} [a-f0-9]{32} [a-f0-9]{32}$' "$RUNNER_TEMP/n2-installed.log"
   grep -Fxq PR287_P6_REAL_CLOSED_HISTORY_NEW_WORK=PASS "$RUNNER_TEMP/n2-installed.log"
   grep -Eq '^PR287_P6_REAL_NEW_WORK_ORIGINAL [a-f0-9]{32} [a-f0-9]{32} [a-f0-9-]{36} [a-f0-9]{32} [a-f0-9]{32} [a-f0-9]{32}$' "$RUNNER_TEMP/n2-installed.log"
+  python3 scripts/pr287_unknown_witness.py "$N2_EVIDENCE_LANE" "$RUNNER_TEMP/n2-installed.log"
   grep -Eq '^P1B_SCOPED_STOP_ACK_ORIGINAL [0-9a-f]{32} [0-9a-f-]{36} [0-9a-f]{32} [0-9a-f-]{36}$' "$RUNNER_TEMP/n2-installed.log"
   exit 0
 fi
