@@ -21,7 +21,14 @@ ACTIONS = ("install", "retirement", "upgrade", "project-repair", "recover-issue"
 MAX_PLAN = 8 * 1024 * 1024
 ISSUE = re.compile(r"d1-[0-9a-f]{64}")
 ORIGINAL = re.compile(r"[0-9a-f]{32}")
-RECOVERY_LEAVES = ("MCP_SETTLE_ORIGINAL_NO_REPLAY", "LOCAL_RELEASE_CONTAINED_UPDATE_NO_REPLAY")
+# Bind the exact native leaf to its independently reported durable outcome.
+# A reviewed release never proves the historical operation succeeded.
+RECOVERY_OUTCOMES = {
+    "MCP_SETTLE_ORIGINAL_NO_REPLAY": ("SETTLED", "SUCCEEDED", "NOT_UNKNOWN"),
+    "LOCAL_RELEASE_CONTAINED_UPDATE_NO_REPLAY": ("UPDATE_CLAIM_RELEASED", "UNKNOWN", "REVIEWED_RELEASED"),
+    "LOCAL_CLOSE_CONTAINED_ORIGINAL_NO_REPLAY": ("LOCAL_CLAIM_CLOSED", "UNKNOWN", "REVIEWED_RELEASED"),
+}
+RECOVERY_LEAVES = tuple(RECOVERY_OUTCOMES)
 
 
 def exact_text(record):
@@ -324,10 +331,7 @@ def verify(root, bound, native, directory):
         operation = recovery.get("operation", {})
         separate_id = operation.get("operation_id")
         disposition = recovery.get("disposition")
-        expected = (disposition == "UPDATE_CLAIM_RELEASED" and post.get("original_state") == "UNKNOWN"
-                    and post.get("original_protection") == "REVIEWED_RELEASED") if native["leaf"] == RECOVERY_LEAVES[1] else (
-                    disposition == "SETTLED" and post.get("original_state") == "SUCCEEDED"
-                    and post.get("original_protection") == "NOT_UNKNOWN")
+        expected = (disposition, post.get("original_state"), post.get("original_protection")) == RECOVERY_OUTCOMES.get(native["leaf"])
         checks = {"exact_review": applied.get("review_sha256") == native["review"],
                   "separate_recovery": isinstance(separate_id, str) and bool(ORIGINAL.fullmatch(separate_id))
                       and separate_id != bound["original"] and operation.get("state") == "SUCCEEDED"

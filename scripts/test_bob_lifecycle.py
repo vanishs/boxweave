@@ -155,6 +155,42 @@ class LifecycleTests(unittest.TestCase):
             self.assertEqual(result["next_check"],"INDEPENDENT_ORIGINAL_OPERATION_AND_ACTIVITY")
             self.assertEqual(lifecycle.verify(self.root,bound,{"review":REVIEW,"leaf":lifecycle.RECOVERY_LEAVES[0]},directory)["verdict"],"REVIEW_REQUIRED")
 
+    def test_local_closure_requires_its_exact_durable_receipt(self):
+        now,bound,value=self.issue_fixture()
+        leaf="LOCAL_CLOSE_CONTAINED_ORIGINAL_NO_REPLAY"
+        value["leaf"]=leaf
+        native=lifecycle.issue_review(json.dumps(value),bound,now_ns=now)
+        self.assertEqual(native["leaf"],leaf)
+        directory=self.base/"local-closure"
+        directory.mkdir()
+        path=directory/"apply.log"
+        result={"review_sha256":REVIEW,"native_retried":False,
+                "native_postcheck":"NOT_REPROBED_AFTER_LEDGER_COMMIT",
+                "recovery":{"original_operation_id":bound["original"],"disposition":"LOCAL_CLAIM_CLOSED",
+                            "operation":{"operation_id":"9"*32,"state":"SUCCEEDED"}},
+                "postcheck":{"state":"DURABLE_ORIGINAL_POSTSTATE_VERIFIED",
+                             "original_state":"UNKNOWN","original_protection":"REVIEWED_RELEASED"}}
+        with patch("bob_lifecycle.INSTALLED",self.binary):
+            path.write_text(json.dumps(result))
+            actual=lifecycle.verify(self.root,bound,native,directory)
+            self.assertEqual(actual["verdict"],"DURABLE_REVIEW_VERIFIED")
+            self.assertEqual(actual["next_check"],"INDEPENDENT_ORIGINAL_OPERATION_AND_ACTIVITY")
+            from copy import deepcopy
+            for key, change in (
+                ("recovery", {"disposition":"UPDATE_CLAIM_RELEASED"}),
+                ("recovery", {"disposition":"SETTLED"}),
+                ("recovery", {"original_operation_id":"0"*32}),
+                ("recovery", {"operation":{"operation_id":bound["original"],"state":"SUCCEEDED"}}),
+                ("postcheck", {"original_state":"SUCCEEDED"}),
+                ("postcheck", {"original_protection":"RETAINED"}),
+            ):
+                bad=deepcopy(result)
+                bad[key].update(change)
+                path.write_text(json.dumps(bad))
+                self.assertEqual(lifecycle.verify(self.root,bound,native,directory)["verdict"],"REVIEW_REQUIRED")
+            path.write_text(json.dumps({**result,"native_retried":True}))
+            self.assertEqual(lifecycle.verify(self.root,bound,native,directory)["verdict"],"REVIEW_REQUIRED")
+
     def test_issue_apply_passes_exact_stdin_and_keeps_distinct_result(self):
         now,bound,value=self.issue_fixture()
         directory=self.base/"issue"
