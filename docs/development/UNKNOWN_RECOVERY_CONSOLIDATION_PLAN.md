@@ -1325,3 +1325,59 @@ acceptance. Still required: build exact candidate, reviewed native
 downgrade with the published target, original running Box and history
 continuity, service and authenticated MCP readiness, interruption/resume
 and final documentation. Do not certify or publish before acceptance.
+
+#### P4b-D installed acceptance — completed
+
+Exact reviewed reverse activation with the unmodified published v1.4.0
+amd64 binary (SHA256
+`d3934380b50f9f64916730963120ff023cedc32361961f691add700e0f0cf504`)
+passed in owned nested lab `9fd4d0c0-0da4-4cb8-9d1d-55d3f091239c`.
+Initial native refusal found a CLI registration omission, corrected in
+`cee0d5d`; registration regression `4296621c9b418f1e87651d713f440610`
+exit 0. These local candidate version strings are not publications.
+
+| Actual installed lane | Source commit | Operation (guest exit 0) |
+| --- | --- | --- |
+| Schema 9 -> published v1.4.0/8 | `cee0d5d` | `5760f2147efce50ab47db81d9e78c835` |
+| v1.4.0/8 -> 9 -> 8, actual coordinator SIGKILL at MIGRATING and exact Resume | `cee0d5d` | `e2dd641d4d7b114726ea94ea95a475b2` |
+| 9 -> 8, actual SIGKILL after atomic cold COMPLETE handoff / fence release and exact startup Resume | `99655b9` | `9c57b3328011133faf3f0aec26a2a495` |
+
+In each reverse lane: read-only plan, all 25 historical tables including
+sequence, ledger inode/device, SQLite integrity and FK checks, exact
+Project config, original live workload UUID
+`a7faf57b-683a-4240-95ff-cac32c85a23a` and PID 4328, original Create
+`24ad7c82fde50bf17e38f4dae46b388c`, receipt identity, original Exec
+output, same actor/token and same-key Exec replay, fresh authenticated
+Exec, Doctor and all three services passed. No guest restart or native
+Project policy change. Test-only v1.4.1-rc.3 forward upgrade from the
+published v8 installation also passed before its fault cut (operation
+`6f5d375fb781a531b5d8ff3e5feb5a99` exit 1 overall solely because the
+next test credential file was too permissive; corrected private mode
+and executed the separate passing post-fence lane above).
+
+A v9-aware fence cannot remain visible to the unmodified v8 reader.
+The corrected handoff atomically moves the verified cold COMPLETE
+receipt to a separate Root-owned historical record; retain the exact
+source coordinator through verified old-reader startup. With source
+coordinator present, post-release status reports
+RESUME_DOWNGRADE_TARGET_STARTUP and Resume completes startup without
+replaying the migration or reusing the cold witness for new work.
+After successful startup, remove only the verified retained source;
+the historical record is no longer an active admission fence. Final
+handoff receipt review `b9d84d38526f927a19b5bbab493a7d1b99a636f4a7884d698cc8a60c238edfbe`
+remained byte-equivalent in decoded content after Resume. Candidate
+`99655b9daa889fc90420dde499c3cf71a2f9223c`, tree
+`4b1a8b6a013ca0b91c25d73aaf94159d70fa43fd`; Go focused and 36
+guided Python tests passed (operations
+`86ae8d288b9cfe272f062ef14f66b411`,
+`4ef5bf9ca9c42504032e16ffb01d6917`, exit 0). Lab scripts, original
+receipts and logs retained under /tmp/pr287-downgrade-takeover in the
+native lab (credential files remain private).
+
+This is actual installed amd64 acceptance of the requested clean-compatible
+reverse edge, not a universal downgrade guarantee. Nonempty unrepresentable
+v9 UNKNOWN history remains a tested source-level refusal, not an installed
+fault-injection lane. The arm64 adapter is identity-bound; actual installed
+arm64 reverse acceptance and complete hosted Ready CI are not asserted.
+P4b-D local native acceptance complete. P4c, P5, P6 and P7 remain separate;
+keep Draft, no merge, release or production host change.
