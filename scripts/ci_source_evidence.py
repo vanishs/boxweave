@@ -60,6 +60,18 @@ REVIEWED_STATIC_PREFIX_P6A = "b53a40af91e9d4453dd23f3a730dfbf639c928b6fa778e756d
 # Draft and Ready execute the same full applicable checks; remove only the
 # status-only event. Preserve exact historical recipe identities.
 REVIEWED_STATIC_PREFIX_PR_HEAD = "a1920707ae1fdd7876b7db74df47f17b6f4f2848ddc126d6470640cfa9dee3c1"
+# Regression adoption is narrower than static adoption: exact reviewed
+# workflow, Makefile and Go/test corpus. Changed Go inputs run normally
+# until their VCS/environment independence has been explicitly reviewed.
+REVIEWED_STATIC_PREFIX_GROUP_PLAN = "f645e984736c7cfc18d09035c1a68d405ba50e8d574c5ad989f1855d83fed366"
+REVIEWED_REGRESSION_WORKFLOW = "773bf9fa4f01badeed1fd0aa18ef499ff082ffce260ad232c0cea6dcf6c3c79f"
+REVIEWED_REGRESSION_MAKEFILE = "46cee6dae630fae2f170ab484e14c49032404b6e"
+REVIEWED_GO_CLOSURE = "876656d2ccaeec023997d2aa68886af8cfcf20539aaf3b5b11b19852b9446f2b"
+REGRESSION_STEPS = {
+    "model": "Bounded 1024 SQLite and native model acceptance (not physical scale)",
+    "race": "Full Go race regression tests",
+}
+REGRESSION_INPUT_STEP = "Confirm unchanged regression inputs"
 REVIEWED_RECIPES = {
     "format": {"scripts/check_format.py": "efc45529a8f19ae72a6605890d86a2e5ab1979b8"},
     "yaml": {"scripts/check_yaml.go": "0c88e3c379eaf18917e2f1a40c3f14d3a3f96317",
@@ -149,7 +161,7 @@ def reviewed_workflow(root, source):
     if data.count(STATIC_PREFIX_END) != 1:
         return False
     prefix, tail = data.split(STATIC_PREFIX_END, 1)
-    if hashlib.sha256(prefix.encode("utf-8")).hexdigest() not in (REVIEWED_STATIC_PREFIX, REVIEWED_STATIC_PREFIX_P2, REVIEWED_STATIC_PREFIX_P3, REVIEWED_STATIC_PREFIX_P6A, REVIEWED_STATIC_PREFIX_PR_HEAD):
+    if hashlib.sha256(prefix.encode("utf-8")).hexdigest() not in (REVIEWED_STATIC_PREFIX, REVIEWED_STATIC_PREFIX_P2, REVIEWED_STATIC_PREFIX_P3, REVIEWED_STATIC_PREFIX_P6A, REVIEWED_STATIC_PREFIX_PR_HEAD, REVIEWED_STATIC_PREFIX_GROUP_PLAN):
         return False
     in_quality = True
     seen_jobs = {"quality-gate"}
@@ -507,6 +519,49 @@ def verify_receipt(receipt, job, identity, expected, eligible):
     return result
 
 
+def go_closure(root, source):
+    rows = []
+    for item in git(root, "ls-tree", "-r", "-z", source).split(b"\0"):
+        if not item:
+            continue
+        path = item.split(b"\t", 1)[1]
+        if (path.startswith((b"cmd/", b"internal/", b"tests/"))
+                or path.endswith((b".go", b".c", b".h", b".s", b".S", b".syso", b".mod", b".sum"))):
+            rows.append(item)
+    return hashlib.sha256(b"\0".join(rows)).hexdigest()
+
+
+def reviewed_regression(root, source):
+    try:
+        return (hashlib.sha256(git(root, "show", source + ":" + WORKFLOW)).hexdigest()
+                == REVIEWED_REGRESSION_WORKFLOW
+                and go_closure(root, source) == REVIEWED_GO_CLOSURE
+                and not recipe_mismatches(root, source, {"Makefile": REVIEWED_REGRESSION_MAKEFILE}))
+    except FAILURES:
+        # A missing/unreviewed regression recipe must not discard otherwise
+        # valid static evidence. The independent regression groups execute.
+        return False
+
+
+def regression_reuse(root, receipt, job, identity, expected, *, same_tree):
+    """Original actual Go steps, not inherited static or reused PASS.
+
+    The post-execution check binds clean checkout and identical tool inputs
+    to the original pre-check receipt. Python reads Git/event context and
+    still executes for the protected revision. No native/build evidence.
+    """
+    if (not same_tree or receipt["tree"] != expected["tree"]
+            or receipt["environment"] != expected["environment"]
+            or not reviewed_regression(root, expected["source"])
+            or not success_step(job, REGRESSION_INPUT_STEP)):
+        return {}
+    return {key: {**identity, "group": key,
+                  "input_sha256": digest({"tree": expected["tree"],
+                                          "environment": expected["environment"], "group": key}),
+                  "step": name}
+            for key, name in REGRESSION_STEPS.items() if success_step(job, name)}
+
+
 def reuse_one(root, api, expected, source, event, base, now, stage, *, metadata_only=False,
               merged_source=None, squash_pr=None):
     p = plan(root, source, expected["source"], stage)
@@ -548,7 +603,11 @@ def reuse_one(root, api, expected, source, event, base, now, stage, *, metadata_
         policy.require(squash_pr_association(root, api, merged_source, base) == squash_pr,
                        "single-parent PR association changed during read")
     policy.require(receipt.get("tree") == p["base_tree"], "original source tree mismatch")
-    return verify_receipt(receipt, job, identity, expected, p["static"])
+    selected = verify_receipt(receipt, job, identity, expected, p["static"])
+    if stage == "protected" and event == "pull_request" and not metadata_only:
+        selected.update(regression_reuse(root, receipt, job, identity, expected,
+                                         same_tree=p["same_tree"]))
+    return selected
 
 
 def reuse(root, api, expected, before, now):
@@ -685,17 +744,18 @@ def prepare(root, source, directory, env, token):
         selected = {}
         reason = exc.reason if isinstance(exc, InputUnavailable) else phase
         print("STATIC_SOURCE_REUSE=UNAVAILABLE reason=" + reason, flush=True)
-    for key in GROUPS:
+    groups = (*GROUPS, *REGRESSION_STEPS)
+    for key in groups:
         print("STATIC_SOURCE_CHECK", key, "REUSED" if key in selected else "EXECUTE", flush=True)
-    print(f"STATIC_SOURCE_PREPARE elapsed_s={time.monotonic()-started:.3f} reused={len(selected)}/{len(GROUPS)}", flush=True)
+    print(f"STATIC_SOURCE_PREPARE elapsed_s={time.monotonic()-started:.3f} reused={len(selected)}/{len(groups)}", flush=True)
     with Path(env["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as out:
-        for key in GROUPS:
+        for key in groups:
             out.write(f"{key}_reused={'true' if key in selected else 'false'}\n")
     summary = env.get("GITHUB_STEP_SUMMARY")
     if summary:
         with Path(summary).open("a", encoding="utf-8") as out:
-            out.write("## Static source checks\n\n")
-            for key in GROUPS:
+            out.write("## Original source checks\n\n")
+            for key in groups:
                 proof = selected.get(key)
                 if proof:
                     out.write(f"- {key}: verified original run {proof['run_id']}, attempt {proof['attempt']}, job {proof['job_id']}, artifact {proof['artifact_id']}.\n")
@@ -725,6 +785,18 @@ def record(root, source, directory, env):
         out.write("ready=" + str(written).lower() + "\n")
 
 
+def verify_inputs(root, source, directory, env):
+    hosted_context(env, source)
+    policy.require(reviewed_regression(root, source)
+                   and not any(env.get(key) for key in ("GO", "PYTHON", "MAKEFLAGS", "MFLAGS")),
+                   "unreviewed regression inputs")
+    initial = load_json((directory / "inputs.json").read_bytes())
+    expected = inputs(root, source, env)
+    policy.require(all(initial[k] == v for k, v in expected.items()),
+                   "regression inputs changed during execution")
+    print("CI_REGRESSION_INPUTS=UNCHANGED", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest="action", required=True)
@@ -732,7 +804,7 @@ def main():
     p.add_argument("--base", required=True)
     p.add_argument("--head", required=True)
     p.add_argument("--stage", choices=("pr", "protected", "release"), default="pr")
-    for action in ("prepare", "record"):
+    for action in ("prepare", "record", "verify-inputs"):
         p = subs.add_parser(action, help="internal hosted quality adapter")
         p.add_argument("--source", required=True)
         p.add_argument("--directory", required=True, type=Path)
@@ -750,8 +822,10 @@ def main():
         os.environ.pop("GITHUB_TOKEN", None)
         if a.action == "prepare":
             prepare(ROOT, a.source, a.directory, os.environ, token)
-        else:
+        elif a.action == "record":
             record(ROOT, a.source, a.directory, os.environ)
+        else:
+            verify_inputs(ROOT, a.source, a.directory, os.environ)
     return 0
 
 

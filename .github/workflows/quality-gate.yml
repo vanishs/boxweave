@@ -61,14 +61,14 @@ jobs:
           python3 scripts/test_ci_change_scope.py
           python3 scripts/test_local_hook_scope.py
       - name: Set up pinned Go
-        if: steps.scope.outputs.full == 'true' || steps.scope.outputs.catalog == 'true'
+        if: steps.scope.outputs.full == 'true' || steps.scope.outputs.catalog == 'true' || steps.scope.outputs.python == 'true'
         uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
       - name: Plan static checks and verify eligible original evidence
         id: static_plan
-        if: steps.scope.outputs.full == 'true'
+        if: steps.scope.outputs.full == 'true' && steps.scope.outputs.reason != 'SOURCE_FORCED_FULL'
         # Optional read optimization; unset outputs execute all checks.
         continue-on-error: true
         timeout-minutes: 2
@@ -82,11 +82,11 @@ jobs:
         run: python3 scripts/check_format.py
       - name: Parse tracked YAML and refuse duplicate keys
         id: static_yaml
-        if: steps.scope.outputs.full == 'true' && (steps.static_plan.outcome != 'success' || steps.static_plan.outputs.yaml_reused != 'true')
+        if: (steps.scope.outputs.full == 'true' || steps.scope.outputs.python == 'true') && (steps.static_plan.outcome != 'success' || steps.static_plan.outputs.yaml_reused != 'true')
         run: go run scripts/check_yaml.go
       - name: Check tracked shell script syntax
         id: static_shell
-        if: steps.scope.outputs.full == 'true' && (steps.static_plan.outcome != 'success' || steps.static_plan.outputs.shell_reused != 'true')
+        if: (steps.scope.outputs.full == 'true' || steps.scope.outputs.python == 'true') && (steps.static_plan.outcome != 'success' || steps.static_plan.outputs.shell_reused != 'true')
         run: python3 scripts/ci_source_checks.py shell
       - name: Static Go vet
         id: static_vet
@@ -135,26 +135,40 @@ jobs:
         if: steps.scope.outputs.catalog == 'true'
         run: make mcp-catalog-check
       - name: Complete offline Python regression (clean runner)
-        if: steps.scope.outputs.full == 'true'
+        if: steps.scope.outputs.full == 'true' || steps.scope.outputs.python == 'true'
         run: make ci-python
       - name: Bounded 1024 SQLite and native model acceptance (not physical scale)
-        if: steps.scope.outputs.full == 'true'
+        if: steps.scope.outputs.full == 'true' && (steps.static_plan.outcome != 'success' || steps.static_plan.outputs.model_reused != 'true')
         run: make ci-model
       - name: Ensure precise Go module formatting and verified checksums
         if: steps.scope.outputs.full == 'true'
         run: make ci-module
       - name: Full Go race regression tests
-        if: steps.scope.outputs.full == 'true'
+        if: steps.scope.outputs.full == 'true' && (steps.static_plan.outcome != 'success' || steps.static_plan.outputs.race_reused != 'true')
         run: make ci-race
       - name: Verify Go source builds
         if: steps.scope.outputs.full == 'true'
         run: make ci-build
+
+      - name: Verify unchanged regression inputs
+        id: regression_inputs
+        if: steps.scope.outputs.full == 'true' && steps.static_record.outcome == 'success' && steps.static_record.outputs.ready == 'true'
+        continue-on-error: true
+        env:
+          EXACT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python3 scripts/ci_source_evidence.py verify-inputs --source "$EXACT_HEAD" --directory "$RUNNER_TEMP/static-source-evidence"
+      - name: Confirm unchanged regression inputs
+        if: steps.regression_inputs.outcome == 'success'
+        run: echo "CI_REGRESSION_ORIGINAL_INPUTS_CONFIRMED"
 
       # A full-scope required check must complete real source acceptance,
       # including on Draft PRs. Native scope is based on changed inputs.
       - name: Documentation-only fast-path verdict
         if: steps.scope.outputs.reason == 'DOCS_ONLY'
         run: echo "CI_DOCS_ONLY_FAST_PATH=PASS (format, whitespace, classifier tests and catalog check when applicable)"
+      - name: Verified independent Python source verdict
+        if: steps.scope.outputs.reason == 'INDEPENDENT_PYTHON'
+        run: echo "CI_INDEPENDENT_PYTHON=PASS (complete Python, static checks and applicable catalog; product and speculative candidate checks NOT_RUN)"
       - name: Verified stable metadata closeout fast-path verdict
         if: steps.scope.outputs.reason == 'STABLE_METADATA_CLOSEOUT'
         env:

@@ -616,17 +616,27 @@ class WorkflowContract(unittest.TestCase):
                      "      group: v1-quality-${{ github.workflow }}-${{ github.ref }}\n"
                      "      cancel-in-progress: true\n")
         self.assertEqual(current.count(new_block), 1)
-        p6a = current.replace("    types: [opened, synchronize, reopened]\n",
+        original = current.replace(
+            " || steps.scope.outputs.python == 'true'\n        uses: actions/setup-go@v5",
+            "\n        uses: actions/setup-go@v5")
+        for key in ("yaml", "shell"):
+            original = original.replace(
+                "if: (steps.scope.outputs.full == 'true' || steps.scope.outputs.python == 'true') && (steps.static_plan.outcome != 'success' || steps.static_plan.outputs." + key + "_reused != 'true')",
+                "if: steps.scope.outputs.full == 'true' && (steps.static_plan.outcome != 'success' || steps.static_plan.outputs." + key + "_reused != 'true')")
+        original = original.replace(
+            "id: static_plan\n        if: steps.scope.outputs.full == 'true' && steps.scope.outputs.reason != 'SOURCE_FORCED_FULL'",
+            "id: static_plan\n        if: steps.scope.outputs.full == 'true'")
+        p6a = original.replace("    types: [opened, synchronize, reopened]\n",
                               "    types: [opened, synchronize, reopened, ready_for_review]\n")
         self.assertNotEqual(current, p6a)
-        p3 = current.replace("    types: [opened, synchronize, reopened]\n", "").replace(
+        p3 = original.replace("    types: [opened, synchronize, reopened]\n", "").replace(
             "          BW_SOURCE_FORCE_FULL: ${{ vars.BOXWEAVE_PR_SOURCE_FULL }}\n", "")
         self.assertNotEqual(current, p3)
         p2 = p3.replace(
             "      pull-requests: read # exact merged PR association for optional static evidence\n", "")
         self.assertNotEqual(current, p2)
         historical = p2.replace(new_block, old_block)
-        for content in (current, p6a, p3, p2, historical):
+        for content in (current, original, p6a, p3, p2, historical):
             with patch.object(ci, "git", return_value=content.encode()):
                 self.assertTrue(ci.reviewed_workflow(ROOT, "a"*40))
             for changed in (content.replace("run: go vet ./...", "run: echo skipped"),
@@ -634,11 +644,38 @@ class WorkflowContract(unittest.TestCase):
                 with patch.object(ci, "git", return_value=changed.encode()):
                     self.assertFalse(ci.reviewed_workflow(ROOT, "a"*40))
 
+    def test_regression_reuse_requires_actual_step_and_unchanged_inputs(self):
+        receipt = {"tree": "a"*40, "environment": ENV}
+        expected = {"tree": "a"*40, "environment": ENV, "source": "b"*40}
+        identity = {"source": "c"*40, "run_id": 11}
+        steps = [{"name": name, "status": "completed", "conclusion": "success"}
+                 for name in (*ci.REGRESSION_STEPS.values(), ci.REGRESSION_INPUT_STEP)]
+        job = {"steps": steps}
+        with patch.object(ci, "reviewed_regression", return_value=True):
+            proof = ci.regression_reuse(ROOT, receipt, job, identity, expected, same_tree=True)
+            self.assertEqual(set(proof), {"model", "race"})
+            self.assertEqual(proof["race"]["source"], identity["source"])
+            self.assertEqual(ci.regression_reuse(ROOT, receipt, job, identity, expected, same_tree=False), {})
+            self.assertEqual(ci.regression_reuse(ROOT, receipt, job, identity,
+                                                 {**expected, "environment": "f"*64}, same_tree=True), {})
+            steps[-1]["conclusion"] = "failure"
+            self.assertEqual(ci.regression_reuse(ROOT, receipt, job, identity, expected, same_tree=True), {})
+            steps[-1]["conclusion"] = "success"
+            steps[1]["conclusion"] = "skipped"
+            self.assertEqual(set(ci.regression_reuse(ROOT, receipt, job, identity, expected, same_tree=True)), {"model"})
+        with patch.object(ci, "reviewed_regression", return_value=False):
+            self.assertEqual(ci.regression_reuse(ROOT, receipt, job, identity, expected, same_tree=True), {})
+
     def test_optional_static_adapter_never_skips_other_assertions(self):
         workflow = (ROOT / ci.WORKFLOW).read_text()
-        for name in ("ci-python", "ci-model", "ci-module", "ci-build"):
+        for name in ("ci-module", "ci-build"):
             self.assertIn("if: steps.scope.outputs.full == 'true'\n        run: make " + name, workflow)
-        self.assertIn("if: steps.scope.outputs.full == 'true'\n        run: make ci-race", workflow)
+        self.assertIn("if: steps.scope.outputs.full == 'true' || steps.scope.outputs.python == 'true'\n        run: make ci-python", workflow)
+        for key, name in (("model", "ci-model"), ("race", "ci-race")):
+            self.assertIn("if: steps.scope.outputs.full == 'true' && (steps.static_plan.outcome != 'success' || steps.static_plan.outputs." + key + "_reused != 'true')\n        run: make " + name, workflow)
+        self.assertIn(ci.REGRESSION_INPUT_STEP, workflow)
+        self.assertIn("if: steps.regression_inputs.outcome == 'success'", workflow)
+        self.assertIn("steps.scope.outputs.reason != 'SOURCE_FORCED_FULL'", workflow)
         self.assertIn("types: [opened, synchronize, reopened]", workflow)
         self.assertNotIn("ready_for_review", workflow)
         self.assertIn("BW_SOURCE_FORCE_FULL: ${{ vars.BOXWEAVE_PR_SOURCE_FULL }}", workflow)

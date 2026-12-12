@@ -205,8 +205,12 @@ def routes(root,source,event,base=None,ref=None):
                                               stderr=subprocess.DEVNULL,text=True,timeout=15).strip()
                 paths=subprocess.check_output(["git","-C",str(root),"diff","--name-only","--no-renames","-z",merge,source,"--"],timeout=15)
                 paths=[p.decode("utf-8") for p in paths.split(b"\0") if p]
-                from ci_change_scope import docs_only
+                from ci_change_scope import docs_only, independent_python_path, native_text_doc
                 scope="DOCS_ONLY" if docs_only(paths) else "FULL"
+                if ("CI_INDEPENDENT_PYTHON=PASS" in q and paths
+                        and any(independent_python_path(p) for p in paths)
+                        and all(native_text_doc(p) or independent_python_path(p) for p in paths)):
+                    scope="INDEPENDENT_CONDITIONAL"
             except (subprocess.SubprocessError,OSError,UnicodeError):
                 paths=None
         else:
@@ -217,9 +221,10 @@ def routes(root,source,event,base=None,ref=None):
         if "--native" in n and "Verify complete exact-head development native impact" in n:
             # The runtime event, mode, base and forced-full override may refuse
             # an otherwise eligible path set. Never infer a native PASS.
-            from ci_change_scope import NATIVE_OFFLINE_RELEASE, native_text_doc
+            from ci_change_scope import NATIVE_OFFLINE_RELEASE, native_text_doc, independent_python_path
             conditional_native_scope = conditional_native_scope or bool(paths and all(
-                native_text_doc(p) or p in NATIVE_OFFLINE_RELEASE for p in paths))
+                native_text_doc(p) or p in NATIVE_OFFLINE_RELEASE or
+                (scope == "INDEPENDENT_CONDITIONAL" and independent_python_path(p)) for p in paths))
         conditional_distribution_build="prebuilt-build:" in q and (paths is None or paths==["VERSION"])
         if not combined:
             expected[S1]=expected[DIST]="CONDITIONAL_SCOPE"
@@ -252,9 +257,10 @@ def routes(root,source,event,base=None,ref=None):
             except subprocess.CalledProcessError:
                 continue
             if "  impact-scope:" in wf:
-                from ci_change_scope import SPECIALTY_RELEASE_ONLY, native_text_doc
+                from ci_change_scope import SPECIALTY_RELEASE_ONLY, native_text_doc, independent_python_path
                 specialty_scope[specialty]=bool(paths is None or paths==["VERSION"] or (
-                    paths and all(native_text_doc(p) or p in SPECIALTY_RELEASE_ONLY for p in paths)))
+                    paths and all(native_text_doc(p) or p in SPECIALTY_RELEASE_ONLY or
+                    (scope == "INDEPENDENT_CONDITIONAL" and independent_python_path(p)) for p in paths)))
                 expected[specialty]=path_route(specialty)
     elif event=="push":
         if ref=="v1":

@@ -420,6 +420,17 @@ class CommittedRoutes(unittest.TestCase):
         (self.root/ci.DAG).write_text("dirty\n")
         self.assertEqual(ci.routes(self.root,source,"pull_request",self.base),r)
 
+    def test_independent_python_candidate_scope_is_conditional(self):
+        source=self.change("dev/doc_audit.py")
+        route=ci.routes(self.root,source,"pull_request",self.base)
+        self.assertEqual(route["scope"],"INDEPENDENT_CONDITIONAL")
+        self.assertEqual(ci.expected_jobs(ci.QUALITY,route,"pull_request",True)["quality-gate"],"REQUIRED")
+        self.assertEqual(ci.expected_jobs(ci.QUALITY,route,"pull_request",True)["distribution-build / v1-linux-amd64-cgobuild"],"CONDITIONAL")
+        self.assertEqual(ci.expected_jobs(ci.DAG,route,"pull_request",True)["s2-native-blackbox"],"CONDITIONAL")
+        self.assertEqual(ci.expected_jobs(ci.SCHEMA,route,"pull_request",True)["upgrade_120"],"CONDITIONAL")
+        mixed=self.change("internal/native/fixture.go")
+        self.assertEqual(ci.routes(self.root,mixed,"pull_request",self.base)["scope"],"FULL")
+
     def test_version_delta_scope_is_conditional_not_native_pass(self):
         source=self.change("VERSION")
         route=ci.routes(self.root,source,"pull_request",self.base)

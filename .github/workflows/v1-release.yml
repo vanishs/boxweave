@@ -73,6 +73,7 @@ jobs:
           CI_REF: ${{ github.ref }}
           CI_BEFORE_SHA: ${{ github.event.before }}
           CI_BASE_REF: ${{ github.base_ref }}
+          BW_SOURCE_FORCE_FULL: ${{ vars.BOXWEAVE_PR_SOURCE_FULL }}
         run: python3 scripts/ci_change_scope.py --distribution
       - name: Require matching scope and successful early build
         if: inputs.phase == 'finalize'
@@ -110,6 +111,9 @@ jobs:
       - name: Document-only candidate build intentionally skipped
         if: steps.classify.outputs.reason == 'DOCS_ONLY'
         run: echo "CI_DOCS_ONLY_CANDIDATE_SKIP=PASS (no candidate binary or release artifact)"
+      - name: Independent Python candidate build intentionally skipped
+        if: steps.classify.outputs.reason == 'INDEPENDENT_PYTHON'
+        run: echo "CI_INDEPENDENT_PYTHON_CANDIDATE=NOT_RUN (no new candidate binary or release artifact)"
       - name: Already-published stable metadata candidate build intentionally skipped
         if: steps.classify.outputs.reason == 'STABLE_METADATA_CLOSEOUT'
         run: echo "CI_STABLE_METADATA_CANDIDATE_SKIP=PASS (no new candidate binary or release artifact)"

@@ -310,6 +310,8 @@ def classify() -> tuple[bool, str, bool]:
     """Full source gates also check the catalog; docs-only edits check it only when relevant."""
     event = os.environ.get("CI_EVENT_NAME", "")
     ref = os.environ.get("CI_REF", "")
+    if os.environ.get("BW_SOURCE_FORCE_FULL", "") not in ("", "0"):
+        return True, "SOURCE_FORCED_FULL", True
     if event == "workflow_dispatch":
         return True, "MANUAL_FULL", True
     if ref.startswith("refs/heads/release/") or (ref == "refs/heads/v1" and event != "push"):
@@ -330,7 +332,14 @@ def classify() -> tuple[bool, str, bool]:
                 return True, "MISSING_PR_BASE", True
             if target == "v1" and stable_closeout_pr():
                 return False, "STABLE_METADATA_CLOSEOUT", False
-            base = git("merge-base", "HEAD", "origin/" + target).decode().strip()
+            if target != "v1" or os.environ.get("GITHUB_RUN_ATTEMPT") != "1":
+                return True, "UNVERIFIED_PR_SCOPE", True
+            rows = native_pr_delta()
+            if all(native_text_doc(path) for path, _ in rows):
+                return False, "DOCS_ONLY", any(path == "docs/design/MCP_TOOLS.md" for path, _ in rows)
+            if independent_python_delta(rows):
+                return False, "INDEPENDENT_PYTHON", any(path == "docs/design/MCP_TOOLS.md" for path, _ in rows)
+            return True, "SOURCE_OR_WORKFLOW_CHANGED", True
         else:
             return True, "UNSUPPORTED_EVENT", True
         paths = [item.decode("utf-8", "surrogateescape") for item in
@@ -340,7 +349,8 @@ def classify() -> tuple[bool, str, bool]:
         if docs_only(paths):
             return False, "DOCS_ONLY", "docs/design/MCP_TOOLS.md" in paths
         return True, "SOURCE_OR_WORKFLOW_CHANGED", True
-    except (OSError, subprocess.CalledProcessError, UnicodeError):
+    except (OSError, subprocess.CalledProcessError, UnicodeError, ValueError,
+            TypeError, KeyError, AttributeError, IndexError, ImportError, RecursionError):
         return True, "UNVERIFIABLE_DIFF", True
 
 
@@ -445,6 +455,32 @@ def native_text_doc(path: str) -> bool:
             or path.startswith("docs/") and is_documentation(path))
 
 
+# Explicit reviewed developer-only tools. Neither product nor installed
+# fixture/build entrypoints import or invoke them. Preserve full Python.
+DEVELOPER_OFFLINE = frozenset({
+    "dev/doc_audit.py",
+    "dev/go_failure_index.py",
+    "scripts/test_doc_audit.py",
+})
+
+
+def independent_python_path(path):
+    return (path in NATIVE_OFFLINE_RELEASE or path in DEVELOPER_OFFLINE
+            or (path.startswith(".agents/skills/") and path.endswith(".md")))
+
+
+def independent_python_delta(rows):
+    """Only modifications of reviewed independent inputs, plus text docs.
+
+    New/deleted code, renames, shared helpers and recipe edits are full.
+    The caller must establish the exact complete raw PR delta.
+    """
+    return (bool(rows)
+            and any(not native_text_doc(path) for path, _ in rows)
+            and all(native_text_doc(path) or (status == "M" and independent_python_path(path))
+                    for path, status in rows))
+
+
 def read_pr_event():
     from release_plan import load_json
 
@@ -522,6 +558,9 @@ def native_impact(*, specialty=False) -> str:
         allowed = SPECIALTY_RELEASE_ONLY if specialty else NATIVE_OFFLINE_RELEASE
         if all(native_text_doc(path) for path, _ in rows):
             return "DEFERRED_DOCS_ONLY"
+        if independent_python_delta(rows) and any(
+                not native_text_doc(path) and path not in NATIVE_OFFLINE_RELEASE for path, _ in rows):
+            return "DEFERRED_INDEPENDENT_PYTHON"
         if all(native_text_doc(path) or (status == "M" and path in allowed)
                for path, status in rows):
             return "DEFERRED_RELEASE_CONTROL_ONLY"
@@ -552,11 +591,12 @@ def main() -> None:
         print("CI_STABLE_VERSION_CANDIDATE_SCOPE=DEFERRED", flush=True)
     catalog_value = str(catalog).lower()
     value = "true" if full else "false"
-    print(f"CI_CHANGE_SCOPE={reason} full={value} catalog={catalog_value}")
+    python_value = str(full or reason == "INDEPENDENT_PYTHON").lower()
+    print(f"CI_CHANGE_SCOPE={reason} full={value} catalog={catalog_value} python={python_value}")
     output = os.environ.get("GITHUB_OUTPUT")
     if output:
         with pathlib.Path(output).open("a", encoding="utf-8") as handle:
-            handle.write(f"full={value}\nreason={reason}\ncatalog={catalog_value}\n")
+            handle.write(f"full={value}\nreason={reason}\ncatalog={catalog_value}\npython={python_value}\n")
             if sys.argv[1:] == ["--distribution"]:
                 handle.write("build=" + str(build).lower() + "\n")
 
