@@ -1493,3 +1493,52 @@ Additional normal Drain of closed UNKNOWN history and interruption/
 resume evidence remain separate from these passed lanes. Purge plan
 and source test evidence are not a claim of actual erase. No production
 host change, merge, or release.
+
+### P4c / P5 continuation — normal CI and BOB reviewed transport
+
+Owner directs ordinary CI for code submissions, including Draft PRs.
+`7909736` removes Draft-only source/native deferral and intentional
+required-check failure; real applicable source and native tests run.
+Documentation/release scope exclusions remain. 74 focused Python tests
+and YAML checks (36 files) passed, original operation
+`a6f4174fa226dea67e89e22adf572f45`, exit zero. Earlier Draft failures
+remain historical, not new acceptance.
+
+P4c full relevant source regression on `e63a01c`:
+`e6d75ca724298d54f51a9b50faae2eba` Go state/install/CLI and
+17+8+87 Python tests all PASS; outer command exited 2 only on the
+trailing nonexistent test-file glob. Third isolated lab
+`4d0f5016-b06a-4cce-a15d-e39abadad737` exact reviewed upgrade to
+`e63a01c` succeeded, preserving native/runtime witnesses and all
+three active services (`22c4e9ed030310562da31abf942dfded`, exit 0).
+No additional closed-history fixture was admitted: original local
+acceptance credential returned HTTP 401 and the tool safety check
+blocked creating a replacement credential. Preserve the lab. No
+authentication bypass, no claim of actual closed-history Drain or
+Purge. Source interruption/resume evidence remains distinct.
+
+P5 first transport checkpoints:
+- `a7fcb0d` adds the exact local closure leaf to the existing BOB
+  reviewed recovery transport. Explicit approval and exact stdin plan
+  remain required. LOCAL_CLAIM_CLOSED, UNKNOWN and REVIEWED_RELEASED
+  are checked together, with separate successful recovery identity;
+  other disposition/state combinations and native replay refuse.
+  Independent original and activity observation still required.
+- `bd1b2e5` extends existing retirement transport to the online
+  normal Drain route. Reuse native exact effect enumeration, bind
+  original plan/host/binary/snapshot, and verify final empty-retirement
+  handoff using the private archived original Drain receipt and
+  review. The two review hashes can legitimately differ. No generic
+  offline/destructive approval change. All 64 BOB tests passed
+  (`ac7b0a1e815ef492ad93895d91ec3bfd`, guest exit zero).
+- Read-only replay of the actual installed normal Drain plan and
+  archived handoff in the retired 1.0.0-origin lab passed with
+  exact `bd1b2e5` source (`5ce617d67982402f2a9ae0f0e990211f`,
+  exit zero). This is real recorded receipt validation, not a new
+  BOB-driven native retirement or live proof.
+
+Next P5: structured Doctor issue navigation, authorized disposable
+fixture enrollment/injection adapter, recovery/maintenance continuation
+and remaining upgrade/retirement routes and independent postchecks.
+P4c and P5 are not yet signed off. Full current-head CI and integrated
+native P6/P7 remain open. No production changes, merge, or release.
