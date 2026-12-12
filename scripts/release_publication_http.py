@@ -402,7 +402,14 @@ class Publisher:
                        and policy.SHA.fullmatch(obj.get("sha","")),"recorded tag identity changed")
         return obj["sha"]
 
-    def read_tag(self,tag): return self._tag(tag,False)
+    def read_tag(self,tag):
+        # Before tag creation, matching refs establish authoritative
+        # absence. Once the original release ID is bound, an absent or
+        # failed exact-ref read is a conflict, never a new-tag invitation.
+        if candidate.positive(getattr(self,"rid",None)):
+            policy.require(self.value["tag"]==tag,"foreign bound release tag")
+            return self.recorded_tag(tag)
+        return self._tag(tag,False)
     def public_tag(self,tag): return public_git_tag(tag)
 
     def authenticated_latest_id(self):
@@ -509,9 +516,12 @@ class Publisher:
             self.require_effect_source(value["source"])
         else:
             self.controller_guard.check(value["source"])
-        policy.require(self.read_tag(value["tag"])==value["source"]
-                       and self.authenticated_latest_id()==value["previous_latest_id"],"draft mutation precondition changed")
-        return publication.inventory(self.http.json("releases/"+str(rid)),value,draft=True,known_id=rid,
+        policy.require(self.authenticated_latest_id()==value["previous_latest_id"],
+                       "draft mutation precondition changed")
+        # One fresh exact tag observation after the live release read.
+        # The surrounding effect guards and the second final visibility
+        # inventory after byte verification remain independent.
+        return publication.inventory(self.release_by_id(rid),value,draft=True,known_id=rid,
                                      tag_source=self.read_tag(value["tag"]))
 
     def delete_starter(self,rid,aid):

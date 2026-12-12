@@ -53,7 +53,7 @@ class Actions:
         policy.require(re.fullmatch(
             r"actions/(?:runs/[1-9][0-9]*(?:/attempts/[1-9][0-9]*(?:/jobs(?:\?per_page=100)?)?|/jobs\?filter=all&per_page=100|/artifacts(?:\?per_page=100)?|/approvals|/pending_deployments)?"
             r"|workflows/[1-9][0-9]*/runs\?event=push&head_sha=[a-f0-9]{40}&per_page=100|workflows/quality-gate\.yml/runs\?event=(?:push|pull_request)&head_sha=[a-f0-9]{40}&per_page=100"
-            r"|artifacts/[1-9][0-9]*(?:/zip)?)|commits/[a-f0-9]{40}/(?:check-runs\?filter=all&per_page=100|check-suites\?per_page=100|pulls\?per_page=100)"
+            r"|artifacts/[1-9][0-9]*(?:/zip)?)|commits/[a-f0-9]{40}/(?:check-runs\?(?:check_name=quality-gate&)?filter=all&per_page=100|check-suites\?per_page=100|pulls\?per_page=100)"
             r"|check-suites/[1-9][0-9]*/check-runs\?check_name=quality-gate&filter=all&per_page=100|environments/boxweave-release-publication|environments/boxweave-release-preparation|environments/pr225-native-approval-probe", base), "unsupported Actions read endpoint")
         policy.require(not base.endswith("/pr225-native-approval-probe") or self.repository==Repository("vanishs/boxweave-release-lab",1482746081,True),"isolated probe environment requires exact lab identity")
         return urllib.request.Request(self.repository.api + path, headers={

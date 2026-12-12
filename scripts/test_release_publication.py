@@ -280,6 +280,11 @@ class PublicationTests(unittest.TestCase):
                 elif path=="git/matching-refs/tags/"+self.tag:
                     value=[] if remote.tag is None else [
                         {"ref":"refs/tags/"+self.tag,"object":{"type":"commit","sha":remote.tag}}]
+                elif path=="git/ref/tags/"+self.tag:
+                    self.assertFalse(public)
+                    self.assertIsNotNone(remote.tag)
+                    value={"ref":"refs/tags/"+self.tag,
+                           "object":{"type":"commit","sha":remote.tag}}
                 elif path.startswith("releases/assets/"):
                     self.assertFalse(public)
                     return io.BytesIO(remote.asset_bytes(int(path.split("/")[-1])))
@@ -343,6 +348,13 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(sum(x[2]=="public-asset" for x in observed),7)
         self.assertEqual(pre_latest,22)
         self.assertEqual(len(public_metadata),2)
+        bound_reads=sum(x[2]=="git/ref/tags/"+self.tag for x in before)
+        prefix_reads=sum(x[2]=="git/matching-refs/tags/"+self.tag for x in before)
+        # The actual bound draft route uses one exact ref per fresh draft
+        # guard, not a pair of prefix scans. Pre-admission keeps absence proof.
+        self.assertEqual(bound_reads,26)
+        self.assertEqual(prefix_reads,7)
+        print(f"RELEASE_AUTH_TAG_FIXTURE: bound_exact={bound_reads} prebind_prefix={prefix_reads}")
         # Independent public proof: Release and Latest REST, one exact
         # credential-free Git tag read, plus all public asset downloads.
         print("RELEASE_AUTH_READ_FIXTURE: pre_latest_auth=22 pre_anonymous=0 post_anonymous_metadata=2 public_git_tag=1 public_assets=7")

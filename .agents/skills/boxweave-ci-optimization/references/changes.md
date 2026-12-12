@@ -39,3 +39,14 @@ receipt; an unreviewed test corpus, missing receipt or mismatched
 environment executes normally. The existing exact binary producer,
 on-demand release fallback, manifest and release-native proof
 are distinct and remain intact.
+
+For release transactions, inspect `CI_READ_METRICS` and the exact
+original preparation/build/crosswalk/publication/closeout jobs.
+Read only the required check name with all attempts and full suite
+identity/cap guards; never cache mutable check or ref success.
+Use direct Tag identity after a release ID is bound, retain
+authoritative absence before creation and independent final public
+proof. Measure RC.1 adoption on actual eligible originals, not a
+historical resume; preserve release authorization and exact
+candidate/native evidence. Do not manufacture a release to
+measure a read optimization.

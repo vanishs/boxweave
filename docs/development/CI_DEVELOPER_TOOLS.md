@@ -176,3 +176,14 @@ environment can qualify. Inspect actual original test and retain
 steps, never infer adoption from a skipped step alone. Separate
 warm/cold tool caches, PR/protected candidate cost and release
 RC.1 adoption from Stable/later-RC on-demand builds.
+
+For release-read investigations, the exact required-check name
+filter reduces unrelated check-run payload while retaining all
+attempts, complete suite census and newest-result policy. Bound
+draft effects read the exact direct Tag ref; absence before
+binding remains an independently established matching-ref
+inventory. Use original invocation-local `CI_READ_METRICS`
+categories and distinguish response bytes, logical requests,
+HTTP attempts, signed downloads and elapsed runner time.
+The seven-asset offline comparison in the integrated review
+does not establish a hosted release timing improvement.

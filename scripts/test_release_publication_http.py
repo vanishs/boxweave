@@ -275,6 +275,47 @@ class PublisherTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"non-direct"):
             self.p.read_tag("v1.0.0")
 
+    def test_bound_release_reads_exact_tag_and_never_falls_back_on_error(self):
+        tag="v1.0.0"
+        self.p.bind({"tag":tag,"source":self.source},42)
+        self.api.json.return_value={"ref":"refs/tags/"+tag,
+                                    "object":{"type":"commit","sha":self.source}}
+        self.assertEqual(self.p.read_tag(tag),self.source)
+        self.api.json.assert_called_once_with("git/ref/tags/"+tag)
+        self.api.pages.assert_not_called()
+        with self.assertRaisesRegex(ValueError,"foreign bound"):
+            self.p.read_tag("v1.0.1")
+        for status in (404,403,429):
+            self.api.json.side_effect=h.HttpFailure("GET",status)
+            with self.subTest(status=status),self.assertRaises(h.HttpFailure):
+                self.p.read_tag(tag)
+        self.api.pages.assert_not_called()
+        self.api.json.side_effect=None
+        self.api.json.return_value["object"]["type"]="tag"
+        with self.assertRaisesRegex(ValueError,"recorded tag identity"):
+            self.p.read_tag(tag)
+
+    def test_draft_guard_observes_latest_release_and_exact_tag_once(self):
+        tag="v1.0.0"
+        value={"tag":tag,"source":self.source,"previous_latest_id":7,
+               "notes":"notes","prerelease":False,"files":{}}
+        self.p.bind(value,42)
+        self.p.require_authorized=Mock()
+        self.p.require_effect_source=Mock()
+        release={"id":42,"tag_name":tag,"name":"BoxWeave "+tag,"body":"notes",
+                 "draft":True,"prerelease":False,"target_commitish":self.source,"assets":[]}
+        replies={"releases/latest":{"id":7,"draft":False,"prerelease":False},
+                 "releases/42":release,"git/ref/tags/"+tag:
+                     {"ref":"refs/tags/"+tag,"object":{"type":"commit","sha":self.source}}}
+        self.api.json.side_effect=lambda path: replies[path]
+        self.assertEqual(self.p._draft(42),{})
+        self.assertEqual([x.args[0] for x in self.api.json.call_args_list],
+                         ["releases/latest","releases/42","git/ref/tags/"+tag])
+        replies["git/ref/tags/"+tag]["object"]["sha"]="b"*40
+        with self.assertRaisesRegex(ValueError,"tag/source mismatch"):
+            self.p._draft(42)
+        self.api.pages.assert_not_called()
+
     def test_public_tag_uses_exact_credential_free_git_ref(self):
         ref="refs/tags/v1.0.0"
         row=(self.source+"\t"+ref+"\n").encode()

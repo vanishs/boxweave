@@ -492,3 +492,132 @@ P3 implementation is complete for the bounded reviewed inputs.
 A changed Go/test corpus deliberately executes until its closure
 is reviewed; this is not a blanket guarantee of skipped tests on
 every merge. P4 release-chain analysis remains next.
+
+## P4 — RC/Stable transaction and authenticated read efficiency
+
+### Observed production routes
+
+The latest successful Stable v1.5.0 run 48942503238 had 44 job
+records, including conditional skips. Original successful durations
+(seconds) were capture 43, version preparation 688, amd64 build 141,
+arm64 build 163, package 13, original package verification 20,
+seal bind 10, Native crosswalk 33, publication review 17,
+publication 125 and closeout 115. The version preparation log
+(150530826061) records 181 authenticated preparation metadata
+attempts (13,503,943 response bytes), 39 preparation effects,
+and a pending quality check followed by a passed check and
+an unstable merge state. GitHub's normal clean-merge requirement
+remains decisive. Previous Stable run 48648867516 had preparation
+578 s and publication 152 s. These are different candidates,
+not a controlled latency experiment.
+
+The failed Stable v1.4.0 publication (48753830595, job
+149890761082) reached a confirmed anonymous HTTP 403 with remaining
+quota zero. The newer v1.5.0 original publication log
+(150539186556) records preflight remaining 58, two anonymous
+publication metadata attempts, seven public asset downloads,
+seven authenticated asset downloads, and independent public
+Git tag verification. Existing bounded quota preflight, original
+intent recovery, authenticated digest reuse and public-readback
+boundary already address that failure mechanism. Do not remove
+the public observation or increase the allowed wait merely to
+improve a timing statistic.
+
+The latest published RC observed in the release list is v1.1.0-rc.1
+(December 6 UTC), followed by six Stable releases through v1.5.0.
+Its successful Unified RC run 47605123005 was a publication
+resume, not a fresh build. Job 145941953991 took 242 s and
+recorded 25 anonymous publication metadata attempts and 45
+authenticated asset reads (646,472,305 signed-download bytes).
+That older receipt predates the current seven-asset and reduced
+public-read policy, and is not a matched performance baseline.
+Older v1.0.1/v1.0.2 RC source pushes used the legacy controlled
+candidate route. There is no measured current tag-only RC adoption
+cohort in this sample. Retain the P3 speculative candidate policy
+and on-demand fallback rather than claiming an adoption rate or
+removing protected exact two-architecture acceptance. Stable/later
+RC binaries require their own version and source.
+
+The current prepared package independently acquires both original
+architecture archives, and the verification job observes those
+originals plus the package. Native workers independently acquire
+candidate bytes, and the crosswalk reads actual original lane
+receipts. Publication and resume use the exact reserved claim and
+seal; existing cached crosswalk metadata still has independent
+original-identity checks. Preserve these separate proof boundaries,
+approval rechecks, journal readback, mutation guards and 30 native
+lanes/72 mapped markers. The existing immutable Git object and
+journal snapshot caches already avoid repeated identical object
+downloads; mutable refs and authorization are not cached across
+effects. Do not use a previous green status or shared candidate
+bytes as a substitute for an exact current check or installed proof.
+
+### Implemented bounded optimizations
+
+- The shared required-quality inventory now requests only
+  `check_name=quality-gate&filter=all` on ordinary exact-source
+  check-runs reads. It retains all attempts and same-name apps,
+  complete pagination, exact source/suite/app validation, a
+  before/after full check-suite census, the capped-suite fallback
+  and newest-check failure/pending semantics. The authenticated
+  Actions read endpoint accepts the exact fixed query; the old
+  unfiltered endpoint remains available for diagnostics. This is
+  a payload optimization, not an authorization or count shortcut.
+  GitHub documents the check-name filter and 1000-suite cap at
+  https://docs.github.com/en/rest/checks/runs .
+- On a journal-bound release ID, the Publisher reads the exact
+  authenticated direct Tag ref, not a prefix enumeration. An
+  absent/forbidden/malformed/annotated ref fails closed; only
+  pre-binding creation retains authoritative matching-ref
+  absence detection. The draft guard reads authenticated Latest,
+  the live bound release and its exact direct Tag once per guard,
+  rather than twice observing the Tag with no intervening effect.
+  The final visibility guard still repeats its full inventory
+  after byte verification; original reconciliation retains its
+  independent live read. All effect authorization, source, Latest,
+  inventory, byte, public proof and resume rules remain unchanged.
+- No new polling daemon, no modification to preparation wait
+  interval or merge state, no weakened exact source or approval
+  policy, and no new release dispatch. A broader VERSION-only
+  source skip needs separate dependency review. Existing
+  optional read-only/RC.1 adoption remains distinct from Stable
+  publication authority.
+
+### Validation
+
+Live authenticated connector comparison on exact Stable source
+a35e5c138f24dfb14ea1fc5b088db98c4fa4ad29 returned 16 ordinary
+check records, 49,342 serialized characters, versus one filtered
+record, 3,079 characters (93.76% less serialized data for that
+response). Both contained the same completed successful
+quality-gate ID 150534101897, GitHub Actions App 15368. This is
+a response-size observation, not an observed reduction in all
+transaction HTTP calls or wall time.
+
+Focused lab operation a2fd80168337f96ce3a6057bedf75231 initially
+passed inventory 15, publication HTTP 31, artifact acquisition 21,
+intent 18, prepare 10 and closeout 16 tests. One existing real-HTTP
+fixture failed because it did not implement the newly used direct
+Tag GET. After adding that endpoint, the final publication module
+passed all 21 tests. The original and changed production adapters
+were exercised through the same seven-asset request fixture
+(operation 3fae7c9e8338651528c60036352c5edc, exit 0):
+authenticated pre-visibility Tag reads fell from 42 to 33
+(26 direct, seven pre-bind prefix), with 22 authenticated Latest
+reads, no pre-visibility anonymous reads, two public REST metadata
+reads, one credential-free Git Tag and all seven public asset
+downloads unchanged. Negative checks cover wrong name, foreign
+app/newer failed/pending check, wrong source, direct Tag 403/404/429,
+annotated Tag, changed bound identity, and exact request ordering.
+132 focused tests passed across these modules after the fixture fix;
+the final code-only commit aad1a145a2db6719868df679e7c63ec37778bc59
+has tree 9c7bc29f08f532b1374ec20c6e86e4e7a84395b2, reconstructed
+byte-for-byte remotely. The full Python/H3A run is separately
+tracked as original operation 5077393fd23254295739c6259c4e6cef.
+No new actual publication was performed. Full current-head hosted
+CI, actual release/RC.1 hit-rate, integration reuse and net
+end-to-end timing remain P6 or a subsequent genuine authorized
+release, not acceptance inferred from fixture timing.
+
+P4 bounded implementation and read-only historical investigation
+are complete. P5 route/report/documentation reconciliation is next.
