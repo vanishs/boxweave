@@ -144,6 +144,33 @@ class ArchitectureEvidence(unittest.TestCase):
                     arch.inputs(self.root, head, "arm64", env)
                 tools.assert_not_called()
 
+    def test_hosted_image_identity_is_architecture_specific(self):
+        head = self.commit("fixture")
+        data = b"reviewed"
+        with patch.object(source, "clean", return_value=True), \
+                patch.object(source, "reviewed_regression", return_value=True), \
+                patch.object(source, "git", return_value=data), \
+                patch.object(arch, "REVIEWED_DISTRIBUTION", hashlib.sha256(data).hexdigest()), \
+                patch.object(source, "tool_environment_details", return_value={"fixture": True}) as tools, \
+                patch.object(source, "command", return_value=b"{}"), \
+                patch.object(source, "tree_inputs", return_value=("a"*40, "b"*64)), \
+                patch.object(arch.platform, "machine") as machine:
+            for target, runner, host, image, wrong in (
+                    ("amd64", "X64", "x86_64", "ubuntu24", "ubuntu24-arm64"),
+                    ("arm64", "ARM64", "aarch64", "ubuntu24-arm64", "ubuntu24")):
+                with self.subTest(target=target):
+                    machine.return_value = host
+                    env = {"RUNNER_ENVIRONMENT": "github-hosted", "RUNNER_OS": "Linux",
+                           "RUNNER_ARCH": runner, "ImageOS": image, "ImageVersion": "20261207.207.1"}
+                    good = arch.inputs(self.root, head, target, env)
+                    self.assertEqual(good["arch"], target)
+                    tools.assert_called_with(self.root, env, arch=target)
+                    changed = arch.inputs(self.root, head, target, {**env, "ImageVersion": "20261208.1"})
+                    self.assertNotEqual(good["environment"], changed["environment"])
+                    for bad in (wrong, "ubuntu22", ""):
+                        with self.assertRaisesRegex(source.InputUnavailable, "unreviewed architecture execution"):
+                            arch.inputs(self.root, head, target, {**env, "ImageOS": bad})
+
     def test_unavailable_input_phase_is_sanitized_and_falls_back(self):
         import io
         from contextlib import redirect_stdout

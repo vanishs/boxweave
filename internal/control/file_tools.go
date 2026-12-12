@@ -186,7 +186,7 @@ func (s *Service) registerFileTools(server *mcp.Server) {
 
 	addStrictTool(server, &mcp.Tool{
 		Name:        "box_file_apply",
-		Description: "Create new guest files/directories exclusively with verified readback (create, mkdir, batch_create); no overwrite. Inline create/batch total limit 65536 raw bytes; omit content for empty file. Use box_file_transfer for larger files. Batches stop at first refusal or uncertainty and retain ordered evidence. Replace/delete are unsupported; no Host paths.",
+		Description: "Create new guest files via SFTP O_EXCL or directories with verified readback (create, mkdir, batch_create); no overwrite. Inline create/batch total limit 65536 raw bytes; omit content for empty file. Use box_file_transfer for larger files. Batches stop at first refusal or uncertainty and retain ordered evidence. Conditional replace/delete are UNSUPPORTED; no Host paths.",
 		Annotations: mutationAnnotations(true),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in fileApplyInput) (*mcp.CallToolResult, state.Receipt, error) {
 		if _, err := s.requestPrincipal(req); err != nil {

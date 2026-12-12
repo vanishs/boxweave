@@ -68,6 +68,10 @@ REVIEWED_REGRESSION_WORKFLOW = "1795fe15e9f8f1b8b528c079326c5ec19772cb5c36e0af5d
 REVIEWED_REGRESSION_WORKFLOW_P2 = "773bf9fa4f01badeed1fd0aa18ef499ff082ffce260ad232c0cea6dcf6c3c79f"
 REVIEWED_REGRESSION_MAKEFILE = "46cee6dae630fae2f170ab484e14c49032404b6e"
 REVIEWED_GO_CLOSURE = "876656d2ccaeec023997d2aa68886af8cfcf20539aaf3b5b11b19852b9446f2b"
+# P6 reviewed the entire delta from the previous pin: only MCP description
+# literals, schema descriptions and two discovery assertion changes. No
+# new VCS-sensitive test, runtime handler, module or build recipe input.
+REVIEWED_GO_CLOSURE_MCP_DESCRIPTIONS = "d026306694ff3fa3056b2625b4ce89f9605995a59c8df022c44e52fafc1f89dd"
 REGRESSION_STEPS = {
     "model": "Bounded 1024 SQLite and native model acceptance (not physical scale)",
     "race": "Full Go race regression tests",
@@ -536,7 +540,7 @@ def reviewed_regression(root, source):
     try:
         return (hashlib.sha256(git(root, "show", source + ":" + WORKFLOW)).hexdigest()
                 in (REVIEWED_REGRESSION_WORKFLOW, REVIEWED_REGRESSION_WORKFLOW_P2)
-                and go_closure(root, source) == REVIEWED_GO_CLOSURE
+                and go_closure(root, source) in (REVIEWED_GO_CLOSURE, REVIEWED_GO_CLOSURE_MCP_DESCRIPTIONS)
                 and not recipe_mismatches(root, source, {"Makefile": REVIEWED_REGRESSION_MAKEFILE}))
     except FAILURES:
         # A missing/unreviewed regression recipe must not discard otherwise

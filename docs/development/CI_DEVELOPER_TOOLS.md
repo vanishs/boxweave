@@ -219,3 +219,17 @@ Missing diagnostics are unknown, not zero or verified reuse.
 See the [integrated route disposition](CI_CD_INTEGRATED_REVIEW_PLAN.md#p5--route-concurrency-diagnostics-and-guidance-reconciliation)
 for the 35-workflow inventory and measured example. Preserve
 historical/manual unique evidence routes until equivalence is proven.
+
+### P6 acceptance corrections
+
+The reviewed native runner image is architecture-specific:
+ubuntu24 for X64/x86_64 and ubuntu24-arm64 for ARM64/aarch64.
+The exact image version and tool/environment fingerprints still
+must match; a historical receipt refusal is not retrospectively
+accepted. Do not broaden runner eligibility or automatically repin
+a Go corpus on every source change. The integrated P6 review records
+the explicitly reviewed MCP description-only corpus, negative tests
+and the complete original #287/#289 timing comparison. A full
+successful PR cohort is not necessarily faster; independent-path
+and same-tree protected reuse require actual qualifying hosted
+events, separate from local Git/API-shaped fixtures.

@@ -824,3 +824,126 @@ changes and therefore must take the applicable full CI route. Do not
 repin previously reviewed Go regression or architecture reuse without
 a new closure review; the existing conservative fallback is expected.
 No release or client refresh was performed. P6 remains the next phase.
+
+## P6 — Integrated acceptance, measured comparison and final corrections
+
+### Actual hosted findings and corrections
+
+Initial exact P5.5 head db7981b4a1c8c4ffc9b7062a74f6d597038b04cd
+and current v1 base 9bfffe85a5f74b0cfde47d9c9f3650cf2cb14447
+were independently verified. The completed P5 cohort's Quality
+48950420384 failed in the Python suite; actual job 150556032747
+reported test_weak_unrelated_free_text for "Optimize a Python function
+that runs in CI". The changed BDH registry description made an
+unrelated request select tool.ci-run-report. Restore a precise
+CI run/report-specific registry description while retaining richer
+reporting in its developer guide. The P5.5 Quality 48952020840
+also failed that assertion. Both P5.5 architecture jobs
+150561346536 and 150561346590 failed the same SDK contract test,
+TestS3FileToolDescriptionsDiscloseUnsupportedConditionalModes.
+Restore explicit SFTP O_EXCL and UNSUPPORTED conditional replace/delete
+wording in the actual file tool registration; regenerate the catalog.
+Do not weaken the existing test or change the file operation handler.
+
+The historical ARM evidence-retention failure is now actionable.
+Original P5 arm64 job 150556103662 reports
+CI_ARCHITECTURE_FALLBACK=RUNNER_ENVIRONMENT and subsequent
+RECORD_INPUTS_MISSING; runner provisioning and setup-go cache logs
+identify ubuntu-24.04-arm / ubuntu24-arm64. The verifier incorrectly
+required ImageOS=ubuntu24 for both native architectures. Accept only the
+reviewed architecture-specific tuple (X64, x86_64, ubuntu24) or
+(ARM64, aarch64, ubuntu24-arm64); keep the exact image version,
+tool/environment digest and all existing origin, tree and artifact
+checks. Test both accepted tuples, foreign/missing images, cross-arch
+mismatch and image-version fingerprint change. A subsequent actual
+hosted ARM receipt is still needed; historical failed proof is not
+retroactively accepted.
+
+The P5.5 wording-only Go changes correctly refused the old corpus
+pin. Review exact Go/test delta from c2ce38c to the corrected source
+(21 changed files, all internal/control): actual tool/Instructions
+literals, field-description assignments and two discovery assertions.
+No handler, module, fixture, Makefile or workflow execution change.
+The prior reviewed closure 876656d2ccaeec023997d2aa68886af8cfcf20539aaf3b5b11b19852b9446f2b
+is retained; add only exact reviewed closure
+d026306694ff3fa3056b2625b4ce89f9605995a59c8df022c44e52fafc1f89dd.
+New/unreviewed Go inputs still execute. This is a reviewed corpus
+extension, not a dynamic self-approval or unconditional same-tree
+Go reuse rule. No new proof source, approval or publication route.
+
+### Comparable measurements and limits
+
+Complete original first-attempt job inventories (per_page=100,
+returned counts checked against total_count), successful execution
+seconds and observed job start-to-completion window:
+
+| Workflow | #287 accepted baseline seconds / window | #289 P3 complete seconds / window |
+| --- | ---: | ---: |
+| Quality | 758 / 446 | 804 / 486 |
+| S2 | 7770 / 1133 | 7741 / 895 |
+| Schema | 765 / 212 | 721 / 213 |
+| Forward | 908 / 400 | 882 / 397 |
+| Total successful execution | 10201 | 10148 |
+
+Baseline run IDs 48940408889, 48940408942, 48940408849,
+48940408853; P3 48947479365, 48947479353, 48947479348,
+48947479349. Both cohorts actually passed all four workflows,
+58 successful and 8 skipped jobs. Summed per-job creation-to-start
+intervals were 5979 and 5578 seconds respectively; they include
+dependency/runner waiting and overlap, not critical-path queue time.
+The S2 elapsed window fell from 1133 to 895 seconds but the cohorts
+have different source and scheduling, and full successful execution
+was only 53 seconds lower (~0.52%). Do not claim a measured causal
+speedup of full PRs or billed cost. The split P3 architecture Go
+test stages occupied 66 + 88 seconds, separate from 53 + 62 seconds
+of exact candidate building; these are potentially avoidable on a
+qualified protected integration, not realized savings. Quality P4
+was 818 successful seconds. P4 S2 48949001823 had 35 successes
+(6624 seconds) and 2 cancelled jobs (625 seconds), not a complete
+cohort. P5 Quality had 329 successful and 147 failed seconds;
+P5.5 Quality had 16 successful and 377 failed seconds. Preserve
+these actual original outcomes rather than reporting an apparent
+improvement from incomplete or failed runs. P4 measured 93.76%
+less serialized required-check response and 42-to-33 authenticated
+Tag reads in the matched offline seven-asset fixture; those are
+not all-request or end-to-end release timing reductions.
+
+### Pre-merge validation and remaining acceptance boundary
+
+Source lab operation 698f73770c96e16ccfbe4e9e5dc72915 reviewed
+the exact Go delta. Operation 022e46875c8979bcf69c302470cd4a88
+passed nine BDH integration tests, eight architecture evidence tests,
+the formerly failing SDK file description assertion, catalog generation,
+and checked the existing Makefile and workflow recipe identities.
+Final code-only local commit 840b25f2c2e4e139f1dbc07706e8429d75d79133,
+tree 4a6d2028796d6e1b73a961069a2feebf38184d28,
+was reconstructed exactly on GitHub. Operation
+a0869bb3b68ae4f82aef76c658733b4e (guest exit 0) confirmed
+current exact recipe eligibility, 32 source evidence tests, 27
+scope tests, authenticated 37-tool catalog drift check, full
+1449-test Python suite and nine H3A wrapper tests. Original operation
+8464f52ce31fb9303b6f7eaf306bcc73 (guest exit 0) passed the
+entire internal/control Go package (22.582 s), including the actual
+previously failing file contract. Clean source/whitespace checked.
+
+The scope fixtures exercise exact event/base/head, ordinary Go,
+independent Python and BDH modifications, docs, mixed whole PR,
+workflow/self-change, unknown/new/deleted/mode changes, stale/fork,
+force/rerun, protected push, exact stable VERSION and journal-owned
+metadata cases, including negative/missing-evidence paths. Real
+Git integration fixtures verify merge/squash origin and both
+architecture proofs under authenticated API-shaped fixtures.
+These are executable local tests, not hosted independent-only PRs.
+The current #289 modifies the workflow and Go source, so full applicable
+CI is mandatory; no narrow last-commit classification. Genuine
+independent/docs/mixed cohorts on the revised protected baseline,
+actual ARM receipt retention, same-tree protected adoption, and actual
+RC/Stable read/latency comparison require the subsequent normal
+accepted integration or separately authorized release. Do not open
+misleading calibration PRs against the old v1 recipe or manufacture a
+release. Current-head Quality, S2, Forward and Schema must all
+complete successfully before merge. No merge/release/branch-rule
+change in this stage. P6 pre-merge implementation and local
+verification complete; hosted and post-integration acceptance
+explicitly remain open, with no efficiency claim beyond the evidence
+above.

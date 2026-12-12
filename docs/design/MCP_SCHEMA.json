@@ -3469,7 +3469,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Create new guest files/directories exclusively with verified readback (create, mkdir, batch_create); no overwrite. Inline create/batch total limit 65536 raw bytes; omit content for empty file. Use box_file_transfer for larger files. Batches stop at first refusal or uncertainty and retain ordered evidence. Replace/delete are unsupported; no Host paths. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
+      "description": "Create new guest files via SFTP O_EXCL or directories with verified readback (create, mkdir, batch_create); no overwrite. Inline create/batch total limit 65536 raw bytes; omit content for empty file. Use box_file_transfer for larger files. Batches stop at first refusal or uncertainty and retain ordered evidence. Conditional replace/delete are UNSUPPORTED; no Host paths. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
       "inputSchema": {
         "additionalProperties": false,
         "oneOf": [

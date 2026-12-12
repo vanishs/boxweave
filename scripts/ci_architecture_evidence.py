@@ -26,7 +26,8 @@ from release_plan import load_json
 ROOT = Path(__file__).resolve().parents[1]
 DISTRIBUTION = ".github/workflows/v1-release.yml"
 REVIEWED_DISTRIBUTION = "0db47d95a81983579a3d07c2a89857bbfa41c374ebc96e02bd6319e253f89b88"
-ARCHES = {"amd64": ("X64", "x86_64"), "arm64": ("ARM64", "aarch64")}
+ARCHES = {"amd64": ("X64", "x86_64", "ubuntu24"),
+          "arm64": ("ARM64", "aarch64", "ubuntu24-arm64")}
 TEST = "Full architecture Go regression"
 RECORD = "Record original architecture regression"
 RETAIN = "Retain original architecture regression"
@@ -35,7 +36,7 @@ MAX_ARCHIVE = 16384
 
 
 def inputs(root, head, arch, env):
-    runner, machine = ARCHES[arch]
+    runner, machine, image = ARCHES[arch]
     phase = "CHECKOUT_RECIPE"
     try:
         policy.require(source.clean(root, head)
@@ -47,7 +48,7 @@ def inputs(root, head, arch, env):
         policy.require(env.get("RUNNER_ENVIRONMENT") == "github-hosted"
                        and env.get("RUNNER_OS") == "Linux"
                        and env.get("RUNNER_ARCH") == runner and platform.machine() == machine
-                       and env.get("ImageOS") == "ubuntu24"
+                       and env.get("ImageOS") == image
                        and bool(re.fullmatch(r"[0-9A-Za-z._-]{1,80}", env.get("ImageVersion", "")))
                        and not any(env.get(k) for k in ("GOAMD64", "GOARM64", "GOFIPS140",
                            "GODEBUG", "GOMAXPROCS", "GOMEMLIMIT", "GOGC", "GOTRACEBACK", "GOCOVERDIR")),

@@ -644,6 +644,16 @@ class WorkflowContract(unittest.TestCase):
                 with patch.object(ci, "git", return_value=changed.encode()):
                     self.assertFalse(ci.reviewed_workflow(ROOT, "a"*40))
 
+    def test_reviewed_go_closure_accepts_only_explicit_reviewed_corpora(self):
+        from unittest.mock import patch
+        with patch.object(ci, "git", return_value=b"workflow"), \
+                patch.object(ci, "REVIEWED_REGRESSION_WORKFLOW", ci.hashlib.sha256(b"workflow").hexdigest()), \
+                patch.object(ci, "recipe_mismatches", return_value=[]), \
+                patch.object(ci, "go_closure") as closure:
+            for digest in (ci.REVIEWED_GO_CLOSURE, ci.REVIEWED_GO_CLOSURE_MCP_DESCRIPTIONS, "f"*64):
+                closure.return_value = digest
+                self.assertEqual(ci.reviewed_regression(ROOT, "a"*40), digest != "f"*64)
+
     def test_regression_reuse_requires_actual_step_and_unchanged_inputs(self):
         receipt = {"tree": "a"*40, "environment": ENV}
         expected = {"tree": "a"*40, "environment": ENV, "source": "b"*40}
