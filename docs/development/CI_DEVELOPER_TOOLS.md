@@ -149,3 +149,16 @@ single parent as the producer. It still records only executed groups in a
 new original receipt. Inspect `STATIC_SOURCE_CHECK` and original run/job/
 artifact IDs; do not infer full source or release acceptance from this
 optional reuse. See the [integration audit](CI_CD_INTEGRATED_REVIEW_PLAN.md).
+
+For the bounded independent Python scope, inspect the original
+`CI_CHANGE_SCOPE` reason and the separate `full`, `catalog` and
+`python` outputs. `INDEPENDENT_CONDITIONAL` in a historical route
+report is a possible exclusion, not proof of the actual runtime
+decision. A full-source override is passed consistently to Quality
+and distribution; the independent Native force control remains
+separate. Go race/model source reuse requires the exact reviewed
+recipe/corpus, original executed steps and actual unchanged-input
+confirmation. Use the original run/job/artifact proof and source
+summary; a skipped original step, optional verification failure,
+unreviewed source or different environment executes normally.
+No candidate binary or installed proof is supplied by these checks.

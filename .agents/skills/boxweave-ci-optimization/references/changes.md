@@ -17,3 +17,14 @@ For post-publication Stable metadata closeout, the current classifier already su
 For each candidate record the original evidence, expected cost/latency benefit, preserved assertion and exact input identity, change risk, fallback and the check that could disprove it. Prefer no change if an existing mechanism already solves it or the dominant bottleneck is elsewhere. Make relevant fixture regressions and a representative same-scope comparison, when possible, before a broader change. Source, hosted, installed-native and release proof remain separate; do not dispatch release experiments just to fill in timing.
 
 Use the existing verification Skill and check selection when evaluating failures or correctness. A faster local iteration (including batching coherent commits and using an ordinary private cache) is not a substitute for applicable hosted and clean native acceptance. Report actual failed, skipped, pending and reused evidence separately. An optimization request is not permission to merge or publish.
+
+For independent Python or BDH edits, use the shared exact-event
+impact contract in the scope adapter. The initial reviewed path set
+is intentionally narrow; full Python still executes, and unknown or
+mixed product inputs stay full. Do not infer independence from a file
+extension, an older green run or the last commit. For optional
+same-tree Go race/model reuse, inspect the pinned Go/test corpus,
+recipe, environment and original actual test/confirmation steps.
+Retain current Python and commit-bound candidate checks where
+applicable. Do not broaden the allowlist or repin changed tests
+without reviewing the actual dependency closure and negative cases.

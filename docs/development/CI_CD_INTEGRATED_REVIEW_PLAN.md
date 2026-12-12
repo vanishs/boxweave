@@ -312,3 +312,84 @@ The target is fewer unnecessary executions, not fewer assertions. Preserve
 strict ruleset and merge/publication authority, real negative behavior,
 exact binary identity and fallback; do not cancel an accepted original
 or promise a particular cost reduction before measured evidence.
+
+## P1/P2 — Bounded implementation and original verification
+
+P1's exact squash discovery, event-base whitespace comparison and
+historical static recipe compatibility are implemented. The original
+6482485 hosted Quality, Forward and Schema completed successfully;
+the S2 run was superseded and cancelled. The later 08df98c cohort's
+Quality, Forward and Schema also passed; S2 had not completed at the
+implementation observation. These are historical observations, not a
+current-head acceptance. Real protected post-merge adoption has not
+yet been observed.
+
+P2.1/P2.2 share the existing exact regular-file event delta between
+ordinary hosted source/distribution and non-release Native scopes.
+Quality's existing `full` output now describes the product/full
+candidate path; `python` independently describes complete Python
+regression. `INDEPENDENT_PYTHON` is limited to modified known offline
+release paths already reviewed for Native independence, the explicitly
+reviewed doc-audit and Go failure-index developer tools and their
+listed test, and existing canonical skill Markdown modifications.
+Regular reviewed documentation may coexist. A new/deleted code
+input, shared helper, classifier/workflow, mode, nonregular file,
+foreign/stale/unverified PR, mixed Go change or explicit rerun uses
+full applicable checks. Stable VERSION and journal closeout routes
+remain distinct. `BOXWEAVE_PR_SOURCE_FULL` explicitly forces full
+source scope in Quality and distribution and disables optional source
+reuse; `BOXWEAVE_PR_NATIVE_FULL` remains the independent Native override.
+Legacy feature/manual/protected-push behavior is retained. The
+protected push still creates its exact candidate where previously
+required; P3 owns that identity and build tradeoff.
+
+The independent path executes formatting, YAML, shell, full Python
+and applicable catalog checks, without running product Go Race,
+model/module/build, S1 or speculative PR candidate jobs. Some Python
+and YAML checks themselves invoke Go; this is deliberate. The three
+ordinary Native workflows recognize the shared independent set
+through their existing exact scope adapter; their existing reviewed
+specialty-only exclusions remain. Native deferral means NOT_RUN, not
+installed acceptance. Reporter classification of possible independent
+paths is conditional, not an acceptance inference. The first rollout
+does not blanket-exempt dev/, scripts/, .py or all Markdown.
+
+P2.3 adds optional original Go race/model reuse only for a verified
+same-tree protected integration of a successful original PR.
+The reviewed full workflow, Makefile and pinned Go/test corpus must
+match. Original artifact, run/job/attempt, actual named test steps,
+same environment and distinct successful confirmation of unchanged
+post-test inputs are required. A continue-on-error verifier alone is
+not sufficient: the separate confirmation step is conditioned on its
+actual outcome. Missing or changed proof runs the tests; no transitive
+receipt is emitted for reused tests. A different Go/test corpus must
+execute until its independence is reviewed. Python reads Git/event
+metadata in actual regression fixtures, so complete Python, module
+integrity, catalog, source build and exact distribution/native/release
+assertions remain current as applicable. No general Python reuse or
+arbitrary Go-tree proof is claimed; broader review is a P2/P6 follow-up,
+not an implicit approval to skip.
+
+Focused local verification: existing isolated source lab, local
+code-only commit 356a2551254c8f48d99a0c287a93486c0379d220, tree
+b9d7d9e28d9790f94b70c3e2f8fdf3c75044ee79; the remote code tree was
+reconstructed byte-for-byte. Operation 63b8964540cebf8e8c5a44d7e6ebcd93
+(exit 0) verified clean source, exact reviewed static and regression
+recipe pins, whitespace, 27 scope tests, 31 evidence tests and 21
+reporter tests. Earlier operation f725d80e54cd10e4a66db89b50570379
+(exit 0) additionally passed 14 source-check, 16 S2 witness-map and
+8 local-hook tests, with all existing historical scope tests preserved.
+Initial optional recipe read failure in synthetic repositories was
+corrected to retain valid independent static proof and execute the
+unreviewed regression. The initial full make invocation was blocked
+by missing make/PATH in the disposable lab; direct Python command
+execution with the existing Go toolchain was initiated separately.
+Historical replay from the shallow test checkout did not cover the
+30-integration range; do not claim a measured hit rate. The P0
+complete-history inventory remains the baseline.
+
+Hosted acceptance for the new revision, a real independent-only
+PR case and a real protected same-tree adoption are outstanding.
+The current PR edits the verification recipe itself and must run
+full applicable CI. No release is dispatched and no protection or
+approval policy is altered. P3/P4/P5/P6 remain in the coordinated plan.
