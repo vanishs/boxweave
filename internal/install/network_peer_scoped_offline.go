@@ -3,6 +3,7 @@ package install
 import (
 	"context"
 	"errors"
+	"github.com/vanishs/boxweave/internal/hostshares"
 	"net/http"
 	"os"
 	"reflect"
@@ -300,6 +301,9 @@ func scopedOfflineReviewRead(ctx context.Context, project string, approved *Scop
 }
 
 func NativeScopedOfflineArchiveReview(ctx context.Context, project string) (ScopedOfflineReview, error) {
+	if err := hostshares.ViewsEmpty(); err != nil {
+		return ScopedOfflineReview{}, err
+	}
 	a, e := scopedOfflineReviewRead(ctx, project, nil)
 	if e != nil {
 		return a.Review, e

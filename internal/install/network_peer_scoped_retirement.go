@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/vanishs/boxweave/internal/hostshares"
 	"net/http"
 	"os"
 	"os/exec"
@@ -430,6 +431,9 @@ func scopedRetirementStable(ctx context.Context, project string, resume bool) (s
 	return scopedRetirementStableMode(ctx, project, resume, "", false)
 }
 func scopedRetirementStableMode(ctx context.Context, project string, resume bool, offlineDigest string, cold bool) (scopedRetirementNative, error) {
+	if err := hostshares.ViewsEmpty(); err != nil {
+		return scopedRetirementNative{}, err
+	}
 	a, err := scopedRetirementNativeReadMode(ctx, project, resume, offlineDigest, cold)
 	if err != nil {
 		return a, err

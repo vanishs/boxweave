@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/vanishs/boxweave/internal/hostlayout"
+	"github.com/vanishs/boxweave/internal/hostshares"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -68,7 +69,10 @@ func NativeScopedGuardBoot(ctx context.Context) error {
 			fmt.Fprintln(os.Stderr, "SCOPED_GUARD_POLICY_UNAVAILABLE:", err)
 			return scopedGuardDegradedBoot(ctx, initial)
 		}
-		return nativePeerFreshGuardRestorePlan(ctx, current)
+		if err := nativePeerFreshGuardRestorePlan(ctx, current); err != nil {
+			return err
+		}
+		return hostshares.RestoreViews()
 	}, func() error {
 		if err := CheckScopedGuardDegraded(); err != nil {
 			return err

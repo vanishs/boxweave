@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/vanishs/boxweave/internal/hostshares"
 	"github.com/vanishs/boxweave/internal/peerscope"
 	"io"
 	"net/http"
@@ -622,6 +623,9 @@ func (r Reader) SetPowerWithTimeout(ctx context.Context, name, uuid, action stri
 		return "", ErrUnsafeNetwork
 	}
 	if action != "stop" {
+		if err := hostshares.VerifyInstance(fresh); err != nil {
+			return "", fmt.Errorf("Host Shares preflight: %v: %w", err, ErrNativeUnsupported)
+		}
 		if err := checkGPUStart(c, r.Project, fresh); err != nil {
 			return "", err
 		}

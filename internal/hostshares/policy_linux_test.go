@@ -1,0 +1,114 @@
+package hostshares
+
+import (
+	"maps"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/lxc/incus/v7/shared/api"
+)
+
+func TestExactOperatorPolicy(t *testing.T) {
+	legacy := api.ConfigMap{"restricted": "true", DiskPolicyKey: "managed", DiskPathsKey: "/home/boxweave"}
+	if Enabled(legacy) || !PolicySupported(legacy) {
+		t.Fatal("legacy mode changed")
+	}
+	for _, path := range []string{"", "/var/lib/boxweave", ViewPrefix + "/", ViewPrefix + ",/tmp", "/tmp"} {
+		c := maps.Clone(legacy)
+		c[DiskPolicyKey] = "allow"
+		c[DiskPathsKey] = path
+		if Enabled(c) || PolicySupported(c) {
+			t.Fatalf("unapproved prefix %q accepted", path)
+		}
+	}
+	c := maps.Clone(legacy)
+	c[DiskPolicyKey] = "allow"
+	c[DiskPathsKey] = ViewPrefix
+	if !Enabled(c) || !PolicySupported(c) {
+		t.Fatal("exact opt-in refused")
+	}
+	p := WithOptIn(api.ProjectPut{Config: legacy}, c)
+	if !Enabled(p.Config) || Enabled(legacy) {
+		t.Fatal("operator projection mutated historical policy")
+	}
+	c["restricted"] = "false"
+	if Enabled(c) || PolicySupported(c) {
+		t.Fatal("unrestricted Project accepted")
+	}
+}
+
+func TestExactShareDeviceShape(t *testing.T) {
+	v, err := ForBox(testUUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inst := &api.Instance{InstancePut: api.InstancePut{Config: api.ConfigMap{"volatile.uuid": testUUID}, Devices: api.DevicesMap{}}, ExpandedDevices: api.DevicesMap{}}
+	if has, e := InstanceShape(inst); e != nil || has {
+		t.Fatal(has, e)
+	}
+	inst.Devices[DeviceName] = v.Spec()
+	inst.ExpandedDevices[DeviceName] = v.Spec()
+	if has, e := InstanceShape(inst); e != nil || !has {
+		t.Fatal(has, e)
+	}
+	for _, mut := range []func(map[string]string){
+		func(d map[string]string) { d["readonly"] = "false" },
+		func(d map[string]string) { d["source"] = ViewPrefix + "/other" },
+		func(d map[string]string) { d["recursive"] = "true" },
+		func(d map[string]string) { d["path"] = "/mnt/other" },
+	} {
+		inst.ExpandedDevices[DeviceName] = v.Spec()
+		mut(inst.ExpandedDevices[DeviceName])
+		if _, e := InstanceShape(inst); e == nil {
+			t.Fatal("unverified expanded device accepted")
+		}
+	}
+	inst.ExpandedDevices[DeviceName] = v.Spec()
+	delete(inst.Devices, DeviceName)
+	if _, e := InstanceShape(inst); e == nil {
+		t.Fatal("inherited view accepted")
+	}
+	delete(inst.ExpandedDevices, DeviceName)
+	inst.ExpandedDevices["foreign"] = map[string]string{"type": "disk", "source": "/tmp", "path": "/mnt/other"}
+	if _, e := InstanceShape(inst); e == nil {
+		t.Fatal("foreign Host disk accepted")
+	}
+	inst.ExpandedDevices["foreign"]["pool"] = "default"
+	if _, e := InstanceShape(inst); e != nil {
+		t.Fatal("ordinary managed pool volume rejected", e)
+	}
+}
+
+func TestNamespaceRetainedInputsNotBootEnrollment(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("root-owned fixture")
+	}
+	root := filepath.Join(t.TempDir(), "shares")
+	v, e := newView(root, testUUID)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = v.Prepare(); e != nil {
+		t.Fatal(e)
+	}
+	if e = os.WriteFile(filepath.Join(v.Input(), "marker"), []byte("retained"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	st, e := os.Stat(filepath.Join(root, "input"))
+	if e != nil || st.Mode().Perm() != 0700 {
+		t.Fatal("input parent not private", e)
+	}
+	if e = v.Retire(); e != nil {
+		t.Fatal(e)
+	}
+	if e = restoreViews(root); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = os.Lstat(v.Published()); !os.IsNotExist(e) {
+		t.Fatal("retired generation republished", e)
+	}
+	if b, e := os.ReadFile(filepath.Join(v.Input(), "marker")); e != nil || string(b) != "retained" {
+		t.Fatal("retired input changed", e)
+	}
+}

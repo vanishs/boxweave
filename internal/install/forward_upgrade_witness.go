@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/vanishs/boxweave/internal/hostshares"
 	"io"
 	"maps"
 	"net/http"
@@ -406,7 +407,15 @@ func forwardNativeObservedLayout(ctx context.Context, p Plan, l state.Maintenanc
 	c = c.UseProject("default")
 	afterProject := nativePrepareProject(pre.BeforeProject)
 	historical := false
-	_, _, nw, err := nativePeerFreshQuarantineRead(ctx, c, r, "")
+	_, observedProject, nw, err := nativePeerFreshQuarantineRead(ctx, c, r, "")
+	if layout == hostlayout.LayoutV2 {
+		if observedProject != nil && hostshares.Enabled(observedProject.Config) {
+			return zero, errors.New("UPGRADE_SHARES_REQUIRE_WITHDRAWAL")
+		}
+		if e := hostshares.ViewsEmpty(); e != nil {
+			return zero, e
+		}
+	}
 	var projectTarget *api.ProjectPut
 	if evolution != nil {
 		pr, tag, e := c.UseProject(p.Project).GetProject(p.Project)

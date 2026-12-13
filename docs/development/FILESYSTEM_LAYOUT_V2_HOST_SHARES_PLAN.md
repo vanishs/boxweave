@@ -1,10 +1,11 @@
 # Filesystem layout v2 and Host-to-Box shares — revised P0 plan
 
 Status: P1/P2 accepted at code head `449256c7`; P3 cancelled by the
-owner. P4 reopened: fixed-generation native Shares core and manual pilot
-implemented and tested. Production integration and UDS/authority policy
-await the owner's selection. P5 layout-only evidence remains valid;
-positive product Shares acceptance is open. P6 remains open.
+owner. Owner selected P4 policy A. Product lifecycle integration is
+implemented in this development candidate; positive installed opt-in
+acceptance is BLOCKED, not PASS. P5 ordinary upgrade and default-policy
+lifecycle passed at the recorded candidate; Shares-specific P5 remains
+open. P6 remains open.
 
 ## Active scope — owner decision (updated 2026-12-13 PT)
 
@@ -598,6 +599,62 @@ future external mount publication needs a separate reviewed design.
 No change to the default restricted managed-disk policy in the real
 controller Project. The earlier P5 layout-only acceptance remains scoped;
 do not mark the complete product Shares phase accepted.
+
+
+### P4 policy A integration and P5 checkpoint (2026-12-13 PT)
+
+Owner selected A: explicit trusted Host-operator publication, including
+the IPC consequences of pathname Unix sockets. No arbitrary caller Host
+path, new public MCP/CLI command, table, watcher, or daemon. The default
+managed-only native disk policy is unchanged. The opt-in is explicit
+and limited to the exact root-controlled view prefix. It is not a
+per-Box native Project delegation boundary. New Boxes created under an
+opted-in Project receive their own generation view; preexisting Boxes
+are not automatically retrofitted. The operator input parent is root-only.
+The source is never recursively deleted. The existing Root lifecycle
+create/delete receipts carry the optional Shares evidence, with historical
+false/absent fields retaining their old representation. Power and archive
+checks require an exact device and published mount; startup reconstruction
+is wired to the existing guard and lifecycle service. Active publication
+must be withdrawn before maintenance; no automatic authority expansion or
+silent source deletion. Stopped-instance file API rules are unchanged.
+
+Evidence and acceptance boundaries:
+- Prototype native pilot: original `1e5333595a1dae98b726c94849dc47a5`
+  exit 0, at prior head `2b3b9486`. All four hosted runs at that head
+  succeeded (49154214651, 49154214679, 49154214655, 49154214638).
+- Integrated lab candidate source tree
+  `db50184899dfe6aab5837363a2667074fb06f6b0`, local commit
+  `08b7bf1c621e8c1db56b6b05713dae4e286cafe8`, binary SHA-256
+  `be37aba5c8502b508da5af575b48b7a344d9319c6ea2a491dca2a0a0c9dacaf4`.
+  Focused hostshares/install/state tests and build exit 0, original
+  `84e4a8dd4dbf120bb7e7497e5eb27c34`.
+- P5 installed same-layout forward upgrade of populated P2 lab to this
+  candidate: `54704d917cfd275b3d7a61d3c544cda2`, exit 0.
+  Original running Box UUID, PID, config, Project, SQLite inode,
+  ownership and integrity retained; installed Doctor passed.
+- P5 installed ordinary MCP default-policy lifecycle and read-only
+  managed Volume regression: `64bac23db8934d81c6aa29c4704b861d`,
+  exit 0, `P5_DEFAULT_POLICY_LIFECYCLE_PASS`. Create, attach,
+  read/write refusal, stop/start, detach and deletion passed; original
+  resources unchanged.
+- Positive installed opt-in test was intercepted by the execution
+  tool's safety check before any original Operation receipt was issued.
+  No retry or alternative execution route attempted. Independent
+  read-only reobservation `da0d6812ec1b560a4439d4a1c215280d`
+  exit 0: managed-only policy unchanged, Shares root absent, three
+  services active, original Box running, SQLite integrity ok.
+- Final review further tightened pre-dispatch refusal classification,
+  foreign root-disk rejection and guard-before-view boot ordering.
+  These changes are source-tested separately from the installed binary.
+  No final installed acceptance claim follows from those source tests.
+- NOT_RUN/BLOCKED: actual integrated opt-in creation/withdrawal and
+  service mount propagation, UDS behavior under the new product policy,
+  reboot, root-only snapshot/backup/clone/import and nested Shares.
+  Direct v1.6.0 to the final integrated candidate has not been rerun.
+  The earlier accepted P2 direct migration and P5 ordinary evidence
+  remain useful but do not certify Shares. No release, merge, P6 review
+  or permanent historical migration matrix.
 
 ---
 

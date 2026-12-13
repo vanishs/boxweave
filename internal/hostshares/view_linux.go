@@ -1,6 +1,5 @@
-// Package hostshares contains the experimental fixed-path Host Shares view
-// primitives. No production lifecycle, permission grant, public command or
-// MCP entry point invokes them yet. A read-only view is not an IPC filter.
+// Package hostshares implements fixed-generation, operator-authorized Host
+// Shares views. A read-only mount is not an IPC filter.
 package hostshares
 
 import (
@@ -158,7 +157,7 @@ func (v View) open(create bool) (d directories, err error) {
 	if err = unix.Flock(d.root, unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		return d, err
 	}
-	if d.inputs, err = get(d.root, "input", 0755); err != nil {
+	if d.inputs, err = get(d.root, "input", 0700); err != nil {
 		return d, err
 	}
 	if d.views, err = get(d.root, "views", 0755); err != nil {
@@ -389,10 +388,7 @@ func (v View) Device() (map[string]string, error) {
 	if err := v.Verify(); err != nil {
 		return nil, err
 	}
-	return map[string]string{
-		"type": "disk", "source": v.Published(), "path": GuestPath,
-		"readonly": "true", "recursive": "false", "propagation": "private", "required": "true",
-	}, nil
+	return v.Spec(), nil
 }
 
 // Withdraw is called only after verified native detach or Box deletion.

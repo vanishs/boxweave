@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/shared/api"
+	"github.com/vanishs/boxweave/internal/hostshares"
 	"github.com/vanishs/boxweave/internal/native"
 	"github.com/vanishs/boxweave/internal/peerscope"
 	"net/http"
@@ -51,9 +52,14 @@ func nativePeerFreshQuarantineReadPolicy(ctx context.Context, c incus.InstanceSe
 	}
 	pr, _, err := own.GetProject(r.Project)
 	if err != nil || pr == nil || pr.Name != r.Project || !scopedProjectScopeMatches(pr.Config, r.Bridge) ||
-		(reviewed == nil && !reflect.DeepEqual(pr.Writable(), nativePrepareProject(pr.Writable()))) ||
+		(reviewed == nil && !reflect.DeepEqual(pr.Writable(), operationalProject(pr.Writable()))) ||
 		(reviewed != nil && !reflect.DeepEqual(pr.Writable(), *reviewed)) {
 		return nil, nil, nil, errors.New("scoped restricted project changed")
+	}
+	if hostshares.Enabled(pr.Config) {
+		if err = hostshares.VerifyNamespace(); err != nil {
+			return nil, nil, nil, err
+		}
 	}
 	pf, _, err := own.GetProfile("default")
 	u, ue := user.Lookup("boxweave")

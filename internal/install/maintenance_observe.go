@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/vanishs/boxweave/internal/hostshares"
 	"io"
 	"os"
 	"path/filepath"
@@ -489,7 +490,11 @@ func observeMaintenanceNative(ctx context.Context, p Plan, i MaintenanceInstalla
 			return o, "", errors.New("native profile unavailable")
 		}
 		if i.Preimage.State == "OBSERVED" {
-			o.ProjectConfig = maintenanceConfig(pr.Writable(), i.beforeProject, i.afterProject)
+			after := i.afterProject
+			if layout == hostlayout.LayoutV2 && i.Mode == "SCOPED_V2" && hostshares.Enabled(pr.Config) && hostshares.VerifyNamespace() == nil {
+				after = hostshares.WithOptIn(after, pr.Config)
+			}
+			o.ProjectConfig = maintenanceConfig(pr.Writable(), i.beforeProject, after)
 			o.ProfileConfig = maintenanceConfig(pf.Writable(), i.beforeProfile, i.afterProfile)
 		}
 		acls := map[string]api.NetworkACL{}

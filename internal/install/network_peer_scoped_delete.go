@@ -3,6 +3,7 @@ package install
 import (
 	"context"
 	"errors"
+	"github.com/vanishs/boxweave/internal/hostshares"
 	"net/http"
 	"reflect"
 
@@ -157,10 +158,18 @@ func nativeScopedDeleteApply(ctx context.Context, db *state.Store, id string) (s
 	if _, err = nativePeerFreshGuardCurrent(ctx, r.Project, r.Bridge); err != nil {
 		return rec, err
 	}
+	// Native Delete is already independently proved absent. Retire only
+	// this generation view, never the operator input directory.
+	if err = hostshares.RetireGeneration(rec.UUID); err != nil {
+		return rec, err
+	}
 	if err = c.DeleteNetworkACL(rec.Binding.ACL); err != nil {
 		return rec, err
 	}
 	for i := 0; i < 2; i++ {
+		if err = hostshares.VerifyRetired(rec.UUID); err != nil {
+			return rec, err
+		}
 		if _, _, err = c.GetNetworkACL(rec.Binding.ACL); !api.StatusErrorCheck(err, http.StatusNotFound) {
 			return rec, errors.New("scoped Delete ACL absence unverified")
 		}

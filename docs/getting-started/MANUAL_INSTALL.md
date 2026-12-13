@@ -421,11 +421,12 @@ The original SQLite and native identities are preserved by the accepted
 forward route. Filesystem migration is not a generic schema upgrade or
 rollback promise; see the [Layout v2 acceptance record](../development/FILESYSTEM_LAYOUT_V2_HOST_SHARES_PLAN.md).
 
-The Layout v2 `shares/` path is reserved, not an enabled Host-to-Box
-mount feature. Live Host directory publication remains disabled; the
-restricted native disk policy stays managed-only. For explicit data
-transfer and read-only attachment use existing managed Volumes, not
-arbitrary Host mounts.
+The Layout v2 Host Shares development candidate uses explicit trusted
+operator publication (policy A). It remains disabled by default, with
+managed-only native disk policy. Positive installed opt-in acceptance
+is still open; do not treat it as an accepted release feature. For
+explicit data transfer and read-only attachment use existing managed
+Volumes, not arbitrary Host mounts.
 
 A recovery-capable target can review a narrowly scoped forward upgrade with
 one retained pre-lifecycle UNKNOWN Create, if the original native instance,
