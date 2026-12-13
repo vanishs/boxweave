@@ -436,7 +436,15 @@ class CommittedRoutes(unittest.TestCase):
         self.assertEqual(r["expected_workflows"][ci.FORWARD],"EXPECTED")
         self.assertEqual(r["expected_workflows"][ci.SCHEMA],"EXPECTED")
         self.assertEqual(ci.expected_jobs(ci.FORWARD,r,"pull_request",True)["install-policy (fresh)"],"CONDITIONAL")
-        self.assertEqual(ci.expected_jobs(ci.SCHEMA,r,"pull_request",True)["upgrade_120"],"CONDITIONAL")
+        self.assertEqual(ci.expected_jobs(ci.SCHEMA,r,"pull_request",True),
+                         {"impact-scope":"REQUIRED","baseline (fresh-v9)":"CONDITIONAL"})
+        self.assertEqual(ci.expected_jobs(ci.FORWARD,r,"pull_request",True),
+                         {"impact-scope":"REQUIRED",**dict.fromkeys(
+                             ("install-policy (fresh)","install-policy (legacy-unset)","install-policy (legacy-exact)"),
+                             "CONDITIONAL")})
+        historical={**r,"specialty_jobs":{}}
+        self.assertIn("upgrade_120",ci.expected_jobs(ci.SCHEMA,historical,"pull_request",True))
+        self.assertIn("install-policy (compression-upgrade)",ci.expected_jobs(ci.FORWARD,historical,"pull_request",True))
         self.assertEqual(ci.expected_jobs(ci.QUALITY,r,"pull_request",True)["distribution / v1-linux-amd64-cgobuild"],"SKIP_BY_SCOPE")
         self.assertEqual(ci.expected_jobs(ci.QUALITY,r,"pull_request",True)["distribution-build / v1-linux-amd64-cgobuild"],"CONDITIONAL")
         source=self.change("internal/native/forward.go")
@@ -487,7 +495,7 @@ class CommittedRoutes(unittest.TestCase):
         self.assertEqual(ci.expected_jobs(ci.QUALITY,route,"pull_request",True)["quality-gate"],"REQUIRED")
         self.assertEqual(ci.expected_jobs(ci.QUALITY,route,"pull_request",True)["distribution-build / v1-linux-amd64-cgobuild"],"CONDITIONAL")
         self.assertEqual(ci.expected_jobs(ci.DAG,route,"pull_request",True)["s2-native-blackbox"],"CONDITIONAL")
-        self.assertEqual(ci.expected_jobs(ci.SCHEMA,route,"pull_request",True)["upgrade_120"],"CONDITIONAL")
+        self.assertEqual(ci.expected_jobs(ci.SCHEMA,route,"pull_request",True)["baseline (fresh-v9)"],"CONDITIONAL")
         mixed=self.change("internal/native/fixture.go")
         self.assertEqual(ci.routes(self.root,mixed,"pull_request",self.base)["scope"],"FULL")
 

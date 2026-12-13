@@ -1,24 +1,27 @@
 # Filesystem layout v2 and Host-to-Box shares — revised P0 plan
 
-Status: P1 and P2 implementation and scoped acceptance complete at the
-code head `449256c7`. P3 downgrade and integrated roundtrip, Shares
-security/lifecycle acceptance, and final PR review remain open.
+Status: P1 and P2 complete at accepted code head `449256c7`. P3 is
+**CANCELLED by the owner** (2026-12-13 PT). Next: P4 Host Shares; P5
+integrated forward and Shares acceptance; P6 final review.
 
-## Active scope — owner decision (2026-12-12 PT)
+## Active scope — owner decision (updated 2026-12-13 PT)
 
-The goal is a practical first filesystem upgrade/downgrade rehearsal, not
-a general compatibility framework. Current installations have low data-loss
+The goal is a practical, one-time filesystem forward migration rehearsal,
+not a general compatibility framework. The owner has no user deployments
+requiring reverse migration and cancels cross-layout downgrade and
+permanent historical filesystem migration/refusal CI matrices. Current installations have low data-loss
 pressure. Preserve SQLite and the resources/authority it describes; do not
 spend development effort on full fidelity for optional non-database files
 when that would materially complicate this first route.
 
-- Support exactly the published **v1.6.0 (Layout v1) <-> this PR's first
-  Layout v2 release** as the new filesystem migration pair. The target release
+- Support exactly the published **v1.6.0 (Layout v1) -> this PR's first
+  Layout v2 release** as a one-way filesystem migration. The target release
   number is not assigned here. No direct layout-migration route for v1.0.0,
   v1.1.0, v1.4.0 or other historical binaries, no route graph, and no promise
   of arbitrary multi-hop or future layout compatibility. Existing SQLite
   schema/native compatibility code is not to be removed simply because this
-  new filesystem route is narrow.
+  new filesystem route is narrow. Layout v2 -> v1 is unsupported; preserve
+  the existing fail-closed review. Do not implement reverse layout code.
 - SQLite is the essential persistent payload. Preserve its committed state,
   ownership and operation semantics. Keep the exact owned Incus resources,
   UUIDs, volumes, images, native project and security boundary; do not reset
@@ -41,6 +44,10 @@ when that would materially complicate this first route.
   executable, systemd integration, runtime sockets/locks and Incus-owned
   storage remain in their standard locations. Transitional legacy fence
   paths are temporary compatibility exceptions, not permanent new layout.
+- Keep P2's accepted code and lightweight unit/receipt/path tests. Archive
+  exact installed proof and its manual probe; no recurring full cross-layout
+  migration or historical-layout refusal matrix. Ordinary current-layout,
+  schema code, required quality and native regression checks remain.
 - Host Shares remains in this PR, with the previously established no-public-
   MCP/CLI/table/watcher design and the security/lifecycle gates below. A
   narrower migration contract does not weaken mount or Host isolation.
@@ -64,7 +71,7 @@ pipeline, not a new packaging subsystem.
 | /var/lib/boxweave-scoped-peer-v2 | scoped/ | Move as one directory; preserve required active guard/operation evidence, no arbitrary journal conversion |
 | /var/lib/boxweave-installer-backup, forward candidate/source and receipts | installer-backup/, upgrade/ | Recreate or retire known obsolete transient artifacts where safe; keep active original fence/candidate/receipt until transition completes |
 | historical native migration, prereq/scriptlet, peer/retirement/drain/purge/audit records | maintenance/ or retired/ | No general historical archive migration; preserve active fences, move known needed records if simple, refuse unresolved incompatible state |
-| operator shares and separate mount views | shares/ (separate root-controlled view namespace) | New feature; never recurse into mounted external data; downgrade must withdraw devices safely and retain operator source data |
+| operator shares and separate mount views | shares/ (separate root-controlled view namespace) | New feature; never recurse into mounted external data; removal/retirement must safely withdraw devices and retain operator source data |
 
 Top-level root owned by root, not writable by service. State, home and
 delivery are separately private service-owned children. Scoped, maintenance,
@@ -85,7 +92,7 @@ existing fixed fence and locks for the duration of the transition, and
 activate the target only when its own expected layout is ready. Do not
 introduce two active fence authorities.
 
-Use the existing reviewed Forward upgrade/downgrade transaction and
+Use the existing reviewed Forward transaction and
 candidate/receipt/lock handling, adding a narrowly typed direction and
 fixed set of steps. Do not implement a general filesystem migration engine,
 registry of arbitrary converters, general cross-device copy, independent
@@ -94,7 +101,7 @@ An explicit Layout v1/v2 identity in the installed build/manifest or small
 root-owned marker, validated against actual paths, is sufficient; select
 the smallest existing-contract-compatible representation in P1.
 
-Candidate sequence for implementation (P2/P3):
+Accepted forward sequence (P2):
 1. Verify exact v1.6.0/target pair, supported native state, original
    maintenance review, source layout, required data and no target path
    conflicts. Stop/drain writers and seal the existing cold SQLite/native
@@ -103,7 +110,7 @@ Candidate sequence for implementation (P2/P3):
    With durable intent, move the old state root to a fixed trusted temporary
    sibling, create root-owned new parent, and rename it into state/. Rename
    other necessary recognized roots as whole directories when possible.
-   Reverse the fixed sequence for downgrade. A temporary transition
+   No reverse filesystem sequence is required. A temporary transition
    anchor outside the root is allowed if needed for recovery of the root
    rename, but remove it after verified completion.
 3. Use no-replace same-filesystem rename, parent fsync, observed identity
@@ -116,17 +123,16 @@ Candidate sequence for implementation (P2/P3):
    appropriate; verify target SQLite, exact native identity and expected
    file authority. Integrate any actual schema route with the existing
    coordinator (the filesystem route itself needs no schema bump).
-5. Complete target activation under the original fence. Downgrade must
-   reconstruct v1.6.0's fixed paths and legacy-compatible handoff before
-   the old binary becomes authoritative; the retained new coordinator
-   completes the handoff. Use the existing startup/postflight mechanism
-   and release the original only at its safe point.
+5. Complete forward activation under the original fence. Keep the exact
+   original coordinator and reviewed target protected through startup and
+   postflight. A Layout v2 source cannot select a Layout v1 downgrade
+   target. No reverse layout handoff is implemented or required.
 
 Important existing detail: forwardFiles hashes absolute root paths, not
 only contents. A rename changes that witness even when inode and bytes
 are identical. Prefer the smallest explicit old/new root mapping in the
 new coordinator, keeping the existing witness for unchanged-layout routes
-and exact old-format handoff where needed. Do not simply skip the check
+and the exact old-format fence where needed. Do not simply skip the check
 or re-seal changed source data as if it were the approved original.
 Preserve the current format where possible; add only the necessary
 versioned evidence for this route.
@@ -134,8 +140,8 @@ versioned evidence for this route.
 P0 already demonstrated 20 process-cut recovery cases with synthetic
 SQLite, stage and root-journal inode continuity. Reuse that evidence;
 do not build a broader generic recovery system just to repeat it.
-Installed proof still requires an actual published v1.6.0 binary, actual
-candidate, upgrade then downgrade, with a populated SQLite fixture,
+P2 installed proof uses an actual published v1.6.0 binary and actual
+candidate, forward upgrade only, with a populated SQLite fixture,
 owned native resources, successful service/Doctor, and representative
 interruption and conflict rejection. No need to prove migration of
 every historical backup/log/archive or all releases. A real active
@@ -157,11 +163,10 @@ Do not expand Project disk permission as part of migration. P4 must choose
 a narrow enforceable publication contract and lifecycle behavior; if an
 acceptable native approach is not available, keep Shares disabled rather
 than weakening existing isolation. Keep the already tested two-path view
-and existing UUID as candidate; no watcher or public share API. On downgrade,
-withdraw supported share devices and preserve operator files without
-traversing external mounts, or refuse an unsupported live-share state.
-A downgrade compatibility shortcut never authorizes deleting Host source
-data. Physical Host reboot, nested behavior and actual BW lifecycle tests
+and existing UUID as candidate; no watcher or public share API. For
+withdrawal or uninstall, preserve operator files without traversing external
+mounts, or refuse an unsupported live-share state. No cross-layout downgrade
+compatibility is required, and no operation may delete Host source data. Physical Host reboot, nested behavior and actual BW lifecycle tests
 remain P4/P5 acceptance, not prerequisites to P1.
 
 ## Revised P0e — active development plan and acceptance scope
@@ -175,10 +180,10 @@ remain P4/P5 acceptance, not prerequisites to P1.
 | P0e | Complete: narrow implementation scope frozen; no need to repeat prior research or historical release matrices |
 | P1 | Centralize paths, new root ownership, fresh Layout v2 install/uninstall/Doctor and target manifest; no Shares permission change |
 | P2 | Implement direct v1.6.0 -> Layout v2 with SQLite/native continuity, minimal recovery, representative installed test |
-| P3 | Implement direct Layout v2 -> v1.6.0 using actual old reader; roundtrip and representative interruption/negative checks |
+| P3 | CANCELLED: no cross-layout reverse migration, handoff, positive downgrade tests, or CI. Existing refusal verified once. |
 | P4 | Resolve Shares safety contract, implement only bounded native capability; no generic host-file API or migration-driven permission expansion |
-| P5 | Integrated installed acceptance: exact pair roundtrip, SQLite/native continuity and failure recovery, Shares lifecycle/security as applicable |
-| P6 | Whole PR review, English/Chinese docs as applicable, exact-head CI and required acceptance |
+| P5 | Integrated installed acceptance: reuse exact P2 forward proof where inputs remain equivalent; repeat affected forward/continuity checks if needed; Shares lifecycle/security. No downgrade roundtrip or permanent migration matrix. |
+| P6 | Whole PR review, English/Chinese docs as applicable, current required CI and applicable acceptance; confirm unsupported cross-layout downgrade stays fail-closed |
 
 Out of scope for this PR's filesystem route: arbitrary historic versions,
 all historical file formats, generic migration plugin/route graph,
@@ -229,7 +234,7 @@ active scope takes precedence.
    database and native resources before releasing the fence.
 4. Exercise the exact published source and candidate in the owned
    installed lab, including representative interruption and conflict
-   refusal. Record evidence before proceeding to downgrade.
+   refusal. Record evidence before proceeding to the next active phase.
 
 ### P2 implementation checkpoint (partial)
 
@@ -263,9 +268,8 @@ to the existing Forward receipt and legacy fence, implement resumable
 fixed sequence and old/new account/unit/manifest activation, adapt the
 installer wrapper and recovery entry, and verify a populated actual
 published v1.6.0 installation. Keep the unsupported route refusal until
-the complete coordinator is ready. P3 remains open and requires the
-exact legacy binary handoff and installed roundtrip; synthetic reverse
-renames alone do not establish downgrade support.
+the complete coordinator is ready. This dated checkpoint predates P2
+acceptance and subsequent cancellation of P3; no reverse route was implemented.
 
 ### P2 Forward integration checkpoint (2026-12-13)
 
@@ -372,9 +376,53 @@ additional production code change was required for this final installed
 interruption test. The seven synthetic post-effect/pre-receipt cuts
 remain the per-step evidence; the real cut covers one representative
 interruption, not an exhaustive physical Host reboot matrix. No
-production Host, version/release, downgrade, or Shares change. P3 may
-now implement the exact reverse route; P5/P6 retain integrated
-roundtrip and final-head acceptance respectively.
+production Host, version/release, downgrade, or Shares change. Subsequent
+owner decision below cancels P3 and the roundtrip requirement.
+
+### P3 cancellation and CI disposition (2026-12-13 PT)
+
+Owner decision: no filesystem downgrade in this release; do not spend
+permanent CI resources repeating the one-time forward migration. P2 is
+accepted and retained. Proceed directly to P4, without renumbering phases.
+Earlier dated plans and reverse prototypes are historical evidence.
+
+- Existing production refusal verified on the populated upgraded lab
+  `77cf1f2c-7e33-40d5-8640-faea3cddf242` using the exact accepted candidate
+  and published v1.6.0. Exec original `d0255dede0c721c4d11dbf6d2f4e96a2`
+  returned guest exit 0 and
+  `P3_SKIPPED_CROSS_LAYOUT_DOWNGRADE_REFUSED_NO_EFFECT=PASS`.
+  The reviewed downgrade plan failed with
+  `UPGRADE_FILESYSTEM_LAYOUT_ROUTE_REQUIRED`. Installed binary, manifest,
+  systemd unit, running controller PID, SQLite inode/ownership, native
+  Project/Box config and guest PID were unchanged. No new fence or
+  downgrade coordinator appeared; SQLite integrity was `ok`.
+- Retire four recurring schema historical-layout refusal jobs
+  (1.0.0, 1.1.0, 1.2.0, 1.3.2) and two historical Project refusal jobs
+  (compression-upgrade, interception-upgrade). P1 had already converted
+  these from positive migration checks to layout rejection. Keep the
+  actual fresh-v9 same-layout installed regression, Forward fresh,
+  and legacy-unset/legacy-exact incompatible-schema and override protection.
+  These two legacy modes test the older coordinator's distinct contract,
+  not the P2 migration. Required quality, S1, S2/N2/S2.5 and source
+  schema migration/downgrade tests remain unchanged.
+- Two specialty workflows: ten installed jobs -> four, six fewer per
+  applicable full PR run. Scope jobs unchanged. No new workflow, scheduled
+  dispatch, automatic downgrade, or permanent v1.6.0 migration lane.
+  Historical probe scripts and original run evidence remain available.
+  The diagnostic reporter recognizes the reduced committed inventory and
+  retains its historical route model.
+- Archived exact manual interruption probe:
+  [PR293_P2_INSTALLED_INTERRUPTION.py](../history/development/PR293_P2_INSTALLED_INTERRUPTION.py).
+  This byte-identical P2 witness (SHA-256 in the checkpoint above) is not
+  a reusable CI entry point or general migration API. It is bound to
+  the original reviewed candidate, exact v1.6.0 source, dedicated
+  disposable installation and original test directory. Reproduce only
+  in an independent lab with the exact source/candidate/wrapper and
+  matching mcp_testkit.py in that directory; never on a production Host.
+  Future layout work may select a focused manual test for an actual need.
+
+Local CI scope/report regression: 27 + 26 tests, guest exit 0
+(original `f3fe058fa4022f31d01ff5e5f0984ed5`).
 
 ---
 

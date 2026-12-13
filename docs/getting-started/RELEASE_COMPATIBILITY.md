@@ -45,6 +45,12 @@ availability from a source branch or the unchanged tool count. See the
 and [maintenance contract](MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline).
 The published Stable record remains the distribution authority.
 
+For the Layout v2 source, only the exact published v1.6.0 -> Layout v2
+forward filesystem route is supported. Older Layout v1 sources and any
+Layout v2 -> v1 downgrade are unsupported. Existing schema evolution code
+does not override filesystem compatibility. See the [Layout v2 plan and
+accepted proof](../development/FILESYSTEM_LAYOUT_V2_HOST_SHARES_PLAN.md).
+
 ## Before upgrading
 
 1. Read the matching [forward upgrade contract](MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline) and verify the installed identity and actual target release.

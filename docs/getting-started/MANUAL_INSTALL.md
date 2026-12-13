@@ -411,6 +411,16 @@ updated retirement implementation for installations containing this artifact.
 
 ### Forward-only controller upgrade (new baseline)
 
+**Filesystem Layout v2 (newer source contract):** the only supported
+cross-layout transition is the reviewed forward migration from the exact
+published v1.6.0 Layout v1 binary to the first compatible Layout v2 release.
+Use the matching target wrapper/binary and exact review; earlier Layout v1
+releases and Layout v2 -> v1 downgrade are refused. Do not manually move
+the SQLite database, switch HOME, or replace the maintenance fence.
+The original SQLite and native identities are preserved by the accepted
+forward route. Filesystem migration is not a generic schema upgrade or
+rollback promise; see the [Layout v2 acceptance record](../development/FILESYSTEM_LAYOUT_V2_HOST_SHARES_PLAN.md).
+
 A recovery-capable target can review a narrowly scoped forward upgrade with
 one retained pre-lifecycle UNKNOWN Create, if the original native instance,
 root volume, leases, references and lifecycle/discard journals are independently
@@ -499,36 +509,14 @@ Resume requires the exact original review and protected staged candidate (or the
 
 #### Explicit reviewed schema downgrade
 
-A Schema 9 installation can explicitly review the exact published v1.4.0
-Schema 8 reader (verified release identity and architecture digest). This is
-not a generic older-version compatibility promise. If typed UNKNOWN history,
-closure records, or other history cannot be represented without loss, the
-reverse migration refuses; it never deletes that evidence to enable a downgrade.
-
-Use the verified **installed source release's** updated wrapper, not the old
-target release's wrapper. The source coordinator owns the reverse migration:
-
-```sh
-sudo sh install.sh --downgrade --plan --version v1.4.0
-sudo sh install.sh --downgrade --apply --version v1.4.0 --project "$PROJECT" \
-  --confirm-host-sha256 "$HOST_REVIEW" --upgrade-review-sha256 "$UPGRADE_REVIEW"
-```
-
-Set the project and review variables from that exact downgrade plan. The
-ordinary upgrade flag does not authorize reverse migration. The reverse route
-preserves existing native Project configuration, historical records, claims,
-and credentials. It does not intentionally restart guests or reverse native
-Project policy.
-
-If interrupted, preserve the original staged bytes, receipt, and source
-coordinator. Use the same updated wrapper's `--upgrade-status` and
-`--upgrade-resume` with the original review identity. After the cold target
-is verified, the admission fence is atomically moved to a separate handoff
-record; the exact source coordinator is retained until the old target's
-startup is verified. Resume after that boundary completes startup without
-replaying migration. The historical handoff is not an active fence after
-completion. Do not erase it or start a fresh installation to recover an
-interrupted transaction.
+The existing reviewed SQLite schema downgrade implementation and source
+tests are retained. It is not a filesystem downgrade. The historical
+Schema 9 -> 8 route to exact published v1.4.0 applied to compatible Layout
+v1 installations; consult the matching historical release's documentation
+for that contract. A Layout v2 installation cannot downgrade to that Layout
+v1 reader or to v1.6.0. The current review rejects an incompatible layout
+before staging or mutation. No supported cross-layout reverse path or
+automatic rollback is provided.
 
 #### Advanced local CLI
 

@@ -236,6 +236,7 @@ def routes(root,source,event,base=None,ref=None):
     rows=None
     conditional_native_scope=False
     specialty_scope={}
+    specialty_jobs={}
     conditional_distribution_build=False
     if event=="pull_request":
         expected[QUALITY]="REQUIRED"
@@ -326,6 +327,14 @@ def routes(root,source,event,base=None,ref=None):
                             for p,status in rows)) if exact_impact else
                             bool(paths and all(native_text_doc(p) or p in SPECIALTY_RELEASE_ONLY for p in paths)))
                 specialty_scope[specialty]=bool(paths is None or paths==["VERSION"] or eligible)
+                # The slim Layout v2 lanes have a distinct committed inventory.
+                # Retain historical report behavior when inspecting older runs.
+                if specialty==FORWARD and re.search(r"^        mode: \[fresh, legacy-unset, legacy-exact\]$",wf,re.M):
+                    specialty_jobs[specialty]=["install-policy ("+m+")" for m in
+                                               ("fresh","legacy-unset","legacy-exact")]
+                elif (specialty==SCHEMA and "        source: ['fresh-v9']" in wf
+                      and not re.search(r"^  upgrade_[0-9]+:",wf,re.M)):
+                    specialty_jobs[specialty]=["baseline (fresh-v9)"]
                 expected[specialty]=path_route(specialty)
     elif event=="push":
         if ref=="v1":
@@ -353,7 +362,7 @@ def routes(root,source,event,base=None,ref=None):
         # Explicit manual workflows have different input/authorization paths.
         # Never infer that a release request requires a fresh build.
         scope="MANUAL_CONDITIONAL"
-    return {"scope":scope,"combined":combined,"parallel_distribution":parallel_distribution,"native_dag":dag,"native_jobs":native_jobs,"conditional_native_scope":conditional_native_scope,"specialty_scope":specialty_scope,"conditional_distribution_build":conditional_distribution_build,"ref":ref,"expected_workflows":expected,
+    return {"scope":scope,"combined":combined,"parallel_distribution":parallel_distribution,"native_dag":dag,"native_jobs":native_jobs,"conditional_native_scope":conditional_native_scope,"specialty_scope":specialty_scope,"specialty_jobs":specialty_jobs,"conditional_distribution_build":conditional_distribution_build,"ref":ref,"expected_workflows":expected,
             "runtime_scope_conditional":exact_impact and event=="pull_request" and scope=="DOCS_ONLY",
             "note":"Path expectations are advisory; GitHub event identity, file modes, fork, overrides and workflow inputs may affect scheduling."}
 
@@ -643,7 +652,9 @@ def expected_jobs(path,route,event,same_repo):
     if path in (FORWARD,SCHEMA) and event=="pull_request" and path in route.get("specialty_scope",{}):
         state="SKIP_BY_SCOPE" if not same_repo else "CONDITIONAL" if route["specialty_scope"][path] else "REQUIRED"
         jobs={"impact-scope":"REQUIRED" if same_repo else "SKIP_BY_SCOPE"}
-        if path==FORWARD:
+        if path in route.get("specialty_jobs",{}):
+            jobs.update(dict.fromkeys(route["specialty_jobs"][path],state))
+        elif path==FORWARD:
             jobs.update({"install-policy ("+m+")":state for m in
                          ("fresh","compression-upgrade","interception-upgrade","legacy-unset","legacy-exact")})
         else:
