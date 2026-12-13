@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/vanishs/boxweave/internal/hostlayout"
 	"github.com/vanishs/boxweave/internal/state"
 )
 
@@ -11,7 +12,7 @@ import (
 // remote arguments. Status requires a nonempty version and verifies binary,
 // unit and installed contracts after reading that manifest.
 func fixedReviewedInstalledPlan(project string) (Plan, error) {
-	p := Plan{User: "boxweave", StateDir: "/var/lib/boxweave", BinaryPath: "/usr/local/bin/boxweave", UnitPath: "/etc/systemd/system/boxweave.service", Project: project, Socket: "/var/lib/incus/unix.socket.user"}
+	p := Plan{User: "boxweave", StateDir: hostlayout.V1StateDir, BinaryPath: "/usr/local/bin/boxweave", UnitPath: "/etc/systemd/system/boxweave.service", Project: project, Socket: "/var/lib/incus/unix.socket.user"}
 	m, e := ReadManifest(p)
 	if e != nil {
 		return Plan{}, errors.New("REVIEW_INSTALLED_SCOPE_UNVERIFIED")

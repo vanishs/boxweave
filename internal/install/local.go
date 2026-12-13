@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"github.com/vanishs/boxweave/internal/hostlayout"
 )
 
 type Plan struct {
@@ -81,7 +83,7 @@ func safe(p Plan) error {
 			return errors.New("absolute clean install path required")
 		}
 	}
-	if p.StateDir != "/var/lib/boxweave" || p.BinaryPath != "/usr/local/bin/boxweave" || p.UnitPath != "/etc/systemd/system/boxweave.service" {
+	if p.StateDir != hostlayout.V1StateDir || p.BinaryPath != "/usr/local/bin/boxweave" || p.UnitPath != "/etc/systemd/system/boxweave.service" {
 		return errors.New("nonstandard install target requires a separate approved installer design")
 	}
 	return nil

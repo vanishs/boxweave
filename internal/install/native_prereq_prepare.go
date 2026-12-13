@@ -18,9 +18,11 @@ import (
 	"strings"
 
 	"github.com/lxc/incus/v7/shared/api"
+
+	"github.com/vanishs/boxweave/internal/hostlayout"
 )
 
-const nativePrepareJournalPath = "/var/lib/boxweave-native-prereq-v1.json"
+const nativePrepareJournalPath = hostlayout.V1NativePrereq
 
 type NativePreparePlan struct {
 	Target            NativePrepareTarget `json:"target"`

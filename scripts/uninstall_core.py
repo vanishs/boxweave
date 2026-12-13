@@ -18,35 +18,93 @@ import sys
 import tempfile
 import time
 
-STATE = Path("/var/lib/boxweave")
+# Fixed filesystem layout constants; checked against internal/hostlayout/paths.go.
+LAYOUT_V1_STATE_DIR = "/var/lib/boxweave"
+LAYOUT_V2_STATE_DIR = "/var/lib/boxweave/state"
+LAYOUT_V1_LEDGER = "/var/lib/boxweave/ledger.sqlite"
+LAYOUT_V2_LEDGER = "/var/lib/boxweave/state/ledger.sqlite"
+LAYOUT_V1_HOME_DIR = "/home/boxweave"
+LAYOUT_V2_HOME_DIR = "/var/lib/boxweave/home"
+LAYOUT_V1_HOME_CONFIG = "/home/boxweave/.config"
+LAYOUT_V2_HOME_CONFIG = "/var/lib/boxweave/home/.config"
+LAYOUT_V1_DELIVERY_DIR = "/var/lib/boxweave-delivery"
+LAYOUT_V2_DELIVERY_DIR = "/var/lib/boxweave/delivery"
+LAYOUT_V1_SCOPED_DIR = "/var/lib/boxweave-scoped-peer-v2"
+LAYOUT_V2_SCOPED_DIR = "/var/lib/boxweave/scoped"
+LAYOUT_V1_BACKUP_DIR = "/var/lib/boxweave-installer-backup"
+LAYOUT_V2_BACKUP_DIR = "/var/lib/boxweave/installer-backup"
+LAYOUT_V1_FORWARD_FENCE = "/var/lib/boxweave-forward-upgrade-v1.json"
+LAYOUT_V2_FORWARD_FENCE = "/var/lib/boxweave/upgrade/boxweave-forward-upgrade-v1.json"
+LAYOUT_V1_FORWARD_CANDIDATE = "/var/lib/boxweave-forward-candidate-v1"
+LAYOUT_V2_FORWARD_CANDIDATE = "/var/lib/boxweave/upgrade/boxweave-forward-candidate-v1"
+LAYOUT_V1_DOWNGRADE_SOURCE = "/var/lib/boxweave-forward-downgrade-source-v1"
+LAYOUT_V2_DOWNGRADE_SOURCE = "/var/lib/boxweave/upgrade/boxweave-forward-downgrade-source-v1"
+LAYOUT_V1_DOWNGRADE_HANDOFF = "/var/lib/boxweave-forward-downgrade-handoff-v1.json"
+LAYOUT_V2_DOWNGRADE_HANDOFF = "/var/lib/boxweave/upgrade/boxweave-forward-downgrade-handoff-v1.json"
+LAYOUT_V1_NATIVE_MIGRATION = "/var/lib/boxweave-native-migration"
+LAYOUT_V2_NATIVE_MIGRATION = "/var/lib/boxweave/maintenance/native-migration"
+LAYOUT_V1_NATIVE_PREREQ = "/var/lib/boxweave-native-prereq-v1.json"
+LAYOUT_V2_NATIVE_PREREQ = "/var/lib/boxweave/maintenance/boxweave-native-prereq-v1.json"
+LAYOUT_V1_NATIVE_SCRIPTLET = "/var/lib/boxweave-native-scriptlet-v1.json"
+LAYOUT_V2_NATIVE_SCRIPTLET = "/var/lib/boxweave/maintenance/boxweave-native-scriptlet-v1.json"
+LAYOUT_V1_NATIVE_SCRIPTLET_LOCK = "/var/lib/boxweave-native-scriptlet-v1.lock"
+LAYOUT_V2_NATIVE_SCRIPTLET_LOCK = "/var/lib/boxweave/maintenance/boxweave-native-scriptlet-v1.lock"
+LAYOUT_V1_NATIVE_PEER_GUARD = "/var/lib/boxweave-native-peer-guard-v1"
+LAYOUT_V2_NATIVE_PEER_GUARD = "/var/lib/boxweave/maintenance/boxweave-native-peer-guard-v1"
+LAYOUT_V1_NATIVE_PEER_CONNTRACK_DIR = "/var/lib/boxweave-native-peer-conntrack-v1"
+LAYOUT_V2_NATIVE_PEER_CONNTRACK_DIR = "/var/lib/boxweave/maintenance/boxweave-native-peer-conntrack-v1"
+LAYOUT_V1_NATIVE_PEER_CONNTRACK_JOURNAL = "/var/lib/boxweave-native-peer-conntrack-v1.json"
+LAYOUT_V2_NATIVE_PEER_CONNTRACK_JOURNAL = "/var/lib/boxweave/maintenance/boxweave-native-peer-conntrack-v1.json"
+LAYOUT_V1_NATIVE_PEER_CONNTRACK_LOCK = "/var/lib/boxweave-native-peer-conntrack-v1.lock"
+LAYOUT_V2_NATIVE_PEER_CONNTRACK_LOCK = "/var/lib/boxweave/maintenance/boxweave-native-peer-conntrack-v1.lock"
+LAYOUT_V1_SCOPED_DRAIN = "/var/lib/boxweave-scoped-drain-v1.json"
+LAYOUT_V2_SCOPED_DRAIN = "/var/lib/boxweave/maintenance/boxweave-scoped-drain-v1.json"
+LAYOUT_V1_DRAIN_CANCELLATIONS = "/var/lib/boxweave-drain-cancellations-v1"
+LAYOUT_V2_DRAIN_CANCELLATIONS = "/var/lib/boxweave/maintenance/boxweave-drain-cancellations-v1"
+LAYOUT_V1_SCOPED_RETIREMENT = "/var/lib/boxweave-scoped-retirement-v1.json"
+LAYOUT_V2_SCOPED_RETIREMENT = "/var/lib/boxweave/maintenance/boxweave-scoped-retirement-v1.json"
+LAYOUT_V1_OFFLINE_RETIREMENT = "/var/lib/boxweave-offline-retirement-v1.json"
+LAYOUT_V2_OFFLINE_RETIREMENT = "/var/lib/boxweave/maintenance/boxweave-offline-retirement-v1.json"
+LAYOUT_V1_PURGE_FENCE = "/var/lib/boxweave-purge-v1.json"
+LAYOUT_V2_PURGE_FENCE = "/var/lib/boxweave/maintenance/boxweave-purge-v1.json"
+LAYOUT_V1_UNINSTALL_AUDIT = "/var/lib/boxweave-uninstall-v1-audit.json"
+LAYOUT_V2_UNINSTALL_AUDIT = "/var/lib/boxweave/maintenance/boxweave-uninstall-v1-audit.json"
+LAYOUT_V1_RETIRED_DIR = "/var/lib/boxweave-retired"
+LAYOUT_V2_RETIRED_DIR = "/var/lib/boxweave/retired"
+LAYOUT_V2_ROOT = "/var/lib/boxweave"
+LAYOUT_V2_SHARES_DIR = "/var/lib/boxweave/shares"
+LAYOUT_V2_MAINTENANCE_DIR = "/var/lib/boxweave/maintenance"
+LAYOUT_V2_UPGRADE_DIR = "/var/lib/boxweave/upgrade"
+
+STATE = Path(LAYOUT_V1_STATE_DIR)
 UNIT = Path("/etc/systemd/system/boxweave.service")
 CONTROLLER_PROTECTION = Path("/etc/systemd/system/boxweave.service.d/zzzz-boxweave-protection.conf")
 CONTROLLER_PROTECTION_BODY = b"# Managed by BoxWeave: preserve controller service protection.\n[Service]\nNoNewPrivileges=yes\n"
 BINARY = Path("/usr/local/bin/boxweave")
-NATIVE = Path("/var/lib/boxweave-native-prereq-v1.json")
-SCRIPTLET = Path("/var/lib/boxweave-native-scriptlet-v1.json")
+NATIVE = Path(LAYOUT_V1_NATIVE_PREREQ)
+SCRIPTLET = Path(LAYOUT_V1_NATIVE_SCRIPTLET)
 ROOT_UNIT = Path("/etc/systemd/system/boxweave-native-peer-root.service")
 RETIREMENT_UNIT = Path("/etc/systemd/system/boxweave-ipv4-retirement.service")
 RETIREMENT_SOCKET = Path("/run/boxweave-ipv4-retirement.sock")
-AUDIT = Path("/var/lib/boxweave-uninstall-v1-audit.json")
-BACKUP = Path("/var/lib/boxweave-installer-backup")
-RETIRED = Path("/var/lib/boxweave-retired")
-SCOPED_JOURNAL = Path("/var/lib/boxweave-scoped-peer-v2")
+AUDIT = Path(LAYOUT_V1_UNINSTALL_AUDIT)
+BACKUP = Path(LAYOUT_V1_BACKUP_DIR)
+RETIRED = Path(LAYOUT_V1_RETIRED_DIR)
+SCOPED_JOURNAL = Path(LAYOUT_V1_SCOPED_DIR)
 SCOPED_GUARD_UNIT = Path("/etc/systemd/system/boxweave-scoped-guard.service")
 SCOPED_LIFECYCLE_UNIT = Path("/etc/systemd/system/boxweave-scoped-lifecycle.service")
 SCOPED_INCUS_DROPIN = Path("/etc/systemd/system/incus.service.d/50-boxweave-scoped-guard.conf")
 SCOPED_SOCKET = Path("/run/boxweave-scoped-lifecycle.sock")
-SCOPED_DRAIN = Path("/var/lib/boxweave-scoped-drain-v1.json")
-SCOPED_DRAIN_CANCELLATIONS = Path("/var/lib/boxweave-drain-cancellations-v1")
-SCOPED_FENCE = Path("/var/lib/boxweave-scoped-retirement-v1.json")
-PURGE_FENCE = Path("/var/lib/boxweave-purge-v1.json")
+SCOPED_DRAIN = Path(LAYOUT_V1_SCOPED_DRAIN)
+SCOPED_DRAIN_CANCELLATIONS = Path(LAYOUT_V1_DRAIN_CANCELLATIONS)
+SCOPED_FENCE = Path(LAYOUT_V1_SCOPED_RETIREMENT)
+PURGE_FENCE = Path(LAYOUT_V1_PURGE_FENCE)
 # A purge receipt contains one fingerprint for every reviewed archive entry.
 # Keep its byte budget separate from the much smaller ordinary manifests.
 PURGE_RECEIPT_CAP = 64 * 1024 * 1024
 SCOPED_LOCK = Path("/run/lock/boxweave-scoped-retirement.lock")
 MAINTENANCE_LOCK = Path("/run/lock/boxweave-v1-maintenance.lock")
-FORWARD_UPGRADE_FENCE = Path("/var/lib/boxweave-forward-upgrade-v1.json")
-DOWNGRADE_SOURCE_COORDINATOR = Path("/var/lib/boxweave-forward-downgrade-source-v1")
+FORWARD_UPGRADE_FENCE = Path(LAYOUT_V1_FORWARD_FENCE)
+DOWNGRADE_SOURCE_COORDINATOR = Path(LAYOUT_V1_DOWNGRADE_SOURCE)
 VALID_NAME = re.compile(r"[a-z][a-z0-9-]{0,62}\Z")
 VALID_UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\Z")
 VALID_SHA = re.compile(r"[0-9a-f]{64}\Z")
@@ -2691,10 +2749,10 @@ def purge_absent(allow_completed_offline_fence=False):
                  RETIREMENT_UNIT, RETIREMENT_SOCKET, SCOPED_FENCE, SCOPED_JOURNAL,
                  SCOPED_GUARD_UNIT, SCOPED_LIFECYCLE_UNIT, SCOPED_INCUS_DROPIN, SCOPED_SOCKET, CONTROLLER_PROTECTION,
                  Path("/run/boxweave-native-peer-root.sock"),
-                 Path("/var/lib/boxweave-native-peer-guard-v1"),
-                 Path("/var/lib/boxweave-native-peer-conntrack-v1"),
-                 Path("/var/lib/boxweave-native-peer-conntrack-v1.json"),
-                 Path("/var/lib/boxweave-native-peer-conntrack-v1.lock"),
+                 Path(LAYOUT_V1_NATIVE_PEER_GUARD),
+                 Path(LAYOUT_V1_NATIVE_PEER_CONNTRACK_DIR),
+                 Path(LAYOUT_V1_NATIVE_PEER_CONNTRACK_JOURNAL),
+                 Path(LAYOUT_V1_NATIVE_PEER_CONNTRACK_LOCK),
                  Path("/etc/systemd/system/boxweave.service.d")):
         if os.path.lexists(path):
             raise UninstallError("PURGE_ACTIVE_OR_UNREVIEWED_RESIDUE: " + str(path))
@@ -3324,7 +3382,7 @@ def maintenance_local_inventory(project, uid):
              "legacy_root_unit": ROOT_UNIT, "legacy_retirement_unit": RETIREMENT_UNIT,
              "scoped_guard_unit": SCOPED_GUARD_UNIT, "scoped_lifecycle_unit": SCOPED_LIFECYCLE_UNIT,
              "scoped_incus_dropin": SCOPED_INCUS_DROPIN, "controller_protection": CONTROLLER_PROTECTION,
-             "legacy_root_operations": Path("/var/lib/boxweave-native-peer-conntrack-v1")}
+             "legacy_root_operations": Path(LAYOUT_V1_NATIVE_PEER_CONNTRACK_DIR)}
     mounted = sorted(k for k, p in roots.items() if maintenance_under_mount(p, points))
     out["mounted_artifacts"] = mounted
     def observe(key, fn):
@@ -4351,7 +4409,7 @@ def scoped_drain_approve(project, snapshot, resume=False, offline=False, approva
 # no uncertain network effects and a stopped controller. Other modes and
 # network originals retain typed blockers and cannot use the normal drain.
 OFFLINE_MODE = "LEGACY_OFFLINE_RETIREMENT_V1"
-OFFLINE_FENCE = Path("/var/lib/boxweave-offline-retirement-v1.json")
+OFFLINE_FENCE = Path(LAYOUT_V1_OFFLINE_RETIREMENT)
 
 
 def offline_scope_blockers(report, preview):
@@ -4464,10 +4522,10 @@ def offline_inactive(project, plan, require_disabled=False):
         if require_disabled and props["UnitFileState"] != "disabled":
             raise UninstallError("OFFLINE_HELPER_AUTOSTART_NOT_FENCED")
     for path in (ROOT_UNIT, Path("/run/boxweave-native-peer-root.sock"),
-                 Path("/var/lib/boxweave-native-peer-conntrack-v1"),
-                 Path("/var/lib/boxweave-native-peer-conntrack-v1.json"),
-                 Path("/var/lib/boxweave-native-peer-conntrack-v1.lock"),
-                 Path("/var/lib/boxweave-native-peer-guard-v1")):
+                 Path(LAYOUT_V1_NATIVE_PEER_CONNTRACK_DIR),
+                 Path(LAYOUT_V1_NATIVE_PEER_CONNTRACK_JOURNAL),
+                 Path(LAYOUT_V1_NATIVE_PEER_CONNTRACK_LOCK),
+                 Path(LAYOUT_V1_NATIVE_PEER_GUARD)):
         if os.path.lexists(path):
             raise UninstallError("OFFLINE_LEGACY_ROOT_ORIGINAL_REQUIRES_PROOF")
     root = scoped_properties(ROOT_UNIT.name, "LoadState", "ActiveState", "MainPID")
@@ -4677,8 +4735,8 @@ def offline_cleanup_inventory(record):
     plan = record["offline_plan"]
     refuse_scoped_retirement()
     if any(os.path.lexists(x) for x in (ROOT_UNIT, RETIREMENT_SOCKET, BACKUP, SCRIPTLET,
-                  Path("/run/boxweave-native-peer-root.sock"), Path("/var/lib/boxweave-native-peer-conntrack-v1"),
-                  Path("/var/lib/boxweave-native-peer-conntrack-v1.lock"))):
+                  Path("/run/boxweave-native-peer-root.sock"), Path(LAYOUT_V1_NATIVE_PEER_CONNTRACK_DIR),
+                  Path(LAYOUT_V1_NATIVE_PEER_CONNTRACK_LOCK))):
         raise UninstallError("OFFLINE_RESUME_UNREVIEWED_ARTIFACT")
     points = maintenance_mounts()
     for path in (STATE, UNIT, BINARY, RETIREMENT_UNIT, NATIVE):

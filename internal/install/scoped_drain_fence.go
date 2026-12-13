@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"os"
+
+	"github.com/vanishs/boxweave/internal/hostlayout"
 )
 
-const ScopedDrainFence = "/var/lib/boxweave-scoped-drain-v1.json"
+const ScopedDrainFence = hostlayout.V1ScopedDrain
 
 // Drain differs from the final retirement fence: the exact scoped Root
 // lifecycle/guard must remain available until the approved owned operations
@@ -42,7 +44,7 @@ func CheckScopedDrainControllerInactive(ctx context.Context) error {
 	return scopedRetirementInactive(ctx, "boxweave.service")
 }
 
-const OfflineRetirementFence = "/var/lib/boxweave-offline-retirement-v1.json"
+const OfflineRetirementFence = hostlayout.V1OfflineRetirement
 
 func CheckOfflineRetirementFence() error {
 	if _, e := os.Lstat(OfflineRetirementFence); !errors.Is(e, os.ErrNotExist) {

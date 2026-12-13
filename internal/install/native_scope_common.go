@@ -13,10 +13,12 @@ import (
 	"reflect"
 	"regexp"
 	"strings"
+
+	"github.com/vanishs/boxweave/internal/hostlayout"
 )
 
 // Fixed installed ledger, shared by native lifecycle and retirement readers.
-const nativePeerRootInstalledDB = "/var/lib/boxweave/ledger.sqlite"
+const nativePeerRootInstalledDB = hostlayout.V1Ledger
 
 var safePrereqName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$`)
 

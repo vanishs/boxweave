@@ -18,6 +18,64 @@ import time
 import urllib.parse
 import urllib.request
 
+# Fixed filesystem layout constants; checked against internal/hostlayout/paths.go.
+LAYOUT_V1_STATE_DIR = "/var/lib/boxweave"
+LAYOUT_V2_STATE_DIR = "/var/lib/boxweave/state"
+LAYOUT_V1_LEDGER = "/var/lib/boxweave/ledger.sqlite"
+LAYOUT_V2_LEDGER = "/var/lib/boxweave/state/ledger.sqlite"
+LAYOUT_V1_HOME_DIR = "/home/boxweave"
+LAYOUT_V2_HOME_DIR = "/var/lib/boxweave/home"
+LAYOUT_V1_HOME_CONFIG = "/home/boxweave/.config"
+LAYOUT_V2_HOME_CONFIG = "/var/lib/boxweave/home/.config"
+LAYOUT_V1_DELIVERY_DIR = "/var/lib/boxweave-delivery"
+LAYOUT_V2_DELIVERY_DIR = "/var/lib/boxweave/delivery"
+LAYOUT_V1_SCOPED_DIR = "/var/lib/boxweave-scoped-peer-v2"
+LAYOUT_V2_SCOPED_DIR = "/var/lib/boxweave/scoped"
+LAYOUT_V1_BACKUP_DIR = "/var/lib/boxweave-installer-backup"
+LAYOUT_V2_BACKUP_DIR = "/var/lib/boxweave/installer-backup"
+LAYOUT_V1_FORWARD_FENCE = "/var/lib/boxweave-forward-upgrade-v1.json"
+LAYOUT_V2_FORWARD_FENCE = "/var/lib/boxweave/upgrade/boxweave-forward-upgrade-v1.json"
+LAYOUT_V1_FORWARD_CANDIDATE = "/var/lib/boxweave-forward-candidate-v1"
+LAYOUT_V2_FORWARD_CANDIDATE = "/var/lib/boxweave/upgrade/boxweave-forward-candidate-v1"
+LAYOUT_V1_DOWNGRADE_SOURCE = "/var/lib/boxweave-forward-downgrade-source-v1"
+LAYOUT_V2_DOWNGRADE_SOURCE = "/var/lib/boxweave/upgrade/boxweave-forward-downgrade-source-v1"
+LAYOUT_V1_DOWNGRADE_HANDOFF = "/var/lib/boxweave-forward-downgrade-handoff-v1.json"
+LAYOUT_V2_DOWNGRADE_HANDOFF = "/var/lib/boxweave/upgrade/boxweave-forward-downgrade-handoff-v1.json"
+LAYOUT_V1_NATIVE_MIGRATION = "/var/lib/boxweave-native-migration"
+LAYOUT_V2_NATIVE_MIGRATION = "/var/lib/boxweave/maintenance/native-migration"
+LAYOUT_V1_NATIVE_PREREQ = "/var/lib/boxweave-native-prereq-v1.json"
+LAYOUT_V2_NATIVE_PREREQ = "/var/lib/boxweave/maintenance/boxweave-native-prereq-v1.json"
+LAYOUT_V1_NATIVE_SCRIPTLET = "/var/lib/boxweave-native-scriptlet-v1.json"
+LAYOUT_V2_NATIVE_SCRIPTLET = "/var/lib/boxweave/maintenance/boxweave-native-scriptlet-v1.json"
+LAYOUT_V1_NATIVE_SCRIPTLET_LOCK = "/var/lib/boxweave-native-scriptlet-v1.lock"
+LAYOUT_V2_NATIVE_SCRIPTLET_LOCK = "/var/lib/boxweave/maintenance/boxweave-native-scriptlet-v1.lock"
+LAYOUT_V1_NATIVE_PEER_GUARD = "/var/lib/boxweave-native-peer-guard-v1"
+LAYOUT_V2_NATIVE_PEER_GUARD = "/var/lib/boxweave/maintenance/boxweave-native-peer-guard-v1"
+LAYOUT_V1_NATIVE_PEER_CONNTRACK_DIR = "/var/lib/boxweave-native-peer-conntrack-v1"
+LAYOUT_V2_NATIVE_PEER_CONNTRACK_DIR = "/var/lib/boxweave/maintenance/boxweave-native-peer-conntrack-v1"
+LAYOUT_V1_NATIVE_PEER_CONNTRACK_JOURNAL = "/var/lib/boxweave-native-peer-conntrack-v1.json"
+LAYOUT_V2_NATIVE_PEER_CONNTRACK_JOURNAL = "/var/lib/boxweave/maintenance/boxweave-native-peer-conntrack-v1.json"
+LAYOUT_V1_NATIVE_PEER_CONNTRACK_LOCK = "/var/lib/boxweave-native-peer-conntrack-v1.lock"
+LAYOUT_V2_NATIVE_PEER_CONNTRACK_LOCK = "/var/lib/boxweave/maintenance/boxweave-native-peer-conntrack-v1.lock"
+LAYOUT_V1_SCOPED_DRAIN = "/var/lib/boxweave-scoped-drain-v1.json"
+LAYOUT_V2_SCOPED_DRAIN = "/var/lib/boxweave/maintenance/boxweave-scoped-drain-v1.json"
+LAYOUT_V1_DRAIN_CANCELLATIONS = "/var/lib/boxweave-drain-cancellations-v1"
+LAYOUT_V2_DRAIN_CANCELLATIONS = "/var/lib/boxweave/maintenance/boxweave-drain-cancellations-v1"
+LAYOUT_V1_SCOPED_RETIREMENT = "/var/lib/boxweave-scoped-retirement-v1.json"
+LAYOUT_V2_SCOPED_RETIREMENT = "/var/lib/boxweave/maintenance/boxweave-scoped-retirement-v1.json"
+LAYOUT_V1_OFFLINE_RETIREMENT = "/var/lib/boxweave-offline-retirement-v1.json"
+LAYOUT_V2_OFFLINE_RETIREMENT = "/var/lib/boxweave/maintenance/boxweave-offline-retirement-v1.json"
+LAYOUT_V1_PURGE_FENCE = "/var/lib/boxweave-purge-v1.json"
+LAYOUT_V2_PURGE_FENCE = "/var/lib/boxweave/maintenance/boxweave-purge-v1.json"
+LAYOUT_V1_UNINSTALL_AUDIT = "/var/lib/boxweave-uninstall-v1-audit.json"
+LAYOUT_V2_UNINSTALL_AUDIT = "/var/lib/boxweave/maintenance/boxweave-uninstall-v1-audit.json"
+LAYOUT_V1_RETIRED_DIR = "/var/lib/boxweave-retired"
+LAYOUT_V2_RETIRED_DIR = "/var/lib/boxweave/retired"
+LAYOUT_V2_ROOT = "/var/lib/boxweave"
+LAYOUT_V2_SHARES_DIR = "/var/lib/boxweave/shares"
+LAYOUT_V2_MAINTENANCE_DIR = "/var/lib/boxweave/maintenance"
+LAYOUT_V2_UPGRADE_DIR = "/var/lib/boxweave/upgrade"
+
 REPOSITORY = "vanishs/boxweave"
 API = "https://api.github.com/repos/" + REPOSITORY
 POINTER_URL = "https://raw.githubusercontent.com/" + REPOSITORY + "/v1/V1_PUBLISHED_RELEASE"
@@ -27,15 +85,15 @@ COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 PROJECT_RE = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
 MAX_BINARY = 100 * 1024 * 1024
 MAX_METADATA = 1 * 1024 * 1024
-STATE_DIR = Path("/var/lib/boxweave")
+STATE_DIR = Path(LAYOUT_V1_STATE_DIR)
 INSTALLED_BINARY = Path("/usr/local/bin/boxweave")
 INSTALLED_UNIT = Path("/etc/systemd/system/boxweave.service")
-BACKUP_DIR = Path("/var/lib/boxweave-installer-backup")
+BACKUP_DIR = Path(LAYOUT_V1_BACKUP_DIR)
 MAINTENANCE_LOCK = Path("/run/lock/boxweave-v1-maintenance.lock")
-FORWARD_RECEIPT = Path("/var/lib/boxweave-forward-upgrade-v1.json")
-FORWARD_STAGED = Path("/var/lib/boxweave-forward-candidate-v1")
-DOWNGRADE_COORDINATOR = Path("/var/lib/boxweave-forward-downgrade-source-v1")
-DOWNGRADE_HANDOFF = Path("/var/lib/boxweave-forward-downgrade-handoff-v1.json")
+FORWARD_RECEIPT = Path(LAYOUT_V1_FORWARD_FENCE)
+FORWARD_STAGED = Path(LAYOUT_V1_FORWARD_CANDIDATE)
+DOWNGRADE_COORDINATOR = Path(LAYOUT_V1_DOWNGRADE_SOURCE)
+DOWNGRADE_HANDOFF = Path(LAYOUT_V1_DOWNGRADE_HANDOFF)
 # Go remains the migration authority; explicit reverse edges bind the
 # exact unmodified old-reader compatibility adapter.
 FORWARD_BASELINE = "scoped-v2-schema8-forward-v2"
@@ -55,10 +113,10 @@ FORWARD_SCHEMA_ROUTES[((CURRENT_FORWARD_BASELINE, 9), (FORWARD_BASELINE, 8))] = 
 HISTORICAL_PREPARATION = "UPGRADE_HISTORICAL_PROJECT_PREPARATION_REQUIRED"
 RESTRICTED_SOCKET = "/var/lib/incus/unix.socket.user"
 SCOPED_PATHS = (
-    Path("/var/lib/boxweave-purge-v1.json"),
-    Path("/var/lib/boxweave-scoped-retirement-v1.json"),
-    Path("/var/lib/boxweave-scoped-drain-v1.json"),
-    Path("/var/lib/boxweave-scoped-peer-v2"),
+    Path(LAYOUT_V1_PURGE_FENCE),
+    Path(LAYOUT_V1_SCOPED_RETIREMENT),
+    Path(LAYOUT_V1_SCOPED_DRAIN),
+    Path(LAYOUT_V1_SCOPED_DIR),
     Path("/etc/systemd/system/boxweave-scoped-guard.service"),
     Path("/etc/systemd/system/boxweave-scoped-lifecycle.service"),
     Path("/etc/systemd/system/boxweave.service.d/zzzz-boxweave-protection.conf"),
@@ -211,7 +269,7 @@ def command_json(command):
 def service_command(args, binary, command, *extra):
     return ["runuser", "-u", args.service_user, "--", "env",
             "-u", "INCUS_CONF", "-u", "INCUS_CONFIG_DIR", "-u", "XDG_CONFIG_HOME",
-            "HOME=/home/boxweave", "XDG_CONFIG_HOME=/home/boxweave/.config",
+            "HOME=" + LAYOUT_V1_HOME_DIR, "XDG_CONFIG_HOME=" + LAYOUT_V1_HOME_CONFIG,
             str(binary), command, *extra]
 
 
@@ -1073,7 +1131,7 @@ def main():
 
     if os.geteuid() != 0:
         raise InstallError("local root required for native review")
-    if os.path.lexists("/var/lib/boxweave-offline-retirement-v1.json"):
+    if os.path.lexists(LAYOUT_V1_OFFLINE_RETIREMENT):
         raise InstallError("OFFLINE_RETIREMENT_IN_PROGRESS: preserve original local retirement receipt")
     if platform.system() != "Linux":
         raise InstallError("Linux required")
@@ -1101,7 +1159,7 @@ def main():
     if uid == 0 or args.project != "user-" + str(uid):
         raise InstallError("exact dedicated restricted identity/Project required")
     host_digest = current_host_digest()
-    previous = Path("/var/lib/boxweave-uninstall-v1-audit.json")
+    previous = Path(LAYOUT_V1_UNINSTALL_AUDIT)
     if path_present(previous):
         audit, _ = private_json(previous, 0)
         if audit.get("status") != "COMPLETE":
@@ -1185,7 +1243,7 @@ def main():
     user = pwd.getpwnam(args.service_user)
     if user.pw_uid == 0:
         raise InstallError("service identity must be non-root")
-    if any(os.path.lexists(path) for path in ("/usr/local/bin/boxweave", "/etc/systemd/system/boxweave.service", "/var/lib/boxweave")):
+    if any(os.path.lexists(path) for path in ("/usr/local/bin/boxweave", "/etc/systemd/system/boxweave.service", LAYOUT_V1_STATE_DIR)):
         raise InstallError("existing installation detected: refuse adoption/co-installation")
     # The downloaded executable is public but Go installer verifies it under
     # the restricted service account. Use an accessible temporary directory.

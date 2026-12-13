@@ -12,6 +12,8 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+
+	"github.com/vanishs/boxweave/internal/hostlayout"
 )
 
 type scopedOfflineArchivedFile struct {
@@ -66,7 +68,7 @@ func scopedOfflineArchiveBinding(project, digest string) (ScopedOfflineReview, s
 	if json.Unmarshal(b, &fence) != nil {
 		return zero, "", errors.New("offline archive fence invalid")
 	}
-	raw, _, e := diagnosticReadFile("/var/lib/boxweave-uninstall-v1-audit.json", 0, true, 1024*1024)
+	raw, _, e := diagnosticReadFile(hostlayout.V1UninstallAudit, 0, true, 1024*1024)
 	if e != nil {
 		return zero, "", e
 	}
@@ -107,7 +109,7 @@ func scopedOfflineArchiveBinding(project, digest string) (ScopedOfflineReview, s
 		return zero, "", e
 	}
 	for _, name := range []string{"ledger.sqlite", "ledger.sqlite-wal", "ledger.sqlite-shm", "ledger.sqlite-journal", "ledger.sqlite.serve.lock"} {
-		src := filepath.Join("/var/lib/boxweave", name)
+		src := filepath.Join(hostlayout.V1StateDir, name)
 		dst := filepath.Join(fence.Archive, "state-"+name)
 		if expected[name] == "" {
 			for _, path := range []string{src, dst} {

@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/vanishs/boxweave/internal/hostlayout"
 )
 
 type nativeExistingInventory struct {
@@ -180,7 +182,7 @@ func nativeServiceActorReady() error {
 	// HOME/XDG settings. runuser alone can inherit an operator/CI runner
 	// environment: the same actor then appears to have no confined Project.
 	// Use the accepted S2 native environment, not inherited root/runner values.
-	if u.HomeDir != "/home/boxweave" {
+	if u.HomeDir != hostlayout.V1HomeDir {
 		return errors.New("unexpected boxweave home directory")
 	}
 	out, err = exec.Command("runuser", confinedProjectListArgs(u.HomeDir)...).Output()

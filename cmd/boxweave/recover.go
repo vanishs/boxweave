@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/vanishs/boxweave/internal/hostlayout"
 	"github.com/vanishs/boxweave/internal/install"
 	"github.com/vanishs/boxweave/internal/native"
 	"github.com/vanishs/boxweave/internal/recovery"
@@ -28,7 +29,7 @@ type recoverArgs struct {
 }
 
 func recoveryPlan(a recoverArgs) install.Plan {
-	return install.Plan{User: a.ServiceUser, StateDir: "/var/lib/boxweave",
+	return install.Plan{User: a.ServiceUser, StateDir: hostlayout.V1StateDir,
 		BinaryPath: "/usr/local/bin/boxweave", UnitPath: "/etc/systemd/system/boxweave.service",
 		Project: a.Project, Socket: a.Socket, Version: version}
 }

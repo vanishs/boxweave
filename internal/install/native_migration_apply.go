@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/vanishs/boxweave/internal/hostlayout"
 )
 
 // NativeMigrationApply is ROOT-LOCAL ONLY and is always protected by the
@@ -180,7 +182,7 @@ func verifyMigratedNative(version string, names []string) error {
 	if _, err = migrationInventory(); err != nil {
 		return fmt.Errorf("native isolated ownership lost: %w", err)
 	}
-	args := confinedProjectListArgs("/home/boxweave")
+	args := confinedProjectListArgs(hostlayout.V1HomeDir)
 	args = append(args[:len(args)-4], "profile", "show", "default")
 	if out, err := exec.Command("runuser", args...).CombinedOutput(); err != nil ||
 		!strings.Contains(string(out), "pool: default") || !strings.Contains(string(out), "path: /") {

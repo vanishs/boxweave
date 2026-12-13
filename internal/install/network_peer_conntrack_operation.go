@@ -9,13 +9,14 @@ import (
 	"reflect"
 	"syscall"
 
+	"github.com/vanishs/boxweave/internal/hostlayout"
 	"github.com/vanishs/boxweave/internal/state"
 )
 
 // A different immutable original operation has a different journal file.
 // The old host-wide journal, including a completed one, still blocks this
 // newer path until a separately reviewed upgrade/migration resolves it.
-const nativePeerConntrackOperationsDir = "/var/lib/boxweave-native-peer-conntrack-v1"
+const nativePeerConntrackOperationsDir = hostlayout.V1NativePeerConntrackDir
 
 func nativePeerConntrackOperationJournalPath(original string) (string, error) {
 	if len(original) != 32 {

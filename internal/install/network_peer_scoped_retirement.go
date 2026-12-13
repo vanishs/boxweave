@@ -16,12 +16,13 @@ import (
 	"syscall"
 
 	"github.com/lxc/incus/v7/shared/api"
+	"github.com/vanishs/boxweave/internal/hostlayout"
 	"github.com/vanishs/boxweave/internal/peerscope"
 	"github.com/vanishs/boxweave/internal/state"
 )
 
-const scopedRetirementFence = "/var/lib/boxweave-scoped-retirement-v1.json"
-const retirementPurgeFence = "/var/lib/boxweave-purge-v1.json"
+const scopedRetirementFence = hostlayout.V1ScopedRetirement
+const retirementPurgeFence = hostlayout.V1PurgeFence
 
 // Startup is fenced throughout retirement, including reboot/interruption.
 // The boot guard is intentionally NOT fenced: until its dependency is
@@ -103,7 +104,7 @@ func scopedRetirementFenceMatches(project, digest string) error {
 	b, err := os.ReadFile(scopedRetirementFence)
 	if err != nil || json.Unmarshal(b, &receipt) != nil || receipt.Schema != 1 ||
 		receipt.Project != project || receipt.Native != digest || !nativePeerGuardSHA256Valid(receipt.Review) ||
-		filepath.Dir(receipt.Archive) != "/var/lib/boxweave-retired" ||
+		filepath.Dir(receipt.Archive) != hostlayout.V1RetiredDir ||
 		!regexp.MustCompile(`^retired-[a-z0-9_]{8}$`).MatchString(filepath.Base(receipt.Archive)) {
 		return errors.New("exact archived retirement fence required")
 	}

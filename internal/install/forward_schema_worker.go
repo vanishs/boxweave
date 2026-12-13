@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"syscall"
 
+	"github.com/vanishs/boxweave/internal/hostlayout"
 	"github.com/vanishs/boxweave/internal/state"
 	"golang.org/x/sys/unix"
 )
@@ -69,7 +70,7 @@ func forwardSchemaWorkerCommandFor(ctx context.Context, executable string, uid, 
 	cmd := exec.CommandContext(ctx, executable, "forward-schema-worker")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL, Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid), Groups: []uint32{uint32(gid)}}}
 	cmd.ExtraFiles = []*os.File{child, gate}
-	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=/home/boxweave", "LANG=C"}
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + hostlayout.V1HomeDir, "LANG=C"}
 	return cmd
 }
 
@@ -141,7 +142,7 @@ func ForwardSchemaWorker(ctx context.Context) error {
 	m := r.SourceManifest
 	p := Plan{User: m.ServiceUser, Project: m.Project, Version: m.Version, StateDir: m.StateDir, BinaryPath: m.BinaryPath, UnitPath: "/etc/systemd/system/boxweave.service", Socket: m.Socket}
 	uid, gid, err := ServiceIdentity(p)
-	if err != nil || uid != os.Geteuid() || gid != os.Getegid() || p.Project != fmt.Sprintf("user-%d", uid) || !fixedMaintenancePlan(p, "/var/lib/boxweave/ledger.sqlite") {
+	if err != nil || uid != os.Geteuid() || gid != os.Getegid() || p.Project != fmt.Sprintf("user-%d", uid) || !fixedMaintenancePlan(p, hostlayout.V1Ledger) {
 		return state.ErrInvalid
 	}
 	host, err := migrationHostDigest()

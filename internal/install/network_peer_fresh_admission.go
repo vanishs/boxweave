@@ -8,6 +8,8 @@ import (
 	"io/fs"
 	"reflect"
 	"strings"
+
+	"github.com/vanishs/boxweave/internal/hostlayout"
 )
 
 // Inert fresh-only preflight, not an installed entrypoint or authorization.
@@ -33,7 +35,7 @@ func nativePeerFreshPathsAbsentExceptJournal(lstat func(string) (fs.FileInfo, er
 		return errors.New("fresh install path inventory unavailable")
 	}
 	for _, path := range []string{
-		"/var/lib/boxweave", "/var/lib/boxweave-installer-backup",
+		hostlayout.V1StateDir, hostlayout.V1BackupDir,
 		"/usr/local/bin/boxweave", "/etc/systemd/system/boxweave.service",
 		"/etc/systemd/system/boxweave.service.d", nativePrepareJournalPath,
 		nativePeerRootUnitPath, nativeRetirementUnitPath, nativeRetirementSocketPath,
