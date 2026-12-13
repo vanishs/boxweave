@@ -509,3 +509,30 @@ P0e layout design baseline frozen for P1, Shares decision conditional.
 Overall P0 research delivered in stages; not an unconditional
 P0c/P0d security signoff. No product code, SQLite schema, public API,
 version bump or physical Host mutation in this change.
+
+
+#### P0c follow-up — positive socket transport evidence
+
+Original 32921897fd26506491c7a7e0982bfc01, guest exit 0, was
+admitted only after the lifecycle original settled. An independently
+created harmless Unix-domain echo fixture was reachable from the
+guest through its read-only view; guest sent the synthetic marker
+successfully. The socket was closed and removed by the probe. No real
+host service or credential was involved.
+
+This turns the special-file concern into a demonstrated boundary:
+read-only bind mounts are not regular-file-only export and do not
+block Unix-domain IPC. Do not claim otherwise or rely on mount flags
+or a one-time scan to exclude future live sockets. P4 must explicitly
+select an enforceable supported content/authority contract (or a
+different transport). A trusted operator granting a directory is
+not, by itself, proof that general Host IPC is blocked. Keep native
+disk permissions unchanged until that decision and native acceptance.
+This does not block P1-P3 layout-only work.
+
+P0d's completed original additionally proved native start with an
+empty underlying directory after the view was unmounted; a directory
+existence check is insufficient. Snapshot device metadata was retained,
+while the tested root-only backup data and image-based clone excluded
+the share marker. These are distinct from an installed BW restore or
+import proof.
