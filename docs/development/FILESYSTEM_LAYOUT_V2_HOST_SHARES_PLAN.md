@@ -691,6 +691,47 @@ The installed candidate is still the earlier recorded binary. No
 positive opt-in or reboot acceptance is implied. Keep the PR draft,
 with P4/P5 positive acceptance and P6 review open.
 
+### P4 restore-lineage hardening and script-first BOB checkpoint
+
+The owner requests continuous P4 execution and a repository-wide
+script-first BoxWeave-on-BoxWeave testing workflow. AGENTS.md, the
+developer workflow/setup guide and canonical development skill now
+require reusable multi-step test scripts to be delivered and verified
+before separate invocation. Ordinary single commands remain lightweight.
+This convention does not change actual authorization or platform refusals.
+
+P4 review found that a root-owned registered view directory alone was
+insufficient ownership evidence, particularly after an uncertain Create.
+Before any cold restore, the complete bounded registered generation
+inventory is now validated against the current read-only owned SQLite
+lineage and the exact completed protected Root Create receipt (including
+Shares, UUID, original operation, Project, installation, and binding).
+Unexpected or unverified entries are refused before any mount effect.
+A live lifecycle-service restart verifies existing registered mounts;
+it no longer republishes a missing mount after Incus has started.
+No-view installations avoid the extra ledger observation. Invalid view
+lineage retains a fail-closed boot/startup error; per-Box isolation of
+such recovery errors is not yet demonstrated.
+
+Reusable source runner: scripts/host_shares_source_check.sh.
+The reviewed file was delivered via native file create
+`147a68802777dcc67711e350178f188c`, independently compared byte-for-byte
+(291 bytes), and invoked separately in the owned development Box.
+Original `e8655697715e33f662a59c8b5aba9282` recorded guest exit zero:
+all hostshares, install, native and cmd/boxweave tests and six Python
+observer tests passed. New negative tests cover missing lineage,
+unowned UUID, incomplete/missing or mismatched Create receipt and
+unproved original. These tests are source evidence; no new native
+policy change or positive Shares lifecycle dispatch was made.
+
+The previous intercepted opt-in action has not been retried. Positive
+installed Shares creation/withdrawal, boot and actual service mount
+visibility, archive/import/clone, nested behavior, and maintenance with
+active Shares still require independent authorized native acceptance.
+The fail-closed maintenance restriction remains; a supported
+non-destructive withdrawal/maintenance workflow for active shares
+is not yet certified. P4/P5 are not accepted in full, and P6 remains open.
+
 ---
 
 ## Historical P0 research (retained, not active task requirements)

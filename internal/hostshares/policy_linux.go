@@ -3,12 +3,15 @@ package hostshares
 import (
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/vanishs/boxweave/internal/hostlayout"
+	"github.com/vanishs/boxweave/internal/networklimits"
 	"golang.org/x/sys/unix"
 )
 
@@ -110,22 +113,59 @@ func VerifyNamespace() error {
 	return err
 }
 
-// Registered views are the root-created generation entries, not arbitrary
-// input directory names. Recreate only their mounts before native autostart.
-// Missing or conflicting source state is an error, never an empty fallback.
-func restoreViews(root string) error {
+// Read the complete registered generation set before making any mount
+// change. Directory names are only claims; they are not ownership evidence.
+func registeredViews(root string) ([]string, error) {
 	if _, err := os.Lstat(root); errors.Is(err, os.ErrNotExist) {
-		return nil
+		return nil, nil
 	} else if err != nil {
-		return err
+		return nil, err
 	}
 	fd, err := namespace(root, false)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	f := os.NewFile(uintptr(fd), "shares-view-index")
-	names, err := f.Readdirnames(-1)
-	f.Close()
+	defer f.Close()
+	names, err := f.Readdirnames(networklimits.MaxProjectBoxes + 1)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	if len(names) > networklimits.MaxProjectBoxes {
+		return nil, errors.New("SHARES_VIEW_INVENTORY_LIMIT")
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		if _, err = newView(root, name); err != nil {
+			return nil, err
+		}
+	}
+	return names, nil
+}
+
+// Validate the entire inventory before dispatching any restore effect.
+// The caller supplies independent protected generation/receipt evidence;
+// never reconstruct an orphan merely because its directory still exists.
+func checkedViews(root string, authorize func([]string) error) ([]string, error) {
+	names, err := registeredViews(root)
+	if err != nil || len(names) == 0 {
+		return names, err
+	}
+	if authorize == nil {
+		return nil, errors.New("SHARES_VIEW_LINEAGE_REQUIRED")
+	}
+	if err = authorize(slices.Clone(names)); err != nil {
+		return nil, err
+	}
+	again, err := registeredViews(root)
+	if err != nil || !slices.Equal(names, again) {
+		return nil, errors.New("SHARES_VIEW_INVENTORY_CHANGED")
+	}
+	return names, nil
+}
+
+func restoreViews(root string, authorize func([]string) error) error {
+	names, err := checkedViews(root, authorize)
 	if err != nil {
 		return err
 	}
@@ -141,8 +181,27 @@ func restoreViews(root string) error {
 	return nil
 }
 
-func RestoreViews() error {
-	return restoreViews(hostlayout.V2SharesDir)
+func RestoreViews(authorize func([]string) error) error {
+	return restoreViews(hostlayout.V2SharesDir, authorize)
+}
+
+// A lifecycle service restart is not a native cold boot. Never create
+// missing mounts underneath an already active native controller.
+func VerifyRegisteredViews(authorize func([]string) error) error {
+	names, err := checkedViews(hostlayout.V2SharesDir, authorize)
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		v, err := ForBox(name)
+		if err != nil {
+			return err
+		}
+		if err = v.Verify(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func ViewsEmpty() error {

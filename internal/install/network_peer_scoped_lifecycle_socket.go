@@ -69,7 +69,7 @@ func NativeScopedLifecycleServe(ctx context.Context, discardExecutor ScopedRevie
 	if _, err = nativePeerFreshGuardCurrent(ctx, r.Project, r.Bridge); err != nil {
 		return err
 	}
-	if err = initializeHostShares(ctx, r.Project); err != nil {
+	if err = initializeHostShares(ctx, r); err != nil {
 		return err
 	}
 	u, err := user.Lookup("boxweave")

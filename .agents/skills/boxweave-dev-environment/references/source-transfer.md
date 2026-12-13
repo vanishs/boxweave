@@ -18,6 +18,16 @@ Native file transfer is not a Git tree synchronizer. Verify executable modes sep
 
 For connector-only Git delivery of a reviewed large or merged tree, the existing [manifest-only comparison](../../boxweave-verification/references/evidence.md#retained-helpers-use-only-for-a-concrete-gap) can identify exact paths, modes and blobs without exporting content. Reuse blobs already verified in remote-known parent trees when the connector supports references; send bytes only for new blobs. Verify the complete returned tree SHA against the tested local tree, retain all intended merge parents, and update the topic ref against its observed head. Manifest output is not acceptance. A returned commit SHA is not proof that the topic branch advanced. After an ambiguous commit/ref error, read the actual branch or PR head and the exact candidate before retrying. If the candidate is unreachable and the branch is unchanged, prefer ordinary Git where available, or supported file updates using current blob identities for small changes; preserve concurrent edits and verify the final whole-PR diff. Do not force-push, bypass an authorization refusal, or repeatedly retry an unreadable candidate.
 
+## Script-first BOB test delivery
+
+Use the [repository workflow](../../../../docs/development/AGENT_WORKFLOW.md#script-first-bob-testing)
+for multi-step test logic. A tracked script at the verified checkout is
+already delivered source; otherwise create or transfer the reviewed file
+to the exact owned Box, confirm complete bytes and mode, then separately
+invoke that file. Record the original transfer and guest exit evidence.
+Reuse a reviewed script across native lab and CI checks. Do not transform
+a denied effect into an uploaded or indirectly invoked script.
+
 ## Native upload and resume
 
 1. Bind the expected whole byte length and SHA-256, exact owned destination and new logical mutation key. Select chunk_bytes and max_range_attempts according to observed controller/client capacity, not a fixed historical size. Larger permitted chunks reduce operations but must fit the actual client and server byte budgets, and leave an appropriate attempt budget.

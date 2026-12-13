@@ -12,6 +12,8 @@ BoxWeave-on-BoxWeave is preferred where useful, not required. A host is relative
 
 Within the granted development scope, create, configure, install, uninstall, upgrade, build, test, repair, rebuild and clean up lab resources, including the independent Incus and services inside a lab Box. Use suitable development tools and authorized test connections without repeated project approval. Respect actual product, native and platform checks.
 
+For BoxWeave-on-BoxWeave, use a script-first workflow for multi-step test and acceptance logic: reuse or author a reviewed, reusable repository tool, deliver it to the exact owned test Box, verify its identity, then invoke it separately. Keep ordinary bounded source edits and simple read/build/test commands lightweight. See the [script-first workflow](docs/development/AGENT_WORKFLOW.md#script-first-bob-testing). This rule does not authorize changing transport to retry a refused effect.
+
 Effects beyond the granted scope, including changes to the outer host itself or unrelated shared/production services, need applicable authority. Formal publication follows its separate authorization. Preserve retained work and original effects; no inherited parent privilege. Keep v1 separate from legacy main on its dedicated host. Use normal topic PRs; no force-push, protection bypass, secret disclosure or fabricated evidence.
 
 ## Product contracts

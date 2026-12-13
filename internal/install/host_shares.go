@@ -8,6 +8,7 @@ import (
 	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/vanishs/boxweave/internal/hostshares"
+	"github.com/vanishs/boxweave/internal/state"
 )
 
 // The opt-in pair is a root-native operator decision, not a change to the
@@ -27,7 +28,8 @@ func operationalProject(p api.ProjectPut) api.ProjectPut {
 // The existing Root service is the only normal caller that creates views.
 // The native Project is explicitly opted in by the local administrator;
 // no MCP request can set the policy or supply a Host pathname.
-func initializeHostShares(ctx context.Context, project string) error {
+func initializeHostShares(ctx context.Context, r nativePeerFreshJournalRecord) error {
+	project := r.Project
 	c, err := prepareClient(ctx)
 	if err != nil {
 		return err
@@ -40,7 +42,7 @@ func initializeHostShares(ctx context.Context, project string) error {
 		if err = hostshares.PrepareNamespace(); err != nil {
 			return err
 		}
-		return hostshares.RestoreViews()
+		return hostshares.VerifyRegisteredViews(shareLineageObserver(ctx, r))
 	}
 	// Existing managed-only installations do not create a Shares tree.
 	// Do not block ordinary reviewed repair of unrelated Project drift.
@@ -86,4 +88,48 @@ func boolShareCount(has bool) int {
 		return 1
 	}
 	return 0
+}
+
+// The fixed root-owned completed Create and current owned SQLite generation
+// must agree before a registered view can be restored. The directory itself
+// supplies no authority. Ordinary installations with no views do not open
+// the ledger during early boot.
+func shareLineageObserver(ctx context.Context, r nativePeerFreshJournalRecord) func([]string) error {
+	return func(names []string) error {
+		db, err := state.OpenNetworkAuditReadOnly(nativePeerRootInstalledDB)
+		if err != nil {
+			return err
+		}
+		defer db.Close()
+		ledger, err := db.ReadNativeNetworkLedger(ctx, r.Project)
+		if err != nil {
+			return err
+		}
+		return verifyShareLineage(r, ledger, names, nativeScopedCreateReceipt)
+	}
+}
+
+func verifyShareLineage(r nativePeerFreshJournalRecord, ledger state.NativeNetworkLedger, names []string, read func(string) (scopedLifecycleRecord, error)) error {
+	if ledger.Project != r.Project || read == nil {
+		return errors.New("SHARES_VIEW_LINEAGE_UNVERIFIED")
+	}
+	owned := map[string]state.NativeNetworkBox{}
+	for _, b := range ledger.Boxes {
+		if _, ok := owned[b.UUID]; ok {
+			return errors.New("SHARES_VIEW_LINEAGE_UNVERIFIED")
+		}
+		owned[b.UUID] = b
+	}
+	for _, name := range names {
+		b, ok := owned[name]
+		if !ok || b.Incarnation != name || b.OriginalCount != 1 || b.OriginalState != "SUCCEEDED" || !b.OriginalProof || b.OriginalResource != "box:"+b.Name || b.BindingCount != 1 || b.BindingState != "PINNED" || b.Bridge != r.Bridge || b.FenceCount != 2 || b.FenceIPv4 != 1 || b.FenceIPv6 != 1 {
+			return errors.New("SHARES_VIEW_LINEAGE_UNVERIFIED")
+		}
+		rec, err := read(b.OriginalID)
+		binding := state.VerifiedCreateBinding{Bridge: b.Bridge, ACL: b.ACL, MAC: b.MAC, IPv4: b.IPv4, IPv6: b.IPv6}
+		if err != nil || !scopedLifecycleValid(rec) || rec.Kind != "CREATE" || rec.Status != "VERIFIED" || !rec.Shares || rec.OriginalID != b.OriginalID || rec.Project != r.Project || rec.HostSHA256 != r.HostSHA256 || rec.GuardSHA256 != r.GuardSHA256 || rec.Name != b.Name || rec.UUID != name || rec.Binding != binding {
+			return errors.New("SHARES_VIEW_LINEAGE_UNVERIFIED")
+		}
+	}
+	return nil
 }

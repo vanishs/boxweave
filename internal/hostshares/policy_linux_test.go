@@ -1,6 +1,7 @@
 package hostshares
 
 import (
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
@@ -102,7 +103,7 @@ func TestNamespaceRetainedInputsNotBootEnrollment(t *testing.T) {
 	if e = v.Retire(); e != nil {
 		t.Fatal(e)
 	}
-	if e = restoreViews(root); e != nil {
+	if e = restoreViews(root, nil); e != nil {
 		t.Fatal(e)
 	}
 	if _, e = os.Lstat(v.Published()); !os.IsNotExist(e) {
@@ -110,5 +111,36 @@ func TestNamespaceRetainedInputsNotBootEnrollment(t *testing.T) {
 	}
 	if b, e := os.ReadFile(filepath.Join(v.Input(), "marker")); e != nil || string(b) != "retained" {
 		t.Fatal("retired input changed", e)
+	}
+}
+
+func TestRestoreRequiresLineageBeforeMount(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("root-owned fixture")
+	}
+	root := filepath.Join(t.TempDir(), "shares")
+	v, e := newView(root, testUUID)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = v.Prepare(); e != nil {
+		t.Fatal(e)
+	}
+	if e = restoreViews(root, nil); e == nil || e.Error() != "SHARES_VIEW_LINEAGE_REQUIRED" {
+		t.Fatal(e)
+	}
+	called := false
+	e = restoreViews(root, func(names []string) error {
+		called = true
+		if len(names) != 1 || names[0] != testUUID {
+			t.Fatalf("wrong inventory %v", names)
+		}
+		return errors.New("TEST_LINEAGE_REFUSED")
+	})
+	if !called || e == nil || e.Error() != "TEST_LINEAGE_REFUSED" {
+		t.Fatal(called, e)
+	}
+	if e = v.Verify(); e == nil {
+		t.Fatal("refused view was mounted")
 	}
 }

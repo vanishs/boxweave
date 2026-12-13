@@ -26,6 +26,30 @@ Use [development autonomy](../../AGENTS.md#development-autonomy) and [nesting](.
 
 For independent-client testing, choose suitable tools and environments and follow the [credential lifecycle and acceptance guidance](../verification/MCP_PYTHON_ACCEPTANCE.md#task-bounded-credential-lifetime).
 
+### Script-first BOB testing
+
+For all BoxWeave-on-BoxWeave development, put nontrivial test, setup and
+acceptance logic in a reusable reviewed tool script before execution.
+Prefer an existing tracked tool; otherwise author a small new script
+with explicit fixture scope, inputs, expected outcomes and refusal handling.
+Keep durable reusable tools in the repository and link them from the
+appropriate development reference when useful.
+
+Deliver the reviewed file to the exact owned development or test Box
+using an exact Git checkout or the supported native file transfer. Verify
+the intended revision or complete file digest and required mode, then invoke
+the script in a separate bounded Exec. Retain the transfer and execution
+originals and actual exit evidence. Do not embed an entire multi-step test
+program in the Exec argument or require a human to relay routine commands.
+A normal single read, source edit, build, or existing test invocation does
+not require a new wrapper. CI can invoke the same tracked scripts.
+
+Script delivery is a maintainability and reproducibility convention, not
+a way to avoid inspection, authorization or platform controls. A refused
+effect remains refused regardless of file transport or execution form.
+Keep unrelated authorized checks independent; do not convert an incomplete
+acceptance into PASS.
+
 ## Version, publication and handoff
 
 Use [quality gates](../process/QUALITY_GATES.md), [versioning](../process/VERSIONING.md) and [release operations](../process/RELEASE_OPERATIONS.md) for the corresponding work. Report actual changes, evidence, limitations and unresolved effects. A release is a separately authorized effect, not the default end of a development task.
