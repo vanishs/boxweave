@@ -1,4 +1,210 @@
-# Filesystem layout evolution and Host-to-Box shares — P0 investigation
+# Filesystem layout v2 and Host-to-Box shares — revised P0 plan
+
+Status: revised P0 planning complete; P1 may proceed. Shares security and
+installed-native acceptance remain separate gates. No product implementation,
+migration execution, or release acceptance is implied by this document update.
+
+## Active scope — owner decision (2026-12-12 PT)
+
+The goal is a practical first filesystem upgrade/downgrade rehearsal, not
+a general compatibility framework. Current installations have low data-loss
+pressure. Preserve SQLite and the resources/authority it describes; do not
+spend development effort on full fidelity for optional non-database files
+when that would materially complicate this first route.
+
+- Support exactly the published **v1.6.0 (Layout v1) <-> this PR's first
+  Layout v2 release** as the new filesystem migration pair. The target release
+  number is not assigned here. No direct layout-migration route for v1.0.0,
+  v1.1.0, v1.4.0 or other historical binaries, no route graph, and no promise
+  of arbitrary multi-hop or future layout compatibility. Existing SQLite
+  schema/native compatibility code is not to be removed simply because this
+  new filesystem route is narrow.
+- SQLite is the essential persistent payload. Preserve its committed state,
+  ownership and operation semantics. Keep the exact owned Incus resources,
+  UUIDs, volumes, images, native project and security boundary; do not reset
+  or adopt unrelated resources as a shortcut.
+- For other known BW-owned files, use a straightforward move if cheap;
+  recreate or omit optional data if preserving it adds material complexity.
+  No per-item migration questions, no extra data-loss warning UI, no
+  dedicated optional-file migration framework. Existing operator review
+  for the overall version transition and existing failure/security checks
+  remain; this is not permission to erase arbitrary Host or share data.
+- Preserve minimum operational dependencies on SQLite: if an Artifact stage
+  or root recovery record is referenced by the retained database, a missing
+  file must not make that record falsely successful or invalidate native
+  ownership. Move such dependencies as part of their directory if simple;
+  otherwise use an already supported, verified cleanup/terminalization route
+  or refuse that unsupported state. Do not invent receipts, rewrite identity
+  evidence, or globally clear UNKNOWN. Root guard state needed to run safely
+  is not optional user history.
+- Keep the unified persistent root under /var/lib/boxweave. Standard OS
+  executable, systemd integration, runtime sockets/locks and Incus-owned
+  storage remain in their standard locations. Transitional legacy fence
+  paths are temporary compatibility exceptions, not permanent new layout.
+- Host Shares remains in this PR, with the previously established no-public-
+  MCP/CLI/table/watcher design and the security/lifecycle gates below. A
+  narrower migration contract does not weaken mount or Host isolation.
+
+## Revised P0a — fixed directory mapping and data classification
+
+Use the earlier complete path census and native evidence retained below.
+Freeze the following small logical path set for P1; no configurable Host
+path API and no new generic layout registry service. Central Go constants
+and a small matching Python definition/parity check are sufficient.
+Release wrappers must remain self-contained; use the existing generation
+pipeline, not a new packaging subsystem.
+
+| Data / path group | Layout v2 relative to /var/lib/boxweave | Transition policy |
+| --- | --- | --- |
+| ledger.sqlite and SQLite companions | state/ | Mandatory cold DB consistency; move original DB on same filesystem, verify integrity and ownership |
+| DB-adjacent stages/archives | state/ | Rename with original state root when possible, preserving inode identity; optional expired history need not be separately migrated |
+| install-manifest.json and service configuration | state/ and standard systemd locations | Rebuild target-format manifest/units through existing installer machinery; validate real target |
+| /home/boxweave | home/ | Move if simple; recreate known service-specific config only if proven equivalent, retain same UID/GID/project |
+| /var/lib/boxweave-delivery | delivery/ | Simple rename preferred; optional delivered copies need no new compatibility logic |
+| /var/lib/boxweave-scoped-peer-v2 | scoped/ | Move as one directory; preserve required active guard/operation evidence, no arbitrary journal conversion |
+| /var/lib/boxweave-installer-backup, forward candidate/source and receipts | installer-backup/, upgrade/ | Recreate or retire known obsolete transient artifacts where safe; keep active original fence/candidate/receipt until transition completes |
+| historical native migration, prereq/scriptlet, peer/retirement/drain/purge/audit records | maintenance/ or retired/ | No general historical archive migration; preserve active fences, move known needed records if simple, refuse unresolved incompatible state |
+| operator shares and separate mount views | shares/ (separate root-controlled view namespace) | New feature; never recurse into mounted external data; downgrade must withdraw devices safely and retain operator source data |
+
+Top-level root owned by root, not writable by service. State, home and
+delivery are separately private service-owned children. Scoped, maintenance,
+upgrade and retired are root-managed. Reserve shares without granting
+native disk authority during P1-P3. Retain /run sockets and lock identities
+and /usr/local/bin/boxweave and /etc/systemd/system integration. The exact
+historical path list remains below as implementation audit input, not a
+requirement to migrate every historical item.
+
+## Revised P0b — one direct route, reuse existing transaction
+
+A maintenance fence is a file the binary checks to know whether a version
+transition is still in progress. v1.6.0 checks
+/var/lib/boxweave-forward-upgrade-v1.json. A fence existing only in the
+new upgrade/ directory is invisible to it. The actual old binary returned
+IDLE in that synthetic case. The solution for this one pair is to keep the
+existing fixed fence and locks for the duration of the transition, and
+activate the target only when its own expected layout is ready. Do not
+introduce two active fence authorities.
+
+Use the existing reviewed Forward upgrade/downgrade transaction and
+candidate/receipt/lock handling, adding a narrowly typed direction and
+fixed set of steps. Do not implement a general filesystem migration engine,
+registry of arbitrary converters, general cross-device copy, independent
+user-facing maintenance tool or new SQLite schema solely for this move.
+An explicit Layout v1/v2 identity in the installed build/manifest or small
+root-owned marker, validated against actual paths, is sufficient; select
+the smallest existing-contract-compatible representation in P1.
+
+Candidate sequence for implementation (P2/P3):
+1. Verify exact v1.6.0/target pair, supported native state, original
+   maintenance review, source layout, required data and no target path
+   conflicts. Stop/drain writers and seal the existing cold SQLite/native
+   witness using the existing locks. No live database copying.
+2. Keep the legacy active fence and staged recovery executable discoverable.
+   With durable intent, move the old state root to a fixed trusted temporary
+   sibling, create root-owned new parent, and rename it into state/. Rename
+   other necessary recognized roots as whole directories when possible.
+   Reverse the fixed sequence for downgrade. A temporary transition
+   anchor outside the root is allowed if needed for recovery of the root
+   rename, but remove it after verified completion.
+3. Use no-replace same-filesystem rename, parent fsync, observed identity
+   and a small phase/step record. On interruption, inspect before/after
+   identities and resume the same original. No arbitrary path adoption,
+   symlink compatibility aliases, recursive chown/delete, or generalized
+   rollback framework. If a mount boundary or different filesystem makes
+   the necessary move unsupported, refuse before touching the payload.
+4. Regenerate target manifest, units and service HOME configuration as
+   appropriate; verify target SQLite, exact native identity and expected
+   file authority. Integrate any actual schema route with the existing
+   coordinator (the filesystem route itself needs no schema bump).
+5. Complete target activation under the original fence. Downgrade must
+   reconstruct v1.6.0's fixed paths and legacy-compatible handoff before
+   the old binary becomes authoritative; the retained new coordinator
+   completes the handoff. Use the existing startup/postflight mechanism
+   and release the original only at its safe point.
+
+Important existing detail: forwardFiles hashes absolute root paths, not
+only contents. A rename changes that witness even when inode and bytes
+are identical. Prefer the smallest explicit old/new root mapping in the
+new coordinator, keeping the existing witness for unchanged-layout routes
+and exact old-format handoff where needed. Do not simply skip the check
+or re-seal changed source data as if it were the approved original.
+Preserve the current format where possible; add only the necessary
+versioned evidence for this route.
+
+P0 already demonstrated 20 process-cut recovery cases with synthetic
+SQLite, stage and root-journal inode continuity. Reuse that evidence;
+do not build a broader generic recovery system just to repeat it.
+Installed proof still requires an actual published v1.6.0 binary, actual
+candidate, upgrade then downgrade, with a populated SQLite fixture,
+owned native resources, successful service/Doctor, and representative
+interruption and conflict rejection. No need to prove migration of
+every historical backup/log/archive or all releases. A real active
+operation or identity-bound dependency is still an operational constraint,
+not a compatibility feature to silently bypass.
+
+## Revised P0c/P0d — Shares research remains independent
+
+Retain all original native evidence below (not newly rerun). Key findings:
+dynamic RO views work, regular bind submounts can be writable, the
+confined per-user service can assign another same-Project published view,
+RO bind mounts can carry live Unix socket IPC, native snapshots retain
+device metadata, root-only backup and image-based clone excluded the
+synthetic share file, and native Start succeeded with an empty underlying
+view after unmount. None is a proof that arbitrary Host directory shares
+are safe by default.
+
+Do not expand Project disk permission as part of migration. P4 must choose
+a narrow enforceable publication contract and lifecycle behavior; if an
+acceptable native approach is not available, keep Shares disabled rather
+than weakening existing isolation. Keep the already tested two-path view
+and existing UUID as candidate; no watcher or public share API. On downgrade,
+withdraw supported share devices and preserve operator files without
+traversing external mounts, or refuse an unsupported live-share state.
+A downgrade compatibility shortcut never authorizes deleting Host source
+data. Physical Host reboot, nested behavior and actual BW lifecycle tests
+remain P4/P5 acceptance, not prerequisites to P1.
+
+## Revised P0e — active development plan and acceptance scope
+
+| Phase | Required outcome |
+| --- | --- |
+| P0a | Complete: fixed path map, small constants/parity approach, classify mandatory SQLite/operational dependencies vs optional history |
+| P0b | Complete for planning: direct v1.6.0 pair, reuse Forward, legacy fence and minimal resumable rename; previous synthetic proof retained |
+| P0c | Research recorded; unresolved Shares security gate retained for P4 |
+| P0d | Native prototype evidence retained; remaining Shares installed/boot acceptance assigned to P4/P5 |
+| P0e | Complete: narrow implementation scope frozen; no need to repeat prior research or historical release matrices |
+| P1 | Centralize paths, new root ownership, fresh Layout v2 install/uninstall/Doctor and target manifest; no Shares permission change |
+| P2 | Implement direct v1.6.0 -> Layout v2 with SQLite/native continuity, minimal recovery, representative installed test |
+| P3 | Implement direct Layout v2 -> v1.6.0 using actual old reader; roundtrip and representative interruption/negative checks |
+| P4 | Resolve Shares safety contract, implement only bounded native capability; no generic host-file API or migration-driven permission expansion |
+| P5 | Integrated installed acceptance: exact pair roundtrip, SQLite/native continuity and failure recovery, Shares lifecycle/security as applicable |
+| P6 | Whole PR review, English/Chinese docs as applicable, exact-head CI and required acceptance |
+
+Out of scope for this PR's filesystem route: arbitrary historic versions,
+all historical file formats, generic migration plugin/route graph,
+cross-device transfer engine, per-file retention UI, automated broad
+rollback engine and new schema solely for directory evolution. Future
+layout changes can add another concrete route when actually needed.
+Do not claim full fidelity for optional files or a supported route until
+the corresponding installed proof is complete.
+
+P0 replan is complete; P1 may proceed. No production files, service,
+native policy, SQLite data or version number were changed in this replan.
+The underlying synthetic research and native security/lifecycle findings
+are retained below as historical evidence. If earlier planning text
+requires generalized migration or broader historical compatibility, this
+active scope takes precedence.
+
+---
+
+## Historical P0 research (retained, not active task requirements)
+
+The following original investigation and subsequent evidence are retained
+for traceability. Their former candidate requirements and status statements
+are superseded by the active plan above. In particular, do not execute the
+old broad migration scope or infer unconditional Shares acceptance.
+
+### Original P0 investigation
 
 Status: P0 follow-up research recorded; layout design baseline frozen for P1, Shares security/lifecycle gates remain. No product implementation or release acceptance.
 Scope: v1 only. Owner requested unified persistent data under /var/lib/boxweave,
