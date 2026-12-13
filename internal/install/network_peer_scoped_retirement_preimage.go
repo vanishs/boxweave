@@ -128,12 +128,20 @@ func scopedHistoricalPreimageValid(p scopedRetirementPreimage, original nativePe
 	return scopedPreimageValidWithProject(p, original, forwardRecordedProjectValid(p.BeforeProject, p.AfterProject))
 }
 func scopedForwardPreimageRead(r nativePeerFreshJournalRecord) (scopedRetirementPreimage, error) {
-	return scopedPreimageReadValidated(r, scopedHistoricalPreimageValid)
+	return scopedForwardPreimageReadAt(nativePeerFreshJournalDir, r)
+}
+
+func scopedForwardPreimageReadAt(dir string, r nativePeerFreshJournalRecord) (scopedRetirementPreimage, error) {
+	return scopedPreimageReadValidatedAt(dir, r, scopedHistoricalPreimageValid)
 }
 
 func scopedPreimageReadValidated(r nativePeerFreshJournalRecord, valid func(scopedRetirementPreimage, nativePeerFreshJournalRecord) bool) (scopedRetirementPreimage, error) {
+	return scopedPreimageReadValidatedAt(nativePeerFreshJournalDir, r, valid)
+}
+
+func scopedPreimageReadValidatedAt(dir string, r nativePeerFreshJournalRecord, valid func(scopedRetirementPreimage, nativePeerFreshJournalRecord) bool) (scopedRetirementPreimage, error) {
 	var p scopedRetirementPreimage
-	d, err := nativePeerFreshJournalOpenAt(nativePeerFreshJournalDir, 0)
+	d, err := nativePeerFreshJournalOpenAt(dir, 0)
 	if err != nil {
 		return p, err
 	}

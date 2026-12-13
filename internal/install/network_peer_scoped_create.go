@@ -155,16 +155,20 @@ func nativeScopedCreateLeaseCheck(c incus.InstanceServer, bridge, name string, b
 // Lifecycle effects preserve the already published peer policy; the
 // terminal database snapshot alone does not authorize a native change.
 func nativeScopedTerminalPolicy(ctx context.Context, db scopedLifecycleLedger, r nativePeerFreshJournalRecord) (state.ScopedTerminalPeerPolicy, error) {
+	return nativeScopedTerminalPolicyAt(ctx, nativePeerFreshJournalDir, db, r)
+}
+
+func nativeScopedTerminalPolicyAt(ctx context.Context, dir string, db scopedLifecycleLedger, r nativePeerFreshJournalRecord) (state.ScopedTerminalPeerPolicy, error) {
 	var zero state.ScopedTerminalPeerPolicy
 	policy, err := db.ReadScopedTerminalPeerPolicy(ctx, r.Project, r.Bridge)
 	if err != nil {
 		return zero, err
 	}
-	original, initial, err := nativePeerFreshVerifiedPlan()
+	original, initial, err := nativePeerFreshVerifiedPlanAt(dir)
 	if err != nil || original.Project != r.Project || original.Bridge != r.Bridge {
 		return zero, errors.New("scoped lifecycle root identity mismatch")
 	}
-	_, last, err := scopedPeerBootCurrentContext(ctx, nativePeerFreshJournalDir, 0, original, initial, "")
+	_, last, err := scopedPeerBootCurrentContext(ctx, dir, 0, original, initial, "")
 	if err != nil || !slices.Equal(last.Active, policy.Active) {
 		return zero, errors.New("scoped lifecycle policy differs from published root policy")
 	}
@@ -179,7 +183,11 @@ type scopedLifecycleLedger interface {
 }
 
 func nativeScopedLifecycleInventory(ctx context.Context, c incus.InstanceServer, db scopedLifecycleLedger, r nativePeerFreshJournalRecord, nw *api.Network, pending string, pendingACL string, absentUUID string) error {
-	policy, err := nativeScopedTerminalPolicy(ctx, db, r)
+	return nativeScopedLifecycleInventoryAt(ctx, nativePeerFreshJournalDir, c, db, r, nw, pending, pendingACL, absentUUID)
+}
+
+func nativeScopedLifecycleInventoryAt(ctx context.Context, dir string, c incus.InstanceServer, db scopedLifecycleLedger, r nativePeerFreshJournalRecord, nw *api.Network, pending string, pendingACL string, absentUUID string) error {
+	policy, err := nativeScopedTerminalPolicyAt(ctx, dir, db, r)
 	if err != nil {
 		return err
 	}

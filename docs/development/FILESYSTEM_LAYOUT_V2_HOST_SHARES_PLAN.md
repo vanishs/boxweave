@@ -231,6 +231,42 @@ active scope takes precedence.
    installed lab, including representative interruption and conflict
    refusal. Record evidence before proceeding to downgrade.
 
+### P2 implementation checkpoint (partial)
+
+- The released v1.6.0 identity is now pinned to its exact build, lineage,
+  and published amd64/arm64 SHA-256; a missing layout field alone is not
+  sufficient to infer Layout v1.
+- The existing external-file witness can retain the original root labels
+  when observing a renamed state/scoped tree. Contents and inode
+  replacement still fail the original comparison. Same-layout hashing
+  retains its previous labels and ordering.
+- The cold directory-move primitive captures the original device, inode,
+  ownership and mode, requires same-mount trusted parents and no mounted
+  descendants, and uses no-replace rename and parent fsync. Reconciliation
+  accepts exactly one endpoint containing the original inode. Unit tests
+  cover interruption after rename, endpoint conflict, replacement,
+  symlink, wrong parent authority, and a real synthetic SQLite database
+  with integrity/row/inode continuity on both directions of the move.
+- The Forward native observer can explicitly select either fixed state
+  and scoped journal path. Ordinary maintenance and lifecycle entry
+  points continue to require Layout v2; no caller-selectable Host path or
+  public migration API was introduced.
+- Source regression in the disposable PR293 fresh lab:
+  operation `7c0ffd8b04eef61376841be54fc6ede1`, verified guest exit 0,
+  `go test ./internal/install ./internal/hostlayout -count=1` passed.
+  This is unit/source proof, not installed migration proof. The new move
+  primitive and legacy observer are not yet connected to an admitted
+  cross-layout transaction.
+
+Remaining P2: bind the exact source review and fixed move identities
+to the existing Forward receipt and legacy fence, implement resumable
+fixed sequence and old/new account/unit/manifest activation, adapt the
+installer wrapper and recovery entry, and verify a populated actual
+published v1.6.0 installation. Keep the unsupported route refusal until
+the complete coordinator is ready. P3 remains open and requires the
+exact legacy binary handoff and installed roundtrip; synthetic reverse
+renames alone do not establish downgrade support.
+
 ---
 
 ## Historical P0 research (retained, not active task requirements)

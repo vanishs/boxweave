@@ -22,6 +22,8 @@ import (
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/vanishs/boxweave/internal/state"
 	"golang.org/x/sys/unix"
+
+	"github.com/vanishs/boxweave/internal/hostlayout"
 )
 
 func forwardLedger(ctx context.Context, p Plan, cold bool, review ForwardUpgradeReview) (state.MaintenanceLedger, string, error) {
@@ -365,6 +367,16 @@ func forwardNativeObservedVersion(ctx context.Context, p Plan, l state.Maintenan
 	return forwardNativeObservedProject(ctx, p, l, advisePreparation, version, nil, "target")
 }
 func forwardNativeObservedProject(ctx context.Context, p Plan, l state.MaintenanceLedger, advisePreparation bool, version int, evolution *ForwardProjectEvolution, required string) (ForwardNativeWitness, error) {
+	return forwardNativeObservedLayout(ctx, p, l, advisePreparation, version, evolution, required, hostlayout.LayoutV2)
+}
+
+// This is a read-only path adapter. Layout selection comes from the exact
+// original build and phase, never from an arbitrary guest or CLI path.
+func forwardNativeObservedLayout(ctx context.Context, p Plan, l state.MaintenanceLedger, advisePreparation bool, version int, evolution *ForwardProjectEvolution, required string, layout int) (ForwardNativeWitness, error) {
+	dir, err := forwardLayoutObservationDir(p, layout)
+	if err != nil {
+		return ForwardNativeWitness{}, err
+	}
 	var zero ForwardNativeWitness
 	boot, err := forwardBootEpoch()
 	if err != nil {
@@ -376,14 +388,14 @@ func forwardNativeObservedProject(ctx context.Context, p Plan, l state.Maintenan
 		incus["MainPID"] == "" || guard["ActiveEnterTimestampMonotonic"] == "" {
 		return zero, errors.New("UPGRADE_NATIVE_OR_GUARD_INACTIVE")
 	}
-	r, _, err := nativePeerFreshVerifiedPlan()
-	if err != nil || r.Project != p.Project || nativePeerFreshQuarantineReceipt(r) != nil {
+	r, _, err := nativePeerFreshVerifiedPlanAt(dir)
+	if err != nil || r.Project != p.Project || nativePeerFreshQuarantineReceiptAt(dir, r) != nil {
 		return zero, errors.New("UPGRADE_NATIVE_ROOT_SCOPE_UNVERIFIED")
 	}
-	if _, err = nativePeerFreshGuardCurrent(ctx, r.Project, r.Bridge); err != nil {
+	if _, err = nativePeerFreshGuardCurrentAt(ctx, dir, r.Project, r.Bridge); err != nil {
 		return zero, errors.New("UPGRADE_NATIVE_GUARD_UNVERIFIED")
 	}
-	pre, err := scopedForwardPreimageRead(r)
+	pre, err := scopedForwardPreimageReadAt(dir, r)
 	if err != nil {
 		return zero, errors.New("UPGRADE_NATIVE_RECORDED_PREIMAGE_UNVERIFIED")
 	}
@@ -430,7 +442,7 @@ func forwardNativeObservedProject(ctx context.Context, p Plan, l state.Maintenan
 	if err != nil {
 		return zero, errors.New("UPGRADE_NATIVE_NETWORK_LEDGER_UNVERIFIED")
 	}
-	err = nativeScopedLifecycleInventory(ctx, c, db, r, nw, "", "", "")
+	err = nativeScopedLifecycleInventoryAt(ctx, dir, c, db, r, nw, "", "", "")
 	ce := db.Close()
 	if err != nil || ce != nil {
 		return zero, errors.New("UPGRADE_NATIVE_LIFECYCLE_INVENTORY_UNVERIFIED")
@@ -441,7 +453,7 @@ func forwardNativeObservedProject(ctx context.Context, p Plan, l state.Maintenan
 	i.forwardProjectTarget = projectTarget
 	q := pre.Quarantine.NetworkACLPut
 	i.aclPut = &q
-	n := ObserveMaintenanceNative(ctx, p, i, &l)
+	n := observeMaintenanceNative(ctx, p, i, &l, layout)
 	if err := forwardNativeObservationError(n, len(l.Boxes)); err != nil {
 		return zero, err
 	}
@@ -483,12 +495,50 @@ func forwardFiles(ctx context.Context, p Plan) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return forwardFilesAt(ctx, []forwardFileRoot{
+		{path: p.StateDir, witnessPath: p.StateDir, uid: uint32(uid), state: true},
+		{path: nativePeerFreshJournalDir, witnessPath: nativePeerFreshJournalDir, uid: 0},
+	})
+}
+
+// A layout transition changes the physical path, not the approved inode
+// or the source witness label. Never derive that label from the target
+// tree, or compute a new seal after the rename.
+type forwardFileRoot struct {
+	path, witnessPath string
+	uid               uint32
+	state             bool
+}
+
+func forwardLayoutFileRoots(observed, sealed int, uid uint32) ([]forwardFileRoot, error) {
+	paths := func(layout int) (string, string, error) {
+		switch layout {
+		case hostlayout.LayoutV1:
+			return hostlayout.V1StateDir, hostlayout.V1ScopedDir, nil
+		case hostlayout.LayoutV2:
+			return hostlayout.V2StateDir, hostlayout.V2ScopedDir, nil
+		default:
+			return "", "", errors.New("UPGRADE_FILESYSTEM_LAYOUT_UNVERIFIED")
+		}
+	}
+	statePath, scopedPath, err := paths(observed)
+	if err != nil {
+		return nil, err
+	}
+	stateLabel, scopedLabel, err := paths(sealed)
+	if err != nil {
+		return nil, err
+	}
+	return []forwardFileRoot{
+		{path: statePath, witnessPath: stateLabel, uid: uid, state: true},
+		{path: scopedPath, witnessPath: scopedLabel, uid: 0},
+	}, nil
+}
+
+func forwardFilesAt(ctx context.Context, roots []forwardFileRoot) (string, error) {
 	h := sha256.New()
-	for _, root := range []struct {
-		path string
-		uid  uint32
-	}{{p.StateDir, uint32(uid)}, {nativePeerFreshJournalDir, 0}} {
-		err = filepath.WalkDir(root.path, func(path string, entry os.DirEntry, e error) error {
+	for _, root := range roots {
+		err := filepath.WalkDir(root.path, func(path string, entry os.DirEntry, e error) error {
 			if e != nil {
 				return e
 			}
@@ -499,7 +549,7 @@ func forwardFiles(ctx context.Context, p Plan) (string, error) {
 			if e != nil {
 				return e
 			}
-			if root.path == p.StateDir && (rel == "install-manifest.json" || rel == "ledger.sqlite-wal" ||
+			if root.state && (rel == "install-manifest.json" || rel == "ledger.sqlite-wal" ||
 				rel == "ledger.sqlite-shm" || rel == "ledger.sqlite.serve.lock") {
 				return nil
 			}
@@ -512,8 +562,8 @@ func forwardFiles(ctx context.Context, p Plan) (string, error) {
 				!info.IsDir() && (!info.Mode().IsRegular() || st.Nlink != 1) {
 				return errors.New("UPGRADE_EXTERNAL_STATE_UNVERIFIED")
 			}
-			fmt.Fprintf(h, "%s\x00%s\x00%d/%d/%d/%d/%d\n", root.path, rel, st.Dev, st.Ino, st.Uid, st.Gid, st.Mode)
-			if info.IsDir() || root.path == p.StateDir && rel == "ledger.sqlite" {
+			fmt.Fprintf(h, "%s\x00%s\x00%d/%d/%d/%d/%d\n", root.witnessPath, rel, st.Dev, st.Ino, st.Uid, st.Gid, st.Mode)
+			if info.IsDir() || root.state && rel == "ledger.sqlite" {
 				return nil
 			}
 			fd, e := unix.Open(path, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)

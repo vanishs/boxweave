@@ -184,7 +184,11 @@ func nativePeerFreshQuarantineSetup(ctx context.Context) error {
 }
 
 func nativePeerFreshQuarantineReceipt(r nativePeerFreshJournalRecord) error {
-	d, err := nativePeerFreshJournalOpenAt(nativePeerFreshJournalDir, 0)
+	return nativePeerFreshQuarantineReceiptAt(nativePeerFreshJournalDir, r)
+}
+
+func nativePeerFreshQuarantineReceiptAt(dir string, r nativePeerFreshJournalRecord) error {
+	d, err := nativePeerFreshJournalOpenAt(dir, 0)
 	if err != nil {
 		return err
 	}

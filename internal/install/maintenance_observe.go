@@ -392,8 +392,17 @@ func maintenanceConfig(actual, before, after any) string {
 // network preflight. Do not connect if Incus is inactive (socket activation).
 // Only the exact dedicated Project is queried, plus its pinned bridge/ACLs.
 func ObserveMaintenanceNative(ctx context.Context, p Plan, i MaintenanceInstallation, ledger *state.MaintenanceLedger) MaintenanceNative {
+	return observeMaintenanceNative(ctx, p, i, ledger, hostlayout.LayoutV2)
+}
+
+// The legacy path is permitted only inside the reviewed Forward observer;
+// public maintenance continues to require the installed v2 identity.
+func observeMaintenanceNative(ctx context.Context, p Plan, i MaintenanceInstallation, ledger *state.MaintenanceLedger, layout int) MaintenanceNative {
 	zero := MaintenanceNative{OwnershipComparison: "UNVERIFIED", Evidence: me("UNVERIFIED", "NATIVE_SCOPE_OR_SOURCE_UNVERIFIED")}
-	if os.Geteuid() != 0 || i.Adapter == "UNSUPPORTED" || i.Mode == "UNVERIFIED" || !fixedMaintenancePlan(p, hostlayout.V2Ledger) {
+	if os.Geteuid() != 0 || i.Adapter == "UNSUPPORTED" || i.Mode == "UNVERIFIED" {
+		return zero
+	}
+	if _, err := forwardLayoutObservationDir(p, layout); err != nil {
 		return zero
 	}
 	l := state.MaintenanceLedger{Project: p.Project}
