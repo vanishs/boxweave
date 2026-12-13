@@ -187,7 +187,7 @@ def main(project, receipt, candidate_sha, phase):
         # Remove only the exact test-owned schema objects, after proof.
         ARM.unlink()
         script = """import sqlite3,sys
-db=sqlite3.connect('file:/var/lib/boxweave/ledger.sqlite?mode=rw',uri=True,timeout=10)
+db=sqlite3.connect('file:/var/lib/boxweave/state/ledger.sqlite?mode=rw',uri=True,timeout=10)
 nonce,oid,state=sys.argv[1:]
 assert db.execute('SELECT nonce,original FROM p1b_test_wal_marker').fetchall() == ([(nonce,oid)] if state=='VERIFYING' else [])
 with db:

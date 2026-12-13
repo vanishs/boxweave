@@ -625,7 +625,9 @@ class ChangeScopeTests(unittest.TestCase):
         self.assertNotIn("needs: upgrade_", schema)
         for version in ("1.2.0", "1.1.0", "1.0.0"):
             self.assertIn("SCHEMA_SOURCE: " + version, schema)
-        self.assertIn("E3A_INSTALLED_REAL_COORDINATOR_CUT", schema)
+        self.assertIn("LAYOUT_V1_INSTALLED_REFUSAL=PASS", schema)
+        self.assertIn("E3A_INSTALLED_SCHEMA_EVOLUTION=PASS", schema)
+        self.assertIn('if test "$SCHEMA_SOURCE" = fresh-v9; then', schema)
         quality = (root / "quality-gate.yml").read_text()
         pr = quality.split("  pull_request:", 1)[1].split("  workflow_dispatch:", 1)[0]
         self.assertIn("types: [opened, synchronize, reopened]", pr)

@@ -69,7 +69,8 @@ else
 fi
 uid="$(id -u boxweave)"
 project="user-$uid"
-sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config incus project list --format csv >/dev/null
+service_home="$(getent passwd boxweave | cut -d: -f6)"
+sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME="$service_home" XDG_CONFIG_HOME="$service_home/.config" incus project list --format csv >/dev/null
 test "$(sudo incus project get "$project" restricted)" = true
 test "$(sudo runuser -u boxweave -- id -nG)" = incus
 proxy_before="$(sudo incus project get "$project" restricted.devices.proxy)"
@@ -118,13 +119,13 @@ if [ "$FORWARD_INSTALL_MODE" = fresh ]; then
   review="$(sed -n 's/^scoped_fresh_review_sha256=//p' "$work/scoped-plan.txt")"
   printf '%s\n' "$host_review" | grep -Ex '[a-f0-9]{64}'
   printf '%s\n' "$review" | grep -Ex '[a-f0-9]{64}'
-  test ! -e /var/lib/boxweave-scoped-peer-v2
+  test ! -e /var/lib/boxweave/scoped
   test ! -e "$installed"
   if sudo sh install.sh --apply --scoped-peer-fresh --project "$project" --local-binary "$work/candidate" --sha256 "$candidate_sha" --confirm-host-sha256 "$host_review" --scoped-fresh-review-sha256 "$(printf '%064d' 0)" > "$work/stale.log" 2>&1; then
     exit 85
   fi
   grep -Fq 'scoped fresh review digest changed' "$work/stale.log"
-  test ! -e /var/lib/boxweave-scoped-peer-v2
+  test ! -e /var/lib/boxweave/scoped
   test ! -e "$installed"
   native_preimage > "$work/native-stale.jsonl"
   cmp "$work/native-before.jsonl" "$work/native-stale.jsonl"
@@ -152,7 +153,7 @@ if [ "$FORWARD_INSTALL_MODE" = fresh ]; then
   healthy
   pid_before="$(sudo systemctl show -p MainPID --value boxweave.service)"
   old_override="$(sudo sha256sum "$dropin" | cut -d' ' -f1)"
-  old_manifest="$(sudo sha256sum /var/lib/boxweave/install-manifest.json | cut -d' ' -f1)"
+  old_manifest="$(sudo sha256sum /var/lib/boxweave/state/install-manifest.json | cut -d' ' -f1)"
   native_preimage > "$work/native-installed.jsonl"
   if sudo "$work/candidate" install-stage -project "$project" -source-binary "$work/candidate" -expect-sha256 "$candidate_sha" -scoped-fresh-review-sha256 "$review" -approve-stage > "$work/repeat-stage.log" 2>&1; then
     exit 87
@@ -160,7 +161,7 @@ if [ "$FORWARD_INSTALL_MODE" = fresh ]; then
   grep -Fq 'unsupported existing or unreadable BoxWeave installation:' "$work/repeat-stage.log"
   test "$(unit_hash)" = "$old_unit"
   test "$(sudo sha256sum "$dropin" | cut -d' ' -f1)" = "$old_override"
-  test "$(sudo sha256sum /var/lib/boxweave/install-manifest.json | cut -d' ' -f1)" = "$old_manifest"
+  test "$(sudo sha256sum /var/lib/boxweave/state/install-manifest.json | cut -d' ' -f1)" = "$old_manifest"
   test "$(sudo sha256sum "$installed" | cut -d' ' -f1)" = "$candidate_sha"
   test "$(sudo systemctl show -p MainPID --value boxweave.service)" = "$pid_before"
   native_preimage > "$work/native-repeat.jsonl"

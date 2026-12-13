@@ -28,8 +28,8 @@ echo S4_A_OAUTH_STAGE=ORIGINAL_BOX_UUID_RESOLVED
 # disposable SQLite WAL BEFORE the first native mutation is dispatched.
 key_digest="$(printf %s s4-oauth-native-one-effect-001 | sha256sum | cut -d ' ' -f 1)"
 sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR \
-  -u XDG_CONFIG_HOME HOME=/home/boxweave \
-  XDG_CONFIG_HOME=/home/boxweave/.config \
+  -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home \
+  XDG_CONFIG_HOME=/var/lib/boxweave/home/.config \
   python3 "$S4_A_WORK/s4-raw-operation-witness.py" \
   --db "$S4_A_DB" --key-digest "$key_digest" --timeout-seconds 120 \
   --events-jsonl "$S4_A_WORK/ledger/s4-native-events.jsonl" \
@@ -42,8 +42,8 @@ echo S4_A_OAUTH_STAGE=INDEPENDENT_NATIVE_WITNESS_STARTED
 # The probe runs AS the restricted installed service user against the exact
 # one-use ledger and its loopback official MCP endpoint.
 if ! sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR \
-  -u XDG_CONFIG_HOME HOME=/home/boxweave \
-  XDG_CONFIG_HOME=/home/boxweave/.config \
+  -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home \
+  XDG_CONFIG_HOME=/var/lib/boxweave/home/.config \
   GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
   "$S4_A_WORK/s4-oauth-native-probe" -db "$S4_A_DB" \
   -project "$S4_A_PROJECT" -box-id "$box_id" \

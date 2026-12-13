@@ -121,9 +121,16 @@ class FreshInstallerTests(unittest.TestCase):
             reader = Mock(return_value=review)
             with patch.object(sys, "argv", argv), patch("os.geteuid", return_value=0), patch("pwd.getpwnam", return_value=Mock(pw_uid=1001)), patch.dict(NS, {
                 "STATE_DIR": Path(folder) / "unused-state",
+                "INSTALLED_BINARY": Path(folder) / "unused-binary",
+                "INSTALLED_UNIT": Path(folder) / "unused-unit",
+                "FORWARD_RECEIPT": Path(folder) / "unused-fence",
+                "FORWARD_STAGED": Path(folder) / "unused-candidate",
+                "DOWNGRADE_COORDINATOR": Path(folder) / "unused-source",
                 "refuse_scoped_existing": Mock(),
                 "current_host_digest": Mock(return_value=OLD),
                 "scoped_review": reader,
+                "require_layout_v2": Mock(),
+                "command_json": Mock(return_value={"filesystem_layout": 2}),
             }), patch("subprocess.run") as run, patch("sys.stdout", new_callable=io.StringIO) as out:
                 NS["main"]()
                 reader.assert_called_once()
@@ -720,7 +727,7 @@ class UpgradeInstallerTests(unittest.TestCase):
     def test_main_dispatch_rejects_mixed_approval_and_avoids_release_lookup_in_recovery(self):
         with tempfile.TemporaryDirectory() as folder, patch.dict(NS, self.path_fixture(folder)), patch.dict(NS, {
                 "current_host_digest": Mock(return_value=OLD), "select_release": Mock(),
-                "original_upgrade": Mock(), "compatible_manifest": Mock()}), patch("os.geteuid", return_value=0), patch("pwd.getpwnam", return_value=Mock(pw_uid=1001)):
+                "original_upgrade": Mock(), "compatible_manifest": Mock(), "require_layout_v2": Mock()}), patch("os.geteuid", return_value=0), patch("pwd.getpwnam", return_value=Mock(pw_uid=1001)):
             NS["STATE_DIR"].mkdir()
             (NS["STATE_DIR"]/"install-manifest.json").write_text("{}")
             for argv in (

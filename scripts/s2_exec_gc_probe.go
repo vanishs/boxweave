@@ -75,7 +75,7 @@ func main() {
 		info, statErr := os.Lstat(db)
 		dir := os.Getenv("BW_S2_GC_INSTALLED_WORK")
 		require(err == nil && account.Uid == strconv.Itoa(os.Geteuid()) &&
-			project == "user-"+account.Uid && db == "/var/lib/boxweave/ledger.sqlite" &&
+			project == "user-"+account.Uid && db == "/var/lib/boxweave/state/ledger.sqlite" &&
 			statErr == nil && info.Mode().IsRegular() &&
 			strings.HasPrefix(dir, "/tmp/bw-v1-s2-ghci.") && filepath.Clean(dir) == dir &&
 			(socket == "/var/lib/incus/unix.socket.user" || socket == filepath.Join(dir, "ledger", "gc-delete-proxy.sock")) &&

@@ -197,7 +197,7 @@ func read(ctx context.Context, dir, project string) {
 	var e error
 	if os.Getenv("BW_S2_INSTALLED_SCOPED_AUTH") == "1" {
 		check(project == fmt.Sprintf("user-%d", os.Geteuid()), "fixed restricted UID mismatch")
-		st, e = state.OpenExistingRecovery("/var/lib/boxweave/ledger.sqlite")
+		st, e = state.OpenExistingRecovery("/var/lib/boxweave/state/ledger.sqlite")
 	} else {
 		st, e = state.Open(filepath.Join(dir, "ledger.sqlite"))
 	}

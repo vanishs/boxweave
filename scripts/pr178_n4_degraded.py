@@ -10,9 +10,9 @@ from mcp_testkit import LoopbackMCP, MCPToolError
 from n2_installed_lifecycle import token
 
 def main(project,receipt,original):
-    root=Path("/var/lib/boxweave-scoped-peer-v2")/("peer-"+original)
+    root=Path("/var/lib/boxweave/scoped")/("peer-"+original)
     def snapshot():
-        with sqlite3.connect("file:/var/lib/boxweave/ledger.sqlite?mode=ro",uri=True) as db:
+        with sqlite3.connect("file:/var/lib/boxweave/state/ledger.sqlite?mode=ro",uri=True) as db:
             op=db.execute("SELECT state,error_class FROM operations WHERE id=?",(original,)).fetchone()
             claims=db.execute("SELECT resource_key FROM operation_resource_claims WHERE operation_id=? ORDER BY resource_key",(original,)).fetchall()
         return op,claims,[(p.name,hashlib.sha256(p.read_bytes()).hexdigest()) for p in sorted(root.iterdir())]
@@ -24,7 +24,7 @@ def main(project,receipt,original):
     assert helper in prop(unit,"Wants").split() and helper not in prop(unit,"Requires").split()
     pid=prop(unit,"MainPID")
     assert int(pid)>0
-    with sqlite3.connect("file:/var/lib/boxweave/ledger.sqlite?mode=ro",uri=True) as db:
+    with sqlite3.connect("file:/var/lib/boxweave/state/ledger.sqlite?mode=ro",uri=True) as db:
         ids=dict(db.execute("SELECT name,uuid FROM owned_boxes WHERE state='OWNED'"))
         admitted=db.execute("SELECT COUNT(*) FROM operations WHERE action='box_peer_set'").fetchone()[0]
     with LoopbackMCP("http://127.0.0.1:18650/mcp",token=token(receipt),allow_mutations=True,timeout=60) as c:
@@ -39,7 +39,7 @@ def main(project,receipt,original):
             assert prop(unit,"MainPID")==pid
             time.sleep(1)
     assert snapshot()==before
-    with sqlite3.connect("file:/var/lib/boxweave/ledger.sqlite?mode=ro",uri=True) as db:
+    with sqlite3.connect("file:/var/lib/boxweave/state/ledger.sqlite?mode=ro",uri=True) as db:
         assert db.execute("SELECT COUNT(*) FROM operations WHERE action='box_peer_set'").fetchone()[0]==admitted
     print("PR178_N4_PARTIAL_MCP_FENCED=PASS",flush=True)
     print("PR178_N4_DEGRADED_MCP_STABLE=PASS",flush=True)

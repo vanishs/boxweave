@@ -113,7 +113,7 @@ def inspect_l2():
             "nested installed v1 service not active")
     # A read-only SQL query inside the nested guest, no token material.
     code = ("import sqlite3,sys;"
-            "c=sqlite3.connect('file:/var/lib/boxweave/ledger.sqlite?mode=ro',uri=True);"
+            "c=sqlite3.connect('file:/var/lib/boxweave/state/ledger.sqlite?mode=ro',uri=True);"
             "v=c.execute('SELECT state,box_uuid FROM operations WHERE id=?',(sys.argv[1],)).fetchone();"
             "assert v==('SUCCEEDED',sys.argv[2]),v")
     inner("python3", "-c", code, data["create_op"], data["uuid"])
@@ -216,7 +216,7 @@ def inspect_simwan6(inner_layer=False, cleaned=False):
             require(data.get(field), "missing cleanup original operation "+field)
             if inner_layer:
                 sql_op = ("import sqlite3,sys;"
-                          "c=sqlite3.connect('file:/var/lib/boxweave/ledger.sqlite?mode=ro',uri=True);"
+                          "c=sqlite3.connect('file:/var/lib/boxweave/state/ledger.sqlite?mode=ro',uri=True);"
                           "v=c.execute('SELECT state,box_uuid FROM operations WHERE id=?',(sys.argv[1],)).fetchone();"
                           "assert v==('SUCCEEDED',sys.argv[2]),v")
                 inner("python3", "-c", sql_op, data[field], data["wan6_peer_uuid"])
@@ -268,7 +268,7 @@ def inspect_simwan6(inner_layer=False, cleaned=False):
         require(data.get(field), "missing original SDK operation "+field)
         if inner_layer:
             sql_op = ("import sqlite3,sys;"
-                      "c=sqlite3.connect('file:/var/lib/boxweave/ledger.sqlite?mode=ro',uri=True);"
+                      "c=sqlite3.connect('file:/var/lib/boxweave/state/ledger.sqlite?mode=ro',uri=True);"
                       "v=c.execute('SELECT state,box_uuid,agent_ref FROM operations WHERE id=?',(sys.argv[1],)).fetchone();"
                       "assert v==('SUCCEEDED',sys.argv[2],'agent-s25-simwan6'),v")
             inner("python3", "-c", sql_op, data[field], uuid)
@@ -368,7 +368,7 @@ def nested_cleaned():
     require(not any(x.get("name")==inner_name() for x in child_list),
             "inner MCP-deleted L2 still exists")
     code = ("import sqlite3,sys;"
-            "c=sqlite3.connect('file:/var/lib/boxweave/ledger.sqlite?mode=ro',uri=True);"
+            "c=sqlite3.connect('file:/var/lib/boxweave/state/ledger.sqlite?mode=ro',uri=True);"
             "v=c.execute('SELECT state,box_uuid FROM operations WHERE id=?',(sys.argv[1],)).fetchone();"
             "assert v==('SUCCEEDED',sys.argv[2]),v")
     inner("python3","-c",code,checkpoint["delete_op"],checkpoint["uuid"])
@@ -547,7 +547,7 @@ def verify_scoped_layers():
                 "root guard not independently observed on "+name)
         code = (
             "import json,sqlite3,sys;"
-            "c=sqlite3.connect('file:/var/lib/boxweave/ledger.sqlite?mode=ro',uri=True);"
+            "c=sqlite3.connect('file:/var/lib/boxweave/state/ledger.sqlite?mode=ro',uri=True);"
             "p,u,o,a=sys.argv[1:];"
             "v=c.execute('SELECT layer,box_uuid,incarnation,state,agent_ref,native_operation_id,tracking_id FROM operations WHERE id=?',(o,)).fetchall();"
             "assert len(v)==1 and v[0][:5]==(p,u,u,'SUCCEEDED',a) and v[0][5] and v[0][6];"
@@ -579,7 +579,7 @@ def verify_dual_scope():
             "independent original identity collapsed")
     query = (
         "import sqlite3,sys;"
-        "c=sqlite3.connect('file:/var/lib/boxweave/ledger.sqlite?mode=ro',uri=True);"
+        "c=sqlite3.connect('file:/var/lib/boxweave/state/ledger.sqlite?mode=ro',uri=True);"
         "u,o=sys.argv[1:];"
         "assert not c.execute('SELECT id FROM operations WHERE work_ref=? OR box_uuid=? OR id=?',"
         "('lab/s25/dual-refused',u,o)).fetchall();"
@@ -601,7 +601,7 @@ def maintenance_snapshot():
     guard=cli("sudo","systemctl","show","boxweave-scoped-guard.service","-p","ActiveState","-p","ActiveEnterTimestampMonotonic")
     helper=cli("sudo","systemctl","show","boxweave-scoped-lifecycle.service","-p","ActiveState","-p","MainPID","-p","ActiveEnterTimestampMonotonic")
     require("ActiveState=active" in guard and "ActiveState=active" in helper, "guard/helper not active")
-    require(cli("sudo","sh","-c","test ! -e /var/lib/boxweave-installer-backup && test ! -L /var/lib/boxweave-installer-backup && echo absent")=="absent",
+    require(cli("sudo","sh","-c","test ! -e /var/lib/boxweave/installer-backup && test ! -L /var/lib/boxweave/installer-backup && echo absent")=="absent",
             "unexpected legacy backup")
     bridge="incusbr-"+project.removeprefix("user-")
     table="bw_pg_"+hashlib.sha256((project+"\x00"+bridge).encode()).hexdigest()[:16]
@@ -616,7 +616,7 @@ def maintenance_snapshot():
     # complete original effect/ownership rows, including event and lock history.
     code=(
         "import hashlib,json,sqlite3;"
-        "c=sqlite3.connect('file:/var/lib/boxweave/ledger.sqlite?mode=ro',uri=True);"
+        "c=sqlite3.connect('file:/var/lib/boxweave/state/ledger.sqlite?mode=ro',uri=True);"
         "assert c.execute('PRAGMA integrity_check').fetchone()==('ok',);"
         "assert not c.execute(\"SELECT id FROM operations WHERE state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','OBSERVING','UNKNOWN')\").fetchall();"
         "assert not c.execute(\"SELECT uuid FROM owned_boxes WHERE state!='DELETED'\").fetchall();"
@@ -627,7 +627,7 @@ def maintenance_snapshot():
     ledger=cli("sudo","python3","-c",code)
     installed=cli("sudo","sha256sum","/usr/local/bin/boxweave").split()[0]
     require(installed==os.environ["BW_S25_BINARY_SHA256"], "installed binary drifted")
-    files=cli("sudo","sha256sum","/var/lib/boxweave/install-manifest.json",
+    files=cli("sudo","sha256sum","/var/lib/boxweave/state/install-manifest.json",
               "/etc/systemd/system/boxweave.service",
               "/etc/systemd/system/boxweave-scoped-guard.service",
               "/etc/systemd/system/boxweave-scoped-lifecycle.service")

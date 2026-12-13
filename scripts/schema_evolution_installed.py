@@ -18,6 +18,8 @@ from install_core import HISTORICAL_PREPARATION, FORWARD_SCHEMA_ROUTES, FORWARD_
 
 ROUTE = FORWARD_SCHEMA_ROUTES[((FORWARD_BASELINE, 8), (CURRENT_FORWARD_BASELINE, 9))]
 from n2_installed_lifecycle import tty_run
+from layout_v1_rejection import verify_legacy_refusal
+from install_core import LAYOUT_V2_FORWARD_FENCE, LAYOUT_V2_FORWARD_CANDIDATE, LAYOUT_V2_LEDGER
 
 INSTALLED = Path("/usr/local/bin/boxweave")
 FENCE = Path("/var/lib/boxweave-forward-upgrade-v1.json")
@@ -259,6 +261,9 @@ def main(project, source_dir, source_sha, first, second):
     assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
     source = os.environ["SCHEMA_SOURCE"]
     assert source in ("1.0.0", "1.1.0", "1.2.0", "1.3.2", "fresh-v9")
+    global FENCE, STAGED, LEDGER
+    if source == "fresh-v9":
+        FENCE, STAGED, LEDGER = map(Path, (LAYOUT_V2_FORWARD_FENCE, LAYOUT_V2_FORWARD_CANDIDATE, LAYOUT_V2_LEDGER))
     target_schema = 9
     first_version, second_version = ("1.4.0-rc.1", "1.4.0-rc.2")
     wrapper = "install.sh"
@@ -296,51 +301,24 @@ def main(project, source_dir, source_sha, first, second):
         old_project = project_config()
         old_inode = LEDGER.stat().st_ino
         if source != "fresh-v9":
-            planned = review(a, first, project)
-            assert planned["source"]["build"]["state_schema"] == 8
-            assert planned["target"]["build"]["state_schema"] == target_schema
-            assert (planned.get("schema_route") or []) == ROUTE
-            if source in ("1.2.0", "1.1.0", "1.0.0"):
-                assert planned["ready"] and not planned["blockers"]
-                evolution = planned.get("project_evolution")
-                assert evolution and evolution["changes"], "expected reviewed target Project evolution"
-                expected = dict(old_project)
-                for row in evolution["changes"]:
-                    assert row["present"] == (row["key"] in old_project)
-                    assert old_project.get(row["key"], "") == row["actual"]
-                    expected[row["key"]] = row["expected"]
-                print("E3C_REVIEWED_PROJECT_KEYS", source, ",".join(row["key"] for row in evolution["changes"]), flush=True)
-
-            if planned.get("blockers") == [HISTORICAL_PREPARATION]:
-                # Reuse the existing exact terminal test driver. This is a
-                # dedicated hosted fixture, not automated production consent.
-                tty_run(["sh", "install.sh", "--upgrade", "--interactive", "--project", project,
-                         "--local-binary", str(a), "--sha256", first],
-                        [(b"to approve the controller pause:", "STOP " + project + " FOR 1.4.0-rc.1"),
-                         (b"to approve this exact historical Project review:", "PREPARE " + project + " FOR 1.4.0-rc.1"),
-                         (b"to approve this exact plan:", "UPGRADE " + project + " TO 1.4.0-rc.1")])
-            elif source == "1.3.2":
-                interrupt_migration(a, first, project, planned, folder, wrapper)
-            else:
-                wrapped_upgrade(a, first, project, planned, wrapper)
+            verify_legacy_refusal(a, first, project, wrapper)
+            assert digest(INSTALLED) == source_sha and LEDGER.stat().st_ino == old_inode
+            assert project_config() == old_project and pid(project, create_args["name"]) == native_pid
+            with LoopbackMCP(token=token, allow_mutations=True, timeout=60) as client:
+                assert client.host_status()["schema_version"] == 8
+                assert receipt_identity(client.operation_get(original["operation_id"])) == receipt_identity(original)
+                guest_output(client, seed, b"schema-evolution-proof")
+                read = call_op(client, "box_exec", {"box_id": box_id, "argv": ["cat", "/tmp/schema-evolution-proof"]}, "read-after-refusal")
+                guest_output(client, read, b"schema-evolution-proof")
+            print("LAYOUT_V1_INSTALLED_REFUSAL=PASS", source, os.environ["SCHEMA_HEAD"], flush=True)
+            return
         assert digest(INSTALLED) == first and LEDGER.stat().st_ino == old_inode
-        if source in ("1.2.0", "1.1.0", "1.0.0"):
-            assert project_config() == expected, "unexpected Project changes"
-            assert project_config()["restricted.devices.gpu"] == "allow"
-            print("E3C_PROJECT_EVOLUTION_VERIFIED", source, flush=True)
-
         assert not FENCE.exists() and not STAGED.exists()
         with LoopbackMCP(token=token, allow_mutations=True, timeout=60) as client:
             verify(client, project, first_version, target_schema, box_id, original, create_args, native_pid)
             guest_output(client, seed, b"schema-evolution-proof")
             read = call_op(client, "box_exec", {"box_id": box_id, "argv": ["cat", "/tmp/schema-evolution-proof"]}, "read-after-v8")
             guest_output(client, read, b"schema-evolution-proof")
-        if source in ("1.2.0", "1.1.0", "1.0.0"):
-            # Owner acceptance: normal historical-to-target upgrade plus
-            # exact native/guest/actor/replay continuity is the stage gate.
-            # The separate baseline jobs retain v8-to-v8 coverage.
-            print("E3A_INSTALLED_SCHEMA_EVOLUTION=PASS", source, os.environ["SCHEMA_HEAD"], flush=True)
-            return
         planned = review(b, second, project)
         assert not planned.get("schema_route") and planned["source"]["build"]["state_schema"] == target_schema
         wrapped_upgrade(b, second, project, planned, wrapper)
@@ -349,8 +327,6 @@ def main(project, source_dir, source_sha, first, second):
             verify(client, project, second_version, target_schema, box_id, original, create_args, native_pid)
             read = call_op(client, "box_exec", {"box_id": box_id, "argv": ["cat", "/tmp/schema-evolution-proof"]}, "read-after-same-schema")
             guest_output(client, read, b"schema-evolution-proof")
-            if source == "1.3.2":
-                verify_native_labels(client, project, box_id, create_args["name"], native_pid)
         assert not FENCE.exists() and not STAGED.exists()
         # Independent SQLite observation after actual coordinator completion.
         with closing(sqlite3.connect(LEDGER.as_uri() + "?mode=ro", uri=True)) as db:

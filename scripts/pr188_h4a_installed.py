@@ -9,7 +9,7 @@ import sys
 from mcp_testkit import LoopbackMCP
 from n2_installed_lifecycle import token, pid
 
-DB = "file:/var/lib/boxweave/ledger.sqlite?mode=ro"
+DB = "file:/var/lib/boxweave/state/ledger.sqlite?mode=ro"
 CTL = "boxweave.service"
 
 def rejected(c, name, args, code):

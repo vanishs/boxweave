@@ -33,7 +33,7 @@ sudo chmod 0700 "$sqlite_full_dir"
 test "$(sudo stat -Lc '%d' "$sqlite_full_dir")" != "$(stat -Lc '%d' /)"
 sqlite_full_db="$sqlite_full_dir/ledger.sqlite"
 sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME \
-  HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config \
+  HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config \
   "$candidate" token-create -db "$sqlite_full_db" \
   > "$work/sqlite-full-admin.secret"
 chmod 0600 "$work/sqlite-full-admin.secret"
@@ -42,7 +42,7 @@ test -n "$sqlite_full_token"
 s2_sqlite_full() {
   sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME \
     GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
-    HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config \
+    HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config \
     BW_S2_FSYNC_DB="$sqlite_full_db" BW_S2_FSYNC_TOKEN="$sqlite_full_token" \
     BW_S2_FSYNC_PROJECT="$project" BW_S2_FSYNC_ARM_FILE="$sqlite_full_dir/unused" \
     "$probe" "$1"

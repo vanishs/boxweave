@@ -26,7 +26,7 @@ def snapshot(project):
     for path in (f"/1.0/projects/{project}", f"/1.0/profiles/default?project={project}"):
         native.append(json.loads(run("incus", "query", path)))
     pid = run("systemctl", "show", "boxweave.service", "-p", "MainPID", "--value").strip()
-    paths = ("/usr/local/bin/boxweave", "/var/lib/boxweave/install-manifest.json",
+    paths = ("/usr/local/bin/boxweave", "/var/lib/boxweave/state/install-manifest.json",
              "/etc/systemd/system/boxweave.service")
     hashes = [hashlib.sha256(Path(p).read_bytes()).hexdigest() for p in paths]
     return normalized(native), pid, hashes

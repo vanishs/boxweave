@@ -19,7 +19,7 @@ from n2_installed_lifecycle import op, pid, token, tty_run
 from pr178_n2_scoped_lifecycle import binding
 
 BIN = "/usr/local/bin/boxweave"
-DB = "file:/var/lib/boxweave/ledger.sqlite?mode=ro"
+DB = "file:/var/lib/boxweave/state/ledger.sqlite?mode=ro"
 PORT = 18080
 FORWARD = 18082
 # A fixed response, not a directory listing or application data.
@@ -86,8 +86,8 @@ def second_install(project, first_receipt, candidate, digest, old_ids, incus_pid
     # pr182 already proved its sentinel Project and ACL unchanged. The
     # caller removes only those exact CI-created fixtures, never foreign
     # resources from the production installer/uninstaller.
-    assert not Path("/var/lib/boxweave").exists()
-    assert not Path("/var/lib/boxweave-retired").exists()
+    assert not Path("/var/lib/boxweave/state").exists()
+    assert not Path("/var/lib/boxweave/retired").exists()
     assert not Path("/usr/local/bin/boxweave").exists()
     assert pid("incus.service")==incus_pid
     tty_run(["sh","install.sh","--interactive","--scoped-peer-fresh","--project",project,

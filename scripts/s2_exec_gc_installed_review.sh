@@ -22,7 +22,7 @@ case "$work" in
   *) echo "S2_INSTALLED_GC_REVIEW_BLOCKED: outside disposable directory" >&2; exit 92 ;;
 esac
 if test "${BW_S2_INSTALLED_SCOPED_GC:-0}" = 1; then
-  test "$source_db" = /var/lib/boxweave/ledger.sqlite
+  test "$source_db" = /var/lib/boxweave/state/ledger.sqlite
 else
   test "$source_db" = "$work/mcp-quota-ledger/ledger.sqlite"
 fi
@@ -49,7 +49,7 @@ fi
 sudo test -f "$source_db"
 echo "S2_GC_INSTALLED_DISPOSABLE_CANONICAL_PATH_PRECHECK=PASS"
 if test "${BW_S2_INSTALLED_SCOPED_GC:-0}" != 1; then
-if [ -e /var/lib/boxweave ] || [ -e /usr/local/bin/boxweave ] ||
+if [ -e /var/lib/boxweave/state ] || [ -e /usr/local/bin/boxweave ] ||
    [ -e /etc/systemd/system/boxweave.service ]; then
   echo "S2_INSTALLED_GC_REVIEW_BLOCKED: existing install identity" >&2
   exit 93
@@ -71,7 +71,7 @@ PY
 # copies the original REVIEW_REQUIRED receipt to the new canonical test DB.
 # The root-reviewed release changes only this installed clone; it does not
 # dispatch a second native DELETE or reset the independent original ledger.
-sudo python3 - "$source_db" /var/lib/boxweave/ledger.sqlite "$operation" "$native" "$uuid" <<'PY'
+sudo python3 - "$source_db" /var/lib/boxweave/state/ledger.sqlite "$operation" "$native" "$uuid" <<'PY'
 import sqlite3,sys
 src,dest,op,native,uuid=sys.argv[1:]
 with sqlite3.connect(f"file:{src}?mode=ro",uri=True) as original:
@@ -82,8 +82,8 @@ with sqlite3.connect(f"file:{src}?mode=ro",uri=True) as original:
     with sqlite3.connect(dest) as cloned:
         original.backup(cloned)
 PY
-sudo chown boxweave:incus /var/lib/boxweave/ledger.sqlite
-sudo chmod 0600 /var/lib/boxweave/ledger.sqlite
+sudo chown boxweave:incus /var/lib/boxweave/state/ledger.sqlite
+sudo chmod 0600 /var/lib/boxweave/state/ledger.sqlite
 
 else
   # Fixed actual installed ledger, exact original, never stage a clone.
@@ -99,14 +99,14 @@ recover_gc() {
   reviewer="$1"
   shift
   sudo /usr/local/bin/boxweave recover \
-    -db /var/lib/boxweave/ledger.sqlite -project "$project" \
+    -db /var/lib/boxweave/state/ledger.sqlite -project "$project" \
     -incus-socket "$socket" -service-user boxweave \
     -operation "$operation" -stream stdout \
     -reviewer "$reviewer" -approve-local "$@"
 }
 # Privilege and consent are necessary even if an actor knows all original IDs.
 if sudo runuser -u boxweave -- /usr/local/bin/boxweave recover \
-    -db /var/lib/boxweave/ledger.sqlite -project "$project" \
+    -db /var/lib/boxweave/state/ledger.sqlite -project "$project" \
     -incus-socket "$socket" -service-user boxweave \
     -operation "$operation" -stream stdout -reviewer ci-reviewer \
     -action gc-inspect -approve-local > "$work/gc-nonroot-denied.txt" 2>&1; then
@@ -114,7 +114,7 @@ if sudo runuser -u boxweave -- /usr/local/bin/boxweave recover \
   exit 94
 fi
 if sudo /usr/local/bin/boxweave recover \
-    -db /var/lib/boxweave/ledger.sqlite -project "$project" \
+    -db /var/lib/boxweave/state/ledger.sqlite -project "$project" \
     -incus-socket "$socket" -service-user boxweave \
     -operation "$operation" -stream stdout -reviewer ci-reviewer \
     -action gc-inspect > "$work/gc-no-approval-denied.txt" 2>&1; then
@@ -174,7 +174,7 @@ if recover_gc ci-reviewer -action gc-release -challenge "$challenge" \
   echo "S2_GC_FAIL: replay of consumed review challenge accepted" >&2
   exit 98
 fi
-sudo python3 - /var/lib/boxweave/ledger.sqlite "$operation" <<'PY'
+sudo python3 - /var/lib/boxweave/state/ledger.sqlite "$operation" <<'PY'
 import sqlite3,sys
 with sqlite3.connect(f"file:{sys.argv[1]}?mode=ro",uri=True) as db:
     state=db.execute("SELECT state FROM exec_output_gc WHERE operation_id=? AND stream='stdout'",(sys.argv[2],)).fetchone()

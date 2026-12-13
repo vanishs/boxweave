@@ -225,7 +225,7 @@ func main() {
 	var err error
 	if scoped() {
 		check(project == fmt.Sprintf("user-%d", os.Geteuid()), "installed restricted UID mismatch")
-		st, err = state.OpenExistingRecovery("/var/lib/boxweave/ledger.sqlite")
+		st, err = state.OpenExistingRecovery("/var/lib/boxweave/state/ledger.sqlite")
 	} else {
 		st, err = state.Open(filepath.Join(dir, "ledger.sqlite"))
 	}

@@ -18,8 +18,8 @@ from mcp_testkit import LoopbackMCP
 from n2_installed_lifecycle import op, pid, token
 from pr178_n2_scoped_lifecycle import acls, binding, incus, instance, verify
 
-DB = "file:/var/lib/boxweave/ledger.sqlite"
-ROOT = Path("/var/lib/boxweave-scoped-peer-v2")
+DB = "file:/var/lib/boxweave/state/ledger.sqlite"
+ROOT = Path("/var/lib/boxweave/scoped")
 NAME = "p1b-recovery-final-cut"
 TRIGGER = "p1b_only_ci_final_commit_fault"
 

@@ -136,7 +136,7 @@ func main() {
 	path := filepath.Join(dir, "ledger.sqlite")
 	if scoped {
 		must(project == fmt.Sprintf("user-%d", os.Geteuid()), "exact restricted UID mismatch")
-		path = "/var/lib/boxweave/ledger.sqlite"
+		path = "/var/lib/boxweave/state/ledger.sqlite"
 	}
 	db, e := sql.Open("sqlite3", "file:"+path+"?mode=ro&_query_only=1&_busy_timeout=5000")
 	if !scoped {

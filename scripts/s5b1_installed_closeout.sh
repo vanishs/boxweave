@@ -25,7 +25,7 @@ fi
 # must report actual success; missing journals must refuse, not create.
 bw=/usr/local/bin/boxweave
 service_cli() {
-  sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config "$bw" "$@"
+  sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config "$bw" "$@"
 }
 for leaf in build-info install-status native-prepare-status native-prereq-plan; do
   sudo "$bw" "$leaf" -project "$project" > "$work/private/cli-$leaf.json"
@@ -257,7 +257,7 @@ PY
  retirement)
   # Compatible VM, not the nested environment. Never modify drop-ins.
   test -z "$(sudo systemctl show boxweave.service -p DropInPaths --value)"
-  test ! -e /var/lib/boxweave-installer-backup
+  test ! -e /var/lib/boxweave/installer-backup
   # Preserve and check actual native topology before/after retirement.
   sudo incus storage list --format csv -c n > "$work/private/storage.before"
   sudo incus network list --format csv -c n > "$work/private/networks.before"
@@ -286,8 +286,8 @@ PY
   printf 'REMOVE %s\n' "$project" | sudo script -q -e -c "sh uninstall.sh --full --project $project" /dev/null > "$work/private/guided-retirement.log" 2>&1
   sudo test ! -e "$bw"
   sudo test ! -e /etc/systemd/system/boxweave.service
-  sudo test ! -e /var/lib/boxweave
-  sudo test ! -e /var/lib/boxweave-native-prereq-v1.json
+  sudo test ! -e /var/lib/boxweave/state
+  sudo test ! -e /var/lib/boxweave/maintenance/boxweave-native-prereq-v1.json
   ! sudo systemctl is-active --quiet boxweave.service
   sudo systemctl is-active --quiet incus.service
   test -z "$(sudo incus list --all-projects --format csv -c n)"
@@ -297,7 +297,7 @@ PY
   for kind in storage networks projects; do cmp "$work/private/$kind.before" "$work/private/$kind.after"; done
   sudo python3 - "$binary_sha" <<'PY'
 import pathlib,json,hashlib,sqlite3,stat,sys
-root=pathlib.Path('/var/lib/boxweave-retired')
+root=pathlib.Path('/var/lib/boxweave/retired')
 assert root.stat().st_uid==0 and stat.S_IMODE(root.stat().st_mode)==0o700
 items=list(root.glob('retired-*')); assert len(items)==1
 p=items[0]
@@ -307,7 +307,7 @@ for f in p.iterdir(): assert f.is_file() and not f.is_symlink() and f.stat().st_
 with sqlite3.connect('file:'+str(p/'state-ledger.sqlite')+'?mode=ro',uri=True) as db:
  assert db.execute('pragma integrity_check').fetchone()[0]=='ok'
  assert db.execute('select version from schema_version').fetchone()[0]==5
-assert json.load(open('/var/lib/boxweave-uninstall-v1-audit.json'))['status']=='COMPLETE'
+assert json.load(open('/var/lib/boxweave/maintenance/boxweave-uninstall-v1-audit.json'))['status']=='COMPLETE'
 PY
   echo S5B1_ACTUAL_GUIDED_FULL_RETIREMENT_ARCHIVE_AND_INCUS_PRESERVED=PASS
   ;;

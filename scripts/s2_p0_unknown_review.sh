@@ -9,7 +9,7 @@ case "$work" in /tmp/bw-v1-s2-ghci.*) ;; *) exit 92;; esac
 case "$lab" in "$work"/p0-before|"$work"/p0-after) ;; *) exit 93;; esac
 test "$socket" = /var/lib/incus/unix.socket.user
 test "$project" = "user-$(id -u boxweave)"
-sudo test -f /var/lib/boxweave/install-manifest.json
+sudo test -f /var/lib/boxweave/state/install-manifest.json
 sudo /usr/local/bin/boxweave install-status -project "$project" \
   -incus-socket "$socket" -service-user boxweave > "$work/p0-installed-status.json"
 operation="$(sudo python3 - "$lab/original.json" "$uuid" <<'PY'
@@ -19,7 +19,7 @@ assert v["box_id"]==sys.argv[2] and len(v["update_id"])==32
 print(v["update_id"])
 PY
 )"
-sudo python3 - "$lab/ledger.sqlite" /var/lib/boxweave/ledger.sqlite "$operation" <<'PY'
+sudo python3 - "$lab/ledger.sqlite" /var/lib/boxweave/state/ledger.sqlite "$operation" <<'PY'
 import sqlite3,sys
 src,dst,op=sys.argv[1:]
 with sqlite3.connect(f"file:{src}?mode=ro",uri=True) as old:
@@ -28,21 +28,21 @@ with sqlite3.connect(f"file:{src}?mode=ro",uri=True) as old:
     with sqlite3.connect(dst) as target:
         old.backup(target)
 PY
-sudo chown boxweave:incus /var/lib/boxweave/ledger.sqlite
-sudo chmod 0600 /var/lib/boxweave/ledger.sqlite
+sudo chown boxweave:incus /var/lib/boxweave/state/ledger.sqlite
+sudo chmod 0600 /var/lib/boxweave/state/ledger.sqlite
 recover_p0() {
   sudo /usr/local/bin/boxweave recover \
-    -db /var/lib/boxweave/ledger.sqlite -project "$project" \
+    -db /var/lib/boxweave/state/ledger.sqlite -project "$project" \
     -incus-socket "$socket" -service-user boxweave \
     -operation "$operation" -reviewer p0-reviewer -approve-local "$@"
 }
 if sudo runuser -u boxweave -- /usr/local/bin/boxweave recover \
-    -db /var/lib/boxweave/ledger.sqlite -project "$project" \
+    -db /var/lib/boxweave/state/ledger.sqlite -project "$project" \
     -incus-socket "$socket" -service-user boxweave \
     -operation "$operation" -reviewer p0-reviewer \
     -action inspect -approve-local > "$work/p0-nonroot-denied.txt" 2>&1; then exit 94; fi
 if sudo /usr/local/bin/boxweave recover \
-    -db /var/lib/boxweave/ledger.sqlite -project "$project" \
+    -db /var/lib/boxweave/state/ledger.sqlite -project "$project" \
     -incus-socket "$socket" -service-user boxweave \
     -operation "$operation" -reviewer p0-reviewer \
     -action inspect > "$work/p0-unapproved-denied.txt" 2>&1; then exit 95; fi
@@ -82,7 +82,7 @@ PY
 if recover_p0 -action release -challenge "$challenge" \
     -confirm-uuid "$uuid" -reason "$reason" -acknowledge-uncertain-native \
     > "$work/p0-unknown-replay-denied.txt" 2>&1; then exit 97; fi
-sudo python3 - /var/lib/boxweave/ledger.sqlite "$operation" <<'PY'
+sudo python3 - /var/lib/boxweave/state/ledger.sqlite "$operation" <<'PY'
 import sqlite3,sys
 with sqlite3.connect(f"file:{sys.argv[1]}?mode=ro",uri=True) as db:
     assert db.execute("SELECT state FROM operations WHERE id=?",(sys.argv[2],)).fetchone()==("UNKNOWN",)

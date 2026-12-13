@@ -10,7 +10,7 @@ test "$(realpath "$work")" = "$work"
 test "$(stat -c '%u' "$work")" = "$(id -u)"
 test "$(git rev-parse HEAD)" = "${N2_EXACT_HEAD:?}"
 test "$project" = "user-$(id -u boxweave)"
-test ! -e /var/lib/boxweave
+test ! -e /var/lib/boxweave/state
 test ! -e /usr/local/bin/boxweave
 test ! -e "$work/noquota-only.img"
 test ! -e "$work/noquota-mounted"

@@ -52,9 +52,9 @@ echo S25_LAB_NATIVE_INCUS_7_6_INITIALIZED=PASS
 sudo useradd --create-home --gid incus --shell /usr/sbin/nologin boxweave
 uid="$(id -u boxweave)"
 project="user-$uid"
-sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config incus project list --format csv >/dev/null
+sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config incus project list --format csv >/dev/null
 test "$(sudo incus project get "$project" restricted)" = true
-if sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config incus project show default >/dev/null 2>&1; then
+if sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config incus project show default >/dev/null 2>&1; then
  echo S25_FAIL_FOREIGN_PROJECT_ACCESS >&2; exit 83
 fi
 echo S25_LAB_FOREIGN_NATIVE_PROJECT_DENIED=PASS
@@ -91,14 +91,14 @@ S25_PREREQ_ASSERT
 echo S25_LAB_NATIVE_PREREQ_EIGHT_CHECKS=PASS
 
 sudo /usr/local/bin/boxweave-s25-candidate install-stage -project "$project" -source-binary /usr/local/bin/boxweave-s25-candidate -expect-sha256 "$binary_sha" -approve-stage > "$work/private/stage.json"
-sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config /usr/local/bin/boxweave doctor -project "$project" > "$proof/doctor.json"
+sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config /usr/local/bin/boxweave doctor -project "$project" > "$proof/doctor.json"
 python3 - "$proof/doctor.json" <<'S25_DOCTOR_ASSERT'
 import json,sys
 s=json.load(open(sys.argv[1]))
 assert s["ready"] and s["native"]["ready"],s
 S25_DOCTOR_ASSERT
 for name in admin1 admin2; do
- sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config /usr/local/bin/boxweave token-create > "$work/private/$name.receipt"
+ sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config /usr/local/bin/boxweave token-create > "$work/private/$name.receipt"
  chmod 0600 "$work/private/$name.receipt"
  # The CLI emits a two-line issuance receipt, while token_from_file
  # requires a single-line fixture. Reject malformed or duplicate records

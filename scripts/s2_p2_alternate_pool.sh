@@ -21,7 +21,7 @@ db="$lab/ledger.sqlite"
 actor() {
  sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME \
   GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
-  HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config "$@"
+  HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config "$@"
 }
 actor "$work/boxweave" token-create -db "$db" > "$work/p2-alt-token.secret"
 chmod 0600 "$work/p2-alt-token.secret"

@@ -23,7 +23,7 @@ chmod 0711 "$work"
 cp "$n2/s2-p1-list-debugger-probe" "$work/s2-p1-list-debugger-probe"
 sudo python3 - <<'CHECK'
 import sqlite3
-with sqlite3.connect("file:/var/lib/boxweave/ledger.sqlite?mode=ro",uri=True) as c:
+with sqlite3.connect("file:/var/lib/boxweave/state/ledger.sqlite?mode=ro",uri=True) as c:
     assert not c.execute("SELECT id FROM operations WHERE state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')").fetchall()
     assert not c.execute("SELECT id FROM operations WHERE work_ref LIKE 'lab/p1-debugger-list-%'").fetchall()
 CHECK

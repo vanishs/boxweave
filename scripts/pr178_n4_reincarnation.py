@@ -10,7 +10,7 @@ from pr178_n2_scoped_lifecycle import binding,verify,acls
 from pr178_n4_native import guest,UDP,SERVER
 
 def main(project,receipt):
-    with sqlite3.connect("file:/var/lib/boxweave/ledger.sqlite?mode=ro",uri=True) as db:
+    with sqlite3.connect("file:/var/lib/boxweave/state/ledger.sqlite?mode=ro",uri=True) as db:
         ids=dict(db.execute("SELECT name,uuid FROM owned_boxes WHERE state='OWNED' AND name IN ('n4-a','n4-b','n4-c','n4-d')"))
     assert len(ids)==4
     a,b,cid,d=[ids["n4-"+n] for n in "abcd"]

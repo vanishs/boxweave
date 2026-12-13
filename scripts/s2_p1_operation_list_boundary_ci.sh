@@ -73,7 +73,7 @@ uid="$(id -u boxweave)"
 project="user-$uid"
 socket=/var/lib/incus/unix.socket.user
 actor() {
- sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config "$@"
+ sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config "$@"
 }
 actor incus project list --format csv >/dev/null
 test "$(sudo incus project get "$project" restricted)" = true

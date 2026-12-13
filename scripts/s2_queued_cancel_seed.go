@@ -27,7 +27,7 @@ func main() {
 		account, err := user.Lookup("boxweave")
 		info, statErr := os.Lstat(db)
 		disposableDB = err == nil && account.Uid == strconv.Itoa(os.Geteuid()) &&
-			project == "user-"+account.Uid && db == "/var/lib/boxweave/ledger.sqlite" &&
+			project == "user-"+account.Uid && db == "/var/lib/boxweave/state/ledger.sqlite" &&
 			statErr == nil && info.Mode().IsRegular()
 	}
 	if !disposableDB || !strings.HasPrefix(project, "user-") || !strings.HasPrefix(token, "bw1_") ||

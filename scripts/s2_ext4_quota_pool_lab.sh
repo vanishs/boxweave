@@ -7,7 +7,7 @@ case "${work:?}" in /tmp/bw-v1-s2-ghci.*|/tmp/bw-n2-installed.*) ;; *) exit 88 ;
 test "$(realpath "$work")" = "$work"
 test "$(stat -c '%u' "$work")" = "$(id -u)"
 
-test ! -e /var/lib/boxweave
+test ! -e /var/lib/boxweave/state
 test ! -e /usr/local/bin/boxweave
 test ! -e "$work/exclusive-block.img"
 test ! -e "$work/mounted"
