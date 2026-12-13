@@ -65,6 +65,16 @@ func nativeScopedCreateBindingCheck(inst *api.Instance, p state.ScopedCreateOrig
 }
 
 func nativeScopedCreateShapeCheck(inst *api.Instance, p state.ScopedCreateOriginalProof, acl string, boot, egress, running bool) error {
+	if err := nativeScopedCreateConfigCheck(inst, p, acl, boot, egress, running); err != nil {
+		return err
+	}
+	// Configuration proof is insufficient: the real mount must also exist.
+	return hostshares.VerifyInstance(inst)
+}
+
+// Pure configuration validation. No native or filesystem effect; callers
+// of the production shape check still require the independent mount proof.
+func nativeScopedCreateConfigCheck(inst *api.Instance, p state.ScopedCreateOriginalProof, acl string, boot, egress, running bool) error {
 	if inst == nil || inst.Project != p.Intent.Project || inst.Name != p.Intent.Name || inst.Config["user.boxweave.create_operation"] != p.OriginalID ||
 		inst.Config["volatile.uuid"] == "" || inst.Config["volatile.uuid.generation"] != inst.Config["volatile.uuid"] ||
 		(p.ImageFingerprint != "" && inst.Config["volatile.base_image"] != p.ImageFingerprint) ||
@@ -76,9 +86,6 @@ func nativeScopedCreateShapeCheck(inst *api.Instance, p state.ScopedCreateOrigin
 	hasShare, err := hostshares.InstanceShape(inst)
 	if err != nil || hasShare && acl == peerscope.QuarantineACL || len(inst.ExpandedDevices) != 2+boolShareCount(hasShare) {
 		return errors.New("scoped native Create share shape changed")
-	}
-	if err = hostshares.VerifyInstance(inst); err != nil {
-		return err
 	}
 	// The original explicitly requested metadata must be present before
 	// granting the quarantined Create its final network policy. Historical

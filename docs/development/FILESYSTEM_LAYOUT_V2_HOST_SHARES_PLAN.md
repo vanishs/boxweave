@@ -732,6 +732,39 @@ The fail-closed maintenance restriction remains; a supported
 non-destructive withdrawal/maintenance workflow for active shares
 is not yet certified. P4/P5 are not accepted in full, and P6 remains open.
 
+### P4 offline configuration-contract check
+
+The earlier intercepted activation submission combined a native Project
+disk-policy change, service restart, credential creation and actual
+mount/lifecycle acceptance. No original receipt was returned, so the
+particular triggering operation or platform rule is unknown. This is
+not an Incus or BoxWeave runtime failure. Do not infer that merely
+changing the submission format would resolve it.
+
+The independent offline runner scripts/host_shares_offline_check.sh
+tests the actual product configuration-validation function against
+in-memory instance/intent fixtures. The refactor extracts the pure
+configuration check; the production shape check still requires a
+separate verified real mount after it succeeds. No native client,
+permission changes, mounting, credential creation, service operations
+or installed ledger mutations are used by this runner. Its positive
+configuration result is not proof of actual mount availability.
+
+The script and fixtures were created through native file upload
+`19fcbd401101a6084d35655365dcde0e`, then read back and reviewed.
+The 539-byte script matched the authored bytes. Separate invocation
+`95592bf9ad76aa1e42d9a6597694ff0e` exited zero. All thirteen new
+configuration scenarios passed, including three valid cases and ten
+negative cases; existing exact-policy, path/device, restore-lineage and
+six Python observer tests passed. The final marker is
+P4_OFFLINE_CONTRACT_PASS; INSTALLED_OPT_IN_NOT_RUN.
+The prior head 9e518d3da17cd7943b3e1ea342ad27be7bc85548 passed all four
+hosted workflows (49158188761, 49158188694, 49158188773, 49158188787).
+
+Actual integrated Shares activation, mount visibility, cold boot,
+archive/clone/import and nested acceptance remain unverified.
+The intercepted activation effect was not retried.
+
 ---
 
 ## Historical P0 research (retained, not active task requirements)
