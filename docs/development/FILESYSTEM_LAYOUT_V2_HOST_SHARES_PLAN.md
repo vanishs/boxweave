@@ -1,8 +1,10 @@
 # Filesystem layout v2 and Host-to-Box shares — revised P0 plan
 
-Status: P1 and P2 complete at accepted code head `449256c7`. P3 is
-**CANCELLED by the owner** (2026-12-13 PT). Next: P4 Host Shares; P5
-integrated forward and Shares acceptance; P6 final review.
+Status: P1/P2 accepted at code head `449256c7`; P3 cancelled by the
+owner. P4 feasibility/security disposition complete: live Host Shares
+remain disabled (implementation deferred). P5 accepted at the resulting
+layout-only scope, with no claim of Shares implementation or acceptance.
+P6 final review and latest applicable CI remain open.
 
 ## Active scope — owner decision (updated 2026-12-13 PT)
 
@@ -48,9 +50,9 @@ when that would materially complicate this first route.
   exact installed proof and its manual probe; no recurring full cross-layout
   migration or historical-layout refusal matrix. Ordinary current-layout,
   schema code, required quality and native regression checks remain.
-- Host Shares remains in this PR, with the previously established no-public-
-  MCP/CLI/table/watcher design and the security/lifecycle gates below. A
-  narrower migration contract does not weaken mount or Host isolation.
+- Host Shares feasibility remains in this PR. The P4 gate below defers
+  live publication rather than relax the existing native permission and
+  security contract. Do not treat the reserved path as an enabled feature.
 
 ## Revised P0a — fixed directory mapping and data classification
 
@@ -181,8 +183,8 @@ remain P4/P5 acceptance, not prerequisites to P1.
 | P1 | Centralize paths, new root ownership, fresh Layout v2 install/uninstall/Doctor and target manifest; no Shares permission change |
 | P2 | Implement direct v1.6.0 -> Layout v2 with SQLite/native continuity, minimal recovery, representative installed test |
 | P3 | CANCELLED: no cross-layout reverse migration, handoff, positive downgrade tests, or CI. Existing refusal verified once. |
-| P4 | Resolve Shares safety contract, implement only bounded native capability; no generic host-file API or migration-driven permission expansion |
-| P5 | Integrated installed acceptance: reuse exact P2 forward proof where inputs remain equivalent; repeat affected forward/continuity checks if needed; Shares lifecycle/security. No downgrade roundtrip or permanent migration matrix. |
+| P4 | Security/feasibility disposition complete: direct live Host Shares deferred under the existing fail-closed gate; no new mount or native authority. |
+| P5 | Applicable layout-only integrated acceptance complete at `03e10531`; direct Shares cases NOT_RUN (feature disabled). No downgrade roundtrip or permanent migration matrix. |
 | P6 | Whole PR review, English/Chinese docs as applicable, current required CI and applicable acceptance; confirm unsupported cross-layout downgrade stays fail-closed |
 
 Out of scope for this PR's filesystem route: arbitrary historic versions,
@@ -423,6 +425,95 @@ Earlier dated plans and reverse prototypes are historical evidence.
 
 Local CI scope/report regression: 27 + 26 tests, guest exit 0
 (original `f3fe058fa4022f31d01ff5e5f0984ed5`).
+
+### P4 — Host Shares security/feasibility disposition (2026-12-13 PT)
+
+The intended feature is a live Host directory view in an owned Box, not
+a copy of ordinary Volume data. Do not silently substitute a different
+feature. The active P0 contract explicitly permits leaving Shares disabled
+when a suitable bounded native implementation has not been established.
+
+Reviewed the current fixed path catalog, Project preparation policy,
+native Volume attachment and retirement paths at `03e10531`, the
+retained P0 native receipts, and the upstream
+[Incus Project policy](https://linuxcontainers.org/incus/docs/main/reference/projects/),
+[Incus disk options](https://linuxcontainers.org/incus/docs/main/reference/devices_disk/)
+and [mount semantics](https://manpages.ubuntu.com/manpages/noble/man8/mount.8.html).
+The current runtime still requires `restricted.devices.disk=managed`;
+the Shares path is reserved only and is not created by installation.
+
+| Approach | Disposition |
+| --- | --- |
+| Native host-path bind with restricted Project prefix | Requires changing managed to allow; Project-level prefix is not Box-level delegation. P0 proved child mount and live socket concerns. Not accepted. |
+| Read-only recursive host view | A parent read-only flag is not a proof of future child mount safety, and read-only VFS access does not prevent live Unix-domain IPC. Missing-view restart and boot ordering remain unproved. |
+| Managed Volume with dynamic bind submount | Earlier real restart failed; do not broaden permissions or depend on an unsupported storage arrangement. |
+| Immutable copied data or a filtered filesystem | Not the requested live directory semantics; a filtering service or different publication protocol is outside this PR's no-watcher/no-daemon scope. |
+| Existing managed Volume with read-only attachment | Suitable existing alternative for explicit data transfer and consumption; not automatic Host Shares. |
+
+Decision under the existing P0 gate: keep Host Shares disabled and defer
+implementation, rather than broaden the Project's disk permission, add
+a new privileged publication service, or describe an unsafe live view
+as inert file sharing. This is an engineering disposition, not a new
+owner request to cancel Shares permanently. No claim that all possible
+future native designs are impossible. No physical boot/mount/withdrawal,
+snapshot/import/clone or nested Shares feature signoff. Reopen only with
+an enforceable content/authority and lifecycle contract; retain P0
+evidence. Do not create or adopt `shares/` entries on fresh install,
+power transitions or retirement, or introduce a new API/table/CI lane.
+
+### P5 — applicable integrated acceptance (2026-12-13 PT)
+
+The accepted P2 production inputs are unchanged: diff of
+`449256c7a2589d77838ca7eb380a15d218f29360` to
+`03e10531f6ecb390c06a961481f4e37c3aaab6a7` changes only CI workflows,
+diagnostic tooling/tests and documentation, not cmd/internal/installer
+or uninstaller inputs. Reuse the exact P2 published-source upgrade,
+interruption and conflict witnesses, and the recorded cross-layout
+downgrade refusal; no duplicate historical-layout matrix.
+
+- Actual upgraded independent lab `pr293-layout-interrupt-lab`:
+  preflight `d6eb4a0159f41265a1c11d5a10774284`, guest exit 0,
+  verified original P2 candidate digest/build, active services, managed
+  native disks, running original Box, no Shares directory or maintenance
+  fence and SQLite integrity `ok`.
+- Actual installed negative/ordinary read-only Volume regression:
+  `d1b9babb1f46349b6bc19fbefe55e937`, guest exit 0,
+  `P4_P5_MANAGED_VOLUME_RO_AND_NO_HOST_SHARE_PASS`. Created a separate
+  owned stopped Box and an owned Volume; the restricted service's
+  synthetic Host-path attachment was refused by native managed-disk
+  policy without altering the instance or source marker. A normal MCP
+  managed Volume populated while detached was attached read-only;
+  guest read succeeded and a write returned EROFS both before and after
+  a Box stop/start. Original operations
+  `67b52a680112750412f85c2d4b6c11c2` and
+  `a2279a552b4562063caec95164cb9c86` had recorded guest exit 0.
+  Detach confirmed the original data digest; test Box/Volume deleted,
+  temporary Actor revoked, native inventory/Project config and original
+  running Box configuration/PID unchanged, SQLite inode/ownership
+  unchanged and integrity ok. Authenticated readiness and 37 tools
+  verified. The lab probe remains at
+  `/tmp/pr293-v160/p4-p5-managed-proof.py`. Initial probe
+  `95c2ba2ae0532c1ba59c22b080bfd594` failed before creating a test Box
+  with a too-short test idempotency key; inventory verified unchanged
+  by `718834af20abe5be4060372325a10d17`, corrected probe passed.
+- Exact prior head `03e10531` hosted CI: schema run `49149709840`
+  (2/2 jobs, actual fresh-v9 same-layout proof), Forward
+  `49149709856` (4/4 jobs), quality `49149709813` (9 successful,
+  8 route-conditional skipped; S1 and both architecture builds and
+  exact manifest successful), S2 `49149709826` (30/30 jobs successful,
+  includes S2.5 and installed-native lanes; connector returns first
+  page only). All four workflow conclusions success. The reduced
+  historical-layout CI disposition is working as intended.
+- Shares-specific positive feature, physical reboot, mount propagation,
+  restore/import and nested Shares acceptance are NOT_RUN, not PASS;
+  no feature is enabled. Existing ordinary lifecycle/backup/native
+  regression remains applicable. No additional production code or
+  permanent CI added, no physical Host changed, no release or merge.
+
+P5 is accepted for the forward layout migration and unchanged native
+security boundary only. P4's live Shares implementation is deferred;
+P6 may review this disposition and the exact final source/CI, not
+claim Shares release eligibility.
 
 ---
 
