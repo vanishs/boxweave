@@ -37,7 +37,13 @@ func ForwardUpgradeStatus(p Plan) (ForwardUpgradeReceipt, error) {
 	if err != nil || r.Review.Project != p.Project {
 		return ForwardUpgradeReceipt{}, errors.New("UPGRADE_ORIGINAL_UNVERIFIED")
 	}
-	present, stageErr := forwardStagedCandidateState(r.Review.Target.SHA256)
+	var present bool
+	var stageErr error
+	if r.Schema == forwardLayoutReceiptSchema {
+		present, stageErr = forwardLayoutCandidateState(r)
+	} else {
+		present, stageErr = forwardStagedCandidateState(r.Review.Target.SHA256)
+	}
 	r.CandidateState, r.RecoveryHint = forwardStageStatus(r.Phase, present, stageErr)
 	if handoff && stageErr == nil && !present {
 		r.RecoveryHint = "RESUME_DOWNGRADE_TARGET_STARTUP"
@@ -295,6 +301,9 @@ func ExecuteForwardUpgrade(ctx context.Context, p Plan, command, reviewed string
 	}
 	if !approve {
 		return zero, errors.New("UPGRADE_EXPLICIT_LOCAL_APPROVAL_REQUIRED")
+	}
+	if forwardLayoutOriginalPresent() || forwardLegacyInstallationPresent() {
+		return executeForwardLayoutUpgrade(ctx, p, command, reviewed, approve)
 	}
 	if err := forwardFixed(p); err != nil {
 		return zero, err

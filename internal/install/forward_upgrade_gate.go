@@ -109,10 +109,6 @@ func AcquireForwardCommand(command string) (func(), error) {
 		return nil, errForwardBusy
 	}
 	if CheckForwardFence() != nil {
-		if _, e := os.Lstat(hostlayout.V1ForwardFence); !errors.Is(e, os.ErrNotExist) {
-			f.Close()
-			return nil, errForwardBusy
-		}
 		r, e := readForwardReceipt()
 		if e != nil || r.Phase != "STARTING" && r.Phase != "COMPLETE" ||
 			command != "serve" && command != "native-scoped-lifecycle-serve" {

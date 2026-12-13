@@ -28,6 +28,7 @@ type ForwardUpgradeIdentity struct {
 }
 
 type ForwardUpgradeReview struct {
+	LayoutUpgrade      *ForwardLayoutReview             `json:"layout_upgrade,omitempty"`
 	ProjectEvolution   *ForwardProjectEvolution         `json:"project_evolution,omitempty"`
 	SchemaRoute        []state.ForwardSchemaStep        `json:"schema_route,omitempty"`
 	Schema             int                              `json:"schema"`
@@ -156,6 +157,11 @@ func writeForwardCandidate(path string, raw []byte) error {
 }
 
 func forwardReviewDigest(r ForwardUpgradeReview) string {
+	if r.LayoutUpgrade != nil {
+		layout := r.LayoutUpgrade
+		r.LayoutUpgrade = nil
+		return nativePrepareStateDigest("boxweave-forward-review-layout-v1", forwardReviewDigest(r), layout)
+	}
 	if r.ProjectEvolution != nil {
 		e := r.ProjectEvolution
 		r.ProjectEvolution = nil
@@ -203,6 +209,9 @@ func forwardReviewDigest(r ForwardUpgradeReview) string {
 // independently fence/verify every state writer and in-flight native effect.
 func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, error) {
 	var r ForwardUpgradeReview
+	if forwardLegacyInstallationPresent() {
+		return reviewForwardLayoutUpgrade(ctx, p)
+	}
 	if os.Geteuid() != 0 || !fixedMaintenancePlan(p, filepath.Join(p.StateDir, "ledger.sqlite")) ||
 		state.SchemaVersion != ForwardStateSchema {
 		return r, errors.New("UPGRADE_ROOT_FIXED_SCOPE_REQUIRED")

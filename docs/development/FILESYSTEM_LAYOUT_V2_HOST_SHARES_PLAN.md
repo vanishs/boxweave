@@ -267,6 +267,51 @@ the complete coordinator is ready. P3 remains open and requires the
 exact legacy binary handoff and installed roundtrip; synthetic reverse
 renames alone do not establish downgrade support.
 
+### P2 Forward integration checkpoint (2026-12-13)
+
+- The fixed forward sequence now records four source directory identities
+  and seven effects. It supports the v1.6.0 useradd HOME modes 0700, 0750
+  and 0755 and changes only the original HOME inode to mode 0700 as a
+  separate recoverable step. Preflight rejects a different mount or
+  occupied staging endpoint. All seven post-effect/pre-receipt cuts and
+  replacement rejection pass in the root-owned synthetic fixture.
+- The candidate invokes the pinned published v1.6.0 executable for the
+  existing read-only legacy review, verifies its original approval digest,
+  and adds the exact v2 unit digest. Review schema 3 and Forward receipt
+  schema 4 bind the narrow route, original manifest, cold ledger/native/
+  external-file witnesses and fixed move identities. Same-layout review
+  and receipt schemas are unchanged. Pending work remains a blocker.
+- The actual Forward entry point now selects the fixed legacy original,
+  holds the existing maintenance/request/lifetime locks, persists the
+  legacy fence and target candidate, seals cold state, resumes the fixed
+  moves and switches the existing account HOME, canonical service unit,
+  binary and manifest. Target startup is permitted only for the exact
+  target executable under the same original fence; ordinary requests
+  remain fenced until verified COMPLETE. The installer wrapper selects
+  the pinned source and protected legacy original without adopting a
+  historical layout or a second receipt. This is an implementation
+  checkpoint, not installed acceptance or an approved release.
+- Source evidence: seven-step sequence and HOME normalization
+  (L0 original `1e3b0ba11cdf1ef02c361113bc3abf0a`, exit 0);
+  complete Go installer/hostlayout/CLI regression
+  (`847e1c98e6956d99f39cb16dc2901805`, exit 0);
+  focused layout/receipt validation and path parity
+  (`14bbaa8b89fdcc0ecd91f0af6bc1bc33`, exit 0);
+  installer-related Python regression, 99 tests
+  (`62cb828fb3b4470bccb745ee41c1165c`, exit 0).
+  Earlier shell formatting invocation `8e4ae0543574e8015b97b0e0bc3da8ec`
+  failed on POSIX shell brace expansion and was corrected by the full Go
+  regression. The four hosted workflows at the previous head
+  `c0f4d276` passed, not evidence for these new bytes.
+- Independent v1.6.0 acceptance Box `pr293-layout-v1-migration-lab`
+  (UUID `77cf1f2c-7e33-40d5-8640-faea3cddf242`) created and ready;
+  Incus 7.7, dir pool, restricted identity user-1001, original HOME
+  mode 0750 (original `9fac7d7e8c62772d0a6b513bcb6d0264`, exit 0).
+  Actual source installation, populated fixture, candidate upgrade and
+  representative negative/interruption cases remain required. Do not
+  claim reboot recovery, P2 acceptance, P3 downgrade or Shares support
+  from this checkpoint. No production Host modification.
+
 ---
 
 ## Historical P0 research (retained, not active task requirements)
