@@ -1,6 +1,6 @@
 # Filesystem layout evolution and Host-to-Box shares — P0 investigation
 
-Status: P0 research in progress; no product implementation or release acceptance.
+Status: P0 follow-up research recorded; layout design baseline frozen for P1, Shares security/lifecycle gates remain. No product implementation or release acceptance.
 Scope: v1 only. Owner requested unified persistent data under /var/lib/boxweave,
 bidirectional layout migration (not a destructive reset), and operator-controlled
 read-only Host directory shares without new public MCP tools, BW CLI commands or
@@ -260,7 +260,7 @@ These explain the mechanism; they are not proof of a specific physical host.
 | P5 | Integrated upgrade/downgrade, migration failure, lifecycle, backup/clone/restore, nested and installed-native acceptance; preserve unaffected resources. |
 | P6 | Whole-PR audit, docs (English/Chinese as appropriate), CI impact and exact-head acceptance; no release/merge without separate authorization. |
 
-P0 status: baseline census and source review completed; earlier native PoC
+Initial P0 status (superseded by the follow-up below): baseline census and source review completed; earlier native PoC
 evidence consolidated; candidate layout and transition design recorded.
 Open blockers: old reader/receipt handoff, exact path inventory completeness,
 source filesystem/mount boundaries, Project-level authority, physical boot
@@ -268,3 +268,244 @@ and lifecycle/backup acceptance. No P0 signoff yet. No live L0 modification,
 no production path migration, no new CLI/MCP/schema, no version bump. The
 existing nested lab and source checkout are retained; newly created native
 fixtures are not implied by this documentation commit.
+
+
+## P0 follow-up investigation and design decision (2026-12-12 PT)
+
+This section supersedes the initial candidate status above. Scope remains
+research and a bounded native prototype, not production implementation.
+PR #293 research base 6c8c1ce1c1c2ae45d31b88dc9e052ee2dde848fb.
+The initial documentation head 37a8965b01986951531e746bb265b1a962ca2fe6
+had four successful original workflow runs: 49073106085, 49073106112,
+49073106071 and 49073106079. Those results belong to that head only.
+
+### P0a — source inventory and layout contract inputs
+
+Reused pr287-p4b-native-fresh9 (outer Box UUID
+9fd4d0c0-0da4-4cb8-9d1d-55d3f091239c). The inner installed controller is
+actually v1.4.0, schema 8 (47f383dc0ad5bd5759fca607fd9d19a06ab4d146);
+the outer controller was v1.6.0 and the inner Incus client/server are 7.7.
+Do not conflate the installed inner build with the source checkout or the
+published v1.6.0 binary downloaded for the legacy reader test.
+
+- Original 4f64b8f73c2a05bc0281a963fc05f935, exit 0: inventory of
+  path literals, systemd settings and existing native test fixtures.
+- Original 364612a3e8177730344bdd876cdc8cac, exit 0: 420 tracked
+  production Go/Python/shell inputs scanned (Go tests excluded), exact
+  released source fetched and compared to research base. No differences
+  in internal, cmd, scripts, install.sh or uninstall.sh between those
+  two commits. The initial broader occurrence count included tests.
+- Original 5cd3236d8e80f88aa1c0cb2d68c83702, exit 0: verified old
+  reader source, private mount namespace capability, and generated
+  standalone installer behavior.
+
+Audit categories: cmd CLI defaults and fixed maintenance identities;
+install plan/manifest/ownership and account HOME; root journal,
+Guard and lifecycle sockets; forward receipts and recovery gate;
+native historical migration and retirement; DB-derived stage/lock/archive;
+Artifact delivery ownership and mount-identity verifier; source Python
+wrappers and generated release artifacts; systemd service/drop-in
+ExecStart, ReadWritePaths, ProtectHome and boot ordering. Maintain the
+literal-to-logical registry as a checked implementation artifact in P1,
+including tests/fixtures and generated packages. Do not replace historical
+paths in a way that makes the old reader unable to recognize old state.
+
+The existing install generator embeds the complete authoritative Python
+core into the shipped standalone shell wrapper. Therefore the path
+catalog must be available without a source checkout, network access or
+extra installed runtime file. Decision for P1: one checked-in versioned
+catalog, generate checked-in Go and Python definitions from it, and embed
+or inline the Python definitions into each standalone release wrapper.
+Check deterministic parity and wrapper generation in CI. No runtime
+path override or new operator flag for arbitrary paths.
+
+The destination mapping in P0.1 is the implementation baseline. Keep
+runtime sockets and locks in /run, binary and systemd in their standard
+locations, Incus state and storage untouched. Legacy conditional and
+historical roots remain in the migration catalog, not necessarily
+created by fresh layout-v2 install. The top-level directory is root-owned
+and non-writable by the service (candidate 0711); state, home and delivery
+are separate service-owned private subtrees; scoped, upgrade and
+maintenance are root-owned private subtrees. Shares are not enabled in P1.
+Final mode and SELinux/AppArmor/systemd behavior require installed tests.
+
+### P0b — reversible migration prototype and exact legacy-reader proof
+
+Original 4849569fa5db0e2ffec39732836ecd66, exit 0:
+verified the published v1.6.0 amd64 binary SHA-256
+b000e39dd1e06520576c2ab0b78784fdccc4629c09bb4d7b7fa289b9a1e2a8c8;
+build-info confirmed schema 9 and exact commit. Source inspection showed
+forwardFiles includes the *absolute root path* in its witness along with
+device/inode/UID/GID/mode and contents. It also excludes certain mutable
+SQLite companions and manifest. Merely renaming a directory changes
+that old witness even when its data/inode remain identical. Keep exact
+legacy digest for v1 readers, and add a versioned route witness over
+logical roots plus explicit old/new path and identity mapping. Never
+silently regenerate the approved cold witness from a changed source.
+
+Original c4e49450ce06d93376db0aaabc561e5e, guest exit 0:
+temporary synthetic migration fixture used no-replace rename,
+parent fsync, durable per-step intent, observed original device/inode
+and restart reconciliation. Tested 5 steps in each direction, process
+exit after intent and after effect but before completion record (20
+cuts). All resumed, with original state/delivery/root-journal identities,
+sealed stage inode and SQLite integrity and row preserved. Occupied
+destination and ambiguous source/destination refused. This is a
+same-filesystem process-cut model, not power-loss, concurrent hostile
+filesystem, real installed migration or cross-device proof.
+Retained script: /tmp/pr293-layout-probe.YWINSu/probe.py in that lab.
+
+The same original ran the *actual verified v1.6.0* upgrade-status inside
+a private mount namespace with only synthetic /var/lib paths. An invalid
+fence at the proposed v2 path alone produced IDLE; when the invalid
+fence was present at the old fixed path the old binary refused with
+UPGRADE_ORIGINAL_UNVERIFIED. This is a negative legacy discovery test,
+not a valid released-binary downgrade activation. The current real
+controller files and services were not altered.
+
+Decision: source coordinator retains the old fixed fence, candidate
+and handoff protocol for the compatibility window. Reuse the existing
+stable /run maintenance and forward locks, with a root-owned durable
+transition anchor outside the replaced common root, readable on reboot
+by the candidate coordinator. That anchor and legacy fences are
+temporary exceptions to the unified persistent-root rule; do not make
+symlinks or leave two independently authoritative journals. Publish
+intent before effect, identify the original inode after interruption,
+and explicitly account for each legacy path. Design the old/new
+forwardFiles witness conversion and legacy-compatible COMPLETE handoff
+before writing product migration code. A legacy binary may start only
+after its expected tree, account HOME, manifest, unit and schema are
+reconstructed and independently verified. Exact v1.6.0 -> v2 -> v1.6.0
+installed roundtrip is mandatory in P2/P3; older direct routes require
+separate source/release evidence. Cross-device or unknown tree/mount
+routes are refused until explicitly supported; no blind copy of
+inode-bound stages or silent reset.
+
+### P0c — actual confined-native authority and remaining security gates
+
+Original eb6ced79fbfbb7fe3b5181360c323fdd, exit 0: confirmed
+the existing service identity sees only its own per-user Project,
+and the previous native fixture is still isolated.
+
+Original 3d228ad34bf0a234f4e67c68a2328f37, exit 0:
+created a new synthetic nonroot user bwsharep0, UID 1002, member of
+incus only, and its own native user-1002 Project in the independent
+inner Incus. Restricted policy was configured by the lab administrator
+only for the synthetic view prefix. Two test Boxes and synthetic A/B
+files were used. Default per-Box views were isolated. The confined
+account could not change Project policy (Certificate is restricted),
+mount an outside-prefix path, mount a symlink resolving outside the
+prefix, or inspect the other Project. It *could* attach another view
+within its own Project and read its synthetic marker.
+
+Conclusion: allow + exact view-only prefix confines this account at
+the Project level, not the Box level. A compromised controller
+would have native access to all published views in that prefix. This
+is not an isolation boundary against the already authorized same-Project
+management actor. It is not acceptable to permit the whole common root,
+the writable input subtree, HOME, state, delivery or foreign Projects.
+Never imply per-Box authorization from the Project path allowlist.
+Root-only lifecycle must bind the view to existing owned UUID, remove
+stale native sources before reuse and verify the device and mount witness.
+Ordinary guest default isolation and same-Project management authority
+are distinct promises.
+
+The candidate remains opt-in, not a default permission widening.
+An operator-facing name entry may be a root-managed alias of the
+UUID input; name alone is never authority. Prefer stable UUID entries,
+with a separately controlled view prefix; on deletion remove the
+binding and retain operator data without traversing external mounts.
+Shares are ordinary operator-published data, not Artifact storage,
+and cannot be assumed to contain only inert regular files. Mount RO,
+nodev and nosuid are not a general prohibition of live Unix socket IPC.
+Require explicit source topology and special-file threat analysis,
+no reverse mount propagation, actual nested UID/GID behavior and
+validated read-only publication (not a live bind-then-remount).
+No broad raw-device/host-file API or privilege fallback is permitted.
+P4 is gated until these residual security questions have concrete
+answers; if native bind cannot meet the product boundary, constrain
+the feature or leave it disabled. P1-P3 do not need this policy change.
+
+### P0d — native resource lifecycle and remaining acceptance
+
+Original 25c3bdc57604f99db47189f1b6620620, guest exit 1: the
+synthetic Box read an ordinary shared file as root and nobody, denied
+the mode-0600 file to nobody, and denied root write to the shared path.
+The snapshot attempt was refused because the research Project had not
+enabled snapshots. Exact synthetic instance UUID
+6bcc2a44-88c9-4f65-865b-19f24ec315f2 was retained; only that test
+Project was given snapshot/backup permissions for the continuation.
+The continuation a3d5a8b0891b3d5f5a93df9c86c327d0 completed with guest exit 0 and the full
+P0D_PROBE_COMPLETE marker. Observed output (synthetic fixture only):
+
+```text
+p0-share-life,STOPPED
+SNAPSHOT_CONFIG_SHARE_PRESENT True
+backup/container/rootfs/root/p0-root-only.txt
+BACKUP_SHARE_DATA_ABSENT
+Instance published with fingerprint: e633b2d0d6338cce072593b26bceacdaa131be24beff6b790b480f12df14c51d
+Creating p0-share-life-clone
+{}
+ROOT_ONLY_P0_SENTINEL
+IMAGE_CLONE_NO_SHARE
+NATIVE_START_WITH_EMPTY_VIEW
+SHARE_ONLY_P0_SENTINEL
+Creating p0-share-life
+SAME_NAME_NEW_UUID_NO_SHARE
+HOST_DATA_RETAINED
+P0D_PROBE_COMPLETE
+
+
+The instance you are starting doesn't have any network attached to it.
+  To create a new network, use: incus network create
+  To attach a network to an instance, use: incus network attach
+
+
+The instance you are starting doesn't have any network attached to it.
+  To create a new network, use: incus network create
+  To attach a network to an instance, use: incus network attach
+```
+
+Native lifecycle proof is scoped to this nested Incus fixture. It is not
+physical Host reboot or installed BW feature acceptance.
+
+The native snapshot/backup configuration may retain device metadata even
+when root data does not include the share. BW must independently verify
+disk-only restore, root projection, backup/import, rebuild and clone
+do not inherit an unauthorized share or publish its bytes. No raw native
+copy/import of old configuration. Check actual native power/autostart
+ordering and mount witness, not just directory existence. A host reboot
+must not silently turn the view into a writable underlying directory.
+Physical reboot, nested L2, supported storage driver and full installed
+BW lifecycle acceptance remain explicitly gated; no physical host was
+rebooted or modified in P0. Test fixtures in the inner lab remain
+available for original-bound follow-up (including user-1002 and its two
+synthetic Boxes); do not modify the existing production Project.
+
+### P0e — freeze design baseline and implementation authorization boundary
+
+| Area | Decision |
+| --- | --- |
+| Layout identity | Explicit independent Layout v1/v2, separate from DB schema and native evolution; marker plus observed tree, not marker alone. |
+| Common root | Root-owned /var/lib/boxweave; sibling private state/home/delivery and protected scoped/upgrade/maintenance/retired; shares reserved. |
+| Migration | Reviewed, durable, same-filesystem first; preserve IDs, stages, journals, retained data and original fences, reject conflicting or unverified state. |
+| Downgrade | New coordinator reconstructs exact old layout before legacy handoff. Initially refuse if active/nonempty Shares cannot be safely retained; never drop operator data. |
+| Shares | No MCP tool, public BW CLI, watcher, guest agent or new share table. Optional native infrastructure only after the security gate; use existing UUID ownership. |
+| Boot/recovery | Verify exact mount and policy before permitting power/attachment; unresolved effects fail closed and remain recoverable. No global clearing of UNKNOWN. |
+| Release acceptance | Actual published v1.6.0 roundtrip, installed-native fault matrix, all affected lifecycle and docs/CI gates before merge or release. |
+
+Sequencing: P1 layout catalog and fresh-install changes may proceed
+without changing native disk authority. P2/P3 integrate the reviewed
+bidirectional migration and legacy handoff; P4 gated Shares research
+and implementation; P5 installed-native/physical/nested acceptance;
+P6 whole-PR review. Do not collapse research, synthetic proof and
+product acceptance into a single PASS.
+
+Status: P0a source inventory and P0b synthetic/legacy-reader research
+complete at their defined research scope; P0c authority findings
+recorded, but special-file, race and nested enforcement gates open;
+P0d native lifecycle prototype completed at its observed scope;
+P0e layout design baseline frozen for P1, Shares decision conditional.
+Overall P0 research delivered in stages; not an unconditional
+P0c/P0d security signoff. No product code, SQLite schema, public API,
+version bump or physical Host mutation in this change.
