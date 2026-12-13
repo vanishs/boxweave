@@ -1,8 +1,8 @@
 # Filesystem layout v2 and Host-to-Box shares — revised P0 plan
 
-Status: P1 implementation and local acceptance complete; exact-head hosted
-acceptance pending the S1 smoke correction. P2/P3 migration and Shares
-security/lifecycle acceptance remain open.
+Status: P1 and P2 implementation and scoped acceptance complete at the
+code head `449256c7`. P3 downgrade and integrated roundtrip, Shares
+security/lifecycle acceptance, and final PR review remain open.
 
 ## Active scope — owner decision (2026-12-12 PT)
 
@@ -258,7 +258,7 @@ active scope takes precedence.
   primitive and legacy observer are not yet connected to an admitted
   cross-layout transaction.
 
-Remaining P2: bind the exact source review and fixed move identities
+Remaining P2 at this historical checkpoint (superseded below): bind the exact source review and fixed move identities
 to the existing Forward receipt and legacy fence, implement resumable
 fixed sequence and old/new account/unit/manifest activation, adapt the
 installer wrapper and recovery entry, and verify a populated actual
@@ -311,6 +311,70 @@ renames alone do not establish downgrade support.
   representative negative/interruption cases remain required. Do not
   claim reboot recovery, P2 acceptance, P3 downgrade or Shares support
   from this checkpoint. No production Host modification.
+
+### P2 installed acceptance — complete (2026-12-13)
+
+Accepted code head `449256c7a2589d77838ca7eb380a15d218f29360`;
+candidate version `1.6.1-dev.pr293` (not a release assignment), amd64
+SHA-256 `1c0d2a6655b9490c31d771fe6f16c22c9c112e0f9db63fecdf9a326cb9d4fb49`.
+Both independent installed fixtures used the exact published v1.6.0
+binary and matching installer, Incus 7.7/dir, and restricted user-1001.
+All L0 Exec originals below have recorded guest exit 0.
+
+- Uninterrupted populated upgrade: lab `pr293-layout-v1-migration-lab`
+  (`77cf1f2c-7e33-40d5-8640-faea3cddf242`). Published-source install
+  `6879b4c4fa03e6b77dedc403b0870ec7`, authenticated fixture
+  `6b5971f9c687365dfc8d13d1e39ea39a`, read-only review
+  `beeffa1d87337a9d92a3e3aea3c3ead6`, actual apply
+  `dfff89b79729b1412adb3ce23a82084a` (COMPLETE, step 7), independent
+  inode/native postflight `1a0f04036a1c29ce5c0e4b69167777cd`, and
+  authenticated MCP postflight `ad2f254dbad89c3b9afa52ff1af6ffe7`.
+  SQLite integrity and the original ledger/directory identities, Project
+  and Box configuration, running PID 6208, existing token, original
+  create/exec receipts and guest file all survived. Doctor verified;
+  old paths absent and upgrade status IDLE.
+- Real negative case `9e8424d4e87812f005da9946c54572d7`: occupied
+  fixed staging directory refused before mutation with
+  `LAYOUT_MOVE_STAGE_CONFLICT`; v1.6.0 remained active and the original
+  SQLite inode and binary were unchanged.
+- Representative installed process cut: separate lab
+  `pr293-layout-interrupt-lab` (`7df4f5cf-83db-4b69-9168-b031afdeacd0`),
+  exact-source setup `0652e9811a03f89433dc540e10c52332`.
+  Actual test `acd8bbcd09199e4392878521e4834d12` completed with guest
+  exit 0 and `P2_INSTALLED_INTERRUPTION_RESUME_PASS`. It created a real
+  owned running Box `63ee4a27-5edb-4b8c-a4b7-c9772280705c`, seeded a
+  guest file and captured source DB/directory identities and native
+  configuration. The test observed durable MIGRATING step 1 (original
+  state directory staged), stopped and SIGKILLed only the exact
+  coordinator process, verified the original fence/receipt and protected
+  candidate remained unchanged, and read the same receipt through the
+  installer's `--upgrade-status`. A wrong review was refused with the
+  receipt/candidate unchanged. The wrapper's `--upgrade-resume` using
+  the exact original host/review binding reached COMPLETE step 7 with
+  the same review. No receipt or database was edited for the cut.
+  Independent checks verified the original five device/inode/UID/GID
+  identities (four directories and SQLite), SQLite integrity `ok`,
+  unchanged Project/instance configuration, same running PID 5623,
+  authenticated MCP readiness, original create/exec Operation records
+  and the original guest file. Both fence and staged candidate were
+  absent after completion. The retained lab probe is
+  `/tmp/pr293-v160/installed-interrupt.py`, SHA-256
+  `ab5187b172c654a0f5c2ecb0c8fae71f30f706560356f278c24ad1cbdc90039b`;
+  the cut receipt and status/resume logs remain in that lab.
+- Exact-code-head hosted CI: required quality gate `49127618782`,
+  schema evolution installed proof `49127618691`, installed Forward
+  default policy regression `49127618715`, and S2 disposable real
+  native acceptance `49127618701` all concluded success.
+
+P2 acceptance is complete for the agreed narrow forward route. P1's
+corrected gate is also covered by the successful hosted checks. No
+additional production code change was required for this final installed
+interruption test. The seven synthetic post-effect/pre-receipt cuts
+remain the per-step evidence; the real cut covers one representative
+interruption, not an exhaustive physical Host reboot matrix. No
+production Host, version/release, downgrade, or Shares change. P3 may
+now implement the exact reverse route; P5/P6 retain integrated
+roundtrip and final-head acceptance respectively.
 
 ---
 
