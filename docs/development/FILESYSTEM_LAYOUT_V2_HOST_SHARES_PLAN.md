@@ -1,10 +1,10 @@
 # Filesystem layout v2 and Host-to-Box shares — revised P0 plan
 
 Status: P1/P2 accepted at code head `449256c7`; P3 cancelled by the
-owner. P4 feasibility/security disposition complete: live Host Shares
-remain disabled (implementation deferred). P5 accepted at the resulting
-layout-only scope, with no claim of Shares implementation or acceptance.
-P6 final review and latest applicable CI remain open.
+owner. P4 reopened: fixed-generation native Shares core and manual pilot
+implemented and tested. Production integration and UDS/authority policy
+await the owner's selection. P5 layout-only evidence remains valid;
+positive product Shares acceptance is open. P6 remains open.
 
 ## Active scope — owner decision (updated 2026-12-13 PT)
 
@@ -50,9 +50,9 @@ when that would materially complicate this first route.
   exact installed proof and its manual probe; no recurring full cross-layout
   migration or historical-layout refusal matrix. Ordinary current-layout,
   schema code, required quality and native regression checks remain.
-- Host Shares feasibility remains in this PR. The P4 gate below defers
-  live publication rather than relax the existing native permission and
-  security contract. Do not treat the reserved path as an enabled feature.
+- Host Shares remains in this PR. The owner reopened P4 to implement
+  and exercise the native core before choosing the security policy. The
+  earlier deferral is superseded for development, not production enablement.
 
 ## Revised P0a — fixed directory mapping and data classification
 
@@ -183,8 +183,8 @@ remain P4/P5 acceptance, not prerequisites to P1.
 | P1 | Centralize paths, new root ownership, fresh Layout v2 install/uninstall/Doctor and target manifest; no Shares permission change |
 | P2 | Implement direct v1.6.0 -> Layout v2 with SQLite/native continuity, minimal recovery, representative installed test |
 | P3 | CANCELLED: no cross-layout reverse migration, handoff, positive downgrade tests, or CI. Existing refusal verified once. |
-| P4 | Security/feasibility disposition complete: direct live Host Shares deferred under the existing fail-closed gate; no new mount or native authority. |
-| P5 | Applicable layout-only integrated acceptance complete at `03e10531`; direct Shares cases NOT_RUN (feature disabled). No downgrade roundtrip or permanent migration matrix. |
+| P4 | Core native view and lifecycle pilot implemented; production attachment/boot hooks and security policy selection remain open. |
+| P5 | Layout-only integrated acceptance complete at `03e10531`; product Shares acceptance pending P4 integration and policy selection. No downgrade roundtrip or permanent migration matrix. |
 | P6 | Whole PR review, English/Chinese docs as applicable, current required CI and applicable acceptance; confirm unsupported cross-layout downgrade stays fail-closed |
 
 Out of scope for this PR's filesystem route: arbitrary historic versions,
@@ -514,6 +514,90 @@ P5 is accepted for the forward layout migration and unchanged native
 security boundary only. P4's live Shares implementation is deferred;
 P6 may review this disposition and the exact final source/CI, not
 claim Shares release eligibility.
+
+### P4 reopened — working native core before policy selection (2026-12-13 PT)
+
+Owner directs normal feature development first, then a choice of UDS/
+security solutions. Retain the previous refusal evidence; do not confuse
+a working isolated prototype with enabled production service authority.
+
+Implemented `internal/hostshares`:
+- Fixed root-owned UUID input and published-view directories under the
+  Layout v2 Shares root; guest path /mnt/shares. No recycled Box name
+  authority, caller-supplied Host path or symlink adoption.
+- Detached nonrecursive mount clone, read-only/nosuid/nodev flags before
+  publication, private propagation verification, same source inode and
+  actual mount ID observation; no recursive inheritance of source
+  submounts. Ordinary file changes remain live.
+- Exact native disk definition only after actual view verification.
+  Verify/withdraw/retire primitives refuse conflicting mounts or nonempty
+  placeholders; no lazy unmount or deletion of operator input data.
+- Unit tests exercise UUID/path rejection, symlink and mode conflicts,
+  missing view refusal and retained input. Manual native pilot is not
+  a recurring CI matrix. No installer, MCP, public CLI, production
+  Project policy, schema or ordinary lifecycle hook is changed yet.
+
+Actual native pilot on independent P0 lab
+`9fd4d0c0-0da4-4cb8-9d1d-55d3f091239c` (Linux 7.0.0-43-generic,
+Incus 7.7), separate temporary restricted Project:
+- Initial test binary creation/unit proof
+  `cb8a6ece7e17f4e8731680f5aeef050a` guest exit 0.
+- Originals `1053529a9016ed8b693c1d92b1c67401` and
+  `06871308939ede5de56654916fc8a160` failed before instance creation:
+  network-based image copy required a listener; the local image was split
+  metadata/root archive. Corrected using local export/import and verified
+  image fingerprint, without opening a network listener.
+- Original `2e5d265b205b2120dead0a6bf2ae18f5` failed before native
+  disk attachment: the shared destination parent assigned a new peer
+  group even to the detached private mount; an open descriptor made
+  rollback busy. Reobserved exact read-only mounted inode in
+  `64815a9d46a50bec1f9e69e02f60d6b2`. Corrected post-attachment private
+  propagation before native publication and descriptor closure before
+  normal unmount. No writable published view was observed.
+- Final unit/build original `6b5807776918e11b9d4face0b5971613`
+  guest exit 0. Pilot binary SHA-256
+  b208833e97d5e7019444d69374e233cdd0a6b49b3ca4579a52bebf61123782ff.
+  Transfer `020a762d216089138f34756719e19f2a` succeeded; verified
+  exact digest on destination. Native original
+  `1e5333595a1dae98b726c94849dc47a5`, guest exit 0, 33.24 seconds:
+  `P4_LIVE_UPDATE_RO_RESTART_SUBMOUNT_ISOLATION=PASS`,
+  `P4_WITHDRAW_GENERATION_RETENTION=PASS`,
+  `P4_NATIVE_PILOT_COMPLETE`. Two independent native instances read
+  separate markers; live Host edits/new files visible, writes refused,
+  existing and later mounted synthetic child files not exposed, native
+  stop/start worked, live disk withdrawal worked, same-name replacement
+  did not inherit old UUID data. Exact synthetic project retired, view
+  entries removed, operator input retained at
+  /var/lib/bw-share-p4-pilot-3711115506.
+- Failed fixture cleanup original
+  `73e4a2d70b61e990fa2aff795501be5f` guest exit 0: only three exact
+  temporary projects and their synthetic mounts/instances removed,
+  input retained; no remaining P4 mount, original P0 projects unchanged.
+- Prior documentation head `92dffd8` all four hosted workflows passed:
+  schema 49152069282, Forward 49152069288, quality 49152069324,
+  S2 49152069263. New source requires its own applicable checks.
+
+#### Remaining policy choice
+
+| Candidate | Benefit | Residual cost / boundary |
+| --- | --- | --- |
+| A. Operator-authorized live directory | Native performance; no daemon/watcher; existing core | Pathname sockets can carry IPC; trusted explicit publication must authorize that consequence. Exact view-prefix Project authority is not per-Box delegation. No automatic recursive external mount propagation. |
+| B. Native bind + mandatory LSM mediation | Retain native live file performance if kernel policy can enforce socket denial | Must prove pathname/alias, nested and restart coverage on supported AppArmor/SELinux hosts; policy maintenance and platform dependencies. Not validated by this pilot. |
+| C. Regular-file-only filtered filesystem | Deliberate runtime exclusion of sockets, devices and unsupported source objects | New FUSE/other mediator, service/boot/recovery and resource overhead; violates previous no-daemon constraint unless explicitly revised. |
+| D. Existing copied managed Volume | No Host-path disk authority expansion; known read-only attachment lifecycle | Not a live Host directory; explicit copy/publication semantics, no automatic Host edits. |
+
+A read-only bind is not a socket filter. A one-time scan is insufficient
+because a socket can appear later. No production use of the core until
+the selected trust/authority boundary and lifecycle hooks are reviewed.
+Boot reconstruction (including an actual Host reboot), native ownership
+serialization, root-only snapshots/backup/import/clone, nested product
+Shares, retirement and actual product integration are still open. Missing
+view verification is implemented, not yet wired into all power paths.
+The tested native disk uses nonrecursive private propagation; explicit
+future external mount publication needs a separate reviewed design.
+No change to the default restricted managed-disk policy in the real
+controller Project. The earlier P5 layout-only acceptance remains scoped;
+do not mark the complete product Shares phase accepted.
 
 ---
 
