@@ -656,6 +656,41 @@ Evidence and acceptance boundaries:
   remain useful but do not certify Shares. No release, merge, P6 review
   or permanent historical migration matrix.
 
+### Reusable Shares observer
+
+Use the checked-in `scripts/host_shares_check.py` for an independently
+prepared lab or a current installed scope. It is observation only: it
+does not provision fixtures, change permissions, start services, mount
+directories, read shared content or create credentials. Its PASS is
+not a positive Shares lifecycle acceptance. The exact expected native
+generation set is explicit, including the empty set.
+
+- Offline CI/development: `python3 scripts/test_host_shares_check.py`.
+- Default installed policy, run as the existing authorized local
+  observer: `python3 scripts/host_shares_check.py --project user-1001 --expect-policy managed`.
+- For an independently authorized Shares fixture, the observer can
+  verify the already-existing policy and exact expected UUID inventory
+  using the documented arguments in `--help`. No configuration
+  or publication commands are part of this observer.
+
+Evidence: offline 6 tests passed, original
+`e2d6e1f1cc993cbb474ff0acc2dedd9c`. Exact script SHA-256
+`3bc3e453faf18b853ec3ee9f3061bfca1f158d2dbb458be3c9fb6e2da32672f0`,
+file transfer `f8aa79d258f71d8d5c1de7dac0f8579e` succeeded.
+Independent installed default observation
+`271c458e914b26f321170c806da90197` exited zero:
+READ_ONLY_INSTALLED_SHAPE, managed policy, one instance, zero shared
+generations, lifecycle acceptance NOT_RUN. The earlier intercepted
+activation call has not been retried or re-encoded.
+
+Final source test original `fea4a8433c117359926c57ddcafdb96b`
+also completed successfully: format check and all six affected Go
+packages passed at tree `f0aa8e59c6e4fd202fb8dfcadac75318d86fc025`
+(candidate commit `ce50d2a0bf6ffe728bd2b74a47bbe82c1a7cc393`).
+The installed candidate is still the earlier recorded binary. No
+positive opt-in or reboot acceptance is implied. Keep the PR draft,
+with P4/P5 positive acceptance and P6 review open.
+
 ---
 
 ## Historical P0 research (retained, not active task requirements)
