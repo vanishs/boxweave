@@ -21,9 +21,9 @@ import (
 	"github.com/vanishs/boxweave/internal/hostlayout"
 )
 
-const nativeScriptletJournalPath = hostlayout.V1NativeScriptlet
+const nativeScriptletJournalPath = hostlayout.V2NativeScriptlet
 
-const nativeScriptletLockPath = hostlayout.V1NativeScriptletLock
+const nativeScriptletLockPath = hostlayout.V2NativeScriptletLock
 
 // Serializes root-only global permission routing. No MCP or nonroot caller
 // has access to the lock or to the Incus root socket.

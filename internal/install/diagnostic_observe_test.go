@@ -70,7 +70,7 @@ func TestPR177D1RuntimeScopeParsing(t *testing.T) {
 		{"/usr/local/bin/boxweave\x00serve\x00-project=user-1001\x00-scoped-peer-fresh\x00-scoped-peer-fresh=false\x00", false, false},
 		{"/usr/local/bin/boxweave\x00recover\x00-project=user-1001\x00", false, false},
 	} {
-		s, v := diagnosticRuntimeArgs([]byte(tc.argv), "user-1001", "/var/lib/incus/unix.socket.user", "/var/lib/boxweave/ledger.sqlite", false)
+		s, v := diagnosticRuntimeArgs([]byte(tc.argv), "user-1001", "/var/lib/incus/unix.socket.user", "/var/lib/boxweave/state/ledger.sqlite", false)
 		if v != tc.valid || v && s != tc.scoped {
 			t.Fatal(tc.argv, s, v)
 		}
@@ -90,7 +90,7 @@ func TestP3R2ScopedRuntimeDefault(t *testing.T) {
 		{"-service-user\x00boxweave\x00", false, false},
 	} {
 		raw := []byte("/usr/local/bin/boxweave\x00serve\x00-project=user-1001\x00" + tc.flags)
-		scoped, valid := diagnosticRuntimeArgs(raw, "user-1001", "/var/lib/incus/unix.socket.user", "/var/lib/boxweave/ledger.sqlite", true)
+		scoped, valid := diagnosticRuntimeArgs(raw, "user-1001", "/var/lib/incus/unix.socket.user", "/var/lib/boxweave/state/ledger.sqlite", true)
 		if valid != tc.valid || valid && scoped != tc.scoped {
 			t.Fatal(tc, scoped, valid)
 		}

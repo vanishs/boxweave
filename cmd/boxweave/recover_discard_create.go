@@ -132,7 +132,7 @@ func spawnDiscardCreateWorker(ctx context.Context, p install.Plan, q discardCrea
 	cmd := exec.CommandContext(ctx, "/proc/self/exe", "recover-discard-create-worker")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL, Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid), Groups: recoveryGroups(uint32(gid), uint32(ig))}}
 	cmd.ExtraFiles = []*os.File{child}
-	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + hostlayout.V1HomeDir, "XDG_CONFIG_HOME=" + hostlayout.V1HomeConfig, "LANG=C"}
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + hostlayout.V2HomeDir, "XDG_CONFIG_HOME=" + hostlayout.V2HomeConfig, "LANG=C"}
 	cmd.Stderr = os.Stderr
 	stdout, e := cmd.StdoutPipe()
 	if e != nil {

@@ -29,7 +29,7 @@ type recoverArgs struct {
 }
 
 func recoveryPlan(a recoverArgs) install.Plan {
-	return install.Plan{User: a.ServiceUser, StateDir: hostlayout.V1StateDir,
+	return install.Plan{User: a.ServiceUser, StateDir: hostlayout.V2StateDir,
 		BinaryPath: "/usr/local/bin/boxweave", UnitPath: "/etc/systemd/system/boxweave.service",
 		Project: a.Project, Socket: a.Socket, Version: version}
 }

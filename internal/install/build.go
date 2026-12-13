@@ -11,6 +11,7 @@ import (
 )
 
 type BuildIdentity struct {
+	FilesystemLayout     int    `json:"filesystem_layout,omitempty"`
 	Version              string `json:"version"`
 	Commit               string `json:"commit"`
 	ForwardBaseline      string `json:"forward_baseline,omitempty"`

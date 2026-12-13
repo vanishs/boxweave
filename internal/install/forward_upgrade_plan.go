@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/vanishs/boxweave/internal/hostlayout"
 	"os"
 	"path/filepath"
 
@@ -237,6 +238,9 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 	target, err := forwardCandidate(p)
 	if err != nil {
 		return r, err
+	}
+	if source.FilesystemLayout != hostlayout.LayoutV2 || target.Build.FilesystemLayout != hostlayout.LayoutV2 {
+		return r, errors.New("UPGRADE_FILESYSTEM_LAYOUT_ROUTE_REQUIRED")
 	}
 	// Do not enroll a candidate before the current binary, ordinary
 	// readers and installer agree on its active schema/lineage.

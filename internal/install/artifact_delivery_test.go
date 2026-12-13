@@ -8,7 +8,7 @@ import (
 )
 
 func TestDeliveryUnitCanonicalTransition(t *testing.T) {
-	p := Plan{User: "boxweave", StateDir: "/var/lib/boxweave", BinaryPath: "/usr/local/bin/boxweave", Project: "user-1001", Socket: "/var/lib/incus/unix.socket.user"}
+	p := Plan{User: "boxweave", StateDir: "/var/lib/boxweave/state", BinaryPath: "/usr/local/bin/boxweave", Project: "user-1001", Socket: "/var/lib/incus/unix.socket.user"}
 	old, newUnit := legacyDeliveryUnit(p), unit(p)
 	if old == newUnit || strings.Replace(newUnit, " -"+deliveryRoot, "", 1) != old {
 		t.Fatal("unit has unrelated changes")

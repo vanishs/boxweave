@@ -143,7 +143,7 @@ func collectMaintenance(ctx context.Context, a doctorArgs) (o maintenanceReport)
 }
 
 func runMaintenanceDoctor(a doctorArgs, summary bool) error {
-	if os.Geteuid() != 0 || !state.SafeDiagnosticProject(a.Project) || a.DB != hostlayout.V1Ledger || a.Socket != "/var/lib/incus/unix.socket.user" || a.ServiceUser != "boxweave" {
+	if os.Geteuid() != 0 || !state.SafeDiagnosticProject(a.Project) || a.DB != hostlayout.V2Ledger || a.Socket != "/var/lib/incus/unix.socket.user" || a.ServiceUser != "boxweave" {
 		return errors.New("maintenance observation requires local root and exact installed scope")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)

@@ -122,7 +122,7 @@ func run() error {
 		return errors.New("unsupported command")
 	}
 	f := flag.NewFlagSet(command, flag.ContinueOnError)
-	db := f.String("db", hostlayout.V1Ledger, "protected local SQLite path")
+	db := f.String("db", hostlayout.V2Ledger, "protected local SQLite path")
 	socket := f.String("incus-socket", "/var/lib/incus/unix.socket.user", "restricted Incus Unix socket")
 	project := f.String("project", "", "installer-verified confined project; mandatory for native reads")
 	listener := f.String("listen", "127.0.0.1:18650", "loopback management HTTP listen address")
@@ -494,11 +494,11 @@ func run() error {
 	}
 	if command == "build-info" {
 		return json.NewEncoder(os.Stdout).Encode(install.BuildIdentity{
-			Version: version, Commit: commit, ForwardBaseline: install.ForwardBaseline, StateSchema: state.SchemaVersion, ArtifactHostDelivery: true, UnknownLabEnabled: unknownLabEnabled,
+			FilesystemLayout: hostlayout.LayoutV2, Version: version, Commit: commit, ForwardBaseline: install.ForwardBaseline, StateSchema: state.SchemaVersion, ArtifactHostDelivery: true, UnknownLabEnabled: unknownLabEnabled,
 		})
 	}
 	if command == "upgrade-plan" || command == "upgrade-apply" || command == "upgrade-resume" || command == "upgrade-status" || command == "upgrade-cancel-before-activation" {
-		p := install.Plan{User: *serviceUser, StateDir: hostlayout.V1StateDir,
+		p := install.Plan{User: *serviceUser, StateDir: hostlayout.V2StateDir,
 			BinaryPath: "/usr/local/bin/boxweave", UnitPath: "/etc/systemd/system/boxweave.service",
 			SourceBinary: *sourceBinary, Project: *project, Socket: *socket, Version: version,
 			ExpectedDigest: *digest, AllowSchemaDowngrade: *allowSchemaDowngrade}
@@ -536,7 +536,7 @@ func run() error {
 		return nil
 	}
 	if command == "install-protection-plan" || command == "install-protection-apply" {
-		p := install.Plan{User: *serviceUser, StateDir: hostlayout.V1StateDir,
+		p := install.Plan{User: *serviceUser, StateDir: hostlayout.V2StateDir,
 			BinaryPath: "/usr/local/bin/boxweave", UnitPath: "/etc/systemd/system/boxweave.service",
 			Project: *project, Socket: *socket, Version: version}
 		if command == "install-protection-apply" {
@@ -551,7 +551,7 @@ func run() error {
 		return json.NewEncoder(os.Stdout).Encode(install.ReviewControllerProtection(ctx, p))
 	}
 	if command == "install-stage" || command == "install-activate" || command == "install-status" {
-		p := install.Plan{User: *serviceUser, StateDir: hostlayout.V1StateDir,
+		p := install.Plan{User: *serviceUser, StateDir: hostlayout.V2StateDir,
 			BinaryPath: "/usr/local/bin/boxweave", UnitPath: "/etc/systemd/system/boxweave.service",
 			SourceBinary: *sourceBinary, Project: *project, Socket: *socket, Version: version,
 			ExpectedDigest: *digest, ScopedFreshReviewSHA: *scopedReview}

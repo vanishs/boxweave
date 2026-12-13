@@ -21,15 +21,21 @@ import (
 	"github.com/vanishs/boxweave/internal/state"
 )
 
-const scopedRetirementFence = hostlayout.V1ScopedRetirement
-const retirementPurgeFence = hostlayout.V1PurgeFence
+const scopedRetirementFence = hostlayout.V2ScopedRetirement
+const retirementPurgeFence = hostlayout.V2PurgeFence
 
 // Startup is fenced throughout retirement, including reboot/interruption.
 // The boot guard is intentionally NOT fenced: until its dependency is
 // detached, it must keep restoring the original protected policy.
 func refuseScopedRetirementInProgress() error {
+	if _, err := os.Lstat(hostlayout.V1PurgeFence); !errors.Is(err, os.ErrNotExist) {
+		return errors.New("PURGE_IN_PROGRESS: preserve original purge receipt and review resume")
+	}
 	if _, err := os.Lstat(retirementPurgeFence); !errors.Is(err, os.ErrNotExist) {
 		return errors.New("PURGE_IN_PROGRESS: preserve original purge receipt and review resume")
+	}
+	if _, err := os.Lstat(hostlayout.V1ScopedRetirement); !errors.Is(err, os.ErrNotExist) {
+		return errors.New("SCOPED_RETIREMENT_IN_PROGRESS: preserve original audit and review resume")
 	}
 	if _, err := os.Lstat(scopedRetirementFence); !errors.Is(err, os.ErrNotExist) {
 		return errors.New("SCOPED_RETIREMENT_IN_PROGRESS: preserve original audit and review resume")
@@ -104,7 +110,7 @@ func scopedRetirementFenceMatches(project, digest string) error {
 	b, err := os.ReadFile(scopedRetirementFence)
 	if err != nil || json.Unmarshal(b, &receipt) != nil || receipt.Schema != 1 ||
 		receipt.Project != project || receipt.Native != digest || !nativePeerGuardSHA256Valid(receipt.Review) ||
-		filepath.Dir(receipt.Archive) != hostlayout.V1RetiredDir ||
+		filepath.Dir(receipt.Archive) != hostlayout.V2RetiredDir ||
 		!regexp.MustCompile(`^retired-[a-z0-9_]{8}$`).MatchString(filepath.Base(receipt.Archive)) {
 		return errors.New("exact archived retirement fence required")
 	}

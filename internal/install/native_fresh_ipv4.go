@@ -259,7 +259,7 @@ func provisionFreshIPv4() (string, error) {
 	}
 	// A re-created native daemon must not resize a previous controller's
 	// network even when the service is currently inactive.
-	for _, path := range []string{hostlayout.V1Ledger, "/etc/systemd/system/boxweave.service", nativePrepareJournalPath} {
+	for _, path := range []string{hostlayout.V2Ledger, "/etc/systemd/system/boxweave.service", nativePrepareJournalPath} {
 		if _, err := os.Lstat(path); !os.IsNotExist(err) {
 			return "", errors.New("fresh IPv4 provisioning refuses existing or unreadable BoxWeave state")
 		}

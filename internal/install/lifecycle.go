@@ -38,7 +38,7 @@ func doctorAsService(p Plan, binary string) error {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "runuser", "-u", p.User, "--", "env",
 		"-u", "INCUS_CONF", "-u", "INCUS_CONFIG_DIR", "-u", "XDG_CONFIG_HOME",
-		"HOME="+hostlayout.V1HomeDir, "XDG_CONFIG_HOME="+hostlayout.V1HomeConfig,
+		"HOME="+hostlayout.V2HomeDir, "XDG_CONFIG_HOME="+hostlayout.V2HomeConfig,
 		binary, "status", "-db", filepath.Join(p.StateDir, "ledger.sqlite"),
 		"-project", p.Project, "-incus-socket", p.Socket)
 	out, err := cmd.Output()

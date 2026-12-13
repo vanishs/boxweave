@@ -21,7 +21,7 @@ func ApplyForwardSchemaMigration(ctx context.Context, step ForwardSchemaStep, se
 	if os.Geteuid() == 0 {
 		return ErrDiagnosticUnsafe
 	}
-	return applyForwardSchemaMigrationExisting(ctx, hostlayout.V1Ledger, os.Geteuid(), step, sealed, retained...)
+	return applyForwardSchemaMigrationExisting(ctx, hostlayout.V2Ledger, os.Geteuid(), step, sealed, retained...)
 }
 
 func forwardMigrationOwnedFile(info os.FileInfo, uid int) bool {

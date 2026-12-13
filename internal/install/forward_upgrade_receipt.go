@@ -59,7 +59,7 @@ func validateForwardReceipt(r ForwardUpgradeReceipt) error {
 		r.SourceManifest.Project != r.Review.Project || r.SourceManifest.Version != r.Review.Source.Build.Version ||
 		r.SourceManifest.BuildCommit != r.Review.Source.Build.Commit || r.SourceManifest.BinarySHA256 != r.Review.Source.SHA256 ||
 		r.SourceManifest.UnitSHA256 != r.Review.UnitSHA256 || r.SourceManifest.RestartRequired ||
-		r.SourceManifest.ServiceUser != "boxweave" || r.SourceManifest.StateDir != hostlayout.V1StateDir ||
+		r.SourceManifest.ServiceUser != "boxweave" || r.SourceManifest.StateDir != hostlayout.V2StateDir ||
 		r.SourceManifest.BinaryPath != "/usr/local/bin/boxweave" || r.SourceManifest.Socket != "/var/lib/incus/unix.socket.user" ||
 		!forwardReceiptPhaseValid(r.Phase, len(route) != 0 || r.Review.ProjectEvolution != nil) {
 		return errors.New("UPGRADE_RECEIPT_IDENTITY_UNVERIFIED")

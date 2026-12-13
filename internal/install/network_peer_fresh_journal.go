@@ -17,7 +17,7 @@ import (
 
 // Separate from the controller-owned SQLite directory. Neither the restricted
 // daemon nor an MCP caller may create or supply this installation witness.
-const nativePeerFreshJournalDir = hostlayout.V1ScopedDir
+const nativePeerFreshJournalDir = hostlayout.V2ScopedDir
 
 type nativePeerFreshJournalRecord struct {
 	Schema                                                       int

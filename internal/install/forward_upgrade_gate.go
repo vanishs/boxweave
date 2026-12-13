@@ -13,14 +13,16 @@ import (
 )
 
 const forwardGatePath = "/run/lock/boxweave-forward-v1.lock"
-const forwardFencePath = hostlayout.V1ForwardFence
-const forwardCandidatePath = hostlayout.V1ForwardCandidate
+const forwardFencePath = hostlayout.V2ForwardFence
+const forwardCandidatePath = hostlayout.V2ForwardCandidate
 
 var errForwardBusy = errors.New("FORWARD_UPGRADE_IN_PROGRESS: review upgrade-status and resume exact original")
 
 func CheckForwardFence() error {
-	if _, err := os.Lstat(forwardFencePath); !errors.Is(err, os.ErrNotExist) {
-		return errForwardBusy
+	for _, path := range []string{hostlayout.V1ForwardFence, forwardFencePath} {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			return errForwardBusy
+		}
 	}
 	return nil
 }
@@ -107,6 +109,10 @@ func AcquireForwardCommand(command string) (func(), error) {
 		return nil, errForwardBusy
 	}
 	if CheckForwardFence() != nil {
+		if _, e := os.Lstat(hostlayout.V1ForwardFence); !errors.Is(e, os.ErrNotExist) {
+			f.Close()
+			return nil, errForwardBusy
+		}
 		r, e := readForwardReceipt()
 		if e != nil || r.Phase != "STARTING" && r.Phase != "COMPLETE" ||
 			command != "serve" && command != "native-scoped-lifecycle-serve" {
@@ -193,7 +199,7 @@ func CheckForwardStartingServe(db, project, socket, listener string) error {
 		return nil
 	}
 	r, err := readForwardReceipt()
-	if err != nil || !ForwardStarting() || db != hostlayout.V1Ledger ||
+	if err != nil || !ForwardStarting() || db != hostlayout.V2Ledger ||
 		project != r.Review.Project || socket != "/var/lib/incus/unix.socket.user" ||
 		listener != "127.0.0.1:18650" {
 		return errForwardBusy

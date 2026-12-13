@@ -16,7 +16,7 @@ import (
 // A different immutable original operation has a different journal file.
 // The old host-wide journal, including a completed one, still blocks this
 // newer path until a separately reviewed upgrade/migration resolves it.
-const nativePeerConntrackOperationsDir = hostlayout.V1NativePeerConntrackDir
+const nativePeerConntrackOperationsDir = hostlayout.V2NativePeerConntrackDir
 
 func nativePeerConntrackOperationJournalPath(original string) (string, error) {
 	if len(original) != 32 {

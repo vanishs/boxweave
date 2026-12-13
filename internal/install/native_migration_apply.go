@@ -182,7 +182,7 @@ func verifyMigratedNative(version string, names []string) error {
 	if _, err = migrationInventory(); err != nil {
 		return fmt.Errorf("native isolated ownership lost: %w", err)
 	}
-	args := confinedProjectListArgs(hostlayout.V1HomeDir)
+	args := confinedProjectListArgs(hostlayout.V2HomeDir)
 	args = append(args[:len(args)-4], "profile", "show", "default")
 	if out, err := exec.Command("runuser", args...).CombinedOutput(); err != nil ||
 		!strings.Contains(string(out), "pool: default") || !strings.Contains(string(out), "path: /") {

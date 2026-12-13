@@ -51,11 +51,21 @@ sudo incus list --all-projects
 sudo test -S /var/lib/incus/unix.socket.user
 ```
 
-The BoxWeave service identity must be nonroot and confined to its own Incus per-user Project. If absent, create the dedicated account on an approved host:
+The BoxWeave service identity must be nonroot and confined to its own Incus per-user Project. On a new Layout v2 host, prepare the trusted root and dedicated account below. If the old root or account already exists, do not change its ownership or HOME by hand; use the matching reviewed version transition. The common root is root-owned 0755; maintenance/upgrade directories are root-owned 0711, with private receipts. The service-owned state, HOME and delivery subdirectories are private. The installer creates state and delivery as part of the reviewed fresh setup:
 
 ```sh
 getent group incus
-getent passwd boxweave || sudo useradd --create-home --gid incus --shell /usr/sbin/nologin boxweave
+# For a truly new Layout v2 host only; do not run against a v1 install.
+(
+  set -eu
+  sudo test ! -e /var/lib/boxweave
+  sudo test ! -L /var/lib/boxweave
+  ! getent passwd boxweave
+  sudo mkdir -m 0755 /var/lib/boxweave
+  sudo mkdir -m 0711 /var/lib/boxweave/maintenance /var/lib/boxweave/upgrade
+  sudo useradd --create-home --home-dir /var/lib/boxweave/home --gid incus --shell /usr/sbin/nologin boxweave
+  sudo chmod 0700 /var/lib/boxweave/home
+)
 id boxweave
 PROJECT="user-$(id -u boxweave)"
 sudo runuser -u boxweave -- incus project list
@@ -543,7 +553,7 @@ RC21-to-1.0.0 forward upgrade has passed on the exact accepted isolated amd64 L1
 ### Private Artifact delivery directory
 
 Normal fresh activation and supported forward upgrade provision
-/var/lib/boxweave-delivery, mode 0700 and owned by the dedicated service
+/var/lib/boxweave/delivery, mode 0700 and owned by the dedicated service
 identity. Existing compatible directories and their contents are
 preserved; conflicting ownership, modes or aliases are refused.
 Use the verified target candidate as the forward coordinator (the normal installer wrapper does this). An older installed coordinator may not recognize the target's new migration requirements. A forward review from the exact legacy canonical controller unit includes

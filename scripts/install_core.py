@@ -85,15 +85,15 @@ COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 PROJECT_RE = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
 MAX_BINARY = 100 * 1024 * 1024
 MAX_METADATA = 1 * 1024 * 1024
-STATE_DIR = Path(LAYOUT_V1_STATE_DIR)
+STATE_DIR = Path(LAYOUT_V2_STATE_DIR)
 INSTALLED_BINARY = Path("/usr/local/bin/boxweave")
 INSTALLED_UNIT = Path("/etc/systemd/system/boxweave.service")
-BACKUP_DIR = Path(LAYOUT_V1_BACKUP_DIR)
+BACKUP_DIR = Path(LAYOUT_V2_BACKUP_DIR)
 MAINTENANCE_LOCK = Path("/run/lock/boxweave-v1-maintenance.lock")
-FORWARD_RECEIPT = Path(LAYOUT_V1_FORWARD_FENCE)
-FORWARD_STAGED = Path(LAYOUT_V1_FORWARD_CANDIDATE)
-DOWNGRADE_COORDINATOR = Path(LAYOUT_V1_DOWNGRADE_SOURCE)
-DOWNGRADE_HANDOFF = Path(LAYOUT_V1_DOWNGRADE_HANDOFF)
+FORWARD_RECEIPT = Path(LAYOUT_V2_FORWARD_FENCE)
+FORWARD_STAGED = Path(LAYOUT_V2_FORWARD_CANDIDATE)
+DOWNGRADE_COORDINATOR = Path(LAYOUT_V2_DOWNGRADE_SOURCE)
+DOWNGRADE_HANDOFF = Path(LAYOUT_V2_DOWNGRADE_HANDOFF)
 # Go remains the migration authority; explicit reverse edges bind the
 # exact unmodified old-reader compatibility adapter.
 FORWARD_BASELINE = "scoped-v2-schema8-forward-v2"
@@ -113,10 +113,10 @@ FORWARD_SCHEMA_ROUTES[((CURRENT_FORWARD_BASELINE, 9), (FORWARD_BASELINE, 8))] = 
 HISTORICAL_PREPARATION = "UPGRADE_HISTORICAL_PROJECT_PREPARATION_REQUIRED"
 RESTRICTED_SOCKET = "/var/lib/incus/unix.socket.user"
 SCOPED_PATHS = (
-    Path(LAYOUT_V1_PURGE_FENCE),
-    Path(LAYOUT_V1_SCOPED_RETIREMENT),
-    Path(LAYOUT_V1_SCOPED_DRAIN),
-    Path(LAYOUT_V1_SCOPED_DIR),
+    Path(LAYOUT_V2_PURGE_FENCE),
+    Path(LAYOUT_V2_SCOPED_RETIREMENT),
+    Path(LAYOUT_V2_SCOPED_DRAIN),
+    Path(LAYOUT_V2_SCOPED_DIR),
     Path("/etc/systemd/system/boxweave-scoped-guard.service"),
     Path("/etc/systemd/system/boxweave-scoped-lifecycle.service"),
     Path("/etc/systemd/system/boxweave.service.d/zzzz-boxweave-protection.conf"),
@@ -269,7 +269,7 @@ def command_json(command):
 def service_command(args, binary, command, *extra):
     return ["runuser", "-u", args.service_user, "--", "env",
             "-u", "INCUS_CONF", "-u", "INCUS_CONFIG_DIR", "-u", "XDG_CONFIG_HOME",
-            "HOME=" + LAYOUT_V1_HOME_DIR, "XDG_CONFIG_HOME=" + LAYOUT_V1_HOME_CONFIG,
+            "HOME=" + LAYOUT_V2_HOME_DIR, "XDG_CONFIG_HOME=" + LAYOUT_V2_HOME_CONFIG,
             str(binary), command, *extra]
 
 
@@ -613,6 +613,24 @@ def root_binary_sha(path):
     if not data or len(data) > MAX_BINARY:
         raise InstallError("UPGRADE_BINARY_SIZE_UNVERIFIED")
     return digest(data)
+
+
+def require_layout_v2():
+    for path, mode in ((LAYOUT_V2_ROOT, 0o755), (LAYOUT_V2_MAINTENANCE_DIR, 0o711),
+                       (LAYOUT_V2_UPGRADE_DIR, 0o711)):
+        p = Path(path)
+        info = p.lstat()
+        if (p.resolve() != p or not stat.S_ISDIR(info.st_mode)
+                or info.st_uid != 0 or info.st_gid != 0 or stat.S_IMODE(info.st_mode) != mode):
+            raise InstallError("LAYOUT_DIRECTORY_CONFLICT: " + path)
+    if pwd.getpwnam("boxweave").pw_dir != LAYOUT_V2_HOME_DIR:
+        raise InstallError("LAYOUT_LEGACY_HOME_REQUIRES_MIGRATION")
+    for path in (LAYOUT_V1_LEDGER, LAYOUT_V1_STATE_DIR + "/install-manifest.json",
+                 LAYOUT_V1_SCOPED_DIR, LAYOUT_V1_FORWARD_FENCE, LAYOUT_V1_FORWARD_CANDIDATE,
+                 LAYOUT_V1_DOWNGRADE_SOURCE, LAYOUT_V1_SCOPED_DRAIN,
+                 LAYOUT_V1_OFFLINE_RETIREMENT, LAYOUT_V1_SCOPED_RETIREMENT, LAYOUT_V1_PURGE_FENCE):
+        if path_present(Path(path)):
+            raise InstallError("UPGRADE_FILESYSTEM_LAYOUT_ROUTE_REQUIRED: " + path)
 
 
 def installation_mode(args):
@@ -1131,7 +1149,7 @@ def main():
 
     if os.geteuid() != 0:
         raise InstallError("local root required for native review")
-    if os.path.lexists(LAYOUT_V1_OFFLINE_RETIREMENT):
+    if os.path.lexists(LAYOUT_V2_OFFLINE_RETIREMENT):
         raise InstallError("OFFLINE_RETIREMENT_IN_PROGRESS: preserve original local retirement receipt")
     if platform.system() != "Linux":
         raise InstallError("Linux required")
@@ -1155,11 +1173,12 @@ def main():
     except KeyError as exc:
         raise InstallError("INSTALL_MISSING_SERVICE_IDENTITY: prepare the dedicated restricted Incus user "
                            "using the installation guide; no installation changes") from exc
+    require_layout_v2()
     args.project = args.project or ("user-" + str(uid))
     if uid == 0 or args.project != "user-" + str(uid):
         raise InstallError("exact dedicated restricted identity/Project required")
     host_digest = current_host_digest()
-    previous = Path(LAYOUT_V1_UNINSTALL_AUDIT)
+    previous = Path(LAYOUT_V2_UNINSTALL_AUDIT)
     if path_present(previous):
         audit, _ = private_json(previous, 0)
         if audit.get("status") != "COMPLETE":
@@ -1228,6 +1247,8 @@ def main():
             candidate = Path(folder) / "boxweave"
             candidate.write_bytes(binary)
             candidate.chmod(0o700)
+            if command_json([str(candidate), "build-info"]).get("filesystem_layout") != 2:
+                raise InstallError("INSTALL_CANDIDATE_LAYOUT_UNSUPPORTED")
             review = scoped_review(candidate, args.project)
             if current_host_digest() != host_digest:
                 raise InstallError("Host changed during scoped review")
@@ -1243,7 +1264,7 @@ def main():
     user = pwd.getpwnam(args.service_user)
     if user.pw_uid == 0:
         raise InstallError("service identity must be non-root")
-    if any(os.path.lexists(path) for path in ("/usr/local/bin/boxweave", "/etc/systemd/system/boxweave.service", LAYOUT_V1_STATE_DIR)):
+    if any(os.path.lexists(path) for path in ("/usr/local/bin/boxweave", "/etc/systemd/system/boxweave.service", LAYOUT_V2_STATE_DIR)):
         raise InstallError("existing installation detected: refuse adoption/co-installation")
     # The downloaded executable is public but Go installer verifies it under
     # the restricted service account. Use an accessible temporary directory.
@@ -1252,6 +1273,8 @@ def main():
         candidate = Path(folder) / "boxweave"
         candidate.write_bytes(binary)
         candidate.chmod(0o755)
+        if command_json([str(candidate), "build-info"]).get("filesystem_layout") != 2:
+            raise InstallError("INSTALL_CANDIDATE_LAYOUT_UNSUPPORTED")
         scoped = scoped_review(candidate, args.project)
         scoped_sha = scoped["ReviewSHA256"]
         print_scoped_review(scoped)

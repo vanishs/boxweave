@@ -14,7 +14,7 @@ func testForwardReceipt() ForwardUpgradeReceipt {
 	return ForwardUpgradeReceipt{Schema: forwardReceiptSchema, Phase: "DRAINING", Review: r, SourceManifest: Manifest{
 		Schema: manifestSchema, ScopedPeerMode: nativePeerFreshMode, ForwardBaseline: ForwardBaseline, StateSchema: ForwardStateSchema,
 		Version: from.Build.Version, BuildCommit: from.Build.Commit, BinarySHA256: from.SHA256,
-		UnitSHA256: r.UnitSHA256, Project: r.Project, ServiceUser: "boxweave", StateDir: "/var/lib/boxweave",
+		UnitSHA256: r.UnitSHA256, Project: r.Project, ServiceUser: "boxweave", StateDir: "/var/lib/boxweave/state",
 		BinaryPath: "/usr/local/bin/boxweave", Socket: "/var/lib/incus/unix.socket.user"}}
 }
 

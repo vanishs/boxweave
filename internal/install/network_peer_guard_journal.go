@@ -20,7 +20,7 @@ import (
 
 // This path is a proposed, separate Root-only stage journal. It is not
 // installed or exposed by the existing one-original Root Helper.
-const nativePeerGuardRootJournalDir = hostlayout.V1NativePeerGuard
+const nativePeerGuardRootJournalDir = hostlayout.V2NativePeerGuard
 
 // One exact authenticated original and pair's independently verified
 // ledger, native and kernel pre/post digests, NEVER raw MCP ACL/IP input.

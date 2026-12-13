@@ -27,7 +27,7 @@ func TestS5A4NativeMCPPeerRecovery(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	project := "user-" + strconv.Itoa(os.Getuid())
-	st, e := state.Open("/var/lib/boxweave/ledger.sqlite")
+	st, e := state.Open("/var/lib/boxweave/state/ledger.sqlite")
 	if e != nil {
 		t.Fatal(e)
 	}

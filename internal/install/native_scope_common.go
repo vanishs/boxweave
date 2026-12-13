@@ -18,7 +18,7 @@ import (
 )
 
 // Fixed installed ledger, shared by native lifecycle and retirement readers.
-const nativePeerRootInstalledDB = hostlayout.V1Ledger
+const nativePeerRootInstalledDB = hostlayout.V2Ledger
 
 var safePrereqName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$`)
 

@@ -76,35 +76,35 @@ LAYOUT_V2_SHARES_DIR = "/var/lib/boxweave/shares"
 LAYOUT_V2_MAINTENANCE_DIR = "/var/lib/boxweave/maintenance"
 LAYOUT_V2_UPGRADE_DIR = "/var/lib/boxweave/upgrade"
 
-STATE = Path(LAYOUT_V1_STATE_DIR)
+STATE = Path(LAYOUT_V2_STATE_DIR)
 UNIT = Path("/etc/systemd/system/boxweave.service")
 CONTROLLER_PROTECTION = Path("/etc/systemd/system/boxweave.service.d/zzzz-boxweave-protection.conf")
 CONTROLLER_PROTECTION_BODY = b"# Managed by BoxWeave: preserve controller service protection.\n[Service]\nNoNewPrivileges=yes\n"
 BINARY = Path("/usr/local/bin/boxweave")
-NATIVE = Path(LAYOUT_V1_NATIVE_PREREQ)
-SCRIPTLET = Path(LAYOUT_V1_NATIVE_SCRIPTLET)
+NATIVE = Path(LAYOUT_V2_NATIVE_PREREQ)
+SCRIPTLET = Path(LAYOUT_V2_NATIVE_SCRIPTLET)
 ROOT_UNIT = Path("/etc/systemd/system/boxweave-native-peer-root.service")
 RETIREMENT_UNIT = Path("/etc/systemd/system/boxweave-ipv4-retirement.service")
 RETIREMENT_SOCKET = Path("/run/boxweave-ipv4-retirement.sock")
-AUDIT = Path(LAYOUT_V1_UNINSTALL_AUDIT)
-BACKUP = Path(LAYOUT_V1_BACKUP_DIR)
-RETIRED = Path(LAYOUT_V1_RETIRED_DIR)
-SCOPED_JOURNAL = Path(LAYOUT_V1_SCOPED_DIR)
+AUDIT = Path(LAYOUT_V2_UNINSTALL_AUDIT)
+BACKUP = Path(LAYOUT_V2_BACKUP_DIR)
+RETIRED = Path(LAYOUT_V2_RETIRED_DIR)
+SCOPED_JOURNAL = Path(LAYOUT_V2_SCOPED_DIR)
 SCOPED_GUARD_UNIT = Path("/etc/systemd/system/boxweave-scoped-guard.service")
 SCOPED_LIFECYCLE_UNIT = Path("/etc/systemd/system/boxweave-scoped-lifecycle.service")
 SCOPED_INCUS_DROPIN = Path("/etc/systemd/system/incus.service.d/50-boxweave-scoped-guard.conf")
 SCOPED_SOCKET = Path("/run/boxweave-scoped-lifecycle.sock")
-SCOPED_DRAIN = Path(LAYOUT_V1_SCOPED_DRAIN)
-SCOPED_DRAIN_CANCELLATIONS = Path(LAYOUT_V1_DRAIN_CANCELLATIONS)
-SCOPED_FENCE = Path(LAYOUT_V1_SCOPED_RETIREMENT)
-PURGE_FENCE = Path(LAYOUT_V1_PURGE_FENCE)
+SCOPED_DRAIN = Path(LAYOUT_V2_SCOPED_DRAIN)
+SCOPED_DRAIN_CANCELLATIONS = Path(LAYOUT_V2_DRAIN_CANCELLATIONS)
+SCOPED_FENCE = Path(LAYOUT_V2_SCOPED_RETIREMENT)
+PURGE_FENCE = Path(LAYOUT_V2_PURGE_FENCE)
 # A purge receipt contains one fingerprint for every reviewed archive entry.
 # Keep its byte budget separate from the much smaller ordinary manifests.
 PURGE_RECEIPT_CAP = 64 * 1024 * 1024
 SCOPED_LOCK = Path("/run/lock/boxweave-scoped-retirement.lock")
 MAINTENANCE_LOCK = Path("/run/lock/boxweave-v1-maintenance.lock")
-FORWARD_UPGRADE_FENCE = Path(LAYOUT_V1_FORWARD_FENCE)
-DOWNGRADE_SOURCE_COORDINATOR = Path(LAYOUT_V1_DOWNGRADE_SOURCE)
+FORWARD_UPGRADE_FENCE = Path(LAYOUT_V2_FORWARD_FENCE)
+DOWNGRADE_SOURCE_COORDINATOR = Path(LAYOUT_V2_DOWNGRADE_SOURCE)
 VALID_NAME = re.compile(r"[a-z][a-z0-9-]{0,62}\Z")
 VALID_UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\Z")
 VALID_SHA = re.compile(r"[0-9a-f]{64}\Z")
@@ -181,7 +181,25 @@ def require_root_owned(path):
         raise UninstallError("installer-owned root path has foreign owner: " + str(path))
 
 
+def require_layout_v2_root():
+    for raw, mode in ((LAYOUT_V2_ROOT, 0o755), (LAYOUT_V2_MAINTENANCE_DIR, 0o711),
+                      (LAYOUT_V2_UPGRADE_DIR, 0o711)):
+        path = Path(raw)
+        info = path.lstat()
+        if (path.resolve() != path or not stat.S_ISDIR(info.st_mode)
+                or info.st_uid != 0 or info.st_gid != 0 or stat.S_IMODE(info.st_mode) != mode):
+            raise UninstallError("LAYOUT_DIRECTORY_CONFLICT: " + raw)
+    for raw in (LAYOUT_V1_LEDGER, LAYOUT_V1_STATE_DIR + "/install-manifest.json",
+                LAYOUT_V1_SCOPED_DIR, LAYOUT_V1_FORWARD_FENCE, LAYOUT_V1_DOWNGRADE_SOURCE,
+                LAYOUT_V1_SCOPED_DRAIN, LAYOUT_V1_OFFLINE_RETIREMENT,
+                LAYOUT_V1_SCOPED_RETIREMENT, LAYOUT_V1_PURGE_FENCE):
+        if os.path.lexists(raw):
+            raise UninstallError("LEGACY_LAYOUT_OR_TRANSITION_PRESENT: use the matching original artifact")
+
+
 def validate_state_dir(path, service_uid):
+    if path == Path(LAYOUT_V2_STATE_DIR):
+        require_layout_v2_root()
     info = checked_file(path, "dir")
     if info is None:
         raise UninstallError("verified controller state directory missing")
@@ -1248,8 +1266,8 @@ def inspect(scope, project, box_uuids, native_sha, guided=False, scoped=False, o
         if installer_backup:
             actions.insert(1, "archive exact verified prior installer backup before retiring original")
     if scope in ("controller", "full"):
-        actions += ["unlink only recognized files from /var/lib/boxweave",
-                    "rmdir empty /var/lib/boxweave"]
+        actions += ["unlink only recognized files from /var/lib/boxweave/state",
+                    "rmdir empty /var/lib/boxweave/state"]
     return {**inputs, "review_sha256": review, "actions": actions,
             "ready": not blockers, "retained": [
                 "Incus daemon/global default storage pool/all other Projects",
@@ -2749,10 +2767,10 @@ def purge_absent(allow_completed_offline_fence=False):
                  RETIREMENT_UNIT, RETIREMENT_SOCKET, SCOPED_FENCE, SCOPED_JOURNAL,
                  SCOPED_GUARD_UNIT, SCOPED_LIFECYCLE_UNIT, SCOPED_INCUS_DROPIN, SCOPED_SOCKET, CONTROLLER_PROTECTION,
                  Path("/run/boxweave-native-peer-root.sock"),
-                 Path(LAYOUT_V1_NATIVE_PEER_GUARD),
-                 Path(LAYOUT_V1_NATIVE_PEER_CONNTRACK_DIR),
-                 Path(LAYOUT_V1_NATIVE_PEER_CONNTRACK_JOURNAL),
-                 Path(LAYOUT_V1_NATIVE_PEER_CONNTRACK_LOCK),
+                 Path(LAYOUT_V2_NATIVE_PEER_GUARD),
+                 Path(LAYOUT_V2_NATIVE_PEER_CONNTRACK_DIR),
+                 Path(LAYOUT_V2_NATIVE_PEER_CONNTRACK_JOURNAL),
+                 Path(LAYOUT_V2_NATIVE_PEER_CONNTRACK_LOCK),
                  Path("/etc/systemd/system/boxweave.service.d")):
         if os.path.lexists(path):
             raise UninstallError("PURGE_ACTIVE_OR_UNREVIEWED_RESIDUE: " + str(path))
@@ -3382,7 +3400,7 @@ def maintenance_local_inventory(project, uid):
              "legacy_root_unit": ROOT_UNIT, "legacy_retirement_unit": RETIREMENT_UNIT,
              "scoped_guard_unit": SCOPED_GUARD_UNIT, "scoped_lifecycle_unit": SCOPED_LIFECYCLE_UNIT,
              "scoped_incus_dropin": SCOPED_INCUS_DROPIN, "controller_protection": CONTROLLER_PROTECTION,
-             "legacy_root_operations": Path(LAYOUT_V1_NATIVE_PEER_CONNTRACK_DIR)}
+             "legacy_root_operations": Path(LAYOUT_V2_NATIVE_PEER_CONNTRACK_DIR)}
     mounted = sorted(k for k, p in roots.items() if maintenance_under_mount(p, points))
     out["mounted_artifacts"] = mounted
     def observe(key, fn):
@@ -4409,7 +4427,7 @@ def scoped_drain_approve(project, snapshot, resume=False, offline=False, approva
 # no uncertain network effects and a stopped controller. Other modes and
 # network originals retain typed blockers and cannot use the normal drain.
 OFFLINE_MODE = "LEGACY_OFFLINE_RETIREMENT_V1"
-OFFLINE_FENCE = Path(LAYOUT_V1_OFFLINE_RETIREMENT)
+OFFLINE_FENCE = Path(LAYOUT_V2_OFFLINE_RETIREMENT)
 
 
 def offline_scope_blockers(report, preview):
@@ -4522,10 +4540,10 @@ def offline_inactive(project, plan, require_disabled=False):
         if require_disabled and props["UnitFileState"] != "disabled":
             raise UninstallError("OFFLINE_HELPER_AUTOSTART_NOT_FENCED")
     for path in (ROOT_UNIT, Path("/run/boxweave-native-peer-root.sock"),
-                 Path(LAYOUT_V1_NATIVE_PEER_CONNTRACK_DIR),
-                 Path(LAYOUT_V1_NATIVE_PEER_CONNTRACK_JOURNAL),
-                 Path(LAYOUT_V1_NATIVE_PEER_CONNTRACK_LOCK),
-                 Path(LAYOUT_V1_NATIVE_PEER_GUARD)):
+                 Path(LAYOUT_V2_NATIVE_PEER_CONNTRACK_DIR),
+                 Path(LAYOUT_V2_NATIVE_PEER_CONNTRACK_JOURNAL),
+                 Path(LAYOUT_V2_NATIVE_PEER_CONNTRACK_LOCK),
+                 Path(LAYOUT_V2_NATIVE_PEER_GUARD)):
         if os.path.lexists(path):
             raise UninstallError("OFFLINE_LEGACY_ROOT_ORIGINAL_REQUIRES_PROOF")
     root = scoped_properties(ROOT_UNIT.name, "LoadState", "ActiveState", "MainPID")
@@ -4735,8 +4753,8 @@ def offline_cleanup_inventory(record):
     plan = record["offline_plan"]
     refuse_scoped_retirement()
     if any(os.path.lexists(x) for x in (ROOT_UNIT, RETIREMENT_SOCKET, BACKUP, SCRIPTLET,
-                  Path("/run/boxweave-native-peer-root.sock"), Path(LAYOUT_V1_NATIVE_PEER_CONNTRACK_DIR),
-                  Path(LAYOUT_V1_NATIVE_PEER_CONNTRACK_LOCK))):
+                  Path("/run/boxweave-native-peer-root.sock"), Path(LAYOUT_V2_NATIVE_PEER_CONNTRACK_DIR),
+                  Path(LAYOUT_V2_NATIVE_PEER_CONNTRACK_LOCK))):
         raise UninstallError("OFFLINE_RESUME_UNREVIEWED_ARTIFACT")
     points = maintenance_mounts()
     for path in (STATE, UNIT, BINARY, RETIREMENT_UNIT, NATIVE):
@@ -4996,7 +5014,10 @@ def main(argv=None):
                 args.purge_plan or args.purge)):
             parser.error("snapshot check requires a valid SHA256, explicit Project and exact supported retirement/purge action")
     def check_forward():
-        if (os.path.lexists(FORWARD_UPGRADE_FENCE) or os.path.lexists(DOWNGRADE_SOURCE_COORDINATOR)):
+        if STATE == Path(LAYOUT_V2_STATE_DIR) and os.geteuid() == 0 and any((args.scoped, args.offline_plan, args.offline_full, args.offline_resume_plan, args.offline_resume, args.maintenance_plan, args.maintenance_recheck, args.purge, args.purge_plan)):
+            require_layout_v2_root()
+        if (os.path.lexists(FORWARD_UPGRADE_FENCE) or os.path.lexists(DOWNGRADE_SOURCE_COORDINATOR)
+                or os.path.lexists(LAYOUT_V1_FORWARD_FENCE) or os.path.lexists(LAYOUT_V1_DOWNGRADE_SOURCE)):
             raise UninstallError("FORWARD_UPGRADE_IN_PROGRESS: review the original upgrade receipt")
 
     if args.cancel_drain_plan or args.cancel_drain or args.cancel_drain_status:

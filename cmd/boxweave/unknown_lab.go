@@ -337,7 +337,7 @@ func spawnLabUnknownWorker(ctx context.Context, uid, gid int, q labWorkerInput) 
 	cmd := exec.CommandContext(ctx, "/proc/self/exe", "lab-unknown-worker")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL, Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid), Groups: []uint32{uint32(gid)}}}
 	cmd.ExtraFiles = []*os.File{child}
-	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + hostlayout.V1HomeDir, "LANG=C"}
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + hostlayout.V2HomeDir, "LANG=C"}
 	cmd.Stderr = os.Stderr
 	stdout, e := cmd.StdoutPipe()
 	if e != nil {

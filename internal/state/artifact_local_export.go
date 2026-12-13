@@ -20,9 +20,9 @@ import (
 	"github.com/vanishs/boxweave/internal/hostlayout"
 )
 
-const LocalArtifactDeliveryDirectory = hostlayout.V1DeliveryDir
+const LocalArtifactDeliveryDirectory = hostlayout.V2DeliveryDir
 
-const localArtifactLedger = hostlayout.V1Ledger
+const localArtifactLedger = hostlayout.V2Ledger
 
 type LocalArtifactReview struct {
 	Project    string

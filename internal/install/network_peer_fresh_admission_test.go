@@ -58,10 +58,10 @@ func TestPR178FreshAdmissionRefusesBeforeInspection(t *testing.T) {
 		path    string
 		err     error
 	}{
-		{"upgrade", true, "", nil}, {"state", false, "/var/lib/boxweave", nil},
+		{"upgrade", true, "", nil}, {"state", false, "/var/lib/boxweave/state", nil},
 		{"binary", false, "/usr/local/bin/boxweave", nil}, {"unit", false, "/etc/systemd/system/boxweave.service", nil},
 		{"drop-in", false, "/etc/systemd/system/boxweave.service.d", nil}, {"journal", false, nativePrepareJournalPath, nil},
-		{"root-journal", false, nativePeerGuardRootJournalDir, nil}, {"unreadable", false, "/var/lib/boxweave", fs.ErrPermission},
+		{"root-journal", false, nativePeerGuardRootJournalDir, nil}, {"unreadable", false, "/var/lib/boxweave/state", fs.ErrPermission},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
@@ -85,7 +85,7 @@ func TestPR178FreshAdmissionTwoReadAndPathDrift(t *testing.T) {
 			defer stop()
 			n := 0
 			got, err := nativePeerFreshAdmission(ctx, false, func(path string) (fs.FileInfo, error) {
-				if tc == "late-state" && n >= 2 && path == "/var/lib/boxweave" {
+				if tc == "late-state" && n >= 2 && path == "/var/lib/boxweave/state" {
 					return nil, nil
 				}
 				return nil, fs.ErrNotExist
@@ -123,7 +123,7 @@ func TestPR178FreshAdmissionDanglingSymlinkAndACL(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := nativePeerFreshPathsAbsent(func(path string) (fs.FileInfo, error) {
-		if path == "/var/lib/boxweave" {
+		if path == "/var/lib/boxweave/state" {
 			return os.Lstat(link)
 		}
 		return nil, fs.ErrNotExist

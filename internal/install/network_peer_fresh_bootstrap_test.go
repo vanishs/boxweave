@@ -23,7 +23,7 @@ func TestPR178FreshBootstrapIntentBeforeEffectAndNoReplay(t *testing.T) {
 				if path == nativePeerFreshJournalDir {
 					return os.Lstat(dir)
 				}
-				if path == "/var/lib/boxweave" && (tc == "late-state" && reads >= 3 || tc == "late-post-state" && writes > 0) {
+				if path == "/var/lib/boxweave/state" && (tc == "late-state" && reads >= 3 || tc == "late-post-state" && writes > 0) {
 					return nil, nil
 				}
 				return nil, fs.ErrNotExist

@@ -37,8 +37,8 @@ func forwardCoordinatorDigest(from, to ForwardUpgradeIdentity) string {
 }
 
 const (
-	forwardDowngradeSourcePath  = hostlayout.V1DowngradeSource
-	forwardDowngradeHandoffPath = hostlayout.V1DowngradeHandoff
+	forwardDowngradeSourcePath  = hostlayout.V2DowngradeSource
+	forwardDowngradeHandoffPath = hostlayout.V2DowngradeHandoff
 )
 
 // The old reader must not see the v9-aware admission fence. Atomically

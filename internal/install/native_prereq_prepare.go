@@ -22,7 +22,7 @@ import (
 	"github.com/vanishs/boxweave/internal/hostlayout"
 )
 
-const nativePrepareJournalPath = hostlayout.V1NativePrereq
+const nativePrepareJournalPath = hostlayout.V2NativePrereq
 
 type NativePreparePlan struct {
 	Target            NativePrepareTarget `json:"target"`

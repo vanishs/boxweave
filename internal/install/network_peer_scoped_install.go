@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/vanishs/boxweave/internal/hostlayout"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -81,6 +82,9 @@ func NativeScopedGuardBoot(ctx context.Context) error {
 func scopedFreshEffectiveAbsent() error {
 	if os.Geteuid() != 0 {
 		return errors.New("scoped fresh install requires local root")
+	}
+	if err := hostlayout.RequireV2Root(); err != nil {
+		return err
 	}
 	if err := nativePeerFreshPathsAbsent(os.Lstat); err != nil {
 		return err
@@ -178,6 +182,9 @@ func scopedWriteExclusive(path, body string) error {
 // CheckScopedServeMode prevents an installed scoped journal from silently
 // entering the legacy controller, including when an operator omits the flag.
 func CheckScopedServeMode() error {
+	if err := hostlayout.RequireV2Root(); err != nil {
+		return err
+	}
 	if e := CheckScopedDrainFence(); e != nil {
 		return e
 	}

@@ -4,6 +4,9 @@ from pathlib import Path
 import re
 import unittest
 
+import install_core
+import uninstall_core
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -12,6 +15,13 @@ def python_name(go_name):
 
 
 class HostLayoutPathsTests(unittest.TestCase):
+    def test_current_wrappers_use_v2_not_legacy(self):
+        self.assertEqual(str(install_core.STATE_DIR), install_core.LAYOUT_V2_STATE_DIR)
+        self.assertEqual(str(uninstall_core.STATE), uninstall_core.LAYOUT_V2_STATE_DIR)
+        self.assertEqual(str(install_core.FORWARD_RECEIPT), install_core.LAYOUT_V2_FORWARD_FENCE)
+        self.assertEqual(str(uninstall_core.FORWARD_UPGRADE_FENCE), uninstall_core.LAYOUT_V2_FORWARD_FENCE)
+        self.assertNotEqual(install_core.LAYOUT_V1_LEDGER, install_core.LAYOUT_V2_LEDGER)
+
     def test_standalone_wrapper_constants_match_go(self):
         source = (ROOT / "internal/hostlayout/paths.go").read_text()
         pairs = re.findall(r'^\s*(V[12]\w+)\s*=\s*("[^"]+")\s*$', source, re.M)

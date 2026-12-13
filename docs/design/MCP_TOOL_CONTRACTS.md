@@ -348,7 +348,7 @@ the resource IDs. Artifacts survive source deletion.
 
 artifact_apply action=export_local delivers one exact owned SEALED file-kind or exported volume_backup
 Artifact to the installed Layer's fixed private Host directory
-/var/lib/boxweave-delivery. Supply artifact_id, reviewed size (0..128 MiB),
+/var/lib/boxweave/delivery. Supply artifact_id, reviewed size (0..128 MiB),
 full sha256, idempotency_key, optional delivery_subdir (existing private
 relative directory, at most four components) and delivery_filename
 (default ID.bin). Components are 1..96 ASCII letters, digits, underscores,

@@ -172,7 +172,7 @@ func diagnosticRuntimeArgs(raw []byte, project, socket, db string, defaultScoped
 	if len(args) < 2 || args[1] != "serve" {
 		return false, false
 	}
-	got := map[string]string{"db": hostlayout.V1Ledger, "incus-socket": "/var/lib/incus/unix.socket.user", "project": "", "listen": "127.0.0.1:18650", "scoped-peer-fresh": strconv.FormatBool(defaultScoped)}
+	got := map[string]string{"db": hostlayout.V2Ledger, "incus-socket": "/var/lib/incus/unix.socket.user", "project": "", "listen": "127.0.0.1:18650", "scoped-peer-fresh": strconv.FormatBool(defaultScoped)}
 	seen := map[string]bool{}
 	// Known serve flags can be followed by a value; unknown or duplicate
 	// values are not trustworthy runtime evidence.
@@ -251,7 +251,7 @@ func diagnosticClassify(o DiagnosticInstallation, runtimeScoped bool) Diagnostic
 // restricted worker: that includes root-only checks and executable probes.
 func ObserveDiagnosticInstallation(ctx context.Context, p Plan, db string) DiagnosticInstallation {
 	o := DiagnosticInstallation{Mode: "UNVERIFIED", Coverage: "PARTIAL", Manifest: "UNVERIFIED", InstalledIdentity: "UNVERIFIED", Runtime: "UNVERIFIED", RootJournal: "UNVERIFIED", RootProof: "UNVERIFIED", Dependencies: "UNVERIFIED", GuardUnit: "UNVERIFIED", LifecycleUnit: "UNVERIFIED", ServiceUnit: "UNVERIFIED"}
-	if p.User != "boxweave" || p.StateDir != hostlayout.V1StateDir || p.BinaryPath != "/usr/local/bin/boxweave" || p.UnitPath != "/etc/systemd/system/boxweave.service" || db != filepath.Join(p.StateDir, "ledger.sqlite") || p.Socket != "/var/lib/incus/unix.socket.user" {
+	if p.User != "boxweave" || p.StateDir != hostlayout.V2StateDir || p.BinaryPath != "/usr/local/bin/boxweave" || p.UnitPath != "/etc/systemd/system/boxweave.service" || db != filepath.Join(p.StateDir, "ledger.sqlite") || p.Socket != "/var/lib/incus/unix.socket.user" {
 		o.Reason = "CUSTOM_OR_UNINSTALLED_SCOPE"
 		return o
 	}

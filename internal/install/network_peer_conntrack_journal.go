@@ -18,8 +18,8 @@ import (
 // Its existence is intentionally permanent until a separately reviewed
 // recovery/archive contract exists. Neither MCP nor a service worker can
 // delete, replace, or replay this intent.
-const nativePeerConntrackJournalPath = hostlayout.V1NativePeerConntrackJournal
-const nativePeerConntrackLockPath = hostlayout.V1NativePeerConntrackLock
+const nativePeerConntrackJournalPath = hostlayout.V2NativePeerConntrackJournal
+const nativePeerConntrackLockPath = hostlayout.V2NativePeerConntrackLock
 
 type NativePeerConntrackJournalReceipt struct {
 	Status                 string `json:"status"`

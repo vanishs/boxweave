@@ -6,7 +6,7 @@ import (
 )
 
 func TestLocalArtifactManifestMatches(t *testing.T) {
-	p := Plan{User: "boxweave", StateDir: "/var/lib/boxweave", BinaryPath: "/usr/local/bin/boxweave",
+	p := Plan{User: "boxweave", StateDir: "/var/lib/boxweave/state", BinaryPath: "/usr/local/bin/boxweave",
 		Project: "user-1001", Socket: "/var/lib/incus/unix.socket.user", Version: "candidate"}
 	m := Manifest{Schema: manifestSchema, ScopedPeerMode: nativePeerFreshMode, ForwardBaseline: ForwardBaseline, StateSchema: ForwardStateSchema,
 		StateDir: p.StateDir, BinaryPath: p.BinaryPath, Project: p.Project, ServiceUser: p.User,
