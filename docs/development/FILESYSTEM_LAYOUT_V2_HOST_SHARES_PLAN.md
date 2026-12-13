@@ -1,8 +1,8 @@
 # Filesystem layout v2 and Host-to-Box shares — revised P0 plan
 
-Status: revised P0 planning complete; P1 may proceed. Shares security and
-installed-native acceptance remain separate gates. No product implementation,
-migration execution, or release acceptance is implied by this document update.
+Status: P1 implementation and local acceptance complete; exact-head hosted
+acceptance pending the S1 smoke correction. P2/P3 migration and Shares
+security/lifecycle acceptance remain open.
 
 ## Active scope — owner decision (2026-12-12 PT)
 
@@ -194,6 +194,42 @@ The underlying synthetic research and native security/lifecycle findings
 are retained below as historical evidence. If earlier planning text
 requires generalized migration or broader historical compatibility, this
 active scope takes precedence.
+
+## P1 acceptance checkpoint (2026-12-13)
+
+- Exact prior head `0a32b172236cfba5eecca2702fdbcbea23e46cd0`:
+  hosted schema evolution (49097245872), Forward policy (49097245997),
+  and all S2/N2/S2.5 installed-native jobs (49097245845) passed.
+  The required quality gate (49097245913) passed Python and both native
+  architectures, but its independent S1 smoke expected the old journal
+  error before the new missing-layout check.
+- The S1 correction asserts a clean uninstalled root, exit 1, and
+  `LAYOUT_DIRECTORY_MISSING`. It passed with a real Go build and nonroot
+  CLI in a private mount namespace in the owned lab (outer operation
+  `ac8768e636f880af742a2e32caf5af19`, guest exit 0). No existing controller
+  paths were changed. Hosted rerun at the corrected head is still required.
+- Local full Python regression: 1451 tests, OK (operation
+  `a9fc44a27c278e40af998f12212b9b31`). Independent same-layout upgrade
+  preserved the SQLite inode and integrity, active service, and healthy
+  Doctor (operation `0262284037cb3960f7e9e1ebfcf020da`).
+- Historical pre-v1.6.0 layout lanes prove refusal without mutation; they
+  do not claim the earlier cross-version migration succeeded. P1 has not
+  enabled the v1.6.0 migration route or Shares.
+
+### P2 implementation entry (after P1 acceptance)
+
+1. Review the exact published v1.6.0 source installation using explicit
+   fixed v1 paths and build identity; keep v2-to-v2 behavior unchanged.
+2. Bind the original review and cold witness to the legacy-compatible
+   Forward fence and lock. Use a fixed source/target path mapping for
+   the existing file witness, preserving identity rather than dropping
+   the path-sensitive verification.
+3. Perform the minimal durable no-replace moves and target activation,
+   including service HOME, manifest and units; verify the original
+   database and native resources before releasing the fence.
+4. Exercise the exact published source and candidate in the owned
+   installed lab, including representative interruption and conflict
+   refusal. Record evidence before proceeding to downgrade.
 
 ---
 
