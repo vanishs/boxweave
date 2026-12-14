@@ -20,6 +20,7 @@ import (
 type ForwardLayoutReview struct {
 	LegacyReviewSHA256 string `json:"legacy_review_sha256"`
 	TargetUnitSHA256   string `json:"target_unit_sha256"`
+	SharesDefault *ForwardLayoutSharesDefault `json:"shares_default,omitempty"`
 }
 
 const forwardLayoutReviewSchema = 3
@@ -51,6 +52,9 @@ func validForwardLayoutReview(r ForwardUpgradeReview) bool {
 		r.DeliveryUnitSHA256 != "" || r.Pending != 0 || len(r.PersistentBlockers) != 0 ||
 		r.RetainedCreateID != "" || r.RetainedCreateSHA != "" || r.RetainedUpdateID != "" ||
 		r.RetainedUpdateSHA != "" || len(r.RetainedLocal) != 0 || !r.Ready || len(r.Blockers) != 0 {
+		return false
+	}
+	if r.LayoutUpgrade.SharesDefault != nil && !r.LayoutUpgrade.SharesDefault.valid() {
 		return false
 	}
 	p := forwardLayoutPlan(r.Project)
@@ -136,7 +140,11 @@ func reviewForwardLayoutUpgrade(ctx context.Context, p Plan) (ForwardUpgradeRevi
 		old.Schema != 1 || old.LayoutUpgrade != nil || old.ReviewSHA256 != forwardReviewDigest(old) {
 		return zero, errors.New("UPGRADE_LAYOUT_LEGACY_REVIEW_UNVERIFIED")
 	}
-	old.LayoutUpgrade = &ForwardLayoutReview{LegacyReviewSHA256: old.ReviewSHA256, TargetUnitSHA256: deliveryUnitSHA(p)}
+	sharesDefault, err := reviewForwardLayoutSharesDefault(ctx, p)
+	if err != nil {
+		return zero, err
+	}
+	old.LayoutUpgrade = &ForwardLayoutReview{LegacyReviewSHA256: old.ReviewSHA256, TargetUnitSHA256: deliveryUnitSHA(p), SharesDefault: sharesDefault}
 	old.Target = target
 	old.Schema = forwardLayoutReviewSchema
 	if !validForwardLayoutReview(old) {
