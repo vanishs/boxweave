@@ -14,10 +14,10 @@ import (
 // v1.6.0 layout transition, not a standalone administrator enable operation.
 // No arbitrary configuration map or Host path can enter the review.
 type ForwardLayoutSharesDefault struct {
-	Contract string `json:"contract"`
+	Contract       string `json:"contract"`
 	OriginalSHA256 string `json:"original_sha256"`
-	SourceSHA256 string `json:"source_sha256"`
-	TargetSHA256 string `json:"target_sha256"`
+	SourceSHA256   string `json:"source_sha256"`
+	TargetSHA256   string `json:"target_sha256"`
 }
 
 func (e *ForwardLayoutSharesDefault) valid() bool {
@@ -61,10 +61,10 @@ func planLayoutSharesDefault(pre scopedRetirementPreimage, actual api.ProjectPut
 		return nil, errors.New("UPGRADE_SHARES_HISTORICAL_SOURCE_CHANGED")
 	}
 	e := &ForwardLayoutSharesDefault{
-		Contract: freshSharesDefaultContract,
+		Contract:       freshSharesDefaultContract,
 		OriginalSHA256: nativePrepareStateDigest("layout-shares-original-v1", pre),
-		SourceSHA256: forwardProjectSHA(source),
-		TargetSHA256: forwardProjectSHA(target),
+		SourceSHA256:   forwardProjectSHA(source),
+		TargetSHA256:   forwardProjectSHA(target),
 	}
 	if !e.valid() {
 		return nil, errors.New("UPGRADE_SHARES_TRANSITION_INVALID")
