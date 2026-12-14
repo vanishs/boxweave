@@ -13,10 +13,10 @@ import (
 )
 
 type shareMount struct {
-	id            uint64
-	shared uint64
-	slave bool
-	options       string
+	id      uint64
+	shared  uint64
+	slave   bool
+	options string
 }
 
 var mountPathUnescape = strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, "\\")
