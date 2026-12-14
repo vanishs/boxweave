@@ -273,6 +273,29 @@ func VerifyRegisteredViews(authorize func([]string) error) error {
 	return nil
 }
 
+// RecoverRegisteredViews is the normal Root lifecycle startup path. It
+// may reconcile children of a verified existing publication, but never
+// creates a missing root under an already running Incus daemon.
+func RecoverRegisteredViews(authorize func([]string) error) error {
+	names, err := checkedViews(hostlayout.V2SharesDir, authorize)
+	if err != nil {
+		return err
+	}
+	if names == nil {
+		return errors.New("SHARES_NAMESPACE_MISSING")
+	}
+	for _, name := range names {
+		v, err := ForBox(name)
+		if err != nil {
+			return err
+		}
+		if err = v.reconcileChildren(map[string]identity{}); err != nil {
+			return fmt.Errorf("SHARES_STARTUP_RECONCILE: %w", err)
+		}
+	}
+	return nil
+}
+
 func ViewsEmpty() error {
 	if _, err := os.Lstat(hostlayout.V2SharesDir); errors.Is(err, os.ErrNotExist) {
 		return nil
