@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/vanishs/boxweave/internal/hostlayout"
+	"github.com/vanishs/boxweave/internal/hostshares"
 	"os"
 	"path/filepath"
 
@@ -414,6 +415,13 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 	if r.Transition != "EXACT_NOOP" {
 		if _, err := forwardFiles(ctx, p); err != nil {
 			r.Blockers = append(r.Blockers, "UPGRADE_EXTERNAL_STATE_UNVERIFIED")
+		}
+		// Active Shares continuity is a Forward-only extension. Do not
+		// send an older target a native publication contract it cannot prove.
+		if r.Transition == "DOWNGRADE" {
+			if e := hostshares.ViewsEmpty(); e != nil {
+				r.Blockers = append(r.Blockers, e.Error())
+			}
 		}
 		if len(r.Blockers) == 0 && r.RetainedCreateID == "" && r.RetainedUpdateID == "" {
 			l, _, e := forwardLedger(ctx, p, false, r)
