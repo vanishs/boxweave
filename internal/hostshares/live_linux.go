@@ -142,7 +142,7 @@ func observedChildren(raw, root string, parent int) (map[string]identity, error)
 	return out, nil
 }
 
-func sameObject(a, b identity) bool  { return a.dev == b.dev && a.ino == b.ino }
+func sameObject(a, b identity) bool { return a.dev == b.dev && a.ino == b.ino }
 func childOrder(m map[string]identity, reverse bool) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {
@@ -355,4 +355,3 @@ func (v View) reconcileChildren(known map[string]identity) error {
 	}
 	return v.syncChildren(d, fd, known, false)
 }
-

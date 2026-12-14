@@ -120,22 +120,24 @@ func NativeScopedLifecycleServe(ctx context.Context, discardExecutor ScopedRevie
 	// and repair handlers. The watcher yields rather than waiting for them;
 	// the cross-process namespace flock remains unchanged.
 	var lifecycleSerial sync.Mutex
-	enterWatch := func() (func(),error) {
-		if !lifecycleSerial.TryLock() { return nil,nil }
-		if err:=refuseScopedRetirementInProgress(); err!=nil {
-			lifecycleSerial.Unlock()
-			return nil,err
+	enterWatch := func() (func(), error) {
+		if !lifecycleSerial.TryLock() {
+			return nil, nil
 		}
-		if err:=CheckScopedDrainFence(); err!=nil {
+		if err := refuseScopedRetirementInProgress(); err != nil {
 			lifecycleSerial.Unlock()
-			return nil,err
+			return nil, err
 		}
-		release,err:=AcquireForwardRequest()
-		if err!=nil {
+		if err := CheckScopedDrainFence(); err != nil {
 			lifecycleSerial.Unlock()
-			return nil,err
+			return nil, err
 		}
-		return func(){release();lifecycleSerial.Unlock()},nil
+		release, err := AcquireForwardRequest()
+		if err != nil {
+			lifecycleSerial.Unlock()
+			return nil, err
+		}
+		return func() { release(); lifecycleSerial.Unlock() }, nil
 	}
 	watchCtx, cancelWatch := context.WithCancel(ctx)
 	watchDone := make(chan struct{})
