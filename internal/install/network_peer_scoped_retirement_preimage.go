@@ -11,6 +11,7 @@ import (
 
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/vanishs/boxweave/internal/peerscope"
+	"github.com/vanishs/boxweave/internal/hostlayout"
 	"golang.org/x/sys/unix"
 )
 
@@ -28,6 +29,10 @@ type scopedRetirementPreimage struct {
 	AfterProfile  api.ProfilePut
 	Bridge        api.NetworkPut
 	Quarantine    api.NetworkACLsPost
+
+	// Derived from the independently validated supplemental Forward
+	// review; never serialized into the immutable original preimage.
+	layoutSharesApplied bool
 }
 
 func scopedRetirementPreimageValid(p scopedRetirementPreimage, r nativePeerFreshJournalRecord) bool {
@@ -85,8 +90,12 @@ func scopedRetirementPreimageWrite(d *os.File, p scopedRetirementPreimage) error
 
 // The installation's original policy, not an observed drifted policy, selects
 // the installed endpoint for retirement and ordinary maintenance.
+func (p scopedRetirementPreimage) defaultShares() bool {
+	return p.Schema == 2 || p.layoutSharesApplied
+}
+
 func (p scopedRetirementPreimage) installedProject() api.ProjectPut {
-	if p.Schema == 2 {
+	if p.defaultShares() {
 		return freshSharesProject(p.BeforeProject)
 	}
 	return nativePrepareProject(p.BeforeProject)
@@ -151,7 +160,16 @@ func scopedForwardPreimageRead(r nativePeerFreshJournalRecord) (scopedRetirement
 }
 
 func scopedForwardPreimageReadAt(dir string, r nativePeerFreshJournalRecord) (scopedRetirementPreimage, error) {
-	return scopedPreimageReadValidatedAt(dir, r, scopedHistoricalPreimageValid)
+	pre, err := scopedPreimageReadValidatedAt(dir, r, scopedHistoricalPreimageValid)
+	if err != nil || dir != hostlayout.V2ScopedDir {
+		return pre, err
+	}
+	record, err := readLayoutSharesDefaultReview(pre)
+	if err != nil {
+		return pre, err
+	}
+	pre.layoutSharesApplied = record != nil
+	return pre, nil
 }
 
 func scopedPreimageReadValidated(r nativePeerFreshJournalRecord, valid func(scopedRetirementPreimage, nativePeerFreshJournalRecord) bool) (scopedRetirementPreimage, error) {
