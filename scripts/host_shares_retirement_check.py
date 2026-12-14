@@ -102,7 +102,9 @@ def verify():
                       ("/1.0/profiles/default?project=" + PROJECT, pre["BeforeProfile"])):
         actual = query(uri)
         require(all(actual.get(k) == v for k, v in want.items()), "NATIVE_PREIMAGE_CHANGED")
-    archive = json.loads((EVIDENCE / "result.json").read_text())
+    audit = json.loads((ROOT / "maintenance" / "boxweave-uninstall-v1-audit.json").read_text())
+    require(audit["status"] == "COMPLETE", "RETIREMENT_AUDIT_NOT_COMPLETE")
+    archive = audit["result"]
     require(archive["outcome"] == "COMPLETE", "RETIREMENT_NOT_COMPLETE")
     path = Path(archive["retirement_archive"])
     require(path.parent == ROOT / "retired" and
