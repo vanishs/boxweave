@@ -2,10 +2,9 @@
 
 ## Current delivery status
 
-P1 and P2 are accepted, P3 is cancelled by the owner, and P4.1–P4.8
-are accepted at their recorded scopes. The P4.8 installed retirement
-proof is recorded below. P4.9 is next; remaining P5 integration and P6
-whole-PR delivery are open. Earlier checkpoints below are historical
+P1 and P2 are accepted, P3 is cancelled by the owner, and P4.1–P4.9
+are accepted at their recorded scopes. P4 is complete. P5 integration
+and P6 whole-PR delivery remain open. Earlier checkpoints below are historical
 and do not reopen passed work. See the [execution retrospective](../history/development/PR293_EXECUTION_RETROSPECTIVE.md)
 for the owner-guided recovery and workflow changes.
 
@@ -19,7 +18,7 @@ for the owner-guided recovery and workflow changes.
 | P4.6 | **Accepted:** installed Create/Start/Stop/Restart/Delete, stopped-input synchronization, same-name generation isolation, retained operator data and representative concurrent admission. |
 | P4.7 | **Accepted:** installed root-only Snapshot/Backup/Restore/Clone/Image/Artifact and independent Volume compatibility; no inherited Shares authorization. |
 | P4.8 | **Accepted:** reviewed normal full retirement with active Shares, safe withdrawal, exact Host input/source retention and read-only purge exclusion. Unsupported exceptional offline live-share states remain refused. |
-| P4.9 | Whole feature code, diagnostics and user/developer docs alignment. |
+| P4.9 | **Accepted:** policy/namespace and boot review, convergence diagnostics, removal of obsolete opt-in projection, user/security documentation, exact source/native regression and installed same-layout Forward/postflight. |
 | P5.1–P5.3 | Integrated feature, maintenance/recovery, fresh install and ordinary regressions. |
 | P6 | Whole PR review and exact-head CI/merge preparation. |
 
@@ -1564,3 +1563,82 @@ Reused the independent P4.5 historical-interruption L1 `pr293-p45-interrupt-fres
 - Independent read-only purge preview and repeated postflight `2664422b76104acf4952417d7f2a313e` exit 0: 61 reviewed file/directory paths, none within Shares or the external source, no purge fence created, all input and retirement witnesses unchanged. No purge executed; evidence remains available. The existing purge path validation independently restricts removal to reviewed retirement artifacts, not arbitrary Host directories.
 
 P4.8 accepted at the agreed normal maintenance/uninstall scope. Existing exceptional offline archive admission still requires empty published views; unsupported live-share state is intentionally refused rather than bypassing original ownership/UNKNOWN or mount identity checks. This is not a claim of exceptional offline active-share acceptance, exhaustive retirement interruption coverage, purge execution, or reinstall over retained nonempty input. The existing fresh namespace admission requires a clean input namespace; retained operator data must not be erased to satisfy it. Actual reinstall/other recovery integration remains subject to the applicable P5 contract. No outer Host change or full CI/release signoff. P4.9 next.
+
+
+### P4.9 whole-feature review and closure
+
+Reviewed the current Shares implementation, lifecycle/Forward/retirement
+integration, diagnosis and active user guidance from head `72e3f30`.
+Retained prior P4 evidence instead of replaying its completed operations.
+
+- The old opt-in policy projection is removed; the original fresh
+  preparation and verified historical Forward supplement select the
+  expected maintenance endpoint. An unrecorded live grant is drift,
+  not permission. Missing required namespace is unverified. Startup
+  refuses a missing required namespace; degraded boot with default
+  Shares requires independently verified empty enrollment rather
+  than assuming directory absence proves it. Legacy managed-only
+  controllers do not run the Shares watcher.
+- The safety-only power-time view check is distinct from complete
+  child-topology convergence. Registered-view observation rejects
+  incomplete publication (`SHARES_CHILD_SYNC_PENDING`). Root-local
+  shares-status reports `default_for_new_boxes`, historical
+  managed-only count and exact generations, without obsolete activation
+  fields (unreleased diagnostic interface). Doctor adds optional
+  Shares observation, reports uncertainty rather than automatic
+  repair, and preserves restricted service compatibility preflight.
+  The read-only Python shape checker handles mountinfo escaping, peer
+  aliases/collisions and overlapping managed disks. It is not a
+  replacement for the Root lineage or lifecycle proof.
+- Updated both READMEs, security, installation, user/product guides,
+  Doctor/Recover and documentation navigation; consolidated the current
+  usage contract in [Host Shares](../getting-started/HOST_SHARES.md).
+  No separate enable endpoint, arbitrary caller path, new daemon or
+  unsupported native authority.
+
+Source changes and tests at `e1b97bf`, `cede3b5`, `6af5dde`,
+`77fbced`, `4467990`. Earlier source/native pass
+`125331dec14debd5e4248965f4bbe406`; exact clean first candidate
+`4324eb647e67f9f4608eab141f38f911` exit 0. An intervening checkout
+`49699daa3ad4cb4b7c9edfee5e916a9e` refused to overwrite local gofmt
+changes; a separate clean worktree retained that work and verified the
+committed formatting. Final exact candidate source/build
+`defd536728f15aff01c6dfcac0f925a8` exit 0, clean checkout, gofmt and
+delta check, five Go packages (hostshares/install/native/diagnostic/cmd),
+including opt-in synthetic native mount fixtures explicitly enabled
+(`BW_TEST_RECURSIVE_MOUNTS=1`), 12 Python tests and nine audited
+documentation files with zero findings. Exact candidate
+`4467990840e93d568d91f9dd0d4242e56ebedebf`, version
+`1.6.9-dev.pr293shares`, SHA-256
+`bee5cb358ad29cbbe95a08b668357634db1b1bf41d71eb38e2db215e8c5c5b31`.
+
+Installed read-only observation of the first candidate against the
+retained P4.7 L1 `42045294-bed4-4d1b-9b40-fea6ac4081bb`
+(`cff586146a9a058d95929afba72f6d10`, exit 0) verified seven share
+generations; overall Doctor correctly reported current-installation
+identity unverified because the observed binary was not yet installed.
+Final candidate delivery `c8604526915d8f0e306412457dd95fb0` and
+read-only exact status, Python shape check and upgrade review
+`264fdea289e768a017882a2baf4bc40e` exit 0: eight owned Boxes,
+seven exact shared generations, one original managed-only, zero
+unsettled originals, ready Forward with no blockers. Reviewed normal
+same-layout Forward from `eb67524` to `4467990`
+`29d71509806d222780cad86761c5e809` exit 0 COMPLETE; the exact
+native before/after runtime/structure/boot digests match. No forced
+restart, manual device change or replay of prior lifecycle effects.
+The independent installed postflight
+`f4bb9da8d44e2924821a26e6bff6ee30` exit 0 reported
+P49_INSTALLED_POSTFLIGHT_PASS: exact installed build, four services
+active, both Shares observers agree, Doctor Shares OBSERVED,
+operator HEALTHY_OBSERVED with no current issues, SQLite integrity
+ok and zero unsettled originals; old guest root marker, current
+live bind markers and retained retired-generation input intact.
+The main lab is retained at the new exact candidate for P5.
+
+**P4.9 accepted; P4 complete.** Evidence remains bounded to the
+tested native fixtures and this installed nested environment.
+The new boot checks have source/native regression coverage; their
+exact-candidate cold-boot integration, fresh install, complete
+authenticated MCP acceptance and whole-PR CI remain P5/P6. Prior
+exceptional offline live-share refusal and fresh namespace restrictions
+remain unchanged. No release or physical-host certification is claimed.
