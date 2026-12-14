@@ -14,7 +14,8 @@ import (
 
 type shareMount struct {
 	id            uint64
-	shared, slave bool
+	shared uint64
+	slave bool
 	options       string
 }
 
@@ -51,7 +52,13 @@ func shareMounts(raw, root string) (map[string]shareMount, error) {
 			if flag == "-" {
 				break
 			}
-			m.shared = m.shared || strings.HasPrefix(flag, "shared:")
+			if value, ok := strings.CutPrefix(flag, "shared:"); ok {
+				group, err := strconv.ParseUint(value, 10, 64)
+				if err != nil || group == 0 || m.shared != 0 {
+					return nil, errors.New("SHARES_VIEW_PEER_GROUP_INVALID")
+				}
+				m.shared = group
+			}
 			m.slave = m.slave || strings.HasPrefix(flag, "master:") || strings.HasPrefix(flag, "propagate_from:")
 		}
 		out[rel] = m
@@ -75,6 +82,7 @@ func verifyShareMounts(raw, root string, rootID uint64, host bool) error {
 	if m, ok := mounts["."]; !ok || m.id != rootID {
 		return errors.New("SHARES_VIEW_MOUNT_UNVERIFIED")
 	}
+	groups := map[uint64]bool{}
 	for _, m := range mounts {
 		if !readonlyMount(m) {
 			return errors.New("SHARES_VIEW_FLAGS_UNVERIFIED")
@@ -82,8 +90,52 @@ func verifyShareMounts(raw, root string, rootID uint64, host bool) error {
 		// The Host publication has its own peer group and no incoming
 		// propagation from writable input. A guest/service slave can have
 		// a different local peer group.
-		if host && (!m.shared || m.slave) {
-			return errors.New("SHARES_VIEW_PROPAGATION_UNVERIFIED")
+		if host {
+			if m.shared == 0 || m.slave {
+				return errors.New("SHARES_VIEW_PROPAGATION_UNVERIFIED")
+			}
+			if groups[m.shared] {
+				return errors.New("SHARES_VIEW_PEER_GROUP_COLLISION")
+			}
+			groups[m.shared] = true
+		}
+	}
+	if !host {
+		return nil
+	}
+	// Each publication must be the sole peer in the Host mount
+	// namespace. An alias outside the fixed view could propagate mounts
+	// back into it despite the view being readonly. Slaves are allowed.
+	counts := map[uint64]int{}
+	for _, line := range strings.Split(raw, "\n") {
+		if line == "" {
+			continue
+		}
+		f := strings.Fields(line)
+		if len(f) < 7 {
+			return errors.New("SHARES_MOUNTINFO_MALFORMED")
+		}
+		for _, flag := range f[6:] {
+			if flag == "-" {
+				break
+			}
+			if value, ok := strings.CutPrefix(flag, "shared:"); ok {
+				group, err := strconv.ParseUint(value, 10, 64)
+				if err != nil || group == 0 {
+					return errors.New("SHARES_VIEW_PEER_GROUP_INVALID")
+				}
+				if groups[group] {
+					counts[group]++
+					if counts[group] != 1 {
+						return errors.New("SHARES_VIEW_PEER_GROUP_COLLISION")
+					}
+				}
+			}
+		}
+	}
+	for group := range groups {
+		if counts[group] != 1 {
+			return errors.New("SHARES_VIEW_PEER_GROUP_UNVERIFIED")
 		}
 	}
 	return nil
