@@ -59,8 +59,8 @@ func initializeHostShares(ctx context.Context, r nativePeerFreshJournalRecord) e
 	if err != nil {
 		return err
 	}
-	if pre.Schema == 2 && !hostshares.Enabled(p.Config) {
-		return errors.New("SHARES_DEFAULT_POLICY_MISSING")
+	if pre.defaultShares() != hostshares.Enabled(p.Config) {
+		return errors.New("SHARES_DEFAULT_POLICY_UNVERIFIED")
 	}
 	if hostshares.Enabled(p.Config) {
 		// Forward's sealed witness must not be changed at target startup.
