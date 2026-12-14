@@ -185,7 +185,7 @@ def main():
         call("profile","device","add","default","root","disk","pool=default","path=/","--project",PROJECT)
         with tempfile.TemporaryDirectory(prefix="bw296-image-") as tmp:
             call("image","export",IMAGE,tmp,"--project",IMAGE_PROJECT)
-            files = sorted(pathlib.Path(tmp).iterdir(), key=lambda p: ("rootfs" in p.name, p.name))
+            files = sorted(pathlib.Path(tmp).iterdir(), key=lambda p: (not p.name.startswith("meta-"), p.name))
             assert 1 <= len(files) <= 2 and all(p.is_file() for p in files), files
             call("image","import",*(str(p) for p in files),"--project",PROJECT)
             emit(image_import=[p.name for p in files])
