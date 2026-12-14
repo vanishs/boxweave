@@ -63,9 +63,13 @@ func initializeHostShares(ctx context.Context, r nativePeerFreshJournalRecord) e
 		return errors.New("SHARES_DEFAULT_POLICY_MISSING")
 	}
 	if hostshares.Enabled(p.Config) {
-		// A lifecycle restart observes the existing namespace; it cannot
-		// recreate missing publication state on a running installation.
-		return hostshares.VerifyRegisteredViews(shareLineageObserver(ctx, r))
+		// Forward's sealed witness must not be changed at target startup.
+		// Normal service restart can recover exact journaled child intents,
+		// never recreate a missing root under a running native controller.
+		if CheckForwardFence() != nil {
+			return hostshares.VerifyRegisteredViews(shareLineageObserver(ctx, r))
+		}
+		return hostshares.RecoverRegisteredViews(shareLineageObserver(ctx, r))
 	}
 	// Existing managed-only installations do not create a Shares tree.
 	// Do not block ordinary reviewed repair of unrelated Project drift.
