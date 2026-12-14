@@ -1401,3 +1401,10 @@ existence check is insufficient. Snapshot device metadata was retained,
 while the tested root-only backup data and image-based clone excluded
 the share marker. These are distinct from an installed BW restore or
 import proof.
+
+
+### Recursive Shares follow-up — live child mounts
+
+The retained fresh L1 at `663f3af4` has an actual ordinary bind mount under its exact generation input `test`. L1 reads `helloworld`; L2 sees an empty `/mnt/shares/test` (original outer operation `a1912fec3ee9517e5e4f88bf62b25612`). This is a consequence of the current nonrecursive private projection, not an image, install or UID failure.
+
+The owner now requires recursive and dynamic child publication. Linux recursive cloning includes existing child mounts, not future mount events. Incus 7.7 rejects the native recursive+readonly pair, and a readonly parent does not constrain a new writable child. Do not simply propagate the writable input or expose a writable intermediate. The detached recursive readonly clone primitive and isolated native probe are the first code step. The deployed nonrecursive contract is unchanged pending a complete recursive publication/lifecycle design. A safe live solution requires controlled one-way publication (including removal, nested child checks and crash/boot handling), either an explicit Host publication workflow or a separately designed mount-event reconciler. The prior no-watcher preference is a constraint to revisit if arbitrary ordinary bind mounts must become visible automatically. The existing active-Shares Forward gate also needs an exact continuity/migration route; do not skip it or replace the running binary manually. No L1 upgrade or L2 file-content PASS is claimed by this source step.

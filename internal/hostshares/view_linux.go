@@ -324,18 +324,10 @@ func (v View) Publish() error {
 		unix.Close(target)
 		return nil
 	}
-	tree, err := unix.OpenTree(d.source, "", unix.OPEN_TREE_CLONE|unix.OPEN_TREE_CLOEXEC|unix.AT_EMPTY_PATH)
+	tree, err := cloneReadonlyMount(d.source, false)
 	if err != nil {
 		unix.Close(target)
-		return fmt.Errorf("SHARES_DETACHED_CLONE: %w", err)
-	}
-	if err = unix.MountSetattr(tree, "", unix.AT_EMPTY_PATH, &unix.MountAttr{
-		Attr_set:    unix.MOUNT_ATTR_RDONLY | unix.MOUNT_ATTR_NOSUID | unix.MOUNT_ATTR_NODEV,
-		Propagation: unix.MS_PRIVATE,
-	}); err != nil {
-		unix.Close(tree)
-		unix.Close(target)
-		return fmt.Errorf("SHARES_DETACHED_READONLY: %w", err)
+		return err
 	}
 	err = unix.MoveMount(tree, "", target, "", unix.MOVE_MOUNT_F_EMPTY_PATH|unix.MOVE_MOUNT_T_EMPTY_PATH)
 	unix.Close(target)
