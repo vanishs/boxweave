@@ -81,6 +81,35 @@ func TestExactShareDeviceShape(t *testing.T) {
 	}
 }
 
+func TestShareDeviceRejectsOverlappingManagedDisk(t *testing.T) {
+	v, err := ForBox(testUUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/mnt/shares", "/mnt/shares/child", "/mnt", "/", "/mnt/../mnt/shares", "", "relative"} {
+		for _, local := range []bool{true, false} {
+			i := &api.Instance{InstancePut: api.InstancePut{Config: api.ConfigMap{"volatile.uuid": testUUID}, Devices: api.DevicesMap{DeviceName: v.Spec(), "root": {"type": "disk", "pool": "default", "path": "/"}}}, ExpandedDevices: api.DevicesMap{DeviceName: v.Spec(), "root": {"type": "disk", "pool": "default", "path": "/"}}}
+			devices := i.ExpandedDevices
+			if local {
+				devices = i.Devices
+			}
+			devices["managed-volume"] = map[string]string{"type": "disk", "pool": "default", "source": "volume", "path": path}
+			if _, err := InstanceShape(i); err == nil || err.Error() != "SHARES_DISK_PATH_CONFLICT" {
+				t.Fatalf("overlap %q local=%v: %v", path, local, err)
+			}
+			delete(i.Devices, DeviceName)
+			delete(i.ExpandedDevices, DeviceName)
+			if _, err := InstanceShape(i); err != nil {
+				t.Fatalf("managed-only semantics changed: %v", err)
+			}
+		}
+	}
+	i := &api.Instance{InstancePut: api.InstancePut{Config: api.ConfigMap{"volatile.uuid": testUUID}, Devices: api.DevicesMap{DeviceName: v.Spec(), "root": {"type": "disk", "pool": "default", "path": "/"}, "managed-volume": {"type": "disk", "pool": "default", "source": "volume", "path": "/mnt/shares-other"}}}, ExpandedDevices: api.DevicesMap{DeviceName: v.Spec(), "root": {"type": "disk", "pool": "default", "path": "/"}, "managed-volume": {"type": "disk", "pool": "default", "source": "volume", "path": "/mnt/shares-other"}}}
+	if has, err := InstanceShape(i); !has || err != nil {
+		t.Fatal("independent managed volume refused", has, err)
+	}
+}
+
 func TestNamespaceRetainedInputsNotBootEnrollment(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("root-owned fixture")

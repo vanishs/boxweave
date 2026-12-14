@@ -7,6 +7,15 @@ acceptance is BLOCKED, not PASS. P5 ordinary upgrade and default-policy
 lifecycle passed at the recorded candidate; Shares-specific P5 remains
 open. P6 remains open.
 
+## P4 native disk overlap review
+
+Normal managed Volume admission already rejects overlapping guest disk paths.
+The independent Shares shape verifier now rejects extra local or expanded
+disks that mask the fixed share, cover its descendants, or use a noncanonical
+mount path when a share exists. The ordinary root disk and disjoint managed
+Volumes remain supported; the managed-only policy is unchanged. This is
+source-level drift prevention, not an installed opt-in witness.
+
 ## Administrator entry gap
 
 The root-local read-only `shares-status` command independently verifies the

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/vanishs/boxweave/internal/hostlayout"
@@ -248,8 +249,22 @@ func InstanceShape(inst *api.Instance) (bool, error) {
 			if name == DeviceName {
 				continue
 			}
-			if d["type"] == "disk" && d["pool"] == "" && (d["path"] != "/" || d["source"] != "") {
+			if d["type"] != "disk" {
+				continue
+			}
+			if d["pool"] == "" && (d["path"] != "/" || d["source"] != "") {
 				return false, errors.New("SHARES_FOREIGN_HOST_DISK")
+			}
+			// Normal Volume admission already rejects overlapping disk paths.
+			// Independently reject native drift on either device projection;
+			// an extra disk must not mask the share or any of its contents.
+			if has && !(name == "root" && d["path"] == "/") {
+				p := d["path"]
+				if p == "" || !filepath.IsAbs(p) || filepath.Clean(p) != p ||
+					p == "/" || p == GuestPath || strings.HasPrefix(p, GuestPath+"/") ||
+					strings.HasPrefix(GuestPath, p+"/") {
+					return false, errors.New("SHARES_DISK_PATH_CONFLICT")
+				}
 			}
 		}
 	}
