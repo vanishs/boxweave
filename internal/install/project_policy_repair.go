@@ -321,7 +321,7 @@ func observeProjectRepairForRequest(ctx context.Context, p Plan, request *state.
 	policy := currentProjectPreparationPolicy()
 	if p.SourceBinary == "" {
 		pre, e := scopedForwardPreimageRead(r)
-		if e != nil || (pre.Schema == 2 && !hostshares.Enabled(pr.Config)) {
+		if e != nil || pre.defaultShares() != hostshares.Enabled(pr.Config) {
 			out.review.Reason = "SHARES_DEFAULT_POLICY_UNVERIFIED"
 			return
 		}
