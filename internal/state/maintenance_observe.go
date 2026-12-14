@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+
+	"github.com/vanishs/boxweave/internal/endpoint"
 )
 
 // MaintenanceLedger is a bounded observation of the original schema-6
@@ -76,10 +78,11 @@ type MaintenancePeer struct {
 	Original          string `json:"original,omitempty"`
 }
 type MaintenanceForward struct {
-	Protocol  string `json:"-"`
-	Bind      string `json:"-"`
-	HostPort  int    `json:"-"`
-	GuestPort int    `json:"-"`
+	Endpoints endpoint.Pair `json:"-"`
+	Protocol  string        `json:"-"`
+	Bind      string        `json:"-"`
+	HostPort  int           `json:"-"`
+	GuestPort int           `json:"-"`
 
 	ID          string `json:"id"`
 	Box         string `json:"box"`
@@ -374,20 +377,23 @@ func readMaintenanceLedgerBudget(ctx context.Context, tx *sql.Tx, project, exclu
 	if e != nil {
 		return zero, e
 	}
-	rows, e = tx.QueryContext(ctx, `SELECT forward_id,box_uuid,incarnation,native_device,state,operation_id,protocol,host_bind,host_port,guest_port FROM forward_claims WHERE project=? ORDER BY forward_id`, project)
+	rows, e = tx.QueryContext(ctx, "SELECT "+forwardColumns+" FROM forward_claims WHERE project=? ORDER BY forward_id", project)
 	if e != nil {
 		return zero, e
 	}
 	for rows.Next() {
-		var v MaintenanceForward
-		if e = rows.Scan(&v.ID, &v.Box, &v.Incarnation, &v.Device, &v.State, &v.Original, &v.Protocol, &v.Bind, &v.HostPort, &v.GuestPort); e != nil {
+		claim, err := scanForward(rows)
+		if err != nil {
+			e = err
 			break
 		}
+		v := MaintenanceForward{ID: claim.ForwardID, Box: claim.BoxID, Incarnation: claim.Incarnation, Device: claim.NativeDevice, State: claim.State, Original: claim.OperationID,
+			Endpoints: claim.Endpoints, Protocol: claim.Protocol, Bind: claim.HostBind, HostPort: claim.HostPort, GuestPort: claim.GuestPort}
 		if !validHexID(v.ID) || !validActivityBoxID(v.Box) || !validActivityBoxID(v.Incarnation) || !auditName(v.Device) || v.Original != "" && !validHexID(v.Original) {
 			e = ErrDiagnosticInvalid
 			break
 		}
-		if e = chargeMaintenanceRow(&remaining, v.ID, v.Box, v.Incarnation, v.Device, v.State, v.Original, v.Protocol, v.Bind); e != nil {
+		if e = chargeMaintenanceRow(&remaining, v.ID, v.Box, v.Incarnation, v.Device, v.State, v.Original, string(v.Endpoints.Listen.Type), v.Endpoints.Listen.Address, v.Endpoints.Listen.Path, string(v.Endpoints.Connect.Type), v.Endpoints.Connect.Address, v.Endpoints.Connect.Path); e != nil {
 			break
 		}
 		o.Forwards = append(o.Forwards, v)

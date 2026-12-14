@@ -167,7 +167,7 @@ func TestS5A4ForwardMissingAckOrDriftKeepsListener(t *testing.T) {
 			p := a4ForwardProof(target)
 			switch kind {
 			case "changed-port":
-				if _, e := s.db.Exec("UPDATE forward_claims SET host_port=24107 WHERE operation_id=?", original.ID); e != nil {
+				if _, e := s.db.Exec("UPDATE forward_claims SET listen_port=24107 WHERE operation_id=?", original.ID); e != nil {
 					t.Fatal(e)
 				}
 			case "missing-claim":

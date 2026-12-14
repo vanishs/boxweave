@@ -14,7 +14,7 @@ func TestP1MaintenanceMaterializedBeyondLegacyRows(t *testing.T) {
 	// Synthetic retained history only; no native authority is derived from these rows.
 	statements := []string{
 		`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<8200) INSERT INTO owned_boxes(uuid,project,name,incarnation,state,created_at) SELECT printf('%032x',i), 'user-1001',printf('old-%d',i),printf('%032x',i),'DELETED',i FROM n`,
-		`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<8200) INSERT INTO forward_claims(forward_id,project,box_uuid,incarnation,native_device,protocol,host_bind,host_port,guest_port,guest_ip,state) SELECT printf('%032x',i), 'user-1001',printf('%032x',i),printf('%032x',i),'proxy-old','tcp','127.0.0.1',i,80,'10.0.0.1','REVOKED' FROM n`,
+		`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<8200) INSERT INTO forward_claims(forward_id,project,box_uuid,incarnation,native_device,listen_type,listen_address,listen_port,listen_path,connect_type,connect_port,connect_address,connect_path,state) SELECT printf('%032x',i), 'user-1001',printf('%032x',i),printf('%032x',i),'proxy-old','tcp','127.0.0.1',i,'','tcp',80,'127.0.0.1','','REVOKED' FROM n`,
 		`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<8200) INSERT INTO operations(id,tracking_id,request_id,layer,actor_id,token_id,key_digest,action,intent_digest,safe_intent,box_uuid,incarnation,state,created_at,updated_at) SELECT printf('%032x',i),printf('%032x',i),printf('%032x',i),'user-1001','actor','token',printf('%032x',i),'box_exec','digest','{}','','','UNKNOWN',i,i FROM n`,
 	}
 	for _, q := range statements {
@@ -46,7 +46,7 @@ func TestP1MaintenanceMaterializedBeyondLegacyRows(t *testing.T) {
 	if e != nil || again.ObservationDigest() != first.ObservationDigest() {
 		t.Fatal("unstable witness", e)
 	}
-	if _, e = s.db.Exec("UPDATE forward_claims SET host_port=9000 WHERE forward_id=(SELECT max(forward_id) FROM forward_claims)"); e != nil {
+	if _, e = s.db.Exec("UPDATE forward_claims SET listen_port=9000 WHERE forward_id=(SELECT max(forward_id) FROM forward_claims)"); e != nil {
 		t.Fatal(e)
 	}
 	changed, e := read(budget)

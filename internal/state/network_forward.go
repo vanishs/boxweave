@@ -5,9 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"net"
 	"strings"
 	"time"
+
+	"github.com/vanishs/boxweave/internal/endpoint"
 )
 
 // ForwardCreateAdmission is an internal typed ledger reservation; a matching
@@ -20,25 +21,54 @@ type ForwardCreateAdmission struct {
 }
 
 type ForwardClaim struct {
-	ForwardID    string `json:"forward_id"`
-	BoxID        string `json:"box_id"`
-	Incarnation  string `json:"incarnation"`
-	NativeDevice string `json:"native_device"`
-	Protocol     string `json:"protocol"`
-	HostBind     string `json:"host_bind"`
-	HostPort     int    `json:"host_port"`
-	GuestPort    int    `json:"guest_port"`
-	GuestIP      string `json:"guest_ip"`
-	State        string `json:"state"`
-	OperationID  string `json:"operation_id"`
+	// Canonical endpoint data; legacy fields below are a derived internal
+	// projection until all consumers switch in P2–P6.
+	Endpoints    endpoint.Pair `json:"-"`
+	ForwardID    string        `json:"forward_id"`
+	BoxID        string        `json:"box_id"`
+	Incarnation  string        `json:"incarnation"`
+	NativeDevice string        `json:"native_device"`
+	Protocol     string        `json:"protocol"`
+	HostBind     string        `json:"host_bind"`
+	HostPort     int           `json:"host_port"`
+	GuestPort    int           `json:"guest_port"`
+	GuestIP      string        `json:"guest_ip"`
+	State        string        `json:"state"`
+	OperationID  string        `json:"operation_id"`
 }
 
 func validForwardCreate(f ForwardCreateAdmission) bool {
-	ip := net.ParseIP(f.HostBind)
-	return (f.Protocol == "tcp" || f.Protocol == "udp") &&
-		f.HostPort >= 1 && f.HostPort <= 65535 && f.GuestPort >= 1 && f.GuestPort <= 65535 &&
-		ip != nil && f.HostBind == ip.String() && !ip.IsMulticast() &&
-		!ip.IsLinkLocalUnicast() && !ip.Equal(net.IPv4bcast) && (!ip.IsLoopback() || f.HostBind == "127.0.0.1" || f.HostBind == "::1")
+	return endpoint.NetworkPair(f.Protocol, f.HostBind, f.HostPort, f.GuestPort).Validate("") == nil
+}
+
+// reserveEndpointForwardTx reserves the canonical listener and typed target
+// in the original admission transaction. Only the legacy network entrypoint
+// calls it until native/path security and typed admission are integrated.
+func reserveEndpointForwardTx(ctx context.Context, tx *sql.Tx, operationID, project, box, incarnation string, p endpoint.Pair) error {
+	if !validHexID(operationID) || p.Validate(operationID) != nil {
+		return ErrInvalid
+	}
+	var busy int
+	var err error
+	l, c := p.Listen, p.Connect
+	if l.Type == endpoint.Unix {
+		err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM forward_claims WHERE listen_type='unix' AND listen_path=? AND state!='REVOKED'", l.Path).Scan(&busy)
+	} else {
+		// Wildcards conservatively reserve both IP address families.
+		err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM forward_claims WHERE listen_type=? AND listen_port=? AND state!='REVOKED' AND (listen_address=? OR listen_address IN ('0.0.0.0','::') OR ? IN ('0.0.0.0','::'))", l.Type, l.Port, l.Address, l.Address).Scan(&busy)
+	}
+	if err != nil {
+		return err
+	}
+	if busy != 0 {
+		return ErrResourceLocked
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO forward_claims(forward_id,project,box_uuid,incarnation,native_device,listen_type,listen_address,listen_port,listen_path,connect_type,connect_address,connect_port,connect_path,state,operation_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+		operationID, project, box, incarnation, "bwpf-"+operationID[:16], l.Type, l.Address, l.Port, l.Path, c.Type, c.Address, c.Port, c.Path, "PENDING", operationID)
+	if err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed") {
+		return ErrResourceLocked
+	}
+	return err
 }
 
 // stageForwardAdmission is invoked only inside Store.Admit's transaction.
@@ -64,23 +94,7 @@ func stageForwardAdmission(ctx context.Context, tx *sql.Tx, a Admission, operati
 			return ErrInvalid
 		}
 		f := a.ForwardCreate
-		var busy int
-		// Either wildcard conservatively reserves the protocol/port across
-		// both address families (IPv6 may also listen for mapped IPv4).
-		// All non-revoked claims, including uncertain originals, participate.
-		err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM forward_claims WHERE protocol=? AND host_port=? AND state!='REVOKED' AND (host_bind=? OR host_bind IN ('0.0.0.0','::') OR ? IN ('0.0.0.0','::'))", f.Protocol, f.HostPort, f.HostBind, f.HostBind).Scan(&busy)
-		if err != nil {
-			return err
-		}
-		if busy != 0 {
-			return ErrResourceLocked
-		}
-		_, err = tx.ExecContext(ctx, "INSERT INTO forward_claims(forward_id,project,box_uuid,incarnation,native_device,protocol,host_bind,host_port,guest_port,guest_ip,state,operation_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-			operationID, a.Layer, a.BoxUUID, a.Incarnation, "bwpf-"+operationID[:16], f.Protocol, f.HostBind, f.HostPort, f.GuestPort, "127.0.0.1", "PENDING", operationID)
-		if err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed") {
-			return ErrResourceLocked
-		}
-		return err
+		return reserveEndpointForwardTx(ctx, tx, operationID, a.Layer, a.BoxUUID, a.Incarnation, endpoint.NetworkPair(f.Protocol, f.HostBind, f.HostPort, f.GuestPort))
 	}
 	if a.ForwardCreate != nil || len(a.ForwardDeleteID) != 32 {
 		return ErrInvalid
@@ -102,11 +116,27 @@ func stageForwardAdmission(ctx context.Context, tx *sql.Tx, a Admission, operati
 
 func scanForward(row interface{ Scan(...any) error }) (ForwardClaim, error) {
 	var f ForwardClaim
-	err := row.Scan(&f.ForwardID, &f.BoxID, &f.Incarnation, &f.NativeDevice, &f.Protocol, &f.HostBind, &f.HostPort, &f.GuestPort, &f.GuestIP, &f.State, &f.OperationID)
-	return f, err
+	l, c := &f.Endpoints.Listen, &f.Endpoints.Connect
+	err := row.Scan(&f.ForwardID, &f.BoxID, &f.Incarnation, &f.NativeDevice, &l.Type, &l.Address, &l.Port, &l.Path, &c.Type, &c.Address, &c.Port, &c.Path, &f.State, &f.OperationID)
+	if err != nil {
+		return ForwardClaim{}, err
+	}
+	if f.Endpoints.Validate(f.ForwardID) != nil {
+		return ForwardClaim{}, ErrDiagnosticInvalid
+	}
+	// Old consumers must fail closed on a non-legacy pair, rather than
+	// interpreting the connect protocol as the listen protocol.
+	if f.Endpoints.SameNetworkKind() {
+		f.Protocol = string(l.Type)
+		f.HostBind = l.Address
+		f.HostPort = l.Port
+		f.GuestPort = c.Port
+		f.GuestIP = c.Address
+	}
+	return f, nil
 }
 
-const forwardColumns = "forward_id,box_uuid,incarnation,native_device,protocol,host_bind,host_port,guest_port,guest_ip,state,operation_id"
+const forwardColumns = "forward_id,box_uuid,incarnation,native_device,listen_type,listen_address,listen_port,listen_path,connect_type,connect_address,connect_port,connect_path,state,operation_id"
 
 func (s *Store) GetForward(ctx context.Context, layer, forwardID string) (ForwardClaim, error) {
 	if layer == "" || len(forwardID) != 32 {

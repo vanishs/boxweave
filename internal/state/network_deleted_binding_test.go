@@ -94,7 +94,7 @@ func TestNetworkHistoryRejectsOutstandingDependencies(t *testing.T) {
 	for i, stmt := range []string{
 		"UPDATE operations SET state='UNKNOWN' WHERE action='box_delete'",
 		"UPDATE network_address_fences SET state='QUARANTINED' WHERE family='ipv6'",
-		"INSERT INTO forward_claims(forward_id,project,box_uuid,incarnation,native_device,protocol,host_bind,host_port,guest_ip,guest_port,state) VALUES('old','user-1001','22222222-2222-4222-8222-000000000001','other-incarnation','bwpf-old','tcp','127.0.0.1',12345,'127.0.0.1',80,'UNKNOWN')",
+		"INSERT INTO forward_claims(forward_id,project,box_uuid,incarnation,native_device,listen_type,listen_address,listen_port,listen_path,connect_type,connect_address,connect_port,connect_path,state) VALUES('old','user-1001','22222222-2222-4222-8222-000000000001','other-incarnation','bwpf-old','tcp','127.0.0.1',12345,'','tcp','127.0.0.1',80,'','UNKNOWN')",
 		"INSERT INTO peer_grants(project,source_uuid,source_incarnation,target_uuid,target_incarnation,desired,status) VALUES('user-1001','22222222-2222-4222-8222-000000000001','other-incarnation','other','other',1,'CONFIRMED')",
 		"INSERT INTO network_address_fences(bridge,family,address,project,box_uuid,incarnation,state,observed_at) VALUES('other','ipv4','10.205.0.1','user-1001','22222222-2222-4222-8222-000000000001','22222222-2222-4222-8222-000000000001','RELEASED',2)",
 	} {

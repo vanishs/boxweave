@@ -21,11 +21,11 @@ func TestActivityIssuesCoverPeerForwardFenceAndRealBoxUUID(t *testing.T) {
 		"user-1001", box, box); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.ExecContext(ctx, "INSERT INTO forward_claims(forward_id,project,box_uuid,incarnation,native_device,protocol,host_bind,host_port,guest_port,guest_ip,state) VALUES('fwd1',?,?,?,'px1','tcp','127.0.0.1',31000,8080,'10.99.2.3','PENDING')",
+	if _, err := s.db.ExecContext(ctx, "INSERT INTO forward_claims(forward_id,project,box_uuid,incarnation,native_device,listen_type,listen_address,listen_port,listen_path,connect_type,connect_port,connect_address,connect_path,state) VALUES('fwd1',?,?,?,'px1','tcp','127.0.0.1',31000,'','tcp',8080,'127.0.0.1','','PENDING')",
 		"user-1001", box, box); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.ExecContext(ctx, "INSERT INTO forward_claims(forward_id,project,box_uuid,incarnation,native_device,protocol,host_bind,host_port,guest_port,guest_ip,state) VALUES('other1',?,?,?,'px2','tcp','127.0.0.1',31001,8080,'10.99.2.4','UNKNOWN')",
+	if _, err := s.db.ExecContext(ctx, "INSERT INTO forward_claims(forward_id,project,box_uuid,incarnation,native_device,listen_type,listen_address,listen_port,listen_path,connect_type,connect_port,connect_address,connect_path,state) VALUES('other1',?,?,?,'px2','tcp','127.0.0.1',31001,'','tcp',8080,'127.0.0.1','','UNKNOWN')",
 		"foreign", box, box); err != nil {
 		t.Fatal(err)
 	}

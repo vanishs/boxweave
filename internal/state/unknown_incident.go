@@ -57,7 +57,7 @@ func unknownSchemaAvailable(ctx context.Context, q credentialRowQuery) (bool, er
 	if version == 8 {
 		return false, nil
 	}
-	if version != unknownIncidentSchemaVersion {
+	if version != unknownIncidentSchemaVersion && version != endpointSchemaVersion {
 		return false, ErrDiagnosticInvalid
 	}
 	// The isolated historical label demo has a different compiled registry.
@@ -66,7 +66,8 @@ func unknownSchemaAvailable(ctx context.Context, q credentialRowQuery) (bool, er
 	if err != nil {
 		return false, err
 	}
-	return d.fingerprint() == unknownSchemaV9Fingerprint, nil
+	return (version == unknownIncidentSchemaVersion && d.fingerprint() == unknownSchemaV9Fingerprint) ||
+		(version == endpointSchemaVersion && d.fingerprint() == endpointSchemaV10Fingerprint), nil
 }
 
 func unknownProvenanceDigest(id string, p UnknownIncident) string {

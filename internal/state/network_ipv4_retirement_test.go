@@ -217,7 +217,7 @@ func TestIPv4RetirementVerifiedForwardHistory(t *testing.T) {
 	ck(read())
 	before, e := s.ReadScopedDrainWitness(ctx, b.Project)
 	ck(e)
-	if _, e = s.db.Exec("UPDATE forward_claims SET host_port=23002 WHERE forward_id=?", f.ID); e != nil {
+	if _, e = s.db.Exec("UPDATE forward_claims SET listen_port=23002 WHERE forward_id=?", f.ID); e != nil {
 		t.Fatal(e)
 	}
 	after, e := s.ReadScopedDrainWitness(ctx, b.Project)
@@ -228,7 +228,7 @@ func TestIPv4RetirementVerifiedForwardHistory(t *testing.T) {
 	if e = read(); !errors.Is(e, ErrResourceLocked) {
 		t.Fatalf("changed forward history admitted to retirement: %v", e)
 	}
-	_, e = s.db.Exec("UPDATE forward_claims SET host_port=23001 WHERE forward_id=?", f.ID)
+	_, e = s.db.Exec("UPDATE forward_claims SET listen_port=23001 WHERE forward_id=?", f.ID)
 	ck(e)
 	ck(read())
 	for _, tc := range []struct {

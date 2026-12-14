@@ -9,14 +9,14 @@ import (
 // allocation tables. A revoked bit alone is not proof of settlement.
 // The caller separately verifies complete native retirement.
 const scopedRetiredForwardInvalid = `(
- f.incarnation!=b.incarnation OR f.state!='REVOKED' OR f.guest_ip!='127.0.0.1'
+ f.incarnation!=b.incarnation OR f.state!='REVOKED' OR f.connect_address!='127.0.0.1' OR f.listen_type!=f.connect_type OR f.listen_type NOT IN ('tcp','udp')
  OR length(f.forward_id)!=32 OR f.forward_id GLOB '*[^0-9a-f]*'
  OR f.native_device!='bwpf-'||substr(f.forward_id,1,16)
  OR NOT EXISTS (SELECT 1 FROM operations c WHERE c.id=f.forward_id AND c.layer=f.project AND c.box_uuid=f.box_uuid AND c.incarnation=f.incarnation
   AND c.action='port_forward_create' AND c.resource_key='box:'||b.name
   AND json_valid(c.safe_intent) AND json_extract(c.safe_intent,'$.box_id')=f.box_uuid
-  AND json_extract(c.safe_intent,'$.protocol')=f.protocol AND json_extract(c.safe_intent,'$.host_bind')=f.host_bind
-  AND json_extract(c.safe_intent,'$.host_port')=f.host_port AND json_extract(c.safe_intent,'$.guest_port')=f.guest_port
+  AND json_extract(c.safe_intent,'$.protocol')=f.listen_type AND json_extract(c.safe_intent,'$.host_bind')=f.listen_address
+  AND json_extract(c.safe_intent,'$.host_port')=f.listen_port AND json_extract(c.safe_intent,'$.guest_port')=f.connect_port
   AND ((c.state IN ('FAILED','CANCELLED') AND c.native_operation_id='' AND f.operation_id=c.id)
        OR (c.state='SUCCEEDED' AND c.native_operation_id!=''
           AND EXISTS (SELECT 1 FROM operations d WHERE d.id=f.operation_id AND d.layer=f.project AND d.box_uuid=f.box_uuid AND d.incarnation=f.incarnation
