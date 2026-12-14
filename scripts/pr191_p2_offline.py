@@ -41,8 +41,8 @@ def plan(project, action="--offline-plan"):
     return p, result
 
 
-def unchanged(before):
-    assert u.cold_sqlite_files(u.STATE / "ledger.sqlite") == before
+def unchanged(before, *, volatile_shm=False):
+    assert u.cold_sqlite_files(u.STATE / "ledger.sqlite", volatile_shm=volatile_shm) == before
     assert not any(os.path.lexists(p) for p in (u.AUDIT, u.SCOPED_DRAIN, u.SCOPED_FENCE, u.RETIRED))
 
 
@@ -545,12 +545,15 @@ def main(project, receipt, digest, mode):
     if mode == "original":
         exceptional(project, receipt, digest, work, box)
         return
-    before = u.cold_sqlite_files(u.STATE / "ledger.sqlite")
+    # Settled offline drain keeps the Root lifecycle observer active.
+    # Its query-only SQLite reads may rebuild SHM, not durable data.
+    volatile_shm = mode == "settled"
+    before = u.cold_sqlite_files(u.STATE / "ledger.sqlite", volatile_shm=volatile_shm)
     incus_pid = pid("incus.service")
     p, reviewed = plan(project)
     assert p.returncode == 0 and reviewed["ready"] and reviewed["offline_entry"] is True, (p.stderr, reviewed)
     assert reviewed["mode"] == (u.SCOPED_MODE if mode == "empty" else u.DRAIN_MODE)
-    unchanged(before)
+    unchanged(before, volatile_shm=volatile_shm)
     approval = "REMOVE SCOPED OFFLINE " + project
     if mode == "empty":
         tty_run([sys.executable, __file__, "--decline", project, receipt, digest],

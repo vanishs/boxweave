@@ -305,7 +305,11 @@ def retirement_capture_budget():
     return min(RETIREMENT_CAPTURE_MAX, max(0, fs.f_bavail * fs.f_frsize // 4))
 
 
-def cold_sqlite_files(dbpath, max_bytes=None):
+def cold_sqlite_files(dbpath, max_bytes=None, *, volatile_shm=False):
+    # A stopped Controller does not imply stopped Root readers. For an
+    # advisory drain plan only, SHM is a rebuildable SQLite index; validate
+    # any existing file's safety but exclude its mutable bytes from the
+    # durable data comparison. Archive callers retain the strict default.
     if max_bytes is None:
         max_bytes = retirement_capture_budget()
     dbpath = Path(dbpath)
@@ -325,17 +329,19 @@ def cold_sqlite_files(dbpath, max_bytes=None):
             if (info.st_nlink != 1 or info.st_uid != owner.st_uid or
                     info.st_dev != owner.st_dev or info.st_mode & 0o077):
                 raise UninstallError("OFFLINE_SQLITE_SOURCE_IDENTITY_OR_BOUND_UNVERIFIED")
+        if suffix == "-shm" and volatile_shm:
+            continue
         files[suffix] = file_fingerprint(path)
     return files
 
 
 @contextmanager
-def cold_sqlite_copy(dbpath):
+def cold_sqlite_copy(dbpath, *, volatile_shm=False):
     # Same SQLite Unix VFS cold exclusive DB range as diagnostic_snapshot.go.
     # Never open SQLite on the source, truncate its WAL, or discard evidence.
     dbpath = Path(dbpath)
     budget = retirement_capture_budget()
-    before = cold_sqlite_files(dbpath, budget)
+    before = cold_sqlite_files(dbpath, budget, volatile_shm=volatile_shm)
     if before[""] is None or before["-journal"] is not None:
         raise UninstallError("OFFLINE_SQLITE_ROLLBACK_JOURNAL_OR_DB_UNVERIFIED")
     owner = dbpath.parent.lstat()
@@ -398,16 +404,16 @@ def cold_sqlite_copy(dbpath):
     finally:
         for fd in fds.values():
             os.close(fd)
-    if cold_sqlite_files(dbpath, budget) != before:
+    if cold_sqlite_files(dbpath, budget, volatile_shm=volatile_shm) != before:
         raise UninstallError("OFFLINE_SQLITE_EPOCH_CHANGED")
 
 
-def inspect_sqlite(dbpath, guided=False, cold=False, *, scoped=False):
+def inspect_sqlite(dbpath, guided=False, cold=False, *, scoped=False, volatile_shm=False):
     """A read-only snapshot; never import a v4/v5 DB into a new controller."""
     if checked_file(dbpath, "file") is None:
         raise UninstallError("no readable controller SQLite evidence")
     if cold:
-        with cold_sqlite_copy(dbpath) as copy:
+        with cold_sqlite_copy(dbpath, volatile_shm=volatile_shm) as copy:
             conn = sqlite3.connect(copy.as_uri() + "?mode=ro", uri=True, timeout=5)
             try:
                 if conn.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
@@ -3928,7 +3934,12 @@ def scoped_drain_capture(project, active, observer=None, observer_sha=None, allo
             db = STATE / "ledger.sqlite"
             cold = not active and (offline_entry or not any(
                 os.path.lexists(str(db) + x) for x in ("-wal", "-shm", "-journal")))
-            sql = inspect_sqlite(db, guided=True, cold=cold, scoped=True)
+            # This is an advisory drain observation, not an archive. The
+            # Root lifecycle service must remain available and may rebuild
+            # SHM while the Controller is stopped. Preserve the cold DB/WAL
+            # lock, source identities and integrity check; never copy SHM.
+            sql = inspect_sqlite(db, guided=True, cold=cold, scoped=True,
+                                 volatile_shm=bool(cold and offline_entry))
             blockers.extend(scoped_drain_sql_blockers(sql, scope))
             exec_archive = inspect_exec_archive(uid)
             # Exact static installed contract and original scope are still
